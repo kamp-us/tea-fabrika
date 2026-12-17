@@ -65,7 +65,9 @@ export interface Line {
 const sortName = (line: Line): string => (line.mode === FOLDER ? `${line.name}/` : line.name);
 
 const rawId = (hex: string): Uint8Array =>
-  Uint8Array.from({ length: hex.length / 2 }, (_, at) => Number.parseInt(hex.slice(at * 2, at * 2 + 2), 16));
+  Uint8Array.from({ length: hex.length / 2 }, (_, at) =>
+    Number.parseInt(hex.slice(at * 2, at * 2 + 2), 16),
+  );
 
 /** One folder's bytes: each line as `<mode> <name>`, a NUL byte and the id's raw bytes, in git's order. @internal */
 export const treeBytes = (lines: ReadonlyArray<Line>): Uint8Array =>

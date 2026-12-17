@@ -1,4 +1,5 @@
 import { type Schema, SchemaAST } from "effect";
+
 import { Exit, type ExitReason, type ExitSignal } from "./schemas.ts";
 
 /** How one signal reaches a receiver: a linked pid ended with a reason, or someone sent `exit`. */
@@ -34,10 +35,12 @@ export const land = <R extends ExitReason>(arrival: Arrival<R>, traps: boolean):
 };
 
 /** True when `ast` is the exit message's own, or a union that lists it at any depth. */
-const lists = (ast: SchemaAST.AST): boolean => ast === Exit.ast || (SchemaAST.isUnion(ast) && ast.types.some(lists));
+const lists = (ast: SchemaAST.AST): boolean =>
+  ast === Exit.ast || (SchemaAST.isUnion(ast) && ast.types.some(lists));
 
 /**
  * Whether a program traps exits: its input schema lists the exit message, alone or in a union at any depth. The check is by the schema
  * itself, never by whether an Exit fits: a program with its own message tagged `exit` does not trap by chance.
  */
-export const traps = (input: Schema.Top | undefined): boolean => input !== undefined && lists(input.ast);
+export const traps = (input: Schema.Top | undefined): boolean =>
+  input !== undefined && lists(input.ast);

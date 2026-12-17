@@ -35,7 +35,7 @@ Effect writes its own departures the same way, in place:
 
 ```ts
 // @effect/sql-d1/src/D1Client.ts:184 (@effect/sql-d1@4.1.2)
-        // D1 batches execute on the binding directly and intentionally cannot participate in SqlClient transactions.
+// D1 batches execute on the binding directly and intentionally cannot participate in SqlClient transactions.
 ```
 
 Rules:
@@ -56,14 +56,14 @@ Rules:
 
 Each of these differs from Effect's habit, and each reason is recorded.
 
-| Ours | Effect's habit | Reason, and where it is written |
-|---|---|---|
-| Synchronous SQL and ledger steps | async `SqlClient` transactions | a step decides and writes in one transaction ([0011](../decisions/0011-ledger-step-is-plain-function.md); `ledgerStore.ts:5-8`, `NodeSqlite.ts:3`) |
-| A span sink that writes each span to SQLite | an OTLP exporter with an in-memory buffer and a timer | a sleeping object keeps every span (`telemetry/Sink.ts:5-7`) |
-| A stateless HMAC nonce | a challenge kept in memory | a sleeping object loses memory (`GatewayNonce.ts:6`) |
-| The supervisor's backoff as a saved tea machine | a `Schedule` | a `Schedule` cannot be saved across a sleep ([durable-objects-sleep.md](./durable-objects-sleep.md)) |
-| Contract-only service files, no static layer | a static `layer` on the service class | bundles stay platform-clean |
-| A named `Effect.fn` span on every exported function | `fnUntraced` in library code | record wide |
+| Ours                                                | Effect's habit                                        | Reason, and where it is written                                                                                                                    |
+| --------------------------------------------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Synchronous SQL and ledger steps                    | async `SqlClient` transactions                        | a step decides and writes in one transaction ([0011](../decisions/0011-ledger-step-is-plain-function.md); `ledgerStore.ts:5-8`, `NodeSqlite.ts:3`) |
+| A span sink that writes each span to SQLite         | an OTLP exporter with an in-memory buffer and a timer | a sleeping object keeps every span (`telemetry/Sink.ts:5-7`)                                                                                       |
+| A stateless HMAC nonce                              | a challenge kept in memory                            | a sleeping object loses memory (`GatewayNonce.ts:6`)                                                                                               |
+| The supervisor's backoff as a saved tea machine     | a `Schedule`                                          | a `Schedule` cannot be saved across a sleep ([durable-objects-sleep.md](./durable-objects-sleep.md))                                               |
+| Contract-only service files, no static layer        | a static `layer` on the service class                 | bundles stay platform-clean                                                                                                                        |
+| A named `Effect.fn` span on every exported function | `fnUntraced` in library code                          | record wide                                                                                                                                        |
 
 ## Where it applies
 
@@ -90,6 +90,7 @@ Review only: whether a comment gives a real reason is judgment. A plan names the
 module for each new hand-built part, and the review reads the reason beside it.
 
 ## Decision
+
 : `fabrika/` follows Effect's style, and a
 kept difference names its reason.
 

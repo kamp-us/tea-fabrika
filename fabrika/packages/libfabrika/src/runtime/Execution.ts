@@ -17,7 +17,15 @@ import * as Str from "effect/String";
 
 import * as Audit from "./Audit.ts";
 import { Deliveries, Policy } from "./internal/recovery.ts";
-import { Admission, type Input, ProgramDown, stepper, Step, type Prepared, type Stepper } from "./Program.ts";
+import {
+  Admission,
+  type Input,
+  ProgramDown,
+  stepper,
+  Step,
+  type Prepared,
+  type Stepper,
+} from "./Program.ts";
 import { Saved } from "./State.ts";
 
 const Upgraded = Schema.Struct({ saved: Saved, ran: Schema.Array(Schema.String) });
@@ -26,7 +34,8 @@ const Outcome = Schema.TaggedUnion({
   Ok: { value: Schema.Unknown, at: Schema.Number },
   Err: {
     error: Schema.declare<Tagged>(
-      (value): value is Tagged => Predicate.isObjectOrArray(value) && "_tag" in value && Predicate.isString(value._tag),
+      (value): value is Tagged =>
+        Predicate.isObjectOrArray(value) && "_tag" in value && Predicate.isString(value._tag),
     ),
     at: Schema.Number,
   },
@@ -111,7 +120,10 @@ export const Declaration = Schema.Struct({
   policy: Schema.optionalKey(Policy),
   writes: Schema.Record(Schema.String, Schema.Struct({ personOnly: Schema.Boolean })),
   /** Each input port: whether it takes writes, and whether only a person may send it. */
-  inputs: Schema.Record(Schema.String, Schema.Struct({ write: Schema.Boolean, personOnly: Schema.Boolean })),
+  inputs: Schema.Record(
+    Schema.String,
+    Schema.Struct({ write: Schema.Boolean, personOnly: Schema.Boolean }),
+  ),
   cmds: Schema.Array(Schema.String),
 });
 
@@ -180,7 +192,8 @@ const attempt = <A>(reason: ProgramDown["reason"], f: () => A) =>
     catch: (cause) => (cause instanceof ProgramDown ? cause : new ProgramDown({ reason, cause })),
   });
 
-const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> => Schema.isSchema(schema);
+const isCodec = (schema: unknown): schema is Schema.Codec<unknown, unknown> =>
+  Schema.isSchema(schema);
 
 /** A Cmd answer as its schema encodes it, as JSON; a schema that is not a codec answers nothing. */
 const encodeAnswer = (schema: unknown, value: unknown): Schema.Json => {
@@ -272,23 +285,32 @@ export const nodeExecution = (declared: unknown, build = "node"): Execution => {
     ),
     audit: Effect.fn("execution.audit")((msg) =>
       pure.pipe(
-        Effect.mapError((cause) => new Audit.AuditError({ reason: new Audit.Input({ cause: Redacted.make(cause) }) })),
+        Effect.mapError(
+          (cause) =>
+            new Audit.AuditError({ reason: new Audit.Input({ cause: Redacted.make(cause) }) }),
+        ),
         Effect.flatMap((pure) => Effect.fromResult(Audit.select(pure.program, msg))),
       ),
     ),
-    fold: Effect.fn("execution.fold")((model, msg) => run("saved_letter", (pure) => pure.fold(model, msg))),
+    fold: Effect.fn("execution.fold")((model, msg) =>
+      run("saved_letter", (pure) => pure.fold(model, msg)),
+    ),
     upgrade: Effect.fn("execution.upgrade")((saved) =>
       run("saved_state", (pure) => Saved.upgrade(saved, pure.program.state, build)),
     ),
     reply: Effect.fn("execution.reply")((cmd, outcome) =>
       run("step", (pure) => reply(pure.program.machine.cmds ?? [], cmd, outcome)),
     ),
-    admit: Effect.fn("execution.admit")((m) => run("step", (pure) => admits(pure.program.inputs, m))),
+    admit: Effect.fn("execution.admit")((m) =>
+      run("step", (pure) => admits(pure.program.inputs, m)),
+    ),
     check: Effect.fn("execution.check")((kind, event) =>
       run("step", (pure) => {
         const policy = pure.program.writes[kind];
 
-        return policy !== undefined && Result.isSuccess(Schema.decodeUnknownResult(policy.schema)(event));
+        return (
+          policy !== undefined && Result.isSuccess(Schema.decodeUnknownResult(policy.schema)(event))
+        );
       }),
     ),
   };
@@ -299,7 +321,11 @@ class RpcError extends Schema.TaggedError<RpcError>()("RpcError", {
   cause: Schema.optionalKey(Schema.Defect()),
 }) {}
 
-const invoke = (binding: ExecutionCalls, key: keyof ExecutionCalls, args: ReadonlyArray<unknown>) => {
+const invoke = (
+  binding: ExecutionCalls,
+  key: keyof ExecutionCalls,
+  args: ReadonlyArray<unknown>,
+) => {
   const method = binding[key];
 
   if (method === undefined) {
@@ -327,8 +353,14 @@ const invoke = (binding: ExecutionCalls, key: keyof ExecutionCalls, args: Readon
  * @category constructors
  */
 export const workerExecution = (binding: ExecutionCalls): Execution => {
-  const call = (method: keyof ExecutionCalls, args: ReadonlyArray<unknown>, reason: ProgramDown["reason"]) =>
-    invoke(binding, method, args).pipe(Effect.mapError((cause) => new ProgramDown({ reason, source: "rpc", cause })));
+  const call = (
+    method: keyof ExecutionCalls,
+    args: ReadonlyArray<unknown>,
+    reason: ProgramDown["reason"],
+  ) =>
+    invoke(binding, method, args).pipe(
+      Effect.mapError((cause) => new ProgramDown({ reason, source: "rpc", cause })),
+    );
 
   const ask = <A>(
     schema: Schema.Decoder<A>,
@@ -352,19 +384,23 @@ export const workerExecution = (binding: ExecutionCalls): Execution => {
     );
 
   return {
-    fresh: Effect.fn("execution.fresh")((model, msg) => ask(Admission, call("fresh", [model, msg], "step"), "step")),
+    fresh: Effect.fn("execution.fresh")((model, msg) =>
+      ask(Admission, call("fresh", [model, msg], "step"), "step"),
+    ),
     update: Effect.fn("execution.update")((model, msg) =>
       ask(Step.cases.stepped, call("update", [model, msg], "step"), "step"),
     ),
     audit: Effect.fn("execution.audit")((msg) =>
       invoke(binding, "audit", [msg]).pipe(
         Effect.mapError(
-          (cause) => new Audit.AuditError({ reason: new Audit.Transport({ cause: Redacted.make(cause) }) }),
+          (cause) =>
+            new Audit.AuditError({ reason: new Audit.Transport({ cause: Redacted.make(cause) }) }),
         ),
         Effect.flatMap((raw) =>
           Schema.decodeUnknownEffect(Audit.Answer)(raw).pipe(
             Effect.mapError(
-              (cause) => new Audit.AuditError({ reason: new Audit.Reply({ cause: Redacted.make(cause) }) }),
+              (cause) =>
+                new Audit.AuditError({ reason: new Audit.Reply({ cause: Redacted.make(cause) }) }),
             ),
           ),
         ),
@@ -374,7 +410,9 @@ export const workerExecution = (binding: ExecutionCalls): Execution => {
       ),
     ),
     init: Effect.fn("execution.init")((saved) => ask(Step, call("init", [saved], "load"), "load")),
-    step: Effect.fn("execution.step")((model, msg) => ask(Step, call("step", [model, msg], "step"), "step")),
+    step: Effect.fn("execution.step")((model, msg) =>
+      ask(Step, call("step", [model, msg], "step"), "step"),
+    ),
     fold: Effect.fn("execution.fold")((model, msg) =>
       ask(Step, call("fold", [model, msg], "saved_letter"), "saved_letter"),
     ),
@@ -391,6 +429,8 @@ export const workerExecution = (binding: ExecutionCalls): Execution => {
     check: Effect.fn("execution.check")((kind, event) =>
       ask(Schema.Boolean, call("check", [kind, event], "step"), "step"),
     ),
-    admit: Effect.fn("execution.admit")((m) => ask(Schema.Boolean, call("admit", [m], "step"), "step")),
+    admit: Effect.fn("execution.admit")((m) =>
+      ask(Schema.Boolean, call("admit", [m], "step"), "step"),
+    ),
   };
 };

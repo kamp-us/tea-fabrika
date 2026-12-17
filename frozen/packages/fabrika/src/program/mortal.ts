@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+
 import { type Storage, storageOf } from "./storage.ts";
 
 // A disk that outlives the processes a test kills, for tests only. Each life
@@ -20,7 +21,9 @@ export interface Life {
 }
 
 /** Runs before one write of a life reaches the disk. `key`: the key written; `null` for a clear. */
-export type BeforeWrite = (key: string | null) => Effect.Effect<void, KeyValueStore.KeyValueStoreError>;
+export type BeforeWrite = (
+  key: string | null,
+) => Effect.Effect<void, KeyValueStore.KeyValueStoreError>;
 
 /** A shared disk, and a way to start one process over it. */
 export function mortalDisk(): { readonly life: (before?: BeforeWrite) => Life } {

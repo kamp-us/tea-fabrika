@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import { Arbitrary, Cause, Effect, Exit, Layer, Option, Predicate, type Tracer } from "effect";
+
 import { ITEM } from "./Fetch.test-support.ts";
 import {
   declareGenerated,
@@ -13,7 +14,15 @@ import {
   routesOf,
   signOwn,
 } from "./Generate.test-support.ts";
-import { brief, entriesOf, failureOf, keysOf, memoryLedger, usesOf, wrapped } from "./LedgerSlots.test-support.ts";
+import {
+  brief,
+  entriesOf,
+  failureOf,
+  keysOf,
+  memoryLedger,
+  usesOf,
+  wrapped,
+} from "./LedgerSlots.test-support.ts";
 import * as SecretsLedger from "./LedgerSlots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
@@ -34,7 +43,10 @@ const appendsUnder = (spans: ReadonlyArray<Tracer.Span>, parent: string) => {
 
   return spans
     .filter((span) => span.name === "ledger.append")
-    .map((span) => parents.length === 1 && Option.getOrUndefined(span.parent)?.spanId === parents[0]?.spanId);
+    .map(
+      (span) =>
+        parents.length === 1 && Option.getOrUndefined(span.parent)?.spanId === parents[0]?.spanId,
+    );
 };
 
 /** One process over the ledger `ledger` and the memory store's `contents`: `Secrets` with both slots strict, a stand-in `Signer`. */
@@ -42,7 +54,11 @@ const processOn = (
   ledger: RemoteLedger["Service"],
   contents: MemoryStore.Contents["Service"],
   key: ReturnType<typeof declareGenerated>,
-  slots: Layer.Layer<Layer.Success<typeof SecretsLedger.layer>, never, RemoteLedger> = SecretsLedger.layer,
+  slots: Layer.Layer<
+    Layer.Success<typeof SecretsLedger.layer>,
+    never,
+    RemoteLedger
+  > = SecretsLedger.layer,
 ) =>
   generateEnvironment(
     [MemoryStore.store],
@@ -81,7 +97,9 @@ it.effect.prop(
           );
 
           if (!Exit.isSuccess(generating.exit)) {
-            return expect.unreachable(`${label}: generate failed: ${Cause.pretty(generating.exit.cause)}`);
+            return expect.unreachable(
+              `${label}: generate failed: ${Cause.pretty(generating.exit.cause)}`,
+            );
           }
 
           const made = generating.exit.value;
@@ -92,7 +110,10 @@ it.effect.prop(
           ).toEqual(twice ? [true, true, true, true] : [true, true]);
           const life = (yield* entriesOf(inner, keysOf(name))).map(brief);
 
-          expect(life, `${label}: Generated then PublicKey, each once${twice ? ", sent twice" : ""}`).toEqual([
+          expect(
+            life,
+            `${label}: Generated then PublicKey, each once${twice ? ", sent twice" : ""}`,
+          ).toEqual([
             {
               id: lifeId("generated", made.version),
               type: "Generated",
@@ -100,7 +121,10 @@ it.effect.prop(
             },
             { id: lifeId("public-key", made.version), type: "PublicKey", body: expect.anything() },
           ]);
-          expect(yield* entriesOf(inner, usesOf(name)), `${label}: nothing on the uses stream`).toEqual([]);
+          expect(
+            yield* entriesOf(inner, usesOf(name)),
+            `${label}: nothing on the uses stream`,
+          ).toEqual([]);
           expect(
             yield* key.publicKeys.pipe(Effect.provide(processOn(inner, contents, key))),
             `${label}: publicKeys reads the key and skips Generated`,
@@ -109,7 +133,8 @@ it.effect.prop(
           // (l3) a rotate in one process whose keep is lost, then the first sign of its version in another.
           const losing = wrapped(inner, {
             append: (call) =>
-              call.type === "PublicKey" && call.id === lifeId("public-key", String(Number(made.version) + 1))
+              call.type === "PublicKey" &&
+              call.id === lifeId("public-key", String(Number(made.version) + 1))
                 ? { how: "fail", error: failureOf("Unreachable", "the keep is lost") }
                 : { how: "pass" },
           });
@@ -124,7 +149,9 @@ it.effect.prop(
             `${label}: its Rotated is appended in secrets.rotate`,
           ).toEqual([true]);
 
-          const signed = yield* signOwn(key, BYTES).pipe(Effect.provide(processOn(inner, contents, key)));
+          const signed = yield* signOwn(key, BYTES).pipe(
+            Effect.provide(processOn(inner, contents, key)),
+          );
           const after = yield* entriesOf(inner, keysOf(name));
 
           expect(
@@ -151,7 +178,11 @@ it.effect.prop(
                 [MemoryStore.store],
                 [key],
                 routesOf([key]),
-                Layer.mergeAll(Layer.succeed(MemoryStore.Contents, contents), standIn().layer, SecretsLedger.keeping),
+                Layer.mergeAll(
+                  Layer.succeed(MemoryStore.Contents, contents),
+                  standIn().layer,
+                  SecretsLedger.keeping,
+                ),
               ),
             ),
           ),

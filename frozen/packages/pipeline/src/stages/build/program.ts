@@ -1,5 +1,14 @@
-import { defineProgram, flag, input, type Kit, kind, output, type RefsOf } from "@kampus/fabrika-old";
+import {
+  defineProgram,
+  flag,
+  input,
+  type Kit,
+  kind,
+  output,
+  type RefsOf,
+} from "@kampus/fabrika-old";
 import { Clock, Effect, Random, Schema } from "effect";
+
 import { sessionOf } from "../../combos.ts";
 import { nameOf } from "../outcome.ts";
 import { queueKind, workQueue } from "../queue.ts";
@@ -59,7 +68,12 @@ export const buildKind = kind({
   }),
   recovered: (s) => (s.phase === "idle" ? null : { type: "resume" }),
   drawing: ({ id, kept, start }) => {
-    const ask = kept !== null && kept.phase !== "idle" ? kept.ask : start?.type === "start" ? start.ask : null;
+    const ask =
+      kept !== null && kept.phase !== "idle"
+        ? kept.ask
+        : start?.type === "start"
+          ? start.ask
+          : null;
     return ask === null ? buildDrawing(id, 1) : buildDrawing(ask.ticket, ask.round);
   },
   // `#2 round 1: builder at work`.
@@ -85,7 +99,12 @@ const sessionNamed = (id: string) =>
  * Used by this program and by operate's loop, which keeps each round's build
  * under its own id.
  */
-export const buildToTheEnd = (id: string, ask: BuildAsk, settings: Settings, builds: RefsOf<typeof buildKind>) =>
+export const buildToTheEnd = (
+  id: string,
+  ask: BuildAsk,
+  settings: Settings,
+  builds: RefsOf<typeof buildKind>,
+) =>
   Effect.gen(function* () {
     // A new name every call, so no two start Msgs are the same: a start on a round live already
     // shares it, and this one's Msg is dropped. A kept run keeps the name it has.
@@ -116,7 +135,10 @@ const FLAGS = {
 };
 
 const OUTPUTS = {
-  built: output(Built, "Once per ticket: the outcome, the pull request, the builder's form, and its cost."),
+  built: output(
+    Built,
+    "Once per ticket: the outcome, the pull request, the builder's form, and its cost.",
+  ),
   opened: output(
     PullRequestUrl,
     "The url of each pull request opened or brought up to date. Pipe it into review's `pr`.",
@@ -130,12 +152,17 @@ type BuildKinds = typeof BUILD_KINDS;
 const idOf = (ticket: string) => `build/${ticket}/1`;
 
 /** One ticket's round built to its end, from where it was kept, and said on both outputs. */
-const builtOne = (ticket: string, { flags, send, machines }: Kit<typeof FLAGS, typeof OUTPUTS, BuildKinds>) =>
+const builtOne = (
+  ticket: string,
+  { flags, send, machines }: Kit<typeof FLAGS, typeof OUTPUTS, BuildKinds>,
+) =>
   Effect.gen(function* () {
     const ask: BuildAsk = { ticket, number: numberOf(ticket), round: 1, open: [] };
     const settings = { model: flags.model, effort: flags.effort, budget: flags.budget };
     const run = buildToTheEnd(idOf(ticket), ask, settings, machines.build);
-    const end = yield* flags.harness === "acp" ? Effect.provideServiceEffect(run, Builder, viaAcp) : run;
+    const end = yield* flags.harness === "acp"
+      ? Effect.provideServiceEffect(run, Builder, viaAcp)
+      : run;
     yield* send("built", {
       ticket,
       round: 1,

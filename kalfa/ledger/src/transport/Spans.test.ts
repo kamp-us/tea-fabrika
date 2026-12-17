@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Effect, Exit, Fiber, Layer, Option, Schema, Stream, Tracer } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -30,11 +31,16 @@ import {
 
 /** The runs of the drawn laws here. */
 /** A stamp that writes the trace id of the span its append runs under, as an app's own stamp reads the caller's trace. */
-class TraceId extends LedgerMiddleware.Service<TraceId>()("@kalfa/ledger/test/TraceId", { slot: "traceId" }) {}
+class TraceId extends LedgerMiddleware.Service<TraceId>()("@kalfa/ledger/test/TraceId", {
+  slot: "traceId",
+}) {}
 
 const traceIdLayer: Layer.Layer<TraceId> = LedgerMiddleware.layer(
   TraceId,
-  Effect.map(Effect.option(Effect.currentParentSpan), (span) => () => Option.map(span, (each) => each.traceId)),
+  Effect.map(
+    Effect.option(Effect.currentParentSpan),
+    (span) => () => Option.map(span, (each) => each.traceId),
+  ),
 );
 
 /** The app's log with the trace stamp, as the app hands it to `Logs.layer`. */
@@ -51,7 +57,9 @@ const fourCalls = (
 ): ReadonlyArray<{ readonly call: string; readonly run: Effect.Effect<void, unknown> }> => [
   {
     call: "append",
-    run: Effect.asVoid(ledger.append(stream, EntryId.make(`${word}-id`), { type: `${word}Type`, body: { word } })),
+    run: Effect.asVoid(
+      ledger.append(stream, EntryId.make(`${word}-id`), { type: `${word}Type`, body: { word } }),
+    ),
   },
   { call: "read", run: Effect.asVoid(Stream.runCollect(ledger.read(stream, Revision.make(0)))) },
   { call: "wait", run: Effect.asVoid(ledger.wait(stream, Revision.make(0))) },
@@ -67,7 +75,11 @@ const watchedHalves = (log: Log, app: Layer.Layer<RemoteLedger> = MemoryLedger.l
     const [client, gateway] = yield* MemorySocket.pair;
 
     yield* Effect.forkScoped(
-      serve.pipe(Effect.provide(wired(gateway)), Effect.provideService(Logs, logs), Effect.withTracer(appWatch.tracer)),
+      serve.pipe(
+        Effect.provide(wired(gateway)),
+        Effect.provideService(Logs, logs),
+        Effect.withTracer(appWatch.tracer),
+      ),
     );
 
     const ledger = yield* commandOver(client, log).pipe(Effect.withTracer(commandWatch.tracer));
@@ -101,7 +113,10 @@ it.effect.prop(
       for (const way of TRACE_CASES) {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const { appWatch, commandWatch, ledger, logs } = yield* watchedHalves("app", stampedApp);
+            const { appWatch, commandWatch, ledger, logs } = yield* watchedHalves(
+              "app",
+              stampedApp,
+            );
             const stream = `t/${word}`;
 
             for (const { call, run: once } of fourCalls(ledger, stream, word)) {
@@ -126,13 +141,19 @@ it.effect.prop(
             }
 
             const [kept] = yield* Stream.runCollect(logs.app.read(stream, Revision.make(0)));
-            const client = commandWatch.spans.find((span) => span.name === "ledger.append" && span.kind === "client");
-            const stamped = Option.getOrUndefined(Option.map(readTraceId(kept?.metadata), (each) => each.traceId));
+            const client = commandWatch.spans.find(
+              (span) => span.name === "ledger.append" && span.kind === "client",
+            );
+            const stamped = Option.getOrUndefined(
+              Option.map(readTraceId(kept?.metadata), (each) => each.traceId),
+            );
 
             if (way === "DisablePropagation") {
               expect(stamped, `${way}: the stamp saw no command trace`).not.toBe(client?.traceId);
             } else {
-              expect(stamped, `${way}: the stamp wrote the command's trace id`).toBe(client?.traceId);
+              expect(stamped, `${way}: the stamp wrote the command's trace id`).toBe(
+                client?.traceId,
+              );
             }
           }),
         );
@@ -144,25 +165,38 @@ it.effect.prop(
           const logs = yield* logsOf(MemoryLedger.layer(), MemoryLedger.layer());
           const [near, far] = yield* MemorySocket.pair;
 
-          yield* Effect.forkScoped(serve.pipe(Effect.provide(wired(far)), Effect.provideService(Logs, logs)));
+          yield* Effect.forkScoped(
+            serve.pipe(Effect.provide(wired(far)), Effect.provideService(Logs, logs)),
+          );
 
           const client = yield* rawEnd(near);
           const withBadTrace = (value: Schema.Json) =>
             Effect.map(frameOf(value), (frame) =>
-              frame.replace('"params":{', `"params":{"_meta":{"traceparent":"00-${word}-nope-01"},`),
+              frame.replace(
+                '"params":{',
+                `"params":{"_meta":{"traceparent":"00-${word}-nope-01"},`,
+              ),
             );
 
           yield* client.sendText(yield* withBadTrace(sentValue({ _tag: "Open", log: "app" })));
           yield* client.sendText(
             yield* withBadTrace(
-              sentValue({ _tag: "Append", ref: 1, stream: `t/${word}`, id: word, entry: { type: "T", body: {} } }),
+              sentValue({
+                _tag: "Append",
+                ref: 1,
+                stream: `t/${word}`,
+                id: word,
+                entry: { type: "T", body: {} },
+              }),
             ),
           );
 
           const answered = yield* client.next;
 
           expect(
-            Option.map(Option.fromNullishOr(answered.value), (value) => JSON.stringify(value).includes('"Success"')),
+            Option.map(Option.fromNullishOr(answered.value), (value) =>
+              JSON.stringify(value).includes('"Success"'),
+            ),
             "answered as usual",
           ).toEqual(Option.some(true));
         }),
@@ -187,16 +221,21 @@ it.effect.prop(
               yield* once.pipe(Effect.withSpan("caller"), Effect.withTracer(commandWatch.tracer));
             }
 
-            const commandNames = commandWatch.spans.map((span) => span.name).filter((name) => name !== "caller");
+            const commandNames = commandWatch.spans
+              .map((span) => span.name)
+              .filter((name) => name !== "caller");
             const appNames = [...new Set(appWatch.spans.map((span) => span.name))].toSorted();
 
             if (log === "spans") {
               expect(commandNames, "spans: the command's half makes no span").toEqual([]);
-              expect(appNames, "spans: the app's half makes only the connection's span").toEqual(["transport.socket"]);
+              expect(appNames, "spans: the app's half makes only the connection's span").toEqual([
+                "transport.socket",
+              ]);
             } else {
-              expect(commandNames.filter((name) => name.startsWith("ledger.")).length, "app: four client spans").toBe(
-                4,
-              );
+              expect(
+                commandNames.filter((name) => name.startsWith("ledger.")).length,
+                "app: four client spans",
+              ).toBe(4);
               expect(
                 appNames.filter((name) => name.startsWith("ledger.")).length,
                 "app: the app's spans",
@@ -211,15 +250,16 @@ it.effect.prop(
             const commandWatch = yield* watching;
             const [client, gateway] = yield* MemorySocket.pair;
             const app = yield* rawEnd(gateway);
-            const ledger = yield* commandOver(client, log).pipe(Effect.withTracer(commandWatch.tracer));
+            const ledger = yield* commandOver(client, log).pipe(
+              Effect.withTracer(commandWatch.tracer),
+            );
             const traces: Array<string | undefined> = [];
 
             for (const each of appendExits(texture)) {
               const fiber = yield* Effect.forkChild(
-                Effect.exit(ledger.append(`s/${word}`, EntryId.make(word), { type: "T", body: {} })).pipe(
-                  Effect.withSpan("caller"),
-                  Effect.withTracer(commandWatch.tracer),
-                ),
+                Effect.exit(
+                  ledger.append(`s/${word}`, EntryId.make(word), { type: "T", body: {} }),
+                ).pipe(Effect.withSpan("caller"), Effect.withTracer(commandWatch.tracer)),
               );
               const { call, traceparent } = yield* nextCall(app);
 
@@ -251,7 +291,10 @@ it.effect.prop(
 );
 
 /** The span attributes every client span has. */
-const rpcOf = (call: string) => ({ "rpc.system.name": "kalfa_transport", "rpc.method": `Ledger/${call}` });
+const rpcOf = (call: string) => ({
+  "rpc.system.name": "kalfa_transport",
+  "rpc.method": `Ledger/${call}`,
+});
 
 // F11. Plant: name the span ledger.call; put the stream name on it.
 it.effect.prop(
@@ -267,18 +310,29 @@ it.effect.prop(
           const app = yield* rawEnd(gateway);
           const ledger = yield* commandOver(client, "app");
           const stream = `ci/${word}-stream`;
-          const entry = { type: `${word}Type`, body: { note: `${word}-body` }, metadata: { slot: `${word}-slot` } };
+          const entry = {
+            type: `${word}Type`,
+            body: { note: `${word}-body` },
+            metadata: { slot: `${word}-slot` },
+          };
           const clientSpans = (name: string) =>
             watch.spans.filter((span) => span.name === name && span.kind === "client");
 
-          const expectSpan = (label: string, call: string, before: number, exit: Exit.Exit<unknown, unknown>) => {
+          const expectSpan = (
+            label: string,
+            call: string,
+            before: number,
+            exit: Exit.Exit<unknown, unknown>,
+          ) => {
             const spans = clientSpans(`ledger.${call}`);
             const span = spans.at(-1);
 
             expect(spans.length - before, `${label}: one span`).toBe(1);
             expect(span?.status._tag, `${label}: its span ended`).toBe("Ended");
             expect(
-              Object.fromEntries(Object.keys(rpcOf(call)).map((key) => [key, span?.attributes.get(key)])),
+              Object.fromEntries(
+                Object.keys(rpcOf(call)).map((key) => [key, span?.attributes.get(key)]),
+              ),
               `${label}: the span's RPC names`,
             ).toEqual(rpcOf(call));
             expect(span?.attributes.get("error.type"), `${label}: error.type`).toBe(
@@ -299,7 +353,9 @@ it.effect.prop(
 
           for (const each of waitExits(texture)) {
             const before = clientSpans("ledger.wait").length;
-            const fiber = yield* Effect.forkChild(Effect.exit(ledger.wait(stream, Revision.make(0))));
+            const fiber = yield* Effect.forkChild(
+              Effect.exit(ledger.wait(stream, Revision.make(0))),
+            );
             const { call } = yield* nextCall(app);
 
             yield* app.send(answerValue({ _tag: "Waited", ref: call.ref, exit: each.value }));
@@ -326,10 +382,15 @@ it.effect.prop(
 
           yield* app.send(answerValue({ _tag: "Ended", ref: call.ref, exit: Exit.void }));
           expectSpan("a read", "read", before, yield* Fiber.join(reading));
-          expect(open, "the read's span is open while its lines come").toEqual(["Started", "Started"]);
+          expect(open, "the read's span is open while its lines come").toEqual([
+            "Started",
+            "Started",
+          ]);
 
           const listedBefore = clientSpans("ledger.streams").length;
-          const listing = yield* Effect.forkChild(Effect.exit(Stream.runCollect(ledger.streams(`ci/${word}`))));
+          const listing = yield* Effect.forkChild(
+            Effect.exit(Stream.runCollect(ledger.streams(`ci/${word}`))),
+          );
           const listed = yield* nextCall(app);
 
           yield* app.send(answerValue({ _tag: "Ended", ref: listed.call.ref, exit: Exit.void }));

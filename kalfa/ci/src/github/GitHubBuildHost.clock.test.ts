@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { DateTime, Effect, Exit, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
+
 import { toCommit } from "../BuildHost.test-support.ts";
 import { HostEnded, HostRunning } from "../BuildHost.ts";
 import { ciAttributes, watching } from "../CI.test-support.ts";
@@ -33,7 +34,11 @@ const WHICHS = [
 ] as const;
 
 /** Where a law's change lands on GitHub's clock, against the reader's true join (its join on the host's clock, plus the skew). */
-const PLACES = ["just after the join", "in the next second", "two or more seconds before the join's second"] as const;
+const PLACES = [
+  "just after the join",
+  "in the next second",
+  "two or more seconds before the join's second",
+] as const;
 
 // G15. Plant: keep today's join on the host's clock: (ao) GitHub ahead, (ap) before red, and (ao) host ahead, (aq) a trouble, (ap) just after red;
 // take the first answer's date as the join without taking off the wait: (aq) a trouble, (ap) just after red; add the wait instead: the same red; flip
@@ -96,7 +101,10 @@ it.effect.prop(
                 yield* TestClock.setTime(onGitHub - skew);
 
                 if (which.ends) {
-                  yield* standIn.move(ciBranch(build), "completed", { conclusion, jobs: jobsFrom(report) });
+                  yield* standIn.move(ciBranch(build), "completed", {
+                    conclusion,
+                    jobs: jobsFrom(report),
+                  });
                 } else {
                   yield* standIn.move(ciBranch(build), "in_progress");
                 }
@@ -127,11 +135,20 @@ it.effect.prop(
             const all = yield* Ref.get(watcher.seen);
             const alive = ending(Option.fromUndefinedOr(watcher.fiber.pollUnsafe()));
             yield* Fiber.interrupt(watcher.fiber);
-            const changed = (yield* standIn.runs).find((run) => run.head_branch === ciBranch(build))?.updated ?? 0;
+            const changed =
+              (yield* standIn.runs).find((run) => run.head_branch === ciBranch(build))?.updated ??
+              0;
 
-            return { all: all.filter((each) => each.build === build).map(words), alive, changed, made };
+            return {
+              all: all.filter((each) => each.build === build).map(words),
+              alive,
+              changed,
+              made,
+            };
           }).pipe(
-            Effect.provide(world({ held: [commit], skew, dates: drawn.dates, network: drawn.network })),
+            Effect.provide(
+              world({ held: [commit], skew, dates: drawn.dates, network: drawn.network }),
+            ),
             Effect.withTracer(watch.tracer),
           );
 
@@ -160,7 +177,9 @@ it.effect.prop(
       }
 
       for (const each of seen) {
-        expect(each.got, `(ap) ${each.label}: told once, as it is now, or nothing`).toEqual(each.want);
+        expect(each.got, `(ap) ${each.label}: told once, as it is now, or nothing`).toEqual(
+          each.want,
+        );
         expect(each.alive, `(ar) ${each.label}: the reader keeps reading`).toBe("still running");
         expect(each.skews.length, `${each.label}: some poll answered`).toBeGreaterThan(0);
 
@@ -171,7 +190,10 @@ it.effect.prop(
               `(ao) ${each.label}: each poll that answered has the skew, ${String(at)}, at most the true one and above it less one second`,
             ).toBe(true);
           } else {
-            expect(at, `(ar) ${each.label}: no skew on a poll with no date that reads`).toBeUndefined();
+            expect(
+              at,
+              `(ar) ${each.label}: no skew on a poll with no date that reads`,
+            ).toBeUndefined();
           }
         }
       }

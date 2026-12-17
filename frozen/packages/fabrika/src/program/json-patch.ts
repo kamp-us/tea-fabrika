@@ -11,7 +11,13 @@
 // `JSON.parse` gives. An array that changed length is patched at its end, one op per element.
 
 /** A JSON value, as `JSON.parse` gives it. */
-export type Json = null | boolean | number | string | readonly Json[] | { readonly [k: string]: Json };
+export type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly Json[]
+  | { readonly [k: string]: Json };
 
 /** One op of a JSON Patch, of the three written here. */
 export type Op =

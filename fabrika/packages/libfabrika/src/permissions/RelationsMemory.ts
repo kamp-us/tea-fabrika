@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
+
 import { fold } from "./internal/relationsTable.ts";
 import type { Change } from "./Relation.ts";
 import { Relations, RelationsError } from "./Relations.ts";
@@ -38,7 +39,10 @@ export const layer = (changes: ReadonlyArray<Change>): Layer.Layer<Relations> =>
             next.set(change.id, change);
           } else if (!Equal.equals(first.row, change.row)) {
             return Result.fail(
-              RelationsError.make({ reason: "storage", cause: `the id ${change.id} holds another row` }),
+              RelationsError.make({
+                reason: "storage",
+                cause: `the id ${change.id} holds another row`,
+              }),
             );
           }
         }

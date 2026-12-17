@@ -62,13 +62,16 @@ interface Splice extends Range {
 export const prefix = (parent: Path, path: Path): boolean =>
   parent.length <= path.length && parent.every((key, i) => key === path[i]);
 
-const same = (left: Path, right: Path): boolean => left.length === right.length && prefix(left, right);
+const same = (left: Path, right: Path): boolean =>
+  left.length === right.length && prefix(left, right);
 
 /** @internal */
 export const read = (value: Index["value"], path: Path): unknown =>
   path.reduce<unknown>(
     (parent, key) =>
-      Predicate.hasProperty(parent, key) && Rec.has<string, unknown>(parent, String(key)) ? parent[key] : undefined,
+      Predicate.hasProperty(parent, key) && Rec.has<string, unknown>(parent, String(key))
+        ? parent[key]
+        : undefined,
     value,
   );
 
@@ -86,7 +89,8 @@ export const equal = (left: unknown, right: unknown): boolean => {
     const keys = Rec.keys(left);
 
     return (
-      keys.length === Rec.keys(right).length && keys.every((key) => Rec.has(right, key) && equal(left[key], right[key]))
+      keys.length === Rec.keys(right).length &&
+      keys.every((key) => Rec.has(right, key) && equal(left[key], right[key]))
     );
   }
 
@@ -103,12 +107,18 @@ export const ending = (text: string): string => /\r?\n/.exec(text)?.[0] ?? "\n";
  * @internal
  */
 export const lineStart = (text: string, at: number): number =>
-  Option.match(Str.lastIndexOf("\n")(Str.slice(0, at)(text)), { onNone: () => 0, onSome: (newline) => newline + 1 });
+  Option.match(Str.lastIndexOf("\n")(Str.slice(0, at)(text)), {
+    onNone: () => 0,
+    onSome: (newline) => newline + 1,
+  });
 
 const apply = (text: string, edits: ReadonlyArray<Splice>): string =>
   [...edits]
     .sort((a, b) => b.start - a.start || b.end - a.end)
-    .reduce((source, edit) => Str.slice(0, edit.start)(source) + edit.text + Str.slice(edit.end)(source), text);
+    .reduce(
+      (source, edit) => Str.slice(0, edit.start)(source) + edit.text + Str.slice(edit.end)(source),
+      text,
+    );
 
 // Removing the last line must not turn its preceding separator into a final newline.
 const tidy = (text: string, candidate: string): string =>
@@ -141,8 +151,12 @@ export const check = (index: Index, path: ReadonlyArray<string>): Result.Result<
 
     if (
       path.length === 0 ||
-      (i < path.length && value !== undefined && (!Predicate.isObject(value) || Predicate.isDate(value))) ||
-      (i === path.length && value !== undefined && !index.assignments.some((assignment) => same(assignment.path, path)))
+      (i < path.length &&
+        value !== undefined &&
+        (!Predicate.isObject(value) || Predicate.isDate(value))) ||
+      (i === path.length &&
+        value !== undefined &&
+        !index.assignments.some((assignment) => same(assignment.path, path)))
     ) {
       return Result.fail({ line, cause: new Error("The path does not name an editable setting.") });
     }
@@ -190,7 +204,10 @@ export const remove = (
     return Result.succeed(text);
   }
 
-  const edits: Array<Splice> = [{ ...assignment, text: "" }, ...commentEdits(text, index, assignment, assignment, eol)];
+  const edits: Array<Splice> = [
+    { ...assignment, text: "" },
+    ...commentEdits(text, index, assignment, assignment, eol),
+  ];
 
   if (assignment.inline !== undefined) {
     const start = assignment.inline.start;
@@ -253,7 +270,8 @@ export const set = (
   if (parent !== undefined) {
     const at = parent.end - 1;
     const last = parent.members.at(-1);
-    const separator = last !== undefined && !parent.commas.some((comma) => comma.start >= last.end) ? ", " : "";
+    const separator =
+      last !== undefined && !parent.commas.some((comma) => comma.start >= last.end) ? ", " : "";
 
     return Result.succeed(
       apply(text, [
@@ -270,7 +288,12 @@ export const set = (
 
   if (parentPath.length > 0 && read(index.value, parentPath) === undefined) {
     return Result.succeed(
-      insertLine(text, text.length, `[${keys.slice(0, -1).join(".")}]${eol}${keys.at(-1)} = ${rendered}`, eol),
+      insertLine(
+        text,
+        text.length,
+        `[${keys.slice(0, -1).join(".")}]${eol}${keys.at(-1)} = ${rendered}`,
+        eol,
+      ),
     );
   }
 
@@ -280,7 +303,12 @@ export const set = (
       .sort((a, b) => b.path.length - a.path.length)[0] ?? index.sections[0];
 
   return Result.succeed(
-    insertLine(text, section.end, `${keys.slice(section.path.length).join(".")} = ${rendered}`, eol),
+    insertLine(
+      text,
+      section.end,
+      `${keys.slice(section.path.length).join(".")} = ${rendered}`,
+      eol,
+    ),
   );
 };
 
@@ -329,11 +357,14 @@ export const formAt = (index: Index, path: ReadonlyArray<string>): Form => {
 };
 
 /** Whether the array can be written as `[[...]]` blocks: it holds a table, and every element is one. */
-export const asBlocks = (value: ReadonlyArray<unknown>): boolean => value.length > 0 && value.every(Predicate.isObject);
+export const asBlocks = (value: ReadonlyArray<unknown>): boolean =>
+  value.length > 0 && value.every(Predicate.isObject);
 
 /** The table the line above the first block of the array at `path` sits in: where a line written in its place lives. */
 export const above = (index: Index, path: ReadonlyArray<string>): Path => {
-  const first = index.sections.findIndex((section) => section.path.length > path.length && prefix(path, section.path));
+  const first = index.sections.findIndex(
+    (section) => section.path.length > path.length && prefix(path, section.path),
+  );
 
   return index.sections.at(first - 1)?.path ?? [];
 };
@@ -344,7 +375,8 @@ const holds = (index: Index, path: ReadonlyArray<string>): boolean => {
   return table.length < path.length && prefix(table, path);
 };
 
-const write = (path: ReadonlyArray<string>, value: unknown): Step => Step.cases.Set.make({ path, value });
+const write = (path: ReadonlyArray<string>, value: unknown): Step =>
+  Step.cases.Set.make({ path, value });
 
 const leave = (path: ReadonlyArray<string>): Step => Step.cases.Remove.make({ path });
 
@@ -355,7 +387,11 @@ const leave = (path: ReadonlyArray<string>): Step => Step.cases.Remove.make({ pa
  *
  * @internal
  */
-export const plan = (index: Index, path: ReadonlyArray<string>, next: unknown): ReadonlyArray<Step> => {
+export const plan = (
+  index: Index,
+  path: ReadonlyArray<string>,
+  next: unknown,
+): ReadonlyArray<Step> => {
   const old = read(index.value, path);
   const form = formAt(index, path);
 
@@ -382,7 +418,9 @@ export const plan = (index: Index, path: ReadonlyArray<string>, next: unknown): 
     return [Step.cases.Blocks.make({ path, value: next })];
   }
 
-  return form === "absent" || form === "one" ? [write(path, next)] : [leave(path), write(path, next)];
+  return form === "absent" || form === "one"
+    ? [write(path, next)]
+    : [leave(path), write(path, next)];
 };
 
 /** Where a header's own comment lines start: up over comment lines only, stopping at a blank line or a key. */
@@ -421,7 +459,11 @@ interface Block extends Range {
 }
 
 /** The blocks at or under `path`: from a header's own comment lines to the next header's own comment lines. */
-const blocksUnder = (text: string, index: Index, path: ReadonlyArray<string>): ReadonlyArray<Block> =>
+const blocksUnder = (
+  text: string,
+  index: Index,
+  path: ReadonlyArray<string>,
+): ReadonlyArray<Block> =>
   index.sections.flatMap((section, i) => {
     const next = index.sections.at(i + 1);
 
@@ -451,7 +493,9 @@ const runs = (text: string, blocks: ReadonlyArray<Range>): ReadonlyArray<Range> 
     }
   }
 
-  return found.map((run) => (run.end === text.length ? { start: blanksAbove(text, run.start), end: run.end } : run));
+  return found.map((run) =>
+    run.end === text.length ? { start: blanksAbove(text, run.start), end: run.end } : run,
+  );
 };
 
 /** The line holding the range, whole, with its line break. */
@@ -502,7 +546,9 @@ export const blockAt = (index: Index, parent: ReadonlyArray<string>): number | u
         prefix(parent, assignment.path) &&
         !index.sections.some(
           (section) =>
-            prefix(parent, section.path) && section.start <= assignment.start && assignment.start < section.end,
+            prefix(parent, section.path) &&
+            section.start <= assignment.start &&
+            assignment.start < section.end,
         ),
     );
 
@@ -510,8 +556,12 @@ export const blockAt = (index: Index, parent: ReadonlyArray<string>): number | u
 };
 
 /** Writes `lines` as a block at `at`, one blank line before it. @internal */
-export const insertBlock = (text: string, at: number, lines: ReadonlyArray<string>, eol: string): string =>
-  insertLine(text, at, ["", ...lines].join(eol), eol);
+export const insertBlock = (
+  text: string,
+  at: number,
+  lines: ReadonlyArray<string>,
+  eol: string,
+): string => insertLine(text, at, ["", ...lines].join(eol), eol);
 
 /**
  * Takes out the blocks at or under `path` and writes the `groups` where the first of them started, at its header: the
@@ -528,7 +578,8 @@ export const replaceBlocks = (
 ): string => {
   const blocks = blocksUnder(text, index, path);
   const second = blocks.filter((block) => block.path.length === path.length + 1).at(1);
-  const spaced = second !== undefined && blanksAbove(text, second.header) < second.header ? eol : "";
+  const spaced =
+    second !== undefined && blanksAbove(text, second.header) < second.header ? eol : "";
 
   return apply(text, [
     ...blocks.slice(0, 1).map((first) => ({

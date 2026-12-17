@@ -3,6 +3,7 @@
  */
 import { Result } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Task } from "../tasks/Task.ts";
 
 type Subject = { readonly process: string; readonly key: string; readonly execution?: string };
@@ -15,7 +16,11 @@ type Subject = { readonly process: string; readonly key: string; readonly execut
 export const owns = (task: Task, subject: Subject): boolean => {
   const state = task.state;
 
-  if (state._tag === "absent" || state.request.process !== subject.process || state.request.target !== subject.key) {
+  if (
+    state._tag === "absent" ||
+    state.request.process !== subject.process ||
+    state.request.target !== subject.key
+  ) {
     return false;
   }
 
@@ -34,7 +39,10 @@ export const owns = (task: Task, subject: Subject): boolean => {
  *
  * @category getters
  */
-export const select = (tasks: ReadonlyArray<Task>, subject: Subject): Result.Result<Task | null, "ambiguous"> => {
+export const select = (
+  tasks: ReadonlyArray<Task>,
+  subject: Subject,
+): Result.Result<Task | null, "ambiguous"> => {
   const candidates = Arr.filter(
     tasks,
     (task) =>

@@ -4,6 +4,7 @@
 // and the cut to a byte count never splits a character. F35 (ticket 2894) holds the classes of secrets the scrub laws draw: each is text a credential can hold.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Schema } from "effect";
+
 import {
   ANY_CREDENTIAL_CLASSES,
   anyCredentialArb,
@@ -47,7 +48,11 @@ const HOSTS = (
   ],
   ["an IPv6 host with a port", `https://[::1]:${port}/r.git`, ["https", `[::1]:${port}`]],
   ["http to 127.0.0.1", "http://127.0.0.1/r.git", ["http", "127.0.0.1"]],
-  ["http to 127.0.0.1 with a port", `http://127.0.0.1:${port}/r.git`, ["http", `127.0.0.1:${port}`]],
+  [
+    "http to 127.0.0.1 with a port",
+    `http://127.0.0.1:${port}/r.git`,
+    ["http", `127.0.0.1:${port}`],
+  ],
   ["http to [::1]", "http://[::1]/r.git", ["http", "[::1]"]],
   ["http to [::1] with a port", `http://[::1]:${port}/r.git`, ["http", `[::1]:${port}`]],
 ];
@@ -55,7 +60,11 @@ const HOSTS = (
 const HOST_LABELS = HOSTS("a", 1).map(([label]) => label);
 
 /** What git might have said, from the secrets and two drawn fillers: each secret alone, both, side by side, inside each other and repeated. */
-const SAYINGS = (secrets: readonly [string, string], one: string, two: string): ReadonlyArray<string> => {
+const SAYINGS = (
+  secrets: readonly [string, string],
+  one: string,
+  two: string,
+): ReadonlyArray<string> => {
   const [user, password] = secrets;
 
   return [
@@ -87,7 +96,12 @@ const byteCount = (text: string): number => new TextEncoder().encode(text).lengt
  * What is wrong with the scrub of `said` cut to `most` bytes, a line each: nothing when it is the model's text cut, within the bytes asked, with no value left whole.
  * Each line is fixed text and numbers only, so a failure prints no drawn value.
  */
-const wrong = (said: string, secrets: ReadonlyArray<string>, most: number, model: string): ReadonlyArray<string> => {
+const wrong = (
+  said: string,
+  secrets: ReadonlyArray<string>,
+  most: number,
+  model: string,
+): ReadonlyArray<string> => {
   const answered = scrub(said, secrets, most);
   const expected = cutBytes(model, most);
 
@@ -95,7 +109,9 @@ const wrong = (said: string, secrets: ReadonlyArray<string>, most: number, model
     ...(answered === expected ? [] : [`cut at ${most}: not the model's text cut`]),
     ...(byteCount(answered) <= most ? [] : [`cut at ${most}: more bytes than asked`]),
     ...secrets.flatMap((secret, at) =>
-      secret !== "" && answered.includes(secret) ? [`cut at ${most}: value ${at} is left whole`] : [],
+      secret !== "" && answered.includes(secret)
+        ? [`cut at ${most}: value ${at} is left whole`]
+        : [],
     ),
   ];
 };
@@ -116,7 +132,9 @@ const CUTS = (model: string, n: number): ReadonlyArray<number> => {
 
   return [
     ...new Set(
-      [0, 1, size - 1, size, size + 1, size + 5, ...early, ...placeholders, n % (size + 3)].filter((cut) => cut >= 0),
+      [0, 1, size - 1, size, size + 1, size + 5, ...early, ...placeholders, n % (size + 3)].filter(
+        (cut) => cut >= 0,
+      ),
     ),
   ];
 };
@@ -136,7 +154,9 @@ it.prop(
     n: int(0, 1000),
   },
   ({ credential, small, host, port, one, two, n }) => {
-    expect(credential.classes, "the generator reaches every class of character").toEqual(ANY_CREDENTIAL_CLASSES);
+    expect(credential.classes, "the generator reaches every class of character").toEqual(
+      ANY_CREDENTIAL_CLASSES,
+    );
     // Each URL class is applied to every draw; a class dropped from the list fails the law.
     const word = host.replaceAll(/[^a-z0-9]/gi, "x") || "x";
     const open = HOSTS(word, port === 443 || port === 80 ? 8443 : port);
@@ -188,7 +208,11 @@ it.prop(
         const model = redactedModel(said, secrets);
 
         for (const most of CUTS(model, n)) {
-          problems.push(...wrong(said, secrets, most, model).map((line) => `${label}, saying ${index}: ${line}`));
+          problems.push(
+            ...wrong(said, secrets, most, model).map(
+              (line) => `${label}, saying ${index}: ${line}`,
+            ),
+          );
         }
       }
     }
@@ -202,7 +226,9 @@ it.prop(
 );
 
 /** A four-byte character, from the whole range above the Basic Multilingual Plane. */
-const fourByteArb = int(0x10000, 0x10ffff).pipe(Arbitrary.map((point) => String.fromCodePoint(point)));
+const fourByteArb = int(0x10000, 0x10ffff).pipe(
+  Arbitrary.map((point) => String.fromCodePoint(point)),
+);
 
 // Half of a surrogate pair standing alone, which `Credentials.Credential` refuses: the same rule its `Line` reads.
 const LONE_HALF = /\p{Cs}/u;
@@ -211,7 +237,9 @@ const LONE_HALF = /\p{Cs}/u;
 const endsWithHeadOf = (joined: string, start: string, whole: string): boolean => {
   const rest = joined.slice(start.length);
 
-  return joined.startsWith(start) && rest !== "" && rest.length < whole.length && whole.startsWith(rest);
+  return (
+    joined.startsWith(start) && rest !== "" && rest.length < whole.length && whole.startsWith(rest)
+  );
 };
 
 const USER_TAIL = "(o) a user name whose tail is the password's head";
@@ -286,12 +314,17 @@ it.prop(
 );
 
 /** Each text where `right` starts at every place of `left`, from its first character to just after its last, as far as the two agree where they lie over each other. A place whose overlap disagrees is no text. */
-const laidOver = (left: string, right: string): ReadonlyArray<{ readonly text: string; readonly overlap: boolean }> => {
+const laidOver = (
+  left: string,
+  right: string,
+): ReadonlyArray<{ readonly text: string; readonly overlap: boolean }> => {
   const one = Array.from(left);
   const two = Array.from(right);
 
   return Array.from({ length: one.length + 1 }, (_, at) => at).flatMap((at) => {
-    const agrees = two.every((character, place) => at + place >= one.length || one[at + place] === character);
+    const agrees = two.every(
+      (character, place) => at + place >= one.length || one[at + place] === character,
+    );
 
     if (!agrees) {
       return [];
@@ -358,7 +391,9 @@ it.prop(
 
           for (let most = 0; most <= byteCount(model) + 2; most += 1) {
             problems.push(
-              ...wrong(said, secrets, most, model).map((line) => `${label}, ${order}, laying ${index}: ${line}`),
+              ...wrong(said, secrets, most, model).map(
+                (line) => `${label}, ${order}, laying ${index}: ${line}`,
+              ),
             );
           }
         }
@@ -375,7 +410,8 @@ it.prop(
 );
 
 /** The longest non-empty value, in UTF-16 code units, as the fold counts its tail. */
-const longestOf = (secrets: ReadonlyArray<string>): number => Math.max(0, ...secrets.map((secret) => secret.length));
+const longestOf = (secrets: ReadonlyArray<string>): number =>
+  Math.max(0, ...secrets.map((secret) => secret.length));
 
 /**
  * What is wrong with one state the fold holds, a line each, and never a value in a line: `Reading` keeps fewer than `most` bytes and counts them right, a tail
@@ -433,7 +469,9 @@ const chunkedAt = (said: string, places: ReadonlyArray<number>): ReadonlyArray<s
   const points = Array.from(said);
   const cuts = places.map((place) => place % (points.length + 1)).toSorted((a, b) => a - b);
 
-  return [...cuts, points.length].map((cut, at) => points.slice(at === 0 ? 0 : cuts[at - 1], cut).join(""));
+  return [...cuts, points.length].map((cut, at) =>
+    points.slice(at === 0 ? 0 : cuts[at - 1], cut).join(""),
+  );
 };
 
 // The texts short enough to be fed one code point at a time at every cut, and to be cut in two at every place; a longer one is fed one code point at a time at a
@@ -560,7 +598,9 @@ it.prop(
   "F34 the fold counts its kept bytes as TextEncoder does, for any text: a Reading's bytes equal the UTF-8 size of its kept text for runs of one-, two-, three- and four-byte characters mixed with lone first and second surrogate halves, at either end and side by side, in two chunks that never split a pair",
   {
     units: Arbitrary.array(
-      Arbitrary.schema(Schema.Literals(["x", "é", "一", "😀", "\uD800", "\uDBFF", "\uDC00", "\uDFFF"])),
+      Arbitrary.schema(
+        Schema.Literals(["x", "é", "一", "😀", "\uD800", "\uDBFF", "\uDC00", "\uDFFF"]),
+      ),
       { minLength: 0, maxLength: 40 },
     ),
     split: int(0, 1000),
@@ -571,7 +611,9 @@ it.prop(
     const text = units.join("");
     const drawn = split % (text.length + 1);
     const at =
-      /[\uD800-\uDBFF]/.test(text[drawn - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[drawn] ?? "") ? drawn + 1 : drawn;
+      /[\uD800-\uDBFF]/.test(text[drawn - 1] ?? "") && /[\uDC00-\uDFFF]/.test(text[drawn] ?? "")
+        ? drawn + 1
+        : drawn;
     const { empty, step } = scrubber([], byteCount(text) + 1);
     let so = empty;
 
@@ -580,9 +622,10 @@ it.prop(
       expect(so._tag, `after chunk ${index}: still reading`).toBe("Reading");
 
       if (so._tag === "Reading") {
-        expect(so.bytes, `after chunk ${index}: the kept bytes are counted as TextEncoder writes them`).toBe(
-          byteCount(so.kept),
-        );
+        expect(
+          so.bytes,
+          `after chunk ${index}: the kept bytes are counted as TextEncoder writes them`,
+        ).toBe(byteCount(so.kept));
       }
     }
   },

@@ -180,42 +180,30 @@ Top is Ada pressing Enter. Bottom is the handler.
 From the end of the step to pixels in Ada's window.
 
 B1. **The runner appends the end of the step.** `outputsOn`, `kalfa/program/src/cloudflare/internal/outputs.ts:61`.
-    `BUILT`.
-    - In: `{ _tag: "shown", answers: "7b0e…", value: <fabsh's output> }` (or `refused`).
-    - Out: `ledger.append("outputs/fabsh:1", "end:7b0e…", { type: "shown", body: {"_tag":"shown","answers":["7b0e…"],"value":{…}} })`
-      (`outputs.ts:66-70`). The id is `end:<delivery id>` for `shown` and `refused` alike (line 56, 90-93).
-    - A typed error gives `{ "_tag":"refused", "answers":"7b0e…", "error":"<error _tag>" }` (`readTag`, line 30).
-    - `IdReused` counts as written (line 75), so a repeat adds nothing.
-    - Stream name: `outputStream(name)` (`kalfa/program/src/internal/streams.ts:14`).
+`BUILT`. - In: `{ _tag: "shown", answers: "7b0e…", value: <fabsh's output> }` (or `refused`). - Out: `ledger.append("outputs/fabsh:1", "end:7b0e…", { type: "shown", body: {"_tag":"shown","answers":["7b0e…"],"value":{…}} })`
+(`outputs.ts:66-70`). The id is `end:<delivery id>` for `shown` and `refused` alike (line 56, 90-93). - A typed error gives `{ "_tag":"refused", "answers":"7b0e…", "error":"<error _tag>" }` (`readTag`, line 30). - `IdReused` counts as written (line 75), so a repeat adds nothing. - Stream name: `outputStream(name)` (`kalfa/program/src/internal/streams.ts:14`).
 
 B2. **The Ledger pushes the new entry to the page.** `Following`, `kalfa/ledger/src/cloudflare/internal/following.ts`.
-    `BUILT`.
-    - A follow is one SQLite row (reader, ref, stream, after). After a write, due rows are delivered in the
-      background. Each entry is pushed as `{"_tag":"Line","ref":4,"entry":{…}}` (`following.ts:157`).
-    - `pushAnswer` (`connections.ts:41`) calls `gateway.push(Target.cases.connection.make({id}), Answer, answer)`.
-      `Gateway.push` is at `kalfa/transport/src/cloudflare/Gateway.ts:350`.
-    - Precondition: the page sent a `Follow` for `outputs/fabsh:1` earlier. `RemoteLedger.follow` exists
-      (`Remote.ts:365`). The page code that follows is not in `kalfa/`.
-    - Laws: S16 (follow through sleeps), S17, S20 (a page loses its connection and follows again from the last
-      revision), S25 (eviction) in `kalfa/ledger/src/cloudflare/Following.test.ts`.
-    - Open bug: https://github.com/kamp-us/tea-fabrika/issues/3354 (a follow row of a gone connection is never
-      taken out).
+`BUILT`. - A follow is one SQLite row (reader, ref, stream, after). After a write, due rows are delivered in the
+background. Each entry is pushed as `{"_tag":"Line","ref":4,"entry":{…}}` (`following.ts:157`). - `pushAnswer` (`connections.ts:41`) calls `gateway.push(Target.cases.connection.make({id}), Answer, answer)`.
+`Gateway.push` is at `kalfa/transport/src/cloudflare/Gateway.ts:350`. - Precondition: the page sent a `Follow` for `outputs/fabsh:1` earlier. `RemoteLedger.follow` exists
+(`Remote.ts:365`). The page code that follows is not in `kalfa/`. - Laws: S16 (follow through sleeps), S17, S20 (a page loses its connection and follows again from the last
+revision), S25 (eviction) in `kalfa/ledger/src/cloudflare/Following.test.ts`. - Open bug: https://github.com/kamp-us/tea-fabrika/issues/3354 (a follow row of a gone connection is never
+taken out).
 
 B3. **The client half gives each entry once, in order.** `Remote.ts:360-378`. `BUILT`.
 
 B4. **The page reads the entry.** `decodeEntry(view)(entry.body)`, `kalfa/program/src/ViewEntry.ts:40`.
-    `BUILT` (pure). Out: `Heard`, `{ _tag: "shown", answers: ["7b0e…"], value }`.
+`BUILT` (pure). Out: `Heard`, `{ _tag: "shown", answers: ["7b0e…"], value }`.
 
-B5. **The page folds it.** `heard(page, entry)`, `ViewPage.ts:90`. `BUILT` (pure).
-    - A `shown` sets `data` and removes every waiting press it lists. Her press `7b0e…` stops waiting.
-    - Hearing an entry twice gives what hearing once gave.
+B5. **The page folds it.** `heard(page, entry)`, `ViewPage.ts:90`. `BUILT` (pure). - A `shown` sets `data` and removes every waiting press it lists. Her press `7b0e…` stops waiting. - Hearing an entry twice gives what hearing once gave.
 
 B6. **The page makes props and renders.** `props(view, page, press)`, `ViewDefine.ts:199`, then `view.render`.
-    `BUILT` (pure). Out: whatever `render` returns (`Node`). `props` gives none until the first `shown`.
+`BUILT` (pure). Out: whatever `render` returns (`Node`). `props` gives none until the first `shown`.
 
 B7. **The window draws the node.** `NOT BUILT` in `kalfa/`. `kalfa/window` is a glossary. Nothing on record beyond
-    the fabsh screen guideline. `fabrika/` has its own drawing and window code that does not use kalfa's view
-    (not opened beyond imports).
+the fabsh screen guideline. `fabrika/` has its own drawing and window code that does not use kalfa's view
+(not opened beyond imports).
 
 ## Where the hops do not meet
 

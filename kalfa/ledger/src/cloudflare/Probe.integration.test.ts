@@ -12,9 +12,11 @@
 // It is an integration test: it starts workerd and binds a port on 127.0.0.1, so it never runs on the laptop. R2 to R4 are not plantable:
 // they measure the platform.
 import { join } from "node:path";
+
 import { expect, layer } from "@effect/vitest";
 import { Clock, Console, Duration, Effect, Fiber, Layer, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+
 import { countBytes } from "../Ledger.test-support.ts";
 import { Deployed, deployed } from "./deploy.test-support.ts";
 
@@ -37,7 +39,9 @@ const post = (path: string, body: typeof Schema.Json.Type) =>
     const text = yield* response.text;
 
     if (response.status !== 200) {
-      return yield* Effect.die(new Error(`${path} answered ${response.status}: ${text.slice(0, 400)}`));
+      return yield* Effect.die(
+        new Error(`${path} answered ${response.status}: ${text.slice(0, 400)}`),
+      );
     }
 
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Answer))(text);
@@ -88,7 +92,12 @@ layer(
     () =>
       Effect.gen(function* () {
         const ledger = "r1";
-        const first = yield* post(`/append?ledger=${ledger}&via=c1`, { stream: "s", id: "a", type: "T", body: "{}" });
+        const first = yield* post(`/append?ledger=${ledger}&via=c1`, {
+          stream: "s",
+          id: "a",
+          type: "T",
+          body: "{}",
+        });
 
         expect(first, "the first append").toEqual({ ok: { revision: 1, position: 1 } });
 
@@ -104,15 +113,22 @@ layer(
         );
         const woke = yield* Fiber.join(waiting).pipe(Effect.timeout(TURN));
 
-        yield* fact("R1", `second caller's append answered ${show(appended.answer)} in ${appended.ms} ms`);
+        yield* fact(
+          "R1",
+          `second caller's append answered ${show(appended.answer)} in ${appended.ms} ms`,
+        );
         yield* fact(
           "R1",
           `parked wait answered ${show(woke.answer)} after ${woke.ms} ms in all (it was parked 1 s before the append)`,
         );
-        expect(woke.answer, "the parked wait is woken by the other call's append").toEqual({ ok: 2 });
+        expect(woke.answer, "the parked wait is woken by the other call's append").toEqual({
+          ok: 2,
+        });
 
         // A caller that drops its wait call: the HTTP request is cut, and the object still answers the next calls.
-        const dropped = yield* Effect.forkChild(post(`/wait?ledger=${ledger}&via=c4`, { stream: "s", after: 2 }));
+        const dropped = yield* Effect.forkChild(
+          post(`/wait?ledger=${ledger}&via=c4`, { stream: "s", after: 2 }),
+        );
 
         yield* Effect.sleep("500 millis");
         yield* Fiber.interrupt(dropped);
@@ -126,7 +142,9 @@ layer(
           "R1",
           `after a dropped wait: append ${show(after.answer)} in ${after.ms} ms, read ${show(read.answer)} in ${read.ms} ms`,
         );
-        expect(after.answer, "an append after the dropped wait").toEqual({ ok: { revision: 3, position: 3 } });
+        expect(after.answer, "an append after the dropped wait").toEqual({
+          ok: { revision: 3, position: 3 },
+        });
         expect(read.answer, "a read after the dropped wait").toEqual({
           ok: [
             { revision: 1, bytes: 2 },
@@ -157,7 +175,12 @@ layer(
         expect(counted, "the entry counts the row limit exactly").toBe(ROW_LIMIT);
 
         const appended = yield* timed(
-          post("/append?ledger=r3&via=c1", { stream: "r", id: "i", type: "T", body: JSON.stringify(body) }),
+          post("/append?ledger=r3&via=c1", {
+            stream: "r",
+            id: "i",
+            type: "T",
+            body: JSON.stringify(body),
+          }),
         );
         const read = yield* post("/read?ledger=r3&via=c1", { stream: "r", after: 0 });
 
@@ -181,7 +204,9 @@ layer(
 
         yield* fact("R4", `calibration: ${sample} loops in ${calibrated.ms} ms`);
 
-        const spinning = yield* Effect.forkChild(timed(post("/spin?name=ten", { loops: sample, rounds: tenRounds })));
+        const spinning = yield* Effect.forkChild(
+          timed(post("/spin?name=ten", { loops: sample, rounds: tenRounds })),
+        );
 
         yield* Effect.sleep("300 millis");
 
@@ -195,7 +220,9 @@ layer(
           `spin of ~10 s took ${spun.ms} ms; an append sent 300 ms into it answered ${show(during.answer)} in ${during.ms} ms`,
         );
 
-        const long = yield* timed(Effect.exit(post("/spin?name=minute", { loops: sample, rounds: tenRounds * 6 })));
+        const long = yield* timed(
+          Effect.exit(post("/spin?name=minute", { loops: sample, rounds: tenRounds * 6 })),
+        );
 
         yield* fact(
           "R4",
@@ -206,7 +233,10 @@ layer(
           post("/append?ledger=r4&via=c1", { stream: "s", id: "after", type: "T", body: "{}" }),
         );
 
-        yield* fact("R4", `an append after the long spin answered ${show(afterwards.answer)} in ${afterwards.ms} ms`);
+        yield* fact(
+          "R4",
+          `an append after the long spin answered ${show(afterwards.answer)} in ${afterwards.ms} ms`,
+        );
       }),
     { timeout: 300_000 },
   );

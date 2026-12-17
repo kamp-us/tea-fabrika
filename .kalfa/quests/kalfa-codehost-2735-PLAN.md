@@ -65,7 +65,7 @@ Memory fresh hosts are built on `MemoryHost.empty` and may fail, so the check is
 - **Octokit (the GitHub client ADR 0103 builds on).** One client and one request pipeline; who it sends as is an
   option, `authStrategy` and `auth`, read once when the client is made (`@octokit/auth-app@8.3.1` README, "create an
   `octokit` instance that is authenticated as an installation": `new Octokit({ authStrategy: createAppAuth, auth: { ...,
-installationId } })`). The pipeline is not copied per login. `hosting(settings, grant)` is that shape: one setup,
+  installationId } })`). The pipeline is not copied per login. `hosting(settings, grant)` is that shape: one setup,
   the login an option.
 - **Erlang/OTP.** A `gen_server` has one `init/1` and takes its variants as start options; two init functions that
   copy each other are not the OTP way.
@@ -122,8 +122,7 @@ const hosting = (
           guard: guarded(each),
         }),
       });
-      const ask: Ask = (effect) =>
-        Effect.provideService(effect, GitHub.GitHub, github);
+      const ask: Ask = (effect) => Effect.provideService(effect, GitHub.GitHub, github);
 
       return Effect.succeed(
         Context.make(
@@ -133,19 +132,13 @@ const hosting = (
           Context.add(
             CodeHost.CommitWriter,
             writerOf("commit", (asked) =>
-              Effect.andThen(
-                guard(asked.repository, ["push"]),
-                ask(Commit.commit(asked)),
-              ),
+              Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked))),
             ),
           ),
           Context.add(
             CodeHost.CommentWriter,
             writerOf("comment", ({ on, text }) =>
-              Effect.andThen(
-                guard(on.id.repository, ["read", "comment"]),
-                ask(comment(on, text)),
-              ),
+              Effect.andThen(guard(on.id.repository, ["read", "comment"]), ask(comment(on, text))),
             ),
           ),
         ),
@@ -153,8 +146,7 @@ const hosting = (
     }),
   );
 
-export const layer = (settings: Settings.Values) =>
-  hosting(settings, Option.none()); // its doc comment stays
+export const layer = (settings: Settings.Values) => hosting(settings, Option.none()); // its doc comment stays
 export const granted = (
   grant: AccessGrant.AccessGrant,
   settings: Settings.Values, // its doc comment stays
@@ -169,11 +161,7 @@ The test side, a sketch, in `Apps.test-support.ts`:
 
 ```ts
 /** What `granted` checks for every write, the test's own copy: `read` and `comment` for a comment, `push` for a commit. */
-export const WRITES: ReadonlyArray<AccessGrant.Action> = [
-  "read",
-  "comment",
-  "push",
-];
+export const WRITES: ReadonlyArray<AccessGrant.Action> = ["read", "comment", "push"];
 
 /** The grants below end one hour after the test clock's start; the laws run at its start. */
 const EXPIRES = DateTime.makeUnsafe(3_600_000);
@@ -285,7 +273,7 @@ No file outside `src/github/` changes. No new dependency.
 1. **Laws.** `Apps.test-support.ts` and `CodeHostGitHub.test.ts` as above: F2 and F6 per host, the witnesses, the
    stronger git line. Green on main; each plant checked once by hand and reverted. About 1.5 agent hours.
 2. **The fold.** `CodeHostGitHub.ts` as above. Every law of the package stays green: `nice -n 15 pnpm exec turbo run
-test typecheck --filter=@kalfa/codehost`, then `pnpm lint` (the whole-repo passes, since CI's pull request lint
+   test typecheck --filter=@kalfa/codehost`, then `pnpm lint` (the whole-repo passes, since CI's pull request lint
    skips them). About 0.5 agent hours.
 
 ## Glossary

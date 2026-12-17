@@ -37,9 +37,9 @@ import * as Rec from "effect/Record";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
-
 import * as fc from "fast-check";
 import { assert } from "vitest";
+
 import { Writer } from "../access/SessionManager.ts";
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Activity } from "../processes/Process.ts";
@@ -66,7 +66,9 @@ const fake = <A>(value: object): A => value as A;
 const bindings = (instance: string, saved: Parameters<typeof StartsTest.reply>[0]): Env =>
   fake({
     INSTANCE: instance,
-    PROJECT: { getByName: () => ({ settingsStart: () => Promise.resolve(StartsTest.reply(saved)) }) },
+    PROJECT: {
+      getByName: () => ({ settingsStart: () => Promise.resolve(StartsTest.reply(saved)) }),
+    },
   });
 
 // Both ways an object reads its setting today. `starts` is the library's own read, which fails
@@ -82,7 +84,9 @@ const shell = (env: Env, route: (typeof routes)[number]) => {
       ? recordedLayer(env)
       : recordedLayer(
           env,
-          settings(env).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause }))),
+          settings(env).pipe(
+            Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+          ),
         );
 
   const ready = Layer.unwrap(
@@ -101,7 +105,10 @@ const shell = (env: Env, route: (typeof routes)[number]) => {
 
 // The three kinds of bad setting the plan names. Each is a recipe applied to a good setting.
 const damage = fc.oneof(
-  fc.record({ _tag: fc.constant("broken" as const), at: fc.double({ min: 0, max: 1, noNaN: true }) }),
+  fc.record({
+    _tag: fc.constant("broken" as const),
+    at: fc.double({ min: 0, max: 1, noNaN: true }),
+  }),
   fc.record({ _tag: fc.constant("missing" as const), pick: fc.nat() }),
   fc.record({ _tag: fc.constant("extra" as const), key: fc.string(), value: fc.jsonValue() }),
 );
@@ -156,8 +163,10 @@ const processCalls = {
   open: (process: ProcessShape) => process.open("law-3"),
   mailed: (process: ProcessShape) => process.mailed(),
   due: (process: ProcessShape) => process.due(1),
-  restart: (process: ProcessShape) => process.restart({ id: descriptor.id, build: descriptor.build }),
-  activity: (process: ProcessShape) => process.activity(Activity.cases.idle.make({ process: descriptor.id })),
+  restart: (process: ProcessShape) =>
+    process.restart({ id: descriptor.id, build: descriptor.build }),
+  activity: (process: ProcessShape) =>
+    process.activity(Activity.cases.idle.make({ process: descriptor.id })),
   recover: (process: ProcessShape) => process.recover(),
 };
 
@@ -202,7 +211,9 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
           // The decoder's failure can quote the setting, so only a fixed summary leaves the object:
           // a StartsError as its wire form with no cause, a LedgerError as its reason alone.
           if (route === "starts") {
-            expect(failure).toStrictEqual(Failure.make({ reason: Failure.fields.reason.cases.Decode.make({}) }));
+            expect(failure).toStrictEqual(
+              Failure.make({ reason: Failure.fields.reason.cases.Decode.make({}) }),
+            );
           } else {
             expect(failure).toBeInstanceOf(LedgerError);
             expect(failure).toMatchObject({ reason: "bad_row" });
@@ -210,11 +221,15 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
             expect(failure.cause, "the cause stays inside the object").toBeUndefined();
           }
 
-          expect(broken.builds(), "a failed build is not kept: the next call builds again").toBe(call);
+          expect(broken.builds(), "a failed build is not kept: the next call builds again").toBe(
+            call,
+          );
         }
 
         // The same shell on the good setting: one build, kept, and the setting's own value.
-        const kept = yield* Effect.sync(() => shell(bindings(Formatter.formatJson(good), good), route));
+        const kept = yield* Effect.sync(() =>
+          shell(bindings(Formatter.formatJson(good), good), route),
+        );
         const first = yield* kept.service;
         expect(first.port).toBe(port);
 
@@ -263,7 +278,9 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
         const allowed = new Set(
           [
             ["SELECT name FROM sqlite_master WHERE name='process_state'"],
-            ["CREATE TABLE IF NOT EXISTS quota_local (account TEXT PRIMARY KEY,value TEXT NOT NULL)"],
+            [
+              "CREATE TABLE IF NOT EXISTS quota_local (account TEXT PRIMARY KEY,value TEXT NOT NULL)",
+            ],
             ["CREATE TABLE IF NOT EXISTS quota_fault (name TEXT PRIMARY KEY,value TEXT NOT NULL)"],
             ["INSERT OR IGNORE INTO quota_fault (name,value) VALUES (?,?)", descriptor.name, ""],
             ["SELECT value FROM quota_fault WHERE name=?", descriptor.name],
@@ -413,7 +430,10 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
     ({ path, method, status, upgrade, reason, text }) =>
       Effect.gen(function* () {
         const url = `http://127.0.0.1:8787${path}`;
-        const request = new Request(url, { method, headers: upgrade ? { upgrade: "websocket" } : {} });
+        const request = new Request(url, {
+          method,
+          headers: upgrade ? { upgrade: "websocket" } : {},
+        });
         const response = new Response(status === 204 ? null : text, { status });
         const given: Array<Request> = [];
 
@@ -431,10 +451,14 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
         const run: Effect.Effect<Response, never, never> = makeRequestEffect(fake(request), slot);
         const answered: unknown = yield* run;
         expect(given).toHaveLength(1);
-        expect(given[0], "the handler reads the platform's Request, not a rebuilt one").toBe(request);
+        expect(given[0], "the handler reads the platform's Request, not a rebuilt one").toBe(
+          request,
+        );
         expect(answered, "the answer is the handler's Response, not a copy").toBe(response);
 
-        const failing = ObjectService.fromWebHandler(() => Effect.fail(new LedgerError({ reason, message: text })));
+        const failing = ObjectService.fromWebHandler(() =>
+          Effect.fail(new LedgerError({ reason, message: text })),
+        );
 
         const refusing: Effect.Effect<Response, never, never> = makeRequestEffect(
           fake(new Request(url, { method })),
@@ -443,7 +467,9 @@ describe("T502 S1, the helpers every object shell uses, fabrika/", () => {
 
         const refused: Response = yield* refusing;
         expect(refused.status).toBeGreaterThanOrEqual(500);
-        expect(yield* HttpClientResponse.fromWeb(HttpClientRequest.get(url), refused).text).not.toContain(text);
+        expect(
+          yield* HttpClientResponse.fromWeb(HttpClientRequest.get(url), refused).text,
+        ).not.toContain(text);
       }),
   );
 });

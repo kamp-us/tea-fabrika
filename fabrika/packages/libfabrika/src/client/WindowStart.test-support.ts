@@ -35,7 +35,10 @@ export class MemorySocket implements Socket.WebSocketLike {
   closedWith: number | null = null;
   readonly url: string;
   private readonly hooks: Hooks;
-  private readonly listeners = new Map<Kind, Array<{ readonly fn: Listener; readonly once: boolean }>>();
+  private readonly listeners = new Map<
+    Kind,
+    Array<{ readonly fn: Listener; readonly once: boolean }>
+  >();
   private readonly waiting = new Map<Kind, Array<Socket.WebSocketEvent>>();
 
   constructor(url: string, hooks: Hooks = {}) {
@@ -44,7 +47,10 @@ export class MemorySocket implements Socket.WebSocketLike {
   }
 
   addEventListener(type: Kind, listener: Listener, options?: { readonly once?: boolean }): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), { fn: listener, once: options?.once === true }]);
+    this.listeners.set(type, [
+      ...(this.listeners.get(type) ?? []),
+      { fn: listener, once: options?.once === true },
+    ]);
     this.readers += type === "message" ? 1 : 0;
     const held = this.waiting.get(type) ?? [];
     this.waiting.delete(type);

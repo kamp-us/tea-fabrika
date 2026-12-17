@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RateLimiter from "effect/persistence/RateLimiter";
 import * as Schema from "effect/Schema";
+
 import type { Sql } from "../Sql.ts";
 import * as Rate from "./internal/rateLimit.ts";
 import { Policy } from "./RateLimit.ts";
@@ -24,7 +25,10 @@ const encode = Schema.encodeSync(Schema.fromJsonString(Saved));
 
 const fail = (cause: unknown) =>
   new RateLimiter.RateLimiterError({
-    reason: new RateLimiter.RateLimitStoreError({ message: "Gateway budget storage failed", cause }),
+    reason: new RateLimiter.RateLimitStoreError({
+      message: "Gateway budget storage failed",
+      cause,
+    }),
   });
 
 const unsupported = Effect.fail(fail(new Error("Unsupported gateway budget operation")));
@@ -42,7 +46,10 @@ const make = (sql: Sql, options: { readonly build: string; readonly policy: Poli
       if (
         request.tokens !== 1 ||
         request.limit !== policy.limit ||
-        !Duration.equals(request.refillRate, Duration.divideUnsafe(Duration.millis(policy.window), policy.limit))
+        !Duration.equals(
+          request.refillRate,
+          Duration.divideUnsafe(Duration.millis(policy.window), policy.limit),
+        )
       ) {
         return yield* unsupported;
       }
@@ -57,8 +64,12 @@ const make = (sql: Sql, options: { readonly build: string; readonly policy: Poli
             );
             sql.exec("CREATE INDEX IF NOT EXISTS gateway_limits_until ON gateway_limits(until)");
             sql.exec("DELETE FROM gateway_limits WHERE until<=?", at);
-            const row = sql.exec("SELECT until,value FROM gateway_limits WHERE sender=?", request.key)[0];
-            const model = row === undefined ? Rate.machine.init(null, {})[0] : decode(row.value).model;
+            const row = sql.exec(
+              "SELECT until,value FROM gateway_limits WHERE sender=?",
+              request.key,
+            )[0];
+            const model =
+              row === undefined ? Rate.machine.init(null, {})[0] : decode(row.value).model;
 
             const [next, commands] = applyCell<
               typeof Rate.Model.Type,
@@ -111,4 +122,5 @@ const make = (sql: Sql, options: { readonly build: string; readonly policy: Poli
 export const layer = (
   sql: Sql,
   options: { readonly build: string; readonly policy: Policy },
-): Layer.Layer<RateLimiter.RateLimiterStore> => Layer.succeed(RateLimiter.RateLimiterStore, make(sql, options));
+): Layer.Layer<RateLimiter.RateLimiterStore> =>
+  Layer.succeed(RateLimiter.RateLimiterStore, make(sql, options));

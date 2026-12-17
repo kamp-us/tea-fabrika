@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+
 import {
   ADMITTED,
   answerMsg,
@@ -34,7 +35,11 @@ const Wire = {
   admitted: Schema.Struct({
     version: Schema.Int,
     ping: Finite.check(Schema.isGreaterThanOrEqualTo(0)),
-    identity: Schema.Struct({ key: Schema.String, person: Schema.String, as: Schema.Literals(["window"]) }),
+    identity: Schema.Struct({
+      key: Schema.String,
+      person: Schema.String,
+      as: Schema.Literals(["window"]),
+    }),
   }),
   entries: Schema.Struct({
     entries: Schema.Array(
@@ -83,7 +88,8 @@ const door = {
       ...(ms === undefined ? {} : { ms }),
     } as WindowMsg),
   /** After a challenge: `initialize` is out with the handshake's live id. */
-  initializing: (): WindowModel => door.frame(door.boot(), rpc({ method: "challenge", params: { nonce: "n1" } }))[0],
+  initializing: (): WindowModel =>
+    door.frame(door.boot(), rpc({ method: "challenge", params: { nonce: "n1" } }))[0],
   /** After `not_granted`: the handshake's knock is out. */
   knocking: (): WindowModel => {
     const s = door.initializing();
@@ -105,7 +111,9 @@ const door = {
   opening: (): WindowModel => {
     const s = door.online();
     const read = Option.getOrThrow(Arr.findFirst(s.flight, (f) => f.call._tag === "read"));
-    const entries = [{ _tag: "started", by: "brain", body: { process: PID_A, name: "checklist:1" }, rev: 1 }];
+    const entries = [
+      { _tag: "started", by: "brain", body: { process: PID_A, name: "checklist:1" }, rev: 1 },
+    ];
 
     return door.frame(s, rpc({ id: read.id, result: { entries } }), 1)[0];
   },
@@ -141,7 +149,11 @@ type Family = {
   readonly text: (s: WindowModel, sent: Record<string, unknown>) => readonly [string, number?];
   /** The object the frame carries for a generated value: the value itself, unless a notice adds its pid. */
   readonly sent?: (value: Record<string, unknown>) => Record<string, unknown>;
-  readonly good: (prev: WindowModel, after: readonly [WindowModel, ReadonlyArray<Cmd>], value: any) => void;
+  readonly good: (
+    prev: WindowModel,
+    after: readonly [WindowModel, ReadonlyArray<Cmd>],
+    value: any,
+  ) => void;
   readonly drop: ReadonlyArray<string>;
   readonly wrong: Readonly<Record<string, unknown>>;
 };
@@ -153,8 +165,11 @@ const flightFor = (s: WindowModel, tag: string) => {
   return found!;
 };
 
-const sameAs = (prev: WindowModel, after: readonly [WindowModel, ReadonlyArray<Cmd>], owner: WindowMsg) =>
-  expect(after, `not the same as ${owner._tag}`).toEqual(step(prev, owner));
+const sameAs = (
+  prev: WindowModel,
+  after: readonly [WindowModel, ReadonlyArray<Cmd>],
+  owner: WindowMsg,
+) => expect(after, `not the same as ${owner._tag}`).toEqual(step(prev, owner));
 
 const helloWith = (after: readonly [WindowModel, ReadonlyArray<Cmd>], nonce: string) =>
   expect(
@@ -186,7 +201,8 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     schema: Wire.code,
     from: door.knocking,
     text: (_s, params) => [rpc({ method: "gateway.waiting", params })],
-    good: (_p, [next], v) => expect(next.link).toMatchObject({ _tag: "waiting_grant", code: v.code, until: v.until }),
+    good: (_p, [next], v) =>
+      expect(next.link).toMatchObject({ _tag: "waiting_grant", code: v.code, until: v.until }),
     drop: ["code", "until"],
     wrong: { code: 7, until: "soon" },
   },
@@ -194,7 +210,8 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     schema: Wire.admitted,
     from: door.initializing,
     text: (s, result) => [rpc({ id: handshakeIn(s).id, result })],
-    good: (_p, [next], v) => expect(next.link).toMatchObject({ _tag: "online", dial: 1, ping: v.ping }),
+    good: (_p, [next], v) =>
+      expect(next.link).toMatchObject({ _tag: "online", dial: 1, ping: v.ping }),
     drop: ["version", "ping", "identity"],
     wrong: { version: "one", ping: "5s", identity: "me" },
   },
@@ -204,7 +221,9 @@ const FAMILIES: Readonly<Record<string, Family>> = {
   refusal: {
     schema: Wire.refusal,
     from: door.initializing,
-    text: (s, data) => [rpc({ id: handshakeIn(s).id, error: { code: -32000, message: "no", data } })],
+    text: (s, data) => [
+      rpc({ id: handshakeIn(s).id, error: { code: -32000, message: "no", data } }),
+    ],
     good: (p, [next, cmds], v) => {
       const word = /^[a-z_]{1,40}$/.test(v.reason) ? v.reason : "other";
       const knocks = v.reason === "not_granted";
@@ -214,7 +233,9 @@ const FAMILIES: Readonly<Record<string, Family>> = {
       expect(
         Arr.filter(Arr.map(cmds, recordIn), (r) => r?._tag === "connect"),
         `the connect rows for ${v.reason}`,
-      ).toEqual(knocks ? [] : [{ _tag: "connect", dial: 1, result: "refused", reason: word, ms: 0 }]);
+      ).toEqual(
+        knocks ? [] : [{ _tag: "connect", dial: 1, result: "refused", reason: word, ms: 0 }],
+      );
       expect(next.link, "the link keeps its own path").toEqual(p.link);
     },
     drop: ["reason"],
@@ -224,7 +245,8 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     schema: Wire.code,
     from: door.knocking,
     text: (s, result) => [rpc({ id: handshakeIn(s).id, result })],
-    good: (_p, [next], v) => expect(next.link).toMatchObject({ _tag: "waiting_grant", code: v.code, until: v.until }),
+    good: (_p, [next], v) =>
+      expect(next.link).toMatchObject({ _tag: "waiting_grant", code: v.code, until: v.until }),
     drop: ["code", "until"],
     wrong: { code: 7, until: "soon" },
   },
@@ -248,7 +270,13 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     from: door.opening,
     text: (s, result) => [rpc({ id: flightFor(s, "open").id, result }), 3],
     good: (p, after, v) =>
-      sameAs(p, after, { ...Tag.cases.open_ok.make({}), id: flightFor(p, "open").id, dial: 1, value: v, ms: 3 }),
+      sameAs(p, after, {
+        ...Tag.cases.open_ok.make({}),
+        id: flightFor(p, "open").id,
+        dial: 1,
+        value: v,
+        ms: 3,
+      }),
     drop: ["rev", "view"],
     wrong: { rev: "one" },
   },
@@ -257,7 +285,13 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     from: door.sending,
     text: (s, result) => [rpc({ id: flightFor(s, "send").id, result }), 3],
     good: (p, after, v) =>
-      sameAs(p, after, { ...Tag.cases.send_ok.make({}), id: flightFor(p, "send").id, dial: 1, value: v, ms: 3 }),
+      sameAs(p, after, {
+        ...Tag.cases.send_ok.make({}),
+        id: flightFor(p, "send").id,
+        dial: 1,
+        value: v,
+        ms: 3,
+      }),
     drop: ["_tag"],
     wrong: { _tag: 7 },
   },
@@ -267,7 +301,11 @@ const FAMILIES: Readonly<Record<string, Family>> = {
     sent: (v) => ({ pid: PID_A, type: "whole", ...v }),
     text: (_s, params) => [rpc({ method: "view.whole", params })],
     good: (p, after, v) =>
-      sameAs(p, after, { ...Tag.cases.view.make({}), pid: PID_A, note: { pid: PID_A, type: "whole", ...v } }),
+      sameAs(p, after, {
+        ...Tag.cases.view.make({}),
+        pid: PID_A,
+        note: { pid: PID_A, type: "whole", ...v },
+      }),
     drop: ["pid", "type"],
     wrong: { pid: 7, type: "other" },
   },
@@ -280,7 +318,13 @@ const FAMILIES: Readonly<Record<string, Family>> = {
       sameAs(
         p,
         after,
-        answerMsg({ ...Tag.cases.wait_ok.make({}), id: flightFor(p, "wait").id, dial: 1, value: v, ms: 3 }),
+        answerMsg({
+          ...Tag.cases.wait_ok.make({}),
+          id: flightFor(p, "wait").id,
+          dial: 1,
+          value: v,
+          ms: 3,
+        }),
       ),
     drop: ["rev"],
     wrong: { rev: "one" },
@@ -294,7 +338,13 @@ const FAMILIES: Readonly<Record<string, Family>> = {
       sameAs(
         p,
         after,
-        answerMsg({ ...Tag.cases.monitor_ok.make({}), id: flightFor(p, "monitor").id, dial: 1, value: null, ms: 3 }),
+        answerMsg({
+          ...Tag.cases.monitor_ok.make({}),
+          id: flightFor(p, "monitor").id,
+          dial: 1,
+          value: null,
+          ms: 3,
+        }),
       ),
     drop: [],
     wrong: { watching: true },
@@ -317,7 +367,9 @@ const FAMILIES: Readonly<Record<string, Family>> = {
 
 /** The params of a notice, or the result of an answer, with one field dropped or of the wrong type. */
 const mutations = (family: Family, sent: Record<string, unknown>) => [
-  ...Arr.map(family.drop, (k) => Rec.fromEntries(Arr.filter(Rec.toEntries(sent), ([key]) => key !== k))),
+  ...Arr.map(family.drop, (k) =>
+    Rec.fromEntries(Arr.filter(Rec.toEntries(sent), ([key]) => key !== k)),
+  ),
   ...Arr.map(Rec.toEntries(family.wrong), ([k, v]) => ({ ...sent, [k]: v })),
 ];
 

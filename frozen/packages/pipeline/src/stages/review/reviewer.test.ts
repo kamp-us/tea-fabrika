@@ -12,11 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
+
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { noSpend, type Open } from "@kampus/fabrika-old/agents/claude";
 import { refusal } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, Stream } from "effect";
 import { afterAll, describe, expect, it, vi } from "vitest";
+
 import { initOf, resultOf, scriptedOpen, turnOf } from "../../draft-scripted.ts";
 import { criteriaIn } from "./pack.ts";
 import {
@@ -46,7 +48,10 @@ describe("what the reviewer is sent", () => {
 
   it("is told the repository's own rules, from the base branch, as standing checks it files breaches of", () => {
     const rule = "A change that touches a package's published surface also needs a changeset.";
-    const text = promptOf(briefOf({ ...WHOLE, rules: [{ file: "CLAUDE.md", text: `# repo\n\n${rule}\n` }] }), null);
+    const text = promptOf(
+      briefOf({ ...WHOLE, rules: [{ file: "CLAUDE.md", text: `# repo\n\n${rule}\n` }] }),
+      null,
+    );
     expect(text).toContain("# The repository's own rules");
     expect(text).toContain("## CLAUDE.md");
     expect(text).toContain(rule);
@@ -60,7 +65,9 @@ describe("what the reviewer is sent", () => {
 
   it("with no rules on the base, is told the change's own rule files do not count", () => {
     expect(prompt).toContain("The base branch keeps no CLAUDE.md or AGENTS.md at its top.");
-    expect(prompt).toContain("A rule that only this change adds is not one the change is judged by.");
+    expect(prompt).toContain(
+      "A rule that only this change adds is not one the change is judged by.",
+    );
     expect(prompt).not.toContain("## CLAUDE.md");
   });
 
@@ -75,10 +82,16 @@ describe("what the reviewer is sent", () => {
 
   it("tells it, on purpose, to read and think freely first and to fill the form only at the very end", () => {
     expect(prompt).toContain("Read and think freely first.");
-    expect(prompt).toContain("Do not think about the form while you do this, and do not fill it in as you go.");
-    expect(prompt).toContain("Fill the form only at the very end, once, when you know what you think.");
+    expect(prompt).toContain(
+      "Do not think about the form while you do this, and do not fill it in as you go.",
+    );
+    expect(prompt).toContain(
+      "Fill the form only at the very end, once, when you know what you think.",
+    );
     // The way of working comes before anything it could start grading.
-    expect(prompt.indexOf("# How to work")).toBeLessThan(prompt.indexOf("# The ticket's acceptance criteria"));
+    expect(prompt.indexOf("# How to work")).toBeLessThan(
+      prompt.indexOf("# The ticket's acceptance criteria"),
+    );
     expect(prompt.indexOf("# The form")).toBeGreaterThan(prompt.indexOf("# The diff"));
   });
 
@@ -104,7 +117,9 @@ describe("what the reviewer is sent", () => {
   it("shows an evidence mark beside its criterion, and says what to do when its proof was not given", () => {
     const criteria = criteriaIn(recorded("tickets/623.md"));
     const text = promptOf(briefOf({ ...WHOLE, criteria }), null);
-    expect(text).toContain('Evidence mark: its proof is said to live in: a "Fixture run" section in the PR body');
+    expect(text).toContain(
+      'Evidence mark: its proof is said to live in: a "Fixture run" section in the PR body',
+    );
     expect(text).toContain("`unseen` is not a fail and not a pass.");
     expect(text).toContain("Never grade a row `fail` because you could not look.");
   });
@@ -121,8 +136,12 @@ describe("what the reviewer is sent", () => {
     expect(text).toContain("# Your focus for this run");
     expect(text).toContain(focus);
     expect(text).toContain("every criterion gets a row");
-    expect(text.indexOf("# Your focus for this run")).toBeGreaterThan(text.indexOf("# How to work"));
-    expect(text.indexOf("# Your focus for this run")).toBeLessThan(text.indexOf("# The ticket's acceptance criteria"));
+    expect(text.indexOf("# Your focus for this run")).toBeGreaterThan(
+      text.indexOf("# How to work"),
+    );
+    expect(text.indexOf("# Your focus for this run")).toBeLessThan(
+      text.indexOf("# The ticket's acceptance criteria"),
+    );
     // No focus: the text is what it was before there was one.
     expect(prompt).not.toContain("# Your focus for this run");
     expect(promptOf(BRIEF, null, null)).toBe(prompt);
@@ -130,7 +149,10 @@ describe("what the reviewer is sent", () => {
 
   it("fences the diff and the deviations so nothing inside them can close the fence", () => {
     const diff = "+ a line\n+```ts\n+const x = 1;\n+````\n+ after";
-    const text = promptOf(briefOf({ ...WHOLE, diff, deviations: { state: "listed", text: "- one ``` two" } }), null);
+    const text = promptOf(
+      briefOf({ ...WHOLE, diff, deviations: { state: "listed", text: "- one ``` two" } }),
+      null,
+    );
     expect(text).toContain(`\`\`\`\`\`diff\n${diff}\n\`\`\`\`\`\n`);
     expect(text).toContain("````\n- one ``` two\n````");
   });
@@ -148,17 +170,25 @@ describe("what the reviewer is sent", () => {
       }),
       null,
     );
-    expect(text).toContain("- c5: [ ] A changeset for `@demlik/code-graph` covers the new exit code");
+    expect(text).toContain(
+      "- c5: [ ] A changeset for `@demlik/code-graph` covers the new exit code",
+    );
     expect(text.length).toBeGreaterThan(recorded("compare-final.diff").length);
   });
 });
 
 const SETTINGS: Settings = { model: "opus", effort: "medium", budget: 2 };
-const NOTE: Note = { title: "An old doc is stale", body: "It names a flag that is gone.", at: null };
+const NOTE: Note = {
+  title: "An old doc is stale",
+  body: "It names a flag that is gone.",
+  at: null,
+};
 
 /** Call a served tool the way the SDK would: with whatever the agent wrote. Its own input type is the SDK's zod shape, which says nothing here. */
 const callTool = (served: ReturnType<typeof openedTools>[number] | undefined, args: unknown) =>
-  served === undefined ? Promise.reject(new Error("no tool")) : served.handler(args as never, undefined);
+  served === undefined
+    ? Promise.reject(new Error("no tool"))
+    : served.handler(args as never, undefined);
 
 /** Doors that keep each call and answer `heard`. */
 function doors(heard: Heard = "taken") {
@@ -176,7 +206,12 @@ function doors(heard: Heard = "taken") {
 describe("what the reviewer is allowed", () => {
   const TREE = "/tmp/review-1/code";
   const refused: string[] = [];
-  const options = reviewerOptions(SETTINGS, TREE, (tool, why) => refused.push(`${tool}: ${why}`), doors().tools);
+  const options = reviewerOptions(
+    SETTINGS,
+    TREE,
+    (tool, why) => refused.push(`${tool}: ${why}`),
+    doors().tools,
+  );
 
   it("has three built-in tools, all of them reads, and the one tool its machine opened", () => {
     expect(options.tools).toEqual(["Read", "Grep", "Glob"]);
@@ -288,10 +323,14 @@ describe("a live reviewer whose query is scripted", () => {
     const repo = mkdtempSync(join(tmpdir(), "reviewer-test-"));
     dirs.push(repo);
     const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
-        cwd: repo,
-        encoding: "utf8",
-      }).trim();
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        {
+          cwd: repo,
+          encoding: "utf8",
+        },
+      ).trim();
     git("init", "-q");
     writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
     more(repo);
@@ -318,8 +357,14 @@ describe("a live reviewer whose query is scripted", () => {
     const said = Effect.runPromise(
       Effect.gen(function* () {
         const reviewer = yield* Reviewer;
-        return [...(yield* Stream.runCollect(reviewer.review(briefOf({ ...WHOLE, head }), SETTINGS, null)))];
-      }).pipe(Effect.provide(liveReviewer({ repo, open, ...(focus === undefined ? {} : { focus }) }))),
+        return [
+          ...(yield* Stream.runCollect(
+            reviewer.review(briefOf({ ...WHOLE, head }), SETTINGS, null),
+          )),
+        ];
+      }).pipe(
+        Effect.provide(liveReviewer({ repo, open, ...(focus === undefined ? {} : { focus }) })),
+      ),
     );
     /** How the run ended: the last thing it said, and the only `ended`. */
     const drafted = said.then((all) => {
@@ -375,7 +420,8 @@ describe("a live reviewer whose query is scripted", () => {
 
     expect(await drafted).toEqual({
       answer: "broke",
-      error: "the SDK listed 2 tools the run's options do not name, so the run was ended at its start",
+      error:
+        "the SDK listed 2 tools the run's options do not name, so the run was ended at its start",
       spend: noSpend,
       tools: [],
       refused: [],
@@ -412,7 +458,9 @@ describe("one run as a stream", () => {
           Effect.gen(function* () {
             const [fileNote] = openedTools(tools);
             const call = (args: unknown) =>
-              Effect.orDie(Effect.tryPromise({ try: () => callTool(fileNote, args), catch: String }));
+              Effect.orDie(
+                Effect.tryPromise({ try: () => callTool(fileNote, args), catch: String }),
+              );
             yield* call(NOTE);
             yield* call({ ...NOTE, title: "A second one" });
             return { answer: "misfit" as const, ...RAN };

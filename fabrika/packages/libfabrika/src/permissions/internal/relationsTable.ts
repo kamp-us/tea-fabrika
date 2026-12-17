@@ -4,6 +4,7 @@
 import { applyCell } from "@demlik/tea";
 import { Machine } from "@demlik/tea/effect";
 import * as Schema from "effect/Schema";
+
 import { Row } from "../Relation.ts";
 
 const Model = Schema.Struct({ tuples: Schema.ReadonlySet(Schema.String) });
@@ -69,5 +70,7 @@ export const fold = (rows: Iterable<typeof Row.Type>) => {
  *
  * @internal
  */
-export const holds = (tuples: { readonly [TuplesTypeId]: ReadonlySet<string> }, key: string): boolean =>
-  tuples[TuplesTypeId].has(key);
+export const holds = (
+  tuples: { readonly [TuplesTypeId]: ReadonlySet<string> },
+  key: string,
+): boolean => tuples[TuplesTypeId].has(key);

@@ -3,6 +3,7 @@
 // It holds from the repo root and from this package's folder alike.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 

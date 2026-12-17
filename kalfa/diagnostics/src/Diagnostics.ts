@@ -6,6 +6,7 @@
  * This file holds the contract only. Whoever runs the handler provides it: a command that prints, or the test Layer in `TestDiagnostics`. The package never prints and never logs.
  */
 import { Context, Effect, Schema } from "effect";
+
 import * as Diagnostic from "./Diagnostic.ts";
 
 // A reported diagnostic that came through `report`: its code was declared with `make`, and its fields passed
@@ -67,9 +68,10 @@ export const report = Effect.fn("diagnostics.report")(function* (
   declared: Diagnostic.Declared,
   fields: Fields,
 ): Effect.fn.Return<void, never, Diagnostics> {
-  const reported = yield* Schema.decodeUnknownEffect(Diagnostic.Reported)({ ...fields, code: declared.code }).pipe(
-    Effect.orDie,
-  );
+  const reported = yield* Schema.decodeUnknownEffect(Diagnostic.Reported)({
+    ...fields,
+    code: declared.code,
+  }).pipe(Effect.orDie);
 
   yield* Effect.annotateCurrentSpan({
     "kalfa.diagnostics.code": reported.code,

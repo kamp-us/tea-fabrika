@@ -9,6 +9,7 @@
  * this file. No transport is named here: each function takes the send it guards.
  */
 import { Cause, type Duration, Effect, Exit, Option, Redacted, Result, Stream } from "effect";
+
 import type { Entry, NewEntry, Placed, Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import { BadRow, EmptyTypes, type Failure, type Refusal } from "../Errors.ts";
@@ -192,14 +193,19 @@ export const streams = (
  *
  * @category answers
  */
-export const possible = <A, E>(exit: Exit.Exit<A, E>, answer: unknown): Effect.Effect<Exit.Exit<A, E>, BadRow> => {
+export const possible = <A, E>(
+  exit: Exit.Exit<A, E>,
+  answer: unknown,
+): Effect.Effect<Exit.Exit<A, E>, BadRow> => {
   if (Exit.isSuccess(exit)) {
     return Effect.succeed(exit);
   }
 
   const [reason, ...more] = exit.cause.reasons;
 
-  return reason !== undefined && more.length === 0 && (Cause.isFailReason(reason) || Cause.isDieReason(reason))
+  return reason !== undefined &&
+    more.length === 0 &&
+    (Cause.isFailReason(reason) || Cause.isDieReason(reason))
     ? Effect.succeed(exit)
     : Effect.fail(new BadRow({ cause: Redacted.make(answer) }));
 };

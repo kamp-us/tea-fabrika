@@ -18,7 +18,10 @@ const layer = GitHubTest.layer([
     total_count: 1,
     check_runs: [{ id: 7, name: "lint", status: "completed", conclusion: null, head_sha: "abc" }],
   })),
-  GitHubTest.refuse(CancelRun, { status: 409, message: "Cannot cancel a workflow run that is completed." }),
+  GitHubTest.refuse(CancelRun, {
+    status: 409,
+    message: "Cannot cancel a workflow run that is completed.",
+  }),
 ]);
 ```
 
@@ -37,7 +40,9 @@ on the Clock, as the live client does, so the test hangs unless it moves `TestCl
 once, give the Layer a longest wait of zero:
 
 ```ts
-const limited = GitHubTest.layer([GitHubTest.refuse(GetRepo, { status: 429 })], { longestWait: "0 seconds" });
+const limited = GitHubTest.layer([GitHubTest.refuse(GetRepo, { status: 429 })], {
+  longestWait: "0 seconds",
+});
 ```
 
 ## Answer a list in pages
@@ -47,7 +52,11 @@ const limited = GitHubTest.layer([GitHubTest.refuse(GetRepo, { status: 429 })], 
 
 ```ts
 const layer = GitHubTest.layer([
-  GitHubTest.pages(ListBranches, [[{ name: "master" }], [{ name: "octocat-patch-1" }], [{ name: "test" }]]),
+  GitHubTest.pages(ListBranches, [
+    [{ name: "master" }],
+    [{ name: "octocat-patch-1" }],
+    [{ name: "test" }],
+  ]),
 ]);
 ```
 
@@ -82,7 +91,11 @@ const github = GitHubTest.httpClient([GitHubTest.answer(GetRepo, () => ({ id: 1 
 });
 
 const live = GitHubLive.layer({
-  login: new GitHub.Login.Installation({ appId: 4242, key: Redacted.make(pkcs8Pem), installationId: 7 }),
+  login: new GitHub.Login.Installation({
+    appId: 4242,
+    key: Redacted.make(pkcs8Pem),
+    installationId: 7,
+  }),
   settings,
 }).pipe(Layer.provide(github.layer));
 

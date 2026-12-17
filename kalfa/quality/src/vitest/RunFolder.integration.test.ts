@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
 import { expect, it } from "@effect/vitest";
 import * as fc from "fast-check";
+
 import { runsFor } from "./Depth.ts";
 import { SEED } from "./Seed.ts";
 
@@ -16,7 +18,9 @@ import { SEED } from "./Seed.ts";
 
 /** The `vr-*` run folders and `hh-*` homes anywhere under `temp`. */
 const leftUnder = (temp: string): Array<string> =>
-  readdirSync(temp, { recursive: true, encoding: "utf8" }).filter((path) => /^(vr|hh)-/.test(basename(path)));
+  readdirSync(temp, { recursive: true, encoding: "utf8" }).filter((path) =>
+    /^(vr|hh)-/.test(basename(path)),
+  );
 
 /** Runs `body` with a fresh temp folder of its own, which it removes after. */
 const withTemp = async <A>(prefix: string, body: (temp: string) => Promise<A>): Promise<A> => {
@@ -93,7 +97,11 @@ if (end === "throw") setTimeout(() => { throw new Error("the run ends with an un
 `;
 
 /** Runs the child with `temp` as its TMPDIR and answers the folders it printed, however it ended. */
-const runChild = (temp: string, setups: ReadonlyArray<ChildSetup>, end: End): Promise<Array<ChildFolder>> =>
+const runChild = (
+  temp: string,
+  setups: ReadonlyArray<ChildSetup>,
+  end: End,
+): Promise<Array<ChildFolder>> =>
   new Promise((resolve, reject) => {
     execFile(
       process.execPath,
@@ -114,10 +122,13 @@ const runChild = (temp: string, setups: ReadonlyArray<ChildSetup>, end: End): Pr
 it("RF2: a process that ran the real setup ends, each way main Vitest ends, with none of its run folders left, and leaves a folder made again at a torn-down path", async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.array(fc.record({ homes: fc.integer({ min: 0, max: 3 }), before: fc.constantFrom(...Befores) }), {
-        minLength: 1,
-        maxLength: 4,
-      }),
+      fc.array(
+        fc.record({ homes: fc.integer({ min: 0, max: 3 }), before: fc.constantFrom(...Befores) }),
+        {
+          minLength: 1,
+          maxLength: 4,
+        },
+      ),
       fc.constantFrom(...Ends),
       (setups, end) =>
         withTemp("rf2-", async (temp) => {
@@ -134,7 +145,9 @@ it("RF2: a process that ran the real setup ends, each way main Vitest ends, with
             }
 
             if (setups[index]?.before === "remade") {
-              expect(existsSync(join(folder, "theirs")), `${folder}, made again, is kept`).toBe(true);
+              expect(existsSync(join(folder, "theirs")), `${folder}, made again, is kept`).toBe(
+                true,
+              );
               remade.push(basename(folder));
             } else {
               expect(existsSync(folder), `${folder} is gone`).toBe(false);
@@ -194,7 +207,8 @@ const PACKAGE = join(import.meta.dirname, "..", "..");
 const childEnv = (temp: string): NodeJS.ProcessEnv => ({ ...process.env, TMPDIR: temp });
 
 /** The homes a fixture run printed. */
-const homesIn = (output: string): Array<string> => [...output.matchAll(/home: (\S+)/g)].map((match) => match[1] ?? "");
+const homesIn = (output: string): Array<string> =>
+  [...output.matchAll(/home: (\S+)/g)].map((match) => match[1] ?? "");
 
 it("scenario: RF3: a real Vitest run through the base leaves no run folder and no home, and each file's home was in the run folder", async () => {
   await withTemp("rf3-", async (temp) => {
@@ -235,7 +249,10 @@ it("scenario: RF4: SIGTERM to a real main Vitest while a test waits removes that
 
     try {
       const home = await new Promise<string>((resolve, reject) => {
-        const waited = setTimeout(() => reject(new Error(`the fixture printed no home:\n${output}`)), 45_000);
+        const waited = setTimeout(
+          () => reject(new Error(`the fixture printed no home:\n${output}`)),
+          45_000,
+        );
         child.stdout.on("data", (chunk: Buffer) => {
           output += chunk.toString();
           const found = homesIn(output)[0];

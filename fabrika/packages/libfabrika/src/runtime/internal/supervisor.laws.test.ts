@@ -12,9 +12,9 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { A, ExitReason, fcErrorClass, from } from "../../processes/Process.test-support.ts";
 import {
   invalidReasons,
@@ -53,7 +53,9 @@ type Journal = Model["journal"];
 const valid = (model: unknown): boolean => Schema.is(Supervision)(model);
 
 const roundTrip = (model: Model): Schema.Json =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(JSON.stringify(Schema.encodeSync(Supervision)(model)));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json))(
+    JSON.stringify(Schema.encodeSync(Supervision)(model)),
+  );
 
 /** JSON text with sorted keys: a decoded copy may order its fields differently. */
 const canon = (value: unknown): string =>
@@ -68,7 +70,8 @@ const canon = (value: unknown): string =>
       : v,
   );
 
-const decodes = (raw: unknown): boolean => Result.isSuccess(Schema.decodeUnknownResult(Supervision)(raw));
+const decodes = (raw: unknown): boolean =>
+  Result.isSuccess(Schema.decodeUnknownResult(Supervision)(raw));
 
 /** The smallest time at or after `t` with room in the window, by the fold's own search. */
 const roomAt = (restarts: ReadonlyArray<number>, t: number, p: Policy): number => {
@@ -79,7 +82,10 @@ const roomAt = (restarts: ReadonlyArray<number>, t: number, p: Policy): number =
 
   return (
     Option.getOrUndefined(
-      Arr.findFirst(candidates, (c) => Arr.filter(restarts, (r) => r >= c - p.periodMs).length + 1 <= p.intensity),
+      Arr.findFirst(
+        candidates,
+        (c) => Arr.filter(restarts, (r) => r >= c - p.periodMs).length + 1 <= p.intensity,
+      ),
     ) ?? t
   );
 };
@@ -101,67 +107,98 @@ describe("R1 fresh supervisor reasons", () => {
           expect(() => decode(reason === undefined ? fields : { ...fields, reason })).toThrow();
         }
       }),
-      { seed: SEED, numRuns: RUNS, examples: legacyReasonExamples.map((reason) => [reason, "x".repeat(258)]) },
+      {
+        seed: SEED,
+        numRuns: RUNS,
+        examples: legacyReasonExamples.map((reason) => [reason, "x".repeat(258)]),
+      },
     );
   });
 
   it("both manual routes and each crash phase keep their own word through the brake and due", () => {
     const msg = SupervisorMsg.cases;
     fc.assert(
-      fc.property(fc.nat({ max: 100_000 }), fc.string({ minLength: 1, maxLength: 64 }), (at, build) => {
-        const initial = supervisor.init(null, { ...ctx(), at, build })[0];
-        const send = (s: Supervision, message: SupervisorMsg) => applyCell(supervisor, s, message)[0];
-        const exited = { process: A, at, program: PROGRAM };
-        const crash = (s: Supervision, restarts: ReadonlyArray<number>) =>
-          send(s, msg.exit_written.make({ ...exited, restarts }));
-        const fromCall = from();
-        for (const live of [true, false]) {
-          const asked = send(
-            initial,
-            msg.restart_requested.make({
-              id: "manual",
-              build,
-              live,
-              process: A,
-              program: PROGRAM,
-              from: fromCall,
-            }),
-          );
-          const ready = live ? crash(asked, []) : asked;
-          expect(ready.journal).toMatchObject({
-            _tag: "waiting_start",
-            request: { reason: "restart" },
-          });
-        }
-        for (const [phase, reason] of [
-          ["fresh", "step"],
-          ["saved", "saved_letter"],
-          ["interrupted", "interrupted"],
-        ] as const) {
-          const letter = "letter";
-          const exit = ExitReason.cases.crashed.make({ phase: reason, error: "TypeError" });
-          let state = initial;
-          if (phase === "interrupted") {
-            state = send(state, msg.interrupted.make({ process: A, letter, build, reason: exit, from: fromCall, at }));
-          } else {
-            state = send(state, msg.begin.make({ process: A, letter, build, phase, at }));
-            if (phase === "fresh") {
-              state = send(state, msg.admitted.make({ seq: 1, receipt: receiptFor(letter, A) }));
-            }
-            state = send(state, msg.threw.make({ seq: 1, error: "TypeError", reason: exit, from: fromCall }));
+      fc.property(
+        fc.nat({ max: 100_000 }),
+        fc.string({ minLength: 1, maxLength: 64 }),
+        (at, build) => {
+          const initial = supervisor.init(null, { ...ctx(), at, build })[0];
+          const send = (s: Supervision, message: SupervisorMsg) =>
+            applyCell(supervisor, s, message)[0];
+          const exited = { process: A, at, program: PROGRAM };
+          const crash = (s: Supervision, restarts: ReadonlyArray<number>) =>
+            send(s, msg.exit_written.make({ ...exited, restarts }));
+          const fromCall = from();
+          for (const live of [true, false]) {
+            const asked = send(
+              initial,
+              msg.restart_requested.make({
+                id: "manual",
+                build,
+                live,
+                process: A,
+                program: PROGRAM,
+                from: fromCall,
+              }),
+            );
+            const ready = live ? crash(asked, []) : asked;
+            expect(ready.journal).toMatchObject({
+              _tag: "waiting_start",
+              request: { reason: "restart" },
+            });
           }
-          expect(crash(state, []).journal).toMatchObject({ _tag: "waiting_start", request: { reason } });
-          const down = crash(
-            state,
-            Array.from({ length: policy.intensity }, () => at),
-          );
-          const until = at + policy.periodMs + 1;
-          expect(down.journal).toMatchObject({ _tag: "writing_down", recovery: { reason, until } });
-          const waiting = send(down, msg.down_written.make({ process: A }));
-          const due = send(waiting, msg.due.make({ at: until, program: PROGRAM, from: fromCall }));
-          expect(due.journal).toMatchObject({ _tag: "waiting_start", request: { reason } });
-        }
-      }),
+          for (const [phase, reason] of [
+            ["fresh", "step"],
+            ["saved", "saved_letter"],
+            ["interrupted", "interrupted"],
+          ] as const) {
+            const letter = "letter";
+            const exit = ExitReason.cases.crashed.make({ phase: reason, error: "TypeError" });
+            let state = initial;
+            if (phase === "interrupted") {
+              state = send(
+                state,
+                msg.interrupted.make({
+                  process: A,
+                  letter,
+                  build,
+                  reason: exit,
+                  from: fromCall,
+                  at,
+                }),
+              );
+            } else {
+              state = send(state, msg.begin.make({ process: A, letter, build, phase, at }));
+              if (phase === "fresh") {
+                state = send(state, msg.admitted.make({ seq: 1, receipt: receiptFor(letter, A) }));
+              }
+              state = send(
+                state,
+                msg.threw.make({ seq: 1, error: "TypeError", reason: exit, from: fromCall }),
+              );
+            }
+            expect(crash(state, []).journal).toMatchObject({
+              _tag: "waiting_start",
+              request: { reason },
+            });
+            const down = crash(
+              state,
+              Array.from({ length: policy.intensity }, () => at),
+            );
+            const until = at + policy.periodMs + 1;
+            expect(down.journal).toMatchObject({
+              _tag: "writing_down",
+              recovery: { reason, until },
+            });
+            const waiting = send(down, msg.down_written.make({ process: A }));
+            const due = send(
+              waiting,
+              msg.due.make({ at: until, program: PROGRAM, from: fromCall }),
+            );
+            expect(due.journal).toMatchObject({ _tag: "waiting_start", request: { reason } });
+          }
+        },
+      ),
       { seed: SEED, numRuns: RUNS },
     );
   });
@@ -173,9 +210,13 @@ describe("P34c slice 2: one saved recovery journal", () => {
     const invalid = fc.oneof(
       fc.constantFrom(0, 33, 1.5).map((maxDeliveries) => ({ ...policy, maxDeliveries })),
       fc.integer({ max: 0 }).map((periodMs) => ({ ...policy, periodMs })),
-      fc.integer({ min: 801, max: 5000 }).map((minMs) => ({ ...policy, backoff: { ...policy.backoff, minMs } })),
+      fc
+        .integer({ min: 801, max: 5000 })
+        .map((minMs) => ({ ...policy, backoff: { ...policy.backoff, minMs } })),
       fc.integer({ max: 0 }).map((minMs) => ({ ...policy, backoff: { ...policy.backoff, minMs } })),
-      fc.integer({ max: 0 }).map((resetAfterMs) => ({ ...policy, backoff: { ...policy.backoff, resetAfterMs } })),
+      fc
+        .integer({ max: 0 })
+        .map((resetAfterMs) => ({ ...policy, backoff: { ...policy.backoff, resetAfterMs } })),
       fc.integer({ min: 1, max: 2 }).map((intensity) => ({ ...policy, intensity })),
       fc.integer({ min: 1, max: 1500 }).map((periodMs) => ({ ...policy, periodMs })),
     );
@@ -260,10 +301,14 @@ describe("P34c slice 2: one saved recovery journal", () => {
     fc.assert(
       fc.property(policies, tapes, (p, tape) => {
         const w = walk(p, tape, (before, move, after, w) => {
-          expect(after.observations, "observations match the captured attempts").toHaveLength(w.observations);
+          expect(after.observations, "observations match the captured attempts").toHaveLength(
+            w.observations,
+          );
 
           for (const [letter, errors] of w.errors) {
-            const receipt = Option.getOrUndefined(Arr.findFirst(after.receipts, (r) => r.letter === letter));
+            const receipt = Option.getOrUndefined(
+              Arr.findFirst(after.receipts, (r) => r.letter === letter),
+            );
             expect(receipt?.errors, `letter ${letter}'s classes`).toEqual(errors);
             expect(receipt?.tries).toBe(errors.length);
           }
@@ -277,8 +322,12 @@ describe("P34c slice 2: one saved recovery journal", () => {
             const attempt = before.journal.attempt;
             const tries = w.errors.get(attempt.letter)?.length ?? 0;
             const terminal = tries >= (w.limit ?? p.maxDeliveries);
-            const receipt = Option.getOrUndefined(Arr.findFirst(after.receipts, (r) => r.letter === attempt.letter));
-            expect(receipt?.result ?? null).toEqual(terminal ? { _tag: "refused", reason: "dead" } : null);
+            const receipt = Option.getOrUndefined(
+              Arr.findFirst(after.receipts, (r) => r.letter === attempt.letter),
+            );
+            expect(receipt?.result ?? null).toEqual(
+              terminal ? { _tag: "refused", reason: "dead" } : null,
+            );
             expect(receipt?.process).toBe(attempt.process);
             expect(after.journal).toMatchObject(
               terminal
@@ -326,7 +375,9 @@ describe("P34c slice 2: one saved recovery journal", () => {
 
             expect(again).toEqual(after);
             expect(threw).toEqual(after);
-            const observation = Option.getOrUndefined(Arr.findFirst(after.observations, (o) => o.seq === seq));
+            const observation = Option.getOrUndefined(
+              Arr.findFirst(after.observations, (o) => o.seq === seq),
+            );
             expect(observation, "the journal's identity wins over the marker's").toMatchObject({
               letter: before.journal.attempt.letter,
               process: before.journal.attempt.process,
@@ -340,7 +391,9 @@ describe("P34c slice 2: one saved recovery journal", () => {
       }),
       { seed: SEED, numRuns: RUNS },
     );
-    expect(seen.has("threw") && seen.has("interrupted_attempt") && seen.has("interrupted_activity")).toBe(true);
+    expect(
+      seen.has("threw") && seen.has("interrupted_attempt") && seen.has("interrupted_activity"),
+    ).toBe(true);
   });
 
   // J8 / p80. Backoff, brake, deadline and healthy reset are what they were before the journal.
@@ -363,12 +416,18 @@ describe("P34c slice 2: one saved recovery journal", () => {
             expect(move.msg.at, "the fold's clock is the exit's").toBe(w.at);
 
             if (before.journal.origin._tag === "manual") {
-              expect(after.journal).toMatchObject({ _tag: "waiting_start", timing: { _tag: "immediate" } });
+              expect(after.journal).toMatchObject({
+                _tag: "waiting_start",
+                timing: { _tag: "immediate" },
+              });
 
               return;
             }
 
-            const wait = Math.min(p.backoff.minMs * 2 ** Math.min(w.crashes - 1, 53), p.backoff.maxMs);
+            const wait = Math.min(
+              p.backoff.minMs * 2 ** Math.min(w.crashes - 1, 53),
+              p.backoff.maxMs,
+            );
             const earliest = w.at + wait;
             const opening = roomAt(w.restarts, earliest, p);
 
@@ -388,11 +447,16 @@ describe("P34c slice 2: one saved recovery journal", () => {
           if (move.name === "due" && before.journal._tag === "waiting_recovery") {
             const until = before.journal.recovery.until;
             expect(after.journal).toMatchObject(
-              w.at >= until ? { _tag: "waiting_start", timing: { _tag: "scheduled", until } } : before.journal,
+              w.at >= until
+                ? { _tag: "waiting_start", timing: { _tag: "scheduled", until } }
+                : before.journal,
             );
           }
 
-          if (move.name === "started_early" || (move.name === "advance" && before.journal._tag !== "idle")) {
+          if (
+            move.name === "started_early" ||
+            (move.name === "advance" && before.journal._tag !== "idle")
+          ) {
             expect(after).toEqual(before);
           }
         });
@@ -487,7 +551,10 @@ describe("P34c slice 2: one saved recovery journal", () => {
           backoff: { minMs, maxMs, resetAfterMs: 1_000_000_000 },
         });
 
-        return fc.tuple(fc.constant(accepted), fc.array(Cycle, { minLength: intensity + 1, maxLength: intensity + 1 }));
+        return fc.tuple(
+          fc.constant(accepted),
+          fc.array(Cycle, { minLength: intensity + 1, maxLength: intensity + 1 }),
+        );
       });
 
     const seen = new Set<string>();
@@ -503,7 +570,9 @@ describe("P34c slice 2: one saved recovery journal", () => {
 
         const send = (msg: Msg): Model => {
           const after = step(model, msg);
-          expect(after, `${msg._tag} from ${model.journal._tag} moved the journal`).not.toEqual(model);
+          expect(after, `${msg._tag} from ${model.journal._tag} moved the journal`).not.toEqual(
+            model,
+          );
           model = after;
 
           return after;
@@ -516,7 +585,10 @@ describe("P34c slice 2: one saved recovery journal", () => {
             ([letter]) => letter,
           );
 
-          const letter = cycle.reuse && open.length > 0 ? open[cycle.pick % open.length]! : `letter-${tries.size + 1}`;
+          const letter =
+            cycle.reuse && open.length > 0
+              ? open[cycle.pick % open.length]!
+              : `letter-${tries.size + 1}`;
           expect(model.journal._tag).toBe("idle");
           const process = model.journal._tag === "idle" ? model.journal.process : A;
 
@@ -526,7 +598,14 @@ describe("P34c slice 2: one saved recovery journal", () => {
           }
 
           at += cycle.alive;
-          send({ ...Tag.cases.begin.make({}), process, letter, build: model.build, phase: "fresh", at });
+          send({
+            ...Tag.cases.begin.make({}),
+            process,
+            letter,
+            build: model.build,
+            phase: "fresh",
+            at,
+          });
           const seq = model.seq;
           send({ ...Tag.cases.admitted.make({}), seq, receipt: receiptFor(letter, process) });
           send({
@@ -540,7 +619,10 @@ describe("P34c slice 2: one saved recovery journal", () => {
           tries.set(letter, tries.get(letter)! + 1);
 
           if (tries.get(letter) === p.maxDeliveries) {
-            expect(model.journal, `letter ${letter} goes dead on try ${p.maxDeliveries}`).toMatchObject({
+            expect(
+              model.journal,
+              `letter ${letter} goes dead on try ${p.maxDeliveries}`,
+            ).toMatchObject({
               _tag: "writing_dead",
             });
             seen.add(`dead:${p.maxDeliveries}`);
@@ -549,7 +631,13 @@ describe("P34c slice 2: one saved recovery journal", () => {
 
           expect(model.journal._tag).toBe("writing_exit");
           at += cycle.exit;
-          send({ ...Tag.cases.exit_written.make({}), process, restarts: [...restarts], at, program: PROGRAM });
+          send({
+            ...Tag.cases.exit_written.make({}),
+            process,
+            restarts: [...restarts],
+            at,
+            program: PROGRAM,
+          });
           const earliest = at + Math.min(p.backoff.minMs * 2 ** (crashes - 1), p.backoff.maxMs);
 
           if (crashes === p.intensity + 1) {
@@ -579,7 +667,13 @@ describe("P34c slice 2: one saved recovery journal", () => {
           pids++;
           send({ ...Tag.cases.started.make({}), id: j.request.id, process: pid(pids), at });
           restarts.push(at);
-          send({ ...Tag.cases.checkpointed.make({}), after: process, process: pid(pids), restarts: [...restarts], at });
+          send({
+            ...Tag.cases.checkpointed.make({}),
+            after: process,
+            process: pid(pids),
+            restarts: [...restarts],
+            at,
+          });
         }
 
         expect.unreachable(`the tape of ${cycles.length} crashes ended before the brake`);
@@ -655,7 +749,11 @@ describe("P34c slice 2: one saved recovery journal", () => {
                 expect(after, `swapped in ${j._tag} for ${move.name}`).toEqual(before);
                 seen.add(j._tag === "idle" ? "swapped_foreign" : "swapped_busy");
               }
-            } else if (move.stale !== true && move.name === "checkpointed" && before.journal._tag === "checkpointing") {
+            } else if (
+              move.stale !== true &&
+              move.name === "checkpointed" &&
+              before.journal._tag === "checkpointing"
+            ) {
               const origin = before.journal.origin;
               build = origin._tag === "manual" ? origin.request.build : build;
             } else if (move.stale !== true && move.name === "adopted" && after !== before) {
@@ -666,7 +764,10 @@ describe("P34c slice 2: one saved recovery journal", () => {
             const j = after.journal;
 
             if (j._tag === "waiting_start" && j.origin._tag === "crash" && move.name !== "stale") {
-              expect(j.request.code.hash, "a crash restart starts on the code the process runs now").toBe(build);
+              expect(
+                j.request.code.hash,
+                "a crash restart starts on the code the process runs now",
+              ).toBe(build);
 
               if (build !== BUILD) {
                 seen.add("crash_after_swap");
@@ -710,14 +811,20 @@ describe("P34c slice 2: one saved recovery journal", () => {
 /** Invalid copies of one saved model: a wrong tag, a missing payload, an old version, a broken identity. */
 const mutations = (saved: unknown, pick: number): ReadonlyArray<unknown> => {
   // SAFETY: saved is an encoded Supervision model, which holds a journal and a list of receipts.
-  const raw = saved as { journal: Record<string, unknown>; receipts: Array<Record<string, unknown>> };
+  const raw = saved as {
+    journal: Record<string, unknown>;
+    receipts: Array<Record<string, unknown>>;
+  };
   const journal = raw.journal;
   const fields = Arr.filter(Rec.keys(journal), (key) => key !== "_tag");
   const dropped = fields[pick % Math.max(fields.length, 1)];
 
   const broken: Array<unknown> = [
     { ...raw, journal: { ...journal, _tag: "starting" } },
-    { ...raw, journal: Rec.fromEntries(Arr.filter(Rec.toEntries(journal), ([key]) => key !== dropped)) },
+    {
+      ...raw,
+      journal: Rec.fromEntries(Arr.filter(Rec.toEntries(journal), ([key]) => key !== dropped)),
+    },
     { ...raw, v: 1 },
   ];
 
@@ -728,11 +835,15 @@ const mutations = (saved: unknown, pick: number): ReadonlyArray<unknown> => {
     broken.push({ ...raw, receipts: Arr.filter(raw.receipts, (r) => r.letter !== failure.letter) });
     broken.push({
       ...raw,
-      receipts: Arr.map(raw.receipts, (r) => (r.letter === failure.letter ? { ...r, result: null } : r)),
+      receipts: Arr.map(raw.receipts, (r) =>
+        r.letter === failure.letter ? { ...r, result: null } : r,
+      ),
     });
     broken.push({
       ...raw,
-      receipts: Arr.map(raw.receipts, (r) => (r.letter === failure.letter ? { ...r, process: pid(39) } : r)),
+      receipts: Arr.map(raw.receipts, (r) =>
+        r.letter === failure.letter ? { ...r, process: pid(39) } : r,
+      ),
     });
   }
 
@@ -745,14 +856,21 @@ const mutations = (saved: unknown, pick: number): ReadonlyArray<unknown> => {
 
   if (journal._tag === "stepping") {
     // SAFETY: a stepping journal holds its attempt, an object.
-    broken.push({ ...raw, journal: { ...journal, attempt: { ...(journal.attempt as object), seq: 0 } } });
+    broken.push({
+      ...raw,
+      journal: { ...journal, attempt: { ...(journal.attempt as object), seq: 0 } },
+    });
   }
 
   // A crash origin names the process its journal replaces; a foreign failure process is refused.
   // SAFETY: in supervisor.ts's Journal, the writing_exit, writing_down, waiting_recovery, waiting_start and
   // checkpointing cases hold `origin`, an Origin (crash with its failure, or manual with its request); the
   // other seven cases have none and read `undefined`, which is why the next line reads `origin?._tag`.
-  const origin = journal.origin as { _tag: string; failure?: object; request?: { id: string; build: string } };
+  const origin = journal.origin as {
+    _tag: string;
+    failure?: object;
+    request?: { id: string; build: string };
+  };
 
   if (origin?._tag === "crash") {
     const failure = { ...origin.failure, process: FOREIGN };
@@ -763,12 +881,18 @@ const mutations = (saved: unknown, pick: number): ReadonlyArray<unknown> => {
   if (journal._tag === "waiting_start" && origin._tag === "manual") {
     // SAFETY: every waiting_start journal holds its `request`, a Start `again` (processes/internal/processTable.ts) with its id and code.
     const request = journal.request as { id: string; code: Record<string, unknown> };
-    broken.push({ ...raw, journal: { ...journal, request: { ...request, id: `${request.id}:other` } } });
+    broken.push({
+      ...raw,
+      journal: { ...journal, request: { ...request, id: `${request.id}:other` } },
+    });
     broken.push({
       ...raw,
       journal: {
         ...journal,
-        request: { ...request, code: { ...request.code, hash: `${String(request.code.hash)}:other` } },
+        request: {
+          ...request,
+          code: { ...request.code, hash: `${String(request.code.hash)}:other` },
+        },
       },
     });
   }
@@ -791,7 +915,9 @@ const j13 = () => {
   expectTypeOf<Model>().not.toHaveProperty("recovery");
   expectTypeOf<Model>().not.toHaveProperty("restart");
   expectTypeOf<Extract<Journal, { _tag: "idle" }>>().not.toHaveProperty("attempt");
-  expectTypeOf<Extract<Journal, { _tag: "writing_dead" }>["failure"]["_tag"]>().toEqualTypeOf<"fresh">();
+  expectTypeOf<
+    Extract<Journal, { _tag: "writing_dead" }>["failure"]["_tag"]
+  >().toEqualTypeOf<"fresh">();
 };
 
 void j13;
@@ -829,7 +955,11 @@ describe("P13 A11 saved admission work", () => {
           const seq = j.attempt.seq;
 
           if (move === "admitted") {
-            send({ ...Tag.cases[move].make({}), seq, receipt: receiptFor(j.attempt.letter, j.attempt.process) });
+            send({
+              ...Tag.cases[move].make({}),
+              seq,
+              receipt: receiptFor(j.attempt.letter, j.attempt.process),
+            });
           } else if (move === "refused") {
             send({
               ...Tag.cases[move].make({}),
@@ -848,7 +978,10 @@ describe("P13 A11 saved admission work", () => {
             send({ ...Tag.cases[move].make({}), seq });
           }
         } else if (j._tag === "stepping") {
-          send({ ...(cell.move % 2 === 0 ? Tag.cases.finished : Tag.cases.abandoned).make({}), seq: j.attempt.seq });
+          send({
+            ...(cell.move % 2 === 0 ? Tag.cases.finished : Tag.cases.abandoned).make({}),
+            seq: j.attempt.seq,
+          });
         } else if (j._tag === "writing_reply") {
           send({ ...Tag.cases.reply_written.make({}), seq: j.attempt.seq });
         } else if (j._tag === "clearing_attempt") {
@@ -881,9 +1014,14 @@ describe("P13 A11 saved admission work", () => {
           }
 
           if (message._tag === "admitted") {
-            expect(after.journal).toMatchObject({ _tag: "stepping", attempt: { seq: message.seq } });
+            expect(after.journal).toMatchObject({
+              _tag: "stepping",
+              attempt: { seq: message.seq },
+            });
             expect(
-              Option.getOrUndefined(Arr.findFirst(after.receipts, (r) => r.letter === message.receipt.letter))?.input,
+              Option.getOrUndefined(
+                Arr.findFirst(after.receipts, (r) => r.letter === message.receipt.letter),
+              )?.input,
             ).toEqual(message.receipt.input);
             expect(
               // SAFETY: roundTrip answers an encoded Supervision model, an object.
@@ -902,7 +1040,9 @@ describe("P13 A11 saved admission work", () => {
             after.journal._tag === "writing_reply" ||
             after.journal._tag === "clearing_attempt"
           ) {
-            expect(step(after, { ...Tag.cases.finished.make({}), seq: after.journal.attempt.seq })).toEqual(after);
+            expect(
+              step(after, { ...Tag.cases.finished.make({}), seq: after.journal.attempt.seq }),
+            ).toEqual(after);
           }
 
           if ("attempt" in after.journal) {

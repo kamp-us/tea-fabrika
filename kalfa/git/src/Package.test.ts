@@ -2,12 +2,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+
 // K2 to K7: what the package's own files say. It stands alone (decision on small libraries usable alone): no file in
 // it names the repository, the manifest's `repository` and `homepage` fields aside. K5 holds its code free of a fixed limit: every
 // limit is a setting. K6 holds the memory run of the shared laws whole: one file per group. K7 holds where each
 // group's laws are written: in the file named for the group. What the package publishes, and that it imports no other
 // package of this repository, is held by its build (tsdown.config.ts) and the layer rules, not here.
 import { expect, it } from "@effect/vitest";
+
 import * as HistoryTest from "./HistoryTest.test-support.ts";
 import { MEMORY, memorySubject } from "./MemorySeed.test-support.ts";
 import * as Rebase from "./Rebase.test-support.ts";
@@ -21,9 +23,14 @@ const WORDS = [`fab${"rika"}`, `kam${"pus"}`, `kamp-${"us"}`, `.kal${"fa/"}`];
 // name with a space or a quote whole. A file deleted but not yet committed is still listed, so a name that is gone is
 // skipped. A git that fails throws, and the law that asked is red.
 const listedBy = (root: string): ReadonlyArray<string> =>
-  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
+  execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: root,
+    encoding: "utf8",
+  })
     .split("\0")
-    .filter((file) => file !== "" && existsSync(join(root, file)) && statSync(join(root, file)).isFile());
+    .filter(
+      (file) => file !== "" && existsSync(join(root, file)) && statSync(join(root, file)).isFile(),
+    );
 
 /** The package's files, as git lists them, each as a full path. */
 const filesUnder = (root: URL): ReadonlyArray<string> =>
@@ -52,7 +59,9 @@ it("K2 scenario: no file of the package names this repository or its records, in
   expect(files.length, "the package has files").toBeGreaterThan(5);
   // pnpm makes node_modules in every package folder before a test runs, and git ignores it: it is the ignored
   // folder every run has, so a list that skipped git's ignores would hold it.
-  expect(files.filter((file) => relative(fileURLToPath(root), file).startsWith("node_modules/"))).toEqual([]);
+  expect(
+    files.filter((file) => relative(fileURLToPath(root), file).startsWith("node_modules/")),
+  ).toEqual([]);
 
   for (const file of files) {
     const text = textOf(file, readFileSync(file, "utf8")).toLowerCase();
@@ -71,13 +80,19 @@ it("K3 scenario: no file of the package names a signature for a human being; the
   const files = filesUnder(new URL("../", import.meta.url));
 
   for (const file of files) {
-    expect(readFileSync(file, "utf8").includes(NOT_A_SIGNATURE), `${file} holds the word`).toBe(false);
+    expect(readFileSync(file, "utf8").includes(NOT_A_SIGNATURE), `${file} holds the word`).toBe(
+      false,
+    );
   }
 });
 
 // Plant: export one more helper from either file; leave `FetchTest` out of RepositoryTest; leak a carrier helper into `FetchTest`.
 it("K4 scenario: the law suite files export only what a runner needs", () => {
-  expect(Object.keys(RepositoryTest).sort(), "RepositoryTest").toEqual(["FetchTest", "settings", "suite"]);
+  expect(Object.keys(RepositoryTest).sort(), "RepositoryTest").toEqual([
+    "FetchTest",
+    "settings",
+    "suite",
+  ]);
   expect(Object.keys(HistoryTest).sort(), "HistoryTest").toEqual(["shapes", "textureArb"]);
   expect(Object.keys(RepositoryTest.FetchTest).sort(), "RepositoryTest's FetchTest").toEqual([
     "NOWHERE",
@@ -96,7 +111,8 @@ const NOT_SCANNED = /(?:\.test\.ts|\.test-support\.ts)$|^Settings\.ts$/;
 const UNITS = "nanos?|micros?|millis?|seconds?|minutes?|hours?|days?|weeks?";
 
 // `Duration.seconds(5)`, with any space around the dot or before the parenthesis.
-const DURATION_CALL = /Duration\s*\.\s*(?:nanos|micros|millis|seconds|minutes|hours|days|weeks)\s*\(/;
+const DURATION_CALL =
+  /Duration\s*\.\s*(?:nanos|micros|millis|seconds|minutes|hours|days|weeks)\s*\(/;
 
 // A unit as a quoted word, with an amount or without: `"5 seconds"`, and the `"seconds"` of `[5, "seconds"]`.
 const DURATION_TEXT = new RegExp(`["'\`]\\s*(?:\\d[\\d_.]*\\s*)?(?:${UNITS})\\s*["'\`]`);
@@ -156,7 +172,9 @@ it("K5 scenario: no code of the package holds a fixed duration or a fixed number
     }
   }
 
-  expect(found.toSorted(), "each constant that is a number is git's own, found once").toEqual(GIT_OWN.toSorted());
+  expect(found.toSorted(), "each constant that is a number is git's own, found once").toEqual(
+    GIT_OWN.toSorted(),
+  );
 });
 
 // Plant: widen `COUNT_CONSTANT` back to `^[ \t]*`: the function-local `const first = 0;` is found, red. Widen `TIME_KEY` back to a bare
@@ -218,7 +236,11 @@ it("K6 scenario: each group of the shared laws has exactly one memory file named
 
 // Plant: take the group from an argument the caller writes; accept an unknown name and run nothing.
 it("K6 scenario: a part file's group is its name, and a name that is no group throws on load", () => {
-  for (const file of ["MemoryRepository.nope.test.ts", "MemoryRepository.test.ts", "MemoryRepository.reads.ts"]) {
+  for (const file of [
+    "MemoryRepository.nope.test.ts",
+    "MemoryRepository.test.ts",
+    "MemoryRepository.reads.ts",
+  ]) {
     expect(() => part("memory", memorySubject, MEMORY, `/any/where/${file}`), file).toThrow(
       /no group of the shared laws/,
     );
@@ -269,5 +291,7 @@ it("K7 scenario: each group of the shared laws is written in the file named for 
   const elsewhere = new Set<unknown>([...Object.values(Rebase), ...Object.values(Squash)]);
   const own = Object.keys(groups).filter((group) => !elsewhere.has(groups[group]));
 
-  expect(files.toSorted(), "one file for each group that rebase and squash do not hold").toEqual(own.toSorted());
+  expect(files.toSorted(), "one file for each group that rebase and squash do not hold").toEqual(
+    own.toSorted(),
+  );
 });

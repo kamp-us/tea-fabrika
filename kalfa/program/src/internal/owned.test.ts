@@ -3,6 +3,7 @@
 // journal must, even though the log's real head counts the opens too. It runs on the memory text journal, one open, one life.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect } from "effect";
+
 import { between, SEED } from "../laws/support.test-support.ts";
 import { memoryText } from "./journal.ts";
 import { claim, owned } from "./owned.ts";
@@ -44,13 +45,14 @@ it.effect.prop(
           landed.push(record);
           seen = landed.length;
         } else {
-          expect(answer, `append ${index}, sent with head ${expected} while the engine saw ${seen}, conflicts`).toEqual(
-            {
-              _tag: "journal_conflict",
-              expected,
-              head: seen,
-            },
-          );
+          expect(
+            answer,
+            `append ${index}, sent with head ${expected} while the engine saw ${seen}, conflicts`,
+          ).toEqual({
+            _tag: "journal_conflict",
+            expected,
+            head: seen,
+          });
         }
 
         if (readAfter[index] === 1) {

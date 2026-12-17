@@ -4,8 +4,20 @@
  */
 import type * as cf from "@cloudflare/workers-types";
 import { Gateway, Hibernation } from "@kalfa/transport/cloudflare";
-import { Context, Deferred, Effect, Exit, Layer, Option, Schema, Scope, Stream, Tracer } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+  Tracer,
+} from "effect";
 import { Headers, HttpTraceContext } from "effect/http";
+
 import type { Revision } from "../Entry.ts";
 import type { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
@@ -20,7 +32,16 @@ import { byteLines } from "./internal/lines.ts";
 import { objectClass } from "./internal/object.ts";
 import { isConnectionReader, reserved } from "./internal/readers.ts";
 import type { Storage } from "./internal/storage.ts";
-import { AppendCall, Appended, Line, Name, ReadCall, StreamsCall, WaitCall, Waited } from "./internal/wire.ts";
+import {
+  AppendCall,
+  Appended,
+  Line,
+  Name,
+  ReadCall,
+  StreamsCall,
+  WaitCall,
+  Waited,
+} from "./internal/wire.ts";
 import { ParkedWaits } from "./Parked.ts";
 import type { Waker } from "./Waker.ts";
 
@@ -60,8 +81,11 @@ export const layer = <const Admissions extends ReadonlyArray<AnyAdmission> = rea
   state: ObjectState,
   settings: Settings = defaults,
   admissions?: Admissions,
-): Layer.Layer<Ledger | RemoteLedger | ParkedWaits, StorageFailed, Waker | Admissions[number]["Identifier"]> =>
-  objectLayer(state, settings, admissions).pipe(Layer.provide(NO_PUSHES));
+): Layer.Layer<
+  Ledger | RemoteLedger | ParkedWaits,
+  StorageFailed,
+  Waker | Admissions[number]["Identifier"]
+> => objectLayer(state, settings, admissions).pipe(Layer.provide(NO_PUSHES));
 
 /**
  * What a Ledger object answers over the platform's call. Every member takes a plain record and answers a promise of data: no step and no function cross,
@@ -96,21 +120,31 @@ const decodeStreams = decoded("streams", StreamsCall);
 /** The body and metadata of an append, parsed from the text the stub's checks wrote, or a defect naming the call. */
 const parsedEntry = (call: typeof AppendCall.Type) =>
   Effect.try({
-    try: () => ({ type: call.type, body: Checks.parsed(call.body), metadata: Checks.parsedMetadata(call.metadata) }),
+    try: () => ({
+      type: call.type,
+      body: Checks.parsed(call.body),
+      metadata: Checks.parsedMetadata(call.metadata),
+    }),
     catch: () => undefined,
   }).pipe(
-    Effect.catch(() => Effect.die(new Error("append: the call's body or metadata is not the JSON the checks write"))),
+    Effect.catch(() =>
+      Effect.die(new Error("append: the call's body or metadata is not the JSON the checks write")),
+    ),
   );
 
 /** A stream's elements as success lines, and its end, when it fails or dies, as one last line. */
-const lines = <A, E>(stream: Stream.Stream<A, E>, encode: (exit: Exit.Exit<A, E>) => Effect.Effect<unknown>) =>
+const lines = <A, E>(
+  stream: Stream.Stream<A, E>,
+  encode: (exit: Exit.Exit<A, E>) => Effect.Effect<unknown>,
+) =>
   stream.pipe(
     Stream.map((value): Exit.Exit<A, E> => Exit.succeed(value)),
     Stream.catchCause((cause) => Stream.succeed(Exit.failCause(cause))),
     Stream.mapEffect(encode),
   );
 
-const encodeAppended = (exit: typeof Appended.Type) => Effect.orDie(Schema.encodeEffect(Appended)(exit));
+const encodeAppended = (exit: typeof Appended.Type) =>
+  Effect.orDie(Schema.encodeEffect(Appended)(exit));
 
 const encodeWaited = (exit: typeof Waited.Type) => Effect.orDie(Schema.encodeEffect(Waited)(exit));
 
@@ -120,17 +154,25 @@ const encodeName = (exit: typeof Name.Type) => Effect.orDie(Schema.encodeEffect(
 
 /** The caller's span a call carries: its W3C `traceparent` when it parses, and none otherwise, never a defect. */
 const callerOf = (traceparent: string | undefined): Option.Option<Tracer.ExternalSpan> =>
-  traceparent === undefined ? Option.none() : HttpTraceContext.w3c(Headers.fromRecordUnsafe({ traceparent }));
+  traceparent === undefined
+    ? Option.none()
+    : HttpTraceContext.w3c(Headers.fromRecordUnsafe({ traceparent }));
 
 /** `effect` as a child of the caller's span, when the call carries one; a root otherwise. */
-const underCaller = <A, E>(effect: Effect.Effect<A, E>, traceparent: string | undefined): Effect.Effect<A, E> =>
+const underCaller = <A, E>(
+  effect: Effect.Effect<A, E>,
+  traceparent: string | undefined,
+): Effect.Effect<A, E> =>
   Option.match(callerOf(traceparent), {
     onNone: () => effect,
     onSome: (parent) => Effect.withParentSpan(effect, parent),
   });
 
 /** A read's or a list's stream as a child of the caller's span, as `underCaller` places an Effect. */
-const underCallerStream = <A, E>(stream: Stream.Stream<A, E>, traceparent: string | undefined): Stream.Stream<A, E> =>
+const underCallerStream = <A, E>(
+  stream: Stream.Stream<A, E>,
+  traceparent: string | undefined,
+): Stream.Stream<A, E> =>
   Option.match(callerOf(traceparent), {
     onNone: () => stream,
     onSome: (parent) => Stream.provideService(stream, Tracer.ParentSpan, parent),
@@ -144,69 +186,79 @@ const underCallerStream = <A, E>(stream: Stream.Stream<A, E>, traceparent: strin
  *
  * @category constructors
  */
-export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Effect.gen(function* () {
-  const ledger = yield* RemoteLedger;
-  const parked = yield* ParkedWaits;
-  const context = yield* Effect.context<RemoteLedger | ParkedWaits>();
-  // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
-  const answer = Effect.runPromiseWith(context);
+export const serve: Effect.Effect<Calls, never, RemoteLedger | ParkedWaits> = Effect.gen(
+  function* () {
+    const ledger = yield* RemoteLedger;
+    const parked = yield* ParkedWaits;
+    const context = yield* Effect.context<RemoteLedger | ParkedWaits>();
+    // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform calls an object's method and awaits its promise
+    const answer = Effect.runPromiseWith(context);
 
-  return {
-    append: (call) =>
-      answer(
-        Effect.gen(function* () {
-          const read = yield* decodeAppend(call);
-          const entry = yield* parsedEntry(read);
-          // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
-          const id = read.id as EntryId;
-          const options =
-            read.expectedRevision === undefined
-              ? undefined
-              : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
-                { expectedRevision: read.expectedRevision as Revision };
+    return {
+      append: (call) =>
+        answer(
+          Effect.gen(function* () {
+            const read = yield* decodeAppend(call);
+            const entry = yield* parsedEntry(read);
+            // The id and the revision go on as sent: the Ledger checks them again, and answers BadEntry for one that is no id or no revision.
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's text handed on unbranded, for the Ledger's own check (step 2)
+            const id = read.id as EntryId;
+            const options =
+              read.expectedRevision === undefined
+                ? undefined
+                : // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check (step 7)
+                  { expectedRevision: read.expectedRevision as Revision };
 
-          return yield* encodeAppended(
-            yield* Effect.exit(underCaller(ledger.append(read.stream, id, entry, options), read.traceparent)),
-          );
-        }),
-      ),
-    read: (call) =>
-      answer(
-        Effect.map(decodeRead(call), (read) => {
-          // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
-          const options: ReadOptions | undefined =
-            read.types === undefined ? undefined : ({ types: read.types } as ReadOptions);
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
-          const entries = ledger.read(read.stream, read.after as Revision, options);
-
-          return byteLines(lines(underCallerStream(entries, read.traceparent), encodeLine), context);
-        }),
-      ),
-    wait: (call) =>
-      answer(
-        Effect.gen(function* () {
-          const read = yield* decodeWait(call);
-
-          if (isConnectionReader(read.reader)) {
-            return yield* encodeWaited(Exit.die(reserved(read.reader)));
-          }
-
-          // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
-          const waited = parked.wait(read.reader, read.stream, read.after as Revision);
-
-          return yield* encodeWaited(yield* Effect.exit(underCaller(waited, read.traceparent)));
-        }),
-      ),
-    streams: (call) =>
-      answer(
-        Effect.map(decodeStreams(call), (read) =>
-          byteLines(lines(underCallerStream(ledger.streams(read.prefix), read.traceparent), encodeName), context),
+            return yield* encodeAppended(
+              yield* Effect.exit(
+                underCaller(ledger.append(read.stream, id, entry, options), read.traceparent),
+              ),
+            );
+          }),
         ),
-      ),
-  };
-});
+      read: (call) =>
+        answer(
+          Effect.map(decodeRead(call), (read) => {
+            // An empty list goes on as sent: the Ledger answers EmptyTypes for it.
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's list handed on as sent, for the Ledger's own check
+            const options: ReadOptions | undefined =
+              read.types === undefined ? undefined : ({ types: read.types } as ReadOptions);
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the Ledger's own check
+            const entries = ledger.read(read.stream, read.after as Revision, options);
+
+            return byteLines(
+              lines(underCallerStream(entries, read.traceparent), encodeLine),
+              context,
+            );
+          }),
+        ),
+      wait: (call) =>
+        answer(
+          Effect.gen(function* () {
+            const read = yield* decodeWait(call);
+
+            if (isConnectionReader(read.reader)) {
+              return yield* encodeWaited(Exit.die(reserved(read.reader)));
+            }
+
+            // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
+            const waited = parked.wait(read.reader, read.stream, read.after as Revision);
+
+            return yield* encodeWaited(yield* Effect.exit(underCaller(waited, read.traceparent)));
+          }),
+        ),
+      streams: (call) =>
+        answer(
+          Effect.map(decodeStreams(call), (read) =>
+            byteLines(
+              lines(underCallerStream(ledger.streams(read.prefix), read.traceparent), encodeName),
+              context,
+            ),
+          ),
+        ),
+    };
+  },
+);
 
 /**
  * A list of admissions with the layer that gives their services: one value, so the two cannot be passed apart or mismatched. The layer takes nothing and
@@ -239,7 +291,12 @@ export type LedgerClass<Env = unknown> = new (
 export interface Sockets {
   readonly fetch: (request: cf.Request) => Promise<cf.Response>;
   readonly webSocketMessage: (ws: cf.WebSocket, message: string | ArrayBuffer) => Promise<void>;
-  readonly webSocketClose: (ws: cf.WebSocket, code: number, reason: string, wasClean: boolean) => Promise<void>;
+  readonly webSocketClose: (
+    ws: cf.WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ) => Promise<void>;
   readonly webSocketError: (ws: cf.WebSocket, error: unknown) => Promise<void>;
 }
 
@@ -289,7 +346,8 @@ const socketsOf = (held: Gateway["Service"]): Sockets => {
           : Effect.sync(() => empty(426)),
       ),
     webSocketMessage: (ws, message) => run(held.webSocketMessage(ws, message)),
-    webSocketClose: (ws, code, reason, wasClean) => run(held.webSocketClose(ws, code, reason, wasClean)),
+    webSocketClose: (ws, code, reason, wasClean) =>
+      run(held.webSocketClose(ws, code, reason, wasClean)),
     webSocketError: (ws, error) => run(held.webSocketError(ws, error)),
   };
 };
@@ -298,7 +356,12 @@ const socketsOf = (held: Gateway["Service"]): Sockets => {
  * The four calls and the socket slots over `ctx`, built at once: a build that fails throws its cause, so the object refuses to start. With a sign-in, the
  * gateway is built on the platform's sockets beside the Ledger, over the same Ledger.
  */
-const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain, P extends Plain, A extends Plain>(
+const started = <
+  const List extends ReadonlyArray<AnyAdmission>,
+  C extends Plain,
+  P extends Plain,
+  A extends Plain,
+>(
   ctx: cf.DurableObjectState,
   settings: Settings,
   admissions: Admissions<List>,
@@ -318,7 +381,8 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
           : Layer.succeed(
               Pushes,
               Pushes.of({
-                push: (id, answer) => Effect.flatMap(Deferred.await(opened), (held) => pushAnswer(held, id, answer)),
+                push: (id, answer) =>
+                  Effect.flatMap(Deferred.await(opened), (held) => pushAnswer(held, id, answer)),
               }),
             );
       const built = yield* Layer.buildWithScope(
@@ -335,7 +399,9 @@ const started = <const List extends ReadonlyArray<AnyAdmission>, C extends Plain
 
       const held = Context.get(
         yield* Layer.buildWithScope(
-          gateway(signIn).pipe(Layer.provide(Layer.merge(Hibernation.layer(ctx), Layer.succeedContext(built)))),
+          gateway(signIn).pipe(
+            Layer.provide(Layer.merge(Hibernation.layer(ctx), Layer.succeedContext(built))),
+          ),
           scope,
         ),
         Gateway,

@@ -1,5 +1,6 @@
 import { readFlags, Shell } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { defaultConfig } from "./config.ts";
 import { programsOf } from "./fabrika-list.ts";
 
@@ -159,7 +160,9 @@ describe("--help", () => {
       "       ship | ...",
     ]);
     expect(ship.find((l) => l.startsWith("  >outcome"))).toContain("{pr, outcome, name}");
-    expect(ship).toContain("  --help                    This help (or -h). One part whole: --help --mode");
+    expect(ship).toContain(
+      "  --help                    This help (or -h). One part whole: --help --mode",
+    );
     // The rare part goes last: machines, after every section a person runs it by.
     expect(ship.indexOf("Machines:")).toBeGreaterThan(ship.indexOf("Example pipes:"));
     expect(lines("seq")[0]).toBe("Usage: seq --to TO");
@@ -210,7 +213,9 @@ describe("check: build, operate and ship take any repository's ticket or pull re
 
   it.each([
     [`${OPERATE} ticket=https://github.com/acme/widgets/issues/670`],
-    ["build --model opus --effort medium --budget 1 ticket=https://github.com/other/thing/issues/3"],
+    [
+      "build --model opus --effort medium --budget 1 ticket=https://github.com/other/thing/issues/3",
+    ],
     ["ship --mode write pr=https://github.com/acme/widgets/pull/691"],
     [`ship --mode write ask='{"id":"a","pr":"https://github.com/acme/widgets/pull/691"}'`],
   ])("passes: %s", (line) => {

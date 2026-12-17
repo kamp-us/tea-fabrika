@@ -9,8 +9,8 @@ prose in `kalfa/ci`. Branch `fabrikalfa/docs-only-no-imports`, read against main
 {
   "files": ["kalfa/ci/src/DocsOnly.ts"],
   "rules": {
-    "no-restricted-imports": ["error", { "patterns": [{ "regex": ".", "message": "..." }] }]
-  }
+    "no-restricted-imports": ["error", { "patterns": [{ "regex": ".", "message": "..." }] }],
+  },
 }
 ```
 
@@ -102,12 +102,12 @@ planted `kalfa/ci/src/DocsOnly.ts` at the same relative path, and `oxlint -c .ox
         "patterns": [
           {
             "regex": ".",
-            "message": "DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure function of path strings (kalfa/ci/README.md)."
-          }
-        ]
-      }
-    ]
-  }
+            "message": "DocsOnly.ts imports nothing, not even a Node module or a type: it is a pure function of path strings (kalfa/ci/README.md).",
+          },
+        ],
+      },
+    ],
+  },
 }
 ```
 
@@ -154,12 +154,12 @@ with `pnpm exec oxlint --disable-nested-config --format=json kalfa/ci` and count
 below are every ESTree node that carries a module specifier and that `no-restricted-imports` reads, so the list is the
 whole input space, not a sample.
 
-| Law | Kind | Inputs | Plant (turns it red) | File |
-| --- | --- | --- | --- | --- |
-| D1. Every import form in `DocsOnly.ts` is refused: a package, a Node module, a type-only import, a re-export, a dynamic `import()` | lint, planted by hand | (a) to (h), one line each, all in one plant | Seen first on main with no block: 0 import findings (the gap). Then each wrong block, one at a time: delete the block, (a) to (h) pass; `paths` of `effect` and `node:fs` in place of the pattern, (c)'s `effect/Schema` line and (d) to (f) pass; `regex: "^node:"`, (a), (c), (d) and (f) pass; add `"allowTypeImports": true`, both (c) lines and (f)'s `export type` pass. Each of these was run in the tryout and gave exactly that | `.oxlintrc.json` |
-| D2. The block reaches `DocsOnly.ts` alone | lint | (i), the real imports of `kalfa/ci` today | `files: ["kalfa/ci/src/**"]`: `CI.ts` and the others go red; `files: ["**/DocsOnly*"]`: `DocsOnly.test.ts` goes red | `.oxlintrc.json` |
-| D3. The block changes no other rule for the file | lint, planted by hand | (j) | the block also sets `no-restricted-properties` with no `mapUnsafe` entry (a wrong build that copies the suite-root block's shape): (j) passes | `.oxlintrc.json` |
-| D4. The real `DocsOnly.ts` is clean, and its laws stay green | lint and test | the file as it is | not a plant: `pnpm lint` and `DocsOnly.test.ts` pass with the block in | `.oxlintrc.json`, `kalfa/ci/src/DocsOnly.test.ts` |
+| Law                                                                                                                                | Kind                  | Inputs                                      | Plant (turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                     | File                                              |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| D1. Every import form in `DocsOnly.ts` is refused: a package, a Node module, a type-only import, a re-export, a dynamic `import()` | lint, planted by hand | (a) to (h), one line each, all in one plant | Seen first on main with no block: 0 import findings (the gap). Then each wrong block, one at a time: delete the block, (a) to (h) pass; `paths` of `effect` and `node:fs` in place of the pattern, (c)'s `effect/Schema` line and (d) to (f) pass; `regex: "^node:"`, (a), (c), (d) and (f) pass; add `"allowTypeImports": true`, both (c) lines and (f)'s `export type` pass. Each of these was run in the tryout and gave exactly that | `.oxlintrc.json`                                  |
+| D2. The block reaches `DocsOnly.ts` alone                                                                                          | lint                  | (i), the real imports of `kalfa/ci` today   | `files: ["kalfa/ci/src/**"]`: `CI.ts` and the others go red; `files: ["**/DocsOnly*"]`: `DocsOnly.test.ts` goes red                                                                                                                                                                                                                                                                                                                      | `.oxlintrc.json`                                  |
+| D3. The block changes no other rule for the file                                                                                   | lint, planted by hand | (j)                                         | the block also sets `no-restricted-properties` with no `mapUnsafe` entry (a wrong build that copies the suite-root block's shape): (j) passes                                                                                                                                                                                                                                                                                            | `.oxlintrc.json`                                  |
+| D4. The real `DocsOnly.ts` is clean, and its laws stay green                                                                       | lint and test         | the file as it is                           | not a plant: `pnpm lint` and `DocsOnly.test.ts` pass with the block in                                                                                                                                                                                                                                                                                                                                                                   | `.oxlintrc.json`, `kalfa/ci/src/DocsOnly.test.ts` |
 
 ## Generators
 
@@ -192,11 +192,11 @@ path is needed because a block's `files` are read relative to the config, and th
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.oxlintrc.json` | the block and its comment, last in `overrides` | about 20, config |
+| File                       | Change                                            | Product lines expected     |
+| -------------------------- | ------------------------------------------------- | -------------------------- |
+| `.oxlintrc.json`           | the block and its comment, last in `overrides`    | about 20, config           |
 | `kalfa/ci/src/DocsOnly.ts` | the docstring's first two lines and its last line | 0 logic, about 5 doc lines |
-| `kalfa/ci/README.md` | lines 230 to 231 | docs, about 3 lines |
+| `kalfa/ci/README.md`       | lines 230 to 231                                  | docs, about 3 lines        |
 
 ## Size
 

@@ -2,6 +2,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv, runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, FileSystem, Layer, Path, type Scope, Semaphore } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runChild } from "../../child.ts";
 import { listedAt, textAt } from "../../git-read.ts";
 import {
@@ -84,7 +85,13 @@ export const rubricsFolder = (
  * any depth, and in any case or compatibility form, since a Mac's disk opens `agents.md` and a name
  * spelled with a long s (U+017F) as `AGENTS.md`.
  */
-const LOADED_FILES = new Set(["agents.md", "agents.override.md", "claude.md", "claude.local.md", ".mcp.json"]);
+const LOADED_FILES = new Set([
+  "agents.md",
+  "agents.override.md",
+  "claude.md",
+  "claude.local.md",
+  ".mcp.json",
+]);
 
 const LOADED_FOLDERS = new Set([".codex", ".agents", ".claude"]);
 
@@ -214,7 +221,10 @@ export class LaneWork extends Context.Service<
      * `behind`: `to` is not one, so the copy stays where it was. `ahead`: `to` is in the copy already,
      * under commits of its own, so the copy stays where it was too.
      */
-    readonly sideTo: (name: string, to: string) => Effect.Effect<"moved" | "ahead" | "behind", Failed>;
+    readonly sideTo: (
+      name: string,
+      to: string,
+    ) => Effect.Effect<"moved" | "ahead" | "behind", Failed>;
     /**
      * Main merged into the side's branch, as a pushed branch takes it: the new head, or the files that
      * conflict, with the merge given up and the copy where it was.
@@ -240,9 +250,17 @@ export class LaneWork extends Context.Service<
      */
     readonly format: (folder: string, files: readonly string[]) => Effect.Effect<Formatted, Failed>;
     /** Write `files`, then commit everything changed in `folder`. Nothing changed: the head as it is. */
-    readonly commit: (folder: string, files: readonly PlainFile[], message: string) => Effect.Effect<string, Failed>;
+    readonly commit: (
+      folder: string,
+      files: readonly PlainFile[],
+      message: string,
+    ) => Effect.Effect<string, Failed>;
     /** Commit `paths` alone, as `folder` has them: anything else changed there stays out. Nothing changed: the head. */
-    readonly commitOnly: (folder: string, paths: readonly string[], message: string) => Effect.Effect<string, Failed>;
+    readonly commitOnly: (
+      folder: string,
+      paths: readonly string[],
+      message: string,
+    ) => Effect.Effect<string, Failed>;
     /** Stage everything, and name what differs from `from`: the agent's own commits count too. */
     readonly staged: (folder: string, from: string) => Effect.Effect<readonly string[], Failed>;
     /** The names `commit` itself changed. */
@@ -281,7 +299,11 @@ export class LaneWork extends Context.Service<
      * answered: a commit a person pushed there is never lost. The push leases what was read, so a
      * push that lands in between fails it, and it reads again. `null`: nothing was replaced.
      */
-    readonly pushTo: (folder: string, head: string, branch: string) => Effect.Effect<Kept | null, Failed>;
+    readonly pushTo: (
+      folder: string,
+      head: string,
+      branch: string,
+    ) => Effect.Effect<Kept | null, Failed>;
     /** `head` onto main, only when main is its parent line. `moved`: main went on, and nothing was written. */
     readonly land: (head: string) => Effect.Effect<"landed" | "moved", Failed>;
     /** A branch's commit on the remote, read there now. `null`: no such branch. */
@@ -340,7 +362,10 @@ export class LaneWork extends Context.Service<
      * copies and their branches as well. Answers what could not go. Never fails, and never touches the
      * clone, the pulls file or another lane's anything.
      */
-    readonly leave: (n: number, parts: { readonly trees: boolean }) => Effect.Effect<readonly string[]>;
+    readonly leave: (
+      n: number,
+      parts: { readonly trees: boolean },
+    ) => Effect.Effect<readonly string[]>;
     readonly at: (...parts: readonly string[]) => string;
   }
 >()("LaneWork") {}
@@ -378,15 +403,21 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
     // it, and this git obeys it.
     const gitIn = (dir: string, args: readonly string[]) =>
       on(runChild("git", [...GIT, "-C", dir, ...args], { env: { ...hostEnv(), ...IDENTITY } }));
-    const said = (step: string, ran: Exited) => failed(`git ${step}: ${ran.err.trim().slice(0, 300)}`);
+    const said = (step: string, ran: Exited) =>
+      failed(`git ${step}: ${ran.err.trim().slice(0, 300)}`);
     const gitOut = (dir: string, args: readonly string[]) =>
       gitIn(dir, args).pipe(
-        Effect.flatMap((ran) => (ran.code === 0 ? Effect.succeed(ran.out) : Effect.fail(said(args[0] ?? "", ran)))),
+        Effect.flatMap((ran) =>
+          ran.code === 0 ? Effect.succeed(ran.out) : Effect.fail(said(args[0] ?? "", ran)),
+        ),
       );
-    const git = (dir: string, args: readonly string[]) => gitOut(dir, args).pipe(Effect.map((out) => out.trim()));
+    const git = (dir: string, args: readonly string[]) =>
+      gitOut(dir, args).pipe(Effect.map((out) => out.trim()));
     /** File names, read with `-z`: each as the disk has it, whatever letters or spaces it holds. */
     const names = (dir: string, args: readonly string[]) =>
-      gitOut(dir, [...args, "-z"]).pipe(Effect.map((out) => out.split("\0").filter((name) => name !== "")));
+      gitOut(dir, [...args, "-z"]).pipe(
+        Effect.map((out) => out.split("\0").filter((name) => name !== "")),
+      );
     const inClone = (args: readonly string[]) => gitIn(clone, args);
     const lines = (out: string) => out.split("\n").filter((line) => line !== "");
     const quiet = <A, E extends { readonly message: string }>(effect: Effect.Effect<A, E>) =>
@@ -411,7 +442,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
       const read = readOrigin(url);
 
       if (read === null) {
-        return yield* Effect.fail(failed(`origin ${url} is not on GitHub or a folder on this disk: ${START}`));
+        return yield* Effect.fail(
+          failed(`origin ${url} is not on GitHub or a folder on this disk: ${START}`),
+        );
       }
 
       return read;
@@ -478,7 +511,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
           return Effect.succeed(known);
         }
 
-        return Effect.tap(readSettingsAt(tip), (read) => Effect.sync(() => settingsRead.set(tip, read)));
+        return Effect.tap(readSettingsAt(tip), (read) =>
+          Effect.sync(() => settingsRead.set(tip, read)),
+        );
       });
     const settings = Effect.flatMap(main, settingsAt);
 
@@ -631,7 +666,14 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
       const packed = `${tree}.tar`;
       return Effect.gen(function* () {
         // A commit a tree holds is in the clone's own object store: every tree is one of its worktrees.
-        yield* git(clone, ["archive", "--format=tar", "-o", packed, sha, ...paths.map((file) => `:(literal)${file}`)]);
+        yield* git(clone, [
+          "archive",
+          "--format=tar",
+          "-o",
+          packed,
+          sha,
+          ...paths.map((file) => `:(literal)${file}`),
+        ]);
         const untar = yield* on(runChild("tar", ["-xf", packed, "-C", tree], { env: runEnv() }));
 
         if (untar.code !== 0) {
@@ -648,7 +690,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         ? Effect.void
         : Effect.gen(function* () {
             yield* quiet(fs.makeDirectory(holds, { recursive: true }));
-            yield* quiet(fs.writeFileString(path.join(holds, String(n)), `${folder}\n`, { flag: "a" }));
+            yield* quiet(
+              fs.writeFileString(path.join(holds, String(n)), `${folder}\n`, { flag: "a" }),
+            );
           });
     const heldIn = (name: string) =>
       fs.readFileString(path.join(holds, name)).pipe(
@@ -673,7 +717,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
     /** The mark goes first, so a removal cut short is a try that broke, never a whole copy. */
     const leaveHeld = (n: number, folder: string) =>
       Effect.gen(function* () {
-        const names = yield* fs.readDirectory(holds).pipe(Effect.orElseSucceed((): readonly string[] => []));
+        const names = yield* fs
+          .readDirectory(holds)
+          .pipe(Effect.orElseSucceed((): readonly string[] => []));
         const others = yield* Effect.forEach(
           names.filter((name) => name !== String(n)),
           heldIn,
@@ -698,14 +744,19 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         const left = yield* orSaid(tree, cleared(tree));
         yield* gitIn(clone, ["worktree", "prune"]).pipe(Effect.ignore);
         yield* gitIn(clone, ["branch", "-D", branch]).pipe(Effect.ignore);
-        yield* gitIn(clone, ["update-ref", "-d", `refs/remotes/origin/${branch}`]).pipe(Effect.ignore);
+        yield* gitIn(clone, ["update-ref", "-d", `refs/remotes/origin/${branch}`]).pipe(
+          Effect.ignore,
+        );
         yield* fs.remove(`${tree}.installed`, { force: true }).pipe(Effect.ignore);
         return left;
       });
     const leave = (n: number, parts: { readonly trees: boolean }) =>
       Effect.gen(function* () {
         const trees = parts.trees
-          ? [...(yield* leaveTree(String(n), `lane/${n}`)), ...(yield* leaveTree(`exam-${n}`, `exam/${n}`))]
+          ? [
+              ...(yield* leaveTree(String(n), `lane/${n}`)),
+              ...(yield* leaveTree(`exam-${n}`, `exam/${n}`)),
+            ]
           : [];
         const held = [...new Set(yield* heldIn(String(n)))];
         const folders = yield* Effect.forEach(held, (folder) => leaveHeld(n, folder), {
@@ -721,7 +772,11 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
      * there is a try that broke, so it starts over. One at a time, so a second lane never clears a copy
      * the first is still making.
      */
-    const copyTo = (place: string, sha: string, ready: (tree: string) => Effect.Effect<void, Failed>) => {
+    const copyTo = (
+      place: string,
+      sha: string,
+      ready: (tree: string) => Effect.Effect<void, Failed>,
+    ) => {
       const tree = at(place, sha);
       const mark = `${tree}.done`;
       return Effect.gen(function* () {
@@ -735,7 +790,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         yield* cleared(tree);
         yield* quiet(fs.makeDirectory(tree, { recursive: true }));
         yield* unpacked(tree, sha);
-        const unlinked = yield* on(runChild("find", [tree, "-type", "l", "-delete"], { env: runEnv() }));
+        const unlinked = yield* on(
+          runChild("find", [tree, "-type", "l", "-delete"], { env: runEnv() }),
+        );
 
         if (unlinked.code !== 0) {
           return yield* Effect.fail(failed(`the code at ${sha} could not be copied`));
@@ -850,7 +907,13 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         const tree = yield* git(clone, ["rev-parse", `${head}^{tree}`]);
         const base = yield* git(clone, ["merge-base", `origin/${was.onto}`, head]);
         // The reviewed diff, from where it left the branch, onto where the branch is now.
-        const merged = yield* inClone(["merge-tree", "--write-tree", `--merge-base=${was.base}`, base, was.head]);
+        const merged = yield* inClone([
+          "merge-tree",
+          "--write-tree",
+          `--merge-base=${was.base}`,
+          base,
+          was.head,
+        ]);
         const replayed = merged.code === 0 ? (lines(merged.out)[0] ?? "conflict") : "conflict";
         const formatted =
           replayed === "conflict" || replayed === tree
@@ -858,9 +921,21 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
             : yield* formattedTree(
                 base,
                 replayed,
-                yield* names(clone, ["diff", "--no-renames", "--name-only", "--diff-filter=d", base, replayed]),
+                yield* names(clone, [
+                  "diff",
+                  "--no-renames",
+                  "--name-only",
+                  "--diff-filter=d",
+                  base,
+                  replayed,
+                ]),
               );
-        const range = yield* inClone(["range-diff", "--no-color", `${was.base}..${was.head}`, `${base}..${head}`]);
+        const range = yield* inClone([
+          "range-diff",
+          "--no-color",
+          `${was.base}..${was.head}`,
+          `${base}..${head}`,
+        ]);
         return {
           head,
           tree,
@@ -946,7 +1021,8 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
               });
         return rubricsFolder(named, {
           main: fromMain,
-          shipped: shipped ?? (yield* shippedRubrics().pipe(Effect.provideService(Path.Path, path))),
+          shipped:
+            shipped ?? (yield* shippedRubrics().pipe(Effect.provideService(Path.Path, path))),
         });
       });
 
@@ -962,7 +1038,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         yield* git(tree, ["reset", "--quiet", "--hard", from]);
         const side = pushed ? "--theirs" : "--ours";
         const conflicts = new Set<string>();
-        const commits = Number(yield* git(tree, ["rev-list", "--count", `${since ?? onto}..${from}`]));
+        const commits = Number(
+          yield* git(tree, ["rev-list", "--count", `${since ?? onto}..${from}`]),
+        );
         let ran = yield* gitIn(
           tree,
           pushed
@@ -995,7 +1073,9 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
 
           ran = yield* gitIn(
             tree,
-            pushed ? ["commit", "--quiet", "--no-edit"] : ["-c", "core.editor=true", "rebase", "--continue"],
+            pushed
+              ? ["commit", "--quiet", "--no-edit"]
+              : ["-c", "core.editor=true", "rebase", "--continue"],
           );
         }
 
@@ -1025,12 +1105,16 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
       });
     /** Whether `older` is in `newer`'s history. A commit the clone lacks is in none. */
     const isAncestor = (older: string, newer: string) =>
-      inClone(["merge-base", "--is-ancestor", older, newer]).pipe(Effect.map((ran) => ran.code === 0));
+      inClone(["merge-base", "--is-ancestor", older, newer]).pipe(
+        Effect.map((ran) => ran.code === 0),
+      );
     const pushTo = (folder: string, sha: string, branch: string) =>
       Effect.gen(function* () {
         const was = yield* remoteHead(branch);
         const kept: Kept | null =
-          was === null || (yield* isAncestor(was, sha)) ? null : { head: was, ref: `refs/kept/${branch}/${was}` };
+          was === null || (yield* isAncestor(was, sha))
+            ? null
+            : { head: was, ref: `refs/kept/${branch}/${was}` };
 
         if (kept !== null) {
           yield* keep(kept.head, kept.ref);
@@ -1097,7 +1181,8 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
           yield* git(folder, ["add", "-A"]);
           return yield* names(folder, ["diff", "--cached", "--no-renames", "--name-only", from]);
         }),
-      filesOf: (folder, sha) => names(folder, ["show", "--no-renames", "--format=", "--name-only", sha]),
+      filesOf: (folder, sha) =>
+        names(folder, ["show", "--no-renames", "--format=", "--name-only", sha]),
       listAt: (folder, sha) => names(folder, ["ls-tree", "-r", "--name-only", sha]),
       show,
       copy,
@@ -1117,7 +1202,16 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
       mergeBase: (a, b) => git(clone, ["merge-base", a, b]),
       changedFiles: (from, to) => names(clone, ["diff", "--no-renames", "--name-only", from, to]),
       diff: (from, to, file) =>
-        gitOut(clone, ["diff", "--unified=0", "--no-color", "--no-renames", from, to, "--", `:(literal)${file}`]),
+        gitOut(clone, [
+          "diff",
+          "--unified=0",
+          "--no-color",
+          "--no-renames",
+          from,
+          to,
+          "--",
+          `:(literal)${file}`,
+        ]),
       commits: (from, to) =>
         git(clone, ["log", "--reverse", "--format=%H%x09%s", `${from}..${to}`]).pipe(
           Effect.map((out) =>
@@ -1161,7 +1255,8 @@ export const laneWork: Layer.Layer<LaneWork, never, LaneHome> = Layer.effect(
         gitIn(clone, ["merge-tree", "--write-tree", "origin/main", sha]).pipe(
           Effect.map((ran) => (ran.code === 0 ? ("clean" as const) : ("conflicts" as const))),
         ),
-      dropBranch: (branch) => git(clone, ["push", "--quiet", "origin", "--delete", branch]).pipe(Effect.asVoid),
+      dropBranch: (branch) =>
+        git(clone, ["push", "--quiet", "origin", "--delete", branch]).pipe(Effect.asVoid),
       servingLane: (n) =>
         Effect.sync(() => {
           serving = n;

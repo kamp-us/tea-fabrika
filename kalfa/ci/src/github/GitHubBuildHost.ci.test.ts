@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Array as Arr, Clock, Effect, Exit, Layer, Option, Predicate, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { BuildRequest, type BuildId } from "../Build.ts";
 import { eventually, toCommit } from "../BuildHost.test-support.ts";
 import { BuildHost } from "../BuildHost.ts";
@@ -56,8 +57,10 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
 
       return BuildHost.of({
         ...inner,
-        start: (build, commit, jobs) => Effect.andThen(inner.start(build, commit, jobs), TestClock.adjust(SUITE_POLL)),
-        cancel: (build) => Effect.andThen(standIn.cancel(ciBranch(build.build)), TestClock.adjust(SUITE_POLL)),
+        start: (build, commit, jobs) =>
+          Effect.andThen(inner.start(build, commit, jobs), TestClock.adjust(SUITE_POLL)),
+        cancel: (build) =>
+          Effect.andThen(standIn.cancel(ciBranch(build.build)), TestClock.adjust(SUITE_POLL)),
         changes: Stream.unwrap(
           Effect.as(
             Effect.flatMap(Clock.currentTimeMillis, (now) => TestClock.adjust(2000 - (now % 1000))),
@@ -78,16 +81,18 @@ const suiteHost = (held: Parameters<BuildHostTest.Subject<StandIn>["host"]>[0]) 
     ),
   );
 
-it.effect("pinned: an idle reader polls at most twice in the two seconds a late join can advance", () =>
-  Effect.gen(function* () {
-    const standIn = yield* StandIn;
-    yield* reader;
-    const before = (yield* standIn.sent).length;
-    yield* TestClock.adjust("2 seconds");
-    const polls = (yield* standIn.sent).slice(before).filter(isPoll);
-    expect(polls.length).toBeGreaterThan(0);
-    expect(polls.length).toBeLessThanOrEqual(2);
-  }).pipe(Effect.provide(suiteHost([]))),
+it.effect(
+  "pinned: an idle reader polls at most twice in the two seconds a late join can advance",
+  () =>
+    Effect.gen(function* () {
+      const standIn = yield* StandIn;
+      yield* reader;
+      const before = (yield* standIn.sent).length;
+      yield* TestClock.adjust("2 seconds");
+      const polls = (yield* standIn.sent).slice(before).filter(isPoll);
+      expect(polls.length).toBeGreaterThan(0);
+      expect(polls.length).toBeLessThanOrEqual(2);
+    }).pipe(Effect.provide(suiteHost([]))),
 );
 
 // G7. Plant: answer holds from the commits held when the layer was made only: H2 red; read a run canceled with no red job as HostEnded: H3 (w) red;
@@ -120,28 +125,40 @@ BuildHostTest.suite(
 // Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
 it("G7 scenario: the suite ran every law it holds to its end on the GitHub host", () => {
   // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(BuildHostTest.lawsRun("github"), "every law of the shared suite ran to its end on /github").toEqual(
-    BuildHostTest.LAWS,
-  );
+  expect(
+    BuildHostTest.lawsRun("github"),
+    "every law of the shared suite ran to its end on /github",
+  ).toEqual(BuildHostTest.LAWS);
 });
 
 /** CI over this host on a stand-in, and the memory Ledger: one counting job, `ci-required`, and one slot or the slots given. */
 const ciWorld = (held: ReadonlyArray<string>, slots = 1) =>
   Effect.map(
-    startedValues({ classes: ["land"], slots, jobs: [{ name: "ci-required", counts: true }], conflicts: 3 }),
+    startedValues({
+      classes: ["land"],
+      slots,
+      jobs: [{ name: "ci-required", counts: true }],
+      conflicts: 3,
+    }),
     (values) =>
       CI.layer(values, toRepository("kamp-us/tea-fabrika")).pipe(
         Layer.provideMerge(MemoryLedger.layer()),
-        Layer.provideMerge(world({ held, startAs: "in_progress", jobs: ["ci-required", "next (1)"] })),
+        Layer.provideMerge(
+          world({ held, startAs: "in_progress", jobs: ["ci-required", "next (1)"] }),
+        ),
       ),
   );
 
 const ask = (commit: string, request: string) =>
   CI.CI.use((ci) =>
-    ci.request(new BuildRequest({ commit: toCommit(commit), class: toClass("land") }), toRequest(request)),
+    ci.request(
+      new BuildRequest({ commit: toCommit(commit), class: toClass("land") }),
+      toRequest(request),
+    ),
   );
 
-const stands = (build: BuildId) => CI.CI.use((ci) => Effect.map(ci.get(Read.build(build)), (now) => now._tag));
+const stands = (build: BuildId) =>
+  CI.CI.use((ci) => Effect.map(ci.get(Read.build(build)), (now) => now._tag));
 
 // R3. Plant: take the newest attempt's ending over the first, so CI keeps the re-run's: (g) red.
 it.effect.prop(
@@ -227,9 +244,10 @@ it.effect(
         return { build, refs, answer, sent: yield* standIn.sent };
       }).pipe(Effect.provide(layer));
 
-      expect(seen.refs.get(`refs/heads/${ciBranch(seen.build)}`), "the build's branch is made at the commit").toBe(
-        commit,
-      );
+      expect(
+        seen.refs.get(`refs/heads/${ciBranch(seen.build)}`),
+        "the build's branch is made at the commit",
+      ).toBe(commit);
       expect(
         [...seen.refs]
           .filter(([, sha]) => sha === commit)
@@ -245,14 +263,17 @@ it.effect(
         "ci-required": "passed",
       });
       expect(
-        seen.sent.filter((each) => each.route.includes("check-runs") && each.route.startsWith("POST")),
+        seen.sent.filter(
+          (each) => each.route.includes("check-runs") && each.route.startsWith("POST"),
+        ),
         "no check run is made",
       ).toEqual([]);
     }),
 );
 
 /** CI's ask of a build of a commit in the class `land`. */
-const landing = (commit: string) => new BuildRequest({ commit: toCommit(commit), class: toClass("land") });
+const landing = (commit: string) =>
+  new BuildRequest({ commit: toCommit(commit), class: toClass("land") });
 
 // G10. Plant: read every `cancelled` run as HostCanceled: (x) red; drop the time-limit read: (x) red.
 it.effect.prop(
@@ -266,9 +287,13 @@ it.effect.prop(
 
       const seen = yield* Effect.gen(function* () {
         const standIn = yield* StandIn;
-        const builds = yield* Effect.forEach(each, (_, index) => ask(commit, `${drawn.word}.${index}`), {
-          concurrency: 1,
-        });
+        const builds = yield* Effect.forEach(
+          each,
+          (_, index) => ask(commit, `${drawn.word}.${index}`),
+          {
+            concurrency: 1,
+          },
+        );
         yield* tick;
 
         for (const [index, through] of each.entries()) {
@@ -289,7 +314,8 @@ it.effect.prop(
 
         return yield* Effect.forEach(
           each,
-          (_, index) => Effect.exit(CI.verdict(landing(commit), toRequest(`${drawn.word}.${index}`))),
+          (_, index) =>
+            Effect.exit(CI.verdict(landing(commit), toRequest(`${drawn.word}.${index}`))),
           { concurrency: 1 },
         );
       }).pipe(Effect.provide(layer));
@@ -302,7 +328,9 @@ it.effect.prop(
           : Option.match(Exit.findErrorOption(exit), {
               onNone: () => "a defect",
               onSome: (error) =>
-                Predicate.isTagged(error, "BuildCanceled") ? `Canceled by ${error.canceler}` : error._tag,
+                Predicate.isTagged(error, "BuildCanceled")
+                  ? `Canceled by ${error.canceler}`
+                  : error._tag,
             });
 
         expect(said, `(x) ${through.label}`).toBe(

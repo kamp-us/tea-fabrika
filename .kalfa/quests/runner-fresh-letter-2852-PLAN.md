@@ -37,29 +37,29 @@ No call here is under 80% sure.
 Measured with a temporary probe (how to rerun it is below). One accepted fresh letter, in order. `Runner.ts` lines are
 the call sites; the step names are the Effect spans.
 
-| # | Transaction | Call site | Why |
-| --- | --- | --- | --- |
-| 1 | `process.status` (ledger transaction) | `Runner.ts:1181` (`ensure`, the step's one fresh lifecycle read) | the call's lifecycle |
-| 2 | `ledger.read` of the inbox | `Runner.ts:1621` (`catchUp` from `ready`, 0 rows) | mail that came while idle |
-| 3 | `process.status` | `Runner.ts:1320` (`step`, for `at` only) | the check step's `begin.at` |
-| 4 | `recovery.save` journal `checking` | `Runner.ts:770` (`send`, from `begin` at 1322) | crash record: check begun |
-| 5 | `process.activity` stepping | `Runner.ts:1334` | wake marker |
-| 6 | `recovery.save` journal `stepping` | `Runner.ts:770` (`admitted`, 3125) | the receipt with its input |
-| 7 | `recovery.save` journal `idle` | `Runner.ts:770` (`finished`, 1422) | check done |
-| 8 | `process.activity` idle | `Runner.ts:1428` | wake marker |
-| 9 | checkpoint save, turn `prepared` | `Runner.ts:3200` (`ProcessStore.ts:346`) | crash record before the append |
-| 10 | `ledger.append` the letter | `Runner.ts:3201` | the inbox |
-| 11 | `recovery.save` journal `idle` | `Runner.ts:770` (`compacted`, 3215) | the receipt drops its input |
-| 12 | `ledger.read` of the inbox | `Runner.ts:1621` (`catchUp`, mine, 1 row) | fold what was appended |
-| 13 | `process.status` | `Runner.ts:1320` (`step`, for `at` only) | the fold step's `begin.at` |
-| 14 | `recovery.save` journal `stepping` | `Runner.ts:770` (`begin`) | crash record: fold begun |
-| 15 | `process.activity` stepping | `Runner.ts:1334` | wake marker |
-| 16 | `recovery.save` journal `idle` | `Runner.ts:770` (`finished`) | fold done |
-| 17 | `process.activity` idle | `Runner.ts:1428` | wake marker |
-| 18 | `ledger.append` `stepped` record | `Runner.ts:1718` | the process's own stream |
-| 19 | checkpoint save | `Runner.ts:1785` (`ProcessStore.ts:346`) | the new model |
-| 20 | `process.ack` | `Runner.ts:1787` | tells the brain the inbox pos |
-| 21 | `watchers.publish` load | `Runner.ts:1590` (`WatchersSql.ts:135`) | **a read inside `BEGIN IMMEDIATE`** |
+| #   | Transaction                           | Call site                                                        | Why                                 |
+| --- | ------------------------------------- | ---------------------------------------------------------------- | ----------------------------------- |
+| 1   | `process.status` (ledger transaction) | `Runner.ts:1181` (`ensure`, the step's one fresh lifecycle read) | the call's lifecycle                |
+| 2   | `ledger.read` of the inbox            | `Runner.ts:1621` (`catchUp` from `ready`, 0 rows)                | mail that came while idle           |
+| 3   | `process.status`                      | `Runner.ts:1320` (`step`, for `at` only)                         | the check step's `begin.at`         |
+| 4   | `recovery.save` journal `checking`    | `Runner.ts:770` (`send`, from `begin` at 1322)                   | crash record: check begun           |
+| 5   | `process.activity` stepping           | `Runner.ts:1334`                                                 | wake marker                         |
+| 6   | `recovery.save` journal `stepping`    | `Runner.ts:770` (`admitted`, 3125)                               | the receipt with its input          |
+| 7   | `recovery.save` journal `idle`        | `Runner.ts:770` (`finished`, 1422)                               | check done                          |
+| 8   | `process.activity` idle               | `Runner.ts:1428`                                                 | wake marker                         |
+| 9   | checkpoint save, turn `prepared`      | `Runner.ts:3200` (`ProcessStore.ts:346`)                         | crash record before the append      |
+| 10  | `ledger.append` the letter            | `Runner.ts:3201`                                                 | the inbox                           |
+| 11  | `recovery.save` journal `idle`        | `Runner.ts:770` (`compacted`, 3215)                              | the receipt drops its input         |
+| 12  | `ledger.read` of the inbox            | `Runner.ts:1621` (`catchUp`, mine, 1 row)                        | fold what was appended              |
+| 13  | `process.status`                      | `Runner.ts:1320` (`step`, for `at` only)                         | the fold step's `begin.at`          |
+| 14  | `recovery.save` journal `stepping`    | `Runner.ts:770` (`begin`)                                        | crash record: fold begun            |
+| 15  | `process.activity` stepping           | `Runner.ts:1334`                                                 | wake marker                         |
+| 16  | `recovery.save` journal `idle`        | `Runner.ts:770` (`finished`)                                     | fold done                           |
+| 17  | `process.activity` idle               | `Runner.ts:1428`                                                 | wake marker                         |
+| 18  | `ledger.append` `stepped` record      | `Runner.ts:1718`                                                 | the process's own stream            |
+| 19  | checkpoint save                       | `Runner.ts:1785` (`ProcessStore.ts:346`)                         | the new model                       |
+| 20  | `process.ack`                         | `Runner.ts:1787`                                                 | tells the brain the inbox pos       |
+| 21  | `watchers.publish` load               | `Runner.ts:1590` (`WatchersSql.ts:135`)                          | **a read inside `BEGIN IMMEDIATE`** |
 
 The journal decodes, per letter: every `recovery.save` reads the journal row (`RecoveryStore.ts:278`) and decodes it
 twice, at `RecoveryStore.ts:282` (to merge receipts) and `:307` (only for the account's recovery flag): 12. Each
@@ -69,15 +69,15 @@ checkpoint save also calls `recovering(sql)` (`ProcessStore.ts:366`), which read
 
 Time per letter by span (a tracer that times spans on the real clock, `runner.msg` only, 800 letters, main):
 
-| Span | per letter | ms per letter, self | at letters 301-400 |
-| --- | ---: | ---: | ---: |
-| `runner.step` (runner code, 2 checkpoint saves, placings) | 1 | 1.74 | 2.05 |
-| `recovery.save` | 6 | 1.08 | **11.20** |
-| `ledger.transaction` (3 status, 1 ack) | 4 | 0.64 | 0.67 |
-| `ledger.append` | 2 | 0.36 | 0.40 |
-| `ledger.read` + `mailbox.read` | 2 | 0.44 | 0.51 |
-| `process.activity` | 4 | 0.13 | 0.20 |
-| everything else | | 0.45 | 0.5 |
+| Span                                                      | per letter | ms per letter, self | at letters 301-400 |
+| --------------------------------------------------------- | ---------: | ------------------: | -----------------: |
+| `runner.step` (runner code, 2 checkpoint saves, placings) |          1 |                1.74 |               2.05 |
+| `recovery.save`                                           |          6 |                1.08 |          **11.20** |
+| `ledger.transaction` (3 status, 1 ack)                    |          4 |                0.64 |               0.67 |
+| `ledger.append`                                           |          2 |                0.36 |               0.40 |
+| `ledger.read` + `mailbox.read`                            |          2 |                0.44 |               0.51 |
+| `process.activity`                                        |          4 |                0.13 |               0.20 |
+| everything else                                           |            |                0.45 |                0.5 |
 
 Only `recovery.save` grows. Inside it, at 300 to 400 receipts, per letter: `changes` 6.5 ms (it encodes every receipt
 to compare it with its row), `check` 2.7 ms (the whole journal, every receipt, through Effect Schema), the rest 1 ms.
@@ -152,7 +152,9 @@ export const changes = (
   rows: ReadonlyMap<string, string>,
   receipts: Iterable<Receipt>,
   text: (receipt: Receipt) => string = encodeReceipt,
-): Changes => { /* as today, with text(receipt) where encodeReceipt(receipt) stands */ };
+): Changes => {
+  /* as today, with text(receipt) where encodeReceipt(receipt) stands */
+};
 
 // recoveryStore, beside `known`.
 // A receipt is an immutable value: the same object always has the same text, so it is encoded once.
@@ -284,18 +286,18 @@ objects the earlier saves were given). Letter 5 arrives.
 
 ## Laws
 
-| Law | Kind | Inputs | What it says | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| L1 | test | `(a)` `(b)` `(c)` | After every save, the long-lived store's rows (journal, receipts, generation) and its `load` equal a fresh store's that made the same saves. | `texts` keyed by letter, not object: a changed receipt keeps its old row. |
-| L2 | test | `(a)` `(b)` | A save makes `JSON.stringify` calls equal to a save with no receipts plus the receipt objects this store has not saved before (counted with `vi.spyOn(JSON, "stringify")` around the save). | No memo: one call per receipt per save. |
-| L3 | test | `(a)` `(c)` `(d)` | A save makes no `JSON.parse` of the journal row when the row holds the text this store last wrote or loaded, and one otherwise (after `(c)`'s other save, or on a legacy row with no load). | Today's second decode (`:307`): 2 parses. Or `last` used without the text check: 0 parses after `(c)`, and L1 differs. |
-| L4 | test | `(d)` | A legacy snapshot's inline receipts are still in every later `load`, whether or not the store loaded before its first save. | `last` seeded on load with `receipts: []`. |
-| L5 | test | `(e)` | After a cut save, the next save answers and writes as a fresh store does. | `last` set inside the transaction before it commits. |
-| L6 | test | `(f)` | `publish` runs no transaction; `open` and `end` run one each; each layer sends its `CREATE` once; every delivery and saved row equals the same walk on today's sequence (a fresh layer per call). | `publish` load inside `sql.transaction`, or `CREATE` per call. |
-| L7 | test | `(g)` | Replies sends its `CREATE` once per layer; after a first call whose transaction rolled back, the next call still finds its table and answers as a fresh layer. | `ready = true` set inside the transaction (the next call fails "no such table"). Same class for watchers' `open`. |
-| L8 | test | `(h)` | Without an account a checkpoint save reads no `process_recovery` row; with one, its charge's recovery flag equals `recovering(sql)` on the same rows. | Without: `recovering(sql)` always called. With: the flag skipped too (false while in recovery). |
-| L9 | test | `(i)` | Per accepted fresh letter through `runner.msg`: one transaction fewer than main in this world (main's number measured first, expected 21, so 20), 0 `CREATE` statements after the first letter, one `process_recovery` read per journal save (6), and the same `JSON.stringify` count for every letter. | Any of cuts 1, 3, 4 undone: stringify grows by 6 per letter, or 21 transactions, or 8 journal reads, or a `CREATE` per letter. |
-| L10 | test | existing | Unchanged laws stay green with no edit: the four `runner-contract*.test.ts` files, `RecoveryStore.laws.test.ts` L1 and L2, `RunnerResend.laws.test.ts`, `RunnerRecovery.laws.test.ts`, and the scheduled-only `RecoveryStoreReadsTest`, `WatchersTest`, `RepliesTest`, `RunnerWatchersTest`, `RunnerRepliesTest` through their `node/*.integration.test.ts` files. | Any change to an answer, a refusal, a row or a charge. |
+| Law | Kind | Inputs            | What it says                                                                                                                                                                                                                                                                                                                                                       | Plant that turns it red                                                                                                        |
+| --- | ---- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| L1  | test | `(a)` `(b)` `(c)` | After every save, the long-lived store's rows (journal, receipts, generation) and its `load` equal a fresh store's that made the same saves.                                                                                                                                                                                                                       | `texts` keyed by letter, not object: a changed receipt keeps its old row.                                                      |
+| L2  | test | `(a)` `(b)`       | A save makes `JSON.stringify` calls equal to a save with no receipts plus the receipt objects this store has not saved before (counted with `vi.spyOn(JSON, "stringify")` around the save).                                                                                                                                                                        | No memo: one call per receipt per save.                                                                                        |
+| L3  | test | `(a)` `(c)` `(d)` | A save makes no `JSON.parse` of the journal row when the row holds the text this store last wrote or loaded, and one otherwise (after `(c)`'s other save, or on a legacy row with no load).                                                                                                                                                                        | Today's second decode (`:307`): 2 parses. Or `last` used without the text check: 0 parses after `(c)`, and L1 differs.         |
+| L4  | test | `(d)`             | A legacy snapshot's inline receipts are still in every later `load`, whether or not the store loaded before its first save.                                                                                                                                                                                                                                        | `last` seeded on load with `receipts: []`.                                                                                     |
+| L5  | test | `(e)`             | After a cut save, the next save answers and writes as a fresh store does.                                                                                                                                                                                                                                                                                          | `last` set inside the transaction before it commits.                                                                           |
+| L6  | test | `(f)`             | `publish` runs no transaction; `open` and `end` run one each; each layer sends its `CREATE` once; every delivery and saved row equals the same walk on today's sequence (a fresh layer per call).                                                                                                                                                                  | `publish` load inside `sql.transaction`, or `CREATE` per call.                                                                 |
+| L7  | test | `(g)`             | Replies sends its `CREATE` once per layer; after a first call whose transaction rolled back, the next call still finds its table and answers as a fresh layer.                                                                                                                                                                                                     | `ready = true` set inside the transaction (the next call fails "no such table"). Same class for watchers' `open`.              |
+| L8  | test | `(h)`             | Without an account a checkpoint save reads no `process_recovery` row; with one, its charge's recovery flag equals `recovering(sql)` on the same rows.                                                                                                                                                                                                              | Without: `recovering(sql)` always called. With: the flag skipped too (false while in recovery).                                |
+| L9  | test | `(i)`             | Per accepted fresh letter through `runner.msg`: one transaction fewer than main in this world (main's number measured first, expected 21, so 20), 0 `CREATE` statements after the first letter, one `process_recovery` read per journal save (6), and the same `JSON.stringify` count for every letter.                                                            | Any of cuts 1, 3, 4 undone: stringify grows by 6 per letter, or 21 transactions, or 8 journal reads, or a `CREATE` per letter. |
+| L10 | test | existing          | Unchanged laws stay green with no edit: the four `runner-contract*.test.ts` files, `RecoveryStore.laws.test.ts` L1 and L2, `RunnerResend.laws.test.ts`, `RunnerRecovery.laws.test.ts`, and the scheduled-only `RecoveryStoreReadsTest`, `WatchersTest`, `RepliesTest`, `RunnerWatchersTest`, `RunnerRepliesTest` through their `node/*.integration.test.ts` files. | Any change to an answer, a refusal, a row or a charge.                                                                         |
 
 All laws use generated inputs through `@effect/vitest`'s `it.effect.prop` with `runsFor`, as their neighbors do. Counting
 is on stand-ins, never wall time: a counting `Sql` (as `RecoveryStoreReadsTest.ts` `counted` wraps `exec`; here it also
@@ -311,20 +313,20 @@ Call: 80%; the other way, a second copy of 160 lines, is the duplication 2837 an
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/RecoveryStore.ts` | `texts` memo, `last` row memo, one decode, `given` receipts | 30 |
-| `next/packages/libfabrika/src/runtime/internal/recovery.ts` | `changes` takes `text` (default `encodeReceipt`) | 3 |
-| `next/packages/libfabrika/src/runtime/WatchersSql.ts` | `ready` flag, `publish` reads with no transaction | 12 |
-| `next/packages/libfabrika/src/runtime/RepliesSql.ts` | `ready` flag, `load` without `CREATE` | 10 |
-| `next/packages/libfabrika/src/runtime/ProcessStore.ts` | `isRecovery` only with an account | 1 |
-| `next/packages/libfabrika/src/runtime/RecoveryStore.laws.test.ts` | L1 to L5 added (160 lines today) | 0 (about 260 test lines) |
-| `next/packages/libfabrika/src/runtime/WatchersSql.laws.test.ts` | new: L6 | 0 (about 130) |
-| `next/packages/libfabrika/src/runtime/RepliesSql.laws.test.ts` | new: L7 | 0 (about 110) |
-| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts` | new: L8 | 0 (about 120) |
-| `next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts` | new: the resend world, moved, with `append` and `wrap` | 0 (about 190) |
-| `next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts` | imports the world; no law changes | 0 (about −160) |
-| `next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts` | new: L9 | 0 (about 150) |
+| File                                                                  | Change                                                      | Product lines expected   |
+| --------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------ |
+| `next/packages/libfabrika/src/runtime/RecoveryStore.ts`               | `texts` memo, `last` row memo, one decode, `given` receipts | 30                       |
+| `next/packages/libfabrika/src/runtime/internal/recovery.ts`           | `changes` takes `text` (default `encodeReceipt`)            | 3                        |
+| `next/packages/libfabrika/src/runtime/WatchersSql.ts`                 | `ready` flag, `publish` reads with no transaction           | 12                       |
+| `next/packages/libfabrika/src/runtime/RepliesSql.ts`                  | `ready` flag, `load` without `CREATE`                       | 10                       |
+| `next/packages/libfabrika/src/runtime/ProcessStore.ts`                | `isRecovery` only with an account                           | 1                        |
+| `next/packages/libfabrika/src/runtime/RecoveryStore.laws.test.ts`     | L1 to L5 added (160 lines today)                            | 0 (about 260 test lines) |
+| `next/packages/libfabrika/src/runtime/WatchersSql.laws.test.ts`       | new: L6                                                     | 0 (about 130)            |
+| `next/packages/libfabrika/src/runtime/RepliesSql.laws.test.ts`        | new: L7                                                     | 0 (about 110)            |
+| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts`      | new: L8                                                     | 0 (about 120)            |
+| `next/packages/libfabrika/src/runtime/RunnerWorld.test-support.ts`    | new: the resend world, moved, with `append` and `wrap`      | 0 (about 190)            |
+| `next/packages/libfabrika/src/runtime/RunnerResend.laws.test.ts`      | imports the world; no law changes                           | 0 (about −160)           |
+| `next/packages/libfabrika/src/runtime/RunnerFreshLetter.laws.test.ts` | new: L9                                                     | 0 (about 150)            |
 
 Every file stays under 1,000 lines. `Runner.ts` does not change.
 

@@ -8,11 +8,14 @@ message it gets when the time comes.
 `Process.Timeout` must be among the program's inputs, or its run call does not compile:
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
 import { Journal, Process, Program, State } from "@kalfa/program";
+import { Effect, Schema, Stream } from "effect";
 
 const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Finite });
-const Waiting = State.make("waiting", { schema: Schema.Array(Process.Ref), defaultValue: () => [] });
+const Waiting = State.make("waiting", {
+  schema: Schema.Array(Process.Ref),
+  defaultValue: () => [],
+});
 
 const reminder = Program.make("reminder").pipe(
   Program.inputs(Schema.Union([Nudge, Process.Timeout]), (message) =>

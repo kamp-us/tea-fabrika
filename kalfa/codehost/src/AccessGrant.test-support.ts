@@ -6,9 +6,22 @@
 //
 // A generator's reach is part of its law: `reachedGrants` names the classes, each read off the drawn world itself, so a class dropped from the
 // generator fails the law that names it, loudly.
-import { Arbitrary, Cause, Context, DateTime, Duration, Effect, Exit, Fiber, Redacted, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
 import { TestClock } from "effect/testing";
+
 import * as AccessGrant from "./AccessGrant.ts";
 import { between, path } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
@@ -22,8 +35,14 @@ import type { RepositoryPath } from "./RepositoryPath.ts";
 const pick = <const A extends ReadonlyArray<string>>(values: A): Arbitrary.Arbitrary<A[number]> =>
   Arbitrary.schema(Schema.Literals(values));
 
-const text = (alphabet: ReadonlyArray<string>, minLength: number, maxLength: number): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(Arbitrary.map((characters) => characters.join("")));
+const text = (
+  alphabet: ReadonlyArray<string>,
+  minLength: number,
+  maxLength: number,
+): Arbitrary.Arbitrary<string> =>
+  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(
+    Arbitrary.map((characters) => characters.join("")),
+  );
 
 const LOWER = [..."abcdefghijklmnopqrstuvwxyz"];
 
@@ -74,7 +93,9 @@ interface GrantScene {
 }
 
 /** One drawn scene: everything a grant world is made of. */
-const sceneWith = (action: Arbitrary.Arbitrary<AccessGrant.Action>): Arbitrary.Arbitrary<GrantScene> =>
+const sceneWith = (
+  action: Arbitrary.Arbitrary<AccessGrant.Action>,
+): Arbitrary.Arbitrary<GrantScene> =>
   Arbitrary.all({
     parts: Arbitrary.array(part, { minLength: 2, maxLength: 4 }),
     other: part,
@@ -107,11 +128,15 @@ export const legacyGrantScene = sceneWith(pick(legacyActions));
 /** One letter case swapped for the other in every letter, so the text differs and is the same path to a host that folds case. */
 const swapCase = (value: string): string =>
   [...value]
-    .map((character) => (character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase()))
+    .map((character) =>
+      character === character.toLowerCase() ? character.toUpperCase() : character.toLowerCase(),
+    )
     .join("");
 
 /** The actions not in a list, in the order of `ACTIONS`. */
-export const notIn = (actions: ReadonlyArray<AccessGrant.Action>): ReadonlyArray<AccessGrant.Action> =>
+export const notIn = (
+  actions: ReadonlyArray<AccessGrant.Action>,
+): ReadonlyArray<AccessGrant.Action> =>
   AccessGrant.ACTIONS.filter((each) => !actions.includes(each));
 
 /** An ask's class: (a) one action, (b) two to seven with `comment` among them, drawn in any order with repeats, (c) all nine. */
@@ -175,7 +200,9 @@ export const grantWorld = (
 };
 
 /** What a host gives for an ask, as the laws read it: the service's `gives`, or the identity of a host that gives any set exactly. */
-export type GivesOf = (asked: ReadonlyArray<AccessGrant.Action>) => ReadonlyArray<AccessGrant.Action>;
+export type GivesOf = (
+  asked: ReadonlyArray<AccessGrant.Action>,
+) => ReadonlyArray<AccessGrant.Action>;
 
 const identity: GivesOf = (asked) => asked;
 
@@ -194,7 +221,8 @@ export const opened = (world: GrantWorld, ask: AskCase, g: GivesOf = identity) =
     .filter((each): each is AccessGrant.Action => each !== undefined)
     .filter((each) => !g(ask.actions.filter((other) => other !== each)).includes(each));
   const dropped = droppable[0];
-  const without = (action: AccessGrant.Action | undefined) => ask.actions.filter((each) => each !== action);
+  const without = (action: AccessGrant.Action | undefined) =>
+    ask.actions.filter((each) => each !== action);
 
   return {
     e: given,
@@ -225,12 +253,16 @@ export const pairedGives: AccessGrant.Gives = (asked) =>
   Schema.decodeSync(AccessGrant.Actions)(
     ordered([
       ...asked,
-      ...PAIRS.flatMap(([one, two]) => (asked.includes(one) || asked.includes(two) ? [one, two] : [])),
+      ...PAIRS.flatMap(([one, two]) =>
+        asked.includes(one) || asked.includes(two) ? [one, two] : [],
+      ),
     ]),
   );
 
 /** The host times of (t0) to (t3) against `lasts`: zero, shorter, longer and equal. */
-export const hostTimes = (world: GrantWorld): ReadonlyArray<readonly [label: string, time: Duration.Duration]> => [
+export const hostTimes = (
+  world: GrantWorld,
+): ReadonlyArray<readonly [label: string, time: Duration.Duration]> => [
   ["(t0) zero", Duration.zero],
   ["(t1) shorter", Duration.millis(Duration.toMillis(world.lasts) / 2)],
   ["(t2) longer", Duration.times(world.lasts, 2)],
@@ -238,7 +270,9 @@ export const hostTimes = (world: GrantWorld): ReadonlyArray<readonly [label: str
 ];
 
 /** The proofs (p2) to (p5): another repository, another letter case, another type, a prefix and an extension. Each is a well-formed proof. */
-export const wrongObjects = (world: GrantWorld): ReadonlyArray<readonly [label: string, object: string]> => {
+export const wrongObjects = (
+  world: GrantWorld,
+): ReadonlyArray<readonly [label: string, object: string]> => {
   const asked = String(world.repository);
 
   return [
@@ -293,7 +327,9 @@ export const askOf = (world: GrantWorld, each: AskCase): AccessGrant.Ask<StandIn
 /** A grant of this ask on the service, proven for its own object and every action the host gives for it, as a result: a failure is the law's to read. */
 export const granted = (ask: AccessGrant.Ask<StandInProof>) =>
   Effect.result(
-    AccessGrant.AccessGrants.use((grants) => grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions)))),
+    AccessGrant.AccessGrants.use((grants) =>
+      grants.grant(ask).pipe(proven(ask.object, grants.gives(ask.actions))),
+    ),
   );
 
 export const interruptGrant = Effect.fnUntraced(function* <A, E, R>(
@@ -374,14 +410,19 @@ export const countingGive =
     });
 
 /** The three troubles a host gives a grant, each made new. */
-export const grantTroubles = (): ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> => [
+export const grantTroubles = (): ReadonlyArray<
+  Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
+> => [
   new Errors.HostUnavailable({}),
   new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),
 ];
 
 /** Grant settings: the drawn `lasts` text and whether a grant may open more than asked. */
-export const grantSettings = (world: GrantWorld, wider: boolean) => ({ lasts: world.scene.lasts, wider });
+export const grantSettings = (world: GrantWorld, wider: boolean) => ({
+  lasts: world.scene.lasts,
+  wider,
+});
 
 /** The refused texts of `codehost.grant.lasts` (d2). */
 export const REFUSED_LASTS: ReadonlyArray<readonly [label: string, value: unknown]> = [
@@ -395,7 +436,12 @@ export const REFUSED_LASTS: ReadonlyArray<readonly [label: string, value: unknow
 ];
 
 /** The accepted texts of `codehost.grant.lasts` (d1). */
-export const ACCEPTED_LASTS: ReadonlyArray<string> = [...LASTS_TEXTS, "500 millis", "10 minutes", "1 week"];
+export const ACCEPTED_LASTS: ReadonlyArray<string> = [
+  ...LASTS_TEXTS,
+  "500 millis",
+  "10 minutes",
+  "1 week",
+];
 
 // ---------------------------------------------------------------------------------------------------------
 // Where a secret could show

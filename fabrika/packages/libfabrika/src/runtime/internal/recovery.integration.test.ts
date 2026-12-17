@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { Ledger } from "../../ledger/Ledger.ts";
 import { lineFor, valueFor } from "../../ledger/Log.ts";
@@ -101,7 +102,10 @@ const seeded = Effect.fnUntraced(function* (h: History) {
 
   for (const i of [0, 1]) {
     const started = yield* ProcessManager.use((p) =>
-      p.start(first(`start:${i}`, h.names[i]!, { program: h.programs[i]!, hash: "build-a" }), from()),
+      p.start(
+        first(`start:${i}`, h.names[i]!, { program: h.programs[i]!, hash: "build-a" }),
+        from(),
+      ),
     ).pipe(Effect.provide(layer()));
 
     current[i] = started.process;
@@ -200,7 +204,9 @@ describe("T319, fabrika/ dead-letter identity", () => {
                   yield* ProcessManager.use((p) => p.dead(started.process, h.input, from())).pipe(
                     Effect.provide(w.layer()),
                   );
-                  expect(yield* read(`${started.process}/dead`).pipe(Effect.provide(w.layer()))).toEqual(rows);
+                  expect(
+                    yield* read(`${started.process}/dead`).pipe(Effect.provide(w.layer())),
+                  ).toEqual(rows);
                 }
               }
 
@@ -208,7 +214,9 @@ describe("T319, fabrika/ dead-letter identity", () => {
               expect(deadRows).toHaveLength(w.starts.length);
 
               for (const row of deadRows) {
-                expect(row.body).toMatchObject({ process: Str.slice(0, -"/dead".length)(row.stream) });
+                expect(row.body).toMatchObject({
+                  process: Str.slice(0, -"/dead".length)(row.stream),
+                });
               }
             }),
           ),
@@ -226,7 +234,9 @@ describe("T319, fabrika/ dead-letter identity", () => {
             const w = yield* seeded(h);
 
             for (const started of w.starts) {
-              const other = Option.getOrThrow(Arr.findFirst(w.starts, (s) => s.name !== started.name));
+              const other = Option.getOrThrow(
+                Arr.findFirst(w.starts, (s) => s.name !== started.name),
+              );
 
               const forged = {
                 ...h.input,
@@ -236,7 +246,9 @@ describe("T319, fabrika/ dead-letter identity", () => {
                 name: other.name,
               };
 
-              yield* ProcessManager.use((p) => p.dead(started.process, forged, from())).pipe(Effect.provide(w.layer()));
+              yield* ProcessManager.use((p) => p.dead(started.process, forged, from())).pipe(
+                Effect.provide(w.layer()),
+              );
 
               if (h.reopen) {
                 w.disk.reopen();
@@ -266,11 +278,15 @@ describe("T319, fabrika/ dead-letter identity", () => {
                 yield* ProcessManager.use((p) => p.dead(started.process, changed, from())).pipe(
                   Effect.provide(w.layer()),
                 );
-                expect(yield* read(`${started.process}/dead`).pipe(Effect.provide(w.layer()))).toEqual(rows);
+                expect(
+                  yield* read(`${started.process}/dead`).pipe(Effect.provide(w.layer())),
+                ).toEqual(rows);
               }
             }
 
-            expect(yield* read(`${h.processes[5]!}/dead`).pipe(Effect.provide(w.layer()))).toEqual([]);
+            expect(yield* read(`${h.processes[5]!}/dead`).pipe(Effect.provide(w.layer()))).toEqual(
+              [],
+            );
           }),
         ),
       ),
@@ -291,9 +307,9 @@ describe("P34 coordination recovery", () => {
             const disk = storage();
             const next = ids(A, B, W);
             yield* TestClock.setTime(1000);
-            yield* ProcessManager.use((p) => p.start(first(), from({ sentAt: "2099-01-01T00:00:00Z" }))).pipe(
-              Effect.provide(manager(disk, brain(), next.next)),
-            );
+            yield* ProcessManager.use((p) =>
+              p.start(first(), from({ sentAt: "2099-01-01T00:00:00Z" })),
+            ).pipe(Effect.provide(manager(disk, brain(), next.next)));
 
             for (const [at, old] of [
               [1100, A],
@@ -368,7 +384,9 @@ describe("P34 coordination recovery", () => {
               yield* p.start(first(), from());
               yield* p.exit(
                 A,
-                pinned ? ExitReason.cases.crashed.make({ ...CRASHED, phase: "saved_letter" }) : CRASHED,
+                pinned
+                  ? ExitReason.cases.crashed.make({ ...CRASHED, phase: "saved_letter" })
+                  : CRASHED,
                 from(),
               );
               yield* p.down(A, value, from());
@@ -379,7 +397,10 @@ describe("P34 coordination recovery", () => {
                     Match.orElse(() => false),
                   ),
                 );
-                expect(rows, "pinned down follows the same life's saved_letter crash").toMatchObject([
+                expect(
+                  rows,
+                  "pinned down follows the same life's saved_letter crash",
+                ).toMatchObject([
                   {
                     _tag: "exited",
                     by: BRAIN,
@@ -389,7 +410,9 @@ describe("P34 coordination recovery", () => {
                 ]);
               }
 
-              expect(p.status, "P34 status must include ended and down processes").toBeTypeOf("function");
+              expect(p.status, "P34 status must include ended and down processes").toBeTypeOf(
+                "function",
+              );
               expect(yield* p.status("counter:1")).toMatchObject({
                 state: { _tag: "down", process: A, until: value.until, crashes: value.crashes },
               });
@@ -477,8 +500,12 @@ describe("P34 coordination recovery", () => {
               const p = yield* ProcessManager;
               yield* p.exit(A, value, from());
               expect((yield* p.start(again(A), from())).process).toBe(B);
-              expect(Arr.filter(yield* events("counter:1"), (r) => r._tag === "exited")).toHaveLength(1);
-              expect(Arr.filter(yield* events("counter:1"), (r) => r._tag === "restarted")).toHaveLength(1);
+              expect(
+                Arr.filter(yield* events("counter:1"), (r) => r._tag === "exited"),
+              ).toHaveLength(1);
+              expect(
+                Arr.filter(yield* events("counter:1"), (r) => r._tag === "restarted"),
+              ).toHaveLength(1);
               expect(yield* read("client:window-a/inbox")).toMatchObject([
                 { body: { m: { ref: "watch-a", process: A, to: brain().recipient } } },
               ]);

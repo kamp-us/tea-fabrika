@@ -5,6 +5,7 @@ import { applyCell, type Machine, type Sub } from "@demlik/tea";
 import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
+
 import { InputId } from "../../Id.ts";
 import { syncTest } from "../../Testing.ts";
 
@@ -23,7 +24,12 @@ type Reply = {
   readonly by: string;
   readonly for: string;
   readonly digest: string;
-  readonly answer: { readonly _tag: "refused"; readonly reason: string; readonly now?: number; readonly most?: number };
+  readonly answer: {
+    readonly _tag: "refused";
+    readonly reason: string;
+    readonly now?: number;
+    readonly most?: number;
+  };
 };
 
 type Model = { readonly _tag: "empty" } | { readonly _tag: "remembered"; readonly reply: Reply };
@@ -86,7 +92,10 @@ const next = (model: Model, [pick, fresh]: readonly [number, Reply]): Msg => {
 
   return {
     ...Tag.cases.remember.make({}),
-    reply: field === undefined || field === "name" || field === "id" ? stored : { ...stored, [field]: fresh[field] },
+    reply:
+      field === undefined || field === "name" || field === "id"
+        ? stored
+        : { ...stored, [field]: fresh[field] },
   };
 };
 

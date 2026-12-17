@@ -1,8 +1,10 @@
 // T1, the time: a project of 100 signed entries is rebuilt in under a second, cold. It sits alone in its file so noble's one-time setup is part of the number, and its keys and signatures
 // come from Node's own crypto, so nothing here warms noble first. It runs in memory on every pull request. The number it measured is recorded with annotate, which the verbose reporter prints.
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import * as Ids from "./Ids.ts";
 import { Kept } from "./Kept.ts";
@@ -18,7 +20,11 @@ const PKCS8 = Buffer.from("302e020100300506032b657004220420", "hex");
 
 /** A key from a fixed seed, by Node's crypto: its id, and a function that signs a text with it. */
 const keyFrom = (n: number) => {
-  const priv = createPrivateKey({ key: Buffer.concat([PKCS8, Buffer.alloc(32, n + 1)]), format: "der", type: "pkcs8" });
+  const priv = createPrivateKey({
+    key: Buffer.concat([PKCS8, Buffer.alloc(32, n + 1)]),
+    format: "der",
+    type: "pkcs8",
+  });
   const x = createPublicKey(priv).export({ format: "jwk" }).x ?? "";
 
   return {
@@ -51,7 +57,9 @@ const human = Schema.decodeSync(Ids.HumanId)("h1");
 
 /** One history of 100 entries: a created change, then a grant of a fresh key of a kind in turn, and, one entry in four, the revoke of the last client key let in. */
 const history = (): ReadonlyArray<Signed.Signed> => {
-  const entries = [signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id }))];
+  const entries = [
+    signedBy(0, Change.Created.make({ project, human, device: key(0).id, sheet: key(1).id })),
+  ];
   const kinds = ["window", "agent", "hands", "command"] as const;
   const clients: Array<number> = [];
   let fresh = 2;

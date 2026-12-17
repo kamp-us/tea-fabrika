@@ -1,6 +1,7 @@
 import { type Entry, Fact, type FactOf, fold } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Head, HOUR, headOf, openAsksOf } from "./head.ts";
 
 // The laws of a ticket's top line, over random lists of facts. The facts go through the real fold
@@ -107,8 +108,10 @@ const OPTS = { numRuns: 2000, seed: 6 };
 
 // ---------------------------------------------------------------- what is wanted, said again
 
-const since = (t: readonly Entry[]) => t.slice(t.findLastIndex((e) => e.fact.type === "reopened") + 1);
-const mergedSince = (t: readonly Entry[]) => since(t).some((e) => e.fact.type === "pr" && e.fact.state === "merged");
+const since = (t: readonly Entry[]) =>
+  t.slice(t.findLastIndex((e) => e.fact.type === "reopened") + 1);
+const mergedSince = (t: readonly Entry[]) =>
+  since(t).some((e) => e.fact.type === "pr" && e.fact.state === "merged");
 const closedNow = (t: readonly Entry[]) => since(t).some((e) => e.fact.type === "closed");
 
 /**
@@ -174,7 +177,9 @@ describe("a ticket's top line", () => {
       }),
       OPTS,
     );
-    expect([...seen].sort()).toEqual(["asks", "closed", "done", "idle", "next", "running", "stuck"].sort());
+    expect([...seen].sort()).toEqual(
+      ["asks", "closed", "done", "idle", "next", "running", "stuck"].sort(),
+    );
   });
 
   it(
@@ -184,7 +189,8 @@ describe("a ticket's top line", () => {
       const byMerge = mergedSince(t);
       const close = since(t).findLast((e) => e.fact.type === "closed");
       const answered = t.some((e) => e.fact.type === "answered");
-      const byClose = close !== undefined && close.by.kind === "user" && answered && openAsksOf(t).length === 0;
+      const byClose =
+        close !== undefined && close.by.kind === "user" && answered && openAsksOf(t).length === 0;
       expect(head._tag === "done").toBe(byMerge || byClose);
 
       if (byMerge) {
@@ -200,7 +206,8 @@ describe("a ticket's top line", () => {
     holds((t, now) => {
       const agentOnly = t.filter(
         (e) =>
-          !(e.fact.type === "pr" && e.fact.state === "merged") && !(e.fact.type === "closed" && e.by.kind === "user"),
+          !(e.fact.type === "pr" && e.fact.state === "merged") &&
+          !(e.fact.type === "closed" && e.by.kind === "user"),
       );
       return headOf(agentOnly, now)._tag !== "done";
     }),
@@ -355,7 +362,10 @@ const ONE_OF_EACH: {
     fact: { type: "session", run: "r-1", id: "s-1" },
   },
   ended: {
-    before: [FILED, [build, { type: "started", run: "r-1", stage: "build", task: null, log: null }]],
+    before: [
+      FILED,
+      [build, { type: "started", run: "r-1", stage: "build", task: null, log: null }],
+    ],
     by: build,
     fact: {
       type: "ended",
@@ -392,7 +402,13 @@ const ONE_OF_EACH: {
   pr: {
     before: [FILED],
     by: watcher,
-    fact: { type: "pr", url: "https://github.com/o/r/pull/12", state: "open", head: SHA, checks: [] },
+    fact: {
+      type: "pr",
+      url: "https://github.com/o/r/pull/12",
+      state: "open",
+      head: SHA,
+      checks: [],
+    },
   },
   asked: {
     before: [FILED],
@@ -450,7 +466,10 @@ const advice: fc.Arbitrary<Row> = fc.oneof(
 );
 
 /** `rows` after `t`, each `gap` after the one before, through the real fold. */
-const appendAll = (t: readonly Entry[], rows: readonly (readonly [Row, number])[]): readonly Entry[] => {
+const appendAll = (
+  t: readonly Entry[],
+  rows: readonly (readonly [Row, number])[],
+): readonly Entry[] => {
   let at = lastAt(t);
   const more = rows.map(([[by, f], g], i): Entry => {
     at += g;
@@ -482,43 +501,52 @@ const mixed: fc.Arbitrary<readonly Entry[]> = fc
 describe("what wakes a ticket (label-guidelines.md, L1: nothing decides on advice)", () => {
   it("has a row for every kind of fact a ticket's stream can hold, so a new kind must say if it is work", () => {
     fc.assert(
-      fc.property(fc.shuffledSubarray([...Fact.members], { minLength: Fact.members.length }), (members) => {
-        const kinds = new Set(members.map((m) => m.fields.type.literal));
-        expect([...KINDS].sort()).toEqual([...kinds].sort());
-        expect(Object.keys(ONE_OF_EACH).sort()).toEqual([...kinds].sort());
-      }),
+      fc.property(
+        fc.shuffledSubarray([...Fact.members], { minLength: Fact.members.length }),
+        (members) => {
+          const kinds = new Set(members.map((m) => m.fields.type.literal));
+          expect([...KINDS].sort()).toEqual([...kinds].sort());
+          expect(Object.keys(ONE_OF_EACH).sort()).toEqual([...kinds].sort());
+        },
+      ),
       OPTS,
     );
   });
 
-  it.each(WORK_KINDS)("wakes an idle ticket on a %s fact, and the hour starts again from it", (kind) => {
-    fc.assert(
-      fc.property(fc.nat({ max: HOUR - 1 }), (elapsed) => {
-        const { before, by, fact } = ONE_OF_EACH[kind];
-        const t = ticketOf(before, [by, fact]);
-        expect(headOf(t, AT + 30 * MINUTE)._tag).not.toBe("idle");
-        expect(headOf(t, AT + elapsed)._tag).not.toBe("idle");
-        const later = headOf(t, AT + HOUR + 1);
+  it.each(WORK_KINDS)(
+    "wakes an idle ticket on a %s fact, and the hour starts again from it",
+    (kind) => {
+      fc.assert(
+        fc.property(fc.nat({ max: HOUR - 1 }), (elapsed) => {
+          const { before, by, fact } = ONE_OF_EACH[kind];
+          const t = ticketOf(before, [by, fact]);
+          expect(headOf(t, AT + 30 * MINUTE)._tag).not.toBe("idle");
+          expect(headOf(t, AT + elapsed)._tag).not.toBe("idle");
+          const later = headOf(t, AT + HOUR + 1);
 
-        if (later._tag === "idle") {
-          expect(later.since).toBe(AT);
-        }
-      }),
-      OPTS,
-    );
-  });
+          if (later._tag === "idle") {
+            expect(later.since).toBe(AT);
+          }
+        }),
+        OPTS,
+      );
+    },
+  );
 
-  it.each(ADVICE_KINDS)("leaves an idle ticket's line as it was on a %s fact, at any time after it", (kind) => {
-    const { before, by, fact } = ONE_OF_EACH[kind];
-    const was = ticketOf(before);
-    const t = ticketOf(before, [by, fact]);
-    expect(t).toHaveLength(was.length + 1);
-    expect(headOf(was, AT + 30 * MINUTE)._tag).toBe("idle");
+  it.each(ADVICE_KINDS)(
+    "leaves an idle ticket's line as it was on a %s fact, at any time after it",
+    (kind) => {
+      const { before, by, fact } = ONE_OF_EACH[kind];
+      const was = ticketOf(before);
+      const t = ticketOf(before, [by, fact]);
+      expect(t).toHaveLength(was.length + 1);
+      expect(headOf(was, AT + 30 * MINUTE)._tag).toBe("idle");
 
-    for (const now of [AT, AT + 30 * MINUTE, AT + HOUR + 1, AT + 3 * HOUR]) {
-      expect(headOf(t, now)).toEqual(headOf(was, now));
-    }
-  });
+      for (const now of [AT, AT + 30 * MINUTE, AT + HOUR + 1, AT + 3 * HOUR]) {
+        expect(headOf(t, now)).toEqual(headOf(was, now));
+      }
+    },
+  );
 
   it("says the same line with every fact of advice taken out, at any time", () =>
     fc.assert(
@@ -537,40 +565,51 @@ describe("what wakes a ticket (label-guidelines.md, L1: nothing decides on advic
 
   it("keeps its line through any advice written after its last fact, at any time after", () =>
     fc.assert(
-      fc.property(timeline, fc.array(fc.tuple(advice, gap), { minLength: 1, maxLength: 3 }), gap, (t, rows, g) => {
-        const after = appendAll(t, rows);
-        const now = nowOf(after, g);
-        return same(headOf(after, now), headOf(t, now));
-      }),
+      fc.property(
+        timeline,
+        fc.array(fc.tuple(advice, gap), { minLength: 1, maxLength: 3 }),
+        gap,
+        (t, rows, g) => {
+          const after = appendAll(t, rows);
+          const now = nowOf(after, g);
+          return same(headOf(after, now), headOf(t, now));
+        },
+      ),
       OPTS,
     ));
 
   it("wakes an idle ticket with any work fact that fits, written within the hour", () =>
     fc.assert(
-      fc.property(timeline, gap, fc.tuple(writer, fact), fc.nat({ max: HOUR - 1 }), (t, g, [by, f], back) => {
-        const now = nowOf(t, g);
+      fc.property(
+        timeline,
+        gap,
+        fc.tuple(writer, fact),
+        fc.nat({ max: HOUR - 1 }),
+        (t, g, [by, f], back) => {
+          const now = nowOf(t, g);
 
-        if (headOf(t, now)._tag !== "idle" || !WORK[f.type]) {
-          return true;
-        }
+          if (headOf(t, now)._tag !== "idle" || !WORK[f.type]) {
+            return true;
+          }
 
-        const at = Math.max(lastAt(t), now - back);
-        const pos = (t.at(-1)?.pos ?? 0) + 1;
-        const after = fold([], [...t, { pos, ticket: 1, by, at, fact: f }]).tickets[0]?.timeline;
+          const at = Math.max(lastAt(t), now - back);
+          const pos = (t.at(-1)?.pos ?? 0) + 1;
+          const after = fold([], [...t, { pos, ticket: 1, by, at, fact: f }]).tickets[0]?.timeline;
 
-        if (after === undefined || after.length === t.length) {
-          return true;
-        }
+          if (after === undefined || after.length === t.length) {
+            return true;
+          }
 
-        const head = headOf(after, now);
+          const head = headOf(after, now);
 
-        if (head._tag === "idle") {
-          return false;
-        }
+          if (head._tag === "idle") {
+            return false;
+          }
 
-        const later = headOf(after, at + HOUR + 1);
-        return later._tag !== "idle" || later.since === at;
-      }),
+          const later = headOf(after, at + HOUR + 1);
+          return later._tag !== "idle" || later.since === at;
+        },
+      ),
       OPTS,
     ));
 });

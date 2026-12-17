@@ -1,6 +1,7 @@
 import type { CmdInput } from "@demlik/tea";
 import type { CheckingSchema } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { checkRun } from "./primitives.ts";
 
 // Controls: a check is trusted only when it is red where it must fail and
@@ -42,10 +43,12 @@ const missed = { kind: "missed" } as const;
 const falseAlarm = { kind: "false_alarm" } as const;
 
 /** The negative control alone: on a known break, the check must be red. */
-export const mustFail = (onBad: Result): typeof ok | typeof missed => (onBad === "red" ? ok : missed);
+export const mustFail = (onBad: Result): typeof ok | typeof missed =>
+  onBad === "red" ? ok : missed;
 
 /** The positive control alone: on input that is right, the check must be green. */
-export const mustPass = (onGood: Result): typeof ok | typeof falseAlarm => (onGood === "green" ? ok : falseAlarm);
+export const mustPass = (onGood: Result): typeof ok | typeof falseAlarm =>
+  onGood === "green" ? ok : falseAlarm;
 
 /** Both controls. Neither failure hides the other. */
 export function controls(onBad: Result, onGood: Result): Controlled {
@@ -72,10 +75,13 @@ export type Sides<T> =
   | { readonly bad: null; readonly good: T };
 
 /** Only the good side. TypeScript does not narrow `Sides<T>` on `bad === null` while `T` is open, so this says it. */
-const goodOnly = <T>(sides: Sides<T>): sides is { readonly bad: null; readonly good: T } => sides.bad === null;
+const goodOnly = <T>(sides: Sides<T>): sides is { readonly bad: null; readonly good: T } =>
+  sides.bad === null;
 
 /** One side's run: asked, with its Cmd kept for a restart, or back with its result. */
-export type Run<C> = { readonly at: "asked"; readonly cmd: C } | { readonly at: "ran"; readonly result: Result };
+export type Run<C> =
+  | { readonly at: "asked"; readonly cmd: C }
+  | { readonly at: "ran"; readonly result: Result };
 
 export type Controlling<C> =
   | { readonly phase: "running"; readonly key: string; readonly sides: Sides<Run<C>> }
@@ -123,11 +129,12 @@ export function createControls<const N extends string, I extends CmdInput, V>(co
   readonly verdict: CheckingSchema<V>;
   readonly resultOf: (verdict: V) => Result;
 }) {
-  const input: CheckingSchema<{ readonly key: string; readonly side: Side; readonly on: I }> = Schema.Struct({
-    key: Schema.String,
-    side: Side,
-    on: config.input,
-  });
+  const input: CheckingSchema<{ readonly key: string; readonly side: Side; readonly on: I }> =
+    Schema.Struct({
+      key: Schema.String,
+      side: Side,
+      on: config.input,
+    });
   const run = checkRun(`${config.name}_control`, { input, verdict: config.verdict });
   type Cmd = ReturnType<typeof run>;
   type State = Controlling<Cmd>;
@@ -159,14 +166,17 @@ export function createControls<const N extends string, I extends CmdInput, V>(co
     }
 
     const back: Run<Cmd> = { at: "ran", result: config.resultOf(verdict) };
-    const sides: Sides<Run<Cmd>> = side === "bad" ? { ...s.sides, bad: back } : { ...s.sides, good: back };
+    const sides: Sides<Run<Cmd>> =
+      side === "bad" ? { ...s.sides, bad: back } : { ...s.sides, good: back };
     const answer = answerOf(sides);
     return answer === null ? { ...s, sides } : { phase: "done", key: s.key, answer };
   }
 
   /** One side's run could not run: the controls say nothing, and the parent decides. */
   const failed = (s: State, side: Side): State =>
-    s.phase === "running" && s.sides[side]?.at === "asked" ? { phase: "could_not_run", key: s.key, side } : s;
+    s.phase === "running" && s.sides[side]?.at === "asked"
+      ? { phase: "could_not_run", key: s.key, side }
+      : s;
 
   /** The runs still out, which a restart sends again. */
   function asked(s: State): readonly Cmd[] {
@@ -174,7 +184,9 @@ export function createControls<const N extends string, I extends CmdInput, V>(co
       return [];
     }
 
-    return [s.sides.bad, s.sides.good].flatMap((r) => (r !== null && r.at === "asked" ? [r.cmd] : []));
+    return [s.sides.bad, s.sides.good].flatMap((r) =>
+      r !== null && r.at === "asked" ? [r.cmd] : [],
+    );
   }
 
   return { name: config.name, run, start, ran, failed, asked } as const;

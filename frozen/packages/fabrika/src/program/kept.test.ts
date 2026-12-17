@@ -3,6 +3,7 @@ import { run } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Schema, Stream } from "effect";
 import { KeyValueStore } from "effect/persistence";
+
 import { failureReport, runKept } from "./kept.ts";
 import { mortalDisk } from "./mortal.ts";
 import { AlreadyStarted, call, defineProgram, kind } from "./program.ts";
@@ -107,7 +108,10 @@ const world = () => {
     started,
     interpret: {
       job_write: (cmd: WriteCmd) =>
-        Effect.sync(() => writes.push(cmd.n)).pipe(Effect.andThen(Effect.sleep("20 millis")), Effect.as("written")),
+        Effect.sync(() => writes.push(cmd.n)).pipe(
+          Effect.andThen(Effect.sleep("20 millis")),
+          Effect.as("written"),
+        ),
     },
     subscribe: {
       // Answers at once: the fast Listen of the race.
@@ -172,7 +176,8 @@ const jobProgram = (w: World, asked: string[] = []) =>
 
 /** How a called program ended, and the words of its failure. */
 const endOf = (called: { readonly kind: string; readonly ended?: unknown }) => {
-  const ended = called.kind === "called" ? (called.ended as { kind: string; cause?: unknown }) : null;
+  const ended =
+    called.kind === "called" ? (called.ended as { kind: string; cause?: unknown }) : null;
   return {
     kind: ended?.kind,
     why: ended?.cause === undefined ? "" : Cause.pretty(ended.cause as Cause.Cause<unknown>),
@@ -212,7 +217,9 @@ describe("a ref's start: a kept run starts from its kept state, before anything 
     const storage = await stoppedWorking();
     const w = world();
     const asked: string[] = [];
-    const called = await Effect.runPromise(call(jobProgram(w, asked), {}, { keeping: { id: "job:r1", storage } }));
+    const called = await Effect.runPromise(
+      call(jobProgram(w, asked), {}, { keeping: { id: "job:r1", storage } }),
+    );
     expect(endOf(called).kind).toBe("ended");
     // Run 1's Listen, the one a restart replaces, never started.
     expect(asked).toEqual(["working"]);
@@ -284,7 +291,9 @@ describe("a ref's start: a kept run starts from its kept state, before anything 
             Effect.scoped,
           ),
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage } }),
+    );
     expect(endOf(called).kind).toBe("ended");
     expect(asked).toEqual([]);
     expect(ends).toEqual([{ phase: "over" }]);
@@ -337,7 +346,9 @@ describe("a ref's start: a kept run starts from its kept state, before anything 
         machines: { job: { ...jobKind(w), parent: "nobody" } as never },
         main: () => Effect.void,
       }),
-    ).toThrow("never's job names nobody as its parent, which is not another of its machines or main");
+    ).toThrow(
+      "never's job names nobody as its parent, which is not another of its machines or main",
+    );
   });
 });
 
@@ -364,7 +375,9 @@ describe("a run saved by older code: its state is checked before it starts", () 
           yield* runtime.done();
         }).pipe(Effect.scoped),
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage } }),
+    );
     // The refused run is not a run its parent left unfinished: it never started.
     expect(endOf(called)).toEqual({ kind: "ended", why: "" });
     expect(seen).toEqual([expect.stringContaining("job run old was saved by older code")]);
@@ -407,7 +420,9 @@ describe("one live copy per id", () => {
           }
         }),
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage: memoryStorage() } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage: memoryStorage() } }),
+    );
     expect(endOf(called)).toEqual({ kind: "ended", why: "" });
     expect(w.started).toEqual([1]);
     expect(w.writes).toEqual([1]);
@@ -429,13 +444,18 @@ describe("one live copy per id", () => {
           const first = yield* ref.start(START);
           const other = yield* ref.start({ type: "start", by: "loop" }).pipe(Effect.exit);
           seen.push(
-            Exit.isFailure(other) && Cause.squash(other.cause) instanceof AlreadyStarted ? "AlreadyStarted" : "shared",
+            Exit.isFailure(other) && Cause.squash(other.cause) instanceof AlreadyStarted
+              ? "AlreadyStarted"
+              : "shared",
           );
           const same = yield* ref.start({ type: "start", by: "main" });
           seen.push(same === first ? "same Msg: shared" : "two copies");
           const none = yield* ref.start();
           seen.push(none === first ? "no Msg: shared" : "two copies");
-          const used = yield* ref.start({ type: "start", by: "loop" }, { conflict: "use_existing" });
+          const used = yield* ref.start(
+            { type: "start", by: "loop" },
+            { conflict: "use_existing" },
+          );
           seen.push(used === first ? "use_existing: shared" : "two copies");
 
           // Its work starts, and a little later still it has started once.
@@ -446,10 +466,17 @@ describe("one live copy per id", () => {
           yield* Effect.sleep("20 millis");
         }).pipe(Effect.scoped),
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage: memoryStorage() } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage: memoryStorage() } }),
+    );
     // The work never answers: the run is left working, and main's end says so.
     expect(endOf(called).kind).toBe("failed");
-    expect(seen).toEqual(["AlreadyStarted", "same Msg: shared", "no Msg: shared", "use_existing: shared"]);
+    expect(seen).toEqual([
+      "AlreadyStarted",
+      "same Msg: shared",
+      "no Msg: shared",
+      "use_existing: shared",
+    ]);
     expect(w.started).toEqual([1]);
   });
 });
@@ -467,7 +494,9 @@ describe("a run its parent left unfinished", () => {
       machines: { job: jobKind(w) },
       main: () => Effect.void,
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage } }),
+    );
     expect(endOf(called).kind).toBe("failed");
     expect(endOf(called).why).toContain(
       "job ended with job run j unfinished: its parent main never took it to its end",
@@ -488,9 +517,13 @@ describe("a run its parent left unfinished", () => {
       machines: { job: jobKind(world()) },
       main: () => Effect.void,
     });
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage } }),
+    );
     expect(endOf(called)).toEqual({ kind: "ended", why: "" });
-    expect((await Effect.runPromise(storage.record("job:r1")))?.machines).toEqual([{ machine: "job", id: "over" }]);
+    expect((await Effect.runPromise(storage.record("job:r1")))?.machines).toEqual([
+      { machine: "job", id: "over" },
+    ]);
   });
 });
 
@@ -515,12 +548,18 @@ describe("a failure tea reports ends the run, never the process", () => {
             Effect.gen(function* () {
               const runtime = yield* machines.job.get(ID).start(START);
               const end = yield* runtime.done().pipe(Effect.exit);
-              seen.push(Exit.isFailure(end) ? (Cause.pretty(end.cause).split("\n")[0] ?? "") : "done");
+              seen.push(
+                Exit.isFailure(end) ? (Cause.pretty(end.cause).split("\n")[0] ?? "") : "done",
+              );
               yield* end;
             }).pipe(Effect.scoped),
         });
         // Before: tea's default rethrew the failure on a macrotask, and done() waited for ever.
-        const called = yield* call(program, {}, { keeping: { id: "job:r1", storage: memoryStorage() } });
+        const called = yield* call(
+          program,
+          {},
+          { keeping: { id: "job:r1", storage: memoryStorage() } },
+        );
         const words = `job run j failed (tea's "sub"): the work's feed broke`;
         expect(seen).toEqual([`Error: ${words}`]);
         expect(endOf(called).kind).toBe("failed");
@@ -534,7 +573,13 @@ describe("a failure tea reports ends the run, never the process", () => {
     const disk = mortalDisk();
     const life = disk.life((key) =>
       broke && key?.includes("/machine/job/") === true
-        ? Effect.fail(new KeyValueStore.KeyValueStoreError({ message: "the disk is full", method: "set", key }))
+        ? Effect.fail(
+            new KeyValueStore.KeyValueStoreError({
+              message: "the disk is full",
+              method: "set",
+              key,
+            }),
+          )
         : Effect.void,
     );
     const w = world();
@@ -553,7 +598,9 @@ describe("a failure tea reports ends the run, never the process", () => {
         }).pipe(Effect.scoped),
     });
     // Before: the run ended `ended`, and tea's default threw the failed save at the process.
-    const called = await Effect.runPromise(call(program, {}, { keeping: { id: "job:r1", storage: life.storage } }));
+    const called = await Effect.runPromise(
+      call(program, {}, { keeping: { id: "job:r1", storage: life.storage } }),
+    );
     expect(w.writes).toEqual([1]);
     expect(endOf(called).kind).toBe("failed");
     expect(endOf(called).why).toContain(`job run j failed (tea's "stop-save")`);
@@ -605,7 +652,9 @@ describe("what a kept run does with what tea reports", () => {
   it("a report before closing fails the run, in words that name it and tea's phase", () => {
     const { seen, report } = reporting();
     report(new Error("the feed broke"), { phase: "sub" });
-    expect(seen.fails.map((ended) => ended.message)).toEqual([`job run j failed (tea's "sub"): the feed broke`]);
+    expect(seen.fails.map((ended) => ended.message)).toEqual([
+      `job run j failed (tea's "sub"): the feed broke`,
+    ]);
     expect(seen.brokens).toEqual([]);
   });
 
@@ -717,7 +766,8 @@ describe("one failure, one report", () => {
               {
                 ctx: undefined,
                 subscribe: {
-                  job_work: (sub: WorkSub) => Stream.make({ type: "job_done", run: sub.deps.run } as const),
+                  job_work: (sub: WorkSub) =>
+                    Stream.make({ type: "job_done", run: sub.deps.run } as const),
                 },
               },
               () => null,

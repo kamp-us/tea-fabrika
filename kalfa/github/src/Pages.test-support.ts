@@ -2,7 +2,16 @@
 // to each value it draws, one made from it for every class of odd value, so every class the plan names is reached in every run
 // and no run can pass on less. The stand-in and the recording tracer are in GitHub.test-support.ts.
 import { Arbitrary, DateTime, Effect, Predicate, Schema, Stream } from "effect";
-import { answerBody, between, ListCheckRuns, readBody, runs, untyped, word } from "./GitHub.test-support.ts";
+
+import {
+  answerBody,
+  between,
+  ListCheckRuns,
+  readBody,
+  runs,
+  untyped,
+  word,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { BRANCHES, DELETE_COMMENT, STAR, UPDATE_ISSUE } from "./Octokit.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
@@ -32,7 +41,9 @@ export const writes = (
   repo: string,
 ): ReadonlyArray<{ readonly op: GitHub.AnyRoute; readonly input: unknown }> => [
   {
-    op: GitHub.route("POST /repos/{owner}/{repo}/issues", { payload: Schema.Struct({ title: Schema.String }) }),
+    op: GitHub.route("POST /repos/{owner}/{repo}/issues", {
+      payload: Schema.Struct({ title: Schema.String }),
+    }),
     input: { params: { owner, repo }, payload: { title: "t" } },
   },
   { op: GitHub.route(STAR), input: { params: { owner, repo } } },
@@ -64,12 +75,18 @@ export const runsInput = (drawn: {
   readonly repo: string;
   readonly ref: string;
   readonly perPage: number;
-}) => ({ params: { owner: drawn.owner, repo: drawn.repo, ref: drawn.ref }, query: { per_page: drawn.perPage } });
+}) => ({
+  params: { owner: drawn.owner, repo: drawn.repo, ref: drawn.ref },
+  query: { per_page: drawn.perPage },
+});
 
 /** A fixed input, for the laws that script every reply. */
 export const SIZE = 3;
 
-export const scripted = { params: { owner: "o", repo: "r", ref: "main" }, query: { per_page: SIZE } } as const;
+export const scripted = {
+  params: { owner: "o", repo: "r", ref: "main" },
+  query: { per_page: SIZE },
+} as const;
 
 /** The fake's answer for a list of pages of runs: each page is what a caller's Schema reads of it. */
 // SAFETY of the cast: the fake types a list as a non-empty tuple, and a drawn list has a length no type holds.
@@ -128,10 +145,13 @@ const piecePair = (key: string, base: string, piece: Piece): Pair => ({
 });
 
 /** The text of a query, its pairs in the order given. */
-export const queryText = (pairs: ReadonlyArray<Pair>): string => pairs.map(({ key, raw }) => `${key}=${raw}`).join("&");
+export const queryText = (pairs: ReadonlyArray<Pair>): string =>
+  pairs.map(({ key, raw }) => `${key}=${raw}`).join("&");
 
 /** What a reader makes of those pairs: a key given once is a text, a key given twice is a list. */
-export const queryRead = (pairs: ReadonlyArray<Pair>): Readonly<Record<string, string | ReadonlyArray<string>>> => {
+export const queryRead = (
+  pairs: ReadonlyArray<Pair>,
+): Readonly<Record<string, string | ReadonlyArray<string>>> => {
   const grouped = new Map<string, Array<string>>();
 
   for (const { key, value } of pairs) {
@@ -139,12 +159,15 @@ export const queryRead = (pairs: ReadonlyArray<Pair>): Readonly<Record<string, s
   }
 
   return Object.fromEntries(
-    [...grouped].map(([key, values]) => [key, values.length === 1 ? (values[0] ?? "") : values] as const),
+    [...grouped].map(
+      ([key, values]) => [key, values.length === 1 ? (values[0] ?? "") : values] as const,
+    ),
   );
 };
 
 /** One link, written as GitHub writes it. */
-const link = (query: string, rel: string, base = BASE): string => `<${base}?${query}>; rel="${rel}"`;
+const link = (query: string, rel: string, base = BASE): string =>
+  `<${base}?${query}>; rel="${rel}"`;
 
 /** The `link` header of a page that has a next page, as GitHub writes it. */
 export const nextHeader = (pairs: ReadonlyArray<Pair>): string =>
@@ -188,7 +211,10 @@ interface LinkCase {
 }
 
 /** (c) The ways a next link is written, each given the URI it holds. */
-const NEXT_FORMS: ReadonlyArray<{ readonly name: string; readonly write: (uri: string) => string }> = [
+const NEXT_FORMS: ReadonlyArray<{
+  readonly name: string;
+  readonly write: (uri: string) => string;
+}> = [
   { name: "rel quoted", write: (uri) => `<${uri}>; rel="next"` },
   { name: "rel bare", write: (uri) => `<${uri}>; rel=next` },
   { name: "rel in capitals", write: (uri) => `<${uri}>; rel="NEXT"` },
@@ -202,10 +228,16 @@ const NEXT_FORMS: ReadonlyArray<{ readonly name: string; readonly write: (uri: s
   { name: "a tab after the semicolon", write: (uri) => `<${uri}>;\trel="next"` },
   { name: "a title with a comma before", write: (uri) => `<${uri}>; title="a, b"; rel="next"` },
   { name: "a title with a comma after", write: (uri) => `<${uri}>; rel="next"; title="a, b"` },
-  { name: "a title with an escaped quote", write: (uri) => `<${uri}>; title="x\\"y, z"; rel="next"` },
+  {
+    name: "a title with an escaped quote",
+    write: (uri) => `<${uri}>; title="x\\"y, z"; rel="next"`,
+  },
   { name: "a rel with one escaped letter", write: (uri) => `<${uri}>; rel="n\\ext"` },
   { name: "a rel with every letter escaped", write: (uri) => `<${uri}>; rel="\\n\\e\\x\\t"` },
-  { name: "a rel with an escaped space between two types", write: (uri) => `<${uri}>; rel="last\\ next"` },
+  {
+    name: "a rel with an escaped space between two types",
+    write: (uri) => `<${uri}>; rel="last\\ next"`,
+  },
   { name: "a type", write: (uri) => `<${uri}>; rel="next"; type="application/json"` },
   { name: "an extended title", write: (uri) => `<${uri}>; rel="next"; title*=UTF-8''%C3%A9` },
 ];
@@ -214,19 +246,23 @@ const NEXT_FORMS: ReadonlyArray<{ readonly name: string; readonly write: (uri: s
 const SEPARATORS = [", ", ",", " , "] as const;
 
 /** (e) The links of a header that has none of them as next. */
-const NOT_NEXT: ReadonlyArray<{ readonly name: string; readonly write: (uri: string) => string }> = [
-  { name: "prev", write: (uri) => `<${uri}>; rel="prev"` },
-  { name: "first", write: (uri) => `<${uri}>; rel="first"` },
-  { name: "last", write: (uri) => `<${uri}>; rel="last"` },
-  { name: "last in capitals", write: (uri) => `<${uri}>; rel="LAST"` },
-  { name: "prev, then a second rel next", write: (uri) => `<${uri}>; rel="prev"; rel="next"` },
-  { name: "no rel", write: (uri) => `<${uri}>; title="t"` },
-  { name: "a rel that only starts with next", write: (uri) => `<${uri}>; rel="nexts"` },
-  { name: "next as a title", write: (uri) => `<${uri}>; title="next"` },
-  { name: "next as a rev", write: (uri) => `<${uri}>; rev="next"` },
-  { name: "a rel with an escaped letter that is not next", write: (uri) => `<${uri}>; rel="n\\ext\\s"` },
-  { name: "an empty URI on a last link", write: () => `<>; rel="last"` },
-];
+const NOT_NEXT: ReadonlyArray<{ readonly name: string; readonly write: (uri: string) => string }> =
+  [
+    { name: "prev", write: (uri) => `<${uri}>; rel="prev"` },
+    { name: "first", write: (uri) => `<${uri}>; rel="first"` },
+    { name: "last", write: (uri) => `<${uri}>; rel="last"` },
+    { name: "last in capitals", write: (uri) => `<${uri}>; rel="LAST"` },
+    { name: "prev, then a second rel next", write: (uri) => `<${uri}>; rel="prev"; rel="next"` },
+    { name: "no rel", write: (uri) => `<${uri}>; title="t"` },
+    { name: "a rel that only starts with next", write: (uri) => `<${uri}>; rel="nexts"` },
+    { name: "next as a title", write: (uri) => `<${uri}>; title="next"` },
+    { name: "next as a rev", write: (uri) => `<${uri}>; rev="next"` },
+    {
+      name: "a rel with an escaped letter that is not next",
+      write: (uri) => `<${uri}>; rel="n\\ext\\s"`,
+    },
+    { name: "an empty URI on a last link", write: () => `<>; rel="last"` },
+  ];
 
 /**
  * The headers (c), (d) and (e) of the plan: a next link among others in each written form and each place; a next URL whose
@@ -253,7 +289,11 @@ export const linkCases = (base: string, page: number, at: number): ReadonlyArray
 
   const forms = NEXT_FORMS.map((form, index): LinkCase => ({
     name: `c: ${form.name}`,
-    header: among(form.write(uriFor(next)), at + index, SEPARATORS[index % SEPARATORS.length] ?? ", "),
+    header: among(
+      form.write(uriFor(next)),
+      at + index,
+      SEPARATORS[index % SEPARATORS.length] ?? ", ",
+    ),
     next,
   }));
 
@@ -267,8 +307,16 @@ export const linkCases = (base: string, page: number, at: number): ReadonlyArray
     ];
 
     return [
-      { name: `d: ${piece.name}`, header: among(`<${uriFor(once)}>; rel="next"`, at + index, ", "), next: once },
-      { name: `d: ${piece.name}, a key twice`, header: `<${uriFor(twice)}>; rel="next"`, next: twice },
+      {
+        name: `d: ${piece.name}`,
+        header: among(`<${uriFor(once)}>; rel="next"`, at + index, ", "),
+        next: once,
+      },
+      {
+        name: `d: ${piece.name}, a key twice`,
+        header: `<${uriFor(twice)}>; rel="next"`,
+        next: twice,
+      },
     ];
   });
 
@@ -312,7 +360,12 @@ const emptiesBetween = (count: number, at: number): string => {
  * at once, each with the query its next link holds, or `undefined` for the one with no next link. `run` is a drawn count of empty
  * elements in a row, and `at` moves where the next link stands and the space around the commas.
  */
-export const emptyCases = (base: string, page: number, at: number, run: number): ReadonlyArray<LinkCase> => {
+export const emptyCases = (
+  base: string,
+  page: number,
+  at: number,
+  run: number,
+): ReadonlyArray<LinkCase> => {
   const uriFor = (pairs: ReadonlyArray<Pair>) => `${BASE}?${queryText(pairs)}`;
   const next = pagePairs(page);
   const nextLink = `<${uriFor(next)}>; rel="next"`;
@@ -353,8 +406,16 @@ export const emptyCases = (base: string, page: number, at: number, run: number):
     { name: "p: trailing, two commas", header: `${nextLink}, ${last},,`, next },
     { name: "p: trailing, the next link alone", header: `${nextLink},`, next },
     { name: "p: trailing, a drawn run of empties", header: `${nextLink}${empties}`, next },
-    { name: "p: leading, between and trailing at once", header: `, ${prev}, , ${nextLink}, ${last},`, next },
-    { name: "p: the next link after an empty element, then the end", header: `${prev}, , ${nextLink}`, next },
+    {
+      name: "p: leading, between and trailing at once",
+      header: `, ${prev}, , ${nextLink}, ${last},`,
+      next,
+    },
+    {
+      name: "p: the next link after an empty element, then the end",
+      header: `${prev}, , ${nextLink}`,
+      next,
+    },
     {
       name: "p: a next query that holds commas, two in a row, among empties",
       header: `, ${prev}, , ${commaLink}${empties}${last}, ,`,
@@ -377,8 +438,13 @@ interface ListKeyCase {
  * repeat), once, with its brackets raw and encoded, beside its bare form in either order, and a key that holds `[]` inside its
  * name. Each value is a drawn word with a mark of `PIECES` in it.
  */
-export const listKeyCases = (base: string, page: number, at: number): ReadonlyArray<ListKeyCase> => {
-  const piece = (shift: number): Piece => PIECES[(at + shift) % PIECES.length] ?? { name: "none", raw: "", value: "" };
+export const listKeyCases = (
+  base: string,
+  page: number,
+  at: number,
+): ReadonlyArray<ListKeyCase> => {
+  const piece = (shift: number): Piece =>
+    PIECES[(at + shift) % PIECES.length] ?? { name: "none", raw: "", value: "" };
   const one = piecePair("x%5B%5D", base, piece(0));
   const two = piecePair("x%5B%5D", `${base}2`, piece(1));
   const three = piecePair("x%5B%5D", `${base}3`, piece(2));
@@ -386,23 +452,43 @@ export const listKeyCases = (base: string, page: number, at: number): ReadonlyAr
   const bare = piecePair("x", `${base}4`, piece(3));
   const sized = { per_page: String(SIZE), page: String(page) };
 
-  const write = (pairs: ReadonlyArray<Pair>, query: ListKeyCase["query"], name: string): ListKeyCase => ({
+  const write = (
+    pairs: ReadonlyArray<Pair>,
+    query: ListKeyCase["query"],
+    name: string,
+  ): ListKeyCase => ({
     name,
     header: nextHeader(pagePairs(page, ...pairs)),
     query: { ...sized, ...query },
   });
 
   return [
-    write([one, two, three], { x: [one.value, two.value, three.value] }, "r: x[] three times, as GitHub writes it"),
+    write(
+      [one, two, three],
+      { x: [one.value, two.value, three.value] },
+      "r: x[] three times, as GitHub writes it",
+    ),
     write([one, two], { x: [one.value, two.value] }, "r: x[] twice"),
     write([one, { ...one }], { x: [one.value, one.value] }, "r: x[] twice, the same value"),
     write([one], { x: [one.value] }, "r: x[] once, still a list"),
-    write([one, raw], { x: [one.value, raw.value] }, "r: x%5B%5D then x[], the brackets encoded and raw"),
+    write(
+      [one, raw],
+      { x: [one.value, raw.value] },
+      "r: x%5B%5D then x[], the brackets encoded and raw",
+    ),
     write([raw], { x: [raw.value] }, "r: x[] once, the brackets raw"),
     write([bare, one], { x: [bare.value, one.value] }, "r: a bare x, then x[]"),
-    write([one, bare, two], { x: [one.value, bare.value, two.value] }, "r: x[], a bare x, then x[]"),
+    write(
+      [one, bare, two],
+      { x: [one.value, bare.value, two.value] },
+      "r: x[], a bare x, then x[]",
+    ),
     write([plain("a[]b", "1")], { "a[]b": "1" }, "r: a key with [] inside, raw"),
-    write([plain("a%5B%5Db", "1"), plain("a%5B%5Db", "2")], { "a[]b": ["1", "2"] }, "r: a key with [] inside, twice"),
+    write(
+      [plain("a%5B%5Db", "1"), plain("a%5B%5Db", "2")],
+      { "a[]b": ["1", "2"] },
+      "r: a key with [] inside, twice",
+    ),
     write([plain("a[]b%5B%5D", "1")], { "a[]b": ["1"] }, "r: a key with [] inside and after"),
   ];
 };
@@ -426,7 +512,10 @@ export const badHeaders = (
     { name: "f: an unclosed quote", header: `<${uri}>; rel="next${tag}` },
     { name: "f: a next URI that is no URL", header: `<http://[${tag}>; rel="next"` },
     { name: "f: two next links", header: `<${uri}>; rel="next", <${other}>; rel="next"` },
-    { name: "f: two next links, the second a rel list", header: `<${uri}>; rel="next", <${other}>; rel="last next"` },
+    {
+      name: "f: two next links, the second a rel list",
+      header: `<${uri}>; rel="next", <${other}>; rel="last next"`,
+    },
     { name: "f: a good link, then junk", header: `<${uri}>; rel="next", junk${tag}` },
     // A `>` somewhere after a link that has no `<`: a reader that starts at the first character of it reads a link.
     { name: "f: no <, but a > after the URI", header: `${uri}>; rel="next"` },
@@ -436,8 +525,14 @@ export const badHeaders = (
     },
     { name: "f: a next link with an empty URI", header: `<>; rel="next"` },
     // Two links with no comma between: a reader that takes the next `<` as a new link without its comma reads a next link here.
-    { name: "f: two links, no comma between", header: `<${uri}>; rel="last" <${other}>; rel="next"` },
-    { name: "f: two links, no comma and no space between", header: `<${uri}>; rel="last"<${other}>; rel="next"` },
+    {
+      name: "f: two links, no comma between",
+      header: `<${uri}>; rel="last" <${other}>; rel="next"`,
+    },
+    {
+      name: "f: two links, no comma and no space between",
+      header: `<${uri}>; rel="last"<${other}>; rel="next"`,
+    },
     // (q) A header with no link in it at all, only empty list elements or nothing: GitHub leaves the header out when there is no
     // other page, so this is a broken header, never the end of the list. These hold no marker, so the check that the message
     // names no part of the header is empty for them; the others still bite.
@@ -452,14 +547,22 @@ export const badHeaders = (
 // ---- links that point somewhere else
 
 /** (g) The places a next link's URL may name, none of them the route's own path. */
-export const placesMoved = (base: string): ReadonlyArray<{ readonly name: string; readonly url: string }> => [
+export const placesMoved = (
+  base: string,
+): ReadonlyArray<{ readonly name: string; readonly url: string }> => [
   {
     name: "g: GitHub's /repositories path",
     url: "https://api.github.com/repositories/1296269/commits/main/check-runs",
   },
-  { name: "g: an Enterprise Server prefix", url: "https://ghe.example.test/api/v3/repos/o/r/commits/main/check-runs" },
+  {
+    name: "g: an Enterprise Server prefix",
+    url: "https://ghe.example.test/api/v3/repos/o/r/commits/main/check-runs",
+  },
   { name: "g: a made-up path", url: `https://api.github.com/${encodeURIComponent(base)}/x/y` },
-  { name: "g: another host", url: "https://elsewhere.example.test/repos/o/r/commits/main/check-runs" },
+  {
+    name: "g: another host",
+    url: "https://elsewhere.example.test/repos/o/r/commits/main/check-runs",
+  },
   { name: "g: http", url: "http://api.github.com/repos/o/r/commits/main/check-runs" },
 ];
 
@@ -476,7 +579,10 @@ export const queriesMoved = (
   cursor: string,
 ): ReadonlyArray<{ readonly name: string; readonly pairs: ReadonlyArray<Pair> }> => [
   { name: "h: drops the filters", pairs: pagePairs(2) },
-  { name: "h: adds a cursor", pairs: [plain("per_page", String(SIZE)), plain("after", cursor), plain("page", "2")] },
+  {
+    name: "h: adds a cursor",
+    pairs: [plain("per_page", String(SIZE)), plain("after", cursor), plain("page", "2")],
+  },
   { name: "h: drops the page size", pairs: [plain("page", "2")] },
   {
     name: "h: keeps every key and adds a before",
@@ -508,7 +614,11 @@ export const failings = (drawn: {
     link: nextHeader(pagePairs(1000)),
   };
 
-  const reply = (status: number, body: Schema.Json): GitHub.Reply => ({ status, headers, body: JSON.stringify(body) });
+  const reply = (status: number, body: Schema.Json): GitHub.Reply => ({
+    status,
+    headers,
+    body: JSON.stringify(body),
+  });
 
   return [
     {
@@ -528,7 +638,11 @@ export const failings = (drawn: {
       refused: true,
     },
     { name: "j: a 3xx", reply: reply(drawn.redirect, { message: drawn.tag }), limited: undefined },
-    { name: "j: a 1xx", reply: reply(drawn.informational, { message: drawn.tag }), limited: undefined },
+    {
+      name: "j: a 1xx",
+      reply: reply(drawn.informational, { message: drawn.tag }),
+      limited: undefined,
+    },
     {
       name: "j: the service's RateLimited",
       reply: undefined,
@@ -556,7 +670,9 @@ export const failsAt =
       return Effect.succeed(pageReply([]));
     }
 
-    return each.limited === undefined ? Effect.succeed(each.reply ?? pageReply([])) : Effect.fail(each.limited);
+    return each.limited === undefined
+      ? Effect.succeed(each.reply ?? pageReply([]))
+      : Effect.fail(each.limited);
   };
 
 /** What the law of failures draws: the page that fails, and the numbers of each status kind. */
@@ -573,13 +689,19 @@ export const failureDraws = Arbitrary.all({
 type FailureShape = Readonly<Record<string, Schema.Json | undefined>>;
 
 /** The route, the reason's tag and the fields a caller reads of a failure; `none` for a value that is no typed failure. */
-export const failureShape = (error: GitHub.GitHubError | GitHub.RateLimited | undefined): FailureShape => {
+export const failureShape = (
+  error: GitHub.GitHubError | GitHub.RateLimited | undefined,
+): FailureShape => {
   if (error === undefined) {
     return { none: true };
   }
 
   if (Predicate.isTagged(error, "RateLimited")) {
-    return { operation: error.operation, limit: error.limit, until: DateTime.toEpochMillis(error.until) };
+    return {
+      operation: error.operation,
+      limit: error.limit,
+      until: DateTime.toEpochMillis(error.until),
+    };
   }
 
   const { reason } = error;
@@ -605,7 +727,12 @@ export const failureShape = (error: GitHub.GitHubError | GitHub.RateLimited | un
   }
 
   if (Predicate.isTagged(reason, "Undecodable")) {
-    return { operation: error.operation, tag: reason._tag, side: reason.side, message: reason.message };
+    return {
+      operation: error.operation,
+      tag: reason._tag,
+      side: reason.side,
+      message: reason.message,
+    };
   }
 
   return { operation: error.operation, tag: reason._tag };

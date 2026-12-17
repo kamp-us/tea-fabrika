@@ -5,6 +5,7 @@
 import { assert, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Option, Predicate, Schema, Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import * as MemorySocket from "./MemorySocket.ts";
 import {
   between,
@@ -46,7 +47,9 @@ const drained = (socket: Socket.Socket) =>
 const writeRefused = (attempt: Effect.Effect<void, Socket.SocketError>) =>
   Effect.exit(attempt).pipe(
     Effect.map((exit) =>
-      Option.exists(failureFrom(exit).error, (error) => Predicate.isTagged(error.reason, "SocketWriteError")),
+      Option.exists(failureFrom(exit).error, (error) =>
+        Predicate.isTagged(error.reason, "SocketWriteError"),
+      ),
     ),
   );
 
@@ -130,7 +133,12 @@ const closedByFar = (
     const written = yield* Effect.exit(nearWriter.write(more));
     const writtenAll = yield* Effect.exit(nearWriter.writeAll([more]));
 
-    return { written, writtenAll, readByNear: yield* drained(near), readByFar: yield* drained(far) };
+    return {
+      written,
+      writtenAll,
+      readByNear: yield* drained(near),
+      readByFar: yield* drained(far),
+    };
   }).pipe(Effect.scoped);
 
 // M1. Plant: let a write after close succeed and drop the frame; leave a waiting pull blocked when its scope closes; give the far end
@@ -149,7 +157,10 @@ it.effect.prop(
       // A scope closed: no pull is left blocked, and the far end reads the waiting frames, as written, then close 1000.
       const byScope = finished(yield* settled(closedByScope(frames, more)), "a closed scope");
 
-      expect(Exit.isFailure(byScope.ownPull), "a closed scope: the end's own waiting pull fails").toBe(true);
+      expect(
+        Exit.isFailure(byScope.ownPull),
+        "a closed scope: the end's own waiting pull fails",
+      ).toBe(true);
       expect(byScope.refused, "a closed scope: a write to the closed end fails").toBe(true);
       expect(byScope.refusedAll, "a closed scope: so does a writeAll").toBe(true);
       assert.deepStrictEqual(
@@ -162,10 +173,18 @@ it.effect.prop(
       );
 
       // The far end closed with 1000: the writes the near end is still given are dropped, no frame it wrote before is lost.
-      const byFar = finished(yield* settled(closedByFar(frames, frames, more)), "a far end that closed");
+      const byFar = finished(
+        yield* settled(closedByFar(frames, frames, more)),
+        "a far end that closed",
+      );
 
-      expect(Exit.isSuccess(byFar.written), "a far end that closed: a write is dropped, and fails nothing").toBe(true);
-      expect(Exit.isSuccess(byFar.writtenAll), "a far end that closed: so is a writeAll").toBe(true);
+      expect(
+        Exit.isSuccess(byFar.written),
+        "a far end that closed: a write is dropped, and fails nothing",
+      ).toBe(true);
+      expect(Exit.isSuccess(byFar.writtenAll), "a far end that closed: so is a writeAll").toBe(
+        true,
+      );
       assert.deepStrictEqual(
         byFar.readByNear.frames,
         frames,
@@ -183,17 +202,32 @@ it.effect.prop(
       // A CloseEvent: the other end reads what was waiting, then the code and the reason. The gateway's end writes any code a server
       // sends; the client's end only those a browser lets a client send, which are 1000 and 3000 to 4999.
       const code = [1000, 1001, 1006, 1011, 3000 + extra][which] ?? 1000;
-      const ends = code === 1000 || code >= 3000 ? (["client", "gateway"] as const) : (["gateway"] as const);
+      const ends =
+        code === 1000 || code >= 3000 ? (["client", "gateway"] as const) : (["gateway"] as const);
 
-      for (const [end, reasoned] of ends.flatMap((each) => [[each, false] as const, [each, true] as const])) {
+      for (const [end, reasoned] of ends.flatMap((each) => [
+        [each, false] as const,
+        [each, true] as const,
+      ])) {
         const name = `a CloseEvent of ${code} from the ${end}${reasoned ? " with a reason" : ""}`;
 
         const byEvent = finished(
-          yield* settled(closedByEvent(frames, more, new Socket.CloseEvent(code, reasoned ? reason : undefined), end)),
+          yield* settled(
+            closedByEvent(
+              frames,
+              more,
+              new Socket.CloseEvent(code, reasoned ? reason : undefined),
+              end,
+            ),
+          ),
           name,
         );
 
-        assert.deepStrictEqual(byEvent.read.frames, frames, `${name}: the far end reads every frame written before`);
+        assert.deepStrictEqual(
+          byEvent.read.frames,
+          frames,
+          `${name}: the far end reads every frame written before`,
+        );
         expect(exitClose(byEvent.read.exit), `${name}: then its code and reason`).toEqual(
           Option.some({ code, reason: reasoned ? reason : undefined }),
         );
@@ -223,7 +257,9 @@ it.effect.prop(
       const code = [low, middle, high, 1001, 1002, 1006, 1011, 1015][which] ?? 1002;
 
       const run = finished(
-        yield* settled(closeRefused(new Socket.CloseEvent(code, reasoned ? reason : undefined), frame, allowed)),
+        yield* settled(
+          closeRefused(new Socket.CloseEvent(code, reasoned ? reason : undefined), frame, allowed),
+        ),
         `a close of ${code}`,
       );
 
@@ -243,10 +279,15 @@ it.effect.prop(
         ),
         `${code}: the cause is an InvalidAccessError`,
       ).toBe(true);
-      assert.deepStrictEqual(run.read.frames, [frame], `${code}: the frame written after it comes through`);
-      expect(exitClose(run.read.exit), `${code}: and the close that is allowed closes with its own code`).toEqual(
-        Option.some({ code: allowed, reason: undefined }),
+      assert.deepStrictEqual(
+        run.read.frames,
+        [frame],
+        `${code}: the frame written after it comes through`,
       );
+      expect(
+        exitClose(run.read.exit),
+        `${code}: and the close that is allowed closes with its own code`,
+      ).toEqual(Option.some({ code: allowed, reason: undefined }));
     }),
   { arbitrary: { seed: SEED, runs: 200 } },
 );
@@ -270,12 +311,21 @@ it.effect.prop(
 
       const run = finished(
         yield* settled(
-          closedByEvent(frames, more, new Socket.CloseEvent(code, reasoned ? reason : undefined), "gateway"),
+          closedByEvent(
+            frames,
+            more,
+            new Socket.CloseEvent(code, reasoned ? reason : undefined),
+            "gateway",
+          ),
         ),
         `a close of ${code} from the gateway`,
       );
 
-      assert.deepStrictEqual(run.read.frames, frames, `${code}: the client reads every frame written before`);
+      assert.deepStrictEqual(
+        run.read.frames,
+        frames,
+        `${code}: the client reads every frame written before`,
+      );
       expect(exitClose(run.read.exit), `${code}: then the code and the reason, as sent`).toEqual(
         Option.some({ code, reason: reasoned ? reason : undefined }),
       );

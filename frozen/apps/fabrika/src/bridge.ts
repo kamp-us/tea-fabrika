@@ -18,7 +18,9 @@ export const PORT_CHANNEL = "fabrika:port";
 /** A port's name: the desk's, a tile's, or a run's. Nothing else is handed a port. */
 export const isPortName = (name: unknown): name is string =>
   typeof name === "string" &&
-  (name === "desk" || /^tile:t[0-9]{1,9}$/.test(name) || /^run:[A-Za-z0-9_-]{1,64}:[0-9a-f]{1,16}$/.test(name));
+  (name === "desk" ||
+    /^tile:t[0-9]{1,9}$/.test(name) ||
+    /^run:[A-Za-z0-9_-]{1,64}:[0-9a-f]{1,16}$/.test(name));
 
 export interface Bridge {
   /** Send a message on the port named `to`. It is read in main, and refused if it does not read. */

@@ -1,9 +1,17 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import { Effect, Redacted, Semaphore, Stream } from "effect";
+
 import { HostRefused, type HostUnavailable, WriteMayHaveApplied } from "../Errors.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
-import { type ClientFailure, isNotFound, pagesInOrder, preflightError, split, writeError } from "./Client.ts";
+import {
+  type ClientFailure,
+  isNotFound,
+  pagesInOrder,
+  preflightError,
+  split,
+  writeError,
+} from "./Client.ts";
 import { CreateCheckRun, ListNamedCheckRuns, UpdateCheckRun } from "./Routes.ts";
 
 const statePayload = {
@@ -24,12 +32,21 @@ interface MissingCommit {
 }
 
 const lookupError = (error: ClientFailure): MissingCommit | HostRefused | HostUnavailable =>
-  isNotFound(error) ? { _tag: "MissingCommit", cause: Redacted.make(error) } : preflightError(error);
+  isNotFound(error)
+    ? { _tag: "MissingCommit", cause: Redacted.make(error) }
+    : preflightError(error);
 
-const hasKey = (run: { readonly name: string; readonly head_sha: CommitId }, commit: CommitId, name: string): boolean =>
-  run.head_sha === commit && run.name === name;
+const hasKey = (
+  run: { readonly name: string; readonly head_sha: CommitId },
+  commit: CommitId,
+  name: string,
+): boolean => run.head_sha === commit && run.name === name;
 
-const checkRunId = Effect.fnUntraced(function* (params: ReturnType<typeof split>, commit: CommitId, name: string) {
+const checkRunId = Effect.fnUntraced(function* (
+  params: ReturnType<typeof split>,
+  commit: CommitId,
+  name: string,
+) {
   const query = { check_name: name, filter: "all", per_page: 100 } as const;
   const pages = yield* pagesInOrder(
     GitHub.pages(ListNamedCheckRuns, { params: { ...params, ref: commit }, query }),
@@ -47,13 +64,20 @@ const checkRunId = Effect.fnUntraced(function* (params: ReturnType<typeof split>
   return matches.values().next().value;
 });
 
-const postCheck = Effect.fnUntraced(function* (repository: RepositoryPath, commit: CommitId, post: PostCheck) {
+const postCheck = Effect.fnUntraced(function* (
+  repository: RepositoryPath,
+  commit: CommitId,
+  post: PostCheck,
+) {
   const params = split(repository);
   const id = yield* checkRunId(params, commit, post.name);
   const state = statePayload[post.state];
   const answer = yield* (
     id === undefined
-      ? GitHub.call(CreateCheckRun, { params, payload: { name: post.name, head_sha: commit, ...state } })
+      ? GitHub.call(CreateCheckRun, {
+          params,
+          payload: { name: post.name, head_sha: commit, ...state },
+        })
       : GitHub.call(UpdateCheckRun, { params: { ...params, check_run_id: id }, payload: state })
   ).pipe(Effect.mapError(writeError));
 

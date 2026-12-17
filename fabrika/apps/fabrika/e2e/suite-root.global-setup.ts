@@ -10,7 +10,9 @@
 // closing), but Node runs `exit` listeners on `process.exit()`, so the sweep is also one of those.
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
+
 import type { TestProject } from "vitest/node";
+
 import { sweep } from "./suite-root.sweep.ts";
 
 declare module "vitest" {

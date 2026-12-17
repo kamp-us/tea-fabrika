@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type TableCell, type TableView, Tone } from "../program/person.ts";
 import { oneLine } from "./one-line.ts";
 
@@ -58,7 +59,9 @@ export const Table = Schema.Struct({
   title: Schema.String,
   note: Schema.NullOr(Schema.String),
   total: Count,
-  columns: Schema.NonEmptyArray(Schema.Struct({ header: Schema.String, align: Schema.Literals(["left", "right"]) })),
+  columns: Schema.NonEmptyArray(
+    Schema.Struct({ header: Schema.String, align: Schema.Literals(["left", "right"]) }),
+  ),
   /** Which column is cut to fit: its place among `columns`. */
   cut: Count,
   rows: Schema.Array(Schema.Array(Span)),
@@ -94,7 +97,10 @@ export function tableOf<T>(
       ? []
       : [
           { line: `${oneLine(options.typed)} --all`, for: "for every row" },
-          ...(view.next?.(first) ?? []).map((h) => ({ line: oneLine(h.line), for: oneLine(h.for) })),
+          ...(view.next?.(first) ?? []).map((h) => ({
+            line: oneLine(h.line),
+            for: oneLine(h.for),
+          })),
         ];
   const [head, ...rest] = view.columns;
   const columnOf = (c: typeof head) => ({
@@ -185,7 +191,9 @@ export function tableLines(table: Table, width: number): readonly Line[] {
   );
   const fixed = natural.reduce((sum, w, i) => (i === table.cut ? sum : sum + w), 0);
   const room = width - INDENT.length - GAP.length * (natural.length - 1) - fixed;
-  const widths = natural.map((w, i) => (i === table.cut ? Math.max(NARROWEST, Math.min(w, room, WIDEST)) : w));
+  const widths = natural.map((w, i) =>
+    i === table.cut ? Math.max(NARROWEST, Math.min(w, room, WIDEST)) : w,
+  );
   const last = table.columns.length - 1;
   const lineOf = (cells: readonly Span[]): Line => [
     span(INDENT),
@@ -285,7 +293,13 @@ export type Palette = Readonly<Record<Exclude<Span["tone"], "plain">, string>>;
  * The 16 colors every terminal has, for a terminal whose palette tsh does not know: bold, gray,
  * dim gray, blue and yellow. gh draws its muted text the same gray (`black+h`).
  */
-export const ANSI: Palette = { strong: "1", muted: "90", faint: "2;90", accent: "34", warning: "33" };
+export const ANSI: Palette = {
+  strong: "1",
+  muted: "90",
+  faint: "2;90",
+  accent: "34",
+  warning: "33",
+};
 
 /** The lines as one text in color, for a terminal: each tone started and reset, a new line after each. */
 export const paint = (lines: readonly Line[], palette: Palette, newline = "\n"): string =>

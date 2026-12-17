@@ -1,12 +1,15 @@
 import { it, expect } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Record as Rec, Effect, Schema } from "effect";
-
 import { rolldown } from "rolldown";
 
-const contract = new URL("../../../../packages/libfabrika/src/access/ClientManager.ts", import.meta.url).pathname;
+const contract = new URL(
+  "../../../../packages/libfabrika/src/access/ClientManager.ts",
+  import.meta.url,
+).pathname;
 
-const forbidden = /\/(ClientManagerLedger|AccessFold|Referee|RefereeSql|LedgerTransactionSql|ledgerStore)\.ts$/;
+const forbidden =
+  /\/(ClientManagerLedger|AccessFold|Referee|RefereeSql|LedgerTransactionSql|ledgerStore)\.ts$/;
 
 const inspect = Effect.fnUntraced(function* (names: readonly string[] | null) {
   const loaded = new Set<string>();
@@ -37,7 +40,9 @@ const inspect = Effect.fnUntraced(function* (names: readonly string[] | null) {
   );
 
   const result = yield* Effect.tryPromise(() => bundle.generate({ format: "esm" }));
-  const kept = Arr.flatMap(result.output, (chunk) => (chunk.type === "chunk" ? Rec.keys(chunk.modules) : []));
+  const kept = Arr.flatMap(result.output, (chunk) =>
+    chunk.type === "chunk" ? Rec.keys(chunk.modules) : [],
+  );
   expect(Arr.filter([...loaded], (id) => forbidden.test(id))).toEqual([]);
   expect(Arr.filter(kept, (id) => forbidden.test(id))).toEqual([]);
 });

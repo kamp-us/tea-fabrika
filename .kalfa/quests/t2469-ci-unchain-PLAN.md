@@ -36,14 +36,14 @@ and a restore has to unpack about 50,000 files (1.8 GB on disk, measured on an a
 Run ids: 46389362855, 46389295482, 46389115550, 46389067753, 46389035081, 46388811358, 46388666700, 46388473510,
 46388325410, 46388239676, 46388051795, 46388014731, 46387971597, 46387973686.
 
-| What | Median | Range |
-| --- | --- | --- |
-| first job created to turbo started | 49.5 s | 13 to 77 s |
-| `freeze` pickup (created to started) | 2 s on a quiet runner pool, 26 to 48 s under load | 2 to 48 s |
-| `config` pickup | 7 s | 1 to 16 s |
-| `config` run | 5 s | 5 to 11 s |
-| `./.github/actions/pnpm` step | 9 s | 8 to 15 s |
-| `pnpm install --frozen-lockfile` step | 10 s | 8 to 13 s |
+| What                                  | Median                                            | Range      |
+| ------------------------------------- | ------------------------------------------------- | ---------- |
+| first job created to turbo started    | 49.5 s                                            | 13 to 77 s |
+| `freeze` pickup (created to started)  | 2 s on a quiet runner pool, 26 to 48 s under load | 2 to 48 s  |
+| `config` pickup                       | 7 s                                               | 1 to 16 s  |
+| `config` run                          | 5 s                                               | 5 to 11 s  |
+| `./.github/actions/pnpm` step         | 9 s                                               | 8 to 15 s  |
+| `pnpm install --frozen-lockfile` step | 10 s                                              | 8 to 13 s  |
 
 So the second hop of the chain (`config`'s pickup plus run, after `freeze` ends) costs about 12 s at the median and up
 to 21 s. That is what this ticket can save. The first pickup (up to 48 s) is runner queueing and stays.
@@ -71,39 +71,39 @@ to 21 s. That is what this ticket can save. The first pickup (up to 48 s) is run
 ### Part A: freeze becomes `config`'s first step (sketch of the new jobs; comments shortened)
 
 ```yaml
-  # The sev freeze, then the turbo job's numbers. While FREEZE is `true`, the first step fails in seconds for every
-  # pull request and merge queue group that is not a sev fix, so turbo never starts and the run cannot merge. ...
-  config:
-    runs-on: ubuntu-latest
-    # Job permissions replace the workflow's, so contents: read is listed again for the checkout.
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      # ... the seven outputs, unchanged
-    steps:
-      - name: frozen?
-        if: ${{ vars.FREEZE == 'true' && github.event_name != 'push' && !contains(github.event.pull_request.labels.*.name, 'sev-fix') }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_REF: ${{ github.event.merge_group.head_ref }}
-        run: |-
-          # the same script as today's freeze job, unchanged
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/ci
-          persist-credentials: false
-      - id: resolve
-        name: resolve CI_CONFIG
-        env:
-          CI_CONFIG: ${{ vars.CI_CONFIG }}
-        run: node .github/ci/config.mjs
+# The sev freeze, then the turbo job's numbers. While FREEZE is `true`, the first step fails in seconds for every
+# pull request and merge queue group that is not a sev fix, so turbo never starts and the run cannot merge. ...
+config:
+  runs-on: ubuntu-latest
+  # Job permissions replace the workflow's, so contents: read is listed again for the checkout.
+  permissions:
+    contents: read
+    pull-requests: read
+  outputs:
+    # ... the seven outputs, unchanged
+  steps:
+    - name: frozen?
+      if: ${{ vars.FREEZE == 'true' && github.event_name != 'push' && !contains(github.event.pull_request.labels.*.name, 'sev-fix') }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        HEAD_REF: ${{ github.event.merge_group.head_ref }}
+      run: |-
+        # the same script as today's freeze job, unchanged
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        sparse-checkout: .github/ci
+        persist-credentials: false
+    - id: resolve
+      name: resolve CI_CONFIG
+      env:
+        CI_CONFIG: ${{ vars.CI_CONFIG }}
+      run: node .github/ci/config.mjs
 
-  turbo:
-    needs: [config]          # unchanged
+turbo:
+  needs: [config] # unchanged
 
-  ci-required:
-    needs: [config, turbo, workflows]
+ci-required:
+  needs: [config, turbo, workflows]
 ```
 
 The `freeze` job is deleted. `frozen?` runs before the checkout, so a frozen run fails in about the same seconds as
@@ -117,34 +117,34 @@ Only the turbo job, because it is the one Linux job that installs on every run. 
 it is shared with macOS jobs that save nothing.
 
 ```yaml
-      - uses: actions/checkout@...            # unchanged
-      # node_modules, restored from main's copy for this exact lockfile. Saved only on a push to main (the step after
-      # the install), so no pull request stores its own copy. <the measured numbers go here, see "Measure">
-      - id: node-modules
-        name: restore node_modules
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: &node-modules |
-            node_modules
-            apps/*/node_modules
-            packages/*/node_modules
-            kalfa/*/node_modules
-            programs/*/node_modules
-            .github/ci/node_modules
-            .agents/node_modules
-            .agents/skills/*/scripts/node_modules
-            scripts/node_modules
-            next/*/*/node_modules
-            fabrikalfa/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.github/actions/pnpm/action.yml') }}
-      - uses: ./.github/actions/pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: save node_modules
-        if: ${{ github.event_name == 'push' && steps.node-modules.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: *node-modules
-          key: ${{ steps.node-modules.outputs.cache-primary-key }}
+- uses: actions/checkout@... # unchanged
+# node_modules, restored from main's copy for this exact lockfile. Saved only on a push to main (the step after
+# the install), so no pull request stores its own copy. <the measured numbers go here, see "Measure">
+- id: node-modules
+  name: restore node_modules
+  uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: &node-modules |
+      node_modules
+      apps/*/node_modules
+      packages/*/node_modules
+      kalfa/*/node_modules
+      programs/*/node_modules
+      .github/ci/node_modules
+      .agents/node_modules
+      .agents/skills/*/scripts/node_modules
+      scripts/node_modules
+      next/*/*/node_modules
+      fabrikalfa/node_modules
+    key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', '.github/actions/pnpm/action.yml') }}
+- uses: ./.github/actions/pnpm
+- run: pnpm install --frozen-lockfile
+- name: save node_modules
+  if: ${{ github.event_name == 'push' && steps.node-modules.outputs.cache-hit != 'true' }}
+  uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: *node-modules
+    key: ${{ steps.node-modules.outputs.cache-primary-key }}
 ```
 
 Calls, each decided here:
@@ -230,23 +230,23 @@ workflow file no lint tool reads with custom rules, and FT4 is the precedent for
 No generated inputs: the input is one real file, and every plant is an edit to that file. There is no class of inputs
 to draw from.
 
-| Law | Kind | What holds | Plant that turns it red |
-| --- | --- | --- | --- |
-| CJ1 | repo test | `ci-required`'s `needs`, as a set, equals every other job name in `check.yaml`, and `ci-required` has `if: always()`. | Drop `workflows` from `ci-required`'s `needs`; or add a job and leave it out; or remove `if: always()`. |
-| CJ2 | repo test | `turbo` needs exactly `[config]`; `config` has no `needs`; `config`'s first step's `if` reads `vars.FREEZE`. So turbo waits on one job, and that job holds the freeze. | Put back a `freeze` job and `config: needs: [freeze]`; or delete the `frozen?` step (a frozen run would start turbo); or move it after the checkout. |
-| CJ3 | repo test, only if the cache is kept | In `check.yaml` no step uses plain `actions/cache` (which saves on every ref); every `actions/cache/save` step's `if` contains `github.event_name == 'push'`; each save's `path` equals its restore's `path`. | Swap the two steps for one `actions/cache` step; or drop the push condition (the measure commit's temporary `if` is this plant); or edit one path list only. |
-| CJ4 | repo test, only if the cache is kept | Each `packages:` glob in `pnpm-workspace.yaml`, with `/node_modules` added, is a line of the restore's `path`, and so is `node_modules`. | Remove `kalfa/*/node_modules` from the path; or add a workspace glob without its path line. |
-| actionlint, zizmor | existing | The edited file is valid, and the new job permissions are as narrow as zizmor wants. | `pull-requests: write` on `config`, or `${{ ... }}` inlined into a `run`. |
+| Law                | Kind                                 | What holds                                                                                                                                                                                                    | Plant that turns it red                                                                                                                                      |
+| ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CJ1                | repo test                            | `ci-required`'s `needs`, as a set, equals every other job name in `check.yaml`, and `ci-required` has `if: always()`.                                                                                         | Drop `workflows` from `ci-required`'s `needs`; or add a job and leave it out; or remove `if: always()`.                                                      |
+| CJ2                | repo test                            | `turbo` needs exactly `[config]`; `config` has no `needs`; `config`'s first step's `if` reads `vars.FREEZE`. So turbo waits on one job, and that job holds the freeze.                                        | Put back a `freeze` job and `config: needs: [freeze]`; or delete the `frozen?` step (a frozen run would start turbo); or move it after the checkout.         |
+| CJ3                | repo test, only if the cache is kept | In `check.yaml` no step uses plain `actions/cache` (which saves on every ref); every `actions/cache/save` step's `if` contains `github.event_name == 'push'`; each save's `path` equals its restore's `path`. | Swap the two steps for one `actions/cache` step; or drop the push condition (the measure commit's temporary `if` is this plant); or edit one path list only. |
+| CJ4                | repo test, only if the cache is kept | Each `packages:` glob in `pnpm-workspace.yaml`, with `/node_modules` added, is a line of the restore's `path`, and so is `node_modules`.                                                                      | Remove `kalfa/*/node_modules` from the path; or add a workspace glob without its path line.                                                                  |
+| actionlint, zizmor | existing                             | The edited file is valid, and the new job permissions are as narrow as zizmor wants.                                                                                                                          | `pull-requests: write` on `config`, or `${{ ... }}` inlined into a `run`.                                                                                    |
 
 CJ2 checks for the step by its `if` reading `vars.FREEZE`, not by its name, so renaming the step does not break it.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.github/workflows/check.yaml` | Delete `freeze`; `frozen?` becomes `config`'s first step with `contents: read` and `pull-requests: read`; `ci-required` needs `[config, turbo, workflows]`; comments moved. If kept: restore and save steps in `turbo`. | about -15 +12 for Part A; +25 if the cache is kept |
-| `.github/ci/jobs.repo.test.ts` | New: CJ1, CJ2, and CJ3, CJ4 if kept. | 0 (test, about 60 to 90 lines) |
-| `.github/actions/pnpm/action.yml` | Only if dropped: the measured numbers and run ids, beside the store's. | 0 (comment, about 6 lines) |
+| File                              | Change                                                                                                                                                                                                                  | Product lines expected                             |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `.github/workflows/check.yaml`    | Delete `freeze`; `frozen?` becomes `config`'s first step with `contents: read` and `pull-requests: read`; `ci-required` needs `[config, turbo, workflows]`; comments moved. If kept: restore and save steps in `turbo`. | about -15 +12 for Part A; +25 if the cache is kept |
+| `.github/ci/jobs.repo.test.ts`    | New: CJ1, CJ2, and CJ3, CJ4 if kept.                                                                                                                                                                                    | 0 (test, about 60 to 90 lines)                     |
+| `.github/actions/pnpm/action.yml` | Only if dropped: the measured numbers and run ids, beside the store's.                                                                                                                                                  | 0 (comment, about 6 lines)                         |
 
 No change to `required.mjs` (it names `config` and `turbo`, not `freeze`), `config.mjs`, `fast-times.ts`, or the
 sev-commander skill (its "check.yaml's first job fails in seconds" stays true).

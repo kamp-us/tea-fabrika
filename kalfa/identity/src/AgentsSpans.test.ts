@@ -2,9 +2,11 @@
 // `kalfa.identity.agent`, the agent's id; a refused one carries its reason. X7: a `joined` and a `left`, kept and refused, put no signature in any form and
 // no body in any span or refusal. They run in memory on every pull request.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Predicate, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import { agentScene, fresh, join, leave, signedW } from "./Agents.test-support.ts";
 import { N, sceneTexture } from "./History.test-support.ts";
 import { inviteTexture, V } from "./Invite.test-support.ts";
@@ -14,7 +16,12 @@ import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 import type * as Signed from "./Signed.ts";
 
-const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
+const WHOLE = {
+  depth: null,
+  showHidden: true,
+  breakLength: Infinity,
+  maxArrayLength: null,
+} as const;
 
 /** The forms of a signature: as JSON writes its bytes, base64, base64url, hex, and its numbers as an array prints them. */
 const byteForms = (found: Uint8Array): ReadonlyArray<string> => [
@@ -44,7 +51,9 @@ const ending = (span: Tracer.Span): string => {
 
   const exit = status.exit;
 
-  return Exit.isFailure(exit) ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}` : "ended";
+  return Exit.isFailure(exit)
+    ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}`
+    : "ended";
 };
 
 /** The text a span holds: its name, its attributes, its events and how it ended. */
@@ -59,7 +68,10 @@ const spanText = (span: Tracer.Span): string =>
   ].join("\n");
 
 /** The needles that some text holds, cut short so a report never prints one in full. */
-const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<string>): ReadonlyArray<string> => {
+const showsAny = (
+  texts: ReadonlyArray<string>,
+  needles: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const squeeze = (text: string): string => text.replaceAll(/\s+/gu, "");
   const all = squeeze(texts.join("\u0000"));
 
@@ -154,7 +166,9 @@ it.effect.prop(
         }
       }
 
-      const submits = run.spans.filter((span) => span.name === "identity.submit").slice(-cases.length);
+      const submits = run.spans
+        .filter((span) => span.name === "identity.submit")
+        .slice(-cases.length);
 
       for (const [index, { note, expected }] of cases.entries()) {
         expect(attributesOf(submits[index]), `T8: ${note}`).toEqual(expected);

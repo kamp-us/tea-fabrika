@@ -7,6 +7,7 @@ import * as ByteSize from "effect/ByteSize";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Formatter from "effect/Formatter";
+import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -63,15 +64,14 @@ const resolve = Effect.fnUntraced(function* (text: string) {
 });
 
 const layers = <A, E, R>(work: Effect.Effect<A, E, R | Toml | Digest.Digest>) =>
-  work.pipe(Effect.provide(TomlParser.layer), Effect.provide(Digest.layerWebCrypto));
+  work.pipe(Effect.provide(TomlParser.layer.pipe(Layer.provideMerge(Digest.layerWebCrypto))));
 
 // fast-check supplies edge-biased tapes; each move changes the currently selected source value.
 const Natural = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 }));
 
-const Tape = Schema.Array(Schema.Struct({ pick: Natural, value: Natural, remove: Schema.Boolean })).check(
-  Schema.isMinLength(3),
-  Schema.isMaxLength(15),
-);
+const Tape = Schema.Array(
+  Schema.Struct({ pick: Natural, value: Natural, remove: Schema.Boolean }),
+).check(Schema.isMinLength(3), Schema.isMaxLength(15));
 
 describe("P34c Q11 settings", () => {
   it.effect("vector: Q11 defaults equal A-Numbers; measurements are fixed independent inputs", () =>
@@ -150,15 +150,21 @@ describe("P34c Q11 settings", () => {
               const field = segments.pop()!;
               const table = ["limits", ...segments].join(".");
               const rows = tables.get(table) ?? [];
-              rows.push(`${field} = ${field === "bytes" || field === "storage" ? `"${value} B"` : value}`);
+              rows.push(
+                `${field} = ${field === "bytes" || field === "storage" ? `"${value} B"` : value}`,
+              );
               tables.set(table, rows);
             }
 
-            const text = [...tables].map(([table, rows]) => `[${table}]\n${rows.join("\n")}`).join("\n");
+            const text = [...tables]
+              .map(([table, rows]) => `[${table}]\n${rows.join("\n")}`)
+              .join("\n");
             const resolved = yield* resolve(text);
             const g = group();
             const saved = yield* Snapshot.make(g, resolved);
-            const transport = Schema.decodeSync(Schema.fromJsonString(Snapshot.Snapshot))(Formatter.formatJson(saved));
+            const transport = Schema.decodeSync(Schema.fromJsonString(Snapshot.Snapshot))(
+              Formatter.formatJson(saved),
+            );
             const restored = yield* Snapshot.read(g, transport);
             expect(numeric(restored.values)).toEqual({
               writes: selected.get("writes"),
@@ -181,7 +187,9 @@ describe("P34c Q11 settings", () => {
             const bad = { ...transport, values: { ...transport.values } };
             delete bad.values["limits.writes"];
             expect(yield* Effect.result(Snapshot.read(g, bad))).toMatchObject({ _tag: "Failure" });
-            expect(yield* Effect.result(Snapshot.read(g, { ...transport, hash: "changed" }))).toMatchObject({
+            expect(
+              yield* Effect.result(Snapshot.read(g, { ...transport, hash: "changed" })),
+            ).toMatchObject({
               _tag: "Failure",
             });
           }

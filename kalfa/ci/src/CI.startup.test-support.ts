@@ -1,7 +1,17 @@
 // The C16 startup checkpoints and the original stuck catch-up scenes.
 import type { CommitId } from "@kalfa/git/CommitId";
 import { StorageFailed } from "@kalfa/ledger";
-import { Array as Arr, Context, Deferred, Effect, Exit, type Fiber, Redacted, Scheduler } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  type Fiber,
+  Redacted,
+  Scheduler,
+} from "effect";
+
 import { buildText } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import { copyOf, sharedWorld } from "./CI.catchup.test-support.ts";
@@ -13,7 +23,9 @@ import type { RawSettings } from "./Settings.test-support.ts";
 import type * as Settings from "./Settings.ts";
 
 /** Every fiber in a scene shares one dispatcher, so a checkpoint runs all the work that is not held. */
-export const startupScene = <A, E, R>(play: (drain: Effect.Effect<void>) => Effect.Effect<A, E, R>) =>
+export const startupScene = <A, E, R>(
+  play: (drain: Effect.Effect<void>) => Effect.Effect<A, E, R>,
+) =>
   Effect.suspend(() => {
     const scheduler = new Scheduler.MixedScheduler("sync");
     const dispatcher = scheduler.makeDispatcher();
@@ -52,7 +64,13 @@ export const STUCK = ["list fails", "list hangs", "read fails"] as const;
 type Stuck = (typeof STUCK)[number];
 
 /** Plays a stuck start: an old layer seats a build and closes, then a new layer is asked a request and a get. */
-export const stuckRun = (stuck: Stuck, raw: RawSettings, values: Settings.Values, commit: CommitId, name: string) =>
+export const stuckRun = (
+  stuck: Stuck,
+  raw: RawSettings,
+  values: Settings.Values,
+  commit: CommitId,
+  name: string,
+) =>
   startupScene((drain) =>
     Effect.gen(function* () {
       const shared = yield* sharedWorld(values, [commit]);
@@ -86,7 +104,9 @@ export const stuckRun = (stuck: Stuck, raw: RawSettings, values: Settings.Values
         yield* listHold.release;
       }
 
-      const changesBefore = (yield* controls.calls).filter((each) => each.call === "changes").length;
+      const changesBefore = (yield* controls.calls).filter(
+        (each) => each.call === "changes",
+      ).length;
       const building = yield* Effect.forkScoped(
         copyOf(values, Context.add(shared, BuildHost, BuildHost.of({ ...host, list }))).pipe(
           Effect.provide(logs.layer),
@@ -96,13 +116,23 @@ export const stuckRun = (stuck: Stuck, raw: RawSettings, values: Settings.Values
       const built = building.pollUnsafe();
       const reached =
         stuck === "read fails"
-          ? (yield* watched.log).some((each) => each.kind === "read" && each.outcome === "StorageFailed")
+          ? (yield* watched.log).some(
+              (each) => each.kind === "read" && each.outcome === "StorageFailed",
+            )
           : yield* listHold.entered;
       const warned = logs.lines.filter((line) => line.level === "Warn").length;
       yield* watched.trouble({});
 
       if (built === undefined || !Exit.isSuccess(built)) {
-        return { built: false, requested: "not asked", read: "not asked", asked: "", reached, warned, passes: 0 };
+        return {
+          built: false,
+          requested: "not asked",
+          read: "not asked",
+          asked: "",
+          reached,
+          warned,
+          passes: 0,
+        };
       }
 
       const asked = buildText(`${name}.new`);
@@ -119,7 +149,11 @@ export const stuckRun = (stuck: Stuck, raw: RawSettings, values: Settings.Values
       return {
         built: true,
         requested:
-          requested === undefined ? "still asking" : Exit.isSuccess(requested) ? requested.value : said(requested),
+          requested === undefined
+            ? "still asking"
+            : Exit.isSuccess(requested)
+              ? requested.value
+              : said(requested),
         read: read === undefined ? "still reading" : tagSaid(read),
         asked,
         reached,

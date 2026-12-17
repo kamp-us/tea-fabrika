@@ -36,11 +36,11 @@ The archive holds the built JavaScript, its types, and the source its maps point
 
 ## Entry points meant for outside use
 
-| Import | What it gives |
-|---|---|
-| `@kalfa/codehost` | The services (`CodeHost` and one writer for each kind of write), `Read` and `Write`, `AccessGrant`, `ChangeRequests`, the values, the errors and the settings. |
-| `@kalfa/codehost/memory` | A host held in memory, with controls to seed and change it, for your tests. |
-| `@kalfa/codehost/github` | The host over `@kalfa/github`'s client: with the client's own login, or with one access grant. |
+| Import                   | What it gives                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/codehost`        | The services (`CodeHost` and one writer for each kind of write), `Read` and `Write`, `AccessGrant`, `ChangeRequests`, the values, the errors and the settings. |
+| `@kalfa/codehost/memory` | A host held in memory, with controls to seed and change it, for your tests.                                                                                    |
+| `@kalfa/codehost/github` | The host over `@kalfa/github`'s client: with the client's own login, or with one access grant.                                                                 |
 
 `internal/` and test files are private. `@kalfa/codehost/package.json` is exported for tools that read the manifest.
 

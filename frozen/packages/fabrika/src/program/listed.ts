@@ -1,4 +1,5 @@
 import { Effect, Layer, type Scope } from "effect";
+
 import {
   type AnyProgram,
   type BadShape,
@@ -102,10 +103,14 @@ const withoutPersonOnly = (program: AnyProgram): AnyProgram => {
  * program asks for: a program whose `main` reads `CodeHost` does not
  * type-check with a Layer that gives none.
  */
-export function listed<F extends Flags, I extends Inputs, O extends Outputs, Ms extends Kinds, E, R>(
-  program: Program<F, I, O, Ms, E, R>,
-  services: Layer.Layer<R>,
-): Entry {
+export function listed<
+  F extends Flags,
+  I extends Inputs,
+  O extends Outputs,
+  Ms extends Kinds,
+  E,
+  R,
+>(program: Program<F, I, O, Ms, E, R>, services: Layer.Layer<R>): Entry {
   // A memo map of the run's own. `Layer.build` forks the memo map the starting fiber carries,
   // so a run started while its host's own Layer is being built would be handed any service
   // that build already made, instead of a fresh one.

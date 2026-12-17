@@ -3,10 +3,21 @@
 // run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Option, Result } from "effect";
+
 import { type Build } from "./Build.ts";
 import { askedBuilds, follow, settled, foldEntries, plays } from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
-import { world, stored, play, watchOf, part, waitHeads, caughtUp, allEqual, heldOf } from "./CI.world.test-support.ts";
+import {
+  world,
+  stored,
+  play,
+  watchOf,
+  part,
+  waitHeads,
+  caughtUp,
+  allEqual,
+  heldOf,
+} from "./CI.world.test-support.ts";
 import { Read } from "./Read.ts";
 import { startedValues } from "./Settings.test-support.ts";
 import { historyTexture } from "./Slots.test-support.ts";
@@ -72,7 +83,9 @@ it.effect.prop(
           ).pipe(Effect.provide(world(values, heldOf(played))));
 
           const wanted = dropRepeats(
-            seen.heads.map((head) => Result.getOrThrow(read.answer(foldEntries(seen.entries.slice(0, head), values)))),
+            seen.heads.map((head) =>
+              Result.getOrThrow(read.answer(foldEntries(seen.entries.slice(0, head), values))),
+            ),
           );
 
           expect(problems, `${label}: the play`).toEqual([]);
@@ -118,7 +131,9 @@ it.effect.prop(
               const last = reader.items.at(-1);
 
               if (last === undefined || !Equal.equals(last, now)) {
-                problems.push(`after call ${index} (${call.play.kind}): the last answer is not get(Read.slots)`);
+                problems.push(
+                  `after call ${index} (${call.play.kind}): the last answer is not get(Read.slots)`,
+                );
               }
 
               for (const build of askedBuilds(played)) {

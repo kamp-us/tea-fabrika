@@ -4,7 +4,12 @@ Plancheck-Version: 3
 ```ts
 // A sketch: the whole idea. One table, refreshed from three real runs by a rule the tests hold.
 // vitest.shards.full.json: seconds per test file at full depth, which every CI test leg runs at.
-type Sample = { readonly run: Run; readonly leg: string; readonly job: number; readonly seconds: number };
+type Sample = {
+  readonly run: Run;
+  readonly leg: string;
+  readonly job: number;
+  readonly seconds: number;
+};
 type Run = "44201566907" | "44155250216" | "44077224612"; // attempt 1 of each
 
 // A row from a file's samples (vitest.shards.test.ts's `row`, unchanged):
@@ -151,11 +156,11 @@ block. Both read the same inputs, which the lead's brief hands each step.
 
 ### The three laws that read the wrong table
 
-| Law today | What it compares | Fix |
-|---|---|---|
-| E6 (end-to-end legs keep `assign`'s files) | the real sequencer (`rowsAt(depth)`) with `assign` over `measured` | `assign` over `rowsAt(depth)` |
-| The lane-and-others scenario ("a list holding a lane file and another file") | the real sequencer with `assign` over `measured`, on every non-next row, tooling ones included | `assign` over `rowsAt(depth)` |
-| E4 (fewest e2e legs that fit) | `measured` only, while the legs run at full depth | the same assertion at `measured` and at `rowsAt("full")` |
+| Law today                                                                    | What it compares                                                                               | Fix                                                      |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| E6 (end-to-end legs keep `assign`'s files)                                   | the real sequencer (`rowsAt(depth)`) with `assign` over `measured`                             | `assign` over `rowsAt(depth)`                            |
+| The lane-and-others scenario ("a list holding a lane file and another file") | the real sequencer with `assign` over `measured`, on every non-next row, tooling ones included | `assign` over `rowsAt(depth)`                            |
+| E4 (fewest e2e legs that fit)                                                | `measured` only, while the legs run at full depth                                              | the same assertion at `measured` and at `rowsAt("full")` |
 
 ## One value traced through
 
@@ -177,15 +182,15 @@ block. Both read the same inputs, which the lead's brief hands each step.
 
 ## Laws
 
-| Law | Kind | Generator | Plant that must fail | Law lives in | Runs |
-|---|---|---|---|---|---|
-| F3: every row of `fullSamples` is `row` of its samples in `full`, and every sample's run and leg have a job id | test | vector: `fullSamples`, the 93 files of runs A, B and C | Set `watch.laws.integration.test.ts`'s row to 380.2 (its old value): red | `vitest.shards.test.ts` | the full run, and any related tooling leg the table reaches |
-| F1, changed pins: `rowsAt("full")` gives 402.7 for watch.laws, 200 for RepositoriesGit and 359.3 for resources.laws, whose merge-line row stays 366.6 | test | vector: the three files of F1 | `rowsAt` answers `measured` at both depths: red, all three | `vitest.shards.test.ts` | the full run |
-| F2, unchanged: at full rows the five vitest legs stay within `mean + heaviest` and start their heaviest first | test | scenario: the real config, files and check.yaml, at the new rows | The sequencer over `measured`: red | `vitest.shards.test.ts` | the full run |
-| E4, widened: the fewest e2e legs that fit is check.yaml's count at merge-line rows and at full rows | test | scenario: the real visual files, both tables, check.yaml | `resources.laws.visual.test.ts`'s full row at 500: red, naming that file (its merge-line row untouched) | `vitest.shards.test.ts` | the full run |
-| E6, re-pointed: each e2e leg keeps exactly `assign`'s files over `rowsAt(depth)` | test | scenario: the real visual project at the run's depth | Keep `assign` over `measured` and run with `FABRIKA_TEST_DEPTH=full`: red (the 1 and 11 split against 5 and 7) | `vitest.shards.test.ts` | the full run, at both depths |
-| The lane-and-others scenario, re-pointed: a list with a lane file is split as `assign` over `rowsAt(depth)` does | test | scenario: every lane file and every non-next row | Keep `measured` and run at full depth: red on a tooling file with a new full row, such as `box.test.ts` | `vitest.shards.test.ts` | the full run, at both depths |
-| T1: for a Vitest report, the time table's seconds per file and `reportRows`' seconds agree, and both print the same one decimal | test | fc.record: generated reports, names, start and end times in ms; 100 runs, seed 119120 | Round `reportRows`' seconds to whole seconds: red | `.github/ci/shard-times.test.ts` | the full run |
+| Law                                                                                                                                                   | Kind | Generator                                                                             | Plant that must fail                                                                                           | Law lives in                     | Runs                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------- |
+| F3: every row of `fullSamples` is `row` of its samples in `full`, and every sample's run and leg have a job id                                        | test | vector: `fullSamples`, the 93 files of runs A, B and C                                | Set `watch.laws.integration.test.ts`'s row to 380.2 (its old value): red                                       | `vitest.shards.test.ts`          | the full run, and any related tooling leg the table reaches |
+| F1, changed pins: `rowsAt("full")` gives 402.7 for watch.laws, 200 for RepositoriesGit and 359.3 for resources.laws, whose merge-line row stays 366.6 | test | vector: the three files of F1                                                         | `rowsAt` answers `measured` at both depths: red, all three                                                     | `vitest.shards.test.ts`          | the full run                                                |
+| F2, unchanged: at full rows the five vitest legs stay within `mean + heaviest` and start their heaviest first                                         | test | scenario: the real config, files and check.yaml, at the new rows                      | The sequencer over `measured`: red                                                                             | `vitest.shards.test.ts`          | the full run                                                |
+| E4, widened: the fewest e2e legs that fit is check.yaml's count at merge-line rows and at full rows                                                   | test | scenario: the real visual files, both tables, check.yaml                              | `resources.laws.visual.test.ts`'s full row at 500: red, naming that file (its merge-line row untouched)        | `vitest.shards.test.ts`          | the full run                                                |
+| E6, re-pointed: each e2e leg keeps exactly `assign`'s files over `rowsAt(depth)`                                                                      | test | scenario: the real visual project at the run's depth                                  | Keep `assign` over `measured` and run with `FABRIKA_TEST_DEPTH=full`: red (the 1 and 11 split against 5 and 7) | `vitest.shards.test.ts`          | the full run, at both depths                                |
+| The lane-and-others scenario, re-pointed: a list with a lane file is split as `assign` over `rowsAt(depth)` does                                      | test | scenario: every lane file and every non-next row                                      | Keep `measured` and run at full depth: red on a tooling file with a new full row, such as `box.test.ts`        | `vitest.shards.test.ts`          | the full run, at both depths                                |
+| T1: for a Vitest report, the time table's seconds per file and `reportRows`' seconds agree, and both print the same one decimal                       | test | fc.record: generated reports, names, start and end times in ms; 100 runs, seed 119120 | Round `reportRows`' seconds to whole seconds: red                                                              | `.github/ci/shard-times.test.ts` | the full run                                                |
 
 T1 holds the one fact the samples rest on: the job log's time table prints the same seconds as the
 report `shard-times` reads, which the artifacts would have given if their blob host were reachable.
@@ -200,19 +205,19 @@ since CI runs it at full depth only and a local run at fast depth only.
 
 The tests step owns the test files. The build owns the table and the doc comment.
 
-| File | Change | Product lines expected | Owner | Slice | How judged |
-|---|---|---|---|---|---|
-| `vitest.shards.full.json` | 93 rows set from the samples by the generator: 55 changed, 38 added; Toml rows untouched | 40 | build | 1 | F3, F1, the review's diff of keys |
-| `vitest.shards.ts` | Only the `full` doc comment: the new provenance (runs A, B and C, the time tables, the rule, tooling and visual rows, rows left from the older runs, the Toml rows left for 1583) | 15 | build | 1 | the review |
-| `vitest.shards.test.ts` | `fullSamples`, F3, F1's pins and comment, E4 widened, E6 and the lane-and-others scenario re-pointed | tests | tests | 1 | laws |
-| `.github/ci/shard-times.test.ts` | T1 | tests | tests | 1 | laws |
-| `docs/plan/quests/ci-weight-rows-PLAN.md` | This plan | docs | lead | 1 | plancheck |
-| `field/runs/` | One row per step | docs | lead | 1 | field-check |
-| `.github/ci/shard-times.ts`, `.github/ci/time-table.ts` | No change: T1 imports them | tests | tests | 1 | read only |
-| `.github/ci/changes.mjs`, `.github/ci/legs.ts` | No change: another lane owns them; named in Findings | tests | tests | 1 | read only |
-| `.github/ci/shard-rows.ts`, `.github/ci/shard-rows.test.ts` | No change: pull request 1583 holds them | tests | tests | 1 | read only |
-| `next/apps/fabrika/e2e/resources.laws.visual.test.ts`, `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts` | No change: only their rows move | tests | tests | 1 | read only |
-| `next/packages/libfabrika/src/settings/Toml.types.test.ts`, `next/packages/libfabrika/src/settings/TomlParser.test.ts` | No change, and their rows stay as on main | tests | tests | 1 | read only |
+| File                                                                                                                          | Change                                                                                                                                                                            | Product lines expected | Owner | Slice | How judged                        |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----- | ----- | --------------------------------- |
+| `vitest.shards.full.json`                                                                                                     | 93 rows set from the samples by the generator: 55 changed, 38 added; Toml rows untouched                                                                                          | 40                     | build | 1     | F3, F1, the review's diff of keys |
+| `vitest.shards.ts`                                                                                                            | Only the `full` doc comment: the new provenance (runs A, B and C, the time tables, the rule, tooling and visual rows, rows left from the older runs, the Toml rows left for 1583) | 15                     | build | 1     | the review                        |
+| `vitest.shards.test.ts`                                                                                                       | `fullSamples`, F3, F1's pins and comment, E4 widened, E6 and the lane-and-others scenario re-pointed                                                                              | tests                  | tests | 1     | laws                              |
+| `.github/ci/shard-times.test.ts`                                                                                              | T1                                                                                                                                                                                | tests                  | tests | 1     | laws                              |
+| `docs/plan/quests/ci-weight-rows-PLAN.md`                                                                                     | This plan                                                                                                                                                                         | docs                   | lead  | 1     | plancheck                         |
+| `field/runs/`                                                                                                                 | One row per step                                                                                                                                                                  | docs                   | lead  | 1     | field-check                       |
+| `.github/ci/shard-times.ts`, `.github/ci/time-table.ts`                                                                       | No change: T1 imports them                                                                                                                                                        | tests                  | tests | 1     | read only                         |
+| `.github/ci/changes.mjs`, `.github/ci/legs.ts`                                                                                | No change: another lane owns them; named in Findings                                                                                                                              | tests                  | tests | 1     | read only                         |
+| `.github/ci/shard-rows.ts`, `.github/ci/shard-rows.test.ts`                                                                   | No change: pull request 1583 holds them                                                                                                                                           | tests                  | tests | 1     | read only                         |
+| `next/apps/fabrika/e2e/resources.laws.visual.test.ts`, `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts` | No change: only their rows move                                                                                                                                                   | tests                  | tests | 1     | read only                         |
+| `next/packages/libfabrika/src/settings/Toml.types.test.ts`, `next/packages/libfabrika/src/settings/TomlParser.test.ts`        | No change, and their rows stay as on main                                                                                                                                         | tests                  | tests | 1     | read only                         |
 
 No other file changes: not `.github/ci/changes.mjs`, `legs.ts`, `related.ts`, its tests, the
 workflow lint, `check.yaml` or `scheduled.yaml` (another lane), and not `.github/ci/shard-rows.ts`

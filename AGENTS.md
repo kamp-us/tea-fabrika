@@ -1,9 +1,9 @@
 # Working in this repo
 
 [`README.md`](./README.md) says what the repo holds. Tickets live on GitHub issues, as
-[`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Before you read or write a record, run `kalfa records`
-for each kind, where it lives and what goes in it, and `kalfa records <kind>` for that kind's records. Knowledge that
-lives only in a chat or an agent's memory is in the wrong place: write it here.
+[`.kalfa/issue-tracker.md`](./.kalfa/issue-tracker.md) says. Before you read or write a record, run `pnpm kalfa records`
+for each kind, where it lives and what goes in it, and `pnpm kalfa records <kind>` for that kind's records. Knowledge
+that lives only in a chat or an agent's memory is in the wrong place: write it here.
 
 **Standard tools first.** Use each tool's defaults and its own configuration (GitHub, Vitest, Turborepo, oxlint, pnpm,
 git). Custom tooling is added only as a kalfa package or part of one, and only where no tool holds the line
@@ -36,7 +36,9 @@ that opened the pull request queues it (`gh pr merge --auto`) and sees it merge.
 answers a question the machine put to a person. Read [designing](./.kalfa/guidelines/practice/designing.md) before a
 plan or a question to the owner, and [changing the product](./.kalfa/guidelines/practice/changing-the-product.md)
 before a change a person sees. Before a paid model run, estimate the cost, try a handful of cases, then scale, and
-record each run's cost in dollars. Move files with `git mv`.
+record each run's cost in dollars. Move files with `git mv`. On a `pnpm-lock.yaml` conflict, take either side and run
+`pnpm install`; pnpm rewrites the file. Turn on `git rerere` once per machine: `git config --global rerere.enabled true`
+and `git config --global rerere.autoupdate true`. Worktrees share it.
 
 ## Checks
 
@@ -55,8 +57,8 @@ Every machine runs these same commands; its limits and its cache come from its o
 A cloud box reads the remote cache that CI writes (`TURBO_API`, `TURBO_TEAM`, `TURBO_CACHE=local:rw,remote:r`), so
 its end check replays what CI already ran; the token's runbook is [kalfa/turbo-cache](./kalfa/turbo-cache/README.md).
 A new worktree runs `pnpm install --frozen-lockfile` before any check; a linked `node_modules` is not enough.
-Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, since the
-other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
+Run the narrowest check that covers the change; a change to Markdown alone needs only `pnpm lint-prose`, which runs
+the records checks and the format check, since the other passes never read Markdown. Fix a lint finding in the code, never by switching its rule off. Never run a test on
 the laptop that sends a real signal, calls `launchctl` or starts Electron.
 
 On a pull request, CI's lint skips the three passes that read the whole repo (`lint:dead`, `lint:layers`,

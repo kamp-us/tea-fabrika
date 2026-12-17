@@ -16,6 +16,7 @@ import type { Binding } from "@kampus/libfabrika";
 import * as Keys from "@kampus/libfabrika/client/Keys";
 import { Array as Arr, String as Str, Result } from "effect";
 import * as fc from "fast-check";
+
 import { commands } from "./commands.ts";
 import type { tezgahMachine } from "./program.ts";
 
@@ -47,7 +48,9 @@ describe("L19: every tezgah command is named tezgah.<word> and carries a word an
         const backend = Keys.backend(platform, os);
         const shipped = Keys.ship(commands, backend);
         const names = Arr.map(shipped, (c) => c.does);
-        expect(new Set(names).size, `L19: ${platform} on ${os} is shipped each command once`).toBe(names.length);
+        expect(new Set(names).size, `L19: ${platform} on ${os} is shipped each command once`).toBe(
+          names.length,
+        );
         expect(names, `L19: ${platform} on ${os} is shipped the slice's three commands`).toEqual(
           expect.arrayContaining(["tezgah.split_right", "tezgah.split_down", "tezgah.close"]),
         );
@@ -62,7 +65,10 @@ describe("L19: every tezgah command is named tezgah.<word> and carries a word an
           Arr.map(shipped, (c) => [c.does, c.word, c.label]),
           `L19: ${platform} on ${os} is shipped every command`,
         ).toEqual(Arr.map(commands, (c) => [c.does, c.word, c.label]));
-        expect(Result.isSuccess(Keys.load(shipped, backend)), `L19: the rows load on ${platform} on ${os}`).toBe(true);
+        expect(
+          Result.isSuccess(Keys.load(shipped, backend)),
+          `L19: the rows load on ${platform} on ${os}`,
+        ).toBe(true);
       }),
       { seed: 119120, numRuns: PLATFORMS.length * OSES.length * 3 },
     );

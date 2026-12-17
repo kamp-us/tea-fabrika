@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+
 import * as Id from "../Id.ts";
 import * as Declarations from "../settings/Declarations.ts";
 import { Archive } from "../telemetry/Archive.ts";
@@ -53,14 +54,20 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
   let [model] = life.init(null, {});
 
   const settle = (msg: BrainLife.Msg) => {
-    const [next, cmds] = applyCell<typeof model, BrainLife.Msg, BrainLife.Command>(life, model, msg);
+    const [next, cmds] = applyCell<typeof model, BrainLife.Msg, BrainLife.Command>(
+      life,
+      model,
+      msg,
+    );
     model = next;
 
     return cmds;
   };
 
   const send = Effect.fnUntraced(function* (msg: BrainLife.Msg) {
-    const next = yield* ids.next(Id.Cmd).pipe(Effect.mapError((cause) => operation("inspect", cause)));
+    const next = yield* ids
+      .next(Id.Cmd)
+      .pipe(Effect.mapError((cause) => operation("inspect", cause)));
 
     return settle({ ...msg, next });
   });
@@ -103,7 +110,10 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
           yield* Effect.annotateCurrentSpan("fab.native.code", answer.failure.reason.code);
         }
 
-        if (answer.failure.reason._tag === "Command" && answer.failure.reason.signal !== undefined) {
+        if (
+          answer.failure.reason._tag === "Command" &&
+          answer.failure.reason.signal !== undefined
+        ) {
           yield* Effect.annotateCurrentSpan("fab.native.signal", answer.failure.reason.signal);
         }
 
@@ -156,7 +166,8 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
         const first = cmds[0];
 
         const deadline =
-          began + timings[action === "up" ? "desktop.brain-start-timeout" : "desktop.brain-stop-timeout"];
+          began +
+          timings[action === "up" ? "desktop.brain-start-timeout" : "desktop.brain-stop-timeout"];
 
         const drive = Effect.gen(function* () {
           let cause: unknown = Redacted.make("lifecycle refused");
@@ -166,14 +177,19 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
 
             if (next === undefined) {
               yield* Effect.sleep(timings["desktop.brain-poll"]);
-              cmds = yield* send(BrainLife.Observed.cases.tick.make({ at: yield* Clock.currentTimeMillis }));
+              cmds = yield* send(
+                BrainLife.Observed.cases.tick.make({ at: yield* Clock.currentTimeMillis }),
+              );
             } else {
               const answer = yield* command(next, action);
               cause = answer.cause ?? cause;
               cmds = answer.cmds;
             }
 
-            yield* Effect.annotateCurrentSpan("fab.confirmation", model._tag === "stopped" ? "removed" : model._tag);
+            yield* Effect.annotateCurrentSpan(
+              "fab.confirmation",
+              model._tag === "stopped" ? "removed" : model._tag,
+            );
           }
 
           if (model._tag === "failed_up" || model._tag === "failed_stop") {
@@ -206,7 +222,9 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
             settle(BrainLife.Observed.cases.tick.make({ at: deadline }));
 
             return Effect.fail(
-              BrainServiceError.make({ reason: Timeout.make({ action, cause: Redacted.make("deadline") }) }),
+              BrainServiceError.make({
+                reason: Timeout.make({ action, cause: Redacted.make("deadline") }),
+              }),
             );
           }),
         );
@@ -283,7 +301,10 @@ const make = Effect.fnUntraced(function* (spec: BrainSpec, settings: Snapshot.Sn
       }),
     );
 
-  return BrainService.of({ up: perform("up").pipe(Effect.as({ url: spec.url })), stop: perform("stop") });
+  return BrainService.of({
+    up: perform("up").pipe(Effect.as({ url: spec.url })),
+    stop: perform("stop"),
+  });
 });
 
 /**

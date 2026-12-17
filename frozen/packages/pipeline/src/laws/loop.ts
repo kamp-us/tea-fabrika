@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import { criterionId, laneId } from "../ids.ts";
 import { intentOf } from "../primitives.ts";
 import type { BuildOutcome } from "../stages/build/outcome.ts";
@@ -20,7 +21,17 @@ import type { ReviewOutcome } from "../stages/review/outcome.ts";
 import type { Reviewed } from "../stages/review/program.ts";
 import type { Judged } from "../stages/review/verdict.ts";
 import type { ShipOutcome } from "../stages/ship/outcome.ts";
-import { broke, type Law, law, type MsgOf, type Step, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  type Step,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The operate loop under every order of messages. It starts a build, a
 // review and a ship as Acts and reads only their typed outcomes, so its world
@@ -137,20 +148,35 @@ export function loopWorld(options: LoopWorldOptions = {}): World<Loop, Msg, Loop
   const reviews = options.reviews ?? 2;
   const opens = options.opens ?? Array.from({ length: MOST_OPEN }, (_, i) => i + 1);
   return {
-    outside: () => [{ type: "start", ticket: "T", number: 1, lane: LANE, settings: SETTINGS }, { type: "resume" }],
+    outside: () => [
+      { type: "start", ticket: "T", number: 1, lane: LANE, settings: SETTINGS },
+      { type: "resume" },
+    ],
     answers: (cmd): readonly Msg[] => {
       switch (cmd.type) {
         case "loop_claim":
           // It takes the ticket, another lane holds it, or the ledger could not be asked.
-          return [claimTicket.ok(cmd, cmd.lane, 0), claimTicket.ok(cmd, OTHER, 0), claimTicket.err(cmd, UNKNOWN, 0)];
+          return [
+            claimTicket.ok(cmd, cmd.lane, 0),
+            claimTicket.ok(cmd, OTHER, 0),
+            claimTicket.err(cmd, UNKNOWN, 0),
+          ];
         case "loop_release":
           return [releaseTicket.ok(cmd, "released", 0), releaseTicket.err(cmd, UNKNOWN, 0)];
         case "loop_build":
           return [
             ...heads.map((head) =>
-              runBuild.ok(cmd, buildEnd({ kind: "done", part: false, pr: PR, head, changed: true }, head), 0),
+              runBuild.ok(
+                cmd,
+                buildEnd({ kind: "done", part: false, pr: PR, head, changed: true }, head),
+                0,
+              ),
             ),
-            runBuild.ok(cmd, buildEnd({ kind: "done", part: false, pr: PR, head: "A", changed: false }, "A"), 0),
+            runBuild.ok(
+              cmd,
+              buildEnd({ kind: "done", part: false, pr: PR, head: "A", changed: false }, "A"),
+              0,
+            ),
             runBuild.ok(cmd, buildEnd({ kind: "stuck", why: "draft_failed" }, null), 0),
             runBuild.err(cmd, UNKNOWN, 0),
           ];
@@ -163,7 +189,11 @@ export function loopWorld(options: LoopWorldOptions = {}): World<Loop, Msg, Loop
             ...heads.flatMap((head) => [
               runReview.ok(cmd, reviewed({ kind: "done", part: false, head }, head, 0), 0),
               ...opens.map((open) =>
-                runReview.ok(cmd, reviewed({ kind: "send", to: "builder", why: "review_failed" }, head, open), 0),
+                runReview.ok(
+                  cmd,
+                  reviewed({ kind: "send", to: "builder", why: "review_failed" }, head, open),
+                  0,
+                ),
               ),
               runReview.ok(cmd, reviewed({ kind: "stuck", why: "unseen" }, head, 1), 0),
             ]),
@@ -225,7 +255,8 @@ function counted(c: Count, step: Step<Loop, Msg, LoopCmd>): Count {
       return { ...c, now: null };
     }
 
-    const open = outcome.why === "checks_red" ? 1 : criteria.filter((x) => x.state === "open").length;
+    const open =
+      outcome.why === "checks_red" ? 1 : criteria.filter((x) => x.state === "open").length;
     return { ...c, now: open };
   }
 
@@ -253,7 +284,10 @@ const asks = (c: Count): boolean => {
   const twoStalls = a !== undefined && b !== undefined && b >= a && now >= b;
   const earlier = before.slice(0, -2);
   const noNewLowest =
-    earlier.length > 0 && a !== undefined && b !== undefined && Math.min(...earlier) <= Math.min(a, b, now);
+    earlier.length > 0 &&
+    a !== undefined &&
+    b !== undefined &&
+    Math.min(...earlier) <= Math.min(a, b, now);
   return twoStalls || noNewLowest;
 };
 
@@ -308,7 +342,9 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
           }
 
           if (now.review.head !== now.built) {
-            return broke(`ship, and the review passed ${now.review.head}, while this round built ${now.built}`);
+            return broke(
+              `ship, and the review passed ${now.review.head}, while this round built ${now.built}`,
+            );
           }
         }
 
@@ -320,7 +356,8 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
       null,
       (last, step) => {
         const { msg, prev } = step;
-        const review = msg.type === "loop_review_ok" && prev.phase === "reviewing" ? msg.value.criteria : last;
+        const review =
+          msg.type === "loop_review_ok" && prev.phase === "reviewing" ? msg.value.criteria : last;
 
         for (const cmd of step.cmds) {
           if (cmd.type !== "loop_build" || cmd.round === 1) {
@@ -332,7 +369,10 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
           const keyOf = (c: Judged) => (c.from === "ticket" ? c.id : `review: ${c.text}`);
 
           for (const item of cmd.open) {
-            if (item.criterion !== null && !open.some((c) => keyOf(c) === item.criterion && c.text === item.text)) {
+            if (
+              item.criterion !== null &&
+              !open.some((c) => keyOf(c) === item.criterion && c.text === item.text)
+            ) {
               return broke(
                 `round ${cmd.round} is told criterion ${item.criterion} is open, and no review left it open`,
               );
@@ -340,12 +380,15 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
           }
 
           const dropped = open.filter(
-            (c) => !cmd.open.some((item) => (item.criterion ?? `review: ${item.text}`) === keyOf(c)),
+            (c) =>
+              !cmd.open.some((item) => (item.criterion ?? `review: ${item.text}`) === keyOf(c)),
           );
 
           // A ship send-back follows a passed review, which left nothing open.
           if (dropped.length > 0 && msg.type === "loop_post_ok") {
-            return broke(`round ${cmd.round} is not told criteria ${dropped.map(keyOf).join(", ")} are open`);
+            return broke(
+              `round ${cmd.round} is not told criteria ${dropped.map(keyOf).join(", ")} are open`,
+            );
           }
         }
 
@@ -364,7 +407,9 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
         }
 
         if (asks(c)) {
-          return broke(`rounds left ${shown(c)} open, the owner is asked, and round ${next} was started`);
+          return broke(
+            `rounds left ${shown(c)} open, the owner is asked, and round ${next} was started`,
+          );
         }
 
         return built(c, next);
@@ -376,41 +421,57 @@ export function loopLaws<S extends Loop>(): readonly Law<S, Msg, LoopCmd>[] {
       (before, step) => {
         const c = counted(before, step);
         const { msg, prev, next } = step;
-        const decides = msg.type === "loop_review_ok" || msg.type === "loop_post_ok" || msg.type === "loop_ship_ok";
+        const decides =
+          msg.type === "loop_review_ok" ||
+          msg.type === "loop_post_ok" ||
+          msg.type === "loop_ship_ok";
         const ends =
-          (next.phase === "releasing" || next.phase === "over") && prev.phase !== "releasing" && prev.phase !== "over";
+          (next.phase === "releasing" || next.phase === "over") &&
+          prev.phase !== "releasing" &&
+          prev.phase !== "over";
 
         if (decides && ends && c.now !== null && !asks(c)) {
-          return broke(`rounds left ${shown(c)} open, the owner is not asked, and the loop ended at round ${c.round}`);
+          return broke(
+            `rounds left ${shown(c)} open, the owner is not asked, and the loop ended at round ${c.round}`,
+          );
         }
 
         const round = newBuild(c, step);
         return round === null ? c : built(c, round);
       },
     ),
-    watched<S, Msg, LoopCmd, boolean>("builds and ships only while it holds its ticket", false, (held, step) => {
-      const { msg, prev } = step;
-      const told =
-        msg.type === "loop_claim_ok" && prev.phase === "claiming" && msg.cmd.intent === prev.asked.intent
-          ? msg.value === prev.lane
-          : held;
-      // Once it asks to let the ticket go, it holds it no more.
-      const now = told && !step.cmds.some((c) => c.type === "loop_release");
+    watched<S, Msg, LoopCmd, boolean>(
+      "builds and ships only while it holds its ticket",
+      false,
+      (held, step) => {
+        const { msg, prev } = step;
+        const told =
+          msg.type === "loop_claim_ok" &&
+          prev.phase === "claiming" &&
+          msg.cmd.intent === prev.asked.intent
+            ? msg.value === prev.lane
+            : held;
+        // Once it asks to let the ticket go, it holds it no more.
+        const now = told && !step.cmds.some((c) => c.type === "loop_release");
 
-      for (const cmd of step.cmds) {
-        if ((cmd.type === "loop_build" || cmd.type === "loop_ship") && !now) {
-          return broke(`${cmd.type} in round ${cmd.round}, and the loop does not hold its ticket`);
+        for (const cmd of step.cmds) {
+          if ((cmd.type === "loop_build" || cmd.type === "loop_ship") && !now) {
+            return broke(
+              `${cmd.type} in round ${cmd.round}, and the loop does not hold its ticket`,
+            );
+          }
         }
-      }
 
-      return now;
-    }),
+        return now;
+      },
+    ),
     watched<S, Msg, LoopCmd, boolean>(
       "a loop that may hold its ticket lets it go before it ends",
       false,
       (owes, step) => {
         const { msg, prev, next } = step;
-        const asked = prev.phase === "claiming" && "cmd" in msg && msg.cmd.intent === prev.asked.intent;
+        const asked =
+          prev.phase === "claiming" && "cmd" in msg && msg.cmd.intent === prev.asked.intent;
         // It owes a release once it may hold the ticket: told it does, or not told at all.
         const now =
           (asked
@@ -598,7 +659,9 @@ export const takesAnyAnswer: Update<Loop, Msg, LoopCmd> = (s, m) =>
 
 /** Any answer to the claim is taken as "it is yours": the loop works a ticket another lane holds. */
 export const takesAnyClaim: Update<Loop, Msg, LoopCmd> = (s, m) =>
-  m.type === "loop_claim_ok" && s.phase === "claiming" ? loopUpdate(s, { ...m, value: s.lane }) : loopUpdate(s, m);
+  m.type === "loop_claim_ok" && s.phase === "claiming"
+    ? loopUpdate(s, { ...m, value: s.lane })
+    : loopUpdate(s, m);
 
 /** The loop ends without letting its ticket go: no other lane can ever take it. */
 export const keepsItsClaim: Update<Loop, Msg, LoopCmd> = (s, m) => {

@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -12,6 +13,7 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Context, Effect, Exit, FileSystem, Layer, Logger, Path, Schedule, Scope } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import type { Down } from "../link.ts";
 import { readToPage } from "../messages.ts";
 import { appWire } from "../wire.ts";
@@ -79,7 +81,10 @@ const twinScope = Effect.runSync(Scope.make());
 beforeAll(async () => {
   // Short, so the host's socket path stays under its 103 bytes.
   root = mkdtempSync(join(tmpdir(), "as-"));
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   writeFileSync(join(root, "key"), await keyFileText(pair, "alice@laptop"), { mode: 0o600 });
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   users.set("alice", { id: 7, keys: [line] });
@@ -134,7 +139,8 @@ const fieldsOf = (line: string): Record<string, string> => {
   return out;
 };
 
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /** The text of a tool call's first answer. */
 const textOf = (result: { content?: unknown }) => {
@@ -165,7 +171,9 @@ const hostAndAgent = (home: string, lines: string[]) =>
       Effect.timeoutOrElse({ duration: "15 seconds", orElse: () => Effect.die("no host") }),
     );
     const got: Down[] = [];
-    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) => got.push(m));
+    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) =>
+      got.push(m),
+    );
     yield* wire.up;
     wire.send({ type: "page" });
     yield* reach(paths.mcp).pipe(
@@ -256,12 +264,16 @@ describe("an agent on a home connected to a ledger server", () => {
     );
     expect(seen.mode).toBe(0o600);
     const names = seen.tools.map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["runs", "job", "tracker_query", "tracker_file", "tracker_comment"]));
+    expect(names).toEqual(
+      expect.arrayContaining(["runs", "job", "tracker_query", "tracker_file", "tracker_comment"]),
+    );
     // The agent's own session is made, so its tile can run lines on it (tracker 185b, PR 3).
     expect(names).toContain("line");
     // The tracker's person-only input is still no tool: no agent answers what was asked of alice.
     expect(names).not.toContain("tracker_answer");
-    expect(seen.tools.find((t) => t.name === "tracker_file")?.annotations?.readOnlyHint).not.toBe(true);
+    expect(seen.tools.find((t) => t.name === "tracker_file")?.annotations?.readOnlyHint).not.toBe(
+      true,
+    );
     expect(seen.filed.isError).not.toBe(true);
     const written = seen.after.slice(seen.before.length);
     const ticket = written.filter((r) => r.data.includes("Filed by claude"));

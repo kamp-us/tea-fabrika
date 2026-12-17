@@ -7,7 +7,17 @@ import fc from "fast-check";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { AGENT, DRAFT, FILED, HEAD, NOW, OWNER, policyFor, TOOK } from "../../../fixtures/ask-desk/cases.ts";
+
+import {
+  AGENT,
+  DRAFT,
+  FILED,
+  HEAD,
+  NOW,
+  OWNER,
+  policyFor,
+  TOOK,
+} from "../../../fixtures/ask-desk/cases.ts";
 import { property } from "../../../fixtures/ask-desk/property.ts";
 import { pageOf, type Shown } from "./view.ts";
 import { TicketWindow } from "./window.tsx";
@@ -17,7 +27,8 @@ import { TicketWindow } from "./window.tsx";
 // Drawn on Node with no browser, as window.from.test.ts draws the window. How each thing looks
 // is the shots' job; these read the markup only.
 
-const sealed = (draft: unknown = DRAFT) => Effect.runPromise(sealAsk(draft, policyFor(DRAFT.ask, false, blindDraw)));
+const sealed = (draft: unknown = DRAFT) =>
+  Effect.runPromise(sealAsk(draft, policyFor(DRAFT.ask, false, blindDraw)));
 
 /** The actions a window gives the ask view: keys as the default table has them, nothing sent. */
 const ACTIONS: AskActions = {
@@ -31,7 +42,11 @@ const ACTIONS: AskActions = {
 
 const view = (ask: Asked) =>
   renderToStaticMarkup(
-    createElement(AskActions.Provider, { value: ACTIONS }, createElement(AskView, { ticket: 117, ask })),
+    createElement(
+      AskActions.Provider,
+      { value: ACTIONS },
+      createElement(AskView, { ticket: 117, ask }),
+    ),
   );
 
 /** Markup with its tags taken out and its spaces made one. */
@@ -122,30 +137,43 @@ describe("ask desk review 9 and shot S5: evidence is drawn as text", () => {
     ["change", CHANGE],
     ["other", { _tag: "other", text: "The build stopped and needs your call." }],
   ])("%s evidence", (_, evidence) => {
-    property("reads as words, with no JSON and no tag", { id: Asked.fields.ask }, async ({ id }) => {
-      const markup = view(await sealed({ ...DRAFT, ask: id, evidence }));
-      const drawn = textOf(firstOf(markup, /<div class="ask-evidence"/));
-      expect(drawn).not.toMatch(/_tag/);
-      expect(drawn).not.toMatch(/[{}]|"\w+":/);
-      expect(markup).not.toMatch(/<pre\b[^>]*>\s*\{/);
-    });
+    property(
+      "reads as words, with no JSON and no tag",
+      { id: Asked.fields.ask },
+      async ({ id }) => {
+        const markup = view(await sealed({ ...DRAFT, ask: id, evidence }));
+        const drawn = textOf(firstOf(markup, /<div class="ask-evidence"/));
+        expect(drawn).not.toMatch(/_tag/);
+        expect(drawn).not.toMatch(/[{}]|"\w+":/);
+        expect(markup).not.toMatch(/<pre\b[^>]*>\s*\{/);
+      },
+    );
   });
-  property("plan evidence names the summary, each question and its lean", { id: Asked.fields.ask }, async ({ id }) => {
-    const drawn = textOf(firstOf(view(await sealed({ ...DRAFT, ask: id })), /<div class="ask-evidence"/));
-    const { plan } = DRAFT.evidence;
-    expect(drawn).toContain(plan.summary);
+  property(
+    "plan evidence names the summary, each question and its lean",
+    { id: Asked.fields.ask },
+    async ({ id }) => {
+      const drawn = textOf(
+        firstOf(view(await sealed({ ...DRAFT, ask: id })), /<div class="ask-evidence"/),
+      );
+      const { plan } = DRAFT.evidence;
+      expect(drawn).toContain(plan.summary);
 
-    for (const q of plan.questions as readonly { ask: string; lean: string }[]) {
-      expect(drawn).toContain(q.ask);
-      expect(drawn).toContain(q.lean);
-    }
-  });
+      for (const q of plan.questions as readonly { ask: string; lean: string }[]) {
+        expect(drawn).toContain(q.ask);
+        expect(drawn).toContain(q.lean);
+      }
+    },
+  );
   property(
     "change evidence names the checks, the rule files and the words beside the change",
     { id: Asked.fields.ask },
     async ({ id }) => {
       const drawn = textOf(
-        firstOf(view(await sealed({ ...DRAFT, ask: id, evidence: CHANGE })), /<div class="ask-evidence"/),
+        firstOf(
+          view(await sealed({ ...DRAFT, ask: id, evidence: CHANGE })),
+          /<div class="ask-evidence"/,
+        ),
       );
       expect(drawn).toContain("ci");
       expect(drawn).toContain("rules/slug.md");
@@ -190,14 +218,17 @@ const anyAsk = fc
       ask,
       picks,
       rec:
-        rec === "none" ? { _tag: "none", why: "No recommendation was recorded" } : { ...DRAFT.rec, pick: chosen, sure },
+        rec === "none"
+          ? { _tag: "none", why: "No recommendation was recorded" }
+          : { ...DRAFT.rec, pick: chosen, sure },
       // A blind ask is a step's: an approve ask is never drawn blind (review 2, medium 2).
       ...(rec === "blind" ? { for: "step" } : {}),
     };
     return { rec, draft, policy: policyFor(ask, rec === "blind", blindDraw) };
   });
 
-const sealedAny = (a: { draft: unknown; policy: { seed: number } }) => Effect.runPromise(sealAsk(a.draft, a.policy));
+const sealedAny = (a: { draft: unknown; policy: { seed: number } }) =>
+  Effect.runPromise(sealAsk(a.draft, a.policy));
 
 async function onAnyAsk(check: (ask: Asked) => void) {
   await fc.assert(
@@ -209,7 +240,8 @@ async function onAnyAsk(check: (ask: Asked) => void) {
 /** How many times the words say Recommended. */
 const recommendedIn = (text: string) => text.match(/\brecommended\b/gi)?.length ?? 0;
 /** Design E's fix 3 on the drawn words: once for a shown rec, never for a blind or no-rec ask. */
-const recommendedOnce = (rec: string, text: string) => recommendedIn(text) === (rec === "shown" ? 1 : 0);
+const recommendedOnce = (rec: string, text: string) =>
+  recommendedIn(text) === (rec === "shown" ? 1 : 0);
 const MARKS_GROUP = /<div[^>]*role="group"[^>]*aria-label="Did this need you\?"/g;
 const REC_LINE = /<[a-z0-9]+\b[^>]*class="(?:[^"]* )?ask-rec(?: [^"]*)?"/;
 
@@ -232,7 +264,11 @@ const marksOnTheLine = (markup: string) => {
 
   const group = elementAt(line, at);
   const after = line.slice(at + group.length);
-  return /needed me/i.test(textOf(group)) && /agent could work it out/i.test(textOf(group)) && textOf(after) === "";
+  return (
+    /needed me/i.test(textOf(group)) &&
+    /agent could work it out/i.test(textOf(group)) &&
+    textOf(after) === ""
+  );
 };
 
 describe("ask desk design E: the bar before anything is pressed", () => {

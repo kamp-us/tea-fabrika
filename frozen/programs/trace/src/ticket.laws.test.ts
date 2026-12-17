@@ -2,6 +2,7 @@ import type { Writer } from "@kampus/fabrika-old";
 import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Lane, type LaneRow, lanesOf, type Price, stopsOf, summaryOf } from "./ticket.ts";
 import { STOPS, type Story, stories, type TrueLane } from "./timelines.ts";
 
@@ -38,7 +39,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
       fc.property(stories, (story) => {
         const lanes = live(story);
         const runs = lanes.flatMap((l) => stepsIn(l).map((r) => r.run));
-        const started = story.timeline.flatMap((e) => (e.fact.type === "started" ? [e.fact.run] : []));
+        const started = story.timeline.flatMap((e) =>
+          e.fact.type === "started" ? [e.fact.run] : [],
+        );
         expect(runs.toSorted()).toEqual(started.toSorted());
         expect(new Set(runs).size).toBe(runs.length);
         // And in the lane of its own trace.
@@ -58,7 +61,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
           const rows = lanes[i] === undefined ? [] : stepsIn(lanes[i]);
           truth.steps.forEach((step, j) => {
             const row = rows[j];
-            const ended = story.timeline.find((e) => e.fact.type === "ended" && e.fact.run === step.run)?.fact;
+            const ended = story.timeline.find(
+              (e) => e.fact.type === "ended" && e.fact.run === step.run,
+            )?.fact;
             expect(row).toMatchObject({
               kind: "step",
               run: step.run,
@@ -122,7 +127,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
 
         for (const add of adds) {
           // Days before the first fact, or anywhere up to now.
-          const at = Math.floor(first - 3 * 86_400_000 + add.where * (story.now - first + 3 * 86_400_000));
+          const at = Math.floor(
+            first - 3 * 86_400_000 + add.where * (story.now - first + 3 * 86_400_000),
+          );
           timeline = noted(timeline, at, add.kind);
         }
 
@@ -155,7 +162,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
   it("L4: a wait row is open iff no answered names its ask, and says the pick and who picked", () => {
     fc.assert(
       fc.property(stories, (story) => {
-        const rows = new Map(live(story).flatMap((l) => waitsIn(l).map((r): [string, LaneRow] => [r.ask, r])));
+        const rows = new Map(
+          live(story).flatMap((l) => waitsIn(l).map((r): [string, LaneRow] => [r.ask, r])),
+        );
 
         for (const ask of story.lanes.flatMap((l) => l.asks)) {
           expect(rows.get(ask.ask)).toEqual({
@@ -181,7 +190,10 @@ describe("the ticket's lanes (L1 to L6)", () => {
           const stops = story.timeline.flatMap((e) => [e.at - 1, e.at]);
           return fc.tuple(
             fc.constant(story),
-            fc.oneof(fc.constantFrom(...stops, story.now), fc.integer({ min: first - 1, max: story.now })),
+            fc.oneof(
+              fc.constantFrom(...stops, story.now),
+              fc.integer({ min: first - 1, max: story.now }),
+            ),
           );
         }),
         ([story, t]) => {
@@ -201,7 +213,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
   it("L6: a step's price: usd from listUsd or claude's billed, unknown with a model and neither, none for code", () => {
     fc.assert(
       fc.property(stories, (story) => {
-        const rows = new Map(live(story).flatMap((l) => stepsIn(l).map((r): [string, Price] => [r.run, r.price])));
+        const rows = new Map(
+          live(story).flatMap((l) => stepsIn(l).map((r): [string, Price] => [r.run, r.price])),
+        );
         // A step not ended with a model has no price yet: the next law says what it is not.
         const priced = story.lanes.flatMap((l) => l.steps).filter((s) => s.price !== null);
 
@@ -217,7 +231,9 @@ describe("the ticket's lanes (L1 to L6)", () => {
     let seen = 0;
     fc.assert(
       fc.property(stories, (story) => {
-        const rows = new Map(live(story).flatMap((l) => stepsIn(l).map((r): [string, Price] => [r.run, r.price])));
+        const rows = new Map(
+          live(story).flatMap((l) => stepsIn(l).map((r): [string, Price] => [r.run, r.price])),
+        );
         const running = story.lanes.flatMap((l) => l.steps).filter((s) => s.price === null);
         seen += running.length;
 
@@ -276,7 +292,9 @@ describe("the replay's stops", () => {
   it("are each started, ended, asked, answered and restarted, in order, and no other fact", () => {
     fc.assert(
       fc.property(stories, (story) => {
-        expect(stopsOf(story.timeline)).toEqual(story.timeline.filter((e) => STOPS.has(e.fact.type)).map((e) => e.at));
+        expect(stopsOf(story.timeline)).toEqual(
+          story.timeline.filter((e) => STOPS.has(e.fact.type)).map((e) => e.at),
+        );
       }),
       OPTS,
     );
@@ -293,8 +311,10 @@ const noted = (timeline: readonly Entry[], at: number, kind: "filed" | "commente
   const place = timeline.findIndex((e) => e.at > at);
   const before = place === -1 ? timeline : timeline.slice(0, place);
   const after = place === -1 ? [] : timeline.slice(place);
-  return [...before, { pos: 0, ticket: timeline[0]?.ticket ?? 1, by, at, fact }, ...after].map((e, i) => ({
-    ...e,
-    pos: i + 1,
-  }));
+  return [...before, { pos: 0, ticket: timeline[0]?.ticket ?? 1, by, at, fact }, ...after].map(
+    (e, i) => ({
+      ...e,
+      pos: i + 1,
+    }),
+  );
 };

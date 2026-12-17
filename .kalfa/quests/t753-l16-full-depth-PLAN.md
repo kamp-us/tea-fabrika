@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0122; body dd11e6a067bb
 Plancheck-Version: 3
+
 # T753 L16 fits its 60 s bound at full depth, next/
 
 ```text
@@ -62,12 +63,12 @@ Two costs dominate:
 
 The throwaway hacks measured:
 
-| Hack | L16 alone |
-|---|---|
-| Base | 36.2 s |
-| Lifecycle answered with no RPC | 32.2 s |
-| Span persistence off | 22.1 s |
-| Both | 20.9 s |
+| Hack                           | L16 alone |
+| ------------------------------ | --------- |
+| Base                           | 36.2 s    |
+| Lifecycle answered with no RPC | 32.2 s    |
+| Span persistence off           | 22.1 s    |
+| Both                           | 20.9 s    |
 
 The coordinator session approved option C. Option C builds decided note 0122. Its part A follows
 0122's "flushed before each call ends", and its part B builds no new design. Per 0036, the fix
@@ -238,10 +239,12 @@ const self = Symbol(options.object);
 const tracer = Tracer.make({
   span: (init) => {
     const open = Fiber.getCurrent()?.getRef(Batch) ?? null;
-    return new SinkSpan(init, (span, time, exit) =>
-      open !== null && open.sink === self && !open.closed
-        ? void open.spans.push({ span, time, exit }) // committed by the batch, or by an earlier flush
-        : commitOne(span, time, exit), // today's per-span path, unchanged
+    return new SinkSpan(
+      init,
+      (span, time, exit) =>
+        open !== null && open.sink === self && !open.closed
+          ? void open.spans.push({ span, time, exit }) // committed by the batch, or by an earlier flush
+          : commitOne(span, time, exit), // today's per-span path, unchanged
     );
   },
 });
@@ -251,7 +254,12 @@ const batch = <A, E, R>(work: Effect.Effect<A, E, R>) =>
     const open: Open = { sink: self, spans: [], closed: false };
     return work.pipe(
       Effect.provideService(Batch, open),
-      Effect.ensuring(Effect.sync(() => { open.closed = true; commitOpen(open); })),
+      Effect.ensuring(
+        Effect.sync(() => {
+          open.closed = true;
+          commitOpen(open);
+        }),
+      ),
     );
   });
 
@@ -262,12 +270,15 @@ const batch = <A, E, R>(work: Effect.Effect<A, E, R>) =>
 
 ```ts
 // cloudflare/runtime.ts
-const batched = <A, E, R>(effect: Effect.Effect<A, E, R>) => SpanSink.use((sink) => sink.batch(effect));
+const batched = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  SpanSink.use((sink) => sink.batch(effect));
 const wrapped = <A, E>(effect: Effect.Effect<A, E>) =>
   complete(batched(effect)).pipe(projectStorage, Effect.provideContext(services)); // project side
 const attributed = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   Effect.suspend(() =>
-    sink.batch(work).pipe(Effect.annotateSpans({ "fab.process": active }), Effect.provideContext(services)),
+    sink
+      .batch(work)
+      .pipe(Effect.annotateSpans({ "fab.process": active }), Effect.provideContext(services)),
   ); // process side
 ```
 
@@ -277,17 +288,38 @@ type Seen = { readonly status: Status } | null; // Status: manager.status's answ
 let seen: Seen = null;
 let inStep = false;
 const read = Effect.suspend(() =>
-  !inStep ? manager.status(process.name)
-    : seen !== null ? Effect.succeed(seen.status)
-    : Effect.tap(manager.status(process.name), (status) => Effect.sync(() => { seen = { status }; })),
+  !inStep
+    ? manager.status(process.name)
+    : seen !== null
+      ? Effect.succeed(seen.status)
+      : Effect.tap(manager.status(process.name), (status) =>
+          Effect.sync(() => {
+            seen = { status };
+          }),
+        ),
 );
-const ended = Effect.map(read, ({ state }) =>
-  state._tag === "ended" && state.process === process.id && state.reason._tag === "normal");
+const ended = Effect.map(
+  read,
+  ({ state }) =>
+    state._tag === "ended" && state.process === process.id && state.reason._tag === "normal",
+);
 const live = Effect.map(read, ({ state }) => state._tag === "live" && state.process === process.id);
 /** A permit-held section: the snapshot lives exactly as long as it does. */
 const serial = <A, E, R>(work: Effect.Effect<A, E, R>) =>
-  permit.withPermit(Effect.suspend(() => { inStep = true; seen = null; return work; }).pipe(
-    Effect.ensuring(Effect.sync(() => { inStep = false; seen = null; }))));
+  permit.withPermit(
+    Effect.suspend(() => {
+      inStep = true;
+      seen = null;
+      return work;
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          inStep = false;
+          seen = null;
+        }),
+      ),
+    ),
+  );
 // manager wrapper: status reads `learn` (seen = { status } when inStep); every write drops `seen`.
 ```
 
@@ -320,18 +352,18 @@ as a gen_server reads `whereis` once per message (`runtime/Runner.ts`)". It stay
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| A1: spans that end inside a batch are not in `unsent` or `measurements` until the batch ends. At its end, on success, failure or interruption, all of them are, in one transaction, with one measurements row each. Spans that end outside a batch still land before `end` returns. Runs: 100 runs full, 10 runs fast. | test | fc.array: span trees (name, depth 1 to 4, exit success, failure or interrupt), each inside or outside a batch | Commit per span inside the batch: red on "none before the end". Drop `ensuring` on failure: red on the failure case. |
-| A2: a `flush` inside a batch ships every span the batch ended before the flush. Spans that end after it land at the batch's end and ship at the next flush. Runs: 100 runs full, 10 runs fast. | test | fc.array: interleavings of span ends and one flush inside a batch | Flush skips the open batch: the shipped count is short, red. |
-| A3: a batched span keeps every wrapping tracer's attributes. Under `recordingLayer` that means `fab.settings` and `fab.build`; in the sink test, a generic wrapper's tag. Runs: 100 runs full, 10 runs fast. | test | fc.array: span names and wrapper tags | Today's tracer-swapping `batch`: tags missing, red. This law starts red. |
-| A4: a batch belongs to its sink, and a span that ends after its batch closed commits at once. Two sinks in one fiber, and a forked fiber that outlives the batch. Runs: 100 runs full, 10 runs fast. | test | fc.array: which sink makes each span, and whether it ends before or after the batch closes | Ignore the batch's sink: the span lands in the wrong database, red. Drop the `closed` check: the late span never lands, red. |
-| A5: a batch commit that meets a full disk holds the whole batch and tries it again at the next commit. The next `flush` fails `storage` before sending anything. No span is dropped. Runs: 100 runs full, 10 runs fast. | test | fc.array: batches, with a `PRAGMA max_page_count` cut at a generated point | Drop the held batch on failure: rows are lost, red. |
-| A6: every Process call (`msg`, `open`, `due`, `alarm`, `init`, `restart`, `mailed`) and every wrapped Project call commits its spans in at most one sink transaction before it answers. Its spans are shipped by its own flush, as before, and carry `fab.settings` and `fab.build`. Runs: 40 runs full, 5 runs fast. | test | fc.array: fc.constantFrom move kinds, 4 to 12 calls | Remove the batch from `attributed`: many commits, red. Remove it from `wrapped`: red. Batch outside the runner's flush with no flush commit: not shipped, red. |
-| B1: within a run of generated runner calls, each serial step makes at most one lifecycle read beyond the `status` reads it makes for `at`. Runs: 100 runs full, 10 runs fast. | test | fc.array: fc.constantFrom msg, due, open, exit Cmd, crash, restart, start_child, stop_child | Restore the per-check reads: the count is above one, red. |
-| B2: at every `ended` and `isLive` check inside a step, the snapshot's answer equals a fresh read of the ProcessManager. That includes after the program's built-in exit (even when it overlaps another call's step), after crash recovery, a successor and a parent's `stop_child` between steps. Runs: 100 runs full, 10 runs fast. | test | fc.array: the B1 moves plus outside `shutdown` writes placed between steps | Make the exit not drop the snapshot: red after an exit. Keep the snapshot past a step's end: red after an outside shutdown. Derive `live` without the process id: red after a successor. |
-| B3: a process's `exited {reason: normal}` fact is written only by its own runner's built-in exit, over every product path that can end it: `stop_child`, a person's restart, crash recovery, `down` and dead letters. The Project's public `exit` RPC is excluded and named (finding below). Runs: 100 runs full, 10 runs fast. | test | fc.array: the B1 moves, with children and restarts | Make `ChildrenLedger` stop write `normal`: red. Make a manual restart's `writing_exit` write `normal`: red. |
-| L16 itself: unchanged and green at full depth in the time this plan asks, with its 100 runs and its 60 s bound. | test | pinned: the existing L16 law and seed, byte for byte | none. Its time, not a plant, is the proof here. |
+| Law                                                                                                                                                                                                                                                                                                                                  | Kind | Generator                                                                                                     | Plant                                                                                                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1: spans that end inside a batch are not in `unsent` or `measurements` until the batch ends. At its end, on success, failure or interruption, all of them are, in one transaction, with one measurements row each. Spans that end outside a batch still land before `end` returns. Runs: 100 runs full, 10 runs fast.               | test | fc.array: span trees (name, depth 1 to 4, exit success, failure or interrupt), each inside or outside a batch | Commit per span inside the batch: red on "none before the end". Drop `ensuring` on failure: red on the failure case.                                                                     |
+| A2: a `flush` inside a batch ships every span the batch ended before the flush. Spans that end after it land at the batch's end and ship at the next flush. Runs: 100 runs full, 10 runs fast.                                                                                                                                       | test | fc.array: interleavings of span ends and one flush inside a batch                                             | Flush skips the open batch: the shipped count is short, red.                                                                                                                             |
+| A3: a batched span keeps every wrapping tracer's attributes. Under `recordingLayer` that means `fab.settings` and `fab.build`; in the sink test, a generic wrapper's tag. Runs: 100 runs full, 10 runs fast.                                                                                                                         | test | fc.array: span names and wrapper tags                                                                         | Today's tracer-swapping `batch`: tags missing, red. This law starts red.                                                                                                                 |
+| A4: a batch belongs to its sink, and a span that ends after its batch closed commits at once. Two sinks in one fiber, and a forked fiber that outlives the batch. Runs: 100 runs full, 10 runs fast.                                                                                                                                 | test | fc.array: which sink makes each span, and whether it ends before or after the batch closes                    | Ignore the batch's sink: the span lands in the wrong database, red. Drop the `closed` check: the late span never lands, red.                                                             |
+| A5: a batch commit that meets a full disk holds the whole batch and tries it again at the next commit. The next `flush` fails `storage` before sending anything. No span is dropped. Runs: 100 runs full, 10 runs fast.                                                                                                              | test | fc.array: batches, with a `PRAGMA max_page_count` cut at a generated point                                    | Drop the held batch on failure: rows are lost, red.                                                                                                                                      |
+| A6: every Process call (`msg`, `open`, `due`, `alarm`, `init`, `restart`, `mailed`) and every wrapped Project call commits its spans in at most one sink transaction before it answers. Its spans are shipped by its own flush, as before, and carry `fab.settings` and `fab.build`. Runs: 40 runs full, 5 runs fast.                | test | fc.array: fc.constantFrom move kinds, 4 to 12 calls                                                           | Remove the batch from `attributed`: many commits, red. Remove it from `wrapped`: red. Batch outside the runner's flush with no flush commit: not shipped, red.                           |
+| B1: within a run of generated runner calls, each serial step makes at most one lifecycle read beyond the `status` reads it makes for `at`. Runs: 100 runs full, 10 runs fast.                                                                                                                                                        | test | fc.array: fc.constantFrom msg, due, open, exit Cmd, crash, restart, start_child, stop_child                   | Restore the per-check reads: the count is above one, red.                                                                                                                                |
+| B2: at every `ended` and `isLive` check inside a step, the snapshot's answer equals a fresh read of the ProcessManager. That includes after the program's built-in exit (even when it overlaps another call's step), after crash recovery, a successor and a parent's `stop_child` between steps. Runs: 100 runs full, 10 runs fast. | test | fc.array: the B1 moves plus outside `shutdown` writes placed between steps                                    | Make the exit not drop the snapshot: red after an exit. Keep the snapshot past a step's end: red after an outside shutdown. Derive `live` without the process id: red after a successor. |
+| B3: a process's `exited {reason: normal}` fact is written only by its own runner's built-in exit, over every product path that can end it: `stop_child`, a person's restart, crash recovery, `down` and dead letters. The Project's public `exit` RPC is excluded and named (finding below). Runs: 100 runs full, 10 runs fast.      | test | fc.array: the B1 moves, with children and restarts                                                            | Make `ChildrenLedger` stop write `normal`: red. Make a manual restart's `writing_exit` write `normal`: red.                                                                              |
+| L16 itself: unchanged and green at full depth in the time this plan asks, with its 100 runs and its 60 s bound.                                                                                                                                                                                                                      | test | pinned: the existing L16 law and seed, byte for byte                                                          | none. Its time, not a plant, is the proof here.                                                                                                                                          |
 
 The laws for A go in `next/packages/libfabrika/src/telemetry/SinkBatch.test.ts` (A1 to A5, on
 `:memory:` SQLite) and `next/packages/libfabrika/src/cloudflare/call-spans.laws.test.ts` (A6, on
@@ -346,35 +378,35 @@ table, because they are exam files this plan names, and none of them changes.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| `next/packages/libfabrika/src/telemetry/SinkBatch.test.ts` | A1 to A5 (new) | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/call-spans.laws.test.ts` | A6 (new) | tests | tests |
-| `next/packages/libfabrika/src/runtime/RunnerLifecycleTest.ts` | B1 to B3 suite (new) | tests | tests |
-| `next/packages/libfabrika/src/node/RunnerLifecycle.test.ts` | runs the B suite on in-memory SQLite (new) | tests | tests |
-| `next/packages/libfabrika/src/telemetry/Sink.integration.test.ts` | no change: p98 and p99 stay green | tests | tests |
-| `next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts` | no change: U3 stays green | tests | tests |
-| `next/packages/libfabrika/src/node/QuotaRefusal.test.ts` | no change: Q9 stays green | tests | tests |
-| `next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts` | no change: L16 and the whole file, refusal laws included, stay green; L16 is timed | tests | tests |
-| `next/apps/fabrika/src/door-spans.test.ts` | no change: stays green | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/connection.test.ts` | no change: stays green | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/entry-flows.laws.test.ts` | no change: stays green; runs beside L16 as load | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/readers.laws.test.ts` | no change: runs beside L16 as load | tests | tests |
-| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts` | no change: runs beside L16 as load | tests | tests |
-| `next/packages/libfabrika/src/node/StartChildExit.integration.test.ts` | no change: the built-in exit stays green | tests | tests |
-| `next/packages/libfabrika/src/node/Children.integration.test.ts` | no change: stop_child stays green | tests | tests |
-| `next/packages/libfabrika/src/node/ProgramMailRuntime.integration.test.ts` | no change: stays green | tests | tests |
-| `next/packages/libfabrika/src/runtime/Runner.integration.test.ts` | no change: stays green | tests | tests |
-| `next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts` | no change: stays green | tests | tests |
-| `next/apps/fabrika/src/worker-usage.integration.test.ts` | no change: stays green, remote proof | tests | tests |
-| `next/packages/libfabrika/src/telemetry/Sink.ts` | batch collects through the open-batch reference, keeps the tracer chain; flush commits the open batch first; doc lines 3 and 337 say "before the call ends" for batched spans | build | 60 |
-| `next/packages/libfabrika/src/cloudflare/runtime.ts` | `batched`; `wrapped` and `attributed` batch; `publish` batched | build | 15 |
-| `next/packages/libfabrika/src/runtime/Runner.ts` | `serial`, the per-step read, the `manager` wrapper, the amended comment | build | 70 |
-| `direction/follows/otp.md` | row 17's wording | build | docs |
-| `.glossary/TERMS.md` | the `SpanSink` row: a batched span lands before its call ends | build | docs |
-| `docs/plan/tier-1.md` | one dated "Changed" sentence on P37's row | build | docs |
-| `field/findings/2026-11-18-t753-l16-times-out-at-full-depth.json` | the owed `flaky_test` row, from `## Findings` | lead | docs |
-| `field/findings/2026-11-18-project-exit-rpc-accepts-normal-unused.json` | the second row, from `## Findings` | lead | docs |
+| File                                                                         | Change                                                                                                                                                                        | Owner | Product lines expected |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| `next/packages/libfabrika/src/telemetry/SinkBatch.test.ts`                   | A1 to A5 (new)                                                                                                                                                                | tests | tests                  |
+| `next/packages/libfabrika/src/cloudflare/call-spans.laws.test.ts`            | A6 (new)                                                                                                                                                                      | tests | tests                  |
+| `next/packages/libfabrika/src/runtime/RunnerLifecycleTest.ts`                | B1 to B3 suite (new)                                                                                                                                                          | tests | tests                  |
+| `next/packages/libfabrika/src/node/RunnerLifecycle.test.ts`                  | runs the B suite on in-memory SQLite (new)                                                                                                                                    | tests | tests                  |
+| `next/packages/libfabrika/src/telemetry/Sink.integration.test.ts`            | no change: p98 and p99 stay green                                                                                                                                             | tests | tests                  |
+| `next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts`         | no change: U3 stays green                                                                                                                                                     | tests | tests                  |
+| `next/packages/libfabrika/src/node/QuotaRefusal.test.ts`                     | no change: Q9 stays green                                                                                                                                                     | tests | tests                  |
+| `next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts`            | no change: L16 and the whole file, refusal laws included, stay green; L16 is timed                                                                                            | tests | tests                  |
+| `next/apps/fabrika/src/door-spans.test.ts`                                   | no change: stays green                                                                                                                                                        | tests | tests                  |
+| `next/packages/libfabrika/src/cloudflare/connection.test.ts`                 | no change: stays green                                                                                                                                                        | tests | tests                  |
+| `next/packages/libfabrika/src/cloudflare/entry-flows.laws.test.ts`           | no change: stays green; runs beside L16 as load                                                                                                                               | tests | tests                  |
+| `next/packages/libfabrika/src/cloudflare/readers.laws.test.ts`               | no change: runs beside L16 as load                                                                                                                                            | tests | tests                  |
+| `next/packages/libfabrika/src/cloudflare/reload.laws.test.ts`                | no change: runs beside L16 as load                                                                                                                                            | tests | tests                  |
+| `next/packages/libfabrika/src/node/StartChildExit.integration.test.ts`       | no change: the built-in exit stays green                                                                                                                                      | tests | tests                  |
+| `next/packages/libfabrika/src/node/Children.integration.test.ts`             | no change: stop_child stays green                                                                                                                                             | tests | tests                  |
+| `next/packages/libfabrika/src/node/ProgramMailRuntime.integration.test.ts`   | no change: stays green                                                                                                                                                        | tests | tests                  |
+| `next/packages/libfabrika/src/runtime/Runner.integration.test.ts`            | no change: stays green                                                                                                                                                        | tests | tests                  |
+| `next/packages/libfabrika/src/runtime/RunnerSupervision.integration.test.ts` | no change: stays green                                                                                                                                                        | tests | tests                  |
+| `next/apps/fabrika/src/worker-usage.integration.test.ts`                     | no change: stays green, remote proof                                                                                                                                          | tests | tests                  |
+| `next/packages/libfabrika/src/telemetry/Sink.ts`                             | batch collects through the open-batch reference, keeps the tracer chain; flush commits the open batch first; doc lines 3 and 337 say "before the call ends" for batched spans | build | 60                     |
+| `next/packages/libfabrika/src/cloudflare/runtime.ts`                         | `batched`; `wrapped` and `attributed` batch; `publish` batched                                                                                                                | build | 15                     |
+| `next/packages/libfabrika/src/runtime/Runner.ts`                             | `serial`, the per-step read, the `manager` wrapper, the amended comment                                                                                                       | build | 70                     |
+| `direction/follows/otp.md`                                                   | row 17's wording                                                                                                                                                              | build | docs                   |
+| `.glossary/TERMS.md`                                                         | the `SpanSink` row: a batched span lands before its call ends                                                                                                                 | build | docs                   |
+| `docs/plan/tier-1.md`                                                        | one dated "Changed" sentence on P37's row                                                                                                                                     | build | docs                   |
+| `field/findings/2026-11-18-t753-l16-times-out-at-full-depth.json`            | the owed `flaky_test` row, from `## Findings`                                                                                                                                 | lead  | docs                   |
+| `field/findings/2026-11-18-project-exit-rpc-accepts-normal-unused.json`      | the second row, from `## Findings`                                                                                                                                            | lead  | docs                   |
 
 The layer rules need no new import: `cloudflare/` already imports `telemetry/`, and `runtime/`
 does not import telemetry. If `pnpm lint:layers` asks for a root entry for a new test file, the
@@ -468,14 +500,14 @@ calls on what came back. None is a new design call, and none loosens a law.
 
 **Measured.** L16 at full depth, the 4-core cloud box, Node 26.13.0, one worker, five runs each:
 
-| Cell | Runs (s) | Median |
-|---|---|---|
-| Before, alone (main's L16 code, head d54d299ba) | 37.2, 38.4, 39.5, 37.3, 38.3 | 38.3 |
-| Before, alone (a6761bce) | 38.3, 37.9, 37.9, 38.1, 38.5 | 38.1 |
-| Before, loaded (a6761bce) | 39.7, 40.7, 39.3, 38.0, 38.3 | 39.3 |
-| After A only, alone (the build) | 37.3, 36.0, 34.0, 34.7 | 35.4 |
-| After A and B, alone (9c6598413) | 28.2, 29.6, 29.2, 28.2, 28.8 | 28.8 |
-| After A and B, loaded (9c6598413) | 30.6, 28.7, 28.4, 30.1, 30.8 | 30.1 |
+| Cell                                            | Runs (s)                     | Median |
+| ----------------------------------------------- | ---------------------------- | ------ |
+| Before, alone (main's L16 code, head d54d299ba) | 37.2, 38.4, 39.5, 37.3, 38.3 | 38.3   |
+| Before, alone (a6761bce)                        | 38.3, 37.9, 37.9, 38.1, 38.5 | 38.1   |
+| Before, loaded (a6761bce)                       | 39.7, 40.7, 39.3, 38.0, 38.3 | 39.3   |
+| After A only, alone (the build)                 | 37.3, 36.0, 34.0, 34.7       | 35.4   |
+| After A and B, alone (9c6598413)                | 28.2, 29.6, 29.2, 28.2, 28.8 | 28.8   |
+| After A and B, loaded (9c6598413)               | 30.6, 28.7, 28.4, 30.1, 30.8 | 30.1   |
 
 "Loaded" is the law started beside a second vitest process running `entry-flows.laws.test.ts`,
 `readers.laws.test.ts` and `reload.laws.test.ts` at full depth with two workers, three workers in all,

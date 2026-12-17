@@ -8,6 +8,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Result from "effect/Result";
+
 import { Model, StartProgram } from "./Model.ts";
 import * as Rebac from "./Rebac.ts";
 import type { Tuples } from "./Relation.ts";
@@ -19,7 +20,11 @@ type Passed<R> = R extends Result.Result<infer A, unknown> ? A : never;
 type Refused<R> = R extends Result.Result<unknown, infer E> ? E : never;
 
 /** A second right on the same permission and object type: only its id tells it apart. */
-class Other extends Rebac.Permission<Other>()("t953/Other", { model: Model, on: "fabrika", permission: "start" }) {}
+class Other extends Rebac.Permission<Other>()("t953/Other", {
+  model: Model,
+  on: "fabrika",
+  permission: "start",
+}) {}
 
 type StartProof = Passed<ReturnType<typeof StartProgram.within>>;
 
@@ -58,11 +63,19 @@ const undeclared = () => {
       relations: { owner: ["robot"] },
     });
 
-  // @ts-expect-error the fabrika type declares no permission "view".
-  class View extends Rebac.Permission<View>()("t/View", { model: Model, on: "fabrika", permission: "view" }) {}
+  class View extends Rebac.Permission<View>()("t/View", {
+    model: Model,
+    on: "fabrika",
+    // @ts-expect-error the fabrika type declares no permission "view".
+    permission: "view",
+  }) {}
 
-  // @ts-expect-error the model declares no object type "window" to put a right on.
-  class Drive extends Rebac.Permission<Drive>()("t/Drive", { model: Model, on: "window", permission: "start" }) {}
+  class Drive extends Rebac.Permission<Drive>()("t/Drive", {
+    model: Model,
+    // @ts-expect-error the model declares no object type "window" to put a right on.
+    on: "window",
+    permission: "start",
+  }) {}
 
   return [window, model, robots, View, Drive];
 };
@@ -111,7 +124,9 @@ it("type: L6 a type, relation or permission the model does not declare does not 
 });
 
 it("type: L7 no code outside the module makes a proof: no literal, no mint, only a check", () => {
-  expectTypeOf<ReturnType<typeof forged>["checked"]>().toEqualTypeOf<Result.Result<StartProof, Rebac.Denied>>();
+  expectTypeOf<ReturnType<typeof forged>["checked"]>().toEqualTypeOf<
+    Result.Result<StartProof, Rebac.Denied>
+  >();
   expectTypeOf<Refused<ReturnType<typeof StartProgram.within>>>().toEqualTypeOf<Rebac.Denied>();
   expectTypeOf<"mint" extends keyof typeof Rebac ? true : false>().toEqualTypeOf<false>();
 });

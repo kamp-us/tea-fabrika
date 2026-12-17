@@ -12,6 +12,7 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import type { Entry, Fact, Ticket } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { headOf } from "./head.ts";
 import {
   duplicates,
@@ -52,7 +53,13 @@ const owner = { kind: "user", id: "owner" } as const;
 const ticket = fc.integer({ min: 1, max: 5 });
 const id = fc.constantFrom("w1", "w2", "w3");
 
-const TITLES = ["Login fails", "Docs typo", "Login page is slow", "Crash on save", "Dark mode for the list"] as const;
+const TITLES = [
+  "Login fails",
+  "Docs typo",
+  "Login page is slow",
+  "Crash on save",
+  "Dark mode for the list",
+] as const;
 
 const PR_TITLES = ["Fix login", "docs: typo", "Save without a crash", "Dark Mode", "Bump effect"];
 
@@ -82,7 +89,9 @@ const write: fc.Arbitrary<Write> = fc.oneof(
 /** Mostly tickets filed, so a list has a few, and closes and reopens, so it has both states. */
 const fact: fc.Arbitrary<Fact> = fc.oneof(
   {
-    arbitrary: fc.constantFrom(...TITLES).map((title): Fact => ({ type: "filed", title, body: "" })),
+    arbitrary: fc
+      .constantFrom(...TITLES)
+      .map((title): Fact => ({ type: "filed", title, body: "" })),
     weight: 3,
   },
   { arbitrary: fc.constant<Fact>({ type: "closed" }), weight: 2 },
@@ -116,7 +125,8 @@ const show = fc.constantFrom<Show>("open", "closed", "all");
 const find = fc.constantFrom(...FINDS);
 const saveOf = (i: string, w: Write, next: number) => save({ id: i, write: w, next });
 
-const hintAsk = (t: number) => duplicates({ ticket: t, filed: { title: "Login fails", body: "" }, candidates: [] });
+const hintAsk = (t: number) =>
+  duplicates({ ticket: t, filed: { title: "Login fails", body: "" }, candidates: [] });
 
 /** One entry per Msg type, the Cmds' answers too: leaving one out does not compile. */
 const table: MsgArbitraryTable<Msg> = {
@@ -146,7 +156,9 @@ const table: MsgArbitraryTable<Msg> = {
     })
     .map(({ after: a, ...value }) => load.ok(load({ after: a }), value, 0)),
   load_err: after.map((a) => load.err(load({ after: a }), { _tag: "unreachable" }, 0)),
-  save_ok: fc.tuple(id, write, ticket).map(([i, w, t]) => save.ok(saveOf(i, w, t), { ticket: t }, 0)),
+  save_ok: fc
+    .tuple(id, write, ticket)
+    .map(([i, w, t]) => save.ok(saveOf(i, w, t), { ticket: t }, 0)),
   save_err: fc
     .tuple(id, write, fc.constantFrom("unreachable" as const, "refused" as const))
     .map(([i, w, tag]) => save.err(saveOf(i, w, 1), { _tag: tag }, 0)),
@@ -156,10 +168,14 @@ const table: MsgArbitraryTable<Msg> = {
   pull_requests_err: fc.constant(pullRequests.err(pullRequests({}), { _tag: "unreachable" }, 0)),
   // The duplicate hints have laws of their own (machine.laws.test.ts); drawn here so the
   // filter's laws hold with them in the list.
-  duplicates_ok: ticket.map((t) => duplicates.ok(hintAsk(t), { kind: "scored", scores: [{ of: t + 1, yes: 0.9 }] }, 0)),
+  duplicates_ok: ticket.map((t) =>
+    duplicates.ok(hintAsk(t), { kind: "scored", scores: [{ of: t + 1, yes: 0.9 }] }, 0),
+  ),
   duplicates_err: ticket.map((t) => duplicates.err(hintAsk(t), { _tag: "unreachable" }, 0)),
   save_hints_ok: ticket.map((t) => saveHints.ok(saveHints({ ticket: t, hints: [] }), {}, 0)),
-  save_hints_err: ticket.map((t) => saveHints.err(saveHints({ ticket: t, hints: [] }), { _tag: "unreachable" }, 0)),
+  save_hints_err: ticket.map((t) =>
+    saveHints.err(saveHints({ ticket: t, hints: [] }), { _tag: "unreachable" }, 0),
+  ),
 };
 
 /** Lists of Msgs, long enough to load tickets, read pull requests, and filter them a few times. */
@@ -180,7 +196,8 @@ const fits = (s: Tracker, t: Ticket) => fitsShow(s.show, t) && matches(s.find, t
 
 const asked = (step: TrackerStep) => step.cmds.filter((c) => c.type === "pull_requests");
 
-const isPullRequestsAnswer = (msg: Msg) => msg.type === "pull_requests_ok" || msg.type === "pull_requests_err";
+const isPullRequestsAnswer = (msg: Msg) =>
+  msg.type === "pull_requests_ok" || msg.type === "pull_requests_err";
 
 /** Deep equal, or throw with the difference, so a failed law says what it saw. */
 const same = (a: unknown, b: unknown) => {
@@ -248,7 +265,8 @@ const refreshReads = every(
 
     if (prev.pullRequests.ask === "idle" && !prev.quitting) {
       return (
-        same(cmds, [pullRequests({})]) && same(next, { ...prev, pullRequests: { ...prev.pullRequests, ask: "busy" } })
+        same(cmds, [pullRequests({})]) &&
+        same(next, { ...prev, pullRequests: { ...prev.pullRequests, ask: "busy" } })
       );
     }
 
@@ -276,7 +294,8 @@ const errKeepsList = every(
 const answersTouchPullRequests = every(
   "a pull requests answer changes only the pull requests part, and asks for nothing",
   ({ prev, msg, next, cmds }) =>
-    !isPullRequestsAnswer(msg) || (cmds.length === 0 && same(next, { ...prev, pullRequests: next.pullRequests })),
+    !isPullRequestsAnswer(msg) ||
+    (cmds.length === 0 && same(next, { ...prev, pullRequests: next.pullRequests })),
 );
 
 const quitStopsReads = every(
@@ -369,7 +388,8 @@ const countsMatch = every(
     return same(page.counts, {
       open: found.filter((t) => t.state === "open").length,
       closed: found.filter((t) => t.state === "closed").length,
-      pullRequests: (next.pullRequests.list ?? []).filter((p) => matches(next.find, p.title)).length,
+      pullRequests: (next.pullRequests.list ?? []).filter((p) => matches(next.find, p.title))
+        .length,
     });
   },
 );
@@ -409,7 +429,11 @@ const plant = (update: Partial<Machine["update"]>): Machine => ({
 });
 
 /** Each machine law, with one mistake it must catch. */
-const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly machine: Machine }[] = [
+const PLANTS: readonly {
+  readonly law: Law;
+  readonly mistake: string;
+  readonly machine: Machine;
+}[] = [
   {
     law: filterOnly,
     mistake: "a search goes back to the list",
@@ -419,7 +443,10 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
     law: oneReadOut,
     mistake: "a refresh reads again while a read is out",
     machine: plant({
-      refresh: (s) => [{ ...s, pullRequests: { ...s.pullRequests, ask: "busy" } }, [pullRequests({})]],
+      refresh: (s) => [
+        { ...s, pullRequests: { ...s.pullRequests, ask: "busy" } },
+        [pullRequests({})],
+      ],
     }),
   },
   {
@@ -473,7 +500,9 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
     machine: {
       ...tracker,
       subs: (tracker.subs ?? []).map((sub) =>
-        sub.type === "pull_requests_wait" ? { ...sub, deps: (s: Tracker) => sub.deps({ ...s, quitting: false }) } : sub,
+        sub.type === "pull_requests_wait"
+          ? { ...sub, deps: (s: Tracker) => sub.deps({ ...s, quitting: false }) }
+          : sub,
       ),
     },
   },
@@ -489,7 +518,8 @@ const owned = (pos: number, number: number, f: Fact): Entry => ({
   fact: f,
 });
 
-const filed = (pos: number, number: number, title: string) => owned(pos, number, { type: "filed", title, body: "" });
+const filed = (pos: number, number: number, title: string) =>
+  owned(pos, number, { type: "filed", title, body: "" });
 
 const pr = (number: number, title: string, draft = false): PullRequest => ({
   repo: "https://github.com/owner/repo",
@@ -559,20 +589,30 @@ describe("the tracker's filters and pull requests", () => {
     const read = pullRequests.ok(pullRequests({}), { pullRequests: [pr(7, "Fix login")] }, 0);
     const again = steps(read, { type: "refresh" });
     expect(again.cmds.filter((c) => c.type === "pull_requests")).toHaveLength(2);
-    const failed = steps(read, { type: "refresh" }, pullRequests.err(pullRequests({}), { _tag: "unreachable" }, 0));
+    const failed = steps(
+      read,
+      { type: "refresh" },
+      pullRequests.err(pullRequests({}), { _tag: "unreachable" }, 0),
+    );
     expect(failed.state.pullRequests.list).toEqual([pr(7, "Fix login")]);
     expect(failed.state.pullRequests.ask).toBe("idle");
     expect(shownOf(failed.state).github.read).toBe(true);
     expect(shownOf(failed.state).github.why).toEqual(expect.stringMatching(/./));
   });
 
-  it.each([...MACHINE_LAWS, ...VIEW_LAWS].map((law) => [law.name, law] as const))("%s", (_, law) => {
-    law.check(tracker);
-  });
+  it.each([...MACHINE_LAWS, ...VIEW_LAWS].map((law) => [law.name, law] as const))(
+    "%s",
+    (_, law) => {
+      law.check(tracker);
+    },
+  );
 
-  it.each(PLANTS.map((p) => [p.mistake, p] as const))("the planted mistake %s is caught", (_, { law, machine }) => {
-    expect(() => law.check(machine)).toThrow();
-  });
+  it.each(PLANTS.map((p) => [p.mistake, p] as const))(
+    "the planted mistake %s is caught",
+    (_, { law, machine }) => {
+      expect(() => law.check(machine)).toThrow();
+    },
+  );
 
   it("every machine law has a planted mistake", () => {
     expect(MACHINE_LAWS.filter((law) => !PLANTS.some((p) => p.law === law))).toEqual([]);

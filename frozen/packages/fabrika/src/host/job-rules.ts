@@ -276,14 +276,23 @@ const named = (by: string, claimed: string | undefined): string => {
 
   const sender = writerOf(by);
   const writer = writerOf(claimed);
-  return sender?.kind === "user" && writer !== null && "for" in writer && writer.for === sender.id ? claimed : by;
+  return sender?.kind === "user" && writer !== null && "for" in writer && writer.for === sender.id
+    ? claimed
+    : by;
 };
 
 /**
  * One call, as one transaction. `by`: who the door said sent it. `now`: the record's clock.
  * `keyframe`: at most this many steps of one machine run from one whole state to the next.
  */
-export const callJob = (db: Db, heads: Heads, call: JobCall, by: string, now: number, keyframe: number): unknown =>
+export const callJob = (
+  db: Db,
+  heads: Heads,
+  call: JobCall,
+  by: string,
+  now: number,
+  keyframe: number,
+): unknown =>
   db.tx((): unknown => {
     switch (call.op) {
       case "get": {
@@ -318,7 +327,10 @@ export const callJob = (db: Db, heads: Heads, call: JobCall, by: string, now: nu
         const n = (head?.n ?? 0) + 1;
         const state = plain(call.state);
         const whole = JSON.stringify(state);
-        const patch = head === null || head.since + 1 >= keyframe ? null : JSON.stringify(diff(head.state, state));
+        const patch =
+          head === null || head.since + 1 >= keyframe
+            ? null
+            : JSON.stringify(diff(head.state, state));
         // Mercurial's revlog rule: once the patches since the last whole state would hold more
         // than one whole state, write a whole one. Reading any step back then costs at most
         // two whole states' bytes, however big the state and however much each step changes.
@@ -376,7 +388,10 @@ export const callJob = (db: Db, heads: Heads, call: JobCall, by: string, now: nu
         return null;
       case "spanOf": {
         // The newest: a run taken over by another host opened a span of its own there.
-        const r = db.all(`SELECT span FROM opened WHERE run = ? ORDER BY at DESC, rowid DESC LIMIT 1`, call.run)[0];
+        const r = db.all(
+          `SELECT span FROM opened WHERE run = ? ORDER BY at DESC, rowid DESC LIMIT 1`,
+          call.run,
+        )[0];
         return { span: text(r, "span") };
       }
       case "read":

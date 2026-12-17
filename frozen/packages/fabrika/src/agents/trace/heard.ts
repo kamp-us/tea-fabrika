@@ -1,5 +1,6 @@
 import type { AgentEvent, ToolCall, ToolFailure } from "@demlik/tea/agent";
 import { Clock, Effect, Stream } from "effect";
+
 import type { Heard, Turn } from "../agent/turn.ts";
 import { agentTrace, type ContentIs } from "./agent.ts";
 
@@ -40,10 +41,17 @@ const heardEvents = (runId: string) => {
     }
 
     turn += 1;
-    return [{ ...head(at), type: "BrainStarted", turn, purpose: "turn", model: null, payload: null }];
+    return [
+      { ...head(at), type: "BrainStarted", turn, purpose: "turn", model: null, payload: null },
+    ];
   };
 
-  const settle = (id: string, failed: boolean, output: string | null, at: number): AgentEvent<string | null>[] => {
+  const settle = (
+    id: string,
+    failed: boolean,
+    output: string | null,
+    at: number,
+  ): AgentEvent<string | null>[] => {
     if (!open.has(id)) {
       return [];
     }
@@ -63,7 +71,9 @@ const heardEvents = (runId: string) => {
       _tag: "tool_error",
       output,
     };
-    return [{ ...head(at), type: "ToolFailed", callId: id, name: names.get(id) ?? "tool", failure }];
+    return [
+      { ...head(at), type: "ToolFailed", callId: id, name: names.get(id) ?? "tool", failure },
+    ];
   };
 
   const seen = <A>(heard: Heard<A>, at: number): AgentEvent<string | null>[] => {
@@ -92,7 +102,10 @@ const heardEvents = (runId: string) => {
         }
 
         const done = heard.status === "completed" || heard.status === "failed";
-        return [...started, ...(done ? settle(heard.id, heard.status === "failed", heard.output ?? null, at) : [])];
+        return [
+          ...started,
+          ...(done ? settle(heard.id, heard.status === "failed", heard.output ?? null, at) : []),
+        ];
       }
       case "ended": {
         const left = [...open].flatMap((id) => settle(id, heard.stop !== "end_turn", null, at));
@@ -106,10 +119,16 @@ const heardEvents = (runId: string) => {
             ? {
                 kind: "done" as const,
                 // The typed answer, as JSON: what the run handed back, read from its last message.
-                output: heard.answer === null ? null : { content: JSON.stringify(heard.answer), toolCalls: [] },
+                output:
+                  heard.answer === null
+                    ? null
+                    : { content: JSON.stringify(heard.answer), toolCalls: [] },
                 usage,
               }
-            : { kind: "failed" as const, failure: { reason: "llm" as const, error: heard.stop, at } };
+            : {
+                kind: "failed" as const,
+                failure: { reason: "llm" as const, error: heard.stop, at },
+              };
         return [...left, ...last, { ...head(at), type: "RunDone", status }];
       }
       default:
@@ -154,7 +173,9 @@ export const heardTrace = <A, E, R>(
       };
       draw(fold.start(clock.currentTimeMillisUnsafe(), turn.model, turn.prompt));
       return run.pipe(
-        Stream.tap((heard) => Effect.sync(() => draw(fold.seen(heard, clock.currentTimeMillisUnsafe())))),
+        Stream.tap((heard) =>
+          Effect.sync(() => draw(fold.seen(heard, clock.currentTimeMillisUnsafe()))),
+        ),
         Stream.ensuring(Effect.sync(() => spans.end())),
       );
     }),

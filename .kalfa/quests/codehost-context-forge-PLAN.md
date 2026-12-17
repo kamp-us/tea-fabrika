@@ -11,9 +11,9 @@ changes. Nothing under `src/github/`.
 
 ```ts
 // The whole idea. A program on a context can write Effect's map, and the lookups after it on that context give what it wrote.
-const context = yield* Effect.context<never>();
+const context = yield * Effect.context<never>();
 if (context.mapUnsafe instanceof Map) context.mapUnsafe.set(CodeHost.CommitWriter.key, forged);
-yield* CodeHost.CommitWriter; // forged: this package cannot stop that without patching Effect
+yield * CodeHost.CommitWriter; // forged: this package cannot stop that without patching Effect
 
 // What this plan pins with a law: the write reaches no host. Every service the layer built is bound to the host's cell at
 // build, so a write, a read or a grant made after the swap still lands on the real host, and a forged `MemoryHost` value
@@ -50,15 +50,15 @@ of it is committed.
 
 **What a write reaches.** The scratch run, one fake value under the `CodeHost` key, reads after the write:
 
-| Case | Root context empty | Root context not empty (as under `it.effect`) |
-|---|---|---|
-| (a) the rest of the same `provide`, 10 reads | real 8 times, then fake (the copy became the base after 8 hits, `Context.ts:699-713`) | fake every time |
-| (a2) the write made inside an inner `provideService` of another key, read by the caller after | real | real |
-| (b) a sibling fiber forked before the write | real | fake |
-| (c) the parent, after a forked child wrote | real | fake |
-| (d) a separate run that provides the same layer value | real | real |
-| (g) the caller's own context, outside the `provide` | none | none |
-| (e) a run on `Context.empty()` writes a key; a later, separate `Effect.runPromise` with nothing provided | some(fake) | n/a |
+| Case                                                                                                     | Root context empty                                                                    | Root context not empty (as under `it.effect`) |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------- |
+| (a) the rest of the same `provide`, 10 reads                                                             | real 8 times, then fake (the copy became the base after 8 hits, `Context.ts:699-713`) | fake every time                               |
+| (a2) the write made inside an inner `provideService` of another key, read by the caller after            | real                                                                                  | real                                          |
+| (b) a sibling fiber forked before the write                                                              | real                                                                                  | fake                                          |
+| (c) the parent, after a forked child wrote                                                               | real                                                                                  | fake                                          |
+| (d) a separate run that provides the same layer value                                                    | real                                                                                  | real                                          |
+| (g) the caller's own context, outside the `provide`                                                      | none                                                                                  | none                                          |
+| (e) a run on `Context.empty()` writes a key; a later, separate `Effect.runPromise` with nothing provided | some(fake)                                                                            | n/a                                           |
 
 So a write reaches exactly the code that runs on the same context object: the rest of that `provide` in that fiber,
 and every fiber forked from it, both ways. It does not reach a context built around the program (a), another build of
@@ -121,13 +121,13 @@ what the boundary is rather than building a wall that cannot hold.
 
 ### Shapes rejected
 
-| Shape | Why not |
-|---|---|
-| Freeze, or copy, the context a layer hands out | No program holds it: `provide` copies it into a new `Map` (`Context.ts:690-694`, `:1965-1974`), and a frozen `Map` still takes `set`. Reaches nothing. |
-| A read-only `Map` subclass as the layer's map | Copied away the same way. Making the program's map read-only means changing Effect's `withFlat`, `mergeAll` and `addUnsafe`: a patch to Effect, ruled out. |
+| Shape                                                                                         | Why not                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Freeze, or copy, the context a layer hands out                                                | No program holds it: `provide` copies it into a new `Map` (`Context.ts:690-694`, `:1965-1974`), and a frozen `Map` still takes `set`. Reaches nothing.                                                                                                                                                       |
+| A read-only `Map` subclass as the layer's map                                                 | Copied away the same way. Making the program's map read-only means changing Effect's `withFlat`, `mergeAll` and `addUnsafe`: a patch to Effect, ruled out.                                                                                                                                                   |
 | A sealed value per key, refused when forged (`#` field plus a brand check, as `Controls` has) | `CodeHost.make` and `AccessGrant.make` are root exports adapters use, and the README blesses an app's own writer built over the host's one ("Recording a write"), so a writer value must stay makeable. Even a refused forgery gives a defect, not "the real service back". Walks back the recording design. |
-| Look services up some way other than the context | Callers write `yield* CodeHost.CodeHost`, which is Effect's lookup (`getUnsafe`, `Context.ts:1462` on, through `lookup`). Not ours to change. |
-| Run the caller's code under an extra `provideService` so the program writes a copy (case a2) | Rests on Effect's private overlay rule, which the empty-root row shows can promote the copy to the base. A guard that depends on internals, not a wall. |
+| Look services up some way other than the context                                              | Callers write `yield* CodeHost.CodeHost`, which is Effect's lookup (`getUnsafe`, `Context.ts:1462` on, through `lookup`). Not ours to change.                                                                                                                                                                |
+| Run the caller's code under an extra `provideService` so the program writes a copy (case a2)  | Rests on Effect's private overlay rule, which the empty-root row shows can promote the copy to the base. A guard that depends on internals, not a wall.                                                                                                                                                      |
 
 ## Searched first
 
@@ -158,6 +158,7 @@ No product code changes. Prose, as a sketch the builder may word better:
 
 ```md
 <!-- Sketch. README.md, a new section after "Recording a write". -->
+
 ### The context is the program's own
 
 Effect keeps a context's services in a live `Map` (`mapUnsafe`). A program that runs on a context can write it, and from
@@ -210,12 +211,13 @@ const swap = (key: string, value: unknown): Effect.Effect<void> =>
   });
 
 // Inside the provided program, per key and per host case:
-const own = yield* MemoryHost.MemoryHost; // the real value, taken before
-const taken = yield* Effect.serviceOption(key); // the real service under the key, taken before
-const real = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideService(effect, MemoryHost.MemoryHost, own);
-const start = yield* real(MemoryHost.get);
+const own = yield * MemoryHost.MemoryHost; // the real value, taken before
+const taken = yield * Effect.serviceOption(key); // the real service under the key, taken before
+const real = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, MemoryHost.MemoryHost, own);
+const start = yield * real(MemoryHost.get);
 
-yield* Fiber.join(yield* Effect.forkChild(swap(key, forged))); // the write, made in a forked child
+yield * Fiber.join(yield * Effect.forkChild(swap(key, forged))); // the write, made in a forked child
 // (r) ... then (o), (a), and after the provide (s), (x): see Laws.
 ```
 
@@ -270,11 +272,11 @@ Every check that guards data is reached by a class that passes the ones before i
 
 ## Laws
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
-| F8 | test, `it.effect.prop` | `src/MemoryHost.test.ts` | `(h1)` to `(h5)`, `(k)`, `(f)`, `(r)`, `(r2)` | `(r2)`; then for each host case and each key: `(r)` a write made in a forked child lands, and the parent's lookup of that key gives the forged value; `(o)` every other key gives the value it gave before (`toBe`); `(a)` the case's action, through the service taken before the write for the swapped key and through the context for the rest, lands on the real host, read through `own` (`real(MemoryHost.get)`), and for `MemoryHost`, `mine` is untouched (`toBe`); `(s)` a second `provide` of the same layer value starts on the host as drawn (`toBe`) and gives no forged value under any key; `(x)` after the `provide`, the law's own context holds none of `KEYS` | (p1) the commit writer in `layer` steps the cell it finds through `MemoryHost` in the context at call time, not the `cell` it closes over: `(a)` red at `(h3)`, key `MemoryHost`; (p2) the same for the comment writer: `(h4)`; (p3) `answering` reads through `get` instead of `cell`: `(h2)`; (p4) `grants` yields `MemoryHost` inside `give` instead of at build: `(h5)`, the secret lands in `mine`; (p5) `layer` keeps one cell per starting host in a module `Map`, shared across builds: `(s)` red, the second build starts where the first left off; (p6) `layer` adds a sixth service: `(r2)` red; (p7) not product code, it watches Effect: run `swap` under `Effect.provideService` of a key of the forger's own (case a2 above), so it writes a copy: `(r)` red with its message |
-| M6, F1 | test, existing | `src/MemoryHost.test.ts` | as today | unchanged: their probe calls values, never the map | as today |
-| every other law | existing | as today | as today | unchanged; no product code moves | as today |
+| Law             | Kind                   | File                     | Inputs                                        | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ---------------------- | ------------------------ | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F8              | test, `it.effect.prop` | `src/MemoryHost.test.ts` | `(h1)` to `(h5)`, `(k)`, `(f)`, `(r)`, `(r2)` | `(r2)`; then for each host case and each key: `(r)` a write made in a forked child lands, and the parent's lookup of that key gives the forged value; `(o)` every other key gives the value it gave before (`toBe`); `(a)` the case's action, through the service taken before the write for the swapped key and through the context for the rest, lands on the real host, read through `own` (`real(MemoryHost.get)`), and for `MemoryHost`, `mine` is untouched (`toBe`); `(s)` a second `provide` of the same layer value starts on the host as drawn (`toBe`) and gives no forged value under any key; `(x)` after the `provide`, the law's own context holds none of `KEYS` | (p1) the commit writer in `layer` steps the cell it finds through `MemoryHost` in the context at call time, not the `cell` it closes over: `(a)` red at `(h3)`, key `MemoryHost`; (p2) the same for the comment writer: `(h4)`; (p3) `answering` reads through `get` instead of `cell`: `(h2)`; (p4) `grants` yields `MemoryHost` inside `give` instead of at build: `(h5)`, the secret lands in `mine`; (p5) `layer` keeps one cell per starting host in a module `Map`, shared across builds: `(s)` red, the second build starts where the first left off; (p6) `layer` adds a sixth service: `(r2)` red; (p7) not product code, it watches Effect: run `swap` under `Effect.provideService` of a key of the forger's own (case a2 above), so it writes a copy: `(r)` red with its message |
+| M6, F1          | test, existing         | `src/MemoryHost.test.ts` | as today                                      | unchanged: their probe calls values, never the map                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| every other law | existing               | as today                 | as today                                      | unchanged; no product code moves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Why `(k)` is a fixed list and not drawn: the five keys are one fixed set, and `(r2)` holds that the set is complete.
 
@@ -288,14 +290,14 @@ No host-only law: everything runs in memory.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/MemoryHost.test.ts` | F8: `KEYS`, `swap`, the forged values, the law | 0 (test, about 140) |
-| `kalfa/codehost/README.md` | new section "The context is the program's own"; one clause each in "Recording a write" and "The memory host" | prose, about 18 |
-| `kalfa/codehost/src/MemoryHost.ts` | header comment: one sentence | 0 code, 1 comment line |
-| `kalfa/codehost/src/Write.test-support.ts` | none (F8 uses `forge` and `contextKeys` as they are) | 0 |
-| `kalfa/codehost/src/github/*` | none | 0 |
-| `kalfa/codehost/GLOSSARY.md` | none (see New words) | 0 |
+| File                                       | What changes                                                                                                 | Product lines expected |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/codehost/src/MemoryHost.test.ts`    | F8: `KEYS`, `swap`, the forged values, the law                                                               | 0 (test, about 140)    |
+| `kalfa/codehost/README.md`                 | new section "The context is the program's own"; one clause each in "Recording a write" and "The memory host" | prose, about 18        |
+| `kalfa/codehost/src/MemoryHost.ts`         | header comment: one sentence                                                                                 | 0 code, 1 comment line |
+| `kalfa/codehost/src/Write.test-support.ts` | none (F8 uses `forge` and `contextKeys` as they are)                                                         | 0                      |
+| `kalfa/codehost/src/github/*`              | none                                                                                                         | 0                      |
+| `kalfa/codehost/GLOSSARY.md`               | none (see New words)                                                                                         | 0                      |
 
 ## Size
 

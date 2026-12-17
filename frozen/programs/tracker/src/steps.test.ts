@@ -1,5 +1,6 @@
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { atSeven, LANE, OWNER, SEVEN, trackerAtSeven } from "./seven.ts";
 import { currentOf, stepsOf } from "./steps.ts";
 
@@ -34,7 +35,13 @@ describe("stepsOf", () => {
     const steps = stepsOf([
       ...SEVEN,
       at(8, OWNER, 20, { type: "answered", ask: "a-1", pick: "approve", note: "" }),
-      at(9, LANE, 21, { type: "started", run: "r-3", stage: "test_writer", task: "t-1", log: null }),
+      at(9, LANE, 21, {
+        type: "started",
+        run: "r-3",
+        stage: "test_writer",
+        task: "t-1",
+        log: null,
+      }),
     ]);
     expect(steps[2]).toMatchObject({ state: "done", last: "answered: approve" });
     expect(steps[3]).toMatchObject({ state: "running", last: "running, task t-1" });

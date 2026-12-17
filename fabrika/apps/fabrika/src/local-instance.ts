@@ -49,7 +49,9 @@ export const localInstance = Effect.fn("brain.localInstance")(function* (
   });
 
   // Alchemy listens with a strict port, so a taken one fails here and no other port is tried.
-  const started = startDev(built, options).pipe(Effect.provide([ProcessIdGenerator.layer, FetchHttpClient.layer]));
+  const started = startDev(built, options).pipe(
+    Effect.provide([ProcessIdGenerator.layer, FetchHttpClient.layer]),
+  );
 
   return yield* started.pipe(
     Effect.catchCauseIf(portTaken, () =>

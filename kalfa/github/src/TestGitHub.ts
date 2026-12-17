@@ -13,6 +13,7 @@ import { Duration, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { KeyFormat, SecureRandom, Signature } from "effect/crypto";
 import { GraphQL } from "effect/graphql";
 import { HttpClient, type HttpClientRequest, HttpClientResponse } from "effect/http";
+
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
 import type { Operation } from "./internal/graphql.ts";
@@ -97,7 +98,9 @@ export type Answered<Op extends GitHub.AnyRoute, Status extends number = 200> = 
  */
 export type StatusOption<Op extends GitHub.AnyRoute> = Check.StatusOption<OperationRoute<Op>>;
 
-type GivenStatus<Option> = Option extends readonly [{ readonly status: infer S extends number }] ? S : 200;
+type GivenStatus<Option> = Option extends readonly [{ readonly status: infer S extends number }]
+  ? S
+  : 200;
 
 type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
@@ -213,7 +216,10 @@ export const refuse = (
 ): Answer => {
   const { status, ...body } = said;
 
-  return { route: op.route, reply: () => ({ status, headers: HEADERS, body: JSON.stringify(body) }) };
+  return {
+    route: op.route,
+    reply: () => ({ status, headers: HEADERS, body: JSON.stringify(body) }),
+  };
 };
 
 /**
@@ -241,13 +247,19 @@ export const layer = (
 
   return Layer.succeed(GitHub.GitHub, {
     send: (request) => {
-      const found = answers.find((each): each is Answer => "route" in each && each.route === request.route);
+      const found = answers.find(
+        (each): each is Answer => "route" in each && each.route === request.route,
+      );
 
       // Each try calls the answer again, so an answer can limit, then answer; one that throws dies with what it threw.
       return found === undefined
-        ? Effect.die(`no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`)
+        ? Effect.die(
+            `no fake answer covers ${request.route}: declare one with GitHubTest.answer or GitHubTest.refuse`,
+          )
         : limit.sending(
-            Effect.sync(() => found.reply(request)).pipe(Effect.flatMap((reply) => limit.pass(request.route, reply))),
+            Effect.sync(() => found.reply(request)).pipe(
+              Effect.flatMap((reply) => limit.pass(request.route, reply)),
+            ),
             longest,
           );
     },
@@ -263,7 +275,9 @@ export const layer = (
       return found === undefined
         ? Effect.die(`no fake answer covers ${request.name}: declare one with GitHubTest.answer`)
         : limit.sending(
-            Effect.sync(() => found.reply(request)).pipe(Effect.flatMap((reply) => limit.pass(request.name, reply))),
+            Effect.sync(() => found.reply(request)).pipe(
+              Effect.flatMap((reply) => limit.pass(request.name, reply)),
+            ),
             longest,
           );
     },
@@ -290,7 +304,10 @@ export const layer = (
  *
  * @category constructors
  */
-export const pages = <Op extends GitHub.AnyRoute, const L extends readonly [Answered<Op>, ...Array<Answered<Op>>]>(
+export const pages = <
+  Op extends GitHub.AnyRoute,
+  const L extends readonly [Answered<Op>, ...Array<Answered<Op>>],
+>(
   op: Op & GitHub.Pageable<Op>,
   list: L & { readonly [K in keyof L]: Check.ExactFake<OperationRoute<Op>, L[K]> },
 ): Answer => ({
@@ -371,7 +388,9 @@ export interface Client {
 const JwtHeader = Schema.fromJsonString(Schema.Struct({ alg: Schema.Literal("RS256") }));
 
 /** A JWT's claims, as far as the stand-in reads them: the App that signed it, as a number or its text. */
-const JwtClaims = Schema.fromJsonString(Schema.Struct({ iss: Schema.Union([Schema.Finite, Schema.String]) }));
+const JwtClaims = Schema.fromJsonString(
+  Schema.Struct({ iss: Schema.Union([Schema.Finite, Schema.String]) }),
+);
 
 /** A JWT's three parts, read: each refuses what is not base64url of what it should hold. */
 const Jwt = Schema.Tuple([
@@ -390,14 +409,19 @@ const templateOf = (route: GitHub.RouteName): string => route.slice(route.indexO
 const isMethod = Schema.is(GitHub.Method);
 
 /** A request's body as text, empty for none: the live client sends JSON as bytes, and a GET sends none. */
-const bodyText = (request: HttpClientRequest.HttpClientRequest, route: string): Effect.Effect<string> => {
+const bodyText = (
+  request: HttpClientRequest.HttpClientRequest,
+  route: string,
+): Effect.Effect<string> => {
   const body = request.body;
 
   return body._tag === "Empty"
     ? Effect.succeed("")
     : body._tag === "Uint8Array"
       ? Effect.succeed(body.text ?? new TextDecoder().decode(body.body))
-      : Effect.die(`the body sent for ${route} is a ${body._tag} body, and the stand-in reads only bytes`);
+      : Effect.die(
+          `the body sent for ${route} is a ${body._tag} body, and the stand-in reads only bytes`,
+        );
 };
 
 /** The answer for a method and a path: the most concrete template that matches, and the first in the list on a tie. */
@@ -411,7 +435,9 @@ const answerFor = (answers: ReadonlyArray<Answer>, method: string, path: string)
       }),
     )
     // `toSorted` is stable, so a tie keeps the list order.
-    .toSorted((a, b) => wire.compareConcrete(templateOf(a.answer.route), templateOf(b.answer.route)))
+    .toSorted((a, b) =>
+      wire.compareConcrete(templateOf(a.answer.route), templateOf(b.answer.route)),
+    )
     .at(0);
 
 /**
@@ -485,17 +511,24 @@ export const httpClient = (
         return String(claims.iss) !== String(app.appId)
           ? Effect.succeed(false)
           : signature
-              .verify(publicKey, signed, new TextEncoder().encode(`${parts[0] ?? ""}.${parts[1] ?? ""}`))
+              .verify(
+                publicKey,
+                signed,
+                new TextEncoder().encode(`${parts[0] ?? ""}.${parts[1] ?? ""}`),
+              )
               .pipe(Effect.orDie);
       };
 
       return HttpClient.make((request, url) =>
         Effect.gen(function* () {
           const path = url.pathname;
-          const inside = url.origin === api.origin && (path === apiPath || path.startsWith(`${apiPath}/`));
+          const inside =
+            url.origin === api.origin && (path === apiPath || path.startsWith(`${apiPath}/`));
 
           if (!inside) {
-            return yield* Effect.die(`the stand-in GitHub got a request for ${url.origin}${path}, outside ${address}`);
+            return yield* Effect.die(
+              `the stand-in GitHub got a request for ${url.origin}${path}, outside ${address}`,
+            );
           }
 
           const rest = path.slice(apiPath.length);
@@ -525,7 +558,10 @@ export const httpClient = (
             params: found.params,
             query: wire.readQuery(url.searchParams),
             ...(body === undefined ? {} : { body }),
-            auth: bearer === undefined ? GitHub.Auth.None() : GitHub.Auth.Token({ token: Redacted.make(bearer) }),
+            auth:
+              bearer === undefined
+                ? GitHub.Auth.None()
+                : GitHub.Auth.Token({ token: Redacted.make(bearer) }),
             ...(accept === undefined || accept === DEFAULT_ACCEPT ? {} : { accept }),
           };
 
@@ -544,7 +580,10 @@ export const httpClient = (
 
           return HttpClientResponse.fromWeb(
             request,
-            new Response(reply.body === "" ? null : reply.body, { status: reply.status, headers: reply.headers }),
+            new Response(reply.body === "" ? null : reply.body, {
+              status: reply.status,
+              headers: reply.headers,
+            }),
           );
         }),
       );

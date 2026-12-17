@@ -6,6 +6,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect, Stream } from "effect";
+
 import type { Rev } from "../Rev.ts";
 import type { Appended, Entry, Line, Waited } from "./Log.ts";
 
@@ -85,7 +86,11 @@ export class Ledger extends Context.Service<
      * Writes one line to `stream` under `id`. The same id with the same content gets its first
      * placing again and writes nothing, so a resend is safe.
      */
-    readonly append: (stream: string, id: string, line: Line) => Effect.Effect<Appended, LedgerError>;
+    readonly append: (
+      stream: string,
+      id: string,
+      line: Line,
+    ) => Effect.Effect<Appended, LedgerError>;
     /** The stream's entries past `after`, oldest first, read in pages as the Stream runs. */
     readonly read: (stream: string, after: Rev) => Stream.Stream<Entry, LedgerError>;
     /** Never blocks: `ready` with the stream's newest rev, or `parked` until a ring. */

@@ -6,6 +6,7 @@
  * The values keep what git wrote, so nothing is lost on the way through: the offset of a time as text (`-0000` and `+0000` are two values) and the message byte for byte. A commit names its tree by id, and nothing else here reads the tree's files.
  */
 import { Schema } from "effect";
+
 import { CommitId } from "./CommitId.ts";
 import { TreeId } from "./Tree.ts";
 
@@ -57,7 +58,9 @@ export const Email = Schema.String.check(Schema.isPattern(/^[^>\n\0]*$/));
  *
  * @category models
  */
-export class Signature extends Schema.Class<Signature, { readonly brand: unique symbol }>("@kalfa/git/Signature")({
+export class Signature extends Schema.Class<Signature, { readonly brand: unique symbol }>(
+  "@kalfa/git/Signature",
+)({
   name: Name,
   email: Email,
   at: Time,
@@ -72,7 +75,9 @@ export class Signature extends Schema.Class<Signature, { readonly brand: unique 
  *
  * @category models
  */
-export class Commit extends Schema.Class<Commit, { readonly brand: unique symbol }>("@kalfa/git/Commit")({
+export class Commit extends Schema.Class<Commit, { readonly brand: unique symbol }>(
+  "@kalfa/git/Commit",
+)({
   id: CommitId,
   tree: TreeId,
   parents: Schema.Array(CommitId),

@@ -1,9 +1,18 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+
 import fc from "fast-check";
 import { Ghostty, type GhosttyTerminal } from "ghostty-web";
 import { beforeAll, describe, expect, it } from "vitest";
-import { type Answers, answersOf, modelAnswersOf, type Probed, packedFrom, probeAll } from "./cells.probe.ts";
+
+import {
+  type Answers,
+  answersOf,
+  modelAnswersOf,
+  type Probed,
+  packedFrom,
+  probeAll,
+} from "./cells.probe.ts";
 import { TABLE } from "./cells.table.ts";
 import { BLANK, type Cell, cells, factsOf, type Pen, pack, print, spot, tableOf } from "./cells.ts";
 

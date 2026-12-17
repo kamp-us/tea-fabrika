@@ -24,11 +24,17 @@ import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Repositories } from "../../repositories/Repositories.ts";
 import * as GitLaws from "./GitLaws.test-support.ts";
-import { fixture, git, gitCommandBudget, runs, withReader } from "./RepositoriesGit.test-support.ts";
+import {
+  fixture,
+  git,
+  gitCommandBudget,
+  runs,
+  withReader,
+} from "./RepositoriesGit.test-support.ts";
 
 // Fixture (init, clone, add, commit, push, rev-parse), initial open, four moves
 // (at most checkout/add/commit/push plus ls-tree/cat-file), worktree add, alias open.
@@ -41,7 +47,8 @@ const failedReadGitCommands = 6 + 3 + 12 + 2 + 4 * 11 + 1 + 4;
 // Fixture, then add/commit/push and twelve open commands for each move (pre-2908 count, see test-support).
 const legacyGitCommands = 6 + 4 * (3 + 12);
 
-const text = (bytes: Uint8Array | null) => (bytes === null ? null : new TextDecoder().decode(bytes));
+const text = (bytes: Uint8Array | null) =>
+  bytes === null ? null : new TextDecoder().decode(bytes);
 
 const services = Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto);
 
@@ -123,7 +130,9 @@ const checkCleanupCell = Effect.fnUntraced(function* (
         ? spawner.spawn(command)
         : memory
           ? standInChild()
-          : spawner.spawn(ChildProcess.make(process.execPath, ["-e", "setInterval(() => {}, 1000)"]));
+          : spawner.spawn(
+              ChildProcess.make(process.execPath, ["-e", "setInterval(() => {}, 1000)"]),
+            );
       children.push(child);
       yield* Deferred.succeed(entered, undefined);
 
@@ -245,19 +254,33 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                         const move = cell % 4;
 
                         if (move === 0) {
-                          yield* f.fs.writeFileString(f.path.join(f.repo, ".fabrika/fabrika.toml"), "dirty = true\n");
-                          yield* f.fs.writeFileString(f.path.join(f.repo, "source.txt"), `dirty ${cell}`);
-                          yield* f.fs.writeFileString(f.path.join(f.repo, "fabrika.toml"), "checkout-only legacy file");
+                          yield* f.fs.writeFileString(
+                            f.path.join(f.repo, ".fabrika/fabrika.toml"),
+                            "dirty = true\n",
+                          );
+                          yield* f.fs.writeFileString(
+                            f.path.join(f.repo, "source.txt"),
+                            `dirty ${cell}`,
+                          );
+                          yield* f.fs.writeFileString(
+                            f.path.join(f.repo, "fabrika.toml"),
+                            "checkout-only legacy file",
+                          );
                         } else if (move === 1) {
                           yield* git(f.repo, ["checkout", "--force", "--detach", f.commit]);
                         } else if (move === 2) {
                           yield* git(f.repo, ["checkout", "--force", "-B", branch]);
-                          yield* f.fs.writeFileString(f.path.join(f.repo, "source.txt"), `new ${cell}`);
+                          yield* f.fs.writeFileString(
+                            f.path.join(f.repo, "source.txt"),
+                            `new ${cell}`,
+                          );
                           yield* git(f.repo, ["add", "-u"]);
                           yield* git(f.repo, ["commit", "--allow-empty", "-m", "move"]);
                           yield* git(f.repo, ["push", "--force", "origin", branch]);
                         } else {
-                          yield* f.fs.remove(f.path.join(f.repo, ".fabrika/fabrika.toml"), { force: true });
+                          yield* f.fs.remove(f.path.join(f.repo, ".fabrika/fabrika.toml"), {
+                            force: true,
+                          });
                         }
 
                         expect(text(yield* pinned.read("source.txt"))).toBe("committed source");
@@ -308,8 +331,18 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                 const real = yield* ChildProcessSpawner.ChildProcessSpawner;
                 const object = Function.pipe("a", Str.repeat(40));
                 const validHead = `ref: refs/heads/release\tHEAD\n${object}\tHEAD\n`;
-                const commonDirectory = yield* git(f.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-                const settingsListed = yield* git(f.repo, ["ls-tree", "-z", "HEAD", "--", ".fabrika/fabrika.toml"]);
+                const commonDirectory = yield* git(f.repo, [
+                  "rev-parse",
+                  "--path-format=absolute",
+                  "--git-common-dir",
+                ]);
+                const settingsListed = yield* git(f.repo, [
+                  "ls-tree",
+                  "-z",
+                  "HEAD",
+                  "--",
+                  ".fabrika/fabrika.toml",
+                ]);
                 const settingsRecord = `${Function.pipe(settingsListed, Str.replace(/\0$/, ""))}\0`;
 
                 // A fault with `missing` also answers the commit check with git's miss, so a fetch is due.
@@ -333,9 +366,24 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                     output: `sha999\n${commonDirectory}\n`,
                     code: 0,
                   },
-                  { operation: "ls-remote", flag: "--symref", output: `${object}\tHEAD\n`, code: 0 },
-                  { operation: "ls-remote", flag: "--symref", output: validHead + validHead, code: 0 },
-                  { operation: "ls-remote", flag: "--symref", output: "ref: refs/heads/release\tHEAD\n", code: 0 },
+                  {
+                    operation: "ls-remote",
+                    flag: "--symref",
+                    output: `${object}\tHEAD\n`,
+                    code: 0,
+                  },
+                  {
+                    operation: "ls-remote",
+                    flag: "--symref",
+                    output: validHead + validHead,
+                    code: 0,
+                  },
+                  {
+                    operation: "ls-remote",
+                    flag: "--symref",
+                    output: "ref: refs/heads/release\tHEAD\n",
+                    code: 0,
+                  },
                   {
                     operation: "ls-remote",
                     flag: "--symref",
@@ -372,7 +420,12 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                     output: `100644 blob ${object}\t.fabrika/fabrika.toml`,
                     code: 0,
                   },
-                  { operation: "cat-file", flag: "blob", output: new Uint8Array([0xc3, 0x28]), code: 0 },
+                  {
+                    operation: "cat-file",
+                    flag: "blob",
+                    output: new Uint8Array([0xc3, 0x28]),
+                    code: 0,
+                  },
                   // The same settings path listed twice, each record well formed.
                   {
                     operation: "ls-tree",
@@ -381,7 +434,12 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                     code: 0,
                   },
                   // The object format with no common directory after it.
-                  { operation: "rev-parse", flag: "--show-object-format", output: "sha1\n", code: 0 },
+                  {
+                    operation: "rev-parse",
+                    flag: "--show-object-format",
+                    output: "sha1\n",
+                    code: 0,
+                  },
                 ];
 
                 for (const cell of tape) {
@@ -404,12 +462,16 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                       hits += faulted ? 1 : 0;
 
                       const output = faulted ? fault.output : "";
-                      const bytes = Predicate.isString(output) ? new TextEncoder().encode(output) : output;
+                      const bytes = Predicate.isString(output)
+                        ? new TextEncoder().encode(output)
+                        : output;
 
                       return Effect.succeed(
                         ChildProcessSpawner.makeHandle({
                           pid: ChildProcessSpawner.ProcessId(1),
-                          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(faulted ? fault.code : 128)),
+                          exitCode: Effect.succeed(
+                            ChildProcessSpawner.ExitCode(faulted ? fault.code : 128),
+                          ),
                           exitStatus: Effect.succeed({
                             _tag: "Exited",
                             code: ChildProcessSpawner.ExitCode(faulted ? fault.code : 128),
@@ -435,13 +497,18 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                     Effect.gen(function* () {
                       return yield* (yield* Repositories).open(f.repo);
                     }),
-                  ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, injected), Effect.exit);
+                  ).pipe(
+                    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, injected),
+                    Effect.exit,
+                  );
 
                   expect(hits).toBeGreaterThan(0);
                   expect(Exit.isFailure(exit)).toBe(true);
 
                   if (Exit.isFailure(exit)) {
-                    const fail = Option.getOrUndefined(Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"));
+                    const fail = Option.getOrUndefined(
+                      Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"),
+                    );
                     expect(fail?._tag === "Fail" && fail.error._tag).toBe("RepositoriesError");
                   }
                 }
@@ -544,12 +611,18 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
           yield* Effect.uninterruptible(
             Effect.promise(() =>
               fc.assert(
-                fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 4 }), async (tape) => {
-                  signal.throwIfAborted();
-                  await Effect.runPromiseWith(gitServices)(checkCleanupTape(seed, tape, layer.name === "memory"), {
-                    signal,
-                  });
-                }),
+                fc.asyncProperty(
+                  fc.array(fc.nat(), { minLength: 1, maxLength: 4 }),
+                  async (tape) => {
+                    signal.throwIfAborted();
+                    await Effect.runPromiseWith(gitServices)(
+                      checkCleanupTape(seed, tape, layer.name === "memory"),
+                      {
+                        signal,
+                      },
+                    );
+                  },
+                ),
                 { seed: 119120, numRuns: runsFor({ fast: 10, full: 100 }) },
               ),
             ),
@@ -588,7 +661,9 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
           const directory = yield* Effect.result(pinned.read("docs"));
           const commands = (yield* spawnCalls)
             .slice(beforeRead)
-            .flatMap(([command]) => (ChildProcess.isStandardCommand(command) ? [command.args] : []));
+            .flatMap(([command]) =>
+              ChildProcess.isStandardCommand(command) ? [command.args] : [],
+            );
           expect(commands.find((args) => args.includes("ls-tree"))?.slice(-5)).toEqual([
             "ls-tree",
             "-z",
@@ -662,9 +737,13 @@ it.effect.prop(
                 }),
             ),
           makeDirectory: (directory, options) =>
-            Function.pipe(directory, Str.startsWith(isolatedBase)) ? Effect.void : fs.makeDirectory(directory, options),
+            Function.pipe(directory, Str.startsWith(isolatedBase))
+              ? Effect.void
+              : fs.makeDirectory(directory, options),
           writeFileString: (file, value, options) =>
-            Function.pipe(file, Str.startsWith(isolatedBase)) ? Effect.void : fs.writeFileString(file, value, options),
+            Function.pipe(file, Str.startsWith(isolatedBase))
+              ? Effect.void
+              : fs.writeFileString(file, value, options),
           exists: (file) =>
             Function.pipe(file, Str.startsWith(isolatedBase))
               ? Effect.sync(() => temporary.has(file))
@@ -723,13 +802,20 @@ it.effect.prop(
               if (file === ".fabrika/fabrika.toml" && fault !== "absent") {
                 code = fault === "tree" ? 1 : 0;
                 output =
-                  fault === "type" ? `040000 tree ${documentId}\t${file}\0` : `100644 blob ${documentId}\t${file}\0`;
+                  fault === "type"
+                    ? `040000 tree ${documentId}\t${file}\0`
+                    : `100644 blob ${documentId}\t${file}\0`;
               } else if (file === "source.txt") {
                 output = `100644 blob ${commit === first ? firstBlob : secondBlob}\t${file}\0`;
               }
             } else if (args.includes("cat-file")) {
               code = fault === "blob" ? 1 : 0;
-              output = args.at(-1) === documentId ? "" : args.at(-1) === firstBlob ? "first source" : "later source";
+              output =
+                args.at(-1) === documentId
+                  ? ""
+                  : args.at(-1) === firstBlob
+                    ? "first source"
+                    : "later source";
             } else {
               return yield* Effect.die("unexpected Git operation");
             }
@@ -739,7 +825,10 @@ it.effect.prop(
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
-              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(code) }),
+              exitStatus: Effect.succeed({
+                _tag: "Exited",
+                code: ChildProcessSpawner.ExitCode(code),
+              }),
               isRunning: Effect.sync(() => held !== 0),
               kill: () => Effect.void,
               stdin: Sink.drain,

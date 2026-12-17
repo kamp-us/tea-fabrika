@@ -2,6 +2,7 @@ import { arbMsg, arbMsgSequence, arbRecordMsg, type MsgArbitraryTable } from "@d
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { memoryStorage, type Storage } from "../../program/storage.ts";
 import { type Name, openNames } from "./names.ts";
 
@@ -24,7 +25,9 @@ const WORDS = ["scout", "researcher", "a", "b-2"] as const;
 const PEOPLE = ["user:owner", "user:teammate"] as const;
 
 /** The two Msgs of `names`, as `take` and `free` send them. */
-type NamesMsg = { readonly type: "taken"; readonly name: Name } | { readonly type: "freed"; readonly name: string };
+type NamesMsg =
+  | { readonly type: "taken"; readonly name: Name }
+  | { readonly type: "freed"; readonly name: string };
 
 const entry = fc.record({
   name: fc.constantFrom(...WORDS),

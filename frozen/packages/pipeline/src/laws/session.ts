@@ -1,4 +1,5 @@
 import { NONE, type Session, session } from "@kampus/fabrika-old/agents/acp";
+
 import { type Law, law, type MsgOf, stepOf, type Update, type World } from "./explore.ts";
 
 // What one `acp` run keeps across a restart, under every order of messages:
@@ -45,12 +46,16 @@ export function sessionLaws<S extends Session>(): readonly Law<S, Msg, Cmd>[] {
     law<S, Msg, Cmd>("prompts are numbered in the order told, from 1, once each", ({ next }) => {
       const ns = next.waiting.map((w) => w.n);
       const first = next.turns + 1;
-      return ns.every((n, i) => n === first + i) ? null : `waiting ${ns.join(", ")} after ${next.turns} turns`;
+      return ns.every((n, i) => n === first + i)
+        ? null
+        : `waiting ${ns.join(", ")} after ${next.turns} turns`;
     }),
-    law<S, Msg, Cmd>("a turn ends only for the prompt whose turn is running", ({ prev, msg, next }) =>
-      next.turns > prev.turns && !(msg.type === "ended" && msg.n === prev.waiting[0]?.n)
-        ? `${msg.type} ended a turn while ${prev.waiting[0]?.n ?? "no prompt"} was running`
-        : null,
+    law<S, Msg, Cmd>(
+      "a turn ends only for the prompt whose turn is running",
+      ({ prev, msg, next }) =>
+        next.turns > prev.turns && !(msg.type === "ended" && msg.n === prev.waiting[0]?.n)
+          ? `${msg.type} ended a turn while ${prev.waiting[0]?.n ?? "no prompt"} was running`
+          : null,
     ),
   ];
 }

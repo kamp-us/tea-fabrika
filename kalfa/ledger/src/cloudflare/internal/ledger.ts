@@ -5,6 +5,7 @@
  * pushed to its connection too.
  */
 import { Context, Effect, Layer, Option } from "effect";
+
 import type { StorageFailed } from "../../Errors.ts";
 import * as Provider from "../../internal/provider.ts";
 import { Ledger, RemoteLedger } from "../../Ledger.ts";
@@ -35,7 +36,10 @@ export class Pushes extends Context.Service<
 >()("@kalfa/ledger/cloudflare/internal/Pushes") {}
 
 /** No connection to push to: a class with no sign-in, or an app's own class from `layer`, which holds none. Its pushes are dropped. */
-export const NO_PUSHES: Layer.Layer<Pushes> = Layer.succeed(Pushes, Pushes.of({ push: () => Effect.void }));
+export const NO_PUSHES: Layer.Layer<Pushes> = Layer.succeed(
+  Pushes,
+  Pushes.of({ push: () => Effect.void }),
+);
 
 /** `layer`, with how a reader leaves its parked rows, which the class's connections take out when they close. */
 export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission> = readonly []>(
@@ -71,7 +75,8 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
             wake: (wake) =>
               Option.match(connectionOf(wake.reader), {
                 onNone: () => app.wake(wake),
-                onSome: (id) => pushes.push(id, { _tag: "Wake", stream: wake.stream, revision: wake.revision }),
+                onSome: (id) =>
+                  pushes.push(id, { _tag: "Wake", stream: wake.stream, revision: wake.revision }),
               }),
           });
           // The work runs in the context of the write that handed it over, so a wake's span is in the writer's trace and its clock is the write's.
@@ -88,7 +93,10 @@ export const objectLayer = <const Admissions extends ReadonlyArray<AnyAdmission>
           return Context.make(Ledger, ledger).pipe(
             Context.add(RemoteLedger, ledger),
             Context.add(ParkedWaits, ParkedWaits.of({ wait: parking.wait })),
-            Context.add(Following.Follows, Following.Follows.of({ follow: following.follow, stop: following.stop })),
+            Context.add(
+              Following.Follows,
+              Following.Follows.of({ follow: following.follow, stop: following.stop }),
+            ),
             // A connection that closed takes out its parked rows and its follow rows; a failure of the first still tries the second.
             Context.add(
               Parking.Leaving,

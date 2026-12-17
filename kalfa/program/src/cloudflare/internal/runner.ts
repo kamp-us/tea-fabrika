@@ -33,10 +33,17 @@ import {
   Stream,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import { isTakenOver } from "../../internal/exit.ts";
 import { type Exited, fateOf, type Started, type TakenOverFact } from "../../internal/facts.ts";
 import { openLedgerJournal } from "../../internal/ledger.ts";
-import { appendFact, inboxOf, readFacts, startOnce, unavailable as unavailableOf } from "../../internal/ledgerFacts.ts";
+import {
+  appendFact,
+  inboxOf,
+  readFacts,
+  startOnce,
+  unavailable as unavailableOf,
+} from "../../internal/ledgerFacts.ts";
 import { deliveryOf } from "../../internal/ledgerInbox.ts";
 import { hasArgs, type Parts } from "../../internal/parts.ts";
 import { bootLife, mintPid } from "../../internal/process.ts";
@@ -126,7 +133,11 @@ const faultOf = (cause: Cause.Cause<unknown>): Fault => {
     return { _tag: "taken_over" };
   }
 
-  const thrown = Cause.isDieReason(reason) ? reason.defect : Cause.isFailReason(reason) ? reason.error : undefined;
+  const thrown = Cause.isDieReason(reason)
+    ? reason.defect
+    : Cause.isFailReason(reason)
+      ? reason.error
+      : undefined;
   const unavailable = unavailableIn(thrown);
 
   if (unavailable !== undefined && unavailable.reason._tag !== "BadRow") {
@@ -156,14 +167,19 @@ interface Counts {
 }
 
 /** The runner over its ports, with its programs by name and its decoded settings. */
-export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Settings, ports: Ports): Runner => {
+export const makeRunner = (
+  programs: ReadonlyMap<string, Parts>,
+  settings: Settings,
+  ports: Ports,
+): Runner => {
   const lock = Semaphore.makeUnsafe(1);
   const rows = rowsOn(ports.kv);
   const { ledger, parked, place } = ports;
   const process = processOn(ledger, settings);
   const retry = Duration.toMillis(settings.retry);
   const recheck = Duration.toMillis(settings.recheck);
-  const unavailable = (reason: Failure | ProgramUnavailable["reason"]) => new ProgramUnavailable({ reason });
+  const unavailable = (reason: Failure | ProgramUnavailable["reason"]) =>
+    new ProgramUnavailable({ reason });
 
   /** The programs' services, the runner's `Process` and the app's, set under every wake. A step's requirements are erased here. */
   const provided = <A, E>(effect: Effect.Effect<A, E, unknown>): Effect.Effect<A, E> =>
@@ -200,7 +216,13 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
         Effect.gen(function* () {
           const floor = row.floor;
           const args = yield* argsOf(parts, row);
-          const opened = yield* openLedgerJournal(ledger, row.journal, row.open, settings.conflicts, unavailable);
+          const opened = yield* openLedgerJournal(
+            ledger,
+            row.journal,
+            row.open,
+            settings.conflicts,
+            unavailable,
+          );
           const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
             self: { name: row.process, pid: row.pid },
             ready: Effect.void,
@@ -209,11 +231,19 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           const recovered = yield* life.recovered;
           /** The row, put with what the life reached once every end so far is on the stream. */
           const written = Effect.suspend(() =>
-            rows.put({ ...row, cursor: Math.max(life.cursor(), floor), earliest: Option.getOrNull(life.earliest()) }),
+            rows.put({
+              ...row,
+              cursor: Math.max(life.cursor(), floor),
+              earliest: Option.getOrNull(life.earliest()),
+            }),
           );
 
           yield* outputs.write(recovered);
-          yield* outputs.catchUp(Math.max(row.cursor, floor), life, new Set(recovered.map((end) => end.answers)));
+          yield* outputs.catchUp(
+            Math.max(row.cursor, floor),
+            life,
+            new Set(recovered.map((end) => end.answers)),
+          );
           yield* outputs.write(yield* life.fireDue);
           yield* written;
 
@@ -237,13 +267,18 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
             }
           }
 
-          return { taken, cursor: life.cursor(), earliest: Option.getOrUndefined(life.earliest()) } satisfies Ran;
+          return {
+            taken,
+            cursor: life.cursor(),
+            earliest: Option.getOrUndefined(life.earliest()),
+          } satisfies Ran;
         }),
       ).pipe(Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } })),
     );
 
   /** The alarm points a row asks for as it stands: its earliest timer, if any. */
-  const pointsOf = (row: Live): ReadonlyArray<number> => (row.earliest === null ? [] : [row.earliest]);
+  const pointsOf = (row: Live): ReadonlyArray<number> =>
+    row.earliest === null ? [] : [row.earliest];
 
   /**
    * A life that ended badly, by its fault: cut goes on being cut; taken over writes the pid's `taken_over` fact, then leaves the row; a Ledger failure is reported
@@ -281,7 +316,11 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
 
           return [now + retry];
         case "defect":
-          return yield* endWith({ _tag: "exited", pid: row.pid, reason: { _tag: "defect", class: fault.class } });
+          return yield* endWith({
+            _tag: "exited",
+            pid: row.pid,
+            reason: { _tag: "defect", class: fault.class },
+          });
       }
     }).pipe(Effect.orDie);
 
@@ -296,7 +335,11 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
       let budget = settings.batch;
 
       for (;;) {
-        const waited = yield* parked.wait(place, inboxOf(row.process), Revision.make(Math.max(row.cursor, row.floor)));
+        const waited = yield* parked.wait(
+          place,
+          inboxOf(row.process),
+          Revision.make(Math.max(row.cursor, row.floor)),
+        );
         const now = yield* Clock.currentTimeMillis;
         const due = row.earliest !== null && row.earliest <= now;
 
@@ -338,7 +381,9 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
       ledger.read(inboxOf(name), Revision.make(0)).pipe(
         Stream.takeWhile((entry) => entry.position < position),
         Stream.runLast,
-        Effect.map((last) => Option.match(last, { onNone: () => 0, onSome: (entry) => entry.revision })),
+        Effect.map((last) =>
+          Option.match(last, { onNone: () => 0, onSome: (entry) => entry.revision }),
+        ),
       ),
     );
 
@@ -354,7 +399,13 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           Effect.scoped(
             Effect.gen(function* () {
               const args = yield* argsOf(parts, row);
-              const opened = yield* openLedgerJournal(ledger, row.journal, row.open, settings.conflicts, unavailable);
+              const opened = yield* openLedgerJournal(
+                ledger,
+                row.journal,
+                row.open,
+                settings.conflicts,
+                unavailable,
+              );
               const life = yield* bootLife(parts, { args, hasArgs: hasArgs(parts) }, opened, {
                 self: { name: row.process, pid: row.pid },
                 ready: Effect.void,
@@ -362,7 +413,9 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
 
               return Option.getOrNull(life.earliest());
             }),
-          ).pipe(Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } })),
+          ).pipe(
+            Effect.withSpan("program.run", { attributes: { "kalfa.program.name": parts.name } }),
+          ),
         ),
       );
 
@@ -379,7 +432,10 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
 
         yield* rows.delete(row.process);
 
-        return { answer: { _tag: "not_started", reason: notStarted(booted) }, failed: booted.cause } as const;
+        return {
+          answer: { _tag: "not_started", reason: notStarted(booted) },
+          failed: booted.cause,
+        } as const;
       }
 
       const claimed = yield* startOnce(ledger, startedOf(row), settings.conflicts);
@@ -418,11 +474,16 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
             done.live !== undefined
               ? serveLive(done.live, counts)
               : // No caller waits on a start finished by a later wake, so a failed init is reported here.
-                Effect.as(done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed), []),
+                Effect.as(
+                  done.failed === undefined ? Effect.void : ErrorReporter.report(done.failed),
+                  [],
+                ),
           ),
           Effect.catchCause((cause) =>
             Effect.flatMap(Clock.currentTimeMillis, (now) =>
-              faultOf(cause)._tag === "cut" ? Effect.interrupt : Effect.as(ErrorReporter.report(cause), [now + retry]),
+              faultOf(cause)._tag === "cut"
+                ? Effect.interrupt
+                : Effect.as(ErrorReporter.report(cause), [now + retry]),
             ),
           ),
         );
@@ -466,7 +527,9 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
           const left = yield* Effect.orDie(rows.all);
           const after = yield* Clock.currentTimeMillis;
 
-          yield* left.length === 0 ? ports.alarm.clear : ports.alarm.set(Math.min(after + recheck, ...points));
+          yield* left.length === 0
+            ? ports.alarm.clear
+            : ports.alarm.set(Math.min(after + recheck, ...points));
           yield* Effect.annotateCurrentSpan({
             "kalfa.program.cloudflare.hosted": counts.hosted,
             "kalfa.program.cloudflare.taken": counts.taken,
@@ -487,12 +550,19 @@ export const makeRunner = (programs: ReadonlyMap<string, Parts>, settings: Setti
       const parts = yield* partsFor(call.program);
 
       if (parts.args === undefined && call.args !== undefined) {
-        return yield* Effect.die(new Error(`program ${parts.name} takes no args, and the start gave some`));
+        return yield* Effect.die(
+          new Error(`program ${parts.name} takes no args, and the start gave some`),
+        );
       }
 
       if (parts.args !== undefined) {
         yield* Schema.decodeUnknownEffect(Schema.toCodecJson(parts.args))(call.args).pipe(
-          Effect.mapError(() => new Error(`the args of the start of ${call.process} do not fit program ${parts.name}`)),
+          Effect.mapError(
+            () =>
+              new Error(
+                `the args of the start of ${call.process} do not fit program ${parts.name}`,
+              ),
+          ),
           Effect.orDie,
         );
       }

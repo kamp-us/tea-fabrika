@@ -1,6 +1,22 @@
-import { type Book, criteria, EMPTY, type Entry, standingAt, type Wording } from "../criteria/book.ts";
+import {
+  type Book,
+  criteria,
+  EMPTY,
+  type Entry,
+  standingAt,
+  type Wording,
+} from "../criteria/book.ts";
 import { criterionId, taskId } from "../ids.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // A plan's criteria book under every order of events: its world, its laws,
 // and one planted mistake per law.
@@ -48,7 +64,9 @@ export function criteriaWorld(): World<Book, Msg, Cmd> {
 /** Each criterion's standing at each head, as `c1@A: met v1`. */
 const standings = (b: Book): ReadonlyMap<string, string> =>
   new Map(
-    HEADS.flatMap((head) => standingAt(b, head).map((s) => [`${s.id}@${head}`, `${s.state} v${s.version}`] as const)),
+    HEADS.flatMap((head) =>
+      standingAt(b, head).map((s) => [`${s.id}@${head}`, `${s.state} v${s.version}`] as const),
+    ),
   );
 
 export function criteriaLaws<S extends Book>(): readonly Law<S, Msg, Cmd>[] {
@@ -70,30 +88,35 @@ export function criteriaLaws<S extends Book>(): readonly Law<S, Msg, Cmd>[] {
         ? null
         : `an added criterion got ${fresh.map((e) => e.id).join(", ") || "no new id"}; the book had ${was.join(", ") || "none"}`;
     }),
-    law<S, Msg, Cmd>("an added criterion never moves another criterion's verdict", ({ prev, msg, next }) => {
-      if (msg.type !== "added") {
-        return null;
-      }
-
-      const after = standings(next);
-
-      for (const [key, was] of standings(prev)) {
-        const now = after.get(key);
-
-        if (now !== was) {
-          return `${key} was ${was} and is ${now ?? "gone"} after an add`;
+    law<S, Msg, Cmd>(
+      "an added criterion never moves another criterion's verdict",
+      ({ prev, msg, next }) => {
+        if (msg.type !== "added") {
+          return null;
         }
-      }
 
-      return null;
-    }),
+        const after = standings(next);
+
+        for (const [key, was] of standings(prev)) {
+          const now = after.get(key);
+
+          if (now !== was) {
+            return `${key} was ${was} and is ${now ?? "gone"} after an add`;
+          }
+        }
+
+        return null;
+      },
+    ),
     watched<S, Msg, Cmd, readonly string[]>(
       "a reworded criterion is open until judged at its new version",
       [],
       (passes, { prev, msg, next }) => {
         const seen =
           msg.type === "judged" && msg.row.grade === "pass"
-            ? [...new Set([...passes, `${msg.row.criterion}@${msg.row.head} v${msg.row.version}`])].sort()
+            ? [
+                ...new Set([...passes, `${msg.row.criterion}@${msg.row.head} v${msg.row.version}`]),
+              ].sort()
             : passes;
 
         if (msg.type === "reworded") {
@@ -114,7 +137,9 @@ export function criteriaLaws<S extends Book>(): readonly Law<S, Msg, Cmd>[] {
         for (const head of HEADS) {
           for (const s of standingAt(next, head)) {
             if (s.state === "met" && !seen.includes(`${s.id}@${head} v${s.version}`)) {
-              return broke(`${s.id} is met at ${head} v${s.version}, and no review passed that wording there`);
+              return broke(
+                `${s.id} is met at ${head} v${s.version}, and no review passed that wording there`,
+              );
             }
           }
         }
@@ -122,15 +147,19 @@ export function criteriaLaws<S extends Book>(): readonly Law<S, Msg, Cmd>[] {
         return seen;
       },
     ),
-    watched<S, Msg, Cmd, readonly string[]>("a removed id never comes back", [], (retired, { msg, next }) => {
-      const back = next.live.find((e) => retired.includes(e.id));
+    watched<S, Msg, Cmd, readonly string[]>(
+      "a removed id never comes back",
+      [],
+      (retired, { msg, next }) => {
+        const back = next.live.find((e) => retired.includes(e.id));
 
-      if (back !== undefined) {
-        return broke(`${back.id} was removed and is live again after ${msg.type}`);
-      }
+        if (back !== undefined) {
+          return broke(`${back.id} was removed and is live again after ${msg.type}`);
+        }
 
-      return [...new Set([...retired, ...next.retired.map((e) => e.id)])].sort();
-    }),
+        return [...new Set([...retired, ...next.retired.map((e) => e.id)])].sort();
+      },
+    ),
     law<S, Msg, Cmd>("every wording a criterion had is kept", ({ prev, next }) => {
       for (const e of known(prev)) {
         const now = known(next).find((k) => k.id === e.id);
@@ -139,7 +168,9 @@ export function criteriaLaws<S extends Book>(): readonly Law<S, Msg, Cmd>[] {
           return `${e.id} left the book`;
         }
 
-        const kept = e.wordings.every((w, i) => JSON.stringify(now.wordings[i]) === JSON.stringify(w));
+        const kept = e.wordings.every(
+          (w, i) => JSON.stringify(now.wordings[i]) === JSON.stringify(w),
+        );
 
         if (!kept) {
           return `${e.id}'s wordings were ${JSON.stringify(e.wordings)} and are ${JSON.stringify(now.wordings)}`;
@@ -176,7 +207,13 @@ export const reusesIds: Update<Book, Msg, Cmd> = (b, m) => {
   }
 
   const id = criterionId(`c${b.live.length + 1}`);
-  return [{ ...b, live: [...b.live, { id, task: m.task, wordings: [{ version: 1, text: m.text, by: m.by }] }] }, []];
+  return [
+    {
+      ...b,
+      live: [...b.live, { id, task: m.task, wordings: [{ version: 1, text: m.text, by: m.by }] }],
+    },
+    [],
+  ];
 };
 
 /**
@@ -235,7 +272,10 @@ export const passCarriesOver: Update<Book, Msg, Cmd> = (b, m) => {
   }
 
   const entry = b.live.find((e) => e.id === m.row.criterion);
-  return criteriaUpdate(b, entry === undefined ? m : { ...m, row: { ...m.row, version: versionOf(entry) } });
+  return criteriaUpdate(
+    b,
+    entry === undefined ? m : { ...m, row: { ...m.row, version: versionOf(entry) } },
+  );
 };
 
 /** A reword of a removed criterion brings it back. */
@@ -246,5 +286,8 @@ export const rewordRevives: Update<Book, Msg, Cmd> = (b, m) => {
     return criteriaUpdate(b, m);
   }
 
-  return criteriaUpdate({ ...b, live: [...b.live, gone], retired: b.retired.filter((e) => e !== gone) }, m);
+  return criteriaUpdate(
+    { ...b, live: [...b.live, gone], retired: b.retired.filter((e) => e !== gone) },
+    m,
+  );
 };

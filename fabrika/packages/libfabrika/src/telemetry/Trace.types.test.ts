@@ -1,5 +1,6 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Schema } from "effect";
+
 import * as Trace from "./Trace.ts";
 
 const types = () => {
@@ -24,9 +25,15 @@ it.prop(
   ({ value }) => {
     expectTypeOf(types).toBeFunction(); // CI checks the uncalled type law.
     expect(Trace.SumPoint).toBeDefined();
-    expect(Schema.is(Trace.SumPoint)({ _tag: "sum", piece: "gateway.route", hour: 0, count: 1, refused: value })).toBe(
-      value === "reserved" || value === "rate_limited" || value === "other",
-    );
+    expect(
+      Schema.is(Trace.SumPoint)({
+        _tag: "sum",
+        piece: "gateway.route",
+        hour: 0,
+        count: 1,
+        refused: value,
+      }),
+    ).toBe(value === "reserved" || value === "rate_limited" || value === "other");
     expect(Schema.is(Trace.Refused)("reserved")).toBe(true);
     expect(Schema.is(Trace.Refused)("rate_limited")).toBe(true);
     expect(Schema.is(Trace.Refused)("other")).toBe(true);

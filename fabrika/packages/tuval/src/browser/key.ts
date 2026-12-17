@@ -9,7 +9,11 @@
 // compare-and-set, so a second tab that asks again takes the first one's replacement.
 //
 // It provides transport's `ClientKey` contract; the window consumes it.
-import { ClientKey, ClientKeyError as StoreError, type Identity } from "@kampus/libfabrika/transport/ClientKey";
+import {
+  ClientKey,
+  ClientKeyError as StoreError,
+  type Identity,
+} from "@kampus/libfabrika/transport/ClientKey";
 import { KeyLine } from "@kampus/libfabrika/transport/Sshsig";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -18,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { errorClass } from "./index.ts";
 
 const DB = "fabrika";
@@ -36,7 +41,8 @@ const USES: Array<KeyUsage> = ["sign", "verify"];
  *  `TypeError`, else `other`. Never its message. */
 const platformName = errorClass;
 
-const storeFailure = (op: StoreError["op"]) => (error: unknown) => StoreError.make({ op, error: platformName(error) });
+const storeFailure = (op: StoreError["op"]) => (error: unknown) =>
+  StoreError.make({ op, error: platformName(error) });
 
 type Stored = {
   readonly pair: CryptoKeyPair;

@@ -1,6 +1,18 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Context, Effect, Exit, Option, Redacted, References, Schema, Tracer } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Option,
+  Redacted,
+  References,
+  Schema,
+  Tracer,
+} from "effect";
 import type { Scope } from "effect";
+
 import { failureSuite } from "./Failure.test-support.ts";
 import type { FinishedSpan, Store } from "./index.ts";
 import { tracer } from "./index.ts";
@@ -33,9 +45,12 @@ const only = (spans: ReadonlyArray<FinishedSpan>) => {
   expect(spans).toHaveLength(1);
   return spans[0]!;
 };
-class Declared extends Schema.TaggedError<Declared, { readonly brand: unique symbol }>()("Declared", {
-  marker: Schema.String,
-}) {}
+class Declared extends Schema.TaggedError<Declared, { readonly brand: unique symbol }>()(
+  "Declared",
+  {
+    marker: Schema.String,
+  },
+) {}
 
 export const suite = (nameOfStore: string, subject: Subject): void => {
   describe(nameOfStore, () => {
@@ -51,7 +66,9 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           const result = yield* nestedSpans(names, copies, read).pipe(Effect.withTracer(active));
           expect(result.started).toEqual([]);
           expect(byId(result.finished)).toEqual(result.children.toSorted());
-          expect(result.finished.map((span) => span.name)).toEqual(Array.from({ length: copies }, () => names.child));
+          expect(result.finished.map((span) => span.name)).toEqual(
+            Array.from({ length: copies }, () => names.child),
+          );
           const completed = [result.root, ...result.children];
           expect(new Set(completed).size).toBe(completed.length);
           expect(byId(yield* read)).toEqual(completed.toSorted());
@@ -82,11 +99,17 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
         Effect.gen(function* () {
           const { store, read } = yield* subject.make;
           const external = Tracer.externalSpan({ traceId, spanId, sampled });
-          const other = Tracer.externalSpan({ traceId: `f${traceId.slice(1)}`, spanId, sampled: !sampled });
+          const other = Tracer.externalSpan({
+            traceId: `f${traceId.slice(1)}`,
+            spanId,
+            sampled: !sampled,
+          });
           const cross = { span: other, attributes: { mark } };
           const [root, child, explicit] = yield* Effect.gen(function* () {
             const root = yield* Effect.currentSpan;
-            const child = yield* Effect.currentSpan.pipe(Effect.withSpan(`${name}.child`, { links: [cross] }));
+            const child = yield* Effect.currentSpan.pipe(
+              Effect.withSpan(`${name}.child`, { links: [cross] }),
+            );
             const explicit = yield* Effect.currentSpan.pipe(
               Effect.withSpan(`${name}.explicit`, {
                 parent: external,
@@ -94,7 +117,10 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
               }),
             );
             return [root, child, explicit] as const;
-          }).pipe(Effect.withSpan(name, { root: true, links: [cross] }), Effect.withTracer(tracer(store)));
+          }).pipe(
+            Effect.withSpan(name, { root: true, links: [cross] }),
+            Effect.withTracer(tracer(store)),
+          );
           const spans = yield* read;
           const kept = (span: Tracer.Span) => spans.find((record) => record.spanId === span.spanId);
           const link = { ...ref(other), attributes: { mark } };
@@ -105,7 +131,10 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           expect(kept(child)?.links).toEqual([link]);
           expect(kept(explicit)?.parent).toEqual(ref(external));
           expect(kept(explicit)?.traceId).toBe(traceId);
-          expect(kept(explicit)?.links).toEqual([{ ...ref(external), attributes: { same: true } }, link]);
+          expect(kept(explicit)?.links).toEqual([
+            { ...ref(external), attributes: { same: true } },
+            link,
+          ]);
         }),
       depth,
     );
@@ -126,7 +155,16 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
         Effect.gen(function* () {
           const { store, read } = yield* subject.make;
           const active = tracer(store);
-          const values = { text, number, flag, words, numbers, flags, empty: [], ["__proto__"]: "own-key" };
+          const values = {
+            text,
+            number,
+            flag,
+            words,
+            numbers,
+            flags,
+            empty: [],
+            ["__proto__"]: "own-key",
+          };
           const different = { ...values, flag: !flag };
           const expected = new Map<string, FinishedSpan>();
           const kinds = ["internal", "server", "client", "producer", "consumer"] as const;
@@ -196,41 +234,100 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
               throw new Error(marker);
             },
           });
-          const compound = Cause.fromReasons([Cause.makeDieReason(defect), Cause.makeFailReason(declared)]);
+          const compound = Cause.fromReasons([
+            Cause.makeDieReason(defect),
+            Cause.makeFailReason(declared),
+          ]);
           const cases = [
-            { label: "success", exit: Exit.succeed(marker), outcome: "success", errorType: undefined },
-            { label: "declared", exit: Exit.fail(declared), outcome: "failure", errorType: "Declared" },
-            { label: "defect", exit: Exit.die(defect), outcome: "failure", errorType: "RangeError" },
-            { label: "string-failure", exit: Exit.fail(marker), outcome: "failure", errorType: "string" },
-            { label: "number-defect", exit: Exit.die(mark.length), outcome: "failure", errorType: "number" },
-            { label: "revoked-failure", exit: Exit.fail(revoked), outcome: "failure", errorType: "object" },
-            { label: "revoked-defect", exit: Exit.die(revoked), outcome: "failure", errorType: "object" },
+            {
+              label: "success",
+              exit: Exit.succeed(marker),
+              outcome: "success",
+              errorType: undefined,
+            },
+            {
+              label: "declared",
+              exit: Exit.fail(declared),
+              outcome: "failure",
+              errorType: "Declared",
+            },
+            {
+              label: "defect",
+              exit: Exit.die(defect),
+              outcome: "failure",
+              errorType: "RangeError",
+            },
+            {
+              label: "string-failure",
+              exit: Exit.fail(marker),
+              outcome: "failure",
+              errorType: "string",
+            },
+            {
+              label: "number-defect",
+              exit: Exit.die(mark.length),
+              outcome: "failure",
+              errorType: "number",
+            },
+            {
+              label: "revoked-failure",
+              exit: Exit.fail(revoked),
+              outcome: "failure",
+              errorType: "object",
+            },
+            {
+              label: "revoked-defect",
+              exit: Exit.die(revoked),
+              outcome: "failure",
+              errorType: "object",
+            },
             {
               label: "throwing-error-prototype",
               exit: Exit.fail(throwingPrototype),
               outcome: "failure",
               errorType: "object",
             },
-            { label: "compound", exit: Exit.failCause(compound), outcome: "failure", errorType: "Declared" },
-            { label: "interruption", exit: Exit.interrupt(21), outcome: "interruption", errorType: undefined },
+            {
+              label: "compound",
+              exit: Exit.failCause(compound),
+              outcome: "failure",
+              errorType: "Declared",
+            },
+            {
+              label: "interruption",
+              exit: Exit.interrupt(21),
+              outcome: "interruption",
+              errorType: undefined,
+            },
           ] as const;
           for (const { label, exit, errorType } of cases) {
-            const input: Exit.Exit<string, string | Declared | { marker: string } | RangeError> = exit;
+            const input: Exit.Exit<string, string | Declared | { marker: string } | RangeError> =
+              exit;
             const actual = yield* input.pipe(
-              Effect.withSpan(`${name}.${label}`, { attributes: errorType ? { "error.type": "stale" } : {} }),
+              Effect.withSpan(`${name}.${label}`, {
+                attributes: errorType ? { "error.type": "stale" } : {},
+              }),
               Effect.exit,
               Effect.withTracer(active),
             );
             expect(actual._tag, label).toBe(input._tag);
-            if (Exit.isSuccess(actual) && Exit.isSuccess(input)) expect(actual.value).toBe(input.value);
+            if (Exit.isSuccess(actual) && Exit.isSuccess(input))
+              expect(actual.value).toBe(input.value);
             if (Exit.isFailure(actual) && Exit.isFailure(input)) {
               const payload = (reason: Cause.Reason<unknown>) =>
-                Cause.isFailReason(reason) ? reason.error : Cause.isDieReason(reason) ? reason.defect : reason.fiberId;
+                Cause.isFailReason(reason)
+                  ? reason.error
+                  : Cause.isDieReason(reason)
+                    ? reason.defect
+                    : reason.fiberId;
               expect(actual.cause.reasons.map((reason) => reason._tag)).toEqual(
                 input.cause.reasons.map((reason) => reason._tag),
               );
               for (const [index, reason] of input.cause.reasons.entries()) {
-                expect(Object.is(payload(actual.cause.reasons[index]!), payload(reason)), label).toBe(true);
+                expect(
+                  Object.is(payload(actual.cause.reasons[index]!), payload(reason)),
+                  label,
+                ).toBe(true);
               }
             }
           }
@@ -274,18 +371,24 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
             span.event(`${name}.event`, 123n, attrs("event"));
             span.addLinks([{ span, attributes: attrs("link") }]);
             return span;
-          }).pipe(Effect.withSpan(name, { attributes: attrs("span") }), Effect.withTracer(tracer(store)));
+          }).pipe(
+            Effect.withSpan(name, { attributes: attrs("span") }),
+            Effect.withTracer(tracer(store)),
+          );
           const span = only(yield* read);
           expect(span.spanId).toBe(current.spanId);
           expect(span.attributes).toEqual({ safe: `span-${mark}`, hidden: "<redacted>" });
           expect(span.events.map((event) => event.attributes)).toEqual([
             { safe: `event-${mark}`, hidden: "<redacted>" },
           ]);
-          expect(span.links.map((link) => link.attributes)).toEqual([{ safe: `link-${mark}`, hidden: "<redacted>" }]);
+          expect(span.links.map((link) => link.attributes)).toEqual([
+            { safe: `link-${mark}`, hidden: "<redacted>" },
+          ]);
           expect(
             contains(
               span,
-              (value) => Redacted.isRedacted(value) || (typeof value === "string" && value.includes(marker)),
+              (value) =>
+                Redacted.isRedacted(value) || (typeof value === "string" && value.includes(marker)),
             ),
           ).toBe(false);
         }),
@@ -324,7 +427,11 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
               span.event(`${name}.event`, 12n, attributes);
               span.addLinks([{ span, attributes }]);
               return mark;
-            }).pipe(Effect.withSpan(`${name}.${index}`, { attributes }), Effect.exit, Effect.withTracer(active));
+            }).pipe(
+              Effect.withSpan(`${name}.${index}`, { attributes }),
+              Effect.exit,
+              Effect.withTracer(active),
+            );
             expect(Exit.isSuccess(exit) && exit.value).toBe(mark);
           }
           expect(getterReads).toBe(0);
@@ -333,7 +440,11 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           for (const span of spans) {
             expect(span.events).toHaveLength(1);
             expect(span.links).toHaveLength(1);
-            for (const attributes of [span.attributes, span.events[0]!.attributes, span.links[0]!.attributes]) {
+            for (const attributes of [
+              span.attributes,
+              span.events[0]!.attributes,
+              span.links[0]!.attributes,
+            ]) {
               expect(attributes.safe).toBe(safe);
               expect(attributes.good).toEqual([mark]);
             }
@@ -366,20 +477,33 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
                 key === "bad" ? throwingTrap() : Object.getOwnPropertyDescriptor(target, key),
             },
           );
-          const records = [revokedProxy({}), new Proxy({}, { ownKeys: throwingTrap }), partial, { safe: mark }];
+          const records = [
+            revokedProxy({}),
+            new Proxy({}, { ownKeys: throwingTrap }),
+            partial,
+            { safe: mark },
+          ];
           const exit = yield* Effect.gen(function* () {
             const span = yield* Effect.currentSpan;
             for (const [index, attributes] of records.entries()) {
               span.event(`${name}.${index}`, time + BigInt(index), attributes);
               span.addLinks([
                 {
-                  span: Tracer.externalSpan({ traceId: span.traceId, spanId: `link-${index}`, sampled: true }),
+                  span: Tracer.externalSpan({
+                    traceId: span.traceId,
+                    spanId: `link-${index}`,
+                    sampled: true,
+                  }),
                   attributes,
                 },
               ]);
             }
             return ref(span);
-          }).pipe(Effect.withSpan(name, { attributes: { kept: mark } }), Effect.exit, Effect.withTracer(tracer(store)));
+          }).pipe(
+            Effect.withSpan(name, { attributes: { kept: mark } }),
+            Effect.exit,
+            Effect.withTracer(tracer(store)),
+          );
           expect(Exit.isSuccess(exit)).toBe(true);
           expect(getterReads).toBe(0);
           const span = only(yield* read);
@@ -388,8 +512,14 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           expect(span.events.map((event) => [event.name, event.timeUnixNano])).toEqual(
             records.map((_, index) => [`${name}.${index}`, time + BigInt(index)]),
           );
-          expect(span.links.map(({ traceId, spanId, sampled }) => ({ traceId, spanId, sampled }))).toEqual(
-            records.map((_, index) => ({ traceId: span.traceId, spanId: `link-${index}`, sampled: true })),
+          expect(
+            span.links.map(({ traceId, spanId, sampled }) => ({ traceId, spanId, sampled })),
+          ).toEqual(
+            records.map((_, index) => ({
+              traceId: span.traceId,
+              spanId: `link-${index}`,
+              sampled: true,
+            })),
           );
           for (const index of [2, 3]) {
             expect(span.events[index]?.attributes.safe).toBe(mark);
@@ -411,7 +541,10 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
             if (writing) return write;
             writing = true;
             const probe = Effect.gen(function* () {
-              observations.push({ tracer: yield* Effect.tracer, enabled: yield* References.TracerEnabled });
+              observations.push({
+                tracer: yield* Effect.tracer,
+                enabled: yield* References.TracerEnabled,
+              });
               yield* write;
             }).pipe(Effect.withSpan("probe.write"));
             return probe.pipe(
@@ -438,7 +571,10 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
           expect(observation.enabled).toBe(false);
         }
         expect(allocations).toEqual(["probe.first", "probe.last"]);
-        expect((yield* read).map((span) => span.name).toSorted()).toEqual(["probe.first", "probe.last"]);
+        expect((yield* read).map((span) => span.name).toSorted()).toEqual([
+          "probe.first",
+          "probe.last",
+        ]);
       }),
     );
 
@@ -536,7 +672,9 @@ export const suite = (nameOfStore: string, subject: Subject): void => {
                 attributes: { mark: `event-${mark}`, values: [`before-${mark}`] },
               },
             ],
-            links: [{ ...ref(span), attributes: { mark: `link-${mark}`, values: [`before-${mark}`] } }],
+            links: [
+              { ...ref(span), attributes: { mark: `link-${mark}`, values: [`before-${mark}`] } },
+            ],
           };
           expect(offered).toEqual([expected]);
           const first = yield* read;

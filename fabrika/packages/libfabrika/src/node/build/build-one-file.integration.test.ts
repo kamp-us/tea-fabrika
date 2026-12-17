@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -41,19 +42,22 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { type Rule, transform } from "lightningcss";
 import { parseSync } from "oxc-parser";
 import { rolldown, type RolldownOptions, type OutputOptions, type RolldownOutput } from "rolldown";
 import { afterEach, describe, expect, vi } from "vitest";
+
 import type { BuildError } from "../../runtime/Built.ts";
 import * as StartsTest from "../../settings/StartsTest.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -136,7 +140,9 @@ process.stdout.write(JSON.stringify({model,records,updates}));
                 Schema.fromJsonString(
                   Schema.Struct({
                     model: Schema.Struct({ count: Schema.Int }),
-                    records: Schema.Array(Schema.TaggedStruct("ok", { value: Schema.Struct({ _tag: Schema.String }) })),
+                    records: Schema.Array(
+                      Schema.TaggedStruct("ok", { value: Schema.Struct({ _tag: Schema.String }) }),
+                    ),
                     updates: Schema.Int,
                   }),
                 ),
@@ -174,7 +180,9 @@ type Built = {
   readonly brain: string;
   readonly build: string;
   readonly programs: Readonly<Record<string, { readonly hash: string; readonly source: string }>>;
-  readonly assets: Readonly<Record<string, { readonly hash: string; readonly type: string; readonly body: string }>>;
+  readonly assets: Readonly<
+    Record<string, { readonly hash: string; readonly type: string; readonly body: string }>
+  >;
 };
 
 type Build = {
@@ -200,11 +208,18 @@ const fixture = (value: string, count = 1) => {
   mkdirSync(join(home, "node_modules/@p16"), { recursive: true });
 
   for (const name of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    symlinkSync(join(ROOT, "fabrika/apps/fabrika/node_modules", name), join(home, "node_modules", name), "dir");
+    symlinkSync(
+      join(ROOT, "fabrika/apps/fabrika/node_modules", name),
+      join(home, "node_modules", name),
+      "dir",
+    );
   }
 
   const programs: Selection[] = [];
-  symlinkSync(join(import.meta.dirname, "../../../node_modules/react"), join(home, "node_modules/react"));
+  symlinkSync(
+    join(import.meta.dirname, "../../../node_modules/react"),
+    join(home, "node_modules/react"),
+  );
 
   for (let n = 0; n < count; n++) {
     const short = `program${n}`,
@@ -419,46 +434,53 @@ describe("P16 p33 one-file build", () => {
         runs,
       ),
   );
-  it("same file: clean builds ignore time and checkout path for equal chaos", { timeout: buildTimeout() }, () =>
-    fc.assert(
-      fc.asyncProperty(graph, async ({ text, count, chaos }) => {
-        vi.useFakeTimers({ toFake: ["Date"] });
-        vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2030-01-01")));
+  it(
+    "same file: clean builds ignore time and checkout path for equal chaos",
+    { timeout: buildTimeout() },
+    () =>
+      fc.assert(
+        fc.asyncProperty(graph, async ({ text, count, chaos }) => {
+          vi.useFakeTimers({ toFake: ["Date"] });
+          vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2030-01-01")));
 
-        const a = fixture(text, count),
-          first = await build({ ...a.options, chaos });
+          const a = fixture(text, count),
+            first = await build({ ...a.options, chaos });
 
-        vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2031-01-01")));
+          vi.setSystemTime(DateTime.toDateUtc(DateTime.makeUnsafe("2031-01-01")));
 
-        const b = fixture(text, count),
-          second = await build({ ...b.options, chaos });
+          const b = fixture(text, count),
+            second = await build({ ...b.options, chaos });
 
-        // Plants: publish `// ${new Date().getUTCFullYear() % 7}`, or flip one byte of the second brain.
-        expect(brainBytes(second.brain), "two clean builds write the same bytes").toBe(brainBytes(first.brain));
+          // Plants: publish `// ${new Date().getUTCFullYear() % 7}`, or flip one byte of the second brain.
+          expect(brainBytes(second.brain), "two clean builds write the same bytes").toBe(
+            brainBytes(first.brain),
+          );
 
-        for (const f of [a, b]) {
-          expect(readFileSync(first.brain, "utf8")).not.toContain(f.home);
-        }
+          for (const f of [a, b]) {
+            expect(readFileSync(first.brain, "utf8")).not.toContain(f.home);
+          }
 
-        expect(Arr.filter(readdirSync(join(a.home, "dist")), (p) => /\.(?:m?js|css)$/.test(p))).toEqual(["brain.mjs"]);
-        // Plants: a checkout path or a build time inside the bytes. Each clock was faked above.
-        const bytes = readFileSync(second.brain, "utf8");
+          expect(
+            Arr.filter(readdirSync(join(a.home, "dist")), (p) => /\.(?:m?js|css)$/.test(p)),
+          ).toEqual(["brain.mjs"]);
+          // Plants: a checkout path or a build time inside the bytes. Each clock was faked above.
+          const bytes = readFileSync(second.brain, "utf8");
 
-        for (const marker of [
-          a.home,
-          b.home,
-          String(DateTime.toEpochMillis(DateTime.makeUnsafe("2030-01-01"))),
-          String(DateTime.toEpochMillis(DateTime.makeUnsafe("2031-01-01"))),
-          "2030-01-01T",
-          "2031-01-01T",
-        ]) {
-          expect(bytes, "no build time or checkout location in the brain").not.toContain(marker);
-        }
+          for (const marker of [
+            a.home,
+            b.home,
+            String(DateTime.toEpochMillis(DateTime.makeUnsafe("2030-01-01"))),
+            String(DateTime.toEpochMillis(DateTime.makeUnsafe("2031-01-01"))),
+            "2030-01-01T",
+            "2031-01-01T",
+          ]) {
+            expect(bytes, "no build time or checkout location in the brain").not.toContain(marker);
+          }
 
-        expect(sha(readFileSync(second.brain))).toBe(second.build);
-      }),
-      runs,
-    ),
+          expect(sha(readFileSync(second.brain))).toBe(second.build);
+        }),
+        runs,
+      ),
   );
   it(
     "table: duplicate selections fail with a typed error and keep the last good file",
@@ -511,8 +533,12 @@ describe("P16 p33 one-file build", () => {
           fc.constant("name" as const),
           fc.oneof(
             word,
-            fc.tuple(word, separated([" ", ".", ":", '"', "\n"])).map(([pack, program]) => `${pack}/${program}`),
-            fc.tuple(separated([" ", ".", ":", '"', "\n"]), word).map(([pack, program]) => `${pack}/${program}`),
+            fc
+              .tuple(word, separated([" ", ".", ":", '"', "\n"]))
+              .map(([pack, program]) => `${pack}/${program}`),
+            fc
+              .tuple(separated([" ", ".", ":", '"', "\n"]), word)
+              .map(([pack, program]) => `${pack}/${program}`),
           ),
         ),
       );
@@ -578,9 +604,9 @@ describe("P16 p33 one-file build", () => {
             `${source}\n`,
           ]) {
             assert.notEqual(changed, source);
-            expect(() => embedded(`export const source=${JSON.stringify(changed)}`, [source])).toThrow(
-              "compiled text changed",
-            );
+            expect(() =>
+              embedded(`export const source=${JSON.stringify(changed)}`, [source]),
+            ).toThrow("compiled text changed");
           }
 
           expect(() => embedded(source, [source])).toThrow("compiled text changed");
@@ -632,12 +658,16 @@ const parsedRules = (css: string): Schema.Json => {
 const pageRules = (page: string): Schema.Json =>
   parsedRules(
     Arr.join(
-      Arr.map([...Function.pipe(page, Str.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))], (m) => m[1] ?? ""),
+      Arr.map(
+        [...Function.pipe(page, Str.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi))],
+        (m) => m[1] ?? "",
+      ),
       "\n",
     ),
   );
 
-const count = (text: string, pattern: RegExp) => [...Function.pipe(text, Str.matchAll(pattern))].length;
+const count = (text: string, pattern: RegExp) =>
+  [...Function.pipe(text, Str.matchAll(pattern))].length;
 
 // A style element ends at its first `</style`, as an HTML tokenizer reads raw text; what is left is markup.
 const STYLE = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
@@ -645,7 +675,11 @@ const STYLE = /<style\b[^>]*>[\s\S]*?<\/style\s*>/gi;
 /** One Rolldown call as the build made it: its input and every file it emitted, by name. */
 type Call = {
   readonly input: unknown;
-  readonly files: ReadonlyArray<{ readonly fileName: string; readonly type: string; readonly text: string }>;
+  readonly files: ReadonlyArray<{
+    readonly fileName: string;
+    readonly type: string;
+    readonly text: string;
+  }>;
 };
 
 // The real Rolldown, observed per call. A page made after the tab's call is in no call's output.
@@ -790,13 +824,17 @@ const tabHome = (value: string) => {
 const leftovers = (home: string) =>
   Arr.filter(
     readdirSync(home),
-    (n) => Function.pipe(n, Str.startsWith(".fabrika-build-")) || Function.pipe(n, Str.endsWith(".old")),
+    (n) =>
+      Function.pipe(n, Str.startsWith(".fabrika-build-")) || Function.pipe(n, Str.endsWith(".old")),
   );
 
 const outFiles = (out: string) => (existsSync(out) ? snapshot(out) : []);
 
 const snapshot = (dir: string) =>
-  Arr.map(readdirSync(dir).sort(), (name) => [name, readFileSync(join(dir, name)).toString("base64")]);
+  Arr.map(readdirSync(dir).sort(), (name) => [
+    name,
+    readFileSync(join(dir, name)).toString("base64"),
+  ]);
 
 /** S1.1's check of one successful build against the walk's state. */
 const checkCarried = (
@@ -864,20 +902,27 @@ const checkCarried = (
     expect(count(page!.body, STYLE), "one style element per stylesheet").toBe(given.length);
     expect(count(markup, /<\/?style\b/gi), "no stylesheet text ends its element early").toBe(0);
     expect(count(markup, /<script\b/gi), "the page's one script").toBe(1);
-    expect(page!.body).toMatch(/<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="\/window\.js")[^>]*>/);
+    expect(page!.body).toMatch(
+      /<script\b(?=[^>]*\btype="module")(?=[^>]*\bsrc="\/window\.js")[^>]*>/,
+    );
     // Byte accounting: the measured tab call holds the page, and the published window bytes hold it too.
     const tabBytes = Arr.reduce(tab!.files, 0, (total, x) => total + utf8(x.text));
     const bundles = Arr.filter(spans, (s) => s.name === "build.bundle");
     expect(
-      Arr.some(bundles, (s) => s.attributes.get("output.bytes") === tabBytes && s.attributes.get("output.files") === 2),
+      Arr.some(
+        bundles,
+        (s) =>
+          s.attributes.get("output.bytes") === tabBytes && s.attributes.get("output.files") === 2,
+      ),
       "the tab's measured call counts its script and its page",
     ).toBe(true);
   }
 
   const emit = Option.getOrUndefined(Arr.findFirst(spans, (s) => s.name === "build.emit"));
-  expect(emit?.attributes.get("window.bytes"), "the published window bytes are every carried file's").toBe(
-    Arr.reduce(Rec.values(built.assets), 0, (total, a) => total + utf8(a.body)),
-  );
+  expect(
+    emit?.attributes.get("window.bytes"),
+    "the published window bytes are every carried file's",
+  ).toBe(Arr.reduce(Rec.values(built.assets), 0, (total, a) => total + utf8(a.body)));
 };
 
 const word = fc.stringMatching(/^[a-z][a-z0-9]{2,10}$/);
@@ -945,7 +990,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                         : chosen === "style"
                           ? {
                               ...tab!,
-                              styles: [...tab!.styles, { mark: `s${tab!.styles.length}${word}`, trap: false }],
+                              styles: [
+                                ...tab!.styles,
+                                { mark: `s${tab!.styles.length}${word}`, trap: false },
+                              ],
                             }
                           : chosen === "reorder"
                             ? { ...tab!, styles: [...tab!.styles.slice(1), tab!.styles[0]!] }
@@ -982,16 +1030,25 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 expect(result._tag, `${chosen} builds`).toBe("Success");
                 // SAFETY: the expect above failed the law unless the result is a Success, which holds the Built.
                 const built = (result as { readonly success: Built }).success;
-                checkCarried(built, { tab, entry: f.entry, styles }, calls.slice(start), spans, f.options.out);
+                checkCarried(
+                  built,
+                  { tab, entry: f.entry, styles },
+                  calls.slice(start),
+                  spans,
+                  f.options.out,
+                );
 
                 if (chosen === "same") {
-                  expect(brainBytes(built.brain), "the same inputs build the same bytes").toBe(last);
+                  expect(brainBytes(built.brain), "the same inputs build the same bytes").toBe(
+                    last,
+                  );
                 }
 
                 if (chosen === "label" && before !== null) {
-                  expect(built.assets[SCRIPT]?.body, "an edited view replaces the script").not.toContain(
-                    JSON.stringify(before.label),
-                  );
+                  expect(
+                    built.assets[SCRIPT]?.body,
+                    "an edited view replaces the script",
+                  ).not.toContain(JSON.stringify(before.label));
                 }
 
                 last = brainBytes(built.brain);
@@ -1002,11 +1059,17 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
         );
         // A run that never reached a tab cannot claim this law.
         expect(reached.has("add"), "the walks built a tab").toBe(true);
-        expect(reached.has("trapped"), "the walks built a stylesheet that tries to end its element").toBe(true);
-        expect(reached.has("imported"), "the walks built a stylesheet behind a local @import").toBe(true);
-        expect(Arr.filter([...reached], (m) => m !== "add" && m !== "bare").length, "and changed it").toBeGreaterThan(
-          1,
+        expect(
+          reached.has("trapped"),
+          "the walks built a stylesheet that tries to end its element",
+        ).toBe(true);
+        expect(reached.has("imported"), "the walks built a stylesheet behind a local @import").toBe(
+          true,
         );
+        expect(
+          Arr.filter([...reached], (m) => m !== "add" && m !== "bare").length,
+          "and changed it",
+        ).toBeGreaterThan(1);
       }),
     { timeout: walkTimeout },
   );
@@ -1030,7 +1093,9 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 // read only once a tab exists; a bad selection table always.
                 const allowed = [
                   "build",
-                  ...(tab === null ? (["add"] as const) : (["compiler", "bundle", "read"] as const)),
+                  ...(tab === null
+                    ? (["add"] as const)
+                    : (["compiler", "bundle", "read"] as const)),
                   "table",
                 ] as const;
 
@@ -1043,7 +1108,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
 
                 if (tab !== null) {
                   styles = f.write(tab);
-                  fault = chosen === "compiler" || chosen === "bundle" || chosen === "read" ? chosen : null;
+                  fault =
+                    chosen === "compiler" || chosen === "bundle" || chosen === "read"
+                      ? chosen
+                      : null;
 
                   if (fault === "compiler") {
                     // A purity error in the tab's TSX: the Compiler check finds it even with `files: []`.
@@ -1051,7 +1119,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                   }
 
                   if (fault === "bundle") {
-                    writeFileSync(f.entry, 'import {gone} from "./nothing-here.ts"; export const x = gone; ((');
+                    writeFileSync(
+                      f.entry,
+                      'import {gone} from "./nothing-here.ts"; export const x = gone; ((',
+                    );
                   }
 
                   if (fault === "read") {
@@ -1061,7 +1132,9 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
 
                 const options = {
                   ...f.options,
-                  ...(chosen === "table" ? { programs: [f.options.programs[0]!, f.options.programs[0]!] } : {}),
+                  ...(chosen === "table"
+                    ? { programs: [f.options.programs[0]!, f.options.programs[0]!] }
+                    : {}),
                   ...(tab === null ? {} : { tab: { entry: f.entry, styles } }),
                 };
 
@@ -1072,9 +1145,15 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 if (fails) {
                   expect(result, `${chosen} fails typed`).toMatchObject({
                     _tag: "Failure",
-                    failure: { _tag: "BuildError", ...(chosen === "bundle" ? {} : { reason: chosen }) },
+                    failure: {
+                      _tag: "BuildError",
+                      ...(chosen === "bundle" ? {} : { reason: chosen }),
+                    },
                   });
-                  expect(outFiles(f.options.out), "the last good output, or none, is what stays").toEqual(good ?? []);
+                  expect(
+                    outFiles(f.options.out),
+                    "the last good output, or none, is what stays",
+                  ).toEqual(good ?? []);
                 } else {
                   expect(result._tag, `${chosen} builds`).toBe("Success");
                   good = outFiles(f.options.out);
@@ -1113,7 +1192,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
 
                 for (const { move, word } of steps) {
                   // A boundary fault needs a tab to reach; before one exists the walk adds it or builds plain.
-                  const allowed = tab === null ? (["add", "plain"] as const) : (["build", "import", "url"] as const);
+                  const allowed =
+                    tab === null
+                      ? (["add", "plain"] as const)
+                      : (["build", "import", "url"] as const);
                   const chosen = allowed[move % allowed.length]!;
                   const detail = Math.floor(move / allowed.length);
 
@@ -1138,7 +1220,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                     const imported = detail % 2 === 1;
                     const ref = LOCAL_URL[Math.floor(detail / 2) % LOCAL_URL.length]!;
                     const first = tab!.styles[0]!;
-                    styles = f.write({ ...tab!, styles: [{ ...first, split: imported }, ...tab!.styles.slice(1)] });
+                    styles = f.write({
+                      ...tab!,
+                      styles: [{ ...first, split: imported }, ...tab!.styles.slice(1)],
+                    });
                     writeFileSync(join(f.dir, "img.png"), "not a picture");
                     writeFileSync(
                       imported ? join(f.dir, "parts", "s0.css") : styles[0]!,
@@ -1157,8 +1242,13 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                   if (chosen === "import" || chosen === "url") {
                     reached.add(`${chosen}${good === null ? "" : "-after-good"}`);
                     expect(result._tag, `${label} fails`).toBe("Failure");
-                    expect(result, `${label} fails typed`).toMatchObject({ failure: { _tag: "BuildError" } });
-                    expect(outFiles(f.options.out), "the last good output, or none, is what stays").toEqual(good ?? []);
+                    expect(result, `${label} fails typed`).toMatchObject({
+                      failure: { _tag: "BuildError" },
+                    });
+                    expect(
+                      outFiles(f.options.out),
+                      "the last good output, or none, is what stays",
+                    ).toEqual(good ?? []);
                   } else {
                     expect(result._tag, `${label} builds`).toBe("Success");
                     good = outFiles(f.options.out);
@@ -1197,7 +1287,12 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
 
         const secrets = fc.record({
           token: fc.stringMatching(/^[A-Za-z0-9]{20,32}$/).map((s) => `sk-p14-${s}`),
-          name: fc.constantFrom("CLOUDFLARE_API_TOKEN", "GITHUB_TOKEN", "NPM_TOKEN", "FABRIKA_SECRET"),
+          name: fc.constantFrom(
+            "CLOUDFLARE_API_TOKEN",
+            "GITHUB_TOKEN",
+            "NPM_TOKEN",
+            "FABRIKA_SECRET",
+          ),
         });
 
         const reached = new Set<string>();
@@ -1221,11 +1316,17 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
 
               const clean = (output: string, label: string) => {
                 for (const form of forms) {
-                  expect(Function.pipe(output, Str.includes(form)), `${label} copies no credential`).toBe(false);
+                  expect(
+                    Function.pipe(output, Str.includes(form)),
+                    `${label} copies no credential`,
+                  ).toBe(false);
                 }
               };
 
-              const tab: Tab = { label: `p14-${value}`, styles: [{ mark: `a${value}`, trap: false }] };
+              const tab: Tab = {
+                label: `p14-${value}`,
+                styles: [{ mark: `a${value}`, trap: false }],
+              };
 
               for (const { move, word } of steps) {
                 // A failed attempt is possible from any state; a good one repairs the files first.
@@ -1237,7 +1338,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 }
 
                 const { spans, tracer } = tracing();
-                const result = await runBuild({ ...f.options, tab: { entry: f.entry, styles } }, tracer);
+                const result = await runBuild(
+                  { ...f.options, tab: { entry: f.entry, styles } },
+                  tracer,
+                );
 
                 const seen = JSON.stringify(
                   Arr.map(spans, (s) => ({
@@ -1262,7 +1366,10 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 const built = (result as { readonly success: Built }).success;
                 const page = built.assets[PAGE]?.body ?? "";
 
-                for (const [, url] of Function.pipe(page, Str.matchAll(/\b(?:src|href)="([^"]*)"/g))) {
+                for (const [, url] of Function.pipe(
+                  page,
+                  Str.matchAll(/\b(?:src|href)="([^"]*)"/g),
+                )) {
                   clean(url!, "a page URL");
                   clean(decodeURIComponent(url!), "a decoded page URL");
                 }
@@ -1290,7 +1397,9 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 );
 
                 const binding = {
-                  getByName: () => ({ settingsStart: () => Promise.resolve(StartsTest.reply(config)) }),
+                  getByName: () => ({
+                    settingsStart: () => Promise.resolve(StartsTest.reply(config)),
+                  }),
                 };
 
                 const env = {
@@ -1302,17 +1411,26 @@ describe("P14 slice 1: the tab's page and script ride in the one build", () => {
                 } as unknown as Parameters<typeof fetch>[1];
 
                 for (const route of ["/", ...Rec.keys(built.assets)]) {
-                  for (const url of [route, Arr.join(Arr.map(Str.split(route, "/"), encodeURIComponent), "/")]) {
+                  for (const url of [
+                    route,
+                    Arr.join(Arr.map(Str.split(route, "/"), encodeURIComponent), "/"),
+                  ]) {
                     const response = await Effect.runPromise(
                       fetch(
-                        new Request(`http://127.0.0.1:${port}${url}`, { headers: { host: `127.0.0.1:${port}` } }),
+                        new Request(`http://127.0.0.1:${port}${url}`, {
+                          headers: { host: `127.0.0.1:${port}` },
+                        }),
                         env,
                         config,
                         built.assets,
                       ),
                     );
 
-                    reached.add(route === "/" && response.headers.get("content-type") === HTML ? "page" : "file");
+                    reached.add(
+                      route === "/" && response.headers.get("content-type") === HTML
+                        ? "page"
+                        : "file",
+                    );
                     clean(response.url, "a response URL");
                     clean(JSON.stringify([...response.headers]), "response headers");
                     clean(await response.text(), `the answer at ${url}`);
@@ -1366,7 +1484,10 @@ const p40Home = Effect.fn("p40.home")(function* () {
   yield* fs.makeDirectory(path.join(home, "programs"));
 
   for (const dep of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep), path.join(home, "node_modules", dep));
+    yield* fs.symlink(
+      path.join(ROOT, "fabrika/apps/fabrika/node_modules", dep),
+      path.join(home, "node_modules", dep),
+    );
   }
 
   yield* fs.symlink(
@@ -1412,7 +1533,14 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
   const out = path.join(home, "dist"),
     brain = path.join(out, "brain.mjs");
 
-  const options = { out, root: home, entry: path.join(home, "src/brain.ts"), files: [], ledger: [], chaos: false };
+  const options = {
+    out,
+    root: home,
+    entry: path.join(home, "src/brain.ts"),
+    files: [],
+    ledger: [],
+    chaos: false,
+  };
   const markers = new Map<string, string>();
 
   let selected: ReadonlyArray<Pick> = [],
@@ -1462,7 +1590,11 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
     // L3: equal short names in two packs keep two entries, and different bodies keep two hashes.
     for (const a of selected) {
       for (const b of selected) {
-        if (a.name !== b.name && Str.split(a.name, "/")[1] === Str.split(b.name, "/")[1] && a.module !== b.module) {
+        if (
+          a.name !== b.name &&
+          Str.split(a.name, "/")[1] === Str.split(b.name, "/")[1] &&
+          a.module !== b.module
+        ) {
           expect(built.programs[a.name]!.hash).not.toBe(built.programs[b.name]!.hash);
         }
       }
@@ -1480,7 +1612,10 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
   });
 
   // L5: a refused build changes nothing on disk, whatever was published before it.
-  const refused = Effect.fnUntraced(function* (programs: ReturnType<typeof selections>, reason?: string) {
+  const refused = Effect.fnUntraced(function* (
+    programs: ReturnType<typeof selections>,
+    reason?: string,
+  ) {
     const result = yield* Effect.result(build({ ...options, programs }));
     expect(result).toMatchObject({
       _tag: "Failure",
@@ -1499,9 +1634,14 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
     }
 
     if (kind === 1) {
-      const broken = nameBreaks[Math.floor(n / selected.length / 3) % nameBreaks.length]!(target.name);
+      const broken = nameBreaks[Math.floor(n / selected.length / 3) % nameBreaks.length]!(
+        target.name,
+      );
 
-      return yield* refused(selections(Arr.map(selected, (p) => (p === target ? { ...p, name: broken } : p))), "table");
+      return yield* refused(
+        selections(Arr.map(selected, (p) => (p === target ? { ...p, name: broken } : p))),
+        "table",
+      );
     }
 
     // A selection whose module lacks the export it names.
@@ -1510,12 +1650,17 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
 
   const steps: ReadonlyArray<{
     readonly possible: () => boolean;
-    readonly run: (n: number) => Effect.Effect<void, BuildFailure, FileSystem.FileSystem | Path.Path>;
+    readonly run: (
+      n: number,
+    ) => Effect.Effect<void, BuildFailure, FileSystem.FileSystem | Path.Path>;
   }> = [
     {
       possible: () => true,
       run: Effect.fnUntraced(function* (n) {
-        const module = markers.size === 0 || n % 2 === 0 ? yield* addModule(n) : [...markers.keys()][n % markers.size]!;
+        const module =
+          markers.size === 0 || n % 2 === 0
+            ? yield* addModule(n)
+            : [...markers.keys()][n % markers.size]!;
         selected = [...selected, { name: `pack${n % 3}/program${selected.length}`, module }];
       }),
     },
@@ -1558,7 +1703,9 @@ const p40Walk = Effect.fn("p40.walk")(function* (tape: ReadonlyArray<number>) {
 
   for (const broken of nameBreaks) {
     yield* refused(
-      selections(Arr.map(selected, (p) => (p === target ? { ...p, name: broken(target.name) } : p))),
+      selections(
+        Arr.map(selected, (p) => (p === target ? { ...p, name: broken(target.name) } : p)),
+      ),
       "table",
     );
   }
@@ -1575,7 +1722,9 @@ describe("P40 qualified selections through the real builder", () => {
     () =>
       fc.assert(
         fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 10 }), async (tape) => {
-          await Effect.runPromise(Effect.scoped(p40Walk(tape)).pipe(Effect.provide(NodeServices.layer)));
+          await Effect.runPromise(
+            Effect.scoped(p40Walk(tape)).pipe(Effect.provide(NodeServices.layer)),
+          );
         }),
         p40Runs,
       ),

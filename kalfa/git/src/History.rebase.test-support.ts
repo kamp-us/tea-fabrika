@@ -22,7 +22,13 @@ import {
   MERGE_CLASSES,
 } from "./History.merges.test-support.ts";
 import { walkModel } from "./History.model.test-support.ts";
-import { type FlatSignature, messageVariants, signatureVariants, at, utf8 } from "./History.values.test-support.ts";
+import {
+  type FlatSignature,
+  messageVariants,
+  signatureVariants,
+  at,
+  utf8,
+} from "./History.values.test-support.ts";
 import { edgeMessages, nulMessages } from "./History.writes.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------------------
@@ -50,7 +56,10 @@ export type RebaseAnswer =
 export type RebaseModel =
   | {
       readonly kind: "commits";
-      readonly steps: ReadonlyArray<{ readonly own: number; readonly files: ReadonlyArray<FileSpec> }>;
+      readonly steps: ReadonlyArray<{
+        readonly own: number;
+        readonly files: ReadonlyArray<FileSpec>;
+      }>;
     }
   | Exclude<RebaseAnswer, { readonly kind: "commits" }>;
 
@@ -60,7 +69,12 @@ export type RebaseModel =
  * refuses; else each own commit is merged over its own parent as the merge base, with the new tip's files as ours and its
  * own files as theirs, and the first merge that conflicts ends the call with its paths.
  */
-export const rebaseModel = (history: History, upstream: number, commit: number, onto: number): RebaseModel => {
+export const rebaseModel = (
+  history: History,
+  upstream: number,
+  commit: number,
+  onto: number,
+): RebaseModel => {
   const own = walkModel(history, [commit], [upstream, onto]);
   const commitAt = (i: number): Node => nodeAtIndex(history, i);
   const merges = own.filter((i) => commitAt(i).parents.length > 1);
@@ -84,7 +98,11 @@ export const rebaseModel = (history: History, upstream: number, commit: number, 
 
   for (const i of own) {
     const parent = commitAt(i).parents[0];
-    const merged = mergeModel(parent === undefined ? [] : commitAt(parent).files, tip, commitAt(i).files);
+    const merged = mergeModel(
+      parent === undefined ? [] : commitAt(parent).files,
+      tip,
+      commitAt(i).files,
+    );
 
     if (merged.kind === "conflict") {
       return { kind: "conflict", paths: merged.paths };
@@ -162,7 +180,8 @@ const SQUASH_BY_COMMIT = "(x) a branch that only a commit-by-commit merge confli
 
 const SQUASH_UNDONE = "(n) onto reaches the first commit of the branch and then undoes its change";
 
-const SQUASH_LARGE = "(u) a caller's message that makes the squash commit larger than every commit of the rebase";
+const SQUASH_LARGE =
+  "(u) a caller's message that makes the squash commit larger than every commit of the rebase";
 
 const SQUASH_NUL_CLEAN = "(v) a NUL in the caller's message, on a clean branch";
 
@@ -230,7 +249,8 @@ export const rebaseBranches = (
   const draw = new Draw(texture);
   const nodes: Array<Node> = [];
   const cases: Array<RebaseCase> = [];
-  const filesAt = (i: number): ReadonlyArray<FileSpec> => nodeAtIndex({ nodes, refs: [], shallow: [] }, i).files;
+  const filesAt = (i: number): ReadonlyArray<FileSpec> =>
+    nodeAtIndex({ nodes, refs: [], shallow: [] }, i).files;
 
   const make = (
     parents: ReadonlyArray<number>,
@@ -253,7 +273,10 @@ export const rebaseBranches = (
 
     const expected: RebaseAnswer =
       model.kind === "commits"
-        ? { kind: "commits", steps: model.steps.map((step) => ({ own: step.own, tree: make([], step.files) })) }
+        ? {
+            kind: "commits",
+            steps: model.steps.map((step) => ({ own: step.own, tree: make([], step.files) })),
+          }
         : model;
 
     cases.push({ label, upstream, commit, onto, expected });
@@ -271,7 +294,11 @@ export const rebaseBranches = (
     add(label, upstreamFor(base, onto), commit, onto);
   };
 
-  const flipped = (sides: Sides): Sides => ({ base: sides.base, ours: sides.theirs, theirs: sides.ours });
+  const flipped = (sides: Sides): Sides => ({
+    base: sides.base,
+    ours: sides.theirs,
+    theirs: sides.ours,
+  });
   const v0 = draw.blob();
   const [v1, v2] = [bump(v0, 1), bump(v0, 2)];
 
@@ -300,7 +327,10 @@ export const rebaseBranches = (
 
     single(
       "(a) a file three folders deep",
-      join({ base: [file(x, v0)], ours: [file(x, v0)], theirs: [file(x, v0), file(deep, v1)] }, beside(draw, tag)),
+      join(
+        { base: [file(x, v0)], ours: [file(x, v0)], theirs: [file(x, v0), file(deep, v1)] },
+        beside(draw, tag),
+      ),
     );
   }
 
@@ -405,7 +435,9 @@ export const rebaseBranches = (
     let parent = base;
     let files = around.theirs;
 
-    for (const [i, [, author]] of signatureVariants(draw.signature(draw.int(4_000_000_000))).entries()) {
+    for (const [i, [, author]] of signatureVariants(
+      draw.signature(draw.int(4_000_000_000)),
+    ).entries()) {
       files = grown(i, files);
       parent = make([parent], files, { author, message: at(messages, i)[1] });
     }
@@ -471,7 +503,11 @@ export const rebaseBranches = (
   {
     // The third commit conflicts with onto on `x`, and changes `q` again, which the first commit changed: merged over the
     // first commit's parent, `q` would conflict too.
-    const [x, q, kept] = [`${tag}x${draw.part()}`, `${tag}q${draw.part()}`, `${tag}k${draw.part()}`];
+    const [x, q, kept] = [
+      `${tag}x${draw.part()}`,
+      `${tag}q${draw.part()}`,
+      `${tag}k${draw.part()}`,
+    ];
     const word = draw.word();
     const line = (side: string): Uint8Array => utf8(`${side}:${word}\n`);
     const base = make([], [file(x, line("x0")), file(q, line("q0")), file(kept, v0)]);
@@ -479,7 +515,12 @@ export const rebaseBranches = (
     const first = make([base], [file(x, line("x0")), file(q, line("q1")), file(kept, v0)]);
     const second = make([first], [file(x, line("x0")), file(q, line("q1")), file(kept, v1)]);
     const third = make([second], [file(x, line("x3")), file(q, line("q2")), file(kept, v1)]);
-    add("(e) conflicts at the third, after two clean ones that the third changes again", base, third, onto);
+    add(
+      "(e) conflicts at the third, after two clean ones that the third changes again",
+      base,
+      third,
+      onto,
+    );
   }
 
   for (const label of MERGE_CLASSES.slice(13)) {
@@ -520,7 +561,10 @@ export const rebaseBranches = (
     // A merge commit the upstream reaches is no own commit: the rebase goes on from it.
     const around = beside(draw, tag);
     const base = make([], around.base);
-    const [leftFile, rightFile] = [file(`${tag}l${draw.part()}`, v1), file(`${tag}r${draw.part()}`, v2)];
+    const [leftFile, rightFile] = [
+      file(`${tag}l${draw.part()}`, v1),
+      file(`${tag}r${draw.part()}`, v2),
+    ];
     const left = make([base], [...around.base, leftFile]);
     const right = make([base], [...around.base, rightFile]);
     const joined = [...around.base, leftFile, rightFile];
@@ -554,7 +598,10 @@ export const rebaseBranches = (
     const base = make([], around.base);
     const onto = make([base], around.ours);
     const root = make([], around.theirs);
-    const [left, right] = [make([root], grown(1, around.theirs)), make([root], grown(2, around.theirs))];
+    const [left, right] = [
+      make([root], grown(1, around.theirs)),
+      make([root], grown(2, around.theirs)),
+    ];
     const merge = make([left, right], around.theirs);
     const commit = make([merge], grown(3, around.theirs));
     add("(g) a merge commit and a root together", base, commit, onto);

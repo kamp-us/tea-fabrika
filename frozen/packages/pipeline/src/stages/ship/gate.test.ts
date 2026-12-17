@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { nameOf } from "../outcome.ts";
 import { type ReviewKind, reviewsOf, ShipFacts } from "./facts.ts";
 import { shipGate as gateOf, landedAs } from "./gate.ts";
@@ -74,7 +75,11 @@ const LINES: readonly {
     patch: { state: "merged" },
     outcome: { kind: "done", part: false, commit: "abc1234", cleanup: "not_run" },
   },
-  { name: "a closed pull request", patch: { state: "closed" }, outcome: { kind: "skip", why: "closed" } },
+  {
+    name: "a closed pull request",
+    patch: { state: "closed" },
+    outcome: { kind: "skip", why: "closed" },
+  },
   { name: "a draft", patch: { state: "draft" }, outcome: { kind: "skip", why: "draft" } },
   { name: "not ours", patch: { ours: false }, outcome: { kind: "skip", why: "not_ours" } },
   {
@@ -144,7 +149,11 @@ const LINES: readonly {
   },
   // Not a stop: only early. The machine waits.
   { name: "checks still running", patch: { checks: "pending" }, outcome: "wait_for_checks" },
-  { name: "stuck checks", patch: { checks: "stuck" }, outcome: { kind: "stuck", why: "checks_stuck" } },
+  {
+    name: "stuck checks",
+    patch: { checks: "stuck" },
+    outcome: { kind: "stuck", why: "checks_stuck" },
+  },
   {
     name: "mergeable not known",
     patch: { mergeable: "unknown" },
@@ -166,8 +175,15 @@ function both(a: Partial<ShipFacts>, b: Partial<ShipFacts>): Partial<ShipFacts> 
 describe("the ship gate, line by line", () => {
   it("says go when nothing is in the way, and carries the proof, its head and the kind of landing", () => {
     const go = shipGate(clear);
-    expect(go).toMatchObject({ answer: "go", ready: { pr: PR, head: "abc1234" }, landing: "whole" });
-    expect(go.answer === "go" && go.ready.rows.map((r) => `${r.criterion} v${r.version}`)).toEqual(["c1 v1", "c2 v2"]);
+    expect(go).toMatchObject({
+      answer: "go",
+      ready: { pr: PR, head: "abc1234" },
+      landing: "whole",
+    });
+    expect(go.answer === "go" && go.ready.rows.map((r) => `${r.criterion} v${r.version}`)).toEqual([
+      "c1 v1",
+      "c2 v2",
+    ]);
     expect(shipGate(facts({ ticket: PART, approval: "given" }))).toMatchObject({
       answer: "go",
       ready: { head: "abc1234" },
@@ -183,7 +199,9 @@ describe("the ship gate, line by line", () => {
   });
 
   it("takes the latest row at the head: a later fail undoes an earlier pass, and a later pass a fail", () => {
-    expect(outcomeOf({ verdicts: filed([...rowsAt("abc1234"), rowOn(C1, "abc1234", "fail")]) })).toEqual({
+    expect(
+      outcomeOf({ verdicts: filed([...rowsAt("abc1234"), rowOn(C1, "abc1234", "fail")]) }),
+    ).toEqual({
       kind: "send",
       to: "builder",
       why: "review_failed",
@@ -192,7 +210,9 @@ describe("the ship gate, line by line", () => {
   });
 
   it("says wait, with the head, when the checks are still running and nothing else is in the way", () => {
-    expect(shipGate(facts({ checks: "pending", head: "fff0000", verdicts: metAt("fff0000") }))).toEqual({
+    expect(
+      shipGate(facts({ checks: "pending", head: "fff0000", verdicts: metAt("fff0000") })),
+    ).toEqual({
       answer: "wait_for_checks",
       head: "fff0000",
     });
@@ -229,12 +249,22 @@ describe("the ship gate, line by line", () => {
 // On ticket 117 a format-only commit moved the exam's head, and this line sent it to a reviewer.
 describe("the ship gate, when the head moved and the rows were carried", () => {
   it("goes on rows judged at the old head, when they were carried to this one", () => {
-    const go = shipGate(facts({ verdicts: OTHER_HEAD, carried: [{ from: "0ld0000", to: "abc1234" }] }));
-    expect(go).toMatchObject({ answer: "go", ready: { pr: PR, head: "abc1234" }, landing: "whole" });
+    const go = shipGate(
+      facts({ verdicts: OTHER_HEAD, carried: [{ from: "0ld0000", to: "abc1234" }] }),
+    );
+    expect(go).toMatchObject({
+      answer: "go",
+      ready: { pr: PR, head: "abc1234" },
+      landing: "whole",
+    });
   });
 
   it("still owes a review when the rows were carried to another head, or from this one", () => {
-    for (const carried of [[], [{ from: "0ld0000", to: "fff0000" }], [{ from: "abc1234", to: "0ld0000" }]]) {
+    for (const carried of [
+      [],
+      [{ from: "0ld0000", to: "fff0000" }],
+      [{ from: "abc1234", to: "0ld0000" }],
+    ]) {
       expect(outcomeOf({ verdicts: OTHER_HEAD, carried })).toEqual({
         kind: "send",
         to: "reviewer",
@@ -306,7 +336,9 @@ describe("the order of the lines", () => {
       expect(outcomeOf({ state, ours: false })).toEqual(nothing);
       expect(outcomeOf({ state, mergeable: "conflicts" })).toEqual(nothing);
       expect(outcomeOf({ state, checks: "red" })).toEqual(nothing);
-      expect(outcomeOf({ state, reviews: FAILED, comments: [person], approval: "missing" })).toEqual(nothing);
+      expect(
+        outcomeOf({ state, reviews: FAILED, comments: [person], approval: "missing" }),
+      ).toEqual(nothing);
     }
   });
 
@@ -349,7 +381,11 @@ describe("the order of the lines", () => {
       to: "builder",
       why: "bot_comment",
     });
-    expect(outcomeOf({ approval: "missing" })).toEqual({ kind: "ask", who: "owner", for: "approval" });
+    expect(outcomeOf({ approval: "missing" })).toEqual({
+      kind: "ask",
+      who: "owner",
+      for: "approval",
+    });
   });
 
   it("asks for a missing approval before it says it cannot tell", () => {
@@ -426,11 +462,17 @@ describe("the gate reads the review rows", () => {
 
   it("one missing kind beside passed ones is a missing review", () => {
     const mixed = rows({ "review-code": "passed", governance: "missing" });
-    expect(outcomeOf({ reviews: mixed })).toEqual({ kind: "send", to: "reviewer", why: "no_review" });
+    expect(outcomeOf({ reviews: mixed })).toEqual({
+      kind: "send",
+      to: "reviewer",
+      why: "no_review",
+    });
   });
 
   it("goes only when every row passed", () => {
-    expect(outcomeOf({ reviews: rows({ "review-code": "passed", "review-doc": "passed" }) })).toBe("go");
+    expect(outcomeOf({ reviews: rows({ "review-code": "passed", "review-doc": "passed" }) })).toBe(
+      "go",
+    );
   });
 });
 

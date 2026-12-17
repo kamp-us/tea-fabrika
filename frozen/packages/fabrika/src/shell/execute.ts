@@ -1,4 +1,5 @@
 import { Cause, Deferred, Effect, Exit, Option, PubSub, Random, Scope } from "effect";
+
 import type { JobTable } from "../host/host-jobs.ts";
 import type { Job, JobsMsg, Owner, StageRecord } from "../host/jobs.ts";
 import type { JobEnd } from "../host/traces.ts";
@@ -215,7 +216,9 @@ const isRefusal = (failure: unknown): boolean => {
 const refusedEnd = (ended: Ended<unknown>): boolean =>
   ended.kind === "failed" &&
   ended.cause.reasons.some((reason) =>
-    Cause.isFailReason(reason) ? isRefusal(reason.error) : Cause.isDieReason(reason) && isRefusal(reason.defect),
+    Cause.isFailReason(reason)
+      ? isRefusal(reason.error)
+      : Cause.isDieReason(reason) && isRefusal(reason.defect),
   );
 
 /** One line of why a run failed: its declared failure as the program sent it, or a defect's first line. */
@@ -258,7 +261,9 @@ const inWords = (failure: unknown): string => {
 
 /** A fresh run id: the program's name and 8 random hex digits, from Effect's Random. */
 export const runIdOf = (program: string): Effect.Effect<string> =>
-  Random.nextIntBetween(0, 0xffffffff).pipe(Effect.map((n) => `${program}:${n.toString(16).padStart(8, "0")}`));
+  Random.nextIntBetween(0, 0xffffffff).pipe(
+    Effect.map((n) => `${program}:${n.toString(16).padStart(8, "0")}`),
+  );
 
 /** The values a stage starts with: each source read, a `$( )` run first. `null`: a `$( )` did not end well. */
 const valuesOf = (shell: Shell, stage: Stage) =>
@@ -272,7 +277,10 @@ const valuesOf = (shell: Shell, stage: Stage) =>
         const done = yield* runLine(shell, source.line, { kind: "capture", output: source.output });
 
         if (done.status !== 0) {
-          shell.print("err", `tsh: the $( ) for ${label} ended with status ${done.status}; nothing after it ran`);
+          shell.print(
+            "err",
+            `tsh: the $( ) for ${label} ended with status ${done.status}; nothing after it ran`,
+          );
           return { ok: false as const, status: done.status };
         }
 
@@ -290,7 +298,10 @@ const valuesOf = (shell: Shell, stage: Stage) =>
       const [only, ...more] = got.values;
 
       if (got.values.length !== 1 || only === undefined || more.length > 0) {
-        shell.print("err", `tsh: --${name} takes one value, and its $( ) sent ${got.values.length}`);
+        shell.print(
+          "err",
+          `tsh: --${name} takes one value, and its $( ) sent ${got.values.length}`,
+        );
         return { ok: false as const, status: 2 };
       }
 
@@ -618,7 +629,10 @@ const watchEnds = (
       shell.watched.set(first.run.id, watcher);
     }
 
-    const stopAll = Effect.forEach(runs, (r) => r.stop, { concurrency: "unbounded", discard: true });
+    const stopAll = Effect.forEach(runs, (r) => r.stop, {
+      concurrency: "unbounded",
+      discard: true,
+    });
     yield* Effect.forEach(
       runs,
       (r) =>
@@ -626,7 +640,9 @@ const watchEnds = (
           Effect.tap((ended) =>
             Effect.sync(() => shell.live.delete(r.run.id)).pipe(
               Effect.andThen(
-                refusedEnd(ended) ? stopAll : note(shell, { type: "stage_ended", run: r.run.id, how: jobEnd(ended) }),
+                refusedEnd(ended)
+                  ? stopAll
+                  : note(shell, { type: "stage_ended", run: r.run.id, how: jobEnd(ended) }),
               ),
             ),
           ),
@@ -703,7 +719,11 @@ const sayJobEnd = (
       const left = unreadWords(ended.unread);
 
       if (ended.kind !== "ended") {
-        shell.print("err", `[${n}] ${name} ${whyOf(ended)}${left === null ? "" : `, with ${left}`}`, n);
+        shell.print(
+          "err",
+          `[${n}] ${name} ${whyOf(ended)}${left === null ? "" : `, with ${left}`}`,
+          n,
+        );
         continue;
       }
 
@@ -724,7 +744,8 @@ const onItsOwn = (closed: readonly string[], left: string | null): string => {
     return left === null ? "it had nothing left to do" : `it stopped reading, with ${left}`;
   }
 
-  const inputs = closed.length === 1 ? `its input ${closed[0]} was` : `its inputs ${closed.join(", ")} were`;
+  const inputs =
+    closed.length === 1 ? `its input ${closed[0]} was` : `its inputs ${closed.join(", ")} were`;
   return left === null
     ? `${inputs} closed, and it finished all it held`
     : `${inputs} closed, and it stopped reading, with ${left}`;
@@ -739,7 +760,13 @@ const saysItsEnd = (program: Entry["program"] | undefined): boolean =>
   });
 
 /** Say how foreground job `n` ended, when it did not end well: on err, like a shell. */
-const sayEnd = (shell: Shell, n: number, text: string, ends: readonly Ended<unknown>[], names: readonly string[]) => {
+const sayEnd = (
+  shell: Shell,
+  n: number,
+  text: string,
+  ends: readonly Ended<unknown>[],
+  names: readonly string[],
+) => {
   ends.forEach((ended, i) => {
     if (ended.kind === "failed") {
       shell.print("err", `tsh: ${names[i] ?? "?"} ${whyOf(ended)}`, n);
@@ -752,7 +779,9 @@ const sayEnd = (shell: Shell, n: number, text: string, ends: readonly Ended<unkn
     }
   });
   // A stopped stage whose program says how it ended, a stop included, said it already.
-  const unsaid = ends.some((e, i) => e.kind === "stopped" && !saysItsEnd(shell.list.get(names[i] ?? "")?.program));
+  const unsaid = ends.some(
+    (e, i) => e.kind === "stopped" && !saysItsEnd(shell.list.get(names[i] ?? "")?.program),
+  );
 
   if (unsaid) {
     shell.print("err", `[stopped] ${text}`, n);
@@ -905,7 +934,11 @@ const runStages = (
       });
 
       if (called.kind === "bad_shape") {
-        shell.print("err", `tsh: ${only.entry.program.name}: ${called.name} does not fit: ${called.why}`, n);
+        shell.print(
+          "err",
+          `tsh: ${only.entry.program.name}: ${called.name} does not fit: ${called.why}`,
+          n,
+        );
         return { status: 2, values: [] };
       }
 
@@ -941,7 +974,9 @@ const runStages = (
     const names = line.stages.map((s) => s.entry.program.name);
     const watcher = yield* watchEnds(shell, started.runs, jobScope, (ends) =>
       flushAll(starting, ends).pipe(
-        Effect.andThen(background ? sayJobEnd(shell, n, line.text, started.runs, ends) : Effect.void),
+        Effect.andThen(
+          background ? sayJobEnd(shell, n, line.text, started.runs, ends) : Effect.void,
+        ),
       ),
     );
     yield* stopIfAsked(stop, started.runs);
@@ -1067,7 +1102,9 @@ export const reattach = (shell: Shell, job: Job, background: boolean, typed: str
     // Attached in the foreground or not, the job says why it ended: one that ended on its own
     // leaves the table, and must not leave it in silence.
     const watcher = yield* watchEnds(shell, started.runs, jobScope, (ends) =>
-      flushAll(starting, ends).pipe(Effect.andThen(sayJobEnd(shell, job.n, job.text, started.runs, ends))),
+      flushAll(starting, ends).pipe(
+        Effect.andThen(sayJobEnd(shell, job.n, job.text, started.runs, ends)),
+      ),
     );
     yield* stopIfAsked(stop, started.runs);
 
@@ -1077,4 +1114,9 @@ export const reattach = (shell: Shell, job: Job, background: boolean, typed: str
     }
 
     return statusOfJob(yield* waitFor(shell, job.n, started.runs, watcher));
-  }).pipe(Effect.withSpan(attachTitleOf(job.stages.map((s) => s.program)), lineSpan(job.stages[0].run, typed)));
+  }).pipe(
+    Effect.withSpan(
+      attachTitleOf(job.stages.map((s) => s.program)),
+      lineSpan(job.stages[0].run, typed),
+    ),
+  );

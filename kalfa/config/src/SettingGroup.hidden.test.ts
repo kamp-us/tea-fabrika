@@ -12,9 +12,15 @@ import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, PlatformError, Redacted, Result, Schema } from "effect";
+
 import { SettingGroup } from "./index.ts";
 import { stop, unread } from "./internal/error.ts";
-import { forms, HiddenDraw, OldSnapshotError, Reach } from "./SettingGroup.snapshot.test-support.ts";
+import {
+  forms,
+  HiddenDraw,
+  OldSnapshotError,
+  Reach,
+} from "./SettingGroup.snapshot.test-support.ts";
 
 /** The field of an error that the laws read off its wire: its cause, whatever it holds. */
 // The cause alone: a settings error holds `fault`, `closing` and `place` and makes its message, so the message is read from the error, not from its wire.
@@ -53,7 +59,10 @@ const quoting = (id: Class, secret: string): unknown => {
 };
 
 /** Every text a codec gives for an error: the JSON codec, the string-tree codec and the Go-style JSON codec, each alone, and the JSON codec over an `Exit` that fails with it and an `Exit` that dies of it. An encode that throws gives its message, so a refused encode is read too. */
-const written = <S extends Schema.Top & { readonly EncodingServices: never }>(schema: S, error: unknown): string => {
+const written = <S extends Schema.Top & { readonly EncodingServices: never }>(
+  schema: S,
+  error: unknown,
+): string => {
   const exit = Schema.toCodecJson(Schema.Exit(Schema.Void, schema, Schema.Defect()));
 
   const attempts: ReadonlyArray<() => unknown> = [
@@ -101,7 +110,10 @@ const makers = (app: string, id: Class, secret: string) => {
     {
       name: "SnapshotError",
       schema: OldSnapshotError,
-      error: new OldSnapshotError({ message: "The saved settings are invalid.", cause: Redacted.make(cause) }),
+      error: new OldSnapshotError({
+        message: "The saved settings are invalid.",
+        cause: Redacted.make(cause),
+      }),
     },
   ] as const;
 };
@@ -167,7 +179,9 @@ it.effect.prop(
           const back = parts(read);
 
           expect(read.message, `${named}: the message`).toBe(error.message);
-          expect(Redacted.isRedacted(back.cause), `${named}: the cause read back is hidden`).toBe(true);
+          expect(Redacted.isRedacted(back.cause), `${named}: the cause read back is hidden`).toBe(
+            true,
+          );
           expect(
             Redacted.isRedacted(back.cause) ? Redacted.value(back.cause) : "not hidden",
             `${named}: it holds nothing`,
@@ -178,12 +192,16 @@ it.effect.prop(
       }
 
       // The case that carries none: the saved hash does not match. It writes no `cause` key, and reads back with none.
-      const none = new OldSnapshotError({ message: "The saved settings hash does not match their values." });
+      const none = new OldSnapshotError({
+        message: "The saved settings hash does not match their values.",
+      });
       const wire = Schema.encodeUnknownSync(Schema.toCodecJson(OldSnapshotError))(none);
       const back = Schema.decodeUnknownSync(Schema.toCodecJson(OldSnapshotError))(wire);
 
       expect(
-        Object.keys(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(wire)).toSorted(),
+        Object.keys(
+          Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(wire),
+        ).toSorted(),
         "no cause key is written",
       ).toEqual(["_tag", "message"]);
       expect(back.cause, "none is read back").toBeUndefined();

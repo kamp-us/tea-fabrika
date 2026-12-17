@@ -87,11 +87,11 @@ are written from what the code expects.
 
 Which checks ship waits on, from `[checks] github` at main, read on each call:
 
-| `github` | What ship does |
-|---|---|
-| `every`, or left out | Waits on every check on the head. A failed one is run again once, then the work is sent back. |
-| `required` | The same as `every`: ship still waits on every check, and a failed one sends the work back. |
-| `none` | Never waits on GitHub. It runs `[[checks.run]]` on this machine at the head it pushed, and those decide. A file with no `[[checks.run]]` is refused. |
+| `github`             | What ship does                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `every`, or left out | Waits on every check on the head. A failed one is run again once, then the work is sent back.                                                        |
+| `required`           | The same as `every`: ship still waits on every check, and a failed one sends the work back.                                                          |
+| `none`               | Never waits on GitHub. It runs `[[checks.run]]` on this machine at the head it pushed, and those decide. A file with no `[[checks.run]]` is refused. |
 
 Stuck words come at two levels. The lane has ten of its own (`stages/pipeline/outcome.ts`). A step's
 own word, such as ship's `checks_stuck`, goes where its row in `stages/pipeline/routes.ts` says. Most of
@@ -123,6 +123,7 @@ PR 11b.
   main it read, so a commit that lands in between still means `behind`. On a branch with a rule, ship's
   merge names only the head, so ship itself does not stop on that commit. A rule that requires
   up-to-date branches may refuse the merge. A real run is what will settle that.
+
 - **`mergeable: UNKNOWN` costs one more look.** If GitHub has not worked out whether the head merges
   when ship looks, ship ends `stuck: merge_unknown`. The lane runs ship once more. Unknown again ends
   the lane `stuck: step_stuck`.
@@ -194,31 +195,31 @@ PR 11b.
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/pipeline` | `src/index.ts` | `pipeline`, the program: flag `ticket`, outputs `ticket` and `line`. Names no platform. |
-| `@tea-fabrika/pipeline/node` | `src/node.ts` | `laneRunner(writer)`: lanes on this machine, in the host's process. |
-| | `briefs/` | One plain file per step that runs an agent. The app's build copies them beside its bundle. |
-| | `docs/` | Real shots from the built app, taken by `apps/fabrika/lane-e2e.ts`. |
+| Import                       | File           | What it gives                                                                              |
+| ---------------------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| `@tea-fabrika/pipeline`      | `src/index.ts` | `pipeline`, the program: flag `ticket`, outputs `ticket` and `line`. Names no platform.    |
+| `@tea-fabrika/pipeline/node` | `src/node.ts`  | `laneRunner(writer)`: lanes on this machine, in the host's process.                        |
+|                              | `briefs/`      | One plain file per step that runs an agent. The app's build copies them beside its bundle. |
+|                              | `docs/`        | Real shots from the built app, taken by `apps/fabrika/lane-e2e.ts`.                        |
 
-The lane's logic is in `packages/pipeline/src/stages/pipeline/`. 
+The lane's logic is in `packages/pipeline/src/stages/pipeline/`.
 
 ## Shots
 
 These shots are from before ticket 141, so the `runs` window in them is gone: `trace --ticket` does
 its job now.
 
-| State and layout | What squeezes or looks wrong |
-|---|---|
-| ![](docs/filed-side-by-side.png) | The tracker says it could not read pull requests: a test home has no `gh`. |
-| ![](docs/plan-asked-side-by-side.png) | The runs window says `0 runs` while the ticket's ask waits, since it counts finished clips. |
-| ![](docs/plan-asked-three-tiles.png) | Fine. |
-| ![](docs/merge-asked-three-tiles.png) | Fine. |
-| ![](docs/merge-asked-2x2.png) | The map's text is too small to read at a quarter of the window. |
-| ![](docs/merged-2x2.png) | Runs' ruler labels overlap the `approve` mark. Cost says `$0.00`: the price of `gpt-6-astra` is unknown. |
-| ![](docs/merged-2x2-small-window.png) | Tile lines wrap hard at the edge. Trace's time ruler labels overlap, and the map is cut off below. |
-| ![](docs/merged-one-tile.png) | Fine. |
-| ![](docs/merged-stacked.png) | Fine. |
+| State and layout                      | What squeezes or looks wrong                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| ![](docs/filed-side-by-side.png)      | The tracker says it could not read pull requests: a test home has no `gh`.                               |
+| ![](docs/plan-asked-side-by-side.png) | The runs window says `0 runs` while the ticket's ask waits, since it counts finished clips.              |
+| ![](docs/plan-asked-three-tiles.png)  | Fine.                                                                                                    |
+| ![](docs/merge-asked-three-tiles.png) | Fine.                                                                                                    |
+| ![](docs/merge-asked-2x2.png)         | The map's text is too small to read at a quarter of the window.                                          |
+| ![](docs/merged-2x2.png)              | Runs' ruler labels overlap the `approve` mark. Cost says `$0.00`: the price of `gpt-6-astra` is unknown. |
+| ![](docs/merged-2x2-small-window.png) | Tile lines wrap hard at the edge. Trace's time ruler labels overlap, and the map is cut off below.       |
+| ![](docs/merged-one-tile.png)         | Fine.                                                                                                    |
+| ![](docs/merged-stacked.png)          | Fine.                                                                                                    |
 
 ## How Linear would do it
 

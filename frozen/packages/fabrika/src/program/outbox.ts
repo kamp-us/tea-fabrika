@@ -1,4 +1,5 @@
 import { type Cause, Effect, Queue, type Scope, Semaphore } from "effect";
+
 import type { Word } from "./program.ts";
 import type { Handle } from "./storage.ts";
 import { ATTR } from "./trace.ts";
@@ -111,7 +112,8 @@ export const outboxOf = ({
       ).pipe(Effect.catchCause(broken)),
     );
 
-    const broke = (word: Word) => Effect.die(new Error(`${program} sent ${output} down a pipe that answered ${word}`));
+    const broke = (word: Word) =>
+      Effect.die(new Error(`${program} sent ${output} down a pipe that answered ${word}`));
     /** Hand one value kept under `n` to the line. Anything but `queued` breaks the pipe. */
     const handOn = (n: number, value: unknown) =>
       Effect.suspend(() => {
@@ -144,7 +146,9 @@ export const outboxOf = ({
         Effect.andThen(
           Effect.suspend(() => {
             const n = next++;
-            return handle.sent(output, n, value).pipe(Effect.orDie, Effect.andThen(handOn(n, value)));
+            return handle
+              .sent(output, n, value)
+              .pipe(Effect.orDie, Effect.andThen(handOn(n, value)));
           }),
         ),
       );

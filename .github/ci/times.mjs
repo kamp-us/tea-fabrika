@@ -69,7 +69,11 @@ const measures = (summary) => {
     }
 
     if (task["command"] !== NONE && cache["status"] === "MISS") {
-      found.push({ id: task["taskId"], end: run["endTime"], seconds: (run["endTime"] - run["startTime"]) / 1000 });
+      found.push({
+        id: task["taskId"],
+        end: run["endTime"],
+        seconds: (run["endTime"] - run["startTime"]) / 1000,
+      });
     }
   }
 
@@ -98,7 +102,10 @@ export const merge = (old, summaries) => {
 
   return {
     version: 1,
-    seconds: { ...readOld(old), ...Object.fromEntries([...best].map(([id, measure]) => [id, measure.seconds])) },
+    seconds: {
+      ...readOld(old),
+      ...Object.fromEntries([...best].map(([id, measure]) => [id, measure.seconds])),
+    },
   };
 };
 
@@ -118,7 +125,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const folder = flag(args, "--summaries") ?? ".";
   const before = readOld(readJson(flag(args, "--old") ?? ""));
-  const summaries = (existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : [])
+  const summaries = (
+    existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: "utf8" }) : []
+  )
     .filter((path) => path.endsWith(".json"))
     .map((path) => readJson(join(folder, path)));
   const merged = merge({ version: 1, seconds: before }, summaries);
@@ -133,7 +142,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     "",
     "| task | before | now |",
     "| --- | --- | --- |",
-    ...changed.map(([id, seconds]) => `| ${id} | ${before[id] ?? "none"} | ${Math.round(seconds)} |`),
+    ...changed.map(
+      ([id, seconds]) => `| ${id} | ${before[id] ?? "none"} | ${Math.round(seconds)} |`,
+    ),
     "",
   ].join("\n");
 

@@ -1,5 +1,6 @@
 import { Array as Arr, Option } from "effect";
 import valueParser from "postcss-value-parser";
+
 import { plugin } from "./css-support.ts";
 
 const pixels = (nodes: valueParser.Node[]) => {
@@ -83,7 +84,10 @@ const fontSize = (all: valueParser.Node[]) => {
         return node;
       }
 
-      if (node.value === "var" && /^--(?:fs-|manti-text-)/.test(valueParser.stringify(node.nodes))) {
+      if (
+        node.value === "var" &&
+        /^--(?:fs-|manti-text-)/.test(valueParser.stringify(node.nodes))
+      ) {
         return node;
       }
     }

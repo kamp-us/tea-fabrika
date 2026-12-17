@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Schema } from "effect";
 import { WebCrypto } from "effect/crypto";
+
 import { byteDraws, knownCrypto, uuidFrom } from "./Step.test-support.ts";
 import * as ProgramView from "./view.ts";
 import {
@@ -25,7 +26,9 @@ const pagesOf = (moves: ReadonlyArray<Move>): ReadonlyArray<Page> =>
 
       return [
         ...pages,
-        move.kind === "sent" ? ProgramView.sent(before, move.press) : ProgramView.heard(before, move.entry),
+        move.kind === "sent"
+          ? ProgramView.sent(before, move.press)
+          : ProgramView.heard(before, move.entry),
       ];
     },
     [ProgramView.page()],
@@ -35,7 +38,12 @@ const pagesOf = (moves: ReadonlyArray<Move>): ReadonlyArray<Page> =>
 const pointsOf = (moves: ReadonlyArray<Move>) =>
   pagesOf(moves)
     .slice(1)
-    .map((page, n) => ({ page, before: moves.slice(0, n), upTo: moves.slice(0, n + 1), move: moves[n] }));
+    .map((page, n) => ({
+      page,
+      before: moves.slice(0, n),
+      upTo: moves.slice(0, n + 1),
+      move: moves[n],
+    }));
 
 // V10. Plant: a `shown` empties `waiting`, and the line is red when a shown lists none of the waiting presses; a `refused` removes nothing,
 // and the line is red after any refused of a waiting press.
@@ -145,9 +153,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const pressing = copied ? { ...view } : view;
       const pressable = inputs.slice(0, chunks.length);
-      const pressed = yield* Effect.forEach(pressable, (input) => ProgramView.press(pressing, input)).pipe(
-        Effect.provide(WebCrypto.layer(knownCrypto(chunks))),
-      );
+      const pressed = yield* Effect.forEach(pressable, (input) =>
+        ProgramView.press(pressing, input),
+      ).pipe(Effect.provide(WebCrypto.layer(knownCrypto(chunks))));
 
       expect(
         pressed.map((one) => one.id),

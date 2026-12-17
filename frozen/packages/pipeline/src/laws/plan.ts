@@ -1,5 +1,6 @@
 import { structuralHash } from "@demlik/tea";
 import { noSpend, type Spend } from "@kampus/fabrika-old/agents/claude";
+
 import { planProblems } from "../stages/plan/check.ts";
 import {
   MAX_RESTARTS,
@@ -13,7 +14,16 @@ import {
 import type { PlanDraft as Plan } from "../stages/plan/plan.ts";
 import type { Brief } from "../stages/plan/planner.ts";
 import type { PlanTicket, Settings } from "../stages/plan/services.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The plan machine under every order of messages: its world and its laws.
 //
@@ -113,7 +123,10 @@ export function planWorld(): World<PlanState, Msg, PlanCmd> {
             readTicket.ok(cmd, { ...TICKET, state: "closed" }, 0),
             readTicket.err(cmd, { _tag: "unknown" }, 0),
           ]
-        : [readFacts.ok(cmd, { text: "f", names: [] }, 0), readFacts.err(cmd, { _tag: "unknown" }, 0)],
+        : [
+            readFacts.ok(cmd, { text: "f", names: [] }, 0),
+            readFacts.err(cmd, { _tag: "unknown" }, 0),
+          ],
     restart: (msg) => msg.type === "resume",
   };
 }
@@ -163,18 +176,26 @@ export function planLaws<S extends PlanState>(): readonly Law<S, Msg, PlanCmd>[]
         : null,
     ),
     law<S, Msg, PlanCmd>("tries never pass the limit asked", ({ next }) => {
-      const tries = next.phase === "drafting" ? next.refining.tries : next.phase === "over" ? next.report.tries : 0;
+      const tries =
+        next.phase === "drafting"
+          ? next.refining.tries
+          : next.phase === "over"
+            ? next.report.tries
+            : 0;
       return tries > TRIES ? `try ${tries} of ${TRIES}` : null;
     }),
     law<S, Msg, PlanCmd>("the planner is started over at most once a restart allows", ({ next }) =>
-      next.phase === "drafting" && next.restarts > MAX_RESTARTS ? `started over ${next.restarts} times` : null,
+      next.phase === "drafting" && next.restarts > MAX_RESTARTS
+        ? `started over ${next.restarts} times`
+        : null,
     ),
     watched<S, Msg, PlanCmd, number>(
       "every dollar the planner spent is in the report",
       0,
       (spent, { prev, msg, next }) => {
         const took =
-          (msg.type === "plan_finished" || msg.type === "plan_failed") && structuralHash(prev) !== structuralHash(next);
+          (msg.type === "plan_finished" || msg.type === "plan_failed") &&
+          structuralHash(prev) !== structuralHash(next);
         const now = took ? spent + msg.spend.costUsd : spent;
 
         if (next.phase !== "over" || prev.phase === "over") {
@@ -187,7 +208,9 @@ export function planLaws<S extends PlanState>(): readonly Law<S, Msg, PlanCmd>[]
       },
     ),
     law<S, Msg, PlanCmd>("an ended run sends nothing", ({ prev, cmds }) =>
-      prev.phase === "over" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after the run ended` : null,
+      prev.phase === "over" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after the run ended`
+        : null,
     ),
   ];
 }

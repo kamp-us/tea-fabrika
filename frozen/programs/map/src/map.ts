@@ -18,7 +18,16 @@ export interface Port {
   readonly type: string;
 }
 
-export type ProgramName = "tracker" | "plan" | "asks" | "operate" | "build" | "review" | "ship" | "deliver" | "agent";
+export type ProgramName =
+  | "tracker"
+  | "plan"
+  | "asks"
+  | "operate"
+  | "build"
+  | "review"
+  | "ship"
+  | "deliver"
+  | "agent";
 
 export interface ProgramNode {
   readonly name: ProgramName;
@@ -102,7 +111,12 @@ export const PROGRAMS: { readonly [N in ProgramName]: ProgramNode & { readonly n
     name: "ship",
     at: `${PIPELINE}/stages/ship/program.ts`,
     ins: [port("pr", "Told"), port("ask", "Ask"), port("forget", "Forget")],
-    outs: [port("found", "Look"), port("outcome", "Shipped"), port("answer", "Answer"), port("forgot", "Forget")],
+    outs: [
+      port("found", "Look"),
+      port("outcome", "Shipped"),
+      port("answer", "Answer"),
+      port("forgot", "Forget"),
+    ],
   },
   deliver: {
     name: "deliver",
@@ -185,7 +199,16 @@ export type Family = "fact" | "turn" | "checks" | "step";
 
 const FAMILIES: { readonly [F in Family]: ReadonlySet<string> } = {
   fact: new Set(["TicketUrl", "File", "Comment", "OneTicket", "RateDuplicate"]),
-  turn: new Set(["Planned", "Revised", "AskShape", "Answer", "Settled", "Refused", "Waiting", "Ruling"]),
+  turn: new Set([
+    "Planned",
+    "Revised",
+    "AskShape",
+    "Answer",
+    "Settled",
+    "Refused",
+    "Waiting",
+    "Ruling",
+  ]),
   checks: new Set([
     "PullRequestUrl",
     "Passed",

@@ -1,6 +1,13 @@
-import { type Attributes, type HrTime, type SpanContext, type SpanStatus, SpanStatusCode } from "@opentelemetry/api";
+import {
+  type Attributes,
+  type HrTime,
+  type SpanContext,
+  type SpanStatus,
+  SpanStatusCode,
+} from "@opentelemetry/api";
 import { type Resource, resourceFromAttributes } from "@opentelemetry/resources";
 import type { ReadableSpan, SpanProcessor, TimedEvent } from "@opentelemetry/sdk-trace-base";
+
 import { CONTENT } from "../../host/otlp.ts";
 import { ATTR, SERVICE_NAME, traceParentIdOf } from "../../program/trace.ts";
 
@@ -121,13 +128,27 @@ const fold = (agent: ReadableSpan, parts: readonly ReadableSpan[]): Folded => {
     } else {
       const tool = String(part.attributes["gen_ai.tool.name"] ?? "tool");
       tools.set(tool, (tools.get(tool) ?? 0) + 1);
-      events.push({ name: tool, time: part.startTime, attributes: { duration_ms: took, ...wrong } });
+      events.push({
+        name: tool,
+        time: part.startTime,
+        attributes: { duration_ms: took, ...wrong },
+      });
     }
   }
 
   events.sort((a, b) => ms(a.time) - ms(b.time));
   const kept = parts.filter((part) => part.attributes[ATTR.content] === "kept");
-  return { span: agent, turns, tools, model, inputTokens, outputTokens, cachedTokens, events, kept };
+  return {
+    span: agent,
+    turns,
+    tools,
+    model,
+    inputTokens,
+    outputTokens,
+    cachedTokens,
+    events,
+    kept,
+  };
 };
 
 /** What an agent's span says once folded, without anything kept out or meant for an LLM viewer. */
@@ -166,7 +187,8 @@ const turnsSaid = (agents: readonly Folded[]): string => {
 
 /** The worst of the agents' statuses: an agent that failed makes the span it ran under fail. */
 const agentStatus = (status: SpanStatus, agents: readonly Folded[]): SpanStatus =>
-  status.code !== SpanStatusCode.ERROR && agents.some((a) => a.span.status.code === SpanStatusCode.ERROR)
+  status.code !== SpanStatusCode.ERROR &&
+  agents.some((a) => a.span.status.code === SpanStatusCode.ERROR)
     ? { code: SpanStatusCode.ERROR, message: "the agent run failed" }
     : status;
 
@@ -174,7 +196,8 @@ const agentStatus = (status: SpanStatus, agents: readonly Folded[]): SpanStatus 
 const plain = (attributes: Attributes, keptOut: string | undefined): Attributes =>
   Object.fromEntries(
     Object.entries(attributes).filter(
-      ([key, value]) => !key.startsWith("langfuse.") && key !== OP && (keptOut === undefined || value !== keptOut),
+      ([key, value]) =>
+        !key.startsWith("langfuse.") && key !== OP && (keptOut === undefined || value !== keptOut),
     ),
   );
 
@@ -188,14 +211,20 @@ export type ContentGoes = "kept" | "kept_out";
 
 /** A span's attributes without an agent's content: what a store that keeps none is sent. */
 const noContent = (attributes: Attributes): Attributes =>
-  Object.fromEntries(Object.entries(attributes).filter(([key]) => key !== CONTENT.input && key !== CONTENT.output));
+  Object.fromEntries(
+    Object.entries(attributes).filter(([key]) => key !== CONTENT.input && key !== CONTENT.output),
+  );
 
 /**
  * The processor in front of `next` that changes each span on its way out, as
  * the top of this file says, by what the host tells it (`Viewing`). `content`: what `next` does
  * with an agent run's content.
  */
-export const view = (next: SpanProcessor, viewing: Viewing = {}, content: ContentGoes = "kept_out"): SpanProcessor => {
+export const view = (
+  next: SpanProcessor,
+  viewing: Viewing = {},
+  content: ContentGoes = "kept_out",
+): SpanProcessor => {
   const { wentWrong = () => false, keptOut, fallback = DEFAULT_SERVICE } = viewing;
   const resources = new Map<string, Resource>();
   /** An agent run's turns and tool calls, by its span id, until it ends. */
@@ -220,7 +249,8 @@ export const view = (next: SpanProcessor, viewing: Viewing = {}, content: Conten
     const outcome = rest[ATTR.outcome];
     const run = rest[ATTR.run];
     const parent = span.parentSpanContext;
-    const madeUp = parent !== undefined && typeof run === "string" && parent.spanId === traceParentIdOf(run);
+    const madeUp =
+      parent !== undefined && typeof run === "string" && parent.spanId === traceParentIdOf(run);
     const status =
       typeof outcome === "string" && wentWrong(outcome)
         ? { code: SpanStatusCode.ERROR, message: outcome }
@@ -236,7 +266,9 @@ export const view = (next: SpanProcessor, viewing: Viewing = {}, content: Conten
           : {
               name: `${span.name}${turnsSaid(extra)}`,
               attributes: { ...rest, ...agentAttributes(extra) },
-              events: [...span.events, ...extra.flatMap((a) => a.events)].sort((a, b) => ms(a.time) - ms(b.time)),
+              events: [...span.events, ...extra.flatMap((a) => a.events)].sort(
+                (a, b) => ms(a.time) - ms(b.time),
+              ),
             }),
       },
       madeUp ? undefined : parent,
@@ -245,9 +277,14 @@ export const view = (next: SpanProcessor, viewing: Viewing = {}, content: Conten
 
   /** An agent run that had nothing left to fold into: shown on its own. */
   const alone = (agent: Folded): ReadableSpan =>
-    shown(changed(agent.span, { attributes: plain(agent.span.attributes, keptOut) }, agent.span.parentSpanContext), [
-      agent,
-    ]);
+    shown(
+      changed(
+        agent.span,
+        { attributes: plain(agent.span.attributes, keptOut) },
+        agent.span.parentSpanContext,
+      ),
+      [agent],
+    );
 
   /**
    * The turns and tool calls of `agents` that kept their content, each under `under`, the span
@@ -269,7 +306,9 @@ export const view = (next: SpanProcessor, viewing: Viewing = {}, content: Conten
   /** A turn or tool call of a run that never ended, as it was made: its content only if kept. */
   const unfolded = (part: ReadableSpan): ReadableSpan =>
     shown(
-      content === "kept" ? part : changed(part, { attributes: noContent(part.attributes) }, part.parentSpanContext),
+      content === "kept"
+        ? part
+        : changed(part, { attributes: noContent(part.attributes) }, part.parentSpanContext),
     );
 
   return {

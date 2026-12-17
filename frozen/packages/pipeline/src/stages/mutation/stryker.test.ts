@@ -1,7 +1,9 @@
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Path } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { MutationRunner } from "./services.ts";
 import { sampleOf, strykerRunner } from "./stryker.ts";
 
@@ -16,7 +18,12 @@ const MODULES = fileURLToPath(new URL("../../../node_modules", import.meta.url))
 const SPANS = [{ file: "clamp.ts", from: 9, to: 19 }];
 
 /** The repo's own tests, with vitest's JSON report written where the runner says (`{out}`). */
-const REPORTED = ["node_modules/.bin/vitest", "run", "--reporter=json", "--outputFile={out}"] as const;
+const REPORTED = [
+  "node_modules/.bin/vitest",
+  "run",
+  "--reporter=json",
+  "--outputFile={out}",
+] as const;
 
 /** A test file planted beside the fixture's own: one test passes, one fails. */
 const PLANTED = {

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+
 import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 
 // Where the Agent SDK would start `claude`, start the guard (./guard.ts), and
@@ -40,7 +41,15 @@ export const guarded = (lock: string, wait: number = WAIT_SECONDS): Guarded => {
     spawn: (options) => {
       const child = spawn(
         process.execPath,
-        ["--disable-warning=ExperimentalWarning", GUARD, lock, String(wait), "--", options.command, ...options.args],
+        [
+          "--disable-warning=ExperimentalWarning",
+          GUARD,
+          lock,
+          String(wait),
+          "--",
+          options.command,
+          ...options.args,
+        ],
         {
           ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
           env: options.env,

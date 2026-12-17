@@ -3,6 +3,7 @@
 // The helper holds the law's lines and takes its values as parameters, and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Schema } from "effect";
+
 import type * as Entry from "./Entry.ts";
 
 /** A body written as a type alias: an object of JSON. */

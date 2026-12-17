@@ -1,6 +1,7 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { split } from "./split.ts";
 import { merge } from "./times.mjs";
 
@@ -48,12 +49,17 @@ const summaryOf = (rows: readonly Row[]) => ({
   })),
 });
 
-const summaries: fc.Arbitrary<Row[][]> = fc.array(fc.array(row, { maxLength: 6 }), { maxLength: 4 });
+const summaries: fc.Arbitrary<Row[][]> = fc.array(fc.array(row, { maxLength: 6 }), {
+  maxLength: 4,
+});
 
 // An old times file that reads, or none.
 const old = fc.option(
   fc
-    .dictionary(fc.constantFrom(...POOL, "gone#test", "@kalfa/removed#test"), fc.integer({ min: 0, max: 100_000 }))
+    .dictionary(
+      fc.constantFrom(...POOL, "gone#test", "@kalfa/removed#test"),
+      fc.integer({ min: 0, max: 100_000 }),
+    )
     .map((seconds) => ({ version: 1, seconds })),
   { nil: undefined },
 );
@@ -95,16 +101,33 @@ const BROKEN: readonly unknown[] = [
   },
   {
     execution: { command: "x" },
-    tasks: [{ taskId: "a#test", command: "v", cache: { status: "WARM" }, execution: { startTime: 1, endTime: 2 } }],
+    tasks: [
+      {
+        taskId: "a#test",
+        command: "v",
+        cache: { status: "WARM" },
+        execution: { startTime: 1, endTime: 2 },
+      },
+    ],
   },
   {
     execution: { command: "x" },
-    tasks: [{ taskId: "a#test", command: "v", cache: { status: "MISS" }, execution: { startTime: "1", endTime: 2 } }],
+    tasks: [
+      {
+        taskId: "a#test",
+        command: "v",
+        cache: { status: "MISS" },
+        execution: { startTime: "1", endTime: 2 },
+      },
+    ],
   },
 ];
 
 /** The oracle: what `merge` must write. A MISS with a script is measured; the latest end wins, a tie goes to the later one. */
-const expected = (before: { seconds: Record<string, number> } | undefined, all: readonly Row[][]) => {
+const expected = (
+  before: { seconds: Record<string, number> } | undefined,
+  all: readonly Row[][],
+) => {
   const best = new Map<string, { end: number; seconds: number }>();
 
   for (const rows of all) {
@@ -118,7 +141,10 @@ const expected = (before: { seconds: Record<string, number> } | undefined, all: 
     }
   }
 
-  return { ...before?.seconds, ...Object.fromEntries([...best].map(([id, value]) => [id, value.seconds])) };
+  return {
+    ...before?.seconds,
+    ...Object.fromEntries([...best].map(([id, value]) => [id, value.seconds])),
+  };
 };
 
 law(
@@ -151,23 +177,32 @@ law(
   },
 );
 
-law("T3: the times split.ts reads are the times times.mjs writes", fc.tuple(old, summaries), ([before, all]) => {
-  // Plant: rename `seconds` on one side only.
-  const merged = merge(before, all.map(summaryOf));
-  const ids = Object.keys(merged.seconds);
-  const dry = {
-    tasks: ids.map((id) => ({ taskId: id, command: "vitest run", dependencies: [], cache: { status: "MISS" } })),
-  };
-  const result = split(dry, merged, { most: 12, aim: 1, ignoreCache: true });
+law(
+  "T3: the times split.ts reads are the times times.mjs writes",
+  fc.tuple(old, summaries),
+  ([before, all]) => {
+    // Plant: rename `seconds` on one side only.
+    const merged = merge(before, all.map(summaryOf));
+    const ids = Object.keys(merged.seconds);
+    const dry = {
+      tasks: ids.map((id) => ({
+        taskId: id,
+        command: "vitest run",
+        dependencies: [],
+        cache: { status: "MISS" },
+      })),
+    };
+    const result = split(dry, merged, { most: 12, aim: 1, ignoreCache: true });
 
-  expect(result._tag).toBe("split");
+    expect(result._tag).toBe("split");
 
-  if (result._tag === "split") {
-    expect(result.notes).toEqual([]);
-    expect(result.guessed).toEqual([]);
-    expect(result.jobs.reduce((sum, job) => sum + job.seconds, 0)).toBeCloseTo(
-      Object.values(merged.seconds).reduce((sum, seconds) => sum + seconds, 0),
-      3,
-    );
-  }
-});
+    if (result._tag === "split") {
+      expect(result.notes).toEqual([]);
+      expect(result.guessed).toEqual([]);
+      expect(result.jobs.reduce((sum, job) => sum + job.seconds, 0)).toBeCloseTo(
+        Object.values(merged.seconds).reduce((sum, seconds) => sum + seconds, 0),
+        3,
+      );
+    }
+  },
+);

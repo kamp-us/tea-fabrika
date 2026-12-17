@@ -5,6 +5,7 @@
 // empty list. Real workerd, sockets, object storage and alarms; no raw platform object stands in.
 // Edge: Effect has no node:sqlite driver.
 import { DatabaseSync } from "node:sqlite";
+
 import { NodeServices } from "@effect/platform-node";
 import type { Descriptor } from "@kampus/libfabrika";
 import { Doorbell } from "@kampus/libfabrika/ledger/Ledger";
@@ -16,10 +17,20 @@ import * as Audit from "@kampus/libfabrika/runtime/Audit";
 import { Sent } from "@kampus/libfabrika/runtime/Runner";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Effect, FileSystem, Layer, Path, Predicate, Schema, Array as Arr, String as Str, Formatter } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Predicate,
+  Schema,
+  Array as Arr,
+  String as Str,
+  Formatter,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { programs } from "virtual:fabrika-built";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
@@ -78,13 +89,19 @@ export const childHome = Effect.fnUntraced(
     // A short home: a socket path has a 103-byte limit.
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "p42w-" });
     yield* scopedEnv({ FABRIKA_HOME: home });
-    yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+    yield* fs.symlink(
+      path.resolve(import.meta.dirname, "../node_modules"),
+      path.join(home, "node_modules"),
+    );
     yield* fs.writeFileString(path.join(home, "starter.ts"), starterSource);
     yield* fs.writeFileString(path.join(home, "child.ts"), childSource);
 
     const built = yield* build({
       out: path.join(home, "dist"),
-      programs: { "p42/starter": path.join(home, "starter.ts"), "p42/child": path.join(home, "child.ts") },
+      programs: {
+        "p42/starter": path.join(home, "starter.ts"),
+        "p42/child": path.join(home, "child.ts"),
+      },
     });
 
     const hashes = {
@@ -111,7 +128,9 @@ export const childHome = Effect.fnUntraced(
           starts,
         }),
       )).instance;
-    }).pipe(Effect.provide(SecureRandom.layerWebCrypto), Effect.provide(NodeServices.layer));
+    }).pipe(
+      Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
+    );
 
     const from: From = {
       by: key.fingerprint,
@@ -125,8 +144,7 @@ export const childHome = Effect.fnUntraced(
 
     return { boot, key, hashes, from };
   },
-  Effect.provide(SecureRandom.layerWebCrypto),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
 );
 
 /**
@@ -143,7 +161,13 @@ export const childInstance = Effect.fnUntraced(function* (
 });
 
 /** A letter for the door's `process.send`. */
-export const letter = (pid: string, id: string, m: Schema.Json) => ({ pid, letter: id, m, sentAt: SENT, seen: 0 });
+export const letter = (pid: string, id: string, m: Schema.Json) => ({
+  pid,
+  letter: id,
+  m,
+  sentAt: SENT,
+  seen: 0,
+});
 
 const remote = <A>(work: Effect.Effect<A>) => Effect.runPromise(work);
 
@@ -201,7 +225,9 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
   const key = template === undefined ? yield* SshsigTest.identity : template.founder;
   const agent = template === undefined ? yield* SshsigTest.identity : template.agent;
   const delivered: Array<unknown> = [...(template?.delivered ?? [])];
-  const configured: Array<{ descriptor: Descriptor; wake: boolean }> = [...(template?.configured ?? [])];
+  const configured: Array<{ descriptor: Descriptor; wake: boolean }> = [
+    ...(template?.configured ?? []),
+  ];
   const descriptors = new Map<string, Descriptor>(template?.descriptors ?? []);
   const recorded: Array<unknown> = [...(template?.recorded ?? [])];
   let failure: { point: ChildFailure; error: Error; process?: string } | undefined;
@@ -229,7 +255,10 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
   let hit = false;
 
   const trip = (point: ChildFailure, process?: string) => {
-    if (failure?.point === point && (failure.process === undefined || failure.process === process)) {
+    if (
+      failure?.point === point &&
+      (failure.process === undefined || failure.process === process)
+    ) {
       const error = failure.error;
       failure = undefined;
       hit = true;
@@ -252,7 +281,9 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
           trip("descriptor", process);
         } else if (query === "SELECT process FROM dev_descriptors WHERE process=?") {
           trip("exists", process);
-        } else if (query === "SELECT value, pending FROM dev_descriptors WHERE process=? AND pending>0") {
+        } else if (
+          query === "SELECT value, pending FROM dev_descriptors WHERE process=? AND pending>0"
+        ) {
           trip("pending", process);
         } else if (query === "UPDATE dev_descriptors SET pending=0 WHERE process=?") {
           trip("ack", process);
@@ -376,7 +407,9 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
             remote(
               Effect.sync(() => ({
                 // The loader keys an isolate by `<hash>/<process>`, so the hash says which program it holds.
-                name: Str.startsWith(`${programs["p42/child"]?.hash}/`)(id) ? "p42/child" : "fabrika/counter",
+                name: Str.startsWith(`${programs["p42/child"]?.hash}/`)(id)
+                  ? "p42/child"
+                  : "fabrika/counter",
                 v: 1,
                 writes: {},
                 inputs: { inc: { write: true, personOnly: false } },
@@ -439,7 +472,9 @@ export const childProject = Effect.fnUntraced(function* (template?: ProjectTempl
       ),
     rows: () =>
       Arr.flatMap(sql.exec("SELECT name FROM sqlite_master WHERE type='table'"), ({ name }) =>
-        Predicate.isString(name) ? sql.exec(`SELECT * FROM "${Str.replaceAll('"', '""')(name)}"`) : [],
+        Predicate.isString(name)
+          ? sql.exec(`SELECT * FROM "${Str.replaceAll('"', '""')(name)}"`)
+          : [],
       ),
     observe: (operation?: number, error?: Error) => {
       operations = [];

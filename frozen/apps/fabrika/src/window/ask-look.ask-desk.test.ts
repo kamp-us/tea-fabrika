@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
@@ -120,7 +121,8 @@ const NONE: Spec = [0, 0, 0];
 type Simple = { readonly matches: (chain: Chain, at: number) => boolean; readonly spec: Spec };
 type Part = { readonly simples: readonly Simple[]; readonly combinator: " " | ">" | "+" | "~" };
 
-const SIMPLE = /^(\*|[a-zA-Z][\w-]*|\.[\w-]+|#[\w-]+|\[[^\]]+\]|::?[\w-]+(\((?:[^()]|\([^()]*\))*\))?)/;
+const SIMPLE =
+  /^(\*|[a-zA-Z][\w-]*|\.[\w-]+|#[\w-]+|\[[^\]]+\]|::?[\w-]+(\((?:[^()]|\([^()]*\))*\))?)/;
 
 const compound = (text: string): readonly Simple[] | null => {
   const simples: Simple[] = [];
@@ -242,7 +244,10 @@ const simpleOf = (token: string): Simple | null => {
       }
 
       const read = list as readonly Selector[];
-      const spec = name === "where" ? NONE : read.reduce<Spec>((a, s) => (more(s.spec, a) > 0 ? s.spec : a), NONE);
+      const spec =
+        name === "where"
+          ? NONE
+          : read.reduce<Spec>((a, s) => (more(s.spec, a) > 0 ? s.spec : a), NONE);
       const any = (c: Chain, at: number) => read.some((s) => s.matches(c.slice(0, at + 1)));
       return { matches: name === "not" ? (c, at) => !any(c, at) : any, spec };
     }
@@ -285,7 +290,8 @@ const selectorOf = (text: string): Selector | null => {
   }
 
   const spec = parts.flatMap((p) => p.simples).reduce<Spec>((a, s) => add(a, s.spec), NONE);
-  const fits = (part: Part, chain: Chain, at: number) => part.simples.every((s) => s.matches(chain, at));
+  const fits = (part: Part, chain: Chain, at: number) =>
+    part.simples.every((s) => s.matches(chain, at));
   const from = (chain: Chain, k: number, at: number): boolean => {
     const part = parts[k] as Part;
 
@@ -346,7 +352,8 @@ const winner = (chain: Chain, names: RegExp): Decl | null => {
         (decl.important && !best.decl.important) ||
         (decl.important === best.decl.important &&
           (more(spec, best.spec) > 0 ||
-            (more(spec, best.spec) === 0 && (rule.order > best.order || (rule.order === best.order && at > best.at)))));
+            (more(spec, best.spec) === 0 &&
+              (rule.order > best.order || (rule.order === best.order && at > best.at)))));
 
       if (wins) {
         best = { decl, spec, order: rule.order, at };
@@ -413,9 +420,18 @@ const manti = (variant: string, more: Record<string, string> = {}): El => ({
 });
 
 const BUTTONS: Readonly<Record<string, readonly El[]>> = {
-  "Take rec": [{ tag: "div", classes: ["ask-toolbar"], attrs: { role: "toolbar" } }, manti("primary")],
-  "Not the rec": [{ tag: "div", classes: ["ask-toolbar"], attrs: { role: "toolbar" } }, manti("tertiary")],
-  "Needed me": [{ tag: "div", classes: ["ask-marks"] }, manti("tertiary", { "aria-pressed": "true" })],
+  "Take rec": [
+    { tag: "div", classes: ["ask-toolbar"], attrs: { role: "toolbar" } },
+    manti("primary"),
+  ],
+  "Not the rec": [
+    { tag: "div", classes: ["ask-toolbar"], attrs: { role: "toolbar" } },
+    manti("tertiary"),
+  ],
+  "Needed me": [
+    { tag: "div", classes: ["ask-marks"] },
+    manti("tertiary", { "aria-pressed": "true" }),
+  ],
   "Every pick's row": [{ tag: "div", classes: ["ask-picks"] }, manti("tertiary")],
 };
 
@@ -430,7 +446,9 @@ const LOOK = {
 const stylesHold = (check: (state: { focus: boolean; focusVisible: boolean }) => void) =>
   fc.assert(
     fc.property(
-      fc.record({ focus: fc.boolean(), focusVisible: fc.boolean() }).filter((s) => !s.focusVisible || s.focus),
+      fc
+        .record({ focus: fc.boolean(), focusVisible: fc.boolean() })
+        .filter((s) => !s.focusVisible || s.focus),
       check,
     ),
     { seed: 119120 },
@@ -457,7 +475,11 @@ describe("shot S2: one button look for the ask's actions, in the menu and in a w
   // app's own name for indigo 9 (`--key`), never stripped and never the gray of a plain button.
   it.each(Object.keys(PLACES))("Take rec keeps its indigo fill in the %s", (place) => {
     stylesHold((state) => {
-      const chain = [...(PLACES[place] as Chain), { ...CARD, ...state }, ...(BUTTONS["Take rec"] as readonly El[])];
+      const chain = [
+        ...(PLACES[place] as Chain),
+        { ...CARD, ...state },
+        ...(BUTTONS["Take rec"] as readonly El[]),
+      ];
       const fill = winner(chain, LOOK.background)?.value ?? "Manti's";
       expect(fill).toMatch(/^Manti's$|indigo|--key\b|--accent/);
     });

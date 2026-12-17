@@ -1,5 +1,6 @@
 import type { Machine } from "@demlik/tea";
 import { Clock, Effect, Equal, Hash, RcMap, Schema, type Scope } from "effect";
+
 import { runKept } from "./kept.ts";
 import type { AnyKind, Kinds, RefsOf, Watchable } from "./program.ts";
 import type { Handle } from "./storage.ts";
@@ -53,7 +54,9 @@ export const lineOf = (status: ((state: unknown) => string) | undefined, state: 
   status === undefined
     ? ""
     : Effect.runSync(
-        Effect.try(() => status(state)).pipe(Effect.orElseSucceed(() => "no line: its status line threw")),
+        Effect.try(() => status(state)).pipe(
+          Effect.orElseSucceed(() => "no line: its status line threw"),
+        ),
       );
 
 /** The key of one live copy: its kind and id. The start Msg rides along for the lookup, and is no part of the key. */
@@ -83,7 +86,11 @@ interface Live {
   readonly start: unknown;
 }
 
-type Show = (name: string, id: string, runtime: Watchable<unknown>) => Effect.Effect<void, never, Scope.Scope>;
+type Show = (
+  name: string,
+  id: string,
+  runtime: Watchable<unknown>,
+) => Effect.Effect<void, never, Scope.Scope>;
 
 /** Mark a moment on the caller's span, when there is one. */
 const mark = (name: string, attributes: Record<string, string>) =>
@@ -102,7 +109,10 @@ const mark = (name: string, attributes: Record<string, string>) =>
  * The refs of every kind, and the check `main`'s end runs. Made inside
  * `main`'s scope: every live copy is closed with it.
  */
-export const refsOf = <Ks extends Kinds, B extends { readonly flags: unknown; readonly send: unknown }>(
+export const refsOf = <
+  Ks extends Kinds,
+  B extends { readonly flags: unknown; readonly send: unknown },
+>(
   program: string,
   kinds: Ks,
   handle: Handle,
@@ -161,25 +171,26 @@ export const refsOf = <Ks extends Kinds, B extends { readonly flags: unknown; re
         }) as Effect.Effect<Live, unknown>,
     });
 
-    const start = (name: string, id: string) => (msg?: unknown, options?: { readonly conflict?: Conflict }) =>
-      Effect.gen(function* () {
-        const copy = yield* RcMap.get(live, new Copy(name, id, msg));
+    const start =
+      (name: string, id: string) => (msg?: unknown, options?: { readonly conflict?: Conflict }) =>
+        Effect.gen(function* () {
+          const copy = yield* RcMap.get(live, new Copy(name, id, msg));
 
-        if (msg === undefined || (copy.start !== undefined && Equal.equals(copy.start, msg))) {
-          return copy.runtime;
-        }
+          if (msg === undefined || (copy.start !== undefined && Equal.equals(copy.start, msg))) {
+            return copy.runtime;
+          }
 
-        if (options?.conflict === "use_existing") {
-          yield* mark(`start msg dropped: ${id}`, { [ATTR.machine]: name });
-          return copy.runtime;
-        }
+          if (options?.conflict === "use_existing") {
+            yield* mark(`start msg dropped: ${id}`, { [ATTR.machine]: name });
+            return copy.runtime;
+          }
 
-        return yield* new AlreadyStarted({
-          machine: name,
-          id,
-          message: `${program}'s ${name} run ${id} is live already, started with another Msg`,
+          return yield* new AlreadyStarted({
+            machine: name,
+            id,
+            message: `${program}'s ${name} run ${id} is live already, started with another Msg`,
+          });
         });
-      });
 
     // A live copy saves after each Msg, so a clear under it would be undone by its next save.
     // Cleared only once every start of it has closed.
@@ -187,7 +198,9 @@ export const refsOf = <Ks extends Kinds, B extends { readonly flags: unknown; re
       Effect.gen(function* () {
         if (yield* RcMap.has(live, new Copy(name, id, undefined))) {
           return yield* Effect.die(
-            new Error(`${program} cleared its ${name} run ${id} while it runs: its next save would keep it again`),
+            new Error(
+              `${program} cleared its ${name} run ${id} while it runs: its next save would keep it again`,
+            ),
           );
         }
 
@@ -242,7 +255,9 @@ export const refsOf = <Ks extends Kinds, B extends { readonly flags: unknown; re
           if (recovered(run.state) === null) {
             yield* handle.clear(name, run.id);
           } else {
-            stranded.push(`${name} run ${run.id} unfinished: its parent ${declared.parent} never took it to its end`);
+            stranded.push(
+              `${name} run ${run.id} unfinished: its parent ${declared.parent} never took it to its end`,
+            );
           }
         }
       }

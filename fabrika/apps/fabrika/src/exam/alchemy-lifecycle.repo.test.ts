@@ -6,6 +6,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
+
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Effect, Layer, pipe } from "effect";
 import * as fc from "fast-check";
@@ -19,7 +20,8 @@ const manifest = require.resolve("@alchemy.run/cloudflare-runtime/package.json")
 
 const exports = JSON.parse(readFileSync(manifest, "utf8")).exports;
 
-const load = (name: string) => import(pathToFileURL(resolve(dirname(manifest), exports[`./core/${name}`].import)).href);
+const load = (name: string) =>
+  import(pathToFileURL(resolve(dirname(manifest), exports[`./core/${name}`].import)).href);
 
 type End = { exitCode: number | null; signal: string | number | null };
 
@@ -69,7 +71,9 @@ const spawned = () => {
       control.write(
         Arr.join(
           [
-            ...Arr.map(sockets, (socket, i) => JSON.stringify({ event: "listen", socket, port: 27100 + i })),
+            ...Arr.map(sockets, (socket, i) =>
+              JSON.stringify({ event: "listen", socket, port: 27100 + i }),
+            ),
             JSON.stringify({ event: "listen", socket: "debug-port", port: 27101 }),
             "",
           ],
@@ -96,7 +100,8 @@ const spawned = () => {
 describe("P12 Alchemy lifecycle patch", () => {
   it("format: the installed lifecycle patch registration matches its locked hash", () => {
     const workspace = readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8");
-    const registration = /^ {2}['"]?@alchemy\.run\/cloudflare-runtime@2\.0\.0-beta\.85['"]?: (.+)$/m.exec(workspace);
+    const registration =
+      /^ {2}['"]?@alchemy\.run\/cloudflare-runtime@2\.0\.0-beta\.85['"]?: (.+)$/m.exec(workspace);
     expect(registration, "the lifecycle patch must survive a clean pnpm install").not.toBeNull();
     expect(existsSync(join(ROOT, registration![1]!))).toBe(true);
 
@@ -113,7 +118,10 @@ describe("P12 Alchemy lifecycle patch", () => {
     fc.assert(
       fc.asyncProperty(fc.string({ minLength: 1 }), async (name) => {
         const { Runtime, RuntimeLive, RuntimeLifecycle } = await load("Runtime");
-        expect(RuntimeLifecycle, "the installed Alchemy runtime lacks the P12 lifecycle hook").toBeDefined();
+        expect(
+          RuntimeLifecycle,
+          "the installed Alchemy runtime lacks the P12 lifecycle hook",
+        ).toBeDefined();
         const { Workerd, WorkerdLive } = await load("workerd/Workerd");
         const { Docker } = await load("Docker");
         const { Storage } = await load("globals/Storage");
@@ -173,7 +181,9 @@ describe("P12 Alchemy lifecycle patch", () => {
                 yield* service.start(worker);
 
                 for (let generation = 0; generation < 4; generation++) {
-                  yield* wait(() => Arr.filter(events, (e) => e.type === "start").length > generation);
+                  yield* wait(
+                    () => Arr.filter(events, (e) => e.type === "start").length > generation,
+                  );
                   const started = Arr.filter(events, (e) => e.type === "start")[generation]!;
                   expect(started.worker).toBe(worker.name);
                   expect(started.pid).toBe(os.children[generation]!.pid);
@@ -254,7 +264,11 @@ describe("P12 Alchemy lifecycle patch", () => {
             ).pipe(Effect.provide(runtime)),
           );
           await Effect.runPromise(Effect.sleep("300 millis"));
-          expect(Arr.map(events.slice(pending), (e) => e.type)).toEqual(["start", "exit", "restart"]);
+          expect(Arr.map(events.slice(pending), (e) => e.type)).toEqual([
+            "start",
+            "exit",
+            "restart",
+          ]);
         } finally {
           os.restore();
         }

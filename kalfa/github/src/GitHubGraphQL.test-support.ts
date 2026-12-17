@@ -12,7 +12,8 @@ export const ReadNode = GraphQL.query("ReadNode", {
 
 /** A checked mutation document for mock-only calls. */
 export const AddStar = GraphQL.mutation("AddStar", {
-  document: "mutation AddStar($id: ID!) { addStar(input: { starrableId: $id }) { clientMutationId } }",
+  document:
+    "mutation AddStar($id: ID!) { addStar(input: { starrableId: $id }) { clientMutationId } }",
   variables: { id: Schema.String },
   result: Schema.Struct({
     addStar: Schema.NullOr(Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) })),
@@ -21,7 +22,8 @@ export const AddStar = GraphQL.mutation("AddStar", {
 
 /** Test-only lease shape. The SDL itself does not require a non-null `beforeOid`. */
 export const UpdateHostCommitRef = GraphQL.mutation("UpdateHostCommitRef", {
-  document: "mutation UpdateHostCommitRef($input: UpdateRefsInput!) { updateRefs(input: $input) { __typename } }",
+  document:
+    "mutation UpdateHostCommitRef($input: UpdateRefsInput!) { updateRefs(input: $input) { __typename } }",
   variables: {
     input: Schema.Struct({
       repositoryId: Schema.String,

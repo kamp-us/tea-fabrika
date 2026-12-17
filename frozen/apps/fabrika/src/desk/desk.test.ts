@@ -1,6 +1,7 @@
 import { applyCell } from "@demlik/tea";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { PIPES } from "../pipes.ts";
 import type { TileJobs } from "../tile-jobs.ts";
 import {
@@ -47,7 +48,9 @@ describe("today's keys PR 1 command paths", () => {
 
     const configured = fold([{ type: "keys", keys: read.success }]).s;
     const openedPalette = fold(prefixed("p"), configured);
-    expect(openedPalette.cmds).toContainEqual(expect.objectContaining({ type: "show", what: "palette" }));
+    expect(openedPalette.cmds).toContainEqual(
+      expect.objectContaining({ type: "show", what: "palette" }),
+    );
     const two = fold(prefixed("|"), configured).s;
     expect(activeOf(opened(fold(prefixed("z"), two).s)).layout.zoomed).toBeNull();
     const named = fold([{ type: "run", does: "tezgah.zoom" }], two);
@@ -222,7 +225,10 @@ describe("the desk", () => {
       { type: "send", tile: "t1", data: "\x03" },
     ]);
     const back = fold([{ type: "over", run: counter.id }], covered).s;
-    expect(findTile(activeOf(opened(back)).layout, "t1")?.shows).toEqual({ kind: "tsh", run: null });
+    expect(findTile(activeOf(opened(back)).layout, "t1")?.shows).toEqual({
+      kind: "tsh",
+      run: null,
+    });
     expect(claims(back, "<c-c>", 0)).toBe(false);
   });
 
@@ -292,7 +298,9 @@ describe("the desk, moved by the window's frame", () => {
     const viaKeys = fold(prefixed("|"));
     expect(viaPalette.s).toEqual(viaKeys.s);
     expect(viaPalette.cmds).toEqual(viaKeys.cmds);
-    expect(fold([{ type: "run", does: "keys.open" }]).cmds).toEqual([{ type: "show", what: "keys" }]);
+    expect(fold([{ type: "run", does: "keys.open" }]).cmds).toEqual([
+      { type: "show", what: "keys" },
+    ]);
     // The palette is the page's own: the desk has nothing to run for it.
     const palette = fold([{ type: "run", does: "palette.open" }]);
     expect(palette.s).toBe(start);
@@ -327,7 +335,10 @@ describe("the desk, moved by a word typed in tsh", () => {
   it("brings the tile's workspace forward and focuses it first, with one save of both", () => {
     // t1 in w1, t2 in w2, which is in front.
     const two = fold(prefixed("N")).s;
-    const { s, cmds } = fold([{ type: "typed", tile: "t1", does: { kind: "split", orientation: "vertical" } }], two);
+    const { s, cmds } = fold(
+      [{ type: "typed", tile: "t1", does: { kind: "split", orientation: "vertical" } }],
+      two,
+    );
     expect(opened(s).active).toBe("w1");
     expect(ids(s)).toEqual(["t1", "t3"]);
     expect(focus(s)).toBe("t3");
@@ -344,7 +355,9 @@ describe("the desk, moved by a word typed in tsh", () => {
   });
 
   it("shows an item's lines on every page, and saves nothing", () => {
-    const { s, cmds } = fold([{ type: "typed", tile: "t1", does: { kind: "show", what: "agents" } }]);
+    const { s, cmds } = fold([
+      { type: "typed", tile: "t1", does: { kind: "show", what: "agents" } },
+    ]);
     expect(cmds).toEqual([{ type: "show", what: "agents" }]);
     expect(s).toEqual(start);
   });
@@ -356,7 +369,9 @@ describe("the desk, moved by a word typed in tsh", () => {
     expect(refusedOf(two, "t1", { kind: "go", tile: "t7" })).toBe("no tile t7");
     expect(refusedOf(two, "t1", { kind: "pick", at: 2 })).toBeNull();
     expect(refusedOf(two, "t1", { kind: "pick", at: 3 })).toBe("no workspace 3: there are 2");
-    expect(refusedOf(opened(start), "t1", { kind: "pick", at: 2 })).toBe("no workspace 2: there is 1");
+    expect(refusedOf(opened(start), "t1", { kind: "pick", at: 2 })).toBe(
+      "no workspace 2: there is 1",
+    );
     expect(fold([{ type: "typed", tile: "t9", does: { kind: "zoom" } }], two).s).toBe(two);
   });
 });
@@ -451,7 +466,10 @@ describe("folds", () => {
     const shut = fold(prefixed("f", 20), row).s;
     const kept = savedOf(opened(shut));
     expect(savedOf(restore(JSON.parse(JSON.stringify(kept))) ?? opened(row))).toEqual(kept);
-    const onFolded = { ...kept, workspaces: kept.workspaces.map((ws) => ({ ...ws, focused: "t3" })) };
+    const onFolded = {
+      ...kept,
+      workspaces: kept.workspaces.map((ws) => ({ ...ws, focused: "t3" })),
+    };
     const back = restore(JSON.parse(JSON.stringify(onFolded)));
     expect(back === null ? null : folded(back)).toEqual([]);
   });
@@ -464,7 +482,10 @@ describe("a kept desk", () => {
   it("comes back when it was kept before pipes had letters", () => {
     const tracker = { id: "tracker:1", program: "tracker" };
     const ticket = { id: "ticket:1", program: "ticket" };
-    const piped = fold([...prefixed("|"), { type: "covered", tile: "t2", runs: [tracker, ticket] }]).s;
+    const piped = fold([
+      ...prefixed("|"),
+      { type: "covered", tile: "t2", runs: [tracker, ticket] },
+    ]).s;
     const before = JSON.parse(JSON.stringify(savedOf(opened(piped))), (key, value: unknown) =>
       key === "letter" ? undefined : key === "tint" ? 4 : value,
     );
@@ -513,7 +534,9 @@ describe("a kept desk", () => {
           ...ws.layout,
           root: {
             ...ws.layout.root,
-            children: [{ tag: "tile", id: "../x", shows: { kind: "tsh", run: null }, folded: false }],
+            children: [
+              { tag: "tile", id: "../x", shows: { kind: "tsh", run: null }, folded: false },
+            ],
           },
         },
       })),
@@ -548,7 +571,8 @@ describe("a line with several windows", () => {
   };
   const tile = (s: Desk, id: string) => findTile(layout(s), id);
   /** t1 and t2 side by side, focus on t2, in a workspace this wide. */
-  const beside = (width: number) => fold([{ type: "area", width, height: 860 }, ...prefixed("|")]).s;
+  const beside = (width: number) =>
+    fold([{ type: "area", width, height: 860 }, ...prefixed("|")]).s;
   /** The line open in t2, t3 and t4, with focus on t3, the ticket's window. */
   const onTicket = () =>
     fold(
@@ -610,15 +634,26 @@ describe("a line with several windows", () => {
 
   it("nests the line in the tile's place when it runs across the tile's container", () => {
     const s = fold(
-      [{ type: "area", width: 1440, height: 860 }, ...prefixed("-"), { type: "covered", tile: "t2", runs: line }],
+      [
+        { type: "area", width: 1440, height: 860 },
+        ...prefixed("-"),
+        { type: "covered", tile: "t2", runs: line },
+      ],
       start,
     ).s;
     const root = layout(s).root;
     expect(root.orientation).toBe("vertical");
     const [top, row] = root.children;
     expect(top?.id).toBe("t1");
-    expect(row?.tag === "container" ? [row.id, row.orientation] : null).toEqual(["c3", "horizontal"]);
-    expect(row?.tag === "container" ? row.children.map((c) => c.id) : null).toEqual(["t2", "t3", "t4"]);
+    expect(row?.tag === "container" ? [row.id, row.orientation] : null).toEqual([
+      "c3",
+      "horizontal",
+    ]);
+    expect(row?.tag === "container" ? row.children.map((c) => c.id) : null).toEqual([
+      "t2",
+      "t3",
+      "t4",
+    ]);
     expect(root.sizes).toEqual({ t1: 50, c3: 50 });
   });
 
@@ -630,7 +665,9 @@ describe("a line with several windows", () => {
       ],
       beside(1440),
     ).s;
-    expect(fold([{ type: "key", key: "<c-c>", at: 0 }], s).cmds).toEqual([{ type: "send", tile: "t2", data: "\x03" }]);
+    expect(fold([{ type: "key", key: "<c-c>", at: 0 }], s).cmds).toEqual([
+      { type: "send", tile: "t2", data: "\x03" },
+    ]);
   });
 
   it("takes a window away when its run ends, its space back to the line", () => {
@@ -819,7 +856,10 @@ const TODAY = [
   ["N", { kind: "new" }, false],
   ["<c-h>", { kind: "step", to: "previous" }, true],
   ["<c-l>", { kind: "step", to: "next" }, true],
-  ...Array.from({ length: 9 }, (_, i) => [String(i + 1), { kind: "pick", at: i + 1 }, false] as const),
+  ...Array.from(
+    { length: 9 },
+    (_, i) => [String(i + 1), { kind: "pick", at: i + 1 }, false] as const,
+  ),
   ["a", { kind: "show", what: "asks" }, false],
   ["J", { kind: "show", what: "jobs" }, false],
   ["?", { kind: "show", what: "keys" }, false],
@@ -854,7 +894,9 @@ describe("the desk, on the keys file", () => {
         const viaWord = fold([{ type: "typed", tile: focus(from), does }], from);
         expect(unprefixed(viaKey.s)).toEqual(unprefixed(viaWord.s));
         expect(viaKey.cmds).toEqual(viaWord.cmds);
-        expect(opened(viaKey.s).prefix).toEqual(repeats ? { armed: true, until: 101 + 500 } : { armed: false });
+        expect(opened(viaKey.s).prefix).toEqual(
+          repeats ? { armed: true, until: 101 + 500 } : { armed: false },
+        );
       }
     },
   );
@@ -884,19 +926,22 @@ describe("the desk, on the keys file", () => {
     expect(twice.cmds).toEqual([{ type: "send", tile: "t1", data: "\x01" }]);
   });
 
-  it.each(TODAY.map(([key]) => [titled(key), key] as const))("moves C-b %s to C-a with the prefix (p2)", (_, key) => {
-    const moved = fold([swap('prefix = "ctrl+a"')], busy).s;
-    const viaA = fold(
-      [
-        { type: "key", key: "<c-a>", at: 100 },
-        { type: "key", key, at: 101 },
-      ],
-      moved,
-    );
-    const viaB = fold(prefixed(key, 100), busy);
-    expect({ ...opened(viaA.s), keys: null }).toEqual({ ...opened(viaB.s), keys: null });
-    expect(viaA.cmds).toEqual(viaB.cmds);
-  });
+  it.each(TODAY.map(([key]) => [titled(key), key] as const))(
+    "moves C-b %s to C-a with the prefix (p2)",
+    (_, key) => {
+      const moved = fold([swap('prefix = "ctrl+a"')], busy).s;
+      const viaA = fold(
+        [
+          { type: "key", key: "<c-a>", at: 100 },
+          { type: "key", key, at: 101 },
+        ],
+        moved,
+      );
+      const viaB = fold(prefixed(key, 100), busy);
+      expect({ ...opened(viaA.s), keys: null }).toEqual({ ...opened(viaB.s), keys: null });
+      expect(viaA.cmds).toEqual(viaB.cmds);
+    },
+  );
 
   it("runs a command on your key, and its old key after the prefix does nothing (p3)", () => {
     const s = fold([swap('tezgah.zoom = "<prefix>m"')], busy).s;

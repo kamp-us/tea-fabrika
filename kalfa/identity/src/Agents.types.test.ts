@@ -4,6 +4,7 @@
 // by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { type Effect, Option } from "effect";
+
 import type * as Ids from "./Ids.ts";
 import type { Agent } from "./Key.ts";
 import type { Membership } from "./Membership.ts";
@@ -12,7 +13,13 @@ import type { Sender } from "./Sender.ts";
 
 // Y8. Plant: add `agents` to `Membership` (the keys line fails); type the summoned case's `key` as `Option<KeyId>` (the no-key line compiles, so its
 // `@ts-expect-error` fails); answer `agentsFor` as an Effect (its line fails).
-const agentTypes = (project: Project, human: Ids.HumanId, name: Ids.AgentName, id: Ids.AgentId, key: Ids.KeyId) => {
+const agentTypes = (
+  project: Project,
+  human: Ids.HumanId,
+  name: Ids.AgentName,
+  id: Ids.AgentId,
+  key: Ids.KeyId,
+) => {
   expectTypeOf(project.agentsFor(human)).toEqualTypeOf<ReadonlyArray<Agent>>();
   expectTypeOf(project.agent(human, name)).toEqualTypeOf<Option.Option<Sender>>();
   expectTypeOf(project.agentsFor(human)).not.toExtend<Effect.Effect<unknown, unknown, unknown>>();
@@ -33,8 +40,15 @@ const agentTypes = (project: Project, human: Ids.HumanId, name: Ids.AgentName, i
   const summoned: Agent = { _tag: "summoned", ...fields, key: Option.none() };
   // @ts-expect-error a summoned agent holds no key
   const withKey: Agent = { _tag: "summoned", ...fields, key: Option.some(key) };
-  // @ts-expect-error a keyed agent has no summoner
-  const keyedSummoner: Agent = { _tag: "keyed", id, name, human, key: Option.some(key), summonedBy: key };
+  const keyedSummoner: Agent = {
+    _tag: "keyed",
+    id,
+    name,
+    human,
+    key: Option.some(key),
+    // @ts-expect-error a keyed agent has no summoner
+    summonedBy: key,
+  };
 
   return [summoned, withKey, keyedSummoner];
 };

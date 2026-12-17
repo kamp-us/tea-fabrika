@@ -4,6 +4,7 @@
 import type * as Ref from "@kalfa/git/Ref";
 import type * as Tree from "@kalfa/git/Tree";
 import { Arbitrary, DateTime, Option, Schema } from "effect";
+
 import { between } from "../CodeHost.test-support.ts";
 import {
   COMMIT_REACHED,
@@ -124,7 +125,8 @@ export const gitDataScene: Arbitrary.Arbitrary<GitDataScene> = Arbitrary.all({
   seconds: between(1, 4_000_000),
 });
 
-const branchOf = (text: string): Ref.BranchName => Schema.decodeUnknownSync(HostCommit.OnBranch.fields.branch)(text);
+const branchOf = (text: string): Ref.BranchName =>
+  Schema.decodeUnknownSync(HostCommit.OnBranch.fields.branch)(text);
 
 /** Holds a submodule entry in the root folder of `id`, so the commit's tree is a new one. */
 export const withSubmodule =
@@ -138,7 +140,10 @@ export const withSubmodule =
     }
 
     const root = repo.trees.get(commit.tree) ?? [];
-    const [after, tree] = putTree(data, repository, [...root, { path: name, mode: "160000", type: "commit", sha }]);
+    const [after, tree] = putTree(data, repository, [
+      ...root,
+      { path: name, mode: "160000", type: "commit", sha },
+    ]);
     const moved = repoOf(after, repository);
 
     return withRepo(after, repository, {
@@ -152,7 +157,11 @@ const personPushes =
   (repository: RepositoryPath, ref: string, parent: string) =>
   (data: GitData): GitData => {
     const tree = repoOf(data, repository).commits.get(parent)?.tree ?? "";
-    const [after, sha] = putCommit(data, repository, { tree, parents: [parent], message: "a person's commit\n" });
+    const [after, sha] = putCommit(data, repository, {
+      tree,
+      parents: [parent],
+      message: "a person's commit\n",
+    });
 
     return setRef(after, repository, ref, Option.some(sha));
   };
@@ -163,7 +172,10 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
   const { repository, c1, branches, paths, contents, mark, scene } = core;
   const wide = scene.wide;
   const p = scene.branch;
-  const ask = (on: HostCommit.HostCommit["on"], changes: ReadonlyArray<readonly [Tree.Path, Uint8Array | "absent"]>) =>
+  const ask = (
+    on: HostCommit.HostCommit["on"],
+    changes: ReadonlyArray<readonly [Tree.Path, Uint8Array | "absent"]>,
+  ) =>
     new HostCommit.HostCommit({ repository, on, changes: new Map(changes), message: core.message });
   const on = (branch: Ref.BranchName) => new HostCommit.OnBranch({ branch, parent: c1 });
   const make = (branch: Ref.BranchName) => new HostCommit.NewBranch({ branch, parent: c1 });
@@ -183,7 +195,11 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         : [
             {
               ...first,
-              branches: [...first.branches, [encoded, c1] as const, ...decoys.map((each) => [each, c1] as const)],
+              branches: [
+                ...first.branches,
+                [encoded, c1] as const,
+                ...decoys.map((each) => [each, c1] as const),
+              ],
             },
           ]),
       ...rest,
@@ -194,7 +210,10 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
     ...core.commits,
     { label: "(k) a new branch", ask: core.asks.newFresh },
     { label: "(c6) a branch with /, !, + and a wide character", ask: ask(on(encoded), replaced) },
-    { label: "(c6) a new branch with /, !, + and a wide character", ask: ask(make(madeEncoded), replaced) },
+    {
+      label: "(c6) a new branch with /, !, + and a wide character",
+      ask: ask(make(madeEncoded), replaced),
+    },
   ];
 
   const onX = core.asks.a;
@@ -216,7 +235,8 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       const notFound = failure.label === "(e3) ClientError 404";
       // A read refuses as the comment's check does. An object post refuses as a write does, since GitHub answers a workflow file a token
       // may not change with a 404 too, and fails otherwise as a read does: nothing anyone can reach changed.
-      const before = kind === "object" && failure.check.startsWith("HostRefused") ? failure.post : failure.check;
+      const before =
+        kind === "object" && failure.check.startsWith("HostRefused") ? failure.post : failure.check;
       const expected =
         notFound && step === "commit"
           ? "NoSuchCommit"
@@ -226,7 +246,14 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
               ? failure.post
               : before;
 
-      return { label: `(c2) ${failure.label} at ${step}`, step, kind, ask: asked, failure, expected };
+      return {
+        label: `(c2) ${failure.label} at ${step}`,
+        step,
+        kind,
+        ask: asked,
+        failure,
+        expected,
+      };
     }),
   );
 
@@ -253,10 +280,14 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       ask: newOne,
       set: (data) => ({ ...data, before: Option.some(personPushes(repository, belowFresh, c1)) }),
       expected: { _tag: "RefInTheWay", ref: freshRef, other: belowFresh },
-      kept: Option.some([belowFresh, (data) => repoOf(data, repository).refs.get(belowFresh)] as const),
+      kept: Option.some([
+        belowFresh,
+        (data) => repoOf(data, repository).refs.get(belowFresh),
+      ] as const),
     },
     {
-      label: "(c3) a person pushes a child of the parent right before the PATCH, and the read after GitHub's 422 fails",
+      label:
+        "(c3) a person pushes a child of the parent right before the PATCH, and the read after GitHub's 422 fails",
       ask: onX,
       set: (data) => ({
         ...data,
@@ -269,7 +300,8 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       kept: Option.some([xRef, (data) => repoOf(data, repository).refs.get(xRef)] as const),
     },
     {
-      label: "(c3) a person makes the asked new branch right before the POST, and the read after GitHub's 422 fails",
+      label:
+        "(c3) a person makes the asked new branch right before the POST, and the read after GitHub's 422 fails",
       ask: newOne,
       set: (data) => ({
         ...data,
@@ -314,7 +346,9 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       ask: onX,
       set: (data) => ({
         ...data,
-        refusals: new Map([[ROUTES.patch, unprocessable(ROUTES.patch, "Repository rule violations found")]]),
+        refusals: new Map([
+          [ROUTES.patch, unprocessable(ROUTES.patch, "Repository rule violations found")],
+        ]),
       }),
       expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
@@ -324,7 +358,9 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       ask: newOne,
       set: (data) => ({
         ...data,
-        refusals: new Map([[ROUTES.postRef, unprocessable(ROUTES.postRef, "Repository rule violations found")]]),
+        refusals: new Map([
+          [ROUTES.postRef, unprocessable(ROUTES.postRef, "Repository rule violations found")],
+        ]),
       }),
       expected: { _tag: "HostRefused", reason: "denied" },
       kept: Option.none(),
@@ -395,7 +431,8 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       expected: "HostUnreadable",
     },
     {
-      label: "(c4) a matching-refs page that holds a ref in the new branch's way whose name git refuses",
+      label:
+        "(c4) a matching-refs page that holds a ref in the new branch's way whose name git refuses",
       step: "matching",
       ask: newOne,
       edit: (body) => [
@@ -405,7 +442,8 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       expected: "HostUnreadable",
     },
     {
-      label: "(c4) (k) a matching-refs page that holds a name git refuses that is not in the new branch's way",
+      label:
+        "(c4) (k) a matching-refs page that holds a name git refuses that is not in the new branch's way",
       step: "matching",
       ask: newOne,
       edit: (body) => [
@@ -484,14 +522,18 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
       refused: [
         { label: "(c7) a submodule replaced", ask: ask(atX, [[sub, contents.main]]) },
         { label: "(c7) a submodule removed", ask: ask(atX, [[sub, "absent"]]) },
-        { label: "(c7) a path through a submodule", ask: ask(atX, [[filePath(`${sub}/x`), contents.main]]) },
+        {
+          label: "(c7) a path through a submodule",
+          ask: ask(atX, [[filePath(`${sub}/x`), contents.main]]),
+        },
       ],
       passed: { label: "(c7) a file replaced beside a submodule", ask: ask(atX, replaced) },
     },
     paging: {
       decoys,
       inTheWay: {
-        label: "(c8) a new branch whose first part other names start with, and the one in its way on page two",
+        label:
+          "(c8) a new branch whose first part other names start with, and the one in its way on page two",
         ask: ask(make(aboveX), replaced),
         other: branches.x,
       },
@@ -500,7 +542,8 @@ export const gitDataWorld = ({ drawn, seconds }: GitDataScene): GitDataWorld => 
         ask: ask(make(branchOf("try!")), replaced),
       },
       held: {
-        label: "(c8) a new branch HEAD/<name> below the ref refs/heads/HEAD, which no branch name can be",
+        label:
+          "(c8) a new branch HEAD/<name> below the ref refs/heads/HEAD, which no branch name can be",
         ask: ask(make(branchOf(`HEAD/${p}`)), replaced),
         ref: "refs/heads/HEAD",
       },
@@ -519,7 +562,11 @@ export const reachedGitData = (world: GitDataWorld): string => {
     .toSorted();
 
   const classes: ReadonlyArray<readonly [string, boolean]> = [
-    ["c1", reachedCommits(world.core) === COMMIT_REACHED && world.made.length > world.core.commits.length],
+    [
+      "c1",
+      reachedCommits(world.core) === COMMIT_REACHED &&
+        world.made.length > world.core.commits.length,
+    ],
     [
       "c2",
       new Set(world.steps.map((each) => each.step)).size === Object.keys(ROUTES).length &&
@@ -531,7 +578,10 @@ export const reachedGitData = (world: GitDataWorld): string => {
         world.races.some((each) => each.expected !== "a commit" && each.expected._tag === tag),
       ),
     ],
-    ["c4", new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 11],
+    [
+      "c4",
+      new Set(world.refused.map((each) => each.step)).size === 6 && world.refused.length === 11,
+    ],
     [
       "c5",
       world.emptied.folders.length === 2 &&
@@ -544,18 +594,27 @@ export const reachedGitData = (world: GitDataWorld): string => {
       ["/", "!", "+"].every((each) => encodedNames.some((name) => name.includes(each))) &&
         encodedNames.some((name) => /\P{ASCII}/u.test(name)),
     ],
-    ["c7", world.submodule.refused.length === 3 && !world.submodule.passed.ask.changes.has(world.submodule.name)],
+    [
+      "c7",
+      world.submodule.refused.length === 3 &&
+        !world.submodule.passed.ask.changes.has(world.submodule.name),
+    ],
     [
       "c8",
       matching.length > 2 &&
         matching.indexOf(world.paging.inTheWay.other) >= 2 &&
-        world.paging.decoys.every((each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`)) &&
-        world.paging.held.ask.on.branch.startsWith(`${world.paging.held.ref.slice("refs/heads/".length)}/`),
+        world.paging.decoys.every(
+          (each) => !each.startsWith(`${world.paging.inTheWay.ask.on.branch}/`),
+        ) &&
+        world.paging.held.ask.on.branch.startsWith(
+          `${world.paging.held.ref.slice("refs/heads/".length)}/`,
+        ),
     ],
     [
       "c9",
       world.workflows.length === 12 &&
-        new Set(world.workflows.map((each) => `${each.ask.on._tag} ${each.step} ${each.status}`)).size === 12 &&
+        new Set(world.workflows.map((each) => `${each.ask.on._tag} ${each.step} ${each.status}`))
+          .size === 12 &&
         world.workflows.every(
           (each) =>
             each.path.startsWith(".github/workflows/") &&

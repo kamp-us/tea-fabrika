@@ -131,7 +131,10 @@ export function step(history: readonly string[], search: Search, key: Key): Step
     }
     case "again": {
       const next = find(history, search.query, search.at + 1);
-      return { kind: "searching", search: { query: search.query, at: next === -1 ? search.at : next } };
+      return {
+        kind: "searching",
+        search: { query: search.query, at: next === -1 ? search.at : next },
+      };
     }
     case "run":
       return { kind: "done", line: found, run: found !== null, replay: null };

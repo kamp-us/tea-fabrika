@@ -76,15 +76,16 @@ import type { Option, Schema, Types } from "effect";
  * Otherwise a readable refusal, so an argument typed `Op & Pageable<Op>` stops compiling. A route typed over several route
  * names (a widened `AnyRoute`) is refused as a whole: read name by name, the GETs it holds would let it through.
  */
-export type Pageable<R extends RouteName, S extends Schema.Constraint> = Types.IsUnion<R> extends true
-  ? Refused<"pages reads one route, and a route typed over several route names says nothing of its method or its answer">
-  : R extends `GET ${string}`
-    ? [S] extends [never]
-      ? Refused<"pages reads an answer, so the route must declare a success">
-      : [Bodiless<R>] extends [never]
-        ? unknown
-        : Refused<"pages reads a body on every page, and this route has a 2xx with none">
-    : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
+export type Pageable<R extends RouteName, S extends Schema.Constraint> =
+  Types.IsUnion<R> extends true
+    ? Refused<"pages reads one route, and a route typed over several route names says nothing of its method or its answer">
+    : R extends `GET ${string}`
+      ? [S] extends [never]
+        ? Refused<"pages reads an answer, so the route must declare a success">
+        : [Bodiless<R>] extends [never]
+          ? unknown
+          : Refused<"pages reads a body on every page, and this route has a 2xx with none">
+      : Refused<"pages sends the same request once per page, so only a GET can be read as pages">;
 ```
 
 `R` is not the checked type in `Types.IsUnion<R> extends true`, so that branch does not distribute; the old body below it
@@ -100,7 +101,7 @@ typed over several route names says nothing of its method or its answer">' ...
 Why "several names" and not the ticket's `RouteName extends R` (only the full union): a route typed over two GET names with
 an answer passes the method and answer checks name by name and would get through the narrower check. Both are a type with
 nothing to say which request is sent. Refusing every union of names is the same rule `GitHub.Pageable` already applies to a
-union of routes, one level down. The two-GET union of *routes* (`either ? ListCheckRuns : ListBranches`) stays allowed: each
+union of routes, one level down. The two-GET union of _routes_ (`either ? ListCheckRuns : ListBranches`) stays allowed: each
 member has one name.
 
 Why in `Check.Pageable` and not `GitHub.Pageable`: `Refused` lives in `Check.ts` and is not exported, and every other
@@ -190,24 +191,24 @@ These are compile-time laws, checked by `tsc` over fixed lines; generated inputs
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant (product code), and what goes red | File |
-| --- | --- | --- | --- | --- |
-| T20, amended: `GitHub.pages` does not compile on a widened `GitHub.AnyRoute` even with an input as wide (a), nor on a route typed over two GET names (b); every earlier T20 line holds | type | no, type law over fixed lines | drop the `Types.IsUnion<R>` branch from `Check.Pageable`: (a) and (b) compile, red (proven for (a) on main); refuse only the full union (`[RouteName] extends [R]`): (b) compiles, red | kalfa/github/src/GitHub.types.test.ts |
-| T21, amended: `GitHubTest.pages` does not compile on a POST route given two arguments (d), nor on a widened route (c); every earlier T21 line holds | type | no, type law over fixed lines | `op: Op` in place of `op: Op & GitHub.Pageable<Op>` in `GitHubTest.pages`: (d) and (c) compile, red (proven for (d)); drop the `Types.IsUnion<R>` branch: (c) compiles, red | kalfa/github/src/TestGitHub.types.test.ts |
+| Law                                                                                                                                                                                    | Kind | Generated inputs              | Plant (product code), and what goes red                                                                                                                                                | File                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| T20, amended: `GitHub.pages` does not compile on a widened `GitHub.AnyRoute` even with an input as wide (a), nor on a route typed over two GET names (b); every earlier T20 line holds | type | no, type law over fixed lines | drop the `Types.IsUnion<R>` branch from `Check.Pageable`: (a) and (b) compile, red (proven for (a) on main); refuse only the full union (`[RouteName] extends [R]`): (b) compiles, red | kalfa/github/src/GitHub.types.test.ts     |
+| T21, amended: `GitHubTest.pages` does not compile on a POST route given two arguments (d), nor on a widened route (c); every earlier T21 line holds                                    | type | no, type law over fixed lines | `op: Op` in place of `op: Op & GitHub.Pageable<Op>` in `GitHubTest.pages`: (d) and (c) compile, red (proven for (d)); drop the `Types.IsUnion<R>` branch: (c) compiles, red            | kalfa/github/src/TestGitHub.types.test.ts |
 
 Both are type laws, not lint or test: they guard a signature, and only the compiler reads it. They run under the package's
 `typecheck` (`tsc --noEmit -p .`), which `turbo run typecheck --affected` and CI run.
 
 ## Files
 
-| File | Slice | Product lines expected | What changes |
-| --- | --- | --- | --- |
-| kalfa/github/src/GitHub.types.test.ts | laws | tests | T20: two parameters and two lines in `pagesType`, the old widened line goes, plant comment |
-| kalfa/github/src/TestGitHub.types.test.ts | laws | tests | T21: drop `{ status: 201 }`, two parameters and one line in `pagesFake`, plant comment |
-| kalfa/github/src/internal/Check.ts | build | 4 | `Types` import, the one-name branch, doc block |
-| kalfa/github/src/GitHub.ts | build | 3 | `Pageable` and `pages` doc blocks |
-| kalfa/github/src/TestGitHub.ts | build | 1 | `pages` doc block |
-| kalfa/github/README.md | build | 1 | "Which routes." bullet |
+| File                                      | Slice | Product lines expected | What changes                                                                               |
+| ----------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------ |
+| kalfa/github/src/GitHub.types.test.ts     | laws  | tests                  | T20: two parameters and two lines in `pagesType`, the old widened line goes, plant comment |
+| kalfa/github/src/TestGitHub.types.test.ts | laws  | tests                  | T21: drop `{ status: 201 }`, two parameters and one line in `pagesFake`, plant comment     |
+| kalfa/github/src/internal/Check.ts        | build | 4                      | `Types` import, the one-name branch, doc block                                             |
+| kalfa/github/src/GitHub.ts                | build | 3                      | `Pageable` and `pages` doc blocks                                                          |
+| kalfa/github/src/TestGitHub.ts            | build | 1                      | `pages` doc block                                                                          |
+| kalfa/github/README.md                    | build | 1                      | "Which routes." bullet                                                                     |
 
 No file in `kalfa/codehost` changes.
 

@@ -1,5 +1,6 @@
 import { Context, Duration, Effect, Layer, Schema, Stream, Tracer } from "effect";
 import { KeyValueStore } from "effect/persistence";
+
 import { RunRecord, type Storage, StorageBroken, storageOf } from "../program/storage.ts";
 
 // A job's record, read: what `Traces.read(traceId)` answers. One host job (a tsh line, a lane,
@@ -266,8 +267,15 @@ const recordKv = (calls: RecordCalls, trace: string) =>
         Effect.mapError(kvError("get", key)),
       ),
     set: (key, value) =>
-      calls(trace, { op: "set", key, value }).pipe(Effect.asVoid, Effect.mapError(kvError("set", key))),
-    remove: (key) => calls(trace, { op: "remove", key }).pipe(Effect.asVoid, Effect.mapError(kvError("remove", key))),
+      calls(trace, { op: "set", key, value }).pipe(
+        Effect.asVoid,
+        Effect.mapError(kvError("set", key)),
+      ),
+    remove: (key) =>
+      calls(trace, { op: "remove", key }).pipe(
+        Effect.asVoid,
+        Effect.mapError(kvError("remove", key)),
+      ),
     // Nothing in a record is ever deleted.
     clear: Effect.fail(
       new KeyValueStore.KeyValueStoreError({
@@ -293,8 +301,10 @@ const recordKv = (calls: RecordCalls, trace: string) =>
  * job is handed this one, as tsh hands its storage to every run of a line today.
  */
 export const jobStorage = (calls: RecordCalls, trace: string): Storage =>
-  storageOf(Layer.succeed(KeyValueStore.KeyValueStore, recordKv(calls, trace)), (run, machine, id, step) =>
-    calls(trace, { op: "step", run, machine, id, ...step }).pipe(Effect.asVoid),
+  storageOf(
+    Layer.succeed(KeyValueStore.KeyValueStore, recordKv(calls, trace)),
+    (run, machine, id, step) =>
+      calls(trace, { op: "step", run, machine, id, ...step }).pipe(Effect.asVoid),
   );
 
 const SpanOf = Schema.Struct({ span: Schema.NullOr(SpanId) });
@@ -321,13 +331,16 @@ export const jobWrites = (calls: RecordCalls, trace: string) => ({
   ended: (how: JobEnd, at: number, stop: JobStop | null = null) =>
     calls(trace, { op: "ended", how, at, ...(stop === null ? {} : { stop }) }).pipe(Effect.asVoid),
   /** Keep the span `run`'s work hangs under. Kept before it returns. */
-  opened: (run: string, span: string, at: number) => calls(trace, { op: "opened", run, span, at }).pipe(Effect.asVoid),
+  opened: (run: string, span: string, at: number) =>
+    calls(trace, { op: "opened", run, span, at }).pipe(Effect.asVoid),
   /** The newest span `run` opened, as a parent in this job's trace. `null`: it opened none. */
   spanOf: (run: string): Effect.Effect<Tracer.ExternalSpan | null, StorageBroken> =>
     calls(trace, { op: "spanOf", run }).pipe(
       Effect.flatMap(decodeAs(SpanOf, "answer to spanOf")),
       Effect.map((a) =>
-        a.span === null ? null : Tracer.externalSpan({ traceId: trace, spanId: a.span, sampled: true }),
+        a.span === null
+          ? null
+          : Tracer.externalSpan({ traceId: trace, spanId: a.span, sampled: true }),
       ),
     ),
 });
@@ -391,7 +404,9 @@ const tracesOn = (calls: RecordCalls, changes: Changes): Traces["Service"] => {
   const read = (trace: string) =>
     Effect.gen(function* () {
       const id = yield* Schema.decodeUnknownEffect(TraceId)(trace);
-      const raw = yield* calls(id, { op: "read" }).pipe(Effect.flatMap(decodeAs(RecordRead, "read")));
+      const raw = yield* calls(id, { op: "read" }).pipe(
+        Effect.flatMap(decodeAs(RecordRead, "read")),
+      );
       const storage = jobStorage(calls, id);
       const runs: RunRecord[] = [];
 

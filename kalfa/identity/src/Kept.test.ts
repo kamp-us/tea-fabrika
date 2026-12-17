@@ -3,6 +3,7 @@
 // wrote before. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { contextFor, createdSigned, type Ctx, sceneTexture } from "./History.test-support.ts";
 import * as Kept from "./Kept.ts";
 import { between, SEED } from "./Keys.test-support.ts";
@@ -38,7 +39,10 @@ it.effect.prop(
 
         expect(
           Result.isSuccess(read)
-            ? { keptAt: read.success.keptAt, signed: Schema.encodeSync(Signed.Json)(read.success.signed) }
+            ? {
+                keptAt: read.success.keptAt,
+                signed: Schema.encodeSync(Signed.Json)(read.success.signed),
+              }
             : read.failure,
           `${at} round-trips`,
         ).toEqual({ keptAt: at, signed: Schema.encodeSync(Signed.Json)(signed) });
@@ -90,7 +94,9 @@ it.effect.prop(
       expect(stamps.length, "(k) every stamp class").toBe(5);
 
       for (const sentBy of [undefined, ...stamps]) {
-        const made = new Kept.Kept(sentBy === undefined ? { signed, keptAt } : { signed, keptAt, sentBy });
+        const made = new Kept.Kept(
+          sentBy === undefined ? { signed, keptAt } : { signed, keptAt, sentBy },
+        );
         const read = decode(encode(made));
 
         expect(
@@ -109,15 +115,19 @@ it.effect.prop(
       // format: the text a log wrote before stamps were kept, written by hand.
       const before = `{"signed":{"key":"${signed.key}","body":${JSON.stringify(signed.body)},"signature":"${Buffer.from(signed.signature).toString("base64url")}"},"keptAt":${keptAt}}`;
 
-      expect(encode(new Kept.Kept({ signed, keptAt })), "pinned: no stamp writes the text it wrote before").toBe(
-        before,
-      );
+      expect(
+        encode(new Kept.Kept({ signed, keptAt })),
+        "pinned: no stamp writes the text it wrote before",
+      ).toBe(before);
       expect(Result.isSuccess(decode(before)), "and reads it").toBe(true);
 
       const stamped = (sentBy: string) => `${before.slice(0, -1)},"sentBy":${sentBy}}`;
       const window = JSON.stringify({ _tag: "window", key: ctx.world(3).key, actsFor: ctx.human });
 
-      expect(Result.isSuccess(decode(stamped(window))), "a window stamp written by hand reads").toBe(true);
+      expect(
+        Result.isSuccess(decode(stamped(window))),
+        "a window stamp written by hand reads",
+      ).toBe(true);
 
       for (const [note, bad] of [
         ["an unknown kind", window.replace('"window"', '"browser"')],

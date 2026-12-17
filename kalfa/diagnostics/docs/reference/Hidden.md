@@ -8,10 +8,10 @@ The schema for a typed error's cause that may quote a value, and the fixed text 
 
 Schema. A hidden cause: an Effect `Redacted` in memory.
 
-| Codec                                                          | Writes                     | Reads back                                          |
-| -------------------------------------------------------------- | -------------------------- | --------------------------------------------------- |
+| Codec                                                            | Writes                      | Reads back                                           |
+| ---------------------------------------------------------------- | --------------------------- | ---------------------------------------------------- |
 | `Schema.toCodecJson`, and the string-tree and Go-style JSON ones | `placeholder`, `<redacted>` | an empty `Redacted`: `Redacted.value` is `undefined` |
-| `Schema.toCodecIso`                                            | the `Redacted` itself      | the same `Redacted`                                 |
+| `Schema.toCodecIso`                                              | the `Redacted` itself       | the same `Redacted`                                  |
 
 - The type is `Redacted<unknown>`. A value that is not a `Redacted` does not compile, and fails a check at run time.
 - The outward codecs write `<redacted>` whatever the cause was. A `Redacted`'s label is not written either.
@@ -20,7 +20,10 @@ Schema. A hidden cause: an Effect `Redacted` in memory.
 - `Schema.optional(Hidden.Cause)` leaves the key out when there is no cause.
 
 ```ts
-export class StoreFailed extends Schema.TaggedError<StoreFailed, { readonly brand: unique symbol }>()("StoreFailed", {
+export class StoreFailed extends Schema.TaggedError<
+  StoreFailed,
+  { readonly brand: unique symbol }
+>()("StoreFailed", {
   cause: Hidden.Cause,
 }) {}
 

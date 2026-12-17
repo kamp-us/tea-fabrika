@@ -20,12 +20,12 @@ only if the measured medians miss. That keeps the diff to the two named files, b
 Where the time goes, from a CPU profile of each file run alone on the laptop (load average about 28, so the
 times are rough. What matters is the split between laws):
 
-| File | Laptop s | CI median s | Where the time goes | Move |
-| --- | ---: | ---: | --- | --- |
-| `src/runtime/internal/watchers.test.ts` | 17.6 | 37.2 | The 4 drain laws, 4.1 s each. 18.4 of 21.6 profiled s are in product `watchers.end`, building and checking a full 1,024-client state on every `end` | Split: the drain parts go to two files of two parts each |
-| `src/node/QuotaRunner.replay.test.ts` | 12.9 | 35.4 | Q18 7.75 s, pinned Q18 4.6 s. The time is real SQL in the ledger and quota admission (`NodeSqlite.exec` 3.4 s self, `QuotasSql.charge` 3.7 s) | Split: pinned Q18 becomes a fifth group, `edge` |
-| `src/cloudflare/readers.laws.test.ts` | 13.0 | 29.8 | The 20 L3 corruption laws, 0.4 to 1.2 s each (12.6 s). The other 19 laws take 0.3 s together | Slice 3: L3 splits across two files by corruption kind |
-| `src/client/WindowMachine.follow.laws.test.ts` | 11.6 | 28.1 | S1 to S11, 0.7 to 1.5 s each | Slice 3: S9, S10, S11 and S11's scenarios go to their own file |
+| File                                           | Laptop s | CI median s | Where the time goes                                                                                                                                 | Move                                                           |
+| ---------------------------------------------- | -------: | ----------: | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `src/runtime/internal/watchers.test.ts`        |     17.6 |        37.2 | The 4 drain laws, 4.1 s each. 18.4 of 21.6 profiled s are in product `watchers.end`, building and checking a full 1,024-client state on every `end` | Split: the drain parts go to two files of two parts each       |
+| `src/node/QuotaRunner.replay.test.ts`          |     12.9 |        35.4 | Q18 7.75 s, pinned Q18 4.6 s. The time is real SQL in the ledger and quota admission (`NodeSqlite.exec` 3.4 s self, `QuotasSql.charge` 3.7 s)       | Split: pinned Q18 becomes a fifth group, `edge`                |
+| `src/cloudflare/readers.laws.test.ts`          |     13.0 |        29.8 | The 20 L3 corruption laws, 0.4 to 1.2 s each (12.6 s). The other 19 laws take 0.3 s together                                                        | Slice 3: L3 splits across two files by corruption kind         |
+| `src/client/WindowMachine.follow.laws.test.ts` |     11.6 |        28.1 | S1 to S11, 0.7 to 1.5 s each                                                                                                                        | Slice 3: S9, S10, S11 and S11's scenarios go to their own file |
 
 - **No repeated work to remove.** In watchers, the cost is in product code: `Model.cases.watching.make` runs the
   schema's checks on the whole list on every `end`, so draining 1,024 clients is quadratic. Those checks are what
@@ -37,17 +37,17 @@ times are rough. What matters is the split between laws):
 - **Projected CI times.** These use each file's own CI-to-laptop ratio today (watchers 2.2, QuotaRunner 2.85,
   readers 2.3, follow 2.5):
 
-| File after | Laws | Laptop s | Projected CI median s |
-| --- | --- | ---: | ---: |
-| `src/runtime/internal/watchers.test.ts` | W1, W3 churn | 0.8 | about 2 |
-| `src/runtime/internal/watchers.drain-1-2.test.ts` | W3 drain parts 1, 2 | 8.2 | about 18 |
-| `src/runtime/internal/watchers.drain-3-4.test.ts` | W3 drain parts 3, 4 | 8.1 | about 18 |
-| `src/node/QuotaRunner.replay.test.ts` | Q18 | 7.75 | about 22 |
-| `src/node/QuotaRunner.edge.test.ts` (new) | pinned Q18 | 4.6 | about 13 |
-| `src/cloudflare/readers.laws.test.ts` | L3 snapshot and flag, and the 19 other laws | 5.9 | about 14 |
-| `src/cloudflare/readers.origins.laws.test.ts` (new) | L3 env and file | 7.1 | about 16 |
-| `src/client/WindowMachine.follow.laws.test.ts` | S1 to S8 | 7.3 | about 18 |
-| `src/client/WindowMachine.lives.laws.test.ts` (new) | S9, S10, S11, S11 scenarios | 3.8 | about 10 |
+| File after                                          | Laws                                        | Laptop s | Projected CI median s |
+| --------------------------------------------------- | ------------------------------------------- | -------: | --------------------: |
+| `src/runtime/internal/watchers.test.ts`             | W1, W3 churn                                |      0.8 |               about 2 |
+| `src/runtime/internal/watchers.drain-1-2.test.ts`   | W3 drain parts 1, 2                         |      8.2 |              about 18 |
+| `src/runtime/internal/watchers.drain-3-4.test.ts`   | W3 drain parts 3, 4                         |      8.1 |              about 18 |
+| `src/node/QuotaRunner.replay.test.ts`               | Q18                                         |     7.75 |              about 22 |
+| `src/node/QuotaRunner.edge.test.ts` (new)           | pinned Q18                                  |      4.6 |              about 13 |
+| `src/cloudflare/readers.laws.test.ts`               | L3 snapshot and flag, and the 19 other laws |      5.9 |              about 14 |
+| `src/cloudflare/readers.origins.laws.test.ts` (new) | L3 env and file                             |      7.1 |              about 16 |
+| `src/client/WindowMachine.follow.laws.test.ts`      | S1 to S8                                    |      7.3 |              about 18 |
+| `src/client/WindowMachine.lives.laws.test.ts` (new) | S9, S10, S11, S11 scenarios                 |      3.8 |              about 10 |
 
 - **Hard limits held.** Every law body, title, seed, `runs`, `numRuns`, `size` and arbitrary stays byte for byte the
   same. Only the file each `it` sits in changes. No law moves to `.integration.`: none of these touches a real
@@ -109,6 +109,7 @@ export const drain = (part: Part): void => {
 // src/runtime/internal/watchers.drain-1-2.test.ts (new); watchers.drain-3-4.test.ts is the same with drain(2) and drain(3).
 // next/, W3's drain, parts 1 and 2. The law is in watchers.test-support.ts; this file runs two of its four parts.
 import { describe } from "@effect/vitest";
+
 import { drain } from "./watchers.test-support.ts";
 
 describe("saved view membership, next/", () => {
@@ -147,11 +148,13 @@ const laws = {
   // run beside the drawn ones instead of after them.
   edge: (open) => {
     // Plant (run once, restored): Runner.ts's replay loop ... (main's comment, lines 543 to 544, moved with the law)
-    it.effect("pinned: Q18 replays two histories of EDGE accepted messages, one with a reopen, under the same windows", () =>
-      replayHistory(open, [
-        { pick: 0, amount: 255, reopen: false, length: EDGE },
-        { pick: 1, amount: 3, reopen: true, length: EDGE },
-      ]),
+    it.effect(
+      "pinned: Q18 replays two histories of EDGE accepted messages, one with a reopen, under the same windows",
+      () =>
+        replayHistory(open, [
+          { pick: 0, amount: 255, reopen: false, length: EDGE },
+          { pick: 1, amount: 3, reopen: true, length: EDGE },
+        ]),
     );
   },
 } satisfies Record<Group, (open: Open) => void>;
@@ -180,7 +183,9 @@ export type Corruption = "snapshot" | (typeof StartsTest.originKinds)[number];
 export const corruptions = (kinds: ReadonlyArray<Corruption>): void => {
   for (const corruption of kinds) {
     for (const path of entryPaths) {
-      StartsTest.law(`T753 L3 ${path} rejects corrupt ${corruption} before consumer construction`, /* as today */);
+      StartsTest.law(
+        `T753 L3 ${path} rejects corrupt ${corruption} before consumer construction` /* as today */,
+      );
     }
   }
 };
@@ -220,20 +225,20 @@ for laws about the harness). The build applies it on main's layout first, to sho
 applies the same plant on the new layout, records both reds, and restores. A plant that main's version does not
 turn red is replaced by one that it does, and the swap is named in the pull request.
 
-| Id | Law | Kind | Generated? | Plant |
-| --- | --- | --- | --- | --- |
-| L1 | W1, moved import only (stays in `watchers.test.ts`) | test | yes: `Walk`, seed 119120, 200 runs | `watchers.ts` `open`: drop the filter, `const held = model._tag === "empty" ? [] : model.clients`. A reopened client is held twice, and the expected list and the uniqueness check both go red. |
-| L2 | W3 churn, moved import only | test | yes: `Walk`, 100 runs | `watchers.ts` `open`: `held.slice(-1024)` for `slice(-1023)`. At the bound the state holds 1,025 clients, and `make` throws on `isMaxLength(1024)`. |
-| L3a to L3d | W3 drain parts 1 to 4, each in its new file | test | yes: `Walk`, seeds 119120 to 119123, 25 runs each | `watchers.ts` `end`: return `[model, []]` when `clients.length <= 1`, so the last client is never removed. Each part's drain stops at one client and fails `toEqual(empty)`. The build shows all four parts red, two per file. |
-| L4 | Q18, `replay` group | test | yes: `History`, seed 119120, 40 runs, size 100 | `QuotasSql.ts` `asRuntime`: for a settled step, `return propose(recovery, entry)`, which drops the `{ message, recovery }` replay room. A restart that replays more than the 28 process recovery writes then runs out, and `fault` is not null. |
-| L5 | pinned Q18, `edge` group | test | no: one pinned history of EDGE = 1,001 letters, the real limit, which generated histories (60 at most) never reach | `Runner.ts` replay loop: `if (index >= 1000) continue` before the `step:` record, the plant the law's own comment names. |
-| L6 | G1: the group union | type | no: one type | Leave `"edge"` out of `groups`. `expectTypeOf` no longer matches, and `tsc` is red. |
-| L7 | G4: each group has exactly one file | test | no: reads the folder | Delete `QuotaRunner.edge.test.ts`: the sorted lists differ. A second file named `edge` is red too. |
-| L8 | Names, measured once | one-time check | no | `vitest list --json` on main and on the branch, over the package: the same titles, each once, and the same count per law family (watchers 6, QuotaRunner replay and edge 2, readers 39, follow 18). Plant: drop `drain(3)` from `watchers.drain-3-4.test.ts`, and the count is 5. |
-| L9 | Slice 3: T753 L3, 20 laws over two files | test | yes: `StartsTest.recipe`, choices, origin faults, seed 119120 | `cloudflare/SettingsInput.ts` `check`: skip `Snapshot.read` and return `input.settings` as is. Corrupt snapshots and origins reach consumer construction, so `consumers` is not 0. The build records which L3 laws go red on main and checks that the same titles go red after, in both files. |
-| L10 | Slice 3: L3 kinds covered once, measured once | one-time check | no | L8's list covers it: 20 L3 titles, 4 kinds by 5 paths, each once. Plant: `corruptions(["env"])` in the origins file gives 15. |
-| L11 | Slice 3: S9 to S11 and the S11 scenarios, moved | test | S9 to S11 yes (the follow walk, their seeds as on main), scenarios no (each pins a named life) | In `WindowMachineFollow.test-support.ts`: S9, write `restarted` for a name's first life too (drop `if (after !== null)`). S10, write `reason: "crashed"`, a word the supervisor never writes. S11, write the down's `reason: "step"` whatever the crash's phase. |
-| L12 | CI times | measured, not a test | n/a | Slice 4 below. Every file in the "after" table, plus the two near-bar files, must have a median under 30 s over at least 5 uncached runs. A file at 30 s or more sends the build back to split it again. |
+| Id         | Law                                                 | Kind                 | Generated?                                                                                                         | Plant                                                                                                                                                                                                                                                                                          |
+| ---------- | --------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1         | W1, moved import only (stays in `watchers.test.ts`) | test                 | yes: `Walk`, seed 119120, 200 runs                                                                                 | `watchers.ts` `open`: drop the filter, `const held = model._tag === "empty" ? [] : model.clients`. A reopened client is held twice, and the expected list and the uniqueness check both go red.                                                                                                |
+| L2         | W3 churn, moved import only                         | test                 | yes: `Walk`, 100 runs                                                                                              | `watchers.ts` `open`: `held.slice(-1024)` for `slice(-1023)`. At the bound the state holds 1,025 clients, and `make` throws on `isMaxLength(1024)`.                                                                                                                                            |
+| L3a to L3d | W3 drain parts 1 to 4, each in its new file         | test                 | yes: `Walk`, seeds 119120 to 119123, 25 runs each                                                                  | `watchers.ts` `end`: return `[model, []]` when `clients.length <= 1`, so the last client is never removed. Each part's drain stops at one client and fails `toEqual(empty)`. The build shows all four parts red, two per file.                                                                 |
+| L4         | Q18, `replay` group                                 | test                 | yes: `History`, seed 119120, 40 runs, size 100                                                                     | `QuotasSql.ts` `asRuntime`: for a settled step, `return propose(recovery, entry)`, which drops the `{ message, recovery }` replay room. A restart that replays more than the 28 process recovery writes then runs out, and `fault` is not null.                                                |
+| L5         | pinned Q18, `edge` group                            | test                 | no: one pinned history of EDGE = 1,001 letters, the real limit, which generated histories (60 at most) never reach | `Runner.ts` replay loop: `if (index >= 1000) continue` before the `step:` record, the plant the law's own comment names.                                                                                                                                                                       |
+| L6         | G1: the group union                                 | type                 | no: one type                                                                                                       | Leave `"edge"` out of `groups`. `expectTypeOf` no longer matches, and `tsc` is red.                                                                                                                                                                                                            |
+| L7         | G4: each group has exactly one file                 | test                 | no: reads the folder                                                                                               | Delete `QuotaRunner.edge.test.ts`: the sorted lists differ. A second file named `edge` is red too.                                                                                                                                                                                             |
+| L8         | Names, measured once                                | one-time check       | no                                                                                                                 | `vitest list --json` on main and on the branch, over the package: the same titles, each once, and the same count per law family (watchers 6, QuotaRunner replay and edge 2, readers 39, follow 18). Plant: drop `drain(3)` from `watchers.drain-3-4.test.ts`, and the count is 5.              |
+| L9         | Slice 3: T753 L3, 20 laws over two files            | test                 | yes: `StartsTest.recipe`, choices, origin faults, seed 119120                                                      | `cloudflare/SettingsInput.ts` `check`: skip `Snapshot.read` and return `input.settings` as is. Corrupt snapshots and origins reach consumer construction, so `consumers` is not 0. The build records which L3 laws go red on main and checks that the same titles go red after, in both files. |
+| L10        | Slice 3: L3 kinds covered once, measured once       | one-time check       | no                                                                                                                 | L8's list covers it: 20 L3 titles, 4 kinds by 5 paths, each once. Plant: `corruptions(["env"])` in the origins file gives 15.                                                                                                                                                                  |
+| L11        | Slice 3: S9 to S11 and the S11 scenarios, moved     | test                 | S9 to S11 yes (the follow walk, their seeds as on main), scenarios no (each pins a named life)                     | In `WindowMachineFollow.test-support.ts`: S9, write `restarted` for a name's first life too (drop `if (after !== null)`). S10, write `reason: "crashed"`, a word the supervisor never writes. S11, write the down's `reason: "step"` whatever the crash's phase.                               |
+| L12        | CI times                                            | measured, not a test | n/a                                                                                                                | Slice 4 below. Every file in the "after" table, plus the two near-bar files, must have a median under 30 s over at least 5 uncached runs. A file at 30 s or more sends the build back to split it again.                                                                                       |
 
 ## Generators
 
@@ -242,21 +247,21 @@ input class to reach.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `next/packages/libfabrika/src/runtime/internal/watchers.test-support.ts` | new: shared pieces and `drain(part)`, moved from `watchers.test.ts` | 0 |
-| `next/packages/libfabrika/src/runtime/internal/watchers.test.ts` | keeps W1 and W3 churn and imports the rest | 0 |
-| `next/packages/libfabrika/src/runtime/internal/watchers.drain-1-2.test.ts` | new: `drain(0)`, `drain(1)` | 0 |
-| `next/packages/libfabrika/src/runtime/internal/watchers.drain-3-4.test.ts` | new: `drain(2)`, `drain(3)` | 0 |
-| `next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts` | `edge` group and `replayHistory` | 0 |
-| `next/packages/libfabrika/src/node/QuotaRunner.edge.test.ts` | new four-line group stub | 0 |
-| `next/packages/libfabrika/src/node/QuotaRunnerGroups.test.ts` | G1's union and the header say five | 0 |
-| `next/packages/libfabrika/src/node/QuotaRunner.test-support.ts` | header says five files | 0 |
-| `next/packages/libfabrika/src/cloudflare/readers.test-support.ts` | slice 3, new: fixtures and `corruptions(kinds)` | 0 |
-| `next/packages/libfabrika/src/cloudflare/readers.laws.test.ts` | slice 3: imports, `corruptions(["snapshot", "flag"])` | 0 |
-| `next/packages/libfabrika/src/cloudflare/readers.origins.laws.test.ts` | slice 3, new: `corruptions(["env", "file"])` | 0 |
-| `next/packages/libfabrika/src/client/WindowMachine.follow.laws.test.ts` | slice 3: S9 to S11, the scenarios and their helpers leave | 0 |
-| `next/packages/libfabrika/src/client/WindowMachine.lives.laws.test.ts` | slice 3, new: S9 to S11, scenarios, helpers | 0 |
+| File                                                                       | Change                                                              | Product lines expected |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------: |
+| `next/packages/libfabrika/src/runtime/internal/watchers.test-support.ts`   | new: shared pieces and `drain(part)`, moved from `watchers.test.ts` |                      0 |
+| `next/packages/libfabrika/src/runtime/internal/watchers.test.ts`           | keeps W1 and W3 churn and imports the rest                          |                      0 |
+| `next/packages/libfabrika/src/runtime/internal/watchers.drain-1-2.test.ts` | new: `drain(0)`, `drain(1)`                                         |                      0 |
+| `next/packages/libfabrika/src/runtime/internal/watchers.drain-3-4.test.ts` | new: `drain(2)`, `drain(3)`                                         |                      0 |
+| `next/packages/libfabrika/src/runtime/QuotaRunnerTest.ts`                  | `edge` group and `replayHistory`                                    |                      0 |
+| `next/packages/libfabrika/src/node/QuotaRunner.edge.test.ts`               | new four-line group stub                                            |                      0 |
+| `next/packages/libfabrika/src/node/QuotaRunnerGroups.test.ts`              | G1's union and the header say five                                  |                      0 |
+| `next/packages/libfabrika/src/node/QuotaRunner.test-support.ts`            | header says five files                                              |                      0 |
+| `next/packages/libfabrika/src/cloudflare/readers.test-support.ts`          | slice 3, new: fixtures and `corruptions(kinds)`                     |                      0 |
+| `next/packages/libfabrika/src/cloudflare/readers.laws.test.ts`             | slice 3: imports, `corruptions(["snapshot", "flag"])`               |                      0 |
+| `next/packages/libfabrika/src/cloudflare/readers.origins.laws.test.ts`     | slice 3, new: `corruptions(["env", "file"])`                        |                      0 |
+| `next/packages/libfabrika/src/client/WindowMachine.follow.laws.test.ts`    | slice 3: S9 to S11, the scenarios and their helpers leave           |                      0 |
+| `next/packages/libfabrika/src/client/WindowMachine.lives.laws.test.ts`     | slice 3, new: S9 to S11, scenarios, helpers                         |                      0 |
 
 `layer-rules.json` does not change: its rows for `src/runtime`, `src/node`, `src/cloudflare` and `src/client`
 cover folders, and no file imports anything new. `.oxlintrc.json` does not change: every file stays under 1,000
@@ -309,6 +314,7 @@ What I checked in `.github/workflows/check.yaml` on main:
    The `@kampus/libfabrika#test` row must say `miss`. Read only the "Plain test files" table. Turbo replays a cached
    task's console output into the log, so Vitest's own per-file lines can come from an older run (see Findings). The
    same tables are in the run's `fast-times-<attempt>` artifact, `fast-times.md`.
+
 3. Repeat until there are five samples. The last commit removes the comment line. That run is a sixth uncached sample,
    on the exact bytes that merge, and it counts too.
 4. The pull request body gets one table: each file's seconds per run, its median, and the run URLs. It also gets the

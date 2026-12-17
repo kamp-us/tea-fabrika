@@ -2,6 +2,7 @@
 // suite takes a fresh `Sql`, and this module owns the driver. The span sink's laws need that
 // driver too, so they sit here: `telemetry/Sink.ts:393`, and C7 on every stored span output.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -9,8 +10,8 @@ import * as Effect from "effect/Effect";
 import * as Function from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as GatewayCauseTest from "../gateway/GatewayCauseTest.ts";
 import { Doorbell, Ledger, type LedgerCalls, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerCauseTest from "../ledger/LedgerCauseTest.ts";
@@ -52,10 +53,16 @@ const closesOpened = Effect.addFinalizer(() =>
 );
 
 /** Each suite's properties: seed 119120, 100 runs, each case an Effect on the real code in a scope. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
-      fc.asyncProperty(input, (value) => Effect.runPromise(Effect.scoped(Effect.andThen(closesOpened, check(value))))),
+      fc.asyncProperty(input, (value) =>
+        Effect.runPromise(Effect.scoped(Effect.andThen(closesOpened, check(value)))),
+      ),
       { seed: SEED, numRuns: RUNS },
     ),
   );
@@ -80,9 +87,10 @@ RuntimeCauseTest.suite(law, {
 GatewayCauseTest.suite(law, {
   fresh,
   ledger: (sql) =>
-    Layer.merge(LedgerSql.layer(sql, { reader: "gateway-cause" }), LedgerTransactionSql.layer(sql)).pipe(
-      Layer.provide(quiet),
-    ),
+    Layer.merge(
+      LedgerSql.layer(sql, { reader: "gateway-cause" }),
+      LedgerTransactionSql.layer(sql),
+    ).pipe(Layer.provide(quiet)),
 });
 
 const failures: fc.Arbitrary<object> = fc.oneof(
@@ -156,7 +164,12 @@ const dump = (sql: Sql): string =>
 
 type Flow = "ledger_rejects" | "ledger_decode" | "archive_rejects" | "store_throws";
 
-const flows = fc.constantFrom<Flow>("ledger_rejects", "ledger_decode", "archive_rejects", "store_throws");
+const flows = fc.constantFrom<Flow>(
+  "ledger_rejects",
+  "ledger_decode",
+  "archive_rejects",
+  "store_throws",
+);
 
 /** One failing operation whose failure holds `text` in its `cause`, inside a span the sink stores. */
 const fail = (flow: Flow, text: string, cause: unknown): Effect.Effect<unknown, unknown> => {
@@ -165,7 +178,8 @@ const fail = (flow: Flow, text: string, cause: unknown): Effect.Effect<unknown, 
 
     const calls: LedgerCalls = {
       append: () => (answer === null ? Promise.reject(cause) : Promise.resolve(answer)),
-      read: () => (answer === null ? Promise.reject(cause) : Promise.resolve([{ rev: { input: text } }])),
+      read: () =>
+        answer === null ? Promise.reject(cause) : Promise.resolve([{ rev: { input: text } }]),
       wait: () => (answer === null ? Promise.reject(cause) : Promise.resolve(answer)),
     };
 
@@ -224,7 +238,9 @@ describe("T695, C7 [secrets]: the span sink stores no input-bearing detail of a 
           for (const { flow, word, carrier } of steps) {
             const text = `${decor}${word}${decor}`;
             const value = carriers(text)[carrier];
-            const failed = yield* Effect.flip(fail(flow, text, value).pipe(Effect.withSpan(`probe.${flow}`)));
+            const failed = yield* Effect.flip(
+              fail(flow, text, value).pipe(Effect.withSpan(`probe.${flow}`)),
+            );
             kept.push(failed);
           }
         }).pipe(Effect.provide(SpanSink.layer(sql, { object: PROCESS })));

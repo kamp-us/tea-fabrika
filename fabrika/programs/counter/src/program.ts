@@ -44,4 +44,6 @@ export const counterKeys = {
   "counter.inc": ["+"],
   "counter.dec": ["-"],
   "counter.reset": ["0"],
-} as const satisfies Readonly<Record<`counter.${keyof typeof counter.inputs}`, ReadonlyArray<string>>>;
+} as const satisfies Readonly<
+  Record<`counter.${keyof typeof counter.inputs}`, ReadonlyArray<string>>
+>;

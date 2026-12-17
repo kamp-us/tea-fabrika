@@ -63,8 +63,8 @@ A setting `demo.wait` over `Setting.DurationText.check(Schema.makeFilter(() => t
 
 ## Laws
 
-| Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- |
+| Law                                           | Kind                                          | Inputs                                                  | Plant that turns it red                                                                                                                                                                                                |
+| --------------------------------------------- | --------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | RF11 a check's own message is said as written | test, `kalfa/config/src/Cli.refusals.test.ts` | generated: `RuleDraw` words, classes (s1) to (s3), (dt) | (s) drop the `message` branch: says `Expected <declared>.`; read `expected` before `message`; add a full stop to the message; (dt) drop the full stop from `DurationText`'s message, or revert `rule`: the raw pattern |
 
 RF11 builds one group per class, starts it on the repo file, and expects reason `invalid`, the key's line, and the exact
@@ -82,12 +82,12 @@ do not change.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/internal/check.ts` | the `Filter` branch reads `message` first | 4 |
-| `kalfa/config/src/internal/duration.ts` | the message ends with a full stop | 1 |
-| `kalfa/config/src/Cli.refusals.test.ts` | RF11 and its cases | 0 (about 50 test lines) |
-| `kalfa/config/src/Cli.refusals.test-support.ts` | export `said` | 0 |
+| File                                            | Change                                    | Product lines expected  |
+| ----------------------------------------------- | ----------------------------------------- | ----------------------- |
+| `kalfa/config/src/internal/check.ts`            | the `Filter` branch reads `message` first | 4                       |
+| `kalfa/config/src/internal/duration.ts`         | the message ends with a full stop         | 1                       |
+| `kalfa/config/src/Cli.refusals.test.ts`         | RF11 and its cases                        | 0 (about 50 test lines) |
+| `kalfa/config/src/Cli.refusals.test-support.ts` | export `said`                             | 0                       |
 
 ## Size
 

@@ -2,6 +2,7 @@ import { Ledger, streams } from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Deferred, Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import {
   Comparison,
   dayLabel,
@@ -34,7 +35,10 @@ const CLASH = ["k13051066", "k36814461"] as const;
 
 const on = <A, E>(ledger: Ledger["Service"], body: Effect.Effect<A, E, Experiments>) =>
   Effect.runPromise(
-    body.pipe(Effect.provide(experimentsOnLedger(OWNER)), Effect.provide(Layer.succeed(Ledger, ledger))),
+    body.pipe(
+      Effect.provide(experimentsOnLedger(OWNER)),
+      Effect.provide(Layer.succeed(Ledger, ledger)),
+    ),
   );
 
 const plan = { key: "run-a", params: { model: "jev" }, tags: {}, job: null };
@@ -151,7 +155,9 @@ describe("Experiments on the ledger", () => {
     const md = Comparison.toMarkdown(compared);
     expect(md).toContain("# 170-1 against 170-2");
     expect(md).toContain("## Cases that changed: 2, 1 the same");
-    expect(Comparison.toLine(compared)).toBe("170-1 against 170-2: 2 metrics, 2 cases changed, 1 the same");
+    expect(Comparison.toLine(compared)).toBe(
+      "170-1 against 170-2: 2 metrics, 2 cases changed, 1 the same",
+    );
   });
 
   it("lands a write sent again once, and refuses a log on an ended run", async () => {
@@ -202,7 +208,9 @@ describe("Experiments on the ledger", () => {
         const b = yield* ex.start("170", { ...plan, key: "run-b" });
         // The same plan with its params in another order is the same plan.
         const again = yield* ex.start("170", { ...plan, tags: {}, params: { model: "jev" } });
-        const other = yield* ex.start("170", { ...plan, params: { model: "gpt" } }).pipe(Effect.flip);
+        const other = yield* ex
+          .start("170", { ...plan, params: { model: "gpt" } })
+          .pipe(Effect.flip);
         return [[a, b], again, other.why, yield* ex.runs("170")] as const;
       }),
     );
@@ -225,7 +233,11 @@ describe("Experiments on the ledger", () => {
     points(label);
     // @ts-expect-error: nor any string a caller holds
     points(String(A));
-    expect([Schema.is(RunId)("170-1"), Schema.is(RunLabel)(A), Schema.is(RunId)(A)]).toEqual([false, false, true]);
+    expect([Schema.is(RunId)("170-1"), Schema.is(RunLabel)(A), Schema.is(RunId)(A)]).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it("refuses a key whose id another key's run has, started after it or at once", async () => {
@@ -356,17 +368,25 @@ describe("Experiments on the ledger", () => {
       "| 170 | The experiments program | 2 | 170-2 finished, agreed 1 | Oct\u00a030 |",
     );
     // One line for a person: the title whole, the day, the runs; a last run not over is said.
-    expect(ExperimentPage.toLine(page, "2026-10-31")).toBe("170  The experiments program  Oct 30 · 2 runs");
-    expect(ExperimentPage.toLine(page, "2027-01-02")).toBe("170  The experiments program  Oct 30, 2026 · 2 runs");
+    expect(ExperimentPage.toLine(page, "2026-10-31")).toBe(
+      "170  The experiments program  Oct 30 · 2 runs",
+    );
+    expect(ExperimentPage.toLine(page, "2027-01-02")).toBe(
+      "170  The experiments program  Oct 30, 2026 · 2 runs",
+    );
     const failing = {
       ...page,
       runs: page.runs.map((r, i) => (i === 1 ? { ...r, status: "failed" as const } : r)),
     };
-    expect(ExperimentPage.toLine(failing, "2026-10-31")).toBe("170  The experiments program  Oct 30 · 2 runs, failed");
+    expect(ExperimentPage.toLine(failing, "2026-10-31")).toBe(
+      "170  The experiments program  Oct 30 · 2 runs, failed",
+    );
     // A run with many metrics shows its first four in the page's table, and counts the rest.
     const many = { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 };
     const wide = { ...page, runs: page.runs.map((r) => ({ ...r, metrics: many })) };
-    expect(ExperimentPage.toMarkdown(wide, "2026-10-31")).toContain("| a 1, b 2, c 3, d 4 and 2 more |");
+    expect(ExperimentPage.toMarkdown(wide, "2026-10-31")).toContain(
+      "| a 1, b 2, c 3, d 4 and 2 more |",
+    );
   });
 });
 

@@ -6,6 +6,7 @@
 // A failed ask is not a reply: the runner leaves the saved state as it was and never steps this.
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { Rev } from "../../Rev.ts";
 import { Result } from "../../tasks/Task.ts";
 import { Refusal, Reply } from "../HandsTasks.ts";
@@ -33,7 +34,10 @@ export const Replied = Schema.TaggedStruct("replied", { reply: Reply });
 
 const same = (s: State): [State, []] => [s, []];
 
-const settled = (answer: typeof Settled.Type): [State, []] => [State.cases.result.make({ answer }), []];
+const settled = (answer: typeof Settled.Type): [State, []] => [
+  State.cases.result.make({ answer }),
+  [],
+];
 
 /** @internal */
 export const handsDelivery = Machine.make({

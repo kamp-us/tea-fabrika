@@ -4,6 +4,7 @@ import { Sandbox } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { layerOs } from "@kampus/fabrika-old/sandbox/os";
 import { Clock, Duration, Effect, FileSystem, Layer, Path, Schema, Stream } from "effect";
+
 import { bookTarget } from "../../code-host-local.ts";
 import { planOf, readTicketId } from "../../ids.ts";
 import { CHECKS_WITHIN } from "../../settings.ts";
@@ -94,7 +95,11 @@ export const laneBuildWrites = Layer.effect(
       push: (ticket, copied, message) =>
         Effect.gen(function* () {
           const changed = yield* work.staged(copied.tree, copied.base);
-          const touched = examTouched(changed, yield* now.exam.get, (file) => ruleFiles([file]).length > 0);
+          const touched = examTouched(
+            changed,
+            yield* now.exam.get,
+            (file) => ruleFiles([file]).length > 0,
+          );
 
           if (touched.length > 0) {
             yield* tickets
@@ -183,7 +188,12 @@ export const laneTestsWork = Layer.effect(
     const tested = (commit: string) =>
       Effect.gen(function* () {
         const from = yield* Clock.currentTimeMillis;
-        const failing = (why: RunWhy, code: number | null, tail: string, folders: readonly string[] = []) =>
+        const failing = (
+          why: RunWhy,
+          code: number | null,
+          tail: string,
+          folders: readonly string[] = [],
+        ) =>
           Effect.flatMap(Clock.currentTimeMillis, (to) =>
             Effect.fail({
               _tag: "could_not_run",
@@ -194,7 +204,9 @@ export const laneTestsWork = Layer.effect(
             } satisfies RunFailure),
           );
         const settings = yield* work.settings.pipe(
-          Effect.catch((e) => failing("no_command", null, e.says ?? "the settings could not be read")),
+          Effect.catch((e) =>
+            failing("no_command", null, e.says ?? "the settings could not be read"),
+          ),
         );
         const run = settings.test_writer?.run;
 
@@ -204,7 +216,9 @@ export const laneTestsWork = Layer.effect(
 
         const folder = yield* work
           .copy(commit)
-          .pipe(Effect.catch((e) => failing("copy_failed", null, e.says ?? `no copy of ${commit}`)));
+          .pipe(
+            Effect.catch((e) => failing("copy_failed", null, e.says ?? `no copy of ${commit}`)),
+          );
         // The box starts its program in the copy, so a copy that is not a folder fails here, by name.
         const kind = yield* fs.stat(folder).pipe(
           Effect.map((info) => info.type),
@@ -252,7 +266,8 @@ export const laneTestsWork = Layer.effect(
           );
           return yield* work.commit(tree, [], `tests for ${ticket}`);
         }).pipe(Effect.mapError(() => failed)),
-      onBase: (commit, tests) => tested(commit).pipe(Effect.map(({ report }) => resultsOf(report, tests))),
+      onBase: (commit, tests) =>
+        tested(commit).pipe(Effect.map(({ report }) => resultsOf(report, tests))),
       record: (ticket, _written, checked) =>
         Effect.gen(function* () {
           yield* fs.makeDirectory(work.at("checked"), { recursive: true });
@@ -281,7 +296,9 @@ export const laneTestsWork = Layer.effect(
             seed: 1,
             most: MAX_MUTANTS,
           });
-          return ran.survived.some((s) => s.mutant === on.mutant) ? ("green" as const) : ("red" as const);
+          return ran.survived.some((s) => s.mutant === on.mutant)
+            ? ("green" as const)
+            : ("red" as const);
         }).pipe(Effect.mapError(() => couldNotRun)),
     };
   }),
@@ -379,7 +396,9 @@ export const laneExamWork = Layer.effect(
           );
 
           if (formatted._tag === "none") {
-            yield* tickets.talk(number, "format-none", { type: "commented", body: NO_FORMATTER }).pipe(Effect.ignore);
+            yield* tickets
+              .talk(number, "format-none", { type: "commented", body: NO_FORMATTER })
+              .pipe(Effect.ignore);
           }
 
           if (formatted._tag === "failed") {
@@ -453,7 +472,10 @@ export const lanePushWork = Layer.effect(
         Effect.gen(function* () {
           const { tree, branch } = yield* work.tree(number);
           const id = yield* pullOnBranch({ pulls, wire, tickets }, number, { branch, title, body });
-          return yield* pulls.open({ kind: "lane", ticket: number, branch, head, tree, title, body }, id ?? undefined);
+          return yield* pulls.open(
+            { kind: "lane", ticket: number, branch, head, tree, title, body },
+            id ?? undefined,
+          );
         }),
       post: (pr, head, posts) =>
         Effect.gen(function* () {
@@ -487,7 +509,9 @@ export const laneMutationScope = Layer.effect(
           const spans = yield* Effect.forEach(
             kept,
             (ref) =>
-              Effect.map(work.show(head, ref.file), (text) => (text === null ? [] : spanIn(ref.file, text, ref.name))),
+              Effect.map(work.show(head, ref.file), (text) =>
+                text === null ? [] : spanIn(ref.file, text, ref.name),
+              ),
             { concurrency: 1 },
           );
           const checksums = yield* Effect.forEach(

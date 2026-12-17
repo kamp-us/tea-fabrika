@@ -6,7 +6,16 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, vi } from "vitest";
-import { AGENT, DRAFT, FILED, NOW, OWNER, policyFor, TOOK } from "../../../fixtures/ask-desk/cases.ts";
+
+import {
+  AGENT,
+  DRAFT,
+  FILED,
+  NOW,
+  OWNER,
+  policyFor,
+  TOOK,
+} from "../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../fixtures/ask-desk/property.ts";
 import { pageOf, type Shown } from "./view.ts";
 import { TicketWindow } from "./window.tsx";
@@ -128,7 +137,10 @@ const ticketOf = (facts: readonly { readonly type: string }[]): Ticket => {
     Schema.decodeUnknownSync(Entry)({
       pos: i + 1,
       ticket: 102,
-      by: fact.type === "asked" || fact.type === "withdrawn" || fact.type === "started" ? AGENT : OWNER,
+      by:
+        fact.type === "asked" || fact.type === "withdrawn" || fact.type === "started"
+          ? AGENT
+          : OWNER,
       at: NOW - 60_000 + i,
       fact,
     }),
@@ -224,39 +236,47 @@ const answered = (ask: Asked, choice: number) => {
 
 // Plant present, review 9, machine.ts:616: openedOf removes sealed asks from the timeline but
 // keeps their Activity rows. A real click must have the question and every pick to open.
-property("every Activity ask row opens its question and picks, answered or not", inputs, async (input) => {
-  const ask = await generatedAsk(input);
+property(
+  "every Activity ask row opens its question and picks, answered or not",
+  inputs,
+  async (input) => {
+    const ask = await generatedAsk(input);
 
-  for (const ending of [
-    [answered(ask, input.choice)],
-    [{ type: "withdrawn", ask: ask.ask, why: "expired" }],
-    [{ type: "closed" }],
-  ]) {
-    const ticket = ticketOf([FILED, ask, ...ending]);
-    const test = mount(ticket);
+    for (const ending of [
+      [answered(ask, input.choice)],
+      [{ type: "withdrawn", ask: ask.ask, why: "expired" }],
+      [{ type: "closed" }],
+    ]) {
+      const ticket = ticketOf([FILED, ask, ...ending]);
+      const test = mount(ticket);
 
-    try {
-      const asks = test.rows().filter((row) => row.textContent.includes(`asks you: ${ask.shows.what}`));
-      expect(asks).toHaveLength(1);
+      try {
+        const asks = test
+          .rows()
+          .filter((row) => row.textContent.includes(`asks you: ${ask.shows.what}`));
+        expect(asks).toHaveLength(1);
 
-      for (const row of asks) {
-        expect(row.attributes["aria-expanded"]).toBe("false");
-        flushSync(() => row.click());
-        expect(row.attributes["aria-expanded"]).toBe("true");
-        const details = test.body.find((e) => e.attributes.id === row.attributes["aria-controls"]);
-        expect(details, "the ask row opened with no details after its answer").toHaveLength(1);
-        expect(details[0]!.textContent).toContain(ask.shows.what);
+        for (const row of asks) {
+          expect(row.attributes["aria-expanded"]).toBe("false");
+          flushSync(() => row.click());
+          expect(row.attributes["aria-expanded"]).toBe("true");
+          const details = test.body.find(
+            (e) => e.attributes.id === row.attributes["aria-controls"],
+          );
+          expect(details, "the ask row opened with no details after its answer").toHaveLength(1);
+          expect(details[0]!.textContent).toContain(ask.shows.what);
 
-        for (const pick of ask.shows.picks) {
-          expect(details[0]!.textContent).toContain(pick.pick);
-          expect(details[0]!.textContent).toContain(pick.does);
+          for (const pick of ask.shows.picks) {
+            expect(details[0]!.textContent).toContain(pick.pick);
+            expect(details[0]!.textContent).toContain(pick.does);
+          }
         }
+      } finally {
+        test.close();
       }
-    } finally {
-      test.close();
     }
-  }
-});
+  },
+);
 
 // Plant present, review 9, rows.ts:134: a withdrawal says `withdrew ask <id>`. Legacy
 // replacement writes these in normal use. Inspect all row text, including its quieter part.
@@ -271,7 +291,13 @@ property(
       what: ask.shows.what,
       picks: ["approve", "no"],
     };
-    const run = { type: "started", run: `r-build-${input.n}`, stage: "build", task: null, log: null };
+    const run = {
+      type: "started",
+      run: `r-build-${input.n}`,
+      stage: "build",
+      task: null,
+      log: null,
+    };
     const replacement = await Effect.runPromise(
       sealAsk({
         ...DRAFT,

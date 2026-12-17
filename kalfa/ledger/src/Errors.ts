@@ -12,6 +12,7 @@
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
+
 import { Revision } from "./Entry.ts";
 
 /**
@@ -19,26 +20,43 @@ import { Revision } from "./Entry.ts";
  *
  * @category refusals
  */
-export class BadEntry extends Schema.TaggedError<BadEntry, { readonly brand: unique symbol }>()("BadEntry", {
-  part: Schema.Literals(["stream", "id", "entry", "type", "body", "metadata", "expectedRevision"]),
-}) {}
+export class BadEntry extends Schema.TaggedError<BadEntry, { readonly brand: unique symbol }>()(
+  "BadEntry",
+  {
+    part: Schema.Literals([
+      "stream",
+      "id",
+      "entry",
+      "type",
+      "body",
+      "metadata",
+      "expectedRevision",
+    ]),
+  },
+) {}
 
 /**
  * The same id in the same stream, sent with another body or another type.
  *
  * @category refusals
  */
-export class IdReused extends Schema.TaggedError<IdReused, { readonly brand: unique symbol }>()("IdReused", {}) {}
+export class IdReused extends Schema.TaggedError<IdReused, { readonly brand: unique symbol }>()(
+  "IdReused",
+  {},
+) {}
 
 /**
  * An entry past the size limit: the bytes it counts and the limit it met.
  *
  * @category refusals
  */
-export class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique symbol }>()("TooBig", {
-  bytes: Schema.Int,
-  limit: Schema.Int,
-}) {}
+export class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique symbol }>()(
+  "TooBig",
+  {
+    bytes: Schema.Int,
+    limit: Schema.Int,
+  },
+) {}
 
 /**
  * An admission said no, inside the append: which one, by its tag's key, and its reason as short text a person reads. It holds no body and no metadata, as no
@@ -46,27 +64,30 @@ export class TooBig extends Schema.TaggedError<TooBig, { readonly brand: unique 
  *
  * @category refusals
  */
-export class AdmissionRefused extends Schema.TaggedError<AdmissionRefused, { readonly brand: unique symbol }>()(
-  "AdmissionRefused",
-  { admission: Schema.String, reason: Schema.String },
-) {}
+export class AdmissionRefused extends Schema.TaggedError<
+  AdmissionRefused,
+  { readonly brand: unique symbol }
+>()("AdmissionRefused", { admission: Schema.String, reason: Schema.String }) {}
 
 /**
  * An append that named the revision it read, and the stream has moved: what it expected and the stream's head revision now.
  *
  * @category refusals
  */
-export class RevisionConflict extends Schema.TaggedError<RevisionConflict, { readonly brand: unique symbol }>()(
-  "RevisionConflict",
-  { expected: Revision, actual: Revision },
-) {}
+export class RevisionConflict extends Schema.TaggedError<
+  RevisionConflict,
+  { readonly brand: unique symbol }
+>()("RevisionConflict", { expected: Revision, actual: Revision }) {}
 
 /**
  * A read that asked for entries by type and named no type. A caller who wants every entry leaves `types` out. It is the read's own error, and no refusal.
  *
  * @category read errors
  */
-export class EmptyTypes extends Schema.TaggedError<EmptyTypes, { readonly brand: unique symbol }>()("EmptyTypes", {}) {
+export class EmptyTypes extends Schema.TaggedError<EmptyTypes, { readonly brand: unique symbol }>()(
+  "EmptyTypes",
+  {},
+) {
   override get message(): string {
     return "types must hold at least one type: leave types out to read every entry";
   }
@@ -77,7 +98,10 @@ export class EmptyTypes extends Schema.TaggedError<EmptyTypes, { readonly brand:
  *
  * @category failures
  */
-export class Unreachable extends Schema.TaggedError<Unreachable, { readonly brand: unique symbol }>()("Unreachable", {
+export class Unreachable extends Schema.TaggedError<
+  Unreachable,
+  { readonly brand: unique symbol }
+>()("Unreachable", {
   cause: Hidden.Cause,
 }) {}
 
@@ -86,26 +110,35 @@ export class Unreachable extends Schema.TaggedError<Unreachable, { readonly bran
  *
  * @category failures
  */
-export class BadRow extends Schema.TaggedError<BadRow, { readonly brand: unique symbol }>()("BadRow", {
-  cause: Hidden.Cause,
-}) {}
+export class BadRow extends Schema.TaggedError<BadRow, { readonly brand: unique symbol }>()(
+  "BadRow",
+  {
+    cause: Hidden.Cause,
+  },
+) {}
 
 /**
  * The storage under the Ledger failed. Its cause is hidden.
  *
  * @category failures
  */
-export class StorageFailed extends Schema.TaggedError<StorageFailed, { readonly brand: unique symbol }>()(
-  "StorageFailed",
-  { cause: Hidden.Cause },
-) {}
+export class StorageFailed extends Schema.TaggedError<
+  StorageFailed,
+  { readonly brand: unique symbol }
+>()("StorageFailed", { cause: Hidden.Cause }) {}
 
 /**
  * Every reason the Ledger will not keep an entry, as a union a package above names its own refusal's `reason` with.
  *
  * @category refusals
  */
-export const Refusal = Schema.Union([BadEntry, IdReused, TooBig, AdmissionRefused, RevisionConflict]);
+export const Refusal = Schema.Union([
+  BadEntry,
+  IdReused,
+  TooBig,
+  AdmissionRefused,
+  RevisionConflict,
+]);
 
 export type Refusal = typeof Refusal.Type;
 

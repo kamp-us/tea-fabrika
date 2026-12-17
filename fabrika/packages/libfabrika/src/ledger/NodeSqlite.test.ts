@@ -1,11 +1,13 @@
 // Ticket 2753, fabrika/: `nodeSql` hands back each row as a plain object, the columns in SELECT order,
 // and refuses a blob. On an in-memory node:sqlite database.
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
+
 import { nodeSql } from "./NodeSqlite.ts";
 
 const memory = Effect.acquireRelease(
@@ -18,7 +20,9 @@ const SafeInt = Schema.Int.check(
 );
 
 /** Text SQLite keeps as it was given: UTF-8 cannot hold a lone surrogate, so SQLite swaps it for U+FFFD. */
-const Text = Schema.String.check(Schema.makeFilter((s) => !/\p{Surrogate}/u.test(s) || "a lone surrogate"));
+const Text = Schema.String.check(
+  Schema.makeFilter((s) => !/\p{Surrogate}/u.test(s) || "a lone surrogate"),
+);
 
 /** A value the ledger writes: text, a safe integer or null. */
 const Value = Schema.Union([Text, SafeInt, Schema.Null]);
@@ -92,7 +96,9 @@ it.effect.prop(
 const Blobbed = Schema.Struct({
   table: Table,
   at: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 })),
-  bytes: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))).check(Schema.isMaxLength(16)),
+  bytes: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))).check(
+    Schema.isMaxLength(16),
+  ),
 });
 
 it.effect.prop(
@@ -104,7 +110,9 @@ it.effect.prop(
       const column = at % table.width;
       write(
         db,
-        Arr.map(table.rows, (row) => Arr.map(row, (v, i) => (i === column ? new Uint8Array(bytes) : v))),
+        Arr.map(table.rows, (row) =>
+          Arr.map(row, (v, i) => (i === column ? new Uint8Array(bytes) : v)),
+        ),
       );
       const names = Arr.map(selected(table), (c) => c.name);
 

@@ -3,7 +3,20 @@
 // it for every class, so every class is reached in every run. The JWTs a law aims at a check are made here with `node:crypto`,
 // from a good one the real auth-app signed; the product never imports Node.
 import { createHmac, createSign } from "node:crypto";
-import { Arbitrary, Cause, Effect, Exit, Layer, Predicate, Redacted, Result, Schema, Stream } from "effect";
+
+import {
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+
 import {
   between,
   CancelRun,
@@ -23,7 +36,12 @@ import { liveSettings } from "./GitHubLive.test-support.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { APP_ROUTE, keyAt, TOKEN_ROUTE, tokenOk } from "./Login.test-support.ts";
 import * as Login from "./Login.ts";
-import { ADVISORIES, DELETE_COMMENT, GET_BRANCH, INSTALLATION_TOKEN } from "./Octokit.test-support.ts";
+import {
+  ADVISORIES,
+  DELETE_COMMENT,
+  GET_BRANCH,
+  INSTALLATION_TOKEN,
+} from "./Octokit.test-support.ts";
 import { fakeList, type Runs, runsInput } from "./Pages.test-support.ts";
 import { CreatedIssue } from "./TestGitHub.test-support.ts";
 import * as GitHubTest from "./TestGitHub.ts";
@@ -55,7 +73,9 @@ const AskToken = GitHub.route(INSTALLATION_TOKEN, {
 const DeleteComment = GitHub.route(DELETE_COMMENT);
 
 /** (r5) A plain read, refused. */
-export const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", { success: Schema.Struct({ id: Schema.Int }) });
+export const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", {
+  success: Schema.Struct({ id: Schema.Int }),
+});
 
 /** (o1) Two routes whose templates both match `/user/repos`. */
 export const UserRepos = GitHub.route("GET /user/repos");
@@ -119,21 +139,33 @@ export const recorded = (answer: GitHubTest.Answer): Recorder => {
 };
 
 /** A hand-written answer that says which one replied: it records its own name, and replies 200 with no body to read. */
-export const marked = (route: GitHub.RouteName, name: string, heard: Array<string>): GitHubTest.Answer => ({
+export const marked = (
+  route: GitHub.RouteName,
+  name: string,
+  heard: Array<string>,
+): GitHubTest.Answer => ({
   route,
   reply: () => {
     heard.push(name);
 
-    return { status: 200, headers: { "content-type": "application/json; charset=utf-8" }, body: "{}" };
+    return {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body: "{}",
+    };
   },
 });
 
 /** A query with each value as its text, and an empty list left out: what a URL carries of it. */
-export const asText = (query: GitHub.Request["query"]): Readonly<Record<string, string | ReadonlyArray<string>>> =>
+export const asText = (
+  query: GitHub.Request["query"],
+): Readonly<Record<string, string | ReadonlyArray<string>>> =>
   Object.fromEntries(
     Object.entries(query)
       .filter(([, value]) => !(Array.isArray(value) && value.length === 0))
-      .map(([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)] as const),
+      .map(
+        ([key, value]) => [key, Array.isArray(value) ? value.map(String) : String(value)] as const,
+      ),
   );
 
 /** How a run ended, as a law compares two: the value, the typed failure, or the die's text. */
@@ -242,22 +274,33 @@ export const sameCases = (draw: SameDraw): ReadonlyArray<Case> => {
       answer: GitHubTest.answer(AskToken, () => ({ token: draw.said }), { status: 201 }),
       program: GitHub.call(AskToken, { params: { installation_id: draw.issue }, payload: {} }),
     },
-    ...[null, 0, false, "", [], {}, { deep: [first, { more: [null, draw.number] }] }, "éşİ设😀"].map(
-      (value, index): Case => ({
-        name: `b: the value ${JSON.stringify(value)}, r1: a 200`,
-        answer: GitHubTest.answer(Dispatch, () => ({ workflow_run_id: index, run_url: draw.said })),
-        program: GitHub.call(Dispatch, {
-          params: { owner, repo, workflow_id: draw.said },
-          payload: { ref: first, inputs: { value } },
-        }),
+    ...[
+      null,
+      0,
+      false,
+      "",
+      [],
+      {},
+      { deep: [first, { more: [null, draw.number] }] },
+      "éşİ设😀",
+    ].map((value, index): Case => ({
+      name: `b: the value ${JSON.stringify(value)}, r1: a 200`,
+      answer: GitHubTest.answer(Dispatch, () => ({ workflow_run_id: index, run_url: draw.said })),
+      program: GitHub.call(Dispatch, {
+        params: { owner, repo, workflow_id: draw.said },
+        payload: { ref: first, inputs: { value } },
       }),
-    ),
+    })),
     // (r2) A 201 whose payload is a text.
     {
       name: "r2: a 201",
-      answer: GitHubTest.answer(CreatedIssue, (asked) => ({ number: draw.issue, title: asked.payload.title }), {
-        status: 201,
-      }),
+      answer: GitHubTest.answer(
+        CreatedIssue,
+        (asked) => ({ number: draw.issue, title: asked.payload.title }),
+        {
+          status: 201,
+        },
+      ),
       program: GitHub.call(CreatedIssue, { params: { owner, repo }, payload: { title: first } }),
     },
     // (r3) A bare 204, and a bodiless route's 204 beside its 200.
@@ -269,7 +312,10 @@ export const sameCases = (draw: SameDraw): ReadonlyArray<Case> => {
     {
       name: "r3: a bodiless route's 204",
       answer: GitHubTest.answer(Dispatch, () => undefined, { status: 204 }),
-      program: GitHub.call(Dispatch, { params: { owner, repo, workflow_id: draw.said }, payload: { ref: first } }),
+      program: GitHub.call(Dispatch, {
+        params: { owner, repo, workflow_id: draw.said },
+        payload: { ref: first },
+      }),
     },
     // (r4) A text route whose media type the route declares: `accept` reaches the answer as GitHubTest.layer hands it. Every
     // other case declares none.
@@ -305,9 +351,10 @@ export const sameCases = (draw: SameDraw): ReadonlyArray<Case> => {
     {
       name: `r7: ${draw.pages} pages`,
       answer: fakeList(pageList(draw)),
-      program: GitHub.pages(ListCheckRuns, runsInput({ owner, repo, ref: first, perPage: draw.perPage })).pipe(
-        Stream.runCollect,
-      ),
+      program: GitHub.pages(
+        ListCheckRuns,
+        runsInput({ owner, repo, ref: first, perPage: draw.perPage }),
+      ).pipe(Stream.runCollect),
     },
   ];
 };
@@ -322,10 +369,18 @@ export const enterprise = (drawn: string): { readonly origin: string; readonly a
 };
 
 /** (p3) and (p4): where an off-site redirect sends a request, for an address of (p2). */
-export const outside = (origin: string): ReadonlyArray<{ readonly name: string; readonly url: string }> => [
+export const outside = (
+  origin: string,
+): ReadonlyArray<{ readonly name: string; readonly url: string }> => [
   { name: "p3: another host", url: `https://elsewhere.example:8443/api/v3/repos/o/r` },
-  { name: "p3: the same host, another port", url: `${origin.replace(":8443", ":9443")}/api/v3/repos/o/r` },
-  { name: "p3: the same host, plain http", url: `${origin.replace("https:", "http:")}/api/v3/repos/o/r` },
+  {
+    name: "p3: the same host, another port",
+    url: `${origin.replace(":8443", ":9443")}/api/v3/repos/o/r`,
+  },
+  {
+    name: "p3: the same host, plain http",
+    url: `${origin.replace("https:", "http:")}/api/v3/repos/o/r`,
+  },
   { name: "p3: the same host, no api path", url: `${origin}/repos/o/r` },
   { name: "p4: a path that starts with the api path's text", url: `${origin}/api/v30/repos/o/r` },
 ];
@@ -342,7 +397,9 @@ const signedWith = (privatePem: string, header: string, claims: string): string 
 
 /** The claims of a JWT, read. */
 const claimsOf = (jwt: string): Record<string, unknown> => {
-  const parsed: unknown = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8"));
+  const parsed: unknown = JSON.parse(
+    Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8"),
+  );
 
   return Predicate.isObject(parsed) ? { ...parsed } : {};
 };
@@ -367,13 +424,21 @@ export const jwtClasses = (
   const hsHeader = part({ alg: "HS256", typ: "JWT" });
 
   return [
-    { name: "j1: signed by another key of the pool", jwt: signedWith(other, header, claims), passes: false },
+    {
+      name: "j1: signed by another key of the pool",
+      jwt: signedWith(other, header, claims),
+      passes: false,
+    },
     {
       name: "j2: signed by the right key, another App id",
       jwt: signedWith(right, header, part({ ...claimsOf(good), iss: appId + 1 })),
       passes: false,
     },
-    { name: 'j3: alg "none", no signature', jwt: `${part({ alg: "none", typ: "JWT" })}.${claims}.`, passes: false },
+    {
+      name: 'j3: alg "none", no signature',
+      jwt: `${part({ alg: "none", typ: "JWT" })}.${claims}.`,
+      passes: false,
+    },
     {
       name: 'j4: alg "HS256", keyed with the public key',
       jwt: `${hsHeader}.${claims}.${createHmac("sha256", keyAt(key).publicPem).update(`${hsHeader}.${claims}`).digest("base64url")}`,
@@ -446,7 +511,11 @@ export const appDraws = Arbitrary.all({
 
 /** Runs `effect` under a recording tracer and logger, and reads back how it ended, every span's text and every log line. */
 export const shown = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.map(recordedRun(effect), ({ exit, spans, logs }) => ({ exit, spans: spans.map(spanText), logs }));
+  Effect.map(recordedRun(effect), ({ exit, spans, logs }) => ({
+    exit,
+    spans: spans.map(spanText),
+    logs,
+  }));
 
 /** Every 16-character window of a secret text: a text that holds any of them shows part of it. */
 export const windows = (secret: string): ReadonlyArray<string> =>

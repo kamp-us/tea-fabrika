@@ -10,8 +10,8 @@ one), under (a sweep lands as
 few pull requests, never one per slice)
 (lead tooling follows `next/`'s code rules)
 and (name the tools searched),
- (no list lets broken code pass) and
- (a rule code checks leaves the prose).
+(no list lets broken code pass) and
+(a rule code checks leaves the prose).
 `scripts/typecheck.sh` is its own job (branch `fabrikalfa/port-typecheck`) and is left out, except
 where an order below depends on it.
 
@@ -22,11 +22,16 @@ where an order below depends on it.
 // After: the same command line, in TypeScript; the logic is a pure function, and what it touches
 // (git, files, the leak-word file) is a service with a real layer and a test layer.
 //   node .agents/skills/lead/scripts/leakgrep.ts --text plan.md
-export const scan = (text: string, mode: Mode, draft?: string): Scan => { /* pure, today's rules */ };
-export class Commits extends Context.Service<Commits, {
-  readonly list: (revs: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Commit>, GitError>;
-  readonly diff: (from: string, to: string) => Effect.Effect<string, GitError>;
-}>()("lead/git/Commits") {}
+export const scan = (text: string, mode: Mode, draft?: string): Scan => {
+  /* pure, today's rules */
+};
+export class Commits extends Context.Service<
+  Commits,
+  {
+    readonly list: (revs: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Commit>, GitError>;
+    readonly diff: (from: string, to: string) => Effect.Effect<string, GitError>;
+  }
+>()("lead/git/Commits") {}
 // GitProcess.layer runs real git through pr/command.ts's `run`; GitTest.layer answers from a
 // model in memory, so the generated cases start no process (0113's binding constraint).
 
@@ -73,23 +78,23 @@ deleted with its reader's list code.
 Read on `origin/main` at `bcad008`, with `git ls-files '*.sh' '*.py' | xargs wc -l`: 17 files.
 This plan covers 15. No tracked file is outside the brief's list, so no open question comes from it.
 
-| Script | Lines | Inside | Today's laws (files, `it` count) |
-|---|---|---|---|
-| `lead/scripts/box.sh` | 412 | Python | `box.test.ts` (45), plus `drive.test.ts` and `chain.test.ts` calls |
-| `lead/scripts/loosening.sh` | 420 | Python | `loosening.test.ts` (30) |
-| `plan/scripts/plancheck.sh` | 312 | Python | `plancheck.test.ts` (12), `plancheck.draft.test.ts` (17) |
-| `lead/scripts/leakgrep.sh` | 219 | Python | five `leakgrep*.test.ts` files (42) |
-| `lead/scripts/skillscheck.sh` | 219 | Python | `skillscheck.test.ts` (9) |
-| `step-commit/scripts/stepcommit.sh` | 177 | Python | `stepcommit.test.ts` (20) |
-| `lead/scripts/redact.sh` | 124 | Python | `redact.test.ts` (7) |
-| `mutation/scripts/run.sh` | 87 | shell, Node inline | `mutation/scripts/run.test.ts` (11), `scripts/caps.test.ts` reads it as text |
-| `lead/scripts/mutbox-entry.sh` | 81 | shell | `mutbox.test.ts` (29), which imports it `?raw` |
-| `lead/scripts/governance.sh` | 60 | Python | none |
-| `lead/scripts/fieldrow.py` | 40 | Python | through `box.test.ts` and `chain.test.ts` |
-| `lead/scripts/keepruns.sh` | 33 | shell | `keepruns.test.ts` (2), the box rm suite on real git |
-| `lead/scripts/env.sh` | 22 | shell, sourced | through every caller |
-| `step-commit/scripts/exam.py` | 17 | Python | through `stepcommit.test.ts` and the plancheck tests |
-| `lead/scripts/runplan.sh` | 11 | shell | named in `box.test.ts` and `skillscheck.test.ts` |
+| Script                              | Lines | Inside             | Today's laws (files, `it` count)                                             |
+| ----------------------------------- | ----- | ------------------ | ---------------------------------------------------------------------------- |
+| `lead/scripts/box.sh`               | 412   | Python             | `box.test.ts` (45), plus `drive.test.ts` and `chain.test.ts` calls           |
+| `lead/scripts/loosening.sh`         | 420   | Python             | `loosening.test.ts` (30)                                                     |
+| `plan/scripts/plancheck.sh`         | 312   | Python             | `plancheck.test.ts` (12), `plancheck.draft.test.ts` (17)                     |
+| `lead/scripts/leakgrep.sh`          | 219   | Python             | five `leakgrep*.test.ts` files (42)                                          |
+| `lead/scripts/skillscheck.sh`       | 219   | Python             | `skillscheck.test.ts` (9)                                                    |
+| `step-commit/scripts/stepcommit.sh` | 177   | Python             | `stepcommit.test.ts` (20)                                                    |
+| `lead/scripts/redact.sh`            | 124   | Python             | `redact.test.ts` (7)                                                         |
+| `mutation/scripts/run.sh`           | 87    | shell, Node inline | `mutation/scripts/run.test.ts` (11), `scripts/caps.test.ts` reads it as text |
+| `lead/scripts/mutbox-entry.sh`      | 81    | shell              | `mutbox.test.ts` (29), which imports it `?raw`                               |
+| `lead/scripts/governance.sh`        | 60    | Python             | none                                                                         |
+| `lead/scripts/fieldrow.py`          | 40    | Python             | through `box.test.ts` and `chain.test.ts`                                    |
+| `lead/scripts/keepruns.sh`          | 33    | shell              | `keepruns.test.ts` (2), the box rm suite on real git                         |
+| `lead/scripts/env.sh`               | 22    | shell, sourced     | through every caller                                                         |
+| `step-commit/scripts/exam.py`       | 17    | Python             | through `stepcommit.test.ts` and the plancheck tests                         |
+| `lead/scripts/runplan.sh`           | 11    | shell              | named in `box.test.ts` and `skillscheck.test.ts`                             |
 
 All paths above are under `.agents/skills/`. Three of them are exam paths in `exam-paths.json`
 (`leakgrep.sh`, `loosening.sh`, `skillscheck.sh`), so their ports are the tests step's to write,
@@ -218,14 +223,14 @@ The same list, one line per new code file, as 0587's check reads it:
 
 ### Shared services, made once and reused
 
-| Service | Lives in | Real layer on | Test layer | First slice | Reused by |
-|---|---|---|---|---|---|
-| `run` (process runner) | `pr/command.ts`, unchanged | `ChildProcess` | `ChildProcessSpawner` stand-in, as today | already there | every slice |
-| `Git` | `git/Git.ts`, `GitProcess.ts`, `GitTest.ts` | `run("git", ...)` | a model: commits as path-to-bytes maps, notes, an index | S2 | S5, S9 to S14 |
-| `Lock` | `sys/Lock.ts`, `LockFs.ts`, `LockTest.ts` | pid file, `wx` flag | a `Ref` of held names | S5 | S14 |
-| `Env` | `Env.ts` | `Config` plus `Git` | a fixed record | S6 | S7, S14, the five TS callers |
-| `PullRequests` | `pr/PullRequests.ts`, unchanged | `gh` | `PullRequestsTest` | already there | S12, S14 |
-| `FileSystem`, `Clock` | Effect's own | Node platform | `layerNoop`, `TestClock` | S2 | every slice |
+| Service                | Lives in                                    | Real layer on       | Test layer                                              | First slice   | Reused by                    |
+| ---------------------- | ------------------------------------------- | ------------------- | ------------------------------------------------------- | ------------- | ---------------------------- |
+| `run` (process runner) | `pr/command.ts`, unchanged                  | `ChildProcess`      | `ChildProcessSpawner` stand-in, as today                | already there | every slice                  |
+| `Git`                  | `git/Git.ts`, `GitProcess.ts`, `GitTest.ts` | `run("git", ...)`   | a model: commits as path-to-bytes maps, notes, an index | S2            | S5, S9 to S14                |
+| `Lock`                 | `sys/Lock.ts`, `LockFs.ts`, `LockTest.ts`   | pid file, `wx` flag | a `Ref` of held names                                   | S5            | S14                          |
+| `Env`                  | `Env.ts`                                    | `Config` plus `Git` | a fixed record                                          | S6            | S7, S14, the five TS callers |
+| `PullRequests`         | `pr/PullRequests.ts`, unchanged             | `gh`                | `PullRequestsTest`                                      | already there | S12, S14                     |
+| `FileSystem`, `Clock`  | Effect's own                                | Node platform       | `layerNoop`, `TestClock`                                | S2            | every slice                  |
 
 ```ts
 // git/Git.ts, a sketch: the contract only. Only the calls the ports make.
@@ -236,18 +241,23 @@ export class GitError extends Schema.TaggedError<GitError>()("GitError", {
 
 export type Commit = { readonly sha: string; readonly parents: ReadonlyArray<string> };
 
-export class Git extends Context.Service<Git, {
-  readonly top: Effect.Effect<string, GitError>;
-  readonly show: (ref: string, path: string) => Effect.Effect<Option.Option<string>, GitError>;
-  readonly diff: (args: ReadonlyArray<string>) => Effect.Effect<string, GitError>;
-  readonly commits: (revs: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Commit>, GitError>;
-  readonly note: (sha: string) => Effect.Effect<Option.Option<string>, GitError>;
-  readonly tracked: Effect.Effect<ReadonlyArray<string>, GitError>;
-  readonly stage: (paths: ReadonlyArray<string>) => Effect.Effect<void, GitError>;
-  readonly unstage: (paths: ReadonlyArray<string>) => Effect.Effect<void, GitError>;
-  readonly staged: Effect.Effect<ReadonlyArray<string>, GitError>;
-  readonly commit: (subject: string, body: string, as: Author) => Effect.Effect<string, GitError>;
-}>()("lead/git/Git") {}
+export class Git extends Context.Service<
+  Git,
+  {
+    readonly top: Effect.Effect<string, GitError>;
+    readonly show: (ref: string, path: string) => Effect.Effect<Option.Option<string>, GitError>;
+    readonly diff: (args: ReadonlyArray<string>) => Effect.Effect<string, GitError>;
+    readonly commits: (
+      revs: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyArray<Commit>, GitError>;
+    readonly note: (sha: string) => Effect.Effect<Option.Option<string>, GitError>;
+    readonly tracked: Effect.Effect<ReadonlyArray<string>, GitError>;
+    readonly stage: (paths: ReadonlyArray<string>) => Effect.Effect<void, GitError>;
+    readonly unstage: (paths: ReadonlyArray<string>) => Effect.Effect<void, GitError>;
+    readonly staged: Effect.Effect<ReadonlyArray<string>, GitError>;
+    readonly commit: (subject: string, body: string, as: Author) => Effect.Effect<string, GitError>;
+  }
+>()("lead/git/Git") {}
 ```
 
 A slice adds a call to `Git` only when its port needs it, with its line in both layers and a law
@@ -283,9 +293,9 @@ const NOT_YET_PORTED = [
 const EDGE = /^#\s*edge:\s*\S.*\(0113\)\s*$/;
 
 type Finding =
-  | { readonly _tag: "new_script"; readonly path: string }      // tracked, not listed, no edge line
-  | { readonly _tag: "stale_entry"; readonly path: string }     // listed, not tracked: drop the line
-  | { readonly _tag: "edge_unmarked"; readonly path: string };  // never, kept for the message
+  | { readonly _tag: "new_script"; readonly path: string } // tracked, not listed, no edge line
+  | { readonly _tag: "stale_entry"; readonly path: string } // listed, not tracked: drop the line
+  | { readonly _tag: "edge_unmarked"; readonly path: string }; // never, kept for the message
 ```
 
 How this list differs from the lists 0524 empties: those let broken code pass a check that is on.
@@ -349,16 +359,16 @@ callers that are not exam paths.
 
 ### Integrator 1, `fabrikalfa/port-scripts-leaves`: nothing on the commit path
 
-| Slice | Script | Services | Callers changed here |
-|---|---|---|---|
-| S1 | the lint hold, plus `apt.sh`'s edge line | `Git.tracked` (or one `git ls-files -z`) | `package.json` lint list |
-| S2 | `governance.sh` | `Git` (first), `FileSystem` | `flow/landing.ts`; adr, lead, review skills |
-| S3 | `fieldrow.py` | `FileSystem`, `Clock` | `box.sh`'s one call line; `agents.ts`'s comments; lead skill |
-| S4 | `keepruns.sh` | `box/Runs` real layer on `FileSystem` (`RunsFs`) | `box.ts`, `gc.ts`, `box/RunsProcess.ts` (deleted), `box/BoxTestGit.ts` |
-| S5 | `redact.sh` | `Redact`, `Lock` (first), `run` | `drive.ts`, `chain.ts`, `agents.ts`; `box.sh` and `runplan.sh` call `node redact.ts` |
-| S6 | `env.sh`, its TypeScript readers | `Env` | `drive.ts`, `gc.ts`, `land.ts`, `gcloop.ts`, `flow/run.ts`, `box.ts`; `env.sh` stays for `box.sh` until S14 |
-| S7 | `runplan.sh` | `Env`, `Redact`, `run` | lead skill; `box.test.ts`'s and `skillscheck.test.ts`'s mentions |
-| S8 | `skillscheck.sh` | `FileSystem` (links read with `readLink`) | `package.json` lint list, `check.yaml`, `workflow-lint/classify.ts`, `wiring.test-support.ts`, `AGENTS.md`, `.agents/skills/README.md`, `docs/plan/README.md`, `script-reads.mjs`'s comment, `exam-paths.json` |
+| Slice | Script                                   | Services                                         | Callers changed here                                                                                                                                                                                           |
+| ----- | ---------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1    | the lint hold, plus `apt.sh`'s edge line | `Git.tracked` (or one `git ls-files -z`)         | `package.json` lint list                                                                                                                                                                                       |
+| S2    | `governance.sh`                          | `Git` (first), `FileSystem`                      | `flow/landing.ts`; adr, lead, review skills                                                                                                                                                                    |
+| S3    | `fieldrow.py`                            | `FileSystem`, `Clock`                            | `box.sh`'s one call line; `agents.ts`'s comments; lead skill                                                                                                                                                   |
+| S4    | `keepruns.sh`                            | `box/Runs` real layer on `FileSystem` (`RunsFs`) | `box.ts`, `gc.ts`, `box/RunsProcess.ts` (deleted), `box/BoxTestGit.ts`                                                                                                                                         |
+| S5    | `redact.sh`                              | `Redact`, `Lock` (first), `run`                  | `drive.ts`, `chain.ts`, `agents.ts`; `box.sh` and `runplan.sh` call `node redact.ts`                                                                                                                           |
+| S6    | `env.sh`, its TypeScript readers         | `Env`                                            | `drive.ts`, `gc.ts`, `land.ts`, `gcloop.ts`, `flow/run.ts`, `box.ts`; `env.sh` stays for `box.sh` until S14                                                                                                    |
+| S7    | `runplan.sh`                             | `Env`, `Redact`, `run`                           | lead skill; `box.test.ts`'s and `skillscheck.test.ts`'s mentions                                                                                                                                               |
+| S8    | `skillscheck.sh`                         | `FileSystem` (links read with `readLink`)        | `package.json` lint list, `check.yaml`, `workflow-lint/classify.ts`, `wiring.test-support.ts`, `AGENTS.md`, `.agents/skills/README.md`, `docs/plan/README.md`, `script-reads.mjs`'s comment, `exam-paths.json` |
 
 S1 goes first in the integrator, so no new script enters during the sweep. S8 goes last in it:
 its clause table names other scripts by file name (`leakgrep.sh checks added text...`,
@@ -367,13 +377,13 @@ slice that renames one edits a clause row in `skillscheck.ts` and the skill line
 
 ### Integrator 2, `fabrikalfa/port-scripts-commit-path`: what every step runs
 
-| Slice | Script | Services | Callers changed at the switch |
-|---|---|---|---|
-| S9 | `exam.py` | none: `examMatcher` from `commits.ts`, `FileSystem` | `stepcommit.sh`, `plancheck.sh`, `loosening.sh`, `box.sh` (one line each, until their own ports), `drive.ts`, `ci/typecheck.ts`, step-commit skill, `docs/plan/ticket-900-docs-lint.md` |
-| S10 | `plancheck.sh` | `FileSystem`, `run` for `sizecap.ts` (or its function) | `box.sh`, `drive.ts`, `land.ts`, `mutbox.ts`, `stepcommit`, plan and lead skills, `plancheck.test-support.ts` |
-| S11 | `leakgrep.sh` | `Git`, `FileSystem` | `pr/PushesProcess.ts` (calls `scan` in process), `land.ts`, `botpush.mjs`, `flow/landing.ts`, `plancheck`, seven skills, `exam-paths.json`, two direction notes |
-| S12 | `stepcommit.sh` | `Git`, `FileSystem`, `PullRequests`, `run` for the signer and `publish.ts` | `drive.ts`, `flow/host.ts`, `flow/landing.ts`, `land.ts`, `publish.ts`'s comment, step-commit and lead skills, `docs/how-to/sign-a-step-commit.md` |
-| S13 | `loosening.sh` | `Git` | `chain.ts`, `ci/typecheck.ts`'s comment, `AGENTS.md`, build, lead, pr, review and tests skills, `exam-paths.json`, `docs/plan/README.md` |
+| Slice | Script          | Services                                                                   | Callers changed at the switch                                                                                                                                                           |
+| ----- | --------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S9    | `exam.py`       | none: `examMatcher` from `commits.ts`, `FileSystem`                        | `stepcommit.sh`, `plancheck.sh`, `loosening.sh`, `box.sh` (one line each, until their own ports), `drive.ts`, `ci/typecheck.ts`, step-commit skill, `docs/plan/ticket-900-docs-lint.md` |
+| S10   | `plancheck.sh`  | `FileSystem`, `run` for `sizecap.ts` (or its function)                     | `box.sh`, `drive.ts`, `land.ts`, `mutbox.ts`, `stepcommit`, plan and lead skills, `plancheck.test-support.ts`                                                                           |
+| S11   | `leakgrep.sh`   | `Git`, `FileSystem`                                                        | `pr/PushesProcess.ts` (calls `scan` in process), `land.ts`, `botpush.mjs`, `flow/landing.ts`, `plancheck`, seven skills, `exam-paths.json`, two direction notes                         |
+| S12   | `stepcommit.sh` | `Git`, `FileSystem`, `PullRequests`, `run` for the signer and `publish.ts` | `drive.ts`, `flow/host.ts`, `flow/landing.ts`, `land.ts`, `publish.ts`'s comment, step-commit and lead skills, `docs/how-to/sign-a-step-commit.md`                                      |
+| S13   | `loosening.sh`  | `Git`                                                                      | `chain.ts`, `ci/typecheck.ts`'s comment, `AGENTS.md`, build, lead, pr, review and tests skills, `exam-paths.json`, `docs/plan/README.md`                                                |
 
 S12 also takes `plan` as a step. Today `stepcommit.sh` knows only tests, build, mutation and lead,
 so a plan step's commit falls back to plain git; the merge session tickets that, and the fix folds
@@ -397,11 +407,11 @@ tools check to `plancheck.sh`); if it has not merged when S10 starts, S10 ports 
 
 ### Integrator 3, `fabrikalfa/port-scripts-runner`: the box and the mutation runner
 
-| Slice | Script | Services | Callers changed here |
-|---|---|---|---|
-| S14 | `box.sh` `new`, `run`, `fetch`, and `env.sh` | `Git`, `Env`, `Lock`, `Redact`, `PullRequests`, `Signer` (ssh-keygen verify, `pnpm commits sign`), `run` | `drive.ts` (`node box.ts`), `gcloop.ts` (`node gc.ts`), `flow/host.ts`, `boxrm.test-support.ts`, lead and step-commit skills, two direction notes, `script-reads.mjs`'s comment |
-| S15 | `mutation/scripts/run.sh` | `run` (process group), `FileSystem`, `Clock` (the 300 s cap) | `mutbox-entry`, `scripts/caps.test.ts` (imports the config builder in place of reading text), mutation skill, `mutation.yaml`'s comment |
-| S16 | `mutbox-entry.sh` | `node:child_process` and `node:fs`, each use one marked `edge:` line, before the install; then `run.ts` from the commit under test | `mutbox.Dockerfile`, `mutbox.ts`, `mutbox.test.ts`, `.agents/raw.d.ts` (deleted with its last `?raw` reader) |
+| Slice | Script                                       | Services                                                                                                                           | Callers changed here                                                                                                                                                            |
+| ----- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S14   | `box.sh` `new`, `run`, `fetch`, and `env.sh` | `Git`, `Env`, `Lock`, `Redact`, `PullRequests`, `Signer` (ssh-keygen verify, `pnpm commits sign`), `run`                           | `drive.ts` (`node box.ts`), `gcloop.ts` (`node gc.ts`), `flow/host.ts`, `boxrm.test-support.ts`, lead and step-commit skills, two direction notes, `script-reads.mjs`'s comment |
+| S15   | `mutation/scripts/run.sh`                    | `run` (process group), `FileSystem`, `Clock` (the 300 s cap)                                                                       | `mutbox-entry`, `scripts/caps.test.ts` (imports the config builder in place of reading text), mutation skill, `mutation.yaml`'s comment                                         |
+| S16   | `mutbox-entry.sh`                            | `node:child_process` and `node:fs`, each use one marked `edge:` line, before the install; then `run.ts` from the commit under test | `mutbox.Dockerfile`, `mutbox.ts`, `mutbox.test.ts`, `.agents/raw.d.ts` (deleted with its last `?raw` reader)                                                                    |
 
 S16's entry runs before `pnpm install`, so it cannot import Effect: `mutbox-entry.ts` does the
 checkout and the offline install on Node's built-ins, each use one marked `edge:` line, then
@@ -418,42 +428,42 @@ git or a process, so it is a `*.integration.test.ts` file under 0536; no stand-i
 git writes the diff the pure scanner reads. Each slice's pull request section carries a mapping
 table (`Removed`, `Replacement`) with every title, which `loosening.sh` reads.
 
-| Law | Slice | Kind | Generator | Plant |
-|---|---|---|---|---|
-| A tracked `.sh` or `.py` file that is not listed and has no edge line fails lint, and names the file | S1 | test | fc.stringMatching: a file name under a generated folder, 50 runs | the check skips `.py` |
-| A listed file that git does not track fails lint as a stale entry | S1 | test | fc.subarray: of the list, 50 runs | the check ignores stale entries |
-| The list is a subset of the 16 files this plan names | S1 | test | pinned: the 16 paths of this plan | a 17th entry |
-| `apt.sh` passes by its edge line alone, and an edge line without `` or a reason fails | S1 | test | fc.string: the reason text, 50 runs | the check accepts `# edge:` with no reason |
-| A diff's words list every decision whose slug, title or tags share a word of four letters or more, edited ones first | S2 | test | fc.array: generated decision records and diff lines, 100 runs | the stop list drops a real word |
-| `governance.ts` always exits 0 and prints the no-match line when nothing matches | S2 | test | scenario: an empty diff | exit 1 on no match |
-| The Codex row's fields, sums and list price match `fieldrow.py`'s for the same events file | S3 | test | fc.array: generated `turn.completed` events, 100 runs | `cachedTokens` billed at the input rate |
-| Every old law of `keepruns.test.ts` holds on `RunsFs` with `FileSystem.layerNoop`, and the rm suite's real-git world uses `RunsFs` | S4 | test | scenario: the old file's own cases | a taken name is overwritten |
-| [secrets] Every old K19 law of `redact.test.ts` holds on the scrub function, through every escape depth | S5 | test | fc.string: generated secrets and their JSON and URL spellings, 100 runs | one decoding depth fewer |
-| [secrets] `redact.ts --run` scrubs both files before the config restore, and a failed scrub deletes them | S5 | test | fc.constantFrom: each failure point, 20 runs | restore before scrub |
-| Two runs in one folder never hold the `.npmrc` swap at once | S5 | test | fc.integer: 2 to 4 runs at once on `LockTest`, 30 runs | the lock is skipped |
-| (2026-11-16) The redacted count is recorded as a number: for the output `redacted N`, the run row's `redacted` field is N, in `drive.ts` and `chain.ts` | S5 | test | fc.nat: the count, 100 runs | the count read as NaN |
-| `Env` gives the values `env.sh` gives, each overridable from outside, and `local.env` sets the model | S6 | test | fc.record: generated values for each variable, 100 runs | `local.env` wins over an outside value |
-| `runplan.ts` runs the plan writer through `Redact`'s run with the model and effort from `Env` | S7 | test | scenario: one brief on the test layer | the effort is dropped |
-| Every old law of `skillscheck.test.ts` holds on `skillscheck.ts` | S8 | test | scenario: the old file's own generated trees | a fenced clause counts |
-| `exam.ts` prints `path<TAB>glob` for each exam path and exits 1 on any hit, 0 on none | S9 | test | fc.array: generated paths against the real list, 100 runs | exit 0 on a hit |
-| `exam.ts` agrees with `commits.ts`'s matcher on every generated path | S9 | test | fc.array: generated paths and globs, 200 runs | `**/` read as `*/` |
-| Every old law of `plancheck.test.ts` and `plancheck.draft.test.ts` holds on `plancheck.ts`, digest lines byte for byte | S10 | test | scenario: the old files' own plans | the digest over CRLF-normalized text |
-| Every old law of the five `leakgrep*.test.ts` files holds, on the `.sh` and the `.ts` until the switch | S11 | test | scenario: the old files' own generated inputs | `scan` skips `+++` lines |
-| A diagnostic never holds matched text or a private word, on every output path | S11 | test | fc.string: generated private words, 100 runs | the hit line quotes the word |
-| Every old law of `stepcommit.test.ts` holds, on the `.sh` and the `.ts` until the switch | S12 | test | scenario: the old file's own cases | a staged folder passes |
-| `plan` is a known step: `--commit-only plan` commits the named paths, and a signed `plan` commit refuses with its own line and exit 2, leaving the index as it was | S12 | test | fc.constantFrom: each step name, known and unknown, 30 runs | `plan` refused as unknown |
-| A refused commit leaves the index as it was | S12 | test | fc.constantFrom: each refusal, 30 runs | `unstage` skipped on a format refusal |
-| (2026-11-16) `--publisher <name>` runs the named publisher with the arguments it takes, and an unknown name is refused with a typed error before anything is committed | S12 | test | fc.constantFrom: each publisher name, known and unknown, 30 runs | an unknown name run as a command |
-| Every old law of `loosening.test.ts` holds, exit codes 0, 1 and 2 included | S13 | test | scenario: the old file's own cases | a removed `expect` passes |
-| A test file `oxc-parser` cannot parse, at either ref, fails closed with exit 2 | S13 | test | fc.string: generated broken TypeScript, 50 runs | a parse error read as no change |
-| Every old law of `box.test.ts` holds on `BoxTest` layers, and its process laws on the real layer | S14 | test | scenario: the old file's own cases | the slot limit 8 becomes 9 |
-| `box.ts new` prints the `phase <name> <ms>` lines drive reads, in order | S14 | test | scenario: one start on `TestClock` | a phase dropped |
-| The Stryker config `run.ts` writes equals the one `run.sh` emitted, and `caps.test.ts` reads it as a value | S15 | test | fc.record: generated `RELATED`, `SINCE`, `FINAL`, `IN_PLACE`, `BASELINE`, 100 runs | `concurrency` 2 |
-| A run past 300 s exits 124 and leaves no `vitest.mutation.config.ts` | S15 | test | scenario: `TestClock` past the cap | the config file kept |
-| Every old law of `mutbox.test.ts` that reads the entry holds on the new entry | S16 | test | scenario: the old file's own cases | exit 71 for a failed install |
-| The entry imports nothing but `node:` built-ins, each on a marked `edge:` line | S16 | lint | lint | an `effect` import in the entry |
-| A commit under test from before S15 still runs its arms through `run.sh` | S16 | test | scenario: a base commit that has `run.sh` and no `run.ts` | the fallback dropped |
-| No tracked `.sh` or `.py` file is left but `apt.sh` (and `typecheck.sh` until its port) | S14 | lint | lint | `env.sh` left behind |
+| Law                                                                                                                                                                    | Slice | Kind | Generator                                                                          | Plant                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---- | ---------------------------------------------------------------------------------- | ------------------------------------------ |
+| A tracked `.sh` or `.py` file that is not listed and has no edge line fails lint, and names the file                                                                   | S1    | test | fc.stringMatching: a file name under a generated folder, 50 runs                   | the check skips `.py`                      |
+| A listed file that git does not track fails lint as a stale entry                                                                                                      | S1    | test | fc.subarray: of the list, 50 runs                                                  | the check ignores stale entries            |
+| The list is a subset of the 16 files this plan names                                                                                                                   | S1    | test | pinned: the 16 paths of this plan                                                  | a 17th entry                               |
+| `apt.sh` passes by its edge line alone, and an edge line without `` or a reason fails                                                                                  | S1    | test | fc.string: the reason text, 50 runs                                                | the check accepts `# edge:` with no reason |
+| A diff's words list every decision whose slug, title or tags share a word of four letters or more, edited ones first                                                   | S2    | test | fc.array: generated decision records and diff lines, 100 runs                      | the stop list drops a real word            |
+| `governance.ts` always exits 0 and prints the no-match line when nothing matches                                                                                       | S2    | test | scenario: an empty diff                                                            | exit 1 on no match                         |
+| The Codex row's fields, sums and list price match `fieldrow.py`'s for the same events file                                                                             | S3    | test | fc.array: generated `turn.completed` events, 100 runs                              | `cachedTokens` billed at the input rate    |
+| Every old law of `keepruns.test.ts` holds on `RunsFs` with `FileSystem.layerNoop`, and the rm suite's real-git world uses `RunsFs`                                     | S4    | test | scenario: the old file's own cases                                                 | a taken name is overwritten                |
+| [secrets] Every old K19 law of `redact.test.ts` holds on the scrub function, through every escape depth                                                                | S5    | test | fc.string: generated secrets and their JSON and URL spellings, 100 runs            | one decoding depth fewer                   |
+| [secrets] `redact.ts --run` scrubs both files before the config restore, and a failed scrub deletes them                                                               | S5    | test | fc.constantFrom: each failure point, 20 runs                                       | restore before scrub                       |
+| Two runs in one folder never hold the `.npmrc` swap at once                                                                                                            | S5    | test | fc.integer: 2 to 4 runs at once on `LockTest`, 30 runs                             | the lock is skipped                        |
+| (2026-11-16) The redacted count is recorded as a number: for the output `redacted N`, the run row's `redacted` field is N, in `drive.ts` and `chain.ts`                | S5    | test | fc.nat: the count, 100 runs                                                        | the count read as NaN                      |
+| `Env` gives the values `env.sh` gives, each overridable from outside, and `local.env` sets the model                                                                   | S6    | test | fc.record: generated values for each variable, 100 runs                            | `local.env` wins over an outside value     |
+| `runplan.ts` runs the plan writer through `Redact`'s run with the model and effort from `Env`                                                                          | S7    | test | scenario: one brief on the test layer                                              | the effort is dropped                      |
+| Every old law of `skillscheck.test.ts` holds on `skillscheck.ts`                                                                                                       | S8    | test | scenario: the old file's own generated trees                                       | a fenced clause counts                     |
+| `exam.ts` prints `path<TAB>glob` for each exam path and exits 1 on any hit, 0 on none                                                                                  | S9    | test | fc.array: generated paths against the real list, 100 runs                          | exit 0 on a hit                            |
+| `exam.ts` agrees with `commits.ts`'s matcher on every generated path                                                                                                   | S9    | test | fc.array: generated paths and globs, 200 runs                                      | `**/` read as `*/`                         |
+| Every old law of `plancheck.test.ts` and `plancheck.draft.test.ts` holds on `plancheck.ts`, digest lines byte for byte                                                 | S10   | test | scenario: the old files' own plans                                                 | the digest over CRLF-normalized text       |
+| Every old law of the five `leakgrep*.test.ts` files holds, on the `.sh` and the `.ts` until the switch                                                                 | S11   | test | scenario: the old files' own generated inputs                                      | `scan` skips `+++` lines                   |
+| A diagnostic never holds matched text or a private word, on every output path                                                                                          | S11   | test | fc.string: generated private words, 100 runs                                       | the hit line quotes the word               |
+| Every old law of `stepcommit.test.ts` holds, on the `.sh` and the `.ts` until the switch                                                                               | S12   | test | scenario: the old file's own cases                                                 | a staged folder passes                     |
+| `plan` is a known step: `--commit-only plan` commits the named paths, and a signed `plan` commit refuses with its own line and exit 2, leaving the index as it was     | S12   | test | fc.constantFrom: each step name, known and unknown, 30 runs                        | `plan` refused as unknown                  |
+| A refused commit leaves the index as it was                                                                                                                            | S12   | test | fc.constantFrom: each refusal, 30 runs                                             | `unstage` skipped on a format refusal      |
+| (2026-11-16) `--publisher <name>` runs the named publisher with the arguments it takes, and an unknown name is refused with a typed error before anything is committed | S12   | test | fc.constantFrom: each publisher name, known and unknown, 30 runs                   | an unknown name run as a command           |
+| Every old law of `loosening.test.ts` holds, exit codes 0, 1 and 2 included                                                                                             | S13   | test | scenario: the old file's own cases                                                 | a removed `expect` passes                  |
+| A test file `oxc-parser` cannot parse, at either ref, fails closed with exit 2                                                                                         | S13   | test | fc.string: generated broken TypeScript, 50 runs                                    | a parse error read as no change            |
+| Every old law of `box.test.ts` holds on `BoxTest` layers, and its process laws on the real layer                                                                       | S14   | test | scenario: the old file's own cases                                                 | the slot limit 8 becomes 9                 |
+| `box.ts new` prints the `phase <name> <ms>` lines drive reads, in order                                                                                                | S14   | test | scenario: one start on `TestClock`                                                 | a phase dropped                            |
+| The Stryker config `run.ts` writes equals the one `run.sh` emitted, and `caps.test.ts` reads it as a value                                                             | S15   | test | fc.record: generated `RELATED`, `SINCE`, `FINAL`, `IN_PLACE`, `BASELINE`, 100 runs | `concurrency` 2                            |
+| A run past 300 s exits 124 and leaves no `vitest.mutation.config.ts`                                                                                                   | S15   | test | scenario: `TestClock` past the cap                                                 | the config file kept                       |
+| Every old law of `mutbox.test.ts` that reads the entry holds on the new entry                                                                                          | S16   | test | scenario: the old file's own cases                                                 | exit 71 for a failed install               |
+| The entry imports nothing but `node:` built-ins, each on a marked `edge:` line                                                                                         | S16   | lint | lint                                                                               | an `effect` import in the entry            |
+| A commit under test from before S15 still runs its arms through `run.sh`                                                                                               | S16   | test | scenario: a base commit that has `run.sh` and no `run.ts`                          | the fallback dropped                       |
+| No tracked `.sh` or `.py` file is left but `apt.sh` (and `typecheck.sh` until its port)                                                                                | S14   | lint | lint                                                                               | `env.sh` left behind                       |
 
 **Amended 2026-11-16, the lead's ruling: S5's count law.** Today `drive.ts:1425` and
 `chain.ts:1395` record `Number(out.trim())` of redact's output `redacted N`, which is NaN, so every
@@ -465,144 +475,144 @@ Mac. The real-layer sets run in a box on real git, which any Linux box has.
 
 ## Files
 
-| File | Owner | Slice | Product lines expected |
-|---|---|---|---|
-| `oxlint-plugins/tracked-scripts.ts` | tests | S1 | 70 |
-| `oxlint-plugins/tracked-scripts.test.ts` | tests | S1 | tests |
-| `package.json` | tests | S1, S8 | 2 |
-| `.github/ci/apt.sh` | tests | S1 | 1 |
-| `.agents/skills/lead/scripts/git/Git.ts` | build | S2 | 60 |
-| `.agents/skills/lead/scripts/git/GitProcess.ts` | build | S2 | 120 |
-| `.agents/skills/lead/scripts/git/GitTest.ts` | tests | S2 | tests |
-| `.agents/skills/lead/scripts/git/git.integration.test.ts` | tests | S2 | tests |
-| `.agents/skills/lead/scripts/governance.ts` | build | S2 | 80 |
-| `.agents/skills/lead/scripts/governance.test.ts` | tests | S2 | tests |
-| `.agents/skills/lead/scripts/governance.sh` | build | S2 | -60 |
-| `.agents/skills/lead/scripts/flow/landing.ts` | build | S2, S11, S12 | 6 |
-| `.agents/skills/lead/scripts/fieldrow.ts` | build | S3 | 30 |
-| `.agents/skills/lead/scripts/agents.ts` | build | S3, S5 | 50 |
-| `.agents/skills/lead/scripts/fieldrow.test.ts` | tests | S3 | tests |
-| `.agents/skills/lead/scripts/fieldrow.py` | build | S3 | -40 |
-| `.agents/skills/lead/scripts/box/RunsFs.ts` | build | S4 | 50 |
-| `.agents/skills/lead/scripts/box/RunsProcess.ts` | build | S4 | -34 |
-| `.agents/skills/lead/scripts/box/BoxTestGit.ts` | tests | S4 | tests |
-| `.agents/skills/lead/scripts/keepruns.test.ts` | tests | S4 | tests |
-| `.agents/skills/lead/scripts/keepruns.sh` | build | S4 | -33 |
-| `.agents/skills/lead/scripts/gc.ts` | build | S4, S6 | 20 |
-| `.agents/skills/lead/scripts/box.ts` | build | S4, S6, S14 | 200 |
-| `.agents/skills/lead/scripts/sys/Lock.ts` | build | S5 | 25 |
-| `.agents/skills/lead/scripts/sys/LockFs.ts` | build | S5 | 50 |
-| `.agents/skills/lead/scripts/sys/LockTest.ts` | tests | S5 | tests |
-| `.agents/skills/lead/scripts/redact.ts` | build | S5 | 60 |
-| `.agents/skills/lead/scripts/redact/Redact.ts` | build | S5 | 130 |
-| `.agents/skills/lead/scripts/redact/RedactTest.ts` | tests | S5 | tests |
-| `.agents/skills/lead/scripts/redact.test.ts` | tests | S5 | tests |
-| `.agents/skills/lead/scripts/redact.sh` | build | S5 | -124 |
-| `.agents/skills/lead/scripts/chain.ts` | build | S5, S13 | 12 |
-| `.agents/skills/lead/scripts/chain.test.ts` | tests | S5, S13 | tests |
-| `.agents/skills/lead/scripts/drive.ts` | build | S5, S6, S9, S10, S12, S14 | 60 |
-| `.agents/skills/lead/scripts/drive.test.ts` | tests | S6, S14 | tests |
-| `.agents/skills/lead/scripts/Env.ts` | build | S6 | 70 |
-| `.agents/skills/lead/scripts/Env.test.ts` | tests | S6 | tests |
-| `.agents/skills/lead/scripts/land.ts` | build | S6, S10, S11, S12 | 20 |
-| `.agents/skills/lead/scripts/land.test.ts` | tests | S10 | tests |
-| `.agents/skills/lead/scripts/gcloop.ts` | build | S6, S14 | 15 |
-| `.agents/skills/lead/scripts/gcloop.test.ts` | tests | S14 | tests |
-| `.agents/skills/lead/scripts/flow/run.ts` | build | S6 | 10 |
-| `.agents/skills/lead/scripts/runplan.ts` | build | S7 | 30 |
-| `.agents/skills/lead/scripts/runplan.test.ts` | tests | S7 | tests |
-| `.agents/skills/lead/scripts/runplan.sh` | build | S7 | -11 |
-| `.agents/skills/lead/scripts/skillscheck.ts` | tests | S8 | 200 |
-| `.agents/skills/lead/scripts/skillscheck.sh` | tests | S8 | -219 |
-| `.agents/skills/lead/scripts/skillscheck.test.ts` | tests | S8 | tests |
-| `.github/workflows/check.yaml` | tests | S8 | 1 |
-| `.github/ci/workflow-lint/classify.ts` | tests | S8 | 2 |
-| `.github/ci/workflow-lint/wiring.test-support.ts` | tests | S8 | tests |
-| `oxlint-plugins/script-reads.mjs` | tests | S8, S14 | 2 |
-| `oxlint-plugins/script-reads.test.ts` | tests | S8 | tests |
-| `exam-paths.json` | tests | S8, S11, S13 | 6 |
-| `.agents/skills/step-commit/scripts/exam.ts` | build | S9 | 30 |
-| `.agents/skills/step-commit/scripts/exam.test.ts` | tests | S9 | tests |
-| `.agents/skills/step-commit/scripts/exam.py` | build | S9 | -17 |
-| `next/apps/fabrika/src/exam/commits.ts` | tests | S9 | 0, read and imported, not changed |
-| `next/apps/fabrika/src/exam/commits.test.ts` | tests | S11 | 0, its exam-list fixture is text and stays |
-| `.agents/skills/lead/scripts/ci/typecheck.ts` | build | S9 | 8 |
-| `.agents/skills/plan/scripts/plancheck.ts` | build | S10 | 300 |
-| `.agents/skills/plan/scripts/plancheck.sh` | build | S10 | -312 |
-| `.agents/skills/plan/scripts/plancheck.test.ts` | tests | S10 | tests |
-| `.agents/skills/plan/scripts/plancheck.draft.test.ts` | tests | S10 | tests |
-| `.agents/skills/plan/scripts/plancheck.test-support.ts` | tests | S10 | tests |
-| `.agents/skills/lead/scripts/mutbox.ts` | build | S10, S16 | 15 |
-| `.agents/skills/lead/scripts/mutbox.test.ts` | tests | S10, S16 | tests |
-| `.agents/skills/lead/scripts/leakgrep.ts` | tests | S11 | 230 |
-| `.agents/skills/lead/scripts/leakgrep.sh` | tests | S11 | -219 |
-| `.agents/skills/lead/scripts/leakgrep.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/leakgrep.commits.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/leakgrep.lines.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/leakgrep.patches.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/leakgrep.respaced.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/pr/PushesProcess.ts` | build | S11 | 20 |
-| `.agents/skills/lead/scripts/pr/Arm.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/pr/Merge.test.ts` | tests | S11 | tests |
-| `.agents/skills/lead/scripts/botpush.mjs` | build | S11 | 4 |
-| `.agents/skills/lead/scripts/botpush.test.ts` | tests | S11 | tests |
-| `.agents/skills/step-commit/scripts/stepcommit.ts` | build | S12 | 230 |
-| `.agents/skills/step-commit/scripts/stepcommit.sh` | build | S12 | -177 |
-| `.agents/skills/step-commit/scripts/stepcommit.test.ts` | tests | S12 | tests |
-| `.agents/skills/lead/scripts/flow/host.ts` | build | S12, S14 | 10 |
-| `.agents/skills/lead/scripts/publish.ts` | build | S12 | 2 |
-| `.agents/skills/lead/scripts/loosening.ts` | tests | S13 | 400 |
-| `.agents/skills/lead/scripts/loosening.sh` | tests | S13 | -420 |
-| `.agents/skills/lead/scripts/loosening.test.ts` | tests | S13 | tests |
-| `.agents/skills/lead/scripts/box/BoxNew.ts` | build | S14 | 180 |
-| `.agents/skills/lead/scripts/box/BoxRun.ts` | build | S14 | 110 |
-| `.agents/skills/lead/scripts/box/BoxFetch.ts` | build | S14 | 170 |
-| `.agents/skills/lead/scripts/box/Signer.ts` | build | S14 | 25 |
-| `.agents/skills/lead/scripts/box/SignerSsh.ts` | build | S14 | 60 |
-| `.agents/skills/lead/scripts/box/SignerTest.ts` | tests | S14 | tests |
-| `.agents/skills/lead/scripts/box.test.ts` | tests | S14 | tests |
-| `.agents/skills/lead/scripts/boxrm.test-support.ts` | tests | S14 | tests |
-| `.agents/skills/lead/scripts/box.sh` | build | S3, S5, S9, S10, S14 | -412 |
-| `.agents/skills/lead/scripts/env.sh` | build | S14 | -22 |
-| `.agents/skills/mutation/scripts/run.ts` | build | S15 | 110 |
-| `.agents/skills/mutation/scripts/run.sh` | build | S15 | -87 |
-| `.agents/skills/mutation/scripts/run.test.ts` | tests | S15 | tests |
-| `scripts/caps.test.ts` | tests | S15 | tests |
-| `.github/workflows/mutation.yaml` | tests | S15 | 1 |
-| `.agents/skills/lead/scripts/mutbox-entry.ts` | build | S16 | 90 |
-| `.agents/skills/lead/scripts/mutbox-entry.sh` | build | S16 | -81 |
-| `.agents/skills/lead/scripts/mutbox.Dockerfile` | build | S16 | 2 |
-| `.agents/raw.d.ts` | build | S16 | -5 |
-| `.agents/skills/lead/SKILL.md` | lead | S2 to S14 | docs |
-| `.agents/skills/step-commit/SKILL.md` | lead | S9, S12, S14 | docs |
-| `.agents/skills/plan/SKILL.md` | lead | S10, S11 | docs |
-| `.agents/skills/adr/SKILL.md` | lead | S2 | docs |
-| `.agents/skills/review/SKILL.md` | lead | S2, S13 | docs |
-| `.agents/skills/build/SKILL.md` | lead | S11, S13 | docs |
-| `.agents/skills/tests/SKILL.md` | lead | S11, S13 | docs |
-| `.agents/skills/pr/SKILL.md` | lead | S11, S13 | docs |
-| `.agents/skills/guidelines/SKILL.md` | lead | S11 | docs |
-| `.agents/skills/mutation/SKILL.md` | lead | S15 | docs |
-| `.agents/skills/README.md` | lead | S8 | docs |
-| `AGENTS.md` | lead | S8, S13 | docs |
-| `docs/plan/README.md` | lead | S8, S13, each integrator | docs |
-| `docs/how-to/sign-a-step-commit.md` | lead | S12 | docs |
-| `docs/plan/ticket-900-docs-lint.md` | lead | S9 | docs |
-| `direction/how-we-get-work-done.md` | lead | S11, S13 | docs |
-| `direction/skills-hold-only-judgment.md` | lead | S11 | docs |
-| `direction/a-unit-of-work-is-a-commit.md` | lead | S13, S14 | docs |
-| `direction/lane-queue-or-scheduled-job.md` | lead | S5, S13, S14 | docs |
-| `direction/next-is-a-pipeline-pre-run.md` | lead | S13 | docs |
-| `direction/agents-run-on-codex.md` | lead | S6 | docs |
-| `.agents/skills/lead/scripts/redact/RedactFs.ts` | build | S5 | 60 |
-| `.agents/skills/lead/scripts/box.sh` | build | S5 | 2 |
-| `.agents/skills/lead/scripts/runplan.sh` | build | S5 | 1 |
-| `.agents/skills/step-commit/scripts/exam.integration.test.ts` | tests | S9 | tests |
+| File                                                          | Owner | Slice                     | Product lines expected                     |
+| ------------------------------------------------------------- | ----- | ------------------------- | ------------------------------------------ |
+| `oxlint-plugins/tracked-scripts.ts`                           | tests | S1                        | 70                                         |
+| `oxlint-plugins/tracked-scripts.test.ts`                      | tests | S1                        | tests                                      |
+| `package.json`                                                | tests | S1, S8                    | 2                                          |
+| `.github/ci/apt.sh`                                           | tests | S1                        | 1                                          |
+| `.agents/skills/lead/scripts/git/Git.ts`                      | build | S2                        | 60                                         |
+| `.agents/skills/lead/scripts/git/GitProcess.ts`               | build | S2                        | 120                                        |
+| `.agents/skills/lead/scripts/git/GitTest.ts`                  | tests | S2                        | tests                                      |
+| `.agents/skills/lead/scripts/git/git.integration.test.ts`     | tests | S2                        | tests                                      |
+| `.agents/skills/lead/scripts/governance.ts`                   | build | S2                        | 80                                         |
+| `.agents/skills/lead/scripts/governance.test.ts`              | tests | S2                        | tests                                      |
+| `.agents/skills/lead/scripts/governance.sh`                   | build | S2                        | -60                                        |
+| `.agents/skills/lead/scripts/flow/landing.ts`                 | build | S2, S11, S12              | 6                                          |
+| `.agents/skills/lead/scripts/fieldrow.ts`                     | build | S3                        | 30                                         |
+| `.agents/skills/lead/scripts/agents.ts`                       | build | S3, S5                    | 50                                         |
+| `.agents/skills/lead/scripts/fieldrow.test.ts`                | tests | S3                        | tests                                      |
+| `.agents/skills/lead/scripts/fieldrow.py`                     | build | S3                        | -40                                        |
+| `.agents/skills/lead/scripts/box/RunsFs.ts`                   | build | S4                        | 50                                         |
+| `.agents/skills/lead/scripts/box/RunsProcess.ts`              | build | S4                        | -34                                        |
+| `.agents/skills/lead/scripts/box/BoxTestGit.ts`               | tests | S4                        | tests                                      |
+| `.agents/skills/lead/scripts/keepruns.test.ts`                | tests | S4                        | tests                                      |
+| `.agents/skills/lead/scripts/keepruns.sh`                     | build | S4                        | -33                                        |
+| `.agents/skills/lead/scripts/gc.ts`                           | build | S4, S6                    | 20                                         |
+| `.agents/skills/lead/scripts/box.ts`                          | build | S4, S6, S14               | 200                                        |
+| `.agents/skills/lead/scripts/sys/Lock.ts`                     | build | S5                        | 25                                         |
+| `.agents/skills/lead/scripts/sys/LockFs.ts`                   | build | S5                        | 50                                         |
+| `.agents/skills/lead/scripts/sys/LockTest.ts`                 | tests | S5                        | tests                                      |
+| `.agents/skills/lead/scripts/redact.ts`                       | build | S5                        | 60                                         |
+| `.agents/skills/lead/scripts/redact/Redact.ts`                | build | S5                        | 130                                        |
+| `.agents/skills/lead/scripts/redact/RedactTest.ts`            | tests | S5                        | tests                                      |
+| `.agents/skills/lead/scripts/redact.test.ts`                  | tests | S5                        | tests                                      |
+| `.agents/skills/lead/scripts/redact.sh`                       | build | S5                        | -124                                       |
+| `.agents/skills/lead/scripts/chain.ts`                        | build | S5, S13                   | 12                                         |
+| `.agents/skills/lead/scripts/chain.test.ts`                   | tests | S5, S13                   | tests                                      |
+| `.agents/skills/lead/scripts/drive.ts`                        | build | S5, S6, S9, S10, S12, S14 | 60                                         |
+| `.agents/skills/lead/scripts/drive.test.ts`                   | tests | S6, S14                   | tests                                      |
+| `.agents/skills/lead/scripts/Env.ts`                          | build | S6                        | 70                                         |
+| `.agents/skills/lead/scripts/Env.test.ts`                     | tests | S6                        | tests                                      |
+| `.agents/skills/lead/scripts/land.ts`                         | build | S6, S10, S11, S12         | 20                                         |
+| `.agents/skills/lead/scripts/land.test.ts`                    | tests | S10                       | tests                                      |
+| `.agents/skills/lead/scripts/gcloop.ts`                       | build | S6, S14                   | 15                                         |
+| `.agents/skills/lead/scripts/gcloop.test.ts`                  | tests | S14                       | tests                                      |
+| `.agents/skills/lead/scripts/flow/run.ts`                     | build | S6                        | 10                                         |
+| `.agents/skills/lead/scripts/runplan.ts`                      | build | S7                        | 30                                         |
+| `.agents/skills/lead/scripts/runplan.test.ts`                 | tests | S7                        | tests                                      |
+| `.agents/skills/lead/scripts/runplan.sh`                      | build | S7                        | -11                                        |
+| `.agents/skills/lead/scripts/skillscheck.ts`                  | tests | S8                        | 200                                        |
+| `.agents/skills/lead/scripts/skillscheck.sh`                  | tests | S8                        | -219                                       |
+| `.agents/skills/lead/scripts/skillscheck.test.ts`             | tests | S8                        | tests                                      |
+| `.github/workflows/check.yaml`                                | tests | S8                        | 1                                          |
+| `.github/ci/workflow-lint/classify.ts`                        | tests | S8                        | 2                                          |
+| `.github/ci/workflow-lint/wiring.test-support.ts`             | tests | S8                        | tests                                      |
+| `oxlint-plugins/script-reads.mjs`                             | tests | S8, S14                   | 2                                          |
+| `oxlint-plugins/script-reads.test.ts`                         | tests | S8                        | tests                                      |
+| `exam-paths.json`                                             | tests | S8, S11, S13              | 6                                          |
+| `.agents/skills/step-commit/scripts/exam.ts`                  | build | S9                        | 30                                         |
+| `.agents/skills/step-commit/scripts/exam.test.ts`             | tests | S9                        | tests                                      |
+| `.agents/skills/step-commit/scripts/exam.py`                  | build | S9                        | -17                                        |
+| `next/apps/fabrika/src/exam/commits.ts`                       | tests | S9                        | 0, read and imported, not changed          |
+| `next/apps/fabrika/src/exam/commits.test.ts`                  | tests | S11                       | 0, its exam-list fixture is text and stays |
+| `.agents/skills/lead/scripts/ci/typecheck.ts`                 | build | S9                        | 8                                          |
+| `.agents/skills/plan/scripts/plancheck.ts`                    | build | S10                       | 300                                        |
+| `.agents/skills/plan/scripts/plancheck.sh`                    | build | S10                       | -312                                       |
+| `.agents/skills/plan/scripts/plancheck.test.ts`               | tests | S10                       | tests                                      |
+| `.agents/skills/plan/scripts/plancheck.draft.test.ts`         | tests | S10                       | tests                                      |
+| `.agents/skills/plan/scripts/plancheck.test-support.ts`       | tests | S10                       | tests                                      |
+| `.agents/skills/lead/scripts/mutbox.ts`                       | build | S10, S16                  | 15                                         |
+| `.agents/skills/lead/scripts/mutbox.test.ts`                  | tests | S10, S16                  | tests                                      |
+| `.agents/skills/lead/scripts/leakgrep.ts`                     | tests | S11                       | 230                                        |
+| `.agents/skills/lead/scripts/leakgrep.sh`                     | tests | S11                       | -219                                       |
+| `.agents/skills/lead/scripts/leakgrep.test.ts`                | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/leakgrep.commits.test.ts`        | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/leakgrep.lines.test.ts`          | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/leakgrep.patches.test.ts`        | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/leakgrep.respaced.test.ts`       | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/pr/PushesProcess.ts`             | build | S11                       | 20                                         |
+| `.agents/skills/lead/scripts/pr/Arm.test.ts`                  | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/pr/Merge.test.ts`                | tests | S11                       | tests                                      |
+| `.agents/skills/lead/scripts/botpush.mjs`                     | build | S11                       | 4                                          |
+| `.agents/skills/lead/scripts/botpush.test.ts`                 | tests | S11                       | tests                                      |
+| `.agents/skills/step-commit/scripts/stepcommit.ts`            | build | S12                       | 230                                        |
+| `.agents/skills/step-commit/scripts/stepcommit.sh`            | build | S12                       | -177                                       |
+| `.agents/skills/step-commit/scripts/stepcommit.test.ts`       | tests | S12                       | tests                                      |
+| `.agents/skills/lead/scripts/flow/host.ts`                    | build | S12, S14                  | 10                                         |
+| `.agents/skills/lead/scripts/publish.ts`                      | build | S12                       | 2                                          |
+| `.agents/skills/lead/scripts/loosening.ts`                    | tests | S13                       | 400                                        |
+| `.agents/skills/lead/scripts/loosening.sh`                    | tests | S13                       | -420                                       |
+| `.agents/skills/lead/scripts/loosening.test.ts`               | tests | S13                       | tests                                      |
+| `.agents/skills/lead/scripts/box/BoxNew.ts`                   | build | S14                       | 180                                        |
+| `.agents/skills/lead/scripts/box/BoxRun.ts`                   | build | S14                       | 110                                        |
+| `.agents/skills/lead/scripts/box/BoxFetch.ts`                 | build | S14                       | 170                                        |
+| `.agents/skills/lead/scripts/box/Signer.ts`                   | build | S14                       | 25                                         |
+| `.agents/skills/lead/scripts/box/SignerSsh.ts`                | build | S14                       | 60                                         |
+| `.agents/skills/lead/scripts/box/SignerTest.ts`               | tests | S14                       | tests                                      |
+| `.agents/skills/lead/scripts/box.test.ts`                     | tests | S14                       | tests                                      |
+| `.agents/skills/lead/scripts/boxrm.test-support.ts`           | tests | S14                       | tests                                      |
+| `.agents/skills/lead/scripts/box.sh`                          | build | S3, S5, S9, S10, S14      | -412                                       |
+| `.agents/skills/lead/scripts/env.sh`                          | build | S14                       | -22                                        |
+| `.agents/skills/mutation/scripts/run.ts`                      | build | S15                       | 110                                        |
+| `.agents/skills/mutation/scripts/run.sh`                      | build | S15                       | -87                                        |
+| `.agents/skills/mutation/scripts/run.test.ts`                 | tests | S15                       | tests                                      |
+| `scripts/caps.test.ts`                                        | tests | S15                       | tests                                      |
+| `.github/workflows/mutation.yaml`                             | tests | S15                       | 1                                          |
+| `.agents/skills/lead/scripts/mutbox-entry.ts`                 | build | S16                       | 90                                         |
+| `.agents/skills/lead/scripts/mutbox-entry.sh`                 | build | S16                       | -81                                        |
+| `.agents/skills/lead/scripts/mutbox.Dockerfile`               | build | S16                       | 2                                          |
+| `.agents/raw.d.ts`                                            | build | S16                       | -5                                         |
+| `.agents/skills/lead/SKILL.md`                                | lead  | S2 to S14                 | docs                                       |
+| `.agents/skills/step-commit/SKILL.md`                         | lead  | S9, S12, S14              | docs                                       |
+| `.agents/skills/plan/SKILL.md`                                | lead  | S10, S11                  | docs                                       |
+| `.agents/skills/adr/SKILL.md`                                 | lead  | S2                        | docs                                       |
+| `.agents/skills/review/SKILL.md`                              | lead  | S2, S13                   | docs                                       |
+| `.agents/skills/build/SKILL.md`                               | lead  | S11, S13                  | docs                                       |
+| `.agents/skills/tests/SKILL.md`                               | lead  | S11, S13                  | docs                                       |
+| `.agents/skills/pr/SKILL.md`                                  | lead  | S11, S13                  | docs                                       |
+| `.agents/skills/guidelines/SKILL.md`                          | lead  | S11                       | docs                                       |
+| `.agents/skills/mutation/SKILL.md`                            | lead  | S15                       | docs                                       |
+| `.agents/skills/README.md`                                    | lead  | S8                        | docs                                       |
+| `AGENTS.md`                                                   | lead  | S8, S13                   | docs                                       |
+| `docs/plan/README.md`                                         | lead  | S8, S13, each integrator  | docs                                       |
+| `docs/how-to/sign-a-step-commit.md`                           | lead  | S12                       | docs                                       |
+| `docs/plan/ticket-900-docs-lint.md`                           | lead  | S9                        | docs                                       |
+| `direction/how-we-get-work-done.md`                           | lead  | S11, S13                  | docs                                       |
+| `direction/skills-hold-only-judgment.md`                      | lead  | S11                       | docs                                       |
+| `direction/a-unit-of-work-is-a-commit.md`                     | lead  | S13, S14                  | docs                                       |
+| `direction/lane-queue-or-scheduled-job.md`                    | lead  | S5, S13, S14              | docs                                       |
+| `direction/next-is-a-pipeline-pre-run.md`                     | lead  | S13                       | docs                                       |
+| `direction/agents-run-on-codex.md`                            | lead  | S6                        | docs                                       |
+| `.agents/skills/lead/scripts/redact/RedactFs.ts`              | build | S5                        | 60                                         |
+| `.agents/skills/lead/scripts/box.sh`                          | build | S5                        | 2                                          |
+| `.agents/skills/lead/scripts/runplan.sh`                      | build | S5                        | 1                                          |
+| `.agents/skills/step-commit/scripts/exam.integration.test.ts` | tests | S9                        | tests                                      |
 
 **Amended 2026-11-16, the lead's rulings, the four rows above:**
 
 - S5's `redact/RedactFs.ts` is the `Redact` service's real layer.
- keeps the contract
+  keeps the contract
   file `redact/Redact.ts` free of layers, so the layer is its own file.
 - S5's `box.sh` and `runplan.sh` lines pass `--` before the wrapped command when they call `node
   redact.ts --run`, since `effect/cli` refuses flag-like words (the wrapped command's `-n`, `-m`,

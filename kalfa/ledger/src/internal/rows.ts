@@ -4,6 +4,7 @@
  * and the Ledger object's parked waits and follows both read their rows here, and the object's run each transaction of their own here.
  */
 import { Effect, Redacted, Result, Schema } from "effect";
+
 import { BadRow, type Failure, StorageFailed } from "../Errors.ts";
 import type { Database, Value } from "../SqliteLedger.ts";
 import * as Provider from "./provider.ts";
@@ -53,7 +54,9 @@ export const atomically = <A>(database: Database, body: () => A): Effect.Effect<
   Effect.suspend(() => {
     const ran = Result.try(() => database.transaction(body));
 
-    return Result.isSuccess(ran) ? Effect.succeed(ran.success) : Effect.fail(failureOf(ran.failure));
+    return Result.isSuccess(ran)
+      ? Effect.succeed(ran.success)
+      : Effect.fail(failureOf(ran.failure));
   });
 
 /** What a transaction that threw answers: the failure a body threw as a `Provider.Failed`, or `StorageFailed` for what the database threw itself. */

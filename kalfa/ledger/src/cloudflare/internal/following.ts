@@ -7,6 +7,7 @@
  * half drops what it already gave.
  */
 import { Cause, Context, Effect, Option, Redacted, Result, Schema, Stream } from "effect";
+
 import { Revision } from "../../Entry.ts";
 import { BadRow, type Failure, StorageFailed } from "../../Errors.ts";
 import * as Checks from "../../internal/checks.ts";
@@ -74,7 +75,12 @@ export class Follows extends Context.Service<
   Follows,
   {
     /** Saves the row, then delivers what is already past `after`. An `after` past the types dies with the Ledger's text; a stream name no append would take saves nothing. */
-    readonly follow: (reader: string, ref: number, stream: string, after: Revision) => Effect.Effect<void, Failure>;
+    readonly follow: (
+      reader: string,
+      ref: number,
+      stream: string,
+      after: Revision,
+    ) => Effect.Effect<void, Failure>;
     /** Takes the row of this `ref` out; a `ref` with no row changes nothing. */
     readonly stop: (reader: string, ref: number) => Effect.Effect<void, Failure>;
   }
@@ -166,7 +172,9 @@ export const make = (
         yield* Effect.annotateCurrentSpan(Spans.Attribute.batchCount, count);
 
         if (last > after) {
-          yield* Rows.atomically(database, () => Rows.rowsOf(database, ADVANCE, [last, reader, ref]));
+          yield* Rows.atomically(database, () =>
+            Rows.rowsOf(database, ADVANCE, [last, reader, ref]),
+          );
         }
 
         return yield* pushed;
@@ -176,7 +184,12 @@ export const make = (
         Effect.catchCause(() => Effect.void),
       );
 
-    const follow = (reader: string, ref: number, stream: string, after: Revision): Effect.Effect<void, Failure> =>
+    const follow = (
+      reader: string,
+      ref: number,
+      stream: string,
+      after: Revision,
+    ): Effect.Effect<void, Failure> =>
       Effect.gen(function* () {
         const wrongAfter = Checks.badAfter(after);
 
@@ -190,18 +203,22 @@ export const make = (
         }
 
         followed = true;
-        yield* Rows.atomically(database, () => Rows.rowsOf(database, FOLLOW, [reader, ref, stream, after]));
+        yield* Rows.atomically(database, () =>
+          Rows.rowsOf(database, FOLLOW, [reader, ref, stream, after]),
+        );
         yield* deliver(reader, ref);
       });
 
     /** Every row due, read in one transaction, each read on its own: a row that does not read back stops no other row's delivery. */
-    const due = Rows.atomically(database, (): ReadonlyArray<Result.Result<typeof DueRow.Type, BadRow>> =>
-      Rows.rowsOf(database, DUE, []).map((row) =>
-        Result.mapError(
-          Result.try(() => readDue(row)),
-          (cause) => new BadRow({ cause: Redacted.make(cause) }),
+    const due = Rows.atomically(
+      database,
+      (): ReadonlyArray<Result.Result<typeof DueRow.Type, BadRow>> =>
+        Rows.rowsOf(database, DUE, []).map((row) =>
+          Result.mapError(
+            Result.try(() => readDue(row)),
+            (cause) => new BadRow({ cause: Redacted.make(cause) }),
+          ),
         ),
-      ),
     );
 
     /** A failure of the rows due, or a row that did not read back, marked on its own `ledger.push` span with no reader and dropped there. */
@@ -236,7 +253,8 @@ export const make = (
 
     const wrap = (inner: Ledger["Service"]): Ledger["Service"] => ({
       ...inner,
-      append: (stream, id, entry, options) => Effect.tap(inner.append(stream, id, entry, options), () => delivered),
+      append: (stream, id, entry, options) =>
+        Effect.tap(inner.append(stream, id, entry, options), () => delivered),
       transaction: (step) => Effect.tap(inner.transaction(step), () => delivered),
     });
 

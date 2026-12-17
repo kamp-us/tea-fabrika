@@ -8,6 +8,7 @@ import { RemoteLedger, Revision } from "@kalfa/ledger";
 import { Reader, stub } from "@kalfa/ledger/cloudflare";
 import { Effect, Layer, Stream } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+
 import { gitData, workerdCommit } from "./commit-answers.test-support.ts";
 import {
   APP_ID,
@@ -35,7 +36,12 @@ const commits = gitData({
 
 const pulls = pullAnswers(WORKER_PULL);
 const github = GitHubTest.httpClient([
-  ...answers({ appId: APP_ID, repository: REPOSITORY, installationToken: INSTALLATION_TOKEN, host: "good" }),
+  ...answers({
+    appId: APP_ID,
+    repository: REPOSITORY,
+    installationToken: INSTALLATION_TOKEN,
+    host: "good",
+  }),
   ...issueAnswers(2411, "https://github.com/kamp-us/tea-fabrika/issues/2411#issuecomment-77").map(
     (answer): GitHubTest.Answer =>
       answer.route === COMMENT_ROUTE
@@ -62,7 +68,8 @@ const github = GitHubTest.httpClient([
   { route: UPDATE_VARIABLE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
 ]);
 
-const json = (value: unknown) => HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
+const json = (value: unknown) =>
+  HttpServerResponse.text(JSON.stringify(value), { contentType: "application/json" });
 
 // oxlint-disable-next-line import/no-default-export -- edge: Alchemy runs this Worker from main: import.meta.url, and workerd loads a Worker by its default export (0058)
 export default Fabrikalfa.make(
@@ -77,7 +84,9 @@ export default Fabrikalfa.make(
   },
   Effect.gen(function* () {
     const app = yield* program(github.layer);
-    const ledger = stub(yield* records, "fabrikalfa").pipe(Layer.provide(Reader.layer("fabrikalfa-laws")));
+    const ledger = stub(yield* records, "fabrikalfa").pipe(
+      Layer.provide(Reader.layer("fabrikalfa-laws")),
+    );
 
     return {
       fetch: Effect.gen(function* () {

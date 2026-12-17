@@ -31,7 +31,8 @@ export const landingOf = (f: Pick<ShipFacts, "ticket">): Landing =>
 const notMet = (r: Refusal) => r.why === "not_met";
 
 /** A criterion with no row on its current words at this head: a review is owed. */
-const unjudged = (r: Refusal) => r.why === "no_verdict" || r.why === "other_head" || r.why === "old_version";
+const unjudged = (r: Refusal) =>
+  r.why === "no_verdict" || r.why === "other_head" || r.why === "old_version";
 
 /**
  * A pull request found already merged: which kind of landing it was. A merge

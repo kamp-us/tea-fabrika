@@ -4,7 +4,8 @@
 // today pass the group without its window to the check and fail `unknown` at that key. Written before the fix.
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { ConfigProvider, Effect, Exit, Match } from "effect";
+import { ConfigProvider, Effect, Exit, Match, Layer } from "effect";
+
 import { SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -101,7 +102,9 @@ it.effect.prop(
             });
 
             const editing = SettingGroup.edit(group, texts[file], file);
-            const wanted = yield* Effect.exit(call === "set" ? editing.set(setting, next) : editing.remove(setting));
+            const wanted = yield* Effect.exit(
+              call === "set" ? editing.set(setting, next) : editing.remove(setting),
+            );
 
             // `edit` is the oracle: it takes the file, so a disk call on the same file takes it too.
             expect(Exit.isSuccess(wanted), `${call} ${file}: edit takes the file`).toBe(true);
@@ -113,18 +116,27 @@ it.effect.prop(
                 ? SettingGroup.set(group, setting, next, file, options)
                 : SettingGroup.remove(group, setting, file, options)
               ).pipe(
-                Effect.provide(disk.layer),
-                Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME } }))),
+                Effect.provide(
+                  disk.layer.pipe(
+                    Layer.provideMerge(
+                      ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME } })),
+                    ),
+                  ),
+                ),
               ),
             );
 
-            expect(Exit.isSuccess(exit), `${call} ${file} with repo ${repo}: the disk call takes the file`).toBe(true);
+            expect(
+              Exit.isSuccess(exit),
+              `${call} ${file} with repo ${repo}: the disk call takes the file`,
+            ).toBe(true);
 
             const left = (yield* disk.files)[file === "repo" ? repoAt(repo) : user];
 
-            expect(left, `${call} ${file} with repo ${repo}: the file holds what edit answers`).toBe(
-              Exit.isSuccess(wanted) ? wanted.value : undefined,
-            );
+            expect(
+              left,
+              `${call} ${file} with repo ${repo}: the file holds what edit answers`,
+            ).toBe(Exit.isSuccess(wanted) ? wanted.value : undefined);
             reach.mark(`${call}-${file}-${repo}`);
           }
         }

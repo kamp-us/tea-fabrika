@@ -1,4 +1,5 @@
 import { Brand, Context, Effect, Schema } from "effect";
+
 import { isDesk } from "./files.ts";
 
 // What leaves the window: a link, to the person's own browser, and nothing else.
@@ -24,7 +25,9 @@ type Outside = string & Brand.Brand<"Outside">;
 const Outside = Brand.nominal<Outside>();
 
 /** What becomes of a URL a page asks to open: it opens outside, or it is refused, and why. */
-type Outward = { readonly kind: "open"; readonly url: Outside } | { readonly kind: "refused"; readonly why: string };
+type Outward =
+  | { readonly kind: "open"; readonly url: Outside }
+  | { readonly kind: "refused"; readonly why: string };
 
 const SCHEMES: ReadonlySet<string> = new Set(["http:", "https:"]);
 

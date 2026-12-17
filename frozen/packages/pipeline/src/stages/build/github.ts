@@ -2,6 +2,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv, runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import type { Ledger } from "../../asks/ledger.ts";
 import { type Exited, runChild, runLow } from "../../child.ts";
 import { answerOf, type Gh } from "../../code-host-github.ts";
@@ -44,7 +45,8 @@ const failed = Effect.fail<Failed>({ _tag: "unknown" });
 const GIT_FIRST = ["-c", "core.hooksPath=/dev/null", "-c", "core.pager=cat"];
 
 /** A run that answered 0, as its stdout; anything else, the one failure. */
-const ok = (exited: Exited): Effect.Effect<string, Failed> => (exited.code === 0 ? Effect.succeed(exited.out) : failed);
+const ok = (exited: Exited): Effect.Effect<string, Failed> =>
+  exited.code === 0 ? Effect.succeed(exited.out) : failed;
 
 const PullRequest = Schema.Struct({ html_url: Schema.String, number: Schema.Finite });
 const PullRequests = Schema.Array(PullRequest);
@@ -93,7 +95,14 @@ const services = (config: BuildConfig) =>
      */
     const takeMainIn = (tree: string): Effect.Effect<void, Failed> =>
       Effect.gen(function* () {
-        const holds = yield* git(["-C", tree, "merge-base", "--is-ancestor", "origin/main", "HEAD"]);
+        const holds = yield* git([
+          "-C",
+          tree,
+          "merge-base",
+          "--is-ancestor",
+          "origin/main",
+          "HEAD",
+        ]);
 
         if (holds.code === 0) {
           return;
@@ -148,14 +157,27 @@ const services = (config: BuildConfig) =>
         if (!(yield* exists(tree))) {
           // A copy removed by hand is still on git's list until it is pruned.
           yield* git(["-C", clone, "worktree", "prune"]).pipe(Effect.flatMap(ok));
-          const pushed = yield* git(["-C", clone, "rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]);
+          const pushed = yield* git([
+            "-C",
+            clone,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            `refs/remotes/origin/${branch}`,
+          ]);
           const from = pushed.code === 0 ? `origin/${branch}` : "origin/main";
-          yield* git(["-C", clone, "worktree", "add", "--no-track", "-B", branch, tree, from]).pipe(Effect.flatMap(ok));
+          yield* git(["-C", clone, "worktree", "add", "--no-track", "-B", branch, tree, from]).pipe(
+            Effect.flatMap(ok),
+          );
         }
 
         // The real path: the agent's Check judges paths as they are written.
-        const real = yield* fs.realPath(tree).pipe(Effect.mapError(() => ({ _tag: "unknown" as const })));
-        const base = (yield* git(["-C", real, "rev-parse", "HEAD"]).pipe(Effect.flatMap(ok))).trim();
+        const real = yield* fs
+          .realPath(tree)
+          .pipe(Effect.mapError(() => ({ _tag: "unknown" as const })));
+        const base = (yield* git(["-C", real, "rev-parse", "HEAD"]).pipe(
+          Effect.flatMap(ok),
+        )).trim();
         yield* takeMainIn(real);
         const [program, ...args] = install;
 
@@ -179,20 +201,31 @@ const services = (config: BuildConfig) =>
         const staged = yield* git([...at, "diff", "--cached", "--quiet"]);
 
         if (staged.code === 1) {
-          yield* git([...at, "commit", "--no-verify", "-q", "-m", message]).pipe(Effect.flatMap(ok));
+          yield* git([...at, "commit", "--no-verify", "-q", "-m", message]).pipe(
+            Effect.flatMap(ok),
+          );
         } else if (staged.code !== 0) {
           return yield* failed;
         }
 
         const head = (yield* git([...at, "rev-parse", "HEAD"]).pipe(Effect.flatMap(ok))).trim();
         // Never forced: a branch that moved on GitHub is a failure to read, not one to overwrite.
-        yield* gitLow([...at, "push", "--no-verify", urlOf(repo), `HEAD:refs/heads/${copied.branch}`]).pipe(
-          Effect.flatMap(ok),
-        );
+        yield* gitLow([
+          ...at,
+          "push",
+          "--no-verify",
+          urlOf(repo),
+          `HEAD:refs/heads/${copied.branch}`,
+        ]).pipe(Effect.flatMap(ok));
         return { head, changed: head !== copied.base };
       });
 
-    const open = (ticket: string, number: number, title: string, body: string): Effect.Effect<string, Failed> =>
+    const open = (
+      ticket: string,
+      number: number,
+      title: string,
+      body: string,
+    ): Effect.Effect<string, Failed> =>
       Effect.gen(function* () {
         const repo = yield* repoOf(ticket);
         const branch = branchOf(number);
@@ -236,7 +269,8 @@ const services = (config: BuildConfig) =>
 
     const read = readTicket(gh);
     return Context.make(BuildHost, {
-      ticket: (url, number) => read(url, number).pipe(Effect.flatMap((ticket) => withPlan(config.ledger, ticket))),
+      ticket: (url, number) =>
+        read(url, number).pipe(Effect.flatMap((ticket) => withPlan(config.ledger, ticket))),
     }).pipe(Context.add(BuildWrites, { copy, push, open }));
   });
 

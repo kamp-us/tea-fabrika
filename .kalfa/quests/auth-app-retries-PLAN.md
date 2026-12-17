@@ -78,14 +78,14 @@ const service: GitHub.GitHub["Service"] = {
 Searched `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`, `.kalfa/runbooks` for "skew", "clock", "retry",
 "retries", "auth-app", "hook", "installation token", and read the hits.
 
-| Settled | Where | What it decides here |
-| --- | --- | --- |
-| auth-app logs us in, and clock skew is one reason to use it | decision 0103 | Use auth-app's behavior and its own signing (`timeDifference`), not our own JWT code |
-| Time comes from `Clock`; a repeat is a named `Schedule` | `.kalfa/patterns/effect-state-and-time.md`, effect's `AGENTS.md` | The 5 s window and the waits read `DateTime.now` and sleep through a `Schedule`; laws drive them with `TestClock` |
-| Reach for what Effect ships before a helper | `.kalfa/patterns/effect-reach-for-what-ships.md` | `Effect.repeat`, `Schedule.spaced`, `Schedule.modifyDelay`, `DateTime.make` (it reads an HTTP date: `hasZone` sees `GMT`) |
-| auth-app's one request goes through our client | 2661's plan and the README ("auth-app's one request goes through this client") | The token ask gets the skew resend because it goes through `service.send` as the App, like every other JWT request |
-| The package never logs or prints | README, "What this package never does" | auth-app's `log.warn` lines are not copied; the facts go on the call's span instead |
-| `ClientError` holds GitHub's own words | README, "Errors" | After the last 401, the call fails with GitHub's own 401, not auth-app's rewritten message |
+| Settled                                                     | Where                                                                          | What it decides here                                                                                                      |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| auth-app logs us in, and clock skew is one reason to use it | decision 0103                                                                  | Use auth-app's behavior and its own signing (`timeDifference`), not our own JWT code                                      |
+| Time comes from `Clock`; a repeat is a named `Schedule`     | `.kalfa/patterns/effect-state-and-time.md`, effect's `AGENTS.md`               | The 5 s window and the waits read `DateTime.now` and sleep through a `Schedule`; laws drive them with `TestClock`         |
+| Reach for what Effect ships before a helper                 | `.kalfa/patterns/effect-reach-for-what-ships.md`                               | `Effect.repeat`, `Schedule.spaced`, `Schedule.modifyDelay`, `DateTime.make` (it reads an HTTP date: `hasZone` sees `GMT`) |
+| auth-app's one request goes through our client              | 2661's plan and the README ("auth-app's one request goes through this client") | The token ask gets the skew resend because it goes through `service.send` as the App, like every other JWT request        |
+| The package never logs or prints                            | README, "What this package never does"                                         | auth-app's `log.warn` lines are not copied; the facts go on the call's span instead                                       |
+| `ClientError` holds GitHub's own words                      | README, "Errors"                                                               | After the last 401, the call fails with GitHub's own 401, not auth-app's rewritten message                                |
 
 ## Why not `auth.hook`
 
@@ -181,8 +181,11 @@ const skewOf = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<number> =
   const said = wire.errorBody(reply.body).message;
 
   return reply.status >= 400 && said !== undefined && SKEWED.some((text) => text.test(said))
-    ? Option.map(Option.fromUndefinedOr(reply.headers.date).pipe(Option.flatMap(DateTime.make)), (github) =>
-        Math.floor(DateTime.toEpochMillis(github) / 1000) - Math.floor(DateTime.toEpochMillis(now) / 1000),
+    ? Option.map(
+        Option.fromUndefinedOr(reply.headers.date).pipe(Option.flatMap(DateTime.make)),
+        (github) =>
+          Math.floor(DateTime.toEpochMillis(github) / 1000) -
+          Math.floor(DateTime.toEpochMillis(now) / 1000),
       )
     : Option.none();
 };
@@ -203,13 +206,20 @@ Inside `withApp`, beside `jwt` and `installationToken`:
 /** A JWT signed `seconds` off our clock, by auth-app's own `timeDifference`. */
 const skewedJwt = (seconds: number, operation: string) =>
   asking(kind, operation, () =>
-    createAppAuth({ appId: login.appId, privateKey: Redacted.value(login.key), timeDifference: seconds, request })({ type: "app" }),
+    createAppAuth({
+      appId: login.appId,
+      privateKey: Redacted.value(login.key),
+      timeDifference: seconds,
+      request,
+    })({ type: "app" }),
   ).pipe(Effect.map((app) => bearer(app.token)));
 
 /** A request sent with the App's JWT, and once more signed on GitHub's clock when GitHub refuses it for its time. */
 const asApp = (request: GitHub.Request) =>
   Effect.gen(function* () {
-    const reply = yield* jwt(request.route).pipe(Effect.flatMap((auth) => wire.send({ ...request, auth })));
+    const reply = yield* jwt(request.route).pipe(
+      Effect.flatMap((auth) => wire.send({ ...request, auth })),
+    );
     const skew = skewOf(reply, yield* DateTime.now);
 
     if (Option.isNone(skew)) {
@@ -218,7 +228,9 @@ const asApp = (request: GitHub.Request) =>
 
     yield* Effect.annotateCurrentSpan({ "kalfa.github.skew": skew.value });
 
-    return yield* skewedJwt(skew.value, request.route).pipe(Effect.flatMap((auth) => wire.send({ ...request, auth })));
+    return yield* skewedJwt(skew.value, request.route).pipe(
+      Effect.flatMap((auth) => wire.send({ ...request, auth })),
+    );
   });
 
 /** A request sent with the installation token, and sent again on a 401 that starts within 5 seconds of the token's making. */
@@ -240,7 +252,10 @@ const asInstallation = (installation: Login.Installation, request: GitHub.Reques
       schedule: spreading,
       while: ([sentAt, reply]) =>
         reply.status === 401 &&
-        Option.exists(madeAt, (made) => DateTime.distance(made, sentAt) < Duration.toMillis(SPREADING)),
+        Option.exists(
+          madeAt,
+          (made) => DateTime.distance(made, sentAt) < Duration.toMillis(SPREADING),
+        ),
     });
 
     if (tries > 1) {
@@ -343,11 +358,11 @@ Existing ids keep their meaning: `(a)`, `(b)`, `(k)`, `(w)`, `(o)`, `(i)`, `(n)`
 
 ## Laws
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| L9 | A JWT request GitHub refuses with a skew text and a readable `date` is sent exactly once more, with a JWT that verifies, whose `iss` is the App id, whose `iat` is `floor(START / 1000) + offset - 30` and whose `exp` is `iat + 600`, and the call succeeds; its span has `kalfa.github.skew = offset`. With no or an unreadable `date`, a 401 not about time, or a request sent with a token, it is sent once and the call fails with GitHub's `ClientError` 401 (at build: `LoginFailed { cause: ClientError 401 }`), with no `kalfa.github.skew`. A resend GitHub refuses again is not sent a third time, and the call fails with the second reply. Within the edges, one send | test, `src/Login.test.ts` | `(a)`, `(k)`, `(c)`, `(m)`, `(d)`, `(q)`, `(j)`, `(g)` | Resend on every 401: the `(q)` classes send twice. Resend only in `call`'s login routes, not for `Auth.App`: the `(j)` token-ask classes fail. Sign the resend with plain `jwt()`: refused again, the `(c)` fast and slow classes fail. Flip the difference's sign, or keep it in milliseconds: refused again. Resend while refused: `(g)` sees three sends. Take a missing `date` as 0: `(d)` absent sends twice. Resend a token request: the `(j)` "no JWT" classes send twice. Annotate `kalfa.github.skew` on every JWT request: the within class has one |
-| L10 | A request sent with the installation token is sent again on a 401 exactly at the times auth-app's loop gives (`spreadTimes`): each try starts at the last one's start plus the reply's delay plus `k` seconds before try `k + 1`, and a try is followed by another only when it got 401 and started under 5,000 ms after the token's `createdAt`. Every try carries the same token and no token ask is sent. The call ends with the first non-401, or with GitHub's `ClientError` 401 after the last try, or with the wire's failure; its span has `kalfa.github.retries` = tries less one, only when that is above 0. The five calls at once each send twice and share no token ask | test, `src/Login.test.ts` | `(a)`, `(k)`, `(e)`, `(h)`, `(l)`, `(v)`, `(x)`, `(f)` | Drop the window check: the 5,000 ms and 6,000 ms classes resend. Use `<=` 5,000: the 5,000 ms class resends. Measure the age after the reply: the "4,500 + 600" pair stops early. Wait a fixed 1 s: the send times differ from the third try. Read "now" from `Date`: `Date` stays at `START`, so the 6,000 ms class resends. Measure from the login's first token: the refresh class stops at once. Resend any 4xx: the `(v)` 403 class sends twice. Retry on the wire's failure: the "401 then no answer" class sends three times. Ask auth-app with `refresh: true` on a 401: a token ask shows. Resend a `(x)` route: it sends twice. Annotate `retries` as 0: the no-retry classes carry it |
-| L7 (widened) | No secret shows, as today, over four more runs: a skew resend that succeeds, a skew resend refused again, a 401 resend that succeeds, and 401s until past the window | test, `src/Login.test.ts` | `(s)` over those four, and today's runs | Put the resend's token, or its JWT, in a span attribute in the resend branch: the new runs go red (today's runs never reach that branch) |
+| Id           | Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Kind                      | Inputs                                                 | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L9           | A JWT request GitHub refuses with a skew text and a readable `date` is sent exactly once more, with a JWT that verifies, whose `iss` is the App id, whose `iat` is `floor(START / 1000) + offset - 30` and whose `exp` is `iat + 600`, and the call succeeds; its span has `kalfa.github.skew = offset`. With no or an unreadable `date`, a 401 not about time, or a request sent with a token, it is sent once and the call fails with GitHub's `ClientError` 401 (at build: `LoginFailed { cause: ClientError 401 }`), with no `kalfa.github.skew`. A resend GitHub refuses again is not sent a third time, and the call fails with the second reply. Within the edges, one send   | test, `src/Login.test.ts` | `(a)`, `(k)`, `(c)`, `(m)`, `(d)`, `(q)`, `(j)`, `(g)` | Resend on every 401: the `(q)` classes send twice. Resend only in `call`'s login routes, not for `Auth.App`: the `(j)` token-ask classes fail. Sign the resend with plain `jwt()`: refused again, the `(c)` fast and slow classes fail. Flip the difference's sign, or keep it in milliseconds: refused again. Resend while refused: `(g)` sees three sends. Take a missing `date` as 0: `(d)` absent sends twice. Resend a token request: the `(j)` "no JWT" classes send twice. Annotate `kalfa.github.skew` on every JWT request: the within class has one                                                                                                                                    |
+| L10          | A request sent with the installation token is sent again on a 401 exactly at the times auth-app's loop gives (`spreadTimes`): each try starts at the last one's start plus the reply's delay plus `k` seconds before try `k + 1`, and a try is followed by another only when it got 401 and started under 5,000 ms after the token's `createdAt`. Every try carries the same token and no token ask is sent. The call ends with the first non-401, or with GitHub's `ClientError` 401 after the last try, or with the wire's failure; its span has `kalfa.github.retries` = tries less one, only when that is above 0. The five calls at once each send twice and share no token ask | test, `src/Login.test.ts` | `(a)`, `(k)`, `(e)`, `(h)`, `(l)`, `(v)`, `(x)`, `(f)` | Drop the window check: the 5,000 ms and 6,000 ms classes resend. Use `<=` 5,000: the 5,000 ms class resends. Measure the age after the reply: the "4,500 + 600" pair stops early. Wait a fixed 1 s: the send times differ from the third try. Read "now" from `Date`: `Date` stays at `START`, so the 6,000 ms class resends. Measure from the login's first token: the refresh class stops at once. Resend any 4xx: the `(v)` 403 class sends twice. Retry on the wire's failure: the "401 then no answer" class sends three times. Ask auth-app with `refresh: true` on a 401: a token ask shows. Resend a `(x)` route: it sends twice. Annotate `retries` as 0: the no-retry classes carry it |
+| L7 (widened) | No secret shows, as today, over four more runs: a skew resend that succeeds, a skew resend refused again, a 401 resend that succeeds, and 401s until past the window                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | test, `src/Login.test.ts` | `(s)` over those four, and today's runs                | Put the resend's token, or its JWT, in a span attribute in the resend branch: the new runs go red (today's runs never reach that branch)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 L1 to L6 and L8 stay as they are and keep passing: their fake gives no `github` offset, so it judges no JWT's time, and no
 GitHub route answers them 401 within a window. L5's `r: 401` refusal (`refused <marker>`, with a `date` now) is a `(q)`
@@ -361,12 +376,12 @@ workerd) do not change; the new code imports nothing a Worker lacks (`effect` an
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/github/src/internal/login.ts` | `SKEWED`, `skewOf`, `SPREADING`, `spreading`, `skewedJwt`, `asApp`, `asInstallation`; `installationToken` keeps `createdAt`; `service.send` routes through them; head comment | 70 |
-| `kalfa/github/src/Login.test-support.ts` | the fake's GitHub clock, `date`, per-route replies, delay, `sent` queue, `at` times; `atStart` sets `TestClock`; `clockTo`; `spreadTimes`; the new generators | 0 (tests, about 150) |
-| `kalfa/github/src/Login.test.ts` | L9, L10, L7's four runs | 0 (tests, about 300) |
-| `kalfa/github/README.md` | "Log in as the App": two bullets, clock skew and a new token's first 401; "The span": the two attributes | 0 (prose, about 15 lines) |
+| File                                     | What changes                                                                                                                                                                  | Product lines expected    |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `kalfa/github/src/internal/login.ts`     | `SKEWED`, `skewOf`, `SPREADING`, `spreading`, `skewedJwt`, `asApp`, `asInstallation`; `installationToken` keeps `createdAt`; `service.send` routes through them; head comment | 70                        |
+| `kalfa/github/src/Login.test-support.ts` | the fake's GitHub clock, `date`, per-route replies, delay, `sent` queue, `at` times; `atStart` sets `TestClock`; `clockTo`; `spreadTimes`; the new generators                 | 0 (tests, about 150)      |
+| `kalfa/github/src/Login.test.ts`         | L9, L10, L7's four runs                                                                                                                                                       | 0 (tests, about 300)      |
+| `kalfa/github/README.md`                 | "Log in as the App": two bullets, clock skew and a new token's first 401; "The span": the two attributes                                                                      | 0 (prose, about 15 lines) |
 
 **Overlap with https://github.com/kamp-us/tea-fabrika/issues/2677** (`RateLimited` from headers, another lane): this plan
 changes neither `GitHub.ts`, `wire.ts` nor `GitHubLive.ts`; `login.ts` only imports `wire.errorBody`, which exists

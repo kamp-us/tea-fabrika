@@ -15,10 +15,16 @@ import {
   type Schema,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { AccessGrant } from "../AccessGrant.ts";
 import { failureWord, path, SEED, traced, withMost } from "../CodeHost.test-support.ts";
 import { CodeHost } from "../CodeHost.ts";
-import { hostSettings, HOST_SETTINGS_LAWS, type HostSettingsSubject, lawsRun } from "../CodeHostTest.test-support.ts";
+import {
+  hostSettings,
+  HOST_SETTINGS_LAWS,
+  type HostSettingsSubject,
+  lawsRun,
+} from "../CodeHostTest.test-support.ts";
 import type { ReadError } from "../Errors.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "../HostSettings.test-support.ts";
 import type { Field, HostSettings } from "../HostSettings.ts";
@@ -34,7 +40,8 @@ const MOST = withMost(1);
 const runs = 100;
 const run = { arbitrary: { runs, seed: SEED } };
 const draws = { drawn: hostSettingsDraw };
-const read = (repository: RepositoryPath) => CodeHost.use((host) => host.get(Read.hostSettings(repository)));
+const read = (repository: RepositoryPath) =>
+  CodeHost.use((host) => host.get(Read.hostSettings(repository)));
 
 const wire = (value: Pick<HostSettings, Field>) => ({
   allow_merge_commit: value.mergeCommit,
@@ -76,7 +83,9 @@ const fromCell = Layer.effect(
                   : failure._tag === "HostRefused"
                     ? body({ message: "synthetic refusal" }, 403)
                     : raw(GET, 200, "{ not json");
-            return GitHub.GitHub.use((github) => github.send(request)).pipe(Effect.provide(fake(answer)));
+            return GitHub.GitHub.use((github) => github.send(request)).pipe(
+              Effect.provide(fake(answer)),
+            );
           }),
       }),
     ),
@@ -123,8 +132,13 @@ const target = (word: string) => {
 };
 type Target = ReturnType<typeof target>;
 
-const observe = (repository: RepositoryPath, github: Layer.Layer<GitHub.GitHub>, grant?: AccessGrant) => {
-  const host = grant === undefined ? CodeHostGitHub.layer(MOST) : CodeHostGitHub.granted(grant, MOST);
+const observe = (
+  repository: RepositoryPath,
+  github: Layer.Layer<GitHub.GitHub>,
+  grant?: AccessGrant,
+) => {
+  const host =
+    grant === undefined ? CodeHostGitHub.layer(MOST) : CodeHostGitHub.granted(grant, MOST);
   return Effect.gen(function* () {
     const observation = yield* traced(Effect.exit(read(repository)));
     return { ...observation, requests: yield* sent };
@@ -148,11 +162,14 @@ const checkCall = (
     expect(actual.route).toBe(GET);
     expect(actual.method).toBe("GET");
     expect(actual.params).toStrictEqual({ owner: asked.owner, repo: asked.repo });
-    expect(actual.path).toBe(`/repos/${encodeURIComponent(asked.owner)}/${encodeURIComponent(asked.repo)}`);
+    expect(actual.path).toBe(
+      `/repos/${encodeURIComponent(asked.owner)}/${encodeURIComponent(asked.repo)}`,
+    );
     expect(actual.query).toStrictEqual({});
     expect(actual.body).toBeUndefined();
     expect(actual.auth._tag).toBe(request?.mode);
-    if (actual.auth._tag === "Token") expect(Redacted.value(actual.auth.token) === GRANT_SECRET).toBe(true);
+    if (actual.auth._tag === "Token")
+      expect(Redacted.value(actual.auth.token) === GRANT_SECRET).toBe(true);
   }
   for (const span of result.spans) {
     if (span.name === "codehost.get") {
@@ -188,36 +205,42 @@ const checkCall = (
   }
 };
 
-it.effect("HS5 scenario: interrupting a blocked settings GET keeps the interruption out of both native spans", () =>
-  Effect.gen(function* () {
-    const asked = target("Interrupt");
-    const started = yield* Deferred.make<void>();
-    const stopped = yield* Deferred.make<void>();
-    const github = Layer.succeed(GitHub.GitHub, {
-      poll: POLL,
-      send: () =>
-        Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Effect.sleep("1 second")),
-          Effect.andThen(Effect.die("the blocked send must be interrupted")),
-          Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
-        ),
-    });
-    yield* Effect.gen(function* () {
-      const observation = yield* traced(
-        Effect.gen(function* () {
-          const fiber = yield* Effect.forkChild(read(asked.repository));
-          yield* Deferred.await(started);
-          const interrupt = yield* Effect.forkChild(Fiber.interrupt(fiber), { startImmediately: true });
-          yield* TestClock.adjust("1 second");
-          yield* Fiber.join(interrupt);
-          return yield* Fiber.await(fiber);
-        }),
+it.effect(
+  "HS5 scenario: interrupting a blocked settings GET keeps the interruption out of both native spans",
+  () =>
+    Effect.gen(function* () {
+      const asked = target("Interrupt");
+      const started = yield* Deferred.make<void>();
+      const stopped = yield* Deferred.make<void>();
+      const github = Layer.succeed(GitHub.GitHub, {
+        poll: POLL,
+        send: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.sleep("1 second")),
+            Effect.andThen(Effect.die("the blocked send must be interrupted")),
+            Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const observation = yield* traced(
+          Effect.gen(function* () {
+            const fiber = yield* Effect.forkChild(read(asked.repository));
+            yield* Deferred.await(started);
+            const interrupt = yield* Effect.forkChild(Fiber.interrupt(fiber), {
+              startImmediately: true,
+            });
+            yield* TestClock.adjust("1 second");
+            yield* Fiber.join(interrupt);
+            return yield* Fiber.await(fiber);
+          }),
+        );
+        expect(yield* Deferred.isDone(stopped)).toBe(true);
+        expect(Exit.hasInterrupts(observation.answer)).toBe(true);
+        checkCall({ ...observation, requests: yield* sent }, asked, { mode: "Login" }, []);
+      }).pipe(
+        Effect.provide(CodeHostGitHub.layer(MOST).pipe(Layer.provideMerge(recorded(github)))),
       );
-      expect(yield* Deferred.isDone(stopped)).toBe(true);
-      expect(Exit.hasInterrupts(observation.answer)).toBe(true);
-      checkCall({ ...observation, requests: yield* sent }, asked, { mode: "Login" }, []);
-    }).pipe(Effect.provide(CodeHostGitHub.layer(MOST).pipe(Layer.provideMerge(recorded(github)))));
-  }),
+    }),
 );
 
 it.effect.prop(
@@ -248,7 +271,9 @@ it.effect.prop(
           ),
         );
         checkCall(observation, asked, { mode: "Login", status: 200 }, markers);
-        expect(Exit.isSuccess(observation.answer) && { ...observation.answer.value }).toStrictEqual(value);
+        expect(Exit.isSuccess(observation.answer) && { ...observation.answer.value }).toStrictEqual(
+          value,
+        );
       }
 
       const unreadable = [
@@ -267,7 +292,9 @@ it.effect.prop(
         const observation = yield* observe(asked.repository, fake(fixture));
         checkCall(observation, asked, { mode: "Login", status: 200 }, markers);
         const diagnostic = expectReadError(observation.answer, "HostUnreadable", "Undecodable");
-        expect(diagnostic).toMatchObject({ reason: { side: "answer", cause: { _tag: "SchemaError" } } });
+        expect(diagnostic).toMatchObject({
+          reason: { side: "answer", cause: { _tag: "SchemaError" } },
+        });
       }
     }),
   run,
@@ -342,9 +369,15 @@ it.effect.prop(
                 )
               : fake(body({ message }, status));
         const observation = yield* observe(asked.repository, github);
-        checkCall(observation, asked, status === undefined ? { mode: "Login" } : { mode: "Login", status }, [message]);
+        checkCall(
+          observation,
+          asked,
+          status === undefined ? { mode: "Login" } : { mode: "Login", status },
+          [message],
+        );
         const diagnostic = expectReadError(observation.answer, expected, reason);
-        if (reason === "ClientError") expect(diagnostic).toMatchObject({ reason: { status, message } });
+        if (reason === "ClientError")
+          expect(diagnostic).toMatchObject({ reason: { status, message } });
       }
     }),
   run,
@@ -387,8 +420,12 @@ it.effect.prop(
       yield* TestClock.setTime(expiresAt - 1);
       const readOnly = yield* observe(repository, complete, grant);
       checkCall(readOnly, asked, { mode: "Token", status: 200 }, markers);
-      expect(Exit.isSuccess(readOnly.answer) && { ...readOnly.answer.value }).toStrictEqual(current);
-      const partial = Object.fromEntries(Object.entries(wire(current)).filter(([key]) => key !== "allow_auto_merge"));
+      expect(Exit.isSuccess(readOnly.answer) && { ...readOnly.answer.value }).toStrictEqual(
+        current,
+      );
+      const partial = Object.fromEntries(
+        Object.entries(wire(current)).filter(([key]) => key !== "allow_auto_merge"),
+      );
       const cut = yield* observe(repository, fake(body(partial)), grant);
       checkCall(cut, asked, { mode: "Token", status: 200 }, markers);
       expectReadError(cut.answer, "HostUnreadable", "Undecodable");

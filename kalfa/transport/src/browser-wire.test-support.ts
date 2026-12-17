@@ -24,4 +24,8 @@ const Ended = Schema.Union([
 ]);
 
 /** What the page reports for one case: the app's answer, the values its chain read back, and how its chain stood. */
-export const PageReport = Schema.Struct({ answer: Answer, read: Schema.Array(Schema.String), ended: Ended });
+export const PageReport = Schema.Struct({
+  answer: Answer,
+  read: Schema.Array(Schema.String),
+  ended: Ended,
+});

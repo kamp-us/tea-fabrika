@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { checkTree } from "./invariants.ts";
 import {
   type ContainerId,
@@ -31,7 +32,8 @@ const orientation = fc.constantFrom<Orientation>("horizontal", "vertical");
 
 const splitOf = fc.record({ kind: fc.constant("split" as const), at: fc.nat(), orientation });
 
-const onTile = <K extends "turn" | "fold" | "unfold">(kind: K) => fc.record({ kind: fc.constant(kind), at: fc.nat() });
+const onTile = <K extends "turn" | "fold" | "unfold">(kind: K) =>
+  fc.record({ kind: fc.constant(kind), at: fc.nat() });
 
 const buildStep: fc.Arbitrary<BuildStep> = fc.oneof(
   { arbitrary: splitOf, weight: 4 },
@@ -114,7 +116,8 @@ const resizeOf = (
         .chain((container) => draw(container).map((sizes) => ({ tree, container, sizes }))),
     );
 
-const childIds = (container: ContainerNode): readonly NodeId[] => container.children.map((child) => child.id);
+const childIds = (container: ContainerNode): readonly NodeId[] =>
+  container.children.map((child) => child.id);
 
 /** Any subset of the container's children, each named with any share in `value`'s range. */
 const resizes = (value: fc.Arbitrary<number>) =>
@@ -132,7 +135,9 @@ const partialResizes = resizeOf((container) =>
     .chain((ids) =>
       fc.tuple(
         ...ids.map((id) =>
-          fc.double({ min: 0, max: 100 / ids.length, noNaN: true }).map((share) => [id, share] as const),
+          fc
+            .double({ min: 0, max: 100 / ids.length, noNaN: true })
+            .map((share) => [id, share] as const),
         ),
       ),
     )
@@ -187,7 +192,8 @@ function normalise(node: LayoutNode): unknown {
   return { ...node, children, sizes };
 }
 
-const same = (left: LayoutNode, right: LayoutNode) => expect(normalise(left)).toEqual(normalise(right));
+const same = (left: LayoutNode, right: LayoutNode) =>
+  expect(normalise(left)).toEqual(normalise(right));
 
 const order = (tree: LayoutTree) => [...tiles(tree.root)].map((tile) => tile.id);
 
@@ -275,9 +281,12 @@ describe("layout properties", () => {
 
   it("keeps every invariant under any resize of any container", () => {
     fc.assert(
-      fc.property(resizes(fc.double({ min: 0, max: 200, noNaN: true })), ({ tree, container, sizes }) => {
-        expect(checkTree(resize(tree, container.id, sizes))).toEqual([]);
-      }),
+      fc.property(
+        resizes(fc.double({ min: 0, max: 200, noNaN: true })),
+        ({ tree, container, sizes }) => {
+          expect(checkTree(resize(tree, container.id, sizes))).toEqual([]);
+        },
+      ),
     );
   });
 

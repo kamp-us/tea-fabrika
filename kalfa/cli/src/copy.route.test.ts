@@ -4,6 +4,7 @@
 // standard error, and then this copy runs the work once and starts nothing.
 import { expect, it } from "@effect/vitest";
 import { Effect, Ref } from "effect";
+
 import { foundOf, Handoff, run } from "./copy.run.test-support.ts";
 import { Facts, given } from "./copy.test-support.ts";
 import { decide, route } from "./internal/copy.ts";
@@ -25,10 +26,13 @@ it.effect.prop(
         "ran here" as const,
       );
 
-      const ran = yield* run(route(decision, { args: handoff.args, found: foundOf(handoff), here: work }), {
-        there: true,
-        ending: 0,
-      });
+      const ran = yield* run(
+        route(decision, { args: handoff.args, found: foundOf(handoff), here: work }),
+        {
+          there: true,
+          ending: 0,
+        },
+      );
 
       const count = yield* Ref.get(worked);
 

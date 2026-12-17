@@ -10,6 +10,7 @@
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { checklist } from "@kampus/checklist";
 import { revokeText } from "@kampus/libfabrika/access/Text";
@@ -30,9 +31,15 @@ import {
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-
-import { type Browser, type BrowserContext, chromium, type Page, type WebSocket as PageSocket } from "playwright";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type Page,
+  type WebSocket as PageSocket,
+} from "playwright";
 import type { TestContext } from "vitest";
+
 import { heldPort } from "../src/port.test-support.ts";
 import { afterExit, readOutput } from "./child-output.test-support.ts";
 import { GRACE } from "./suite-root.sweep.ts";
@@ -59,21 +66,30 @@ export const fault =
 
 const trace = process.env.P14_E2E_TRACE;
 
-class SetupFault extends Schema.TaggedError<SetupFault, { readonly brand: unique symbol }>()("SetupFault", {
-  at: Schema.String,
-}) {}
+class SetupFault extends Schema.TaggedError<SetupFault, { readonly brand: unique symbol }>()(
+  "SetupFault",
+  {
+    at: Schema.String,
+  },
+) {}
 
 class Stopped extends Schema.TaggedError<Stopped, { readonly brand: unique symbol }>()("Stopped", {
   reason: Schema.String,
 }) {}
 
-class DevFailed extends Schema.TaggedError<DevFailed, { readonly brand: unique symbol }>()("DevFailed", {
-  output: Schema.String,
-}) {}
+class DevFailed extends Schema.TaggedError<DevFailed, { readonly brand: unique symbol }>()(
+  "DevFailed",
+  {
+    output: Schema.String,
+  },
+) {}
 
-class KeygenFailed extends Schema.TaggedError<KeygenFailed, { readonly brand: unique symbol }>()("KeygenFailed", {
-  exitCode: Schema.Finite,
-}) {}
+class KeygenFailed extends Schema.TaggedError<KeygenFailed, { readonly brand: unique symbol }>()(
+  "KeygenFailed",
+  {
+    exitCode: Schema.Finite,
+  },
+) {}
 
 const STOPS = ["SIGTERM", "SIGINT", "disconnect"] as const;
 
@@ -94,12 +110,17 @@ const stopped = Effect.callback<never, Stopped>((resume) => {
 });
 
 /** Vitest aborts its signal on timeout. Wait for that interruption's finalizers before the worker exits. */
-export const suite = <A>(body: Effect.Effect<A, unknown, import("effect").Scope.Scope>, context: TestContext) => {
+export const suite = <A>(
+  body: Effect.Effect<A, unknown, import("effect").Scope.Scope>,
+  context: TestContext,
+) => {
   const running = Effect.runPromise(
     Effect.scoped(
       body.pipe(
         Effect.tap(() =>
-          fault?.kind === "test" ? Effect.die(new Error(`test fault after ${fault.at}`)) : Effect.void,
+          fault?.kind === "test"
+            ? Effect.die(new Error(`test fault after ${fault.at}`))
+            : Effect.void,
         ),
       ),
     ).pipe(Effect.raceFirst(stopped)),
@@ -140,7 +161,11 @@ const owned = <A, E, R>(
   facts: (a: A) => Readonly<Record<string, unknown>> = () => ({}),
 ) =>
   Effect.acquireRelease(acquire, (a) =>
-    release(a).pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.andThen(note({ released: at }))),
+    release(a).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.ignore,
+      Effect.andThen(note({ released: at })),
+    ),
   ).pipe(
     Effect.tap((a) => note({ acquired: at, ...facts(a) })),
     Effect.tap(() =>
@@ -156,7 +181,12 @@ const owned = <A, E, R>(
 
 /** The env a child of the suite gets: the person's own, minus anything that could spend or deploy. */
 const childEnv = (home: string, extra: Readonly<Record<string, string>>) => {
-  const env: Record<string, string | undefined> = { ...process.env, FABRIKA_HOME: home, DO_NOT_TRACK: "1", ...extra };
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    FABRIKA_HOME: home,
+    DO_NOT_TRACK: "1",
+    ...extra,
+  };
   delete env.TYPESAFE_API_KEY;
   delete env.FABRIKA_FOREGROUND;
   delete env.CLOUDFLARE_API_TOKEN;
@@ -198,7 +228,10 @@ export const homeWithCredential = (credential: string) =>
       dir,
       key,
       credential,
-      publicKey: Arr.join(Str.split(Str.trim(yield* fs.readFileString(`${key}.pub`)), /\s+/).slice(0, 2), " "),
+      publicKey: Arr.join(
+        Str.split(Str.trim(yield* fs.readFileString(`${key}.pub`)), /\s+/).slice(0, 2),
+        " ",
+      ),
       grants: Arr.empty<GrantSeen>(),
     };
   }).pipe(Effect.provide(NodeServices.layer));
@@ -359,14 +392,19 @@ export type Waiting = {
 
 /** format: the waiting screen's grant line, `node fabrika/apps/fabrika/grant.ts client <url> <fingerprint>
  *  --code <code> --key <key>`, which a person runs as it stands. */
-const LINE = /node fabrika\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](\S+) --key[ =](\S+)/;
+const LINE =
+  /node fabrika\/apps\/fabrika\/grant\.ts client (\S+) (\S+) --code[ =](\S+) --key[ =](\S+)/;
 
 /** Waits for the tab's waiting screen and reads its line. */
 export const waiting = (page: Page) =>
   Effect.promise(() =>
-    page.waitForFunction((source) => new RegExp(source).exec(document.body.innerText)?.[0] ?? false, LINE.source, {
-      timeout: 60_000,
-    }),
+    page.waitForFunction(
+      (source) => new RegExp(source).exec(document.body.innerText)?.[0] ?? false,
+      LINE.source,
+      {
+        timeout: 60_000,
+      },
+    ),
   ).pipe(
     Effect.flatMap((handle) => Effect.promise(() => handle.jsonValue())),
     Effect.map((value): Waiting => {
@@ -393,7 +431,10 @@ globalThis.fetch = (url, options) => {
   return real(url, options);
 };`;
 
-const GrantWire = Schema.Struct({ url: Schema.String, signature: Schema.optionalKey(Schema.String) });
+const GrantWire = Schema.Struct({
+  url: Schema.String,
+  signature: Schema.optionalKey(Schema.String),
+});
 
 /** Runs the waiting screen's CLI with its own scoped process, recording output even on a refusal. */
 export const grant = (h: Home, w: Waiting, key = h.key) =>
@@ -439,7 +480,9 @@ export const grant = (h: Home, w: Waiting, key = h.key) =>
 
       const seen: GrantSeen = {
         urls: Arr.map(sent, (row) => row.url),
-        signatures: Arr.flatMap(sent, (row) => (row.signature === undefined ? [] : [row.signature])),
+        signatures: Arr.flatMap(sent, (row) =>
+          row.signature === undefined ? [] : [row.signature],
+        ),
         output: out + err,
       };
 
@@ -481,10 +524,14 @@ export const remove = (h: Home, dev: Dev, t: typeof Target.Type) =>
     // The person's key signs `text` from stdin, as a person signs at a terminal.
     const armored = yield* Effect.scoped(
       Effect.gen(function* () {
-        const child = yield* root.spawn("ssh-keygen", ["-Y", "sign", "-n", "fabrika-client", "-f", h.key], {
-          stdin: Stream.make(new TextEncoder().encode(text)),
-          stderr: "ignore",
-        });
+        const child = yield* root.spawn(
+          "ssh-keygen",
+          ["-Y", "sign", "-n", "fabrika-client", "-f", h.key],
+          {
+            stdin: Stream.make(new TextEncoder().encode(text)),
+            stderr: "ignore",
+          },
+        );
         const [exitCode, signed] = yield* Effect.all(
           [child.exitCode, Stream.mkString(Stream.decodeText(child.stdout))],
           { concurrency: 2 },
@@ -535,7 +582,9 @@ const BOX = /^\s*- checkbox "((?:[^"\\]|\\.)*)"(.*)$/;
 /** The checklist tile of `name`, found by role: its region, its add field, a row's box and remove
  *  button, the rows it shows now, and the words tied to the field. */
 export const tile = (page: Page, name: string) => {
-  const region = page.getByRole("region", { name: new RegExp(pipe(name, Str.replace(/[:]/g, "\\:"))) });
+  const region = page.getByRole("region", {
+    name: new RegExp(pipe(name, Str.replace(/[:]/g, "\\:"))),
+  });
   const field = region.getByRole("textbox", { name: checklist.inputs.add.description });
 
   return {
@@ -544,12 +593,16 @@ export const tile = (page: Page, name: string) => {
     /** Waits until a person can use the tile: its region is not `inert`. A lost link makes the tile
      *  inert until its view opens again on the next dial, and a press in between is dropped on
      *  purpose, so a press waits for this as a person waits for the tile to come back. */
-    live: Effect.promise(() => region.and(page.locator(":not([inert])")).waitFor({ timeout: 30_000 })),
+    live: Effect.promise(() =>
+      region.and(page.locator(":not([inert])")).waitFor({ timeout: 30_000 }),
+    ),
     /** A row's box as a person presses it: the label around the checkbox named `item`. The checkbox
      *  itself is a hidden one-pixel input under the drawn box, so a pointer never lands on it; a
      *  click on its label is the browser's own way to it. */
     box: (item: string) =>
-      region.locator("label").filter({ has: page.getByRole("checkbox", { name: item, exact: true }) }),
+      region
+        .locator("label")
+        .filter({ has: page.getByRole("checkbox", { name: item, exact: true }) }),
     remove: (item: string) => region.getByRole("button", { name: `Remove ${item}`, exact: true }),
     /** The words of the tile's state slot as a person reads them: `Online`, `Ended (crashed)` and so on. */
     state: Effect.promise(() => region.locator(".tile-state").innerText()),
@@ -578,7 +631,12 @@ export const tile = (page: Page, name: string) => {
 
           return m === null
             ? []
-            : [{ name: pipe(item, Str.replace(/\\(.)/g, "$1")), checked: pipe(state, Str.includes("[checked]")) }];
+            : [
+                {
+                  name: pipe(item, Str.replace(/\\(.)/g, "$1")),
+                  checked: pipe(state, Str.includes("[checked]")),
+                },
+              ];
         }),
       ),
     ),
@@ -645,7 +703,10 @@ const identity = () => {
   };
 };
 
-class WireClosed extends Schema.TaggedError<WireClosed, { readonly brand: unique symbol }>()("WireClosed", {}) {}
+class WireClosed extends Schema.TaggedError<WireClosed, { readonly brand: unique symbol }>()(
+  "WireClosed",
+  {},
+) {}
 
 const Frame = Schema.Struct({
   id: Schema.optionalKey(Schema.Unknown),
@@ -786,7 +847,9 @@ export const reader = (h: Home, dev: Dev) =>
       Effect.flatMap(call(method, params), (frame) =>
         frame.error === undefined && frame.result !== undefined
           ? Effect.succeed(frame.result)
-          : Effect.die(new Error(`the door refused ${method}: ${JSON.stringify(frame.error ?? frame)}`)),
+          : Effect.die(
+              new Error(`the door refused ${method}: ${JSON.stringify(frame.error ?? frame)}`),
+            ),
       );
 
     return {
@@ -821,7 +884,9 @@ export const reader = (h: Home, dev: Dev) =>
 
           for (;;) {
             const result = yield* answered("ledger.read", { stream, after: all.at(-1)?.rev ?? 0 });
-            const { entries } = yield* Schema.decodeUnknownEffect(Entries)(result).pipe(Effect.orDie);
+            const { entries } = yield* Schema.decodeUnknownEffect(Entries)(result).pipe(
+              Effect.orDie,
+            );
 
             if (entries.length === 0) {
               return all;

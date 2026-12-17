@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Process, Program } from "./index.ts";
 import { land } from "./internal/signal.ts";
 import {
@@ -71,7 +72,10 @@ const linkBy = (bench: ReturnType<typeof makeLab>["bench"], label: string, targe
     const had = notesOf(bench, `${label}/links`).length;
 
     yield* send(nameOf(label), LinkTo.make({ target, dieOnce: false }));
-    yield* until(() => notesOf(bench, `${label}/links`).length > had, `${label} linked to ${target}`);
+    yield* until(
+      () => notesOf(bench, `${label}/links`).length > had,
+      `${label} linked to ${target}`,
+    );
   });
 
 // ---- K1: the landing rule
@@ -97,7 +101,10 @@ it.effect.prop(
         if (arrival.signal === "kill") {
           expect(landed, "kill is never trapped").toEqual({ _tag: "end", reason: KILLED });
         } else {
-          expect(landed, "shutdown").toEqual({ _tag: arrival.traps ? "trap" : "end", reason: SHUTDOWN });
+          expect(landed, "shutdown").toEqual({
+            _tag: arrival.traps ? "trap" : "end",
+            reason: SHUTDOWN,
+          });
         }
 
         return;
@@ -106,11 +113,17 @@ it.effect.prop(
       const landed = land({ _tag: "link", reason: arrival.reason }, arrival.traps);
 
       if (arrival.traps) {
-        expect(landed, "a receiver that traps reads every reason").toEqual({ _tag: "trap", reason: arrival.reason });
+        expect(landed, "a receiver that traps reads every reason").toEqual({
+          _tag: "trap",
+          reason: arrival.reason,
+        });
       } else if (arrival.reason._tag === "normal") {
         expect(landed, "normal ends nothing").toEqual({ _tag: "ignore" });
       } else {
-        expect(landed, "the partner's reason ends the receiver").toEqual({ _tag: "end", reason: arrival.reason });
+        expect(landed, "the partner's reason ends the receiver").toEqual({
+          _tag: "end",
+          reason: arrival.reason,
+        });
       }
     }),
   check(300),
@@ -203,7 +216,10 @@ it.effect.prop(
           break;
         case "starting":
           starting = yield* Effect.forkChild(
-            process.startChild({ name, program: kid, args: calm("target", { initHold: true }) }, { id: "kid" }),
+            process.startChild(
+              { name, program: kid, args: calm("target", { initHold: true }) },
+              { id: "kid" },
+            ),
           );
           yield* until(() => runsOf(lab.bench, "target/init") === 1, "the target is in its init");
           break;
@@ -230,7 +246,10 @@ it.effect.prop(
           yield* startNode("target", { traps: false, supervised: false });
           break;
         case "ended":
-          yield* process.startChild({ name, program: node, args: { label: "target" } }, { id: "again" });
+          yield* process.startChild(
+            { name, program: node, args: { label: "target" } },
+            { id: "again" },
+          );
           break;
         case "restarting":
           yield* TestClock.adjust("10 minutes");
@@ -251,9 +270,10 @@ it.effect.prop(
       yield* process.exit(caller, "kill", { id: "kill-caller" });
 
       if (target === "live") {
-        expect(yield* settleOn(pidOf(name), Option.none()), "the linked target ended with the caller").toEqual(
-          Option.none(),
-        );
+        expect(
+          yield* settleOn(pidOf(name), Option.none()),
+          "the linked target ended with the caller",
+        ).toEqual(Option.none());
         expect(
           Option.map(yield* exitOf(name), (exit) => exit.reason),
           "as killed",
@@ -263,7 +283,9 @@ it.effect.prop(
 
       yield* settle();
 
-      expect(yield* pidOf(name), "a noproc link tied nothing: the target lives on").toEqual(targetPid);
+      expect(yield* pidOf(name), "a noproc link tied nothing: the target lives on").toEqual(
+        targetPid,
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(30),
@@ -365,7 +387,9 @@ it.effect(
       ).toEqual(want);
       expect(exitsOf(lab.bench, "target"), "the target read nothing").toEqual([]);
       expect(yield* pidOf(nameOf("target")), "the target ended").toEqual(Option.none());
-      expect(yield* exitOf(nameOf("target")), "as killed").toEqual(Option.some({ pid: target, reason: KILLED }));
+      expect(yield* exitOf(nameOf("target")), "as killed").toEqual(
+        Option.some({ pid: target, reason: KILLED }),
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
 );
@@ -405,7 +429,11 @@ it.effect(
       yield* send(name, Die.make({ key: "two" }));
       yield* untilEffect(pidOf(name), Option.isNone, "the second life died");
       yield* TestClock.adjust("10 minutes");
-      yield* untilEffect(pidOf(name), (pid) => Option.isSome(pid) && pid.value !== second, "the third life is live");
+      yield* untilEffect(
+        pidOf(name),
+        (pid) => Option.isSome(pid) && pid.value !== second,
+        "the third life is live",
+      );
       yield* settle();
 
       expect(exitsOf(lab.bench, "boss"), "the new life had no link: one Exit only").toEqual(want);
@@ -435,7 +463,9 @@ it.effect.prop(
           Effect.exit,
         );
 
-        expect(Exit.isFailure(ran) && Cause.hasDies(ran.cause), "the raw run's link died").toBe(true);
+        expect(Exit.isFailure(ran) && Cause.hasDies(ran.cause), "the raw run's link died").toBe(
+          true,
+        );
         expect(notesOf(lab.bench, "raw/links"), "and answered nothing").toEqual([]);
         return;
       }
@@ -475,7 +505,11 @@ it.effect.prop(
 // victim is the one that unlinked is red.
 it.effect.prop(
   "K8 property: a link is a set and `unlink` is both ways: after a second link from a drawn end, a partner's `kill` gives one Exit, not two; after `unlink` from a drawn end, the `kill` of a drawn side reaches the other side not at all",
-  { kind: pick(["twice", "unlink"] as const), side: pick(["a", "b"] as const), victim: pick(["a", "b"] as const) },
+  {
+    kind: pick(["twice", "unlink"] as const),
+    side: pick(["a", "b"] as const),
+    victim: pick(["a", "b"] as const),
+  },
   ({ kind, side, victim }) => {
     const lab = makeLab();
 
@@ -506,13 +540,18 @@ it.effect.prop(
       }
 
       yield* send(nameOf(side), UnlinkFrom.make({ pid: pids[other(side)] }));
-      yield* until(() => notesOf(lab.bench, `${side}/unlinked`).length === 1, "the unlink step ended");
+      yield* until(
+        () => notesOf(lab.bench, `${side}/unlinked`).length === 1,
+        "the unlink step ended",
+      );
       yield* process.exit(pids[victim], "kill", { id: "kill" });
       yield* untilEffect(pidOf(nameOf(victim)), Option.isNone, "the victim ended");
       yield* settle();
 
       expect(exitsOf(lab.bench, other(victim)), "the other side read nothing").toEqual([]);
-      expect(yield* pidOf(nameOf(other(victim))), "and lives").toEqual(Option.some(pids[other(victim)]));
+      expect(yield* pidOf(nameOf(other(victim))), "and lives").toEqual(
+        Option.some(pids[other(victim)]),
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(30),
@@ -554,7 +593,9 @@ it.effect.prop(
       yield* settle();
 
       expect(exitsOf(lab.bench, "t"), "one Exit").toEqual([
-        byApp ? Process.Exit.make({ reason: SHUTDOWN }) : Process.Exit.make({ pid: sender, reason: SHUTDOWN }),
+        byApp
+          ? Process.Exit.make({ reason: SHUTDOWN })
+          : Process.Exit.make({ pid: sender, reason: SHUTDOWN }),
       ]);
     }).pipe(Effect.provide(servicesOf(lab)));
   },
@@ -575,7 +616,8 @@ it.effect.prop(
       const process = yield* Process;
       const name = nameOf("l");
       const answer = yield* process.startChild({ name, program: listing(kind, "l") }, { id: "l" });
-      const listener = answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no listener"));
+      const listener =
+        answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no listener"));
       const partner = yield* startNode("partner", { traps: false, supervised: false });
 
       expect(yield* process.link(nameOf("partner"), as("l", listener)), "linked").toEqual({
@@ -595,7 +637,9 @@ it.effect.prop(
           ),
           "the Exit, read again from the journal by the step run again",
         ).toEqual([read, read]);
-        expect(Option.isSome(yield* settleOn(pidOf(name), Option.some(listener))), "it lives").toBe(true);
+        expect(Option.isSome(yield* settleOn(pidOf(name), Option.some(listener))), "it lives").toBe(
+          true,
+        );
         return;
       }
 
@@ -624,15 +668,21 @@ it.effect.prop(
       const parent = nameOf(drawn);
       const child = nameOf(`${drawn}/c`);
       const life = (answer: typeof Process.StartAnswer.Type) =>
-        answer._tag === "started" ? Effect.succeed({ name: parent, pid: answer.pid }) : Effect.die("no parent");
+        answer._tag === "started"
+          ? Effect.succeed({ name: parent, pid: answer.pid })
+          : Effect.die("no parent");
       const before = yield* life(
-        yield* process.startChild({ name: parent, program: node, args: { label: drawn } }, { id: "p1" }),
+        yield* process.startChild(
+          { name: parent, program: node, args: { label: drawn } },
+          { id: "p1" },
+        ),
       );
       const started = yield* process.startChild(
         { name: child, program: node, args: { label: `${drawn}/c` } },
         { id: "c", caller: before },
       );
-      const first = started._tag === "started" ? started.pid : yield* Effect.die(new Error("no child"));
+      const first =
+        started._tag === "started" ? started.pid : yield* Effect.die(new Error("no child"));
 
       if (linked) {
         yield* process.link(child, before);
@@ -641,11 +691,17 @@ it.effect.prop(
       yield* process.terminateChild(parent, { id: "tp" });
 
       const after = yield* life(
-        yield* process.startChild({ name: parent, program: node, args: { label: drawn } }, { id: "p2" }),
+        yield* process.startChild(
+          { name: parent, program: node, args: { label: drawn } },
+          { id: "p2" },
+        ),
       );
 
       if (linked) {
-        expect(yield* settleOn(pidOf(child), Option.none()), "the child ended with its parent").toEqual(Option.none());
+        expect(
+          yield* settleOn(pidOf(child), Option.none()),
+          "the child ended with its parent",
+        ).toEqual(Option.none());
         expect(
           Option.map(yield* exitOf(child), (exit) => exit.reason),
           "as shutdown",
@@ -682,9 +738,13 @@ it.effect.prop(
 
 // ---- K12: a guard pipes on
 
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
-const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.andThen(Effect.fail(new Refused()), call);
 
 /** What the guarded process is told: link to the target and kill it, each through the guard. */
 const Both = Schema.TaggedStruct("both", { target: Schema.String, pid: Process.Pid });
@@ -727,12 +787,19 @@ it.effect(
 
       yield* settle();
 
-      expect((yield* Effect.flip(guard(link)))._tag, "the plain link: the guard's error").toBe("Refused");
-      expect((yield* Effect.flip(guard(signal)))._tag, "the plain exit: the guard's error").toBe("Refused");
+      expect((yield* Effect.flip(guard(link)))._tag, "the plain link: the guard's error").toBe(
+        "Refused",
+      );
+      expect((yield* Effect.flip(guard(signal)))._tag, "the plain exit: the guard's error").toBe(
+        "Refused",
+      );
 
       yield* process.startChild({ name: nameOf("guarded"), program: guarded }, { id: "guarded" });
       yield* send(nameOf("guarded"), Both.make({ target: "target", pid: victim }));
-      yield* until(() => notesOf(lab.bench, "guarded/calls").length === 1, "the guarded step ended");
+      yield* until(
+        () => notesOf(lab.bench, "guarded/calls").length === 1,
+        "the guarded step ended",
+      );
 
       expect(notesOf(lab.bench, "guarded/calls"), "the step's calls: the guard's error").toEqual([
         ["refused", "refused"],
@@ -790,9 +857,16 @@ it.effect(
 
 // K14. Plant: tag the exit message `EXIT`, and it is red.
 it("K14 format: the exit message is tagged `exit`, lower case, as the package's other tags are", () => {
-  expect(Process.Exit.make({ reason: SHUTDOWN }), "the tag").toEqual({ _tag: "exit", reason: SHUTDOWN });
-  expect(Schema.is(Process.Exit)({ _tag: "exit", reason: SHUTDOWN }), "an exit message fits").toBe(true);
-  expect(Schema.is(Process.Exit)({ _tag: "EXIT", reason: SHUTDOWN }), "upper case does not").toBe(false);
+  expect(Process.Exit.make({ reason: SHUTDOWN }), "the tag").toEqual({
+    _tag: "exit",
+    reason: SHUTDOWN,
+  });
+  expect(Schema.is(Process.Exit)({ _tag: "exit", reason: SHUTDOWN }), "an exit message fits").toBe(
+    true,
+  );
+  expect(Schema.is(Process.Exit)({ _tag: "EXIT", reason: SHUTDOWN }), "upper case does not").toBe(
+    false,
+  );
 });
 
 const Go = Schema.TaggedStruct("go", {});
@@ -829,11 +903,18 @@ it.effect(
       const process = yield* Process;
       // The target traps, so the first life's death leaves it live for the run again to link.
       const target = yield* startNode("target", { traps: true, supervised: false });
-      const answer = yield* process.startChild({ name: nameOf("booter"), program: booter }, { id: "b" });
-      const first = answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no start"));
+      const answer = yield* process.startChild(
+        { name: nameOf("booter"), program: booter },
+        { id: "b" },
+      );
+      const first =
+        answer._tag === "started" ? answer.pid : yield* Effect.die(new Error("no start"));
 
       yield* send(nameOf("booter"), Go.make({}));
-      yield* until(() => notesOf(lab.bench, "booter/links").length === 2, "the run again at boot linked");
+      yield* until(
+        () => notesOf(lab.bench, "booter/links").length === 2,
+        "the run again at boot linked",
+      );
 
       expect(notesOf(lab.bench, "booter/links")[1], "the boot pid linked the live target").toEqual({
         _tag: "linked",
@@ -922,7 +1003,10 @@ it.effect.prop(
           ? Effect.gen(function* () {
               const had = notesOf(lab.bench, "s/sent").length;
 
-              yield* send(nameOf("s"), Signal.make({ pid: target, signal: "shutdown", dieOnce: false }));
+              yield* send(
+                nameOf("s"),
+                Signal.make({ pid: target, signal: "shutdown", dieOnce: false }),
+              );
               yield* until(() => notesOf(lab.bench, "s/sent").length > had, "the step sent");
             })
           : process.exit(target, "shutdown", { id: "x", caller: as("s", pid) });
@@ -935,7 +1019,8 @@ it.effect.prop(
         { name: nameOf("s"), program: node, args: { label: "s" } },
         { id: "again" },
       );
-      const second = again._tag === "started" ? again.pid : yield* Effect.die(new Error("no second start"));
+      const second =
+        again._tag === "started" ? again.pid : yield* Effect.die(new Error("no second start"));
 
       yield* sendOnce(second);
 

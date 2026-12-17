@@ -4,6 +4,7 @@ import type { Entry, Fact, FactOf } from "@kampus/pipeline/tickets/ticket";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { LANE_2, MIN, SEC, T0, T117 } from "./t117.ts";
 import { stopsOf } from "./ticket.ts";
@@ -26,13 +27,15 @@ const owner: Writer = { kind: "user", id: "owner" };
 
 /** A ticket's facts, each at its time, in order, filed first. */
 const ticketOf = (facts: readonly (readonly [number, Fact])[]): readonly Entry[] =>
-  [[T0 - HOUR, { type: "filed", title: "A made-up ticket", body: "" }] as const, ...facts].map(([at, fact], i) => ({
-    pos: i + 1,
-    ticket: NUMBER,
-    by: fact.type === "filed" || fact.type === "restarted" ? owner : laneWriter,
-    at,
-    fact,
-  }));
+  [[T0 - HOUR, { type: "filed", title: "A made-up ticket", body: "" }] as const, ...facts].map(
+    ([at, fact], i) => ({
+      pos: i + 1,
+      ticket: NUMBER,
+      by: fact.type === "filed" || fact.type === "restarted" ? owner : laneWriter,
+      at,
+      fact,
+    }),
+  );
 
 const started = (run: string, trace: string | null, model: string | null = null): Fact => ({
   type: "started",
@@ -87,7 +90,9 @@ const shown = (timeline: readonly Entry[], more: readonly TraceMsg[] = []): Mode
 
 /** The window's markup for a state, and its text with the tags taken out. */
 const drawn = (s: Model): { readonly markup: string; readonly text: string } => {
-  const markup = renderToStaticMarkup(createElement(TraceWindow, { view: shownOf(s), send: () => {} }));
+  const markup = renderToStaticMarkup(
+    createElement(TraceWindow, { view: shownOf(s), send: () => {} }),
+  );
   return { markup, text: markup.replaceAll(/<[^>]*>/g, " ").replaceAll(/\s+/g, " ") };
 };
 
@@ -162,8 +167,12 @@ describe("the ticket view's window, on small tickets", () => {
   });
 
   it("says a restart a day or more later in days and hours, and whole days in days alone", () => {
-    expect(drawn(shown(restartedAfter(52 * HOUR))).text).toContain("2 d 4 h later, restarted from plan");
-    expect(drawn(shown(restartedAfter(48 * HOUR))).text).toContain("2 d later, restarted from plan");
+    expect(drawn(shown(restartedAfter(52 * HOUR))).text).toContain(
+      "2 d 4 h later, restarted from plan",
+    );
+    expect(drawn(shown(restartedAfter(48 * HOUR))).text).toContain(
+      "2 d later, restarted from plan",
+    );
   });
 
   it("labels an hour tick of a long lane's ruler in hours and minutes", () => {
@@ -197,6 +206,8 @@ describe("the ticket view's window, on small tickets", () => {
     expect(markup).toContain(
       'class="tv-bar done" style="inset-inline-start:50%;inline-size:max(2px, calc(100% - 50%))"',
     );
-    expect(markup).toContain('class="tv-bar send" style="inset-inline-start:0%;inline-size:max(2px, calc(50% - 0%))"');
+    expect(markup).toContain(
+      'class="tv-bar send" style="inset-inline-start:0%;inline-size:max(2px, calc(50% - 0%))"',
+    );
   });
 });

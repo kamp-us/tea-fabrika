@@ -1,4 +1,5 @@
 import { inspect } from "node:util";
+
 /**
  * What the laws of `SettingGroup.edit` (ticket 1843, slice 2) share: the generators, the typed configuration file, and the reach check.
  *
@@ -9,6 +10,7 @@ import { inspect } from "node:util";
 import { expect } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { Cause, ConfigProvider, Effect, Exit, Layer, Predicate, Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 
@@ -72,7 +74,10 @@ const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 const Rule = Schema.Literals(["people", "robots", "owner"]);
 
 /** Text TOML can write: no lone surrogate, and no DEL, which a fixture of ours would write raw. */
-const Text = Schema.String.check(Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u), Schema.isMaxLength(12));
+const Text = Schema.String.check(
+  Schema.isPattern(/^[^\uD800-\uDFFF\u007f]*$/u),
+  Schema.isMaxLength(12),
+);
 
 /** Text that pushes the edge: quotes, a backslash, a line break, `#`, `=`, brackets and non-ASCII letters. */
 const Quoted = Schema.String.check(Schema.isPattern(/^[a-z"'\\#= \t\n\ré雪[\]{},.]{0,10}$/u));
@@ -83,7 +88,9 @@ const KeyText = Schema.String.check(Schema.isPattern(/^[a-z.雪 ]{0,3}$/u));
 const Word = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
 /** A secret-looking word, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 const Style = Schema.Struct({
   eol: Schema.Literals(["\n", "\r\n"]),
@@ -122,11 +129,14 @@ const Values = Schema.Struct({
   text: Schema.Union([Quoted, Text]),
   texts: Schema.Array(Text).check(Schema.isMaxLength(5)),
   grid: Schema.Array(Schema.Array(Small).check(Schema.isMaxLength(3))).check(Schema.isMaxLength(3)),
-  rows: Schema.Array(Schema.Struct({ n: Small, tag: Schema.optionalKey(Text) })).check(Schema.isMaxLength(3)),
-  rec: Schema.Record(KeyText, Small).check(Schema.isMaxProperties(RECORD_KEYS)),
-  tree: Schema.Record(KeyText, Schema.Record(KeyText, Small).check(Schema.isMaxProperties(RECORD_KEYS))).check(
-    Schema.isMaxProperties(RECORD_KEYS),
+  rows: Schema.Array(Schema.Struct({ n: Small, tag: Schema.optionalKey(Text) })).check(
+    Schema.isMaxLength(3),
   ),
+  rec: Schema.Record(KeyText, Small).check(Schema.isMaxProperties(RECORD_KEYS)),
+  tree: Schema.Record(
+    KeyText,
+    Schema.Record(KeyText, Small).check(Schema.isMaxProperties(RECORD_KEYS)),
+  ).check(Schema.isMaxProperties(RECORD_KEYS)),
   shape: Schema.Struct({
     a: Schema.optionalKey(Small),
     b: Schema.optionalKey(Schema.Struct({ c: Schema.optionalKey(Small) })),
@@ -258,10 +268,17 @@ const Shape = Schema.Struct({
   b: Schema.optionalKey(Schema.Struct({ c: Schema.optionalKey(Small) })),
 });
 
-const described = (made: Setting.Setting<string, any, false>, fallback: unknown, options: Options) => {
+const described = (
+  made: Setting.Setting<string, any, false>,
+  fallback: unknown,
+  options: Options,
+) => {
   const with_ = made.pipe(Setting.withDescription("A generated setting."));
 
-  return dress(options.mode === "required" ? with_ : with_.pipe(Setting.withDefault(fallback)), options);
+  return dress(
+    options.mode === "required" ? with_ : with_.pipe(Setting.withDefault(fallback)),
+    options,
+  );
 };
 
 /** A setting of this kind, named `name`. Its default is none for a required one. */
@@ -284,11 +301,19 @@ const declare = (kind: Kind, name: string, options: Options = {}): Setting.Any =
     case "texts":
       return described(Setting.make(name, Schema.Array(Schema.String)), fallback, options);
     case "grid":
-      return described(Setting.make(name, Schema.Array(Schema.Array(Schema.Int))), fallback, options);
+      return described(
+        Setting.make(name, Schema.Array(Schema.Array(Schema.Int))),
+        fallback,
+        options,
+      );
     case "rows":
       return described(Setting.make(name, Rows), fallback, options);
     case "rec":
-      return described(Setting.make(name, Schema.Record(Schema.String, Schema.Finite)), fallback, options);
+      return described(
+        Setting.make(name, Schema.Record(Schema.String, Schema.Finite)),
+        fallback,
+        options,
+      );
     case "tree":
       return described(Setting.make(name, Tree), fallback, options);
     case "shape":
@@ -296,7 +321,8 @@ const declare = (kind: Kind, name: string, options: Options = {}): Setting.Any =
   }
 };
 
-const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(app, ...settings);
+const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) =>
+  SettingGroup.make(app, ...settings);
 
 type Group = ReturnType<typeof makeGroup>;
 
@@ -309,10 +335,15 @@ const filePath = (app: string, file: Setting.File) =>
 
 /** The environment variable that sets a setting: `DEMO_INSTANCE_PORT`. */
 export const variable = (app: string, name: string) =>
-  [app.toUpperCase(), ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase())].join("_");
+  [
+    app.toUpperCase(),
+    ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase()),
+  ].join("_");
 
 export const field = (name: string) =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 // ---------------------------------------------------------------------------------------------
 // Text a person types, written without the code under test.
@@ -328,7 +359,9 @@ const literal = (value: unknown): string => {
   }
 
   if (isTable(value)) {
-    const members = Object.entries(value).map(([key, child]) => `${JSON.stringify(key)} = ${literal(child)}`);
+    const members = Object.entries(value).map(
+      ([key, child]) => `${JSON.stringify(key)} = ${literal(child)}`,
+    );
 
     return members.length === 0 ? "{}" : `{ ${members.join(", ")} }`;
   }
@@ -338,10 +371,12 @@ const literal = (value: unknown): string => {
 };
 
 /** Whether two values are the same data, as a file reads them: `1.0` is `1`, and `-0` is `0`. */
-const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);
+const same = (left: unknown, right: unknown): boolean =>
+  JSON.stringify(left) === JSON.stringify(right);
 
 /** The line a byte offset sits on, from 1. */
-export const lineNumber = (text: string, offset: number) => text.slice(0, offset).split("\n").length;
+export const lineNumber = (text: string, offset: number) =>
+  text.slice(0, offset).split("\n").length;
 
 /** Where the line holding `offset` starts. */
 const lineStart = (text: string, offset: number) => text.lastIndexOf("\n", offset - 1) + 1;
@@ -442,7 +477,21 @@ export type Id =
   | "x"
   | "y";
 
-export const SET_IDS: ReadonlyArray<Id> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "y"];
+export const SET_IDS: ReadonlyArray<Id> = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e",
+  "f",
+  "g",
+  "h",
+  "i",
+  "j",
+  "k",
+  "l",
+  "y",
+];
 
 interface Names {
   /** The edited setting's name, as words. */
@@ -503,14 +552,16 @@ export interface Position {
   readonly old: unknown;
 }
 
-export const targetSetting = (p: Position, mode: Mode = p.mode) => declare(p.kind, p.names.path.join("."), { mode });
+export const targetSetting = (p: Position, mode: Mode = p.mode) =>
+  declare(p.kind, p.names.path.join("."), { mode });
 
 const settingsFor = (p: Position, mode: Mode = p.mode): ReadonlyArray<Setting.Any> => [
   targetSetting(p, mode),
   ...p.neighbors.map((n) => declare(NEIGHBOR_KIND[n], p.names[n].join("."))),
 ];
 
-export const groupFor = (p: Position, mode: Mode = p.mode) => makeGroup(p.app, settingsFor(p, mode));
+export const groupFor = (p: Position, mode: Mode = p.mode) =>
+  makeGroup(p.app, settingsFor(p, mode));
 
 interface Context {
   readonly r: Names;
@@ -524,7 +575,8 @@ const body = (c: Context, lines: ReadonlyArray<string>) => lines.join(c.E) + (c.
 
 const header = (path: ReadonlyArray<string>) => `[${path.join(".")}]`;
 
-const banner = (c: Context): ReadonlyArray<string> => (c.s.banner ? ["# banner one", "# banner two", ""] : []);
+const banner = (c: Context): ReadonlyArray<string> =>
+  c.s.banner ? ["# banner one", "# banner two", ""] : [];
 
 const above = (c: Context): ReadonlyArray<string> => (c.s.above ? ["# above the key"] : []);
 
@@ -596,7 +648,11 @@ const builders = {
 
   // (b) a dotted key under a header, the table's own word left off.
   dottedUnder: (c: Context): Built => ({
-    template: body(c, [header(c.r.path.slice(0, 1)), keyed(c, c.r.path.slice(1).join(".")), ...neighbor(c, "later")]),
+    template: body(c, [
+      header(c.r.path.slice(0, 1)),
+      keyed(c, c.r.path.slice(1).join(".")),
+      ...neighbor(c, "later"),
+    ]),
     neighbors: ["later"],
     ids: ["b"],
   }),
@@ -610,7 +666,11 @@ const builders = {
     const comma = `${MS},${ME}`;
 
     // The edited key is the first, the middle or the last of three members.
-    const [one, two, three] = { first: [own, first, last], middle: [first, own, last], last: [first, last, own] }[at];
+    const [one, two, three] = {
+      first: [own, first, last],
+      middle: [first, own, last],
+      last: [first, last, own],
+    }[at];
     const members = `${one}${comma} ${two}${comma} ${three}`;
 
     return {
@@ -681,13 +741,19 @@ const builders = {
 
   // (f) quoted key spellings, and a header with spaces.
   quotedRoot: (c: Context): Built => ({
-    template: body(c, [keyed(c, c.r.path.map((word) => `"${word}"`).join(".")), ...neighbor(c, "later")]),
+    template: body(c, [
+      keyed(c, c.r.path.map((word) => `"${word}"`).join(".")),
+      ...neighbor(c, "later"),
+    ]),
     neighbors: ["later"],
     ids: ["f"],
   }),
 
   literalRoot: (c: Context): Built => ({
-    template: body(c, [keyed(c, [`'${c.r.path[0]}'`, ...c.r.path.slice(1)].join(".")), ...neighbor(c, "later")]),
+    template: body(c, [
+      keyed(c, [`'${c.r.path[0]}'`, ...c.r.path.slice(1)].join(".")),
+      ...neighbor(c, "later"),
+    ]),
     neighbors: ["later"],
     ids: ["f"],
   }),
@@ -805,7 +871,14 @@ const patch = (draw: Draws, index: number, change: Partial<Style>): Style => ({
 });
 
 const plans = (draw: Draws): ReadonlyArray<Plan> => {
-  const plain = patch(draw, 0, { eol: "\n", final: true, above: false, banner: false, blanks: 0, tail: "" });
+  const plain = patch(draw, 0, {
+    eol: "\n",
+    final: true,
+    above: false,
+    banner: false,
+    blanks: 0,
+    tail: "",
+  });
   const b = builders;
 
   return [
@@ -846,12 +919,23 @@ const plans = (draw: Draws): ReadonlyArray<Plan> => {
       build: (c) => b.under(c, ["later"], ["g"]),
       style: patch(draw, 1, { tail }),
     })),
-    { build: (c) => b.under(c, ["later"], ["g"]), style: patch(draw, 2, { above: true, banner: true }) },
+    {
+      build: (c) => b.under(c, ["later"], ["g"]),
+      style: patch(draw, 2, { above: true, banner: true }),
+    },
     { build: b.inArray, three: false, kind: "texts" },
     // (h)
     ...(["\n", "\r\n"] as const).flatMap((eol): ReadonlyArray<Plan> => [
-      { build: (c) => b.missing(c, ["d", "h"]), three: false, style: patch(draw, 0, { eol, final: true }) },
-      { build: (c) => b.lastTable(c, ["d", "h"]), three: false, style: patch(draw, 1, { eol, final: false }) },
+      {
+        build: (c) => b.missing(c, ["d", "h"]),
+        three: false,
+        style: patch(draw, 0, { eol, final: true }),
+      },
+      {
+        build: (c) => b.lastTable(c, ["d", "h"]),
+        three: false,
+        style: patch(draw, 1, { eol, final: false }),
+      },
     ]),
     { build: (c) => b.under(c, ["other", "later"], ["a", "h"]), style: plain },
     // (i)
@@ -870,10 +954,15 @@ export const positions = (draw: Draws): ReadonlyArray<Position> =>
 /** A key set in each kind: the key exists, and the key is missing, so the value is written both ways. Reaches (j), (k) and (l). */
 export const valued = (draw: Draws): ReadonlyArray<Position> =>
   KINDS.flatMap((kind, n) => [
-    place(draw, n, { build: (c) => builders.under(c, [], ["a"]), kind, style: draw.styles[0] }, [VALUE_CLASS[kind]]),
-    place(draw, n, { build: (c) => builders.missing(c, ["d"]), kind, three: false, style: draw.styles[1] }, [
+    place(draw, n, { build: (c) => builders.under(c, [], ["a"]), kind, style: draw.styles[0] }, [
       VALUE_CLASS[kind],
     ]),
+    place(
+      draw,
+      n,
+      { build: (c) => builders.missing(c, ["d"]), kind, three: false, style: draw.styles[1] },
+      [VALUE_CLASS[kind]],
+    ),
   ]);
 
 /** The values a position is set to: the kind's drawn one first, then its edges. */
@@ -884,14 +973,17 @@ export const valuesFor = (draw: Draws, p: Position): ReadonlyArray<unknown> => {
 
   // An array of 60 items: the drawn items again, or one letter when none were drawn.
   const sixty =
-    p.kind === "texts" && own ? [Array.from({ length: 60 }, (_, n) => base[n % Math.max(1, base.length)] ?? "x")] : [];
+    p.kind === "texts" && own
+      ? [Array.from({ length: 60 }, (_, n) => base[n % Math.max(1, base.length)] ?? "x")]
+      : [];
 
   // A record of 60 keys and a table of 8 records of 8 keys: the width the drawn records once had, in one case in place of
   // every case. The keys are distinct and in a record key's alphabet: `aa`, `ab`, ... `ba`, ...
   const keys = (count: number) =>
     Array.from(
       { length: count },
-      (_, n) => `${String.fromCharCode(97 + Math.floor(n / 26))}${String.fromCharCode(97 + (n % 26))}`,
+      (_, n) =>
+        `${String.fromCharCode(97 + Math.floor(n / 26))}${String.fromCharCode(97 + (n % 26))}`,
     );
 
   const wide = (names: ReadonlyArray<string>, make: (n: number) => unknown) =>
@@ -1020,7 +1112,9 @@ const outcome = (exit: Exit.Exit<string, unknown>): Outcome => {
     return Outcome.cases.text.make({ text: exit.value });
   }
 
-  const errors = exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []));
+  const errors = exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  );
   const error = errors[0];
 
   // One edit, one error: never two, and never a defect beside it.
@@ -1048,8 +1142,13 @@ const outcome = (exit: Exit.Exit<string, unknown>): Outcome => {
       });
 };
 
-export const doSet = (group: Group, text: string, file: Setting.File, setting: Setting.Any, value: unknown) =>
-  Effect.map(Effect.exit(SettingGroup.edit(group, text, file).set(setting, value)), outcome);
+export const doSet = (
+  group: Group,
+  text: string,
+  file: Setting.File,
+  setting: Setting.Any,
+  value: unknown,
+) => Effect.map(Effect.exit(SettingGroup.edit(group, text, file).set(setting, value)), outcome);
 
 export const doRemove = (group: Group, text: string, file: Setting.File, setting: Setting.Any) =>
   Effect.map(Effect.exit(SettingGroup.edit(group, text, file).remove(setting)), outcome);
@@ -1073,7 +1172,10 @@ export const startOn = (group: Group, app: string, files: Files) =>
       const origins = yield* SettingGroup.origins(group);
 
       return { values, origins };
-    }).pipe(Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })), Effect.exit);
+    }).pipe(
+      Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })),
+      Effect.exit,
+    );
 
     return exit;
   }).pipe(
@@ -1143,7 +1245,9 @@ export const scoped = (draw: Draws): ReadonlyArray<Scoped> =>
 
         const other = declare("port", r.other.join("."));
         // The key is in the file it may not be set in, or it is not.
-        const lines = present ? [header(r.tp), `${r.key}${c.G}${c.old}`] : [header(r.tp), line(c, r.other, "7")];
+        const lines = present
+          ? [header(r.tp), `${r.key}${c.G}${c.old}`]
+          : [header(r.tp), line(c, r.other, "7")];
 
         return {
           app: draw.app,
@@ -1221,7 +1325,11 @@ export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
       const later = r.later;
       const target = declare("port", r.path.join("."));
       const other = declare("port", r.other.join("."));
-      const rule = declare("rule", later.join("."), fault === "scope" ? { files: [otherFile(file)] } : {});
+      const rule = declare(
+        "rule",
+        later.join("."),
+        fault === "scope" ? { files: [otherFile(file)] } : {},
+      );
 
       const key = later.at(-1);
 
@@ -1229,7 +1337,9 @@ export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
         scope: [header(later.slice(0, -1)), `${K}${key}${c.G}"robots"`],
         bad: [header(later.slice(0, -1)), `${K}${key}${c.G}12`],
         table: [`${K}${header(later)}`, `x${c.G}1`],
-        version: [`${K}${draw.app}-version${c.G}${file === "repo" ? '"not a version"' : '"1.0.0"'}`],
+        version: [
+          `${K}${draw.app}-version${c.G}${file === "repo" ? '"not a version"' : '"1.0.0"'}`,
+        ],
       }[fault];
 
       // The minimum version may not be set in the user file at all: that is a scope fault, not a bad version.
@@ -1241,7 +1351,9 @@ export const faulty = (draw: Draws): ReadonlyArray<Faulty> => {
       };
 
       const mine = [header(r.tp), line(c, r.other, "7")];
-      const located = locate(body(c, side === "before" ? [...block, ...mine] : [...mine, ...block]));
+      const located = locate(
+        body(c, side === "before" ? [...block, ...mine] : [...mine, ...block]),
+      );
 
       return [
         {
@@ -1275,7 +1387,9 @@ export const flat = (draw: Draws): ReadonlyArray<Flat> =>
     FLAT_KINDS.flatMap((kind, k) =>
       Array.from({ length: three ? 2 : 1 }, (_, n) => n + 1).map((depth): Flat => {
         const { r, c } = frame(draw, k + depth, three);
-        const raw = { integer: "5", float: "1.5", text: '"x"', boolean: "true", array: "[1, 2]" }[kind];
+        const raw = { integer: "5", float: "1.5", text: '"x"', boolean: "true", array: "[1, 2]" }[
+          kind
+        ];
         const above = r.path.slice(0, depth);
 
         // A plain value stands where a table goes: a root key at depth 1, a key under its parent's header deeper.
@@ -1309,7 +1423,9 @@ export const startRefusal = (exit: Exit.Exit<unknown, unknown>) => {
 
   const error = errors[0];
 
-  return Schema.is(SettingGroup.SettingsError)(error) ? { reason: error.reason, ...fileAt(error.place) } : undefined;
+  return Schema.is(SettingGroup.SettingsError)(error)
+    ? { reason: error.reason, ...fileAt(error.place) }
+    : undefined;
 };
 
 /** (q) A fault at the edited setting itself: a bad old value, as a position the set and the remove can both read. */
@@ -1322,7 +1438,13 @@ export const ownFaults = (draw: Draws): ReadonlyArray<Position> => {
   ];
 
   return olds.map(([kind, raw, value], n) =>
-    place(draw, n + 1, { build: (c) => builders.under(c, ["other"], ["q"]), kind, three: n % 2 === 1, raw, value }),
+    place(draw, n + 1, {
+      build: (c) => builders.under(c, ["other"], ["q"]),
+      kind,
+      three: n % 2 === 1,
+      raw,
+      value,
+    }),
   );
 };
 
@@ -1358,7 +1480,8 @@ export const broken = (draw: Draws): ReadonlyArray<Broken> =>
   });
 
 /** How a kind's value is written in a file: the same value, by the fixture writer (a number-as-text setting writes text). */
-const fileForm = (kind: Kind, value: unknown) => (kind === "count" ? literal(String(value)) : literal(value));
+const fileForm = (kind: Kind, value: unknown) =>
+  kind === "count" ? literal(String(value)) : literal(value);
 
 /** (m) The value the file already holds: the same text, `1.0` for 1, and `'x'` for `"x"`. */
 export const unchanged = (draw: Draws): ReadonlyArray<Position> => [
@@ -1387,7 +1510,11 @@ export const unchanged = (draw: Draws): ReadonlyArray<Position> => [
 ];
 
 /** Every forms a secret takes in text: raw, JSON-escaped and URL-encoded. */
-export const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+export const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 /** (x) A secret-looking value, in each place a refusal could name it. */
 interface Hiding extends Scene {
@@ -1405,7 +1532,13 @@ export const hiding = (draw: Draws): ReadonlyArray<Hiding> => {
     build: (
       r: Names,
       c: Context,
-    ) => { text: string; target: Setting.Any; others: ReadonlyArray<Setting.Any>; value: unknown; file?: Setting.File },
+    ) => {
+      text: string;
+      target: Setting.Any;
+      others: ReadonlyArray<Setting.Any>;
+      value: unknown;
+      file?: Setting.File;
+    },
   ): Hiding => {
     const { r, c } = frame(draw, n, n % 2 === 0);
     const made = build(r, c);
@@ -1462,7 +1595,8 @@ export const hiding = (draw: Draws): ReadonlyArray<Hiding> => {
 };
 
 /** The text of the other file for a start after a removal: it holds the key, so the start reads the next source. */
-export const sibling = (p: Position): string => `${header(p.names.tp)}\n${p.names.key} = ${OLD[p.kind].raw}\n`;
+export const sibling = (p: Position): string =>
+  `${header(p.names.tp)}\n${p.names.key} = ${OLD[p.kind].raw}\n`;
 
 /** Class (y): every mode of a setting (restart, live, file-only, required), with a name of two words and one of three. */
 export const reachesY = (placed: ReadonlyArray<Position>) =>

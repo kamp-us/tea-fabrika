@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { checkCalls, checkHost, checkMonitors, checkSupervisor } from "./tea-host.ts";
 
 // The machines of the host (../../host), every law in every Msg order up to the bound, and every

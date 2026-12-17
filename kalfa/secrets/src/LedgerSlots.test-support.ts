@@ -17,6 +17,7 @@ import {
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Cause, Effect, Exit, Layer, Option, Predicate, Redacted, Schema, Stream } from "effect";
 import { Base64Url } from "effect/encoding";
+
 import { declare, memoryRoute, type Route, settings } from "./Fetch.test-support.ts";
 import * as SecretsLedger from "./LedgerSlots.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -45,7 +46,8 @@ export const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
 export const brief = (entry: Entry) => ({ id: entry.id, type: entry.type, body: entry.body });
 
 /** The types of a stream's entries, in order. */
-export const typesOf = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> => entries.map((entry) => entry.type);
+export const typesOf = (entries: ReadonlyArray<Entry>): ReadonlyArray<string> =>
+  entries.map((entry) => entry.type);
 
 /** The version a kept entry's body names, or none. */
 export const versionOf = (entry: Entry): string =>
@@ -61,7 +63,8 @@ export const versionOf = (entry: Entry): string =>
 export const memoryLedger: Layer.Layer<RemoteLedger> = MemoryLedger.layer();
 
 /** A fresh memory ledger that keeps no entry over `bytes`. */
-export const sizedLedger = (bytes: number): Layer.Layer<RemoteLedger> => MemoryLedger.layer({ limits: { bytes } });
+export const sizedLedger = (bytes: number): Layer.Layer<RemoteLedger> =>
+  MemoryLedger.layer({ limits: { bytes } });
 
 /** An append a wrapper sees: where, under which id, and the entry's type. */
 export interface AppendCall {
@@ -98,9 +101,13 @@ export const wrapped = (
     Effect.suspend(() =>
       rules.yields === undefined
         ? Effect.void
-        : Effect.forEach(Array.from({ length: Math.max(least, rules.yields()) }), () => Effect.yieldNow, {
-            discard: true,
-          }),
+        : Effect.forEach(
+            Array.from({ length: Math.max(least, rules.yields()) }),
+            () => Effect.yieldNow,
+            {
+              discard: true,
+            },
+          ),
     );
 
   return RemoteLedger.of({
@@ -119,9 +126,15 @@ export const wrapped = (
             case "fail":
               return Effect.fail(answer.error);
             case "lost":
-              return Effect.andThen(inner.append(stream, id, entry, options), Effect.fail(answer.error));
+              return Effect.andThen(
+                inner.append(stream, id, entry, options),
+                Effect.fail(answer.error),
+              );
             case "twice":
-              return Effect.andThen(inner.append(stream, id, entry, options), inner.append(stream, id, entry, options));
+              return Effect.andThen(
+                inner.append(stream, id, entry, options),
+                inner.append(stream, id, entry, options),
+              );
           }
         }),
       ),
@@ -132,7 +145,9 @@ export const wrapped = (
           Effect.sync(() => {
             const failure = rules.read?.(stream);
 
-            return failure === undefined ? inner.read(stream, after, options) : Stream.fail(failure);
+            return failure === undefined
+              ? inner.read(stream, after, options)
+              : Stream.fail(failure);
           }),
         ),
       ),
@@ -173,7 +188,8 @@ export const keyRing = (seed: string) => {
   const stand = standIn();
 
   return {
-    key: (version: number): Signer.PrivateKey => stand.key(Signature.rsaPkcs1v15Sha256, `${seed}-${version}`),
+    key: (version: number): Signer.PrivateKey =>
+      stand.key(Signature.rsaPkcs1v15Sha256, `${seed}-${version}`),
     signer: stand.layer,
   };
 };
@@ -193,7 +209,10 @@ export const declared = (name: string) => {
     keyName,
     secret: declare(secretName),
     key: declareKey(keyName),
-    routes: [memoryRoute(secretName, "value"), memoryRoute(keyName, "key")] satisfies ReadonlyArray<Route>,
+    routes: [
+      memoryRoute(secretName, "value"),
+      memoryRoute(keyName, "key"),
+    ] satisfies ReadonlyArray<Route>,
   };
 };
 
@@ -206,7 +225,11 @@ export const startOn = (
   app: Declared,
   slots: Layer.Layer<SecretsLedgerSlots, never, RemoteLedger> = SecretsLedger.layer,
 ) =>
-  Secrets.layer({ stores: [MemoryStore.store], declared: [app.secret, app.key], settings: settings(app.routes) }).pipe(
+  Secrets.layer({
+    stores: [MemoryStore.store],
+    declared: [app.secret, app.key],
+    settings: settings(app.routes),
+  }).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(MemoryStore.Contents, contents),
@@ -250,7 +273,11 @@ export const drawnVersions = () => {
           Effect.sync(
             () =>
               new Store.Found({
-                value: { signature: new Uint8Array([1, 2, 3]), version: current, publicKey: keyOf(current) },
+                value: {
+                  signature: new Uint8Array([1, 2, 3]),
+                  version: current,
+                  publicKey: keyOf(current),
+                },
               }),
           ),
         current: (_item: string) => Effect.sync(() => new Store.Found({ value: keyOf(current) })),
@@ -267,7 +294,9 @@ export const failureIn = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 
 /** Whether an exit ended in a defect, and no typed failure. */
 export const died = <A, E>(exit: Exit.Exit<A, E>): boolean =>
-  Exit.isFailure(exit) && Option.isNone(Cause.findErrorOption(exit.cause)) && Cause.hasDies(exit.cause);
+  Exit.isFailure(exit) &&
+  Option.isNone(Cause.findErrorOption(exit.cause)) &&
+  Cause.hasDies(exit.cause);
 
 /** What a law compares of a use's failure: its tag, and its reason's tag when it has one. */
 export const shapeOf = (error: unknown) => ({

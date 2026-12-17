@@ -3,8 +3,26 @@
 // kind of answer (authorize, deny, expire, unreachable, rate limited) in each run, so every class is reached every time. It watches every span and log line
 // a run makes, and looks for the token in each, in every form a careless line could write it.
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Effect, Exit, type Layer, Option, Predicate, Redacted, Stream } from "effect";
-import { accountNumber, displays, secretForms, showsAny, spanText, tokenText } from "./Accounts.test-support.ts";
+import {
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  type Layer,
+  Option,
+  Predicate,
+  Redacted,
+  Stream,
+} from "effect";
+
+import {
+  accountNumber,
+  displays,
+  secretForms,
+  showsAny,
+  spanText,
+  tokenText,
+} from "./Accounts.test-support.ts";
 import { Accounts, type Authorizing } from "./Accounts.ts";
 import { AccountId, type Site } from "./Ids.ts";
 import { SEED, watched } from "./Keys.test-support.ts";
@@ -36,7 +54,12 @@ export type Scripted =
   | { readonly _tag: "rateLimited" };
 
 /** What one run draws: two tokens and two account ids, never one id. */
-const runTexture = Arbitrary.all({ token: tokenText, other: tokenText, id: accountNumber, second: accountNumber });
+const runTexture = Arbitrary.all({
+  token: tokenText,
+  other: tokenText,
+  id: accountNumber,
+  second: accountNumber,
+});
 
 type Run = typeof runTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -49,8 +72,13 @@ const REFUSALS = [
 ] as const;
 
 /** Every scripted answer of a draw, the authorize first, each with the word the span's answer must hold. */
-const everyAnswer = (run: Run): ReadonlyArray<{ readonly answer: Scripted; readonly word: string }> => [
-  { answer: { _tag: "authorize", id: AccountId.make(run.id), token: run.token }, word: "authorized" },
+const everyAnswer = (
+  run: Run,
+): ReadonlyArray<{ readonly answer: Scripted; readonly word: string }> => [
+  {
+    answer: { _tag: "authorize", id: AccountId.make(run.id), token: run.token },
+    word: "authorized",
+  },
   ...REFUSALS.map(({ kind, reason }) => ({ answer: { _tag: kind }, word: reason })),
 ];
 
@@ -89,7 +117,11 @@ const failureOf = (exit: Exit.Exit<void, unknown>): unknown => {
  *
  * @category laws
  */
-export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, options: SuiteOptions): void => {
+export const accounts = <R, E>(
+  name: string,
+  subject: AccountsSubject<R, E>,
+  options: SuiteOptions,
+): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
   /** One run of `authorize` on a site built from the subject's layer, after scripting `answers` on it. */
@@ -104,7 +136,9 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
 
           const service = yield* Accounts;
 
-          yield* Stream.runForEach(service.authorize, (value) => Effect.sync(() => values.push(value)));
+          yield* Stream.runForEach(service.authorize, (value) =>
+            Effect.sync(() => values.push(value)),
+          );
         }).pipe(Effect.provide(subject.accounts)),
       );
 
@@ -126,7 +160,9 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
       { drawn: runTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const ran = yield* authorizeOnce([{ _tag: "authorize", id: AccountId.make(drawn.id), token: drawn.token }]);
+          const ran = yield* authorizeOnce([
+            { _tag: "authorize", id: AccountId.make(drawn.id), token: drawn.token },
+          ]);
 
           expect(failureOf(ran.exit), "it ends").toBe("ended");
           expect(
@@ -157,7 +193,11 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
           for (const { kind, tag, reason } of REFUSALS) {
             const ran = yield* authorizeOnce([{ _tag: kind }]);
 
-            expect(failureOf(ran.exit), `${kind}: the failure`).toEqual({ _tag: tag, site: subject.site, reason });
+            expect(failureOf(ran.exit), `${kind}: the failure`).toEqual({
+              _tag: tag,
+              site: subject.site,
+              reason,
+            });
             expect(
               ran.values.filter((value) => value._tag === "authorized"),
               `${kind}: no authorized`,
@@ -197,13 +237,19 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
           const second = AccountId.make(otherId(drawn));
 
           // The first site is scripted and never asked.
-          yield* Effect.provide(subject.script({ _tag: "authorize", id: first, token: drawn.token }), subject.accounts);
+          yield* Effect.provide(
+            subject.script({ _tag: "authorize", id: first, token: drawn.token }),
+            subject.accounts,
+          );
 
           const ran = yield* authorizeOnce([{ _tag: "authorize", id: second, token: drawn.other }]);
           const last = ran.values.at(-1);
 
           expect(failureOf(ran.exit), "the second run ends").toBe("ended");
-          expect(last?._tag === "authorized" ? last.account.id : undefined, "the second site's own id").toBe(second);
+          expect(
+            last?._tag === "authorized" ? last.account.id : undefined,
+            "the second site's own id",
+          ).toBe(second);
         }),
       run,
     );
@@ -215,11 +261,17 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
       { drawn: runTexture },
       ({ drawn }) =>
         Effect.gen(function* () {
-          const held: Scripted = { _tag: "authorize", id: AccountId.make(drawn.id), token: drawn.token };
+          const held: Scripted = {
+            _tag: "authorize",
+            id: AccountId.make(drawn.id),
+            token: drawn.token,
+          };
 
           for (const { answer } of everyAnswer(drawn)) {
             // A refusal is scripted ahead of an authorize of the drawn token, so the site holds the token while it refuses.
-            const ran = yield* authorizeOnce(answer._tag === "authorize" ? [answer] : [answer, held]);
+            const ran = yield* authorizeOnce(
+              answer._tag === "authorize" ? [answer] : [answer, held],
+            );
             const tokens = secretForms(drawn.token);
             const failures = Exit.isFailure(ran.exit)
               ? [...displays(Cause.squash(ran.exit.cause)), Cause.pretty(ran.exit.cause)]
@@ -237,7 +289,9 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
               }
 
               // A code past the types that is no Redacted is read as it is, so the lines below catch it in print.
-              const code = Redacted.isRedacted(value.code) ? Redacted.value(value.code) : String(value.code);
+              const code = Redacted.isRedacted(value.code)
+                ? Redacted.value(value.code)
+                : String(value.code);
 
               expect(code.length, `${answer._tag}: a code is shown`).toBeGreaterThan(0);
               expect(
@@ -248,7 +302,9 @@ export const accounts = <R, E>(name: string, subject: AccountsSubject<R, E>, opt
                 showsAny([...displays(value), ...failures], [code]),
                 `${answer._tag}: the show prints no code`,
               ).toEqual([]);
-              expect(String(value.code), `${answer._tag}: the code prints as redacted`).toBe("<redacted>");
+              expect(String(value.code), `${answer._tag}: the code prints as redacted`).toBe(
+                "<redacted>",
+              );
             }
           }
         }),

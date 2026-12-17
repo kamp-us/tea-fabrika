@@ -3,6 +3,7 @@ import { memoryTracing } from "@kampus/fabrika-old/otel";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Arbitrary, Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { endingsOf, LANE, LIMIT_MS, runCase, type Seen } from "./lane-ends.ts";
 
 // A lane is one job, so one trace: the law, on the real host and the in-memory ledger
@@ -20,7 +21,9 @@ const program = (span: ReadableSpan) => span.attributes["tea.program.name"];
 const traced = (endings: Seen["children"][number]["ending"][]) =>
   Effect.gen(function* () {
     const { spans, layer } = memoryTracing({ raw: true });
-    const seen = yield* runCase({ endings, variant: "fixed", limitMs: LIMIT_MS }).pipe(Effect.provide(layer));
+    const seen = yield* runCase({ endings, variant: "fixed", limitMs: LIMIT_MS }).pipe(
+      Effect.provide(layer),
+    );
     return { seen, spans };
   });
 
@@ -38,10 +41,14 @@ const oneTrace = ({ seen, spans }: { seen: Seen; spans: readonly ReadableSpan[] 
 describe("a lane and its stages share one trace", () => {
   it("on any endings: every span is in the lane's trace, each stage's run among them", async () => {
     const r = await Effect.runPromise(
-      Arbitrary.checkEffect(endingsOf(), (endings) => traced([...endings]).pipe(Effect.map(oneTrace)), {
-        runs: 20,
-        seed: 72,
-      }),
+      Arbitrary.checkEffect(
+        endingsOf(),
+        (endings) => traced([...endings]).pipe(Effect.map(oneTrace)),
+        {
+          runs: 20,
+          seed: 72,
+        },
+      ),
     );
     expect(Arbitrary.formatCheckFailure(r)).toBeUndefined();
   });

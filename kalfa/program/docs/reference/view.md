@@ -9,13 +9,13 @@ import * as ProgramView from "@kalfa/program/view";
 
 The entry point names no drawing library, and imports the Ledger only as types, so a page can import it.
 
-| Group | Names |
-| --- | --- |
-| A view | `define`, `keyed`, `props`, and the types `View`, `ViewOptions`, `Props`, `Refusal`, `InputOf`, `OutputOf`, `Pressable`, `Keyed` |
-| A page | `page`, `press`, `sent`, `heard`, and the types `Page`, `Press` |
-| Output entries | `Shown`, `Refused`, `OutputEntry`, `decodeEntry`, and the type `Heard` |
-| The stream | `outputStream` |
-| The admission | `admissions`, `InboxAdmission` |
+| Group          | Names                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A view         | `define`, `keyed`, `props`, and the types `View`, `ViewOptions`, `Props`, `Refusal`, `InputOf`, `OutputOf`, `Pressable`, `Keyed` |
+| A page         | `page`, `press`, `sent`, `heard`, and the types `Page`, `Press`                                                                  |
+| Output entries | `Shown`, `Refused`, `OutputEntry`, `decodeEntry`, and the type `Heard`                                                           |
+| The stream     | `outputStream`                                                                                                                   |
+| The admission  | `admissions`, `InboxAdmission`                                                                                                   |
 
 ## `define`
 
@@ -23,11 +23,11 @@ The entry point names no drawing library, and imports the Ledger only as types, 
 ProgramView.define(program, { render, keys?, refused? }): View<P, Node>
 ```
 
-| Option | Type | What it is |
-| --- | --- | --- |
-| `render` | `(props: Props<P>) => Node` | Draws the page. `Node` is whatever the page's library draws. |
-| `keys` | `{ [tag in Keyed<P>]?: ReadonlyArray<string> }` | The keys of each input that carries no data. |
-| `refused` | `(press, error: string) => string` | The words for a refusal of one of this page's presses. Left out: `Refused: <error>`. |
+| Option    | Type                                            | What it is                                                                           |
+| --------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `render`  | `(props: Props<P>) => Node`                     | Draws the page. `Node` is whatever the page's library draws.                         |
+| `keys`    | `{ [tag in Keyed<P>]?: ReadonlyArray<string> }` | The keys of each input that carries no data.                                         |
+| `refused` | `(press, error: string) => string`              | The words for a refusal of one of this page's presses. Left out: `Refused: <error>`. |
 
 - It takes a program or a supervised one. A program that shows nothing does not compile; sent past the types, it throws
   `program <program> shows nothing, so it has no view`.
@@ -36,42 +36,42 @@ ProgramView.define(program, { render, keys?, refused? }): View<P, Node>
 
 ## Types of a view
 
-| Type | What it is |
-| --- | --- |
-| `InputOf<P>` | The messages a program reads. |
-| `OutputOf<P>` | What a program shows. |
-| `Pressable<P>` | `InputOf<P>` without `Process.Timeout` and `Process.Down`, taken out by type. An input of the program's own that shares a tag with them stays. |
-| `Keyed<P>` | The tags of the pressable inputs that carry no data, a class's input with no fields among them: the only ones a key may name. |
-| `ViewOptions<P, Node>` | `{ render, keys?, refused? }`. |
-| `View<P, Node>` | `ViewOptions` with `program` and `data: Schema.Codec<OutputOf<P>, Json>`. |
-| `Refusal<In>` | `{ press, error, words }`: a press the program refused, its error's tag, and the words the view gives it. |
-| `Props<P>` | What `render` is handed. See below. |
+| Type                   | What it is                                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `InputOf<P>`           | The messages a program reads.                                                                                                                  |
+| `OutputOf<P>`          | What a program shows.                                                                                                                          |
+| `Pressable<P>`         | `InputOf<P>` without `Process.Timeout` and `Process.Down`, taken out by type. An input of the program's own that shares a tag with them stays. |
+| `Keyed<P>`             | The tags of the pressable inputs that carry no data, a class's input with no fields among them: the only ones a key may name.                  |
+| `ViewOptions<P, Node>` | `{ render, keys?, refused? }`.                                                                                                                 |
+| `View<P, Node>`        | `ViewOptions` with `program` and `data: Schema.Codec<OutputOf<P>, Json>`.                                                                      |
+| `Refusal<In>`          | `{ press, error, words }`: a press the program refused, its error's tag, and the words the view gives it.                                      |
+| `Props<P>`             | What `render` is handed. See below.                                                                                                            |
 
 ### `Props`
 
-| Field | Type | What it is |
-| --- | --- | --- |
-| `data` | `OutputOf<P>` | The newest output the page heard. Never missing: a page draws nothing until its first `shown`. |
-| `press` | `(input: Pressable<P>) => void` | The page's own send, handed to `props`. |
-| `hint` | `(tag: Keyed<P>) => string \| null` | The first key bound to an input, for a footer hint, or null. |
-| `waiting` | `ReadonlyArray<Pressable<P>>` | This page's presses no entry has answered yet, in the order sent. |
-| `refusal` | `Option<Refusal<Pressable<P>>>` | The latest refusal of one of this page's presses. |
+| Field     | Type                                | What it is                                                                                     |
+| --------- | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `data`    | `OutputOf<P>`                       | The newest output the page heard. Never missing: a page draws nothing until its first `shown`. |
+| `press`   | `(input: Pressable<P>) => void`     | The page's own send, handed to `props`.                                                        |
+| `hint`    | `(tag: Keyed<P>) => string \| null` | The first key bound to an input, for a footer hint, or null.                                   |
+| `waiting` | `ReadonlyArray<Pressable<P>>`       | This page's presses no entry has answered yet, in the order sent.                              |
+| `refusal` | `Option<Refusal<Pressable<P>>>`     | The latest refusal of one of this page's presses.                                              |
 
 ## `keyed` and `props`
 
-| Call | Type | What it gives |
-| --- | --- | --- |
-| `keyed(view, key)` | `Option<Pressable<P>>` | The input one keystroke presses, built as `{ _tag }` and decoded with the inputs codec, so a class's input is that class's value. None for a key no row holds, which the frame keeps for itself. |
-| `props(view, page, press)` | `Option<Props<P>>` | What `render` is handed, or none until the page has heard its first `shown`. |
+| Call                       | Type                   | What it gives                                                                                                                                                                                    |
+| -------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `keyed(view, key)`         | `Option<Pressable<P>>` | The input one keystroke presses, built as `{ _tag }` and decoded with the inputs codec, so a class's input is that class's value. None for a key no row holds, which the frame keeps for itself. |
+| `props(view, page, press)` | `Option<Props<P>>`     | What `render` is handed, or none until the page has heard its first `shown`.                                                                                                                     |
 
 ## A page
 
-| Call | Type | What it does |
-| --- | --- | --- |
-| `page()` | `Page<In, Out>` | A page that has heard nothing and sent nothing. |
+| Call                 | Type                          | What it does                                                                                                                            |
+| -------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `page()`             | `Page<In, Out>`               | A page that has heard nothing and sent nothing.                                                                                         |
 | `press(view, input)` | `Effect<Press<Pressable<P>>>` | A new press: a random UUID for its id, from Effect's `WebCrypto` reference, so it needs nothing, and its body in the inputs' JSON form. |
-| `sent(page, press)` | `Page<In, Out>` | The page sent `press`: it waits, and the refusal clears. |
-| `heard(page, entry)` | `Page<In, Out>` | The page heard one output entry. |
+| `sent(page, press)`  | `Page<In, Out>`               | The page sent `press`: it waits, and the refusal clears.                                                                                |
+| `heard(page, entry)` | `Page<In, Out>`               | The page heard one output entry.                                                                                                        |
 
 - `Press<In>` is `{ id, input, body }`. `id` is a `DeliveryId`: the inbox entry id and the step's delivery id. `body` is
   the input's JSON form, the inbox entry's body.
@@ -92,11 +92,11 @@ ProgramView.define(program, { render, keys?, refused? }): View<P, Node>
 
 The entries of a pane's output stream. The entry's Ledger `type` is its `_tag`, and the body holds the `_tag` too.
 
-| Schema | Body |
-| --- | --- |
-| `Shown` | `shown { answers: DeliveryId[], value: Json }`: one output, the delivery ids it answers, and the value's JSON form. |
-| `Refused` | `refused { answers: DeliveryId, error: string }`: a step that failed with a typed error, the one id it answers, and the error's tag. |
-| `OutputEntry` | `Shown \| Refused` |
+| Schema        | Body                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `Shown`       | `shown { answers: DeliveryId[], value: Json }`: one output, the delivery ids it answers, and the value's JSON form.                  |
+| `Refused`     | `refused { answers: DeliveryId, error: string }`: a step that failed with a typed error, the one id it answers, and the error's tag. |
+| `OutputEntry` | `Shown \| Refused`                                                                                                                   |
 
 `decodeEntry(view)(body)` gives `Result<Heard<OutputOf<P>>, SchemaError>`. It is pure. A body that fits neither entry,
 or a value the outputs schema refuses, is a failure. `Heard<Out>` is a `Refused`, or a `shown` whose `value` is decoded
@@ -122,10 +122,10 @@ to the program's own type.
 
 ## The inbox admission
 
-| Name | Type | What it is |
-| --- | --- | --- |
+| Name                   | Type                                                                       | What it is                                                                       |
+| ---------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `admissions(programs)` | `{ list: readonly [typeof InboxAdmission], layer: Layer<InboxAdmission> }` | The admission over every program the app runs, as a Ledger's admissions take it. |
-| `InboxAdmission` | `Context.Service` keyed `@kalfa/program/view/InboxAdmission` | A `LedgerAdmission` that checks every append to `inbox/<process name>`. |
+| `InboxAdmission`       | `Context.Service` keyed `@kalfa/program/view/InboxAdmission`               | A `LedgerAdmission` that checks every append to `inbox/<process name>`.          |
 
 - Every other stream passes.
 - **The name's program** is the newest `started` fact on `processes/<process name>`. A name with none is refused, and so

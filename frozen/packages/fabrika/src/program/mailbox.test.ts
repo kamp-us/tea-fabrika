@@ -2,7 +2,18 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Context, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
 import fc from "fast-check";
 import { expectTypeOf } from "vitest";
-import { type Delivery, defineProgram, end, fork, MailboxFull, type Program, pipe, start, tell } from "./program.ts";
+
+import {
+  type Delivery,
+  defineProgram,
+  end,
+  fork,
+  MailboxFull,
+  type Program,
+  pipe,
+  start,
+  tell,
+} from "./program.ts";
 import { input, output } from "./shape.ts";
 import { memoryStorage } from "./storage.ts";
 
@@ -14,7 +25,8 @@ import { memoryStorage } from "./storage.ts";
 
 const numbers = (count: number) => Array.from({ length: count }, (_, i) => i);
 
-const turns = (n: number) => Effect.forEach(numbers(n), () => Effect.yieldNow, { discard: true, concurrency: 1 });
+const turns = (n: number) =>
+  Effect.forEach(numbers(n), () => Effect.yieldNow, { discard: true, concurrency: 1 });
 
 // ---------------------------------------------------------------- order
 
@@ -45,7 +57,8 @@ const served = (got: number[]) =>
     inputs: { a: input(Told, "A value."), b: input(Told, "Another value.") },
     outputs: {},
     main: ({ serve }) => {
-      const handle = ({ n, slow }: Told) => turns(slow).pipe(Effect.andThen(Effect.sync(() => got.push(n))));
+      const handle = ({ n, slow }: Told) =>
+        turns(slow).pipe(Effect.andThen(Effect.sync(() => got.push(n))));
       return serve({ a: handle, b: handle });
     },
   });
@@ -84,7 +97,9 @@ const mergedOrder = (list: readonly Step[]) =>
     const a = yield* Queue.bounded<Told, Cause.Done>(1000);
     const b = yield* Queue.bounded<Told, Cause.Done>(1000);
     const loop = yield* Stream.merge(Stream.fromQueue(a), Stream.fromQueue(b)).pipe(
-      Stream.runForEach(({ n, slow }) => turns(slow).pipe(Effect.andThen(Effect.sync(() => got.push(n))))),
+      Stream.runForEach(({ n, slow }) =>
+        turns(slow).pipe(Effect.andThen(Effect.sync(() => got.push(n)))),
+      ),
       Effect.forkChild,
     );
 
@@ -154,7 +169,10 @@ const lanes = (release: Deferred.Deferred<void>, heard: string[], capacity = 100
     main: ({ serve }) =>
       serve(
         {
-          line: (n) => Deferred.await(release).pipe(Effect.andThen(Effect.sync(() => heard.push(`line ${n}`)))),
+          line: (n) =>
+            Deferred.await(release).pipe(
+              Effect.andThen(Effect.sync(() => heard.push(`line ${n}`))),
+            ),
           signal: fork((s) => Effect.sync(() => heard.push(s))),
         },
         { until: ["line"] },
@@ -227,35 +245,37 @@ describe("a control input, handled beside the order", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("the same input, ordinary: the same full mailbox refuses it, which is the trap a control input is for", () =>
-    Effect.gen(function* () {
-      const plain = defineProgram({
-        name: "plain",
-        description: "A slow line, and a signal in the same order.",
-        capacity: 4,
-        inputs: { line: input(Schema.Int, "A line."), signal: input(Signal, "Ctrl-C.") },
-        outputs: {},
-        main: ({ serve }) => serve({ line: () => Effect.never, signal: () => Effect.void }),
-      });
-      const started = yield* start(plain, {});
+  it.live(
+    "the same input, ordinary: the same full mailbox refuses it, which is the trap a control input is for",
+    () =>
+      Effect.gen(function* () {
+        const plain = defineProgram({
+          name: "plain",
+          description: "A slow line, and a signal in the same order.",
+          capacity: 4,
+          inputs: { line: input(Schema.Int, "A line."), signal: input(Signal, "Ctrl-C.") },
+          outputs: {},
+          main: ({ serve }) => serve({ line: () => Effect.never, signal: () => Effect.void }),
+        });
+        const started = yield* start(plain, {});
 
-      if (started.kind !== "running") {
-        return yield* Effect.die("not started");
-      }
+        if (started.kind !== "running") {
+          return yield* Effect.die("not started");
+        }
 
-      yield* tell(started.run, "line", 0);
+        yield* tell(started.run, "line", 0);
 
-      while (started.run.mailbox().length > 0) {
-        yield* Effect.sleep("1 millis");
-      }
+        while (started.run.mailbox().length > 0) {
+          yield* Effect.sleep("1 millis");
+        }
 
-      for (const n of numbers(4)) {
-        yield* tell(started.run, "line", n + 1);
-      }
+        for (const n of numbers(4)) {
+          yield* tell(started.run, "line", n + 1);
+        }
 
-      const signal = yield* Effect.flip(tell(started.run, "signal", "interrupt"));
-      expect(signal).toMatchObject({ _tag: "MailboxFull", input: "signal", capacity: 4 });
-    }).pipe(Effect.scoped),
+        const signal = yield* Effect.flip(tell(started.run, "signal", "interrupt"));
+        expect(signal).toMatchObject({ _tag: "MailboxFull", input: "signal", capacity: 4 });
+      }).pipe(Effect.scoped),
   );
 
   it.live(
@@ -288,11 +308,17 @@ describe("a control input, handled beside the order", () => {
           return yield* Effect.die("not started");
         }
 
-        const words = yield* Effect.forEach(numbers(16), () => tell(started.run, "signal", "interrupt"), {
-          concurrency: 1,
-        });
+        const words = yield* Effect.forEach(
+          numbers(16),
+          () => tell(started.run, "signal", "interrupt"),
+          {
+            concurrency: 1,
+          },
+        );
         const seventeenth = yield* Effect.flip(tell(started.run, "signal", "interrupt"));
-        const waiting = yield* Effect.forkChild(Effect.suspend(() => started.run.offer("signal", "interrupt")));
+        const waiting = yield* Effect.forkChild(
+          Effect.suspend(() => started.run.offer("signal", "interrupt")),
+        );
         // All 16 taken, each in its handler; the 17th waits for one of them to end.
         const settled = () => {
           const { signal } = started.run.mailbox().inputs;
@@ -508,7 +534,8 @@ describe("pipes into the one mailbox", () => {
     description: "Sends 0, 1, 2, ... 9, then ends.",
     inputs: {},
     outputs: { n: output(Schema.Int, "A number.") },
-    main: ({ send }) => Effect.forEach(numbers(10), (n) => send("n", n), { discard: true, concurrency: 1 }),
+    main: ({ send }) =>
+      Effect.forEach(numbers(10), (n) => send("n", n), { discard: true, concurrency: 1 }),
   });
 
   it.live(
@@ -527,7 +554,8 @@ describe("pipes into the one mailbox", () => {
           main: ({ serve }) =>
             serve(
               {
-                n: ({ value, ack }) => Effect.sync(() => got.push(`n ${value}`)).pipe(Effect.andThen(ack)),
+                n: ({ value, ack }) =>
+                  Effect.sync(() => got.push(`n ${value}`)).pipe(Effect.andThen(ack)),
                 note: (text) => Effect.sync(() => got.push(text)),
               },
               { until: ["n"] },
@@ -625,7 +653,12 @@ describe("idle: every value told so far is handled", () => {
     const got: number[] = [];
     const seen = await Effect.runPromise(
       Effect.gen(function* () {
-        const started = yield* start(served(got), {}, {}, { id: "idle:1", storage: memoryStorage() });
+        const started = yield* start(
+          served(got),
+          {},
+          {},
+          { id: "idle:1", storage: memoryStorage() },
+        );
 
         if (started.kind !== "running") {
           return yield* Effect.die("did not start");
@@ -653,7 +686,12 @@ describe("idle: every value told so far is handled", () => {
     const got: number[] = [];
     const ended = await Effect.runPromise(
       Effect.gen(function* () {
-        const started = yield* start(served(got), {}, {}, { id: "idle:2", storage: memoryStorage() });
+        const started = yield* start(
+          served(got),
+          {},
+          {},
+          { id: "idle:2", storage: memoryStorage() },
+        );
 
         if (started.kind !== "running") {
           return yield* Effect.die("did not start");
@@ -707,8 +745,12 @@ describe("the types of serve", () => {
         ),
     });
     type Typed = typeof typed;
-    expectTypeOf<Typed extends Program<any, any, any, any, infer E, any> ? E : never>().toEqualTypeOf<Boom>();
-    expectTypeOf<Typed extends Program<any, any, any, any, any, infer R> ? R : never>().toEqualTypeOf<Clock2>();
+    expectTypeOf<
+      Typed extends Program<any, any, any, any, infer E, any> ? E : never
+    >().toEqualTypeOf<Boom>();
+    expectTypeOf<
+      Typed extends Program<any, any, any, any, any, infer R> ? R : never
+    >().toEqualTypeOf<Clock2>();
   });
 
   it("an input with no handler, a handler for no input, a value of the wrong type, a bad until, and a fork on the wrong input do not compile", () => {
@@ -772,7 +814,14 @@ describe("the types of serve", () => {
           serve({ n: fork(() => Effect.void), quit: () => end, signal }),
       }),
     ];
-    expect(programs.map((p) => p.name)).toEqual(["missing", "extra", "wrong", "until", "unforked", "forked"]);
+    expect(programs.map((p) => p.name)).toEqual([
+      "missing",
+      "extra",
+      "wrong",
+      "until",
+      "unforked",
+      "forked",
+    ]);
   });
 
   it("past the types, a missing handler or a fork on the wrong input dies when serve starts, by name", async () => {

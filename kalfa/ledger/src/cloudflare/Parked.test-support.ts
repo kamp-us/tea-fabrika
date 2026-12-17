@@ -3,6 +3,7 @@
 // made for every class, so every class is reached in every run.
 import { Arbitrary, Array as Arr, Context, Effect, Layer, Result, type Scope } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { StorageFailed } from "../Errors.ts";
@@ -37,7 +38,9 @@ const REFUSED = "r/x";
 const entryOf = (id: string) => ({ type: "T", body: { id } });
 
 /** The app's admission: charges every entry of a stream under `c/` into `q/<stream>`, and refuses every entry of a stream under `r/`. */
-class Gate extends Context.Service<Gate, LedgerAdmission>()("@kalfa/ledger/cloudflare/Parked.test-support/Gate") {}
+class Gate extends Context.Service<Gate, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/Parked.test-support/Gate",
+) {}
 
 const gateLayer = Layer.succeed(
   Gate,
@@ -165,14 +168,20 @@ export class Model {
     const key = `${reader}\u0000${stream}`;
     const before = this.rows.get(key);
 
-    this.rows.set(key, { reader, stream, after: before === undefined ? after : Math.min(before.after, after) });
+    this.rows.set(key, {
+      reader,
+      stream,
+      after: before === undefined ? after : Math.min(before.after, after),
+    });
 
     return { _tag: "Parked" };
   }
 
   /** The wakes the heads now make, each row whose stream grew past its `after`, taken out. */
   woken(heads: ReadonlyMap<string, number>): ReadonlyArray<Wake> {
-    const due = [...this.rows.entries()].filter(([, row]) => (heads.get(row.stream) ?? 0) > row.after);
+    const due = [...this.rows.entries()].filter(
+      ([, row]) => (heads.get(row.stream) ?? 0) > row.after,
+    );
 
     for (const [key] of due) {
       this.rows.delete(key);
@@ -186,7 +195,11 @@ export class Model {
   }
 
   /** The rows, as the stand-in reads them. */
-  held(): ReadonlyArray<{ readonly reader: string; readonly stream: string; readonly after: number }> {
+  held(): ReadonlyArray<{
+    readonly reader: string;
+    readonly stream: string;
+    readonly after: number;
+  }> {
     return sortedRows([...this.rows.values()]);
   }
 }
@@ -196,19 +209,24 @@ export const sortedRows = <A extends { readonly reader: unknown; readonly stream
   rows: ReadonlyArray<A>,
 ): ReadonlyArray<A> =>
   rows.toSorted((left, right) =>
-    `${String(left.reader)} ${String(left.stream)}`.localeCompare(`${String(right.reader)} ${String(right.stream)}`),
+    `${String(left.reader)} ${String(left.stream)}`.localeCompare(
+      `${String(right.reader)} ${String(right.stream)}`,
+    ),
   );
 
 /** The parked rows the stand-in holds, as plain records. */
 export const parkedIn = (standIn: StandIn) =>
   sortedRows(
-    standIn
-      .parked()
-      .map((row) => ({ reader: String(row["reader"]), stream: String(row["stream"]), after: Number(row["after"]) })),
+    standIn.parked().map((row) => ({
+      reader: String(row["reader"]),
+      stream: String(row["stream"]),
+      after: Number(row["after"]),
+    })),
   );
 
 /** Waits on the live clock until every piece of work the stand-in handed `waitUntil` has settled. */
-export const backgroundDone = (standIn: StandIn): Effect.Effect<void> => Effect.promise(() => standIn.background());
+export const backgroundDone = (standIn: StandIn): Effect.Effect<void> =>
+  Effect.promise(() => standIn.background());
 
 /** Lets every other fiber and promise run on the live clock until `done` holds, at most `within` milliseconds; answers whether it held. */
 export const settled = (done: () => boolean, within = 2_000): Effect.Effect<boolean> =>
@@ -239,7 +257,11 @@ type Write = (typeof WRITES)[number];
 
 /** What (b) draws: 1 to 6 writes, each a class, a stream of the pool and a size; every class follows them once. */
 export const writesTexture = Arbitrary.array(
-  Arbitrary.all({ kind: between(0, WRITES.length - 1), stream: between(0, POOL.length - 1), size: between(1, 3) }),
+  Arbitrary.all({
+    kind: between(0, WRITES.length - 1),
+    stream: between(0, POOL.length - 1),
+    size: between(1, 3),
+  }),
   { minLength: 1, maxLength: 6 },
 );
 
@@ -254,12 +276,19 @@ interface OneWrite {
 /** The writes of a run: the drawn ones, then every class once, each with its own number. */
 export const writesOf = (drawn: Drawn<typeof writesTexture>): ReadonlyArray<OneWrite> =>
   [
-    ...drawn.map((each) => ({ kind: Arr.getUnsafe(WRITES, each.kind), stream: each.stream, size: each.size })),
+    ...drawn.map((each) => ({
+      kind: Arr.getUnsafe(WRITES, each.kind),
+      stream: each.stream,
+      size: each.size,
+    })),
     ...WRITES.map((kind, at) => ({ kind, stream: at % POOL.length, size: 1 + (at % 3) })),
   ].map((each, n) => ({ ...each, n }));
 
 /** Runs one write of (b), to its end. */
-export const write = (ledger: Ledger["Service"], each: OneWrite): Effect.Effect<unknown, unknown> => {
+export const write = (
+  ledger: Ledger["Service"],
+  each: OneWrite,
+): Effect.Effect<unknown, unknown> => {
   const stream = Arr.getUnsafe(POOL, each.stream);
   const id = `w-${each.n}`;
   const steps = Arr.range(0, each.size - 1).map((at) => ({
@@ -277,7 +306,9 @@ export const write = (ledger: Ledger["Service"], each: OneWrite): Effect.Effect<
     case "an IdReused":
       return ledger.append(OUTSIDE, EntryId.make("seed"), { type: "T", body: { other: each.n } });
     case "a RevisionConflict":
-      return ledger.append(stream, EntryId.make(id), entryOf(id), { expectedRevision: Revision.make(999) });
+      return ledger.append(stream, EntryId.make(id), entryOf(id), {
+        expectedRevision: Revision.make(999),
+      });
     case "an append the admission refuses":
       return ledger.append(REFUSED, EntryId.make(id), entryOf(id));
     case "an append the admission charges into a parked stream":

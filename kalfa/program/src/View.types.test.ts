@@ -7,6 +7,7 @@ import { defaults, type Ledger, type RemoteLedger } from "@kalfa/ledger";
 import type { Admissions } from "@kalfa/ledger/cloudflare";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { DateTime, Effect, Layer, type Option, Schema } from "effect";
+
 import { Process, Program } from "./index.ts";
 import * as ProgramView from "./view.ts";
 import {
@@ -64,7 +65,10 @@ const pressTypes = () =>
 
 // V2. Plant: type `keys` as `Partial<Record<InputOf<P>["_tag"], ReadonlyArray<string>>>`, and the `open` and `filter` lines compile.
 const keyTypes = () => {
-  const view = ProgramView.define(board, { render, keys: { refresh: ["r"], clear: ["c", "x"], toggle: ["t"] } });
+  const view = ProgramView.define(board, {
+    render,
+    keys: { refresh: ["r"], clear: ["c", "x"], toggle: ["t"] },
+  });
   // @ts-expect-error `open` carries a field
   const open = () => ProgramView.define(board, { render, keys: { open: ["o"] } });
   // @ts-expect-error `filter` carries an optional field
@@ -86,13 +90,17 @@ const timerTypes = () => {
 
   expectTypeOf<ProgramView.Pressable<typeof watch>>().toEqualTypeOf<Watched>();
   expectTypeOf<Parameters<ProgramView.Props<typeof watch>["press"]>[0]>().toEqualTypeOf<Watched>();
-  expectTypeOf<ProgramView.Props<typeof watch>["waiting"]>().toEqualTypeOf<ReadonlyArray<Watched>>();
+  expectTypeOf<ProgramView.Props<typeof watch>["waiting"]>().toEqualTypeOf<
+    ReadonlyArray<Watched>
+  >();
   expectTypeOf<
     Parameters<NonNullable<ProgramView.ViewOptions<typeof watch, null>["refused"]>>[0]
   >().toEqualTypeOf<Watched>();
   expectTypeOf<ProgramView.Keyed<typeof watch>>().toEqualTypeOf<"refresh">();
   expectTypeOf<ProgramView.InputOf<typeof watch>>().toEqualTypeOf<Watched | Timeout | Down>();
-  expectTypeOf<ProgramView.Pressable<typeof own>>().toEqualTypeOf<typeof Refresh.Type | typeof OwnDown.Type>();
+  expectTypeOf<ProgramView.Pressable<typeof own>>().toEqualTypeOf<
+    typeof Refresh.Type | typeof OwnDown.Type
+  >();
 
   const view = ProgramView.define(watch, { render });
   const at = DateTime.makeUnsafe(0);

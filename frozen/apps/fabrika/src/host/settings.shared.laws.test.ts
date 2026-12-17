@@ -2,8 +2,10 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import * as fc from "fast-check";
 import { afterEach, expect, it } from "vitest";
+
 import { home, options, plant } from "../project.test-support.ts";
 
 const children: ChildProcessWithoutNullStreams[] = [];
@@ -31,15 +33,19 @@ const preserved = (text: string, left: string, right: string) => {
 };
 
 const worker = (folder: string) => {
-  const child = spawn(process.execPath, [new URL("./settings.shared.fixture.ts", import.meta.url).pathname, folder], {
-    env: {
-      ...process.env,
-      FABRIKA_HOME: folder,
-      FABRIKA_FOREGROUND: undefined,
-      TYPESAFE_API_KEY: undefined,
+  const child = spawn(
+    process.execPath,
+    [new URL("./settings.shared.fixture.ts", import.meta.url).pathname, folder],
+    {
+      env: {
+        ...process.env,
+        FABRIKA_HOME: folder,
+        FABRIKA_FOREGROUND: undefined,
+        TYPESAFE_API_KEY: undefined,
+      },
+      stdio: "pipe",
     },
-    stdio: "pipe",
-  });
+  );
   children.push(child);
   const lines: string[] = [];
   let pending = "";

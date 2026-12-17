@@ -3,8 +3,21 @@
 // restart and each stop is a record, and each restart is a span. They run in memory on every pull request, on the memory journal, the memory
 // records and Effect's TestClock.
 import { expect, it } from "@effect/vitest";
-import { Cause, DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect";
+import {
+  Cause,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Process, Program } from "./index.ts";
 import { tracing } from "./laws/support.test-support.ts";
 import {
@@ -105,7 +118,9 @@ it.effect.prop(
         ).toBe(1 + died);
       }
 
-      expect(said(seen.records), "one restart for each defect, numbered in order").toEqual(want.records);
+      expect(said(seen.records), "one restart for each defect, numbered in order").toEqual(
+        want.records,
+      );
 
       for (const message of run.messages) {
         const ids = world.ids.get(`p/step/${message.id}`) ?? [];
@@ -116,7 +131,9 @@ it.effect.prop(
         ).toBeLessThanOrEqual(1);
 
         if (handed && ids.length > 0) {
-          expect(ids[0], `step ${message.id}: the id it was handed in with`).toBe(`d-${message.id}`);
+          expect(ids[0], `step ${message.id}: the id it was handed in with`).toBe(
+            `d-${message.id}`,
+          );
         }
       }
     }).pipe(Effect.provide(layers)),
@@ -156,7 +173,9 @@ it.effect.prop(
       expect(defects.length, "one defect").toBe(1);
 
       if (last !== undefined && Option.isSome(last.defect)) {
-        expect(defects[0] === last.defect.value, "the last life's defect, the same object").toBe(true);
+        expect(defects[0] === last.defect.value, "the last life's defect, the same object").toBe(
+          true,
+        );
       }
 
       const runs = new Map(world.runs);
@@ -165,7 +184,9 @@ it.effect.prop(
       yield* TestClock.adjust("1 day");
 
       expect(new Map(world.runs), "no body ran again").toEqual(runs);
-      expect((yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records)).length).toBe(records);
+      expect((yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records)).length).toBe(
+        records,
+      );
     }).pipe(Effect.provide(layers)),
   check(200),
 );
@@ -192,11 +213,15 @@ it.effect.prop(
       const [a, b, c] = yield* drive(
         Effect.all(
           [
-            Effect.exit(into(Stream.fromIterable(recovering.messages).pipe(same(recovering.args)), outputs.a)),
-            Effect.exit(into(Stream.fromIterable(looping.messages).pipe(same(looping.args)), outputs.b)).pipe(
-              Effect.provide(Layer.fresh(Journal.layerMemory)),
+            Effect.exit(
+              into(Stream.fromIterable(recovering.messages).pipe(same(recovering.args)), outputs.a),
             ),
-            Effect.exit(into(Stream.fromIterable(other.messages).pipe(another(other.args)), outputs.c)),
+            Effect.exit(
+              into(Stream.fromIterable(looping.messages).pipe(same(looping.args)), outputs.b),
+            ).pipe(Effect.provide(Layer.fresh(Journal.layerMemory))),
+            Effect.exit(
+              into(Stream.fromIterable(other.messages).pipe(another(other.args)), outputs.c),
+            ),
           ],
           { concurrency: "unbounded" },
         ),
@@ -218,10 +243,13 @@ it.effect.prop(
       const order = (list: ReadonlyArray<{ _tag: string; restarts: number }>) =>
         list.map((record) => `${record._tag}/${record.restarts}`).toSorted();
 
-      expect(byName("other"), "the other program's records are its own").toEqual(model(other, m).records);
-      expect(order(byName("flaky")), "the one program's records are its two processes' own").toEqual(
-        order([...model(recovering, m).records, ...model(looping, m).records]),
+      expect(byName("other"), "the other program's records are its own").toEqual(
+        model(other, m).records,
       );
+      expect(
+        order(byName("flaky")),
+        "the one program's records are its two processes' own",
+      ).toEqual(order([...model(recovering, m).records, ...model(looping, m).records]));
     }).pipe(Effect.provide(layers)),
   check(100),
 );
@@ -247,16 +275,27 @@ const neverCase = (draw: Draw, kind: (typeof NEVER)[number]) => {
         input: undefined,
       };
     case "initTyped":
-      return { run: { ...base, args: Args.make({ ...base.args, initTyped: true }) }, input: undefined };
+      return {
+        run: { ...base, args: Args.make({ ...base.args, initTyped: true }) },
+        input: undefined,
+      };
     case "inputTyped":
-      return { run: base, input: Stream.fromIterable(base.messages).pipe(Stream.concat(Stream.fail(new Oops()))) };
+      return {
+        run: base,
+        input: Stream.fromIterable(base.messages).pipe(Stream.concat(Stream.fail(new Oops()))),
+      };
     case "inputDefect":
-      return { run: base, input: Stream.fromIterable(base.messages).pipe(Stream.concat(Stream.die(defect))) };
+      return {
+        run: base,
+        input: Stream.fromIterable(base.messages).pipe(Stream.concat(Stream.die(defect))),
+      };
     case "hardStop":
       return {
         run: {
           ...base,
-          messages: base.messages.map((message) => (message.id === k ? Add.make({ ...message, wait: true }) : message)),
+          messages: base.messages.map((message) =>
+            message.id === k ? Add.make({ ...message, wait: true }) : message,
+          ),
         },
         input: undefined,
       };
@@ -264,7 +303,13 @@ const neverCase = (draw: Draw, kind: (typeof NEVER)[number]) => {
 };
 
 /** One run of a program, supervised or not, to its end, or stopped from outside once a step waits. */
-const runFor = (world: World, run: Run, input: Stream.Stream<Add, unknown>, supervised: boolean, stop: boolean) =>
+const runFor = (
+  world: World,
+  run: Run,
+  input: Stream.Stream<Add, unknown>,
+  supervised: boolean,
+  stop: boolean,
+) =>
   Effect.gen(function* () {
     const outputs: Array<unknown> = [];
     const heard: Array<Cause.Cause<unknown>> = [];
@@ -310,7 +355,12 @@ it.effect.prop(
       const run = runOf(draw, "step", 1);
       const restart = Schedule.max([Schedule.spaced("1 hour"), Schedule.recurs(3)]);
       const fiber = yield* Effect.forkChild(
-        into(Stream.fromIterable(run.messages).pipe(Program.supervise(flaky(world), { restart })(run.args)), []),
+        into(
+          Stream.fromIterable(run.messages).pipe(
+            Program.supervise(flaky(world), { restart })(run.args),
+          ),
+          [],
+        ),
       );
 
       while (deathsOf(world, "p").length === 0) {
@@ -326,7 +376,10 @@ it.effect.prop(
       const exit = yield* Fiber.await(fiber);
       const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
-      expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause), "the stop ends it as a stop").toBe(true);
+      expect(
+        Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause),
+        "the stop ends it as a stop",
+      ).toBe(true);
       expect(records, "and the policy recorded nothing").toEqual([]);
       expect(runsOf(world, "p", `step/${draw.k % draw.adds.length}`), "no new life began").toBe(1);
     }).pipe(Effect.provide(layers)),
@@ -380,17 +433,22 @@ it.effect.prop(
       );
       const lastAgain = deathsOf(again, "p").at(-1);
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), "the run fails with a defect").toBe(true);
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), "the run fails with a defect").toBe(
+        true,
+      );
 
       if (Exit.isFailure(exit) && lastAgain !== undefined && Option.isSome(lastAgain.defect)) {
-        expect(defectsOf(exit.cause)[0] === lastAgain.defect.value, "the last life's defect").toBe(true);
+        expect(defectsOf(exit.cause)[0] === lastAgain.defect.value, "the last life's defect").toBe(
+          true,
+        );
       }
     }).pipe(Effect.provide(layers)),
   check(100),
 );
 
 /** A record's JSON form, as a ledger would keep it. */
-const jsonOf = (record: Entry): string => JSON.stringify(Schema.encodeSync(Schema.toCodecJson(Entry))(record));
+const jsonOf = (record: Entry): string =>
+  JSON.stringify(Schema.encodeSync(Schema.toCodecJson(Entry))(record));
 
 // S6. Plant: put `String(defect)` in `class`, and (i) is red; record `wait` as the attempt, and (g) is red; read `at` after the wait, and (g) is red.
 it.effect.prop(
@@ -411,20 +469,29 @@ it.effect.prop(
         const death = deaths[index];
 
         expect(record.program).toBe("flaky");
-        expect("reason" in record ? record.reason : undefined).toEqual({ _tag: "defect", class: classOf(draw.thrown) });
-        expect(DateTime.toEpochMillis(record.at), `record ${index}: the time the life stopped`).toBe(death?.at);
+        expect("reason" in record ? record.reason : undefined).toEqual({
+          _tag: "defect",
+          class: classOf(draw.thrown),
+        });
+        expect(
+          DateTime.toEpochMillis(record.at),
+          `record ${index}: the time the life stopped`,
+        ).toBe(death?.at);
 
         if (record._tag === "restart") {
-          expect(record.wait, `record ${index}: the Schedule's delay`).toBe(waitOf(delay, record.restarts));
+          expect(record.wait, `record ${index}: the Schedule's delay`).toBe(
+            waitOf(delay, record.restarts),
+          );
         }
 
         const json = jsonOf(record);
 
         expect(json.includes(draw.text), "no message in the record").toBe(false);
         expect(json.includes(String(draw.code)), "no thrown number in the record").toBe(false);
-        expect(Schema.decodeUnknownSync(Schema.toCodecJson(Entry))(JSON.parse(json)), "it decodes with Entry").toEqual(
-          record,
-        );
+        expect(
+          Schema.decodeUnknownSync(Schema.toCodecJson(Entry))(JSON.parse(json)),
+          "it decodes with Entry",
+        ).toEqual(record);
       }
     }).pipe(Effect.provide(layers)),
   check(200),
@@ -441,18 +508,27 @@ it.effect.prop(
       const run = runOf(draw, draw.where, times);
       const world = yield* makeWorld;
       const made = tracing();
-      const seen = yield* supervisedRun(world, run, Schedule.recurs(draw.m)).pipe(Effect.withTracer(made.tracer));
+      const seen = yield* supervisedRun(world, run, Schedule.recurs(draw.m)).pipe(
+        Effect.withTracer(made.tracer),
+      );
       const spans = made.spans();
       const restarts = spans.filter((span) => span.name === "program.restart");
       const records = seen.records.filter((record) => record._tag === "restart");
       const named =
-        draw.where === "interrupt" ? "Error" : draw.where === "encode" ? "SchemaError" : classOf(draw.thrown);
+        draw.where === "interrupt"
+          ? "Error"
+          : draw.where === "encode"
+            ? "SchemaError"
+            : classOf(draw.thrown);
 
       const owed = model(run, draw.m).records.filter((record) => record._tag === "restart").length;
 
       expect(records.length, "every restart the model says happened").toBe(owed);
       expect(restarts.length, "one span for each restart, none for the stop").toBe(owed);
-      expect(spans.filter((span) => span.name === "program.run").length, "one run span for each life").toBe(owed + 1);
+      expect(
+        spans.filter((span) => span.name === "program.run").length,
+        "one run span for each life",
+      ).toBe(owed + 1);
 
       for (const [index, span] of restarts.entries()) {
         const at = spans.indexOf(span);
@@ -466,11 +542,13 @@ it.effect.prop(
         expect(body?.name, "a step, or the init when the init died").toBe(
           draw.where === "init" ? "program.init" : "program.step",
         );
-        expect(Object.fromEntries(span.attributes), `restart ${index + 1}: its attributes`).toEqual({
-          "kalfa.program.name": "flaky",
-          "kalfa.program.restarts": records[index]?.restarts,
-          "kalfa.program.defect": named,
-        });
+        expect(Object.fromEntries(span.attributes), `restart ${index + 1}: its attributes`).toEqual(
+          {
+            "kalfa.program.name": "flaky",
+            "kalfa.program.restarts": records[index]?.restarts,
+            "kalfa.program.defect": named,
+          },
+        );
       }
     }).pipe(Effect.provide(layers)),
   check(100),
@@ -501,7 +579,9 @@ it.effect.prop(
         ).toBe(true);
       }
 
-      expect(restarts.length, "every restart the Schedule allowed happened").toBe(Math.min(times, draw.m));
+      expect(restarts.length, "every restart the Schedule allowed happened").toBe(
+        Math.min(times, draw.m),
+      );
     }).pipe(Effect.provide(layers)),
   check(100),
 );
@@ -524,7 +604,10 @@ it.effect.prop(
 
       const looping = runOf(spread.draw, spread.where, ALWAYS);
       const again = yield* makeWorld;
-      const ended = yield* Effect.provide(supervisedRun(again, looping, Schedule.recurs(spread.m)), layers);
+      const ended = yield* Effect.provide(
+        supervisedRun(again, looping, Schedule.recurs(spread.m)),
+        layers,
+      );
       const k = spread.draw.k % spread.draw.adds.length;
 
       expect(Exit.isFailure(ended.exit), "(d) runs out").toBe(true);
@@ -556,7 +639,9 @@ it.effect.prop(
         const death = deaths[index];
 
         expect(
-          death !== undefined && Option.isSome(death.defect) && defectsOf(input)[0] === death.defect.value,
+          death !== undefined &&
+            Option.isSome(death.defect) &&
+            defectsOf(input)[0] === death.defect.value,
           `life ${index + 1}: the Schedule is handed that life's own defect`,
         ).toBe(true);
       }
@@ -599,7 +684,9 @@ it.effect.prop(
         seen.records.every((record) => Schema.is(Process.Pid)(record.pid)),
         "each record holds a pid",
       ).toBe(true);
-      expect(new Set(seen.records.map((record) => record.pid)).size, "one pid per life").toBe(draw.m + 1);
+      expect(new Set(seen.records.map((record) => record.pid)).size, "one pid per life").toBe(
+        draw.m + 1,
+      );
     }).pipe(Effect.provide(layers)),
   check(100),
 );

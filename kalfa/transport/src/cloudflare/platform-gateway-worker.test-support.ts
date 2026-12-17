@@ -7,6 +7,7 @@
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
+
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
 import { GateReportText, RawOptions } from "./platform-gate-wire.test-support.ts";
@@ -41,7 +42,9 @@ export class PlatformGate extends DurableObject<Env> {
     });
 
   // Built on the first event of each wake; the platform drops it when the object sleeps.
-  readonly gateway = ManagedRuntime.make(rawGateway(this.report).pipe(Layer.provide(Hibernation.layer(this.ctx))));
+  readonly gateway = ManagedRuntime.make(
+    rawGateway(this.report).pipe(Layer.provide(Hibernation.layer(this.ctx))),
+  );
 
   isLog(ws: cf.WebSocket): boolean {
     return this.ctx.getTags(ws).includes("log");
@@ -69,13 +72,22 @@ export class PlatformGate extends DurableObject<Env> {
 
   override async webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (!this.isLog(ws)) {
-      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+      await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketMessage(ws, message)),
+      );
     }
   }
 
-  override async webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
+  override async webSocketClose(
+    ws: cf.WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ): Promise<void> {
     if (!this.isLog(ws)) {
-      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+      await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+      );
     }
   }
 

@@ -4,6 +4,7 @@
 // suite check a store's other ports, which a store that has them passes too.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, type Layer, Option, Schema } from "effect";
+
 import * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import {
@@ -74,13 +75,18 @@ const classIds = (values: ReadonlyArray<Value>): string => values.map((value) =>
 const fine = (held: Store.Held, text: string) => {
   const each = reading(held, text);
 
-  return each === undefined ? undefined : { ...each, isVersion: Schema.is(Name.Version)(each.version) };
+  return each === undefined
+    ? undefined
+    : { ...each, isVersion: Schema.is(Name.Version)(each.version) };
 };
 
 const FOUND = { hidden: true, exact: true, isVersion: true, version: expect.any(String) };
 
 /** One step of a person at a store: put a value of a class (or the empty text) into one of two items, or take the item's value out. */
-const steps = Arbitrary.all({ move: pick(["c", "d", "e", "empty", "remove"] as const), item: between(0, 1) });
+const steps = Arbitrary.all({
+  move: pick(["c", "d", "e", "empty", "remove"] as const),
+  item: between(0, 1),
+});
 
 type Step = typeof steps extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -96,7 +102,11 @@ const OPENING: ReadonlyArray<Step> = [
   { move: "e", item: 1 },
 ];
 
-export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options: SuiteOptions): void => {
+export const suite = <Item, R>(
+  name: string,
+  subject: Subject<Item, R>,
+  options: SuiteOptions,
+): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
   const readNamed = holder(subject.store).read;
   // The laws that are not about the label ask for one fixed name.
@@ -121,7 +131,10 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
             }).pipe(Effect.provide(subject.empty));
 
             expect(outcome(first), `${value.id}: a put value is found`).toBe("found");
-            expect(fine(first, value.text), `${value.id}: hidden, byte for byte, with a version`).toEqual(FOUND);
+            expect(
+              fine(first, value.text),
+              `${value.id}: hidden, byte for byte, with a version`,
+            ).toEqual(FOUND);
             expect(fine(second, value.text), `${value.id}: a second read gives the same`).toEqual(
               fine(first, value.text),
             );
@@ -192,17 +205,22 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
             }).pipe(Effect.provide(subject.empty));
 
             expect(outcome(answers.never), `${value.id}: never put`).toBe("missing absent");
-            expect(outcome(answers.beside), `${value.id}: another item holds a value, this one nothing`).toBe(
+            expect(
+              outcome(answers.beside),
+              `${value.id}: another item holds a value, this one nothing`,
+            ).toBe("missing absent");
+            expect(outcome(answers.removed), `${value.id}: put and taken out`).toBe(
               "missing absent",
             );
-            expect(outcome(answers.removed), `${value.id}: put and taken out`).toBe("missing absent");
-            expect(outcome(answers.taken), `${value.id}: taken out without a put`).toBe("missing absent");
+            expect(outcome(answers.taken), `${value.id}: taken out without a put`).toBe(
+              "missing absent",
+            );
 
             for (const answer of Object.values(answers)) {
-              expect(Object.keys(answer).toSorted(), `${value.id}: a Missing is its tag and its reason`).toEqual([
-                "_tag",
-                "reason",
-              ]);
+              expect(
+                Object.keys(answer).toSorted(),
+                `${value.id}: a Missing is its tag and its reason`,
+              ).toEqual(["_tag", "reason"]);
               expect(
                 showsAny([JSON.stringify(answer), ...reachable(answer)], needles(value)),
                 `${value.id}: no value in a Missing`,
@@ -245,9 +263,15 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
               return { first, second, third };
             }).pipe(Effect.provide(subject.empty));
 
-            expect(outcome(answers.first), `${value.id}: the empty text first`).toBe("missing absent");
-            expect(fine(answers.second, value.text), `${value.id}: a value after it`).toEqual(FOUND);
-            expect(outcome(answers.third), `${value.id}: the empty text over a value`).toBe("missing absent");
+            expect(outcome(answers.first), `${value.id}: the empty text first`).toBe(
+              "missing absent",
+            );
+            expect(fine(answers.second, value.text), `${value.id}: a value after it`).toEqual(
+              FOUND,
+            );
+            expect(outcome(answers.third), `${value.id}: the empty text over a value`).toBe(
+              "missing absent",
+            );
           }
         }),
       run,
@@ -281,24 +305,33 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
             return { all, rest: yield* readAll };
           }).pipe(Effect.provide(subject.empty));
 
-          const reads = (each: typeof answers.all) => each.map(({ value, held }) => fine(held, value.text));
+          const reads = (each: typeof answers.all) =>
+            each.map(({ value, held }) => fine(held, value.text));
 
-          expect(reads(answers.all), "each item reads its own value").toEqual(answers.all.map(() => FOUND));
+          expect(reads(answers.all), "each item reads its own value").toEqual(
+            answers.all.map(() => FOUND),
+          );
           expect(
             answers.rest.map(({ held }) => outcome(held)),
             "taking the first out leaves only it gone",
           ).toEqual(["missing absent", "found", "found"]);
-          const versionsOf = (each: typeof answers.all) => [...new Set(reads(each).map((read) => read?.version))];
+          const versionsOf = (each: typeof answers.all) => [
+            ...new Set(reads(each).map((read) => read?.version)),
+          ];
 
           if (subject.versions === "each item") {
             expect(reads(answers.rest.slice(1)), "and the others read what they did").toEqual(
               reads(answers.all.slice(1)),
             );
           } else {
-            expect(reads(answers.rest.slice(1)), "and the others still read what was put in them").toEqual(
-              answers.rest.slice(1).map(() => FOUND),
-            );
-            expect(versionsOf(answers.all), "every item read at one moment has one version").toHaveLength(1);
+            expect(
+              reads(answers.rest.slice(1)),
+              "and the others still read what was put in them",
+            ).toEqual(answers.rest.slice(1).map(() => FOUND));
+            expect(
+              versionsOf(answers.all),
+              "every item read at one moment has one version",
+            ).toHaveLength(1);
             expect(versionsOf(answers.rest.slice(1)), "and after the take-out too").toHaveLength(1);
           }
         }),
@@ -357,7 +390,9 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
                 expect(outcome(yield* read(at)), `step ${index}: taken out`).toBe("missing absent");
               } else if (step.move === "empty") {
                 yield* subject.put(at, texts.empty);
-                expect(outcome(yield* read(at)), `step ${index}: the empty text`).toBe("missing absent");
+                expect(outcome(yield* read(at)), `step ${index}: the empty text`).toBe(
+                  "missing absent",
+                );
               } else {
                 yield* subject.put(at, texts[step.move]);
 
@@ -367,7 +402,9 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
                 );
 
                 expect(version, `step ${index}: a put value has a version`).not.toBe("");
-                expect(seen[step.item], `step ${index}: a version new for this name`).not.toContain(version);
+                expect(seen[step.item], `step ${index}: a version new for this name`).not.toContain(
+                  version,
+                );
                 seen[step.item]?.push(version);
               }
             }
@@ -398,7 +435,8 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
 
               return yield* Effect.forEach(
                 asked,
-                (name) => Effect.map(readNamed(itemAt(subject, 0), name), (held) => ({ name, held })),
+                (name) =>
+                  Effect.map(readNamed(itemAt(subject, 0), name), (held) => ({ name, held })),
                 { concurrency: 1 },
               );
             }).pipe(Effect.provide(subject.empty));
@@ -407,8 +445,13 @@ export const suite = <Item, R>(name: string, subject: Subject<Item, R>, options:
               const hidden = Option.getOrUndefined(Option.map(found(held), (each) => each.value));
 
               expect(hidden?.label, `${value.id}: labeled with the name asked for`).toBe(name);
-              expect(String(hidden), `${value.id}: shows only the label`).toBe(`<redacted:${name}>`);
-              expect(reading(held, value.text)?.exact, `${value.id}: and still the value, byte for byte`).toBe(true);
+              expect(String(hidden), `${value.id}: shows only the label`).toBe(
+                `<redacted:${name}>`,
+              );
+              expect(
+                reading(held, value.text)?.exact,
+                `${value.id}: and still the value, byte for byte`,
+              ).toBe(true);
             }
           }
         }),
@@ -424,7 +467,11 @@ export interface SignsSubject<Item, R> {
   /** A new, empty store: one for each run of each law. */
   readonly empty: Layer.Layer<R>;
   /** A person puts a key of the algorithm, made from the seed, into an item, which replaces what it held. A seed makes one key. */
-  readonly putKey: (item: Item, algorithm: Signature.Algorithm, seed: string) => Effect.Effect<void, never, R>;
+  readonly putKey: (
+    item: Item,
+    algorithm: Signature.Algorithm,
+    seed: string,
+  ) => Effect.Effect<void, never, R>;
   /** A person puts a text that is no key into an item. */
   readonly putText: (item: Item, text: string) => Effect.Effect<void, never, R>;
   /** Checks a signature the way the subject's keys are checked. */
@@ -443,7 +490,10 @@ const said = (answer: Store.Found<unknown> | Store.Missing | Store.Cannot): stri
 
 const signsDrawn = Arbitrary.all({
   bytes: bytesTexture,
-  seeds: Arbitrary.array(nameTexture.pipe(Arbitrary.map((each) => each.word)), { minLength: 4, maxLength: 4 }),
+  seeds: Arbitrary.array(nameTexture.pipe(Arbitrary.map((each) => each.word)), {
+    minLength: 4,
+    maxLength: 4,
+  }),
   text: valueTexture,
 });
 
@@ -452,7 +502,11 @@ const signsDrawn = Arbitrary.all({
  * `current` is the newest, an item with a value where a key signs is `Missing kind` and a key of another algorithm `Missing algorithm`, and an item never
  * put is `Missing absent`.
  */
-export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>, options: SuiteOptions): void => {
+export const signsSuite = <Item, R>(
+  name: string,
+  subject: SignsSubject<Item, R>,
+  options: SuiteOptions,
+): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
   const port = subject.store.signs;
@@ -480,7 +534,9 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
       ({ drawn }) =>
         Effect.gen(function* () {
           const bytes = bytesClasses(drawn.bytes);
-          const [first, second, third, fourth] = drawn.seeds.map((seed, index) => `${seed}-${index}`);
+          const [first, second, third, fourth] = drawn.seeds.map(
+            (seed, index) => `${seed}-${index}`,
+          );
           const key = Name.SecretName.make("transport/turn-key");
           const rsa = Signature.rsaPkcs1v15Sha256;
 
@@ -495,7 +551,9 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
               said(yield* port.sign(itemAt(0), key, rsa, bytes[0]?.bytes ?? new Uint8Array(0))),
               "a sign of nothing",
             ).toBe("missing absent");
-            expect(said(yield* port.current(itemAt(0), key, rsa)), "current of nothing").toBe("missing absent");
+            expect(said(yield* port.current(itemAt(0), key, rsa)), "current of nothing").toBe(
+              "missing absent",
+            );
 
             yield* subject.putKey(itemAt(0), rsa, first ?? "");
 
@@ -512,11 +570,15 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
 
               versions.push(version);
 
-              expect(publicKey.version, `${each.id}: the public key says the version that signed`).toBe(version);
+              expect(
+                publicKey.version,
+                `${each.id}: the public key says the version that signed`,
+              ).toBe(version);
               expect(publicKey.algorithm, `${each.id}: and the algorithm`).toBe(rsa.name);
-              expect(yield* subject.verify(publicKey, signature, each.bytes), `${each.id}: the signature checks`).toBe(
-                true,
-              );
+              expect(
+                yield* subject.verify(publicKey, signature, each.bytes),
+                `${each.id}: the signature checks`,
+              ).toBe(true);
             }
 
             expect(new Set(versions).size, "one key, one version, whatever the bytes").toBe(1);
@@ -530,13 +592,19 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
             const answer = yield* port.sign(itemAt(0), key, rsa, signed);
             const after = yield* port.current(itemAt(0), key, rsa);
 
-            if (!(answer instanceof Store.Found && before instanceof Store.Found && after instanceof Store.Found)) {
+            if (!(
+              answer instanceof Store.Found &&
+              before instanceof Store.Found &&
+              after instanceof Store.Found
+            )) {
               return expect.unreachable("a put key did not sign");
             }
 
             expect(answer.value.version, "a key put again is a new version").not.toBe(versions[0]);
             expect(after.value, "current is the key that signs").toEqual(answer.value.publicKey);
-            expect(after.value.version, "and its version is not the first one's").not.toBe(before.value.version);
+            expect(after.value.version, "and its version is not the first one's").not.toBe(
+              before.value.version,
+            );
             expect(
               yield* subject.verify(answer.value.publicKey, answer.value.signature, signed),
               "the new signature checks with the new key",
@@ -549,19 +617,24 @@ export const signsSuite = <Item, R>(name: string, subject: SignsSubject<Item, R>
             // A value where a key signs, a key of another algorithm, and items that do not know each other.
             yield* subject.putText(itemAt(1), `${third ?? ""} a value`);
 
-            expect(said(yield* port.sign(itemAt(1), key, rsa, signed)), "a value where a key signs").toBe(
+            expect(
+              said(yield* port.sign(itemAt(1), key, rsa, signed)),
+              "a value where a key signs",
+            ).toBe("missing kind");
+            expect(said(yield* port.current(itemAt(1), key, rsa)), "current of a value").toBe(
               "missing kind",
             );
-            expect(said(yield* port.current(itemAt(1), key, rsa)), "current of a value").toBe("missing kind");
 
             yield* subject.putKey(itemAt(2), Signature.ed25519, fourth ?? "");
 
-            expect(said(yield* port.sign(itemAt(2), key, rsa, signed)), "a key of another algorithm").toBe(
-              "missing algorithm",
-            );
-            expect(said(yield* port.current(itemAt(2), key, rsa)), "current of a key of another algorithm").toBe(
-              "missing algorithm",
-            );
+            expect(
+              said(yield* port.sign(itemAt(2), key, rsa, signed)),
+              "a key of another algorithm",
+            ).toBe("missing algorithm");
+            expect(
+              said(yield* port.current(itemAt(2), key, rsa)),
+              "current of a key of another algorithm",
+            ).toBe("missing algorithm");
 
             const ed = yield* port.sign(itemAt(2), key, Signature.ed25519, signed);
 
@@ -649,7 +722,9 @@ export const generatesSuite = <Item, R>(
     const { signs, generates } = subject.store;
 
     if (signs === undefined || generates === undefined) {
-      return Effect.die(`the ${subject.store.id} store has no ${signs === undefined ? "signs" : "generates"} port`);
+      return Effect.die(
+        `the ${subject.store.id} store has no ${signs === undefined ? "signs" : "generates"} port`,
+      );
     }
 
     return Effect.succeed({ signs, generates });
@@ -666,7 +741,10 @@ export const generatesSuite = <Item, R>(
       Effect.orDie,
     );
 
-  const holdings = (seeds: ReadonlyArray<string>, text: string): Readonly<Record<HoldingId, Holding<Item, R>>> => {
+  const holdings = (
+    seeds: ReadonlyArray<string>,
+    text: string,
+  ): Readonly<Record<HoldingId, Holding<Item, R>>> => {
     const seed = (index: number) => `${seeds[index] ?? "seed"}-${index}`;
 
     return {
@@ -684,7 +762,8 @@ export const generatesSuite = <Item, R>(
       value: { id: "a value", fill: (item: Item) => subject.putText(item, `${text} a value`) },
       handSame: {
         id: "a key put by hand, of the algorithm asked",
-        fill: (item: Item, algorithm: Signature.Algorithm) => subject.putKey(item, algorithm, seed(1)),
+        fill: (item: Item, algorithm: Signature.Algorithm) =>
+          subject.putKey(item, algorithm, seed(1)),
         keyOf: "asked",
       },
       handOther: {
@@ -734,7 +813,11 @@ export const generatesSuite = <Item, R>(
             "the generator reaches every class of bytes",
           ).toEqual(["empty", "one byte", "64 KB", "a key's text"]);
 
-          const free: ReadonlyArray<Holding<Item, R>> = [holding.never, holding.removedKey, holding.removedMade];
+          const free: ReadonlyArray<Holding<Item, R>> = [
+            holding.never,
+            holding.removedKey,
+            holding.removedMade,
+          ];
           const held: ReadonlyArray<Holding<Item, R>> = [
             holding.value,
             holding.handSame,
@@ -764,13 +847,17 @@ export const generatesSuite = <Item, R>(
 
                 const publicKey = answer.value;
 
-                expect(Object.keys(publicKey).toSorted(), `${label}: only a public key comes back`).toEqual(
-                  PUBLIC_FIELDS,
+                expect(
+                  Object.keys(publicKey).toSorted(),
+                  `${label}: only a public key comes back`,
+                ).toEqual(PUBLIC_FIELDS);
+                expect(publicKey.algorithm, `${label}: of the algorithm asked`).toBe(
+                  algorithm.name,
                 );
-                expect(publicKey.algorithm, `${label}: of the algorithm asked`).toBe(algorithm.name);
-                expect(said(yield* signs.current(itemAt(0), key, algorithm)), `${label}: current is found`).toBe(
-                  "found",
-                );
+                expect(
+                  said(yield* signs.current(itemAt(0), key, algorithm)),
+                  `${label}: current is found`,
+                ).toBe("found");
                 expect(
                   yield* signs.current(itemAt(0), key, algorithm),
                   `${label}: and is the key the generate answered`,
@@ -780,10 +867,15 @@ export const generatesSuite = <Item, R>(
                   const signing = yield* signs.sign(itemAt(0), key, algorithm, signed.bytes);
 
                   if (!(signing instanceof Store.Found)) {
-                    return expect.unreachable(`${label} ${signed.id}: a made key did not sign: ${signing.reason}`);
+                    return expect.unreachable(
+                      `${label} ${signed.id}: a made key did not sign: ${signing.reason}`,
+                    );
                   }
 
-                  expect(signing.value.publicKey, `${label} ${signed.id}: the made key signs`).toEqual(publicKey);
+                  expect(
+                    signing.value.publicKey,
+                    `${label} ${signed.id}: the made key signs`,
+                  ).toEqual(publicKey);
                   expect(
                     yield* subject.verify(publicKey, signing.value.signature, signed.bytes),
                     `${label} ${signed.id}: and its signature checks with the public key the generate gave`,
@@ -815,7 +907,10 @@ export const generatesSuite = <Item, R>(
                 const answer = yield* generates.generate(itemAt(0), key, algorithm);
 
                 expect(answer._tag, `${label}: a generate is refused`).toBe("Taken");
-                expect(Object.keys(answer).toSorted(), `${label}: and Taken is its tag alone`).toEqual(["_tag"]);
+                expect(
+                  Object.keys(answer).toSorted(),
+                  `${label}: and Taken is its tag alone`,
+                ).toEqual(["_tag"]);
                 expect(
                   yield* signs.current(itemAt(0), key, algorithm),
                   `${label}: current for the algorithm asked is as before`,
@@ -833,9 +928,10 @@ export const generatesSuite = <Item, R>(
                   return expect.unreachable(`${label}: the key held before no longer signs`);
                 }
 
-                expect(signing.value.publicKey, `${label}: the old key still signs, with its old version`).toEqual(
-                  before.key.value,
-                );
+                expect(
+                  signing.value.publicKey,
+                  `${label}: the old key still signs, with its old version`,
+                ).toEqual(before.key.value);
                 expect(
                   yield* subject.verify(before.key.value, signing.value.signature, signed),
                   `${label}: and its signature checks with its old public key`,
@@ -883,9 +979,10 @@ export const generatesSuite = <Item, R>(
                 const answer = yield* generates.rotate(itemAt(0), key, algorithm);
 
                 expect(said(answer), `${label}: a rotate is refused`).toBe(`missing ${reason}`);
-                expect(yield* signs.current(itemAt(0), key, algorithm), `${label}: and current is as before`).toEqual(
-                  before,
-                );
+                expect(
+                  yield* signs.current(itemAt(0), key, algorithm),
+                  `${label}: and current is as before`,
+                ).toEqual(before);
               }).pipe(Effect.provide(subject.empty));
             }
 
@@ -918,10 +1015,13 @@ export const generatesSuite = <Item, R>(
 
                 versions.push(newer.version);
 
-                expect(Object.keys(newer).toSorted(), `${label} rotate ${round}: only a public key`).toEqual(
-                  PUBLIC_FIELDS,
+                expect(
+                  Object.keys(newer).toSorted(),
+                  `${label} rotate ${round}: only a public key`,
+                ).toEqual(PUBLIC_FIELDS);
+                expect(newer.version, `${label} rotate ${round}: a new version`).not.toBe(
+                  older.version,
                 );
-                expect(newer.version, `${label} rotate ${round}: a new version`).not.toBe(older.version);
                 expect(
                   yield* signs.current(itemAt(0), key, algorithm),
                   `${label} rotate ${round}: current is the new key`,
@@ -933,7 +1033,10 @@ export const generatesSuite = <Item, R>(
                   return expect.unreachable(`${label} rotate ${round}: the new key did not sign`);
                 }
 
-                expect(signing.value.publicKey, `${label} rotate ${round}: the new key signs`).toEqual(newer);
+                expect(
+                  signing.value.publicKey,
+                  `${label} rotate ${round}: the new key signs`,
+                ).toEqual(newer);
                 expect(
                   yield* subject.verify(newer, signing.value.signature, signed),
                   `${label} rotate ${round}: its signature checks with the new public key`,
@@ -946,7 +1049,10 @@ export const generatesSuite = <Item, R>(
                 older = newer;
               }
 
-              expect(new Set(versions).size, `${label}: a made key and three rotates, four versions`).toBe(4);
+              expect(
+                new Set(versions).size,
+                `${label}: a made key and three rotates, four versions`,
+              ).toBe(4);
               expect(
                 yield* signs.current(itemAt(1), key, algorithm),
                 `${label}: another item's key is as it was`,

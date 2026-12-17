@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
+
 import type { BrainProbe } from "../../desktop/BrainProbe.ts";
 import { BrainServiceError, Operation } from "../../desktop/BrainService.ts";
 import * as Managed from "../../desktop/BrainServiceManaged.ts";
@@ -33,19 +34,29 @@ export const layer = <E, R>(
     Effect.gen(function* () {
       const path = yield* Path.Path;
 
-      const recording = yield* devRecording(path.join(spec.home, "records", "desktop"), "desktop", forward).pipe(
+      const recording = yield* devRecording(
+        path.join(spec.home, "records", "desktop"),
+        "desktop",
+        forward,
+      ).pipe(
         Effect.mapError((cause) =>
-          BrainServiceError.make({ reason: Operation.make({ action: "install", cause: Redacted.make(cause) }) }),
+          BrainServiceError.make({
+            reason: Operation.make({ action: "install", cause: Redacted.make(cause) }),
+          }),
         ),
         Effect.catchDefect((cause) =>
           Effect.fail(
-            BrainServiceError.make({ reason: Operation.make({ action: "install", cause: Redacted.make(cause) }) }),
+            BrainServiceError.make({
+              reason: Operation.make({ action: "install", cause: Redacted.make(cause) }),
+            }),
           ),
         ),
       );
 
       return Managed.layer(spec, settings).pipe(
-        Layer.provide(Layer.mergeAll(Control.layer(spec, settings), probe, Layer.succeedContext(recording))),
+        Layer.provide(
+          Layer.mergeAll(Control.layer(spec, settings), probe, Layer.succeedContext(recording)),
+        ),
       );
     }),
   );

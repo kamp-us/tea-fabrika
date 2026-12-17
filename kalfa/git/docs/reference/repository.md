@@ -13,18 +13,18 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 
 ## Read calls
 
-| Call | Answers | Fails |
-|---|---|---|
-| `readCommit(id)` | `Commit` | `NoSuchCommit`, `TooLarge`, `UnreadableCommit` |
-| `readRefs(under)` | `ReadonlyArray<Ref>` | `TooMany` (`refs`), `RefNotCommit` |
-| `walk({ include, exclude })` | `ReadonlyArray<Commit>` | `NoSuchCommit`, `TooMany` (`commits`), `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
-| `mergeBases(a, b)` | `ReadonlyArray<CommitId>` | `NoSuchCommit`, `TooMany`, `HistoryTooShort` |
-| `isAncestor(ancestor, descendant)` | `boolean` | `NoSuchCommit`, `HistoryTooShort` |
-| `patchId(from, to)` | `Option<PatchId>` | `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge` |
-| `rangePatchId({ upstream, commit })` | `Option<PatchId>` | `UnclearBase`, `HistoryTooShort`, `NoSuchCommit`, `TooMany`, `DiffTooLarge` |
-| `readFile(commit, path)` | `Option<Uint8Array>` | `NoSuchCommit`, `NotAFile`, `FileTooLarge` |
-| `readText(commit, path)` | `Option<string>` | `NotUtf8`, `NoSuchCommit`, `NotAFile`, `FileTooLarge` |
-| `diff(from, to)` | `Diff` | `NotUtf8`, `NotAFile`, `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge` |
+| Call                                 | Answers                   | Fails                                                                                    |
+| ------------------------------------ | ------------------------- | ---------------------------------------------------------------------------------------- |
+| `readCommit(id)`                     | `Commit`                  | `NoSuchCommit`, `TooLarge`, `UnreadableCommit`                                           |
+| `readRefs(under)`                    | `ReadonlyArray<Ref>`      | `TooMany` (`refs`), `RefNotCommit`                                                       |
+| `walk({ include, exclude })`         | `ReadonlyArray<Commit>`   | `NoSuchCommit`, `TooMany` (`commits`), `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
+| `mergeBases(a, b)`                   | `ReadonlyArray<CommitId>` | `NoSuchCommit`, `TooMany`, `HistoryTooShort`                                             |
+| `isAncestor(ancestor, descendant)`   | `boolean`                 | `NoSuchCommit`, `HistoryTooShort`                                                        |
+| `patchId(from, to)`                  | `Option<PatchId>`         | `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`                                      |
+| `rangePatchId({ upstream, commit })` | `Option<PatchId>`         | `UnclearBase`, `HistoryTooShort`, `NoSuchCommit`, `TooMany`, `DiffTooLarge`              |
+| `readFile(commit, path)`             | `Option<Uint8Array>`      | `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                               |
+| `readText(commit, path)`             | `Option<string>`          | `NotUtf8`, `NoSuchCommit`, `NotAFile`, `FileTooLarge`                                    |
+| `diff(from, to)`                     | `Diff`                    | `NotUtf8`, `NotAFile`, `NoSuchCommit`, `TooMany` (`files`), `DiffTooLarge`               |
 
 - `readRefs(under)` answers the ref `under` and every ref below `under/`, sorted by UTF-8 bytes, as git sorts. A ref that
   only shares text (`refs/heads/main-2`) is not below `refs/heads/main`. `[]` means there is none. A symbolic ref, or
@@ -62,15 +62,15 @@ a [limit](settings.md) fails with `TooMany`, `TooLarge`, `DiffTooLarge` or `File
 
 ## Write calls
 
-| Call | Answers | Fails |
-|---|---|---|
-| `editTree(base, changes)` | `TreeId` | `FileTooLarge`, `NoSuchCommit`, `NotAFile`, `PathInTheWay` |
-| `writeCommit({ tree, parents, author, message })` | `Commit` | `NoSuchTree`, `NoSuchCommit`, `NulInMessage`, `TooLargeToWrite` |
-| `moveRef({ ref, from, to })` | `void` | `NoSuchCommit`, `RefMoved`, `RefInTheWay` |
-| `mergeTrees({ mergeBase, ours, theirs })` | `TreeId` | `NoSuchCommit`, `Conflict` |
-| `rebase({ upstream, commit, onto })` | `ReadonlyArray<Commit>` | `CannotRebase`, `Conflict`, `NulInMessage`, `TooLargeToWrite`, `NoSuchCommit`, `TooMany`, `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
-| `squash({ upstream, commit, onto, author, message })` | `Option<Commit>` | as `rebase` |
-| `fetch({ remote, under })` | `ReadonlyArray<Ref>` | `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort`, `TooMany` (`refs`), `RefNotCommit` |
+| Call                                                  | Answers                 | Fails                                                                                                                                       |
+| ----------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `editTree(base, changes)`                             | `TreeId`                | `FileTooLarge`, `NoSuchCommit`, `NotAFile`, `PathInTheWay`                                                                                  |
+| `writeCommit({ tree, parents, author, message })`     | `Commit`                | `NoSuchTree`, `NoSuchCommit`, `NulInMessage`, `TooLargeToWrite`                                                                             |
+| `moveRef({ ref, from, to })`                          | `void`                  | `NoSuchCommit`, `RefMoved`, `RefInTheWay`                                                                                                   |
+| `mergeTrees({ mergeBase, ours, theirs })`             | `TreeId`                | `NoSuchCommit`, `Conflict`                                                                                                                  |
+| `rebase({ upstream, commit, onto })`                  | `ReadonlyArray<Commit>` | `CannotRebase`, `Conflict`, `NulInMessage`, `TooLargeToWrite`, `NoSuchCommit`, `TooMany`, `TooLarge`, `UnreadableCommit`, `HistoryTooShort` |
+| `squash({ upstream, commit, onto, author, message })` | `Option<Commit>`        | as `rebase`                                                                                                                                 |
+| `fetch({ remote, under })`                            | `ReadonlyArray<Ref>`    | `NoSuchRemote`, `BadRemoteUrl`, `NoCredential`, `FetchFailed`, `HistoryTooShort`, `TooMany` (`refs`), `RefNotCommit`                        |
 
 `fetch` needs the [`Credentials`](remote-and-credentials.md) service.
 

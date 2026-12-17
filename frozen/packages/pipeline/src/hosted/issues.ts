@@ -16,6 +16,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { runChild } from "../child.ts";
 import { answerOf, type Gh } from "../code-host-github.ts";
 import { ticketOf } from "../stages/build/ticket.ts";
@@ -42,14 +43,28 @@ export class Issues extends Context.Service<
 
     // ------------------------------------------------ writes: each one takes a key
     /** One comment on `issue`. Its body carries the key's marker. */
-    readonly comment: (key: Key, issue: string, body: string) => Effect.Effect<void, Failed | KeyRefused>;
-    readonly label: (key: Key, issue: string, label: string) => Effect.Effect<void, Failed | KeyRefused>;
-    readonly close: (key: Key, issue: string, reason: CloseReason) => Effect.Effect<void, Failed | KeyRefused>;
+    readonly comment: (
+      key: Key,
+      issue: string,
+      body: string,
+    ) => Effect.Effect<void, Failed | KeyRefused>;
+    readonly label: (
+      key: Key,
+      issue: string,
+      label: string,
+    ) => Effect.Effect<void, Failed | KeyRefused>;
+    readonly close: (
+      key: Key,
+      issue: string,
+      reason: CloseReason,
+    ) => Effect.Effect<void, Failed | KeyRefused>;
   }
 >()("@kampus/fabrika-old/pipeline/Issues") {}
 
-const ok = (exited: { readonly code: number; readonly out: string }): Effect.Effect<string, Failed> =>
-  exited.code === 0 ? Effect.succeed(exited.out) : failed;
+const ok = (exited: {
+  readonly code: number;
+  readonly out: string;
+}): Effect.Effect<string, Failed> => (exited.code === 0 ? Effect.succeed(exited.out) : failed);
 
 const Comments = Schema.Array(Schema.Struct({ body: Schema.String }));
 
@@ -87,7 +102,11 @@ export const gitHubIssues = (repos: readonly string[]): Layer.Layer<Issues> =>
         return path === null ? failed : answerOf(gh, IssueRead, ["api", path]);
       };
       /** A write: the key first, then the issue's path, then the call. */
-      const write = (key: Key, issue: string, call: (path: string, text: string) => Effect.Effect<unknown, Failed>) =>
+      const write = (
+        key: Key,
+        issue: string,
+        call: (path: string, text: string) => Effect.Effect<unknown, Failed>,
+      ) =>
         Effect.gen(function* () {
           const text = yield* useKey(key);
           const path = pathOf(issue);
@@ -118,11 +137,22 @@ export const gitHubIssues = (repos: readonly string[]): Layer.Layer<Issues> =>
             gh(["api", "--method", "POST", `${path}/comments`, "-f", `body=${marked(body, text)}`]),
           ),
         label: (key, issue, label) =>
-          write(key, issue, (path) => gh(["api", "--method", "POST", `${path}/labels`, "-f", `labels[]=${label}`])),
+          write(key, issue, (path) =>
+            gh(["api", "--method", "POST", `${path}/labels`, "-f", `labels[]=${label}`]),
+          ),
         close: (key, issue, reason) =>
           write(key, issue, (path) => {
             const closeAs = (why: CloseReason) =>
-              gh(["api", "--method", "PATCH", path, "-f", "state=closed", "-f", `state_reason=${why}`]);
+              gh([
+                "api",
+                "--method",
+                "PATCH",
+                path,
+                "-f",
+                "state=closed",
+                "-f",
+                `state_reason=${why}`,
+              ]);
             return reason === "duplicate"
               ? closeAs("duplicate").pipe(Effect.catch(() => closeAs("not_planned")))
               : closeAs(reason);

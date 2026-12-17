@@ -12,7 +12,17 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
-import { diskOf, Draw, EXPECTED, filesOf, group, hereOf, Long, longOf } from "./SettingGroup.blocks.test-support.ts";
+
+import {
+  diskOf,
+  Draw,
+  EXPECTED,
+  filesOf,
+  group,
+  hereOf,
+  Long,
+  longOf,
+} from "./SettingGroup.blocks.test-support.ts";
 import { failure, start, succeeded } from "./SettingGroup.nested.test-support.ts";
 import { Origin } from "./Sources.ts";
 
@@ -22,7 +32,9 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 const placeOf = (error: { readonly place?: unknown } | undefined) => {
   const place = error?.place;
 
-  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(place)
+  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(
+    place,
+  )
     ? { path: place.path, line: place.line }
     : undefined;
 };
@@ -81,7 +93,9 @@ it.effect.prop(
   ({ draw }) =>
     Effect.gen(function* () {
       const file = longOf(draw);
-      const error = failure(yield* start(group, { [file.path]: file.text }, { here: hereOf(draw) }));
+      const error = failure(
+        yield* start(group, { [file.path]: file.text }, { here: hereOf(draw) }),
+      );
 
       expect(error?.reason).toBe("invalid");
       expect(placeOf(error)).toEqual({ path: file.name, line: file.line });

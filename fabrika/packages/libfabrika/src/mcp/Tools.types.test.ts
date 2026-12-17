@@ -3,6 +3,7 @@ import { Machine } from "@demlik/tea/effect";
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
 import * as Program from "../runtime/Program.ts";
 import * as Tools from "./Tools.ts";
 
@@ -52,7 +53,9 @@ const types = () => {
     }>
   >();
   expectTypeOf(Tools.Call.cases.ps.make({})).toEqualTypeOf<{ readonly _tag: "ps" }>();
-  expectTypeOf(Tools.read([program], "checklist_check", {})).toEqualTypeOf<typeof Tools.Call.Type>();
+  expectTypeOf(Tools.read([program], "checklist_check", {})).toEqualTypeOf<
+    typeof Tools.Call.Type
+  >();
 };
 
 void types;

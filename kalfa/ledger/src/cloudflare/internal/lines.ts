@@ -4,6 +4,7 @@
  * here, whatever the chunk edges: the text is decoded across chunks and split into lines after.
  */
 import { Cause, type Context, Effect, Exit, Pull, Redacted, Scope, Stream } from "effect";
+
 import { BadRow, Unreachable } from "../../Errors.ts";
 
 const encoder = new TextEncoder();
@@ -12,7 +13,10 @@ const encoder = new TextEncoder();
  * `values` as a byte stream of JSON lines, `JSON.stringify(value)` and a newline each, run in `context` as its reader pulls: one pull of the stream for each
  * pull of the reader. A stream that dies errors the byte stream; a reader that cancels interrupts it.
  */
-export const byteLines = <A>(values: Stream.Stream<A>, context: Context.Context<never>): ReadableStream<Uint8Array> => {
+export const byteLines = <A>(
+  values: Stream.Stream<A>,
+  context: Context.Context<never>,
+): ReadableStream<Uint8Array> => {
   const scope = Scope.makeUnsafe();
   const run = Effect.runPromiseExitWith(context);
   const open = () => run(Scope.provide(Stream.toPull(values), scope));
@@ -35,7 +39,9 @@ export const byteLines = <A>(values: Stream.Stream<A>, context: Context.Context<
       const exit = await run(pull.value);
 
       if (Exit.isSuccess(exit)) {
-        controller.enqueue(encoder.encode(exit.value.map((value) => `${JSON.stringify(value)}\n`).join("")));
+        controller.enqueue(
+          encoder.encode(exit.value.map((value) => `${JSON.stringify(value)}\n`).join("")),
+        );
 
         return;
       }
@@ -63,7 +69,9 @@ const parsed = (line: string): Effect.Effect<unknown, BadRow> =>
  * A byte stream of JSON lines as the values it holds, in order: the text is decoded across chunk edges, then split into lines. A line that is no JSON fails
  * `BadRow`; a body that breaks fails `Unreachable`, after the lines already read.
  */
-export const valuesOf = (body: ReadableStream<Uint8Array>): Stream.Stream<unknown, BadRow | Unreachable> =>
+export const valuesOf = (
+  body: ReadableStream<Uint8Array>,
+): Stream.Stream<unknown, BadRow | Unreachable> =>
   Stream.fromReadableStream({
     evaluate: () => body,
     onError: (error) => new Unreachable({ cause: Redacted.make(error) }),

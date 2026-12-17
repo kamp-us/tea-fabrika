@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as MemorySocket from "@kalfa/transport/memory";
 import { Arbitrary, Context, Effect, Exit, Fiber, Layer, Scope, Stream } from "effect";
 import { Socket } from "effect/socket";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -34,7 +35,9 @@ const NO_HANG = "2 seconds";
 /** A call's exit within `NO_HANG`, or `hung`. */
 const within = <A, E>(effect: Effect.Effect<A, E>) =>
   Effect.map(Effect.exit(Effect.timeoutOption(effect, NO_HANG)), (exit) =>
-    Exit.isSuccess(exit) && exit.value._tag === "None" ? "hung" : answerKind(Exit.map(exit, () => undefined)),
+    Exit.isSuccess(exit) && exit.value._tag === "None"
+      ? "hung"
+      : answerKind(Exit.map(exit, () => undefined)),
   );
 
 /** What a read gave before it ended, and how it ended, within `NO_HANG`. */
@@ -80,7 +83,9 @@ it.live.prop(
                   break;
                 }
                 case "after some lines": {
-                  const reading = yield* Effect.forkChild(readWithin(ledger.read("ci/requests", Revision.make(0))));
+                  const reading = yield* Effect.forkChild(
+                    readWithin(ledger.read("ci/requests", Revision.make(0))),
+                  );
                   const { call } = yield* nextCall(app);
 
                   for (const entry of entriesOf(texture, lines)) {
@@ -88,11 +93,16 @@ it.live.prop(
                   }
 
                   yield* app.close(code);
-                  expect(yield* Fiber.join(reading), label).toEqual({ seen: lines, kind: "Unreachable" });
+                  expect(yield* Fiber.join(reading), label).toEqual({
+                    seen: lines,
+                    kind: "Unreachable",
+                  });
                   break;
                 }
                 case "during a wait": {
-                  const waiting = yield* Effect.forkChild(within(ledger.wait("ci/requests", Revision.make(0))));
+                  const waiting = yield* Effect.forkChild(
+                    within(ledger.wait("ci/requests", Revision.make(0))),
+                  );
 
                   yield* nextCall(app);
                   yield* app.close(code);
@@ -102,7 +112,9 @@ it.live.prop(
               }
 
               for (const n of upTo(3)) {
-                expect(yield* within(appendOne(ledger, n)), `${label}: a later call`).toBe("Unreachable");
+                expect(yield* within(appendOne(ledger, n)), `${label}: a later call`).toBe(
+                  "Unreachable",
+                );
                 expect(yield* readWithin(ledger.streams("")), `${label}: a later list`).toEqual({
                   seen: 0,
                   kind: "Unreachable",
@@ -120,9 +132,10 @@ it.live.prop(
           const writer = yield* client.writer;
 
           yield* writer.write(new Socket.CloseEvent(1000));
-          expect(yield* within(Effect.scoped(commandOver(client, "app"))), "a layer over a closed socket").toBe(
-            "Unreachable",
-          );
+          expect(
+            yield* within(Effect.scoped(commandOver(client, "app"))),
+            "a layer over a closed socket",
+          ).toBe("Unreachable");
         }),
       );
 
@@ -135,15 +148,18 @@ it.live.prop(
 
             yield* app.close(code);
 
-            const built = yield* Effect.exit(Effect.timeoutOption(commandOver(client, "app"), NO_HANG));
+            const built = yield* Effect.exit(
+              Effect.timeoutOption(commandOver(client, "app"), NO_HANG),
+            );
 
             if (Exit.isSuccess(built)) {
               expect(built.value._tag, `closed with ${code}: the build ended`).toBe("Some");
 
               if (built.value._tag === "Some") {
-                expect(yield* within(appendOne(built.value.value, 0)), `closed with ${code}: the first call`).toBe(
-                  "Unreachable",
-                );
+                expect(
+                  yield* within(appendOne(built.value.value, 0)),
+                  `closed with ${code}: the first call`,
+                ).toBe("Unreachable");
               }
             } else {
               expect(answerKind(built), `closed with ${code}: the build`).toBe("Unreachable");
@@ -175,16 +191,25 @@ it.live.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { ledger } = yield* halves(logs);
-          const waiting = yield* Effect.forkChild(ledger.wait(stream, Revision.make(texture.entries)));
+          const waiting = yield* Effect.forkChild(
+            ledger.wait(stream, Revision.make(texture.entries)),
+          );
 
           expect(yield* reaches(watched.running, 1), "the wait runs in the app").toBe(1);
           yield* Fiber.interrupt(waiting);
-          expect(yield* settles(watched.running), "an interrupted wait is stopped in the app").toBe(0);
+          expect(yield* settles(watched.running), "an interrupted wait is stopped in the app").toBe(
+            0,
+          );
 
-          const first = yield* Stream.runCollect(ledger.read(stream, Revision.make(0)).pipe(Stream.take(1)));
+          const first = yield* Stream.runCollect(
+            ledger.read(stream, Revision.make(0)).pipe(Stream.take(1)),
+          );
 
           expect(first.length, "the read gave its first line").toBe(1);
-          expect(yield* settles(watched.running), "a read stopped after one line is stopped in the app").toBe(0);
+          expect(
+            yield* settles(watched.running),
+            "a read stopped after one line is stopped in the app",
+          ).toBe(0);
         }),
       );
 
@@ -201,15 +226,23 @@ it.live.prop(
 
             yield* Effect.forkChild(ledger.wait(stream, Revision.make(texture.entries)));
             yield* Effect.forkChild(Stream.runDrain(ledger.read(stream, Revision.make(0))));
-            expect(yield* reaches(watched.running, 2), `${close}: a wait and a read run in the app`).toBe(2);
+            expect(
+              yield* reaches(watched.running, 2),
+              `${close}: a wait and a read run in the app`,
+            ).toBe(2);
 
             if (close === "the command's scope") {
               yield* Scope.close(inner, Exit.void);
             } else {
-              yield* Effect.flatMap(client.writer, (writer) => writer.write(new Socket.CloseEvent(close)));
+              yield* Effect.flatMap(client.writer, (writer) =>
+                writer.write(new Socket.CloseEvent(close)),
+              );
             }
 
-            expect(yield* settles(watched.running), `${close}: every call is stopped in the app`).toBe(0);
+            expect(
+              yield* settles(watched.running),
+              `${close}: every call is stopped in the app`,
+            ).toBe(0);
           }),
         );
       }

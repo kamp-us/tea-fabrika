@@ -5,7 +5,17 @@ types (`@cloudflare/workers-types`) and nothing of any other Cloudflare library.
 2026-04-07 or later.
 
 ```ts
-import { CloseCode, CloseReason, ConnectionId, Gateway, Hibernation, NoteError, serve, Tag, Target } from "@kalfa/transport/cloudflare";
+import {
+  CloseCode,
+  CloseReason,
+  ConnectionId,
+  Gateway,
+  Hibernation,
+  NoteError,
+  serve,
+  Tag,
+  Target,
+} from "@kalfa/transport/cloudflare";
 import type { Connection, HeldSocket } from "@kalfa/transport/cloudflare";
 ```
 

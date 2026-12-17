@@ -2,10 +2,11 @@
 // code-graph picks them. These laws moved here from `layers.repo.test.ts` when the layer checks became `pnpm lint` (ticket 987).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { String as Str, pipe, Array as Arr, Option, Schema } from "effect";
-
 import fc from "fast-check";
+
 import { type Row, rowsAt } from "./rows.test-support.ts";
 
 const RuleFile = Schema.Struct({
@@ -166,7 +167,11 @@ describe("the rule file's rows give a file its row", () => {
         fc
           .tuple(rows, path)
           .chain(([given, at]) =>
-            fc.tuple(fc.constant(given), fc.shuffledSubarray([...given], { minLength: given.length }), fc.constant(at)),
+            fc.tuple(
+              fc.constant(given),
+              fc.shuffledSubarray([...given], { minLength: given.length }),
+              fc.constant(at),
+            ),
           ),
         ([given, shuffled, at]) => {
           expect([...rowsAt(shuffled, at)].sort()).toEqual([...rowsAt(given, at)].sort());
@@ -183,25 +188,39 @@ describe("the rule file's rows give a file its row", () => {
   it("vector: the real rule file gives the rows code-graph gives", () => {
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/Testing.ts")).toEqual(["fabrika-runtime"]);
     // A folder row two levels down, and a `*` that stops at `/`: `View*.ts` claims no file in `Views/`.
-    expect(rowsAt(REAL, "kalfa/ledger/src/cloudflare/Store.ts")).toEqual(["kalfa-ledger-cloudflare"]);
+    expect(rowsAt(REAL, "kalfa/ledger/src/cloudflare/Store.ts")).toEqual([
+      "kalfa-ledger-cloudflare",
+    ]);
     expect(rowsAt(REAL, "kalfa/program/src/Views/Step.ts")).toEqual(["kalfa-program"]);
     expect(rowsAt(REAL, "kalfa/program/src/ViewStep.ts")).toEqual(["kalfa-program-view"]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/runtime/Runner.ts")).toEqual(["fabrika-runtime"]);
+    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/runtime/Runner.ts")).toEqual([
+      "fabrika-runtime",
+    ]);
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/runtime/ProcessStore.ts")).toEqual([
       "fabrika-runtime-coordination",
     ]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/runtime/ProcessStore.test.ts")).toEqual(["fabrika-runtime"]);
+    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/runtime/ProcessStore.test.ts")).toEqual([
+      "fabrika-runtime",
+    ]);
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/coordination/index.ts")).toEqual([
       "fabrika-runtime-coordination",
     ]);
-    expect(rowsAt(REAL, "fabrika/programs/counter/src/window.tsx")).toEqual(["fabrika-program-windows"]);
-    expect(rowsAt(REAL, "fabrika/programs/counter/src/program.ts")).toEqual(["fabrika-programs"]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/gateway/internal/waiting.ts")).toEqual(["fabrika-door"]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/cloudflare/runtime.ts")).toEqual(["fabrika-workers"]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/telemetry/internal/measurements.ts")).toEqual([
-      "fabrika-telemetry",
+    expect(rowsAt(REAL, "fabrika/programs/counter/src/window.tsx")).toEqual([
+      "fabrika-program-windows",
     ]);
-    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/tasks/internal/task.ts")).toEqual(["fabrika-tasks"]);
+    expect(rowsAt(REAL, "fabrika/programs/counter/src/program.ts")).toEqual(["fabrika-programs"]);
+    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/gateway/internal/waiting.ts")).toEqual([
+      "fabrika-door",
+    ]);
+    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/cloudflare/runtime.ts")).toEqual([
+      "fabrika-workers",
+    ]);
+    expect(
+      rowsAt(REAL, "fabrika/packages/libfabrika/src/telemetry/internal/measurements.ts"),
+    ).toEqual(["fabrika-telemetry"]);
+    expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/tasks/internal/task.ts")).toEqual([
+      "fabrika-tasks",
+    ]);
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/data/index.ts")).toEqual([]);
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/apple/runner.ts")).toEqual([]);
     expect(rowsAt(REAL, "fabrika/packages/libfabrika/src/testing.tsx")).toEqual([]);

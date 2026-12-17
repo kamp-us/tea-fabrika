@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import { Shown as TraceShown, shownOf as traceShownOf } from "@tea-fabrika/trace";
 import { TALLY_AT, TALLY_TRACE } from "@tea-fabrika/trace/tally";
 import { Schema } from "effect";
 import { chromium } from "playwright";
+
 import { createContainer, createTile } from "./src/desk/layout/node.ts";
 import { readToPage, readToWindow } from "./src/messages.ts";
 
@@ -43,7 +45,13 @@ const HOUR = 60 * MIN;
  * The plan's lane lengths: 30 s, 13 min 1 s, 29 min, 47 min 14 s, 2 h 10 min. 29 min is the
  * amendment's: before it, rank 0 there was "0" alone, and under 120px no label showed.
  */
-const LENGTHS = [30 * SEC, 13 * MIN + SEC, 29 * MIN, 47 * MIN + 14 * SEC, 2 * HOUR + 10 * MIN] as const;
+const LENGTHS = [
+  30 * SEC,
+  13 * MIN + SEC,
+  29 * MIN,
+  47 * MIN + 14 * SEC,
+  2 * HOUR + 10 * MIN,
+] as const;
 
 const WIDTHS = Array.from({ length: (1600 - 60) / 20 + 1 }, (_, k) => 60 + k * 20);
 /** The least room between two labels shown side by side, in px. */
@@ -172,7 +180,10 @@ try {
             const style = getComputedStyle(tick);
             const box = tick.getBoundingClientRect();
             return (
-              style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) > 0 && box.width > 0
+              style.display !== "none" &&
+              style.visibility !== "hidden" &&
+              Number(style.opacity) > 0 &&
+              box.width > 0
             );
           })
           .map((tick) => {

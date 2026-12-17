@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
@@ -39,7 +40,12 @@ const planter = Effect.acquireRelease(
       const base = {
         "package.json": JSON.stringify({ name: "plant", private: true }),
         "tsconfig.json": JSON.stringify({
-          compilerOptions: { strict: true, module: "nodenext", allowImportingTsExtensions: true, noEmit: true },
+          compilerOptions: {
+            strict: true,
+            module: "nodenext",
+            allowImportingTsExtensions: true,
+            noEmit: true,
+          },
           include: ["fabrika/**/*.ts", "fabrika/**/*.tsx"],
         }),
         // The real file, read fresh each run, so a plant in it is seen.
@@ -138,7 +144,10 @@ const source = (names: ReadonlyArray<string>) =>
 /** A test file's body that calls each `[path, name]` once, each path relative to the test file. */
 const user = (uses: ReadonlyArray<readonly [string, string]>) =>
   uses
-    .map(([path, name], i) => `import { ${name} as a${i} } from "./${path}";\nexport const b${i} = a${i}(1);\n`)
+    .map(
+      ([path, name], i) =>
+        `import { ${name} as a${i} } from "./${path}";\nexport const b${i} = a${i}(1);\n`,
+    )
     .join("");
 
 const runs = { arbitrary: { runs: runsFor({ fast: 3, full: 12 }) } };
@@ -195,7 +204,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
 
         const supports = Object.keys(files).filter((path) => path.endsWith(".test-support.ts"));
         // The cases the law must meet: a helper at fabrika/'s top, one deeper, and a file of several.
-        expect(supports, "no case planted a helper at fabrika/'s top").toContain(`fabrika/${support}`);
+        expect(supports, "no case planted a helper at fabrika/'s top").toContain(
+          `fabrika/${support}`,
+        );
         expect(
           supports.some((path) => path.split("/").length > 2),
           "no case planted a helper in a nested folder",
@@ -236,7 +247,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
 
         const found = flagged(plant(files));
         expect(found).toEqual(
-          expect.arrayContaining(dirs.flatMap((dir, i) => deads.map((d) => `${dir}/${base}.ts:d${i}${d}`))),
+          expect.arrayContaining(
+            dirs.flatMap((dir, i) => deads.map((d) => `${dir}/${base}.ts:d${i}${d}`)),
+          ),
         );
       }),
     runs,
@@ -258,13 +271,19 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
         const { plant } = yield* planter;
         const dir = ["fabrika", ...folder].join("/");
         // Each extension in a folder of its own, so `test-helper.ts` and `test-helper.tsx` never meet.
-        const places = EXTENSIONS.flatMap((ext) => spellings(base, suffix, ext).map((path) => `${dir}/${ext}/${path}`));
+        const places = EXTENSIONS.flatMap((ext) =>
+          spellings(base, suffix, ext).map((path) => `${dir}/${ext}/${path}`),
+        );
         const test = `${dir}/${base}.test.ts`;
         const named = (i: number) => helpers.map((h) => `h${i}${h}`);
 
         const files = {
           ...Object.fromEntries(places.map((path, i) => [path, source(named(i))])),
-          [test]: user(places.flatMap((path, i) => named(i).map((n) => [relative(dirname(test), path), n] as const))),
+          [test]: user(
+            places.flatMap((path, i) =>
+              named(i).map((n) => [relative(dirname(test), path), n] as const),
+            ),
+          ),
         };
 
         // Coverage: every default pattern, and both extensions, is met by a planted helper.
@@ -349,7 +368,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
         const report = reported(plant(files));
         const dead = report.unreachable.filter((u) => u.category === "dead").map((u) => u.id);
         expect(dead).toEqual(
-          expect.arrayContaining(dirs.flatMap((dir, i) => fns(i).map((f) => `${dir}/${support}:${f}`))),
+          expect.arrayContaining(
+            dirs.flatMap((dir, i) => fns(i).map((f) => `${dir}/${support}:${f}`)),
+          ),
         );
         const unusedIds = report.unusedExports.map((u) => u.id);
 
@@ -366,7 +387,9 @@ describe("node-kinds.json on the --unreachable pass (lint:dead)", () => {
         const all = [...report.unreachable.map((u) => u.id), ...unusedIds];
 
         for (const [i, dir] of dirs.entries()) {
-          expect(all, `the used helper s${i} in ${dir} is flagged`).not.toContain(`${dir}/${support}:s${i}`);
+          expect(all, `the used helper s${i} in ${dir} is flagged`).not.toContain(
+            `${dir}/${support}:s${i}`,
+          );
         }
       }),
     runs,

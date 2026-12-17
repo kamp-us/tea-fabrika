@@ -2,7 +2,15 @@
 import { NodeServices } from "@effect/platform-node";
 import type { inbox } from "@kampus/inbox";
 import * as RunnerTest from "@kampus/inbox/RunnerTest";
-import { Alarm, CheckedWriter, Id, ProgramLoader, ProgramRunner, Recording, WatcherManager } from "@kampus/libfabrika";
+import {
+  Alarm,
+  CheckedWriter,
+  Id,
+  ProgramLoader,
+  ProgramRunner,
+  Recording,
+  WatcherManager,
+} from "@kampus/libfabrika";
 import { Writer } from "@kampus/libfabrika/access/SessionManager";
 import { noticeId } from "@kampus/libfabrika/coordination";
 import { Doorbell } from "@kampus/libfabrika/ledger/Ledger";
@@ -54,7 +62,10 @@ const managerLayer = (sql: Sql) =>
     {
       by: BRAIN,
       owner: Owner.cases.brain.make({}),
-      recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000003" }),
+      recipient: Recipient.cases.client.make({
+        client: "brain",
+        session: "process_0000000000e008000000000003",
+      }),
     },
     nextProcess,
   ).pipe(Layer.provide(LedgerTransactionSql.layer(sql).pipe(Layer.provide(quiet))));
@@ -74,7 +85,11 @@ const session = Effect.fnUntraced(function* (
   const process = yield* ProcessManager.use((m) =>
     Effect.gen(function* () {
       yield* m.start(
-        Start.cases.first.make({ id: `boot:${NAME}`, name: NAME, code: { program: program.name, hash: BUILD } }),
+        Start.cases.first.make({
+          id: `boot:${NAME}`,
+          name: NAME,
+          code: { program: program.name, hash: BUILD },
+        }),
         brainFrom,
       );
 
@@ -87,8 +102,13 @@ const session = Effect.fnUntraced(function* (
   );
 
   yield* LedgerTransaction.use((l) =>
-    l.transact((turn) => turn.append(`${NAME}/inbox`, noticeId(initial.id), letterLine(brainFrom, initial))),
-  ).pipe(Effect.provide(LedgerTransactionSql.layer(ledger).pipe(Layer.provide(quiet))), Effect.orDie);
+    l.transact((turn) =>
+      turn.append(`${NAME}/inbox`, noticeId(initial.id), letterLine(brainFrom, initial)),
+    ),
+  ).pipe(
+    Effect.provide(LedgerTransactionSql.layer(ledger).pipe(Layer.provide(quiet))),
+    Effect.orDie,
+  );
 
   const checked = Layer.effect(
     CheckedWriter,
@@ -138,7 +158,9 @@ const open: RunnerTest.Open = Effect.gen(function* () {
 
   return {
     start: (program: typeof inbox, initial: typeof inbox.msg.Type) =>
-      Effect.flatMap(session(files, program, initial), (layer) => ProgramRunner.pipe(Effect.provide(layer))),
+      Effect.flatMap(session(files, program, initial), (layer) =>
+        ProgramRunner.pipe(Effect.provide(layer)),
+      ),
     person,
     agent,
     recovered,
@@ -146,7 +168,11 @@ const open: RunnerTest.Open = Effect.gen(function* () {
       Effect.flatMap(files("ledger"), (sql) =>
         Mailbox.use((m) => Stream.runCollect(m.read(NAME, 0))).pipe(
           Effect.provide(
-            Mailbox.layer.pipe(Layer.provide(LedgerSql.layer(sql, { reader: "inbox-law" }).pipe(Layer.provide(quiet)))),
+            Mailbox.layer.pipe(
+              Layer.provide(
+                LedgerSql.layer(sql, { reader: "inbox-law" }).pipe(Layer.provide(quiet)),
+              ),
+            ),
           ),
         ),
       ),

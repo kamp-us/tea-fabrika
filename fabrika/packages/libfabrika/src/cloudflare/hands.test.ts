@@ -7,6 +7,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
 import * as fc from "fast-check";
+
 import type { From } from "../processes/Mailbox.ts";
 import { HandsTasks, HandsTasksError, Reply } from "../runtime/HandsTasks.ts";
 import { Command } from "../tasks/Task.ts";
@@ -41,7 +42,9 @@ const arrivedAt = fc.integer({ min: 1_700_000_000_000, max: 1_900_000_000_000 })
 
 /** What the Project answers: a good reply of each case, or one of the ways an answer goes wrong. */
 const Case = fc.oneof(
-  fc.record({ rev, arrivedAt }).map((fields) => ({ shape: "good" as const, reply: Reply.cases.waiting.make(fields) })),
+  fc
+    .record({ rev, arrivedAt })
+    .map((fields) => ({ shape: "good" as const, reply: Reply.cases.waiting.make(fields) })),
   fc
     .record({ result: fcResult, rev, arrivedAt })
     .map((fields) => ({ shape: "good" as const, reply: Reply.cases.finished.make(fields) })),
@@ -85,7 +88,10 @@ it.effect(
                 }
 
                 if (choice.shape === "extra") {
-                  return { ...Schema.encodeSync(Reply)(Reply.cases.waiting.make(choice.fields)), [choice.word]: 1 };
+                  return {
+                    ...Schema.encodeSync(Reply)(Reply.cases.waiting.make(choice.fields)),
+                    [choice.word]: 1,
+                  };
                 }
 
                 return Schema.encodeSync(Reply)(choice.reply);
@@ -103,26 +109,41 @@ it.effect(
         reached.add(choice.shape === "good" ? `good:${choice.reply._tag}` : choice.shape);
 
         if (choice.shape === "good") {
-          expect(Result.isSuccess(answer) && answer.success, "a good reply is the Project's own answer").toEqual(
-            choice.reply,
-          );
+          expect(
+            Result.isSuccess(answer) && answer.success,
+            "a good reply is the Project's own answer",
+          ).toEqual(choice.reply);
 
           return;
         }
 
-        expect(Result.isFailure(answer), `${choice.shape}: no answer the program would read`).toBe(true);
+        expect(Result.isFailure(answer), `${choice.shape}: no answer the program would read`).toBe(
+          true,
+        );
 
         if (Result.isFailure(answer)) {
           expect(answer.failure).toBeInstanceOf(HandsTasksError);
-          expect(answer.failure.reason, `${choice.shape}: the Cmd stays dispatched for its retry`).toBe("unavailable");
+          expect(
+            answer.failure.reason,
+            `${choice.shape}: the Cmd stays dispatched for its retry`,
+          ).toBe("unavailable");
         }
       });
 
-      const property = fc.asyncProperty(Case, (choice) => Effect.runPromiseWith(context)(check(choice)));
+      const property = fc.asyncProperty(Case, (choice) =>
+        Effect.runPromiseWith(context)(check(choice)),
+      );
       yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 60 }));
       // An empty run cannot pass: every case was answered at least once.
       expect([...reached].sort()).toEqual(
-        ["extra", "good:finished", "good:refused", "good:waiting", "transport", "undecodable"].sort(),
+        [
+          "extra",
+          "good:finished",
+          "good:refused",
+          "good:waiting",
+          "transport",
+          "undecodable",
+        ].sort(),
       );
     }),
 );

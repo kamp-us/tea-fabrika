@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
+
 import { SEED } from "./CodeHost.test-support.ts";
 import { Check } from "./index.ts";
 import { check, plainChecks, reviewCheckScene } from "./ReviewCheck.test-support.ts";
@@ -17,7 +18,9 @@ it.prop(
     ];
     const checks = plainChecks(rows);
     expect(plainChecks(Result.getOrThrow(decode({ checks })).checks)).toEqual(checks);
-    expect(Result.isFailure(decode({ checks: [...checks, { name: rows[0]?.name, state: "Failed" }] }))).toBe(true);
+    expect(
+      Result.isFailure(decode({ checks: [...checks, { name: rows[0]?.name, state: "Failed" }] })),
+    ).toBe(true);
     for (const raw of checks) {
       expect(Result.isFailure(decode({ checks: [{ ...raw, state: world.marker }] }))).toBe(true);
     }

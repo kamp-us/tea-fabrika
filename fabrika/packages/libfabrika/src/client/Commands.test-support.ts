@@ -11,6 +11,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
 import { Command, Result } from "../tasks/Task.ts";
 import { Commands } from "./Commands.ts";
 import { fakeResult } from "./HandsDoor.test-support.ts";
@@ -23,7 +24,11 @@ export type Cut = "before" | "after";
 export type CutMode = "fail" | "stop" | "pause";
 
 /** A planted cut, armed for the next call of `op`, and then spent. */
-export type Armed = { readonly op: "execute" | "read" | "write"; readonly at: Cut; readonly mode: CutMode };
+export type Armed = {
+  readonly op: "execute" | "read" | "write";
+  readonly at: Cut;
+  readonly mode: CutMode;
+};
 
 /** One thing that really happened below the client: a command run, an entry saved, or a crash. */
 export const Event = Schema.TaggedUnion({
@@ -133,7 +138,11 @@ export const cutJournal = (s: Seen) =>
     Effect.gen(function* () {
       const inner = yield* Journal;
 
-      const around = <A>(op: "read" | "write", work: Effect.Effect<A, JournalError>, saved: () => void) =>
+      const around = <A>(
+        op: "read" | "write",
+        work: Effect.Effect<A, JournalError>,
+        saved: () => void,
+      ) =>
         Effect.gen(function* () {
           const before = take(s, op, "before");
 
@@ -169,7 +178,11 @@ export const cutJournal = (s: Seen) =>
       return {
         read: (task: string) => around("read", inner.read(task), () => {}),
         write: (task: string, entry: Parameters<typeof inner.write>[1]) =>
-          around("write", inner.write(task, entry), () => void s.events.push(Event.cases.saved.make({ task, entry }))),
+          around(
+            "write",
+            inner.write(task, entry),
+            () => void s.events.push(Event.cases.saved.make({ task, entry })),
+          ),
       };
     }),
   );

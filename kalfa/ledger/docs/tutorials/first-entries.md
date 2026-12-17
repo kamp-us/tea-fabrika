@@ -24,9 +24,9 @@ Node 26 runs a TypeScript file as it is, so we need no build step.
 Make a file named `entries.ts` with this text:
 
 ```ts
-import { Console, Effect } from "effect";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect } from "effect";
 
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
@@ -62,13 +62,15 @@ be empty, and it was.
 Add these lines at the end of the function inside `Effect.gen`, after the last `Console.log`:
 
 ```ts
-const again = yield* ledger.append(
-  "ci/requests",
-  EntryId.make("req-1"),
-  { type: "Requested", body: { commit: "abc123" } },
-  { expectedRevision: Revision.make(0) },
-);
-yield* Console.log("sent again", again);
+const again =
+  yield *
+  ledger.append(
+    "ci/requests",
+    EntryId.make("req-1"),
+    { type: "Requested", body: { commit: "abc123" } },
+    { expectedRevision: Revision.make(0) },
+  );
+yield * Console.log("sent again", again);
 ```
 
 Run it again:
@@ -87,15 +89,17 @@ Now we append a different entry, `req-2`, but still claim the stream is empty. A
 `Console.log`:
 
 ```ts
-const stale = yield* ledger
-  .append(
-    "ci/requests",
-    EntryId.make("req-2"),
-    { type: "Requested", body: { commit: "def456" } },
-    { expectedRevision: Revision.make(0) },
-  )
-  .pipe(Effect.catchTag("RevisionConflict", (conflict) => Effect.succeed(conflict)));
-yield* Console.log("stale", stale);
+const stale =
+  yield *
+  ledger
+    .append(
+      "ci/requests",
+      EntryId.make("req-2"),
+      { type: "Requested", body: { commit: "def456" } },
+      { expectedRevision: Revision.make(0) },
+    )
+    .pipe(Effect.catchTag("RevisionConflict", (conflict) => Effect.succeed(conflict)));
+yield * Console.log("stale", stale);
 ```
 
 Run it:
@@ -120,9 +124,14 @@ import { Console, Effect, Stream } from "effect";
 Then add these lines after the last `Console.log`:
 
 ```ts
-yield* ledger.read("ci/requests", Revision.make(0)).pipe(
-  Stream.runForEach((entry) => Console.log("read", entry.revision, entry.position, entry.id, entry.type, entry.body)),
-);
+yield *
+  ledger
+    .read("ci/requests", Revision.make(0))
+    .pipe(
+      Stream.runForEach((entry) =>
+        Console.log("read", entry.revision, entry.position, entry.id, entry.type, entry.body),
+      ),
+    );
 ```
 
 Run it:
@@ -140,9 +149,9 @@ stale append was refused.
 The whole file now reads:
 
 ```ts
-import { Console, Effect, Stream } from "effect";
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Stream } from "effect";
 
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
@@ -173,9 +182,13 @@ const program = Effect.gen(function* () {
     .pipe(Effect.catchTag("RevisionConflict", (conflict) => Effect.succeed(conflict)));
   yield* Console.log("stale", stale);
 
-  yield* ledger.read("ci/requests", Revision.make(0)).pipe(
-    Stream.runForEach((entry) => Console.log("read", entry.revision, entry.position, entry.id, entry.type, entry.body)),
-  );
+  yield* ledger
+    .read("ci/requests", Revision.make(0))
+    .pipe(
+      Stream.runForEach((entry) =>
+        Console.log("read", entry.revision, entry.position, entry.id, entry.type, entry.body),
+      ),
+    );
 }).pipe(Effect.provide(MemoryLedger.layer()));
 
 Effect.runPromise(program);

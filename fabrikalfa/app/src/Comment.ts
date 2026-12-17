@@ -2,6 +2,7 @@
 import { CodeHost, Comment, Issue, Write } from "@kalfa/codehost";
 import type { RemoteLedger } from "@kalfa/ledger";
 import { DateTime, Effect, Match, Schema } from "effect";
+
 import { CommentWritten, keep, type Record } from "./Record.ts";
 
 export const Wanted = Schema.TaggedStruct("CommentOnIssue", {
@@ -24,10 +25,19 @@ export const post = (
   records: ReadonlyArray<Record>,
 ): Effect.Effect<Response, never, CodeHost.CommentWriter | RemoteLedger> => {
   const finish = Effect.fnUntraced(function* (result: Result) {
-    const written = new CommentWritten({ ...fields, at: yield* DateTime.now, for: wanted.on, result });
+    const written = new CommentWritten({
+      ...fields,
+      at: yield* DateTime.now,
+      for: wanted.on,
+      result,
+    });
     const append = keep(written, 0);
     return yield* append.pipe(
-      Effect.catchTags({ Unreachable: () => append, BadRow: () => append, StorageFailed: () => append }),
+      Effect.catchTags({
+        Unreachable: () => append,
+        BadRow: () => append,
+        StorageFailed: () => append,
+      }),
       Effect.as(written),
     );
   });
@@ -44,12 +54,18 @@ export const post = (
           onSuccess: ({ link }): Result => ({ _tag: "Posted", link }),
           onFailure: (error): Result =>
             Match.valueTags(error, {
-              HostUnavailable: (): Result => ({ _tag: "Failed", why: { reason: "host_unavailable" } }),
+              HostUnavailable: (): Result => ({
+                _tag: "Failed",
+                why: { reason: "host_unavailable" },
+              }),
               HostRefused: ({ reason }): Result => ({
                 _tag: "Failed",
                 why: { reason: "host_refused", refused: reason },
               }),
-              HostUnreadable: (): Result => ({ _tag: "Failed", why: { reason: "host_unreadable" } }),
+              HostUnreadable: (): Result => ({
+                _tag: "Failed",
+                why: { reason: "host_unreadable" },
+              }),
               WriteMayHaveApplied: () => uncertain,
             }),
         }),

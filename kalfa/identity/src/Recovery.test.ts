@@ -2,6 +2,7 @@
 // memory on every pull request. The scene holds two humans with a key of every kind, a key of each already out, an own invite and a new human waiting.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Option, Result } from "effect";
+
 import {
   agentFor,
   agentsHeld,
@@ -44,7 +45,9 @@ const keysOf = (project: Project, human: string): ReadonlyArray<Key> =>
   project.keys.filter((key) => key.human === human);
 
 const liveSheets = (project: Project, human: string): number =>
-  project.keys.filter((key) => key.human === human && key.kind === "recovery" && State.guards.in(key.state)).length;
+  project.keys.filter(
+    (key) => key.human === human && key.kind === "recovery" && State.guards.in(key.state),
+  ).length;
 
 /** Each probe's answer, the model's, and whether the project is unchanged. */
 const probed = (probe: RProbe) => {
@@ -80,7 +83,9 @@ it.effect.prop(
       const h1 = ctx.human;
       const before = r.project;
 
-      expect(keysAtOf(r.state, RH.h1), "h1's last key change is before the head").toBeLessThan(headOf(r));
+      expect(keysAtOf(r.state, RH.h1), "h1's last key change is before the head").toBeLessThan(
+        headOf(r),
+      );
 
       for (const { note, move } of validRecoveries(r)) {
         const after = taken(r, move);
@@ -96,13 +101,18 @@ it.effect.prop(
               : State.cases.recovered.make({ sheet });
 
           expect(now?.state, `${note}: h1's ${old.kind} key ${old.id}`).toEqual(want);
-          expect([now?.kind, now?.origin], `${note}: its kind and origin stay`).toEqual([old.kind, old.origin]);
+          expect([now?.kind, now?.origin], `${note}: its kind and origin stay`).toEqual([
+            old.kind,
+            old.origin,
+          ]);
         }
 
         const addedBy = Origin.cases.added.make({ addedBy: sheet });
 
         expect(
-          after.keys.slice(before.keys.length).map((each) => [each.id, each.kind, each.human, each.origin, each.state]),
+          after.keys
+            .slice(before.keys.length)
+            .map((each) => [each.id, each.kind, each.human, each.origin, each.state]),
           `${note}: the device and the new sheet come in, of h1, added by the sheet`,
         ).toEqual([
           [device, "human", h1, addedBy, State.cases.in.make({})],
@@ -119,20 +129,32 @@ it.effect.prop(
           `${note}: h2's agents as before`,
         ).toEqual(agentsHeld(before).filter((agent) => agent.human === h2));
         expect(invitesHeld(after), `${note}: the invites as before`).toEqual(invitesHeld(before));
-        expect(Option.isSome(before.sender(key(R.A1))), `${note}: h1's agent had a sender`).toBe(true);
+        expect(Option.isSome(before.sender(key(R.A1))), `${note}: h1's agent had a sender`).toBe(
+          true,
+        );
         expect(Option.isNone(after.sender(key(R.A1))), `${note}: and has none now`).toBe(true);
 
-        const old = agentsHeld(before).find((agent) => Option.contains(agent.key, key(R.A1))) ?? expect.fail("A1");
-        const grantAgent = (target: number, agent: { readonly id: typeof old.id; readonly name: typeof old.name }) =>
-          answer(after.apply(kept(signedMove(ctx, { _: "grant", signer: F, target, kind: "agent", agent }), r.at)));
+        const old =
+          agentsHeld(before).find((agent) => Option.contains(agent.key, key(R.A1))) ??
+          expect.fail("A1");
+        const grantAgent = (
+          target: number,
+          agent: { readonly id: typeof old.id; readonly name: typeof old.name },
+        ) =>
+          answer(
+            after.apply(
+              kept(signedMove(ctx, { _: "grant", signer: F, target, kind: "agent", agent }), r.at),
+            ),
+          );
 
         expect(
           grantAgent(F + 2, { id: agentFor(F + 2).id, name: old.name }),
           `${note}: the agent's name lands again`,
         ).toBe("ok");
-        expect(grantAgent(F + 3, { id: old.id, name: agentFor(F + 3).name }), `${note}: its id is AgentKnown`).toBe(
-          "AgentKnown",
-        );
+        expect(
+          grantAgent(F + 3, { id: old.id, name: agentFor(F + 3).name }),
+          `${note}: its id is AgentKnown`,
+        ).toBe("AgentKnown");
         expect(
           answer(after.apply(kept(signedAny(ctx, inviteGrant(F, R.K, R.O, "window")), r.at))),
           `${note}: the waiting own-invite key is granted by the new device`,
@@ -208,7 +230,13 @@ it.effect.prop(
         const after = taken(r, move);
         const want = keysFor(ctx, r.state.model).map((each) =>
           each.id === key(R.S)
-            ? { ...each, state: State.cases.replaced.make({ replacedBy: key(move.signer), sheet: key(F + 1) }) }
+            ? {
+                ...each,
+                state: State.cases.replaced.make({
+                  replacedBy: key(move.signer),
+                  sheet: key(F + 1),
+                }),
+              }
             : each,
         );
 
@@ -244,10 +272,16 @@ it.effect.prop(
       const h2 = before.humans[1]?.id ?? expect.fail("h2");
       const after = taken(r, otherHumanSheet(r));
 
-      expect(keysHeld(after).slice(0, before.keys.length), "(j3) only h2's sheet is replaced").toEqual(
+      expect(
+        keysHeld(after).slice(0, before.keys.length),
+        "(j3) only h2's sheet is replaced",
+      ).toEqual(
         keysHeld(before).map((each) =>
           each.id === key(R.S2)
-            ? { ...each, state: State.cases.replaced.make({ replacedBy: key(R.L2), sheet: key(F + 1) }) }
+            ? {
+                ...each,
+                state: State.cases.replaced.make({ replacedBy: key(R.L2), sheet: key(F + 1) }),
+              }
             : each,
         ),
       );

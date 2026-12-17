@@ -1,6 +1,15 @@
-import { ear, type Given, memoryStorage, type RunOf, type Storage, start, tell } from "@kampus/fabrika-old";
+import {
+  ear,
+  type Given,
+  memoryStorage,
+  type RunOf,
+  type Storage,
+  start,
+  tell,
+} from "@kampus/fabrika-old";
 import { Deferred, Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { AcpBuilder } from "./builder-acp.ts";
 import type { BuildDrafted } from "./form.ts";
@@ -32,7 +41,9 @@ const ready: Ticket = {
   title: "stop() hangs",
   body: "- [ ] it ends",
   plan: "approved",
-  criteria: [{ id: criterionId("c1"), version: 1, text: "it ends", checked: false, evidence: null }],
+  criteria: [
+    { id: criterionId("c1"), version: 1, text: "it ends", checked: false, evidence: null },
+  ],
   prs: [],
   rules: [],
 };
@@ -169,7 +180,9 @@ describe("build: kept across a restart", () => {
   it("cut off mid run, told the ticket again: the copy is not made again, the builder runs once more, and one pull request is opened", async () => {
     const storage = memoryStorage();
     const started = Deferred.makeUnsafe<void>();
-    const before = world(ready, () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)));
+    const before = world(ready, () =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+    );
     await once(before, storage, (run) =>
       Effect.gen(function* () {
         yield* tell(run, "ticket", TICKET);
@@ -204,7 +217,9 @@ describe("build: kept across a restart", () => {
     const lives = [2, 3, 0].map((cut) => ({ cut, started: Deferred.makeUnsafe<void>() }));
     const worlds = lives.map(({ cut, started }) =>
       many((n) =>
-        n === cut ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)) : form(`Built ${n}.`),
+        n === cut
+          ? Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never))
+          : form(`Built ${n}.`),
       ),
     );
     const built: string[][] = [];
@@ -243,10 +258,21 @@ describe("build: kept across a restart", () => {
     expect(built).toEqual([[`${tickets[0]} done`], [`${tickets[1]} done`], [`${tickets[2]} done`]]);
     // Every write once, across the three lives: no copy made again, no second pull request.
     expect(worlds.flatMap((w) => w.writes).sort()).toEqual(
-      ["copy 1", "push 1", "open 1", "copy 2", "push 2", "open 2", "copy 3", "push 3", "open 3"].sort(),
+      [
+        "copy 1",
+        "push 1",
+        "open 1",
+        "copy 2",
+        "push 2",
+        "open 2",
+        "copy 3",
+        "push 3",
+        "open 3",
+      ].sort(),
     );
     // The builder cut off is started again on the conversation it had.
-    const sessions = (n: number) => worlds.map((w) => w.briefs.find((b) => b.number === n)?.session ?? null);
+    const sessions = (n: number) =>
+      worlds.map((w) => w.briefs.find((b) => b.number === n)?.session ?? null);
     const [, second, third] = [1, 2, 3].map(sessions);
     expect(second?.[0]).toMatch(/^[0-9a-f-]{36}$/);
     expect(second).toEqual([second?.[0], second?.[0], null]);

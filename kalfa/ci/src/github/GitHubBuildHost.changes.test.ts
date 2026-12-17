@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import { Array as Arr, DateTime, Effect, Fiber, Option, Predicate, Ref } from "effect";
 import { TestClock } from "effect/testing";
+
 import type { BuildId } from "../Build.ts";
 import { toCommit } from "../BuildHost.test-support.ts";
 import { BuildHost, type HostBuild, HostEnded, HostRunning } from "../BuildHost.ts";
@@ -61,7 +62,10 @@ it.effect.prop(
           let made = 0;
 
           let watcher:
-            | { readonly seen: Ref.Ref<ReadonlyArray<HostBuild>>; readonly fiber: Fiber.Fiber<void, unknown> }
+            | {
+                readonly seen: Ref.Ref<ReadonlyArray<HostBuild>>;
+                readonly fiber: Fiber.Fiber<void, unknown>;
+              }
             | undefined;
 
           const some = (wanted: "queued" | "running", pick: number): BuildId | undefined => {
@@ -86,7 +90,9 @@ it.effect.prop(
               state.set(queued, "running");
 
               if (joined) {
-                expected.push(words(new HostRunning({ build: queued, at: startedAt.get(queued) ?? at })));
+                expected.push(
+                  words(new HostRunning({ build: queued, at: startedAt.get(queued) ?? at })),
+                );
               }
             } else if (step.kind === "end" && running !== undefined) {
               const report = reportFrom(step.verdicts);
@@ -108,7 +114,9 @@ it.effect.prop(
                 event: step.place === "branch" ? "push" : "create",
                 workflow: WORKFLOW,
                 head_branch:
-                  step.place === "branch" ? `feature/${drawn.word}` : ciBranch(buildAt(drawn.word, 900 + index)),
+                  step.place === "branch"
+                    ? `feature/${drawn.word}`
+                    : ciBranch(buildAt(drawn.word, 900 + index)),
                 head_sha: commit,
                 status: "in_progress",
                 conclusion: null,
@@ -137,9 +145,16 @@ it.effect.prop(
           }
 
           return { all, expected };
-        }).pipe(Effect.provide(world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"], sendsStart })));
+        }).pipe(
+          Effect.provide(
+            world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"], sendsStart }),
+          ),
+        );
 
-        expect(scene.join, "(n) the subscriber joins after a run is already there").toBeGreaterThanOrEqual(2);
+        expect(
+          scene.join,
+          "(n) the subscriber joins after a run is already there",
+        ).toBeGreaterThanOrEqual(2);
         expect(
           seen.all.map(words),
           `(m) each change after it joined, once, in order, and nothing else${sendsStart ? "" : ", with no run_started_at"}`,
@@ -182,16 +197,25 @@ it.effect.prop(
           Effect.map(Ref.get(watcher.seen), (all) => all.some((each) => each.build === build));
 
         // A rate limit the client waits out: it ends 5 seconds after the next poll asks, well within the longest wait.
-        const within = (now: number): Trouble => ({ kind: "limit", until: wholeSecond(now + 15_000) });
+        const within = (now: number): Trouble => ({
+          kind: "limit",
+          until: wholeSecond(now + 15_000),
+        });
 
         for (const [label, trouble] of [
           ["a 500", () => ({ kind: "status", status: 500 })],
           ["a dropped connection", () => ({ kind: "drop" })],
           ["a failed login over a 5xx", () => ({ kind: "login", over: "ServerError" })],
-          ["a failed login over a dropped connection", () => ({ kind: "login", over: "Unavailable" })],
+          [
+            "a failed login over a dropped connection",
+            () => ({ kind: "login", over: "Unavailable" }),
+          ],
           ["a rate limit the client waits out", within],
         ] as const satisfies ReadonlyArray<readonly [string, (now: number) => Trouble]>) {
-          yield* standIn.fail(Routes.ListRuns.route, trouble(DateTime.toEpochMillis(yield* DateTime.now)));
+          yield* standIn.fail(
+            Routes.ListRuns.route,
+            trouble(DateTime.toEpochMillis(yield* DateTime.now)),
+          );
           yield* tick;
           const build = yield* startOne;
           yield* tick;
@@ -200,7 +224,9 @@ it.effect.prop(
 
         // A rate limit past the longest wait: the client gives up at once, and the host waits until its until.
         const limitedAt = DateTime.toEpochMillis(yield* DateTime.now) + 10_000;
-        const until = wholeSecond(limitedAt + LONGEST_WAIT_MILLIS + drawn.limitPolls * 10_000 + 3_000);
+        const until = wholeSecond(
+          limitedAt + LONGEST_WAIT_MILLIS + drawn.limitPolls * 10_000 + 3_000,
+        );
         // The build starts first, so the next list GitHub is asked for is the poll's.
         const limited = yield* startOne;
         yield* standIn.fail(Routes.ListRuns.route, { kind: "limit", until });
@@ -232,10 +258,16 @@ it.effect.prop(
         }
 
         return { passing, after, until, limitReported, alive, ended };
-      }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })), Effect.withTracer(watch.tracer));
+      }).pipe(
+        Effect.provide(world({ startAs: "in_progress", held: [commit] })),
+        Effect.withTracer(watch.tracer),
+      );
 
       for (const each of seen.passing) {
-        expect(each.reported, `(o) after ${each.label} the poll asks again and reports the next change`).toBe(true);
+        expect(
+          each.reported,
+          `(o) after ${each.label} the poll asks again and reports the next change`,
+        ).toBe(true);
       }
 
       expect(
@@ -244,7 +276,9 @@ it.effect.prop(
       ).toBe(true);
       expect(seen.after.length, "(o) and the poll asks again after it").toBeGreaterThan(0);
       expect(seen.limitReported, "(o) and reports what changed meanwhile").toBe(true);
-      expect(seen.alive, "(o) the stream still runs after every failure GitHub may get over").toBe("still running");
+      expect(seen.alive, "(o) the stream still runs after every failure GitHub may get over").toBe(
+        "still running",
+      );
 
       for (const each of seen.ended) {
         expect(each.end, `(o) ${each.label} fails the stream with HostError`).toBe("HostError");
@@ -262,96 +296,100 @@ it.effect.prop(
   RUNS,
 );
 
-it.effect("vector: changes hands a limited read from client to poll without losing its own state", () =>
-  Effect.gen(function* () {
-    const joined = 1_767_225_600_400;
-    const limitedAt = joined + 10_000;
-    const build = buildAt("clock", 0);
-    const earlier = buildAt("clock", 1);
-    const running = buildAt("clock", 2);
-    const commit = "1".repeat(40);
-    const finish = { conclusion: "success", jobs: jobsFrom(reportFrom([true, true, true])) };
+it.effect(
+  "vector: changes hands a limited read from client to poll without losing its own state",
+  () =>
+    Effect.gen(function* () {
+      const joined = 1_767_225_600_400;
+      const limitedAt = joined + 10_000;
+      const build = buildAt("clock", 0);
+      const earlier = buildAt("clock", 1);
+      const running = buildAt("clock", 2);
+      const commit = "1".repeat(40);
+      const finish = { conclusion: "success", jobs: jobsFrom(reportFrom([true, true, true])) };
 
-    for (const [mode, skew, until, nextRead] of [
-      ["list", -180_000, 60_000, 71_000],
-      ["list", 180_000, 60_000, 71_000],
-      ["details", -180_000, 60_000, 71_000],
-      ["within", -180_000, 9_000, 10_000],
-      ["legacy", 0, 55_000, 65_000],
-    ] as const) {
-      yield* TestClock.setTime(joined);
-      const label = `${mode}, GitHub offset ${skew}`;
-      yield* Effect.gen(function* () {
-        const standIn = yield* StandIn;
-        const watcher = yield* reader;
-        const listReads = Effect.map(mode === "legacy" ? standIn.sent : standIn.attempts, (all) =>
-          all.filter(isPoll).map(({ at }) => at - limitedAt),
-        );
-        const remote = Math.floor((limitedAt + skew) / 1000) * 1000;
-        const add = (id: BuildId, updated: number) =>
-          standIn.add({
-            event: "push",
-            workflow: WORKFLOW,
-            head_branch: ciBranch(id),
-            head_sha: commit,
-            status: "in_progress",
-            conclusion: null,
-            created: updated,
-            updated,
-            started: updated,
-            attempt: 1,
-          });
-        const reports = Effect.map(Ref.get(watcher.seen), (all) =>
-          all.map(({ _tag, build }) => `${_tag} ${build}`).toSorted(),
-        );
-        const route = mode === "details" ? Routes.ListJobs.route : Routes.ListRuns.route;
+      for (const [mode, skew, until, nextRead] of [
+        ["list", -180_000, 60_000, 71_000],
+        ["list", 180_000, 60_000, 71_000],
+        ["details", -180_000, 60_000, 71_000],
+        ["within", -180_000, 9_000, 10_000],
+        ["legacy", 0, 55_000, 65_000],
+      ] as const) {
+        yield* TestClock.setTime(joined);
+        const label = `${mode}, GitHub offset ${skew}`;
+        yield* Effect.gen(function* () {
+          const standIn = yield* StandIn;
+          const watcher = yield* reader;
+          const listReads = Effect.map(mode === "legacy" ? standIn.sent : standIn.attempts, (all) =>
+            all.filter(isPoll).map(({ at }) => at - limitedAt),
+          );
+          const remote = Math.floor((limitedAt + skew) / 1000) * 1000;
+          const add = (id: BuildId, updated: number) =>
+            standIn.add({
+              event: "push",
+              workflow: WORKFLOW,
+              head_branch: ciBranch(id),
+              head_sha: commit,
+              status: "in_progress",
+              conclusion: null,
+              created: updated,
+              updated,
+              started: updated,
+              attempt: 1,
+            });
+          const reports = Effect.map(Ref.get(watcher.seen), (all) =>
+            all.map(({ _tag, build }) => `${_tag} ${build}`).toSorted(),
+          );
+          const route = mode === "details" ? Routes.ListJobs.route : Routes.ListRuns.route;
 
-        // The successful baseline has a Date ten seconds earlier than the limited reply's Date.
-        // A run read before a failing details call must still be new on the next poll.
-        if (mode === "details") {
-          yield* add(earlier, remote - 1_000);
-          yield* standIn.move(ciBranch(earlier), "completed", finish);
-          yield* add(running, remote - 1_000);
-        }
-        yield* standIn.fail(
-          route,
-          mode === "legacy"
-            ? {
-                kind: "legacy-limit",
-                error: new GitHub.RateLimited({
-                  operation: route,
-                  limit: "primary",
-                  until: DateTime.makeUnsafe(limitedAt + until),
-                }),
-              }
-            : { kind: "limit", until: remote + until, date: new Date(remote).toUTCString() },
-        );
-        yield* tick;
-        expect(yield* listReads, label).toStrictEqual([-10_000, 0]);
-        expect(yield* reports, label).toStrictEqual([]);
+          // The successful baseline has a Date ten seconds earlier than the limited reply's Date.
+          // A run read before a failing details call must still be new on the next poll.
+          if (mode === "details") {
+            yield* add(earlier, remote - 1_000);
+            yield* standIn.move(ciBranch(earlier), "completed", finish);
+            yield* add(running, remote - 1_000);
+          }
+          yield* standIn.fail(
+            route,
+            mode === "legacy"
+              ? {
+                  kind: "legacy-limit",
+                  error: new GitHub.RateLimited({
+                    operation: route,
+                    limit: "primary",
+                    until: DateTime.makeUnsafe(limitedAt + until),
+                  }),
+                }
+              : { kind: "limit", until: remote + until, date: new Date(remote).toUTCString() },
+          );
+          yield* tick;
+          expect(yield* listReads, label).toStrictEqual([-10_000, 0]);
+          expect(yield* reports, label).toStrictEqual([]);
 
-        yield* add(build, remote);
-        yield* TestClock.adjust("5 seconds");
-        yield* standIn.move(ciBranch(build), "completed", finish);
-        yield* TestClock.adjust(nextRead - 5_001);
-        expect.soft(yield* listReads, `${label}: no early request`).toStrictEqual([-10_000, 0]);
-        expect.soft(yield* reports, `${label}: no early report`).toStrictEqual([]);
-        yield* TestClock.adjust(1);
-        expect.soft(yield* listReads, `${label}: next request on time`).toStrictEqual([-10_000, 0, nextRead]);
-        const expected = [
-          `HostEnded ${build}`,
-          ...(mode === "details" ? [`HostEnded ${earlier}`, `HostRunning ${running}`] : []),
-        ].toSorted();
-        expect.soft(yield* reports, label).toStrictEqual(expected);
-        yield* tick;
-        expect
-          .soft(yield* listReads, `${label}: ordinary spacing resumes`)
-          .toStrictEqual([-10_000, 0, nextRead, nextRead + 10_000]);
-        expect.soft(yield* reports, `${label}: no duplicate reports`).toStrictEqual(expected);
-        yield* Fiber.interrupt(watcher.fiber);
-      }).pipe(Effect.provide(world({ skew })));
-    }
-  }),
+          yield* add(build, remote);
+          yield* TestClock.adjust("5 seconds");
+          yield* standIn.move(ciBranch(build), "completed", finish);
+          yield* TestClock.adjust(nextRead - 5_001);
+          expect.soft(yield* listReads, `${label}: no early request`).toStrictEqual([-10_000, 0]);
+          expect.soft(yield* reports, `${label}: no early report`).toStrictEqual([]);
+          yield* TestClock.adjust(1);
+          expect
+            .soft(yield* listReads, `${label}: next request on time`)
+            .toStrictEqual([-10_000, 0, nextRead]);
+          const expected = [
+            `HostEnded ${build}`,
+            ...(mode === "details" ? [`HostEnded ${earlier}`, `HostRunning ${running}`] : []),
+          ].toSorted();
+          expect.soft(yield* reports, label).toStrictEqual(expected);
+          yield* tick;
+          expect
+            .soft(yield* listReads, `${label}: ordinary spacing resumes`)
+            .toStrictEqual([-10_000, 0, nextRead, nextRead + 10_000]);
+          expect.soft(yield* reports, `${label}: no duplicate reports`).toStrictEqual(expected);
+          yield* Fiber.interrupt(watcher.fiber);
+        }).pipe(Effect.provide(world({ skew })));
+      }
+    }),
 );
 
 // G9. Plant: set the baseline at the first poll that answers, and not at the time the reader joined, so a build started, or started and ended, while the
@@ -436,7 +474,10 @@ it.effect.prop(
 
             // The reader joins inside a second, and the build starts in that same second.
             yield* TestClock.adjust(drawn.joinMillis);
-            yield* standIn.fail(Routes.ListRuns.route, trouble.give(DateTime.toEpochMillis(yield* DateTime.now)));
+            yield* standIn.fail(
+              Routes.ListRuns.route,
+              trouble.give(DateTime.toEpochMillis(yield* DateTime.now)),
+            );
             const watcher = yield* reader;
 
             yield* host.start(build, commit, JOBS);
@@ -474,7 +515,10 @@ it.effect.prop(
       }
 
       for (const each of seen) {
-        expect(each.got, `(o2) ${each.label}: reported as it was at each poll that answered`).toEqual(each.want);
+        expect(
+          each.got,
+          `(o2) ${each.label}: reported as it was at each poll that answered`,
+        ).toEqual(each.want);
       }
     }),
   RUNS,
@@ -491,9 +535,24 @@ it.effect.prop(
       const classes = [
         { label: "a 204 after an ending", trouble: undefined, canceled: false, tries: 1 },
         { label: "a 204 after a cancel", trouble: undefined, canceled: true, tries: 1 },
-        { label: "a 404", trouble: { kind: "status", status: 404 } as const, canceled: false, tries: 1 },
-        { label: "a 422", trouble: { kind: "status", status: 422 } as const, canceled: false, tries: 1 },
-        { label: "a 500", trouble: { kind: "status", status: 500 } as const, canceled: false, tries: 2 },
+        {
+          label: "a 404",
+          trouble: { kind: "status", status: 404 } as const,
+          canceled: false,
+          tries: 1,
+        },
+        {
+          label: "a 422",
+          trouble: { kind: "status", status: 422 } as const,
+          canceled: false,
+          tries: 1,
+        },
+        {
+          label: "a 500",
+          trouble: { kind: "status", status: 500 } as const,
+          canceled: false,
+          tries: 2,
+        },
       ];
 
       const order = drawn.canceledFirst
@@ -548,10 +607,21 @@ it.effect.prop(
           const once = yield* deletes;
           yield* tick;
           yield* tick;
-          checks.push({ label: each.label, reported, early, once, later: yield* deletes, tries: each.tries });
+          checks.push({
+            label: each.label,
+            reported,
+            early,
+            once,
+            later: yield* deletes,
+            tries: each.tries,
+          });
         }
 
-        return { checks, alive: ending(Option.fromUndefinedOr(watcher.fiber.pollUnsafe())), refs: yield* standIn.refs };
+        return {
+          checks,
+          alive: ending(Option.fromUndefinedOr(watcher.fiber.pollUnsafe())),
+          refs: yield* standIn.refs,
+        };
       }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })));
 
       for (const each of seen.checks) {
@@ -631,7 +701,9 @@ it.effect.prop(
         return all.map((change) => `${change._tag} ${change.build}`);
       }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })));
 
-      expect(seen, "no old run is replayed, and the new build is reported").toEqual([`HostRunning ${fresh}`]);
+      expect(seen, "no old run is replayed, and the new build is reported").toEqual([
+        `HostRunning ${fresh}`,
+      ]);
     }),
   RUNS,
 );
@@ -640,7 +712,8 @@ it.effect.prop(
 const tagAt = (change: HostBuild): string => `${change._tag} ${DateTime.formatIso(change.at)}`;
 
 /** A time of the stand-in, in milliseconds, as a host build's time reads once GitHub wrote it. */
-const wholeSecondAt = (millis: number): string => DateTime.formatIso(DateTime.makeUnsafe(isoText(millis)));
+const wholeSecondAt = (millis: number): string =>
+  DateTime.formatIso(DateTime.makeUnsafe(isoText(millis)));
 
 // G14. Plant: date a running run by updated_at when there is no run_started_at: (ac) the touch before list red; leave a running build's time out of
 // inWords: (ab) red; answer none for a running run with no run_started_at: (aa) with no start red; leave run_started_at out of runKey, so a start
@@ -661,7 +734,8 @@ it.effect.prop(
       }));
 
       // (ab)'s start moves alone at this poll: past the switch's poll, so it is a new value and never a start that comes or goes.
-      const moveAt = drawn.startMovesAt >= drawn.switchAt ? drawn.startMovesAt + 1 : drawn.startMovesAt;
+      const moveAt =
+        drawn.startMovesAt >= drawn.switchAt ? drawn.startMovesAt + 1 : drawn.startMovesAt;
 
       // (ac) how often a running branch is touched before a poll, by its place in runningAt: (ab), first, is not touched in the poll its start moves.
       const touchesAt = (poll: number, index: number): number =>
@@ -672,7 +746,11 @@ it.effect.prop(
         const seen = yield* Effect.gen(function* () {
           const host = yield* BuildHost;
           const standIn = yield* StandIn;
-          const checks: Array<{ readonly label: string; readonly got: string; readonly want: string }> = [];
+          const checks: Array<{
+            readonly label: string;
+            readonly got: string;
+            readonly want: string;
+          }> = [];
 
           // GitHub's times reach two hours back from the join, for (ab)'s creation.
           yield* TestClock.adjust("3 hours");
@@ -704,7 +782,9 @@ it.effect.prop(
                 newest.set(each.build, each);
               }
 
-              const listed = new Map((yield* host.list(joined)).map((each) => [each.build, each] as const));
+              const listed = new Map(
+                (yield* host.list(joined)).map((each) => [each.build, each] as const),
+              );
 
               for (const [build, each] of newest) {
                 if (Predicate.isTagged(each, "HostRunning")) {
@@ -800,7 +880,14 @@ it.effect.prop(
 
           return checks;
         }).pipe(
-          Effect.provide(world({ startAs: "queued", jobs: ["check", "lint", "e2e.0"], held: [commit], sendsStart })),
+          Effect.provide(
+            world({
+              startAs: "queued",
+              jobs: ["check", "lint", "e2e.0"],
+              held: [commit],
+              sendsStart,
+            }),
+          ),
         );
 
         expect(
@@ -813,7 +900,12 @@ it.effect.prop(
 );
 
 /** When a law's build changes, against the reader's join. */
-const WHENS = ["the second before", "before the join", "after the join", "the next second"] as const;
+const WHENS = [
+  "the second before",
+  "before the join",
+  "after the join",
+  "the next second",
+] as const;
 
 /** Which build changes, and how: one this host started before the join, or a run on CI's branch it never started (as after a restart). */
 const WHICHS = [
@@ -877,14 +969,18 @@ it.effect.prop(
 
               // The build's run is old by the scene: its second, S, is a whole second well after it was made.
               yield* tick;
-              const second = Math.ceil(DateTime.toEpochMillis(yield* DateTime.now) / 1000) * 1000 + 10_000;
+              const second =
+                Math.ceil(DateTime.toEpochMillis(yield* DateTime.now) / 1000) * 1000 + 10_000;
               const joinAt = second + join;
 
               const change = Effect.gen(function* () {
                 const at = DateTime.toEpochMillis(yield* DateTime.now);
 
                 if (which.ends) {
-                  yield* standIn.move(ciBranch(build), "completed", { conclusion, jobs: jobsFrom(report) });
+                  yield* standIn.move(ciBranch(build), "completed", {
+                    conclusion,
+                    jobs: jobsFrom(report),
+                  });
                 } else {
                   yield* standIn.move(ciBranch(build), "in_progress");
                 }
@@ -924,7 +1020,9 @@ it.effect.prop(
 
               return { all: all.filter((each) => each.build === build).map(words), at, made };
             }).pipe(
-              Effect.provide(world({ startAs: which.ends ? "in_progress" : "queued", held: [commit] })),
+              Effect.provide(
+                world({ startAs: which.ends ? "in_progress" : "queued", held: [commit] }),
+              ),
               Effect.withTracer(watch.tracer),
             );
 
@@ -936,7 +1034,8 @@ it.effect.prop(
 
             // The first poll that answered: the first of the reader's polls with no reason it failed on its span.
             const answered = watch.spans.find(
-              (span) => span.name === "ci.github.list" && ciAttributes(span)["error.type"] === undefined,
+              (span) =>
+                span.name === "ci.github.list" && ciAttributes(span)["error.type"] === undefined,
             );
 
             // No other poll of the reader carries the count: only its first that answered.
@@ -951,7 +1050,10 @@ it.effect.prop(
               label: `a join ${join === 0 ? "on a whole second" : `at .${join}`}, ${which.label}, ${when}`,
               got: got.all,
               want: when === "the second before" ? [] : [words(told)],
-              counted: answered === undefined ? undefined : ciAttributes(answered)["kalfa.ci.github.join_second"],
+              counted:
+                answered === undefined
+                  ? undefined
+                  : ciAttributes(answered)["kalfa.ci.github.join_second"],
               count: inSecond ? 1 : 0,
               others,
             });
@@ -960,14 +1062,20 @@ it.effect.prop(
       }
 
       for (const each of seen) {
-        expect(each.got, `(z) ${each.label}: told once, as it is now, or nothing`).toEqual(each.want);
+        expect(each.got, `(z) ${each.label}: told once, as it is now, or nothing`).toEqual(
+          each.want,
+        );
       }
 
       for (const each of seen) {
-        expect(each.counted, `(z) ${each.label}: the first poll that answered counts the join second's runs`).toBe(
-          each.count,
-        );
-        expect(each.others, `(z) ${each.label}: and no other poll of the reader carries the count`).toBe(0);
+        expect(
+          each.counted,
+          `(z) ${each.label}: the first poll that answered counts the join second's runs`,
+        ).toBe(each.count);
+        expect(
+          each.others,
+          `(z) ${each.label}: and no other poll of the reader carries the count`,
+        ).toBe(0);
       }
     }),
   RUNS,

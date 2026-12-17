@@ -17,11 +17,14 @@
  * `// oxlint-disable-next-line <this rule> -- <reason>`, never a blanket.
  */
 import type { CreateRule } from "@oxlint/plugins";
+
 import { ancestors, dotted, type Node, plainCall } from "./internal/Syntax.ts";
 
-const isEffectBody = (name: string | null): boolean => name === "Effect.gen" || name === "Effect.fn";
+const isEffectBody = (name: string | null): boolean =>
+  name === "Effect.gen" || name === "Effect.fn";
 
-const opensEffect = (callee: Node): boolean => isEffectBody(dotted(callee)) || isEffectBody(plainCall(callee));
+const opensEffect = (callee: Node): boolean =>
+  isEffectBody(dotted(callee)) || isEffectBody(plainCall(callee));
 
 /**
  * Refuses a `throw` inside an `Effect.gen` or `Effect.fn` body.

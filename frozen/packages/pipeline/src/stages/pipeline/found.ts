@@ -1,5 +1,6 @@
 import type { Ended } from "@kampus/fabrika-old";
 import { Cause } from "effect";
+
 import type { FactOf } from "../../tickets/ticket.ts";
 import { inert } from "../build/body.ts";
 import type { Item } from "../build/ticket.ts";
@@ -33,7 +34,10 @@ type Named = { readonly id: string; readonly when: string };
 const NOTHING: Through = { findings: [], mutants: [] };
 
 /** Each Property the writer says no test can check, and its reason. */
-export const untestedRows = (properties: readonly Named[], answers: readonly Answer[]): readonly Untested[] =>
+export const untestedRows = (
+  properties: readonly Named[],
+  answers: readonly Answer[],
+): readonly Untested[] =>
   answers.flatMap((answer) =>
     answer.kind === "cannot"
       ? [
@@ -64,7 +68,9 @@ export const foundWords = (
 
 /** Why the mutants' writer says no test can tell these mutants from the code. */
 export const mutantWords = (answers: readonly MutantAnswer[]): readonly string[] => {
-  const rows = answers.flatMap((a) => (a.answer === "cannot" ? [inert(`\`${a.mutant}\`: ${a.why}`)] : []));
+  const rows = answers.flatMap((a) =>
+    a.answer === "cannot" ? [inert(`\`${a.mutant}\`: ${a.why}`)] : [],
+  );
   return rows.length === 0
     ? []
     : ["These mutants lived, and the test writer says no test can see the change:", listed(rows)];
@@ -105,13 +111,16 @@ export const throughWords = ({ findings, mutants }: Through = NOTHING): readonly
  */
 export const codeSpan = (text: string): string => {
   const line = inert(text.replace(/\s+/g, " "));
-  const fence = "`".repeat(Math.max(0, ...[...line.matchAll(/`+/g)].map((run) => run[0].length)) + 1);
+  const fence = "`".repeat(
+    Math.max(0, ...[...line.matchAll(/`+/g)].map((run) => run[0].length)) + 1,
+  );
   const pad = line.startsWith("`") || line.endsWith("`") ? " " : "";
   return `${fence}${pad}${line}${pad}${fence}`;
 };
 
 /** An open item as a person reads it: a failing test's name, the repository's text, as code. Pure. */
-const itemWords = (item: Item): string => (item.from === "tests" ? codeSpan(item.text) : inert(item.text));
+const itemWords = (item: Item): string =>
+  item.from === "tests" ? codeSpan(item.text) : inert(item.text);
 
 /** What is still open as the rounds run out, for the person asked whether once more. Nothing open: nothing said. */
 export const openWords = (open: readonly Item[]): readonly string[] =>
@@ -141,7 +150,11 @@ export const redItems = (failed: readonly string[], tail: string): readonly Item
  * What is open after a red head: what a review left open stays, beside each test that fails now. A
  * last red's names go: only what fails now is open. Pure.
  */
-export const withRed = (open: readonly Item[], failed: readonly string[], tail: string): readonly Item[] => [
+export const withRed = (
+  open: readonly Item[],
+  failed: readonly string[],
+  tail: string,
+): readonly Item[] => [
   ...open.filter((item) => item.from !== "tests"),
   ...redItems(failed, tail).map((item) => ({ ...item, from: "tests" as const })),
 ];
@@ -156,14 +169,17 @@ export const redWords = (failed: readonly string[], tail: string, most: number):
   ].join("\n");
 
 /** Dollars as a person reads them. `null`: a price nobody knows, never read as free. */
-export const money = (usd: number | null) => (usd === null ? "price unknown" : `$${usd.toFixed(2)}`);
+export const money = (usd: number | null) =>
+  usd === null ? "price unknown" : `$${usd.toFixed(2)}`;
 
 /**
  * What the runs on a ticket cost so far, from their `ended` facts, at list price where a rate is
  * known. A run whose price nobody knows is counted as unknown, so the sum never reads as free. Pure.
  */
 export const spentWords = (ends: readonly FactOf<"ended">[]): string => {
-  const prices = ends.map((e) => (e.listUsd === undefined ? e.usd : (e.listUsd ?? e.billed ?? null)));
+  const prices = ends.map((e) =>
+    e.listUsd === undefined ? e.usd : (e.listUsd ?? e.billed ?? null),
+  );
   const known = prices.flatMap((usd) => (usd === null ? [] : [usd]));
   const total = known.reduce((sum, usd) => sum + usd, 0);
   const unknown = prices.length - known.length;
@@ -178,7 +194,9 @@ export const spentWords = (ends: readonly FactOf<"ended">[]): string => {
 
 /** The line for a lane's program that broke, so it never ends without a word. Any other end: none. */
 export const brokeWords = (n: number, end: Ended<unknown>): readonly string[] =>
-  end.kind === "failed" ? [`#${n} broke: ${Cause.pretty(end.cause).split("\n")[0] ?? "no reason given"}`] : [];
+  end.kind === "failed"
+    ? [`#${n} broke: ${Cause.pretty(end.cause).split("\n")[0] ?? "no reason given"}`]
+    : [];
 
 /**
  * A path as one code span. A plan's Check refuses a backtick in a path, but a lane saved before that
@@ -218,20 +236,31 @@ export const decidedWords = (carry: Pick<Carry, "plan" | "decided">): string => 
   return [
     ...(leans.length === 0
       ? []
-      : ["A person approved the plan, and that yes took the lean on each question here:", ...leans]),
+      : [
+          "A person approved the plan, and that yes took the lean on each question here:",
+          ...leans,
+        ]),
     ...(said.length === 0 ? [] : ["What the person wrote beside their answers:", listed(said)]),
   ].join("\n");
 };
 
 /** Both sides of each finding against a decision, for the person who made it. Pure. */
-export const againstWords = (carry: Pick<Carry, "decided">, against: readonly Finding[]): readonly string[] => [
+export const againstWords = (
+  carry: Pick<Carry, "decided">,
+  against: readonly Finding[],
+): readonly string[] => [
   "The review says a decision you made on the plan is wrong.",
   ...against.flatMap((finding) => {
     const { from } = finding;
-    const question = from.source === "decision" ? carry.decided?.questions.find((q) => q.id === from.id) : undefined;
+    const question =
+      from.source === "decision"
+        ? carry.decided?.questions.find((q) => q.id === from.id)
+        : undefined;
     return [
       "",
-      ...(question === undefined ? [] : [`You decided: ${inert(question.ask)} ${inert(question.lean)}`]),
+      ...(question === undefined
+        ? []
+        : [`You decided: ${inert(question.ask)} ${inert(question.lean)}`]),
       `The review says: ${inert(finding.fault)}`,
       `What it shows: ${inert(finding.proof)}`,
       `What it wants: ${inert(finding.wants)}`,

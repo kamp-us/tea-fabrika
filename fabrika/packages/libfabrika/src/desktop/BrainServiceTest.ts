@@ -15,6 +15,7 @@ import * as Digest from "effect/crypto/Digest";
 // P19 fabrika/. No duplicate lifecycle: controlled OS services feed the real driver.
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+
 import * as Declarations from "../settings/Declarations.ts";
 import * as Sources from "../settings/Fabrika.ts";
 import { Archive } from "../telemetry/Archive.ts";
@@ -23,7 +24,9 @@ import { SpanSink } from "../telemetry/Sink.ts";
 import * as ControlTest from "./BrainControl.test-support.ts";
 import * as Managed from "./BrainServiceManaged.ts";
 
-export const timing = Effect.fn("BrainServiceTest.timing")(function* (flags: Record<string, string> = {}) {
+export const timing = Effect.fn("BrainServiceTest.timing")(function* (
+  flags: Record<string, string> = {},
+) {
   const resolved = yield* Sources.resolve(Declarations.all, {
     flags: Sources.flags({
       "desktop.brain-poll": "1",
@@ -36,7 +39,9 @@ export const timing = Effect.fn("BrainServiceTest.timing")(function* (flags: Rec
     person: Sources.file("person", { value: {}, spans: [] }),
   });
 
-  return yield* Snapshot.make(Declarations.all, resolved).pipe(Effect.provide(Digest.layerWebCrypto));
+  return yield* Snapshot.make(Declarations.all, resolved).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
 });
 
 export const layer = (

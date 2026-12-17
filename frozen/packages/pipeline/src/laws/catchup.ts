@@ -1,4 +1,5 @@
 import { structuralHash } from "@demlik/tea";
+
 import { planOf, taskId, ticketId } from "../ids.ts";
 import {
   type Catchup,
@@ -12,7 +13,16 @@ import {
   tryMerge,
 } from "../stages/catchup/machine.ts";
 import { noRun } from "../stages/review/reviewer.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // A plan's branch kept up with main, under every order of messages: its world and its laws.
 //
@@ -92,7 +102,8 @@ export function catchupWorld(): World<Catchup, Msg, CatchupCmd> {
   };
 }
 
-const pushesIn = (cmds: readonly CatchupCmd[]) => cmds.flatMap((c) => (c.type === "catchup_push" ? [c] : []));
+const pushesIn = (cmds: readonly CatchupCmd[]) =>
+  cmds.flatMap((c) => (c.type === "catchup_push" ? [c] : []));
 
 /** What the read said, and the conflicts the trial merge found, along one path. */
 type Seen = { readonly view: CatchupView | null; readonly conflicts: readonly string[] };
@@ -156,12 +167,14 @@ export function catchupLaws<S extends Catchup>(): readonly Law<S, Msg, CatchupCm
         ? "the resolver was asked about the lockfile"
         : null,
     ),
-    law<S, Msg, CatchupCmd>("a resolver Msg counts only for the merge asked about", ({ prev, msg, next }) =>
-      (msg.type === "catchup_resolved" || msg.type === "catchup_unresolved") &&
-      !(prev.phase === "resolving" && prev.base === msg.base && prev.main === msg.main) &&
-      structuralHash(prev) !== structuralHash(next)
-        ? `a resolver answer for ${msg.main} was taken`
-        : null,
+    law<S, Msg, CatchupCmd>(
+      "a resolver Msg counts only for the merge asked about",
+      ({ prev, msg, next }) =>
+        (msg.type === "catchup_resolved" || msg.type === "catchup_unresolved") &&
+        !(prev.phase === "resolving" && prev.base === msg.base && prev.main === msg.main) &&
+        structuralHash(prev) !== structuralHash(next)
+          ? `a resolver answer for ${msg.main} was taken`
+          : null,
     ),
     law<S, Msg, CatchupCmd>("an ended catch-up sends nothing", ({ prev, cmds }) =>
       prev.phase === "over" && cmds.length > 0

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { alive } from "./host/lock.ts";
 import { type HostPaths, MAX_SOCKET_PATH, pathsOf, reach } from "./host/socket.ts";
 import { ProjectSchema } from "./projects.ts";
@@ -66,9 +68,12 @@ const topOf = (folder: string) =>
         extendEnv: false,
       }),
     );
-    const [out, code] = yield* Effect.all([handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode], {
-      concurrency: "unbounded",
-    });
+    const [out, code] = yield* Effect.all(
+      [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
+      {
+        concurrency: "unbounded",
+      },
+    );
     const top = out.trim();
     return Number(code) === 0 && top !== "" ? top : null;
   }).pipe(
@@ -128,7 +133,9 @@ const paths = (appHome: string, project: Project) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const canonical = yield* fs.realPath(appHome).pipe(Effect.orElseSucceed(() => path.resolve(appHome)));
+    const canonical = yield* fs
+      .realPath(appHome)
+      .pipe(Effect.orElseSucceed(() => path.resolve(appHome)));
     const id = createHash("sha256").update(`${canonical}\0${project.key}`).digest("hex");
     const dir = path.join(runtimeRoot(), id.slice(0, 24));
     const durable = yield* homeOf(appHome, project);
@@ -257,7 +264,10 @@ const titles = (projects: readonly Project[], width: number): readonly Title[] =
     const parentsOf = (segments: readonly string[], d: number) =>
       segments.slice(Math.max(0, segments.length - 1 - d), segments.length - 1).join("/");
 
-    while (depth < mine.length - 1 && twins.some((other) => parentsOf(other, depth) === parentsOf(mine, depth))) {
+    while (
+      depth < mine.length - 1 &&
+      twins.some((other) => parentsOf(other, depth) === parentsOf(mine, depth))
+    ) {
       depth += 1;
     }
 
@@ -268,9 +278,12 @@ const titles = (projects: readonly Project[], width: number): readonly Title[] =
 };
 
 /** A project record a host was handed in its home, read and checked again, or why not. */
-export class ProjectRecordRefused extends Schema.TaggedError<ProjectRecordRefused>()("ProjectRecordRefused", {
-  why: Schema.String,
-}) {
+export class ProjectRecordRefused extends Schema.TaggedError<ProjectRecordRefused>()(
+  "ProjectRecordRefused",
+  {
+    why: Schema.String,
+  },
+) {
   get message() {
     return this.why;
   }
@@ -288,7 +301,9 @@ const read = (home: string) =>
     const path = yield* Path.Path;
     const text = yield* fs
       .readFileString(path.join(home, "project.json"))
-      .pipe(Effect.mapError(() => new ProjectRecordRefused({ why: "the home names no project.json" })));
+      .pipe(
+        Effect.mapError(() => new ProjectRecordRefused({ why: "the home names no project.json" })),
+      );
     const record = yield* decodeRecord(text).pipe(
       Effect.mapError(() => new ProjectRecordRefused({ why: "project.json does not read" })),
     );
@@ -325,7 +340,9 @@ const hostPaths = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const text = yield* fs.readFileString(path.join(home, "project.json")).pipe(Effect.orElseSucceed(() => null));
+    const text = yield* fs
+      .readFileString(path.join(home, "project.json"))
+      .pipe(Effect.orElseSucceed(() => null));
 
     if (text === null) {
       return yield* pathsOf(home);

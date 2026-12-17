@@ -34,7 +34,10 @@ export const parse = (text: string): Result.Result<Parsed, Unreadable> => {
   }
 
   const counter = new LineCounter();
-  const doc = parseDocument(lines.slice(1, end).join("\n"), { schema: "failsafe", lineCounter: counter });
+  const doc = parseDocument(lines.slice(1, end).join("\n"), {
+    schema: "failsafe",
+    lineCounter: counter,
+  });
 
   const error = doc.errors[0];
 

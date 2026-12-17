@@ -26,12 +26,11 @@ import {
   Option,
   Duration,
 } from "effect";
-
 import { Digest } from "effect/crypto";
 import { HttpClient, FetchHttpClient, HttpBody, HttpClientRequest } from "effect/http";
-
 import { ChildProcess } from "effect/process";
 import { afterEach, describe, expect } from "vitest";
+
 import { devServer, home, reader, suite } from "../e2e/p14.test-support.ts";
 import { type Child, start } from "./dev-child.test-support.ts";
 import { instanceDatabase } from "./instance-database.test-support.ts";
@@ -62,9 +61,9 @@ const APP = path.resolve(import.meta.dirname, "..");
 /** The SHA-256 of a text in hex, as the brain writes an ETag. */
 const hash = (text: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    ),
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(text)),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
@@ -112,7 +111,9 @@ it(
         );
 
         expect(pid).not.toBeNull();
-        const View = Schema.Struct({ result: Schema.Struct({ rev: Schema.Int, view: checklistView }) });
+        const View = Schema.Struct({
+          result: Schema.Struct({ rev: Schema.Int, view: checklistView }),
+        });
         yield* first.call("view.open", { pid });
 
         for (const [n, item] of ["milk", "bread"].entries()) {
@@ -128,8 +129,12 @@ it(
           ).toMatchObject({ result: { _tag: "accepted" } });
           yield* Effect.sleep("100 millis");
           const second = yield* reader(h, dev);
-          const opened = yield* Schema.decodeUnknownEffect(View)(yield* second.call("view.open", { pid }));
-          expect(Arr.map(opened.result.view.items, (row) => row.name)).toEqual(["milk", "bread"].slice(0, n + 1));
+          const opened = yield* Schema.decodeUnknownEffect(View)(
+            yield* second.call("view.open", { pid }),
+          );
+          expect(Arr.map(opened.result.view.items, (row) => row.name)).toEqual(
+            ["milk", "bread"].slice(0, n + 1),
+          );
         }
 
         const inbox = yield* first.read(`${name}/inbox`);
@@ -158,7 +163,11 @@ const statusWithHost = (url: string, host: string) =>
 
 /** The environment a dev.ts child runs with: this one's, with its own home and no key or foreground. */
 const devEnv = (home: string) => {
-  const env: Record<string, string | undefined> = { ...process.env, FABRIKA_HOME: home, DO_NOT_TRACK: "1" };
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    FABRIKA_HOME: home,
+    DO_NOT_TRACK: "1",
+  };
   delete env.TYPESAFE_API_KEY;
   delete env.FABRIKA_FOREGROUND;
   delete env.CLOUDFLARE_API_TOKEN;
@@ -260,7 +269,12 @@ const launch = async (
           "--window",
           key.raw,
           ...(source === "flags"
-            ? ["--gateway.limit", String(rateLimit.limit), "--gateway.window", String(rateLimit.window)]
+            ? [
+                "--gateway.limit",
+                String(rateLimit.limit),
+                "--gateway.window",
+                String(rateLimit.window),
+              ]
             : []),
         ],
         { cwd: APP, env, extendEnv: false, stdin: "ignore" },
@@ -361,7 +375,9 @@ class Client {
     this.base = base;
     this.key = key;
     this.tab = tab;
-    this.ws = new WebSocket(`${Str.replace("http", "ws")(base)}/client/${encodeURIComponent(key.fingerprint)}/${tab}`);
+    this.ws = new WebSocket(
+      `${Str.replace("http", "ws")(base)}/client/${encodeURIComponent(key.fingerprint)}/${tab}`,
+    );
     sockets.push(this.ws);
     this.ws.addEventListener("open", () => this.wake());
     this.ws.addEventListener("error", () => {
@@ -407,11 +423,13 @@ class Client {
 
   async challenge() {
     // SAFETY: the instance's challenge frame carries its nonce as a string.
-    return (await this.next((f) => !Predicate.isString(f) && f.method === "challenge")).params.nonce as string;
+    return (await this.next((f) => !Predicate.isString(f) && f.method === "challenge")).params
+      .nonce as string;
   }
 
   hello(nonce?: string, overrides: object = {}) {
-    const challenge = nonce === undefined ? Effect.promise(() => this.challenge()) : Effect.succeed(nonce);
+    const challenge =
+      nonce === undefined ? Effect.promise(() => this.challenge()) : Effect.succeed(nonce);
 
     return challenge.pipe(
       Effect.flatMap((n) =>
@@ -485,7 +503,10 @@ const counter = async (c: Client) => {
 
   // SAFETY: a `started` row's body is the start record, whose `name` is the process's name.
   const started = Option.getOrUndefined(
-    Arr.findLast(rows, (r) => r._tag === "started" && (r.body as { name?: string }).name === "counter:1"),
+    Arr.findLast(
+      rows,
+      (r) => r._tag === "started" && (r.body as { name?: string }).name === "counter:1",
+    ),
   );
 
   expect(started, "instance must start the real counter:1").toBeDefined();
@@ -496,8 +517,13 @@ const counter = async (c: Client) => {
   return (started!.body as { process: string }).process;
 };
 
-const send = (c: Client, pid: string, letter: string, m: Schema.Json = Tag.cases.inc.make({}), seen = 0) =>
-  c.call("process.send", { pid, letter, m, sentAt: SENT, seen, traceId: TRACE });
+const send = (
+  c: Client,
+  pid: string,
+  letter: string,
+  m: Schema.Json = Tag.cases.inc.make({}),
+  seen = 0,
+) => c.call("process.send", { pid, letter, m, sentAt: SENT, seen, traceId: TRACE });
 
 const ratePolicy = { limit: 4, window: 1000 };
 
@@ -518,7 +544,9 @@ const spent = Effect.fnUntraced(function* (c: Client, pid: string, letter: strin
 
     // The socket is already open. Send the whole batch before waiting for any reply.
     const pending = yield* Effect.sync(() =>
-      Array.from({ length: Math.min(ratePolicy.limit + 1, 10 * ratePolicy.limit - n) }, () => send(c, pid, letter)),
+      Array.from({ length: Math.min(ratePolicy.limit + 1, 10 * ratePolicy.limit - n) }, () =>
+        send(c, pid, letter),
+      ),
     );
 
     const calls = yield* Effect.forEach(
@@ -534,10 +562,14 @@ const spent = Effect.fnUntraced(function* (c: Client, pid: string, letter: strin
 
     // Drain every reply: calls after the first refusal can still spend a later window's budget.
     allowed.push(...Arr.filter(calls, (call) => call.reply.error === undefined));
-    const refused = Option.getOrUndefined(Arr.findFirst(calls, (call) => call.reply.error !== undefined));
+    const refused = Option.getOrUndefined(
+      Arr.findFirst(calls, (call) => call.reply.error !== undefined),
+    );
 
     if (refused !== undefined) {
-      const last = Arr.reduce(calls, refused, (last, call) => (call.replied > last.replied ? call : last));
+      const last = Arr.reduce(calls, refused, (last, call) =>
+        call.replied > last.replied ? call : last,
+      );
 
       return { allowed, refused, last };
     }
@@ -558,7 +590,8 @@ const retryAfter = (call: Call) => {
  *  call answered. A refusal names its own window's end. An accepted call names none, but the window
  *  that holds it ends at most one window after its reply. */
 const freshAfter = (latest: Call) =>
-  latest.replied + (latest.reply.error?.data?.reason === "rate_limited" ? retryAfter(latest) : ratePolicy.window);
+  latest.replied +
+  (latest.reply.error?.data?.reason === "rate_limited" ? retryAfter(latest) : ratePolicy.window);
 
 /** Sleeps until `freshAfter(latest)`, plus a little. */
 const waitFresh = Effect.fnUntraced(function* (latest: Call) {
@@ -638,7 +671,11 @@ it.live.each(["flags", "env", "file"] as const)(
       yield* waitFresh(settled.last);
       let previous = settled.last;
       const rounds: Array<string> = [];
-      const times = ({ sent, replied, reply }: Call) => ({ sent, replied, retryAfter: reply.error?.data?.retryAfter });
+      const times = ({ sent, replied, reply }: Call) => ({
+        sent,
+        replied,
+        retryAfter: reply.error?.data?.retryAfter,
+      });
 
       const round = yield* Effect.gen(function* () {
         for (;;) {
@@ -676,7 +713,9 @@ it.live.each(["flags", "env", "file"] as const)(
         Effect.timeoutOrElse({
           duration: WAIT,
           orElse: () =>
-            Effect.die(new Error(`no single-window round in ${WAIT} ms; rounds: [${Arr.join(rounds, ",")}]`)),
+            Effect.die(
+              new Error(`no single-window round in ${WAIT} ms; rounds: [${Arr.join(rounds, ",")}]`),
+            ),
         }),
       );
 
@@ -744,7 +783,11 @@ const sendSettled = (c: Client, pid: string, letter: string, answered: Deferred.
     );
 
     return reply === null ? { _tag: "cut" } : { _tag: "accepted", placing: placing(reply) };
-  }).pipe(Effect.tap((settled) => (settled._tag === "accepted" ? Deferred.succeed(answered, undefined) : Effect.void)));
+  }).pipe(
+    Effect.tap((settled) =>
+      settled._tag === "accepted" ? Deferred.succeed(answered, undefined) : Effect.void,
+    ),
+  );
 
 /** Waits, with `ledger.wait` after the last rev seen, for a `restarted {after}` row. None in WAIT fails
  *  the test with the tags it saw, so a missing restart is a failure, never a hang. */
@@ -761,7 +804,10 @@ const restartedAfter = (c: Client, stream: string, after: string) =>
 
       // SAFETY: a `restarted` row's body (ProcessEvent in libfabrika's processes/internal/processTable.ts) names the process it came `after`.
       const hit = Option.getOrUndefined(
-        Arr.findFirst(rows, (row) => row._tag === "restarted" && (row.body as { after?: string }).after === after),
+        Arr.findFirst(
+          rows,
+          (row) => row._tag === "restarted" && (row.body as { after?: string }).after === after,
+        ),
       );
 
       if (hit !== undefined) {
@@ -779,10 +825,13 @@ const restartedAfter = (c: Client, stream: string, after: string) =>
       }
     }
 
-    throw new Error(`no restarted after ${after} on ${stream} in ${WAIT} ms; saw ${Formatter.format(tags)}`);
+    throw new Error(
+      `no restarted after ${after} on ${stream} in ${WAIT} ms; saw ${Formatter.format(tags)}`,
+    );
   });
 
-const restartedRows = (rows: ReadonlyArray<Entry>) => Arr.filter(rows, (row) => row._tag === "restarted");
+const restartedRows = (rows: ReadonlyArray<Entry>) =>
+  Arr.filter(rows, (row) => row._tag === "restarted");
 
 const crashStarts = (c: Client, firstStart: string) =>
   Effect.promise(async (signal) => {
@@ -864,7 +913,9 @@ describe("P12 real dev.ts wire", () => {
     );
 
     expect(granted.ok).toBe(true);
-    const notification = await other.next((f) => !Predicate.isString(f) && f.method === "client.granted");
+    const notification = await other.next(
+      (f) => !Predicate.isString(f) && f.method === "client.granted",
+    );
     expect((await Effect.runPromise(other.hello(notification.params.nonce))).error).toBeUndefined();
     const identityChanged = await send(other, pid, "once");
     expect(identityChanged.error?.data?.reason ?? identityChanged.result?.reason).toBe("id_reused");
@@ -895,7 +946,9 @@ describe("P12 real dev.ts wire", () => {
     expect(Arr.map([...first, ...second], ({ rev, pos }) => ({ rev, pos }))).toEqual(
       Arr.map(accepted, ({ rev, pos }) => ({ rev, pos })),
     );
-    expect(Arr.map(accepted, (a) => a.pos)).toEqual(Array.from({ length: PAGE + 3 }, (_, n) => n + 1));
+    expect(Arr.map(accepted, (a) => a.pos)).toEqual(
+      Array.from({ length: PAGE + 3 }, (_, n) => n + 1),
+    );
     expect(Arr.every(accepted, (a, n) => n === 0 || a.rev > accepted[n - 1]!.rev)).toBe(true);
     // Gateway input events occupy the intervening global revisions.
     expect(Arr.some(accepted, (a, n) => n > 0 && a.rev > accepted[n - 1]!.rev + 1)).toBe(true);
@@ -967,12 +1020,17 @@ describe("P12 real dev.ts wire", () => {
       c = await connected(s);
 
     expect(await statusWithHost(s.url, "wrong.test")).toBe(421);
-    expect((await exchange(HttpClientRequest.get(s.url, { headers: { origin: "https://foreign.test" } }))).status).toBe(
-      403,
-    );
+    expect(
+      (
+        await exchange(
+          HttpClientRequest.get(s.url, { headers: { origin: "https://foreign.test" } }),
+        )
+      ).status,
+    ).toBe(403);
     // Every routed call is recorded, so reader c's own reads add rows here. Only rows
     // written by anyone other than c's key could come from a stranger.
-    const notC = (rows: ReadonlyArray<Entry>) => Arr.filter(rows, (r) => r.by !== s.key.fingerprint);
+    const notC = (rows: ReadonlyArray<Entry>) =>
+      Arr.filter(rows, (r) => r.by !== s.key.fingerprint);
     const before = await read(c, "gateway/inputs");
     const traces = await c.call("spans.read", { chain: { _tag: "spans" }, after: 0 });
 
@@ -982,16 +1040,16 @@ describe("P12 real dev.ts wire", () => {
 
     const stranger = new Client(s.url, strangerKey, "pre-hello");
     await stranger.challenge();
-    expect((await stranger.call("ledger.read", { stream: "processes", after: 0 })).error?.data?.reason).toBe(
-      "no_hello",
-    );
+    expect(
+      (await stranger.call("ledger.read", { stream: "processes", after: 0 })).error?.data?.reason,
+    ).toBe("no_hello");
     const unknown = new Client(s.url, unknownKey, "ungranted");
     expect((await Effect.runPromise(unknown.hello())).error?.data?.reason).toBe("not_granted");
     const bad = new Client(s.url, badKey, "invalid-proof");
     const nonce = await bad.challenge();
-    expect((await Effect.runPromise(bad.hello(nonce, { signed: "not a proof" }))).error?.data?.reason).toBe(
-      "bad_signature",
-    );
+    expect(
+      (await Effect.runPromise(bad.hello(nonce, { signed: "not a proof" }))).error?.data?.reason,
+    ).toBe("bad_signature");
     const inputs = await read(c, "gateway/inputs");
     expect(inputs.length).toBeGreaterThan(before.length);
     expect(notC(inputs)).toEqual(notC(before));
@@ -999,7 +1057,9 @@ describe("P12 real dev.ts wire", () => {
     const keys = [strangerKey, unknownKey, badKey];
 
     const connections = Arr.filter(await savedRows(s.home, "dev_clients"), (row) =>
-      Arr.some(keys, (key) => Str.includes(encodeURIComponent(key.fingerprint))(String(row.connection))),
+      Arr.some(keys, (key) =>
+        Str.includes(encodeURIComponent(key.fingerprint))(String(row.connection)),
+      ),
     );
 
     expect(connections).toHaveLength(3);
@@ -1009,7 +1069,8 @@ describe("P12 real dev.ts wire", () => {
       ...Arr.map(connections, (row) => String(row.client)),
     ];
 
-    const attributed = (row: object) => Arr.some(identities, (id) => Str.includes(id)(JSON.stringify(row)));
+    const attributed = (row: object) =>
+      Arr.some(identities, (id) => Str.includes(id)(JSON.stringify(row)));
     expect(after.result.spans.filter(attributed)).toEqual([]);
     // A planted unauthorized record with either identity must be found by this same predicate.
     expect(attributed({ attributes: { "fab.client": connections[0]!.client } })).toBe(true);
@@ -1027,7 +1088,10 @@ describe("P12 real dev.ts wire", () => {
     const accepted = placing(await send(c, pid, "metadata", Tag.cases.inc.make({}), seen));
 
     const original = Option.getOrUndefined(
-      Arr.findFirst(await savedRows(s.home, "gateway_bindings"), (row) => row.letter === `${pid}/metadata`),
+      Arr.findFirst(
+        await savedRows(s.home, "gateway_bindings"),
+        (row) => row.letter === `${pid}/metadata`,
+      ),
     );
 
     expect(original).toBeDefined();
@@ -1044,7 +1108,10 @@ describe("P12 real dev.ts wire", () => {
     expect(placing(await send(c, pid, "metadata", Tag.cases.inc.make({}), seen))).toEqual(accepted);
     expect(
       Option.getOrUndefined(
-        Arr.findFirst(await savedRows(s.home, "gateway_bindings"), (row) => row.letter === `${pid}/metadata`),
+        Arr.findFirst(
+          await savedRows(s.home, "gateway_bindings"),
+          (row) => row.letter === `${pid}/metadata`,
+        ),
       ),
     ).toEqual(original);
     const rows = await read(c, "counter:1/inbox");
@@ -1062,7 +1129,9 @@ describe("P12 real dev.ts wire", () => {
       traceId: row.traceId,
     });
     const records = await c.call("spans.read", { chain: { _tag: "job", process: pid }, after: 0 });
-    expect(records.result.spans.some((r: any) => r.traceId === row.traceId && r.name.includes("runner"))).toBe(true);
+    expect(
+      records.result.spans.some((r: any) => r.traceId === row.traceId && r.name.includes("runner")),
+    ).toBe(true);
   });
   it("scenario: sealed program plant: unknown programs never fall back to a host import", async () => {
     const s = await instance(),
@@ -1101,7 +1170,9 @@ describe("P12 real dev.ts wire", () => {
     expect(root.status).toBe(200);
     expect(root.headers["content-type"]).toBe("text/html; charset=utf-8");
     const page = root.text;
-    expect(page, "/ is the tab's page").toContain('<script type="module" src="/window.js"></script>');
+    expect(page, "/ is the tab's page").toContain(
+      '<script type="module" src="/window.js"></script>',
+    );
     expect(root.headers.etag).toBe(`"${await hash(page)}"`);
     const script = await exchange(HttpClientRequest.get(`${s.url}/window.js`));
     expect(script.status).toBe(200);
@@ -1114,7 +1185,9 @@ describe("P12 real dev.ts wire", () => {
     );
 
     const posted = await exchange(
-      HttpClientRequest.post(`${s.url}/elsewhere`, { body: HttpBody.text("{}", "text/plain;charset=UTF-8") }),
+      HttpClientRequest.post(`${s.url}/elsewhere`, {
+        body: HttpBody.text("{}", "text/plain;charset=UTF-8"),
+      }),
     );
 
     expect(posted.text).toBe("fabrika");
@@ -1141,7 +1214,14 @@ describe("P12 real dev.ts wire", () => {
               "--window",
               key.raw,
             ],
-            { cwd: APP, env: devEnv(home), extendEnv: false, stdin: "ignore", stdout: "ignore", stderr: "ignore" },
+            {
+              cwd: APP,
+              env: devEnv(home),
+              extendEnv: false,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            },
           );
 
           return yield* failed.exitCode;
@@ -1162,14 +1242,19 @@ describe("P12 real dev.ts wire", () => {
         const pid = yield* Effect.promise(() => counter(c));
 
         const firstStart = Option.getOrThrow(
-          Arr.findFirst(yield* Effect.promise(() => read(c, "gateway/brain")), (row) => row._tag === "started"),
+          Arr.findFirst(
+            yield* Effect.promise(() => read(c, "gateway/brain")),
+            (row) => row._tag === "started",
+          ),
         );
 
         const accepted = new Map<string, Placing>();
         yield* Effect.forEach(
           range(10),
           (n) =>
-            sendPlaced(c, pid, `kill-${n}`).pipe(Effect.tap((p) => Effect.sync(() => accepted.set(`kill-${n}`, p)))),
+            sendPlaced(c, pid, `kill-${n}`).pipe(
+              Effect.tap((p) => Effect.sync(() => accepted.set(`kill-${n}`, p))),
+            ),
           { concurrency: "unbounded" },
         );
         yield* killWorkerd(s.child.pid);
@@ -1192,7 +1277,9 @@ describe("P12 real dev.ts wire", () => {
         expect((yield* Effect.promise(() => view(resumed, pid))).view.count).toBe(20);
         expect(yield* Effect.promise(() => counter(resumed))).toBe(pid);
         // The kill missed every step, so no process restarted.
-        expect(restartedRows(yield* Effect.promise(() => read(resumed, "processes/counter:1")))).toEqual([]);
+        expect(
+          restartedRows(yield* Effect.promise(() => read(resumed, "processes/counter:1"))),
+        ).toEqual([]);
         // SAFETY: firstStart is a `started` row, whose body names its `start`.
         const starts = yield* crashStarts(resumed, (firstStart.body as { start: string }).start);
         expect(starts).toHaveLength(2);
@@ -1216,7 +1303,10 @@ describe("P12 real dev.ts wire", () => {
         const pid = yield* Effect.promise(() => counter(c));
 
         const firstStart = Option.getOrThrow(
-          Arr.findFirst(yield* Effect.promise(() => read(c, "gateway/brain")), (row) => row._tag === "started"),
+          Arr.findFirst(
+            yield* Effect.promise(() => read(c, "gateway/brain")),
+            (row) => row._tag === "started",
+          ),
         );
 
         const firstAnswer = yield* Deferred.make<void>();
@@ -1245,7 +1335,9 @@ describe("P12 real dev.ts wire", () => {
               return first;
             }
 
-            expect(moment, `${call} refused after a kill between steps`).toMatchObject({ _tag: "inside" });
+            expect(moment, `${call} refused after a kill between steps`).toMatchObject({
+              _tag: "inside",
+            });
             expect(
               Arr.map(refused, (r) => r.call),
               "exactly one call meets a refusal",
@@ -1261,8 +1353,10 @@ describe("P12 real dev.ts wire", () => {
         for (const n of range(20)) {
           const id = `kill-${n}`;
 
-          const reply = yield* answered(id, yield* Effect.promise(() => send(resumed, pid, id)), () =>
-            send(resumed, pid, id),
+          const reply = yield* answered(
+            id,
+            yield* Effect.promise(() => send(resumed, pid, id)),
+            () => send(resumed, pid, id),
           );
 
           const now = placing(reply);

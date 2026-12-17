@@ -6,6 +6,7 @@ import { SettingGroup } from "@kalfa/config";
 import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
 import * as EffectJsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
+
 import { settings } from "./Fetch.test-support.ts";
 import { nameTexture, refusedNames, SEED } from "./Secrets.test-support.ts";
 import {
@@ -52,7 +53,9 @@ it.effect.prop(
         const exit = yield* decode(toTable(taken));
 
         expect(
-          Exit.isSuccess(exit) ? exit.value.map(({ name, store, item }) => ({ name, store, item })) : undefined,
+          Exit.isSuccess(exit)
+            ? exit.value.map(({ name, store, item }) => ({ name, store, item }))
+            : undefined,
           `${taken.length} routes are read back, each with its name, store and item, in the table's order`,
         ).toEqual(tableOrder(taken));
       }
@@ -72,20 +75,26 @@ it.effect.prop(
   { arbitrary: { runs: 200, seed: SEED } },
 );
 
-const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
+const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
 
 /** The schema text read back by Effect's own JSON Schema reader, with the patterns applied, as config's laws read it. */
 const editorFor = (text: string): Schema.Codec<unknown, unknown> =>
   // SAFETY: a schema read back from JSON Schema decodes JSON values to JSON values and needs no service.
-  SchemaRepresentation.fromJsonSchemaDocument(EffectJsonSchema.fromSchemaDraft2020_12(readJson(text)), {
-    patterns: "apply",
-  }) as Schema.Codec<unknown, unknown>;
+  SchemaRepresentation.fromJsonSchemaDocument(
+    EffectJsonSchema.fromSchemaDraft2020_12(readJson(text)),
+    {
+      patterns: "apply",
+    },
+  ) as Schema.Codec<unknown, unknown>;
 
 const accepts = (schema: Schema.Codec<unknown, unknown>, value: unknown): boolean =>
   Result.isSuccess(Schema.decodeUnknownResult(schema)(value, { onExcessProperty: "error" }));
 
 /** Whether the setting takes a value as a file's JSON form holds it, with a key no schema names refused, as the start reads it. */
-const takes = (value: unknown): boolean => accepts(Schema.toCodecJson(SecretsSettings.routes.schema), value);
+const takes = (value: unknown): boolean =>
+  accepts(Schema.toCodecJson(SecretsSettings.routes.schema), value);
 
 // V2. Plants: write SecretName's 256 cap as `isMaxLength(256)`: `jsonSchema` throws, red; as a bare filter with a hand `{ maxLength: 256 }`:
 // throws, red; as `isMaxCodePoints(257)`: the setting takes (f)'s 257-character name, red; keep today's list: throws, red.
@@ -146,12 +155,15 @@ it.effect.prop(
       const good = tableOrder(acceptedRoutes(drawn.texture));
       const encoded = encode(good);
 
-      expect(Result.isSuccess(encoded) ? encoded.success : undefined, "(e) encodes to its table").toEqual(
-        toTable(good),
-      );
+      expect(
+        Result.isSuccess(encoded) ? encoded.success : undefined,
+        "(e) encodes to its table",
+      ).toEqual(toTable(good));
 
       for (const twin of twinRoutes(drawn.texture)) {
-        expect(Result.isFailure(encode(twin.routes)), `(g) ${twin.label}: refused on encode`).toBe(true);
+        expect(Result.isFailure(encode(twin.routes)), `(g) ${twin.label}: refused on encode`).toBe(
+          true,
+        );
 
         const fault = faultFrom(yield* started(toToml(twin.routes)));
 
@@ -162,8 +174,12 @@ it.effect.prop(
         const fault = faultFrom(yield* started(toToml({ value: each.value })));
 
         expect(fault?.reason, `(f) ${each.label} is an invalid value`).toBe("invalid");
-        expect(fault?.fault, `(f) ${each.label} names the rule`).toContain("secrets.routes is not a table of routes");
-        expect(fault?.fault, `(f) ${each.label} names a rule`).not.toContain("Its schema names no rule.");
+        expect(fault?.fault, `(f) ${each.label} names the rule`).toContain(
+          "secrets.routes is not a table of routes",
+        );
+        expect(fault?.fault, `(f) ${each.label} names a rule`).not.toContain(
+          "Its schema names no rule.",
+        );
       }
 
       // The fetch laws' stand-in for the group's values decodes as the group does, so a bad name is refused there too, never dropped.
@@ -176,7 +192,10 @@ it.effect.prop(
 
       const read = yield* started(toToml(good));
 
-      expect(Exit.isSuccess(read) ? read.value.routes : undefined, "(e) written in a file is read back").toEqual(good);
+      expect(
+        Exit.isSuccess(read) ? read.value.routes : undefined,
+        "(e) written in a file is read back",
+      ).toEqual(good);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );

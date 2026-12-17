@@ -1,4 +1,5 @@
 import { inspect } from "node:util";
+
 /**
  * What the laws RF1 to RF6 and RF8 of ticket 1995 share (Cli.refusals.test.ts): the draws, the settings of each
  * class of schema, the faults each read can meet, the runners (a start, a disk call, an edit and the command, each under
@@ -25,6 +26,7 @@ import {
   SchemaIssue,
   Tracer,
 } from "effect";
+
 import { run, type World } from "./Cli.test-support.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
@@ -42,9 +44,18 @@ const VERSION = "1.2.3";
 
 const clean = Schema.makeFilter(
   (text: string) =>
-    !["person", "instance", "config", "watch", "debounce", "home", "version", "constructor", "string", "proto"].some(
-      (word) => text.includes(word),
-    ),
+    ![
+      "person",
+      "instance",
+      "config",
+      "watch",
+      "debounce",
+      "home",
+      "version",
+      "constructor",
+      "string",
+      "proto",
+    ].some((word) => text.includes(word)),
 );
 
 /** A word of two to six lower-case letters: an app, a table, a key, a title word. */
@@ -128,7 +139,8 @@ export type EnvironmentDraw = typeof EnvironmentDraw.Type;
 export const settingName = (draw: RuleDraw) => `${draw.words[0]}.${draw.words[1]}`;
 
 /** The environment variable that sets a setting: `DEMO_NET_PORT`. */
-export const variable = (draw: RuleDraw) => [draw.app, ...settingName(draw).split(".")].join("_").toUpperCase();
+export const variable = (draw: RuleDraw) =>
+  [draw.app, ...settingName(draw).split(".")].join("_").toUpperCase();
 
 export const homeVariable = (draw: RuleDraw) => `${draw.app.toUpperCase()}_HOME`;
 
@@ -141,7 +153,11 @@ const homePath = (draw: RuleDraw) => `${draw.home}/.${draw.app}/${draw.app}.toml
 const movedPath = (draw: RuleDraw) => `${draw.moved}/${draw.app}.toml`;
 
 /** Every form a text may take: raw, JSON-escaped and URL-encoded. */
-export const forms = (text: string) => [text, JSON.stringify(text).slice(1, -1), encodeURIComponent(text)];
+export const forms = (text: string) => [
+  text,
+  JSON.stringify(text).slice(1, -1),
+  encodeURIComponent(text),
+];
 
 // ---------------------------------------------------------------------------------------------
 // RF1: the classes of schema, each as a setting, the value the file holds and the tail the message ends with
@@ -210,10 +226,14 @@ interface RuleCase {
 }
 
 /** A setting of the drawn name over a schema of plain data, with the description every setting needs. */
-const made = <C extends Schema.Codec<any, unknown>>(draw: RuleDraw, schema: Setting.PlainSchema<C>): Setting.Any =>
+const made = <C extends Schema.Codec<any, unknown>>(
+  draw: RuleDraw,
+  schema: Setting.PlainSchema<C>,
+): Setting.Any =>
   Setting.make(settingName(draw), schema).pipe(Setting.withDescription("A setting."));
 
-const notes = (draw: RuleDraw) => Array.from({ length: draw.pad }, (_, n) => `# note ${n}\n`).join("");
+const notes = (draw: RuleDraw) =>
+  Array.from({ length: draw.pad }, (_, n) => `# note ${n}\n`).join("");
 
 const table = (draw: RuleDraw) => `${draw.words[0]}`;
 
@@ -221,7 +241,11 @@ const key = (draw: RuleDraw) => `${draw.words[1]}`;
 
 /** An author's message with the word "Expected" at its start (n = 0), in its middle (1) and at its end (2). */
 export const said = (draw: RuleDraw, n: number) =>
-  [`Expected ${draw.words[7]}`, `use the Expected ${draw.words[7]}`, `use ${draw.words[7]} Expected`][n] ?? "";
+  [
+    `Expected ${draw.words[7]}`,
+    `use the Expected ${draw.words[7]}`,
+    `use ${draw.words[7]} Expected`,
+  ][n] ?? "";
 
 const odd = (n: number) => (n % 2 === 0 ? n + 1 : n);
 
@@ -240,7 +264,8 @@ const first = (draw: RuleDraw) => `${draw.words[8]}`;
 
 const second = (draw: RuleDraw) => `${draw.words[8]}${draw.words[9]}`;
 
-const literals = (draw: RuleDraw) => [`${draw.words[10]}`, `${draw.words[10]}${draw.words[11]}`] as const;
+const literals = (draw: RuleDraw) =>
+  [`${draw.words[10]}`, `${draw.words[10]}${draw.words[11]}`] as const;
 
 /** One case for each class (a) to (n), built from the drawn seeds. */
 export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
@@ -285,7 +310,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
     },
     {
       id: "e",
-      setting: made(draw, Schema.Finite.annotate({ title: title(draw), description: description(draw) })),
+      setting: made(
+        draw,
+        Schema.Finite.annotate({ title: title(draw), description: description(draw) }),
+      ),
       raw: text,
       text: draw.secret,
       tail: `${title(draw)}. ${description(draw)}`,
@@ -293,7 +321,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
     },
     {
       id: "f",
-      setting: made(draw, Schema.Finite.check(Schema.isGreaterThan(draw.bound)).annotate({ title: title(draw) })),
+      setting: made(
+        draw,
+        Schema.Finite.check(Schema.isGreaterThan(draw.bound)).annotate({ title: title(draw) }),
+      ),
       raw: String(small),
       text: String(small),
       tail: `${title(draw)}. Expected a value greater than ${draw.bound}.`,
@@ -327,7 +358,9 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
       id: "j",
       setting: made(
         draw,
-        Schema.Finite.check(Schema.makeFilter((n: number) => n % 2 === 0, { expected: declared(draw) })),
+        Schema.Finite.check(
+          Schema.makeFilter((n: number) => n % 2 === 0, { expected: declared(draw) }),
+        ),
       ),
       raw: String(odd(own)),
       text: String(odd(own)),
@@ -336,7 +369,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
     },
     {
       id: "n",
-      setting: made(draw, Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Finite })),
+      setting: made(
+        draw,
+        Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Finite }),
+      ),
       raw: `{ ${first(draw)} = 1 }`,
       text: "",
       tail: "a valid value. Expected a table with every key it needs.",
@@ -375,7 +411,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
     {
       // (i3) a record written only under item headers, with no header for the table above them.
       id: "i3",
-      setting: made(draw, Schema.Record(Schema.String, Schema.Struct({ [first(draw)]: Schema.Finite }))),
+      setting: made(
+        draw,
+        Schema.Record(Schema.String, Schema.Struct({ [first(draw)]: Schema.Finite })),
+      ),
       raw: "",
       text: draw.secret,
       placed: {
@@ -392,7 +431,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
         draw,
         Schema.Record(
           Schema.String,
-          Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Struct({ z: Schema.Finite }) }),
+          Schema.Struct({
+            [first(draw)]: Schema.Finite,
+            [second(draw)]: Schema.Struct({ z: Schema.Finite }),
+          }),
         ),
       ),
       raw: "",
@@ -411,9 +453,10 @@ export const ruleCases = (draw: RuleDraw): ReadonlyArray<RuleCase> => {
         draw,
         Schema.Record(
           Schema.String,
-          Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Struct({ z: Schema.Finite }) }).check(
-            Schema.makeFilter(() => false),
-          ),
+          Schema.Struct({
+            [first(draw)]: Schema.Finite,
+            [second(draw)]: Schema.Struct({ z: Schema.Finite }),
+          }).check(Schema.makeFilter(() => false)),
         ),
       ),
       raw: "",
@@ -480,14 +523,19 @@ const Broken = Schema.String.pipe(
 /**
  * The classes of RF9, which RF1's do not reach: (o) a union that must match exactly one member and matches two, (u) a table given a key it does not have, (m) a title and a check that declares no rule, (v) a transformation that fails with a message that quotes the value.
  */
-export const moreCases = (draw: RuleDraw): ReadonlyArray<Omit<RuleCase, "id"> & { readonly id: MoreId }> => {
+export const moreCases = (
+  draw: RuleDraw,
+): ReadonlyArray<Omit<RuleCase, "id"> & { readonly id: MoreId }> => {
   const [one, two] = literals(draw);
   const text = JSON.stringify(draw.secret);
 
   return [
     {
       id: "o",
-      setting: made(draw, Schema.Union([Schema.Literals([one, two]), Schema.Literal(one)], { mode: "oneOf" })),
+      setting: made(
+        draw,
+        Schema.Union([Schema.Literals([one, two]), Schema.Literal(one)], { mode: "oneOf" }),
+      ),
       raw: JSON.stringify(one),
       text: one,
       tail: `a valid value. Expected "${one}" | "${two}" | "${one}".`,
@@ -495,7 +543,10 @@ export const moreCases = (draw: RuleDraw): ReadonlyArray<Omit<RuleCase, "id"> & 
     },
     {
       id: "u",
-      setting: made(draw, Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Finite })),
+      setting: made(
+        draw,
+        Schema.Struct({ [first(draw)]: Schema.Finite, [second(draw)]: Schema.Finite }),
+      ),
       raw: `{ ${first(draw)} = 1, ${second(draw)} = 2, ${JSON.stringify(draw.other)} = 3 }`,
       text: "",
       tail: "a valid value. Expected a table with no other keys.",
@@ -641,11 +692,19 @@ export const startOn = (group: AnyGroup, scene: Scene) => {
         ),
       ),
     ).pipe(
-      Effect.provide(ConfigProvider.layer(scene.provider ?? ConfigProvider.fromEnv({ env: { ...scene.env } }))),
+      Effect.provide(
+        ConfigProvider.layer(scene.provider ?? ConfigProvider.fromEnv({ env: { ...scene.env } })),
+      ),
       Effect.exit,
     );
 
-    return { exit, spans: rec.spans, logs: rec.logs, files: scene.files ?? {}, stdout: "" } satisfies Observed;
+    return {
+      exit,
+      spans: rec.spans,
+      logs: rec.logs,
+      files: scene.files ?? {},
+      stdout: "",
+    } satisfies Observed;
   }).pipe(rec.under);
 };
 
@@ -673,12 +732,22 @@ export const onDisk = (
         ? SettingGroup.set(group, setting, call.value, "repo", { repo: disk.repo })
         : SettingGroup.remove(group, setting, "repo", { repo: disk.repo })
     ).pipe(
-      Effect.provide(held.layer),
-      Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...disk.env } }))),
+      Effect.provide(
+        Layer.provideMerge(
+          held.layer,
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: disk.env })),
+        ),
+      ),
       Effect.exit,
     );
 
-    return { exit, spans: rec.spans, logs: rec.logs, files: yield* held.files, stdout: "" } satisfies Observed;
+    return {
+      exit,
+      spans: rec.spans,
+      logs: rec.logs,
+      files: yield* held.files,
+      stdout: "",
+    } satisfies Observed;
   }).pipe(rec.under);
 };
 
@@ -730,7 +799,9 @@ export const refusal = (observed: Observed): Refusal => {
     return expect.fail("the call was to fail, and it ended");
   }
 
-  const errors = observed.exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []));
+  const errors = observed.exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  );
   const error = errors[0];
 
   expect(observed.exit.cause.reasons, "one failure and no defect").toHaveLength(1);
@@ -740,7 +811,13 @@ export const refusal = (observed: Observed): Refusal => {
     return expect.fail("the failure is no SettingsError");
   }
 
-  return { error, reason: error.reason, place: error.place, ...fileAt(error.place), message: error.message };
+  return {
+    error,
+    reason: error.reason,
+    place: error.place,
+    ...fileAt(error.place),
+    message: error.message,
+  };
 };
 
 /** Every text a run can print: the error as each rendering writes it, each span's name, attributes and ended exit, and each log line. */
@@ -764,7 +841,9 @@ export const printed = (observed: Observed): ReadonlyArray<string> => {
   const spans = observed.spans.flatMap((span) => [
     span.name,
     ...[...span.attributes.entries()].map(([key, held]) => `${key}=${String(held)}`),
-    ...(span.status._tag === "Ended" && Exit.isFailure(span.status.exit) ? [Cause.pretty(span.status.exit.cause)] : []),
+    ...(span.status._tag === "Ended" && Exit.isFailure(span.status.exit)
+      ? [Cause.pretty(span.status.exit.cause)]
+      : []),
   ]);
 
   return [...failures, ...spans, ...observed.logs, observed.stdout];
@@ -837,7 +916,11 @@ export const plant = (id: FaultId, draw: FaultDraw, path: string): Fault => {
         because: kind(draw.anyTag),
       };
     case "y":
-      return { id, error: system(draw.anyTag, path, { code: `${draw.code}${draw.home}` }), because: kind(draw.anyTag) };
+      return {
+        id,
+        error: system(draw.anyTag, path, { code: `${draw.code}${draw.home}` }),
+        because: kind(draw.anyTag),
+      };
     case "s":
       return {
         id,
@@ -847,7 +930,11 @@ export const plant = (id: FaultId, draw: FaultDraw, path: string): Fault => {
     case "w":
       return {
         id,
-        error: PlatformError.badArgument({ module: "FileSystem", method: "readFileString", description: draw.home }),
+        error: PlatformError.badArgument({
+          module: "FileSystem",
+          method: "readFileString",
+          description: draw.home,
+        }),
         because: "its path is not valid",
       };
   }
@@ -871,7 +958,10 @@ export const siteWords = (draw: RuleDraw, site: ReadSite) => {
     case "disk-set":
       return { file: `.${app}/${app}.toml`, closing: `.${app}/${app}.toml was not changed.` };
     case "list":
-      return { file: `.${app}/${app}.toml`, closing: `${app} would not start with these settings.` };
+      return {
+        file: `.${app}/${app}.toml`,
+        closing: `${app} would not start with these settings.`,
+      };
   }
 };
 
@@ -889,14 +979,20 @@ export const sitePath = (draw: RuleDraw, site: ReadSite) => {
 
 /** The setting a read fault is met under: a number with a default, so the file is all that can go wrong. */
 export const plain = (draw: RuleDraw) =>
-  Setting.make(settingName(draw), Schema.Finite).pipe(Setting.withDescription("A setting."), Setting.withDefault(1));
+  Setting.make(settingName(draw), Schema.Finite).pipe(
+    Setting.withDescription("A setting."),
+    Setting.withDefault(1),
+  );
 
 /** The call a site makes with its read failing with `error`. */
 export const readAt = (draw: RuleDraw, site: ReadSite, error: PlatformError.PlatformError) => {
   const setting = plain(draw);
   const group = makeGroup(draw, [setting]);
   const path = sitePath(draw, site);
-  const env = site === "app-home" ? { HOME: draw.home, [homeVariable(draw)]: draw.moved } : { HOME: draw.home };
+  const env =
+    site === "app-home"
+      ? { HOME: draw.home, [homeVariable(draw)]: draw.moved }
+      : { HOME: draw.home };
   const present = { [repoPath(draw)]: "# note\n" };
 
   switch (site) {
@@ -944,10 +1040,19 @@ export const readMessage = (draw: RuleDraw, site: ReadSite, because: string) => 
 
 export type EnvironmentSite = "app-home" | "home" | "holder" | "resolve";
 
-export const ENVIRONMENT_SITES: ReadonlyArray<EnvironmentSite> = ["app-home", "home", "holder", "resolve"];
+export const ENVIRONMENT_SITES: ReadonlyArray<EnvironmentSite> = [
+  "app-home",
+  "home",
+  "holder",
+  "resolve",
+];
 
 /** A provider that answers every name it is asked for but one, and fails the `SourceError` for that one. */
-export const failing = (draw: RuleDraw, site: EnvironmentSite, error: ConfigProvider.SourceError) => {
+export const failing = (
+  draw: RuleDraw,
+  site: EnvironmentSite,
+  error: ConfigProvider.SourceError,
+) => {
   let reads = 0;
 
   return ConfigProvider.make((path) => {
@@ -957,7 +1062,9 @@ export const failing = (draw: RuleDraw, site: EnvironmentSite, error: ConfigProv
       case homeVariable(draw):
         return site === "app-home" ? Effect.fail(error) : Effect.undefined;
       case "HOME":
-        return site === "home" ? Effect.fail(error) : Effect.succeed(ConfigProvider.makeValue(draw.home));
+        return site === "home"
+          ? Effect.fail(error)
+          : Effect.succeed(ConfigProvider.makeValue(draw.home));
       case variable(draw):
         // `resolve`'s read is the second ask for the variable: the first is the check of which source holds it.
         reads += 1;

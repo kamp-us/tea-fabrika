@@ -1,6 +1,7 @@
 import { writerOf, writerText } from "@kampus/fabrika-old";
 import { Why } from "@kampus/fabrika-old/mcp";
 import { Effect, FileSystem, Path, Schema } from "effect";
+
 import type { HostPaths } from "./socket.ts";
 
 // The note a restart leaves for the next host (tracker 185b, PR 5; the owner's call A): who
@@ -23,7 +24,9 @@ import type { HostPaths } from "./socket.ts";
 
 /** A writer's text, as a row keeps it (`user:owner`, `agent:claude for:owner`). */
 const By = Schema.String.check(
-  Schema.makeFilter((by) => writerOf(by) !== null || "a writer's text, as user:owner or agent:claude for:owner"),
+  Schema.makeFilter(
+    (by) => writerOf(by) !== null || "a writer's text, as user:owner or agent:claude for:owner",
+  ),
 );
 
 /** What restart.json holds. `detached` is the host's own; the app's note for the person has none. */
@@ -83,7 +86,9 @@ export const takeNote = (paths: HostPaths) =>
     return yield* decodeNote(text).pipe(
       Effect.catch((e) =>
         Effect.as(
-          Effect.logWarning(`fabrika host: ${file} did not read, so this start names no restart: ${e.message}`),
+          Effect.logWarning(
+            `fabrika host: ${file} did not read, so this start names no restart: ${e.message}`,
+          ),
           null,
         ),
       ),

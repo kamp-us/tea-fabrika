@@ -1,4 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
+
 import { answerOf, ask, type Gh, prOf } from "./code-host-github.ts";
 import { CodeHostWrites } from "./services.ts";
 import { sh } from "./sh.ts";
@@ -92,7 +93,10 @@ export const enqueueOn =
   (
     url: string,
     head: string,
-  ): Effect.Effect<"queued" | "head_moved" | "conflicts" | "no_queue", { readonly _tag: "unknown" }> =>
+  ): Effect.Effect<
+    "queued" | "head_moved" | "conflicts" | "no_queue",
+    { readonly _tag: "unknown" }
+  > =>
     Effect.gen(function* () {
       const at = prOf(url);
 
@@ -100,7 +104,9 @@ export const enqueueOn =
         return yield* failed;
       }
 
-      const stands = ask(gh, Stands, ENQUEUE_READ, at).pipe(Effect.map((answer) => answer.data.repository.pullRequest));
+      const stands = ask(gh, Stands, ENQUEUE_READ, at).pipe(
+        Effect.map((answer) => answer.data.repository.pullRequest),
+      );
       const before = yield* stands;
       const already = answered(before, head);
 
@@ -196,7 +202,13 @@ const mergeAnswered = ({ pullRequest: pr }: MergeStanding, head: string): Merged
 
 /** The first merge method the repository allows. `null`: it allows none. */
 const methodOf = (repo: MergeStanding): "SQUASH" | "MERGE" | "REBASE" | null =>
-  repo.squashMergeAllowed ? "SQUASH" : repo.mergeCommitAllowed ? "MERGE" : repo.rebaseMergeAllowed ? "REBASE" : null;
+  repo.squashMergeAllowed
+    ? "SQUASH"
+    : repo.mergeCommitAllowed
+      ? "MERGE"
+      : repo.rebaseMergeAllowed
+        ? "REBASE"
+        : null;
 
 const Branch = Schema.Struct({ protected: Schema.Boolean });
 
@@ -225,7 +237,10 @@ const RefRules = Schema.Struct({
   }),
 });
 
-const GitCommit = Schema.Struct({ sha: Schema.String, tree: Schema.Struct({ sha: Schema.String }) });
+const GitCommit = Schema.Struct({
+  sha: Schema.String,
+  tree: Schema.Struct({ sha: Schema.String }),
+});
 const MadeCommit = Schema.Struct({ sha: Schema.String });
 const GitRef = Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) });
 const Compared = Schema.Struct({ status: Schema.String });
@@ -336,7 +351,11 @@ const pinnedMerge = (
  */
 export const mergeOn =
   (gh: Gh) =>
-  (url: string, head: string, tested?: string): Effect.Effect<Merged, { readonly _tag: "unknown" }> =>
+  (
+    url: string,
+    head: string,
+    tested?: string,
+  ): Effect.Effect<Merged, { readonly _tag: "unknown" }> =>
     Effect.gen(function* () {
       const at = prOf(url);
 
@@ -344,7 +363,9 @@ export const mergeOn =
         return yield* failed;
       }
 
-      const stands = ask(gh, MergeStands, MERGE_READ, at).pipe(Effect.map((answer) => answer.data.repository));
+      const stands = ask(gh, MergeStands, MERGE_READ, at).pipe(
+        Effect.map((answer) => answer.data.repository),
+      );
       const before = yield* stands;
       const already = mergeAnswered(before, head);
 
@@ -352,7 +373,11 @@ export const mergeOn =
         return already;
       }
 
-      if (tested !== undefined && before.pullRequest.state === "OPEN" && before.mergeCommitAllowed) {
+      if (
+        tested !== undefined &&
+        before.pullRequest.state === "OPEN" &&
+        before.mergeCommitAllowed
+      ) {
         const pinned = yield* pinnedMerge(gh, at, before.pullRequest.baseRefName, head, tested);
 
         if (pinned !== null) {
@@ -420,7 +445,10 @@ export const rerunChecksOn =
 
       const repo = `repos/${at.owner}/${at.name}`;
       // `head_sha` is matched as written, so `head` is the whole commit id.
-      const runs = yield* answerOf(gh, Runs, ["api", `${repo}/actions/runs?head_sha=${head}&per_page=100`]);
+      const runs = yield* answerOf(gh, Runs, [
+        "api",
+        `${repo}/actions/runs?head_sha=${head}&per_page=100`,
+      ]);
 
       if (runs.total_count > runs.workflow_runs.length) {
         return yield* failed;

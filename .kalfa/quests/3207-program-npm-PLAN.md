@@ -112,6 +112,7 @@ being useful outside before 2143 and 2146 land anyway.
 // build fails when a built file imports anything but the package's own dependencies and peers, or when publint or
 // attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -133,7 +134,10 @@ export default defineConfig({
   sourcemap: true,
   dts: { sourcemap: true },
   // `neverBundle` keeps every package import as written, so `onlyImport` sees a dev dependency instead of a copy of it.
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   // Rewrites `publishConfig.exports` from the entries on every build, so the tarball's `exports` name `dist/` only.
   exports: { devExports: true },
   publint: { level: "error" },
@@ -153,12 +157,16 @@ export default defineConfig({
   "type": "module",
   "description": "(unchanged)",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/kamp-us/tea-fabrika.git", "directory": "kalfa/program" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kamp-us/tea-fabrika.git",
+    "directory": "kalfa/program",
+  },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "(unchanged)",
-    "typecheck": "(unchanged)"
+    "typecheck": "(unchanged)",
   },
   "files": ["dist", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
@@ -166,19 +174,27 @@ export default defineConfig({
     "./ledger": "./src/ledger.ts",
     "./memory": "./src/SupervisorMemory.ts",
     "./view": "./src/view.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "access": "public",
-    "exports": { /* written by tsdown: ./dist/index.js, ./dist/ledger.js, ./dist/memory.js, ./dist/view.js */ }
+    "exports": {
+      /* written by tsdown: ./dist/index.js, ./dist/ledger.js, ./dist/memory.js, ./dist/view.js */
+    },
   },
   "dependencies": { "@demlik/tea": "catalog:", "@kalfa/ledger": "workspace:*" },
   "peerDependencies": { "effect": "catalog:peers" },
   "devDependencies": {
-    "@arethetypeswrong/core": "catalog:", "@effect/vitest": "catalog:", "@kalfa/quality": "workspace:*",
-    "@types/node": "catalog:", "effect": "catalog:", "publint": "catalog:", "tsdown": "catalog:",
-    "typescript": "catalog:", "vitest": "catalog:"
-  }
+    "@arethetypeswrong/core": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+  },
   // `engines` goes. No `docs` in `files`: program has none yet; 3216 adds both.
 }
 ```
@@ -199,7 +215,9 @@ export const findInlined = (
   peersOf: (name: string) => Readonly<Record<string, string>> | undefined,
 ): ReadonlyArray<string> =>
   Object.entries(manifest.dependencies ?? {})
-    .filter(([name, spec]) => !spec.startsWith("workspace:") && peersOf(name)?.["effect"] !== undefined)
+    .filter(
+      ([name, spec]) => !spec.startsWith("workspace:") && peersOf(name)?.["effect"] !== undefined,
+    )
     .map(([name]) => name);
 
 // project(name) gains: test.server.deps.inline = findInlined(<the package's manifest>, <reads
@@ -245,25 +263,25 @@ Without the inline, Node loads tea and gives it the effect beside tea in the sto
 
 ## Laws
 
-| Law | Kind | What holds | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm --filter @kalfa/program build`) | A shipped file imports only the manifest's dependencies and peers, and no `node:*`. | Add `export { isDeepStrictEqual } from "node:util"` to `src/view.ts`: `node:util is imported in view.d.ts but is not included in deps.onlyImport` (tried). Export `suite` from `./laws/journal.test-support.ts` in `src/view.ts`: `@effect/vitest is imported in ...` (tried, before the rename). |
-| B2 | build (`pnpm --filter @kalfa/program pack`) | publint and attw pass on the packed tarball. | Drop `dist` from `files`: publint, `pkg.exports["."] is ./dist/index.js but the file does not exist` (ledger's plant). |
-| B3 | build, manifest diff | `exports` keep the names `./memory`, `./ledger`, `./view`. | An array `entry`: `./memory` becomes `./SupervisorMemory` (seen in the diff tsdown writes; git's G3). |
-| B4 | build | The type build reads shipped source only. | Drop `tsconfig: "tsconfig.build.json"`: TS4023 at `Init.test-support.ts(139,14)` and `Timer.test-support.ts(308,14)` (tried). |
-| B5 | pack list, by eye | The tarball holds no test file and no test support. | Drop `!src/**/*.test-support.ts` from `files`: `src/ProgramTest.test-support.ts` and `src/laws/*.test-support.ts` show in `pnpm pack --dry-run`. No check fails on it; the builder reads the list. |
-| T | type (`tsc -p kalfa/program`) | `tsdown.config.ts` typechecks. | Read `pkg.optionalDependencies` from the JSON import: TS2339 (ledger's plant). |
-| D | lint (`pnpm lint`, its `lint:dead` pass) | No product export is called only from tests. | Leave `ProgramTest.ts` or `internal/alone.ts` unrenamed: `only-called-from-tests` (expected by git's G10; Doubt 3). |
-| P2 | test, `Package.test.ts` | The public files hold none of the engine's words; the root exports its six names. Its list drops `ProgramTest.ts`. | Its existing plants (name `Cmd` in a doc comment of `Program.ts`, and the rest). |
-| P6 | test, `Package.test.ts` | No other entry exports a timer. It now imports `./SupervisorMemory.ts` only. | Its existing plant (export the timer code from `./memory`). |
-| L15, ledger-entry | test, `Package.test.ts` | Unchanged but the manifest line goes. | Their existing plants. |
-| V13 | test, `ViewPackage.test.ts` | Unchanged but the manifest line goes. | Its existing plants. |
-| LE11 | test, `LowEnd.repo.test.ts` | Every `catalog:peers` effect peer runs at the low end. | Drop `@kalfa/program` from `effect-peers/4.2.0`'s dev dependencies: `_tag PeerNotRunAtLowEnd` (ledger's plant). |
-| LE12 | test, `config.test.ts` | The list names program. | Drop it from the list: the list line is red. |
-| LE14 | test, `config.test.ts`, generated manifests | `findInlined` keeps exactly the npm dependencies that peer effect, optional peers too. | Count only non-optional peers (read `peerDependenciesMeta`): class (d) red. Drop the `workspace:` filter: (c) red. Return `[]`: (a) red. |
-| LE14, real | test, `config.test.ts` | `project("@kalfa/program").test.server.deps.inline` is `["@demlik/tea"]`; every other listed project's is `[]`. | Drop the `server` key from `project()`: red. |
-| R | test run (`nice -n 15 pnpm exec turbo run test --filter=@kalfa/effect-peers-4.2.0`) | Program's unit tests pass on the low end. | None honest today: the pin and the low end are one copy (see "One value traced"). The stand-in proof of 3236 showed the resolver moves a listed package's imports. |
-| C | `pnpm exec changeset status` | The notes parse; none names a private and a published package together. | Name `@kalfa/ledger` beside program in the new note while ledger is published: Changesets refuses. |
+| Law               | Kind                                                                                | What holds                                                                                                         | Plant that turns it red                                                                                                                                                                                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1                | build (`pnpm --filter @kalfa/program build`)                                        | A shipped file imports only the manifest's dependencies and peers, and no `node:*`.                                | Add `export { isDeepStrictEqual } from "node:util"` to `src/view.ts`: `node:util is imported in view.d.ts but is not included in deps.onlyImport` (tried). Export `suite` from `./laws/journal.test-support.ts` in `src/view.ts`: `@effect/vitest is imported in ...` (tried, before the rename). |
+| B2                | build (`pnpm --filter @kalfa/program pack`)                                         | publint and attw pass on the packed tarball.                                                                       | Drop `dist` from `files`: publint, `pkg.exports["."] is ./dist/index.js but the file does not exist` (ledger's plant).                                                                                                                                                                            |
+| B3                | build, manifest diff                                                                | `exports` keep the names `./memory`, `./ledger`, `./view`.                                                         | An array `entry`: `./memory` becomes `./SupervisorMemory` (seen in the diff tsdown writes; git's G3).                                                                                                                                                                                             |
+| B4                | build                                                                               | The type build reads shipped source only.                                                                          | Drop `tsconfig: "tsconfig.build.json"`: TS4023 at `Init.test-support.ts(139,14)` and `Timer.test-support.ts(308,14)` (tried).                                                                                                                                                                     |
+| B5                | pack list, by eye                                                                   | The tarball holds no test file and no test support.                                                                | Drop `!src/**/*.test-support.ts` from `files`: `src/ProgramTest.test-support.ts` and `src/laws/*.test-support.ts` show in `pnpm pack --dry-run`. No check fails on it; the builder reads the list.                                                                                                |
+| T                 | type (`tsc -p kalfa/program`)                                                       | `tsdown.config.ts` typechecks.                                                                                     | Read `pkg.optionalDependencies` from the JSON import: TS2339 (ledger's plant).                                                                                                                                                                                                                    |
+| D                 | lint (`pnpm lint`, its `lint:dead` pass)                                            | No product export is called only from tests.                                                                       | Leave `ProgramTest.ts` or `internal/alone.ts` unrenamed: `only-called-from-tests` (expected by git's G10; Doubt 3).                                                                                                                                                                               |
+| P2                | test, `Package.test.ts`                                                             | The public files hold none of the engine's words; the root exports its six names. Its list drops `ProgramTest.ts`. | Its existing plants (name `Cmd` in a doc comment of `Program.ts`, and the rest).                                                                                                                                                                                                                  |
+| P6                | test, `Package.test.ts`                                                             | No other entry exports a timer. It now imports `./SupervisorMemory.ts` only.                                       | Its existing plant (export the timer code from `./memory`).                                                                                                                                                                                                                                       |
+| L15, ledger-entry | test, `Package.test.ts`                                                             | Unchanged but the manifest line goes.                                                                              | Their existing plants.                                                                                                                                                                                                                                                                            |
+| V13               | test, `ViewPackage.test.ts`                                                         | Unchanged but the manifest line goes.                                                                              | Its existing plants.                                                                                                                                                                                                                                                                              |
+| LE11              | test, `LowEnd.repo.test.ts`                                                         | Every `catalog:peers` effect peer runs at the low end.                                                             | Drop `@kalfa/program` from `effect-peers/4.2.0`'s dev dependencies: `_tag PeerNotRunAtLowEnd` (ledger's plant).                                                                                                                                                                                   |
+| LE12              | test, `config.test.ts`                                                              | The list names program.                                                                                            | Drop it from the list: the list line is red.                                                                                                                                                                                                                                                      |
+| LE14              | test, `config.test.ts`, generated manifests                                         | `findInlined` keeps exactly the npm dependencies that peer effect, optional peers too.                             | Count only non-optional peers (read `peerDependenciesMeta`): class (d) red. Drop the `workspace:` filter: (c) red. Return `[]`: (a) red.                                                                                                                                                          |
+| LE14, real        | test, `config.test.ts`                                                              | `project("@kalfa/program").test.server.deps.inline` is `["@demlik/tea"]`; every other listed project's is `[]`.    | Drop the `server` key from `project()`: red.                                                                                                                                                                                                                                                      |
+| R                 | test run (`nice -n 15 pnpm exec turbo run test --filter=@kalfa/effect-peers-4.2.0`) | Program's unit tests pass on the low end.                                                                          | None honest today: the pin and the low end are one copy (see "One value traced"). The stand-in proof of 3236 showed the resolver moves a listed package's imports.                                                                                                                                |
+| C                 | `pnpm exec changeset status`                                                        | The notes parse; none names a private and a published package together.                                            | Name `@kalfa/ledger` beside program in the new note while ledger is published: Changesets refuses.                                                                                                                                                                                                |
 
 P1 (the manifest pin) is deleted whole, with its doc lines, by bar line 8. No test in program pins the manifest after
 this.
@@ -285,27 +303,27 @@ The expected list is built from the drawn classes, in manifest order, never by c
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/program/src/ProgramTest.test-support.ts` | `git mv` to `ProgramTest.draws.test-support.ts` | 0 |
-| `kalfa/program/src/ProgramTest.ts` | `git mv` to `ProgramTest.test-support.ts`; doc comment says the package's own tests use it | 0 (test support) |
-| `kalfa/program/src/laws/{journal,support,timers,tools}.ts` | `git mv` each to `*.test-support.ts`; their imports follow | 0 |
-| `kalfa/program/src/internal/alone.ts` | `git mv` to `internal/alone.test-support.ts` | -1 file of product |
-| about 25 test and test-support files in `kalfa/program/src` | import paths follow; `Journal.test.ts` and `ProgramTest.test.ts` headers stop naming `@kalfa/program/test` | 0 |
-| `kalfa/program/src/Package.test.ts` | P1 goes; P2's list, P6's import and the ledger-entry test's manifest line change; header | about -80 test lines |
-| `kalfa/program/src/ViewPackage.test.ts` | the manifest lines go | about -6 test lines |
-| `kalfa/program/tsdown.config.ts` | new | about 30 |
-| `kalfa/program/tsconfig.build.json` | new | 5 |
-| `kalfa/program/tsconfig.json` | `include` gains `tsdown.config.ts` | 1 |
-| `kalfa/program/package.json` | as above | about 30 changed |
-| `kalfa/program/LICENSE` | new, ledger's text | 21 |
-| `kalfa/program/README.md` | Install section, entry points, `/test` section goes | about +15, -25 |
-| `kalfa/effect-peers/4.2.0/package.json` | `@kalfa/program` dev dependency | 1 |
-| `kalfa/effect-peers/4.2.0/src/Run.ts` | `findInlined`, `project()` sets `server.deps.inline` | about 20 |
-| `kalfa/effect-peers/4.2.0/src/config.test.ts` | LE12 list, LE14 | about 70 test lines |
-| `.changeset/kalfa-program-*.md` (nine) | deleted | 0 |
-| `.changeset/kalfa-program-first-release.md` | new | 7 |
-| `pnpm-lock.yaml` | from `pnpm install` | generated |
+| File                                                        | Change                                                                                                     | Product lines expected |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/program/src/ProgramTest.test-support.ts`             | `git mv` to `ProgramTest.draws.test-support.ts`                                                            | 0                      |
+| `kalfa/program/src/ProgramTest.ts`                          | `git mv` to `ProgramTest.test-support.ts`; doc comment says the package's own tests use it                 | 0 (test support)       |
+| `kalfa/program/src/laws/{journal,support,timers,tools}.ts`  | `git mv` each to `*.test-support.ts`; their imports follow                                                 | 0                      |
+| `kalfa/program/src/internal/alone.ts`                       | `git mv` to `internal/alone.test-support.ts`                                                               | -1 file of product     |
+| about 25 test and test-support files in `kalfa/program/src` | import paths follow; `Journal.test.ts` and `ProgramTest.test.ts` headers stop naming `@kalfa/program/test` | 0                      |
+| `kalfa/program/src/Package.test.ts`                         | P1 goes; P2's list, P6's import and the ledger-entry test's manifest line change; header                   | about -80 test lines   |
+| `kalfa/program/src/ViewPackage.test.ts`                     | the manifest lines go                                                                                      | about -6 test lines    |
+| `kalfa/program/tsdown.config.ts`                            | new                                                                                                        | about 30               |
+| `kalfa/program/tsconfig.build.json`                         | new                                                                                                        | 5                      |
+| `kalfa/program/tsconfig.json`                               | `include` gains `tsdown.config.ts`                                                                         | 1                      |
+| `kalfa/program/package.json`                                | as above                                                                                                   | about 30 changed       |
+| `kalfa/program/LICENSE`                                     | new, ledger's text                                                                                         | 21                     |
+| `kalfa/program/README.md`                                   | Install section, entry points, `/test` section goes                                                        | about +15, -25         |
+| `kalfa/effect-peers/4.2.0/package.json`                     | `@kalfa/program` dev dependency                                                                            | 1                      |
+| `kalfa/effect-peers/4.2.0/src/Run.ts`                       | `findInlined`, `project()` sets `server.deps.inline`                                                       | about 20               |
+| `kalfa/effect-peers/4.2.0/src/config.test.ts`               | LE12 list, LE14                                                                                            | about 70 test lines    |
+| `.changeset/kalfa-program-*.md` (nine)                      | deleted                                                                                                    | 0                      |
+| `.changeset/kalfa-program-first-release.md`                 | new                                                                                                        | 7                      |
+| `pnpm-lock.yaml`                                            | from `pnpm install`                                                                                        | generated              |
 
 ## Size
 

@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Fiber, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { wideArb } from "./Credential.test-support.ts";
 import { settle } from "./Settle.test-support.ts";
 import { standIn } from "./StandIn.test-support.ts";
@@ -13,10 +14,13 @@ const utf8 = new TextEncoder();
 
 /** A chunk of 0 to 16 bytes or of text with one- to four-byte characters, so both kinds and an empty one of each are drawn. */
 const chunkArb: Arbitrary.Arbitrary<string | Uint8Array> = Arbitrary.all({
-  bytes: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-    minLength: 0,
-    maxLength: 16,
-  }),
+  bytes: Arbitrary.array(
+    Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+    {
+      minLength: 0,
+      maxLength: 16,
+    },
+  ),
   text: wideArb,
   isText: Arbitrary.schema(Schema.Boolean),
 }).pipe(Arbitrary.map(({ bytes, text, isText }) => (isText ? text : Uint8Array.from(bytes))));
@@ -40,7 +44,9 @@ const expectOnePerPull = (
     if (chunk instanceof Uint8Array) {
       expect(got, `${which}, chunk ${at}: the buffer given`).toBe(chunk);
     } else {
-      expect(Array.from(got ?? []), `${which}, chunk ${at}: the text's UTF-8`).toEqual(Array.from(utf8.encode(chunk)));
+      expect(Array.from(got ?? []), `${which}, chunk ${at}: the text's UTF-8`).toEqual(
+        Array.from(utf8.encode(chunk)),
+      );
     }
   }
 };
@@ -67,7 +73,10 @@ it.effect.prop(
 
         // A together reply read one stream after the other never ends, so both are read side by side, in both cases.
         const [outPulls, errPulls] = yield* Effect.all(
-          [Stream.runCollect(Stream.chunks(handle.stdout)), Stream.runCollect(Stream.chunks(handle.stderr))],
+          [
+            Stream.runCollect(Stream.chunks(handle.stdout)),
+            Stream.runCollect(Stream.chunks(handle.stderr)),
+          ],
           { concurrency: 2 },
         );
 
@@ -91,21 +100,32 @@ it.effect.prop(
       for (const side of ["stdout", "stderr"] as const) {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const stand = yield* standIn(() => ({ code: 0, stdout: out, stderr: err, readTogether: true }));
+            const stand = yield* standIn(() => ({
+              code: 0,
+              stdout: out,
+              stderr: err,
+              readTogether: true,
+            }));
 
-            const handle = yield* Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
-              spawner.spawn(ChildProcess.make("git", ["status"])),
+            const handle = yield* Effect.flatMap(
+              ChildProcessSpawner.ChildProcessSpawner,
+              (spawner) => spawner.spawn(ChildProcess.make("git", ["status"])),
             ).pipe(Effect.provide(stand.layer));
 
-            const [first, other] = side === "stdout" ? [handle.stdout, handle.stderr] : [handle.stderr, handle.stdout];
+            const [first, other] =
+              side === "stdout" ? [handle.stdout, handle.stderr] : [handle.stderr, handle.stdout];
 
             const firstRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(first)));
             yield* settle;
-            expect(firstRead.pollUnsafe(), `${side} read alone: it waits for the other`).toBeUndefined();
+            expect(
+              firstRead.pollUnsafe(),
+              `${side} read alone: it waits for the other`,
+            ).toBeUndefined();
 
             const otherRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(other)));
             yield* settle;
-            const ended = firstRead.pollUnsafe() !== undefined && otherRead.pollUnsafe() !== undefined;
+            const ended =
+              firstRead.pollUnsafe() !== undefined && otherRead.pollUnsafe() !== undefined;
 
             if (!ended) {
               yield* Fiber.interrupt(firstRead);
@@ -115,7 +135,8 @@ it.effect.prop(
             expect(ended, `${side} first: once the other is read, both end`).toBe(true);
             const firstPulls = yield* Fiber.join(firstRead);
             const otherPulls = yield* Fiber.join(otherRead);
-            const [outPulls, errPulls] = side === "stdout" ? [firstPulls, otherPulls] : [otherPulls, firstPulls];
+            const [outPulls, errPulls] =
+              side === "stdout" ? [firstPulls, otherPulls] : [otherPulls, firstPulls];
             expectOnePerPull(outPulls, out, `${side} first, stdout`);
             expectOnePerPull(errPulls, err, `${side} first, stderr`);
             reached.push(side);

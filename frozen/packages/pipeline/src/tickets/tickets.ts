@@ -1,5 +1,6 @@
 import { Ledger, streams, type Writer, writerText } from "@kampus/fabrika-old";
 import { Clock, Context, Effect, Layer, Ref, Schema } from "effect";
+
 import {
   CodeFact,
   type Comment,
@@ -81,7 +82,11 @@ export class Tickets extends Context.Service<
      * One fact on the ticket, as the lane's writer, under the lane's own key `id`. The same
      * `id` sent twice lands once; a new `id` always lands.
      */
-    readonly write: (n: TicketNumber, id: WriteId, fact: CodeFact) => Effect.Effect<void, TicketsFailed>;
+    readonly write: (
+      n: TicketNumber,
+      id: WriteId,
+      fact: CodeFact,
+    ) => Effect.Effect<void, TicketsFailed>;
     /**
      * A comment on the ticket, or its close: what the triage step says when it answers no. Kept
      * apart from `write`, so a writer that has no reason to talk is never handed the words. A
@@ -109,11 +114,16 @@ export class Watcher extends Context.Service<
   Watcher,
   {
     /** One `pr` fact on the ticket, as the watcher's writer, under its own key `id`. */
-    readonly write: (n: TicketNumber, id: WriteId, fact: PrFact) => Effect.Effect<void, TicketsFailed>;
+    readonly write: (
+      n: TicketNumber,
+      id: WriteId,
+      fact: PrFact,
+    ) => Effect.Effect<void, TicketsFailed>;
   }
 >()("Watcher") {}
 
-const failed = (ticket: number, why: typeof Why.Type, says: string) => new TicketsFailed({ ticket, why, says });
+const failed = (ticket: number, why: typeof Why.Type, says: string) =>
+  new TicketsFailed({ ticket, why, says });
 
 /** A fact as the ledger keeps it: its kind (`kindOf`), and its data encoded. */
 interface Checked {
@@ -147,10 +157,18 @@ const laneChecked = checking(
 );
 
 /** A lane's two words on a ticket, by the tracker's own schema. */
-const talkChecked = checking("a lane", ["commented", "closed"], Schema.encodeUnknownEffect(TicketFact));
+const talkChecked = checking(
+  "a lane",
+  ["commented", "closed"],
+  Schema.encodeUnknownEffect(TicketFact),
+);
 
 /** The watcher's one kind. */
-const watcherChecked = checking("the watcher", [PrFact.fields.type.literal], Schema.encodeUnknownEffect(PrFact));
+const watcherChecked = checking(
+  "the watcher",
+  [PrFact.fields.type.literal],
+  Schema.encodeUnknownEffect(PrFact),
+);
 
 /** The one ticket `n` in a fold, or `no_ticket`. */
 const ticketIn = (n: number, entries: readonly Entry[]) => {
@@ -237,7 +255,12 @@ export class MemoryTickets extends Context.Service<
     /** Ticket `n`, folded as the ledger's is, so a fact that does not fit is kept out the same way. */
     readonly read: (n: TicketNumber) => Effect.Effect<Ticket, TicketsFailed>;
     /** `fact` onto ticket `n` as `by`, once per `id`. */
-    readonly add: (n: TicketNumber, id: WriteId, by: Writer, fact: Fact) => Effect.Effect<void, TicketsFailed>;
+    readonly add: (
+      n: TicketNumber,
+      id: WriteId,
+      by: Writer,
+      fact: Fact,
+    ) => Effect.Effect<void, TicketsFailed>;
   }
 >()("MemoryTickets") {}
 
@@ -274,7 +297,10 @@ export const memoryTickets = (seed: readonly Seeded[] = []): Layer.Layer<MemoryT
 
             const at = yield* Clock.currentTimeMillis;
             yield* Ref.update(ids, (s) => new Set([...s, key]));
-            yield* Ref.update(entries, (es) => [...es, { pos: es.length + 1, ticket: n, by, at, fact }]);
+            yield* Ref.update(entries, (es) => [
+              ...es,
+              { pos: es.length + 1, ticket: n, by, at, fact },
+            ]);
           }),
       };
     }),
@@ -288,7 +314,8 @@ export const ticketsInMemory = (writer: Writer): Layer.Layer<Tickets, never, Mem
       const memory = yield* MemoryTickets;
       return {
         read: memory.read,
-        write: (n, id, fact) => laneChecked(n, fact).pipe(Effect.andThen(memory.add(n, id, writer, fact))),
+        write: (n, id, fact) =>
+          laneChecked(n, fact).pipe(Effect.andThen(memory.add(n, id, writer, fact))),
         talk: (n, id, fact) =>
           Effect.flatMap(heard(memory.read, n, fact), (said) =>
             talkChecked(n, said).pipe(Effect.andThen(memory.add(n, id, writer, said))),
@@ -304,7 +331,8 @@ export const watcherInMemory = (writer: Writer): Layer.Layer<Watcher, never, Mem
     Effect.gen(function* () {
       const memory = yield* MemoryTickets;
       return {
-        write: (n, id, fact) => watcherChecked(n, fact).pipe(Effect.andThen(memory.add(n, id, writer, fact))),
+        write: (n, id, fact) =>
+          watcherChecked(n, fact).pipe(Effect.andThen(memory.add(n, id, writer, fact))),
       };
     }),
   );

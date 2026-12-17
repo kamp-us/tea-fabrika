@@ -6,6 +6,7 @@
  * `make({ name: "kalfa", list: "kalfa config get" })` gives the app's prefix `KALFA`, its home variable `KALFA_HOME`, its repo file `.kalfa/kalfa.toml`, its person's file `~/.kalfa/kalfa.toml` and its version setting `kalfa-version`. Its `Setting` and `Sources` declare and read under that name only, so one app never reads another's files or variables.
  */
 import { Schema } from "effect";
+
 import * as Setting from "./Setting.ts";
 import * as Sources from "./Sources.ts";
 
@@ -65,7 +66,9 @@ export const make = (options: { readonly name: string; readonly list: string }):
   const { name, list } = options;
 
   if (!Schema.is(Name)(name)) {
-    throw new Error(`${JSON.stringify(name)} is not an app name: it must be one lowercase word, as kalfa.`);
+    throw new Error(
+      `${JSON.stringify(name)} is not an app name: it must be one lowercase word, as kalfa.`,
+    );
   }
 
   const prefix = name.toUpperCase();

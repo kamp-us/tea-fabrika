@@ -1,5 +1,6 @@
 import { type Entry, type Fact, fold } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { HOUR, headOf, lineOf } from "./head.ts";
 import { rowsOf } from "./rows.ts";
 
@@ -24,16 +25,22 @@ const ticketOf = (...facts: readonly (readonly [Entry["by"], Fact])[]) => {
   return tickets[0]?.timeline ?? [];
 };
 
-const lineAt = (timeline: readonly Entry[], now: number) => lineOf(headOf(timeline, now), (at) => `${at / MINUTE}m`);
+const lineAt = (timeline: readonly Entry[], now: number) =>
+  lineOf(headOf(timeline, now), (at) => `${at / MINUTE}m`);
 
-const filed: readonly [Entry["by"], Fact] = [owner, { type: "filed", title: "Login fails", body: "On main." }];
+const filed: readonly [Entry["by"], Fact] = [
+  owner,
+  { type: "filed", title: "Login fails", body: "On main." },
+];
 
 const started: readonly [Entry["by"], Fact] = [
   agent("build"),
   { type: "started", run: "r-1", stage: "build", task: "t-1", log: null },
 ];
 
-const ended = (outcome: Extract<Fact, { type: "ended" }>["outcome"]): readonly [Entry["by"], Fact] => [
+const ended = (
+  outcome: Extract<Fact, { type: "ended" }>["outcome"],
+): readonly [Entry["by"], Fact] => [
   agent("build"),
   {
     type: "ended",
@@ -49,10 +56,18 @@ const ended = (outcome: Extract<Fact, { type: "ended" }>["outcome"]): readonly [
 
 const asked: readonly [Entry["by"], Fact] = [
   agent("plan"),
-  { type: "asked", ask: "a-1", what: "approve plan v2", picks: ["approve", "change one line", "no"] },
+  {
+    type: "asked",
+    ask: "a-1",
+    what: "approve plan v2",
+    picks: ["approve", "change one line", "no"],
+  },
 ];
 
-const answered: readonly [Entry["by"], Fact] = [owner, { type: "answered", ask: "a-1", pick: "approve", note: "" }];
+const answered: readonly [Entry["by"], Fact] = [
+  owner,
+  { type: "answered", ask: "a-1", pick: "approve", note: "" },
+];
 
 const merged: readonly [Entry["by"], Fact] = [
   agent("watcher"),
@@ -79,9 +94,9 @@ describe("the top line", () => {
   });
 
   it("says next from the last run's send, and stuck when the run answered stuck", () => {
-    expect(lineAt(ticketOf(filed, started, ended({ kind: "send", to: "review", why: "built" })), 0)).toBe(
-      "next: review",
-    );
+    expect(
+      lineAt(ticketOf(filed, started, ended({ kind: "send", to: "review", why: "built" })), 0),
+    ).toBe("next: review");
     expect(lineAt(ticketOf(filed, started, ended({ kind: "stuck", why: "read_failed" })), 0)).toBe(
       "stuck: read failed",
     );
@@ -114,7 +129,9 @@ describe("the top line", () => {
 
   it("says closed, not done, for a close with nothing merged and nothing answered, and names who", () => {
     expect(lineAt(ticketOf(filed, [owner, { type: "closed" }]), 0)).toBe("closed by owner");
-    expect(lineAt(ticketOf(filed, [agent("triage"), { type: "closed" }]), 0)).toBe("closed by agent triage");
+    expect(lineAt(ticketOf(filed, [agent("triage"), { type: "closed" }]), 0)).toBe(
+      "closed by agent triage",
+    );
     // An open ask on a closed ticket waits on nobody.
     expect(lineAt(ticketOf(filed, asked, [owner, { type: "closed" }]), 0)).toBe("closed by owner");
   });

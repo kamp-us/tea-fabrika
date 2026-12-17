@@ -14,7 +14,9 @@ import { Schema } from "effect";
  *
  * @category models
  */
-export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand("@kalfa/codehost/Most"));
+export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("@kalfa/codehost/Most"),
+);
 
 export type Most = typeof Most.Type;
 
@@ -44,7 +46,9 @@ export const Lasts = Setting.DurationText;
  */
 export const grantLasts = Setting.make("codehost.grant.lasts", Lasts).pipe(
   Setting.withDefault("1 hour"),
-  Setting.withDescription("How long an access grant lasts at most. The host's own time wins when it is sooner."),
+  Setting.withDescription(
+    "How long an access grant lasts at most. The host's own time wins when it is sooner.",
+  ),
 );
 
 /**
@@ -54,7 +58,9 @@ export const grantLasts = Setting.make("codehost.grant.lasts", Lasts).pipe(
  */
 export const grantWider = Setting.make("codehost.grant.wider", Schema.Boolean).pipe(
   Setting.withDefault(false),
-  Setting.withDescription("Whether an access grant may open actions that were not asked. Never another repository."),
+  Setting.withDescription(
+    "Whether an access grant may open actions that were not asked. Never another repository.",
+  ),
 );
 
 /**

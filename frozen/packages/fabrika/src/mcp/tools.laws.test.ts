@@ -1,6 +1,7 @@
 import { Effect, Layer, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { listed } from "../program/listed.ts";
 import { defineProgram } from "../program/program.ts";
 import { input } from "../program/shape.ts";
@@ -42,14 +43,20 @@ const arbInput = fc.record({
 });
 
 const arbProgram: fc.Arbitrary<Spec> = fc.record({
-  name: fc.stringMatching(/^[a-z][a-z0-9-]{0,6}$/).filter((name) => !(BUILTINS as readonly string[]).includes(name)),
+  name: fc
+    .stringMatching(/^[a-z][a-z0-9-]{0,6}$/)
+    .filter((name) => !(BUILTINS as readonly string[]).includes(name)),
   inputs: fc.uniqueArray(arbInput, { selector: (i) => i.name, maxLength: 5 }),
 });
 
 const arbSpecs = fc.uniqueArray(arbProgram, { selector: (p) => p.name, maxLength: 5 });
 
 const optionsOf = (kind: Kind) =>
-  kind === "read" ? { writes: false as const } : kind === "person" ? { personOnly: true as const } : {};
+  kind === "read"
+    ? { writes: false as const }
+    : kind === "person"
+      ? { personOnly: true as const }
+      : {};
 
 const listOf = (specs: readonly Spec[]) =>
   programList(
@@ -95,9 +102,15 @@ describe("the tools an agent is served, for any program list", () => {
   it("names no host tool as a <program>_<input> tool could be named", () => {
     fc.assert(
       fc.property(arbSpecs, (specs) => {
-        const programTools = new Set(specs.flatMap((spec) => spec.inputs.map((i) => toolNameOf(spec.name, i.name))));
-        const host = everyTool(specs).filter((t) => !specs.some((spec) => t.name.startsWith(`${spec.name}_`)));
-        expect(host.map((t) => t.name)).toEqual(expect.arrayContaining(["runs", "job", "stop", "restart", "line"]));
+        const programTools = new Set(
+          specs.flatMap((spec) => spec.inputs.map((i) => toolNameOf(spec.name, i.name))),
+        );
+        const host = everyTool(specs).filter(
+          (t) => !specs.some((spec) => t.name.startsWith(`${spec.name}_`)),
+        );
+        expect(host.map((t) => t.name)).toEqual(
+          expect.arrayContaining(["runs", "job", "stop", "restart", "line"]),
+        );
 
         for (const tool of host) {
           expect(tool.name).not.toContain("_");
@@ -113,9 +126,13 @@ describe("the tools an agent is served, for any program list", () => {
       fc.property(arbSpecs, (specs) => {
         const writes = everyTool(specs).filter((tool) => tool.annotations?.readOnlyHint !== true);
         // `stop`, `restart` and `line` at least: the host's own tools that write.
-        expect(writes.map((tool) => tool.name)).toEqual(expect.arrayContaining(["stop", "restart", "line"]));
+        expect(writes.map((tool) => tool.name)).toEqual(
+          expect.arrayContaining(["stop", "restart", "line"]),
+        );
         // Left out, `destructiveHint` is true by the spec's default.
-        expect(writes.filter((tool) => (tool.annotations?.destructiveHint ?? true) !== true)).toEqual([]);
+        expect(
+          writes.filter((tool) => (tool.annotations?.destructiveHint ?? true) !== true),
+        ).toEqual([]);
       }),
       OPTS,
     );

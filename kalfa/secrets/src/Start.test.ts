@@ -3,6 +3,7 @@
 // write down what they are asked, so it runs on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Option, Redacted, Schema } from "effect";
+
 import {
   declare,
   environment,
@@ -39,7 +40,10 @@ const firstFailure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 /** Whether an exit is a defect and no failure, and the text it shows. */
 const defect = <A, E>(exit: Exit.Exit<A, E>): { readonly died: boolean; readonly text: string } =>
   Exit.isFailure(exit)
-    ? { died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause), text: Cause.pretty(exit.cause) }
+    ? {
+        died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause),
+        text: Cause.pretty(exit.cause),
+      }
     : { died: false, text: "" };
 
 // R1. Plant: look a route up by a prefix of the name (g builds); skip the store check, so the first store answers (h builds); skip the item decode (i
@@ -59,11 +63,16 @@ it.effect.prop(
 
       for (const start of all) {
         const { exit, spans } = yield* watched(
-          Effect.scoped(Layer.build(environment(start.stores, start.declared, start.routes, memoryDeps()))),
+          Effect.scoped(
+            Layer.build(environment(start.stores, start.declared, start.routes, memoryDeps())),
+          ),
         );
 
         if (start.expected === undefined) {
-          expect(Exit.isSuccess(exit), `${start.id}: every route is right, so the layer builds`).toBe(true);
+          expect(
+            Exit.isSuccess(exit),
+            `${start.id}: every route is right, so the layer builds`,
+          ).toBe(true);
           expect(
             spans.map((span) => span.name),
             `${start.id}: the start is in a span`,
@@ -72,13 +81,18 @@ it.effect.prop(
           const failure = firstFailure(exit);
 
           expect(Option.isSome(failure), `${start.id}: the start fails with an error`).toBe(true);
-          expect(Option.map(failure, summary), `${start.id}: the first problem`).toEqual(Option.some(start.expected));
+          expect(Option.map(failure, summary), `${start.id}: the first problem`).toEqual(
+            Option.some(start.expected),
+          );
         }
       }
 
       const mixed = all.find((each) => each.id === "first");
 
-      expect(mixed?.declared.length, "the mixed start lists the four bad classes and a good one on each side").toBe(6);
+      expect(
+        mixed?.declared.length,
+        "the mixed start lists the four bad classes and a good one on each side",
+      ).toBe(6);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
@@ -92,10 +106,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const { strings, numbers, routed, routes } = routing(drawn);
 
-      expect([...new Set(routed.map((each) => each.store))].sort(), "the generator routes to both stores").toEqual([
-        "numbers",
-        "strings",
-      ]);
+      expect(
+        [...new Set(routed.map((each) => each.store))].sort(),
+        "the generator routes to both stores",
+      ).toEqual(["numbers", "strings"]);
 
       yield* Effect.gen(function* () {
         for (const each of routed) {
@@ -104,10 +118,15 @@ it.effect.prop(
           const value = yield* fetchAs(each.secret, proofFor(each.secret.name));
 
           expect(
-            { strings: strings.asked.slice(before.strings), numbers: numbers.asked.slice(before.numbers) },
+            {
+              strings: strings.asked.slice(before.strings),
+              numbers: numbers.asked.slice(before.numbers),
+            },
             `${each.secret.name}: only the routed store is asked, for the routed item`,
           ).toEqual(
-            each.store === "strings" ? { strings: [each.item], numbers: [] } : { strings: [], numbers: [each.item] },
+            each.store === "strings"
+              ? { strings: [each.item], numbers: [] }
+              : { strings: [], numbers: [each.item] },
           );
           expect(Redacted.value(value), `${each.secret.name}: the answer of the routed item`).toBe(
             `value-of-${each.item}`,
@@ -137,7 +156,11 @@ it.effect.prop(
       const store = spyStore(`${texture.word}-s`);
       const name = nameAt(texture, 0);
       const other = nameAt(texture, 1);
-      const route = (each: string) => ({ name: each, store: store.store.id, item: `${texture.word}-${each.length}` });
+      const route = (each: string) => ({
+        name: each,
+        store: store.store.id,
+        item: `${texture.word}-${each.length}`,
+      });
 
       const build = (...args: Parameters<typeof environment>) =>
         watched(Effect.scoped(Layer.build(environment(...args))));
@@ -152,7 +175,12 @@ it.effect.prop(
         memoryDeps(),
       );
 
-      const twoNamesApart = yield* build([store.store], [once, declare(name)], [route(name)], memoryDeps());
+      const twoNamesApart = yield* build(
+        [store.store],
+        [once, declare(name)],
+        [route(name)],
+        memoryDeps(),
+      );
 
       const twoStores = yield* build(
         [store.store, spyStore(store.store.id).store],
@@ -161,16 +189,28 @@ it.effect.prop(
         memoryDeps(),
       );
 
-      const twice = yield* build([store.store], [once, aside, once], [route(name), route(other)], memoryDeps());
+      const twice = yield* build(
+        [store.store],
+        [once, aside, once],
+        [route(name), route(other)],
+        memoryDeps(),
+      );
       const sameStore = yield* build([store.store], [once], [route(name)], memoryDeps());
 
-      expect(defect(twoNames.exit).died, "two declarations with one name, a third between").toBe(true);
+      expect(defect(twoNames.exit).died, "two declarations with one name, a third between").toBe(
+        true,
+      );
       expect(defect(twoNames.exit).text, "the defect names the name").toContain(name);
-      expect(defect(twoNamesApart.exit).died, "two declarations with one name, next to each other").toBe(true);
+      expect(
+        defect(twoNamesApart.exit).died,
+        "two declarations with one name, next to each other",
+      ).toBe(true);
       expect(defect(twoStores.exit).died, "two stores with one id").toBe(true);
       expect(defect(twoStores.exit).text, "the defect names the id").toContain(store.store.id);
       expect(Exit.isSuccess(twice.exit), "one declaration listed twice is one").toBe(true);
-      expect(Exit.isSuccess(sameStore.exit), "the same start with nothing doubled builds").toBe(true);
+      expect(Exit.isSuccess(sameStore.exit), "the same start with nothing doubled builds").toBe(
+        true,
+      );
 
       // A fetch after a twice-listed declaration still goes to its one route.
       yield* Effect.gen(function* () {
@@ -180,7 +220,14 @@ it.effect.prop(
           `value-of-${texture.word}-${name.length}`,
         );
       }).pipe(
-        Effect.provide(environment([store.store], [once, aside, once], [route(name), route(other)], memoryDeps())),
+        Effect.provide(
+          environment(
+            [store.store],
+            [once, aside, once],
+            [route(name), route(other)],
+            memoryDeps(),
+          ),
+        ),
       );
     }),
   { arbitrary: { runs: 200, seed: SEED } },
@@ -203,11 +250,16 @@ it.effect.prop(
 
       for (const start of all) {
         const { exit } = yield* watched(
-          Effect.scoped(Layer.build(signEnvironment(start.stores, start.declared, start.routes, signDeps()))),
+          Effect.scoped(
+            Layer.build(signEnvironment(start.stores, start.declared, start.routes, signDeps())),
+          ),
         );
 
         if (start.expected === undefined) {
-          expect(Exit.isSuccess(exit), `${start.id}: every route is right, so the layer builds`).toBe(true);
+          expect(
+            Exit.isSuccess(exit),
+            `${start.id}: every route is right, so the layer builds`,
+          ).toBe(true);
         } else {
           const failure = firstFailure(exit);
 
@@ -220,7 +272,10 @@ it.effect.prop(
 
       const mixed = all.find((each) => each.id === "first");
 
-      expect(mixed?.declared.length, "the mixed start lists the three bad classes and a good key on each side").toBe(5);
+      expect(
+        mixed?.declared.length,
+        "the mixed start lists the three bad classes and a good key on each side",
+      ).toBe(5);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );
@@ -235,7 +290,10 @@ const generating = (id: string, place: Store.Place) => {
     item: Schema.NonEmptyString,
     place,
     ...(signs === undefined ? {} : { signs }),
-    generates: { generate: (_item: string) => Effect.succeed(new Store.Taken()), rotate: (_item: string) => absent },
+    generates: {
+      generate: (_item: string) => Effect.succeed(new Store.Taken()),
+      rotate: (_item: string) => absent,
+    },
   });
 };
 
@@ -273,24 +331,48 @@ it.effect.prop(
         s2: {
           key: declareGenerated(name(2), drawn.algorithm),
           route: { name: name(2), store: signsOnly.id, item: "x" },
-          expected: { tag: "RouteRefused", secret: name(2), store: signsOnly.id, reason: "port", port: "generates" },
+          expected: {
+            tag: "RouteRefused",
+            secret: name(2),
+            store: signsOnly.id,
+            reason: "port",
+            port: "generates",
+          },
         },
         s3: {
           // It accepts no looser than runtime, and the store sits in memory: the port is the first problem, not the place.
           key: declareGenerated(name(3), drawn.algorithm, "runtime"),
           route: { name: name(3), store: holdsOnly.id, item: "x" },
-          expected: { tag: "RouteRefused", secret: name(3), store: holdsOnly.id, reason: "port", port: "signs" },
+          expected: {
+            tag: "RouteRefused",
+            secret: name(3),
+            store: holdsOnly.id,
+            reason: "port",
+            port: "signs",
+          },
         },
         s5: {
           key: declareGenerated(name(5), drawn.algorithm, "runtime"),
           route: { name: name(5), store: looser.id, item: "x" },
-          expected: { tag: "RouteRefused", secret: name(5), store: looser.id, reason: "place", place: "memory" },
+          expected: {
+            tag: "RouteRefused",
+            secret: name(5),
+            store: looser.id,
+            reason: "place",
+            place: "memory",
+          },
         },
       } as const;
 
       const good = [
-        { key: declareGenerated(name(0), drawn.algorithm), route: { name: name(0), store: "memory", item: "made" } },
-        { key: declareKeyIn(name(1), "store"), route: { name: name(1), store: signsOnly.id, item: "given" } },
+        {
+          key: declareGenerated(name(0), drawn.algorithm),
+          route: { name: name(0), store: "memory", item: "made" },
+        },
+        {
+          key: declareKeyIn(name(1), "store"),
+          route: { name: name(1), store: signsOnly.id, item: "given" },
+        },
       ];
 
       const start = (chosen: ReadonlyArray<keyof typeof bad>) =>
@@ -319,19 +401,24 @@ it.effect.prop(
       for (const id of ["s2", "s3", "s5"] as const) {
         const { exit } = yield* start([id]);
 
-        expect(Option.map(firstFailure(exit), keySummary), `${id}: its problem`).toEqual(Option.some(bad[id].expected));
+        expect(Option.map(firstFailure(exit), keySummary), `${id}: its problem`).toEqual(
+          Option.some(bad[id].expected),
+        );
       }
 
       const order = (["s2", "s3", "s5"] as const)
         .map((each, index) => ({ each, weight: drawn.weights[index] ?? 0, index }))
-        .sort((left, right) => (left.weight === right.weight ? left.index - right.index : left.weight - right.weight))
+        .sort((left, right) =>
+          left.weight === right.weight ? left.index - right.index : left.weight - right.weight,
+        )
         .map((each) => each.each);
 
       const mixed = yield* start(order);
 
-      expect(Option.map(firstFailure(mixed.exit), keySummary), "the first problem in declared order").toEqual(
-        Option.some(bad[order[0] ?? "s2"].expected),
-      );
+      expect(
+        Option.map(firstFailure(mixed.exit), keySummary),
+        "the first problem in declared order",
+      ).toEqual(Option.some(bad[order[0] ?? "s2"].expected));
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

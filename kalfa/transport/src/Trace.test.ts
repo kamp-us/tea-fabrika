@@ -3,6 +3,7 @@
 // error, and a span made by Effect's own tracer crosses the memory pair with its ids.
 import { assert, expect, it } from "@effect/vitest";
 import { Context, Duration, Effect, Option, Stream, Tracer } from "effect";
+
 import { Format, Transport } from "./index.ts";
 import type { Traced } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
@@ -40,7 +41,10 @@ import {
 } from "./Transport.test-support.ts";
 import type { WrittenTrace } from "./Transport.test-support.ts";
 
-const traced = (value: Message, trace: Option.Option<Tracer.ExternalSpan>): Traced<Message> => ({ value, trace });
+const traced = (value: Message, trace: Option.Option<Tracer.ExternalSpan>): Traced<Message> => ({
+  value,
+  trace,
+});
 
 /** The frame `encodeTraced` writes for a traced value. */
 const tracedFrame = (value: Message, trace: Option.Option<Tracer.ExternalSpan>) =>
@@ -97,7 +101,9 @@ it.effect.prop(
           `00-${trace.traceId}-${trace.spanId}-${flag(trace)}`,
         );
         // A tracestate is there only when the trace had one: an empty one written for none would show as "".
-        expect(Option.fromNullishOr(meta?.tracestate), `${trace.name}: the tracestate`).toEqual(trace.state);
+        expect(Option.fromNullishOr(meta?.tracestate), `${trace.name}: the tracestate`).toEqual(
+          trace.state,
+        );
 
         const read = yield* readTraced(frame);
         assert.deepStrictEqual(
@@ -109,7 +115,9 @@ it.effect.prop(
         expect(idsFrom(span), `${trace.name}: the trace comes back`).toEqual(
           Option.some([trace.traceId, trace.spanId, trace.sampled]),
         );
-        expect(Option.flatMap(span, stateFrom), `${trace.name}: and its tracestate`).toEqual(trace.state);
+        expect(Option.flatMap(span, stateFrom), `${trace.name}: and its tracestate`).toEqual(
+          trace.state,
+        );
       }
 
       // No trace, no keys.
@@ -150,7 +158,9 @@ it.effect.prop(
         expect(idsFrom(span), `${trace.name}: the span crosses`).toEqual(
           Option.some([trace.traceId, trace.spanId, true]),
         );
-        expect(Option.flatMap(span, stateFrom), `${trace.name}: with no tracestate`).toEqual(Option.none());
+        expect(Option.flatMap(span, stateFrom), `${trace.name}: with no tracestate`).toEqual(
+          Option.none(),
+        );
       }
 
       // An id that is no W3C id writes no key, the tracestate of its span with it.
@@ -163,7 +173,9 @@ it.effect.prop(
       for (const trace of unwritable) {
         const frame = yield* tracedFrame(body, Option.some(externalSpanFor(trace)));
         expect(hasNoTraceKey(frame), `${trace.name}: no trace key is written`).toBe(true);
-        expect(yield* spanOfFrame(frame), `${trace.name}: and none reads back`).toEqual(Option.none());
+        expect(yield* spanOfFrame(frame), `${trace.name}: and none reads back`).toEqual(
+          Option.none(),
+        );
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 300 } },
@@ -190,7 +202,10 @@ it.effect.prop(
       for (const trace of validTraces(drawn)) {
         const meta = {
           traceparent: `00-${trace.traceId}-${trace.spanId}-${flag(trace)}`,
-          ...Option.match(trace.state, { onNone: () => ({}), onSome: (tracestate) => ({ tracestate }) }),
+          ...Option.match(trace.state, {
+            onNone: () => ({}),
+            onSome: (tracestate) => ({ tracestate }),
+          }),
         };
 
         const back = yield* Stream.make(notification("value", body, {}, meta)).pipe(
@@ -241,7 +256,9 @@ it.effect.prop(
           Option.map(span, ({ traceId, spanId }) => [traceId, spanId]),
           `${name}: the traceparent`,
         ).toEqual(kept ? Option.some([drawn.trace, drawn.span]) : Option.none());
-        expect(Option.flatMap(span, stateFrom), `${name}: the tracestate is dropped`).toEqual(Option.none());
+        expect(Option.flatMap(span, stateFrom), `${name}: the tracestate is dropped`).toEqual(
+          Option.none(),
+        );
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 300 } },
@@ -254,15 +271,28 @@ it.effect.prop(
   ({ body }) =>
     Effect.gen(function* () {
       const span = yield* Effect.currentSpan;
-      const trace = Tracer.externalSpan({ traceId: span.traceId, spanId: span.spanId, sampled: span.sampled });
+      const trace = Tracer.externalSpan({
+        traceId: span.traceId,
+        spanId: span.spanId,
+        sampled: span.sampled,
+      });
       const [left, right] = yield* MemorySocket.pair;
 
       const chain = (values: Stream.Stream<Traced<Message>>) =>
-        values.pipe(Transport.encodeTraced(Message), Transport.socket, Transport.decodeTraced(Message));
+        values.pipe(
+          Transport.encodeTraced(Message),
+          Transport.socket,
+          Transport.decodeTraced(Message),
+        );
 
       const [, far] = yield* Effect.all(
         [
-          end({ socket: left, send: Stream.make(traced(body, Option.some(trace))), expected: 0, chain }),
+          end({
+            socket: left,
+            send: Stream.make(traced(body, Option.some(trace))),
+            expected: 0,
+            chain,
+          }),
           end({ socket: right, send: Stream.empty, expected: 1, chain }),
         ],
         { concurrency: "unbounded" },
@@ -272,13 +302,16 @@ it.effect.prop(
         far.map(({ value }) => value),
         [body],
       );
-      expect(far.map((read) => idsFrom(read.trace))).toEqual([Option.some([span.traceId, span.spanId, span.sampled])]);
+      expect(far.map((read) => idsFrom(read.trace))).toEqual([
+        Option.some([span.traceId, span.spanId, span.sampled]),
+      ]);
     }).pipe(Effect.withSpan("sender"), Effect.scoped, Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
 );
 
 /** The `transport.*` spans a tracer held, by name. */
-const spanNamed = (spans: ReadonlyArray<Tracer.Span>, name: string) => spans.find((span) => span.name === name);
+const spanNamed = (spans: ReadonlyArray<Tracer.Span>, name: string) =>
+  spans.find((span) => span.name === name);
 
 // T4. Plant: write the hello with plain `encode`; write the gateway's current span into the answer; write a trace with the tracer off.
 it.effect.prop(
@@ -316,18 +349,18 @@ it.effect.prop(
         }
 
         const frame = out.seen.frames[0] ?? "";
-        expect(metaFrom(frame).params._meta?.traceparent, `${parent.name}: the traceparent names the hello span`).toBe(
-          `00-${hello.traceId}-${hello.spanId}-${hello.sampled ? "01" : "00"}`,
-        );
+        expect(
+          metaFrom(frame).params._meta?.traceparent,
+          `${parent.name}: the traceparent names the hello span`,
+        ).toBe(`00-${hello.traceId}-${hello.spanId}-${hello.sampled ? "01" : "00"}`);
         expect(hello.traceId, `${parent.name}: in the parent's trace`).toBe(parent.traceId);
 
         // The gateway runs the frame's trace as the parent of `accept`: its span is a child of the hello's.
         const gateway = yield* watching;
         const trace = Option.getOrThrow((yield* format.read(frame)).trace);
-        yield* Transport.accept({ versions: each.gateway.versions, hello: signInApp.proof })(frame).pipe(
-          Effect.withParentSpan(trace),
-          Effect.withTracer(gateway.tracer),
-        );
+        yield* Transport.accept({ versions: each.gateway.versions, hello: signInApp.proof })(
+          frame,
+        ).pipe(Effect.withParentSpan(trace), Effect.withTracer(gateway.tracer));
         const accepting = spanNamed(gateway.spans, "transport.accept");
         expect(
           Option.map(accepting?.parent ?? Option.none(), (span) => [span.traceId, span.spanId]),
@@ -336,7 +369,9 @@ it.effect.prop(
       }
 
       // The gateway's two frames carry no trace, though they are written under a span.
-      const asked = yield* Transport.challenge(Challenge)(challengeFrom(draw.nonce)).pipe(Effect.withSpan("gateway"));
+      const asked = yield* Transport.challenge(Challenge)(challengeFrom(draw.nonce)).pipe(
+        Effect.withSpan("gateway"),
+      );
 
       const answered = yield* Transport.answer(SignInAnswer)({
         version: 1,
@@ -358,7 +393,10 @@ it.effect.prop(
       );
 
       expect(quiet.seen.frames.length > 0, "the hello was sent").toBe(true);
-      expect(hasNoTraceKey(quiet.seen.frames[0] ?? ""), "(y) the tracer off: the hello holds no trace").toBe(true);
+      expect(
+        hasNoTraceKey(quiet.seen.frames[0] ?? ""),
+        "(y) the tracer off: the hello holds no trace",
+      ).toBe(true);
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
 );
@@ -371,7 +409,9 @@ const notPropagating = Effect.gen(function* () {
     span(options) {
       const span = delegate.span(options);
 
-      return Object.assign(span, { annotations: Context.add(span.annotations, Tracer.DisablePropagation, true) });
+      return Object.assign(span, {
+        annotations: Context.add(span.annotations, Tracer.DisablePropagation, true),
+      });
     },
   });
 });
@@ -397,7 +437,10 @@ it.effect.prop(
         );
 
         expect(out.seen.frames.length > 0, `${parent.name}: the hello was sent`).toBe(true);
-        expect(hasNoTraceKey(out.seen.frames[0] ?? ""), `${parent.name}: the hello holds no trace`).toBe(true);
+        expect(
+          hasNoTraceKey(out.seen.frames[0] ?? ""),
+          `${parent.name}: the hello holds no trace`,
+        ).toBe(true);
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },

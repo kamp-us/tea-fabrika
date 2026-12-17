@@ -2,8 +2,10 @@
 // such a key. They run in memory on every pull request; Z1, which runs `ssh-keygen` itself, is `Sheet.integration.test.ts`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { WordsRefused } from "./Errors.ts";
 import { verifies } from "./internal/ed25519.ts";
 import { entropy, words } from "./internal/words.ts";
@@ -44,13 +46,16 @@ it.effect.prop(
     Effect.sync(() => {
       // vector: Trezor's published BIP39 vectors, 12 words each.
       for (const vector of VECTORS) {
-        expect(words(fromHex(vector.entropy)), `vector ${vector.entropy}: its words`).toBe(vector.words);
+        expect(words(fromHex(vector.entropy)), `vector ${vector.entropy}: its words`).toBe(
+          vector.words,
+        );
 
         const read = entropy(vector.words);
 
-        expect(Result.isSuccess(read) ? hex(read.success) : read.failure, `vector ${vector.entropy}: its entropy`).toBe(
-          vector.entropy,
-        );
+        expect(
+          Result.isSuccess(read) ? hex(read.success) : read.failure,
+          `vector ${vector.entropy}: its entropy`,
+        ).toBe(vector.entropy);
       }
 
       const under = label(drawn.label);
@@ -58,23 +63,27 @@ it.effect.prop(
       const want = nodePair(drawn.entropy, drawn.label).key;
 
       expect(words(drawn.entropy), "the words of drawn bytes").toBe(written);
-      expect(hex(entropyOf(written)), "the hand reader agrees with the hand writer").toBe(hex(drawn.entropy));
+      expect(hex(entropyOf(written)), "the hand reader agrees with the hand writer").toBe(
+        hex(drawn.entropy),
+      );
 
       for (const { form, typed: text } of typedForms(written)) {
         const read = entropy(text);
 
-        expect(Result.isSuccess(read) ? hex(read.success) : read.failure, `(w1) ${form}: the bytes`).toBe(
-          hex(drawn.entropy),
-        );
+        expect(
+          Result.isSuccess(read) ? hex(read.success) : read.failure,
+          `(w1) ${form}: the bytes`,
+        ).toBe(hex(drawn.entropy));
         expect(keyOf(text, under), `(w1) ${form}: the key`).toBe(want);
       }
 
       for (const refusal of refusals(drawn.entropy, drawn.entropy32, drawn.at)) {
         const answer = Sheet.signer(typed(refusal.typed), under);
 
-        expect(Result.isFailure(answer) ? answer.failure.reason : "a signer", `(w2) ${refusal.note}`).toBe(
-          refusal.reason,
-        );
+        expect(
+          Result.isFailure(answer) ? answer.failure.reason : "a signer",
+          `(w2) ${refusal.note}`,
+        ).toBe(refusal.reason);
         expect(
           Result.isFailure(answer) && Schema.is(WordsRefused)(answer.failure),
           `(w2) ${refusal.note}: WordsRefused`,
@@ -89,7 +98,10 @@ it.effect.prop(
 
         const read = entropy(refusal.typed);
 
-        expect(Result.isFailure(read) ? read.failure : "bytes", `(w2) ${refusal.note}: internal`).toBe(refusal.reason);
+        expect(
+          Result.isFailure(read) ? read.failure : "bytes",
+          `(w2) ${refusal.note}: internal`,
+        ).toBe(refusal.reason);
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },
@@ -109,7 +121,9 @@ it.effect.prop(
       if (drawn.other !== drawn.label) {
         const other = keyOf(written, label(drawn.other));
 
-        expect(other, "(d) another label: Node's key under it").toBe(nodePair(drawn.entropy, drawn.other).key);
+        expect(other, "(d) another label: Node's key under it").toBe(
+          nodePair(drawn.entropy, drawn.other).key,
+        );
         expect(other, "(d) another label: another key").not.toBe(want);
       }
 
@@ -138,7 +152,10 @@ it.effect.prop(
 
       const signature = yield* signer.success.sign(drawn.message);
 
-      expect(verifies(signature, drawn.message, keyBytes(signer.success.key)), "(d) the signature checks").toBe(true);
+      expect(
+        verifies(signature, drawn.message, keyBytes(signer.success.key)),
+        "(d) the signature checks",
+      ).toBe(true);
       expect(
         verifies(signature, Uint8Array.from([...drawn.message, 0]), keyBytes(signer.success.key)),
         "(d) and not over other bytes",
@@ -147,9 +164,10 @@ it.effect.prop(
       const sheet = yield* Sheet.make(under);
       const back = Sheet.signer(sheet.words, under);
 
-      expect(Result.isSuccess(back) ? back.success.key : back.failure.reason, "Sheet.make's words give its key").toBe(
-        sheet.key,
-      );
+      expect(
+        Result.isSuccess(back) ? back.success.key : back.failure.reason,
+        "Sheet.make's words give its key",
+      ).toBe(sheet.key);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );
@@ -159,7 +177,8 @@ const FIXTURES = join(import.meta.dirname, "..", "fixtures", "sheet");
 const fixture = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
 
 /** The throwaway words and label the saved signature was made with (fixtures/sheet/README.md). */
-const SAVED_WORDS = "absurd avoid scissors anxiety gather lottery category door army half long camera";
+const SAVED_WORDS =
+  "absurd avoid scissors anxiety gather lottery category door army half long camera";
 
 const SAVED_LABEL = "kalfa-sheet-test";
 
@@ -181,15 +200,18 @@ it.effect(
 
       const key = keyBytes(signer.success.key);
 
-      expect([saved.magic, saved.version, saved.namespace, saved.hash], "an SSHSIG of version 1, sha512").toEqual([
-        "SSHSIG",
-        1,
-        NAMESPACE,
-        "sha512",
-      ]);
+      expect(
+        [saved.magic, saved.version, saved.namespace, saved.hash],
+        "an SSHSIG of version 1, sha512",
+      ).toEqual(["SSHSIG", 1, NAMESPACE, "sha512"]);
       expect(hex(saved.publicKey), "the key in the blob is the sheet's").toBe(hex(key));
-      expect(fixture("sheet.pub").startsWith("ssh-ed25519 "), "a plain ssh-ed25519 line").toBe(true);
-      expect(verifies(saved.signature, sshsigData(NAMESPACE, "sha512", text), key), "it checks").toBe(true);
+      expect(fixture("sheet.pub").startsWith("ssh-ed25519 "), "a plain ssh-ed25519 line").toBe(
+        true,
+      );
+      expect(
+        verifies(saved.signature, sshsigData(NAMESPACE, "sha512", text), key),
+        "it checks",
+      ).toBe(true);
       expect(
         verifies(
           saved.signature,

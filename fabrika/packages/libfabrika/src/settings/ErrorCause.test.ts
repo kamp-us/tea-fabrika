@@ -38,9 +38,15 @@ const PLACEHOLDER = "<redacted>";
  */
 type Form = "absent" | "undefined" | "placeholder" | "json" | "error";
 
-const settingsBefore = Schema.Struct({ ...SettingsError.fields, cause: Schema.optionalKey(Schema.Defect()) });
+const settingsBefore = Schema.Struct({
+  ...SettingsError.fields,
+  cause: Schema.optionalKey(Schema.Defect()),
+});
 
-const snapshotBefore = Schema.Struct({ ...SnapshotError.fields, cause: Schema.optionalKey(Schema.Defect()) });
+const snapshotBefore = Schema.Struct({
+  ...SnapshotError.fields,
+  cause: Schema.optionalKey(Schema.Defect()),
+});
 
 /**
  * Each error moved to `optional`, beside the schema it had before 0568, and its encoded form with no
@@ -58,7 +64,10 @@ const errors = {
     read: (_form: Form, value: unknown): Read => Schema.decodeUnknownExit(SettingsError)(value),
     before: settingsBefore,
     encoded: fc
-      .record({ reason: fc.constantFrom(...SettingsError.fields.reason.literals), message: fc.string() })
+      .record({
+        reason: fc.constantFrom(...SettingsError.fields.reason.literals),
+        message: fc.string(),
+      })
       .map((fields) => Schema.encodeUnknownSync(settingsBefore)(new SettingsError(fields))),
   },
   SnapshotError: {
@@ -85,7 +94,9 @@ const NAMES: ReadonlyArray<Name> = ["SettingsError", "SnapshotError"];
 /** An Error with a drawn name and message, encoded the way `Schema.Defect()` writes it. */
 const encodedError = fc
   .record({ name: fc.string(), message: fc.string() })
-  .map(({ name, message }) => Schema.encodeUnknownSync(Schema.Defect())(Object.assign(new Error(message), { name })));
+  .map(({ name, message }) =>
+    Schema.encodeUnknownSync(Schema.Defect())(Object.assign(new Error(message), { name })),
+  );
 
 /** The cause in each form, or no key at all. */
 const causeKey = (form: Form, json: fc.JsonValue, cause: unknown): { cause?: unknown } =>
@@ -149,7 +160,9 @@ describe("T1062 L4, a settings error whose cause may be missing reads a cause wr
         if (refused) {
           // A hidden cause never crosses whole: the placeholder is the one value it reads. The error without the cause decodes, so the refusal is the cause's.
           expect(Exit.isFailure(now), `${name} refuses a cause that is ${form}`).toBe(true);
-          expect(Exit.isSuccess(errors[name].read("absent", bare)), `${name} reads the rest`).toBe(true);
+          expect(Exit.isSuccess(errors[name].read("absent", bare)), `${name} reads the rest`).toBe(
+            true,
+          );
 
           return;
         }
@@ -165,7 +178,10 @@ describe("T1062 L4, a settings error whose cause may be missing reads a cause wr
         }
 
         if (Exit.isSuccess(now) && form === "placeholder") {
-          expect(Redacted.isRedacted(now.value.cause), `${name} reads the placeholder as a hidden cause`).toBe(true);
+          expect(
+            Redacted.isRedacted(now.value.cause),
+            `${name} reads the placeholder as a hidden cause`,
+          ).toBe(true);
           expect(
             Redacted.isRedacted(now.value.cause) && Redacted.value(now.value.cause),
             `${name} holds nothing`,
@@ -173,7 +189,9 @@ describe("T1062 L4, a settings error whose cause may be missing reads a cause wr
         }
 
         if (Exit.isSuccess(now) && form === "error") {
-          expect(now.value.cause, `${name} decodes an encoded Error to an Error`).toBeInstanceOf(Error);
+          expect(now.value.cause, `${name} decodes an encoded Error to an Error`).toBeInstanceOf(
+            Error,
+          );
         }
 
         // The field-for-field read: wherever the cause's schema is unchanged, or there is no cause to read.
@@ -191,7 +209,10 @@ describe("T1062 L4, a settings error whose cause may be missing reads a cause wr
 
     for (const name of NAMES) {
       for (const form of errors[name].forms) {
-        expect(seen.get(`${name} ${form}`) ?? 0, `runs reached ${name} with a cause ${form}`).toBeGreaterThan(0);
+        expect(
+          seen.get(`${name} ${form}`) ?? 0,
+          `runs reached ${name} with a cause ${form}`,
+        ).toBeGreaterThan(0);
       }
     }
   });

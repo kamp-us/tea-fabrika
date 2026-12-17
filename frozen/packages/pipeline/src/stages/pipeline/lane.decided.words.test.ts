@@ -1,5 +1,7 @@
 import { rmSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { BREAK } from "../build/body.ts";
 import {
   made,
@@ -163,7 +165,11 @@ describe("a lane, on what the real agents answered", () => {
           within: 50,
           picks: { approve: "approve", exam_merge: "no" },
         });
-        reads(ran, "a-exam_merge", [".oxlintrc.json", "add an empty rules list", "the plan needs it"]);
+        reads(ran, "a-exam_merge", [
+          ".oxlintrc.json",
+          "add an empty rules list",
+          "the plan needs it",
+        ]);
       });
 
       // P23

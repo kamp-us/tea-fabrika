@@ -7,6 +7,7 @@
  * This is no entry point. `ProcessRepository.ts` uses it for the one transfer that has a credential.
  */
 import { Channel, Effect, Redacted, Stream } from "effect";
+
 import type * as Credentials from "../Credentials.ts";
 import type * as Remote from "../Remote.ts";
 import { fit } from "./bytes.ts";
@@ -189,14 +190,25 @@ export const scrubber = (secrets: ReadonlyArray<string>, most: number): Scrubber
 
     return bytes >= most
       ? { _tag: "Full", kept: fit(kept, most) }
-      : { _tag: "Reading", kept, bytes, tail: window.slice(edge), over: Math.max(0, covered - edge) };
+      : {
+          _tag: "Reading",
+          kept,
+          bytes,
+          tail: window.slice(edge),
+          over: Math.max(0, covered - edge),
+        };
   };
 
   const end = (so: Scrubbing): string =>
-    so._tag === "Full" ? so.kept : fit(`${so.kept}${decide(so.tail, so.tail.length, so.over).written}`, most);
+    so._tag === "Full"
+      ? so.kept
+      : fit(`${so.kept}${decide(so.tail, so.tail.length, so.over).written}`, most);
 
   return {
-    empty: most > 0 ? { _tag: "Reading", kept: "", bytes: 0, tail: "", over: 0 } : { _tag: "Full", kept: "" },
+    empty:
+      most > 0
+        ? { _tag: "Reading", kept: "", bytes: 0, tail: "", over: 0 }
+        : { _tag: "Full", kept: "" },
     step,
     end,
   };

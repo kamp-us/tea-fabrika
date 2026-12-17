@@ -4,9 +4,11 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Duration, Effect, Exit, Scope } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { connect } from "./client.ts";
 import { type Harness, harnessOf, type Row } from "./harness.ts";
 
@@ -39,7 +41,8 @@ const enabled = process.platform === "darwin" && process.env.FABRIKA_HOST_LAWS =
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 /** The real Electron binary, as `apps/fabrika` installs it. Asked for only when a law runs: asking may download it. */
-const electronBinary = (): string => createRequire(join(ROOT, "apps", "fabrika", "package.json"))("electron") as string;
+const electronBinary = (): string =>
+  createRequire(join(ROOT, "apps", "fabrika", "package.json"))("electron") as string;
 
 const made: string[] = [];
 
@@ -62,8 +65,16 @@ const place = () => {
 };
 
 /** The harness the host, on Electron, would start for `row`, on the real Electron binary. */
-const asTheHost = (row: Row, folder: string, parent: Record<string, string | undefined>): Harness => {
-  Object.defineProperty(process.versions, "electron", { value: "45.2.1", configurable: true, enumerable: true });
+const asTheHost = (
+  row: Row,
+  folder: string,
+  parent: Record<string, string | undefined>,
+): Harness => {
+  Object.defineProperty(process.versions, "electron", {
+    value: "45.2.1",
+    configurable: true,
+    enumerable: true,
+  });
 
   try {
     const h = harnessOf(row, folder, null, parent);
@@ -103,12 +114,15 @@ const groupOf = (pgid: number, env = true): readonly Row6[] =>
     .filter((p) => p.pgid === pgid);
 
 /** Group `pgid` as a log may show it: each pid and command line, no environment. */
-const shown = (pgid: number): readonly string[] => groupOf(pgid, false).map((p) => `${p.pid} ${p.line}`);
+const shown = (pgid: number): readonly string[] =>
+  groupOf(pgid, false).map((p) => `${p.pid} ${p.line}`);
 
 /** The pids of the apps LaunchServices lists, which is what the Dock reads. */
 const appPids = (): ReadonlySet<number> =>
   new Set(
-    [...execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).matchAll(/\bpid = (\d+)/g)].map((m) => Number(m[1])),
+    [...execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).matchAll(/\bpid = (\d+)/g)].map(
+      (m) => Number(m[1]),
+    ),
   );
 
 /** What is wrong with group `pgid` now, for a binary `electron`: one line per fault, none when it is right. */
@@ -119,7 +133,9 @@ const faultsOf = (pgid: number, electron: string): readonly string[] => {
     ...(p.line.startsWith(`${electron} `) && !/(?:^|\s)ELECTRON_RUN_AS_NODE=1(?:\s|$)/.test(p.line)
       ? [`${p.pid} runs the Electron binary without ELECTRON_RUN_AS_NODE=1`]
       : []),
-    ...(/Electron Helper/.test(p.line) && /\s--type=/.test(p.line) ? [`${p.pid} is an Electron Helper of an app`] : []),
+    ...(/Electron Helper/.test(p.line) && /\s--type=/.test(p.line)
+      ? [`${p.pid} is an Electron Helper of an app`]
+      : []),
     ...(apps.has(p.pid) ? [`${p.pid} is an app LaunchServices lists`] : []),
   ]);
 };
@@ -141,7 +157,11 @@ const waitFor = (check: () => boolean, seconds: number) =>
   });
 
 /** The rows, and the second process each one's group must have before it is judged. */
-const ROWS: readonly { readonly row: Row; readonly name: string; readonly second: RegExp | null }[] = [
+const ROWS: readonly {
+  readonly row: Row;
+  readonly name: string;
+  readonly second: RegExp | null;
+}[] = [
   { row: { name: "codex", access: "read" }, name: "codex", second: /codex\.js app-server/ },
   { row: "claude", name: "claude", second: null },
 ];
@@ -159,9 +179,13 @@ describe.skipIf(!enabled)(
           const h = asTheHost(row, folder, parent);
           const seen = await Effect.runPromise(
             Effect.gen(function* () {
-              const c = yield* connect(h, folder, () => {}).pipe(Effect.timeout(Duration.seconds(60)));
+              const c = yield* connect(h, folder, () => {}).pipe(
+                Effect.timeout(Duration.seconds(60)),
+              );
               const ready =
-                second === null ? true : yield* waitFor(() => groupOf(c.pid).some((p) => second.test(p.line)), 30);
+                second === null
+                  ? true
+                  : yield* waitFor(() => groupOf(c.pid).some((p) => second.test(p.line)), 30);
               // An app's helpers start a moment after it boots: look a few times over three seconds.
               const faults = new Set<string>();
 
@@ -197,7 +221,12 @@ const INITIALIZE = `${JSON.stringify({
 
 /** Start `h` as `connect` does, detached, but with a handle this test lets go of: no scope kills it. */
 const startLoose = (h: Harness, folder: string): ChildProcess =>
-  spawn(h.command, [...h.args], { cwd: folder, env: { ...h.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  spawn(h.command, [...h.args], {
+    cwd: folder,
+    env: { ...h.env },
+    detached: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
 
 describe.skipIf(!enabled)("L8: on a real Mac, a host that dies hard leaves no helper", () => {
   for (const { row, name, second } of ROWS) {
@@ -217,7 +246,9 @@ describe.skipIf(!enabled)("L8: on a real Mac, a host that dies hard leaves no he
           Effect.gen(function* () {
             const up = yield* Effect.promise(() => answered);
             const ready =
-              second === null ? true : yield* waitFor(() => groupOf(pgid).some((p) => second.test(p.line)), 30);
+              second === null
+                ? true
+                : yield* waitFor(() => groupOf(pgid).some((p) => second.test(p.line)), 30);
             // The host is gone: its end of each pipe closes, and no signal is sent.
             child.stdin!.end();
             child.stdout!.destroy();
@@ -229,7 +260,9 @@ describe.skipIf(!enabled)("L8: on a real Mac, a host that dies hard leaves no he
         );
         expect(left.up, `${name}'s adapter answered initialize`).toBe(true);
         expect(left.ready, `${name}'s adapter started its second process`).toBe(true);
-        expect(left.left, "processes of the group still running 15 s after stdin closed").toEqual([]);
+        expect(left.left, "processes of the group still running 15 s after stdin closed").toEqual(
+          [],
+        );
       },
       TIME,
     );
@@ -249,7 +282,9 @@ describe.skipIf(!enabled)("L8: on a real Mac, a host that dies hard leaves no he
                 Effect.timeout(Duration.seconds(60)),
               );
               const ready =
-                second === null ? true : yield* waitFor(() => groupOf(c.pid).some((p) => second.test(p.line)), 30);
+                second === null
+                  ? true
+                  : yield* waitFor(() => groupOf(c.pid).some((p) => second.test(p.line)), 30);
               yield* Scope.close(scope, Exit.void);
               yield* waitFor(() => groupOf(c.pid).length === 0, 4);
               return { ready, left: shown(c.pid) };
@@ -257,7 +292,10 @@ describe.skipIf(!enabled)("L8: on a real Mac, a host that dies hard leaves no he
           }).pipe(Effect.provide(nodeServices)),
         );
         expect(seen.ready, `${name}'s adapter started its second process`).toBe(true);
-        expect(seen.left, "processes of the group still running 4 s after its scope closed").toEqual([]);
+        expect(
+          seen.left,
+          "processes of the group still running 4 s after its scope closed",
+        ).toEqual([]);
       },
       TIME,
     );

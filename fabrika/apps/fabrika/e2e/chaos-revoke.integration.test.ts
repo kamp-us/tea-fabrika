@@ -1,9 +1,22 @@
 // fabrika/, P17b p90. Lead runs the real platform scenario and its final-admission plant on the host.
 // edge: Effect's WebSocket adapter cannot ignore a peer's Close frame.
 import { createConnection } from "node:net";
+
+import { Outcome } from "@demlik/tea";
 import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { chaos } from "@kampus/chaos";
+import { Chaos, type Handler } from "@kampus/libfabrika";
+import { grantText, revokeText } from "@kampus/libfabrika/access/Text";
 import { build } from "@kampus/libfabrika/build";
+import { Ledger, type LedgerCalls } from "@kampus/libfabrika/ledger/Ledger";
+import * as LedgerRemote from "@kampus/libfabrika/ledger/LedgerRemote";
+import * as ChaosTest from "@kampus/libfabrika/node/Chaos.test-support";
 import { Start } from "@kampus/libfabrika/processes/Process";
+import * as ProcessHistoryLedger from "@kampus/libfabrika/processes/ProcessHistoryLedger";
+import * as ChaosSchedule from "@kampus/libfabrika/runtime/ChaosSchedule";
+import { Nemesis } from "@kampus/libfabrika/runtime/Nemesis";
+import * as NemesisLedger from "@kampus/libfabrika/runtime/NemesisLedger";
 import { KeyLine, writeSshsig } from "@kampus/libfabrika/transport/Sshsig";
 import {
   Array as Arr,
@@ -24,21 +37,8 @@ import { SecureRandom } from "effect/crypto";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
 import { programs } from "../src/table.ts";
-import { SuiteRoot } from "./suite-root.test-support.ts";
-
-import { Outcome } from "@demlik/tea";
-import { expect, it } from "@effect/vitest";
-import { chaos } from "@kampus/chaos";
-import { Chaos, type Handler } from "@kampus/libfabrika";
-import { grantText, revokeText } from "@kampus/libfabrika/access/Text";
-import { Ledger, type LedgerCalls } from "@kampus/libfabrika/ledger/Ledger";
-import * as LedgerRemote from "@kampus/libfabrika/ledger/LedgerRemote";
-import * as ChaosTest from "@kampus/libfabrika/node/Chaos.test-support";
-import * as ProcessHistoryLedger from "@kampus/libfabrika/processes/ProcessHistoryLedger";
-import * as ChaosSchedule from "@kampus/libfabrika/runtime/ChaosSchedule";
-import { Nemesis } from "@kampus/libfabrika/runtime/Nemesis";
-import * as NemesisLedger from "@kampus/libfabrika/runtime/NemesisLedger";
 import * as RevokeHold from "./chaos-revoke.test-support.ts";
+import { SuiteRoot } from "./suite-root.test-support.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -53,9 +53,12 @@ const PROJECT = "p17b-revoke";
 
 const SENT = "2026-11-12T00:00:00.000Z";
 
-class WireFailure extends Schema.TaggedError<WireFailure, { readonly brand: unique symbol }>()("WireFailure", {
-  cause: Schema.Defect(),
-}) {}
+class WireFailure extends Schema.TaggedError<WireFailure, { readonly brand: unique symbol }>()(
+  "WireFailure",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const field = (raw: string | Uint8Array) => {
   const bytes = Buffer.from(raw);
@@ -148,7 +151,9 @@ const connect = Effect.fn("RevokeTest.connect")(function* (
   const closes: Array<number> = [];
 
   const socket = yield* Effect.acquireRelease(
-    Effect.sync(() => createConnection({ host: address.hostname, port: Number(address.port), allowHalfOpen: true })),
+    Effect.sync(() =>
+      createConnection({ host: address.hostname, port: Number(address.port), allowHalfOpen: true }),
+    ),
     (held) => Effect.sync(() => held.destroy()),
   );
 
@@ -274,9 +279,9 @@ const connect = Effect.fn("RevokeTest.connect")(function* (
 
   const challenge = yield* next((value) => value.method === "challenge");
 
-  const { nonce: challengeNonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(
-    challenge.params,
-  );
+  const { nonce: challengeNonce } = yield* Schema.decodeUnknownEffect(
+    Schema.Struct({ nonce: Schema.String }),
+  )(challenge.params);
 
   const first = yield* call("initialize", {
     versions: [1],
@@ -309,7 +314,10 @@ const invoke = Effect.fn("RevokeTest.control")(function* <A>(call: () => Promise
 const served = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* fs.makeTempDirectoryScoped({ directory: path.join(path.sep, "tmp"), prefix: "p17b-" });
+  const home = yield* fs.makeTempDirectoryScoped({
+    directory: path.join(path.sep, "tmp"),
+    prefix: "p17b-",
+  });
   yield* Effect.acquireRelease(
     Effect.sync(() => {
       const previous = {
@@ -404,8 +412,11 @@ const served = Effect.gen(function* () {
     ),
   );
 
-  const { process: pid } = yield* Schema.decodeUnknownEffect(Schema.Struct({ process: Schema.String }))(started);
-  const read = (stream: string) => invoke(() => instance.project(PROJECT).read(stream, 0, "p17b-audit"));
+  const { process: pid } = yield* Schema.decodeUnknownEffect(
+    Schema.Struct({ process: Schema.String }),
+  )(started);
+  const read = (stream: string) =>
+    invoke(() => instance.project(PROJECT).read(stream, 0, "p17b-audit"));
 
   return { root, old, other, instance, pid, read, built: built.build };
 }).pipe(Effect.provide(NodeServices.layer));
@@ -458,7 +469,9 @@ it.live(
         const ledger = LedgerRemote.layer(calls, { reader: "p17b-revoke-audit" });
 
         const rows = (stream: string) =>
-          Ledger.use((service) => Stream.runCollect(service.read(stream, 0))).pipe(Effect.provide(ledger));
+          Ledger.use((service) => Stream.runCollect(service.read(stream, 0))).pipe(
+            Effect.provide(ledger),
+          );
 
         const old = yield* RevokeTest.connect(instance.url, oldKey, "old");
         expect(old.first.error).toBeUndefined();
@@ -481,7 +494,9 @@ it.live(
         });
 
         const armored = yield* root.proof(grant);
-        expect(yield* RevokeTest.invoke(() => project.grant({ text: grant, armored }))).toMatchObject({
+        expect(
+          yield* RevokeTest.invoke(() => project.grant({ text: grant, armored })),
+        ).toMatchObject({
           _tag: "applied",
         });
         const other = yield* RevokeTest.connect(instance.url, otherKey, "other");
@@ -505,7 +520,9 @@ it.live(
             project.route("p90-control", method, params, "p90-control"),
           );
 
-        yield* Effect.acquireRelease(hold("p90.arm", { process: pid }), () => hold("p90.release").pipe(Effect.orDie));
+        yield* Effect.acquireRelease(hold("p90.arm", { process: pid }), () =>
+          hold("p90.release").pipe(Effect.orDie),
+        );
 
         const delayed = yield* Effect.forkScoped(
           old.call("process.send", input("old-delayed", "must-not-land")).pipe(Effect.exit),
@@ -520,7 +537,9 @@ it.live(
           ),
         ).toMatchObject({ result: { _tag: "held", process: pid } });
         // Nothing has been written yet. The real request has already passed online membership.
-        expect(Arr.filter(yield* rows("gateway/inputs"), (row) => row.by === oldKey.fingerprint)).toHaveLength(1);
+        expect(
+          Arr.filter(yield* rows("gateway/inputs"), (row) => row.by === oldKey.fingerprint),
+        ).toHaveLength(1);
 
         const binding = Chaos.Target.make({
           program: "fabrika/checklist",
@@ -578,7 +597,12 @@ it.live(
               for: RevokeTest.PERSON,
               to: RevokeTest.PROJECT,
               sentAt: RevokeTest.SENT,
-              saw: { label: "Old test client", location: "local", method: "command", check: "none" },
+              saw: {
+                label: "Old test client",
+                location: "local",
+                method: "command",
+                check: "none",
+              },
             });
 
             const armored = yield* root.proof(text);
@@ -589,27 +613,32 @@ it.live(
             return Outcome.ok(Chaos.Fired.cases.fired.make({ hit: null }));
           });
 
-        const nemesis = NemesisLedger.layer(() => Effect.die("only the host fire handler revokes")).pipe(
-          Layer.provide(ProcessHistoryLedger.layer),
-          Layer.provide(ledger),
-        );
+        const nemesis = NemesisLedger.layer(() =>
+          Effect.die("only the host fire handler revokes"),
+        ).pipe(Layer.provide(ProcessHistoryLedger.layer), Layer.provide(ledger));
 
         const handlers: Readonly<Record<string, Handler<never>>> = {
           now: () => Clock.currentTimeMillis.pipe(Effect.map(Outcome.ok)),
           fire,
           inspect: () =>
-            Nemesis.use((service) => service.check(binding)).pipe(Effect.provide(nemesis), Effect.map(Outcome.ok)),
+            Nemesis.use((service) => service.check(binding)).pipe(
+              Effect.provide(nemesis),
+              Effect.map(Outcome.ok),
+            ),
         };
 
         yield* Effect.scoped(
           Effect.gen(function* () {
             const { runner } = yield* world.session(NAME, chaos.name, chaos, handlers);
-            expect((yield* runner.msg(world.letter(1, { ...Tag.cases.start.make({}), ...start, most })))._tag).toBe(
-              "accepted",
-            );
+            expect(
+              (yield* runner.msg(world.letter(1, { ...Tag.cases.start.make({}), ...start, most })))
+                ._tag,
+            ).toBe("accepted");
 
             for (let n = 0; n < most; n++) {
-              const saved = Schema.decodeSync(chaos.state.schema)((yield* world.snapshot(NAME)).model);
+              const saved = Schema.decodeSync(chaos.state.schema)(
+                (yield* world.snapshot(NAME)).model,
+              );
               const deadline = chaos.wake(saved);
 
               if (deadline === null) {
@@ -633,7 +662,9 @@ it.live(
           return yield* Effect.die(new Error("signed revoke is absent from real history"));
         }
 
-        expect(yield* hold("p90.release")).toMatchObject({ result: { _tag: "released", process: pid } });
+        expect(yield* hold("p90.release")).toMatchObject({
+          result: { _tag: "released", process: pid },
+        });
         const queued = yield* Fiber.join(delayed);
 
         if (queued._tag === "Success") {
@@ -687,12 +718,17 @@ it.live(
           expect(row.body).toEqual({ m });
         }
 
-        const surviving = Option.getOrUndefined(Arr.findFirst(inbox, (row) => row.id === "other-after"));
+        const surviving = Option.getOrUndefined(
+          Arr.findFirst(inbox, (row) => row.id === "other-after"),
+        );
         expect(surviving?.rev).toBeGreaterThan(revoked.rev);
         expect(surviving?.arrivedAt).toBeGreaterThanOrEqual(revoked.arrivedAt);
         const gateway = yield* rows("gateway/inputs");
         const process = yield* rows(pid);
-        const after = Arr.filter([...gateway, ...inbox, ...process], (row) => row.rev > revoked.rev);
+        const after = Arr.filter(
+          [...gateway, ...inbox, ...process],
+          (row) => row.rev > revoked.rev,
+        );
         expect(Arr.filter(after, (row) => row.by === oldKey.fingerprint)).toEqual([]);
 
         const oldInputs = new Set(
@@ -702,15 +738,19 @@ it.live(
           ),
         );
 
-        expect(Arr.filter(after, (row) => row.parent !== null && oldInputs.has(row.parent))).toEqual([]);
-        expect(Option.getOrUndefined(Arr.findFirst(inbox, (row) => row.id === "old-before"))?.rev).toBeLessThan(
-          revoked.rev,
-        );
+        expect(
+          Arr.filter(after, (row) => row.parent !== null && oldInputs.has(row.parent)),
+        ).toEqual([]);
+        expect(
+          Option.getOrUndefined(Arr.findFirst(inbox, (row) => row.id === "old-before"))?.rev,
+        ).toBeLessThan(revoked.rev);
         const viewed = yield* other.call("view.open", { pid });
         expect(viewed.error).toBeUndefined();
         expect(viewed.result).toMatchObject({
           view: {
-            items: expect.arrayContaining([{ name: "other-still-works", state: expect.any(String), note: null }]),
+            items: expect.arrayContaining([
+              { name: "other-still-works", state: expect.any(String), note: null },
+            ]),
           },
         });
         // Reopening the host runner must not submit a second signed revoke.
@@ -719,10 +759,14 @@ it.live(
             const { runner } = yield* world.session(NAME, chaos.name, chaos, handlers);
             yield* runner.open("reopen");
             yield* runner.due(Number.MAX_SAFE_INTEGER);
-            expect(Schema.decodeSync(chaos.state.schema)((yield* world.snapshot(NAME)).model)).toEqual(final);
+            expect(
+              Schema.decodeSync(chaos.state.schema)((yield* world.snapshot(NAME)).model),
+            ).toEqual(final);
           }),
         );
-        expect(Arr.filter(yield* rows("gateway/access"), (row) => row._tag === "revoked")).toHaveLength(1);
+        expect(
+          Arr.filter(yield* rows("gateway/access"), (row) => row._tag === "revoked"),
+        ).toHaveLength(1);
         // Compact reproducible facts only. Signing keys, proofs and item text never enter this record.
         yield* Effect.logInfo("p17b-revoke", {
           seed: SEED,

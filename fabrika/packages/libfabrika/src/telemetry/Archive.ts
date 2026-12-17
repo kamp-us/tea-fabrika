@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { SinkError } from "./Trace.ts";
 
 /**
@@ -46,7 +47,10 @@ export const sha256 = Effect.fn(function* (body: Uint8Array) {
   const bytes = new Uint8Array(body);
   const fail = (cause: unknown) => new SinkError({ reason: "storage", held: 0, cause });
   const crypto = yield* WebCrypto.WebCrypto;
-  const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
+  const work = Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", bytes),
+    catch: fail,
+  });
   const digest = yield* work;
 
   return hex(new Uint8Array(digest));
@@ -72,7 +76,10 @@ export class Archive extends Context.Service<
   {
     /** Stores `body` at `key` and answers the SHA-256 the store says it holds: null when it finds
      *  no file there, which proves no copy. */
-    readonly put: (key: string, body: Uint8Array) => Effect.Effect<{ readonly sha256: string | null }, SinkError>;
+    readonly put: (
+      key: string,
+      body: Uint8Array,
+    ) => Effect.Effect<{ readonly sha256: string | null }, SinkError>;
   }
 >()("@kampus/libfabrika/telemetry/Archive") {
   /** In memory, for tests: it holds what it was given, so its hash always matches. */
@@ -98,7 +105,10 @@ export class Archive extends Context.Service<
     ): Effect.Effect<Awaited<ReturnType<BucketCalls[M]>>, SinkError> => {
       const fail = (cause: unknown) => new SinkError({ reason: "unreachable", held: 0, cause });
 
-      return Effect.tryPromise({ try: () => Reflect.apply(calls[method], calls, args), catch: fail });
+      return Effect.tryPromise({
+        try: () => Reflect.apply(calls[method], calls, args),
+        catch: fail,
+      });
     };
 
     return Layer.succeed(Archive, {

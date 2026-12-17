@@ -43,4 +43,7 @@ class Reading<A> extends Effectable.Class<A> implements Live<A> {
 export const reading = <A>(
   value: A,
 ): Effect.Effect<{ readonly live: Live<A>; readonly ref: SubscriptionRef.SubscriptionRef<A> }> =>
-  Effect.map(SubscriptionRef.make(value), (ref) => ({ live: Object.freeze(new Reading(ref)), ref }));
+  Effect.map(SubscriptionRef.make(value), (ref) => ({
+    live: Object.freeze(new Reading(ref)),
+    ref,
+  }));

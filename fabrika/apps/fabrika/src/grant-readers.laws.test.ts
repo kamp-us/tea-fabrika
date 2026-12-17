@@ -21,6 +21,14 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock, TestConsole } from "effect/testing";
 import { expect, vi } from "vitest";
 
+class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()(
+  "ImportError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
+
 const cli = vi.hoisted(() => ({
   // SAFETY: work starts unset; the CLI mock stores the Effect it was handed.
   work: undefined as Effect.Effect<unknown, unknown> | undefined,
@@ -136,7 +144,7 @@ it.effect.prop(
           vi.resetModules();
           yield* Effect.tryPromise({
             try: () => import("../grant.ts"),
-            catch: (cause: unknown) => new Error("grant import failed", { cause }),
+            catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
           });
           expect(cli.work).toBeDefined();
           // Plant (run once): in grant.ts, fetch the target before parsing the URL; `sent` is not [].
@@ -155,7 +163,13 @@ it.effect.prop(
   { text, missing: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })) },
   ({ text, missing }) =>
     Effect.gen(function* () {
-      const args = ["client", "http://127.0.0.1:18787", "public-fingerprint", `--code=${text}`, "--key=unused-path"];
+      const args = [
+        "client",
+        "http://127.0.0.1:18787",
+        "public-fingerprint",
+        `--code=${text}`,
+        "--key=unused-path",
+      ];
 
       if (missing === 0) {
         args[0] = `wrong-${text}`;
@@ -180,7 +194,7 @@ it.effect.prop(
       vi.resetModules();
       yield* Effect.tryPromise({
         try: () => import("../grant.ts"),
-        catch: (cause: unknown) => new Error("grant import failed", { cause }),
+        catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
       });
       // Plant (run once): in grant.ts, fetch before the usage check; `sent` is not [].
       typed((yield* run(f.fetch)).exit, usage);
@@ -267,7 +281,10 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
             Effect.gen(function* () {
               commands.push(command);
 
-              if (!ChildProcess.isStandardCommand(command) || !Stream.isStream(command.options.stdin)) {
+              if (
+                !ChildProcess.isStandardCommand(command) ||
+                !Stream.isStream(command.options.stdin)
+              ) {
                 return yield* Effect.die("expected streamed signing input");
               }
 
@@ -276,7 +293,9 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
 
               return ChildProcessSpawner.makeHandle({
                 pid: ChildProcessSpawner.ProcessId(27000),
-                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(mode === "sign" ? data.exit : 0)),
+                exitCode: Effect.succeed(
+                  ChildProcessSpawner.ExitCode(mode === "sign" ? data.exit : 0),
+                ),
                 exitStatus: Effect.succeed({
                   _tag: "Exited",
                   code: ChildProcessSpawner.ExitCode(mode === "sign" ? data.exit : 0),
@@ -298,7 +317,7 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
         const { sent: calls, fetch } = fetches((_url, options) => {
           if (options?.method === "POST") {
             if (mode === "post") {
-              return Promise.reject(new Error("post unavailable"));
+              return Promise.reject(new TypeError("post unavailable"));
             }
 
             if (mode === "status") {
@@ -310,12 +329,16 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
             }
 
             return Promise.resolve(
-              Response.json(mode === "reply" ? data.badReply : { _tag: mode === "refused" ? "refused" : "applied" }),
+              Response.json(
+                mode === "reply"
+                  ? data.badReply
+                  : { _tag: mode === "refused" ? "refused" : "applied" },
+              ),
             );
           }
 
           if (mode === "get") {
-            return Promise.reject(new Error("get unavailable"));
+            return Promise.reject(new TypeError("get unavailable"));
           }
 
           if (mode === "json") {
@@ -349,7 +372,7 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
         vi.resetModules();
         yield* Effect.tryPromise({
           try: () => import("../grant.ts"),
-          catch: (cause: unknown) => new Error("grant import failed", { cause }),
+          catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
         });
         const before = DateTime.toEpochMillis(DateTime.nowUnsafe());
         const { exit, logged } = yield* run(fetch);
@@ -398,7 +421,9 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
             sentAt: expect.any(String),
           });
           expect(Date.parse(grant.sentAt)).toBeGreaterThanOrEqual(before);
-          expect(Date.parse(grant.sentAt)).toBeLessThanOrEqual(DateTime.toEpochMillis(DateTime.nowUnsafe()));
+          expect(Date.parse(grant.sentAt)).toBeLessThanOrEqual(
+            DateTime.toEpochMillis(DateTime.nowUnsafe()),
+          );
           expect(text).toBe(grantText(grant));
         }
 
@@ -418,7 +443,9 @@ for (const mode of Rec.keys(results) as Array<keyof typeof results>) {
         // The whole log, so a second line printed beside the one it names is red too.
         // Plant (run once): in grant.ts, print the line on `refused` too, or print a second line;
         // `logged` differs.
-        expect(logged).toEqual(mode === "applied" ? [`Granted ${data.fingerprint} to ${data.target.for}`] : []);
+        expect(logged).toEqual(
+          mode === "applied" ? [`Granted ${data.fingerprint} to ${data.target.for}`] : [],
+        );
       }),
     { arbitrary: { size: 100, runs: runsFor({ fast: 3, full: 12 }) } },
   );
@@ -443,7 +470,7 @@ it.effect.prop(
       vi.resetModules();
       yield* Effect.tryPromise({
         try: () => import("../grant.ts"),
-        catch: (cause: unknown) => new Error("grant import failed", { cause }),
+        catch: (cause: unknown) => ImportError.make({ message: "grant import failed", cause }),
       });
       // Plant (run once): in grant.ts, fetch in the ShowHelp handler; `sent` is not [].
       typed((yield* run(f.fetch)).exit, "bad_args");

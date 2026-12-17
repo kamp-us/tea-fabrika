@@ -2,6 +2,7 @@
 // Node at the edge: a worker thread is how one process holds several SQLite connections at once, so
 // the threads race for SQLite's write lock as separate hosts would.
 import { parentPort, workerData } from "node:worker_threads";
+
 import * as L from "./rules.ts";
 import { dispatch, type Method, openDb } from "./sqlite-driver.ts";
 

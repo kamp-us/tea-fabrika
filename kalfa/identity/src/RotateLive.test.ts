@@ -4,12 +4,18 @@
 // the keys and the agents equal the model's, and 2112's Q7, 2113's V2 and 2114's V4 rules hold. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
+
 import { agentsHeld, keysFor, keysHeld, sceneTexture } from "./History.test-support.ts";
 import { humansFor, humansHeld, invitesFor, invitesHeld } from "./Invite.test-support.ts";
 import { InviteState, type Kind, Origin, State } from "./Key.ts";
 import { SEED } from "./Keys.test-support.ts";
 import type { Project } from "./Project.ts";
-import { agentsForX, rotateHistoryFor, runRotateHistory, verdictOf } from "./Rotate.test-support.ts";
+import {
+  agentsForX,
+  rotateHistoryFor,
+  runRotateHistory,
+  verdictOf,
+} from "./Rotate.test-support.ts";
 
 const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
 
@@ -62,9 +68,15 @@ const broken = (project: Project): ReadonlyArray<string> => {
 /** The keys and agents a landed rotate moved: every key and agent of `after` that is not the very value of `before`, by id. */
 const movedBy = (before: Project, after: Project): ReadonlyArray<string> => [
   ...after.keys.filter((key, index) => before.keys[index] !== key).map((key) => `key ${key.id}`),
-  ...after.agents.filter((agent, index) => before.agents[index] !== agent).map((agent) => `agent ${agent.id}`),
-  ...after.humans.filter((human, index) => before.humans[index] !== human).map((human) => `human ${human.id}`),
-  ...after.invites.filter((invite, index) => before.invites[index] !== invite).map((invite) => `invite ${invite.id}`),
+  ...after.agents
+    .filter((agent, index) => before.agents[index] !== agent)
+    .map((agent) => `agent ${agent.id}`),
+  ...after.humans
+    .filter((human, index) => before.humans[index] !== human)
+    .map((human) => `human ${human.id}`),
+  ...after.invites
+    .filter((invite, index) => before.invites[index] !== invite)
+    .map((invite) => `invite ${invite.id}`),
 ];
 
 // V5. Plant: give the next key `granted { grantedBy: old }` (the tail's revoke leaves it in under a device that is out); put out every client key of that
@@ -117,12 +129,10 @@ it.effect.prop(
         .map((each, index) => `${each.move._} ${runs[tailFrom + index]?.answer ?? "none"}`)
         .filter((each) => !each.startsWith("grant"));
 
-      expect(tail.slice(-4), "the tail: two rotates land, the added is KeysChanged, the revoke lands").toEqual([
-        "rotate ok",
-        "rotate ok",
-        "added KeysChanged",
-        "revoke ok",
-      ]);
+      expect(
+        tail.slice(-4),
+        "the tail: two rotates land, the added is KeysChanged, the revoke lands",
+      ).toEqual(["rotate ok", "rotate ok", "added KeysChanged", "revoke ok"]);
     }),
   { arbitrary: { runs: 40, seed: SEED } },
 );

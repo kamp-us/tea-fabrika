@@ -3,6 +3,7 @@
 // the root `typecheck`), and the file also runs under vitest by path: the helper holds the law's lines and the `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
 import { type Context, Effect } from "effect";
+
 import {
   type Denied,
   Model,
@@ -14,7 +15,10 @@ import {
 
 const library = Model.make("library")
   .type("reader", {})
-  .type("book", { relations: { editor: Relation.many(["reader"]) }, permissions: { edit: (r) => r.union("editor") } })
+  .type("book", {
+    relations: { editor: Relation.many(["reader"]) },
+    permissions: { edit: (r) => r.union("editor") },
+  })
   .type("secret", {
     relations: { holder: Relation.many(["reader"]) },
     permissions: { fetch: (r) => r.union("holder") },
@@ -36,7 +40,11 @@ class MayFetch extends Permission<MayFetch>()("t2092/guard/MayFetch", {
 const reconcile = <A, E, P, GE, GR>(
   step: Effect.Effect<A, E, P>,
   object: `book:${string}`,
-  options: { readonly guard: (object: `book:${string}`) => (self: Effect.Effect<A, E, P>) => Effect.Effect<A, GE, GR> },
+  options: {
+    readonly guard: (
+      object: `book:${string}`,
+    ) => (self: Effect.Effect<A, E, P>) => Effect.Effect<A, GE, GR>;
+  },
 ): Effect.Effect<A, GE, GR> => options.guard(object)(step);
 
 /** Secrets' shape: a secret declared with the proof key its fetch needs, a key whose value has an `object` text. */
@@ -59,7 +67,9 @@ const guardOptionTypes = () => {
   });
 
   // Reconciliation's shape: the option infers with no annotation and no cast.
-  const reconciled = reconcile(step, "book:dune", { guard: (object) => MayEdit.guard("reader:ann", object) });
+  const reconciled = reconcile(step, "book:dune", {
+    guard: (object) => MayEdit.guard("reader:ann", object),
+  });
 
   expectTypeOf<Effect.Success<typeof reconciled>>().toEqualTypeOf<string>();
   expectTypeOf<Effect.Error<typeof reconciled>>().toEqualTypeOf<Denied | PermissionsUnavailable>();

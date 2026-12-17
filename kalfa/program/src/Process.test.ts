@@ -4,6 +4,7 @@
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Fiber, Layer, Option, Schema, Scope, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { ENDS, keptRecords, layerWith, recordingFacts, runEnd } from "./Facts.test-support.ts";
 import { Journal, Process, Program } from "./index.ts";
 import {
@@ -109,8 +110,13 @@ it.effect.prop(
 
         const own = pair.parentBefore !== undefined && pair.parentBefore === pair.call.caller;
 
-        expect(pair.real, `call ${index}: by its parent or not`).toEqual({ kind: "terminate", ok: own });
-        expect(pair.pidAfter, `call ${index}: the live pid after`).toEqual(own ? Option.none() : pair.pidBefore);
+        expect(pair.real, `call ${index}: by its parent or not`).toEqual({
+          kind: "terminate",
+          ok: own,
+        });
+        expect(pair.pidAfter, `call ${index}: the live pid after`).toEqual(
+          own ? Option.none() : pair.pidBefore,
+        );
       }
     }),
   check(100),
@@ -168,7 +174,10 @@ it.effect.prop(
       const process = yield* Process;
       const name = nameOf(drawn);
       const program = Program.supervise(kid, { restart: policyOf(deaths + spare, "1 minute") });
-      const first = yield* process.startChild({ name, program, args: calm(drawn, { stepDies: deaths }) }, { id: "s" });
+      const first = yield* process.startChild(
+        { name, program, args: calm(drawn, { stepDies: deaths }) },
+        { id: "s" },
+      );
 
       expect(first._tag, "the first life is ready").toBe("started");
 
@@ -178,7 +187,9 @@ it.effect.prop(
         yield* until(() => runsOf(lab.bench, `${drawn}/step`) >= death, `death ${death}`);
         yield* settle();
 
-        expect(yield* pidOf(name), `death ${death}: whereis while a restart is owed`).toEqual(Option.none());
+        expect(yield* pidOf(name), `death ${death}: whereis while a restart is owed`).toEqual(
+          Option.none(),
+        );
         expect(
           yield* process.startChild({ name, program, args: calm(drawn) }, { id: `owed-${death}` }),
           `death ${death}: a start while a restart is owed`,
@@ -271,7 +282,9 @@ it.effect.prop(
         pid: Option.getOrUndefined(seen.childBefore),
       });
       expect(runsOf(seen.bench, `${CHILD}/init`), "the child started once").toBe(1);
-      expect(seen.starts, "the service ran the start again only with no kept answer").toBe(STARTS[cut]);
+      expect(seen.starts, "the service ran the start again only with no kept answer").toBe(
+        STARTS[cut],
+      );
     }),
   check(20),
 );
@@ -299,7 +312,14 @@ it.effect.prop(
 
 // ---- R7: a start answers once the child is ready
 
-const START_KINDS = ["plain", "initHeals", "typed", "typedSupervised", "defect", "defectPast"] as const;
+const START_KINDS = [
+  "plain",
+  "initHeals",
+  "typed",
+  "typedSupervised",
+  "defect",
+  "defectPast",
+] as const;
 
 // R7. Plant: answer `started` at the fork, and the typed and defect kinds are red; put the error's message in `class`, and the class lines are
 // red; leave the name held after `not_started`, and the start-again line is red.
@@ -319,15 +339,30 @@ it.effect.prop(
           case "plain":
             return process.startChild({ name, program: kid, args: calm(drawn) }, { id: "s" });
           case "initHeals":
-            return process.startChild({ name, program: healing, args: calm(drawn, { initDies: k }) }, { id: "s" });
+            return process.startChild(
+              { name, program: healing, args: calm(drawn, { initDies: k }) },
+              { id: "s" },
+            );
           case "typed":
-            return process.startChild({ name, program: kid, args: calm(drawn, { initTyped: true }) }, { id: "s" });
+            return process.startChild(
+              { name, program: kid, args: calm(drawn, { initTyped: true }) },
+              { id: "s" },
+            );
           case "typedSupervised":
-            return process.startChild({ name, program: healing, args: calm(drawn, { initTyped: true }) }, { id: "s" });
+            return process.startChild(
+              { name, program: healing, args: calm(drawn, { initTyped: true }) },
+              { id: "s" },
+            );
           case "defect":
-            return process.startChild({ name, program: kid, args: calm(drawn, { initDies: 99 }) }, { id: "s" });
+            return process.startChild(
+              { name, program: kid, args: calm(drawn, { initDies: 99 }) },
+              { id: "s" },
+            );
           case "defectPast":
-            return process.startChild({ name, program: pastPolicy, args: calm(drawn, { initDies: 99 }) }, { id: "s" });
+            return process.startChild(
+              { name, program: pastPolicy, args: calm(drawn, { initDies: 99 }) },
+              { id: "s" },
+            );
         }
       })();
       const answer = yield* start;
@@ -338,8 +373,13 @@ it.effect.prop(
       switch (kind) {
         case "plain":
         case "initHeals":
-          expect(answer, "started, with the live pid").toEqual({ _tag: "started", pid: Option.getOrUndefined(where) });
-          expect(runsOf(lab.bench, `${drawn}/init`), "the init ran until it worked").toBe(kind === "plain" ? 1 : k + 1);
+          expect(answer, "started, with the live pid").toEqual({
+            _tag: "started",
+            pid: Option.getOrUndefined(where),
+          });
+          expect(runsOf(lab.bench, `${drawn}/init`), "the init ran until it worked").toBe(
+            kind === "plain" ? 1 : k + 1,
+          );
           return;
         case "typed":
         case "typedSupervised":
@@ -355,9 +395,10 @@ it.effect.prop(
             _tag: "not_started",
             reason: { _tag: "defect", class: "Crash" },
           });
-          expect(runsOf(lab.bench, `${drawn}/init`), "the init ran once, and once per restart").toBe(
-            kind === "defect" ? 1 : r + 1,
-          );
+          expect(
+            runsOf(lab.bench, `${drawn}/init`),
+            "the init ran once, and once per restart",
+          ).toBe(kind === "defect" ? 1 : r + 1);
           break;
       }
 
@@ -387,9 +428,15 @@ it.effect.prop(
       const name = nameOf(drawn);
       const args = calm(drawn, { hold: gentle ? "open" : "never" });
 
-      yield* process.startChild({ name, program: kid, args, shutdown: `${seconds} seconds` }, { id: "s" });
+      yield* process.startChild(
+        { name, program: kid, args, shutdown: `${seconds} seconds` },
+        { id: "s" },
+      );
       yield* send(name, Poke.make({ label: "seen" }));
-      yield* until(() => notesOf(lab.bench, `${drawn}/entered`).length === 1, "the step is mid-way");
+      yield* until(
+        () => notesOf(lab.bench, `${drawn}/entered`).length === 1,
+        "the step is mid-way",
+      );
 
       const stopping = yield* Effect.forkChild(process.terminateChild(name, { id: "t" }));
       const wait = gentle ? Math.min(at, seconds - 1) : seconds - 1;
@@ -398,7 +445,10 @@ it.effect.prop(
       yield* TestClock.adjust(`${wait} seconds`);
       yield* settle();
 
-      expect(stopping.pollUnsafe(), "the call waits for the child, up to its shutdown time").toBeUndefined();
+      expect(
+        stopping.pollUnsafe(),
+        "the call waits for the child, up to its shutdown time",
+      ).toBeUndefined();
 
       if (gentle) {
         yield* open(lab.bench, drawn);
@@ -406,14 +456,23 @@ it.effect.prop(
         yield* TestClock.adjust("1 second");
       }
 
-      yield* until(() => stopping.pollUnsafe() !== undefined, "the call answered once the child ended");
+      yield* until(
+        () => stopping.pollUnsafe() !== undefined,
+        "the call answered once the child ended",
+      );
       yield* Fiber.join(stopping);
 
-      expect(yield* pidOf(name), "the child has ended when the call answers").toEqual(Option.none());
-      expect(notesOf(lab.bench, "seen"), "the step finished only when let go").toEqual(gentle ? [1] : []);
+      expect(yield* pidOf(name), "the child has ended when the call answers").toEqual(
+        Option.none(),
+      );
+      expect(notesOf(lab.bench, "seen"), "the step finished only when let go").toEqual(
+        gentle ? [1] : [],
+      );
       expect(
         journal.places[0]?.at(-1),
-        gentle ? "its write is kept" : "the cut step's write is not kept: the last Model is the log's birth",
+        gentle
+          ? "its write is kept"
+          : "the cut step's write is not kept: the last Model is the log's birth",
       ).toEqual(gentle ? { count: 1 } : {});
     }).pipe(Effect.provide(servicesOf(lab, { journal: journal.layer })));
   },
@@ -525,7 +584,9 @@ it.effect.prop(
 
 // ---- R11: the place comes from the layer
 
-const places = goodNames.pipe(Arbitrary.map((drawn) => Process.Place.make(drawn.replaceAll("/", "."))));
+const places = goodNames.pipe(
+  Arbitrary.map((drawn) => Process.Place.make(drawn.replaceAll("/", "."))),
+);
 
 // R11. Plant: write `memory` in place of the option, and the place line is red.
 it.effect.prop(
@@ -556,7 +617,9 @@ it.effect.prop(
 
       expect(yield* where(one), "the first layer's place").toEqual(Option.some(one));
       expect(yield* where(two), "the second layer's place").toEqual(Option.some(two));
-      expect(yield* where(undefined), "no place given").toEqual(Option.some(Process.Place.make("memory")));
+      expect(yield* where(undefined), "no place given").toEqual(
+        Option.some(Process.Place.make("memory")),
+      );
     }),
   check(50),
 );
@@ -564,15 +627,23 @@ it.effect.prop(
 // ---- R12: a guard pipes on
 
 /** The stand-in guard's own error. */
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 /** A guard that refuses every call: it pipes onto the call, so the call never runs. */
-const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+  Effect.andThen(Effect.fail(new Refused()), call);
 
 /** A program whose step starts a kid through the guard, and notes the guard's refusal. */
 const guarded = Program.make("guarded").pipe(
   Program.inputs(Poke, function* (message) {
-    const call = Process.startChild({ name: nameOf(message.label), program: kid, args: calm(message.label) });
+    const call = Process.startChild({
+      name: nameOf(message.label),
+      program: kid,
+      args: calm(message.label),
+    });
     const refused = yield* guard(call).pipe(
       Effect.as("started"),
       Effect.catchTag("Refused", () => Effect.succeed("refused")),
@@ -601,9 +672,10 @@ it.effect.prop(
       expect(refused._tag, "the plain call: the guard's error").toBe("Refused");
       expect(yield* pidOf(name), "the plain call started nothing").toEqual(Option.none());
       expect(runsOf(lab.bench, `${drawn}/init`), "the plain call ran no init").toBe(0);
-      expect((yield* call)._tag, "the refused call never ran: run now, its id's first answer is a start").toBe(
-        "started",
-      );
+      expect(
+        (yield* call)._tag,
+        "the refused call never ran: run now, its id's first answer is a start",
+      ).toBe("started");
 
       const inStep = `${drawn}/step`;
 
@@ -611,8 +683,12 @@ it.effect.prop(
       yield* send(nameOf("guarded"), Poke.make({ label: inStep }));
       yield* until(() => notesOf(lab.bench, "guarded").length === 1, "the guarded step ended");
 
-      expect(notesOf(lab.bench, "guarded"), "the step's call: the guard's error").toEqual(["refused"]);
-      expect(yield* pidOf(nameOf(inStep)), "the step's call started nothing").toEqual(Option.none());
+      expect(notesOf(lab.bench, "guarded"), "the step's call: the guard's error").toEqual([
+        "refused",
+      ]);
+      expect(yield* pidOf(nameOf(inStep)), "the step's call started nothing").toEqual(
+        Option.none(),
+      );
       expect(runsOf(lab.bench, `${inStep}/init`), "the step's call ran no init").toBe(0);
     }).pipe(Effect.provide(servicesOf(lab)));
   },
@@ -656,7 +732,11 @@ it.effect.prop(
 
       const restarted = Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
-      yield* untilEffect(restarted, (records) => records.length >= 1, "the supervised child restarted");
+      yield* untilEffect(
+        restarted,
+        (records) => records.length >= 1,
+        "the supervised child restarted",
+      );
       yield* settle();
 
       expect(
@@ -693,13 +773,19 @@ it.effect.prop(
       const name = nameOf(drawn);
       const scope = yield* Scope.make();
       const services = yield* Layer.buildWithScope(servicesOf(lab), scope);
-      const run = <A, E, R extends Process | Journal | Lab | SupervisorMemory>(effect: Effect.Effect<A, E, R>) =>
-        Effect.provideContext(effect, services);
+      const run = <A, E, R extends Process | Journal | Lab | SupervisorMemory>(
+        effect: Effect.Effect<A, E, R>,
+      ) => Effect.provideContext(effect, services);
       const starting = yield* Effect.forkChild(
         run(
           Effect.flatMap(Process, (process) =>
             process.startChild(
-              { name, program: kid, args: calm(drawn, { initHold: true }), shutdown: `${seconds} seconds` },
+              {
+                name,
+                program: kid,
+                args: calm(drawn, { initHold: true }),
+                shutdown: `${seconds} seconds`,
+              },
               { id: "s" },
             ),
           ),
@@ -746,7 +832,9 @@ it.effect.prop(
       expect(yield* run(pidOf(name)), "the child has ended").toEqual(Option.none());
       expect(
         (yield* run(
-          Effect.flatMap(Process, (process) => process.startChild({ name, program: tracker }, { id: "again" })),
+          Effect.flatMap(Process, (process) =>
+            process.startChild({ name, program: tracker }, { id: "again" }),
+          ),
         ))._tag,
         "the name starts again",
       ).toBe("started");
@@ -792,9 +880,16 @@ it.effect.prop(
       const parent = nameOf(drawn);
       const child = nameOf(`${drawn}/c`);
       const life = (answer: typeof Process.StartAnswer.Type) =>
-        answer._tag === "started" ? Effect.succeed({ name: parent, pid: answer.pid }) : Effect.die("no parent");
-      const before = yield* life(yield* process.startChild({ name: parent, program: tracker }, { id: "p1" }));
-      const started = yield* process.startChild({ name: child, program: tracker }, { id: "s", caller: before });
+        answer._tag === "started"
+          ? Effect.succeed({ name: parent, pid: answer.pid })
+          : Effect.die("no parent");
+      const before = yield* life(
+        yield* process.startChild({ name: parent, program: tracker }, { id: "p1" }),
+      );
+      const started = yield* process.startChild(
+        { name: child, program: tracker },
+        { id: "s", caller: before },
+      );
 
       if (kept === "terminate") {
         yield* process.terminateChild(child, { id: "t", caller: before });
@@ -802,13 +897,18 @@ it.effect.prop(
 
       yield* process.terminateChild(parent, { id: "tp" });
 
-      const after = yield* life(yield* process.startChild({ name: parent, program: tracker }, { id: "p2" }));
+      const after = yield* life(
+        yield* process.startChild({ name: parent, program: tracker }, { id: "p2" }),
+      );
 
       if (kept === "start") {
         expect(
           yield* process.startChild({ name: child, program: tracker }, { id: "s", caller: after }),
           "a fresh answer: the child is live",
-        ).toEqual({ _tag: "already_started", pid: started._tag === "started" ? started.pid : undefined });
+        ).toEqual({
+          _tag: "already_started",
+          pid: started._tag === "started" ? started.pid : undefined,
+        });
         return;
       }
 
@@ -835,12 +935,18 @@ it.effect.prop(
 
       yield* process.startChild({ name: nameOf("nester"), program: nester }, { id: "n" });
       yield* send(nameOf("nester"), Nest.make({ call }));
-      yield* until(() => notesOf(lab.bench, "nester/answers").length === 1, "the nester's start answered");
+      yield* until(
+        () => notesOf(lab.bench, "nester/answers").length === 1,
+        "the nester's start answered",
+      );
 
-      expect(notesOf(lab.bench, "nester/answers"), "the child did not start: its init's call died").toEqual([
-        { _tag: "not_started", reason: { _tag: "defect", class: "Error" } },
-      ]);
-      expect(yield* pidOf(nameOf("eager/target")), "the init's call started nothing").toEqual(Option.none());
+      expect(
+        notesOf(lab.bench, "nester/answers"),
+        "the child did not start: its init's call died",
+      ).toEqual([{ _tag: "not_started", reason: { _tag: "defect", class: "Error" } }]);
+      expect(yield* pidOf(nameOf("eager/target")), "the init's call started nothing").toEqual(
+        Option.none(),
+      );
     }).pipe(Effect.provide(servicesOf(lab)));
   },
   check(10),
@@ -849,20 +955,35 @@ it.effect.prop(
 // ---- F14: the memory layer is unchanged
 
 /** What one end shows the app on a process layer: the start's answer, the records' tags and counts, and nothing of any pid. */
-const shownOn = (end: (typeof ENDS)[number], drawn: string, seconds: number, process: Layer.Layer<Process>) => {
+const shownOn = (
+  end: (typeof ENDS)[number],
+  drawn: string,
+  seconds: number,
+  process: Layer.Layer<Process>,
+) => {
   const kept = keptRecords();
 
-  return Effect.map(runEnd(end, drawn, seconds, Layer.mergeAll(Journal.layerMemory, kept.layer, process)), (seen) => ({
-    answer: seen.answer._tag === "not_started" ? seen.answer : seen.answer._tag,
-    records: kept.records.map((record) => [record._tag, "restarts" in record ? record.restarts : undefined]),
-  }));
+  return Effect.map(
+    runEnd(end, drawn, seconds, Layer.mergeAll(Journal.layerMemory, kept.layer, process)),
+    (seen) => ({
+      answer: seen.answer._tag === "not_started" ? seen.answer : seen.answer._tag,
+      records: kept.records.map((record) => [
+        record._tag,
+        "restarts" in record ? record.restarts : undefined,
+      ]),
+    }),
+  );
 };
 
 // F14. Plant: make the memory layer's port die on `started`, and every end that gets ready is red: the start answers `not_started`. The end
 // whose `started` never answers is left out: it needs a port that hangs, which the memory layer is not.
 it.effect.prop(
   "F14 property: memory is unchanged: for every drawn end, `Process.layerMemory` answers the start and keeps the records exactly as the same registry does with a port that hears every fact, so the facts change nothing the app sees, and the memory layer asks for no Ledger",
-  { end: pick(ENDS.filter((end) => end !== "startedHangs")), drawn: goodNames, seconds: between(1, 5) },
+  {
+    end: pick(ENDS.filter((end) => end !== "startedHangs")),
+    drawn: goodNames,
+    seconds: between(1, 5),
+  },
   ({ end, drawn, seconds }) =>
     Effect.gen(function* () {
       const memory = yield* shownOn(end, drawn, seconds, Process.layerMemory());
@@ -871,7 +992,9 @@ it.effect.prop(
 
       expect(memory, `${end}: what the app sees`).toEqual(heard);
       expectTypeOf(Process.layerMemory()).toEqualTypeOf<Layer.Layer<Process>>();
-      expect(port.told.length > 0, `${end}: the port heard the run`).toBe(end !== "initTyped" && end !== "initDies");
+      expect(port.told.length > 0, `${end}: the port heard the run`).toBe(
+        end !== "initTyped" && end !== "initDies",
+      );
     }),
   check(50),
 );

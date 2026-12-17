@@ -2,6 +2,7 @@
 // value; History.test-support.ts re-exports what the laws use.
 
 import { Arbitrary } from "effect";
+
 import {
   type FlatSignature,
   intBetween,
@@ -109,14 +110,21 @@ export const treeArb: Arbitrary.Arbitrary<TreeDraw> = Arbitrary.all({
   blobs: Arbitrary.array(bytesArb, { minLength: 6, maxLength: 6 }),
 });
 
-export const file = (path: string, content: Uint8Array, mode: FileSpec["mode"] = "100644"): FileSpec => ({
+export const file = (
+  path: string,
+  content: Uint8Array,
+  mode: FileSpec["mode"] = "100644",
+): FileSpec => ({
   path,
   mode,
   content,
 });
 
-export const textFile = (path: string, content: string, mode: FileSpec["mode"] = "100644"): FileSpec =>
-  file(path, utf8(content), mode);
+export const textFile = (
+  path: string,
+  content: string,
+  mode: FileSpec["mode"] = "100644",
+): FileSpec => file(path, utf8(content), mode);
 
 /** The trees a law builds, each one class of file: order and nesting, contents, kinds, names. */
 export const TREE_CLASSES = [
@@ -147,7 +155,10 @@ export const treeClasses = (
   const q = at(draw.parts, 1);
   const r = at(draw.parts, 2);
   const [b, c, d] = [at(draw.blobs, 0), at(draw.blobs, 1), at(draw.blobs, 2)];
-  const big = Uint8Array.from({ length: 1000 + b.length }, (_, i) => ((b[i % b.length] ?? 0) + i) & 255);
+  const big = Uint8Array.from(
+    { length: 1000 + b.length },
+    (_, i) => ((b[i % b.length] ?? 0) + i) & 255,
+  );
 
   return [
     {
@@ -161,7 +172,10 @@ export const treeClasses = (
     { label: "an empty file", files: [file(`e${p}`, new Uint8Array())] },
     { label: "no trailing newline", files: [textFile(`n${p}`, "no newline")] },
     { label: "a NUL byte", files: [file(`z${p}`, Uint8Array.of(0x61, 0x00, 0x62, 0x0a))] },
-    { label: "bytes that are not UTF-8", files: [file(`b${p}`, Uint8Array.of(0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28))] },
+    {
+      label: "bytes that are not UTF-8",
+      files: [file(`b${p}`, Uint8Array.of(0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28))],
+    },
     { label: "CRLF lines", files: [textFile(`c${p}`, "one\r\ntwo\r\n")] },
     { label: "past 1000 bytes", files: [file(`k${p}`, big)] },
     { label: "the same bytes at two paths", files: [file(`s1${p}`, b), file(`s2${q}/x`, b)] },
@@ -212,7 +226,10 @@ export const conflictClasses = (
   const aside = file(`o${p}`, c);
 
   return [
-    { label: "a file beside a file below it, the file first", files: [aside, file(`a${p}`, b), file(`a${p}/${q}`, c)] },
+    {
+      label: "a file beside a file below it, the file first",
+      files: [aside, file(`a${p}`, b), file(`a${p}/${q}`, c)],
+    },
     {
       label: "a file beside a file below it, the file below first",
       files: [file(`a${p}/${q}`, c), file(`a${p}`, b), aside],
@@ -244,7 +261,14 @@ export const filesKey = (files: ReadonlyArray<FileSpec>): string =>
 export const sameFiles = (a: ReadonlyArray<FileSpec>, b: ReadonlyArray<FileSpec>): boolean =>
   filesKey(a) === filesKey(b);
 
-const EDIT_KINDS = ["no change", "one byte", "one path", "one folder level", "one mode", "one path removed"] as const;
+const EDIT_KINDS = [
+  "no change",
+  "one byte",
+  "one path",
+  "one folder level",
+  "one mode",
+  "one path removed",
+] as const;
 
 /** The files of a commit made from its first parent's with one change. `tag` is unique to the commit, so no new path clashes. */
 const edit = (
@@ -334,7 +358,9 @@ export const refsFor = (draw: Draw, n: number): ReadonlyArray<{ name: string; co
   const kept: Array<string> = [];
 
   for (const name of names) {
-    const clash = kept.some((other) => other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`));
+    const clash = kept.some(
+      (other) => other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`),
+    );
 
     if (!clash) {
       kept.push(name);
@@ -344,7 +370,11 @@ export const refsFor = (draw: Draw, n: number): ReadonlyArray<{ name: string; co
   return kept.map((name) => ({ name, commit: draw.int(n) }));
 };
 
-export const build = (draw: Draw, parentLists: ReadonlyArray<ReadonlyArray<number>>, dates: Dates): History => {
+export const build = (
+  draw: Draw,
+  parentLists: ReadonlyArray<ReadonlyArray<number>>,
+  dates: Dates,
+): History => {
   const n = parentLists.length;
   const turn = draw.int(EDIT_KINDS.length);
   const nodes: Array<Node> = [];
@@ -357,7 +387,9 @@ export const build = (draw: Draw, parentLists: ReadonlyArray<ReadonlyArray<numbe
 
     // A root draws its files; any other commit holds its first parent's files with one change, cycling through the kinds.
     const files =
-      first === undefined ? rootFiles(draw, i) : edit(first.files, at(EDIT_KINDS, turn + i), `n${i}`, draw.part());
+      first === undefined
+        ? rootFiles(draw, i)
+        : edit(first.files, at(EDIT_KINDS, turn + i), `n${i}`, draw.part());
 
     nodes.push({ parents, author, committer, message, files });
   });
@@ -396,7 +428,13 @@ export const shapes = (texture: Texture): ReadonlyArray<Shape> => {
   const chain = (length: number, start = 0): Array<ReadonlyArray<number>> =>
     Array.from({ length }, (_, i) => (i === 0 ? [] : [start + i - 1]));
 
-  const branchAndMerge = (flip: boolean): Array<ReadonlyArray<number>> => [[], [0], [1], [1], flip ? [3, 2] : [2, 3]];
+  const branchAndMerge = (flip: boolean): Array<ReadonlyArray<number>> => [
+    [],
+    [0],
+    [1],
+    [1],
+    flip ? [3, 2] : [2, 3],
+  ];
   const octopusWidth = 3 + draw.int(3);
 
   const octopus: Array<ReadonlyArray<number>> = [
@@ -464,14 +502,23 @@ export const shapes = (texture: Texture): ReadonlyArray<Shape> => {
     { label: "an empty store", history: build(draw, [], "forward") },
     { label: "one root", history: build(draw, [[]], "forward") },
     { label: "a line", history: build(draw, chain(lineLength), "forward") },
-    { label: "a branch and its merge back", history: build(draw, branchAndMerge(false), "forward") },
-    { label: "a merge whose parents come in the other order", history: build(draw, branchAndMerge(true), "forward") },
+    {
+      label: "a branch and its merge back",
+      history: build(draw, branchAndMerge(false), "forward"),
+    },
+    {
+      label: "a merge whose parents come in the other order",
+      history: build(draw, branchAndMerge(true), "forward"),
+    },
     { label: "an octopus merge", history: build(draw, octopus, "forward") },
     { label: "a criss-cross", history: build(draw, [[], [0], [0], [1, 2], [2, 1]], "forward") },
     { label: "two unrelated roots", history: build(draw, separateRoots(2), "forward") },
     { label: "three unrelated roots", history: build(draw, separateRoots(3), "forward") },
     { label: "a commit that is the parent of many", history: build(draw, many, "forward") },
-    { label: "committer dates that go backward", history: build(draw, [...chain(6), [2, 5]], "skew") },
+    {
+      label: "committer dates that go backward",
+      history: build(draw, [...chain(6), [2, 5]], "skew"),
+    },
     { label: "a random graph", history: build(draw, randomGraph(), "forward") },
     { label: "a random graph with random dates", history: build(draw, randomGraph(), "random") },
   ];
@@ -488,17 +535,31 @@ export const cutShallow = (history: History): History | undefined => {
 export const CARRIER_CLASSES: ReadonlyArray<string> = [
   ...MESSAGE_CLASSES.map((label) => `message: ${label}`),
   ...SIGNATURE_CLASSES.map((label) => `author: ${label}`),
-  ...SIGNATURE_CLASSES.filter((label) => !label.startsWith("seconds")).map((label) => `committer: ${label}`),
+  ...SIGNATURE_CLASSES.filter((label) => !label.startsWith("seconds")).map(
+    (label) => `committer: ${label}`,
+  ),
 ];
 
-export const carrier = (texture: Texture): { readonly history: History; readonly classes: ReadonlyArray<string> } => {
+export const carrier = (
+  texture: Texture,
+): { readonly history: History; readonly classes: ReadonlyArray<string> } => {
   const draw = new Draw(texture);
   const word = draw.word();
   const author = draw.signature(draw.int(4_000_000_000));
   const committer = draw.signature(0);
 
-  const entries: Array<{ label: string; author: FlatSignature; committer: FlatSignature; message: string }> = [
-    ...messageVariants(word).map(([label, message]) => ({ label: `message: ${label}`, author, committer, message })),
+  const entries: Array<{
+    label: string;
+    author: FlatSignature;
+    committer: FlatSignature;
+    message: string;
+  }> = [
+    ...messageVariants(word).map(([label, message]) => ({
+      label: `message: ${label}`,
+      author,
+      committer,
+      message,
+    })),
     ...signatureVariants(author).map(([label, flat]) => ({
       label: `author: ${label}`,
       author: flat,
@@ -507,7 +568,12 @@ export const carrier = (texture: Texture): { readonly history: History; readonly
     })),
     ...signatureVariants(committer)
       .filter(([label]) => !label.startsWith("seconds"))
-      .map(([label, flat]) => ({ label: `committer: ${label}`, author, committer: flat, message: word })),
+      .map(([label, flat]) => ({
+        label: `committer: ${label}`,
+        author,
+        committer: flat,
+        message: word,
+      })),
   ];
 
   const nodes = entries.map((entry, i): Node => ({
@@ -518,7 +584,10 @@ export const carrier = (texture: Texture): { readonly history: History; readonly
     files: [],
   }));
 
-  return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, classes: entries.map((e) => e.label) };
+  return {
+    history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] },
+    classes: entries.map((e) => e.label),
+  };
 };
 
 /** What the tree carrier adds to `TREE_CLASSES`: commits whose files are those of the first one, changed in one way. */
@@ -530,7 +599,10 @@ export const TREE_CHANGE_CLASSES = [
   "one mode differs",
 ] as const;
 
-export const TREE_CARRIER_CLASSES: ReadonlyArray<string> = [...TREE_CLASSES, ...TREE_CHANGE_CLASSES];
+export const TREE_CARRIER_CLASSES: ReadonlyArray<string> = [
+  ...TREE_CLASSES,
+  ...TREE_CHANGE_CLASSES,
+];
 
 /** A history with a commit for every tree class, then commits that hold the first one's files changed in one way. */
 export const treeCarrier = (
@@ -544,12 +616,20 @@ export const treeCarrier = (
   const first = base[0]?.files ?? [];
   const part = at(texture.parts, 3);
 
-  const entries: ReadonlyArray<{ label: string; parents: ReadonlyArray<number>; files: ReadonlyArray<FileSpec> }> = [
+  const entries: ReadonlyArray<{
+    label: string;
+    parents: ReadonlyArray<number>;
+    files: ReadonlyArray<FileSpec>;
+  }> = [
     ...base.map(({ label, files }, i) => ({ label, parents: i === 0 ? [] : [i - 1], files })),
     { label: "the same files on another parent", parents: [1], files: first },
     { label: "one byte differs", parents: [0], files: edit(first, "one byte", "c1", part) },
     { label: "one path differs", parents: [0], files: edit(first, "one path", "c2", part) },
-    { label: "one folder level differs", parents: [0], files: edit(first, "one folder level", "c3", part) },
+    {
+      label: "one folder level differs",
+      parents: [0],
+      files: edit(first, "one folder level", "c3", part),
+    },
     { label: "one mode differs", parents: [0], files: edit(first, "one mode", "c4", part) },
   ];
 
@@ -561,5 +641,8 @@ export const treeCarrier = (
     files: entry.files,
   }));
 
-  return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, classes: entries.map((e) => e.label) };
+  return {
+    history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] },
+    classes: entries.map((e) => e.label),
+  };
 };

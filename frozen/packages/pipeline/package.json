@@ -2,19 +2,16 @@
   "name": "@kampus/pipeline",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "The work pipeline, an app on @kampus/fabrika-old: its stages, the programs it lists in tsh, and the bin that runs them. The name is a placeholder.",
-  "engines": {
-    "node": ">=26"
+  "bin": {
+    "tsh": "./bin/tsh"
   },
   "files": [
     "dist",
     "!dist/.rsbuild",
     "rubrics"
   ],
-  "bin": {
-    "tsh": "./bin/tsh"
-  },
+  "type": "module",
   "exports": {
     "./*": "./src/*.ts",
     "./package.json": "./package.json"
@@ -41,6 +38,26 @@
     "@kampus/fabrika-old": "workspace:*",
     "smol-toml": "catalog:",
     "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
+    "@anthropic-ai/claude-agent-sdk": "catalog:",
+    "@demlik/tea": "catalog:old",
+    "@effect/opentelemetry": "catalog:old",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-trace-base": "catalog:",
+    "@rslib/core": "catalog:",
+    "@stryker-mutator/core": "catalog:",
+    "@stryker-mutator/instrumenter": "catalog:",
+    "@stryker-mutator/vitest-runner": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:old",
+    "fast-check": "catalog:",
+    "miniflare": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@agentclientprotocol/sdk": "catalog:",
@@ -80,25 +97,8 @@
       "optional": true
     }
   },
-  "devDependencies": {
-    "@agentclientprotocol/sdk": "catalog:",
-    "@anthropic-ai/claude-agent-sdk": "catalog:",
-    "@demlik/tea": "catalog:old",
-    "@effect/opentelemetry": "catalog:old",
-    "@opentelemetry/api": "catalog:",
-    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
-    "@opentelemetry/resources": "catalog:",
-    "@opentelemetry/sdk-trace-base": "catalog:",
-    "@rslib/core": "catalog:",
-    "@stryker-mutator/core": "catalog:",
-    "@stryker-mutator/instrumenter": "catalog:",
-    "@stryker-mutator/vitest-runner": "catalog:",
-    "@types/node": "catalog:",
-    "effect": "catalog:old",
-    "fast-check": "catalog:",
-    "miniflare": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+  "engines": {
+    "node": ">=26"
   },
   "volta": {
     "extends": "../../package.json"

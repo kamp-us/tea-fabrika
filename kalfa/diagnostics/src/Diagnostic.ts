@@ -20,7 +20,9 @@ const CODE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
  *
  * @category models
  */
-export const Code = Schema.String.check(Schema.isPattern(CODE)).pipe(Schema.brand("@kalfa/diagnostics/Code"));
+export const Code = Schema.String.check(Schema.isPattern(CODE)).pipe(
+  Schema.brand("@kalfa/diagnostics/Code"),
+);
 
 export type Code = typeof Code.Type;
 
@@ -47,7 +49,8 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // whitespace, not "=", not a control character (Cc), not a format character (Cf, such as a zero-width space or a
 // right-to-left override) and not a lone surrogate (Cs), and a name does not start with a hyphen. So no value rides
 // along in it, and nothing hides in it.
-const FLAG = /^(?:-[^\s=\p{Cc}\p{Cf}\p{Cs}-]|--[^\s=\p{Cc}\p{Cf}\p{Cs}-][^\s=\p{Cc}\p{Cf}\p{Cs}]*)$/u;
+const FLAG =
+  /^(?:-[^\s=\p{Cc}\p{Cf}\p{Cs}-]|--[^\s=\p{Cc}\p{Cf}\p{Cs}-][^\s=\p{Cc}\p{Cf}\p{Cs}]*)$/u;
 
 // A first part that never starts a repo path: one that starts with "~" (a home folder, or "~login") or "$" (a
 // variable), or holds a ":" (a drive such as "C:" or "C:" joined to the next word, or a scheme such as "file:"). Each
@@ -62,7 +65,8 @@ const isSegment = (segment: string): boolean =>
 // no "//" and no trailing "/". Its first part does not read as a home folder, a variable, a drive or a scheme, so it
 // never passes for a file outside the repo.
 const isRepoPath = (path: string): boolean =>
-  path === "." || (!NOT_A_REPO_START.test(path.split("/")[0] ?? "") && path.split("/").every(isSegment));
+  path === "." ||
+  (!NOT_A_REPO_START.test(path.split("/")[0] ?? "") && path.split("/").every(isSegment));
 
 // A path under the home folder: "~" or "$NAME", then one or more good parts. So never absolute, and never "~login",
 // which names a login.
@@ -76,12 +80,15 @@ const isHomePath = (path: string): boolean => {
 // Each refusal's message names the rule and never the input: a refused path may hold a login name.
 const RepoPath = Schema.String.check(
   Schema.makeFilter(
-    (path: string) => isRepoPath(path) || "Expected a path from the repo root, or `.` for the whole repo",
+    (path: string) =>
+      isRepoPath(path) || "Expected a path from the repo root, or `.` for the whole repo",
   ),
 );
 
 const HomePath = Schema.String.check(
-  Schema.makeFilter((path: string) => isHomePath(path) || "Expected a path that starts with `~/` or `$NAME/`"),
+  Schema.makeFilter(
+    (path: string) => isHomePath(path) || "Expected a path that starts with `~/` or `$NAME/`",
+  ),
 );
 
 const VariableName = Schema.String.check(
@@ -89,18 +96,26 @@ const VariableName = Schema.String.check(
 );
 
 const FlagName = Schema.String.check(
-  Schema.makeFilter((name: string) => FLAG.test(name) || "Expected a flag as written, such as `--name` or `-n`"),
+  Schema.makeFilter(
+    (name: string) => FLAG.test(name) || "Expected a flag as written, such as `--name` or `-n`",
+  ),
 );
 
 // Lines and columns count from 1, as a compiler's printed `file:line:column` does.
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
-const columnNeedsLine = Schema.makeFilter((place: { readonly line?: number; readonly column?: number }) =>
-  place.column !== undefined && place.line === undefined ? "Expected a line when there is a column" : undefined,
+const columnNeedsLine = Schema.makeFilter(
+  (place: { readonly line?: number; readonly column?: number }) =>
+    place.column !== undefined && place.line === undefined
+      ? "Expected a line when there is a column"
+      : undefined,
 );
 
-const wholeRepoHasNoLine = Schema.makeFilter((place: { readonly path: string; readonly line?: number }) =>
-  place.path === "." && place.line !== undefined ? "Expected no line on the whole repo" : undefined,
+const wholeRepoHasNoLine = Schema.makeFilter(
+  (place: { readonly path: string; readonly line?: number }) =>
+    place.path === "." && place.line !== undefined
+      ? "Expected no line on the whole repo"
+      : undefined,
 );
 
 const Repo = Schema.TaggedStruct("repo", {
@@ -156,7 +171,9 @@ const Flag = Schema.TaggedStruct("flag", {
  *
  * @category models
  */
-export const Place = Schema.Union([Repo, Home, Environment, Flag]).pipe(Schema.toTaggedUnion("_tag"));
+export const Place = Schema.Union([Repo, Home, Environment, Flag]).pipe(
+  Schema.toTaggedUnion("_tag"),
+);
 
 export type Place = typeof Place.Type;
 
@@ -273,7 +290,9 @@ export const make = (code: string, options: { readonly explain: string }): Decla
   }
 
   if (!isSaid(options.explain)) {
-    throw new Error(`The long text (explain) of "${code}" is blank: write what the code means, in Markdown.`);
+    throw new Error(
+      `The long text (explain) of "${code}" is blank: write what the code means, in Markdown.`,
+    );
   }
 
   return { [TypeId]: TypeId, code, explain: options.explain };

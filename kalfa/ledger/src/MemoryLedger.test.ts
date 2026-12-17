@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
+
 import { LetsAll, letsAllLayer } from "./Admissions.test-support.ts";
 import { draw } from "./Draw.test-support.ts";
 import {
@@ -52,11 +53,20 @@ const wrappedMemory: LedgerTest.Subject<never> = {
   ledger: (settings) => LedgerMiddleware.wrap().pipe(Layer.provide(MemoryLedger.layer(settings))),
 };
 
-LedgerTest.suite("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
+LedgerTest.suite("memory under wrap()", wrappedMemory, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
-LedgerTest.transactions("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
+LedgerTest.transactions("memory under wrap()", wrappedMemory, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
-LedgerTest.spans("memory under wrap()", wrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
+LedgerTest.spans("memory under wrap()", wrappedMemory, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
 // M3 (2086). Plant: make wrapRemote's wait never answer, so W1 fails through this call; make its streams list nothing, so N1 fails. scenario: the wait and listing
 // laws on the memory ledger, given as the RemoteLedger alone under `wrapRemote()`, as job 1's stub gives it; the suites carry the generated laws.
@@ -64,17 +74,28 @@ const remoteWrappedMemory: LedgerTest.RemoteSubject<never> = {
   ledger: (settings) =>
     LedgerMiddleware.wrapRemote().pipe(
       Layer.provide(
-        Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(Layer.provide(MemoryLedger.layer(settings))),
+        Layer.effect(RemoteLedger, Effect.service(RemoteLedger)).pipe(
+          Layer.provide(MemoryLedger.layer(settings)),
+        ),
       ),
     ),
 };
 
-LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
+LedgerTest.waits("memory under wrapRemote()", remoteWrappedMemory, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
 // U1 to U6 under wrapRemote() (3224). Plant: leave `follow` out of the stamped RemoteLedger (every follow law dies: no follow).
-LedgerTest.follows("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 3, full: 50 }, timeout: 60_000 });
+LedgerTest.follows("memory under wrapRemote()", remoteWrappedMemory, {
+  runs: { fast: 3, full: 50 },
+  timeout: 60_000,
+});
 
-LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, { runs: { fast: 5, full: 100 }, timeout: 60_000 });
+LedgerTest.streams("memory under wrapRemote()", remoteWrappedMemory, {
+  runs: { fast: 5, full: 100 },
+  timeout: 60_000,
+});
 
 // M1 (amended for 2085). Plant: make the memory ledger ignore its list of admissions, so `admissions` fails through this call (R3).
 // scenario: one call of `admissions` and one of `admissionSpans` on the memory ledger; the suites carry the generated laws.
@@ -125,12 +146,20 @@ it.effect.prop(
       for (const bad of badLimits(texture)) {
         const exit = yield* built({ limits: { bytes: bad.value } });
 
-        expect(answerKind(exit), `${bad.id}: the build dies, with no typed error and no ledger`).toBe("defect");
-        expect(defectText(exit), `${bad.id}: the defect names limits.bytes`).toMatch(/limits\W+bytes/u);
+        expect(
+          answerKind(exit),
+          `${bad.id}: the build dies, with no typed error and no ledger`,
+        ).toBe("defect");
+        expect(defectText(exit), `${bad.id}: the defect names limits.bytes`).toMatch(
+          /limits\W+bytes/u,
+        );
       }
 
       // The same settings with a good limit build, so a refusal above is the limit's.
-      expect(answerKind(yield* built(settingsWithLimit(texture.whole))), "a good limit builds").toBe("ok");
+      expect(
+        answerKind(yield* built(settingsWithLimit(texture.whole))),
+        "a good limit builds",
+      ).toBe("ok");
     }),
   draw({ fast: 5, full: 100 }, 60_000),
 );
@@ -172,10 +201,14 @@ it.effect(
         // The clock moves forward between appends: each entry arrives at the time the clock then says.
         const arrivals: Array<number> = [];
 
-        for (const [at, now] of [1_700_000_000_123, 1_700_000_000_124, 1_800_000_000_000].entries()) {
+        for (const [at, now] of [
+          1_700_000_000_123, 1_700_000_000_124, 1_800_000_000_000,
+        ].entries()) {
           yield* TestClock.setTime(now);
           yield* send(ledger, "clock", `c${at}`, { type: "T", body: at });
-          arrivals.push(...(yield* take(ledger, "clock", asRevision(at))).map((entry) => entry.arrivedAt));
+          arrivals.push(
+            ...(yield* take(ledger, "clock", asRevision(at))).map((entry) => entry.arrivedAt),
+          );
         }
 
         expect(arrivals, "arrivedAt is the clock's reading").toEqual([

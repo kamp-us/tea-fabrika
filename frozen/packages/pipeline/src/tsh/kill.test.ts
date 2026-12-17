@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 // The job experiment 71 lost, as a person meets it: a build job whose input
@@ -82,7 +83,9 @@ describe("tsh killed mid build, attached again with its input closed", () => {
 
     // Every write once across the three lives: no copy made again, no second pull request.
     for (const n of [1, 2, 3]) {
-      expect([times(`copy ${n}`), times(`push ${n}`), times(`open ${n}`)], `ticket ${n}`).toEqual([1, 1, 1]);
+      expect([times(`copy ${n}`), times(`push ${n}`), times(`open ${n}`)], `ticket ${n}`).toEqual([
+        1, 1, 1,
+      ]);
     }
 
     // The builder cut off by a kill is started again once, on the conversation it had.
@@ -98,7 +101,9 @@ describe("tsh killed mid build, attached again with its input closed", () => {
     expect(a.out()).toContain("built #1001");
     expect(b.out()).toContain("built #1002");
     expect(c.out()).toContain("built #1003");
-    expect(c.out()).toContain("[1] build-scripted ended: its input ticket was closed, and it finished all it held");
+    expect(c.out()).toContain(
+      "[1] build-scripted ended: its input ticket was closed, and it finished all it held",
+    );
     // Gone from the table once it ended: nothing printed but the line that says which fabrika.toml was read, and the run's picks under it.
     const after = life(home, folder, "jobs");
     expect(await after.exited).toBe(0);

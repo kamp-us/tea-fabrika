@@ -96,14 +96,14 @@ runs / timeout / input class change").
 `runtime/StartChildTest.ts`, the `boundary_start` case (line 1286). Before:
 
 ```ts
-const rows = yield* all([target]);
+const rows = yield * all([target]);
 ```
 
 After:
 
 ```ts
 // Only this child's rows: `all` would re-read every earlier boundary child's ~2 MB first letter each step.
-const rows = yield* store.entries([target]);
+const rows = yield * store.entries([target]);
 ```
 
 Call (95%): `store.entries` directly, not `inContext(store.entries(...))`. `entries` needs no services
@@ -137,11 +137,11 @@ This is a speed change to a test, so the law is L6 itself, unchanged and green, 
 law file. The plants are run by hand in the build step to show the narrow read still turns L6 red; each one is
 reverted, never committed.
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| W1 | L6 passes at `FABRIKA_TEST_DEPTH` fast (20 runs) and full (200 runs), same seed 119120 | test | generated: `Tape` of 6 to 20 `boundary_start` cells, classes (a) to (d) | (a) to (d) below |
-| W2 | L6's `prop` arguments, `SEED`, `Tape`, `Cell`, both timeouts and every `expect` text in the case stay byte-equal | review of the diff (`git diff` shows one changed line and one added comment line in `StartChildTest.ts`) | none: a diff check | any edit outside line 1286 |
-| W3 | L6's fast-depth time drops | evidence, not a gate | the same 20 runs | none: wall time is noise, so it gates nothing; it goes in the pull request body |
+| Id  | Law                                                                                                              | Kind                                                                                                     | Inputs                                                                  | Plant that turns it red                                                         |
+| --- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| W1  | L6 passes at `FABRIKA_TEST_DEPTH` fast (20 runs) and full (200 runs), same seed 119120                           | test                                                                                                     | generated: `Tape` of 6 to 20 `boundary_start` cells, classes (a) to (d) | (a) to (d) below                                                                |
+| W2  | L6's `prop` arguments, `SEED`, `Tape`, `Cell`, both timeouts and every `expect` text in the case stay byte-equal | review of the diff (`git diff` shows one changed line and one added comment line in `StartChildTest.ts`) | none: a diff check                                                      | any edit outside line 1286                                                      |
+| W3  | L6's fast-depth time drops                                                                                       | evidence, not a gate                                                                                     | the same 20 runs                                                        | none: wall time is noise, so it gates nothing; it goes in the pull request body |
 
 Plants for W1, each in product code, each must make L6 fail with the named message:
 
@@ -175,9 +175,9 @@ support file and costs about the same as today's lifecycle reads.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/StartChildTest.ts` | line 1286: `all([target])` becomes `store.entries([target])`, plus a one-line comment | 0 |
+| File                                                     | Change                                                                                | Product lines expected |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------- | ---------------------- |
+| `next/packages/libfabrika/src/runtime/StartChildTest.ts` | line 1286: `all([target])` becomes `store.entries([target])`, plus a one-line comment | 0                      |
 
 Not touched: `next/packages/libfabrika/src/node/StartChildBoundary.integration.test.ts`,
 `next/packages/libfabrika/src/node/StartChild.test-support.ts`, `next/packages/libfabrika/src/node/dev/dev.ts`,

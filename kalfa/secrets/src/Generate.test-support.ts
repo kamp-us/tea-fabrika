@@ -3,6 +3,7 @@
 // fails, throws, counts or waits, and slots that log, fail or refuse. They live apart from `Sign.test-support.ts`, which is near its size.
 import { AdmissionRefused } from "@kalfa/ledger";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
+
 import * as Errors from "./Errors.ts";
 import { ITEM, memoryRoute, type Route, settings } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -50,7 +51,11 @@ export type Make = (
   object: string,
 ) => Effect.Effect<
   typeof PublicKeys.PublicKey.Type,
-  Errors.NameTaken | Errors.SecretMissing | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused,
+  | Errors.NameTaken
+  | Errors.SecretMissing
+  | Errors.StoreCannot
+  | Errors.SecretsUnavailable
+  | Errors.SecretsRefused,
   Secrets.Secrets
 >;
 
@@ -120,7 +125,9 @@ const loggedSlots = (
 
             if (fact._tag === "Generated" || fact._tag === "Rotated") {
               if (fault.record === "fail") {
-                return Effect.fail(new Errors.RecordFailed({ cause: Redacted.make(quoting("the recorder")) }));
+                return Effect.fail(
+                  new Errors.RecordFailed({ cause: Redacted.make(quoting("the recorder")) }),
+                );
               }
 
               if (fault.record === "refuse") {
@@ -140,7 +147,9 @@ const loggedSlots = (
               if (keepFails) {
                 keepFails = false;
 
-                return Effect.fail(new Errors.RecordFailed({ cause: Redacted.make(quoting("the keep")) }));
+                return Effect.fail(
+                  new Errors.RecordFailed({ cause: Redacted.make(quoting("the keep")) }),
+                );
               }
 
               const list = kept.get(name) ?? [];
@@ -198,12 +207,15 @@ export interface FillContext {
   readonly second: Generated;
 }
 
-const contents = <A>(use: (held: MemoryStore.Contents["Service"]) => Effect.Effect<A, never, Signer.Signer>) =>
-  MemoryStore.Contents.use(use);
+const contents = <A>(
+  use: (held: MemoryStore.Contents["Service"]) => Effect.Effect<A, never, Signer.Signer>,
+) => MemoryStore.Contents.use(use);
 
 /** A key the memory store makes at `ITEM` by its own port, as a person's earlier command would have. */
 const made = (context: FillContext, algorithm: Signature.Algorithm) =>
-  contents((held) => held.generate(ITEM, Name.SecretName.make(context.key.name), algorithm)).pipe(Effect.asVoid);
+  contents((held) => held.generate(ITEM, Name.SecretName.make(context.key.name), algorithm)).pipe(
+    Effect.asVoid,
+  );
 
 const putKey = (context: FillContext, algorithm: Signature.Algorithm, suffix: string) =>
   contents((held) => held.putKey(ITEM, context.stand.key(algorithm, `${context.seed}-${suffix}`)));
@@ -232,12 +244,22 @@ export const generateClasses: ReadonlyArray<Holding & { readonly free: boolean }
     free: false,
     fill: (context) => putKey(context, context.other, "g5"),
   },
-  { id: "g6 a made key, the same algorithm", free: false, fill: (context) => made(context, context.algorithm) },
-  { id: "g7 a made key, the other algorithm", free: false, fill: (context) => made(context, context.other) },
+  {
+    id: "g6 a made key, the same algorithm",
+    free: false,
+    fill: (context) => made(context, context.algorithm),
+  },
+  {
+    id: "g7 a made key, the other algorithm",
+    free: false,
+    fill: (context) => made(context, context.other),
+  },
 ];
 
 /** The classes (r): what the item holds at a rotate, and the reason a rotate is refused, or none for the one that rotates. */
-export const rotateClasses: ReadonlyArray<Holding & { readonly refused: Store.Missing["reason"] | undefined }> = [
+export const rotateClasses: ReadonlyArray<
+  Holding & { readonly refused: Store.Missing["reason"] | undefined }
+> = [
   { id: "r1 never put", refused: "absent", fill: () => Effect.void },
   {
     id: "r2 a made key taken out",
@@ -258,17 +280,20 @@ export const rotateClasses: ReadonlyArray<Holding & { readonly refused: Store.Mi
   {
     id: "r6 a made key of this algorithm",
     refused: undefined,
-    fill: (context) => generateAs(context.key, context.key.object).pipe(Effect.orDie, Effect.asVoid),
+    fill: (context) =>
+      generateAs(context.key, context.key.object).pipe(Effect.orDie, Effect.asVoid),
   },
   {
     id: "r7 a made key of the other algorithm, made under a second name routed to the same item",
     refused: "algorithm",
-    fill: (context) => generateAs(context.second, context.second.object).pipe(Effect.orDie, Effect.asVoid),
+    fill: (context) =>
+      generateAs(context.second, context.second.object).pipe(Effect.orDie, Effect.asVoid),
   },
   {
     id: "r8 a made key, then a key put by hand over it",
     refused: "kind",
-    fill: (context) => Effect.andThen(made(context, context.algorithm), putKey(context, context.algorithm, "r8")),
+    fill: (context) =>
+      Effect.andThen(made(context, context.algorithm), putKey(context, context.algorithm, "r8")),
   },
   {
     id: "r9 a made key, then a value put over it",
@@ -317,13 +342,17 @@ export const wrappedMemory = (
       generate: (item: string, name, algorithm) =>
         wrap("generate", generates.generate(item, name, algorithm)).pipe(
           Effect.flatMap((answer) =>
-            answer instanceof Store.Missing ? Effect.die("a generate answered Missing") : Effect.succeed(answer),
+            answer instanceof Store.Missing
+              ? Effect.die("a generate answered Missing")
+              : Effect.succeed(answer),
           ),
         ),
       rotate: (item: string, name, algorithm) =>
         wrap("rotate", generates.rotate(item, name, algorithm)).pipe(
           Effect.flatMap((answer) =>
-            answer instanceof Store.Taken ? Effect.die("a rotate answered Taken") : Effect.succeed(answer),
+            answer instanceof Store.Taken
+              ? Effect.die("a rotate answered Taken")
+              : Effect.succeed(answer),
           ),
         ),
     },
@@ -383,4 +412,6 @@ export const countingMemory = () => {
 };
 
 /** The memory store whose third port makes a span of its own, `memory.generates`, around its answer. */
-export const tracedMemory = wrappedMemory((_call, inner) => inner.pipe(Effect.withSpan("memory.generates")));
+export const tracedMemory = wrappedMemory((_call, inner) =>
+  inner.pipe(Effect.withSpan("memory.generates")),
+);

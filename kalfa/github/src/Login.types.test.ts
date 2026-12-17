@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { components } from "@octokit/openapi-types";
 import { Redacted, Schema } from "effect";
+
 import * as GitHub from "./GitHub.ts";
 
 const key = Redacted.make("k");
@@ -54,7 +55,15 @@ const appRoutes = () => {
     permissions: { workflows: "read" },
   });
 
-  expectTypeOf([nobody, capital, sent, withToken, narrowed, unknownPermission, readWorkflows]).toBeArray();
+  expectTypeOf([
+    nobody,
+    capital,
+    sent,
+    withToken,
+    narrowed,
+    unknownPermission,
+    readWorkflows,
+  ]).toBeArray();
 };
 
 // T30. Plant: leave `workflows` out of `Permissions`, and the first line fails; give it `"read"`, and it fails too.
@@ -62,9 +71,9 @@ const permissionTypes = () => {
   expectTypeOf<typeof GitHub.Login.Permissions.Type>().toEqualTypeOf<
     Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>
   >();
-  expectTypeOf<Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>>().toEqualTypeOf<
-    typeof GitHub.Login.Permissions.Type
-  >();
+  expectTypeOf<
+    Readonly<components["schemas"]["app-permissions"] & { variables?: "read" | "write" }>
+  >().toEqualTypeOf<typeof GitHub.Login.Permissions.Type>();
 };
 
 it("T29 type: a route may say auth: app and no other text, an app route takes no per-call token, and an installation takes only GitHub's permissions at GitHub's levels", () => {

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type Name, outcomesOf } from "../outcome.ts";
 
 // What a whole lane hands back, in the shape every stage uses (`../outcome.ts`). The step that
@@ -78,9 +79,12 @@ export type StopOutcome = Stuck | Extract<LaneOutcome, { readonly kind: "ask" }>
 
 /** Whether nobody goes on from `outcome`. Pure. */
 export const isEnd = (outcome: LaneOutcome): outcome is EndOutcome =>
-  outcome.kind === "done" || outcome.kind === "skip" || (outcome.kind === "stuck" && FINAL.has(outcome.why));
+  outcome.kind === "done" ||
+  outcome.kind === "skip" ||
+  (outcome.kind === "stuck" && FINAL.has(outcome.why));
 
-const isStop = (outcome: LaneOutcome): outcome is StopOutcome => outcome.kind === "stuck" || outcome.kind === "ask";
+const isStop = (outcome: LaneOutcome): outcome is StopOutcome =>
+  outcome.kind === "stuck" || outcome.kind === "ask";
 
 export const EndOutcome = LaneOutcome.pipe(Schema.refine(isEnd));
 export const StopOutcome = LaneOutcome.pipe(Schema.refine(isStop));

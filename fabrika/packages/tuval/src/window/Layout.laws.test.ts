@@ -22,10 +22,10 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
 import { Layout as Desk, tileName } from "./Layout.tsx";
 
 const SEED = 119120;
@@ -52,7 +52,20 @@ type Node = {
   readonly children: Array<Node | string>;
 };
 
-const VOID = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const VOID = new Set([
+  "area",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "source",
+  "track",
+  "wbr",
+]);
 
 const TAG = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>/g;
 
@@ -144,13 +157,16 @@ const nameIn = (root: Node, node: Node): string | null => {
 };
 
 /** A landmark main: a `main` element or `role="main"`. */
-const isMain = (n: Node) => n.attrs["role"] === "main" || (n.tag === "main" && n.attrs["role"] === undefined);
+const isMain = (n: Node) =>
+  n.attrs["role"] === "main" || (n.tag === "main" && n.attrs["role"] === undefined);
 
 /** A region: `role="region"`, or a `section` with an accessible name (HTML-AAM). */
 const isRegion = (root: Node, n: Node) =>
-  n.attrs["role"] === "region" || (n.tag === "section" && n.attrs["role"] === undefined && nameIn(root, n) !== null);
+  n.attrs["role"] === "region" ||
+  (n.tag === "section" && n.attrs["role"] === undefined && nameIn(root, n) !== null);
 
-const current = (n: Node) => n.attrs["aria-current"] !== undefined && n.attrs["aria-current"] !== "false";
+const current = (n: Node) =>
+  n.attrs["aria-current"] !== undefined && n.attrs["aria-current"] !== "false";
 
 // --- The walk ---------------------------------------------------------------------------------------
 
@@ -161,7 +177,10 @@ const PROGRAMS = ["fabrika/checklist", "fabrika/counter", "acme/notes", "fabrika
 
 /** A program's name after its owner: `fabrika/checklist` is shown as `checklist`. */
 const shortName = (program: string) =>
-  Option.match(Str.indexOf("/")(program), { onNone: () => program, onSome: (at) => Str.slice(at + 1)(program) });
+  Option.match(Str.indexOf("/")(program), {
+    onNone: () => program,
+    onSome: (at) => Str.slice(at + 1)(program),
+  });
 
 const draw = (d: Desk) =>
   renderToStaticMarkup(
@@ -212,7 +231,10 @@ const check = (d: Desk, seen: { regions: number; nested: number }) => {
 
   seen.regions = Math.max(seen.regions, regions.length);
   seen.nested +=
-    !Predicate.isString(d.w.layout) && Arr.some(d.w.layout.parts, (p) => !Predicate.isString(p.inner)) ? 1 : 0;
+    !Predicate.isString(d.w.layout) &&
+    Arr.some(d.w.layout.parts, (p) => !Predicate.isString(p.inner))
+      ? 1
+      : 0;
 };
 
 class Split implements fc.Command<Desk, Desk> {
@@ -297,7 +319,11 @@ describe("L20: one main, one region per open tile named by tileName, aria-curren
         fc.commands(
           [
             fc
-              .tuple(fc.nat(), fc.constantFrom("row" as const, "column" as const), fc.constantFrom(...PROGRAMS))
+              .tuple(
+                fc.nat(),
+                fc.constantFrom("row" as const, "column" as const),
+                fc.constantFrom(...PROGRAMS),
+              )
               .map(([at, dir, program]) => new Split(at, dir, program, seen)),
             fc.nat().map((at) => new Close(at, seen)),
           ],
@@ -362,7 +388,10 @@ describe("L20: one main, one region per open tile named by tileName, aria-curren
 const SMALLEST = { width: 220, height: 120 } as const;
 
 /** A set of strips for the walk: every tile but the focused one drawn under 220x120 at its full share. */
-const stripsAt = (w: Workspace, size: { readonly width: number; readonly height: number }): ReadonlySet<TileId> => {
+const stripsAt = (
+  w: Workspace,
+  size: { readonly width: number; readonly height: number },
+): ReadonlySet<TileId> => {
   const drawn = Layout.rects(w.layout, size, { gap: Layout.GAP });
 
   return new Set(
@@ -375,7 +404,8 @@ const stripsAt = (w: Workspace, size: { readonly width: number; readonly height:
 };
 
 /** A button: a `button` element, or `role="button"`. */
-const isButton = (n: Node) => n.attrs["role"] === "button" || (n.tag === "button" && n.attrs["role"] === undefined);
+const isButton = (n: Node) =>
+  n.attrs["role"] === "button" || (n.tag === "button" && n.attrs["role"] === undefined);
 
 /** Every element on the way from `root` down to `node`, `node` last; empty when it is not there. */
 const pathTo = (root: Node, node: Node): ReadonlyArray<Node> => {
@@ -394,15 +424,27 @@ const pathTo = (root: Node, node: Node): ReadonlyArray<Node> => {
   return [];
 };
 
-const INTERACTIVE = new Set(["a", "button", "input", "select", "textarea", "details", "iframe", "label"]);
+const INTERACTIVE = new Set([
+  "a",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "details",
+  "iframe",
+  "label",
+]);
 
 const Folded = fc.record({
   width: fc.integer({ min: 320, max: 2_560 }),
   height: fc.integer({ min: 240, max: 1_600 }),
-  cuts: fc.array(fc.record({ at: fc.nat(), down: fc.boolean(), close: fc.boolean(), program: fc.nat() }), {
-    minLength: 0,
-    maxLength: 12,
-  }),
+  cuts: fc.array(
+    fc.record({ at: fc.nat(), down: fc.boolean(), close: fc.boolean(), program: fc.nat() }),
+    {
+      minLength: 0,
+      maxLength: 12,
+    },
+  ),
   focus: fc.nat(),
 });
 
@@ -490,7 +532,10 @@ describe("Desk S4 L31: a strip in the markup is a real button named by its progr
           ),
           "L31: aria-current is on the focused tile's region only",
         ).toEqual([tileName(byId.get(w.focus)!)]);
-        const buttons = Arr.filter(all(root), (n) => isButton(n) && Str.startsWith("open ")(nameIn(root, n) ?? ""));
+        const buttons = Arr.filter(
+          all(root),
+          (n) => isButton(n) && Str.startsWith("open ")(nameIn(root, n) ?? ""),
+        );
         expect(
           Arr.map(buttons, (b) => nameIn(root, b)),
           `L31: at ${width}x${height} each strip is one button named open <program>, t<n>, in reading order`,
@@ -515,12 +560,16 @@ describe("Desk S4 L31: a strip in the markup is a real button named by its progr
             Arr.some(way, (n) => isRegion(root, n)),
             `L31: ${name} sits in no region`,
           ).toBe(false);
-          expect(text(b), `L31: ${name} holds no tile body`).not.toContain(`body of ${byId.get(folded[i]!)!.shows}`);
+          expect(text(b), `L31: ${name} holds no tile body`).not.toContain(
+            `body of ${byId.get(folded[i]!)!.shows}`,
+          );
           expect(
             Function.pipe(
               all(b).slice(1),
               Arr.filter(
-                (n) => INTERACTIVE.has(n.tag) || (n.attrs["tabindex"] !== undefined && n.attrs["tabindex"] !== "-1"),
+                (n) =>
+                  INTERACTIVE.has(n.tag) ||
+                  (n.attrs["tabindex"] !== undefined && n.attrs["tabindex"] !== "-1"),
               ),
               Arr.map((n) => n.tag),
             ),
@@ -529,9 +578,10 @@ describe("Desk S4 L31: a strip in the markup is a real button named by its progr
         }
 
         for (const t of folded) {
-          expect(text(root), `L31: the folded tile ${tileName(byId.get(t)!)} draws no body`).not.toContain(
-            `body of ${byId.get(t)!.shows}`,
-          );
+          expect(
+            text(root),
+            `L31: the folded tile ${tileName(byId.get(t)!)} draws no body`,
+          ).not.toContain(`body of ${byId.get(t)!.shows}`);
         }
 
         for (const [i, t] of open.entries()) {
@@ -552,7 +602,9 @@ describe("Desk S4 L31: a strip in the markup is a real button named by its progr
       { seed: SEED, numRuns: 300 },
     );
     expect(seen.strips, "L31: the walks draw strips").toBeGreaterThan(0);
-    expect(seen.open, "L31: the walks draw strips beside more than one open tile").toBeGreaterThan(0);
+    expect(seen.open, "L31: the walks draw strips beside more than one open tile").toBeGreaterThan(
+      0,
+    );
     expect(seen.nested, "L31: the walks draw strips inside nested containers").toBeGreaterThan(0);
   });
 });

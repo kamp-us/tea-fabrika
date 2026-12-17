@@ -6,10 +6,20 @@
 // never on a laptop step. Every resource is acquired in the scope of `p14.test-support.ts`'s `suite`.
 import { ClientKeyError } from "@kampus/libfabrika/transport/ClientKey";
 import { KeyLine } from "@kampus/libfabrika/transport/Sshsig";
-import { String as Str, pipe, Array as Arr, Record as Rec, Effect, Formatter, Option, Order, Schema } from "effect";
-
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Record as Rec,
+  Effect,
+  Formatter,
+  Option,
+  Order,
+  Schema,
+} from "effect";
 import type { BrowserContext } from "playwright";
 import { describe, expect, it } from "vitest";
+
 import {
   type Backend,
   followRestart,
@@ -19,7 +29,17 @@ import {
   served,
   SuiteError,
 } from "./client-protocol.test-support.ts";
-import { browser, type Dev, devServer, home, profile, suite, tab, tile, waiting } from "./p14.test-support.ts";
+import {
+  browser,
+  type Dev,
+  devServer,
+  home,
+  profile,
+  suite,
+  tab,
+  tile,
+  waiting,
+} from "./p14.test-support.ts";
 
 /** Each run's own limit in ms: a dev.ts start (up to 180 s), a grant, a 12 s ping wait and a round trip. */
 const LIMIT = 300_000;
@@ -51,7 +71,9 @@ const browserBackend = (context: BrowserContext, dev: Dev) =>
       state: t.state,
       body: t.body,
       // The tab's socket path is `/client/<fingerprint>/<tab>`: its last part is the tab id.
-      tab: Effect.sync(() => Str.split(new URL(seen.sockets[0] ?? "ws://x/").pathname, "/").at(-1) ?? ""),
+      tab: Effect.sync(
+        () => Str.split(new URL(seen.sockets[0] ?? "ws://x/").pathname, "/").at(-1) ?? "",
+      ),
       pid: Effect.succeed(null),
       close: Effect.tryPromise({
         try: () => page.close(),
@@ -72,10 +94,16 @@ const headlessKey = Effect.gen(function* () {
   });
 
   const raw = new Uint8Array(
-    yield* Effect.tryPromise({ try: () => crypto.subtle.exportKey("raw", pair.publicKey), catch: failed }),
+    yield* Effect.tryPromise({
+      try: () => crypto.subtle.exportKey("raw", pair.publicKey),
+      catch: failed,
+    }),
   );
 
-  const field = (bytes: Uint8Array) => [...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(), ...bytes];
+  const field = (bytes: Uint8Array) => [
+    ...new Uint8Array(new Uint32Array([bytes.length]).buffer).reverse(),
+    ...bytes,
+  ];
   const blob = new Uint8Array([...field(new TextEncoder().encode("ssh-ed25519")), ...field(raw)]);
 
   // The door hashes the 32 raw key bytes, as the browser key and the P14 client do; the line keeps the blob.
@@ -124,7 +152,10 @@ describe("P18 L9: one client, two backends, one real round trip", () => {
             const backend = yield* make(dev);
             const trip = yield* roundTrip(h, dev, backend);
             expect(trip.first, `${name} dials once before its grant`).toBe(1);
-            expect(trip.kept, `${name} stays online on its one dial: its text pings are answered`).toBe(true);
+            expect(
+              trip.kept,
+              `${name} stays online on its one dial: its text pings are answered`,
+            ).toBe(true);
             expect(trip.sent, `${name}'s add reached the ledger once`).toBe(1);
           }),
           context,
@@ -161,7 +192,10 @@ describe("P18 E1: a tile monitors its process and follows the restart, on both b
                 /^\S+$/.test(walk.endedBody.words),
                 `${name}'s ended tile shows one word where its view was, not ${Formatter.format(walk.endedBody.words)}`,
               ).toBe(true);
-              expect(walk.endedBody.ink, `${name}'s ended tile's word is in the tile's text token`).toBe(true);
+              expect(
+                walk.endedBody.ink,
+                `${name}'s ended tile's word is in the tile's text token`,
+              ).toBe(true);
             }
 
             expect(walk.second, `${name}: the successor is a new pid`).not.toBe(walk.first);
@@ -170,7 +204,10 @@ describe("P18 E1: a tile monitors its process and follows the restart, on both b
               expect(walk.shownPid, `${name}'s tile shows the successor`).toBe(walk.second);
             }
 
-            expect(walk.restartedAt, `${name}: the successor's restart is in the name's stream`).not.toBeNull();
+            expect(
+              walk.restartedAt,
+              `${name}: the successor's restart is in the name's stream`,
+            ).not.toBeNull();
             expect(walk.sent, `${name}'s add reached the ledger once`).toHaveLength(1);
             expect(walk.sent[0], `${name}'s add came after the successor started`).toBeGreaterThan(
               walk.restartedAt ?? Number.POSITIVE_INFINITY,
@@ -182,7 +219,9 @@ describe("P18 E1: a tile monitors its process and follows the restart, on both b
               ),
               `${name}: processes holds one watch per pid, each for the tab`,
             ).toEqual(Arr.sort([walk.first, walk.second], Order.String));
-            const last = Option.getOrUndefined(Arr.findFirst(walk.watched, (w) => w.process === walk.second));
+            const last = Option.getOrUndefined(
+              Arr.findFirst(walk.watched, (w) => w.process === walk.second),
+            );
             expect(
               walk.unwatched,
               `${name}: the close ends the successor's watch, and only the client's leaving ends it`,

@@ -10,10 +10,18 @@ packages (`kalfa/`), today's tooling, not today's frozen app and not `next/`. ef
 ```ts
 // The whole idea, a sketch. F9's six moves, run today on `Write.Write`, on `writerOf`'s own writers and on the memory host's,
 // also run on the writers `/github` gives, over `layer` and over `granted`, each over `@kalfa/github/test`'s fake.
-for (const host of HOSTS) // layer, granted
-  for (const move of MOVES) // (r1) Reflect.set ... (r6) Object.assign
-    yield* tampered(`(o6) ${host.label} commit writer`, writer, forgedCommits, move,
-      /* after: the next write still makes the commit on the fake: postCommit, then patch or postRef */);
+for (const host of HOSTS)
+  // layer, granted
+  for (const move of MOVES)
+    // (r1) Reflect.set ... (r6) Object.assign
+    yield *
+      tampered(
+        `(o6) ${host.label} commit writer`,
+        writer,
+        forgedCommits,
+        move,
+        /* after: the next write still makes the commit on the fake: postCommit, then patch or postRef */
+      );
 // Plant `{ ...writerOf("commit", ...) }` in `hosting`: Reflect.set answers true, so "every step is refused" is red.
 ```
 
@@ -105,43 +113,68 @@ export const tampered: <E, R>(label: string, target: object, forged: Readonly<Re
 ```ts
 // src/github/Frozen.test.ts, a sketch of F10.
 for (const host of HOSTS) {
-  it.effect.prop(`F10 over ${host.label}: ...`, { commits: commitScene, comments: commentScene }, ({ commits, comments }) =>
-    Effect.gen(function* () {
-      const commitWorlds = commitWorld(commits);
-      const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds)).toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds)).toBe(COMMENT_REACHED);
-      const commitHost = (yield* host.on(commitWorlds.repository)).layer;
-      const commentHost = (yield* host.on(commentWorlds.here)).layer;
+  it.effect.prop(
+    `F10 over ${host.label}: ...`,
+    { commits: commitScene, comments: commentScene },
+    ({ commits, comments }) =>
+      Effect.gen(function* () {
+        const commitWorlds = commitWorld(commits);
+        const commentWorlds = commentWorld(comments);
+        expect(reachedCommits(commitWorlds)).toBe(COMMIT_REACHED);
+        expect(reachedComments(commentWorlds)).toBe(COMMENT_REACHED);
+        const commitHost = (yield* host.on(commitWorlds.repository)).layer;
+        const commentHost = (yield* host.on(commentWorlds.here)).layer;
 
-      for (const [i, move] of MOVES.entries()) {
-        const each = commitWorlds.commits[i % commitWorlds.commits.length];
-        // (o6) the host's commit writer, over a fake Git Data API that holds the seed, fresh for this move.
-        yield* Effect.gen(function* () {
-          const writer = yield* CodeHost.CommitWriter;
-          yield* tampered(`(o6) ${host.label} commit writer, ${each.label}`, writer, forgedCommits, move,
-            Effect.gen(function* () {
-              const made = yield* Effect.exit(writer.write(Write.Write.commit(each.ask)));
-              const steps = (yield* held).sent.map(stepOf);
-              expect(Exit.isSuccess(made)).toBe(true);
-              expect(steps.filter((s) => s === "postCommit" || s === "patch" || s === "postRef"))
-                .toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
-            }));
-        }).pipe(Effect.provide(commitHost.pipe(Layer.provideMerge(gitData(seededData(commitWorlds.seed))))));
+        for (const [i, move] of MOVES.entries()) {
+          const each = commitWorlds.commits[i % commitWorlds.commits.length];
+          // (o6) the host's commit writer, over a fake Git Data API that holds the seed, fresh for this move.
+          yield* Effect.gen(function* () {
+            const writer = yield* CodeHost.CommitWriter;
+            yield* tampered(
+              `(o6) ${host.label} commit writer, ${each.label}`,
+              writer,
+              forgedCommits,
+              move,
+              Effect.gen(function* () {
+                const made = yield* Effect.exit(writer.write(Write.Write.commit(each.ask)));
+                const steps = (yield* held).sent.map(stepOf);
+                expect(Exit.isSuccess(made)).toBe(true);
+                expect(
+                  steps.filter((s) => s === "postCommit" || s === "patch" || s === "postRef"),
+                ).toEqual(["postCommit", each.ask.on._tag === "OnBranch" ? "patch" : "postRef"]);
+              }),
+            );
+          }).pipe(
+            Effect.provide(
+              commitHost.pipe(Layer.provideMerge(gitData(seededData(commitWorlds.seed)))),
+            ),
+          );
 
-        const target = commentWorlds.held[i % commentWorlds.held.length];
-        // (o7) the host's comment writer, over a fake that answers every target, fresh for this move.
-        yield* Effect.gen(function* () {
-          const writer = yield* Effect.provide(CodeHost.CommentWriter.use(Effect.succeed), commentHost);
-          yield* tampered(`(o7) ${host.label} comment writer, ${target.label}`, writer, forgedComments, move,
-            Effect.gen(function* () {
-              const made = yield* writer.write(Write.Write.comment(target.on, commentWorlds.line));
-              expect(yield* posts).toBe(1);
-              expect(made.link).toContain(`/issues/${target.on.id.number}#`);
-            }));
-        }).pipe(Effect.provide(recorded(anyTarget(1))));
-      }
-    }), RUNS);
+          const target = commentWorlds.held[i % commentWorlds.held.length];
+          // (o7) the host's comment writer, over a fake that answers every target, fresh for this move.
+          yield* Effect.gen(function* () {
+            const writer = yield* Effect.provide(
+              CodeHost.CommentWriter.use(Effect.succeed),
+              commentHost,
+            );
+            yield* tampered(
+              `(o7) ${host.label} comment writer, ${target.label}`,
+              writer,
+              forgedComments,
+              move,
+              Effect.gen(function* () {
+                const made = yield* writer.write(
+                  Write.Write.comment(target.on, commentWorlds.line),
+                );
+                expect(yield* posts).toBe(1);
+                expect(made.link).toContain(`/issues/${target.on.id.number}#`);
+              }),
+            );
+          }).pipe(Effect.provide(recorded(anyTarget(1))));
+        }
+      }),
+    RUNS,
+  );
 }
 ```
 
@@ -189,10 +222,10 @@ targets are every case, and drawing them would only drop some.
 
 ## Laws
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
+| Law                                                                                                                                                                                                                                                           | Kind                                  | File                        | Inputs                                                                                                                                                                               | What it holds                                                                                                                                  | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | F10. Over `layer` and over `granted`, the commit writer and the comment writer are frozen: each move a program could make on one is refused and leaves every key, its value and its prototype as they were, and the write after it still reaches GitHub, once | test, `it.effect.prop`, once per host | `src/github/Frozen.test.ts` | generated asks and targets from `commitScene` and `commentScene` (100 runs, `SEED`), crossed with `(h1)`, `(h2)`, every move `(r1)` to `(r6)`, and `(o6)`, `(o7)`; `(a6)` after each | each step of the move is refused; the writer is frozen; its own keys, values, writability, configurability and prototype are as before; `(a6)` | (Q1) at `CodeHostGitHub.ts:251` hand out `{ ...writerOf("commit", ...) }`: `(o6)` red on `(h1)` and `(h2)`, every move; (Q2) the same at `:255`: `(o7)` red on both hosts; (Q3) hand out the spread copy only when `grant` is some: `(h2)` red, `(h1)` green, which is why both hosts run; (Q4) `Object.seal` in place of `Object.freeze` in `writerOf`: `(o6)`, `(o7)` red on every move (the frozen check), and the refused check red on `(r1)`, `(r6)` (F9's (o2) to (o5) red too); (Q5) at `:251` hand out an unfrozen wrapper `{ write: (w) => inner.write(w) }`: red as Q1; (Q6) for `(a6)`: at `:251` hand out `Object.freeze({ write: () => Effect.succeed(parent) })`, a frozen stub that answers and sends nothing: every freeze check green, `(a6)` red (no `postCommit`); the same at `:255` with a stub `Comment`: `(a6)` red (no post) |
-| F9 (unchanged claims) | test, existing | `src/Write.test.ts` | as today | as today; it now imports `MOVES` and `tampered` from `Write.test-support.ts` | as today: (P1) to (P6) of the 2793 plan. The move is checked by F9 staying green on main and red on P2 |
+| F9 (unchanged claims)                                                                                                                                                                                                                                         | test, existing                        | `src/Write.test.ts`         | as today                                                                                                                                                                             | as today; it now imports `MOVES` and `tampered` from `Write.test-support.ts`                                                                   | as today: (P1) to (P6) of the 2793 plan. The move is checked by F9 staying green on main and red on P2                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 F10 is green on main today: `writerOf` freezes, and `hosting` hands its result out as is. That is expected; the ticket asks for
 the law that would catch the regression, and the builder proves it red by planting Q1 and Q2 by hand once (not committed), and
@@ -203,13 +236,13 @@ No type law (call 4) and no lint rule (call 5).
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/Write.test-support.ts` | gains `Answered`, `Move`, `MOVES`, `Held`, `heldOf`, `restore`, `tampered`, exported; header line names the moves; `restore`'s doc names "the target", not `Write.Write`; imports `expect` from `@effect/vitest` | 0 (test support, about 135) |
-| `kalfa/codehost/src/Write.test.ts` | loses those pieces and imports them; header: F10, the GitHub half of F9, is in `github/Frozen.test.ts` | 0 (test, about 130 out, 5 in) |
-| `kalfa/codehost/src/github/Frozen.test.ts` | new: F10, header comment with the plants | 0 (test, about 90) |
-| `kalfa/codehost/src/github/Apps.test-support.ts` | none expected; `HOSTS` is used as is | 0 |
-| `kalfa/codehost/README.md`, `GLOSSARY.md` | none: `:146` already states the claim, and there is no new word | 0 |
+| File                                             | What changes                                                                                                                                                                                                     | Product lines expected        |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| `kalfa/codehost/src/Write.test-support.ts`       | gains `Answered`, `Move`, `MOVES`, `Held`, `heldOf`, `restore`, `tampered`, exported; header line names the moves; `restore`'s doc names "the target", not `Write.Write`; imports `expect` from `@effect/vitest` | 0 (test support, about 135)   |
+| `kalfa/codehost/src/Write.test.ts`               | loses those pieces and imports them; header: F10, the GitHub half of F9, is in `github/Frozen.test.ts`                                                                                                           | 0 (test, about 130 out, 5 in) |
+| `kalfa/codehost/src/github/Frozen.test.ts`       | new: F10, header comment with the plants                                                                                                                                                                         | 0 (test, about 90)            |
+| `kalfa/codehost/src/github/Apps.test-support.ts` | none expected; `HOSTS` is used as is                                                                                                                                                                             | 0                             |
+| `kalfa/codehost/README.md`, `GLOSSARY.md`        | none: `:146` already states the claim, and there is no new word                                                                                                                                                  | 0                             |
 
 No file in `src/github/` product code changes, so no other lane's product code is touched. `CodeHostGitHub.test.ts` is not
 touched.

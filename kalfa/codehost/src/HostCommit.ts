@@ -19,9 +19,16 @@
 import type { NoChange } from "@kalfa/git/CommitEdit";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
-import type { NoSuchCommit, NotAFile, PathInTheWay, RefInTheWay, RefMoved } from "@kalfa/git/Repository";
+import type {
+  NoSuchCommit,
+  NotAFile,
+  PathInTheWay,
+  RefInTheWay,
+  RefMoved,
+} from "@kalfa/git/Repository";
 import { Path } from "@kalfa/git/Tree";
 import { Schema } from "effect";
+
 import { RepositoryPath } from "./RepositoryPath.ts";
 
 /**
@@ -29,20 +36,26 @@ import { RepositoryPath } from "./RepositoryPath.ts";
  *
  * @category models
  */
-export class OnBranch extends Schema.TaggedClass<OnBranch, { readonly brand: unique symbol }>()("OnBranch", {
-  branch: Ref.BranchName,
-  parent: CommitId,
-}) {}
+export class OnBranch extends Schema.TaggedClass<OnBranch, { readonly brand: unique symbol }>()(
+  "OnBranch",
+  {
+    branch: Ref.BranchName,
+    parent: CommitId,
+  },
+) {}
 
 /**
  * The branch does not exist yet, and is made at the new commit, whose parent is `parent`.
  *
  * @category models
  */
-export class NewBranch extends Schema.TaggedClass<NewBranch, { readonly brand: unique symbol }>()("NewBranch", {
-  branch: Ref.BranchName,
-  parent: CommitId,
-}) {}
+export class NewBranch extends Schema.TaggedClass<NewBranch, { readonly brand: unique symbol }>()(
+  "NewBranch",
+  {
+    branch: Ref.BranchName,
+    parent: CommitId,
+  },
+) {}
 
 /**
  * Schema for the branch of an ask: one it is on, or one it makes.
@@ -56,7 +69,10 @@ export const Branch = Schema.Union([OnBranch, NewBranch]);
  *
  * @category models
  */
-export const Changes = Schema.ReadonlyMap(Path, Schema.Union([Schema.Uint8Array, Schema.Literal("absent")]));
+export const Changes = Schema.ReadonlyMap(
+  Path,
+  Schema.Union([Schema.Uint8Array, Schema.Literal("absent")]),
+);
 
 /**
  * Schema for a commit message: not empty, and no NUL, which git's commit format cannot hold. It is kept byte for byte and never trimmed.

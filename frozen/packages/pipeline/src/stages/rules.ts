@@ -46,11 +46,16 @@ export const rulesAt = (base: string) => ({
 });
 
 /** One file's text from a GraphQL answer: `null` or no text when it is not there. */
-export const RuleBlob = Schema.NullOr(Schema.Struct({ text: Schema.optional(Schema.NullOr(Schema.String)) }));
+export const RuleBlob = Schema.NullOr(
+  Schema.Struct({ text: Schema.optional(Schema.NullOr(Schema.String)) }),
+);
 type RuleBlob = typeof RuleBlob.Type;
 
 /** The files that are there and say something, in order, each cut at {@link MOST_RULE_CHARS}. */
-export function repoRulesOf(found: { readonly claudeMd: RuleBlob; readonly agentsMd: RuleBlob }): readonly RepoRule[] {
+export function repoRulesOf(found: {
+  readonly claudeMd: RuleBlob;
+  readonly agentsMd: RuleBlob;
+}): readonly RepoRule[] {
   const texts: readonly [RuleFile, string | null | undefined][] = [
     ["CLAUDE.md", found.claudeMd?.text],
     ["AGENTS.md", found.agentsMd?.text],

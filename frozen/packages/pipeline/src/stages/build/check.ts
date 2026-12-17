@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+
 import { refusal } from "@kampus/fabrika-old/agents/sandbox";
 
 // The builder's own check on one tool call, as a plain function. Kept apart
@@ -80,8 +81,12 @@ export function builderRefusal(
     ].flatMap((p) => (p === null ? [] : [resolve(tree, p)]));
     // A link is followed: the builder's commands can make one in the copy that points out of it.
     const homes = [tree, realOf(tree), ...temp];
-    const outside = asked.flatMap((p) => [p, realOf(p)]).find((p) => !homes.some((home) => inside(home, p)));
-    return outside === undefined ? null : `${outside} is outside your working copy. Read only inside ${tree}.`;
+    const outside = asked
+      .flatMap((p) => [p, realOf(p)])
+      .find((p) => !homes.some((home) => inside(home, p)));
+    return outside === undefined
+      ? null
+      : `${outside} is outside your working copy. Read only inside ${tree}.`;
   }
 
   if (tool !== "Bash") {
@@ -112,7 +117,8 @@ export function builderRefusal(
 export const builderCheck =
   (tree: string, temp: readonly string[]) =>
   (tool: string, input: Readonly<Record<string, unknown>>): string | null =>
-    refusal({ tree, alsoWritable: [...temp] }, tool, input) ?? builderRefusal(tree, temp, tool, input);
+    refusal({ tree, alsoWritable: [...temp] }, tool, input) ??
+    builderRefusal(tree, temp, tool, input);
 
 /** One line of the check hook's log (./check-hook.ts): the tool, and why it was refused, `null` for an allow. Never the call's input. */
 export interface Checked {

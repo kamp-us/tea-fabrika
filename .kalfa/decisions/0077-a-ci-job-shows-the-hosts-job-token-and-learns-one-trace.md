@@ -6,12 +6,12 @@ A sketch, not type-checked:
 
 ```ts
 // @kalfa/ci/github
-JobToken.check(token)
-  // Effect<{ repo, ref, commit }, JobTokenRefused, JobTokenKeys>
+JobToken.check(token);
+// Effect<{ repo, ref, commit }, JobTokenRefused, JobTokenKeys>
 
 // the one thing a job may ask
-Ci.traceFor({ ref, commit })
-  // Effect<TraceParent, NoSuchBuild, Ledger>
+Ci.traceFor({ ref, commit });
+// Effect<TraceParent, NoSuchBuild, Ledger>
 ```
 
 ## Considered Options

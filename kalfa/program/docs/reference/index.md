@@ -10,23 +10,23 @@ learn the package, start with the [tutorial](../tutorials/first-program.md); for
 import { Journal, Process, Program, State, Supervisor, Tool } from "@kalfa/program";
 ```
 
-| Page | Covers |
-| --- | --- |
-| [`Program`](./Program.md) | `make`, `inputs`, `outputs`, `init`, `supervise`, the run call, `Step`, `DeliveryId`, `Metadata`, `deliver`, `Listed` and the program types. |
-| [`State`](./State.md) | `make`, reads and writes, the JSON form, and two states of one name. |
-| [`Journal`](./Journal.md) | The journal service, `Journal.layerMemory`, `Journal.TakenOver`, what is saved and when, and recovery. |
-| [`Tool`](./Tool.md) | `make`, uses, `Key`, kept answers, and the tools the core declares. |
-| [`Process`](./Process.md) | Starting, ending, finding and sending to processes; exit reasons, links, monitors and timers. |
-| [`Supervisor`](./Supervisor.md) | The Supervisor service, its records, and what a restart does. |
+| Page                            | Covers                                                                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`Program`](./Program.md)       | `make`, `inputs`, `outputs`, `init`, `supervise`, the run call, `Step`, `DeliveryId`, `Metadata`, `deliver`, `Listed` and the program types. |
+| [`State`](./State.md)           | `make`, reads and writes, the JSON form, and two states of one name.                                                                         |
+| [`Journal`](./Journal.md)       | The journal service, `Journal.layerMemory`, `Journal.TakenOver`, what is saved and when, and recovery.                                       |
+| [`Tool`](./Tool.md)             | `make`, uses, `Key`, kept answers, and the tools the core declares.                                                                          |
+| [`Process`](./Process.md)       | Starting, ending, finding and sending to processes; exit reasons, links, monitors and timers.                                                |
+| [`Supervisor`](./Supervisor.md) | The Supervisor service, its records, and what a restart does.                                                                                |
 
 ## The other entry points
 
-| Import | Page | Holds |
-| --- | --- | --- |
-| `@kalfa/program/ledger` | [The ledger entry point](./ledger.md) | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger, and [Takeover](./ledger.md#takeover). |
-| `@kalfa/program/memory` | [The memory entry point](./memory.md) | `SupervisorMemory`: the Supervisor's records in memory. |
-| `@kalfa/program/view` | [The view entry point](./view.md) | A view, a page's loop, the output entries and the inbox admission. |
-| `@kalfa/program/cloudflare` | [The Cloudflare entry point](./cloudflare.md) | `RunnerObject`, `start`, `Settings` and `defaults`: the runner, a Durable Object that hosts processes and sleeps between wakes. |
+| Import                      | Page                                          | Holds                                                                                                                                                                           |
+| --------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@kalfa/program/ledger`     | [The ledger entry point](./ledger.md)         | `InboxLedger`, `JournalLedger`, `ProcessLedger`, `SupervisorLedger`: the inbox, the journal, the processes and the records on the Ledger, and [Takeover](./ledger.md#takeover). |
+| `@kalfa/program/memory`     | [The memory entry point](./memory.md)         | `SupervisorMemory`: the Supervisor's records in memory.                                                                                                                         |
+| `@kalfa/program/view`       | [The view entry point](./view.md)             | A view, a page's loop, the output entries and the inbox admission.                                                                                                              |
+| `@kalfa/program/cloudflare` | [The Cloudflare entry point](./cloudflare.md) | `RunnerObject`, `start`, `Settings` and `defaults`: the runner, a Durable Object that hosts processes and sleeps between wakes.                                                 |
 
 ## The rules every entry point shares
 

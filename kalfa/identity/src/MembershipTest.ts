@@ -17,6 +17,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   type Book,
   bookStep,
@@ -133,7 +134,8 @@ const wholeOf = (kept: Kept): string =>
   `${bytesOf(kept.signed)}\u0000${kept.keptAt}\u0000${kept.sentBy === undefined ? "no stamp" : JSON.stringify(kept.sentBy)}`;
 
 /** The bytes, the time and the stamp of everything a log keeps, oldest first. */
-const keptWhole = (log: MembershipLog["Service"]) => log.read(rev(0)).pipe(Effect.map((list) => list.map(wholeOf)));
+const keptWhole = (log: MembershipLog["Service"]) =>
+  log.read(rev(0)).pipe(Effect.map((list) => list.map(wholeOf)));
 
 /** The stamp of a kept value: every second one has none, and the others take each sender kind in turn, naming the value's own key. */
 const stampFor = (item: Submitted, index: number): Sender | undefined => {
@@ -169,10 +171,16 @@ const keptFor = (
 ): ReadonlyArray<Kept> =>
   items.map((item, index) => {
     const keptAt =
-      index === 0 ? Number.MAX_SAFE_INTEGER : ((scene.picks[index] ?? 0) * 9_007_199) % Number.MAX_SAFE_INTEGER;
+      index === 0
+        ? Number.MAX_SAFE_INTEGER
+        : ((scene.picks[index] ?? 0) * 9_007_199) % Number.MAX_SAFE_INTEGER;
     const sentBy = stampFor(item, index);
 
-    return new Kept(sentBy === undefined ? { signed: item.signed, keptAt } : { signed: item.signed, keptAt, sentBy });
+    return new Kept(
+      sentBy === undefined
+        ? { signed: item.signed, keptAt }
+        : { signed: item.signed, keptAt, sentBy },
+    );
   });
 
 /**
@@ -195,10 +203,12 @@ const keptItemsFor = (scene: Parameters<typeof submittedFor>[0]): ReadonlyArray<
   }
 
   const model = book.model ?? fail();
-  const more = validGrants(model, Math.max(0, 3 - kept.length), scene.picks[0] ?? 0).map((move): Submitted => ({
-    signed: signedMove(ctx, move),
-    move,
-  }));
+  const more = validGrants(model, Math.max(0, 3 - kept.length), scene.picks[0] ?? 0).map(
+    (move): Submitted => ({
+      signed: signedMove(ctx, move),
+      move,
+    }),
+  );
 
   return [...kept, ...more];
 };
@@ -220,7 +230,12 @@ const copied = (kept: Kept): Kept =>
   });
 
 /** Submits each value through a service, checks each answer against the book, and gives the book after them. */
-const submitAll = (membership: Membership["Service"], start: Book, items: ReadonlyArray<Submitted>, label: string) =>
+const submitAll = (
+  membership: Membership["Service"],
+  start: Book,
+  items: ReadonlyArray<Submitted>,
+  label: string,
+) =>
   Effect.gen(function* () {
     let book = start;
 
@@ -228,7 +243,9 @@ const submitAll = (membership: Membership["Service"], start: Book, items: Readon
       const exit = yield* Effect.exit(membership.submit(item.signed));
       const [answer, next] = bookStep(book, item);
 
-      expect(answered(exit), `${label}: value ${index} answers as the model says`).toBe(expected(answer));
+      expect(answered(exit), `${label}: value ${index} answers as the model says`).toBe(
+        expected(answer),
+      );
       book = next;
     }
 
@@ -332,11 +349,15 @@ const meetingReads = (log: MembershipLog["Service"]) =>
 
 const lawOptions = (options: SuiteOptions) => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
-  const half = { ...run, arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round(options.runs / 2)) } };
+  const half = {
+    ...run,
+    arbitrary: { ...run.arbitrary, runs: Math.max(1, Math.round(options.runs / 2)) },
+  };
   return { run, half };
 };
 
-const describeMembership = (name: string, laws: () => void) => describe(`${name}: Membership over the log`, laws);
+const describeMembership = (name: string, laws: () => void) =>
+  describe(`${name}: Membership over the log`, laws);
 
 export const logSuite = <E>(name: string, subject: Subject<E>, options: SuiteOptions) =>
   describe(`${name}: the membership log`, () => {
@@ -428,7 +449,9 @@ export const logSuite = <E>(name: string, subject: Subject<E>, options: SuiteOpt
           for (let after = 0; after < head; after++) {
             const answer = yield* log.wait(rev(after));
 
-            expect(answer > after && answer <= head, `after ${after} of ${head}: ${answer}`).toBe(true);
+            expect(answer > after && answer <= head, `after ${after} of ${head}: ${answer}`).toBe(
+              true,
+            );
           }
 
           const waiting = yield* log.wait(rev(head)).pipe(Effect.forkChild);
@@ -493,7 +516,10 @@ export const logSuite = <E>(name: string, subject: Subject<E>, options: SuiteOpt
             yield* first.append(new Kept({ signed: item.signed, keptAt: index }), rev(index));
           }
 
-          expect((yield* first.read(rev(0))).length, "the first build keeps what it was given").toBe(items.length);
+          expect(
+            (yield* first.read(rev(0))).length,
+            "the first build keeps what it was given",
+          ).toBe(items.length);
 
           const second = Context.get(yield* Layer.build(subject.log), MembershipLog);
 
@@ -504,7 +530,10 @@ export const logSuite = <E>(name: string, subject: Subject<E>, options: SuiteOpt
           );
           const failure = failureOf(head);
 
-          expect(Predicate.isTagged(failure, "RevisionConflict") && failure.actual, "its head is 0").toBe(0);
+          expect(
+            Predicate.isTagged(failure, "RevisionConflict") && failure.actual,
+            "its head is 0",
+          ).toBe(0);
         }).pipe(Effect.scoped),
       options.timeout,
     );
@@ -526,14 +555,17 @@ const submissionLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => 
 
         const book = yield* submitAll(membership, emptyBook, items, "the history");
 
-        expect(yield* keptBytes(log), "the log holds the accepted values in order").toEqual(bookBytes(book));
+        expect(yield* keptBytes(log), "the log holds the accepted values in order").toEqual(
+          bookBytes(book),
+        );
 
         const project = Option.getOrUndefined(yield* membership.view);
 
         expect(project?.revision, "view's revision is the count kept").toBe(book.head);
-        expect(project === undefined ? [] : keysHeld(project), "view's keys are the model's").toEqual(
-          book.model === undefined ? [] : keysFor(ctx, book.model),
-        );
+        expect(
+          project === undefined ? [] : keysHeld(project),
+          "view's keys are the model's",
+        ).toEqual(book.model === undefined ? [] : keysFor(ctx, book.model));
       }).pipe(Effect.provide(subject.log)),
     run,
   );
@@ -562,16 +594,22 @@ const submissionLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => 
           if (answer._ === "refused") {
             refusals += 1;
 
-            expect(yield* keptBytes(log), `value ${index}: refused, the log is as it was`).toEqual(bytesBefore);
-            expect(Option.getOrUndefined(yield* membership.view), `value ${index}: view is the very value`).toBe(
-              Option.getOrUndefined(viewBefore),
+            expect(yield* keptBytes(log), `value ${index}: refused, the log is as it was`).toEqual(
+              bytesBefore,
             );
+            expect(
+              Option.getOrUndefined(yield* membership.view),
+              `value ${index}: view is the very value`,
+            ).toBe(Option.getOrUndefined(viewBefore));
           }
 
           book = next;
         }
 
-        yield* until("the subscriber reached the head", () => subscriber.seen.at(-1)?.revision === book.head);
+        yield* until(
+          "the subscriber reached the head",
+          () => subscriber.seen.at(-1)?.revision === book.head,
+        );
         yield* Fiber.interrupt(subscriber.fiber);
 
         expect(
@@ -607,7 +645,9 @@ const submissionLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => 
           if (answer._ === "kept") {
             const again = yield* Effect.exit(membership.submit(item.signed));
 
-            expect(answered(again), `(r1) value ${index} again at once`).toBe(`revision ${answer.revision}`);
+            expect(answered(again), `(r1) value ${index} again at once`).toBe(
+              `revision ${answer.revision}`,
+            );
           }
         }
 
@@ -665,7 +705,9 @@ const submissionLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => 
           book.kept.get(bytesOf(late[0]?.signed ?? fail())),
           "(r6) the same bytes are kept at the next revision",
         ).toBe(kept + 2);
-        expect((yield* keptBytes(log)).length, "(r6) the enabler and the value are kept").toBe(kept + 2);
+        expect((yield* keptBytes(log)).length, "(r6) the enabler and the value are kept").toBe(
+          kept + 2,
+        );
       }).pipe(Effect.provide(subject.log)),
     run,
   );
@@ -708,7 +750,10 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
             { concurrency: 2 },
           );
 
-          const actual = { answers: [answered(one), answered(two)], bytes: yield* keptBytes(inner) };
+          const actual = {
+            answers: [answered(one), answered(two)],
+            bytes: yield* keptBytes(inner),
+          };
 
           // The two orders the log can keep them in, and what each answers.
           const orders = [
@@ -729,7 +774,9 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
           });
 
           const matched = orders.find(
-            (order) => JSON.stringify({ answers: order.answers, bytes: order.bytes }) === JSON.stringify(actual),
+            (order) =>
+              JSON.stringify({ answers: order.answers, bytes: order.bytes }) ===
+              JSON.stringify(actual),
           );
 
           expect(
@@ -759,14 +806,21 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
       Effect.gen(function* () {
         const inner = yield* MembershipLog;
         const gate = yield* makeGate();
-        const a = yield* Membership.make.pipe(Effect.provideService(MembershipLog, gatedWait(inner, gate)));
+        const a = yield* Membership.make.pipe(
+          Effect.provideService(MembershipLog, gatedWait(inner, gate)),
+        );
         const b = yield* Membership.make;
         const { ctx, items } = submittedFor(scene);
         const split = 1 + ((scene.picks[0] ?? 0) % items.length);
 
         // (s0): a subscriber started on an empty log.
         const s0 = yield* subscribe(a.changes);
-        let book = yield* submitAll(a, emptyBook, items.slice(0, split), "the history's start through A");
+        let book = yield* submitAll(
+          a,
+          emptyBook,
+          items.slice(0, split),
+          "the history's start through A",
+        );
 
         // (sk): a subscriber started after k changes, on a service that holds them.
         const startedAt = book.head;
@@ -798,7 +852,10 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
           ["(s0)", s0],
           ["(sk)", sk],
         ] as const) {
-          yield* until(`${label} reached the head`, () => subscriber.seen.at(-1)?.revision === head);
+          yield* until(
+            `${label} reached the head`,
+            () => subscriber.seen.at(-1)?.revision === head,
+          );
           yield* Fiber.interrupt(subscriber.fiber);
         }
 
@@ -842,7 +899,9 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
 
         yield* TestClock.adjust(Duration.hours(1));
 
-        expect(yield* membership.submit(accepted), "the accept sent again an hour later").toBe(first);
+        expect(yield* membership.submit(accepted), "the accept sent again an hour later").toBe(
+          first,
+        );
         expect((yield* log.read(rev(0))).length, "and the log does not grow").toBe(length);
 
         const project = Option.getOrUndefined(yield* membership.view) ?? fail();
@@ -855,7 +914,8 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
         for (const human of project.humans) {
           expect(
             project.keys.filter(
-              (key) => key.human === human.id && key.kind === "recovery" && State.guards.in(key.state),
+              (key) =>
+                key.human === human.id && key.kind === "recovery" && State.guards.in(key.state),
             ).length,
             `${human.id} has one live sheet`,
           ).toBe(1);
@@ -880,12 +940,14 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
 
         const length = (yield* log.read(rev(0))).length;
 
-        expect(answered(yield* submit(accept(V.FRESH, V.O, "command", V.FRESH + 1))), "a sheet").toBe(
-          "refused SheetCarried",
-        );
-        expect(answered(yield* submit(accept(V.FRESH, V.O, "hands", undefined))), "another kind").toBe(
-          "refused WrongKind",
-        );
+        expect(
+          answered(yield* submit(accept(V.FRESH, V.O, "command", V.FRESH + 1))),
+          "a sheet",
+        ).toBe("refused SheetCarried");
+        expect(
+          answered(yield* submit(accept(V.FRESH, V.O, "hands", undefined))),
+          "another kind",
+        ).toBe("refused WrongKind");
         expect((yield* log.read(rev(0))).length, "each keeps nothing").toBe(length);
 
         yield* submit(accept(V.FRESH, V.O, "command", undefined));
@@ -956,13 +1018,17 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
         yield* submit(invite(N.D, V.J, H.open, NEW));
         yield* TestClock.adjust(Duration.millis(DAY));
 
-        expect(answered(yield* submit(accept(V.L2, V.I, "human", V.S2))), "exactly one day on").toBe("revision 4");
+        expect(
+          answered(yield* submit(accept(V.L2, V.I, "human", V.S2))),
+          "exactly one day on",
+        ).toBe("revision 4");
 
         yield* TestClock.adjust(Duration.millis(1));
 
-        expect(answered(yield* submit(accept(V.FRESH, V.J, "human", V.FRESH + 1))), "a millisecond later").toBe(
-          "refused InviteExpired",
-        );
+        expect(
+          answered(yield* submit(accept(V.FRESH, V.J, "human", V.FRESH + 1))),
+          "a millisecond later",
+        ).toBe("refused InviteExpired");
 
         const seen = Option.getOrUndefined(yield* membership.view) ?? fail();
 
@@ -972,9 +1038,15 @@ const changeLaws = <E>(subject: Subject<E>, options: SuiteOptions): void => {
         const viewed = yield* Effect.exit(fresh.view);
         const again = Exit.isSuccess(viewed) ? Option.getOrUndefined(viewed.value) : undefined;
 
-        expect(again?.revision, "a new service, two days on, at the same revision").toBe(seen.revision);
-        expect(again === undefined ? [] : invitesHeld(again), "with the same invites").toEqual(invitesHeld(seen));
-        expect(again === undefined ? [] : keysHeld(again), "and the same keys").toEqual(keysHeld(seen));
+        expect(again?.revision, "a new service, two days on, at the same revision").toBe(
+          seen.revision,
+        );
+        expect(again === undefined ? [] : invitesHeld(again), "with the same invites").toEqual(
+          invitesHeld(seen),
+        );
+        expect(again === undefined ? [] : keysHeld(again), "and the same keys").toEqual(
+          keysHeld(seen),
+        );
       }).pipe(Effect.provide(subject.log)),
     options.timeout,
   );

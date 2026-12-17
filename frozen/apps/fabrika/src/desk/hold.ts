@@ -1,6 +1,7 @@
 import { defineMachine, noop } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import type { Takes } from "./desk.ts";
 
 // The page's keys while the host decides: a tea machine, pure, stepped by the page
@@ -90,7 +91,8 @@ export type HoldCmd = ReturnType<typeof press> | ReturnType<typeof pass>;
 type Step = readonly [Hold, readonly HoldCmd[]];
 
 /** Does the desk take this key, as the host said last? Only while the host answers. */
-const taken = (s: Hold, key: Key): boolean => s.up && (s.takes.all || s.takes.keys.includes(key.name));
+const taken = (s: Hold, key: Key): boolean =>
+  s.up && (s.takes.all || s.takes.keys.includes(key.name));
 
 /** Send the keys held, in order, until one is sent to the host: the rest wait for its answer. */
 const release = (s: Hold, cmds: readonly HoldCmd[]): Step => {
@@ -116,7 +118,10 @@ const release = (s: Hold, cmds: readonly HoldCmd[]): Step => {
 export const holdMachine = defineMachine({
   types: { model: {} as Hold, msg: {} as HoldMsg },
   cmds: [press, pass],
-  init: () => [{ takes: { all: false, keys: [] }, waiting: null, held: [], next: 0, up: false }, []],
+  init: () => [
+    { takes: { all: false, keys: [] }, waiting: null, held: [], next: 0, up: false },
+    [],
+  ],
   update: {
     takes: (s, m) => [{ ...s, takes: m.takes, up: true }, []],
     key: (s, m): Step => {

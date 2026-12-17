@@ -17,6 +17,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+
 import { BrainEvent } from "../../runtime/BrainEvent.ts";
 import { DevMsg, devLife, type DevState } from "./DevLife.ts";
 
@@ -84,11 +85,14 @@ export const lifeCell = Effect.fnUntraced(function* (last: string | null) {
 
 type LifeCell = Effect.Success<ReturnType<typeof lifeCell>>;
 
-class BrainError extends Schema.TaggedError<BrainError, { readonly brand: unique symbol }>()("BrainError", {
-  reason: Schema.Literals(["storage", "bad_row", "id_reused"]),
-  /** The failure this error translates, kept in memory for diagnosis. */
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+class BrainError extends Schema.TaggedError<BrainError, { readonly brand: unique symbol }>()(
+  "BrainError",
+  {
+    reason: Schema.Literals(["storage", "bad_row", "id_reused"]),
+    /** The failure this error translates, kept in memory for diagnosis. */
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 // Events have no transforms. Validate without rebuilding them, keeping retry bytes in their saved order.
 const PendingEvent = Schema.declare<typeof BrainEvent.Type>((raw): raw is typeof BrainEvent.Type =>
@@ -110,7 +114,11 @@ export const checkMemory = Effect.fn("brain.checkMemory")(function* <E, R>(optio
   readonly pid: number;
   readonly limit: number;
   readonly sample: (pid: number) => Effect.Effect<number, E, R>;
-  readonly replace: (reason: { reason: "memory"; pid: number; bytes: number }) => Effect.Effect<void, E, R>;
+  readonly replace: (reason: {
+    reason: "memory";
+    pid: number;
+    bytes: number;
+  }) => Effect.Effect<void, E, R>;
 }) {
   const bytes = yield* options.sample(options.pid);
 
@@ -123,11 +131,14 @@ export const checkMemory = Effect.fn("brain.checkMemory")(function* <E, R>(optio
 const isMissing = Schema.is(Schema.Struct({ code: Schema.Literal("ESRCH") }));
 
 // A signal the OS refused: `missing` when the pid has no process (ESRCH), `refused` for any other.
-class SignalError extends Schema.TaggedError<SignalError, { readonly brand: unique symbol }>()("SignalError", {
-  reason: Schema.Literals(["missing", "refused"]),
-  /** The error `process.kill` threw, kept in memory for diagnosis. */
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+class SignalError extends Schema.TaggedError<SignalError, { readonly brand: unique symbol }>()(
+  "SignalError",
+  {
+    reason: Schema.Literals(["missing", "refused"]),
+    /** The error `process.kill` threw, kept in memory for diagnosis. */
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 /**
  * Sends one signal to one OS process.
@@ -224,7 +235,10 @@ export const terminate = Effect.fn("brain.terminate")(function* <E, R>(options: 
   const killing = yield* life.step(
     DevMsg.cases.killed.make({ pid }),
     (prev, next): next is Replacing =>
-      prev._tag === "replacing" && prev.signal === "SIGTERM" && next._tag === "replacing" && next.signal === "SIGKILL",
+      prev._tag === "replacing" &&
+      prev.signal === "SIGTERM" &&
+      next._tag === "replacing" &&
+      next.signal === "SIGKILL",
     send,
   );
 

@@ -5,6 +5,7 @@
 // object and a version id: Cloudflare gives a secret as a text property of the env, and the store reads nothing else. Everything runs in memory,
 // so it runs on every pull request.
 import { inspect } from "node:util";
+
 import { describe, expect, it } from "@effect/vitest";
 import {
   Arbitrary,
@@ -20,9 +21,18 @@ import {
   Result,
   Schema,
 } from "effect";
+
 import * as CloudflareStore from "./CloudflareStore.ts";
 import * as Errors from "./Errors.ts";
-import { declare, fetchAs, nameAt, proofFor, type Route, settings, summary } from "./Fetch.test-support.ts";
+import {
+  declare,
+  fetchAs,
+  nameAt,
+  proofFor,
+  type Route,
+  settings,
+  summary,
+} from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import {
@@ -67,10 +77,15 @@ interface Metadata {
 }
 
 /** A Worker version's id made from a count, in the shape Cloudflare gives one: a UUID. */
-const versionId = (count: number): string => `0b1e0000-0000-4000-8000-${count.toString(16).padStart(12, "0")}`;
+const versionId = (count: number): string =>
+  `0b1e0000-0000-4000-8000-${count.toString(16).padStart(12, "0")}`;
 
 /** The metadata of the version with id `id`: a tag and a time that are never the id, so a store that reads them in place of it is caught. */
-const metadataFor = (id: string): Metadata => ({ id, tag: `tag-of-${id}`, timestamp: "2026-11-30T00:00:00.000Z" });
+const metadataFor = (id: string): Metadata => ({
+  id,
+  tag: `tag-of-${id}`,
+  timestamp: "2026-11-30T00:00:00.000Z",
+});
 
 /** The store's `holds` port: the laws below ask it, and the store must have one. */
 const holds = holder(CloudflareStore.store);
@@ -105,7 +120,8 @@ const emptyWorker: Layer.Layer<Worker> = Layer.sync(Worker, () => {
   return {
     serving: () => ({ env, version }),
     put: (item, value) => upload({ ...env, [item]: value }),
-    remove: (item) => upload(Object.fromEntries(Object.entries(env).filter(([key]) => key !== item))),
+    remove: (item) =>
+      upload(Object.fromEntries(Object.entries(env).filter(([key]) => key !== item))),
   };
 });
 
@@ -116,7 +132,9 @@ const onServing = Store.make({
   place: CloudflareStore.store.place,
   holds: {
     read: (item: Item, name) =>
-      Worker.use((worker) => holds.read(item, name).pipe(Effect.provide(CloudflareStore.layer(worker.serving())))),
+      Worker.use((worker) =>
+        holds.read(item, name).pipe(Effect.provide(CloudflareStore.layer(worker.serving()))),
+      ),
   },
 });
 
@@ -195,7 +213,10 @@ const refusedBindings = (texture: BindingTexture): ReadonlyArray<Case> => {
   const drawn = identifier(texture);
 
   return [
-    ...["-", "/", ".", ":", " "].map((inner) => ({ id: `a ${inner} inside`, text: within(drawn, inner, texture.at) })),
+    ...["-", "/", ".", ":", " "].map((inner) => ({
+      id: `a ${inner} inside`,
+      text: within(drawn, inner, texture.at),
+    })),
     { id: "a leading digit", text: `${texture.digit}${drawn}` },
     { id: "é, a letter past ASCII", text: within(drawn, "é", texture.at) },
     { id: "ı, a letter past ASCII", text: within(drawn, "ı", texture.at) },
@@ -205,7 +226,11 @@ const refusedBindings = (texture: BindingTexture): ReadonlyArray<Case> => {
 
 /** What a start of `Secrets` reads besides its stores: the recorder, the kept public keys, and the Worker version that runs. */
 const cloudflareDeps = (env: object, version: Metadata) =>
-  Layer.mergeAll(MemoryStore.recorder, MemoryStore.publicKeys, CloudflareStore.layer({ env, version }));
+  Layer.mergeAll(
+    MemoryStore.recorder,
+    MemoryStore.publicKeys,
+    CloudflareStore.layer({ env, version }),
+  );
 
 /** `Secrets.layer` over the Cloudflare store alone, its needs given. */
 const cloudflareEnvironment = (
@@ -256,17 +281,34 @@ describe("the Cloudflare store", () => {
           expect(is(each.text), `${each.id}: ${each.text} is no binding name`).toBe(false);
 
           const exit = yield* Effect.scoped(
-            Layer.build(cloudflareEnvironment([secret], [{ name, store: "cloudflare", item: each.text }], {}, version)),
+            Layer.build(
+              cloudflareEnvironment(
+                [secret],
+                [{ name, store: "cloudflare", item: each.text }],
+                {},
+                version,
+              ),
+            ),
           ).pipe(Effect.exit);
 
-          expect(Option.map(failure(exit), summary), `${each.id}: the start stops on the item`).toEqual(
+          expect(
+            Option.map(failure(exit), summary),
+            `${each.id}: the start stops on the item`,
+          ).toEqual(
             Option.some({ tag: "RouteRefused", secret: name, store: "cloudflare", reason: "item" }),
           );
         }
 
         for (const each of accepted) {
           const exit = yield* Effect.scoped(
-            Layer.build(cloudflareEnvironment([secret], [{ name, store: "cloudflare", item: each.text }], {}, version)),
+            Layer.build(
+              cloudflareEnvironment(
+                [secret],
+                [{ name, store: "cloudflare", item: each.text }],
+                {},
+                version,
+              ),
+            ),
           ).pipe(Effect.exit);
 
           expect(Exit.isSuccess(exit), `${each.id}: a route to a binding name starts`).toBe(true);
@@ -278,7 +320,10 @@ describe("the Cloudflare store", () => {
   // ---- C3: what a read gives for what the env holds at a binding
 
   /** What the env can hold at a binding that is no Worker secret: the plan's non-text classes of (r), each holding a marker where it can. */
-  const notText = (core: string, count: number): ReadonlyArray<{ readonly id: string; readonly value: unknown }> => [
+  const notText = (
+    core: string,
+    count: number,
+  ): ReadonlyArray<{ readonly id: string; readonly value: unknown }> => [
     { id: "a number", value: count },
     { id: "true", value: true },
     { id: "null", value: null },
@@ -301,7 +346,9 @@ describe("the Cloudflare store", () => {
 
   /** A read of `item` for `name` from a Worker whose env is `env`. */
   const readFrom = (env: object, item: Item, name: typeof Name.SecretName.Type) =>
-    holds.read(item, name).pipe(Effect.provide(CloudflareStore.layer({ env, version: metadataFor(versionId(7)) })));
+    holds
+      .read(item, name)
+      .pipe(Effect.provide(CloudflareStore.layer({ env, version: metadataFor(versionId(7)) })));
 
   // C3. Plant: answer `String(value)` for a non-text; check `item in env` and answer what is there; label with the item; treat `""` as found.
   it.effect.prop(
@@ -316,25 +363,41 @@ describe("the Cloudflare store", () => {
     ({ texture, bindings, names, core, count }) =>
       Effect.gen(function* () {
         const values = findable(valueClasses(texture));
-        expect(values.map((each) => each.id).join(""), "the generator reaches every text class").toBe("cde");
+        expect(
+          values.map((each) => each.id).join(""),
+          "the generator reaches every text class",
+        ).toBe("cde");
 
-        const asked = Schema.decodeUnknownSync(Name.SecretName)(Arr.getUnsafe(acceptedNames(names), 1).text);
+        const asked = Schema.decodeUnknownSync(Name.SecretName)(
+          Arr.getUnsafe(acceptedNames(names), 1).text,
+        );
 
         for (const binding of acceptedBindings(bindings)) {
           const item = itemOf(binding.text);
 
           for (const value of values) {
             // A decoy at another binding: a read must give only its own.
-            const held = yield* readFrom({ [item]: value.text, [`${item}_OTHER`]: core }, item, asked);
+            const held = yield* readFrom(
+              { [item]: value.text, [`${item}_OTHER`]: core },
+              item,
+              asked,
+            );
             const hidden = Option.getOrUndefined(Option.map(found(held), (each) => each.value));
 
-            expect(reading(held, value.text), `${binding.id}: ${value.id}: found, hidden, exactly the text`).toEqual({
+            expect(
+              reading(held, value.text),
+              `${binding.id}: ${value.id}: found, hidden, exactly the text`,
+            ).toEqual({
               hidden: true,
               exact: true,
               version: versionId(7),
             });
-            expect(hidden?.label, `${binding.id}: ${value.id}: labeled with the asked name`).toBe(asked);
-            expect(String(hidden), `${binding.id}: ${value.id}: shows only that label`).toBe(`<redacted:${asked}>`);
+            expect(hidden?.label, `${binding.id}: ${value.id}: labeled with the asked name`).toBe(
+              asked,
+            );
+            expect(String(hidden), `${binding.id}: ${value.id}: shows only that label`).toBe(
+              `<redacted:${asked}>`,
+            );
           }
 
           const nothing = [
@@ -346,9 +409,14 @@ describe("the Cloudflare store", () => {
           for (const each of nothing) {
             const held = yield* readFrom(each.env, item, asked);
 
-            expect(outcome(held), `${binding.id}: ${each.id}: nothing to give`).toBe("missing absent");
+            expect(outcome(held), `${binding.id}: ${each.id}: nothing to give`).toBe(
+              "missing absent",
+            );
             expect(
-              showsAny([String(held), JSON.stringify(held), ...reachable(held)], needles(wordValue(core))),
+              showsAny(
+                [String(held), JSON.stringify(held), ...reachable(held)],
+                needles(wordValue(core)),
+              ),
               `${binding.id}: ${each.id}: and no part of what is there`,
             ).toEqual([]);
           }
@@ -367,7 +435,10 @@ describe("the Cloudflare store", () => {
   // ---- C4: the version
 
   /** The plan's (t): Worker version ids, drawn as Cloudflare gives them. */
-  const uuids = Arbitrary.array(Arbitrary.schema(Schema.String.check(Schema.isUUID())), { minLength: 2, maxLength: 4 });
+  const uuids = Arbitrary.array(Arbitrary.schema(Schema.String.check(Schema.isUUID())), {
+    minLength: 2,
+    maxLength: 4,
+  });
 
   // C4. Plant: count reads for the version; use the `tag` for the version; skip the decode in `layer`.
   it.effect.prop(
@@ -381,7 +452,9 @@ describe("the Cloudflare store", () => {
 
         for (const id of ids) {
           const versions = yield* Effect.gen(function* () {
-            const reads = yield* Effect.forEach([1, 2, 3], () => holds.read(item, name), { concurrency: 1 });
+            const reads = yield* Effect.forEach([1, 2, 3], () => holds.read(item, name), {
+              concurrency: 1,
+            });
 
             return reads.map((held) =>
               Option.getOrElse(
@@ -389,7 +462,11 @@ describe("the Cloudflare store", () => {
                 () => "absent",
               ),
             );
-          }).pipe(Effect.provide(CloudflareStore.layer({ env: { [item]: value.text }, version: metadataFor(id) })));
+          }).pipe(
+            Effect.provide(
+              CloudflareStore.layer({ env: { [item]: value.text }, version: metadataFor(id) }),
+            ),
+          );
 
           expect(versions, `${id}: every read of one version gives its id`).toEqual([id, id, id]);
         }
@@ -433,7 +510,10 @@ describe("the Cloudflare store", () => {
     ({ texture, way }) =>
       Effect.gen(function* () {
         const values = findable(valueClasses(texture));
-        expect(values.map((each) => each.id).join(""), "the generator reaches every text class").toBe("cde");
+        expect(
+          values.map((each) => each.id).join(""),
+          "the generator reaches every text class",
+        ).toBe("cde");
 
         for (const value of values) {
           const thrown = way === "quoting" ? quoting(value.text) : parsing(value.text);
@@ -452,7 +532,10 @@ describe("the Cloudflare store", () => {
                   ),
                 ).pipe(Effect.orDie);
 
-                return yield* fetchAs(secret, proofFor(name)).pipe(Effect.provide(context), Effect.exit);
+                return yield* fetchAs(secret, proofFor(name)).pipe(
+                  Effect.provide(context),
+                  Effect.exit,
+                );
               }),
             ),
           );
@@ -474,13 +557,17 @@ describe("the Cloudflare store", () => {
 
           expect(
             defects.map((defect) =>
-              Schema.is(Errors.StoreFailed)(defect) ? Redacted.value(defect.cause) === thrown : defect,
+              Schema.is(Errors.StoreFailed)(defect)
+                ? Redacted.value(defect.cause) === thrown
+                : defect,
             ),
             `${value.id}: of a StoreFailed that keeps the thrown error, hidden`,
           ).toEqual([true]);
 
           const texts = [
-            ...(Exit.isFailure(result) ? [Cause.pretty(result.cause), ...reachable(result.cause)] : []),
+            ...(Exit.isFailure(result)
+              ? [Cause.pretty(result.cause), ...reachable(result.cause)]
+              : []),
             ...defects.flatMap((defect) => [
               ...displays(defect),
               ...(Predicate.isObject(defect) ? reachable(defect) : []),
@@ -510,10 +597,20 @@ describe("the Cloudflare store", () => {
         Effect.scoped(
           Effect.gen(function* () {
             const context = yield* Layer.build(
-              cloudflareEnvironment([secret], [{ name, store: "cloudflare", item }], { [item]: text }, metadataFor(id)),
+              cloudflareEnvironment(
+                [secret],
+                [{ name, store: "cloudflare", item }],
+                { [item]: text },
+                metadataFor(id),
+              ),
             );
-            const fetched = yield* fetchAs(secret, proofFor(name)).pipe(Effect.provide(context), Effect.exit);
-            const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(context));
+            const fetched = yield* fetchAs(secret, proofFor(name)).pipe(
+              Effect.provide(context),
+              Effect.exit,
+            );
+            const facts = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(
+              Effect.provide(context),
+            );
 
             return { fetched, facts };
           }),
@@ -538,7 +635,12 @@ describe("the Cloudflare store", () => {
   /** What C6 and C7 both hold for a fetch: the value whole and hidden, one fact with the Worker version's id, and one span with the three attributes. */
   const fetchedWell = (
     seen: Effect.Success<ReturnType<typeof fetchThrough>>,
-    expected: { readonly name: string; readonly text: string; readonly core: string; readonly id: string },
+    expected: {
+      readonly name: string;
+      readonly text: string;
+      readonly core: string;
+      readonly id: string;
+    },
   ) => {
     const { exit, spans, facts } = seen;
 
@@ -550,7 +652,12 @@ describe("the Cloudflare store", () => {
     expect(Redacted.value(exit.value), "byte for byte").toBe(expected.text);
     expect(exit.value.label, "labeled with the name").toBe(expected.name);
     expect(
-      facts.map((fact) => ({ tag: fact._tag, name: fact.name, store: fact.store, version: fact.version })),
+      facts.map((fact) => ({
+        tag: fact._tag,
+        name: fact.name,
+        store: fact.store,
+        version: fact.version,
+      })),
       "one Fetched with the name, the store and the Worker version's id",
     ).toEqual([{ tag: "Fetched", name: expected.name, store: "cloudflare", version: expected.id }]);
     expect(
@@ -565,10 +672,16 @@ describe("the Cloudflare store", () => {
       "kalfa.secrets.store": "cloudflare",
       "kalfa.secrets.version": expected.id,
     });
-    expect(kalfaOf(spans.find((span) => span.name === "secrets.layer")), "and the start's span has none").toEqual({});
+    expect(
+      kalfaOf(spans.find((span) => span.name === "secrets.layer")),
+      "and the start's span has none",
+    ).toEqual({});
     expect(
       showsAny(
-        [...spans.map(spanText), ...facts.flatMap((fact) => [JSON.stringify(fact), String(fact), ...reachable(fact)])],
+        [
+          ...spans.map(spanText),
+          ...facts.flatMap((fact) => [JSON.stringify(fact), String(fact), ...reachable(fact)]),
+        ],
         needles({ id: "c", text: expected.text, core: expected.core }),
       ),
       "and neither the fact nor the span holds the value",
@@ -584,8 +697,13 @@ describe("the Cloudflare store", () => {
     { texture: valueTexture, id: ids },
     ({ texture, id }) =>
       Effect.gen(function* () {
-        const values = findable(valueClasses(texture)).filter((each) => each.id === "c" || each.id === "e");
-        expect(values.map((each) => each.id).join(""), "the generator reaches the classes c and e").toBe("ce");
+        const values = findable(valueClasses(texture)).filter(
+          (each) => each.id === "c" || each.id === "e",
+        );
+        expect(
+          values.map((each) => each.id).join(""),
+          "the generator reaches the classes c and e",
+        ).toBe("ce");
 
         for (const value of values) {
           const seen = yield* fetchThrough("transport/turn-key", "TURN_KEY", value.text, id);
@@ -607,7 +725,9 @@ describe("the Cloudflare store", () => {
           0,
         );
 
-        expect(pem.text.endsWith("KEY-----\n"), "the PEM ends with its armor and a newline").toBe(true);
+        expect(pem.text.endsWith("KEY-----\n"), "the PEM ends with its armor and a newline").toBe(
+          true,
+        );
 
         const seen = yield* fetchThrough("github/app-key", "GITHUB_APP_KEY", pem.text, id);
 
@@ -619,10 +739,14 @@ describe("the Cloudflare store", () => {
   // ---- C8: no signing here
 
   /** A rotation's proof key, for a generated signing key. */
-  class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()("@kalfa/secrets/test/MayRotate") {}
+  class MayRotate extends Context.Service<MayRotate, { readonly object: string }>()(
+    "@kalfa/secrets/test/MayRotate",
+  ) {}
 
   /** The plan's (v): a given key of each algorithm, and a generated one, each under a drawn name and in the place `memory`. */
-  const signingKeys = (texture: typeof nameTexture extends Arbitrary.Arbitrary<infer A> ? A : never) => [
+  const signingKeys = (
+    texture: typeof nameTexture extends Arbitrary.Arbitrary<infer A> ? A : never,
+  ) => [
     ...Signature.all.map((algorithm, index) => ({
       id: `given ${algorithm.name}`,
       // @ts-expect-error a drawn name is plain text, and `SigningKey.given` takes a name written in code
@@ -682,8 +806,17 @@ describe("the Cloudflare store", () => {
             ),
           ).pipe(Effect.exit);
 
-          expect(Option.map(failure(exit), summary), `${id}: the start stops on the signs port`).toEqual(
-            Option.some({ tag: "RouteRefused", secret: key.name, store: "cloudflare", reason: "port", port: "signs" }),
+          expect(
+            Option.map(failure(exit), summary),
+            `${id}: the start stops on the signs port`,
+          ).toEqual(
+            Option.some({
+              tag: "RouteRefused",
+              secret: key.name,
+              store: "cloudflare",
+              reason: "port",
+              port: "signs",
+            }),
           );
           expect(read, `${id}: and the env is never read`).toEqual([]);
         }

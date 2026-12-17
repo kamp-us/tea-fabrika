@@ -12,6 +12,7 @@
  * `interface I extends Context.Tag<X>`).
  */
 import type { CreateRule } from "@oxlint/plugins";
+
 import { banNames } from "./internal/Syntax.ts";
 
 const fix = (id: string) =>

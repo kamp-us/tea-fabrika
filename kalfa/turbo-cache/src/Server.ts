@@ -134,8 +134,11 @@ export const serve = <R>(
     }
 
     const isQuery = method === "POST" && path === "/v8/artifacts";
-    const hash = path.startsWith("/v8/artifacts/") ? path.slice("/v8/artifacts/".length) : undefined;
-    const isArtifact = hash !== undefined && (method === "GET" || method === "HEAD" || method === "PUT");
+    const hash = path.startsWith("/v8/artifacts/")
+      ? path.slice("/v8/artifacts/".length)
+      : undefined;
+    const isArtifact =
+      hash !== undefined && (method === "GET" || method === "HEAD" || method === "PUT");
 
     if (!isQuery && !isArtifact) {
       return status(404);
@@ -154,7 +157,10 @@ export const serve = <R>(
         return status(400);
       }
 
-      const hits: Record<string, { taskDurationMs: number; sha?: string; dirtyHash?: string } | null> = {};
+      const hits: Record<
+        string,
+        { taskDurationMs: number; sha?: string; dirtyHash?: string } | null
+      > = {};
 
       for (const one of body.value.hashes) {
         const held = HASH.test(one) ? yield* bucket.head(`${team}/${one}`) : null;
@@ -165,7 +171,9 @@ export const serve = <R>(
             ? null
             : {
                 taskDurationMs: Number(headers["x-artifact-duration"] ?? "0"),
-                ...(headers["x-artifact-sha"] === undefined ? {} : { sha: headers["x-artifact-sha"] }),
+                ...(headers["x-artifact-sha"] === undefined
+                  ? {}
+                  : { sha: headers["x-artifact-sha"] }),
                 ...(headers["x-artifact-dirty-hash"] === undefined
                   ? {}
                   : { dirtyHash: headers["x-artifact-dirty-hash"] }),
@@ -188,7 +196,11 @@ export const serve = <R>(
         return value === undefined ? [] : [[name, value] as const];
       });
 
-      if (sent.some(([name, value]) => !HEADERS.some((one) => one.name === name && one.valid.test(value)))) {
+      if (
+        sent.some(
+          ([name, value]) => !HEADERS.some((one) => one.name === name && one.valid.test(value)),
+        )
+      ) {
         return status(400);
       }
 
@@ -209,7 +221,9 @@ export const serve = <R>(
     if (method === "HEAD") {
       const held = yield* bucket.head(key);
 
-      return held === null ? status(404) : HttpServerResponse.empty({ status: 200, headers: kept(held) });
+      return held === null
+        ? status(404)
+        : HttpServerResponse.empty({ status: 200, headers: kept(held) });
     }
 
     const held = yield* bucket.get(key);
@@ -222,4 +236,8 @@ export const serve = <R>(
       contentType: "application/octet-stream",
       headers: kept(held),
     });
-  }).pipe(Effect.catch((cause) => Effect.as(Effect.logError("the artifact bucket failed", cause), status(500))));
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.as(Effect.logError("the artifact bucket failed", cause), status(500)),
+    ),
+  );

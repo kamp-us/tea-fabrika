@@ -1,6 +1,16 @@
 import { hash } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
-import { answerRefused, factsOf, Body, type Entry, type FactOf, type Hash, type Ticket, Title } from "./ticket.ts";
+
+import {
+  answerRefused,
+  factsOf,
+  Body,
+  type Entry,
+  type FactOf,
+  type Hash,
+  type Ticket,
+  Title,
+} from "./ticket.ts";
 
 // What an approval covers, and what takes it back.
 //
@@ -23,12 +33,15 @@ export type Text = typeof Text.Type;
 /** SHA-256 of some text, as the facts spell a hash. */
 export const sha256 = (text: string): Effect.Effect<Hash> =>
   Effect.promise(async () => {
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+    const digest = new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    );
     return `sha256:${Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")}`;
   });
 
 /** The hash an approval names: of the title and body, as one JSON pair. */
-export const hashOf = (text: Text): Effect.Effect<Hash> => sha256(JSON.stringify([text.title, text.body]));
+export const hashOf = (text: Text): Effect.Effect<Hash> =>
+  sha256(JSON.stringify([text.title, text.body]));
 
 /** A ticket's text as it reads now: the title and body it was filed with. */
 export const textOf = (ticket: Ticket): Text => {
@@ -44,7 +57,11 @@ export const covers = (answer: FactOf<"answered">, ticket: Ticket): Effect.Effec
   if ("format" in answer) {
     const asked = factsOf(ticket.timeline, "asked").find((a) => a.ask === answer.ask);
 
-    if (asked === undefined || !("format" in asked) || answerRefused(ticket.timeline, answer, 0) !== null) {
+    if (
+      asked === undefined ||
+      !("format" in asked) ||
+      answerRefused(ticket.timeline, answer, 0) !== null
+    ) {
       return Effect.succeed(false);
     }
 
@@ -70,5 +87,9 @@ export const covers = (answer: FactOf<"answered">, ticket: Ticket): Effect.Effec
  */
 export const changesRequested = (timeline: readonly Entry[], since: number): boolean =>
   timeline.some(
-    (e) => e.pos > since && e.by.kind === "user" && e.fact.type === "commented" && e.fact.asks === "changes",
+    (e) =>
+      e.pos > since &&
+      e.by.kind === "user" &&
+      e.fact.type === "commented" &&
+      e.fact.asks === "changes",
   );

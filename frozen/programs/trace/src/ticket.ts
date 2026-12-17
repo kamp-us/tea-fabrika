@@ -1,6 +1,12 @@
 import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { listUsdOf } from "@kampus/pipeline/stages/price";
-import { closedAsks, type Entry, type FactOf, readAnswer, questionOf } from "@kampus/pipeline/tickets/ticket";
+import {
+  closedAsks,
+  type Entry,
+  type FactOf,
+  readAnswer,
+  questionOf,
+} from "@kampus/pipeline/tickets/ticket";
 
 // One ticket's lanes, folded from its facts: the fold the view and the laws share (ticket 141).
 // Today's version. Pure.
@@ -67,7 +73,14 @@ export type Lane = {
 };
 
 /** The kinds of fact a replay stops at. */
-const STOPS: ReadonlySet<string> = new Set(["started", "ended", "asked", "answered", "withdrawn", "restarted"]);
+const STOPS: ReadonlySet<string> = new Set([
+  "started",
+  "ended",
+  "asked",
+  "answered",
+  "withdrawn",
+  "restarted",
+]);
 
 /**
  * A step's price from what its end says: a list price written, else one the tokens give, else what
@@ -123,7 +136,10 @@ export const lanesOf = (timeline: readonly Entry[], now: number, upTo: number): 
   const closed = closedAsks(seen);
   const ends = new Map<string, { readonly at: number; readonly fact: Ended }>();
   const withdrawals = new Map<string, number>();
-  const answers = new Map<string, { readonly at: number; readonly pick: string; readonly by: string }>();
+  const answers = new Map<
+    string,
+    { readonly at: number; readonly pick: string; readonly by: string }
+  >();
 
   for (const e of seen) {
     if (e.fact.type === "ended" && !ends.has(e.fact.run)) {
@@ -175,7 +191,8 @@ export const lanesOf = (timeline: readonly Entry[], now: number, upTo: number): 
     }
 
     if (fact.type === "asked") {
-      const replaced = "format" in fact && fact.replaces !== undefined ? waits.get(fact.replaces) : undefined;
+      const replaced =
+        "format" in fact && fact.replaces !== undefined ? waits.get(fact.replaces) : undefined;
 
       if (replaced !== undefined) {
         // Keep the original lane and start time for this question, with its current ask id.
@@ -231,7 +248,8 @@ export const lanesOf = (timeline: readonly Entry[], now: number, upTo: number): 
         price: priceOf(model, harness, end?.fact ?? null),
       };
     });
-    const open = !over && rows.some((r) => (r.kind === "step" ? r.ended === null : !closed.has(r.ask)));
+    const open =
+      !over && rows.some((r) => (r.kind === "step" ? r.ended === null : !closed.has(r.ask)));
     const last = Math.max(...rows.map((r) => r.to));
     return {
       trace: lane.trace,
@@ -347,7 +365,12 @@ const indexes = new WeakMap<readonly Span[], SpanIndex>();
  * the step's own span is the step row, so it is not one of them. The record is indexed on the
  * first call for its spans, so every later call, on any redraw, is a lookup.
  */
-export const childrenOf = (record: JobTrace, run: string, from: number, to: number): readonly Span[] => {
+export const childrenOf = (
+  record: JobTrace,
+  run: string,
+  from: number,
+  to: number,
+): readonly Span[] => {
   let index = indexes.get(record.spans);
 
   if (index === undefined) {

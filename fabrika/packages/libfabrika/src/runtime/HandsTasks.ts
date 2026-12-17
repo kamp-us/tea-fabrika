@@ -6,6 +6,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
+
 import type { From } from "../processes/Mailbox.ts";
 import { Rev } from "../Rev.ts";
 import { Request, Result } from "../tasks/Task.ts";
@@ -17,7 +18,9 @@ import { Request, Result } from "../tasks/Task.ts";
  *
  * @category schemas
  */
-export const Ask = Request.mapFields(({ needs: _needs, target: _target, settings: _settings, ...fields }) => fields);
+export const Ask = Request.mapFields(
+  ({ needs: _needs, target: _target, settings: _settings, ...fields }) => fields,
+);
 
 /**
  * Schema for why an ask is refused, each for good: `no_hands`, the person set no `hands.target`, so
@@ -65,5 +68,10 @@ export class HandsTasksError extends Schema.TaggedError<HandsTasksError>()("Hand
  */
 export class HandsTasks extends Context.Service<
   HandsTasks,
-  { readonly ask: (ask: typeof Ask.Type, from: From) => Effect.Effect<typeof Reply.Type, HandsTasksError> }
+  {
+    readonly ask: (
+      ask: typeof Ask.Type,
+      from: From,
+    ) => Effect.Effect<typeof Reply.Type, HandsTasksError>;
+  }
 >()("@kampus/libfabrika/runtime/HandsTasks") {}

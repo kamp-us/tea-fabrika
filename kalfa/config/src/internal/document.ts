@@ -4,6 +4,7 @@
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+
 import type { Document } from "./format.ts";
 
 export type Path = ReadonlyArray<string>;
@@ -62,17 +63,24 @@ export const keep = (value: Document["value"], paths: ReadonlyArray<Path>): Docu
         return [[key, below]];
       }
 
-      return [[key, Predicate.isObject(below) && !Array.isArray(below) ? keep(below, rest) : below]];
+      return [
+        [key, Predicate.isObject(below) && !Array.isArray(below) ? keep(below, rest) : below],
+      ];
     }),
   );
 
 /**
  * The value with each date that sits where a table of settings belongs (a key on the way to one of `paths`, not at its end) written as text, so the strict decode meets a plain value there and says so. A date is an object to the decode, which takes it for a table with no keys and lets it by. A date at the end of a path stays: the setting's schema reads it.
  */
-export const datesAsText = (value: Document["value"], paths: ReadonlyArray<Path>): Document["value"] =>
+export const datesAsText = (
+  value: Document["value"],
+  paths: ReadonlyArray<Path>,
+): Document["value"] =>
   Rec.fromEntries(
     Rec.toEntries(value).map(([key, below]) => {
-      const rest = paths.filter((path) => path[0] === key && path.length > 1).map((path) => path.slice(1));
+      const rest = paths
+        .filter((path) => path[0] === key && path.length > 1)
+        .map((path) => path.slice(1));
 
       if (rest.length === 0) {
         return [key, below];
@@ -104,7 +112,9 @@ export const shape = (value: unknown) =>
 export const locate = (document: Document, path: Path): number | undefined =>
   (
     document.spans.find((span) => same(span.path, path)) ??
-    document.spans.find((span) => span.path.length > path.length && same(span.path.slice(0, path.length), path))
+    document.spans.find(
+      (span) => span.path.length > path.length && same(span.path.slice(0, path.length), path),
+    )
   )?.line;
 
 /** The line of the key at `path`, or of its nearest table with a line. */
@@ -122,12 +132,17 @@ export const lineAt = (document: Document, path: Path): number | undefined => {
 
 /** Edits from one key to another, a swap of two letters counting as one. */
 export const distance = (a: string, b: string) => {
-  const rows = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i + j));
+  const rows = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) => i + j),
+  );
   const cell = (i: number, j: number) => rows[i]?.[j] ?? 0;
 
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
-      const swap = a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] && i > 1 && j > 1 ? cell(i - 2, j - 2) + 1 : Infinity;
+      const swap =
+        a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] && i > 1 && j > 1
+          ? cell(i - 2, j - 2) + 1
+          : Infinity;
       const edit = cell(i - 1, j - 1) + (a[i - 1] === b[j - 1] ? 0 : 1);
       rows[i]?.splice(j, 1, Math.min(cell(i - 1, j) + 1, cell(i, j - 1) + 1, edit, swap));
     }

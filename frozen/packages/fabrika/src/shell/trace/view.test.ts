@@ -7,6 +7,7 @@ import {
   type SpanExporter,
 } from "@opentelemetry/sdk-trace-base";
 import { describe, expect, it } from "vitest";
+
 import { traceParentIdOf } from "../../program/trace.ts";
 import { view } from "./view.ts";
 
@@ -37,7 +38,9 @@ const viewed = (content: "kept" | "kept_out" = "kept_out") => {
   };
   const provider = new BasicTracerProvider({
     resource: resourceFromAttributes({ "service.name": "tsh", "host.arch": "test" }),
-    spanProcessors: [view(new SimpleSpanProcessor(keeping), { wentWrong, keptOut: KEPT_OUT }, content)],
+    spanProcessors: [
+      view(new SimpleSpanProcessor(keeping), { wentWrong, keptOut: KEPT_OUT }, content),
+    ],
   });
   return { spans, tracer: provider.getTracer("test"), shutdown: () => provider.shutdown() };
 };
@@ -61,7 +64,11 @@ const SAID = "the words in the file the agent read";
  * One agent run with a turn and a tool call, under `parent`. `kept`: its turn and tool call keep
  * their content, as a lane's do (`tea.agent.content: kept`). `ends`: the run's own span ends.
  */
-const agentRun = (tracer: Tracer, parent: Span, { failed = false, kept = false, ends = true } = {}) => {
+const agentRun = (
+  tracer: Tracer,
+  parent: Span,
+  { failed = false, kept = false, ends = true } = {},
+) => {
   const content = kept ? { "tea.agent.content": "kept" } : {};
   const agent = tracer.startSpan(
     "invoke_agent builder",
@@ -122,7 +129,12 @@ describe("the view", () => {
 
     tracer.startSpan("none").end();
     await shutdown();
-    expect(spans.map((s) => s.resource.attributes["service.name"])).toEqual(["build", "review", "build", "tsh"]);
+    expect(spans.map((s) => s.resource.attributes["service.name"])).toEqual([
+      "build",
+      "review",
+      "build",
+      "tsh",
+    ]);
     expect(spans[0]?.resource).toBe(spans[2]?.resource);
     expect(spans[0]?.resource.attributes["host.arch"]).toBe("test");
     expect(spans.filter((s) => s.attributes["service.name"] !== undefined)).toEqual([]);
@@ -148,7 +160,10 @@ describe("the view", () => {
     expect(spans.map((s) => [s.name, s.status])).toEqual([
       ["stuck:read_failed", { code: SpanStatusCode.ERROR, message: "stuck:read_failed" }],
       ["ask:owner:rounds", { code: SpanStatusCode.ERROR, message: "ask:owner:rounds" }],
-      ["send:builder:checks_red", { code: SpanStatusCode.ERROR, message: "send:builder:checks_red" }],
+      [
+        "send:builder:checks_red",
+        { code: SpanStatusCode.ERROR, message: "send:builder:checks_red" },
+      ],
       ["send:reviewer:no_review", { code: SpanStatusCode.UNSET }],
       ["done", { code: SpanStatusCode.UNSET }],
       ["done:part", { code: SpanStatusCode.UNSET }],

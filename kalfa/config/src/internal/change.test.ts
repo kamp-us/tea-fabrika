@@ -8,10 +8,12 @@
 // real input reaches). Plant, run once and never kept: drop the kept check in `change.ts`, so the first stand-in's
 // text comes back and the law is red.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kampus/vitest";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
+
 import { Setting, SettingGroup } from "../index.ts";
 import { set } from "./change.ts";
 import type { Format } from "./format.ts";
@@ -20,13 +22,19 @@ import { toml } from "./toml.ts";
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 
 const port = (name: string) =>
-  Setting.make(name, Port).pipe(Setting.withDefault(18787), Setting.withDescription("A generated port."));
+  Setting.make(name, Port).pipe(
+    Setting.withDefault(18787),
+    Setting.withDescription("A generated port."),
+  );
 
 const one = port("a.one");
 
 const group = SettingGroup.make("demo", one, port("a.two"), port("b.three"));
 
-const place = { file: "repo", names: { repo: ".demo/demo.toml", user: "~/.demo/demo.toml" } } as const;
+const place = {
+  file: "repo",
+  names: { repo: ".demo/demo.toml", user: "~/.demo/demo.toml" },
+} as const;
 
 const TEXT = "[a]\none = 1\ntwo = 2\n\n[b]\nthree = 3\n";
 
@@ -62,7 +70,9 @@ it.effect(
       const real = yield* run(toml);
 
       expect(Exit.isSuccess(real)).toBe(true);
-      expect(Exit.isSuccess(real) ? real.value : "").toBe("[a]\none = 5\ntwo = 2\n\n[b]\nthree = 3\n");
+      expect(Exit.isSuccess(real) ? real.value : "").toBe(
+        "[a]\none = 5\ntwo = 2\n\n[b]\nthree = 3\n",
+      );
 
       for (const [name, format] of [
         ["changes another key", alsoChanges],
@@ -79,7 +89,9 @@ it.effect(
 
         expect(errors, `${name}: one error`).toHaveLength(1);
         expect(errors[0]?.reason, name).toBe("edit");
-        expect(errors[0]?.place, name).toEqual(Diagnostic.Place.cases.repo.make({ path: ".demo/demo.toml" }));
+        expect(errors[0]?.place, name).toEqual(
+          Diagnostic.Place.cases.repo.make({ path: ".demo/demo.toml" }),
+        );
       }
     }),
 );
@@ -89,12 +101,14 @@ it.effect(
 // ---------------------------------------------------------------------------------------------
 
 /** A secret-looking word, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
-
-const rules = Setting.make("a.rules", Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int))).pipe(
-  Setting.withDefault({}),
-  Setting.withDescription("Rules by name."),
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
 );
+
+const rules = Setting.make(
+  "a.rules",
+  Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int)),
+).pipe(Setting.withDefault({}), Setting.withDescription("Rules by name."));
 
 const withRules = SettingGroup.make("demo", rules, port("b.three"));
 
@@ -126,10 +140,17 @@ it.effect.prop(
       const text = `[a.rules.${JSON.stringify(secret)}]\nn = 1\n\n[b]\nthree = 3\n`;
       const value = { [secret]: { n: 2, [other]: 3 } };
 
-      const editing = { app: withRules.app, settings: withRules.settings, others: "ignore" } as const;
+      const editing = {
+        app: withRules.app,
+        settings: withRules.settings,
+        others: "ignore",
+      } as const;
       const exit = yield* Effect.exit(set(editing, format, place, text, rules, value));
 
-      expect(reached, "the stand-in's set ran: the record under its own header is edited by the format").toBe(true);
+      expect(
+        reached,
+        "the stand-in's set ran: the record under its own header is edited by the format",
+      ).toBe(true);
       expect(Exit.isFailure(exit), "no text comes back").toBe(true);
 
       const errors = Exit.isFailure(exit)

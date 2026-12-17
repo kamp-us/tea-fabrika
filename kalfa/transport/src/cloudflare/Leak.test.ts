@@ -6,6 +6,7 @@ import * as Hidden from "@kalfa/diagnostics/Hidden";
 // save and to read, and a socket the gateway did not accept), then reads everything the run handed out, in every form a secret is written in.
 import { Arbitrary, Cause, Effect, Exit, Inspectable, Predicate, Redacted, Schema } from "effect";
 import type { Scope, Tracer } from "effect";
+
 import {
   between,
   notification,
@@ -18,7 +19,16 @@ import {
 } from "../Transport.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
 import type { Script } from "./gateway-wire.test-support.ts";
-import { ask, connected, echo, encodeNote, endedWith, NO_OPEN, send, tell } from "./GatewayLaws.test-support.ts";
+import {
+  ask,
+  connected,
+  echo,
+  encodeNote,
+  endedWith,
+  NO_OPEN,
+  send,
+  tell,
+} from "./GatewayLaws.test-support.ts";
 import { memoryWorld } from "./GatewayWorld.test-support.ts";
 import type { World } from "./GatewayWorld.test-support.ts";
 import { NoteError } from "./index.ts";
@@ -30,7 +40,13 @@ const secretFlows = Arbitrary.all({
 });
 
 /** The nine secrets of one draw, each a name for what it is put in. */
-const drawSecrets = ({ words, n }: { readonly words: ReadonlyArray<string>; readonly n: number }) => {
+const drawSecrets = ({
+  words,
+  n,
+}: {
+  readonly words: ReadonlyArray<string>;
+  readonly n: number;
+}) => {
   const made = (index: number) => secretFrom({ secret: words[index] ?? "", n: n + index });
 
   return {
@@ -128,7 +144,9 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
         yield* ask(
           world,
           noted,
-          Command.cases.save.make({ note: encodeNote({ text: secrets.note, n: 1, big: 1n, items: [secrets.note] }) }),
+          Command.cases.save.make({
+            note: encodeNote({ text: secrets.note, n: 1, big: 1n, items: [secrets.note] }),
+          }),
         );
         yield* world.sleep;
         yield* echo(world, noted, "read");
@@ -178,7 +196,12 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
           world,
           saving,
           Command.cases.save.make({
-            note: encodeNote({ text: `${secrets.big}${"x".repeat(20_000)}`, n: 1, big: 1n, items: [] }),
+            note: encodeNote({
+              text: `${secrets.big}${"x".repeat(20_000)}`,
+              n: 1,
+              big: 1n,
+              items: [],
+            }),
           }),
         );
         yield* ask(world, saving, Command.cases.saveFunction.make({ secret: secrets.big }));
@@ -204,8 +227,16 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
 
     // A secret in the error of a handler of `open` and of `closed`, that fails and that dies: each on a world of its own, whose fixture fails with it.
     const others = [
-      yield* failingWorld("open", { open: { frames: 0, ending: "fail" }, closed: "ok", secret: secrets.error }),
-      yield* failingWorld("open", { open: { frames: 0, ending: "die" }, closed: "ok", secret: secrets.error }),
+      yield* failingWorld("open", {
+        open: { frames: 0, ending: "fail" },
+        closed: "ok",
+        secret: secrets.error,
+      }),
+      yield* failingWorld("open", {
+        open: { frames: 0, ending: "die" },
+        closed: "ok",
+        secret: secrets.error,
+      }),
       yield* failingWorld("closed", { closed: "fail", secret: secrets.error }),
       yield* failingWorld("closed", { closed: "die", secret: secrets.error }),
     ];
@@ -227,9 +258,11 @@ const observe = (secrets: Secrets): Effect.Effect<Observed, never, Scope.Scope> 
     };
   });
 
-const shows = (text: string, secret: string) => secretForms(secret).some((form) => text.includes(form));
+const shows = (text: string, secret: string) =>
+  secretForms(secret).some((form) => text.includes(form));
 
-const everySecret = (secrets: Secrets): ReadonlyArray<readonly [string, string]> => Object.entries(secrets);
+const everySecret = (secrets: Secrets): ReadonlyArray<readonly [string, string]> =>
+  Object.entries(secrets);
 
 // X7. Plant: annotate the span with the frame: the frame secrets show, red; add an event naming the close reason: the close secrets show, red; put the
 // held attachment's text in the refusal's failure: the stranger's secret shows, red; fail the `closed` span of a connection that a failed handler ended
@@ -308,7 +341,9 @@ it.live.prop(
 
         const shown = [
           Cause.pretty(Cause.fail(error)),
-          ...Cause.prettyErrors(Cause.fail(error)).map((each) => `${each.message}\n${each.stack ?? ""}`),
+          ...Cause.prettyErrors(Cause.fail(error)).map(
+            (each) => `${each.message}\n${each.stack ?? ""}`,
+          ),
           String(error),
           JSON.stringify(error),
           Inspectable.toStringUnknown(error),
@@ -318,9 +353,10 @@ it.live.prop(
 
         for (const text of shown) {
           for (const [name, secret] of everySecret(secrets)) {
-            expect(shows(text, secret), `${error.reason}: the ${name} secret is in no rendering of the error`).toBe(
-              false,
-            );
+            expect(
+              shows(text, secret),
+              `${error.reason}: the ${name} secret is in no rendering of the error`,
+            ).toBe(false);
           }
         }
 
@@ -330,7 +366,8 @@ it.live.prop(
         ).toBe(Hidden.placeholder);
         expect(Redacted.isRedacted(error.cause), `${error.reason}: its cause is hidden`).toBe(true);
         expect(
-          Redacted.isRedacted(error.cause) && Predicate.isTagged(Redacted.value(error.cause), "AttachmentError"),
+          Redacted.isRedacted(error.cause) &&
+            Predicate.isTagged(Redacted.value(error.cause), "AttachmentError"),
           `${error.reason}: and is kalfa's own AttachmentError`,
         ).toBe(true);
       }
@@ -344,10 +381,14 @@ it.live.prop(
             shows(Cause.pretty(Cause.fail(Redacted.value(error.cause))), secret),
         );
 
-      expect(quoted("decode", secrets.stale), "the cause a reader asks for on purpose holds the stale note's tag").toBe(
-        true,
-      );
-      expect(quoted("encode", secrets.big), "and the refused tag of a note that cannot be written").toBe(true);
+      expect(
+        quoted("decode", secrets.stale),
+        "the cause a reader asks for on purpose holds the stale note's tag",
+      ).toBe(true);
+      expect(
+        quoted("encode", secrets.big),
+        "and the refused tag of a note that cannot be written",
+      ).toBe(true);
     }),
   { arbitrary: { seed: SEED, runs: 150 } },
 );
@@ -381,7 +422,9 @@ it.live.prop(
       const text = JSON.stringify(framed);
 
       for (const name of ["frame", "meta", "client", "app", "error"] as const) {
-        expect(shows(text, secrets[name]), `the ${name} secret is not in the attachment`).toBe(false);
+        expect(shows(text, secrets[name]), `the ${name} secret is not in the attachment`).toBe(
+          false,
+        );
       }
     }),
   { arbitrary: { seed: SEED, runs: 150 } },

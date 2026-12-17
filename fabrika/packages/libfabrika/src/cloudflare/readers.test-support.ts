@@ -2,6 +2,7 @@
 // config, the in-memory platform world, and T753 L3, which runs by corruption kind in the two files so
 // Vitest spreads them over workers. Moved out of readers.laws.test.ts (ticket 3368).
 import { DatabaseSync } from "node:sqlite";
+
 import {
   DurableObjectState as ObjectState,
   fromDurableObjectState,
@@ -9,7 +10,6 @@ import {
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { Stub } from "@kampus/vitest";
 import { Cause, Effect, Exit, Layer, Match } from "effect";
-
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
@@ -17,6 +17,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Formatter from "effect/Formatter";
 import * as fc from "fast-check";
 import { expect } from "vitest";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import { Chain } from "../telemetry/Trace.ts";
@@ -25,7 +26,13 @@ import type { ProjectBinding, RecordBinding } from "./bindings.ts";
 import { ConnectionService, connectionRuntime } from "./connection.ts";
 import { fetch } from "./fetch.ts";
 import { recordPartImplementation } from "./record.ts";
-import { ProcessService, ProjectService, processRuntime, projectRuntime, type Env } from "./runtime.ts";
+import {
+  ProcessService,
+  ProjectService,
+  processRuntime,
+  projectRuntime,
+  type Env,
+} from "./runtime.ts";
 
 export const config = await Effect.runPromise(
   StartsTest.fixture({
@@ -39,7 +46,9 @@ export const config = await Effect.runPromise(
 );
 
 /** A fresh Ed25519 public key in JWK's `x` form (base64url), from Effect's Signature on WebCrypto. */
-const freshPublicKey = Signature.Signature.use((signature) => signature.generateKeyPair(Signature.ed25519)).pipe(
+const freshPublicKey = Signature.Signature.use((signature) =>
+  signature.generateKeyPair(Signature.ed25519),
+).pipe(
   Effect.flatMap(({ publicKey }) => Signature.toBytes(publicKey)),
   Effect.map(Base64Url.encode),
   Effect.provide(Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
@@ -79,7 +88,8 @@ const withInstance = (env: Env, instance: string) =>
  *  as `settingsStart` says, the good start by default, its `route` answers what `answer` last set, and
  *  the object state's `storage.get` answers `read` says. `sent` holds each frame the socket was sent. */
 export const world = (
-  settingsStart: (wire: StartsTest.Input) => Promise<unknown> = async () => StartsTest.reply(config),
+  settingsStart: (wire: StartsTest.Input) => Promise<unknown> = async () =>
+    StartsTest.reply(config),
   read?: (key: string) => Promise<unknown>,
 ) => {
   const db = new DatabaseSync(":memory:"),
@@ -192,7 +202,9 @@ const inReaders = ["snapshot", "flag"] as const satisfies ReadonlyArray<(typeof 
 /** Registers T753 L3 over every entry path for one file's share of `kinds`: one law per kind and path, its title,
  *  recipe, choices and seed fixed here. The two shares split `kinds`, so each kind runs in exactly one file. */
 export const corruptions = (file: "readers" | "origins"): void => {
-  for (const corruption of kinds.filter((kind) => inReaders.some((k) => k === kind) === (file === "readers"))) {
+  for (const corruption of kinds.filter(
+    (kind) => inReaders.some((k) => k === kind) === (file === "readers"),
+  )) {
     for (const path of entryPaths) {
       StartsTest.law(
         `T753 L3 ${path} rejects corrupt ${corruption} before consumer construction`,
@@ -244,7 +256,9 @@ export const corruptions = (file: "readers" | "origins"): void => {
                 id: Stub.make<DurableObjectId>(unexpected, {
                   name: Match.value(path).pipe(
                     Match.when("Process", () => Formatter.formatJson(["settings-law", "worker"])),
-                    Match.when("RecordPart", () => Formatter.formatJson(["settings-law", "spans/0"])),
+                    Match.when("RecordPart", () =>
+                      Formatter.formatJson(["settings-law", "spans/0"]),
+                    ),
                     Match.orElse(() => "settings-law"),
                   ),
                 }),
@@ -302,7 +316,13 @@ export const corruptions = (file: "readers" | "origins"): void => {
                     }),
                     env,
                     local,
-                    { "/window.js": { hash: "asset", type: "text/javascript", body: "window.fixture = true" } },
+                    {
+                      "/window.js": {
+                        hash: "asset",
+                        type: "text/javascript",
+                        body: "window.fixture = true",
+                      },
+                    },
                   ),
                 );
               } else if (path === "RecordPart") {
@@ -317,7 +337,9 @@ export const corruptions = (file: "readers" | "origins"): void => {
                     Effect.provideService(
                       ObjectState,
                       // SAFETY: `ctx` holds the handles `fromDurableObjectState` reads; only the Request brands of the two types differ.
-                      fromDurableObjectState(ctx as unknown as Parameters<typeof fromDurableObjectState>[0]),
+                      fromDurableObjectState(
+                        ctx as unknown as Parameters<typeof fromDurableObjectState>[0],
+                      ),
                     ),
                   ),
                 );

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { make } from "../../entity.ts";
 import { LaneId } from "../../ids.ts";
 import { Outcome } from "../../tickets/ticket.ts";
@@ -153,7 +154,9 @@ const CALLS: Readonly<Record<string, string>> = {
   "review ask:owner:decision": "done",
 };
 
-const namesAt = (step: LaneStep): readonly string[] => [...new Set([...STAGE_NAMES[step], ...(MADE[step] ?? [])])];
+const namesAt = (step: LaneStep): readonly string[] => [
+  ...new Set([...STAGE_NAMES[step], ...(MADE[step] ?? [])]),
+];
 
 const PAIRS: readonly { readonly step: LaneStep; readonly name: string }[] = STEPS.flatMap((step) =>
   namesAt(step).map((name) => ({ step, name })),
@@ -278,13 +281,19 @@ const asExamReview = <A extends { readonly row: string }>(
   Object.fromEntries(
     Object.entries(rows)
       .filter(([key]) => key.startsWith("review ") && STAGE_NAMES.review.includes(key.slice(7)))
-      .map(([key, row]) => [`exam_review ${key.slice(7)}`, { ...row, row: `${row.row}, as review's` }]),
+      .map(([key, row]) => [
+        `exam_review ${key.slice(7)}`,
+        { ...row, row: `${row.row}, as review's` },
+      ]),
   );
 
 const HOLES: Readonly<Record<string, Hole>> = { ...HOLES_BY_HAND, ...asExamReview(HOLES_BY_HAND) };
 
 /** Where a needed row goes: a person, by the question's kind, or its stop, or a final end. */
-type Reach = { readonly go: "ask"; readonly for: string } | { readonly go: "stop" } | { readonly go: "end" };
+type Reach =
+  | { readonly go: "ask"; readonly for: string }
+  | { readonly go: "stop" }
+  | { readonly go: "end" };
 
 interface Needed {
   readonly reach: Reach;
@@ -407,7 +416,11 @@ const outcomeOf = (name: string): Outcome => {
 };
 
 /** The lane after its running step ended with `name`, and what it sent. */
-const ended = (s: Lane, name: string, carry: StepEnd["carry"] = {}): readonly [Lane, readonly LaneCmd[]] => {
+const ended = (
+  s: Lane,
+  name: string,
+  carry: StepEnd["carry"] = {},
+): readonly [Lane, readonly LaneCmd[]] => {
   if (s.phase !== "running") {
     return [s, []];
   }
@@ -417,7 +430,11 @@ const ended = (s: Lane, name: string, carry: StepEnd["carry"] = {}): readonly [L
     s,
     runStep.ok(
       s.asked,
-      { outcome: outcomeOf(name), carry, ...(after === undefined ? {} : { after: outcomeOf(after) }) },
+      {
+        outcome: outcomeOf(name),
+        carry,
+        ...(after === undefined ? {} : { after: outcomeOf(after) }),
+      },
       0,
     ),
   );
@@ -490,7 +507,9 @@ const goesOn = (d: Drive, keys: readonly string[] = Object.keys(HOLES)): readonl
         const to = d(stepOf(key), nameIn(key), mode, 1);
         const bounded = mode !== "round 1" && HOLES[key]?.kind === "step";
         const wrong =
-          to.go === "stop" || to.go === "end" || (to.go === "ask" && !(bounded && to.for === "rounds_spent"));
+          to.go === "stop" ||
+          to.go === "end" ||
+          (to.go === "ask" && !(bounded && to.for === "rounds_spent"));
         return wrong ? [`${key} (${mode})`] : [];
       }),
     );
@@ -519,7 +538,10 @@ const backOnceThenAsk = (d: Drive): readonly string[] =>
 const toItsStep = (d: Drive): readonly string[] =>
   Object.entries(STEP_TO).flatMap(([key, want]) => {
     const to = d(stepOf(key), nameIn(key), "round 1", 1);
-    const right = to.go === "run" && to.step === want.step && (want.round === undefined || to.round === want.round);
+    const right =
+      to.go === "run" &&
+      to.step === want.step &&
+      (want.round === undefined || to.round === want.round);
     return right ? [] : [key];
   });
 
@@ -527,7 +549,8 @@ const toItsStep = (d: Drive): readonly string[] =>
 const reachesItsPerson = (d: Drive): readonly string[] =>
   Object.entries(NEEDED).flatMap(([key, { reach }]) => {
     const to = d(stepOf(key), nameIn(key), "round 1", 1);
-    const right = to.go === reach.go && (reach.go !== "ask" || (to.go === "ask" && to.for === reach.for));
+    const right =
+      to.go === reach.go && (reach.go !== "ask" || (to.go === "ask" && to.for === reach.for));
     return right ? [] : [key];
   });
 
@@ -541,7 +564,10 @@ const onlyAsksReachAPerson = (d: Drive): readonly string[] =>
       const to = d(step, name, mode, 1);
       const key = `${step} ${name}`;
       const allowed =
-        to.go !== "ask" || YES.has(to.for) || to.for === "rounds_spent" || NEEDED[key]?.reach.go === "ask";
+        to.go !== "ask" ||
+        YES.has(to.for) ||
+        to.for === "rounds_spent" ||
+        NEEDED[key]?.reach.go === "ask";
       return allowed ? [] : [`${key} (${mode})`];
     }),
   );
@@ -551,12 +577,18 @@ const noSentBack = (d: Drive): readonly string[] =>
   PAIRS.flatMap(({ step, name }) =>
     MODES.flatMap((mode) => {
       const to = d(step, name, mode, 1);
-      return to.go === "stop" && to.outcome === "stuck:sent_back" ? [`${step} ${name} (${mode})`] : [];
+      return to.go === "stop" && to.outcome === "stuck:sent_back"
+        ? [`${step} ${name} (${mode})`]
+        : [];
     }),
   );
 
 /** The only ends: done, a reason in `FINAL`, and a closed ticket (PR 5). Triage's own decisions aside. */
-const ENDS: ReadonlySet<string> = new Set(["done", "skip:closed", ...[...FINAL].map((why) => `stuck:${why}`)]);
+const ENDS: ReadonlySet<string> = new Set([
+  "done",
+  "skip:closed",
+  ...[...FINAL].map((why) => `stuck:${why}`),
+]);
 
 const endsOnlyByDone = (d: Drive): readonly string[] =>
   PAIRS.filter(({ step }) => step !== "triage").flatMap(({ step, name }) =>
@@ -573,7 +605,12 @@ const inModes = (key: string): readonly string[] => MODES.map((mode) => `${key} 
 describe("experiment 193's lists, as this test holds them", () => {
   it("name only pairs the lane can meet: each a name its step can say", () => {
     const said = new Set(PAIRS.map(({ step, name }) => `${step} ${name}`));
-    const keys = [...Object.keys(HOLES), ...Object.keys(NEEDED), ...CANNOT, ...Object.keys(STEP_TO)];
+    const keys = [
+      ...Object.keys(HOLES),
+      ...Object.keys(NEEDED),
+      ...CANNOT,
+      ...Object.keys(STEP_TO),
+    ];
     expect(keys.filter((key) => !said.has(key))).toEqual([]);
   });
 
@@ -678,9 +715,12 @@ describe("each hole PR 11a closes, by its row", () => {
     },
   );
 
-  it.each(rowsOf("once"))("jidoka row %s: %s runs its step once more, and stops only the second time", (_row, key) => {
-    expect([...goesOn(drive, [key]), ...onceThenStop(drive, [key])]).toEqual([]);
-  });
+  it.each(rowsOf("once"))(
+    "jidoka row %s: %s runs its step once more, and stops only the second time",
+    (_row, key) => {
+      expect([...goesOn(drive, [key]), ...onceThenStop(drive, [key])]).toEqual([]);
+    },
+  );
 
   it.each(rowsOf("meaning"))(
     "jidoka row %s: %s reads the ticket and the pull request fresh, never stuck:step_stuck",
@@ -693,10 +733,14 @@ describe("each hole PR 11a closes, by its row", () => {
 // ---------------------------------------------------------------------------------------------
 // The table, read as data: each row's move is of its kind.
 
-const Table = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Struct({ _tag: Schema.String })));
+const Table = Schema.Record(
+  Schema.String,
+  Schema.Record(Schema.String, Schema.Struct({ _tag: Schema.String })),
+);
 
-const tableNow = (): Readonly<Record<string, Readonly<Record<string, { readonly _tag: string }>>>> =>
-  "ROUTES" in routes ? Schema.decodeUnknownSync(Table)(routes.ROUTES) : {};
+const tableNow = (): Readonly<
+  Record<string, Readonly<Record<string, { readonly _tag: string }>>>
+> => ("ROUTES" in routes ? Schema.decodeUnknownSync(Table)(routes.ROUTES) : {});
 
 const TAGS: Readonly<Record<Exclude<Kind, "guard">, readonly string[]>> = {
   step: ["back", "run", "fresh"],
@@ -799,7 +843,9 @@ describe("the rows traced (self-fix PR 11a)", () => {
         ),
       );
       expect(destOf(next)).toEqual({ go: "run", step: "build", round: 2 });
-      expect(next.phase === "running" ? next.carry.checked?.failed : null).toEqual(["lane.test.ts > adds"]);
+      expect(next.phase === "running" ? next.carry.checked?.failed : null).toEqual([
+        "lane.test.ts > adds",
+      ]);
     });
   });
 
@@ -870,7 +916,10 @@ describe("the rows traced (self-fix PR 11a)", () => {
     it("on the first claim: ends skip:claimed, naming that lane, never stuck:claim_held", () => {
       const claiming: Lane = { ...heldIn("round 1", EMPTY), phase: "claiming", asked: CLAIM };
       const [next] = lane.update.lane_claim_ok(claiming, claimLane.ok(CLAIM, OTHER, 0));
-      expect(endsClaimed(next)).toEqual({ end: { go: "end", outcome: "skip:claimed" }, names: true });
+      expect(endsClaimed(next)).toEqual({
+        end: { go: "end", outcome: "skip:claimed" },
+        names: true,
+      });
     });
 
     it("on a restart's claim: the same", () => {
@@ -881,7 +930,10 @@ describe("the rows traced (self-fix PR 11a)", () => {
         asked: CLAIM,
       };
       const [next] = lane.update.lane_claim_ok(restarting, claimLane.ok(CLAIM, OTHER, 0));
-      expect(endsClaimed(next)).toEqual({ end: { go: "end", outcome: "skip:claimed" }, names: true });
+      expect(endsClaimed(next)).toEqual({
+        end: { go: "end", outcome: "skip:claimed" },
+        names: true,
+      });
     });
   });
 });
@@ -945,7 +997,8 @@ describe("a run of fixable rows, on any step (self-fix PR 11a)", () => {
             const again =
               last !== undefined &&
               last.step === s.step &&
-              (HOLES[`${s.step} ${last.said}`]?.kind === "once" || BACK_ONCE.has(`${s.step} ${last.said}`));
+              (HOLES[`${s.step} ${last.said}`]?.kind === "once" ||
+                BACK_ONCE.has(`${s.step} ${last.said}`));
             const [next] = ended(s, name);
             expect(wrongAfter(key, again, destOf(next))).toBeNull();
             s = next;

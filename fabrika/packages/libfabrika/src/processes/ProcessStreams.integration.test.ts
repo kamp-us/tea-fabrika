@@ -40,7 +40,12 @@ import type { DownPolicy } from "./RestartReason.test-support.ts";
 // Match fc.jsonValue({maxDepth: depth}): finite numbers, strings/keys of
 // length 0..10, and arrays/objects of width 0..10. No required object keys.
 // Finite schema levels give every child its own full range. Call with size >= 10.
-const scalar = Schema.Union([Schema.Null, Schema.Boolean, Schema.Finite, Schema.String.check(Schema.isMaxLength(10))]);
+const scalar = Schema.Union([
+  Schema.Null,
+  Schema.Boolean,
+  Schema.Finite,
+  Schema.String.check(Schema.isMaxLength(10)),
+]);
 
 const json = (depth: number): Schema.Codec<Schema.Json> =>
   depth === 0
@@ -48,7 +53,9 @@ const json = (depth: number): Schema.Codec<Schema.Json> =>
     : Schema.Union([
         scalar,
         Schema.Array(json(depth - 1)).check(Schema.isMaxLength(10)),
-        Schema.Record(Schema.String.check(Schema.isMaxLength(10)), json(depth - 1)).check(Schema.isMaxProperties(10)),
+        Schema.Record(Schema.String.check(Schema.isMaxLength(10)), json(depth - 1)).check(
+          Schema.isMaxProperties(10),
+        ),
       ]);
 
 const examples =
@@ -62,10 +69,14 @@ const examples =
       concurrency: 1,
     });
 
-const nameInput = Start.cases.first.fields.name.check(Schema.isPattern(/^[a-z][a-z0-9._:-]{0,30}$/));
+const nameInput = Start.cases.first.fields.name.check(
+  Schema.isPattern(/^[a-z][a-z0-9._:-]{0,30}$/),
+);
 
 const validName = Arbitrary.schema(nameInput).pipe(
-  Arbitrary.filter((name) => !["gateway", "processes"].includes(name) && !Str.startsWith("client:")(name)),
+  Arbitrary.filter(
+    (name) => !["gateway", "processes"].includes(name) && !Str.startsWith("client:")(name),
+  ),
 );
 
 const textInput = Schema.NonEmptyString.check(Schema.isMaxLength(40));
@@ -78,28 +89,44 @@ const POLICY = { reason: "step", crashes: 1, until: 0 } satisfies DownPolicy;
 
 const toW = Recipient.cases.process.make({ process: W });
 
-const brainSide = (process: string) => process === "processes" || Str.startsWith("processes/")(process);
+const brainSide = (process: string) =>
+  process === "processes" || Str.startsWith("processes/")(process);
 
 const seed = (store: Storage, name = "counter:1") =>
   Effect.gen(function* () {
     const processes = yield* ProcessManager;
     yield* processes.start(first("start:counter:1", name), from());
-    yield* processes.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from());
+    yield* processes.start(
+      first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+      from(),
+    );
   }).pipe(Effect.provide(manager(store, brain(), ids(A, W).next)));
 
 const monitor = (store: Storage, ref = "watch:1", target = A, by = BRAIN) =>
-  ProcessManager.use((p) => p.monitor(ref, target, from({ by }))).pipe(Effect.provide(manager(store, watcher(W))));
+  ProcessManager.use((p) => p.monitor(ref, target, from({ by }))).pipe(
+    Effect.provide(manager(store, watcher(W))),
+  );
 
 const cancel = (store: Storage, ref = "watch:1", by = BRAIN) =>
-  ProcessManager.use((p) => p.demonitor(ref, from({ by }))).pipe(Effect.provide(manager(store, watcher(W))));
+  ProcessManager.use((p) => p.demonitor(ref, from({ by }))).pipe(
+    Effect.provide(manager(store, watcher(W))),
+  );
 
 const exit = (store: Storage, process = A, by = BRAIN) =>
-  ProcessManager.use((p) => p.exit(process, CRASHED, from({ by }))).pipe(Effect.provide(manager(store)));
+  ProcessManager.use((p) => p.exit(process, CRASHED, from({ by }))).pipe(
+    Effect.provide(manager(store)),
+  );
 
-const fresh = (store: Storage, after = 0) => receive(W, after).pipe(Effect.provide(manager(store, watcher(W))));
+const fresh = (store: Storage, after = 0) =>
+  receive(W, after).pipe(Effect.provide(manager(store, watcher(W))));
 
 /** Another writer's raw row: what a client could hold on a stream it may write. */
-const plant = (store: Storage, stream: string, id: string, event: { readonly _tag: string } & Schema.JsonObject) =>
+const plant = (
+  store: Storage,
+  stream: string,
+  id: string,
+  event: { readonly _tag: string } & Schema.JsonObject,
+) =>
   Ledger.use((ledger) => ledger.append(stream, id, lineFor(from({ by: CLIENT }), event))).pipe(
     Effect.provide(manager(store)),
   );
@@ -117,7 +144,9 @@ describe("P33, every process event lives on a stream only the brain may write", 
     [
       Arbitrary.schema(nameInput).pipe(
         Arbitrary.filter(
-          (name) => !["processes", "gateway", "watcher:1"].includes(name) && !Str.startsWith("client:")(name),
+          (name) =>
+            !["processes", "gateway", "watcher:1"].includes(name) &&
+            !Str.startsWith("client:")(name),
         ),
       ),
     ],
@@ -138,7 +167,9 @@ describe("P33, every process event lives on a stream only the brain may write", 
         ).pipe(Effect.provide(manager(store, brain(), ids(B).next)));
         const rows = store.rows();
         const events = rows.filter((row) => Rec.has<string, unknown>(ProcessEvent.cases, row._tag));
-        expect(new Set(events.map((row) => row._tag))).toEqual(new Set(Rec.keys(ProcessEvent.cases)));
+        expect(new Set(events.map((row) => row._tag))).toEqual(
+          new Set(Rec.keys(ProcessEvent.cases)),
+        );
         expect(events.filter((row) => !brainSide(row.stream))).toEqual([]);
         // The start request's own id is a lifecycle line too.
         expect(rows.find((row) => row.id === "start:counter:1")?.stream).toSatisfy(brainSide);
@@ -150,12 +181,22 @@ describe("P33, every process event lives on a stream only the brain may write", 
   {
     const pid = (...parts: ReadonlyArray<unknown>) => JSON.stringify(parts);
     const brainIds = [pid("exited", A), pid("down", A, POLICY), pid("restarted", B)];
-    const writable = ["counter:1", "counter:1/inbox", "watcher:1", "watcher:1/inbox", "client:window-a/inbox", "notes"];
+    const writable = [
+      "counter:1",
+      "counter:1/inbox",
+      "watcher:1",
+      "watcher:1/inbox",
+      "client:window-a/inbox",
+      "notes",
+    ];
     const spots = writable.flatMap((stream) => brainIds.map((id) => ({ stream, id })));
 
     // Boolean selection keeps every nonempty subset without replacement, like the old subarray.
     const planted = Arbitrary.schema(
-      Schema.Array(Schema.Boolean).check(Schema.isMinLength(spots.length), Schema.isMaxLength(spots.length)),
+      Schema.Array(Schema.Boolean).check(
+        Schema.isMinLength(spots.length),
+        Schema.isMaxLength(spots.length),
+      ),
     ).pipe(
       Arbitrary.map((chosen) => spots.filter((_, n) => chosen[n])),
       Arbitrary.filter((chosen) => chosen.length > 0),
@@ -256,7 +297,9 @@ describe("P33, every process event lives on a stream only the brain may write", 
       }).pipe(Effect.orDie);
 
       return Effect.gen(function* () {
-        const answer = yield* ProcessManager.use((p) => Effect.result(p.start(first("loser", name), from())));
+        const answer = yield* ProcessManager.use((p) =>
+          Effect.result(p.start(first("loser", name), from())),
+        );
         expect(Result.isFailure(answer)).toBe(true);
 
         if (Result.isFailure(answer)) {
@@ -298,7 +341,9 @@ describe("P33, signal ids belong to the brain alone", () => {
           expect(answer._tag).toBe("refused");
           expect(store.rows()).toEqual(before);
           // The same letter under an ordinary id lands: the id alone was refused.
-          const plain = yield* Mailbox.use((mailbox) => mailbox.send("watcher:1", "letter:1", m, from()));
+          const plain = yield* Mailbox.use((mailbox) =>
+            mailbox.send("watcher:1", "letter:1", m, from()),
+          );
           expect(plain._tag).toBe("placed");
         }).pipe(Effect.provide(manager(store)));
       },
@@ -328,7 +373,9 @@ describe("P33, signal ids belong to the brain alone", () => {
         if (Result.isSuccess(exited)) {
           expect(owed).toEqual([Down.make({ ref, process: A, reason: CRASHED, to: toW })]);
         } else {
-          expect(yield* ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store)))).toBe(true);
+          expect(
+            yield* ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store))),
+          ).toBe(true);
         }
       }),
     ),
@@ -347,7 +394,9 @@ describe("P33, signal ids belong to the brain alone", () => {
         yield* cancel(store, ref);
         expect(downs(yield* fresh(store))).toEqual([]);
         yield* monitor(store, ref);
-        expect(downs(yield* fresh(store))).toEqual([Down.make({ ref, process: A, reason: NOPROC, to: toW })]);
+        expect(downs(yield* fresh(store))).toEqual([
+          Down.make({ ref, process: A, reason: NOPROC, to: toW }),
+        ]);
         const inbox = store.rows().filter((row) => row.stream === "watcher:1/inbox");
         expect(new Set(inbox.map((row) => row.id)).size).toBe(2);
       });
@@ -371,7 +420,8 @@ describe("P33, an inbox read is total", () => {
     Schema.Struct({ m: Schema.TaggedStruct("DOWN", { ref: json(1) }) }),
   ]);
 
-  const hasM = (body: unknown): body is { readonly m: unknown } => Predicate.isObject(body) && Rec.has(body, "m");
+  const hasM = (body: unknown): body is { readonly m: unknown } =>
+    Predicate.isObject(body) && Rec.has(body, "m");
 
   // Plant: drop nested mail in envelopes with 2 to 4 keys. Shrinks to {ref: 0, m: []}.
   it.effect.prop(
@@ -401,9 +451,9 @@ describe("P33, an inbox read is total", () => {
         const letters = yield* fresh(store);
         expect(letters.map((letter) => JSON.stringify(letter.m))).toEqual(want);
         const last = store.rows().at(-1)!.rev;
-        yield* Mailbox.use((mailbox) => mailbox.send("watcher:1", "later", { hello: 1 }, from())).pipe(
-          Effect.provide(manager(store)),
-        );
+        yield* Mailbox.use((mailbox) =>
+          mailbox.send("watcher:1", "later", { hello: 1 }, from()),
+        ).pipe(Effect.provide(manager(store)));
         expect((yield* fresh(store, last)).map((letter) => letter.id)).toEqual(["later"]);
       }),
     { arbitrary: { seed: 119120, runs: 40, size: 110 } },
@@ -437,7 +487,10 @@ describe("P33, every brain-written line records who asked", () => {
         );
         asks(added(store, before), clientKey);
         yield* ProcessManager.use((p) =>
-          p.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from()),
+          p.start(
+            first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+            from(),
+          ),
         ).pipe(Effect.provide(manager(store, brain(), ids(W).next)));
         before = store.rows();
         yield* monitor(store, "watch:1", A, watcherKey);
@@ -459,7 +512,9 @@ describe("P33, every brain-written line records who asked", () => {
     "asked is kept out of the trust check: another writer's line naming the brain counts for nothing",
     [
       Arbitrary.schema(nameInput).pipe(
-        Arbitrary.filter((name) => !["gateway", "processes"].includes(name) && !Str.startsWith("client:")(name)),
+        Arbitrary.filter(
+          (name) => !["gateway", "processes"].includes(name) && !Str.startsWith("client:")(name),
+        ),
       ),
     ],
     examples([["counter:1"]], (name: string) => {
@@ -499,7 +554,9 @@ describe("P33, a process name never meets a gateway stream", () => {
       const store = storage();
 
       return Effect.gen(function* () {
-        const answer = yield* Effect.result(ProcessManager.use((p) => p.start(first("start:gateway", name), from())));
+        const answer = yield* Effect.result(
+          ProcessManager.use((p) => p.start(first("start:gateway", name), from())),
+        );
         expect(Result.isFailure(answer)).toBe(true);
 
         if (Result.isFailure(answer)) {

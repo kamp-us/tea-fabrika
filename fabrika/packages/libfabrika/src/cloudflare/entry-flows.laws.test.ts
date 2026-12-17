@@ -2,6 +2,7 @@
 // entries over in-memory platform handles. Split out of readers.laws.test.ts unchanged so each file
 // stays under about 60 s on a CI leg.
 import { DatabaseSync } from "node:sqlite";
+
 import {
   DurableObjectState as ObjectState,
   fromDurableObjectState,
@@ -9,7 +10,6 @@ import {
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { runsFor } from "@kampus/vitest";
 import { Context, Effect, Exit, Layer, Match, Predicate, Schema, Scope } from "effect";
-
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
@@ -17,6 +17,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Formatter from "effect/Formatter";
 import * as Str from "effect/String";
 import { vi } from "vitest";
+
 import { Writer } from "../coordination/index.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { Start } from "../processes/Process.ts";
@@ -28,25 +29,37 @@ import type { GatewayCalls } from "./bindings.ts";
 import { ConnectionService, connectionRuntime } from "./connection.ts";
 import { fetch } from "./fetch.ts";
 import { recordPartImplementation } from "./record.ts";
-import { ProcessService, ProjectService, processRuntime, projectRuntime, settingsReply, type Env } from "./runtime.ts";
+import {
+  ProcessService,
+  ProjectService,
+  processRuntime,
+  projectRuntime,
+  settingsReply,
+  type Env,
+} from "./runtime.ts";
 import * as SettingsTest from "./SettingsTest.ts";
 
-class EntryFailure extends Schema.TaggedError<EntryFailure, { readonly brand: unique symbol }>()("EntryFailure", {
-  cause: Schema.Defect(),
-}) {}
+class EntryFailure extends Schema.TaggedError<EntryFailure, { readonly brand: unique symbol }>()(
+  "EntryFailure",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 // The Project keeps each built-in program by its hash, the SHA-256 of its source (`BuiltProgram`).
 const FIXTURE = {
   hash: await Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode("fixture"))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    ),
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode("fixture")),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
   ),
   source: "fixture",
 };
 
 /** A fresh Ed25519 public key in JWK's `x` form (base64url), from Effect's Signature on WebCrypto. */
-const freshPublicKey = Signature.Signature.use((signature) => signature.generateKeyPair(Signature.ed25519)).pipe(
+const freshPublicKey = Signature.Signature.use((signature) =>
+  signature.generateKeyPair(Signature.ed25519),
+).pipe(
   Effect.flatMap(({ publicKey }) => Signature.toBytes(publicKey)),
   Effect.map(Base64Url.encode),
   Effect.provide(Signature.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))),
@@ -54,9 +67,16 @@ const freshPublicKey = Signature.Signature.use((signature) => signature.generate
 
 // SQL drivers throw at the synchronous platform boundary, before the service translates them.
 const settingsExec =
-  (base: Sql, failed: () => boolean, cause: Error, counted: (kind: "read" | "append") => void): Sql["exec"] =>
+  (
+    base: Sql,
+    failed: () => boolean,
+    cause: Error,
+    counted: (kind: "read" | "append") => void,
+  ): Sql["exec"] =>
   (query, ...args) => {
-    const settings = args.some((arg) => Predicate.isString(arg) && Str.startsWith("settings/instance/")(arg));
+    const settings = args.some(
+      (arg) => Predicate.isString(arg) && Str.startsWith("settings/instance/")(arg),
+    );
 
     if (settings && /SELECT \* FROM entries WHERE stream = \? AND rev > \?/i.test(query)) {
       counted("read");
@@ -202,7 +222,11 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
 
     const open: SettingsTest.Driver["open"] = Effect.fnUntraced(function* (path, corrupt) {
       const context = yield* Effect.context<never>();
-      const config = { ...input, ...input.founding, port: Number(input.settings.values["instance.port"]) };
+      const config = {
+        ...input,
+        ...input.founding,
+        port: Number(input.settings.values["instance.port"]),
+      };
       const db = path === "Project" ? local : yield* database;
       const sql = path === "Project" ? settingsSql : nodeSql(db);
       const values = new Map<string, unknown>();
@@ -213,7 +237,9 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
         build: input.build,
         owner: Writer.cases.person.make({ key: "fixture-writer", for: input.founding.person }),
       });
-      const encoded = Formatter.formatJson(corrupt === undefined ? input : StartsTest.corrupt(input, corrupt, secret));
+      const encoded = Formatter.formatJson(
+        corrupt === undefined ? input : StartsTest.corrupt(input, corrupt, secret),
+      );
 
       let attached = Attached.cases.online.make({
         client: "fixture-client",
@@ -248,7 +274,10 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
         },
         storage: {
           sql: {
-            exec: (query: string, ...args: Parameters<typeof sql.exec> extends [string, ...infer A] ? A : never) => {
+            exec: (
+              query: string,
+              ...args: Parameters<typeof sql.exec> extends [string, ...infer A] ? A : never
+            ) => {
               if (/CREATE TABLE IF NOT EXISTS (unsent|spans|content|process_state)/i.test(query)) {
                 consumers++;
               }
@@ -307,7 +336,9 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
             swap: async () => ({ _tag: "same" }),
           }),
         },
-        CONNECTION: { getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 0 }) },
+        CONNECTION: {
+          getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 0 }),
+        },
         RECORD: {
           getByName: () => ({
             write: async (...args: unknown[]) => {
@@ -332,7 +363,13 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
 
             return {
               getEntrypoint: () => ({
-                describe: async () => ({ name: "test/fixture", v: 1, writes: {}, inputs: {}, cmds: [] }),
+                describe: async () => ({
+                  name: "test/fixture",
+                  v: 1,
+                  writes: {},
+                  inputs: {},
+                  cmds: [],
+                }),
               }),
             };
           },
@@ -364,7 +401,9 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
           return response.status;
         });
       } else if (path === "RecordPart") {
-        const scope = yield* Effect.acquireRelease(Scope.make(), (owned) => Scope.close(owned, Exit.void));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (owned) =>
+          Scope.close(owned, Exit.void),
+        );
         close = Scope.close(scope, Exit.void);
 
         // Construct only the stable holder here. The operation must perform the fallible gate.
@@ -388,7 +427,11 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
             Match.when(1, () => part.read(chain, 0, 0)),
             Match.when(2, () => part.content(chain, 0, "absent")),
             Match.orElse(() =>
-              part.deleteContent(chain, 0, "absent", { by: "fixture-writer", at: 0, reason: "requested" }),
+              part.deleteContent(chain, 0, "absent", {
+                by: "fixture-writer",
+                at: 0,
+                reason: "requested",
+              }),
             ),
           );
         });
@@ -416,7 +459,10 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
                 Match.when("Connection", () =>
                   ConnectionService.use((service) =>
                     choice % 2 === 0
-                      ? service.message(socket, JSON.stringify({ jsonrpc: "2.0", method: "ping", id: choice }))
+                      ? service.message(
+                          socket,
+                          JSON.stringify({ jsonrpc: "2.0", method: "ping", id: choice }),
+                        )
                       : service.probe("fixture-session"),
                   ),
                 ),
@@ -428,7 +474,10 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
                       : service
                           .processStart(
                             Start.cases.first.make({
-                              id: choice % 2 === 0 ? `birth-${config.start}` : `birth-${config.start}-${choice}`,
+                              id:
+                                choice % 2 === 0
+                                  ? `birth-${config.start}`
+                                  : `birth-${config.start}-${choice}`,
                               name: choice % 2 === 0 ? "child" : `child-${choice}`,
                               code: { program: "test/fixture", hash: FIXTURE.hash },
                             }),
@@ -477,7 +526,9 @@ SettingsTest.suite(runsFor({ fast: 9, full: 34 }), 3, (recipe, secret) =>
 
         for (const table of tables) {
           const rows = databases.flatMap((db) =>
-            db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(table) === undefined
+            db
+              .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?")
+              .get(table) === undefined
               ? []
               : db.prepare(`SELECT * FROM ${table}`).all(),
           );

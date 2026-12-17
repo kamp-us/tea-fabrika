@@ -1,5 +1,6 @@
 import type { Shell } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { endOf, type TileJobs, watchJobs } from "./tile-jobs.ts";
 
 // One tile's jobs, watched by hand: the host's table and each run's end, in either order, by a
@@ -53,7 +54,10 @@ describe("a tile's jobs", () => {
     w.at(5000);
     w.watch.table(table(pipe, { ...theirs, background: true }), mine);
     expect(w.told).toEqual([
-      { running: [{ n: 1, text: "seq --to 9 | tally", since: 1000, foreground: true }], ended: null },
+      {
+        running: [{ n: 1, text: "seq --to 9 | tally", since: 1000, foreground: true }],
+        ended: null,
+      },
     ]);
   });
 

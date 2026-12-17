@@ -20,6 +20,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { storeFor } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import { Process } from "../Process.ts";
@@ -72,7 +73,11 @@ const End = Schema.Literals(["ok", "fail", "dieOnce", "waitOnce"]);
 type End = typeof End.Type;
 
 /** A step that makes its calls, in order, then ends as it says. One that ends well notes its id in `Acted`. */
-export const Act = Schema.TaggedStruct("act", { id: Schema.Int, calls: Schema.Array(Call), end: End });
+export const Act = Schema.TaggedStruct("act", {
+  id: Schema.Int,
+  calls: Schema.Array(Call),
+  end: End,
+});
 
 export type Act = typeof Act.Type;
 
@@ -89,7 +94,10 @@ type Sent = typeof Inputs.Type | Program.Delivery<typeof Inputs.Type>;
 
 const Mark = State.make("mark", { schema: Schema.Int, defaultValue: () => 0 });
 
-const Acted = State.make("acted", { schema: Schema.Array(Schema.Int), defaultValue: (): ReadonlyArray<number> => [] });
+const Acted = State.make("acted", {
+  schema: Schema.Array(Schema.Int),
+  defaultValue: (): ReadonlyArray<number> => [],
+});
 
 const Shown = Schema.Struct({ mark: Schema.Int, acted: Schema.Array(Schema.Int) });
 
@@ -222,7 +230,10 @@ const callAll = (lab: Lab, calls: ReadonlyArray<Call>, first: boolean) =>
     { discard: true },
   );
 
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 /** How a body ends, on run `run`. */
 const ending = (lab: Lab, end: End, run: number) => {
@@ -234,7 +245,9 @@ const ending = (lab: Lab, end: End, run: number) => {
     case "dieOnce":
       return run === 1 ? Effect.die(new Error("a body died on its first run")) : Effect.void;
     case "waitOnce":
-      return run === 1 ? Effect.andThen(Deferred.succeed(lab.entered, undefined), Effect.never) : Effect.void;
+      return run === 1
+        ? Effect.andThen(Deferred.succeed(lab.entered, undefined), Effect.never)
+        : Effect.void;
   }
 };
 
@@ -252,7 +265,11 @@ const body = (lab: Lab) => (message: typeof Inputs.Type) =>
         const run = ran(lab, `timeout-${message.ref}`);
         const step = yield* Program.Step;
 
-        lab.fired.push({ ref: message.ref, at: DateTime.toEpochMillis(message.at), delivery: step.id });
+        lab.fired.push({
+          ref: message.ref,
+          at: DateTime.toEpochMillis(message.at),
+          delivery: step.id,
+        });
 
         return yield* ending(lab, lab.timeout, run);
       }
@@ -313,7 +330,9 @@ const on = (opened: Opened): Layer.Layer<Journal> =>
 /** The part of a saved Model the timer laws read. */
 const Kept = Schema.Struct({
   states: Schema.Struct({ acted: Schema.optionalKey(Schema.Array(Schema.Int)) }),
-  timers: Schema.optionalKey(Schema.Array(Schema.Struct({ ref: Schema.String, at: Schema.Finite }))),
+  timers: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ ref: Schema.String, at: Schema.Finite })),
+  ),
   answers: Schema.Record(Schema.String, Schema.Array(Schema.Unknown)),
 });
 
@@ -326,7 +345,10 @@ export const keptOn = (opened: Opened) =>
 
       return {
         timers: Option.match(found, { onNone: () => [], onSome: (kept) => kept.timers ?? [] }),
-        answered: Option.match(found, { onNone: () => [], onSome: (kept) => Object.keys(kept.answers) }),
+        answered: Option.match(found, {
+          onNone: () => [],
+          onSome: (kept) => Object.keys(kept.answers),
+        }),
         acted: Option.match(found, { onNone: () => [], onSome: (kept) => kept.states.acted ?? [] }),
       };
     },
@@ -392,7 +414,9 @@ export const life = (
 
     const ended = Effect.flatMap(Fiber.await(fiber), (exit) =>
       Effect.die(
-        new Error(`the process ended while a law waited: ${Exit.isSuccess(exit) ? "well" : Cause.pretty(exit.cause)}`),
+        new Error(
+          `the process ended while a law waited: ${Exit.isSuccess(exit) ? "well" : Cause.pretty(exit.cause)}`,
+        ),
       ),
     );
 
@@ -466,7 +490,11 @@ export const timerLaws = <E>(
         const first = yield* life(timers(lab)(), opened);
 
         yield* first.send(
-          Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }], end: "ok" }),
+          Act.make({
+            id: 0,
+            calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }],
+            end: "ok",
+          }),
         );
         yield* first.probe(1);
         yield* stop === "end" ? first.end : first.cut;
@@ -485,7 +513,9 @@ export const timerLaws = <E>(
           yield* second.cut;
         }
 
-        const last = cutTimeout ? yield* life(timers(lab)(), opened, { first: [Probe.make({ n: 3 })] }) : second;
+        const last = cutTimeout
+          ? yield* life(timers(lab)(), opened, { first: [Probe.make({ n: 3 })] })
+          : second;
 
         yield* last.shows(cutTimeout ? 3 : 2);
 
@@ -494,7 +524,11 @@ export const timerLaws = <E>(
         expect(
           lab.log.slice(lab.log.indexOf("probe-1") + 1),
           "the timeout is the first step of each later life, before its first new message",
-        ).toEqual(cutTimeout ? [`timeout-${ref}`, `timeout-${ref}`, "probe-3"] : [`timeout-${ref}`, "probe-2"]);
+        ).toEqual(
+          cutTimeout
+            ? [`timeout-${ref}`, `timeout-${ref}`, "probe-3"]
+            : [`timeout-${ref}`, "probe-2"],
+        );
         expect(
           lab.fired.map((fired) => [fired.ref, fired.at, fired.delivery]),
           "one timeout, its point the one it was set for, run again under the same delivery when cut",

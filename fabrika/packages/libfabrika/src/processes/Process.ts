@@ -86,10 +86,16 @@ export {
 export const RESTART = "restart";
 
 /** @internal The words a supervisor chooses for a fresh restart. */
-export const RestartReason = Schema.Literals([RESTART, ...ExitReason.cases.crashed.fields.phase.literals]);
+export const RestartReason = Schema.Literals([
+  RESTART,
+  ...ExitReason.cases.crashed.fields.phase.literals,
+]);
 
 /** @internal Fresh decisions only; saved and public requests still use Start. */
-export const StartAgain = Start.cases.again.mapFields((fields) => ({ ...fields, reason: RestartReason }));
+export const StartAgain = Start.cases.again.mapFields((fields) => ({
+  ...fields,
+  reason: RestartReason,
+}));
 
 const PROCESSES = "processes";
 
@@ -104,10 +110,14 @@ const RESERVED = `(?!(?:${PROCESSES}|gateway)$)`;
  *
  * @category schemas
  */
-export const ProcessName = Text.check(Schema.isPattern(new RegExp(`^${RESERVED}(?!${CLIENTS})[a-z0-9][a-z0-9._:-]*$`)));
+export const ProcessName = Text.check(
+  Schema.isPattern(new RegExp(`^${RESERVED}(?!${CLIENTS})[a-z0-9][a-z0-9._:-]*$`)),
+);
 
 /** A client id has no `:`, the mark of a process name such as `counter:1`. */
-const ClientId = Text.check(Schema.isPattern(new RegExp(`^(?!${PROCESSES}$)[a-z0-9][a-z0-9._-]*$`)));
+const ClientId = Text.check(
+  Schema.isPattern(new RegExp(`^(?!${PROCESSES}$)[a-z0-9][a-z0-9._-]*$`)),
+);
 
 /**
  * Who is calling the process table: the `owner`, which may act only on names it registered, and
@@ -116,7 +126,10 @@ const ClientId = Text.check(Schema.isPattern(new RegExp(`^(?!${PROCESSES}$)[a-z0
  *
  * @category models
  */
-export type Caller = { readonly owner: typeof Owner.Type; readonly recipient: typeof Recipient.Type };
+export type Caller = {
+  readonly owner: typeof Owner.Type;
+  readonly recipient: typeof Recipient.Type;
+};
 
 /** Where a registered name's own lifecycle events live: `processes/<name>`. */
 const eventStream = (name: string): string => `${PROCESSES}/${name}`;
@@ -132,7 +145,11 @@ const eventStream = (name: string): string => `${PROCESSES}/${name}`;
  *
  * @category guards
  */
-export const brainOnly = (write: { readonly stream: string; readonly id: string; readonly tag: string }): boolean =>
+export const brainOnly = (write: {
+  readonly stream: string;
+  readonly id: string;
+  readonly tag: string;
+}): boolean =>
   write.stream === PROCESSES ||
   Str.startsWith(`${PROCESSES}/`)(write.stream) ||
   Str.endsWith("/dead")(write.stream) ||
@@ -193,7 +210,8 @@ const deadFields = {
 };
 
 const oneErrorPerTry = Schema.makeFilter(
-  (value: Schema.Struct.Type<typeof deadFields>) => value.errors.length === value.tries || "one error class per try",
+  (value: Schema.Struct.Type<typeof deadFields>) =>
+    value.errors.length === value.tries || "one error class per try",
 );
 
 /**
@@ -262,7 +280,9 @@ export const Recovered = Schema.TaggedUnion({
  *
  * @category decoding
  */
-export const recoverActivity = (raw: unknown): Result.Result<typeof Recovered.Type, LedgerError> => {
+export const recoverActivity = (
+  raw: unknown,
+): Result.Result<typeof Recovered.Type, LedgerError> => {
   if (raw === undefined) {
     return Result.succeed(Recovered.cases.idle.make({}));
   }
@@ -298,8 +318,12 @@ export const recoverActivity = (raw: unknown): Result.Result<typeof Recovered.Ty
  *
  * @category guards
  */
-export const canRestart = (times: ReadonlyArray<number>, now: number, period: number, intensity: number): boolean =>
-  times.filter((at) => at >= now - period).length + 1 <= intensity;
+export const canRestart = (
+  times: ReadonlyArray<number>,
+  now: number,
+  period: number,
+  intensity: number,
+): boolean => times.filter((at) => at >= now - period).length + 1 <= intensity;
 
 /**
  * Error for a call the process table refuses. A refusal writes nothing.
@@ -418,7 +442,11 @@ const decodeAcked = Schema.decodeUnknownOption(Acked);
  *
  * @category getters
  */
-export const ackedPos = (turn: Pick<LedgerTurn, "read" | "head">, name: string, by: string): Rev => {
+export const ackedPos = (
+  turn: Pick<LedgerTurn, "read" | "head">,
+  name: string,
+  by: string,
+): Rev => {
   const stream = acked(name);
   const newest = [...turn.read(stream, Math.max(0, turn.head(stream) - 1))].at(-1);
 
@@ -427,7 +455,9 @@ export const ackedPos = (turn: Pick<LedgerTurn, "read" | "head">, name: string, 
     : Option.match(decodeAcked(valueFor(newest)), { onNone: () => 0, onSome: (ack) => ack.pos });
 };
 
-const decodeIdParts = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)));
+const decodeIdParts = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.Unknown)),
+);
 
 const led = (word: string) => {
   const lead = Str.slice(0, -1)(JSON.stringify([word]));
@@ -465,7 +495,9 @@ const registered = (control: ReadonlyArray<Entry>, by: string): ReadonlyArray<st
   ...new Set(
     control
       .filter((entry) => entry._tag === "registered" && entry.by === by)
-      .map((entry) => Schema.decodeUnknownSync(ProcessEvent.cases.registered)(valueFor(entry)).name),
+      .map(
+        (entry) => Schema.decodeUnknownSync(ProcessEvent.cases.registered)(valueFor(entry)).name,
+      ),
   ),
 ];
 
@@ -508,12 +540,16 @@ export class ProcessTable {
   }
 
   /** Every entry `read` folds from rev 0, oldest first. */
-  static entries(read: (stream: string, after: number) => Iterable<Entry>, by: string): ReadonlyArray<Entry> {
+  static entries(
+    read: (stream: string, after: number) => Iterable<Entry>,
+    by: string,
+  ): ReadonlyArray<Entry> {
     const control = [...read(ProcessTable.stream, 0)];
 
-    return [...control, ...registered(control, by).flatMap((name) => [...read(eventStream(name), 0)])].sort(
-      (a, b) => a.rev - b.rev,
-    );
+    return [
+      ...control,
+      ...registered(control, by).flatMap((name) => [...read(eventStream(name), 0)]),
+    ].sort((a, b) => a.rev - b.rev);
   }
 
   /**
@@ -526,7 +562,10 @@ export class ProcessTable {
    * writes there, and it writes a name's first event in the turn that registers it, after that line.
    * So a name registered past `rev` has nothing to fold at or below `rev` either.
    */
-  after(read: (stream: string, after: number) => Iterable<Entry>, rev: number): ReadonlyArray<Entry> {
+  after(
+    read: (stream: string, after: number) => Iterable<Entry>,
+    rev: number,
+  ): ReadonlyArray<Entry> {
     const control = [...read(ProcessTable.stream, rev)];
     const names = new Set([...this.#model.names.keys(), ...registered(control, this.#by)]);
 
@@ -540,7 +579,11 @@ export class ProcessTable {
     return new ProcessTable(entries, this.#by, this);
   }
 
-  start(request: Start, caller: Caller, from: From): Result.Result<Option.Option<StartAnswer>, ProcessError> {
+  start(
+    request: Start,
+    caller: Caller,
+    from: From,
+  ): Result.Result<Option.Option<StartAnswer>, ProcessError> {
     if (!Schema.is(ProcessName)(request.name)) {
       return denied("bad_name");
     }
@@ -552,7 +595,11 @@ export class ProcessTable {
     const saved = Option.getOrUndefined(this.saved(request.id));
 
     if (saved !== undefined) {
-      if (!Equal.equals(saved.request, request) || saved.from.for !== from.for || saved.from.parent !== from.parent) {
+      if (
+        !Equal.equals(saved.request, request) ||
+        saved.from.for !== from.for ||
+        saved.from.parent !== from.parent
+      ) {
         return denied("id_reused");
       }
 
@@ -595,11 +642,15 @@ export class ProcessTable {
 
   /** The life a start id saved, under whichever name it started. */
   saved(id: string): Option.Option<Life> {
-    return Option.fromUndefinedOr([...this.#model.lives.values()].find((life) => life.request.id === id));
+    return Option.fromUndefinedOr(
+      [...this.#model.lives.values()].find((life) => life.request.id === id),
+    );
   }
 
   /** OTP's `whereis`: the name's program and its current life. Public, so it checks no owner. */
-  whereis(name: string): Option.Option<{ readonly program: string; readonly state: typeof State.Type }> {
+  whereis(
+    name: string,
+  ): Option.Option<{ readonly program: string; readonly state: typeof State.Type }> {
     const registered = this.#model.names.get(name);
     const life = this.#model.lives.get(this.#model.current.get(name) ?? "");
 
@@ -668,7 +719,11 @@ export class ProcessTable {
   }
 
   /** The life a decoded exit ends; an ended process answers again only to the same reason. */
-  exit(process: string, reason: ExitReason, owner: typeof Owner.Type): Result.Result<Life, ProcessError> {
+  exit(
+    process: string,
+    reason: ExitReason,
+    owner: typeof Owner.Type,
+  ): Result.Result<Life, ProcessError> {
     const parent = this.parent(process, owner);
 
     if (Result.isFailure(parent)) {
@@ -677,11 +732,17 @@ export class ProcessTable {
 
     const { state, exited } = parent.success;
 
-    return state._tag !== "live" && (exited === undefined || !sameReason(exited, reason)) ? denied("ended") : parent;
+    return state._tag !== "live" && (exited === undefined || !sameReason(exited, reason))
+      ? denied("ended")
+      : parent;
   }
 
   /** The life a supervisor gives up on; refused while that process still lives. */
-  down(process: string, reason: string, owner: typeof Owner.Type): Result.Result<Life, ProcessError> {
+  down(
+    process: string,
+    reason: string,
+    owner: typeof Owner.Type,
+  ): Result.Result<Life, ProcessError> {
     if (!isText(reason)) {
       return denied("bad_text");
     }
@@ -696,7 +757,11 @@ export class ProcessTable {
   }
 
   /** The round to write for a new or renewed watch; none when this watch is already live. */
-  monitor(ref: string, process: string, to: typeof Recipient.Type): Result.Result<Option.Option<number>, ProcessError> {
+  monitor(
+    ref: string,
+    process: string,
+    to: typeof Recipient.Type,
+  ): Result.Result<Option.Option<number>, ProcessError> {
     if (!isText(ref)) {
       return denied("bad_text");
     }
@@ -781,7 +846,9 @@ export class ProcessTable {
       return "mail";
     }
 
-    const round = Array.from({ length: watch.round }, (_, n) => n + 1).find((n) => entry.id === signalId(to, ref, n));
+    const round = Array.from({ length: watch.round }, (_, n) => n + 1).find(
+      (n) => entry.id === signalId(to, ref, n),
+    );
 
     if (round === undefined) {
       return "mail";

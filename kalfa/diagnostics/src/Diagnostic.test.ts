@@ -2,6 +2,7 @@
 // a reported diagnostic and a declared code. They are laws D1 to D4 and D18 to D23.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Result, Schema } from "effect";
+
 import {
   type Break,
   blank,
@@ -42,11 +43,14 @@ import {
 } from "./Diagnostic.test-support.ts";
 import * as Diagnostic from "./Diagnostic.ts";
 
-const takesCode = (input: string): boolean => Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Code)(input));
+const takesCode = (input: string): boolean =>
+  Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Code)(input));
 
-const takesPlace = (input: object): boolean => Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Place)(input));
+const takesPlace = (input: object): boolean =>
+  Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Place)(input));
 
-const takesReported = (input: object): boolean => Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Reported)(input));
+const takesReported = (input: object): boolean =>
+  Exit.isSuccess(Schema.decodeUnknownExit(Diagnostic.Reported)(input));
 
 // D1. Plant: let the pattern allow "/" inside the name, and the second-slash break is accepted.
 describe("D1, the code's form", () => {
@@ -57,7 +61,9 @@ describe("D1, the code's form", () => {
       expect(takesCode(toCode(parts)), toCode(parts)).toBe(true);
 
       for (const broken of CODE_BREAKS) {
-        expect(takesCode(broken.apply(parts)), `${broken.name}: ${broken.apply(parts)}`).toBe(false);
+        expect(takesCode(broken.apply(parts)), `${broken.name}: ${broken.apply(parts)}`).toBe(
+          false,
+        );
       }
     },
     { arbitrary: { seed: SEED, runs: 200 } },
@@ -65,13 +71,17 @@ describe("D1, the code's form", () => {
 });
 
 // Each of a law's cases must be taken or refused, and the failure names the class and the value.
-const expectTaken = (cases: ReadonlyArray<{ readonly name: string; readonly value: object }>): void => {
+const expectTaken = (
+  cases: ReadonlyArray<{ readonly name: string; readonly value: object }>,
+): void => {
   for (const { name, value } of cases) {
     expect(takesPlace(value), `${name}: ${JSON.stringify(value)}`).toBe(true);
   }
 };
 
-const expectRefused = (cases: ReadonlyArray<{ readonly name: string; readonly value: object }>): void => {
+const expectRefused = (
+  cases: ReadonlyArray<{ readonly name: string; readonly value: object }>,
+): void => {
   for (const { name, value } of cases) {
     expect(takesPlace(value), `${name}: ${JSON.stringify(value)}`).toBe(false);
   }
@@ -204,7 +214,12 @@ describe("D23, no login name in any output", () => {
 
             expect(Result.isFailure(decoded), label).toBe(true);
 
-            const run = yield* observed("demo/leak", { severity: "error", message: "m", place: value, hint: "h" });
+            const run = yield* observed("demo/leak", {
+              severity: "error",
+              message: "m",
+              place: value,
+              hint: "h",
+            });
             const refusal = schemaErrorIn(run.exit);
 
             expect(refusal, label).toBeDefined();
@@ -227,9 +242,10 @@ describe("D23, no login name in any output", () => {
 
           expect(start === "~" || start.startsWith("$"), name).toBe(true);
           expect(Diagnostic.formatPlace(value).startsWith(`${start}/`), name).toBe(true);
-          expect(Schema.encodeSync(Diagnostic.Place)(Schema.decodeUnknownSync(Diagnostic.Place)(value)), name).toEqual(
-            value,
-          );
+          expect(
+            Schema.encodeSync(Diagnostic.Place)(Schema.decodeUnknownSync(Diagnostic.Place)(value)),
+            name,
+          ).toEqual(value);
         }
       }),
     { arbitrary: { seed: SEED, runs: 100 } },
@@ -278,9 +294,11 @@ describe("D3, a reported diagnostic", () => {
     ({ drawn: { good, odd }, blanks, severity }) => {
       for (const each of [good, ...odd]) {
         expect(takesReported(each)).toBe(true);
-        expect(Schema.encodeSync(Diagnostic.Reported)(Schema.decodeUnknownSync(Diagnostic.Reported)(each))).toEqual(
-          each,
-        );
+        expect(
+          Schema.encodeSync(Diagnostic.Reported)(
+            Schema.decodeUnknownSync(Diagnostic.Reported)(each),
+          ),
+        ).toEqual(each);
       }
 
       // Each kind of blank, beside the good fields, and the drawn blank beside each kind of odd good field.
@@ -300,7 +318,9 @@ describe("D3, a reported diagnostic", () => {
 });
 
 // Text with whitespace around it, which `make` keeps as given.
-const markdown = Arbitrary.all([blank, goodText, blank]).pipe(Arbitrary.map((parts) => parts.join("")));
+const markdown = Arbitrary.all([blank, goodText, blank]).pipe(
+  Arbitrary.map((parts) => parts.join("")),
+);
 
 // D4. Plant: trim `explain` before keeping it, and a text with spaces around it comes back changed.
 describe("D4, make declares", () => {
@@ -326,9 +346,10 @@ describe("D4, make declares", () => {
     { parts: codeParts, blanks: blank },
     ({ parts, blanks }) => {
       for (const broken of CODE_BREAKS) {
-        expect(() => Diagnostic.make(broken.apply(parts), { explain: "A long text." }), broken.name).toThrow(
-          broken.apply(parts),
-        );
+        expect(
+          () => Diagnostic.make(broken.apply(parts), { explain: "A long text." }),
+          broken.name,
+        ).toThrow(broken.apply(parts));
       }
 
       for (const blanked of blanksFrom(blanks)) {
@@ -341,7 +362,8 @@ describe("D4, make declares", () => {
   );
 });
 
-const declare = (code: string): Diagnostic.Declared => Diagnostic.make(code, { explain: "A long text." });
+const declare = (code: string): Diagnostic.Declared =>
+  Diagnostic.make(code, { explain: "A long text." });
 
 // What `fromError` finds in a value, or nothing.
 const readCarried = (value: Failure): Diagnostic.Carried | undefined =>
@@ -424,7 +446,9 @@ describe("D28, a getter that throws is not caught", () => {
 
         // A read that throws is a defect of the run, and one that does not is a success.
         const exit = yield* Effect.exit(Effect.sync(() => Diagnostic.fromError(shaped.value)));
-        const defect = Exit.isFailure(exit) ? Result.getOrUndefined(Cause.findDefect(exit.cause)) : undefined;
+        const defect = Exit.isFailure(exit)
+          ? Result.getOrUndefined(Cause.findDefect(exit.cause))
+          : undefined;
 
         expect(reached([shaped])).toEqual(["g"]);
         expect(defect).toBe(boom);
@@ -458,7 +482,12 @@ describe("D29, carry keeps what it is given, unchecked", () => {
         expect(carried.fields.place, name).toBe(spread.place);
         expect(carried.fields.severity, name).toBe("error");
         // Nothing else rides along.
-        expect(Object.keys(carried.fields).toSorted(), name).toEqual(["hint", "message", "place", "severity"]);
+        expect(Object.keys(carried.fields).toSorted(), name).toEqual([
+          "hint",
+          "message",
+          "place",
+          "severity",
+        ]);
       }
     },
     { arbitrary: { seed: SEED, runs: 200 } },

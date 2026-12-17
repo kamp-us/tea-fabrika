@@ -13,6 +13,7 @@ import {
   Schema,
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
+
 import * as Credentials from "./Credentials.ts";
 import { ORIGIN } from "./Fetch.test-support.ts";
 import * as ProcessRepository from "./ProcessRepository.ts";
@@ -88,11 +89,16 @@ const script =
         if (call.rest.includes("--show-object-format")) {
           return {
             code: 0,
-            stdout: world.probe ?? `${world.repositoryShallow}\n${world.format ?? "sha1"}\n${GIT_DIR}\n${OBJECTS}\n`,
+            stdout:
+              world.probe ??
+              `${world.repositoryShallow}\n${world.format ?? "sha1"}\n${GIT_DIR}\n${OBJECTS}\n`,
           };
         }
 
-        return { code: 0, stdout: gitDirectory(call).endsWith("fetch.git") ? `${world.fetchedShallow}\n` : ".\n" };
+        return {
+          code: 0,
+          stdout: gitDirectory(call).endsWith("fetch.git") ? `${world.fetchedShallow}\n` : ".\n",
+        };
       case "fetch":
         return world.fetch;
       case "for-each-ref":
@@ -104,7 +110,13 @@ const script =
 
 /** One thing the call did to the file system, and how many commands had run by then. */
 export interface Event {
-  readonly op: "makeTempDirectory" | "writeFileString" | "readDirectory" | "rename" | "refusedRename" | "remove";
+  readonly op:
+    | "makeTempDirectory"
+    | "writeFileString"
+    | "readDirectory"
+    | "rename"
+    | "refusedRename"
+    | "remove";
   readonly path: string;
   readonly other?: string | undefined;
   readonly data?: string;
@@ -155,7 +167,11 @@ const ending = (removal: Removal): Effect.Effect<void, PlatformError.PlatformErr
   }
 };
 
-const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }, removal: Removal, options: Disk) =>
+const recording = (
+  stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> },
+  removal: Removal,
+  options: Disk,
+) =>
   Effect.gen(function* () {
     const events = yield* Cell.make<ReadonlyArray<Event>>([]);
     const reached = yield* Deferred.make<void>();
@@ -165,7 +181,9 @@ const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }
 
     // The call of that kind runs, and then the call waits for the law to open the gate.
     const held = (at: Hold) =>
-      options.hold === at ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(opened)) : Effect.void;
+      options.hold === at
+        ? Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(opened))
+        : Effect.void;
 
     const note = (event: Omit<Event, "commands">) =>
       Effect.flatMap(stand.calls, (calls) =>
@@ -176,7 +194,12 @@ const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }
       const folder = `${options?.directory}/${options?.prefix}${(made += 1)}`;
 
       return Effect.as(
-        note({ op: "makeTempDirectory", path: options?.directory ?? "", other: options?.prefix, data: folder }),
+        note({
+          op: "makeTempDirectory",
+          path: options?.directory ?? "",
+          other: options?.prefix,
+          data: folder,
+        }),
         folder,
       );
     };
@@ -188,7 +211,9 @@ const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }
       makeTempDirectory,
       // As the Node file system makes one: the release removes the folder, and dies when the removal fails, which no time limit can drop.
       makeTempDirectoryScoped: (options) =>
-        Effect.acquireRelease(makeTempDirectory(options), (dir) => Effect.orDie(remove(dir, { recursive: true }))),
+        Effect.acquireRelease(makeTempDirectory(options), (dir) =>
+          Effect.orDie(remove(dir, { recursive: true })),
+        ),
       writeFileString: (path, data) => note({ op: "writeFileString", path, data }),
       readDirectory: (path) =>
         Effect.as(Effect.andThen(note({ op: "readDirectory", path }), held("listing")), [
@@ -198,7 +223,10 @@ const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }
         renamed += 1;
 
         if (renamed === options.refuse) {
-          return Effect.andThen(note({ op: "refusedRename", path: from, other: to }), Effect.fail(refusedRename));
+          return Effect.andThen(
+            note({ op: "refusedRename", path: from, other: to }),
+            Effect.fail(refusedRename),
+          );
         }
 
         const kind = to.slice(to.lastIndexOf(".") + 1);
@@ -218,7 +246,12 @@ const recording = (stand: { readonly calls: Effect.Effect<ReadonlyArray<Call>> }
     };
   });
 
-export const open = (world: World, removal: Removal, limits: Parameters<typeof settings>[0] = {}, options: Disk = {}) =>
+export const open = (
+  world: World,
+  removal: Removal,
+  limits: Parameters<typeof settings>[0] = {},
+  options: Disk = {},
+) =>
   Effect.gen(function* () {
     const stand = yield* standIn(script(world));
     const disk = yield* recording(stand, removal, options);
@@ -230,7 +263,11 @@ export const open = (world: World, removal: Removal, limits: Parameters<typeof s
     );
 
     return { repo: Context.get(context, Repository.Repository), stand, disk };
-  }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/usr/bin:/bin" } }))));
+  }).pipe(
+    Effect.provide(
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PATH: "/usr/bin:/bin" } })),
+    ),
+  );
 
 export type FetchFailure = Effect.Error<ReturnType<Repository.Repository["Service"]["fetch"]>>;
 
@@ -238,8 +275,11 @@ export const named = Remote.named(ORIGIN);
 
 export const under = refName("refs/heads/main");
 
-export const ask = (repo: Repository.Repository["Service"], remote: Remote.Remote = named, wanted = under) =>
-  Effect.result(repo.fetch({ remote, under: wanted }).pipe(Effect.provide(Credentials.none)));
+export const ask = (
+  repo: Repository.Repository["Service"],
+  remote: Remote.Remote = named,
+  wanted = under,
+) => Effect.result(repo.fetch({ remote, under: wanted }).pipe(Effect.provide(Credentials.none)));
 
 export const folderMade = (events: ReadonlyArray<Event>): string =>
   events.find((event) => event.op === "makeTempDirectory")?.data ?? "";

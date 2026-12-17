@@ -25,6 +25,7 @@ import {
   Schema,
   Record as Rec,
 } from "effect";
+
 import { type Hit, machinePaths, Place } from "./port-home.test-support.ts";
 
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
@@ -42,10 +43,16 @@ const HomeInput = Schema.Struct({
   roots: Schema.Struct({ home: Word, temp: Word, repo: Word }),
   // A character that makes a root's JSON-escaped or URL form differ from its plain form.
   spice: Schema.Literals(["", " sp", '"q', "\\b", "%25"]),
-  texts: few(Schema.Struct({ name: Word, words: Schema.Array(Word).check(Schema.isMaxLength(20)) }), 3),
+  texts: few(
+    Schema.Struct({ name: Word, words: Schema.Array(Word).check(Schema.isMaxLength(20)) }),
+    3,
+  ),
   jsons: few(Schema.Struct({ name: Word, keys: few(Word, 4), value: Word }), 3),
   dbs: few(
-    Schema.Struct({ name: Word, tables: few(Schema.Struct({ name: Word, rows: few(Word, 4), long: Pick }), 3) }),
+    Schema.Struct({
+      name: Word,
+      tables: few(Schema.Struct({ name: Word, rows: few(Word, 4), long: Pick }), 3),
+    }),
     2,
   ),
   plant: Schema.NullOr(
@@ -79,7 +86,9 @@ const writeHome = Effect.fnUntraced(function* (home: string, base: string, input
   const plant = input.plant;
 
   const planted =
-    plant === null ? null : { root: roots[plant.kind], full: Arr.join([roots[plant.kind], ...plant.tail], "/") };
+    plant === null
+      ? null
+      : { root: roots[plant.kind], full: Arr.join([roots[plant.kind], ...plant.tail], "/") };
 
   // The plant as it lands in a text or a cell, in its generated form.
   const text =
@@ -97,7 +106,12 @@ const writeHome = Effect.fnUntraced(function* (home: string, base: string, input
     const name = `${file.name}-${n}.txt`;
     let words = Arr.join(file.words, " ");
 
-    if (plant !== null && planted !== null && plant.place === "text" && plant.pick % input.texts.length === n) {
+    if (
+      plant !== null &&
+      planted !== null &&
+      plant.place === "text" &&
+      plant.pick % input.texts.length === n
+    ) {
       const before = file.words.slice(0, plant.at % (file.words.length + 1));
       const prefix = before.length === 0 ? "" : `${Arr.join(before, " ")} `;
       words = Arr.join([...before, text, ...file.words.slice(before.length)], " ");
@@ -113,7 +127,11 @@ const writeHome = Effect.fnUntraced(function* (home: string, base: string, input
 
   for (const [n, file] of input.jsons.entries()) {
     const name = `${file.name}-${n}.json`;
-    const hit = plant !== null && planted !== null && plant.place === "json" && plant.pick % input.jsons.length === n;
+    const hit =
+      plant !== null &&
+      planted !== null &&
+      plant.place === "json" &&
+      plant.pick % input.jsons.length === n;
     // A JSON file holds the path as a value, so its file holds it JSON-escaped; a URL stays a URL.
     const value = hit ? (plant.form === "url" ? text : planted.full) : file.value;
 
@@ -125,7 +143,10 @@ const writeHome = Effect.fnUntraced(function* (home: string, base: string, input
     );
 
     if (hit) {
-      const at = Option.getOrElse(Str.indexOf(Str.slice(1, -1)(Formatter.formatJson(value)))(body), () => -1);
+      const at = Option.getOrElse(
+        Str.indexOf(Str.slice(1, -1)(Formatter.formatJson(value)))(body),
+        () => -1,
+      );
       expected = {
         file: name,
         place: Place.cases.byte.make({ offset: encoder.encode(Str.slice(0, at)(body)).length }),
@@ -159,7 +180,9 @@ const writeHome = Effect.fnUntraced(function* (home: string, base: string, input
         const note = target && plant?.place === "cell" ? `${word} ${text}` : word;
 
         const body =
-          target && plant?.place === "overflow" ? `${Str.slice(0, cut)(long)}${text}${Str.slice(cut)(long)}` : long;
+          target && plant?.place === "overflow"
+            ? `${Str.slice(0, cut)(long)}${text}${Str.slice(cut)(long)}`
+            : long;
 
         const data = encoder.encode(target && plant?.place === "blob" ? `${word} ${text}` : word);
         insert.run(note, body, data);
@@ -195,7 +218,9 @@ const snapshot = Effect.fnUntraced(function* (folder: string) {
     (file) =>
       fs
         .readFile(path.join(folder, file))
-        .pipe(Effect.map((bytes) => [file, Arr.join(Arr.map(Array.from(bytes), String), ",")] as const)),
+        .pipe(
+          Effect.map((bytes) => [file, Arr.join(Arr.map(Array.from(bytes), String), ",")] as const),
+        ),
     { concurrency: 1 },
   );
 });
@@ -214,7 +239,9 @@ describe("T502 S1, the writer's guard finds every machine path in a home, fabrik
         const before = yield* snapshot(home);
         const hits = yield* machinePaths(home, roots);
         expect(hits).toEqual(expected === null ? [] : [expected]);
-        expect(yield* snapshot(home), "the guard leaves the folder it reads as it was").toEqual(before);
+        expect(yield* snapshot(home), "the guard leaves the folder it reads as it was").toEqual(
+          before,
+        );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 10, full: 100 }) } },
   );

@@ -4,6 +4,7 @@
  * files that has more than `maxLines` lines: the root, and each tracked `AGENTS.md` one folder down.
  */
 import { Effect, type FileSystem, type Path } from "effect";
+
 import { Finding } from "./Finding.ts";
 import { type Failure, read, Tracked } from "./Tracked.ts";
 

@@ -1,4 +1,5 @@
 import { Cause, Deferred, Effect, Exit } from "effect";
+
 import type * as GitHub from "../GitHub.ts";
 
 /** Runs `work` in the span `github.call`. The span reports success or failure without keeping the caller's value or cause. */

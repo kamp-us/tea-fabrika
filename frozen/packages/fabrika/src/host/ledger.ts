@@ -23,6 +23,7 @@
 // stands. A limit says no with `OverLimit`, and a run it ends exits `limit:usd`, `limit:tokens` or
 // `limit:wall`, with one `limit` record in `<name>/dead`.
 import { Context, Effect, Schema, type Stream } from "effect";
+
 import type {
   AppendResult,
   CancelResult,
@@ -50,10 +51,13 @@ import type {
 // ---------------------------------------------------------------- the errors
 
 /** No answer, a 500 or a timeout. Whether a write landed is unknown: send it again with its id. */
-export class LedgerUnreachable extends Schema.TaggedError<LedgerUnreachable>()("LedgerUnreachable", {
-  method: Schema.String,
-  message: Schema.String,
-}) {}
+export class LedgerUnreachable extends Schema.TaggedError<LedgerUnreachable>()(
+  "LedgerUnreachable",
+  {
+    method: Schema.String,
+    message: Schema.String,
+  },
+) {}
 
 /** EventStoreDB's WrongExpectedVersion: the stream ends at `rev`, not where the write said. */
 export class Stale extends Schema.TaggedError<Stale>()("Stale", {
@@ -411,7 +415,11 @@ export class Ledger extends Context.Service<
      */
     readonly charge: (fence: number, id: string, cost: Cost) => Call<Charged, Fenced | Denied>;
     /** 102: the desk's call: set a name's limits. It clears a limit's end, so it may start again. */
-    readonly setLimits: (name: string, limits: Limits, writer: string) => Call<Appended, Denied | UnknownName>;
+    readonly setLimits: (
+      name: string,
+      limits: Limits,
+      writer: string,
+    ) => Call<Appended, Denied | UnknownName>;
     /** 102: where a name stands, or null: nobody registered it. */
     readonly usage: (name: string) => Call<Usage | null>;
     /**
@@ -451,8 +459,18 @@ export class Ledger extends Context.Service<
  */
 export interface Raw {
   readonly register: (name: string, writer: string) => Call<RegisterResult>;
-  readonly append: (stream: string, expected: number | "any", event: Event, fence: number | null) => Call<AppendResult>;
-  readonly claim: (name: string, holder: string, expectedRev: number, ttlMs: number) => Call<ClaimResult>;
+  readonly append: (
+    stream: string,
+    expected: number | "any",
+    event: Event,
+    fence: number | null,
+  ) => Call<AppendResult>;
+  readonly claim: (
+    name: string,
+    holder: string,
+    expectedRev: number,
+    ttlMs: number,
+  ) => Call<ClaimResult>;
   readonly renew: (name: string, fence: number, ttlMs: number) => Call<RenewResult>;
   readonly cancel: (name: string, writer: string) => Call<CancelResult>;
   readonly exit: (
@@ -468,7 +486,12 @@ export interface Raw {
   readonly link: (fence: number, other: string) => Call<LinkResult>;
   readonly unlink: (fence: number, other: string) => Call<FlagResult>;
   readonly trapExit: (fence: number, on: boolean) => Call<FlagResult>;
-  readonly startChild: (fence: number, child: string, after: number | null, limits: Limits | null) => Call<StartResult>;
+  readonly startChild: (
+    fence: number,
+    child: string,
+    after: number | null,
+    limits: Limits | null,
+  ) => Call<StartResult>;
   readonly exitChild: (
     fence: number,
     child: string,
@@ -544,7 +567,9 @@ export const fromRaw = (raw: Raw): Ledger["Service"] => {
       .append(stream, expected, { ...event, id: event.id ?? null }, fence ?? null)
       .pipe(
         Effect.flatMap((r) =>
-          r.ok ? Effect.succeed<Appended>({ pos: r.pos, rev: r.rev, dup: r.dup }) : Effect.fail(appendError(stream, r)),
+          r.ok
+            ? Effect.succeed<Appended>({ pos: r.pos, rev: r.rev, dup: r.dup })
+            : Effect.fail(appendError(stream, r)),
         ),
       );
   return {
@@ -566,7 +591,8 @@ export const fromRaw = (raw: Raw): Ledger["Service"] => {
       ),
     claim: (name, holder, expectedRev, ttlMs) =>
       raw.claim(name, holder, expectedRev, ttlMs).pipe(Effect.flatMap(claimed(name))),
-    renew: (name, fence, ttlMs) => raw.renew(name, fence, ttlMs).pipe(Effect.flatMap(renewed(name))),
+    renew: (name, fence, ttlMs) =>
+      raw.renew(name, fence, ttlMs).pipe(Effect.flatMap(renewed(name))),
     cancel: (name, writer) =>
       raw
         .cancel(name, writer)
@@ -630,14 +656,15 @@ export const fromRaw = (raw: Raw): Ledger["Service"] => {
       raw
         .hold(fence, id, cost)
         .pipe(
-          Effect.flatMap((r): Effect.Effect<{ readonly dup: boolean }, Fenced | Denied | OverLimit> =>
-            r.ok
-              ? Effect.succeed({ dup: r.dup })
-              : r.why === "limit"
-                ? Effect.fail(new OverLimit({ name: r.over.at, over: r.over }))
-                : r.why === "denied"
-                  ? Effect.fail(new Denied({ stream: id }))
-                  : Effect.fail(new Fenced({ stream: id })),
+          Effect.flatMap(
+            (r): Effect.Effect<{ readonly dup: boolean }, Fenced | Denied | OverLimit> =>
+              r.ok
+                ? Effect.succeed({ dup: r.dup })
+                : r.why === "limit"
+                  ? Effect.fail(new OverLimit({ name: r.over.at, over: r.over }))
+                  : r.why === "denied"
+                    ? Effect.fail(new Denied({ stream: id }))
+                    : Effect.fail(new Fenced({ stream: id })),
           ),
         ),
     charge: (fence, id, cost) =>
@@ -689,9 +716,12 @@ export const fromRaw = (raw: Raw): Ledger["Service"] => {
 // ---------------------------------------------------------------- the wire
 
 /** The rules' answers, as they cross a wire (HTTP, a worker thread): decoded, never cast. */
-const Refused = <W extends string>(why: W) => Schema.Struct({ ok: Schema.Literal(false), why: Schema.Literal(why) });
+const Refused = <W extends string>(why: W) =>
+  Schema.Struct({ ok: Schema.Literal(false), why: Schema.Literal(why) });
 
-const Written = Schema.Array(Schema.Struct({ stream: Schema.String, rev: Schema.Number, pos: Schema.Number }));
+const Written = Schema.Array(
+  Schema.Struct({ stream: Schema.String, rev: Schema.Number, pos: Schema.Number }),
+);
 
 const Flag = Schema.Union([Schema.Struct({ ok: Schema.Literal(true) }), Refused("fenced")]);
 
@@ -762,7 +792,11 @@ export const Wire = {
     Refused("fenced"),
   ]),
   flag: Flag,
-  link: Schema.Union([Schema.Struct({ ok: Schema.Literal(true) }), Refused("fenced"), Refused("noproc")]),
+  link: Schema.Union([
+    Schema.Struct({ ok: Schema.Literal(true) }),
+    Refused("fenced"),
+    Refused("noproc"),
+  ]),
   exitChild: Schema.Union([
     Schema.Struct({
       ok: Schema.Literal(true),
@@ -825,7 +859,10 @@ export const Wire = {
 };
 
 /** One call over a wire: the method's name and its arguments, the answer as JSON. */
-export type WireCall = (method: string, args: readonly unknown[]) => Effect.Effect<unknown, LedgerUnreachable>;
+export type WireCall = (
+  method: string,
+  args: readonly unknown[],
+) => Effect.Effect<unknown, LedgerUnreachable>;
 
 /** The `Raw` face of a ledger behind a wire: every answer decoded; one that does not decode is unreachable. */
 export const rawOf = (call: WireCall, watch: Raw["watch"]): Raw => {
@@ -841,8 +878,10 @@ export const rawOf = (call: WireCall, watch: Raw["watch"]): Raw => {
       );
   return {
     register: (name, writer) => decoded(Wire.register)("register", [name, writer]),
-    append: (stream, expected, event, fence) => decoded(Wire.append)("append", [stream, expected, event, fence]),
-    claim: (name, holder, expectedRev, ttlMs) => decoded(Wire.claim)("claim", [name, holder, expectedRev, ttlMs]),
+    append: (stream, expected, event, fence) =>
+      decoded(Wire.append)("append", [stream, expected, event, fence]),
+    claim: (name, holder, expectedRev, ttlMs) =>
+      decoded(Wire.claim)("claim", [name, holder, expectedRev, ttlMs]),
     renew: (name, fence, ttlMs) => decoded(Wire.renew)("renew", [name, fence, ttlMs]),
     cancel: (name, writer) => decoded(Wire.cancel)("cancel", [name, writer]),
     exit: (name, fence, reason, why, suspect, writer) =>
@@ -852,16 +891,19 @@ export const rawOf = (call: WireCall, watch: Raw["watch"]): Raw => {
     link: (fence, other) => decoded(Wire.link)("link", [fence, other]),
     unlink: (fence, other) => decoded(Wire.flag)("unlink", [fence, other]),
     trapExit: (fence, on) => decoded(Wire.flag)("trapExit", [fence, on]),
-    startChild: (fence, child, after, limits) => decoded(Wire.startChild)("startChild", [fence, child, after, limits]),
+    startChild: (fence, child, after, limits) =>
+      decoded(Wire.startChild)("startChild", [fence, child, after, limits]),
     exitChild: (fence, child, incarnation, signal, why) =>
       decoded(Wire.exitChild)("exitChild", [fence, child, incarnation, signal, why]),
     processInfo: (name) => decoded(Wire.process)("processInfo", [name]),
     hold: (fence, id, cost) => decoded(Wire.hold)("hold", [fence, id, cost]),
     charge: (fence, id, cost) => decoded(Wire.charge)("charge", [fence, id, cost]),
-    setLimits: (name, limits, writer) => decoded(Wire.setLimits)("setLimits", [name, limits, writer]),
+    setLimits: (name, limits, writer) =>
+      decoded(Wire.setLimits)("setLimits", [name, limits, writer]),
     usage: (name) => decoded(Wire.usage)("usage", [name]),
     read: (fromPos, limit, prefix) => decoded(Wire.rows)("read", [fromPos, limit, prefix]),
-    readStream: (stream, fromRev, limit) => decoded(Wire.rows)("readStream", [stream, fromRev, limit]),
+    readStream: (stream, fromRev, limit) =>
+      decoded(Wire.rows)("readStream", [stream, fromRev, limit]),
     readLast: (stream, count) => decoded(Wire.rows)("readLast", [stream, count]),
     lease: (name) => decoded(Wire.lease)("lease", [name]),
     watch,

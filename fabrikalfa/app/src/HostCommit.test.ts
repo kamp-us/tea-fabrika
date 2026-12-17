@@ -5,6 +5,7 @@ import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } fro
 import { Base64 } from "effect/encoding";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import { gitData, routes } from "./commit-answers.test-support.ts";
 import { APP_ID, APP_ROUTES, REVOKE_ROUTE, TOKEN_ROUTE } from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
@@ -20,13 +21,18 @@ const cases = {
   bearer: Law.token,
   token: Law.token,
   key: Law.pick([0, 1]),
-  bytes: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-    maxLength: 12,
-  }),
+  bytes: Arbitrary.array(
+    Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+    {
+      maxLength: 12,
+    },
+  ),
 };
 
 type Draw = {
-  readonly [K in keyof typeof cases]: (typeof cases)[K] extends Arbitrary.Arbitrary<infer A> ? A : never;
+  readonly [K in keyof typeof cases]: (typeof cases)[K] extends Arbitrary.Arbitrary<infer A>
+    ? A
+    : never;
 };
 
 const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) => {
@@ -38,7 +44,9 @@ const example = ({ name, place, word, hex, bearer, token, key, bytes }: Draw) =>
   const path = `${word}-試し.txt`;
   const removed = `${word}-old.txt`;
   const fileMark = `private-commit-file-${hex.slice(0, 16)}`;
-  const contents = Base64.encode(Uint8Array.from([...new TextEncoder().encode(fileMark), ...bytes]));
+  const contents = Base64.encode(
+    Uint8Array.from([...new TextEncoder().encode(fileMark), ...bytes]),
+  );
   const message = `  ${word} 試し\n`;
   const asker = { name, token: bearer, binding: Law.bindingOf(name) };
   const pem = Law.keyAt(key).pkcs8;
@@ -103,35 +111,40 @@ const setupFor = (draw: Example, setup: Setup = {}) => {
       }),
     env: Law.envOf(draw.key, [draw.asker]),
     answers: [
-      ...Law.answers({ appId: APP_ID, repository: draw.repository, installationToken: draw.token, host: "good" }).map(
-        (answer) => {
-          if (answer.route === REVOKE_ROUTE && setup.events !== undefined) {
-            return {
-              ...answer,
-              reply: (input: Parameters<typeof answer.reply>[0]) => {
-                setup.events?.push(REVOKE_ROUTE);
-                return answer.reply(input);
-              },
-            };
-          }
-          if (answer.route !== TOKEN_ROUTE) return answer;
+      ...Law.answers({
+        appId: APP_ID,
+        repository: draw.repository,
+        installationToken: draw.token,
+        host: "good",
+      }).map((answer) => {
+        if (answer.route === REVOKE_ROUTE && setup.events !== undefined) {
           return {
-            route: answer.route,
-            reply: () => ({
-              status: setup.tokenStatus ?? 201,
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                token: draw.token,
-                expires_at: "2099-01-01T00:00:00Z",
-                permissions: { contents: "write", metadata: "read" },
-                repository_selection: "selected",
-                repositories: [{ id: 1, name: draw.repository.split("/")[1], full_name: draw.repository }],
-                ...setup.tokenFields,
-              }),
-            }),
+            ...answer,
+            reply: (input: Parameters<typeof answer.reply>[0]) => {
+              setup.events?.push(REVOKE_ROUTE);
+              return answer.reply(input);
+            },
           };
-        },
-      ),
+        }
+        if (answer.route !== TOKEN_ROUTE) return answer;
+        return {
+          route: answer.route,
+          reply: () => ({
+            status: setup.tokenStatus ?? 201,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              token: draw.token,
+              expires_at: "2099-01-01T00:00:00Z",
+              permissions: { contents: "write", metadata: "read" },
+              repository_selection: "selected",
+              repositories: [
+                { id: 1, name: draw.repository.split("/")[1], full_name: draw.repository },
+              ],
+              ...setup.tokenFields,
+            }),
+          }),
+        };
+      }),
       ...host.answers,
     ],
     mapLedger: (inner) =>
@@ -176,7 +189,10 @@ const noPrivateValues = (run: World.Run, draw: Example, more: ReadonlyArray<stri
     ...jwts,
     ...more,
   ].flatMap(Law.encodings);
-  expect(World.leaks(run, marks, draw.keyWindows).length, "commit data, credentials or diagnostics escaped").toBe(0);
+  expect(
+    World.leaks(run, marks, draw.keyWindows).length,
+    "commit data, credentials or diagnostics escaped",
+  ).toBe(0);
 };
 
 it.effect.prop(
@@ -185,9 +201,15 @@ it.effect.prop(
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
-      for (const tokenPermissions of [{ contents: "write" }, { contents: "write", metadata: "read" }]) {
+      for (const tokenPermissions of [
+        { contents: "write" },
+        { contents: "write", metadata: "read" },
+      ]) {
         const events: Array<string> = [];
-        const { host, world } = setupFor(draw, { tokenFields: { permissions: tokenPermissions }, events });
+        const { host, world } = setupFor(draw, {
+          tokenFields: { permissions: tokenPermissions },
+          events,
+        });
         const run = yield* World.send(world, request(draw));
         expect(run.status).toBe(200);
         expect(host.at(draw.branch)).toBe(draw.made);
@@ -324,7 +346,10 @@ it.effect.prop(
           },
         },
       });
-      const surplus = yield* World.send(readerWorld, request(draw, { ...draw.input, actions: ["read"] }));
+      const surplus = yield* World.send(
+        readerWorld,
+        request(draw, { ...draw.input, actions: ["read"] }),
+      );
       expect(surplus.status).toBe(400);
       expect(surplus.reads).toBe(0);
       expect(surplus.appends).toBe(0);
@@ -363,7 +388,10 @@ it.effect.prop(
           index === 4
             ? [
                 expect.objectContaining({ for: permission, result: "allowed" }),
-                expect.objectContaining({ for: expect.objectContaining({ permission: "fetch" }), result: "refused" }),
+                expect.objectContaining({
+                  for: expect.objectContaining({ permission: "fetch" }),
+                  result: "refused",
+                }),
               ]
             : [expect.objectContaining({ for: permission, result: "refused" })],
         );
@@ -378,7 +406,10 @@ it.effect.prop(
       expect(noKey.status).toBe(503);
       expect(noKey.seen).toEqual([]);
       expect(recordTags(noKey)).toEqual(["Decided", "Decided", "GrantFailed"]);
-      const noGrantRecord = yield* World.send({ ...world, breaks: { at: 4, as: "Unreachable" } }, request(draw));
+      const noGrantRecord = yield* World.send(
+        { ...world, breaks: { at: 4, as: "Unreachable" } },
+        request(draw),
+      );
       expect(noGrantRecord.status).toBe(503);
       expect(recordTags(noGrantRecord)).toEqual(["Decided", "Decided"]);
       expect(seenRoutes(noGrantRecord).some((route) => route.includes("/git/"))).toBe(false);
@@ -414,7 +445,9 @@ it.effect.prop(
                     if (value.type !== "CommitWritten") return append;
                     attempts.push({ stream, id, value });
                     if (attempts.length > failures) return append;
-                    const fail = Effect.fail(new Unreachable({ cause: Redacted.make(ledgerFault) }));
+                    const fail = Effect.fail(
+                      new Unreachable({ cause: Redacted.make(ledgerFault) }),
+                    );
                     return afterAppend ? Effect.andThen(append, fail) : fail;
                   }),
               } satisfies RemoteLedger["Service"]),
@@ -464,7 +497,9 @@ it.effect.prop(
       ];
       const failed = (run: World.Run, reason: string) => {
         expect(recordTags(run)).toEqual(wrote);
-        expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
+        expect(saved(run).at(-1)?.body).toMatchObject({
+          result: { _tag: "Failed", why: { reason } },
+        });
         noPrivateValues(run, draw, [marker, nested]);
         expect(seenRoutes(run).at(-1)).toBe(REVOKE_ROUTE);
       };
@@ -486,7 +521,10 @@ it.effect.prop(
                 },
               },
         );
-        const input = request(draw, each.changes === undefined ? draw.input : { ...draw.input, changes: each.changes });
+        const input = request(
+          draw,
+          each.changes === undefined ? draw.input : { ...draw.input, changes: each.changes },
+        );
         const run = yield* World.send({ ...world, answers }, input);
         expect(run.status).toBe(502);
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
@@ -504,7 +542,10 @@ it.effect.prop(
           ...world,
           mapClient: HttpClient.transform((response, request) =>
             request.method === "PATCH" && request.url.includes("/git/refs/")
-              ? Effect.andThen(response, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+              ? Effect.andThen(
+                  response,
+                  Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never),
+                )
               : response,
           ),
         },
@@ -550,7 +591,10 @@ it.effect.prop(
         const sending = World.send(
           {
             ...world,
-            file: world.file.replace('longest-wait = "0 seconds"', 'longest-wait = "30 seconds"\nredirects = 4'),
+            file: world.file.replace(
+              'longest-wait = "0 seconds"',
+              'longest-wait = "30 seconds"\nredirects = 4',
+            ),
             mapClient: HttpClient.transform((response, request) =>
               response.pipe(
                 Effect.tap((reply) =>
@@ -584,7 +628,10 @@ it.effect.prop(
         const run = yield* Effect.gen(function* () {
           const pending = yield* Effect.forkChild(sending);
           if (status === 429) {
-            yield* Effect.raceFirst(Deferred.await(rateLimited), Effect.asVoid(Fiber.await(pending)));
+            yield* Effect.raceFirst(
+              Deferred.await(rateLimited),
+              Effect.asVoid(Fiber.await(pending)),
+            );
             yield* TestClock.adjust("2 seconds");
           }
           return yield* Fiber.join(pending);
@@ -593,7 +640,9 @@ it.effect.prop(
         expect(host.at(draw.branch)).toBe(draw.parent);
         expect(run.status).toBe(502);
         expect(recordTags(run)).toEqual(wrote);
-        expect(saved(run).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: { reason } } });
+        expect(saved(run).at(-1)?.body).toMatchObject({
+          result: { _tag: "Failed", why: { reason } },
+        });
         expect(JSON.parse(run.body)).toEqual({ records: saved(run).map((entry) => entry.body) });
         expect(seenRoutes(run).slice(-3)).toEqual([routes.ref, routes.move, REVOKE_ROUTE]);
         expect(run.seen.at(-1)?.token).toBe(draw.token);

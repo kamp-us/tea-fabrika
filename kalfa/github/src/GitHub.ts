@@ -10,12 +10,12 @@
  */
 import type { Redacted } from "effect";
 import { Context, Data, Duration, Effect, Option, Predicate, Result, Schema, Stream } from "effect";
+import { GraphQL } from "effect/graphql";
+
 import type * as Check from "./internal/Check.ts";
 import * as graphql from "./internal/graphql.ts";
 import { inCallSpan } from "./internal/span.ts";
 import * as wire from "./internal/wire.ts";
-
-import { GraphQL } from "effect/graphql";
 
 /**
  * A route text GitHub's description has, in its own spelling: the method, a space, then the path with its `{name}` parts.
@@ -94,7 +94,10 @@ export type Route<
 const split = (text: string): { readonly method: Method; readonly path: string } => {
   const space = text.indexOf(" ");
 
-  return { method: Schema.decodeUnknownSync(Method)(text.slice(0, space)), path: text.slice(space + 1) };
+  return {
+    method: Schema.decodeUnknownSync(Method)(text.slice(0, space)),
+    path: text.slice(space + 1),
+  };
 };
 
 /**
@@ -136,7 +139,14 @@ export const route = <
 >(
   route: R,
   ...options: Check.Options<R, Success, Query, Payload, Settings>
-): Route<R, Success, Schema.Struct<Query>, Payload, Check.BodyKind<Settings>, Check.AuthKind<Settings>> => {
+): Route<
+  R,
+  Success,
+  Schema.Struct<Query>,
+  Payload,
+  Check.BodyKind<Settings>,
+  Check.AuthKind<Settings>
+> => {
   const [given] = options;
   const success: Success | undefined = given?.success;
   const query: Query | undefined = given?.query;
@@ -249,7 +259,10 @@ export interface Reply {
  *
  * @category errors
  */
-export class ClientError extends Schema.TaggedError<ClientError, { readonly brand: unique symbol }>()("ClientError", {
+export class ClientError extends Schema.TaggedError<
+  ClientError,
+  { readonly brand: unique symbol }
+>()("ClientError", {
   status: Schema.Int,
   message: Schema.optionalKey(Schema.String),
   documentationUrl: Schema.optionalKey(Schema.String),
@@ -266,7 +279,10 @@ export class ClientError extends Schema.TaggedError<ClientError, { readonly bran
  *
  * @category errors
  */
-export class Undecodable extends Schema.TaggedError<Undecodable, { readonly brand: unique symbol }>()("Undecodable", {
+export class Undecodable extends Schema.TaggedError<
+  Undecodable,
+  { readonly brand: unique symbol }
+>()("Undecodable", {
   side: Schema.Literals(["input", "answer"]),
   message: Schema.String,
   cause: Schema.optional(Schema.Defect()),
@@ -281,7 +297,10 @@ export class Undecodable extends Schema.TaggedError<Undecodable, { readonly bran
  *
  * @category errors
  */
-export class ServerError extends Schema.TaggedError<ServerError, { readonly brand: unique symbol }>()("ServerError", {
+export class ServerError extends Schema.TaggedError<
+  ServerError,
+  { readonly brand: unique symbol }
+>()("ServerError", {
   status: Schema.Int,
   mayHaveApplied: Schema.Boolean,
 }) {}
@@ -296,7 +315,10 @@ export class ServerError extends Schema.TaggedError<ServerError, { readonly bran
  *
  * @category errors
  */
-export class Unavailable extends Schema.TaggedError<Unavailable, { readonly brand: unique symbol }>()("Unavailable", {
+export class Unavailable extends Schema.TaggedError<
+  Unavailable,
+  { readonly brand: unique symbol }
+>()("Unavailable", {
   mayHaveApplied: Schema.Boolean,
   cause: Schema.Defect(),
 }) {}
@@ -307,9 +329,12 @@ export class Unavailable extends Schema.TaggedError<Unavailable, { readonly bran
  *
  * @category errors
  */
-export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand: unique symbol }>()("KeyRefused", {
-  message: Schema.String,
-}) {}
+export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand: unique symbol }>()(
+  "KeyRefused",
+  {
+    message: Schema.String,
+  },
+) {}
 
 /**
  * The App or installation login failed: when the Layer was built, or when a token had to be asked for again.
@@ -322,24 +347,27 @@ export class KeyRefused extends Schema.TaggedError<KeyRefused, { readonly brand:
  *
  * @category errors
  */
-export class LoginFailed extends Schema.TaggedError<LoginFailed, { readonly brand: unique symbol }>()("LoginFailed", {
+export class LoginFailed extends Schema.TaggedError<
+  LoginFailed,
+  { readonly brand: unique symbol }
+>()("LoginFailed", {
   login: Schema.Literals(["app", "installation"]),
   cause: Schema.Defect(),
 }) {}
 
 /** GitHub returned one or more GraphQL errors, even if the reply also carried data. */
-export class GraphQLErrors extends Schema.TaggedError<GraphQLErrors, { readonly brand: unique symbol }>()(
-  "GraphQLErrors",
-  {
-    errors: Schema.NonEmptyArray(
-      Schema.Struct({
-        type: Schema.optionalKey(Schema.String),
-        message: Schema.String,
-        path: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Int]))),
-      }),
-    ),
-  },
-) {}
+export class GraphQLErrors extends Schema.TaggedError<
+  GraphQLErrors,
+  { readonly brand: unique symbol }
+>()("GraphQLErrors", {
+  errors: Schema.NonEmptyArray(
+    Schema.Struct({
+      type: Schema.optionalKey(Schema.String),
+      message: Schema.String,
+      path: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Int]))),
+    }),
+  ),
+}) {}
 
 /**
  * Why a call failed, named by the route text or the GraphQL operation.
@@ -351,9 +379,19 @@ export class GraphQLErrors extends Schema.TaggedError<GraphQLErrors, { readonly 
  *
  * @category errors
  */
-export class GitHubError extends Schema.TaggedError<GitHubError, { readonly brand: unique symbol }>()("GitHubError", {
+export class GitHubError extends Schema.TaggedError<
+  GitHubError,
+  { readonly brand: unique symbol }
+>()("GitHubError", {
   operation: Schema.String,
-  reason: Schema.Union([ClientError, ServerError, Unavailable, Undecodable, LoginFailed, GraphQLErrors]),
+  reason: Schema.Union([
+    ClientError,
+    ServerError,
+    Unavailable,
+    Undecodable,
+    LoginFailed,
+    GraphQLErrors,
+  ]),
 }) {}
 
 /**
@@ -374,7 +412,10 @@ export class GitHubError extends Schema.TaggedError<GitHubError, { readonly bran
  *
  * @category errors
  */
-export class RateLimited extends Schema.TaggedError<RateLimited, { readonly brand: unique symbol }>()("RateLimited", {
+export class RateLimited extends Schema.TaggedError<
+  RateLimited,
+  { readonly brand: unique symbol }
+>()("RateLimited", {
   operation: Schema.String,
   until: Schema.DateTimeUtc,
   wait: Schema.optionalKey(
@@ -401,7 +442,9 @@ export class GitHub extends Context.Service<
   GitHub,
   {
     readonly send: (request: Request) => Effect.Effect<Reply, GitHubError | RateLimited>;
-    readonly sendGraphQL?: (request: GraphQLRequest) => Effect.Effect<Reply, GitHubError | RateLimited>;
+    readonly sendGraphQL?: (
+      request: GraphQLRequest,
+    ) => Effect.Effect<Reply, GitHubError | RateLimited>;
     readonly poll: Duration.Duration;
   }
 >()("@kalfa/github/GitHub") {}
@@ -480,7 +523,14 @@ export type Services<Op extends AnyRoute> =
  * @category models
  */
 export type CallOptions<Op extends AnyRoute> =
-  Op extends Route<RouteName, Schema.Constraint, Schema.Constraint, Schema.Constraint, "json" | "text", infer A>
+  Op extends Route<
+    RouteName,
+    Schema.Constraint,
+    Schema.Constraint,
+    Schema.Constraint,
+    "json" | "text",
+    infer A
+  >
     ? [Extract<A, "none" | "app">] extends [never]
       ? { readonly token?: Redacted.Redacted<string> }
       : { readonly token?: never }
@@ -531,7 +581,9 @@ const prepare = Effect.fnUntraced(function* (
   }
 
   if (op.auth === "app" && options?.token !== undefined) {
-    return yield* Effect.die(`${op.route} is declared auth: "app", so it is sent as the App and takes no token`);
+    return yield* Effect.die(
+      `${op.route} is declared auth: "app", so it is sent as the App and takes no token`,
+    );
   }
 
   const filled = yield* Effect.fromResult(wire.fill(op.path, given.params ?? {})).pipe(
@@ -553,7 +605,9 @@ const prepare = Effect.fnUntraced(function* (
       Effect.flatMap((each) => Schema.decodeUnknownEffect(shape)(each)),
       Effect.mapError(refusedBy(op, "input")),
       Effect.flatMap((tree) =>
-        Effect.fromResult(send(tree)).pipe(Effect.mapError((message) => refuse(op, "input", message))),
+        Effect.fromResult(send(tree)).pipe(
+          Effect.mapError((message) => refuse(op, "input", message)),
+        ),
       ),
     );
 
@@ -617,7 +671,10 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
       op.body === "text" ? op.success : Schema.fromJsonString(op.success),
     )(reply.body).pipe(Effect.mapError(refusedBy(op, "answer")));
 
-    return { value: op.bodiless === undefined ? decoded : Option.some(decoded), headers: reply.headers };
+    return {
+      value: op.bodiless === undefined ? decoded : Option.some(decoded),
+      headers: reply.headers,
+    };
   }
 
   if (reply.status >= 400 && reply.status < 500) {
@@ -628,7 +685,9 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
       reason: new ClientError({
         status: reply.status,
         ...(said.message === undefined ? {} : { message: said.message }),
-        ...(said.documentation_url === undefined ? {} : { documentationUrl: said.documentation_url }),
+        ...(said.documentation_url === undefined
+          ? {}
+          : { documentationUrl: said.documentation_url }),
         ...(said.errors === undefined ? {} : { errors: said.errors }),
       }),
     });
@@ -637,17 +696,31 @@ const read = Effect.fnUntraced(function* (op: AnyRoute, request: Request) {
   if (reply.status >= 500 && reply.status < 600) {
     return yield* new GitHubError({
       operation: op.route,
-      reason: new ServerError({ status: reply.status, mayHaveApplied: wire.mayHaveApplied(op.method, true) }),
+      reason: new ServerError({
+        status: reply.status,
+        mayHaveApplied: wire.mayHaveApplied(op.method, true),
+      }),
     });
   }
 
-  return yield* refuse(op, "answer", `GitHub answered ${reply.status}, which this client does not read`);
+  return yield* refuse(
+    op,
+    "answer",
+    `GitHub answered ${reply.status}, which this client does not read`,
+  );
 });
 
-const run = (op: AnyRoute, given: CallInput, options?: { readonly token?: Redacted.Redacted<string> }) =>
+const run = (
+  op: AnyRoute,
+  given: CallInput,
+  options?: { readonly token?: Redacted.Redacted<string> },
+) =>
   inCallSpan(
     Effect.gen(function* () {
-      yield* Effect.annotateCurrentSpan({ "http.request.method": op.method, "kalfa.github.operation": op.route });
+      yield* Effect.annotateCurrentSpan({
+        "http.request.method": op.method,
+        "kalfa.github.operation": op.route,
+      });
       return (yield* read(op, yield* prepare(op, given, options))).value;
     }),
   );
@@ -680,7 +753,9 @@ export const call = ((
   options?: { readonly token?: Redacted.Redacted<string> },
 ) =>
   // Effect supplies the declaration and its Schemas, not a second client. Only this sender owns the login and typed failures.
-  GraphQL.isOperation(op) ? graphql.run(op, input, options) : run(op, input as CallInput, options)) as {
+  GraphQL.isOperation(op)
+    ? graphql.run(op, input, options)
+    : run(op, input as CallInput, options)) as {
   <Op extends graphql.Operation>(
     op: Op,
     variables: GraphQL.Variables<Op>,
@@ -757,7 +832,13 @@ const following = (
       const key = wire.queryKey(query.value);
 
       return step.sent.has(key)
-        ? Result.fail(refuse(op, "answer", "GitHub's next link points back to a page this stream already read"))
+        ? Result.fail(
+            refuse(
+              op,
+              "answer",
+              "GitHub's next link points back to a page this stream already read",
+            ),
+          )
         : Result.succeed(
             Option.some({
               request: { ...step.request, query: query.value },
@@ -783,7 +864,10 @@ const paged = (op: AnyRoute, given: CallInput) =>
                 : Effect.map(page(op, step.request, step.number), ({ value, headers }) => {
                     const next = following(op, step, headers["link"]);
 
-                    return [[value], Result.isFailure(next) ? Option.some(next.failure) : next.success] as const;
+                    return [
+                      [value],
+                      Result.isFailure(next) ? Option.some(next.failure) : next.success,
+                    ] as const;
                   }),
           ),
         ),

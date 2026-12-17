@@ -41,6 +41,7 @@ import {
 } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { Socket } from "effect/socket";
+
 import { StorageBroken } from "../program/storage.ts";
 import { fromRaw, Ledger, LedgerUnreachable, type Raw, rawOf } from "./ledger.ts";
 import { type Moved, Progress, type Seal } from "./move.ts";
@@ -150,7 +151,10 @@ export const layerHttp = (o: HttpOptions) =>
         Effect.gen(function* () {
           const token = yield* current;
           const first = yield* send(method, args, token);
-          const res = first.status === 401 && renew !== null ? yield* send(method, args, yield* renew(token)) : first;
+          const res =
+            first.status === 401 && renew !== null
+              ? yield* send(method, args, yield* renew(token))
+              : first;
 
           if (res.status < 200 || res.status >= 300) {
             return yield* Effect.fail(new Error(`the ledger answered ${res.status}: ${res.text}`));
@@ -215,19 +219,27 @@ export const recordsHttp = (o: HttpOptions): Effect.Effect<RecordCalls, never, S
       Effect.gen(function* () {
         const token = yield* current;
         const first = yield* send(trace, call, token);
-        const res = first.status === 401 && renew !== null ? yield* send(trace, call, yield* renew(token)) : first;
+        const res =
+          first.status === 401 && renew !== null
+            ? yield* send(trace, call, yield* renew(token))
+            : first;
 
         if (res.status < 200 || res.status >= 300) {
           return yield* Effect.fail(new Error(`the record answered ${res.status}: ${res.text}`));
         }
 
         return yield* Effect.try(() => JSON.parse(res.text) as unknown);
-      }).pipe(Effect.mapError((e) => new StorageBroken({ message: `the record of ${trace} (${call.op})`, cause: e })));
+      }).pipe(
+        Effect.mapError(
+          (e) => new StorageBroken({ message: `the record of ${trace} (${call.op})`, cause: e }),
+        ),
+      );
     return calls;
   }).pipe(Effect.provide(clients(o.maxSockets ?? 8)));
 
 /** `Traces` over a running ledger's records, through its door. */
-export const layerTracesHttp = (o: HttpOptions) => Layer.unwrap(Effect.map(recordsHttp(o), layerTraces));
+export const layerTracesHttp = (o: HttpOptions) =>
+  Layer.unwrap(Effect.map(recordsHttp(o), layerTraces));
 
 /** Does anything answer HTTP on `url`: a ledger's door answers even with no credential. */
 export const answers = (url: string): Effect.Effect<boolean> =>
@@ -295,7 +307,9 @@ export const doorOf = (o: { readonly url: string; readonly ledger: string }) => 
       Effect.catch((e) =>
         e instanceof DoorRefused
           ? Effect.fail(e)
-          : Effect.fail(new DoorRefused({ status: 0, why: e instanceof Error ? e.message : String(e) })),
+          : Effect.fail(
+              new DoorRefused({ status: 0, why: e instanceof Error ? e.message : String(e) }),
+            ),
       ),
       Effect.provide(clients(1)),
     );
@@ -327,13 +341,16 @@ export const doorOf = (o: { readonly url: string; readonly ledger: string }) => 
           signature: yield* signer.sign(text),
         });
       }),
-    who: (token: Redacted.Redacted<string>) => step(Who, "who", {}, token).pipe(Effect.map((w) => w.who)),
+    who: (token: Redacted.Redacted<string>) =>
+      step(Who, "who", {}, token).pipe(Effect.map((w) => w.who)),
     members: (token: Redacted.Redacted<string>) => step(Members, "members", {}, token),
-    invite: (token: Redacted.Redacted<string>, name: string) => step(Member, "invite", { name }, token),
+    invite: (token: Redacted.Redacted<string>, name: string) =>
+      step(Member, "invite", { name }, token),
     remove: (token: Redacted.Redacted<string>, id: string) =>
       step(Schema.Struct({ id: Schema.String }), "remove", { id }, token),
     /** On a local ledger: a token for one of the person's agents. */
-    addAgent: (token: Redacted.Redacted<string>, name: string) => step(Session, "agent", { name }, token),
+    addAgent: (token: Redacted.Redacted<string>, name: string) =>
+      step(Session, "agent", { name }, token),
     /** Where a move into this ledger stands (move.ts). */
     moveProgress: (token: Redacted.Redacted<string>) => step(Progress, "move", {}, token),
     /** One chunk of a move: the founder only, before the ledger opens. */
@@ -354,7 +371,9 @@ export interface Renewing {
    * The door said 401 to `stale`: a token to send again with. One login however many callers ask
    * with the same stale token; one that was renewed already answers the newer token.
    */
-  readonly renew: (stale: Redacted.Redacted<string>) => Effect.Effect<Redacted.Redacted<string>, DoorRefused>;
+  readonly renew: (
+    stale: Redacted.Redacted<string>,
+  ) => Effect.Effect<Redacted.Redacted<string>, DoorRefused>;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Effect, Schema, SchemaTransformation } from "effect";
+
 import { runTraceId } from "../program/trace-id.ts";
 import { type JobEnd, JobStop } from "./traces.ts";
 
@@ -145,7 +146,10 @@ export const EMPTY: Jobs = { jobs: [], next: 1 };
 const step = (s: Jobs): [Jobs, []] => [s, []];
 
 /** Each stage changed, and still at least one. */
-const eachStage = (stages: Job["stages"], change: (stage: StageRecord) => StageRecord): Job["stages"] => {
+const eachStage = (
+  stages: Job["stages"],
+  change: (stage: StageRecord) => StageRecord,
+): Job["stages"] => {
   const [first, ...rest] = stages;
   return [change(first), ...rest.map(change)];
 };
@@ -181,14 +185,18 @@ export const jobsMachine = defineMachine({
             return [job];
           }
 
-          const stages = eachStage(job.stages, (st) => (st.run === m.run ? { ...st, ended: true } : st));
+          const stages = eachStage(job.stages, (st) =>
+            st.run === m.run ? { ...st, ended: true } : st,
+          );
           return stages.every((st) => st.ended) ? [] : [{ ...job, stages }];
         }),
       }),
     detached: (s, m) =>
       step({
         ...s,
-        jobs: s.jobs.map((job) => (m.n === null || job.n === m.n ? { ...job, state: "detached" as const } : job)),
+        jobs: s.jobs.map((job) =>
+          m.n === null || job.n === m.n ? { ...job, state: "detached" as const } : job,
+        ),
       }),
     attached: (s, m) =>
       step({
@@ -208,9 +216,12 @@ export const jobsMachine = defineMachine({
     foreground: (s, m) =>
       step({
         ...s,
-        jobs: s.jobs.map((job) => (job.n === m.n && job.state === "running" ? { ...job, background: false } : job)),
+        jobs: s.jobs.map((job) =>
+          job.n === m.n && job.state === "running" ? { ...job, background: false } : job,
+        ),
       }),
-    dropped: (s, m) => step({ ...s, jobs: s.jobs.filter((job) => job.n !== m.n || job.state !== "detached") }),
+    dropped: (s, m) =>
+      step({ ...s, jobs: s.jobs.filter((job) => job.n !== m.n || job.state !== "detached") }),
     stopping: (s, m) =>
       step({
         ...s,
@@ -248,7 +259,10 @@ export const ownedBy = (jobs: Jobs, owner: Owner): readonly Job[] =>
  * tsh's are not said: in the app, a tile is not told of a job it never ran.
  */
 export const earlierFor = (jobs: Jobs, owner: Owner): readonly Job[] =>
-  jobs.jobs.filter((job) => job.state === "detached" && (owner === null || job.owner === null || job.owner === owner));
+  jobs.jobs.filter(
+    (job) =>
+      job.state === "detached" && (owner === null || job.owner === null || job.owner === owner),
+  );
 
 /** The job a word names: `%n`, `n`, or the run id of any of its programs. */
 export function jobNamed(jobs: Jobs, word: string): Job | undefined {

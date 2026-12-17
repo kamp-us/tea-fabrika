@@ -10,9 +10,9 @@ what came.
 read from `after`, not from the revision it answered:
 
 ```ts
-import { Console, Effect, Option, Stream } from "effect";
 import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Option, Stream } from "effect";
 
 const RESULTS = "ci/results";
 
@@ -55,7 +55,10 @@ const write = Effect.gen(function* () {
 
   for (const [at, result] of results.entries()) {
     yield* Effect.sleep("20 millis");
-    yield* ledger.append(RESULTS, EntryId.make(`result-${at + 1}`), { type: "Result", body: result });
+    yield* ledger.append(RESULTS, EntryId.make(`result-${at + 1}`), {
+      type: "Result",
+      body: result,
+    });
   }
 });
 ```

@@ -4,6 +4,7 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Predicate, Redacted } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+
 import { between, failure, SEED, word, Zen } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { issuedToken, keyAt, keyForms, otherKey, readJwt } from "./Login.test-support.ts";
@@ -55,7 +56,8 @@ const repoAnswer = (runs: { count: number }): GitHubTest.Answer => ({
 });
 
 /** A JWT: a bearer with exactly two dots. */
-const isJwt = (bearer: string | undefined): bearer is string => bearer !== undefined && bearer.split(".").length === 3;
+const isJwt = (bearer: string | undefined): bearer is string =>
+  bearer !== undefined && bearer.split(".").length === 3;
 
 /** The status and message of a `ClientError` a run failed with, or `undefined` for any other end. */
 const refusal = <A>(exit: Exit.Exit<A, GitHub.GitHubError | GitHub.RateLimited>) => {
@@ -72,7 +74,10 @@ const refusal = <A>(exit: Exit.Exit<A, GitHub.GitHubError | GitHub.RateLimited>)
 const loginFailure = <A>(exit: Exit.Exit<A, GitHub.GitHubError | GitHub.RateLimited>) => {
   const error = failure(exit);
 
-  if (!Predicate.isTagged(error, "GitHubError") || !Predicate.isTagged(error.reason, "LoginFailed")) {
+  if (
+    !Predicate.isTagged(error, "GitHubError") ||
+    !Predicate.isTagged(error.reason, "LoginFailed")
+  ) {
     return undefined;
   }
 
@@ -98,14 +103,22 @@ describe("N1, the same as the fake", () => {
         for (const each of sameCases(draw)) {
           const viaFake = recorded(each.answer);
           const fakeExit = yield* Effect.exit(
-            each.program.pipe(Effect.provide(GitHubTest.layer([viaFake.answer], { longestWait: "0 seconds" }))),
+            each.program.pipe(
+              Effect.provide(GitHubTest.layer([viaFake.answer], { longestWait: "0 seconds" })),
+            ),
           );
 
           const viaClient = recorded(each.answer);
           const client = GitHubTest.httpClient([viaClient.answer]);
-          const clientExit = yield* Effect.exit(each.program.pipe(Effect.provide(liveOver(client, login))));
+          const clientExit = yield* Effect.exit(
+            each.program.pipe(Effect.provide(liveOver(client, login))),
+          );
 
-          assert.deepStrictEqual(outcome(clientExit), outcome(fakeExit), `${each.name}: the same end`);
+          assert.deepStrictEqual(
+            outcome(clientExit),
+            outcome(fakeExit),
+            `${each.name}: the same end`,
+          );
 
           const read = (asked: typeof viaFake.asked) =>
             asked.map((one) => ({
@@ -115,7 +128,9 @@ describe("N1, the same as the fake", () => {
               ...(one.accept === undefined ? {} : { accept: one.accept }),
             }));
 
-          expect(read(viaClient.asked), `${each.name}: the same asked`).toStrictEqual(read(viaFake.asked));
+          expect(read(viaClient.asked), `${each.name}: the same asked`).toStrictEqual(
+            read(viaFake.asked),
+          );
           expect(viaClient.asked.length, `${each.name}: the answer ran`).toBeGreaterThan(0);
         }
       }),
@@ -140,7 +155,10 @@ describe("N2, the most concrete answer", () => {
             second: [UserById.route, "templated"],
             calls: [
               { program: GitHub.call(UserRepos, {}), winner: "concrete" },
-              { program: GitHub.call(UserById, { params: { account_id: id } }), winner: "templated" },
+              {
+                program: GitHub.call(UserById, { params: { account_id: id } }),
+                winner: "templated",
+              },
             ],
           },
           {
@@ -149,10 +167,15 @@ describe("N2, the most concrete answer", () => {
             second: [CompareJoined.route, "joined"],
             calls: [
               {
-                program: GitHub.call(CompareJoined, { params: { owner, repo, basehead: `${base}...${head}` } }),
+                program: GitHub.call(CompareJoined, {
+                  params: { owner, repo, basehead: `${base}...${head}` },
+                }),
                 winner: "split",
               },
-              { program: GitHub.call(CompareSplit, { params: { owner, repo, base, head } }), winner: "split" },
+              {
+                program: GitHub.call(CompareSplit, { params: { owner, repo, base, head } }),
+                winner: "split",
+              },
             ],
           },
         ] as const;
@@ -169,7 +192,9 @@ describe("N2, the most concrete answer", () => {
 
               yield* call.program.pipe(Effect.provide(liveOver(client, login)));
 
-              expect(heard, `${pair.name}, ${reversed ? "reversed" : "in order"}`).toEqual([call.winner]);
+              expect(heard, `${pair.name}, ${reversed ? "reversed" : "in order"}`).toEqual([
+                call.winner,
+              ]);
             }
           }
         }
@@ -209,7 +234,9 @@ describe("N3, the address", () => {
         // (p1) The default address.
         const plain = GitHubTest.httpClient([repoAnswer({ count: 0 })]);
 
-        yield* GitHub.call(GetRepo, { params: { owner, repo } }).pipe(Effect.provide(liveOver(plain, login)));
+        yield* GitHub.call(GetRepo, { params: { owner, repo } }).pipe(
+          Effect.provide(liveOver(plain, login)),
+        );
 
         expect(
           plain.sent().map((each) => each.path),
@@ -219,7 +246,9 @@ describe("N3, the address", () => {
         // (p2) A port and a path: the request is matched on what follows `/api/v3`.
         const server = GitHubTest.httpClient([repoAnswer({ count: 0 })], { apiUrl });
 
-        yield* GitHub.call(GetRepo, { params: { owner, repo } }).pipe(Effect.provide(liveOver(server, login, apiUrl)));
+        yield* GitHub.call(GetRepo, { params: { owner, repo } }).pipe(
+          Effect.provide(liveOver(server, login, apiUrl)),
+        );
 
         expect(
           server.sent().map((each) => [each.path, each.params]),
@@ -244,7 +273,9 @@ describe("N3, the address", () => {
           );
 
           const exit = yield* Effect.exit(
-            GitHub.call(GetRepo, { params: { owner, repo } }).pipe(Effect.provide(liveOver(away, login, apiUrl))),
+            GitHub.call(GetRepo, { params: { owner, repo } }).pipe(
+              Effect.provide(liveOver(away, login, apiUrl)),
+            ),
           );
           const url = new URL(place.url);
 
@@ -277,21 +308,29 @@ describe("N4, a request no answer covers", () => {
         );
 
         expect(diedWith(call), "a plain call dies, with nothing replied").toBeTypeOf("string");
-        expect(diedWith(call), "a plain call dies naming the method and the path").toContain(`GET ${path}`);
+        expect(diedWith(call), "a plain call dies naming the method and the path").toContain(
+          `GET ${path}`,
+        );
         expect(bare.sent(), "nothing read").toEqual([]);
 
         // A template one segment shorter and one segment longer than the path called covers nothing.
-        const near = GitHubTest.httpClient([repoAnswer({ count: 0 }), GitHubTest.answer(PullFiles, () => [])]);
+        const near = GitHubTest.httpClient([
+          repoAnswer({ count: 0 }),
+          GitHubTest.answer(PullFiles, () => []),
+        ]);
         const nearExit = yield* Effect.exit(
           GitHub.call(ListPulls, { params: { owner: draw.owner, repo: draw.repo } }).pipe(
             Effect.provide(liveOver(near, tokenLogin(token))),
           ),
         );
 
-        expect(diedWith(nearExit), "a shorter and a longer template: it dies, with nothing replied").toBeTypeOf(
-          "string",
+        expect(
+          diedWith(nearExit),
+          "a shorter and a longer template: it dies, with nothing replied",
+        ).toBeTypeOf("string");
+        expect(diedWith(nearExit), "it dies naming the method and the path").toContain(
+          `GET ${path}/pulls`,
         );
-        expect(diedWith(nearExit), "it dies naming the method and the path").toContain(`GET ${path}/pulls`);
         expect(near.sent(), "nothing read").toEqual([]);
 
         const pair = keyAt(draw.key);
@@ -300,13 +339,19 @@ describe("N4, a request no answer covers", () => {
           key: Redacted.make(pair.privatePem),
           installationId: draw.installationId,
         });
-        const empty = GitHubTest.httpClient([], { app: { appId: draw.appId, publicKey: pair.publicPem } });
+        const empty = GitHubTest.httpClient([], {
+          app: { appId: draw.appId, publicKey: pair.publicPem },
+        });
         const build = yield* Effect.exit(Effect.provide(Effect.void, liveOver(empty, login)));
 
-        expect(diedWith(build), "the installation's token ask dies, with nothing replied").toBeTypeOf("string");
-        expect(diedWith(build), "the installation's token ask dies naming the method and the path").toContain(
-          `POST /app/installations/${draw.installationId}/access_tokens`,
-        );
+        expect(
+          diedWith(build),
+          "the installation's token ask dies, with nothing replied",
+        ).toBeTypeOf("string");
+        expect(
+          diedWith(build),
+          "the installation's token ask dies naming the method and the path",
+        ).toContain(`POST /app/installations/${draw.installationId}/access_tokens`);
 
         for (const message of [diedWith(call) ?? "", diedWith(build) ?? ""]) {
           for (const window of windows(token)) {
@@ -366,7 +411,10 @@ describe("N5, who a request went as, and the log", () => {
 
         yield* Effect.provide(
           Effect.void,
-          liveOver(checked, new Login.App({ appId: draw.appId, key: Redacted.make(pair.privatePem) })),
+          liveOver(
+            checked,
+            new Login.App({ appId: draw.appId, key: Redacted.make(pair.privatePem) }),
+          ),
         );
 
         const good = bearerOf(checked.sent()[0]) ?? "";
@@ -400,7 +448,9 @@ describe("N6, the JWT check", () => {
         const pair = keyAt(draw.key);
         const app = { appId: draw.appId, publicKey: pair.publicPem };
         const runs = { count: 0 };
-        const client = GitHubTest.httpClient([...loginAnswers(draw.appId), repoAnswer(runs)], { app });
+        const client = GitHubTest.httpClient([...loginAnswers(draw.appId), repoAnswer(runs)], {
+          app,
+        });
         const params = { owner: draw.owner, repo: draw.repo };
         const key = Redacted.make(pair.privatePem);
 
@@ -409,7 +459,14 @@ describe("N6, the JWT check", () => {
         );
         yield* GitHub.call(GetRepo, { params }).pipe(
           Effect.provide(
-            liveOver(client, new Login.Installation({ appId: draw.appId, key, installationId: draw.installationId })),
+            liveOver(
+              client,
+              new Login.Installation({
+                appId: draw.appId,
+                key,
+                installationId: draw.installationId,
+              }),
+            ),
           ),
         );
 
@@ -449,7 +506,11 @@ describe("N6, the JWT check", () => {
 
         for (const login of [
           new Login.App({ appId: draw.appId, key: wrong }),
-          new Login.Installation({ appId: draw.appId, key: wrong, installationId: draw.installationId }),
+          new Login.Installation({
+            appId: draw.appId,
+            key: wrong,
+            installationId: draw.installationId,
+          }),
         ]) {
           const exit = yield* Effect.exit(Effect.provide(Effect.void, liveOver(client, login)));
 
@@ -462,8 +523,12 @@ describe("N6, the JWT check", () => {
 
         // (k) A public key that does not decode.
         const marker = tokenText("k", draw.marker);
-        const broken = GitHubTest.httpClient([], { app: { appId: draw.appId, publicKey: `not a key ${marker}` } });
-        const died = diedWith(yield* Effect.exit(Effect.provide(Effect.void, liveOver(broken, tokenLogin("ghp_k")))));
+        const broken = GitHubTest.httpClient([], {
+          app: { appId: draw.appId, publicKey: `not a key ${marker}` },
+        });
+        const died = diedWith(
+          yield* Effect.exit(Effect.provide(Effect.void, liveOver(broken, tokenLogin("ghp_k")))),
+        );
 
         expect(died, "k: dies at build").toContain("app.publicKey");
         expect(died, "k: names no part of the text").not.toContain(marker);
@@ -484,9 +549,14 @@ describe("N7, what is not checked", () => {
         const params = { owner: draw.owner, repo: draw.repo };
         const runs = { count: 0 };
         const app = { appId: draw.appId, publicKey: pair.publicPem };
-        const checked = GitHubTest.httpClient([...loginAnswers(draw.appId), repoAnswer(runs)], { app });
+        const checked = GitHubTest.httpClient([...loginAnswers(draw.appId), repoAnswer(runs)], {
+          app,
+        });
 
-        yield* Effect.provide(Effect.void, liveOver(checked, new Login.App({ appId: draw.appId, key })));
+        yield* Effect.provide(
+          Effect.void,
+          liveOver(checked, new Login.App({ appId: draw.appId, key })),
+        );
 
         const good = bearerOf(checked.sent()[0]) ?? "";
         const open = GitHubTest.httpClient([repoAnswer(runs)]);
@@ -501,7 +571,11 @@ describe("N7, what is not checked", () => {
           expect(runs.count, `${each.name}: no app, so its answer ran`).toBe(before + 1);
         }
 
-        const installation = new Login.Installation({ appId: draw.appId, key, installationId: draw.installationId });
+        const installation = new Login.Installation({
+          appId: draw.appId,
+          key,
+          installationId: draw.installationId,
+        });
         const own = tokenText("ghp_", draw.token);
 
         yield* Effect.gen(function* () {
@@ -533,7 +607,10 @@ describe("N8, what never shows", () => {
         const params = { owner: draw.owner, repo: draw.repo };
         const own = tokenText("ghp_", draw.token);
         const app = { appId: draw.appId, publicKey: pair.publicPem };
-        const client = GitHubTest.httpClient([...loginAnswers(draw.appId), repoAnswer({ count: 0 })], { app });
+        const client = GitHubTest.httpClient(
+          [...loginAnswers(draw.appId), repoAnswer({ count: 0 })],
+          { app },
+        );
         const texts: Array<string> = [];
 
         const run = yield* shown(
@@ -542,7 +619,11 @@ describe("N8, what never shows", () => {
               Effect.provide(
                 liveOver(
                   client,
-                  new Login.Installation({ appId: draw.appId, key, installationId: draw.installationId }),
+                  new Login.Installation({
+                    appId: draw.appId,
+                    key,
+                    installationId: draw.installationId,
+                  }),
                 ),
               ),
             );
@@ -569,7 +650,10 @@ describe("N8, what never shows", () => {
             );
 
             texts.push(Cause.pretty(Exit.isFailure(refused) ? refused.cause : Cause.empty));
-            texts.push(diedWith(uncovered) ?? "", Exit.isFailure(uncovered) ? Cause.pretty(uncovered.cause) : "");
+            texts.push(
+              diedWith(uncovered) ?? "",
+              Exit.isFailure(uncovered) ? Cause.pretty(uncovered.cause) : "",
+            );
 
             // The same two straight to the stand-in, so the reply it writes is read as it wrote it.
             const http = yield* Effect.provide(HttpClient.HttpClient, client.layer);
@@ -585,7 +669,9 @@ describe("N8, what never shows", () => {
 
             const straight = yield* Effect.exit(
               http.execute(
-                HttpClientRequest.get(`https://api.github.com/user/repos`).pipe(HttpClientRequest.bearerToken(own)),
+                HttpClientRequest.get(`https://api.github.com/user/repos`).pipe(
+                  HttpClientRequest.bearerToken(own),
+                ),
               ),
             );
 

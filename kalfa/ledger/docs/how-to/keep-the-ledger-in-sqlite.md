@@ -9,19 +9,25 @@ Your app opens the file, hands the ledger the database, and closes it when done.
 
 ```ts
 import { DatabaseSync } from "node:sqlite";
-import { Console, Effect, Stream } from "effect";
+
 import { EntryId, Ledger, Revision } from "@kalfa/ledger";
 import * as SqliteLedger from "@kalfa/ledger/sqlite";
+import { Console, Effect, Stream } from "effect";
 
 const db = new DatabaseSync("ledger.db");
 
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
 
-  const placed = yield* ledger.append("ci/requests", EntryId.make("req-1"), { type: "Requested", body: { commit: "abc" } });
+  const placed = yield* ledger.append("ci/requests", EntryId.make("req-1"), {
+    type: "Requested",
+    body: { commit: "abc" },
+  });
   yield* Console.log("placed", placed);
 
-  yield* ledger.read("ci/requests", Revision.make(0)).pipe(Stream.runForEach((entry) => Console.log("read", entry.id)));
+  yield* ledger
+    .read("ci/requests", Revision.make(0))
+    .pipe(Stream.runForEach((entry) => Console.log("read", entry.id)));
 }).pipe(Effect.provide(SqliteLedger.layer(SqliteLedger.fromNodeSqlite(db))));
 
 Effect.runPromise(program).finally(() => db.close());
@@ -58,7 +64,11 @@ import { defaults } from "@kalfa/ledger";
 const small = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync(":memory:")), {
   limits: { bytes: 64_000 },
 });
-const usual = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync(":memory:")), defaults, []);
+const usual = SqliteLedger.layer(
+  SqliteLedger.fromNodeSqlite(new DatabaseSync(":memory:")),
+  defaults,
+  [],
+);
 ```
 
 See [How to add an admission](./add-an-admission.md) for a list that is not empty.

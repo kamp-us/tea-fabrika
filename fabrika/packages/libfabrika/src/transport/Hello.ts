@@ -9,6 +9,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { Admissions } from "./Admissions.ts";
 import { subtle } from "./internal/binary.ts";
 import { checkSshsig } from "./Sshsig.ts";
@@ -20,15 +21,21 @@ import { Hello, Who } from "./Wire.ts";
  *
  * @category constructors
  */
-export const helloText = (a: { readonly url: string; readonly tab: string; readonly nonce: string }): string =>
-  `fabrika-hello\n${a.url}\n${a.tab}\n${a.nonce}`;
+export const helloText = (a: {
+  readonly url: string;
+  readonly tab: string;
+  readonly nonce: string;
+}): string => `fabrika-hello\n${a.url}\n${a.tab}\n${a.nonce}`;
 
 /**
  * Picks the highest protocol version that both sides list, or `null` when they share none.
  *
  * @category combinators
  */
-export const selectVersion = (client: ReadonlyArray<number>, server: ReadonlyArray<number>): number | null => {
+export const selectVersion = (
+  client: ReadonlyArray<number>,
+  server: ReadonlyArray<number>,
+): number | null => {
   const shared = Arr.filter(client, (v) => server.includes(v));
 
   return shared.length === 0 ? null : Math.max(...shared);

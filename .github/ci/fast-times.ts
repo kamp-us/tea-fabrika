@@ -8,10 +8,19 @@
 // only: a missing or broken input gives an unavailable table, and the program exits 0.
 //
 //   node .github/ci/fast-times.ts --out <folder> [--files <report.json or glob>]...
-import { appendFileSync, copyFileSync, existsSync, globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Result, Schema } from "effect";
 
 /** What a table read, or why it could not. */
@@ -42,10 +51,18 @@ const MEASURED = {
 } as const;
 
 /** One task of a turbo run: `package#task`, how long it took and whether the cache replayed it. */
-export type Task = { readonly task: string; readonly seconds: number; readonly cache: "hit" | "miss" };
+export type Task = {
+  readonly task: string;
+  readonly seconds: number;
+  readonly cache: "hit" | "miss";
+};
 
 /** One plain test file: its path from the root, the package it is in, and how long it took. */
-export type TestFile = { readonly path: string; readonly package: string; readonly seconds: number };
+export type TestFile = {
+  readonly path: string;
+  readonly package: string;
+  readonly seconds: number;
+};
 
 /** One turbo run: the command it ran and its tasks. */
 export type Run = { readonly command: string; readonly tasks: Section<Task> };
@@ -54,7 +71,10 @@ export type Run = { readonly command: string; readonly tasks: Section<Task> };
 const NONE = "<NONEXISTENT>";
 
 const Summary = Schema.Struct({
-  execution: Schema.Struct({ command: Schema.String, startTime: Schema.optionalKey(Schema.Finite) }),
+  execution: Schema.Struct({
+    command: Schema.String,
+    startTime: Schema.optionalKey(Schema.Finite),
+  }),
   tasks: Schema.Array(
     Schema.Struct({
       taskId: Schema.String,
@@ -70,7 +90,10 @@ export const readRun = (input: unknown): Run => {
   const decoded = Schema.decodeUnknownResult(Summary)(input);
 
   return Result.isFailure(decoded)
-    ? { command: "turbo run", tasks: { _tag: "unavailable", reason: "the input is not a turbo run summary" } }
+    ? {
+        command: "turbo run",
+        tasks: { _tag: "unavailable", reason: "the input is not a turbo run summary" },
+      }
     : {
         command: decoded.success.execution.command,
         tasks: {
@@ -142,7 +165,8 @@ const writes = (task: Writer, path: string): boolean =>
 const replayer = (writers: readonly Writer[]): string | undefined => {
   const last = Math.max(...writers.map((task) => task.execution.startTime));
 
-  return writers.find((task) => task.execution.startTime === last && task.cache.status === "HIT")?.taskId;
+  return writers.find((task) => task.execution.startTime === last && task.cache.status === "HIT")
+    ?.taskId;
 };
 
 /**
@@ -158,7 +182,9 @@ export const pick = (
   packageOf: (path: string) => string,
 ): Picked => {
   const decoded = summaries.map((input) => Schema.decodeUnknownResult(Writers)(input));
-  const tasks = decoded.flatMap((summary) => (Result.isSuccess(summary) ? summary.success.tasks : []));
+  const tasks = decoded.flatMap((summary) =>
+    Result.isSuccess(summary) ? summary.success.tasks : [],
+  );
 
   const read = reports.map(({ path, input }) => {
     const at = relative(root, resolve(root, path));
@@ -188,7 +214,11 @@ export const pick = (
 };
 
 /** A Vitest JSON report's files, each with the package `packageOf` names for its path from `root`. */
-export const readTestFiles = (input: unknown, root: string, packageOf: (path: string) => string): Section<TestFile> => {
+export const readTestFiles = (
+  input: unknown,
+  root: string,
+  packageOf: (path: string) => string,
+): Section<TestFile> => {
   const decoded = Schema.decodeUnknownResult(Report)(input);
 
   return Result.isSuccess(decoded)
@@ -197,7 +227,11 @@ export const readTestFiles = (input: unknown, root: string, packageOf: (path: st
         rows: decoded.success.testResults.map((file) => {
           const path = relative(root, file.name);
 
-          return { path, package: packageOf(path), seconds: Math.max(0, file.endTime - file.startTime) / 1000 };
+          return {
+            path,
+            package: packageOf(path),
+            seconds: Math.max(0, file.endTime - file.startTime) / 1000,
+          };
         }),
       }
     : { _tag: "unavailable", reason: "the report is not Vitest's JSON" };
@@ -205,7 +239,11 @@ export const readTestFiles = (input: unknown, root: string, packageOf: (path: st
 
 const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll(/\s+/g, " ").trim();
 
-const table = (header: readonly string[], right: readonly number[], rows: readonly (readonly string[])[]) =>
+const table = (
+  header: readonly string[],
+  right: readonly number[],
+  rows: readonly (readonly string[])[],
+) =>
   [
     `| ${header.join(" | ")} |`,
     `| ${header.map((_, i) => (right.includes(i) ? "---:" : "---")).join(" | ")} |`,
@@ -213,8 +251,13 @@ const table = (header: readonly string[], right: readonly number[], rows: readon
   ].join("\n");
 
 /** Slowest first; a tie by name, so a table reads the same on every run. */
-const slowestFirst = <A extends { readonly seconds: number }>(rows: readonly A[], name: (row: A) => string): A[] =>
-  rows.toSorted((a, b) => b.seconds - a.seconds || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
+const slowestFirst = <A extends { readonly seconds: number }>(
+  rows: readonly A[],
+  name: (row: A) => string,
+): A[] =>
+  rows.toSorted(
+    (a, b) => b.seconds - a.seconds || (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0),
+  );
 
 /** One turbo run's table, under its command, with how its numbers were measured. */
 export const runTable = (run: Run, how: string): string =>
@@ -225,7 +268,11 @@ export const runTable = (run: Run, how: string): string =>
       ? table(
           ["Task", "Seconds", "Cache"],
           [1],
-          slowestFirst(run.tasks.rows, (row) => row.task).map((row) => [row.task, row.seconds.toFixed(1), row.cache]),
+          slowestFirst(run.tasks.rows, (row) => row.task).map((row) => [
+            row.task,
+            row.seconds.toFixed(1),
+            row.cache,
+          ]),
         )
       : `Unavailable: ${cell(run.tasks.reason)}`,
   ].join("\n\n");
@@ -285,13 +332,19 @@ export const filesTable = (files: Section<TestFile>, left: LeftOut, how: string)
 
 /** The name of the nearest package above `path`, a path from `root`, or `root` itself when none is. */
 const packageAt = (root: string, path: string): string => {
-  for (let folder = dirname(resolve(root, path)); folder.startsWith(root); folder = dirname(folder)) {
+  for (
+    let folder = dirname(resolve(root, path));
+    folder.startsWith(root);
+    folder = dirname(folder)
+  ) {
     const manifest = join(folder, "package.json");
 
     if (existsSync(manifest)) {
       const name = Result.try((): unknown => JSON.parse(readFileSync(manifest, "utf8")).name);
 
-      return Result.isSuccess(name) && typeof name.success === "string" ? name.success : relative(root, folder);
+      return Result.isSuccess(name) && typeof name.success === "string"
+        ? name.success
+        : relative(root, folder);
     }
 
     if (folder === root) {
@@ -337,7 +390,9 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
 
   const reports = [
     ...new Set(
-      values(args, "--files").flatMap((given) => globSync(given, { cwd: root, exclude: ["**/node_modules/**"] })),
+      values(args, "--files").flatMap((given) =>
+        globSync(given, { cwd: root, exclude: ["**/node_modules/**"] }),
+      ),
     ),
   ];
 

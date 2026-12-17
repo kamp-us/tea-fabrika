@@ -211,11 +211,15 @@ const CommandFields = {
   mail: Schema.optionalKey(Schema.Literal(true)),
   /** A start_child, exit or send_chunks whose operands can never fit a row, saved without them so
    *  its row fits: the one refusal it can get, after the loader for a program it kept. */
-  oversize: Schema.optionalKey(Schema.Literals(["bad_cmd", "no_program", "bad_name", "bad_input", "too_big"])),
+  oversize: Schema.optionalKey(
+    Schema.Literals(["bad_cmd", "no_program", "bad_name", "bad_input", "too_big"]),
+  ),
   /** A send_chunks's chunk size when it was dispatched, so every try cuts the same letters. */
   chunk: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   /** A hands Cmd's saved delivery, which only its machine changes. Absent reads as `pending`. */
-  hands: Schema.optionalKey(Schema.TaggedUnion({ pending: {}, waiting: { rev: Rev, arrivedAt: Schema.Int } })),
+  hands: Schema.optionalKey(
+    Schema.TaggedUnion({ pending: {}, waiting: { rev: Rev, arrivedAt: Schema.Int } }),
+  ),
 };
 
 /** A Cmd is dispatched, or its answer is saved and waits for room to be mailed (0147). */
@@ -254,7 +258,9 @@ const decodeSendInput = Schema.decodeUnknownResult(SendInput);
 
 const decodeChunksInput = Schema.decodeUnknownResult(ChunksInput);
 
-const decodeTarget = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String, to: Schema.String }));
+const decodeTarget = Schema.decodeUnknownOption(
+  Schema.Struct({ _tag: Schema.String, to: Schema.String }),
+);
 
 const isRefusal = Schema.is(MailRefusal);
 
@@ -299,11 +305,16 @@ const HOST = new Set([SEND, SEND_CHUNKS, START_CHILD, STOP_CHILD, EXIT, HANDS, M
  *  again. A hands task that only waits on the hands is owed nothing: a wake or a due asks it again
  *  (0105). */
 const owesHostCmd = (cmds: ReadonlyArray<Dispatched>): boolean =>
-  Arr.some(cmds, (cmd) => (cmd.mail === true && cmd.hands?._tag !== "waiting") || cmd.state === "waiting_answer");
+  Arr.some(
+    cmds,
+    (cmd) => (cmd.mail === true && cmd.hands?._tag !== "waiting") || cmd.state === "waiting_answer",
+  );
 
 /** The name a send or a send_chunks mails, or none for any other Cmd. */
 const mailTarget = (job: Dispatched): Option.Option<string> =>
-  Option.flatMap(decodeTarget(job.cmd), (c) => (MAIL.has(c._tag) ? Option.some(c.to) : Option.none()));
+  Option.flatMap(decodeTarget(job.cmd), (c) =>
+    MAIL.has(c._tag) ? Option.some(c.to) : Option.none(),
+  );
 
 /** A send or send_chunks that an earlier send_chunks to the same name, still owed, holds back: a
  *  chunked send waits on a full inbox, and the letters one writer sends one reader arrive in the
@@ -321,7 +332,8 @@ const behind = (cmds: ReadonlyArray<Dispatched>, job: Dispatched): boolean => {
     index > 0 &&
     Arr.some(
       cmds.slice(0, index),
-      (cmd) => cmd.mail === true && cmdType(cmd) === SEND_CHUNKS && Option.contains(mailTarget(cmd), to),
+      (cmd) =>
+        cmd.mail === true && cmdType(cmd) === SEND_CHUNKS && Option.contains(mailTarget(cmd), to),
     )
   );
 };
@@ -330,14 +342,19 @@ const behind = (cmds: ReadonlyArray<Dispatched>, job: Dispatched): boolean => {
  * A Cmd's operands, without the `_tag` its maker adds, when its input schema names every one. The
  * names are checked before the strict decode, since an empty struct takes any field.
  */
-const operands = (cmd: unknown, fields: Readonly<Record<string, unknown>>): Option.Option<Record<string, unknown>> => {
+const operands = (
+  cmd: unknown,
+  fields: Readonly<Record<string, unknown>>,
+): Option.Option<Record<string, unknown>> => {
   if (!Predicate.isObject(cmd)) {
     return Option.none();
   }
 
   const { _tag: _case, ...rest } = cmd;
 
-  return Arr.every(Rec.keys(rest), (key) => Rec.has(fields, key)) ? Option.some(rest) : Option.none();
+  return Arr.every(Rec.keys(rest), (key) => Rec.has(fields, key))
+    ? Option.some(rest)
+    : Option.none();
 };
 
 const strictStartChild = Schema.decodeUnknownOption(StartChildInput, { onExcessProperty: "error" });
@@ -346,11 +363,13 @@ const strictExit = Schema.decodeUnknownOption(ExitInput, { onExcessProperty: "er
 
 const strictStopChild = Schema.decodeUnknownOption(StopChildInput, { onExcessProperty: "error" });
 
-const decodeStartChild = (cmd: unknown) => Option.flatMap(operands(cmd, StartChildInput.fields), strictStartChild);
+const decodeStartChild = (cmd: unknown) =>
+  Option.flatMap(operands(cmd, StartChildInput.fields), strictStartChild);
 
 const decodeExit = (cmd: unknown) => Option.flatMap(operands(cmd, ExitInput.fields), strictExit);
 
-const decodeStopChild = (cmd: unknown) => Option.flatMap(operands(cmd, StopChildInput.fields), strictStopChild);
+const decodeStopChild = (cmd: unknown) =>
+  Option.flatMap(operands(cmd, StopChildInput.fields), strictStopChild);
 
 const strictHands = Schema.decodeUnknownOption(HandsInput, { onExcessProperty: "error" });
 
@@ -358,11 +377,13 @@ const decodeHands = (cmd: unknown) => Option.flatMap(operands(cmd, HandsInput.fi
 
 const strictMonitor = Schema.decodeUnknownOption(MonitorInput, { onExcessProperty: "error" });
 
-const decodeMonitor = (cmd: unknown) => Option.flatMap(operands(cmd, MonitorInput.fields), strictMonitor);
+const decodeMonitor = (cmd: unknown) =>
+  Option.flatMap(operands(cmd, MonitorInput.fields), strictMonitor);
 
 const strictDemonitor = Schema.decodeUnknownOption(DemonitorInput, { onExcessProperty: "error" });
 
-const decodeDemonitor = (cmd: unknown) => Option.flatMap(operands(cmd, DemonitorInput.fields), strictDemonitor);
+const decodeDemonitor = (cmd: unknown) =>
+  Option.flatMap(operands(cmd, DemonitorInput.fields), strictDemonitor);
 
 const encodeResult = Schema.encodeSync(TaskResult);
 
@@ -386,12 +407,16 @@ const fitsText = (value: string): boolean => value.length <= 256;
 
 const bytes = (value: unknown): number => encoder.encode(JSON.stringify(value) ?? "").length;
 
-const decodeAddress = Schema.decodeUnknownOption(Schema.Struct({ to: Schema.String, as: Schema.String }));
+const decodeAddress = Schema.decodeUnknownOption(
+  Schema.Struct({ to: Schema.String, as: Schema.String }),
+);
 
 /** A send_chunks's operands without its items: what every answer echoes, `{_tag, to, as}`, so the
  *  answer's row stays small however close to the input cap the items came. A `to` or `as` that is
  *  not short text stays out too, as an oversize start_child's long name does. */
-const withoutItems = (cmd: unknown): { readonly _tag: string; readonly to?: string; readonly as?: string } => {
+const withoutItems = (
+  cmd: unknown,
+): { readonly _tag: string; readonly to?: string; readonly as?: string } => {
   const address = Option.getOrUndefined(decodeAddress(cmd));
 
   return {
@@ -409,7 +434,10 @@ const decodeKept = Schema.decodeUnknownOption(Schema.Struct({ program: Schema.St
 const oversized = (cmd: unknown): Option.Option<Pick<Dispatched, "cmd" | "oversize">> => {
   const type = Option.getOrUndefined(Option.map(decodeTyped(cmd), (c) => c._tag));
 
-  if ((type !== START_CHILD && type !== EXIT && type !== SEND_CHUNKS) || bytes(cmd) <= INPUT_BYTES) {
+  if (
+    (type !== START_CHILD && type !== EXIT && type !== SEND_CHUNKS) ||
+    bytes(cmd) <= INPUT_BYTES
+  ) {
     return Option.none();
   }
 
@@ -433,11 +461,19 @@ const oversized = (cmd: unknown): Option.Option<Pick<Dispatched, "cmd" | "oversi
     return Option.none();
   }
 
-  const kept = { _tag: type, ...(fitsText(program) ? { program } : {}), ...(fitsText(name) ? { name } : {}) };
+  const kept = {
+    _tag: type,
+    ...(fitsText(program) ? { program } : {}),
+    ...(fitsText(name) ? { name } : {}),
+  };
 
   return Option.some({
     cmd: kept,
-    oversize: !fitsText(program) ? "no_program" : fitsText(name) && isName(name) ? "bad_input" : "bad_name",
+    oversize: !fitsText(program)
+      ? "no_program"
+      : fitsText(name) && isName(name)
+        ? "bad_input"
+        : "bad_name",
   });
 };
 
@@ -464,7 +500,9 @@ const decodeDown = Schema.decodeUnknownOption(Down);
 
 const inputDigest = Effect.fnUntraced(function* (input: Delivery) {
   return yield* sha256(
-    new TextEncoder().encode(Formatter.formatJson([input.envelope.by, input.envelope.input, input.sentAt, input.seen])),
+    new TextEncoder().encode(
+      Formatter.formatJson([input.envelope.by, input.envelope.input, input.sentAt, input.seen]),
+    ),
   );
 });
 
@@ -566,7 +604,10 @@ export class ProgramRunner extends Context.Service<
      * starts under the same name, on `build`. A request `id` already taken answers again without a
      * second restart; the same `id` with another `build` fails with `bad_input`.
      */
-    readonly restart: (request: { readonly id: string; readonly build: string }) => Effect.Effect<void, RunnerFailure>;
+    readonly restart: (request: {
+      readonly id: string;
+      readonly build: string;
+    }) => Effect.Effect<void, RunnerFailure>;
   }
 >()("@kampus/libfabrika/runtime/Runner.ProgramRunner") {
   /** Load in process, keeping the pure stepper available to callers of ProgramLoader. */
@@ -576,14 +617,27 @@ export class ProgramRunner extends Context.Service<
   ): Layer.Layer<
     ProgramRunner,
     never,
-    ProgramLoader | ProcessStore | ProcessManager | Mailbox | CheckedWriter | WatcherManager | Alarm | Recording
-  > => Layer.unwrap(Effect.map(ProgramLoader, (loader) => ProgramRunner.withLoader(initial, loader, options)));
+    | ProgramLoader
+    | ProcessStore
+    | ProcessManager
+    | Mailbox
+    | CheckedWriter
+    | WatcherManager
+    | Alarm
+    | Recording
+  > =>
+    Layer.unwrap(
+      Effect.map(ProgramLoader, (loader) => ProgramRunner.withLoader(initial, loader, options)),
+    );
 
   /** Worker programs keep their pure stepper inside the box; the runner needs only execution. */
   static readonly withLoader = (
     initial: Descriptor,
     loader: {
-      readonly load: (name: string, build?: string) => Effect.Effect<Omit<Loaded, "stepper">, ProgramDown>;
+      readonly load: (
+        name: string,
+        build?: string,
+      ) => Effect.Effect<Omit<Loaded, "stepper">, ProgramDown>;
     },
     options: RunnerOptions,
   ): Layer.Layer<
@@ -615,7 +669,9 @@ export class ProgramRunner extends Context.Service<
         });
 
         const writes =
-          <Args extends ReadonlyArray<unknown>, A, E>(call: (...args: Args) => Effect.Effect<A, E>) =>
+          <Args extends ReadonlyArray<unknown>, A, E>(
+            call: (...args: Args) => Effect.Effect<A, E>,
+          ) =>
           (...args: Args) =>
             Effect.ensuring(Effect.andThen(forget, call(...args)), forget);
 
@@ -639,8 +695,13 @@ export class ProgramRunner extends Context.Service<
           down: writes(base.down),
         };
 
-        const recovery = recoveryStore(options.recovery.sql, { ...options.recovery, schema: Supervision });
-        const replies = yield* Replies.pipe(Effect.provide(RepliesSql.layer(options.recovery.sql, options.recovery)));
+        const recovery = recoveryStore(options.recovery.sql, {
+          ...options.recovery,
+          schema: Supervision,
+        });
+        const replies = yield* Replies.pipe(
+          Effect.provide(RepliesSql.layer(options.recovery.sql, options.recovery)),
+        );
         let supervision: Supervision | null = null;
         let woke = false;
         const mailbox = yield* Mailbox;
@@ -655,7 +716,9 @@ export class ProgramRunner extends Context.Service<
           },
         };
 
-        const watches = yield* Watchers.pipe(Effect.provide(WatchersSql.layer(options.recovery.sql, watched)));
+        const watches = yield* Watchers.pipe(
+          Effect.provide(WatchersSql.layer(options.recovery.sql, watched)),
+        );
         const alarm = yield* Alarm;
         const recording = yield* Recording;
         const sessions = yield* Effect.serviceOption(SessionManager);
@@ -677,11 +740,17 @@ export class ProgramRunner extends Context.Service<
 
         const ended = Effect.map(
           lifecycle,
-          ({ state }) => state._tag === "ended" && state.process === process.id && state.reason._tag === "normal",
+          ({ state }) =>
+            state._tag === "ended" &&
+            state.process === process.id &&
+            state.reason._tag === "normal",
         );
 
         /** This life is the live one: the name has one current life, so its state says so. */
-        const living = Effect.map(lifecycle, ({ state }) => state._tag === "live" && state.process === process.id);
+        const living = Effect.map(
+          lifecycle,
+          ({ state }) => state._tag === "live" && state.process === process.id,
+        );
         const stepFault = yield* Effect.serviceOption(StepFault);
         /** Sends running now, sends a drain of ordinary mail made, and when a failed send is retried. */
         const sending = new Set<string>();
@@ -753,7 +822,9 @@ export class ProgramRunner extends Context.Service<
             return;
           }
 
-          const told = yield* manager.ack(process.id, pos, yield* from(null, yield* traceId)).pipe(Effect.result);
+          const told = yield* manager
+            .ack(process.id, pos, yield* from(null, yield* traceId))
+            .pipe(Effect.result);
 
           if (Result.isSuccess(told)) {
             acked = pos;
@@ -765,7 +836,9 @@ export class ProgramRunner extends Context.Service<
         const coordinator = Effect.succeed(manager);
 
         const currentRecovery = Effect.suspend(() =>
-          supervision === null ? Effect.fail(new LedgerError({ reason: "bad_row" })) : Effect.succeed(supervision),
+          supervision === null
+            ? Effect.fail(new LedgerError({ reason: "bad_row" }))
+            : Effect.succeed(supervision),
         );
 
         /** Steps the journal, saves what it returns, and installs that only once it is saved. */
@@ -807,7 +880,8 @@ export class ProgramRunner extends Context.Service<
                 {
                   writing_down: ({ recovery }) => recovery.until,
                   waiting_recovery: ({ recovery }) => recovery.until,
-                  waiting_start: ({ timing }) => (timing._tag === "scheduled" ? timing.until : null),
+                  waiting_start: ({ timing }) =>
+                    timing._tag === "scheduled" ? timing.until : null,
                 },
                 () => null,
               );
@@ -829,8 +903,15 @@ export class ProgramRunner extends Context.Service<
           const owes = running && live !== null && owesHostCmd(live.cmds);
           const now = yield* Clock.currentTimeMillis;
           const backoff = supervision?.policy.backoff.minMs ?? defaultPolicy.backoff.minMs;
-          sendRetry = !owes ? null : sendRetry !== null && sendRetry > now ? sendRetry : now + backoff;
-          const times = Arr.filter([waited, running ? mailRetry : null, sendRetry], (at) => at !== null);
+          sendRetry = !owes
+            ? null
+            : sendRetry !== null && sendRetry > now
+              ? sendRetry
+              : now + backoff;
+          const times = Arr.filter(
+            [waited, running ? mailRetry : null, sendRetry],
+            (at) => at !== null,
+          );
           const until = retryAt ?? (times.length === 0 ? null : Math.min(...times));
 
           // Loading supplies the live program's wake; do not clear it before then.
@@ -839,7 +920,8 @@ export class ProgramRunner extends Context.Service<
           }
 
           const wake = running ? (live?.wake ?? null) : null;
-          const next = retryAt ?? (wake === null ? until : until === null ? wake : Math.min(wake, until));
+          const next =
+            retryAt ?? (wake === null ? until : until === null ? wake : Math.min(wake, until));
 
           if (alarmAt === next) {
             return;
@@ -945,7 +1027,8 @@ export class ProgramRunner extends Context.Service<
           if (prepared === undefined) {
             retry = Arr.filter(
               cmds,
-              (cmd) => cmd.mail === true || Option.exists(decodeTyped(cmd.cmd), (c) => c._tag === WRITE),
+              (cmd) =>
+                cmd.mail === true || Option.exists(decodeTyped(cmd.cmd), (c) => c._tag === WRITE),
             );
           }
         });
@@ -982,7 +1065,10 @@ export class ProgramRunner extends Context.Service<
                 const receipt = Option.getOrUndefined(
                   Arr.findFirst(
                     s.receipts,
-                    (r) => r.letter === failure.letter && r.process === failure.process && r.result !== null,
+                    (r) =>
+                      r.letter === failure.letter &&
+                      r.process === failure.process &&
+                      r.result !== null,
                   ),
                 );
 
@@ -1019,7 +1105,8 @@ export class ProgramRunner extends Context.Service<
 
               case "writing_exit": {
                 // A person's restart ends the live process with shutdown; a captured failure is a crash.
-                const reason = j.origin._tag === "manual" ? ExitReason.cases.shutdown.make({}) : j.origin.reason;
+                const reason =
+                  j.origin._tag === "manual" ? ExitReason.cases.shutdown.make({}) : j.origin.reason;
                 yield* p.exit(j.process, reason, j.from);
                 yield* fault("after_exit");
                 const status = yield* p.status(process.name);
@@ -1039,7 +1126,9 @@ export class ProgramRunner extends Context.Service<
               case "writing_down": {
                 yield* p.down(j.recovery.process, j.recovery, j.from);
                 yield* fault("after_down");
-                yield* complete(SupervisorMsg.cases.down_written.make({ process: j.recovery.process }));
+                yield* complete(
+                  SupervisorMsg.cases.down_written.make({ process: j.recovery.process }),
+                );
                 break;
               }
 
@@ -1076,7 +1165,11 @@ export class ProgramRunner extends Context.Service<
 
                 yield* fault("after_start");
                 yield* complete(
-                  SupervisorMsg.cases.started.make({ id: j.request.id, process: started.process, at: status.at }),
+                  SupervisorMsg.cases.started.make({
+                    id: j.request.id,
+                    process: started.process,
+                    at: status.at,
+                  }),
                 );
                 break;
               }
@@ -1168,7 +1261,8 @@ export class ProgramRunner extends Context.Service<
         const ensure = Effect.fnUntraced(function* (time?: number) {
           // A first start takes `at` from a fresh read. After that, a step's first read is fresh and the
           // rest of the step answers from it.
-          const status = supervision === null ? yield* manager.status(initial.name) : yield* lifecycle;
+          const status =
+            supervision === null ? yield* manager.status(initial.name) : yield* lifecycle;
 
           if (supervision === null) {
             supervision = yield* recovery.load;
@@ -1205,7 +1299,8 @@ export class ProgramRunner extends Context.Service<
             {
               writing_down: ({ recovery }) => recovery.process,
               waiting_recovery: ({ recovery }) => recovery.process,
-              waiting_start: ({ timing, request }) => (timing._tag === "scheduled" ? request.after : null),
+              waiting_start: ({ timing, request }) =>
+                timing._tag === "scheduled" ? request.after : null,
             },
             () => null,
           );
@@ -1275,7 +1370,9 @@ export class ProgramRunner extends Context.Service<
             status.at >= waiting.recovery.until
           ) {
             const meta = yield* from(null, yield* traceId);
-            yield* send(SupervisorMsg.cases.due.make({ at: status.at, program: process.program, from: meta }));
+            yield* send(
+              SupervisorMsg.cases.due.make({ at: status.at, program: process.program, from: meta }),
+            );
             yield* continueRecovery();
           }
 
@@ -1314,12 +1411,20 @@ export class ProgramRunner extends Context.Service<
 
             const { at } = yield* (yield* coordinator).status(process.name);
             yield* complete(
-              SupervisorMsg.cases.begin.make({ process: process.id, letter, build: process.build, phase, at }),
+              SupervisorMsg.cases.begin.make({
+                process: process.id,
+                letter,
+                build: process.build,
+                phase,
+                at,
+              }),
             );
           }
 
           yield* store
-            .activity(Activity.cases.stepping.make({ process: process.id, letter, build: process.build }))
+            .activity(
+              Activity.cases.stepping.make({ process: process.id, letter, build: process.build }),
+            )
             .pipe(
               // The step has not run: its attempt is abandoned, so a later life never takes the begun
               // attempt for an interrupted step and ends this process over a failed write.
@@ -1328,7 +1433,12 @@ export class ProgramRunner extends Context.Service<
 
           const result = yield* Effect.gen(function* () {
             if (Option.isSome(stepFault)) {
-              yield* stepFault.value.before({ name: process.name, process: process.id, letter, phase });
+              yield* stepFault.value.before({
+                name: process.name,
+                process: process.id,
+                letter,
+                phase,
+              });
             }
 
             return yield* Effect.suspend(f);
@@ -1348,7 +1458,12 @@ export class ProgramRunner extends Context.Service<
 
             if (Cause.hasInterrupts(result.cause)) {
               yield* observed(
-                SupervisorMsg.cases.interrupted.make({ ...attempt, reason: interrupted, from: meta, at }),
+                SupervisorMsg.cases.interrupted.make({
+                  ...attempt,
+                  reason: interrupted,
+                  from: meta,
+                  at,
+                }),
                 attempt.process,
               );
 
@@ -1387,7 +1502,12 @@ export class ProgramRunner extends Context.Service<
                     reason: fromFailure(failure),
                     from: meta,
                   })
-                : SupervisorMsg.cases.threw.make({ seq: attempt.seq, error, reason: fromFailure(failure), from: meta });
+                : SupervisorMsg.cases.threw.make({
+                    seq: attempt.seq,
+                    error,
+                    reason: fromFailure(failure),
+                    from: meta,
+                  });
 
             // The original program failure wins even when its observation cannot be saved, except a
             // reserve fault: that reports the brain's stop, keeping the failed step as its cause.
@@ -1397,7 +1517,9 @@ export class ProgramRunner extends Context.Service<
 
                 return fault === undefined
                   ? wrapped
-                  : new QuotasError({ reason: new RecoveryReserveExhausted({ ...fault, cause: wrapped }) });
+                  : new QuotasError({
+                      reason: new RecoveryReserveExhausted({ ...fault, cause: wrapped }),
+                    });
               }),
             );
 
@@ -1412,13 +1534,19 @@ export class ProgramRunner extends Context.Service<
             Effect.onExit((exit) =>
               store
                 .activity(Activity.cases.idle.make({ process: process.id }))
-                .pipe(Effect.catch((error) => (exit._tag === "Failure" ? Effect.void : Effect.fail(error)))),
+                .pipe(
+                  Effect.catch((error) =>
+                    exit._tag === "Failure" ? Effect.void : Effect.fail(error),
+                  ),
+                ),
             ),
           );
         });
 
         const stepped = Effect.fnUntraced(function* (step: Step, reason: ProgramDown["reason"]) {
-          return yield* step._tag === "stepped" ? Effect.succeed(step) : Effect.fail(new ProgramDown({ reason }));
+          return yield* step._tag === "stepped"
+            ? Effect.succeed(step)
+            : Effect.fail(new ProgramDown({ reason }));
         });
 
         /** A throw in the program's init is supervision's, as a step's is: observed, then the wait.
@@ -1426,13 +1554,17 @@ export class ProgramRunner extends Context.Service<
          *  every load starts from a journal with no stale attempt. The journal takes the init attempt,
          *  under the letter `<pid>/init`, only once init has thrown, so a load whose init returns
          *  leaves the journal's counts as they were. */
-        const booted = (init: Effect.Effect<Step, ProgramDown>): Effect.Effect<Step, RunnerFailure> =>
+        const booted = (
+          init: Effect.Effect<Step, ProgramDown>,
+        ): Effect.Effect<Step, RunnerFailure> =>
           Effect.andThen(
             abandon,
             init.pipe(
               Effect.catchIf(
                 (down: ProgramDown) => supervision !== null && down.source === undefined,
-                Effect.fnUntraced(function* (down: ProgramDown): Effect.fn.Return<never, RunnerFailure> {
+                Effect.fnUntraced(function* (
+                  down: ProgramDown,
+                ): Effect.fn.Return<never, RunnerFailure> {
                   const { at } = yield* (yield* coordinator).status(process.name);
                   const letter = `${process.id}/init`;
                   yield* complete(
@@ -1479,7 +1611,8 @@ export class ProgramRunner extends Context.Service<
           const loaded = yield* loader.load(process.program, recorded);
           // The Worker's loader names the hash it loaded: for a build a home never kept, the code
           // that took its place at an open, so every record from here names that code (0293).
-          const build = "hash" in loaded && Predicate.isString(loaded.hash) ? loaded.hash : recorded;
+          const build =
+            "hash" in loaded && Predicate.isString(loaded.hash) ? loaded.hash : recorded;
           process = { ...process, build };
 
           const program = loaded.declaration;
@@ -1520,12 +1653,19 @@ export class ProgramRunner extends Context.Service<
           const decoded = decodeDispatched(saved.cmds);
 
           if (Result.isFailure(decoded)) {
-            return yield* new ProgramDown({ reason: "saved_state", error: "ProgramDown", cause: decoded.failure });
+            return yield* new ProgramDown({
+              reason: "saved_state",
+              error: "ProgramDown",
+              cause: decoded.failure,
+            });
           }
 
           const cmds = decoded.success;
           const { saved: next, ran } = yield* loaded.execution.upgrade(saved.saved);
-          const boot = yield* stepped(yield* booted(loaded.execution.init(next.model)), "saved_state");
+          const boot = yield* stepped(
+            yield* booted(loaded.execution.init(next.model)),
+            "saved_state",
+          );
           const upgraded = saved.saved.v !== next.v || ran.length > 0;
 
           if (upgraded) {
@@ -1640,7 +1780,10 @@ export class ProgramRunner extends Context.Service<
           // The raw inbox keeps canceled signals; the manager filters them for this process.
           const signals = new Set(
             Arr.some(letters, (letter) => inSignalSpace(letter.id))
-              ? Arr.map(yield* Stream.runCollect(manager.receive(process.id, state.after)), (letter) => letter.id)
+              ? Arr.map(
+                  yield* Stream.runCollect(manager.receive(process.id, state.after)),
+                  (letter) => letter.id,
+                )
               : [],
           );
 
@@ -1659,7 +1802,10 @@ export class ProgramRunner extends Context.Service<
 
             const down = signal ? decodeDown(letter.m) : Option.none();
 
-            if (signal && !Option.exists(down, (m) => m.to._tag === "process" && m.to.process === process.id)) {
+            if (
+              signal &&
+              !Option.exists(down, (m) => m.to._tag === "process" && m.to.process === process.id)
+            ) {
               continue;
             }
 
@@ -1671,7 +1817,10 @@ export class ProgramRunner extends Context.Service<
             );
 
             // Only answers to Cmds before exit may still fold. Ordinary mail waits for the next life.
-            if (ending >= 0 && !Arr.some(cmds.slice(0, ending), (job) => own && letter.id === `${job.id}/answer`)) {
+            if (
+              ending >= 0 &&
+              !Arr.some(cmds.slice(0, ending), (job) => own && letter.id === `${job.id}/answer`)
+            ) {
               stop = Math.min(stop, index);
               continue;
             }
@@ -1696,7 +1845,8 @@ export class ProgramRunner extends Context.Service<
             }
 
             const input = Option.isSome(down) ? down.value : letter.m;
-            const m = accepted && !own && letter.parent !== null ? stamp(input, letter.parent) : input;
+            const m =
+              accepted && !own && letter.parent !== null ? stamp(input, letter.parent) : input;
 
             const folded = accepted
               ? yield* stepped(
@@ -1730,10 +1880,14 @@ export class ProgramRunner extends Context.Service<
             // The brain saves a monitor's answer in its own turn, so any catch-up may fold it first:
             // what its step made is still this life's to run, as if `settle` had folded it.
             const settled =
-              own && Arr.some(cmds, (cmd) => letter.id === `${cmd.id}/answer` && cmdType(cmd) === MONITOR);
+              own &&
+              Arr.some(cmds, (cmd) => letter.id === `${cmd.id}/answer` && cmdType(cmd) === MONITOR);
 
             if (own && Str.endsWith("/answer")(letter.id)) {
-              cmds = Arr.filter(cmds, (cmd) => cmd.id !== Str.slice(0, -"/answer".length)(letter.id));
+              cmds = Arr.filter(
+                cmds,
+                (cmd) => cmd.id !== Str.slice(0, -"/answer".length)(letter.id),
+              );
             }
 
             const owed = !accepted || settled || letter.id === options.mine;
@@ -1750,7 +1904,9 @@ export class ProgramRunner extends Context.Service<
               ...((owed || preparedTurn) && Option.exists(decodeTyped(cmd), (c) => HOST.has(c._tag))
                 ? { mail: true as const }
                 : {}),
-              ...(Option.exists(decodeTyped(cmd), (c) => c._tag === SEND_CHUNKS) ? { chunk: chunkBytes } : {}),
+              ...(Option.exists(decodeTyped(cmd), (c) => c._tag === SEND_CHUNKS)
+                ? { chunk: chunkBytes }
+                : {}),
               ...Option.getOrElse(oversized(cmd), () => ({})),
             }));
 
@@ -1760,7 +1916,9 @@ export class ProgramRunner extends Context.Service<
               mine = Option.some(letter);
               fresh.push(...dispatched);
             } else {
-              drain.push(...Arr.filter(dispatched, (job) => !accepted || settled || job.mail === true));
+              drain.push(
+                ...Arr.filter(dispatched, (job) => !accepted || settled || job.mail === true),
+              );
             }
           }
 
@@ -1799,7 +1957,12 @@ export class ProgramRunner extends Context.Service<
           return { state: next, fresh: fresh as ReadonlyArray<Dispatched>, mine };
         });
 
-        const receive = Effect.fnUntraced(function* (state: Live, model: unknown, id: string, m: unknown) {
+        const receive = Effect.fnUntraced(function* (
+          state: Live,
+          model: unknown,
+          id: string,
+          m: unknown,
+        ) {
           const refused = Step.cases.refused.make({ reason: "bad_msg" });
 
           if (hasParent(m)) {
@@ -1814,8 +1977,12 @@ export class ProgramRunner extends Context.Service<
             }
           }
 
-          return yield* (inNoticeSpace(id) ? Effect.succeed(true) : state.loaded.execution.admit(m)).pipe(
-            Effect.flatMap((admitted) => (admitted ? state.loaded.execution.step(model, m) : Effect.succeed(refused))),
+          return yield* (
+            inNoticeSpace(id) ? Effect.succeed(true) : state.loaded.execution.admit(m)
+          ).pipe(
+            Effect.flatMap((admitted) =>
+              admitted ? state.loaded.execution.step(model, m) : Effect.succeed(refused),
+            ),
             Effect.catchIf(
               (error) => error.reason === "step" && error.source === undefined,
               () => Effect.succeed(refused),
@@ -1900,7 +2067,11 @@ export class ProgramRunner extends Context.Service<
           }));
         });
 
-        const err = Effect.fnUntraced(function* (job: Dispatched, reason: string, error: unknown = failure(reason)) {
+        const err = Effect.fnUntraced(function* (
+          job: Dispatched,
+          reason: string,
+          error: unknown = failure(reason),
+        ) {
           return yield* Effect.map(at, (time) => ({
             _tag: `${cmdType(job)}_err`,
             cmd: echo(job, "err"),
@@ -1911,7 +2082,10 @@ export class ProgramRunner extends Context.Service<
         });
 
         /** The span one Cmd runs in. */
-        const cmdSpan = Effect.fn("runner.cmd")(function* <A, E>(job: Dispatched, work: Effect.Effect<A, E>) {
+        const cmdSpan = Effect.fn("runner.cmd")(function* <A, E>(
+          job: Dispatched,
+          work: Effect.Effect<A, E>,
+        ) {
           yield* Effect.annotateCurrentSpan({
             [PROCESS]: process.id,
             [tag("cmd")]: cmdType(job),
@@ -1992,7 +2166,8 @@ export class ProgramRunner extends Context.Service<
           const answer = yield* attempt.pipe(
             Effect.map((placed): Result.Result<Appended, string> => Result.succeed(placed)),
             Effect.catchIf(
-              (e): e is SigningRefused | NotGranted => e instanceof SigningRefused || e instanceof NotGranted,
+              (e): e is SigningRefused | NotGranted =>
+                e instanceof SigningRefused || e instanceof NotGranted,
               (e) =>
                 Effect.succeed<Result.Result<Appended, string>>(
                   Result.fail(e instanceof SigningRefused ? e.reason : "not_granted"),
@@ -2048,7 +2223,11 @@ export class ProgramRunner extends Context.Service<
         const mail = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
           const input = decodeSendInput(job.cmd);
 
-          if (Result.isFailure(input) || !state.loaded.declaration.cmds.includes(SEND) || Option.isNone(delivery)) {
+          if (
+            Result.isFailure(input) ||
+            !state.loaded.declaration.cmds.includes(SEND) ||
+            Option.isNone(delivery)
+          ) {
             return yield* err(job, "bad_cmd");
           }
 
@@ -2101,7 +2280,10 @@ export class ProgramRunner extends Context.Service<
 
             if (Result.isFailure(queued)) {
               const reason = queued.failure;
-              yield* Effect.annotateCurrentSpan({ [tag("part")]: letter.part.seq, [tag("answer")]: reason });
+              yield* Effect.annotateCurrentSpan({
+                [tag("part")]: letter.part.seq,
+                [tag("answer")]: reason,
+              });
 
               return reason === "full" ? Option.none() : Option.some(yield* err(job, reason));
             }
@@ -2116,9 +2298,14 @@ export class ProgramRunner extends Context.Service<
 
         /** Saves a hands Cmd's waiting task on its dispatched entry, so this life owes it nothing until
          *  a wake or a due asks again. The permit is held. */
-        const wait = Effect.fnUntraced(function* (job: Dispatched, waiting: NonNullable<Dispatched["hands"]>) {
+        const wait = Effect.fnUntraced(function* (
+          job: Dispatched,
+          waiting: NonNullable<Dispatched["hands"]>,
+        ) {
           const saved =
-            live === null ? undefined : Option.getOrUndefined(Arr.findFirst(live.cmds, (cmd) => cmd.id === job.id));
+            live === null
+              ? undefined
+              : Option.getOrUndefined(Arr.findFirst(live.cmds, (cmd) => cmd.id === job.id));
 
           if (live === null || saved === undefined || saved.hands?._tag === waiting._tag) {
             return;
@@ -2126,7 +2313,9 @@ export class ProgramRunner extends Context.Service<
 
           const next = {
             ...live,
-            cmds: Arr.map(live.cmds, (cmd) => (cmd.id === job.id ? { ...cmd, hands: waiting } : cmd)),
+            cmds: Arr.map(live.cmds, (cmd) =>
+              cmd.id === job.id ? { ...cmd, hands: waiting } : cmd,
+            ),
           };
 
           yield* store.save(checkpoint(next, null));
@@ -2138,10 +2327,18 @@ export class ProgramRunner extends Context.Service<
          *  hands. A finished task or a refusal is its answer. A waiting task answers nothing yet, and a
          *  failed ask is not an answer either: the Cmd stays dispatched, and an alarm asks again. The
          *  ask is the life that dispatched it, `origin`, even if a restart or a swap moved on since. */
-        const hands = Effect.fnUntraced(function* (state: Live, job: Dispatched, origin: Descriptor) {
+        const hands = Effect.fnUntraced(function* (
+          state: Live,
+          job: Dispatched,
+          origin: Descriptor,
+        ) {
           const input = decodeHands(job.cmd);
 
-          if (Option.isNone(input) || !state.loaded.declaration.cmds.includes(HANDS) || Option.isNone(handsTasks)) {
+          if (
+            Option.isNone(input) ||
+            !state.loaded.declaration.cmds.includes(HANDS) ||
+            Option.isNone(handsTasks)
+          ) {
             return Option.some(yield* err(job, "bad_cmd"));
           }
 
@@ -2180,7 +2377,9 @@ export class ProgramRunner extends Context.Service<
             const { answer } = next;
 
             return Option.some(
-              answer._tag === "ok" ? yield* ok(job, encodeResult(answer.result)) : yield* err(job, answer.reason),
+              answer._tag === "ok"
+                ? yield* ok(job, encodeResult(answer.result))
+                : yield* err(job, answer.reason),
             );
           }
 
@@ -2197,7 +2396,10 @@ export class ProgramRunner extends Context.Service<
         const startChild = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
           // An oversize start kept only the operands that fit, and its refusal, judged at dispatch.
           const input = job.oversize === undefined ? decodeStartChild(job.cmd) : Option.none();
-          const program = Option.map(job.oversize === undefined ? input : decodeKept(job.cmd), (c) => c.program);
+          const program = Option.map(
+            job.oversize === undefined ? input : decodeKept(job.cmd),
+            (c) => c.program,
+          );
 
           if (
             !state.loaded.declaration.cmds.includes(START_CHILD) ||
@@ -2231,7 +2433,9 @@ export class ProgramRunner extends Context.Service<
 
           // The Worker's loader names its build's hash; the Node loader runs this runner's build.
           const hash =
-            "hash" in code.success && Predicate.isString(code.success.hash) ? code.success.hash : process.build;
+            "hash" in code.success && Predicate.isString(code.success.hash)
+              ? code.success.hash
+              : process.build;
 
           const started = yield* children.value
             .start(
@@ -2247,12 +2451,17 @@ export class ProgramRunner extends Context.Service<
             .pipe(Effect.result);
 
           if (Result.isSuccess(started)) {
-            return yield* ok(job, yield* Schema.encodeEffect(Started)(started.success).pipe(Effect.orDie));
+            return yield* ok(
+              job,
+              yield* Schema.encodeEffect(Started)(started.success).pipe(Effect.orDie),
+            );
           }
 
           const { reason } = started.failure;
 
-          return reason === "storage" ? yield* new LedgerError({ reason: "storage" }) : yield* err(job, reason);
+          return reason === "storage"
+            ? yield* new LedgerError({ reason: "storage" })
+            : yield* err(job, reason);
         });
 
         /** The built-in stop_child, OTP's terminate_child: this life is the requester, and only a child
@@ -2261,13 +2470,20 @@ export class ProgramRunner extends Context.Service<
         const stopChild = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
           const input = decodeStopChild(job.cmd);
 
-          if (!state.loaded.declaration.cmds.includes(STOP_CHILD) || Option.isNone(children) || Option.isNone(input)) {
+          if (
+            !state.loaded.declaration.cmds.includes(STOP_CHILD) ||
+            Option.isNone(children) ||
+            Option.isNone(input)
+          ) {
             return yield* err(job, "bad_cmd");
           }
 
           const stopped = yield* children.value
             .stop(
-              { name: input.value.name, requester: Recipient.cases.process.make({ process: process.id }) },
+              {
+                name: input.value.name,
+                requester: Recipient.cases.process.make({ process: process.id }),
+              },
               yield* from(job.parent, job.traceId),
             )
             .pipe(Effect.result);
@@ -2278,7 +2494,9 @@ export class ProgramRunner extends Context.Service<
 
           const { reason } = stopped.failure;
 
-          return reason === "storage" ? yield* new LedgerError({ reason: "storage" }) : yield* err(job, reason);
+          return reason === "storage"
+            ? yield* new LedgerError({ reason: "storage" })
+            : yield* err(job, reason);
         });
 
         /** The built-in monitor, OTP's monitor(process, Name): this life is the watcher and this Cmd's
@@ -2288,13 +2506,21 @@ export class ProgramRunner extends Context.Service<
         const watch = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
           const input = decodeMonitor(job.cmd);
 
-          if (!state.loaded.declaration.cmds.includes(MONITOR) || Option.isNone(monitors) || Option.isNone(input)) {
+          if (
+            !state.loaded.declaration.cmds.includes(MONITOR) ||
+            Option.isNone(monitors) ||
+            Option.isNone(input)
+          ) {
             return Option.some(yield* err(job, "bad_cmd"));
           }
 
           const watched = yield* monitors.value
             .monitor(
-              { id: job.id, name: input.value.name, watcher: Recipient.cases.process.make({ process: process.id }) },
+              {
+                id: job.id,
+                name: input.value.name,
+                watcher: Recipient.cases.process.make({ process: process.id }),
+              },
               yield* from(job.parent, job.traceId),
             )
             .pipe(Effect.result);
@@ -2316,13 +2542,20 @@ export class ProgramRunner extends Context.Service<
         const unwatch = Effect.fnUntraced(function* (state: Live, job: Dispatched) {
           const input = decodeDemonitor(job.cmd);
 
-          if (!state.loaded.declaration.cmds.includes(DEMONITOR) || Option.isNone(monitors) || Option.isNone(input)) {
+          if (
+            !state.loaded.declaration.cmds.includes(DEMONITOR) ||
+            Option.isNone(monitors) ||
+            Option.isNone(input)
+          ) {
             return yield* err(job, "bad_cmd");
           }
 
           yield* monitors.value
             .demonitor(
-              { ref: input.value.ref, watcher: Recipient.cases.process.make({ process: process.id }) },
+              {
+                ref: input.value.ref,
+                watcher: Recipient.cases.process.make({ process: process.id }),
+              },
               yield* from(job.parent, job.traceId),
             )
             .pipe(Effect.mapError(() => new LedgerError({ reason: "storage" })));
@@ -2352,17 +2585,26 @@ export class ProgramRunner extends Context.Service<
 
               const end = span.end.bind(span);
               span.end = (time, exit) =>
-                end(time, Exit.isSuccess(exit) ? exit : Exit.fail(new LedgerError({ reason: "storage" })));
+                end(
+                  time,
+                  Exit.isSuccess(exit) ? exit : Exit.fail(new LedgerError({ reason: "storage" })),
+                );
 
               return span;
             },
           });
 
-          yield* manager.exit(process.id, ExitReason.cases.normal.make({}), yield* from(job.parent, job.traceId)).pipe(
-            Effect.withTracer(safe),
-            Effect.mapError(() => new LedgerError({ reason: "storage" })),
-            Effect.catchDefect(() => Effect.die(new Error("process.exit failed"))),
-          );
+          yield* manager
+            .exit(
+              process.id,
+              ExitReason.cases.normal.make({}),
+              yield* from(job.parent, job.traceId),
+            )
+            .pipe(
+              Effect.withTracer(safe),
+              Effect.mapError(() => new LedgerError({ reason: "storage" })),
+              Effect.catchDefect(() => Effect.die(new Error("process.exit failed"))),
+            );
 
           return null;
         });
@@ -2399,7 +2641,10 @@ export class ProgramRunner extends Context.Service<
 
               return tag === undefined
                 ? m
-                : Option.match(decodeJsonObject(m), { onNone: () => m, onSome: (o) => ({ ...o, reason: tag }) });
+                : Option.match(decodeJsonObject(m), {
+                    onNone: () => m,
+                    onSome: (o) => ({ ...o, reason: tag }),
+                  });
             }),
             Effect.catchIf(
               (error) => error.reason === "step" && error.source === undefined,
@@ -2413,7 +2658,11 @@ export class ProgramRunner extends Context.Service<
         const dispatch = Effect.fnUntraced(function* (
           job: Dispatched,
         ): Effect.fn.Return<ReadonlyArray<Dispatched>, RunnerFailure> {
-          if (!Str.startsWith(`${process.id}/`)(job.id) || (yield* ended) || recovering(supervision)) {
+          if (
+            !Str.startsWith(`${process.id}/`)(job.id) ||
+            (yield* ended) ||
+            recovering(supervision)
+          ) {
             return [];
           }
 
@@ -2436,7 +2685,9 @@ export class ProgramRunner extends Context.Service<
           if (type === HANDS) {
             const answer = yield* cmdSpan(job, hands(state, job, origin));
 
-            return Option.isNone(answer) ? [] : yield* place(job, origin, originStore, answer.value);
+            return Option.isNone(answer)
+              ? []
+              : yield* place(job, origin, originStore, answer.value);
           }
 
           if (type === MONITOR) {
@@ -2493,7 +2744,12 @@ export class ProgramRunner extends Context.Service<
 
         /** Saves one Cmd's answer as its letter and folds it, or, when the life that dispatched it
          *  ended meanwhile, records it in that life's stream. Answers the Cmds the fold made. */
-        const place = (job: Dispatched, origin: Descriptor, originStore: ProcessStore["Service"], m: unknown) =>
+        const place = (
+          job: Dispatched,
+          origin: Descriptor,
+          originStore: ProcessStore["Service"],
+          m: unknown,
+        ) =>
           permit
             .withPermit(
               Effect.gen(function* () {
@@ -2518,7 +2774,8 @@ export class ProgramRunner extends Context.Service<
                       ...old,
                       cmds: Arr.filter(
                         old.cmds,
-                        (cmd) => !Predicate.isObjectOrArray(cmd) || !("id" in cmd) || cmd.id !== job.id,
+                        (cmd) =>
+                          !Predicate.isObjectOrArray(cmd) || !("id" in cmd) || cmd.id !== job.id,
                       ),
                     });
                   }
@@ -2530,7 +2787,9 @@ export class ProgramRunner extends Context.Service<
 
                 const sent = yield* mailbox
                   .send(process.name, answer, m, yield* from(job.parent, job.traceId))
-                  .pipe(Effect.provideService(RunnerMail, { process: process.id, name: process.name }));
+                  .pipe(
+                    Effect.provideService(RunnerMail, { process: process.id, name: process.name }),
+                  );
 
                 if (sent._tag === "refused") {
                   if (sent.reason === "quota") {
@@ -2548,7 +2807,9 @@ export class ProgramRunner extends Context.Service<
                 permit.withPermit(
                   Effect.gen(function* () {
                     if (live !== null && job.state !== "waiting_answer") {
-                      const answer = yield* Schema.decodeUnknownEffect(Schema.Json)(m).pipe(Effect.orDie);
+                      const answer = yield* Schema.decodeUnknownEffect(Schema.Json)(m).pipe(
+                        Effect.orDie,
+                      );
 
                       const next = {
                         ...live,
@@ -2595,9 +2856,15 @@ export class ProgramRunner extends Context.Service<
         });
 
         /** A host Cmd runs once at a time while dispatched; its owed entry keeps the retry alarm. */
-        const sendOnce = (job: Dispatched): Effect.Effect<ReadonlyArray<Dispatched>, RunnerFailure> =>
+        const sendOnce = (
+          job: Dispatched,
+        ): Effect.Effect<ReadonlyArray<Dispatched>, RunnerFailure> =>
           Effect.suspend(() => {
-            if (sending.has(job.id) || live === null || !Arr.some(live.cmds, (cmd) => cmd.id === job.id)) {
+            if (
+              sending.has(job.id) ||
+              live === null ||
+              !Arr.some(live.cmds, (cmd) => cmd.id === job.id)
+            ) {
               return Effect.succeed([]);
             }
 
@@ -2624,17 +2891,26 @@ export class ProgramRunner extends Context.Service<
          *  the flush, on success and failure. */
         const call = (name: string) => {
           const operation = Effect.fn(name)(function* <A>(
-            turn: Effect.Effect<{ readonly answer: A; readonly jobs: ReadonlyArray<Dispatched> }, RunnerFailure>,
+            turn: Effect.Effect<
+              { readonly answer: A; readonly jobs: ReadonlyArray<Dispatched> },
+              RunnerFailure
+            >,
             time?: number,
           ) {
             // The process this call starts on: a successor's calls carry its own ID.
-            yield* Effect.annotateCurrentSpan({ [PROCESS]: process.id, [tag("name")]: process.name });
+            yield* Effect.annotateCurrentSpan({
+              [PROCESS]: process.id,
+              [tag("name")]: process.name,
+            });
             const queuedAt = yield* Clock.currentTimeMillis;
 
             const { answer, jobs } = yield* permit.withPermit(
               Effect.gen(function* () {
                 if (name === "runner.swap") {
-                  yield* Effect.annotateCurrentSpan("wait.ms", (yield* Clock.currentTimeMillis) - queuedAt);
+                  yield* Effect.annotateCurrentSpan(
+                    "wait.ms",
+                    (yield* Clock.currentTimeMillis) - queuedAt,
+                  );
                 }
 
                 // The platform consumes the alarm before due enters this wrapper.
@@ -2657,7 +2933,10 @@ export class ProgramRunner extends Context.Service<
           });
 
           return Effect.fnUntraced(function* <A>(
-            turn: Effect.Effect<{ readonly answer: A; readonly jobs: ReadonlyArray<Dispatched> }, RunnerFailure>,
+            turn: Effect.Effect<
+              { readonly answer: A; readonly jobs: ReadonlyArray<Dispatched> },
+              RunnerFailure
+            >,
             time?: number,
           ) {
             const exit = yield* Effect.exit(operation(turn, time));
@@ -2676,7 +2955,11 @@ export class ProgramRunner extends Context.Service<
         const restart = call("runner.restart.request");
 
         return {
-          swap: (request: { readonly load: string; readonly program: string; readonly hash: string }) =>
+          swap: (request: {
+            readonly load: string;
+            readonly program: string;
+            readonly hash: string;
+          }) =>
             call("runner.swap")<Swapped>(
               Effect.gen(function* () {
                 const saved = live === null ? yield* store.load : null;
@@ -2719,7 +3002,10 @@ export class ProgramRunner extends Context.Service<
                   );
                   yield* Effect.annotateCurrentSpan({ outcome: "refused", reason });
 
-                  return { answer: Swapped.cases.refused.make({ was: process.build, reason }), jobs: [] };
+                  return {
+                    answer: Swapped.cases.refused.make({ was: process.build, reason }),
+                    jobs: [],
+                  };
                 });
 
                 const swapAt = yield* Clock.currentTimeMillis;
@@ -2731,7 +3017,10 @@ export class ProgramRunner extends Context.Service<
 
                 const loaded = candidate.success;
 
-                if (loaded.declaration.name !== request.program || request.program !== process.program) {
+                if (
+                  loaded.declaration.name !== request.program ||
+                  request.program !== process.program
+                ) {
                   return yield* refuse("load");
                 }
 
@@ -2748,7 +3037,10 @@ export class ProgramRunner extends Context.Service<
                       after: state.after,
                     });
 
-                    const boot = yield* stepped(yield* loaded.execution.init(upgraded.saved.model), "saved_state");
+                    const boot = yield* stepped(
+                      yield* loaded.execution.init(upgraded.saved.model),
+                      "saved_state",
+                    );
 
                     return { upgraded, boot };
                   }),
@@ -2816,7 +3108,10 @@ export class ProgramRunner extends Context.Service<
               Effect.gen(function* () {
                 mailRetry = Math.min(mailRetry ?? Infinity, yield* Clock.currentTimeMillis);
                 yield* setAlarm();
-                yield* Effect.annotateCurrentSpan({ "fab.mail.to": process.name, "fab.mail.alarm": alarmAt });
+                yield* Effect.annotateCurrentSpan({
+                  "fab.mail.to": process.name,
+                  "fab.mail.alarm": alarmAt,
+                });
               }),
             )
             .pipe(Effect.withSpan("runner.mailed")),
@@ -2848,13 +3143,19 @@ export class ProgramRunner extends Context.Service<
                 yield* Effect.annotateCurrentSpan(tag("letter"), input.id);
                 // An accepted letter answers its first placing, before any receipt check. Its
                 // clocks may differ on a resend; the input it asked may not.
-                const placed = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
+                const placed =
+                  (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
 
                 if (placed !== null) {
                   const letter = yield* Stream.runHead(mailbox.read(process.name, placed.rev - 1));
                   const asked = Formatter.formatJson(input.envelope.input);
 
-                  if (Option.exists(letter, (l) => l.id === input.id && Formatter.formatJson(l.m) !== asked)) {
+                  if (
+                    Option.exists(
+                      letter,
+                      (l) => l.id === input.id && Formatter.formatJson(l.m) !== asked,
+                    )
+                  ) {
                     return { answer: Sent.cases.refused.make({ reason: "id_reused" }), jobs: [] };
                   }
 
@@ -2869,7 +3170,9 @@ export class ProgramRunner extends Context.Service<
                 const receipt =
                   supervision === null
                     ? undefined
-                    : Option.getOrUndefined(Arr.findFirst(supervision.receipts, (r) => r.letter === input.id));
+                    : Option.getOrUndefined(
+                        Arr.findFirst(supervision.receipts, (r) => r.letter === input.id),
+                      );
 
                 if (receipt !== undefined) {
                   const digest =
@@ -2917,7 +3220,10 @@ export class ProgramRunner extends Context.Service<
                 // Any alarm tries again every host Cmd a failure left dispatched.
                 mailRetry = null;
                 const state = yield* ready();
-                const sends = Arr.filter(state.cmds, (cmd) => cmd.mail === true || cmd.state === "waiting_answer");
+                const sends = Arr.filter(
+                  state.cmds,
+                  (cmd) => cmd.mail === true || cmd.state === "waiting_answer",
+                );
 
                 if (state.wake === null || state.wake > time) {
                   yield* setAlarm();
@@ -2943,7 +3249,9 @@ export class ProgramRunner extends Context.Service<
                     Option.isSome(saved) ? saved.value.m : Timer.make({ at: time, arrivedAt }),
                     yield* from(null, yield* traceId),
                   )
-                  .pipe(Effect.provideService(RunnerMail, { process: process.id, name: process.name }));
+                  .pipe(
+                    Effect.provideService(RunnerMail, { process: process.id, name: process.name }),
+                  );
 
                 if (sent._tag === "refused") {
                   if (sent.reason === "quota") {
@@ -2957,13 +3265,16 @@ export class ProgramRunner extends Context.Service<
 
                 return { answer: undefined, jobs: [...sends, ...fresh] };
               }).pipe(
-                Effect.catchTag("QuotaWaiting", () => Effect.as(waitForRoom, { answer: undefined, jobs: [] })),
+                Effect.catchTag("QuotaWaiting", () =>
+                  Effect.as(waitForRoom, { answer: undefined, jobs: [] }),
+                ),
                 // A storage failure while draining leaves the alarm that tries it again.
                 Effect.onExit((exit) =>
                   exit._tag === "Failure" &&
                   Option.exists(
                     Cause.findErrorOption(exit.cause),
-                    (error) => Schema.is(LedgerError)(error) || Schema.is(RecoveryStoreError)(error),
+                    (error) =>
+                      Schema.is(LedgerError)(error) || Schema.is(RecoveryStoreError)(error),
                   ) &&
                   !Cause.hasInterrupts(exit.cause)
                     ? retryLater
@@ -2995,7 +3306,8 @@ export class ProgramRunner extends Context.Service<
                 const j = s.journal;
 
                 const flying =
-                  Journal.isAnyOf(["writing_exit", "waiting_start", "checkpointing"])(j) && j.origin._tag === "manual"
+                  Journal.isAnyOf(["writing_exit", "waiting_start", "checkpointing"])(j) &&
+                  j.origin._tag === "manual"
                     ? j.origin.request
                     : undefined;
 
@@ -3038,7 +3350,10 @@ export class ProgramRunner extends Context.Service<
           state: Live,
           input: Delivery,
           known: Option.Option<Found> = Option.none(),
-        ): Effect.Effect<{ readonly answer: Sent; readonly jobs: ReadonlyArray<Dispatched> }, RunnerFailure> {
+        ): Effect.Effect<
+          { readonly answer: Sent; readonly jobs: ReadonlyArray<Dispatched> },
+          RunnerFailure
+        > {
           return Effect.gen(function* () {
             if (
               brainOnly({ stream: `${process.name}/inbox`, id: input.id, tag: "send" }) ||
@@ -3050,13 +3365,18 @@ export class ProgramRunner extends Context.Service<
             const prior = (yield* store.placed(input.id)) ?? (yield* store.placedByAny(input.id));
 
             if (prior !== null) {
-              const letter = yield* firstPast(prior.rev, known, (after) => mailbox.read(process.name, after));
+              const letter = yield* firstPast(prior.rev, known, (after) =>
+                mailbox.read(process.name, after),
+              );
 
               if (Option.exists(letter, otherWriter(input.id, input.envelope.by))) {
                 return { answer: Sent.cases.refused.make({ reason: "id_reused" }), jobs: [] };
               }
 
-              return { answer: Sent.cases.accepted.make({ rev: prior.rev, pos: prior.pos }), jobs: [] };
+              return {
+                answer: Sent.cases.accepted.make({ rev: prior.rev, pos: prior.pos }),
+                jobs: [],
+              };
             }
 
             if ((yield* ended) || Arr.some(state.cmds, (job) => exits(state, job))) {
@@ -3065,7 +3385,11 @@ export class ProgramRunner extends Context.Service<
 
             const port = inputPort(state, input.envelope.input);
 
-            if (port === undefined || !port.write || (port.personOnly && input.envelope.by._tag !== "person")) {
+            if (
+              port === undefined ||
+              !port.write ||
+              (port.personOnly && input.envelope.by._tag !== "person")
+            ) {
               return { answer: Sent.cases.refused.make({ reason: "bad_msg" }), jobs: [] };
             }
 
@@ -3101,11 +3425,14 @@ export class ProgramRunner extends Context.Service<
 
                     // Only the host knows this process's trusted binding; a target literal cannot prove it.
                     if (valid && process.program === "fabrika/chaos") {
-                      const start = Schema.decodeUnknownOption(Schema.TaggedStruct("start", Chaos.Start.fields))(m);
+                      const start = Schema.decodeUnknownOption(
+                        Schema.TaggedStruct("start", Chaos.Start.fields),
+                      )(m);
 
                       if (
                         Option.isSome(start) &&
-                        (start.value.target.name === process.name || start.value.target.process === process.id)
+                        (start.value.target.name === process.name ||
+                          start.value.target.process === process.id)
                       ) {
                         yield* complete(SupervisorMsg.cases.abandoned.make({ seq }));
                         yield* continueRecovery();
@@ -3130,7 +3457,9 @@ export class ProgramRunner extends Context.Service<
                       yield* complete(SupervisorMsg.cases.abandoned.make({ seq }));
                       yield* continueRecovery();
 
-                      return Step.cases.refused.make(admission._tag === "invalid" ? { reason: "bad_msg" } : admission);
+                      return Step.cases.refused.make(
+                        admission._tag === "invalid" ? { reason: "bad_msg" } : admission,
+                      );
                     }
 
                     yield* complete(
@@ -3164,7 +3493,9 @@ export class ProgramRunner extends Context.Service<
               const terminal =
                 supervision === null
                   ? undefined
-                  : Option.getOrUndefined(Arr.findFirst(supervision.receipts, (r) => r.letter === input.id))?.result;
+                  : Option.getOrUndefined(
+                      Arr.findFirst(supervision.receipts, (r) => r.letter === input.id),
+                    )?.result;
 
               if (
                 preparation.failure instanceof ProgramDown &&
@@ -3204,7 +3535,9 @@ export class ProgramRunner extends Context.Service<
 
             // The inbox now holds the accepted input. Failed deliveries keep their original body.
             if (supervision !== null) {
-              const receipt = Option.getOrUndefined(Arr.findFirst(supervision.receipts, (r) => r.letter === input.id));
+              const receipt = Option.getOrUndefined(
+                Arr.findFirst(supervision.receipts, (r) => r.letter === input.id),
+              );
 
               if (receipt !== undefined && receipt.tries === 0) {
                 yield* send(
@@ -3277,8 +3610,11 @@ const inputPort = (state: Live, m: unknown) =>
     },
   });
 
-const isEvent = (u: Readonly<Record<string, Schema.Json>>): u is Event => Predicate.isString(u._tag);
+const isEvent = (u: Readonly<Record<string, Schema.Json>>): u is Event =>
+  Predicate.isString(u._tag);
 
 /** An Err outcome's tag, when its error is tagged. */
 const errTag = (error: unknown): string | undefined =>
-  Predicate.isObjectOrArray(error) && "_tag" in error && Predicate.isString(error._tag) ? error._tag : undefined;
+  Predicate.isObjectOrArray(error) && "_tag" in error && Predicate.isString(error._tag)
+    ? error._tag
+    : undefined;

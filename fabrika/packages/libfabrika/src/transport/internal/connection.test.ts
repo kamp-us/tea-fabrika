@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { Attached, Wait } from "../Wire.ts";
 import { connection } from "./connection.ts";
 
@@ -93,7 +94,8 @@ const metadata = (model: Model) => {
   return { client, identity, version, watching, has, build };
 };
 
-const held = (model: Model): ReadonlyArray<W> => (model._tag === "idle" || model._tag === "busy" ? model.waits : []);
+const held = (model: Model): ReadonlyArray<W> =>
+  model._tag === "idle" || model._tag === "busy" ? model.waits : [];
 
 /** What the driver saved before this machine, for one Msg. `null` is an attachment never read. */
 const reference = (saved: Saved | null, msg: Msg): Saved | null => {
@@ -118,7 +120,9 @@ const reference = (saved: Saved | null, msg: Msg): Saved | null => {
   if (msg._tag === "waited") {
     const next = { ...saved, waits: [...saved.waits, wait] };
 
-    return Arr.some(saved.waits, (w) => w.id === wait.id) || next.waits.length > MAX_WAITS || bytes(next) > MAX_BYTES
+    return Arr.some(saved.waits, (w) => w.id === wait.id) ||
+      next.waits.length > MAX_WAITS ||
+      bytes(next) > MAX_BYTES
       ? saved
       : next;
   }
@@ -166,7 +170,9 @@ const hello = fc.record({
 
 const observation = fc.oneof(
   fc.record({ client: text, nonce: text }).map((a) => Attached.cases.new.make(a)),
-  fc.record({ client: text, key: text, hello, nonce: text }).map((a) => Attached.cases.waiting.make(a)),
+  fc
+    .record({ client: text, key: text, hello, nonce: text })
+    .map((a) => Attached.cases.waiting.make(a)),
   fc
     .record({
       client: text,
@@ -221,7 +227,11 @@ const boundary = (saved: Saved & { readonly _tag: "online" }, choice: Choice): W
 const next = (fold: Fold, choice: Choice): Msg => {
   const saved = online(fold);
   const { move, pick } = choice;
-  const fresh = Wait.make({ ...choice.wait, id: `${fold.completed.length}:${pick % 1000}`, stream: "s" });
+  const fresh = Wait.make({
+    ...choice.wait,
+    id: `${fold.completed.length}:${pick % 1000}`,
+    stream: "s",
+  });
 
   if (saved !== null && saved.waits.length >= 6 && move >= 3) {
     // A crowded connection mostly keeps adding, so walks reach the 64-wait limit.
@@ -316,8 +326,12 @@ const walk = (
 
     each({ before: model, after, msg, from: fold.saved, to, fold });
     const kept = to?._tag === "online" ? to.waits : [];
-    const gone = fold.saved?._tag === "online" ? Arr.filter(fold.saved.waits, (w) => !kept.includes(w)) : [];
-    fold = { saved: to, completed: [...fold.completed, ...gone, ...(msg._tag === "waited" ? [msg.wait] : [])] };
+    const gone =
+      fold.saved?._tag === "online" ? Arr.filter(fold.saved.waits, (w) => !kept.includes(w)) : [];
+    fold = {
+      saved: to,
+      completed: [...fold.completed, ...gone, ...(msg._tag === "waited" ? [msg.wait] : [])],
+    };
     model = after;
   }
 
@@ -344,7 +358,9 @@ describe("T703 connection machine laws", () => {
     >();
     expectTypeOf<Extract<Model, { readonly _tag: "idle" }>>().not.toHaveProperty("attached");
     expectTypeOf<Extract<Model, { readonly _tag: "busy" }>>().not.toHaveProperty("attached");
-    expectTypeOf<Extract<Model, { readonly _tag: "idle" }>["waits"]>().toEqualTypeOf<ReadonlyArray<W>>();
+    expectTypeOf<Extract<Model, { readonly _tag: "idle" }>["waits"]>().toEqualTypeOf<
+      ReadonlyArray<W>
+    >();
   });
 
   it("every Msg keeps the transition table, the metadata and the unrelated waits", () => {
@@ -401,7 +417,9 @@ describe("T703 connection machine laws", () => {
           const accepted = after !== before;
           const size = bytes(candidate);
           const duplicate = Arr.some(from.waits, (w) => w.id === msg.wait.id);
-          expect(accepted).toBe(!duplicate && candidate.waits.length <= MAX_WAITS && size <= MAX_BYTES);
+          expect(accepted).toBe(
+            !duplicate && candidate.waits.length <= MAX_WAITS && size <= MAX_BYTES,
+          );
 
           if (!duplicate && candidate.waits.length <= MAX_WAITS) {
             sides.add(`bytes:${size <= MAX_BYTES}`);
@@ -501,9 +519,14 @@ describe("T703 connection machine laws", () => {
         }
 
         // The attachment is the durable copy: JSON out, decoded back, observed by a fresh machine.
-        const saved = Schema.decodeUnknownSync(Attached)(JSON.parse(JSON.stringify(projected(model))));
+        const saved = Schema.decodeUnknownSync(Attached)(
+          JSON.parse(JSON.stringify(projected(model))),
+        );
         const [fresh] = connection.init(null, {});
-        const [back] = applyCellChecked(connection, fresh, { ...Tag.cases.observed.make({}), attached: saved });
+        const [back] = applyCellChecked(connection, fresh, {
+          ...Tag.cases.observed.make({}),
+          attached: saved,
+        });
         expect(back).toEqual(model);
         restored.add(model._tag);
         let left = back;

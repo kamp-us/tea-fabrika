@@ -1,11 +1,13 @@
 // P33, p79 atomic exit's storage contract. Each plant is named beside its law.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Layer, Schema, Stream, Tracer } from "effect";
 import * as Arr from "effect/Array";
 import * as Match from "effect/Match";
 import * as Str from "effect/String";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger, LedgerError } from "./Ledger.ts";
 import * as LedgerSql from "./LedgerSql.ts";
@@ -34,7 +36,8 @@ const line = (n: number): Line => ({
 
 const setup = (
   db: DatabaseSync,
-  ring: (to: string, stream: string, rev: number) => Effect.Effect<void, LedgerError> = () => Effect.void,
+  ring: (to: string, stream: string, rev: number) => Effect.Effect<void, LedgerError> = () =>
+    Effect.void,
 ) => {
   const backend = nodeSql(db);
   const fault: { after: number | null; passed: number } = { after: null, passed: 0 };
@@ -61,9 +64,10 @@ const setup = (
     },
   };
 
-  const layer = Layer.mergeAll(LedgerSql.layer(sql, { reader: "watcher" }), LedgerTransactionSql.layer(sql)).pipe(
-    Layer.provide(Layer.succeed(Doorbell, { ring })),
-  );
+  const layer = Layer.mergeAll(
+    LedgerSql.layer(sql, { reader: "watcher" }),
+    LedgerTransactionSql.layer(sql),
+  ).pipe(Layer.provide(Layer.succeed(Doorbell, { ring })));
 
   return { db, sql, fault, layer };
 };
@@ -81,7 +85,11 @@ describe("p79, LedgerTransaction", () => {
       return Effect.gen(function* () {
         const ledger = yield* Ledger;
         const tx = yield* LedgerTransaction;
-        expect(yield* ledger.append("a", "one", line(1))).toEqual({ _tag: "placed", rev: 1, pos: 1 });
+        expect(yield* ledger.append("a", "one", line(1))).toEqual({
+          _tag: "placed",
+          rev: 1,
+          pos: 1,
+        });
         expect(
           yield* tx.transact((turn) => {
             const a = turn.append("a", "two", line(2));
@@ -124,7 +132,9 @@ describe("p79, LedgerTransaction", () => {
               ).toBe("storage");
               expect(store.fault.passed - before).toBe(1);
               store.fault.after = null;
-              expect(Arr.map(yield* Stream.runCollect(ledger.read("a", 0)), (row) => row.id)).toEqual(["one"]);
+              expect(
+                Arr.map(yield* Stream.runCollect(ledger.read("a", 0)), (row) => row.id),
+              ).toEqual(["one"]);
               expect(yield* Stream.runCollect(ledger.read("b", 0))).toEqual([]);
               expect(yield* ledger.append("b", "after", line(4))).toEqual({
                 _tag: "placed",
@@ -217,28 +227,34 @@ describe("p79, LedgerTransaction", () => {
     );
   }
 
-  it.effect("plant, reappend on retry: the original placings return without new rows or rings", () =>
-    Effect.flatMap(memory, (db) => {
-      const rings: Array<string> = [];
+  it.effect(
+    "plant, reappend on retry: the original placings return without new rows or rings",
+    () =>
+      Effect.flatMap(memory, (db) => {
+        const rings: Array<string> = [];
 
-      const store = setup(db, (_to, stream) =>
-        Effect.sync(() => {
-          rings.push(stream);
-        }),
-      );
+        const store = setup(db, (_to, stream) =>
+          Effect.sync(() => {
+            rings.push(stream);
+          }),
+        );
 
-      return Effect.gen(function* () {
-        const ledger = yield* Ledger;
-        const tx = yield* LedgerTransaction;
-        yield* ledger.wait("a", 0);
-        yield* ledger.wait("b", 0);
-        const write = () => tx.transact((turn) => [turn.append("a", "one", line(1)), turn.append("b", "two", line(2))]);
-        const a = yield* write();
-        expect(yield* write()).toEqual(a);
-        expect(rings.sort()).toEqual(["a", "b"]);
-        expect(yield* Stream.runCollect(ledger.read("a", 0))).toHaveLength(1);
-      }).pipe(Effect.provide(store.layer));
-    }),
+        return Effect.gen(function* () {
+          const ledger = yield* Ledger;
+          const tx = yield* LedgerTransaction;
+          yield* ledger.wait("a", 0);
+          yield* ledger.wait("b", 0);
+          const write = () =>
+            tx.transact((turn) => [
+              turn.append("a", "one", line(1)),
+              turn.append("b", "two", line(2)),
+            ]);
+          const a = yield* write();
+          expect(yield* write()).toEqual(a);
+          expect(rings.sort()).toEqual(["a", "b"]);
+          expect(yield* Stream.runCollect(ledger.read("a", 0))).toHaveLength(1);
+        }).pipe(Effect.provide(store.layer));
+      }),
   );
   it.effect("plant, ring before commit: every notification sees both committed appends", () =>
     Effect.flatMap(memory, (db) => {
@@ -320,9 +336,9 @@ describe("p79, LedgerTransaction", () => {
             turn.append("a", `m${n}`, line(n));
           }
         });
-        expect(yield* tx.transact((turn) => Arr.map([...turn.read("a", 0)], (row) => row.rev))).toEqual(
-          Array.from({ length: 260 }, (_, i) => i + 1),
-        );
+        expect(
+          yield* tx.transact((turn) => Arr.map([...turn.read("a", 0)], (row) => row.rev)),
+        ).toEqual(Array.from({ length: 260 }, (_, i) => i + 1));
       }).pipe(Effect.provide(store.layer));
     }),
   );
@@ -352,7 +368,9 @@ describe("p79, LedgerTransaction", () => {
               const tx = yield* LedgerTransaction;
               yield* tx.transact((turn) => turn.append("a", "one", line(1)));
               store.db.prepare("UPDATE entries SET body=?").run(value);
-              expect((yield* Effect.flip(tx.transact((turn) => [...turn.read("a", 0)]))).reason).toBe("bad_row");
+              expect(
+                (yield* Effect.flip(tx.transact((turn) => [...turn.read("a", 0)]))).reason,
+              ).toBe("bad_row");
             }).pipe(Effect.provide(store.layer));
           }),
         { concurrency: 1, discard: true },

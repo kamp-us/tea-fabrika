@@ -22,10 +22,13 @@ landed is always `IdReused`, never a second entry. The row is then put, and the 
 
 ```ts
 // Before (outputs.ts, `append`):
-ledger.append(stream, child(EntryName.make(entry._tag), EntryId.make(answers)), { type: entry._tag, body })
+ledger.append(stream, child(EntryName.make(entry._tag), EntryId.make(answers)), {
+  type: entry._tag,
+  body,
+});
 // After (sketch):
 const END = EntryName.make("end");
-ledger.append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body })
+ledger.append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body });
 ```
 
 The rest is laws and words: the laws read the new ids, law `O3 pinned` flips to the `refused` alone, and five docs plus
@@ -111,7 +114,9 @@ const append = (entry: typeof OutputEntry.Type, answers: DeliveryId) =>
   Effect.gen(function* () {
     const body = yield* Effect.orDie(encodeEntry(entry));
 
-    yield* ledger.append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body }).pipe(/* as today */);
+    yield* ledger
+      .append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body })
+      .pipe(/* as today */);
   });
 ```
 
@@ -127,13 +132,13 @@ The `Outputs` docs: `write` "appends each end in order, under `end:<id>`"; `catc
 
 ### How one append ends (the old plan's table, one row changed)
 
-| Ledger answers | The writer |
-| --- | --- |
-| `Placed` | goes on |
-| `IdReused` | goes on: the step's entry is there, whatever its tag |
-| `Unreachable`, `StorageFailed` | fails `ProgramUnavailable`, as today |
-| `BadRow` | fails `ProgramUnavailable` with it, as today |
-| `AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict` | dies with the refusal, as today |
+| Ledger answers                                               | The writer                                           |
+| ------------------------------------------------------------ | ---------------------------------------------------- |
+| `Placed`                                                     | goes on                                              |
+| `IdReused`                                                   | goes on: the step's entry is there, whatever its tag |
+| `Unreachable`, `StorageFailed`                               | fails `ProgramUnavailable`, as today                 |
+| `BadRow`                                                     | fails `ProgramUnavailable` with it, as today         |
+| `AdmissionRefused`, `TooBig`, `BadEntry`, `RevisionConflict` | dies with the refusal, as today                      |
 
 ## One value, traced
 
@@ -162,18 +167,18 @@ C9 (workerd, CI only, already a `*.integration.test.ts`). The laws name the id a
 `idOf(id) = child(EntryName.make("end"), EntryId.make(id))`, never `outputs.ts`'s constant, so a wrong name in product
 code turns them red.
 
-| Law | Kind | Inputs | What it holds | Plant (red) |
-| --- | --- | --- | --- | --- |
-| O1 property (changed) | test | generated: (a), (d) | as today, but each entry's id is `idOf(id)` whatever its tag | per-tag ids `child(EntryName.make(entry._tag), ...)` (red every run with a press); join `end:${id}` as text (red on (d)'s 252+ lengths) |
-| O1 pinned, fail then hold (changed) | test | fixed, rare draw | the stream's ids are `[idOf("failed"), idOf("held")]` | per-tag ids |
-| O1 pinned, two holds (changed) | test | fixed, rare draw | the stream's ids are `[idOf("first"), idOf("second")]` | per-tag ids; its own plants stay (drop the `answered` filter; drop the row put after boot) |
-| O2 property (one clause added) | test | generated: (a), (b), (r) | as today, and after the final drain no delivery id is named by two entries, and each entry's id is `idOf` of the last id it names | per-tag ids (red on (r): a kept `refused` gets a second `shown`) |
-| O3 pinned (rewritten) | test | fixed: the 3360 case | a `refused` kept with its answer lost: after two full drains the stream holds `[idOf("failed")]` alone, of type `refused`; the world's output log for `idOf("failed")` is exactly `["lost", "IdReused"]`; the process is still live and still hosted; a page that sent the press keeps the refusal and waits on nothing | per-tag ids (two entries, red on the ids); treat `IdReused` as a defect (red: an `exited` fact); treat `IdReused` as `ProgramUnavailable` (red: the row never moves, so each wake tries again and the log grows past `["lost", "IdReused"]`) |
-| O3 scenario (ids moved) | test | fixed, two cases | as today with `idOf("press")` | as today |
-| O4 property (ids moved) | test | generated: kind, `before` | as today, the kept entries are `idOf("fine-<n>")` | as today |
-| O5, O6, O7, O9 | test, type | as today | unchanged: none reads an id | as today |
-| C9 integration (one assertion added) | integration test, CI | fixed, workerd | the three entries' ids are `end:press-1`, `end:press-2`, `end:press-3`, as text | per-tag ids |
-| Docs | lint | | `pnpm lint-prose` over the changed Markdown | |
+| Law                                  | Kind                 | Inputs                    | What it holds                                                                                                                                                                                                                                                                                                           | Plant (red)                                                                                                                                                                                                                                  |
+| ------------------------------------ | -------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1 property (changed)                | test                 | generated: (a), (d)       | as today, but each entry's id is `idOf(id)` whatever its tag                                                                                                                                                                                                                                                            | per-tag ids `child(EntryName.make(entry._tag), ...)` (red every run with a press); join `end:${id}` as text (red on (d)'s 252+ lengths)                                                                                                      |
+| O1 pinned, fail then hold (changed)  | test                 | fixed, rare draw          | the stream's ids are `[idOf("failed"), idOf("held")]`                                                                                                                                                                                                                                                                   | per-tag ids                                                                                                                                                                                                                                  |
+| O1 pinned, two holds (changed)       | test                 | fixed, rare draw          | the stream's ids are `[idOf("first"), idOf("second")]`                                                                                                                                                                                                                                                                  | per-tag ids; its own plants stay (drop the `answered` filter; drop the row put after boot)                                                                                                                                                   |
+| O2 property (one clause added)       | test                 | generated: (a), (b), (r)  | as today, and after the final drain no delivery id is named by two entries, and each entry's id is `idOf` of the last id it names                                                                                                                                                                                       | per-tag ids (red on (r): a kept `refused` gets a second `shown`)                                                                                                                                                                             |
+| O3 pinned (rewritten)                | test                 | fixed: the 3360 case      | a `refused` kept with its answer lost: after two full drains the stream holds `[idOf("failed")]` alone, of type `refused`; the world's output log for `idOf("failed")` is exactly `["lost", "IdReused"]`; the process is still live and still hosted; a page that sent the press keeps the refusal and waits on nothing | per-tag ids (two entries, red on the ids); treat `IdReused` as a defect (red: an `exited` fact); treat `IdReused` as `ProgramUnavailable` (red: the row never moves, so each wake tries again and the log grows past `["lost", "IdReused"]`) |
+| O3 scenario (ids moved)              | test                 | fixed, two cases          | as today with `idOf("press")`                                                                                                                                                                                                                                                                                           | as today                                                                                                                                                                                                                                     |
+| O4 property (ids moved)              | test                 | generated: kind, `before` | as today, the kept entries are `idOf("fine-<n>")`                                                                                                                                                                                                                                                                       | as today                                                                                                                                                                                                                                     |
+| O5, O6, O7, O9                       | test, type           | as today                  | unchanged: none reads an id                                                                                                                                                                                                                                                                                             | as today                                                                                                                                                                                                                                     |
+| C9 integration (one assertion added) | integration test, CI | fixed, workerd            | the three entries' ids are `end:press-1`, `end:press-2`, `end:press-3`, as text                                                                                                                                                                                                                                         | per-tag ids                                                                                                                                                                                                                                  |
+| Docs                                 | lint                 |                           | `pnpm lint-prose` over the changed Markdown                                                                                                                                                                                                                                                                             |                                                                                                                                                                                                                                              |
 
 Why `O3 pinned` is a fixed case and not a property: it is the one shape 3360 names, and O2's property with (r) draws
 the general case. Its name: "O3 pinned: a refused kept with its answer lost stays the step's one entry after any
@@ -201,18 +206,18 @@ counted too.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/program/src/cloudflare/internal/outputs.ts` | `END` constant; `append` uses it; module comment and `Outputs` docs | about 10 (1 of logic) |
-| `kalfa/program/src/cloudflare/Runner.outputs.test.ts` | header comment, `idOf`, (d)'s edges, (r), O1 and O1 pinned ids, O2 clause, O3 pinned rewrite, O3 scenario and O4 ids | 0 (about 60 test lines) |
-| `kalfa/program/src/cloudflare/Runner.integration.test.ts` | C9: one id assertion (K5) | 0 (about 4 test lines) |
-| `kalfa/program/docs/reference/view.md` | the two id bullets say `end:<delivery id>`, the type keeps the tag; the catch-up bullet says a `refused` the Ledger never kept is answered by the `shown`, and one it kept stays; drop the "is followed by one `shown`" bullet and its 3360 link | 0 (docs) |
-| `kalfa/program/docs/reference/streams.md` | the `outputs/` row: drop the caveat and link; ids `end:<delivery id>`, type `shown` or `refused` | 0 (docs) |
-| `kalfa/program/docs/explanation/about-views.md` | drop "but a `refused` whose answer was lost may be followed by a `shown`" | 0 (docs) |
-| `kalfa/program/docs/explanation/about-the-cloudflare-runner.md` | "Why an output is caught up": each step has one id, `end:<delivery id>`, so a step whose entry landed, `shown` or `refused`, gets `IdReused`; only a `refused` the Ledger never kept reads as answered | 0 (docs) |
-| `kalfa/program/docs/how-to/run-a-page-loop.md` | drop the parenthesis about the extra `shown` | 0 (docs) |
-| `kalfa/program/GLOSSARY.md` | **Output stream**: drop the last sentence; add "each under the id `end:<delivery id>`" | 0 (docs) |
-| `.changeset/program-output-entry-id.md` | new release note, `"@kalfa/program": patch` (doubt 1): each step's output entry is kept under one id, `end:<delivery id>`, so a `refused` whose answer was lost is no longer followed by a `shown` | 0 |
+| File                                                            | What changes                                                                                                                                                                                                                                     | Product lines expected  |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- |
+| `kalfa/program/src/cloudflare/internal/outputs.ts`              | `END` constant; `append` uses it; module comment and `Outputs` docs                                                                                                                                                                              | about 10 (1 of logic)   |
+| `kalfa/program/src/cloudflare/Runner.outputs.test.ts`           | header comment, `idOf`, (d)'s edges, (r), O1 and O1 pinned ids, O2 clause, O3 pinned rewrite, O3 scenario and O4 ids                                                                                                                             | 0 (about 60 test lines) |
+| `kalfa/program/src/cloudflare/Runner.integration.test.ts`       | C9: one id assertion (K5)                                                                                                                                                                                                                        | 0 (about 4 test lines)  |
+| `kalfa/program/docs/reference/view.md`                          | the two id bullets say `end:<delivery id>`, the type keeps the tag; the catch-up bullet says a `refused` the Ledger never kept is answered by the `shown`, and one it kept stays; drop the "is followed by one `shown`" bullet and its 3360 link | 0 (docs)                |
+| `kalfa/program/docs/reference/streams.md`                       | the `outputs/` row: drop the caveat and link; ids `end:<delivery id>`, type `shown` or `refused`                                                                                                                                                 | 0 (docs)                |
+| `kalfa/program/docs/explanation/about-views.md`                 | drop "but a `refused` whose answer was lost may be followed by a `shown`"                                                                                                                                                                        | 0 (docs)                |
+| `kalfa/program/docs/explanation/about-the-cloudflare-runner.md` | "Why an output is caught up": each step has one id, `end:<delivery id>`, so a step whose entry landed, `shown` or `refused`, gets `IdReused`; only a `refused` the Ledger never kept reads as answered                                           | 0 (docs)                |
+| `kalfa/program/docs/how-to/run-a-page-loop.md`                  | drop the parenthesis about the extra `shown`                                                                                                                                                                                                     | 0 (docs)                |
+| `kalfa/program/GLOSSARY.md`                                     | **Output stream**: drop the last sentence; add "each under the id `end:<delivery id>`"                                                                                                                                                           | 0 (docs)                |
+| `.changeset/program-output-entry-id.md`                         | new release note, `"@kalfa/program": patch` (doubt 1): each step's output entry is kept under one id, `end:<delivery id>`, so a `refused` whose answer was lost is no longer followed by a `shown`                                               | 0                       |
 
 The ticket names three docs; `about-views.md`, `about-the-cloudflare-runner.md` and `run-a-page-loop.md` say the same
 caveat or the old rule, so they change too. `docs/reference/cloudflare.md` and `how-to/run-programs-on-cloudflare.md`

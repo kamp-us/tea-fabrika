@@ -9,9 +9,9 @@ one is charged to a quota stream.
 An admission's tag is a plain Effect tag whose service is a `LedgerAdmission`. Key it as your package keys its tags:
 
 ```ts
-import { Console, Context, Effect, Layer, Result } from "effect";
 import { defaults, EntryId, Ledger, LedgerAdmission } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Context, Effect, Layer, Result } from "effect";
 
 class Quota extends Context.Service<Quota, LedgerAdmission.LedgerAdmission>()("app/Quota") {}
 ```
@@ -37,7 +37,9 @@ const quota = Layer.succeed(
         body: { stream: entry.stream },
       });
 
-      return Result.isFailure(charged) ? Result.fail(`the charge was refused: ${charged.failure._tag}`) : Result.void;
+      return Result.isFailure(charged)
+        ? Result.fail(`the charge was refused: ${charged.failure._tag}`)
+        : Result.void;
     },
   }),
 );
@@ -61,7 +63,10 @@ const program = Effect.gen(function* () {
 
   for (const n of [1, 2, 3]) {
     const answer = yield* Effect.result(
-      ledger.append("bot/actions", EntryId.make(`comment-${n}`), { type: "CommentPosted", body: { n } }),
+      ledger.append("bot/actions", EntryId.make(`comment-${n}`), {
+        type: "CommentPosted",
+        body: { n },
+      }),
     );
     yield* Console.log(
       `comment-${n}`,

@@ -6,9 +6,9 @@ Plancheck-Version: 3
 This is `next/` only. Today's app is not touched. It is one folder's slice of the mock sweep that
 [the Recorder plan](./recorder-PLAN.md) lists under "Size" (its row: `apps/fabrika/e2e`, 0 `vi.fn`,
 0 `toHaveBeenCalled*`, 1 `spyOn` on `console`). It builds
- (no `vi.mock`, `vi.doMock`, `vi.spyOn` or
+(no `vi.mock`, `vi.doMock`, `vi.spyOn` or
 `vi.stubEnv`; a call the law watches goes through a service) and
- (the Recorder is the one way to watch a
+(the Recorder is the one way to watch a
 service's calls; `console` needs a product change to a service first). Amendment 2026-11-15: its
 Effect patch follows (read the
 package's own answer before patching it; Effect's `TestConsole` was read, and it has no `warn`
@@ -17,17 +17,19 @@ reader in 4.1.3).
 ```ts
 // The whole idea. A sketch, not compiled.
 // before, reload.visual.test.ts:289: the test framework swaps the global console's warn.
-const warnings = yield* Effect.acquireRelease(
-  Effect.sync(() => vi.spyOn(console, "warn").mockImplementation(() => {})),
-  (spy) => Effect.sync(() => spy.mockRestore()),
-);
-yield* build({ root, entry /* ... */ });
+const warnings =
+  yield *
+  Effect.acquireRelease(
+    Effect.sync(() => vi.spyOn(console, "warn").mockImplementation(() => {})),
+    (spy) => Effect.sync(() => spy.mockRestore()),
+  );
+yield * build({ root, entry /* ... */ });
 const printed = warnings.mock.calls.map((args) => args.map(String).join(" ")).join("\n");
 
 // after: bundle.ts prints through Effect's Console service, and the law provides Effect's own
 // recording Console.
-yield* build({ root, entry /* ... */ });
-const printed = (yield* TestConsole.warnLines).map(String).join("\n");
+yield * build({ root, entry /* ... */ });
+const printed = (yield * TestConsole.warnLines).map(String).join("\n");
 // ...the case runs under Effect.provide(TestConsole.layer)
 ```
 
@@ -68,12 +70,12 @@ the spy goes, and lint refuses every `vi` mock in the folder from that day.
 Counted on `origin/main` at `f7169af` with `nice -n 19 rg -n 'vi\.|toHaveBeenCalled|spyOn'
 next/apps/fabrika/e2e`:
 
-| Call | Count | Where | What it watches | What replaces it |
-|---|---|---|---|---|
-| `vi.spyOn` | 1 | `next/apps/fabrika/e2e/reload.visual.test.ts:290` | `console.warn`, while `build` and `fixtureBuild` run Rolldown in this process | `TestConsole.layer` and `TestConsole.warnLines`, after `bundle.ts` prints through `Console` |
-| `vi.fn` | 0 | | | |
-| `toHaveBeenCalled*` | 0 | | | |
-| `vi.mock`, `vi.doMock`, `vi.stubEnv` | 0 | | | |
+| Call                                 | Count | Where                                             | What it watches                                                               | What replaces it                                                                            |
+| ------------------------------------ | ----- | ------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `vi.spyOn`                           | 1     | `next/apps/fabrika/e2e/reload.visual.test.ts:290` | `console.warn`, while `build` and `fixtureBuild` run Rolldown in this process | `TestConsole.layer` and `TestConsole.warnLines`, after `bundle.ts` prints through `Console` |
+| `vi.fn`                              | 0     |                                                   |                                                                               |                                                                                             |
+| `toHaveBeenCalled*`                  | 0     |                                                   |                                                                               |                                                                                             |
+| `vi.mock`, `vi.doMock`, `vi.stubEnv` | 0     |                                                   |                                                                               |                                                                                             |
 
 The file's `vi` import goes with the spy. The other `vi` word in the folder is none: the count above
 is every match. None of these files is in pull request 1366's diff (read with `pull_request_read`,
@@ -166,7 +168,9 @@ export interface TestConsole extends Console.Console {
 }
 
 // in make:
-const warnLines = Effect.sync(() => Array.flatMap(entries, (entry) => (entry.method === "warn" ? entry.parameters : [])));
+const warnLines = Effect.sync(() =>
+  Array.flatMap(entries, (entry) => (entry.method === "warn" ? entry.parameters : [])),
+);
 
 export const warnLines: Effect.Effect<ReadonlyArray<unknown>, never, never> = testConsoleWith(
   (console) => console.warnLines,
@@ -183,7 +187,15 @@ new upstream issue. The lockfile's patch hash changes with it.
 scoped(
   Effect.gen(function* () {
     // ...the same temp home, root, entry and imported file as today
-    yield* build({ root, entry, out: path.join(home, "out"), programs: [], files: [], ledger: [], chaos: false });
+    yield* build({
+      root,
+      entry,
+      out: path.join(home, "out"),
+      programs: [],
+      files: [],
+      ledger: [],
+      chaos: false,
+    });
     const printed = (yield* TestConsole.warnLines).map(String).join("\n");
     // ...the same three checks as today
     const copy = yield* fixture;
@@ -218,10 +230,10 @@ scoped(
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it with the Recorder, or TestConsole for Console.",
         "stubEnv": "Read through Config and provide a ConfigProvider layer.",
-        "fn": "Record the service's calls with the Recorder."
-      }
-    ]
-  }
+        "fn": "Record the service's calls with the Recorder.",
+      },
+    ],
+  },
 }
 ```
 
@@ -244,7 +256,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -330,13 +342,13 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1. `bundle` prints each Rolldown warning once through `Console.warn`, in Rolldown's format, with every file name relative to `cwd` and no form of an absolute path; a `MODULE_LEVEL_DIRECTIVE` log prints nothing; nothing goes to `log` or `error`. 20 runs fast, 100 full, through `runsFor` | test | Effect Arbitrary: WarningCase | print `log.message` before the relative replacement: L1 red; print through the global `console.warn`: L1 red, no line seen | next/packages/libfabrika/src/node/build/bundle-warnings.integration.test.ts |
-| L2. L17, rewritten: the real build's warnings keep unresolved imports visible, name their importer relative to root, and print no absolute path, read from `TestConsole.warnLines` | test | fc.record: L17's own, unchanged (folder from fc.stringMatching, missing from fc.stringMatching), 3 runs fast and 10 full, as today | as L1's first plant: L2 red; and drop `Effect.provide(TestConsole.layer)`: L2 red, `warnLines` has no service | next/apps/fabrika/e2e/reload.visual.test.ts |
-| L3. `TestConsole.warnLines` gives the parameters of every `Console.warn` call in order, and nothing from `log`, `error` or `info`; `logLines` and `errorLines` answer as before | test | fc.record: a list of calls, each a method from fc.constantFrom over warn, log, error and info, and parameters from fc.array of fc.string, 100 runs | filter `warnLines` on `"error"`: L3 red | scripts/effect-testconsole.test.ts |
-| L4. In every folder the block lists, `vi.mock`, `vi.doMock`, `vi.spyOn`, `vi.stubEnv` and `vi.fn` are refused, through a renamed import and a computed key too, and `vi.hoisted` passes. Amendment 2026-11-15 (merge session ruling 2): this is node's M1, and its plant lines are node's shared `VI_METHODS` set, with this plan's renamed-import, computed-key and `vi.hoisted` lines added to it, in place of a `MOCKS` plant of its own | lint | lint | delete the block's one `files` entry: L4 red for that folder. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
-| L5. The folder has no `vi.` call and no disable line for the rule | lint | lint | put the old spy back: `pnpm lint` red. Amendment 2026-11-16 (lead ruling): the old spy, `vi.spyOn(console, "warn").mockImplementation(() => {})`, is a chained call, which `vitest/no-restricted-vi-methods` alone takes; it is red through `eslint(no-restricted-properties)`, the pair's other half | .oxlintrc.json |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                         | Kind (lint, type or test?) | Generator                                                                                                                                          | Plant                                                                                                                                                                                                                                                                                                       | Where                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| L1. `bundle` prints each Rolldown warning once through `Console.warn`, in Rolldown's format, with every file name relative to `cwd` and no form of an absolute path; a `MODULE_LEVEL_DIRECTIVE` log prints nothing; nothing goes to `log` or `error`. 20 runs fast, 100 full, through `runsFor`                                                                                                                                             | test                       | Effect Arbitrary: WarningCase                                                                                                                      | print `log.message` before the relative replacement: L1 red; print through the global `console.warn`: L1 red, no line seen                                                                                                                                                                                  | next/packages/libfabrika/src/node/build/bundle-warnings.integration.test.ts |
+| L2. L17, rewritten: the real build's warnings keep unresolved imports visible, name their importer relative to root, and print no absolute path, read from `TestConsole.warnLines`                                                                                                                                                                                                                                                          | test                       | fc.record: L17's own, unchanged (folder from fc.stringMatching, missing from fc.stringMatching), 3 runs fast and 10 full, as today                 | as L1's first plant: L2 red; and drop `Effect.provide(TestConsole.layer)`: L2 red, `warnLines` has no service                                                                                                                                                                                               | next/apps/fabrika/e2e/reload.visual.test.ts                                 |
+| L3. `TestConsole.warnLines` gives the parameters of every `Console.warn` call in order, and nothing from `log`, `error` or `info`; `logLines` and `errorLines` answer as before                                                                                                                                                                                                                                                             | test                       | fc.record: a list of calls, each a method from fc.constantFrom over warn, log, error and info, and parameters from fc.array of fc.string, 100 runs | filter `warnLines` on `"error"`: L3 red                                                                                                                                                                                                                                                                     | scripts/effect-testconsole.test.ts                                          |
+| L4. In every folder the block lists, `vi.mock`, `vi.doMock`, `vi.spyOn`, `vi.stubEnv` and `vi.fn` are refused, through a renamed import and a computed key too, and `vi.hoisted` passes. Amendment 2026-11-15 (merge session ruling 2): this is node's M1, and its plant lines are node's shared `VI_METHODS` set, with this plan's renamed-import, computed-key and `vi.hoisted` lines added to it, in place of a `MOCKS` plant of its own | lint                       | lint                                                                                                                                               | delete the block's one `files` entry: L4 red for that folder. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts             |
+| L5. The folder has no `vi.` call and no disable line for the rule                                                                                                                                                                                                                                                                                                                                                                           | lint                       | lint                                                                                                                                               | put the old spy back: `pnpm lint` red. Amendment 2026-11-16 (lead ruling): the old spy, `vi.spyOn(console, "warn").mockImplementation(() => {})`, is a chained call, which `vitest/no-restricted-vi-methods` alone takes; it is red through `eslint(no-restricted-properties)`, the pair's other half       | .oxlintrc.json                                                              |
 
 - **L1's input** is a Schema, so `it.effect.prop` draws it. A sketch:
   `const WarningCase = Schema.Struct({ folder: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9 -]{1,24}$/)), missing: Schema.String.check(Schema.isPattern(/^[a-z]{4,16}$/)) })`,
@@ -367,32 +379,32 @@ The test files, the lint config, the plants, the patch and the lockfile are exam
 tests step owns them: the patch is test tooling, `TestConsole`'s reader. The build owns the product
 change and the docs.
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/node/build/bundle-warnings.integration.test.ts | tests | tests | new: L1 |
-| next/apps/fabrika/e2e/reload.visual.test.ts | tests | tests | L2: the spy goes, `TestConsole` reads the lines; the `vi` import goes |
-| scripts/effect-testconsole.test.ts | tests | tests | new: L3 |
-| oxlint-plugins/builtin-plants.ts | tests | tests | L4: its lines in node's `VI_METHODS` set (amended 2026-11-15; first a `MOCKS` plant); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | L4: the scenario over the block's folders |
-| .oxlintrc.json | tests | configuration | L4, L5: the new block, with `next/apps/fabrika/e2e/**` |
-| next/packages/libfabrika/src/node/build/bundle.ts | build | 18 | `onLog` prints through `Console`, in Rolldown's format |
-| patches/effect@4.1.3.patch | tests | 20 | `warnLines` in `src/`, `dist/` and the `.d.ts`, through `pnpm patch` |
-| pnpm-workspace.yaml | tests | 2 | the upstream issue's link beside the patch row |
-| pnpm-lock.yaml | tests | lockfile | the patch hash, written by `pnpm patch-commit` |
-| oxlint-plugins/README.md | tests | docs | a short section for the rule: the block, the probe's results above |
-| next/AGENTS.md | build | docs | one row in "What lint holds": `vitest/no-restricted-vi-methods`, on per folder at zero |
-| .patterns/a-law-watches-calls-with-a-recorder.md | build | docs | "Where it applies": `Console` is watched with `TestConsole`, since its members answer `void` |
-| next/apps/fabrika/e2e/** | tests | tests | the folder the lock holds; no other file in it changes |
-| next/apps/fabrika/e2e/ | tests | tests | the same folder, as the count names it |
-| next/apps/fabrika/e2e/* | tests | tests | (amendment 2026-11-16) the files of the lock's `warn` block; no file changes |
-| next/apps/fabrika/e2e/node/** | tests | tests | (amendment 2026-11-16) the files of the lock's `error` block; no file changes |
-| next/apps/fabrika/e2e/node/ | tests | tests | the same folder |
-| next/apps/fabrika/e2e/node | tests | tests | the same folder, as a path names it |
-| patches/effect | tests | tests | the patch's name as pnpm writes it; the one file above |
-| scripts/effect-arbitrary.test.ts | tests | tests | read and run only: the law of the patch's other hunk, which must stay green |
-| next/packages/libfabrika/src/settings/Snapshot.test.ts | tests | tests | read and run only: a `TestConsole` user, which must stay green |
-| next/packages/libfabrika/src/node/settings/Command.test.ts | tests | tests | read and run only: a `TestConsole` user, which must stay green |
-| docs/plan/quests/mock-app-e2e-PLAN.md | lead | docs | this plan |
+| File                                                                        | Owner | Product lines expected | Change                                                                                                                                                                         |
+| --------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| next/packages/libfabrika/src/node/build/bundle-warnings.integration.test.ts | tests | tests                  | new: L1                                                                                                                                                                        |
+| next/apps/fabrika/e2e/reload.visual.test.ts                                 | tests | tests                  | L2: the spy goes, `TestConsole` reads the lines; the `vi` import goes                                                                                                          |
+| scripts/effect-testconsole.test.ts                                          | tests | tests                  | new: L3                                                                                                                                                                        |
+| oxlint-plugins/builtin-plants.ts                                            | tests | tests                  | L4: its lines in node's `VI_METHODS` set (amended 2026-11-15; first a `MOCKS` plant); and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
+| oxlint-plugins/plants.test.ts                                               | tests | tests                  | L4: the scenario over the block's folders                                                                                                                                      |
+| .oxlintrc.json                                                              | tests | configuration          | L4, L5: the new block, with `next/apps/fabrika/e2e/**`                                                                                                                         |
+| next/packages/libfabrika/src/node/build/bundle.ts                           | build | 18                     | `onLog` prints through `Console`, in Rolldown's format                                                                                                                         |
+| patches/effect@4.1.3.patch                                                  | tests | 20                     | `warnLines` in `src/`, `dist/` and the `.d.ts`, through `pnpm patch`                                                                                                           |
+| pnpm-workspace.yaml                                                         | tests | 2                      | the upstream issue's link beside the patch row                                                                                                                                 |
+| pnpm-lock.yaml                                                              | tests | lockfile               | the patch hash, written by `pnpm patch-commit`                                                                                                                                 |
+| oxlint-plugins/README.md                                                    | tests | docs                   | a short section for the rule: the block, the probe's results above                                                                                                             |
+| next/AGENTS.md                                                              | build | docs                   | one row in "What lint holds": `vitest/no-restricted-vi-methods`, on per folder at zero                                                                                         |
+| .patterns/a-law-watches-calls-with-a-recorder.md                            | build | docs                   | "Where it applies": `Console` is watched with `TestConsole`, since its members answer `void`                                                                                   |
+| next/apps/fabrika/e2e/**                                                    | tests | tests                  | the folder the lock holds; no other file in it changes                                                                                                                         |
+| next/apps/fabrika/e2e/                                                      | tests | tests                  | the same folder, as the count names it                                                                                                                                         |
+| next/apps/fabrika/e2e/*                                                     | tests | tests                  | (amendment 2026-11-16) the files of the lock's `warn` block; no file changes                                                                                                   |
+| next/apps/fabrika/e2e/node/**                                               | tests | tests                  | (amendment 2026-11-16) the files of the lock's `error` block; no file changes                                                                                                  |
+| next/apps/fabrika/e2e/node/                                                 | tests | tests                  | the same folder                                                                                                                                                                |
+| next/apps/fabrika/e2e/node                                                  | tests | tests                  | the same folder, as a path names it                                                                                                                                            |
+| patches/effect                                                              | tests | tests                  | the patch's name as pnpm writes it; the one file above                                                                                                                         |
+| scripts/effect-arbitrary.test.ts                                            | tests | tests                  | read and run only: the law of the patch's other hunk, which must stay green                                                                                                    |
+| next/packages/libfabrika/src/settings/Snapshot.test.ts                      | tests | tests                  | read and run only: a `TestConsole` user, which must stay green                                                                                                                 |
+| next/packages/libfabrika/src/node/settings/Command.test.ts                  | tests | tests                  | read and run only: a `TestConsole` user, which must stay green                                                                                                                 |
+| docs/plan/quests/mock-app-e2e-PLAN.md                                       | lead  | docs                   | this plan                                                                                                                                                                      |
 
 ## Steps
 

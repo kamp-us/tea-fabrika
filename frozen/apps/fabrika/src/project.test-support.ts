@@ -1,12 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Layer, type Scope } from "effect";
 import * as fc from "fast-check";
 import { afterEach, expect, it, vi } from "vitest";
+
 import { Project } from "./project.ts";
 
 // Today's app, T276 PR 1. These are fixtures and checks, never substitute product behavior.

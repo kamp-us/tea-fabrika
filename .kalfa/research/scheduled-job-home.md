@@ -99,17 +99,17 @@ Sources: [Cron Triggers](https://developers.cloudflare.com/workers/configuration
 
 ## Words side by side
 
-| Part | Temporal | Kubernetes | Quantum | Cloudflare | kalfa today |
-| --- | --- | --- | --- | --- | --- |
-| The rhythm thing | Schedule | CronJob | job (in a Scheduler) | Cron Trigger | none in kalfa; `ScheduledJob` in Fabrika |
-| When | Spec (interval or calendar) | schedule (cron) | schedule (cron) | cron | `period` |
-| The work | Action, starts a Workflow | jobTemplate, makes a Job | task | `scheduled()` handler | `work`, a Cmd |
-| One firing | Action | Job run | run | invocation | Timeout message |
-| Still running | Overlap Policy, default Skip | concurrencyPolicy, default Allow | overlap, default true | not documented | always skip |
-| Missed while down | Catchup Window, 1 year | startingDeadlineSeconds; only the last of 100+ | not documented | missed, not run | Timeout comes late, once |
-| Past runs on purpose | Backfill | none | none | none | none |
-| Stop for a while | Pause | suspend | not in the README | remove the trigger | none |
-| One-shot below it | Timer (in Workflows) | none | `send_after` | alarm | Timer |
+| Part                 | Temporal                     | Kubernetes                                     | Quantum               | Cloudflare            | kalfa today                              |
+| -------------------- | ---------------------------- | ---------------------------------------------- | --------------------- | --------------------- | ---------------------------------------- |
+| The rhythm thing     | Schedule                     | CronJob                                        | job (in a Scheduler)  | Cron Trigger          | none in kalfa; `ScheduledJob` in Fabrika |
+| When                 | Spec (interval or calendar)  | schedule (cron)                                | schedule (cron)       | cron                  | `period`                                 |
+| The work             | Action, starts a Workflow    | jobTemplate, makes a Job                       | task                  | `scheduled()` handler | `work`, a Cmd                            |
+| One firing           | Action                       | Job run                                        | run                   | invocation            | Timeout message                          |
+| Still running        | Overlap Policy, default Skip | concurrencyPolicy, default Allow               | overlap, default true | not documented        | always skip                              |
+| Missed while down    | Catchup Window, 1 year       | startingDeadlineSeconds; only the last of 100+ | not documented        | missed, not run       | Timeout comes late, once                 |
+| Past runs on purpose | Backfill                     | none                                           | none                  | none                  | none                                     |
+| Stop for a while     | Pause                        | suspend                                        | not in the README     | remove the trigger    | none                                     |
+| One-shot below it    | Timer (in Workflows)         | none                                           | `send_after`          | alarm                 | Timer                                    |
 
 My reading: "schedule" is the common word for the rhythm; "run" for one firing; "overlap" and "catch-up" for the two
 choices. "Trigger" means the whole thing at Cloudflare and a manual run-now at Temporal, so it is a poor word here.

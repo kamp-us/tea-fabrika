@@ -16,8 +16,19 @@ import {
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
-import { String as Str, pipe, Array as Arr, Record as Rec, Effect, Formatter, Option, Predicate, Schema } from "effect";
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Record as Rec,
+  Effect,
+  Formatter,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { rolldown, type Plugin, type RolldownBuild } from "rolldown";
 
 const FABRIKA = resolve(import.meta.dirname, "../../../..");
@@ -45,11 +56,15 @@ const packagesIn = (next: string): ReadonlyArray<Package> =>
 
     return pipe(
       readdirSync(folder, { withFileTypes: true }),
-      Arr.filter((entry) => entry.isDirectory() && existsSync(join(folder, entry.name, "package.json"))),
+      Arr.filter(
+        (entry) => entry.isDirectory() && existsSync(join(folder, entry.name, "package.json")),
+      ),
       Arr.map((entry) => ({
         dir: join(folder, entry.name),
         group,
-        manifest: readManifest(JSON.parse(readFileSync(join(folder, entry.name, "package.json"), "utf8"))),
+        manifest: readManifest(
+          JSON.parse(readFileSync(join(folder, entry.name, "package.json"), "utf8")),
+        ),
       })),
     );
   });
@@ -115,20 +130,28 @@ const exportAt = (map: ReadonlyMap<string, string | undefined>, subpath: string)
         pipe(subpath, Str.startsWith(parts[0] ?? "")) &&
         pipe(subpath, Str.endsWith(parts[1] ?? "")),
     ),
-  ).sort((a, b) => (b.parts[0] ?? "").length - (a.parts[0] ?? "").length || b.key.length - a.key.length);
+  ).sort(
+    (a, b) => (b.parts[0] ?? "").length - (a.parts[0] ?? "").length || b.key.length - a.key.length,
+  );
 
   if (best === undefined) {
     return { kind: "missing" };
   }
 
   const file = map.get(best.key);
-  const matched = pipe(subpath, Str.slice((best.parts[0] ?? "").length, subpath.length - (best.parts[1] ?? "").length));
+  const matched = pipe(
+    subpath,
+    Str.slice((best.parts[0] ?? "").length, subpath.length - (best.parts[1] ?? "").length),
+  );
 
-  return file === undefined ? { kind: "refused" } : { kind: "file", file: Arr.join(Str.split(file, "*"), matched) };
+  return file === undefined
+    ? { kind: "refused" }
+    : { kind: "file", file: Arr.join(Str.split(file, "*"), matched) };
 };
 
 /** A path as the messages show it: relative to `from`, with `/`. */
-const shown = (from: string, file: string): string => Arr.join(Str.split(relative(from, file), sep), "/");
+const shown = (from: string, file: string): string =>
+  Arr.join(Str.split(relative(from, file), sep), "/");
 
 // Planted trees: each scan is seen to fire on a planted break before it is trusted on `fabrika/`.
 // A tree is planted in the scope of the test that reads it, which removes it when the test ends (anything that holds a resource is acquired in a scope, so the scope releases it).
@@ -139,7 +162,10 @@ const plant = (files: Readonly<Record<string, string | object>>) =>
 
       for (const [path, body] of Rec.toEntries(files)) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(join(root, path), Predicate.isString(body) ? body : Formatter.formatJson(body));
+        writeFileSync(
+          join(root, path),
+          Predicate.isString(body) ? body : Formatter.formatJson(body),
+        );
       }
 
       return root;
@@ -161,14 +187,24 @@ const manifest = (name: string, extra: object = {}): object => ({
 });
 
 /** What a top level bundled for a browser must not reach. */
-const FORBIDDEN: ReadonlyArray<{ readonly name: string; readonly test: (spec: string) => boolean }> = [
+const FORBIDDEN: ReadonlyArray<{
+  readonly name: string;
+  readonly test: (spec: string) => boolean;
+}> = [
   {
     name: "node:*",
-    test: (spec) => pipe(spec, Str.startsWith("node:")) || builtinModules.includes(Str.split(spec, "/")[0] ?? ""),
+    test: (spec) =>
+      pipe(spec, Str.startsWith("node:")) || builtinModules.includes(Str.split(spec, "/")[0] ?? ""),
   },
-  { name: "electron", test: (spec) => spec === "electron" || pipe(spec, Str.startsWith("electron/")) },
+  {
+    name: "electron",
+    test: (spec) => spec === "electron" || pipe(spec, Str.startsWith("electron/")),
+  },
   { name: "cloudflare:*", test: (spec) => pipe(spec, Str.startsWith("cloudflare:")) },
-  { name: "@modelcontextprotocol/*", test: (spec) => pipe(spec, Str.startsWith("@modelcontextprotocol/")) },
+  {
+    name: "@modelcontextprotocol/*",
+    test: (spec) => pipe(spec, Str.startsWith("@modelcontextprotocol/")),
+  },
 ];
 
 /** The front files the library's old barrels (`/transport`, `/data`, `/coordination`, `/door`) reached.
@@ -241,18 +277,27 @@ const browserEntries = (
   });
 
 /** Rolldown refused or failed: the bundle's own failure, with Rolldown's error as its cause. */
-class BundleFailure extends Schema.TaggedError<BundleFailure, { readonly brand: unique symbol }>()("BundleFailure", {
-  cause: Schema.Unknown,
-}) {}
+class BundleFailure extends Schema.TaggedError<BundleFailure, { readonly brand: unique symbol }>()(
+  "BundleFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** One call of Rolldown's Promise API, as `Effect.tryPromise` in its object form. */
 const bundling = <A>(run: () => PromiseLike<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => BundleFailure.make({ cause }) });
 
 /** A Rolldown bundle of `file` for a browser, closed when `use` ends, however it ends. */
-const bundled = <A, E>(file: string, plugin: Plugin, use: (bundle: RolldownBuild) => Effect.Effect<A, E>) =>
+const bundled = <A, E>(
+  file: string,
+  plugin: Plugin,
+  use: (bundle: RolldownBuild) => Effect.Effect<A, E>,
+) =>
   Effect.acquireUseRelease(
-    bundling(() => rolldown({ input: file, platform: "browser", logLevel: "silent", plugins: [plugin] })),
+    bundling(() =>
+      rolldown({ input: file, platform: "browser", logLevel: "silent", plugins: [plugin] }),
+    ),
     use,
     (bundle) => bundling(() => bundle.close()).pipe(Effect.orDie),
   );
@@ -270,13 +315,17 @@ const reach = Effect.fnUntraced(function* (next: string, label: string, file: st
         return undefined;
       }
 
-      hits.push(`${label} reaches ${rule.value.name}: "${source}" from ${shown(next, importer ?? file)}`);
+      hits.push(
+        `${label} reaches ${rule.value.name}: "${source}" from ${shown(next, importer ?? file)}`,
+      );
 
       return { id: source, external: true };
     },
   };
 
-  return yield* bundled(file, watch, (bundle) => bundling(() => bundle.generate({ format: "esm" }))).pipe(
+  return yield* bundled(file, watch, (bundle) =>
+    bundling(() => bundle.generate({ format: "esm" })),
+  ).pipe(
     Effect.as<ReadonlyArray<string>>(hits),
     Effect.catchTag("BundleFailure", (error) =>
       Effect.succeed([...hits, `${label} does not bundle: ${String(error.cause)}`]),
@@ -285,9 +334,13 @@ const reach = Effect.fnUntraced(function* (next: string, label: string, file: st
 });
 
 const bundleFaults = Effect.fnUntraced(function* (next: string) {
-  const all = yield* Effect.forEach(browserEntries(packagesIn(next)), ({ label, file }) => reach(next, label, file), {
-    concurrency: "unbounded",
-  });
+  const all = yield* Effect.forEach(
+    browserEntries(packagesIn(next)),
+    ({ label, file }) => reach(next, label, file),
+    {
+      concurrency: "unbounded",
+    },
+  );
 
   return all.flat();
 });
@@ -306,7 +359,9 @@ const bundleContents = Effect.fnUntraced(function* (next: string, file: string) 
     },
   };
 
-  const { output } = yield* bundled(file, watch, (bundle) => bundling(() => bundle.generate({ format: "esm" })));
+  const { output } = yield* bundled(file, watch, (bundle) =>
+    bundling(() => bundle.generate({ format: "esm" })),
+  );
   const kept = Arr.flatMap(output, (chunk) => (chunk.type === "chunk" ? chunk.moduleIds : []));
 
   return { loaded, output: Arr.map(kept, (id) => shown(next, id)) };
@@ -326,28 +381,43 @@ const LEDGER_IMPLEMENTATION: ReadonlyArray<string> = [
 describe("the real fabrika/", () => {
   it.live("P17a: the public door exists and bundles for a browser", () =>
     Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+      const found = Arr.findFirst(
+        packagesIn(FABRIKA),
+        (pkg) => pkg.manifest.name === "@kampus/libfabrika",
+      );
       expect(Option.isSome(found)).toBe(true);
       const library = Option.getOrThrow(found);
       const entry = exportAt(exportMap(library), "./gateway/Gateway");
       expect(entry.kind, "P17a exports the library gateway front").toBe("file");
       expect(
-        yield* reach(FABRIKA, "@kampus/libfabrika/gateway/Gateway", entry.kind === "file" ? entry.file : ""),
+        yield* reach(
+          FABRIKA,
+          "@kampus/libfabrika/gateway/Gateway",
+          entry.kind === "file" ? entry.file : "",
+        ),
       ).toEqual([]);
     }),
   );
-  it.live("P11: libfabrika exports its required browser entry instead of silently skipping it", () =>
-    Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
-      expect(Option.isSome(found)).toBe(true);
-      const library = Option.getOrThrow(found);
-      const entry = exportMap(library).get(".");
-      expect(entry, "P11 adds libfabrika's browser-safe app entry").toBeDefined();
-      expect(yield* reach(FABRIKA, "@kampus/libfabrika", entry!)).toEqual([]);
-    }),
+  it.live(
+    "P11: libfabrika exports its required browser entry instead of silently skipping it",
+    () =>
+      Effect.gen(function* () {
+        const found = Arr.findFirst(
+          packagesIn(FABRIKA),
+          (pkg) => pkg.manifest.name === "@kampus/libfabrika",
+        );
+        expect(Option.isSome(found)).toBe(true);
+        const library = Option.getOrThrow(found);
+        const entry = exportMap(library).get(".");
+        expect(entry, "P11 adds libfabrika's browser-safe app entry").toBeDefined();
+        expect(yield* reach(FABRIKA, "@kampus/libfabrika", entry!)).toEqual([]);
+      }),
   );
   it("P11: every front file the browser check lists is exported and exists, so none is silently skipped", () => {
-    const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+    const found = Arr.findFirst(
+      packagesIn(FABRIKA),
+      (pkg) => pkg.manifest.name === "@kampus/libfabrika",
+    );
     expect(Option.isSome(found)).toBe(true);
     const library = Option.getOrThrow(found);
 
@@ -364,7 +434,10 @@ describe("the real fabrika/", () => {
   // The entry must exist and the bundle must build: a missing entry or a failed bundle is red.
   it.live("pinned: contract only Ledger reaches no store", () =>
     Effect.gen(function* () {
-      const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+      const found = Arr.findFirst(
+        packagesIn(FABRIKA),
+        (pkg) => pkg.manifest.name === "@kampus/libfabrika",
+      );
       expect(Option.isSome(found)).toBe(true);
       const library = Option.getOrThrow(found);
       const entry = exportAt(exportMap(library), "./ledger/Ledger");
@@ -393,14 +466,17 @@ describe("planted breaks", () => {
         "packages/libfabrika/package.json": manifest("@kampus/libfabrika", {
           exports: { "./gateway/*": "./src/gateway/*.ts", "./gateway/internal/*": null },
         }),
-        "packages/libfabrika/src/gateway/Gateway.ts": lines('export {readFileSync} from "node:fs";'),
+        "packages/libfabrika/src/gateway/Gateway.ts": lines(
+          'export {readFileSync} from "node:fs";',
+        ),
       });
 
       expect(
         Arr.some(
           yield* bundleFaults(tree),
           (fault) =>
-            pipe(fault, Str.includes("@kampus/libfabrika/gateway/Gateway")) && pipe(fault, Str.includes("node:fs")),
+            pipe(fault, Str.includes("@kampus/libfabrika/gateway/Gateway")) &&
+            pipe(fault, Str.includes("node:fs")),
         ),
       ).toBe(true);
     }),
@@ -433,7 +509,10 @@ describe("planted breaks", () => {
         "programs/chaos/package.json": manifest("@kampus/chaos", {
           exports: { ".": "./src/index.ts", "./window": "./src/window.ts" },
         }),
-        "programs/chaos/src/index.ts": lines('import {app} from "electron";', "export const a = app;"),
+        "programs/chaos/src/index.ts": lines(
+          'import {app} from "electron";',
+          "export const a = app;",
+        ),
         "programs/chaos/src/window.ts": lines('export {a} from "./index.ts";'),
       });
 
@@ -455,7 +534,10 @@ it.live("format: L12 desktop contracts bundle for a browser without their implem
     // The three public contracts are a client import protocol. Loading one must not load its driver.
     // After build plant: route a contract through BrainServiceManaged; this must fail even if all
     // platform imports were tree-shaken from the emitted bytes.
-    const found = Arr.findFirst(packagesIn(FABRIKA), (pkg) => pkg.manifest.name === "@kampus/libfabrika");
+    const found = Arr.findFirst(
+      packagesIn(FABRIKA),
+      (pkg) => pkg.manifest.name === "@kampus/libfabrika",
+    );
     expect(Option.isSome(found)).toBe(true);
     const library = Option.getOrThrow(found);
 

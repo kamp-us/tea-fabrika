@@ -11,6 +11,7 @@ import {
 import { Deferred, Duration, Effect, Layer, Option, Queue, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+
 import { SETTLE, trace } from "./index.ts";
 import { memoryTraces } from "./memory.ts";
 import { TALLY_ID, TALLY_TRACE } from "./tally.ts";
@@ -40,15 +41,22 @@ const session = (
   traces: Layer.Layer<Traces> = memoryTraces(records),
 ) =>
   Effect.gen(function* () {
-    const started = yield* start(trace, { id, ticket: undefined }, {}, { id: "trace:test", storage: memoryStorage() });
+    const started = yield* start(
+      trace,
+      { id, ticket: undefined },
+      {},
+      { id: "trace:test", storage: memoryStorage() },
+    );
 
     if (started.kind !== "running") {
       return yield* Effect.die("the trace program did not start");
     }
 
     const { run } = started;
-    const say = <K extends keyof Inputs & string>(input: K, value: PayloadOf<Inputs[K]>): Effect.Effect<Word> =>
-      offer(run, input, value);
+    const say = <K extends keyof Inputs & string>(
+      input: K,
+      value: PayloadOf<Inputs[K]>,
+    ): Effect.Effect<Word> => offer(run, input, value);
     const until = (ok: (shown: Shown) => boolean) =>
       run.machines.trace.changes.pipe(
         Stream.filter((s) => s !== null),
@@ -222,7 +230,8 @@ describe("the trace program", () => {
           Traces,
           Traces.of({
             read: () => Queue.take(reads),
-            watch: () => Stream.fromQueue(reads).pipe(Stream.ensuring(Deferred.succeed(stopped, undefined))),
+            watch: () =>
+              Stream.fromQueue(reads).pipe(Stream.ensuring(Deferred.succeed(stopped, undefined))),
           }),
         );
         const { until } = yield* session([], TALLY_ID, growing);
@@ -290,7 +299,9 @@ describe("the trace program", () => {
     expect(readInput(trace, { type: "choose", value: { row: null } }).kind).toBe("read");
     expect(readInput(trace, { type: "quit", value: null }).kind).toBe("read");
     expect(readInput(trace, { type: "toggle", value: { row: 7 } }).kind).toBe("refused");
-    expect(readInput(trace, { type: "do", value: { kind: "toggle", row: "job" } }).kind).toBe("refused");
+    expect(readInput(trace, { type: "do", value: { kind: "toggle", row: "job" } }).kind).toBe(
+      "refused",
+    );
     expect(readInput(trace, { type: "id", value: TALLY_ID }).kind).toBe("read");
     expect(readInput(trace, { type: "id", value: "not-a-trace" }).kind).toBe("refused");
     expect(readInput(trace, { type: "any", value: { total: 6 } }).kind).toBe("read");

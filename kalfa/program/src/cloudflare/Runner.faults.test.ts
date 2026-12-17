@@ -3,8 +3,20 @@
 // `Runner.test-support.ts`, with Effect's TestClock: no workerd.
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
-import { Arbitrary, Cause, Clock, DateTime, Deferred, Effect, Exit, Fiber, Predicate, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Clock,
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Predicate,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { openLedgerJournal } from "../internal/ledger.ts";
 import { ProgramUnavailable } from "../JournalLedger.ts";
 import {
@@ -94,7 +106,9 @@ it.effect.prop(
 
       if (fired && failure !== "BadRow") {
         expect(w.heard.length, "the failure reached the ErrorReporter").toBeGreaterThan(0);
-        expect(String(w.heard.map((cause) => Cause.squash(cause))), "named by its tag").toContain(failure);
+        expect(String(w.heard.map((cause) => Cause.squash(cause))), "named by its tag").toContain(
+          failure,
+        );
         expect(
           (yield* w.at(PLACE)).alarms.some((point) => point !== null && point <= before + RETRY),
           "an alarm at most `retry` ahead",
@@ -108,7 +122,9 @@ it.effect.prop(
 
       if (fired && failure === "BadRow") {
         expect(exited.length, "BadRow: one exited fact").toBe(1);
-        expect(exited[0]?._tag === "exited" ? exited[0].reason._tag : "", "as a defect").toBe("defect");
+        expect(exited[0]?._tag === "exited" ? exited[0].reason._tag : "", "as a defect").toBe(
+          "defect",
+        );
         expect(
           (yield* w.rows(PLACE)).map((row) => row.process),
           "and the row is gone",
@@ -140,9 +156,10 @@ it.effect.prop(
       const reached = (yield* w.at(PLACE)).appends > at && times >= bound;
 
       if (reached) {
-        expect(String(w.heard.map((cause) => Cause.squash(cause))), "at the bound it is reported").toContain(
-          "RevisionConflict",
-        );
+        expect(
+          String(w.heard.map((cause) => Cause.squash(cause))),
+          "at the bound it is reported",
+        ).toContain("RevisionConflict");
       } else {
         expect(w.heard, "under the bound nothing is reported").toEqual([]);
 
@@ -178,7 +195,13 @@ it.effect.prop(
         return yield* Effect.die(new Error("the process has no row"));
       }
 
-      yield* openLedgerJournal(w.raw, row.journal, "newer", 5, (reason) => new ProgramUnavailable({ reason }));
+      yield* openLedgerJournal(
+        w.raw,
+        row.journal,
+        "newer",
+        5,
+        (reason) => new ProgramUnavailable({ reason }),
+      );
 
       if (reset) {
         yield* w.reset(PLACE);
@@ -210,10 +233,13 @@ it.effect.prop(
         Exit.isFailure(yield* Effect.exit(w.append("c:0", Add.make({ n: 1 }), "late"))),
         "a later send is refused",
       ).toBe(true);
-      expect((yield* w.entries(`journal/${row.journal}`)).length, "the journal is left alone").toBe(journal);
-      expect((yield* w.entries(`journal/${row.journal}`)).at(-1)?.type, "the newer open is its last entry").toBe(
-        "opened",
+      expect((yield* w.entries(`journal/${row.journal}`)).length, "the journal is left alone").toBe(
+        journal,
       );
+      expect(
+        (yield* w.entries(`journal/${row.journal}`)).at(-1)?.type,
+        "the newer open is its last entry",
+      ).toBe("opened");
     }).pipe(Effect.scoped),
   check(20),
 );
@@ -259,7 +285,10 @@ it.effect.prop(
       const refused = yield* Effect.exit(w.append("c:0", Add.make({ n: 1 }), "late"));
 
       expect(Exit.isFailure(refused), "a later send is refused").toBe(true);
-      expect((yield* w.model(PLACE, "c:1")).states["total"] ?? 0, "the other process is untouched").toBe(sumTo(others));
+      expect(
+        (yield* w.model(PLACE, "c:1")).states["total"] ?? 0,
+        "the other process is untouched",
+      ).toBe(sumTo(others));
     }).pipe(Effect.scoped),
   check(20),
 );
@@ -290,7 +319,10 @@ it.effect.prop(
           pid: winner._tag === "started" ? winner.pid : "",
         });
         expect(yield* w.rows(PLACE), "and keeps no row").toEqual([]);
-        expect((yield* w.facts("c:0")).filter((fact) => fact._tag === "started").length, "one started fact").toBe(1);
+        expect(
+          (yield* w.facts("c:0")).filter((fact) => fact._tag === "started").length,
+          "one started fact",
+        ).toBe(1);
 
         return;
       }
@@ -318,9 +350,15 @@ it.effect.prop(
         pid: answer._tag === "started" ? answer.pid : "",
       });
 
-      const failed = yield* w.start(PLACE, { process: counterCall("r:0").process, program: "refuser" });
+      const failed = yield* w.start(PLACE, {
+        process: counterCall("r:0").process,
+        program: "refuser",
+      });
 
-      expect(failed, "a failed init").toEqual({ _tag: "not_started", reason: { _tag: "error", class: "Refused" } });
+      expect(failed, "a failed init").toEqual({
+        _tag: "not_started",
+        reason: { _tag: "error", class: "Refused" },
+      });
       expect(yield* w.facts("r:0"), "no fact").toEqual([]);
       expect(
         (yield* w.rows(PLACE)).map((one) => one.process),
@@ -419,13 +457,25 @@ it.effect(
       yield* Effect.orDie(
         w.raw.append(facts, EntryId.make("started:d0"), {
           type: "started",
-          body: { _tag: "started", pid: "d0", process: "d:0", program: "counter", place: OTHER, journal: "d:0#d0" },
+          body: {
+            _tag: "started",
+            pid: "d0",
+            process: "d:0",
+            program: "counter",
+            place: OTHER,
+            journal: "d:0#d0",
+          },
         }),
       );
       yield* Effect.orDie(
         w.raw.append(facts, EntryId.make("exited:d0"), {
           type: "exited",
-          body: { _tag: "exited", pid: "d0", reason: { _tag: "defect", class: "RangeError" }, down: true },
+          body: {
+            _tag: "exited",
+            pid: "d0",
+            reason: { _tag: "defect", class: "RangeError" },
+            down: true,
+          },
         }),
       );
       yield* w.start(PLACE, counterCall("c:0"));
@@ -440,7 +490,10 @@ it.effect(
       expect(w.parkedOn(facts), "the send waits on the down name's facts").toBe(true);
 
       yield* Effect.orDie(
-        w.raw.append(facts, EntryId.make("owed:d0"), { type: "owed", body: { _tag: "owed", pid: "d0" } }),
+        w.raw.append(facts, EntryId.make("owed:d0"), {
+          type: "owed",
+          body: { _tag: "owed", pid: "d0" },
+        }),
       );
 
       // The bound is on the real clock: the law's clock stands still, so a wake that waits for itself would wait for ever.
@@ -453,7 +506,9 @@ it.effect(
         );
 
       expect(heard, "the wake ended: the send heard the facts").toBe("heard");
-      expect((yield* w.entries("inbox/d:0")).length, "and appended to the owed name's inbox").toBe(1);
+      expect((yield* w.entries("inbox/d:0")).length, "and appended to the owed name's inbox").toBe(
+        1,
+      );
     }).pipe(Effect.scoped),
 );
 
@@ -474,10 +529,17 @@ it.effect.prop(
           ? { ...counterCall("c:0"), args: json }
           : kind === "missing"
             ? { process: counterCall("c:0").process, program: "keeper" }
-            : { process: counterCall("c:0").process, program: "keeper", args: { label: n, since: n } };
+            : {
+                process: counterCall("c:0").process,
+                program: "keeper",
+                args: { label: n, since: n },
+              };
       const exit = yield* Effect.exit(w.start(PLACE, call));
 
-      expect(Exit.isFailure(exit) && exit.cause.reasons.some(Cause.isDieReason), "the start died").toBe(true);
+      expect(
+        Exit.isFailure(exit) && exit.cause.reasons.some(Cause.isDieReason),
+        "the start died",
+      ).toBe(true);
       expect(yield* w.rows(PLACE), "no row").toEqual([]);
       expect(yield* w.facts("c:0"), "no fact").toEqual([]);
     }).pipe(Effect.scoped),
@@ -510,7 +572,9 @@ it.effect.prop(
       expect(started.length, "at most one started fact").toBeLessThanOrEqual(1);
 
       if (rows.length === 0) {
-        expect(ended.length, "no row: every started fact is ended, so the name is not live").toBe(started.length);
+        expect(ended.length, "no row: every started fact is ended, so the name is not live").toBe(
+          started.length,
+        );
       } else {
         expect(
           rows.map((row) => [row._tag, row.pid]),
@@ -544,7 +608,9 @@ it.effect.prop(
       yield* w.arm(PLACE, { _tag: "Fails", at, failure });
 
       const before = w.heard.length;
-      const answer = yield* Effect.exit(w.start(PLACE, { process: counterCall("r:0").process, program: "refuser" }));
+      const answer = yield* Effect.exit(
+        w.start(PLACE, { process: counterCall("r:0").process, program: "refuser" }),
+      );
 
       yield* drain(w, PLACE);
 
@@ -553,10 +619,13 @@ it.effect.prop(
         .slice(before)
         .filter((cause) => Predicate.isTagged(Cause.squash(cause), "Refused")).length;
 
-      expect(Exit.isSuccess(answer) ? answer.value._tag : "failed", "the start answers not_started or fails").not.toBe(
-        "started",
+      expect(
+        Exit.isSuccess(answer) ? answer.value._tag : "failed",
+        "the start answers not_started or fails",
+      ).not.toBe("started");
+      expect(answered + reported, "each run of the init answered or reported").toBe(
+        w.lab.refused.length,
       );
-      expect(answered + reported, "each run of the init answered or reported").toBe(w.lab.refused.length);
       expect(yield* w.rows(PLACE), "no row").toEqual([]);
       expect(yield* w.facts("r:0"), "no fact").toEqual([]);
     }).pipe(Effect.scoped),

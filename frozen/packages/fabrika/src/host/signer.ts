@@ -10,6 +10,7 @@
 // with no passphrase. A key in ssh-agent, a key with a passphrase, and a hardware key are not in
 // it yet.
 import { Context, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+
 import { type Grant, grantText, NAMESPACE } from "./door.ts";
 import { keyFileOf, keyLineOf, sign } from "./sshsig.ts";
 
@@ -31,7 +32,9 @@ export class Signer extends Context.Service<
 
 const signerOf = (pair: CryptoKeyPair) =>
   Effect.gen(function* () {
-    const raw = new Uint8Array(yield* Effect.promise(() => crypto.subtle.exportKey("raw", pair.publicKey)));
+    const raw = new Uint8Array(
+      yield* Effect.promise(() => crypto.subtle.exportKey("raw", pair.publicKey)),
+    );
     return Signer.of({
       key: keyLineOf(raw),
       sign: (text) => Effect.promise(() => sign(text, NAMESPACE, pair.privateKey, raw)),
@@ -39,10 +42,13 @@ const signerOf = (pair: CryptoKeyPair) =>
   });
 
 /** A Signer over an Ed25519 key pair held in WebCrypto. */
-export const layerSignerKey = (pair: CryptoKeyPair): Layer.Layer<Signer> => Layer.effect(Signer, signerOf(pair));
+export const layerSignerKey = (pair: CryptoKeyPair): Layer.Layer<Signer> =>
+  Layer.effect(Signer, signerOf(pair));
 
 /** A Signer over the OpenSSH key file at `path` (`~/.ssh/id_ed25519`), read once. */
-export const layerSignerFile = (path: string): Layer.Layer<Signer, KeyUnreadable, FileSystem.FileSystem> =>
+export const layerSignerFile = (
+  path: string,
+): Layer.Layer<Signer, KeyUnreadable, FileSystem.FileSystem> =>
   Layer.effect(
     Signer,
     Effect.gen(function* () {

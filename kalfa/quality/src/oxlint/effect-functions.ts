@@ -12,6 +12,7 @@
  */
 import type { CreateRule, ESTree } from "@oxlint/plugins";
 import { Array as Arr } from "effect";
+
 import { dotted, type Node } from "./internal/Syntax.ts";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
@@ -118,7 +119,9 @@ export const effectFunctions: CreateRule = {
       ImportDeclaration(node) {
         for (const spec of node.specifiers) {
           if (
-            (node.source.value === "effect" && spec.type === "ImportSpecifier" && dotted(spec.imported) === "Effect") ||
+            (node.source.value === "effect" &&
+              spec.type === "ImportSpecifier" &&
+              dotted(spec.imported) === "Effect") ||
             (node.source.value === "effect/Effect" && spec.type === "ImportNamespaceSpecifier")
           ) {
             effects.add(spec.local.name);

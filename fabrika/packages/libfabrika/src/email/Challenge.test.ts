@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Redacted, Result, Schema } from "effect";
 import * as Arbitrary from "effect/Arbitrary";
 import { TestClock } from "effect/testing";
+
 import {
   EPOCH,
   EFFECT,
@@ -74,7 +75,12 @@ it.effect.prop(
 
         for (let attempt = 0; attempt < flow.attempts; attempt++) {
           yield* Effect.exit(
-            h.recovery.redeem(challenge.id, Redacted.make(wrong(value)), added(flow), signed(binding().person)),
+            h.recovery.redeem(
+              challenge.id,
+              Redacted.make(wrong(value)),
+              added(flow),
+              signed(binding().person),
+            ),
           );
           yield* capture;
         }
@@ -123,7 +129,9 @@ it.effect.prop(
               expect(restored).toEqual(saved);
 
               if (acceptedTypes(machine, saved).includes(message._tag)) {
-                expect(applyCell(machine, restored, message)).toEqual(applyCell(machine, saved, message));
+                expect(applyCell(machine, restored, message)).toEqual(
+                  applyCell(machine, saved, message),
+                );
               }
             }
 
@@ -137,23 +145,25 @@ it.effect.prop(
   EFFECT,
 );
 
-effectLaw("not built: P36 / P36.01 six digits, including leading zeroes; only a hash persists", (h) =>
-  Effect.gen(function* () {
-    const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
-    const mail = h.mails.at(-1)!;
-    const value = Redacted.value(mail.code);
-    // A direct low-code control in every case makes dropping padding visible even after shrinking.
-    expect(value).toMatch(/^[0-9]{6}$/);
-    expect(value).toBe(code(h.flow));
-    expect(h.draws).toBeGreaterThanOrEqual(2); // 0xffffffff must be rejected, never modulo reduced.
-    expect(challenge.until).toBe(EPOCH + TEN_MINUTES);
-    expect(Object.keys(challenge).sort()).toEqual(["id", "until"]);
-    const stored = yield* h.dependencies.store.snapshot;
-    const raw = JSON.stringify(stored);
-    expect(raw).not.toContain(`"${value}"`);
-    expect(raw).toMatch(/hash/i);
-    expect(JSON.stringify(h.rows)).not.toContain(value);
-  }),
+effectLaw(
+  "not built: P36 / P36.01 six digits, including leading zeroes; only a hash persists",
+  (h) =>
+    Effect.gen(function* () {
+      const challenge = yield* h.recovery.issueSetup(binding(), Redacted.make(address(h.flow)));
+      const mail = h.mails.at(-1)!;
+      const value = Redacted.value(mail.code);
+      // A direct low-code control in every case makes dropping padding visible even after shrinking.
+      expect(value).toMatch(/^[0-9]{6}$/);
+      expect(value).toBe(code(h.flow));
+      expect(h.draws).toBeGreaterThanOrEqual(2); // 0xffffffff must be rejected, never modulo reduced.
+      expect(challenge.until).toBe(EPOCH + TEN_MINUTES);
+      expect(Object.keys(challenge).sort()).toEqual(["id", "until"]);
+      const stored = yield* h.dependencies.store.snapshot;
+      const raw = JSON.stringify(stored);
+      expect(raw).not.toContain(`"${value}"`);
+      expect(raw).toMatch(/hash/i);
+      expect(JSON.stringify(h.rows)).not.toContain(value);
+    }),
 );
 
 const attempt = (h: Harness, id: string, value: string) =>
@@ -242,13 +252,23 @@ effectLaw("not built: P36 / P36.13 lost replies and reopen produce one final add
 
     // Lose the first reply and retry the same redemption after reopening the private store.
     const second = yield* Effect.exit(
-      h.recovery.redeem(challenge.id, Redacted.make(value), added(h.flow), signed(binding().person)),
+      h.recovery.redeem(
+        challenge.id,
+        Redacted.make(value),
+        added(h.flow),
+        signed(binding().person),
+      ),
     );
 
     yield* h.reopen;
 
     const retried = yield* Effect.exit(
-      h.recovery.redeem(challenge.id, Redacted.make(value), added(h.flow), signed(binding().person)),
+      h.recovery.redeem(
+        challenge.id,
+        Redacted.make(value),
+        added(h.flow),
+        signed(binding().person),
+      ),
     );
 
     if (retried._tag === "Success") {

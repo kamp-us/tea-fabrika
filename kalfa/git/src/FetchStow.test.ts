@@ -17,6 +17,7 @@ import {
   type Scope,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import { ORIGIN } from "./Fetch.test-support.ts";
@@ -40,7 +41,11 @@ const gate = Effect.gen(function* () {
   const reached = yield* Deferred.make<void>();
   const opened = yield* Deferred.make<void>();
 
-  return { reached, opened, hold: Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(opened)) };
+  return {
+    reached,
+    opened,
+    hold: Effect.andThen(Deferred.succeed(reached, undefined), Deferred.await(opened)),
+  };
 });
 
 /** What the stand-in's read does, and what its stow does. */
@@ -51,7 +56,9 @@ interface Script {
 
 const unused = (): Effect.Effect<never> => Effect.die("this law calls nothing but a fetch");
 
-const refused = new Repository.GitUnavailable({ reason: new Repository.Unreadable({ cause: new Error("refused") }) });
+const refused = new Repository.GitUnavailable({
+  reason: new Repository.Unreadable({ cause: new Error("refused") }),
+});
 
 /** A repository made by `make` on a stand-in adapter that logs each step it takes. */
 const open = (script: Script, remote: number, id: string) =>
@@ -118,7 +125,9 @@ const open = (script: Script, remote: number, id: string) =>
   });
 
 const ask = (repo: Repository.Repository["Service"]) =>
-  Effect.result(repo.fetch({ remote: Remote.named(ORIGIN), under }).pipe(Effect.provide(Credentials.none)));
+  Effect.result(
+    repo.fetch({ remote: Remote.named(ORIGIN), under }).pipe(Effect.provide(Credentials.none)),
+  );
 
 const STEPS = {
   clean: ["read started", "read answered", "stow started", "stow ended", "scope closed"],
@@ -159,15 +168,20 @@ it.effect.prop(
           );
         }
 
-        expect(yield* log, "the limit fires in the read: stow never runs, and the scope closes").toEqual(
-          STEPS.cutInRead,
-        );
+        expect(
+          yield* log,
+          "the limit fires in the read: stow never runs, and the scope closes",
+        ).toEqual(STEPS.cutInRead);
         reached.push("the limit fires in the read");
       }
 
       // The limit fires while the stow holds: nothing cuts it, so it ends and the call answers the refs.
       {
-        const { repo, log, stowing, answered } = yield* open({ read: "answers", stow: "holds" }, remote, id);
+        const { repo, log, stowing, answered } = yield* open(
+          { read: "answers", stow: "holds" },
+          remote,
+          id,
+        );
         const fiber = yield* Effect.forkDetach(ask(repo));
         yield* Deferred.await(stowing.reached);
         yield* settle;
@@ -176,21 +190,31 @@ it.effect.prop(
         yield* TestClock.adjust(Duration.seconds(remote));
         yield* settle;
 
-        expect(fiber.pollUnsafe(), "the limit fires in the stow: the call is still in it").toBeUndefined();
-        expect(yield* log, "the scope stays open while the stow runs").not.toContain("scope closed");
+        expect(
+          fiber.pollUnsafe(),
+          "the limit fires in the stow: the call is still in it",
+        ).toBeUndefined();
+        expect(yield* log, "the scope stays open while the stow runs").not.toContain(
+          "scope closed",
+        );
 
         yield* Deferred.succeed(stowing.opened, undefined);
         const result = yield* Fiber.join(fiber);
 
-        expect(Result.isSuccess(result), "the limit fires in the stow: the call answers").toBe(true);
+        expect(Result.isSuccess(result), "the limit fires in the stow: the call answers").toBe(
+          true,
+        );
 
         if (Result.isSuccess(result)) {
-          expect(result.success, "the limit fires in the stow: it answers the read's refs").toEqual(answered);
+          expect(result.success, "the limit fires in the stow: it answers the read's refs").toEqual(
+            answered,
+          );
         }
 
-        expect(yield* log, "the read answered, the stow ran once to its end, then the scope closed").toEqual(
-          STEPS.clean,
-        );
+        expect(
+          yield* log,
+          "the read answered, the stow ran once to its end, then the scope closed",
+        ).toEqual(STEPS.clean);
         reached.push("the limit fires in the stow");
       }
 
@@ -202,7 +226,10 @@ it.effect.prop(
         const interrupting = yield* Effect.forkDetach(Fiber.interrupt(fiber));
         yield* settle;
 
-        expect(fiber.pollUnsafe(), "the caller interrupts in the stow: the call is still in it").toBeUndefined();
+        expect(
+          fiber.pollUnsafe(),
+          "the caller interrupts in the stow: the call is still in it",
+        ).toBeUndefined();
 
         yield* Deferred.succeed(stowing.opened, undefined);
         yield* Fiber.join(interrupting);
@@ -224,10 +251,17 @@ it.effect.prop(
         expect(Result.isFailure(result), "the read fails: the call fails").toBe(true);
 
         if (Result.isFailure(result)) {
-          expectFailure(result.failure, Remote.FetchFailed, { url: URL, code: 128 }, "the read fails");
+          expectFailure(
+            result.failure,
+            Remote.FetchFailed,
+            { url: URL, code: 128 },
+            "the read fails",
+          );
         }
 
-        expect(yield* log, "the read fails: stow never runs, and the scope closes").toEqual(STEPS.cutInRead);
+        expect(yield* log, "the read fails: stow never runs, and the scope closes").toEqual(
+          STEPS.cutInRead,
+        );
         reached.push("the read fails");
       }
 
@@ -242,7 +276,10 @@ it.effect.prop(
           expect(result.failure, "the stow fails: with the stow's own failure").toEqual(refused);
         }
 
-        expect(yield* log, "the stow fails: it ran once, never ended, and the scope closes").toEqual(STEPS.refusedStow);
+        expect(
+          yield* log,
+          "the stow fails: it ran once, never ended, and the scope closes",
+        ).toEqual(STEPS.refusedStow);
         reached.push("the stow fails");
       }
 

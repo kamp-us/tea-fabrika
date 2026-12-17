@@ -5,6 +5,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Result, type Schema } from "effect";
+
 import { failureWord, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import type * as Comment from "../Comment.ts";
@@ -29,19 +30,27 @@ import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 
 /** A comment through the host's comment writer, as a result. */
 export const commentOn = (on: Comment.Target, text: Comment.Text) =>
-  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
+  Effect.result(
+    CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))),
+  );
 
 /** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
 export const said = (answer: Result.Result<unknown, { readonly _tag: string }>) =>
   Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure);
 
 /** A comment over this `GitHub` service, with the requests it sent. */
-export const commentOver = (github: Layer.Layer<GitHub.GitHub>, on: Comment.Target, text: Comment.Text) =>
+export const commentOver = (
+  github: Layer.Layer<GitHub.GitHub>,
+  on: Comment.Target,
+  text: Comment.Text,
+) =>
   Effect.gen(function* () {
     const answer = yield* commentOn(on, text);
 
     return { answer, requests: yield* sent };
-  }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(recorded(github)))));
+  }).pipe(
+    Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(recorded(github)))),
+  );
 
 /** The route a comment's check reads: the pulls route for a change request, the issues route for an issue. */
 export const checkRoute = (on: Comment.Target): GitHub.RouteName =>
@@ -56,7 +65,9 @@ export const anyTarget = (id: number): Layer.Layer<GitHub.GitHub> =>
   GitHubTest.layer([
     GitHubTest.answer(OnePull, ({ params }) => ({ number: Number(params["pull_number"]) })),
     GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
-    GitHubTest.answer(PostAComment, ({ params }) => ({ id, html_url: linkOf(params, id) }), { status: 201 }),
+    GitHubTest.answer(PostAComment, ({ params }) => ({ id, html_url: linkOf(params, id) }), {
+      status: 201,
+    }),
   ]);
 
 /** The link GitHub writes for a comment: the asked owner, repository and number. */
@@ -109,7 +120,11 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
     ) =>
     (): StepFailure => ({ label, answers, check, post });
   const replying =
-    (status: number, body: Record<string, string>, headers: Readonly<Record<string, string>> = {}) =>
+    (
+      status: number,
+      body: Record<string, string>,
+      headers: Readonly<Record<string, string>> = {},
+    ) =>
     (route: GitHub.RouteName) =>
       GitHubTest.layer([raw(route, status, JSON.stringify(body), headers)], NEVER_WAIT);
   const throwing = (reason: GitHub.GitHubError["reason"]) => (route: GitHub.RouteName) =>
@@ -124,13 +139,21 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
         "HostUnavailable",
       )(),
     ),
-    always("(e2) 429", replying(429, { message: `Too many ${word}` }), "HostUnavailable", "HostUnavailable")(),
+    always(
+      "(e2) 429",
+      replying(429, { message: `Too many ${word}` }),
+      "HostUnavailable",
+      "HostUnavailable",
+    )(),
     always(
       "(e2) 403, a primary rate limit",
       replying(
         403,
         { message: `API rate limit exceeded for installation ID ${word}.` },
-        { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000) },
+        {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(DateTime.toEpochMillis(until) / 1000),
+        },
       ),
       "HostUnavailable",
       "HostUnavailable",
@@ -158,7 +181,12 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
         [422, `Validation Failed ${word}`, "HostRefused denied"],
       ] as const
     ).map(([status, message, check]) =>
-      always(`(e3) ClientError ${status}`, replying(status, { message }), check, "HostRefused denied")(),
+      always(
+        `(e3) ClientError ${status}`,
+        replying(status, { message }),
+        check,
+        "HostRefused denied",
+      )(),
     ),
     // (e10) The login was not taken: GitHub's 401 at the check and at the post.
     always(
@@ -168,7 +196,12 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
       "HostRefused login",
     )(),
     ...[500, 502, 503].map((status) =>
-      always(`(e4) ServerError ${status}`, replying(status, {}), "HostUnavailable", "WriteMayHaveApplied")(),
+      always(
+        `(e4) ServerError ${status}`,
+        replying(status, {}),
+        "HostUnavailable",
+        "WriteMayHaveApplied",
+      )(),
     ),
     always(
       "(e5) Unavailable, may have applied",
@@ -198,9 +231,21 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
           new GitHub.ClientError({ status: 401, message: `Bad credentials ${word}` }),
           "HostRefused login",
         ],
-        ["Undecodable", new GitHub.Undecodable({ side: "answer", message: word }), "HostRefused login"],
-        ["ServerError 502", new GitHub.ServerError({ status: 502, mayHaveApplied: true }), "HostUnavailable"],
-        ["Unavailable", new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }), "HostUnavailable"],
+        [
+          "Undecodable",
+          new GitHub.Undecodable({ side: "answer", message: word }),
+          "HostRefused login",
+        ],
+        [
+          "ServerError 502",
+          new GitHub.ServerError({ status: 502, mayHaveApplied: true }),
+          "HostUnavailable",
+        ],
+        [
+          "Unavailable",
+          new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error(word) }),
+          "HostUnavailable",
+        ],
       ] as const
     ).map(([name, cause, expected]) =>
       always(
@@ -234,10 +279,18 @@ export const stepFailures = (word: string, until: DateTime.Utc): ReadonlyArray<S
 export const STEP_FAILURE_CLASSES = 25;
 
 /** (e8): a 201 the post cannot make a `Comment` of. Each may have posted. */
-export const badPosts = (id: number): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
+export const badPosts = (
+  id: number,
+): ReadonlyArray<readonly [label: string, body: Record<string, Schema.Json>]> => [
   ["(e8) a 201 with no id", { html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
-  ["(e8) a 201 with the id 0", { id: 0, html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` }],
-  ["(e8) a 201 with an http link", { id, html_url: `http://github.com/o/r/issues/1#issuecomment-${id}` }],
+  [
+    "(e8) a 201 with the id 0",
+    { id: 0, html_url: `https://github.com/o/r/issues/1#issuecomment-${id}` },
+  ],
+  [
+    "(e8) a 201 with an http link",
+    { id, html_url: `http://github.com/o/r/issues/1#issuecomment-${id}` },
+  ],
 ];
 
 /** (g) and its kin: a 2xx at the check that is not about the target asked. Each is refused with its reason, and nothing is posted. */
@@ -275,13 +328,21 @@ export const wrongChecks = (
  */
 export const fallbacks = (
   number: number,
-): ReadonlyArray<{ readonly label: string; readonly answer: GitHubTest.Answer; readonly gives: CommentOutcome }> => [
+): ReadonlyArray<{
+  readonly label: string;
+  readonly answer: GitHubTest.Answer;
+  readonly gives: CommentOutcome;
+}> => [
   {
     label: "(v1) an issue of the same number",
     answer: GitHubTest.answer(OneIssue, () => ({ number, title: "an issue" })),
     gives: "HostRefused kind",
   },
-  { label: "(v2) a 404", answer: raw(OneIssue.route, 404, '{"message":"Not Found"}'), gives: "HostRefused missing" },
+  {
+    label: "(v2) a 404",
+    answer: raw(OneIssue.route, 404, '{"message":"Not Found"}'),
+    gives: "HostRefused missing",
+  },
   {
     label: "(v3) a pull request of the same number",
     answer: GitHubTest.answer(OneIssue, () => pullAsIssue("o/r", number)),

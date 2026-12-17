@@ -2,8 +2,8 @@
   "name": "@tea-fabrika/ticket",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "A program with a window: one ticket, read from the ledger with the tracker's machine. Its title, whose turn it is, its body, its facts and its properties; it answers the open ask and comments through the tracker's own writes.",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./window": "./src/window.tsx"
@@ -16,9 +16,6 @@
     "@tea-fabrika/tracker": "workspace:*",
     "effect": "catalog:old"
   },
-  "peerDependencies": {
-    "react": "catalog:"
-  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -27,6 +24,9 @@
     "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:"
   },
   "volta": {
     "extends": "../../package.json"

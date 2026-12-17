@@ -15,6 +15,7 @@ import * as Match from "effect/Match";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { SendersError } from "./Senders.ts";
 
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
@@ -28,12 +29,17 @@ type Form = "absent" | "undefined" | "json" | "error";
 const FORMS: ReadonlyArray<Form> = ["absent", "undefined", "json", "error"];
 
 /** The schema `SendersError` had before 0568. */
-const before = Schema.Struct({ ...SendersError.fields, cause: Schema.optionalKey(Schema.Defect()) });
+const before = Schema.Struct({
+  ...SendersError.fields,
+  cause: Schema.optionalKey(Schema.Defect()),
+});
 
 /** An Error with a drawn name and message, encoded the way `Schema.Defect()` writes it. */
 const encodedError = fc
   .record({ name: fc.string(), message: fc.string() })
-  .map(({ name, message }) => Schema.encodeUnknownSync(Schema.Defect())(Object.assign(new Error(message), { name })));
+  .map(({ name, message }) =>
+    Schema.encodeUnknownSync(Schema.Defect())(Object.assign(new Error(message), { name })),
+  );
 
 /** The cause in each form, or no key at all. */
 const causeKey = (
@@ -62,7 +68,10 @@ const encoded = fc
   })
   .map(({ reason, form, json, error }) => ({
     form,
-    value: { ...Schema.encodeUnknownSync(before)(SendersError.make({ reason })), ...causeKey(form, json, error) },
+    value: {
+      ...Schema.encodeUnknownSync(before)(SendersError.make({ reason })),
+      ...causeKey(form, json, error),
+    },
   }));
 
 /**

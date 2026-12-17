@@ -4,6 +4,7 @@
 // the folder's copies with or without the resolver in vitest.config.ts; that the resolver moves a listed package's own
 // imports here was shown once, by the stand-in proof in pull request 3236.
 import { basename, join } from "node:path";
+
 import platformNode from "@effect/platform-node/package.json" with { type: "json" };
 import vitest from "@effect/vitest/package.json" with { type: "json" };
 import effect from "effect/package.json" with { type: "json" };

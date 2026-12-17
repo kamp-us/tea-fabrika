@@ -8,13 +8,23 @@
 import { expect, it, vi } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Predicate, Result, Schema } from "effect";
-import { at, missing, pinnedRun, runs, tagOrReason, type Failure } from "./Frontmatter.checks.test-support.ts";
+
+import {
+  at,
+  missing,
+  pinnedRun,
+  runs,
+  tagOrReason,
+  type Failure,
+} from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
 // The error as a BadFrontmatter, or a failed law that names what it was.
 const failed = (error: Failure, label: string): Frontmatter.BadFrontmatter =>
-  Predicate.isTagged(error, "BadFrontmatter") ? error : expect.unreachable(`${label}: ${error._tag}`);
+  Predicate.isTagged(error, "BadFrontmatter")
+    ? error
+    : expect.unreachable(`${label}: ${error._tag}`);
 
 // F5 and F6 put only a window of a variant's data lines into each case, so a sampled run reaches the long fixed pieces only when a window
 // happens to land on them. Their pinned runs set `picks` to zeros: F5's windows then start at entry 0, where (j) and (l) keep their fixed
@@ -23,7 +33,9 @@ const PINNED_PICKS = [0, 0, 0, 0, 0, 0];
 
 // Whether the lines hold a text of 5,000 characters and the key of 2,000: no drawn piece is that long.
 const longReached = (lines: ReadonlyArray<string>) => ({
-  text: lines.some((line) => line.includes("x".repeat(5000)) || line.includes(`${"word ".repeat(999)}word`)),
+  text: lines.some(
+    (line) => line.includes("x".repeat(5000)) || line.includes(`${"word ".repeat(999)}word`),
+  ),
   key: lines.some((line) => line.includes("k".repeat(2000))),
 });
 
@@ -62,7 +74,11 @@ const notYaml = (run: Support.Run, wide: boolean) =>
           return expect.unreachable(`${label}: no line`);
         }
 
-        strictEqual(line >= 2 && line <= lines.length + 2, true, `${label}: line ${line} is outside the block`);
+        strictEqual(
+          line >= 2 && line <= lines.length + 2,
+          true,
+          `${label}: line ${line} is outside the block`,
+        );
 
         if (broken.at !== undefined) {
           strictEqual(line, good.length + 2 + broken.at, label);
@@ -98,7 +114,11 @@ it.effect("pinned: F5 not YAML over the long fixed pieces of every group", () =>
     const run = yield* pinnedRun;
     const good = yield* notYaml({ ...run, picks: PINNED_PICKS }, true);
 
-    deepStrictEqual(longReached(good), { text: true, key: true }, "the long fixed pieces among the good lines");
+    deepStrictEqual(
+      longReached(good),
+      { text: true, key: true },
+      "the long fixed pieces among the good lines",
+    );
   }),
 );
 
@@ -115,7 +135,9 @@ const notData = (run: Support.Run, wide: boolean) =>
     for (const unread of Support.UNREAD) {
       for (const depth of unread.top ? [0] : depths) {
         const variant = at(variants, n);
-        const beside = unread.top ? [] : Support.dataLines(Support.jsonData(run.json, variant.pools), n, 1 + (n % 3));
+        const beside = unread.top
+          ? []
+          : Support.dataLines(Support.jsonData(run.json, variant.pools), n, 1 + (n % 3));
         const label = `${unread.name} at depth ${depth} in group ${variant.group}`;
         const text = `---\n${Support.nested(depth, unread.lines, beside).join("\n")}\n---\n${variant.body}`;
 
@@ -160,7 +182,11 @@ it.effect("pinned: F6 YAML that is not data over the long fixed pieces of every 
     const run = yield* pinnedRun;
     const beside = yield* notData({ ...run, picks: PINNED_PICKS }, true);
 
-    deepStrictEqual(longReached(beside), { text: true, key: true }, "the long fixed pieces among the data lines");
+    deepStrictEqual(
+      longReached(beside),
+      { text: true, key: true },
+      "the long fixed pieces among the data lines",
+    );
   }),
 );
 
@@ -180,7 +206,10 @@ it.effect.prop(
 
       const files = Support.refusedFiles(number, word.length === 0 ? "w" : word);
       const body = "# Body\n";
-      const valid = yield* Frontmatter.read(`---\n${files.valid.join("\n")}\n---\n${body}`, Support.S2);
+      const valid = yield* Frontmatter.read(
+        `---\n${files.valid.join("\n")}\n---\n${body}`,
+        Support.S2,
+      );
 
       strictEqual(valid.data.number, number, "the file with no break reads");
 
@@ -192,7 +221,11 @@ it.effect.prop(
         const bad = failed(error, refused.name);
 
         strictEqual(bad.reason, "schema", refused.name);
-        strictEqual(Schema.isSchemaError(bad.cause), true, `${refused.name}: the cause is a SchemaError`);
+        strictEqual(
+          Schema.isSchemaError(bad.cause),
+          true,
+          `${refused.name}: the cause is a SchemaError`,
+        );
         strictEqual(
           String(bad.cause).includes(JSON.stringify(refused.field)),
           true,
@@ -210,7 +243,9 @@ it.prop(
   ({ run }) => {
     const pools = at(Support.dataVariants(run.seeds), run.picks[0] ?? 0).pools;
 
-    const refusals: ReadonlyArray<readonly [string, string, Result.Result<string, Frontmatter.BadFrontmatter>]> = [
+    const refusals: ReadonlyArray<
+      readonly [string, string, Result.Result<string, Frontmatter.BadFrontmatter>]
+    > = [
       [
         "an integer field at a fraction",
         "schema",
@@ -222,7 +257,10 @@ it.prop(
       [
         "a plain Date",
         "value",
-        Frontmatter.write({ data: { when: new Date(run.count.when) }, body: "" }, Schema.Struct({ when: Schema.Date })),
+        Frontmatter.write(
+          { data: { when: new Date(run.count.when) }, body: "" },
+          Schema.Struct({ when: Schema.Date }),
+        ),
       ],
       ...[Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY].map(
         (n): readonly [string, string, Result.Result<string, Frontmatter.BadFrontmatter>] => [
@@ -276,7 +314,9 @@ it.effect(
       ({ warning, printers }) =>
         Effect.gen(function* () {
           for (const lines of [["? [a]", ": 1"], ["x: !x 1"]]) {
-            const error = yield* Effect.flip(Frontmatter.read(`---\n${lines.join("\n")}\n---\n`, Support.S1));
+            const error = yield* Effect.flip(
+              Frontmatter.read(`---\n${lines.join("\n")}\n---\n`, Support.S1),
+            );
 
             strictEqual(tagOrReason(error), "value", lines.join(" "));
           }

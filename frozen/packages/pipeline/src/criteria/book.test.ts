@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { CriterionId, criterionId, type TaskId, taskId, verdictId } from "../ids.ts";
 import {
   apply,
@@ -43,7 +44,11 @@ describe("a criterion's id", () => {
     // @ts-expect-error a place, or any plain text, is not an id: only the book gives one
     const place: CriterionId = "c1";
     expect(place).toBe("c1");
-    expect(currentOf(book(added("a"), added("b"), added("c"))).map((x) => x.id)).toEqual(["c1", "c2", "c3"]);
+    expect(currentOf(book(added("a"), added("b"), added("c"))).map((x) => x.id)).toEqual([
+      "c1",
+      "c2",
+      "c3",
+    ]);
 
     for (const bad of ["", "c0", "c01", "t1.c2", "3", "C3", "c-1"]) {
       expect(Schema.decodeUnknownOption(CriterionId)(bad)._tag).toBe("None");
@@ -51,7 +56,12 @@ describe("a criterion's id", () => {
   });
 
   it("is the same on every replay of the same events", () => {
-    const events = [added("a"), added("b", taskId("t2")), { type: "removed", id: c("c1") } as const, added("d")];
+    const events = [
+      added("a"),
+      added("b", taskId("t2")),
+      { type: "removed", id: c("c1") } as const,
+      added("d"),
+    ];
     expect(book(...events)).toEqual(book(...events));
     expect(currentOf(book(...events)).map((x) => x.id)).toEqual(["c2", "c3"]);
   });
@@ -61,7 +71,9 @@ describe("a criterion's id", () => {
     expect(currentOf(b).map((x) => `${x.id} ${x.text}`)).toEqual(["c1 a", "c3 again"]);
     expect(b.retired.map((e) => e.id)).toEqual(["c2"]);
     // A reword of a retired id does not bring it back.
-    expect(currentOf(apply(b, { type: "reworded", id: c("c2"), text: "x", by: "owner" }))).toEqual(currentOf(b));
+    expect(currentOf(apply(b, { type: "reworded", id: c("c2"), text: "x", by: "owner" }))).toEqual(
+      currentOf(b),
+    );
   });
 
   it("does not move when a criterion is added before it in the plan's reading order", () => {
@@ -69,7 +81,13 @@ describe("a criterion's id", () => {
     const ten = Array.from({ length: 10 }, (_, i) => added(`claim ${i + 1}`));
     const met = ten.map((_, i) => pass(`c${i + 1}`, 1));
     const before = book(...ten, ...met);
-    const after = book(...ten, ...met, added("new one"), added("another", taskId("t2")), added("third"));
+    const after = book(
+      ...ten,
+      ...met,
+      added("new one"),
+      added("another", taskId("t2")),
+      added("third"),
+    );
     const was = states(before);
     const now = states(after);
     expect(Object.keys(was)).toHaveLength(10);
@@ -155,7 +173,14 @@ describe("standing at a head", () => {
 
 describe("a verdict's id", () => {
   it("is v1, v2, ... in the order the book files them, and a row it ignores takes none", () => {
-    const b = book(added("a"), added("b"), pass("c1", 1), pass("c9", 1), fail("c2", 1), pass("c2", 1, "B"));
+    const b = book(
+      added("a"),
+      added("b"),
+      pass("c1", 1),
+      pass("c9", 1),
+      fail("c2", 1),
+      pass("c2", 1, "B"),
+    );
     expect(b.verdicts.map((v) => `${v.id} ${v.criterion}`)).toEqual(["v1 c1", "v2 c2", "v3 c2"]);
   });
 

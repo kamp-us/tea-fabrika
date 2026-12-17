@@ -10,8 +10,8 @@ import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "../settings/Declarations.ts";
 import * as Test from "./Menu.test-support.ts";
 import * as Menu from "./Menu.ts";
@@ -28,7 +28,10 @@ const signed = (cmds: ReadonlyArray<Test.Command>) =>
   );
 
 const waiting = (s: Test.Model) =>
-  Arr.filter(Menu.view(s), (i): i is Extract<typeof Menu.Item.Type, { _tag: "waiting" }> => i._tag === "waiting");
+  Arr.filter(
+    Menu.view(s),
+    (i): i is Extract<typeof Menu.Item.Type, { _tag: "waiting" }> => i._tag === "waiting",
+  );
 
 const safe = (s: string) => Str.replace(/[\p{Cc}\p{Cf}]/gu, "")(s);
 
@@ -53,7 +56,8 @@ const hasLabel = (words: string, raw: string) => {
   );
 };
 
-const hasCode = (words: string, code: string) => Function.pipe(words, Str.replace(/\s/g, ""), Str.includes(code));
+const hasCode = (words: string, code: string) =>
+  Function.pipe(words, Str.replace(/\s/g, ""), Str.includes(code));
 
 // After build: sign on approve, approve on Enter, or accept a checked reply with the wrong cmd.
 it("L1: signatures follow the matching check; no check failure or Enter writes", () => {
@@ -90,7 +94,10 @@ it("L1: signatures follow the matching check; no check failure or Enter writes",
         }
 
         // Live-pass grants are checked separately by L6. A rows message can never revoke.
-        const writes = Arr.filter(signed(cmds), (c) => msg._tag !== "rows" || c._tag === "sign_revoke");
+        const writes = Arr.filter(
+          signed(cmds),
+          (c) => msg._tag !== "rows" || c._tag === "sign_revoke",
+        );
 
         if (
           writes.length > 0 &&
@@ -134,7 +141,9 @@ it("L2: the signature keeps the clicked row, capabilities and act across later r
         const shown =
           msg._tag === "approve"
             ? Option.getOrUndefined(Arr.findFirst(prev.rows, (r) => r.key === msg.key))
-            : Option.getOrUndefined(Arr.findFirst(prev.clients, (c) => c.key === msg.key && !c.own));
+            : Option.getOrUndefined(
+                Arr.findFirst(prev.clients, (c) => c.key === msg.key && !c.own),
+              );
 
         return (
           shown === undefined ||
@@ -240,7 +249,8 @@ it("L3: Deny writes once without a finger in both states, and tabs share one wai
             method: "compare",
             check: "none",
           }) &&
-          (prev._tag !== "checking" || (next._tag === "checking" && Test.same(next.act, prev.act)))) ||
+          (prev._tag !== "checking" ||
+            (next._tag === "checking" && Test.same(next.act, prev.act)))) ||
         "Deny asked for a check or lost the pending act"
       );
     },
@@ -284,7 +294,9 @@ it("L5: one pending check blocks a second click and marks other rows busy in wor
     Test.walks,
     ({ prev, msg, next, cmds }) => {
       if (prev._tag === "checking" && (msg._tag === "approve" || msg._tag === "remove")) {
-        return (cmds.length === 0 && Test.same(prev, next)) || "a second click replaced the pending act";
+        return (
+          (cmds.length === 0 && Test.same(prev, next)) || "a second click replaced the pending act"
+        );
       }
 
       if (next._tag === "checking") {
@@ -355,7 +367,10 @@ it("L6: only a matching opened reply creates a pass, live passes sign once, expi
             return "a missing, spent or expired pass signed, or a live pass asked for a finger";
           }
 
-          for (const row of Arr.filter(msg.rows, (r) => !Arr.some(expected, (e) => e.key === r.key))) {
+          for (const row of Arr.filter(
+            msg.rows,
+            (r) => !Arr.some(expected, (e) => e.key === r.key),
+          )) {
             if (!Arr.some(waiting(next), (i) => i.key === row.key)) {
               return "a normal row disappeared after a spent, expired or unknown digest";
             }
@@ -368,7 +383,12 @@ it("L6: only a matching opened reply creates a pass, live passes sign once, expi
           }
         }
 
-        if (!Test.same(Arr.map([...next.passes], (p) => [p.digest, p.until]).sort(), [...passes].sort())) {
+        if (
+          !Test.same(
+            Arr.map([...next.passes], (p) => [p.digest, p.until]).sort(),
+            [...passes].sort(),
+          )
+        ) {
           return "the model holds a pass without a matching pending open";
         }
       }
@@ -442,8 +462,9 @@ it.effect.prop(
           ];
 
           return (
-            Arr.every(outputs, (output) => Arr.every(forms, (form) => !Str.includes(form)(output))) ||
-            "a link secret escaped its driver"
+            Arr.every(outputs, (output) =>
+              Arr.every(forms, (form) => !Str.includes(form)(output)),
+            ) || "a link secret escaped its driver"
           );
         },
         { seed: Test.seed + draw, numRuns: 1 },
@@ -459,7 +480,11 @@ it("L8: equal models give ordered unique items, empty is explicit, and state is 
     Test.ctx,
     Test.walks,
     (steps, final) => {
-      for (const state of [Test.machine.init(null, Test.ctx)[0], ...Arr.map(steps, (s) => s.next), final]) {
+      for (const state of [
+        Test.machine.init(null, Test.ctx)[0],
+        ...Arr.map(steps, (s) => s.next),
+        final,
+      ]) {
         const items = Menu.view(state);
         const clone = Schema.decodeSync(Test.modelJson)(Test.encoded(state));
 
@@ -470,7 +495,11 @@ it("L8: equal models give ordered unique items, empty is explicit, and state is 
         const rank = { status: 0, empty: 1, waiting: 1, client: 2, action: 3 };
 
         const keys = Arr.map(items, (i) =>
-          i._tag === "action" ? `action:${i.id}` : i._tag === "waiting" || i._tag === "client" ? i.key : i._tag,
+          i._tag === "action"
+            ? `action:${i.id}`
+            : i._tag === "waiting" || i._tag === "client"
+              ? i.key
+              : i._tag,
         );
 
         if (
@@ -535,7 +564,11 @@ it("L9: prompts and items keep the code and the safe label within the pinned 256
     label: fc.oneof(
       fc.constant(""),
       fc
-        .tuple(Test.label, fc.constantFrom("\u0000\n\t\u001b", "\u202e\u2066\u2069", "\u007f\u0085"), Test.label)
+        .tuple(
+          Test.label,
+          fc.constantFrom("\u0000\n\t\u001b", "\u202e\u2066\u2069", "\u007f\u0085"),
+          Test.label,
+        )
         .map(([a, controls, b]) => `${a}${controls}${b}`),
       fc.stringMatching(/^[A-Za-z]{512,1024}$/),
       fc
@@ -573,8 +606,12 @@ it("L9: prompts and items keep the code and the safe label within the pinned 256
         }
 
         const shown = Match.value(item).pipe(
-          Match.tag("waiting", (item) => Option.getOrUndefined(Arr.findFirst(next.rows, (r) => r.key === item.key))),
-          Match.tag("client", (item) => Option.getOrUndefined(Arr.findFirst(next.clients, (c) => c.key === item.key))),
+          Match.tag("waiting", (item) =>
+            Option.getOrUndefined(Arr.findFirst(next.rows, (r) => r.key === item.key)),
+          ),
+          Match.tag("client", (item) =>
+            Option.getOrUndefined(Arr.findFirst(next.clients, (c) => c.key === item.key)),
+          ),
           Match.orElse(() => undefined),
         );
 
@@ -597,7 +634,8 @@ it("L9: prompts and items keep the code and the safe label within the pinned 256
             return "raw control characters reached the check prompt";
           }
 
-          const act = next._tag === "checking" ? next.act : prev._tag === "checking" ? prev.act : undefined;
+          const act =
+            next._tag === "checking" ? next.act : prev._tag === "checking" ? prev.act : undefined;
 
           if (
             act === undefined ||
@@ -652,8 +690,12 @@ describe("browser link start switch", () => {
     ({ enabled }) => {
       const machine = Menu.machine({ linkTtl: Test.ttl, browserLink: enabled });
       const initial = machine.init(null, Test.ctx)[0];
-      expect(Arr.some(Menu.view(initial), (i) => i._tag === "action" && i.id === "open_browser")).toBe(enabled);
-      const msgs: ReadonlyArray<Test.Msg> = [Test.Messages.cases.open_browser.make({ cmd: Test.cmdId(3) })];
+      expect(
+        Arr.some(Menu.view(initial), (i) => i._tag === "action" && i.id === "open_browser"),
+      ).toBe(enabled);
+      const msgs: ReadonlyArray<Test.Msg> = [
+        Test.Messages.cases.open_browser.make({ cmd: Test.cmdId(3) }),
+      ];
       const trace = foldEvents(machine, Test.ctx, null, msgs);
       expect(
         Arr.filter(
@@ -674,7 +716,9 @@ it.effect.prop(
   },
   ({ lifetime }) =>
     Effect.gen(function* () {
-      const settings = yield* Declarations.all.parse(ConfigProvider.fromUnknown({ desktop: { "link-ttl": lifetime } }));
+      const settings = yield* Declarations.all.parse(
+        ConfigProvider.fromUnknown({ desktop: { "link-ttl": lifetime } }),
+      );
       const machine = Menu.machine({ linkTtl: settings.desktopLinkTtl, browserLink: true });
 
       // fast-check: edge cases -- the guided walk draws exactly one tick before, at and after this generated lifetime.
@@ -697,7 +741,8 @@ it.effect.prop(
           answers: {
             open: {
               draw: fc.constant("loaded-digest"),
-              make: (pending, digest): Test.Msg => Test.Messages.cases.opened.make({ cmd: pending.cmd, digest, at: 0 }),
+              make: (pending, digest): Test.Msg =>
+                Test.Messages.cases.opened.make({ cmd: pending.cmd, digest, at: 0 }),
             },
           },
         },
@@ -715,7 +760,9 @@ it.effect.prop(
             if (msg._tag === "opened") {
               live = true;
 
-              if (!Arr.some(next.passes, (p) => p.digest === "loaded-digest" && p.until === lifetime)) {
+              if (
+                !Arr.some(next.passes, (p) => p.digest === "loaded-digest" && p.until === lifetime)
+              ) {
                 return "the machine replaced the loaded lifetime";
               }
             }

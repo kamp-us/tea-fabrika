@@ -2,9 +2,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
+
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { wrapCommandWithSandboxMacOS } from "@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { harnessOf } from "./harness.ts";
 
 // T237 review 2, finding 1. Today's version. An injected Bash command must not plant code
@@ -73,26 +75,36 @@ describe("T237-R2-1: injected writes cannot change future commands", () => {
     expect(files?.allowWrite).toContain(folder);
     const denies = files?.denyWrite ?? [];
     expect(denies.some((rule) => covers(folder, rule, "src/change.ts"))).toBe(false);
-    expect(REFUSED.filter((path) => !denies.some((rule) => covers(folder, rule, path)))).toEqual([]);
+    expect(REFUSED.filter((path) => !denies.some((rule) => covers(folder, rule, path)))).toEqual(
+      [],
+    );
   });
 
   it("also denies every protected path to Edit/Write, which do not run inside the Bash sandbox", () => {
     const { folder, options } = fixture();
     const settings = options.settings;
-    const denies = (typeof settings === "object" ? (settings.permissions?.deny ?? []) : []).flatMap((rule) => {
-      const match = /^Edit\((.*)\)$/.exec(rule);
-      return match?.[1] === undefined ? [] : [match[1]];
-    });
+    const denies = (typeof settings === "object" ? (settings.permissions?.deny ?? []) : []).flatMap(
+      (rule) => {
+        const match = /^Edit\((.*)\)$/.exec(rule);
+        return match?.[1] === undefined ? [] : [match[1]];
+      },
+    );
     expect(denies.some((rule) => covers(folder, rule, "src/change.ts"))).toBe(false);
-    expect(REFUSED.filter((path) => !denies.some((rule) => covers(folder, rule, path)))).toEqual([]);
+    expect(REFUSED.filter((path) => !denies.some((rule) => covers(folder, rule, path)))).toEqual(
+      [],
+    );
   });
 });
 
 // Like harness.env.laws.test.ts: no model, the real OS sandbox, and a visible skip in an agent
 // box that cannot start Seatbelt. The lead runs these laws outside that box.
-const seatbelt = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], {
-  encoding: "utf8",
-});
+const seatbelt = spawnSync(
+  "/usr/bin/sandbox-exec",
+  ["-p", "(version 1)(allow default)", "/usr/bin/true"],
+  {
+    encoding: "utf8",
+  },
+);
 
 const nested = seatbelt.stderr?.includes("sandbox_apply: Operation not permitted") ?? false;
 const noSeatbelt = process.platform !== "darwin" || seatbelt.error !== undefined || nested;

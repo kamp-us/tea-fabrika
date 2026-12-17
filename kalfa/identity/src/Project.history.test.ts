@@ -1,6 +1,7 @@
 // A3 to A5: histories agree with the model and a project stays a pure, frozen value.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import { holdings, throws } from "./Frozen.test-support.ts";
 import {
   agentsFor,
@@ -61,15 +62,25 @@ it.effect.prop(
         if (step.verdict._ === "ok") {
           expect(answer(result), `${label}: taken`).toBe("ok");
           project = succeeded(result);
-          expect(keysHeld(project), `${label}: the keys after it`).toEqual(keysFor(ctx, step.verdict.model));
-          expect(agentsHeld(project), `${label}: the agents after it`).toEqual(agentsFor(ctx, step.verdict.model));
+          expect(keysHeld(project), `${label}: the keys after it`).toEqual(
+            keysFor(ctx, step.verdict.model),
+          );
+          expect(agentsHeld(project), `${label}: the agents after it`).toEqual(
+            agentsFor(ctx, step.verdict.model),
+          );
         } else {
-          expect(answer(result), `${label}: refused with the model's reason`).toBe(step.verdict.reason);
+          expect(answer(result), `${label}: refused with the model's reason`).toBe(
+            step.verdict.reason,
+          );
         }
       }
 
-      expect(keysHeld(project), "the keys after the history").toEqual(keysFor(ctx, modelAfter(steps)));
-      expect(agentsHeld(project), "the agents after the history").toEqual(agentsFor(ctx, modelAfter(steps)));
+      expect(keysHeld(project), "the keys after the history").toEqual(
+        keysFor(ctx, modelAfter(steps)),
+      );
+      expect(agentsHeld(project), "the agents after the history").toEqual(
+        agentsFor(ctx, modelAfter(steps)),
+      );
     }),
   { arbitrary: { runs: A3_RUNS, seed: SEED } },
 );
@@ -134,7 +145,9 @@ it.effect.prop(
 
       // The sole key of kind human, and the last one a history left: neither revokes itself.
       const selfRevokes = (from: Project, model: Model, label: string) => {
-        for (const row of model.rows.filter((each) => each.kind === "human" && each.out === undefined)) {
+        for (const row of model.rows.filter(
+          (each) => each.kind === "human" && each.out === undefined,
+        )) {
           const result = from.apply(kept(signedMove(ctx, revoke(row.n, row.n))));
 
           expect(
@@ -157,7 +170,9 @@ it.effect.prop(
         expect([...project.humans], `step ${index}: and its humans`).toEqual(humans);
 
         if (Result.isSuccess(first) && Result.isSuccess(second)) {
-          expect(keysHeld(second.success), `step ${index}: and the same keys twice`).toEqual(keysHeld(first.success));
+          expect(keysHeld(second.success), `step ${index}: and the same keys twice`).toEqual(
+            keysHeld(first.success),
+          );
           expect(holds(first.success), `step ${index}: the invariants hold`).toEqual([]);
           project = first.success;
         }
@@ -284,7 +299,14 @@ it.effect.prop(
 
       // No project but those `created` and `apply` make: the constructor takes the module's own token, which no caller holds.
       expect(
-        throws(() => Reflect.construct(Project, [Symbol("@kalfa/identity/Project"), project.id, [], [stranger]])),
+        throws(() =>
+          Reflect.construct(Project, [
+            Symbol("@kalfa/identity/Project"),
+            project.id,
+            [],
+            [stranger],
+          ]),
+        ),
         "a construct with another token",
       ).toBe(true);
       expect(

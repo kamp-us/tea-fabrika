@@ -2,6 +2,7 @@ import type { Row, Writer } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   AREAS,
   type AreaEntry,
@@ -46,7 +47,8 @@ const renamed = (area: number, name: string): Fact => ({ _tag: "area_renamed", a
 const merged = (area: number, into: number): Fact => ({ _tag: "area_merged", area, into });
 
 /** A map's pairs, smallest key first, so two maps compare by what they hold. */
-const pairs = <V>(map: ReadonlyMap<number, V>): readonly (readonly [number, V])[] => [...map].sort(([a], [b]) => a - b);
+const pairs = <V>(map: ReadonlyMap<number, V>): readonly (readonly [number, V])[] =>
+  [...map].sort(([a], [b]) => a - b);
 
 describe("an area's facts", () => {
   it("are kept under the stream `tracker/areas`", () => {
@@ -61,8 +63,18 @@ describe("an area's facts", () => {
 
   it("name an area with 1 to 32 characters and no space at either end", () => {
     const ok = Schema.is(AreaName);
-    expect(["pipeline", "lane work", "a", "x".repeat(32)].map(ok)).toEqual([true, true, true, true]);
-    expect(["", " pipeline", "pipeline ", "x".repeat(33)].map(ok)).toEqual([false, false, false, false]);
+    expect(["pipeline", "lane work", "a", "x".repeat(32)].map(ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(["", " pipeline", "pipeline ", "x".repeat(33)].map(ok)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("read with `_tag`, and a ticket's fact is not one", () => {
@@ -159,12 +171,17 @@ const mostlyFits: fc.Arbitrary<readonly Fact[]> = fc.integer({ min: 1, max: 6 })
   fc
     .array(
       fc.oneof(
-        fc.tuple(fc.integer({ min: 1, max: k }), fc.integer({ min: 1, max: k })).map(([a, b]) => merged(a, b)),
+        fc
+          .tuple(fc.integer({ min: 1, max: k }), fc.integer({ min: 1, max: k }))
+          .map(([a, b]) => merged(a, b)),
         fc.tuple(fc.integer({ min: 1, max: k }), name).map(([a, n]) => renamed(a, n)),
       ),
       { maxLength: 10 },
     )
-    .map((later) => [...Array.from({ length: k }, (_, i) => made(i + 1, `area ${i + 1}`)), ...later]),
+    .map((later) => [
+      ...Array.from({ length: k }, (_, i) => made(i + 1, `area ${i + 1}`)),
+      ...later,
+    ]),
 );
 
 const anyHistory = fc.oneof(fc.array(anyFact, { maxLength: 14 }), mostlyFits);
@@ -207,11 +224,17 @@ describe("areasOf (a1)", () => {
     ["a name taken, in another case", [made(1, "pipeline"), made(2, "Pipeline")]],
     ["a rename onto a name taken", [made(1, "pipeline"), made(2, "app"), renamed(2, "PIPELINE")]],
     ["a rename of an area never made", [made(1, "pipeline"), renamed(2, "app")]],
-    ["a rename of a merged area", [made(1, "pipeline"), made(2, "lane"), merged(2, 1), renamed(2, "x")]],
+    [
+      "a rename of a merged area",
+      [made(1, "pipeline"), made(2, "lane"), merged(2, 1), renamed(2, "x")],
+    ],
     ["a merge of an area never made", [made(1, "pipeline"), merged(2, 1)]],
     ["a merge into an area never made", [made(1, "pipeline"), merged(1, 2)]],
     ["a merge into itself", [made(1, "pipeline"), merged(1, 1)]],
-    ["a merge of a merged area", [made(1, "pipeline"), made(2, "lane"), merged(2, 1), merged(2, 1)]],
+    [
+      "a merge of a merged area",
+      [made(1, "pipeline"), made(2, "lane"), merged(2, 1), merged(2, 1)],
+    ],
   ] as const)("refuses %s, into problems, and keeps the rest", (_, facts) => {
     const { problems } = areasOf(entriesOf(facts));
     expect(problems).toHaveLength(1);
@@ -281,7 +304,13 @@ describe("liveOf (a2)", () => {
 
   it("follows a chain of merges to its end", () => {
     const { areas } = areasOf(
-      entriesOf([made(1, "pipeline"), made(2, "lane"), made(3, "lane work"), merged(3, 2), merged(2, 1)]),
+      entriesOf([
+        made(1, "pipeline"),
+        made(2, "lane"),
+        made(3, "lane work"),
+        merged(3, 2),
+        merged(2, 1),
+      ]),
     );
     expect([3, 2].map((n) => walk(areas, n))).toEqual([1, 1]);
     expect([liveOf(areas, 3), liveOf(areas, 2), liveOf(areas, 1)]).toEqual([1, 1, 1]);
@@ -289,7 +318,13 @@ describe("liveOf (a2)", () => {
 
   it("refuses the merge that would close a loop: 1 into 3, once 3 went into 1", () => {
     const { areas, problems } = areasOf(
-      entriesOf([made(1, "pipeline"), made(2, "lane"), made(3, "lane work"), merged(3, 1), merged(1, 3)]),
+      entriesOf([
+        made(1, "pipeline"),
+        made(2, "lane"),
+        made(3, "lane work"),
+        merged(3, 1),
+        merged(1, 3),
+      ]),
     );
     expect(problems).toHaveLength(1);
     expect(walk(areas, 3)).toBe(1);
@@ -352,7 +387,9 @@ const wordsWanted = (tickets: readonly Ticket[], areas: Areas) => {
   }
 
   const names = new Set([...areas.live.values()].map((n) => n.toLowerCase()));
-  return [...counts].filter(([word, n]) => n >= 3 && !names.has(word)).sort(([a], [b]) => a.localeCompare(b));
+  return [...counts]
+    .filter(([word, n]) => n >= 3 && !names.has(word))
+    .sort(([a], [b]) => a.localeCompare(b));
 };
 
 const wordsGot = (tickets: readonly Ticket[], areas: Areas) =>
@@ -413,8 +450,12 @@ describe("suggestionsOf (a5)", () => {
   });
 
   it("gives one suggestion per name: a folder whose name a word or an earlier folder has is left out", () => {
-    const tickets = ticketsOf(["a", "b", "c"].map((x): [string, Ticket["state"]] => [`Tracker: ${x}`, "open"]));
-    expect(suggestionsOf(tickets, ["programs/tracker", "apps/fabrika", "packages/Fabrika"], NO_AREAS)).toEqual([
+    const tickets = ticketsOf(
+      ["a", "b", "c"].map((x): [string, Ticket["state"]] => [`Tracker: ${x}`, "open"]),
+    );
+    expect(
+      suggestionsOf(tickets, ["programs/tracker", "apps/fabrika", "packages/Fabrika"], NO_AREAS),
+    ).toEqual([
       { _tag: "titles", word: "tracker", tickets: 3 },
       { _tag: "folder", path: "apps/fabrika" },
     ]);
@@ -441,7 +482,11 @@ describe("suggestionsOf (a5)", () => {
     const tickets = fc
       .array(words, { maxLength: 6 })
       .map((ws) =>
-        ticketsOf(ws.flatMap((w) => ["a", "b", "c"].map((x): [string, Ticket["state"]] => [`${w}: ${x}`, "open"]))),
+        ticketsOf(
+          ws.flatMap((w) =>
+            ["a", "b", "c"].map((x): [string, Ticket["state"]] => [`${w}: ${x}`, "open"]),
+          ),
+        ),
       );
     const folders = fc.array(
       fc.tuple(fc.constantFrom("apps", "programs"), part).map(([under, p]) => `${under}/${p}`),
@@ -460,9 +505,15 @@ describe("suggestionsOf (a5)", () => {
   it("leaves out a folder or a word over 32 characters, or with a space at an end, and keeps the rest", () => {
     const long = "x".repeat(33);
     const word = "w".repeat(33);
-    const tickets = ticketsOf(["a", "b", "c"].map((x): [string, Ticket["state"]] => [`${word}: ${x}`, "open"]));
+    const tickets = ticketsOf(
+      ["a", "b", "c"].map((x): [string, Ticket["state"]] => [`${word}: ${x}`, "open"]),
+    );
     expect(
-      suggestionsOf(tickets, [`apps/${long}`, `apps/${"y".repeat(32)}`, "apps/desk ", "apps/tracker"], NO_AREAS),
+      suggestionsOf(
+        tickets,
+        [`apps/${long}`, `apps/${"y".repeat(32)}`, "apps/desk ", "apps/tracker"],
+        NO_AREAS,
+      ),
     ).toEqual([
       { _tag: "folder", path: `apps/${"y".repeat(32)}` },
       { _tag: "folder", path: "apps/tracker" },
@@ -484,15 +535,25 @@ describe("an area fact from an agent", () => {
   it.each([
     ["area_made", [made(1, "lane")], made(2, "desk")],
     ["area_renamed", [made(1, "lane")], { _tag: "area_renamed", area: 1, name: "desk" } as Fact],
-    ["area_merged", [made(1, "lane"), made(2, "desk")], { _tag: "area_merged", area: 2, into: 1 } as Fact],
-  ])("is kept out of the fold: an agent's %s changes nothing, one problem says so", (tag, before, fact) => {
-    const people = entriesOf(before);
-    const { areas, problems } = areasOf([...people, { pos: people.length + 1, by: agent, at: 0, fact }]);
-    expect(areas).toEqual(areasOf(people).areas);
-    expect(problems).toEqual([
-      `row ${people.length + 1} on the areas: ${tag} written by an agent, but only a person writes it`,
-    ]);
-  });
+    [
+      "area_merged",
+      [made(1, "lane"), made(2, "desk")],
+      { _tag: "area_merged", area: 2, into: 1 } as Fact,
+    ],
+  ])(
+    "is kept out of the fold: an agent's %s changes nothing, one problem says so",
+    (tag, before, fact) => {
+      const people = entriesOf(before);
+      const { areas, problems } = areasOf([
+        ...people,
+        { pos: people.length + 1, by: agent, at: 0, fact },
+      ]);
+      expect(areas).toEqual(areasOf(people).areas);
+      expect(problems).toEqual([
+        `row ${people.length + 1} on the areas: ${tag} written by an agent, but only a person writes it`,
+      ]);
+    },
+  );
 });
 
 describe("why a fact does not fit (areaRefused)", () => {
@@ -570,7 +631,11 @@ describe("an area row read back (readAreaRow)", () => {
       readAreaRow(row("lane")),
       readAreaRow({ ...row(made(1, "lane")), stream: "tracker/ticket/1/inbox" }),
     ];
-    expect(reads.map((r) => (r as { readonly _tag?: unknown })._tag)).toEqual(["entry", "broken", "other"]);
+    expect(reads.map((r) => (r as { readonly _tag?: unknown })._tag)).toEqual([
+      "entry",
+      "broken",
+      "other",
+    ]);
 
     for (const r of reads) {
       expect(r).not.toHaveProperty("kind");

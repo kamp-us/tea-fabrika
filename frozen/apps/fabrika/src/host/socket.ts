@@ -60,7 +60,9 @@ export const pathsOf = (home: string) =>
     };
 
     if (!fits(paths.sock)) {
-      return yield* Effect.die(`the host's socket path is longer than ${MAX_SOCKET_PATH} bytes: use a shorter home`);
+      return yield* Effect.die(
+        `the host's socket path is longer than ${MAX_SOCKET_PATH} bytes: use a shorter home`,
+      );
     }
 
     return paths;
@@ -69,7 +71,8 @@ export const pathsOf = (home: string) =>
 /** What answers on a socket path: a host, nothing at all, or a file left by a host that is gone. */
 export type Reached = "live" | "absent" | "stale";
 
-const codeOf = (cause: unknown): unknown => (Predicate.hasProperty(cause, "code") ? cause.code : undefined);
+const codeOf = (cause: unknown): unknown =>
+  Predicate.hasProperty(cause, "code") ? cause.code : undefined;
 
 /** Does a host answer on `sock`? It opens a connection and closes it at once. */
 export const reach = (sock: string): Effect.Effect<Reached> =>

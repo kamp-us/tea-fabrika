@@ -9,11 +9,11 @@ example below has no runner, so it writes the entries by hand, as a test would.
 ## Keep one page per process
 
 ```ts
-import { Effect, Option, Result, Schema } from "effect";
 import { EntryId, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Program, State } from "@kalfa/program";
 import * as ProgramView from "@kalfa/program/view";
+import { Effect, Option, Result, Schema } from "effect";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -33,7 +33,10 @@ const boardView = ProgramView.define(board, {
     `seen ${data.seen}, waiting ${waiting.length}, ${Option.match(refusal, { onNone: () => "ok", onSome: (r) => r.words })}`,
 });
 
-type BoardPage = ProgramView.Page<ProgramView.Pressable<typeof board>, ProgramView.OutputOf<typeof board>>;
+type BoardPage = ProgramView.Page<
+  ProgramView.Pressable<typeof board>,
+  ProgramView.OutputOf<typeof board>
+>;
 ```
 
 A page is a value. Keep it in your page's own state, and replace it after each send and each entry heard.
@@ -48,7 +51,10 @@ const send = (page: BoardPage, input: ProgramView.Pressable<typeof board>) =>
     const pressed = yield* ProgramView.press(boardView, input);
     const ledger = yield* RemoteLedger;
 
-    yield* ledger.append("inbox/board", EntryId.make(pressed.id), { type: input._tag, body: pressed.body });
+    yield* ledger.append("inbox/board", EntryId.make(pressed.id), {
+      type: input._tag,
+      body: pressed.body,
+    });
 
     return { page: ProgramView.sent(page, pressed), id: pressed.id };
   });
@@ -81,7 +87,10 @@ const hear = (page: BoardPage, body: unknown): BoardPage =>
 ```ts
 const draw = (page: BoardPage) =>
   Option.getOrElse(
-    Option.map(ProgramView.props(boardView, page, () => {}), boardView.render),
+    Option.map(
+      ProgramView.props(boardView, page, () => {}),
+      boardView.render,
+    ),
     () => "nothing heard yet",
   );
 

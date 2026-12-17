@@ -1,6 +1,7 @@
 // The shared issue laws I1 to I8 on GitHub, with `since` read as "at or after" (k), with pull requests beside the issues and a run of
 // more than 100 in one second (j), and the ties of one second in a new order on each request (l). `Issues.test.ts` holds GI1 to GI6.
 import { expect, it } from "@effect/vitest";
+
 import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { issueSubject, RUNS } from "./Issues.test-support.ts";
 

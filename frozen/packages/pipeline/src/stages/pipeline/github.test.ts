@@ -3,10 +3,12 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { Effect, Layer, Option, Schema, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import { checksOf, codeHostOn, type Gh } from "../../code-host-github.ts";
 import { CodeHost } from "../../services.ts";
@@ -14,10 +16,25 @@ import { nameOf } from "../../tickets/ticket.ts";
 import { ghOn, markerOf } from "../operate/writes.ts";
 import { reviewsOf, type PrFacts } from "../ship/facts.ts";
 import { createdUrl, laneFactsOver, openArgs } from "./github.ts";
-import { checkoutFor, fakeEnv, type GhStory, LANE_REPO, makeFakeGh, makeLaneHome } from "./lane-fixture.ts";
+import {
+  checkoutFor,
+  fakeEnv,
+  type GhStory,
+  LANE_REPO,
+  makeFakeGh,
+  makeLaneHome,
+} from "./lane-fixture.ts";
 import { laneLayer } from "./layer.ts";
 import { leaveBehind } from "./leave.ts";
-import { examTicket, LanePulls, ownBranch, type Pull, pullFacts, pullUrl, PullWire } from "./pulls.ts";
+import {
+  examTicket,
+  LanePulls,
+  ownBranch,
+  type Pull,
+  pullFacts,
+  pullUrl,
+  PullWire,
+} from "./pulls.ts";
 import { LaneWork, rubricsFolder } from "./work.ts";
 
 // Today's version. The parts of the GitHub host that can be read with no GitHub, then the host itself
@@ -59,12 +76,22 @@ describe("what GitHub says, under the lane's own facts", () => {
   });
 
   it("the ticket is the one the lane kept, not one a pull request's text names", () => {
-    const read = laneFactsOver({ ...FACTS, ticket: { id: "o/r#99", link: "closes_it" } }, PULL, "o/r", true);
+    const read = laneFactsOver(
+      { ...FACTS, ticket: { id: "o/r#99", link: "closes_it" } },
+      PULL,
+      "o/r",
+      true,
+    );
     expect(read.ticket).toEqual({ id: "o/r#7", link: "closes_it" });
   });
 
   it("keeps what only GitHub knows", () => {
-    const read = laneFactsOver({ ...FACTS, checks: "red", mergeable: "conflicts" }, PULL, "o/r", true);
+    const read = laneFactsOver(
+      { ...FACTS, checks: "red", mergeable: "conflicts" },
+      PULL,
+      "o/r",
+      true,
+    );
     expect(read).toMatchObject({ checks: "red", mergeable: "conflicts", head: "h" });
   });
 
@@ -126,7 +153,12 @@ describe("the lane's verdicts count, on both hosts", () => {
   });
 
   it("a verdict that failed stays failed", () => {
-    const read = laneFactsOver(FACTS, { ...PULL, verdicts: [{ kind: "review-code", verdict: "fail" }] }, "o/r", true);
+    const read = laneFactsOver(
+      FACTS,
+      { ...PULL, verdicts: [{ kind: "review-code", verdict: "fail" }] },
+      "o/r",
+      true,
+    );
     expect(read.reviews).toEqual([{ kind: "review-code", verdict: "failed" }]);
   });
 
@@ -186,10 +218,16 @@ describe("the exam's pull request", () => {
 
   it("with its review's verdicts posted, reads them, as the lane's own pull request does", () => {
     const reviewed: Pull = { ...EXAM, verdicts: [{ kind: "review-code", verdict: "pass" }] };
-    expect(pullFacts(reviewed, "o/r", false).reviews).toEqual([{ kind: "review-code", verdict: "passed" }]);
-    expect(laneFactsOver(FACTS, reviewed, "o/r", false).reviews).toEqual([{ kind: "review-code", verdict: "passed" }]);
+    expect(pullFacts(reviewed, "o/r", false).reviews).toEqual([
+      { kind: "review-code", verdict: "passed" },
+    ]);
+    expect(laneFactsOver(FACTS, reviewed, "o/r", false).reviews).toEqual([
+      { kind: "review-code", verdict: "passed" },
+    ]);
     const failed: Pull = { ...EXAM, verdicts: [{ kind: "review-code", verdict: "fail" }] };
-    expect(pullFacts(failed, "o/r", false).reviews).toEqual([{ kind: "review-code", verdict: "failed" }]);
+    expect(pullFacts(failed, "o/r", false).reviews).toEqual([
+      { kind: "review-code", verdict: "failed" },
+    ]);
   });
 
   it("still needs the person's yes", () => {
@@ -330,10 +368,15 @@ describe("the GitHub host, over a stand-in gh", () => {
 
   const A_FILE = [{ path: "src/a.ts", text: "export const a = 1;\n" }];
 
-  const run = <A, E>(home: string, effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof laneLayer>> | Ledger>) =>
+  const run = <A, E>(
+    home: string,
+    effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof laneLayer>> | Ledger>,
+  ) =>
     Effect.runPromise(
       effect.pipe(
-        Effect.provide(laneLayer({ home, checkout: checkoutFor(home), briefs: "", person: "owner" })),
+        Effect.provide(
+          laneLayer({ home, checkout: checkoutFor(home), briefs: "", person: "owner" }),
+        ),
         Effect.provide(Layer.fresh(memoryLedger().layer)),
       ),
     );
@@ -342,10 +385,14 @@ describe("the GitHub host, over a stand-in gh", () => {
     it("is the gh the lane's own call reaches, and it writes each call down", async () => {
       const { fake } = scene({});
       const gh = await Effect.runPromise(ghOn.pipe(Effect.provide(nodeServices)));
-      const said = await Effect.runPromise(Effect.result(gh(["api", `repos/${LANE_REPO}/git/ref/heads/main`])));
+      const said = await Effect.runPromise(
+        Effect.result(gh(["api", `repos/${LANE_REPO}/git/ref/heads/main`])),
+      );
       expect(said._tag).toBe("Success");
       expect(fake.calls().map((c) => c.kind)).toEqual(["ref_read"]);
-      expect(execFileSync("sh", ["-c", "command -v gh"], { encoding: "utf8" }).trim()).toBe(fake.gh);
+      expect(execFileSync("sh", ["-c", "command -v gh"], { encoding: "utf8" }).trim()).toBe(
+        fake.gh,
+      );
     });
 
     it.each([
@@ -417,7 +464,9 @@ describe("the GitHub host, over a stand-in gh", () => {
         Effect.gen(function* () {
           yield* opened(A_FILE);
           const gh = yield* ghOn;
-          return yield* Effect.result(gh(openArgs(LANE_REPO, { branch: "lane/7", title: "Again", body: "Again." })));
+          return yield* Effect.result(
+            gh(openArgs(LANE_REPO, { branch: "lane/7", title: "Again", body: "Again." })),
+          );
         }),
       );
       expect(twice._tag).toBe("Failure");
@@ -502,7 +551,9 @@ describe("the GitHub host, over a stand-in gh", () => {
             const tree = yield* work.tree(NUMBER);
             const head = yield* work.commit(tree.tree, A_FILE, "A change");
             yield* work.pushTo(tree.tree, head, tree.branch);
-            return yield* Effect.result((yield* PullWire).open({ branch: tree.branch, title: "T", body: "B" }));
+            return yield* Effect.result(
+              (yield* PullWire).open({ branch: tree.branch, title: "T", body: "B" }),
+            );
           }),
         );
 
@@ -646,7 +697,11 @@ describe("the GitHub host, over a stand-in gh", () => {
     it("a file changed on main between two calls is read by the second", async () => {
       const { home, seed } = scene({ story: RUNNING_THEN("FAILURE") });
       const git = (...args: readonly string[]) =>
-        execFileSync("git", args, { cwd: seed, env: { ...process.env, ...IDENTITY }, stdio: "pipe" });
+        execFileSync("git", args, {
+          cwd: seed,
+          env: { ...process.env, ...IDENTITY },
+          stdio: "pipe",
+        });
       const { first, second } = await run(
         home,
         Effect.gen(function* () {
@@ -656,7 +711,10 @@ describe("the GitHub host, over a stand-in gh", () => {
           const file = join(seed, ".fabrika/fabrika.toml");
           writeFileSync(
             file,
-            readFileSync(file, "utf8").replace("[[checks.run]]", '[checks]\ngithub = "none"\n\n[[checks.run]]'),
+            readFileSync(file, "utf8").replace(
+              "[[checks.run]]",
+              '[checks]\ngithub = "none"\n\n[[checks.run]]',
+            ),
           );
           git("add", "-A");
           git("commit", "--quiet", "-m", "GitHub's checks do not count here.");
@@ -849,12 +907,21 @@ describe("the local host, when a pull's head moves", () => {
       /** The lane's push of a new head `b`, as its push step opens the same pull again. */
       const pushed = (b: string) =>
         Effect.gen(function* () {
-          gitIn(tree.tree, "push", "--quiet", "--force", "origin", `${b}:refs/heads/${tree.branch}`);
+          gitIn(
+            tree.tree,
+            "push",
+            "--quiet",
+            "--force",
+            "origin",
+            `${b}:refs/heads/${tree.branch}`,
+          );
           yield* pulls.open({ ...pull, head: b });
         });
       return { pr, a, tree: tree.tree, pushed };
     });
-    const run = <A, E>(effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof laneLayer>> | Ledger>) =>
+    const run = <A, E>(
+      effect: Effect.Effect<A, E, Layer.Success<ReturnType<typeof laneLayer>> | Ledger>,
+    ) =>
       Effect.runPromise(
         effect.pipe(
           Effect.provide(laneLayer({ home, checkout: seed, briefs: "", person: "owner" })),
@@ -925,20 +992,26 @@ describe("the local host, when a pull's head moves", () => {
         }),
       );
       expect(facts.head).toBe(b);
-      expect(new Set((facts.carried ?? []).map((h) => `${h.from} -> ${h.to}`))).toEqual(new Set([`${a} -> ${b}`]));
+      expect(new Set((facts.carried ?? []).map((h) => `${h.from} -> ${h.to}`))).toEqual(
+        new Set([`${a} -> ${b}`]),
+      );
     },
   );
 
-  it("a new head that changes a word: the facts name no carry to it", { timeout: 120_000 }, async () => {
-    const { reviewedAndSaidYes, run } = scene();
-    const { b, facts } = await run(
-      Effect.gen(function* () {
-        const { pr, tree, pushed } = yield* reviewedAndSaidYes;
-        const b = yield* (yield* LaneWork).commit(tree, X('export const x = "two";\n'), "a word");
-        yield* pushed(b);
-        return { b, facts: yield* (yield* CodeHost).prFacts(pr) };
-      }),
-    );
-    expect((facts.carried ?? []).filter((h) => h.to === b)).toEqual([]);
-  });
+  it(
+    "a new head that changes a word: the facts name no carry to it",
+    { timeout: 120_000 },
+    async () => {
+      const { reviewedAndSaidYes, run } = scene();
+      const { b, facts } = await run(
+        Effect.gen(function* () {
+          const { pr, tree, pushed } = yield* reviewedAndSaidYes;
+          const b = yield* (yield* LaneWork).commit(tree, X('export const x = "two";\n'), "a word");
+          yield* pushed(b);
+          return { b, facts: yield* (yield* CodeHost).prFacts(pr) };
+        }),
+      );
+      expect((facts.carried ?? []).filter((h) => h.to === b)).toEqual([]);
+    },
+  );
 });

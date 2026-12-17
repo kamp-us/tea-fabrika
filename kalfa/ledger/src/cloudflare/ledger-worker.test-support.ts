@@ -25,7 +25,19 @@
 // POST of `{ loops, rounds }`), `/connect/<object>` (a WebSocket upgrade, handed to that LedgerConnections object's `fetch`), and anything else 404.
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
-import { Context, Effect, Exit, Layer, Option, Random, Result, Scheduler, Schema, Scope } from "effect";
+import {
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Random,
+  Result,
+  Scheduler,
+  Schema,
+  Scope,
+} from "effect";
+
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { Ledger, RemoteLedger } from "../Ledger.ts";
@@ -50,7 +62,11 @@ import { Waited } from "./internal/wire.ts";
 declare const Response: typeof cf.Response;
 
 /** A step a law runs in a LedgerLaws object: appends to `stream` under `ids`, and a throw after them when told. */
-const StepSpec = Schema.Struct({ stream: Schema.String, ids: Schema.Array(Schema.String), throws: Schema.Boolean });
+const StepSpec = Schema.Struct({
+  stream: Schema.String,
+  ids: Schema.Array(Schema.String),
+  throws: Schema.Boolean,
+});
 
 /** A walk a law runs in a LedgerLaws object: a step reads `stream` page by page from its start, along each page's `next`. */
 const WalkSpec = Schema.Struct({ stream: Schema.String });
@@ -73,7 +89,9 @@ const WOKEN_SPIN = { loops: 200_000_000, rounds: 1 };
 const NO_RECHECK = "1 hour";
 
 /** The app's admission: charges every entry but a charge into `quota/<stream>`, then refuses one of a stream under `refused/`. */
-class Quota extends Context.Service<Quota, LedgerAdmission>()("@kalfa/ledger/cloudflare/ledger-worker/Quota") {}
+class Quota extends Context.Service<Quota, LedgerAdmission>()(
+  "@kalfa/ledger/cloudflare/ledger-worker/Quota",
+) {}
 
 const quota = Layer.succeed(
   Quota,
@@ -94,7 +112,9 @@ const quota = Layer.succeed(
       }
 
       // A refused stream is charged first, so a law sees that the refusal undoes the charge.
-      return entry.stream.startsWith("refused/") ? Result.fail("this stream takes no entry") : Result.void;
+      return entry.stream.startsWith("refused/")
+        ? Result.fail("this stream takes no entry")
+        : Result.void;
     },
   }),
 );
@@ -134,11 +154,16 @@ const builtFor = (ctx: cf.DurableObjectState, env: Env) =>
     const name = ctx.id.name;
     const settings = { limits: { bytes: limitOf(name) } };
     const ledgerLayer = (
-      admitted(name) ? layer(ctx, settings, [Quota]).pipe(Layer.provide(quota)) : layer(ctx, settings)
+      admitted(name)
+        ? layer(ctx, settings, [Quota]).pipe(Layer.provide(quota))
+        : layer(ctx, settings)
     ).pipe(Layer.provide(wakerOf(env)));
     const built = yield* Layer.buildWithScope(ledgerLayer, Scope.makeUnsafe());
 
-    return { calls: yield* serve.pipe(Effect.provideContext(built)), ledger: Context.get(built, Ledger) };
+    return {
+      calls: yield* serve.pipe(Effect.provideContext(built)),
+      ledger: Context.get(built, Ledger),
+    };
   });
 
 /** The app's class from `layer` and `serve`, built in its constructor: a build that fails throws, so the object refuses to start. */
@@ -226,13 +251,19 @@ export class LedgerFactoryLaws extends LedgerObject(defaults, {
 }) {}
 
 /** The class `LedgerObject` gives with a limit above the row limit: every object of it refuses to start (C10). */
-export class LedgerOverLimit extends LedgerObject({ limits: { bytes: ROW_LIMIT + 1 } }, { waker: wakerOf }) {}
+export class LedgerOverLimit extends LedgerObject(
+  { limits: { bytes: ROW_LIMIT + 1 } },
+  { waker: wakerOf },
+) {}
 
 /** What a test client proves: its name, and the challenge it echoes. */
 const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
 
 /** What a test client reads after its hello: in under its name, or out. */
-const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+const Said = Schema.Union([
+  Schema.TaggedStruct("In", { name: Schema.String }),
+  Schema.TaggedStruct("Out", {}),
+]);
 
 /** The test sign-in: a new random challenge for each connection, and a proof is let in when it echoes it. */
 const echoSignIn: SignIn<typeof Schema.String, typeof Proof, typeof Said> = {
@@ -436,8 +467,9 @@ export class LedgerLawCallers extends DurableObject<Env> {
 
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and a Reader's build is too
     this.#reader = Effect.runSync(
-      Effect.map(Layer.buildWithScope(Reader.layer(ctx.id.name ?? "caller"), Scope.makeUnsafe()), (built) =>
-        Context.get(built, Reader.Reader),
+      Effect.map(
+        Layer.buildWithScope(Reader.layer(ctx.id.name ?? "caller"), Scope.makeUnsafe()),
+        (built) => Context.get(built, Reader.Reader),
       ),
     );
   }
@@ -449,7 +481,13 @@ export class LedgerLawCallers extends DurableObject<Env> {
   }
 
   /** One wire call, answered as `answer` answers it, with its place on `line`, when it came on one. */
-  async call(target: string, object: string, method: string, body: unknown, line: string | null): Promise<Placed> {
+  async call(
+    target: string,
+    object: string,
+    method: string,
+    body: unknown,
+    line: string | null,
+  ): Promise<Placed> {
     const answer = await this.#answer(target, object, method, body).then(
       (gave) => ({ gave }),
       (thrown: unknown) => ({ threw: String(thrown) }),
@@ -480,18 +518,24 @@ export class LedgerLawCallers extends DurableObject<Env> {
       junk: this.env.JUNK,
       thrower: this.env.THROWER,
     };
-    const remote = stub(namespaces[target] ?? this.env.LEDGERS, object, { recheck: NO_RECHECK }).pipe(
-      Layer.provide(Layer.succeed(Reader.Reader, this.#reader)),
-    );
+    const remote = stub(namespaces[target] ?? this.env.LEDGERS, object, {
+      recheck: NO_RECHECK,
+    }).pipe(Layer.provide(Layer.succeed(Reader.Reader, this.#reader)));
     /** An Effect over the stub, run as the calls run. */
     const answer = <A>(effect: Effect.Effect<A, never, RemoteLedger | ParkedWaits>): Promise<A> =>
       // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call
       Effect.runPromise(
-        effect.pipe(Effect.provide(remote), Effect.provideService(Scheduler.PreventSchedulerYield, true)),
+        effect.pipe(
+          Effect.provide(remote),
+          Effect.provideService(Scheduler.PreventSchedulerYield, true),
+        ),
       );
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
     const calls = Effect.runSync(
-      serve.pipe(Effect.provide(remote), Effect.provideService(Scheduler.PreventSchedulerYield, true)),
+      serve.pipe(
+        Effect.provide(remote),
+        Effect.provideService(Scheduler.PreventSchedulerYield, true),
+      ),
     );
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
     const call = body as never;
@@ -508,9 +552,9 @@ export class LedgerLawCallers extends DurableObject<Env> {
             // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number as the Node side's stub checked it
             const waited = yield* Effect.exit(ledger.wait(read.stream, read.after as Revision));
 
-            return yield* encodeWaited(Exit.map(waited, (revision) => ({ _tag: "Ready" as const, revision }))).pipe(
-              Effect.orDie,
-            );
+            return yield* encodeWaited(
+              Exit.map(waited, (revision) => ({ _tag: "Ready" as const, revision })),
+            ).pipe(Effect.orDie);
           }),
         );
       case "park":
@@ -519,7 +563,9 @@ export class LedgerLawCallers extends DurableObject<Env> {
             const read = yield* Schema.decodeUnknownEffect(ParkCall)(body).pipe(Effect.orDie);
             const waits = yield* ParkedWaits;
             // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's number handed on, for the stub's own check
-            const parked = yield* Effect.exit(waits.wait(read.reader, read.stream, read.after as Revision));
+            const parked = yield* Effect.exit(
+              waits.wait(read.reader, read.stream, read.after as Revision),
+            );
 
             return yield* encodeWaited(parked).pipe(Effect.orDie);
           }),
@@ -548,7 +594,8 @@ const LINE = "x-line";
 
 /** A caller object's answer as an HTTP response, its place in `AT`: what it gave as `respond` writes it, or a 500 when the call threw. */
 const respondPlaced = ({ at, answer }: Placed): cf.Response => {
-  const response = "gave" in answer ? respond(answer.gave) : new Response(answer.threw, { status: 500 });
+  const response =
+    "gave" in answer ? respond(answer.gave) : new Response(answer.threw, { status: 500 });
 
   if (at !== undefined) {
     response.headers.set(AT, String(at));

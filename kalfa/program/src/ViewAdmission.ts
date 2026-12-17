@@ -10,6 +10,7 @@
  */
 import type { LedgerAdmission, Revision, Transaction } from "@kalfa/ledger";
 import { Brand, Context, Effect, Layer, Option, Result, Schema } from "effect";
+
 import * as facts from "./internal/facts.ts";
 import { type Parts, runnableOf } from "./internal/parts.ts";
 import { INBOX, PROCESSES } from "./internal/streams.ts";
@@ -23,9 +24,10 @@ import type { Any } from "./Program.ts";
  *
  * @category services
  */
-export class InboxAdmission extends Context.Service<InboxAdmission, LedgerAdmission.LedgerAdmission>()(
-  "@kalfa/program/view/InboxAdmission",
-) {}
+export class InboxAdmission extends Context.Service<
+  InboxAdmission,
+  LedgerAdmission.LedgerAdmission
+>()("@kalfa/program/view/InboxAdmission") {}
 
 /** The revision a whole stream is read after. A Revision with no run-time import of the Ledger: `Brand.nominal` builds it from the type alone. */
 const start = Brand.nominal<Revision>()(0);
@@ -51,7 +53,9 @@ const programOf = (name: string, tx: Transaction): Result.Result<string, string>
     }
   }
 
-  return newest === undefined ? Result.fail(`no program runs under ${name}`) : Result.succeed(newest);
+  return newest === undefined
+    ? Result.fail(`no program runs under ${name}`)
+    : Result.succeed(newest);
 };
 
 /** The admission's rule over the programs, by name. */
@@ -73,13 +77,17 @@ const admitOver =
 
       const codec = inputCodec<unknown>(parts);
       const message =
-        codec === undefined ? Option.none() : Result.getSuccess(Schema.decodeUnknownResult(codec)(entry.body));
+        codec === undefined
+          ? Option.none()
+          : Result.getSuccess(Schema.decodeUnknownResult(codec)(entry.body));
 
       if (Option.isNone(message)) {
         return Result.fail(`the message does not fit ${program}'s inputs`);
       }
 
-      return isTimeout(message.value) ? Result.fail("a timeout comes only from the process's own timers") : Result.void;
+      return isTimeout(message.value)
+        ? Result.fail("a timeout comes only from the process's own timers")
+        : Result.void;
     });
   };
 
@@ -110,7 +118,10 @@ const byName = (programs: ReadonlyArray<Any>): Effect.Effect<ReadonlyMap<string,
  */
 export const admissions = (
   programs: ReadonlyArray<Any>,
-): { readonly list: readonly [typeof InboxAdmission]; readonly layer: Layer.Layer<InboxAdmission> } => ({
+): {
+  readonly list: readonly [typeof InboxAdmission];
+  readonly layer: Layer.Layer<InboxAdmission>;
+} => ({
   list: [InboxAdmission],
   layer: Layer.effect(
     InboxAdmission,

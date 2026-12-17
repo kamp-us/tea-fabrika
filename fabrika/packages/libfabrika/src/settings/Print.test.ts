@@ -19,8 +19,8 @@ import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Setting from "./Fabrika.ts";
 import * as Sources from "./Fabrika.ts";
 
@@ -41,7 +41,10 @@ const segment = fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/);
 // Words with Markdown punctuation and line breaks, which plain text must keep.
 const doc = fc
   .array(
-    fc.oneof(fc.stringMatching(/^[a-z]{1,8}$/), fc.constantFrom("|", "*", "_", "`", "#", "<b>", "\\", "\n", "\t", '"')),
+    fc.oneof(
+      fc.stringMatching(/^[a-z]{1,8}$/),
+      fc.constantFrom("|", "*", "_", "`", "#", "<b>", "\\", "\n", "\t", '"'),
+    ),
     { minLength: 1, maxLength: 8 },
   )
   .map((words) => words.join(" "));
@@ -61,7 +64,10 @@ const declared = port.chain((shared) =>
       scope: fc.constantFrom<Setting.Scope>(["person"], ["repo", "person"]),
       supplied: fc.record(
         Rec.fromEntries(
-          SOURCES.map((s) => [s, fc.oneof(fc.constant("default" as const), fc.constant(shared), port)]),
+          SOURCES.map((s) => [
+            s,
+            fc.oneof(fc.constant("default" as const), fc.constant(shared), port),
+          ]),
         ) as Record<Slot, fc.Arbitrary<number | "default">>,
         { requiredKeys: [] },
       ),
@@ -111,7 +117,10 @@ const loadRows = (ds: Declared) =>
 
     const flags: Record<string, string> = {};
     const env: Record<string, string> = {};
-    const files: Record<"repo" | "person", Array<readonly [string, string, number]>> = { repo: [], person: [] };
+    const files: Record<"repo" | "person", Array<readonly [string, string, number]>> = {
+      repo: [],
+      person: [],
+    };
     ds.forEach((d, n) => {
       const s = group.declarations[n]!;
       const [f, e, r, p] = SOURCES.map((slot) => value(d, slot));
@@ -215,12 +224,16 @@ describe("L5, the printed report says what the snapshot holds, and --all adds on
         // --all changes visibility only: an explicit row reads the same in both reports. The last
         // row's lines run to the end, so a closing line after it may differ.
         const explicit = (report: string) =>
-          blocks(report, paths).filter((b) => rows.find((r) => r.path === b.path)!.origin._tag !== "default");
+          blocks(report, paths).filter(
+            (b) => rows.find((r) => r.path === b.path)!.origin._tag !== "default",
+          );
 
         const [a, b] = [explicit(all), explicit(plain)];
         expect(a.map((x) => x.path)).toEqual(b.map((x) => x.path));
         a.forEach((x, n) => {
-          const [long, short] = [Str.trimEnd(x.text), Str.trimEnd(b[n]!.text)].sort((p, q) => q.length - p.length);
+          const [long, short] = [Str.trimEnd(x.text), Str.trimEnd(b[n]!.text)].sort(
+            (p, q) => q.length - p.length,
+          );
           expect(Str.startsWith(short!)(long!), `${long}\n---\n${short}`).toBe(true);
         });
       }),

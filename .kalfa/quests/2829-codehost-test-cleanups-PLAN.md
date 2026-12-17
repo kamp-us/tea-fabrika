@@ -17,12 +17,18 @@ export const gitDataHost = (data: GitData, host = CodeHostGitHub.layer(withMost(
   host.pipe(Layer.provideMerge(gitData(data)));
 // Item 2: F7 runs once per host, as F6 does.
 for (const host of HOSTS) {
-  it.effect.prop(`F7 over ${host.label}: ...`, scenes, (drawn) => Effect.gen(function* () {
-    const commitOn = yield* host.on(commitWorlds.repository);   // layer, or granted over `repository`
-    const commentOn = yield* host.on(commentWorlds.here);       // layer, or granted over `here`
-    // ... the memory half as today; the GitHub halves over commitOn.layer and commentOn.layer,
-    // and each request GitHub was sent goes with that host's login (new check, see call 3).
-  }), RUNS);
+  it.effect.prop(
+    `F7 over ${host.label}: ...`,
+    scenes,
+    (drawn) =>
+      Effect.gen(function* () {
+        const commitOn = yield* host.on(commitWorlds.repository); // layer, or granted over `repository`
+        const commentOn = yield* host.on(commentWorlds.here); // layer, or granted over `here`
+        // ... the memory half as today; the GitHub halves over commitOn.layer and commentOn.layer,
+        // and each request GitHub was sent goes with that host's login (new check, see call 3).
+      }),
+    RUNS,
+  );
 }
 ```
 
@@ -99,11 +105,11 @@ Nothing new is drawn: `commitScene` and `commentScene` with their reached-class 
 
 ## Laws
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
-| F7 over `layer` and F7 over `granted` | test, `it.effect.prop`, one per host | `src/github/ByHand.test.ts` | `commitScene`, `commentScene` (100 runs, `SEED`), every built-by-hand value, tamper and patch as today | as today, over each host; plus every request each GitHub half sent goes with that host's login | (P1) with a grant, put the guard after the send in `hosting` (`Effect.andThen(ask(...), guard(...))` at `CodeHostGitHub.ts:251`): `(g1)` is sent then refused, "refused, and GitHub was sent no write" red over `granted` only. (P2) with a grant, build the writers without `Effect.withSpan` (a copy of `writerOf` used only when `grant` is some): "and the span says the same" red over `granted` only, for `(g2)`. (P3) make `gitDataHost` ignore `host`: the login check red over `granted` on the commit half. (P4) the same in `gitHubApp`: red on the comment half |
-| Commit suite H1 to H11 on "github commits" (existing) | test | `src/github/Commit.test.ts`, via `commitSubject` | as today | as today: `gitDataHost(seed)` with one argument is still `layer` | (P5) change `gitDataHost`'s default to `granted` over a grant that opens nothing: every H law red |
-| F6 over `layer` and `granted` (existing) | test | `src/github/CodeHostGitHub.test.ts:873` | as today | as today, through `gitHubCommitApp`'s new body | (P6) in `gitHubCommitApp`, drop the `provideMerge` of the fake (pass `host` without `gitData`): F6's commit half red |
+| Law                                                   | Kind                                 | File                                             | Inputs                                                                                                 | What it holds                                                                                  | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F7 over `layer` and F7 over `granted`                 | test, `it.effect.prop`, one per host | `src/github/ByHand.test.ts`                      | `commitScene`, `commentScene` (100 runs, `SEED`), every built-by-hand value, tamper and patch as today | as today, over each host; plus every request each GitHub half sent goes with that host's login | (P1) with a grant, put the guard after the send in `hosting` (`Effect.andThen(ask(...), guard(...))` at `CodeHostGitHub.ts:251`): `(g1)` is sent then refused, "refused, and GitHub was sent no write" red over `granted` only. (P2) with a grant, build the writers without `Effect.withSpan` (a copy of `writerOf` used only when `grant` is some): "and the span says the same" red over `granted` only, for `(g2)`. (P3) make `gitDataHost` ignore `host`: the login check red over `granted` on the commit half. (P4) the same in `gitHubApp`: red on the comment half |
+| Commit suite H1 to H11 on "github commits" (existing) | test                                 | `src/github/Commit.test.ts`, via `commitSubject` | as today                                                                                               | as today: `gitDataHost(seed)` with one argument is still `layer`                               | (P5) change `gitDataHost`'s default to `granted` over a grant that opens nothing: every H law red                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| F6 over `layer` and `granted` (existing)              | test                                 | `src/github/CodeHostGitHub.test.ts:873`          | as today                                                                                               | as today, through `gitHubCommitApp`'s new body                                                 | (P6) in `gitHubCommitApp`, drop the `provideMerge` of the fake (pass `host` without `gitData`): F6's commit half red                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 The new check is green on this branch. The builder writes the laws first, then plants P1 to P4 by hand, one at a time, not
 committed, runs `nice -n 15 pnpm exec vitest run kalfa/codehost/src/github/ByHand.test.ts`, and quotes the first red line of each
@@ -112,12 +118,12 @@ package's Git Data fake.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/github/GitData.test-support.ts` | `gitDataHost` exported, takes `host` with today's default | 0 (test support, 2 lines changed) |
-| `kalfa/codehost/src/github/Apps.test-support.ts` | `gitHubCommitApp` calls `gitDataHost(data, host)`; its default goes; imports `gitDataHost`; header line 1 unchanged | 0 (test support, about 3 out) |
-| `kalfa/codehost/src/github/ByHand.test.ts` | F7 wrapped in `for (const host of HOSTS)`; the two apps built over `host.on(...)`'s layers; the login check per GitHub half; header and plant comment name both hosts and P1 to P4 | 0 (test, about 20 in) |
-| `kalfa/codehost/GLOSSARY.md` | none: no new word | 0 |
+| File                                                | What changes                                                                                                                                                                       | Product lines expected            |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `kalfa/codehost/src/github/GitData.test-support.ts` | `gitDataHost` exported, takes `host` with today's default                                                                                                                          | 0 (test support, 2 lines changed) |
+| `kalfa/codehost/src/github/Apps.test-support.ts`    | `gitHubCommitApp` calls `gitDataHost(data, host)`; its default goes; imports `gitDataHost`; header line 1 unchanged                                                                | 0 (test support, about 3 out)     |
+| `kalfa/codehost/src/github/ByHand.test.ts`          | F7 wrapped in `for (const host of HOSTS)`; the two apps built over `host.on(...)`'s layers; the login check per GitHub half; header and plant comment name both hosts and P1 to P4 | 0 (test, about 20 in)             |
+| `kalfa/codehost/GLOSSARY.md`                        | none: no new word                                                                                                                                                                  | 0                                 |
 
 No product file, no `.oxlintrc.json` line.
 

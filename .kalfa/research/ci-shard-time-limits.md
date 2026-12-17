@@ -48,11 +48,11 @@ none for 2026-11-25). I read the jobs of the 1,255 runs that lasted 8 minutes or
 it says "The job has exceeded the maximum execution time". I read that annotation for every canceled job that ran
 for 90% of its limit or longer (41 jobs).
 
-| Window | Job kind | Jobs | Timed out | Closest green job | Canceled after 9 min or more |
-|---|---|---|---|---|---|
-| 2026-11-12 to 11-14 | next | about 4,300 | 19 (0.4%) | at the limit | not counted |
-| 2026-11-15 to 11-27 | next | 1,058 | 0 | 780 s of 1,020 s (76%) | 22 |
-| 2026-11-15 to 11-27 | related (a job since 11-17) | 1,028 | 0 | 1,051 s of 1,980 s (53%) | 100 |
+| Window              | Job kind                    | Jobs        | Timed out | Closest green job        | Canceled after 9 min or more |
+| ------------------- | --------------------------- | ----------- | --------- | ------------------------ | ---------------------------- |
+| 2026-11-12 to 11-14 | next                        | about 4,300 | 19 (0.4%) | at the limit             | not counted                  |
+| 2026-11-15 to 11-27 | next                        | 1,058       | 0         | 780 s of 1,020 s (76%)   | 22                           |
+| 2026-11-15 to 11-27 | related (a job since 11-17) | 1,028       | 0         | 1,051 s of 1,980 s (53%) | 100                          |
 
 - **The 19 timeouts** were in 18 runs: 13 pull request, 4 push, 2 merge queue jobs. 15 were vitest legs and 4 were
   end-to-end legs. All of them ended before the merge line was cut to the tests a change reaches (pull requests 1242 and
@@ -132,18 +132,18 @@ for 90% of its limit or longer (41 jobs).
 Counting the 207 tooling files by their CI seconds: the 5 slowest hold 46 to 52% of a leg's file time, the 10 slowest
 72%, the 20 slowest 87%.
 
-| Seconds in CI | File | What it is (read from the file) |
-|---|---|---|
-| 360 to 384 | `.agents/skills/lead/scripts/box.test.ts` | 2,319 lines, 100 tests, 9 process-start calls; no row finer than one file, so it is the floor of any leg it sits on |
-| 204 | `boxrm.storage.test.ts` | 246 lines, 69 tests |
-| 190 | `loosening.test.ts` | 1,137 lines, 83 `numRuns` or `fc.assert` hits, runs git |
-| 161 | `leakgrep.patches.test.ts` | runs git |
-| 160 | `.github/ci/workflow-lint/next-job.test.ts` | 186 plant cases |
-| 155, 144 | `boxrm.test.ts`, `boxrm.guards.test.ts` | |
-| 133 | `.github/ci/workflow-lint/scheduled.test.ts` | 378 tests, mostly plant cases |
-| 127 | `oxlint-plugins/plants.test.ts` | 2,020 lines, runs oxlint |
-| 122 | `scripts/caps.test.ts` | single tests of 11 to 13 s that start processes |
-| 93, 93 | `plancheck.test.ts`, `plancheck.draft.test.ts` | |
+| Seconds in CI | File                                           | What it is (read from the file)                                                                                     |
+| ------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| 360 to 384    | `.agents/skills/lead/scripts/box.test.ts`      | 2,319 lines, 100 tests, 9 process-start calls; no row finer than one file, so it is the floor of any leg it sits on |
+| 204           | `boxrm.storage.test.ts`                        | 246 lines, 69 tests                                                                                                 |
+| 190           | `loosening.test.ts`                            | 1,137 lines, 83 `numRuns` or `fc.assert` hits, runs git                                                             |
+| 161           | `leakgrep.patches.test.ts`                     | runs git                                                                                                            |
+| 160           | `.github/ci/workflow-lint/next-job.test.ts`    | 186 plant cases                                                                                                     |
+| 155, 144      | `boxrm.test.ts`, `boxrm.guards.test.ts`        |                                                                                                                     |
+| 133           | `.github/ci/workflow-lint/scheduled.test.ts`   | 378 tests, mostly plant cases                                                                                       |
+| 127           | `oxlint-plugins/plants.test.ts`                | 2,020 lines, runs oxlint                                                                                            |
+| 122           | `scripts/caps.test.ts`                         | single tests of 11 to 13 s that start processes                                                                     |
+| 93, 93        | `plancheck.test.ts`, `plancheck.draft.test.ts` |                                                                                                                     |
 
 In `next`: `SettingGroup.disk.test.ts` (34 tests, 6 to 12 s each, titles end "part 1 of 3") and
 `MemoryRepository.test.ts` (39 tests, 5 to 19 s each).

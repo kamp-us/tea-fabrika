@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0175 and 1104's shard rows for ticket 967, with the lead's two answers; body dc0bdaa8340f
 Plancheck-Version: 3
+
 # Plan: ticket 967, the next job's end-to-end files split over legs by measured seconds
 
 Today's CI, about `next/`. Every path below is checked against `origin/main` at `5bec9eca5`.
@@ -70,6 +71,7 @@ Predicted jobs from the new rows plus the 70 s measured overhead: `e2e-1` about 
 // it. One file at a time, since each starts a brain, Chromium or Electron. `--shard k/n` keeps one CI
 // leg's share by measured seconds (vitest.shards.ts), as the next job's vitest legs do.
 import { configDefaults, defineConfig } from "vitest/config";
+
 import { Shards } from "./vitest.shards.ts";
 
 /** Vitest's own 5 s times 24, the limit the runner gave each file before. */
@@ -78,7 +80,10 @@ const LIMIT = 120_000;
 export const e2eConfig = {
   test: {
     root: import.meta.dirname, // the repo root, so a file's path is its row's key
-    include: ["next/apps/fabrika/e2e/*.test.ts", "next/packages/tuval/src/browser/key.laws.test.ts"],
+    include: [
+      "next/apps/fabrika/e2e/*.test.ts",
+      "next/packages/tuval/src/browser/key.laws.test.ts",
+    ],
     exclude: [...configDefaults.exclude],
     maxWorkers: 1,
     fileParallelism: false,
@@ -113,12 +118,16 @@ const run = Effect.gen(function* () {
   const config = path.resolve(import.meta.dirname, "../../../vitest.e2e.config.ts");
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const exitCode = yield* spawner.exitCode(
-    ChildProcess.make("pnpm", ["exec", "vitest", "run", "--config", config, ...process.argv.slice(2)], {
-      cwd: import.meta.dirname, // unchanged; no end-to-end file reads its cwd
-      stdin: "ignore",
-      stdout: "inherit",
-      stderr: "inherit",
-    }),
+    ChildProcess.make(
+      "pnpm",
+      ["exec", "vitest", "run", "--config", config, ...process.argv.slice(2)],
+      {
+        cwd: import.meta.dirname, // unchanged; no end-to-end file reads its cwd
+        stdin: "ignore",
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    ),
   );
 
   if (exitCode !== 0) {
@@ -154,16 +163,16 @@ const E2E = "next/apps/fabrika/e2e";
 - **Each row** is the median of A, B and C.
 - **Later reads differ slightly.** From now on, CI's `shard times` step reads the JSON report (`startTime` to `endTime`), which leaves out Vitest's startup. Expect up to about 2 s less, well inside its 60 s advice limit.
 
-| Test | A | B | C | Row |
-|---|---|---|---|---|
-| chaos-revoke | 46.5 | 50.0 | 46.7 | 46.7 |
-| electron-launchd | 1.5 | 1.1 | 1.5 | 1.5 |
-| first-window | 222.2 | 206.3 | 225.4 | 222.2 |
-| instance | 23.7 | 22.4 | 23.9 | 23.7 |
-| one-file | 14.3 | 14.7 | 14.6 | 14.6 |
-| resources.laws | 366.6 | 348.9 | 373.3 | 366.6 |
-| stored | 1.2 | 1.1 | 1.3 | 1.2 |
-| key.laws | 7.1 | 5.8 | 7.5 | 7.1 |
+| Test             | A     | B     | C     | Row   |
+| ---------------- | ----- | ----- | ----- | ----- |
+| chaos-revoke     | 46.5  | 50.0  | 46.7  | 46.7  |
+| electron-launchd | 1.5   | 1.1   | 1.5   | 1.5   |
+| first-window     | 222.2 | 206.3 | 225.4 | 222.2 |
+| instance         | 23.7  | 22.4  | 23.9  | 23.7  |
+| one-file         | 14.3  | 14.7  | 14.6  | 14.6  |
+| resources.laws   | 366.6 | 348.9 | 373.3 | 366.6 |
+| stored           | 1.2   | 1.1   | 1.3   | 1.2   |
+| key.laws         | 7.1   | 5.8   | 7.5   | 7.1   |
 
 **Unmeasured files keep 1104's default.** They count at the table median and go on the least-loaded leg, ties by path. One line on why: with 2 or 3 legs, the guess barely matters. A new file goes on the lightest leg whether it counts as 0.3 s or 14.6 s, because the legs are more than 40 s apart. CI's `shard times` step then prints the file's real row. I am 80% sure of this.
 
@@ -173,11 +182,18 @@ Rows from before PR 1104 (runs 43597657318, 43594434801 and 43590628228, where e
 
 ```ts
 /** Test files as Vitest selects them from `include` and `exclude`, read on each call. */
-const selected = async (root: string, include: string[], exclude: string[]): Promise<string[]> => { /* nextFiles' body */ };
+const selected = async (root: string, include: string[], exclude: string[]): Promise<string[]> => {
+  /* nextFiles' body */
+};
 
 export const nextFiles = (root: string) =>
-  selected(root, testConfig.test.include.filter((glob) => glob.startsWith("next/")), [...testConfig.test.exclude]);
-export const e2eFiles = (root: string) => selected(root, e2eConfig.test.include, e2eConfig.test.exclude);
+  selected(
+    root,
+    testConfig.test.include.filter((glob) => glob.startsWith("next/")),
+    [...testConfig.test.exclude],
+  );
+export const e2eFiles = (root: string) =>
+  selected(root, e2eConfig.test.include, e2eConfig.test.exclude);
 
 if (import.meta.main) {
   const files = [...(await nextFiles(root)), ...(await e2eFiles(root))];
@@ -212,11 +228,11 @@ if (import.meta.main) {
 
 The overhead is the median of job time minus end-to-end step time over A, B and C: 76.5 s, 69.8 s and 70.2 s.
 
-| N | Longest leg (s) | Predicted job (min) |
-|---|---|---|
-| 1 | 683.6 | 12.6 (12.0 to 12.8 measured) |
-| 2 | 366.6, alone; the other leg 317.0 | 7.3 |
-| 3 | 366.6 | 7.3 |
+| N   | Longest leg (s)                   | Predicted job (min)          |
+| --- | --------------------------------- | ---------------------------- |
+| 1   | 683.6                             | 12.6 (12.0 to 12.8 measured) |
+| 2   | 366.6, alone; the other leg 317.0 | 7.3                          |
+| 3   | 366.6                             | 7.3                          |
 
 So N = 2 today. The worst run seen was job 132468626169 (PR 1208's queue group). It was canceled at 17 min with `resources.laws` still running after 622 s. Alone on its leg, that run would end near 11.5 min.
 
@@ -234,17 +250,17 @@ So N = 2 today. The worst run seen was job 132468626169 (PR 1208's queue group).
 
 ## Laws
 
-| Law | What it holds | Kind (lint, type or test) | Generator | Plant |
-|---|---|---|---|---|
-| E1 | next's matrix is `e2e-1` to `e2e-N` in order, then `"1"` to `"5"`, all strings, one matrix key, N at least 1 | lint | lint | Drop `e2e-2` and keep `/2` (red: the count differs). Write `e2e-2, e2e-1` (red). Name a leg plain `e2e` (red) |
-| E2 | The end-to-end step runs once, with the pinned command, guard `startsWith(matrix.shard, 'e2e-')`, and `SHARD` set to `${{ matrix.shard }}/N` with N the e2e leg count | lint | lint | `/3` with two legs (red). Drop its guard (red). Drop `--shard` (red) |
-| E3 | The vitest step runs only on numbered legs, chromium only on e2e legs, edges only on `'1'`, and `shard times` after both test steps with `!cancelled()` | lint | lint | Move `shard times` back before the end-to-end step (red). Run chromium on every leg (red). Run vitest on the e2e legs (red) |
-| E4 | The workflow's e2e leg count is the smallest N whose longest `assign` leg, over the real selection and table with fallback, plus 70 s fits in half of `timeout-minutes`. If the heaviest file alone does not fit, the law fails and names that file | test | scenario: the real table, the real end-to-end selection and check.yaml | Add `e2e-3` and `/3` (red: not the smallest). On a copy of the table, set chaos-revoke to 300 (red: 3 needed). Set resources.laws to 500 (red: one file over half the limit) |
-| E5 | 1104's L5, widened: every next/ row, vitest and end-to-end, is the median of its three samples. `e2eSamples` holds A, B and C with job IDs, and the overhead samples | test | vector: runs 43601966383, 43601964962 and 43605298688, jobs 132468657925, 132468687674 and 132478645693 | Drop the resources.laws row (red). Set first-window to 1.0 (red) |
-| E6 | `createVitest` with the real end-to-end config and `--shard k/N`, for each k, keeps exactly `assign`'s files for leg k-1, and covers each end-to-end file once | test | scenario: the real end-to-end config, as 1104's two-new-files scenario does | Drop `sequence.sequencer` from the end-to-end config (red: Vitest's own split by count differs) |
-| E7 | The end-to-end config: root is the repo root; include is exactly the two globs; one worker; no file parallelism; 120 s test and hook limits; `Shards`; no setup file; no `passWithNoTests` | test | pinned: vitest.e2e.config.ts's values | Set `testTimeout` to 60_000 (red). Make the include `e2e/**/*.test.ts` (red) |
-| E8 | `e2eFiles` on a scratch tree finds `e2e/a.test.ts` and tuval's `key.laws.test.ts`. It does not find `e2e/node/b.test.ts` or `src/c.test.ts` | test | scenario: a scratch tree, as 1104's L3 | Make the e2e glob recursive (red) |
-| E9 | `node .github/ci/shard-rows.ts` judges rows against the next/ and end-to-end selections together. On main with the 8 rows it prints nothing and exits 0. A row for `${E2E}/gone.test.ts` prints one stale line and exits 1 | lint | lint | Leave `e2eFiles` out of the entry (red: 8 stale end-to-end rows). The existing L4 scenario test follows the entry's new selection |
+| Law | What it holds                                                                                                                                                                                                                                       | Kind (lint, type or test) | Generator                                                                                               | Plant                                                                                                                                                                        |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1  | next's matrix is `e2e-1` to `e2e-N` in order, then `"1"` to `"5"`, all strings, one matrix key, N at least 1                                                                                                                                        | lint                      | lint                                                                                                    | Drop `e2e-2` and keep `/2` (red: the count differs). Write `e2e-2, e2e-1` (red). Name a leg plain `e2e` (red)                                                                |
+| E2  | The end-to-end step runs once, with the pinned command, guard `startsWith(matrix.shard, 'e2e-')`, and `SHARD` set to `${{ matrix.shard }}/N` with N the e2e leg count                                                                               | lint                      | lint                                                                                                    | `/3` with two legs (red). Drop its guard (red). Drop `--shard` (red)                                                                                                         |
+| E3  | The vitest step runs only on numbered legs, chromium only on e2e legs, edges only on `'1'`, and `shard times` after both test steps with `!cancelled()`                                                                                             | lint                      | lint                                                                                                    | Move `shard times` back before the end-to-end step (red). Run chromium on every leg (red). Run vitest on the e2e legs (red)                                                  |
+| E4  | The workflow's e2e leg count is the smallest N whose longest `assign` leg, over the real selection and table with fallback, plus 70 s fits in half of `timeout-minutes`. If the heaviest file alone does not fit, the law fails and names that file | test                      | scenario: the real table, the real end-to-end selection and check.yaml                                  | Add `e2e-3` and `/3` (red: not the smallest). On a copy of the table, set chaos-revoke to 300 (red: 3 needed). Set resources.laws to 500 (red: one file over half the limit) |
+| E5  | 1104's L5, widened: every next/ row, vitest and end-to-end, is the median of its three samples. `e2eSamples` holds A, B and C with job IDs, and the overhead samples                                                                                | test                      | vector: runs 43601966383, 43601964962 and 43605298688, jobs 132468657925, 132468687674 and 132478645693 | Drop the resources.laws row (red). Set first-window to 1.0 (red)                                                                                                             |
+| E6  | `createVitest` with the real end-to-end config and `--shard k/N`, for each k, keeps exactly `assign`'s files for leg k-1, and covers each end-to-end file once                                                                                      | test                      | scenario: the real end-to-end config, as 1104's two-new-files scenario does                             | Drop `sequence.sequencer` from the end-to-end config (red: Vitest's own split by count differs)                                                                              |
+| E7  | The end-to-end config: root is the repo root; include is exactly the two globs; one worker; no file parallelism; 120 s test and hook limits; `Shards`; no setup file; no `passWithNoTests`                                                          | test                      | pinned: vitest.e2e.config.ts's values                                                                   | Set `testTimeout` to 60_000 (red). Make the include `e2e/**/*.test.ts` (red)                                                                                                 |
+| E8  | `e2eFiles` on a scratch tree finds `e2e/a.test.ts` and tuval's `key.laws.test.ts`. It does not find `e2e/node/b.test.ts` or `src/c.test.ts`                                                                                                         | test                      | scenario: a scratch tree, as 1104's L3                                                                  | Make the e2e glob recursive (red)                                                                                                                                            |
+| E9  | `node .github/ci/shard-rows.ts` judges rows against the next/ and end-to-end selections together. On main with the 8 rows it prints nothing and exits 0. A row for `${E2E}/gone.test.ts` prints one stale line and exits 1                          | lint                      | lint                                                                                                    | Leave `e2eFiles` out of the entry (red: 8 stale end-to-end rows). The existing L4 scenario test follows the entry's new selection                                            |
 
 - **No type law.** The shapes here are YAML and config values, which E1 to E3 and E7 pin.
 - **No host-only law.** Every end-to-end file runs on CI's Linux, and E4 to E8 read the selection without starting a browser.
@@ -253,31 +269,31 @@ So N = 2 today. The worst run seen was job 132468626169 (PR 1208's queue group).
 
 ## Files
 
-| Path | Change | Product lines expected | Owner |
-|---|---|---|---|
-| `.github/workflows/check.yaml` | Legs `e2e-1`, `e2e-2`; guards; the end-to-end command; `shard times` moved after it; the comment says seven machines | 20 | tests |
-| `.github/ci/workflow-lint.ts` | E1 to E3; `e2eLegs` export; the new allowed command | 45 | tests |
-| `.github/ci/workflow-lint.test.ts` | Plant cases for E1 to E3 | tests | tests |
-| `.github/ci/shard-rows.ts` | `selected`, `e2eFiles`; the entry uses both selections | 20 | tests |
-| `.github/ci/shard-rows.test.ts` | E8; L4 follows the entry's selection | tests | tests |
-| `.github/ci/related.test.ts` | Finds the vitest step by its run command | tests | tests |
-| `next/apps/fabrika/e2e.ts` | One Vitest run with the end-to-end config; arguments pass through | 30 (about 40 removed) | tests |
-| `vitest.e2e.config.ts` | New file: the end-to-end config and `e2eConfig` export | 30 | tests |
-| `exam-paths.json` | One row: `vitest.e2e.config.ts`, "which end-to-end tests run, and their time limit" | 1 | tests |
-| `vitest.config.ts` | The key.laws exclude's comment points to the end-to-end config | 2 | tests |
-| `vitest.shards.ts` | 8 end-to-end rows, the `E2E` const, the header's sample line | 14 | build |
-| `vitest.shards.test.ts` | `e2eSamples`, E4, E5, E6, E7 | tests | tests |
-| `.github/ci/shard-times.ts` | No change: the e2e legs now write the `next.json` it reads | 0 | tests |
-| `.github/ci/changes.mjs` | No change: the e2e legs run when `next` runs, as now (0175 holds through the `next` flag) | 0 | tests |
-| `next/apps/fabrika/e2e/*.test.ts` | Read only: rows are keyed on these paths; no file changes | 0 | tests |
-| `next/packages/tuval/src/browser/key.laws.test.ts` | Read only: its row is keyed on this path; no change | 0 | tests |
-| `next/apps/fabrika/e2e/reload.test.ts` | Not in this PR: PR 1012 adds it; the trace above shows where it lands | 0 | tests |
-| `boundary-rules.json` | Read only: why e2e.ts cannot import the table; no change | 0 | tests |
-| `.github/**` | The exam's folder: every file this PR changes there is its own row above | 0 | tests |
-| `.github/` | The exam's folder, as above | 0 | tests |
-| `.github/ci` | The exam's CI scripts, as above | 0 | tests |
-| `.github/ci/shard-times.test.ts` | Read only: run in validation; no change | 0 | tests |
-| `next/apps/fabrika/e2e/` | Read only: the folder the end-to-end config selects from; no change | 0 | tests |
+| Path                                               | Change                                                                                                               | Product lines expected | Owner |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----- |
+| `.github/workflows/check.yaml`                     | Legs `e2e-1`, `e2e-2`; guards; the end-to-end command; `shard times` moved after it; the comment says seven machines | 20                     | tests |
+| `.github/ci/workflow-lint.ts`                      | E1 to E3; `e2eLegs` export; the new allowed command                                                                  | 45                     | tests |
+| `.github/ci/workflow-lint.test.ts`                 | Plant cases for E1 to E3                                                                                             | tests                  | tests |
+| `.github/ci/shard-rows.ts`                         | `selected`, `e2eFiles`; the entry uses both selections                                                               | 20                     | tests |
+| `.github/ci/shard-rows.test.ts`                    | E8; L4 follows the entry's selection                                                                                 | tests                  | tests |
+| `.github/ci/related.test.ts`                       | Finds the vitest step by its run command                                                                             | tests                  | tests |
+| `next/apps/fabrika/e2e.ts`                         | One Vitest run with the end-to-end config; arguments pass through                                                    | 30 (about 40 removed)  | tests |
+| `vitest.e2e.config.ts`                             | New file: the end-to-end config and `e2eConfig` export                                                               | 30                     | tests |
+| `exam-paths.json`                                  | One row: `vitest.e2e.config.ts`, "which end-to-end tests run, and their time limit"                                  | 1                      | tests |
+| `vitest.config.ts`                                 | The key.laws exclude's comment points to the end-to-end config                                                       | 2                      | tests |
+| `vitest.shards.ts`                                 | 8 end-to-end rows, the `E2E` const, the header's sample line                                                         | 14                     | build |
+| `vitest.shards.test.ts`                            | `e2eSamples`, E4, E5, E6, E7                                                                                         | tests                  | tests |
+| `.github/ci/shard-times.ts`                        | No change: the e2e legs now write the `next.json` it reads                                                           | 0                      | tests |
+| `.github/ci/changes.mjs`                           | No change: the e2e legs run when `next` runs, as now (0175 holds through the `next` flag)                            | 0                      | tests |
+| `next/apps/fabrika/e2e/*.test.ts`                  | Read only: rows are keyed on these paths; no file changes                                                            | 0                      | tests |
+| `next/packages/tuval/src/browser/key.laws.test.ts` | Read only: its row is keyed on this path; no change                                                                  | 0                      | tests |
+| `next/apps/fabrika/e2e/reload.test.ts`             | Not in this PR: PR 1012 adds it; the trace above shows where it lands                                                | 0                      | tests |
+| `boundary-rules.json`                              | Read only: why e2e.ts cannot import the table; no change                                                             | 0                      | tests |
+| `.github/**`                                       | The exam's folder: every file this PR changes there is its own row above                                             | 0                      | tests |
+| `.github/`                                         | The exam's folder, as above                                                                                          | 0                      | tests |
+| `.github/ci`                                       | The exam's CI scripts, as above                                                                                      | 0                      | tests |
+| `.github/ci/shard-times.test.ts`                   | Read only: run in validation; no change                                                                              | 0                      | tests |
+| `next/apps/fabrika/e2e/`                           | Read only: the folder the end-to-end config selects from; no change                                                  | 0                      | tests |
 
 Nearly all of this is the exam's: `.github/**`, the runner, the config and the exam list. That matches 1104, where the build only filled rows. The build's job here is the 8 rows and their header line, transcribed from the three job logs.
 

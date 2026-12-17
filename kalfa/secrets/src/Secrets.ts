@@ -8,6 +8,7 @@
  * before a value or a signature comes back.
  */
 import { Context, Effect, Layer, type Redacted } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Kept from "./internal/kept.ts";
 import { type Declaration, start } from "./internal/start.ts";
@@ -40,11 +41,17 @@ export interface Use {
     key: SigningKey.Any<A, any, any>,
     proof: Name.Proof,
     bytes: Uint8Array,
-  ) => Effect.Effect<SigningKey.Signed<A>, Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused>;
+  ) => Effect.Effect<
+    SigningKey.Signed<A>,
+    Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused
+  >;
   /** The public key a declared signing key's store holds now. */
   readonly publicKey: (
     key: SigningKey.Any<Signature.Algorithm, any, any>,
-  ) => Effect.Effect<typeof PublicKeys.PublicKey.Type, Errors.SecretMissing | Errors.SecretsUnavailable>;
+  ) => Effect.Effect<
+    typeof PublicKeys.PublicKey.Type,
+    Errors.SecretMissing | Errors.SecretsUnavailable
+  >;
   /** Every public key kept for a declared signing key, newest first. */
   readonly publicKeys: (
     key: SigningKey.Any<Signature.Algorithm, any, any>,
@@ -96,11 +103,19 @@ export const layer = <const S extends ReadonlyArray<Store.Any>>(options: {
   Layer.effect(
     Secrets,
     Effect.gen(function* () {
-      const context = yield* Effect.context<Recorder.Recorder | PublicKeys.PublicKeys | Store.Needs<S[number]>>();
+      const context = yield* Effect.context<
+        Recorder.Recorder | PublicKeys.PublicKeys | Store.Needs<S[number]>
+      >();
       const recorder = yield* Recorder.Recorder;
       const publicKeysSlot = yield* PublicKeys.PublicKeys;
       const routed = yield* start({ ...options, routes: options.settings.routes });
-      const world = { routed, recorder, publicKeys: publicKeysSlot, context, kept: yield* Kept.make };
+      const world = {
+        routed,
+        recorder,
+        publicKeys: publicKeysSlot,
+        context,
+        kept: yield* Kept.make,
+      };
 
       return Secrets.of({
         fetch: fetch(world),

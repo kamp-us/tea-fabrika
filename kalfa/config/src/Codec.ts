@@ -2,6 +2,7 @@
  * File and recorded encodings derived from settings declarations.
  */
 import { Schema, Struct } from "effect";
+
 import type * as Setting from "./Setting.ts";
 
 /**
@@ -45,5 +46,6 @@ const json = Struct.lambda<Json>((declaration) => Schema.toCodecJson(declaration
  *
  * @category constructors
  */
-export const values = <A, R extends Record<string, Setting.Setting<any>>>(group: Setting.Group<A, R>) =>
-  Schema.Struct(Struct.map(group.settings, json));
+export const values = <A, R extends Record<string, Setting.Setting<any>>>(
+  group: Setting.Group<A, R>,
+) => Schema.Struct(Struct.map(group.settings, json));

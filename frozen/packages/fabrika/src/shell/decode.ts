@@ -51,7 +51,8 @@ export function readValue(shape: Shape<unknown>, text: string): Read {
     return { kind: "value", value: parsed.value };
   }
 
-  const why = parsed === null || takesStrings(shape.json) ? shape.problem(text) : shape.problem(parsed.value);
+  const why =
+    parsed === null || takesStrings(shape.json) ? shape.problem(text) : shape.problem(parsed.value);
   const guess = didYouMean(text, choices(shape.json).map(String));
   return {
     kind: "refused",
@@ -125,7 +126,9 @@ function tagOf(members: readonly JsonSchema[]): string | null {
 }
 
 const counted = (items: readonly string[], noun: string, join: string) =>
-  items.length > FEW ? `${items.slice(0, FEW - 1).join(join)}${join}… (${items.length} ${noun})` : items.join(join);
+  items.length > FEW
+    ? `${items.slice(0, FEW - 1).join(join)}${join}… (${items.length} ${noun})`
+    : items.join(join);
 
 const scalar = (schema: JsonSchema): string => {
   // Effect writes the safe range of a JS whole number into every `Schema.Int`.
@@ -176,7 +179,11 @@ export function typeOf(schema: JsonSchema | undefined, depth = 0): string {
 
     if (tag !== null) {
       const tags = [
-        ...new Set(members.map((m) => String(choices(((m.properties ?? {}) as Record<string, JsonSchema>)[tag])[0]))),
+        ...new Set(
+          members.map((m) =>
+            String(choices(((m.properties ?? {}) as Record<string, JsonSchema>)[tag])[0]),
+          ),
+        ),
       ];
       return `one of ${members.length} by ${tag}: ${counted(tags, "kinds", ", ")}`;
     }
@@ -200,7 +207,9 @@ export function typeOf(schema: JsonSchema | undefined, depth = 0): string {
       return names;
     }
 
-    const typed = braced(fields.map((f) => `${f.name}${f.optional ? "?" : ""}: ${typeOf(f.schema, depth + 1)}`));
+    const typed = braced(
+      fields.map((f) => `${f.name}${f.optional ? "?" : ""}: ${typeOf(f.schema, depth + 1)}`),
+    );
     // Typed fields when they read at a glance; the names alone when they would make a wall.
     return typed.length <= WIDE ? typed : names;
   }
@@ -224,7 +233,9 @@ export function shapeLines(schema: JsonSchema | undefined, indent = ""): readonl
     const values = listed.map((v) => JSON.stringify(v));
     const line = values.join(" | ");
     // A long list reads one value a line.
-    return line.length <= WIDE ? [`${indent}${line}`] : [`${indent}one of:`, ...values.map((v) => `${indent}  - ${v}`)];
+    return line.length <= WIDE
+      ? [`${indent}${line}`]
+      : [`${indent}one of:`, ...values.map((v) => `${indent}  - ${v}`)];
   }
 
   if (Array.isArray(schema.anyOf)) {
@@ -248,13 +259,17 @@ export function shapeLines(schema: JsonSchema | undefined, indent = ""): readonl
       const label = `${indent}${f.name}${f.optional ? "?" : ""}:`;
       const [head] = inner;
       // A plain field fits on its own line; an object or a union opens below its name.
-      return inner.length === 1 && head !== undefined ? [`${label} ${head.trimStart()}`] : [label, ...inner];
+      return inner.length === 1 && head !== undefined
+        ? [`${label} ${head.trimStart()}`]
+        : [label, ...inner];
     });
   }
 
   if (schema.type === "array") {
     const inner = shapeLines(schema.items as JsonSchema | undefined, `${indent}  `);
-    return inner.length === 1 ? [`${indent}${(inner[0] ?? "").trimStart()}[]`] : [`${indent}a list of:`, ...inner];
+    return inner.length === 1
+      ? [`${indent}${(inner[0] ?? "").trimStart()}[]`]
+      : [`${indent}a list of:`, ...inner];
   }
 
   return [`${indent}${scalar(schema)}`];

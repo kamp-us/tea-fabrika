@@ -1,9 +1,11 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Ledger } from "@kampus/fabrika-old";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { ledgerNameOf, localLedger, portOf } from "./ledger.ts";
 
 // tsh's ledger: the Durable Object in Miniflare, one per fabrika home. One tsh at a time holds it;
@@ -12,14 +14,18 @@ import { ledgerNameOf, localLedger, portOf } from "./ledger.ts";
 describe("ledgerNameOf and portOf", () => {
   it("a name keeps letters, digits and dashes, and drops the file's ending", () => {
     expect(ledgerNameOf("github-demlik.sqlite")).toBe("github-demlik");
-    expect(ledgerNameOf("folders-My Repo-0a1b2c3d4e5f.sqlite")).toBe("folders-my-repo-0a1b2c3d4e5f");
+    expect(ledgerNameOf("folders-My Repo-0a1b2c3d4e5f.sqlite")).toBe(
+      "folders-my-repo-0a1b2c3d4e5f",
+    );
   });
 
   it("a data folder has one port, below the ports any system gives outgoing connections", () => {
     expect(portOf("/srv/a/ledgers/local")).toBe(portOf("/srv/a/ledgers/local"));
     expect(portOf("/srv/a/ledgers/local")).not.toBe(portOf("/srv/b/ledgers/local"));
     // Linux gives outgoing connections local ports from 32768, macOS and Windows from 49152.
-    const ports = Array.from({ length: 2_000 }, (_, i) => portOf(`/tmp/h-${i.toString(36)}/ledgers/local`));
+    const ports = Array.from({ length: 2_000 }, (_, i) =>
+      portOf(`/tmp/h-${i.toString(36)}/ledgers/local`),
+    );
     expect(Math.min(...ports)).toBeGreaterThanOrEqual(12_000);
     expect(Math.max(...ports)).toBeLessThan(32_000);
   });

@@ -1,6 +1,7 @@
 import { defineMachine, noop } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { isPortName } from "./bridge.ts";
 import { type Attached, type Read, reader } from "./messages.ts";
 
@@ -43,7 +44,9 @@ import { type Attached, type Read, reader } from "./messages.ts";
 export const PROTOCOL = 3;
 
 /** A port's name, as the page's bridge takes it (bridge.ts). */
-const Port = Schema.String.check(Schema.makeFilter((name) => isPortName(name) || "not a port's name"));
+const Port = Schema.String.check(
+  Schema.makeFilter((name) => isPortName(name) || "not a port's name"),
+);
 
 /**
  * The app's hello. Since version 3 it names the project the window is for, by its key
@@ -199,7 +202,10 @@ type Step = readonly [Link, readonly LinkCmd[]];
 
 const ctxOf = (s: Link): LinkCtx => ({ side: s.side, ours: s.ours });
 
-const closed = (s: Link, why: string): Step => [{ ...ctxOf(s), at: "closed", why }, [drop({ why })]];
+const closed = (s: Link, why: string): Step => [
+  { ...ctxOf(s), at: "closed", why },
+  [drop({ why })],
+];
 
 /** Whatever comes once the link is refused or closed changes nothing, and says nothing. */
 const over = (s: Link): boolean => s.at === "refused" || s.at === "closed";
@@ -207,7 +213,10 @@ const over = (s: Link): boolean => s.at === "refused" || s.at === "closed";
 export const linkMachine = defineMachine({
   types: { model: {} as Link, msg: {} as LinkMsg, ctx: {} as LinkCtx },
   cmds: [greet, deliver, refuse, drop],
-  init: (_loaded, ctx) => [{ ...ctx, at: "hello" }, ctx.side === "app" ? [greet({ version: ctx.ours })] : []],
+  init: (_loaded, ctx) => [
+    { ...ctx, at: "hello" },
+    ctx.side === "app" ? [greet({ version: ctx.ours })] : [],
+  ],
   update: {
     hello: (s, m) => {
       if (over(s)) {

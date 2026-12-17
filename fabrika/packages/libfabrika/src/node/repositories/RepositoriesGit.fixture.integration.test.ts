@@ -9,6 +9,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+
 import * as GitLaws from "./GitLaws.test-support.ts";
 import { fixture, git } from "./RepositoriesGit.test-support.ts";
 
@@ -30,9 +31,13 @@ describe.each(GitLaws.gits)("T878 fixture, $name git", ({ services }) => {
         const head = `ref: refs/heads/${branch}\tHEAD\n${commit}\tHEAD`;
         expect(yield* git(repo, ["ls-remote", "--symref", "--", "origin", "HEAD"])).toBe(head);
         const localRefs = yield* git(repo, ["ls-remote", "--symref", "--", ".", "HEAD"]);
-        expect(localRefs.split("\n").filter((line) => line.endsWith("\tHEAD"))).toEqual(head.split("\n"));
+        expect(localRefs.split("\n").filter((line) => line.endsWith("\tHEAD"))).toEqual(
+          head.split("\n"),
+        );
         expect(yield* git(repo, ["rev-parse", `refs/remotes/origin/${branch}`])).toBe(commit);
-        expect(yield* fs.readFileString(path.join(repo, ".fabrika/fabrika.toml"))).toBe('fabrika-version = "0.0.0"\n');
+        expect(yield* fs.readFileString(path.join(repo, ".fabrika/fabrika.toml"))).toBe(
+          'fabrika-version = "0.0.0"\n',
+        );
         expect(yield* fs.readFileString(path.join(repo, "source.txt"))).toBe("committed source");
       }).pipe(Effect.provide(services)),
     );
@@ -70,38 +75,46 @@ const fixtureFiles = Layer.merge(
 );
 
 for (const stdout of ["", "partial output\n"]) {
-  it.effect(`scenario: fixture stops at a refused push ${stdout === "" ? "without" : "with"} stdout`, () => {
-    const diagnostic = "fatal: the receiving end does not support this repository's hash algorithm";
-    const refused = handle(128, stdout, `  ${diagnostic}\n`);
-    const succeeded = handle(0, "", "");
-    let released = 0;
-    const spawner = ChildProcessSpawner.make((command) =>
-      Effect.acquireRelease(
-        Effect.succeed(ChildProcess.isStandardCommand(command) && command.args[0] === "push" ? refused : succeeded),
-        () =>
-          Effect.sync(() => {
-            released++;
-          }),
-      ),
-    );
+  it.effect(
+    `scenario: fixture stops at a refused push ${stdout === "" ? "without" : "with"} stdout`,
+    () => {
+      const diagnostic =
+        "fatal: the receiving end does not support this repository's hash algorithm";
+      const refused = handle(128, stdout, `  ${diagnostic}\n`);
+      const succeeded = handle(0, "", "");
+      let released = 0;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.acquireRelease(
+          Effect.succeed(
+            ChildProcess.isStandardCommand(command) && command.args[0] === "push"
+              ? refused
+              : succeeded,
+          ),
+          () =>
+            Effect.sync(() => {
+              released++;
+            }),
+        ),
+      );
 
-    return Effect.gen(function* () {
-      const result = yield* Effect.result(fixture("sha256", "release"));
-      expect(Result.isFailure(result)).toBe(true);
-      const failure = Result.getOrThrow(Result.flip(result));
-      expect(failure.message).toBe(`git push /fixture/origin.git release exited 128: ${diagnostic}`);
-      expect(yield* Recorder.calls(Spawner)).toHaveLength(5);
-      expect(released).toBe(5);
-      const calls = yield* Recorder.calls(Spawner, "spawn");
-      expect(calls.map(([command]) => (ChildProcess.isStandardCommand(command) ? command.args[0] : null))).toEqual([
-        "init",
-        "init",
-        "add",
-        "commit",
-        "push",
-      ]);
-    }).pipe(Effect.provide(Layer.merge(fixtureFiles, Recorder.layer(Spawner, spawner))));
-  });
+      return Effect.gen(function* () {
+        const result = yield* Effect.result(fixture("sha256", "release"));
+        expect(Result.isFailure(result)).toBe(true);
+        const failure = Result.getOrThrow(Result.flip(result));
+        expect(failure.message).toBe(
+          `git push /fixture/origin.git release exited 128: ${diagnostic}`,
+        );
+        expect(yield* Recorder.calls(Spawner)).toHaveLength(5);
+        expect(released).toBe(5);
+        const calls = yield* Recorder.calls(Spawner, "spawn");
+        expect(
+          calls.map(([command]) =>
+            ChildProcess.isStandardCommand(command) ? command.args[0] : null,
+          ),
+        ).toEqual(["init", "init", "add", "commit", "push"]);
+      }).pipe(Effect.provide(Layer.merge(fixtureFiles, Recorder.layer(Spawner, spawner))));
+    },
+  );
 }
 
 it.effect("scenario: git returns trimmed stdout from one successful child even with stderr", () => {

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module"; // edge: Electron exports its executable through Node's require resolution
+
 // P19 fabrika/. Host-only. The guard is a separate process, so worker SIGKILL cannot skip cleanup; its
 // own entry is P19Guard.test-support.ts, so the guard's bundle carries no compiler.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -37,8 +38,8 @@ import {
 } from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
-
 import { rolldown, type PreRenderedChunk } from "rolldown";
+
 import { build } from "../../src/build.ts";
 import { BrainInput } from "./P19Brain.test-support.ts";
 import {
@@ -54,9 +55,14 @@ import {
   wait,
 } from "./P19Guard.test-support.ts";
 
-const fail = (cause: unknown) => HostError.make({ reason: "host-check", cause: Redacted.make(cause) });
+const fail = (cause: unknown) =>
+  HostError.make({ reason: "host-check", cause: Redacted.make(cause) });
 
-export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, output: string, root: string) {
+export const bundle = Effect.fn("P19Host.bundle")(function* (
+  source: string,
+  output: string,
+  root: string,
+) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
@@ -73,7 +79,9 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
           // The app's package.json says "sideEffects": false, which drops the guard's, the controller's and the
           // brain file's mains.
           treeshake: {
-            moduleSideEffects: [{ test: /P19(?:Launchd|Brain|Guard)\.test-support\.ts$/, sideEffects: true }],
+            moduleSideEffects: [
+              { test: /P19(?:Launchd|Brain|Guard)\.test-support\.ts$/, sideEffects: true },
+            ],
           },
           plugins: [
             {
@@ -92,7 +100,11 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
                   if (!dependencies.has(resolved)) {
                     dependencies.set(
                       resolved,
-                      path.join(`${output}.dependencies`, String(dependencies.size), path.basename(resolved)),
+                      path.join(
+                        `${output}.dependencies`,
+                        String(dependencies.size),
+                        path.basename(resolved),
+                      ),
                     );
                   }
 
@@ -155,7 +167,10 @@ export const bundle = Effect.fn("P19Host.bundle")(function* (source: string, out
 });
 
 /** A child controller releases only its own handles. It must leave the launchd brain running. */
-const controller = Effect.fn("P19Host.controller")(function* (specFile: string, snapshotFile: string) {
+const controller = Effect.fn("P19Host.controller")(function* (
+  specFile: string,
+  snapshotFile: string,
+) {
   const fs = yield* FileSystem.FileSystem;
 
   const spec = yield* fs
@@ -197,7 +212,11 @@ const controller = Effect.fn("P19Host.controller")(function* (specFile: string, 
       const groups = (yield* fs.exists(`${spec.home}/groups.json`))
         ? yield* fs
             .readFileString(`${spec.home}/groups.json`)
-            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessGroups.Saved))))
+            .pipe(
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessGroups.Saved)),
+              ),
+            )
         : [];
 
       for (const group of groups) {
@@ -206,7 +225,9 @@ const controller = Effect.fn("P19Host.controller")(function* (specFile: string, 
         }
       }
 
-      return (yield* listening(spec.url)) ? Children.cases.waiting.make({}) : Children.cases.gone.make({});
+      return (yield* listening(spec.url))
+        ? Children.cases.waiting.make({})
+        : Children.cases.gone.make({});
     }).pipe(
       Effect.mapError((cause: unknown) =>
         BrainProbeError.make({ reason: Cleanup.make({ cause: Redacted.make(cause) }) }),
@@ -219,8 +240,12 @@ const controller = Effect.fn("P19Host.controller")(function* (specFile: string, 
       spec,
       settings,
       probe,
-      (_target: "record" | "bucket", _name: string, _method: string, _args: ReadonlyArray<unknown>) =>
-        Effect.succeed(Written.cases.written.make({})),
+      (
+        _target: "record" | "bucket",
+        _name: string,
+        _method: string,
+        _args: ReadonlyArray<unknown>,
+      ) => Effect.succeed(Written.cases.written.make({})),
     ),
   );
 
@@ -274,7 +299,13 @@ export const phases = Effect.fn("P19Host.phases")(function* (file: string, guard
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
-  let record: typeof Progress.Type = { guardMs, phase: null, starts: [], stops: [], replacementMs: 0 };
+  let record: typeof Progress.Type = {
+    guardMs,
+    phase: null,
+    starts: [],
+    stops: [],
+    replacementMs: 0,
+  };
 
   const write = (rest: Record<string, unknown>) =>
     fs
@@ -321,7 +352,10 @@ export const check = Effect.fn("P19Host.check")(function* () {
   const executable: string = createRequire(path.join(app, "package.json"))("electron");
   // The OS chooses a disposable listener only in this host check, never in BrainService policy.
   const chosen = Number(yield* Env.String("FABRIKA_P19_PORT").pipe(Env.withDefault("")));
-  yield* checked(Number.isInteger(chosen) && chosen > 1024 && chosen < 65535, "supply-isolated-host-port");
+  yield* checked(
+    Number.isInteger(chosen) && chosen > 1024 && chosen < 65535,
+    "supply-isolated-host-port",
+  );
   const url = `http://127.0.0.1:${chosen}`;
   yield* checked(!(yield* listening(url)), "host-port-is-already-owned");
 
@@ -332,7 +366,9 @@ export const check = Effect.fn("P19Host.check")(function* () {
     person: Sources.file("person", { value: {}, spans: [] }),
   });
 
-  const settings = yield* Snapshot.make(Declarations.all, resolved).pipe(Effect.provide(Digest.layerWebCrypto));
+  const settings = yield* Snapshot.make(Declarations.all, resolved).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+  );
   const built = yield* build({ out: `${home}/build` });
   const helper = path.resolve(import.meta.dirname, "P19Launchd.test-support.ts");
   const guardEntry = path.resolve(import.meta.dirname, "P19Guard.test-support.ts");
@@ -349,7 +385,11 @@ export const check = Effect.fn("P19Host.check")(function* () {
         built: { build: built.build, brain: built.brain, programs: built.programs },
         options: {
           name: "p19-isolated",
-          founding: { person: "person_01m6v5270hf3c8x2q7w9z4k5mn", founder: "public-host-test", window: null },
+          founding: {
+            person: "person_01m6v5270hf3c8x2q7w9z4k5mn",
+            founder: "public-host-test",
+            window: null,
+          },
           settings,
           repo: null,
           home,
@@ -374,7 +414,10 @@ export const check = Effect.fn("P19Host.check")(function* () {
     build: built.build,
   });
 
-  yield* fs.writeFileString(`${home}/spec.json`, yield* Schema.encodeEffect(Schema.fromJsonString(BrainSpec))(spec));
+  yield* fs.writeFileString(
+    `${home}/spec.json`,
+    yield* Schema.encodeEffect(Schema.fromJsonString(BrainSpec))(spec),
+  );
   yield* fs.writeFileString(
     `${home}/snapshot.json`,
     yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(settings),
@@ -386,7 +429,9 @@ export const check = Effect.fn("P19Host.check")(function* () {
   yield* checked(plist.code === 0, "plist-does-not-compile");
 
   const job = yield* Schema.decodeEffect(
-    Schema.fromJsonString(Schema.Struct({ Label: Schema.String, ProgramArguments: Schema.Array(Schema.String) })),
+    Schema.fromJsonString(
+      Schema.Struct({ Label: Schema.String, ProgramArguments: Schema.Array(Schema.String) }),
+    ),
   )(plist.stdout);
 
   yield* checked(
@@ -406,13 +451,17 @@ export const check = Effect.fn("P19Host.check")(function* () {
 
   yield* fs.writeFileString(`${home}/guard.json`, Formatter.formatJson(config));
 
-  const watcher = yield* ChildProcess.make(process.execPath, [guardFile, "p19:guard", `${home}/guard.json`], {
-    cwd: root,
-    detached: true,
-    stdin: "ignore",
-    stdout: "ignore",
-    stderr: "ignore",
-  });
+  const watcher = yield* ChildProcess.make(
+    process.execPath,
+    [guardFile, "p19:guard", `${home}/guard.json`],
+    {
+      cwd: root,
+      detached: true,
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "ignore",
+    },
+  );
 
   // The ready file or the guard's exit, whichever comes first: a guard that crashes fails at once with
   // its exit code. How long the guard took is recorded even when it did not come, since that run's
@@ -432,7 +481,10 @@ export const check = Effect.fn("P19Host.check")(function* () {
   yield* Effect.addFinalizer(() =>
     fs
       .writeFileString(`${home}/guard.stop`, "stop")
-      .pipe(Effect.andThen(wait(fs.exists(`${home}/guard.result`), config.stopTimeout * 3)), Effect.orDie),
+      .pipe(
+        Effect.andThen(wait(fs.exists(`${home}/guard.result`), config.stopTimeout * 3)),
+        Effect.orDie,
+      ),
   );
 
   const launch = Effect.fnUntraced(function* (mode?: string) {
@@ -453,7 +505,10 @@ export const check = Effect.fn("P19Host.check")(function* () {
     if (mode === "--stop") {
       yield* checked((yield* child.exitCode) === 0, "stop-controller-failed");
     } else {
-      yield* wait(fs.exists(`${home}/controller.ready`), Number(settings.values["desktop.brain-start-timeout"]));
+      yield* wait(
+        fs.exists(`${home}/controller.ready`),
+        Number(settings.values["desktop.brain-start-timeout"]),
+      );
 
       if (mode === "--release") {
         yield* checked((yield* child.exitCode) === 0, "controller-release-failed");
@@ -480,7 +535,9 @@ export const check = Effect.fn("P19Host.check")(function* () {
 
         const observed = yield* fs
           .readFileString(`${home}/groups.json`)
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessGroups.Saved))));
+          .pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ProcessGroups.Saved))),
+          );
 
         return Arr.every(expected, (group) => observed.includes(group));
       }),
@@ -507,7 +564,8 @@ export const check = Effect.fn("P19Host.check")(function* () {
     yield* checked(first._tag === "loaded" && first.pid !== null, "no-running-brain");
     yield* client.kill({ killSignal: "SIGKILL" });
     yield* checked(
-      Formatter.formatJson(yield* status(config.target)) === Formatter.formatJson(first) && (yield* listening(url)),
+      Formatter.formatJson(yield* status(config.target)) === Formatter.formatJson(first) &&
+        (yield* listening(url)),
       "controller-death-stopped-brain",
     );
     yield* launch("--release");
@@ -527,7 +585,11 @@ export const check = Effect.fn("P19Host.check")(function* () {
           const ready = yield* fs
             .readFileString(`${home}/ready.json`)
             .pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })))),
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(
+                  Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })),
+                ),
+              ),
             );
 
           return (
@@ -567,27 +629,40 @@ export const check = Effect.fn("P19Host.check")(function* () {
     root,
   );
   const normal = yield* Schema.decodeEffect(BrainSpec)({ ...spec, args: [fixture] });
-  yield* fs.writeFileString(`${home}/spec.json`, yield* Schema.encodeEffect(Schema.fromJsonString(BrainSpec))(normal));
+  yield* fs.writeFileString(
+    `${home}/spec.json`,
+    yield* Schema.encodeEffect(Schema.fromJsonString(BrainSpec))(normal),
+  );
   const normalContext = yield* Layer.build(Native.layer(normal, settings));
   const normalControl = Context.get(normalContext, BrainControl);
   yield* normalControl.install;
   yield* normalControl.start;
-  yield* wait(fs.exists(`${home}/fixture-ready.json`), Number(settings.values["desktop.brain-start-timeout"]));
+  yield* wait(
+    fs.exists(`${home}/fixture-ready.json`),
+    Number(settings.values["desktop.brain-start-timeout"]),
+  );
   const normalReady = yield* fs.readFileString(`${home}/fixture-ready.json`);
   yield* fs.writeFileString(`${home}/exit-normally`, "exit");
   yield* wait(
-    status(config.target).pipe(Effect.map((value) => value._tag === "loaded" && value.pid === null)),
+    status(config.target).pipe(
+      Effect.map((value) => value._tag === "loaded" && value.pid === null),
+    ),
     config.stopTimeout,
   );
   const throttle = Number(settings.values["desktop.brain-throttle"]) * 1000;
   const until = (yield* Clock.currentTimeMillis) + throttle * 3;
   yield* Effect.gen(function* () {
-    yield* checked((yield* fs.readFileString(`${home}/fixture-ready.json`)) === normalReady, "normal-exit-restarted");
+    yield* checked(
+      (yield* fs.readFileString(`${home}/fixture-ready.json`)) === normalReady,
+      "normal-exit-restarted",
+    );
     const current = yield* status(config.target);
     yield* checked(current._tag === "loaded" && current.pid === null, "normal-exit-restarted");
 
     return (yield* Clock.currentTimeMillis) >= until;
-  }).pipe(Effect.repeat({ schedule: Schedule.spaced(`${config.poll} millis`), until: (done) => done }));
+  }).pipe(
+    Effect.repeat({ schedule: Schedule.spaced(`${config.poll} millis`), until: (done) => done }),
+  );
   yield* progress.end((yield* Clock.currentTimeMillis) - fixtureAt);
   yield* launch("--stop");
 
@@ -617,7 +692,14 @@ export const check = Effect.fn("P19Host.check")(function* () {
 
   const leftovers: ReadonlyArray<string> = [];
 
-  return { starts: record.starts, guardMs, replacement: true, controllerDeath: true, normalExit: true, leftovers };
+  return {
+    starts: record.starts,
+    guardMs,
+    replacement: true,
+    controllerDeath: true,
+    normalExit: true,
+    leftovers,
+  };
 });
 
 if (process.argv[2] === "p19:controller") {

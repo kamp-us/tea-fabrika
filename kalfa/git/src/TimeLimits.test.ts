@@ -3,9 +3,21 @@
 // where an adapter builds its layer and names `limits.remote`. No git runs here: the adapters' own laws are in ProcessFetch.test.ts and
 // ProcessRepository.test.ts. L3 is L2 for `time`.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Duration, Effect, Exit, Fiber, Layer, Option, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Result,
+  Schema,
+} from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
@@ -45,7 +57,9 @@ const SIGNED = Commit.Signature.make({
 type Repo = Repository.Repository["Service"];
 
 /** Each call `make` runs under `limits.time`, with inputs that pass its own checks, so the call reaches the stand-in. */
-const LOCAL: ReadonlyArray<readonly [name: string, call: (repo: Repo) => Effect.Effect<unknown, unknown>]> = [
+const LOCAL: ReadonlyArray<
+  readonly [name: string, call: (repo: Repo) => Effect.Effect<unknown, unknown>]
+> = [
   ["readCommit", (repo) => repo.readCommit(ID)],
   ["readRefs", (repo) => repo.readRefs(UNDER)],
   ["walk", (repo) => repo.walk({ include: [ID], exclude: [] })],
@@ -58,11 +72,24 @@ const LOCAL: ReadonlyArray<readonly [name: string, call: (repo: Repo) => Effect.
   ["readText", (repo) => repo.readText(ID, PATH)],
   ["diff", (repo) => repo.diff(ID, OTHER)],
   ["editTree", (repo) => repo.editTree(ID, new Map())],
-  ["writeCommit", (repo) => repo.writeCommit({ tree: TREE, parents: [ID], author: SIGNED, message: "a message" })],
+  [
+    "writeCommit",
+    (repo) => repo.writeCommit({ tree: TREE, parents: [ID], author: SIGNED, message: "a message" }),
+  ],
   ["moveRef", (repo) => repo.moveRef({ ref: UNDER, from: Option.none(), to: ID })],
   ["mergeTrees", (repo) => repo.mergeTrees({ mergeBase: ID, ours: OTHER, theirs: THIRD })],
   ["rebase", (repo) => repo.rebase({ upstream: ID, commit: OTHER, onto: THIRD })],
-  ["squash", (repo) => repo.squash({ upstream: ID, commit: OTHER, onto: THIRD, author: SIGNED, message: "a message" })],
+  [
+    "squash",
+    (repo) =>
+      repo.squash({
+        upstream: ID,
+        commit: OTHER,
+        onto: THIRD,
+        author: SIGNED,
+        message: "a message",
+      }),
+  ],
 ];
 
 /** Where a fetch hangs: in the adapter's URL, in the slot's answer, or in the adapter's read. */
@@ -122,7 +149,10 @@ const standIn = (hold: Hold, steps: Array<string>) => {
 };
 
 /** The two orders of the limits: the remote limit above the time limit, and below it. */
-const ORDERS = ["(a) the remote limit above the time limit", "(b) the remote limit below the time limit"] as const;
+const ORDERS = [
+  "(a) the remote limit above the time limit",
+  "(b) the remote limit below the time limit",
+] as const;
 
 // Plant (L1): keep `limited` (time) on `fetch`, so it ends at `time`, red at (a) and (b); `Duration.min(time, remote)` on fetch, red at (a); `Duration.max(time, remote)`,
 // red at (b); give every call `remoteLimited`, so each local call is red at (a) and (b); give `rebase` (or `rangePatchId`) `remoteLimited`, so (c) is red; run `remoteUrl`
@@ -141,13 +171,21 @@ it.effect.prop(
         const remote = above ? base + gap : base;
 
         // Each call, hung, is still running 1 ms before its limit and has failed TimedOut at it.
-        const cut = (place: string, call: Effect.Effect<unknown, unknown>, limit: number, limitName: string) =>
+        const cut = (
+          place: string,
+          call: Effect.Effect<unknown, unknown>,
+          limit: number,
+          limitName: string,
+        ) =>
           Effect.gen(function* () {
             const fiber = yield* Effect.forkChild(Effect.result(call));
             yield* settle;
             yield* TestClock.adjust(Duration.subtract(Duration.seconds(limit), Duration.millis(1)));
             yield* settle;
-            expect(fiber.pollUnsafe(), `${place}: still running 1 ms before ${limitName}`).toBeUndefined();
+            expect(
+              fiber.pollUnsafe(),
+              `${place}: still running 1 ms before ${limitName}`,
+            ).toBeUndefined();
 
             yield* TestClock.adjust(Duration.millis(1));
             yield* settle;
@@ -157,7 +195,10 @@ it.effect.prop(
             expect(Result.isFailure(result), `${place}: it fails`).toBe(true);
 
             if (Result.isFailure(result)) {
-              expect(Schema.is(Repository.TimedOut)(result.failure), `${place}: it fails TimedOut`).toBe(true);
+              expect(
+                Schema.is(Repository.TimedOut)(result.failure),
+                `${place}: it fails TimedOut`,
+              ).toBe(true);
 
               if (Schema.is(Repository.TimedOut)(result.failure)) {
                 expect(
@@ -170,7 +211,10 @@ it.effect.prop(
 
         for (const [name, call] of LOCAL) {
           const { raw } = standIn("fetch", []);
-          const repo = Repository.make(raw, settings({ time: `${time} seconds`, remote: `${remote} seconds` }));
+          const repo = Repository.make(
+            raw,
+            settings({ time: `${time} seconds`, remote: `${remote} seconds` }),
+          );
           yield* cut(`${order}, ${name}`, call(repo), time, "limits.time");
           reached.push(`${order}, ${name}`);
         }
@@ -178,8 +222,13 @@ it.effect.prop(
         for (const hold of HOLDS) {
           const steps: Array<string> = [];
           const { raw, slot } = standIn(hold, steps);
-          const repo = Repository.make(raw, settings({ time: `${time} seconds`, remote: `${remote} seconds` }));
-          const fetch = repo.fetch({ remote: Remote.named(ORIGIN), under: UNDER }).pipe(Effect.provide(slot));
+          const repo = Repository.make(
+            raw,
+            settings({ time: `${time} seconds`, remote: `${remote} seconds` }),
+          );
+          const fetch = repo
+            .fetch({ remote: Remote.named(ORIGIN), under: UNDER })
+            .pipe(Effect.provide(slot));
           yield* cut(`${order}, a fetch hung in ${hold}`, fetch, remote, "limits.remote");
 
           expect(
@@ -218,8 +267,11 @@ it.effect(
 
       // Built by hand and never decoded: the type refuses both, and `make` must too.
       const withTen = Object.fromEntries([...others, ["remote", "ten"]]);
-      // @ts-expect-error limits with no remote key is not `Settings`.
-      const noRemote: Settings.Settings = { limits: Object.fromEntries(others), committer: good.committer };
+      const noRemote: Settings.Settings = {
+        // @ts-expect-error limits with no remote key is not `Settings`.
+        limits: Object.fromEntries(others),
+        committer: good.committer,
+      };
       // @ts-expect-error limits built from a record are not `Settings`, whatever their remote holds.
       const tenRemote: Settings.Settings = { limits: withTen, committer: good.committer };
 
@@ -241,8 +293,13 @@ it.effect(
         expect(Exit.isFailure(exit), `${label}: building the layer fails`).toBe(true);
 
         if (Exit.isFailure(exit)) {
-          expect(Cause.hasDies(exit.cause), `${label}: it dies, since the settings are no error to handle`).toBe(true);
-          expect(Cause.pretty(exit.cause), `${label}: the error names limits.remote`).toMatch(/limits\W+remote/);
+          expect(
+            Cause.hasDies(exit.cause),
+            `${label}: it dies, since the settings are no error to handle`,
+          ).toBe(true);
+          expect(Cause.pretty(exit.cause), `${label}: the error names limits.remote`).toMatch(
+            /limits\W+remote/,
+          );
         }
       }
 
@@ -269,8 +326,11 @@ it.effect(
 
       // Built by hand and never decoded: the type refuses both, and `make` must too.
       const withTen = Object.fromEntries([...others, ["time", "ten"]]);
-      // @ts-expect-error limits with no time key is not `Settings`.
-      const noTime: Settings.Settings = { limits: Object.fromEntries(others), committer: good.committer };
+      const noTime: Settings.Settings = {
+        // @ts-expect-error limits with no time key is not `Settings`.
+        limits: Object.fromEntries(others),
+        committer: good.committer,
+      };
       // @ts-expect-error limits built from a record are not `Settings`, whatever their time holds.
       const tenTime: Settings.Settings = { limits: withTen, committer: good.committer };
 
@@ -292,8 +352,13 @@ it.effect(
         expect(Exit.isFailure(exit), `${label}: building the layer fails`).toBe(true);
 
         if (Exit.isFailure(exit)) {
-          expect(Cause.hasDies(exit.cause), `${label}: it dies, since the settings are no error to handle`).toBe(true);
-          expect(Cause.pretty(exit.cause), `${label}: the error names limits.time`).toMatch(/limits\W+time/);
+          expect(
+            Cause.hasDies(exit.cause),
+            `${label}: it dies, since the settings are no error to handle`,
+          ).toBe(true);
+          expect(Cause.pretty(exit.cause), `${label}: the error names limits.time`).toMatch(
+            /limits\W+time/,
+          );
         }
       }
     }),

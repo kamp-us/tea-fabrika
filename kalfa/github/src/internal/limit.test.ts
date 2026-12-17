@@ -1,6 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import { DateTime, Duration, Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import { between, CreateIssue, SEED } from "../GitHub.test-support.ts";
 import * as GitHub from "../GitHub.ts";
 import { sending } from "./limit.ts";
@@ -12,7 +13,11 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const elapsed of [1000, 1000 + lag]) {
         const until = DateTime.makeUnsafe(epoch);
-        const limited = new GitHub.RateLimited({ operation: CreateIssue.route, limit: "secondary", until });
+        const limited = new GitHub.RateLimited({
+          operation: CreateIssue.route,
+          limit: "secondary",
+          until,
+        });
         yield* TestClock.setTime(epoch + elapsed);
 
         let sends = 0;

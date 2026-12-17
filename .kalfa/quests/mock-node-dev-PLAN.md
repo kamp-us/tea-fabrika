@@ -4,28 +4,28 @@ Plancheck-Version: 3
 # Plan: the mock sweep in `libfabrika/src/node/dev`, in next/: 15 spies and 2 call matchers go, `process.kill` moves behind a `Signals` service, and lint holds the folder at zero (ticket 1067)
 
 This is `next/` only. Today's app is not touched. It builds
- (no `vi.spyOn` in a test: the call goes
+(no `vi.spyOn` in a test: the call goes
 through a service and the law's layer records it) and
- (the `Recorder` is our one way to
+(the `Recorder` is our one way to
 watch calls), for one folder of the sweep that
 [the recorder plan](./recorder-PLAN.md#size) lists:
 `next/packages/libfabrika/src/node/dev`. Amendment 2026-11-15: it also builds
 
 (libfabrika writes output only through Effect's `Console`, law M3) and follows
- and
+and
 [0018](../../../.kalfa/decisions/0018-cloudflare-only-through-alchemy.md).
 
 ```ts
 // The whole idea, on the L6 law of local-dev.laws.test.ts. A sketch, not compiled.
 // Before: the test framework patches the global, and the law reads `any` args.
 const kill = vi.spyOn(process, "kill").mockImplementation(refuses(code));
-yield* signal(pid, name).pipe(Effect.exit);
+yield * signal(pid, name).pipe(Effect.exit);
 expect(kill.mock.calls).toEqual([[pid, name]]);
 
 // After: `signal` asks for the `Signals` service, and the law records its calls, typed.
 const signals = SignalsTest.layer({ fails: { send: new SignalError({ reason }) } });
-yield* signal(pid, name).pipe(Effect.exit);
-expect(yield* Recorder.calls(Signals)).toEqual([{ method: "send", args: [pid, name] }]);
+yield * signal(pid, name).pipe(Effect.exit);
+expect(yield * Recorder.calls(Signals)).toEqual([{ method: "send", args: [pid, name] }]);
 // ...all inside Effect.provide(signals)
 ```
 
@@ -37,11 +37,11 @@ expect(yield* Recorder.calls(Signals)).toEqual([{ method: "send", args: [pid, na
   because `dev-client.test-support.ts:10` builds the `FetchHttpClient.Fetch` reference as "call
   whatever `globalThis.fetch` is now". The fix is in that test file: each law provides its own
   `Fetch` function. No product line changes for `fetch`.
-**Amendment (2026-11-15, merge session rulings).** Both open questions were answered; the two
-doubts below are kept as written, each marked. Coverage is never lost (ruling 4). The lock refuses
-all five methods with node's M1 as its law (ruling 2), which raised open question 3 for the merge
-session; the laptop lead answered it the same day (no interim lock, and this folder's lock stays
-out of this sweep). The slice lands on the sweep's one fold branch (ruling 1).
+  **Amendment (2026-11-15, merge session rulings).** Both open questions were answered; the two
+  doubts below are kept as written, each marked. Coverage is never lost (ruling 4). The lock refuses
+  all five methods with node's M1 as its law (ruling 2), which raised open question 3 for the merge
+  session; the laptop lead answered it the same day (no interim lock, and this folder's lock stays
+  out of this sweep). The slice lands on the sweep's one fold branch (ruling 1).
 
 - **The watch law's `console.warn` spy needs an owner answer (open question 1).** (Answered
   2026-11-15: `watch.ts` takes app-e2e's answer for `bundle.ts`, routing Rolldown's warnings
@@ -137,13 +137,17 @@ export const make = (kill: (pid: number, signal: string) => void): Signals["Serv
   send: (pid, signal) =>
     Effect.try({
       try: () => kill(pid, signal),
-      catch: (cause) => new SignalError({ reason: isMissing(cause) ? "missing" : "refused", cause }),
+      catch: (cause) =>
+        new SignalError({ reason: isMissing(cause) ? "missing" : "refused", cause }),
     }),
 });
 
 // next/packages/libfabrika/src/node/dev/SignalsNode.ts. A sketch.
 // The one line in next/'s product code that calls process.kill.
-export const layer = Layer.succeed(Signals, make((pid, signal) => process.kill(pid, signal)));
+export const layer = Layer.succeed(
+  Signals,
+  make((pid, signal) => process.kill(pid, signal)),
+);
 
 // next/packages/libfabrika/src/node/dev/SignalsTest.ts, beside its service. A sketch.
 export const layer = (
@@ -157,7 +161,10 @@ export const layer = (
 // `SignalError` and `isMissing` move out; what `signal` does is the same.
 export const signal = (pid: number, name: Signal): Effect.Effect<void, never, Signals> =>
   Signals.use((signals) => signals.send(pid, name)).pipe(
-    Effect.catchIf((error) => error.reason === "missing", () => Effect.void),
+    Effect.catchIf(
+      (error) => error.reason === "missing",
+      () => Effect.void,
+    ),
     Effect.orDie,
   );
 ```
@@ -232,8 +239,8 @@ a law owns, not services, the case the Recorder pattern leaves to the law
   finds none on main at `0683861`, so this folder expects no exception line. The one exception
   line in libfabrika, which this plan expects too:
 
-  | Exception line | Reason, written on its disable line |
-  |---|---|
+  | Exception line                                                                                                       | Reason, written on its disable line                                                                                                                |
+  | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
   | `next/packages/libfabrika/src/node/client/JournalSqlite.child.test-support.ts:37`, `process.stdout.write("ready\n")` | `-- a child process's ready line on its own stdout, which the parent law reads as its start signal; it is the process's output channel, not a log` |
 
 ### The watch law's warnings (open question 1, answered 2026-11-15)
@@ -250,7 +257,7 @@ slice lands after the app-e2e slice, whose patch adds `warnLines`.
 
 ```ts
 // next/packages/libfabrika/src/node/dev/watch.ts:121, after. A sketch, not compiled.
-const out = yield* Console.Console;
+const out = yield * Console.Console;
 watch({
   // ...as today
   logLevel: "warn", // as bundle.ts runs Rolldown, so the handler is called
@@ -264,7 +271,7 @@ The first lean's sketch:
 
 ```ts
 // next/packages/libfabrika/src/node/dev/watch.ts:121, after. A sketch, not compiled.
-const run = Effect.runForkWith(yield* Effect.context<never>());
+const run = Effect.runForkWith(yield * Effect.context<never>());
 watch({
   // ...as today
   logLevel: "warn",
@@ -272,7 +279,11 @@ watch({
   // can quote the source, so they never leave. The default handler is never called, so Rolldown
   // prints nothing.
   onLog: (level, log) => {
-    run(Effect.logDebug("rolldown").pipe(Effect.annotateLogs({ level, code: log.code ?? null, plugin: log.plugin ?? null })));
+    run(
+      Effect.logDebug("rolldown").pipe(
+        Effect.annotateLogs({ level, code: log.code ?? null, plugin: log.plugin ?? null }),
+      ),
+    );
   },
 });
 ```
@@ -291,11 +302,11 @@ once the folder is at zero. No interim narrower lock: that would be a list letti
 with `rg -o 'vi\.(mock|doMock|stubEnv)\('` over the folder: 2 `vi.mock`, 0 `vi.doMock`, 6
 `vi.stubEnv`.
 
-| What it replaces | Calls | Where | In this sweep? |
-|---|---|---|---|
-| `vi.stubEnv("FABRIKA_HOME", home)` | 6 | `dev.laws.integration.test.ts` 2, `dev-errors.laws.integration.test.ts` 3, `dev-secrets.laws.integration.test.ts` 1 | yes, this slice: the law provides the home with `ConfigProvider.layer(ConfigProvider.fromUnknown({ FABRIKA_HOME: home }))`. The settings command already reads it through `Config` (`node/settings/Command.ts:56`, `optional("FABRIKA_HOME")`); the tests step reads each stub's reader first, and a reader found on `process.env` moves to `Config` in the build, about 4 product lines |
-| `vi.mock("rolldown")` | 1 | `watch.laws.integration.test.ts` | yes, as 0555's one exception: this is the law of `watch.ts`, the one file that wraps Rolldown, so the line takes `// oxlint-disable-next-line vitest/no-restricted-vi-methods -- the law of watch.ts, the one file that wraps rolldown; nothing below it to swap` |
-| `vi.mock("cloudflare:workers")` | 1 | `supervision-spans.integration.test.ts:34` | **no**: [0018](../../../.kalfa/decisions/0018-cloudflare-only-through-alchemy.md) reaches the platform module through Alchemy, and 0555 names that move as its own work, which has no plan yet |
+| What it replaces                   | Calls | Where                                                                                                               | In this sweep?                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vi.stubEnv("FABRIKA_HOME", home)` | 6     | `dev.laws.integration.test.ts` 2, `dev-errors.laws.integration.test.ts` 3, `dev-secrets.laws.integration.test.ts` 1 | yes, this slice: the law provides the home with `ConfigProvider.layer(ConfigProvider.fromUnknown({ FABRIKA_HOME: home }))`. The settings command already reads it through `Config` (`node/settings/Command.ts:56`, `optional("FABRIKA_HOME")`); the tests step reads each stub's reader first, and a reader found on `process.env` moves to `Config` in the build, about 4 product lines |
+| `vi.mock("rolldown")`              | 1     | `watch.laws.integration.test.ts`                                                                                    | yes, as 0555's one exception: this is the law of `watch.ts`, the one file that wraps Rolldown, so the line takes `// oxlint-disable-next-line vitest/no-restricted-vi-methods -- the law of watch.ts, the one file that wraps rolldown; nothing below it to swap`                                                                                                                        |
+| `vi.mock("cloudflare:workers")`    | 1     | `supervision-spans.integration.test.ts:34`                                                                          | **no**: [0018](../../../.kalfa/decisions/0018-cloudflare-only-through-alchemy.md) reaches the platform module through Alchemy, and 0555 names that move as its own work, which has no plan yet                                                                                                                                                                                           |
 
 **So the folder cannot reach zero in this sweep, and its lock stays out.** The block M1 describes
 is the shape it lands with, whole, for `node/dev/**`, on the day the `cloudflare:workers` mock
@@ -322,23 +333,23 @@ is part of it.
 
 Counted on main at `f7169af` with `rg -n 'vi\.fn\(|toHaveBeenCalled|spyOn\('` in the folder.
 
-| Call | Watches | Replaced by |
-|---|---|---|
-| `dev-errors.laws.integration.test.ts:48` | `fetch`, and whether it was called | the law's `Fetch` function, which counts |
-| `dev-errors.laws.integration.test.ts:154` | `fetch` | the law's `Fetch` function |
-| `dev-errors.laws.integration.test.ts:158`, `:208` | `process.kill`, `not.toHaveBeenCalled` | `SignalsTest.layer()`; `Recorder.calls(Signals)` is `[]` |
-| `dev-control.laws.integration.test.ts:286` | `fetch`, with the URL and body | the law's `Fetch` function, pushing to `sent` as today |
-| `dev-control.laws.integration.test.ts:318` | `process.kill`, each pid into a queue | `SignalsTest.layer({ send: (pid) => Queue.offer(killed, pid) })` |
-| `dev.laws.integration.test.ts:118` | `process.kill`, read at `:212` and `:256` | `SignalsTest.layer()`; `Recorder.calls(Signals, "send")` |
-| `dev.laws.integration.test.ts:119` | `fetch`, its answer changed at `:135`, `:148`, `:285` | the law's `Fetch` function over the law's world |
-| `dev.laws.integration.test.ts:413` | `fetch`, with port and time | the law's `Fetch` function |
-| `dev.laws.integration.test.ts:441` | `process.kill`, with time, and ends the old process | `SignalsTest.layer({ send })`, the stateful part kept in the law's world |
-| `dev.laws.integration.test.ts:790`, `:810` | `process.kill`, `not.toHaveBeenCalled` | `SignalsTest.layer()`; `Recorder.calls(Signals)` is `[]` |
-| `dev.laws.integration.test.ts:795` | `fetch` | the law's `Fetch` function |
-| `dev-secrets.laws.integration.test.ts:163` | `fetch`, its headers and body | the law's `Fetch` function |
-| `dev-secrets.laws.integration.test.ts:229` | `console.log`, `info`, `warn`, `error`, `debug` | `TestConsole.layer`, plus `eslint/no-console` |
-| `watch.laws.integration.test.ts:241` | `console.warn`, for leaks | open question 1 |
-| `local-dev.laws.test.ts:132` | `process.kill`, throwing as Node does | L6a and L6b below |
+| Call                                              | Watches                                               | Replaced by                                                              |
+| ------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| `dev-errors.laws.integration.test.ts:48`          | `fetch`, and whether it was called                    | the law's `Fetch` function, which counts                                 |
+| `dev-errors.laws.integration.test.ts:154`         | `fetch`                                               | the law's `Fetch` function                                               |
+| `dev-errors.laws.integration.test.ts:158`, `:208` | `process.kill`, `not.toHaveBeenCalled`                | `SignalsTest.layer()`; `Recorder.calls(Signals)` is `[]`                 |
+| `dev-control.laws.integration.test.ts:286`        | `fetch`, with the URL and body                        | the law's `Fetch` function, pushing to `sent` as today                   |
+| `dev-control.laws.integration.test.ts:318`        | `process.kill`, each pid into a queue                 | `SignalsTest.layer({ send: (pid) => Queue.offer(killed, pid) })`         |
+| `dev.laws.integration.test.ts:118`                | `process.kill`, read at `:212` and `:256`             | `SignalsTest.layer()`; `Recorder.calls(Signals, "send")`                 |
+| `dev.laws.integration.test.ts:119`                | `fetch`, its answer changed at `:135`, `:148`, `:285` | the law's `Fetch` function over the law's world                          |
+| `dev.laws.integration.test.ts:413`                | `fetch`, with port and time                           | the law's `Fetch` function                                               |
+| `dev.laws.integration.test.ts:441`                | `process.kill`, with time, and ends the old process   | `SignalsTest.layer({ send })`, the stateful part kept in the law's world |
+| `dev.laws.integration.test.ts:790`, `:810`        | `process.kill`, `not.toHaveBeenCalled`                | `SignalsTest.layer()`; `Recorder.calls(Signals)` is `[]`                 |
+| `dev.laws.integration.test.ts:795`                | `fetch`                                               | the law's `Fetch` function                                               |
+| `dev-secrets.laws.integration.test.ts:163`        | `fetch`, its headers and body                         | the law's `Fetch` function                                               |
+| `dev-secrets.laws.integration.test.ts:229`        | `console.log`, `info`, `warn`, `error`, `debug`       | `TestConsole.layer`, plus `eslint/no-console`                            |
+| `watch.laws.integration.test.ts:241`              | `console.warn`, for leaks                             | open question 1                                                          |
+| `local-dev.laws.test.ts:132`                      | `process.kill`, throwing as Node does                 | L6a and L6b below                                                        |
 
 Every law that runs `startDev` and did not spy on `process.kill` gets `SignalsTest.layer()` too,
 since `startDev` now asks for `Signals`. Each layer is built per run, so no law patches a global
@@ -354,18 +365,18 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind | Generator | What it holds | Plant |
-|---|---|---|---|---|
-| M1 | lint | lint | `vitest/no-restricted-vi-methods` refuses `vi.fn`, `vi.spyOn` and `vi.stubGlobal` in `next/packages/libfabrika/src/node/dev/**`; `vi.stubGlobal` too, so a spy does not move to a global stub. Amendment 2026-11-15 (ruling 2): this is node's M1 for the folder; every file at zero for all five also refuses `vi.mock`, `vi.doMock` and `vi.stubEnv`; where the five files with `vi.mock` or `vi.stubEnv` keep their lock meanwhile is open question 3; answered 2026-11-15 by the laptop lead: M1 does not land in this sweep, since the folder keeps a `cloudflare:workers` mock, and no interim block is allowed | node's `VI_METHODS` set in `oxlint-plugins/builtin-plants.ts`, with this plan's `vi.stubGlobal` line added to it (amended 2026-11-15; was a `VI_SPY` plant of its own); `plants.test.ts` runs its lines in every path of every block. Plant: drop the folder from the block, and its line is not refused. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red |
-| M2 | lint | lint | `eslint/no-console` refuses `console.*` in libfabrika's product files and takes it in a test file | a `NO_CONSOLE` plant, run in a product path and a test path. Plant: widen the block to test files, and the test line is refused |
-| M3 | lint | lint | (amendment 2026-11-15, owner ruling) `eslint/no-restricted-properties` refuses `process.stdout` and `process.stderr` in every libfabrika file but a `*.test.ts` file, in each of the five blocks that set the rule for a libfabrika path, and the one exception line above is the only disable line that names those entries; the cloudflare plan's M13 | the planted lines `process.stdout.write(secret)` and `process.stderr.write(secret)` in a `node/dev` product path and in a `*.test-support.ts` path, refused, and in a `*.test.ts` path, taken. Plants: drop the two entries from one block, and that block's planted write is taken; add `process.stdout.write(bearer)` to `dev.ts`, and `pnpm lint` is red |
-| L6a | test | Effect Arbitrary: SignalCase | `signal` succeeds on `missing`, dies on `refused`, and sends exactly one `send(pid, name)` | let `missing` escape `signal`, or swallow `refused` too (the L6 plant of today) |
-| L6b | test | Effect Arbitrary: Thrown | `make` over a call that throws answers `missing` only for `{ code: "ESRCH" }` and keeps the thrown value as `cause` | classify by `message` in place of `code`, or answer `missing` for any error |
-| L6c | test, `SignalsNode.integration.test.ts` | vector: one real ESRCH from Node, a child this law spawned and waited for | `SignalsNode.layer`'s `send` to a child this law spawned and waited for fails as `missing`: the shape `{ code: "ESRCH" }` that L6b assumes comes from a real Node, as a `vector:` | drop the `catch` in `make`, and the ESRCH dies as a defect |
-| The rewritten laws | test | scenario: each law's own generators, unchanged | each keeps its title and its claim, watched through `Fetch`, `Recorder.calls(Signals)` or `TestConsole` | each keeps its named plant (`dev.laws:529` L7, `:627` L8, `:778` L13, `dev-control:575`, `dev-secrets:497`). The two unnamed ones: dev-errors' offline law, "dial in offline mode", red on the count; its RSS law, "signal when the sample fails", red on `Recorder.calls(Signals)` |
-| The secrets law, new plant [secrets] | test | fc.record: the existing generated word, pass and moves, unchanged, 3 runs fast and 15 runs full | a `Console.log` of the bearer on the path is caught | add `yield* Console.log(bearer)` in the control call, and `logLines` holds it |
-| The secrets law, more plants [secrets] (amendment 2026-11-15, ruling 4) | test | fc.record: the existing generated word, pass and moves, unchanged, 3 runs fast and 15 runs full | a bearer written through `Console.warn`, `Console.info` or `Console.debug`, or in a tea warning, is caught | add each write on the path in turn: red only through `warnLines`, `infoLines`, `debugLines` and the tea hook's list, one plant each |
-| The watch law (amendment 2026-11-15, ruling 4) | test | scenario: the law's own generators, unchanged | a Rolldown warning on the watch path reaches `TestConsole.warnLines` once, relative to the root, with no absolute path, and the default handler is never called | print the absolute importer: red; call Rolldown's default handler: red through the wrapper |
+| Law                                                                     | Kind                                    | Generator                                                                                       | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1                                                                      | lint                                    | lint                                                                                            | `vitest/no-restricted-vi-methods` refuses `vi.fn`, `vi.spyOn` and `vi.stubGlobal` in `next/packages/libfabrika/src/node/dev/**`; `vi.stubGlobal` too, so a spy does not move to a global stub. Amendment 2026-11-15 (ruling 2): this is node's M1 for the folder; every file at zero for all five also refuses `vi.mock`, `vi.doMock` and `vi.stubEnv`; where the five files with `vi.mock` or `vi.stubEnv` keep their lock meanwhile is open question 3; answered 2026-11-15 by the laptop lead: M1 does not land in this sweep, since the folder keeps a `cloudflare:workers` mock, and no interim block is allowed | node's `VI_METHODS` set in `oxlint-plugins/builtin-plants.ts`, with this plan's `vi.stubGlobal` line added to it (amended 2026-11-15; was a `VI_SPY` plant of its own); `plants.test.ts` runs its lines in every path of every block. Plant: drop the folder from the block, and its line is not refused. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red |
+| M2                                                                      | lint                                    | lint                                                                                            | `eslint/no-console` refuses `console.*` in libfabrika's product files and takes it in a test file                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | a `NO_CONSOLE` plant, run in a product path and a test path. Plant: widen the block to test files, and the test line is refused                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| M3                                                                      | lint                                    | lint                                                                                            | (amendment 2026-11-15, owner ruling) `eslint/no-restricted-properties` refuses `process.stdout` and `process.stderr` in every libfabrika file but a `*.test.ts` file, in each of the five blocks that set the rule for a libfabrika path, and the one exception line above is the only disable line that names those entries; the cloudflare plan's M13                                                                                                                                                                                                                                                               | the planted lines `process.stdout.write(secret)` and `process.stderr.write(secret)` in a `node/dev` product path and in a `*.test-support.ts` path, refused, and in a `*.test.ts` path, taken. Plants: drop the two entries from one block, and that block's planted write is taken; add `process.stdout.write(bearer)` to `dev.ts`, and `pnpm lint` is red                                                                                                                                                                                             |
+| L6a                                                                     | test                                    | Effect Arbitrary: SignalCase                                                                    | `signal` succeeds on `missing`, dies on `refused`, and sends exactly one `send(pid, name)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | let `missing` escape `signal`, or swallow `refused` too (the L6 plant of today)                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| L6b                                                                     | test                                    | Effect Arbitrary: Thrown                                                                        | `make` over a call that throws answers `missing` only for `{ code: "ESRCH" }` and keeps the thrown value as `cause`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | classify by `message` in place of `code`, or answer `missing` for any error                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| L6c                                                                     | test, `SignalsNode.integration.test.ts` | vector: one real ESRCH from Node, a child this law spawned and waited for                       | `SignalsNode.layer`'s `send` to a child this law spawned and waited for fails as `missing`: the shape `{ code: "ESRCH" }` that L6b assumes comes from a real Node, as a `vector:`                                                                                                                                                                                                                                                                                                                                                                                                                                     | drop the `catch` in `make`, and the ESRCH dies as a defect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| The rewritten laws                                                      | test                                    | scenario: each law's own generators, unchanged                                                  | each keeps its title and its claim, watched through `Fetch`, `Recorder.calls(Signals)` or `TestConsole`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | each keeps its named plant (`dev.laws:529` L7, `:627` L8, `:778` L13, `dev-control:575`, `dev-secrets:497`). The two unnamed ones: dev-errors' offline law, "dial in offline mode", red on the count; its RSS law, "signal when the sample fails", red on `Recorder.calls(Signals)`                                                                                                                                                                                                                                                                     |
+| The secrets law, new plant [secrets]                                    | test                                    | fc.record: the existing generated word, pass and moves, unchanged, 3 runs fast and 15 runs full | a `Console.log` of the bearer on the path is caught                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | add `yield* Console.log(bearer)` in the control call, and `logLines` holds it                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| The secrets law, more plants [secrets] (amendment 2026-11-15, ruling 4) | test                                    | fc.record: the existing generated word, pass and moves, unchanged, 3 runs fast and 15 runs full | a bearer written through `Console.warn`, `Console.info` or `Console.debug`, or in a tea warning, is caught                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | add each write on the path in turn: red only through `warnLines`, `infoLines`, `debugLines` and the tea hook's list, one plant each                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| The watch law (amendment 2026-11-15, ruling 4)                          | test                                    | scenario: the law's own generators, unchanged                                                   | a Rolldown warning on the watch path reaches `TestConsole.warnLines` once, relative to the root, with no absolute path, and the default handler is never called                                                                                                                                                                                                                                                                                                                                                                                                                                                       | print the absolute importer: red; call Rolldown's default handler: red through the wrapper                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ```ts
 // The two new laws' input Schemas, in their test files. A sketch.
@@ -408,7 +419,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -421,18 +432,45 @@ The folder's lock still does not land in this sweep (the laptop lead's ruling of
   "files": ["next/packages/libfabrika/src/node/dev/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv, stubGlobal */ }],
+    "vitest/no-restricted-vi-methods": [
+      "error",
+      {/* fn, mock, doMock, spyOn, stubEnv, stubGlobal */},
+    ],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry, and on the folder's files but `*.test.ts` M3's two `process` entries, the way M3 leaves test files out.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." },
-      { "object": "vi", "property": "stubGlobal", "message": "<the text of the vitest rule's stubGlobal entry>" }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+      {
+        "object": "vi",
+        "property": "stubGlobal",
+        "message": "<the text of the vitest rule's stubGlobal entry>",
+      },
+    ],
+  },
 }
 ```
 
@@ -460,35 +498,35 @@ The folder's lock still does not land in this sweep (the laptop lead's ruling of
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/node/dev/Signals.ts | build | 25 | new: the contract and `SignalError`, moved from `local-dev.ts` |
-| next/packages/libfabrika/src/node/dev/internal/signals.ts | build | 15 | new: `make` |
-| next/packages/libfabrika/src/node/dev/SignalsNode.ts | build | 8 | new: `layer`, the one `process.kill` |
-| next/packages/libfabrika/src/node/dev/local-dev.ts | build | 10 | `signal` asks for `Signals`; `SignalError` and `isMissing` go |
-| next/packages/libfabrika/src/node/dev/dev.ts | build | 3 | the doc block of `startDev` names `Signals` |
-| next/packages/libfabrika/src/node/dev/watch.ts | build | 6 | (amended 2026-11-15) `logLevel: "warn"` and app-e2e's `onLog` handler through `Console` |
-| patches/effect@4.1.3.patch | tests | 12 | amended 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines`, with `pnpm patch` |
-| patches/effect | tests | tests | the patch's name as pnpm writes it; the one file above |
-| patches/ | tests | none | the folder of the patch above; no other file in it changes |
-| scripts/effect-testconsole.test.ts | tests | tests | with the readers above: their law, beside app-e2e's L3 |
-| next/packages/libfabrika/package.json | tests | tests | the `./node/signals` export; a package file is an exam path, so the tests step writes this line |
-| next/apps/fabrika/src/instance.ts | build | 2 | provides `SignalsNode.layer` to `start(...)` |
-| .glossary/TERMS.md | build | docs | a `Signals` row: an OS signal to a pid, not a `next/` process |
-| next/packages/libfabrika/src/node/dev/SignalsTest.ts | tests | tests | new: `layer`, over `Recorder.layer` |
-| next/packages/libfabrika/src/node/dev/local-dev.laws.test.ts | tests | tests | L6 becomes L6a |
-| next/packages/libfabrika/src/node/dev/signals.test.ts | tests | tests | new: L6b |
-| next/packages/libfabrika/src/node/dev/SignalsNode.integration.test.ts | tests | tests | new: L6c |
-| next/packages/libfabrika/src/node/dev/dev-client.test-support.ts | tests | tests | `fetchClient` takes the law's `fetch` |
-| next/packages/libfabrika/src/node/dev/dev-errors.laws.integration.test.ts | tests | tests | 2 `fetch`, 1 `process.kill`, 1 matcher |
-| next/packages/libfabrika/src/node/dev/dev-control.laws.integration.test.ts | tests | tests | 1 `fetch`, 1 `process.kill` |
-| next/packages/libfabrika/src/node/dev/dev.laws.integration.test.ts | tests | tests | 3 `fetch`, 3 `process.kill`, 1 matcher |
-| next/packages/libfabrika/src/node/dev/dev-secrets.laws.integration.test.ts | tests | tests | 1 `fetch`, the `console` spies, a new plant |
-| next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts | tests | tests | (amended 2026-11-15) the `console.warn` spy goes for `TestConsole.warnLines` |
-| oxlint-plugins/builtin-plants.ts | tests | tests | M1's lines in node's `VI_METHODS` set (amended 2026-11-15; first a `VI_SPY` plant), and `NO_CONSOLE`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | M1 and M2's scenarios, and (amendment 2026-11-15) M3's, the cloudflare plan's M13 scenario, as `REFLECT`'s at `:532` |
-| .oxlintrc.json | tests | tests | the two blocks; and (amendment 2026-11-15) M3's `process` entries in the five `no-restricted-properties` blocks that reach libfabrika, if cloudflare's slice 1 is not folded first |
-| next/packages/libfabrika/src/node/client/JournalSqlite.child.test-support.ts | tests | tests | (amendment 2026-11-15) M3's one exception: a disable line with its written reason, if cloudflare's slice 1 is not folded first |
+| File                                                                         | Owner | Product lines expected | Change                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/node/dev/Signals.ts                             | build | 25                     | new: the contract and `SignalError`, moved from `local-dev.ts`                                                                                                                                 |
+| next/packages/libfabrika/src/node/dev/internal/signals.ts                    | build | 15                     | new: `make`                                                                                                                                                                                    |
+| next/packages/libfabrika/src/node/dev/SignalsNode.ts                         | build | 8                      | new: `layer`, the one `process.kill`                                                                                                                                                           |
+| next/packages/libfabrika/src/node/dev/local-dev.ts                           | build | 10                     | `signal` asks for `Signals`; `SignalError` and `isMissing` go                                                                                                                                  |
+| next/packages/libfabrika/src/node/dev/dev.ts                                 | build | 3                      | the doc block of `startDev` names `Signals`                                                                                                                                                    |
+| next/packages/libfabrika/src/node/dev/watch.ts                               | build | 6                      | (amended 2026-11-15) `logLevel: "warn"` and app-e2e's `onLog` handler through `Console`                                                                                                        |
+| patches/effect@4.1.3.patch                                                   | tests | 12                     | amended 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines`, with `pnpm patch`                                             |
+| patches/effect                                                               | tests | tests                  | the patch's name as pnpm writes it; the one file above                                                                                                                                         |
+| patches/                                                                     | tests | none                   | the folder of the patch above; no other file in it changes                                                                                                                                     |
+| scripts/effect-testconsole.test.ts                                           | tests | tests                  | with the readers above: their law, beside app-e2e's L3                                                                                                                                         |
+| next/packages/libfabrika/package.json                                        | tests | tests                  | the `./node/signals` export; a package file is an exam path, so the tests step writes this line                                                                                                |
+| next/apps/fabrika/src/instance.ts                                            | build | 2                      | provides `SignalsNode.layer` to `start(...)`                                                                                                                                                   |
+| .glossary/TERMS.md                                                           | build | docs                   | a `Signals` row: an OS signal to a pid, not a `next/` process                                                                                                                                  |
+| next/packages/libfabrika/src/node/dev/SignalsTest.ts                         | tests | tests                  | new: `layer`, over `Recorder.layer`                                                                                                                                                            |
+| next/packages/libfabrika/src/node/dev/local-dev.laws.test.ts                 | tests | tests                  | L6 becomes L6a                                                                                                                                                                                 |
+| next/packages/libfabrika/src/node/dev/signals.test.ts                        | tests | tests                  | new: L6b                                                                                                                                                                                       |
+| next/packages/libfabrika/src/node/dev/SignalsNode.integration.test.ts        | tests | tests                  | new: L6c                                                                                                                                                                                       |
+| next/packages/libfabrika/src/node/dev/dev-client.test-support.ts             | tests | tests                  | `fetchClient` takes the law's `fetch`                                                                                                                                                          |
+| next/packages/libfabrika/src/node/dev/dev-errors.laws.integration.test.ts    | tests | tests                  | 2 `fetch`, 1 `process.kill`, 1 matcher                                                                                                                                                         |
+| next/packages/libfabrika/src/node/dev/dev-control.laws.integration.test.ts   | tests | tests                  | 1 `fetch`, 1 `process.kill`                                                                                                                                                                    |
+| next/packages/libfabrika/src/node/dev/dev.laws.integration.test.ts           | tests | tests                  | 3 `fetch`, 3 `process.kill`, 1 matcher                                                                                                                                                         |
+| next/packages/libfabrika/src/node/dev/dev-secrets.laws.integration.test.ts   | tests | tests                  | 1 `fetch`, the `console` spies, a new plant                                                                                                                                                    |
+| next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts         | tests | tests                  | (amended 2026-11-15) the `console.warn` spy goes for `TestConsole.warnLines`                                                                                                                   |
+| oxlint-plugins/builtin-plants.ts                                             | tests | tests                  | M1's lines in node's `VI_METHODS` set (amended 2026-11-15; first a `VI_SPY` plant), and `NO_CONSOLE`; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
+| oxlint-plugins/plants.test.ts                                                | tests | tests                  | M1 and M2's scenarios, and (amendment 2026-11-15) M3's, the cloudflare plan's M13 scenario, as `REFLECT`'s at `:532`                                                                           |
+| .oxlintrc.json                                                               | tests | tests                  | the two blocks; and (amendment 2026-11-15) M3's `process` entries in the five `no-restricted-properties` blocks that reach libfabrika, if cloudflare's slice 1 is not folded first             |
+| next/packages/libfabrika/src/node/client/JournalSqlite.child.test-support.ts | tests | tests                  | (amendment 2026-11-15) M3's one exception: a disable line with its written reason, if cloudflare's slice 1 is not folded first                                                                 |
 
 - **The libfabrika test** (`next/AGENTS.md`): a from-scratch client that runs a local dev brain
   needs `Signals` too, so it lives in libfabrika, and `instance.ts` only provides it.

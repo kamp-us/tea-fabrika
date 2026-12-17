@@ -1,6 +1,11 @@
 // P19 fabrika/. The real reducer is walked from init; driver laws also hold each native reply.
 import { applyCell } from "@demlik/tea";
-import { arbGuidedSequence, propertyInvariant, propertyTrace, stubCtxThrowingProxy } from "@demlik/tea/pbt";
+import {
+  arbGuidedSequence,
+  propertyInvariant,
+  propertyTrace,
+  stubCtxThrowingProxy,
+} from "@demlik/tea/pbt";
 import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -8,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { syncTest } from "../Testing.ts";
 import * as Outside from "./BrainControl.test-support.ts";
@@ -35,7 +41,8 @@ const Failure = Schema.TaggedUnion({ Operation: {} });
 const oldId = Schema.decodeSync(Id.Cmd)("cmd_01m6v5270hf3c8x2q7w9z4k5mn");
 
 const walks = (machine: ReturnType<typeof BrainLife.machine>) => {
-  const settled = <A>(value: fc.Arbitrary<A>) => fc.record({ value, failed: fc.integer({ min: 0, max: 9 }) });
+  const settled = <A>(value: fc.Arbitrary<A>) =>
+    fc.record({ value, failed: fc.integer({ min: 0, max: 9 }) });
 
   const reply = <T extends BrainLife.Command["_tag"], A>(
     cmd: Extract<BrainLife.Command, { _tag: T }>,
@@ -57,7 +64,12 @@ const walks = (machine: ReturnType<typeof BrainLife.machine>) => {
       answers: {
         inspect: {
           draw: settled(
-            fc.constantFrom(Outside.absent, Outside.loaded(), Outside.loaded(Outside.spec, null), Outside.foreign),
+            fc.constantFrom(
+              Outside.absent,
+              Outside.loaded(),
+              Outside.loaded(Outside.spec, null),
+              Outside.foreign,
+            ),
           ),
           make: reply,
         },
@@ -65,11 +77,15 @@ const walks = (machine: ReturnType<typeof BrainLife.machine>) => {
         start: { draw: settled(fc.constant(null)), make: reply },
         stop: { draw: settled(fc.constant(null)), make: reply },
         ready: {
-          draw: settled(fc.constantFrom(Readiness.cases.waiting.make({}), Readiness.cases.ready.make({}))),
+          draw: settled(
+            fc.constantFrom(Readiness.cases.waiting.make({}), Readiness.cases.ready.make({})),
+          ),
           make: reply,
         },
         cleanup: {
-          draw: settled(fc.constantFrom(Children.cases.waiting.make({}), Children.cases.gone.make({}))),
+          draw: settled(
+            fc.constantFrom(Children.cases.waiting.make({}), Children.cases.gone.make({})),
+          ),
           make: reply,
         },
         remove: { draw: settled(fc.constant(null)), make: reply },
@@ -87,7 +103,9 @@ const walks = (machine: ReturnType<typeof BrainLife.machine>) => {
       const id = "pending" in state ? state.pending?.id : undefined;
 
       const stale =
-        id === undefined ? undefined : Option.getOrUndefined(Arr.findLast(history, (old) => old.cmd.id !== id));
+        id === undefined
+          ? undefined
+          : Option.getOrUndefined(Arr.findLast(history, (old) => old.cmd.id !== id));
 
       if (stale !== undefined) {
         walk.push(stale);
@@ -109,7 +127,10 @@ const walks = (machine: ReturnType<typeof BrainLife.machine>) => {
 describe("P19 lifecycle", () => {
   it.effect("L8 every reached save/load cut preserves later Model and Cmd decisions", () =>
     Effect.gen(function* () {
-      const machine = BrainLife.machine({ spec: Outside.spec, settings: yield* ServiceTest.timing() });
+      const machine = BrainLife.machine({
+        spec: Outside.spec,
+        settings: yield* ServiceTest.timing(),
+      });
       const reached = new Set<string>();
       propertyTrace(
         machine,
@@ -150,7 +171,10 @@ describe("P19 lifecycle", () => {
 
   it.effect("L4 old replies cannot settle a newer pending command, including during stop", () =>
     Effect.gen(function* () {
-      const machine = BrainLife.machine({ spec: Outside.spec, settings: yield* ServiceTest.timing() });
+      const machine = BrainLife.machine({
+        spec: Outside.spec,
+        settings: yield* ServiceTest.timing(),
+      });
       let checked = 0;
       let replayed = 0;
       const staleStates = new Set<string>();
@@ -172,7 +196,9 @@ describe("P19 lifecycle", () => {
             for (const old of stale) {
               checked++;
               const pending = "pending" in prev ? prev.pending : null;
-              replayed += Number(pending !== null && old.cmd._tag === pending._tag && old.cmd.id !== oldId);
+              replayed += Number(
+                pending !== null && old.cmd._tag === pending._tag && old.cmd.id !== oldId,
+              );
               staleStates.add(prev._tag);
               const [after, cmds] = applyCell(machine, prev, old);
               expect(after).toEqual(prev);
@@ -196,7 +222,10 @@ describe("P19 lifecycle", () => {
 
   it.effect("L5 every pending command rejects replies at or after its deadline", () =>
     Effect.gen(function* () {
-      const machine = BrainLife.machine({ spec: Outside.spec, settings: yield* ServiceTest.timing() });
+      const machine = BrainLife.machine({
+        spec: Outside.spec,
+        settings: yield* ServiceTest.timing(),
+      });
       const reached = new Set<BrainLife.Command["_tag"]>();
       const acceptedExpired = new Set<string>();
       propertyTrace(
@@ -230,11 +259,11 @@ describe("P19 lifecycle", () => {
               expect("reason" in before && before.reason === "Timeout").toBe(false);
 
               for (const at of [prev.deadline, prev.deadline + 1]) {
-                const [after, cmds] = applyCell<typeof BrainLife.Model.Type, BrainLife.Msg, BrainLife.Command>(
-                  machine,
-                  prev,
-                  { ...reply, at },
-                );
+                const [after, cmds] = applyCell<
+                  typeof BrainLife.Model.Type,
+                  BrainLife.Msg,
+                  BrainLife.Command
+                >(machine, prev, { ...reply, at });
 
                 const expected = prev.action === "up" ? "failed_up" : "failed_stop";
 
@@ -245,7 +274,9 @@ describe("P19 lifecycle", () => {
                   after.command !== prev.pending._tag ||
                   cmds.length !== 0
                 ) {
-                  acceptedExpired.add(`${prev._tag}:${reply._tag}:${at === prev.deadline ? "at" : "after"}`);
+                  acceptedExpired.add(
+                    `${prev._tag}:${reply._tag}:${at === prev.deadline ? "at" : "after"}`,
+                  );
                 }
 
                 const [stale, staleCmds] = applyCell(machine, prev, {
@@ -264,14 +295,28 @@ describe("P19 lifecycle", () => {
         },
         { ...options, numRuns: 100 },
       );
-      expect([...reached].sort()).toEqual(["cleanup", "inspect", "install", "ready", "remove", "start", "stop"]);
-      expect([...acceptedExpired].sort(), "expired replies must fail without issuing another command").toEqual([]);
+      expect([...reached].sort()).toEqual([
+        "cleanup",
+        "inspect",
+        "install",
+        "ready",
+        "remove",
+        "start",
+        "stop",
+      ]);
+      expect(
+        [...acceptedExpired].sort(),
+        "expired replies must fail without issuing another command",
+      ).toEqual([]);
     }),
   );
 
   it.effect("L2 stop requires confirmed absence, gone children and successful removal", () =>
     Effect.gen(function* () {
-      const machine = BrainLife.machine({ spec: Outside.spec, settings: yield* ServiceTest.timing() });
+      const machine = BrainLife.machine({
+        spec: Outside.spec,
+        settings: yield* ServiceTest.timing(),
+      });
       let removals = 0;
       propertyInvariant(
         machine,
@@ -282,7 +327,10 @@ describe("P19 lifecycle", () => {
           const checksChildren = Arr.some(cmds, (cmd) => cmd._tag === "cleanup");
           removals += Number(removes);
           expect(
-            !removes || (prev._tag === "checking_children" && msg._tag === "cleanup_ok" && msg.value._tag === "gone"),
+            !removes ||
+              (prev._tag === "checking_children" &&
+                msg._tag === "cleanup_ok" &&
+                msg.value._tag === "gone"),
           ).toBe(true);
           expect(
             !checksChildren ||
@@ -313,16 +361,29 @@ it.effect.prop(
     Effect.gen(function* () {
       const secret = `sentinel-${word}/+&`;
       // The compiler's ES2023 library has no type for toWellFormed; the pinned Node runs it.
-      const encoded = encodeURIComponent((secret as string & { toWellFormed(): string }).toWellFormed());
-      const machine = BrainLife.machine({ spec: Outside.spec, settings: yield* ServiceTest.timing() });
+      const encoded = encodeURIComponent(
+        (secret as string & { toWellFormed(): string }).toWellFormed(),
+      );
+      const machine = BrainLife.machine({
+        spec: Outside.spec,
+        settings: yield* ServiceTest.timing(),
+      });
       propertyInvariant(
         machine,
         ctx,
         walks(machine),
         ({ prev, msg }) => {
-          const poisoned = { ...msg, cause: secret, stderr: secret, url: `${Outside.spec.url}?secret=${encoded}` };
+          const poisoned = {
+            ...msg,
+            cause: secret,
+            stderr: secret,
+            url: `${Outside.spec.url}?secret=${encoded}`,
+          };
           const [next] = applyCell(machine, prev, poisoned);
-          const outputs = [JSON.stringify(next), JSON.stringify(Schema.encodeSync(BrainLife.Model)(next))];
+          const outputs = [
+            JSON.stringify(next),
+            JSON.stringify(Schema.encodeSync(BrainLife.Model)(next)),
+          ];
 
           return Arr.every(outputs, (output) =>
             Arr.every(

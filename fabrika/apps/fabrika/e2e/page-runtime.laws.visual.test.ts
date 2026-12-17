@@ -15,14 +15,30 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { it, beforeAll } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { String as Str, pipe, Array as Arr, Clock, DateTime, Effect, Formatter, Schema } from "effect";
-
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Clock,
+  DateTime,
+  Effect,
+  Formatter,
+  Schema,
+} from "effect";
 import * as fc from "fast-check";
-import { type Browser, type BrowserContext, chromium, type LaunchOptions, type Page } from "playwright";
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type LaunchOptions,
+  type Page,
+} from "playwright";
 import { describe, expect } from "vitest";
+
 import { build } from "../src/build.ts";
 
 const SEED = 119120;
@@ -46,17 +62,20 @@ const QUIET = 250;
 const REDIAL_WITHIN = 10_000;
 
 /** A Playwright call the law awaited failed: which call, and the cause. */
-class PlaywrightError extends Schema.TaggedError<PlaywrightError, { readonly brand: unique symbol }>()(
-  "PlaywrightError",
-  {
-    op: Schema.String,
-    message: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {}
+class PlaywrightError extends Schema.TaggedError<
+  PlaywrightError,
+  { readonly brand: unique symbol }
+>()("PlaywrightError", {
+  op: Schema.String,
+  message: Schema.String,
+  cause: Schema.Defect(),
+}) {}
 
 /** A property's own run failed, a counterexample or a setup error, with fast-check's report as its message. */
-class PropertyFailed extends Schema.TaggedError<PropertyFailed, { readonly brand: unique symbol }>()("PropertyFailed", {
+class PropertyFailed extends Schema.TaggedError<
+  PropertyFailed,
+  { readonly brand: unique symbol }
+>()("PropertyFailed", {
   message: Schema.String,
   cause: Schema.Defect(),
 }) {}
@@ -72,7 +91,10 @@ const playwright = <A>(op: string, run: () => Promise<A>) =>
 
 /** Runs a fast-check property, its failure kept as fast-check reports it. */
 const property = (run: () => Promise<void>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => PropertyFailed.make({ message: text(cause), cause }) });
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => PropertyFailed.make({ message: text(cause), cause }),
+  });
 
 type Assets = { readonly page: string; readonly script: string };
 
@@ -90,7 +112,10 @@ beforeAll(
 
           const built = yield* build({ out: join(folder, "dist"), ledger: [] });
 
-          return { page: built.assets["/index.html"]!.body, script: built.assets["/window.js"]!.body };
+          return {
+            page: built.assets["/index.html"]!.body,
+            script: built.assets["/window.js"]!.body,
+          };
         }),
       ).pipe(Effect.provide(NodeServices.layer));
     }),
@@ -111,7 +136,10 @@ type Seen = { readonly dials: Array<Dial>; readonly lines: Array<string> };
 
 /** A fresh profile serving the built tab at `/`, a plain page of the same origin at `/away`, and a
  *  routed socket with no brain behind it. `init` runs in every page before the tab's script. */
-const profile = (b: Browser, init?: { readonly script: (arg: string) => void; readonly arg: string }) =>
+const profile = (
+  b: Browser,
+  init?: { readonly script: (arg: string) => void; readonly arg: string },
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.acquireRelease(
       playwright("newContext", () => b.newContext()),
@@ -124,11 +152,17 @@ const profile = (b: Browser, init?: { readonly script: (arg: string) => void; re
         const path = new URL(route.request().url()).pathname;
 
         if (path === "/window.js") {
-          return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: assets.script });
+          return route.fulfill({
+            contentType: "text/javascript; charset=utf-8",
+            body: assets.script,
+          });
         }
 
         if (path === "/away") {
-          return route.fulfill({ contentType: "text/html; charset=utf-8", body: "<!doctype html><p>away</p>" });
+          return route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: "<!doctype html><p>away</p>",
+          });
         }
 
         return route.fulfill({ contentType: "text/html; charset=utf-8", body: assets.page });
@@ -136,7 +170,11 @@ const profile = (b: Browser, init?: { readonly script: (arg: string) => void; re
     );
     yield* playwright("routeWebSocket", () =>
       context.routeWebSocket(/^ws:\/\/127\.0\.0\.1\//, (ws) => {
-        const dial: Dial = { at: DateTime.toEpochMillis(DateTime.nowUnsafe()), from: ws.url(), closed: false };
+        const dial: Dial = {
+          at: DateTime.toEpochMillis(DateTime.nowUnsafe()),
+          from: ws.url(),
+          closed: false,
+        };
         seen.dials.push(dial);
         ws.onClose(() => {
           dial.closed = true;
@@ -166,7 +204,9 @@ const tab = (context: BrowserContext, seen: Seen) =>
   );
 
 const children = (page: Page) =>
-  playwright("children", () => page.evaluate(() => document.getElementById("root")?.childElementCount ?? -1));
+  playwright("children", () =>
+    page.evaluate(() => document.getElementById("root")?.childElementCount ?? -1),
+  );
 
 const open = (seen: Seen) => Arr.filter(seen.dials, (d) => !d.closed).length;
 
@@ -198,7 +238,10 @@ const up = (context: BrowserContext, seen: Seen) =>
   Effect.gen(function* () {
     const page = yield* tab(context, seen);
     yield* playwright("goto /", () => page.goto(`${ORIGIN}/`));
-    expect(yield* until(isUp(page, seen), 30_000), `the tab came up: ${Formatter.format(seen)}`).toBe(true);
+    expect(
+      yield* until(isUp(page, seen), 30_000),
+      `the tab came up: ${Formatter.format(seen)}`,
+    ).toBe(true);
 
     return page;
   });
@@ -210,7 +253,8 @@ const pagehide = (page: Page, persisted: boolean) =>
     }, persisted),
   );
 
-const reported = (seen: Seen) => Arr.filter(seen.lines, (line) => pipe(line, Str.includes("ERROR")));
+const reported = (seen: Seen) =>
+  Arr.filter(seen.lines, (line) => pipe(line, Str.includes("ERROR")));
 
 /** Runs in each page before its script: the page program's first DOM read throws `word`. */
 const failQuery = (word: string) => {
@@ -257,7 +301,10 @@ describe("Tuval's page runs on Effect's browser runtime", () => {
 
                         if (stoppedAt !== null) {
                           yield* Effect.sleep(`${QUIET} millis`);
-                          expect(yield* isStopped(page, seen), `event ${i} after the stop: still stopped`).toBe(true);
+                          expect(
+                            yield* isStopped(page, seen),
+                            `event ${i} after the stop: still stopped`,
+                          ).toBe(true);
                           continue;
                         }
 
@@ -306,7 +353,10 @@ describe("Tuval's page runs on Effect's browser runtime", () => {
         Effect.gen(function* () {
           // The full Chromium, with Playwright's own `--disable-back-forward-cache` taken off: the
           // headless shell never restores a page from the cache (the plan's probe 5).
-          const b = yield* browser({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+          const b = yield* browser({
+            channel: "chromium",
+            ignoreDefaultArgs: ["--disable-back-forward-cache"],
+          });
           const { context, seen } = yield* profile(b, { script: recordShows, arg: "" });
           const page = yield* up(context, seen);
           const before = seen.dials.length;
@@ -323,8 +373,13 @@ describe("Tuval's page runs on Effect's browser runtime", () => {
             Effect.map(shows, (s) => s.length > 0),
             30_000,
           );
-          expect(yield* shows, "not restored: the page did not come back from the back/forward cache").toContain(true);
-          expect(yield* children(page), "the window is still mounted after Back").toBeGreaterThan(0);
+          expect(
+            yield* shows,
+            "not restored: the page did not come back from the back/forward cache",
+          ).toContain(true);
+          expect(yield* children(page), "the window is still mounted after Back").toBeGreaterThan(
+            0,
+          );
           expect(
             yield* until(
               Effect.sync(() => seen.dials.length > before),
@@ -332,7 +387,10 @@ describe("Tuval's page runs on Effect's browser runtime", () => {
             ),
             `the restored window dials again within ${REDIAL_WITHIN} ms`,
           ).toBe(true);
-          expect(yield* children(page), "the window is still mounted once it dialed").toBeGreaterThan(0);
+          expect(
+            yield* children(page),
+            "the window is still mounted once it dialed",
+          ).toBeGreaterThan(0);
         }),
       ),
     120_000,
@@ -356,7 +414,9 @@ describe("Tuval's page runs on Effect's browser runtime", () => {
                       yield* playwright("goto /", () => page.goto(`${ORIGIN}/`));
                       expect(
                         yield* until(
-                          Effect.sync(() => Arr.some(reported(seen), (line) => pipe(line, Str.includes(word)))),
+                          Effect.sync(() =>
+                            Arr.some(reported(seen), (line) => pipe(line, Str.includes(word))),
+                          ),
                           WITHIN,
                         ),
                         `a console line with ERROR and "${word}" within ${WITHIN} ms: ${Formatter.format(seen.lines)}`,

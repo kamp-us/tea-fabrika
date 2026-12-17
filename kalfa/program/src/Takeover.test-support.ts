@@ -6,6 +6,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Fiber, Layer, Option, type Scope } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, type Opened } from "./Journal.ts";
 import { exitsOf, LinkTo, startNode } from "./Links.test-support.ts";
 import {
@@ -66,14 +67,18 @@ const spying = (inner: Layer.Layer<Journal>) => {
 
   /** Opens `key` again, in the caller's scope, as a second place would. */
   const again = (key: string): Effect.Effect<Opened, never, Scope.Scope> =>
-    Effect.suspend(() => (real === undefined ? Effect.die(new Error("the journal was never built")) : real.open(key)));
+    Effect.suspend(() =>
+      real === undefined ? Effect.die(new Error("the journal was never built")) : real.open(key),
+    );
 
   /** The key of the last start of `name`: its process name, `#` and its start. */
   const keyOf = (name: string): Effect.Effect<string> =>
     Effect.suspend(() => {
       const found = keys.findLast((key) => key.startsWith(`${name}#`));
 
-      return found === undefined ? Effect.die(new Error(`no journal was opened for ${name}`)) : Effect.succeed(found);
+      return found === undefined
+        ? Effect.die(new Error(`no journal was opened for ${name}`))
+        : Effect.succeed(found);
     });
 
   return { layer, keys, again, keyOf };
@@ -83,7 +88,12 @@ const spying = (inner: Layer.Layer<Journal>) => {
 const servicesOn = (inner: Layer.Layer<Journal>) => {
   const lab = makeLab();
   const journal = spying(inner);
-  const layer = Layer.mergeAll(journal.layer, SupervisorMemory.layer, lab.layer, Process.layerMemory());
+  const layer = Layer.mergeAll(
+    journal.layer,
+    SupervisorMemory.layer,
+    lab.layer,
+    Process.layerMemory(),
+  );
 
   return { lab, journal, layer };
 };
@@ -92,11 +102,17 @@ const servicesOn = (inner: Layer.Layer<Journal>) => {
 const registryIn = Effect.flatMap(Process, (process) => {
   const registry = registryOf(process);
 
-  return registry === undefined ? Effect.die(new Error("the service has no registry")) : Effect.succeed(registry);
+  return registry === undefined
+    ? Effect.die(new Error("the service has no registry"))
+    : Effect.succeed(registry);
 });
 
 /** Yields until `observe` gives what `done` wants, up to `limit` times, then gives what it saw last: the law compares, so a red run shows it. */
-const settleOn = <A, R>(observe: Effect.Effect<A, never, R>, done: (seen: A) => boolean, limit = 5_000) =>
+const settleOn = <A, R>(
+  observe: Effect.Effect<A, never, R>,
+  done: (seen: A) => boolean,
+  limit = 5_000,
+) =>
   Effect.gen(function* () {
     let seen = yield* observe;
 
@@ -109,7 +125,8 @@ const settleOn = <A, R>(observe: Effect.Effect<A, never, R>, done: (seen: A) => 
   });
 
 /** How the name's last pid ended, by the registry. */
-const lastExitOf = (name: string) => Effect.map(registryIn, (registry) => registry.lastExit(nameOf(name)));
+const lastExitOf = (name: string) =>
+  Effect.map(registryIn, (registry) => registry.lastExit(nameOf(name)));
 
 /** Yields until `check` holds, or gives up quietly: the law's own lines then say what is missing. */
 const waitFor = (check: () => boolean, limit = 5_000) =>
@@ -181,7 +198,10 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
         );
         const taken = owing ? records.at(-1)?.pid : pid;
 
-        expect(last, "the child's last pid ended taken over").toEqual({ _tag: "taken_over", last: taken });
+        expect(last, "the child's last pid ended taken over").toEqual({
+          _tag: "taken_over",
+          last: taken,
+        });
         expect(
           taken === undefined ? "no pid was taken over" : (yield* registryIn).linksOf(taken),
           "the taken-over pid is gone from this place's pid table",
@@ -192,7 +212,9 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
         ).toBe(true);
 
         const sent = yield* Effect.exit(
-          Effect.flatMap(Process, (process) => process.send(name, Poke.make({ label: "late" }), { id: "late" })),
+          Effect.flatMap(Process, (process) =>
+            process.send(name, Poke.make({ label: "late" }), { id: "late" }),
+          ),
         );
 
         expect(
@@ -208,20 +230,32 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
         if (linked) {
           expect(exitsOf(lab.bench, "p"), "no partner gets an exit signal").toEqual([]);
           expect(
-            Option.isSome(yield* Effect.flatMap(Process, (process) => process.whereis(nameOf("p")))),
+            Option.isSome(
+              yield* Effect.flatMap(Process, (process) => process.whereis(nameOf("p"))),
+            ),
             "and the partner lives",
           ).toBe(true);
         }
 
         expect(
-          records.map((record) => [record._tag, record.process, record.program, record.pid === taken]),
+          records.map((record) => [
+            record._tag,
+            record.process,
+            record.program,
+            record.pid === taken,
+          ]),
           "a supervised child's records: one taken_over, last, naming it; none for a plain child",
         ).toEqual(
           drawn.supervised
-            ? [...(owing ? [["restart", "t", "target", false]] : []), ["taken_over", "t", "target", true]]
+            ? [
+                ...(owing ? [["restart", "t", "target", false]] : []),
+                ["taken_over", "t", "target", true],
+              ]
             : [],
         );
-        expect(taken === pid, "a child owing a restart is taken over in its next life").toBe(!owing);
+        expect(taken === pid, "a child owing a restart is taken over in its next life").toBe(
+          !owing,
+        );
 
         const again = yield* Effect.flatMap(Process, (process) =>
           process.startChild({ name, program, args: { label: "t" } }, { id: "start:t:again" }),
@@ -243,7 +277,10 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
       return Effect.gen(function* () {
         const name = nameOf("k");
         const starting = yield* Effect.flatMap(Process, (process) =>
-          process.startChild({ name, program: kid, args: calm("k", { initHold: true }) }, { id: "start:k" }),
+          process.startChild(
+            { name, program: kid, args: calm("k", { initHold: true }) },
+            { id: "start:k" },
+          ),
         ).pipe(Effect.forkScoped);
 
         yield* waitFor(() => runsOf(lab.bench, "k/init") === 1);
@@ -290,11 +327,14 @@ export const takeoverOnRegistry = (kind: string, inner: () => Layer.Layer<Journa
 
         expect(notesOf(lab.bench, first), `${first} counts by its own`).toEqual(counted);
         expect(notesOf(lab.bench, second), `${second} counts by its own`).toEqual(counted);
-        expect([yield* lastExitOf(first), yield* lastExitOf(second)], "neither ended").toEqual([undefined, undefined]);
+        expect([yield* lastExitOf(first), yield* lastExitOf(second)], "neither ended").toEqual([
+          undefined,
+          undefined,
+        ]);
 
-        yield* Effect.flatMap(Process, (process) => process.terminateChild(nameOf(first), { id: "end" })).pipe(
-          Effect.orDie,
-        );
+        yield* Effect.flatMap(Process, (process) =>
+          process.terminateChild(nameOf(first), { id: "end" }),
+        ).pipe(Effect.orDie);
         yield* startPid({ name: nameOf(first), program: tracker }, "start:again");
         yield* send(nameOf(first), Poke.make({ label: "again" }));
         yield* waitFor(() => notesOf(lab.bench, "again").length === 1);

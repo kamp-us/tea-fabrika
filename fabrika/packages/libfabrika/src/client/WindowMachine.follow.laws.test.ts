@@ -7,6 +7,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { clientInbox, Down, signalId } from "../processes/Process.ts";
 import { PAGE } from "../transport/Wire.ts";
 import {
@@ -78,9 +79,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
                 !holds(now) || (Predicate.isString(now.ref) && refs.has(now.ref)),
                 `${t.id} ${now._tag} holds no ref a monitor wrote`,
               ).toBe(true);
-              expect(holds(was) && holds(now) && was.pid === now.pid ? now.ref : null, `${t.id}'s ref changed`).toBe(
-                holds(was) && holds(now) && was.pid === now.pid ? was.ref : null,
-              );
+              expect(
+                holds(was) && holds(now) && was.pid === now.pid ? now.ref : null,
+                `${t.id}'s ref changed`,
+              ).toBe(holds(was) && holds(now) && was.pid === now.pid ? was.ref : null);
 
               if (was._tag === "resolving" && now._tag === "opening") {
                 seen.resolved++;
@@ -88,7 +90,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
 
                 const order = Arr.filter(
                   Arr.filter(cmds, isWrite),
-                  (c) => (c.call._tag === "monitor" || c.call._tag === "open") && c.call["pid"] === now.pid,
+                  (c) =>
+                    (c.call._tag === "monitor" || c.call._tag === "open") &&
+                    c.call["pid"] === now.pid,
                 );
 
                 expect(
@@ -98,7 +102,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
                   ["monitor", socketDial(next)],
                   ["open", socketDial(next)],
                 ]);
-                expect(now.ref, `${t.id} opens under the ref it monitored with`).toBe(order[0]!.call["ref"]);
+                expect(now.ref, `${t.id} opens under the ref it monitored with`).toBe(
+                  order[0]!.call["ref"],
+                );
               }
             }
           },
@@ -116,7 +122,15 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
   });
 
   it("S2 property: a letter is a DOWN only when the brain wrote it under a signal id, it decodes as Down for the window's tab, and it names a tile's current ref and pid; it moves that one tile to resolving with one read of processes/<name> after 0, and any other letter changes no tile", () => {
-    const seen: Record<string, number> = { taken: 0, noproc: 0, writer: 0, plain: 0, shape: 0, tab: 0, stale: 0 };
+    const seen: Record<string, number> = {
+      taken: 0,
+      noproc: 0,
+      writer: 0,
+      plain: 0,
+      shape: 0,
+      tab: 0,
+      stale: 0,
+    };
     fc.assert(
       fc.property(follows, (list) => {
         follow(list, (e) => {
@@ -138,10 +152,14 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
           const moved = new Set(Arr.map(takes, (t) => t.tile.id));
 
           for (const t of e.next.tiles) {
-            const reads = Arr.filter(writes(e.cmds, "read"), (c) => streamIn(c.call) === `processes/${t.name}`);
-            expect(moved.has(t.id) ? null : t.reach, `a letter that is no DOWN for ${t.id} moved it`).toEqual(
-              moved.has(t.id) ? null : reachIn(e.prev, t.id),
+            const reads = Arr.filter(
+              writes(e.cmds, "read"),
+              (c) => streamIn(c.call) === `processes/${t.name}`,
             );
+            expect(
+              moved.has(t.id) ? null : t.reach,
+              `a letter that is no DOWN for ${t.id} moved it`,
+            ).toEqual(moved.has(t.id) ? null : reachIn(e.prev, t.id));
             expect(
               Arr.map(reads, (c) => c.call["after"]),
               `${t.id}'s reads of its name on its inbox page`,
@@ -169,7 +187,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
         const downed = new Map<string, string>(); // tile id → the reason tag of the DOWN it took
         const book = pageBook();
         follow(list, (e) => {
-          for (const taken of Arr.flatMap(inboxPage(e) ?? [], (l) => Arr.fromNullishOr(takenOn(e.prev, l)))) {
+          for (const taken of Arr.flatMap(inboxPage(e) ?? [], (l) =>
+            Arr.fromNullishOr(takenOn(e.prev, l)),
+          )) {
             dead.add(taken.down.process);
             downed.set(taken.tile.id, taken.down.reason._tag);
           }
@@ -210,12 +230,18 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             answeredFlight(e.prev, e.m) !== undefined
           ) {
             seen.woke++;
-            const reads = Arr.filter(writes(e.cmds, "read"), (c) => streamIn(c.call) === `processes/${waiting.name}`);
+            const reads = Arr.filter(
+              writes(e.cmds, "read"),
+              (c) => streamIn(c.call) === `processes/${waiting.name}`,
+            );
             expect(
               Arr.map(reads, (c) => c.call["after"]),
               `${waiting.name}'s wait answer reads it again`,
             ).toEqual([0]);
-            expect(reachIn(e.next, waiting.id)).toMatchObject({ _tag: "resolving", id: reads[0]!.id });
+            expect(reachIn(e.next, waiting.id)).toMatchObject({
+              _tag: "resolving",
+              id: reads[0]!.id,
+            });
           }
 
           book.after(e, read === null || pages === null ? null : { tile: read.tile.id, pages });
@@ -226,7 +252,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.missing, "tiles with no life were missing").toBeGreaterThan(0);
     expect(seen.followed, "tiles followed a successor after a DOWN").toBeGreaterThan(0);
     expect(seen.ended, "tiles ended after a DOWN").toBeGreaterThan(0);
-    expect(seen.noproc, "tiles ended after a noproc DOWN, with the exit's own reason").toBeGreaterThan(0);
+    expect(
+      seen.noproc,
+      "tiles ended after a noproc DOWN, with the exit's own reason",
+    ).toBeGreaterThan(0);
     expect(seen.woke, "ended tiles' waits were answered").toBeGreaterThan(0);
   });
 
@@ -256,7 +285,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             (c) => [c.call._tag, c.call["after"], c.id],
           );
 
-          expect(now.after, `${m._tag} moved the inbox cursor back`).toBeGreaterThanOrEqual(was.after);
+          expect(now.after, `${m._tag} moved the inbox cursor back`).toBeGreaterThanOrEqual(
+            was.after,
+          );
           expect(
             Arr.filter(next.flight, (f) => streamIn(f.call) === INBOX).length,
             "two inbox calls in flight",
@@ -265,10 +296,15 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
 
           // An error answer to the inbox's own call, or its write that never reached the door.
           const lost =
-            (current && (answer.tag === "wait_err" || answer.tag === "read_err") && answer.id === was.id) ||
+            (current &&
+              (answer.tag === "wait_err" || answer.tag === "read_err") &&
+              answer.id === was.id) ||
             (m._tag === "write_err" &&
               m.cmd.id === was.id &&
-              Arr.some(prev.flight, (f) => f.id === m.cmd.id && f.dial === m.cmd.dial && streamIn(f.call) === INBOX));
+              Arr.some(
+                prev.flight,
+                (f) => f.id === m.cmd.id && f.dial === m.cmd.dial && streamIn(f.call) === INBOX,
+              ));
 
           const top = Math.max(was.after, ...Arr.map(page ?? [], (l) => Number(loose(l).rev)));
 
@@ -281,7 +317,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
                   },
                   "online",
                 ]
-              : answer.tag === "wait_ok" && current && was._tag === "waiting" && was.id === answer.id
+              : answer.tag === "wait_ok" &&
+                  current &&
+                  was._tag === "waiting" &&
+                  was.id === answer.id
                 ? [
                     {
                       calls: [["read", was.after, calls[0]?.[2]]],
@@ -401,7 +440,8 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
           const flight = answeredFlight(e.prev, e.m);
 
           const monitored =
-            (answer.tag === "monitor_ok" || answer.tag === "monitor_err") && flight?.call._tag === "monitor"
+            (answer.tag === "monitor_ok" || answer.tag === "monitor_err") &&
+            flight?.call._tag === "monitor"
               ? flight
               : null;
 
@@ -417,7 +457,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
               : [
                   {
                     _tag: "monitor",
-                    name: named.get(String(monitored.call._tag === "monitor" ? monitored.call.ref : undefined)),
+                    name: named.get(
+                      String(monitored.call._tag === "monitor" ? monitored.call.ref : undefined),
+                    ),
                     pid: monitored.call._tag === "monitor" ? monitored.call.pid : undefined,
                     result,
                   },
@@ -427,8 +469,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
           for (const c of writes(e.cmds, "monitor")) {
             named.set(
               String(c.call["ref"]),
-              Option.getOrUndefined(Arr.findFirst(e.next.tiles, (t) => reachIn(e.next, t.id).ref === c.call["ref"]))
-                ?.name ?? "?",
+              Option.getOrUndefined(
+                Arr.findFirst(e.next.tiles, (t) => reachIn(e.next, t.id).ref === c.call["ref"]),
+              )?.name ?? "?",
             );
           }
         });
@@ -457,7 +500,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
 
         const [home] = machine.init(load(), ctx);
         seen.burst += saved.said.messages.length > 0 ? 1 : 0;
-        expect(home, "a Model loaded into its own tab changed more than its region").toEqual(mounted(saved));
+        expect(home, "a Model loaded into its own tab changed more than its region").toEqual(
+          mounted(saved),
+        );
 
         const [away] = machine.init(load(), { tiles: TILES, tab: OTHER_TAB });
         seen.moved++;
@@ -516,10 +561,19 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
 
         const [after, cmds] = step(
           reading,
-          answerMsg({ ...Tag.cases.read_ok.make({}), id: inboxRead[0]!.id, dial, value: [letter], ms: 0 }),
+          answerMsg({
+            ...Tag.cases.read_ok.make({}),
+            id: inboxRead[0]!.id,
+            dial,
+            value: [letter],
+            ms: 0,
+          }),
         );
 
-        const again = Arr.filter(writes(cmds, "read"), (c) => streamIn(c.call) === `processes/${watch.name}`);
+        const again = Arr.filter(
+          writes(cmds, "read"),
+          (c) => streamIn(c.call) === `processes/${watch.name}`,
+        );
         expect(
           Arr.map(again, (c) => c.call["after"]),
           `${watch.name}'s DOWN in the moved Model's inbox reads its name again`,
@@ -539,7 +593,17 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
   });
 
   it("S8 property: the polite region's status messages are written by the steps their events happen in and joined into one burst: each end and each refusal appends one message under the next id, in order; a resend tick with messages empties the list and keeps the id, and one with none changes nothing; a tile tells each process's end once and a successor's end again; a loaded Model's region is empty with its id kept; any other step leaves the region as it was", () => {
-    const seen = { ended: 0, again: 0, refused: 0, burst: 0, cleared: 0, idle: 0, quiet: 0, resaid: 0, cut: 0 };
+    const seen = {
+      ended: 0,
+      again: 0,
+      refused: 0,
+      burst: 0,
+      cleared: 0,
+      idle: 0,
+      quiet: 0,
+      resaid: 0,
+      cut: 0,
+    };
     fc.assert(
       fc.property(follows, (list) => {
         const told = new Set<string>(); // `${tile} ${pid}`: each end a status message told
@@ -554,10 +618,13 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             const ended = Arr.flatMap(next.tiles, (t) => {
               const r = t.reach;
               const before = reachIn(prev, t.id);
-              const turned = r._tag === "ended" && !(before._tag === "ended" && before.pid === r.pid);
+              const turned =
+                r._tag === "ended" && !(before._tag === "ended" && before.pid === r.pid);
               seen.quiet += turned && told.has(`${t.id} ${r.pid}`) ? 1 : 0;
 
-              return turned && !told.has(`${t.id} ${r.pid}`) ? [{ tile: t.id, pid: r.pid, reason: r.reason }] : [];
+              return turned && !told.has(`${t.id} ${r.pid}`)
+                ? [{ tile: t.id, pid: r.pid, reason: r.reason }]
+                : [];
             });
 
             // A refused answer to a letter in flight, whose press a tile of this window made.
@@ -578,7 +645,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
                 ? [{ _tag: "refused", tile: owner, m: slot.m, reason: m.value.reason }]
                 : [];
 
-            const messages = [...Arr.map(ended, ({ tile, reason }) => ({ _tag: "ended", tile, reason })), ...refused];
+            const messages = [
+              ...Arr.map(ended, ({ tile, reason }) => ({ _tag: "ended", tile, reason })),
+              ...refused,
+            ];
             const tick = m._tag === "resend";
             seen.cleared += tick && was.messages.length > 0 ? 1 : 0;
             seen.idle += tick && was.messages.length === 0 ? 1 : 0;

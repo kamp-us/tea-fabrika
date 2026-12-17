@@ -4,6 +4,7 @@
 // again, keeping only its rows.
 // Edge: Effect has no node:sqlite driver.
 import type { DatabaseSync } from "node:sqlite";
+
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arr from "effect/Array";
@@ -14,6 +15,7 @@ import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
 import * as Stream from "effect/Stream";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
@@ -21,10 +23,9 @@ import * as MonitorTest from "../runtime/MonitorTest.ts";
 import type { Sql } from "../Sql.ts";
 
 /** A folder in a scope: the scope removes it. */
-const folder = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "watch-run-" })).pipe(
-  Effect.provide(NodeServices.layer),
-  Effect.orDie,
-);
+const folder = FileSystem.FileSystem.use((fs) =>
+  fs.makeTempDirectoryScoped({ prefix: "watch-run-" }),
+).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 /** One database file per part, each opened on first use; `reopen` closes and reopens every one. */
 const databases = Effect.gen(function* () {
@@ -37,7 +38,9 @@ const databases = Effect.gen(function* () {
   const held = new Map<string, ScopedRef.ScopedRef<{ db: DatabaseSync; sql: Sql }>>();
 
   const connect = (part: string) =>
-    TestDatabase.make(paths.join(path, `${part}.db`)).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+    TestDatabase.make(paths.join(path, `${part}.db`)).pipe(
+      Effect.map((db) => ({ db, sql: nodeSql(db) })),
+    );
 
   const handle = (part: string) => {
     const found = held.get(part);

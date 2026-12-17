@@ -3,9 +3,11 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { layerSqlite, openDb } from "@kampus/fabrika-old/sqlite";
 import { Cause, Effect, Exit, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { CriteriaRecord, ledgerRecord } from "../criteria/record.ts";
 import { type LaneId, laneId, planOf, type TicketId, taskId, ticketId } from "../ids.ts";
 import { RULINGS } from "./cases.ts";
@@ -29,7 +31,9 @@ import { foldLedger, openAsks, planAskId, rulingId } from "./rules.ts";
 // process fold back to the same state the in-memory ledger folds from the same calls. Then the
 // claim across real processes, and what a row that is not a fact does to a read.
 
-const PROC = fileURLToPath(new URL("../../../../fixtures/pipeline-ledger/proc.ts", import.meta.url));
+const PROC = fileURLToPath(
+  new URL("../../../../fixtures/pipeline-ledger/proc.ts", import.meta.url),
+);
 
 const scratch = () => join(mkdtempSync(join(tmpdir(), "pipeline-ledger-")), "ledger.sqlite");
 const onFile = (file: string) => layerSqlite({ path: file });
@@ -38,14 +42,22 @@ const onFile = (file: string) => layerSqlite({ path: file });
 const TTL_MS = 2000;
 
 /** One process on `ledger`: its leases (`Lanes`) and the criteria record over the ledger. */
-const on = <A, E>(ledger: Layer.Layer<Ledger>, body: Effect.Effect<A, E, Ledger | Lanes | CriteriaRecord>) =>
+const on = <A, E>(
+  ledger: Layer.Layer<Ledger>,
+  body: Effect.Effect<A, E, Ledger | Lanes | CriteriaRecord>,
+) =>
   Effect.runPromise(
     body.pipe(
-      Effect.provide(Layer.mergeAll(layerLanes({ ttlMs: TTL_MS }), ledgerRecord).pipe(Layer.provideMerge(ledger))),
+      Effect.provide(
+        Layer.mergeAll(layerLanes({ ttlMs: TTL_MS }), ledgerRecord).pipe(
+          Layer.provideMerge(ledger),
+        ),
+      ),
     ),
   );
 
-const entriesOf = (ledger: Layer.Layer<Ledger>) => Effect.runPromise(Effect.provide(readFacts, ledger));
+const entriesOf = (ledger: Layer.Layer<Ledger>) =>
+  Effect.runPromise(Effect.provide(readFacts, ledger));
 
 const holderIn = (ledger: Layer.Layer<Ledger>, ticket: TicketId) =>
   Effect.runPromise(Effect.provide(holderOf(ticket), ledger));
@@ -279,7 +291,9 @@ describe("the claim across processes: the ledger's lease", () => {
 
   it("planted: the same race with the lease read, then the ticket taken with no claim, tells two processes they both hold one ticket", async () => {
     const { told } = await race("blind", ["L1", "L2", "L3", "L4"], 40);
-    const split = Array.from({ length: 40 }, (_, i) => new Set(told(i + 1)).size).filter((n) => n > 1);
+    const split = Array.from({ length: 40 }, (_, i) => new Set(told(i + 1)).size).filter(
+      (n) => n > 1,
+    );
     expect(split.length).toBeGreaterThan(0);
   });
 
@@ -288,7 +302,9 @@ describe("the claim across processes: the ledger's lease", () => {
 
     for (let run = 1; run <= 20; run++) {
       const ticket = ticketId(`o/r#${run}`);
-      const told = await Promise.all(["L1", "L2", "L3"].map((lane) => on(onFile(file), claim(ticket, laneId(lane)))));
+      const told = await Promise.all(
+        ["L1", "L2", "L3"].map((lane) => on(onFile(file), claim(ticket, laneId(lane)))),
+      );
       expect(new Set(told).size).toBe(1);
       expect(await holderIn(onFile(file), ticket)).toBe(told[0]);
     }
@@ -332,8 +348,16 @@ describe("what the ledger can hold under pipeline/", () => {
         "UPDATE events SET kind = 'nope' WHERE pos = ?",
         /ledger at \d+ \(pipeline\/ticket\/o\/r#1\/inbox\): a nope event is not a fact/,
       ],
-      ["data that is not JSON", "UPDATE events SET data = '{torn' WHERE pos = ?", /its data is not JSON/],
-      ["a fact that does not fit", `UPDATE events SET data = '{"type":"lane"}' WHERE pos = ?`, /not a lane fact/],
+      [
+        "data that is not JSON",
+        "UPDATE events SET data = '{torn' WHERE pos = ?",
+        /its data is not JSON/,
+      ],
+      [
+        "a fact that does not fit",
+        `UPDATE events SET data = '{"type":"lane"}' WHERE pos = ?`,
+        /not a lane fact/,
+      ],
       [
         "a fact written as another kind",
         "UPDATE events SET kind = 'released' WHERE pos = ?",
@@ -358,7 +382,11 @@ describe("what the ledger can hold under pipeline/", () => {
     ];
 
     for (const [fact, type, stream] of plants) {
-      const ledger = await planted([fact], type, `UPDATE events SET stream = '${stream}', rev = 1000 WHERE pos = ?`);
+      const ledger = await planted(
+        [fact],
+        type,
+        `UPDATE events SET stream = '${stream}', rev = 1000 WHERE pos = ?`,
+      );
       expect(await brokenBy(ledger, readFacts)).toMatch(/a fact of .* read from /);
     }
   });
@@ -397,7 +425,9 @@ describe("a call on `Self` while the ledger does not answer (151)", () => {
     expect(await Effect.runPromise(steadyCall("trap exits", trap.call))).toBe("ok");
     expect(trap.tries()).toBe(3);
 
-    type Start = { readonly how: "ok"; readonly started: boolean } | { readonly how: "unreachable" };
+    type Start =
+      | { readonly how: "ok"; readonly started: boolean }
+      | { readonly how: "unreachable" };
     const start = scripted<Start>([{ how: "unreachable" }, { how: "ok", started: false }]);
     expect(await Effect.runPromise(steadyCall("start a child", start.call))).toEqual({
       how: "ok",

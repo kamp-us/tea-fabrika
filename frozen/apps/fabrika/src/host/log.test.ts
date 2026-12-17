@@ -1,5 +1,6 @@
 import { Effect, Logger } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { LAG_P99, logSteps, sampleLag } from "./log.ts";
 
 // The host's wide log, piece by piece: one `key=value` line as a lane step begins and as it ends
@@ -100,7 +101,10 @@ describe("a lane step's lines", () => {
     const lines = await Effect.runPromise(
       logged(
         Effect.gen(function* () {
-          yield* Effect.annotateCurrentSpan({ "tea.lane.run": "r-plan-1", "tea.lane.step": "plan" });
+          yield* Effect.annotateCurrentSpan({
+            "tea.lane.run": "r-plan-1",
+            "tea.lane.step": "plan",
+          });
           return yield* Effect.die("the agent's box went away");
         }).pipe(Effect.withSpan("run a step"), Effect.exit, Effect.provide(logSteps)),
       ),

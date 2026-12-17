@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterAll, describe, expect, it } from "vitest";
+
 import { MEMBERS, type Stamp } from "./door.ts";
 import {
   byOf,
@@ -188,7 +190,9 @@ describe("the import window", () => {
       ok: false,
       status: 409,
     });
-    expect(await sealMove(db, FOUNDER, alice, { count: 3, hash: "0".repeat(64) }, 200)).toMatchObject({
+    expect(
+      await sealMove(db, FOUNDER, alice, { count: 3, hash: "0".repeat(64) }, 200),
+    ).toMatchObject({
       status: 409,
     });
     expect(moveStateOf(db)).toEqual({ kind: "importing" });
@@ -217,7 +221,9 @@ describe("the import window", () => {
     }
 
     // A writer the request names is not even read: the wire has no place for one.
-    expect(importChunk(db, FOUNDER, alice, { events: [{ ...reg, writer: "user:github:8" }] }).ok).toBe(false);
+    expect(
+      importChunk(db, FOUNDER, alice, { events: [{ ...reg, writer: "user:github:8" }] }).ok,
+    ).toBe(false);
     expect(moveProgress(db)).toEqual({ state: { kind: "fresh" }, last: 0, count: 0 });
   });
 });

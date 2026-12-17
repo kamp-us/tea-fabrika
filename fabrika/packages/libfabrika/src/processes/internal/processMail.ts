@@ -1,4 +1,5 @@
 import { Option, Schema } from "effect";
+
 import type { Entry } from "../../ledger/Log.ts";
 import type { Letter } from "../Mailbox.ts";
 import type { ProcessTable } from "../Process.ts";

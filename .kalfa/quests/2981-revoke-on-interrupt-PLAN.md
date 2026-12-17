@@ -14,14 +14,21 @@ classes (i3), (s1) and (s3); everything else stands.
 
 ```ts
 // Today (AccessGrant.ts make). An interrupt between these two lines drops the answer: the revoke never runs.
-const answer = yield* host.give(asked);
-return yield* check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answer.revoke)));
+const answer = yield * host.give(asked);
+return yield * check(ask, answer, bounds).pipe(Effect.onError(() => revoked(answer.revoke)));
 
 // After. Interrupts wait while the host answers; the revoke is in place before they are let back in.
-return yield* Effect.uninterruptibleMask((restore) =>
-  host.give(asked, restore).pipe(
-    Effect.flatMap((answer) => restore(check(ask, answer, bounds)).pipe(Effect.onError(() => revoked(answer.revoke)))),
-  ),
+return (
+  yield *
+  Effect.uninterruptibleMask((restore) =>
+    host
+      .give(asked, restore)
+      .pipe(
+        Effect.flatMap((answer) =>
+          restore(check(ask, answer, bounds)).pipe(Effect.onError(() => revoked(answer.revoke))),
+        ),
+      ),
+  )
 );
 ```
 
@@ -130,15 +137,18 @@ export type Give = (
 ) => Effect.Effect<Answer, HostUnavailable | HostRefused | HostUnreadable>;
 
 // make, after `const asked = yield* DateTime.now;`
-return yield* Effect.uninterruptibleMask((restore) =>
-  host.give(new Asked({ repository: ask.repository, actions: ask.actions }), restore).pipe(
-    Effect.flatMap((answer) =>
-      restore(check(ask, answer, { gives, asked, lasts, wider: settings.wider })).pipe(
-        // In place before interrupts are let back in. On a refusal or an interrupt, never on a grant: nobody holds the secret.
-        Effect.onError(() => revoked(answer.revoke)),
+return (
+  yield *
+  Effect.uninterruptibleMask((restore) =>
+    host.give(new Asked({ repository: ask.repository, actions: ask.actions }), restore).pipe(
+      Effect.flatMap((answer) =>
+        restore(check(ask, answer, { gives, asked, lasts, wider: settings.wider })).pipe(
+          // In place before interrupts are let back in. On a refusal or an interrupt, never on a grant: nobody holds the secret.
+          Effect.onError(() => revoked(answer.revoke)),
+        ),
       ),
     ),
-  ),
+  )
 );
 ```
 
@@ -155,17 +165,19 @@ const give =
     Effect.gen(function* () {
       const { owner, repo } = split(asked.repository);
       // No token yet: an interrupt may stop the lookup and its rate-limit waits.
-      const installation = yield* restore(GitHub.call(RepoInstallation, { params: { owner, repo } })).pipe(
-        Effect.mapError(readError),
-      );
+      const installation = yield* restore(
+        GitHub.call(RepoInstallation, { params: { owner, repo } }),
+      ).pipe(Effect.mapError(readError));
       // Held: GitHub may make the token before its reply arrives, so the reply is always read.
       const answer = yield* GitHub.call(AccessToken, {/* as today */}).pipe(/* as today */);
       const end = revoke(github, answer.token);
 
       // `onError` is in place before `restore` lets an interrupt in, so an interrupt here revokes too.
-      return yield* restore(Effect.gen(function* () {/* the steps, as today */})).pipe(
-        Effect.onError(() => Effect.ignore(end)),
-      );
+      return yield* restore(
+        Effect.gen(function* () {
+          /* the steps, as today */
+        }),
+      ).pipe(Effect.onError(() => Effect.ignore(end)));
     }).pipe(Effect.provideService(GitHub.GitHub, github));
 ```
 
@@ -225,11 +237,11 @@ Each runs with ask (b) and (w), `wider` false and true.
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| **G12, new** (`kalfa/codehost/src/Revoke.test.ts`, core on a stand-in): "G12 an interrupted grant: an interrupt that lands while give runs waits for its answer and then revokes it exactly once, whether the check would grant it, (e), or refuse it, (w), and however the revoke ends, (rv0) to (rv3), for a plain give, (i1), and one that holds interrupts itself, (i2); the grant ends interrupted, after give answers, with no grant and no GrantRefused; a give that restores its wait, (i3), is stopped at the interrupt and hands and revokes nothing". Per case: the log (`["give", "handed", "revoke"]`, or `["give"]` for (i3)), the exit (interrupted only, no typed error, no defect), the time the grant ended (1 s, or 500 ms for (i3)), and the span's revoke keys as G11's table says | test | Yes: (a) and (b) of `grantScene`, (i1) to (i3) by (e) and (w), (rv0) to (rv3) | Today's code, `onError` on `check` only ((i1) and (i2) red: handed, no revoke). `acquireUseRelease` that passes no `restore` to `give` ((i3) red: ends at 1 s and hands a secret). `restore(host.give(...))` under the mask, the review's first try ((i2) red). Revoke only on a `GrantRefused` (`tapError` or a filter on fails) ((e) red). Revoke in both `onError` and an `onExit` on failure ((i1) red: two revokes) |
-| **P7, new** (`kalfa/codehost/src/github/Revoke.test.ts`): "P7 test: an interrupt during the installation step, (s1), stops it at once, sends no token request and revokes nothing; one during the token request, (s2), waits for GitHub's reply, sends no bot step, and revokes that very token once with DELETE /installation/token; one during the bot step, (s3), stops it at once and revokes the token once; under (w), wider false and true, every token GitHub handed out is revoked and the grant ends interrupted". Per case: `sent` routes in order, `handed` equals `revoked` (one token each, or none for (s1)), the exit, the end time (half the duration for (s1) and (s3), the full duration for (s2)) | test | Yes: (b) of `grantScene`, (s1) to (s3), `wider` false and true | Today's core ((s2) red: handed, never revoked). `give` with no `restore` on the installation lookup ((s1) red: ends late, a token is sent and revoked). `restore` around the token request ((s2) red: handed, never revoked). `onError` inside `restore` in place of outside it ((s2) red: the interrupt fires before `onError` is in place). No `restore` on the steps after the token ((s3) red: ends at the bot reply, not at the interrupt) |
-| **G11, P6 and the shared suite N0 to N9, unchanged**: an ask that is not interrupted behaves as today, so each passes as it is. G11's `grantRevoking` passes the new `restore` through to its `answer`; its own cases ignore it | test | As today | As today |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Kind | Generated inputs                                                              | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **G12, new** (`kalfa/codehost/src/Revoke.test.ts`, core on a stand-in): "G12 an interrupted grant: an interrupt that lands while give runs waits for its answer and then revokes it exactly once, whether the check would grant it, (e), or refuse it, (w), and however the revoke ends, (rv0) to (rv3), for a plain give, (i1), and one that holds interrupts itself, (i2); the grant ends interrupted, after give answers, with no grant and no GrantRefused; a give that restores its wait, (i3), is stopped at the interrupt and hands and revokes nothing". Per case: the log (`["give", "handed", "revoke"]`, or `["give"]` for (i3)), the exit (interrupted only, no typed error, no defect), the time the grant ended (1 s, or 500 ms for (i3)), and the span's revoke keys as G11's table says | test | Yes: (a) and (b) of `grantScene`, (i1) to (i3) by (e) and (w), (rv0) to (rv3) | Today's code, `onError` on `check` only ((i1) and (i2) red: handed, no revoke). `acquireUseRelease` that passes no `restore` to `give` ((i3) red: ends at 1 s and hands a secret). `restore(host.give(...))` under the mask, the review's first try ((i2) red). Revoke only on a `GrantRefused` (`tapError` or a filter on fails) ((e) red). Revoke in both `onError` and an `onExit` on failure ((i1) red: two revokes)                        |
+| **P7, new** (`kalfa/codehost/src/github/Revoke.test.ts`): "P7 test: an interrupt during the installation step, (s1), stops it at once, sends no token request and revokes nothing; one during the token request, (s2), waits for GitHub's reply, sends no bot step, and revokes that very token once with DELETE /installation/token; one during the bot step, (s3), stops it at once and revokes the token once; under (w), wider false and true, every token GitHub handed out is revoked and the grant ends interrupted". Per case: `sent` routes in order, `handed` equals `revoked` (one token each, or none for (s1)), the exit, the end time (half the duration for (s1) and (s3), the full duration for (s2))                                                                                   | test | Yes: (b) of `grantScene`, (s1) to (s3), `wider` false and true                | Today's core ((s2) red: handed, never revoked). `give` with no `restore` on the installation lookup ((s1) red: ends late, a token is sent and revoked). `restore` around the token request ((s2) red: handed, never revoked). `onError` inside `restore` in place of outside it ((s2) red: the interrupt fires before `onError` is in place). No `restore` on the steps after the token ((s3) red: ends at the bot reply, not at the interrupt) |
+| **G11, P6 and the shared suite N0 to N9, unchanged**: an ask that is not interrupted behaves as today, so each passes as it is. G11's `grantRevoking` passes the new `restore` through to its `answer`; its own cases ignore it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | test | As today                                                                      | As today                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 No lint law: whether an interrupt reaches a revoke is a run-time fact no rule reads. No type law: `Give`'s new
 parameter is checked by every adapter that uses it, and one that ignores it is allowed on purpose (call 1).
@@ -239,16 +251,16 @@ host's `give` has no wait a test could land an interrupt in. The core's mask cov
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/AccessGrant.ts` | `Give` gains `restore`; `make`'s last lines under `uninterruptibleMask`; `Answer.revoke`'s doc, the header sentence and `make`'s doc; the 2981 comment goes | about +12, -6 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | `give` takes `restore`, restores the installation lookup and the steps after the token; the 2981 comment goes; `grants`' doc gains one sentence | about +6, -3 |
-| `kalfa/codehost/src/Revoke.test.ts` | G12; `grantRevoking` passes `restore` to `answer` and can fork, interrupt and time the grant; header names G12 | 0 (about +130 test lines; 271 now) |
-| `kalfa/codehost/src/github/Grants.test-support.ts` | `Faked.slow`, the fake's sleep after its cell update, `cellOf` and `grantsOn` take it; a `grantInterrupted` helper beside `grantWith` | 0 (about +40; 572 now) |
-| `kalfa/codehost/src/github/Revoke.test.ts` | P7; header names P7 | 0 (about +110; 233 now) |
-| `kalfa/codehost/README.md` | "A refused answer is revoked" also covers an answer an interrupt keeps from the caller, and says an interrupt waits while the host answers; the GitHub paragraph at 579-584 says an interrupt waits on the token request only, and drops "a token made while the call was interrupted mid-request" and the 2981 sentence | 0 (about +4, -4) |
-| `kalfa/codehost/GLOSSARY.md` | **Revoke**: "every answer it refuses, or that an interrupt keeps from the caller" | 0 (one line) |
-| `kalfa/codehost/src/MemoryHost.ts` | none: its `give` takes one parameter and has no wait | 0 |
+| File                                               | What changes                                                                                                                                                                                                                                                                                                             | Product lines expected             |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `kalfa/codehost/src/AccessGrant.ts`                | `Give` gains `restore`; `make`'s last lines under `uninterruptibleMask`; `Answer.revoke`'s doc, the header sentence and `make`'s doc; the 2981 comment goes                                                                                                                                                              | about +12, -6                      |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`      | `give` takes `restore`, restores the installation lookup and the steps after the token; the 2981 comment goes; `grants`' doc gains one sentence                                                                                                                                                                          | about +6, -3                       |
+| `kalfa/codehost/src/Revoke.test.ts`                | G12; `grantRevoking` passes `restore` to `answer` and can fork, interrupt and time the grant; header names G12                                                                                                                                                                                                           | 0 (about +130 test lines; 271 now) |
+| `kalfa/codehost/src/github/Grants.test-support.ts` | `Faked.slow`, the fake's sleep after its cell update, `cellOf` and `grantsOn` take it; a `grantInterrupted` helper beside `grantWith`                                                                                                                                                                                    | 0 (about +40; 572 now)             |
+| `kalfa/codehost/src/github/Revoke.test.ts`         | P7; header names P7                                                                                                                                                                                                                                                                                                      | 0 (about +110; 233 now)            |
+| `kalfa/codehost/README.md`                         | "A refused answer is revoked" also covers an answer an interrupt keeps from the caller, and says an interrupt waits while the host answers; the GitHub paragraph at 579-584 says an interrupt waits on the token request only, and drops "a token made while the call was interrupted mid-request" and the 2981 sentence | 0 (about +4, -4)                   |
+| `kalfa/codehost/GLOSSARY.md`                       | **Revoke**: "every answer it refuses, or that an interrupt keeps from the caller"                                                                                                                                                                                                                                        | 0 (one line)                       |
+| `kalfa/codehost/src/MemoryHost.ts`                 | none: its `give` takes one parameter and has no wait                                                                                                                                                                                                                                                                     | 0                                  |
 
 All files stay under the 1000-line `max-lines` rule.
 

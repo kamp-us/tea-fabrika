@@ -18,7 +18,11 @@ export type {
   Built,
 } from "@kampus/libfabrika/build";
 
-const STYLES = ["@manti-ui/styles/index.css", "@kampus/fabrika-design/tokens.css", "@kampus/tuval/style.css"];
+const STYLES = [
+  "@manti-ui/styles/index.css",
+  "@kampus/fabrika-design/tokens.css",
+  "@kampus/tuval/style.css",
+];
 
 type Options = {
   readonly out: string;
@@ -54,7 +58,11 @@ export const build = Effect.fn("build.app")(function* (options: Options) {
 
   const programs: ReadonlyArray<Selection> = [
     ...Arr.filter(selected, (p) => !Rec.has(extra, p.name)),
-    ...Arr.map(Rec.toEntries(extra), ([name, module]) => ({ name, package: module, export: "program" })),
+    ...Arr.map(Rec.toEntries(extra), ([name, module]) => ({
+      name,
+      package: module,
+      export: "program",
+    })),
   ];
 
   const files =
@@ -62,13 +70,18 @@ export const build = Effect.fn("build.app")(function* (options: Options) {
     (yield* fs.glob(sourceFiles, { root: ROOT }).pipe(
       Effect.mapBoth({
         onFailure: (cause) => new BuildError({ reason: "read", cause }),
-        onSuccess: (found) => Arr.filter(found, (p) => !Str.includes("node_modules")(p) && !Str.includes(".test.")(p)),
+        onSuccess: (found) =>
+          Arr.filter(found, (p) => !Str.includes("node_modules")(p) && !Str.includes(".test.")(p)),
       }),
     ));
 
-  const styles = yield* Effect.forEach(STYLES, (module) => path.fromFileUrl(new URL(import.meta.resolve(module))), {
-    concurrency: 1,
-  }).pipe(Effect.mapError((cause) => new BuildError({ reason: "read", cause })));
+  const styles = yield* Effect.forEach(
+    STYLES,
+    (module) => path.fromFileUrl(new URL(import.meta.resolve(module))),
+    {
+      concurrency: 1,
+    },
+  ).pipe(Effect.mapError((cause) => new BuildError({ reason: "read", cause })));
 
   const entry = path.join(APP, "src/brain.ts");
 

@@ -1,6 +1,7 @@
 // What the branch law reads (B1): the generators of the plan's classes (a) and (b), and git's own rules for a ref name, written as the test's own copy so a
 // case is valid whatever the code under test does.
 import { Arbitrary } from "effect";
+
 import { between, ID_CHARS, JOB_FIRST, LOWER, pick, text } from "../BuildHost.test-support.ts";
 
 /** The longest part of a ref CI writes: one part of a ref is one file name, at most 255 bytes on the common file systems, and 200 leaves room. */
@@ -46,7 +47,10 @@ export const strangeNames = (
   { label: "another prefix", name: `other${texture.word}/build_c${texture.word}` },
   { label: "the bare prefix", name: prefix },
   { label: "the prefix and a slash", name: `${prefix}/` },
-  { label: "a name that only starts like the prefix", name: `${prefix}${texture.word}/build_c${texture.word}` },
+  {
+    label: "a name that only starts like the prefix",
+    name: `${prefix}${texture.word}/build_c${texture.word}`,
+  },
   { label: "an unknown escape", name: `${prefix}/${texture.word}_x` },
   { label: "a lone escape mark at the end", name: `${prefix}/${texture.word}_` },
   { label: "a part over 200 characters", name: `${prefix}/${texture.over}` },
@@ -57,7 +61,10 @@ export const strangeNames = (
   { label: "an empty last part", name: `${prefix}/${"a".repeat(PART_LIMIT)}/` },
   { label: "a dot written as itself", name: `${prefix}/${texture.word}.${texture.word}` },
   { label: "a colon written as itself", name: `${prefix}/${texture.word}:${texture.word}` },
-  { label: "a build id over 255 characters", name: `${prefix}/${"a".repeat(PART_LIMIT)}/${"b".repeat(56)}` },
+  {
+    label: "a build id over 255 characters",
+    name: `${prefix}/${"a".repeat(PART_LIMIT)}/${"b".repeat(56)}`,
+  },
   { label: "main", name: "main" },
 ];
 
@@ -73,9 +80,16 @@ export const isRefName = (name: string): boolean => {
     !name.endsWith(".") &&
     !name.includes("..") &&
     !name.includes("@{") &&
-    ![...name].some((each) => (each.codePointAt(0) ?? 0) <= 0x20 || each === "\u007f" || "~^:?*[\\".includes(each)) &&
+    ![...name].some(
+      (each) =>
+        (each.codePointAt(0) ?? 0) <= 0x20 || each === "\u007f" || "~^:?*[\\".includes(each),
+    ) &&
     parts.every(
-      (part) => part.length > 0 && part.length <= PART_LIMIT && !part.startsWith(".") && !part.endsWith(".lock"),
+      (part) =>
+        part.length > 0 &&
+        part.length <= PART_LIMIT &&
+        !part.startsWith(".") &&
+        !part.endsWith(".lock"),
     )
   );
 };

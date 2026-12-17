@@ -11,9 +11,9 @@ timer's shape. The branch `umut/t2141-timers` stacks on 2136's branch `umut/t213
 ledger) merged. It lands as one pull request, after 2136.
 
 ```ts
+import { Process, Program, State } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Effect, Schema } from "effect";
-import { Process, Program, State } from "@kalfa/program";
 
 const Nudge = Schema.TaggedStruct("nudge", { after: Schema.Number });
 const Waiting = State.make("waiting", Schema.Array(Process.TimerRef), () => []);
@@ -32,7 +32,8 @@ const reminder = Program.make("reminder").pipe(
       }
       // message: { _tag: "timeout", ref, at }: `at` is the point the timer was set for, never the time it fired.
       yield* Waiting.update((refs) => refs.filter((ref) => ref !== message.ref));
-    })),
+    }),
+  ),
 );
 // Process.startTimer: (when: DateTime.DateTime | Duration.Input) => Effect<TimerRef, never, Program.Listed<Timeout>>
 // Process.cancelTimer: (ref: TimerRef) => Effect<void, never, Program.Listed<Timeout>>
@@ -58,6 +59,7 @@ These are the calls under 80%. The owner is away, so each is a lane call the lea
 
    **Built otherwise:** the eager pump broke older laws, so the build pulls only when the life asks: an inbox of one
    that reads one message per take, and a timer's wake goes through the same queue. The call is on [the ticket](https://github.com/kamp-us/tea-fabrika/issues/2141).
+
 2. **In a step, `startTimer` is a saved use, a tool the core declares; in an init it is a plain write (75%).** The
    ticket says "a length becomes a point once, when the call is saved, so a step that runs again gets the same point".
    A step can hand the ref out before it dies (a tool's parameters, a send), and the tool's saved answer then holds the
@@ -168,7 +170,9 @@ static readonly cancelTimer: (ref: TimerRef)
 // Sketch. kalfa/program/src/Program.ts: a requirement no layer provides, removed by listing its message among the inputs.
 declare const ListedTypeId: unique symbol;
 /** What a call needs when its answer comes back as a message `A`: that `A` is among the program's inputs. */
-export interface Listed<out A> { readonly [ListedTypeId]: Types.Covariant<A> }
+export interface Listed<out A> {
+  readonly [ListedTypeId]: Types.Covariant<A>;
+}
 
 // inputs: R | StepServices<R1> becomes Exclude<R | StepServices<R1>, Listed<M["Type"]>>
 // init:   R | R1               becomes Exclude<R | R1, Listed<In>>   (In is `never` when inputs come later: nothing removed)
@@ -180,14 +184,23 @@ export interface Listed<out A> { readonly [ListedTypeId]: Types.Covariant<A> }
 ```ts
 // Sketch. internal/machine.ts: the Model gains the timers; the key is optional, so a log written before this reads as none.
 const Link = Schema.Struct({ traceId: Schema.String, spanId: Schema.String });
-const Timer = Schema.Struct({ ref: TimerRef, at: Schema.Finite /* epoch millis, by the app's Clock */, link: Schema.optionalKey(Link) });
-const Model = Schema.Struct({ states, answers, timers: Schema.optionalKey(Schema.Array(Timer)) });  // in start order
+const Timer = Schema.Struct({
+  ref: TimerRef,
+  at: Schema.Finite /* epoch millis, by the app's Clock */,
+  link: Schema.optionalKey(Link),
+});
+const Model = Schema.Struct({ states, answers, timers: Schema.optionalKey(Schema.Array(Timer)) }); // in start order
 
 // What a step or an init ended with: its writes, and what it did to the timers, net of itself.
-const Ended = Schema.Struct({ writes: States, timers: Schema.optionalKey(Schema.Struct({
-  started: Schema.Array(Timer),        // started in this body and not canceled in it
-  canceled: Schema.Array(TimerRef),    // refs to take out of the Model; one that is not there changes nothing
-})) });
+const Ended = Schema.Struct({
+  writes: States,
+  timers: Schema.optionalKey(
+    Schema.Struct({
+      started: Schema.Array(Timer), // started in this body and not canceled in it
+      canceled: Schema.Array(TimerRef), // refs to take out of the Model; one that is not there changes nothing
+    }),
+  ),
+});
 
 // A due timer, handed to the machine by the life: its ref, the Timeout in its JSON form, and the step's delivery id.
 const Fired = Schema.TaggedStruct("fired", { ref: TimerRef, message: Schema.Json, id: Id });
@@ -203,10 +216,10 @@ const Fired = Schema.TaggedStruct("fired", { ref: TimerRef, message: Schema.Json
 // Sketch. internal/step.ts: StepBuffer keeps the body's timer calls beside its writes.
 class StepBuffer {
   // ...as today, plus:
-  readonly started: Array<Timer> = [];       // a start appends
-  readonly canceled = new Set<TimerRef>();    // a cancel of a ref started in this body removes it from `started` instead
-  span: Link | undefined;                     // the step's or the init's own span, read once when the body begins
-  encoded(): Effect<Ended>;                   // writes as today, plus `timers` when either list is non-empty
+  readonly started: Array<Timer> = []; // a start appends
+  readonly canceled = new Set<TimerRef>(); // a cancel of a ref started in this body removes it from `started` instead
+  span: Link | undefined; // the step's or the init's own span, read once when the body begins
+  encoded(): Effect<Ended>; // writes as today, plus `timers` when either list is non-empty
 }
 // runStep takes `links` for its span; the life passes the timer's link when the step is a timeout's.
 ```
@@ -236,9 +249,9 @@ const earliest = (model: Model): Option<number>;
 // Sketch. internal/inbox.ts (new; `share` moves here from supervise.ts and grows).
 type Event = { readonly _tag: "message"; readonly value: unknown } | { readonly _tag: "wake" };
 interface Inbox {
-  readonly events: Queue.Dequeue<Event, unknown>;   // what a life takes from, one at a time
-  readonly wake: Effect<void>;                       // a due timer's nudge; harmless when nothing is due
-  readonly failed: () => boolean;                    // the input failed on its own: restart nothing (as `share` says today)
+  readonly events: Queue.Dequeue<Event, unknown>; // what a life takes from, one at a time
+  readonly wake: Effect<void>; // a due timer's nudge; harmless when nothing is due
+  readonly failed: () => boolean; // the input failed on its own: restart nothing (as `share` says today)
 }
 // pump(input): Queue.bounded(1); one fiber in the process's scope runs the input into it, then Queue.end, or
 // Queue.failCause with the input's own failure. runProcess and runSupervised each make one Inbox per process.
@@ -317,22 +330,22 @@ Built otherwise: the inbox pulls one message only when the life asks for one (`i
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (product code made wrong, and what turns red) | File |
-| --- | --- | --- | --- | --- |
-| T1, a start answers a ref, and its point is fixed once: for every (a) when, `at` is the call's `Clock` time plus the length, or the point given; for every (d) cut after the use was kept, the step run again gets the same ref and the same `at`, though the clock moved | test, 100 runs | (a), (d) | mint the ref or read the `Clock` in the buffer on each run, not in the use: red at the cut; add the length to the step's start time: red when the law moves the clock inside the step before the call | kalfa/program/src/Timer.test.ts |
-| T2, never early, and it carries the point: for every (a) future when, at `at - 1 ms` no `Timeout` has come, and at `at` exactly one has, with `at` equal to the point and `ref` equal to the answer | test, 100 runs | (a) | sleep one millisecond short: red; put the fire time in `at`: red on every drawn run that fires late; skip `fireDue`'s second `Clock` read and wake the sleeper early from a test hook: red | kalfa/program/src/Timer.test.ts |
-| T3, late, once, on every journal: a process stopped with a timer pending, the clock moved past it, and started again on the same place, runs that timeout as its first step, before its first new message; a timeout step cut and run again handles the same timeout, and no second one comes | test, in the suite every journal passes | (d), (f) | do not arm at boot: red, nothing fires; take the timer out of the Model at the step's end, not at the fire: red, the cut timeout fires twice; fire after the first new message: red | kalfa/program/src/laws/journal.ts, kalfa/program/src/laws/timers.ts |
-| T4, many timers, none replaced, none repeated: for every (c) script and every (e) tie, the timeouts that come equal the model's, in order of `at` then start order, each ref at most once | test, 100 runs | (c), (e) | key the Model's timers by `at`: red on (e); keep one timer per process: red; sort ties by ref: red on (e); put a fired timer back: red | kalfa/program/src/Timer.test.ts |
-| T5, cancel does nothing to what is not there: for every (c) cancel of a fired, canceled or never-started ref, the step ends well, its writes are kept, and every other timer still fires; a cancel of a live ref, or of one started in the same step, means it never fires and leaves nothing in the Model | test, 100 runs | (c) | fail `cancelTimer` on an unknown ref: red; cancel every timer: red; keep a same-step start in `started` after its cancel: red | kalfa/program/src/Timer.test.ts |
-| T6, a timer in init: an init's timer whose point is past fires as the first message, before any input message; a future one fires on time; for every (d) init cut after its call, the init runs again and the Model holds one timer, not two | test, 50 runs | (a), (d) | arm only after the first input message: red; fold an init's `started` twice on a re-run: red; give init the step's tool path, so `use` dies: red | kalfa/program/src/Timer.test.ts |
-| T7, a start from init has none, a recovery keeps them: for every (g) kind on every (f) journal, a name ended with a timer pending and started again gets no timeout even once the clock is past it; a supervised child restarted after its step died gets its pending timeout on time | test, 30 runs per journal | (f), (g) | keep timers in the registry by process name: red on the started-again line; drop the Model's timers when a life dies: red on the restart line | kalfa/program/src/Timer.test.ts, kalfa/program/src/JournalLedger.timers.test.ts |
-| T8, a typed error drops the step's timers: a step that starts a timer, then fails typed, leaves no timer, and a cancel in such a step leaves its timer live | test, 50 runs | (c) | fold the timers on `step_err`: red | kalfa/program/src/Timer.test.ts |
-| T9, no message is lost to a timer: for every (g) supervised child whose timeout step dies with messages waiting, every message is one step, once, in order; and the input never runs more than one message ahead of the step | test, 50 runs | (d), (g) | merge a timer stream into the life's input with `Stream.merge`: red, a message is lost at the death; race the pull with the sleep: red on the counting input; an unbounded queue: red on "one ahead" | kalfa/program/src/Timer.test.ts |
-| T10, types: `startTimer` and `cancelTimer` need `Listed<Timeout>`, which a program loses by listing `Process.Timeout` among its inputs, with `init` before or after `inputs`; one that sets a timer and does not list it has a run call that does not compile; the `Process` service has no timer method; neither call takes a name or a pid; an outputs body cannot call them | type | none: types | drop the `Exclude` in `inputs`: red; drop it in `init`: red on init-after-inputs; add a `name` parameter: red | kalfa/program/src/Timer.types.test.ts |
-| T11, the checks at run time: for every (b) when, the call is a defect that says the length must be finite and not negative, and nothing is kept; a call outside a step or an init dies with `a timer was set outside a step or an init`; a program built from JavaScript that does not take a `Timeout` dies at the fire, with the program's name | test, 50 runs | (b) | clamp a negative length to 0: red; let `Infinity` through: red, the Model holds a non-JSON number | kalfa/program/src/Timer.test.ts |
-| S4, spans: each start is one `program.startTimer` span and each cancel one `program.cancelTimer` span; a timeout step's `program.step` span links to the span of the step or the init that started the timer, by trace id and span id, also after a restart and on the ledger | test | (d), (f) | link to the use's span, not the step's: red; drop `link` from the Model: red after the restart | kalfa/program/src/Timer.test.ts |
-| P5, the root entry exports `Process.startTimer`, `Process.cancelTimer`, `Process.Timeout`, `Process.TimerRef` and the `Program.Listed` type, and no other entry point exports any timer | test | none: the package's own files | export the timer code from `./memory`: red | kalfa/program/src/Package.test.ts |
-| Every older law, unchanged in meaning: the pump and the new Model key change nothing a law of 2126 to 2140 sees | test | as before | as before | kalfa/program/src/*.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                            | Kind                                    | Inputs                        | Plant (product code made wrong, and what turns red)                                                                                                                                                   | File                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| T1, a start answers a ref, and its point is fixed once: for every (a) when, `at` is the call's `Clock` time plus the length, or the point given; for every (d) cut after the use was kept, the step run again gets the same ref and the same `at`, though the clock moved                                                                                                      | test, 100 runs                          | (a), (d)                      | mint the ref or read the `Clock` in the buffer on each run, not in the use: red at the cut; add the length to the step's start time: red when the law moves the clock inside the step before the call | kalfa/program/src/Timer.test.ts                                                 |
+| T2, never early, and it carries the point: for every (a) future when, at `at - 1 ms` no `Timeout` has come, and at `at` exactly one has, with `at` equal to the point and `ref` equal to the answer                                                                                                                                                                            | test, 100 runs                          | (a)                           | sleep one millisecond short: red; put the fire time in `at`: red on every drawn run that fires late; skip `fireDue`'s second `Clock` read and wake the sleeper early from a test hook: red            | kalfa/program/src/Timer.test.ts                                                 |
+| T3, late, once, on every journal: a process stopped with a timer pending, the clock moved past it, and started again on the same place, runs that timeout as its first step, before its first new message; a timeout step cut and run again handles the same timeout, and no second one comes                                                                                  | test, in the suite every journal passes | (d), (f)                      | do not arm at boot: red, nothing fires; take the timer out of the Model at the step's end, not at the fire: red, the cut timeout fires twice; fire after the first new message: red                   | kalfa/program/src/laws/journal.ts, kalfa/program/src/laws/timers.ts             |
+| T4, many timers, none replaced, none repeated: for every (c) script and every (e) tie, the timeouts that come equal the model's, in order of `at` then start order, each ref at most once                                                                                                                                                                                      | test, 100 runs                          | (c), (e)                      | key the Model's timers by `at`: red on (e); keep one timer per process: red; sort ties by ref: red on (e); put a fired timer back: red                                                                | kalfa/program/src/Timer.test.ts                                                 |
+| T5, cancel does nothing to what is not there: for every (c) cancel of a fired, canceled or never-started ref, the step ends well, its writes are kept, and every other timer still fires; a cancel of a live ref, or of one started in the same step, means it never fires and leaves nothing in the Model                                                                     | test, 100 runs                          | (c)                           | fail `cancelTimer` on an unknown ref: red; cancel every timer: red; keep a same-step start in `started` after its cancel: red                                                                         | kalfa/program/src/Timer.test.ts                                                 |
+| T6, a timer in init: an init's timer whose point is past fires as the first message, before any input message; a future one fires on time; for every (d) init cut after its call, the init runs again and the Model holds one timer, not two                                                                                                                                   | test, 50 runs                           | (a), (d)                      | arm only after the first input message: red; fold an init's `started` twice on a re-run: red; give init the step's tool path, so `use` dies: red                                                      | kalfa/program/src/Timer.test.ts                                                 |
+| T7, a start from init has none, a recovery keeps them: for every (g) kind on every (f) journal, a name ended with a timer pending and started again gets no timeout even once the clock is past it; a supervised child restarted after its step died gets its pending timeout on time                                                                                          | test, 30 runs per journal               | (f), (g)                      | keep timers in the registry by process name: red on the started-again line; drop the Model's timers when a life dies: red on the restart line                                                         | kalfa/program/src/Timer.test.ts, kalfa/program/src/JournalLedger.timers.test.ts |
+| T8, a typed error drops the step's timers: a step that starts a timer, then fails typed, leaves no timer, and a cancel in such a step leaves its timer live                                                                                                                                                                                                                    | test, 50 runs                           | (c)                           | fold the timers on `step_err`: red                                                                                                                                                                    | kalfa/program/src/Timer.test.ts                                                 |
+| T9, no message is lost to a timer: for every (g) supervised child whose timeout step dies with messages waiting, every message is one step, once, in order; and the input never runs more than one message ahead of the step                                                                                                                                                   | test, 50 runs                           | (d), (g)                      | merge a timer stream into the life's input with `Stream.merge`: red, a message is lost at the death; race the pull with the sleep: red on the counting input; an unbounded queue: red on "one ahead"  | kalfa/program/src/Timer.test.ts                                                 |
+| T10, types: `startTimer` and `cancelTimer` need `Listed<Timeout>`, which a program loses by listing `Process.Timeout` among its inputs, with `init` before or after `inputs`; one that sets a timer and does not list it has a run call that does not compile; the `Process` service has no timer method; neither call takes a name or a pid; an outputs body cannot call them | type                                    | none: types                   | drop the `Exclude` in `inputs`: red; drop it in `init`: red on init-after-inputs; add a `name` parameter: red                                                                                         | kalfa/program/src/Timer.types.test.ts                                           |
+| T11, the checks at run time: for every (b) when, the call is a defect that says the length must be finite and not negative, and nothing is kept; a call outside a step or an init dies with `a timer was set outside a step or an init`; a program built from JavaScript that does not take a `Timeout` dies at the fire, with the program's name                              | test, 50 runs                           | (b)                           | clamp a negative length to 0: red; let `Infinity` through: red, the Model holds a non-JSON number                                                                                                     | kalfa/program/src/Timer.test.ts                                                 |
+| S4, spans: each start is one `program.startTimer` span and each cancel one `program.cancelTimer` span; a timeout step's `program.step` span links to the span of the step or the init that started the timer, by trace id and span id, also after a restart and on the ledger                                                                                                  | test                                    | (d), (f)                      | link to the use's span, not the step's: red; drop `link` from the Model: red after the restart                                                                                                        | kalfa/program/src/Timer.test.ts                                                 |
+| P5, the root entry exports `Process.startTimer`, `Process.cancelTimer`, `Process.Timeout`, `Process.TimerRef` and the `Program.Listed` type, and no other entry point exports any timer                                                                                                                                                                                        | test                                    | none: the package's own files | export the timer code from `./memory`: red                                                                                                                                                            | kalfa/program/src/Package.test.ts                                               |
+| Every older law, unchanged in meaning: the pump and the new Model key change nothing a law of 2126 to 2140 sees                                                                                                                                                                                                                                                                | test                                    | as before                     | as before                                                                                                                                                                                             | kalfa/program/src/*.test.ts                                                     |
 
 T4's model and T9's counting input are plain values in `Timer.test-support.ts`, with no Effect in the model.
 
@@ -341,17 +354,17 @@ No host-only law: every law runs on the memory journal, or the journal on `@kalf
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-| --- | --- |
-| `startTimer` answers a ref; a length becomes a point once, when the call is saved, so a step that runs again gets the same point | T1 |
-| The timeout always carries the point as `at`, and never comes early; a test moves time with `TestClock` | T2 |
-| A timeout that fell due while the process was down arrives once, late, at the next start | T3 |
-| A new timer never replaces an old one; a process may hold many; there is no repeating timer | T4 |
-| Canceling a ref that already fired, or never existed, does nothing | T5 |
-| `init` may start a timer; a time already past fires right away, as the next message | T6 |
-| A restart that begins from init has no timers; a recovery on the same journal keeps them, on both journals | T7, T3 |
-| No call sets a timer on another process, and code outside a program has no form of it | T10, T11 |
-| The step that handles a timeout links to the span of the step that started the timer | S4 |
+| Criterion                                                                                                                        | Laws     |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `startTimer` answers a ref; a length becomes a point once, when the call is saved, so a step that runs again gets the same point | T1       |
+| The timeout always carries the point as `at`, and never comes early; a test moves time with `TestClock`                          | T2       |
+| A timeout that fell due while the process was down arrives once, late, at the next start                                         | T3       |
+| A new timer never replaces an old one; a process may hold many; there is no repeating timer                                      | T4       |
+| Canceling a ref that already fired, or never existed, does nothing                                                               | T5       |
+| `init` may start a timer; a time already past fires right away, as the next message                                              | T6       |
+| A restart that begins from init has no timers; a recovery on the same journal keeps them, on both journals                       | T7, T3   |
+| No call sets a timer on another process, and code outside a program has no form of it                                            | T10, T11 |
+| The step that handles a timeout links to the span of the step that started the timer                                             | S4       |
 
 ## What later tickets need from this
 
@@ -365,24 +378,24 @@ No host-only law: every law runs on the memory journal, or the journal on `@kalf
 
 ## Files
 
-| File | Change | Product lines expected | What |
-| --- | --- | --- | --- |
-| kalfa/program/src/internal/timers.ts | build, new | 120 | `TimerRef`, `Timeout`, the timer entry, `startTimer` and `cancelTimer` (the use and the init path), the length check, `due`, `earliest`, the sleeper's arm |
-| kalfa/program/src/internal/inbox.ts | build, new | 45 | the pump: one queue of one per process, `wake`, `failed`; `share` moves here |
-| kalfa/program/src/internal/machine.ts | build | 45 | `timers` on the Model, `Ended`, `fired`, the folds, `link` on the step's work |
-| kalfa/program/src/internal/step.ts | build | 35 | the buffer's `started`, `canceled` and `span`, `encoded`, `links` on the step's span |
-| kalfa/program/src/internal/process.ts | build | 60 | the loop on the inbox, `fireDue`, `arm`, a timeout's step and its link |
-| kalfa/program/src/internal/supervise.ts | build | 10 | uses the inbox in place of `share` (about 30 lines leave) |
-| kalfa/program/src/Process.ts | build | 10 | four statics and their docs |
-| kalfa/program/src/Program.ts | build | 15 | `Listed`, and the `Exclude` in `inputs` and `init` |
-| kalfa/program/src/index.ts | build | 2 | docs name the timer calls |
-| kalfa/program/src/Timer.test.ts, Timer.test-support.ts, Timer.types.test.ts | laws, new | none | T1, T2, T4 to T11, S4 |
-| kalfa/program/src/laws/timers.ts, laws/journal.ts | laws | none | T3 in the suite every journal passes |
-| kalfa/program/src/JournalLedger.timers.test.ts | laws, new | none | T7 on the journal on the ledger |
-| kalfa/program/src/Package.test.ts | laws | none | P5 |
-| kalfa/program/README.md | docs | none | a "Timers" section: start, cancel, the Timeout, listing it, init, down and up |
-| kalfa/program/GLOSSARY.md | docs | none | the words below |
-| .changeset/kalfa-program-timers.md | docs | none | one line |
+| File                                                                        | Change     | Product lines expected | What                                                                                                                                                       |
+| --------------------------------------------------------------------------- | ---------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/program/src/internal/timers.ts                                        | build, new | 120                    | `TimerRef`, `Timeout`, the timer entry, `startTimer` and `cancelTimer` (the use and the init path), the length check, `due`, `earliest`, the sleeper's arm |
+| kalfa/program/src/internal/inbox.ts                                         | build, new | 45                     | the pump: one queue of one per process, `wake`, `failed`; `share` moves here                                                                               |
+| kalfa/program/src/internal/machine.ts                                       | build      | 45                     | `timers` on the Model, `Ended`, `fired`, the folds, `link` on the step's work                                                                              |
+| kalfa/program/src/internal/step.ts                                          | build      | 35                     | the buffer's `started`, `canceled` and `span`, `encoded`, `links` on the step's span                                                                       |
+| kalfa/program/src/internal/process.ts                                       | build      | 60                     | the loop on the inbox, `fireDue`, `arm`, a timeout's step and its link                                                                                     |
+| kalfa/program/src/internal/supervise.ts                                     | build      | 10                     | uses the inbox in place of `share` (about 30 lines leave)                                                                                                  |
+| kalfa/program/src/Process.ts                                                | build      | 10                     | four statics and their docs                                                                                                                                |
+| kalfa/program/src/Program.ts                                                | build      | 15                     | `Listed`, and the `Exclude` in `inputs` and `init`                                                                                                         |
+| kalfa/program/src/index.ts                                                  | build      | 2                      | docs name the timer calls                                                                                                                                  |
+| kalfa/program/src/Timer.test.ts, Timer.test-support.ts, Timer.types.test.ts | laws, new  | none                   | T1, T2, T4 to T11, S4                                                                                                                                      |
+| kalfa/program/src/laws/timers.ts, laws/journal.ts                           | laws       | none                   | T3 in the suite every journal passes                                                                                                                       |
+| kalfa/program/src/JournalLedger.timers.test.ts                              | laws, new  | none                   | T7 on the journal on the ledger                                                                                                                            |
+| kalfa/program/src/Package.test.ts                                           | laws       | none                   | P5                                                                                                                                                         |
+| kalfa/program/README.md                                                     | docs       | none                   | a "Timers" section: start, cancel, the Timeout, listing it, init, down and up                                                                              |
+| kalfa/program/GLOSSARY.md                                                   | docs       | none                   | the words below                                                                                                                                            |
+| .changeset/kalfa-program-timers.md                                          | docs       | none                   | one line                                                                                                                                                   |
 
 About 340 product lines.
 

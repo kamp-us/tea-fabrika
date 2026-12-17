@@ -15,7 +15,8 @@ import { Console, Effect, Layer, Option, Redacted, Ref, Schema } from "effect";
 
 // README.md and reference/Diagnostic.md.
 export const UnknownSetting = Diagnostic.make("config/unknown-setting", {
-  explain: "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
+  explain:
+    "A settings file names a setting that no app declares. Check the spelling against the settings reference.",
 });
 
 // reference/Diagnostics.md.
@@ -48,17 +49,20 @@ Diagnostic.formatPlace(environment); // "environment variable DEMO_INSTANCE_PORT
 Diagnostic.formatPlace(flag); // "flag --instance.port"
 
 // how-to/test-reports.md and reference/TestDiagnostics.md.
-const program = found.pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));
+const program = found.pipe(
+  Effect.andThen(TestDiagnostics.reported),
+  Effect.provide(TestDiagnostics.layer),
+);
 // [{ code: "config/unknown-setting", severity: "error", message: "...", place: { ... }, hint: "..." }]
 
 // how-to/carry-a-diagnostic.md.
-export class UnknownSettingError extends Schema.TaggedError<UnknownSettingError, { readonly brand: unique symbol }>()(
-  "UnknownSettingError",
-  {
-    setting: Schema.String,
-    line: Schema.Int,
-  },
-) {
+export class UnknownSettingError extends Schema.TaggedError<
+  UnknownSettingError,
+  { readonly brand: unique symbol }
+>()("UnknownSettingError", {
+  setting: Schema.String,
+  line: Schema.Int,
+}) {
   get diagnostic(): Diagnostic.Carried {
     return Diagnostic.carry(UnknownSetting, {
       message: `The setting \`${this.setting}\` is not declared.`,
@@ -76,7 +80,10 @@ const reportCarried = (error: UnknownSettingError) =>
   });
 
 // how-to/hide-a-cause.md and reference/Hidden.md.
-export class StoreFailed extends Schema.TaggedError<StoreFailed, { readonly brand: unique symbol }>()("StoreFailed", {
+export class StoreFailed extends Schema.TaggedError<
+  StoreFailed,
+  { readonly brand: unique symbol }
+>()("StoreFailed", {
   cause: Hidden.Cause,
 }) {}
 
@@ -98,7 +105,10 @@ const tutorial = () => {
     hint: "Add a `# ` heading on the first line.",
   });
 
-  const collected = checkNote.pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));
+  const collected = checkNote.pipe(
+    Effect.andThen(TestDiagnostics.reported),
+    Effect.provide(TestDiagnostics.layer),
+  );
 
   console.log(Effect.runSync(collected));
 
@@ -122,9 +132,12 @@ const hideACause = () => {
 
   const original = Redacted.value(failed.cause);
 
-  class LookupFailed extends Schema.TaggedError<LookupFailed, { readonly brand: unique symbol }>()("LookupFailed", {
-    cause: Schema.optional(Hidden.Cause),
-  }) {}
+  class LookupFailed extends Schema.TaggedError<LookupFailed, { readonly brand: unique symbol }>()(
+    "LookupFailed",
+    {
+      cause: Schema.optional(Hidden.Cause),
+    },
+  ) {}
 
   const withoutCause = Schema.encodeSync(Schema.toCodecJson(LookupFailed))(new LookupFailed({}));
   // { _tag: "LookupFailed" }
@@ -149,7 +162,9 @@ const showADiagnostic = () => {
         Effect.provideService(Diagnostics.Diagnostics, {
           report: (diagnostic: Diagnostic.Reported) =>
             printDiagnostic(diagnostic).pipe(
-              Effect.andThen(Ref.update(errors, (count) => (diagnostic.severity === "error" ? count + 1 : count))),
+              Effect.andThen(
+                Ref.update(errors, (count) => count + (diagnostic.severity === "error" ? 1 : 0)),
+              ),
             ),
         }),
       );
@@ -195,11 +210,15 @@ it("D24 type: the docs' examples compile", () => {
   expectTypeOf(failed.cause).toEqualTypeOf<Redacted.Redacted<unknown>>();
   expectTypeOf(program).toBeObject();
   // `Option.match` gives a union of its two branches, so the check is `toExtend`, not equality.
-  expectTypeOf(reportCarried).returns.toExtend<Effect.Effect<void, never, Diagnostics.Diagnostics>>();
+  expectTypeOf(reportCarried).returns.toExtend<
+    Effect.Effect<void, never, Diagnostics.Diagnostics>
+  >();
   expectTypeOf(Diagnostic.formatPlace).toEqualTypeOf<(place: Diagnostic.Place) => string>();
   expectTypeOf(tutorial).returns.toBeVoid();
   expectTypeOf(hideACause).returns.toHaveProperty("written");
   expectTypeOf(showADiagnostic().exitCode(found)).toExtend<Effect.Effect<0 | 1>>();
   expectTypeOf(showADiagnostic().printing).toExtend<Layer.Layer<Diagnostics.Diagnostics>>();
-  expectTypeOf(carryADiagnostic()(found)).toExtend<Effect.Effect<void, unknown, Diagnostics.Diagnostics>>();
+  expectTypeOf(carryADiagnostic()(found)).toExtend<
+    Effect.Effect<void, unknown, Diagnostics.Diagnostics>
+  >();
 });

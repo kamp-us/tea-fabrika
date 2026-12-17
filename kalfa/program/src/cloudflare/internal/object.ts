@@ -4,6 +4,7 @@
  */
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
+
 import type { Calls, RunnerClass } from "../RunnerObject.ts";
 
 /**
@@ -11,7 +12,9 @@ import type { Calls, RunnerClass } from "../RunnerObject.ts";
  * object's life. A `build` that throws throws from the constructor, so the object refuses to start. The three calls are prototype methods,
  * since Workers RPC calls a class's methods and never its instance fields, and the class has no other public member.
  */
-export const objectClass = <Env>(build: (ctx: cf.DurableObjectState, env: Env) => Calls): RunnerClass<Env> =>
+export const objectClass = <Env>(
+  build: (ctx: cf.DurableObjectState, env: Env) => Calls,
+): RunnerClass<Env> =>
   class extends DurableObject<Env> {
     readonly #calls: Calls;
 

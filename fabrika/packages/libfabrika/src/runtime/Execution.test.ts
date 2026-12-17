@@ -5,6 +5,7 @@ import { Cmd, Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Result, Schema } from "effect";
 import * as fc from "fast-check";
+
 import { executionFailure, nodeExecution, workerExecution } from "./Execution.ts";
 import { stepper, Step, type Admission, type Prepared, type ProgramDown } from "./Program.ts";
 import { Saved } from "./State.ts";
@@ -30,7 +31,11 @@ const nullReply: [fc.JsonValue, boolean, string] = [null, false, "bad"];
 
 const missingModel: [fc.JsonValue, boolean, string] = [{ model: {} }, false, "bad"];
 
-const malformedModel: [fc.JsonValue, boolean, string] = [{ _tag: "stepped", model: 1 }, false, "bad"];
+const malformedModel: [fc.JsonValue, boolean, string] = [
+  { _tag: "stepped", model: 1 },
+  false,
+  "bad",
+];
 
 const rejectedReply: [fc.JsonValue, boolean, string] = ["reject", true, "bad"];
 
@@ -90,7 +95,9 @@ describe("P13 split execution", () => {
               const phase = n % 2 === 0 ? "fresh" : "update";
 
               const available =
-                history.length === 0 ? ["ok", "rpc", "decode", "missing"] : ["ok", "rpc", "decode", "missing", "retry"];
+                history.length === 0
+                  ? ["ok", "rpc", "decode", "missing"]
+                  : ["ok", "rpc", "decode", "missing", "retry"];
 
               const mode = available[Math.floor(n / 2) % available.length]!;
               reached.add(`${phase}:${mode}`);
@@ -130,9 +137,12 @@ describe("P13 split execution", () => {
               const remote = workerExecution(calls);
               const selected = mode === "retry" ? history[n % history.length]! : model;
 
-              const call: Effect.Effect<Admission | Prepared, ProgramDown> = remote[phase](selected, {
-                ...Tag.cases.inc.make({}),
-              });
+              const call: Effect.Effect<Admission | Prepared, ProgramDown> = remote[phase](
+                selected,
+                {
+                  ...Tag.cases.inc.make({}),
+                },
+              );
 
               const result = yield* Effect.result(call);
               expect(composed, "new calls cannot fall back to composed step").toBe(0);
@@ -145,11 +155,16 @@ describe("P13 split execution", () => {
                 }
               } else if (phase === "fresh") {
                 expect(Result.getOrThrow(result)).toEqual(
-                  selected.count === 3 ? { _tag: "refused", reason: "limit", now: 3, most: 3 } : { _tag: "admitted" },
+                  selected.count === 3
+                    ? { _tag: "refused", reason: "limit", now: 3, most: 3 }
+                    : { _tag: "admitted" },
                 );
               } else {
                 const prepared = Result.getOrThrow(result);
-                expect(prepared).toMatchObject({ _tag: "stepped", model: { count: selected.count + 1 } });
+                expect(prepared).toMatchObject({
+                  _tag: "stepped",
+                  model: { count: selected.count + 1 },
+                });
                 history.push(selected);
                 model = { count: selected.count + 1 };
               }
@@ -175,7 +190,9 @@ describe("P13 split execution", () => {
             for (const n of tape) {
               const mode = ["rpc", "decode", "checked", "ok"][n % 4]!;
               const node = nodeExecution(declared);
-              const failure = yield* Effect.flip(node.step({ count: "invalid" }, Tag.cases.inc.make({})));
+              const failure = yield* Effect.flip(
+                node.step({ count: "invalid" }, Tag.cases.inc.make({})),
+              );
               const rpc = async () => (mode === "checked" ? executionFailure(failure) : null);
 
               const remote = workerExecution({
@@ -191,7 +208,9 @@ describe("P13 split execution", () => {
                     return rejectedRpc();
                   }
 
-                  return mode === "ok" ? { _tag: "ok", value: Tag.cases.inc.make({}) } : { _tag: "unrecognized" };
+                  return mode === "ok"
+                    ? { _tag: "ok", value: Tag.cases.inc.make({}) }
+                    : { _tag: "unrecognized" };
                 },
               });
 
@@ -251,8 +270,10 @@ describe("P12 Effect execution adapter", () => {
               const remote: Execution = workerExecution({
                 init: async (saved: unknown) => pure.init(saved),
                 step: async (model: unknown, msg: unknown) => pure.step(model, msg),
-                fresh: async (model: unknown, msg: unknown) => Result.getOrThrow(pure.fresh(model, msg)),
-                update: async (model: unknown, msg: unknown) => Result.getOrThrow(pure.update(model, msg)),
+                fresh: async (model: unknown, msg: unknown) =>
+                  Result.getOrThrow(pure.fresh(model, msg)),
+                update: async (model: unknown, msg: unknown) =>
+                  Result.getOrThrow(pure.update(model, msg)),
                 audit: async (msg: unknown) => ({
                   _tag: "ok",
                   value: await Effect.runPromiseWith(context)(nodeExecution(declared).audit(msg)),
@@ -310,9 +331,9 @@ describe("P12 Effect execution adapter", () => {
 
                 // The JSON the error writes as it is: Formatter.formatJson would also write the nested
                 // Error's message, which plain JSON leaves out.
-                const written = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(result).pipe(
-                  Effect.orDie,
-                );
+                const written = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(
+                  result,
+                ).pipe(Effect.orDie);
 
                 expect(written).not.toContain("private RPC body");
               }
@@ -337,7 +358,8 @@ describe("P12 Effect execution adapter", () => {
                     name: "rename",
                     from: 1,
                     run: (raw: unknown) => ({
-                      count: Schema.decodeUnknownSync(Schema.Struct({ total: Schema.Int }))(raw).total,
+                      count: Schema.decodeUnknownSync(Schema.Struct({ total: Schema.Int }))(raw)
+                        .total,
                     }),
                   },
                 ],
@@ -346,12 +368,18 @@ describe("P12 Effect execution adapter", () => {
 
             const node: Execution = nodeExecution(upgraded, "build-b");
             const saved = { v: 1, build: "build-a", after, model: { total: n } };
-            expect(yield* node.upgrade(saved)).toEqual(Saved.upgrade(saved, upgraded.state, "build-b"));
+            expect(yield* node.upgrade(saved)).toEqual(
+              Saved.upgrade(saved, upgraded.state, "build-b"),
+            );
             expect(saved).toEqual({ v: 1, build: "build-a", after, model: { total: n } });
             const cmd = work({ n });
             expect(yield* node.reply(cmd, { ...Outcome.ok(n), at })).toEqual(work.ok(cmd, n, at));
-            expect(Exit.isFailure(yield* Effect.exit(node.reply(cmd, { ...Outcome.ok(bad), at })))).toBe(true);
-            expect(Exit.isFailure(yield* Effect.exit(node.upgrade({ ...saved, model: { total: bad } })))).toBe(true);
+            expect(
+              Exit.isFailure(yield* Effect.exit(node.reply(cmd, { ...Outcome.ok(bad), at }))),
+            ).toBe(true);
+            expect(
+              Exit.isFailure(yield* Effect.exit(node.upgrade({ ...saved, model: { total: bad } }))),
+            ).toBe(true);
           }),
         ),
       ),

@@ -9,16 +9,19 @@ Provide `MemoryLedger.layer()` to each test's Effect. Code that asks for the `Re
 
 ```ts
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
 import { EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Effect, Stream } from "effect";
 
 // The code under test: it asks for the RemoteLedger, as read code does.
 const request = (commit: string) =>
   Effect.gen(function* () {
     const ledger = yield* RemoteLedger;
 
-    return yield* ledger.append("ci/requests", EntryId.make(`req-${commit}`), { type: "Requested", body: { commit } });
+    return yield* ledger.append("ci/requests", EntryId.make(`req-${commit}`), {
+      type: "Requested",
+      body: { commit },
+    });
   });
 
 describe("request", () => {

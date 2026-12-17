@@ -3,6 +3,7 @@
 // written here: a plain object with the platform's four synchronous calls, keeping a clone of what it is given, as the platform does.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Predicate, Schema } from "effect";
+
 import { between, SEED, wellFormedText, word } from "../Transport.test-support.ts";
 import type { HeldSocket } from "./Hibernation.ts";
 import { attach, AttachmentError } from "./internal/attachment.ts";
@@ -21,7 +22,8 @@ interface Faults {
 
 /** A held socket as the platform gives one: four synchronous calls, a clone kept, and every call it is given recorded. */
 const heldSocket = (faults: Faults = {}, start?: { readonly held: unknown }) => {
-  let held: { readonly value: unknown } | undefined = start === undefined ? undefined : { value: start.held };
+  let held: { readonly value: unknown } | undefined =
+    start === undefined ? undefined : { value: start.held };
   const sent: Array<unknown> = [];
   const closed: Array<readonly [number, string]> = [];
   let writes = 0;
@@ -66,26 +68,43 @@ const heldSocket = (faults: Faults = {}, start?: { readonly held: unknown }) => 
 };
 
 /** A JSON value of class (v1): a word, a number, and a nested record of words. */
-const jsonValue = Arbitrary.all({ w: word, n: between(-1_000_000, 1_000_000), inner: word, other: word }).pipe(
+const jsonValue = Arbitrary.all({
+  w: word,
+  n: between(-1_000_000, 1_000_000),
+  inner: word,
+  other: word,
+}).pipe(
   Arbitrary.map(({ w, n, inner, other }) => ({ w, n, nested: { inner, list: [inner, other] } })),
 );
 
-const attachments = Arbitrary.all({ first: jsonValue, second: jsonValue, n: between(0, 1_000), text: word });
+const attachments = Arbitrary.all({
+  first: jsonValue,
+  second: jsonValue,
+  n: between(0, 1_000),
+  text: word,
+});
 
 /** The failure of a run that must fail: a test that sees a success here is red. */
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
   Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
 
 /** Holds that a refusal is kalfa's own error with the class's reason. */
-const refusedWith = (exit: Exit.Exit<unknown, unknown>, reason: AttachmentError["reason"], name: string) => {
+const refusedWith = (
+  exit: Exit.Exit<unknown, unknown>,
+  reason: AttachmentError["reason"],
+  name: string,
+) => {
   const error = failureOf(exit);
 
   expect(Exit.isFailure(exit), `${name}: fails`).toBe(true);
   expect(Schema.is(AttachmentError)(error), `${name}: with kalfa's own AttachmentError`).toBe(true);
-  expect(Predicate.isTagged(error, "AttachmentError"), `${name}: tagged AttachmentError`).toBe(true);
-  expect(Schema.is(AttachmentError)(error) ? error.reason : undefined, `${name}: whose reason is ${reason}`).toBe(
-    reason,
+  expect(Predicate.isTagged(error, "AttachmentError"), `${name}: tagged AttachmentError`).toBe(
+    true,
   );
+  expect(
+    Schema.is(AttachmentError)(error) ? error.reason : undefined,
+    `${name}: whose reason is ${reason}`,
+  ).toBe(reason);
 };
 
 // W1. Plant: read `null` as a value to decode (v4 red); map a `serializeAttachment` throw to `encode` (v3 red); fail with a plain `Error`
@@ -101,10 +120,15 @@ it.effect.prop(
       const early = attached.getAttachment(Schema.Json);
 
       yield* attached.setAttachment(Schema.Json, drawn.first);
-      expect(yield* attached.getAttachment(Schema.Json), "v1: the value reads back equal").toEqual(drawn.first);
+      expect(yield* attached.getAttachment(Schema.Json), "v1: the value reads back equal").toEqual(
+        drawn.first,
+      );
 
       yield* attached.setAttachment(Schema.Json, drawn.second);
-      expect(yield* early, "v1: a read built before a write and run after it sees that write").toEqual(drawn.second);
+      expect(
+        yield* early,
+        "v1: a read built before a write and run after it sees that write",
+      ).toEqual(drawn.second);
       expect(
         yield* attach(plain.socket).getAttachment(Schema.Json),
         "v1: a second wrapper of the same socket reads it",
@@ -112,7 +136,11 @@ it.effect.prop(
 
       // (v2) A value the write schema refuses stops at the encode: the held socket is never written and the value before stays.
       const writesBefore = plain.writes();
-      refusedWith(yield* Effect.exit(attached.setAttachment(Schema.Int, drawn.n + 0.5)), "encode", "v2");
+      refusedWith(
+        yield* Effect.exit(attached.setAttachment(Schema.Int, drawn.n + 0.5)),
+        "encode",
+        "v2",
+      );
       expect(plain.writes(), "v2: the held socket is not written").toBe(writesBefore);
       expect(plain.held(), "v2: the value before stays").toEqual(drawn.second);
 
@@ -126,16 +154,19 @@ it.effect.prop(
         "write",
         "v3 a function inside",
       );
-      expect(yield* kept.getAttachment(Schema.Json), "v3 a function inside: the value before stays").toEqual(
-        drawn.first,
-      );
+      expect(
+        yield* kept.getAttachment(Schema.Json),
+        "v3 a function inside: the value before stays",
+      ).toEqual(drawn.first);
 
       refusedWith(
         yield* Effect.exit(kept.setAttachment(Schema.String, "x".repeat(LIMIT + 1 + drawn.n))),
         "write",
         "v3 too big",
       );
-      expect(yield* kept.getAttachment(Schema.Json), "v3 too big: the value before stays").toEqual(drawn.first);
+      expect(yield* kept.getAttachment(Schema.Json), "v3 too big: the value before stays").toEqual(
+        drawn.first,
+      );
 
       // (v4) Nothing to read: null, undefined, or never written.
       for (const [name, start] of [
@@ -152,7 +183,9 @@ it.effect.prop(
 
       // (v5) A value held that the read schema refuses.
       refusedWith(
-        yield* Effect.exit(attach(heldSocket({}, { held: drawn.text }).socket).getAttachment(Schema.Int)),
+        yield* Effect.exit(
+          attach(heldSocket({}, { held: drawn.text }).socket).getAttachment(Schema.Int),
+        ),
         "decode",
         "v5",
       );
@@ -160,7 +193,9 @@ it.effect.prop(
       // (v6) The platform's read throws.
       refusedWith(
         yield* Effect.exit(
-          attach(heldSocket({ readThrows: true }, { held: drawn.first }).socket).getAttachment(Schema.Json),
+          attach(heldSocket({ readThrows: true }, { held: drawn.first }).socket).getAttachment(
+            Schema.Json,
+          ),
         ),
         "read",
         "v6",
@@ -190,13 +225,18 @@ it.effect.prop(
 
       const send = attached.send(data);
       const close = attached.close(drawn.code, drawn.reason);
-      expect([raw.sent.length, raw.closed.length], "nothing is called before the Effects run").toEqual([0, 0]);
+      expect(
+        [raw.sent.length, raw.closed.length],
+        "nothing is called before the Effects run",
+      ).toEqual([0, 0]);
 
       yield* send;
       yield* close;
 
       expect(raw.sent, "send: once, with the same data").toEqual([data]);
-      expect(raw.closed, "close: once, with the same code and reason").toEqual([[drawn.code, drawn.reason]]);
+      expect(raw.closed, "close: once, with the same code and reason").toEqual([
+        [drawn.code, drawn.reason],
+      ]);
 
       const thrown = yield* Effect.exit(attach(heldSocket({ sendThrows: true }).socket).send(data));
 

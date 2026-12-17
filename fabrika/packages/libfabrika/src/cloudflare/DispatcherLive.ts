@@ -2,6 +2,7 @@
  * The `Dispatcher` layer: the control door's call table, run against the Worker's bindings.
  */
 import { Effect, Layer, Predicate, Schema } from "effect";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Payloads } from "./control.ts";
 import { Dispatcher, type Request } from "./Dispatcher.ts";
@@ -167,7 +168,11 @@ const dispatch = Effect.fnUntraced(function* (
 
     // A process ID reaches the object its registered name owns; the Project refuses an unknown ID.
     const client = ProcessClient.make(
-      processStub(env, project, yield* rpc(ProjectClient.make(projectStub(env, project)).processObject(name))),
+      processStub(
+        env,
+        project,
+        yield* rpc(ProjectClient.make(projectStub(env, project)).processObject(name)),
+      ),
     );
 
     const answer = call(client);
@@ -199,4 +204,7 @@ const dispatch = Effect.fnUntraced(function* (
  *
  * @category layers
  */
-export const layer: Layer.Layer<Dispatcher> = Layer.succeed(Dispatcher, Dispatcher.of({ dispatch }));
+export const layer: Layer.Layer<Dispatcher> = Layer.succeed(
+  Dispatcher,
+  Dispatcher.of({ dispatch }),
+);

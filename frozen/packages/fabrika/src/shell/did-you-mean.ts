@@ -28,7 +28,10 @@ function distance(a: string, b: string, limit: number): number {
         (previous[col - 1] ?? 0) + (a.charAt(row - 1) === b.charAt(col - 1) ? 0 : 1),
       );
       const swapped =
-        row > 1 && col > 1 && a.charAt(row - 1) === b.charAt(col - 2) && a.charAt(row - 2) === b.charAt(col - 1);
+        row > 1 &&
+        col > 1 &&
+        a.charAt(row - 1) === b.charAt(col - 2) &&
+        a.charAt(row - 2) === b.charAt(col - 1);
 
       if (swapped) {
         value = Math.min(value, (before[col - 2] ?? 0) + 1);

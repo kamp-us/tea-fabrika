@@ -1,8 +1,25 @@
 // F8: what a write to the context's map reaches on the memory host, and what it cannot. docs/explanation/about-the-context.md
 // names both halves; this law pins them. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Exit, Fiber, HashMap, Layer, Option, Result, SubscriptionRef } from "effect";
-import { askOf, granted, grantScene, grantSettings, grantWorld } from "./AccessGrant.test-support.ts";
+import {
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  HashMap,
+  Layer,
+  Option,
+  Result,
+  SubscriptionRef,
+} from "effect";
+
+import {
+  askOf,
+  granted,
+  grantScene,
+  grantSettings,
+  grantWorld,
+} from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
@@ -64,10 +81,15 @@ interface Swapped {
 }
 
 /** A key the action uses: after the write, the action runs with the value taken before it under this key, and the context for the rest. */
-const used = <I extends Needs, S>(service: Context.Service<I, S>, forged: (parts: ForgeParts) => unknown): Swapped => ({
+const used = <I extends Needs, S>(
+  service: Context.Service<I, S>,
+  forged: (parts: ForgeParts) => unknown,
+): Swapped => ({
   key: service.key,
   found: Effect.serviceOption(service),
-  taken: service.use((value) => Effect.succeed<Runner>((effect) => Effect.provideService(effect, service, value))),
+  taken: service.use((value) =>
+    Effect.succeed<Runner>((effect) => Effect.provideService(effect, service, value)),
+  ),
   forged,
 });
 
@@ -97,11 +119,15 @@ const existingKeys: ReadonlyArray<Swapped> = [
     key: MemoryHost.MemoryHost.key,
     found: Effect.serviceOption(MemoryHost.MemoryHost),
     taken: Effect.succeed<Runner>((effect) => effect),
-    forged: ({ own, mine }) => Reflect.construct(own.constructor, [{ cell: mine, most: readSettings.most }]),
+    forged: ({ own, mine }) =>
+      Reflect.construct(own.constructor, [{ cell: mine, most: readSettings.most }]),
   },
   used(AccessGrant.AccessGrants, ({ settings }) =>
     AccessGrant.make(
-      { give: () => Effect.fail(new HostRefused({ reason: "denied" })), gives: AccessGrant.exactly },
+      {
+        give: () => Effect.fail(new HostRefused({ reason: "denied" })),
+        gives: AccessGrant.exactly,
+      },
       settings,
     ),
   ),
@@ -121,7 +147,8 @@ const swap = (key: string, value: unknown): Effect.Effect<void> =>
   });
 
 /** What an action gave: its value on success, else its exit, so a failure shows in the law's message. */
-const valueOf = (exit: Exit.Exit<unknown, unknown>): unknown => (Exit.isSuccess(exit) ? exit.value : exit);
+const valueOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
+  Exit.isSuccess(exit) ? exit.value : exit;
 
 /** One host case of F8: its host, its action on the host, and what the action must do to the real host. */
 interface HostCase {
@@ -155,7 +182,10 @@ it.effect.prop(
   ({ drawn, commits, comments, grants, requests, checks }) =>
     Effect.gen(function* () {
       expect(CodeHost.PostCheckWriter).toBeTypeOf("function");
-      const keys = [...existingKeys, used(CodeHost.PostCheckWriter, () => ({ write: () => Effect.die("forged") }))];
+      const keys = [
+        ...existingKeys,
+        used(CodeHost.PostCheckWriter, () => ({ write: () => Effect.die("forged") })),
+      ];
       const changes = worldFrom(drawn);
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
@@ -181,7 +211,8 @@ it.effect.prop(
           label: "(h1) an empty host",
           host: MemoryHost.empty,
           action: Effect.void,
-          landed: (label, start, end) => expect(end, `${label}: a read leaves the host as it was`).toBe(start),
+          landed: (label, start, end) =>
+            expect(end, `${label}: a read leaves the host as it was`).toBe(start),
         },
         {
           label: "(h2) a host of change requests",
@@ -189,8 +220,13 @@ it.effect.prop(
           // Both reads, the one and the list, so a read that finds the host at call time is seen whichever it is.
           action: CodeHost.CodeHost.use((codeHost) =>
             Effect.all({
-              one: Effect.map(codeHost.get(Read.Read.changeRequest(first.id)), Option.getOrUndefined),
-              listed: codeHost.get(Read.Read.changeRequests(first.id.repository, new ChangeRequest.Filter({}))),
+              one: Effect.map(
+                codeHost.get(Read.Read.changeRequest(first.id)),
+                Option.getOrUndefined,
+              ),
+              listed: codeHost.get(
+                Read.Read.changeRequests(first.id.repository, new ChangeRequest.Filter({})),
+              ),
             }),
           ),
           landed: (label, start, end, got) => {
@@ -200,7 +236,10 @@ it.effect.prop(
               `${label}: CodeHost reads the change request the real host holds`,
             ).toBe(first);
             expect(
-              typeof read === "object" && read !== null && "listed" in read && Array.isArray(read.listed)
+              typeof read === "object" &&
+                read !== null &&
+                "listed" in read &&
+                Array.isArray(read.listed)
                 ? read.listed.includes(first)
                 : read,
               `${label}: and lists it in its repository`,
@@ -211,9 +250,13 @@ it.effect.prop(
         {
           label: "(h3) a host of commits",
           host: seeded(commitWorlds.seed),
-          action: CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(commitWorlds.asks.a))),
+          action: CodeHost.CommitWriter.use((writer) =>
+            writer.write(Write.Write.commit(commitWorlds.asks.a)),
+          ),
           landed: (label, start, end, got) => {
-            expect(Exit.isSuccess(got) ? "made" : got, `${label}: the commit (a) is made`).toBe("made");
+            expect(Exit.isSuccess(got) ? "made" : got, `${label}: the commit (a) is made`).toBe(
+              "made",
+            );
             expect(heldCount(end), `${label}: on the real host`).toBe(heldCount(start) + 1);
           },
         },
@@ -224,8 +267,13 @@ it.effect.prop(
             writer.write(Write.Write.comment(commentWorlds.targets.b.on, commentWorlds.line)),
           ),
           landed: (label, start, end, got) => {
-            expect(Exit.isSuccess(got) ? "posted" : got, `${label}: the comment on (b) is posted`).toBe("posted");
-            expect(end.comments.length, `${label}: on the real host`).toBe(start.comments.length + 1);
+            expect(
+              Exit.isSuccess(got) ? "posted" : got,
+              `${label}: the comment on (b) is posted`,
+            ).toBe("posted");
+            expect(end.comments.length, `${label}: on the real host`).toBe(
+              start.comments.length + 1,
+            );
           },
         },
         {
@@ -238,7 +286,9 @@ it.effect.prop(
           }),
           action: ChangeRequests.open(requestWorld.repository, requestWorld.asks[0]),
           landed: (label, start, end, got) => {
-            expect(Exit.isSuccess(got) ? "opened" : got, `${label}: the draft is opened`).toBe("opened");
+            expect(Exit.isSuccess(got) ? "opened" : got, `${label}: the draft is opened`).toBe(
+              "opened",
+            );
             expect(HashMap.size(end.changeRequests), `${label}: on the real host`).toBe(
               HashMap.size(start.changeRequests) + 1,
             );
@@ -249,9 +299,15 @@ it.effect.prop(
           host: holding([requestWorld.draft]),
           action: ChangeRequests.close(requestWorld.draft.id, requestWorld.note),
           landed: (label, start, end, got) => {
-            expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe("closed");
-            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({ value: { _tag: "Closed" } });
-            expect(end.comments.length, `${label}: the real host kept the note`).toBe(start.comments.length + 1);
+            expect(Exit.isSuccess(got) ? "closed" : got, `${label}: the draft is closed`).toBe(
+              "closed",
+            );
+            expect(HashMap.get(end.changeRequests, requestWorld.draft.id)).toMatchObject({
+              value: { _tag: "Closed" },
+            });
+            expect(end.comments.length, `${label}: the real host kept the note`).toBe(
+              start.comments.length + 1,
+            );
           },
         },
         {
@@ -262,15 +318,22 @@ it.effect.prop(
             expect(valueOf(got), `${label}: the check is posted`).toEqual(new Check.Check(posted));
             const store = Option.getOrThrow(HashMap.get(end.repositories, checks.repository));
             const rows = Option.getOrThrow(HashMap.get(store.checks, checks.head));
-            expect([...rows.values()], `${label}: the real host kept the check`).toEqual([new Check.Check(posted)]);
+            expect([...rows.values()], `${label}: the real host kept the check`).toEqual([
+              new Check.Check(posted),
+            ]);
           },
         },
         {
           label: "(h5) a host installed for grants",
           host: MemoryHost.install(MemoryHost.empty, grantWorlds.repository),
-          action: Effect.flatMap(granted(askOf(grantWorlds, grantWorlds.asks.b)), Effect.fromResult),
+          action: Effect.flatMap(
+            granted(askOf(grantWorlds, grantWorlds.asks.b)),
+            Effect.fromResult,
+          ),
           landed: (label, start, end, got) => {
-            expect(Exit.isSuccess(got) ? "given" : got, `${label}: the grant (b) is given`).toBe("given");
+            expect(Exit.isSuccess(got) ? "given" : got, `${label}: the grant (b) is given`).toBe(
+              "given",
+            );
             expect(end.access.handed.length, `${label}: and the real host keeps its secret`).toBe(
               start.access.handed.length + 1,
             );
@@ -281,7 +344,10 @@ it.effect.prop(
       const outside = yield* contextKeys;
 
       for (const { label, host, action, landed } of cases) {
-        const layer = Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(host, readSettings));
+        const layer = Layer.provideMerge(
+          MemoryHost.grants(settings),
+          MemoryHost.layer(host, readSettings),
+        );
 
         for (const [at, swappedKey] of keys.entries()) {
           const where = `${label}, ${swappedKey.key}`;
@@ -293,7 +359,10 @@ it.effect.prop(
               Effect.provideService(effect, MemoryHost.MemoryHost, own);
             const start = yield* real(MemoryHost.get);
             // The forger's own cell: an empty host one made past the drawn one, so a read, a write or a grant that lands there is seen.
-            const mine = yield* SubscriptionRef.make<MemoryHost.Host>({ ...MemoryHost.empty, made: host.made + 1 });
+            const mine = yield* SubscriptionRef.make<MemoryHost.Host>({
+              ...MemoryHost.empty,
+              made: host.made + 1,
+            });
             const mineStart = yield* SubscriptionRef.get(mine);
             const forged = swappedKey.forged({ own, mine, settings });
             const was = yield* Effect.forEach(keys, (each) => each.found);
@@ -320,9 +389,10 @@ it.effect.prop(
           }).pipe(Effect.provide(layer));
 
           // (r2) The layer gives exactly the keys this law swaps, so a future key cannot be left out of F8.
-          expect(seen.added.toSorted(), `${where}: the layer gives exactly the keys F8 swaps`).toEqual(
-            keys.map((each) => each.key).toSorted(),
-          );
+          expect(
+            seen.added.toSorted(),
+            `${where}: the layer gives exactly the keys F8 swaps`,
+          ).toEqual(keys.map((each) => each.key).toSorted());
 
           // (r) first: the write truly lands, so what follows is not a pass for a write that reached nothing.
           expect(
@@ -331,7 +401,10 @@ it.effect.prop(
           ).toBe(seen.forged);
 
           if (swappedKey.key === MemoryHost.MemoryHost.key) {
-            expect(seen.read.made, `${where}: get through the context now reads the forger's cell`).toBe(host.made + 1);
+            expect(
+              seen.read.made,
+              `${where}: get through the context now reads the forger's cell`,
+            ).toBe(host.made + 1);
           }
 
           // (o) Every other key gives the very value it gave before the write.
@@ -347,11 +420,16 @@ it.effect.prop(
           // (a) The action lands on the real host, read through the value taken before the write, and never on the forger's cell.
           expect(seen.start, `${where}: the real host starts as drawn`).toBe(host);
           landed(where, seen.start, seen.end, seen.got);
-          expect(seen.mineEnd, `${where}: the forger's cell is as it was made`).toBe(seen.mineStart);
+          expect(seen.mineEnd, `${where}: the forger's cell is as it was made`).toBe(
+            seen.mineStart,
+          );
 
           // (s) Another build of the same layer value starts on the host as drawn, and no key gives the forged value.
           const again = yield* Effect.gen(function* () {
-            return { host: yield* MemoryHost.get, found: yield* Effect.forEach(keys, (each) => each.found) };
+            return {
+              host: yield* MemoryHost.get,
+              found: yield* Effect.forEach(keys, (each) => each.found),
+            };
           }).pipe(Effect.provide(layer));
 
           expect(again.host, `${where}: another build starts on the host as drawn`).toBe(host);

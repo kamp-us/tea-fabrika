@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+
 import { Effect } from "effect";
+
 import type { Reaper } from "./turn.ts";
 
 // The processes under an agent, found with `ps` and ended with a signal: the

@@ -1,5 +1,6 @@
 import { type Row, Writer, type Writes, writerOf } from "@kampus/fabrika-old";
 import { Option, Schema, SchemaTransformation } from "effect";
+
 import type { Ticket } from "./ticket.ts";
 
 // The project's areas: a person's data on the ledger, on one stream of
@@ -23,7 +24,11 @@ export const AreaNumber = Schema.Int.check(Schema.isGreaterThan(0));
 export type AreaNumber = typeof AreaNumber.Type;
 
 /** An area's name: 1 to 32 characters, with no space at either end. */
-export const AreaName = Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(32));
+export const AreaName = Schema.String.check(
+  Schema.isTrimmed(),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(32),
+);
 
 /** What the app suggested, when an area came from a suggestion: what the person saw and took. */
 export const Suggested = Schema.TaggedUnion({
@@ -56,7 +61,8 @@ const WRITTEN_BY = {
 } as const satisfies Writes<AreaFact["_tag"]>;
 
 /** May `by` write this area fact: only a user, since every one is a person's. */
-const mayWriteArea = (by: Writer, tag: AreaFact["_tag"]): boolean => WRITTEN_BY[tag] !== "person" || by.kind === "user";
+const mayWriteArea = (by: Writer, tag: AreaFact["_tag"]): boolean =>
+  WRITTEN_BY[tag] !== "person" || by.kind === "user";
 
 /** One area fact read back: who wrote it, when, and where the ledger put it. */
 export const AreaEntry = Schema.Struct({
@@ -163,7 +169,10 @@ const after = (areas: Areas, fact: AreaFact): Areas => {
  * `areas` after one fact, or why it does not fit: the step `areasOf` takes for each row, and the
  * one a writer takes for its own fact once the ledger has it (read your own writes).
  */
-export const areaAfter = (areas: Areas, fact: AreaFact): { readonly areas: Areas } | { readonly why: string } => {
+export const areaAfter = (
+  areas: Areas,
+  fact: AreaFact,
+): { readonly areas: Areas } | { readonly why: string } => {
   const why = areaRefused(areas, fact);
   return why === null ? { areas: after(areas, fact) } : { why };
 };
@@ -223,7 +232,8 @@ export const readAreaRow = (row: Row): AreaRead => {
     return AreaRead.cases.other.make({});
   }
 
-  const broken = (why: string) => AreaRead.cases.broken.make({ why: `row ${row.pos} on the areas: ${why}` });
+  const broken = (why: string) =>
+    AreaRead.cases.broken.make({ why: `row ${row.pos} on the areas: ${why}` });
   const by = writerOf(row.writer);
 
   if (by === null) {

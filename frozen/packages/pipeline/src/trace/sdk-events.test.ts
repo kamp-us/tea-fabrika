@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@demlik/tea/agent";
 import { KEPT_OUT, sdkEvents } from "@kampus/fabrika-old/agents/trace";
@@ -9,6 +10,7 @@ import { memoryTracing } from "@kampus/fabrika-old/otel";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Effect, Layer, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { initOf, resultOf, scriptedOpen } from "../draft-scripted.ts";
 import { liveReviewer, Reviewer } from "../stages/review/reviewer.ts";
 import { briefOf, WHOLE } from "../stages/review/scripted.ts";
@@ -36,7 +38,13 @@ const STALE = { input_tokens: 100, output_tokens: 3, cache_read_input_tokens: 50
 
 /** One partial message: a piece of the model's stream. */
 const streamed = (event: object, parent: string | null): SDKMessage =>
-  ({ type: "stream_event", parent_tool_use_id: parent, uuid: "u", session_id: "s", event }) as never;
+  ({
+    type: "stream_event",
+    parent_tool_use_id: parent,
+    uuid: "u",
+    session_id: "s",
+    event,
+  }) as never;
 
 const contentOf = (block: Block) =>
   block.kind === "text"
@@ -65,9 +73,15 @@ const modelTurn = (
   output: number,
   { parent = null, early = [] }: { parent?: string | null; early?: readonly SDKMessage[] } = {},
 ): SDKMessage[] => [
-  streamed({ type: "message_start", message: { id, model: "claude-opus", content: [], usage: STALE } }, parent),
+  streamed(
+    { type: "message_start", message: { id, model: "claude-opus", content: [], usage: STALE } },
+    parent,
+  ),
   ...blocks.flatMap((block, index) => [
-    streamed({ type: "content_block_start", index, content_block: { ...contentOf(block), input: {} } }, parent),
+    streamed(
+      { type: "content_block_start", index, content_block: { ...contentOf(block), input: {} } },
+      parent,
+    ),
     streamed({ type: "content_block_delta", index, delta: deltaOf(block) }, parent),
     streamed({ type: "content_block_stop", index }, parent),
     {
@@ -79,12 +93,18 @@ const modelTurn = (
     } as never,
   ]),
   ...early,
-  streamed({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: output } }, parent),
+  streamed(
+    { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: output } },
+    parent,
+  ),
   streamed({ type: "message_stop" }, parent),
 ];
 
 /** The tool results the SDK hands back, as the next user message. */
-const results = (done: readonly (readonly [string, boolean])[], parent: string | null = null): SDKMessage =>
+const results = (
+  done: readonly (readonly [string, boolean])[],
+  parent: string | null = null,
+): SDKMessage =>
   ({
     type: "user",
     parent_tool_use_id: parent,
@@ -143,7 +163,8 @@ const fold = (messages: readonly SDKMessage[]) => {
   return { events: messages.flatMap((m, i) => f.seen(m, 1000 + i)), end: f.end };
 };
 
-const settled = (events: readonly AgentEvent<null>[]) => events.flatMap((e) => (e.type === "TurnSettled" ? [e] : []));
+const settled = (events: readonly AgentEvent<null>[]) =>
+  events.flatMap((e) => (e.type === "TurnSettled" ? [e] : []));
 
 const label = (e: AgentEvent<null>) => (e.type === "ToolStarted" ? `${e.type} ${e.name}` : e.type);
 
@@ -193,12 +214,17 @@ describe("SDK messages as agent events", () => {
       (m) => m.type === "stream_event" && m.event.type === "message_delta" && !m.parent_tool_use_id,
     );
     const asked = RUN.filter((m) => m.type === "user" && m.parent_tool_use_id === null).slice(0, 3);
-    expect(events.filter((e) => e.type === "BrainStarted").map((e) => e.at)).toEqual([1000, ...asked.map(at)]);
+    expect(events.filter((e) => e.type === "BrainStarted").map((e) => e.at)).toEqual([
+      1000,
+      ...asked.map(at),
+    ]);
     expect(settled(events).map((e) => e.at)).toEqual(deltas.map(at));
   });
 
   it("settles a turn stopped before its message_delta with what is known, at the run's end", () => {
-    const cut = RUN.findIndex((m) => m.type === "assistant" && m.message.content[0]?.type === "tool_use");
+    const cut = RUN.findIndex(
+      (m) => m.type === "assistant" && m.message.content[0]?.type === "tool_use",
+    );
     const { events, end } = fold(RUN.slice(0, cut + 1));
     expect(events.map(label)).toEqual(["BrainStarted", "ToolStarted Read"]);
     const owed = end(5000);
@@ -230,10 +256,14 @@ describe("the live reviewer, traced", () => {
     const repo = mkdtempSync(join(tmpdir(), "reviewer-trace-"));
     dirs.push(repo);
     const git = (...args: string[]) =>
-      execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], {
-        cwd: repo,
-        encoding: "utf8",
-      }).trim();
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        {
+          cwd: repo,
+          encoding: "utf8",
+        },
+      ).trim();
     git("init", "-q");
     writeFileSync(join(repo, "a.ts"), "export const a = 1;\n");
     git("add", "-A");
@@ -248,7 +278,11 @@ describe("the live reviewer, traced", () => {
       Effect.gen(function* () {
         const reviewer = yield* Reviewer;
         yield* Stream.runDrain(
-          reviewer.review(briefOf({ ...WHOLE, head }), { model: "opus", effort: "medium", budget: 2 }, null),
+          reviewer.review(
+            briefOf({ ...WHOLE, head }),
+            { model: "opus", effort: "medium", budget: 2 },
+            null,
+          ),
         ).pipe(Effect.withSpan("sub review_run"));
       }).pipe(
         Effect.withSpan("machine review"),
@@ -275,12 +309,17 @@ describe("the live reviewer, traced", () => {
     expect(parent(agent)).toBe(id(sub));
     const under = spans.filter((s) => parent(s) === id(agent));
     expect(under.map((s) => s.name).toSorted()).toEqual(
-      [...OUTPUT.map(() => "chat claude-opus"), ...TOOLS.map((t) => `execute_tool ${t}`)].toSorted(),
+      [
+        ...OUTPUT.map(() => "chat claude-opus"),
+        ...TOOLS.map((t) => `execute_tool ${t}`),
+      ].toSorted(),
     );
     // What a viewer sums for the run: each chat span's output tokens, adding up to the SDK's result.
     const chats = under.filter((s) => s.name.startsWith("chat"));
     const output = chats.map((s) => s.attributes["gen_ai.usage.output_tokens"]);
-    expect(output.toSorted((a, b) => Number(a) - Number(b))).toEqual(OUTPUT.toSorted((a, b) => a - b));
+    expect(output.toSorted((a, b) => Number(a) - Number(b))).toEqual(
+      OUTPUT.toSorted((a, b) => a - b),
+    );
     expect(output.reduce((sum: number, n) => sum + Number(n), 0)).toBe(1940);
 
     const exported = JSON.stringify(spans.map((s) => [s.attributes, s.events]));

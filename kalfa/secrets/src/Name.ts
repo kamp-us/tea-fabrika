@@ -28,9 +28,9 @@ export const SecretName = Schema.String.check(
  *
  * @category models
  */
-export const StoreId = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u)).pipe(
-  Schema.brand("@kalfa/secrets/StoreId"),
-);
+export const StoreId = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u),
+).pipe(Schema.brand("@kalfa/secrets/StoreId"));
 
 /**
  * A store's own label for one value, or one signing key, that a name has held: not empty, at most 128 characters.

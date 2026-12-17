@@ -13,33 +13,30 @@ behavior change), the edit in memory (about 215), and the disk half (about 165).
 
 ```ts
 // The whole idea, a sketch. Nothing here was type-checked.
-import { Setting, SettingGroup } from "@kalfa/config"
+import { Setting, SettingGroup } from "@kalfa/config";
 
 const approver = Setting.make("delivery.approver", Approver).pipe(
   Setting.withDefault("people"),
   Setting.withDescription("Who may approve a change request."),
-)
-const Demo = SettingGroup.make("demo", port, approver)
+);
+const Demo = SettingGroup.make("demo", port, approver);
 
-const text = [
-  "# Who may approve.",
-  "[delivery]",
-  'approver = "people"   # the default',
-  "",
-].join("\n")
+const text = ["# Who may approve.", "[delivery]", 'approver = "people"   # the default', ""].join(
+  "\n",
+);
 
 // Slice 2, in memory: pure, no file system.
-SettingGroup.edit(Demo, text, "repo").set(approver, "owner")
+SettingGroup.edit(Demo, text, "repo").set(approver, "owner");
 // Result.succeed('# Who may approve.\n[delivery]\napprover = "owner"   # the default\n')
 // Only the value's text changed. The comment, its three spaces and every other line are the same bytes.
 
-SettingGroup.edit(Demo, text, "repo").set(port, 4100)
+SettingGroup.edit(Demo, text, "repo").set(port, 4100);
 // Result.fail(SettingsError { reason: "scope", file: ".demo/demo.toml", message:
 //   ".demo/demo.toml: instance.port may be set only in ~/.demo/demo.toml, or as DEMO_INSTANCE_PORT.\n" +
 //   "  .demo/demo.toml was not changed." })
 
 // Slice 3, on disk: read the file, run the same edit, write it back with one rename.
-yield* SettingGroup.set(Demo, approver, "owner", "repo", { repo: "." })
+yield * SettingGroup.set(Demo, approver, "owner", "repo", { repo: "." });
 // Effect<void, SettingsError, FileSystem | Path>, in the span config.set
 ```
 
@@ -134,23 +131,30 @@ one built, and it is not exported.
 ```ts
 // Sketch: kalfa/config/src/internal/format.ts. No package entry reaches it.
 export interface Document {
-  readonly value: Readonly<Record<string, unknown>>
-  readonly spans: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly line: number }>
+  readonly value: Readonly<Record<string, unknown>>;
+  readonly spans: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly line: number }>;
 }
 
 // A Schema.TaggedUnion, as Origin is, so no tag is written by hand.
 export const Fault = Schema.TaggedUnion({
-  Syntax: { line: Schema.Int, cause: Schema.Defect() },    // the text does not parse
-  Value: { cause: Schema.Defect() },                       // the value cannot be written in this format
-  Conflict: { line: Schema.Int, cause: Schema.Defect() },  // the path is not one key in this text
-})
+  Syntax: { line: Schema.Int, cause: Schema.Defect() }, // the text does not parse
+  Value: { cause: Schema.Defect() }, // the value cannot be written in this format
+  Conflict: { line: Schema.Int, cause: Schema.Defect() }, // the path is not one key in this text
+});
 
 export interface Format {
-  readonly name: string        // "TOML", as a message says it: "this is not valid TOML."
-  readonly extension: string   // "toml": the file is .<app>/<app>.toml
-  readonly parse: (text: string) => Result.Result<Document, typeof Fault.Type>
-  readonly set: (text: string, path: ReadonlyArray<string>, value: unknown) => Result.Result<string, typeof Fault.Type>
-  readonly remove: (text: string, path: ReadonlyArray<string>) => Result.Result<string, typeof Fault.Type>
+  readonly name: string; // "TOML", as a message says it: "this is not valid TOML."
+  readonly extension: string; // "toml": the file is .<app>/<app>.toml
+  readonly parse: (text: string) => Result.Result<Document, typeof Fault.Type>;
+  readonly set: (
+    text: string,
+    path: ReadonlyArray<string>,
+    value: unknown,
+  ) => Result.Result<string, typeof Fault.Type>;
+  readonly remove: (
+    text: string,
+    path: ReadonlyArray<string>,
+  ) => Result.Result<string, typeof Fault.Type>;
 }
 ```
 
@@ -216,18 +220,18 @@ Each step answers a `Result`. The first fault stops it, and no text comes back.
 // Sketch: kalfa/config/src/internal/change.ts. `place` is { file, names }.
 export const set = (group, format, place, text, setting, value) =>
   Result.gen(function* () {
-    const own = yield* member(group, setting)                  // unknown: not one of the group's settings
-    yield* scoped(group, own, place)                           // scope, no line: the file is outside its file scope
-    yield* fits(group, own, value, place)                      // invalid, no line: Schema.is(own.schema) says no
-    const written = yield* encode(group, own, value, place)    // invalid: Schema.toCodecJson(own.schema) cannot encode it
-    const before = yield* parsed(format, text, place)          // syntax, with the parser's line
-    yield* whole(group, before, place, { without: own })       // the file whole, this setting's key left out
-    const next = yield* edited(format.set(text, segments(own.name), written), place) // Conflict: edit; Value: invalid
-    const after = yield* reread(format, next, place)           // edit: the answer does not parse
-    yield* kept(before, after, segments(own.name), written)    // edit: other data changed
-    yield* whole(group, after, place)                          // the edited text whole, nothing left out
-    return next
-  })
+    const own = yield* member(group, setting); // unknown: not one of the group's settings
+    yield* scoped(group, own, place); // scope, no line: the file is outside its file scope
+    yield* fits(group, own, value, place); // invalid, no line: Schema.is(own.schema) says no
+    const written = yield* encode(group, own, value, place); // invalid: Schema.toCodecJson(own.schema) cannot encode it
+    const before = yield* parsed(format, text, place); // syntax, with the parser's line
+    yield* whole(group, before, place, { without: own }); // the file whole, this setting's key left out
+    const next = yield* edited(format.set(text, segments(own.name), written), place); // Conflict: edit; Value: invalid
+    const after = yield* reread(format, next, place); // edit: the answer does not parse
+    yield* kept(before, after, segments(own.name), written); // edit: other data changed
+    yield* whole(group, after, place); // the edited text whole, nothing left out
+    return next;
+  });
 // remove: member and scoped as set; no fits or encode; the format's remove; kept expects the key gone.
 ```
 
@@ -280,27 +284,38 @@ named `FileSystem` the seam. So every disk law runs in memory.
 // Sketch: kalfa/config/src/internal/disk.ts. `change` is slice 2's pure set or remove, bound to its setting.
 export const write = (group, setting, format, file, options, change, kind: "set" | "remove") =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const place = yield* where(group, format, file, options)    // place.ts, as the start finds it
+    const fs = yield* FileSystem.FileSystem;
+    const place = yield* where(group, format, file, options); // place.ts, as the start finds it
     // No home: there is no user file. A set fails write, naming both variables; a remove succeeds with no call.
-    const real = yield* fs.realPath(place.path).pipe(orIfNotFound(place.path))  // a link is followed to its target
-    const lock = `${real}.lock`
-    if (kind === "set") yield* folder(real)                       // makeDirectory of its folder; AlreadyExists is fine
+    const real = yield* fs.realPath(place.path).pipe(orIfNotFound(place.path)); // a link is followed to its target
+    const lock = `${real}.lock`;
+    if (kind === "set") yield* folder(real); // makeDirectory of its folder; AlreadyExists is fine
     const changed = yield* Effect.acquireUseRelease(
-      take(lock),            // writeFileString(lock, "", { flag: "wx" }). AlreadyExists: write, "another change is under way"
-      () => Effect.gen(function* () {
-        const old = yield* read(real)                            // NotFound: ""; any other failure: read
-        const next = yield* Effect.fromResult(change(old, place.names))
-        if (next === old) { yield* fs.remove(lock); return false } // no change: the file is not touched
-        yield* fs.writeFileString(lock, next)
-        yield* fs.rename(lock, real)                              // the one write the file sees
-        return true
-      }),
+      take(lock), // writeFileString(lock, "", { flag: "wx" }). AlreadyExists: write, "another change is under way"
+      () =>
+        Effect.gen(function* () {
+          const old = yield* read(real); // NotFound: ""; any other failure: read
+          const next = yield* Effect.fromResult(change(old, place.names));
+          if (next === old) {
+            yield* fs.remove(lock);
+            return false;
+          } // no change: the file is not touched
+          yield* fs.writeFileString(lock, next);
+          yield* fs.rename(lock, real); // the one write the file sees
+          return true;
+        }),
       (_, exit) => (Exit.isFailure(exit) ? fs.remove(lock, { force: true }) : Effect.void), // only a lock this call made
-    )
-    yield* Effect.annotateCurrentSpan("kalfa.config.changed", changed)
-  }).pipe(Effect.withSpan(`config.${kind}`, { attributes: { "kalfa.config.app": group.app,
-    "kalfa.config.setting": setting.name, "kalfa.config.file": file } }))
+    );
+    yield* Effect.annotateCurrentSpan("kalfa.config.changed", changed);
+  }).pipe(
+    Effect.withSpan(`config.${kind}`, {
+      attributes: {
+        "kalfa.config.app": group.app,
+        "kalfa.config.setting": setting.name,
+        "kalfa.config.file": file,
+      },
+    }),
+  );
 ```
 
 - A remove whose lock cannot be made because the folder is missing has nothing to remove, and succeeds.
@@ -345,12 +360,12 @@ never holds a value (B8's rule). Nothing else is lost: slice 1 moves code, and s
 
 ## Laws, slice 1
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| O1, nothing changes: the 1839 laws B1 to B17, T1 to T6, R1 and P1, today's `TomlParser.test.ts` L9, `App.test.ts` K1 to K5, `scripts/kalfa-config.test.ts`, and the T877 laws L1 to L9 stay green with no edit, after the TOML core, the check and the places move | test | pinned: the laws named, unchanged | (already planted) | kalfa/config/src/SettingGroup.test.ts, kalfa/config/src/SettingGroup.integration.test.ts, kalfa/config/src/SettingGroup.types.test.ts, kalfa/config/src/Package.integration.test.ts, kalfa/config/src/TomlParser.test.ts, kalfa/config/src/App.test.ts, scripts/kalfa-config.test.ts, next/packages/libfabrika/src/settings/TomlEdit.test.ts |
-| L2, one file knows TOML: in `kalfa/config/src`, only `internal/toml.ts` imports `toml-eslint-parser` or `@decimalturn/toml-patch`, in every spelling, and `TomlParser.ts` no longer may | lint | lint | keep `TomlParser.ts` as the exempt file: the moved import in `internal/toml.ts` is refused, `pnpm lint` red | .oxlintrc.json, oxlint-plugins/settings-imports.test.ts |
-| T8, the format is not exported: no name of the root's `Setting` or `SettingGroup` is a format (`Format`, `format`, `toml`) | type | type | export the TOML format as `SettingGroup.toml`: tsc red | kalfa/config/src/Format.types.test.ts |
-| L1, the moved code imports no kalfa package: the existing package rule holds the new files | lint | lint | import `@kalfa/records/Finding` in `internal/check.ts`: `pnpm lint` red | boundary-rules.json |
+| Law                                                                                                                                                                                                                                                                | Kind (lint, type or test?) | Generator                         | Plant                                                                                                       | Where                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1, nothing changes: the 1839 laws B1 to B17, T1 to T6, R1 and P1, today's `TomlParser.test.ts` L9, `App.test.ts` K1 to K5, `scripts/kalfa-config.test.ts`, and the T877 laws L1 to L9 stay green with no edit, after the TOML core, the check and the places move | test                       | pinned: the laws named, unchanged | (already planted)                                                                                           | kalfa/config/src/SettingGroup.test.ts, kalfa/config/src/SettingGroup.integration.test.ts, kalfa/config/src/SettingGroup.types.test.ts, kalfa/config/src/Package.integration.test.ts, kalfa/config/src/TomlParser.test.ts, kalfa/config/src/App.test.ts, scripts/kalfa-config.test.ts, next/packages/libfabrika/src/settings/TomlEdit.test.ts |
+| L2, one file knows TOML: in `kalfa/config/src`, only `internal/toml.ts` imports `toml-eslint-parser` or `@decimalturn/toml-patch`, in every spelling, and `TomlParser.ts` no longer may                                                                            | lint                       | lint                              | keep `TomlParser.ts` as the exempt file: the moved import in `internal/toml.ts` is refused, `pnpm lint` red | .oxlintrc.json, oxlint-plugins/settings-imports.test.ts                                                                                                                                                                                                                                                                                      |
+| T8, the format is not exported: no name of the root's `Setting` or `SettingGroup` is a format (`Format`, `format`, `toml`)                                                                                                                                         | type                       | type                              | export the TOML format as `SettingGroup.toml`: tsc red                                                      | kalfa/config/src/Format.types.test.ts                                                                                                                                                                                                                                                                                                        |
+| L1, the moved code imports no kalfa package: the existing package rule holds the new files                                                                                                                                                                         | lint                       | lint                              | import `@kalfa/records/Finding` in `internal/check.ts`: `pnpm lint` red                                     | boundary-rules.json                                                                                                                                                                                                                                                                                                                          |
 
 **Lint, type or test?** A move that changes no behavior is held by the laws that exist: O1 pins them. Where the parser
 may be imported is an import shape: lint (L2, L1). Whether a name is exported is a type the compiler sees: T8.
@@ -360,29 +375,29 @@ files and run in main's full run or a proof run the lead starts, as they do toda
 
 ## Files, slice 1
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/config/src/internal/format.ts | build | 45 | new: `Format`, `Document`, `Fault` |
-| kalfa/config/src/internal/toml.ts | build | 280 | new: the TOML format, today's `TomlParser.ts` core moved here (about 250 lines), answering `Result` |
-| kalfa/config/src/TomlParser.ts | build | 35 | its core leaves for `internal/toml.ts`; its `layer` wraps the format and turns each `Fault` back into `TomlError` |
-| kalfa/config/src/internal/check.ts | build | 145 | new: the whole-file check moved out of `start.ts` (about 140 lines), as a `Result`, with `version` |
-| kalfa/config/src/internal/place.ts | build | 65 | new: where each file is and how it is read, moved out of `start.ts` (about 60 lines), with the format's extension |
-| kalfa/config/src/internal/start.ts | build | 15 | uses `check.ts`, `place.ts` and the format; about 200 lines leave it |
-| kalfa/config/src/SettingGroup.ts | build | 5 | `layer` passes the format to the start and no longer provides `TomlParser.layer` |
-| kalfa/config/src/internal/document.ts | build | 3 | `Document` from the format in place of `TomlDocument` |
-| kalfa/config/GLOSSARY.md | build | docs | new term **File format** |
-| .oxlintrc.json | tests | tests | L2: the three TOML exemptions name `kalfa/config/src/internal/toml.ts` in place of `kalfa/config/src/TomlParser.ts` |
-| oxlint-plugins/settings-imports.test.ts | tests | tests | L2: the file that may import the parser is `internal/toml.ts`; `TomlParser.ts` may not |
-| kalfa/config/src/Format.types.test.ts | tests | tests | new: T8 |
-| boundary-rules.json | tests | tests | L1: no change, the rule that holds it |
-| kalfa/config/src/SettingGroup.test.ts | tests | tests | O1: no change, stays green |
-| kalfa/config/src/SettingGroup.integration.test.ts | tests | tests | O1: no change, stays green |
-| kalfa/config/src/SettingGroup.types.test.ts | tests | tests | O1: no change in this slice |
-| kalfa/config/src/Package.integration.test.ts | tests | tests | O1: no change in this slice |
-| kalfa/config/src/TomlParser.test.ts | tests | tests | O1: no change, stays green |
-| kalfa/config/src/App.test.ts | tests | tests | O1: no change, stays green |
-| scripts/kalfa-config.test.ts | tests | tests | O1: no change, stays green |
-| next/packages/libfabrika/src/settings/TomlEdit.test.ts | tests | tests | O1: no change, the T877 byte laws stay green over the moved core |
+| File                                                   | Owner | Product lines expected | Change                                                                                                              |
+| ------------------------------------------------------ | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| kalfa/config/src/internal/format.ts                    | build | 45                     | new: `Format`, `Document`, `Fault`                                                                                  |
+| kalfa/config/src/internal/toml.ts                      | build | 280                    | new: the TOML format, today's `TomlParser.ts` core moved here (about 250 lines), answering `Result`                 |
+| kalfa/config/src/TomlParser.ts                         | build | 35                     | its core leaves for `internal/toml.ts`; its `layer` wraps the format and turns each `Fault` back into `TomlError`   |
+| kalfa/config/src/internal/check.ts                     | build | 145                    | new: the whole-file check moved out of `start.ts` (about 140 lines), as a `Result`, with `version`                  |
+| kalfa/config/src/internal/place.ts                     | build | 65                     | new: where each file is and how it is read, moved out of `start.ts` (about 60 lines), with the format's extension   |
+| kalfa/config/src/internal/start.ts                     | build | 15                     | uses `check.ts`, `place.ts` and the format; about 200 lines leave it                                                |
+| kalfa/config/src/SettingGroup.ts                       | build | 5                      | `layer` passes the format to the start and no longer provides `TomlParser.layer`                                    |
+| kalfa/config/src/internal/document.ts                  | build | 3                      | `Document` from the format in place of `TomlDocument`                                                               |
+| kalfa/config/GLOSSARY.md                               | build | docs                   | new term **File format**                                                                                            |
+| .oxlintrc.json                                         | tests | tests                  | L2: the three TOML exemptions name `kalfa/config/src/internal/toml.ts` in place of `kalfa/config/src/TomlParser.ts` |
+| oxlint-plugins/settings-imports.test.ts                | tests | tests                  | L2: the file that may import the parser is `internal/toml.ts`; `TomlParser.ts` may not                              |
+| kalfa/config/src/Format.types.test.ts                  | tests | tests                  | new: T8                                                                                                             |
+| boundary-rules.json                                    | tests | tests                  | L1: no change, the rule that holds it                                                                               |
+| kalfa/config/src/SettingGroup.test.ts                  | tests | tests                  | O1: no change, stays green                                                                                          |
+| kalfa/config/src/SettingGroup.integration.test.ts      | tests | tests                  | O1: no change, stays green                                                                                          |
+| kalfa/config/src/SettingGroup.types.test.ts            | tests | tests                  | O1: no change in this slice                                                                                         |
+| kalfa/config/src/Package.integration.test.ts           | tests | tests                  | O1: no change in this slice                                                                                         |
+| kalfa/config/src/TomlParser.test.ts                    | tests | tests                  | O1: no change, stays green                                                                                          |
+| kalfa/config/src/App.test.ts                           | tests | tests                  | O1: no change, stays green                                                                                          |
+| scripts/kalfa-config.test.ts                           | tests | tests                  | O1: no change, stays green                                                                                          |
+| next/packages/libfabrika/src/settings/TomlEdit.test.ts | tests | tests                  | O1: no change, the T877 byte laws stay green over the moved core                                                    |
 
 ## Generators, slice 2
 
@@ -445,24 +460,24 @@ Across all of them:
 
 ## Laws, slice 2
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| E1, the ticket's file: a repo file with a comment block above a header, a comment after a value, an inline table, a multi-line array and blank lines; setting one key gives exactly the expected text, and removing another gives exactly its expected text | test | scenario: the ticket's file, written in the test | write the answer from the parsed document with the serializer, so the comments and the inline table's spacing go: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E2, every other byte kept: for a typed file and a value from (j) to (l), `set` succeeds, and its answer is the old text with only the key's value range replaced, or one new line (or a new header and its line) added at the place the format names; every byte outside those spans is the old byte, in order, and every added line ends with the file's line break. 100 runs, every class reached | test | Effect Arbitrary: Edits | (a) build an assignment's path from its own key only, without its header's path: the key is not found and a second one is added, red; (b) join a dotted key's parts into one word: red; (c) leave an inline table's members out of the assignments: red; (d) put a missing key at the end of the file, not its table's section: it lands under a later table, red; (e) with no table, write the key at the root with no header: red; (f) read a key from its source text, so `"delivery"` keeps its quotes and is not found: red; (g) replace from the value's start to the end of its line, so the comment after it goes: red; (h) end each added line with `\n` whatever the file uses: red; (i) put a missing key at the end of the deepest section under its table, `[delivery.rule]`, not its own: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E3, it reads back: for the same inputs, a start over in-memory files holding the answer gives the set value, with the origin of that file and the key's line in the answer. 100 runs, every class reached | test | Effect Arbitrary: Edits | (j) write the value as decoded, not as its JSON encoding: a `NumberFromString` setting writes `5` where its file form is `"5"`, red; (k) compare arrays by length in the no-change test, so `[1, 2]` set to `[3, 4]` stays `[1, 2]`: red; (l) write a record's keys bare, so `a.b` reads back as a nested table: red; (y) take the table from the name's first word only, so `quality.stryker.runs` is written under `[quality]` as `runs`: red; (y) refuse a file-only setting in the edit as the start refuses its variable: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E4, remove takes out one key: for a typed file holding the key in (a) to (c), the answer is the old text with only that assignment taken out (and its comma, in an inline table); a comment inside the removed value stays; every other byte is kept; a start then reads the next source or the default. 100 runs | test | Effect Arbitrary: Removals | (c) remove the whole line of a key in an inline table, so its siblings go: red; drop a comment found inside the removed value: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E5, file scope before the edit: setting or removing a generated setting in a file outside its file scope fails `scope` with that file, no line, and the text naming where it may be set (its files, and its variable unless it is file-only), whether or not the key is in that file; no text comes back. 100 runs | test | Effect Arbitrary: ScopeCases | (n) drop the scope check before a set: the second whole-file check still refuses, but with the new key's line, red; (n) check scope for set only: a remove of a user-only setting from the repo file gives text, red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E6, a refused value: a value the schema refuses, or one the format cannot write, fails `invalid` naming the setting and the file, with no line and no text. 100 runs | test | Effect Arbitrary: Refused | (o) drop the schema check before the edit: an out-of-range port fails the second whole-file check with the edited text's line, red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E7, the whole text is checked: a fault elsewhere in the file fails with its own reason and its line as in the input, for set and remove, and no text comes back; the same file with the fault at the edited setting itself gives text, and a start reads the new value. 100 runs | test | Effect Arbitrary: Faults | (p) check only the answer: a fault after an inserted line is named one line late, red; (p) skip both whole-file checks: a file with an unknown key gets text, red; (q) check the input whole with the edited setting in it: a bad old value cannot be fixed, red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E8, text that is not TOML: a generated broken file fails `syntax` with that file and the parser's line, for set and remove. 100 runs | test | Effect Arbitrary: Broken | (r) report line 1 for every syntax fault: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E9, one key that cannot change as one: setting or removing a key in (s) fails `edit` with the file and the key's line, and no text comes back. 100 runs | test | Effect Arbitrary: Tables | (s) answer the text unchanged when the format refuses the path: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E10, no change gives the same text: setting the value the file already holds, or removing a key it lacks, answers the input byte for byte. 100 runs | test | Effect Arbitrary: Unchanged | (m) always splice the new value's text, so `'x'` becomes `"x"` and `1.0` becomes `1`: red; (t) fail `unknown` when the removed key is absent: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| E11, the guard after the edit: with a stand-in format whose set also changes another key, one whose answer does not parse, and one that drops a table, the internal set answers `edit` and no text | test | scenario: three stand-in formats, each wrong in one way | drop the kept check: the first stand-in's text comes back, red | kalfa/config/src/internal/change.test.ts |
-| S1 [secrets], values stay out: a generated secret-looking value in (x) never appears in an edit's error message or cause, for every refusal class. 100 runs | test | Effect Arbitrary: Hidden | (x) name the refused value in the `invalid` message: red; (x) keep the `SchemaError` as the cause: red | kalfa/config/src/SettingGroup.edit.test.ts |
-| T5, changed: the layer's error type is exactly `SettingsError`, its `reason` is exactly the eight literals with `edit`, and `Setting.File` is exactly `"repo"` or `"user"` | type | type | leave `edit` out of the literals: tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| T7, the edit's types: `edit(group, text, file).set(setting, value)` and `.remove(setting)` are exactly `Result<string, SettingsError>`; a setting of another group, a value of the wrong type, and `file` as `"person"` do not compile, each under `@ts-expect-error` | type | type | type `set`'s setting as `Setting.Any`: the `@ts-expect-error` for another group's setting is unused, tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| P1, the archive runs the edit: the installed consumer calls `SettingGroup.edit(...).set` on a small text and prints the answer, and its declarations compile; the package's exports do not change | test | scenario: the packed archive installed outside the workspace | leave `internal/toml.ts` out of the build: the consumer's edit fails, red | kalfa/config/src/Package.integration.test.ts |
-| L1, the new code imports no kalfa package | lint | lint | import `@kalfa/records/Finding` in `internal/change.ts`: `pnpm lint` red | boundary-rules.json |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                 | Kind (lint, type or test?) | Generator                                                    | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Where                                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| E1, the ticket's file: a repo file with a comment block above a header, a comment after a value, an inline table, a multi-line array and blank lines; setting one key gives exactly the expected text, and removing another gives exactly its expected text                                                                                                                                         | test                       | scenario: the ticket's file, written in the test             | write the answer from the parsed document with the serializer, so the comments and the inline table's spacing go: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E2, every other byte kept: for a typed file and a value from (j) to (l), `set` succeeds, and its answer is the old text with only the key's value range replaced, or one new line (or a new header and its line) added at the place the format names; every byte outside those spans is the old byte, in order, and every added line ends with the file's line break. 100 runs, every class reached | test                       | Effect Arbitrary: Edits                                      | (a) build an assignment's path from its own key only, without its header's path: the key is not found and a second one is added, red; (b) join a dotted key's parts into one word: red; (c) leave an inline table's members out of the assignments: red; (d) put a missing key at the end of the file, not its table's section: it lands under a later table, red; (e) with no table, write the key at the root with no header: red; (f) read a key from its source text, so `"delivery"` keeps its quotes and is not found: red; (g) replace from the value's start to the end of its line, so the comment after it goes: red; (h) end each added line with `\n` whatever the file uses: red; (i) put a missing key at the end of the deepest section under its table, `[delivery.rule]`, not its own: red | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E3, it reads back: for the same inputs, a start over in-memory files holding the answer gives the set value, with the origin of that file and the key's line in the answer. 100 runs, every class reached                                                                                                                                                                                           | test                       | Effect Arbitrary: Edits                                      | (j) write the value as decoded, not as its JSON encoding: a `NumberFromString` setting writes `5` where its file form is `"5"`, red; (k) compare arrays by length in the no-change test, so `[1, 2]` set to `[3, 4]` stays `[1, 2]`: red; (l) write a record's keys bare, so `a.b` reads back as a nested table: red; (y) take the table from the name's first word only, so `quality.stryker.runs` is written under `[quality]` as `runs`: red; (y) refuse a file-only setting in the edit as the start refuses its variable: red                                                                                                                                                                                                                                                                          | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E4, remove takes out one key: for a typed file holding the key in (a) to (c), the answer is the old text with only that assignment taken out (and its comma, in an inline table); a comment inside the removed value stays; every other byte is kept; a start then reads the next source or the default. 100 runs                                                                                   | test                       | Effect Arbitrary: Removals                                   | (c) remove the whole line of a key in an inline table, so its siblings go: red; drop a comment found inside the removed value: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E5, file scope before the edit: setting or removing a generated setting in a file outside its file scope fails `scope` with that file, no line, and the text naming where it may be set (its files, and its variable unless it is file-only), whether or not the key is in that file; no text comes back. 100 runs                                                                                  | test                       | Effect Arbitrary: ScopeCases                                 | (n) drop the scope check before a set: the second whole-file check still refuses, but with the new key's line, red; (n) check scope for set only: a remove of a user-only setting from the repo file gives text, red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E6, a refused value: a value the schema refuses, or one the format cannot write, fails `invalid` naming the setting and the file, with no line and no text. 100 runs                                                                                                                                                                                                                                | test                       | Effect Arbitrary: Refused                                    | (o) drop the schema check before the edit: an out-of-range port fails the second whole-file check with the edited text's line, red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E7, the whole text is checked: a fault elsewhere in the file fails with its own reason and its line as in the input, for set and remove, and no text comes back; the same file with the fault at the edited setting itself gives text, and a start reads the new value. 100 runs                                                                                                                    | test                       | Effect Arbitrary: Faults                                     | (p) check only the answer: a fault after an inserted line is named one line late, red; (p) skip both whole-file checks: a file with an unknown key gets text, red; (q) check the input whole with the edited setting in it: a bad old value cannot be fixed, red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E8, text that is not TOML: a generated broken file fails `syntax` with that file and the parser's line, for set and remove. 100 runs                                                                                                                                                                                                                                                                | test                       | Effect Arbitrary: Broken                                     | (r) report line 1 for every syntax fault: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E9, one key that cannot change as one: setting or removing a key in (s) fails `edit` with the file and the key's line, and no text comes back. 100 runs                                                                                                                                                                                                                                             | test                       | Effect Arbitrary: Tables                                     | (s) answer the text unchanged when the format refuses the path: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E10, no change gives the same text: setting the value the file already holds, or removing a key it lacks, answers the input byte for byte. 100 runs                                                                                                                                                                                                                                                 | test                       | Effect Arbitrary: Unchanged                                  | (m) always splice the new value's text, so `'x'` becomes `"x"` and `1.0` becomes `1`: red; (t) fail `unknown` when the removed key is absent: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | kalfa/config/src/SettingGroup.edit.test.ts   |
+| E11, the guard after the edit: with a stand-in format whose set also changes another key, one whose answer does not parse, and one that drops a table, the internal set answers `edit` and no text                                                                                                                                                                                                  | test                       | scenario: three stand-in formats, each wrong in one way      | drop the kept check: the first stand-in's text comes back, red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | kalfa/config/src/internal/change.test.ts     |
+| S1 [secrets], values stay out: a generated secret-looking value in (x) never appears in an edit's error message or cause, for every refusal class. 100 runs                                                                                                                                                                                                                                         | test                       | Effect Arbitrary: Hidden                                     | (x) name the refused value in the `invalid` message: red; (x) keep the `SchemaError` as the cause: red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | kalfa/config/src/SettingGroup.edit.test.ts   |
+| T5, changed: the layer's error type is exactly `SettingsError`, its `reason` is exactly the eight literals with `edit`, and `Setting.File` is exactly `"repo"` or `"user"`                                                                                                                                                                                                                          | type                       | type                                                         | leave `edit` out of the literals: tsc red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | kalfa/config/src/SettingGroup.types.test.ts  |
+| T7, the edit's types: `edit(group, text, file).set(setting, value)` and `.remove(setting)` are exactly `Result<string, SettingsError>`; a setting of another group, a value of the wrong type, and `file` as `"person"` do not compile, each under `@ts-expect-error`                                                                                                                               | type                       | type                                                         | type `set`'s setting as `Setting.Any`: the `@ts-expect-error` for another group's setting is unused, tsc red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | kalfa/config/src/SettingGroup.types.test.ts  |
+| P1, the archive runs the edit: the installed consumer calls `SettingGroup.edit(...).set` on a small text and prints the answer, and its declarations compile; the package's exports do not change                                                                                                                                                                                                   | test                       | scenario: the packed archive installed outside the workspace | leave `internal/toml.ts` out of the build: the consumer's edit fails, red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | kalfa/config/src/Package.integration.test.ts |
+| L1, the new code imports no kalfa package                                                                                                                                                                                                                                                                                                                                                           | lint                       | lint                                                         | import `@kalfa/records/Finding` in `internal/change.ts`: `pnpm lint` red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | boundary-rules.json                          |
 
 **Lint, type or test?** T5 and T7 are shapes the compiler sees: type. L1 is an import shape: lint. E1 to E11, S1 and
 P1 are about the bytes and data a call gives: tests. O1 from slice 1 stays green here too.
@@ -472,24 +487,24 @@ installs, so it runs in main's full run or a proof run the lead starts. No law i
 
 ## Files, slice 2
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/config/src/internal/change.ts | build | 140 | new: the pure set and remove |
-| kalfa/config/src/SettingGroup.ts | build | 45 | `Edit` and `edit` with their doc blocks |
-| kalfa/config/src/internal/check.ts | build | 15 | the closing sentence as a parameter, and one key left out of the check |
-| kalfa/config/src/internal/document.ts | build | 10 | `drop` of one path |
-| kalfa/config/src/internal/edit.ts | build | 2 | exports `equal`, which the kept check uses |
-| kalfa/config/src/internal/error.ts | build | 3 | the reasons gain `edit`, and the doc block says what it means |
-| kalfa/config/GLOSSARY.md | build | docs | new term **Edit** |
-| kalfa/config/README.md | build | docs | a section on changing a setting in a file's text: what stays, what is refused |
-| kalfa/config/src/SettingGroup.edit.test.ts | tests | tests | new: E1 to E10 and S1 |
-| kalfa/config/src/SettingGroup.edit.test-support.ts | tests | tests | new: typed files, the class list and its reach check, and the generators |
-| kalfa/config/src/internal/change.test.ts | tests | tests | new: E11, with three stand-in formats |
-| kalfa/config/src/SettingGroup.types.test.ts | tests | tests | T5 changed to eight reasons; T7 new |
-| kalfa/config/src/Package.integration.test.ts | tests | tests | P1: the consumer's edit line is run and checked |
-| kalfa/config/test/consumer.mjs | tests | tests | P1: one `SettingGroup.edit(...).set` call, printed |
-| kalfa/config/test/consumer.ts | tests | tests | P1: the edit's declarations |
-| boundary-rules.json | tests | tests | L1: no change |
+| File                                               | Owner | Product lines expected | Change                                                                        |
+| -------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------- |
+| kalfa/config/src/internal/change.ts                | build | 140                    | new: the pure set and remove                                                  |
+| kalfa/config/src/SettingGroup.ts                   | build | 45                     | `Edit` and `edit` with their doc blocks                                       |
+| kalfa/config/src/internal/check.ts                 | build | 15                     | the closing sentence as a parameter, and one key left out of the check        |
+| kalfa/config/src/internal/document.ts              | build | 10                     | `drop` of one path                                                            |
+| kalfa/config/src/internal/edit.ts                  | build | 2                      | exports `equal`, which the kept check uses                                    |
+| kalfa/config/src/internal/error.ts                 | build | 3                      | the reasons gain `edit`, and the doc block says what it means                 |
+| kalfa/config/GLOSSARY.md                           | build | docs                   | new term **Edit**                                                             |
+| kalfa/config/README.md                             | build | docs                   | a section on changing a setting in a file's text: what stays, what is refused |
+| kalfa/config/src/SettingGroup.edit.test.ts         | tests | tests                  | new: E1 to E10 and S1                                                         |
+| kalfa/config/src/SettingGroup.edit.test-support.ts | tests | tests                  | new: typed files, the class list and its reach check, and the generators      |
+| kalfa/config/src/internal/change.test.ts           | tests | tests                  | new: E11, with three stand-in formats                                         |
+| kalfa/config/src/SettingGroup.types.test.ts        | tests | tests                  | T5 changed to eight reasons; T7 new                                           |
+| kalfa/config/src/Package.integration.test.ts       | tests | tests                  | P1: the consumer's edit line is run and checked                               |
+| kalfa/config/test/consumer.mjs                     | tests | tests                  | P1: one `SettingGroup.edit(...).set` call, printed                            |
+| kalfa/config/test/consumer.ts                      | tests | tests                  | P1: the edit's declarations                                                   |
+| boundary-rules.json                                | tests | tests                  | L1: no change                                                                 |
 
 ## Generators, slice 3
 
@@ -506,22 +521,22 @@ typed files, values and secret values, and adds what the disk holds. Each run bu
 
 ## Laws, slice 3
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| D1, on disk is the edit and one write: for each place in (u) and a typed file there, `SettingGroup.set` and `remove` leave the file holding exactly what `edit` answers for its old text; the user file is found by the start's rule. 100 runs | test | Effect Arbitrary: DiskEdits | (u) find the user file from `HOME` before `$DEMO_HOME`: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D2, a refused edit writes nothing: for each of slice 2's refusals on disk, the call fails with the edit's error, the file is unchanged, no rename is recorded, and no lock is left. 100 runs | test | Effect Arbitrary: DiskRefusals | rename the lock over the file even when the edit refused, writing the old text back: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D3, the lock: with `<file>.lock` already there, set and remove fail `write` naming the lock, the file is unchanged, and the lock is still there with its own text | test | scenario: a lock planted beside each file | (v) remove the lock on failure even when another writer made it: red; (v) write with no lock, so a held lock does not stop the call: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D4, the file sees one rename: on success the recorded calls hold no write to the file's own path and exactly one rename from its lock; with the lock's write or the rename refused, the call fails `write`, the file is as it was, and no lock is left. 100 runs | test | Effect Arbitrary: DiskFaults | (v) write the new text into the file in place: red; (w) leave the lock behind when the rename fails: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D5, a missing folder or file: a set into a missing file makes it, and into a missing `.demo/` folder makes that one folder and the file; a missing parent of that folder fails `write`; a remove of a missing file or folder succeeds and writes nothing. 100 runs | test | Effect Arbitrary: DiskStates | (v) skip making the folder: a set into a repo with no `.demo/` fails, red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D6, no change writes nothing: a set of the value the file holds, or a remove of an absent key, renames nothing and leaves no lock. 100 runs | test | Effect Arbitrary: Unchanged | rename even when the text did not change: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D7, a link stays a link: when the file's path is a link, the new text lands at its target, the link path is never written or renamed over, and the lock sits beside the target. 100 runs | test | Effect Arbitrary: DiskStates | (v) lock and rename at the link's own path: the link becomes a plain file, red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D8 [secrets], the span: each disk call ends one span, `config.set` or `config.remove`, with the app, the setting's name, the file and whether it changed; no attribute, event or log line holds one of slice 2's secret values or the file's text. 100 runs | test | Effect Arbitrary: Hidden | put the new text in a span attribute: red; leave `kalfa.config.changed` out: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D9, read and write faults: a refused read fails `read` and a refused lock create fails `write`, each naming the file and never its text, and nothing is written. 100 runs | test | Effect Arbitrary: DiskFaults | (w) count every read failure as an empty file: a permission fault writes a file, red; (w) answer `read` for a refused lock create: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| D10, no home: with neither `$DEMO_HOME` nor `HOME`, a set to the user file fails `write` naming both variables, and a remove succeeds with no file call | test | scenario: an empty environment, set and remove on the user file | (u) with no home, write to `.demo/demo.toml` under the current folder: red | kalfa/config/src/SettingGroup.disk.test.ts |
-| R2, the stand-in tells the truth about writes: on a real temp folder through `NodeServices`, five cases (a set into a missing `.demo/` folder; a set that keeps a comment; a set through a linked user file; a held lock; a no-change set) leave the same files, links and errors as the same cases in memory | test | scenario: five cases on a temp folder, then the same five in memory | take the lock with a plain write, not the `"wx"` flag: the held-lock case writes on the real disk, red | kalfa/config/src/SettingGroup.disk.integration.test.ts |
-| T5, changed again: the reasons are exactly the nine literals, `write` added | type | type | leave `write` out of the literals: tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| T9, the disk calls' types: `SettingGroup.set` and `remove` are exactly `Effect<void, SettingsError, FileSystem \| Path>`; a setting of another group and a value of the wrong type do not compile, under `@ts-expect-error` | type | type | type the disk `set`'s value as `unknown`: the `@ts-expect-error` for a wrong value is unused, tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| L1, the disk code imports no kalfa package and no Node module | lint | lint | import `node:fs` in `internal/disk.ts`: `pnpm lint` red | boundary-rules.json |
+| Law                                                                                                                                                                                                                                                                                                           | Kind (lint, type or test?) | Generator                                                           | Plant                                                                                                                                    | Where                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| D1, on disk is the edit and one write: for each place in (u) and a typed file there, `SettingGroup.set` and `remove` leave the file holding exactly what `edit` answers for its old text; the user file is found by the start's rule. 100 runs                                                                | test                       | Effect Arbitrary: DiskEdits                                         | (u) find the user file from `HOME` before `$DEMO_HOME`: red                                                                              | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D2, a refused edit writes nothing: for each of slice 2's refusals on disk, the call fails with the edit's error, the file is unchanged, no rename is recorded, and no lock is left. 100 runs                                                                                                                  | test                       | Effect Arbitrary: DiskRefusals                                      | rename the lock over the file even when the edit refused, writing the old text back: red                                                 | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D3, the lock: with `<file>.lock` already there, set and remove fail `write` naming the lock, the file is unchanged, and the lock is still there with its own text                                                                                                                                             | test                       | scenario: a lock planted beside each file                           | (v) remove the lock on failure even when another writer made it: red; (v) write with no lock, so a held lock does not stop the call: red | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D4, the file sees one rename: on success the recorded calls hold no write to the file's own path and exactly one rename from its lock; with the lock's write or the rename refused, the call fails `write`, the file is as it was, and no lock is left. 100 runs                                              | test                       | Effect Arbitrary: DiskFaults                                        | (v) write the new text into the file in place: red; (w) leave the lock behind when the rename fails: red                                 | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D5, a missing folder or file: a set into a missing file makes it, and into a missing `.demo/` folder makes that one folder and the file; a missing parent of that folder fails `write`; a remove of a missing file or folder succeeds and writes nothing. 100 runs                                            | test                       | Effect Arbitrary: DiskStates                                        | (v) skip making the folder: a set into a repo with no `.demo/` fails, red                                                                | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D6, no change writes nothing: a set of the value the file holds, or a remove of an absent key, renames nothing and leaves no lock. 100 runs                                                                                                                                                                   | test                       | Effect Arbitrary: Unchanged                                         | rename even when the text did not change: red                                                                                            | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D7, a link stays a link: when the file's path is a link, the new text lands at its target, the link path is never written or renamed over, and the lock sits beside the target. 100 runs                                                                                                                      | test                       | Effect Arbitrary: DiskStates                                        | (v) lock and rename at the link's own path: the link becomes a plain file, red                                                           | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D8 [secrets], the span: each disk call ends one span, `config.set` or `config.remove`, with the app, the setting's name, the file and whether it changed; no attribute, event or log line holds one of slice 2's secret values or the file's text. 100 runs                                                   | test                       | Effect Arbitrary: Hidden                                            | put the new text in a span attribute: red; leave `kalfa.config.changed` out: red                                                         | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D9, read and write faults: a refused read fails `read` and a refused lock create fails `write`, each naming the file and never its text, and nothing is written. 100 runs                                                                                                                                     | test                       | Effect Arbitrary: DiskFaults                                        | (w) count every read failure as an empty file: a permission fault writes a file, red; (w) answer `read` for a refused lock create: red   | kalfa/config/src/SettingGroup.disk.test.ts             |
+| D10, no home: with neither `$DEMO_HOME` nor `HOME`, a set to the user file fails `write` naming both variables, and a remove succeeds with no file call                                                                                                                                                       | test                       | scenario: an empty environment, set and remove on the user file     | (u) with no home, write to `.demo/demo.toml` under the current folder: red                                                               | kalfa/config/src/SettingGroup.disk.test.ts             |
+| R2, the stand-in tells the truth about writes: on a real temp folder through `NodeServices`, five cases (a set into a missing `.demo/` folder; a set that keeps a comment; a set through a linked user file; a held lock; a no-change set) leave the same files, links and errors as the same cases in memory | test                       | scenario: five cases on a temp folder, then the same five in memory | take the lock with a plain write, not the `"wx"` flag: the held-lock case writes on the real disk, red                                   | kalfa/config/src/SettingGroup.disk.integration.test.ts |
+| T5, changed again: the reasons are exactly the nine literals, `write` added                                                                                                                                                                                                                                   | type                       | type                                                                | leave `write` out of the literals: tsc red                                                                                               | kalfa/config/src/SettingGroup.types.test.ts            |
+| T9, the disk calls' types: `SettingGroup.set` and `remove` are exactly `Effect<void, SettingsError, FileSystem \| Path>`; a setting of another group and a value of the wrong type do not compile, under `@ts-expect-error`                                                                                   | type                       | type                                                                | type the disk `set`'s value as `unknown`: the `@ts-expect-error` for a wrong value is unused, tsc red                                    | kalfa/config/src/SettingGroup.types.test.ts            |
+| L1, the disk code imports no kalfa package and no Node module                                                                                                                                                                                                                                                 | lint                       | lint                                                                | import `node:fs` in `internal/disk.ts`: `pnpm lint` red                                                                                  | boundary-rules.json                                    |
 
 **Lint, type or test?** T5 and T9 are types; L1 is an import shape; D1 to D10 and R2 are about the calls a run makes
 and the files it leaves: tests.
@@ -534,19 +549,19 @@ none needs launchd, a signal, a socket or the real app.
 
 ## Files, slice 3
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/config/src/internal/disk.ts | build | 120 | new: place, folder, lock, read, change, write, rename, span |
-| kalfa/config/src/SettingGroup.ts | build | 40 | `set` and `remove` on disk, with their doc blocks |
-| kalfa/config/src/internal/place.ts | build | 5 | the place answers none when there is no home, as the disk calls need |
-| kalfa/config/src/internal/error.ts | build | 2 | the reasons gain `write` |
-| kalfa/config/README.md | build | docs | the disk calls, the lock file, the link and the folder |
-| kalfa/config/src/SettingGroup.disk.test.ts | tests | tests | new: D1 to D10 |
-| kalfa/config/src/SettingGroup.disk.test-support.ts | tests | tests | new: the disk classes and their reach check |
-| kalfa/config/src/SettingGroup.disk.integration.test.ts | tests | tests | new: R2 |
-| kalfa/config/src/MemoryFiles.test-support.ts | tests | tests | writes with the `"w"` and `"wx"` flags, `rename`, `remove` with `force`, `makeDirectory` with folders, `realPath` over links, and planted faults per call and path |
-| kalfa/config/src/SettingGroup.types.test.ts | tests | tests | T5 to nine reasons; T9 new |
-| boundary-rules.json | tests | tests | L1: no change |
+| File                                                   | Owner | Product lines expected | Change                                                                                                                                                             |
+| ------------------------------------------------------ | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| kalfa/config/src/internal/disk.ts                      | build | 120                    | new: place, folder, lock, read, change, write, rename, span                                                                                                        |
+| kalfa/config/src/SettingGroup.ts                       | build | 40                     | `set` and `remove` on disk, with their doc blocks                                                                                                                  |
+| kalfa/config/src/internal/place.ts                     | build | 5                      | the place answers none when there is no home, as the disk calls need                                                                                               |
+| kalfa/config/src/internal/error.ts                     | build | 2                      | the reasons gain `write`                                                                                                                                           |
+| kalfa/config/README.md                                 | build | docs                   | the disk calls, the lock file, the link and the folder                                                                                                             |
+| kalfa/config/src/SettingGroup.disk.test.ts             | tests | tests                  | new: D1 to D10                                                                                                                                                     |
+| kalfa/config/src/SettingGroup.disk.test-support.ts     | tests | tests                  | new: the disk classes and their reach check                                                                                                                        |
+| kalfa/config/src/SettingGroup.disk.integration.test.ts | tests | tests                  | new: R2                                                                                                                                                            |
+| kalfa/config/src/MemoryFiles.test-support.ts           | tests | tests                  | writes with the `"w"` and `"wx"` flags, `rename`, `remove` with `force`, `makeDirectory` with folders, `realPath` over links, and planted faults per call and path |
+| kalfa/config/src/SettingGroup.types.test.ts            | tests | tests                  | T5 to nine reasons; T9 new                                                                                                                                         |
+| boundary-rules.json                                    | tests | tests                  | L1: no change                                                                                                                                                      |
 
 ## Files ticket 1840 touches too
 

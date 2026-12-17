@@ -6,6 +6,7 @@
 // running. Today's tooling (0113), following fabrika/'s rules (0033).
 import { Effect, Layer, type PlatformError } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { type Command, CommandError, Commands, Ended } from "./Commands.ts";
 
 // The spawner fails `exitCode` with the signal's name in its cause's message when the command was
@@ -22,35 +23,40 @@ const endedBy = (command: Command) => (e: PlatformError.PlatformError) => {
     : Effect.succeed(Ended.cases.signaled.make({ signal }));
 };
 
-export const layer: Layer.Layer<Commands, never, ChildProcessSpawner.ChildProcessSpawner> = Layer.effect(
-  Commands,
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+export const layer: Layer.Layer<Commands, never, ChildProcessSpawner.ChildProcessSpawner> =
+  Layer.effect(
+    Commands,
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-    const run = Effect.fn("CommandsProcess.run")(
-      function* (command: Command) {
-        const handle = yield* ChildProcess.make(command.cmd, [...command.args], {
-          stdin: "ignore",
-          stdout: "inherit",
-          stderr: "inherit",
-          detached: false,
-          ...(command.env === undefined ? {} : { env: command.env, extendEnv: true }),
-        }).pipe(
-          Effect.mapError(
-            (e) =>
-              new CommandError({ command: commandLine(command), reason: `does not start: ${e.message}`, cause: e }),
-          ),
-        );
-        const ended = yield* handle.exitCode.pipe(
-          Effect.map((code) => Ended.cases.exited.make({ code: Number(code) })),
-          Effect.catch(endedBy(command)),
-        );
-        return ended;
-      },
-      Effect.scoped,
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    );
+      const run = Effect.fn("CommandsProcess.run")(
+        function* (command: Command) {
+          const handle = yield* ChildProcess.make(command.cmd, [...command.args], {
+            stdin: "ignore",
+            stdout: "inherit",
+            stderr: "inherit",
+            detached: false,
+            ...(command.env === undefined ? {} : { env: command.env, extendEnv: true }),
+          }).pipe(
+            Effect.mapError(
+              (e) =>
+                new CommandError({
+                  command: commandLine(command),
+                  reason: `does not start: ${e.message}`,
+                  cause: e,
+                }),
+            ),
+          );
+          const ended = yield* handle.exitCode.pipe(
+            Effect.map((code) => Ended.cases.exited.make({ code: Number(code) })),
+            Effect.catch(endedBy(command)),
+          );
+          return ended;
+        },
+        Effect.scoped,
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
 
-    return Commands.of({ run });
-  }),
-);
+      return Commands.of({ run });
+    }),
+  );

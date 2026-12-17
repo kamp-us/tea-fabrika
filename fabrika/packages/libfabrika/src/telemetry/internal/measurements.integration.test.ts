@@ -23,6 +23,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -35,8 +36,8 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
+
 import { processId } from "../../Id.test-support.ts";
 import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import type { Sql } from "../../Sql.ts";
@@ -45,9 +46,12 @@ import { RecordManager } from "../Records.ts";
 import { SinkError, SpanSink } from "../Sink.ts";
 
 /** The failure a span made by `span` below ends with, when it is not `ok`. */
-class SpanFault extends Schema.TaggedError<SpanFault, { readonly brand: unique symbol }>()("SpanFault", {
-  message: Schema.String,
-}) {}
+class SpanFault extends Schema.TaggedError<SpanFault, { readonly brand: unique symbol }>()(
+  "SpanFault",
+  {
+    message: Schema.String,
+  },
+) {}
 
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 
@@ -103,13 +107,18 @@ const bucket = (lie = false) => {
     head: (key) => {
       const body = stored.get(key);
 
-      return Promise.resolve(body === undefined ? null : { sha256: lie ? Str.repeat(64)("0") : hex(body) });
+      return Promise.resolve(
+        body === undefined ? null : { sha256: lie ? Str.repeat(64)("0") : hex(body) },
+      );
     },
   };
 
   const lines = (key: string): Array<Record<string, unknown>> =>
     Arr.map(
-      Arr.filter(Str.split(new TextDecoder().decode(stored.get(key)), "\n"), (line) => Str.trim(line) !== ""),
+      Arr.filter(
+        Str.split(new TextDecoder().decode(stored.get(key)), "\n"),
+        (line) => Str.trim(line) !== "",
+      ),
       (line) => JSON.parse(line) as Record<string, unknown>,
     );
 
@@ -117,14 +126,24 @@ const bucket = (lie = false) => {
 };
 
 const world = (sql: Sql, archive: Layer.Layer<Archive> = Archive.memory) =>
-  Layer.mergeAll(SpanSink.layer(sql, { object: OBJECT }), RecordManager.memory(1024 * 1024 * 1024), archive);
+  Layer.mergeAll(
+    SpanSink.layer(sql, { object: OBJECT }),
+    RecordManager.memory(1024 * 1024 * 1024),
+    archive,
+  );
 
 const flush = SpanSink.use((sink) => sink.flush);
 
 const summaries = SpanSink.use((sink) => sink.summaries(0, Number.MAX_SAFE_INTEGER));
 
 /** One span named `piece` that starts at `at`, lasts `ms` on the TestClock, and fails unless `ok`. */
-const span = (piece: string, at: number, ms = 1, ok = true, attributes: Record<string, unknown> = {}) =>
+const span = (
+  piece: string,
+  at: number,
+  ms = 1,
+  ok = true,
+  attributes: Record<string, unknown> = {},
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(at);
     yield* Effect.exit(
@@ -199,7 +218,11 @@ const ARCHIVED_OK = { piece: ARCHIVE, ok: 1, error: null };
 /** The `sink.archive` measurements rows, oldest first. */
 const archiveRows = (db: DatabaseSync) =>
   Arr.map(
-    db.prepare(`SELECT piece, ok, error FROM measurements WHERE piece = '${ARCHIVE}' ORDER BY rowid`).all(),
+    db
+      .prepare(
+        `SELECT piece, ok, error FROM measurements WHERE piece = '${ARCHIVE}' ORDER BY rowid`,
+      )
+      .all(),
     (row) => ({ ...row }),
   );
 
@@ -236,7 +259,9 @@ describe("p101, measurements in two levels", () => {
                   ...(s.lag === undefined ? {} : { "fab.ledger.lag": s.lag }),
                   ...(s.doorLag === undefined ? {} : { "fab.gateway.lag": s.doorLag }),
                   // Keys that are not `.lag`, or `.lag` with no number: never the lag.
-                  ...(s.decoy ? { "fab.ledger.flag": 9_999, "fab.lagging": 8_888, "fab.text.lag": "7777" } : {}),
+                  ...(s.decoy
+                    ? { "fab.ledger.flag": 9_999, "fab.lagging": 8_888, "fab.text.lag": "7777" }
+                    : {}),
                 };
 
                 yield* span(s.piece, start, s.ms, s.ok, attributes);
@@ -295,7 +320,9 @@ describe("p101, measurements in two levels", () => {
           ).toBe(false);
           yield* span("runner.step", at(9, 40), 1);
           yield* span("runner.step", at(10, 1), 1);
-          const nine = Option.getOrUndefined(Arr.findFirst(yield* summaries, (s) => s.hour === at(9, 0)));
+          const nine = Option.getOrUndefined(
+            Arr.findFirst(yield* summaries, (s) => s.hour === at(9, 0)),
+          );
           expect(nine?.count, "hour 9 rolled up once it closed, with both its spans").toBe(2);
         }).pipe(Effect.provide(world(sql)));
       }),
@@ -327,7 +354,10 @@ describe("p101, measurements in two levels", () => {
         const perHour = new Map<number, number>();
 
         for (const row of rows) {
-          perHour.set(hourStart(Number(row["at"])), (perHour.get(hourStart(Number(row["at"]))) ?? 0) + 1);
+          perHour.set(
+            hourStart(Number(row["at"])),
+            (perHour.get(hourStart(Number(row["at"]))) ?? 0) + 1,
+          );
         }
 
         expect(
@@ -352,23 +382,28 @@ describe("p101, measurements in two levels", () => {
 });
 
 describe("p101, a size row per hour across processes", () => {
-  it.effect("a new process in the same hour writes no second size row; the next hour gets its own", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      // The first span ends exactly on the hour's first ms, the edge of the hour's range.
-      const first = span("runner.step", D + H - 1, 1).pipe(Effect.provide(world(sql)));
+  it.effect(
+    "a new process in the same hour writes no second size row; the next hour gets its own",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        // The first span ends exactly on the hour's first ms, the edge of the hour's range.
+        const first = span("runner.step", D + H - 1, 1).pipe(Effect.provide(world(sql)));
 
-      const later = Effect.gen(function* () {
-        yield* span("runner.step", D + H + 50 * 60_000, 1);
-        yield* span("runner.step", D + 2 * H + 30 * 60_000, 1);
-      }).pipe(Effect.provide(world(sql)));
+        const later = Effect.gen(function* () {
+          yield* span("runner.step", D + H + 50 * 60_000, 1);
+          yield* span("runner.step", D + 2 * H + 30 * 60_000, 1);
+        }).pipe(Effect.provide(world(sql)));
 
-      yield* first;
-      expect(count(db, "sizes")).toBe(1);
-      yield* later;
-      const rows = db.prepare(`SELECT at FROM sizes ORDER BY at`).all();
-      expect(Arr.map(rows, (row) => Number(row["at"]))).toEqual([D + H, D + 2 * H + 30 * 60_000 + 1]);
-    }),
+        yield* first;
+        expect(count(db, "sizes")).toBe(1);
+        yield* later;
+        const rows = db.prepare(`SELECT at FROM sizes ORDER BY at`).all();
+        expect(Arr.map(rows, (row) => Number(row["at"]))).toEqual([
+          D + H,
+          D + 2 * H + 30 * 60_000 + 1,
+        ]);
+      }),
   );
 });
 
@@ -406,7 +441,15 @@ describe("p101, no raw row is ever lost", () => {
           expect(lines).toHaveLength(8);
 
           for (const line of lines) {
-            expect(Rec.keys(line).sort()).toEqual(["at", "error", "lag", "ms", "ok", "piece", "spanId"]);
+            expect(Rec.keys(line).sort()).toEqual([
+              "at",
+              "error",
+              "lag",
+              "ms",
+              "ok",
+              "piece",
+              "spanId",
+            ]);
           }
 
           expect(Arr.map(lines, (line) => [line["piece"], line["ms"], line["ok"]]).sort()).toEqual(
@@ -423,10 +466,18 @@ describe("p101, no raw row is ever lost", () => {
           );
           const archived = db.prepare(`SELECT day, key, sha256, rows FROM archived`).all();
           expect(archived).toEqual([
-            { day: "2026-10-23", key, sha256: hex(r2.stored.get(key) ?? new Uint8Array()), rows: 8 },
+            {
+              day: "2026-10-23",
+              key,
+              sha256: hex(r2.stored.get(key) ?? new Uint8Array()),
+              rows: 8,
+            },
           ]);
           expect(count(db, "measurements", inDay(D))).toBe(0);
-          expect(count(db, "measurements", `piece != '${ARCHIVE}'`), "the younger days stay local").toBe(2);
+          expect(
+            count(db, "measurements", `piece != '${ARCHIVE}'`),
+            "the younger days stay local",
+          ).toBe(2);
           expect(archiveRows(db), "a good archive writes its own row").toEqual([ARCHIVED_OK]);
           expect(count(db, "summary")).toBeGreaterThanOrEqual(summariesBefore);
           expect(count(db, "summary", `hour IN (${D + 10 * H}, ${D + 23 * H})`)).toBe(2);
@@ -461,27 +512,29 @@ describe("p101, no raw row is ever lost", () => {
     }),
   );
 
-  it.effect("a day whose hours were never aggregated never leaves, however old; the summary comes first", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      const r2 = bucket();
-      yield* Effect.gen(function* () {
-        for (let n = 0; n < 3; n++) {
-          yield* span("runner.step", D + 10 * H + n, 1);
-        }
+  it.effect(
+    "a day whose hours were never aggregated never leaves, however old; the summary comes first",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        const r2 = bucket();
+        yield* Effect.gen(function* () {
+          for (let n = 0; n < 3; n++) {
+            yield* span("runner.step", D + 10 * H + n, 1);
+          }
 
-        // Asleep for 400 hours, then a flush with no span: nothing rolled hour 10 up.
-        yield* TestClock.setTime(D + 400 * H);
-        yield* flush;
-        expect(r2.puts).toEqual([]);
-        expect(count(db, "measurements", inDay(D))).toBe(3);
-        yield* span("runner.step", D + 400 * H + 1, 1);
-        yield* flush;
-        expect(count(db, "summary", `hour = ${D + 10 * H}`)).toBe(1);
-        expect([...r2.stored.keys()]).toEqual([fileKey("2026-10-23")]);
-        expect(count(db, "measurements", inDay(D))).toBe(0);
-      }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
-    }),
+          // Asleep for 400 hours, then a flush with no span: nothing rolled hour 10 up.
+          yield* TestClock.setTime(D + 400 * H);
+          yield* flush;
+          expect(r2.puts).toEqual([]);
+          expect(count(db, "measurements", inDay(D))).toBe(3);
+          yield* span("runner.step", D + 400 * H + 1, 1);
+          yield* flush;
+          expect(count(db, "summary", `hour = ${D + 10 * H}`)).toBe(1);
+          expect([...r2.stored.keys()]).toEqual([fileKey("2026-10-23")]);
+          expect(count(db, "measurements", inDay(D))).toBe(0);
+        }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
+      }),
   );
 
   it.effect.prop(
@@ -506,7 +559,10 @@ describe("p101, no raw row is ever lost", () => {
               yield* Effect.exit(flush.pipe(Effect.provideService(Archive, failing)));
               yield* Effect.exit(flush.pipe(Effect.provideService(Archive, wrong)));
               yield* Effect.exit(flush.pipe(Effect.provide(Archive.bucket(liar.calls))));
-              expect(count(db, "measurements", inDay(D)), "nothing deleted without a matching hash").toBe(8);
+              expect(
+                count(db, "measurements", inDay(D)),
+                "nothing deleted without a matching hash",
+              ).toBe(8);
               expect(count(db, "archived")).toBe(0);
               // Tried again at the next flush, on a bucket that works.
               yield* flush;
@@ -554,9 +610,10 @@ describe("p101, no raw row is ever lost", () => {
                   spanRows,
                 );
 
-                expect(Arr.map([...local, ...archived], key).sort(), "none missing, none twice").toEqual(
-                  Arr.map(written, key).sort(),
-                );
+                expect(
+                  Arr.map([...local, ...archived], key).sort(),
+                  "none missing, none twice",
+                ).toEqual(Arr.map(written, key).sort());
 
                 const pairs = new Set(
                   Arr.map(
@@ -571,7 +628,9 @@ describe("p101, no raw row is ever lost", () => {
 
                 for (const k of r2.stored.keys()) {
                   const day = Date.parse(`${Str.slice(-16, -6)(k)}T00:00:00Z`);
-                  expect(now - day, `${k} left before it was 336 hours old`).toBeGreaterThanOrEqual(KEEP);
+                  expect(now - day, `${k} left before it was 336 hours old`).toBeGreaterThanOrEqual(
+                    KEEP,
+                  );
                 }
 
                 expect(new Set(r2.puts).size, "a day is archived once").toBe(r2.puts.length);
@@ -618,9 +677,17 @@ describe("p101, no raw row is ever lost", () => {
               yield* end("closing", last, 1, true);
               yield* flush;
               check(t);
-              const local = db.prepare(`SELECT at FROM measurements WHERE piece != '${ARCHIVE}'`).all();
-              expect(Arr.every(local, (row) => utcDay(Number(row["at"])) === utcDay(last))).toBe(true);
-            }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls)).pipe(Layer.provideMerge(TestClock.layer()))));
+              const local = db
+                .prepare(`SELECT at FROM measurements WHERE piece != '${ARCHIVE}'`)
+                .all();
+              expect(Arr.every(local, (row) => utcDay(Number(row["at"])) === utcDay(last))).toBe(
+                true,
+              );
+            }).pipe(
+              Effect.provide(
+                world(sql, Archive.bucket(r2.calls)).pipe(Layer.provideMerge(TestClock.layer())),
+              ),
+            );
           }).pipe(Effect.scoped),
         );
       }),
@@ -677,7 +744,10 @@ describe("p101, an archive that fails is never silent", () => {
                 const exit = yield* Effect.exit(flush.pipe(Effect.provide(archive)));
                 expect(exit._tag, "a day that cannot leave never fails the step").toBe("Success");
                 seen.push(failed(error));
-                expect(archiveRows(db), `one measurements row per failed day, error ${error}`).toEqual(seen);
+                expect(
+                  archiveRows(db),
+                  `one measurements row per failed day, error ${error}`,
+                ).toEqual(seen);
                 expect(count(db, "measurements", inDay(D)), "the day's rows stay").toBe(8);
                 expect(count(db, "archived")).toBe(0);
               }
@@ -686,14 +756,19 @@ describe("p101, an archive that fails is never silent", () => {
               expect(count(db, "archived")).toBe(1);
               expect(count(db, "measurements", inDay(D))).toBe(0);
               expect(r2.lines(fileKey("2026-10-23"))).toHaveLength(8);
-              expect(archiveRows(db), "the good archive writes its own row").toEqual([...seen, ARCHIVED_OK]);
+              expect(archiveRows(db), "the good archive writes its own row").toEqual([
+                ...seen,
+                ARCHIVED_OK,
+              ]);
 
               const joins = Arr.map(
                 db.prepare(`SELECT "spanId" FROM measurements WHERE piece = '${ARCHIVE}'`).all(),
                 (row) => row["spanId"],
               );
 
-              expect(joins, "a flush outside any span joins none").toEqual(Arr.map(seen, () => null).concat(null));
+              expect(joins, "a flush outside any span joins none").toEqual(
+                Arr.map(seen, () => null).concat(null),
+              );
             }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
           }),
         { concurrency: 1, discard: true },
@@ -722,7 +797,9 @@ describe("p101, a measurements row joins its span", () => {
           ]),
         );
 
-        const measurements = db.prepare(`SELECT piece, "spanId" FROM measurements ORDER BY piece`).all();
+        const measurements = db
+          .prepare(`SELECT piece, "spanId" FROM measurements ORDER BY piece`)
+          .all();
         expect(Arr.map(measurements, (h) => [h["piece"], h["spanId"]])).toEqual([
           ["gateway.envelope", byName.get("gateway.envelope")],
           ["ledger.call", byName.get("ledger.call")],
@@ -735,69 +812,77 @@ describe("p101, a measurements row joins its span", () => {
 });
 
 describe("p101, archiving deletes only what it archived", () => {
-  it.effect("a row of the day written while its file is being put stays until it is in a file", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      const r2 = bucket();
-      const late = D + 10 * H + 30 * 60_000;
-      yield* Effect.gen(function* () {
-        yield* oldDay;
-        const real = yield* Archive;
+  it.effect(
+    "a row of the day written while its file is being put stays until it is in a file",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        const r2 = bucket();
+        const late = D + 10 * H + 30 * 60_000;
+        yield* Effect.gen(function* () {
+          yield* oldDay;
+          const real = yield* Archive;
 
-        // A span of the same day ends while the put is on the wire, as a skewed clock would end it.
-        const slow = {
-          put: (key: string, body: Uint8Array) =>
-            Effect.gen(function* () {
-              const now = yield* Effect.clockWith((clock) => Effect.succeed(clock.currentTimeMillisUnsafe()));
-              yield* TestClock.setTime(late);
-              yield* Effect.void.pipe(Effect.withSpan("late.write"));
-              yield* TestClock.setTime(now);
+          // A span of the same day ends while the put is on the wire, as a skewed clock would end it.
+          const slow = {
+            put: (key: string, body: Uint8Array) =>
+              Effect.gen(function* () {
+                const now = yield* Effect.clockWith((clock) =>
+                  Effect.succeed(clock.currentTimeMillisUnsafe()),
+                );
+                yield* TestClock.setTime(late);
+                yield* Effect.void.pipe(Effect.withSpan("late.write"));
+                yield* TestClock.setTime(now);
 
-              return yield* real.put(key, body);
-            }),
-        };
+                return yield* real.put(key, body);
+              }),
+          };
 
-        expect(count(db, "measurements", inDay(D))).toBe(8);
-        yield* flush.pipe(Effect.provideService(Archive, slow));
-        const archived = db.prepare(`SELECT rows FROM archived`).all();
-        expect(archived).toEqual([{ rows: 8 }]);
-        const lines = r2.lines(fileKey("2026-10-23"));
-        expect(lines, "the file holds the rows that were read").toHaveLength(8);
-        const local = db.prepare(`SELECT piece, at FROM measurements WHERE ${inDay(D)}`).all();
+          expect(count(db, "measurements", inDay(D))).toBe(8);
+          yield* flush.pipe(Effect.provideService(Archive, slow));
+          const archived = db.prepare(`SELECT rows FROM archived`).all();
+          expect(archived).toEqual([{ rows: 8 }]);
+          const lines = r2.lines(fileKey("2026-10-23"));
+          expect(lines, "the file holds the rows that were read").toHaveLength(8);
+          const local = db.prepare(`SELECT piece, at FROM measurements WHERE ${inDay(D)}`).all();
 
-        const kept = [
-          ...Arr.map(local, (row) => [row["piece"], row["at"]]),
-          ...Arr.map(lines, (line) => [line["piece"], line["at"]]),
-        ];
+          const kept = [
+            ...Arr.map(local, (row) => [row["piece"], row["at"]]),
+            ...Arr.map(lines, (line) => [line["piece"], line["at"]]),
+          ];
 
-        expect(
-          Arr.filter(kept, ([piece]) => piece === "late.write"),
-          "the late row is local or in a file, never gone",
-        ).toEqual([["late.write", late]]);
-        expect(count(db, "measurements", inDay(D)), "only the late row is left of the day").toBe(1);
-      }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
-    }),
+          expect(
+            Arr.filter(kept, ([piece]) => piece === "late.write"),
+            "the late row is local or in a file, never gone",
+          ).toEqual([["late.write", late]]);
+          expect(count(db, "measurements", inDay(D)), "only the late row is left of the day").toBe(
+            1,
+          );
+        }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
+      }),
   );
 });
 
 describe("p101, the hour's size row is never skipped", () => {
-  it.effect("summaries before the hour's first span: that span still writes the hour's size row", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      yield* Effect.gen(function* () {
-        yield* span("runner.step", D + H, 1);
-        expect(count(db, "sizes", `at >= ${D + H} AND at < ${D + 2 * H}`)).toBe(1);
-        // Asleep, then woken by a read, not a span, in hour 5.
-        yield* TestClock.setTime(D + 5 * H + 60_000);
-        yield* summaries;
-        expect(count(db, "sizes", `at >= ${D + 5 * H}`), "summaries writes no size row").toBe(0);
-        yield* span("runner.step", D + 5 * H + 10 * 60_000, 1);
-        expect(
-          count(db, "sizes", `at >= ${D + 5 * H} AND at < ${D + 6 * H}`),
-          "the hour's first span writes its size row, though summaries ran first",
-        ).toBe(1);
-      }).pipe(Effect.provide(world(sql)));
-    }),
+  it.effect(
+    "summaries before the hour's first span: that span still writes the hour's size row",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        yield* Effect.gen(function* () {
+          yield* span("runner.step", D + H, 1);
+          expect(count(db, "sizes", `at >= ${D + H} AND at < ${D + 2 * H}`)).toBe(1);
+          // Asleep, then woken by a read, not a span, in hour 5.
+          yield* TestClock.setTime(D + 5 * H + 60_000);
+          yield* summaries;
+          expect(count(db, "sizes", `at >= ${D + 5 * H}`), "summaries writes no size row").toBe(0);
+          yield* span("runner.step", D + 5 * H + 10 * 60_000, 1);
+          expect(
+            count(db, "sizes", `at >= ${D + 5 * H} AND at < ${D + 6 * H}`),
+            "the hour's first span writes its size row, though summaries ran first",
+          ).toBe(1);
+        }).pipe(Effect.provide(world(sql)));
+      }),
   );
 });
 
@@ -819,12 +904,15 @@ describe("p101, a sink.archive row's time, duration and span", () => {
                 put: (key: string, body: Uint8Array) =>
                   TestClock.adjust(ms).pipe(
                     Effect.andThen(
-                      fail ? Effect.fail(new SinkError({ reason: "unreachable", held: 0 })) : real.put(key, body),
+                      fail
+                        ? Effect.fail(new SinkError({ reason: "unreachable", held: 0 }))
+                        : real.put(key, body),
                     ),
                   ),
               });
 
-              const now = () => Effect.clockWith((clock) => Effect.succeed(clock.currentTimeMillisUnsafe()));
+              const now = () =>
+                Effect.clockWith((clock) => Effect.succeed(clock.currentTimeMillisUnsafe()));
 
               const rows = () =>
                 Arr.map(
@@ -839,7 +927,9 @@ describe("p101, a sink.archive row's time, duration and span", () => {
               // A failed put that takes 40 ms, in a flush outside any span.
               const first = yield* now();
               yield* flush.pipe(Effect.provideService(Archive, slow(value, true)));
-              expect(rows()).toEqual([{ ok: 0, error: "unreachable", at: first + value, ms: value, spanId: null }]);
+              expect(rows()).toEqual([
+                { ok: 0, error: "unreachable", at: first + value, ms: value, spanId: null },
+              ]);
 
               // A good put that takes 250 ms, in a flush the runner's step span wraps.
               const second = yield* now();
@@ -868,60 +958,70 @@ describe("p101, a sink.archive row's time, duration and span", () => {
 });
 
 describe("p101, late rows of an archived day leave as a further part", () => {
-  it.effect("a row that lands after its day was archived goes in part 2, with its own key, hash and archived row", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      const r2 = bucket();
-      const late = D + 10 * H + 30 * 60_000;
-      yield* Effect.gen(function* () {
-        yield* oldDay;
-        const real = yield* Archive;
+  it.effect(
+    "a row that lands after its day was archived goes in part 2, with its own key, hash and archived row",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        const r2 = bucket();
+        const late = D + 10 * H + 30 * 60_000;
+        yield* Effect.gen(function* () {
+          yield* oldDay;
+          const real = yield* Archive;
 
-        const slow = {
-          put: (key: string, body: Uint8Array) =>
-            Effect.gen(function* () {
-              const now = yield* Effect.clockWith((clock) => Effect.succeed(clock.currentTimeMillisUnsafe()));
-              yield* TestClock.setTime(late);
-              yield* Effect.void.pipe(Effect.withSpan("late.write"));
-              yield* TestClock.setTime(now);
+          const slow = {
+            put: (key: string, body: Uint8Array) =>
+              Effect.gen(function* () {
+                const now = yield* Effect.clockWith((clock) =>
+                  Effect.succeed(clock.currentTimeMillisUnsafe()),
+                );
+                yield* TestClock.setTime(late);
+                yield* Effect.void.pipe(Effect.withSpan("late.write"));
+                yield* TestClock.setTime(now);
 
-              return yield* real.put(key, body);
-            }),
-        };
+                return yield* real.put(key, body);
+              }),
+          };
 
-        yield* flush.pipe(Effect.provideService(Archive, slow));
-        expect(count(db, "measurements", inDay(D)), "the late row waits for the next flush").toBe(1);
-        yield* flush;
-        const first = fileKey("2026-10-23");
-        const second = `measurements/${OBJECT}/2026-10-23.2.jsonl`;
-        expect([...r2.stored.keys()].sort()).toEqual([first, second].sort());
-        expect(r2.lines(first)).toHaveLength(8);
-        expect(Arr.map(r2.lines(second), (line) => [line["piece"], line["at"]])).toEqual([["late.write", late]]);
-        const archived = db.prepare(`SELECT day, key, sha256, rows FROM archived ORDER BY key`).all();
-        expect(Arr.map(archived, (row) => ({ ...row }))).toEqual(
-          [
-            {
-              day: "2026-10-23",
-              key: first,
-              sha256: hex(r2.stored.get(first) ?? new Uint8Array()),
-              rows: 8,
-            },
-            {
-              day: "2026-10-23",
-              key: second,
-              sha256: hex(r2.stored.get(second) ?? new Uint8Array()),
-              rows: 1,
-            },
-          ].sort((x, y) => Str.localeCompare(y.key)(x.key)),
-        );
-        expect(count(db, "measurements", inDay(D)), "nothing of the day stays local").toBe(0);
-        yield* flush;
-        expect(
-          Arr.filter(r2.puts, (k) => k === second),
-          "part 2 is put once",
-        ).toHaveLength(1);
-      }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
-    }),
+          yield* flush.pipe(Effect.provideService(Archive, slow));
+          expect(count(db, "measurements", inDay(D)), "the late row waits for the next flush").toBe(
+            1,
+          );
+          yield* flush;
+          const first = fileKey("2026-10-23");
+          const second = `measurements/${OBJECT}/2026-10-23.2.jsonl`;
+          expect([...r2.stored.keys()].sort()).toEqual([first, second].sort());
+          expect(r2.lines(first)).toHaveLength(8);
+          expect(Arr.map(r2.lines(second), (line) => [line["piece"], line["at"]])).toEqual([
+            ["late.write", late],
+          ]);
+          const archived = db
+            .prepare(`SELECT day, key, sha256, rows FROM archived ORDER BY key`)
+            .all();
+          expect(Arr.map(archived, (row) => ({ ...row }))).toEqual(
+            [
+              {
+                day: "2026-10-23",
+                key: first,
+                sha256: hex(r2.stored.get(first) ?? new Uint8Array()),
+                rows: 8,
+              },
+              {
+                day: "2026-10-23",
+                key: second,
+                sha256: hex(r2.stored.get(second) ?? new Uint8Array()),
+                rows: 1,
+              },
+            ].sort((x, y) => Str.localeCompare(y.key)(x.key)),
+          );
+          expect(count(db, "measurements", inDay(D)), "nothing of the day stays local").toBe(0);
+          yield* flush;
+          expect(
+            Arr.filter(r2.puts, (k) => k === second),
+            "part 2 is put once",
+          ).toHaveLength(1);
+        }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
+      }),
   );
 });
 
@@ -954,28 +1054,32 @@ describe("p101, a big day archives", () => {
 });
 
 describe("p101, archiving checks the count before it deletes", () => {
-  it.effect("a row of the day deleted between the read and the delete: the archive deletes nothing", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* fresh;
-      const r2 = bucket();
-      yield* Effect.gen(function* () {
-        yield* oldDay;
-        const real = yield* Archive;
+  it.effect(
+    "a row of the day deleted between the read and the delete: the archive deletes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* fresh;
+        const r2 = bucket();
+        yield* Effect.gen(function* () {
+          yield* oldDay;
+          const real = yield* Archive;
 
-        // Something else takes one of the read rows while the put is on the wire.
-        const racing = {
-          put: (key: string, body: Uint8Array) =>
-            Effect.sync(() =>
-              db.exec(`DELETE FROM measurements WHERE rowid = (SELECT min(rowid) FROM measurements WHERE ${inDay(D)})`),
-            ).pipe(Effect.andThen(real.put(key, body))),
-        };
+          // Something else takes one of the read rows while the put is on the wire.
+          const racing = {
+            put: (key: string, body: Uint8Array) =>
+              Effect.sync(() =>
+                db.exec(
+                  `DELETE FROM measurements WHERE rowid = (SELECT min(rowid) FROM measurements WHERE ${inDay(D)})`,
+                ),
+              ).pipe(Effect.andThen(real.put(key, body))),
+          };
 
-        expect(count(db, "measurements", inDay(D))).toBe(8);
-        yield* flush.pipe(Effect.provideService(Archive, racing));
-        expect(count(db, "archived"), "no archived row when the count changed").toBe(0);
-        expect(count(db, "measurements", inDay(D)), "the other seven rows stay").toBe(7);
-        expect(archiveRows(db)).toEqual([{ piece: ARCHIVE, ok: 0, error: "mismatch" }]);
-      }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
-    }),
+          expect(count(db, "measurements", inDay(D))).toBe(8);
+          yield* flush.pipe(Effect.provideService(Archive, racing));
+          expect(count(db, "archived"), "no archived row when the count changed").toBe(0);
+          expect(count(db, "measurements", inDay(D)), "the other seven rows stay").toBe(7);
+          expect(archiveRows(db)).toEqual([{ piece: ARCHIVE, ok: 0, error: "mismatch" }]);
+        }).pipe(Effect.provide(world(sql, Archive.bucket(r2.calls))));
+      }),
   );
 });

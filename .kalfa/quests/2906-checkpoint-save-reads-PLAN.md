@@ -108,7 +108,10 @@ const Size = Schema.Struct({ size: Schema.Int });
 const Split = Schema.Struct({ size: Schema.Int, parts: Schema.Int });
 
 const measure = (sql: Sql, process: string): typeof Stored.Type => {
-  const [head] = sql.exec("SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?", process);
+  const [head] = sql.exec(
+    "SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?",
+    process,
+  );
 
   if (head === undefined) {
     return Stored.cases.none.make({});
@@ -130,23 +133,35 @@ const measure = (sql: Sql, process: string): typeof Stored.Type => {
 };
 
 // Equal text has equal size and, at this store's fixed width, the same parts; only then is content compared.
-const same = (sql: Sql, process: string, stored: typeof Stored.Type, parts: ReadonlyArray<string>, size: number) =>
+const same = (
+  sql: Sql,
+  process: string,
+  stored: typeof Stored.Type,
+  parts: ReadonlyArray<string>,
+  size: number,
+) =>
   Stored.match(stored, {
     none: () => false,
     whole: (old) =>
       old.size === size &&
       parts.length === 1 &&
-      sql.exec("SELECT 1 AS same FROM process_state WHERE process=? AND checkpoint=?", process, parts[0]).length === 1,
+      sql.exec(
+        "SELECT 1 AS same FROM process_state WHERE process=? AND checkpoint=?",
+        process,
+        parts[0],
+      ).length === 1,
     split: (old) =>
       old.size === size &&
       old.parts === parts.length &&
-      Arr.every(parts, (text, part) =>
-        sql.exec(
-          "SELECT 1 AS same FROM process_checkpoint_parts WHERE process=? AND part=? AND checkpoint=?",
-          process,
-          part,
-          text,
-        ).length === 1,
+      Arr.every(
+        parts,
+        (text, part) =>
+          sql.exec(
+            "SELECT 1 AS same FROM process_checkpoint_parts WHERE process=? AND part=? AND checkpoint=?",
+            process,
+            part,
+            text,
+          ).length === 1,
       ),
   });
 ```
@@ -162,17 +177,37 @@ sql.transaction(() => {
   if (account !== undefined) {
     const stored = measure(sql, options.process);
     const size = bytes(text);
-    const old = Stored.match(stored, { none: () => 0, whole: ({ size }) => size, split: ({ size }) => size });
+    const old = Stored.match(stored, {
+      none: () => 0,
+      whole: ({ size }) => size,
+      split: ({ size }) => size,
+    });
     const key = Stored.isAnyOf(["none"])(stored) ? bytes(options.process) : 0;
-    account.change("checkpoint", same(sql, options.process, stored, parts, size) ? 0 : 1, size - old + key, at, isRecovery);
+    account.change(
+      "checkpoint",
+      same(sql, options.process, stored, parts, size) ? 0 : 1,
+      size - old + key,
+      at,
+      isRecovery,
+    );
   }
 
   // DELETE parts, INSERT head, INSERT parts: unchanged.
 
   for (const { id, rev, pos } of placed) {
     // The lookup feeds only the charge, so it runs only with an account.
-    if (account !== undefined && sql.exec("SELECT id FROM process_letters WHERE process=? AND id=?", options.process, id).length === 0) {
-      account.change("checkpoint", 1, bytes(JSON.stringify({ process: options.process, id, rev, pos })), at, isRecovery);
+    if (
+      account !== undefined &&
+      sql.exec("SELECT id FROM process_letters WHERE process=? AND id=?", options.process, id)
+        .length === 0
+    ) {
+      account.change(
+        "checkpoint",
+        1,
+        bytes(JSON.stringify({ process: options.process, id, rev, pos })),
+        at,
+        isRecovery,
+      );
     }
 
     // INSERT OR IGNORE INTO process_letters: unchanged.
@@ -219,13 +254,13 @@ Sql, `account` stand-in and `storeOver`. Law ids: the highest id in this file on
 at L1 per ticket (as `T2927 L1` sits beside `T2853 L3` in `runtime/internal/supervisor.limit.laws.test.ts`), so
 these are `T2906 L1` to `L3`. No `T2906` id exists in the repo.
 
-| Id | Law | Kind | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- |
-| T2906 L1 | Without an account, a save sends no `SELECT` (it sends only `DELETE`/`INSERT`) | test | generated, classes (a) to (i), every step with `account: false` and mixed in among charged steps | P1. Red on main today. |
-| T2906 L2 | With an account, no row returned to a save holds checkpoint text: the string bytes in rows returned by statements naming `process_state` or `process_checkpoint_parts` sum to 0 | test | generated, (a) to (h) | P2. Red on main today. |
-| T2906 L3 | With an account, each save's `checkpoint` charge equals the oracle: `writes = old === new ? 0 : 1`, `bytes = utf8(new) - utf8(old) + (no prior save ? utf8(process) : 0)`, where `old` is the last text any save (charged or not) wrote, kept by the test; and `load` answers the last saved value | test | generated, (a) to (i) | P3 to P8. Green on main: it pins today's exact rule. |
-| W1 | Q5, T2852 L8, the P11 laws, Runner.integration's drain faults, L6 and the StartChild laws stay green with no edit | test, existing | their own | none new; a red one means the change broke a charge or a fault seam |
-| W2 | Reads per save and the two test times drop | evidence, not a gate | the measure below | none: wall time is noise; the numbers go in the pull request body |
+| Id       | Law                                                                                                                                                                                                                                                                                                | Kind                 | Inputs                                                                                           | Plant that turns it red                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| T2906 L1 | Without an account, a save sends no `SELECT` (it sends only `DELETE`/`INSERT`)                                                                                                                                                                                                                     | test                 | generated, classes (a) to (i), every step with `account: false` and mixed in among charged steps | P1. Red on main today.                                              |
+| T2906 L2 | With an account, no row returned to a save holds checkpoint text: the string bytes in rows returned by statements naming `process_state` or `process_checkpoint_parts` sum to 0                                                                                                                    | test                 | generated, (a) to (h)                                                                            | P2. Red on main today.                                              |
+| T2906 L3 | With an account, each save's `checkpoint` charge equals the oracle: `writes = old === new ? 0 : 1`, `bytes = utf8(new) - utf8(old) + (no prior save ? utf8(process) : 0)`, where `old` is the last text any save (charged or not) wrote, kept by the test; and `load` answers the last saved value | test                 | generated, (a) to (i)                                                                            | P3 to P8. Green on main: it pins today's exact rule.                |
+| W1       | Q5, T2852 L8, the P11 laws, Runner.integration's drain faults, L6 and the StartChild laws stay green with no edit                                                                                                                                                                                  | test, existing       | their own                                                                                        | none new; a red one means the change broke a charge or a fault seam |
+| W2       | Reads per save and the two test times drop                                                                                                                                                                                                                                                         | evidence, not a gate | the measure below                                                                                | none: wall time is noise; the numbers go in the pull request body   |
 
 L3's recording account keeps each `change` call (`operation`, `writes`, `bytes`), not only the flag; it compares the
 `checkpoint` calls of the head (the first one in the save) with the oracle, and the `placed` charges stay as T2852 L8
@@ -284,7 +319,8 @@ StartChild) and in `node/QuotaRunner.test-support.ts`'s `sql(name)` (for the cha
 import { appendFileSync } from "node:fs";
 const tally = new Map<string, { calls: number; rows: number; bytes: number }>();
 let inside = false;
-export const writeTally = () => process.env.SQL_TALLY && appendFileSync(process.env.SQL_TALLY, JSON.stringify([...tally]) + "\n");
+export const writeTally = () =>
+  process.env.SQL_TALLY && appendFileSync(process.env.SQL_TALLY, JSON.stringify([...tally]) + "\n");
 const tallied = (sql: Sql): Sql => ({
   exec: (query, ...params) => {
     const rows = sql.exec(query, ...params);
@@ -292,11 +328,21 @@ const tallied = (sql: Sql): Sql => ({
     const t = tally.get(key) ?? { calls: 0, rows: 0, bytes: 0 };
     t.calls++;
     t.rows += rows.length;
-    for (const row of rows) for (const v of Object.values(row)) if (typeof v === "string") t.bytes += Buffer.byteLength(v);
+    for (const row of rows)
+      for (const v of Object.values(row))
+        if (typeof v === "string") t.bytes += Buffer.byteLength(v);
     tally.set(key, t);
     return rows;
   },
-  transaction: (step) => { const was = inside; inside = true; try { return sql.transaction(step); } finally { inside = was; } },
+  transaction: (step) => {
+    const was = inside;
+    inside = true;
+    try {
+      return sql.transaction(step);
+    } finally {
+      inside = was;
+    }
+  },
   size: () => sql.size(),
 });
 ```
@@ -320,10 +366,10 @@ https://github.com/kamp-us/tea-fabrika/actions/runs/46429736307.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/ProcessStore.ts` | `Stored`, `measure`, `same`; `save`'s transaction reads only with an account, and reads sizes, not text | about +50, -25 |
-| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts` | T2906 L1 to L3, a recipe generator, a recording account that keeps whole calls | 0 (about +170 test lines) |
+| File                                                             | Change                                                                                                  | Product lines expected    |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `next/packages/libfabrika/src/runtime/ProcessStore.ts`           | `Stored`, `measure`, `same`; `save`'s transaction reads only with an account, and reads sizes, not text | about +50, -25            |
+| `next/packages/libfabrika/src/runtime/ProcessStore.laws.test.ts` | T2906 L1 to L3, a recipe generator, a recording account that keeps whole calls                          | 0 (about +170 test lines) |
 
 Not touched: `runtime/Runner.ts` (ticket 2952's lane), `processes/QuotasSql.ts`, `cloudflare/runtime.ts`, every
 existing law file. The measure's temporary edits are reverted before each commit.

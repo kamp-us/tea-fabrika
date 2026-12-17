@@ -2,8 +2,8 @@ import { expect, it } from "@effect/vitest";
 import { Stub } from "@kampus/vitest";
 import { Effect } from "effect";
 import * as Digest from "effect/crypto/Digest";
-
 import * as fc from "fast-check";
+
 import * as Start from "../settings/Start.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import type { ConnectionBinding, ProjectBinding } from "./bindings.ts";
@@ -36,9 +36,9 @@ it("an unknown program is refused before the Worker Loader is called", async () 
 /** A text's SHA-256 in hex, through Effect's Digest on the platform's WebCrypto. */
 const sha = (s: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(s))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    ),
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(s)),
+    ).pipe(Effect.provide(Digest.layerWebCrypto)),
   );
 
 const assets = fc.record({
@@ -82,7 +82,9 @@ it("embedded assets keep their headers on GET and HEAD, refuse writes and ignore
       const inherited = Object.setPrototypeOf({}, table);
 
       for (const empty of [{}, inherited]) {
-        const response = await Effect.runPromise(serveAsset(empty, new Request(`https://test.invalid${route}`)));
+        const response = await Effect.runPromise(
+          serveAsset(empty, new Request(`https://test.invalid${route}`)),
+        );
         expect(response.status).toBe(404);
       }
     }),
@@ -118,7 +120,8 @@ it("fetch serves the embedded table on GET and HEAD only after its host and orig
         };
 
         const project = Stub.make<ProjectBinding>(() => refuse, {
-          settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(config) }),
+          settingsStart: async () =>
+            Start.Reply.cases.ok.make({ value: StartsTest.receipt(config) }),
         });
 
         const connection = Stub.make<ConnectionBinding>(() => refuse);
@@ -140,7 +143,9 @@ it("fetch serves the embedded table on GET and HEAD only after its host and orig
         expect(served.status).toBe(200);
         expect(served.headers.get("content-type")).toBe(type);
         expect(await served.text()).toBe(body);
-        const head = await Effect.runPromise(fetch(request(route, host, "HEAD"), env, config, table));
+        const head = await Effect.runPromise(
+          fetch(request(route, host, "HEAD"), env, config, table),
+        );
         expect(head.status).toBe(200);
         expect(head.headers.get("content-type")).toBe(type);
         expect(head.headers.get("etag")).toBe(`"${hash}"`);
@@ -153,11 +158,18 @@ it("fetch serves the embedded table on GET and HEAD only after its host and orig
         expect(wrongHost.status).toBe(421);
 
         const foreign = await Effect.runPromise(
-          fetch(request(route, { ...host, origin: "https://elsewhere.invalid" }), env, config, table),
+          fetch(
+            request(route, { ...host, origin: "https://elsewhere.invalid" }),
+            env,
+            config,
+            table,
+          ),
         );
 
         expect(foreign.status).toBe(403);
-        const unknown = await Effect.runPromise(fetch(request(`/missing-${missing}.js`, host), env, config, table));
+        const unknown = await Effect.runPromise(
+          fetch(request(`/missing-${missing}.js`, host), env, config, table),
+        );
         expect(unknown.status, "an unknown window path is not the brain's text answer").toBe(404);
       },
     ),

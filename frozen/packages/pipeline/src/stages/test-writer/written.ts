@@ -1,5 +1,6 @@
 import { createDraft } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { matcherFor } from "../../codeowners.ts";
 import type { Check } from "../../primitives.ts";
 import { maybe } from "../../schema.ts";
@@ -54,7 +55,8 @@ export const includedBy = (includes: readonly string[]) => {
   return (path: string): boolean => matchers.some((m) => m.test(path));
 };
 
-const outside = (path: string) => path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "");
+const outside = (path: string) =>
+  path.startsWith("/") || path.split("/").some((part) => part === ".." || part === "");
 
 /**
  * The box's wall: each file new, plain, once, and where `includes` lets it be. Both jobs' Checks start

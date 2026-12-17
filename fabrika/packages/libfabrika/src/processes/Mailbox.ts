@@ -7,6 +7,7 @@
  */
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as Str from "effect/String";
+
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { Appended, type Entry, Line, lineFor } from "../ledger/Log.ts";
 import type { Rev } from "../Rev.ts";
@@ -24,9 +25,10 @@ import { brainOnly, inRunnerSpace } from "./Process.ts";
  *
  * @category services
  */
-export class RunnerMail extends Context.Service<RunnerMail, { readonly process: string; readonly name: string }>()(
-  "@kampus/libfabrika/processes/Mailbox.RunnerMail",
-) {}
+export class RunnerMail extends Context.Service<
+  RunnerMail,
+  { readonly process: string; readonly name: string }
+>()("@kampus/libfabrika/processes/Mailbox.RunnerMail") {}
 
 /**
  * Schema for what a writer says about itself, shared by every write in this layer: the ledger's
@@ -144,7 +146,8 @@ const history = Effect.fnUntraced(function* (entry: Entry) {
 });
 
 /** A History as the Letter `receive` answers: the same entry, without what only the runner reads. */
-const letter = ({ build: _build, seen: _seen, arrivedAt: _arrivedAt, ...plain }: History): Letter => plain;
+const letter = ({ build: _build, seen: _seen, arrivedAt: _arrivedAt, ...plain }: History): Letter =>
+  plain;
 
 /**
  * Tags an answer on the current span: placed with its `rev` and `pos`, or refused with its reason.
@@ -152,7 +155,10 @@ const letter = ({ build: _build, seen: _seen, arrivedAt: _arrivedAt, ...plain }:
  *
  * @category tracing
  */
-export const answered = Effect.fnUntraced(function* (word: (name: string) => string, answer: Appended) {
+export const answered = Effect.fnUntraced(function* (
+  word: (name: string) => string,
+  answer: Appended,
+) {
   yield* Effect.annotateCurrentSpan(
     Appended.match(answer, {
       placed: ({ rev, pos }) => ({
@@ -197,7 +203,12 @@ export class Mailbox extends Context.Service<
   Mailbox,
   {
     /** Appends one letter to `<to>/inbox` under `id`. A message that is not JSON is refused `bad_line`. */
-    readonly send: (to: string, id: string, m: unknown, from: From) => Effect.Effect<Appended, LedgerError>;
+    readonly send: (
+      to: string,
+      id: string,
+      m: unknown,
+      from: From,
+    ) => Effect.Effect<Appended, LedgerError>;
     /** The letters in `<name>/inbox` past the log rev `after`, oldest first. */
     readonly receive: (name: string, after: Rev) => Stream.Stream<Letter, LedgerError>;
     /** The same letters as `receive`, each with its entry's build, seen and arrival clock. */

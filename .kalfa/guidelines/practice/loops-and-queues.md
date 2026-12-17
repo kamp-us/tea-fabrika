@@ -35,11 +35,11 @@ main's full run failed                shared; the result comes from outside     
 - **Designed.** Two questions pick a piece of work's home: does it judge this one change, or something shared (main,
   the laptop, the tracker)? And must its answer exist before the next step starts? (decided 2026-11-11)
 
-  | The answers                                               | Home                   | What it is                                   |
-  | --------------------------------------------------------- | ---------------------- | -------------------------------------------- |
-  | Judges this change, and the next step needs it            | a pipeline step        | part of every quest                          |
-  | One piece of work per event, done once, can wait its turn | a queue, on its event  | a worker takes each item in order            |
-  | About shared state, safe to run twice                     | a schedule             | compares "should be" with "is" and files the gap |
+  | The answers                                               | Home                  | What it is                                       |
+  | --------------------------------------------------------- | --------------------- | ------------------------------------------------ |
+  | Judges this change, and the next step needs it            | a pipeline step       | part of every quest                              |
+  | One piece of work per event, done once, can wait its turn | a queue, on its event | a worker takes each item in order                |
+  | About shared state, safe to run twice                     | a schedule            | compares "should be" with "is" and files the gap |
 
 - **Designed.** A schedule is for state that drifts from many causes that no event of ours reports: a disk fills
   from steps, sandboxes and Docker, and main's full run is GitHub's answer, from outside. A shared fact that only our

@@ -8,6 +8,7 @@ import { Queued } from "@kampus/libfabrika/runtime/Send";
 import { StartRefusal, startChild } from "@kampus/libfabrika/runtime/StartChild";
 import { Array as Arr, String as Str, ConfigProvider, Effect, Match, Schema } from "effect";
 import * as fc from "fast-check";
+
 import * as Mail from "./Mail.ts";
 import { queue } from "./Queue.ts";
 import * as Settings from "./Settings.ts";
@@ -83,7 +84,10 @@ const program = (w: World) =>
     settings: Effect.runSync(
       Settings.all.parse(
         ConfigProvider.fromUnknown({
-          queue: { most: w.most, checks: { rows: [], docs: [], code: w.enabled ? [{ name: "check" }] : [] } },
+          queue: {
+            most: w.most,
+            checks: { rows: [], docs: [], code: w.enabled ? [{ name: "check" }] : [] },
+          },
         }),
       ),
     ),
@@ -194,7 +198,11 @@ const settledStart = (cmd: Start, cell: Cell) => {
 
   return which < 3
     ? startChild.ok(cmd, startedValue(cmd, which), cell.at)
-    : startChild.err(cmd, Schema.TaggedStruct(StartRefusal.literals[which - 3]!, {}).make({}), cell.at);
+    : startChild.err(
+        cmd,
+        Schema.TaggedStruct(StartRefusal.literals[which - 3]!, {}).make({}),
+        cell.at,
+      );
 };
 
 const refusal = (m: Oracle, w: World, msg: Msg) => {
@@ -259,7 +267,11 @@ const step = (walk: Walk, input: Msg) => {
 
   const forward = (entry: Entry, answer: typeof Mail.Reply.Type) => {
     if (entry.reply !== null) {
-      expected.push({ ...Tag.cases.send.make({}), to: entry.reply.to, m: { ...answer, ref: entry.reply.ref } });
+      expected.push({
+        ...Tag.cases.send.make({}),
+        to: entry.reply.to,
+        m: { ...answer, ref: entry.reply.ref },
+      });
     }
   };
 
@@ -311,7 +323,11 @@ const step = (walk: Walk, input: Msg) => {
 
       // A refused start's own `reason` when the answer carries one, as the runner's does, else its error's tag.
       const tag =
-        input._tag === "start_child_ok" ? input.value._tag : "reason" in input ? input.reason : input.error._tag;
+        input._tag === "start_child_ok"
+          ? input.value._tag
+          : "reason" in input
+            ? input.reason
+            : input.error._tag;
 
       m.reason = Schema.TaggedStruct("start_refused", {
         change: Schema.Finite,
@@ -345,7 +361,12 @@ const step = (walk: Walk, input: Msg) => {
           commit: Commit,
           tree: Tree,
           checked: Tree,
-        }).make({ change: input.change, commit: input.commit, tree: input.tree, checked: input.checked });
+        }).make({
+          change: input.change,
+          commit: input.commit,
+          tree: input.tree,
+          checked: input.checked,
+        });
         m.current = null;
         m.since = null;
         walk.seen.add("drift");
@@ -375,7 +396,11 @@ const step = (walk: Walk, input: Msg) => {
 
   // tea 0.40.0's CellTable carries the machine's `identity`, typed by the machine's own Msg. This law steps it with Msgs it builds by
   // hand, and the machine keys none by identity, so the step reads only the update table.
-  const [model, commands] = applyCell<Model, Msg, Command>({ update: p.machine.update }, before, input);
+  const [model, commands] = applyCell<Model, Msg, Command>(
+    { update: p.machine.update },
+    before,
+    input,
+  );
   expect(commands).toEqual(expected);
   expect(model._tag).toBe(m.state);
   expect(model.attempt).toBe(m.attempt);
@@ -383,7 +408,10 @@ const step = (walk: Walk, input: Msg) => {
   expect(p.wake(model)).toBeNull();
   expect(p.view.select(model)).toEqual({
     state: m.state,
-    current: m.current === null ? null : { change: m.current.change, head: m.current.head, name: m.current.name },
+    current:
+      m.current === null
+        ? null
+        : { change: m.current.change, head: m.current.head, name: m.current.name },
     since: m.since,
     line: Arr.map(m.line, ({ change, head }) => ({ change, head })),
     attempt: m.attempt,
@@ -432,10 +460,17 @@ const choose = (walk: Walk, cell: Cell): Msg => {
     () => enqueue(cell, (cell.pick % 10) + 1),
     () =>
       Mail.Drop.make({
-        change: cell.pick % 2 === 0 && queued.length > 0 ? queued[cell.pick % queued.length]!.change : 99,
+        change:
+          cell.pick % 2 === 0 && queued.length > 0 ? queued[cell.pick % queued.length]!.change : 99,
       }),
     () => Mail.Resume.make({}),
-    () => reply(cell, cell.pick % 3 !== 0 && m.current !== null ? m.current : { ref: `late:${cell.pick}`, change: 99 }),
+    () =>
+      reply(
+        cell,
+        cell.pick % 3 !== 0 && m.current !== null
+          ? m.current
+          : { ref: `late:${cell.pick}`, change: 99 },
+      ),
   ];
 
   if (starts.length > 0) {
@@ -501,7 +536,16 @@ for (const law of [
     );
 
     if (Str.startsWith("Q3")(law)) {
-      for (const tag of ["merged", "red", "conflict", "moved", "closed", "unset", "abandoned", "behind"]) {
+      for (const tag of [
+        "merged",
+        "red",
+        "conflict",
+        "moved",
+        "closed",
+        "unset",
+        "abandoned",
+        "behind",
+      ]) {
         expect(seen.has(`reply:${tag}`), tag).toBe(true);
       }
     }
@@ -553,7 +597,9 @@ for (const [law, reached] of [
                 resume: fc.constant(Mail.Resume.make({})),
                 drop: fc.integer({ min: 1, max: 10 }).map((change) => Mail.Drop.make({ change })),
               },
-              answers: { start_child: { draw, make: (cmd: Start, cell: Cell) => settledStart(cmd, cell) } },
+              answers: {
+                start_child: { draw, make: (cmd: Start, cell: Cell) => settledStart(cmd, cell) },
+              },
             },
             { maxLength: 100, size: "max" },
           );
@@ -601,8 +647,13 @@ const invalidModels = (idle: Extract<Model, { _tag: "idle" }>, entry: Entry) => 
   const line: Extract<Model, { _tag: "idle" }> = { ...idle, line: [entry] };
   // @ts-expect-error idle cannot hold a current landing
   const current: Extract<Model, { _tag: "idle" }> = { ...idle, current: entry };
-  // @ts-expect-error a reply address requires its ref
-  const partial: typeof Mail.Enqueue.Type = { ...Tag.cases.enqueue.make({}), change: 1, head, reply: { to: "quest" } };
+  const partial: typeof Mail.Enqueue.Type = {
+    ...Tag.cases.enqueue.make({}),
+    change: 1,
+    head,
+    // @ts-expect-error a reply address requires its ref
+    reply: { to: "quest" },
+  };
 
   return [line, current, partial];
 };

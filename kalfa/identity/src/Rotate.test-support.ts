@@ -5,6 +5,7 @@
 // A stamp here names its key by number and its human by number, and the model compares two stamps field for field. The model keeps an agent on the row of
 // every key it has had: the newest row holds its key, and its place among the agents is that of its first row.
 import { Option, Result } from "effect";
+
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import {
@@ -72,7 +73,12 @@ export const senderOf = (ctx: Ctx, stamp: Stamp): Sender => {
 
   return stamp.key === undefined
     ? Sender.cases.agent.make({ id: stamp.id, name: stamp.name, actsFor })
-    : Sender.cases.agent.make({ id: stamp.id, name: stamp.name, actsFor, key: ctx.world(stamp.key).key });
+    : Sender.cases.agent.make({
+        id: stamp.id,
+        name: stamp.name,
+        actsFor,
+        key: ctx.world(stamp.key).key,
+      });
 };
 
 /** The stamp the model says a key of a number signs in as: none unless the key is in and of a client kind, and an agent's key names its agent. */
@@ -119,7 +125,16 @@ const rotate = (
   next: number,
   stamp: Stamp | undefined,
   bent: Partial<Pick<RotateMove, "signer" | "envelope" | "other">> = {},
-): RotateMove => ({ _: "rotate", key, next, signer: next, envelope: next, other: false, stamp, ...bent });
+): RotateMove => ({
+  _: "rotate",
+  key,
+  next,
+  signer: next,
+  envelope: next,
+  other: false,
+  stamp,
+  ...bent,
+});
 
 const isRotate = (move: XMove): move is RotateMove => move._ === "rotate";
 
@@ -134,7 +149,11 @@ const rotatedChange = (ctx: Ctx, move: RotateMove): Change.Change =>
 /** The signed value of any move. */
 const signedX = (ctx: Ctx, move: XMove): Signed.Signed =>
   isRotate(move)
-    ? signText(Change.text(rotatedChange(ctx, move)), ctx.world(move.signer), ctx.world(move.envelope))
+    ? signText(
+        Change.text(rotatedChange(ctx, move)),
+        ctx.world(move.signer),
+        ctx.world(move.envelope),
+      )
     : signedR(ctx, move);
 
 /** Any move as the membership log keeps it at a time: a rotate with its stamp, as the gateway handed it over, and every other move with none. */
@@ -148,7 +167,9 @@ export const keptX = (ctx: Ctx, move: XMove, at: number): Kept => {
 
 // ---- the model
 
-type Verdict = { readonly _: "ok"; readonly state: RState } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly state: RState }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -193,9 +214,14 @@ const judgeRotate = (state: RState, move: RotateMove): Verdict => {
     return refused("KeyKnown");
   }
 
-  const rows = model.rows.map((row): Row => (row.n === old.n ? { ...row, out: { rotated: move.next } } : row));
+  const rows = model.rows.map((row): Row =>
+    row.n === old.n ? { ...row, out: { rotated: move.next } } : row,
+  );
 
-  return { _: "ok", state: step(state, { ...model, rows: [...rows, { ...old, n: move.next, out: undefined }] }) };
+  return {
+    _: "ok",
+    state: step(state, { ...model, rows: [...rows, { ...old, n: move.next, out: undefined }] }),
+  };
 };
 
 /** What a project must answer to any move kept at a time, and the state after it. */
@@ -208,7 +234,9 @@ export const verdictOf = (verdict: Verdict): string => (verdict._ === "ok" ? "ok
  * The agents a project must hold for a model, in the order they came: one for each agent id, at the place of its first row, with the key of its newest row.
  */
 export const agentsForX = (ctx: Ctx, model: Model): ReadonlyArray<AgentHeld> => {
-  const ids = [...new Set(model.rows.flatMap((row) => (row.agent === undefined ? [] : [row.agent.id])))];
+  const ids = [
+    ...new Set(model.rows.flatMap((row) => (row.agent === undefined ? [] : [row.agent.id]))),
+  ];
 
   return ids.flatMap((id): ReadonlyArray<AgentHeld> => {
     const rows = model.rows.filter((row) => row.agent?.id === id);
@@ -244,10 +272,17 @@ const foldX = (from: RFixture, moves: ReadonlyArray<XMove>): RFixture =>
     }
 
     if (applied.success.revision !== verdict.state.revision) {
-      throw new Error(`the project is at ${applied.success.revision} and the model at ${verdict.state.revision}`);
+      throw new Error(
+        `the project is at ${applied.success.revision} and the model at ${verdict.state.revision}`,
+      );
     }
 
-    return { ...fixture, project: applied.success, state: verdict.state, signed: [...fixture.signed, kept.signed] };
+    return {
+      ...fixture,
+      project: applied.success,
+      state: verdict.state,
+      signed: [...fixture.signed, kept.signed],
+    };
   }, from);
 
 /** The answer a project gives to a move at the fixture's time. */
@@ -307,8 +342,13 @@ const right = (s: RFixture, n: number): Stamp => {
 };
 
 /** (o1): rotates that land on the scene: W, H, C and A, each to a fresh key with its own stamp. */
-export const validRotates = (s: RFixture): ReadonlyArray<{ readonly note: string; readonly move: RotateMove }> =>
-  [T.W, T.H, T.C, T.A].map((n, index) => ({ note: `key ${n}`, move: rotate(n, F + index, right(s, n)) }));
+export const validRotates = (
+  s: RFixture,
+): ReadonlyArray<{ readonly note: string; readonly move: RotateMove }> =>
+  [T.W, T.H, T.C, T.A].map((n, index) => ({
+    note: `key ${n}`,
+    move: rotate(n, F + index, right(s, n)),
+  }));
 
 /** (o1): the chain: W rotates to a fresh key, then that key rotates again. */
 export const chain = (s: RFixture): { readonly first: RFixture; readonly move: RotateMove } => {
@@ -319,7 +359,13 @@ export const chain = (s: RFixture): { readonly first: RFixture; readonly move: R
 
 /** (o2): rotates refused on the rotate path, each passing every check before the one it fails, in the plan's order. */
 export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
-  const probe = (note: string, move: XMove, reason: string): XProbe => ({ cls: "(o2)", note, base: s, move, reason });
+  const probe = (note: string, move: XMove, reason: string): XProbe => ({
+    cls: "(o2)",
+    note,
+    base: s,
+    move,
+    reason,
+  });
   const w = right(s, T.W);
   const a = right(s, T.A);
   const agent = a._ === "agent" ? a : undefined;
@@ -330,22 +376,46 @@ export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
       rotate(T.W, F, w, { signer: F + 1, envelope: F + 1 }),
       "BadSignature",
     ),
-    probe("the envelope names next and another key signs", rotate(T.W, F, w, { signer: F + 1 }), "BadSignature"),
-    probe("another key signs, and no stamp", rotate(T.W, F, undefined, { signer: F + 1 }), "BadSignature"),
+    probe(
+      "the envelope names next and another key signs",
+      rotate(T.W, F, w, { signer: F + 1 }),
+      "BadSignature",
+    ),
+    probe(
+      "another key signs, and no stamp",
+      rotate(T.W, F, undefined, { signer: F + 1 }),
+      "BadSignature",
+    ),
     probe(
       "another key signs, the other project and another stamp",
       rotate(T.W, F, right(s, T.W2h), { signer: F + 1, other: true }),
       "BadSignature",
     ),
     probe("the other project", rotate(T.W, F, w, { other: true }), "OtherProject"),
-    probe("the other project, and no stamp", rotate(T.W, F, undefined, { other: true }), "OtherProject"),
+    probe(
+      "the other project, and no stamp",
+      rotate(T.W, F, undefined, { other: true }),
+      "OtherProject",
+    ),
     probe("no stamp", rotate(T.W, F, undefined), "NoSender"),
     probe("no stamp, and next an invite key", rotate(T.W, T.I, undefined), "NoSender"),
     probe("W stamped as h2's window", rotate(T.W, F, right(s, T.W2h)), "OtherSender"),
     probe("W stamped as h1's hands", rotate(T.W, F, right(s, T.H)), "OtherSender"),
-    probe("W stamped as hands of W", rotate(T.W, F, { _: "hands", key: T.W, human: RH.h1 }), "OtherSender"),
-    probe("W stamped as a window of W for h2", rotate(T.W, F, { _: "window", key: T.W, human: RH.h2 }), "OtherSender"),
-    probe("W stamped as h2's window, and next an invite key", rotate(T.W, T.I, right(s, T.W2h)), "OtherSender"),
+    probe(
+      "W stamped as hands of W",
+      rotate(T.W, F, { _: "hands", key: T.W, human: RH.h1 }),
+      "OtherSender",
+    ),
+    probe(
+      "W stamped as a window of W for h2",
+      rotate(T.W, F, { _: "window", key: T.W, human: RH.h2 }),
+      "OtherSender",
+    ),
+    probe(
+      "W stamped as h2's window, and next an invite key",
+      rotate(T.W, T.I, right(s, T.W2h)),
+      "OtherSender",
+    ),
     probe(
       "W stamped as another of h1's windows",
       rotate(T.W, F, { _: "window", key: T.X, human: RH.h1 }),
@@ -374,12 +444,32 @@ export const rotateProbes = (s: RFixture): ReadonlyArray<XProbe> => {
             rotate(T.A, F, { ...agent, id: idBesides(s, agent.id) }),
             "OtherSender",
           ),
-          probe("A stamped as its agent with no key", rotate(T.A, F, { ...agent, key: undefined }), "OtherSender"),
-          probe("A stamped as a window of A", rotate(T.A, F, { _: "window", key: T.A, human: RH.h1 }), "OtherSender"),
+          probe(
+            "A stamped as its agent with no key",
+            rotate(T.A, F, { ...agent, key: undefined }),
+            "OtherSender",
+          ),
+          probe(
+            "A stamped as a window of A",
+            rotate(T.A, F, { _: "window", key: T.A, human: RH.h1 }),
+            "OtherSender",
+          ),
         ]),
-    probe("X, out, stamped as a window of X", rotate(T.X, F, { _: "window", key: T.X, human: RH.h1 }), "OtherSender"),
-    probe("D stamped as a window of D", rotate(T.D, F, { _: "window", key: T.D, human: RH.h1 }), "OtherSender"),
-    probe("S stamped as a window of S", rotate(T.S, F, { _: "window", key: T.S, human: RH.h1 }), "OtherSender"),
+    probe(
+      "X, out, stamped as a window of X",
+      rotate(T.X, F, { _: "window", key: T.X, human: RH.h1 }),
+      "OtherSender",
+    ),
+    probe(
+      "D stamped as a window of D",
+      rotate(T.D, F, { _: "window", key: T.D, human: RH.h1 }),
+      "OtherSender",
+    ),
+    probe(
+      "S stamped as a window of S",
+      rotate(T.S, F, { _: "window", key: T.S, human: RH.h1 }),
+      "OtherSender",
+    ),
     probe(
       "a key never had, stamped as a window of it",
       rotate(T.Z, F, { _: "window", key: T.Z, human: RH.h1 }),
@@ -406,14 +496,24 @@ const idBesides = (s: RFixture, id: AgentId): AgentId =>
 
 /** (o3): a rotate signed by a key of the project: W signs its own, D signs one, and X, which is out, signs one. */
 export const knownSignerProbes = (s: RFixture): ReadonlyArray<XProbe> => {
-  const probe = (note: string, move: XMove, reason: string): XProbe => ({ cls: "(o3)", note, base: s, move, reason });
+  const probe = (note: string, move: XMove, reason: string): XProbe => ({
+    cls: "(o3)",
+    note,
+    base: s,
+    move,
+    reason,
+  });
   const w = right(s, T.W);
 
   return [
     probe("W signs its own rotate", rotate(T.W, F, w, { signer: T.W, envelope: T.W }), "KeyKnown"),
     probe("W signs a rotate to itself", rotate(T.W, T.W, w), "KeyKnown"),
     probe("D signs a rotate of W", rotate(T.W, F, w, { signer: T.D, envelope: T.D }), "KeyKnown"),
-    probe("X, out, signs a rotate of W", rotate(T.W, F, w, { signer: T.X, envelope: T.X }), "KeyOut"),
+    probe(
+      "X, out, signs a rotate of W",
+      rotate(T.W, F, w, { signer: T.X, envelope: T.X }),
+      "KeyOut",
+    ),
   ];
 };
 
@@ -446,7 +546,9 @@ const nextRotate = (ctx: Ctx, state: RState, next: (limit: number) => number): R
         : (nth(clientRows, next)?.n ?? nth(model.rows, next)?.n ?? T.W);
   const to = next(6) === 0 ? (nth(usedNumbers(model), next) ?? fresh) : fresh;
   const own = stampOf(model, key) ?? { _: "window", key, human: RH.h1 };
-  const clients = model.rows.flatMap((row) => Option.toArray(Option.fromUndefinedOr(stampOf(model, row.n))));
+  const clients = model.rows.flatMap((row) =>
+    Option.toArray(Option.fromUndefinedOr(stampOf(model, row.n))),
+  );
 
   const stamp = ((): Stamp | undefined => {
     switch (next(10)) {
@@ -456,13 +558,20 @@ const nextRotate = (ctx: Ctx, state: RState, next: (limit: number) => number): R
         return nth(clients, next) ?? own;
       case 2:
         return own._ === "agent"
-          ? { ...own, name: nth(ctx.agentNames, next) ?? own.name, key: next(2) === 0 ? own.key : undefined }
+          ? {
+              ...own,
+              name: nth(ctx.agentNames, next) ?? own.name,
+              key: next(2) === 0 ? own.key : undefined,
+            }
           : { ...own, _: own._ === "window" ? "hands" : "window" };
       case 3:
         return { ...own, human: own.human === RH.h1 ? RH.h2 : RH.h1 };
       case 4:
         // Only the key bent: another key the project has had, or one it never had, with the same kind, human, and agent id and name.
-        return { ...own, key: next(2) === 0 ? (nth(model.rows, next)?.n ?? 5000 + next(50)) : 5000 + next(50) };
+        return {
+          ...own,
+          key: next(2) === 0 ? (nth(model.rows, next)?.n ?? 5000 + next(50)) : 5000 + next(50),
+        };
       default:
         return own;
     }
@@ -520,7 +629,9 @@ const tail = (fixture: RFixture, state: RState): ReadonlyArray<XMove> => {
   const sheetDevice = fresh();
   take(added(liveSheet(now, RH.h1), sheetDevice, sheetDevice + 1, seen));
 
-  const other = now.state.model.rows.find((row) => row.kind === "human" && row.out === undefined && row.n !== device);
+  const other = now.state.model.rows.find(
+    (row) => row.kind === "human" && row.out === undefined && row.n !== device,
+  );
 
   if (other === undefined) {
     const helper = fresh();

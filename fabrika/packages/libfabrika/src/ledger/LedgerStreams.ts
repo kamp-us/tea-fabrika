@@ -27,9 +27,12 @@ export class BadRow extends Schema.TaggedError<BadRow>()("BadRow", {
  *
  * @category errors
  */
-export class LedgerStreamsError extends Schema.TaggedError<LedgerStreamsError>()("LedgerStreamsError", {
-  reason: Schema.Union([Storage, BadRow]),
-}) {}
+export class LedgerStreamsError extends Schema.TaggedError<LedgerStreamsError>()(
+  "LedgerStreamsError",
+  {
+    reason: Schema.Union([Storage, BadRow]),
+  },
+) {}
 
 /**
  * Service that lists distinct names matching a literal prefix in storage order.

@@ -4,6 +4,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
 import type * as Result from "effect/Result";
 import type { Root } from "mdast";
+
 import * as Markdown from "./Markdown.ts";
 
 const contract = () => {

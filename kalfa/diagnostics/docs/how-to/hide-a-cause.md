@@ -12,7 +12,10 @@ Type the field as `Hidden.Cause`, and wrap the cause with `Redacted.make` when y
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Redacted, Schema } from "effect";
 
-export class StoreFailed extends Schema.TaggedError<StoreFailed, { readonly brand: unique symbol }>()("StoreFailed", {
+export class StoreFailed extends Schema.TaggedError<
+  StoreFailed,
+  { readonly brand: unique symbol }
+>()("StoreFailed", {
   cause: Hidden.Cause,
 }) {}
 
@@ -51,9 +54,12 @@ If the error does not always have a cause, use `Schema.optional(Hidden.Cause)`. 
 the JSON:
 
 ```ts
-class LookupFailed extends Schema.TaggedError<LookupFailed, { readonly brand: unique symbol }>()("LookupFailed", {
-  cause: Schema.optional(Hidden.Cause),
-}) {}
+class LookupFailed extends Schema.TaggedError<LookupFailed, { readonly brand: unique symbol }>()(
+  "LookupFailed",
+  {
+    cause: Schema.optional(Hidden.Cause),
+  },
+) {}
 
 const withoutCause = Schema.encodeSync(Schema.toCodecJson(LookupFailed))(new LookupFailed({}));
 // { _tag: "LookupFailed" }

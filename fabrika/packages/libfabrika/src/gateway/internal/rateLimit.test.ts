@@ -4,6 +4,7 @@ import { propertyTrace } from "@demlik/tea/pbt";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
+
 import * as RateLimit from "../RateLimit.ts";
 import * as Rate from "./rateLimit.ts";
 
@@ -45,7 +46,12 @@ const trace = (initial: typeof Policy.Type, picks: typeof Tape.Type) => {
     const msg: Msg = {
       ...Tag.cases.take.make({}),
       at: times[pick % times.length]!,
-      policy: pick % 7 === 0 ? (pick % 2 !== 0 ? { ...p, window: p.window + 1 } : { ...p, limit: p.limit + 1 }) : p,
+      policy:
+        pick % 7 === 0
+          ? pick % 2 !== 0
+            ? { ...p, window: p.window + 1 }
+            : { ...p, limit: p.limit + 1 }
+          : p,
     };
 
     messages.push(msg);
@@ -74,7 +80,8 @@ it.prop(
             return "the generated trace supplied an answer without a pending command";
           }
 
-          const changed = active?.limit !== msg.policy.limit || active?.window !== msg.policy.window;
+          const changed =
+            active?.limit !== msg.policy.limit || active?.window !== msg.policy.window;
           const at = msg.at < end ? Math.max(msg.at, trusted) : msg.at;
 
           if (changed || at >= end) {

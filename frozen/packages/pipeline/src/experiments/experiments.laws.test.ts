@@ -3,6 +3,7 @@ import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Layer } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { runIdOf } from "./experiment.ts";
 import { Experiments, experimentsOnLedger } from "./experiments.ts";
 
@@ -27,7 +28,9 @@ const started = (order: readonly string[]) =>
       return { answered, runs: yield* ex.runs("170") };
     }).pipe(
       Effect.provide(
-        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(Layer.provide(Layer.succeed(Ledger, memoryService()))),
+        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(
+          Layer.provide(Layer.succeed(Ledger, memoryService())),
+        ),
       ),
     ),
   );

@@ -1,17 +1,41 @@
 {
   "name": "@kalfa/cli",
   "version": "0.1.0",
-  "type": "module",
+  "description": "The kalfa command, and the shape a package exports to give it a subcommand.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/cli#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/cli"
   },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/cli#readme",
-  "description": "The kalfa command, and the shape a package exports to give it a subcommand.",
   "bin": {
     "kalfa": "./src/bin.ts"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
+  "type": "module",
+  "exports": {
+    "./Subcommand": "./src/Subcommand.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "bin": {
+      "kalfa": "./dist/bin.js"
+    },
+    "exports": {
+      "./Subcommand": {
+        "types": "./dist/Subcommand.d.ts",
+        "default": "./dist/Subcommand.js"
+      },
+      "./package.json": "./package.json"
+    },
+    "access": "public"
   },
   "scripts": {
     "build": "tsdown",
@@ -35,30 +59,6 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "files": [
-    "dist",
-    "docs",
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.test-support.ts"
-  ],
-  "exports": {
-    "./Subcommand": "./src/Subcommand.ts",
-    "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "exports": {
-      "./Subcommand": {
-        "types": "./dist/Subcommand.d.ts",
-        "default": "./dist/Subcommand.js"
-      },
-      "./package.json": "./package.json"
-    },
-    "bin": {
-      "kalfa": "./dist/bin.js"
-    },
-    "access": "public"
   },
   "peerDependencies": {
     "@effect/platform-node": "catalog:peers",

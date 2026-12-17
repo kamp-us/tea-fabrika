@@ -27,5 +27,7 @@ export const endTalk = (
     return { kind: "stuck", body: `${step} is stuck. ${problems.join(" ").slice(0, 2_000)}` };
   }
 
-  return outcome.kind === "ask" || outcome.kind === "stuck" ? { kind: "found", body: problems.join("\n") } : null;
+  return outcome.kind === "ask" || outcome.kind === "stuck"
+    ? { kind: "found", body: problems.join("\n") }
+    : null;
 };

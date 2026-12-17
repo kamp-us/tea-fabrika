@@ -9,13 +9,13 @@ slot's value never do, and no log line holds them either.
 
 ## The calls
 
-| Span | Made by | Lasts |
-| --- | --- | --- |
-| `ledger.append` | each `append`, also when it is refused | the append |
-| `ledger.transaction` | each `transaction` | the transaction |
-| `ledger.read` | each `read` | the read's whole life, whatever its pages |
-| `ledger.wait` | each `wait` | as long as the wait |
-| `ledger.streams` | each `streams` | the list's whole life, whatever its pages |
+| Span                 | Made by                                | Lasts                                     |
+| -------------------- | -------------------------------------- | ----------------------------------------- |
+| `ledger.append`      | each `append`, also when it is refused | the append                                |
+| `ledger.transaction` | each `transaction`                     | the transaction                           |
+| `ledger.read`        | each `read`                            | the read's whole life, whatever its pages |
+| `ledger.wait`        | each `wait`                            | as long as the wait                       |
+| `ledger.streams`     | each `streams`                         | the list's whole life, whatever its pages |
 
 A `follow` makes no span of its own in one process: it is a `read`, then a `wait`, then a `read`, and each makes its
 own span.
@@ -67,12 +67,12 @@ outside it. An admission and its appends make no span.
 A stub's `follow` is its reads and waits, each with its own span. Each stub call ends one span, `ledger.<call>` (`ledger.append`, `ledger.read`, `ledger.wait`, `ledger.streams`), of kind
 `client`:
 
-| Attribute | Value |
-| --- | --- |
-| `rpc.system.name` | `workers_rpc` |
-| `rpc.method` | `Ledger/<call>` |
-| `server.address` | the Ledger object's name |
-| `error.type` | when it failed: the error's tag, or `_OTHER` for a defect |
+| Attribute         | Value                                                     |
+| ----------------- | --------------------------------------------------------- |
+| `rpc.system.name` | `workers_rpc`                                             |
+| `rpc.method`      | `Ledger/<call>`                                           |
+| `server.address`  | the Ledger object's name                                  |
+| `error.type`      | when it failed: the error's tag, or `_OTHER` for a defect |
 
 - A read's and a list's span lasts their stream. A wait's covers every call it made.
 - It holds no stream, id, type, body or metadata.

@@ -22,7 +22,9 @@ const text = (name: string, value: PathValue): Result.Result<string, string> => 
   if (Predicate.isNumber(value)) {
     return Number.isInteger(value) && !Object.is(value, -0)
       ? Result.succeed(String(value))
-      : Result.fail(`the path parameter ${name} must be a whole number, and ${String(value)} is not`);
+      : Result.fail(
+          `the path parameter ${name} must be a whole number, and ${String(value)} is not`,
+        );
   }
 
   return Result.succeed(String(value));
@@ -40,7 +42,10 @@ export interface Filled {
  * A name is read only as an own key. A missing name, a blank text, `.` or `..` (a URL parser folds them, so they would
  * reach another route), a number that is not whole, and a text `encodeURIComponent` cannot write are refused.
  */
-export const fill = (template: string, params: Readonly<Record<string, PathValue>>): Result.Result<Filled, string> =>
+export const fill = (
+  template: string,
+  params: Readonly<Record<string, PathValue>>,
+): Result.Result<Filled, string> =>
   Result.all(
     [...new Set(Array.from(template.matchAll(NAME), (found) => found[1] ?? ""))].map((name) => {
       const value = Object.hasOwn(params, name) ? params[name] : undefined;
@@ -55,7 +60,8 @@ export const fill = (template: string, params: Readonly<Record<string, PathValue
 
       return Result.try({
         // One pass, so a value that holds `{repo}` is not filled again.
-        try: () => template.replace(NAME, (_, name: string) => encodeURIComponent(values.get(name) ?? "")),
+        try: () =>
+          template.replace(NAME, (_, name: string) => encodeURIComponent(values.get(name) ?? "")),
         catch: () => "a path parameter holds a lone surrogate, which cannot be written in a URL",
       }).pipe(Result.map((path) => ({ path, values: Object.fromEntries(values) })));
     }),
@@ -121,12 +127,19 @@ const walk = (tree: Tree, at: string): Result.Result<Schema.Json | undefined, st
   return pruneRecord(tree, at);
 };
 
-const pruneRecord = (record: { readonly [key: string]: Tree }, at: string): Result.Result<Schema.JsonObject, string> =>
+const pruneRecord = (
+  record: { readonly [key: string]: Tree },
+  at: string,
+): Result.Result<Schema.JsonObject, string> =>
   Result.all(
-    Object.entries(record).map(([key, each]) => Result.map(walk(each, `${at}.${key}`), (kept) => [key, kept] as const)),
+    Object.entries(record).map(([key, each]) =>
+      Result.map(walk(each, `${at}.${key}`), (kept) => [key, kept] as const),
+    ),
   ).pipe(
     Result.map((entries) =>
-      Object.fromEntries(entries.filter((entry): entry is readonly [string, Schema.Json] => entry[1] !== undefined)),
+      Object.fromEntries(
+        entries.filter((entry): entry is readonly [string, Schema.Json] => entry[1] !== undefined),
+      ),
     ),
   );
 
@@ -142,8 +155,9 @@ export const prune = (tree: Tree): Result.Result<Schema.Json, string> =>
   );
 
 /** The same as `prune`, for an object, such as a query. */
-export const pruneObject = (record: { readonly [key: string]: Tree }): Result.Result<Schema.JsonObject, string> =>
-  pruneRecord(record, "the value");
+export const pruneObject = (record: {
+  readonly [key: string]: Tree;
+}): Result.Result<Schema.JsonObject, string> => pruneRecord(record, "the value");
 
 /** What a URL's query can carry for one key: a text, a number, a boolean, or a list of them. */
 export type QueryValue = string | number | boolean | ReadonlyArray<string | number | boolean>;
@@ -163,7 +177,9 @@ export const queryValues = (query: Schema.JsonObject): Result.Result<QueryRecord
     Object.entries(query).map(([key, value]) =>
       isCarried(value) || (Array.isArray(value) && value.every(isCarried))
         ? Result.succeed([key, value] as const)
-        : Result.fail(`the query value of ${key} is not a text, a number, a boolean or a list of them`),
+        : Result.fail(
+            `the query value of ${key} is not a text, a number, a boolean or a list of them`,
+          ),
     ),
   ).pipe(Result.map((entries) => Object.fromEntries(entries)));
 
@@ -174,7 +190,9 @@ export const queryValues = (query: Schema.JsonObject): Result.Result<QueryRecord
  */
 export const queryPairs = (query: QueryRecord): ReadonlyArray<readonly [string, string]> =>
   Object.entries(query).flatMap(([key, value]): ReadonlyArray<readonly [string, string]> =>
-    Array.isArray(value) ? value.map((each) => [`${key}[]`, String(each)] as const) : [[key, String(value)] as const],
+    Array.isArray(value)
+      ? value.map((each) => [`${key}[]`, String(each)] as const)
+      : [[key, String(value)] as const],
   );
 
 /** Whether a request that got no answer, or a 5xx, may have been carried out: a write that left may have been. */
@@ -357,7 +375,9 @@ const links = (header: string): Result.Result<ReadonlyArray<Link>, string> => {
  * and how GitHub echoes it. A bare key is a text when given once and a list when given twice. A bare key and its `[]` form make
  * one list, in the link's order.
  */
-export const nextQuery = (link: string | undefined): Result.Result<Option.Option<QueryRecord>, string> => {
+export const nextQuery = (
+  link: string | undefined,
+): Result.Result<Option.Option<QueryRecord>, string> => {
   if (link === undefined) {
     return Result.succeed(Option.none());
   }
@@ -403,7 +423,8 @@ export const readQuery = (params: URLSearchParams): QueryRecord => {
 
   return Object.fromEntries(
     [...grouped].map(
-      ([key, { values, list }]) => [key, list || values.length > 1 ? values : (values[0] ?? "")] as const,
+      ([key, { values, list }]) =>
+        [key, list || values.length > 1 ? values : (values[0] ?? "")] as const,
     ),
   );
 };
@@ -416,7 +437,9 @@ const segmentPattern = (segment: string): RegExp =>
     `^${segment
       .split(NAME)
       // `split` with a group gives literal, name, literal, name...: odd places are names.
-      .map((part, index) => (index % 2 === 1 ? "(.+?)" : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")))
+      .map((part, index) =>
+        index % 2 === 1 ? "(.+?)" : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
+      )
       .join("")}$`,
     "u",
   );
@@ -429,7 +452,10 @@ const namesOf = (segment: string): ReadonlyArray<string> =>
  * part of one (`{base}...{head}`, split at the first `...`), read back with `decodeURIComponent`; a value that does not decode,
  * or is empty, is no match.
  */
-export const match = (template: string, path: string): Option.Option<Readonly<Record<string, string>>> => {
+export const match = (
+  template: string,
+  path: string,
+): Option.Option<Readonly<Record<string, string>>> => {
   const wanted = template.split("/");
   const given = path.split("/");
 
@@ -447,7 +473,10 @@ export const match = (template: string, path: string): Option.Option<Readonly<Re
     }
 
     for (const [at, name] of namesOf(segment).entries()) {
-      const decoded = Result.try({ try: () => decodeURIComponent(found[at + 1] ?? ""), catch: () => "not decodable" });
+      const decoded = Result.try({
+        try: () => decodeURIComponent(found[at + 1] ?? ""),
+        catch: () => "not decodable",
+      });
 
       if (Result.isFailure(decoded)) {
         return Option.none();

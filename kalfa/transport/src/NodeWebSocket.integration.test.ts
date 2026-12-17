@@ -6,8 +6,20 @@
 import { NodeSocket, NodeSocketServer } from "@effect/platform-node";
 import { assert, expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
-import { Arbitrary, Deferred, Effect, Exit, Option, Predicate, Queue, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Queue,
+  Schema,
+  Stream,
+  Layer,
+} from "effect";
 import { Socket, SocketServer } from "effect/socket";
+
 import { Format, Transport } from "./index.ts";
 import type { Traced } from "./index.ts";
 import type { Harness, Program, World } from "./Transport.test-support.ts";
@@ -83,7 +95,9 @@ it.live.prop(
               onSome: (answered) => Stream.take(read, answered + 1),
             }).pipe(
               Stream.tap((traced) =>
-                Option.exists(limit, (answered) => count > answered) ? Effect.void : box.send(traced),
+                Option.exists(limit, (answered) => count > answered)
+                  ? Effect.void
+                  : box.send(traced),
               ),
               Stream.runDrain,
               Effect.provideService(Socket.Socket, accepted),
@@ -128,7 +142,11 @@ it.live.prop(
                   ),
               expected: clientFirst ? sent.length : sent.length + 1,
               chain: (traced) =>
-                traced.pipe(Transport.encodeTraced(schema), Transport.socket, Transport.decodeTraced(schema)),
+                traced.pipe(
+                  Transport.encodeTraced(schema),
+                  Transport.socket,
+                  Transport.decodeTraced(schema),
+                ),
               react: (_value, index) =>
                 index + 1 >= sent.length ? Deferred.succeed(answered, undefined) : Effect.void,
             });
@@ -140,11 +158,17 @@ it.live.prop(
             `${order}: the values come back in order`,
           );
           expect(
-            read.map(({ trace }) => Option.map(trace, ({ traceId, spanId, sampled }) => [traceId, spanId, sampled])),
+            read.map(({ trace }) =>
+              Option.map(trace, ({ traceId, spanId, sampled }) => [traceId, spanId, sampled]),
+            ),
             `${order}: with the same trace ids`,
           ).toEqual(
             sent.map(({ trace }) =>
-              Option.map(trace, ({ traceId, spanId, sampled }: Tracer.ExternalSpan) => [traceId, spanId, sampled]),
+              Option.map(trace, ({ traceId, spanId, sampled }: Tracer.ExternalSpan) => [
+                traceId,
+                spanId,
+                sampled,
+              ]),
             ),
           );
           expect(
@@ -158,8 +182,11 @@ it.live.prop(
         }
       }
     }).pipe(
-      Effect.provide(Format.layerJsonRpc),
-      Effect.provide(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+      Effect.provide(
+        Format.layerJsonRpc.pipe(
+          Layer.provideMerge(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+        ),
+      ),
     ),
   { timeout: 20_000, arbitrary: { seed: SEED, runs: 5 } },
 );
@@ -209,10 +236,15 @@ it.live.prop(
         checkOneDial(each, out);
       }
 
-      expect(world.acquisitions, "the server accepted one socket for each connect").toBe(connectionCases(draw).length);
+      expect(world.acquisitions, "the server accepted one socket for each connect").toBe(
+        connectionCases(draw).length,
+      );
     }).pipe(
-      Effect.provide(Format.layerJsonRpc),
-      Effect.provide(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+      Effect.provide(
+        Format.layerJsonRpc.pipe(
+          Layer.provideMerge(NodeSocketServer.layerWebSocket({ host: HOST, port: 0 })),
+        ),
+      ),
     ),
   { timeout: 20_000, arbitrary: { seed: SEED, runs: 5 } },
 );

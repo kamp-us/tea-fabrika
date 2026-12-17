@@ -9,9 +9,9 @@ checks a message's wording.
 
 Service (an Effect `Context.Service`), keyed `@kalfa/diagnostics/TestDiagnostics`.
 
-| Member     | Type                                                       |
-| ---------- | ---------------------------------------------------------- |
-| `reported` | `Effect<ReadonlyArray<Diagnostic.Reported>>`               |
+| Member     | Type                                         |
+| ---------- | -------------------------------------------- |
+| `reported` | `Effect<ReadonlyArray<Diagnostic.Reported>>` |
 
 ## layer
 
@@ -34,6 +34,9 @@ The diagnostics reported so far under [`layer`](#layer), in order. It needs `Tes
 read without the layer does not compile.
 
 ```ts
-const program = found.pipe(Effect.andThen(TestDiagnostics.reported), Effect.provide(TestDiagnostics.layer));
+const program = found.pipe(
+  Effect.andThen(TestDiagnostics.reported),
+  Effect.provide(TestDiagnostics.layer),
+);
 // [{ code: "config/unknown-setting", severity: "error", message: "...", place: { ... }, hint: "..." }]
 ```

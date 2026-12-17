@@ -138,17 +138,26 @@ The whole idea.
 
 ### The key and the holder
 
-| Choice | Pick | Why | Sure |
-|---|---|---|---|
-| Holder | `Function.memoize` from `effect`: one private `WeakMap` per builder, at module level | Ships with Effect, stable, keyed by identity. A dropped app schema takes its entry with it, so nothing grows without bound and nothing needs evicting | 90% |
-| Key | The app schema object (`H`, `A`, the note codec) | It is what each function is given, so `memoize`'s type fits with no wrapper. The other key, `schema.ast`, would also catch two schema objects with one AST, but no caller makes those (each caller passes the same object every time), and it needs a hand `WeakMap` that captures the first schema object | 80% |
-| What is cached | The built schema only, never a codec | A codec comes from `Format.codecFor`, and `Format` is a Layer an app may swap. A module holder of codecs would give one format's codec to another | 95% |
-| `jsonRpc.ts` | Module constants, no holder | Its schema is `Schema.Unknown`, the same for every app | 95% |
+| Choice         | Pick                                                                                 | Why                                                                                                                                                                                                                                                                                                        | Sure |
+| -------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Holder         | `Function.memoize` from `effect`: one private `WeakMap` per builder, at module level | Ships with Effect, stable, keyed by identity. A dropped app schema takes its entry with it, so nothing grows without bound and nothing needs evicting                                                                                                                                                      | 90%  |
+| Key            | The app schema object (`H`, `A`, the note codec)                                     | It is what each function is given, so `memoize`'s type fits with no wrapper. The other key, `schema.ast`, would also catch two schema objects with one AST, but no caller makes those (each caller passes the same object every time), and it needs a hand `WeakMap` that captures the first schema object | 80%  |
+| What is cached | The built schema only, never a codec                                                 | A codec comes from `Format.codecFor`, and `Format` is a Layer an app may swap. A module holder of codecs would give one format's codec to another                                                                                                                                                          | 95%  |
+| `jsonRpc.ts`   | Module constants, no holder                                                          | Its schema is `Schema.Unknown`, the same for every app                                                                                                                                                                                                                                                     | 95%  |
 
 ### Hello.ts (a sketch)
 
 ```ts
-import { Context, Effect, Function, Option, Predicate, Schema, SchemaTransformation, Tracer } from "effect";
+import {
+  Context,
+  Effect,
+  Function,
+  Option,
+  Predicate,
+  Schema,
+  SchemaTransformation,
+  Tracer,
+} from "effect";
 
 const helloValue = <T, E, RD, RE>(proof: Schema.Codec<T, E, RD, RE>) =>
   Schema.Struct({ versions: Schema.Array(Version), features: Schema.Array(Schema.String), proof });
@@ -167,7 +176,9 @@ type AnswerCase<A extends Schema.Top> = ReturnType<
 // a new schema is a new AST, which misses Effect's compile cache, and an app may make schemas at run time.
 const helloValues = Function.memoize((proof: Schema.Top) => helloValue(proof));
 const answerCases = Function.memoize((answer: Schema.Top) => answerCase(answer));
-const answerValues = Function.memoize((answer: Schema.Top) => Schema.Union([answerCases(answer), NoSharedVersion]));
+const answerValues = Function.memoize((answer: Schema.Top) =>
+  Schema.Union([answerCases(answer), NoSharedVersion]),
+);
 
 // The one cast: the cache cannot carry each key's type, and the value was built from this very key.
 const HelloValue = <H extends Schema.Top>(proof: H) => helloValues(proof) as HelloValue<H>;
@@ -192,13 +203,21 @@ Calls, mine to make:
 
 ```ts
 const held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
-  Schema.Struct({ id: Schema.String, traceFrames: Schema.Boolean, closing: Schema.Boolean, frames: Schema.Int,
-    note: Schema.optionalKey(Schema.toCodecJson(note)) });
+  Schema.Struct({
+    id: Schema.String,
+    traceFrames: Schema.Boolean,
+    closing: Schema.Boolean,
+    frames: Schema.Int,
+    note: Schema.optionalKey(Schema.toCodecJson(note)),
+  });
 
-const helds = Function.memoize((note: Schema.Codec<unknown, unknown, unknown, unknown>) => held(note));
+const helds = Function.memoize((note: Schema.Codec<unknown, unknown, unknown, unknown>) =>
+  held(note),
+);
 
 /** @internal */
-export const Held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) => helds(note) as ReturnType<typeof held<A, RD, RE>>;
+export const Held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
+  helds(note) as ReturnType<typeof held<A, RD, RE>>;
 ```
 
 ### jsonRpc.ts (a sketch)
@@ -225,7 +244,10 @@ const end = (self: 0 | 1, own: Inbox, far: Inbox) => {
     Option.exists(closed, (by) => by !== self)
       ? Effect.void
       : Effect.failSync(
-          () => new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause: "the socket is closed" }) }),
+          () =>
+            new Socket.SocketError({
+              reason: new Socket.SocketWriteError({ cause: "the socket is closed" }),
+            }),
         ),
   );
   // ...the rest as today
@@ -265,14 +287,14 @@ schema `codecFor` is asked for. A built hello schema is a `Struct` whose `fields
 answer schema is a `Union` whose first member's `fields.answer` is the app's. So the law can group what it saw by
 the app schema inside, with no export from `Hello.ts`.
 
-| Law | Kind | Inputs | Claim | Plant (product code), and the class that turns it red |
-|---|---|---|---|---|
-| K1 | test, `it.effect.prop`, 100 runs | (s), (r) | Over two hellos per app schema (client and gateway: `runHello` on `dialing`, both ends under the recording `Format`), and two `Held` reads and writes per note schema on a fake attachment socket: every app schema has exactly one built hello schema, one built answer schema and one built `Held` schema, the same object every time | Build `HelloValue` per call at `connect`'s `:176` only (r: the client side's second hello gets a second object); drop `memoize` from `answerValues` (s: `SignInAnswer`'s second answer); drop it from `helds` (s) |
-| K2 | test, `it.effect.prop`, 100 runs | (u) | For two different app schemas used in turn (hello under A, hello under B, answer under A, answer under B, and the same for notes), each built schema holds its own app schema, and each frame read back under its own schema gives the value written | One slot for every app schema (`let last`), or a key every `Struct` shares (`schema.ast._tag`, `schema.constructor`): (u) has two `Struct` schemas whose values do not cross, so B's frame is written or read under A's schema and the value is refused or changed |
-| K3 | test, plain `it` with `Effect.runPromise`, one run | (g) | 200 app schemas made inside the law, each used through `challenge`, `accept`, `answer` and `Held`, then dropped: after the task ends and `gc()` runs, no `WeakRef` to an app schema, or to a schema built from one, still derefs | A `Map` in place of `memoize` in any one builder (`helloValues`, `answerCases`, `answerValues`, `helds`); a module array of the built schemas |
-| existing F1 to F6 | test | as today | The JSON-RPC frame is unchanged | Unchanged plants. The hoisted `JsonText` is pinned by them |
-| existing M1 | test | as today | A write to an end that closed itself fails with a `SocketWriteError` | `Effect.void` in place of the lazy failure |
-| existing H1 | test | as today | The hello works for 14 apps in a row | A one-slot cache also turns H1 red: the second class's proof is written under the first's schema |
+| Law               | Kind                                               | Inputs   | Claim                                                                                                                                                                                                                                                                                                                                   | Plant (product code), and the class that turns it red                                                                                                                                                                                                              |
+| ----------------- | -------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| K1                | test, `it.effect.prop`, 100 runs                   | (s), (r) | Over two hellos per app schema (client and gateway: `runHello` on `dialing`, both ends under the recording `Format`), and two `Held` reads and writes per note schema on a fake attachment socket: every app schema has exactly one built hello schema, one built answer schema and one built `Held` schema, the same object every time | Build `HelloValue` per call at `connect`'s `:176` only (r: the client side's second hello gets a second object); drop `memoize` from `answerValues` (s: `SignInAnswer`'s second answer); drop it from `helds` (s)                                                  |
+| K2                | test, `it.effect.prop`, 100 runs                   | (u)      | For two different app schemas used in turn (hello under A, hello under B, answer under A, answer under B, and the same for notes), each built schema holds its own app schema, and each frame read back under its own schema gives the value written                                                                                    | One slot for every app schema (`let last`), or a key every `Struct` shares (`schema.ast._tag`, `schema.constructor`): (u) has two `Struct` schemas whose values do not cross, so B's frame is written or read under A's schema and the value is refused or changed |
+| K3                | test, plain `it` with `Effect.runPromise`, one run | (g)      | 200 app schemas made inside the law, each used through `challenge`, `accept`, `answer` and `Held`, then dropped: after the task ends and `gc()` runs, no `WeakRef` to an app schema, or to a schema built from one, still derefs                                                                                                        | A `Map` in place of `memoize` in any one builder (`helloValues`, `answerCases`, `answerValues`, `helds`); a module array of the built schemas                                                                                                                      |
+| existing F1 to F6 | test                                               | as today | The JSON-RPC frame is unchanged                                                                                                                                                                                                                                                                                                         | Unchanged plants. The hoisted `JsonText` is pinned by them                                                                                                                                                                                                         |
+| existing M1       | test                                               | as today | A write to an end that closed itself fails with a `SocketWriteError`                                                                                                                                                                                                                                                                    | `Effect.void` in place of the lazy failure                                                                                                                                                                                                                         |
+| existing H1       | test                                               | as today | The hello works for 14 apps in a row                                                                                                                                                                                                                                                                                                    | A one-slot cache also turns H1 red: the second class's proof is written under the first's schema                                                                                                                                                                   |
 
 Why K3 is one run and not drawn: the claim is about what is held, not about values, and a `gc()` per run would make
 it slow. Its 200 schemas come from `valueClasses` over seeds drawn once with `SEED`, so it still reaches every class
@@ -287,7 +309,7 @@ it("K3 ...", async () => {
   setFlagsFromString("--expose-gc");
   const gc: () => void = runInNewContext("gc");
   const refs: Array<WeakRef<object>> = [];
-  await Effect.runPromise(useAndDrop(refs).pipe(Effect.provide(recording)));  // makes, uses, keeps only WeakRefs
+  await Effect.runPromise(useAndDrop(refs).pipe(Effect.provide(recording))); // makes, uses, keeps only WeakRefs
   // A WeakRef keeps its value alive until the task that made it ends: let it end, then collect.
   await new Promise((done) => setTimeout(done, 10));
   gc();
@@ -371,14 +393,14 @@ wall time.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/transport/src/Hello.ts` | `Function` import; three `memoize`d builders and the three typed lookups; one sentence in the module doc | about 12 |
-| `kalfa/transport/src/cloudflare/internal/held.ts` | `Held` through one `memoize`d builder | about 5 |
-| `kalfa/transport/src/internal/jsonRpc.ts` | `JsonText` and its parsers, `Wire`'s and `Meta`'s parsers and `isState` as module constants; `write` and `read` use them | about 8 |
-| `kalfa/transport/src/MemorySocket.ts` | `refused` goes; the failure is built in `Effect.failSync` | about 3 |
-| `kalfa/transport/src/Kept.test.ts` | new: K1 to K3, the recording `Format`, the fake attachment socket | 0 (about 180 test lines) |
-| `kalfa/transport/src/Transport.test-support.ts` | only if K1 needs a helper that is not exported today (the builder exports it there, no copy) | 0 |
+| File                                              | What changes                                                                                                             | Product lines expected   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| `kalfa/transport/src/Hello.ts`                    | `Function` import; three `memoize`d builders and the three typed lookups; one sentence in the module doc                 | about 12                 |
+| `kalfa/transport/src/cloudflare/internal/held.ts` | `Held` through one `memoize`d builder                                                                                    | about 5                  |
+| `kalfa/transport/src/internal/jsonRpc.ts`         | `JsonText` and its parsers, `Wire`'s and `Meta`'s parsers and `isState` as module constants; `write` and `read` use them | about 8                  |
+| `kalfa/transport/src/MemorySocket.ts`             | `refused` goes; the failure is built in `Effect.failSync`                                                                | about 3                  |
+| `kalfa/transport/src/Kept.test.ts`                | new: K1 to K3, the recording `Format`, the fake attachment socket                                                        | 0 (about 180 test lines) |
+| `kalfa/transport/src/Transport.test-support.ts`   | only if K1 needs a helper that is not exported today (the builder exports it there, no copy)                             | 0                        |
 
 No README change: the README says what the functions do, and that does not change. No change to `index.ts`, no
 new export.

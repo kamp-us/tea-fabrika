@@ -13,6 +13,7 @@
 import { Deferred, Effect, Ref, Schedule } from "effect";
 import type { Duration, Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import type { Frame } from "../Frame.ts";
 import { Stalled } from "../Ping.ts";
 
@@ -35,7 +36,9 @@ export interface Keepalive {
  */
 export interface Running {
   readonly pongs: (frames: ReadonlyArray<Frame>) => Effect.Effect<Array<Frame>>;
-  readonly read: <A>(read: Effect.Effect<A, Socket.SocketError>) => Effect.Effect<A, Socket.SocketError>;
+  readonly read: <A>(
+    read: Effect.Effect<A, Socket.SocketError>,
+  ) => Effect.Effect<A, Socket.SocketError>;
 }
 
 /**
@@ -56,7 +59,9 @@ export const start = Effect.fnUntraced(function* (
   // The stall leaves the socket as Effect's own read failure, as Effect RPC carries its ping timeout; `Transport.socket` takes the
   // `Stalled` out of it.
   const stalled = new Stalled({ waiting: "pong" });
-  const failure = new Socket.SocketError({ reason: new Socket.SocketReadError({ cause: stalled }) });
+  const failure = new Socket.SocketError({
+    reason: new Socket.SocketReadError({ cause: stalled }),
+  });
 
   // One tick: whether the pinger goes on. A write that fails means the socket closed, which the reader sees for itself.
   const tick = Effect.gen(function* () {
@@ -91,13 +96,17 @@ export const start = Effect.fnUntraced(function* (
       Effect.suspend(() => {
         const rest = frames.filter((frame) => frame !== keepalive.pong);
 
-        return rest.length === frames.length ? Effect.succeed(rest) : Effect.as(Ref.set(unanswered, false), rest);
+        return rest.length === frames.length
+          ? Effect.succeed(rest)
+          : Effect.as(Ref.set(unanswered, false), rest);
       }),
     read: (read) =>
       Effect.raceFirst(
         Deferred.await(stall),
         Effect.catch(read, (error) =>
-          Effect.flatMap(Ref.get(stalling), (stalls) => (stalls ? Deferred.await(stall) : Effect.fail(error))),
+          Effect.flatMap(Ref.get(stalling), (stalls) =>
+            stalls ? Deferred.await(stall) : Effect.fail(error),
+          ),
         ),
       ),
   };

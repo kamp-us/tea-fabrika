@@ -19,6 +19,7 @@
 // parameters: an install generated from the current source, one of the five failures made from it,
 // a repeat, a new process, or a Project restart.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { expect } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -34,6 +35,7 @@ import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { Start } from "../processes/Process.ts";
 import { hash, type BuiltProgram } from "../runtime/Built.ts";
@@ -48,9 +50,12 @@ import { type Env, type ProjectDoorOptions, ProjectService, projectLayer } from 
 const SEED = 119120;
 
 /** A Promise the law awaited rejected: fast-check's failed assertion, or a Response body that did not read. */
-class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()("Rejected", {
-  cause: Schema.Defect(),
-}) {}
+class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
+  "Rejected",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const rejected = (cause: unknown) => new Rejected({ cause });
 
@@ -126,7 +131,10 @@ const declaration = (f: Fixture) => {
     inputs: { inc: f.inputPersonOnly ? { description: "Add", personOnly: true as const } : "Add" },
     outputs: {},
     writes: {
-      changed: { schema: Schema.TaggedStruct("changed", { count: Schema.Int }), personOnly: f.eventPersonOnly },
+      changed: {
+        schema: Schema.TaggedStruct("changed", { count: Schema.Int }),
+        personOnly: f.eventPersonOnly,
+      },
     },
     wake: () => null,
   });
@@ -138,7 +146,12 @@ const declaration = (f: Fixture) => {
 };
 
 /** What the brain pushed to one Process object, and what that object answers. */
-type Pushed = { readonly name: string; readonly load: string; readonly program: string; readonly hash: string };
+type Pushed = {
+  readonly name: string;
+  readonly load: string;
+  readonly program: string;
+  readonly hash: string;
+};
 
 expectTypeOf<Omit<Pushed, "name">>().toEqualTypeOf<Parameters<ProcessBinding["swap"]>[0]>();
 
@@ -153,7 +166,10 @@ const entryOf = (row: Readonly<Record<string, unknown>>) => ({
 });
 
 /** One booted Project over one SQLite file, with every platform handle recorded. */
-export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: ReadonlyArray<Fixture> = []) {
+export const instance = Effect.fnUntraced(function* (
+  builtIn: Fixture,
+  others: ReadonlyArray<Fixture> = [],
+) {
   const services = yield* Effect.context<never>();
   const parent = yield* Scope.Scope;
 
@@ -222,7 +238,8 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
   let context: Context.Context<ProjectService>;
   let scope: Scope.Closeable;
   let doorPolicy: ProjectDoorOptions["policy"];
-  const run = <A, E>(work: Effect.Effect<A, E, ProjectService>) => Effect.suspend(() => Effect.provide(work, context));
+  const run = <A, E>(work: Effect.Effect<A, E, ProjectService>) =>
+    Effect.suspend(() => Effect.provide(work, context));
 
   // SAFETY: the composition calls PROJECT's code install, failure and object calls and PROCESS's lifecycle calls, doubled below.
   const env = {
@@ -230,11 +247,17 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
     PROJECT: {
       getByName: () => ({
         codeInstall: (install: unknown) =>
-          Effect.runPromiseWith(services)(run(Effect.flatMap(ProjectService, (p) => p.codeInstall(install)))),
+          Effect.runPromiseWith(services)(
+            run(Effect.flatMap(ProjectService, (p) => p.codeInstall(install))),
+          ),
         codeFailed: (fact: unknown) =>
-          Effect.runPromiseWith(services)(run(Effect.flatMap(ProjectService, (p) => p.codeFailed(fact)))),
+          Effect.runPromiseWith(services)(
+            run(Effect.flatMap(ProjectService, (p) => p.codeFailed(fact))),
+          ),
         processObject: (pid: string) =>
-          Effect.runPromiseWith(services)(run(Effect.flatMap(ProjectService, (p) => p.processObject(pid)))),
+          Effect.runPromiseWith(services)(
+            run(Effect.flatMap(ProjectService, (p) => p.processObject(pid))),
+          ),
       }),
     },
     PROCESS: {
@@ -273,7 +296,9 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
                 .map(
                   (row) =>
                     Schema.decodeUnknownSync(
-                      Schema.fromJsonString(Schema.Struct({ hash: CodeEvent.cases["code.loaded"].fields.hash })),
+                      Schema.fromJsonString(
+                        Schema.Struct({ hash: CodeEvent.cases["code.loaded"].fields.hash }),
+                      ),
                     )(String(row.body)).hash,
                 ),
             );
@@ -307,7 +332,9 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
         };
       },
     },
-    CONNECTION: { getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }) },
+    CONNECTION: {
+      getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }),
+    },
     RECORD: { getByName: () => ({ write: async () => ({ _tag: "written" }) }) },
     MEASUREMENTS: {},
     LOADER: {
@@ -365,7 +392,8 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
       "checkDelivery",
     ].map((method) => [
       method,
-      () => (method === "retire" ? Effect.void : Effect.die(`the door is not under test: ${method}`)),
+      () =>
+        method === "retire" ? Effect.void : Effect.die(`the door is not under test: ${method}`),
     ]),
   );
 
@@ -432,11 +460,15 @@ export const instance = Effect.fnUntraced(function* (builtIn: Fixture, others: R
       yield* boot();
     }),
     /** `gateway/code` and every other stream, as the ledger holds them, in log order. */
-    entries: () => sql.exec("SELECT stream, id, rev, _tag, body, build FROM entries ORDER BY rev").map(entryOf),
+    entries: () =>
+      sql.exec("SELECT stream, id, rev, _tag, body, build FROM entries ORDER BY rev").map(entryOf),
     /** The one entry with `id`, read by id: what `entries().find((e) => e.id === id)` gave, without decoding every row. */
     entry: (id: string): ReturnType<typeof entryOf> | undefined =>
       sql
-        .exec("SELECT stream, id, rev, _tag, body, build FROM entries WHERE id=? ORDER BY rev LIMIT 1", id)
+        .exec(
+          "SELECT stream, id, rev, _tag, body, build FROM entries WHERE id=? ORDER BY rev LIMIT 1",
+          id,
+        )
         .map(entryOf)[0],
   };
 });
@@ -445,17 +477,29 @@ type Instance = Effect.Success<ReturnType<typeof instance>>;
 
 export const code = (i: Instance) => i.entries().filter((e) => e.stream === "gateway/code");
 
-export const install = Effect.fnUntraced(function* (i: Instance, id: string, f: Fixture, pad = 0, from = "watch") {
+export const install = Effect.fnUntraced(function* (
+  i: Instance,
+  id: string,
+  f: Fixture,
+  pad = 0,
+  from = "watch",
+) {
   const source = sourceFor(f, pad);
   const digest = yield* hash(source);
   i.sources.set(digest, source);
   // SAFETY: no caller passes `from`, so it is always "watch", one of the origins the From schema takes.
-  const answer = yield* i.run(i.p.codeInstall({ id, program: PROGRAM, hash: digest, source, from: from as never }));
+  const answer = yield* i.run(
+    i.p.codeInstall({ id, program: PROGRAM, hash: digest, source, from: from as never }),
+  );
 
   return { digest, answer };
 });
 
-export const checkPolicies = Effect.fnUntraced(function* (i: Instance, n: number, phase: "before" | "after") {
+export const checkPolicies = Effect.fnUntraced(function* (
+  i: Instance,
+  n: number,
+  phase: "before" | "after",
+) {
   for (const [name, descriptor] of i.descriptors) {
     const code = i.running.get(descriptor.id)!;
     const kept = readFixture(i.sources.get(code)!);
@@ -465,7 +509,9 @@ export const checkPolicies = Effect.fnUntraced(function* (i: Instance, n: number
       events: kept.eventPersonOnly ? ["changed"] : [],
     };
 
-    expect(yield* i.policy(descriptor.id), `${name}'s running code decides its policy`).toEqual(expected);
+    expect(yield* i.policy(descriptor.id), `${name}'s running code decides its policy`).toEqual(
+      expected,
+    );
     const id = `policy-own:${n}:${phase}:${name}`;
     yield* i.run(i.p.own(descriptor.id, id, `app/${name}`, { _tag: "changed" }));
     expect(i.entry(id)?.build).toBe(code);
@@ -506,18 +552,27 @@ export const origin: Parameters<ProjectService["Service"]["start"]>[1] = {
   build: BRAIN_BUILD,
 };
 
-export const law = (body: (g: fc.GeneratorValue) => Effect.Effect<void, unknown, Scope.Scope>, runs: number) =>
+export const law = (
+  body: (g: fc.GeneratorValue) => Effect.Effect<void, unknown, Scope.Scope>,
+  runs: number,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
     // edge: fast-check owns the Promise callback; each generated run owns a fresh Effect scope.
-    const property = fc.asyncProperty(fc.gen(), (g) => Effect.runPromiseWith(context)(Effect.scoped(body(g))));
+    const property = fc.asyncProperty(fc.gen(), (g) =>
+      Effect.runPromiseWith(context)(Effect.scoped(body(g))),
+    );
     const options = { seed: SEED, numRuns: runs, endOnFailure: true };
     // edge: fast-check answers its assertion through a Promise.
     yield* Effect.tryPromise({ try: () => fc.assert(property, options), catch: rejected });
   });
 
 /** A walk over one booted Project: installs, failures made from the current source, starts and restarts. */
-export const walk = Effect.fnUntraced(function* (g: fc.GeneratorValue, steps: number, presses: boolean) {
+export const walk = Effect.fnUntraced(function* (
+  g: fc.GeneratorValue,
+  steps: number,
+  presses: boolean,
+) {
   const builtIn = baseFixture();
   const i = yield* instance(builtIn);
   const failed = new Set<string>();
@@ -583,7 +638,9 @@ export const walk = Effect.fnUntraced(function* (g: fc.GeneratorValue, steps: nu
         }),
       );
       const added = code(i).slice(before);
-      expect(added.map((e) => [e.tag, e.body.reason, e.body.hash])).toEqual([["code.failed", move, null]]);
+      expect(added.map((e) => [e.tag, e.body.reason, e.body.hash])).toEqual([
+        ["code.failed", move, null],
+      ]);
     } else if (move === "restart") {
       const expected = [...i.descriptors.values()]
         .filter((d) => i.running.get(d.id) !== selected)
@@ -599,20 +656,32 @@ export const walk = Effect.fnUntraced(function* (g: fc.GeneratorValue, steps: nu
     } else if (move === "own") {
       const live = [...i.descriptors.values()];
       const descriptor = live[g(fc.nat, { max: live.length - 1 })]!;
-      yield* i.run(i.p.own(descriptor.id, `record_${n}`, `app/${descriptor.id}`, { _tag: "changed", count: n }));
+      yield* i.run(
+        i.p.own(descriptor.id, `record_${n}`, `app/${descriptor.id}`, {
+          _tag: "changed",
+          count: n,
+        }),
+      );
       expect(i.entry(`record_${n}`)?.build).toBe(i.running.get(descriptor.id));
     } else if (move === "start") {
       const name = `counter:${++names}`;
       yield* i.run(
-        i.p.start(Start.cases.first.make({ id: `start:${name}`, name, code: { program: PROGRAM, hash: selected } }), {
-          by: "SHA256:brain",
-          for: "brain",
-          sentAt: "2026-11-11T00:00:00Z",
-          seen: 0,
-          parent: null,
-          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-          build: BRAIN_BUILD,
-        }),
+        i.p.start(
+          Start.cases.first.make({
+            id: `start:${name}`,
+            name,
+            code: { program: PROGRAM, hash: selected },
+          }),
+          {
+            by: "SHA256:brain",
+            for: "brain",
+            sentAt: "2026-11-11T00:00:00Z",
+            seen: 0,
+            parent: null,
+            traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+            build: BRAIN_BUILD,
+          },
+        ),
       );
       // A new process starts on the selected code, never on a failed one.
       expect(i.descriptors.get(name)?.build).toBe(selected);
@@ -627,7 +696,9 @@ export const walk = Effect.fnUntraced(function* (g: fc.GeneratorValue, steps: nu
       const { digest, answer } = yield* install(i, `install_${n}`, bad, pad);
       expect(answer).toEqual({ _tag: "failed", reason: move });
       const added = code(i).slice(before);
-      expect(added.map((e) => [e.tag, e.body.reason, e.body.hash])).toEqual([["code.failed", move, digest]]);
+      expect(added.map((e) => [e.tag, e.body.reason, e.body.hash])).toEqual([
+        ["code.failed", move, digest],
+      ]);
       expect(i.pushed, "a failed hash reaches no process").toHaveLength(pushes);
       failed.add(digest);
 

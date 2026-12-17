@@ -33,12 +33,12 @@ flowchart TD
 
 Four places sit next to each other, and material often arrives in the wrong one's clothes:
 
-| Place | Holds |
-|---|---|
-| `.kalfa/patterns/` | how the code is shaped now |
-| `.kalfa/decisions/` | why, and its history |
-| `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means |
-| `experiments/` and `field/` | what was measured, on a date |
+| Place                                                              | Holds                        |
+| ------------------------------------------------------------------ | ---------------------------- |
+| `.kalfa/patterns/`                                                 | how the code is shaped now   |
+| `.kalfa/decisions/`                                                | why, and its history         |
+| `.kalfa/glossary/GLOSSARY-MAP.md` and each context's `GLOSSARY.md` | what a word means            |
+| `experiments/` and `field/`                                        | what was measured, on a date |
 
 The mix-up that really happens is **the why**. A pattern doc that argues why a choice was made has
 swallowed a decision, and the swallowed copy is the one that rots: the decision file is kept, your
@@ -60,7 +60,7 @@ decision's reason as "below the bar", which is true and answers the wrong questi
 
 Most material that feels like a pattern is not one. **Declining is the most useful thing this skill
 does**: a corpus grows by adding, and nobody removes a doc. The bar lives in
-the `patterns` prompt, which `kalfa records patterns` prints first. Apply it as written, and
+the `patterns` prompt, which `pnpm kalfa records patterns` prints first. Apply it as written, and
 soften nothing. In short, there are two ways in:
 
 - **A shape in use:** real source and tests here show a reusable shape and where it stops. No
@@ -75,7 +75,7 @@ are below the bar. Writing nothing is a correct result.
 ## 3. Read the library before you add to it
 
 ```sh
-kalfa records patterns
+pnpm kalfa records patterns
 ```
 
 It lists each doc by the `where` in its own frontmatter. Open the docs near your shape and read their `when`. A doc
@@ -131,7 +131,7 @@ tree. Check it, but do not treat it as a dead pointer.
 **The source is the authority and the doc is the claim.** When they disagree, the doc is wrong. That
 holds most of all in a re-ground: the doc you are fixing is the least trustworthy thing you will read,
 since you were sent to correct it. Read the shape out of the code and the tests first (a test that
-exercises the shape *is* the worked example, cleaned up), then check the old prose against what you
+exercises the shape _is_ the worked example, cleaned up), then check the old prose against what you
 found. Reading the doc first anchors you to the claim you are meant to test.
 
 Every rule, default and anti-pattern points at a real file with `path:line`. If you cannot point at
@@ -216,12 +216,12 @@ The Mermaid rules, which diagram fits which idea and what breaks on GitHub are i
 
 ## End as exactly one of these
 
-| Result | What happened |
-|---|---|
-| **recorded** | a new doc exists with its frontmatter; not committed |
-| **re-grounded** | an existing doc now matches its source; edits not committed |
-| **declined** | below the bar, or a why already carried at its one home; name which; nothing written |
-| **routed** | another place owns it, named; nothing written here |
+| Result          | What happened                                                                        |
+| --------------- | ------------------------------------------------------------------------------------ |
+| **recorded**    | a new doc exists with its frontmatter; not committed                                 |
+| **re-grounded** | an existing doc now matches its source; edits not committed                          |
+| **declined**    | below the bar, or a why already carried at its one home; name which; nothing written |
+| **routed**      | another place owns it, named; nothing written here                                   |
 
 Report the result, the doc's path, and for a re-ground what changed and which `path:line` proved it.
 

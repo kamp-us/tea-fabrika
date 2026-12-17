@@ -17,6 +17,7 @@ import { Array as Arr } from "effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as fc from "fast-check";
+
 import { noPromises } from "./no-promises.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 
@@ -95,9 +96,13 @@ it("O8 no-promises: refuses every Promise shape and each Promise call of the ins
       });
 
       const lines: ReadonlyArray<Line> = [
-        ...(imported.length === 0 ? [] : [[`import { ${Arr.join(imported, ", ")} } from "effect";`, 0] satisfies Line]),
+        ...(imported.length === 0
+          ? []
+          : [[`import { ${Arr.join(imported, ", ")} } from "effect";`, 0] satisfies Line]),
         ["declare const p: Promise<number>;", 0],
-        ...Arr.flatMap(calls, ({ header }): ReadonlyArray<Line> => (header === null ? [] : [[header, 0]])),
+        ...Arr.flatMap(calls, ({ header }): ReadonlyArray<Line> =>
+          header === null ? [] : [[header, 0]],
+        ),
         ...SHAPES,
         ...Arr.map(calls, ({ text }): Line => [text, 1]),
         ...PASSES,

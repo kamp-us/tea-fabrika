@@ -1,21 +1,13 @@
 {
   "name": "@kalfa/program",
   "version": "0.2.0",
-  "type": "module",
   "description": "Program: a named piece of work with named states, run as a stream of messages on a journal.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/program#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/program"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/program#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p ."
   },
   "files": [
     "dist",
@@ -24,6 +16,7 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
@@ -33,7 +26,6 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
-    "access": "public",
     "exports": {
       ".": "./dist/index.js",
       "./cloudflare": "./dist/cloudflare.js",
@@ -41,24 +33,19 @@
       "./memory": "./dist/memory.js",
       "./view": "./dist/view.js",
       "./package.json": "./package.json"
-    }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@demlik/tea": "catalog:",
     "@kalfa/ledger": "workspace:^"
-  },
-  "peerDependencies": {
-    "@cloudflare/workers-types": "catalog:peers",
-    "@kalfa/transport": "workspace:^",
-    "effect": "catalog:peers"
-  },
-  "peerDependenciesMeta": {
-    "@cloudflare/workers-types": {
-      "optional": true
-    },
-    "@kalfa/transport": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -75,5 +62,18 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:peers",
+    "@kalfa/transport": "workspace:^",
+    "effect": "catalog:peers"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "@kalfa/transport": {
+      "optional": true
+    }
   }
 }

@@ -2,10 +2,12 @@ import { applyCell } from "@demlik/tea";
 import { propertyInvariant } from "@demlik/tea/pbt";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
+
 import { defaults } from "../desk/keymap.ts";
 import { type Editor, type EditorCmd, type EditorMsg, editorMachine } from "./machine.ts";
 
-const step = (model: Editor, msg: EditorMsg) => applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg);
+const step = (model: Editor, msg: EditorMsg) =>
+  applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg);
 
 const event = (key: string, mods = {}) => ({
   key,
@@ -26,9 +28,12 @@ describe("today's recording laws", () => {
     try {
       fc.assert(
         fc.property(
-          fc.array(fc.constantFrom("Shift", "Control", "Alt", "Meta", "Dead", "Unidentified", "Process"), {
-            maxLength: 30,
-          }),
+          fc.array(
+            fc.constantFrom("Shift", "Control", "Alt", "Meta", "Dead", "Unidentified", "Process"),
+            {
+              maxLength: 30,
+            },
+          ),
           fc.integer({ min: 1, max: 2_000_000_000 }),
           (noise, delay) => {
             let model = editorMachine.init(defaults, undefined)[0];
@@ -57,10 +62,12 @@ describe("today's recording laws", () => {
             expect(out).toEqual([]);
             vi.advanceTimersByTime(delay);
             expect(vi.getTimerCount()).toBe(0);
-            expect(step(composed, { type: "press", press: event("m") })[0].recording).toMatchObject({
-              _tag: "candidate",
-              keys: [{ _tag: "after_prefix", key: "m" }],
-            });
+            expect(step(composed, { type: "press", press: event("m") })[0].recording).toMatchObject(
+              {
+                _tag: "candidate",
+                keys: [{ _tag: "after_prefix", key: "m" }],
+              },
+            );
           },
         ),
         { seed: 119120, numRuns: 100 },
@@ -109,7 +116,9 @@ describe("today's editor laws on tea's pbt", () => {
       fc.array(msg, { maxLength: 30 }),
       ({ next, cmds }) =>
         cmds.length === 0 ||
-        (cmds.length === 1 && next.recording._tag === "saving" && next.recording.request === cmds[0]?.request),
+        (cmds.length === 1 &&
+          next.recording._tag === "saving" &&
+          next.recording.request === cmds[0]?.request),
       { numRuns: 300, seed: 1 },
     );
   });

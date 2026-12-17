@@ -16,8 +16,13 @@ newly refuses as one it must accept. The pull request says `Closes #2890`.
 //    that draws a list of distinct actions and orders it, so every draw is valid and every size from 1 to 8 is reached.
 export const Actions = Schema.declare(isActions, {
   expected: "actions: at least one, with no repeat, in the glossary's order",
-  toCodecArbitrary: () => Schema.linkDecoding<ReadonlyArray<Action>>()(DrawnActions, SchemaGetter.transform(ordered)),
-  toCodecJson: () => Schema.link<ReadonlyArray<Action>>()(Schema.Array(Action), { decode: passthrough(), encode: passthrough() }),
+  toCodecArbitrary: () =>
+    Schema.linkDecoding<ReadonlyArray<Action>>()(DrawnActions, SchemaGetter.transform(ordered)),
+  toCodecJson: () =>
+    Schema.link<ReadonlyArray<Action>>()(Schema.Array(Action), {
+      decode: passthrough(),
+      encode: passthrough(),
+    }),
 });
 // 2. RepositoryPath's part alphabet is one regular expression, used as the rule and as the generator's pattern. It refuses what a
 //    Permissions reference id refuses (`\s`, `#`, `:`) plus `/` and every control character.
@@ -106,14 +111,14 @@ const SHAPE = new RegExp(`^${PART}(?:/${PART})+$`, "u");
 
 Probed on this branch with a throwaway test (deleted), effect 4.1.3, fixed seeds:
 
-| Schema | `Arbitrary.schema` result |
-| --- | --- |
-| `Actions` today | draws, 138 discards per 100 runs; of 300 draws, lengths 1:240, 2:41, 3:17, 4:2, never 5 to 8 |
-| `RepositoryPath` today | `Exhausted`, 0 runs, 1001 discards |
-| `Asked`, `Given` today | `Exhausted`, 0 runs, 1001 discards |
-| declared `Actions` (sketch above) | 300 draws, lengths 1:84 and 27 to 35 for each of 2 to 8 |
-| `SHAPE` as the rule and the pattern | 2000 draws, up to 5 parts, wide and ASCII characters, dots |
-| a `Given`-shaped struct with both | 200 runs passed, 47 discards (none from `Actions`) |
+| Schema                              | `Arbitrary.schema` result                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------- |
+| `Actions` today                     | draws, 138 discards per 100 runs; of 300 draws, lengths 1:240, 2:41, 3:17, 4:2, never 5 to 8 |
+| `RepositoryPath` today              | `Exhausted`, 0 runs, 1001 discards                                                           |
+| `Asked`, `Given` today              | `Exhausted`, 0 runs, 1001 discards                                                           |
+| declared `Actions` (sketch above)   | 300 draws, lengths 1:84 and 27 to 35 for each of 2 to 8                                      |
+| `SHAPE` as the rule and the pattern | 2000 draws, up to 5 parts, wide and ASCII characters, dots                                   |
+| a `Given`-shaped struct with both   | 200 runs passed, 47 discards (none from `Actions`)                                           |
 
 And: `RepositoryPath` accepts `a/b:c`, `a/b#c` and `a/b﻿c`; `/^[^\s#:]+$/u` refuses `b﻿c`.
 
@@ -146,13 +151,13 @@ A path text `kamp-us/a:b` is refused at step 1's filter: `:` is outside `PART`. 
 
 ## Laws
 
-| Law | Kind | Inputs | Says | Plant (wrong product code that turns it red) |
-| --- | --- | --- | --- | --- |
-| V1 (extended) | test, `it.prop` | V1's drawn word and place, (c) | `RepositoryPath` refuses each of the named refused classes, now with "a colon", "a hash" and "U+FEFF" in `pathRefused`, and every member of the new whole class "a character a Permissions reference id refuses", (c). Accepted classes unchanged. | let `:` through (`a colon` red); let `#` through (`a hash` red); keep White_Space in place of `\s` (U+FEFF red, (c) red); refuse only ASCII `\s` (U+00A0 to U+3000 members of (c) red) |
-| V11 | test, `it.effect` over `Arbitrary.sampleEffect` | (m), (g) | `Arbitrary.schema(Actions)` samples 500 with no `SampleError`, each draw `Schema.is(Actions)`, every length 1 to 8 and every action reached; `Asked` and `Given` each sample 200 with no `SampleError`, each draw `Schema.is` of its class | `Actions` back to the filter (lengths 5 to 8 red; (g) `SampleError` while the path has no pattern); the link with no `ordered` transform (draws discarded, reach red); drop the pattern from `RepositoryPath` ((g) red) |
-| V12 | test, `it.effect` over `Arbitrary.sampleEffect` | (k) | `Arbitrary.schema(RepositoryPath)` samples 500 with no `SampleError`; each draw decodes as written; each draw's `AccessGrant.object(path)` is `repository:` and an id matching `^[^\s#:]+$` under `u` (Permissions' rule, written out); the sample reaches (k1) to (k4) | drop the pattern (`SampleError` red); let `:` into both the rule and the pattern (an id red); a pattern of only `[a-z/]` ((k1) red) |
-| V9 (as is) | test | today's | `Actions` refuses empty, repeats, another order; `Asked`, `Given`, `GrantRefused` round trip through JSON | drop `toCodecJson` from the declaration, if V9 goes red without it; else the link is needless and is dropped |
-| typecheck (as is) | type | none | `AccessGrant.Actions` stays `ReadonlyArray<Action>`; `AccessGrant.types.test.ts:46` already pins `gives` to it | declare with `unknown` as the guard's type |
+| Law               | Kind                                            | Inputs                         | Says                                                                                                                                                                                                                                                                    | Plant (wrong product code that turns it red)                                                                                                                                                                            |
+| ----------------- | ----------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| V1 (extended)     | test, `it.prop`                                 | V1's drawn word and place, (c) | `RepositoryPath` refuses each of the named refused classes, now with "a colon", "a hash" and "U+FEFF" in `pathRefused`, and every member of the new whole class "a character a Permissions reference id refuses", (c). Accepted classes unchanged.                      | let `:` through (`a colon` red); let `#` through (`a hash` red); keep White_Space in place of `\s` (U+FEFF red, (c) red); refuse only ASCII `\s` (U+00A0 to U+3000 members of (c) red)                                  |
+| V11               | test, `it.effect` over `Arbitrary.sampleEffect` | (m), (g)                       | `Arbitrary.schema(Actions)` samples 500 with no `SampleError`, each draw `Schema.is(Actions)`, every length 1 to 8 and every action reached; `Asked` and `Given` each sample 200 with no `SampleError`, each draw `Schema.is` of its class                              | `Actions` back to the filter (lengths 5 to 8 red; (g) `SampleError` while the path has no pattern); the link with no `ordered` transform (draws discarded, reach red); drop the pattern from `RepositoryPath` ((g) red) |
+| V12               | test, `it.effect` over `Arbitrary.sampleEffect` | (k)                            | `Arbitrary.schema(RepositoryPath)` samples 500 with no `SampleError`; each draw decodes as written; each draw's `AccessGrant.object(path)` is `repository:` and an id matching `^[^\s#:]+$` under `u` (Permissions' rule, written out); the sample reaches (k1) to (k4) | drop the pattern (`SampleError` red); let `:` into both the rule and the pattern (an id red); a pattern of only `[a-z/]` ((k1) red)                                                                                     |
+| V9 (as is)        | test                                            | today's                        | `Actions` refuses empty, repeats, another order; `Asked`, `Given`, `GrantRefused` round trip through JSON                                                                                                                                                               | drop `toCodecJson` from the declaration, if V9 goes red without it; else the link is needless and is dropped                                                                                                            |
+| typecheck (as is) | type                                            | none                           | `AccessGrant.Actions` stays `ReadonlyArray<Action>`; `AccessGrant.types.test.ts:46` already pins `gives` to it                                                                                                                                                          | declare with `unknown` as the guard's type                                                                                                                                                                              |
 
 Why V11 and V12 sample instead of `it.prop` per draw: the law is about the generator's reach, which no single draw shows. Each still uses
 generated input. Both use fixed seeds, as the package's other laws do (`SEED` in `CodeHost.test-support.ts`). V11 goes at the end of
@@ -160,16 +165,16 @@ generated input. Both use fixed seeds, as the package's other laws do (`SEED` in
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/internal/action.ts` | `Actions` as a declaration with `toCodecArbitrary` (and `toCodecJson` if V9 needs it), its doc | +25 |
-| `kalfa/codehost/src/AccessGrant.ts` | delete `inOrder` and `Actions` (lines 34 to 52), re-export `Actions` on the existing export line | -18, +1 |
-| `kalfa/codehost/src/RepositoryPath.ts` | `PART`, `SHAPE`, the rule over them, the pattern hint, the doc says the alphabet and why | about +12, -12 |
-| `kalfa/codehost/README.md` | lines 209 to 210: every path is a Permissions reference id; the alphabet line under "A repository path" | 3 (prose) |
-| `kalfa/permissions/src/Reference.ts` | doc comment: "no whitespace" becomes the exact `\s` class, naming U+FEFF | 1 to 2 (doc) |
-| `kalfa/codehost/src/CodeHost.test-support.ts` | three `pathRefused` rows; a fourth whole class (c) | test support |
-| `kalfa/codehost/src/Values.test.ts` | V1 plant comment; V12 | test |
-| `kalfa/codehost/src/AccessGrant.test.ts` | V11 | test |
+| File                                          | Change                                                                                                  | Product lines expected |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/codehost/src/internal/action.ts`       | `Actions` as a declaration with `toCodecArbitrary` (and `toCodecJson` if V9 needs it), its doc          | +25                    |
+| `kalfa/codehost/src/AccessGrant.ts`           | delete `inOrder` and `Actions` (lines 34 to 52), re-export `Actions` on the existing export line        | -18, +1                |
+| `kalfa/codehost/src/RepositoryPath.ts`        | `PART`, `SHAPE`, the rule over them, the pattern hint, the doc says the alphabet and why                | about +12, -12         |
+| `kalfa/codehost/README.md`                    | lines 209 to 210: every path is a Permissions reference id; the alphabet line under "A repository path" | 3 (prose)              |
+| `kalfa/permissions/src/Reference.ts`          | doc comment: "no whitespace" becomes the exact `\s` class, naming U+FEFF                                | 1 to 2 (doc)           |
+| `kalfa/codehost/src/CodeHost.test-support.ts` | three `pathRefused` rows; a fourth whole class (c)                                                      | test support           |
+| `kalfa/codehost/src/Values.test.ts`           | V1 plant comment; V12                                                                                   | test                   |
+| `kalfa/codehost/src/AccessGrant.test.ts`      | V11                                                                                                     | test                   |
 
 No new dependency, no lockfile change, no `layer-rules.json` change. No new domain word: "repository path", "action" and "reference" are
 in the glossaries already.

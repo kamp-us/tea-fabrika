@@ -84,10 +84,10 @@ checked against the schema's `AgentNotification`, `ClientNotification` and `Canc
 [`schema/v1/schema.json`](https://github.com/agentclientprotocol/agent-client-protocol/blob/56331565417adce881793622a4ad1e326a78be5d/schema/v1/schema.json),
 and the [overview page](https://agentclientprotocol.com/protocol/v1/overview).
 
-| Direction | Requests (get a response) | Notifications (no response) |
-|---|---|---|
-| Client to agent | `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/resume`, `session/list`, `session/delete`, `session/close`, `session/prompt`, `session/set_mode`, `session/set_config_option` | `session/cancel`, `$/cancel_request` |
-| Agent to client | `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release` | `session/update`, `elicitation/complete`, `$/cancel_request` |
+| Direction       | Requests (get a response)                                                                                                                                                                                     | Notifications (no response)                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Client to agent | `initialize`, `authenticate`, `logout`, `session/new`, `session/load`, `session/resume`, `session/list`, `session/delete`, `session/close`, `session/prompt`, `session/set_mode`, `session/set_config_option` | `session/cancel`, `$/cancel_request`                         |
+| Agent to client | `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `terminal/output`, `terminal/wait_for_exit`, `terminal/kill`, `terminal/release`            | `session/update`, `elicitation/complete`, `$/cancel_request` |
 
 Notes:
 
@@ -148,23 +148,23 @@ All from the [overview](https://agentclientprotocol.com/protocol/v1/overview), t
 [prompt turn page](https://agentclientprotocol.com/protocol/v1/prompt-turn) and the
 [session setup page](https://agentclientprotocol.com/protocol/v1/session-setup).
 
-| Word | What ACP means |
-|---|---|
-| Client / Agent | The client is the UI side (editor, other UI, or "another agent"). The agent is the program that "uses generative AI to autonomously modify code" and "typically runs as a subprocess of the Client". |
-| Session | One conversation with its own context, history and state. One agent runs many. Named by a `sessionId`. |
-| Prompt turn | One cycle that starts with a user message (`session/prompt`) and ends when the agent answers with a stop reason. It can hold many model calls and tool calls. |
-| Prompt | The user message: a list of content blocks. |
-| Session update | A `session/update` notification: streamed output, tool activity, or a change of session state. |
-| Stop reason | Why the agent ended the turn. |
-| Tool call | One tool use, with a `toolCallId`, a `kind` and a status: `pending`, `in_progress`, `completed`, `failed`. |
-| Tool kind | `read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `switch_mode`, `other`. |
-| Mode | An older, single-purpose setting (for example "ask" or "code"). Marked as going away in favor of config options. |
-| Config option | A setting the agent lists and the client may change (model, mode, effort and more). Has an `id`, a `category`, a type (`select`, or `boolean` if the client opted in) and a `currentValue`. |
-| Capability | A flag in `initialize` that says an optional feature exists. An omitted capability means "not supported". |
-| Elicitation | The agent asks the user for structured input, as a form or a URL. |
-| Notice | A live message to the user that is not part of the conversation. |
-| Compaction | The agent shrinks its context and tells the client. |
-| Child session / subagent | A session an agent creates and owns for work it delegates. |
+| Word                     | What ACP means                                                                                                                                                                                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client / Agent           | The client is the UI side (editor, other UI, or "another agent"). The agent is the program that "uses generative AI to autonomously modify code" and "typically runs as a subprocess of the Client". |
+| Session                  | One conversation with its own context, history and state. One agent runs many. Named by a `sessionId`.                                                                                               |
+| Prompt turn              | One cycle that starts with a user message (`session/prompt`) and ends when the agent answers with a stop reason. It can hold many model calls and tool calls.                                        |
+| Prompt                   | The user message: a list of content blocks.                                                                                                                                                          |
+| Session update           | A `session/update` notification: streamed output, tool activity, or a change of session state.                                                                                                       |
+| Stop reason              | Why the agent ended the turn.                                                                                                                                                                        |
+| Tool call                | One tool use, with a `toolCallId`, a `kind` and a status: `pending`, `in_progress`, `completed`, `failed`.                                                                                           |
+| Tool kind                | `read`, `edit`, `delete`, `move`, `search`, `execute`, `think`, `fetch`, `switch_mode`, `other`.                                                                                                     |
+| Mode                     | An older, single-purpose setting (for example "ask" or "code"). Marked as going away in favor of config options.                                                                                     |
+| Config option            | A setting the agent lists and the client may change (model, mode, effort and more). Has an `id`, a `category`, a type (`select`, or `boolean` if the client opted in) and a `currentValue`.          |
+| Capability               | A flag in `initialize` that says an optional feature exists. An omitted capability means "not supported".                                                                                            |
+| Elicitation              | The agent asks the user for structured input, as a form or a URL.                                                                                                                                    |
+| Notice                   | A live message to the user that is not part of the conversation.                                                                                                                                     |
+| Compaction               | The agent shrinks its context and tells the client.                                                                                                                                                  |
+| Child session / subagent | A session an agent creates and owns for work it delegates.                                                                                                                                           |
 
 ### Stop reasons
 

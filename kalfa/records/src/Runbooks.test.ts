@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import { Finding } from "./Finding.ts";
 import { HEADINGS, ROOT, runbook, SKILL, slug, Words, world } from "./Records.test-support.ts";
 import * as Runbooks from "./Runbooks.ts";
@@ -26,7 +27,11 @@ const Plain = Schema.Struct({ fault: PlainFault, name: Words });
 type Expected = { readonly path: string; readonly rule: string; readonly raw: string };
 
 const order = (a: Expected, b: Expected) =>
-  a.path + a.rule + a.raw < b.path + b.rule + b.raw ? -1 : a.path + a.rule + a.raw > b.path + b.rule + b.raw ? 1 : 0;
+  a.path + a.rule + a.raw < b.path + b.rule + b.raw
+    ? -1
+    : a.path + a.rule + a.raw > b.path + b.rule + b.raw
+      ? 1
+      : 0;
 
 // Plants: ask for the headings of every
 // runbook, not the sev ones; read the skill for only the first link; skip the skill's dangling links.
@@ -103,9 +108,10 @@ it.effect.prop(
 
       expect(found, "only runbook findings").toHaveLength(all.length);
 
-      expect(found.map(({ path, rule, raw }) => ({ path, rule, raw })).sort(order), JSON.stringify(found)).toEqual(
-        expected.sort(order),
-      );
+      expect(
+        found.map(({ path, rule, raw }) => ({ path, rule, raw })).sort(order),
+        JSON.stringify(found),
+      ).toEqual(expected.sort(order));
 
       // The line of a dangling link is the link's.
       for (const finding of found) {

@@ -13,6 +13,7 @@ import {
   References,
   Schema,
 } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { EmptyTypes } from "../Errors.ts";
 import {
@@ -77,7 +78,14 @@ import {
   waitRaw,
   waitTexture,
 } from "../Wait.test-support.ts";
-import { type Subject, type SuiteOptions, REQUESTS, clock, wanted, onFresh } from "./common.test-support.ts";
+import {
+  type Subject,
+  type SuiteOptions,
+  REQUESTS,
+  clock,
+  wanted,
+  onFresh,
+} from "./common.test-support.ts";
 import { listPageSpans } from "./name-pages.test-support.ts";
 import { readPageSpans } from "./pages.test-support.ts";
 
@@ -107,7 +115,11 @@ interface Spec {
   readonly stream: string;
   readonly entryId: string;
   /** The entry sent. An object with a `type` is the one `typeTwice` changes. */
-  readonly entry: { readonly type: string; readonly body: unknown; readonly metadata?: unknown } | null;
+  readonly entry: {
+    readonly type: string;
+    readonly body: unknown;
+    readonly metadata?: unknown;
+  } | null;
   /** The `expectedRevision` sent, when one is. */
   readonly expected?: number;
   /** Whether the check gets as far as reading `expectedRevision` (its step 7), and so reads it once. */
@@ -123,7 +135,9 @@ const sendSpec = (ledger: Service, call: Spec) =>
     stream: call.stream,
     id: call.entryId,
     entry: call.entry,
-    options: call.options ?? (call.expected === undefined ? undefined : { expectedRevision: call.expected }),
+    options:
+      call.options ??
+      (call.expected === undefined ? undefined : { expectedRevision: call.expected }),
   });
 
 /** The same append with a type that is another text each time it is read: the check reads it once, and a span that reads it again says the other. */
@@ -205,7 +219,8 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const other = { type, body: { leaf: texture.leaf + 1 } };
           const big = { type, body: { big: "x".repeat(texture.limit) } };
 
-          const counted = (id: string, value: SentEntry) => countBytes(stream, id, value.type, value.body, {});
+          const counted = (id: string, value: SentEntry) =>
+            countBytes(stream, id, value.type, value.body, {});
 
           const checked = (id: string, value: SentEntry) => ({
             ...APPEND,
@@ -241,24 +256,38 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               "resent, with a stale expectedRevision",
               { entryId: "s1", entry, expected: 0, reads: true },
               said.placed(1, 1),
-              { ...checked("s1", entry), "kalfa.ledger.expected_revision": 0, ...placed(1, 1, "resent") },
+              {
+                ...checked("s1", entry),
+                "kalfa.ledger.expected_revision": 0,
+                ...placed(1, 1, "resent"),
+              },
             ),
             spec("IdReused", { entryId: "s1", entry: other, reads: true }, said.idReused, {
               ...checked("s1", other),
               "error.type": "IdReused",
             }),
-            spec("RevisionConflict", { entryId: "s3", entry, expected: 0, reads: true }, said.conflict(0, 2), {
-              ...checked("s3", entry),
-              "kalfa.ledger.expected_revision": 0,
-              "error.type": "RevisionConflict",
-              "kalfa.ledger.actual_revision": 2,
-            }),
+            spec(
+              "RevisionConflict",
+              { entryId: "s3", entry, expected: 0, reads: true },
+              said.conflict(0, 2),
+              {
+                ...checked("s3", entry),
+                "kalfa.ledger.expected_revision": 0,
+                "error.type": "RevisionConflict",
+                "kalfa.ledger.actual_revision": 2,
+              },
+            ),
             // The span carries the bytes the refusal carries.
-            spec("TooBig", { entryId: "s4", entry: big, reads: true }, said.tooBig(counted("s4", big), texture.limit), {
-              ...checked("s4", big),
-              "error.type": "TooBig",
-              "kalfa.ledger.limit": texture.limit,
-            }),
+            spec(
+              "TooBig",
+              { entryId: "s4", entry: big, reads: true },
+              said.tooBig(counted("s4", big), texture.limit),
+              {
+                ...checked("s4", big),
+                "error.type": "TooBig",
+                "kalfa.ledger.limit": texture.limit,
+              },
+            ),
             // The expected revision passed its check before the size did not, so the span holds it.
             spec(
               "TooBig with an expectedRevision",
@@ -283,10 +312,15 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               "messaging.destination.name": stream,
               "error.type": "BadEntry",
             }),
-            spec("BadEntry for the entry", { entryId: "s6", entry: null, reads: false }, said.badEntry("entry"), {
-              ...named("s6"),
-              "error.type": "BadEntry",
-            }),
+            spec(
+              "BadEntry for the entry",
+              { entryId: "s6", entry: null, reads: false },
+              said.badEntry("entry"),
+              {
+                ...named("s6"),
+                "error.type": "BadEntry",
+              },
+            ),
             spec(
               "BadEntry for the type",
               { entryId: "s7", entry: { type: "", body: {} }, reads: false },
@@ -326,7 +360,11 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               "kept with an expectedRevision",
               { entryId: "s2", entry: other, expected: 1, reads: true },
               said.placed(2, 2),
-              { ...checked("s2", other), "kalfa.ledger.expected_revision": 1, ...placed(2, 2, "placed") },
+              {
+                ...checked("s2", other),
+                "kalfa.ledger.expected_revision": 1,
+                ...placed(2, 2, "placed"),
+              },
             ),
             ...refusals,
             ...probed,
@@ -351,19 +389,25 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             Effect.gen(function* () {
               const ledger = yield* Ledger;
 
-              return yield* Effect.forEach(calls, (call) => Effect.exit(sendSpec(ledger, call)), { concurrency: 1 });
+              return yield* Effect.forEach(calls, (call) => Effect.exit(sendSpec(ledger, call)), {
+                concurrency: 1,
+              });
             }),
             texture.limit,
           ).pipe(Effect.withTracer(watch.tracer));
 
           const appended = watch.spans.filter((span) => span.name === "ledger.append");
 
-          expect(appended.length, "each append ends exactly one span named ledger.append").toBe(calls.length);
+          expect(appended.length, "each append ends exactly one span named ledger.append").toBe(
+            calls.length,
+          );
 
           for (const [at, call] of calls.entries()) {
             const span = Arr.getUnsafe(appended, at);
 
-            expect(answered(Arr.getUnsafe(outcomes, at)), `${call.id}: the answer`).toBe(call.outcome);
+            expect(answered(Arr.getUnsafe(outcomes, at)), `${call.id}: the answer`).toBe(
+              call.outcome,
+            );
             expect(span.status._tag, `${call.id}: the span ended`).toBe("Ended");
 
             expect(
@@ -435,7 +479,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 { concurrency: 1 },
               );
 
-              const empty = yield* Effect.exit(take(ledger, Arr.getUnsafe(STREAMS, 0), asRevision(0), { types: [] }));
+              const empty = yield* Effect.exit(
+                take(ledger, Arr.getUnsafe(STREAMS, 0), asRevision(0), { types: [] }),
+              );
 
               // (u) Streams no append would take, of every class of (e): nothing to read, and a span with no destination.
               const refusedReads = yield* Effect.forEach(
@@ -468,7 +514,8 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               ...READ,
               "messaging.destination.name": each.stream,
               "kalfa.ledger.after": each.after,
-              "messaging.batch.message_count": wanted(expected, each.stream, each.after, each.types).length,
+              "messaging.batch.message_count": wanted(expected, each.stream, each.after, each.types)
+                .length,
             });
 
             if (each.types === undefined) {
@@ -486,7 +533,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           const failed = Arr.getUnsafe(read, reads.length);
           const { "kalfa.ledger.types": _, ...attributes } = ledgerAttributes(failed);
 
-          expect(answerKind(answers.empty), "an empty list of types fails the read").toBe("EmptyTypes");
+          expect(answerKind(answers.empty), "an empty list of types fails the read").toBe(
+            "EmptyTypes",
+          );
           expect(attributes, "the failed read's span says why and holds no count").toStrictEqual({
             ...READ,
             "messaging.destination.name": Arr.getUnsafe(STREAMS, 0),
@@ -494,7 +543,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             "error.type": "EmptyTypes",
           });
           expect(
-            Option.map(failedWith(failed), (error) => (Schema.is(EmptyTypes)(error) ? "EmptyTypes" : "another error")),
+            Option.map(failedWith(failed), (error) =>
+              Schema.is(EmptyTypes)(error) ? "EmptyTypes" : "another error",
+            ),
             "the span ends failed with EmptyTypes",
           ).toEqual(Option.some("EmptyTypes"));
 
@@ -503,7 +554,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             const span = Arr.getUnsafe(read, reads.length + 1 + at);
             const label = `a read of ${refused.id}`;
 
-            expect(answerKind(Arr.getUnsafe(answers.refusedReads, at)), `${label}: reads nothing`).toBe("ok");
+            expect(
+              answerKind(Arr.getUnsafe(answers.refusedReads, at)),
+              `${label}: reads nothing`,
+            ).toBe("ok");
             expect(ledgerAttributes(span), `${label}: the span has no destination`).toStrictEqual({
               ...READ,
               "kalfa.ledger.after": 0,
@@ -528,22 +582,33 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             "the generator reaches every ending",
           ).toHaveLength(1 + 5 + 1);
 
-          const scenarios = drawn.flatMap((ending) => [0, 1, outcome.many].map((keeps) => ({ ending, keeps })));
+          const scenarios = drawn.flatMap((ending) =>
+            [0, 1, outcome.many].map((keeps) => ({ ending, keeps })),
+          );
 
           const program = fresh(
             Effect.gen(function* () {
               const ledger = yield* Ledger;
               yield* play(ledger, moves, clock);
-              yield* Effect.forEach(streamsWritten(moves), (stream) => take(ledger, stream, asRevision(0)), {
-                concurrency: 1,
-              });
+              yield* Effect.forEach(
+                streamsWritten(moves),
+                (stream) => take(ledger, stream, asRevision(0)),
+                {
+                  concurrency: 1,
+                },
+              );
 
               // A transaction that returns, one that throws each refusal and one that dies each make a span of their own, keeping none, one and many.
-              yield* send(ledger, "ci/transactions", "known", { type: "T", body: { leaf: outcome.leaf } });
+              yield* send(ledger, "ci/transactions", "known", {
+                type: "T",
+                body: { leaf: outcome.leaf },
+              });
 
               for (const [at, scenario] of scenarios.entries()) {
                 yield* Effect.exit(
-                  ledger.transaction(outcomeStep(scenario.keeps, scenario.ending, at, outcome, "ci/transactions")),
+                  ledger.transaction(
+                    outcomeStep(scenario.keeps, scenario.ending, at, outcome, "ci/transactions"),
+                  ),
                 );
               }
             }),
@@ -556,12 +621,14 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
             on.spans.filter((span) => span.name === "ledger.append").length,
             "with tracing on, each append outside a step makes a span",
           ).toBe(moves.length + 1);
-          expect(on.spans.filter((span) => span.name === "ledger.read").length, "and each read").toBe(
-            streamsWritten(moves).length,
-          );
-          expect(on.spans.filter((span) => span.name === "ledger.transaction").length, "and each transaction").toBe(
-            scenarios.length,
-          );
+          expect(
+            on.spans.filter((span) => span.name === "ledger.read").length,
+            "and each read",
+          ).toBe(streamsWritten(moves).length);
+          expect(
+            on.spans.filter((span) => span.name === "ledger.transaction").length,
+            "and each transaction",
+          ).toBe(scenarios.length);
 
           const off = yield* watching;
           yield* program.pipe(Effect.withTracerEnabled(false), Effect.withTracer(off.tracer));
@@ -589,7 +656,11 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
           ).toHaveLength(1 + 5 + 1);
 
           const scenarios = drawn.flatMap((ending) =>
-            [0, 1, texture.many].map((keeps) => ({ ending, keeps, id: `${ending.id}, keeping ${keeps}` })),
+            [0, 1, texture.many].map((keeps) => ({
+              ending,
+              keeps,
+              id: `${ending.id}, keeping ${keeps}`,
+            })),
           );
 
           yield* fresh(
@@ -598,11 +669,15 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
               yield* send(ledger, REQUESTS, "known", { type: "T", body: { leaf: texture.leaf } });
 
-              const appendsBefore = watch.spans.filter((span) => span.name === "ledger.append").length;
+              const appendsBefore = watch.spans.filter(
+                (span) => span.name === "ledger.append",
+              ).length;
 
               for (const [at, scenario] of scenarios.entries()) {
                 yield* Effect.exit(
-                  ledger.transaction(outcomeStep(scenario.keeps, scenario.ending, at, texture, REQUESTS)),
+                  ledger.transaction(
+                    outcomeStep(scenario.keeps, scenario.ending, at, texture, REQUESTS),
+                  ),
                 );
               }
 
@@ -615,11 +690,15 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           const made = watch.spans.filter((span) => span.name === "ledger.transaction");
 
-          expect(made.length, "each transaction ends exactly one span named ledger.transaction").toBe(scenarios.length);
+          expect(
+            made.length,
+            "each transaction ends exactly one span named ledger.transaction",
+          ).toBe(scenarios.length);
 
           for (const [at, scenario] of scenarios.entries()) {
             const span = Arr.getUnsafe(made, at);
-            const { "messaging.batch.message_count": count, ...attributes } = ledgerAttributes(span);
+            const { "messaging.batch.message_count": count, ...attributes } =
+              ledgerAttributes(span);
             const ended = Predicate.isTagged(span.status, "Ended") ? span.status : undefined;
 
             expect(ended, `${scenario.id}: the span ended`).toBeDefined();
@@ -629,12 +708,14 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 attributes,
                 `${scenario.id}: its attributes, and no other kalfa.ledger or messaging key`,
               ).toStrictEqual(TRANSACTION);
-              expect(count, `${scenario.id}: the entries it kept, and not a resend or a refused append`).toBe(
-                scenario.keeps,
-              );
-              expect(ended !== undefined && Exit.isSuccess(ended.exit), `${scenario.id}: the span did not fail`).toBe(
-                true,
-              );
+              expect(
+                count,
+                `${scenario.id}: the entries it kept, and not a resend or a refused append`,
+              ).toBe(scenario.keeps);
+              expect(
+                ended !== undefined && Exit.isSuccess(ended.exit),
+                `${scenario.id}: the span did not fail`,
+              ).toBe(true);
             } else {
               expect(
                 attributes,
@@ -645,9 +726,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
               });
               // A transaction that gave up kept nothing: it holds no count, or a count of none.
               expect(count ?? 0, `${scenario.id}: a failed transaction kept none`).toBe(0);
-              expect(ended !== undefined && Exit.isFailure(ended.exit), `${scenario.id}: the span ended failed`).toBe(
-                true,
-              );
+              expect(
+                ended !== undefined && Exit.isFailure(ended.exit),
+                `${scenario.id}: the span ended failed`,
+              ).toBe(true);
 
               if (scenario.ending.refusal !== undefined) {
                 expect(
@@ -656,7 +738,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 ).toEqual(Option.some(answered(Exit.fail(scenario.ending.refusal))));
               } else {
                 expect(
-                  ended !== undefined && Exit.isFailure(ended.exit) && Cause.hasDies(ended.exit.cause),
+                  ended !== undefined &&
+                    Exit.isFailure(ended.exit) &&
+                    Cause.hasDies(ended.exit.cause),
                   `${scenario.id}: the span ends failed with a defect`,
                 ).toBe(true);
               }
@@ -716,7 +800,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
                   return [
                     Cause.pretty(exit.cause),
-                    ...Cause.prettyErrors(exit.cause).map((each) => `${each.message}\n${each.stack ?? ""}`),
+                    ...Cause.prettyErrors(exit.cause).map(
+                      (each) => `${each.message}\n${each.stack ?? ""}`,
+                    ),
                     String(error),
                     JSON.stringify(error),
                     Inspectable.toStringUnknown(error),
@@ -783,7 +869,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 return yield* flow.run(yield* Ledger);
               }),
               flow.limit,
-            ).pipe(Effect.provide(log.layer), Effect.provideService(References.MinimumLogLevel, "All"));
+            ).pipe(
+              Effect.provide(log.layer),
+              Effect.provideService(References.MinimumLogLevel, "All"),
+            );
 
             expect(answerKind(exit), `${flow.id}: the answer`).toBe(flow.answer);
             expect(
@@ -851,7 +940,9 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
           const waited = watch.spans.filter((span) => span.name === "ledger.wait");
 
-          expect(waited.length, "each wait ends one span, and none with the tracer off").toBe(2 + refused.length);
+          expect(waited.length, "each wait ends one span, and none with the tracer off").toBe(
+            2 + refused.length,
+          );
 
           const [atOnce, grown, ...interrupted] = waited;
 
@@ -885,7 +976,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
                 Cause.hasInterrupts(status.exit.cause),
               `${id}: the span ended interrupted`,
             ).toBe(true);
-            expect(ledgerAttributes(span), `${id}: the span has no destination and no revision`).toStrictEqual({
+            expect(
+              ledgerAttributes(span),
+              `${id}: the span has no destination and no revision`,
+            ).toStrictEqual({
               ...WAIT,
               "kalfa.ledger.after": 0,
             });
@@ -934,7 +1028,10 @@ export const spans = <E>(name: string, subject: Subject<E>, options: SuiteOption
 
             expect(count, `${id}: the names given`).toBe(startingWith(names, prefix).length);
             expect(span.status._tag, `${id}: the span ended`).toBe("Ended");
-            expect(ledgerAttributes(span), `${id}: the prefix and the count given, and no other key`).toStrictEqual({
+            expect(
+              ledgerAttributes(span),
+              `${id}: the prefix and the count given, and no other key`,
+            ).toStrictEqual({
               ...STREAMS_START,
               "kalfa.ledger.prefix": prefix,
               "kalfa.ledger.stream_count": count,

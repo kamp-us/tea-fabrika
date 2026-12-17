@@ -1,6 +1,7 @@
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import { hashOf, textOf } from "../../tickets/approval.ts";
 import { nameOf } from "../../tickets/ticket.ts";
@@ -80,26 +81,34 @@ describe("a person's answer, as the lane hears it", () => {
     expect(got).toEqual({ ask: ASK, pick: "stop", note: "", by: "owner" });
   });
 
-  it("an answer under an id no question on the ticket holds is not heard", { timeout: 5_000 }, async () => {
-    const got = await on(
-      Effect.gen(function* () {
-        yield* filed;
-        yield* answered(OWNER);
-        return yield* heard;
-      }),
-    );
-    expect(got).toBeNull();
-  });
+  it(
+    "an answer under an id no question on the ticket holds is not heard",
+    { timeout: 5_000 },
+    async () => {
+      const got = await on(
+        Effect.gen(function* () {
+          yield* filed;
+          yield* answered(OWNER);
+          return yield* heard;
+        }),
+      );
+      expect(got).toBeNull();
+    },
+  );
 
-  it("an answer written before its question does not count once the question comes", { timeout: 5_000 }, async () => {
-    const got = await on(
-      Effect.gen(function* () {
-        yield* filed;
-        yield* answered(OWNER);
-        yield* asked;
-        return yield* heard;
-      }),
-    );
-    expect(got).toBeNull();
-  });
+  it(
+    "an answer written before its question does not count once the question comes",
+    { timeout: 5_000 },
+    async () => {
+      const got = await on(
+        Effect.gen(function* () {
+          yield* filed;
+          yield* answered(OWNER);
+          yield* asked;
+          return yield* heard;
+        }),
+      );
+      expect(got).toBeNull();
+    },
+  );
 });

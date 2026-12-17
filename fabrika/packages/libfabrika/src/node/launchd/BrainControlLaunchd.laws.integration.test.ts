@@ -39,7 +39,9 @@ const options = { arbitrary: { seed: 119120, runs: 100 } };
 
 const Value = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9 &<>"雪]{1,30}$/));
 
-const NativeValue = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9雪][a-zA-Z0-9 &<>雪]{0,28}[a-zA-Z0-9雪]$/));
+const NativeValue = Schema.String.check(
+  Schema.isPattern(/^[a-zA-Z0-9雪][a-zA-Z0-9 &<>雪]{0,28}[a-zA-Z0-9雪]$/),
+);
 
 const Signal = Schema.Literals([
   "SIGHUP",
@@ -73,7 +75,9 @@ it.effect.prop(
   [Schema.Boolean, Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))],
   ([initiallyLoaded, late]) =>
     Effect.gen(function* () {
-      const outside = yield* Outside.make({ job: initiallyLoaded ? Outside.loaded() : Outside.absent });
+      const outside = yield* Outside.make({
+        job: initiallyLoaded ? Outside.loaded() : Outside.absent,
+      });
 
       const disk = yield* LaunchdTest.open(
         "none",
@@ -179,17 +183,23 @@ it.effect.prop(
       });
       expect(removalObservations).toEqual([null]);
       expect(yield* disk.read).toBe(original);
-      expect(Arr.filter(disk.seen, (call) => call.args.includes("bootout"))).toHaveLength(initiallyLoaded ? 1 : 0);
+      expect(Arr.filter(disk.seen, (call) => call.args.includes("bootout"))).toHaveLength(
+        initiallyLoaded ? 1 : 0,
+      );
       const from = disk.seen.length;
       expect(Exit.isSuccess(yield* brain.stop.pipe(Effect.exit))).toBe(true);
       expect(
         Option.getOrUndefined(
-          Arr.findFirst(disk.seen.slice(from), (call) => Function.pipe(call.executable, Str.endsWith("launchctl"))),
+          Arr.findFirst(disk.seen.slice(from), (call) =>
+            Function.pipe(call.executable, Str.endsWith("launchctl")),
+          ),
         )?.args[0],
       ).toBe("print");
       expect(removalObservations).toEqual([null, null]);
       expect(yield* disk.read).toBeNull();
-      expect(Arr.filter(disk.seen, (call) => call.args.includes("bootout"))).toHaveLength(initiallyLoaded ? 1 : 0);
+      expect(Arr.filter(disk.seen, (call) => call.args.includes("bootout"))).toHaveLength(
+        initiallyLoaded ? 1 : 0,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   options,
 );
@@ -223,7 +233,10 @@ it.effect.prop(
                   code: 0,
                   stdout: "",
                   stderr: "",
-                  stubborn: { started: Deferred.succeed(stuck, undefined), gone: Deferred.await(gone) },
+                  stubborn: {
+                    started: Deferred.succeed(stuck, undefined),
+                    gone: Deferred.await(gone),
+                  },
                 };
               }
 
@@ -328,13 +341,15 @@ it.effect.prop(
         // One tick short of the poll interval: asked to stop, not yet killed, the lock still held.
         yield* TestClock.adjust(poll - 1);
         const held = disk.seen.length;
-        expect({ term: count("SIGTERM"), kill: count("SIGKILL"), settled: running.pollUnsafe() !== undefined }).toEqual(
-          {
-            term: 1,
-            kill: 0,
-            settled: false,
-          },
-        );
+        expect({
+          term: count("SIGTERM"),
+          kill: count("SIGKILL"),
+          settled: running.pollUnsafe() !== undefined,
+        }).toEqual({
+          term: 1,
+          kill: 0,
+          settled: false,
+        });
         expect(held - from).toBe((pick % total) + 1);
         yield* TestClock.adjust(1);
         expect({ term: count("SIGTERM"), kill: count("SIGKILL") }).toEqual({ term: 1, kill: 1 });
@@ -392,7 +407,12 @@ it.effect.prop(
 
 it.effect.prop(
   "L3 process failures retain protected causes and observed native exit codes or signals",
-  [Value, Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 255 })), Schema.Boolean, Schema.NullOr(Signal)],
+  [
+    Value,
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 255 })),
+    Schema.Boolean,
+    Schema.NullOr(Signal),
+  ],
   ([word, code, spawnFailure, signal]) =>
     Effect.gen(function* () {
       const secret = `sentinel-${word}/+&`;
@@ -407,7 +427,10 @@ it.effect.prop(
       const exit = yield* disk.control.inspect.pipe(Effect.exit);
       expect(Exit.isFailure(exit)).toBe(true);
       const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : null;
-      expect(failure).toMatchObject({ _tag: "BrainControlError", reason: { cause: expect.anything() } });
+      expect(failure).toMatchObject({
+        _tag: "BrainControlError",
+        reason: { cause: expect.anything() },
+      });
 
       if (!spawnFailure) {
         expect(failure).toMatchObject({
@@ -446,7 +469,9 @@ it.effect.prop(
         yield* disk.control.install;
         expect((yield* Schema.decodeUnknownEffect(Job)(disk.jobs.at(-1))).Label).toBe(first.Label);
         yield* disk.control.start;
-        const start = Option.getOrUndefined(Arr.findFirst(disk.seen, (call) => call.args.includes("bootstrap")));
+        const start = Option.getOrUndefined(
+          Arr.findFirst(disk.seen, (call) => call.args.includes("bootstrap")),
+        );
         expect(start?.args).toEqual(["bootstrap", "gui/501", `${disk.home}/brain.plist`]);
       }
 
@@ -496,7 +521,11 @@ it.effect.prop(
                   refused.set(row.span.spanId, row);
                 }
 
-                return yield* SinkError.make({ reason: "unreachable", held: 0, cause: "offline-test-destination" });
+                return yield* SinkError.make({
+                  reason: "unreachable",
+                  held: 0,
+                  cause: "offline-test-destination",
+                });
               }
 
               delivered.push(...rows);
@@ -506,7 +535,9 @@ it.effect.prop(
 
             const reopen = Effect.fnUntraced(function* (action: "up" | "stop" = "up") {
               const context = yield* Layer.build(
-                ServiceLaunchd.layer(disk.spec, disk.settings, probe, forward).pipe(Layer.provide(disk.native)),
+                ServiceLaunchd.layer(disk.spec, disk.settings, probe, forward).pipe(
+                  Layer.provide(disk.native),
+                ),
               );
 
               return yield* Context.get(context, BrainService)[action].pipe(Effect.exit);
@@ -533,20 +564,25 @@ it.effect.prop(
             );
 
             expect(actions.length).toBeGreaterThanOrEqual(attempts);
-            expect(Arr.some(actions, ({ span }) => span.attributes["fab.result"] === "delivery_failed")).toBe(true);
+            expect(
+              Arr.some(actions, ({ span }) => span.attributes["fab.result"] === "delivery_failed"),
+            ).toBe(true);
 
             if (signal === null) {
               expect(
                 Arr.some(
                   actions,
                   ({ span }) =>
-                    span.attributes["fab.action"] === "stop" && span.attributes["fab.confirmation"] === "removed",
+                    span.attributes["fab.action"] === "stop" &&
+                    span.attributes["fab.confirmation"] === "removed",
                 ),
               ).toBe(true);
             } else {
               const commands = Arr.filter(
                 delivered,
-                ({ span }) => span.name === "BrainService.command" && span.attributes["fab.result"] === "Command",
+                ({ span }) =>
+                  span.name === "BrainService.command" &&
+                  span.attributes["fab.result"] === "Command",
               );
 
               expect(commands.length).toBeGreaterThanOrEqual(attempts + 2);
@@ -612,7 +648,12 @@ it.effect.prop(
           disk.spec,
           disk.settings,
           probe,
-          (_target: "record" | "bucket", _name: string, _method: string, args: ReadonlyArray<unknown>) =>
+          (
+            _target: "record" | "bucket",
+            _name: string,
+            _method: string,
+            args: ReadonlyArray<unknown>,
+          ) =>
             Effect.sync(() => {
               sent.push(args);
 

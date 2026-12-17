@@ -1,4 +1,5 @@
 import { constants } from "node:sqlite";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -8,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ScopedRef from "effect/ScopedRef";
+
 import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import type { Sql } from "../../Sql.ts";
 import { makeStoredRows } from "./TasksStoredRows.test-support.ts";
@@ -121,7 +123,11 @@ it.effect.prop(
         parity(current(), "empty cold snapshot");
         for (const table of tables) {
           for (let i = 0; i < earlier; i++) {
-            current().sql.exec(`INSERT INTO ${table} VALUES (?, ?)`, -i, i % 2 === 0 ? null : first);
+            current().sql.exec(
+              `INSERT INTO ${table} VALUES (?, ?)`,
+              -i,
+              i % 2 === 0 ? null : first,
+            );
           }
         }
         current().sql.exec("INSERT INTO measurements VALUES (0, NULL)");
@@ -153,7 +159,9 @@ it.effect.prop(
         sql.exec("UPDATE measurements SET value = ? WHERE id = ?", changed, key);
         parity(current(), "read in an open transaction");
         sql.exec("ROLLBACK");
-        sql.transaction(() => sql.exec("UPDATE measurements SET value = ? WHERE id = ?", committed, key));
+        sql.transaction(() =>
+          sql.exec("UPDATE measurements SET value = ? WHERE id = ?", committed, key),
+        );
         parity(current(), "commit at the rolled-back counter value");
 
         yield* reopen;
@@ -228,18 +236,24 @@ it.effect.prop(
           observed(broken, 3, `${reason} counter before a write`);
           broken.sql.exec("UPDATE entries SET value = ? WHERE id = ?", first, key);
           broken.sql.exec("INSERT OR REPLACE INTO temp.tasks_stored_rows VALUES ('entries', 0)");
-          for (let i = 0; i < 2; i++) observed(broken, 3, `repaired ${reason} counter stays direct`);
+          for (let i = 0; i < 2; i++)
+            observed(broken, 3, `repaired ${reason} counter stays direct`);
           broken.sql.exec(`CREATE TABLE after_${reason}_counter_repair (value TEXT)`);
-          for (let i = 0; i < 2; i++) observed(broken, 3, `repaired ${reason} counter stays direct after main DDL`);
+          for (let i = 0; i < 2; i++)
+            observed(broken, 3, `repaired ${reason} counter stays direct after main DDL`);
         }
 
         yield* reopen;
         const invalidBeforeRecovery = counted(current());
         observed(invalidBeforeRecovery, 3, "before invalid counters and main drift");
-        invalidBeforeRecovery.sql.exec("DELETE FROM temp.tasks_stored_rows WHERE table_name = 'entries'");
+        invalidBeforeRecovery.sql.exec(
+          "DELETE FROM temp.tasks_stored_rows WHERE table_name = 'entries'",
+        );
         invalidBeforeRecovery.sql.exec("CREATE TABLE main_drift_with_invalid_witness (value TEXT)");
         observed(invalidBeforeRecovery, 3, "invalid counters preclude main schema recovery");
-        invalidBeforeRecovery.sql.exec("INSERT OR REPLACE INTO temp.tasks_stored_rows VALUES ('entries', 0)");
+        invalidBeforeRecovery.sql.exec(
+          "INSERT OR REPLACE INTO temp.tasks_stored_rows VALUES ('entries', 0)",
+        );
         observed(invalidBeforeRecovery, 3, "main schema recovery never hides invalid old counters");
       }),
     ),
@@ -269,7 +283,8 @@ it.effect("pinned: storedRows reads only cold or changed tables at the SQLite ed
 
     const reader = counted(current());
     const { storedRows, takeReads } = reader;
-    const expectReads = (calls: number, rows: number) => expect(takeReads()).toEqual({ calls, rows });
+    const expectReads = (calls: number, rows: number) =>
+      expect(takeReads()).toEqual({ calls, rows });
     storedRows();
     expectReads(3, 96);
     for (let i = 0; i < 8; i++) {

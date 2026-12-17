@@ -10,6 +10,7 @@
  * that only holds a key's text signs through `signingFromHeld`.
  */
 import { Data, Effect, type Redacted, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import type * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
@@ -37,7 +38,9 @@ export class Found<A> extends Data.TaggedClass("Found")<{ readonly value: A }> {
  *
  * @category models
  */
-export class Missing extends Data.TaggedClass("Missing")<{ readonly reason: "absent" | "kind" | "algorithm" }> {}
+export class Missing extends Data.TaggedClass("Missing")<{
+  readonly reason: "absent" | "kind" | "algorithm";
+}> {}
 
 /**
  * A store's answer to a read: the hidden value with its version, or why there is none.
@@ -55,7 +58,10 @@ export type Held =
  * @category models
  */
 export interface Holds<Item, R> {
-  readonly read: (item: Item, name: typeof Name.SecretName.Type) => Effect.Effect<Held, Errors.StoreFailed, R>;
+  readonly read: (
+    item: Item,
+    name: typeof Name.SecretName.Type,
+  ) => Effect.Effect<Held, Errors.StoreFailed, R>;
 }
 
 /**
@@ -102,14 +108,19 @@ export class Taken extends Data.TaggedClass("Taken")<{}> {}
  *
  * @category models
  */
-export class Cannot extends Data.TaggedClass("Cannot")<{ readonly reason: "login" | "algorithm" }> {}
+export class Cannot extends Data.TaggedClass("Cannot")<{
+  readonly reason: "login" | "algorithm";
+}> {}
 
 /**
  * What a store saves with each signing key it makes: made by kalfa, with this algorithm. A key a person put in by hand has none.
  *
  * @category models
  */
-export const Mark = Schema.Struct({ maker: Schema.Literal("kalfa"), algorithm: Signature.AlgorithmName });
+export const Mark = Schema.Struct({
+  maker: Schema.Literal("kalfa"),
+  algorithm: Signature.AlgorithmName,
+});
 
 /**
  * The port of a store that makes signing keys. It makes the key inside itself, or in our process and writes it at once, and gives back only
@@ -124,12 +135,20 @@ export interface Generates<Item, R> {
     item: Item,
     name: typeof Name.SecretName.Type,
     algorithm: Signature.Algorithm,
-  ) => Effect.Effect<Found<typeof PublicKeys.PublicKey.Type> | Taken | Cannot, Errors.StoreFailed, R>;
+  ) => Effect.Effect<
+    Found<typeof PublicKeys.PublicKey.Type> | Taken | Cannot,
+    Errors.StoreFailed,
+    R
+  >;
   readonly rotate: (
     item: Item,
     name: typeof Name.SecretName.Type,
     algorithm: Signature.Algorithm,
-  ) => Effect.Effect<Found<typeof PublicKeys.PublicKey.Type> | Missing | Cannot, Errors.StoreFailed, R>;
+  ) => Effect.Effect<
+    Found<typeof PublicKeys.PublicKey.Type> | Missing | Cannot,
+    Errors.StoreFailed,
+    R
+  >;
 }
 
 /**
@@ -165,7 +184,13 @@ export type Needs<S extends Any> = S extends Store<string, any, infer R> ? R : n
  *
  * @category constructors
  */
-export const make = <const Id extends string, Item, RHolds = never, RSigns = never, RGenerates = never>(store: {
+export const make = <
+  const Id extends string,
+  Item,
+  RHolds = never,
+  RSigns = never,
+  RGenerates = never,
+>(store: {
   readonly id: Id;
   readonly item: Schema.Codec<Item, string>;
   readonly place: Place;
@@ -188,7 +213,9 @@ export const signingFromHeld = <Id extends string, Item, R>(
   const keyAt = (item: Item, name: typeof Name.SecretName.Type, algorithm: Signature.Algorithm) =>
     Effect.gen(function* () {
       // A store that holds nothing has no key to sign with.
-      const held = yield* store.holds?.read(item, name) ?? Effect.succeed(new Missing({ reason: "absent" }));
+      const held = yield* (
+        store.holds?.read(item, name) ?? Effect.succeed(new Missing({ reason: "absent" }))
+      );
 
       if (held instanceof Missing) {
         return held;
@@ -198,7 +225,9 @@ export const signingFromHeld = <Id extends string, Item, R>(
 
       return yield* signer.read(algorithm, held.value.value).pipe(
         Effect.map((key) => new Found({ value: key })),
-        Effect.catchTag("KeyRefused", (refused) => Effect.succeed(new Missing({ reason: refused.reason }))),
+        Effect.catchTag("KeyRefused", (refused) =>
+          Effect.succeed(new Missing({ reason: refused.reason })),
+        ),
       );
     });
 
@@ -231,7 +260,9 @@ export const signingFromHeld = <Id extends string, Item, R>(
         Effect.gen(function* () {
           const key = yield* keyAt(item, name, algorithm);
 
-          return key instanceof Missing ? key : new Found({ value: yield* publicKeyFor(key.value) });
+          return key instanceof Missing
+            ? key
+            : new Found({ value: yield* publicKeyFor(key.value) });
         }),
     },
   };

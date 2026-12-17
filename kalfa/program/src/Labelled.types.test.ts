@@ -4,6 +4,7 @@
 // compile error fails `tsc` as an unused directive. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema, Stream } from "effect";
+
 import type { Journal } from "./index.ts";
 import { Program, State } from "./index.ts";
 import { labelled } from "./internal/Labelled.test-support.ts";
@@ -26,7 +27,10 @@ const withArgs = Program.make("with-args", { args: Args }).pipe(
 const without = Program.make("without").pipe(Program.inputs(Schema.Finite, () => Effect.void));
 
 /** A program with args and an init that fails typed. */
-class NoLabel extends Schema.TaggedError<NoLabel, { readonly brand: unique symbol }>()("NoLabel", {}) {}
+class NoLabel extends Schema.TaggedError<NoLabel, { readonly brand: unique symbol }>()(
+  "NoLabel",
+  {},
+) {}
 
 const withInit = Program.make("with-init", { args: Args }).pipe(
   Program.inputs(Schema.Finite, () => Effect.void),
@@ -41,7 +45,9 @@ it("LB1 type: labelled takes a program with its args, a program with none withou
   expectTypeOf(labelled(withArgs, { label: "a" })(input)).toEqualTypeOf<
     Stream.Stream<Labelled<string>, never, Journal>
   >();
-  expectTypeOf(labelled(without)(input)).toEqualTypeOf<Stream.Stream<Labelled<never>, never, Journal>>();
+  expectTypeOf(labelled(without)(input)).toEqualTypeOf<
+    Stream.Stream<Labelled<never>, never, Journal>
+  >();
   expectTypeOf(labelled(withInit, { label: "a" })(input)).toEqualTypeOf<
     Stream.Stream<Labelled<never>, NoLabel, Journal>
   >();

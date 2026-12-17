@@ -3,6 +3,7 @@
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option } from "effect";
 import { TestClock } from "effect/testing";
+
 import { sceneTexture } from "./History.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
 import { heldOf, identityLedger, walksFor } from "./Ledger.test-support.ts";
@@ -33,7 +34,9 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const walk of walksFor(scene, draw)) {
         const ledger = yield* Layer.build(identityLedger());
-        const newLog = Layer.build(MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))));
+        const newLog = Layer.build(
+          MembershipLedger.layer.pipe(Layer.provide(Layer.succeedContext(ledger))),
+        );
         const first = yield* Membership.make.pipe(
           Effect.provideService(MembershipLog, Context.get(yield* newLog, MembershipLog)),
         );
@@ -48,8 +51,14 @@ it.effect.prop(
         );
         const door = whole(heldOf(walk.values).project);
 
-        expect(whole(yield* first.view), `${walk.name}: the first service holds the door's project`).toEqual(door);
-        expect(whole(yield* second.view), `${walk.name}: a new service over a new log holds it too`).toEqual(door);
+        expect(
+          whole(yield* first.view),
+          `${walk.name}: the first service holds the door's project`,
+        ).toEqual(door);
+        expect(
+          whole(yield* second.view),
+          `${walk.name}: a new service over a new log holds it too`,
+        ).toEqual(door);
       }
     }).pipe(Effect.scoped),
   { arbitrary: { runs: 5, seed: SEED }, timeout: 180_000 },

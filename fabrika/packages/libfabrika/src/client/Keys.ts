@@ -133,8 +133,14 @@ export const backend = (platform: Backend["platform"], os: Backend["os"]): Backe
  *
  * @category constructors
  */
-export const ship = <B extends Binding>(defaults: ReadonlyArray<B>, on: Backend): ReadonlyArray<B> =>
-  Arr.map(defaults, (row) => ({ ...row, keys: Arr.filter(row.keys, (k) => !on.cannot.includes(resolved(k, on.mod))) }));
+export const ship = <B extends Binding>(
+  defaults: ReadonlyArray<B>,
+  on: Backend,
+): ReadonlyArray<B> =>
+  Arr.map(defaults, (row) => ({
+    ...row,
+    keys: Arr.filter(row.keys, (k) => !on.cannot.includes(resolved(k, on.mod))),
+  }));
 
 /**
  * Loads rows into a window's table, or fails on the first row bound to a key its backend can never
@@ -142,7 +148,10 @@ export const ship = <B extends Binding>(defaults: ReadonlyArray<B>, on: Backend)
  *
  * @category constructors
  */
-export const load = (bindings: ReadonlyArray<Binding>, on: Backend): Result.Result<Table, LoadError> => {
+export const load = (
+  bindings: ReadonlyArray<Binding>,
+  on: Backend,
+): Result.Result<Table, LoadError> => {
   const after = new Map<string, string>();
   const alone = new Map<string, string>();
 
@@ -176,7 +185,12 @@ const R = Routed.cases;
  *
  * @category getters
  */
-export const route = (table: Table, prefix: Prefix, _mode: null, press: { readonly key: string }): Routed => {
+export const route = (
+  table: Table,
+  prefix: Prefix,
+  _mode: null,
+  press: { readonly key: string },
+): Routed => {
   const key = press.key;
 
   if (table.backend.cannot.includes(key)) {
@@ -222,12 +236,19 @@ export const spell = (e: {
   readonly metaKey: boolean;
   readonly shiftKey: boolean;
 }): string | null => {
-  if (["Control", "Alt", "Meta", "Shift", "AltGraph", "CapsLock", "Dead", "Unidentified"].includes(e.key)) {
+  if (
+    ["Control", "Alt", "Meta", "Shift", "AltGraph", "CapsLock", "Dead", "Unidentified"].includes(
+      e.key,
+    )
+  ) {
     return null;
   }
 
   const named = NAMED[e.key] ?? (e.key.length === 1 ? null : Str.toLowerCase(e.key));
-  const mods = Arr.filter([e.ctrlKey ? "ctrl" : "", e.altKey ? "alt" : "", e.metaKey ? "meta" : ""], (m) => m !== "");
+  const mods = Arr.filter(
+    [e.ctrlKey ? "ctrl" : "", e.altKey ? "alt" : "", e.metaKey ? "meta" : ""],
+    (m) => m !== "",
+  );
   // A printable key carries Shift in its own character; with Ctrl, Alt or Meta it is the letter
   // itself, lower case, and Shift is said.
   const shift = e.shiftKey && (named !== null || mods.length > 0) ? ["shift"] : [];

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+
 import { Effect, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import {
   codeHostWritesOn,
   ENQUEUE_READ,
@@ -72,7 +74,9 @@ function inOrder(...answers: Answer[]) {
 
 /** A call that changes something: a GraphQL mutation, or a REST call that is not a read. */
 const isWrite = (args: readonly string[]) =>
-  args.includes("--method") || args.includes("-X") || args.some((arg) => /^query=\s*mutation/.test(arg));
+  args.includes("--method") ||
+  args.includes("-X") ||
+  args.some((arg) => /^query=\s*mutation/.test(arg));
 
 const queryOf = (args: readonly string[]) => args.find((arg) => arg.startsWith("query=")) ?? "";
 
@@ -102,10 +106,21 @@ const stands = (
     },
   });
 
-const ENQUEUED = JSON.stringify({ data: { enqueuePullRequest: { mergeQueueEntry: { id: "MQE_1" } } } });
+const ENQUEUED = JSON.stringify({
+  data: { enqueuePullRequest: { mergeQueueEntry: { id: "MQE_1" } } },
+});
 const READ_CALL = ["api", "graphql", ...AT, "-f", `query=${ENQUEUE_READ}`];
 
-const WRITE_CALL = ["api", "graphql", "-f", "pull=PR_abc", "-f", `head=${HEAD}`, "-f", `query=${ENQUEUE_WRITE}`];
+const WRITE_CALL = [
+  "api",
+  "graphql",
+  "-f",
+  "pull=PR_abc",
+  "-f",
+  `head=${HEAD}`,
+  "-f",
+  `query=${ENQUEUE_WRITE}`,
+];
 
 const enqueued = (gh: Gh, pr = PR) => Effect.runPromise(enqueueOn(gh)(pr, HEAD));
 const refused = (gh: Gh, pr = PR) => Effect.runPromise(Effect.flip(enqueueOn(gh)(pr, HEAD)));
@@ -119,9 +134,13 @@ describe("enqueue", () => {
   });
 
   it("the one write names the head GitHub must find, and is nothing but an enqueue", () => {
-    expect(ENQUEUE_WRITE).toMatch(/enqueuePullRequest\(input: \{ pullRequestId: \$pull, expectedHeadOid: \$head \}\)/);
+    expect(ENQUEUE_WRITE).toMatch(
+      /enqueuePullRequest\(input: \{ pullRequestId: \$pull, expectedHeadOid: \$head \}\)/,
+    );
     // Never "merge when ready", a direct merge, a merge method, a jump of the queue, a deleted branch or a bypass.
-    expect(ENQUEUE_WRITE).not.toMatch(/AutoMerge|mergePullRequest|mergeMethod|jump|deleteRef|bypass|admin/i);
+    expect(ENQUEUE_WRITE).not.toMatch(
+      /AutoMerge|mergePullRequest|mergeMethod|jump|deleteRef|bypass|admin/i,
+    );
     expect(ENQUEUE_WRITE.match(/\w+\(input:/g)).toEqual(["enqueuePullRequest(input:"]);
     expect(ENQUEUE_READ).not.toMatch(/mutation/);
   });
@@ -199,7 +218,9 @@ describe("enqueue", () => {
     expect(await refused(inOrder(stands(), "breaks", stands()).gh)).toEqual(unknown);
     expect(await refused(inOrder(stands(), "breaks", "breaks").gh)).toEqual(unknown);
     // A write that answers with no queue entry did not queue it.
-    expect(await refused(inOrder(stands(), '{"data":{"enqueuePullRequest":null}}', stands()).gh)).toEqual(unknown);
+    expect(
+      await refused(inOrder(stands(), '{"data":{"enqueuePullRequest":null}}', stands()).gh),
+    ).toEqual(unknown);
   });
 
   it("a URL that is not a pull request's is refused before any call", async () => {
@@ -213,7 +234,9 @@ describe("enqueue", () => {
 // ---------------------------------------------------------------- merge, with no queue
 
 const allows = (
-  methods: Partial<Record<"squashMergeAllowed" | "mergeCommitAllowed" | "rebaseMergeAllowed", boolean>>,
+  methods: Partial<
+    Record<"squashMergeAllowed" | "mergeCommitAllowed" | "rebaseMergeAllowed", boolean>
+  >,
   pr: Partial<Record<"state" | "headRefOid" | "mergeable", string>> & {
     mergeCommit?: { oid: string } | null;
   } = {},
@@ -281,8 +304,13 @@ describe("merge, on a repository with no merge queue", () => {
 
   it("takes the first method the repository allows: squash, then a merge commit, then rebase", async () => {
     const commit = inOrder(allows({ squashMergeAllowed: false }), MERGED_NOW);
-    const rebase = inOrder(allows({ squashMergeAllowed: false, mergeCommitAllowed: false }), MERGED_NOW);
-    const none = inOrder(allows({ squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: false }));
+    const rebase = inOrder(
+      allows({ squashMergeAllowed: false, mergeCommitAllowed: false }),
+      MERGED_NOW,
+    );
+    const none = inOrder(
+      allows({ squashMergeAllowed: false, mergeCommitAllowed: false, rebaseMergeAllowed: false }),
+    );
 
     expect(await merged(commit.gh)).toEqual(LANDED_AS);
     expect(await merged(rebase.gh)).toEqual(LANDED_AS);
@@ -311,7 +339,9 @@ describe("merge, on a repository with no merge queue", () => {
   });
 
   it("merged at another head, it is not its own first write: the head moved", async () => {
-    const before = inOrder(allows({}, { state: "MERGED", headRefOid: OTHER, mergeCommit: { oid: MERGE } }));
+    const before = inOrder(
+      allows({}, { state: "MERGED", headRefOid: OTHER, mergeCommit: { oid: MERGE } }),
+    );
     const after = inOrder(
       allows({}),
       "breaks",
@@ -324,18 +354,27 @@ describe("merge, on a repository with no merge queue", () => {
 
   it("sent a second time, or its answer lost: it finds its own first write, and writes no more", async () => {
     const again = inOrder(allows({}, { state: "MERGED", mergeCommit: { oid: MERGE } }));
-    const lost = inOrder(allows({}), "breaks", allows({}, { state: "MERGED", mergeCommit: { oid: MERGE } }));
+    const lost = inOrder(
+      allows({}),
+      "breaks",
+      allows({}, { state: "MERGED", mergeCommit: { oid: MERGE } }),
+    );
 
     expect(await merged(again.gh)).toEqual(LANDED_AS);
     expect(await merged(lost.gh)).toEqual(LANDED_AS);
-    expect([again.calls.filter(isWrite), lost.calls.filter(isWrite)]).toEqual([[], [mergeCall("SQUASH")]]);
+    expect([again.calls.filter(isWrite), lost.calls.filter(isWrite)]).toEqual([
+      [],
+      [mergeCall("SQUASH")],
+    ]);
   });
 
   it("gh failing, a closed pull request, or a URL that is not a pull request's: the Cmd's err", async () => {
     expect(await notMerged(inOrder("breaks").gh)).toEqual(unknown);
     expect(await notMerged(inOrder(allows({}, { state: "CLOSED" })).gh)).toEqual(unknown);
     expect(await notMerged(inOrder(allows({}), "breaks", allows({})).gh)).toEqual(unknown);
-    expect(await notMerged(inOrder().gh, "https://github.com/example/repo/issues/7")).toEqual(unknown);
+    expect(await notMerged(inOrder().gh, "https://github.com/example/repo/issues/7")).toEqual(
+      unknown,
+    );
   });
 });
 
@@ -419,7 +458,16 @@ describe("merge, pinned to the main the head was tested on", () => {
         "-f",
         `parents[]=${HEAD}`,
       ],
-      ["api", "--method", "PATCH", `${REPO}/git/refs/heads/main`, "-f", `sha=${MADE}`, "-F", "force=false"],
+      [
+        "api",
+        "--method",
+        "PATCH",
+        `${REPO}/git/refs/heads/main`,
+        "-f",
+        `sha=${MADE}`,
+        "-F",
+        "force=false",
+      ],
     ]);
     // GitHub's own merge, which does not pin main, is not sent.
     expect(calls.some((c) => queryOf(c) === `query=${MERGE_WRITE}`)).toBe(false);
@@ -428,7 +476,10 @@ describe("merge, pinned to the main the head was tested on", () => {
   it("main moved on between the door and the write: GitHub refuses the move, it answers behind, and nothing lands", async () => {
     const { gh, calls } = branchWith({ moved: false, tip: LANDED });
     expect(await pinned(gh)).toEqual({ reading: "behind" });
-    expect(calls.filter(isWrite).map((c) => c[3])).toEqual([`${REPO}/git/commits`, `${REPO}/git/refs/heads/main`]);
+    expect(calls.filter(isWrite).map((c) => c[3])).toEqual([
+      `${REPO}/git/commits`,
+      `${REPO}/git/refs/heads/main`,
+    ]);
   });
 
   it("sent again after a lost answer: the head is in main already, so it is merged, not behind", async () => {
@@ -449,11 +500,9 @@ describe("merge, pinned to the main the head was tested on", () => {
     for (const { gh, calls } of [ruled, ruleset, squashOnly]) {
       // GitHub's merge is answered here; every other call goes to the branch's script.
       const answered = await Effect.runPromise(
-        mergeOn((args) => (queryOf(args) === `query=${MERGE_WRITE}` ? Effect.succeed(MERGED_NOW) : gh(args)))(
-          PR,
-          HEAD,
-          TESTED,
-        ),
+        mergeOn((args) =>
+          queryOf(args) === `query=${MERGE_WRITE}` ? Effect.succeed(MERGED_NOW) : gh(args),
+        )(PR, HEAD, TESTED),
       );
       expect(answered).toEqual(LANDED_AS);
       expect(calls.filter(isWrite)).toEqual([]);
@@ -550,7 +599,10 @@ describe("re-run of red checks", () => {
 
 /** One event of GitHub's record: the pull request went into the queue, or came out of it for `reason`. */
 type Recorded = NonNullable<QueueRead["events"]>[number];
-const added = (createdAt: string): Recorded => ({ __typename: "AddedToMergeQueueEvent", createdAt });
+const added = (createdAt: string): Recorded => ({
+  __typename: "AddedToMergeQueueEvent",
+  createdAt,
+});
 
 const removed = (createdAt: string, reason: string | null): Recorded => ({
   __typename: "RemovedFromMergeQueueEvent",
@@ -588,7 +640,9 @@ const asksRecord = (args: readonly string[]) => queryOf(args).includes("timeline
 
 /** The queue's wait over a `gh` that answers its reads in order, the last one from then on. Small numbers, so a test does not sleep. */
 async function waited(answers: Answer[], limits: { outPolls?: number; outMs?: number } = {}) {
-  const { gh, calls } = scripted((_args, nth) => answers[Math.min(nth, answers.length) - 1] as Answer);
+  const { gh, calls } = scripted(
+    (_args, nth) => answers[Math.min(nth, answers.length) - 1] as Answer,
+  );
   const host = codeHostOn(gh, { own: [], reviewers: [], pollMs: 1, ...limits });
   return { said: await Effect.runPromise(Stream.runCollect(host.leftQueue(PR, HEAD))), calls };
 }
@@ -635,7 +689,10 @@ describe("one read of the queue, weighed with the reads before it", () => {
     expect(
       after(
         30,
-        at({ state: "MERGED", inQueue: false, commit: MERGE }, [OURS, removed("2026-09-06T04:30:09Z", "merged")]),
+        at({ state: "MERGED", inQueue: false, commit: MERGE }, [
+          OURS,
+          removed("2026-09-06T04:30:09Z", "merged"),
+        ]),
       ),
     ).toEqual({ reading: "landed", commit: MERGE });
     expect(MERGE).not.toBe(HEAD);
@@ -648,14 +705,23 @@ describe("one read of the queue, weighed with the reads before it", () => {
     expect(after(30, at({}, [OURS]), leaving)).toBeNull();
     expect(after(30, at({}, [OURS]), leaving, leaving, leaving, leaving)).toBeNull();
     expect(
-      after(30, at({}, [OURS]), leaving, at({ state: "MERGED", inQueue: false, commit: MERGE }, leaving.events)),
+      after(
+        30,
+        at({}, [OURS]),
+        leaving,
+        at({ state: "MERGED", inQueue: false, commit: MERGE }, leaving.events),
+      ),
     ).toEqual({ reading: "landed", commit: MERGE });
   });
 
   it("a removed event dated after our enqueue, with another reason: ejected on the read that shows it", () => {
     for (const reason of ["failed_checks", "merge_conflict", "manual"]) {
       expect(
-        after(30, at({}, [OURS]), at({ inQueue: false }, [OURS, removed("2026-09-06T04:30:00Z", reason)])),
+        after(
+          30,
+          at({}, [OURS]),
+          at({ inQueue: false }, [OURS, removed("2026-09-06T04:30:00Z", reason)]),
+        ),
       ).toEqual({ reading: "ejected" });
     }
 
@@ -681,7 +747,11 @@ describe("one read of the queue, weighed with the reads before it", () => {
         30,
         behind,
         at({}, [...EARLIER, OURS]),
-        at({ inQueue: false }, [...EARLIER, OURS, removed("2026-09-06T04:40:00Z", "failed_checks")]),
+        at({ inQueue: false }, [
+          ...EARLIER,
+          OURS,
+          removed("2026-09-06T04:40:00Z", "failed_checks"),
+        ]),
       ),
     ).toEqual({ reading: "ejected" });
   });
@@ -693,7 +763,13 @@ describe("one read of the queue, weighed with the reads before it", () => {
   });
 
   it("a removed event with no reason is not a word that it came out without merging", () => {
-    expect(after(30, at({}, [OURS]), at({ inQueue: false }, [OURS, removed("2026-09-06T04:30:00Z", null)]))).toBeNull();
+    expect(
+      after(
+        30,
+        at({}, [OURS]),
+        at({ inQueue: false }, [OURS, removed("2026-09-06T04:30:00Z", null)]),
+      ),
+    ).toBeNull();
   });
 
   it("open and out of the queue, with a record that says nothing new: not known yet, however often", () => {
@@ -703,8 +779,12 @@ describe("one read of the queue, weighed with the reads before it", () => {
   });
 
   it("closed: ejected at once, record or not", () => {
-    expect(after(30, at({ state: "CLOSED", inQueue: false }, [OURS]))).toEqual({ reading: "ejected" });
-    expect(after(30, at({ state: "CLOSED", inQueue: false }, null))).toEqual({ reading: "ejected" });
+    expect(after(30, at({ state: "CLOSED", inQueue: false }, [OURS]))).toEqual({
+      reading: "ejected",
+    });
+    expect(after(30, at({ state: "CLOSED", inQueue: false }, null))).toEqual({
+      reading: "ejected",
+    });
   });
 
   it("no record to read: out of the queue on three reads in a row, the first and the last ninety seconds apart", () => {
@@ -729,7 +809,12 @@ describe("one read of the queue, weighed with the reads before it", () => {
 
 describe("how a pull request left the merge queue", () => {
   it("out of the queue for a moment right after the enqueue, then in it, then merged: landed, never ejected", async () => {
-    const { said, calls } = await waited([queueNow(OUT), queueNow({}, [OURS]), queueNow({}, [OURS]), MERGED]);
+    const { said, calls } = await waited([
+      queueNow(OUT),
+      queueNow({}, [OURS]),
+      queueNow({}, [OURS]),
+      MERGED,
+    ]);
 
     expect(said).toEqual([{ reading: "landed", commit: MERGE }]);
     expect(calls).toHaveLength(4);
@@ -839,7 +924,9 @@ const checksNow = (state: string | null, head = HEAD) =>
         pullRequest: {
           headRefOid: head,
           commits: {
-            nodes: [{ commit: { oid: head, statusCheckRollup: state === null ? null : { state } } }],
+            nodes: [
+              { commit: { oid: head, statusCheckRollup: state === null ? null : { state } } },
+            ],
           },
         },
       },
@@ -884,7 +971,12 @@ describe("when the checks of a head have settled", () => {
     const done = await settledNow(after, checksNow("SUCCESS"), runNow(2, "completed"));
     const redAgain = await settledNow(after, checksNow("FAILURE"), runNow(2, "completed"));
 
-    expect([stale.settled, going.settled, done.settled, redAgain.settled]).toEqual([false, false, true, true]);
+    expect([stale.settled, going.settled, done.settled, redAgain.settled]).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
     expect(stale.calls[1]).toEqual(["api", "repos/example/repo/actions/runs/11"]);
     expect(stale.calls.filter(isWrite)).toEqual([]);
   });
@@ -896,23 +988,43 @@ describe("when the checks of a head have settled", () => {
     ];
 
     expect(
-      (await settledNow(after, checksNow("FAILURE"), runNow(2, "completed"), runNow(2, "completed"))).settled,
+      (
+        await settledNow(
+          after,
+          checksNow("FAILURE"),
+          runNow(2, "completed"),
+          runNow(2, "completed"),
+        )
+      ).settled,
     ).toBe(false);
     expect(
-      (await settledNow(after, checksNow("SUCCESS"), runNow(2, "completed"), runNow(3, "completed"))).settled,
+      (
+        await settledNow(
+          after,
+          checksNow("SUCCESS"),
+          runNow(2, "completed"),
+          runNow(3, "completed"),
+        )
+      ).settled,
     ).toBe(true);
   });
 
   it("a run that cannot be read after a re-run: not yet", async () => {
-    expect((await settledNow([{ run: 11, attempt: 1 }], checksNow("SUCCESS"), "breaks")).settled).toBe(false);
+    expect(
+      (await settledNow([{ run: 11, attempt: 1 }], checksNow("SUCCESS"), "breaks")).settled,
+    ).toBe(false);
   });
 
   it("asks again until they settle, says so once, and only ever reads", async () => {
     const answers = [checksNow("PENDING"), checksNow("PENDING"), checksNow("SUCCESS")];
-    const { gh, calls } = scripted((_args, nth) => answers[Math.min(nth, answers.length) - 1] as Answer);
+    const { gh, calls } = scripted(
+      (_args, nth) => answers[Math.min(nth, answers.length) - 1] as Answer,
+    );
     const host = codeHostOn(gh, { own: [], reviewers: [], pollMs: 1 });
 
-    expect(await Effect.runPromise(Stream.runCollect(host.checksSettled(PR, HEAD, [])))).toHaveLength(1);
+    expect(
+      await Effect.runPromise(Stream.runCollect(host.checksSettled(PR, HEAD, []))),
+    ).toHaveLength(1);
     expect(calls).toHaveLength(3);
     expect(calls.filter(isWrite)).toEqual([]);
   });
@@ -938,12 +1050,14 @@ describe("the handlers and the Listens", () => {
 
     expect(
       await collect(
-        shipSubscribe.ship_checks(opened<ChecksSub>({ type: "ship_checks", deps: { ...deps, after: [] } })),
+        shipSubscribe.ship_checks(
+          opened<ChecksSub>({ type: "ship_checks", deps: { ...deps, after: [] } }),
+        ),
       ),
     ).toEqual([{ type: "ship_checks", ...deps }]);
-    expect(await collect(shipSubscribe.ship_queue(opened<QueueSub>({ type: "ship_queue", deps })))).toEqual([
-      { type: "ship_queue", ...deps, reading: "landed", commit: MERGE },
-    ]);
+    expect(
+      await collect(shipSubscribe.ship_queue(opened<QueueSub>({ type: "ship_queue", deps }))),
+    ).toEqual([{ type: "ship_queue", ...deps, reading: "landed", commit: MERGE }]);
   });
 
   it("the tidy-up of a run alone does nothing, and needs no service", async () => {
@@ -960,7 +1074,9 @@ describe("the handlers and the Listens", () => {
     });
     const cmd = finish({ pr: PR, intent: "ship/finish" });
 
-    expect(await Effect.runPromise(shipTidyTree("42-r1").ship_finish(cmd).pipe(Effect.provide(trees)))).toBeNull();
+    expect(
+      await Effect.runPromise(shipTidyTree("42-r1").ship_finish(cmd).pipe(Effect.provide(trees))),
+    ).toBeNull();
     expect(removed).toEqual([{ name: "42-r1", intent: "ship/finish" }]);
   });
 });
@@ -974,7 +1090,9 @@ const WHO = { own: ["repo-owner", "second-owner"], reviewers: ["repo-owner", "se
 const plan = (write: boolean): Plan => ({ prs: [PR], mode: write ? "write" : "read", ...WHO });
 
 /** What one pull request's run sends: what it found, or how it ended. */
-type Heard = { readonly mode: "read"; readonly found: Look } | ({ readonly mode: "write" } & Shipped);
+type Heard =
+  | { readonly mode: "read"; readonly found: Look }
+  | ({ readonly mode: "write" } & Shipped);
 
 /** Start the ship program on a plan of one pull request, and keep what it sends. `machine`: a ship machine with other limits. */
 async function alone(p: Plan, parts: Parts, machine?: ReturnType<typeof createShip>) {
@@ -1152,7 +1270,9 @@ describe("the machine alone on a pull request", () => {
   });
 
   it("write mode, gh failing on the enqueue: the machine ends as cannot tell, and nothing was written", async () => {
-    const { gh, calls } = github((args) => (queryOf(args).includes("isMergeQueueEnabled") ? "breaks" : null));
+    const { gh, calls } = github((args) =>
+      queryOf(args).includes("isMergeQueueEnabled") ? "breaks" : null,
+    );
     const ran = await alone(plan(true), partsOn(gh));
 
     expect(ran).toMatchObject({ outcome: { kind: "stuck", why: "enqueue_failed" } });
@@ -1188,14 +1308,21 @@ describe("the machine alone on a pull request", () => {
 
       if (path.endsWith("/actions/runs/11")) {
         runReads += 1;
-        return [runNow(1, "completed"), runNow(1, "completed"), runNow(2, "in_progress"), runNow(2, "completed")][
-          Math.min(runReads, 4) - 1
-        ] as string;
+        return [
+          runNow(1, "completed"),
+          runNow(1, "completed"),
+          runNow(2, "in_progress"),
+          runNow(2, "completed"),
+        ][Math.min(runReads, 4) - 1] as string;
       }
 
       return null;
     });
-    const ran = await alone(plan(true), partsOn(gh), createShip({ waits: { checksMs: 3_000, queueMs: 3_000 } }));
+    const ran = await alone(
+      plan(true),
+      partsOn(gh),
+      createShip({ waits: { checksMs: 3_000, queueMs: 3_000 } }),
+    );
 
     expect(ran).toMatchObject({
       outcome: { kind: "done", part: false, commit: MERGE, cleanup: "done" },

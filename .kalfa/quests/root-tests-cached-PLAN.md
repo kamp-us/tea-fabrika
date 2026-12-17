@@ -43,20 +43,20 @@ globs with picomatch (Vitest's matcher).
 https://github.com/kamp-us/tea-fabrika/actions/runs/47495723936 (Vitest's `Duration` 13.82 s, 2 workers; the step's
 median is 14.9 s in the ticket).
 
-| File | CI time | What it reads beyond its own code |
-| --- | ---: | --- |
-| `next/apps/fabrika/src/exam/alchemy-lifecycle.repo.test.ts` | 10.88 s | `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch`, `next/packages/vitest/src/*` (4), the installed `@alchemy.run` runtime |
-| `.github/ci/changesets.repo.test.ts` | 5.19 s | `.changeset/*.{md,json}` (17), every workspace `package.json` (through `pnpm -r ls` and direct reads), `pnpm-workspace.yaml`; spawns `git` and the Changesets CLI in temp folders |
-| `.github/ci/fast-times.repo.test.ts` | 1.61 s | `.github/workflows/check.yaml`, `turbo.json`, every `kalfa/*` and `next/*/*` `vitest.config.ts` (dynamic import), `fast-times.ts` |
-| `.github/ci/integration-split.repo.test.ts` | 1.07 s | the root config and every project config through `createVitest`, 18 `vitest.integration.config.ts`, every package's `*.integration.test.*` file by name (174), `package.json` scripts |
-| `.github/ci/gate.repo.test.ts` | 0.81 s | `gate.mjs`, `scheduled.mjs`, `.github/workflows/scheduled.yaml` |
-| `.github/ci/depth.repo.test.ts` | 0.66 s | `.github/workflows/*`, `.github/actions/*/action.yml`; spawns `turbo run test --dry=json` (every `turbo.json` and manifest) |
-| `kalfa/effect-peers/4.2.0/src/LowEnd.repo.test.ts` | 0.52 s | `pnpm-workspace.yaml`, every workspace `package.json` by the workspace globs, the `kalfa/effect-peers` folder list, `LowEnd.ts`, `Run.ts`, the root config |
-| `next/apps/fabrika/src/exam/rows.repo.test.ts` | 0.43 s | `layer-rules.json`, `rows.ts` |
-| `.github/ci/lint.repo.test.ts` | 0.07 s | `check.yaml`, `scheduled.yaml`, root `package.json`, `turbo.json` |
-| `.github/ci/release.repo.test.ts` | 0.05 s | `.github/workflows/*` |
-| `.github/ci/jobs.repo.test.ts` | 0.03 s | `check.yaml` |
-| `.github/ci/mutants.repo.test.ts` | 0.005 s | `stryker.config.json` |
+| File                                                        | CI time | What it reads beyond its own code                                                                                                                                                     |
+| ----------------------------------------------------------- | ------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next/apps/fabrika/src/exam/alchemy-lifecycle.repo.test.ts` | 10.88 s | `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch`, `next/packages/vitest/src/*` (4), the installed `@alchemy.run` runtime       |
+| `.github/ci/changesets.repo.test.ts`                        |  5.19 s | `.changeset/*.{md,json}` (17), every workspace `package.json` (through `pnpm -r ls` and direct reads), `pnpm-workspace.yaml`; spawns `git` and the Changesets CLI in temp folders     |
+| `.github/ci/fast-times.repo.test.ts`                        |  1.61 s | `.github/workflows/check.yaml`, `turbo.json`, every `kalfa/*` and `next/*/*` `vitest.config.ts` (dynamic import), `fast-times.ts`                                                     |
+| `.github/ci/integration-split.repo.test.ts`                 |  1.07 s | the root config and every project config through `createVitest`, 18 `vitest.integration.config.ts`, every package's `*.integration.test.*` file by name (174), `package.json` scripts |
+| `.github/ci/gate.repo.test.ts`                              |  0.81 s | `gate.mjs`, `scheduled.mjs`, `.github/workflows/scheduled.yaml`                                                                                                                       |
+| `.github/ci/depth.repo.test.ts`                             |  0.66 s | `.github/workflows/*`, `.github/actions/*/action.yml`; spawns `turbo run test --dry=json` (every `turbo.json` and manifest)                                                           |
+| `kalfa/effect-peers/4.2.0/src/LowEnd.repo.test.ts`          |  0.52 s | `pnpm-workspace.yaml`, every workspace `package.json` by the workspace globs, the `kalfa/effect-peers` folder list, `LowEnd.ts`, `Run.ts`, the root config                            |
+| `next/apps/fabrika/src/exam/rows.repo.test.ts`              |  0.43 s | `layer-rules.json`, `rows.ts`                                                                                                                                                         |
+| `.github/ci/lint.repo.test.ts`                              |  0.07 s | `check.yaml`, `scheduled.yaml`, root `package.json`, `turbo.json`                                                                                                                     |
+| `.github/ci/release.repo.test.ts`                           |  0.05 s | `.github/workflows/*`                                                                                                                                                                 |
+| `.github/ci/jobs.repo.test.ts`                              |  0.03 s | `check.yaml`                                                                                                                                                                          |
+| `.github/ci/mutants.repo.test.ts`                           | 0.005 s | `stryker.config.json`                                                                                                                                                                 |
 
 Every run also loads, before any test: the root `vitest.config.ts` and its 49 project configs, the 10 files of
 `kalfa/quality/src/vitest/` they import, `scripts/vitest.setup.ts`, `scripts/testhome.ts` and about 46 manifests.
@@ -65,15 +65,15 @@ Every run also loads, before any test: the root `vitest.config.ts` and its 49 pr
 `tsconfig*.json`, 52 manifests, 53 Vitest configs, 30 files of `.github/ci/`, 17 changeset notes, and the rest one
 to a few each. Today the root task's default inputs are every file in the repo: a dry run lists 5,530.
 
-| Over 200 merged pull requests | Count |
-| --- | ---: |
-| Change at least one input: `check` runs | 80 (40%) |
-| Change none: `check` replays | 120 (60%) |
-| ... a `package.json` | 39 |
-| ... an `*.integration.test.*` file | 37 |
-| ... a `.changeset/` note | 36 |
-| ... `pnpm-lock.yaml` | 26 |
-| ... `layer-rules.json` | 12 |
+| Over 200 merged pull requests           |     Count |
+| --------------------------------------- | --------: |
+| Change at least one input: `check` runs |  80 (40%) |
+| Change none: `check` replays            | 120 (60%) |
+| ... a `package.json`                    |        39 |
+| ... an `*.integration.test.*` file      |        37 |
+| ... a `.changeset/` note                |        36 |
+| ... `pnpm-lock.yaml`                    |        26 |
+| ... `layer-rules.json`                  |        12 |
 
 **Turbo fact, checked on the installed 2.11.13.** An explicit `inputs` list does not skip ignored files: a dry run
 with `inputs: ["**/package.json"]` on `//#check` hashed 1,989 files, 1,929 of them under `node_modules`. With
@@ -146,9 +146,13 @@ records into the run folder that `@kalfa/quality/vitest` already provides (`inje
 ```ts
 // Sketch. One thing a repo test touched, as the recorder saw it.
 const Read = Schema.Union([
-  Schema.TaggedStruct("file", { path: Schema.String }),                  // bytes read: readFile*, createReadStream, open "r"
+  Schema.TaggedStruct("file", { path: Schema.String }), // bytes read: readFile*, createReadStream, open "r"
   Schema.TaggedStruct("glob", { cwd: Schema.String, patterns: Schema.Array(Schema.String) }), // fs.globSync, fs.promises.glob
-  Schema.TaggedStruct("spawn", { command: Schema.String, args: Schema.Array(Schema.String), cwd: Schema.String }),
+  Schema.TaggedStruct("spawn", {
+    command: Schema.String,
+    args: Schema.Array(Schema.String),
+    cwd: Schema.String,
+  }),
 ]);
 type Read = typeof Read.Type;
 
@@ -204,15 +208,15 @@ All live in `.github/ci/check.inputs.test.ts` (project `repo-inputs`) except CI7
 real tree, as for CJ1 and R1 in `.github/ci`: a drawn tree would test turbo, not our list. CI2 and CI7 draw inputs.
 Seeds are fixed, and counts read `runsFor` from `@kampus/vitest`, as `lint.repo.test.ts` does.
 
-| Law | Kind | What it checks | Plants (each must turn it red) |
-| --- | --- | --- | --- |
-| CI1: every file the repo tests read is an input of `//#check` | test | The union of (a) each `file` record inside the repo, (b) each module the repo tests and the `repo` project's setup files import (esbuild metafile, third-party left out), (c) each file Vitest's loader reads for the root config's projects and for every `**/vitest.integration.config.ts` (`configFileDependencies`, through `createVitest` as integration-split does), is a key of `inputs` in `turbo run check --dry=json`'s `//#check` entry. A read under `node_modules` (d) requires `pnpm-lock.yaml` among the inputs instead. Every `**/*.repo.test.*` file has a trace, or CI1 fails and says to run the whole project. | Drop `.changeset/**` (a). Drop `next/apps/fabrika/src/exam/rows.ts` (b). Drop `kalfa/quality/src/vitest/**` (c). Drop `pnpm-lock.yaml` (d). Add a `README.md` read to `jobs.repo.test.ts` (a). Run with one repo test left out (no trace). |
-| CI2: every file a repo test's glob would find is an input | test, property | For each glob source, (g) a traced `glob` inside the repo, the `repo` project's `include`, and a `git ls-files <pattern>` spawn, draw paths that the pattern matches, rebased to the repo root, and assert the input list (read from `turbo.json`, negations applied) matches each. | Narrow `**/package.json` to `kalfa/*/package.json` (g1, LowEnd's `next/apps/*/package.json`). Narrow `**/*.integration.test.*` to `**/*.integration.test.ts` (g2). Narrow `**/*.repo.test.{ts,tsx}` to `.github/ci/*.repo.test.ts` (g3). Narrow `.github/workflows/**` to `.github/workflows/*.yaml` (g4, depth's `*.yml`). |
-| CI3: the law's reading of the input globs agrees with turbo's on every tracked file | test | For every file of `git ls-files`, picomatch over the `turbo.json` list (`dot: true`, negations) says "in" exactly when the dry run lists it. CI2 evaluates drawn paths with picomatch, so this keeps that reader honest. | Test-side only, since the plant is in the law's own reader: drop `dot: true` (every `.github/` and `.changeset/` file disagrees). |
-| CI4: every child process a repo test starts in the repo is one the law knows, and what it reads is an input | test | Each `spawn` record whose `cwd` is inside the repo matches a row of a table: `git ls-files <patterns>` (its patterns go to CI2), `pnpm -r ls` (needs `pnpm-workspace.yaml`, `**/package.json`), turbo's binary with `--dry=json` (needs `**/turbo.json`, `**/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`). A spawn in a temp folder needs nothing. Any other spawn in the repo fails, naming it. | Add `spawnSync("cat", ["README.md"], { cwd: repo })` to a repo test (e). Drop `**/turbo.json` from the inputs. |
-| CI5: the hash holds no ignored file | test | Every key of the dry run's `//#check` inputs is in `git ls-files --cached --others --exclude-standard`. | Drop `!**/node_modules/**` (1,929 files, measured). |
-| CI6: the task is cached and narrow | test | The dry run's `resolvedTaskDefinition.cache` is `true`, and neither `README.md` nor any tracked file under `kalfa/ledger/src/` is an input (pinned: none is read, per the trace). | Put back `"cache": false`. Replace the list with `["$TURBO_DEFAULT$"]`. |
-| CI7: the recorder records each kind of read | test, property, plain `@tea-fabrika/ci` test (`reads.test.ts`) | Drawn calls over the API kinds (r1 to r6) with drawn path forms (p1 to p3) on a temp folder: the records equal the model's list; `stop` restores every original function. | Skip `fs.promises` (r3). Skip the URL form (p2). Leave out `syncBuiltinESMExports` (a named ESM import goes unrecorded, r1). Record a `stat` as a `file` (r7). |
+| Law                                                                                                         | Kind                                                           | What it checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Plants (each must turn it red)                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI1: every file the repo tests read is an input of `//#check`                                               | test                                                           | The union of (a) each `file` record inside the repo, (b) each module the repo tests and the `repo` project's setup files import (esbuild metafile, third-party left out), (c) each file Vitest's loader reads for the root config's projects and for every `**/vitest.integration.config.ts` (`configFileDependencies`, through `createVitest` as integration-split does), is a key of `inputs` in `turbo run check --dry=json`'s `//#check` entry. A read under `node_modules` (d) requires `pnpm-lock.yaml` among the inputs instead. Every `**/*.repo.test.*` file has a trace, or CI1 fails and says to run the whole project. | Drop `.changeset/**` (a). Drop `next/apps/fabrika/src/exam/rows.ts` (b). Drop `kalfa/quality/src/vitest/**` (c). Drop `pnpm-lock.yaml` (d). Add a `README.md` read to `jobs.repo.test.ts` (a). Run with one repo test left out (no trace).                                                                                  |
+| CI2: every file a repo test's glob would find is an input                                                   | test, property                                                 | For each glob source, (g) a traced `glob` inside the repo, the `repo` project's `include`, and a `git ls-files <pattern>` spawn, draw paths that the pattern matches, rebased to the repo root, and assert the input list (read from `turbo.json`, negations applied) matches each.                                                                                                                                                                                                                                                                                                                                                | Narrow `**/package.json` to `kalfa/*/package.json` (g1, LowEnd's `next/apps/*/package.json`). Narrow `**/*.integration.test.*` to `**/*.integration.test.ts` (g2). Narrow `**/*.repo.test.{ts,tsx}` to `.github/ci/*.repo.test.ts` (g3). Narrow `.github/workflows/**` to `.github/workflows/*.yaml` (g4, depth's `*.yml`). |
+| CI3: the law's reading of the input globs agrees with turbo's on every tracked file                         | test                                                           | For every file of `git ls-files`, picomatch over the `turbo.json` list (`dot: true`, negations) says "in" exactly when the dry run lists it. CI2 evaluates drawn paths with picomatch, so this keeps that reader honest.                                                                                                                                                                                                                                                                                                                                                                                                           | Test-side only, since the plant is in the law's own reader: drop `dot: true` (every `.github/` and `.changeset/` file disagrees).                                                                                                                                                                                           |
+| CI4: every child process a repo test starts in the repo is one the law knows, and what it reads is an input | test                                                           | Each `spawn` record whose `cwd` is inside the repo matches a row of a table: `git ls-files <patterns>` (its patterns go to CI2), `pnpm -r ls` (needs `pnpm-workspace.yaml`, `**/package.json`), turbo's binary with `--dry=json` (needs `**/turbo.json`, `**/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`). A spawn in a temp folder needs nothing. Any other spawn in the repo fails, naming it.                                                                                                                                                                                                                        | Add `spawnSync("cat", ["README.md"], { cwd: repo })` to a repo test (e). Drop `**/turbo.json` from the inputs.                                                                                                                                                                                                              |
+| CI5: the hash holds no ignored file                                                                         | test                                                           | Every key of the dry run's `//#check` inputs is in `git ls-files --cached --others --exclude-standard`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Drop `!**/node_modules/**` (1,929 files, measured).                                                                                                                                                                                                                                                                         |
+| CI6: the task is cached and narrow                                                                          | test                                                           | The dry run's `resolvedTaskDefinition.cache` is `true`, and neither `README.md` nor any tracked file under `kalfa/ledger/src/` is an input (pinned: none is read, per the trace).                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Put back `"cache": false`. Replace the list with `["$TURBO_DEFAULT$"]`.                                                                                                                                                                                                                                                     |
+| CI7: the recorder records each kind of read                                                                 | test, property, plain `@tea-fabrika/ci` test (`reads.test.ts`) | Drawn calls over the API kinds (r1 to r6) with drawn path forms (p1 to p3) on a temp folder: the records equal the model's list; `stop` restores every original function.                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Skip `fs.promises` (r3). Skip the URL form (p2). Leave out `syncBuiltinESMExports` (a named ESM import goes unrecorded, r1). Record a `stat` as a `file` (r7).                                                                                                                                                              |
 
 No law is a lint rule: the check is on what runs, not on the shape of code. No law is host-only: CI1 to CI6 start only
 `turbo --dry=json` and `git`, which the repo tests already start on the laptop.
@@ -236,17 +240,17 @@ No law is a lint rule: the check is on what runs, not on the shape of code. No l
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `turbo.json` | `//#check`: drop `cache: false`, add the inputs and their comment | 30 |
-| `vitest.config.ts` | `repo` gets the recorder's setup file; new `repo-inputs` project; header comment | 12 |
-| `package.json` | `check` runs both projects | 1 |
-| `.github/ci/reads.ts` | The recorder: `Read`, `Trace`, `record` | 90 |
-| `.github/ci/reads.setup.ts` | Starts the recorder per test file and writes its `Trace` to the run folder | 25 |
-| `.github/ci/package.json` | `test` excludes `*.inputs.test.*` | 1 |
-| `.github/workflows/check.yaml` | The `check` step's comment only | 2 |
-| `.github/ci/check.inputs.test.ts` | CI1 to CI6 | 0 (about 260 test) |
-| `.github/ci/reads.test.ts` | CI7 | 0 (about 120 test) |
+| File                              | Change                                                                           | Product lines expected |
+| --------------------------------- | -------------------------------------------------------------------------------- | ---------------------: |
+| `turbo.json`                      | `//#check`: drop `cache: false`, add the inputs and their comment                |                     30 |
+| `vitest.config.ts`                | `repo` gets the recorder's setup file; new `repo-inputs` project; header comment |                     12 |
+| `package.json`                    | `check` runs both projects                                                       |                      1 |
+| `.github/ci/reads.ts`             | The recorder: `Read`, `Trace`, `record`                                          |                     90 |
+| `.github/ci/reads.setup.ts`       | Starts the recorder per test file and writes its `Trace` to the run folder       |                     25 |
+| `.github/ci/package.json`         | `test` excludes `*.inputs.test.*`                                                |                      1 |
+| `.github/workflows/check.yaml`    | The `check` step's comment only                                                  |                      2 |
+| `.github/ci/check.inputs.test.ts` | CI1 to CI6                                                                       |     0 (about 260 test) |
+| `.github/ci/reads.test.ts`        | CI7                                                                              |     0 (about 120 test) |
 
 `kalfa/effect-peers/**` and `.github/ci/config.json` stay untouched (ticket 3339's lane).
 

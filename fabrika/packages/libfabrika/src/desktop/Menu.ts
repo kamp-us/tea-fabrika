@@ -18,7 +18,11 @@ const Kind = Access.Grant.fields.as;
  *
  * @category models
  */
-export const words: Record<typeof Kind.Type, string> = { window: "window", agent: "agent", hands: "hands" };
+export const words: Record<typeof Kind.Type, string> = {
+  window: "window",
+  agent: "agent",
+  hands: "hands",
+};
 
 /**
  * Schema for one waiting key, shared by its tabs. A pass is a digest only.
@@ -124,7 +128,11 @@ const deny = Cmd.make("deny", {
   err: [],
 });
 
-const open = Cmd.make("open", { input: Schema.toType(Schema.Struct({ cmd: Id.Cmd })), ok: Schema.Null, err: [] });
+const open = Cmd.make("open", {
+  input: Schema.toType(Schema.Struct({ cmd: Id.Cmd })),
+  ok: Schema.Null,
+  err: [],
+});
 
 const openWindow = Cmd.make("open_window", { input: Schema.Struct({}), ok: Schema.Null, err: [] });
 
@@ -140,12 +148,21 @@ export const Item = Schema.TaggedUnion({
   status: { words: Schema.String },
   empty: { words: Schema.String },
   waiting: { key: Schema.String, words: Schema.String, code: Schema.String, busy: Schema.Boolean },
-  client: { key: Schema.String, words: Schema.String, removable: Schema.Boolean, busy: Schema.Boolean },
+  client: {
+    key: Schema.String,
+    words: Schema.String,
+    removable: Schema.Boolean,
+    busy: Schema.Boolean,
+  },
   action: { id: Schema.Literals(["open_window", "open_browser", "quit"]), words: Schema.String },
 });
 
 const safe = (text: string) =>
-  Function.pipe(text, Str.replace(/[\uD800-\uDFFF]/gu, "\uFFFD"), Str.replace(/[\p{Cc}\p{Cf}]/gu, ""));
+  Function.pipe(
+    text,
+    Str.replace(/[\uD800-\uDFFF]/gu, "\uFFFD"),
+    Str.replace(/[\p{Cc}\p{Cf}]/gu, ""),
+  );
 
 // The brain-line text cap is 256 UTF-16 units. Keep a pair whole at its boundary.
 const label = (text: string) => {
@@ -216,7 +233,10 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
       clients: (s, m) => {
         const clients = unique(m.clients);
         // Snapshots arrive separately. The latest list decides a shared key's row.
-        const rows = Arr.filter(s.rows, (row) => !Arr.some(clients, (client) => client.key === row.key));
+        const rows = Arr.filter(
+          s.rows,
+          (row) => !Arr.some(clients, (client) => client.key === row.key),
+        );
 
         return [{ ...s, rows, clients }, []];
       },
@@ -232,7 +252,10 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
           }
         }
 
-        const clients = Arr.filter(s.clients, (client) => !Arr.some(rows, (row) => row.key === client.key));
+        const clients = Arr.filter(
+          s.clients,
+          (client) => !Arr.some(rows, (row) => row.key === client.key),
+        );
 
         return [{ ...s, rows, clients, passes }, commands];
       },
@@ -263,7 +286,9 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
           return [s, []];
         }
 
-        const client = Option.getOrUndefined(Arr.findFirst(s.clients, (c) => c.key === m.key && !c.own));
+        const client = Option.getOrUndefined(
+          Arr.findFirst(s.clients, (c) => c.key === m.key && !c.own),
+        );
 
         if (client === undefined) {
           return [s, []];
@@ -283,7 +308,10 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
       deny: (s, m) => {
         const row = Option.getOrUndefined(Arr.findFirst(s.rows, (r) => r.key === m.key));
 
-        return [s, row === undefined ? [] : [deny({ key: row.key, saw: saw(row, "compare", "none") })]];
+        return [
+          s,
+          row === undefined ? [] : [deny({ key: row.key, saw: saw(row, "compare", "none") })],
+        ];
       },
       checked: (s, m) => {
         if (s._tag !== "checking" || s.cmd !== m.cmd) {
@@ -293,7 +321,10 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
         const act = s.act;
 
         if (act._tag === "approve") {
-          return [idle(s), [signGrant({ key: act.key, as: act.as, saw: saw(act.shown, "compare", m.check) })]];
+          return [
+            idle(s),
+            [signGrant({ key: act.key, as: act.as, saw: saw(act.shown, "compare", m.check) })],
+          ];
         }
 
         return [
@@ -361,9 +392,15 @@ export const machine = (options: { readonly linkTtl: number; readonly browserLin
  * @category getters
  */
 export const view = (model: Model): ReadonlyArray<typeof Item.Type> => {
-  const status = { connecting: "fabrika is connecting", online: "fabrika is running", lost: "Connection lost" };
+  const status = {
+    connecting: "fabrika is connecting",
+    online: "fabrika is running",
+    lost: "Connection lost",
+  };
   const busy = model._tag === "checking";
-  const items: Array<typeof Item.Type> = [Item.cases.status.make({ words: status[model.link._tag] })];
+  const items: Array<typeof Item.Type> = [
+    Item.cases.status.make({ words: status[model.link._tag] }),
+  ];
 
   if (model.rows.length === 0 && model.clients.length === 0) {
     items.push(Item.cases.empty.make({ words: "No clients yet. New requests will appear here." }));

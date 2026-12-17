@@ -7,7 +7,9 @@
  * only those. Importing it runs nothing.
  */
 import { join } from "node:path";
+
 import { configDefaults, defineConfig, type ViteUserConfig } from "vitest/config";
+
 import { depth } from "./Depth.ts";
 
 /**
@@ -23,7 +25,9 @@ const INTEGRATION_GLOB = "**/*.integration.test.?(c|m)[jt]s?(x)";
  * where the branch left `origin/main`. A hand `vitest run <file>` runs every file it was given.
  */
 const changed: string | false =
-  depth === "full" ? false : process.env.TURBO_SCM_BASE || (process.env.TURBO_HASH ? "origin/main" : false);
+  depth === "full"
+    ? false
+    : process.env.TURBO_SCM_BASE || (process.env.TURBO_HASH ? "origin/main" : false);
 
 /**
  * The shared settings. The setup paths are absolute, so a config whose root is its own folder reaches the same files.

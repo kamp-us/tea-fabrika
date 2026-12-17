@@ -14,19 +14,20 @@ at zero.
 // The whole idea, a sketch. One value, named once, and every hop takes it.
 
 // before: the gateway builds a typed value, and the first hop drops the type
-yield* notify(client, { method: "client.granted", params: { nonce } }); // gateway/Gateway.ts
-const notify = function* (client: string, news: unknown) {};            // 10 parameters say this
-if (typeof news === "object" && news !== null && "close" in news) {}    // the last hop guesses by hand
+yield * notify(client, { method: "client.granted", params: { nonce } }); // gateway/Gateway.ts
+const notify = function* (client: string, news: unknown) {}; // 10 parameters say this
+if (typeof news === "object" && news !== null && "close" in news) {
+} // the last hop guesses by hand
 
 // after: runtime/News.ts holds the one Schema
 export const News = Schema.TaggedUnion({
-  close: { code: Schema.Int },   // close the client's sockets, 4003 when its key was removed
+  close: { code: Schema.Int }, // close the client's sockets, 4003 when its key was removed
   granted: { nonce: Schema.String },
-  view: { update: Published },   // a watcher's view update, with its pid
+  view: { update: Published }, // a watcher's view update, with its pid
 });
-yield* notify(client, News.cases.granted.make({ nonce }));
-const notify = function* (client: string, news: News) {};               // every hop
-const told = yield* Schema.decodeUnknownEffect(News)(news);             // the Connection object's door
+yield * notify(client, News.cases.granted.make({ nonce }));
+const notify = function* (client: string, news: News) {}; // every hop
+const told = yield * Schema.decodeUnknownEffect(News)(news); // the Connection object's door
 ```
 
 ## What changes, in one paragraph
@@ -87,26 +88,26 @@ Counted on `origin/main` at `98bcdfa22` with a syntax-tree scan of every `.ts` a
   memory, not fetched.
 - **Ours.** `exit(pid, input: ExitReason, origin: From)` is typed and still decoded, while
   `msg(input: unknown)` beside it is not. Decision
- picks the call: the wire goes
+  picks the call: the wire goes
   through `decodeUnknownEffect`, and `make` is for a value our own code builds.
- says a field is read through its type
+  says a field is read through its type
   or a decode.
 
 ## The nine slices
 
 One pull request each, by wire value. The counts are parameters of the 97.
 
-| Slice | The wire value | Hits | Waits on |
-|---|---|---|---|
-| 1 | What a socket is told, and the view update inside it | 20 | nothing |
-| 2 | The view notice on the client | 2 | slice 1 |
-| 3 | A client's call: the hello, a route's params, the grant | 14 | slice 1 merged, since both edit the same lines of three files |
-| 4 | A ledger line and a program's own event | 10 | slice 3 merged, for the same reason |
-| 5 | Three short hand-offs: the code install row, a process's input, a program's declaration | 9 | slice 4 merged; the pipe build, for `Execution.ts` |
-| 6 | A Cmd and its settled Msg, as the runtime reads them | 11 | the watch and the pipe builds |
-| 7 | What the runner saves: the recovery journal and a runtime record | 7 | quotas slice 4 landing again (ticket 404) |
-| 8 | A TOML value | 12 | nothing |
-| 9 | A thrown platform error, a letter's body, and four leftovers | 12 | the hands pull request, for `HandsStart.ts` only |
+| Slice | The wire value                                                                          | Hits | Waits on                                                      |
+| ----- | --------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------- |
+| 1     | What a socket is told, and the view update inside it                                    | 20   | nothing                                                       |
+| 2     | The view notice on the client                                                           | 2    | slice 1                                                       |
+| 3     | A client's call: the hello, a route's params, the grant                                 | 14   | slice 1 merged, since both edit the same lines of three files |
+| 4     | A ledger line and a program's own event                                                 | 10   | slice 3 merged, for the same reason                           |
+| 5     | Three short hand-offs: the code install row, a process's input, a program's declaration | 9    | slice 4 merged; the pipe build, for `Execution.ts`            |
+| 6     | A Cmd and its settled Msg, as the runtime reads them                                    | 11   | the watch and the pipe builds                                 |
+| 7     | What the runner saves: the recovery journal and a runtime record                        | 7    | quotas slice 4 landing again (ticket 404)                     |
+| 8     | A TOML value                                                                            | 12   | nothing                                                       |
+| 9     | A thrown platform error, a letter's body, and four leftovers                            | 12   | the hands pull request, for `HandsStart.ts` only              |
 
 20 + 2 + 14 + 10 + 9 + 11 + 7 + 12 + 12 = 97.
 
@@ -180,13 +181,20 @@ export const Patch = Schema.Union([
   Schema.Struct({ op: Schema.Literal("remove"), path: Schema.String }),
 ]);
 export type Patch = typeof Patch.Type;
-export const diff = (before: Schema.Json, after: Schema.Json): ReadonlyArray<Patch> => { /* as today */ };
+export const diff = (before: Schema.Json, after: Schema.Json): ReadonlyArray<Patch> => {
+  /* as today */
+};
 ```
 
 ```ts
 // next/packages/libfabrika/src/runtime/News.ts (new, a sketch)
 const whole = { type: Schema.Literal("whole"), rev: Schema.Number, view: Schema.Json };
-const patch = { type: Schema.Literal("patch"), base: Schema.Number, rev: Schema.Number, patch: Schema.Array(Patch) };
+const patch = {
+  type: Schema.Literal("patch"),
+  base: Schema.Number,
+  rev: Schema.Number,
+  patch: Schema.Array(Patch),
+};
 
 /** What a watcher is sent: the whole view once, then one patch per installed step. */
 export const Update = Schema.Union([Schema.Struct(whole), Schema.Struct(patch)]);
@@ -308,17 +316,17 @@ decodes it as `Published`, wraps it with `News.cases.view.make({ update })`, and
 The typecheck reads a type law; vitest only loads the file. A type law is red only in a typecheck,
 which the lead and CI run.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1, `News`, `Published` and `Update` each decode what they encode, and the decoded value equals the first. Fast, 100 runs | test | Effect Arbitrary: News | drop the `pid` from the `view` case's update: L1 red | next/packages/libfabrika/src/runtime/News.test.ts |
-| L2, the frame a socket is sent is today's wire JSON, checked where the frame is built, at the Connection's door: `granted` is method `client.granted` with params holding only the nonce; a whole view is `view.whole` and a patch is `view.patch`, each with params equal to the update, pid included. Fast, 100 runs | test | Effect Arbitrary: News | send a patch as `view.whole`: L2 red | next/packages/libfabrika/src/cloudflare/connection.test.ts |
-| L3, the view is JSON: `View`, the `view` of `Opened`, both parameters of `diff` and a patch's `value` are `Schema.Json`, and `Update` is the Schema's type | type | type | put `unknown` back on `diff`'s `before`: the typecheck fails | next/packages/libfabrika/src/runtime/News.types.test.ts |
-| L4, in the cloud files every hop's `news` parameter is `News` and every hop's `update` parameter is `Published`: `ConnectionShape`, `ConnectionBinding`, the `ConnectionService` and `GatewayClient` services, `ProjectDoorOptions`, the send function `Publish.make` takes and both fronts it returns, `ProjectBinding` and the `ProjectService` service | type | type | put `unknown` back on any one of them: the typecheck fails | next/packages/libfabrika/src/cloudflare/News.types.test.ts |
-| L5, the gateway's `notify` option takes `News` | type | type | put `unknown` back on `Options.notify`: the typecheck fails | next/packages/libfabrika/src/gateway/Gateway.types.test.ts |
-| L6, the Project class's `publish` takes `Published` | type | type | put `unknown` back on the class's `update`: the typecheck fails | next/apps/fabrika/src/brain.types.test.ts |
-| L7, `Publish.make`: with a route, `publish` sends exactly one `view` news holding the update and answers `sent`, and `notify` sends its news unchanged; with no route both send nothing and `publish` answers `gone`. This replaces the old law that any object passes through `publish` unchanged. Fast, 100 runs | test | Effect Arbitrary: News | route a `granted` news through `publish`'s front: L7 red | next/packages/libfabrika/src/cloudflare/Watchers.test.ts |
-| L8, the Connection object's `notify`: a `close` closes the client's sockets with its code and sends nothing; any other news sends exactly one text frame, the one L2 checks; another client's socket gets nothing; the span carries `fab.gateway.news` with the case. Fast, 50 runs | test | Effect Arbitrary: News | send a frame for a `close` too: L8 red | next/packages/libfabrika/src/cloudflare/connection.test.ts |
-| L9, a value that is not `News` fails the Connection's `notify` with `LedgerError` `bad_row`, and a value that is not `Published` fails the Project's `publish` the same way; neither sends or closes anything. Fast, 50 runs | test | fc.oneof: fc.jsonValue, and a generated News with one field removed or retyped | forward the raw value when the decode fails: L9 red | next/packages/libfabrika/src/cloudflare/connection.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                       | Kind (lint, type or test?) | Generator                                                                      | Plant                                                           | Where                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------- | ---------------------------------------------------------- |
+| L1, `News`, `Published` and `Update` each decode what they encode, and the decoded value equals the first. Fast, 100 runs                                                                                                                                                                                                                                 | test                       | Effect Arbitrary: News                                                         | drop the `pid` from the `view` case's update: L1 red            | next/packages/libfabrika/src/runtime/News.test.ts          |
+| L2, the frame a socket is sent is today's wire JSON, checked where the frame is built, at the Connection's door: `granted` is method `client.granted` with params holding only the nonce; a whole view is `view.whole` and a patch is `view.patch`, each with params equal to the update, pid included. Fast, 100 runs                                    | test                       | Effect Arbitrary: News                                                         | send a patch as `view.whole`: L2 red                            | next/packages/libfabrika/src/cloudflare/connection.test.ts |
+| L3, the view is JSON: `View`, the `view` of `Opened`, both parameters of `diff` and a patch's `value` are `Schema.Json`, and `Update` is the Schema's type                                                                                                                                                                                                | type                       | type                                                                           | put `unknown` back on `diff`'s `before`: the typecheck fails    | next/packages/libfabrika/src/runtime/News.types.test.ts    |
+| L4, in the cloud files every hop's `news` parameter is `News` and every hop's `update` parameter is `Published`: `ConnectionShape`, `ConnectionBinding`, the `ConnectionService` and `GatewayClient` services, `ProjectDoorOptions`, the send function `Publish.make` takes and both fronts it returns, `ProjectBinding` and the `ProjectService` service | type                       | type                                                                           | put `unknown` back on any one of them: the typecheck fails      | next/packages/libfabrika/src/cloudflare/News.types.test.ts |
+| L5, the gateway's `notify` option takes `News`                                                                                                                                                                                                                                                                                                            | type                       | type                                                                           | put `unknown` back on `Options.notify`: the typecheck fails     | next/packages/libfabrika/src/gateway/Gateway.types.test.ts |
+| L6, the Project class's `publish` takes `Published`                                                                                                                                                                                                                                                                                                       | type                       | type                                                                           | put `unknown` back on the class's `update`: the typecheck fails | next/apps/fabrika/src/brain.types.test.ts                  |
+| L7, `Publish.make`: with a route, `publish` sends exactly one `view` news holding the update and answers `sent`, and `notify` sends its news unchanged; with no route both send nothing and `publish` answers `gone`. This replaces the old law that any object passes through `publish` unchanged. Fast, 100 runs                                        | test                       | Effect Arbitrary: News                                                         | route a `granted` news through `publish`'s front: L7 red        | next/packages/libfabrika/src/cloudflare/Watchers.test.ts   |
+| L8, the Connection object's `notify`: a `close` closes the client's sockets with its code and sends nothing; any other news sends exactly one text frame, the one L2 checks; another client's socket gets nothing; the span carries `fab.gateway.news` with the case. Fast, 50 runs                                                                       | test                       | Effect Arbitrary: News                                                         | send a frame for a `close` too: L8 red                          | next/packages/libfabrika/src/cloudflare/connection.test.ts |
+| L9, a value that is not `News` fails the Connection's `notify` with `LedgerError` `bad_row`, and a value that is not `Published` fails the Project's `publish` the same way; neither sends or closes anything. Fast, 50 runs                                                                                                                              | test                       | fc.oneof: fc.jsonValue, and a generated News with one field removed or retyped | forward the raw value when the decode fails: L9 red             | next/packages/libfabrika/src/cloudflare/connection.test.ts |
 
 Laws that already hold the wire, changed only where they build or read news: the door's laws that a
 grant tells the waiting client and a removed key gets a 4003 close, the checklist instance law that
@@ -327,7 +335,6 @@ each view notice carries its pid and its update unchanged, and the window laws t
 
 No host-only law: nothing here needs launchd, the real Electron app or the owner's Mac. Nothing new
 is a real-resource test.
-
 
 ## Amendment, 2026-11-15: the waiting notice
 
@@ -350,32 +357,32 @@ calls `p.publish(client, { method: "gateway.waiting", params: waiting })`. Once 
 
 ## Files
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| next/packages/libfabrika/src/runtime/News.ts | build | 65 | new: `Update`, `Published`, `News`, each with its doc block |
-| next/packages/libfabrika/src/runtime/Patch.ts | build | 15 | `Patch` is the exported Schema and its type; `same`, `walk` and `diff` take `Schema.Json` |
-| next/packages/libfabrika/src/runtime/Entry.ts | build | 8 | `View` is `Schema.Json`; `View` and `Update` re-exported from `News.ts` |
-| next/packages/libfabrika/src/runtime/Runner.ts | build | 2 | the `view` field of `Live` |
-| next/packages/libfabrika/src/gateway/Gateway.ts | build | 6 | `Options.notify`, `notify`, and the two places that build news |
-| next/packages/libfabrika/src/cloudflare/Publish.ts | build | 25 | `deliver` and its two fronts; the hand check goes |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 14 | `ProjectDoorOptions.notify`, the wiring of both fronts, `ProjectService.publish` typed and decoded |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | 4 | `publish` on `ProjectBinding`, `notify` on `ConnectionBinding` |
-| next/packages/libfabrika/src/cloudflare/objects.ts | build | 2 | `notify` on `ConnectionShape` |
-| next/packages/libfabrika/src/cloudflare/connection.ts | build | 32 | the door's decode, the span attribute, `METHOD`, `frame` and the one `News.match`; both `notify` types |
-| next/apps/fabrika/src/brain.ts | build | 2 | `publish`'s `update` is `Published`, imported by name |
-| .glossary/TERMS.md | build | docs | a row for `news` |
-| next/packages/libfabrika/src/runtime/News.test.ts | tests | tests | new: L1 |
-| next/packages/libfabrika/src/runtime/News.types.test.ts | tests | tests | new: L3 |
-| next/packages/libfabrika/src/cloudflare/News.types.test.ts | tests | tests | new: L4 |
-| next/packages/libfabrika/src/gateway/Gateway.types.test.ts | tests | tests | one more block: L5 |
-| next/apps/fabrika/src/brain.types.test.ts | tests | tests | new: L6 |
-| next/packages/libfabrika/src/cloudflare/Watchers.test.ts | tests | tests | L7, in place of the pass-through law; its fake send takes `News` |
-| next/packages/libfabrika/src/cloudflare/connection.test.ts | tests | tests | L2, L8, L9 |
-| next/packages/libfabrika/src/cloudflare/readers.laws.test.ts next/packages/libfabrika/src/cloudflare/platform.test.ts | tests | tests | each hands `notify` one real `News` value where it hands `{}` or a loose object today |
-| next/packages/libfabrika/src/gateway/TasksTest.ts next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts | tests | tests | the kept notices are `News` |
-| next/apps/fabrika/src/door.integration.test.ts next/apps/fabrika/src/checklist-instance.laws.integration.test.ts next/apps/fabrika/src/runtime.laws.integration.test.ts | tests | tests | read a notice with `News.guards` or `News.match` and its fields, never by searching its JSON text; build `News` with `make` |
-| next/packages/libfabrika/src/runtime/Patch.test.ts next/packages/libfabrika/src/runtime/Client.laws.test.ts next/packages/libfabrika/src/client/Tezgah.laws.test.ts next/packages/libfabrika/src/client/WindowMachine.laws.test.ts next/programs/checklist/src/client.laws.test.ts | tests | tests | only if the typecheck asks: a value handed to `diff` is typed as JSON |
-| next/apps/fabrika/src/instance-wire.integration.test.ts | tests | tests | reads the waiting notice's wire; stays green in CI's full run, changed only if the typecheck asks |
+| File                                                                                                                                                                                                                                                                               | Owner | Product lines expected | What                                                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/runtime/News.ts                                                                                                                                                                                                                                       | build | 65                     | new: `Update`, `Published`, `News`, each with its doc block                                                                 |
+| next/packages/libfabrika/src/runtime/Patch.ts                                                                                                                                                                                                                                      | build | 15                     | `Patch` is the exported Schema and its type; `same`, `walk` and `diff` take `Schema.Json`                                   |
+| next/packages/libfabrika/src/runtime/Entry.ts                                                                                                                                                                                                                                      | build | 8                      | `View` is `Schema.Json`; `View` and `Update` re-exported from `News.ts`                                                     |
+| next/packages/libfabrika/src/runtime/Runner.ts                                                                                                                                                                                                                                     | build | 2                      | the `view` field of `Live`                                                                                                  |
+| next/packages/libfabrika/src/gateway/Gateway.ts                                                                                                                                                                                                                                    | build | 6                      | `Options.notify`, `notify`, and the two places that build news                                                              |
+| next/packages/libfabrika/src/cloudflare/Publish.ts                                                                                                                                                                                                                                 | build | 25                     | `deliver` and its two fronts; the hand check goes                                                                           |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                                                                                                                                                                                                                                 | build | 14                     | `ProjectDoorOptions.notify`, the wiring of both fronts, `ProjectService.publish` typed and decoded                          |
+| next/packages/libfabrika/src/cloudflare/bindings.ts                                                                                                                                                                                                                                | build | 4                      | `publish` on `ProjectBinding`, `notify` on `ConnectionBinding`                                                              |
+| next/packages/libfabrika/src/cloudflare/objects.ts                                                                                                                                                                                                                                 | build | 2                      | `notify` on `ConnectionShape`                                                                                               |
+| next/packages/libfabrika/src/cloudflare/connection.ts                                                                                                                                                                                                                              | build | 32                     | the door's decode, the span attribute, `METHOD`, `frame` and the one `News.match`; both `notify` types                      |
+| next/apps/fabrika/src/brain.ts                                                                                                                                                                                                                                                     | build | 2                      | `publish`'s `update` is `Published`, imported by name                                                                       |
+| .glossary/TERMS.md                                                                                                                                                                                                                                                                 | build | docs                   | a row for `news`                                                                                                            |
+| next/packages/libfabrika/src/runtime/News.test.ts                                                                                                                                                                                                                                  | tests | tests                  | new: L1                                                                                                                     |
+| next/packages/libfabrika/src/runtime/News.types.test.ts                                                                                                                                                                                                                            | tests | tests                  | new: L3                                                                                                                     |
+| next/packages/libfabrika/src/cloudflare/News.types.test.ts                                                                                                                                                                                                                         | tests | tests                  | new: L4                                                                                                                     |
+| next/packages/libfabrika/src/gateway/Gateway.types.test.ts                                                                                                                                                                                                                         | tests | tests                  | one more block: L5                                                                                                          |
+| next/apps/fabrika/src/brain.types.test.ts                                                                                                                                                                                                                                          | tests | tests                  | new: L6                                                                                                                     |
+| next/packages/libfabrika/src/cloudflare/Watchers.test.ts                                                                                                                                                                                                                           | tests | tests                  | L7, in place of the pass-through law; its fake send takes `News`                                                            |
+| next/packages/libfabrika/src/cloudflare/connection.test.ts                                                                                                                                                                                                                         | tests | tests                  | L2, L8, L9                                                                                                                  |
+| next/packages/libfabrika/src/cloudflare/readers.laws.test.ts next/packages/libfabrika/src/cloudflare/platform.test.ts                                                                                                                                                              | tests | tests                  | each hands `notify` one real `News` value where it hands `{}` or a loose object today                                       |
+| next/packages/libfabrika/src/gateway/TasksTest.ts next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts                                                                                                                                                       | tests | tests                  | the kept notices are `News`                                                                                                 |
+| next/apps/fabrika/src/door.integration.test.ts next/apps/fabrika/src/checklist-instance.laws.integration.test.ts next/apps/fabrika/src/runtime.laws.integration.test.ts                                                                                                            | tests | tests                  | read a notice with `News.guards` or `News.match` and its fields, never by searching its JSON text; build `News` with `make` |
+| next/packages/libfabrika/src/runtime/Patch.test.ts next/packages/libfabrika/src/runtime/Client.laws.test.ts next/packages/libfabrika/src/client/Tezgah.laws.test.ts next/packages/libfabrika/src/client/WindowMachine.laws.test.ts next/programs/checklist/src/client.laws.test.ts | tests | tests                  | only if the typecheck asks: a value handed to `diff` is typed as JSON                                                       |
+| next/apps/fabrika/src/instance-wire.integration.test.ts                                                                                                                                                                                                                            | tests | tests                  | reads the waiting notice's wire; stays green in CI's full run, changed only if the typecheck asks                           |
 
 `cloudflare/platform.ts` and `cloudflare/ConnectionObject.ts` need no edit: their `news` takes its
 type from the binding and the shape.
@@ -516,5 +523,19 @@ None.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-15-view-update-tagged-type-not-tag","date":"2026-11-15","by":"plan","model":"claude-fable-5-2","rule":"rule_break","location":{"path":"next/packages/libfabrika/src/runtime/Entry.ts","line":47},"says":"In next/, the view update a watcher is sent is a union of ours tagged with `type` (\"whole\" or \"patch\"), where an earlier decision says every union we define is tagged `_tag`. It is not a tea Msg or a third-party shape, the two cases 0214 leaves alone.","proof":"next/packages/libfabrika/src/runtime/Entry.ts:48 reads `| { readonly type: \"whole\"; readonly rev: number; readonly view: View }`, and unions are tagged with tag reads \"Every union we define uses `_tag`, written by Effect Schema\". The client decodes the same key at next/packages/libfabrika/src/client/WindowMachine.ts:380.","cost":"A rename is a change to the wire every client reads, so it grows harder with each client. Ticket 1053 keeps `type` and makes the union a Schema.","head":"98bcdfa226f92fb702ae4a42ea19aa1a0592ad01","ticket":"kamp-us/tea-fabrika#1053","pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-15-view-update-tagged-type-not-tag",
+  "date": "2026-11-15",
+  "by": "plan",
+  "model": "claude-fable-5-2",
+  "rule": "rule_break",
+  "location": { "path": "next/packages/libfabrika/src/runtime/Entry.ts", "line": 47 },
+  "says": "In next/, the view update a watcher is sent is a union of ours tagged with `type` (\"whole\" or \"patch\"), where an earlier decision says every union we define is tagged `_tag`. It is not a tea Msg or a third-party shape, the two cases 0214 leaves alone.",
+  "proof": "next/packages/libfabrika/src/runtime/Entry.ts:48 reads `| { readonly type: \"whole\"; readonly rev: number; readonly view: View }`, and unions are tagged with tag reads \"Every union we define uses `_tag`, written by Effect Schema\". The client decodes the same key at next/packages/libfabrika/src/client/WindowMachine.ts:380.",
+  "cost": "A rename is a change to the wire every client reads, so it grows harder with each client. Ticket 1053 keeps `type` and makes the union a Schema.",
+  "head": "98bcdfa226f92fb702ae4a42ea19aa1a0592ad01",
+  "ticket": "kamp-us/tea-fabrika#1053",
+  "pr": null
+}
 ```

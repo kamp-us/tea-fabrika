@@ -15,8 +15,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import { watch, type RolldownWatcherEvent } from "rolldown";
+
 import * as Id from "../../Id.ts";
 import { hash } from "../../runtime/Built.ts";
 import { CodeEvent, Installed, type Install } from "../../runtime/Code.ts";
@@ -28,7 +28,10 @@ import { Msg as WatcherMsg, watcher } from "./internal/watcher.ts";
 type Failed = (typeof CodeEvent.cases)["code.failed"]["Type"];
 
 type Reloaded =
-  | (Exclude<Installed, typeof Installed.cases.failed.Type> & { readonly program: string; readonly hash: string })
+  | (Exclude<Installed, typeof Installed.cases.failed.Type> & {
+      readonly program: string;
+      readonly hash: string;
+    })
   | (typeof Installed.cases.failed.Type & {
       readonly program: string;
       readonly hash: string | null;
@@ -38,7 +41,10 @@ type Reloaded =
 
 const InstallId = Id.make("install");
 
-const Location = Schema.Struct({ file: Schema.optionalKey(Schema.String), line: Schema.optionalKey(Schema.Int) });
+const Location = Schema.Struct({
+  file: Schema.optionalKey(Schema.String),
+  line: Schema.optionalKey(Schema.Int),
+});
 
 const Diagnostic = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
@@ -109,10 +115,14 @@ export const watchPrograms = (options: {
       const generated = path.join(path.dirname(options.entry), "program.watch.generated.ts");
       const events = yield* Queue.unbounded<RolldownWatcherEvent>();
       // Results are owned as soon as the callback receives them, including during interruption.
-      const results = new Set<Extract<RolldownWatcherEvent, { code: "BUNDLE_END" | "ERROR" }>["result"]>();
+      const results = new Set<
+        Extract<RolldownWatcherEvent, { code: "BUNDLE_END" | "ERROR" }>["result"]
+      >();
       const failed = () => ControlError.make({ reason: "watch_close" });
 
-      const close = (result: Extract<RolldownWatcherEvent, { code: "BUNDLE_END" | "ERROR" }>["result"]) =>
+      const close = (
+        result: Extract<RolldownWatcherEvent, { code: "BUNDLE_END" | "ERROR" }>["result"],
+      ) =>
         Effect.tryPromise({ try: () => result.close(), catch: failed }).pipe(
           Effect.orDie,
           Effect.tap(() => Effect.sync(() => results.delete(result))),
@@ -172,7 +182,9 @@ export const watchPrograms = (options: {
         }),
         (watcher) =>
           Effect.gen(function* () {
-            yield* Effect.tryPromise({ try: () => watcher.close(), catch: failed }).pipe(Effect.orDie);
+            yield* Effect.tryPromise({ try: () => watcher.close(), catch: failed }).pipe(
+              Effect.orDie,
+            );
 
             for (const result of results) {
               yield* close(result);
@@ -184,7 +196,10 @@ export const watchPrograms = (options: {
       const handle = yield* run(watcher, { ctx: {} });
       const phase = yield* handle.ready.pipe(Effect.orDie);
 
-      const failure = Effect.fn("watch.failed")(function* (reason: Failed["reason"], cause: unknown) {
+      const failure = Effect.fn("watch.failed")(function* (
+        reason: Failed["reason"],
+        cause: unknown,
+      ) {
         const fact = CodeEvent.cases["code.failed"].make({
           program: selected.name,
           hash: null,
@@ -212,7 +227,10 @@ export const watchPrograms = (options: {
           > {
             const started = yield* Clock.currentTimeMillis;
 
-            const finish = Effect.fnUntraced(function* (result: Option.Option<Reloaded>, bytes = 0) {
+            const finish = Effect.fnUntraced(function* (
+              result: Option.Option<Reloaded>,
+              bytes = 0,
+            ) {
               yield* Effect.annotateCurrentSpan({
                 program: selected.name,
                 bytes,
@@ -227,11 +245,17 @@ export const watchPrograms = (options: {
             const inputs = new Map<string, string>();
 
             const built = yield* Effect.result(
-              buildPrograms({ root, entry: options.entry, programs: [selected] }, undefined, inputs),
+              buildPrograms(
+                { root, entry: options.entry, programs: [selected] },
+                undefined,
+                inputs,
+              ),
             );
 
             const digest = yield* hash(
-              Formatter.formatJson([...inputs].sort(([a], [b]) => Function.pipe(a, Str.localeCompare(b)))),
+              Formatter.formatJson(
+                [...inputs].sort(([a], [b]) => Function.pipe(a, Str.localeCompare(b))),
+              ),
             );
 
             if (built._tag === "Failure" && phase.getState().failedInputs === digest) {
@@ -239,13 +263,20 @@ export const watchPrograms = (options: {
             }
 
             yield* phase
-              .dispatch(WatcherMsg.cases.rebuilt.make({ failedInputs: built._tag === "Failure" ? digest : null }))
+              .dispatch(
+                WatcherMsg.cases.rebuilt.make({
+                  failedInputs: built._tag === "Failure" ? digest : null,
+                }),
+              )
               .pipe(Effect.orDie);
 
             if (built._tag === "Failure") {
               return yield* finish(
                 Option.some(
-                  yield* failure(built.failure.reason === "compiler" ? "compiler" : "bundle", built.failure.cause),
+                  yield* failure(
+                    built.failure.reason === "compiler" ? "compiler" : "bundle",
+                    built.failure.cause,
+                  ),
                 ),
               );
             }

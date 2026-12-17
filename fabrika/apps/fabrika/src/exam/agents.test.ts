@@ -25,11 +25,16 @@ import {
 
 const SEED = 119120;
 
-const options = { arbitrary: { seed: SEED, runs: 300, size: 4096, concurrency: 1 }, timeout: 60_000 };
+const options = {
+  arbitrary: { seed: SEED, runs: 300, size: 4096, concurrency: 1 },
+  timeout: 60_000,
+};
 
-const text = (min: number, max: number) => Schema.String.check(Schema.isMinLength(min), Schema.isMaxLength(max));
+const text = (min: number, max: number) =>
+  Schema.String.check(Schema.isMinLength(min), Schema.isMaxLength(max));
 
-const int = (min: number, max: number) => Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
+const int = (min: number, max: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
 
 const json = (depth: number): Schema.Codec<Schema.Json> =>
   depth === 0
@@ -40,7 +45,10 @@ const json = (depth: number): Schema.Codec<Schema.Json> =>
         int(-4096, 4096),
         text(0, 128),
         Schema.Array(json(depth - 1)).check(Schema.isMinLength(0), Schema.isMaxLength(8)),
-        Schema.Record(text(1, 96), json(depth - 1)).check(Schema.isMinProperties(0), Schema.isMaxProperties(8)),
+        Schema.Record(text(1, 96), json(depth - 1)).check(
+          Schema.isMinProperties(0),
+          Schema.isMaxProperties(8),
+        ),
       ]);
 
 const AgentCalls = Arbitrary.schema(
@@ -62,7 +70,9 @@ type Tool = {
 
 type InputDeclaration = {
   readonly name: string;
-  readonly schema: Schema.Struct<Readonly<Record<string, Schema.Top & Schema.Codec<unknown, unknown>>>> | Schema.Null;
+  readonly schema:
+    | Schema.Struct<Readonly<Record<string, Schema.Top & Schema.Codec<unknown, unknown>>>>
+    | Schema.Null;
   readonly readOnly: boolean;
   readonly personOnly: boolean;
 };
@@ -77,7 +87,12 @@ const standard: ReadonlyArray<InputDeclaration> = [
     readOnly: false,
     personOnly: false,
   },
-  { name: "uncheck", schema: Schema.Struct({ name: text(1, 80) }), readOnly: false, personOnly: false },
+  {
+    name: "uncheck",
+    schema: Schema.Struct({ name: text(1, 80) }),
+    readOnly: false,
+    personOnly: false,
+  },
   { name: "left", schema: Schema.Null, readOnly: true, personOnly: false },
   { name: "items", schema: Schema.Null, readOnly: true, personOnly: false },
   { name: "add", schema: Schema.Struct({ name: text(1, 80) }), readOnly: false, personOnly: true },
@@ -87,7 +102,12 @@ const standard: ReadonlyArray<InputDeclaration> = [
     readOnly: false,
     personOnly: true,
   },
-  { name: "remove", schema: Schema.Struct({ name: text(1, 80) }), readOnly: false, personOnly: true },
+  {
+    name: "remove",
+    schema: Schema.Struct({ name: text(1, 80) }),
+    readOnly: false,
+    personOnly: true,
+  },
 ];
 
 const personInputs = Arr.filter(standard, (d) => d.personOnly);
@@ -129,11 +149,18 @@ const declarationSets = (inputs: ReadonlyArray<InputDeclaration>) => [
 ];
 
 const inputSchema = (input: InputDeclaration) =>
-  Schema.toJsonSchemaDocument(Schema.Struct({ value: input.schema }), { onExcessProperty: "error" }).schema;
+  Schema.toJsonSchemaDocument(Schema.Struct({ value: input.schema }), { onExcessProperty: "error" })
+    .schema;
 
-const tools = (actual: ReadonlyArray<Tool>, declarations: ReadonlyArray<InputDeclaration> = standard) => {
+const tools = (
+  actual: ReadonlyArray<Tool>,
+  declarations: ReadonlyArray<InputDeclaration> = standard,
+) => {
   const publicInputs = Arr.filter(declarations, (d) => !d.personOnly);
-  expect(Arr.map(actual, (t) => t.name)).toEqual(["ps", ...Arr.map(publicInputs, (d) => `checklist_${d.name}`)]);
+  expect(Arr.map(actual, (t) => t.name)).toEqual([
+    "ps",
+    ...Arr.map(publicInputs, (d) => `checklist_${d.name}`),
+  ]);
   expect(actual[0]?.inputSchema).toEqual({ type: "object", additionalProperties: false });
   expect(actual[0]?.annotations?.readOnlyHint).toBe(true);
 
@@ -160,7 +187,9 @@ const personRefusalControls = () => {
     const name = `checklist_${d.name}`;
     unknownTool({ words: `unknown tool ${name}`, letters: [] }, name);
     expect(() => unknownTool({ words: `accepted ${name}`, letters: [] }, name)).toThrow();
-    expect(() => unknownTool({ words: `unknown tool ${name}`, letters: ["planted"] }, name)).toThrow();
+    expect(() =>
+      unknownTool({ words: `unknown tool ${name}`, letters: ["planted"] }, name),
+    ).toThrow();
   }
 };
 
@@ -180,12 +209,21 @@ const visible = (
   expect(a).toEqual({ saved: note, shown: note, by: agent.key, for: agent.for });
 };
 
-const waitingTools = ["ps", "checklist_check", "checklist_uncheck", "checklist_left", "checklist_items"] as const;
+const waitingTools = [
+  "ps",
+  "checklist_check",
+  "checklist_uncheck",
+  "checklist_left",
+  "checklist_items",
+] as const;
 
 type Waiting = {
   readonly code: string;
   readonly replies: Readonly<
-    Record<(typeof waitingTools)[number], { readonly words: string; readonly letters: ReadonlyArray<string> }>
+    Record<
+      (typeof waitingTools)[number],
+      { readonly words: string; readonly letters: ReadonlyArray<string> }
+    >
   >;
   readonly tools: ReadonlyArray<Tool>;
 };
@@ -262,7 +300,10 @@ const declared = (inputs: ReadonlyArray<InputDeclaration>) => {
     msg,
     cmds: [],
     init: () => [null, []],
-    update: Object.fromEntries([...writes.map((d) => [d.name, (m: null) => [m, []]]), ["timer", (m: null) => [m, []]]]),
+    update: Object.fromEntries([
+      ...writes.map((d) => [d.name, (m: null) => [m, []]]),
+      ["timer", (m: null) => [m, []]],
+    ]),
   });
 
   return Programs.Program.make({
@@ -278,7 +319,11 @@ const declared = (inputs: ReadonlyArray<InputDeclaration>) => {
       inputs.map((d) => [
         d.name,
         d.readOnly && !d.personOnly
-          ? Programs.Input.cases.read.make({ schema: d.schema, description: d.name, answer: () => null })
+          ? Programs.Input.cases.read.make({
+              schema: d.schema,
+              description: d.name,
+              answer: () => null,
+            })
           : d.personOnly
             ? { description: d.name, personOnly: true as const }
             : d.name,
@@ -287,13 +332,21 @@ const declared = (inputs: ReadonlyArray<InputDeclaration>) => {
   });
 };
 
+class ImportError extends Schema.TaggedError<ImportError, { readonly brand: unique symbol }>()(
+  "ImportError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
+
 const bindTools = Effect.fnUntraced(function* () {
   const moduleName = "@kampus/libfabrika/mcp/Tools";
 
   // edge: JavaScript dynamic import loads only the law whose product file exists.
   const toolsModule: typeof import("@kampus/libfabrika/mcp/Tools") = yield* Effect.tryPromise({
     try: () => import(/* @vite-ignore */ moduleName),
-    catch: (cause) => new Error("Tools import failed", { cause }),
+    catch: (cause) => ImportError.make({ message: "Tools import failed", cause }),
   });
 
   const binding: Pick<Bridge, "tools" | "hidden"> = {
@@ -333,7 +386,11 @@ const bind = (): Bridge => {
   throw new Error("P25 started: bind the real bridge and SDK client for this law");
 };
 
-const presence = <A extends Partial<Bridge>>(files: ReadonlySet<string>, law: Law, load: () => A): A | null => {
+const presence = <A extends Partial<Bridge>>(
+  files: ReadonlySet<string>,
+  law: Law,
+  load: () => A,
+): A | null => {
   if (!files.has(paths[law])) {
     return null;
   }
@@ -355,7 +412,10 @@ const presence = <A extends Partial<Bridge>>(files: ReadonlySet<string>, law: La
   return binding;
 };
 
-const target = Effect.fnUntraced(function* (ctx: { skip: (reason?: string) => never }, law: Exclude<Law, "tools">) {
+const target = Effect.fnUntraced(function* (
+  ctx: { skip: (reason?: string) => never },
+  law: Exclude<Law, "tools">,
+) {
   const fs = yield* FileSystem.FileSystem;
   const found = new Set<string>();
 
@@ -465,8 +525,14 @@ it.effect.prop(
   options,
 );
 
-const cleanTools = (declarations: ReadonlyArray<InputDeclaration> = standard): ReadonlyArray<Tool> => [
-  { name: "ps", inputSchema: { type: "object", additionalProperties: false }, annotations: { readOnlyHint: true } },
+const cleanTools = (
+  declarations: ReadonlyArray<InputDeclaration> = standard,
+): ReadonlyArray<Tool> => [
+  {
+    name: "ps",
+    inputSchema: { type: "object", additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
   ...pipe(
     declarations,
     Arr.filter((d) => !d.personOnly),
@@ -497,7 +563,9 @@ it.prop(
     personRefusalControls();
 
     for (const inputs of declarationSets(declarations)) {
-      expect(Result.isSuccess(Schema.decodeResult(Programs.Program.schema)(declared(inputs)))).toBe(true);
+      expect(Result.isSuccess(Schema.decodeResult(Programs.Program.schema)(declared(inputs)))).toBe(
+        true,
+      );
     }
 
     checkDeclarations(cleanTools, declarations);
@@ -526,12 +594,22 @@ it.prop(
   ({ c }) => {
     personRefusalControls();
 
-    for (const name of ["checklist_approve", "checklist_remove", "grant", "chaos_fire", "checklist_hidden"]) {
+    for (const name of [
+      "checklist_approve",
+      "checklist_remove",
+      "grant",
+      "chaos_fire",
+      "checklist_hidden",
+    ]) {
       expect(() => tools([...cleanTools(), { name, inputSchema: {} }])).toThrow();
     }
 
-    expect(() => tools(Arr.map(cleanTools(), (t) => ({ ...t, annotations: { readOnlyHint: false } })))).toThrow();
-    expect(() => letters(["letter_0000000000e008000000000001", "letter_0000000000e008000000000002"])).toThrow();
+    expect(() =>
+      tools(Arr.map(cleanTools(), (t) => ({ ...t, annotations: { readOnlyHint: false } }))),
+    ).toThrow();
+    expect(() =>
+      letters(["letter_0000000000e008000000000001", "letter_0000000000e008000000000002"]),
+    ).toThrow();
     expect(() => letters(["p8-01"])).toThrow();
     const agent = { key: "SHA256:checked-agent", for: "person_0000000000e008000000000001" };
     expect(() =>
@@ -584,14 +662,21 @@ it.prop(
         const bad = { ...shape.properties, value: { type: "object", properties: {} } };
         expect(() =>
           tools(
-            Arr.map(clean, (t) => (t === tool ? { ...t, inputSchema: { ...inputSchema(d), properties: bad } } : t)),
+            Arr.map(clean, (t) =>
+              t === tool ? { ...t, inputSchema: { ...inputSchema(d), properties: bad } } : t,
+            ),
             declarations,
           ),
         ).toThrow();
         expect(() =>
           tools(
             Arr.map(clean, (t) =>
-              t === tool ? { ...t, inputSchema: { ...inputSchema(d), properties: { value: { type: "number" } } } } : t,
+              t === tool
+                ? {
+                    ...t,
+                    inputSchema: { ...inputSchema(d), properties: { value: { type: "number" } } },
+                  }
+                : t,
             ),
             declarations,
           ),
@@ -605,7 +690,9 @@ it.prop(
 
     expect(() => tools(cleanTools(withoutNote))).toThrow();
 
-    expect(() => unknownTool({ words: "saved checklist_add", letters: [] }, "checklist_add")).toThrow();
+    expect(() =>
+      unknownTool({ words: "saved checklist_add", letters: [] }, "checklist_add"),
+    ).toThrow();
   },
   options,
 );
@@ -631,7 +718,10 @@ it.prop(
           const properties = object(schema.properties),
             value = object(properties.value);
 
-          mutations.push({ ...schema, properties: { ...properties, value: { ...value, enum: [null] } } });
+          mutations.push({
+            ...schema,
+            properties: { ...properties, value: { ...value, enum: [null] } },
+          });
 
           for (const [field, fieldSchema] of Rec.toEntries(object(value.properties ?? {}))) {
             mutations.push({
@@ -667,7 +757,11 @@ it.prop(
     for (const kind of ["zero", "person-only"] as const) {
       expect(() =>
         checkDeclarations((inputs) => {
-          if (kind === "zero" ? inputs.length === 0 : inputs.length > 0 && Arr.every(inputs, (d) => d.personOnly)) {
+          if (
+            kind === "zero"
+              ? inputs.length === 0
+              : inputs.length > 0 && Arr.every(inputs, (d) => d.personOnly)
+          ) {
             throw new Error(`${kind} inputs rejected`);
           }
 
@@ -704,7 +798,10 @@ it.prop(
 
     for (const tool of waitingTools) {
       expect(() =>
-        waiting({ ...clean, replies: { ...clean.replies, [tool]: { ...reply, words: "Waiting." } } }),
+        waiting({
+          ...clean,
+          replies: { ...clean.replies, [tool]: { ...reply, words: "Waiting." } },
+        }),
       ).toThrow();
       expect(() =>
         waiting({
@@ -755,9 +852,9 @@ it.prop(
       expect(presence(new Set([paths[law]]), law, () => clean)).toBe(clean);
     }
 
-    expect(() => presence(new Set([paths.tools]), "tools", () => ({ ...clean, hidden: undefined! }))).toThrow(
-      "missing bridge export",
-    );
+    expect(() =>
+      presence(new Set([paths.tools]), "tools", () => ({ ...clean, hidden: undefined! })),
+    ).toThrow("missing bridge export");
   },
   options,
 );

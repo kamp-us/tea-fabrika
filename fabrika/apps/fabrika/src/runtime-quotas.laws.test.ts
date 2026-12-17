@@ -5,6 +5,7 @@
 // the oracle is the committed entries themselves, measured with the ledger's own encoder.
 // edge: Effect has no synchronous SQLite handle for the object stores
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { checklist } from "@kampus/checklist";
 import { counter } from "@kampus/counter";
@@ -31,19 +32,32 @@ import {
   signingReply,
 } from "@kampus/libfabrika/workers/runtime";
 import { runsFor, Stub } from "@kampus/vitest";
-import { ByteSize, Clock, Effect, Match, Option, Predicate, Schema, String as Str, Record as Rec } from "effect";
+import {
+  ByteSize,
+  Clock,
+  Effect,
+  Match,
+  Option,
+  Predicate,
+  Schema,
+  String as Str,
+  Record as Rec,
+} from "effect";
 import { TestClock } from "effect/testing";
-
 import { programs } from "virtual:fabrika-built";
 import { vi } from "vitest";
+
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import * as QuotaProgramTest from "./runtime-quotas.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
-const { alphaCode, betaCode, checklistCode, counterCode, Msg, tezgahCode, View, worker } = QuotaProgramTest;
+const { alphaCode, betaCode, checklistCode, counterCode, Msg, tezgahCode, View, worker } =
+  QuotaProgramTest;
 
 // SAFETY: the program table starts empty, and world() writes only hashed program rows into it.
-const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
+const table = vi.hoisted(() => ({
+  programs: {} as Record<string, { hash: string; source: string }>,
+}));
 
 vi.mock("./table.ts", () => table);
 
@@ -76,7 +90,8 @@ const PROGRAMS = ["quota/alpha", "quota/beta"] as const;
 // record, so no account pays for one.
 const ACKS: ReadonlyArray<string> = NAMES.map(acked);
 
-const programFor = (name: string) => (Str.startsWith("alpha:")(name) ? "quota/alpha" : "quota/beta");
+const programFor = (name: string) =>
+  Str.startsWith("alpha:")(name) ? "quota/alpha" : "quota/beta";
 
 const required = <A>(value: A | undefined): A => Option.getOrThrow(Option.fromUndefinedOr(value));
 
@@ -112,18 +127,24 @@ const allowance = (limits: Limits["recovery"]["project"]) => ({
 const declared = (limits: Limits) => ({
   writes: limits.writes,
   storage: ByteSize.bytes(limits.storage),
-  recovery: { project: allowance(limits.recovery.project), process: allowance(limits.recovery.process) },
+  recovery: {
+    project: allowance(limits.recovery.project),
+    process: allowance(limits.recovery.process),
+  },
 });
 
 /** Row counts of every table, so a law can say "nothing was saved" without naming a table. */
 const counts = (db: DatabaseSync) =>
   Rec.fromEntries(
     db
-      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
       .all()
       .map(({ name }) => [
         String(name),
-        db.prepare(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`).get()?.n,
+        db.prepare(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`).get()
+          ?.n,
       ]),
   );
 
@@ -135,7 +156,10 @@ type Store = {
 };
 
 /** The two fields of a saved descriptor a store is found by, each as loose as the old read. */
-const Saved = Schema.Struct({ name: Schema.optionalKey(Schema.Unknown), id: Schema.optionalKey(Schema.Unknown) });
+const Saved = Schema.Struct({
+  name: Schema.optionalKey(Schema.Unknown),
+  id: Schema.optionalKey(Schema.Unknown),
+});
 
 /** The descriptor a store's Process saved, decoded once, or undefined where it saved none. */
 const saved = (store: Store) =>
@@ -212,7 +236,9 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
     build: "quota-laws",
   };
 
-  const everyone = Rec.fromEntries(NAMES.map((name) => [name, NAMES.filter((other) => other !== name)]));
+  const everyone = Rec.fromEntries(
+    NAMES.map((name) => [name, NAMES.filter((other) => other !== name)]),
+  );
   // SAFETY: `undefined` is a member of the union, so the cast only widens the declared type, and
   // each read below goes through required(), which refuses the value while boot has not set it.
   let projectHeld = undefined as ReturnType<typeof projectRuntime> | undefined;
@@ -263,7 +289,9 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
               Effect.runPromise(
                 project((p) => {
                   const member = picked(p, method);
-                  const work = Predicate.isFunction(member) ? Reflect.apply(member, p, args) : member;
+                  const work = Predicate.isFunction(member)
+                    ? Reflect.apply(member, p, args)
+                    : member;
 
                   return Match.value(method).pipe(
                     Match.when("sign", () => signingReply(work)),
@@ -274,17 +302,19 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
               ),
           {
             // A Process records its start on the Project's own small runtime, beside its service.
-            settingsStart: (input: Parameters<ReturnType<typeof projectRuntime>["settingsStart"]>[0]) =>
-              Effect.runPromise(required(projectHeld).settingsStart(input)),
-            settingsRead: (start: string) => Effect.runPromise(required(projectHeld).settingsRead(start)),
+            settingsStart: (
+              input: Parameters<ReturnType<typeof projectRuntime>["settingsStart"]>[0],
+            ) => Effect.runPromise(required(projectHeld).settingsStart(input)),
+            settingsRead: (start: string) =>
+              Effect.runPromise(required(projectHeld).settingsRead(start)),
           },
         ),
     },
     PROCESS: {
       getByName: (name: string) => {
-        const [, storageKey] = Schema.decodeSync(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))(
-          name,
-        );
+        const [, storageKey] = Schema.decodeSync(
+          Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+        )(name);
 
         let store = stores.get(storageKey);
 
@@ -298,8 +328,17 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
           // SAFETY: a Process runtime reads its object's `id.name`, its `storage` (SQL, values, alarm)
           // and the IsolateTail loopback in `exports`; this object holds those three and nothing else
           // a Process touches.
-          const processCtx = { id: { name }, storage: handles, exports: loopbacks } as unknown as DurableObjectState;
-          const made: Store = { db: processDb, ctx: processCtx, values: handles.values, alarm: null };
+          const processCtx = {
+            id: { name },
+            storage: handles,
+            exports: loopbacks,
+          } as unknown as DurableObjectState;
+          const made: Store = {
+            db: processDb,
+            ctx: processCtx,
+            values: handles.values,
+            alarm: null,
+          };
           stores.set(storageKey, made);
           runtimes.set(made, processRuntime(processCtx, env, programs));
           store = made;
@@ -328,7 +367,9 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
                     process(current, (p): Effect.Effect<unknown, unknown> => {
                       const member = picked(p, method);
 
-                      return Predicate.isFunction(member) ? Reflect.apply(member, p, args) : Effect.void;
+                      return Predicate.isFunction(member)
+                        ? Reflect.apply(member, p, args)
+                        : Effect.void;
                     }),
                   ),
                 ),
@@ -394,7 +435,8 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
             init: (saved: unknown) => Effect.runPromise(execution.init(saved)),
             step: (model: unknown, msg: unknown) => Effect.runPromise(execution.step(model, msg)),
             fresh: (model: unknown, msg: unknown) => Effect.runPromise(execution.fresh(model, msg)),
-            update: (model: unknown, msg: unknown) => Effect.runPromise(execution.update(model, msg)),
+            update: (model: unknown, msg: unknown) =>
+              Effect.runPromise(execution.update(model, msg)),
             audit: (msg: unknown) =>
               Effect.runPromise(
                 execution.audit(msg).pipe(
@@ -406,8 +448,10 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
               ),
             fold: (model: unknown, msg: unknown) => Effect.runPromise(execution.fold(model, msg)),
             upgrade: (saved: unknown) => Effect.runPromise(execution.upgrade(saved)),
-            reply: (cmd: unknown, outcome: unknown) => Effect.runPromise(execution.reply(cmd, outcome)),
-            check: (kind: string, event: unknown) => Effect.runPromise(execution.check(kind, event)),
+            reply: (cmd: unknown, outcome: unknown) =>
+              Effect.runPromise(execution.reply(cmd, outcome)),
+            check: (kind: string, event: unknown) =>
+              Effect.runPromise(execution.check(kind, event)),
             admit: (msg: unknown) => Effect.runPromise(execution.admit(msg)),
           };
         },
@@ -509,7 +553,8 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
   const view = Effect.fnUntraced(function* (name: string) {
     const store = yield* storeFor(name);
 
-    return (yield* Schema.decodeUnknownEffect(View)(yield* process(store, (p) => p.open("audit")))).view;
+    return (yield* Schema.decodeUnknownEffect(View)(yield* process(store, (p) => p.open("audit"))))
+      .view;
   });
 
   /** Fires each saved alarm that is due, as the platform would, until `done` holds and none is saved. */
@@ -653,7 +698,9 @@ const world = Effect.fnUntraced(function* (limits: Limits, clock?: FixtureClock)
       const to = yield* pid(name);
 
       // `letter` is the door's own key for the message id (0547 keeps saved and wire names).
-      return yield* project((p) => p.route(client, "process.send", { pid: to, letter: id, m, sentAt: SENT, seen: 0 }));
+      return yield* project((p) =>
+        p.route(client, "process.send", { pid: to, letter: id, m, sentAt: SENT, seen: 0 }),
+      );
     }),
     reopen: Effect.gen(function* () {
       yield* halt;
@@ -681,12 +728,18 @@ const Tape = Schema.Array(Cell).check(Schema.isMinLength(3), Schema.isMaxLength(
 // Keep generated charge tapes short for CI; the pinned tape reaches 10 cells.
 const Narrow = Schema.Array(Cell).check(Schema.isMinLength(3), Schema.isMaxLength(4));
 
-const WIDE_TAPE = Array.from({ length: 10 }, (_, i) => ({ pick: i, amount: (i * 37) % 251, reopen: i % 2 === 0 }));
+const WIDE_TAPE = Array.from({ length: 10 }, (_, i) => ({
+  pick: i,
+  amount: (i * 37) % 251,
+  reopen: i % 2 === 0,
+}));
 
 // The two Q12 property laws took 14.3 and 17.4 s of CI's 60 s limit at 40 runs, so each runs as 2 laws of 20 runs (3 fast each) with their own seeds.
 const PARTS = [1, 2] as const;
 
-const half = (part: number) => ({ arbitrary: { seed: 119120 + part, runs: runsFor({ fast: 3, full: 20 }) } });
+const half = (part: number) => ({
+  arbitrary: { seed: 119120 + part, runs: runsFor({ fast: 3, full: 20 }) },
+});
 
 const accepted = { _tag: "ok", result: { _tag: "accepted" } };
 
@@ -718,7 +771,12 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
           const program = programFor(name);
           const other = required(PROGRAMS.find((id) => id !== program));
           // A name is crashed at most twice, so the supervisor's own restart limit is never the subject.
-          const moves = ["inc", "tell", "ask", ...(required(crashes.get(name)) < 2 ? ["throw"] : [])];
+          const moves = [
+            "inc",
+            "tell",
+            "ask",
+            ...(required(crashes.get(name)) < 2 ? ["throw"] : []),
+          ];
           const move = required(moves[c.amount % moves.length]);
           const before = yield* w.accounts;
           const head = yield* w.head;
@@ -737,7 +795,9 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
             expect(after.program).toEqual(before.program);
             const paid = required(after.recovery[name]).total;
             const owed = required(before.recovery[name]).total;
-            expect({ writes: paid.writes - owed.writes, bytes: paid.bytes - owed.bytes }).toEqual(fresh);
+            expect({ writes: paid.writes - owed.writes, bytes: paid.bytes - owed.bytes }).toEqual(
+              fresh,
+            );
             expect(required(after.local[name]).recovery.total.writes).toBeGreaterThan(
               required(before.local[name]).recovery.total.writes,
             );
@@ -772,7 +832,10 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
 
                 // A hands Cmd is done here once its task request points the hands key at it.
                 const requested =
-                  move !== "ask" || (yield* w.entries(head)).some((entry) => entry.stream === targetStream(w.handsKey));
+                  move !== "ask" ||
+                  (yield* w.entries(head)).some(
+                    (entry) => entry.stream === targetStream(w.handsKey),
+                  );
 
                 return (
                   requested &&
@@ -794,7 +857,9 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
             // of it is the work of the program that took the input.
             const paid = required(after.program[program]);
             const owed = required(before.program[program]);
-            expect({ writes: paid.writes - owed.writes, bytes: paid.bytes - owed.bytes }).toEqual(fresh);
+            expect({ writes: paid.writes - owed.writes, bytes: paid.bytes - owed.bytes }).toEqual(
+              fresh,
+            );
             expect(paid.ahead).toEqual(none);
             expect(after.program[other]).toEqual(before.program[other]);
             // Ordinary work never spends reserved room, in either store.
@@ -860,7 +925,10 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
       yield* clock.advanceTo(boundary);
       yield* w.view(name);
       const updated = yield* w.journal(name);
-      expect(yield* decodeJournal(updated), "saved journal at reset").toEqual({ ...journal, healthyAt: boundary });
+      expect(yield* decodeJournal(updated), "saved journal at reset").toEqual({
+        ...journal,
+        healthyAt: boundary,
+      });
       const encoder = new TextEncoder();
       expect(encoder.encode(updated).length).toBe(encoder.encode(text).length);
 
@@ -887,7 +955,8 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
             const resource = first.pick % 2 === 0 ? "writes" : "storage";
             // An input counts 2 writes, so an odd cap also meets "one write short". A bare input and its
             // step take about 900 bytes in the canonical encoding, so the storage caps hold a few.
-            const cap = resource === "writes" ? 2 + (first.amount % 8) : 4_000 + (first.amount % 8) * 2_000;
+            const cap =
+              resource === "writes" ? 2 + (first.amount % 8) : 4_000 + (first.amount % 8) * 2_000;
 
             const limits = {
               ...QuotaRunnerTest.defaults,
@@ -926,13 +995,17 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
               expect(reply).toMatchObject(accepted);
               counted.set(name, required(counted.get(name)) + 1);
               admitted++;
-              yield* w.settle(Effect.map(w.view(name), (view) => view.count === required(counted.get(name))));
+              yield* w.settle(
+                Effect.map(w.view(name), (view) => view.count === required(counted.get(name))),
+              );
               const after = yield* w.accounts;
               const paid = required(after.program[program]);
               const fresh = cost(yield* w.entries(head));
               // The reader's ack is written at the cap too, and it is no part of the charge.
               expect(yield* w.acks(head)).toEqual([name]);
-              expect({ writes: paid.writes - used.writes, bytes: paid.bytes - used.bytes }).toEqual(fresh);
+              expect({ writes: paid.writes - used.writes, bytes: paid.bytes - used.bytes }).toEqual(
+                fresh,
+              );
               expect(paid.ahead).toEqual(none);
               // The write that reaches the cap is admitted; nothing passes it.
               expect(resource === "writes" ? paid.writes : paid.bytes).toBeLessThanOrEqual(cap);
@@ -953,17 +1026,24 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
               // will land. Aim one, with its step, at the room left, a drawn few bytes short, under an
               // id as long as the first's, so only its text adds bytes to what the first pair cost.
               const pair = (ids: ReadonlyArray<string>) =>
-                Effect.map(w.entries(0), (entries) => cost(entries.filter((e) => ids.includes(e.id))).bytes);
+                Effect.map(
+                  w.entries(0),
+                  (entries) => cost(entries.filter((e) => ids.includes(e.id))).bytes,
+                );
 
               const bare = yield* pair(["first", "step:first"]);
               const left = cap - required((yield* w.accounts).program["quota/alpha"]).bytes;
-              const text = Str.repeat(Math.max(0, left - bare - (Math.floor(first.amount / 8) % 12)))("a");
+              const text = Str.repeat(
+                Math.max(0, left - bare - (Math.floor(first.amount / 8) % 12)),
+              )("a");
 
               if (!(yield* one("alpha:1", "aimed", text))) {
                 // A refusal is true only if the message did not fit: with the wall moved away the same
                 // message lands, and its committed charge, the message and its step, passes that room.
                 yield* w.widen;
-                expect(yield* w.input("alpha:1", "aimed", Msg.cases.inc.make({ text }))).toMatchObject(accepted);
+                expect(
+                  yield* w.input("alpha:1", "aimed", Msg.cases.inc.make({ text })),
+                ).toMatchObject(accepted);
                 yield* w.settle(Effect.map(w.view("alpha:1"), (view) => view.count === 2));
                 expect(yield* pair(["aimed", "step:aimed"])).toBeGreaterThan(left);
 
@@ -985,7 +1065,11 @@ describe("P34c live wiring, both object stores", { concurrent: false }, () => {
 
             // Drive to the wall: the refusal must occur, and it repeats without a new row.
             for (let n = 0; n < 12 && refusals < 2; n++) {
-              yield* one("alpha:2", `wall:${n}`, resource === "storage" ? Str.repeat(cap)("😀") : "");
+              yield* one(
+                "alpha:2",
+                `wall:${n}`,
+                resource === "storage" ? Str.repeat(cap)("😀") : "",
+              );
             }
 
             expect(refusals).toBeGreaterThanOrEqual(2);

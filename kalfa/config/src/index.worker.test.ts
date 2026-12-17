@@ -18,6 +18,7 @@
 import { createRequire } from "node:module";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "@effect/vitest";
 import * as esbuild from "esbuild";
 
@@ -74,7 +75,9 @@ describe("a Worker bundle of the root entry", () => {
     expect(files).toContain(inPackage("src", "SettingGroup.ts"));
     expect(files.filter((file) => file.startsWith(`${effectCli}${path.sep}`))).toEqual([]);
     expect(files.filter((file) => file === inPackage("src", "Cli.ts"))).toEqual([]);
-    expect(files.filter((file) => file.startsWith(inPackage("src", "internal", "cli") + path.sep))).toEqual([]);
+    expect(
+      files.filter((file) => file.startsWith(inPackage("src", "internal", "cli") + path.sep)),
+    ).toEqual([]);
     expect(text.match(/\b(?:import|from)\s*\(?\s*["']node:[^"']*["']/gu) ?? []).toEqual([]);
   });
 

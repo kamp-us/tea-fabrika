@@ -4,6 +4,7 @@
 // copy, and P12's browser protocol driver. Every folder, instance, watcher, child and browser is
 // acquired in a scope and given back by it (0061).
 import { execFileSync } from "node:child_process";
+
 import { build } from "@kampus/libfabrika/build";
 import { watchPrograms } from "@kampus/libfabrika/node/watch";
 import { SpanRow } from "@kampus/libfabrika/telemetry/Trace";
@@ -63,10 +64,15 @@ export const fixture = Effect.gen(function* () {
 
   yield* fs.writeFileString(
     path.join(pkg, "package.json"),
-    Formatter.formatJson({ name: "@p15e/counter", type: "module", exports: { ".": "./src/program.ts" } }),
+    Formatter.formatJson({
+      name: "@p15e/counter",
+      type: "module",
+      exports: { ".": "./src/program.ts" },
+    }),
   );
   const file = path.join(pkg, "src/program.ts");
-  const write = (text: string) => fs.writeFileString(file, `${text}\nexport { counter as program };\n`);
+  const write = (text: string) =>
+    fs.writeFileString(file, `${text}\nexport { counter as program };\n`);
   yield* write(yield* counterSource);
 
   return { home, file, write, relative: "counter/src/program.ts" };
@@ -93,7 +99,9 @@ const founderKey = (home: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const key = `${home}/person`;
-    yield* Effect.sync(() => execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]));
+    yield* Effect.sync(() =>
+      execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]),
+    );
 
     return { key, line: Str.trim(yield* fs.readFileString(`${key}.pub`)) };
   });
@@ -138,7 +146,11 @@ export const instance = (copy: Effect.Success<typeof fixture>) =>
   });
 
 /** Wait for an answer that belongs to the save, within one deadline, including skipped no-ops. */
-export const nextAnswer = <A>(answers: Queue.Queue<A>, ms = 60_000, accept: (answer: A) => boolean = () => true) =>
+export const nextAnswer = <A>(
+  answers: Queue.Queue<A>,
+  ms = 60_000,
+  accept: (answer: A) => boolean = () => true,
+) =>
   Effect.gen(function* () {
     while (true) {
       const answer = yield* Queue.take(answers);
@@ -147,7 +159,9 @@ export const nextAnswer = <A>(answers: Queue.Queue<A>, ms = 60_000, accept: (ans
         return answer;
       }
     }
-  }).pipe(Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.die("the watcher gave no answer") }));
+  }).pipe(
+    Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.die("the watcher gave no answer") }),
+  );
 
 /** How dev's run ended: its exit code, or no code and the failure that says why, as when a signal
  *  killed it. */
@@ -157,18 +171,24 @@ const DevEnd = Schema.Union([
 ]);
 
 /** dev's stdout ended before it printed the line a law waits for. */
-export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()("DevExited", {
-  /** How dev's run ended. */
-  end: DevEnd,
-  /** The last lines dev wrote to stderr. */
-  stderr: Schema.String,
-}) {}
+export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()(
+  "DevExited",
+  {
+    /** How dev's run ended. */
+    end: DevEnd,
+    /** The last lines dev wrote to stderr. */
+    stderr: Schema.String,
+  },
+) {}
 
 /** dev still runs but printed no wanted line by the deadline. */
-export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()("DevSilent", {
-  /** The last lines dev wrote to stderr. */
-  stderr: Schema.String,
-}) {}
+export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()(
+  "DevSilent",
+  {
+    /** The last lines dev wrote to stderr. */
+    stderr: Schema.String,
+  },
+) {}
 
 /** The last 20 lines of what dev wrote to stderr, in order, without the final newline. */
 const tail = (text: string) =>
@@ -186,7 +206,12 @@ const tail = (text: string) =>
  *  fails as soon as stderr's reader ends, or OUTPUT_GRACE after the exit code, so the tail holds dev's
  *  last lines. Both failures name the tail of dev's stderr; DevSilent reads it without waiting. */
 export const heard =
-  <E>(lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number, E>, stderr: OutputReader, ms = 60_000) =>
+  <E>(
+    lines: Queue.Dequeue<string, Cause.Done>,
+    exit: Effect.Effect<number, E>,
+    stderr: OutputReader,
+    ms = 60_000,
+  ) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
     Effect.gen(function* () {
       while (true) {
@@ -257,7 +282,10 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
       Str.replace('"effect/crypto"', Formatter.formatJson(random)),
       Str.replace('"./src/build.ts"', Formatter.formatJson(wrapper)),
       Str.replace('"./src/environment.ts"', Formatter.formatJson(`${APP}/src/environment.ts`)),
-      Str.replace('"./src/local-instance.ts"', Formatter.formatJson(`${APP}/src/local-instance.ts`)),
+      Str.replace(
+        '"./src/local-instance.ts"',
+        Formatter.formatJson(`${APP}/src/local-instance.ts`),
+      ),
       Str.replace('"./src/settings.ts"', Formatter.formatJson(`${APP}/src/settings.ts`)),
     ),
   );
@@ -302,7 +330,14 @@ export const SecureRandom = { layerWebCrypto: Layer.succeed(Real.SecureRandom,
 
   yield* nextLine((line) => pipe(line, Str.startsWith('{"ready":')));
 
-  return { home, founder, stdout, stderr: stderr.chunks, nextLine, url: `http://127.0.0.1:${port.port}` };
+  return {
+    home,
+    founder,
+    stdout,
+    stderr: stderr.chunks,
+    nextLine,
+    url: `http://127.0.0.1:${port.port}`,
+  };
 });
 
 // A flush moves a span while the instance runs: its record writes the row, and only then does the
@@ -320,14 +355,21 @@ export const spanOutputs = Effect.fnUntraced(function* (home: string) {
 
   for (const wanted of [QUEUED, DELIVERED]) {
     // Listed again for the records: a first delivery makes its record's file.
-    for (const file of yield* fs.glob(PathFilter.select("**/*.sqlite", { dot: true }), { root: home })) {
+    for (const file of yield* fs.glob(PathFilter.select("**/*.sqlite", { dot: true }), {
+      root: home,
+    })) {
       yield* Effect.scoped(
         Effect.gen(function* () {
           // The real instance's persisted span output, which it owns: opened read-only, with nothing set.
-          const db = yield* TestDatabase.open(`${home}/${file}`, { readOnly: true }).pipe(Effect.orDie);
+          const db = yield* TestDatabase.open(`${home}/${file}`, { readOnly: true }).pipe(
+            Effect.orDie,
+          );
 
           const tables = new Set(
-            Arr.map(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(), (row) => row.name),
+            Arr.map(
+              db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
+              (row) => row.name,
+            ),
           );
 
           for (const table of wanted) {
@@ -357,7 +399,9 @@ export const rebuildSpans = (outputs: ReadonlyArray<unknown>) => {
 
   for (const output of outputs) {
     const queued = Schema.decodeUnknownOption(pending)(output);
-    const row = Option.isSome(queued) ? Option.some(queued.value.row) : Schema.decodeUnknownOption(delivered)(output);
+    const row = Option.isSome(queued)
+      ? Option.some(queued.value.row)
+      : Schema.decodeUnknownOption(delivered)(output);
 
     if (Option.isSome(row) && row.value.name === "watch.rebuild") {
       found.set(row.value.spanId, row.value);

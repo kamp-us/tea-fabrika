@@ -6,6 +6,7 @@
  * Every name comes from the group's app: the repo's file is `<repo>/.<app>/<app>.toml`, and the person's is `$<APP>_HOME/<app>.toml` when the environment holds `<APP>_HOME`, else `<home>/.<app>/<app>.toml`. Another app's files and variables are never read. Files are read through Effect's `FileSystem` service, so any platform that gives one can load.
  */
 import { Effect, FileSystem, Path } from "effect";
+
 import * as Files from "./Files.ts";
 import type * as Setting from "./Setting.ts";
 import * as Snapshot from "./Snapshot.ts";
@@ -70,7 +71,10 @@ export const file = Effect.fnUntraced(function* (place: Place) {
  *
  * @category combinators
  */
-export const resolve = Effect.fnUntraced(function* <A, R extends Record<string, Setting.Setting<any>>>(
+export const resolve = Effect.fnUntraced(function* <
+  A,
+  R extends Record<string, Setting.Setting<any>>,
+>(
   group: Setting.Group<A, R>,
   options: {
     readonly repo: { readonly file: string; readonly document: TomlDocument };
@@ -136,5 +140,11 @@ export const load = Effect.fnUntraced(function* <A, R extends Record<string, Set
       : { path: path.join(moved, `${app.name}.toml`), name: `$${app.home}/${app.name}.toml` },
   );
 
-  return yield* resolve(group, { repo, person, flags: options.flags, env: options.env, version: options.version });
+  return yield* resolve(group, {
+    repo,
+    person,
+    flags: options.flags,
+    env: options.env,
+    version: options.version,
+  });
 });

@@ -6,9 +6,15 @@ import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Option, Result, Schema } from "effect";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
-import { committerFrom, textureArb, type FlatSignature, type Texture } from "./History.test-support.ts";
+import {
+  committerFrom,
+  textureArb,
+  type FlatSignature,
+  type Texture,
+} from "./History.test-support.ts";
 import { bytes as objectBytes } from "./internal/object.ts";
 import { flatAt, numAt, traced } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
@@ -20,7 +26,8 @@ import * as Tree from "./Tree.ts";
 const hex = (texture: Texture, k: number): string =>
   `${(k % 256).toString(16).padStart(2, "0")}${numAt(texture, k).toString(16).padStart(8, "0").repeat(5).slice(2)}`;
 
-const commitId = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+const commitId = (text: string): CommitId.CommitId =>
+  Schema.decodeUnknownSync(CommitId.CommitId)(text);
 
 const treeId = (text: string): Tree.TreeId => Schema.decodeUnknownSync(Tree.TreeId)(text);
 
@@ -66,7 +73,9 @@ const nonEmpty = <A>(items: ReadonlyArray<A>): NonEmptyReadonlyArray<A> => {
   return [first, ...rest];
 };
 
-const refused = new Repository.GitUnavailable({ reason: new Repository.Unreadable({ cause: new Error("refused") }) });
+const refused = new Repository.GitUnavailable({
+  reason: new Repository.Unreadable({ cause: new Error("refused") }),
+});
 
 /** What the adapter's own `rebase` answers, and how far the clock moves in it. */
 type Reply =
@@ -158,9 +167,9 @@ const rebased = (
     );
 
     // What the span says of whether the adapter's own commits were the answer.
-    const replayed = Object.fromEntries(ran.spans.find((span) => span.name === "git.rebase")?.attributes ?? [])[
-      "kalfa.git.replayed"
-    ];
+    const replayed = Object.fromEntries(
+      ran.spans.find((span) => span.name === "git.rebase")?.attributes ?? [],
+    )["kalfa.git.replayed"];
 
     return { answer: ran.answer, replayed, log, asked, merges, written };
   });
@@ -244,7 +253,12 @@ it.effect.prop(
         }).length;
 
       const refusals: ReadonlyArray<Refusal> = [
-        { label: "a merge commit", own: [...line(1), merge], config, kind: Repository.CannotRebase },
+        {
+          label: "a merge commit",
+          own: [...line(1), merge],
+          config,
+          kind: Repository.CannotRebase,
+        },
         { label: "a root", own: [root], config, kind: Repository.CannotRebase },
         { label: "a NUL in a message", own: [nul], config, kind: Repository.NulInMessage },
         {
@@ -256,7 +270,10 @@ it.effect.prop(
       ];
 
       for (const { label, own, config: refusing, kind } of refusals) {
-        const ran = yield* rebased(texture, refusing, own, onto, { kind: "some", commits: nonEmpty(clean) });
+        const ran = yield* rebased(texture, refusing, own, onto, {
+          kind: "some",
+          commits: nonEmpty(clean),
+        });
         expect(Result.isFailure(ran.answer), `${label}: the call fails`).toBe(true);
 
         if (Result.isFailure(ran.answer)) {
@@ -272,15 +289,25 @@ it.effect.prop(
 
       // (i) No own commits: the answer is [] and nothing is asked.
       {
-        const ran = yield* rebased(texture, config, [], onto, { kind: "some", commits: nonEmpty(clean) });
-        expect(Result.isSuccess(ran.answer) ? ran.answer.success : undefined, "no own commits answers []").toEqual([]);
+        const ran = yield* rebased(texture, config, [], onto, {
+          kind: "some",
+          commits: nonEmpty(clean),
+        });
+        expect(
+          Result.isSuccess(ran.answer) ? ran.answer.success : undefined,
+          "no own commits answers []",
+        ).toEqual([]);
         expect(ran.log, "no own commits: no call after the walk").toEqual([]);
         expect(ran.replayed, "no own commits: not replayed").toBe(false);
       }
 
       // (j) Some: the adapter's commits are the answer, whole, and nothing is merged or written.
       const replayed = parts(count).map((each, i) =>
-        makeCommit({ ...each, id: hex(texture, 90 + i), parents: [i === 0 ? onto : hex(texture, 90 + i - 1)] }),
+        makeCommit({
+          ...each,
+          id: hex(texture, 90 + i),
+          parents: [i === 0 ? onto : hex(texture, 90 + i - 1)],
+        }),
       );
 
       const asked = [
@@ -292,7 +319,10 @@ it.effect.prop(
       ];
 
       {
-        const ran = yield* rebased(texture, config, clean, onto, { kind: "some", commits: nonEmpty(replayed) });
+        const ran = yield* rebased(texture, config, clean, onto, {
+          kind: "some",
+          commits: nonEmpty(replayed),
+        });
         expect(ran.log, "some: the adapter alone").toEqual(["rebase"]);
         expect(ran.replayed, "some: the span says replayed").toBe(true);
         expect(ran.asked, "some: what the adapter was asked").toEqual(asked);
@@ -317,7 +347,9 @@ it.effect.prop(
         expect(
           ran.written.map((commit) => commit.committer),
           "none: every written commit has the committer the adapter was given",
-        ).toEqual(clean.map(() => new Commit.Signature({ ...bot, at: { seconds, offset: "+0000" } })));
+        ).toEqual(
+          clean.map(() => new Commit.Signature({ ...bot, at: { seconds, offset: "+0000" } })),
+        );
 
         expect(ran.merges, "none: each commit is merged over the one before").toEqual(
           clean.map((each, i) => ({
@@ -341,9 +373,10 @@ it.effect.prop(
         const ran = yield* rebased(texture, config, clean, onto, { kind: "fails" });
         expect(ran.log, "a failure: the adapter alone").toEqual(["rebase"]);
         expect(ran.replayed, "a failure: not replayed").toBe(false);
-        expect(Result.isFailure(ran.answer) ? ran.answer.failure : undefined, "a failure is the call's failure").toBe(
-          refused,
-        );
+        expect(
+          Result.isFailure(ran.answer) ? ran.answer.failure : undefined,
+          "a failure is the call's failure",
+        ).toBe(refused);
       }
     }),
   { arbitrary: { runs: 100, seed: 119120 } },

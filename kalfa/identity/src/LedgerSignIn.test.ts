@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import { Context, Effect, Layer } from "effect";
+
 import { finalFixture, kept, N, sceneTexture } from "./History.test-support.ts";
 import { between, SEED } from "./Keys.test-support.ts";
 import { identityLedger, rawAppend } from "./Ledger.test-support.ts";
@@ -33,7 +34,12 @@ const pick = <A>(list: ReadonlyArray<A>, at: number): A => {
 // signature check (a bad signature of a key that is in is let in).
 it.effect.prop(
   "I1 Identity's signIn.check answers SignedIn with the sender exactly for a valid proof of a live key whose sender is not hands; a hands sender, an unknown key, a revoked key, a key of no client kind, a bad signature and no project yet each answer the same Refused; and issue gives a challenge, a new one each time",
-  { scene: sceneTexture, challenge: challenges, otherChallenge: challenges, at: between(0, 1_000_000) },
+  {
+    scene: sceneTexture,
+    challenge: challenges,
+    otherChallenge: challenges,
+    at: between(0, 1_000_000),
+  },
   ({ scene, challenge, otherChallenge, at }) =>
     Effect.gen(function* () {
       const fixture = finalFixture(scene);
@@ -67,18 +73,27 @@ it.effect.prop(
             .pipe(Effect.provideService(RemoteLedger, remote));
 
           expect(got, `key ${n}, ${kind}`).toEqual(want);
-          answers.push(model._ === "sender" ? `${got._tag} ${model.sender._tag}` : `${got._tag} ${model._}`);
+          answers.push(
+            model._ === "sender" ? `${got._tag} ${model.sender._tag}` : `${got._tag} ${model._}`,
+          );
 
           // No project yet: the same refusal for every proof.
           expect(
-            yield* MembershipLedger.signIn.check(proof, challenge).pipe(Effect.provideService(RemoteLedger, empty)),
+            yield* MembershipLedger.signIn
+              .check(proof, challenge)
+              .pipe(Effect.provideService(RemoteLedger, empty)),
             `key ${n}, ${kind}, no project`,
           ).toEqual({ _tag: "Refused", answer: { _tag: "Refused" } });
         }
       }
 
       expect(answers, "the hands key is refused, and a window key let in").toEqual(
-        expect.arrayContaining(["Refused hands", "SignedIn window", "Refused UnknownKey", "Refused SignInRefused"]),
+        expect.arrayContaining([
+          "Refused hands",
+          "SignedIn window",
+          "Refused UnknownKey",
+          "Refused SignInRefused",
+        ]),
       );
 
       const first = yield* MembershipLedger.signIn.issue;

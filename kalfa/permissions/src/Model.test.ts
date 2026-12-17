@@ -1,6 +1,7 @@
 // M2 and M3: a declaration that got past the types is refused when the model is declared, and a model is plain data. They run in memory on every pull
 // request. The declarations are made through `Permissions.test-support.ts`, which hands a value the types refuse to the code with no cast.
 import { expect, it } from "@effect/vitest";
+
 import {
   declare,
   declareAll,
@@ -40,7 +41,9 @@ it.prop(
       "the generator reaches every class of mistake",
     ).toEqual(MISTAKE_IDS);
 
-    expect(nameClasses(spec), "the generator reaches every shape of name the rule allows").toEqual(NAME_CLASSES);
+    expect(nameClasses(spec), "the generator reaches every shape of name the rule allows").toEqual(
+      NAME_CLASSES,
+    );
 
     const model = declareAll(start(spec.name), spec.types);
 
@@ -86,20 +89,33 @@ it.prop(
     expect(left.name, "with the name it began with").toBe(spec.name);
 
     // A type one branch declared is no type of the other, and no type of the earlier model.
-    expect(() => declare(left, holding(shared, onlyA)), "the branch sees what it declared").not.toThrow();
+    expect(
+      () => declare(left, holding(shared, onlyA)),
+      "the branch sees what it declared",
+    ).not.toThrow();
     expect(() => declare(right, holding(shared, onlyA)), "a sibling's type is not seen").toThrow(
       refusal(`model ${spec.name}: ${shared}.${held} names ${onlyA}, which is no declared type`),
     );
-    expect(() => declare(earlier, holding(shared, onlyA)), "the earlier model did not gain it").toThrow(
+    expect(
+      () => declare(earlier, holding(shared, onlyA)),
+      "the earlier model did not gain it",
+    ).toThrow(
       refusal(`model ${spec.name}: ${shared}.${held} names ${onlyA}, which is no declared type`),
     );
 
     // The same name may be declared in each branch, and in the earlier model, but never twice in one.
-    expect(() => declare(right, { name: onlyA, ...none }), "a sibling declares the same name").not.toThrow();
-    expect(() => declare(earlier, { name: onlyA, ...none }), "so does the earlier model").not.toThrow();
-    expect(() => declare(left, { name: onlyA, ...none }), "the branch that has it does not").toThrow(
-      refusal(`model ${spec.name}: type ${onlyA} is declared twice`),
-    );
+    expect(
+      () => declare(right, { name: onlyA, ...none }),
+      "a sibling declares the same name",
+    ).not.toThrow();
+    expect(
+      () => declare(earlier, { name: onlyA, ...none }),
+      "so does the earlier model",
+    ).not.toThrow();
+    expect(
+      () => declare(left, { name: onlyA, ...none }),
+      "the branch that has it does not",
+    ).toThrow(refusal(`model ${spec.name}: type ${onlyA} is declared twice`));
     expect(() => declare(earlier, known), "the earlier model still has its own").toThrow(
       refusal(`model ${spec.name}: type ${known.name} is declared twice`),
     );
@@ -107,8 +123,14 @@ it.prop(
     // Two models begun apart share nothing.
     const apart = declareAll(start(spec.name), spec.types);
 
-    expect(() => declare(apart, { name: onlyA, ...none }), "a model begun apart has none of it").not.toThrow();
-    expect(() => declare(start(spec.name), known), "an empty model has no type of the others").not.toThrow();
+    expect(
+      () => declare(apart, { name: onlyA, ...none }),
+      "a model begun apart has none of it",
+    ).not.toThrow();
+    expect(
+      () => declare(start(spec.name), known),
+      "an empty model has no type of the others",
+    ).not.toThrow();
   },
   check(100),
 );
@@ -120,9 +142,18 @@ it.prop(
   { texture: textures },
   ({ texture }) => {
     const spec = modelFrom(texture);
-    const [first, second, host, rel] = [spare(spec, 0), spare(spec, 1), spare(spec, 2), spare(spec, 3)];
+    const [first, second, host, rel] = [
+      spare(spec, 0),
+      spare(spec, 1),
+      spare(spec, 2),
+      spare(spec, 3),
+    ];
     const none = { relations: [], permissions: [] };
-    const before = declareAll(start(spec.name), [...spec.types, { name: first, ...none }, { name: second, ...none }]);
+    const before = declareAll(start(spec.name), [
+      ...spec.types,
+      { name: first, ...none },
+      { name: second, ...none },
+    ]);
 
     const { model, relations } = declareKeeping(before, {
       name: host,
@@ -138,14 +169,20 @@ it.prop(
     Reflect.apply(Array.prototype.push, relation?.subjects, [second]);
     Object.assign(relation ?? {}, { holds: "many" });
 
-    const fact = (type: string, id: string) => ({ subject: `${type}:${id}`, relation: rel, object: `${host}:o` });
+    const fact = (type: string, id: string) => ({
+      subject: `${type}:${id}`,
+      relation: rel,
+      object: `${host}:o`,
+    });
 
-    expect(() => memory(model, [fact(second, "x")]), "a subject type pushed later is not listed").toThrow(
-      refusal(MESSAGES.noSubject(host, rel, second)),
-    );
-    expect(() => memory(model, [fact(first, "x"), fact(first, "y")]), "and the relation still holds one").toThrow(
-      refusal(MESSAGES.twoHolders(`${host}:o`, rel, `${first}:x`, `${first}:y`)),
-    );
+    expect(
+      () => memory(model, [fact(second, "x")]),
+      "a subject type pushed later is not listed",
+    ).toThrow(refusal(MESSAGES.noSubject(host, rel, second)));
+    expect(
+      () => memory(model, [fact(first, "x"), fact(first, "y")]),
+      "and the relation still holds one",
+    ).toThrow(refusal(MESSAGES.twoHolders(`${host}:o`, rel, `${first}:x`, `${first}:y`)));
   },
   check(100),
 );

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { colorsNow, loadColors, wantsColors } from "./highlight.ts";
 
 // A code block's colors: a language the highlighter knows gets colored spans, any other none,
@@ -40,7 +41,9 @@ describe("loadColors", () => {
   it("gives a comment a color of its own, apart from the code around it", async () => {
     const colors = await loadColors();
     const [, comment = []] = colors?.(TS, "ts") ?? [];
-    expect(comment).toEqual([{ text: "// a comment", color: "#9198a1", italic: false, bold: false }]);
+    expect(comment).toEqual([
+      { text: "// a comment", color: "#9198a1", italic: false, bold: false },
+    ]);
   });
 
   it.each(["nope", "text", "constructor", "__proto__"])(

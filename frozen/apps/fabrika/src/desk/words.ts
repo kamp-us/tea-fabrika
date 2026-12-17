@@ -1,5 +1,6 @@
 import { defineProgram, type Entry, flag, listed } from "@kampus/fabrika-old";
 import { Context, Effect, Layer, Schema } from "effect";
+
 import { keysRequest } from "../keys/program.ts";
 import { TileIdSchema } from "./desk.ts";
 import { type Does, SHOWS, type Show, wordOf } from "./keys.ts";
@@ -22,9 +23,10 @@ import { type Does, SHOWS, type Show, wordOf } from "./keys.ts";
 // so no agent moves the desk you look at.
 
 /** What a word tells the desk: the command, from this tile. The answer is why nothing was done, or `null`. */
-class DeskWords extends Context.Service<DeskWords, { readonly said: (does: Does) => string | null }>()(
-  "@kampus/fabrika-app-old/DeskWords",
-) {}
+class DeskWords extends Context.Service<
+  DeskWords,
+  { readonly said: (does: Does) => string | null }
+>()("@kampus/fabrika-app-old/DeskWords") {}
 
 /** A word that named a tile or a workspace that is not there. */
 interface Refused {
@@ -43,7 +45,13 @@ const tell = (does: Does) =>
 
 /** A word with no flags: it says one command. */
 const plain = (does: Does, description: string) =>
-  defineProgram({ name: wordOf(does), description, inputs: {}, outputs: {}, main: () => tell(does) });
+  defineProgram({
+    name: wordOf(does),
+    description,
+    inputs: {},
+    outputs: {},
+    main: () => tell(does),
+  });
 
 const Way = Schema.Literals(["left", "down", "up", "right"]);
 const Cycle = Schema.Literals(["next", "previous"]);
@@ -56,14 +64,18 @@ const split = defineProgram({
   },
   inputs: {},
   outputs: {},
-  main: ({ flags }) => tell({ kind: "split", orientation: flags.to === "right" ? "horizontal" : "vertical" }),
+  main: ({ flags }) =>
+    tell({ kind: "split", orientation: flags.to === "right" ? "horizontal" : "vertical" }),
 });
 
 const focus = defineProgram({
   name: "focus",
   description: "Moves focus from this tile to the next one that way, or to a tile by its name.",
   flags: {
-    to: flag(Schema.Union([Way, Cycle, TileIdSchema]), "A direction, next, previous, or a tile: t3."),
+    to: flag(
+      Schema.Union([Way, Cycle, TileIdSchema]),
+      "A direction, next, previous, or a tile: t3.",
+    ),
   },
   inputs: {},
   outputs: {},
@@ -113,17 +125,23 @@ const SHOWN: Readonly<Record<Exclude<Show, TshOwn>, string>> = {
   sync: "Opens the sync lines under the top bar: which ledger this home reads, and how.",
   host: "Opens the host's lines under the top bar: its process, its build and how long it has run.",
   palette: "Finds a command by name and runs it.",
-  projects: "Opens the projects box: switch to another project, or open a folder in a window of its own.",
+  projects:
+    "Opens the projects box: switch to another project, or open a folder in a window of its own.",
 };
 
 /** The words with no flags, as tsh lists them after split, focus and workspace. */
 const PLAIN = [
-  plain({ kind: "turn" }, "Turns the container this tile is in: side by side, or one over the other."),
+  plain(
+    { kind: "turn" },
+    "Turns the container this tile is in: side by side, or one over the other.",
+  ),
   plain({ kind: "fold" }, "Folds this tile into a strip. The last open tile does not fold."),
   plain({ kind: "zoom" }, "Zooms this tile, or undoes the zoom."),
   plain({ kind: "close" }, 'Asks "close t1? (y/n)" on the bottom line; y closes this tile.'),
   ...SHOWS.flatMap((what) =>
-    what === "jobs" || what === "agents" || what === "keys" ? [] : [plain({ kind: "show", what }, SHOWN[what])],
+    what === "jobs" || what === "agents" || what === "keys"
+      ? []
+      : [plain({ kind: "show", what }, SHOWN[what])],
   ),
 ];
 

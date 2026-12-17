@@ -5,11 +5,11 @@ Plancheck-Version: 3
 
 This is `next/` and the test tooling. Today's app is not touched. It is ticket 1070, an owner ruling
 of 2026-11-15 and the first item of the test-toolbox order in the sev0 of that day. It builds
- ("a runner that applies
+("a runner that applies
 the same laws to a memory layer and a real layer, the real one only on the schedule"), inside
- (a shared suite
+(a shared suite
 runs twice: memory on the merge line, the real driver on the schedule),
- (the tool lives in our test
+(the tool lives in our test
 package) ("`lawsOn` and `depth` cover"
 `skipIf` and `runIf`)
 (how a law states its plant). It builds on the test database of
@@ -22,8 +22,12 @@ package) ("`lawsOn` and `depth` cover"
 // Today it is Watchers.integration.test.ts, which runs both suites on SQLite files only, on the schedule.
 const on = lawsOn(TestDatabase.memory, TestDatabase.folder);
 
-on("watcher laws", (databases) => WatchersTest.suite(Effect.map(databases, (open) => sql(open)("watchers"))));
-on("runner watcher laws", (databases) => RunnerWatchersTest.suite({ files: Effect.map(databases, sql), services }));
+on("watcher laws", (databases) =>
+  WatchersTest.suite(Effect.map(databases, (open) => sql(open)("watchers"))),
+);
+on("runner watcher laws", (databases) =>
+  RunnerWatchersTest.suite({ files: Effect.map(databases, sql), services }),
+);
 
 // The `next` project (pull requests, the merge queue, the schedule):   "watcher laws on memory"
 // The `next-integration` project (main's full run only):          "watcher laws on real"
@@ -147,42 +151,42 @@ real) and which the lint rule `fabrika/integration-test-name` already lets throu
 change in a service's folder is needed for these 34.** "Reopen" below means the suite or kit names a
 reopen, so some of its laws are likely to be real-only, decided law by law.
 
-| Today's file (under `next/packages/libfabrika/src/` unless it starts with `next/`) | Suite | Reopen | Full s | Fast s | Slice |
-|---|---|---|---|---|---|
-| `node/Watchers.integration.test.ts` | `WatchersTest`, `RunnerWatchersTest` | no | 444.3 | 217.6 | 1 |
-| `node/StartChild.integration.test.ts` | `StartChildTest.suite` | yes | 336.8 | 262.9 | 1 |
-| `node/StartChildBoundary.integration.test.ts` | `StartChildTest.boundarySuite` | yes | 307.9 | 215 | 1 |
-| `node/StartChildExit.integration.test.ts` | `StartChildTest.exitSuite` | yes | 121.9 | 95 | 1 |
-| `node/ProgramMailRuntime.integration.test.ts` | `runtime/ProgramMailTest` | yes | 203.9 | 169.1 | 2 |
-| `node/Reload.integration.test.ts` | `ReloadTest` | yes | 159.8 | - | 2 |
-| `node/Children.integration.test.ts` | `ChildrenTest` | yes | 88.4 | 84.4 | 2 |
-| `node/RecoveryJournal.integration.test.ts` | `RecoveryJournalTest` | yes | 53.3 | 52.6 | 2 |
-| `node/Replies.integration.test.ts` | `RepliesTest`, `RunnerRepliesTest` | yes | 43.7 | 70.8 | 2 |
-| `node/ExitReason.integration.test.ts` | `ExitReasonTest` | yes | 38.8 | 37.4 | 2 |
-| `node/RecoveryStoreReads.integration.test.ts` | `RecoveryStoreReadsTest` | no | 28 | - | 2 |
-| `node/ProgramMail.integration.test.ts` | `processes/ProgramMailTest` | yes | 27.6 | 34 | 2 |
-| `node/ProgramMailReads.integration.test.ts` | `ProgramMailReadsTest` | yes (kit) | 10.5 | - | 2 |
-| `node/ChildrenMember.integration.test.ts` | `ChildrenMemberTest` | no | 5.1 | - | 2 |
-| `node/RecordPart.integration.test.ts` | `RecordPartTest` | yes | 1.2 | 1.1 | 2 |
-| `node/Relations.integration.test.ts` | `RelationsTest` | no | 0.8 | - | 2 |
-| `node/CodeStore.integration.test.ts` | `CodeStoreTest` | yes | 0.7 | - | 2 |
-| `node/Monitor.integration.test.ts` | `MonitorTest` | yes | - | - | 2 |
-| `node/Monitors.integration.test.ts` | `MonitorsTest` | no | - | - | 2 |
-| `node/gateway/Tasks.integration.test.ts` | `gateway/TasksTest` | yes | 320.7 | 147.5 | 3 |
-| `node/tasks/TasksLedger.integration.test.ts` | `tasks/TasksTest.suite` | yes | 49.4 | 39.2 | 3 |
-| `node/tasks/TasksDiscovery.integration.test.ts` | `tasks/TasksTest.discoverySuite` | yes | 42.2 | 30.8 | 3 |
-| `node/repositories/RepositoryTrust.integration.test.ts` | `RepositoryTrustTest` | yes | 19.4 | 15.4 | 3 |
-| `node/ledger/LedgerStreams.integration.test.ts` | `LedgerStreamsTest` | yes | 9.7 | 73.3 | 3 |
-| `node/access/SessionManager.integration.test.ts` | `SessionManagerTest` | yes | 9.6 | 9.6 | 3 |
-| `node/gateway/RateLimit.integration.test.ts` | `RateLimitTest` | yes | 4.4 | 5.8 | 3 |
-| `node/runtime/RunnerInit.integration.test.ts` | `RunnerInitTest` | yes | 3.5 | 3.6 | 3 |
-| `node/access/SessionSender.integration.test.ts` | `SessionSenderTest` | no | 0.8 | - | 3 |
-| `node/runtime/RunnerHands.integration.test.ts` and `RunnerHands.test.ts` | `RunnerHandsTest`, `HandsTasksTest` | yes | 86.7 and 57.2 | - | 3, fold the twin |
-| `ledger/LedgerTurnReads.integration.test.ts` and `LedgerTurnReads.test.ts` | `LedgerTurnEndTest` | no | 6.3 and 5.0 | - and 1.6 | 3, fold the twin |
-| `next/apps/fabrika/src/checklist-runner.laws.integration.test.ts` | the checklist program's `RunnerTest` | yes | 20.8 | 20.7 | 4 |
-| `next/apps/fabrika/src/inbox-runner.laws.integration.test.ts` | `@kampus/inbox/RunnerTest` | no | 2.6 | 7.3 | 4 |
-| `next/programs/pipeline/src/node/queue.laws.integration.test.ts` | `QueueRunnerTest` | yes | 43.2 | 125.7 | 4 |
-| `next/programs/pipeline/src/node/runner.laws.integration.test.ts` | the pipeline's `RunnerTest` | yes | 7.6 | 21.8 | 4 |
+| Today's file (under `next/packages/libfabrika/src/` unless it starts with `next/`) | Suite                                | Reopen    | Full s        | Fast s    | Slice            |
+| ---------------------------------------------------------------------------------- | ------------------------------------ | --------- | ------------- | --------- | ---------------- |
+| `node/Watchers.integration.test.ts`                                                | `WatchersTest`, `RunnerWatchersTest` | no        | 444.3         | 217.6     | 1                |
+| `node/StartChild.integration.test.ts`                                              | `StartChildTest.suite`               | yes       | 336.8         | 262.9     | 1                |
+| `node/StartChildBoundary.integration.test.ts`                                      | `StartChildTest.boundarySuite`       | yes       | 307.9         | 215       | 1                |
+| `node/StartChildExit.integration.test.ts`                                          | `StartChildTest.exitSuite`           | yes       | 121.9         | 95        | 1                |
+| `node/ProgramMailRuntime.integration.test.ts`                                      | `runtime/ProgramMailTest`            | yes       | 203.9         | 169.1     | 2                |
+| `node/Reload.integration.test.ts`                                                  | `ReloadTest`                         | yes       | 159.8         | -         | 2                |
+| `node/Children.integration.test.ts`                                                | `ChildrenTest`                       | yes       | 88.4          | 84.4      | 2                |
+| `node/RecoveryJournal.integration.test.ts`                                         | `RecoveryJournalTest`                | yes       | 53.3          | 52.6      | 2                |
+| `node/Replies.integration.test.ts`                                                 | `RepliesTest`, `RunnerRepliesTest`   | yes       | 43.7          | 70.8      | 2                |
+| `node/ExitReason.integration.test.ts`                                              | `ExitReasonTest`                     | yes       | 38.8          | 37.4      | 2                |
+| `node/RecoveryStoreReads.integration.test.ts`                                      | `RecoveryStoreReadsTest`             | no        | 28            | -         | 2                |
+| `node/ProgramMail.integration.test.ts`                                             | `processes/ProgramMailTest`          | yes       | 27.6          | 34        | 2                |
+| `node/ProgramMailReads.integration.test.ts`                                        | `ProgramMailReadsTest`               | yes (kit) | 10.5          | -         | 2                |
+| `node/ChildrenMember.integration.test.ts`                                          | `ChildrenMemberTest`                 | no        | 5.1           | -         | 2                |
+| `node/RecordPart.integration.test.ts`                                              | `RecordPartTest`                     | yes       | 1.2           | 1.1       | 2                |
+| `node/Relations.integration.test.ts`                                               | `RelationsTest`                      | no        | 0.8           | -         | 2                |
+| `node/CodeStore.integration.test.ts`                                               | `CodeStoreTest`                      | yes       | 0.7           | -         | 2                |
+| `node/Monitor.integration.test.ts`                                                 | `MonitorTest`                        | yes       | -             | -         | 2                |
+| `node/Monitors.integration.test.ts`                                                | `MonitorsTest`                       | no        | -             | -         | 2                |
+| `node/gateway/Tasks.integration.test.ts`                                           | `gateway/TasksTest`                  | yes       | 320.7         | 147.5     | 3                |
+| `node/tasks/TasksLedger.integration.test.ts`                                       | `tasks/TasksTest.suite`              | yes       | 49.4          | 39.2      | 3                |
+| `node/tasks/TasksDiscovery.integration.test.ts`                                    | `tasks/TasksTest.discoverySuite`     | yes       | 42.2          | 30.8      | 3                |
+| `node/repositories/RepositoryTrust.integration.test.ts`                            | `RepositoryTrustTest`                | yes       | 19.4          | 15.4      | 3                |
+| `node/ledger/LedgerStreams.integration.test.ts`                                    | `LedgerStreamsTest`                  | yes       | 9.7           | 73.3      | 3                |
+| `node/access/SessionManager.integration.test.ts`                                   | `SessionManagerTest`                 | yes       | 9.6           | 9.6       | 3                |
+| `node/gateway/RateLimit.integration.test.ts`                                       | `RateLimitTest`                      | yes       | 4.4           | 5.8       | 3                |
+| `node/runtime/RunnerInit.integration.test.ts`                                      | `RunnerInitTest`                     | yes       | 3.5           | 3.6       | 3                |
+| `node/access/SessionSender.integration.test.ts`                                    | `SessionSenderTest`                  | no        | 0.8           | -         | 3                |
+| `node/runtime/RunnerHands.integration.test.ts` and `RunnerHands.test.ts`           | `RunnerHandsTest`, `HandsTasksTest`  | yes       | 86.7 and 57.2 | -         | 3, fold the twin |
+| `ledger/LedgerTurnReads.integration.test.ts` and `LedgerTurnReads.test.ts`         | `LedgerTurnEndTest`                  | no        | 6.3 and 5.0   | - and 1.6 | 3, fold the twin |
+| `next/apps/fabrika/src/checklist-runner.laws.integration.test.ts`                  | the checklist program's `RunnerTest` | yes       | 20.8          | 20.7      | 4                |
+| `next/apps/fabrika/src/inbox-runner.laws.integration.test.ts`                      | `@kampus/inbox/RunnerTest`           | no        | 2.6           | 7.3       | 4                |
+| `next/programs/pipeline/src/node/queue.laws.integration.test.ts`                   | `QueueRunnerTest`                    | yes       | 43.2          | 125.7     | 4                |
+| `next/programs/pipeline/src/node/runner.laws.integration.test.ts`                  | the pipeline's `RunnerTest`          | yes       | 7.6           | 21.8      | 4                |
 
 How the count was made: `git ls-files` of every integration test under `next/`, a file kept when it matches
 `\.[a-zA-Z]*[sS]uite\(` and has no line matching `^\s*(it|test|describe)(\.[a-z]+)*\(`. "Reopen" is
@@ -227,10 +231,14 @@ export interface Laws<A> {
 export const lawsAt =
   (layer: LayerName) =>
   <A>(memory: A, real: NoInfer<A>): Laws<A> =>
-    Object.assign((name: string, suite: (on: A) => void) => describe(`${name} on ${layer}`, () => suite(layer === "memory" ? memory : real)), {
-      real: (name: string, suite: (on: A) => void, _why: RealOnly) =>
-        layer === "real" ? describe(`${name} on real`, () => suite(real)) : undefined,
-    });
+    Object.assign(
+      (name: string, suite: (on: A) => void) =>
+        describe(`${name} on ${layer}`, () => suite(layer === "memory" ? memory : real)),
+      {
+        real: (name: string, suite: (on: A) => void, _why: RealOnly) =>
+          layer === "real" ? describe(`${name} on real`, () => suite(real)) : undefined,
+      },
+    );
 
 /** The runner for this run's project: `next` hands the suite `memory`, `next-integration` hands it `real`. */
 export const lawsOn = <A>(memory: A, real: NoInfer<A>): Laws<A> =>
@@ -314,7 +322,8 @@ const shared = { /* as today */ provide: { layer: "memory" } }; // every project
 // After: it takes the opener, so the same kit runs on either side.
 export const databases = (open: TestDatabase.Databases) =>
   Effect.gen(function* () {
-    const connect = (part: string) => open(part).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+    const connect = (part: string) =>
+      open(part).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
     // ...the rest as pull request 1301 left it: ScopedRef per part, `reopen` is ScopedRef.set.
   });
 
@@ -338,11 +347,11 @@ that.
 
 ### What runs where, after
 
-| A law in a contract file | Pull request and merge queue | Main's full run |
-|---|---|---|
-| `on(name, suite)` | memory side, `fast` cases | memory side and real side, `full` cases |
-| `on.real(name, suite, { reason })` | nothing | real side, `full` cases |
-| a law outside `lawsOn` | refused by lint | refused by lint |
+| A law in a contract file           | Pull request and merge queue | Main's full run                         |
+| ---------------------------------- | ---------------------------- | --------------------------------------- |
+| `on(name, suite)`                  | memory side, `fast` cases    | memory side and real side, `full` cases |
+| `on.real(name, suite, { reason })` | nothing                      | real side, `full` cases                 |
+| a law outside `lawsOn`             | refused by lint              | refused by lint                         |
 
 ## One value traced: `Watchers.contract.test.ts` on a pull request, then on the schedule
 
@@ -371,22 +380,22 @@ Every new law states its plant the way the tests skill says when the slice is bu
 option if 0580's build has landed by then, else as today's comment. Each plant is run once and not
 kept.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1. `lawsAt(layer)(memory, real)(name, suite)` calls `suite` exactly once, with `memory` when `layer` is `"memory"` and `real` when it is `"real"`, inside one `describe` titled `<name> on <layer>`. 100 runs | test | Effect Arbitrary: Pick | hand `memory` to the suite on both layers: L1 red on `"real"` | next/packages/vitest/src/Laws.test.ts |
-| L2. `on.real(name, suite, why)` calls `suite` once with `real` when `layer` is `"real"`, and registers nothing when it is `"memory"`. 100 runs | test | Effect Arbitrary: Pick | register the real-only suite on both layers: L2 red on `"memory"` | next/packages/vitest/src/Laws.test.ts |
-| L3. `lawsOn` with one argument, with a `real` of another type than `memory`, and `on.real` with no reason, are each a compile error; the suite's parameter is the memory value's type | type | type | make `real` an `A` in place of `NoInfer<A>`: L3 red on the mixed-type line | next/packages/vitest/src/Laws.types.test.ts |
-| L4. A contract file's suite gets the side its Vitest project names: in project `next` the memory value, in project `next-integration` the real value, read against the running test's own `task.file.projectName` | test | scenario: the one config this law is about, run once in each project | provide `layer: "real"` in `shared` and none in `next-integration`: L4 red in project `next` | next/packages/vitest/src/TestDatabase.contract.test.ts |
-| L5. In the exported `projects`, `next` includes `*.contract.test.*` and does not exclude it, `next-integration` includes it and provides `layer: "real"`, `shared` provides `layer: "memory"`, and no other project provides `"real"` | test | scenario: vitest.config.ts's projects as written, the file this law is about | drop `CONTRACT` from `next-integration`'s `include`: L5 red | vitest.shards.test.ts |
-| L6. `TestDatabase.memory`: within one scope, every open of a name sees each row written through any earlier open of that name, two names share no row, and when the scope closes every connection it opened is closed. 100 runs | test | Effect Arbitrary: Opens | open a new `:memory:` connection on every call: L6 red on the second open of a name | next/packages/vitest/src/TestDatabase.contract.test.ts |
-| L7. The same written rows read back through both openers: for a generated sequence of writes, closes and reopens of named databases, what the law reads after each reopen is the same on memory and on real | test | Effect Arbitrary: Opens | make `folder` open each name in its own new temp folder: L7 red on real after a reopen | next/packages/vitest/src/TestDatabase.contract.test.ts |
-| L8. `TestDatabase.folder` (real only): each open is a new connection to `<name>.sqlite` in one temp folder, and the folder is gone once the scope closes | test | scenario: one law, two names, one reopen; the file system is the subject | leave the folder in place: L8 red | next/packages/vitest/src/TestDatabase.contract.test.ts |
-| L9. `lawsOn` called in a `next/` file not named `*.contract.test.ts`, under any local name of the import, is refused, and a contract file is let through | lint | lint | switch the rule off: the wiring scenario red; a fixture `Foo.test.ts` calling `lawsOn`: fires | oxlint-plugins/contract-test.test.ts |
-| L10. In a `*.contract.test.ts`, a top-level `it`, `test`, `describe` or `layer` call, or a call of a shared suite outside a `lawsOn` runner's callback, is refused, and a file with no `lawsOn` call is refused | lint | lint | a fixture with a bare `WatchersTest.suite(x)` line under the runner: fires | oxlint-plugins/contract-test.test.ts |
-| L11. `fabrika/integration-test-name` does not fire on a `*.contract.test.ts` that builds a real side | lint | lint | take `contract` out of the rule's `NAMED` name test: a contract fixture that names `TestDatabase.folder` fires | oxlint-plugins/integration-test-name.test.ts |
-| L12. (slice 4) A `next/` `*.integration.test.ts` whose only top-level calls are shared-suite calls is refused, with a message that names `<base>.contract.test.ts` and `lawsOn` | lint | lint | put back a five-line runner like today's `StartChild.integration.test.ts` in a fixture: fires | oxlint-plugins/contract-test.test.ts |
-| L13. The repo's `.oxlintrc.json` wires `fabrika/contract-test` for `next/`'s tests, suites and kits, and `next/`'s tree is at zero, so the rule blocks from the start | test | scenario: the real config and tree, the two things this law is about | leave the wiring out of `.oxlintrc.json`: L13 red | oxlint-plugins/contract-test.test.ts |
-| L14. Each moved suite's laws run on both sides: for each contract file, `vitest list --project next` and `--project next-integration` name the same laws, less the `on.real` ones on the memory side, and every `on.real` call carries a non-empty reason | test | scenario: the moved files themselves, listed by Vitest | turn one `on` call of a moved file into `on.real` with an empty reason: L14 red | .github/ci/legs.integration.test.ts |
+| Law                                                                                                                                                                                                                                                       | Kind (lint, type or test?) | Generator                                                                    | Plant                                                                                                          | Where                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| L1. `lawsAt(layer)(memory, real)(name, suite)` calls `suite` exactly once, with `memory` when `layer` is `"memory"` and `real` when it is `"real"`, inside one `describe` titled `<name> on <layer>`. 100 runs                                            | test                       | Effect Arbitrary: Pick                                                       | hand `memory` to the suite on both layers: L1 red on `"real"`                                                  | next/packages/vitest/src/Laws.test.ts                  |
+| L2. `on.real(name, suite, why)` calls `suite` once with `real` when `layer` is `"real"`, and registers nothing when it is `"memory"`. 100 runs                                                                                                            | test                       | Effect Arbitrary: Pick                                                       | register the real-only suite on both layers: L2 red on `"memory"`                                              | next/packages/vitest/src/Laws.test.ts                  |
+| L3. `lawsOn` with one argument, with a `real` of another type than `memory`, and `on.real` with no reason, are each a compile error; the suite's parameter is the memory value's type                                                                     | type                       | type                                                                         | make `real` an `A` in place of `NoInfer<A>`: L3 red on the mixed-type line                                     | next/packages/vitest/src/Laws.types.test.ts            |
+| L4. A contract file's suite gets the side its Vitest project names: in project `next` the memory value, in project `next-integration` the real value, read against the running test's own `task.file.projectName`                                         | test                       | scenario: the one config this law is about, run once in each project         | provide `layer: "real"` in `shared` and none in `next-integration`: L4 red in project `next`                   | next/packages/vitest/src/TestDatabase.contract.test.ts |
+| L5. In the exported `projects`, `next` includes `*.contract.test.*` and does not exclude it, `next-integration` includes it and provides `layer: "real"`, `shared` provides `layer: "memory"`, and no other project provides `"real"`                     | test                       | scenario: vitest.config.ts's projects as written, the file this law is about | drop `CONTRACT` from `next-integration`'s `include`: L5 red                                                    | vitest.shards.test.ts                                  |
+| L6. `TestDatabase.memory`: within one scope, every open of a name sees each row written through any earlier open of that name, two names share no row, and when the scope closes every connection it opened is closed. 100 runs                           | test                       | Effect Arbitrary: Opens                                                      | open a new `:memory:` connection on every call: L6 red on the second open of a name                            | next/packages/vitest/src/TestDatabase.contract.test.ts |
+| L7. The same written rows read back through both openers: for a generated sequence of writes, closes and reopens of named databases, what the law reads after each reopen is the same on memory and on real                                               | test                       | Effect Arbitrary: Opens                                                      | make `folder` open each name in its own new temp folder: L7 red on real after a reopen                         | next/packages/vitest/src/TestDatabase.contract.test.ts |
+| L8. `TestDatabase.folder` (real only): each open is a new connection to `<name>.sqlite` in one temp folder, and the folder is gone once the scope closes                                                                                                  | test                       | scenario: one law, two names, one reopen; the file system is the subject     | leave the folder in place: L8 red                                                                              | next/packages/vitest/src/TestDatabase.contract.test.ts |
+| L9. `lawsOn` called in a `next/` file not named `*.contract.test.ts`, under any local name of the import, is refused, and a contract file is let through                                                                                                  | lint                       | lint                                                                         | switch the rule off: the wiring scenario red; a fixture `Foo.test.ts` calling `lawsOn`: fires                  | oxlint-plugins/contract-test.test.ts                   |
+| L10. In a `*.contract.test.ts`, a top-level `it`, `test`, `describe` or `layer` call, or a call of a shared suite outside a `lawsOn` runner's callback, is refused, and a file with no `lawsOn` call is refused                                           | lint                       | lint                                                                         | a fixture with a bare `WatchersTest.suite(x)` line under the runner: fires                                     | oxlint-plugins/contract-test.test.ts                   |
+| L11. `fabrika/integration-test-name` does not fire on a `*.contract.test.ts` that builds a real side                                                                                                                                                      | lint                       | lint                                                                         | take `contract` out of the rule's `NAMED` name test: a contract fixture that names `TestDatabase.folder` fires | oxlint-plugins/integration-test-name.test.ts           |
+| L12. (slice 4) A `next/` `*.integration.test.ts` whose only top-level calls are shared-suite calls is refused, with a message that names `<base>.contract.test.ts` and `lawsOn`                                                                           | lint                       | lint                                                                         | put back a five-line runner like today's `StartChild.integration.test.ts` in a fixture: fires                  | oxlint-plugins/contract-test.test.ts                   |
+| L13. The repo's `.oxlintrc.json` wires `fabrika/contract-test` for `next/`'s tests, suites and kits, and `next/`'s tree is at zero, so the rule blocks from the start                                                                                     | test                       | scenario: the real config and tree, the two things this law is about         | leave the wiring out of `.oxlintrc.json`: L13 red                                                              | oxlint-plugins/contract-test.test.ts                   |
+| L14. Each moved suite's laws run on both sides: for each contract file, `vitest list --project next` and `--project next-integration` name the same laws, less the `on.real` ones on the memory side, and every `on.real` call carries a non-empty reason | test                       | scenario: the moved files themselves, listed by Vitest                       | turn one `on` call of a moved file into `on.real` with an empty reason: L14 red                                | .github/ci/legs.integration.test.ts                    |
 
 - **L4, L6, L7 and L8 live in one contract file,** `TestDatabase.contract.test.ts`, run through
   `lawsOn(TestDatabase.memory, TestDatabase.folder)`. The package's own openers are the first
@@ -438,80 +447,80 @@ every law in these 34 files now runs before a merge, on any change that reaches 
 
 ### Slice 1: the tool and four proof files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/vitest/src/Laws.ts | build | 40 | `LayerName`, `RealOnly`, `Laws`, `lawsAt`, `lawsOn`, the `ProvidedContext` augmentation, doc blocks |
-| next/packages/vitest/src/Laws.test.ts | tests | tests | L1, L2 |
-| next/packages/vitest/src/Laws.types.test.ts | tests | tests | L3 |
-| next/packages/vitest/src/TestDatabase.ts | build | 45 | `Databases`, `memory`, `folder` |
-| next/packages/vitest/src/TestDatabase.contract.test.ts | tests | tests | L4, L6, L7, L8 |
-| next/packages/vitest/src/index.ts | build | 1 | `export * from "./Laws.ts"` |
-| next/packages/vitest/package.json | build | 1 | `@effect/platform-node` moves from dev dependencies to dependencies |
-| pnpm-lock.yaml | tests | configuration | the package's importer entry follows, from a `pnpm install` with no new version |
-| vitest.config.ts | tests | 6 | `CONTRACT`, `provide` in `shared` and in `next-integration`, the comment above `projects` |
-| vitest.shards.test.ts | tests | tests | L5 |
-| vitest.shards.full.json | build | configuration | the four proof files' rows move to their new paths (same seconds: the real side is the same run) |
-| oxlint-plugins/contract-test.ts | tests | 90 | the rule: L9 and L10 |
-| oxlint-plugins/contract-test.test.ts | tests | tests | L9, L10, L13 |
-| oxlint-plugins/integration-test-name.ts | tests | 2 | `NAMED` lets `*.contract.test.ts` through, with the comment |
-| oxlint-plugins/integration-test-name.test.ts | tests | tests | L11 |
-| oxlint-plugins/index.ts | tests | 2 | register the rule |
-| .oxlintrc.json | tests | configuration | wire `fabrika/contract-test` for `next/`'s tests, suites and kits |
-| oxlint-plugins/README.md | tests | docs | the rule's section |
-| next/AGENTS.md | build | docs | one row in "What lint holds" |
-| next/packages/libfabrika/src/node/Watchers.contract.test.ts | tests | tests | `git mv` from `Watchers.integration.test.ts`; both suites through `lawsOn` |
-| next/packages/libfabrika/src/node/StartChild.contract.test.ts | tests | tests | `git mv` from `StartChild.integration.test.ts` |
-| next/packages/libfabrika/src/node/StartChildExit.contract.test.ts | tests | tests | `git mv` from `StartChildExit.integration.test.ts` |
-| next/packages/libfabrika/src/node/StartChildBoundary.contract.test.ts | tests | tests | `git mv` from `StartChildBoundary.integration.test.ts` |
-| next/packages/libfabrika/src/node/StartChild.test-support.ts | tests | tests | `databases` takes `TestDatabase.Databases` |
-| .github/ci/legs.integration.test.ts | tests | tests | L14, the real-process listing check |
-| .glossary/TERMS.md | build | docs | rows for `contract test` and `lawsOn` |
-| .github/workflows/check.yaml | tests | docs | the comment at "Which tests" names contract files' memory side; no command changes |
+| File                                                                  | Owner | Product lines expected | Change                                                                                              |
+| --------------------------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------- |
+| next/packages/vitest/src/Laws.ts                                      | build | 40                     | `LayerName`, `RealOnly`, `Laws`, `lawsAt`, `lawsOn`, the `ProvidedContext` augmentation, doc blocks |
+| next/packages/vitest/src/Laws.test.ts                                 | tests | tests                  | L1, L2                                                                                              |
+| next/packages/vitest/src/Laws.types.test.ts                           | tests | tests                  | L3                                                                                                  |
+| next/packages/vitest/src/TestDatabase.ts                              | build | 45                     | `Databases`, `memory`, `folder`                                                                     |
+| next/packages/vitest/src/TestDatabase.contract.test.ts                | tests | tests                  | L4, L6, L7, L8                                                                                      |
+| next/packages/vitest/src/index.ts                                     | build | 1                      | `export * from "./Laws.ts"`                                                                         |
+| next/packages/vitest/package.json                                     | build | 1                      | `@effect/platform-node` moves from dev dependencies to dependencies                                 |
+| pnpm-lock.yaml                                                        | tests | configuration          | the package's importer entry follows, from a `pnpm install` with no new version                     |
+| vitest.config.ts                                                      | tests | 6                      | `CONTRACT`, `provide` in `shared` and in `next-integration`, the comment above `projects`           |
+| vitest.shards.test.ts                                                 | tests | tests                  | L5                                                                                                  |
+| vitest.shards.full.json                                               | build | configuration          | the four proof files' rows move to their new paths (same seconds: the real side is the same run)    |
+| oxlint-plugins/contract-test.ts                                       | tests | 90                     | the rule: L9 and L10                                                                                |
+| oxlint-plugins/contract-test.test.ts                                  | tests | tests                  | L9, L10, L13                                                                                        |
+| oxlint-plugins/integration-test-name.ts                               | tests | 2                      | `NAMED` lets `*.contract.test.ts` through, with the comment                                         |
+| oxlint-plugins/integration-test-name.test.ts                          | tests | tests                  | L11                                                                                                 |
+| oxlint-plugins/index.ts                                               | tests | 2                      | register the rule                                                                                   |
+| .oxlintrc.json                                                        | tests | configuration          | wire `fabrika/contract-test` for `next/`'s tests, suites and kits                                   |
+| oxlint-plugins/README.md                                              | tests | docs                   | the rule's section                                                                                  |
+| next/AGENTS.md                                                        | build | docs                   | one row in "What lint holds"                                                                        |
+| next/packages/libfabrika/src/node/Watchers.contract.test.ts           | tests | tests                  | `git mv` from `Watchers.integration.test.ts`; both suites through `lawsOn`                          |
+| next/packages/libfabrika/src/node/StartChild.contract.test.ts         | tests | tests                  | `git mv` from `StartChild.integration.test.ts`                                                      |
+| next/packages/libfabrika/src/node/StartChildExit.contract.test.ts     | tests | tests                  | `git mv` from `StartChildExit.integration.test.ts`                                                  |
+| next/packages/libfabrika/src/node/StartChildBoundary.contract.test.ts | tests | tests                  | `git mv` from `StartChildBoundary.integration.test.ts`                                              |
+| next/packages/libfabrika/src/node/StartChild.test-support.ts          | tests | tests                  | `databases` takes `TestDatabase.Databases`                                                          |
+| .github/ci/legs.integration.test.ts                                   | tests | tests                  | L14, the real-process listing check                                                                 |
+| .glossary/TERMS.md                                                    | build | docs                   | rows for `contract test` and `lawsOn`                                                               |
+| .github/workflows/check.yaml                                          | tests | docs                   | the comment at "Which tests" names contract files' memory side; no command changes                  |
 
 ### Slices 2 to 4: the rest, by folder
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/node/ProgramMailRuntime.contract.test.ts | tests | tests | slice 2, `git mv`, and its kit `node/ProgramMail.test-support.ts` takes the opener |
-| next/packages/libfabrika/src/node/ProgramMail.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/ProgramMailReads.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/ProgramMail.test-support.ts | tests | tests | slice 2, the opener in place of its folder |
-| next/packages/libfabrika/src/node/Reload.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/Children.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/ChildrenMember.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/RecoveryJournal.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/RecoveryStoreReads.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/Replies.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/ExitReason.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/RecordPart.contract.test.ts | tests | tests | slice 2, and its kit `node/RecordPart.test-support.ts` |
-| next/packages/libfabrika/src/node/RecordPart.test-support.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/Relations.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/CodeStore.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/Monitor.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/Monitors.contract.test.ts | tests | tests | slice 2 |
-| next/packages/libfabrika/src/node/gateway/Tasks.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/gateway/RateLimit.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/tasks/TasksLedger.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/tasks/TasksDiscovery.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/tasks/TasksLedger.test-support.ts | tests | tests | slice 3, the opener |
-| next/packages/libfabrika/src/node/repositories/RepositoryTrust.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/ledger/LedgerStreams.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/access/SessionManager.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/access/SessionSender.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/runtime/RunnerInit.contract.test.ts | tests | tests | slice 3 |
-| next/packages/libfabrika/src/node/runtime/RunnerHands.contract.test.ts | tests | tests | slice 3, `git mv` from the integration file; `RunnerHands.test.ts` is deleted, its memory opener replaced by `TestDatabase.memory` |
-| next/packages/libfabrika/src/ledger/LedgerTurnReads.contract.test.ts | tests | tests | slice 3, the same fold with `LedgerTurnReads.test.ts` |
-| next/apps/fabrika/src/checklist-runner.laws.contract.test.ts | tests | tests | slice 4, both suites' wiring through `lawsOn` |
-| next/apps/fabrika/src/checklist-runner.laws.integration.test.ts | tests | tests | slice 4, moved by `git mv` to the contract file above |
-| next/apps/fabrika/src/inbox-runner.laws.contract.test.ts | tests | tests | slice 4, both suites' wiring through `lawsOn` |
-| next/apps/fabrika/src/inbox-runner.laws.integration.test.ts | tests | tests | slice 4, moved by `git mv` to the contract file above |
-| next/programs/pipeline/src/node/queue.laws.contract.test.ts | tests | tests | slice 4, both suites' wiring through `lawsOn` |
-| next/programs/pipeline/src/node/queue.laws.integration.test.ts | tests | tests | slice 4, moved by `git mv` to the contract file above |
-| next/programs/pipeline/src/node/runner.laws.contract.test.ts | tests | tests | slice 4, both suites' wiring through `lawsOn` |
-| next/programs/pipeline/src/node/runner.laws.integration.test.ts | tests | tests | slice 4, moved by `git mv` to the contract file above |
-| oxlint-plugins/contract-test.ts | tests | 40 | slice 4: L12 |
-| oxlint-plugins/contract-test.test.ts | tests | tests | slice 4: L12 |
-| vitest.shards.full.json | build | configuration | slices 2 to 4: each moved file's row to its new path |
+| File                                                                            | Owner | Product lines expected | Change                                                                                                                             |
+| ------------------------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/node/ProgramMailRuntime.contract.test.ts           | tests | tests                  | slice 2, `git mv`, and its kit `node/ProgramMail.test-support.ts` takes the opener                                                 |
+| next/packages/libfabrika/src/node/ProgramMail.contract.test.ts                  | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/ProgramMailReads.contract.test.ts             | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/ProgramMail.test-support.ts                   | tests | tests                  | slice 2, the opener in place of its folder                                                                                         |
+| next/packages/libfabrika/src/node/Reload.contract.test.ts                       | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/Children.contract.test.ts                     | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/ChildrenMember.contract.test.ts               | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/RecoveryJournal.contract.test.ts              | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/RecoveryStoreReads.contract.test.ts           | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/Replies.contract.test.ts                      | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/ExitReason.contract.test.ts                   | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/RecordPart.contract.test.ts                   | tests | tests                  | slice 2, and its kit `node/RecordPart.test-support.ts`                                                                             |
+| next/packages/libfabrika/src/node/RecordPart.test-support.ts                    | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/Relations.contract.test.ts                    | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/CodeStore.contract.test.ts                    | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/Monitor.contract.test.ts                      | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/Monitors.contract.test.ts                     | tests | tests                  | slice 2                                                                                                                            |
+| next/packages/libfabrika/src/node/gateway/Tasks.contract.test.ts                | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/gateway/RateLimit.contract.test.ts            | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/tasks/TasksLedger.contract.test.ts            | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/tasks/TasksDiscovery.contract.test.ts         | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/tasks/TasksLedger.test-support.ts             | tests | tests                  | slice 3, the opener                                                                                                                |
+| next/packages/libfabrika/src/node/repositories/RepositoryTrust.contract.test.ts | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/ledger/LedgerStreams.contract.test.ts         | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/access/SessionManager.contract.test.ts        | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/access/SessionSender.contract.test.ts         | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/runtime/RunnerInit.contract.test.ts           | tests | tests                  | slice 3                                                                                                                            |
+| next/packages/libfabrika/src/node/runtime/RunnerHands.contract.test.ts          | tests | tests                  | slice 3, `git mv` from the integration file; `RunnerHands.test.ts` is deleted, its memory opener replaced by `TestDatabase.memory` |
+| next/packages/libfabrika/src/ledger/LedgerTurnReads.contract.test.ts            | tests | tests                  | slice 3, the same fold with `LedgerTurnReads.test.ts`                                                                              |
+| next/apps/fabrika/src/checklist-runner.laws.contract.test.ts                    | tests | tests                  | slice 4, both suites' wiring through `lawsOn`                                                                                      |
+| next/apps/fabrika/src/checklist-runner.laws.integration.test.ts                 | tests | tests                  | slice 4, moved by `git mv` to the contract file above                                                                              |
+| next/apps/fabrika/src/inbox-runner.laws.contract.test.ts                        | tests | tests                  | slice 4, both suites' wiring through `lawsOn`                                                                                      |
+| next/apps/fabrika/src/inbox-runner.laws.integration.test.ts                     | tests | tests                  | slice 4, moved by `git mv` to the contract file above                                                                              |
+| next/programs/pipeline/src/node/queue.laws.contract.test.ts                     | tests | tests                  | slice 4, both suites' wiring through `lawsOn`                                                                                      |
+| next/programs/pipeline/src/node/queue.laws.integration.test.ts                  | tests | tests                  | slice 4, moved by `git mv` to the contract file above                                                                              |
+| next/programs/pipeline/src/node/runner.laws.contract.test.ts                    | tests | tests                  | slice 4, both suites' wiring through `lawsOn`                                                                                      |
+| next/programs/pipeline/src/node/runner.laws.integration.test.ts                 | tests | tests                  | slice 4, moved by `git mv` to the contract file above                                                                              |
+| oxlint-plugins/contract-test.ts                                                 | tests | 40                     | slice 4: L12                                                                                                                       |
+| oxlint-plugins/contract-test.test.ts                                            | tests | tests                  | slice 4: L12                                                                                                                       |
+| vitest.shards.full.json                                                         | build | configuration          | slices 2 to 4: each moved file's row to its new path                                                                               |
 
 - **Placement by `next/AGENTS.md`'s libfabrika test.** Every contract file sits where its
   integration file sits today, in the module that owns the driver (0062: `node/` for libfabrika's
@@ -584,7 +593,7 @@ pnpm lint
 - The lead runs `--changed origin/main` and the one `pnpm typecheck`. CI runs the merge line; the
   real sides and L14 are proven by main's first full run after each merge, or by a supported
   source-proof run before it. Source proof follows
- and: supported starts check the exact
+  and: supported starts check the exact
   branch HEAD for shared job locks. The existing run-head and checkout-HEAD checks identify the
   tested source. Existing historical proof keeps its acceptance rules; it is not a supported new
   start through an unlocked workflow.
@@ -629,14 +638,14 @@ The other integration laws that prove our own logic and could get a stand-in, co
 148 integration files and 12 visual files exist; the 34 above are this plan. A file is in its first
 matching row. A static read can misplace a file; each row's own plan recounts.
 
-| Next | Count | What it needs | Full s |
-|---|---|---|---|
-| SQLite stores with laws written in the file or a kit, no shared suite (for example `runtime/Runner`, `processes/ProcessManager`, `access/Authorization`, `telemetry/Records`) | about 28 | nothing new: `lawsOn` with an inline suite, and the process kit's `storage()` taking the opener | about 480 |
-| Shared suites plus laws of the file's own (`node/Nemesis.laws`, `node/RunnerAdmission`, `node/IsolateUsage`, `next/apps/fabrika/src/chaos.laws`) | 4 | the file's own laws into the `lawsOn` callback | about 530 |
-| Temp files only (for example `node/settings/Load`, `node/dev/dev.laws`, `node/client/KeyFile`, `node/dev/local-dev`) | about 8 | an in-memory `FileSystem` layer; Effect 4.1.3 ships only `layerNoop` | about 70 |
-| Git through our git service, picked by depth inside `next` (the git laws' kit and its 4 callers) | 4 | the same files onto `lawsOn(memory git, real git)`, so real git leaves the `next` project | not split out |
-| The commit check's git laws (`exam/commits-git-chain`, `-person`, `-steps`) | 3 | `exam/commits.ts` reaching git through the git service, a product change | about 255 |
-| A local workerd instance whose logic could run on the in-process pieces | 17 | a whole in-process instance stand-in, the largest piece | about 580 |
+| Next                                                                                                                                                                          | Count    | What it needs                                                                                   | Full s        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- | ------------- |
+| SQLite stores with laws written in the file or a kit, no shared suite (for example `runtime/Runner`, `processes/ProcessManager`, `access/Authorization`, `telemetry/Records`) | about 28 | nothing new: `lawsOn` with an inline suite, and the process kit's `storage()` taking the opener | about 480     |
+| Shared suites plus laws of the file's own (`node/Nemesis.laws`, `node/RunnerAdmission`, `node/IsolateUsage`, `next/apps/fabrika/src/chaos.laws`)                              | 4        | the file's own laws into the `lawsOn` callback                                                  | about 530     |
+| Temp files only (for example `node/settings/Load`, `node/dev/dev.laws`, `node/client/KeyFile`, `node/dev/local-dev`)                                                          | about 8  | an in-memory `FileSystem` layer; Effect 4.1.3 ships only `layerNoop`                            | about 70      |
+| Git through our git service, picked by depth inside `next` (the git laws' kit and its 4 callers)                                                                              | 4        | the same files onto `lawsOn(memory git, real git)`, so real git leaves the `next` project       | not split out |
+| The commit check's git laws (`exam/commits-git-chain`, `-person`, `-steps`)                                                                                                   | 3        | `exam/commits.ts` reaching git through the git service, a product change                        | about 255     |
+| A local workerd instance whose logic could run on the in-process pieces                                                                                                       | 17       | a whole in-process instance stand-in, the largest piece                                         | about 580     |
 
 What stays real by design: the bundler (13 files), the exam's lint and type runs that spawn the real
 tool (about 15), `ssh-keygen` as the reference, real ports, the SQL driver's own laws (4), the WAL

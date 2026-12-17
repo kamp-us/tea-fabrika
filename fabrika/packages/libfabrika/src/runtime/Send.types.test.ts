@@ -9,6 +9,7 @@
 import { describe, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { expectTypeOf } from "vitest";
+
 import * as Chunk from "./Chunk.ts";
 import type { send, sendChunks } from "./Send.ts";
 
@@ -23,9 +24,13 @@ type ChunksTag = Parameters<typeof sendChunks.err>[1]["_tag"];
 describe("T1041: what a program sees of a full inbox and a chunked send", () => {
   it("type: L5 send_err carries full, send_chunks_err carries too_big and never full, and a chunked port's items are the reader's item type", () => {
     expectTypeOf<"full">().toExtend<SendTag>();
-    expectTypeOf<"forbidden" | "no_name" | "stale_sender" | "bad_message" | "id_reused">().toExtend<SendTag>();
+    expectTypeOf<
+      "forbidden" | "no_name" | "stale_sender" | "bad_message" | "id_reused"
+    >().toExtend<SendTag>();
     expectTypeOf<"too_big">().toExtend<ChunksTag>();
-    expectTypeOf<"forbidden" | "no_name" | "stale_sender" | "bad_message" | "id_reused">().toExtend<ChunksTag>();
+    expectTypeOf<
+      "forbidden" | "no_name" | "stale_sender" | "bad_message" | "id_reused"
+    >().toExtend<ChunksTag>();
     expectTypeOf<Extract<ChunksTag, "full">>().toBeNever();
     expectTypeOf<(typeof rows.Type)["_tag"]>().toEqualTypeOf<"rows">();
     expectTypeOf<(typeof rows.Type)["items"]>().toEqualTypeOf<ReadonlyArray<typeof Row.Type>>();

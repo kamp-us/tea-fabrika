@@ -28,7 +28,7 @@ guidelines	.kalfa/guidelines/	One design area's rules, approved by the owner. ..
 $ kalfa records research
 The research format in the `research` skill: one file per question, ...
 .kalfa/research/acp-client-surface.md	What the Agent Client Protocol (ACP) gives a client today, ...
-.kalfa/research/ledger-metadata-prior-art.md	
+.kalfa/research/ledger-metadata-prior-art.md
 $ echo $?
 1                    # stderr: .kalfa/research/ledger-metadata-prior-art.md: error records/no-summary: ...
 $ kalfa records retros
@@ -38,22 +38,22 @@ $ echo $?
 
 ## Which acceptance lines hold, and which no longer fit
 
-| # | Line (short) | State on main | This PR |
-|---|---|---|---|
-| 1 | `kalfa records`: one line per kind, name, folder, prompt | Not built | Builds it (L1) |
-| 2 | `kalfa records <kind>`: prompt, then `path<TAB>summary` | Not built | Builds it (L2) |
-| 3 | Unknown kind reports `records/unknown-kind`, hint lists kinds | Not built | Builds it (L4) |
-| 4 | `records/no-summary` and `records/no-folder`, errors, exit 1 | `records/no-summary` is declared, for runbooks only (`kalfa/records/src/cli.ts`) | Reuses that one declaration, widens its long text to every kind; adds `records/no-folder` (L3, L5) |
-| 5 | Each code declared once, listed on `Subcommand.make`, `kalfa explain <code>` prints it | Declaring and listing work. `kalfa explain` is not on main: `kalfa/cli/src` has no `explain` | Declares and lists (L11). "`kalfa explain` prints it" no longer fits here: it is the CLI ticket's |
-| 6 | Five fields on every diagnostic, no shape of Records' own | Met by `@kalfa/diagnostics`' `Reported` schema | Keeps it; L12 shows Records prints none |
-| 7 | Listing on stdout through `Console`, diagnostics on stderr, `--format json` changes only diagnostics | `kalfa` prints diagnostics on stderr (`kalfa/cli/src/internal/print.ts`). No `--format` flag on main | Listing through `Console` (L1, L2, L12). The `--format json` half no longer fits here: CLI's |
-| 8 | `kalfa.cli` field back, pointing at `./cli`, which exports `subcommand` | **Met** by https://github.com/kamp-us/tea-fabrika/pull/3406 (`kalfa/records/package.json`) | Nothing |
-| 9 | Pass the `records` setting group to `Subcommand.make` | **No longer fits**: `Subcommand.make` takes only `layer` and `diagnostics` (`kalfa/cli/src/Subcommand.ts`); the `settings` option is https://github.com/kamp-us/tea-fabrika/issues/2081, open | Exports the group from 2268's module so 2081 can pass it; passes nothing now |
-| 10 | Both verbs only read, stay local, no `--direct` (0072, 0081) | n/a | L9 |
-| 11 | Tests use `TestDiagnostics.layer` over Records' test Layer | Today's tests use `TestDiagnostics`; Records' test Layer comes from 2268 | Uses both |
-| 12 | `pnpm lint`'s two old parts run as before | **Met**: `lint:records` and `lint:runbooks` run `kalfa records check` and `kalfa records check runbook` | Keeps it (L10) |
-| 13 | Spans `records.kinds`, `records.list`; to the app's span log; no Telemetry (0063, 0079) | The two spans are 2268's. No package on main has a `kalfa.spans` field, so `kalfa` sends spans nowhere today | The verbs call the service, so its spans show (L16). The span-log half is CLI's, not this PR's |
-| 14 | Imports only config, markdown, diagnostics, cli (for `Subcommand`); nothing in kalfa imports Records | `boundary-rules.json` allows cli, config, diagnostics; only the root `package.json` lists `@kalfa/records` | 2268 adds `kalfa-markdown`; L13 keeps the list |
+| #   | Line (short)                                                                                         | State on main                                                                                                                                                                                 | This PR                                                                                            |
+| --- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 1   | `kalfa records`: one line per kind, name, folder, prompt                                             | Not built                                                                                                                                                                                     | Builds it (L1)                                                                                     |
+| 2   | `kalfa records <kind>`: prompt, then `path<TAB>summary`                                              | Not built                                                                                                                                                                                     | Builds it (L2)                                                                                     |
+| 3   | Unknown kind reports `records/unknown-kind`, hint lists kinds                                        | Not built                                                                                                                                                                                     | Builds it (L4)                                                                                     |
+| 4   | `records/no-summary` and `records/no-folder`, errors, exit 1                                         | `records/no-summary` is declared, for runbooks only (`kalfa/records/src/cli.ts`)                                                                                                              | Reuses that one declaration, widens its long text to every kind; adds `records/no-folder` (L3, L5) |
+| 5   | Each code declared once, listed on `Subcommand.make`, `kalfa explain <code>` prints it               | Declaring and listing work. `kalfa explain` is not on main: `kalfa/cli/src` has no `explain`                                                                                                  | Declares and lists (L11). "`kalfa explain` prints it" no longer fits here: it is the CLI ticket's  |
+| 6   | Five fields on every diagnostic, no shape of Records' own                                            | Met by `@kalfa/diagnostics`' `Reported` schema                                                                                                                                                | Keeps it; L12 shows Records prints none                                                            |
+| 7   | Listing on stdout through `Console`, diagnostics on stderr, `--format json` changes only diagnostics | `kalfa` prints diagnostics on stderr (`kalfa/cli/src/internal/print.ts`). No `--format` flag on main                                                                                          | Listing through `Console` (L1, L2, L12). The `--format json` half no longer fits here: CLI's       |
+| 8   | `kalfa.cli` field back, pointing at `./cli`, which exports `subcommand`                              | **Met** by https://github.com/kamp-us/tea-fabrika/pull/3406 (`kalfa/records/package.json`)                                                                                                    | Nothing                                                                                            |
+| 9   | Pass the `records` setting group to `Subcommand.make`                                                | **No longer fits**: `Subcommand.make` takes only `layer` and `diagnostics` (`kalfa/cli/src/Subcommand.ts`); the `settings` option is https://github.com/kamp-us/tea-fabrika/issues/2081, open | Exports the group from 2268's module so 2081 can pass it; passes nothing now                       |
+| 10  | Both verbs only read, stay local, no `--direct` (0072, 0081)                                         | n/a                                                                                                                                                                                           | L9                                                                                                 |
+| 11  | Tests use `TestDiagnostics.layer` over Records' test Layer                                           | Today's tests use `TestDiagnostics`; Records' test Layer comes from 2268                                                                                                                      | Uses both                                                                                          |
+| 12  | `pnpm lint`'s two old parts run as before                                                            | **Met**: `lint:records` and `lint:runbooks` run `kalfa records check` and `kalfa records check runbook`                                                                                       | Keeps it (L10)                                                                                     |
+| 13  | Spans `records.kinds`, `records.list`; to the app's span log; no Telemetry (0063, 0079)              | The two spans are 2268's. No package on main has a `kalfa.spans` field, so `kalfa` sends spans nowhere today                                                                                  | The verbs call the service, so its spans show (L16). The span-log half is CLI's, not this PR's     |
+| 14  | Imports only config, markdown, diagnostics, cli (for `Subcommand`); nothing in kalfa imports Records | `boundary-rules.json` allows cli, config, diagnostics; only the root `package.json` lists `@kalfa/records`                                                                                    | 2268 adds `kalfa-markdown`; L13 keeps the list                                                     |
 
 The ticket's "What to build" also says `check` runs "through its old edge": the old `bin.ts` is gone since 3406, and
 `check` runs through `kalfa`. That line is met.
@@ -84,34 +84,61 @@ Records' service is 2268's, as its ticket fixes it (sketch, not this PR's code):
 
 ```ts
 // @kalfa/records, from ticket 2268 (sketch)
-class Records extends Context.Service<Records, {
-  readonly kinds: Effect.Effect<ReadonlyArray<RecordKind>>                                   // span records.kinds
-  readonly list: (kind: string) => Effect.Effect<ReadonlyArray<Record>, UnknownKind>          // span records.list
-}>()("@kalfa/records/Records") {}
+class Records extends Context.Service<
+  Records,
+  {
+    readonly kinds: Effect.Effect<ReadonlyArray<RecordKind>>; // span records.kinds
+    readonly list: (kind: string) => Effect.Effect<ReadonlyArray<Record>, UnknownKind>; // span records.list
+  }
+>()("@kalfa/records/Records") {}
 
-type RecordKind = { name: string; path: string; prompt: string; summary: Option<string> }
-type Record = { path: string; summary: Option<string> }
-class UnknownKind extends Schema.TaggedError<UnknownKind>()("UnknownKind", { name: Schema.String }) {}
+type RecordKind = { name: string; path: string; prompt: string; summary: Option<string> };
+type Record = { path: string; summary: Option<string> };
+class UnknownKind extends Schema.TaggedError<UnknownKind>()("UnknownKind", {
+  name: Schema.String,
+}) {}
 ```
 
 This PR adds the command and three codes (sketch):
 
 ```ts
 // kalfa/records/src/cli.ts (sketch)
-const NoSummary = Diagnostic.make("records/no-summary", { explain: "A record has no summary: ..." }) // the one there today, text widened
-const NoFolder = Diagnostic.make("records/no-folder", { explain: "A record kind's folder is not there: ..." })
-const UnknownKindCode = Diagnostic.make("records/unknown-kind", { explain: "No record kind has the name typed: ..." })
+const NoSummary = Diagnostic.make("records/no-summary", {
+  explain: "A record has no summary: ...",
+}); // the one there today, text widened
+const NoFolder = Diagnostic.make("records/no-folder", {
+  explain: "A record kind's folder is not there: ...",
+});
+const UnknownKindCode = Diagnostic.make("records/unknown-kind", {
+  explain: "No record kind has the name typed: ...",
+});
 
 const records = Command.make(
   "records",
-  { kind: Argument.string("kind").pipe(Argument.withDescription("A record kind's name"), Argument.optional) },
-  ({ kind }) => Option.match(kind, { onNone: () => showKinds, onSome: showKind }).pipe(Effect.provide(recordsLayer)),
-).pipe(Command.withSubcommands([check])) // check: as today, with Tracked provided to it alone
+  {
+    kind: Argument.string("kind").pipe(
+      Argument.withDescription("A record kind's name"),
+      Argument.optional,
+    ),
+  },
+  ({ kind }) =>
+    Option.match(kind, { onNone: () => showKinds, onSome: showKind }).pipe(
+      Effect.provide(recordsLayer),
+    ),
+).pipe(Command.withSubcommands([check])); // check: as today, with Tracked provided to it alone
 
 export const subcommand = Subcommand.make(records, {
   layer: Layer.empty, // each verb provides what it reads; see the call below
-  diagnostics: [MapTooLong, NoSummary, MissingHeading, UnlinkedRunbook, DanglingLink, NoFolder, UnknownKindCode],
-})
+  diagnostics: [
+    MapTooLong,
+    NoSummary,
+    MissingHeading,
+    UnlinkedRunbook,
+    DanglingLink,
+    NoFolder,
+    UnknownKindCode,
+  ],
+});
 ```
 
 ```ts
@@ -179,24 +206,24 @@ All tests run the `records` command with `Command.runWith` under `TestDiagnostic
 2268 (a plain map of paths to text) plus a settings text, as `kalfa/records/src/cli.test.ts` does today, reading lines
 from `TestConsole`. Generated inputs use fast-check through `@effect/vitest`, seeded, `runsFor({ fast: 25, full: 100 })`.
 
-| Law | Kind | What holds | Inputs | Plant (the wrong rule that turns it red) |
-|---|---|---|---|---|
-| L1 | test | `records` with no kind prints one line per kind, in settings order, `name\tfolder\tprompt`, each escaped; reports nothing; stdout empty when there are no kinds | (a), (b) | Kinds sorted by name; or the folder joined to the root; or the prompt not escaped |
-| L2 | test | `records <kind>` prints the prompt first, then one `path\tsummary` line per record, in path order, and the record set is every `.md` under the folder, subfolders too, except the folder's top `README.md` | (a), (c) | The top `README.md` listed; or a nested `README.md` dropped; or lines in the order `list` gave them |
-| L3 | test | Each record with no summary gets its line `path\t` and exactly one `records/no-summary` error at its path | (d) | The line left out for a record with no summary; or the report made a warning |
-| L4 | test | An unknown kind prints nothing on stdout and reports one `records/unknown-kind` error whose hint names every kind | (e) | Kind names matched case-insensitively; or the hint lists only the first kind |
-| L5 | test | A kind whose folder is not there, or whose path names a file, prints its prompt only and reports one `records/no-folder` error at the folder, no trailing `/` | (f) | An empty `list` answer taken as clean, with no folder check; or `exists` in place of `stat(...).type === "Directory"`, so a file passes |
-| L6 | test | A record path `Diagnostic.Place` refuses is reported at `.`, its path named in the message, and the run finishes | (g) | The `at` fallback removed, so `Diagnostics.report` dies on the bad place |
-| L7 | test | Every printed line has exactly the fields its verb promises (3 for a kind, 2 for a record), and undoing the escape on each field gives back the original text | (b) | `escape` that handles only `\t`; or no escape of `\\`, so the undo is wrong |
-| L8 | test | `records <kind>` reports only that kind's diagnostics, never another kind's | (a), (d), (f) | The handler walks every kind as `check` will |
-| L9 | test | `records --direct` and `records <kind> --direct` stop with effect/cli's unknown-flag error and report nothing | fixed flag, no generator: the flag is one string | A `--direct` flag added to the command |
-| L10 | test | Today's laws in `cli.test.ts` for `check` and `check runbook` pass unchanged, and `records check` runs the check, not a kind | (h) | The `kind` argument parsed before subcommands, so `check` lists a kind |
-| L11 | test | `subcommand.diagnostics` holds `records/no-summary`, `records/no-folder` and `records/unknown-kind`, each once, and every code starts with `records/` | none: one fixed list | `NoFolder` left off the list; or `records/no-summary` declared a second time for the listing |
-| L12 | test | Over every class above, `TestConsole`'s error lines stay empty: Records prints no diagnostic itself | (a) to (g) | A `Console.error` of the diagnostic in the handler |
-| L13 | lint | `kalfa/records/boundary-rules.json` lists `kalfa-cli`, `kalfa-config`, `kalfa-diagnostics`, `kalfa-markdown` and `next-vitest` only (`pnpm lint:boundaries`) | n/a | An import of `@kalfa/github` in `cli.ts` |
-| L14 | test (`Records.repo.test.ts`, the `repo` project, `pnpm check`) | On this repo, `records` and `records <kind>` for every kind report nothing. Needs the summaries pull request merged | the real repo | One guideline page's `summary` deleted |
-| L15 | test | `records <kind>` on settings with a kind named `check` stops with the start's settings failure, and lists nothing | (h) | The handler catches the layer's `SettingsError` and lists the other kinds |
-| L16 | test | `records` makes a `records.kinds` span and `records <kind>` a `records.list` span, under a tracer held in memory | (a) | The handler reads kinds from the setting group directly, past the service |
+| Law | Kind                                                            | What holds                                                                                                                                                                                                 | Inputs                                           | Plant (the wrong rule that turns it red)                                                                                                |
+| --- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | test                                                            | `records` with no kind prints one line per kind, in settings order, `name\tfolder\tprompt`, each escaped; reports nothing; stdout empty when there are no kinds                                            | (a), (b)                                         | Kinds sorted by name; or the folder joined to the root; or the prompt not escaped                                                       |
+| L2  | test                                                            | `records <kind>` prints the prompt first, then one `path\tsummary` line per record, in path order, and the record set is every `.md` under the folder, subfolders too, except the folder's top `README.md` | (a), (c)                                         | The top `README.md` listed; or a nested `README.md` dropped; or lines in the order `list` gave them                                     |
+| L3  | test                                                            | Each record with no summary gets its line `path\t` and exactly one `records/no-summary` error at its path                                                                                                  | (d)                                              | The line left out for a record with no summary; or the report made a warning                                                            |
+| L4  | test                                                            | An unknown kind prints nothing on stdout and reports one `records/unknown-kind` error whose hint names every kind                                                                                          | (e)                                              | Kind names matched case-insensitively; or the hint lists only the first kind                                                            |
+| L5  | test                                                            | A kind whose folder is not there, or whose path names a file, prints its prompt only and reports one `records/no-folder` error at the folder, no trailing `/`                                              | (f)                                              | An empty `list` answer taken as clean, with no folder check; or `exists` in place of `stat(...).type === "Directory"`, so a file passes |
+| L6  | test                                                            | A record path `Diagnostic.Place` refuses is reported at `.`, its path named in the message, and the run finishes                                                                                           | (g)                                              | The `at` fallback removed, so `Diagnostics.report` dies on the bad place                                                                |
+| L7  | test                                                            | Every printed line has exactly the fields its verb promises (3 for a kind, 2 for a record), and undoing the escape on each field gives back the original text                                              | (b)                                              | `escape` that handles only `\t`; or no escape of `\\`, so the undo is wrong                                                             |
+| L8  | test                                                            | `records <kind>` reports only that kind's diagnostics, never another kind's                                                                                                                                | (a), (d), (f)                                    | The handler walks every kind as `check` will                                                                                            |
+| L9  | test                                                            | `records --direct` and `records <kind> --direct` stop with effect/cli's unknown-flag error and report nothing                                                                                              | fixed flag, no generator: the flag is one string | A `--direct` flag added to the command                                                                                                  |
+| L10 | test                                                            | Today's laws in `cli.test.ts` for `check` and `check runbook` pass unchanged, and `records check` runs the check, not a kind                                                                               | (h)                                              | The `kind` argument parsed before subcommands, so `check` lists a kind                                                                  |
+| L11 | test                                                            | `subcommand.diagnostics` holds `records/no-summary`, `records/no-folder` and `records/unknown-kind`, each once, and every code starts with `records/`                                                      | none: one fixed list                             | `NoFolder` left off the list; or `records/no-summary` declared a second time for the listing                                            |
+| L12 | test                                                            | Over every class above, `TestConsole`'s error lines stay empty: Records prints no diagnostic itself                                                                                                        | (a) to (g)                                       | A `Console.error` of the diagnostic in the handler                                                                                      |
+| L13 | lint                                                            | `kalfa/records/boundary-rules.json` lists `kalfa-cli`, `kalfa-config`, `kalfa-diagnostics`, `kalfa-markdown` and `next-vitest` only (`pnpm lint:boundaries`)                                               | n/a                                              | An import of `@kalfa/github` in `cli.ts`                                                                                                |
+| L14 | test (`Records.repo.test.ts`, the `repo` project, `pnpm check`) | On this repo, `records` and `records <kind>` for every kind report nothing. Needs the summaries pull request merged                                                                                        | the real repo                                    | One guideline page's `summary` deleted                                                                                                  |
+| L15 | test                                                            | `records <kind>` on settings with a kind named `check` stops with the start's settings failure, and lists nothing                                                                                          | (h)                                              | The handler catches the layer's `SettingsError` and lists the other kinds                                                               |
+| L16 | test                                                            | `records` makes a `records.kinds` span and `records <kind>` a `records.list` span, under a tracer held in memory                                                                                           | (a)                                              | The handler reads kinds from the setting group directly, past the service                                                               |
 
 L14 is a whole-repo read, so it lives in the root `repo` project, which a package's own `test` script excludes. Once it
 lands, a new record with no summary fails `pnpm check`. That is the owner's "clean on main"; 2273 later moves the same
@@ -229,16 +256,16 @@ Counted on `origin/main` at `2aa0a7962` with 2268's rule: every `.md` under the 
 the summary is the frontmatter field the kind names (patterns `where`; runbooks, research and, after this PR,
 guidelines `summary`), else the first `# ` heading outside a code block.
 
-| Kind | Records | Missing a summary |
-|---|---|---|
-| decisions | 117 | 0 |
-| glossary | 1 | 0 |
-| guidelines | 25 | 25 (23 have neither field nor heading; `practice/designing.md` and `practice/changing-the-product.md` have a heading but no field, and the field is what the kind will read) |
-| patterns | 16 | 0 |
-| runbooks | 5 | 0 |
-| quests | 405 | 0 |
-| research | 24 | 3: `codehost-watch-and-issue-catch-up.md`, `ledger-metadata-prior-art.md`, `ledger-plain-durable-object.md` |
-| retro | 1 | 0 (`.kalfa/retro/2026-12-02-landing-pass.md` exists, so the retro kind has its folder and stays) |
+| Kind       | Records | Missing a summary                                                                                                                                                            |
+| ---------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| decisions  | 117     | 0                                                                                                                                                                            |
+| glossary   | 1       | 0                                                                                                                                                                            |
+| guidelines | 25      | 25 (23 have neither field nor heading; `practice/designing.md` and `practice/changing-the-product.md` have a heading but no field, and the field is what the kind will read) |
+| patterns   | 16      | 0                                                                                                                                                                            |
+| runbooks   | 5       | 0                                                                                                                                                                            |
+| quests     | 405     | 0                                                                                                                                                                            |
+| research   | 24      | 3: `codehost-watch-and-issue-catch-up.md`, `ledger-metadata-prior-art.md`, `ledger-plain-durable-object.md`                                                                  |
+| retro      | 1       | 0 (`.kalfa/retro/2026-12-02-landing-pass.md` exists, so the retro kind has its folder and stays)                                                                             |
 
 The 25 guideline pages: `components/` layers-and-popovers, palette-and-picker, window-and-chassis; `foundations/`
 color, keys, themes-and-design-language, typography; `patterns/` customization, hot-reload, programs, settings,
@@ -260,16 +287,16 @@ commits, since records land every day. What else changes with them:
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/records/src/cli.ts` | Parent handler with `kind`, `showKinds`, `showKind`, two new codes, `NoSummary`'s text widened, per-verb layers | ~90 |
-| `kalfa/records/src/Listing.ts` | New: `escape`, `kindLine`, `recordLine` | ~35 |
-| `kalfa/records/src/cli.list.test.ts` | New: L1 to L9, L11, L12, L15, L16 | 0 (~300 test) |
-| `kalfa/records/src/Records.test-support.ts` | Generators (a) to (h), a settings text maker | 0 (~80 test) |
-| `kalfa/records/src/Records.repo.test.ts` | New: L14 | 0 (~40 test) |
-| `kalfa/records/src/cli.test.ts` | Unchanged (L10); one law for `records check` beside a kind named like a word | 0 (~15 test) |
-| `kalfa/records/README.md`, `package.json` (description) | The two verbs, the three codes, the listing lines | 0 (~35 prose) |
-| `kalfa/records/GLOSSARY.md` | **Listing** | 0 (~4 prose) |
+| File                                                    | Change                                                                                                          | Product lines expected |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/records/src/cli.ts`                              | Parent handler with `kind`, `showKinds`, `showKind`, two new codes, `NoSummary`'s text widened, per-verb layers | ~90                    |
+| `kalfa/records/src/Listing.ts`                          | New: `escape`, `kindLine`, `recordLine`                                                                         | ~35                    |
+| `kalfa/records/src/cli.list.test.ts`                    | New: L1 to L9, L11, L12, L15, L16                                                                               | 0 (~300 test)          |
+| `kalfa/records/src/Records.test-support.ts`             | Generators (a) to (h), a settings text maker                                                                    | 0 (~80 test)           |
+| `kalfa/records/src/Records.repo.test.ts`                | New: L14                                                                                                        | 0 (~40 test)           |
+| `kalfa/records/src/cli.test.ts`                         | Unchanged (L10); one law for `records check` beside a kind named like a word                                    | 0 (~15 test)           |
+| `kalfa/records/README.md`, `package.json` (description) | The two verbs, the three codes, the listing lines                                                               | 0 (~35 prose)          |
+| `kalfa/records/GLOSSARY.md`                             | **Listing**                                                                                                     | 0 (~4 prose)           |
 
 The summaries (slice 1: the 28 `summary` fields, the guidelines `summary` key and prompt sentences in
 `.kalfa/kalfa.toml`, the status-line wording) are not in this pull request: they land ahead of it on branch

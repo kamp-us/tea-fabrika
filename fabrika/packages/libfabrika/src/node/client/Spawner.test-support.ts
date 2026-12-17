@@ -4,6 +4,7 @@
 // It also reads the real git lines C4's runs saved (`fabrika/packages/libfabrika/fixtures/hands/git-version.json`).
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+
 import * as Arr from "effect/Array";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,7 +35,12 @@ export type Seen = {
 export const fresh = (): Seen => ({ commands: [], spawns: 0, closes: 0 });
 
 const spawnFailure = () =>
-  PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn", pathOrDescriptor: "git" });
+  PlatformError.systemError({
+    _tag: "NotFound",
+    module: "ChildProcess",
+    method: "spawn",
+    pathOrDescriptor: "git",
+  });
 
 /** A spawner that plays `child` for every command, recording what it was given into `seen`. */
 export const spawner = (child: Child, seen: Seen) =>
@@ -80,7 +86,9 @@ export const spawner = (child: Child, seen: Seen) =>
               stdin: Sink.drain,
               stdout: on("out"),
               stderr: on("err"),
-              all: Stream.fromIterable(Arr.map(child.chunks, (c) => c.bytes)).pipe(Stream.concat(tail)),
+              all: Stream.fromIterable(Arr.map(child.chunks, (c) => c.bytes)).pipe(
+                Stream.concat(tail),
+              ),
               getInputFd: () => Sink.drain,
               getOutputFd: () => Stream.empty,
               unref: Effect.succeed(Effect.void),
@@ -98,7 +106,9 @@ export const spawner = (child: Child, seen: Seen) =>
 
 const Vectors = Schema.fromJsonString(
   Schema.Struct({
-    vectors: Schema.Array(Schema.Struct({ from: Schema.String, stdout: Schema.String, version: Schema.String })),
+    vectors: Schema.Array(
+      Schema.Struct({ from: Schema.String, stdout: Schema.String, version: Schema.String }),
+    ),
   }),
 );
 

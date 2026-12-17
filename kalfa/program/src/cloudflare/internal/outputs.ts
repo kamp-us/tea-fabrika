@@ -12,8 +12,17 @@
  * so the row keeps its cursor and a later wake catches up; any other refusal never heals, so it dies with itself, and the runner ends the
  * process with an `exited` fact naming it.
  */
-import { child, EntryId, EntryName, Failure, IdReused, type RemoteLedger, Revision } from "@kalfa/ledger";
+import {
+  child,
+  EntryId,
+  EntryName,
+  Failure,
+  IdReused,
+  type RemoteLedger,
+  Revision,
+} from "@kalfa/ledger";
 import { Cause, Effect, Option, Predicate, Schema, Stream } from "effect";
+
 import { inboxOf, unavailable } from "../../internal/ledgerFacts.ts";
 import type { Parts } from "../../internal/parts.ts";
 import type { Labelled, Life } from "../../internal/process.ts";
@@ -30,13 +39,17 @@ import { DeliveryId } from "../../Step.ts";
 export const readTag = (cause: Cause.Cause<unknown>): string => {
   const error = Option.getOrUndefined(Cause.findErrorOption(cause));
 
-  return Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag) ? error._tag : classOf(error);
+  return Predicate.hasProperty(error, "_tag") && Predicate.isString(error._tag)
+    ? error._tag
+    : classOf(error);
 };
 
 /** What one process's life writes to its output stream. */
 export interface Outputs {
   /** Appends each end in order, a `shown` and a `refused` alike under `end:<id>`. */
-  readonly write: (ends: ReadonlyArray<Labelled>) => Effect.Effect<void, ProgramUnavailable, unknown>;
+  readonly write: (
+    ends: ReadonlyArray<Labelled>,
+  ) => Effect.Effect<void, ProgramUnavailable, unknown>;
   /**
    * At boot: the inbox entries past `from` up to the Model's cursor that `answered` does not hold get one `shown` of the Model as it stands,
    * under `end:<the last of them>`. Nothing when there are none.
@@ -58,7 +71,11 @@ const END = EntryName.make("end");
 const encodeEntry = Schema.encodeEffect(Schema.toCodecJson(OutputEntry));
 
 /** The writer of `process`'s output stream on `ledger`, for a program of `parts`. */
-export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts: Parts): Outputs => {
+export const outputsOn = (
+  ledger: RemoteLedger["Service"],
+  process: Name,
+  parts: Parts,
+): Outputs => {
   const codec = showCodec<unknown>(parts);
   const stream = outputStream(process);
 
@@ -67,16 +84,18 @@ export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts:
     Effect.gen(function* () {
       const body = yield* Effect.orDie(encodeEntry(entry));
 
-      yield* ledger.append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body }).pipe(
-        Effect.asVoid,
-        Effect.catch((error) =>
-          isFailure(error)
-            ? Effect.fail(new ProgramUnavailable({ reason: error }))
-            : isReused(error)
-              ? Effect.void
-              : Effect.die(error),
-        ),
-      );
+      yield* ledger
+        .append(stream, child(END, EntryId.make(answers)), { type: entry._tag, body })
+        .pipe(
+          Effect.asVoid,
+          Effect.catch((error) =>
+            isFailure(error)
+              ? Effect.fail(new ProgramUnavailable({ reason: error }))
+              : isReused(error)
+                ? Effect.void
+                : Effect.die(error),
+          ),
+        );
     });
 
   /** A shown value in its JSON form: a value its own schema refuses dies, since the program showed what its outputs refuse. */
@@ -93,7 +112,8 @@ export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts:
       : append({ _tag: "refused", answers: end.answers, error: readTag(end.cause) }, end.answers);
 
   return {
-    write: (ends) => (codec === undefined ? Effect.void : Effect.forEach(ends, one, { discard: true })),
+    write: (ends) =>
+      codec === undefined ? Effect.void : Effect.forEach(ends, one, { discard: true }),
     catchUp: (from, life, answered) =>
       Effect.gen(function* () {
         const to = life.cursor();
@@ -104,10 +124,14 @@ export const outputsOn = (ledger: RemoteLedger["Service"], process: Name, parts:
 
         const entries = yield* unavailable(
           Stream.runCollect(
-            ledger.read(inboxOf(process), Revision.make(from)).pipe(Stream.takeWhile((entry) => entry.revision <= to)),
+            ledger
+              .read(inboxOf(process), Revision.make(from))
+              .pipe(Stream.takeWhile((entry) => entry.revision <= to)),
           ),
         );
-        const gap = entries.flatMap((entry) => (answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)]));
+        const gap = entries.flatMap((entry) =>
+          answered.has(entry.id) ? [] : [DeliveryId.make(entry.id)],
+        );
         const last = gap.at(-1);
 
         if (last === undefined) {

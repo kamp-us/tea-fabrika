@@ -10,6 +10,7 @@ import type { Tile } from "@kampus/libfabrika/tezgah/Workspace";
 import * as Arr from "effect/Array";
 import * as Function from "effect/Function";
 import type { ReactNode } from "react";
+
 import { tileWords } from "./Layout.tsx";
 
 export type TileWindow = WindowRegistration<any, ReactNode, AnyTile>;
@@ -29,7 +30,10 @@ export const refusalFor = (registration: TileWindow | null, refusal: Refusal | n
 
   const reason = /^[a-z_]{1,40}$/.test(refusal.reason) ? refusal.reason : "";
 
-  return registration?.refused?.(refusal.m, reason) ?? (reason === "" ? "Not done." : `Not done (${reason}).`);
+  return (
+    registration?.refused?.(refusal.m, reason) ??
+    (reason === "" ? "Not done." : `Not done (${reason}).`)
+  );
 };
 
 /** One status message in words, or null when its tile is gone. `lookup` finds the desk tile by its
@@ -47,7 +51,9 @@ const wordsFor = <T extends Named>(
 
   const { program, handle } = tileWords(tile);
 
-  return message._tag === "ended" ? `${program} in ${handle} ended` : refusalFor(windowFor(tile), message);
+  return message._tag === "ended"
+    ? `${program} in ${handle} ended`
+    : refusalFor(windowFor(tile), message);
 };
 
 /** The polite region's words: the current burst's status messages, in order, as one line. */

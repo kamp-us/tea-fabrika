@@ -11,6 +11,7 @@ import { layer } from "@effect/vitest";
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schedule, Schema } from "effect";
 import type { Scope } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
+
 import { GateReportText } from "./platform-gate-wire.test-support.ts";
 import { connect, freePort } from "./Platform.test-support.ts";
 import { platformLaws } from "./PlatformLaws.test-support.ts";
@@ -23,9 +24,12 @@ const IDLE = "12 seconds";
 const SETTLE = "3 seconds";
 
 /** A module that would not load. It is a fault of the set-up, so the layer dies with it. */
-class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()("LoadFailed", {
-  cause: Schema.Defect(),
-}) {}
+class LoadFailed extends Schema.TaggedError<LoadFailed, { readonly brand: unique symbol }>()(
+  "LoadFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /** A module loaded now, after the environment is set. */
 const load = <A>(module: () => Promise<A>) =>
@@ -94,13 +98,20 @@ const deployed = Layer.effect(
 
     yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
       Effect.asVoid,
-      Effect.provide(localState()),
       Effect.provide(
-        Layer.mergeAll(
-          Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
-          Layer.succeed(ArtifactStore, createArtifactStore()),
-          Interaction.layerNonInteractive(),
-          AuthProvidersLive,
+        localState().pipe(
+          Layer.provideMerge(
+            Layer.mergeAll(
+              Layer.succeed(AlchemyContext, {
+                dotAlchemy: path.join(home, ".alchemy"),
+                dev: true,
+                adopt: false,
+              }),
+              Layer.succeed(ArtifactStore, createArtifactStore()),
+              Interaction.layerNonInteractive(),
+              AuthProvidersLive,
+            ),
+          ),
         ),
       ),
     );
@@ -136,20 +147,30 @@ const workerd: Effect.Effect<World, never, Deployed | Scope.Scope> = Effect.gen(
   );
 
   const session = (path: string) =>
-    Effect.map(Effect.orDie(connect(`${base}/${path}`)), (client): Session => ({ client, reports }));
+    Effect.map(Effect.orDie(connect(`${base}/${path}`)), (client): Session => ({
+      client,
+      reports,
+    }));
 
   return {
     kind: "workerd",
     maxSleeps: 1,
     patience: "10 seconds",
     open: (options) =>
-      session(options === undefined ? "main" : `main?options=${encodeURIComponent(JSON.stringify(options))}`),
+      session(
+        options === undefined
+          ? "main"
+          : `main?options=${encodeURIComponent(JSON.stringify(options))}`,
+      ),
     stranger: session("stranger"),
     sleep: Effect.sleep(IDLE),
     settle: Effect.sleep(SETTLE),
   };
 });
 
-layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })("M1 to M5 on real workerd", (it) => {
-  platformLaws(it.effect, workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
-});
+layer(deployed, { excludeTestServices: true, timeout: "120 seconds" })(
+  "M1 to M5 on real workerd",
+  (it) => {
+    platformLaws(it.effect, workerd, { runs: 1, draws: 3, concurrency: "unbounded" });
+  },
+);

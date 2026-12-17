@@ -4,7 +4,7 @@ Plancheck-Version: 3
 # Plan: the mock sweep in `next/packages/libfabrika/src/node/repositories`, in next/
 
 This is `next/` only. Today's app is not touched. It builds
- (no `vi.mock`, `vi.doMock`, `vi.spyOn`
+(no `vi.mock`, `vi.doMock`, `vi.spyOn`
 or `vi.stubEnv`) (calls are
 watched with a `Recorder`, property laws are `it.effect.prop`), for one folder of the sweep the
 [recorder plan](./recorder-PLAN.md#size) lists. Ticket 1067.
@@ -51,10 +51,10 @@ Counted on `origin/main` at `f7169af` with
 `rg -n 'vi\.fn\(|toHaveBeenCalled|vi\.spyOn\(|vi\.mock\(|vi\.doMock\(|vi\.stubEnv\(' next/packages/libfabrika/src/node/repositories`,
 one match per call:
 
-| Call | Hits | Where | What it watches | What replaces it |
-|---|---|---|---|---|
-| `vi.spyOn` | 1 | `OpenRepository.test.ts:199` | `Snapshot.make` from `settings/Snapshot.ts`, made to answer a snapshot with a wrong hash or no values | a `Recorder.layer` over Effect's `Digest` service, with a fault in its second answer |
-| `vi.fn`, `toHaveBeenCalled*`, `vi.mock`, `vi.doMock`, `vi.stubEnv` | 0 | | | |
+| Call                                                               | Hits | Where                        | What it watches                                                                                       | What replaces it                                                                     |
+| ------------------------------------------------------------------ | ---- | ---------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `vi.spyOn`                                                         | 1    | `OpenRepository.test.ts:199` | `Snapshot.make` from `settings/Snapshot.ts`, made to answer a snapshot with a wrong hash or no values | a `Recorder.layer` over Effect's `Digest` service, with a fault in its second answer |
+| `vi.fn`, `toHaveBeenCalled*`, `vi.mock`, `vi.doMock`, `vi.stubEnv` | 0    |                              |                                                                                                       |                                                                                      |
 
 This matches the recorder plan's row (0, 0, 1). The folder's hand-written call logs (`touches`
 and `parsed` in the same file, the `Toml` wrapper at `OpenRepository.test.ts:106`) are not mocks
@@ -110,8 +110,10 @@ const digests = (wrong: Option.Option<number>) =>
       const runs = yield* Ref.make(0);
       return Recorder.layer(Digest.Digest, {
         digestHex: (algorithm, data) =>
-          Effect.zipWith(real.digestHex(algorithm, data), Ref.getAndUpdate(runs, (n) => n + 1), (hex, n) =>
-            Option.contains(wrong, n) ? flip(hex) : hex,
+          Effect.zipWith(
+            real.digestHex(algorithm, data),
+            Ref.getAndUpdate(runs, (n) => n + 1),
+            (hex, n) => (Option.contains(wrong, n) ? flip(hex) : hex),
           ),
       });
     }),
@@ -140,7 +142,10 @@ it.effect.prop(
       expect(runs[1]).toEqual(runs[0]);
       expect(Exit.isFailure(result)).toBe(wrong);
     }).pipe(
-      Effect.provide([reader("", []), FileSystem.layerNoop({ readFileString: () => Effect.succeed("") })]),
+      Effect.provide([
+        reader("", []),
+        FileSystem.layerNoop({ readFileString: () => Effect.succeed("") }),
+      ]),
       Effect.provide(digests(wrong ? Option.some(1) : Option.none())),
       Effect.provide(services),
     ),
@@ -192,10 +197,10 @@ nothing), so this slice adds it, on for this folder, which reaches zero in this 
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it with a Recorder.",
         "stubEnv": "Read through Config and provide a ConfigProvider layer.",
-        "fn": "Watch the call with a Recorder over its service."
-      }
-    ]
-  }
+        "fn": "Watch the call with a Recorder over its service.",
+      },
+    ],
+  },
 }
 ```
 
@@ -225,7 +230,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -236,17 +241,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/node/repositories/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry, of the warn block that writes it out again.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -293,11 +318,11 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L3 (rewritten). For a generated `wrong: Schema.Boolean`, `prepare` hashes the values twice over the same bytes, and it fails with `InvalidDocument` over a `SnapshotError` exactly when the second hash answers wrong | test, `it.effect.prop`, default runs, the package seed | Effect Arbitrary: Schema.Boolean | (a) `Load.ts` skips `Snapshot.read` and returns `make`'s snapshot: red on both cases; (b) `Load.ts` catches `read`'s failure and returns `make`'s snapshot: red when `wrong`; (c) `Snapshot.read` drops its hash compare (`Snapshot.ts:156`): red when `wrong` | next/packages/libfabrika/src/node/repositories/OpenRepository.test.ts |
-| V1. In this folder, `vi.mock`, `vi.doMock`, `vi.spyOn`, `vi.stubEnv` and `vi.fn` are refused, with 0555's messages; `vi.hoisted` passes, since 0555 does not decide it. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run in this folder, its lines node's shared `VI_METHODS` set, to which `vi.hoisted` is added as a line that passes | lint | lint | delete one entry from the block: that line is not refused, red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
-| V2. The alias `import { vi as v } from "vitest"; v.spyOn(o, "m")` in this folder: the tests step plants it and records what oxlint does. If it is refused, it is a planted line of V1. If it is not, it goes in the plant as a line that passes, with a comment naming the gap, and a finding row says so; no hand-written rule is added (0573: a trusted rule first) | lint | lint | as V1 | oxlint-plugins/builtin-plants.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                   | Kind (lint, type or test?)                             | Generator                        | Plant                                                                                                                                                                                                                                                                                                         | Where                                                                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| L3 (rewritten). For a generated `wrong: Schema.Boolean`, `prepare` hashes the values twice over the same bytes, and it fails with `InvalidDocument` over a `SnapshotError` exactly when the second hash answers wrong                                                                                                                                                 | test, `it.effect.prop`, default runs, the package seed | Effect Arbitrary: Schema.Boolean | (a) `Load.ts` skips `Snapshot.read` and returns `make`'s snapshot: red on both cases; (b) `Load.ts` catches `read`'s failure and returns `make`'s snapshot: red when `wrong`; (c) `Snapshot.read` drops its hash compare (`Snapshot.ts:156`): red when `wrong`                                                | next/packages/libfabrika/src/node/repositories/OpenRepository.test.ts |
+| V1. In this folder, `vi.mock`, `vi.doMock`, `vi.spyOn`, `vi.stubEnv` and `vi.fn` are refused, with 0555's messages; `vi.hoisted` passes, since 0555 does not decide it. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run in this folder, its lines node's shared `VI_METHODS` set, to which `vi.hoisted` is added as a line that passes           | lint                                                   | lint                             | delete one entry from the block: that line is not refused, red. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts       |
+| V2. The alias `import { vi as v } from "vitest"; v.spyOn(o, "m")` in this folder: the tests step plants it and records what oxlint does. If it is refused, it is a planted line of V1. If it is not, it goes in the plant as a line that passes, with a comment naming the gap, and a finding row says so; no hand-written rule is added (0573: a trusted rule first) | lint                                                   | lint                             | as V1                                                                                                                                                                                                                                                                                                         | oxlint-plugins/builtin-plants.ts                                      |
 
 No law here needs a real resource: `Digest.layerWebCrypto` is in-process, and the `reader` stub and
 `FileSystem.layerNoop` stand in for git and the disk. So L3 runs on every pull request and is not
@@ -309,16 +334,16 @@ separate sweep; any property rewritten here follows 0579, including its setup se
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/node/repositories/OpenRepository.test.ts | tests | tests | L3 "malformed snapshot" rewritten as above; the `vi` import goes; `Recorder`, `Option` and `Ref` imports come in |
-| .oxlintrc.json | tests | configuration | the block above, or this folder added to an existing block for the rule |
-| oxlint-plugins/builtin-plants.ts | tests | tests | V1's and V2's planted lines; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | run the plant under a test file name in this folder |
-| next/packages/libfabrika/src/settings/Snapshot.test.ts | tests | tests | unchanged: L5 and L6 hold the `values: {}` fault; named so the review reads them |
-| oxlint-plugins/README.md | tests | docs | one row for `vitest/no-restricted-vi-methods`, naming 0555 and the folders it is on for |
-| field/runs/2026-11-16-mock-node-repositories-tests1.json | tests | docs | the tests step's run row, with each plant's result |
-| field/runs/2026-11-16-mock-node-repositories-review1.json | review | docs | the review's run row |
+| File                                                                  | Owner  | Product lines expected | Change                                                                                                                |
+| --------------------------------------------------------------------- | ------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/node/repositories/OpenRepository.test.ts | tests  | tests                  | L3 "malformed snapshot" rewritten as above; the `vi` import goes; `Recorder`, `Option` and `Ref` imports come in      |
+| .oxlintrc.json                                                        | tests  | configuration          | the block above, or this folder added to an existing block for the rule                                               |
+| oxlint-plugins/builtin-plants.ts                                      | tests  | tests                  | V1's and V2's planted lines; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
+| oxlint-plugins/plants.test.ts                                         | tests  | tests                  | run the plant under a test file name in this folder                                                                   |
+| next/packages/libfabrika/src/settings/Snapshot.test.ts                | tests  | tests                  | unchanged: L5 and L6 hold the `values: {}` fault; named so the review reads them                                      |
+| oxlint-plugins/README.md                                              | tests  | docs                   | one row for `vitest/no-restricted-vi-methods`, naming 0555 and the folders it is on for                               |
+| field/runs/2026-11-16-mock-node-repositories-tests1.json              | tests  | docs                   | the tests step's run row, with each plant's result                                                                    |
+| field/runs/2026-11-16-mock-node-repositories-review1.json             | review | docs                   | the review's run row                                                                                                  |
 
 No product file changes. So there is no build step: the rewritten law is green on main's product
 code, and its plants show it is live. (Amendment 2026-11-15, merge session ruling 5: the build

@@ -5,6 +5,7 @@ import { covers, hashOf, textOf } from "@kampus/pipeline/tickets/approval";
 import { type Entry, type Fact, fold } from "@kampus/pipeline/tickets/ticket";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { Author, pullRequestsOf, tracker } from "./index.ts";
 import { factOf, summaryOf } from "./ticket.ts";
 
@@ -35,9 +36,15 @@ describe("a write", () => {
   it("answers with the hash of the text the person saw", async () => {
     const saw = { title: "Login fails", body: "On main." };
     const [fact, hash] = await Effect.runPromise(
-      Effect.all([factOf({ kind: "answer", ticket: 1, ask: "a-1", pick: "approve", note: "", saw }), hashOf(saw)], {
-        concurrency: "unbounded",
-      }),
+      Effect.all(
+        [
+          factOf({ kind: "answer", ticket: 1, ask: "a-1", pick: "approve", note: "", saw }),
+          hashOf(saw),
+        ],
+        {
+          concurrency: "unbounded",
+        },
+      ),
     );
     expect(fact).toEqual({ type: "answered", ask: "a-1", pick: "approve", note: "", text: hash });
   });
@@ -103,7 +110,11 @@ describe("the agents' `tracker_file` tool", () => {
     Shell.programList([
       listed(
         tracker,
-        Layer.mergeAll(Layer.succeed(Ledger, memoryService()), Layer.succeed(Author, agent), pullRequestsOf([])),
+        Layer.mergeAll(
+          Layer.succeed(Ledger, memoryService()),
+          Layer.succeed(Author, agent),
+          pullRequestsOf([]),
+        ),
       ),
     ]);
   const call = (from: unknown) =>
@@ -139,16 +150,23 @@ describe("the agents' `tracker_file` tool", () => {
       /\["from"\]\["url"\]/,
     ],
     ["a `run` on ticket 0", { _tag: "run", ticket: 0, run: "r-1" }, /\["from"\]\["ticket"\]/],
-    ["a `run` at a short sha", { _tag: "run", ticket: 117, run: "r-1", head: "b5b96" }, /\["from"\]\["head"\]/],
+    [
+      "a `run` at a short sha",
+      { _tag: "run", ticket: 117, run: "r-1", head: "b5b96" },
+      /\["from"\]\["head"\]/,
+    ],
   ];
-  it.each(bad)("refuses %s before anything is told, and says what in it is wrong", (_, from, where) => {
-    const read = call(from);
-    expect(read.kind).toBe("refused");
-    const why = read.kind === "refused" ? read.why : "";
-    // Not refused as a key the tool does not know: refused for what the value holds.
-    expect(why).not.toMatch(/excess/);
-    expect(why).toMatch(where);
-  });
+  it.each(bad)(
+    "refuses %s before anything is told, and says what in it is wrong",
+    (_, from, where) => {
+      const read = call(from);
+      expect(read.kind).toBe("refused");
+      const why = read.kind === "refused" ? read.why : "";
+      // Not refused as a key the tool does not know: refused for what the value holds.
+      expect(why).not.toMatch(/excess/);
+      expect(why).toMatch(where);
+    },
+  );
 });
 
 describe("an approval of a filing with a `from`", () => {
@@ -157,7 +175,12 @@ describe("an approval of a filing with a `from`", () => {
     Effect.runPromise(
       Effect.gen(function* () {
         const filed = (fact: Fact) => fold([], [entry(1, fact)]).tickets[0];
-        const withFrom = filed({ type: "filed", title: "Login fails", body: "On main.", from: FROM });
+        const withFrom = filed({
+          type: "filed",
+          title: "Login fails",
+          body: "On main.",
+          from: FROM,
+        });
         const without = filed({ type: "filed", title: "Login fails", body: "On main." });
 
         if (withFrom === undefined || without === undefined) {
@@ -179,7 +202,10 @@ describe("an approval of a filing with a `from`", () => {
         }
 
         expect(answer.text).toBe(yield* hashOf({ title: "Login fails", body: "On main." }));
-        expect([yield* covers(answer, withFrom), yield* covers(answer, without)]).toEqual([true, true]);
+        expect([yield* covers(answer, withFrom), yield* covers(answer, without)]).toEqual([
+          true,
+          true,
+        ]);
       }),
     ));
 });

@@ -2,6 +2,7 @@
 // copy's seat lands. It draws its whole class, the plan's (az) and (ba), through `CI.catchup.test-support.ts`. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect } from "effect";
+
 import { asBuildId, commitsFrom } from "./BuildHost.test-support.ts";
 import { catchUpTexture, counted, factsIn } from "./CI.catchup.test-support.ts";
 import { copiesRun, copiesScenes } from "./CI.copies.test-support.ts";
@@ -47,9 +48,13 @@ it.effect.prop(
             if (each.expected === undefined) {
               problems.push(`${each.id}: a seat appended with no expected revision`);
             } else if (each.outcome === "kept" && each.expected !== each.head && !resend) {
-              problems.push(`${each.id}: kept at head ${each.head}, though it named ${each.expected}`);
+              problems.push(
+                `${each.id}: kept at head ${each.head}, though it named ${each.expected}`,
+              );
             } else if (each.outcome === "RevisionConflict" && each.expected >= each.head) {
-              problems.push(`${each.id}: a conflict at head ${each.head} for expected ${each.expected}`);
+              problems.push(
+                `${each.id}: a conflict at head ${each.head} for expected ${each.expected}`,
+              );
             }
           }
 
@@ -60,11 +65,15 @@ it.effect.prop(
           const onHost = seen.hostAfter.map((each) => each.build).toSorted();
 
           if (JSON.stringify(onHost) !== JSON.stringify(seated.toSorted())) {
-            problems.push(`the host holds ${onHost.join(",")}, the stream seated ${seated.join(",")}`);
+            problems.push(
+              `the host holds ${onHost.join(",")}, the stream seated ${seated.join(",")}`,
+            );
           }
 
           for (const build of seated) {
-            const reported = seen.changes.filter((each) => each.build === build && each._tag === "HostRunning").length;
+            const reported = seen.changes.filter(
+              (each) => each.build === build && each._tag === "HostRunning",
+            ).length;
 
             if (reported !== 1) {
               problems.push(`${build}: changes reported it running ${reported} times`);
@@ -74,23 +83,31 @@ it.effect.prop(
           if (scene.label === "(az) different choices") {
             const stale = seats.filter((each) => each.id === seatId);
 
-            if (JSON.stringify(stale.map((each) => each.outcome)) !== JSON.stringify(["RevisionConflict"])) {
+            if (
+              JSON.stringify(stale.map((each) => each.outcome)) !==
+              JSON.stringify(["RevisionConflict"])
+            ) {
               problems.push(
                 `the stale seat ended ${stale.map((each) => each.outcome).join(",")}, not one RevisionConflict`,
               );
             }
 
             // At bound 1 the one conflict is the last the call takes: copy B's request fails, and its build waits on record.
-            const answer = scene.raw.conflicts === 1 ? "CiUnavailable RevisionConflict" : seen.contested;
+            const answer =
+              scene.raw.conflicts === 1 ? "CiUnavailable RevisionConflict" : seen.contested;
 
             if (seated.some((build) => build === seen.contested) || seen.answered !== answer) {
-              problems.push(`the stale seat is on record, or its request answered ${seen.answered}, not ${answer}`);
+              problems.push(
+                `the stale seat is on record, or its request answered ${seen.answered}, not ${answer}`,
+              );
             }
           } else {
             const both = seats.filter((each) => each.id === seatId);
 
             if (both.length !== 2 || new Set(both.map((each) => each.expected)).size !== 1) {
-              problems.push(`both copies did not seat ${seen.contested} at one head: ${JSON.stringify(both)}`);
+              problems.push(
+                `both copies did not seat ${seen.contested} at one head: ${JSON.stringify(both)}`,
+              );
             }
 
             if (seated.filter((build) => build === seen.contested).length !== 1) {

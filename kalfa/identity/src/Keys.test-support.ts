@@ -4,8 +4,10 @@
 // Keys and signatures come from `node:crypto`, which is native and fast, so a generator never pays for a pure-JS sign, and every law checks the product's
 // verify (noble) against a second implementation's signatures. The one noble call here is `Point.fromBytes`, to keep only drawn bytes that are no point.
 import { createHash, createPrivateKey, createPublicKey, type KeyObject, sign } from "node:crypto";
+
 import { ED25519_TORSION_SUBGROUP, ed25519 } from "@noble/curves/ed25519.js";
 import { Arbitrary, Effect, Logger, References, Schema, type Exit, Tracer } from "effect";
+
 import * as Ids from "./Ids.ts";
 import type * as Signed from "./Signed.ts";
 
@@ -63,7 +65,8 @@ export const makePair = (seed: Uint8Array): Pair => {
   });
 
   const spki = createPublicKey(privateKey).export({ type: "spki", format: "der" });
-  const signBytes = (message: Uint8Array): Uint8Array => new Uint8Array(sign(null, message, privateKey));
+  const signBytes = (message: Uint8Array): Uint8Array =>
+    new Uint8Array(sign(null, message, privateKey));
 
   return {
     key: Ids.fromPublicKey(new Uint8Array(spki.subarray(SPKI_PREFIX))),
@@ -167,7 +170,9 @@ export const looseOnlySignature = (pair: Pair, message: Uint8Array): Uint8Array 
 
   const r = littleEndian(FIELD + 1n);
   const k =
-    fromLittleEndian(createHash("sha512").update(r).update(Ids.publicKey(pair.key)).update(message).digest()) % ORDER;
+    fromLittleEndian(
+      createHash("sha512").update(r).update(Ids.publicKey(pair.key)).update(message).digest(),
+    ) % ORDER;
 
   return Uint8Array.from([...r, ...littleEndian((k * fromLittleEndian(scalar)) % ORDER)]);
 };
@@ -179,9 +184,12 @@ export const pastPointCheck = (bytes32: Uint8Array): Ids.KeyId =>
 // ---- the Signer's own error
 
 /** What a Signer's own error is in a law: it says nothing a key or a body could be hidden in. */
-export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
-  reason: Schema.Literals(["locked", "offline"]),
-}) {}
+export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {
+    reason: Schema.Literals(["locked", "offline"]),
+  },
+) {}
 
 /** A Signer for a key that fails with its own error and signs nothing. */
 export const failingSigner = (key: Ids.KeyId, error: Refused): Signed.Signer<Refused, never> => ({
@@ -199,7 +207,9 @@ interface Watched<A, E> {
 }
 
 /** Runs `program` under a tracer that keeps every span and a logger that keeps every line, at every log level. */
-export const watched = <A, E, R>(program: Effect.Effect<A, E, R>): Effect.Effect<Watched<A, E>, never, R> =>
+export const watched = <A, E, R>(
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<Watched<A, E>, never, R> =>
   Effect.gen(function* () {
     const delegate = yield* Tracer.Tracer;
     const spans: Array<Tracer.Span> = [];

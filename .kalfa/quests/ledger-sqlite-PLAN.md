@@ -21,21 +21,27 @@ admission, remote ledger, refusal, failure) and the Shared names, `kalfa/GLOSSAR
 
 ```ts
 // The whole idea, a sketch. Calls named here were read in effect 4.1.3 and @types/node 26.6.6; nothing was type-checked.
-import { DatabaseSync } from "node:sqlite"
-import Database from "better-sqlite3"
-import { Effect, Layer } from "effect"
-import { defaults, EntryId, Ledger } from "@kalfa/ledger"
-import * as SqliteLedger from "@kalfa/ledger/sqlite"
+import { DatabaseSync } from "node:sqlite";
+
+import { defaults, EntryId, Ledger } from "@kalfa/ledger";
+import * as SqliteLedger from "@kalfa/ledger/sqlite";
+import Database from "better-sqlite3";
+import { Effect, Layer } from "effect";
 
 // The app owns the database and its file; the ledger only gets the port.
-const app = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync("app.db")), defaults, [Quota])
-const spans = SqliteLedger.layer(SqliteLedger.fromBetterSqlite3(new Database("spans.db")))
+const app = SqliteLedger.layer(SqliteLedger.fromNodeSqlite(new DatabaseSync("app.db")), defaults, [
+  Quota,
+]);
+const spans = SqliteLedger.layer(SqliteLedger.fromBetterSqlite3(new Database("spans.db")));
 
 // Two ledgers in one app: each part is handed its own (decision 0063's separate span log).
 const program = Effect.gen(function* () {
-  const ledger = yield* Ledger
-  return yield* ledger.append("ci/requests", EntryId.make("req-1"), { type: "Requested", body: { commit: "abc" } })
-}).pipe(Effect.provide(app))
+  const ledger = yield* Ledger;
+  return yield* ledger.append("ci/requests", EntryId.make("req-1"), {
+    type: "Requested",
+    body: { commit: "abc" },
+  });
+}).pipe(Effect.provide(app));
 // Placed { revision: 1, position: 1 }, and the row is in app.db, never in spans.db
 ```
 
@@ -189,14 +195,14 @@ is made in the build, inside one `transaction`, not on a first call as today's r
 
 The statements, each a fixed text, so an adapter prepares each once:
 
-| Draft call | Statement |
-| --- | --- |
-| `found(stream, id)` and `get(stream, id)` | `SELECT * FROM ledger_entries WHERE stream = ? AND id = ?` |
-| `head(stream)` | `SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1` |
-| `entries(stream, after)` | `SELECT * FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision` |
-| `last()` | `SELECT position, arrived_at FROM ledger_entries ORDER BY position DESC LIMIT 1` |
-| `keep(row)` | `INSERT INTO ledger_entries (...) VALUES (?, ?, ?, ?, ?, ?, ?, ?)` |
-| `names(prefix)` | `SELECT DISTINCT stream FROM ledger_entries WHERE substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)` |
+| Draft call                                | Statement                                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `found(stream, id)` and `get(stream, id)` | `SELECT * FROM ledger_entries WHERE stream = ? AND id = ?`                                              |
+| `head(stream)`                            | `SELECT revision, position FROM ledger_entries WHERE stream = ? ORDER BY revision DESC LIMIT 1`         |
+| `entries(stream, after)`                  | `SELECT * FROM ledger_entries WHERE stream = ? AND revision > ? ORDER BY revision`                      |
+| `last()`                                  | `SELECT position, arrived_at FROM ledger_entries ORDER BY position DESC LIMIT 1`                        |
+| `keep(row)`                               | `INSERT INTO ledger_entries (...) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`                                      |
+| `names(prefix)`                           | `SELECT DISTINCT stream FROM ledger_entries WHERE substr(CAST(stream AS BLOB), 1, ?) = CAST(? AS BLOB)` |
 
 `names` compares UTF-8 bytes, with the prefix's byte count from `TextEncoder`. For text with no lone surrogate (the
 checks refuse those in names), a byte prefix is a character prefix. `LIKE` and `GLOB` read `%`, `_`, `*` and `?` as
@@ -305,7 +311,7 @@ exactly three members.
 
 Each build holds its own gate, its own grown count and its own statement cache (the adapter's, per database), so two
 layers on two databases share nothing (Q9). Each part of the app is handed its own with `Effect.provide`, as Telemetry
-will hand its span log to its own sink: no second key is needed. Two builds over the *same* database are not supported:
+will hand its span log to its own sink: no second key is needed. Two builds over the _same_ database are not supported:
 each would hear only its own appends in `wait`. That is written in the README and logged under Findings.
 
 ## One value traced: a bot's charged comment, on node:sqlite
@@ -361,21 +367,21 @@ Each id below is reached by at least one law's plant.
 
 ## Laws
 
-| Id | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| Q1 | Every suite in `/test` (`suite`, `transactions`, `spans`, `waits`, `streams`, `stamps`, `admissions`, `admissionSpans`) passes on `SqliteLedger.layer(fromNodeSqlite(new DatabaseSync(":memory:")))`, with `wrap()` around it for `suite`, `transactions` and `spans` as the memory ledger runs them. | test | the suites' own generators | Give an entry's position from its revision (A1); commit the admissions' charges in their own `transaction` before the entry's, so a refusal keeps the charge (the admissions suite's undo law); publish the grown count before `COMMIT` (W laws); list streams with `LIKE ? \|\| '%'` (N1). |
-| Q2 | The same suites pass on `fromBetterSqlite3(new Database(":memory:"))`. | test | the suites' own generators | Call `.all()` on every statement, a write too (every append fails, A1); run `body` directly and not inside `db.transaction(body)` (a thrown step keeps its appends, the T laws' all or nothing). |
-| Q3 | A port whose `run` answers a Promise, or whose `transaction` does, is no `Database` and does not compile; `DatabaseSync` fits `NodeSqlite`, and `better-sqlite3`'s `Database` fits `BetterSqlite3`. | type | none: a type is one value | Type `run` as answering `unknown`; widen `transaction` to `<A>(body: () => A) => A \| Promise<A>`; drop `isTransaction` from `NodeSqlite` while the adapter reads it (that one fails `tsc`). |
-| Q4 | (d) Building on a port past the types dies with a defect that says the port is synchronous, and no ledger is given. | test | (d) | No check of what `run` and `transaction` answer, so the build "succeeds" and the first append fails `StorageFailed` or hangs on a Promise. |
-| Q5 | (a) A fault answers `StorageFailed` with the thrown error as its hidden cause, never a defect and never `BadRow`; it keeps nothing (the log read after through a healthy port is the log before, charges included); the grown count does not move; and the next append takes the next place. A step that catches the fault still fails the transaction, and its answer is dropped. | test | (a), 100 runs | Let a step's catch swallow the fault (no record in the handle), so the transaction answers the step's value and keeps its earlier appends; map every throw to `BadRow`; read `last()` outside the transaction. |
-| Q6 | (b) A bad row fails the call that decodes it with `BadRow`, never a defect: a read of its stream fails inside the `Stream`, a step that reads it fails its transaction even when it catches, and a resend of its id fails the append. A read of the healthy stream still answers, and `wait` and `streams` (which decode no body) still answer. | test | (b), 100 runs | Parse a body with `JSON.parse` and no schema, so `[1]` metadata reaches the caller; map a `SchemaError` to `StorageFailed`; decode every row of the table on a read, so the healthy stream fails too. |
-| Q7 | A failed call's span sets `error.type` to `StorageFailed` or `BadRow` and ends failed. No span attribute, span event or log line, and no rendering of the failure (`String`, `JSON.stringify`, `Inspectable`), holds the drawn secret from the port's error. | test | (a) and (b), with the (y) secrets | Put `String(cause)` in an attribute; keep the cause as the raw error and not `Redacted.make`; let the `Effect.fn` span record the failure's cause as its exception event. |
-| Q8 | (e) After the file is closed and opened again, every read gives what it gave before the close, a resend gets its first answer, the next append takes the revision after its stream's head and the position after the log's, and `arrivedAt` is never lower than the last one kept, the clock set back included. | test | (e), real files, 50 runs | `CREATE TABLE` without `IF NOT EXISTS` (the reopen fails); keep the log's last position and arrival in the layer, starting at 0 at each build (a position is reused, `StorageFailed` on the primary key, or `arrivedAt` falls). |
-| Q9 | (f) Two layers on two databases in one app keep apart: each database holds only its own ledger's entries (read through its own raw handle), each counts its streams and log from 1, a wait on one never answers for an append to the other, and a step of the first may append to the second. | test | (f), 100 runs | Keep the gate, the grown count or the statement cache in the module and not in the build (the step's call to the second dies, a wait answers across, or one database's statement runs on the other). |
-| Q10 | (c) Odd text round trips and lists: each name and type reads back exactly as sent, `streams(prefix)` gives exactly the names that start with the prefix, compared as text, and a read by types keeps exactly the entries of those types. Run on the memory ledger and both drivers. | test | (c), 200 runs | List with `substr(stream, 1, length(?)) = ?` (a NUL cuts `length`); list with `LIKE`; compare a prefix with `instr`. |
-| Q11 | (g) Each call that writes makes exactly one port `transaction`, and every `run` it makes is inside it: a plain append, its admissions and their charges, and a whole transaction with every append and admission of its step. A refusal of steps 1 to 8 makes no `transaction` at all, and a read, a wait and a list make none. | test | (g), 100 runs | Run the admissions in a second `transaction`; read `found` and `head` before `BEGIN`; open a `transaction` for a read. |
-| P1 | (amended) The manifest: the dependencies as now; the peers `effect` (required), `@effect/vitest`, `vitest` and `better-sqlite3` (each optional); `better-sqlite3` and `@types/better-sqlite3` as dev dependencies at exact versions; no optional dependency; and the exports `.`, `./memory`, `./sqlite`, `./test` and `./package.json`, each to a file that exists. | test (the existing P1) | none: the manifest is one file | Make `better-sqlite3` a required peer; put it in `dependencies`; drop `./sqlite`; point it at a missing file; plus every plant P1 lists today. |
-| L1 | `/sqlite` adds no kalfa package: `SqliteLedger.ts` imports `effect` and the Ledger's own files. | lint (`pnpm lint:layers`, the existing `kalfa-ledger` row, unchanged) | none | Import `@kalfa/config` in `SqliteLedger.ts`: the layer check refuses an import its row does not list. |
+| Id  | Law                                                                                                                                                                                                                                                                                                                                                                                | Kind                                                                  | Inputs                            | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q1  | Every suite in `/test` (`suite`, `transactions`, `spans`, `waits`, `streams`, `stamps`, `admissions`, `admissionSpans`) passes on `SqliteLedger.layer(fromNodeSqlite(new DatabaseSync(":memory:")))`, with `wrap()` around it for `suite`, `transactions` and `spans` as the memory ledger runs them.                                                                              | test                                                                  | the suites' own generators        | Give an entry's position from its revision (A1); commit the admissions' charges in their own `transaction` before the entry's, so a refusal keeps the charge (the admissions suite's undo law); publish the grown count before `COMMIT` (W laws); list streams with `LIKE ? \|\| '%'` (N1). |
+| Q2  | The same suites pass on `fromBetterSqlite3(new Database(":memory:"))`.                                                                                                                                                                                                                                                                                                             | test                                                                  | the suites' own generators        | Call `.all()` on every statement, a write too (every append fails, A1); run `body` directly and not inside `db.transaction(body)` (a thrown step keeps its appends, the T laws' all or nothing).                                                                                            |
+| Q3  | A port whose `run` answers a Promise, or whose `transaction` does, is no `Database` and does not compile; `DatabaseSync` fits `NodeSqlite`, and `better-sqlite3`'s `Database` fits `BetterSqlite3`.                                                                                                                                                                                | type                                                                  | none: a type is one value         | Type `run` as answering `unknown`; widen `transaction` to `<A>(body: () => A) => A \| Promise<A>`; drop `isTransaction` from `NodeSqlite` while the adapter reads it (that one fails `tsc`).                                                                                                |
+| Q4  | (d) Building on a port past the types dies with a defect that says the port is synchronous, and no ledger is given.                                                                                                                                                                                                                                                                | test                                                                  | (d)                               | No check of what `run` and `transaction` answer, so the build "succeeds" and the first append fails `StorageFailed` or hangs on a Promise.                                                                                                                                                  |
+| Q5  | (a) A fault answers `StorageFailed` with the thrown error as its hidden cause, never a defect and never `BadRow`; it keeps nothing (the log read after through a healthy port is the log before, charges included); the grown count does not move; and the next append takes the next place. A step that catches the fault still fails the transaction, and its answer is dropped. | test                                                                  | (a), 100 runs                     | Let a step's catch swallow the fault (no record in the handle), so the transaction answers the step's value and keeps its earlier appends; map every throw to `BadRow`; read `last()` outside the transaction.                                                                              |
+| Q6  | (b) A bad row fails the call that decodes it with `BadRow`, never a defect: a read of its stream fails inside the `Stream`, a step that reads it fails its transaction even when it catches, and a resend of its id fails the append. A read of the healthy stream still answers, and `wait` and `streams` (which decode no body) still answer.                                    | test                                                                  | (b), 100 runs                     | Parse a body with `JSON.parse` and no schema, so `[1]` metadata reaches the caller; map a `SchemaError` to `StorageFailed`; decode every row of the table on a read, so the healthy stream fails too.                                                                                       |
+| Q7  | A failed call's span sets `error.type` to `StorageFailed` or `BadRow` and ends failed. No span attribute, span event or log line, and no rendering of the failure (`String`, `JSON.stringify`, `Inspectable`), holds the drawn secret from the port's error.                                                                                                                       | test                                                                  | (a) and (b), with the (y) secrets | Put `String(cause)` in an attribute; keep the cause as the raw error and not `Redacted.make`; let the `Effect.fn` span record the failure's cause as its exception event.                                                                                                                   |
+| Q8  | (e) After the file is closed and opened again, every read gives what it gave before the close, a resend gets its first answer, the next append takes the revision after its stream's head and the position after the log's, and `arrivedAt` is never lower than the last one kept, the clock set back included.                                                                    | test                                                                  | (e), real files, 50 runs          | `CREATE TABLE` without `IF NOT EXISTS` (the reopen fails); keep the log's last position and arrival in the layer, starting at 0 at each build (a position is reused, `StorageFailed` on the primary key, or `arrivedAt` falls).                                                             |
+| Q9  | (f) Two layers on two databases in one app keep apart: each database holds only its own ledger's entries (read through its own raw handle), each counts its streams and log from 1, a wait on one never answers for an append to the other, and a step of the first may append to the second.                                                                                      | test                                                                  | (f), 100 runs                     | Keep the gate, the grown count or the statement cache in the module and not in the build (the step's call to the second dies, a wait answers across, or one database's statement runs on the other).                                                                                        |
+| Q10 | (c) Odd text round trips and lists: each name and type reads back exactly as sent, `streams(prefix)` gives exactly the names that start with the prefix, compared as text, and a read by types keeps exactly the entries of those types. Run on the memory ledger and both drivers.                                                                                                | test                                                                  | (c), 200 runs                     | List with `substr(stream, 1, length(?)) = ?` (a NUL cuts `length`); list with `LIKE`; compare a prefix with `instr`.                                                                                                                                                                        |
+| Q11 | (g) Each call that writes makes exactly one port `transaction`, and every `run` it makes is inside it: a plain append, its admissions and their charges, and a whole transaction with every append and admission of its step. A refusal of steps 1 to 8 makes no `transaction` at all, and a read, a wait and a list make none.                                                    | test                                                                  | (g), 100 runs                     | Run the admissions in a second `transaction`; read `found` and `head` before `BEGIN`; open a `transaction` for a read.                                                                                                                                                                      |
+| P1  | (amended) The manifest: the dependencies as now; the peers `effect` (required), `@effect/vitest`, `vitest` and `better-sqlite3` (each optional); `better-sqlite3` and `@types/better-sqlite3` as dev dependencies at exact versions; no optional dependency; and the exports `.`, `./memory`, `./sqlite`, `./test` and `./package.json`, each to a file that exists.               | test (the existing P1)                                                | none: the manifest is one file    | Make `better-sqlite3` a required peer; put it in `dependencies`; drop `./sqlite`; point it at a missing file; plus every plant P1 lists today.                                                                                                                                              |
+| L1  | `/sqlite` adds no kalfa package: `SqliteLedger.ts` imports `effect` and the Ledger's own files.                                                                                                                                                                                                                                                                                    | lint (`pnpm lint:layers`, the existing `kalfa-ledger` row, unchanged) | none                              | Import `@kalfa/config` in `SqliteLedger.ts`: the layer check refuses an import its row does not list.                                                                                                                                                                                       |
 
 B4 is not edited. It runs inside `suite` on both drivers as written. If B4 is slow on SQLite under turbo, the SQLite
 call's own `runs` is set lower than the memory ledger's (a new call picks its own numbers; issue 2708's "do not cut
@@ -383,18 +389,18 @@ runs" is about the existing calls) and the times go in the pull request. The fir
 
 ### Each acceptance criterion and its law
 
-| Criterion | Laws |
-| --- | --- |
-| Every law in `/test` passes on node:sqlite and better-sqlite3 | Q1, Q2 |
-| A small synchronous port; D1 does not fit | Q3, Q4 |
-| A vendor's library is an optional peer, needed only where used | P1; the adapters import nothing (Q3's structural types) |
-| An append, its admissions and a transaction each one SQLite transaction | Q11, Q5 |
-| Entries survive close and reopen, on real files | Q8 |
-| Two ledgers on two databases, each provided only to its own users | Q9 |
-| Reply-link, trace-id, read-ahead checks and `crypto` gone | A1, the stamp laws and E1 on both drivers (Q1, Q2) |
-| `StorageFailed` for a throwing database, `BadRow` for a bad row | Q5, Q6, Q7 |
-| Spans: same names and attributes as the memory ledger | Q1, Q2 (`spans`, `admissionSpans`), Q7 |
-| It imports no kalfa package | L1, P1 |
+| Criterion                                                               | Laws                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------- |
+| Every law in `/test` passes on node:sqlite and better-sqlite3           | Q1, Q2                                                  |
+| A small synchronous port; D1 does not fit                               | Q3, Q4                                                  |
+| A vendor's library is an optional peer, needed only where used          | P1; the adapters import nothing (Q3's structural types) |
+| An append, its admissions and a transaction each one SQLite transaction | Q11, Q5                                                 |
+| Entries survive close and reopen, on real files                         | Q8                                                      |
+| Two ledgers on two databases, each provided only to its own users       | Q9                                                      |
+| Reply-link, trace-id, read-ahead checks and `crypto` gone               | A1, the stamp laws and E1 on both drivers (Q1, Q2)      |
+| `StorageFailed` for a throwing database, `BadRow` for a bad row         | Q5, Q6, Q7                                              |
+| Spans: same names and attributes as the memory ledger                   | Q1, Q2 (`spans`, `admissionSpans`), Q7                  |
+| It imports no kalfa package                                             | L1, P1                                                  |
 
 No law here is host-only. `node:sqlite` and `better-sqlite3` run in the test process, and Q8's files live in a temporary
 folder acquired in the test's scope (`Effect.acquireRelease` over `mkdtemp` and `rm`): no signal, no `launchctl`, no
@@ -416,20 +422,20 @@ stamp slots in `metadata`, which is kept whole.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/internal/provider.ts` | new: `Kept`, `Draft`, `Fault`, `Book`, `make` (moved: the five calls' spans, `Gate`, `isPlainAnswer`, `Refused`, `Died`, the handle, `enter`, the step runner, `slice`; new: the fault record) | 520 (about 450 moved) |
-| `kalfa/ledger/src/MemoryLedger.ts` | its Draft and Book over `State`, and `layer` | -560, leaves about 180 |
-| `kalfa/ledger/src/internal/checks.ts` | `Found.body` is parsed JSON | 5 |
-| `kalfa/ledger/src/SqliteLedger.ts` | new: `Value`, `Database`, `NodeSqlite`, `BetterSqlite3`, the two adapters, the table, the `Row` schema, its Draft and Book, `layer` | 300 |
-| `kalfa/ledger/package.json` | `./sqlite` export; `better-sqlite3` optional peer; dev dependencies `better-sqlite3` 13.2.0 and `@types/better-sqlite3` (exact) | 8 |
-| `kalfa/ledger/src/SqliteLedger.test.ts` | new: Q1, Q2, Q4 to Q11 | tests only |
-| `kalfa/ledger/src/Sqlite.test-support.ts` | new: the subjects for both drivers, the fault, record and bad-row wrappers, generators (a) to (g) | tests only |
-| `kalfa/ledger/src/SqliteLedger.types.test.ts` | new: Q3 | tests only |
-| `kalfa/ledger/src/Package.test.ts` | P1 amended | tests only |
-| `kalfa/ledger/README.md` | the SQLite ledger section; "For a provider" now names `internal/provider.ts`; the package line gains the optional driver peer | prose |
-| `kalfa/ledger/GLOSSARY.md` | **Database** | prose |
-| `pnpm-lock.yaml` | the two new dev dependencies | generated |
+| File                                          | Change                                                                                                                                                                                         | Product lines expected |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ledger/src/internal/provider.ts`       | new: `Kept`, `Draft`, `Fault`, `Book`, `make` (moved: the five calls' spans, `Gate`, `isPlainAnswer`, `Refused`, `Died`, the handle, `enter`, the step runner, `slice`; new: the fault record) | 520 (about 450 moved)  |
+| `kalfa/ledger/src/MemoryLedger.ts`            | its Draft and Book over `State`, and `layer`                                                                                                                                                   | -560, leaves about 180 |
+| `kalfa/ledger/src/internal/checks.ts`         | `Found.body` is parsed JSON                                                                                                                                                                    | 5                      |
+| `kalfa/ledger/src/SqliteLedger.ts`            | new: `Value`, `Database`, `NodeSqlite`, `BetterSqlite3`, the two adapters, the table, the `Row` schema, its Draft and Book, `layer`                                                            | 300                    |
+| `kalfa/ledger/package.json`                   | `./sqlite` export; `better-sqlite3` optional peer; dev dependencies `better-sqlite3` 13.2.0 and `@types/better-sqlite3` (exact)                                                                | 8                      |
+| `kalfa/ledger/src/SqliteLedger.test.ts`       | new: Q1, Q2, Q4 to Q11                                                                                                                                                                         | tests only             |
+| `kalfa/ledger/src/Sqlite.test-support.ts`     | new: the subjects for both drivers, the fault, record and bad-row wrappers, generators (a) to (g)                                                                                              | tests only             |
+| `kalfa/ledger/src/SqliteLedger.types.test.ts` | new: Q3                                                                                                                                                                                        | tests only             |
+| `kalfa/ledger/src/Package.test.ts`            | P1 amended                                                                                                                                                                                     | tests only             |
+| `kalfa/ledger/README.md`                      | the SQLite ledger section; "For a provider" now names `internal/provider.ts`; the package line gains the optional driver peer                                                                  | prose                  |
+| `kalfa/ledger/GLOSSARY.md`                    | **Database**                                                                                                                                                                                   | prose                  |
+| `pnpm-lock.yaml`                              | the two new dev dependencies                                                                                                                                                                   | generated              |
 
 `LedgerTest.ts` and the other `*.test-support.ts` files do not change, so this pull request does not meet issue 2708's
 lane there. `layer-rules.json` and `boundary-rules.json` do not change.

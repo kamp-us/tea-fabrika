@@ -1,4 +1,12 @@
-import { apply, type Book, type CriteriaMsg, type Current, currentOf, EMPTY, withRound } from "../criteria/book.ts";
+import {
+  apply,
+  type Book,
+  type CriteriaMsg,
+  type Current,
+  currentOf,
+  EMPTY,
+  withRound,
+} from "../criteria/book.ts";
 import {
   type AskId,
   askId,
@@ -98,7 +106,10 @@ const startAt = (open: number): Stall => ({ last: open, lowest: open, stalls: 0,
  * second stall in a row, or the third round in a row with no new lowest, so
  * the owner is asked, and both counts start over from this round.
  */
-export function stallStep(stall: Stall | null, open: number): { readonly stall: Stall | null; readonly ask: boolean } {
+export function stallStep(
+  stall: Stall | null,
+  open: number,
+): { readonly stall: Stall | null; readonly ask: boolean } {
   if (open === 0) {
     return { stall: null, ask: false };
   }
@@ -193,7 +204,8 @@ const buildKey = (plan: PlanId, task: TaskId, build: number) => `${plan}/${task}
 export const planAskId = (plan: PlanId, version: number): AskId => askId(`plan:${plan}@${version}`);
 
 /** The ask a stuck task, or the whole plan's list, raises the `time`-th time it is stuck. */
-export const stuckId = (plan: PlanId, task: Owner, time: number): AskId => askId(`stuck:${plan}/${task}/${time}`);
+export const stuckId = (plan: PlanId, task: Owner, time: number): AskId =>
+  askId(`stuck:${plan}/${task}/${time}`);
 
 /** The ask to rule on `ticket`. */
 export const rulingId = (ticket: TicketId): AskId => askId(`ruling:${ticket}`);
@@ -203,7 +215,8 @@ export const checkId = (plan: PlanId, task: TaskId, build: number, by: string): 
   askId(`check:${buildKey(plan, task, build)}:${by}`);
 
 /** The plan a task works from: the version last approved, else the newest. */
-const working = (track: PlanTrack): Plan | null => track.approved?.data ?? track.versions.at(-1)?.data ?? null;
+const working = (track: PlanTrack): Plan | null =>
+  track.approved?.data ?? track.versions.at(-1)?.data ?? null;
 
 const said = (when: string, result: string) => `When ${when.trim()}, ${result.trim()}`;
 
@@ -222,16 +235,22 @@ export const criteriaOf = (state: Folded, plan: PlanId, task: TaskId): readonly 
 };
 
 /** A plan's criteria book: every criterion under its id, its wordings and verdicts. `null`: no such plan. Pure. */
-export const bookOf = (state: Folded, plan: PlanId): Book | null => state.plans.get(plan)?.book ?? null;
+export const bookOf = (state: Folded, plan: PlanId): Book | null =>
+  state.plans.get(plan)?.book ?? null;
 
 /** The tickets folded into a plan that no version of it was planned with yet, in order. Pure. */
 export const foldsOf = (state: Folded, plan: PlanId): readonly TicketId[] => {
   const track = state.plans.get(plan);
-  return track === undefined ? [] : track.folds.filter((t) => !track.versions.some((v) => v.tickets.includes(t)));
+  return track === undefined
+    ? []
+    : track.folds.filter((t) => !track.versions.some((v) => v.tickets.includes(t)));
 };
 
 /** A plan's newest version, under its number. `null`: no such plan. Pure. */
-export const latestOf = (state: Folded, plan: PlanId): { readonly version: number; readonly data: Plan } | null =>
+export const latestOf = (
+  state: Folded,
+  plan: PlanId,
+): { readonly version: number; readonly data: Plan } | null =>
   state.plans.get(plan)?.versions.at(-1) ?? null;
 
 /** The plan whose tickets name `ticket`. `null`: none. Pure. */
@@ -368,7 +387,11 @@ export function foldLedger(entries: readonly Entry[]): Folded {
       case "reviewed": {
         const track = plans.get(fact.plan);
 
-        if (track === undefined || track.closed !== null || (fact.task !== PLAN && track.removed.has(fact.task))) {
+        if (
+          track === undefined ||
+          track.closed !== null ||
+          (fact.task !== PLAN && track.removed.has(fact.task))
+        ) {
           return;
         }
 
@@ -383,7 +406,11 @@ export function foldLedger(entries: readonly Entry[]): Folded {
         task.open.push(fact.open);
         // Rounds while the owner has not answered are kept, and not counted for anything.
         const waiting = [...asks.values()].some(
-          (a) => a.for === "stuck" && a.plan === fact.plan && a.task === fact.task && !answered.has(a.id),
+          (a) =>
+            a.for === "stuck" &&
+            a.plan === fact.plan &&
+            a.task === fact.task &&
+            !answered.has(a.id),
         );
 
         if (waiting) {
@@ -402,7 +429,8 @@ export function foldLedger(entries: readonly Entry[]): Folded {
             title:
               fact.task === PLAN
                 ? (working(track)?.summary ?? "the whole plan")
-                : (working(track)?.tasks.find((t) => t.id === fact.task)?.title ?? `task ${fact.task}`),
+                : (working(track)?.tasks.find((t) => t.id === fact.task)?.title ??
+                  `task ${fact.task}`),
             criteria: listCriteria(track, fact.task).map(({ id, version, text }) => ({
               id,
               version,
@@ -459,7 +487,9 @@ export function foldLedger(entries: readonly Entry[]): Folded {
         });
         return;
       case "built": {
-        const build = [...builds.values()].filter((b) => b.plan === fact.plan && b.task === fact.task).length + 1;
+        const build =
+          [...builds.values()].filter((b) => b.plan === fact.plan && b.task === fact.task).length +
+          1;
         builds.set(buildKey(fact.plan, fact.task, build), {
           plan: fact.plan,
           task: fact.task,
@@ -605,7 +635,12 @@ export function foldLedger(entries: readonly Entry[]): Folded {
 export const openAsks = (state: Folded): readonly Ask[] =>
   [...state.asks.values()]
     .filter((ask) => !state.answered.has(ask.id) && !state.superseded.has(ask.id))
-    .filter((ask) => ask.for !== "stuck" || ask.task === PLAN || !state.plans.get(ask.plan)?.removed.has(ask.task))
+    .filter(
+      (ask) =>
+        ask.for !== "stuck" ||
+        ask.task === PLAN ||
+        !state.plans.get(ask.plan)?.removed.has(ask.task),
+    )
     .sort((a, b) => a.at - b.at);
 
 /** Why the core does not take `answer`, or `null`: it does. Pure. */
@@ -686,7 +721,9 @@ export function nextOf(ask: Ask, answer: AnswerBody): Next | null {
 
       return null;
     case "ruling":
-      return answer.kind === "rule" ? { do: "ruled", record: answer.rule === "lasting", plan: answer.build } : null;
+      return answer.kind === "rule"
+        ? { do: "ruled", record: answer.rule === "lasting", plan: answer.build }
+        : null;
     case "check":
       if (answer.kind === "yes") {
         return { do: "ship", task: ask.task, build: ask.build };

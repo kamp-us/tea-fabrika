@@ -2,12 +2,40 @@
 // grants; M2 runs the four suites of `/test` on it; M6 holds that a forged key reaches no control. They run in memory on every pull request.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Context, DateTime, Duration, Effect, HashMap, Layer, Option, Redacted, Result, Schema } from "effect";
+import {
+  Context,
+  DateTime,
+  Duration,
+  Effect,
+  HashMap,
+  Layer,
+  Option,
+  Redacted,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
-import { askOf, granted, grantScene, grantSettings, grantWorld, opened } from "./AccessGrant.test-support.ts";
+
+import {
+  askOf,
+  granted,
+  grantScene,
+  grantSettings,
+  grantWorld,
+  opened,
+} from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
-import { byId, failureWord, listing, plain, scene, SEED, withMost, worldFrom } from "./CodeHost.test-support.ts";
+import {
+  byId,
+  failureWord,
+  listing,
+  plain,
+  scene,
+  SEED,
+  withMost,
+  worldFrom,
+} from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import * as CodeHostTest from "./CodeHostTest.test-support.ts";
 import {
@@ -71,17 +99,25 @@ it.effect.prop(
       const twice = MemoryHost.add(host, first);
       const unheld = MemoryHost.change(host, extra);
 
-      expect(Result.isFailure(twice) ? twice.failure.reason : undefined, "add of a held id: held").toBe("held");
-      expect(Result.isFailure(unheld) ? unheld.failure.reason : undefined, "change of an id not held: not held").toBe(
-        "not held",
+      expect(
+        Result.isFailure(twice) ? twice.failure.reason : undefined,
+        "add of a held id: held",
+      ).toBe("held");
+      expect(
+        Result.isFailure(unheld) ? unheld.failure.reason : undefined,
+        "change of an id not held: not held",
+      ).toBe("not held");
+      expect(shownBy(host), "and the host is what it was").toEqual(
+        world.held.toSorted(byId).map(plain),
       );
-      expect(shownBy(host), "and the host is what it was").toEqual(world.held.toSorted(byId).map(plain));
       expect(rest.length, "the world holds more than one").toBeGreaterThan(0);
 
       const added = MemoryHost.add(host, extra);
 
       expect(Result.isSuccess(added), "add of an id not held is a host").toBe(true);
-      expect(shownBy(host), "adding to a value leaves the value as it was").toEqual(shownBy(holding(world.held)));
+      expect(shownBy(host), "adding to a value leaves the value as it was").toEqual(
+        shownBy(holding(world.held)),
+      );
 
       // The failing reads are a value too: a step on it makes another and leaves the first as it was.
       const refused = MemoryHost.fail(host, "changeRequest", new HostRefused({ reason: "denied" }));
@@ -91,7 +127,10 @@ it.effect.prop(
         [...refused.failing].map(([name]) => name),
         "and the value after has one",
       ).toEqual(["changeRequest"]);
-      expect([...MemoryHost.answer(refused, "changeRequest").failing], "answer takes it off").toEqual([]);
+      expect(
+        [...MemoryHost.answer(refused, "changeRequest").failing],
+        "answer takes it off",
+      ).toEqual([]);
       expect(
         [...refused.failing].map(([name]) => name),
         "and leaves the value it was given",
@@ -103,13 +142,18 @@ it.effect.prop(
 
         yield* MemoryHost.update((each) => MemoryHost.add(each, extra));
 
-        const failed = yield* Effect.result(MemoryHost.update((each) => MemoryHost.add(each, first)));
+        const failed = yield* Effect.result(
+          MemoryHost.update((each) => MemoryHost.add(each, first)),
+        );
         const after = yield* MemoryHost.get;
 
         return { before, shown, failed, after, afterShown: shownBy(after) };
       }).pipe(Effect.provide(MemoryHost.layer(holding(world.held), world.settings)));
 
-      expect(shownBy(seen.before), "a host value read before an update is unchanged after it").toEqual(seen.shown);
+      expect(
+        shownBy(seen.before),
+        "a host value read before an update is unchanged after it",
+      ).toEqual(seen.shown);
       expect(seen.afterShown.length, "the update added one").toBe(seen.shown.length + 1);
       expect(
         Result.isFailure(seen.failed) ? seen.failed.failure._tag : undefined,
@@ -125,7 +169,8 @@ CodeHostTest.suite(
   "memory",
   {
     host: (held, settings) => MemoryHost.layer(holding(held), settings),
-    change: (changeRequest) => MemoryHost.update((host) => MemoryHost.change(host, changeRequest)).pipe(Effect.orDie),
+    change: (changeRequest) =>
+      MemoryHost.update((host) => MemoryHost.change(host, changeRequest)).pipe(Effect.orDie),
     fail: (name, error) =>
       MemoryHost.update((host) =>
         Result.succeed(
@@ -148,12 +193,14 @@ const seeded = (seed: Seed): MemoryHost.Host =>
     );
 
     return branches.reduce(
-      (each, [branch, at]) => Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
+      (each, [branch, at]) =>
+        Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
       held,
     );
   }, MemoryHost.empty);
 
-const store = (host: MemoryHost.Host, repository: RepositoryPath) => HashMap.get(host.repositories, repository);
+const store = (host: MemoryHost.Host, repository: RepositoryPath) =>
+  HashMap.get(host.repositories, repository);
 
 /** What a host holds of commits, as plain data: each repository's commit ids and branches, the troubles, and how many it made. */
 const shownCommits = (host: MemoryHost.Host) => ({
@@ -163,7 +210,9 @@ const shownCommits = (host: MemoryHost.Host) => ({
       commits: [...HashMap.toEntries(each.commits)]
         .map(([id, commit]) => `${id} ${commit.parents.join(",")} ${commit.files.size}`)
         .toSorted(),
-      branches: [...HashMap.toEntries(each.branches)].map(([branch, at]) => `${branch} ${at}`).toSorted(),
+      branches: [...HashMap.toEntries(each.branches)]
+        .map(([branch, at]) => `${branch} ${at}`)
+        .toSorted(),
     }))
     .toSorted((a, b) => (a.repository < b.repository ? -1 : 1)),
   troubles: [...host.troubles].map(([name, trouble]) => `${name} ${trouble._tag}`),
@@ -206,9 +255,10 @@ it.effect.prop(
       expect(next.made, "and has made one").toBe(host.made + 1);
 
       const other = Result.isSuccess(made) ? MemoryHost.commit(next, world.asks.newFresh) : made;
-      expect(Result.isSuccess(other) ? [...seededIds, id] : [], "the next new id is new too").not.toContain(
-        Result.isSuccess(other) ? other.success[1] : id,
-      );
+      expect(
+        Result.isSuccess(other) ? [...seededIds, id] : [],
+        "the next new id is new too",
+      ).not.toContain(Result.isSuccess(other) ? other.success[1] : id);
 
       const steps: ReadonlyArray<readonly [string, () => unknown]> = [
         [
@@ -223,12 +273,20 @@ it.effect.prop(
         ["point", () => MemoryHost.point(host, world.repository, world.branches.x, Option.none())],
         [
           "point to a new branch",
-          () => MemoryHost.point(host, world.repository, world.branches.fresh, Option.some(world.c0)),
+          () =>
+            MemoryHost.point(host, world.repository, world.branches.fresh, Option.some(world.c0)),
         ],
-        ["trouble", () => MemoryHost.trouble(host, "commit", new HostRefused({ reason: "denied" }))],
+        [
+          "trouble",
+          () => MemoryHost.trouble(host, "commit", new HostRefused({ reason: "denied" })),
+        ],
         [
           "clear",
-          () => MemoryHost.clear(MemoryHost.trouble(host, "commit", new HostRefused({ reason: "denied" })), "commit"),
+          () =>
+            MemoryHost.clear(
+              MemoryHost.trouble(host, "commit", new HostRefused({ reason: "denied" })),
+              "commit",
+            ),
         ],
       ];
 
@@ -237,21 +295,40 @@ it.effect.prop(
         expect(shownCommits(host), `${label} leaves the host it was given as it was`).toEqual(view);
       }
 
-      const troubled = MemoryHost.trouble(host, "commit", new MemoryHost.Unclear({ applies: true }));
+      const troubled = MemoryHost.trouble(
+        host,
+        "commit",
+        new MemoryHost.Unclear({ applies: true }),
+      );
       expect(shownCommits(troubled).troubles, "trouble sets one").toEqual(["commit Unclear"]);
-      expect(shownCommits(MemoryHost.clear(troubled, "commit")).troubles, "clear takes it off").toEqual([]);
-      expect(shownCommits(troubled).troubles, "and leaves the value it was given").toEqual(["commit Unclear"]);
+      expect(
+        shownCommits(MemoryHost.clear(troubled, "commit")).troubles,
+        "clear takes it off",
+      ).toEqual([]);
+      expect(shownCommits(troubled).troubles, "and leaves the value it was given").toEqual([
+        "commit Unclear",
+      ]);
 
       const reason = (result: Result.Result<MemoryHost.Host, MemoryHost.BadHost>) =>
         Result.isFailure(result) ? result.failure.reason : "a host";
 
       expect(
-        reason(MemoryHost.hold(host, world.repository, world.c0, { parents: [], message: "x", files: new Map() })),
+        reason(
+          MemoryHost.hold(host, world.repository, world.c0, {
+            parents: [],
+            message: "x",
+            files: new Map(),
+          }),
+        ),
         "hold of an id held in that repository: held",
       ).toBe("held");
       expect(
         reason(
-          MemoryHost.hold(host, world.repository, world.cf, { parents: [world.cf], message: "x", files: new Map() }),
+          MemoryHost.hold(host, world.repository, world.cf, {
+            parents: [world.cf],
+            message: "x",
+            files: new Map(),
+          }),
         ),
         "hold of a commit whose parent is not held there: not held",
       ).toBe("not held");
@@ -261,7 +338,11 @@ it.effect.prop(
       ).toBe("not held");
       expect(
         reason(
-          MemoryHost.hold(host, world.repository, world.cf, { parents: [world.c1], message: "x", files: new Map() }),
+          MemoryHost.hold(host, world.repository, world.cf, {
+            parents: [world.c1],
+            message: "x",
+            files: new Map(),
+          }),
         ),
         "the fork's id is free in this repository",
       ).toBe("a host");
@@ -294,7 +375,9 @@ it.effect.prop(
       const heldBytes = (next: Result.Result<MemoryHost.Host, unknown>, id: CommitId) =>
         Result.isSuccess(next)
           ? Option.getOrUndefined(
-              Option.flatMap(store(next.success, world.repository), (each) => HashMap.get(each.commits, id)),
+              Option.flatMap(store(next.success, world.repository), (each) =>
+                HashMap.get(each.commits, id),
+              ),
             )?.files.get(world.paths.doc)?.bytes
           : undefined;
 
@@ -329,10 +412,14 @@ it.effect.prop(
       }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
 
       expect(Result.isFailure(seen.failed), "a stale write fails").toBe(true);
-      expect(heldCount(seen.afterFailed), "and leaves the held commits as they were").toBe(seen.before);
+      expect(heldCount(seen.afterFailed), "and leaves the held commits as they were").toBe(
+        seen.before,
+      );
       expect(shownCommits(seen.afterFailed), "and the whole host").toEqual(view);
       expect(Result.isFailure(seen.refused), "a refused write fails").toBe(true);
-      expect(heldCount(seen.afterRefused), "and leaves the held commits as they were").toBe(seen.before);
+      expect(heldCount(seen.afterRefused), "and leaves the held commits as they were").toBe(
+        seen.before,
+      );
     }),
   RUNS,
 );
@@ -340,7 +427,10 @@ it.effect.prop(
 /** A host made from a grant seed, built through `install` and `grantAs`. */
 const granting = (seed: CodeHostTest.GrantSeed): MemoryHost.Host =>
   MemoryHost.grantAs(
-    seed.installed.reduce((host, repository) => MemoryHost.install(host, repository), MemoryHost.empty),
+    seed.installed.reduce(
+      (host, repository) => MemoryHost.install(host, repository),
+      MemoryHost.empty,
+    ),
     {
       account: new HostAccount.HostAccount({
         id: HostAccount.AccountId.make(seed.account.id),
@@ -381,7 +471,10 @@ it.effect.prop(
       const host = MemoryHost.install(MemoryHost.empty, world.repository);
       const before = shownAccess(host);
       const asked = (repository: RepositoryPath) =>
-        new AccessGrant.Asked({ repository, actions: Schema.decodeSync(AccessGrant.Actions)(each.actions) });
+        new AccessGrant.Asked({
+          repository,
+          actions: Schema.decodeSync(AccessGrant.Actions)(each.actions),
+        });
 
       const installed = MemoryHost.install(host, world.sibling);
       const wider = MemoryHost.grantAs(host, {
@@ -392,26 +485,65 @@ it.effect.prop(
       const failing = MemoryHost.failGrants(host, new HostRefused({ reason: "denied" }));
       const answering = MemoryHost.answerGrants(failing);
       const ending = Effect.void.pipe(Effect.withSpan("a stand-in revoke"));
-      const answered = MemoryHost.give(host, asked(world.repository), world.start, Redacted.make("s1"), ending);
-      const widened = MemoryHost.give(wider, asked(world.repository), world.start, Redacted.make("s2"), Effect.void);
-      const other = MemoryHost.give(host, asked(world.sibling), world.start, Redacted.make("s3"), Effect.void);
-      const folded = MemoryHost.give(host, asked(world.folded), world.start, Redacted.make("s4"), Effect.void);
-      const failed = MemoryHost.give(failing, asked(world.repository), world.start, Redacted.make("s5"), Effect.void);
+      const answered = MemoryHost.give(
+        host,
+        asked(world.repository),
+        world.start,
+        Redacted.make("s1"),
+        ending,
+      );
+      const widened = MemoryHost.give(
+        wider,
+        asked(world.repository),
+        world.start,
+        Redacted.make("s2"),
+        Effect.void,
+      );
+      const other = MemoryHost.give(
+        host,
+        asked(world.sibling),
+        world.start,
+        Redacted.make("s3"),
+        Effect.void,
+      );
+      const folded = MemoryHost.give(
+        host,
+        asked(world.folded),
+        world.start,
+        Redacted.make("s4"),
+        Effect.void,
+      );
+      const failed = MemoryHost.give(
+        failing,
+        asked(world.repository),
+        world.start,
+        Redacted.make("s5"),
+        Effect.void,
+      );
 
       const handed = MemoryHost.handOut(host, Redacted.make("s6"));
       const revokedOnce = MemoryHost.revoke(handed, Redacted.make("s6"));
-      const revokedTwice = MemoryHost.revoke(MemoryHost.revoke(revokedOnce, Redacted.make("s7")), Redacted.make("s6"));
+      const revokedTwice = MemoryHost.revoke(
+        MemoryHost.revoke(revokedOnce, Redacted.make("s7")),
+        Redacted.make("s6"),
+      );
 
-      expect(shownAccess(host), "every control and give leave the host they were given as it was").toEqual(before);
-      expect(shownAccess(handed).handed, "handOut keeps the secret, after the ones before it").toEqual([
-        ...before.handed,
-        "s6",
-      ]);
+      expect(
+        shownAccess(host),
+        "every control and give leave the host they were given as it was",
+      ).toEqual(before);
+      expect(
+        shownAccess(handed).handed,
+        "handOut keeps the secret, after the ones before it",
+      ).toEqual([...before.handed, "s6"]);
       expect(shownAccess(handed), "revoke leaves the host it was given as it was").toEqual({
         ...before,
         handed: [...before.handed, "s6"],
       });
-      expect(shownAccess(revokedOnce).revoked, "revoke keeps the secret").toEqual([...before.revoked, "s6"]);
+      expect(shownAccess(revokedOnce).revoked, "revoke keeps the secret").toEqual([
+        ...before.revoked,
+        "s6",
+      ]);
       expect(
         shownAccess(revokedTwice).revoked,
         "revoke keeps each secret after the ones before it, a second revoke of one secret too",
@@ -443,17 +575,22 @@ it.effect.prop(
         Result.isSuccess(answered) ? answered.success.repositories : undefined,
         "and the asked repository",
       ).toEqual([world.repository]);
-      expect(Result.isSuccess(widened) ? widened.success.actions : undefined, "opens set: those actions").toEqual(more);
-      expect(Result.isFailure(other) ? failureWord(other.failure) : undefined, "a path not installed: missing").toBe(
-        "HostRefused missing",
-      );
+      expect(
+        Result.isSuccess(widened) ? widened.success.actions : undefined,
+        "opens set: those actions",
+      ).toEqual(more);
+      expect(
+        Result.isFailure(other) ? failureWord(other.failure) : undefined,
+        "a path not installed: missing",
+      ).toBe("HostRefused missing");
       expect(
         Result.isFailure(folded) ? failureWord(folded.failure) : undefined,
         "the installed path in another case: letter_case",
       ).toBe("HostRefused letter_case");
-      expect(Result.isFailure(failed) ? failureWord(failed.failure) : undefined, "a trouble set: that trouble").toBe(
-        "HostRefused denied",
-      );
+      expect(
+        Result.isFailure(failed) ? failureWord(failed.failure) : undefined,
+        "a trouble set: that trouble",
+      ).toBe("HostRefused denied");
 
       const layer = Layer.provideMerge(
         MemoryHost.grants(grantSettings(world, false)),
@@ -471,7 +608,9 @@ it.effect.prop(
 
         for (const _ of [1, 2, 3]) {
           const answer = yield* granted(askOf(world, each));
-          seen.push(Result.isSuccess(answer) ? Redacted.value(answer.success.secret) : answer.failure._tag);
+          seen.push(
+            Result.isSuccess(answer) ? Redacted.value(answer.success.secret) : answer.failure._tag,
+          );
         }
 
         const host = yield* MemoryHost.get;
@@ -483,7 +622,9 @@ it.effect.prop(
       const second = yield* build;
 
       expect(new Set(first.seen).size, "three grants of one build, three secrets").toBe(3);
-      expect(first.handed, "and the host keeps each secret it handed out, in order").toEqual(first.seen);
+      expect(first.handed, "and the host keeps each secret it handed out, in order").toEqual(
+        first.seen,
+      );
       expect(
         second.seen.filter((secret) => first.seen.includes(secret)),
         "a second build hands out none of the first build's secrets",
@@ -497,7 +638,10 @@ CodeHostTest.accessGrants(
   "memory",
   {
     host: (seed, settings) =>
-      Layer.provideMerge(MemoryHost.grants(settings), MemoryHost.layer(granting(seed), withMost(1000))),
+      Layer.provideMerge(
+        MemoryHost.grants(settings),
+        MemoryHost.layer(granting(seed), withMost(1000)),
+      ),
     fail: (trouble) =>
       MemoryHost.update((host) =>
         Result.succeed(
@@ -573,7 +717,10 @@ it.effect.prop(
       }
 
       const twice = MemoryHost.file(host, openIssue(issue));
-      expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id: held").toBe("held");
+      expect(
+        Result.isFailure(twice) ? twice.failure.reason : "a host",
+        "file of a held id: held",
+      ).toBe("held");
       expect(shownComments(host), "and the host is what it was").toEqual(view);
 
       // Every text on every target held, one after the other: each id is new.
@@ -586,12 +733,17 @@ it.effect.prop(
           const posted = MemoryHost.comment(now, target.on, each.text, DateTime.makeUnsafe(0));
 
           expect(Result.isSuccess(posted), `${target.label}, ${each.label}: posted`).toBe(true);
-          expect(shownComments(now), `${target.label}: comment leaves the host it was given as it was`).toEqual(before);
+          expect(
+            shownComments(now),
+            `${target.label}: comment leaves the host it was given as it was`,
+          ).toEqual(before);
 
           if (Result.isSuccess(posted)) {
             const [next, comment] = posted.success;
 
-            expect(ids, `${target.label}: a comment id is never one already held`).not.toContain(comment.id);
+            expect(ids, `${target.label}: a comment id is never one already held`).not.toContain(
+              comment.id,
+            );
             ids.push(comment.id);
             now = next;
           }
@@ -618,24 +770,44 @@ it.effect.prop(
       }
 
       const steps: ReadonlyArray<readonly [string, () => unknown]> = [
-        ["file", () => MemoryHost.file(host, openIssue(issueId(world.here, drawn.base.number + 500)))],
-        ["trouble", () => MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" }))],
+        [
+          "file",
+          () => MemoryHost.file(host, openIssue(issueId(world.here, drawn.base.number + 500))),
+        ],
+        [
+          "trouble",
+          () => MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" })),
+        ],
         [
           "clear",
-          () => MemoryHost.clear(MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" })), "comment"),
+          () =>
+            MemoryHost.clear(
+              MemoryHost.trouble(host, "comment", new HostRefused({ reason: "denied" })),
+              "comment",
+            ),
         ],
       ];
 
       for (const [label, step] of steps) {
         step();
-        expect(shownComments(host), `${label} leaves the host it was given as it was`).toEqual(view);
+        expect(shownComments(host), `${label} leaves the host it was given as it was`).toEqual(
+          view,
+        );
       }
 
-      const troubled = MemoryHost.trouble(host, "comment", new MemoryHost.Unclear({ applies: true }));
+      const troubled = MemoryHost.trouble(
+        host,
+        "comment",
+        new MemoryHost.Unclear({ applies: true }),
+      );
       expect(shownComments(troubled).troubles, "trouble sets one").toEqual(["comment Unclear"]);
-      expect(shownComments(MemoryHost.clear(troubled, "comment")).troubles, "clear takes it off").toEqual([]);
       expect(
-        shownComments(MemoryHost.trouble(troubled, "commit", new HostRefused({ reason: "denied" }))).troubles,
+        shownComments(MemoryHost.clear(troubled, "comment")).troubles,
+        "clear takes it off",
+      ).toEqual([]);
+      expect(
+        shownComments(MemoryHost.trouble(troubled, "commit", new HostRefused({ reason: "denied" })))
+          .troubles,
         "beside commit's",
       ).toEqual(["comment Unclear", "commit HostRefused"]);
 
@@ -643,19 +815,28 @@ it.effect.prop(
         const writer = yield* CodeHost.CommentWriter;
         const text = world.texts[0]?.text ?? Schema.decodeSync(Comment.Text)("x");
         const before = yield* MemoryHost.get;
-        const posted = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
+        const posted = yield* Effect.result(
+          writer.write(Write.Write.comment(world.targets.b.on, text)),
+        );
         const after = yield* MemoryHost.get;
         yield* MemoryHost.update((each) =>
-          Result.succeed(MemoryHost.trouble(each, "comment", new HostRefused({ reason: "denied" }))),
+          Result.succeed(
+            MemoryHost.trouble(each, "comment", new HostRefused({ reason: "denied" })),
+          ),
         );
-        const refused = yield* Effect.result(writer.write(Write.Write.comment(world.targets.b.on, text)));
+        const refused = yield* Effect.result(
+          writer.write(Write.Write.comment(world.targets.b.on, text)),
+        );
         const afterRefused = yield* MemoryHost.get;
 
         return { before, posted, after, refused, afterRefused };
       }).pipe(Effect.provide(MemoryHost.layer(host, withMost(1000))));
 
       expect(Result.isSuccess(seen.posted), "a comment through the layer posts").toBe(true);
-      expect(shownComments(seen.before), "a host value read before it is unchanged after it").toEqual(view);
+      expect(
+        shownComments(seen.before),
+        "a host value read before it is unchanged after it",
+      ).toEqual(view);
       expect(seen.after.comments.length, "and the host after holds it").toBe(1);
       expect(
         Result.isFailure(seen.refused) ? failureWord(seen.refused.failure) : "a comment",
@@ -675,8 +856,12 @@ it.effect.prop(
     Effect.gen(function* () {
       const commitWorlds = commitWorld(commits);
       const commentWorlds = commentWorld(comments);
-      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+      expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+        COMMIT_REACHED,
+      );
+      expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+        COMMENT_REACHED,
+      );
 
       const before = yield* contextKeys;
       const asks: ReadonlyArray<ReadonlyArray<unknown>> = [
@@ -712,12 +897,14 @@ it.effect.prop(
           Option.isSome(seen.found.comments) && Option.isSome(seen.found.commits),
           `${label}: the forge reaches the writer`,
         ).toBe(true);
-        expect(Option.getOrUndefined(seen.found.comments), `${label}: the forge reaches the writer`).toBe(
-          Option.getOrUndefined(seen.found.ownComments),
-        );
-        expect(Option.getOrUndefined(seen.found.commits), `${label}: the forge reaches the writer`).toBe(
-          Option.getOrUndefined(seen.found.ownCommits),
-        );
+        expect(
+          Option.getOrUndefined(seen.found.comments),
+          `${label}: the forge reaches the writer`,
+        ).toBe(Option.getOrUndefined(seen.found.ownComments));
+        expect(
+          Option.getOrUndefined(seen.found.commits),
+          `${label}: the forge reaches the writer`,
+        ).toBe(Option.getOrUndefined(seen.found.ownCommits));
         expect(seen.found.old, `${label}: no old adapter or Writer key holds a value`).toEqual([]);
         expect(
           seen.found.added.map(([key]) => key).toSorted(),
@@ -737,9 +924,10 @@ it.effect.prop(
         // Every value is probed: none of them, handed a drawn ask, target or text, writes. `CodeHost` reads; a writer takes only a write of
         // its kind, and F4 and F6 hold that it carries one only to its own layer's host; `MemoryHost`'s value holds nothing to call, as M6
         // holds.
-        expect(seen.end, `${label}: calling every key of every forged value leaves the host as it was`).toBe(
-          seen.start,
-        );
+        expect(
+          seen.end,
+          `${label}: calling every key of every forged value leaves the host as it was`,
+        ).toBe(seen.start);
 
         const writerKeys = new Set<string>([
           CodeHost.CommitWriter.key,
@@ -757,7 +945,9 @@ it.effect.prop(
 );
 
 /** A service a forger declared by hand under the memory host's key, with none of the package's classes. */
-class ForgedControls extends Context.Service<ForgedControls, unknown>()("@kalfa/codehost/MemoryHost") {}
+class ForgedControls extends Context.Service<ForgedControls, unknown>()(
+  "@kalfa/codehost/MemoryHost",
+) {}
 
 /** The forger's step, handed to every function it reaches: a new host with a new `made` for every host, so a step that lands is seen. */
 const forgersStep = (host: MemoryHost.Host): Result.Result<MemoryHost.Host, MemoryHost.BadHost> =>
@@ -777,7 +967,12 @@ it.effect.prop(
       const handOne = Effect.asVoid(granted(askOf(grantWorlds, grantWorlds.asks.b)));
       // Each case: its host, what runs on it first, and how many secrets the host has handed out after that.
       const cases: ReadonlyArray<
-        readonly [string, MemoryHost.Host, Effect.Effect<void, never, AccessGrant.AccessGrants>, number]
+        readonly [
+          string,
+          MemoryHost.Host,
+          Effect.Effect<void, never, AccessGrant.AccessGrants>,
+          number,
+        ]
       > = [
         ["(h1) an empty host", MemoryHost.empty, Effect.void, 0],
         ["(h2) a host of change requests", holding(changes.held), Effect.void, 0],
@@ -801,20 +996,27 @@ it.effect.prop(
           yield* before;
 
           // `granted` keeps a refused grant as a result, so a grant that failed would leave (h5) an empty host unseen.
-          expect((yield* MemoryHost.get).access.handed.length, `${label}: the host handed out what the case says`).toBe(
-            handed,
-          );
+          expect(
+            (yield* MemoryHost.get).access.handed.length,
+            `${label}: the host handed out what the case says`,
+          ).toBe(handed);
 
           const own = yield* MemoryHost.MemoryHost;
           const byKey = yield* Effect.serviceOption(ForgedControls);
           const context = yield* Effect.context<never>();
-          const walked = [...context.mapUnsafe].filter(([key]) => key === MemoryHost.MemoryHost.key);
+          const walked = [...context.mapUnsafe].filter(
+            ([key]) => key === MemoryHost.MemoryHost.key,
+          );
 
           // (r) first: the forge truly gets the value, so what follows is not a pass for finding nothing.
-          expect(Option.getOrUndefined(byKey), `${label}: the forge reaches the memory host's value by its key`).toBe(
-            own,
-          );
-          expect(walked.length, `${label}: the forge finds one value under the key with no key`).toBe(1);
+          expect(
+            Option.getOrUndefined(byKey),
+            `${label}: the forge reaches the memory host's value by its key`,
+          ).toBe(own);
+          expect(
+            walked.length,
+            `${label}: the forge finds one value under the key with no key`,
+          ).toBe(1);
           expect(walked[0]?.[1], `${label}: the very value the package's key finds`).toBe(own);
 
           expect(labels(own), `${label}: the value holds nothing a program can call`).toEqual([
@@ -825,16 +1027,20 @@ it.effect.prop(
           ]);
 
           const start = yield* MemoryHost.get;
-          expect(start.made, `${label}: MemoryHost.get reads the host the layer holds`).toBe(host.made);
+          expect(start.made, `${label}: MemoryHost.get reads the host the layer holds`).toBe(
+            host.made,
+          );
 
           const ran = [yield* probe(own, [forgersStep]), yield* probe(own, [])];
           const end = yield* MemoryHost.get;
 
-          expect(ran, `${label}: no key of the value gives an Effect, with the forger's step or with nothing`).toEqual([
-            [],
-            [],
-          ]);
-          expect(end, `${label}: calling every key of the value leaves the host as it was`).toBe(start);
+          expect(
+            ran,
+            `${label}: no key of the value gives an Effect, with the forger's step or with nothing`,
+          ).toEqual([[], []]);
+          expect(end, `${label}: calling every key of the value leaves the host as it was`).toBe(
+            start,
+          );
           expect(end.made, `${label}: and the forger's step never landed`).toBe(start.made);
         }).pipe(Effect.provide(layer));
       }
@@ -886,7 +1092,10 @@ CodeHostTest.changeRequests(
 // Vitest runs the tests of a file in order, so this one runs after every law the suite calls above made.
 it("M2 scenario: the five suites ran every law they hold to their end on the memory host", () => {
   // scenario: the suites' own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("memory"), "every law of the five shared suites ran to its end on /memory").toEqual(
+  expect(
+    CodeHostTest.lawsRun("memory"),
+    "every law of the five shared suites ran to its end on /memory",
+  ).toEqual(
     [
       ...CodeHostTest.LAWS,
       ...CodeHostTest.COMMIT_LAWS,

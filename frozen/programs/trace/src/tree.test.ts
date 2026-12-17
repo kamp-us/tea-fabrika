@@ -1,5 +1,6 @@
 import type { JobTrace, Span } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { TALLY_TRACE } from "./tally.ts";
 import { groupsOf, type Node, treeOf } from "./tree.ts";
 
@@ -7,7 +8,9 @@ import { groupsOf, type Node, treeOf } from "./tree.ts";
 // without a row.
 
 const shape = (n: Node): unknown =>
-  n.children.length === 0 ? `${n.kind} ${n.name}` : { [`${n.kind} ${n.name}`]: n.children.map(shape) };
+  n.children.length === 0
+    ? `${n.kind} ${n.name}`
+    : { [`${n.kind} ${n.name}`]: n.children.map(shape) };
 
 const span = (id: string, parent: string | null, more: Partial<Span> = {}): Span => ({
   span: id.padEnd(16, "0"),
@@ -48,7 +51,11 @@ describe("treeOf", () => {
       spans: [
         span("a", null, { name: "review" }),
         span("b", "a", { name: "chat", start: 1, tags: { "gen_ai.operation.name": "chat" } }),
-        span("c", "a", { name: "read", start: 2, tags: { "gen_ai.operation.name": "execute_tool" } }),
+        span("c", "a", {
+          name: "read",
+          start: 2,
+          tags: { "gen_ai.operation.name": "execute_tool" },
+        }),
         span("d", "a", { name: "chat", start: 3, tags: { "gen_ai.operation.name": "chat" } }),
         span("e", "a", { name: "round 2", start: 4 }),
       ],
@@ -62,7 +69,9 @@ describe("treeOf", () => {
   it("keeps a span whose parent never came, and a run no span names, each on a row", () => {
     const tree = treeOf({
       ...empty,
-      runs: [{ run: "build-r7", status: "failed", flags: {}, closed: [], machines: [], deadLetters: [] }],
+      runs: [
+        { run: "build-r7", status: "failed", flags: {}, closed: [], machines: [], deadLetters: [] },
+      ],
       spans: [span("a", null, { name: "lane" }), span("b", "f", { name: "orphan", start: 2 })],
     });
     expect(shape(tree)).toEqual({ "job job": ["span lane", "run build", "span orphan"] });

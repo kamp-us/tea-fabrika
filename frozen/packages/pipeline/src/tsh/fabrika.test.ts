@@ -1,9 +1,11 @@
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { memoryStorage } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { DEFAULT_SETTINGS } from "../settings.ts";
 import { HOLDS_NOTHING, type Local, setupOf } from "../setup.ts";
 import { Look } from "../stages/ship/look.ts";
@@ -27,7 +29,10 @@ const path = process.env.PATH;
 beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "fabrika-reads-")));
   const answer = JSON.parse(
-    readFileSync(new URL("../../../../fixtures/code-host/open-awaiting-approval.json", import.meta.url), "utf8"),
+    readFileSync(
+      new URL("../../../../fixtures/code-host/open-awaiting-approval.json", import.meta.url),
+      "utf8",
+    ),
   );
   answer.data.repository.codeowners = null;
   const head: string = answer.data.repository.pullRequest.headRefOid;
@@ -67,7 +72,8 @@ afterAll(() => {
 const approvalRead = (approval: "codeowners" | "none" | null) =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const settings = approval === null ? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, ship: { approval } };
+      const settings =
+        approval === null ? DEFAULT_SETTINGS : { ...DEFAULT_SETTINGS, ship: { approval } };
       const setup = setupOf(settings, HOLDS_NOTHING, NOTHING_SAID, PLACES);
       const entries = fabrikaEntries(defaultConfig(dir), undefined, undefined, undefined, setup);
       const ship = entries.find((entry) => entry.program.name === "ship");

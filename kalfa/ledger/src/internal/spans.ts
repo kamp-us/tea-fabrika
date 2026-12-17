@@ -8,6 +8,7 @@
  * Every provider names its spans with these.
  */
 import { Cause, Effect, Option, Predicate } from "effect";
+
 import type { Seen } from "./checks.ts";
 
 /** The attribute names, and the values the messaging ones have. */

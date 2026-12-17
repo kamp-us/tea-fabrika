@@ -15,6 +15,7 @@
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
 import * as Str from "effect/String";
+
 import { Program } from "../Program.ts";
 import { send, sendChunks } from "../Send.ts";
 
@@ -34,7 +35,10 @@ export const Answer = Schema.Struct({
 });
 
 /** @internal The answers, and the numbers of the chunked sends still unanswered, oldest first. */
-export const WriterModel = Schema.Struct({ answers: Schema.Array(Answer), pending: Schema.Array(Schema.Int) });
+export const WriterModel = Schema.Struct({
+  answers: Schema.Array(Answer),
+  pending: Schema.Array(Schema.Int),
+});
 
 type WriterModel = typeof WriterModel.Type;
 
@@ -51,11 +55,17 @@ export const WriterMsg = Schema.TaggedUnion({
 
 /** @internal The items a `big` input makes: `count` items of send `n`, the last padded with `tail`. */
 export const madeItems = (n: number, count: number, size: number, tail: number) =>
-  Array.from({ length: count }, (_, i) => ({ s: n, i, pad: Str.repeat(i === count - 1 ? tail : size)("x") }));
+  Array.from({ length: count }, (_, i) => ({
+    s: n,
+    i,
+    pad: Str.repeat(i === count - 1 ? tail : size)("x"),
+  }));
 
 /** A plain send's number, read back from the letter its answer echoes. */
 const numbered = (m: unknown): number => {
-  const plain = Schema.decodeUnknownOption(Schema.Struct({ m: Schema.Struct({ n: Schema.Int }) }))(m);
+  const plain = Schema.decodeUnknownOption(Schema.Struct({ m: Schema.Struct({ n: Schema.Int }) }))(
+    m,
+  );
 
   return plain._tag === "Some" ? plain.value.m.n : -1;
 };
@@ -71,7 +81,12 @@ const address = (m: unknown): Partial<typeof Answer.Type> => {
   return echo._tag === "Some" ? { to: echo.value.cmd.to, as: echo.value.cmd.as } : {};
 };
 
-const answered = (s: WriterModel, n: number, answer: string, extra: Partial<typeof Answer.Type> = {}) => ({
+const answered = (
+  s: WriterModel,
+  n: number,
+  answer: string,
+  extra: Partial<typeof Answer.Type> = {},
+) => ({
   ...s,
   answers: [...s.answers, { ...extra, n, answer }],
 });
@@ -174,7 +189,10 @@ export const pipeReader = () => {
     init: (loaded) => [loaded ?? { got: [] }, []],
     update: {
       letter: (s, m) => [{ got: [...s.got, Got.cases.letter.make({ n: m.n })] }, []],
-      rows: (s, m) => [{ got: [...s.got, Got.cases.rows.make({ items: m.items, part: m.part })] }, []],
+      rows: (s, m) => [
+        { got: [...s.got, Got.cases.rows.make({ items: m.items, part: m.part })] },
+        [],
+      ],
     },
   });
 

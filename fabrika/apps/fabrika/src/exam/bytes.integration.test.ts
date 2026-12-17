@@ -24,6 +24,7 @@ import {
 import * as fc from "fast-check";
 import type { Plugin, RolldownPluginOption } from "rolldown";
 import { vi } from "vitest";
+
 import { build } from "../build.ts";
 
 type Module = {
@@ -67,7 +68,9 @@ it("L7: module reports keep every id on its own line below 4096 characters", () 
       const lines = report === "" ? [] : Str.split(Str.trimEnd(report), "\n");
       expect(lines).toHaveLength(modules.length);
       expect(Arr.every(lines, (line) => line.length <= 4096)).toBe(true);
-      expect(Arr.map(lines, (line) => JSON.parse(pipe(line, Str.slice("P8 module: ".length))))).toEqual(modules);
+      expect(
+        Arr.map(lines, (line) => JSON.parse(pipe(line, Str.slice("P8 module: ".length)))),
+      ).toEqual(modules);
     }),
     {
       seed: 119120,
@@ -132,21 +135,27 @@ vi.mock("rolldown", async (original) => {
           }
 
           const assets = Arr.flatMap(Rec.values(output), (o) =>
-            o.type === "asset" ? [Predicate.isString(o.source) ? o.source : new TextDecoder().decode(o.source)] : [],
+            o.type === "asset"
+              ? [Predicate.isString(o.source) ? o.source : new TextDecoder().decode(o.source)]
+              : [],
           );
 
           observations.builds.push({ input: options.input, modules, chunks, assets });
         },
       };
 
-      const plugins: Array<RolldownPluginOption> = Arr.isArray(options.plugins) ? options.plugins : [options.plugins];
+      const plugins: Array<RolldownPluginOption> = Arr.isArray(options.plugins)
+        ? options.plugins
+        : [options.plugins];
 
       return real.rolldown({ ...options, plugins: [...plugins, observer] });
     },
   };
 });
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 20 }), size: 128, concurrency: 1 } };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 20 }), size: 128, concurrency: 1 },
+};
 
 const names = (graph: Observed) => [
   ...Arr.flatMap(graph.modules, (m) => [m.id, ...m.imports, ...m.dynamic]),
@@ -184,7 +193,10 @@ const joined = (graph: Observed) =>
 
 const realBrain = (all: ReadonlyArray<Observed>) => {
   const found = Option.getOrThrowWith(
-    Arr.findFirst(all, (b) => Predicate.isString(b.input) && pipe(b.input, Str.endsWith("/src/brain.ts"))),
+    Arr.findFirst(
+      all,
+      (b) => Predicate.isString(b.input) && pipe(b.input, Str.endsWith("/src/brain.ts")),
+    ),
     () => new Error("no actual P12 brain build observed"),
   );
 
@@ -202,12 +214,17 @@ const carried = (brain: Observed) =>
   );
 
 // What one call emitted: a program's whole bundle, each window chunk and each window asset.
-const emitted = (graph: Observed) => [joined(graph), ...Arr.map(graph.chunks, (c) => c.code), ...graph.assets];
+const emitted = (graph: Observed) => [
+  joined(graph),
+  ...Arr.map(graph.chunks, (c) => c.code),
+  ...graph.assets,
+];
 
 const isProgram = (graph: Observed) => graph.input === "fabrika:program";
 
 // P14 slice 1: a tab's own call, the one whose input is exactly the tab entry the build was given.
-const tabCall = (entry: string | undefined) => (graph: Observed) => entry !== undefined && graph.input === entry;
+const tabCall = (entry: string | undefined) => (graph: Observed) =>
+  entry !== undefined && graph.input === entry;
 
 // P14 slice 2: the entry the app's own build.ts passes as its tab.
 const APP_TAB = new URL("../entry/browser.tsx", import.meta.url).pathname;
@@ -217,7 +234,10 @@ const TAB_ROUTES: ReadonlyArray<string> = ["/window.js", "/index.html"];
 
 const isWindow = (graph: Observed) =>
   Predicate.isObjectOrArray(graph.input) &&
-  Arr.every(Object.values(graph.input), (v) => Predicate.isString(v) && pipe(v, Str.startsWith("fabrika:window:")));
+  Arr.every(
+    Object.values(graph.input),
+    (v) => Predicate.isString(v) && pipe(v, Str.startsWith("fabrika:window:")),
+  );
 
 // The whole build's check: every Rolldown call is clean, and every text the brain carries is the
 // output of an observed program, window or tab call, so no carried script escapes its own graph's check.
@@ -235,7 +255,12 @@ const checkBuild = (all: ReadonlyArray<Observed>, built: Built, tab?: string) =>
   expect(texts).toHaveLength(Rec.keys(built.programs).length + Rec.keys(built.assets).length);
 
   for (const text of texts) {
-    expect(Arr.some(others, (g) => (isProgram(g) || isWindow(g) || isTab(g)) && emitted(g).includes(text))).toBe(true);
+    expect(
+      Arr.some(
+        others,
+        (g) => (isProgram(g) || isWindow(g) || isTab(g)) && emitted(g).includes(text),
+      ),
+    ).toBe(true);
   }
 
   for (const program of Rec.values(built.programs)) {
@@ -289,7 +314,9 @@ it.effect(
       expect(bytes).toBe(joined(brain));
 
       for (const [name, program] of Rec.toEntries(built.programs)) {
-        process.stdout.write(`P8 program ${name}: ${new TextEncoder().encode(program.source).byteLength} bytes\n`);
+        process.stdout.write(
+          `P8 program ${name}: ${new TextEncoder().encode(program.source).byteLength} bytes\n`,
+        );
       }
 
       const root = path.resolve(import.meta.dirname, "../../../../..");
@@ -317,8 +344,12 @@ it.effect(
         ],
       };
 
-      expect(() => checkBuild([...Arr.filter(observed, (g) => g !== brain), planted], built)).toThrow();
-      expect(() => realBrain(Arr.filter(observed, (g) => g !== brain))).toThrow("no actual P12 brain");
+      expect(() =>
+        checkBuild([...Arr.filter(observed, (g) => g !== brain), planted], built),
+      ).toThrow();
+      expect(() => realBrain(Arr.filter(observed, (g) => g !== brain))).toThrow(
+        "no actual P12 brain",
+      );
       // A carried program whose own call went unobserved fails: its graph was never checked.
       expect(() =>
         checkBuild(
@@ -368,7 +399,11 @@ const windowBuild = Effect.fnUntraced(function* (window: string, tab?: string) {
   // A synthetic stand-in for the MCP SDK: only its package path matters to the check.
   yield* fs.writeFileString(
     path.join(sdk, "package.json"),
-    Formatter.formatJson({ name: "@modelcontextprotocol/sdk", type: "module", exports: { "./client": "./client.js" } }),
+    Formatter.formatJson({
+      name: "@modelcontextprotocol/sdk",
+      type: "module",
+      exports: { "./client": "./client.js" },
+    }),
   );
   yield* fs.writeFileString(path.join(sdk, "client.js"), `export const client = "p8-mcp-marker";`);
   yield* fs.copy(path.join(app, "src"), path.join(home, "src"));
@@ -406,9 +441,11 @@ it.effect(
       const control = yield* windowBuild(`export const view = () => "p8-clean-window";`);
       const brain = checkBuild(control.observed, control.built);
       expect(Arr.filter(control.observed, isWindow)).toHaveLength(1);
-      expect(Arr.some(Rec.values(control.built.assets), (a) => pipe(a.body, Str.includes("p8-clean-window")))).toBe(
-        true,
-      );
+      expect(
+        Arr.some(Rec.values(control.built.assets), (a) =>
+          pipe(a.body, Str.includes("p8-clean-window")),
+        ),
+      ).toBe(true);
       expect(Arr.some(carried(brain), (t) => pipe(t, Str.includes("p8-clean-window")))).toBe(true);
 
       // Plant: the window imports the MCP SDK. The brain's own graph names only text modules, so
@@ -418,7 +455,9 @@ it.effect(
       );
 
       const plantedBrain = realBrain(planted.observed);
-      expect(Arr.some(carried(plantedBrain), (t) => pipe(t, Str.includes("p8-mcp-marker")))).toBe(true);
+      expect(Arr.some(carried(plantedBrain), (t) => pipe(t, Str.includes("p8-mcp-marker")))).toBe(
+        true,
+      );
       expect(() => clean(plantedBrain, mcp)).not.toThrow();
       expect(() => checkBuild(planted.observed, planted.built)).toThrow();
       // Without the window call observed, a clean carried text has no checked origin and fails too.
@@ -449,13 +488,16 @@ it.effect.prop(
       const page = tab.built.assets["/index.html"];
       expect(page?.type).toBe("text/html; charset=utf-8");
       const call = Option.getOrThrow(Arr.findFirst(tab.observed, tabCall(tab.entry)));
-      expect(call.assets, "the page is one of the tab call's own emitted assets").toContain(page!.body);
+      expect(call.assets, "the page is one of the tab call's own emitted assets").toContain(
+        page!.body,
+      );
       expect(Arr.filter(tab.observed, isWindow)).toHaveLength(1);
     }).pipe(Effect.provide(NodeServices.layer)),
   { arbitrary: { ...options.arbitrary, runs: runsFor({ fast: 3, full: 3 }) } },
 );
 
-const int = (min: number, max: number) => Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
+const int = (min: number, max: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
 
 const BundleGraphs = Arbitrary.schema(
   Schema.Struct({
@@ -518,7 +560,9 @@ it.prop(
     const shape = graphShape(g);
     expect(shape.children).toHaveLength(g.modules);
     expect(Math.max(...shape.level)).toBe(shape.depth);
-    expect(shape.depth).toBe(Math.max(Math.ceil(Math.log2(g.modules + 1)) - 1, Math.min(g.depth, g.modules - 1)));
+    expect(shape.depth).toBe(
+      Math.max(Math.ceil(Math.log2(g.modules + 1)) - 1, Math.min(g.depth, g.modules - 1)),
+    );
     expect(Arr.every(shape.children, (c) => c.length <= Math.min(2, shape.fan))).toBe(true);
     expect(graphShape({ ...g, modules: 8, depth: 0 }).depth).toBe(3);
     expect(graphShape({ ...g, modules: 4, depth: 3 }).depth).toBe(3);
@@ -577,7 +621,9 @@ it.effect.prop(
           "@kampus/libfabrika/mcp/client",
           `@kampus/libfabrika/mcp/${
             Arr.join(
-              Array.from(g.text, (c) => pipe(c, Str.codePointAt(0), Option.getOrThrow).toString(16)),
+              Array.from(g.text, (c) =>
+                pipe(c, Str.codePointAt(0), Option.getOrThrow).toString(16),
+              ),
               "-",
             ) || "serve"
           }/client`,

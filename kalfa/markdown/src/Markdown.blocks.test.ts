@@ -8,6 +8,7 @@
 // Each plant below is one wrong rule in Markdown.ts, run once by hand against a copy of the product and never kept.
 import { expect, it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
+
 import * as Support from "./Markdown.test-support.ts";
 import { firstTitle, runs, short } from "./Markdown.test-support.ts";
 import * as Markdown from "./Markdown.ts";
@@ -73,7 +74,11 @@ it.prop(
       seen.add(variant.cls);
     }
 
-    deepStrictEqual(Support.unreached(seen, Support.CODE_REQUIRED), [], "classes never checked in this run");
+    deepStrictEqual(
+      Support.unreached(seen, Support.CODE_REQUIRED),
+      [],
+      "classes never checked in this run",
+    );
   },
   runs(300),
 );
@@ -98,7 +103,11 @@ it.prop(
       seen.add(variant.cls);
     }
 
-    deepStrictEqual(Support.unreached(seen, Support.HEADING_REQUIRED), [], "classes never checked in this run");
+    deepStrictEqual(
+      Support.unreached(seen, Support.HEADING_REQUIRED),
+      [],
+      "classes never checked in this run",
+    );
   },
   runs(300),
 );

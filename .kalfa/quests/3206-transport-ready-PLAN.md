@@ -17,6 +17,7 @@ config ran tsdown from diagnostics' install against transport's folder, with the
 // The recipe for transport (tried): 3199's, with an object entry (the git lane's), because two export names are not
 // file names. kalfa/transport/tsdown.config.ts
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -39,7 +40,10 @@ export default defineConfig({
   dts: { sourcemap: true },
   // `neverBundle` keeps every package import as written, so `onlyImport` sees a dev dependency instead of a copy of
   // it in `dist/node_modules/`.
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   // Rewrites `publishConfig.exports` from the entries on every build, so the tarball's `exports` name `dist/` only.
   exports: { devExports: true },
   publint: { level: "error" },
@@ -103,6 +107,7 @@ Each is my call under 80%. The lead can flip one without touching the rest.
      with Node's (`workers-module.test-support.d.ts`'s comment). Not tried further.
 
    If the lead flips to optional: one `peerDependenciesMeta` entry, and the README says to install the types.
+
 2. **The peer range is every 5.x, `^5.20260703.1` (75%).** The types the API names (`WebSocket`'s four calls,
    `acceptWebSocket`, `getWebSockets`, `setWebSocketAutoResponse`, `Response`) are older than 5.x, whose first release
    is 5.20260703.1 (npm). Only the dev pin, 5.20261027.1, is checked here (W1, D4a). A narrower `^5.20261027.1` is safer
@@ -155,43 +160,43 @@ Each is my call under 80%. The lead can flip one without touching the rest.
 
 ## What the trial proved
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| T1 | The recipe, five keyed entries, manifest without `private`, effect at `catalog:peers` | exit 1: `@cloudflare/workers-types is imported in cloudflare/Gateway.d.ts` and `in cloudflare/Hibernation.d.ts`. No other finding: `@kalfa/config`, `@kalfa/diagnostics/Hidden` and `effect/*` subpaths pass. `MemoryGateway.d.ts` names no platform type. |
-| T2 | T1 with `@cloudflare/workers-types` as a peer | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 63 files. |
-| T3 | T2 on the package's own `tsconfig.json`, no build tsconfig | exit 0, the same. No TS4023 (the git lane's reason for one). |
-| T4 | Imports in `dist/` | `effect`, `effect/socket`, `effect/crypto/SecureRandom`, `effect/http/Headers`, `effect/http/HttpTraceContext`, `@kalfa/config`, `@kalfa/diagnostics/Hidden`, and `@cloudflare/workers-types` (types only, two `.d.ts`). |
-| T5 | Written `publishConfig.exports` and the packed manifest | `.`, `./cloudflare`, `./cloudflare/memory`, `./memory`, `./Settings`, `./package.json`, each at `./dist/<key>.js`; dependencies packed as `0.0.0` (today's version of both); peers `effect: ^4.2.0` and the types range. tsdown sorts the `exports` keys, so `./memory` moves below `./cloudflare/memory`. |
-| T6 | `pnpm pack` (scripts off), tarball read | `README.md`, `package.json`, `dist/` (with `dist/_virtual/_rolldown/runtime.js`, Findings 5), `docs/` (24 files), and 21 `src/` files: every non-test source, `internal/` and `cloudflare/internal/` included. No test or test-support file. |
-| T7 | Each map's `sources`, inside the built `dist/` | all 29 resolve to a file under `src/`. |
-| T8 | Plant: `export { memoryWorld } from "./GatewayLaws.test-support.ts"` in `MemoryGateway.ts` | exit 1: `@effect/vitest is imported in cloudflare/GatewayLaws.test-support.d.ts`, plus `node:http`, `node:net`, `@effect/platform-node`. The bar's test-support gap is closed here, because transport's test-support files import test tools. |
-| T9 | Plant: `import { DurableObject } from "cloudflare:workers"` exported from `cloudflare/index.ts` | exit 1: `cloudflare:workers is imported in cloudflare/index.d.ts` and `in cloudflare/index.js`. |
-| T10 | Plant: `node:fs` imported and exported through `cloudflare/index.ts` | exit 1: `node:fs is imported in cloudflare/Hibernation.js`. The same import in `Hibernation.ts` with no entry reaching it builds clean: tree-shaking drops it from `dist/`. |
-| T11 | Plant: `export type { Stage } from "alchemy"` in `Hibernation.ts` | exit 1: `alchemy is imported in cloudflare/Hibernation.d.ts`. |
-| T12 | Plant: `process.env` in `Settings.ts` | **exit 0**: the bar's known Node-globals gap. W1 closes it for the Cloudflare half (T16). |
-| T13 | `@kalfa/transport` added to `kalfa/effect-peers/4.2.0`'s dev dependencies (manifest and link by hand), its project run | 26 files, 122 tests pass, 35 s. No Alchemy loaded. |
-| T14 | Type check: the module `@cloudflare/workers-types` against the same package loaded as globals | `cf.Response` fits the global `Response`; the global `WebSocket` fits `cf.WebSocket`; the global `DurableObjectState` fits the `Pick` the Layer asks for. |
-| T15 | W1's sketch: a `DurableObject` class typed by the platform's globals alone (`types: ["@cloudflare/workers-types"]`, `lib: ["ES2023"]`, no Node), importing `src/cloudflare/index.ts` | `tsc` exit 0. A planted method returning `upgrade()`'s result as `Promise<URL>` fails: `Type 'Promise<Response>' is not assignable to type 'Promise<URL>'`. |
-| T16 | T15 with `export const t = (x: Buffer) => process.env[x.toString()]` planted in `Gateway.ts` | exit 1: `'Buffer' refers to a value, but is being used as a type here.` The package's own `tsc` passes it. |
-| T17 | Own structural types (doubt 1), in `Hibernation.ts`, `Gateway.ts`, `MemoryGateway.ts` | the platform's three types fit them; `tsc` failed on D4a, D13 and both test workers' `fetch` (Node's `Response` is not `cf.Response`). Reverted. |
+| #   | What was tried                                                                                                                                                                       | Result                                                                                                                                                                                                                                                                                                     |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | The recipe, five keyed entries, manifest without `private`, effect at `catalog:peers`                                                                                                | exit 1: `@cloudflare/workers-types is imported in cloudflare/Gateway.d.ts` and `in cloudflare/Hibernation.d.ts`. No other finding: `@kalfa/config`, `@kalfa/diagnostics/Hidden` and `effect/*` subpaths pass. `MemoryGateway.d.ts` names no platform type.                                                 |
+| T2  | T1 with `@cloudflare/workers-types` as a peer                                                                                                                                        | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 63 files.                                                                                                                                                                                                                             |
+| T3  | T2 on the package's own `tsconfig.json`, no build tsconfig                                                                                                                           | exit 0, the same. No TS4023 (the git lane's reason for one).                                                                                                                                                                                                                                               |
+| T4  | Imports in `dist/`                                                                                                                                                                   | `effect`, `effect/socket`, `effect/crypto/SecureRandom`, `effect/http/Headers`, `effect/http/HttpTraceContext`, `@kalfa/config`, `@kalfa/diagnostics/Hidden`, and `@cloudflare/workers-types` (types only, two `.d.ts`).                                                                                   |
+| T5  | Written `publishConfig.exports` and the packed manifest                                                                                                                              | `.`, `./cloudflare`, `./cloudflare/memory`, `./memory`, `./Settings`, `./package.json`, each at `./dist/<key>.js`; dependencies packed as `0.0.0` (today's version of both); peers `effect: ^4.2.0` and the types range. tsdown sorts the `exports` keys, so `./memory` moves below `./cloudflare/memory`. |
+| T6  | `pnpm pack` (scripts off), tarball read                                                                                                                                              | `README.md`, `package.json`, `dist/` (with `dist/_virtual/_rolldown/runtime.js`, Findings 5), `docs/` (24 files), and 21 `src/` files: every non-test source, `internal/` and `cloudflare/internal/` included. No test or test-support file.                                                               |
+| T7  | Each map's `sources`, inside the built `dist/`                                                                                                                                       | all 29 resolve to a file under `src/`.                                                                                                                                                                                                                                                                     |
+| T8  | Plant: `export { memoryWorld } from "./GatewayLaws.test-support.ts"` in `MemoryGateway.ts`                                                                                           | exit 1: `@effect/vitest is imported in cloudflare/GatewayLaws.test-support.d.ts`, plus `node:http`, `node:net`, `@effect/platform-node`. The bar's test-support gap is closed here, because transport's test-support files import test tools.                                                              |
+| T9  | Plant: `import { DurableObject } from "cloudflare:workers"` exported from `cloudflare/index.ts`                                                                                      | exit 1: `cloudflare:workers is imported in cloudflare/index.d.ts` and `in cloudflare/index.js`.                                                                                                                                                                                                            |
+| T10 | Plant: `node:fs` imported and exported through `cloudflare/index.ts`                                                                                                                 | exit 1: `node:fs is imported in cloudflare/Hibernation.js`. The same import in `Hibernation.ts` with no entry reaching it builds clean: tree-shaking drops it from `dist/`.                                                                                                                                |
+| T11 | Plant: `export type { Stage } from "alchemy"` in `Hibernation.ts`                                                                                                                    | exit 1: `alchemy is imported in cloudflare/Hibernation.d.ts`.                                                                                                                                                                                                                                              |
+| T12 | Plant: `process.env` in `Settings.ts`                                                                                                                                                | **exit 0**: the bar's known Node-globals gap. W1 closes it for the Cloudflare half (T16).                                                                                                                                                                                                                  |
+| T13 | `@kalfa/transport` added to `kalfa/effect-peers/4.2.0`'s dev dependencies (manifest and link by hand), its project run                                                               | 26 files, 122 tests pass, 35 s. No Alchemy loaded.                                                                                                                                                                                                                                                         |
+| T14 | Type check: the module `@cloudflare/workers-types` against the same package loaded as globals                                                                                        | `cf.Response` fits the global `Response`; the global `WebSocket` fits `cf.WebSocket`; the global `DurableObjectState` fits the `Pick` the Layer asks for.                                                                                                                                                  |
+| T15 | W1's sketch: a `DurableObject` class typed by the platform's globals alone (`types: ["@cloudflare/workers-types"]`, `lib: ["ES2023"]`, no Node), importing `src/cloudflare/index.ts` | `tsc` exit 0. A planted method returning `upgrade()`'s result as `Promise<URL>` fails: `Type 'Promise<Response>' is not assignable to type 'Promise<URL>'`.                                                                                                                                                |
+| T16 | T15 with `export const t = (x: Buffer) => process.env[x.toString()]` planted in `Gateway.ts`                                                                                         | exit 1: `'Buffer' refers to a value, but is being used as a type here.` The package's own `tsc` passes it.                                                                                                                                                                                                 |
+| T17 | Own structural types (doubt 1), in `Hibernation.ts`, `Gateway.ts`, `MemoryGateway.ts`                                                                                                | the platform's three types fit them; `tsc` failed on D4a, D13 and both test workers' `fetch` (Node's `Response` is not `cf.Response`). Reverted.                                                                                                                                                           |
 
 3199's T11 to T17 (a missing `types` file, `default` first, `dist` out of `files`, `devExports`, `pnpm pack` running
 `prepack`) were not run again; the builder runs B2's and B3's plants as evidence.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `effect: "catalog:peers"`, packs as `^4.2.0`; transport joins `kalfa/effect-peers/4.2.0` (T13). |
-| 2, test libraries | No shipped entry imports vitest or `@effect/vitest`; T8 fails the build when one does. |
-| 3, source ships | `files` below; T6, T7. |
-| 4, tsdown | The recipe; T1 to T11. The type a `.d.ts` imports is a peer (T1, T2). |
-| 5, runtime | `neutral` for all five entries, one block; `engines.node` goes. No Node import (T10) and, for the Cloudflare half, no Node global (W1). |
-| 6, `/test` entries | None. `./memory` and `./cloudflare/memory` are fakes, like diagnostics' `TestDiagnostics`, and ship. |
-| 7, pnpm only | No guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | P1 and P1b deleted. |
-| 9, no pack-and-install test | None. W1 type-checks `src/`, never a tarball. |
-| 10, pkg.pr.new | Dropping `private: true` lists it (3198). |
+| Line                        | Met by                                                                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `effect: "catalog:peers"`, packs as `^4.2.0`; transport joins `kalfa/effect-peers/4.2.0` (T13).                                         |
+| 2, test libraries           | No shipped entry imports vitest or `@effect/vitest`; T8 fails the build when one does.                                                  |
+| 3, source ships             | `files` below; T6, T7.                                                                                                                  |
+| 4, tsdown                   | The recipe; T1 to T11. The type a `.d.ts` imports is a peer (T1, T2).                                                                   |
+| 5, runtime                  | `neutral` for all five entries, one block; `engines.node` goes. No Node import (T10) and, for the Cloudflare half, no Node global (W1). |
+| 6, `/test` entries          | None. `./memory` and `./cloudflare/memory` are fakes, like diagnostics' `TestDiagnostics`, and ship.                                    |
+| 7, pnpm only                | No guard; `prepack` is `tsdown`.                                                                                                        |
+| 8, manifest tests go        | P1 and P1b deleted.                                                                                                                     |
+| 9, no pack-and-install test | None. W1 type-checks `src/`, never a tarball.                                                                                           |
+| 10, pkg.pr.new              | Dropping `private: true` lists it (3198).                                                                                               |
 
 The ticket's own lines: no `@alchemy.run/*` in `dependencies` or `peerDependencies` (as written; no law keeps it after
 P1 goes, but P4 keeps every shipped file from importing Alchemy, so one there would be dead); the README names the entry
@@ -212,7 +217,7 @@ points (its table already does); the pull request ends with the owner's two step
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/transport"
+    "directory": "kalfa/transport",
   },
   "scripts": {
     "build": "tsdown",
@@ -220,7 +225,7 @@ points (its table already does); the pull request ends with the owner's two step
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
     "test:visual": "(unchanged)",
-    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json"
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.worker.json",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
@@ -229,7 +234,7 @@ points (its table already does); the pull request ends with the owner's two step
     "./cloudflare/memory": "./src/cloudflare/MemoryGateway.ts",
     "./memory": "./src/MemorySocket.ts",
     "./Settings": "./src/Settings.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "exports": {
@@ -238,17 +243,17 @@ points (its table already does); the pull request ends with the owner's two step
       "./cloudflare/memory": "./dist/cloudflare/memory.js",
       "./memory": "./dist/memory.js",
       "./Settings": "./dist/Settings.js",
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
     },
-    "access": "public"
+    "access": "public",
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
-    "@kalfa/diagnostics": "workspace:*"
+    "@kalfa/diagnostics": "workspace:*",
   },
   "peerDependencies": {
     "@cloudflare/workers-types": "catalog:peers",
-    "effect": "catalog:peers"
+    "effect": "catalog:peers",
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -266,8 +271,8 @@ points (its table already does); the pull request ends with the owner's two step
     "rolldown": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
-  }
+    "vitest": "catalog:",
+  },
 }
 ```
 
@@ -284,13 +289,13 @@ points (its table already does); the pull request ends with the owner's two step
 ```yaml
 catalog:
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
-  '@cloudflare/workers-types': 5.20261027.1
+  "@cloudflare/workers-types": 5.20261027.1
 
 catalogs:
   peers:
     # (the existing comment, plus:) The platform's types are a peer of a package whose published `.d.ts` names them:
     # every 5.x, the major its types are checked on.
-    '@cloudflare/workers-types': ^5.20260703.1
+    "@cloudflare/workers-types": ^5.20260703.1
 ```
 
 `kalfa/effect-peers`' `check` reads only `effect`, `@effect/vitest` and `vitest` from `peers`, so the new key changes
@@ -303,12 +308,12 @@ law, so no `readable` arm is needed (diagnostics' and markdown's have one).
 
 ### `kalfa/transport/src/Package.test.ts`
 
-| Law | Fate | Why |
-| --- | --- | --- |
-| P1 (one peer, Alchemy as dev dependencies, the types exact and no peer, the export list, each export a file) | **Deleted** | Bar line 8. It also fails on the new peer. publint and attw check that each export is a file. |
-| P1b (the dependencies are exactly diagnostics and config, no other repo or tea package) | **Deleted** | Bar line 8's "dependency-list test", as 3199 deleted D11 and 3203 deleted P1. |
-| P3, E1 (the entries' names and error classes) | Stay | The public API, not the manifest. |
-| P2 (`has` nowhere), P4 (no Alchemy or `cloudflare:workers` import; the platform's types by `import type` only), P5 (only `Settings.ts` imports config) | Stay | Source rules, not the manifest. P4's "a product file names the platform's types" still holds. |
+| Law                                                                                                                                                    | Fate        | Why                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | --------------------------------------------------------------------------------------------- |
+| P1 (one peer, Alchemy as dev dependencies, the types exact and no peer, the export list, each export a file)                                           | **Deleted** | Bar line 8. It also fails on the new peer. publint and attw check that each export is a file. |
+| P1b (the dependencies are exactly diagnostics and config, no other repo or tea package)                                                                | **Deleted** | Bar line 8's "dependency-list test", as 3199 deleted D11 and 3203 deleted P1.                 |
+| P3, E1 (the entries' names and error classes)                                                                                                          | Stay        | The public API, not the manifest.                                                             |
+| P2 (`has` nowhere), P4 (no Alchemy or `cloudflare:workers` import; the platform's types by `import type` only), P5 (only `Settings.ts` imports config) | Stay        | Source rules, not the manifest. P4's "a product file names the platform's types" still holds. |
 
 With P1 and P1b go `import manifest`, `QUALITY`, `devOnly`, `Manifest`, `OTHERS`, `EXPORTS`, `ALCHEMY`, `DIAGNOSTICS`
 and `OWN`. `CONFIG` and `WORKERS_TYPES` stay (P5, P4). The header comment drops P1, P1b and the "names no other package"
@@ -323,13 +328,16 @@ sentence, and says, as diagnostics' does, that the build holds what the package 
 // source file this reaches fails here too.
 import { DurableObject } from "cloudflare:workers";
 import { Layer, ManagedRuntime } from "effect";
-import { Format } from "../src/index.ts";
+
 import { Gateway, Hibernation } from "../src/cloudflare/index.ts";
+import { Format } from "../src/index.ts";
 
 declare const handlers: Layer.Layer<Gateway, never, Hibernation>;
 
 export class Chat extends DurableObject {
-  readonly gateway = ManagedRuntime.make(handlers.pipe(Layer.provide([Hibernation.layer(this.ctx), Format.layerJsonRpc])));
+  readonly gateway = ManagedRuntime.make(
+    handlers.pipe(Layer.provide([Hibernation.layer(this.ctx), Format.layerJsonRpc])),
+  );
 
   override fetch(_request: Request): Promise<Response> {
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade()));
@@ -339,8 +347,15 @@ export class Chat extends DurableObject {
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
   }
 
-  override webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
-    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+  override webSocketClose(
+    ws: WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ): Promise<void> {
+    return this.gateway.runPromise(
+      Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+    );
   }
 
   override webSocketError(ws: WebSocket, error: unknown): Promise<void> {
@@ -354,7 +369,7 @@ export class Chat extends DurableObject {
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2023"], "types": ["@cloudflare/workers-types"], "plugins": [] },
-  "include": ["test/worker-mount.ts"]
+  "include": ["test/worker-mount.ts"],
 }
 ```
 
@@ -404,14 +419,14 @@ the one peer", which this note corrects in the same release; it is left as writt
 
 ### Against 3223 (https://github.com/kamp-us/tea-fabrika/pull/3263), which lands first
 
-| File | 3223 does | This does | When this rebases |
-| --- | --- | --- | --- |
-| `src/Package.test.ts` | P3's list gains `Tag` and `Target`; its plant comment | deletes P1, P1b, their helpers, the header's lines on them | Different hunks. Keep 3223's P3. |
-| `README.md` | the "How-to guides" bullet | the "Install" section | Different hunks. |
-| `src/cloudflare/Hibernation.ts`, `Gateway.ts`, `MemoryGateway.ts`, `index.ts` | push, tags, `find`, `getWebSockets` | untouched | No conflict. Rebuild: `Tag` and `Target` are values, and their files import only `effect` and the package's own modules. |
-| `docs/` | how-to and reference pages | the tutorial's install lines (and maybe one how-to line) | No shared file. |
-| `.changeset/` | `kalfa-transport-gateway-push.md` | `kalfa-transport-first-release.md` | Both kept. |
-| `.oxlintrc.json` | a `max-lines` count | untouched | No conflict. |
+| File                                                                          | 3223 does                                             | This does                                                  | When this rebases                                                                                                        |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `src/Package.test.ts`                                                         | P3's list gains `Tag` and `Target`; its plant comment | deletes P1, P1b, their helpers, the header's lines on them | Different hunks. Keep 3223's P3.                                                                                         |
+| `README.md`                                                                   | the "How-to guides" bullet                            | the "Install" section                                      | Different hunks.                                                                                                         |
+| `src/cloudflare/Hibernation.ts`, `Gateway.ts`, `MemoryGateway.ts`, `index.ts` | push, tags, `find`, `getWebSockets`                   | untouched                                                  | No conflict. Rebuild: `Tag` and `Target` are values, and their files import only `effect` and the package's own modules. |
+| `docs/`                                                                       | how-to and reference pages                            | the tutorial's install lines (and maybe one how-to line)   | No shared file.                                                                                                          |
+| `.changeset/`                                                                 | `kalfa-transport-gateway-push.md`                     | `kalfa-transport-first-release.md`                         | Both kept.                                                                                                               |
+| `.oxlintrc.json`                                                              | a `max-lines` count                                   | untouched                                                  | No conflict.                                                                                                             |
 
 The builder takes main into the branch once 3223 lands, then runs the build, W1 and the package's tests again.
 
@@ -445,36 +460,36 @@ and says so at the top of its body. Restacking onto 3302's branch would only mov
 The publish shape is held by the build (bar lines 8 and 9). No law takes generated inputs: each reads the package's own
 files at head, and no generated value says what a package ships or how a type fits.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers. | Drop the types peer (T1); `node:fs` through an entry (T10); a type export from `alchemy` (T11); a test-support export from `MemoryGateway.ts` (T8); `cloudflare:workers` from `cloudflare/index.ts` (T9). |
-| B2 | build | Published `exports` point at files that exist, `types` first. | 3199's T11 and T13 plants. |
-| B3 | build | Published `exports` point at `dist/` only. | 3199's T15 plant. |
-| W1 | type (`tsc -p tsconfig.worker.json`) | A Worker typed by the platform's globals alone mounts the gateway: `ctx` in, `ws` in each slot, `upgrade`'s response out of `fetch`; no source it reaches uses a Node global. | `(x: Buffer) => process.env[...]` in `Gateway.ts` (T16); give `HeldSocket` a fifth call the platform's socket lacks, such as `ping(): void` (red at the slots; untried). W1 checks that the platform's types fit, not that they are exact; D13 holds exactness. |
-| D4a, D13 | type | Unchanged: the mount under this package's own check, and the exact slice the Layer asks for. | As today. |
-| P2 to P5, E1 | test | Unchanged. | As today. |
-| LE9 | test (3197's) | Every package that peers effect from `catalog:peers` is in the low-end run. | Leave transport out of `kalfa/effect-peers/4.2.0` (red: `PeerNotRunAtLowEnd`). |
-| T | type | `tsdown.config.ts` type-checks under the package's own `tsc`. | Read `pkg.dependencies` straight from the JSON import (TS2551, 3199's T18). |
+| Law          | Kind                                 | What it says                                                                                                                                                                  | Plant that turns it red                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1           | build (`pnpm pack`)                  | A built `.js` or `.d.ts` imports only the package's own dependencies and peers.                                                                                               | Drop the types peer (T1); `node:fs` through an entry (T10); a type export from `alchemy` (T11); a test-support export from `MemoryGateway.ts` (T8); `cloudflare:workers` from `cloudflare/index.ts` (T9).                                                       |
+| B2           | build                                | Published `exports` point at files that exist, `types` first.                                                                                                                 | 3199's T11 and T13 plants.                                                                                                                                                                                                                                      |
+| B3           | build                                | Published `exports` point at `dist/` only.                                                                                                                                    | 3199's T15 plant.                                                                                                                                                                                                                                               |
+| W1           | type (`tsc -p tsconfig.worker.json`) | A Worker typed by the platform's globals alone mounts the gateway: `ctx` in, `ws` in each slot, `upgrade`'s response out of `fetch`; no source it reaches uses a Node global. | `(x: Buffer) => process.env[...]` in `Gateway.ts` (T16); give `HeldSocket` a fifth call the platform's socket lacks, such as `ping(): void` (red at the slots; untried). W1 checks that the platform's types fit, not that they are exact; D13 holds exactness. |
+| D4a, D13     | type                                 | Unchanged: the mount under this package's own check, and the exact slice the Layer asks for.                                                                                  | As today.                                                                                                                                                                                                                                                       |
+| P2 to P5, E1 | test                                 | Unchanged.                                                                                                                                                                    | As today.                                                                                                                                                                                                                                                       |
+| LE9          | test (3197's)                        | Every package that peers effect from `catalog:peers` is in the low-end run.                                                                                                   | Leave transport out of `kalfa/effect-peers/4.2.0` (red: `PeerNotRunAtLowEnd`).                                                                                                                                                                                  |
+| T            | type                                 | `tsdown.config.ts` type-checks under the package's own `tsc`.                                                                                                                 | Read `pkg.dependencies` straight from the JSON import (TS2551, 3199's T18).                                                                                                                                                                                     |
 
 No law holds the export names after P1 goes. An array `entry` would write `./MemorySocket` and `./MemoryGateway` with
 every check green (the git lane's note); only the manifest diff shows it. Findings 6.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/transport/tsdown.config.ts` | New, the recipe | about 30 |
-| `kalfa/transport/package.json` | As sketched; `publishConfig.exports` written by tsdown | 0 (config, about 40 lines changed) |
-| `kalfa/transport/LICENSE` | New, MIT, kamp-us | 0 (21 lines of text) |
-| `kalfa/transport/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 (1 line) |
-| `kalfa/transport/tsconfig.worker.json` | New, W1's check | 0 (about 6) |
-| `kalfa/transport/test/worker-mount.ts` | New, W1 | 0 (about 30, a type law) |
-| `kalfa/transport/src/Package.test.ts` | P1, P1b and their helpers out; header | 0 (about 90 out, 3 in) |
-| `kalfa/transport/README.md`, `docs/tutorials/first-values.md` | Install lines | 0 |
-| `kalfa/effect-peers/4.2.0/package.json` | `@kalfa/transport` joins | 0 (1 line) |
-| `pnpm-workspace.yaml` | The types in `catalog` and in `catalogs.peers`, with comments | 0 (about 5) |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
-| `.changeset/kalfa-transport-first-release.md` | New | 0 |
+| File                                                          | Change                                                        | Product lines expected             |
+| ------------------------------------------------------------- | ------------------------------------------------------------- | ---------------------------------- |
+| `kalfa/transport/tsdown.config.ts`                            | New, the recipe                                               | about 30                           |
+| `kalfa/transport/package.json`                                | As sketched; `publishConfig.exports` written by tsdown        | 0 (config, about 40 lines changed) |
+| `kalfa/transport/LICENSE`                                     | New, MIT, kamp-us                                             | 0 (21 lines of text)               |
+| `kalfa/transport/tsconfig.json`                               | `include` gains `tsdown.config.ts`                            | 0 (1 line)                         |
+| `kalfa/transport/tsconfig.worker.json`                        | New, W1's check                                               | 0 (about 6)                        |
+| `kalfa/transport/test/worker-mount.ts`                        | New, W1                                                       | 0 (about 30, a type law)           |
+| `kalfa/transport/src/Package.test.ts`                         | P1, P1b and their helpers out; header                         | 0 (about 90 out, 3 in)             |
+| `kalfa/transport/README.md`, `docs/tutorials/first-values.md` | Install lines                                                 | 0                                  |
+| `kalfa/effect-peers/4.2.0/package.json`                       | `@kalfa/transport` joins                                      | 0 (1 line)                         |
+| `pnpm-workspace.yaml`                                         | The types in `catalog` and in `catalogs.peers`, with comments | 0 (about 5)                        |
+| `pnpm-lock.yaml`                                              | From `pnpm install`                                           | 0                                  |
+| `.changeset/kalfa-transport-first-release.md`                 | New                                                           | 0                                  |
 
 No product code changes: `src/` is untouched but for `Package.test.ts`.
 

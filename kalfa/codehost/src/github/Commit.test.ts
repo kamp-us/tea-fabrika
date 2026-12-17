@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import { Effect, Option, Predicate, Redacted, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
+
 import { failureWord, SEED } from "../CodeHost.test-support.ts";
 import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import {
@@ -48,9 +49,10 @@ CodeHostTest.hostCommits("github commits", commitSubject, { runs: 100, timeout: 
 // Vitest runs the tests of a file in order, so this one runs after every law the suite call above made.
 it("GC0 scenario: the shared host commit laws ran to their end on GitHub", () => {
   // scenario: the suite's own tally; no generated input says which laws a suite names.
-  expect(CodeHostTest.lawsRun("github commits"), "every host commit law ran to its end on /github").toEqual(
-    CodeHostTest.COMMIT_LAWS.toSorted(),
-  );
+  expect(
+    CodeHostTest.lawsRun("github commits"),
+    "every host commit law ran to its end on /github",
+  ).toEqual(CodeHostTest.COMMIT_LAWS.toSorted());
 });
 
 const COMMIT_FIELDS = ["id", "path", "holds", "ref", "other", "reason"] as const;
@@ -118,7 +120,9 @@ it.effect.prop(
         expect(steps.join(" "), `${label}: the requests of the shape, in order`).toMatch(MADE);
         expect(sent[0]?.params["commit_sha"], `${label}: first the parent`).toBe(parent);
 
-        const reads = sent.filter((request) => stepOf(request) === "tree").map((request) => request.params["tree_sha"]);
+        const reads = sent
+          .filter((request) => stepOf(request) === "tree")
+          .map((request) => request.params["tree_sha"]);
         expect(reads.toSorted(), `${label}: each folder along the paths, each once`).toEqual(
           [...foldersAlong(start, ask.repository, parent, [...ask.changes.keys()])].toSorted(),
         );
@@ -135,12 +139,21 @@ it.effect.prop(
         expect(
           new Set(
             blobs.map((body) =>
-              bytesKey(Result.getOrElse(Base64.decode(String(body["content"])), () => new Uint8Array([1, 2, 3]))),
+              bytesKey(
+                Result.getOrElse(
+                  Base64.decode(String(body["content"])),
+                  () => new Uint8Array([1, 2, 3]),
+                ),
+              ),
             ),
           ),
           `${label}: the blobs are the exact bytes of the new contents`,
         ).toEqual(
-          new Set([...ask.changes.values()].flatMap((change) => (change === "absent" ? [] : [bytesKey(change)]))),
+          new Set(
+            [...ask.changes.values()].flatMap((change) =>
+              change === "absent" ? [] : [bytesKey(change)],
+            ),
+          ),
         );
 
         const trees = sent.filter((request) => stepOf(request) === "postTree");
@@ -151,10 +164,14 @@ it.effect.prop(
           const body = looseBody(request);
           const decoded = Schema.decodeUnknownOption(PostedTree)(body);
 
-          expect(Object.keys(body), `${label}: a folder post holds its whole list and no base_tree`).toEqual(["tree"]);
-          expect(Option.isSome(decoded), `${label}: every entry has a path, a mode, a type and a sha, none null`).toBe(
-            true,
-          );
+          expect(
+            Object.keys(body),
+            `${label}: a folder post holds its whole list and no base_tree`,
+          ).toEqual(["tree"]);
+          expect(
+            Option.isSome(decoded),
+            `${label}: every entry has a path, a mode, a type and a sha, none null`,
+          ).toBe(true);
 
           const entries = Option.match(decoded, { onNone: () => [], onSome: (each) => each.tree });
 
@@ -163,7 +180,10 @@ it.effect.prop(
             `${label}: each entry is one name`,
           ).toEqual([]);
           expect(
-            entries.filter((entry) => entry.type === "tree" && !posted.includes(entry.sha) && !held.has(entry.sha)),
+            entries.filter(
+              (entry) =>
+                entry.type === "tree" && !posted.includes(entry.sha) && !held.has(entry.sha),
+            ),
             `${label}: deepest first: a folder names only folders posted before it or held by the parent`,
           ).toEqual([]);
 
@@ -173,11 +193,10 @@ it.effect.prop(
         const committed = sent.find((request) => stepOf(request) === "postCommit");
         const body = looseBody(committed);
 
-        expect(Object.keys(body).toSorted(), `${label}: the commit holds no author or committer`).toEqual([
-          "message",
-          "parents",
-          "tree",
-        ]);
+        expect(
+          Object.keys(body).toSorted(),
+          `${label}: the commit holds no author or committer`,
+        ).toEqual(["message", "parents", "tree"]);
         expect(body["message"], `${label}: the message, byte for byte`).toBe(ask.message);
         expect(body["parents"], `${label}: the one parent`).toEqual([parent]);
         expect(body["tree"], `${label}: the root folder posted last`).toBe(posted.at(-1));
@@ -188,9 +207,18 @@ it.effect.prop(
 
         if (ask.on._tag === "OnBranch") {
           expect(stepOf(lease), `${label}: the lease read right before the PATCH`).toBe("ref");
-          expect(lease?.path.endsWith(`/git/ref/${encodeURIComponent(ref)}`), `${label}: {ref} encoded`).toBe(true);
-          expect(write?.path.endsWith(`/git/refs/${encodeURIComponent(ref)}`), `${label}: {ref} encoded`).toBe(true);
-          expect(write?.body, `${label}: the PATCH moves by a fast-forward only`).toEqual({ sha: made, force: false });
+          expect(
+            lease?.path.endsWith(`/git/ref/${encodeURIComponent(ref)}`),
+            `${label}: {ref} encoded`,
+          ).toBe(true);
+          expect(
+            write?.path.endsWith(`/git/refs/${encodeURIComponent(ref)}`),
+            `${label}: {ref} encoded`,
+          ).toBe(true);
+          expect(write?.body, `${label}: the PATCH moves by a fast-forward only`).toEqual({
+            sha: made,
+            force: false,
+          });
         } else {
           const top = branch.split("/")[0] ?? branch;
 
@@ -224,25 +252,29 @@ it.effect.prop(
         "(e) absent on nothing, alone": [],
       };
 
-      expect(world.core.asks.noChange.map((each) => each.label).toSorted(), "every class of no change").toEqual(
-        Object.keys(allowed).toSorted(),
-      );
+      expect(
+        world.core.asks.noChange.map((each) => each.label).toSorted(),
+        "every class of no change",
+      ).toEqual(Object.keys(allowed).toSorted());
 
       for (const { label, ask } of world.core.asks.noChange) {
         const { answer, after } = yield* runCommit(start, ask);
 
         expect(told(answer), `${label}: NoChange`).toEqual({ _tag: "NoChange" });
         expect(stepsOf(after.sent)[0], `${label}: the parent first`).toBe("commit");
-        expect([...new Set(writesOf(after.sent))], `${label}: no write but the blobs it needs to compare`).toEqual(
-          allowed[label],
-        );
+        expect(
+          [...new Set(writesOf(after.sent))],
+          `${label}: no write but the blobs it needs to compare`,
+        ).toEqual(allowed[label]);
       }
 
       const empty = world.core.asks.noChange.find((each) => each.ask.changes.size === 0);
       const seen = empty === undefined ? undefined : yield* runCommit(start, empty.ask);
 
       expect(
-        [...new Set(stepsOf(seen?.after.sent ?? []))].filter((step) => step !== "commit" && step !== "tree"),
+        [...new Set(stepsOf(seen?.after.sent ?? []))].filter(
+          (step) => step !== "commit" && step !== "tree",
+        ),
         "the empty edit sends only the parent and folder reads",
       ).toEqual([]);
     }),
@@ -260,7 +292,11 @@ it.effect.prop(
       const start = seededData(world.seed);
       const { asks, cf } = world.core;
       const cases = [
-        { label: "(n) a parent of the fork only", ask: asks.unknownParent, failure: { _tag: "NoSuchCommit", id: cf } },
+        {
+          label: "(n) a parent of the fork only",
+          ask: asks.unknownParent,
+          failure: { _tag: "NoSuchCommit", id: cf },
+        },
         ...asks.notAFile.map((each) => ({
           ...each,
           failure: { _tag: "NotAFile", path: each.path, holds: each.holds },
@@ -308,9 +344,10 @@ it.effect.prop(
           const kept = at(after);
 
           expect(kept, `${race.label}: the person's ref is there`).toBeDefined();
-          expect(commitOf(after, repository, kept ?? "")?.message, `${race.label}: at the person's commit`).toBe(
-            "a person's commit\n",
-          );
+          expect(
+            commitOf(after, repository, kept ?? "")?.message,
+            `${race.label}: at the person's commit`,
+          ).toBe("a person's commit\n");
           expect(
             [...refs].filter(([name]) => name !== ref),
             `${race.label}: no other ref moved`,
@@ -348,7 +385,10 @@ it.effect.prop(
       for (const each of world.steps) {
         const route = ROUTES[each.step];
         const ok =
-          each.step === "blob" || each.step === "postTree" || each.step === "postCommit" || each.step === "postRef"
+          each.step === "blob" ||
+          each.step === "postTree" ||
+          each.step === "postCommit" ||
+          each.step === "postRef"
             ? 201
             : 200;
         const { answer, after } = yield* runCommit(
@@ -360,17 +400,23 @@ it.effect.prop(
         expect(wordOf(answer), `${each.label}: the error of the table`).toBe(each.expected);
 
         if (each.kind !== "ref") {
-          expect(tagOf(answer), `${each.label}: nothing anyone can reach changed`).not.toBe("WriteMayHaveApplied");
+          expect(tagOf(answer), `${each.label}: nothing anyone can reach changed`).not.toBe(
+            "WriteMayHaveApplied",
+          );
         }
 
         expect(
-          stepsOf(after.sent).filter((step) => (ORDER[step as keyof typeof ORDER] ?? 99) > ORDER[each.step]),
+          stepsOf(after.sent).filter(
+            (step) => (ORDER[step as keyof typeof ORDER] ?? 99) > ORDER[each.step],
+          ),
           `${each.label}: no later step is sent`,
         ).toEqual([]);
 
         if (
           Result.isFailure(answer) &&
-          ["HostUnavailable", "HostRefused", "HostUnreadable", "WriteMayHaveApplied"].includes(answer.failure._tag)
+          ["HostUnavailable", "HostRefused", "HostUnreadable", "WriteMayHaveApplied"].includes(
+            answer.failure._tag,
+          )
         ) {
           const cause = hiddenCause(answer.failure);
 
@@ -434,7 +480,11 @@ it.effect.prop(
       for (const { label, ask } of world.submodule.refused) {
         const { answer, after } = yield* runCommit(start, ask);
 
-        expect(told(answer), `${label}: NotAFile`).toEqual({ _tag: "NotAFile", path: name, holds: "submodule" });
+        expect(told(answer), `${label}: NotAFile`).toEqual({
+          _tag: "NotAFile",
+          path: name,
+          holds: "submodule",
+        });
         expect(writesOf(after.sent), `${label}: no write`).toEqual([]);
       }
 
@@ -576,21 +626,31 @@ it.effect.prop(
           message: each.message,
           documentation_url: "https://docs.github.com/rest/git",
         });
-        const { answer, after } = yield* runCommit({ ...start, refusals: new Map([[route, refusal]]) }, each.ask);
+        const { answer, after } = yield* runCommit(
+          { ...start, refusals: new Map([[route, refusal]]) },
+          each.ask,
+        );
         const at = after.sent.findIndex((request) => request.route === route);
         const cause = Result.isFailure(answer) ? hiddenCause(answer.failure) : undefined;
 
-        expect(stepsOf(after.sent.slice(0, at + 1)).join(" "), `${each.label}: every earlier check passed`).toMatch(
-          REACHED[each.step],
-        );
+        expect(
+          stepsOf(after.sent.slice(0, at + 1)).join(" "),
+          `${each.label}: every earlier check passed`,
+        ).toMatch(REACHED[each.step]);
         expect(wordOf(answer), `${each.label}: HostRefused denied`).toBe("HostRefused denied");
         expect(
           Schema.is(GitHub.GitHubError)(cause) && Predicate.isTagged(cause.reason, "ClientError")
-            ? { operation: cause.operation, status: cause.reason.status, message: cause.reason.message }
+            ? {
+                operation: cause.operation,
+                status: cause.reason.status,
+                message: cause.reason.message,
+              }
             : cause,
           `${each.label}: the error holds GitHub's very answer`,
         ).toEqual({ operation: route, status: each.status, message: each.message });
-        expect([...refsOf(after, repository)], `${each.label}: no ref moved`).toEqual([...refsOf(start, repository)]);
+        expect([...refsOf(after, repository)], `${each.label}: no ref moved`).toEqual([
+          ...refsOf(start, repository),
+        ]);
 
         const again = each.status === 422 ? AGAIN[each.step] : undefined;
         const later = stepsOf(after.sent.slice(at + 1));
@@ -601,7 +661,9 @@ it.effect.prop(
         ).toEqual([]);
 
         if (again !== undefined) {
-          expect(later.length, `${each.label}: a 422 at a ref write is read again`).toBeGreaterThan(0);
+          expect(later.length, `${each.label}: a 422 at a ref write is read again`).toBeGreaterThan(
+            0,
+          );
         }
       }
     }),

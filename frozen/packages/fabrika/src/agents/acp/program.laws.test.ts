@@ -10,6 +10,7 @@ import {
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { MsgOf } from "../../program/program.ts";
 import { memoryStorage, type StateSchema } from "../../program/storage.ts";
 import { acpProgram } from "./program.ts";
@@ -157,7 +158,11 @@ describe("the acp program's kinds are kept", () => {
   });
 
   it("every transcript it reaches from its init saves and loads back equal", async () => {
-    await keepsEvery(transcript.machine, transcript.state, transcriptLists(fc.constantFrom(...OTHER)));
+    await keepsEvery(
+      transcript.machine,
+      transcript.state,
+      transcriptLists(fc.constantFrom(...OTHER)),
+    );
   });
 
   // A known bug until the transcript read its counts with Object.hasOwn: an update kind named as a
@@ -166,7 +171,12 @@ describe("the acp program's kinds are kept", () => {
   it.each(["constructor", "__proto__"])(
     "every transcript it reaches from its init saves and loads back equal, with an update kind named %s",
     async (what) => {
-      await keepsEvery(transcript.machine, transcript.state, transcriptLists(fc.constant(what)), 100);
+      await keepsEvery(
+        transcript.machine,
+        transcript.state,
+        transcriptLists(fc.constant(what)),
+        100,
+      );
     },
   );
 
@@ -197,7 +207,9 @@ describe("the acp program's kinds are kept", () => {
       };
       await expect(
         keepsEvery(readsInherited, transcript.state, transcriptLists(fc.constant(what)), 100),
-      ).rejects.toThrow(`Counterexample: [[{"type":"seen","events":[{"kind":"other","what":"${what}"}]}]]`);
+      ).rejects.toThrow(
+        `Counterexample: [[{"type":"seen","events":[{"kind":"other","what":"${what}"}]}]]`,
+      );
       const once = foldEvents(readsInherited, ctx, null, [
         { type: "seen", events: [{ kind: "other", what }] },
       ]).finalState;
@@ -211,9 +223,14 @@ describe("the acp program's kinds are kept", () => {
       ...real,
       update: {
         ...real.update,
-        told: (s, m) => [{ ...s, told: s.told + 1, waiting: [...s.waiting, { ...m, n: s.told + 1 }] }, []],
+        told: (s, m) => [
+          { ...s, told: s.told + 1, waiting: [...s.waiting, { ...m, n: s.told + 1 }] },
+          [],
+        ],
       },
     };
-    await expect(keepsEvery(keepsTheMsg, session.state, sessionLists, 20)).rejects.toThrow(/Counterexample/);
+    await expect(keepsEvery(keepsTheMsg, session.state, sessionLists, 20)).rejects.toThrow(
+      /Counterexample/,
+    );
   });
 });

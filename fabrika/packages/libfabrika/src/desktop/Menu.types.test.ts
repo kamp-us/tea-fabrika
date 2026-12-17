@@ -3,6 +3,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
 import type * as Access from "../access/Access.ts";
 import * as Menu from "./Menu.ts";
 import * as Contract from "./PersonCheck.ts";
@@ -15,13 +16,21 @@ const types = () => {
   expectTypeOf<typeof Menu.Row.Type.as>().toEqualTypeOf<Kind>();
   expectTypeOf<typeof Menu.Client.Type.as>().toEqualTypeOf<Kind>();
   expectTypeOf<Contract.PersonCheck["Service"]>().toEqualTypeOf<{
-    readonly ask: (reason: string) => Effect.Effect<typeof Contract.Answer.Type, Contract.PersonCheckError>;
+    readonly ask: (
+      reason: string,
+    ) => Effect.Effect<typeof Contract.Answer.Type, Contract.PersonCheckError>;
   }>();
-  expectTypeOf<typeof Contract.PersonCheckError.Type.reason>().toEqualTypeOf<Contract.Unavailable>();
+  expectTypeOf<
+    typeof Contract.PersonCheckError.Type.reason
+  >().toEqualTypeOf<Contract.Unavailable>();
   expectTypeOf<Contract.Unavailable["cause"]>().toEqualTypeOf<unknown>();
-  expectTypeOf<"layer" extends keyof typeof Contract.PersonCheck ? true : false>().toEqualTypeOf<false>();
+  expectTypeOf<
+    "layer" extends keyof typeof Contract.PersonCheck ? true : false
+  >().toEqualTypeOf<false>();
   expectTypeOf<"layer" extends keyof typeof Contract ? true : false>().toEqualTypeOf<false>();
-  expectTypeOf<ReturnType<typeof PersonCheckTest.layer>>().toEqualTypeOf<Layer.Layer<Contract.PersonCheck>>();
+  expectTypeOf<ReturnType<typeof PersonCheckTest.layer>>().toEqualTypeOf<
+    Layer.Layer<Contract.PersonCheck>
+  >();
 
   const badLines = () => {
     // @ts-expect-error A new access kind must acquire words before any client can show it.

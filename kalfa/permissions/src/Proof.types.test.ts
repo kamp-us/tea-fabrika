@@ -3,13 +3,17 @@
 // `it` runs a real proof through `Schema.isSchema` and reads the root's exports.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
+
 import * as Permissions from "./index.ts";
 import { Model, Permission, type Proof, Relation } from "./index.ts";
 import * as PermissionsMemory from "./MemoryStore.ts";
 
 const library = Model.make("library")
   .type("reader", {})
-  .type("book", { relations: { editor: Relation.many(["reader"]) }, permissions: { edit: (r) => r.union("editor") } });
+  .type("book", {
+    relations: { editor: Relation.many(["reader"]) },
+    permissions: { edit: (r) => r.union("editor") },
+  });
 
 class MayEdit extends Permission<MayEdit>()("t2092/proof/MayEdit", {
   model: library,
@@ -21,7 +25,11 @@ class MayEdit extends Permission<MayEdit>()("t2092/proof/MayEdit", {
 // the `isSchema` line is red.
 const proofTypes = () => {
   // @ts-expect-error an object literal with the three fields is no proof of the class
-  const literal: Proof<MayEdit> = { subject: "reader:ann", permission: "edit", object: "book:dune" };
+  const literal: Proof<MayEdit> = {
+    subject: "reader:ann",
+    permission: "edit",
+    object: "book:dune",
+  };
 
   expectTypeOf(literal).toBeObject();
   expectTypeOf<Proof<MayEdit>>().not.toExtend<Schema.Top>();
@@ -37,7 +45,9 @@ it.effect(
 
       const proof = yield* MayEdit.check("reader:ann", "book:dune").pipe(
         Effect.provide(
-          PermissionsMemory.layer(library, [{ subject: "reader:ann", relation: "editor", object: "book:dune" }]),
+          PermissionsMemory.layer(library, [
+            { subject: "reader:ann", relation: "editor", object: "book:dune" },
+          ]),
         ),
       );
 

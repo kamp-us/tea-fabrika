@@ -14,6 +14,7 @@ workspace. The builder runs them for real.
 ```ts
 // The recipe for git (tried, publint and attw aside): kalfa/git/tsdown.config.ts
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -44,7 +45,10 @@ export default defineConfig({
   unbundle: true,
   sourcemap: true,
   dts: { sourcemap: true },
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   exports: { devExports: true },
   publint: { level: "error" },
   attw: { level: "error" },
@@ -134,37 +138,37 @@ export default defineConfig({
 
 ## What the trial proved
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| G1 | The recipe with an entry array, no build tsconfig | exit 1: `TS4023` in `ProcessFetch.test-support.ts` and `ProcessRepository.test-support.ts` (`StandIn` cannot be named). |
-| G2 | G1 with `tsconfig: "tsconfig.build.json"` (tests left out) | exit 0, 70 files: 13 `.js`, 13 `.d.ts`, their maps, and `dist/internal/*.js` with maps (`lookup.d.ts` too, which `CommitEdit.d.ts` names). |
-| G3 | G2's written manifest | `exports` became `./MemoryRepository` and `./ProcessRepository`: `./memory` and `./process` lost. |
-| G4 | G2 with the object `entry` | exit 0; `exports` and `publishConfig.exports` have `./memory` (`./dist/memory.js`) and `./process` (`./dist/process.js`), sorted, plus `./package.json`. |
-| G5 | `dist/process.js` and `dist/process.d.ts` imports | `.js`: `./Commit.js` and the other own files, `effect`, `effect/FileSystem`, `effect/process`. `.d.ts`: `./Repository.js`, `./Settings.js`, `effect`, `effect/FileSystem`, `effect/process`. |
-| G6 | `dist/process.js.map` and `.d.ts.map` `sources` | `["../src/ProcessRepository.ts"]` each. |
-| G7 | Plant: `import { spawn } from "node:child_process"` exported from `ProcessRepository.ts` | exit 1: `node:child_process is imported in process.d.ts but is not included in deps.onlyImport option.` and the same for `process.js`. |
-| G8 | Plant: `export { settings } from "./RepositoryTest.ts"` in `Remote.ts`, peers without vitest | exit 1: `@effect/vitest is imported in Fetch.answers.test-support.js but is not included in deps.onlyImport` (and more files). |
-| G9 | code-graph `--unreachable` on `kalfa/git`, today | 0 unreachable. |
-| G10 | G9 with `./test` and `./test/History` out of `exports` | 1: `only-called-from-tests src/RepositoryTest.ts:suite`. |
-| G11 | G10 with the two files renamed `*.test-support.ts` and 32 files' imports changed | 0 unreachable; `test-support-surface` 161 to 162. |
-| G12 | The plain recipe (no build tsconfig) with `export interface StandIn` | exit 0, no test file in `dist/`. Doubt 1's other way. |
+| #   | What was tried                                                                               | Result                                                                                                                                                                                       |
+| --- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1  | The recipe with an entry array, no build tsconfig                                            | exit 1: `TS4023` in `ProcessFetch.test-support.ts` and `ProcessRepository.test-support.ts` (`StandIn` cannot be named).                                                                      |
+| G2  | G1 with `tsconfig: "tsconfig.build.json"` (tests left out)                                   | exit 0, 70 files: 13 `.js`, 13 `.d.ts`, their maps, and `dist/internal/*.js` with maps (`lookup.d.ts` too, which `CommitEdit.d.ts` names).                                                   |
+| G3  | G2's written manifest                                                                        | `exports` became `./MemoryRepository` and `./ProcessRepository`: `./memory` and `./process` lost.                                                                                            |
+| G4  | G2 with the object `entry`                                                                   | exit 0; `exports` and `publishConfig.exports` have `./memory` (`./dist/memory.js`) and `./process` (`./dist/process.js`), sorted, plus `./package.json`.                                     |
+| G5  | `dist/process.js` and `dist/process.d.ts` imports                                            | `.js`: `./Commit.js` and the other own files, `effect`, `effect/FileSystem`, `effect/process`. `.d.ts`: `./Repository.js`, `./Settings.js`, `effect`, `effect/FileSystem`, `effect/process`. |
+| G6  | `dist/process.js.map` and `.d.ts.map` `sources`                                              | `["../src/ProcessRepository.ts"]` each.                                                                                                                                                      |
+| G7  | Plant: `import { spawn } from "node:child_process"` exported from `ProcessRepository.ts`     | exit 1: `node:child_process is imported in process.d.ts but is not included in deps.onlyImport option.` and the same for `process.js`.                                                       |
+| G8  | Plant: `export { settings } from "./RepositoryTest.ts"` in `Remote.ts`, peers without vitest | exit 1: `@effect/vitest is imported in Fetch.answers.test-support.js but is not included in deps.onlyImport` (and more files).                                                               |
+| G9  | code-graph `--unreachable` on `kalfa/git`, today                                             | 0 unreachable.                                                                                                                                                                               |
+| G10 | G9 with `./test` and `./test/History` out of `exports`                                       | 1: `only-called-from-tests src/RepositoryTest.ts:suite`.                                                                                                                                     |
+| G11 | G10 with the two files renamed `*.test-support.ts` and 32 files' imports changed             | 0 unreachable; `test-support-surface` 161 to 162.                                                                                                                                            |
+| G12 | The plain recipe (no build tsconfig) with `export interface StandIn`                         | exit 0, no test file in `dist/`. Doubt 1's other way.                                                                                                                                        |
 
 Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` warning, as in 3199.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`); `kalfa/effect-peers/4.2.0` already runs git's tests. |
-| 2, test libraries | `vitest` and `@effect/vitest` leave `peerDependencies` and `peerDependenciesMeta`; they stay dev dependencies. G8 shows the build fails if a shipped entry imports them. |
-| 3, source ships | `files` below; the builder's tarball listing and map check, as 3199's T2 and T3. |
-| 4, tsdown | The recipe; no knip, no custom dist check. Adds `tsconfig` (doubt 1) and object `entry` (G4), both built-in options. |
-| 5, runtime | `platform: 'neutral'` for all 13 entries, `./process` included (G2, G7). `engines.node` goes. |
-| 6, `/test` entries | `./test` and `./test/History` leave `exports`; their files become test support. |
-| 7, pnpm only | No guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | K1 deleted. |
-| 9, no pack-and-install test | None. |
-| 10, pkg.pr.new | `private: true` goes, so it is a published package (`kalfa/GLOSSARY.md`). |
+| Line                        | Met by                                                                                                                                                                   |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`); `kalfa/effect-peers/4.2.0` already runs git's tests.                                                              |
+| 2, test libraries           | `vitest` and `@effect/vitest` leave `peerDependencies` and `peerDependenciesMeta`; they stay dev dependencies. G8 shows the build fails if a shipped entry imports them. |
+| 3, source ships             | `files` below; the builder's tarball listing and map check, as 3199's T2 and T3.                                                                                         |
+| 4, tsdown                   | The recipe; no knip, no custom dist check. Adds `tsconfig` (doubt 1) and object `entry` (G4), both built-in options.                                                     |
+| 5, runtime                  | `platform: 'neutral'` for all 13 entries, `./process` included (G2, G7). `engines.node` goes.                                                                            |
+| 6, `/test` entries          | `./test` and `./test/History` leave `exports`; their files become test support.                                                                                          |
+| 7, pnpm only                | No guard; `prepack` is `tsdown`.                                                                                                                                         |
+| 8, manifest tests go        | K1 deleted.                                                                                                                                                              |
+| 9, no pack-and-install test | None.                                                                                                                                                                    |
+| 10, pkg.pr.new              | `private: true` goes, so it is a published package (`kalfa/GLOSSARY.md`).                                                                                                |
 
 ## The shape
 
@@ -181,16 +185,23 @@ Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` wa
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/git"
+    "directory": "kalfa/git",
   },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
-  "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts", "!src/fixtures"],
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts",
+    "!src/fixtures",
+  ],
   "exports": {
     "./Commit": "./src/Commit.ts",
     "./CommitEdit": "./src/CommitEdit.ts",
@@ -205,11 +216,11 @@ Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` wa
     "./Repository": "./src/Repository.ts",
     "./Settings": "./src/Settings.ts",
     "./Tree": "./src/Tree.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
-    "exports": { /* the same keys, each at ./dist/<key>.js */ },
-    "access": "public"
+    "exports": {/* the same keys, each at ./dist/<key>.js */},
+    "access": "public",
   },
   "peerDependencies": { "effect": "catalog:peers" },
   "devDependencies": {
@@ -222,8 +233,8 @@ Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` wa
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
-  }
+    "vitest": "catalog:",
+  },
 }
 ```
 
@@ -251,6 +262,7 @@ Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` wa
 
   A shipped file that imports an excluded one still pulls it in (TypeScript follows imports), so this hides nothing
   from the build; G8 stays red.
+
 - `git mv src/RepositoryTest.ts src/RepositoryTest.test-support.ts` and `git mv src/HistoryTest.ts
   src/HistoryTest.test-support.ts`. Then every `"./RepositoryTest.ts"` and `"./HistoryTest.ts"` import (32 files, all
   test or test-support) names the new file. Comments that say "RepositoryTest.ts, which is `/test`" (about 8, in
@@ -260,14 +272,14 @@ Every build printed tsdown's `tsgo generator on TypeScript 7.0 is deprecated` wa
 
 ### Package.test.ts
 
-| Law | Fate | Why |
-| --- | --- | --- |
-| K1 (no repo package, no dependencies, one required peer, optional test peers, exact export list, each export a file) | **Deleted** | Line 8. It pins the manifest and fails on the new peers and names. What it held stays held: `layer-rules.json` gives `kalfa-git` `imports: []`; `onlyImport` fails any built import the manifest does not list; publint fails an export to a missing file. |
-| K2 (no file names this repo) | Stays, narrowed | 0047. It reads `package.json` without its `repository` field, as 3199's D12 does. |
-| K3 | Stays | Unchanged. |
-| K4 (the test entries export only what a runner needs) | Stays, new paths | Doubt 2. Title drops "public". |
-| K5 (no fixed limit) | Stays, one edit | `NOT_SCANNED` drops `RepositoryTest|HistoryTest` from its name list: the renamed files match `.test-support.ts`. |
-| K6, K7 | Stay | Unchanged; neither pattern matches the renamed files. |
+| Law                                                                                                                  | Fate             | Why                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| K1 (no repo package, no dependencies, one required peer, optional test peers, exact export list, each export a file) | **Deleted**      | Line 8. It pins the manifest and fails on the new peers and names. What it held stays held: `layer-rules.json` gives `kalfa-git` `imports: []`; `onlyImport` fails any built import the manifest does not list; publint fails an export to a missing file. |
+| K2 (no file names this repo)                                                                                         | Stays, narrowed  | 0047. It reads `package.json` without its `repository` field, as 3199's D12 does.                                                                                                                                                                          |
+| K3                                                                                                                   | Stays            | Unchanged.                                                                                                                                                                                                                                                 |
+| K4 (the test entries export only what a runner needs)                                                                | Stays, new paths | Doubt 2. Title drops "public".                                                                                                                                                                                                                             |
+| K5 (no fixed limit)                                                                                                  | Stays, one edit  | `NOT_SCANNED` drops `RepositoryTest                                                                                                                                                                                                                        | HistoryTest`from its name list: the renamed files match`.test-support.ts`. |
+| K6, K7                                                                                                               | Stay             | Unchanged; neither pattern matches the renamed files.                                                                                                                                                                                                      |
 
 The `QUALITY`, `devOnly`, `Manifest`, `OTHERS` and `EXPORTS` helpers go with K1. The header comment drops K1's
 sentence. K2's change, as a sketch, the same as 3199's D12:
@@ -275,14 +287,16 @@ sentence. K2's change, as a sketch, the same as 3199's D12:
 ```ts
 // Sketch: K2 reads each file's text, but the manifest's `repository`, which names where the source lives by design.
 const textOf = (file: string, text: string): string =>
-  file.endsWith("package.json") ? JSON.stringify({ ...JSON.parse(text), repository: undefined }) : text;
+  file.endsWith("package.json")
+    ? JSON.stringify({ ...JSON.parse(text), repository: undefined })
+    : text;
 ```
 
 ### README and docs
 
 The README's install section, as it becomes:
 
-~~~md
+````md
 ## Install
 
 ```sh
@@ -299,7 +313,7 @@ install the archive:
 (the two pack lines, with `effect @effect/platform-node` and no versions)
 
 The archive holds the built JavaScript, its types, and the source its maps point into.
-~~~
+````
 
 The entry points table loses nothing. Its closing paragraph becomes: "The laws every adapter passes are not published.
 `internal/` and test files are private."
@@ -307,13 +321,13 @@ The entry points table loses nothing. Its closing paragraph becomes: "The laws e
 Lines that turn false with this change, fixed in the same pull request (about 20 lines; the docs ticket owns the
 rest):
 
-| File | Line today | Becomes |
-| --- | --- | --- |
-| `docs/tutorials/first-commit.md` | `effect@4.1.3`; "Today the archive holds the package's TypeScript source ... so we run the program with `tsx`." | `effect`; drop `tsx` and run `node repo.ts` (Node 26 runs a TypeScript file as it is, as diagnostics' tutorial says). The builder runs the tutorial once on the packed archive to prove it. |
-| `docs/how-to/open-a-repository.md` | `@effect/platform-node@4.1.3` | `@effect/platform-node` |
-| `docs/reference/laws.md` | "Not for outside use yet. `@kalfa/git/test` ... may leave the published entry points" | "Not published." The tables stay, headed by file (`RepositoryTest.test-support.ts`, `HistoryTest.test-support.ts`), not import path. |
-| `docs/reference/index.md` | the "Not for outside use" row for `/test` | the row names the laws page as not published. |
-| `docs/explanation/one-service.md` | "`@kalfa/git/test` holds one suite of laws" | "One suite of laws, in the package's source," |
+| File                               | Line today                                                                                                      | Becomes                                                                                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docs/tutorials/first-commit.md`   | `effect@4.1.3`; "Today the archive holds the package's TypeScript source ... so we run the program with `tsx`." | `effect`; drop `tsx` and run `node repo.ts` (Node 26 runs a TypeScript file as it is, as diagnostics' tutorial says). The builder runs the tutorial once on the packed archive to prove it. |
+| `docs/how-to/open-a-repository.md` | `@effect/platform-node@4.1.3`                                                                                   | `@effect/platform-node`                                                                                                                                                                     |
+| `docs/reference/laws.md`           | "Not for outside use yet. `@kalfa/git/test` ... may leave the published entry points"                           | "Not published." The tables stay, headed by file (`RepositoryTest.test-support.ts`, `HistoryTest.test-support.ts`), not import path.                                                        |
+| `docs/reference/index.md`          | the "Not for outside use" row for `/test`                                                                       | the row names the laws page as not published.                                                                                                                                               |
+| `docs/explanation/one-service.md`  | "`@kalfa/git/test` holds one suite of laws"                                                                     | "One suite of laws, in the package's source,"                                                                                                                                               |
 
 `effect@4.1.3` must go, not only for truth: npm refuses an install whose `effect` is below the `^4.2.0` peer.
 
@@ -352,17 +366,17 @@ regenerated with `pnpm install` after any rebase.
 As in 3199, the publish shape is held by the build, not by tests (bar lines 8 and 9). No law takes generated inputs:
 each reads the package's own files at head, and no generated value says what a package ships.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only `effect`. | `node:child_process` in `ProcessRepository.ts` (G7); the law suite exported from `Remote.ts` (G8); `@effect/platform-node` as a value import (3199's T9). |
-| B2 | build | Published `exports` point at files that exist, `types` first. | `dist` dropped from `files`; `default` before `types` with `devExports` off (3199's T12, T13). |
-| B3 | build | Published `exports` point at `dist/` only, under the names `./memory` and `./process`. | Entry back to an array: `./memory` is gone from both maps (G3), and the committed manifest no longer matches the build. |
-| B4 | build | Types are emitted from shipped source only. | Delete the `tsconfig` line: G1's `TS4023` (doubt 1). |
-| L1 | lint (`lint:dead`) | The law suite files are test support, so nothing shipped is only called from tests. | Rename `RepositoryTest.test-support.ts` back to `RepositoryTest.ts` with `./test` out of `exports` (G10). |
-| K2 | test | No file names this repo, the manifest's `repository` aside. | The repo's name in `description`; or skip all of `package.json`, and that plant passes. |
-| K4 | test | New paths, same lists. | Export one more helper from `RepositoryTest.test-support.ts`. |
-| K5 | test | Unchanged rule. | As today. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight from the JSON import (3199's T18). |
+| Law | Kind                | What it says                                                                           | Plant that turns it red                                                                                                                                   |
+| --- | ------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1  | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only `effect`.                                        | `node:child_process` in `ProcessRepository.ts` (G7); the law suite exported from `Remote.ts` (G8); `@effect/platform-node` as a value import (3199's T9). |
+| B2  | build               | Published `exports` point at files that exist, `types` first.                          | `dist` dropped from `files`; `default` before `types` with `devExports` off (3199's T12, T13).                                                            |
+| B3  | build               | Published `exports` point at `dist/` only, under the names `./memory` and `./process`. | Entry back to an array: `./memory` is gone from both maps (G3), and the committed manifest no longer matches the build.                                   |
+| B4  | build               | Types are emitted from shipped source only.                                            | Delete the `tsconfig` line: G1's `TS4023` (doubt 1).                                                                                                      |
+| L1  | lint (`lint:dead`)  | The law suite files are test support, so nothing shipped is only called from tests.    | Rename `RepositoryTest.test-support.ts` back to `RepositoryTest.ts` with `./test` out of `exports` (G10).                                                 |
+| K2  | test                | No file names this repo, the manifest's `repository` aside.                            | The repo's name in `description`; or skip all of `package.json`, and that plant passes.                                                                   |
+| K4  | test                | New paths, same lists.                                                                 | Export one more helper from `RepositoryTest.test-support.ts`.                                                                                             |
+| K5  | test                | Unchanged rule.                                                                        | As today.                                                                                                                                                 |
+| T   | type                | `tsdown.config.ts` type-checks under the package's `tsc`.                              | Read `pkg.dependencies` straight from the JSON import (3199's T18).                                                                                       |
 
 The builder runs B1 to B4's plants and `lint:dead` (or `code-graph kalfa/git --unreachable --node-kinds
 node-kinds.json`) and shows the tarball listing as evidence: no test, test-support or fixture file, `docs/` present,
@@ -371,20 +385,20 @@ every map resolving inside it. No law covers `docs` staying in `files`: a law th
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/tsdown.config.ts` | New, the recipe | about 35 |
-| `kalfa/git/tsconfig.build.json` | New | 0 (5 lines of config) |
-| `kalfa/git/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 (1 line) |
-| `kalfa/git/package.json` | As sketched; export maps written by tsdown | 0 (about 40 lines changed) |
-| `kalfa/git/src/RepositoryTest.ts`, `HistoryTest.ts` | `git mv` to `*.test-support.ts`, headers reworded | 0 |
-| 32 test and test-support files in `kalfa/git/src` | One import path each; about 8 comments | 0 |
-| `kalfa/git/src/Repository.ts` | Header drops the `test` entry | 1 (a doc comment) |
-| `kalfa/git/src/Package.test.ts` | K1 and its helpers out; K2 narrowed; K4 paths; K5 regex | 0 (about 70 out, 8 in) |
-| `kalfa/git/README.md` | Install section, last paragraph of entry points | 0 |
-| `kalfa/git/docs/` (5 pages) | The lines in the table above | 0 |
-| `.changeset/kalfa-git-first-release.md` | New | 0 |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
+| File                                                | Change                                                  | Product lines expected     |
+| --------------------------------------------------- | ------------------------------------------------------- | -------------------------- |
+| `kalfa/git/tsdown.config.ts`                        | New, the recipe                                         | about 35                   |
+| `kalfa/git/tsconfig.build.json`                     | New                                                     | 0 (5 lines of config)      |
+| `kalfa/git/tsconfig.json`                           | `include` gains `tsdown.config.ts`                      | 0 (1 line)                 |
+| `kalfa/git/package.json`                            | As sketched; export maps written by tsdown              | 0 (about 40 lines changed) |
+| `kalfa/git/src/RepositoryTest.ts`, `HistoryTest.ts` | `git mv` to `*.test-support.ts`, headers reworded       | 0                          |
+| 32 test and test-support files in `kalfa/git/src`   | One import path each; about 8 comments                  | 0                          |
+| `kalfa/git/src/Repository.ts`                       | Header drops the `test` entry                           | 1 (a doc comment)          |
+| `kalfa/git/src/Package.test.ts`                     | K1 and its helpers out; K2 narrowed; K4 paths; K5 regex | 0 (about 70 out, 8 in)     |
+| `kalfa/git/README.md`                               | Install section, last paragraph of entry points         | 0                          |
+| `kalfa/git/docs/` (5 pages)                         | The lines in the table above                            | 0                          |
+| `.changeset/kalfa-git-first-release.md`             | New                                                     | 0                          |
+| `pnpm-lock.yaml`                                    | From `pnpm install`                                     | 0                          |
 
 ## Size
 

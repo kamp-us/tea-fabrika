@@ -1,11 +1,28 @@
 import { structuralHash } from "@demlik/tea";
+
 import { criterionId, planOf, taskId, ticketId } from "../ids.ts";
 import type { Built } from "../stages/build/form.ts";
 import { noRun, type Settings } from "../stages/review/reviewer.ts";
-import { MAX_RUNS, pushTask, readTask, type Task, type TaskCmd, task } from "../stages/task/machine.ts";
+import {
+  MAX_RUNS,
+  pushTask,
+  readTask,
+  type Task,
+  type TaskCmd,
+  task,
+} from "../stages/task/machine.ts";
 import { type TaskView, taskGate } from "../stages/task/view.ts";
 import { closes } from "./build.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // One task's build under every order of messages: its world and its laws.
 //
@@ -27,7 +44,15 @@ const view = (patch: Partial<TaskView> = {}): TaskView => ({
   number: 7,
   title: "windows",
   body: "b",
-  criteria: [{ id: criterionId("c1"), version: 1, text: "every window opens", checked: false, evidence: null }],
+  criteria: [
+    {
+      id: criterionId("c1"),
+      version: 1,
+      text: "every window opens",
+      checked: false,
+      evidence: null,
+    },
+  ],
   approved: true,
   live: true,
   closed: false,
@@ -98,7 +123,8 @@ export function taskWorld(): World<Task, Msg, TaskCmd> {
   };
 }
 
-const pushesIn = (cmds: readonly TaskCmd[]) => cmds.flatMap((c) => (c.type === "task_push" ? [c] : []));
+const pushesIn = (cmds: readonly TaskCmd[]) =>
+  cmds.flatMap((c) => (c.type === "task_push" ? [c] : []));
 
 const runOf = (s: Task): number | null => (s.phase === "building" ? s.run : null);
 
@@ -120,7 +146,9 @@ export function taskLaws<S extends Task>(): readonly Law<S, Msg, TaskCmd>[] {
           }
 
           if (push.base !== now.base || push.branch !== now.branch) {
-            return broke(`pushed ${push.branch} from ${push.base}, read ${now.branch} at ${now.base}`);
+            return broke(
+              `pushed ${push.branch} from ${push.base}, read ${now.branch} at ${now.base}`,
+            );
           }
         }
 
@@ -150,7 +178,9 @@ export function taskLaws<S extends Task>(): readonly Law<S, Msg, TaskCmd>[] {
       return run !== null && run > MAX_RUNS ? `run ${run} of ${MAX_RUNS}` : null;
     }),
     law<S, Msg, TaskCmd>("an ended task sends nothing", ({ prev, cmds }) =>
-      prev.phase === "over" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after the task ended` : null,
+      prev.phase === "over" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after the task ended`
+        : null,
     ),
   ];
 }
@@ -163,7 +193,9 @@ export function showTaskMsg(m: Msg): string {
     case "task_read_ok":
       return `task read: ${taskGate(m.value).answer === "go" ? "go" : JSON.stringify(taskGate(m.value))}`;
     case "task_built": {
-      const name = Object.entries(TASK_BUILTS).find(([, b]) => structuralHash(b) === structuralHash(m.built))?.[0];
+      const name = Object.entries(TASK_BUILTS).find(
+        ([, b]) => structuralHash(b) === structuralHash(m.built),
+      )?.[0];
       return `builder hands back "${name ?? "?"}" (run ${m.run})`;
     }
     case "task_failed":

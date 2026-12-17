@@ -5,6 +5,7 @@
  */
 import { Function, Schema } from "effect";
 import type { Effect } from "effect";
+
 import type { Attached, AttachmentError } from "./attachment.ts";
 
 /** The two calls of a held socket that the attachment needs. */
@@ -33,7 +34,9 @@ const held = <A, RD, RE>(note: Schema.Codec<A, unknown, RD, RE>) =>
   });
 
 // Each note schema's attachment schema, built on its first use and held only while the app holds its note schema.
-const helds = Function.memoize((note: Schema.Codec<unknown, unknown, unknown, unknown>) => held(note));
+const helds = Function.memoize((note: Schema.Codec<unknown, unknown, unknown, unknown>) =>
+  held(note),
+);
 
 /**
  * The attachment with the note under the app's own schema, in its JSON form, so what the platform clones is what the schema writes.
@@ -56,16 +59,20 @@ export const read = (socket: AttachedSocket) => socket.getAttachment(State);
  *
  * @internal
  */
-export const write = (socket: AttachedSocket, state: typeof State.Type): Effect.Effect<void, AttachmentError> =>
-  socket.setAttachment(State, state);
+export const write = (
+  socket: AttachedSocket,
+  state: typeof State.Type,
+): Effect.Effect<void, AttachmentError> => socket.setAttachment(State, state);
 
 /**
  * Reads the attachment with the note under the app's schema.
  *
  * @internal
  */
-export const readNote = <A, RD, RE>(socket: AttachedSocket, note: Schema.Codec<A, unknown, RD, RE>) =>
-  socket.getAttachment(Held(note));
+export const readNote = <A, RD, RE>(
+  socket: AttachedSocket,
+  note: Schema.Codec<A, unknown, RD, RE>,
+) => socket.getAttachment(Held(note));
 
 /**
  * Writes the note under the app's schema, keeping the rest of the state.
@@ -77,4 +84,5 @@ export const writeNote = <A, RD, RE>(
   note: Schema.Codec<A, unknown, RD, RE>,
   state: Omit<typeof State.Type, "note">,
   value: A,
-): Effect.Effect<void, AttachmentError, RE> => socket.setAttachment(Held(note), { ...state, note: value });
+): Effect.Effect<void, AttachmentError, RE> =>
+  socket.setAttachment(Held(note), { ...state, note: value });

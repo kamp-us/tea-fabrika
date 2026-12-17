@@ -8,15 +8,17 @@ two unions: `Refusal`, it will not keep this entry, and `Failure`, it could not 
 Hold the Ledger's error as a field, and make it the `cause`, so a printed error and a failed span name it:
 
 ```ts
-import { Console, Effect, Redacted, Schema } from "effect";
 import { EntryId, Failure, Ledger, Refusal, StorageFailed } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Redacted, Schema } from "effect";
 
 class ChatRefused extends Schema.TaggedError<ChatRefused>()("ChatRefused", { reason: Refusal }) {
   override readonly cause = this.reason;
 }
 
-class ChatUnavailable extends Schema.TaggedError<ChatUnavailable>()("ChatUnavailable", { reason: Failure }) {
+class ChatUnavailable extends Schema.TaggedError<ChatUnavailable>()("ChatUnavailable", {
+  reason: Failure,
+}) {
   override readonly cause = this.reason;
 }
 

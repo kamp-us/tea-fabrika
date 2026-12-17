@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { Format } from "@kalfa/transport";
 import { Arbitrary, Cause, Effect, Exit, Option, Schema } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { between, defectText, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
 import { decide, type Step } from "./internal/step.ts";
@@ -22,7 +23,11 @@ type Texture = typeof texture extends Arbitrary.Arbitrary<infer A> ? A : never;
 /** What a value is, by its class: the step it must give is read from this, never from the wire. */
 type Kind =
   | { readonly _: "open"; readonly log: string }
-  | { readonly _: "call"; readonly tag: "Append" | "Read" | "Wait" | "Streams" | "Follow"; readonly ref: number }
+  | {
+      readonly _: "call";
+      readonly tag: "Append" | "Read" | "Wait" | "Streams" | "Follow";
+      readonly ref: number;
+    }
   | { readonly _: "interrupt"; readonly ref: number }
   | { readonly _: "misshapen"; readonly ref: number; readonly tag: string | undefined }
   | { readonly _: "noise" };
@@ -39,11 +44,21 @@ const valuesOf = (t: Texture): ReadonlyArray<Drawn> => {
 
   return [
     { label: "Open app", value: { _tag: "Open", log: "app" }, kind: { _: "open", log: "app" } },
-    { label: "Open spans", value: { _tag: "Open", log: "spans" }, kind: { _: "open", log: "spans" } },
+    {
+      label: "Open spans",
+      value: { _tag: "Open", log: "spans" },
+      kind: { _: "open", log: "spans" },
+    },
     { label: "Open of no log", value: { _tag: "Open", log: `x-${t.word}` }, kind: { _: "noise" } },
     {
       label: "Append",
-      value: { _tag: "Append", ref: t.ref, stream, id: t.word, entry: { type: "T", body: { w: t.word } } },
+      value: {
+        _tag: "Append",
+        ref: t.ref,
+        stream,
+        id: t.word,
+        entry: { type: "T", body: { w: t.word } },
+      },
       kind: { _: "call", tag: "Append", ref: t.ref },
     },
     {
@@ -83,7 +98,11 @@ const valuesOf = (t: Texture): ReadonlyArray<Drawn> => {
       value: { _tag: "Follow", ref: t.ref, stream, after: t.after },
       kind: { _: "call", tag: "Follow", ref: t.ref },
     },
-    { label: "Interrupt", value: { _tag: "Interrupt", ref: t.ref }, kind: { _: "interrupt", ref: t.ref } },
+    {
+      label: "Interrupt",
+      value: { _tag: "Interrupt", ref: t.ref },
+      kind: { _: "interrupt", ref: t.ref },
+    },
     ...(["Append", "Wait", "Read", "Streams", "Follow"] as const).map((tag) => ({
       label: `a bad ${tag}`,
       value: { _tag: tag, ref: t.ref, stream: 7, after: "no", prefix: 9 },
@@ -94,20 +113,32 @@ const valuesOf = (t: Texture): ReadonlyArray<Drawn> => {
       value: { _tag: `Z${t.tag}`, ref: t.ref },
       kind: { _: "misshapen", ref: t.ref, tag: `Z${t.tag}` },
     },
-    { label: "a ref and no tag", value: { ref: t.ref }, kind: { _: "misshapen", ref: t.ref, tag: undefined } },
+    {
+      label: "a ref and no tag",
+      value: { ref: t.ref },
+      kind: { _: "misshapen", ref: t.ref, tag: undefined },
+    },
     { label: "a negative ref", value: { _tag: "Append", ref: -1 - t.ref }, kind: { _: "noise" } },
     { label: "a word", value: t.word, kind: { _: "noise" } },
     { label: "a number", value: t.after, kind: { _: "noise" } },
     { label: "null", value: null, kind: { _: "noise" } },
     { label: "an object with no ref", value: { hello: t.word }, kind: { _: "noise" } },
-    { label: "a hello's value", value: { versions: [1], features: [], proof: t.word }, kind: { _: "noise" } },
+    {
+      label: "a hello's value",
+      value: { versions: [1], features: [], proof: t.word },
+      kind: { _: "noise" },
+    },
   ];
 };
 
 /** (g): the sets of logs a host serves: the class's, and Node's. */
 const SERVED: ReadonlyArray<ReadonlySet<Log>> = [new Set(["app"]), new Set(["app", "spans"])];
 
-const OPENED: ReadonlyArray<Option.Option<Log>> = [Option.none(), Option.some("app"), Option.some("spans")];
+const OPENED: ReadonlyArray<Option.Option<Log>> = [
+  Option.none(),
+  Option.some("app"),
+  Option.some("spans"),
+];
 
 /** What the step must be, written from the class of the value: a step, with a defect answer read as its tag, ref and kind. */
 /** A step as the law writes it: its tag, and whatever else it holds. */
@@ -148,7 +179,8 @@ const seen = (step: Step): unknown => {
       return { _tag: "Run", log: step.log, call: { _tag: step.call._tag, ref: step.call.ref } };
     case "Answer": {
       const answer = step.answer;
-      const exit: Exit.Exit<unknown, unknown> | undefined = "exit" in answer ? answer.exit : undefined;
+      const exit: Exit.Exit<unknown, unknown> | undefined =
+        "exit" in answer ? answer.exit : undefined;
 
       return {
         _tag: "Answer",
@@ -156,7 +188,9 @@ const seen = (step: Step): unknown => {
           _tag: answer._tag,
           ref: "ref" in answer ? answer.ref : undefined,
           defect:
-            exit !== undefined && Exit.isFailure(exit) && Cause.hasDies(exit.cause) ? defectText(exit) : undefined,
+            exit !== undefined && Exit.isFailure(exit) && Cause.hasDies(exit.cause)
+              ? defectText(exit)
+              : undefined,
         },
       };
     }

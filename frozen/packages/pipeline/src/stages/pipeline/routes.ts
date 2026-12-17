@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { AskFor, askedFor, askedStep, LaneStep, STEPS } from "../../tickets/steps.ts";
 import type { BuildName } from "../build/outcome.ts";
 import type { ExamOutcome } from "../exam/machine.ts";
@@ -34,7 +35,15 @@ export { AskFor, askedFor, askedStep, LaneStep, STEPS };
  * conflict. `mutant`: the one left alive. `nothing_changed`: the run before changed nothing.
  * `disputed`: what the builder disputes, for a fresh review (jidoka row 45).
  */
-export const With = Schema.Literals(["names", "findings", "comment", "files", "mutant", "nothing_changed", "disputed"]);
+export const With = Schema.Literals([
+  "names",
+  "findings",
+  "comment",
+  "files",
+  "mutant",
+  "nothing_changed",
+  "disputed",
+]);
 export type With = typeof With.Type;
 
 /**
@@ -106,7 +115,12 @@ const cannot = (law: string): Move => ({ _tag: "cannot", law });
 /** The names the lane's step bodies make in program.ts, on top of their stage's (experiment 193's `MADE`). */
 const MADE = {
   plan: ["stuck:unchecked"],
-  exam_review: ["stuck:head_moved", "send:builder:conflicts", "stuck:checks_not_run", "send:builder:checks_red"],
+  exam_review: [
+    "stuck:head_moved",
+    "send:builder:conflicts",
+    "stuck:checks_not_run",
+    "send:builder:checks_red",
+  ],
   build: [
     "send:builder:checks_red",
     "stuck:checks_not_run",

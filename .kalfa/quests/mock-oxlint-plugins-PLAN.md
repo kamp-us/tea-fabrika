@@ -31,10 +31,10 @@ expect(reports).toEqual(keys.map((key) => ({ node: key, message })));
         "mock": "Give the code a service and provide a test layer.",
         "doMock": "Give the code a service and provide a test layer.",
         "spyOn": "Put the call behind a service and record it in the law's layer.",
-        "stubEnv": "Read through Config and provide a ConfigProvider layer."
-      }
-    ]
-  }
+        "stubEnv": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -43,7 +43,7 @@ is not touched. It builds (no `vi` mock,
 spy or env stub in a test) (the
 Recorder replaces `vi.fn`)
 (a test gets its tools from our test package), on
- (no list lets broken code pass)
+(no list lets broken code pass)
 and (one pull request per
 sweep). (Amendment 2026-11-15: the decisions named here.)
 
@@ -96,7 +96,9 @@ import { expect, it } from "vitest"; // `vi` leaves the import
 it("format: diagnostic names the five words and offers no autofix", () => {
   const reports: Array<Diagnostic> = [];
   // This diagnostic check supplies only the Context method this rule calls.
-  const context: Pick<Context, "report"> = { report: (diagnostic) => void reports.push(diagnostic) };
+  const context: Pick<Context, "report"> = {
+    report: (diagnostic) => void reports.push(diagnostic),
+  };
   const visitor = noQuestionWordKey.create(context as Context);
   // ... the same keys and the same loop as today ...
   expect(reports).toEqual(
@@ -135,7 +137,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -146,17 +148,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["oxlint-plugins/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "error",
       // Written out again, since an override replaces options: the four Reflect entries (`Reflect.get`, `Reflect.set`, `Reflect.has`, `globalThis.Reflect`), of the Reflect ban's tooling block, which has no `JSON.parse` entry.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -200,12 +222,12 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| M1, the `format` law: the rule reports each of the five question-word keys once, in order, with the one message and no autofix, and does not report an identifier key | test | format: the one exact message, over the five fixed words; the generated laws above it in the file stay as they are | in `oxlint-plugins/no-question-word-key.ts`, add `fix: () => null` to the report object, or skip the report for `"how"`: `reports` differs from the expected list and M1 is red | `oxlint-plugins/no-question-word-key.test.ts` |
-| M2, the lock refuses `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` and `vi.stubEnv`, and `v.fn` after `import { vi as v }`, in a test file under `oxlint-plugins/`, and takes a plain list. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run under `oxlint-plugins/`, and its plant lines are node's shared `VI_METHODS` set, with this plan's `v.fn` and plain-list lines added to it | test, of a lint rule | scenario: the real oxlint over the planted file through the repo's own config, as every built-in plant runs | delete the new override: the six refused lines stop firing and M2 is red. Before the override exists M2 is red the same way. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | `oxlint-plugins/builtin-plants.ts` |
-| M3, the lock is on only where the folder is at zero: it fires on a planted `vi.fn()` under `oxlint-plugins/` and not on the same line under `next/` or `packages/` | test, of a lint config | scenario: the "rules that apply by path" block's `plantIn` | (a) move the rule to the root `rules`: the `next/` and `packages/` rows turn red. (b) drop `oxlint-plugins/**` from `files`: its row turns red | `oxlint-plugins/plants.test.ts` |
-| M4, the folder is at zero: `pnpm lint` passes with the lock an error, and no `oxlint-disable` line names it | lint | lint | put back `const report = vi.fn();`: `pnpm lint` exits 1 and names `no-question-word-key.test.ts` | `oxlint-plugins/no-question-word-key.test.ts` |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                      | Kind (lint, type or test?) | Generator                                                                                                          | Plant                                                                                                                                                                                                                                                                                                                                                                      | Where                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| M1, the `format` law: the rule reports each of the five question-word keys once, in order, with the one message and no autofix, and does not report an identifier key                                                                                                                                                                                                                                    | test                       | format: the one exact message, over the five fixed words; the generated laws above it in the file stay as they are | in `oxlint-plugins/no-question-word-key.ts`, add `fix: () => null` to the report object, or skip the report for `"how"`: `reports` differs from the expected list and M1 is red                                                                                                                                                                                            | `oxlint-plugins/no-question-word-key.test.ts` |
+| M2, the lock refuses `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` and `vi.stubEnv`, and `v.fn` after `import { vi as v }`, in a test file under `oxlint-plugins/`, and takes a plain list. Amendment 2026-11-15 (merge session ruling 2): this is node's M1 run under `oxlint-plugins/`, and its plant lines are node's shared `VI_METHODS` set, with this plan's `v.fn` and plain-list lines added to it | test, of a lint rule       | scenario: the real oxlint over the planted file through the repo's own config, as every built-in plant runs        | delete the new override: the six refused lines stop firing and M2 is red. Before the override exists M2 is red the same way. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | `oxlint-plugins/builtin-plants.ts`            |
+| M3, the lock is on only where the folder is at zero: it fires on a planted `vi.fn()` under `oxlint-plugins/` and not on the same line under `next/` or `packages/`                                                                                                                                                                                                                                       | test, of a lint config     | scenario: the "rules that apply by path" block's `plantIn`                                                         | (a) move the rule to the root `rules`: the `next/` and `packages/` rows turn red. (b) drop `oxlint-plugins/**` from `files`: its row turns red                                                                                                                                                                                                                             | `oxlint-plugins/plants.test.ts`               |
+| M4, the folder is at zero: `pnpm lint` passes with the lock an error, and no `oxlint-disable` line names it                                                                                                                                                                                                                                                                                              | lint                       | lint                                                                                                               | put back `const report = vi.fn();`: `pnpm lint` exits 1 and names `no-question-word-key.test.ts`                                                                                                                                                                                                                                                                           | `oxlint-plugins/no-question-word-key.test.ts` |
 
 - **The plant entry for M2,** a sketch, in the `vitest` group of `BUILTIN_PLANTS`:
 
@@ -252,15 +274,15 @@ amended 2026-11-15), after these steps, one fresh agent each, in its own box.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| `oxlint-plugins/no-question-word-key.test.ts` | tests | tests | M1: the `vi.fn` becomes a plain list, `vi` leaves the import, about 6 lines |
-| `.oxlintrc.json` | tests | none | M2 to M4: the one override after the `oxc/no-accumulating-spread` one, about 15 lines |
-| `oxlint-plugins/builtin-plants.ts` | tests | tests | M2: the plant entry, about 14 lines |
-| `oxlint-plugins/plants.test.ts` | tests | tests | M3: three rows in the "rules that apply by path" block, about 10 lines |
-| `oxlint-plugins/README.md` | tests | docs | one paragraph after the `oxc/no-accumulating-spread` one: the lock went on for this folder on its slice, by an override whose `files` grows per folder, with `fn` banned too, and the renamed-import probe result |
-| `oxlint-plugins/**`, `oxlint-plugins/` | tests | none | not changed beyond the files above: named by the override's `files` and by the text |
-| `oxlint-plugins/no-question-word-key.ts` | tests | none | not changed: M1's plant is made here and taken out again |
+| File                                          | Owner | Product lines expected | Change                                                                                                                                                                                                            |
+| --------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oxlint-plugins/no-question-word-key.test.ts` | tests | tests                  | M1: the `vi.fn` becomes a plain list, `vi` leaves the import, about 6 lines                                                                                                                                       |
+| `.oxlintrc.json`                              | tests | none                   | M2 to M4: the one override after the `oxc/no-accumulating-spread` one, about 15 lines                                                                                                                             |
+| `oxlint-plugins/builtin-plants.ts`            | tests | tests                  | M2: the plant entry, about 14 lines                                                                                                                                                                               |
+| `oxlint-plugins/plants.test.ts`               | tests | tests                  | M3: three rows in the "rules that apply by path" block, about 10 lines                                                                                                                                            |
+| `oxlint-plugins/README.md`                    | tests | docs                   | one paragraph after the `oxc/no-accumulating-spread` one: the lock went on for this folder on its slice, by an override whose `files` grows per folder, with `fn` banned too, and the renamed-import probe result |
+| `oxlint-plugins/**`, `oxlint-plugins/`        | tests | none                   | not changed beyond the files above: named by the override's `files` and by the text                                                                                                                               |
+| `oxlint-plugins/no-question-word-key.ts`      | tests | none                   | not changed: M1's plant is made here and taken out again                                                                                                                                                          |
 
 ## Validation
 

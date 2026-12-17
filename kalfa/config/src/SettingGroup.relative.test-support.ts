@@ -7,6 +7,7 @@
  * oracle names what a value must become without asking the code under test. A rig keeps what each rebase was handed.
  */
 import { ConfigProvider, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { APP, folderOf, HOME, ROOT } from "./SettingGroup.nested.test-support.ts";
@@ -42,7 +43,9 @@ const Items = Schema.Union([
 
 /** A list whose items are all different, so a list that holds one item twice is refused. */
 const Distinct = Items.check(
-  Schema.makeFilter((items: ReadonlyArray<string>) => new Set(items).size === items.length || "no repeated item"),
+  Schema.makeFilter(
+    (items: ReadonlyArray<string>) => new Set(items).size === items.length || "no repeated item",
+  ),
 );
 
 /** The longest text `p.short` holds. */
@@ -109,7 +112,9 @@ export const rig = () => {
 
 const Folder = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
-const distinct = Schema.makeFilter((folders: ReadonlyArray<string>) => new Set(folders).size === folders.length);
+const distinct = Schema.makeFilter(
+  (folders: ReadonlyArray<string>) => new Set(folders).size === folders.length,
+);
 
 /** Whether a file holds `p.one` and whether it holds `l.list`. */
 const Held = Schema.Tuple([Schema.Boolean, Schema.Boolean]);
@@ -147,7 +152,8 @@ const placeOf = (folders: ReadonlyArray<string>, index: number) => ({
 });
 
 /** The name a person reads the repo file at `index` as. */
-export const nameOf = (folders: ReadonlyArray<string>, index: number): string => placeOf(folders, index).name;
+export const nameOf = (folders: ReadonlyArray<string>, index: number): string =>
+  placeOf(folders, index).name;
 
 /** What a file at `rank` writes: one text and two items. */
 const textAt = (rank: number): string => `v${rank}`;
@@ -223,7 +229,11 @@ export const expectedOne = (chain: Chain): string => {
 
   const rank = chain.held.findLastIndex((held, index) => index <= chain.folders.length && held[0]);
 
-  return rank >= 0 ? marked(textAt(rank + 1), prefixOf(chain.folders, rank)) : chain.user[0] ? textAt(0) : "none";
+  return rank >= 0
+    ? marked(textAt(rank + 1), prefixOf(chain.folders, rank))
+    : chain.user[0]
+      ? textAt(0)
+      : "none";
 };
 
 /**
@@ -242,7 +252,9 @@ export const expectedList = (chain: Chain): ReadonlyArray<string> => {
   return [
     ...(chain.user[1] ? itemsAt(0) : []),
     ...chain.held.flatMap((held, index) =>
-      index <= chain.folders.length && held[1] ? counted(itemsAt(index + 1), prefixOf(chain.folders, index)) : [],
+      index <= chain.folders.length && held[1]
+        ? counted(itemsAt(index + 1), prefixOf(chain.folders, index))
+        : [],
     ),
   ];
 };
@@ -273,12 +285,13 @@ export const start = <R extends ReadonlyArray<Setting.Any>>(
         repo: ROOT,
         here: options.here,
         ...(options.flags === undefined ? {} : { flags: options.flags }),
-      }),
-    ),
-    Effect.provide(
-      Layer.merge(
-        MemoryFiles.layer({ files }),
-        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME, ...options.env } })),
+      }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            MemoryFiles.layer({ files }),
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME, ...options.env } })),
+          ),
+        ),
       ),
     ),
     Effect.exit,
@@ -300,7 +313,9 @@ export const succeeded = <A, E>(exit: Exit.Exit<A, E>): A => {
 };
 
 /** The one error a failed start holds. */
-export const failure = <A>(exit: Exit.Exit<A, SettingGroup.SettingsError>): SettingGroup.SettingsError | undefined =>
+export const failure = <A>(
+  exit: Exit.Exit<A, SettingGroup.SettingsError>,
+): SettingGroup.SettingsError | undefined =>
   Exit.isFailure(exit)
     ? exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []))[0]
     : undefined;

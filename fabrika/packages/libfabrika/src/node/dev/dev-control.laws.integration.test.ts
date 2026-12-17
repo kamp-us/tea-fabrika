@@ -24,8 +24,8 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import { vi, type Mock } from "vitest";
+
 import { ProcessIdGenerator } from "../../processes/ProcessIdGenerator.ts";
 import type { BrainEvent } from "../../runtime/BrainEvent.ts";
 import { ControlPlugin } from "./ControlPlugin.ts";
@@ -59,7 +59,8 @@ const listenOn = (local: Context.Context<never>, port: number) =>
     return yield* plugin.start({ "fabrika-control": port }).pipe(Effect.scoped, Effect.orDie);
   });
 
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const Move = Schema.Struct({
   pick: between(0, 9_999),
@@ -94,8 +95,18 @@ type Cause = { readonly reason: "open" | "crash" | "memory"; readonly bytes?: nu
 // What a row must say, before its start ids are known.
 type Fact =
   | { readonly _tag: "started"; readonly at: number; readonly pid: number; readonly cause: Cause }
-  | { readonly _tag: "replacing"; readonly at: number; readonly pid: number; readonly bytes: number }
-  | { readonly _tag: "exited" | "restarting"; readonly at: number; readonly cause: Cause; readonly exit: Exit }
+  | {
+      readonly _tag: "replacing";
+      readonly at: number;
+      readonly pid: number;
+      readonly bytes: number;
+    }
+  | {
+      readonly _tag: "exited" | "restarting";
+      readonly at: number;
+      readonly cause: Cause;
+      readonly exit: Exit;
+    }
   | { readonly _tag: "braked"; readonly at: number; readonly reason: string; readonly exit: Exit }
   | { readonly _tag: "stopped"; readonly at: number };
 
@@ -103,17 +114,34 @@ type Exit = { readonly exitCode: number | null; readonly signal: string | null }
 
 type Call = {
   readonly url: string;
-  readonly body: { target: string; project: string; name: string; method: string; args: Array<unknown> };
+  readonly body: {
+    target: string;
+    project: string;
+    name: string;
+    method: string;
+    args: Array<unknown>;
+  };
 };
 
-type Answer = { readonly _tag: "value"; readonly value: unknown } | { readonly _tag: "error"; readonly error: unknown };
+type Answer =
+  | { readonly _tag: "value"; readonly value: unknown }
+  | { readonly _tag: "error"; readonly error: unknown };
 
 type Span = { readonly span: { name: string; ok: boolean; attributes: Record<string, unknown> } };
 
 // `replacing`: the sampler sent the old process its SIGTERM, and the walk's process ends by its exit.
 type Phase = "up" | "replacing" | "exited" | "waiting" | "braked";
 
-type Kind = "exit" | "restart" | "start" | "brake" | "kill" | "listen" | "call" | "block" | "release";
+type Kind =
+  | "exit"
+  | "restart"
+  | "start"
+  | "brake"
+  | "kill"
+  | "listen"
+  | "call"
+  | "block"
+  | "release";
 
 // The walk's own view of the platform: what Alchemy and workerd did, never the instance's model.
 type World = {
@@ -157,7 +185,14 @@ const legal = (world: World): ReadonlyArray<readonly [Kind, number]> => {
   }
 
   if (world.phase === "exited") {
-    return [["restart", 4], ["start", 2], ["brake", 1], ["call", 2], ...quiet([["listen", 3]]), ...gate];
+    return [
+      ["restart", 4],
+      ["start", 2],
+      ["brake", 1],
+      ["call", 2],
+      ...quiet([["listen", 3]]),
+      ...gate,
+    ];
   }
 
   if (world.phase === "waiting") {
@@ -337,7 +372,9 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
     const answer = answers.get(body.name) ?? "value";
 
     return Response.json(
-      answer === "value" ? { value: { echo: body.name } } : { error: { reason: `remote-${body.name}` } },
+      answer === "value"
+        ? { value: { echo: body.name } }
+        : { error: { reason: `remote-${body.name}` } },
     );
   });
   yield* Effect.acquireRelease(
@@ -359,28 +396,30 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
     Effect.gen(function* () {
       yield* TestClock.setTime(walk.base);
 
-      const dev = yield* startDev({ name: NAME, port: 18787, build: "test", home, ...BRAIN }, (local) =>
-        Effect.gen(function* () {
-          observe = Context.get(local, RuntimeLifecycle);
+      const dev = yield* startDev(
+        { name: NAME, port: 18787, build: "test", home, ...BRAIN },
+        (local) =>
+          Effect.gen(function* () {
+            observe = Context.get(local, RuntimeLifecycle);
 
-          // SAFETY: the deploy's local context holds one plugin with `sockets`, the control plugin, and it has `start`.
-          const plugin = Option.getOrUndefined(
-            Arr.findFirst(
-              [...local.mapUnsafe.values()],
-              (value) => Predicate.isObjectOrArray(value) && "sockets" in value,
-            ),
-          ) as { start: (ports: Record<string, unknown>) => Effect.Effect<unknown> };
+            // SAFETY: the deploy's local context holds one plugin with `sockets`, the control plugin, and it has `start`.
+            const plugin = Option.getOrUndefined(
+              Arr.findFirst(
+                [...local.mapUnsafe.values()],
+                (value) => Predicate.isObjectOrArray(value) && "sockets" in value,
+              ),
+            ) as { start: (ports: Record<string, unknown>) => Effect.Effect<unknown> };
 
-          listen = (port) => plugin.start({ "fabrika-control": port });
-          observe({ type: "start", worker: NAME, pid: walk.pid });
-          yield* listen(walk.port);
-        }),
+            listen = (port) => plugin.start({ "fabrika-control": port });
+            observe({ type: "start", worker: NAME, pid: walk.pid });
+            yield* listen(walk.port);
+          }),
       );
 
       // The startup flush delivered the first started row; its brain call keeps what it said.
       // SAFETY: the brain call's first argument is the started row the startup flush delivered.
-      const startup = Option.getOrThrow(Arr.findFirst(sent, (call) => call.body.method === "brain")).body
-        .args[0] as Row;
+      const startup = Option.getOrThrow(Arr.findFirst(sent, (call) => call.body.method === "brain"))
+        .body.args[0] as Row;
 
       facts.push({ _tag: "started", at: walk.base, pid: walk.pid, cause: { reason: "open" } });
       world.cause = { reason: "crash" };
@@ -459,7 +498,10 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
           world.pending = true;
         } else if (kind === "restart") {
           const at = world.now + (world.held === null ? move.tick : 0);
-          const cause = yield* lifecycle({ type: "restart", worker: NAME, exit, delay: move.delay }, move);
+          const cause = yield* lifecycle(
+            { type: "restart", worker: NAME, exit, delay: move.delay },
+            move,
+          );
           facts.push({ _tag: "restarting", at, cause, exit: ended });
           world.phase = "waiting";
         } else if (kind === "start") {
@@ -599,7 +641,11 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
 
   // The stop wakes every call still waiting.
   for (const { index, answered } of waiting.splice(0)) {
-    calls[index] = { ...calls[index]!, got: yield* Effect.promise(() => answered), woken: { by: "stop" } };
+    calls[index] = {
+      ...calls[index]!,
+      got: yield* Effect.promise(() => answered),
+      woken: { by: "stop" },
+    };
   }
 
   const outbox = yield* brainOutbox(home);
@@ -617,12 +663,21 @@ const run = Effect.fnUntraced(function* (walk: Walk, fetch: Mock<typeof globalTh
   ).pipe(Effect.provide(rssLayer(() => 0)));
 
   for (const [index, call] of calls.entries()) {
-    calls[index] = { ...call, sent: Arr.filter(sent, (c) => c.body.target === "process" && c.body.name === call.name) };
+    calls[index] = {
+      ...call,
+      sent: Arr.filter(sent, (c) => c.body.target === "process" && c.body.name === call.name),
+    };
   }
 
-  const writes = Arr.filter(sent, (call) => call.body.target === "record" && call.body.method === "write");
+  const writes = Arr.filter(
+    sent,
+    (call) => call.body.target === "record" && call.body.method === "write",
+  );
   // SAFETY: a record write's third argument is its list of spans, or absent.
-  const spans = Arr.flatMap(writes, (call) => (call.body.args[2] as ReadonlyArray<Span> | undefined) ?? []);
+  const spans = Arr.flatMap(
+    writes,
+    (call) => (call.body.args[2] as ReadonlyArray<Span> | undefined) ?? [],
+  );
 
   return { startup, rows, facts, calls, restartReads, spans, world, kills };
 });
@@ -663,7 +718,10 @@ describe("T708 dev control laws", () => {
           if (port === 0 || !up) {
             // No listener of a live process: offline, and nothing is sent, after an exit or a brake too.
             expect(call.sent).toEqual([]);
-            expect(call.got).toMatchObject({ _tag: "error", error: { _tag: "ControlError", reason: "offline" } });
+            expect(call.got).toMatchObject({
+              _tag: "error",
+              error: { _tag: "ControlError", reason: "offline" },
+            });
             continue;
           }
 
@@ -725,7 +783,12 @@ describe("T708 dev control laws", () => {
 
           if (row._tag === "started" && fact._tag === "started") {
             // Each start links to the one before it; the first had no durable predecessor.
-            expect(row).toMatchObject({ after: start, pid: fact.pid, build: "test", reason: fact.cause.reason });
+            expect(row).toMatchObject({
+              after: start,
+              pid: fact.pid,
+              build: "test",
+              reason: fact.cause.reason,
+            });
             expect(row.bytes).toBe(fact.cause.bytes);
             start = row.start;
             continue;
@@ -734,7 +797,11 @@ describe("T708 dev control laws", () => {
           expect(row.start).toBe(start);
 
           if (row._tag === "exited" && fact._tag === "exited") {
-            expect(row).toMatchObject({ reason: fact.cause.reason, ...fact.exit, ...bytes(fact.cause) });
+            expect(row).toMatchObject({
+              reason: fact.cause.reason,
+              ...fact.exit,
+              ...bytes(fact.cause),
+            });
             expect(row.bytes).toBe(fact.cause.bytes);
           } else if (row._tag === "restarting" && fact._tag === "restarting") {
             expect(row).toMatchObject({ reason: fact.cause.reason, ...fact.exit });
@@ -743,7 +810,12 @@ describe("T708 dev control laws", () => {
             expect(row).toMatchObject({ reason: fact.reason, ...fact.exit });
           } else if (row._tag === "replacing" && fact._tag === "replacing") {
             // The replace names the process it signaled and the size the sampler saw.
-            expect(row).toMatchObject({ reason: "memory", pid: fact.pid, bytes: fact.bytes, limit: BRAIN.memory });
+            expect(row).toMatchObject({
+              reason: "memory",
+              pid: fact.pid,
+              bytes: fact.bytes,
+              limit: BRAIN.memory,
+            });
           } else {
             expect(row).toMatchObject({ _tag: "stopped", reason: "stop" });
           }
@@ -758,7 +830,10 @@ describe("T708 dev control laws", () => {
         const restarts = Arr.filter(spans, ({ span }) => span.name === "brain.restart");
         expect(Arr.filter(restarts, ({ span }) => span.ok)).toHaveLength(world.completed);
         expect(
-          Arr.filter(restarts, ({ span }) => !span.ok && span.attributes["error.type"] === "ControlError"),
+          Arr.filter(
+            restarts,
+            ({ span }) => !span.ok && span.attributes["error.type"] === "ControlError",
+          ),
         ).toHaveLength(world.failed);
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 10, full: 100 }) } },

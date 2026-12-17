@@ -5,6 +5,7 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
 import { Cause, Effect, Exit, Option, Predicate, Stream } from "effect";
+
 import {
   answerBody,
   failure,
@@ -61,14 +62,22 @@ const decodedBy = (list: Runs) =>
     Effect.map(({ exit }) => (Exit.isSuccess(exit) ? exit.value : undefined)),
   );
 
-const plainInput = () => ({ params: { owner: "o", repo: "r", ref: "main" }, query: { per_page: 1 } });
+const plainInput = () => ({
+  params: { owner: "o", repo: "r", ref: "main" },
+  query: { per_page: 1 },
+});
 
 /** The check runs of `pages`, over the route and the input the laws that script every reply use. */
 const scriptedPages = () => GitHub.pages(ListCheckRuns, scripted);
 
 /** The pages a failing stream gave, how it ended, and what the stand-in saw: the stand-in answers request `index` with `answer`. */
-const runPages = (answer: (index: number) => GitHub.Reply, options?: { readonly take?: number }) => {
-  const stream = drained(options?.take === undefined ? scriptedPages() : Stream.take(scriptedPages(), options.take));
+const runPages = (
+  answer: (index: number) => GitHub.Reply,
+  options?: { readonly take?: number },
+) => {
+  const stream = drained(
+    options?.take === undefined ? scriptedPages() : Stream.take(scriptedPages(), options.take),
+  );
 
   return observedWith(stream.run, (_request, index) => Effect.sync(() => answer(index))).pipe(
     Effect.map((seen) => ({ ...seen, elements: stream.elements })),
@@ -79,7 +88,9 @@ const runPages = (answer: (index: number) => GitHub.Reply, options?: { readonly 
 const undecodedAnswer = (exit: Exit.Exit<unknown, GitHub.GitHubError | GitHub.RateLimited>) => {
   const found = reasonHeld(exit);
 
-  return found !== undefined && Predicate.isTagged(found.reason, "Undecodable") && found.reason.side === "answer"
+  return found !== undefined &&
+    Predicate.isTagged(found.reason, "Undecodable") &&
+    found.reason.side === "answer"
     ? found.reason
     : undefined;
 };
@@ -130,11 +141,17 @@ describe("G1, every page, in order, then the end", () => {
 
         // (b) One page, and GitHub's `link` header left out because everything fit.
         const single = GitHubTest.answer(ListCheckRuns, () => ({
-          check_runs: drawn.single.map(({ id, name, status, conclusion }) => ({ id, name, status, conclusion })),
+          check_runs: drawn.single.map(({ id, name, status, conclusion }) => ({
+            id,
+            name,
+            status,
+            conclusion,
+          })),
         }));
 
-        const alone = yield* observedWith(Stream.runCollect(GitHub.pages(ListCheckRuns, input)), (request) =>
-          Effect.sync(() => single.reply(request)),
+        const alone = yield* observedWith(
+          Stream.runCollect(GitHub.pages(ListCheckRuns, input)),
+          (request) => Effect.sync(() => single.reply(request)),
         );
 
         expect(Exit.isSuccess(alone.exit), "b: the stream ends with success").toBe(true);
@@ -208,9 +225,17 @@ describe("G3, a header that cannot be read fails the stream", () => {
           const found = undecodedAnswer(exit);
 
           refusalSaysWhy(bad.name, found);
-          expect(found?.message, `${bad.name}: the message holds no part of the header`).not.toContain(tag);
-          expect(rendered(exit), `${bad.name}: the failure renders no part of the header`).not.toContain(tag);
-          expect(elements, `${bad.name}: every page up to and with the bad one`).toHaveLength(drawn.size);
+          expect(
+            found?.message,
+            `${bad.name}: the message holds no part of the header`,
+          ).not.toContain(tag);
+          expect(
+            rendered(exit),
+            `${bad.name}: the failure renders no part of the header`,
+          ).not.toContain(tag);
+          expect(elements, `${bad.name}: every page up to and with the bad one`).toHaveLength(
+            drawn.size,
+          );
           expect(requests, `${bad.name}: nothing more is sent`).toHaveLength(drawn.size);
         }
       }),
@@ -246,7 +271,9 @@ describe("G4, the path stays the route's", () => {
               pageReply([], `<${hop.place.url}?${queryText(hop.query.pairs)}>; rel="next"`),
             );
 
-            const stream = drained(GitHub.pages(ListCheckRuns, { params: scripted.params, query: FIRST }));
+            const stream = drained(
+              GitHub.pages(ListCheckRuns, { params: scripted.params, query: FIRST }),
+            );
 
             const { exit, requests } = yield* observedWith(stream.run, (_request, index) =>
               Effect.succeed(replies[index] ?? pageReply([])),
@@ -311,13 +338,18 @@ describe("G5, a loop fails, never spins", () => {
             for (const order of orders) {
               const stream = drained(
                 Stream.take(
-                  GitHub.pages(ListCheckRuns, { ...scripted, query: { per_page: SIZE, check_name: tag } }),
+                  GitHub.pages(ListCheckRuns, {
+                    ...scripted,
+                    query: { per_page: SIZE, check_name: tag },
+                  }),
                   20,
                 ),
               );
 
               const { exit, requests } = yield* observedWith(stream.run, (_request, index) =>
-                Effect.succeed(pageReply([], nextHeader(index < length ? sentQuery(index + 2) : order.pairs))),
+                Effect.succeed(
+                  pageReply([], nextHeader(index < length ? sentQuery(index + 2) : order.pairs)),
+                ),
               );
 
               const label = `${length} pages then a link back to query ${back}, ${order.name}`;
@@ -325,7 +357,9 @@ describe("G5, a loop fails, never spins", () => {
 
               refusalSaysWhy(label, found);
               expect(found?.message, `${label}: the message holds no value`).not.toContain(tag);
-              expect(requests, `${label}: one request for each distinct query`).toHaveLength(length + 1);
+              expect(requests, `${label}: one request for each distinct query`).toHaveLength(
+                length + 1,
+              );
 
               const texts = requests.map((request) =>
                 JSON.stringify(
@@ -362,11 +396,17 @@ describe("G6, a page that fails fails the stream", () => {
             answer(request, drawn.k - 1),
           );
 
-          expect(Exit.isFailure(exit), `${each.name}: the stream does not end with success`).toBe(true);
+          expect(Exit.isFailure(exit), `${each.name}: the stream does not end with success`).toBe(
+            true,
+          );
           expect(failure(exit), `${each.name}: a typed failure, never a defect`).toBeDefined();
           expect(stream.elements, `${each.name}: the pages before it`).toHaveLength(drawn.k - 1);
           expect(requests, `${each.name}: nothing is sent after it`).toHaveLength(drawn.k);
-          assert.deepStrictEqual(failureShape(failure(exit)), failureShape(failure(called.exit)), each.name);
+          assert.deepStrictEqual(
+            failureShape(failure(exit)),
+            failureShape(failure(called.exit)),
+            each.name,
+          );
 
           if (each.limited !== undefined) {
             expect(failure(exit), `${each.name}: as the service gave it`).toBe(each.limited);
@@ -375,7 +415,10 @@ describe("G6, a page that fails fails the stream", () => {
           if (each.refused !== undefined) {
             const found = undecodedAnswer(exit);
 
-            expect(found?.cause, `${each.name}: what the Schema refused with is kept as the cause`).toBeDefined();
+            expect(
+              found?.cause,
+              `${each.name}: what the Schema refused with is kept as the cause`,
+            ).toBeDefined();
           }
         }
       }),
@@ -392,9 +435,11 @@ describe("G7, only a GET is read as pages", () => {
       Effect.gen(function* () {
         for (const each of writes(drawn.base, "r")) {
           // A cast past the types: the route and its input are what a caller who skipped them could hand over.
-          const program: Effect.Effect<void, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub> = untyped(
-            Stream.runDrain(GitHub.pages(untyped(each.op), untyped(each.input))),
-          );
+          const program: Effect.Effect<
+            void,
+            GitHub.GitHubError | GitHub.RateLimited,
+            GitHub.GitHub
+          > = untyped(Stream.runDrain(GitHub.pages(untyped(each.op), untyped(each.input))));
 
           const { exit, requests } = yield* observed(program, () => pageReply([]));
 
@@ -468,12 +513,16 @@ const checkSpans = (
 
   for (const [index, child] of children.entries()) {
     expect(child.status._tag, `${label}: page ${index + 1} ended`).toBe("Ended");
-    expect(Option.getOrUndefined(child.parent)?.spanId, `${label}: page ${index + 1} is a child of the stream`).toBe(
-      root?.spanId,
-    );
+    expect(
+      Option.getOrUndefined(child.parent)?.spanId,
+      `${label}: page ${index + 1} is a child of the stream`,
+    ).toBe(root?.spanId);
     expect(child.attributes.get("http.request.method"), label).toBe(ListCheckRuns.method);
     expect(child.attributes.get("kalfa.github.operation"), label).toBe(ListCheckRuns.route);
-    expect(child.attributes.get("kalfa.github.page"), `${label}: page ${index + 1} knows its place`).toBe(index + 1);
+    expect(
+      child.attributes.get("kalfa.github.page"),
+      `${label}: page ${index + 1} knows its place`,
+    ).toBe(index + 1);
 
     if (expected.statuses !== undefined && expected.statuses[index] !== undefined) {
       expect(child.attributes.get("http.response.status_code"), `${label}: page ${index + 1}`).toBe(
@@ -508,7 +557,10 @@ describe("G9, the spans", () => {
 
         // A failure at page k.
         for (const each of failings(fails)) {
-          const { exit, spans } = yield* observedWith(Stream.runDrain(scriptedPages()), failsAt(fails.k, each));
+          const { exit, spans } = yield* observedWith(
+            Stream.runDrain(scriptedPages()),
+            failsAt(fails.k, each),
+          );
 
           expect(Exit.isFailure(exit), each.name).toBe(true);
 
@@ -523,20 +575,31 @@ describe("G9, the spans", () => {
         const refusals = [
           {
             name: "n: a path value that is `..`",
-            program: GitHub.pages(ListCheckRuns, { params: { ...scripted.params, ref: ".." }, query: scripted.query }),
+            program: GitHub.pages(ListCheckRuns, {
+              params: { ...scripted.params, ref: ".." },
+              query: scripted.query,
+            }),
           },
           {
             name: "n: a blank path value",
-            program: GitHub.pages(ListCheckRuns, { params: { ...scripted.params, ref: " " }, query: scripted.query }),
+            program: GitHub.pages(ListCheckRuns, {
+              params: { ...scripted.params, ref: " " },
+              query: scripted.query,
+            }),
           },
           {
             name: "n: a query value a URL cannot carry",
-            program: GitHub.pages(LoosePaged, untyped({ params: scripted.params, query: { per_page: null } })),
+            program: GitHub.pages(
+              LoosePaged,
+              untyped({ params: scripted.params, query: { per_page: null } }),
+            ),
           },
         ];
 
         for (const each of refusals) {
-          const { exit, requests, spans } = yield* observed(Stream.runDrain(each.program), () => pageReply([]));
+          const { exit, requests, spans } = yield* observed(Stream.runDrain(each.program), () =>
+            pageReply([]),
+          );
 
           expect(refusedInput(exit, ListCheckRuns.route), each.name).toBe(true);
           expect(requests, `${each.name}: nothing was sent`).toEqual([]);
@@ -588,9 +651,10 @@ describe("G10, the page size is the caller's", () => {
         expect(sized.requests).toHaveLength(drawn.list.length);
 
         for (const request of sized.requests) {
-          expect(String(request.query["per_page"]), "the caller's page size, as the link echoes it").toBe(
-            String(drawn.perPage),
-          );
+          expect(
+            String(request.query["per_page"]),
+            "the caller's page size, as the link echoes it",
+          ).toBe(String(drawn.perPage));
         }
 
         // A route that declares no `per_page`.
@@ -600,7 +664,9 @@ describe("G10, the page size is the caller's", () => {
         );
 
         const unsized = yield* observedWith(
-          Stream.runDrain(GitHub.pages(ListBranchesUnsized, { params: { owner: drawn.owner, repo: drawn.repo } })),
+          Stream.runDrain(
+            GitHub.pages(ListBranchesUnsized, { params: { owner: drawn.owner, repo: drawn.repo } }),
+          ),
           (request) => Effect.sync(() => branches.reply(request)),
         );
 

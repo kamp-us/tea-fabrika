@@ -4,6 +4,7 @@
 // made when the file loads and never stored: none is a real key. Each law applies, to each value it draws, one made from it
 // for every class the plan names, so every case a law must reach is in every run.
 import { createVerify, generateKeyPairSync } from "node:crypto";
+
 import {
   Arbitrary,
   Array as Arr,
@@ -22,7 +23,15 @@ import {
 } from "effect";
 import { TestClock } from "effect/testing";
 import { vi } from "vitest";
-import { between, reachable, recordedRun, spanText, tokenForms, word } from "./GitHub.test-support.ts";
+
+import {
+  between,
+  reachable,
+  recordedRun,
+  spanText,
+  tokenForms,
+  word,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { logIn, type Sent, type Wire } from "./internal/login.ts";
 import * as Login from "./Login.ts";
@@ -67,7 +76,9 @@ export const markerOf = (drawn: string, length: number): string =>
   `zq${length.toString(36)}${drawn.replace(/[^A-Za-z0-9]/gu, "")}`;
 
 /** (w) Keys that cannot sign, each class every run; `marker` is in each that can hold one, so a text that shows it is seen. */
-export const badKeys = (marker: string): ReadonlyArray<{ readonly name: string; readonly key: string }> => [
+export const badKeys = (
+  marker: string,
+): ReadonlyArray<{ readonly name: string; readonly key: string }> => [
   {
     name: "w: an OpenSSH key",
     key: `-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA${marker}\n-----END OPENSSH PRIVATE KEY-----\n`,
@@ -86,7 +97,11 @@ export const badKeys = (marker: string): ReadonlyArray<{ readonly name: string; 
 
 const Header = Schema.Struct({ alg: Schema.String, typ: Schema.String });
 
-const Claims = Schema.Struct({ iat: Schema.Int, exp: Schema.Int, iss: Schema.Union([Schema.Int, Schema.String]) });
+const Claims = Schema.Struct({
+  iat: Schema.Int,
+  exp: Schema.Int,
+  iss: Schema.Union([Schema.Int, Schema.String]),
+});
 
 /** A JWT read: its header and claims, and whether its signature verifies with `publicPem`. Anything else reads as `undefined`. */
 interface Jwt {
@@ -99,7 +114,9 @@ const part = <A>(schema: Schema.Codec<A>, text: string | undefined): A | undefin
   text === undefined
     ? undefined
     : Option.getOrUndefined(
-        Schema.decodeUnknownOption(Schema.fromJsonString(schema))(Buffer.from(text, "base64url").toString("utf8")),
+        Schema.decodeUnknownOption(Schema.fromJsonString(schema))(
+          Buffer.from(text, "base64url").toString("utf8"),
+        ),
       );
 
 /** Reads a JWT and checks its RS256 signature with the public half of a pair. */
@@ -126,7 +143,9 @@ export const tokenOf = (request: Sent | undefined): string | undefined =>
 // ---- the routes the laws call
 
 /** A `login` route: the repository. */
-export const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", { success: Schema.Struct({ id: Schema.Int }) });
+export const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", {
+  success: Schema.Struct({ id: Schema.Int }),
+});
 
 /** An `auth: "app"` route: the installation of a repository, which only the App may ask. */
 export const FindInstallation = GitHub.route("GET /repos/{owner}/{repo}/installation", {
@@ -159,7 +178,10 @@ export const json = (value: unknown, status: number): GitHub.Reply => ({
 
 /** What GitHub answers a JWT it does not take: 401, with its own words. */
 const unauthorized = json(
-  { message: "A JSON web token could not be decoded", documentation_url: "https://docs.github.com/rest" },
+  {
+    message: "A JSON web token could not be decoded",
+    documentation_url: "https://docs.github.com/rest",
+  },
   401,
 );
 
@@ -178,7 +200,8 @@ export const refusedWith = (message: string, status = 401): GitHub.Reply =>
   json({ message, documentation_url: "https://docs.github.com/rest" }, status);
 
 /** The installation token the fake gives on its `index`th ask. Each is new, and `token68` text. */
-export const issuedToken = (appId: number, index: number): string => `ghs_${appId.toString(36)}x${index}zz`;
+export const issuedToken = (appId: number, index: number): string =>
+  `ghs_${appId.toString(36)}x${index}zz`;
 
 /** The token route's answer as GitHub writes it, holding `token`. */
 export const tokenBody = (token: string): Readonly<Record<string, unknown>> => ({
@@ -189,7 +212,8 @@ export const tokenBody = (token: string): Readonly<Record<string, unknown>> => (
 });
 
 /** The token route's 201 as GitHub sends it, with the fake's `index`th token. */
-export const tokenOk = (appId: number, index: number): GitHub.Reply => json(tokenBody(issuedToken(appId, index)), 201);
+export const tokenOk = (appId: number, index: number): GitHub.Reply =>
+  json(tokenBody(issuedToken(appId, index)), 201);
 
 /** A token answer with one key left out. */
 const leftOut = (sent: Readonly<Record<string, unknown>>, key: string): object =>
@@ -221,7 +245,10 @@ export const textless: ReadonlyArray<Change> = [
   ["(ut1) token absent", (sent) => leftOut(sent, "token")],
   ["(ut2) token a number", (sent) => ({ ...sent, token: 7 })],
   ["(ut3) token null", (sent) => ({ ...sent, token: null })],
-  ["(ut4) token an object holding the token", (sent) => ({ ...sent, token: { held: sent["token"] } })],
+  [
+    "(ut4) token an object holding the token",
+    (sent) => ({ ...sent, token: { held: sent["token"] } }),
+  ],
 ];
 
 /** What the fake knows: the App's id and public half, and, when given, how it answers the check instead of GitHub's way. */
@@ -239,7 +266,10 @@ export interface FakeOptions {
    * its time judged against it, as GitHub does: `iat` after GitHub's now is refused with the text `says` picks, and `exp` at
    * or before it with the "numeric value" text. By default GitHub's clock is ours, and no JWT's time is judged.
    */
-  readonly github?: { readonly offset: (route: string, index: number) => number; readonly says: "iat" | "exp-far" };
+  readonly github?: {
+    readonly offset: (route: string, index: number) => number;
+    readonly says: "iat" | "exp-far";
+  };
   /** The `date` header every reply carries: GitHub's now in IMF-fixdate by default, none, or a text that is no date. */
   readonly date?: "readable" | "absent" | "unreadable";
   /** The reply to the `index`th request for `route`, in place of the fake's own, when it gives one. */
@@ -279,7 +309,9 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
     let asks = 0;
 
     const jwtOf = (request: GitHub.Request): Jwt | undefined =>
-      request.auth._tag === "Token" ? readJwt(Redacted.value(request.auth.token), options.publicPem) : undefined;
+      request.auth._tag === "Token"
+        ? readJwt(Redacted.value(request.auth.token), options.publicPem)
+        : undefined;
 
     const jwtPasses = (request: GitHub.Request): boolean => {
       const jwt = jwtOf(request);
@@ -312,7 +344,10 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
       { route: REVOKE_ROUTE, reply: () => ({ status: 204, headers: {}, body: "" }) },
       { route: GetRepo.route, reply: () => json({ id: 1296269, full_name: "o/r" }, 200) },
       { route: FindInstallation.route, reply: () => json({ id: 1 }, 200) },
-      { route: Zen.route, reply: () => ({ status: 200, headers: {}, body: "Keep it logically awesome." }) },
+      {
+        route: Zen.route,
+        reply: () => ({ status: 200, headers: {}, body: "Keep it logically awesome." }),
+      },
     ];
 
     const service = yield* Effect.provide(GitHub.GitHub, GitHubTest.layer(answers));
@@ -339,7 +374,10 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
             if (options.unanswered?.(request.route, index) === true) {
               return yield* new GitHub.GitHubError({
                 operation: request.route,
-                reason: new GitHub.Unavailable({ mayHaveApplied: true, cause: new Error("connection reset") }),
+                reason: new GitHub.Unavailable({
+                  mayHaveApplied: true,
+                  cause: new Error("connection reset"),
+                }),
               });
             }
 
@@ -365,7 +403,12 @@ const fake = (options: FakeOptions): Effect.Effect<Fake> =>
             const date =
               options.date === "absent"
                 ? {}
-                : { date: options.date === "unreadable" ? "not a date" : DateTime.toDateUtc(repliedAt).toUTCString() };
+                : {
+                    date:
+                      options.date === "unreadable"
+                        ? "not a date"
+                        : DateTime.toDateUtc(repliedAt).toUTCString(),
+                  };
 
             return { ...reply, headers: { ...reply.headers, ...date } };
           }),
@@ -396,7 +439,9 @@ export const observe = <A, E>(
   Effect.gen(function* () {
     const made = yield* fake(options);
     const { exit, spans, logs } = yield* recordedRun(
-      logIn(login, made.wire).pipe(Effect.flatMap((service) => Effect.provideService(program, GitHub.GitHub, service))),
+      logIn(login, made.wire).pipe(
+        Effect.flatMap((service) => Effect.provideService(program, GitHub.GitHub, service)),
+      ),
     );
 
     return { exit, seen: [...made.seen], at: [...made.at], spans, logs };
@@ -454,7 +499,11 @@ const FIVE_SECONDS = 5000;
  * first try at `first`, each reply after `delay` ms, and the first `answers` replies 401. A try is followed by another only when
  * it got 401 and started under 5,000 ms after `createdAt`, and try `k + 1` waits `k` seconds after try `k`'s reply.
  */
-export const replicationTimes = (first: number, delay: number, answers: number): ReadonlyArray<number> => {
+export const replicationTimes = (
+  first: number,
+  delay: number,
+  answers: number,
+): ReadonlyArray<number> => {
   const times: Array<number> = [];
   let start = first;
 
@@ -477,9 +526,14 @@ export const replicationTimes = (first: number, delay: number, answers: number):
 const id = between(1, 10_000_000);
 
 /** Each permission `Permissions` names, with every level it takes there: read from the Schema itself, so none is written twice. */
-const LEVELS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = Object.keys(Login.Permissions.fields).map(
+const LEVELS: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = Object.keys(
+  Login.Permissions.fields,
+).map(
   (name) =>
-    [name, ["read", "write", "admin"].filter((level) => Schema.is(Login.Permissions)({ [name]: level }))] as const,
+    [
+      name,
+      ["read", "write", "admin"].filter((level) => Schema.is(Login.Permissions)({ [name]: level })),
+    ] as const,
 );
 
 /** One permission and one level it takes. */
@@ -617,7 +671,9 @@ export const loginFailed = (error: unknown) =>
     : undefined;
 
 /** Reads the cause of a LoginFailed: its tag, and its status when it has one. */
-export const causeOf = (failed: GitHub.LoginFailed): { readonly tag: string; readonly status: unknown } => ({
+export const causeOf = (
+  failed: GitHub.LoginFailed,
+): { readonly tag: string; readonly status: unknown } => ({
   tag: Predicate.hasProperty(failed.cause, "_tag") ? String(failed.cause._tag) : "none",
   status: Predicate.hasProperty(failed.cause, "status") ? failed.cause.status : undefined,
 });
@@ -627,7 +683,9 @@ export const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
   ...(Exit.isFailure(run.exit)
     ? [
         Cause.pretty(run.exit.cause),
-        ...Cause.prettyErrors(run.exit.cause).map((error) => `${String(error)}\n${error.stack ?? ""}`),
+        ...Cause.prettyErrors(run.exit.cause).map(
+          (error) => `${String(error)}\n${error.stack ?? ""}`,
+        ),
         ...reachable(run.exit.cause),
       ]
     : []),
@@ -636,7 +694,12 @@ export const shown = <A, E>(run: Run<A, E>): ReadonlyArray<string> => [
 ];
 
 /** The forms of the secrets a run had: the key, each JWT and token it sent, and each token the fake gave. */
-export const secretsOf = (key: string, sent: ReadonlyArray<string | undefined>, extra: ReadonlyArray<string>) =>
-  [...keyForms(key), ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each)))].filter(
-    (each) => each.length >= 8,
-  );
+export const secretsOf = (
+  key: string,
+  sent: ReadonlyArray<string | undefined>,
+  extra: ReadonlyArray<string>,
+) =>
+  [
+    ...keyForms(key),
+    ...[...sent, ...extra].flatMap((each) => (each === undefined ? [] : tokenForms(each))),
+  ].filter((each) => each.length >= 8);

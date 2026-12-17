@@ -4,10 +4,18 @@ import { AskIdentity } from "@kampus/pipeline/tickets/ask";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { Kbd } from "@manti-ui/react";
 import { Button } from "@manti-ui/react";
-import { type Head, lineOf, type OpenAsk, type Row, type StepNow, stepWords } from "@tea-fabrika/tracker";
+import {
+  type Head,
+  lineOf,
+  type OpenAsk,
+  type Row,
+  type StepNow,
+  stepWords,
+} from "@tea-fabrika/tracker";
 import { AskActions, AskStatus, AskView, StopView } from "@tea-fabrika/tracker/ask-window";
 import { whenOf } from "@tea-fabrika/tracker/window";
 import { type KeyboardEvent, type ReactNode, useState, useContext } from "react";
+
 import type { ticket } from "./index.ts";
 import { type Page, runTicketOf } from "./view.ts";
 
@@ -51,7 +59,11 @@ const CHEVRON = (
 );
 
 /** Who wrote it, as a mark: a person a circle with their initial, an agent a square. */
-export function Mark(props: { readonly by: Writer; readonly turn?: boolean; readonly big?: boolean }) {
+export function Mark(props: {
+  readonly by: Writer;
+  readonly turn?: boolean;
+  readonly big?: boolean;
+}) {
   const { by, turn = false, big = false } = props;
   const size = big ? " lg" : "";
   return by.kind === "user" ? (
@@ -100,7 +112,12 @@ const usd = (n: number) => `$${n.toFixed(2)}`;
 /** A pick as a button says it: the first letter up. */
 const said = (pick: string) => pick.slice(0, 1).toUpperCase() + pick.slice(1);
 
-function AskCard(props: { readonly ask: OpenAsk; readonly page: Page; readonly now: number; readonly send: Send }) {
+function AskCard(props: {
+  readonly ask: OpenAsk;
+  readonly page: Page;
+  readonly now: number;
+  readonly send: Send;
+}) {
   const { ask, page } = props;
   return ask.sealed === undefined ? (
     <StopView ticket={page.opened.ticket.number} why="State not recorded" />
@@ -114,7 +131,12 @@ function AskCard(props: { readonly ask: OpenAsk; readonly page: Page; readonly n
 }
 
 /** One card that says whose turn it is: yours, with the ask's buttons, or what runs or ended. */
-function TurnCard(props: { readonly head: Head; readonly page: Page; readonly now: number; readonly send: Send }) {
+function TurnCard(props: {
+  readonly head: Head;
+  readonly page: Page;
+  readonly now: number;
+  readonly send: Send;
+}) {
   const { head, page, now, send } = props;
   const actions = useContext(AskActions);
   const line = lineOf(head, (at) => whenOf(at, now));
@@ -238,7 +260,9 @@ function Status({ head, now }: { readonly head: Head; readonly now: number }) {
 /** The properties, as Linear keeps them. A program it is made of is named as the line to type. */
 function Props(props: { readonly page: Page; readonly number: number; readonly now: number }) {
   const { page, number, now } = props;
-  const at = page.steps.find((s) => s.state === "running" || s.state === "you" || s.state === "stuck");
+  const at = page.steps.find(
+    (s) => s.state === "running" || s.state === "you" || s.state === "stuck",
+  );
   return (
     <dl className="props">
       <dt>Status</dt>
@@ -288,7 +312,11 @@ function Props(props: { readonly page: Page; readonly number: number; readonly n
       </dd>
       <dt>Checks</dt>
       <dd>
-        {page.pr === null ? <span className="faint">no PR yet</span> : <span className="trunc">{page.pr.checks}</span>}
+        {page.pr === null ? (
+          <span className="faint">no PR yet</span>
+        ) : (
+          <span className="trunc">{page.pr.checks}</span>
+        )}
       </dd>
       <dt>Cost</dt>
       <dd>
@@ -398,7 +426,8 @@ function Detail({ entry, now }: { readonly entry: Entry; readonly now: number })
       ])}
       <dt>entry</dt>
       <dd>
-        <span className="faint">pos</span> <span className="mono">{entry.pos}</span> <span className="faint">by</span>{" "}
+        <span className="faint">pos</span> <span className="mono">{entry.pos}</span>{" "}
+        <span className="faint">by</span>{" "}
         <span className="mono">
           {entry.by.kind}:{entry.by.id}
         </span>{" "}
@@ -493,7 +522,9 @@ function Activity(props: {
                   <Who by={row.by} />
                   <span className="w">{row.text}</span>
                   {row.more !== "" && <span className="code trunc">{row.more}</span>}
-                  {row.body !== null && row.type !== "filed" && <span className="quote trunc">{row.body}</span>}
+                  {row.body !== null && row.type !== "filed" && (
+                    <span className="quote trunc">{row.body}</span>
+                  )}
                 </span>
                 <time>{whenOf(row.at, now)}</time>
                 {CHEVRON}
@@ -511,7 +542,11 @@ function Activity(props: {
   );
 }
 
-function Composer(props: { readonly ticket: number; readonly send: Send; readonly saving: number }) {
+function Composer(props: {
+  readonly ticket: number;
+  readonly send: Send;
+  readonly saving: number;
+}) {
   const { ticket, send, saving } = props;
   const [text, setText] = useState("");
   const body = text.trim();
@@ -607,7 +642,9 @@ function OneTicket({ view, send }: WindowProps<typeof ticket>) {
   if (number === null) {
     return (
       <div className="view ticket-view">
-        <p className="view-empty">No ticket yet: pick one in the tracker, or start it with --ticket.</p>
+        <p className="view-empty">
+          No ticket yet: pick one in the tracker, or start it with --ticket.
+        </p>
       </div>
     );
   }
@@ -686,7 +723,10 @@ function OneTicket({ view, send }: WindowProps<typeof ticket>) {
             </div>
             <div className="made">
               <h3>Made of</h3>
-              <span>A lane and its steps, writing facts to one ledger stream. Type this in a tile to see them:</span>
+              <span>
+                A lane and its steps, writing facts to one ledger stream. Type this in a tile to see
+                them:
+              </span>
               <code className="cmd">map --ticket {number}</code>
             </div>
           </aside>

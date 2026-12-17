@@ -1,16 +1,24 @@
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Instrumenter } from "@stryker-mutator/instrumenter";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runChild } from "../../child.ts";
 import { failuresOf, Report as TestsReport } from "../test-writer/results.ts";
 import { IGNORER, shouldIgnore } from "./ignorer.ts";
 import { idOf, type Survived } from "./mutant.ts";
 import type { Span } from "./scope.ts";
-import { type CouldNotRun, MutationRunner, type Ran, type RunAsk, type Tested } from "./services.ts";
+import {
+  type CouldNotRun,
+  MutationRunner,
+  type Ran,
+  type RunAsk,
+  type Tested,
+} from "./services.ts";
 
 // `MutationRunner` on StrykerJS (10.1.1, experiment 124's), its vitest
 // runner with per-test coverage, and ./ignorer.ts as its ignorer plugin.
@@ -182,10 +190,14 @@ function offsetOf(text: string, at: { readonly line: number; readonly column: nu
  * Stryker swaps a node of the tree, so a logical operator's new text goes in
  * brackets: `a && b || c` put in bare inside `... && d` would read another way.
  */
-function withMutant(text: string, m: Reported): { readonly original: string; readonly text: string } {
+function withMutant(
+  text: string,
+  m: Reported,
+): { readonly original: string; readonly text: string } {
   const a = offsetOf(text, m.location.start);
   const b = offsetOf(text, m.location.end);
-  const put = m.mutatorName === "LogicalOperator" ? `(${m.replacement ?? ""})` : (m.replacement ?? "");
+  const put =
+    m.mutatorName === "LogicalOperator" ? `(${m.replacement ?? ""})` : (m.replacement ?? "");
   return { original: text.slice(a, b), text: `${text.slice(0, a)}${put}${text.slice(b)}` };
 }
 
@@ -196,7 +208,8 @@ const REPORT = ".tests-report.json";
 const ERRORS_SHOWN = 5;
 
 /** The last lines of a command's output: what tells why when no report names a test. Pure. */
-const lastLines = (text: string, most: number): string => text.trimEnd().split("\n").slice(-most).join("\n");
+const lastLines = (text: string, most: number): string =>
+  text.trimEnd().split("\n").slice(-most).join("\n");
 
 /**
  * What a person reads of why a run was red: the first line of up to five errors, each by its test's
@@ -264,14 +277,21 @@ const services = (setup: StrykerSetup) =>
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const low = (command: readonly [string, ...string[]], cwd: string): Effect.Effect<Exited, CouldNotRun> =>
+    const low = (
+      command: readonly [string, ...string[]],
+      cwd: string,
+    ): Effect.Effect<Exited, CouldNotRun> =>
       Effect.provideService(
         runChild("nice", ["-n", "15", ...command], { cwd, env: runEnv() }),
         ChildProcessSpawner.ChildProcessSpawner,
         spawner,
       ).pipe(Effect.flatMap(started));
     // The bin is not among the package's exports; its package.json is.
-    const stryker = path.join(path.dirname(pathOf("@stryker-mutator/core/package.json")), "bin", "stryker.js");
+    const stryker = path.join(
+      path.dirname(pathOf("@stryker-mutator/core/package.json")),
+      "bin",
+      "stryker.js",
+    );
     const runner = pathOf("@stryker-mutator/vitest-runner");
     const ignorer = setup.ignorer ?? fileURLToPath(new URL("./ignorer.ts", import.meta.url));
 
@@ -313,7 +333,9 @@ const services = (setup: StrykerSetup) =>
     const strykerRun = (folder: string, mutate: readonly string[]) =>
       Effect.scoped(
         Effect.gen(function* () {
-          const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "mutation-" }));
+          const dir = yield* fs.realPath(
+            yield* fs.makeTempDirectoryScoped({ prefix: "mutation-" }),
+          );
           const report = path.join(dir, "report.json");
           const config = path.join(dir, "stryker.json");
           yield* fs.writeFileString(
@@ -351,7 +373,12 @@ const services = (setup: StrykerSetup) =>
      * whatever the mutant, say on a test's import, says nothing about it, and must not read as
      * every mutant being refused.
      */
-    const takes = (folder: string, file: string, m: Reported, clean: Effect.Effect<boolean, CouldNotRun>) =>
+    const takes = (
+      folder: string,
+      file: string,
+      m: Reported,
+      clean: Effect.Effect<boolean, CouldNotRun>,
+    ) =>
       Effect.gen(function* () {
         const at = path.join(folder, file);
         const text = yield* fs.readFileString(at);
@@ -444,7 +471,10 @@ const services = (setup: StrykerSetup) =>
         const folder = yield* fs.realPath(setup.folder(head)).pipe(Effect.mapError(() => notRun));
         const out = path.join(folder, REPORT);
         yield* fs.remove(out, { force: true }).pipe(Effect.ignore);
-        const command = setup.tests.map((word) => word.replaceAll("{out}", out)) as [string, ...string[]];
+        const command = setup.tests.map((word) => word.replaceAll("{out}", out)) as [
+          string,
+          ...string[],
+        ];
         const ran = yield* low(command, folder);
 
         if (ran.code === 0) {

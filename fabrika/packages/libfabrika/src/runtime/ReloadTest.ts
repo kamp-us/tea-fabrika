@@ -25,12 +25,28 @@ import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
-import { Appended, LedgerError, Mailbox, ProcessManager, ProcessStore, Writer } from "../coordination/index.ts";
+
+import {
+  Appended,
+  LedgerError,
+  Mailbox,
+  ProcessManager,
+  ProcessStore,
+  Writer,
+} from "../coordination/index.ts";
 import * as Id from "../Id.ts";
 import { Start } from "../processes/Process.ts";
 import type { Sql } from "../Sql.ts";
 import { hash } from "./Built.ts";
-import { Alarm, CheckedWriter, type Loaded, ProgramLoader, Recording, type Update, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Loaded,
+  ProgramLoader,
+  Recording,
+  type Update,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { MailDelivery, MailDeliveryError } from "./MailDelivery.ts";
@@ -50,7 +66,10 @@ export type Row = {
   readonly build: string;
 };
 
-type StoreNeeds = ReturnType<typeof ProcessStore.layer> extends Layer.Layer<infer _A, infer _E, infer R> ? R : never;
+type StoreNeeds =
+  ReturnType<typeof ProcessStore.layer> extends Layer.Layer<infer _A, infer _E, infer R>
+    ? R
+    : never;
 
 export type Rig = {
   readonly open: Effect.Effect<Store, never, Scope.Scope>;
@@ -65,7 +84,9 @@ export type Rig = {
 const SEED = 119120;
 
 /** fast-check's assertion rejected: a walk failed, and its counterexample is the cause. */
-class PropertyFailure extends Schema.TaggedError<PropertyFailure>()("PropertyFailure", { cause: Schema.Defect() }) {}
+class PropertyFailure extends Schema.TaggedError<PropertyFailure>()("PropertyFailure", {
+  cause: Schema.Defect(),
+}) {}
 
 const propertyFailure = (cause: unknown) => new PropertyFailure({ cause });
 
@@ -105,14 +126,17 @@ const schemaFor = (spec: Spec) =>
   Match.value(spec.shape).pipe(
     Match.when("widened", () => Schema.Struct({ count: Schema.Number })),
     Match.when("narrowed", () =>
-      Schema.Struct({ count: Schema.Int.check(Schema.isBetween({ minimum: spec.min, maximum: spec.max })) }),
+      Schema.Struct({
+        count: Schema.Int.check(Schema.isBetween({ minimum: spec.min, maximum: spec.max })),
+      }),
     ),
     Match.when("field", () => Schema.Struct({ count: Schema.Int, step: Schema.Int })),
     Match.orElse(() => Schema.Struct({ count: Schema.Int })),
   );
 
 /** A narrowed counter never leaves its bounds, so its own steps keep its model readable. */
-const clamp = (spec: Spec, n: number) => (spec.shape === "narrowed" ? Math.min(spec.max, Math.max(spec.min, n)) : n);
+const clamp = (spec: Spec, n: number) =>
+  spec.shape === "narrowed" ? Math.min(spec.max, Math.max(spec.min, n)) : n;
 
 /** The `_tag` of a letter the inbox kept, or nothing when it has none. */
 const letterTag = (m: unknown): string =>
@@ -141,11 +165,17 @@ const upgradesFor = (spec: Spec) =>
       name: `${spec.shape}_${from}`,
       from,
       run: <M>(m: M): M | (M & { readonly step: number }) =>
-        spec.shape === "field" && Predicate.isObjectOrArray(m) && !("step" in m) ? { ...m, step: 1 } : m,
+        spec.shape === "field" && Predicate.isObjectOrArray(m) && !("step" in m)
+          ? { ...m, step: 1 }
+          : m,
     }),
   );
 
-const ping = Cmd.make("ping", { input: Schema.Struct({ n: Schema.Number }), ok: Schema.Number, err: [] });
+const ping = Cmd.make("ping", {
+  input: Schema.Struct({ n: Schema.Number }),
+  ok: Schema.Number,
+  err: [],
+});
 
 const changed = Schema.TaggedStruct("changed", { count: Schema.Int });
 
@@ -170,14 +200,20 @@ const programFor = (spec: Spec) => {
     msg: Msg,
     cmds: [ping, write, send],
     init: (loaded: CounterModel | null) => [
-      loaded ?? (spec.shape === "field" ? { count: clamp(spec, 0), step: 1 } : { count: clamp(spec, 0) }),
+      loaded ??
+        (spec.shape === "field" ? { count: clamp(spec, 0), step: 1 } : { count: clamp(spec, 0) }),
       [],
     ],
     update: {
       inc: (s: CounterModel, m: typeof Msg.Type) => [
         updateFor(spec, s, m._tag),
         spec.durable === "write"
-          ? [write({ stream: "app/reload", write: Write.cases.own.make({ event: changed.make({ count: s.count }) }) })]
+          ? [
+              write({
+                stream: "app/reload",
+                write: Write.cases.own.make({ event: changed.make({ count: s.count }) }),
+              }),
+            ]
           : spec.durable === "send"
             ? [send({ to: "recipient:1", m: Add.make({ n: s.count }) })]
             : spec.cmd
@@ -238,7 +274,8 @@ const climb = (spec: Spec, model: CounterModel, v: number): CounterModel => {
 
   for (let from = v; from < spec.v; from++) {
     // Only a variant that fits is climbed, so its chain has every step.
-    m = Option.getOrUndefined(Arr.findFirst(upgradesFor(spec), (u) => u.from === from))?.run(m) ?? m;
+    m =
+      Option.getOrUndefined(Arr.findFirst(upgradesFor(spec), (u) => u.from === from))?.run(m) ?? m;
   }
 
   return Schema.encodeSync(schemaFor(spec))(Schema.decodeUnknownSync(schemaFor(spec))(m));
@@ -274,12 +311,22 @@ const fcFitting = (model: CounterModel, v: number): fc.Arbitrary<Spec> =>
  *  field with no upgrade, a gap in the chain, or a `v` below the model's. */
 const fcRefusing = (model: CounterModel, v: number): fc.Arbitrary<Spec> =>
   fc.oneof(
-    fc
-      .integer({ min: 1, max: 30 })
-      .map((d) => ({ ...BASE, shape: "narrowed" as const, min: model.count + d, max: model.count + d + 10, v })),
+    fc.integer({ min: 1, max: 30 }).map((d) => ({
+      ...BASE,
+      shape: "narrowed" as const,
+      min: model.count + d,
+      max: model.count + d + 10,
+      v,
+    })),
     model.step === undefined
       ? fc.constant({ ...BASE, shape: "field" as const, v })
-      : fc.constant({ ...BASE, shape: "narrowed" as const, min: model.count + 1, max: model.count + 1, v }),
+      : fc.constant({
+          ...BASE,
+          shape: "narrowed" as const,
+          min: model.count + 1,
+          max: model.count + 1,
+          v,
+        }),
     fc.integer({ min: 1, max: 2 }).map((up) => ({ ...BASE, v: v + up, gaps: [v] })),
     ...(v > 1 ? [fc.integer({ min: 1, max: v - 1 }).map((lower) => ({ ...BASE, v: lower }))] : []),
   );
@@ -507,7 +554,11 @@ const open = Effect.fnUntraced(function* (w: World, name: string, build: string)
       m.status(name).pipe(
         Effect.catch(() =>
           m.start(
-            Start.cases.first.make({ id: `boot:${name}`, name, code: { program: PROGRAM, hash: entry.build } }),
+            Start.cases.first.make({
+              id: `boot:${name}`,
+              name,
+              code: { program: PROGRAM, hash: entry.build },
+            }),
             brainFrom(entry.build),
           ),
         ),
@@ -592,7 +643,10 @@ const open = Effect.fnUntraced(function* (w: World, name: string, build: string)
       Layer.succeed(WatcherManager, {
         publish: (client: string, update: Update) =>
           Effect.sync(() => {
-            entry.updates.set(client, [...(entry.updates.get(client) ?? []), structuredClone(update)]);
+            entry.updates.set(client, [
+              ...(entry.updates.get(client) ?? []),
+              structuredClone(update),
+            ]);
           }),
       }),
       Layer.succeed(Alarm, { set: (at) => Effect.sync(() => void alarms.push(at)) }),
@@ -736,7 +790,9 @@ const replay = (
   inbox: ReadonlyArray<{ readonly id: string; readonly m: unknown }>,
 ) => {
   let spec = code.variants.get(start) ?? BASE;
-  let model: CounterModel = Schema.decodeUnknownSync(schemaFor(spec))(programFor(spec).machine.init(null, {})[0]);
+  let model: CounterModel = Schema.decodeUnknownSync(schemaFor(spec))(
+    programFor(spec).machine.init(null, {})[0],
+  );
   let v = spec.v;
   let build = start;
   let upgraded: { readonly ran: ReadonlyArray<string> } | null = null;
@@ -747,7 +803,9 @@ const replay = (
 
     if (fact.tag === "stepped") {
       if (body.build !== build) {
-        problems.push(`${String(body.input)} stepped on ${String(body.build)} while the stream ran ${build}`);
+        problems.push(
+          `${String(body.input)} stepped on ${String(body.build)} while the stream ran ${build}`,
+        );
       }
 
       const letter = Option.getOrUndefined(Arr.findFirst(inbox, (l) => l.id === body.input));
@@ -816,14 +874,17 @@ expectTypeOf<typeof SwapAnswer.Type>().toEqualTypeOf<Swapped>();
 // L20 (type): a swap's answer is a closed union a caller must match whole.
 expectTypeOf<Swapped["_tag"]>().toEqualTypeOf<"same" | "swapped" | "refused" | "not_now">();
 
-expectTypeOf<(typeof Swapped.cases)["refused"]["Type"]["reason"]>().toEqualTypeOf<"shape" | "newer" | "load">();
+expectTypeOf<(typeof Swapped.cases)["refused"]["Type"]["reason"]>().toEqualTypeOf<
+  "shape" | "newer" | "load"
+>();
 
 // 0135: the swap request restated here is pinned to the runner's own parameter.
 type SwapRequest = { readonly load: string; readonly program: string; readonly hash: string };
 
 expectTypeOf<Parameters<Session["runner"]["swap"]>[0]>().toEqualTypeOf<SwapRequest>();
 
-const swap = (s: Session, load: string, hash: string) => s.runner.swap({ load, program: PROGRAM, hash });
+const swap = (s: Session, load: string, hash: string) =>
+  s.runner.swap({ load, program: PROGRAM, hash });
 
 /** The walk's own account of one process: the code it runs, its model and `v`, and what it sent. */
 type Account = {
@@ -852,12 +913,21 @@ const pick = <A>(g: fc.GeneratorValue, items: ReadonlyArray<A>): A =>
   Option.getOrThrow(Option.fromNullishOr(items[g(fc.nat, { max: items.length - 1 })]));
 
 /** One press on the process, folded into the walk's account by the code it runs now. */
-const pressOnce = Effect.fnUntraced(function* (w: World, a: Account, g: fc.GeneratorValue, name = NAME) {
+const pressOnce = Effect.fnUntraced(function* (
+  w: World,
+  a: Account,
+  g: fc.GeneratorValue,
+  name = NAME,
+) {
   const type = pick(g, ["inc", "inc", "dec", "reset"] as const);
   const { input } = press(w, type);
   const sent = yield* (yield* session(w, name)).runner.msg(input);
   expect(sent._tag, `press ${input.id}`).toBe("accepted");
-  a.model = updateFor(Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(a.build))), a.model, type);
+  a.model = updateFor(
+    Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(a.build))),
+    a.model,
+    type,
+  );
   a.accepted.push(input.id);
 
   return input;
@@ -875,7 +945,9 @@ const swapFitting = Effect.fnUntraced(function* (w: World, a: Account, spec: Spe
     return { hash, load, answer };
   }
 
-  expect(answer, `swap to a fitting ${spec.shape} v${spec.v}`).toEqual(SwapAnswer.cases.swapped.make({ was: a.build }));
+  expect(answer, `swap to a fitting ${spec.shape} v${spec.v}`).toEqual(
+    SwapAnswer.cases.swapped.make({ was: a.build }),
+  );
   a.model = climb(spec, a.model, a.v);
   a.v = spec.v;
   a.build = hash;
@@ -897,11 +969,16 @@ const agrees = Effect.fnUntraced(function* (w: World, a: Account, start: string,
   expect(checkpoint?.saved.build ?? start).toBe(a.build);
 
   if (checkpoint !== null) {
-    expect(checkpoint.saved.model, "the saved model agrees with the stream and the live process").toEqual(a.model);
+    expect(
+      checkpoint.saved.model,
+      "the saved model agrees with the stream and the live process",
+    ).toEqual(a.model);
     expect(checkpoint.saved.v).toBe(a.v);
   }
 
-  expect((yield* supervision(w, name))?.build, "the supervisor restarts on the running build").toBe(a.build);
+  expect((yield* supervision(w, name))?.build, "the supervisor restarts on the running build").toBe(
+    a.build,
+  );
 
   for (const fact of facts) {
     if (fact.tag === "code.swapped" || fact.tag === "state.upgraded") {
@@ -924,7 +1001,11 @@ const law = (body: (g: fc.GeneratorValue) => Effect.Effect<void, unknown, never>
     yield* Effect.tryPromise({ try: () => fc.assert(property, options), catch: propertyFailure });
   });
 
-const inWorld = <A, E>(rig: Rig, specs: ReadonlyArray<Spec>, body: (w: World) => Effect.Effect<A, E, never>) =>
+const inWorld = <A, E>(
+  rig: Rig,
+  specs: ReadonlyArray<Spec>,
+  body: (w: World) => Effect.Effect<A, E, never>,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const w = yield* world(rig, specs);
@@ -943,9 +1024,13 @@ type RefusedFact = {
   readonly reason: "shape" | "newer" | "load";
 };
 
-expectTypeOf<Omit<(typeof RuntimeRecord.cases)["code.swapped"]["Type"], "_tag">>().toEqualTypeOf<SwappedFact>();
+expectTypeOf<
+  Omit<(typeof RuntimeRecord.cases)["code.swapped"]["Type"], "_tag">
+>().toEqualTypeOf<SwappedFact>();
 
-expectTypeOf<Omit<(typeof RuntimeRecord.cases)["code.refused"]["Type"], "_tag">>().toEqualTypeOf<RefusedFact>();
+expectTypeOf<
+  Omit<(typeof RuntimeRecord.cases)["code.refused"]["Type"], "_tag">
+>().toEqualTypeOf<RefusedFact>();
 
 /** Runs the reload laws over the driver module's real stores. */
 export const suite = (rig: Rig): void => {
@@ -969,10 +1054,19 @@ export const suite = (rig: Rig): void => {
                     a.ran,
                     (h) =>
                       h !== a.build &&
-                      fits(Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(h))), a.model, a.v) === "fits",
+                      fits(
+                        Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(h))),
+                        a.model,
+                        a.v,
+                      ) === "fits",
                   );
 
-                  const move = pick(g, ["press", "press", "swap", ...(back.length > 0 ? ["back"] : [])]);
+                  const move = pick(g, [
+                    "press",
+                    "press",
+                    "swap",
+                    ...(back.length > 0 ? ["back"] : []),
+                  ]);
                   seen.add(move);
 
                   if (move === "press") {
@@ -1033,7 +1127,13 @@ export const suite = (rig: Rig): void => {
                 const steps = g(fc.integer, { min: 1, max: 10 });
 
                 for (let n = 0; n < steps; n++) {
-                  const move = pick(g, ["press", "swap", "same", "same", ...(loads.length > 0 ? ["repeat"] : [])]);
+                  const move = pick(g, [
+                    "press",
+                    "swap",
+                    "same",
+                    "same",
+                    ...(loads.length > 0 ? ["repeat"] : []),
+                  ]);
 
                   if (move === "press") {
                     yield* pressOnce(w, a, g);
@@ -1056,7 +1156,10 @@ export const suite = (rig: Rig): void => {
                   const before = yield* history(w, NAME);
                   const journal = yield* supervision(w, NAME);
                   const inits = w.code.calls.inits.length;
-                  const updates = Arr.map([...(w.names.get(NAME)?.updates.values() ?? [])], (u) => u.length);
+                  const updates = Arr.map(
+                    [...(w.names.get(NAME)?.updates.values() ?? [])],
+                    (u) => u.length,
+                  );
                   const answer = yield* swap(yield* session(w, NAME), load, a.build);
                   seen.add(move);
                   expect(answer).toEqual(SwapAnswer.cases.same.make({}));
@@ -1109,7 +1212,11 @@ export const suite = (rig: Rig): void => {
 
               const spec = g(() =>
                 fcFitting(
-                  updateFor(Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(a.build))), a.model, "inc"),
+                  updateFor(
+                    Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(a.build))),
+                    a.model,
+                    "inc",
+                  ),
                   a.v,
                 ),
               );
@@ -1121,7 +1228,10 @@ export const suite = (rig: Rig): void => {
                 yield* Effect.yieldNow;
               }
 
-              expect(swapping.pollUnsafe(), "the swap waits for the turn in flight").toBeUndefined();
+              expect(
+                swapping.pollUnsafe(),
+                "the swap waits for the turn in flight",
+              ).toBeUndefined();
               yield* Deferred.succeed(gate, undefined);
               expect((yield* Fiber.join(turn))._tag).toBe("accepted");
               a.model = updateFor(
@@ -1156,7 +1266,8 @@ export const suite = (rig: Rig): void => {
               const { facts } = yield* agrees(w, a, base);
               const stepped = byTag(facts, "stepped");
               expect(
-                Option.getOrUndefined(Arr.findFirst(stepped, (f) => f.body.input === next.id))?.body.build,
+                Option.getOrUndefined(Arr.findFirst(stepped, (f) => f.body.input === next.id))?.body
+                  .build,
                 "the next letter's code",
               ).toBe(hash);
 
@@ -1214,7 +1325,9 @@ export const suite = (rig: Rig): void => {
                       yield* evict(w, NAME);
                     }
 
-                    expect((yield* (yield* session(w, NAME)).runner.msg(input))._tag).toBe("accepted");
+                    expect((yield* (yield* session(w, NAME)).runner.msg(input))._tag).toBe(
+                      "accepted",
+                    );
                     a.model = updateFor(
                       Option.getOrThrow(Option.fromNullishOr(w.code.variants.get(a.build))),
                       a.model,
@@ -1233,7 +1346,9 @@ export const suite = (rig: Rig): void => {
                     const before = yield* history(w, NAME);
                     const client = `cut-watcher-${n}`;
                     yield* s.runner.open(client);
-                    const updates = Option.getOrThrow(Option.fromNullishOr(w.names.get(NAME))).updates;
+                    const updates = Option.getOrThrow(
+                      Option.fromNullishOr(w.names.get(NAME)),
+                    ).updates;
                     const notices = updates.get(client)?.length ?? 0;
                     // These are completed writes in an upgrade this model can take, not arbitrary cuts.
                     const spec = { ...g(() => fcFitting(a.model, a.v)), v: a.v + 1 };
@@ -1270,19 +1385,25 @@ export const suite = (rig: Rig): void => {
 
                     seen.add(reopen ? "cut_reopen" : "cut_retry");
                     const resumed = yield* session(w, NAME);
-                    expect(yield* swap(resumed, load, hash)).toEqual(SwapAnswer.cases.same.make({}));
+                    expect(yield* swap(resumed, load, hash)).toEqual(
+                      SwapAnswer.cases.same.make({}),
+                    );
 
                     if (!reopen) {
                       const fresh = (updates.get(client) ?? []).slice(notices);
                       expect(fresh.length, "recovery finishes the view notice").toBeGreaterThan(0);
-                      const rev = Arr.filter(before.inbox, (l) => a.accepted.includes(l.id)).at(-1)?.pos ?? 0;
-                      expect(fresh).toEqual(Arr.map(fresh, () => ({ type: "whole", rev, view: a.model })));
+                      const rev =
+                        Arr.filter(before.inbox, (l) => a.accepted.includes(l.id)).at(-1)?.pos ?? 0;
+                      expect(fresh).toEqual(
+                        Arr.map(fresh, () => ({ type: "whole", rev, view: a.model })),
+                      );
                     }
 
                     const after = yield* agrees(w, a, base);
-                    expect(after.checkpoint?.saved.after, "the inbox position survives the swap").toBe(
-                      before.checkpoint?.saved.after ?? 0,
-                    );
+                    expect(
+                      after.checkpoint?.saved.after,
+                      "the inbox position survives the swap",
+                    ).toBe(before.checkpoint?.saved.after ?? 0);
 
                     const upgrade = Option.getOrElse(
                       Arr.findFirstIndex(after.facts, (f) => f.id === `state.upgraded:${load}`),
@@ -1294,10 +1415,17 @@ export const suite = (rig: Rig): void => {
                       () => -1,
                     );
 
-                    expect(upgrade, "the upgrade is recorded before the swap").toBeGreaterThanOrEqual(0);
+                    expect(
+                      upgrade,
+                      "the upgrade is recorded before the swap",
+                    ).toBeGreaterThanOrEqual(0);
                     expect(swapped).toBeGreaterThan(upgrade);
-                    expect(Arr.filter(after.facts, (f) => f.id === `code.swapped:${load}`)).toHaveLength(1);
-                    expect(Arr.filter(after.facts, (f) => f.id === `state.upgraded:${load}`)).toHaveLength(1);
+                    expect(
+                      Arr.filter(after.facts, (f) => f.id === `code.swapped:${load}`),
+                    ).toHaveLength(1);
+                    expect(
+                      Arr.filter(after.facts, (f) => f.id === `state.upgraded:${load}`),
+                    ).toHaveLength(1);
                     // The first later letter must use the recovered code and kept model.
                     yield* pressOnce(w, a, g);
                   } else {
@@ -1370,8 +1498,12 @@ export const suite = (rig: Rig): void => {
                     yield* s.runner.open(client);
                     watchers.push(client);
                   } else {
-                    const updates = Option.getOrThrow(Option.fromNullishOr(w.names.get(NAME))).updates;
-                    const counts = new Map(Arr.map(watchers, (c) => [c, updates.get(c)?.length ?? 0]));
+                    const updates = Option.getOrThrow(
+                      Option.fromNullishOr(w.names.get(NAME)),
+                    ).updates;
+                    const counts = new Map(
+                      Arr.map(watchers, (c) => [c, updates.get(c)?.length ?? 0]),
+                    );
 
                     const { answer } = yield* swapFitting(
                       w,
@@ -1380,7 +1512,8 @@ export const suite = (rig: Rig): void => {
                     );
 
                     const { inbox } = yield* history(w, NAME);
-                    const rev = Arr.filter(inbox, (l) => a.accepted.includes(l.id)).at(-1)?.pos ?? 0;
+                    const rev =
+                      Arr.filter(inbox, (l) => a.accepted.includes(l.id)).at(-1)?.pos ?? 0;
 
                     for (const client of watchers) {
                       const fresh = (updates.get(client) ?? []).slice(counts.get(client));
@@ -1393,7 +1526,9 @@ export const suite = (rig: Rig): void => {
                   }
                 }
 
-                for (const [client, list] of Option.getOrThrow(Option.fromNullishOr(w.names.get(NAME))).updates) {
+                for (const [client, list] of Option.getOrThrow(
+                  Option.fromNullishOr(w.names.get(NAME)),
+                ).updates) {
                   const same = Arr.filter(list, (u) => u.type === "patch" && u.rev === u.base);
                   expect(same, `${client}'s patches at their own base`).toEqual([]);
                 }
@@ -1443,7 +1578,9 @@ export const suite = (rig: Rig): void => {
                     if (late) {
                       const { checkpoint } = yield* history(w, NAME);
                       // SAFETY: a checkpoint's cmds are the saved Cmds, each a record that may name its build.
-                      const pending = (checkpoint?.cmds ?? []) as ReadonlyArray<{ readonly build?: string }>;
+                      const pending = (checkpoint?.cmds ?? []) as ReadonlyArray<{
+                        readonly build?: string;
+                      }>;
                       expect(
                         Arr.map(pending, (c) => c.build),
                         "the dispatched entry keeps its build",
@@ -1542,14 +1679,17 @@ export const suite = (rig: Rig): void => {
                   yield* swap(s, load, hash);
                   yield* s.runner.open(`pending-reader-${n}`);
 
-                  const finished = yield* Effect.suspend(() => Effect.succeed(w.durable.completed.has(job.id))).pipe(
+                  const finished = yield* Effect.suspend(() =>
+                    Effect.succeed(w.durable.completed.has(job.id)),
+                  ).pipe(
                     Effect.repeat({ until: Boolean, schedule: Schedule.spaced("1 millis") }),
                     Effect.timeoutOption("100 millis"),
                   );
 
-                  expect(Option.isSome(finished), "the next turn retries the dispatched job after swap recovery").toBe(
-                    true,
-                  );
+                  expect(
+                    Option.isSome(finished),
+                    "the next turn retries the dispatched job after swap recovery",
+                  ).toBe(true);
                   yield* s.runner.open(`pending-reader-${n}`);
                   a.model = climb(spec, a.model, a.v);
                   a.model = updateFor(spec, a.model, `${durable}_ok`);
@@ -1561,15 +1701,24 @@ export const suite = (rig: Rig): void => {
                   expect(after.checkpoint?.cmds).toEqual([]);
                   expect(after.checkpoint?.saved.model).toEqual(a.model);
                   expect(
-                    Arr.filter(after.facts, (f) => f.tag === "stepped" && f.body.input === `${job.id}/answer`),
+                    Arr.filter(
+                      after.facts,
+                      (f) => f.tag === "stepped" && f.body.input === `${job.id}/answer`,
+                    ),
                   ).toHaveLength(1);
                   expect(
                     Option.getOrUndefined(
-                      Arr.findFirst(after.facts, (f) => f.tag === "stepped" && f.body.input === `${job.id}/answer`),
+                      Arr.findFirst(
+                        after.facts,
+                        (f) => f.tag === "stepped" && f.body.input === `${job.id}/answer`,
+                      ),
                     )?.body.build,
                   ).toBe(hash);
                   expect(
-                    Arr.filter(after.facts, (f) => f.tag === "code.swapped" && f.id === `code.swapped:${load}`),
+                    Arr.filter(
+                      after.facts,
+                      (f) => f.tag === "code.swapped" && f.id === `code.swapped:${load}`,
+                    ),
                   ).toHaveLength(1);
                   expect([...w.durable.completed]).toHaveLength(n + 1);
                   seen.add(durable);
@@ -1635,21 +1784,31 @@ export const suite = (rig: Rig): void => {
                   const spec = g(() =>
                     fcFitting(a.model, a.v)
                       .map((variant) => ({ ...variant, durable: "send" as const }))
-                      .filter((variant) => JSON.stringify(variant) !== JSON.stringify(w.code.variants.get(a.build))),
+                      .filter(
+                        (variant) =>
+                          JSON.stringify(variant) !== JSON.stringify(w.code.variants.get(a.build)),
+                      ),
                   );
 
                   const hash = yield* learn(w.code, spec);
                   expect(hash).not.toBe(a.build);
                   const load = `normal_pending_${n}`;
-                  expect(yield* swap(s, load, hash)).toEqual(SwapAnswer.cases.swapped.make({ was: a.build }));
-                  expect(s.alarms.at(-1), "a normal swap preserves the original Send retry deadline").toBe(deadline);
+                  expect(yield* swap(s, load, hash)).toEqual(
+                    SwapAnswer.cases.swapped.make({ was: a.build }),
+                  );
+                  expect(
+                    s.alarms.at(-1),
+                    "a normal swap preserves the original Send retry deadline",
+                  ).toBe(deadline);
                   expect((yield* history(w, NAME)).checkpoint?.cmds).toEqual(pending);
                   const attempts = Arr.filter(w.durable.attempts, (id) => id === job.id).length;
                   w.durable.blocked = false;
                   yield* TestClock.setTime(deadline);
                   // The host fires only the alarm. No msg, open or mailed call nudges the runner.
                   yield* s.runner.due(deadline);
-                  expect(Arr.filter(w.durable.attempts, (id) => id === job.id)).toHaveLength(attempts + 1);
+                  expect(Arr.filter(w.durable.attempts, (id) => id === job.id)).toHaveLength(
+                    attempts + 1,
+                  );
                   expect(w.durable.completed.has(job.id)).toBe(true);
                   a.model = updateFor(spec, climb(spec, a.model, a.v), "send_ok");
                   a.v = spec.v;
@@ -1666,7 +1825,9 @@ export const suite = (rig: Rig): void => {
 
                   expect(answers).toHaveLength(1);
                   expect(answers[0]?.body.build).toBe(hash);
-                  expect(Arr.filter(after.facts, (f) => f.id === `code.swapped:${load}`)).toHaveLength(1);
+                  expect(
+                    Arr.filter(after.facts, (f) => f.id === `code.swapped:${load}`),
+                  ).toHaveLength(1);
                   expect([...w.durable.completed]).toHaveLength(n + 1);
                   expect(s.alarms.at(-1), "the answered Send no longer needs an alarm").toBeNull();
                 }
@@ -1706,7 +1867,11 @@ export const suite = (rig: Rig): void => {
     });
 
     /** One variant pushed to every process, generated so that one chosen process's model fails it. */
-    const push = Effect.fnUntraced(function* (w: World, g: fc.GeneratorValue, accounts: Map<string, Account>) {
+    const push = Effect.fnUntraced(function* (
+      w: World,
+      g: fc.GeneratorValue,
+      accounts: Map<string, Account>,
+    ) {
       const target = pick(g, [...accounts.values()]);
       const spec = g(() => fcRefusing(target.model, target.v));
       const hash = yield* learn(w.code, spec);
@@ -1762,21 +1927,33 @@ export const suite = (rig: Rig): void => {
                 for (const [name, a] of accounts) {
                   // Before anything else runs, the saved checkpoint names the code the process holds now.
                   const pushed = yield* history(w, name);
-                  expect(pushed.checkpoint?.saved.build ?? base, `${name}'s checkpoint after the push`).toBe(a.build);
+                  expect(
+                    pushed.checkpoint?.saved.build ?? base,
+                    `${name}'s checkpoint after the push`,
+                  ).toBe(a.build);
                   // The next press runs on the code the process holds now: the new one, or its old one.
                   const input = yield* pressOnce(w, a, g, name);
                   const { facts } = yield* agrees(w, a, base, name);
                   expect(
-                    Option.getOrUndefined(Arr.findFirst(byTag(facts, "stepped"), (f) => f.body.input === input.id))
-                      ?.body.build,
+                    Option.getOrUndefined(
+                      Arr.findFirst(byTag(facts, "stepped"), (f) => f.body.input === input.id),
+                    )?.body.build,
                   ).toBe(a.build);
-                  const refused = Arr.filter(byTag(facts, "code.refused"), (f) => f.id === `code.refused:${load}`);
+                  const refused = Arr.filter(
+                    byTag(facts, "code.refused"),
+                    (f) => f.id === `code.refused:${load}`,
+                  );
                   const outcome = outcomes.get(name);
                   seen.add(outcome ?? "same");
 
                   if (outcome === "shape" || outcome === "newer") {
                     expect(refused, `${name}'s refusal, once`).toHaveLength(1);
-                    expect(refused[0]?.body).toEqual({ program: PROGRAM, hash, was: a.build, reason: outcome });
+                    expect(refused[0]?.body).toEqual({
+                      program: PROGRAM,
+                      hash,
+                      was: a.build,
+                      reason: outcome,
+                    });
                     expect(a.build, "it stays on its old hash").not.toBe(hash);
                   } else {
                     expect(refused).toHaveLength(0);
@@ -1822,7 +1999,13 @@ export const suite = (rig: Rig): void => {
                   );
 
                   expect(step?.body.build, `${name} woke on the code that saved it`).toBe(a.build);
-                  seen.add(a.build === base ? (a.accepted.length === 1 ? "descriptor" : "old") : "checkpoint");
+                  seen.add(
+                    a.build === base
+                      ? a.accepted.length === 1
+                        ? "descriptor"
+                        : "old"
+                      : "checkpoint",
+                  );
                 }
               }),
             ),

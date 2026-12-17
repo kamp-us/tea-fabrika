@@ -6,6 +6,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
+
 import { QuotasError, type Accounting } from "../processes/Quotas.ts";
 import { type Sql, type SqlValue } from "../Sql.ts";
 import { changes, JournalState, Receipt, receiptTexts, Work } from "./internal/recovery.ts";
@@ -40,9 +41,12 @@ export class Quota extends Schema.TaggedError<Quota>()("Quota", { cause: QuotasE
  *
  * @category errors
  */
-export class RecoveryStoreError extends Schema.TaggedError<RecoveryStoreError>()("RecoveryStoreError", {
-  reason: Schema.Union([Storage, BadRow, Quota]),
-}) {}
+export class RecoveryStoreError extends Schema.TaggedError<RecoveryStoreError>()(
+  "RecoveryStoreError",
+  {
+    reason: Schema.Union([Storage, BadRow, Quota]),
+  },
+) {}
 
 /** A saved row this store did not write under that name or letter: there is no lower fault to keep. */
 const misplaced = () => new RecoveryStoreError({ reason: new BadRow({ cause: undefined }) });
@@ -162,7 +166,9 @@ export const recoveryStore = <S extends Kept>(
     Schema.is(RecoveryStoreError)(error)
       ? error
       : new RecoveryStoreError({
-          reason: Schema.isSchemaError(error) ? new BadRow({ cause: error }) : new Storage({ cause: error }),
+          reason: Schema.isSchemaError(error)
+            ? new BadRow({ cause: error })
+            : new Storage({ cause: error }),
         });
 
   // A read changes no row, so it is charged nothing and fails only with the store's own error.
@@ -185,14 +191,19 @@ export const recoveryStore = <S extends Kept>(
         return options.accounting === undefined ? f() : options.accounting.protect(f);
       },
       catch: (error) =>
-        error instanceof QuotasError ? new RecoveryStoreError({ reason: new Quota({ cause: error }) }) : failed(error),
+        error instanceof QuotasError
+          ? new RecoveryStoreError({ reason: new Quota({ cause: error }) })
+          : failed(error),
     });
 
   /**
    * What this store last read or wrote for its name: the generation it saw, null before any save
    * counted one, and each receipt row's text.
    */
-  type Known = { readonly generation: number | null; readonly receipts: ReadonlyMap<string, string> };
+  type Known = {
+    readonly generation: number | null;
+    readonly receipts: ReadonlyMap<string, string>;
+  };
 
   // A copy of committed rows, never control state: it only decides how many rows a save reads.
   let known: Known | null = null;
@@ -205,10 +216,10 @@ export const recoveryStore = <S extends Kept>(
     known !== null && known.generation === generation
       ? known.receipts
       : new Map(
-          Arr.map(sql.exec("SELECT letter, value FROM process_receipts WHERE name=?", options.name), (row) => [
-            String(row.letter),
-            String(row.value),
-          ]),
+          Arr.map(
+            sql.exec("SELECT letter, value FROM process_receipts WHERE name=?", options.name),
+            (row) => [String(row.letter), String(row.value)],
+          ),
         );
 
   const readJournal = () => sql.exec(JOURNAL, options.name)[0];
@@ -270,13 +281,19 @@ export const recoveryStore = <S extends Kept>(
 
   const receipt = Effect.fn("recovery.receipt")(function* (letter: string) {
     return yield* read(() => {
-      const [row] = sql.exec("SELECT value FROM process_receipts WHERE name=? AND letter=?", options.name, letter);
+      const [row] = sql.exec(
+        "SELECT value FROM process_receipts WHERE name=? AND letter=?",
+        options.name,
+        letter,
+      );
 
       // Read old single-row snapshots until their next atomic save splits the receipts.
       if (row === undefined) {
         const saved = snapshot();
 
-        return saved === null ? null : Option.getOrNull(Arr.findFirst(saved.receipts, (r) => r.letter === letter));
+        return saved === null
+          ? null
+          : Option.getOrNull(Arr.findFirst(saved.receipts, (r) => r.letter === letter));
       }
 
       return receiptFor(row.value, letter);

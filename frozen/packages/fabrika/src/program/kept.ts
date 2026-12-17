@@ -1,4 +1,11 @@
-import { type Cmd, foldUpdates, type Machine, type OnError, RuntimeDiscardNotice, type Sub } from "@demlik/tea";
+import {
+  type Cmd,
+  foldUpdates,
+  type Machine,
+  type OnError,
+  RuntimeDiscardNotice,
+  type Sub,
+} from "@demlik/tea";
 import type {
   CellErrors,
   EffectInterpret,
@@ -11,6 +18,7 @@ import type {
   SubscribeServices,
 } from "@demlik/tea/effect";
 import { Cause, Clock, Deferred, Effect, Fiber, Latch, Queue, type Scope, Stream } from "effect";
+
 import type { Handle, MachineStep, StateRefused, StateSchema, StorageFailed } from "./storage.ts";
 import { type Drawing, runTraced } from "./trace.ts";
 
@@ -74,16 +82,15 @@ const timer = (sub: { readonly deps: { readonly ms: number; readonly msg: unknow
   Stream.fromEffect(Effect.as(Effect.sleep(sub.deps.ms), sub.deps.msg));
 
 /** tea's run options for a kept machine run: the store is never given here, the program gives it. */
-export type KeptOptions<S, M extends { type: string }, C extends Cmd, U extends Sub, Ctx, I, B> = EffectRunOptions<
+export type KeptOptions<
   S,
-  M,
-  C,
-  U,
+  M extends { type: string },
+  C extends Cmd,
+  U extends Sub,
   Ctx,
-  never,
   I,
-  B
-> & {
+  B,
+> = EffectRunOptions<S, M, C, U, Ctx, never, I, B> & {
   readonly store?: never;
   /** The program says what a failure tea reports does: it ends the run (see the top of this file). */
   readonly onError?: never;
@@ -93,10 +100,20 @@ export type KeptOptions<S, M extends { type: string }, C extends Cmd, U extends 
 export type First<S, M> = (kept: S | null) => M | null;
 
 /** A machine run going, kept, after its first Msg. */
-export type KeptRuntime<M extends { type: string }, S, C extends Cmd, I> = EffectRuntime<S, M, never, CellErrors<C, I>>;
+export type KeptRuntime<M extends { type: string }, S, C extends Cmd, I> = EffectRuntime<
+  S,
+  M,
+  never,
+  CellErrors<C, I>
+>;
 
 /** How a kept run can fail to start: its storage, a kept state its schema refuses, tea's load or save, or the first Msg's Cmd. */
-export type KeptFailed<C extends Cmd, I> = StorageFailed | StateRefused | StoreFailed | Stopped | CellErrors<C, I>;
+export type KeptFailed<C extends Cmd, I> =
+  | StorageFailed
+  | StateRefused
+  | StoreFailed
+  | Stopped
+  | CellErrors<C, I>;
 
 /**
  * What a kept run does with what tea reports. A `RuntimeDiscardNotice` is a loss the host asked for:
@@ -172,7 +189,9 @@ export const runKept = <
     const msg = over ? null : first(kept);
 
     const shut = yield* Latch.make(false);
-    const given: Readonly<Record<string, (sub: never) => Stream.Stream<unknown, unknown, unknown>>> = {
+    const given: Readonly<
+      Record<string, (sub: never) => Stream.Stream<unknown, unknown, unknown>>
+    > = {
       timer,
       ...options.subscribe,
     };
@@ -266,7 +285,12 @@ export const runKept = <
  * scope's end waits for the last one. `failed`: the first write that did not
  * land; nothing after it is written.
  */
-const stepsOf = <S>(write: NonNullable<Handle["step"]>, name: string, id: string, state: StateSchema<S>) =>
+const stepsOf = <S>(
+  write: NonNullable<Handle["step"]>,
+  name: string,
+  id: string,
+  state: StateSchema<S>,
+) =>
   Effect.gen(function* () {
     const queue = yield* Queue.unbounded<MachineStep<S>, Cause.Done>();
     const failed = yield* Deferred.make<unknown>();

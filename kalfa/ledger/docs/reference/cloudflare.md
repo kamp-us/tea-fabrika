@@ -30,11 +30,11 @@ The class an app extends, exports from its Worker and binds as a SQLite Durable 
 
 ### `ObjectOptions<List, Env, C, P, A>`
 
-| Field | Type | |
-| --- | --- | --- |
-| `admissions` | `Admissions<List>`, optional | The app's admissions and the layer that gives them. Left out, no admission. |
-| `waker` | `(env: Env) => Layer<Waker>` | Required. Makes the app's `Waker` from the Worker's env. An app whose objects never wait passes `() => Waker.layer(() => Effect.void)`. |
-| `signIn` | `SignIn<C, P, A>`, optional | The app's sign-in check, from `@kalfa/ledger/transport`. With it the class takes WebSockets; see [Connections](#connections). Left out, `fetch` answers 404. |
+| Field        | Type                         |                                                                                                                                                              |
+| ------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `admissions` | `Admissions<List>`, optional | The app's admissions and the layer that gives them. Left out, no admission.                                                                                  |
+| `waker`      | `(env: Env) => Layer<Waker>` | Required. Makes the app's `Waker` from the Worker's env. An app whose objects never wait passes `() => Waker.layer(() => Effect.void)`.                      |
+| `signIn`     | `SignIn<C, P, A>`, optional  | The app's sign-in check, from `@kalfa/ledger/transport`. With it the class takes WebSockets; see [Connections](#connections). Left out, `fetch` answers 404. |
 
 ### `Admissions<List>`
 
@@ -56,8 +56,8 @@ socket: `fetch` answers 404, and the other three do nothing.
 ### Connections
 
 ```ts
-import { LedgerObject } from "@kalfa/ledger/cloudflare";
 import * as MembershipLedger from "@kalfa/identity/ledger";
+import { LedgerObject } from "@kalfa/ledger/cloudflare";
 
 // The app's Worker routes a WebSocket upgrade to the object's own fetch: `env.LEDGER.getByName(name).fetch(request)`.
 export class WorkspaceLedger extends LedgerObject(settings, {
@@ -136,12 +136,12 @@ platform's state for a Durable Object. `waitUntil` keeps the object awake for wo
 
 What a Ledger object answers over the platform's object call. Each takes a plain record and answers a promise of data.
 
-| Call | Takes | Answers |
-| --- | --- | --- |
-| `append` | `{ stream, id, type, body, metadata, expectedRevision?, traceparent? }` | `Promise<unknown>`: an `Exit` written by an Effect schema |
-| `read` | `{ stream, after, types?, traceparent? }` | `Promise<ReadableStream<Uint8Array>>`: JSON lines |
-| `wait` | `{ stream, after, reader, traceparent? }` | `Promise<unknown>`: an `Exit` of `Waited` |
-| `streams` | `{ prefix, traceparent? }` | `Promise<ReadableStream<Uint8Array>>`: JSON lines |
+| Call      | Takes                                                                   | Answers                                                   |
+| --------- | ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| `append`  | `{ stream, id, type, body, metadata, expectedRevision?, traceparent? }` | `Promise<unknown>`: an `Exit` written by an Effect schema |
+| `read`    | `{ stream, after, types?, traceparent? }`                               | `Promise<ReadableStream<Uint8Array>>`: JSON lines         |
+| `wait`    | `{ stream, after, reader, traceparent? }`                               | `Promise<unknown>`: an `Exit` of `Waited`                 |
+| `streams` | `{ prefix, traceparent? }`                                              | `Promise<ReadableStream<Uint8Array>>`: JSON lines         |
 
 - An append's `body` and `metadata` are JSON text, as the stub's checks wrote them.
 - An append's and a wait's `Exit` hold a refusal, a failure and a defect too, so no call fails across the platform,
@@ -185,12 +185,12 @@ import { Waker } from "@kalfa/ledger/cloudflare";
 
 A namespace.
 
-| Export | What it is |
-| --- | --- |
-| `Waker.Waker` | `Context.Service` keyed `@kalfa/ledger/cloudflare/Waker`: `{ wake: (wake: Wake) => Effect<void, unknown> }`, the app's way to reach a reader's object. |
-| `Waker.Wake` | `Schema.Struct({ reader, stream, revision })`: one wake, as the Ledger object hands it out. |
-| `Waker.WakeCall` | `Schema.Struct({ stream, revision })`: what crosses to the reader's object, the stream and its head when the wake was taken. A hint only. |
-| `Waker.TIMEOUT` | `"10 seconds"`: how long one wake may take when `layer` is told nothing. |
+| Export                            | What it is                                                                                                                                                                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Waker.Waker`                     | `Context.Service` keyed `@kalfa/ledger/cloudflare/Waker`: `{ wake: (wake: Wake) => Effect<void, unknown> }`, the app's way to reach a reader's object.                                                                         |
+| `Waker.Wake`                      | `Schema.Struct({ reader, stream, revision })`: one wake, as the Ledger object hands it out.                                                                                                                                    |
+| `Waker.WakeCall`                  | `Schema.Struct({ stream, revision })`: what crosses to the reader's object, the stream and its head when the wake was taken. A hint only.                                                                                      |
+| `Waker.TIMEOUT`                   | `"10 seconds"`: how long one wake may take when `layer` is told nothing.                                                                                                                                                       |
 | `Waker.layer(send, { timeout? })` | `Layer<Waker>`: the usual Waker. `send(reader, call)` reaches the reader's object by name, bounded by `timeout`. A `send` that throws before it gives an Effect dies, which the Ledger object drops as it drops a failed wake. |
 
 ## `Reader`
@@ -201,9 +201,9 @@ import { Reader } from "@kalfa/ledger/cloudflare";
 
 A namespace.
 
-| Export | What it is |
-| --- | --- |
-| `Reader.Reader` | `Context.Service` keyed `@kalfa/ledger/cloudflare/Reader`: `name`, `woken(call)` and `next(stream)`. |
+| Export               | What it is                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Reader.Reader`      | `Context.Service` keyed `@kalfa/ledger/cloudflare/Reader`: `name`, `woken(call)` and `next(stream)`.                 |
 | `Reader.layer(name)` | `Layer<Reader>`: this object as a reader of the Ledger, under `name`, usually the object's own name (`ctx.id.name`). |
 
 - Build it once per object. It lives in memory: a wake that comes while nothing waits is gone, and the wait that

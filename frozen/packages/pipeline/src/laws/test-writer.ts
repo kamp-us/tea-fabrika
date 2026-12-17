@@ -1,5 +1,6 @@
 import { structuralHash } from "@demlik/tea";
 import { noSpend, type Spend } from "@kampus/fabrika-old/agents/claude";
+
 import type { Checked } from "../stages/test-writer/checked.ts";
 import {
   commitTests,
@@ -16,7 +17,16 @@ import {
 import { ASK, COMMIT, GOOD, pid, TAKEN } from "../stages/test-writer/scripted.ts";
 import type { Written } from "../stages/test-writer/written.ts";
 import { problemsOf } from "../stages/test-writer/written.ts";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // The test writer under every order of messages: its world and its laws.
 //
@@ -195,21 +205,34 @@ export function testWriterLaws<S extends TestWriter>(): readonly Law<S, Msg, Tes
       }
 
       const { outcome, report } = next;
-      return report.found.some((f) => f.for === outcome.for) ? null : `asked ${outcome.for} with none found`;
+      return report.found.some((f) => f.for === outcome.for)
+        ? null
+        : `asked ${outcome.for} with none found`;
     }),
-    law<S, Msg, TestWriterCmd>("a writer Msg counts only for the run asked for", ({ prev, msg, next }) =>
-      (msg.type === "tests_write_finished" || msg.type === "tests_write_failed") &&
-      msg.id !== runIdOf(prev) &&
-      structuralHash(prev) !== structuralHash(next)
-        ? `${msg.type} from run ${msg.id} was taken while ${runIdOf(prev) ?? "no run"} was asked for`
-        : null,
+    law<S, Msg, TestWriterCmd>(
+      "a writer Msg counts only for the run asked for",
+      ({ prev, msg, next }) =>
+        (msg.type === "tests_write_finished" || msg.type === "tests_write_failed") &&
+        msg.id !== runIdOf(prev) &&
+        structuralHash(prev) !== structuralHash(next)
+          ? `${msg.type} from run ${msg.id} was taken while ${runIdOf(prev) ?? "no run"} was asked for`
+          : null,
     ),
     law<S, Msg, TestWriterCmd>("tries never pass the limit asked", ({ next }) => {
-      const tries = next.phase === "writing" ? next.refining.tries : next.phase === "over" ? next.report.tries : 0;
+      const tries =
+        next.phase === "writing"
+          ? next.refining.tries
+          : next.phase === "over"
+            ? next.report.tries
+            : 0;
       return tries > TRIES ? `try ${tries} of ${TRIES}` : null;
     }),
-    law<S, Msg, TestWriterCmd>("the writer is started over at most once a restart allows", ({ next }) =>
-      next.phase === "writing" && next.restarts > MAX_RESTARTS ? `started over ${next.restarts} times` : null,
+    law<S, Msg, TestWriterCmd>(
+      "the writer is started over at most once a restart allows",
+      ({ next }) =>
+        next.phase === "writing" && next.restarts > MAX_RESTARTS
+          ? `started over ${next.restarts} times`
+          : null,
     ),
     watched<S, Msg, TestWriterCmd, number>(
       "every dollar the writer spent is in the report",
@@ -224,7 +247,9 @@ export function testWriterLaws<S extends TestWriter>(): readonly Law<S, Msg, Tes
           return now;
         }
 
-        return next.report.costUsd === now ? now : broke(`${now} spent, and the report says ${next.report.costUsd}`);
+        return next.report.costUsd === now
+          ? now
+          : broke(`${now} spent, and the report says ${next.report.costUsd}`);
       },
     ),
     // Tracker 193: ticket 117's run failed, and its two rows never reached the stuck comment.
@@ -265,7 +290,9 @@ export function testWriterLaws<S extends TestWriter>(): readonly Law<S, Msg, Tes
       },
     ),
     law<S, Msg, TestWriterCmd>("an ended run sends nothing", ({ prev, cmds }) =>
-      prev.phase === "over" && cmds.length > 0 ? `${cmds.map((c) => c.type).join(", ")} after the run ended` : null,
+      prev.phase === "over" && cmds.length > 0
+        ? `${cmds.map((c) => c.type).join(", ")} after the run ended`
+        : null,
     ),
   ];
 }
@@ -307,7 +334,10 @@ export const doneWithSurprise: Update<TestWriter, Msg, TestWriterCmd> = (s, m) =
 
 /** A writer Msg is taken whatever run it is from. */
 export const takesAnyRun: Update<TestWriter, Msg, TestWriterCmd> = (s, m) => {
-  if ((m.type === "tests_write_finished" || m.type === "tests_write_failed") && s.phase === "writing") {
+  if (
+    (m.type === "tests_write_finished" || m.type === "tests_write_failed") &&
+    s.phase === "writing"
+  ) {
     const id = runIdOf(s);
     return id === null ? update(s, m) : update(s, { ...m, id });
   }
@@ -338,4 +368,6 @@ export const dropsTheCannotRows: Update<TestWriter, Msg, TestWriterCmd> = (s, m)
 
 /** A failed run's report drops the cause the run gave. */
 export const dropsTheCause: Update<TestWriter, Msg, TestWriterCmd> = (s, m) =>
-  m.type === "tests_on_base_err" ? update(s, { ...m, error: { _tag: "could_not_run" } }) : update(s, m);
+  m.type === "tests_on_base_err"
+    ? update(s, { ...m, error: { _tag: "could_not_run" } })
+    : update(s, m);

@@ -1,10 +1,19 @@
 import { expect, it } from "@effect/vitest";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Option, Redacted, Result } from "effect";
+import { DateTime, Effect, Option, Redacted, Result, Layer } from "effect";
 import { TestClock } from "effect/testing";
+
 import { changeScene, changeWorld } from "../ChangeRequest.test-support.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
-import { changeId, failureWord, path, SEED, shown, traced, withMost } from "../CodeHost.test-support.ts";
+import {
+  changeId,
+  failureWord,
+  path,
+  SEED,
+  shown,
+  traced,
+  withMost,
+} from "../CodeHost.test-support.ts";
 import type * as CodeHost from "../CodeHost.ts";
 import * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
@@ -27,7 +36,10 @@ import { ClosePull, PostPull } from "./Routes.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 const subject = "GitHub default layer";
-CodeHostTest.changeRequests(subject, changeRequestSubject, { runs: RUNS.arbitrary.runs, timeout: RUNS.timeout });
+CodeHostTest.changeRequests(subject, changeRequestSubject, {
+  runs: RUNS.arbitrary.runs,
+  timeout: RUNS.timeout,
+});
 it("G11 scenario: GitHub runs every shared change request law", () => {
   expect(CodeHostTest.lawsRun(subject)).toEqual([...CodeHostTest.CHANGE_REQUEST_LAWS].toSorted());
 });
@@ -56,24 +68,66 @@ it.effect.prop(
         raw(CREATE, 201, JSON.stringify(toPull(world.draft))),
         onePull(toPull(world.draft)),
         raw(CLOSE, 200, JSON.stringify(toPull(closed))),
-        GitHubTest.answer(PostAComment, () => ({ id: 4, html_url: "https://example.test/comment" }), { status: 201 }),
+        GitHubTest.answer(
+          PostAComment,
+          () => ({ id: 4, html_url: "https://example.test/comment" }),
+          { status: 201 },
+        ),
       ];
       const open = (target = repository) => ChangeRequests.open(target, ask);
-      const close = (target = repository) => ChangeRequests.close(changeId(target, world.draft.id.number), world.note);
+      const close = (target = repository) =>
+        ChangeRequests.close(changeId(target, world.draft.id.number), world.note);
       const cases = [
         { grant: openGrant, call: open(), outcome: "answers", routes: [CREATE], span: "open" },
-        { grant: closeGrant, call: close(), outcome: "answers", routes: [GET, CLOSE, NOTE], span: "close" },
+        {
+          grant: closeGrant,
+          call: close(),
+          outcome: "answers",
+          routes: [GET, CLOSE, NOTE],
+          span: "close",
+        },
         { grant: closeGrant, call: open(), outcome: "HostRefused grant", routes: [], span: "open" },
-        { grant: openGrant, call: close(), outcome: "HostRefused grant", routes: [], span: "close" },
+        {
+          grant: openGrant,
+          call: close(),
+          outcome: "HostRefused grant",
+          routes: [],
+          span: "close",
+        },
         ...[world.other, path(repository.toUpperCase())].flatMap((target) => [
-          { grant: openGrant, call: open(target), outcome: "HostRefused grant", routes: [], span: "open" },
-          { grant: closeGrant, call: close(target), outcome: "HostRefused grant", routes: [], span: "close" },
+          {
+            grant: openGrant,
+            call: open(target),
+            outcome: "HostRefused grant",
+            routes: [],
+            span: "open",
+          },
+          {
+            grant: closeGrant,
+            call: close(target),
+            outcome: "HostRefused grant",
+            routes: [],
+            span: "close",
+          },
         ]),
-        { grant: openGrant, call: open(), outcome: "HostRefused expired", routes: [], span: "open" },
-        { grant: closeGrant, call: close(), outcome: "HostRefused expired", routes: [], span: "close" },
+        {
+          grant: openGrant,
+          call: open(),
+          outcome: "HostRefused expired",
+          routes: [],
+          span: "open",
+        },
+        {
+          grant: closeGrant,
+          call: close(),
+          outcome: "HostRefused expired",
+          routes: [],
+          span: "close",
+        },
       ];
       for (const each of cases) {
-        if (each.outcome === "HostRefused expired") yield* TestClock.setTime(DateTime.toEpochMillis(expires));
+        if (each.outcome === "HostRefused expired")
+          yield* TestClock.setTime(DateTime.toEpochMillis(expires));
         const result = yield* Effect.gen(function* () {
           const trace = yield* traced(
             Effect.result(
@@ -86,15 +140,19 @@ it.effect.prop(
           );
           return { ...trace, requests: yield* sent };
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(each.grant, withMost(10))),
-          Effect.provide(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+          Effect.provide(
+            CodeHostGitHub.granted(each.grant, withMost(10)).pipe(
+              Layer.provideMerge(recorded(GitHubTest.layer(replies, NEVER_WAIT))),
+            ),
+          ),
         );
         expect(word(result.answer)).toBe(each.outcome);
         expect(result.requests.map(({ route }) => route)).toEqual(each.routes);
         for (const request of result.requests) {
           expect(asked(request)).toBe(repository);
           expect(request.auth._tag).toBe("Token");
-          if (request.auth._tag === "Token") expect(Redacted.value(request.auth.token)).toBe(GRANT_SECRET);
+          if (request.auth._tag === "Token")
+            expect(Redacted.value(request.auth.token)).toBe(GRANT_SECRET);
         }
         const posted = result.requests.find(({ route }) => route === NOTE);
         if (posted !== undefined) expect(posted.body).toEqual({ body: world.note });
@@ -104,7 +162,9 @@ it.effect.prop(
         expect(span?.status._tag).toBe("Ended");
         if (each.outcome === "answers") {
           expect(span?.attributes.get("vcs.change.id")).toBe(String(world.draft.id.number));
-          expect(span?.attributes.get("vcs.change.state")).toBe(each.span === "open" ? "wip" : "closed");
+          expect(span?.attributes.get("vcs.change.state")).toBe(
+            each.span === "open" ? "wip" : "closed",
+          );
         }
         for (const traced of result.spans) {
           expect(shown(traced).join(" ")).not.toContain(world.marker);
@@ -144,7 +204,11 @@ it.effect.prop(
             errors: [{ resource: "PullRequest", field, code }],
           }),
         );
-      const grant = yield* grantOf(repository, ["open", "close"], DateTime.add(yield* DateTime.now, { seconds: 1 }));
+      const grant = yield* grantOf(
+        repository,
+        ["open", "close"],
+        DateTime.add(yield* DateTime.now, { seconds: 1 }),
+      );
       for (const [reply, expected] of [
         [invalidField("head", "invalid"), "HostRefused denied"],
         [invalidField("base", "invalid"), "HostRefused denied"],
@@ -156,7 +220,13 @@ it.effect.prop(
                 422,
                 JSON.stringify({
                   message: "Validation Failed",
-                  errors: [{ resource: "PullRequest", code: "custom", message: `${part} sha can't be blank` }],
+                  errors: [
+                    {
+                      resource: "PullRequest",
+                      code: "custom",
+                      message: `${part} sha can't be blank`,
+                    },
+                  ],
                 }),
               ),
               "HostRefused denied",
@@ -170,8 +240,11 @@ it.effect.prop(
           const answer = yield* Effect.result(ChangeRequests.open(repository, ask));
           return { answer, requests: yield* sent };
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(grant, withMost(10))),
-          Effect.provide(recorded(GitHubTest.layer([reply], NEVER_WAIT))),
+          Effect.provide(
+            CodeHostGitHub.granted(grant, withMost(10)).pipe(
+              Layer.provideMerge(recorded(GitHubTest.layer([reply], NEVER_WAIT))),
+            ),
+          ),
         );
         expect(word(result.answer)).toBe(expected);
         expect(result.requests.map(({ route }) => route)).toEqual([CREATE]);

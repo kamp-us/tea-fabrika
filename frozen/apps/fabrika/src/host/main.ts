@@ -5,6 +5,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import { gitHubCodeHost, gitHubCodeTree } from "@kampus/pipeline/code-host-github";
 import { GITHUB, gitHubPullRequests, gitHubRepoTree } from "@tea-fabrika/tracker/github";
 import { Effect, FileSystem, Layer, Logger, Path, Runtime } from "effect";
+
 import { Project, ProjectRecordRefused } from "../project.ts";
 import { hostJev } from "./jev.ts";
 import { runHost } from "./run.ts";
@@ -51,7 +52,10 @@ const home = process.env.FABRIKA_HOME;
  * person's own `gh` login. The connected repositories are the integration's own list (`GITHUB`).
  * The host holds the login; no page sees it.
  */
-const pullRequests = Layer.provide(gitHubPullRequests(GITHUB), gitHubCodeHost({ own: [], reviewers: [] }));
+const pullRequests = Layer.provide(
+  gitHubPullRequests(GITHUB),
+  gitHubCodeHost({ own: [], reviewers: [] }),
+);
 
 /**
  * The connected repositories' top folders, for the tracker's first-areas suggestions: one GitHub
@@ -97,7 +101,9 @@ const main = Effect.gen(function* () {
   Effect.scoped,
   Effect.provide(
     Layer.mergeAll(
-      NodeChildProcessSpawner.layer.pipe(Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer))),
+      NodeChildProcessSpawner.layer.pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+      ),
       pullRequests,
       repoTree,
     ),

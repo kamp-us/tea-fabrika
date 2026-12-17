@@ -9,6 +9,7 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import * as Id from "../Id.ts";
 import { ProcessName } from "../processes/Process.ts";
 
@@ -165,7 +166,10 @@ export type Workspace = typeof Workspace.Type;
  *
  * @category schemas
  */
-export const TezgahView = Schema.Struct({ workspaces: Schema.Array(Workspace), tiles: Schema.Array(Tile) });
+export const TezgahView = Schema.Struct({
+  workspaces: Schema.Array(Workspace),
+  tiles: Schema.Array(Tile),
+});
 
 /**
  * tezgah's view, as `TezgahView` decodes it.

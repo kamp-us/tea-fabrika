@@ -2,6 +2,7 @@
 // They run in memory on every pull request. The stores are stand-ins that fail on every read and count the reads; a cause is a drawn text that is never shown.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
+
 import { Model, Permission, Relation } from "./index.ts";
 import {
   causeTexts,
@@ -54,7 +55,11 @@ it.effect.prop(
 
         const guarded = yield* Effect.sync(() => {
           ran.count += 1;
-        }).pipe(Editing.guard("reader:ann", "book:dune"), Effect.provide(failingStore(failure)), Effect.exit);
+        }).pipe(
+          Editing.guard("reader:ann", "book:dune"),
+          Effect.provide(failingStore(failure)),
+          Effect.exit,
+        );
 
         for (const [route, exit] of [
           ["check", checked],
@@ -62,7 +67,9 @@ it.effect.prop(
         ] as const) {
           const error = unavailability(exit);
 
-          expect(error?._tag, `${id}: ${route} fails PermissionsUnavailable`).toBe("PermissionsUnavailable");
+          expect(error?._tag, `${id}: ${route} fails PermissionsUnavailable`).toBe(
+            "PermissionsUnavailable",
+          );
           expect(error?.reason, `${id}: ${route}'s reason is the Ledger's own error`).toBe(failure);
           expect(error?.cause, `${id}: ${route}'s cause is that same value`).toBe(failure);
           expect(error?.message, `${id}: ${route}'s message`).toBe(MESSAGES.unavailable(tag));
@@ -98,13 +105,16 @@ it.effect.prop(
 
         const bad = tag === "BadRow";
 
-        expect(Exit.isSuccess(exit) && exit.value, `${id}: a bad row is caught and stops the retry`).toBe(
-          bad ? "stopped" : false,
-        );
+        expect(
+          Exit.isSuccess(exit) && exit.value,
+          `${id}: a bad row is caught and stops the retry`,
+        ).toBe(bad ? "stopped" : false);
         expect(unavailability(exit)?.reason, `${id}: the others give up with the reason`).toBe(
           bad ? undefined : failure,
         );
-        expect(reads.count, `${id}: a bad row is read once, the others again and again`).toBe(bad ? 1 : retries + 1);
+        expect(reads.count, `${id}: a bad row is read once, the others again and again`).toBe(
+          bad ? 1 : retries + 1,
+        );
       }
     }),
   check(30),

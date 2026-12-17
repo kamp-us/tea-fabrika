@@ -33,7 +33,7 @@ const TurnKey = Secret.make("transport/turn-key", { fetch: MayFetchSecret });
 TurnKey.object; // "secret:transport/turn-key", the text the app's guard checks
 
 // Fetched by yielding it, with the app's guard piped on.
-const value = yield* TurnKey.pipe(MayFetchSecret.guard(subject, TurnKey.object));
+const value = yield * TurnKey.pipe(MayFetchSecret.guard(subject, TurnKey.object));
 // Redacted<string>; fails SecretMissing | SecretsUnavailable | SecretsRefused (and Denied | PermissionsUnavailable from the guard)
 
 // Wired once. `values` is what the app's own settings group gave for `SecretsSettings.all`.
@@ -77,7 +77,7 @@ The app opens a fetch with its Permissions guard, piped on, on the secret's own 
 `RelationshipStore` takes the place of the proof key:
 
 ```ts
-const value = yield* TurnKey.pipe(MayFetchSecret.guard("person:ann", TurnKey.object));
+const value = yield * TurnKey.pipe(MayFetchSecret.guard("person:ann", TurnKey.object));
 // fails SecretMissing | SecretsUnavailable | SecretsRefused | Denied | PermissionsUnavailable; needs Secrets | RelationshipStore
 ```
 
@@ -87,8 +87,12 @@ Permissions' README gives:
 
 ```ts
 MayFetchSecret.check("person:ann", TurnKey.object).pipe(
-  Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
-  Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
+  Effect.tap(({ subject, permission, object }) =>
+    record({ subject, permission, object, result: "allowed" }),
+  ),
+  Effect.tapErrorTag("Denied", ({ subject, permission, object }) =>
+    record({ subject, permission, object, result: "refused" }),
+  ),
   Effect.flatMap((proof) => TurnKey.pipe(MayFetchSecret.provide(proof))),
 );
 ```
@@ -109,11 +113,11 @@ const AppKey = SigningKey.given("github/app-key", {
 });
 
 // Used by yielding its call, with the app's guard piped on.
-const signed = yield* AppKey.sign(bytes).pipe(MaySignWith.guard(subject, AppKey.object));
+const signed = yield * AppKey.sign(bytes).pipe(MaySignWith.guard(subject, AppKey.object));
 // { signature: Uint8Array, version: Version, algorithm: Signature.RsaPkcs1v15 }; fails SecretMissing | SecretsUnavailable | SecretsRefused
 
-yield* AppKey.publicKey; // the public key the store holds now: needs no proof, records nothing
-yield* AppKey.publicKeys; // every public key kept for the name, newest first
+yield * AppKey.publicKey; // the public key the store holds now: needs no proof, records nothing
+yield * AppKey.publicKeys; // every public key kept for the name, newest first
 ```
 
 - **A signing key is not a secret.** It has its own declaration and its own port. `Secrets.layer` takes both in `declared`. A fetch of
@@ -151,9 +155,9 @@ const ClientKey = SigningKey.make("identity/client", {
   place: "memory",
 });
 
-yield* ClientKey.generate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+yield * ClientKey.generate.pipe(MayManageKeys.guard(subject, ClientKey.object));
 // PublicKey; fails NameTaken | StoreCannot | SecretsUnavailable | SecretsRefused
-yield* ClientKey.rotate.pipe(MayManageKeys.guard(subject, ClientKey.object));
+yield * ClientKey.rotate.pipe(MayManageKeys.guard(subject, ClientKey.object));
 // PublicKey; fails SecretMissing | StoreCannot | SecretsUnavailable | SecretsRefused
 ```
 
@@ -307,8 +311,8 @@ start with `RouteRefused` port `signs`. The app's Worker hands it its env and it
 `version_metadata` binding for that.
 
 ```ts
-import { env } from "cloudflare:workers";
 import * as SecretsCloudflare from "@kalfa/secrets/cloudflare";
+import { env } from "cloudflare:workers";
 
 const AppKey = Secret.make("github/app-key", { fetch: MayFetchSecret });
 

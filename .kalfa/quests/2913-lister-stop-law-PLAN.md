@@ -11,8 +11,10 @@ named in review of https://github.com/kamp-us/tea-fabrika/pull/2903 (ticket 2894
 // The whole idea, a sketch. The law hands the lister a stdout that never ends of its own: the list, then one more entry on
 // each pull, then a failure. It counts the pulls. The lister must answer TooMany after exactly the pull that made the read
 // full, never pull again, and never ask the exit code.
-const pulls = yield* Ref.make(0);
-const stdout = Stream.fromEffectRepeat(Ref.getAndUpdate(pulls, (n) => n + 1).pipe(Effect.flatMap(give(list))));
+const pulls = yield * Ref.make(0);
+const stdout = Stream.fromEffectRepeat(
+  Ref.getAndUpdate(pulls, (n) => n + 1).pipe(Effect.flatMap(give(list))),
+);
 ```
 
 **Law-only. No product line moves.** Today's code passes the new law; the plants below turn it red.
@@ -94,13 +96,22 @@ const TAIL = 100;
  * A stdout that never ends of its own: pull i gives list[i], each pull past the list gives MORE, and pull list.length + TAIL fails.
  * Every pull is counted.
  */
-const endless = (list: ReadonlyArray<Uint8Array>, pulls: Ref.Ref<number>): Stream.Stream<Uint8Array, PlatformError.PlatformError> =>
+const endless = (
+  list: ReadonlyArray<Uint8Array>,
+  pulls: Ref.Ref<number>,
+): Stream.Stream<Uint8Array, PlatformError.PlatformError> =>
   Stream.fromEffectRepeat(
     Ref.getAndUpdate(pulls, (n) => n + 1).pipe(
       Effect.flatMap((at) =>
         at < list.length + TAIL
           ? Effect.succeed(list[at] ?? MORE)
-          : Effect.fail(PlatformError.badArgument({ module: "ChildProcess", method: "stdout", description: "read past the stop" })),
+          : Effect.fail(
+              PlatformError.badArgument({
+                module: "ChildProcess",
+                method: "stdout",
+                description: "read past the stop",
+              }),
+            ),
       ),
     ),
   );
@@ -119,7 +130,12 @@ const stopAt = (list: ReadonlyArray<Uint8Array>, cap: number): number => {
 };
 
 // The stand-in's spawner, with each child's stdout swapped for `endless` and its exit code recorded when asked.
-const endlessLayer = (stand: StandIn, list: ReadonlyArray<Uint8Array>, pulls: Ref.Ref<number>, asked: Ref.Ref<boolean>) =>
+const endlessLayer = (
+  stand: StandIn,
+  list: ReadonlyArray<Uint8Array>,
+  pulls: Ref.Ref<number>,
+  asked: Ref.Ref<boolean>,
+) =>
   Layer.effect(ChildProcessSpawner.ChildProcessSpawner)(
     Effect.gen(function* () {
       const inner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -207,8 +223,8 @@ pull 2 gives `MORE`, the read holds 6 NULs, it stops. The lister never pulls the
 
 ## Laws
 
-| Id  | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | ---- | ------ | ---------------------------------------- |
+| Id  | Law                                                                                                                                                                                                                  | Kind                    | Inputs                                                       | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | F38 | Given a stdout that goes on after the list, for any cap `c` the lister answers `TooMany { limit: "files", most: c }` after exactly the pulls that hold `c + 1` entries, pulls no more, and never asks the exit code. | test, `command.test.ts` | generated: `(e)`, `(c)`, `(d)`, `(t)`; 100 runs, seed 119120 | (1) `firstEntries`'s rule `() => true` (the ticket's plant): reads into `(t)`'s failure, answers `Unreadable`, pulls past the stop. (2) The rule `(so) => !full(entries + 1)(so)` in `firstEntries` only: still `TooMany`, but `(d)`'s every cap pulls past the stop. (3) `Sink.reduceWhile` swapped for `Sink.reduce(..., gather)` with the `TooMany` check after: reads to `(t)`'s failure. (4) In `lister`, `yield* handle.exitCode` before the `full` check: `asked` is true. |
 
 - Not lint: this is how the code behaves at run time, not its shape. Not type: no type can say "pulls no more".
@@ -220,10 +236,10 @@ pull 2 gives `MORE`, the read holds 6 NULs, it stops. The lister never pulls the
 
 ## Files
 
-| File | Change | Product lines expected |
-| ---- | ------ | ---------------------- |
+| File                                     | Change                                                                                                                                                                            | Product lines expected  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | `kalfa/git/src/internal/command.test.ts` | F38 with `MORE`, `TAIL`, `endless`, `stopAt`, `endlessLayer`; the header comment names F38 and ticket 2913. Imports gain `Layer`, `PlatformError`, `Ref`, `Stream` from `effect`. | 0 (about 90 test lines) |
-| `kalfa/git/src/internal/command.ts` | none | 0 |
+| `kalfa/git/src/internal/command.ts`      | none                                                                                                                                                                              | 0                       |
 
 ## Size
 

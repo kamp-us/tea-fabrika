@@ -15,10 +15,16 @@ import { fetch } from "@kampus/libfabrika/workers";
 import type { ProjectBinding } from "@kampus/libfabrika/workers/bindings";
 import { control } from "@kampus/libfabrika/workers/control";
 import * as DispatcherLive from "@kampus/libfabrika/workers/DispatcherLive";
-import { ProjectService, signingReply, commitReply, settingsWire } from "@kampus/libfabrika/workers/runtime";
+import {
+  ProjectService,
+  signingReply,
+  commitReply,
+  settingsWire,
+} from "@kampus/libfabrika/workers/runtime";
 import { DurableObject, WorkerEntrypoint, env } from "cloudflare:workers";
 import { Effect, Redacted, Schema } from "effect";
 import { assets, programs } from "virtual:fabrika-built";
+
 import type { ConnectionId } from "./door.ts";
 import { Objects } from "./objects.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
@@ -67,7 +73,9 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
   }
 
   route(client: ConnectionId, method: string, params: Schema.Json | undefined, reader?: string) {
-    return this.runtime.runPromise(ProjectService.use((p) => p.route(client, method, params, reader)));
+    return this.runtime.runPromise(
+      ProjectService.use((p) => p.route(client, method, params, reader)),
+    );
   }
 
   knock(client: ConnectionId, input: { label: string }) {
@@ -123,14 +131,22 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
   }
 
   sign(pid: string, id: string, parent: string, kind: string) {
-    return this.runtime.runPromise(ProjectService.use((p) => signingReply(p.sign(pid, id, parent, kind))));
+    return this.runtime.runPromise(
+      ProjectService.use((p) => signingReply(p.sign(pid, id, parent, kind))),
+    );
   }
 
   commit(pid: string, input: Parameters<ContextProject["commit"]>[1]) {
     return this.runtime.runPromise(ProjectService.use((p) => commitReply(p.commit(pid, input))));
   }
 
-  own(pid: string, id: string, stream: string, event: unknown, trace?: { traceId: string; spanId: string }) {
+  own(
+    pid: string,
+    id: string,
+    stream: string,
+    event: unknown,
+    trace?: { traceId: string; spanId: string },
+  ) {
     return this.runtime.runPromise(ProjectService.use((p) => p.own(pid, id, stream, event, trace)));
   }
 
@@ -236,7 +252,10 @@ export class Project extends DurableObject<Env> implements ProjectBinding {
 type ContextProject = (typeof ProjectService)["Service"];
 
 const deployment = Schema.decodeUnknownSync(
-  Schema.Struct({ ALCHEMY_STACK_NAME: Schema.NonEmptyString, ALCHEMY_STAGE: Schema.NonEmptyString }),
+  Schema.Struct({
+    ALCHEMY_STACK_NAME: Schema.NonEmptyString,
+    ALCHEMY_STAGE: Schema.NonEmptyString,
+  }),
 )(env);
 
 const meta = {
@@ -294,7 +313,9 @@ export default {
   fetch(request: Request, env: Env) {
     return Effect.runPromise(
       fetch(request, env, undefined, assets).pipe(
-        Effect.catchCause(() => Effect.succeed(new Response("Settings unavailable", { status: 503 }))),
+        Effect.catchCause(() =>
+          Effect.succeed(new Response("Settings unavailable", { status: 503 })),
+        ),
       ),
     );
   },

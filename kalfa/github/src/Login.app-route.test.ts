@@ -4,14 +4,26 @@
 // Login.test.ts, which is at its line cap.
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Redacted } from "effect";
+
 import { SEED, tokenForms, untyped } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
-import { app, drawn, FindInstallation, installation, keyAt, markerOf, observe, REPO } from "./Login.test-support.ts";
+import {
+  app,
+  drawn,
+  FindInstallation,
+  installation,
+  keyAt,
+  markerOf,
+  observe,
+  REPO,
+} from "./Login.test-support.ts";
 import * as Login from "./Login.ts";
 
 /** What an `auth: "app"` route's die says under each login that cannot sign: the plain token's text is kept word for word. */
 const saysFor = (tag: "Token" | "Injected"): ReadonlyArray<string> =>
-  tag === "Token" ? ["a plain token cannot sign as the App"] : ["Login.Injected", "cannot sign as the App"];
+  tag === "Token"
+    ? ["a plain token cannot sign as the App"]
+    : ["Login.Injected", "cannot sign as the App"];
 
 // L8. Plant: send the app route with the login's token (the fake sees a request, and it goes red). Widened in 3217 to
 // `Login.Injected`. Plant: in `withInjected`, send the app route with `Auth.None()` (the fake sees `FindInstallation`); reuse
@@ -39,7 +51,11 @@ describe("L8, a login that cannot sign on an App route", () => {
           },
           {
             name: "an Injected login",
-            run: yield* observe(new Login.Injected(), known, GitHub.call(FindInstallation, { params: REPO })),
+            run: yield* observe(
+              new Login.Injected(),
+              known,
+              GitHub.call(FindInstallation, { params: REPO }),
+            ),
             sent: 0,
             says: saysFor("Injected"),
           },
@@ -55,7 +71,11 @@ describe("L8, a login that cannot sign on an App route", () => {
                 observe(
                   login,
                   known,
-                  GitHub.call(FindInstallation, { params: REPO }, untyped({ token: Redacted.make(token) })),
+                  GitHub.call(
+                    FindInstallation,
+                    { params: REPO },
+                    untyped({ token: Redacted.make(token) }),
+                  ),
                 ),
                 (run) => ({
                   name: `a per-call token cast past the types, ${login._tag}`,
@@ -69,7 +89,10 @@ describe("L8, a login that cannot sign on an App route", () => {
         ];
 
         for (const each of runs) {
-          expect(Exit.isFailure(each.run.exit) && Cause.hasDies(each.run.exit.cause), `${each.name}: dies`).toBe(true);
+          expect(
+            Exit.isFailure(each.run.exit) && Cause.hasDies(each.run.exit.cause),
+            `${each.name}: dies`,
+          ).toBe(true);
 
           // The check of an App or installation login is sent at build; the call itself sends nothing.
           expect(

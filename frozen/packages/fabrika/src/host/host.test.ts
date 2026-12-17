@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Duration, Effect, Exit, Schema, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { defineProgram } from "../program/program.ts";
 import { input } from "../program/shape.ts";
 import { cast, envelope, type HostEvent, Self, savedState, serve } from "./host.ts";
@@ -25,7 +26,8 @@ const counter = defineMachine({
   cmds: [],
   init: (loaded) => [loaded ?? { count: 0, cursor: 0, last: null }, []],
   update: {
-    inc: (s, m) => (m.rev <= s.cursor ? [s, []] : [{ count: s.count + 1, cursor: m.rev, last: m.id }, []]),
+    inc: (s, m) =>
+      m.rev <= s.cursor ? [s, []] : [{ count: s.count + 1, cursor: m.rev, last: m.id }, []],
   },
 });
 
@@ -37,7 +39,11 @@ const counterProgram = defineProgram({
   main: ({ serve }) =>
     Effect.gen(function* () {
       const self = yield* Self;
-      const handle = yield* self.run(counter, { schema: Count, cursor: (s) => s.cursor }, { ctx: undefined });
+      const handle = yield* self.run(
+        counter,
+        { schema: Count, cursor: (s) => s.cursor },
+        { ctx: undefined },
+      );
       const machine = yield* handle.ready;
       yield* serve({ inbox: (e) => machine.dispatch({ type: "inc", id: e.id, rev: e.rev }) });
     }).pipe(Effect.scoped),
@@ -217,7 +223,9 @@ describe("serve, cut off from the ledger", () => {
 
         yield* until(Effect.map(countOf, (n) => n === 20));
         // The next renewal says it is back, and the count can get there first.
-        const kindsNow = ledger.readStream("counter:1").pipe(Effect.map((rows) => rows.map((r) => r.kind)));
+        const kindsNow = ledger
+          .readStream("counter:1")
+          .pipe(Effect.map((rows) => rows.map((r) => r.kind)));
         yield* until(Effect.map(kindsNow, (kinds) => kinds.includes("lease_resumed")));
         const n = yield* countOf;
         const kinds = yield* kindsNow;
@@ -274,13 +282,19 @@ describe("serve, cut off from the ledger", () => {
     expect(out.n).toBe(20);
     // No save under a's fence landed after b's first: the fences in the journal never go back.
     expect(out.saves).toEqual([...out.saves].sort((x, y) => x - y));
-    const started = events.flatMap((e) => (e.ev === "program" && e.phase === "started" ? [e.fence] : []));
+    const started = events.flatMap((e) =>
+      e.ev === "program" && e.phase === "started" ? [e.fence] : [],
+    );
     expect(started.length).toBe(2);
     // a's program, back, is stopped: its fence is not the newest any more.
-    const stopped = events.flatMap((e) => (e.ev === "program" && e.phase === "stopped" ? [e.fence] : []));
+    const stopped = events.flatMap((e) =>
+      e.ev === "program" && e.phase === "stopped" ? [e.fence] : [],
+    );
     expect(stopped).toContain(started[0]);
     // Back, a may read the new messages before it hears of b: its save is refused, and nothing lands.
     const errors = events.flatMap((e) => (e.ev === "tea_error" ? [e] : []));
-    expect(errors.every((e) => e.fence === started[0] && /store conflict/.test(e.error))).toBe(true);
+    expect(errors.every((e) => e.fence === started[0] && /store conflict/.test(e.error))).toBe(
+      true,
+    );
   });
 });

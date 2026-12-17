@@ -6,6 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { Context, Effect, Layer, Option, Order, Ref as Cell, Schema, type Scope } from "effect";
 import { sort, sortWith } from "effect/Array";
 import * as Digest from "effect/crypto/Digest";
+
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import { holdGate, type FetchSeeded, type FetchSubject } from "./Fetch.test-support.ts";
@@ -25,11 +26,14 @@ export const signature = (flat: FlatSignature): Commit.Signature =>
     at: { seconds: flat.seconds, offset: flat.offset },
   });
 
-export const commitIdFrom = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+export const commitIdFrom = (text: string): CommitId.CommitId =>
+  Schema.decodeUnknownSync(CommitId.CommitId)(text);
 
-export const refNameFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
+export const refNameFrom = (text: string): Ref.RefName =>
+  Schema.decodeUnknownSync(Ref.RefName)(text);
 
-export const treeIdFrom = (text: string): Tree.TreeId => Schema.decodeUnknownSync(Tree.TreeId)(text);
+export const treeIdFrom = (text: string): Tree.TreeId =>
+  Schema.decodeUnknownSync(Tree.TreeId)(text);
 
 export const pathFrom = (text: string): Tree.Path => Schema.decodeUnknownSync(Tree.Path)(text);
 
@@ -39,7 +43,9 @@ export const toFile = (mode: string, content: Uint8Array): MemoryRepository.File
 });
 
 /** The files of a node as the memory store takes them: a Map, so a path named `__proto__` is a path like any other. */
-export const toFileMap = (files: ReadonlyArray<FileSpec>): ReadonlyMap<Tree.Path, MemoryRepository.File> =>
+export const toFileMap = (
+  files: ReadonlyArray<FileSpec>,
+): ReadonlyMap<Tree.Path, MemoryRepository.File> =>
   new Map(files.map((file) => [pathFrom(file.path), toFile(file.mode, file.content)]));
 
 export const idAt = (ids: ReadonlyArray<CommitId.CommitId>, index: number): CommitId.CommitId => {
@@ -84,11 +90,17 @@ export const build = (history: History): Effect.Effect<Built, never, Digest.Dige
 
     for (const ref of history.refs) {
       store = yield* Effect.orDie(
-        Effect.fromResult(MemoryRepository.point(store, refNameFrom(ref.name), idAt(ids, ref.commit))),
+        Effect.fromResult(
+          MemoryRepository.point(store, refNameFrom(ref.name), idAt(ids, ref.commit)),
+        ),
       );
     }
 
-    return { store: { ...store, shallow: new Set(history.shallow.map((i) => idAt(ids, i))) }, ids, trees };
+    return {
+      store: { ...store, shallow: new Set(history.shallow.map((i) => idAt(ids, i))) },
+      ids,
+      trees,
+    };
   });
 
 /** The case count and time limit every memory run of the shared laws takes. */
@@ -127,7 +139,9 @@ type HeldCommit = {
 /** What a memory store holds, as plain data: each list sorted by key, each byte copied, no part shared with the store. */
 export type Held = {
   readonly commits: ReadonlyArray<readonly [string, HeldCommit]>;
-  readonly trees: ReadonlyArray<readonly [string, ReadonlyArray<readonly [path: string, mode: string, blob: string]>]>;
+  readonly trees: ReadonlyArray<
+    readonly [string, ReadonlyArray<readonly [path: string, mode: string, blob: string]>]
+  >;
   readonly blobs: ReadonlyArray<readonly [string, Uint8Array]>;
   readonly refs: ReadonlyArray<readonly [string, string]>;
   readonly shallow: ReadonlyArray<string>;
@@ -161,7 +175,8 @@ export const held = (store: MemoryRepository.Store): Held => ({
       ] as const,
   ),
   trees: byKey(store.trees).map(
-    ([id, entries]) => [id, byKey(entries).map(([path, entry]) => [path, entry.mode, entry.blob] as const)] as const,
+    ([id, entries]) =>
+      [id, byKey(entries).map(([path, entry]) => [path, entry.mode, entry.blob] as const)] as const,
   ),
   blobs: byKey(store.blobs).map(([id, content]) => [id, content.slice()] as const),
   refs: byKey(store.refs),
@@ -271,7 +286,9 @@ export const seedFetchBuilt = (
           const now = yield* remoteStore.get;
 
           const moved = yield* Effect.orDie(
-            Effect.fromResult(MemoryRepository.point(now, refNameFrom(ref), idAt(there.ids, commit))),
+            Effect.fromResult(
+              MemoryRepository.point(now, refNameFrom(ref), idAt(there.ids, commit)),
+            ),
           );
 
           yield* remoteStore.set(moved);

@@ -6,15 +6,15 @@ a view drawn from the data, and it ends. It reads through the `Experiments` serv
 and writes nothing. The fabrika app lists it.
 
 ```ts
-import {call} from "@kampus/fabrika-old";
-import {experiment} from "@tea-fabrika/experiment";
+import { call } from "@kampus/fabrika-old";
+import { experiment } from "@tea-fabrika/experiment";
 
-yield* call(experiment, {n: "170"});
+yield * call(experiment, { n: "170" });
 // {kind: "called", heard: [
 //   {name: "page", value: {n: "170", title: "The experiments program", writeUp: {...}, runs: [...]}},
 //   {name: "markdown", value: "# The experiments program\n\n_170 · Oct 30 · 1 run_\n\n**Answer.** ..."}]}
 
-yield* call(experiment, {n: "404"});
+yield * call(experiment, { n: "404" });
 // ended: failed, ExperimentsFailed {why: "no_experiment"}
 ```
 
@@ -29,8 +29,8 @@ tsh> experiment --n 404 | markdown        tsh: experiment failed: no experiment 
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
+| Import                    | File           | What it gives                                                                               |
+| ------------------------- | -------------- | ------------------------------------------------------------------------------------------- |
 | `@tea-fabrika/experiment` | `src/index.ts` | `experiment`, the program: flag `n`, outputs `page` and `markdown`. It needs `Experiments`. |
 
 - The markdown is made from the data each time (`ExperimentPage.toMarkdown`): the answer first,

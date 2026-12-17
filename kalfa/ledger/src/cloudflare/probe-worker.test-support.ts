@@ -14,6 +14,7 @@
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Context, Effect, Exit, Layer, Option, Result, Schema, Scope, Stream } from "effect";
+
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import { RemoteLedger } from "../Ledger.ts";
@@ -97,16 +98,23 @@ export class ProbeLedgers extends DurableObject<unknown> {
   }
 
   facts(): Json {
-    return Result.isSuccess(this.#ledger) ? this.#facts : { ...this.#facts, ...this.#ledger.failure };
+    return Result.isSuccess(this.#ledger)
+      ? this.#facts
+      : { ...this.#facts, ...this.#ledger.failure };
   }
 
   append(call: typeof AppendCall.Encoded): Promise<Json> {
     return this.#run((ledger) =>
       Effect.exit(
-        ledger.append(call.stream, EntryId.make(call.id), { type: call.type, body: JSON.parse(call.body) }),
+        ledger.append(call.stream, EntryId.make(call.id), {
+          type: call.type,
+          body: JSON.parse(call.body),
+        }),
       ).pipe(
         Effect.map((exit) =>
-          answerOf(Exit.map(exit, (placed) => ({ revision: placed.revision, position: placed.position }))),
+          answerOf(
+            Exit.map(exit, (placed) => ({ revision: placed.revision, position: placed.position })),
+          ),
         ),
       ),
     );
@@ -124,7 +132,10 @@ export class ProbeLedgers extends DurableObject<unknown> {
         Effect.map((exit) =>
           answerOf(
             Exit.map(exit, (entries) =>
-              entries.map((entry) => ({ revision: entry.revision, bytes: JSON.stringify(entry.body).length })),
+              entries.map((entry) => ({
+                revision: entry.revision,
+                bytes: JSON.stringify(entry.body).length,
+              })),
             ),
           ),
         ),
@@ -133,7 +144,11 @@ export class ProbeLedgers extends DurableObject<unknown> {
   }
 
   #run(call: (ledger: RemoteLedger["Service"]) => Effect.Effect<Json>): Promise<Json> {
-    return answered(Result.isSuccess(this.#ledger) ? call(this.#ledger.success) : Effect.succeed(this.#ledger.failure));
+    return answered(
+      Result.isSuccess(this.#ledger)
+        ? call(this.#ledger.success)
+        : Effect.succeed(this.#ledger.failure),
+    );
   }
 }
 

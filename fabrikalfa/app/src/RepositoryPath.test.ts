@@ -4,7 +4,13 @@
 // what Permissions refuses turns these red. Everything runs in memory.
 import { expect, it } from "@effect/vitest";
 import { AccessGrant, RepositoryPath } from "@kalfa/codehost";
-import { type Denied, Model, Permission, Relation, type RelationshipStore } from "@kalfa/permissions";
+import {
+  type Denied,
+  Model,
+  Permission,
+  Relation,
+  type RelationshipStore,
+} from "@kalfa/permissions";
 import * as MemoryStore from "@kalfa/permissions/memory";
 import { Arbitrary, Cause, Context, Effect, Exit, type Layer, Option, Schema } from "effect";
 
@@ -49,7 +55,10 @@ const checkExit = (object: `repository:${string}`, store: Layer.Layer<Relationsh
   MayRead.check(LEAD, object).pipe(Effect.provide(store), Effect.exit);
 
 /** Why a seeded check's exit is wrong, or nothing: it must be a proof for exactly `object`. */
-const notAProof = (exit: Exit.Exit<{ readonly object: string }, unknown>, object: string): string | undefined => {
+const notAProof = (
+  exit: Exit.Exit<{ readonly object: string }, unknown>,
+  object: string,
+): string | undefined => {
   if (Exit.isFailure(exit)) {
     return `no proof: ${Cause.pretty(exit.cause)}`;
   }
@@ -88,12 +97,16 @@ const accepted = (text: string): RepositoryPath.RepositoryPath => {
   return Schema.decodeUnknownSync(RepositoryPath.RepositoryPath)(text);
 };
 
-const askOf = (path: RepositoryPath.RepositoryPath) => AccessGrant.ask(path, ["read"], { proof: AskProof });
+const askOf = (path: RepositoryPath.RepositoryPath) =>
+  AccessGrant.ask(path, ["read"], { proof: AskProof });
 
 // ---- generators
 
 /** (a) Paths drawn from codehost's own schema. */
-const drawnPaths = Arbitrary.sampleEffect(Arbitrary.schema(RepositoryPath.RepositoryPath), { count: 500, seed: SEED });
+const drawnPaths = Arbitrary.sampleEffect(Arbitrary.schema(RepositoryPath.RepositoryPath), {
+  count: 500,
+  seed: SEED,
+});
 
 const LAST_CODE_POINT = 0x10ffff;
 
@@ -101,7 +114,8 @@ const LAST_CODE_POINT = 0x10ffff;
 const CHUNK = 4096;
 
 /** `U+XXXX`, as Unicode writes a code point. */
-const named = (codePoint: number): string => `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+const named = (codePoint: number): string =>
+  `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
 
 /** The one-character path a lone kept code point is checked in. */
 const single = (codePoint: number): string => `a${String.fromCodePoint(codePoint)}/b`;
@@ -155,8 +169,14 @@ it.effect(
         const ask = askOf(path);
 
         expect(ask.object, `${label}: the ask's object`).toBe(object);
-        expect(notAProof(yield* checkExit(ask.object, seeded([object])), object), `${label}: seeded`).toBeUndefined();
-        expect(notDenied(yield* checkExit(ask.object, EMPTY), object), `${label}: empty store`).toBeUndefined();
+        expect(
+          notAProof(yield* checkExit(ask.object, seeded([object])), object),
+          `${label}: seeded`,
+        ).toBeUndefined();
+        expect(
+          notDenied(yield* checkExit(ask.object, EMPTY), object),
+          `${label}: empty store`,
+        ).toBeUndefined();
 
         reached.pastAscii ||= /\P{ASCII}/u.test(path);
         reached.pastBmp ||= [...path].some((character) => (character.codePointAt(0) ?? 0) > 0xffff);
@@ -215,7 +235,8 @@ it.effect(
         if (wrong !== undefined) {
           // Name the first code point to blame; a chunk that fails while each of its members passes is named whole.
           const blamed =
-            (yield* firstRefused(chunk.members)) ?? `the chunk from ${named(chunk.members[0] ?? 0)}: ${wrong}`;
+            (yield* firstRefused(chunk.members)) ??
+            `the chunk from ${named(chunk.members[0] ?? 0)}: ${wrong}`;
 
           expect(blamed, "a code point codehost accepts and Permissions refuses").toBeUndefined();
         }

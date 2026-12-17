@@ -4,6 +4,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import type { Admission } from "./Wire.ts";
 
 /**
@@ -11,10 +12,10 @@ import type { Admission } from "./Wire.ts";
  *
  * @category errors
  */
-export class AdmissionError extends Schema.TaggedError<AdmissionError, { readonly brand: unique symbol }>()(
-  "AdmissionError",
-  { cause: Schema.Defect() },
-) {}
+export class AdmissionError extends Schema.TaggedError<
+  AdmissionError,
+  { readonly brand: unique symbol }
+>()("AdmissionError", { cause: Schema.Defect() }) {}
 
 /**
  * The two calls a checked hello makes on its door: admit its key, then spend its nonce.

@@ -19,8 +19,8 @@ The fix removes the cause. No timeout grows, nothing is retried, nothing is skip
 
 ## How sure, and the doubt at the top
 
-| Flake | Cause | How sure | What would settle the doubt |
-|---|---|---|---|
+| Flake             | Cause                                  | How sure                                             | What would settle the doubt                                                |
+| ----------------- | -------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------- |
 | L13 (ticket 1167) | heavy guard bundle against a 5 s bound | 75% for the bundle; 95% that the wait is guard.ready | `guardMs` recorded in `runs/p19/host.json` on 20 host runs after the split |
 
 ## Records
@@ -28,7 +28,7 @@ The fix removes the cause. No timeout grows, nothing is retried, nothing is skip
 What was read, so a reader can check each claim.
 
 - Decisions:,,
-.
+  .
 - Finding rows on main: `field/findings/2026-11-18-l13-launchd-brain-stop-flakes-on-host.json` and
   `field/findings/2026-11-18-p19-l13-times-out-once-after-the-settings-merge.json`.
 - Code on main at 1775071ca (after PRs 1562 and 1612): in the app's e2e folder,
@@ -75,20 +75,25 @@ The guard gets its own small entry, and the 5 s bound stays as it is:
 // Sketch, e2e/node/P19Guard.test-support.ts: the guard and the few helpers both sides share
 // (command, wait, alive, processes, signal, status, listening, Config, HostError). It imports
 // effect, @effect/platform-node, LaunchdStatus and ProcessGroups, and nothing that builds.
-export const guard = Effect.fn("P19Host.guard")(function* (file: string) { /* moved unchanged */ });
+export const guard = Effect.fn("P19Host.guard")(function* (file: string) {
+  /* moved unchanged */
+});
 if (process.argv[2] === "p19:guard") NodeRuntime.runMain(/* as today */);
 
 // P19Launchd.test-support.ts imports those helpers from P19Guard.test-support.ts, the heavy module
 // depending on the light one, and bundles guard.mjs from P19Guard.test-support.ts.
-yield* bundle(`import ${Formatter.formatJson(guardEntry)};`, guardFile, root);
-const started = yield* Clock.currentTimeMillis;
+yield * bundle(`import ${Formatter.formatJson(guardEntry)};`, guardFile, root);
+const started = yield * Clock.currentTimeMillis;
 // The ready file or the guard's exit, whichever comes first: a guard that crashes fails at once
 // with its exit code, never as a 5 s timeout.
-yield* Effect.raceFirst(
-  wait(fs.exists(`${home}/guard.ready`), config.stopTimeout),
-  watcher.exitCode.pipe(Effect.flatMap((code) => HostError.make({ reason: `guard-exited-${code}` }))),
-);
-const guardMs = (yield* Clock.currentTimeMillis) - started; // written to runs/p19/host.json
+yield *
+  Effect.raceFirst(
+    wait(fs.exists(`${home}/guard.ready`), config.stopTimeout),
+    watcher.exitCode.pipe(
+      Effect.flatMap((code) => HostError.make({ reason: `guard-exited-${code}` })),
+    ),
+  );
+const guardMs = yield * Clock.currentTimeMillis - started; // written to runs/p19/host.json
 ```
 
 `bundle`'s `treeshake.moduleSideEffects` test (today `/P19(?:Launchd|Brain)\.test-support\.ts$/`)
@@ -106,11 +111,11 @@ exits 1 after 300 ms, the race's second side wins and the law fails at once with
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| G1: the guard's bundle links no compiler: no `rolldown`, `lightningcss` or `oxc-` path among its linked files, and it still dispatches `p19:guard`; the controller's bundle still dispatches `p19:controller` | test (the pinned L13 bundle law) | pinned: the guard entry as check bundles it | import `bundle` (rolldown) into the guard entry: the linked list holds rolldown |
-| G2: L13 records `guardMs`, and a guard that exits before ready fails at once with `guard-exited-<code>` | test, host-only (launchd, real Electron, signals) | scenario: L13 on eligible disposable macOS CI | make the guard exit 3 before ready: the law fails with `guard-exited-3` in well under 5 s |
-| G3: L13 passes 20 host runs in a row, each recording `guardMs`, with the count and the largest `guardMs` in the PR | test, host-only | scenario: L13, unchanged | none: a count |
+| Law                                                                                                                                                                                                           | Kind                                              | Generator                                     | Plant                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| G1: the guard's bundle links no compiler: no `rolldown`, `lightningcss` or `oxc-` path among its linked files, and it still dispatches `p19:guard`; the controller's bundle still dispatches `p19:controller` | test (the pinned L13 bundle law)                  | pinned: the guard entry as check bundles it   | import `bundle` (rolldown) into the guard entry: the linked list holds rolldown           |
+| G2: L13 records `guardMs`, and a guard that exits before ready fails at once with `guard-exited-<code>`                                                                                                       | test, host-only (launchd, real Electron, signals) | scenario: L13 on eligible disposable macOS CI | make the guard exit 3 before ready: the law fails with `guard-exited-3` in well under 5 s |
+| G3: L13 passes 20 host runs in a row, each recording `guardMs`, with the count and the largest `guardMs` in the PR                                                                                            | test, host-only                                   | scenario: L13, unchanged                      | none: a count                                                                             |
 
 Lint, type or test? Each of these is a behavior, so a test. "The guard's entry imports nothing
 that builds" could be a lint rule, but it holds for one file, and G1 checks the bundle it makes,
@@ -129,13 +134,13 @@ before has ended, never all at once.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| next/apps/fabrika/e2e/node/P19Guard.test-support.ts | new: the guard and its shared helpers, moved from P19Launchd | tests | tests |
-| next/apps/fabrika/e2e/node/P19Launchd.test-support.ts | imports the helpers from P19Guard, bundles guard.mjs from it, races ready with exit, records `guardMs` | tests | tests |
-| next/apps/fabrika/e2e/electron-launchd.visual.test.ts | pinned law: guard entry and G1 | tests | tests |
-| .github/workflows/host.yaml | the new guard file joins the `pull_request` paths | tests | none |
-| field/findings/2026-11-18-l13-launchd-brain-stop-flakes-on-host.json | the ticket and this pull request | lead | none |
+| File                                                                 | Change                                                                                                 | Owner | Product lines expected |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----- | ---------------------- |
+| next/apps/fabrika/e2e/node/P19Guard.test-support.ts                  | new: the guard and its shared helpers, moved from P19Launchd                                           | tests | tests                  |
+| next/apps/fabrika/e2e/node/P19Launchd.test-support.ts                | imports the helpers from P19Guard, bundles guard.mjs from it, races ready with exit, records `guardMs` | tests | tests                  |
+| next/apps/fabrika/e2e/electron-launchd.visual.test.ts                | pinned law: guard entry and G1                                                                         | tests | tests                  |
+| .github/workflows/host.yaml                                          | the new guard file joins the `pull_request` paths                                                      | tests | none                   |
+| field/findings/2026-11-18-l13-launchd-brain-stop-flakes-on-host.json | the ticket and this pull request                                                                       | lead  | none                   |
 
 ## Existing tools
 
@@ -222,28 +227,28 @@ end, so the next red on the second cause names its phase:
 // Sketch, P19Launchd.test-support.ts: one small writer the check calls around each phase.
 // Before a phase: { ...record, phase: "start 2" }. After it: its time joins starts, stops or
 // replacementMs, and phase names the next one. The final record keeps every field it has today.
-yield* progress.begin("start 2");
-const at = yield* Clock.currentTimeMillis;
-const client = yield* launch();
-yield* progress.end({ starts: [...starts, (yield* Clock.currentTimeMillis) - at] });
+yield * progress.begin("start 2");
+const at = yield * Clock.currentTimeMillis;
+const client = yield * launch();
+yield * progress.end({ starts: [...starts, yield * Clock.currentTimeMillis - at] });
 ```
 
 The phases are each of the four starts, the crash replacement, each of the four stops, and the
 normal-exit fixture. Names stay short words (`phase`, `starts`, `stops`, `replacementMs`), and
 `guardMs` stays where the first write puts it.
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
+| Law                                                                                                                                                                                                                          | Kind                                                          | Generator                                                                                               | Plant                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | G4: for every generated sequence of phase begins and ends, the record file after each step names the phase in progress (or none once it ended) and holds every finished phase's time in order, with `guardMs` kept. 100 runs | test, on a temp file through the real writer, so it runs here | fc.array: begin and end steps over the phase names, repaired so each end follows its begin; seed 119120 | write the record only at the end: the file after a begin does not name that phase |
-| G3, as amended above | test, host-only | scenario: L13, unchanged | none: a count |
+| G3, as amended above                                                                                                                                                                                                         | test, host-only                                               | scenario: L13, unchanged                                                                                | none: a count                                                                     |
 
 G2's host half also reads the phase field: a passing run's final record names no phase in progress.
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| next/apps/fabrika/e2e/node/P19Launchd.test-support.ts | the phase writer, called around each phase of `check` | tests | tests |
-| next/apps/fabrika/e2e/electron-launchd.visual.test.ts | G4, and G2's host half reads the phase field | tests | tests |
-| .github/ci/workflow-lint/host.ts | the guard file joins its copy of host.yaml's paths, which host.test.ts compares (found by the tests step) | tests | tests |
+| File                                                  | Change                                                                                                    | Owner | Product lines expected |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| next/apps/fabrika/e2e/node/P19Launchd.test-support.ts | the phase writer, called around each phase of `check`                                                     | tests | tests                  |
+| next/apps/fabrika/e2e/electron-launchd.visual.test.ts | G4, and G2's host half reads the phase field                                                              | tests | tests                  |
+| .github/ci/workflow-lint/host.ts                      | the guard file joins its copy of host.yaml's paths, which host.test.ts compares (found by the tests step) | tests | tests                  |
 
 The 120 s failure's ticket text goes to fabrikaa in a mail file, since this cloud session has no
 tracker.

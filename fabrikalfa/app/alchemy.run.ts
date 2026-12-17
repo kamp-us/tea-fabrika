@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+
 import * as Cloudflare from "@alchemy.run/cloudflare";
 // fabrikalfa's stack: the Worker of `src/worker.ts` and its Ledger object, deployed by `pnpm run deploy` here (runbook:
 // .kalfa/runbooks/deploy-fabrikalfa.md). A deploy keeps state in the account's Alchemy state store (`Cloudflare.state()`), so it outlives the
@@ -12,6 +13,7 @@ import { SettingGroup } from "@kalfa/config";
 import * as Alchemy from "alchemy";
 import { ConfigProvider, Effect, Layer } from "effect";
 import * as Digest from "effect/crypto/Digest";
+
 import packageJson from "./package.json" with { type: "json" };
 import * as Settings from "./src/Settings.ts";
 import Worker, { Fabrikalfa } from "./src/worker.ts";
@@ -42,9 +44,14 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     const settings = yield* snapshot;
     const worker = yield* Fabrikalfa.pipe(
-      Effect.provide(Worker),
       Effect.provide(
-        ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ FABRIKALFA_SETTINGS: settings }), { asPrimary: true }),
+        Worker.pipe(
+          Layer.provideMerge(
+            ConfigProvider.layerAdd(ConfigProvider.fromUnknown({ FABRIKALFA_SETTINGS: settings }), {
+              asPrimary: true,
+            }),
+          ),
+        ),
       ),
     );
 

@@ -1,5 +1,6 @@
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { DESK } from "./files.ts";
 import { Browser, NotOpened, openOutside, outsideOf } from "./outside.ts";
 
@@ -26,8 +27,16 @@ const ask = (urls: readonly string[], from: string = DESK) => {
 
 describe("a URL a page asks to open", () => {
   it("opens in the browser when it is http or https, as the URL parser writes it", () => {
-    const { opened, outs } = ask(["https://example.com/a?b=1#c", "http://localhost:3000/x", "HTTPS://EXAMPLE.COM/A"]);
-    expect(opened).toEqual(["https://example.com/a?b=1#c", "http://localhost:3000/x", "https://example.com/A"]);
+    const { opened, outs } = ask([
+      "https://example.com/a?b=1#c",
+      "http://localhost:3000/x",
+      "HTTPS://EXAMPLE.COM/A",
+    ]);
+    expect(opened).toEqual([
+      "https://example.com/a?b=1#c",
+      "http://localhost:3000/x",
+      "https://example.com/A",
+    ]);
     expect(outs.map((o) => o.kind)).toEqual(["open", "open", "open"]);
   });
 

@@ -1,5 +1,13 @@
 import { Effect, FileSystem, Path } from "effect";
-import { AGENT_STEPS, type AgentStep, type EFFORTS, type Rules, SETTINGS_FILE, type Settings } from "./settings.ts";
+
+import {
+  AGENT_STEPS,
+  type AgentStep,
+  type EFFORTS,
+  type Rules,
+  SETTINGS_FILE,
+  type Settings,
+} from "./settings.ts";
 
 // What one run of fabrika works by in one repository, picked once at the edge
 // from three places, and printed, one line per pick, before anything runs:
@@ -129,7 +137,12 @@ const pick = <A>(
       : { value: last, from: "default" };
 
 /** The picks of one run. Pure. */
-export function setupOf(settings: Settings, holds: Holds, local: Local, rubrics: RubricPlaces): Setup {
+export function setupOf(
+  settings: Settings,
+  holds: Holds,
+  local: Local,
+  rubrics: RubricPlaces,
+): Setup {
   const agentOf = (step: AgentStep): AgentPick => {
     const own = settings.agents?.[step];
     return {
@@ -217,7 +230,9 @@ export function setupLines(setup: Setup, holds: Holds, settings: Settings): read
       : [];
   const kinds = `review kinds: governed [${setup.kinds.value.governed.join(", ")}] and ui [${setup.kinds.value.ui.join(", ")}] (${said(setup.kinds.from)}), read at each change's base and head${setup.kinds.value.governed.length === 0 && setup.kinds.value.ui.length === 0 ? ": text reviews only" : ""}`;
   const notRead = has(".fabrika.jsonc")
-    ? [`review kinds: .fabrika.jsonc at main is not read: review rules are [review] in ${SETTINGS_FILE}`]
+    ? [
+        `review kinds: .fabrika.jsonc at main is not read: review rules are [review] in ${SETTINGS_FILE}`,
+      ]
     : [];
   const github =
     setup.github.value === "none"

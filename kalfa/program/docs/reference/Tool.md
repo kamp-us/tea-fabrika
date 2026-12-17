@@ -12,13 +12,13 @@ import { Tool } from "@kalfa/program";
 Tool.make(name, { parameters, success?, error?, execute }): Tool<Name, P, S, E, R>
 ```
 
-| Option | Type | What it is |
-| --- | --- | --- |
-| `name` | a string | The tool's name, kept with each answer and on its span. |
-| `parameters` | `Saving` | The schema of what a use takes. |
-| `success` | `Saving` | The schema of a use's success. `Schema.Void` when left out. |
-| `error` | `Saving` | The schema of the typed errors a use keeps. `Schema.Never` when left out. |
-| `execute` | `(params, key: Key) => Effect<S, E, R>` | The outside work. It gets the parameters and the use's key. |
+| Option       | Type                                    | What it is                                                                |
+| ------------ | --------------------------------------- | ------------------------------------------------------------------------- |
+| `name`       | a string                                | The tool's name, kept with each answer and on its span.                   |
+| `parameters` | `Saving`                                | The schema of what a use takes.                                           |
+| `success`    | `Saving`                                | The schema of a use's success. `Schema.Void` when left out.               |
+| `error`      | `Saving`                                | The schema of the typed errors a use keeps. `Schema.Never` when left out. |
+| `execute`    | `(params, key: Key) => Effect<S, E, R>` | The outside work. It gets the parameters and the use's key.               |
 
 `Saving` is `Schema.Codec<any, any, never, never>`: a schema whose encoding and decoding need no service, so any
 journal can keep it.
@@ -46,11 +46,11 @@ id when that is longer than 255 characters.
 
 ## Defects
 
-| When | Defect |
-| --- | --- |
-| A tool is used in an init, an output or plain code | `tool <name> was used outside a step` |
+| When                                                                   | Defect                                                                          |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| A tool is used in an init, an output or plain code                     | `tool <name> was used outside a step`                                           |
 | A step run again uses another tool where its first run used a kept one | `program <program>: step <id> used tool <tool> where its first run used <tool>` |
-| A kept answer no longer fits the tool's schema | a defect at that use |
+| A kept answer no longer fits the tool's schema                         | a defect at that use                                                            |
 
 ## The tools the core declares
 

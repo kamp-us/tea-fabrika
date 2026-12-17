@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Tick, ticksOf } from "./ruler.ts";
 
 // The ruler's ticks, as laws (ticket 141, plan section 4, L7 and L8). Today's version, shared by
@@ -120,11 +121,16 @@ describe("the ruler's ticks (L7, L8)", () => {
 
   it("L8, P2: labels never meet: each rank shown at its ruler width leaves 60 px between neighbors", () => {
     fc.assert(
-      fc.property(lengths, fc.constantFrom(0, 1, 2, 3), fc.integer({ min: 0, max: 2_000 }), (length, rank, wider) => {
-        const width = SHOWN_FROM[rank] + wider;
-        const gap = smallestGap(upTo(ticksOf(length), rank));
-        expect((gap / length) * width).toBeGreaterThanOrEqual(60);
-      }),
+      fc.property(
+        lengths,
+        fc.constantFrom(0, 1, 2, 3),
+        fc.integer({ min: 0, max: 2_000 }),
+        (length, rank, wider) => {
+          const width = SHOWN_FROM[rank] + wider;
+          const gap = smallestGap(upTo(ticksOf(length), rank));
+          expect((gap / length) * width).toBeGreaterThanOrEqual(60);
+        },
+      ),
       OPTS,
     );
   });

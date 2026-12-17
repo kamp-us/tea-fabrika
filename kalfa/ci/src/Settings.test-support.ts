@@ -1,7 +1,17 @@
 // What the laws of the `ci` settings share: settings the schema takes and refuses, the plan's classes (a), (b), (c) and (g), a settings file
 // that writes `ci.jobs` as a table, and the values a group starts from it.
 import { SettingGroup } from "@kalfa/config";
-import { Arbitrary, Array as Arr, ConfigProvider, Effect, Exit, FileSystem, Layer, Path } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  ConfigProvider,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Path,
+} from "effect";
+
 import { DIGITS, JOB_FIRST, LOWER, between, pick, text } from "./BuildHost.test-support.ts";
 import * as Settings from "./Settings.ts";
 
@@ -44,7 +54,8 @@ export const settingsTexture = Arbitrary.all({
 type SettingsTexture = typeof settingsTexture extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** A class name: its first letter is the one place a name differs from the others, so the names are distinct by construction. */
-const className = (index: number, tail: string): string => `${Arr.getUnsafe(LOWER, (index * 5 + 3) % 26)}${tail}`;
+const className = (index: number, tail: string): string =>
+  `${Arr.getUnsafe(LOWER, (index * 5 + 3) % 26)}${tail}`;
 
 /** A job name, distinct from the others in the same way. */
 const jobName = (index: number, offset: number, tail: string): string =>
@@ -58,7 +69,9 @@ export const tableOrder = (jobs: ReadonlyArray<RawJob>): ReadonlyArray<RawJob> =
   Object.values(Object.fromEntries(jobs.map((each) => [each.name, each])));
 
 /** Jobs as the table a file holds: each name to whether it counts. */
-export const toTable = (jobs: ReadonlyArray<RawJob>): Record<string, { readonly counts: boolean }> =>
+export const toTable = (
+  jobs: ReadonlyArray<RawJob>,
+): Record<string, { readonly counts: boolean }> =>
   Object.fromEntries(jobs.map((each) => [each.name, { counts: each.counts }]));
 
 /** The settings a texture makes: 1 to 5 classes, 1 to 4 slots and 1 to 5 jobs, at least one of which counts, in the order a table keeps them. */
@@ -69,7 +82,9 @@ export const settingsFrom = (texture: SettingsTexture): RawSettings => {
   }));
 
   // A class named like a key every object inherits, in half the settings: code that keeps classes in a plain object finds it there already.
-  const classes = Arr.makeBy(texture.classCount, (index) => className(index, Arr.getUnsafe(texture.classTails, index)));
+  const classes = Arr.makeBy(texture.classCount, (index) =>
+    className(index, Arr.getUnsafe(texture.classTails, index)),
+  );
 
   return {
     classes: texture.inherited ? [...classes.slice(0, -1), "constructor"] : classes,
@@ -113,17 +128,26 @@ export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<R
 
   return [
     { label: "drawn", value: drawn },
-    { label: "the fewest", value: { classes: ["a"], slots: 1, jobs: [{ name: "0", counts: true }], conflicts: 1 } },
+    {
+      label: "the fewest",
+      value: { classes: ["a"], slots: 1, jobs: [{ name: "0", counts: true }], conflicts: 1 },
+    },
     {
       label: "the most, with the longest names",
       value: { classes: five, slots: 4, jobs: fiveJobs, conflicts: 2_000_000_000 },
     },
-    { label: "every job counts", value: { ...drawn, jobs: drawn.jobs.map((job) => ({ ...job, counts: true })) } },
+    {
+      label: "every job counts",
+      value: { ...drawn, jobs: drawn.jobs.map((job) => ({ ...job, counts: true })) },
+    },
     {
       label: "one job counts and the rest do not",
       value: {
         ...drawn,
-        jobs: drawn.jobs.map((job, index) => ({ ...job, counts: index === texture.forced % drawn.jobs.length })),
+        jobs: drawn.jobs.map((job, index) => ({
+          ...job,
+          counts: index === texture.forced % drawn.jobs.length,
+        })),
       },
     },
     { label: "five slots, the default's count", value: { ...drawn, slots: 5 } },
@@ -134,7 +158,9 @@ export const acceptedSettings = (texture: SettingsTexture): ReadonlyArray<Case<R
       value: {
         ...drawn,
         jobs: [
-          ...drawn.jobs.filter((each) => !["constructor", "7", "07", "4294967295"].includes(each.name)),
+          ...drawn.jobs.filter(
+            (each) => !["constructor", "7", "07", "4294967295"].includes(each.name),
+          ),
           { name: "constructor", counts: true },
           { name: "7", counts: false },
           { name: "07", counts: false },
@@ -167,18 +193,27 @@ export const refusedJobs = (texture: SettingsTexture): ReadonlyArray<JobsCase> =
 
   return [
     { label: "no job", value: {} },
-    { label: "no job that counts", value: toTable(base.jobs.map((each) => ({ ...each, counts: false }))) },
+    {
+      label: "no job that counts",
+      value: toTable(base.jobs.map((each) => ({ ...each, counts: false }))),
+    },
     ...BAD_JOBS.map(([label, bad]) => ({
       label: `a job with ${label}`,
       value: { [bad]: { counts: true }, ...others },
     })),
-    { label: "a job with a key past counts", value: { [name]: { counts: true, extra: 1 }, ...others } },
+    {
+      label: "a job with a key past counts",
+      value: { [name]: { counts: true, extra: 1 }, ...others },
+    },
     { label: "a job with no counts", value: { [name]: {}, ...others } },
     ...["yes", 1].map((bad) => ({
       label: `a job whose counts is ${JSON.stringify(bad)}`,
       value: { [name]: { counts: bad }, ...others },
     })),
-    { label: "today's list of jobs", value: base.jobs.map((each) => ({ name: each.name, counts: each.counts })) },
+    {
+      label: "today's list of jobs",
+      value: base.jobs.map((each) => ({ name: each.name, counts: each.counts })),
+    },
   ];
 };
 
@@ -230,7 +265,11 @@ export const refusedSettings = (texture: SettingsTexture): ReadonlyArray<Refusal
       key: "ci.classes",
       settings: { ...valid, classes: [first, first, ...base.classes.slice(1)] },
     },
-    { label: "a class twice, far apart", key: "ci.classes", settings: { ...valid, classes: [...base.classes, first] } },
+    {
+      label: "a class twice, far apart",
+      key: "ci.classes",
+      settings: { ...valid, classes: [...base.classes, first] },
+    },
     { label: "no class", key: "ci.classes", settings: { ...valid, classes: [] } },
     ...BAD_CLASSES.map(([label, bad]): Refusal => ({
       label: `a class with ${label}`,
@@ -280,7 +319,9 @@ const inline = (value: unknown): string =>
         : String(value);
 
 /** The entries of `ci.jobs` as the `[ci.jobs]` table writes them, or nothing when the value is no table. A list of jobs keeps its twins. */
-const entriesOf = (jobs: NonNullable<FileSettings["jobs"]>): ReadonlyArray<readonly [string, unknown]> | undefined =>
+const entriesOf = (
+  jobs: NonNullable<FileSettings["jobs"]>,
+): ReadonlyArray<readonly [string, unknown]> | undefined =>
   "value" in jobs
     ? isTable(jobs.value)
       ? Object.entries(jobs.value)
@@ -297,9 +338,13 @@ export const toToml = (settings: FileSettings): string => {
 
   return [
     "[ci]",
-    ...(settings.classes === undefined ? [] : [`classes = [${settings.classes.map(quote).join(", ")}]`]),
+    ...(settings.classes === undefined
+      ? []
+      : [`classes = [${settings.classes.map(quote).join(", ")}]`]),
     ...(settings.slots === undefined ? [] : [`slots = ${settings.slots}`]),
-    ...(jobs !== undefined && "value" in jobs && entries === undefined ? [`jobs = ${inline(jobs.value)}`] : []),
+    ...(jobs !== undefined && "value" in jobs && entries === undefined
+      ? [`jobs = ${inline(jobs.value)}`]
+      : []),
     ...(settings.conflicts === undefined ? [] : [`conflicts = ${settings.conflicts}`]),
     ...(entries === undefined
       ? []
@@ -313,20 +358,25 @@ const group = SettingGroup.make("demo", ...Settings.all);
 /** A group started on a file held in memory and no environment: the exit of its start, with the values or the one error. */
 export const started = (toml: string) =>
   group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: "/work" })),
     Effect.provide(
-      Layer.merge(
-        Layer.succeed(FileSystem.FileSystem)(
-          FileSystem.makeNoop({
-            exists: (path) => Effect.succeed(path === "/work/.demo/demo.toml"),
-            readFileString: (path) =>
-              path === "/work/.demo/demo.toml" ? Effect.succeed(toml) : Effect.die(`no file at ${path}`),
-          }),
+      SettingGroup.layer(group, { version: "1.0.0", repo: "/work" }).pipe(
+        Layer.provideMerge(
+          Layer.merge(
+            Layer.succeed(FileSystem.FileSystem)(
+              FileSystem.makeNoop({
+                exists: (path) => Effect.succeed(path === "/work/.demo/demo.toml"),
+                readFileString: (path) =>
+                  path === "/work/.demo/demo.toml"
+                    ? Effect.succeed(toml)
+                    : Effect.die(`no file at ${path}`),
+              }),
+            ),
+            Path.layer,
+          ),
         ),
-        Path.layer,
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
       ),
     ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
     Effect.exit,
   );
 

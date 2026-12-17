@@ -1,5 +1,6 @@
 // P12, fabrika/. Real runner, Worker reply adapter, mailbox and SQLite checkpoint.
 import { DatabaseSync } from "node:sqlite";
+
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Cause, Effect, Exit, Layer, Match, Schema, Stream } from "effect";
@@ -7,6 +8,7 @@ import * as Formatter from "effect/Formatter";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
+
 import { Mailbox, ProcessManager, ProcessStore, Writer } from "../coordination/index.ts";
 import * as Id from "../Id.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
@@ -14,16 +16,26 @@ import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { Owner, Recipient, Start } from "../processes/Process.ts";
-import { Alarm, CheckedWriter, Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../runtime/Entry.ts";
 import { workerExecution } from "../runtime/Execution.ts";
 import { ProgramRunner } from "../runtime/Runner.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import { programBox } from "./box.ts";
 
 /** The rejection a stand-in RPC answers with, as a lost call to another object rejects. */
-class RpcFault extends Schema.TaggedError<RpcFault, { readonly brand: unique symbol }>()("RpcFault", {
-  message: Schema.String,
-}) {}
+class RpcFault extends Schema.TaggedError<RpcFault, { readonly brand: unique symbol }>()(
+  "RpcFault",
+  {
+    message: Schema.String,
+  },
+) {}
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -145,11 +157,17 @@ it("A5, A12 [secrets]: checked audit replies and printed Worker failures never c
               const raw = yield* Effect.promise(() => box.audit(submitted));
               const answer = yield* Effect.exit(remote.audit(submitted));
               expect(answer._tag).toBe(mode === "ok" ? "Success" : "Failure");
-              const shown = Exit.isFailure(answer) ? Cause.pretty(answer.cause) : Formatter.formatJson(answer.value);
+              const shown = Exit.isFailure(answer)
+                ? Cause.pretty(answer.cause)
+                : Formatter.formatJson(answer.value);
               const outputs = [Formatter.formatJson(raw), String(raw), shown];
 
               for (const output of outputs) {
-                for (const form of [body, Str.slice(1, -1)(Formatter.formatJson(body)), encodeURIComponent(body)]) {
+                for (const form of [
+                  body,
+                  Str.slice(1, -1)(Formatter.formatJson(body)),
+                  encodeURIComponent(body),
+                ]) {
                   expect(output).not.toContain(form);
                 }
               }
@@ -185,14 +203,17 @@ const replyCase = (
 ) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
-    const inputId = yield* Id.Generator.use((ids) => ids.next(Id.Input)).pipe(Effect.provide(Id.Generator.layer));
+    const inputId = yield* Id.Generator.use((ids) => ids.next(Id.Input)).pipe(
+      Effect.provide(Id.Generator.layer),
+    );
     const db = new DatabaseSync(":memory:");
     // Ticket 402: the brain's process table lives in its own ledger.
     const managerDb = new DatabaseSync(":memory:");
 
     try {
       const sql = nodeSql(db);
-      const checkpoint = () => db.prepare("SELECT checkpoint FROM process_state WHERE process=?").get(PID)?.checkpoint;
+      const checkpoint = () =>
+        db.prepare("SELECT checkpoint FROM process_state WHERE process=?").get(PID)?.checkpoint;
       let before: unknown;
       let handlerCalls = 0;
       let replyCalls = 0;
@@ -235,7 +256,9 @@ const replyCase = (
           replyCalls++;
 
           if (mode === "rpc" && replyCalls === 1) {
-            return Effect.runPromiseWith(services)(Effect.fail(RpcFault.make({ message: "reply RPC lost" })));
+            return Effect.runPromiseWith(services)(
+              Effect.fail(RpcFault.make({ message: "reply RPC lost" })),
+            );
           }
 
           if (mode === "decode" && replyCalls === 1) {
@@ -389,7 +412,14 @@ const replyCase = (
           expect(rows).toHaveLength(2);
           expect(rows[1]).toMatchObject({
             id: `${PID}/1/0/answer`,
-            body: { m: { ...Tag.cases.work_err.make({}), cmd: work({ n }), reason: reason, error: { _tag: reason } } },
+            body: {
+              m: {
+                ...Tag.cases.work_err.make({}),
+                cmd: work({ n }),
+                reason: reason,
+                error: { _tag: reason },
+              },
+            },
           });
           expect(yield* store.load).toMatchObject({
             saved: { after: rows[1]!.rev, model: { replies: 1, reason } },
@@ -422,7 +452,9 @@ describe("P12 Cmd reply failure versus refusal", () => {
     for (const adapter of ["node", "worker"] as const) {
       it(`${adapter} ${mode} program refusal saves its answer and completes the Cmd once`, async () => {
         await fc.assert(
-          fc.asyncProperty(input, ({ n, letter }) => Effect.runPromise(replyCase(mode, n, letter, adapter))),
+          fc.asyncProperty(input, ({ n, letter }) =>
+            Effect.runPromise(replyCase(mode, n, letter, adapter)),
+          ),
           { seed: SEED, examples: [[lostReply]] },
         );
       });

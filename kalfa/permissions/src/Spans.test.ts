@@ -2,6 +2,7 @@
 // whatever its name. A draw's model, seed and checks are plain data (`Permissions.test-support.ts`).
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   checkCase,
   checkTextures,
@@ -44,7 +45,9 @@ it.effect.prop(
             `${probe.id}: a check makes the one span`,
           ).toEqual(["permissions.check"]);
           expect(more, "and no other").toEqual([]);
-          expect(only !== undefined && endedAs(only), `${probe.id}: it ends as the check did`).toBe(ending);
+          expect(only !== undefined && endedAs(only), `${probe.id}: it ends as the check did`).toBe(
+            ending,
+          );
 
           const step = klass.pipe(Effect.withSpan("t2092.step"));
 
@@ -57,21 +60,33 @@ it.effect.prop(
 
           expect(outer.length, "the outer span the two begin under").toBe(1);
           expect(guard.length, `${probe.id}: a guard makes one guard span`).toBe(1);
-          expect(named(guarded.spans, "permissions.check"), "and no check span under it").toEqual([]);
+          expect(named(guarded.spans, "permissions.check"), "and no check span under it").toEqual(
+            [],
+          );
           expect(own.length, "the step's own span is there when the step ran").toBe(holds ? 1 : 0);
-          expect(guard[0] !== undefined && endedAs(guard[0]), "the guard's span ends as the check did").toBe(ending);
+          expect(
+            guard[0] !== undefined && endedAs(guard[0]),
+            "the guard's span ends as the check did",
+          ).toBe(ending);
 
           for (const span of [only, guard[0]]) {
-            expect(span?.attributes.get("kalfa.permissions.permission"), "the permission").toBe(probe.permission);
-            expect(span?.attributes.get("kalfa.permissions.object"), "the object").toBe(probe.object);
-            expect(span?.attributes.get("kalfa.permissions.subject"), "the subject").toBe(probe.subject);
+            expect(span?.attributes.get("kalfa.permissions.permission"), "the permission").toBe(
+              probe.permission,
+            );
+            expect(span?.attributes.get("kalfa.permissions.object"), "the object").toBe(
+              probe.object,
+            );
+            expect(span?.attributes.get("kalfa.permissions.subject"), "the subject").toBe(
+              probe.subject,
+            );
             expect(span?.attributes.get("kalfa.permissions.id"), "the class's id").toBe(klass.key);
           }
 
           for (const span of own) {
-            expect(parentId(span), "the step's span is the guard's sibling: it begins under the outer span").toBe(
-              outer[0]?.spanId,
-            );
+            expect(
+              parentId(span),
+              "the step's span is the guard's sibling: it begins under the outer span",
+            ).toBe(outer[0]?.spanId);
             expect(guard.map(parentId), "and so does the guard's").toEqual([outer[0]?.spanId]);
           }
         }
@@ -82,9 +97,14 @@ it.effect.prop(
       const down = failingStore(someFailure());
       const [subject, object] = [`${made.names.subject}:_down`, `${made.names.host}:_down`];
       const checked = yield* traced(klass.check(subject, object)).pipe(Effect.provide(down));
-      const guarded = yield* traced(Effect.void.pipe(klass.guard(subject, object))).pipe(Effect.provide(down));
+      const guarded = yield* traced(Effect.void.pipe(klass.guard(subject, object))).pipe(
+        Effect.provide(down),
+      );
 
-      expect(checked.spans.map(endedAs), "an unavailable store ends the check's span failed").toEqual(["failure"]);
+      expect(
+        checked.spans.map(endedAs),
+        "an unavailable store ends the check's span failed",
+      ).toEqual(["failure"]);
       expect(guarded.spans.map(endedAs), "and the guard's").toEqual(["failure"]);
     }),
   check(100),

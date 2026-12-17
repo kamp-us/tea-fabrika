@@ -2,6 +2,7 @@ import { defineMachine } from "@demlik/tea";
 import { run } from "@demlik/tea/effect";
 import { defineProgram, end, flag, input, kind } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import { Root } from "./root.ts";
 
 // Any markdown, drawn, as `glow` or `less` draws it in a terminal: in a tile of its own
@@ -24,7 +25,9 @@ const page = defineMachine({
   types: { model: {} as Model, msg: {} as Msg, ctx: undefined },
   cmds: [],
   init: (): readonly [Model, readonly []] => [{ root: Root.fromMarkdown("") }, []],
-  update: { show: (_s, m): readonly [Model, readonly []] => [{ root: Root.fromMarkdown(m.text) }, []] },
+  update: {
+    show: (_s, m): readonly [Model, readonly []] => [{ root: Root.fromMarkdown(m.text) }, []],
+  },
 });
 
 const options = { ctx: undefined };

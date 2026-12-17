@@ -1,9 +1,17 @@
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
+
 import type { Result } from "../../controls.ts";
 import { nameOf } from "../outcome.ts";
 import { mutantsWriter } from "../test-writer/brief.ts";
-import { type Answered, answering, killRan, type MutantAnswer, outcomeOf, startKills } from "../test-writer/mutants.ts";
+import {
+  type Answered,
+  answering,
+  killRan,
+  type MutantAnswer,
+  outcomeOf,
+  startKills,
+} from "../test-writer/mutants.ts";
 import { DEFAULT_INCLUDES } from "../test-writer/written.ts";
 import type { Survived } from "./mutant.ts";
 import { ASK, drive, HEAD, ONE_SURVIVED, SCOPE, SURVIVED } from "./scripted.ts";
@@ -77,7 +85,9 @@ describe("a mutant that survives goes back to the writer", () => {
       { files: [{ path: TEST_FILE, text: "// a test" }], answers: [kill] },
     ]);
     // The first prompt names the mutant; the second is only what the Check found.
-    expect(prompts[0]).toContain(`${SURVIVED.mutant} (EqualityOperator): \`n > high\` made \`n >= high\``);
+    expect(prompts[0]).toContain(
+      `${SURVIVED.mutant} (EqualityOperator): \`n > high\` made \`n >= high\``,
+    );
     expect(prompts[1]).toContain(`${SURVIVED.mutant} has no answer`);
 
     if (s.phase !== "done") {
@@ -95,7 +105,9 @@ describe("a mutant that survives goes back to the writer", () => {
     const { prompts } = answer(SURVIVED_ONLY, [
       {
         files: [{ path: "src/clamp.test.ts", text: "// changed" }],
-        answers: [{ mutant: SURVIVED.mutant, answer: "test", test: "t", file: "src/clamp.test.ts" }],
+        answers: [
+          { mutant: SURVIVED.mutant, answer: "test", test: "t", file: "src/clamp.test.ts" },
+        ],
       },
       { files: [], answers: [{ mutant: SURVIVED.mutant, answer: "noise", why: "x" }] },
     ]);
@@ -104,7 +116,8 @@ describe("a mutant that survives goes back to the writer", () => {
 });
 
 describe("a disable comment asks the owner", () => {
-  const COMMENT = "\t// Stryker disable next-line EqualityOperator: n equal to low returns low either way";
+  const COMMENT =
+    "\t// Stryker disable next-line EqualityOperator: n equal to low returns low either way";
 
   it("the writer's `cannot` asks for one, the diff that adds it asks the owner, and the owner's approval lets it run", () => {
     const cannot: MutantAnswer = {

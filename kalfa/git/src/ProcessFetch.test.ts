@@ -3,8 +3,20 @@
 // every ending and never changes what the call answered. The credential's laws are in ProcessFetch.credential.test.ts. Real git answers the
 // same call in ProcessRepository.integration.test.ts.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Duration, Effect, Exit, Fiber, Logger, References, Result, Schema } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Logger,
+  References,
+  Result,
+  Schema,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Credentials from "./Credentials.ts";
 import { ORIGIN, recorder } from "./Fetch.test-support.ts";
 import { commitIdArb, partArb } from "./History.test-support.ts";
@@ -49,7 +61,11 @@ it.effect.prop(
   ({ id, part, format }) =>
     Effect.gen(function* () {
       const branch = refName(`refs/heads/${part}`);
-      const world: World = { ...GOOD, format, refs: `${id} commit  refs/fetched/refs/heads/${part}\n` };
+      const world: World = {
+        ...GOOD,
+        format,
+        refs: `${id} commit  refs/fetched/refs/heads/${part}\n`,
+      };
       const { repo, stand, disk } = yield* open(world, "removes");
       const result = yield* ask(repo, named, branch);
 
@@ -89,7 +105,10 @@ it.effect.prop(
       ]);
 
       for (const call of [init, transfer, shallow, listing]) {
-        expect(gitDirectory(call), `${call.verb} runs in the fresh directory, never in the repository`).toBe(fresh);
+        expect(
+          gitDirectory(call),
+          `${call.verb} runs in the fresh directory, never in the repository`,
+        ).toBe(fresh);
       }
 
       expect(
@@ -144,7 +163,10 @@ it.effect.prop(
 
       // The environment: what every other command gets, and `GIT_ASKPASS` set to nothing for the transfer alone.
       const ordinary = config.env;
-      expect(Object.keys(ordinary).length, "an ordinary command has an environment").toBeGreaterThan(2);
+      expect(
+        Object.keys(ordinary).length,
+        "an ordinary command has an environment",
+      ).toBeGreaterThan(2);
       expect(transfer.env, "the transfer").toEqual({ ...ordinary, GIT_ASKPASS: "" });
 
       for (const call of [init, shallow, listing, probe]) {
@@ -158,13 +180,26 @@ it.effect.prop(
       expect(
         events.map((event) => event.op),
         "the file system, in order",
-      ).toEqual(["makeTempDirectory", "writeFileString", "readDirectory", "rename", "rename", "rename", "remove"]);
+      ).toEqual([
+        "makeTempDirectory",
+        "writeFileString",
+        "readDirectory",
+        "rename",
+        "rename",
+        "rename",
+        "remove",
+      ]);
 
       const written = events[1];
       expect(written?.path).toBe(`${fresh}/objects/info/alternates`);
-      expect(written?.data, "the alternates file names the repository's object folder").toBe(`${OBJECTS}\n`);
+      expect(written?.data, "the alternates file names the repository's object folder").toBe(
+        `${OBJECTS}\n`,
+      );
       const everyCall = yield* stand.calls;
-      expect(everyCall[(written?.commands ?? 0) - 1]?.verb, "the file is written right after `init`").toBe("init");
+      expect(
+        everyCall[(written?.commands ?? 0) - 1]?.verb,
+        "the file is written right after `init`",
+      ).toBe("init");
       expect(everyCall[written?.commands ?? 0]?.verb, "and before `fetch`").toBe("fetch");
       expect(events[2]?.path).toBe(`${fresh}/objects/pack`);
 
@@ -181,8 +216,16 @@ it.effect.prop(
       const given = Schema.decodeUnknownSync(Remote.Url)("file:///some/where.git");
       yield* ask(byUrl.repo, Remote.url(given), branch);
       const verbs = (yield* byUrl.stand.calls).slice(2).map((call) => call.verb);
-      expect(verbs, "no config is read for a URL").toEqual(["rev-parse", "init", "fetch", "rev-parse", "for-each-ref"]);
-      expect((yield* byUrl.stand.calls).find((call) => call.verb === "fetch")?.rest).toContain(given);
+      expect(verbs, "no config is read for a URL").toEqual([
+        "rev-parse",
+        "init",
+        "fetch",
+        "rev-parse",
+        "for-each-ref",
+      ]);
+      expect((yield* byUrl.stand.calls).find((call) => call.verb === "fetch")?.rest).toContain(
+        given,
+      );
     }),
   { arbitrary: { runs: 20, seed: 119120 } },
 );
@@ -203,7 +246,12 @@ it.effect(
       expect(Result.isFailure(failed), "a slot that fails fails the call").toBe(true);
 
       if (Result.isFailure(failed)) {
-        expectFailure(failed.failure, Credentials.NoCredential, { url: URL }, "NoCredential names the URL");
+        expectFailure(
+          failed.failure,
+          Credentials.NoCredential,
+          { url: URL },
+          "NoCredential names the URL",
+        );
       }
 
       expect(
@@ -215,16 +263,20 @@ it.effect(
       // (q) the repository is shallow: the first question says so, and no folder is made and nothing is fetched.
       const shallow = yield* open({ ...GOOD, repositoryShallow: true }, "removes");
       const answer = yield* ask(shallow.repo);
-      expect(Result.isFailure(answer) && Schema.is(Repository.HistoryTooShort)(answer.failure), "HistoryTooShort").toBe(
-        true,
-      );
+      expect(
+        Result.isFailure(answer) && Schema.is(Repository.HistoryTooShort)(answer.failure),
+        "HistoryTooShort",
+      ).toBe(true);
       const verbs = (yield* shallow.stand.calls).slice(2).map((call) => call.verb);
       expect(verbs, "no transfer").toEqual(["config", "rev-parse"]);
       expect(yield* shallow.disk.events, "no folder was made").toEqual([]);
 
       // (v) a transfer that exits 1 or 128 fails with the code and what git said, and never answers `[]`.
       for (const code of [1, 128]) {
-        const exited = yield* open({ ...GOOD, fetch: { code, stderr: `git said ${code}` } }, "removes");
+        const exited = yield* open(
+          { ...GOOD, fetch: { code, stderr: `git said ${code}` } },
+          "removes",
+        );
         const result = yield* ask(exited.repo);
         expect(Result.isFailure(result), `exit ${code}: the call fails`).toBe(true);
 
@@ -240,7 +292,11 @@ it.effect(
 
       // A failure after the transfer renames no pack, whatever it is.
       const endings: ReadonlyArray<readonly [string, World, Parameters<typeof settings>[0]]> = [
-        ["a fetch that exits 128", { ...GOOD, fetch: { code: 128, stderr: "fatal: no repository" } }, {}],
+        [
+          "a fetch that exits 128",
+          { ...GOOD, fetch: { code: 128, stderr: "fatal: no repository" } },
+          {},
+        ],
         ["a cut remote", { ...GOOD, fetchedShallow: true }, {}],
         ["a ref at a tag", { ...GOOD, refs: `${ID} tag  refs/fetched/refs/heads/main\n` }, {}],
         [
@@ -291,7 +347,10 @@ it.effect(
         expect(Result.isFailure(result), `${label}: the call fails`).toBe(true);
 
         if (Result.isFailure(result)) {
-          expect(Schema.is(Repository.GitUnavailable)(result.failure), `${label}: GitUnavailable`).toBe(true);
+          expect(
+            Schema.is(Repository.GitUnavailable)(result.failure),
+            `${label}: GitUnavailable`,
+          ).toBe(true);
         }
 
         expect(
@@ -321,29 +380,48 @@ it.effect.prop(
         [
           "no such remote",
           { code: 1 },
-          (error) => expectFailure(error, Remote.NoSuchRemote, { remote: ORIGIN }, "exit 1 is NoSuchRemote"),
+          (error) =>
+            expectFailure(error, Remote.NoSuchRemote, { remote: ORIGIN }, "exit 1 is NoSuchRemote"),
         ],
         [
           "two URLs",
           { code: 0, stdout: `https://a.test/${secret}.git\0https://b.test/${secret}.git\0` },
-          (error) => expectFailure(error, Remote.BadRemoteUrl, { remote: ORIGIN, reason: "several" }, "two URLs"),
+          (error) =>
+            expectFailure(
+              error,
+              Remote.BadRemoteUrl,
+              { remote: ORIGIN, reason: "several" },
+              "two URLs",
+            ),
         ],
         [
           "a user and a password",
           { code: 0, stdout: `https://user:${secret}@host.test/r.git\0` },
-          (error) => expectFailure(error, Remote.BadRemoteUrl, { remote: ORIGIN, reason: "refused" }, "a password"),
+          (error) =>
+            expectFailure(
+              error,
+              Remote.BadRemoteUrl,
+              { remote: ORIGIN, reason: "refused" },
+              "a password",
+            ),
         ],
         // A reply that does not end each value with a NUL byte is read in no way: not as one URL, and not as a refusal of one.
         [
           "a value with no NUL after it",
           { code: 0, stdout: `https://user:${secret}@host.test/r.git` },
           (error) =>
-            expect(Schema.is(Repository.GitUnavailable)(error), "a value with no NUL is GitUnavailable").toBe(true),
+            expect(
+              Schema.is(Repository.GitUnavailable)(error),
+              "a value with no NUL is GitUnavailable",
+            ).toBe(true),
         ],
         [
           "no value at all",
           { code: 0, stdout: "" },
-          (error) => expect(Schema.is(Repository.GitUnavailable)(error), "no value is GitUnavailable").toBe(true),
+          (error) =>
+            expect(Schema.is(Repository.GitUnavailable)(error), "no value is GitUnavailable").toBe(
+              true,
+            ),
         ],
       ];
 
@@ -366,7 +444,9 @@ it.effect.prop(
             String(made.answer.failure),
             JSON.stringify(made.answer.failure),
             Cause.pretty(Cause.fail(made.answer.failure)),
-            JSON.stringify(made.spans.map((span) => [span.name, [...span.attributes], span.events])),
+            JSON.stringify(
+              made.spans.map((span) => [span.name, [...span.attributes], span.events]),
+            ),
             ...logs,
           ].join("\n");
 
@@ -380,11 +460,10 @@ it.effect.prop(
           read.map((call) => call.verb),
           `${label}: only the config was read`,
         ).toEqual(["config"]);
-        expect(read[0]?.rest, `${label}: it asks for every value of the key, with each ended by a NUL`).toEqual([
-          "--null",
-          "--get-all",
-          "remote.origin.url",
-        ]);
+        expect(
+          read[0]?.rest,
+          `${label}: it asks for every value of the key, with each ended by a NUL`,
+        ).toEqual(["--null", "--get-all", "remote.origin.url"]);
         expect(yield* disk.events, `${label}: no folder was made`).toEqual([]);
       }
     }),
@@ -398,7 +477,10 @@ it.effect.prop(
   ({ id, part }) =>
     Effect.gen(function* () {
       const branch = refName(`refs/heads/${part}`);
-      const { repo } = yield* open({ ...GOOD, refs: `${id} tag  refs/fetched/${branch}\n` }, "removes");
+      const { repo } = yield* open(
+        { ...GOOD, refs: `${id} tag  refs/fetched/${branch}\n` },
+        "removes",
+      );
       const result = yield* ask(repo, named, branch);
 
       expect(Result.isFailure(result), "the call fails").toBe(true);
@@ -417,14 +499,32 @@ it.effect.prop(
 
 /** The ways a fetch ends, each by what the stand-in says, and what the call then is. */
 const ENDINGS: ReadonlyArray<
-  readonly [label: string, world: World, limits: Parameters<typeof settings>[0], is: (error: FetchFailure) => boolean]
+  readonly [
+    label: string,
+    world: World,
+    limits: Parameters<typeof settings>[0],
+    is: (error: FetchFailure) => boolean,
+  ]
 > = [
   ["an answer", { ...GOOD, refs: `${ID} commit  refs/fetched/refs/heads/main\n` }, {}, () => false],
-  ["FetchFailed, exit 1", { ...GOOD, fetch: { code: 1, stderr: "error" } }, {}, Schema.is(Remote.FetchFailed)],
-  ["FetchFailed, exit 128", { ...GOOD, fetch: { code: 128, stderr: "fatal" } }, {}, Schema.is(Remote.FetchFailed)],
+  [
+    "FetchFailed, exit 1",
+    { ...GOOD, fetch: { code: 1, stderr: "error" } },
+    {},
+    Schema.is(Remote.FetchFailed),
+  ],
+  [
+    "FetchFailed, exit 128",
+    { ...GOOD, fetch: { code: 128, stderr: "fatal" } },
+    {},
+    Schema.is(Remote.FetchFailed),
+  ],
   [
     "TooMany",
-    { ...GOOD, refs: `${ID} commit  refs/fetched/refs/heads/main\n${ID} commit  refs/fetched/refs/heads/main/x\n` },
+    {
+      ...GOOD,
+      refs: `${ID} commit  refs/fetched/refs/heads/main\n${ID} commit  refs/fetched/refs/heads/main/x\n`,
+    },
     { refs: 1 },
     Schema.is(Repository.TooMany),
   ],
@@ -440,7 +540,10 @@ const ENDINGS: ReadonlyArray<
 const REMOVALS: ReadonlyArray<Removal> = ["removes", "fails", "hangs"];
 
 // How the time limit sits against the remote limit in F14: a time limit far below it, and one above it.
-const TIME_MODES = ["(i) a time limit below the remote limit", "(j) a time limit above the remote limit"] as const;
+const TIME_MODES = [
+  "(i) a time limit below the remote limit",
+  "(j) a time limit above the remote limit",
+] as const;
 
 // Plant (F14): read exit 1 as an answer; remove the folder only after an answer; use `makeTempDirectoryScoped`, whose release dies on a failing
 // remove; let the removal's failure replace the call's own; leave the release unbounded, so a hanging removal holds the call; bound the release at two kill waits, so a hanging removal after a stubborn transfer holds the call a wait too long.
@@ -463,7 +566,12 @@ it.effect.prop(
         for (const removal of REMOVALS) {
           for (const [label, world, limits, is] of [
             ...ENDINGS,
-            ["TimedOut", { ...GOOD, fetch: "hang" as const }, {}, Schema.is(Repository.TimedOut)] as const,
+            [
+              "TimedOut",
+              { ...GOOD, fetch: "hang" as const },
+              {},
+              Schema.is(Repository.TimedOut),
+            ] as const,
             [
               "TimedOut, a stubborn transfer",
               { ...GOOD, fetch: "hang, ignores the first signal" as const },
@@ -491,14 +599,20 @@ it.effect.prop(
               // One millisecond short of the remote limit the call is still in its transfer, whatever the time limit is.
               yield* TestClock.adjust(Duration.subtract(limit, Duration.millis(2)));
               yield* settle;
-              expect(fiber.pollUnsafe(), `${place}: the call has not ended 1 ms before limits.remote`).toBeUndefined();
+              expect(
+                fiber.pollUnsafe(),
+                `${place}: the call has not ended 1 ms before limits.remote`,
+              ).toBeUndefined();
               yield* TestClock.adjust(Duration.millis(1));
               yield* settle;
             }
 
             // A transfer that ignores the first signal holds its own scope for one kill wait, and only then is the folder released.
             if (stubborn) {
-              expect(fiber.pollUnsafe(), `${place}: the stubborn transfer holds the call`).toBeUndefined();
+              expect(
+                fiber.pollUnsafe(),
+                `${place}: the stubborn transfer holds the call`,
+              ).toBeUndefined();
               yield* TestClock.adjust(wait);
               yield* settle;
             }
@@ -520,14 +634,18 @@ it.effect.prop(
             if (label === "an answer") {
               expect(Result.isSuccess(result), `${place}: it answers`).toBe(true);
             } else {
-              expect(Result.isFailure(result) && is(result.failure), `${place}: it fails as the ending says`).toBe(
-                true,
-              );
+              expect(
+                Result.isFailure(result) && is(result.failure),
+                `${place}: it fails as the ending says`,
+              ).toBe(true);
             }
 
             const removed = (yield* disk.events).filter((event) => event.op === "remove");
             expect(removed.length, `${place}: the folder is removed once`).toBe(1);
-            expect(removed[0], `${place}: the folder that was made, with everything in it`).toMatchObject({
+            expect(
+              removed[0],
+              `${place}: the folder that was made, with everything in it`,
+            ).toMatchObject({
               path: folderMade(yield* disk.events),
               options: { recursive: true },
             });
@@ -543,14 +661,25 @@ it.effect.prop(
 );
 
 /** The `.pack`, `.rev` and `.idx` of `pack-1`, moved from the fresh folder into the repository's own, in the order the stow moves them. */
-const MOVES = (fresh: string, kinds: ReadonlyArray<string>): ReadonlyArray<readonly [string, string]> =>
-  kinds.map((kind) => [`${fresh}/objects/pack/pack-1.${kind}`, `${OBJECTS}/pack/pack-1.${kind}`] as const);
+const MOVES = (
+  fresh: string,
+  kinds: ReadonlyArray<string>,
+): ReadonlyArray<readonly [string, string]> =>
+  kinds.map(
+    (kind) => [`${fresh}/objects/pack/pack-1.${kind}`, `${OBJECTS}/pack/pack-1.${kind}`] as const,
+  );
 
-const renamesMade = (events: ReadonlyArray<Event>): ReadonlyArray<readonly [string, string | undefined]> =>
-  events.filter((event) => event.op === "rename").map((event) => [event.path, event.other] as const);
+const renamesMade = (
+  events: ReadonlyArray<Event>,
+): ReadonlyArray<readonly [string, string | undefined]> =>
+  events
+    .filter((event) => event.op === "rename")
+    .map((event) => [event.path, event.other] as const);
 
 /** Each pack the stand-in lists, and the holds that fall inside a fetch's stow for it: after the listing, and after each rename but the last (the last rename's hold falls after the stow's work, before the call answers). */
-const PACKS: ReadonlyArray<readonly [label: string, listing: ReadonlyArray<string>, kinds: ReadonlyArray<string>]> = [
+const PACKS: ReadonlyArray<
+  readonly [label: string, listing: ReadonlyArray<string>, kinds: ReadonlyArray<string>]
+> = [
   ["a pack with a .rev", LISTING, ["pack", "rev", "idx"]],
   ["a pack with no .rev", LISTING_NO_REV, ["pack", "idx"]],
 ];
@@ -585,7 +714,10 @@ it.effect.prop(
           "(a) the call times out",
         ).toBe(true);
         expect(renamesMade(events), "(a) no rename was made").toEqual([]);
-        expect(events.filter((event) => event.op === "remove").length, "(a) the folder is removed once").toBe(1);
+        expect(
+          events.filter((event) => event.op === "remove").length,
+          "(a) the folder is removed once",
+        ).toBe(1);
         reached.push("(a)");
       }
 
@@ -604,7 +736,8 @@ it.effect.prop(
             yield* disk.gate.reached;
             yield* settle;
 
-            const interrupting = by === "an interrupt" ? yield* Effect.forkDetach(Fiber.interrupt(fiber)) : undefined;
+            const interrupting =
+              by === "an interrupt" ? yield* Effect.forkDetach(Fiber.interrupt(fiber)) : undefined;
 
             if (by === "the limit") {
               yield* TestClock.adjust(Duration.seconds(time));
@@ -626,19 +759,25 @@ it.effect.prop(
               }
             } else {
               yield* Fiber.join(interrupting);
-              expect(Exit.isFailure(yield* Fiber.await(fiber)), `${place}: the interrupted call answers nothing`).toBe(
-                true,
-              );
+              expect(
+                Exit.isFailure(yield* Fiber.await(fiber)),
+                `${place}: the interrupted call answers nothing`,
+              ).toBe(true);
             }
 
             const events = yield* disk.events;
             const fresh = `${folderMade(events)}/fetch.git`;
 
-            expect(renamesMade(events), `${place}: every rename, in this order`).toEqual(MOVES(fresh, kinds));
-            expect(events.at(-1)?.op, `${place}: the folder is removed after the last rename`).toBe("remove");
-            expect(events.filter((event) => event.op === "remove").length, `${place}: the folder is removed once`).toBe(
-              1,
+            expect(renamesMade(events), `${place}: every rename, in this order`).toEqual(
+              MOVES(fresh, kinds),
             );
+            expect(events.at(-1)?.op, `${place}: the folder is removed after the last rename`).toBe(
+              "remove",
+            );
+            expect(
+              events.filter((event) => event.op === "remove").length,
+              `${place}: the folder is removed once`,
+            ).toBe(1);
             reached.push(place);
           }
         }
@@ -661,7 +800,12 @@ it.effect.prop(
       for (const [label, listing, kinds] of PACKS) {
         for (const refuse of kinds.map((_, at) => at + 1)) {
           const place = `${label}, the disk refuses rename ${refuse}`;
-          const { repo, disk } = yield* open(ANSWER, "removes", { remote: `${time} seconds` }, { listing, refuse });
+          const { repo, disk } = yield* open(
+            ANSWER,
+            "removes",
+            { remote: `${time} seconds` },
+            { listing, refuse },
+          );
           const result = yield* ask(repo);
           const events = yield* disk.events;
           const fresh = `${folderMade(events)}/fetch.git`;
@@ -669,7 +813,10 @@ it.effect.prop(
           expect(Result.isFailure(result), `${place}: the call fails`).toBe(true);
 
           if (Result.isFailure(result)) {
-            expect(Schema.is(Repository.GitUnavailable)(result.failure), `${place}: GitUnavailable`).toBe(true);
+            expect(
+              Schema.is(Repository.GitUnavailable)(result.failure),
+              `${place}: GitUnavailable`,
+            ).toBe(true);
           }
 
           expect(renamesMade(events), `${place}: the renames made are a prefix`).toEqual(
@@ -680,9 +827,10 @@ it.effect.prop(
             `${place}: the stow stopped at the refusal`,
           ).toBe(1);
           expect(events.at(-1)?.op, `${place}: the folder is removed last`).toBe("remove");
-          expect(events.filter((event) => event.op === "remove").length, `${place}: the folder is removed once`).toBe(
-            1,
-          );
+          expect(
+            events.filter((event) => event.op === "remove").length,
+            `${place}: the folder is removed once`,
+          ).toBe(1);
           reached.push(place);
         }
       }

@@ -2,12 +2,23 @@
 // the host they were given as it was.
 import { expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Result } from "effect";
+
 import { SEED } from "./CodeHost.test-support.ts";
 import { ISSUE_LAWS, type IssueSubject, issueReads, lawsRun } from "./CodeHostTest.test-support.ts";
-import { edited, hereOf, issueIdOf, issueWorlds, latest, openIssue, plainIssue } from "./Issue.test-support.ts";
+import {
+  edited,
+  hereOf,
+  issueIdOf,
+  issueWorlds,
+  latest,
+  openIssue,
+  plainIssue,
+} from "./Issue.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 
-const holding = (held: Parameters<IssueSubject<MemoryHost.MemoryHost>["host"]>[0]): MemoryHost.Host =>
+const holding = (
+  held: Parameters<IssueSubject<MemoryHost.MemoryHost>["host"]>[0],
+): MemoryHost.Host =>
   held.reduce((host, each) => Result.getOrThrow(MemoryHost.file(host, each)), MemoryHost.empty);
 
 const subject: IssueSubject<MemoryHost.MemoryHost> = {
@@ -47,12 +58,21 @@ it.effect.prop(
       if (first === undefined) throw new Error("the world holds issues");
 
       const twice = MemoryHost.file(host, edited(first, latest(world.held) + 1));
-      expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id").toBe("held");
-      const missing = MemoryHost.changeIssue(host, openIssue(issueIdOf(world.repository, world.unheld)));
-      expect(Result.isFailure(missing) ? missing.failure.reason : "a host", "changeIssue of an id not held").toBe(
-        "not held",
+      expect(Result.isFailure(twice) ? twice.failure.reason : "a host", "file of a held id").toBe(
+        "held",
       );
-      const elsewhere = MemoryHost.changeIssue(host, openIssue(issueIdOf(world.empty, first.id.number)));
+      const missing = MemoryHost.changeIssue(
+        host,
+        openIssue(issueIdOf(world.repository, world.unheld)),
+      );
+      expect(
+        Result.isFailure(missing) ? missing.failure.reason : "a host",
+        "changeIssue of an id not held",
+      ).toBe("not held");
+      const elsewhere = MemoryHost.changeIssue(
+        host,
+        openIssue(issueIdOf(world.empty, first.id.number)),
+      );
       expect(
         Result.isFailure(elsewhere) ? elsewhere.failure.reason : "a host",
         "the same number in another repository",
@@ -62,7 +82,9 @@ it.effect.prop(
       const changed = Result.getOrThrow(MemoryHost.changeIssue(host, after));
       MemoryHost.file(host, openIssue(issueIdOf(world.repository, world.unheld)));
       expect(shownIssues(host), "the host given is as it was").toEqual(view);
-      expect(Option.map(HashMap.get(changed.issues, first.id), plainIssue)).toEqual(Option.some(plainIssue(after)));
+      expect(Option.map(HashMap.get(changed.issues, first.id), plainIssue)).toEqual(
+        Option.some(plainIssue(after)),
+      );
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );

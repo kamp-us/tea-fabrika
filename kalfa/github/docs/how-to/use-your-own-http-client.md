@@ -34,7 +34,9 @@ const AppHttpClient = Layer.effect(
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
 
-    return http.pipe(HttpClient.mapRequest(HttpClientRequest.setHeader("x-request-source", "dashboard")));
+    return http.pipe(
+      HttpClient.mapRequest(HttpClientRequest.setHeader("x-request-source", "dashboard")),
+    );
   }),
 ).pipe(Layer.provide(FetchHttpClient.layer));
 

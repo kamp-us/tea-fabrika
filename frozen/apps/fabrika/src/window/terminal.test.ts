@@ -265,7 +265,9 @@ const showing = () => FakeTerminal.made.filter((t) => t.opened && !t.disposed);
 
 describe("the terminal's spoken status", () => {
   const status = () => {
-    const found = page.made.find((e) => (e["attrs"] as Record<string, string>)["role"] === "status");
+    const found = page.made.find(
+      (e) => (e["attrs"] as Record<string, string>)["role"] === "status",
+    );
 
     if (found === undefined) {
       throw new Error("no job status region");
@@ -366,7 +368,9 @@ describe("an open terminal follows the system's look", () => {
     await openTerminal();
     const before = sent.length;
     switchTo("light");
-    expect(sent.slice(before)).toEqual([{ port: "tile:t1", msg: { type: "size", cols: 80, rows: 24 } }]);
+    expect(sent.slice(before)).toEqual([
+      { port: "tile:t1", msg: { type: "size", cols: 80, rows: 24 } },
+    ]);
     const now = showing()[0];
 
     for (const fn of now?.keys ?? []) {

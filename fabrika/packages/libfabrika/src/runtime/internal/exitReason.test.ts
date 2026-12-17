@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Result, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { ERROR_CLASS_MAX, ExitReason, fcErrorClass } from "../../processes/Process.test-support.ts";
 import { fromFailure } from "./exitReason.ts";
@@ -36,7 +37,11 @@ describe("P34c slice 1: a captured failure becomes one exit reason", () => {
         const expected =
           failure._tag === "interrupted"
             ? { _tag: "crashed", phase: "interrupted" }
-            : { _tag: "crashed", phase: failure._tag === "fresh" ? "step" : "saved_letter", error: failure.error };
+            : {
+                _tag: "crashed",
+                phase: failure._tag === "fresh" ? "step" : "saved_letter",
+                error: failure.error,
+              };
 
         const reason = Result.try(() => fromFailure(failure));
         const inBound = failure._tag === "interrupted" || failure.error.length <= ERROR_CLASS_MAX;

@@ -6,10 +6,12 @@
 // are one installed copy (the lead's call on the plan).
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Predicate } from "effect";
 import * as fc from "fast-check";
+
 import { LOW_END, listed, PLUGIN, project, run, tasks, tools } from "./Run.ts";
 
 const here = join(import.meta.dirname, "..");
@@ -80,9 +82,13 @@ describe("LE12: the low-end run's config", () => {
 
   it("LE12: the resolver takes effect, @effect/vitest and @effect/platform-node with any subpath, and nothing else", () => {
     fc.assert(
-      fc.property(fc.constantFrom("effect", "@effect/vitest", "@effect/platform-node"), subpath, (name, rest) => {
-        expect(LOW_END.test(`${name}${rest}`)).toBe(true);
-      }),
+      fc.property(
+        fc.constantFrom("effect", "@effect/vitest", "@effect/platform-node"),
+        subpath,
+        (name, rest) => {
+          expect(LOW_END.test(`${name}${rest}`)).toBe(true);
+        },
+      ),
       runs,
     );
 
@@ -112,7 +118,11 @@ describe("LE12: the low-end run's config", () => {
           return Promise.resolve(marker);
         },
       };
-      const answer: unknown = await Reflect.apply(handler ?? (() => null), context, [source, importer, options]);
+      const answer: unknown = await Reflect.apply(handler ?? (() => null), context, [
+        source,
+        importer,
+        options,
+      ]);
 
       return { asked, answer, marker };
     };
@@ -123,7 +133,11 @@ describe("LE12: the low-end run's config", () => {
         .map((parts) => `/${parts.join("/")}.ts`),
       { nil: undefined },
     );
-    const options = fc.record({ isEntry: fc.boolean(), attributes: fc.constant({}), ssr: fc.boolean() });
+    const options = fc.record({
+      isEntry: fc.boolean(),
+      attributes: fc.constant({}),
+      ssr: fc.boolean(),
+    });
 
     await fc.assert(
       fc.asyncProperty(
@@ -134,7 +148,9 @@ describe("LE12: the low-end run's config", () => {
         async (name, rest, from, given) => {
           const { asked, answer, marker } = await call(`${name}${rest}`, from, given);
 
-          expect(asked).toEqual([[`${name}${rest}`, join(here, "package.json"), { ...given, skipSelf: true }]]);
+          expect(asked).toEqual([
+            [`${name}${rest}`, join(here, "package.json"), { ...given, skipSelf: true }],
+          ]);
           expect(answer).toBe(marker);
         },
       ),
@@ -153,15 +169,19 @@ describe("LE12: the low-end run's config", () => {
   });
 
   it("LE12: the run holds this folder's own tests and one project per listed package, and never passes with no tests", () => {
-    const settings: { readonly projects: ReadonlyArray<unknown>; readonly passWithNoTests?: boolean } = run(
-      listed(manifest),
-    );
+    const settings: {
+      readonly projects: ReadonlyArray<unknown>;
+      readonly passWithNoTests?: boolean;
+    } = run(listed(manifest));
     const projects = settings.projects;
     const names = projects.map((p) =>
       Predicate.hasProperty(p, "test") && Predicate.hasProperty(p.test, "name") ? p.test.name : p,
     );
 
-    expect(names).toEqual(["@kalfa/effect-peers-4.2.0", ...listed(manifest).map((name) => `${name} on effect 4.2.0`)]);
+    expect(names).toEqual([
+      "@kalfa/effect-peers-4.2.0",
+      ...listed(manifest).map((name) => `${name} on effect 4.2.0`),
+    ]);
     expect(settings.passWithNoTests).not.toBe(true);
   });
 });
@@ -186,7 +206,9 @@ const slug = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/u).filter((s) => s !== "q
 /** (p) Two short names that a loose rule would mix up: one the other's prefix, or one head before a `-`. */
 const confusable = fc
   .oneof(
-    fc.tuple(slug, fc.stringMatching(/^[a-z0-9-]{1,5}$/u)).map(([head, tail]) => [head, `${head}${tail}`] as const),
+    fc
+      .tuple(slug, fc.stringMatching(/^[a-z0-9-]{1,5}$/u))
+      .map(([head, tail]) => [head, `${head}${tail}`] as const),
     fc
       .tuple(
         fc.stringMatching(/^[a-z][a-z0-9]{0,4}$/u),
@@ -206,7 +228,8 @@ const listedDraw = fc
   .map(({ plain, pair, at }) => {
     const rest = plain.filter((s) => s !== pair?.[0] && s !== pair?.[1]);
     const where = rest.length === 0 ? 0 : at % (rest.length + 1);
-    const slugs = pair === undefined ? rest : [...rest.slice(0, where), ...pair, ...rest.slice(where)];
+    const slugs =
+      pair === undefined ? rest : [...rest.slice(0, where), ...pair, ...rest.slice(where)];
 
     return { names: slugs.map((s) => `@kalfa/${s}`), paired: pair !== undefined };
   });
@@ -237,13 +260,18 @@ describe("LE16: the low-end tasks, one per listed package", () => {
         lowEndDraw,
         ({ names, paired }, extra, reads, lowEnd) => {
           // (t) the test tools: @kalfa/quality and up to two other kalfa names that are not listed.
-          const tools = ["@kalfa/quality", ...extra.map((s) => `@kalfa/x-${s}`).filter((n) => !names.includes(n))];
+          const tools = [
+            "@kalfa/quality",
+            ...extra.map((s) => `@kalfa/x-${s}`).filter((n) => !names.includes(n)),
+          ];
           const rootReads = (name: string) => reads[names.indexOf(name)] ?? [];
           const got = tasks(names, tools, lowEnd, rootReads);
 
           seen.paired ||= paired;
           seen.empty ||= names.length === 0;
-          seen.rootReads ||= names.some((name) => rootReads(name).some((entry) => entry.startsWith(`${ROOT}/`)));
+          seen.rootReads ||= names.some((name) =>
+            rootReads(name).some((entry) => entry.startsWith(`${ROOT}/`)),
+          );
 
           expect(got.map((task) => task.name)).toEqual(names);
           expect(new Set(got.map((task) => task.task)).size).toBe(got.length);
@@ -265,14 +293,17 @@ describe("LE16: the low-end tasks, one per listed package", () => {
               `${task.name} on effect ${lowEnd}`,
               `--outputFile.json=${task.report}`,
             ]);
-            expect(task.dependsOn, "this package's transit, then each tool's, and nothing else").toEqual([
-              `${task.name}#transit`,
-              ...tools.map((tool) => `${tool}#transit`),
-            ]);
+            expect(
+              task.dependsOn,
+              "this package's transit, then each tool's, and nothing else",
+            ).toEqual([`${task.name}#transit`, ...tools.map((tool) => `${tool}#transit`)]);
             expect(
               task.inputs,
               "this folder's files, then only the root reads of this package's own test task",
-            ).toEqual(["$TURBO_DEFAULT$", ...rootReads(task.name).filter((entry) => entry.startsWith(`${ROOT}/`))]);
+            ).toEqual([
+              "$TURBO_DEFAULT$",
+              ...rootReads(task.name).filter((entry) => entry.startsWith(`${ROOT}/`)),
+            ]);
           }
         },
       ),
@@ -290,7 +321,9 @@ describe("LE17: this folder's scripts and turbo.json are the low-end tasks", () 
     const rootReads = (name: string): ReadonlyArray<string> => {
       const file = join(here, "node_modules", name, "turbo.json");
 
-      return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8"))?.tasks?.test?.inputs ?? []) : [];
+      return existsSync(file)
+        ? (JSON.parse(readFileSync(file, "utf8"))?.tasks?.test?.inputs ?? [])
+        : [];
     };
     const expected = tasks(listed(manifest), tools(manifest), basename(here), rootReads);
     const names = expected.map((task) => task.task);
@@ -301,31 +334,40 @@ describe("LE17: this folder's scripts and turbo.json are the low-end tasks", () 
     ).toEqual(["low-end:own", "typecheck", ...names].toSorted());
 
     for (const task of expected) {
-      expect(scripts[task.task], `package.json "scripts": ${JSON.stringify({ [task.task]: task.script })}`).toBe(
-        task.script,
-      );
+      expect(
+        scripts[task.task],
+        `package.json "scripts": ${JSON.stringify({ [task.task]: task.script })}`,
+      ).toBe(task.script);
 
       const entry = { dependsOn: task.dependsOn, inputs: task.inputs, outputs: [task.report] };
 
-      expect(turbo?.tasks?.[task.task], `turbo.json "tasks": ${JSON.stringify({ [task.task]: entry })}`).toEqual(entry);
+      expect(
+        turbo?.tasks?.[task.task],
+        `turbo.json "tasks": ${JSON.stringify({ [task.task]: entry })}`,
+      ).toEqual(entry);
     }
 
     // The folder has no `test` script (ticket 3552): its own tests are the task `low-end:own`, so the CI plan can put
     // them in a job of their own, and `test` only waits on every low-end task and `low-end:own`.
     expect(scripts["test"], "the folder's test has no script").toBeUndefined();
-    expect(turbo?.tasks?.test?.dependsOn, "the folder's test waits on every low-end task and its own").toEqual([
-      "$TURBO_EXTENDS$",
-      ...names,
-      "low-end:own",
-    ]);
-    expect(turbo?.tasks?.["low-end:own"], "the own tests are a task with the test task's report").toEqual({
+    expect(
+      turbo?.tasks?.test?.dependsOn,
+      "the folder's test waits on every low-end task and its own",
+    ).toEqual(["$TURBO_EXTENDS$", ...names, "low-end:own"]);
+    expect(
+      turbo?.tasks?.["low-end:own"],
+      "the own tests are a task with the test task's report",
+    ).toEqual({
       dependsOn: ["transit"],
       inputs: ["$TURBO_DEFAULT$"],
       outputs: [".turbo/test-report.json"],
     });
-    expect(Object.keys(turbo?.tasks ?? {}).toSorted()).toEqual(["low-end:own", "test", ...names].toSorted());
-    expect(projectsOf(argv(scripts["low-end:own"] ?? "")), "the own tests run this project alone").toEqual([
-      `@kalfa/effect-peers-${basename(here)}`,
-    ]);
+    expect(Object.keys(turbo?.tasks ?? {}).toSorted()).toEqual(
+      ["low-end:own", "test", ...names].toSorted(),
+    );
+    expect(
+      projectsOf(argv(scripts["low-end:own"] ?? "")),
+      "the own tests run this project alone",
+    ).toEqual([`@kalfa/effect-peers-${basename(here)}`]);
   });
 });

@@ -1,13 +1,19 @@
 // T502 PR 2, fabrika/. One set of laws, two drivers. Lead runs the wire group outside the box.
 // Plants: omit the shell's cap; map the callee's bad_row to unreachable.
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it, layer } from "@effect/vitest";
 import { nodeSql } from "@kampus/libfabrika/sqlite";
 import { Written } from "@kampus/libfabrika/telemetry/Records";
 import type { SinkError } from "@kampus/libfabrika/telemetry/Sink";
 import { Chain, Content, partName, SpanRow } from "@kampus/libfabrika/telemetry/Trace";
 import type { RecordShape } from "@kampus/libfabrika/workers/objects";
-import { recordWrite, recordRead, recordContent, recordDelete } from "@kampus/libfabrika/workers/record";
+import {
+  recordWrite,
+  recordRead,
+  recordContent,
+  recordDelete,
+} from "@kampus/libfabrika/workers/record";
 import { runsFor } from "@kampus/vitest";
 import type { Scope } from "effect";
 import {
@@ -34,14 +40,26 @@ type Part = {
   write: (chain: Chain, at: number, rows: Rows) => ReturnType<typeof recordWrite>;
   read: (chain: Chain, at: number, after: number) => ReturnType<typeof recordRead>;
   content: (chain: Chain, at: number, id: string) => ReturnType<typeof recordContent>;
-  deleteContent: (chain: Chain, at: number, id: string, by: Deletion) => ReturnType<typeof recordDelete>;
+  deleteContent: (
+    chain: Chain,
+    at: number,
+    id: string,
+    by: Deletion,
+  ) => ReturnType<typeof recordDelete>;
 };
 
 type Driver = (name: string, cap: number) => Effect.Effect<Part, never, Scope.Scope>;
 
-const Page = Schema.Struct({ spans: Schema.Array(SpanRow), after: Schema.Int, rolled: Schema.Boolean });
+const Page = Schema.Struct({
+  spans: Schema.Array(SpanRow),
+  after: Schema.Int,
+  rolled: Schema.Boolean,
+});
 
-const Lookup = Schema.TaggedUnion({ found: { content: Schema.NullOr(Content) }, absent: { rolled: Schema.Boolean } });
+const Lookup = Schema.TaggedUnion({
+  found: { content: Schema.NullOr(Content) },
+  absent: { rolled: Schema.Boolean },
+});
 
 class Wire extends Context.Service<Wire, { readonly driver: Driver }>()("t502/RecordLaws.Wire") {}
 
@@ -71,7 +89,8 @@ const node: Driver = Effect.fnUntraced(function* (name: string, cap: number) {
     write: (chain: Chain, at: number, rows: Rows) => recordWrite(state, cap, chain, at, rows),
     read: (chain: Chain, at: number, after: number) => recordRead(state, cap, chain, at, after),
     content: (chain: Chain, at: number, id: string) => recordContent(state, cap, chain, at, id),
-    deleteContent: (chain: Chain, at: number, id: string, by: Deletion) => recordDelete(state, cap, chain, at, id, by),
+    deleteContent: (chain: Chain, at: number, id: string, by: Deletion) =>
+      recordDelete(state, cap, chain, at, id, by),
   } satisfies RecordShape;
 });
 
@@ -81,7 +100,9 @@ const Input = Schema.Struct({
   // The wire is JSON: non-finite numbers cannot cross it. Keep every other SpanRow field generated.
   rows: Schema.Array(
     Schema.Struct({
-      span: SpanRow.check(Schema.makeFilter((row) => Schema.is(SpanRow)(JSON.parse(JSON.stringify(row))))),
+      span: SpanRow.check(
+        Schema.makeFilter((row) => Schema.is(SpanRow)(JSON.parse(JSON.stringify(row)))),
+      ),
       content: Schema.NullOr(Schema.String),
     }),
   ).check(Schema.isMinLength(1), Schema.isMaxLength(20)),
@@ -103,7 +124,10 @@ const wellFormed = (input: typeof Input.Type): typeof Input.Type => {
 
     if (Predicate.isObject(value)) {
       return Rec.fromEntries(
-        Arr.map(Rec.toEntries(value), ([key, item]) => [Str.replace(/\p{Cs}/gu, "�")(key), repair(item)]),
+        Arr.map(Rec.toEntries(value), ([key, item]) => [
+          Str.replace(/\p{Cs}/gu, "�")(key),
+          repair(item),
+        ]),
       );
     }
 
@@ -128,12 +152,19 @@ const WireLive = Layer.effect(
     const instance = yield* recordWire(cap);
 
     const driver: Driver = Effect.fnUntraced(function* (name: string) {
-      const decoded = Schema.decodeOption(Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])))(name);
+      const decoded = Schema.decodeOption(
+        Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+      )(name);
       const [project, part] = Option.getOrElse(decoded, () => ["invalid-name", name]);
       const stub = instance.record(project, part);
       const { write, read, content, deleteContent } = stub;
 
-      if (write === undefined || read === undefined || content === undefined || deleteContent === undefined) {
+      if (
+        write === undefined ||
+        read === undefined ||
+        content === undefined ||
+        deleteContent === undefined
+      ) {
         return yield* Effect.die(new Error("record binding is missing a method"));
       }
 
@@ -181,7 +212,10 @@ for (const [kind, live] of [
           const actual = yield* driver(name, cap),
             oracle = yield* node(name, cap);
 
-          const rows = Arr.map(input.rows, (r, index) => ({ ...r, span: { ...r.span, spanId: String(index) } }));
+          const rows = Arr.map(input.rows, (r, index) => ({
+            ...r,
+            span: { ...r.span, spanId: String(index) },
+          }));
 
           const exercise = (part: Part) =>
             Effect.gen(function* () {
@@ -191,12 +225,19 @@ for (const [kind, live] of [
               const retry = yield* part.write(chain, input.at, rows);
               const read = yield* part.read(chain, input.at, input.after);
 
-              const contents = yield* Effect.forEach(rows, (row) => part.content(chain, input.at, row.span.spanId), {
-                concurrency: 1,
-              });
+              const contents = yield* Effect.forEach(
+                rows,
+                (row) => part.content(chain, input.at, row.span.spanId),
+                {
+                  concurrency: 1,
+                },
+              );
 
               const deleted = yield* part.deleteContent(chain, input.at, "0", input.by);
-              const again = yield* part.deleteContent(chain, input.at, "0", { ...input.by, reason: "second deletion" });
+              const again = yield* part.deleteContent(chain, input.at, "0", {
+                ...input.by,
+                reason: "second deletion",
+              });
               const after = yield* part.content(chain, input.at, "0");
               const missing = yield* part.content(chain, input.at, "missing");
 
@@ -279,7 +320,9 @@ for (const [kind, live] of [
 
           for (const call of calls) {
             const result = yield* Effect.result(call);
-            expect(Result.match(result, { onSuccess: () => null, onFailure: (e) => e })).toMatchObject({
+            expect(
+              Result.match(result, { onSuccess: () => null, onFailure: (e) => e }),
+            ).toMatchObject({
               _tag: "SinkError",
               reason: "bad_row",
               held: 0,

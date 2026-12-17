@@ -4,7 +4,10 @@ export type SqlValue = string | number | null;
 
 /** workerd's SQLite and node:sqlite supply the same synchronous operations. */
 export interface Sql {
-  readonly exec: (query: string, ...params: ReadonlyArray<SqlValue>) => ReadonlyArray<Record<string, SqlValue>>;
+  readonly exec: (
+    query: string,
+    ...params: ReadonlyArray<SqlValue>
+  ) => ReadonlyArray<Record<string, SqlValue>>;
   readonly transaction: <A>(step: () => A) => A;
   readonly size: () => number;
 }

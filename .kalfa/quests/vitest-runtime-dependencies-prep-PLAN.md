@@ -57,11 +57,11 @@ No new helper, source module, test file, dependency or workflow is proposed. Sea
 
 These are existing behavior checks and a one-time dependency-resolution witness, not new retained shape tests.
 
-| Check | Kind | Generator | Plant |
-|---|---|---|---|
-| An isolated production deployment resolves all three packages from its own install without workspace development packages | test | scenario: the one approved package graph, because the package-manager boundary is the fact under test | use main's pre-prep development-only declarations in the disposable baseline |
-| Existing depth, Recorder and Stub behaviors still pass | test | scenario: run the unchanged existing law files, because no new input or law is introduced; retain each generator and count | no new plant owed: no law body or product implementation changes |
-| The existing source-version guard still rejects unequal complete lock bytes | test | scenario: run the existing in-memory setup-failure regression, including `source_versions_unsupported`; unchanged inputs and counts | no new plant owed: guard implementation and its laws remain unchanged |
+| Check                                                                                                                     | Kind | Generator                                                                                                                           | Plant                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| An isolated production deployment resolves all three packages from its own install without workspace development packages | test | scenario: the one approved package graph, because the package-manager boundary is the fact under test                               | use main's pre-prep development-only declarations in the disposable baseline |
+| Existing depth, Recorder and Stub behaviors still pass                                                                    | test | scenario: run the unchanged existing law files, because no new input or law is introduced; retain each generator and count          | no new plant owed: no law body or product implementation changes             |
+| The existing source-version guard still rejects unequal complete lock bytes                                               | test | scenario: run the existing in-memory setup-failure regression, including `source_versions_unsupported`; unchanged inputs and counts | no new plant owed: guard implementation and its laws remain unchanged        |
 
 For the resolution witness, the tests step uses a fresh disposable checkout and a deploy target outside the workspace, without an ambient `NODE_PATH`. Use pinned pnpm's existing `--filter=@kampus/vitest --prod deploy --offline --frozen-lockfile --ignore-scripts <owned-target>` operation. Use pinned pnpm 12.16.1 default deploy. The current official deploy documentation states that pnpm 12.2 removed the injection prerequisite and creates a dedicated deployment lock. A real legacy-mode baseline instead refused unused workspace patches before testing resolution. Drop only the obsolete legacy mode; retain all source patches and frozen checks. The failed command remains recorded and is not missing-module proof. Lifecycle scripts are excluded in both phases because this witness checks only dependency resolution, never native builds or module evaluation. From the deployed package directory, the pinned Node executable checks resolution of the three literal package names. Each resolved entry must belong to that isolated install; do not import Vitest outside its test context merely to check resolution. Record actual missing resolutions on the unmodified main baseline. After build, require all three resolutions. If the baseline already resolves all three, investigate the isolation before calling this a red/green witness; do not manufacture a missing-module result.
 
@@ -71,17 +71,17 @@ This bounded probe installs only cached packages into its own temporary folder. 
 
 The product change is exactly two paths. Other entries below are read-only checks or explicit holds, not construction scope.
 
-| File | Owner | What changes | Product lines expected |
-|---|---|---|---|
-| `next/packages/vitest/package.json` | build | move the three existing entries; preserve all other main metadata | 6 |
-| `pnpm-lock.yaml` | tests | pnpm-generated importer relocation, with all versions and other importers preserved | 20 |
-| `next/packages/vitest/src/Depth.test.ts` | tests | read and run existing laws unchanged | 0 |
-| `next/packages/vitest/src/Recorder.test.ts` | tests | read and run existing laws unchanged | 0 |
-| `next/packages/vitest/src/Stub.test.ts` | tests | read and run existing laws unchanged | 0 |
-| `.github/ci/plant.test.ts` | tests | read and run the existing in-memory guard/setup regression unchanged | 0 |
-| `.github/ci/plant.ts` | tests | read only; complete lock equality and all refusal paths stay unchanged | 0 |
-| `pnpm-workspace.yaml` | tests | read only; no catalog, pin, workspace or setting change | 0 |
-| `layer-rules.json` | tests | held and unchanged; no waiver | 0 |
+| File                                        | Owner | What changes                                                                        | Product lines expected |
+| ------------------------------------------- | ----- | ----------------------------------------------------------------------------------- | ---------------------- |
+| `next/packages/vitest/package.json`         | build | move the three existing entries; preserve all other main metadata                   | 6                      |
+| `pnpm-lock.yaml`                            | tests | pnpm-generated importer relocation, with all versions and other importers preserved | 20                     |
+| `next/packages/vitest/src/Depth.test.ts`    | tests | read and run existing laws unchanged                                                | 0                      |
+| `next/packages/vitest/src/Recorder.test.ts` | tests | read and run existing laws unchanged                                                | 0                      |
+| `next/packages/vitest/src/Stub.test.ts`     | tests | read and run existing laws unchanged                                                | 0                      |
+| `.github/ci/plant.test.ts`                  | tests | read and run the existing in-memory guard/setup regression unchanged                | 0                      |
+| `.github/ci/plant.ts`                       | tests | read only; complete lock equality and all refusal paths stay unchanged              | 0                      |
+| `pnpm-workspace.yaml`                       | tests | read only; no catalog, pin, workspace or setting change                             | 0                      |
+| `layer-rules.json`                          | tests | held and unchanged; no waiver                                                       | 0                      |
 
 The lock is an exam path, so its generated change belongs to tests, not build. Standard plan and step records accompany the normal pipeline; they do not widen this product scope.
 

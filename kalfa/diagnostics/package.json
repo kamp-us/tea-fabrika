@@ -1,14 +1,38 @@
 {
   "name": "@kalfa/diagnostics",
   "version": "0.1.1",
-  "type": "module",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/diagnostics#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/diagnostics"
   },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/diagnostics#readme",
+  "files": [
+    "dist",
+    "docs",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test-support.ts"
+  ],
+  "type": "module",
+  "exports": {
+    "./Diagnostic": "./src/Diagnostic.ts",
+    "./Diagnostics": "./src/Diagnostics.ts",
+    "./Hidden": "./src/Hidden.ts",
+    "./TestDiagnostics": "./src/TestDiagnostics.ts",
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "exports": {
+      "./Diagnostic": "./dist/Diagnostic.js",
+      "./Diagnostics": "./dist/Diagnostics.js",
+      "./Hidden": "./dist/Hidden.js",
+      "./TestDiagnostics": "./dist/TestDiagnostics.js",
+      "./package.json": "./package.json"
+    },
+    "access": "public"
+  },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
@@ -26,30 +50,6 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "files": [
-    "dist",
-    "docs",
-    "src",
-    "!src/**/*.test.ts",
-    "!src/**/*.test-support.ts"
-  ],
-  "exports": {
-    "./Diagnostic": "./src/Diagnostic.ts",
-    "./Diagnostics": "./src/Diagnostics.ts",
-    "./Hidden": "./src/Hidden.ts",
-    "./TestDiagnostics": "./src/TestDiagnostics.ts",
-    "./package.json": "./package.json"
-  },
-  "publishConfig": {
-    "exports": {
-      "./Diagnostic": "./dist/Diagnostic.js",
-      "./Diagnostics": "./dist/Diagnostics.js",
-      "./Hidden": "./dist/Hidden.js",
-      "./TestDiagnostics": "./dist/TestDiagnostics.js",
-      "./package.json": "./package.json"
-    },
-    "access": "public"
   },
   "peerDependencies": {
     "effect": "catalog:peers"

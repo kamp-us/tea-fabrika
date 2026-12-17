@@ -6,13 +6,18 @@ import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import * as fc from "fast-check";
+
 import * as Id from "./Id.ts";
 
 const maxClock = 2 ** 48 - 1;
 
 export const processClocks = Arbitrary.schema(
-  Schema.Union([Schema.Literals([0, maxClock]), Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxClock }))]),
+  Schema.Union([
+    Schema.Literals([0, maxClock]),
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxClock })),
+  ]),
 );
 
 // Encode independently of Id.Generator so these laws also catch an encoder or decoder mistake.
@@ -36,7 +41,10 @@ const encodeProcess = (at: number, random: ReadonlyArray<number>): string => {
   )}`;
 
   const suffix = Arr.join(
-    Array.from({ length: 26 }, (_, i) => alphabet[Number.parseInt(Str.slice(i * 5, i * 5 + 5)(bits), 2)] ?? ""),
+    Array.from(
+      { length: 26 },
+      (_, i) => alphabet[Number.parseInt(Str.slice(i * 5, i * 5 + 5)(bits), 2)] ?? "",
+    ),
     "",
   );
 
@@ -46,10 +54,13 @@ const encodeProcess = (at: number, random: ReadonlyArray<number>): string => {
 // Generate the remaining UUIDv7 bits even at both clock limits, where the suffix starts with 0 or 7.
 export const processIds = Arbitrary.all({
   at: processClocks,
-  random: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-    minLength: 10,
-    maxLength: 10,
-  }),
+  random: Arbitrary.array(
+    Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+    {
+      minLength: 10,
+      maxLength: 10,
+    },
+  ),
 }).pipe(Arbitrary.map(({ at, random }) => encodeProcess(at, random)));
 
 // The same exact UUIDv7 process ids for laws written with fast-check.
@@ -62,14 +73,15 @@ export const fcProcessIds: fc.Arbitrary<string> = fc
 
 export const inputParents = Arbitrary.all({
   process: processIds,
-  count: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }))),
+  count: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+  ),
 }).pipe(Arbitrary.map(({ process, count }) => `in-${process}-${count}`));
 
 // Keep PR 1's fixtures unbranded, like data/trace.ts's ProcessId.
-export const processId: Effect.Effect<string> = Id.Generator.use((ids) => ids.next(Id.Process)).pipe(
-  Effect.orDie,
-  Effect.provide(Id.Generator.layer),
-);
+export const processId: Effect.Effect<string> = Id.Generator.use((ids) =>
+  ids.next(Id.Process),
+).pipe(Effect.orDie, Effect.provide(Id.Generator.layer));
 
 /**
  * Id.Generator over random bytes the law writes, through `Id.makeGenerator` (0555: the bytes come
@@ -99,6 +111,10 @@ export const bytes =
   (byte: number) =>
   (size: number): Uint8Array =>
     new Uint8Array(size).fill(byte);
+
+/** The generator over bytes all `byte`, on the test clock, with `more` fed in after. */
+export const clockedGenerator = <A, E, R>(byte: number, more: Layer.Layer<A, E, R>) =>
+  generatorWith(bytes(byte)).pipe(Layer.provideMerge(TestClock.layer()), Layer.provideMerge(more));
 
 /** A random source that throws `failure`, as a platform with no entropy left does. */
 export const throws = (failure: unknown) => (): never => {

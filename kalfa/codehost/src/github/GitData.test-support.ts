@@ -13,8 +13,20 @@ import type * as Tree from "@kalfa/git/Tree";
 // A minted id starts with `c`, `d` or `e`, so it is never a seeded one (`a…`, `b…`, `0…1`). Nothing is hashed.
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { Context, Duration, Effect, Exit, Layer, Match, Option, Ref as Cell, Result, Schema } from "effect";
+import {
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Match,
+  Option,
+  Ref as Cell,
+  Result,
+  Schema,
+} from "effect";
 import { Base64 } from "effect/encoding";
+
 import { withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
@@ -136,16 +148,23 @@ export interface GitData {
   readonly sent: ReadonlyArray<GitHub.Request>;
 }
 
-const EMPTY_REPO: FakeRepo = { blobs: new Map(), trees: new Map(), commits: new Map(), refs: new Map() };
+const EMPTY_REPO: FakeRepo = {
+  blobs: new Map(),
+  trees: new Map(),
+  commits: new Map(),
+  refs: new Map(),
+};
 
-export const repoOf = (data: GitData, repository: string): FakeRepo => data.repos.get(repository) ?? EMPTY_REPO;
+export const repoOf = (data: GitData, repository: string): FakeRepo =>
+  data.repos.get(repository) ?? EMPTY_REPO;
 
 export const withRepo = (data: GitData, repository: string, repo: FakeRepo): GitData => ({
   ...data,
   repos: new Map([...data.repos, [repository, repo]]),
 });
 
-export const mint = (prefix: string, n: number): string => `${prefix}${n.toString(16).padStart(39, "0")}`;
+export const mint = (prefix: string, n: number): string =>
+  `${prefix}${n.toString(16).padStart(39, "0")}`;
 
 /** The id of a content: the one it had, or a new one. */
 const idFor = (data: GitData, prefix: string, text: string): readonly [GitData, string] => {
@@ -166,11 +185,18 @@ const canonicalTree = (entries: ReadonlyArray<Entry>): string =>
     .toSorted()
     .join("\n")}`;
 
-const putBlob = (data: GitData, repository: string, bytes: Uint8Array): readonly [GitData, string] => {
+const putBlob = (
+  data: GitData,
+  repository: string,
+  bytes: Uint8Array,
+): readonly [GitData, string] => {
   const [next, id] = idFor(data, "d", `blob ${[...bytes].join(",")}`);
   const repo = repoOf(next, repository);
 
-  return [withRepo(next, repository, { ...repo, blobs: new Map([...repo.blobs, [id, bytes.slice()]]) }), id];
+  return [
+    withRepo(next, repository, { ...repo, blobs: new Map([...repo.blobs, [id, bytes.slice()]]) }),
+    id,
+  ];
 };
 
 export const putTree = (
@@ -182,7 +208,10 @@ export const putTree = (
   const repo = repoOf(next, repository);
   const sorted = entries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 
-  return [withRepo(next, repository, { ...repo, trees: new Map([...repo.trees, [id, sorted]]) }), id];
+  return [
+    withRepo(next, repository, { ...repo, trees: new Map([...repo.trees, [id, sorted]]) }),
+    id,
+  ];
 };
 
 export const putCommit = (
@@ -195,10 +224,18 @@ export const putCommit = (
   const next = id === undefined ? { ...data, made: data.made + 1 } : data;
   const repo = repoOf(next, repository);
 
-  return [withRepo(next, repository, { ...repo, commits: new Map([...repo.commits, [made, commit]]) }), made];
+  return [
+    withRepo(next, repository, { ...repo, commits: new Map([...repo.commits, [made, commit]]) }),
+    made,
+  ];
 };
 
-export const setRef = (data: GitData, repository: string, name: string, to: Option.Option<string>): GitData => {
+export const setRef = (
+  data: GitData,
+  repository: string,
+  name: string,
+  to: Option.Option<string>,
+): GitData => {
   const repo = repoOf(data, repository);
   const refs = new Map(repo.refs);
 
@@ -256,10 +293,18 @@ export const seededData = (seed: Seed): GitData =>
     const held = commits.reduce((each, commit) => {
       const [after, tree] = folderOf(each, repository, [...commit.files]);
 
-      return putCommit(after, repository, { tree, parents: commit.parents, message: commit.message }, commit.id)[0];
+      return putCommit(
+        after,
+        repository,
+        { tree, parents: commit.parents, message: commit.message },
+        commit.id,
+      )[0];
     }, data);
 
-    return branches.reduce((each, [name, at]) => setRef(each, repository, `refs/heads/${name}`, Option.some(at)), held);
+    return branches.reduce(
+      (each, [name, at]) => setRef(each, repository, `refs/heads/${name}`, Option.some(at)),
+      held,
+    );
   }, NOTHING);
 
 /** Whether `ancestor` is `id` or one of its ancestors in the repository. */
@@ -320,11 +365,18 @@ const commitJson = (repository: string, sha: string, commit: FakeCommit) => ({
   sha,
   node_id: `C_${sha.slice(0, 8)}`,
   url: `${API}/repos/${repository}/git/commits/${sha}`,
-  author: { name: "a-test-app[bot]", email: "bot@users.noreply.github.com", date: "2026-11-30T10:00:00Z" },
+  author: {
+    name: "a-test-app[bot]",
+    email: "bot@users.noreply.github.com",
+    date: "2026-11-30T10:00:00Z",
+  },
   committer: { name: "GitHub", email: "noreply@github.com", date: "2026-11-30T10:00:00Z" },
   message: commit.message,
   tree: { sha: commit.tree, url: `${API}/repos/${repository}/git/trees/${commit.tree}` },
-  parents: commit.parents.map((each) => ({ sha: each, url: `${API}/repos/${repository}/git/commits/${each}` })),
+  parents: commit.parents.map((each) => ({
+    sha: each,
+    url: `${API}/repos/${repository}/git/commits/${each}`,
+  })),
   verification: { verified: false, reason: "unsigned", signature: null, payload: null },
 });
 
@@ -338,10 +390,15 @@ const refJson = (repository: string, name: string, sha: string) => ({
 const PAGE = 2;
 
 /** One page of a list, with GitHub's `link` header to the next and the last while there are more. */
-const paged = (route: GitHub.RouteName, request: GitHub.Request, items: ReadonlyArray<unknown>): GitHubTest.Answer => {
+const paged = (
+  route: GitHub.RouteName,
+  request: GitHub.Request,
+  items: ReadonlyArray<unknown>,
+): GitHubTest.Answer => {
   const pages = Math.max(1, Math.ceil(items.length / PAGE));
   const number = Number(request.query["page"] ?? 1);
-  const link = (target: number, rel: string) => `<${API}${request.path}?page=${target}>; rel="${rel}"`;
+  const link = (target: number, rel: string) =>
+    `<${API}${request.path}?page=${target}>; rel="${rel}"`;
 
   return json(
     route,
@@ -354,23 +411,36 @@ const paged = (route: GitHub.RouteName, request: GitHub.Request, items: Readonly
 export const Body = Schema.Record(Schema.String, Schema.Unknown);
 
 const bodyOf = (request: GitHub.Request): Readonly<Record<string, unknown>> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Body)(request.body), (): Readonly<Record<string, unknown>> => ({}));
+  Option.getOrElse(
+    Schema.decodeUnknownOption(Body)(request.body),
+    (): Readonly<Record<string, unknown>> => ({}),
+  );
 
-const isMode = (value: unknown): value is Mode => typeof value === "string" && Object.hasOwn(TYPE, value);
+const isMode = (value: unknown): value is Mode =>
+  typeof value === "string" && Object.hasOwn(TYPE, value);
 
 /** What the fake answers one request, and what it holds after. */
 type Response = readonly [GitHubTest.Answer, GitData];
 
 /** The lease read's answer under a `HostUnreadable` trouble: a 200 whose body is no JSON. Under any other, none. */
 const unreadable = (now: GitData, route: GitHub.RouteName): GitHubTest.Answer | undefined =>
-  Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable" ? raw(route, 200, "{ not json") : undefined;
+  Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable"
+    ? raw(route, 200, "{ not json")
+    : undefined;
 
 /** The names the fake holds, read as ref names; one git refuses is skipped, since git could not hold it. */
 const refNames = (repo: FakeRepo): ReadonlyArray<Ref.RefName> =>
-  [...repo.refs.keys()].flatMap((each) => Option.toArray(Schema.decodeUnknownOption(Ref.RefName)(each)));
+  [...repo.refs.keys()].flatMap((each) =>
+    Option.toArray(Schema.decodeUnknownOption(Ref.RefName)(each)),
+  );
 
 /** A ref write, done or refused, before trouble is read. */
-const refWrite = (now: GitData, repository: string, request: GitHub.Request, route: GitHub.RouteName): Response => {
+const refWrite = (
+  now: GitData,
+  repository: string,
+  request: GitHub.Request,
+  route: GitHub.RouteName,
+): Response => {
   const repo = repoOf(now, repository);
   const body = bodyOf(request);
   const sha = typeof body["sha"] === "string" ? body["sha"] : "";
@@ -391,7 +461,10 @@ const refWrite = (now: GitData, repository: string, request: GitHub.Request, rou
       return [unprocessable(route, "Update is not a fast forward"), now];
     }
 
-    return [json(route, 200, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];
+    return [
+      json(route, 200, refJson(repository, name, sha)),
+      setRef(now, repository, name, Option.some(sha)),
+    ];
   }
 
   const text = typeof body["ref"] === "string" ? body["ref"] : "";
@@ -401,11 +474,18 @@ const refWrite = (now: GitData, repository: string, request: GitHub.Request, rou
     return [unprocessable(route, "Reference already exists"), now];
   }
 
-  if (name === undefined || !name.startsWith("refs/heads/") || Option.isSome(Ref.inTheWay(name, refNames(repo)))) {
+  if (
+    name === undefined ||
+    !name.startsWith("refs/heads/") ||
+    Option.isSome(Ref.inTheWay(name, refNames(repo)))
+  ) {
     return [unprocessable(route, `Reference cannot be created: ${text}`), now];
   }
 
-  return [json(route, 201, refJson(repository, name, sha)), setRef(now, repository, name, Option.some(sha))];
+  return [
+    json(route, 201, refJson(repository, name, sha)),
+    setRef(now, repository, name, Option.some(sha)),
+  ];
 };
 
 /** A posted folder: refused when it names a base, holds a `null` or an unknown id, a name with `/`, or a name twice. */
@@ -421,7 +501,10 @@ const postTree = (now: GitData, repository: string, request: GitHub.Request): Re
     );
     const { path, mode, type, sha } = entry;
 
-    return typeof path === "string" && isMode(mode) && type === TYPE[mode] && typeof sha === "string"
+    return typeof path === "string" &&
+      isMode(mode) &&
+      type === TYPE[mode] &&
+      typeof sha === "string"
       ? [{ path, mode, type: TYPE[mode], sha }]
       : [];
   });
@@ -443,7 +526,10 @@ const postTree = (now: GitData, repository: string, request: GitHub.Request): Re
 
   const [after, sha] = putTree(now, repository, entries);
 
-  return [json(route, 201, { sha, url: `${API}/repos/${repository}/git/trees/${sha}`, truncated: false }), after];
+  return [
+    json(route, 201, { sha, url: `${API}/repos/${repository}/git/trees/${sha}`, truncated: false }),
+    after,
+  ];
 };
 
 /** The fake's own answer to one request. */
@@ -458,7 +544,9 @@ const own = (now: GitData, request: GitHub.Request): Response => {
       const found = repo.commits.get(sha);
 
       return [
-        found === undefined ? notFound(request.route) : json(request.route, 200, commitJson(repository, sha, found)),
+        found === undefined
+          ? notFound(request.route)
+          : json(request.route, 200, commitJson(repository, sha, found)),
         now,
       ];
     }
@@ -472,7 +560,10 @@ const own = (now: GitData, request: GitHub.Request): Response => {
           : json(request.route, 200, {
               sha,
               url: `${API}/repos/${repository}/git/trees/${sha}`,
-              tree: found.map((each) => ({ ...each, url: `${API}/repos/${repository}/git/${each.type}s/${each.sha}` })),
+              tree: found.map((each) => ({
+                ...each,
+                url: `${API}/repos/${repository}/git/${each.type}s/${each.sha}`,
+              })),
               truncated: false,
             }),
         now,
@@ -487,7 +578,10 @@ const own = (now: GitData, request: GitHub.Request): Response => {
           : new TextEncoder().encode(content);
       const [after, sha] = putBlob(now, repository, bytes);
 
-      return [json(request.route, 201, { sha, url: `${API}/repos/${repository}/git/blobs/${sha}` }), after];
+      return [
+        json(request.route, 201, { sha, url: `${API}/repos/${repository}/git/blobs/${sha}` }),
+        after,
+      ];
     }
     case ROUTES.postTree:
       return postTree(now, repository, request);
@@ -496,8 +590,14 @@ const own = (now: GitData, request: GitHub.Request): Response => {
       const tree = typeof body["tree"] === "string" ? body["tree"] : "";
       const message = typeof body["message"] === "string" ? body["message"] : "";
 
-      if (!repo.trees.has(tree) || !parents.every((each) => typeof each === "string" && repo.commits.has(each))) {
-        return [unprocessable(request.route, "Tree SHA does not exist or a parent is not a commit"), now];
+      if (
+        !repo.trees.has(tree) ||
+        !parents.every((each) => typeof each === "string" && repo.commits.has(each))
+      ) {
+        return [
+          unprocessable(request.route, "Tree SHA does not exist or a parent is not a commit"),
+          now,
+        ];
       }
 
       const commit = { tree, parents: parents.map(String), message };
@@ -511,7 +611,9 @@ const own = (now: GitData, request: GitHub.Request): Response => {
 
       return [
         unreadable(now, request.route) ??
-          (at === undefined ? notFound(request.route) : json(request.route, 200, refJson(repository, name, at))),
+          (at === undefined
+            ? notFound(request.route)
+            : json(request.route, 200, refJson(repository, name, at))),
         now,
       ];
     }
@@ -536,7 +638,10 @@ const own = (now: GitData, request: GitHub.Request): Response => {
         onNone: (): Response => [answer, done],
         onSome: (trouble) =>
           Match.valueTags(trouble, {
-            HostUnavailable: (): Response => [json(request.route, 429, { message: "Too many requests" }), moved],
+            HostUnavailable: (): Response => [
+              json(request.route, 429, { message: "Too many requests" }),
+              moved,
+            ],
             HostRefused: (): Response => [
               json(request.route, 403, { message: "Resource not accessible by integration" }),
               moved,
@@ -544,17 +649,26 @@ const own = (now: GitData, request: GitHub.Request): Response => {
             // The lease read answered what cannot be read, so the write is never sent; an arm only so every trouble has one.
             HostUnreadable: (): Response => [answer, done],
             // GitHub answers 502 though the ref may have moved: it did, exactly when the trouble says it applies.
-            Unclear: ({ applies }): Response => [json(request.route, 502, {}), applies ? done : moved],
+            Unclear: ({ applies }): Response => [
+              json(request.route, 502, {}),
+              applies ? done : moved,
+            ],
           }),
       });
     }
     default:
-      return [json(request.route, 501, { message: `the fake does not answer ${request.route}` }), now];
+      return [
+        json(request.route, 501, { message: `the fake does not answer ${request.route}` }),
+        now,
+      ];
   }
 };
 
 /** An answer whose 2xx body goes through `edit`. */
-const edited = (answer: GitHubTest.Answer, edit: (body: unknown) => unknown): GitHubTest.Answer => ({
+const edited = (
+  answer: GitHubTest.Answer,
+  edit: (body: unknown) => unknown,
+): GitHubTest.Answer => ({
   route: answer.route,
   reply: (request) => {
     const reply = answer.reply(request);
@@ -674,7 +788,8 @@ export const commitSubject: CodeHostTest.CommitSubject<GitDataCell> = {
         files: filesOf(repo, found.tree),
       }));
     }),
-  point: (repository, name, to) => change((now) => setRef(now, repository, `refs/heads/${name}`, to)),
+  point: (repository, name, to) =>
+    change((now) => setRef(now, repository, `refs/heads/${name}`, to)),
   trouble: (trouble) => change((now) => ({ ...now, trouble })),
 };
 
@@ -746,7 +861,11 @@ export const foldersAlong = (
 };
 
 /** The files of a commit the fake holds, with modes. */
-export const filesAt = (data: GitData, repository: string, id: string): ReadonlyMap<Tree.Path, File> => {
+export const filesAt = (
+  data: GitData,
+  repository: string,
+  id: string,
+): ReadonlyMap<Tree.Path, File> => {
   const repo = repoOf(data, repository);
 
   return filesOf(repo, repo.commits.get(id)?.tree ?? "");
@@ -763,14 +882,18 @@ const Loose = Schema.Record(Schema.String, Schema.Unknown);
 
 /** A request's body as a plain record, or an empty one. */
 export const looseBody = (request: GitHub.Request | undefined): Readonly<Record<string, unknown>> =>
-  Option.getOrElse(Schema.decodeUnknownOption(Loose)(request?.body), (): Readonly<Record<string, unknown>> => ({}));
+  Option.getOrElse(
+    Schema.decodeUnknownOption(Loose)(request?.body),
+    (): Readonly<Record<string, unknown>> => ({}),
+  );
 
 /** Every folder id a repository holds. */
 export const heldTrees = (data: GitData, repository: string): ReadonlySet<string> =>
   new Set(repoOf(data, repository).trees.keys());
 
 /** Where every ref of a repository is. */
-export const refsOf = (data: GitData, repository: string): ReadonlyMap<string, string> => repoOf(data, repository).refs;
+export const refsOf = (data: GitData, repository: string): ReadonlyMap<string, string> =>
+  repoOf(data, repository).refs;
 
 /** A commit the fake holds: its parents and message. */
 export const commitOf = (data: GitData, repository: string, id: string): FakeCommit | undefined =>
@@ -783,7 +906,9 @@ export const runCommit = (
   github: Layer.Layer<GitHub.GitHub | GitDataCell> = gitData(data),
 ) =>
   Effect.gen(function* () {
-    const answer = yield* Effect.result(CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(ask))));
+    const answer = yield* Effect.result(
+      CodeHost.CommitWriter.use((writer) => writer.write(Write.Write.commit(ask))),
+    );
 
     return { answer, after: yield* held };
   }).pipe(Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provideMerge(github))));

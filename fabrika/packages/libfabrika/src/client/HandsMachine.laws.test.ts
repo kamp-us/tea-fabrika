@@ -41,8 +41,8 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { fcTypeId } from "../tasks/TasksTest.ts";
 import {
   admitted,
@@ -82,7 +82,15 @@ const KEY = "SHA256:hands-own-key-0000000000000000000000000000";
 const OTHER = "SHA256:hands-other-key-00000000000000000000000000";
 
 /** The Cmds the plan names for the machine; any other is a broken contract. */
-const KNOWN = new Set(["write", "hello", "knock", "ping", "journal_read", "journal_write", "execute"]);
+const KNOWN = new Set([
+  "write",
+  "hello",
+  "knock",
+  "ping",
+  "journal_read",
+  "journal_write",
+  "execute",
+]);
 
 /**
  * H3's closed list: the finish refusals that say what the brain holds, or the client's own params,
@@ -112,7 +120,8 @@ type Out = Cmd & Readonly<Record<string, unknown>>;
 
 // tea 0.40.0's CellTable carries the machine's `identity`, typed by the machine's own Msg. This law steps it with Msgs it builds by
 // hand, and the machine keys none by identity, so the step reads only the update table.
-const step = (s: Model, m: Sent) => applyCell<Model, Sent, Out>({ update: handsMachine.update }, s, m);
+const step = (s: Model, m: Sent) =>
+  applyCell<Model, Sent, Out>({ update: handsMachine.update }, s, m);
 
 const boot = (): readonly [Model, ReadonlyArray<Out>] => handsMachine.init(null, {});
 
@@ -148,7 +157,12 @@ const subs = (s: Model, type: string): ReadonlyArray<unknown> =>
   });
 
 /** One JSON-RPC call on the wire: what the machine wrote, on which dial, under which id. */
-type Call = { readonly dial: number; readonly id: string; readonly method: string; readonly params: unknown };
+type Call = {
+  readonly dial: number;
+  readonly id: string;
+  readonly method: string;
+  readonly params: unknown;
+};
 
 /** How the door may answer the live take, besides the brain's own answer (H4). */
 type Forge = "other" | "idle" | "refused" | "not_allowed" | "lacks_capability";
@@ -244,7 +258,12 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     n: 0,
   };
 
-  const frame = (dial: number, body: string): Sent => ({ ...Tag.cases.frame.make({}), dial, text: body, at: w.at });
+  const frame = (dial: number, body: string): Sent => ({
+    ...Tag.cases.frame.make({}),
+    dial,
+    text: body,
+    at: w.at,
+  });
 
   const socketDial = (): number | null => {
     const [deps] = subs(w.s, "socket");
@@ -267,8 +286,12 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         expect(task?.execution, "H1: for the execution the brain started").toBe(execution);
         expect(task?.executor, "H4: only work assigned to the client's own key").toBe(KEY);
         expect(saved.get("_tag"), "H1: only after `executing` was saved").toBe("executing");
-        expect(saved.get("execution"), "H1: `executing` was saved for this execution").toBe(execution);
-        expect(record(c).get("command"), "H1: the command the brain holds").toEqual(task?.request.command);
+        expect(saved.get("execution"), "H1: `executing` was saved for this execution").toBe(
+          execution,
+        );
+        expect(record(c).get("command"), "H1: the command the brain holds").toEqual(
+          task?.request.command,
+        );
         const count = (w.executes.get(id ?? "") ?? 0) + 1;
         w.executes.set(id ?? "", count);
         expect(count, `H1: execute at most once for ${id}, across every restart`).toBe(1);
@@ -278,7 +301,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
       if (c._tag === "write" && record(c).get("method") === "tasks.take") {
         const process = text(record(record(c).get("params")).get("process"));
         const { id } = about(next);
-        expect(w.twins.has(process), "H4: no take names a process with two open tasks: it cannot succeed").toBe(false);
+        expect(
+          w.twins.has(process),
+          "H4: no take names a process with two open tasks: it cannot succeed",
+        ).toBe(false);
         expect(w.held.has(id ?? ""), "H3: a held task is never taken again").toBe(false);
 
         // A hold refused one task for good: the client lists and takes other work on the same link.
@@ -303,12 +329,16 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         const tag = text(entry.get("_tag"));
 
         if (same && tag === "result" && before.get("_tag") === "executing") {
-          expect(entry.get("startedAt"), "a result keeps when its command started").toBe(before.get("at"));
+          expect(entry.get("startedAt"), "a result keeps when its command started").toBe(
+            before.get("at"),
+          );
           done.add("result:startedAt");
         }
 
         if (same && (tag === "acknowledged" || tag === "held") && before.get("_tag") === "result") {
-          expect(entry.get("startedAt"), `${tag} keeps when its command started`).toBe(before.get("startedAt"));
+          expect(entry.get("startedAt"), `${tag} keeps when its command started`).toBe(
+            before.get("startedAt"),
+          );
         }
 
         // H3: a result is held only for a reason on the closed list, never for one that may pass.
@@ -325,9 +355,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         const params = record(record(c).get("params"));
         const task = text(params.get("task"));
         expect(w.held.has(task), "H3: a held result sends nothing more").toBe(false);
-        expect(tagIn(w.journal.get(task)), "H3: a result the journal holds is never sent, by any process").not.toBe(
-          "held",
-        );
+        expect(
+          tagIn(w.journal.get(task)),
+          "H3: a result the journal holds is never sent, by any process",
+        ).not.toBe("held");
         const sent = w.results.get(task) ?? new Set<string>();
         sent.add(JSON.stringify(params.get("result")));
         w.results.set(task, sent);
@@ -339,12 +370,17 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
 
         if (owed !== undefined) {
           w.owed.delete(task);
-          done.add(owed === "lacks_capability" ? "finish:resent:lacks_capability" : "finish:resent");
+          done.add(
+            owed === "lacks_capability" ? "finish:resent:lacks_capability" : "finish:resent",
+          );
         }
       }
 
       if (c._tag === "journal_write" && tagIn(record(c).get("entry")) === "acknowledged") {
-        expect(w.acked.has(text(record(c).get("task"))), "H3: acknowledged only after the brain said ok").toBe(true);
+        expect(
+          w.acked.has(text(record(c).get("task"))),
+          "H3: acknowledged only after the brain said ok",
+        ).toBe(true);
       }
     }
   };
@@ -357,7 +393,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     // A refusal for good is kept for the link it came on: a link that left online, by a close or by
     // its own stall timer, starts a new link, which may try the task again. A held result is held
     // for good, on every link: its journal entry says why.
-    if (prev.link._tag === "online" && (next.link._tag !== "online" || next.link.dial !== prev.link.dial)) {
+    if (
+      prev.link._tag === "online" &&
+      (next.link._tag !== "online" || next.link.dial !== prev.link.dial)
+    ) {
       w.refused = new Map();
       w.listRev = null;
     }
@@ -405,7 +444,12 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
 
       // H4: a saved value that reads as no entry cannot change by itself: the task is not taken
       // again on this link until the list's rev moves.
-      if (moves.forge && cell.variant % 5 === 0 && w.s.work._tag === "recalling" && about(w.s).id === task) {
+      if (
+        moves.forge &&
+        cell.variant % 5 === 0 &&
+        w.s.work._tag === "recalling" &&
+        about(w.s).id === task
+      ) {
         w.refused.set(task, w.listRev ?? -1);
         done.add("recall:bad_entry");
 
@@ -441,7 +485,12 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     }
 
     if (c._tag === "execute") {
-      return { ...Tag.cases.execute_ok.make({}), cmd: c, value: fakeResult(w.executes.size), at: w.at };
+      return {
+        ...Tag.cases.execute_ok.make({}),
+        cmd: c,
+        value: fakeResult(w.executes.size),
+        at: w.at,
+      };
     }
 
     return { ...keyed(`${c._tag}_ok`), cmd: c, value: null, at: w.at };
@@ -461,7 +510,9 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     }
 
     if (forge !== null) {
-      const theirs = Option.getOrUndefined(Arr.findFirst(w.door.all(), (j) => j.request.target === OTHER));
+      const theirs = Option.getOrUndefined(
+        Arr.findFirst(w.door.all(), (j) => j.request.target === OTHER),
+      );
 
       const forged =
         forge === "other" && theirs !== undefined
@@ -470,7 +521,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
             ? rpc({ id: call.id, result: TakeReply.cases.idle.make({}) })
             : forge === "refused"
               ? rpc({ id: call.id, result: TakeReply.cases.refused.make({ reason: "ambiguous" }) })
-              : rpc({ id: call.id, error: { code: -32000, message: "no", data: { reason: forge } } });
+              : rpc({
+                  id: call.id,
+                  error: { code: -32000, message: "no", data: { reason: forge } },
+                });
 
       return frame(call.dial, forged);
     }
@@ -521,7 +575,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         run: () => {
           w.challenged.add(dial);
 
-          return frame(dial, rpc({ method: "challenge", params: { nonce: `nonce_${dial}_${w.n}` } }));
+          return frame(
+            dial,
+            rpc({ method: "challenge", params: { nonce: `nonce_${dial}_${w.n}` } }),
+          );
         },
       });
     }
@@ -564,7 +621,9 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
       });
     }
 
-    const take = Option.getOrUndefined(Arr.findFirst(w.wire, (c) => c.method === "tasks.take" && c.dial === dial));
+    const take = Option.getOrUndefined(
+      Arr.findFirst(w.wire, (c) => c.method === "tasks.take" && c.dial === dial),
+    );
 
     if (moves.forge && take !== undefined) {
       // Another key's assignment is offered only once the brain holds a task for that key.
@@ -588,7 +647,9 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         run: () => {
           w.parked = Arr.filter(w.parked, (x) => x !== call);
 
-          return call === undefined ? null : frame(call.dial, rpc({ id: call.id, result: { rev: w.door.rev(KEY) } }));
+          return call === undefined
+            ? null
+            : frame(call.dial, rpc({ id: call.id, result: { rev: w.door.rev(KEY) } }));
         },
       });
     }
@@ -599,8 +660,13 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         label: "stale",
         weight: moves.forge ? 3 : 1,
         run: () => {
-          const mine = Option.getOrUndefined(Arr.findFirst(w.door.all(), (j) => j.request.target === KEY));
-          const result = mine === undefined ? TakeReply.cases.idle.make({}) : w.door.assignedTo(mine.request.id, KEY);
+          const mine = Option.getOrUndefined(
+            Arr.findFirst(w.door.all(), (j) => j.request.target === KEY),
+          );
+          const result =
+            mine === undefined
+              ? TakeReply.cases.idle.make({})
+              : w.door.assignedTo(mine.request.id, KEY);
 
           return old === undefined ? null : frame(dial, rpc({ id: old.id, result }));
         },
@@ -619,7 +685,8 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
 
     if (process !== undefined) {
       out.push({
-        label: open.length === 0 ? "request" : live.length === 0 ? "request_after_held" : "request_more",
+        label:
+          open.length === 0 ? "request" : live.length === 0 ? "request_after_held" : "request_more",
         weight: live.length === 0 ? 4 : 1,
         run: () => {
           const target = moves.forge && cell.variant % 3 === 0 ? OTHER : KEY;
@@ -732,11 +799,17 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
 
     // H3: a finish answer on the live call, read before the machine takes it: an ok lets it save
     // `acknowledged` in the same step.
-    const reply = m._tag === "frame" ? record(Option.getOrNull(parse(text(m.text)))) : new Map<string, unknown>();
+    const reply =
+      m._tag === "frame"
+        ? record(Option.getOrNull(parse(text(m.text))))
+        : new Map<string, unknown>();
     const reason = text(record(record(reply.get("error")).get("data")).get("reason"));
     const answered = record(reply.get("result"));
     const rev = Predicate.isNumber(answered.get("rev")) ? Number(answered.get("rev")) : null;
-    const onLive = chosen.label === "door:tasks.finish" && live.tag === "reporting" && reply.get("id") === live.call;
+    const onLive =
+      chosen.label === "door:tasks.finish" &&
+      live.tag === "reporting" &&
+      reply.get("id") === live.call;
     // An ok is a receipt: a result with no rev says nothing the client can trust.
     const receipt = reason === "" && rev !== null;
 
@@ -746,7 +819,8 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
 
     // The list the machine hears on its live call sets the rev a refusal for good is kept against,
     // before the machine acts on it.
-    const listing = chosen.label === "door:tasks.list" && live.tag === "listing" && reply.get("id") === live.call;
+    const listing =
+      chosen.label === "door:tasks.list" && live.tag === "listing" && reply.get("id") === live.call;
 
     if (listing) {
       w.listRev = rev;
@@ -761,17 +835,24 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
       if (reason === "lacks_capability") {
         // A need this link did not offer: nothing is held, and nothing goes again on this link.
         expect(writes, "H3: lacks_capability holds nothing").toEqual([]);
-        expect(next.work._tag === "reporting" && about(next).id === task, "H3: and waits for a new link").toBe(false);
+        expect(
+          next.work._tag === "reporting" && about(next).id === task,
+          "H3: and waits for a new link",
+        ).toBe(false);
         w.owed.set(task, reason);
         done.add("finish:lacks_capability");
       } else if (!receipt && !HELD.has(reason)) {
         // A reason that may pass, an answer that does not decode, or one nobody answers yet.
-        expect(next.work._tag, `H3: a finish refused ${reason || "garbled"} is sent again`).toBe("reporting");
+        expect(next.work._tag, `H3: a finish refused ${reason || "garbled"} is sent again`).toBe(
+          "reporting",
+        );
         expect(about(next).id, "H3: for the same task").toBe(task);
         expect("result" in next.work ? next.work.result : null, "H3: with the same result").toEqual(
           "result" in prev.work ? prev.work.result : undefined,
         );
-        expect(writes, `H3: a finish refused ${reason || "garbled"} writes no held entry`).toEqual([]);
+        expect(writes, `H3: a finish refused ${reason || "garbled"} writes no held entry`).toEqual(
+          [],
+        );
         w.owed.set(task, reason);
         done.add(`finish:again:${reason || "garbled"}`);
       } else if (reason !== "") {
@@ -793,7 +874,10 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         w.heldOn.set(task, live.dial ?? -1);
         done.add("finish:held");
       } else {
-        expect(about(next).id === task && next.work._tag === "reporting", "H3: an ok ends the report").toBe(false);
+        expect(
+          about(next).id === task && next.work._tag === "reporting",
+          "H3: an ok ends the report",
+        ).toBe(false);
         done.add("finish:ok");
       }
     }
@@ -804,14 +888,21 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     const listed = answered.get("tasks");
 
     const pointers = Arr.isArray(listed)
-      ? Arr.map(listed, (p) => ({ id: text(record(p).get("id")), process: text(record(p).get("process")) }))
+      ? Arr.map(listed, (p) => ({
+          id: text(record(p).get("id")),
+          process: text(record(p).get("process")),
+        }))
       : [];
 
     const blocked = (p: { readonly id: string; readonly process: string }) =>
-      w.twins.has(p.process) || w.held.has(p.id) || (w.refused.has(p.id) && w.refused.get(p.id) === rev);
+      w.twins.has(p.process) ||
+      w.held.has(p.id) ||
+      (w.refused.has(p.id) && w.refused.get(p.id) === rev);
 
     if (listing && pointers.length > 0 && Arr.every(pointers, blocked)) {
-      expect(next.work._tag, "H4: nothing a take can get: take none, wait for new work").toBe("watching");
+      expect(next.work._tag, "H4: nothing a take can get: take none, wait for new work").toBe(
+        "watching",
+      );
       expect(
         Arr.map(
           Arr.filter(cmds, (c) => c._tag === "write"),
@@ -819,14 +910,18 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
         ),
         "H4: the one call is a wait",
       ).toEqual(["tasks.wait"]);
-      done.add(Arr.some(pointers, (p) => w.twins.has(p.process)) ? "twin:watching" : "blocked:watching");
+      done.add(
+        Arr.some(pointers, (p) => w.twins.has(p.process)) ? "twin:watching" : "blocked:watching",
+      );
     }
 
     // H4: a take refused for a reason that cannot change by itself, kept against the list's rev:
     // an idle (the list was behind), `ambiguous`, `not_allowed`, `lacks_capability`, or another
     // key's assignment.
     const forgedLive =
-      Function.pipe(chosen.label, Str.startsWith("forge:")) && take !== undefined && take.id === live.call;
+      Function.pipe(chosen.label, Str.startsWith("forge:")) &&
+      take !== undefined &&
+      take.id === live.call;
 
     const takeReply = chosen.label === "door:tasks.take" && reply.get("id") === live.call;
 
@@ -841,12 +936,16 @@ const walk = (tape: Tape, moves: Moves, done: Set<string>) => {
     // H4: a forged answer to the live take, or any answer to a stale id, starts nothing to execute.
     if (Function.pipe(chosen.label, Str.startsWith("forge:")) || chosen.label === "stale") {
       const forged =
-        take !== undefined && take.id === live.call && Function.pipe(chosen.label, Str.startsWith("forge:"));
+        take !== undefined &&
+        take.id === live.call &&
+        Function.pipe(chosen.label, Str.startsWith("forge:"));
 
       const busy = ["recalling", "saving", "starting", "executing", "reporting"];
       expect(Arr.some(cmds, (c) => c._tag === "execute" || c._tag === "journal_write")).toBe(false);
       expect(
-        forged || chosen.label === "stale" ? busy.includes(next.work._tag) && !busy.includes(prev.work._tag) : false,
+        forged || chosen.label === "stale"
+          ? busy.includes(next.work._tag) && !busy.includes(prev.work._tag)
+          : false,
         `H4: ${chosen.label} in ${prev.work._tag} starts no task`,
       ).toBe(false);
 

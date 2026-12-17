@@ -1,6 +1,7 @@
 import type { JobTable } from "@kampus/fabrika-old";
 import { JobAnswer, KeptLines } from "@kampus/fabrika-old/mcp";
 import { Effect } from "effect";
+
 import type { TileId } from "./desk/layout/index.ts";
 import type { JobEnded, JobNews } from "./tile-jobs.ts";
 
@@ -189,7 +190,10 @@ export const jobLines = (table: JobTable, idle: () => number | null = () => null
             n,
             text: row.text,
             tile: row.owner,
-            state: row.state === "running" ? State.cases.running.make({}) : State.cases.detached.make({}),
+            state:
+              row.state === "running"
+                ? State.cases.running.make({})
+                : State.cases.detached.make({}),
             lines: shown,
           };
         }

@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Path } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { answer, CSP, DESK, DESK_CSP, fileOf, isDesk, isOurs } from "./files.ts";
 
 // What the app's own protocol serves, with a file system that holds what the test says.
@@ -33,7 +34,10 @@ describe("the app's own files", () => {
     });
     const run = (url: string, read: FileSystem.FileSystem) =>
       Effect.runPromise(
-        answer("/dist", url).pipe(Effect.provideService(FileSystem.FileSystem, read), Effect.provide(Path.layer)),
+        answer("/dist", url).pipe(
+          Effect.provideService(FileSystem.FileSystem, read),
+          Effect.provide(Path.layer),
+        ),
       );
     const script = await run("fabrika://app/desk.js", fs);
     expect(script.status).toBe(200);
@@ -49,7 +53,10 @@ describe("the app's own files", () => {
   it("let the page compile WebAssembly, and change nothing else in its policy", async () => {
     const fs = FileSystem.makeNoop({ readFileString: () => Effect.succeed("") });
     const page = await Effect.runPromise(
-      answer("/dist", DESK).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provide(Path.layer)),
+      answer("/dist", DESK).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provide(Path.layer),
+      ),
     );
     expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(page.headers.get("content-security-policy")).toBe(DESK_CSP);

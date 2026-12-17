@@ -23,10 +23,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
-
 import * as Arbitrary from "effect/Arbitrary";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -44,8 +44,8 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { processId, processIds } from "../Id.test-support.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { ProcessId } from "../ProcessId.ts";
@@ -72,7 +72,8 @@ const folder = Effect.gen(function* () {
     (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
   );
 
-  const connect = (file: string): DatabaseSync => Effect.runSync(Scope.provide(scope)(TestDatabase.make(file)));
+  const connect = (file: string): DatabaseSync =>
+    Effect.runSync(Scope.provide(scope)(TestDatabase.make(file)));
 
   return { dir, connect };
 });
@@ -127,12 +128,17 @@ const world = (
 
 const flush = SpanSink.use((sink) => sink.flush);
 
-const recorded = (chain: ChainValue) => RecordManager.use((records) => Stream.runCollect(records.read(chain)));
+const recorded = (chain: ChainValue) =>
+  RecordManager.use((records) => Stream.runCollect(records.read(chain)));
 
-const traced = <A, E, R>(name: string, attributes: Record<string, unknown>, body: Effect.Effect<A, E, R>) =>
-  body.pipe(Effect.withSpan(name, { attributes }));
+const traced = <A, E, R>(
+  name: string,
+  attributes: Record<string, unknown>,
+  body: Effect.Effect<A, E, R>,
+) => body.pipe(Effect.withSpan(name, { attributes }));
 
-const step = (name: string, attributes: Record<string, unknown> = {}) => traced(name, attributes, Effect.void);
+const step = (name: string, attributes: Record<string, unknown> = {}) =>
+  traced(name, attributes, Effect.void);
 
 const count = (db: DatabaseSync, table: string, predicate = "1"): number =>
   Number(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${predicate}`).get()?.["n"]);
@@ -237,7 +243,9 @@ describe("T246, P37 decodes TypeID process ids", () => {
           yield* step("runner.step", { "fab.process": process });
           expect(yield* flush).toEqual({ sent: 1 });
           expect(count(db, "unsent")).toBe(0);
-          expect(Arr.map(yield* recorded(job(process)), (row) => row.name)).toEqual(["runner.step"]);
+          expect(Arr.map(yield* recorded(job(process)), (row) => row.name)).toEqual([
+            "runner.step",
+          ]);
         }).pipe(Effect.provide(world(sql)));
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 4, full: 40 }) } },
@@ -246,7 +254,10 @@ describe("T246, P37 decodes TypeID process ids", () => {
   // Plant: keep ProcessId as NonEmptyString. P37 must refuse a stored chain with a bad id.
   for (const [label, original] of [
     ["old eight-hex id", "3f9a0c21"],
-    ...Arr.map(["i", "l", "o", "u"], (char) => [char, `process_0${char}${Str.repeat(24)("0")}`] as const),
+    ...Arr.map(
+      ["i", "l", "o", "u"],
+      (char) => [char, `process_0${char}${Str.repeat(24)("0")}`] as const,
+    ),
     ["first character 8", `process_8${Str.repeat(25)("0")}`],
     ["uppercase suffix", `process_${Str.toUpperCase(Str.slice(8)(P1))}`],
     ["25 characters", `process_${Str.repeat(25)("0")}`],
@@ -259,7 +270,9 @@ describe("T246, P37 decodes TypeID process ids", () => {
     it.effect.prop(
       `a stored process with ${label} fails bad_row, keeps its row, and sends nothing`,
       {
-        generated: Schema.String.check(Schema.makeFilter((process) => !Schema.is(ProcessId)(process))),
+        generated: Schema.String.check(
+          Schema.makeFilter((process) => !Schema.is(ProcessId)(process)),
+        ),
       },
       ({ generated }) =>
         Effect.forEach(
@@ -272,7 +285,10 @@ describe("T246, P37 decodes TypeID process ids", () => {
                 expect(count(db, "unsent")).toBe(1);
                 sql.exec(`UPDATE unsent SET chain = json_set(chain, '$.process', ?)`, process);
                 const exit = yield* Effect.exit(flush);
-                expect(Exit.isFailure(exit), "P37 must reject the stored process id before sending").toBe(true);
+                expect(
+                  Exit.isFailure(exit),
+                  "P37 must reject the stored process id before sending",
+                ).toBe(true);
 
                 const error = Exit.match(exit, {
                   onFailure: Cause.squash,
@@ -287,7 +303,9 @@ describe("T246, P37 decodes TypeID process ids", () => {
                 sql.exec(`UPDATE unsent SET chain = json_set(chain, '$.process', ?)`, P1);
                 expect(yield* flush).toEqual({ sent: 1 });
                 expect(count(db, "unsent")).toBe(0);
-                expect(Arr.map(yield* recorded(job(P1)), (row) => row.name)).toEqual(["runner.step"]);
+                expect(Arr.map(yield* recorded(job(P1)), (row) => row.name)).toEqual([
+                  "runner.step",
+                ]);
               }).pipe(Effect.provide(world(sql)));
             }),
           { concurrency: 1, discard: true },
@@ -298,58 +316,82 @@ describe("T246, P37 decodes TypeID process ids", () => {
 });
 
 describe("p98, a span that ends is never dropped", () => {
-  it.live("its rows are in the object's own SQLite before end returns, and a later process's flush sends them", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const { db, open } = yield* home;
+  it.live(
+    "its rows are in the object's own SQLite before end returns, and a later process's flush sends them",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const { db, open } = yield* home;
 
-      // Effect.runSync: nothing may wait on a fiber or a timer for the rows to land.
-      const exit = Effect.runSyncExitWith(context)(
-        traced("runner.step", { "fab.process": P1 }, step("ledger.call")).pipe(
-          Effect.provide(SpanSink.layer(nodeSql(db), { object: OBJECT })),
-        ),
-      );
+        // Effect.runSync: nothing may wait on a fiber or a timer for the rows to land.
+        const exit = Effect.runSyncExitWith(context)(
+          traced("runner.step", { "fab.process": P1 }, step("ledger.call")).pipe(
+            Effect.provide(SpanSink.layer(nodeSql(db), { object: OBJECT })),
+          ),
+        );
 
-      expect(Exit.isSuccess(exit)).toBe(true);
-      db.close();
-      const again = open("object.db");
-      expect(count(again, "measurements", "piece IN ('runner.step', 'ledger.call')")).toBe(2);
-      expect(count(again, "unsent")).toBe(2);
-      yield* Effect.gen(function* () {
-        expect(yield* flush).toEqual({ sent: 2 });
-        const rows = yield* recorded(job(P1));
-        expect(Arr.map(rows, (r) => r.name).sort()).toEqual(["ledger.call", "runner.step"]);
-        expect(count(again, "unsent")).toBe(0);
-      }).pipe(Effect.provide(world(nodeSql(again))));
-    }),
+        expect(Exit.isSuccess(exit)).toBe(true);
+        db.close();
+        const again = open("object.db");
+        expect(count(again, "measurements", "piece IN ('runner.step', 'ledger.call')")).toBe(2);
+        expect(count(again, "unsent")).toBe(2);
+        yield* Effect.gen(function* () {
+          expect(yield* flush).toEqual({ sent: 2 });
+          const rows = yield* recorded(job(P1));
+          expect(Arr.map(rows, (r) => r.name).sort()).toEqual(["ledger.call", "runner.step"]);
+          expect(count(again, "unsent")).toBe(0);
+        }).pipe(Effect.provide(world(nodeSql(again))));
+      }),
   );
 
-  it.effect("a span goes to its own process, else its nearest ancestor's, else to spans; each to one chain", () =>
-    Effect.gen(function* () {
-      const { db, sql } = yield* home;
-      yield* Effect.gen(function* () {
-        yield* traced("runner.step", { "fab.process": P1 }, traced("runner.cmd", {}, step("ledger.call")));
-        yield* traced("runner.step", { "fab.process": P2 }, step("runner.cmd"));
-        yield* traced("gateway.envelope", {}, step("ledger.append"));
-        yield* traced(
-          "runner.step",
-          { "fab.process": P1 },
-          traced("supervisor.restart", { "fab.process": P2 }, step("leaf")),
-        );
-        expect(count(db, "unsent"), "every span gets an unsent row, none is measurements only").toBe(10);
-        expect(count(db, "measurements")).toBe(10);
-        expect(yield* flush).toEqual({ sent: 10 });
-        const one = yield* recorded(job(P1));
-        const two = yield* recorded(job(P2));
-        const outside = yield* recorded(spans);
-        expect(Arr.map(one, (r) => r.name).sort()).toEqual(["ledger.call", "runner.cmd", "runner.step", "runner.step"]);
-        expect(Arr.map(two, (r) => r.name).sort()).toEqual(["leaf", "runner.cmd", "runner.step", "supervisor.restart"]);
-        expect(Arr.map(outside, (r) => r.name).sort()).toEqual(["gateway.envelope", "ledger.append"]);
-        const all = [...ids(one), ...ids(two), ...ids(outside)];
-        expect(new Set(all).size, "no span in two chains").toBe(10);
-        expect(count(db, "unsent")).toBe(0);
-      }).pipe(Effect.provide(world(sql)));
-    }),
+  it.effect(
+    "a span goes to its own process, else its nearest ancestor's, else to spans; each to one chain",
+    () =>
+      Effect.gen(function* () {
+        const { db, sql } = yield* home;
+        yield* Effect.gen(function* () {
+          yield* traced(
+            "runner.step",
+            { "fab.process": P1 },
+            traced("runner.cmd", {}, step("ledger.call")),
+          );
+          yield* traced("runner.step", { "fab.process": P2 }, step("runner.cmd"));
+          yield* traced("gateway.envelope", {}, step("ledger.append"));
+          yield* traced(
+            "runner.step",
+            { "fab.process": P1 },
+            traced("supervisor.restart", { "fab.process": P2 }, step("leaf")),
+          );
+          expect(
+            count(db, "unsent"),
+            "every span gets an unsent row, none is measurements only",
+          ).toBe(10);
+          expect(count(db, "measurements")).toBe(10);
+          expect(yield* flush).toEqual({ sent: 10 });
+          const one = yield* recorded(job(P1));
+          const two = yield* recorded(job(P2));
+          const outside = yield* recorded(spans);
+          expect(Arr.map(one, (r) => r.name).sort()).toEqual([
+            "ledger.call",
+            "runner.cmd",
+            "runner.step",
+            "runner.step",
+          ]);
+          expect(Arr.map(two, (r) => r.name).sort()).toEqual([
+            "leaf",
+            "runner.cmd",
+            "runner.step",
+            "supervisor.restart",
+          ]);
+          expect(Arr.map(outside, (r) => r.name).sort()).toEqual([
+            "gateway.envelope",
+            "ledger.append",
+          ]);
+          const all = [...ids(one), ...ids(two), ...ids(outside)];
+          expect(new Set(all).size, "no span in two chains").toBe(10);
+          expect(count(db, "unsent")).toBe(0);
+        }).pipe(Effect.provide(world(sql)));
+      }),
   );
 
   it.effect("a row keeps OTLP's span fields, its parent and its times", () =>
@@ -392,7 +434,9 @@ describe("p98, a span that ends is never dropped", () => {
           attributes: { "rpc.method": "append" },
           ok: true,
         });
-        const measurements = db.prepare(`SELECT piece, ms, ok FROM measurements ORDER BY piece`).all();
+        const measurements = db
+          .prepare(`SELECT piece, ms, ok FROM measurements ORDER BY piece`)
+          .all();
         expect(Arr.map(measurements, (h) => [h["piece"], h["ms"], Boolean(h["ok"])])).toEqual([
           ["ledger.call", 3, true],
           ["runner.step", 7, true],
@@ -401,94 +445,110 @@ describe("p98, a span that ends is never dropped", () => {
     }),
   );
 
-  it.effect("every row names the object that ended it, as OTLP's resource, inside a process and outside one", () =>
-    Effect.gen(function* () {
-      // Two objects end spans. The spans outside a process share one chain, `spans`, so the row
-      // is the only place that says which object ended each one (review must-fix, p98).
-      const one = yield* home;
-      const two = yield* home;
+  it.effect(
+    "every row names the object that ended it, as OTLP's resource, inside a process and outside one",
+    () =>
+      Effect.gen(function* () {
+        // Two objects end spans. The spans outside a process share one chain, `spans`, so the row
+        // is the only place that says which object ended each one (review must-fix, p98).
+        const one = yield* home;
+        const two = yield* home;
 
-      const ends = (sql: Sql, object: string, process: string) =>
-        Effect.gen(function* () {
-          yield* traced("runner.step", { "fab.process": process }, step("ledger.call"));
-          yield* step("gateway.envelope", { "fab.n": 1 });
-          expect(yield* flush).toEqual({ sent: 3 });
-        }).pipe(Effect.provide(SpanSink.layer(sql, { object })));
+        const ends = (sql: Sql, object: string, process: string) =>
+          Effect.gen(function* () {
+            yield* traced("runner.step", { "fab.process": process }, step("ledger.call"));
+            yield* step("gateway.envelope", { "fab.n": 1 });
+            expect(yield* flush).toEqual({ sent: 3 });
+          }).pipe(Effect.provide(SpanSink.layer(sql, { object })));
 
-      yield* Effect.gen(function* () {
-        yield* ends(one.sql, OBJECT, P1);
-        yield* ends(two.sql, P2, P2);
-        const outside = yield* recorded(spans);
-        expect(outside).toHaveLength(2);
-        expect(
-          Arr.map(outside, (r) => r.resource).sort((x, y) =>
-            Str.localeCompare(String(y.attributes["fab.object"]))(String(x.attributes["fab.object"])),
-          ),
-        ).toEqual([{ attributes: { "fab.object": OBJECT } }, { attributes: { "fab.object": P2 } }]);
+        yield* Effect.gen(function* () {
+          yield* ends(one.sql, OBJECT, P1);
+          yield* ends(two.sql, P2, P2);
+          const outside = yield* recorded(spans);
+          expect(outside).toHaveLength(2);
+          expect(
+            Arr.map(outside, (r) => r.resource).sort((x, y) =>
+              Str.localeCompare(String(y.attributes["fab.object"]))(
+                String(x.attributes["fab.object"]),
+              ),
+            ),
+          ).toEqual([
+            { attributes: { "fab.object": OBJECT } },
+            { attributes: { "fab.object": P2 } },
+          ]);
 
-        for (const row of outside) {
-          expect(row.attributes, "the object is the resource's, not a span tag").not.toHaveProperty("fab.object");
-        }
-
-        for (const [process, object] of [
-          [P1, OBJECT],
-          [P2, P2],
-        ] as const) {
-          const rows = yield* recorded(job(process));
-          expect(rows).toHaveLength(2);
-
-          for (const row of rows) {
-            expect(row.resource).toEqual({ attributes: { "fab.object": object } });
+          for (const row of outside) {
+            expect(
+              row.attributes,
+              "the object is the resource's, not a span tag",
+            ).not.toHaveProperty("fab.object");
           }
-        }
-      }).pipe(Effect.provide(Layer.merge(RecordManager.memory(BIG), Archive.memory)));
-    }),
+
+          for (const [process, object] of [
+            [P1, OBJECT],
+            [P2, P2],
+          ] as const) {
+            const rows = yield* recorded(job(process));
+            expect(rows).toHaveLength(2);
+
+            for (const row of rows) {
+              expect(row.resource).toEqual({ attributes: { "fab.object": object } });
+            }
+          }
+        }).pipe(Effect.provide(Layer.merge(RecordManager.memory(BIG), Archive.memory)));
+      }),
   );
 
-  it.effect("a span's links stay on its row, in OTLP's link shape, their tags kept as a span's are", () =>
-    Effect.gen(function* () {
-      const { sql, bytes } = yield* home;
+  it.effect(
+    "a span's links stay on its row, in OTLP's link shape, their tags kept as a span's are",
+    () =>
+      Effect.gen(function* () {
+        const { sql, bytes } = yield* home;
 
-      const first = Tracer.externalSpan({
-        traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-        spanId: "00f067aa0ba902b7",
-      });
+        const first = Tracer.externalSpan({
+          traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+          spanId: "00f067aa0ba902b7",
+        });
 
-      const second = Tracer.externalSpan({
-        traceId: "5bf92f3577b34da6a3ce929d0e0e4737",
-        spanId: "10f067aa0ba902b8",
-      });
+        const second = Tracer.externalSpan({
+          traceId: "5bf92f3577b34da6a3ce929d0e0e4737",
+          spanId: "10f067aa0ba902b8",
+        });
 
-      yield* Effect.gen(function* () {
-        yield* Effect.void.pipe(
-          Effect.withSpan("runner.step", {
-            attributes: { "fab.process": P1 },
-            links: [
-              {
-                span: first,
-                attributes: {
-                  "fab.link": "follows-from",
-                  "fab.n": 2,
-                  "fab.key": Redacted.make("sk-p98-link"),
+        yield* Effect.gen(function* () {
+          yield* Effect.void.pipe(
+            Effect.withSpan("runner.step", {
+              attributes: { "fab.process": P1 },
+              links: [
+                {
+                  span: first,
+                  attributes: {
+                    "fab.link": "follows-from",
+                    "fab.n": 2,
+                    "fab.key": Redacted.make("sk-p98-link"),
+                  },
                 },
-              },
-              { span: second, attributes: {} },
-            ],
-          }),
-        );
-        yield* flush;
-        const [row] = yield* recorded(job(P1));
-        expect(row?.links).toEqual([
-          {
-            traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-            spanId: "00f067aa0ba902b7",
-            attributes: { "fab.link": "follows-from", "fab.n": 2, "fab.key": "<redacted>" },
-          },
-          { traceId: "5bf92f3577b34da6a3ce929d0e0e4737", spanId: "10f067aa0ba902b8", attributes: {} },
-        ]);
-        expect(bytes("sk-p98-link"), "a link's secret is never written").toEqual([]);
-      }).pipe(Effect.provide(world(sql)));
-    }),
+                { span: second, attributes: {} },
+              ],
+            }),
+          );
+          yield* flush;
+          const [row] = yield* recorded(job(P1));
+          expect(row?.links).toEqual([
+            {
+              traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+              spanId: "00f067aa0ba902b7",
+              attributes: { "fab.link": "follows-from", "fab.n": 2, "fab.key": "<redacted>" },
+            },
+            {
+              traceId: "5bf92f3577b34da6a3ce929d0e0e4737",
+              spanId: "10f067aa0ba902b8",
+              attributes: {},
+            },
+          ]);
+          expect(bytes("sk-p98-link"), "a link's secret is never written").toEqual([]);
+        }).pipe(Effect.provide(world(sql)));
+      }),
   );
 
   it.effect.prop(
@@ -512,7 +572,9 @@ describe("p98, a span that ends is never dropped", () => {
                 write: () => Effect.fail(new SinkError({ reason: value, held: 0 })),
               };
 
-              const failed = yield* Effect.flip(flush.pipe(Effect.provideService(RecordManager, down)));
+              const failed = yield* Effect.flip(
+                flush.pipe(Effect.provideService(RecordManager, down)),
+              );
               expect(failed).toBeInstanceOf(SinkError);
               expect(count(db, "unsent"), "unsent is deleted only after a good answer").toBe(4);
               expect(yield* recorded(job(P1))).toEqual([]);
@@ -559,7 +621,9 @@ describe("p98, a span that ends is never dropped", () => {
         }
 
         const rows = yield* recorded(job(P1));
-        expect(Arr.map(rows, (r) => r.attributes["fab.n"])).toEqual(Array.from({ length: 90 }, (_, n) => n));
+        expect(Arr.map(rows, (r) => r.attributes["fab.n"])).toEqual(
+          Array.from({ length: 90 }, (_, n) => n),
+        );
         const part = db.prepare(`SELECT max(part) AS part FROM parts`).get()?.["part"];
         expect(Number(part), "90 spans under a 16 KB cap roll past part 0").toBeGreaterThan(0);
       }).pipe(Effect.provide(world(sql, RecordManager.memory(16 * 1024))));
@@ -579,7 +643,9 @@ describe("p98, a span that ends is never dropped", () => {
             yield* Effect.gen(function* () {
               yield* step("runner.step", { "fab.process": P1, "fab.n": value });
               arm(1);
-              const exit = yield* Effect.exit(step("runner.step", { "fab.process": P1, "fab.n": 1 }));
+              const exit = yield* Effect.exit(
+                step("runner.step", { "fab.process": P1, "fab.n": 1 }),
+              );
               expect(Exit.isSuccess(exit), "end never fails the fiber").toBe(true);
               const error = yield* Effect.flip(flush);
               expect(error).toBeInstanceOf(SinkError);
@@ -590,7 +656,9 @@ describe("p98, a span that ends is never dropped", () => {
               expect(count(db, "unsent"), "the held span landed at the next end").toBe(3);
               expect(yield* flush).toEqual({ sent: 3 });
               const rows = yield* recorded(job(P1));
-              expect(Arr.map(rows, (r) => r.attributes["fab.n"]).sort()).toEqual([value, 1, 2].sort());
+              expect(Arr.map(rows, (r) => r.attributes["fab.n"]).sort()).toEqual(
+                [value, 1, 2].sort(),
+              );
             }).pipe(Effect.provide(world(sql)));
           }),
         { concurrency: 1, discard: true },
@@ -693,7 +761,9 @@ describe("p98, a span that ends is never dropped", () => {
               expect((yield* Effect.flip(flush)).held).toBe(1);
               arm(0);
               const again = yield* Effect.flip(flush);
-              expect(again.reason, "no end since, but the span is still only in memory").toBe("storage");
+              expect(again.reason, "no end since, but the span is still only in memory").toBe(
+                "storage",
+              );
               expect(again.held).toBe(1);
               expect(yield* recorded(spans), "the second flush sent nothing").toEqual([]);
               expect(count(db, "unsent")).toBe(1);
@@ -856,7 +926,10 @@ const frameText = ({
     case "anonymous":
       return { raw: "at Array.map (<anonymous>)", kept: "at Array.map (<anonymous>)" };
     case "async":
-      return { raw: `at async Promise.all (index ${line})`, kept: `at async Promise.all (index ${line})` };
+      return {
+        raw: `at async Promise.all (index ${line})`,
+        kept: `at async Promise.all (index ${line})`,
+      };
     case "unnamed":
       return { raw: `at ${location}`, kept: `at ${file}` };
     case "slashName":
@@ -904,7 +977,9 @@ const frameCases = Arbitrary.schema(FrameInput).pipe(
       slashed: Arr.flatMap(frames, ({ shape, name }) =>
         shape === "slashName" || shape === "slashBare" ? [`${name}/${word}`] : [],
       ),
-      frames: Arr.map(frames, ({ shape, name, line, column }) => frameText({ shape, name, line, column, root, word })),
+      frames: Arr.map(frames, ({ shape, name, line, column }) =>
+        frameText({ shape, name, line, column, root, word }),
+      ),
     };
   }),
 );
@@ -946,9 +1021,12 @@ const storedStack = Effect.fnUntraced(function* (
     const rows = yield* recorded(spans);
     expect(Arr.filter(rows, (row) => row.name === "sink.frames")).toHaveLength(1);
     const row = Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "sink.frames"));
-    const content = yield* RecordManager.use((records) => records.content(spans, row?.spanId ?? ""));
+    const content = yield* RecordManager.use((records) =>
+      records.content(spans, row?.spanId ?? ""),
+    );
     expect(Option.isSome(content) && content.value._tag === "kept").toBe(true);
-    const message = Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
+    const message =
+      Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
 
     return { pretty, message };
   }).pipe(Effect.provide(world(sql)));
@@ -957,10 +1035,16 @@ const storedStack = Effect.fnUntraced(function* (
 /** S1 and S2's two errors, each stack its frames joined by `\n`, as before ticket 955. */
 const storedFrames = (sample: typeof frameCases extends Arbitrary.Arbitrary<infer A> ? A : never) =>
   storedStack(
-    Arr.map(["outer message C:\\message\\path stays", "inner message /message/path stays"], (message) => ({
-      message,
-      stack: Arr.join([`Error: ${message}`, ...Arr.map(sample.frames, ({ raw }) => `    ${raw}`)], "\n"),
-    })),
+    Arr.map(
+      ["outer message C:\\message\\path stays", "inner message /message/path stays"],
+      (message) => ({
+        message,
+        stack: Arr.join(
+          [`Error: ${message}`, ...Arr.map(sample.frames, ({ raw }) => `    ${raw}`)],
+          "\n",
+        ),
+      }),
+    ),
   );
 
 describe("A-Sink, stored error frames keep no machine folders", () => {
@@ -984,7 +1068,10 @@ describe("A-Sink, stored error frames keep no machine folders", () => {
           const frame = Str.trim(line);
 
           const named = Option.getOrUndefined(
-            Arr.findFirst(sample.slashed, (name) => frame === `at ${name}` || Str.startsWith(`at ${name} (`)(frame)),
+            Arr.findFirst(
+              sample.slashed,
+              (name) => frame === `at ${name}` || Str.startsWith(`at ${name} (`)(frame),
+            ),
           );
 
           const location = named === undefined ? frame : Str.slice(`at ${named}`.length)(frame);
@@ -1013,13 +1100,18 @@ describe("A-Sink, stored error frames keep no machine folders", () => {
             continue;
           }
 
-          const generated = Option.getOrUndefined(Arr.findFirst(sample.frames, ({ raw }) => raw === `at ${frame[2]}`));
+          const generated = Option.getOrUndefined(
+            Arr.findFirst(sample.frames, ({ raw }) => raw === `at ${frame[2]}`),
+          );
 
           if (generated !== undefined) {
             expect(after[index]).toBe(`${frame[1]}${generated.kept}`);
           } else {
             // Effect.fn contributes its own real frame, beside the generated Error stacks.
-            const own = /^(\s*at sink\.frames(?: \(definition\))? \().*[/\\]([^/\\]+:\d+:\d+\)(?: \{)?)$/.exec(line);
+            const own =
+              /^(\s*at sink\.frames(?: \(definition\))? \().*[/\\]([^/\\]+:\d+:\d+\)(?: \{)?)$/.exec(
+                line,
+              );
             expect(own, `unexpected Effect.fn frame: ${line}`).not.toBeNull();
             expect(after[index]).toBe(`${own?.[1]}${own?.[2]}`);
           }
@@ -1074,36 +1166,42 @@ const StrayInput = Schema.Struct({
 });
 
 const strayCases = Arbitrary.schema(StrayInput).pipe(
-  Arbitrary.map(({ word, rootKind, prefix, before, stray, breaker, after, ending, tail, frames }) => {
-    const folder = `${before}${stray}${breaker}${after}`;
-    const separator = Str.endsWith("\\")(prefix) ? "\\" : "/";
+  Arbitrary.map(
+    ({ word, rootKind, prefix, before, stray, breaker, after, ending, tail, frames }) => {
+      const folder = `${before}${stray}${breaker}${after}`;
+      const separator = Str.endsWith("\\")(prefix) ? "\\" : "/";
 
-    const root = {
-      posix: `/sink-${word}/${folder}/private`,
-      url: `file:///sink-${word}/${folder}/private`,
-      windows: `C:\\sink-${word}\\${folder}\\private`,
-      relative: `${prefix}sink-${word}${separator}${folder}${separator}private`,
-    }[rootKind];
+      const root = {
+        posix: `/sink-${word}/${folder}/private`,
+        url: `file:///sink-${word}/${folder}/private`,
+        windows: `C:\\sink-${word}\\${folder}\\private`,
+        relative: `${prefix}sink-${word}${separator}${folder}${separator}private`,
+      }[rootKind];
 
-    const generated = Arr.map(frames, ({ shape, name, line, column }) =>
-      frameText({ shape, name, line, column, root, word }),
-    );
+      const generated = Arr.map(frames, ({ shape, name, line, column }) =>
+        frameText({ shape, name, line, column, root, word }),
+      );
 
-    return {
-      root,
-      slashed: Arr.flatMap(frames, ({ shape, name }) =>
-        shape === "slashName" || shape === "slashBare" ? [`${name}/${word}`] : [],
-      ),
-      frames: generated,
-      errors: Arr.map(
-        ["outer message C:\\message\\path stays", "inner message /message/path stays", "innermost message stays"],
-        (message) => ({
-          message,
-          stack: `${Arr.join([`Error: ${message}`, ...Arr.map(generated, ({ raw }) => `    ${raw}`)], ending)}${tail}`,
-        }),
-      ),
-    };
-  }),
+      return {
+        root,
+        slashed: Arr.flatMap(frames, ({ shape, name }) =>
+          shape === "slashName" || shape === "slashBare" ? [`${name}/${word}`] : [],
+        ),
+        frames: generated,
+        errors: Arr.map(
+          [
+            "outer message C:\\message\\path stays",
+            "inner message /message/path stays",
+            "innermost message stays",
+          ],
+          (message) => ({
+            message,
+            stack: `${Arr.join([`Error: ${message}`, ...Arr.map(generated, ({ raw }) => `    ${raw}`)], ending)}${tail}`,
+          }),
+        ),
+      };
+    },
+  ),
 );
 
 /** A text's lines and the breaks between them, every break kept: `\r\n`, `\r` and `\n`. */
@@ -1126,17 +1224,25 @@ describe("A-Sink S4 and S5, stray parentheses and CRLF stacks", () => {
           expect(Str.includes(root)(message), "stored content copied a generated root").toBe(false);
         }
 
-        for (const line of Arr.filter(Str.split(message, /\r\n|\r|\n/), (line) => /^\s*at /.test(line))) {
+        for (const line of Arr.filter(Str.split(message, /\r\n|\r|\n/), (line) =>
+          /^\s*at /.test(line),
+        )) {
           // A third error gives the inner's last line ` {`, the mark of a cause that follows.
           const frame = Str.replace(/ \{$/, "")(Str.trim(line));
 
           const named = Option.getOrUndefined(
-            Arr.findFirst(sample.slashed, (name) => frame === `at ${name}` || Str.startsWith(`at ${name} (`)(frame)),
+            Arr.findFirst(
+              sample.slashed,
+              (name) => frame === `at ${name}` || Str.startsWith(`at ${name} (`)(frame),
+            ),
           );
 
           const location = named === undefined ? frame : Str.slice(`at ${named}`.length)(frame);
           const withoutNode = Str.replace(/node:[^)]*/g, "")(location);
-          expect(withoutNode, `a stored frame names a folder: ${Formatter.format(line)}`).not.toMatch(/[/\\]/);
+          expect(
+            withoutNode,
+            `a stored frame names a folder: ${Formatter.format(line)}`,
+          ).not.toMatch(/[/\\]/);
         }
       }),
     { arbitrary: { seed: SEED, runs: runsFor({ fast: 5, full: 50 }) } },
@@ -1150,7 +1256,9 @@ describe("A-Sink S4 and S5, stray parentheses and CRLF stacks", () => {
         const { pretty, message } = yield* storedStack(sample.errors);
         const before = pieces(pretty);
         const after = pieces(message);
-        expect(after, "the stored text has the raw text's lines and breaks").toHaveLength(before.length);
+        expect(after, "the stored text has the raw text's lines and breaks").toHaveLength(
+          before.length,
+        );
 
         for (const [index, piece] of before.entries()) {
           const frame = index % 2 === 1 ? null : /^(\s*)at (.*?)( \{)?$/s.exec(piece);
@@ -1160,13 +1268,18 @@ describe("A-Sink S4 and S5, stray parentheses and CRLF stacks", () => {
             continue;
           }
 
-          const generated = Option.getOrUndefined(Arr.findFirst(sample.frames, ({ raw }) => raw === `at ${frame[2]}`));
+          const generated = Option.getOrUndefined(
+            Arr.findFirst(sample.frames, ({ raw }) => raw === `at ${frame[2]}`),
+          );
 
           if (generated !== undefined) {
             expect(after[index]).toBe(`${frame[1]}${generated.kept}${frame[3] ?? ""}`);
           } else {
             // Effect.fn contributes its own real frame, beside the generated Error stacks.
-            const own = /^(\s*at sink\.frames(?: \(definition\))? \().*[/\\]([^/\\]+:\d+:\d+\)(?: \{)?)$/s.exec(piece);
+            const own =
+              /^(\s*at sink\.frames(?: \(definition\))? \().*[/\\]([^/\\]+:\d+:\d+\)(?: \{)?)$/s.exec(
+                piece,
+              );
             expect(own, `unexpected Effect.fn frame: ${Formatter.format(piece)}`).not.toBeNull();
             expect(after[index]).toBe(`${own?.[1]}${own?.[2]}`);
           }
@@ -1204,7 +1317,9 @@ describe("A-Sink S4 and S5, stray parentheses and CRLF stacks", () => {
 
       const lines = Arr.map(Str.split(message, "\n"), (line) => Str.trim(line));
       expect(Arr.filter(lines, (line) => line === "at fn (c.ts:1:2)")).toHaveLength(7);
-      expect(Arr.filter(lines, (line) => line === "at eval (eval at g (c.ts:3:4), <anonymous>:1:1)")).toHaveLength(2);
+      expect(
+        Arr.filter(lines, (line) => line === "at eval (eval at g (c.ts:3:4), <anonymous>:1:1)"),
+      ).toHaveLength(2);
       expect(lines).toContain("at c.ts:5:6");
       expect(message).not.toContain("/root");
       expect(message).not.toMatch(/a \(/);
@@ -1264,14 +1379,21 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
 
           expect(Exit.isFailure(thrown)).toBe(true);
           yield* Effect.exit(
-            traced("ledger.call", { "fab.process": P1 }, Effect.fail(new NoteError(`${NOTE_TWO} failed`))),
+            traced(
+              "ledger.call",
+              { "fab.process": P1 },
+              Effect.fail(new NoteError(`${NOTE_TWO} failed`)),
+            ),
           );
 
-          expect(places(h.db, NOTE), "before flush, only unsent's content holds the message").toEqual([
-            "unsent.content",
-          ]);
+          expect(
+            places(h.db, NOTE),
+            "before flush, only unsent's content holds the message",
+          ).toEqual(["unsent.content"]);
           expect(places(h.db, NOTE_TWO)).toEqual(["unsent.content"]);
-          const measurements = h.db.prepare(`SELECT piece, ok, error FROM measurements ORDER BY piece`).all();
+          const measurements = h.db
+            .prepare(`SELECT piece, ok, error FROM measurements ORDER BY piece`)
+            .all();
           expect(Arr.map(measurements, (x) => [x["piece"], Boolean(x["ok"]), x["error"]])).toEqual([
             ["ledger.call", false, "NoteError"],
             ["runner.step", false, "TypeError"],
@@ -1279,12 +1401,16 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
 
           yield* flush;
           const rows = yield* recorded(job(P1));
-          const failed = Option.getOrUndefined(Arr.findFirst(rows, (x) => x.name === "runner.step"));
+          const failed = Option.getOrUndefined(
+            Arr.findFirst(rows, (x) => x.name === "runner.step"),
+          );
           expect(failed?.ok).toBe(false);
           expect(failed?.attributes["fab.key"]).toBe("<redacted>");
           expect(failed?.attributes["error.type"]).toBe("TypeError");
           expect(
-            Option.getOrUndefined(Arr.findFirst(rows, (x) => x.name === "ledger.call"))?.attributes["error.type"],
+            Option.getOrUndefined(Arr.findFirst(rows, (x) => x.name === "ledger.call"))?.attributes[
+              "error.type"
+            ],
           ).toBe("NoteError");
 
           for (const x of rows) {
@@ -1294,8 +1420,12 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
             }
           }
 
-          const content = yield* RecordManager.use((records) => records.content(job(P1), failed?.spanId ?? ""));
-          expect(Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "").toContain(NOTE);
+          const content = yield* RecordManager.use((records) =>
+            records.content(job(P1), failed?.spanId ?? ""),
+          );
+          expect(
+            Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "",
+          ).toContain(NOTE);
 
           // Two weeks on, the day's raw rows go to R2: they hold the class, never the message.
           yield* TestClock.setTime(day + 15 * 24 * 3_600_000);
@@ -1319,7 +1449,9 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
           }
 
           expect(h.bytes(SECRET), "no file holds the Redacted text, in any byte").toEqual([]);
-        }).pipe(Effect.provide(world(h.sql, RecordManager.sql(h.part, BIG), Archive.bucket(r2.calls))));
+        }).pipe(
+          Effect.provide(world(h.sql, RecordManager.sql(h.part, BIG), Archive.bucket(r2.calls))),
+        );
       }),
   );
 
@@ -1460,27 +1592,32 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
     }),
   );
 
-  it.effect("a failure's text past 1,000,000 characters is cut there, with its full length after", () =>
-    Effect.gen(function* () {
-      const { sql } = yield* home;
-      yield* Effect.gen(function* () {
-        const exit = yield* Effect.exit(
-          traced("runner.step", { "fab.process": P1 }, Effect.fail(new NoteError(a(1_100_000)))),
-        );
+  it.effect(
+    "a failure's text past 1,000,000 characters is cut there, with its full length after",
+    () =>
+      Effect.gen(function* () {
+        const { sql } = yield* home;
+        yield* Effect.gen(function* () {
+          const exit = yield* Effect.exit(
+            traced("runner.step", { "fab.process": P1 }, Effect.fail(new NoteError(a(1_100_000)))),
+          );
 
-        expect(Exit.isFailure(exit)).toBe(true);
-        yield* flush;
-        const [row] = yield* recorded(job(P1));
-        const content = yield* RecordManager.use((records) => records.content(job(P1), row?.spanId ?? ""));
-        const message = Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
-        const tail = /\n\[cut: (\d+) characters\]$/.exec(message);
-        expect(tail, "the cut text ends with its full length").not.toBeNull();
-        const full = Number(tail?.[1]);
-        expect(full).toBeGreaterThan(1_100_000);
-        expect(message.length).toBe(1_000_000 + (tail?.[0].length ?? 0));
-        expect(Str.slice(0, 1_000_000)(message)).toContain(`NoteError: ${a(1000)}`);
-      }).pipe(Effect.provide(world(sql)));
-    }),
+          expect(Exit.isFailure(exit)).toBe(true);
+          yield* flush;
+          const [row] = yield* recorded(job(P1));
+          const content = yield* RecordManager.use((records) =>
+            records.content(job(P1), row?.spanId ?? ""),
+          );
+          const message =
+            Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
+          const tail = /\n\[cut: (\d+) characters\]$/.exec(message);
+          expect(tail, "the cut text ends with its full length").not.toBeNull();
+          const full = Number(tail?.[1]);
+          expect(full).toBeGreaterThan(1_100_000);
+          expect(message.length).toBe(1_000_000 + (tail?.[0].length ?? 0));
+          expect(Str.slice(0, 1_000_000)(message)).toContain(`NoteError: ${a(1000)}`);
+        }).pipe(Effect.provide(world(sql)));
+      }),
   );
 
   it("a failure whose reason is tagged keeps the reason's tag in content, never its message or cause", () => {
@@ -1502,8 +1639,13 @@ describe("p99, tags hold names, ids and numbers; a message only in content", () 
               yield* Effect.exit(traced("runner.step", { "fab.process": P1 }, Effect.fail(error)));
               yield* flush;
               const [row] = yield* recorded(job(P1));
-              const content = yield* RecordManager.use((records) => records.content(job(P1), row?.spanId ?? ""));
-              const message = Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
+              const content = yield* RecordManager.use((records) =>
+                records.content(job(P1), row?.spanId ?? ""),
+              );
+              const message =
+                Option.isSome(content) && content.value._tag === "kept"
+                  ? content.value.message
+                  : "";
               expect(message).toContain(`${outer}: ${tag}`);
               expect(message).not.toContain(NOTE);
               expect(message).not.toContain(NOTE_TWO);
@@ -1581,7 +1723,9 @@ describe("T705, the sink's public calls keep their order through one machine", (
             arm(fails ? 1 : 0);
 
             const exit = Effect.runSyncExitWith(ambient)(
-              step("runner.step", { "fab.n": n, "fab.word": word }).pipe(Effect.provideContext(services)),
+              step("runner.step", { "fab.n": n, "fab.word": word }).pipe(
+                Effect.provideContext(services),
+              ),
             );
 
             arm(0);
@@ -1646,7 +1790,9 @@ describe("T705, the sink's public calls keep their order through one machine", (
           // Recovery: one more span lands every held one, and the flushes after it send them all.
           end(calls.length, "last", false);
           const owed = yield* Effect.exit(flush);
-          expect(Exit.isFailure(owed), "only an unreported failure fails the flush after").toBe(seen.unreported);
+          expect(Exit.isFailure(owed), "only an unreported failure fails the flush after").toBe(
+            seen.unreported,
+          );
 
           if (Exit.isFailure(owed)) {
             expect(Cause.squash(owed.cause)).toEqual(new SinkError({ reason: "storage", held: 0 }));
@@ -1656,9 +1802,11 @@ describe("T705, the sink's public calls keep their order through one machine", (
           const rows = yield* recorded(spans);
           const byN = (x: readonly [number, string], y: readonly [number, string]) => x[0] - y[0];
           expect(
-            Arr.map(rows, (row) => [Number(row.attributes["fab.n"]), String(row.attributes["fab.word"])] as const).sort(
-              byN,
-            ),
+            Arr.map(
+              rows,
+              (row) =>
+                [Number(row.attributes["fab.n"]), String(row.attributes["fab.word"])] as const,
+            ).sort(byN),
             "every ended span reaches its record once, with its own payload",
           ).toEqual([...seen.ended, [calls.length, "last"] as const].sort(byN));
           expect(count(db, "unsent")).toBe(0);
@@ -1713,9 +1861,12 @@ describe("A-Sink S3, a typed failure through nested Effect.fn spans stores no ma
       Effect.gen(function* () {
         const { sql } = yield* walkHome;
         yield* Effect.gen(function* () {
-          class Typed extends Schema.TaggedError<Typed, { readonly brand: unique symbol }>()(sample.tag, {
-            reason: Schema.String,
-          }) {}
+          class Typed extends Schema.TaggedError<Typed, { readonly brand: unique symbol }>()(
+            sample.tag,
+            {
+              reason: Schema.String,
+            },
+          ) {}
 
           const names = Arr.map(sample.names, (name, depth) => `typed.${name}.${depth}`);
 
@@ -1746,22 +1897,36 @@ describe("A-Sink S3, a typed failure through nested Effect.fn spans stores no ma
           expect(rows).toHaveLength(names.length);
 
           for (const row of rows) {
-            const content = yield* RecordManager.use((records) => records.content(spans, row.spanId));
-            const message = Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
+            const content = yield* RecordManager.use((records) =>
+              records.content(spans, row.spanId),
+            );
+            const message =
+              Option.isSome(content) && content.value._tag === "kept" ? content.value.message : "";
             expect(
               Str.includes(sample.tag)(message) && Str.includes(sample.reason)(message),
               "tag and reason are kept",
             ).toBe(true);
 
             for (const form of rootForms) {
-              expect(Str.includes(form)(message), `stored content copied the repo root: ${message}`).toBe(false);
+              expect(
+                Str.includes(form)(message),
+                `stored content copied the repo root: ${message}`,
+              ).toBe(false);
             }
 
-            for (const line of Arr.filter(Str.split(message, "\n"), (line) => /^\s*at /.test(line))) {
-              expect(Str.replace(/node:[^)]*/g, "")(line), "a stored frame names a folder").not.toMatch(/[/\\]/);
+            for (const line of Arr.filter(Str.split(message, "\n"), (line) =>
+              /^\s*at /.test(line),
+            )) {
+              expect(
+                Str.replace(/node:[^)]*/g, "")(line),
+                "a stored frame names a folder",
+              ).not.toMatch(/[/\\]/);
             }
 
-            expect(spanFrames(message), "each span frame keeps its name, file, line and column").toEqual(expected);
+            expect(
+              spanFrames(message),
+              "each span frame keeps its name, file, line and column",
+            ).toEqual(expected);
           }
         }).pipe(Effect.provide(world(sql)));
       }).pipe(Effect.scoped),

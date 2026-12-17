@@ -1,7 +1,15 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import { laneId } from "../../ids.ts";
-import { claimTicket, type Loop, type LoopCmd, type LoopMsg, type LoopSettings, loop } from "./machine.ts";
+import {
+  claimTicket,
+  type Loop,
+  type LoopCmd,
+  type LoopMsg,
+  type LoopSettings,
+  loop,
+} from "./machine.ts";
 
 // Which agent the loop hands its builder: a repository's own, else the
 // loop's shared one. Pure: the machine's update, one message at a time.

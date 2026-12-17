@@ -2,6 +2,7 @@
 // ever meets it. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import { declare, proofFor } from "./Fetch.test-support.ts";
 import * as Name from "./Name.ts";
 import {
@@ -38,7 +39,9 @@ it.effect.prop(
         expect(secret.name, `${each.id}: the name is the text`).toBe(each.text);
         expect(secret.object, `${each.id}: the object`).toBe(`secret:${each.text}`);
         expect(secret.object, `${each.id}: the object is the proof's`).toBe(proofFor(each.text));
-        expect(Name.object(each.text), `${each.id}: the object function agrees`).toBe(`secret:${each.text}`);
+        expect(Name.object(each.text), `${each.id}: the object function agrees`).toBe(
+          `secret:${each.text}`,
+        );
         expect(declare(each.text).object, `${each.id}: one name, one object`).toBe(secret.object);
       }
 

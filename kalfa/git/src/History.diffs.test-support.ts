@@ -2,7 +2,9 @@
 // history value; History.test-support.ts re-exports what the laws use.
 
 import { createHash } from "node:crypto";
+
 import { Predicate, Result, Schema } from "effect";
+
 import type { FileSpec, History } from "./History.draw.test-support.ts";
 import { utf8, byBytes } from "./History.values.test-support.ts";
 
@@ -13,10 +15,13 @@ import { utf8, byBytes } from "./History.values.test-support.ts";
 export const NO_BYTES = new Uint8Array();
 
 /** One character for each byte, so a text of bytes compares and prints exactly. */
-const latin1 = (octets: Uint8Array): string => Array.from(octets, (octet) => String.fromCharCode(octet)).join("");
+const latin1 = (octets: Uint8Array): string =>
+  Array.from(octets, (octet) => String.fromCharCode(octet)).join("");
 
 export const joined = (...parts: ReadonlyArray<string | ReadonlyArray<number>>): Uint8Array =>
-  Uint8Array.from(parts.flatMap((part) => (Predicate.isString(part) ? [...utf8(part)] : [...part])));
+  Uint8Array.from(
+    parts.flatMap((part) => (Predicate.isString(part) ? [...utf8(part)] : [...part])),
+  );
 
 /** git's own rule for a file it does not split into lines: a NUL byte among the first 8000. */
 const hasNul = (octets: Uint8Array): boolean => octets.subarray(0, 8000).includes(0);
@@ -49,18 +54,24 @@ export interface LineEdit {
  * from 1: in the old file for a removed line, in the new file for an added one. A file the generator draws has one smallest diff,
  * so any smallest diff is the one git prints.
  */
-const lineEdits = (before: ReadonlyArray<string>, after: ReadonlyArray<string>): ReadonlyArray<LineEdit> => {
+const lineEdits = (
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): ReadonlyArray<LineEdit> => {
   const n = before.length;
   const m = after.length;
   // `longest.get(i, j)` is the length of the longest common run of `before` from i and `after` from j.
   const table = new Map<number, number>();
-  const longest = (i: number, j: number): number => (i >= n || j >= m ? 0 : (table.get(i * (m + 1) + j) ?? 0));
+  const longest = (i: number, j: number): number =>
+    i >= n || j >= m ? 0 : (table.get(i * (m + 1) + j) ?? 0);
 
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
       table.set(
         i * (m + 1) + j,
-        before[i] === after[j] ? longest(i + 1, j + 1) + 1 : Math.max(longest(i + 1, j), longest(i, j + 1)),
+        before[i] === after[j]
+          ? longest(i + 1, j + 1) + 1
+          : Math.max(longest(i + 1, j), longest(i, j + 1)),
       );
     }
   }
@@ -85,7 +96,10 @@ const lineEdits = (before: ReadonlyArray<string>, after: ReadonlyArray<string>):
   return edits;
 };
 
-const lineChanges = (before: ReadonlyArray<string>, after: ReadonlyArray<string>): ReadonlyArray<string> =>
+const lineChanges = (
+  before: ReadonlyArray<string>,
+  after: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
   lineEdits(before, after).map((edit) => `${edit.kind === "Removed" ? "-" : "+"}${edit.text}`);
 
 const isLink = (mode: FileSpec["mode"]): boolean => mode === "120000";
@@ -95,18 +109,32 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
 
 // What a changed file adds to the key: a binary file by the bytes on both sides (git names it by its two blobs), a text file by
 // its removed and added lines in order. `all` is a file that changed kind, whose every old line is removed and every new one added.
-const body = (before: Uint8Array | undefined, after: Uint8Array | undefined, all: boolean): ReadonlyArray<string> => {
+const body = (
+  before: Uint8Array | undefined,
+  after: Uint8Array | undefined,
+  all: boolean,
+): ReadonlyArray<string> => {
   if (hasNul(before ?? NO_BYTES) || hasNul(after ?? NO_BYTES)) {
-    return ["binary", before === undefined ? "-" : latin1(before), after === undefined ? "-" : latin1(after)];
+    return [
+      "binary",
+      before === undefined ? "-" : latin1(before),
+      after === undefined ? "-" : latin1(after),
+    ];
   }
 
   const old = splitLines(before ?? NO_BYTES);
   const next = splitLines(after ?? NO_BYTES);
 
-  return all ? [...old.map((line) => `-${line}`), ...next.map((line) => `+${line}`)] : lineChanges(old, next);
+  return all
+    ? [...old.map((line) => `-${line}`), ...next.map((line) => `+${line}`)]
+    : lineChanges(old, next);
 };
 
-const section = (path: string, before: FileSpec | undefined, after: FileSpec | undefined): ReadonlyArray<string> => {
+const section = (
+  path: string,
+  before: FileSpec | undefined,
+  after: FileSpec | undefined,
+): ReadonlyArray<string> => {
   if (before === undefined && after !== undefined) {
     return ["new", path, after.mode, ...body(undefined, after.content, false)];
   }
@@ -133,7 +161,11 @@ const section = (path: string, before: FileSpec | undefined, after: FileSpec | u
 const changedSections = (
   before: ReadonlyArray<FileSpec>,
   after: ReadonlyArray<FileSpec>,
-): ReadonlyArray<{ readonly path: string; readonly from: FileSpec | undefined; readonly to: FileSpec | undefined }> => {
+): ReadonlyArray<{
+  readonly path: string;
+  readonly from: FileSpec | undefined;
+  readonly to: FileSpec | undefined;
+}> => {
   const was = new Map(before.map((each) => [each.path, each]));
   const now = new Map(after.map((each) => [each.path, each]));
 
@@ -142,7 +174,10 @@ const changedSections = (
     .map((path) => ({ path, from: was.get(path), to: now.get(path) }))
     .filter(
       ({ from, to }) =>
-        from === undefined || to === undefined || from.mode !== to.mode || !sameBytes(from.content, to.content),
+        from === undefined ||
+        to === undefined ||
+        from.mode !== to.mode ||
+        !sameBytes(from.content, to.content),
     );
 };
 
@@ -152,18 +187,28 @@ const changedSections = (
  * their own ends, or both sides' bytes for a binary file. It holds no blob id of a text file and no line number. Two changes
  * have one patch id exactly when their keys are equal, and `undefined` is no change.
  */
-export const changeKey = (before: ReadonlyArray<FileSpec>, after: ReadonlyArray<FileSpec>): string | undefined => {
-  const sections = changedSections(before, after).map(({ path, from, to }) => section(path, from, to));
+export const changeKey = (
+  before: ReadonlyArray<FileSpec>,
+  after: ReadonlyArray<FileSpec>,
+): string | undefined => {
+  const sections = changedSections(before, after).map(({ path, from, to }) =>
+    section(path, from, to),
+  );
 
   return sections.length === 0 ? undefined : JSON.stringify(sections);
 };
 
 /** How many files two sets of files differ in: a file that changes kind counts once. */
-export const changedFiles = (before: ReadonlyArray<FileSpec>, after: ReadonlyArray<FileSpec>): number =>
-  changedSections(before, after).length;
+export const changedFiles = (
+  before: ReadonlyArray<FileSpec>,
+  after: ReadonlyArray<FileSpec>,
+): number => changedSections(before, after).length;
 
 /** The bytes of content a diff compares: each changed file's bytes before and after, none for a side the file lacks. */
-export const comparedBytes = (before: ReadonlyArray<FileSpec>, after: ReadonlyArray<FileSpec>): number =>
+export const comparedBytes = (
+  before: ReadonlyArray<FileSpec>,
+  after: ReadonlyArray<FileSpec>,
+): number =>
   changedSections(before, after).reduce(
     (total, { from, to }) => total + (from?.content.length ?? 0) + (to?.content.length ?? 0),
     0,
@@ -177,7 +222,9 @@ export const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: tru
 
 /** A line as bytes of text (one character for each byte) read as UTF-8, or `undefined` when its bytes are not UTF-8. */
 const decodedLine = (line: string): string | undefined => {
-  const decoded = Result.try(() => strictUtf8.decode(Uint8Array.from(line, (character) => character.charCodeAt(0))));
+  const decoded = Result.try(() =>
+    strictUtf8.decode(Uint8Array.from(line, (character) => character.charCodeAt(0))),
+  );
 
   return Result.isSuccess(decoded) ? decoded.success : undefined;
 };
@@ -188,13 +235,19 @@ const RemovedLine = Schema.TaggedStruct("Removed", { at: Schema.Int, text: Schem
 
 const AddedLine = Schema.TaggedStruct("Added", { at: Schema.Int, text: Schema.String });
 
-const TextContent = Schema.TaggedStruct("Text", { lines: Schema.Array(Schema.Union([RemovedLine, AddedLine])) });
+const TextContent = Schema.TaggedStruct("Text", {
+  lines: Schema.Array(Schema.Union([RemovedLine, AddedLine])),
+});
 
 const BinaryContent = Schema.TaggedStruct("Binary", {});
 
 const ModelContentSchema = Schema.Union([TextContent, BinaryContent]);
 
-const NewFile = Schema.TaggedStruct("New", { path: Schema.String, after: ModelEntry, content: ModelContentSchema });
+const NewFile = Schema.TaggedStruct("New", {
+  path: Schema.String,
+  after: ModelEntry,
+  content: ModelContentSchema,
+});
 
 const DeletedFile = Schema.TaggedStruct("Deleted", {
   path: Schema.String,
@@ -239,7 +292,10 @@ const modelEntry = (spec: FileSpec) => ({ mode: spec.mode, blob: blobId(spec.con
 // The content of one changed file, or undefined when a line of it is not UTF-8. Bytes that did not change (a mode-only change)
 // hold no line, binary or not, as git prints no line for them; a file that changes kind (a link made a file) removes every old
 // line and adds every new one.
-const modelContent = (from: FileSpec | undefined, to: FileSpec | undefined): ModelContent | undefined => {
+const modelContent = (
+  from: FileSpec | undefined,
+  to: FileSpec | undefined,
+): ModelContent | undefined => {
   const kind = from !== undefined && to !== undefined && isLink(from.mode) !== isLink(to.mode);
 
   if (!kind && from !== undefined && to !== undefined && sameBytes(from.content, to.content)) {
@@ -286,7 +342,9 @@ const modelFile = (
   content: ModelContent,
 ): ModelFile | undefined => {
   if (from === undefined) {
-    return to === undefined ? undefined : ModelDiff.New.make({ path, after: modelEntry(to), content });
+    return to === undefined
+      ? undefined
+      : ModelDiff.New.make({ path, after: modelEntry(to), content });
   }
 
   return to === undefined
@@ -299,7 +357,10 @@ const modelFile = (
  * has and its lines as one smallest diff gives them; `[]` for the same files. A text file that holds a line that is not UTF-8
  * fails the whole diff, naming the first such file in path order.
  */
-export const diffModel = (before: ReadonlyArray<FileSpec>, after: ReadonlyArray<FileSpec>): DiffModel => {
+export const diffModel = (
+  before: ReadonlyArray<FileSpec>,
+  after: ReadonlyArray<FileSpec>,
+): DiffModel => {
   const files: Array<ModelFile> = [];
 
   for (const { path, from, to } of changedSections(before, after)) {
@@ -321,7 +382,11 @@ export const diffModel = (before: ReadonlyArray<FileSpec>, after: ReadonlyArray<
 
 /** How many lines a model diff holds in all. */
 export const diffLines = (files: ReadonlyArray<ModelFile>): number =>
-  files.reduce((total, each) => total + (Predicate.isTagged(each.content, "Text") ? each.content.lines.length : 0), 0);
+  files.reduce(
+    (total, each) =>
+      total + (Predicate.isTagged(each.content, "Text") ? each.content.lines.length : 0),
+    0,
+  );
 
 /** One edit the generator draws: the commits it goes from and to, the files of both, and the model's key of the change. */
 export interface EditCase {

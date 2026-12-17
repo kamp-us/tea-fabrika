@@ -21,6 +21,7 @@ import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { type Declared, evaluate } from "./internal/evaluate.ts";
 import { mint, type Proof, sealed } from "./internal/proof.ts";
 import type { Tuples } from "./Relation.ts";
@@ -80,36 +81,53 @@ export interface Model<T extends Types> {
   /** Declares one more object type: who may hold each relation, and each permission's rewrite. */
   readonly type: <
     const N extends string,
-    const R extends { readonly [relation: string]: ReadonlyArray<(keyof T & string) | N> } = Record<never, never>,
+    const R extends { readonly [relation: string]: ReadonlyArray<(keyof T & string) | N> } = Record<
+      never,
+      never
+    >,
     P extends string = never,
   >(
     name: N,
     shape: {
       readonly relations?: R;
-      readonly permissions?: { readonly [K in P]: (p: Rewrites<(keyof R & string) | P>) => Rewrite };
+      readonly permissions?: {
+        readonly [K in P]: (p: Rewrites<(keyof R & string) | P>) => Rewrite;
+      };
     },
-  ) => Model<T & { readonly [K in N]: { readonly relations: keyof R & string; readonly permissions: P } }>;
+  ) => Model<
+    T & { readonly [K in N]: { readonly relations: keyof R & string; readonly permissions: P } }
+  >;
   /** A ref to one object of a declared type. */
   readonly ref: <N extends keyof T & string>(type: N, id: string) => Ref<N>;
 }
 
 const rewrites: Rewrites<string> = { union: (...names) => ({ [RewriteTypeId]: names }) };
 
-const build = <T extends Types>(name: string, declared: ReadonlyMap<string, Declared>): Model<T> => ({
+const build = <T extends Types>(
+  name: string,
+  declared: ReadonlyMap<string, Declared>,
+): Model<T> => ({
   name,
   declared,
   type: <
     const N extends string,
-    const R extends { readonly [relation: string]: ReadonlyArray<(keyof T & string) | N> } = Record<never, never>,
+    const R extends { readonly [relation: string]: ReadonlyArray<(keyof T & string) | N> } = Record<
+      never,
+      never
+    >,
     P extends string = never,
   >(
     type: N,
     shape: {
       readonly relations?: R;
-      readonly permissions?: { readonly [K in P]: (p: Rewrites<(keyof R & string) | P>) => Rewrite };
+      readonly permissions?: {
+        readonly [K in P]: (p: Rewrites<(keyof R & string) | P>) => Rewrite;
+      };
     },
   ) =>
-    build<T & { readonly [K in N]: { readonly relations: keyof R & string; readonly permissions: P } }>(
+    build<
+      T & { readonly [K in N]: { readonly relations: keyof R & string; readonly permissions: P } }
+    >(
       name,
       new Map(declared).set(type, {
         relations: new Set(Rec.keys(shape.relations ?? {})),
@@ -136,13 +154,16 @@ export const make = (name: string): Model<Record<never, never>> => build(name, n
  *
  * @category errors
  */
-export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()("Denied", {
-  /** The subject checked, as a ref: `person:<person>`. */
-  subject: Schema.String,
-  permission: Schema.String,
-  /** The object checked, as a ref. */
-  object: Schema.String,
-}) {}
+export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()(
+  "Denied",
+  {
+    /** The subject checked, as a ref: `person:<person>`. */
+    subject: Schema.String,
+    permission: Schema.String,
+    /** The object checked, as a ref. */
+    object: Schema.String,
+  },
+) {}
 
 /**
  * A right: the context key of its proof, and its check.
@@ -158,7 +179,11 @@ export type PermissionClass<Self, Id extends string, On extends string> = Contex
    * Checks the right for `sender` on `object` in these tuples. A person and an agent are both
    * checked as `person:<for>`: an agent is capped by its person (0526).
    */
-  readonly within: (tuples: Tuples, sender: Sender, object: Ref<On>) => Result.Result<Proof<Self>, Denied>;
+  readonly within: (
+    tuples: Tuples,
+    sender: Sender,
+    object: Ref<On>,
+  ) => Result.Result<Proof<Self>, Denied>;
 };
 
 /**
@@ -169,14 +194,23 @@ export type PermissionClass<Self, Id extends string, On extends string> = Contex
  */
 export const Permission =
   <Self>() =>
-  <const Id extends string, T extends Types, const On extends keyof T & string, const P extends T[On]["permissions"]>(
+  <
+    const Id extends string,
+    T extends Types,
+    const On extends keyof T & string,
+    const P extends T[On]["permissions"],
+  >(
     id: Id,
     config: { readonly model: Model<T>; readonly on: On; readonly permission: P },
   ): PermissionClass<Self, Id, On> => {
     const { model, permission } = config;
     const key = Context.Service<Self, Proof<Self>>()(id);
 
-    const within = (tuples: Tuples, sender: Sender, object: Ref<On>): Result.Result<Proof<Self>, Denied> => {
+    const within = (
+      tuples: Tuples,
+      sender: Sender,
+      object: Ref<On>,
+    ): Result.Result<Proof<Self>, Denied> => {
       const subject = `person:${sender.for}`;
       const holds = (rows: Tuples) => evaluate(model.declared, rows, subject, permission, object);
 

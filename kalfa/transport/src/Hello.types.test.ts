@@ -4,8 +4,17 @@ import { assert, expectTypeOf, it } from "@effect/vitest";
 import { Context, Duration, Effect, Exit, Layer, Option, Schema, Stream } from "effect";
 import type { Scope } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, Transport } from "./index.ts";
-import type { Answer, Connected, FormatError, Frame, Hello, NoSharedVersion, Stalled } from "./index.ts";
+import type {
+  Answer,
+  Connected,
+  FormatError,
+  Frame,
+  Hello,
+  NoSharedVersion,
+  Stalled,
+} from "./index.ts";
 import {
   Challenge,
   challengeFrom,
@@ -23,23 +32,35 @@ import {
   connectionCases,
 } from "./Transport.test-support.ts";
 
-class Signer extends Context.Service<Signer, { readonly sign: (nonce: string) => typeof Proof.Type }>()(
-  "@kalfa/transport/test/Signer",
+class Signer extends Context.Service<
+  Signer,
+  { readonly sign: (nonce: string) => typeof Proof.Type }
+>()("@kalfa/transport/test/Signer") {}
+
+class SignError extends Schema.TaggedError<SignError, { readonly brand: unique symbol }>()(
+  "SignError",
+  {
+    word: Schema.String,
+  },
 ) {}
 
-class SignError extends Schema.TaggedError<SignError, { readonly brand: unique symbol }>()("SignError", {
-  word: Schema.String,
-}) {}
+class NeedsDecoding extends Context.Service<NeedsDecoding, string>()(
+  "@kalfa/transport/test/NeedsDecoding",
+) {}
 
-class NeedsDecoding extends Context.Service<NeedsDecoding, string>()("@kalfa/transport/test/NeedsDecoding") {}
+class NeedsEncoding extends Context.Service<NeedsEncoding, string>()(
+  "@kalfa/transport/test/NeedsEncoding",
+) {}
 
-class NeedsEncoding extends Context.Service<NeedsEncoding, string>()("@kalfa/transport/test/NeedsEncoding") {}
-
-class NeedsAnswering extends Context.Service<NeedsAnswering, string>()("@kalfa/transport/test/NeedsAnswering") {}
+class NeedsAnswering extends Context.Service<NeedsAnswering, string>()(
+  "@kalfa/transport/test/NeedsAnswering",
+) {}
 
 // D12 (ticket 2069): connect's error gains Stalled on every line below. Plant: type `make`'s parameter as `unknown` (the `challenge.nonce` line fails); drop `Scope` from the needs; drop `E` from the errors
 // (the `SignError` line fails).
-const connectTypes = (sign: (nonce: string) => Effect.Effect<typeof Proof.Type, SignError, Signer>) => {
+const connectTypes = (
+  sign: (nonce: string) => Effect.Effect<typeof Proof.Type, SignError, Signer>,
+) => {
   const connecting = Transport.connect({
     versions: [1, 2],
     features: ["spans"],
@@ -60,7 +81,11 @@ const connectTypes = (sign: (nonce: string) => Effect.Effect<typeof Proof.Type, 
 };
 
 /** The plan's sketch: connect, then a chain on the socket it gave, with the stand-in and the format provided. */
-const sketch = (values: Stream.Stream<Message>, stand: Socket.Socket, versions: ReadonlyArray<number>) =>
+const sketch = (
+  values: Stream.Stream<Message>,
+  stand: Socket.Socket,
+  versions: ReadonlyArray<number>,
+) =>
   Effect.gen(function* () {
     const connected = yield* Transport.connect({
       versions,
@@ -77,7 +102,10 @@ const sketch = (values: Stream.Stream<Message>, stand: Socket.Socket, versions: 
       Stream.runDrain,
       Effect.provideService(Socket.Socket, connected.socket),
     );
-  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(Format.layerJsonRpc, Layer.succeed(Socket.Socket, stand))));
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(Format.layerJsonRpc, Layer.succeed(Socket.Socket, stand))),
+  );
 
 it.effect.prop(
   "D8 type and run: connect for the test app's schemas and a make of Effect<Proof, SignError, Signer> is Effect<Connected<SignInAnswer>, NoSharedVersion | SocketError | FormatError | Stalled | SignError, Socket | Format | Scope | Signer> with make's challenge typed and no annotation, and the sketch's chain, provided the stand-in and the format, is Effect<void, ..., never> and runs",
@@ -111,7 +139,10 @@ it.effect.prop(
         }),
       );
 
-      const run = yield* settled(sketch(Stream.empty, standIn.socket, each.gateway.versions), TURNS);
+      const run = yield* settled(
+        sketch(Stream.empty, standIn.socket, each.gateway.versions),
+        TURNS,
+      );
       assert.isTrue(Option.exists(run, Exit.isSuccess), "the sketch ends, and succeeds");
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -146,7 +177,13 @@ const optionTypes = (
     >
   >();
 
-  const explicit = Transport.connect<typeof Challenge, typeof Proof, typeof SignInAnswer, never, never>({
+  const explicit = Transport.connect<
+    typeof Challenge,
+    typeof Proof,
+    typeof SignInAnswer,
+    never,
+    never
+  >({
     versions: [1],
     features: [],
     challenge: Challenge,
@@ -251,7 +288,18 @@ const optionTypes = (
     answer: SignInAnswer,
   });
 
-  return [plain, explicit, topped, unknowns, loosened, needing, tuples, held, refusedPlain, refusedType];
+  return [
+    plain,
+    explicit,
+    topped,
+    unknowns,
+    loosened,
+    needing,
+    tuples,
+    held,
+    refusedPlain,
+    refusedType,
+  ];
 };
 
 it("D6 type: every way the options are typed compiles with the plan's types (no type arguments, explicit ones, Top, Unknown, any, services in R, readonly tuples), and a make that gives a plain value or an Effect of another type is refused", () => {
@@ -260,7 +308,10 @@ it("D6 type: every way the options are typed compiles with the plan's types (no 
 
 // Plant: make `accept` need `Socket.Socket` (the needs line fails); let `answer` take a `FormatError` (the `expectTypeOf` line fails); let
 // `answer` take a bare `{ version }` (the `@ts-expect-error` line is unused: TS2578).
-const gatewayTypes = (frame: Frame, needsDecoding: Schema.Codec<string, string, NeedsDecoding, never>) => {
+const gatewayTypes = (
+  frame: Frame,
+  needsDecoding: Schema.Codec<string, string, NeedsDecoding, never>,
+) => {
   const accepting = Transport.accept({ versions: [1], hello: Proof })(frame);
   expectTypeOf(accepting).toEqualTypeOf<
     Effect.Effect<Hello<typeof Proof.Type>, NoSharedVersion | FormatError, Format>
@@ -285,7 +336,9 @@ const gatewayTypes = (frame: Frame, needsDecoding: Schema.Codec<string, string, 
   // `answer` takes an Answer or a NoSharedVersion and nothing else: the first line says so for every other type, a FormatError
   // included, and the second refuses a value that is not whole. The refusal below is a plain value, since a FormatError is an Effect,
   // and passing one draws the Effect plugin's own error beside the compiler's, which a `@ts-expect-error` cannot own.
-  expectTypeOf(Transport.answer(SignInAnswer)).parameter(0).toEqualTypeOf<Answer<SignInAnswer> | NoSharedVersion>();
+  expectTypeOf(Transport.answer(SignInAnswer))
+    .parameter(0)
+    .toEqualTypeOf<Answer<SignInAnswer> | NoSharedVersion>();
 
   const refusing = () =>
     // @ts-expect-error an answer without its ping and its answer is no Answer.

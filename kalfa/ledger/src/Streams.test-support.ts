@@ -2,6 +2,7 @@
 // list sent to a RemoteLedger past the types. Each law applies, to each value it draws, one value made for every class the plan names, so every class is reached
 // in every run.
 import { Arbitrary, Array as Arr, Effect, Stream } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import { between, NAME_CHARS, textBetween } from "./Ledger.test-support.ts";
 import { appendRaw, entryFor, put, type Remote } from "./Wait.test-support.ts";
@@ -10,10 +11,15 @@ import { appendRaw, entryFor, put, type Remote } from "./Wait.test-support.ts";
 type Drawn<A> = A extends Arbitrary.Arbitrary<infer B> ? B : never;
 
 /** A list run to its end, sent as written past the types: the names it gave, in the order it gave them. */
-export const listRaw = (ledger: Remote, prefix: unknown): Effect.Effect<ReadonlyArray<string>, Errors.Failure> =>
+export const listRaw = (
+  ledger: Remote,
+  prefix: unknown,
+): Effect.Effect<ReadonlyArray<string>, Errors.Failure> =>
   Stream.runCollect(
     Stream.unwrap(
-      Effect.sync((): Stream.Stream<string, Errors.Failure> => Reflect.apply(ledger.streams, ledger, [prefix])),
+      Effect.sync((): Stream.Stream<string, Errors.Failure> =>
+        Reflect.apply(ledger.streams, ledger, [prefix]),
+      ),
     ),
   );
 
@@ -46,7 +52,19 @@ export const NAME_POOL: ReadonlyArray<string> = [
 ];
 
 /** The characters a drawn name holds: a name's, the wildcards, a slash and characters of 2 and 4 bytes. */
-const DRAWN_CHARS: ReadonlyArray<string> = [...NAME_CHARS, "%", "_", "*", "?", "[", ".", "\\", "/", "é", "😀"];
+const DRAWN_CHARS: ReadonlyArray<string> = [
+  ...NAME_CHARS,
+  "%",
+  "_",
+  "*",
+  "?",
+  "[",
+  ".",
+  "\\",
+  "/",
+  "é",
+  "😀",
+];
 
 /** What the listing laws draw once: names past the pool, how many entries each name holds, the order they are written in, and how often a refused stream is tried. */
 export const namesTexture = Arbitrary.all({
@@ -60,10 +78,14 @@ export const namesTexture = Arbitrary.all({
 type NamesTexture = Drawn<typeof namesTexture>;
 
 /** The names a run writes: the pool and the drawn names, each once. */
-export const namesOf = (texture: NamesTexture): ReadonlyArray<string> => [...new Set([...NAME_POOL, ...texture.extra])];
+export const namesOf = (texture: NamesTexture): ReadonlyArray<string> => [
+  ...new Set([...NAME_POOL, ...texture.extra]),
+];
 
 /** The appends of a run: each name as often as its drawn count (the first at least twice, so a list that gives a name per entry is seen), in a drawn order. */
-const namedMoves = (texture: NamesTexture): ReadonlyArray<{ readonly stream: string; readonly id: string }> => {
+const namedMoves = (
+  texture: NamesTexture,
+): ReadonlyArray<{ readonly stream: string; readonly id: string }> => {
   const moves = namesOf(texture).flatMap((name, at) =>
     Arr.range(1, (texture.counts[at] ?? 1) + (at === 0 ? 1 : 0)).map((count) => ({
       stream: name,
@@ -106,7 +128,9 @@ export const prefixesOf = (names: ReadonlyArray<string>): ReadonlyArray<string> 
       name.toUpperCase(),
       name.toLowerCase(),
       ...WILDCARDS.flatMap((wildcard) =>
-        chars.length < 2 ? [] : [`${chars.slice(0, -1).join("")}${wildcard}`, `${Arr.getUnsafe(chars, 0)}${wildcard}`],
+        chars.length < 2
+          ? []
+          : [`${chars.slice(0, -1).join("")}${wildcard}`, `${Arr.getUnsafe(chars, 0)}${wildcard}`],
       ),
     ];
   });
@@ -145,7 +169,11 @@ export const refusedOnly = (
       stream: "ci/refused/body",
       answer: said.badEntry("body"),
       refused: (ledger, at) =>
-        appendRaw(ledger, { stream: "ci/refused/body", id: `r${at}`, entry: { type: "T", body: undefined } }),
+        appendRaw(ledger, {
+          stream: "ci/refused/body",
+          id: `r${at}`,
+          entry: { type: "T", body: undefined },
+        }),
       kept: (ledger) => put(ledger, "ci/refused/body", "k", entryFor("k", 0)),
     },
     {
@@ -158,8 +186,11 @@ export const refusedOnly = (
       stream: "ci/refused/conflict",
       answer: said.conflict(1, 0),
       refused: (ledger, at) =>
-        put(ledger, "ci/refused/conflict", `r${at}`, entryFor(`r${at}`, 0), { expectedRevision: 1 }),
-      kept: (ledger) => put(ledger, "ci/refused/conflict", "k", entryFor("k", 0), { expectedRevision: 0 }),
+        put(ledger, "ci/refused/conflict", `r${at}`, entryFor(`r${at}`, 0), {
+          expectedRevision: 1,
+        }),
+      kept: (ledger) =>
+        put(ledger, "ci/refused/conflict", "k", entryFor("k", 0), { expectedRevision: 0 }),
     },
   ];
 };
@@ -178,14 +209,23 @@ export const prefixesOfOne = (name: string): ReadonlyArray<string> => {
 export const LONE_PREFIXES: ReadonlyArray<string> = ["\uD83D", "\uDE00", "ci\uD800", "\uDE00x"];
 
 /** The prefixes of (l) through a cast that are no text: none, a number, null, a record with no prototype and a symbol. */
-export const BAD_PREFIXES: ReadonlyArray<unknown> = [undefined, 7, null, Object.create(null), Symbol("prefix")];
+export const BAD_PREFIXES: ReadonlyArray<unknown> = [
+  undefined,
+  7,
+  null,
+  Object.create(null),
+  Symbol("prefix"),
+];
 
 /** What the handle law draws once: a run of appends over several streams, and the handle each call goes through (m). */
 export const handlesTexture = Arbitrary.all({
   streams: between(2, 5),
-  moves: Arbitrary.array(Arbitrary.all({ stream: between(0, 4), via: between(0, 1), back: between(0, 1) }), {
-    minLength: 2,
-    maxLength: 40,
-  }),
+  moves: Arbitrary.array(
+    Arbitrary.all({ stream: between(0, 4), via: between(0, 1), back: between(0, 1) }),
+    {
+      minLength: 2,
+      maxLength: 40,
+    },
+  ),
   leaf: between(0, 1_000_000),
 });

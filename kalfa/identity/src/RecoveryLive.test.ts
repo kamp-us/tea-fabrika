@@ -3,6 +3,7 @@
 // after every step. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
+
 import { sceneTexture } from "./History.test-support.ts";
 import { InviteState, type Kind, Origin, State } from "./Key.ts";
 import { SEED } from "./Keys.test-support.ts";
@@ -73,9 +74,12 @@ it.effect.prop(
 
       for (const sheet of project.keys.filter((key) => key.kind === "recovery")) {
         const first = keptValues.find((signed) => signed.body.includes(sheet.id));
-        const signer = first === undefined ? undefined : Option.getOrUndefined(project.key(first.key));
+        const signer =
+          first === undefined ? undefined : Option.getOrUndefined(project.key(first.key));
 
-        expect(signer?.human, `the sheet ${sheet.id}: the first change that named it`).toBe(sheet.human);
+        expect(signer?.human, `the sheet ${sheet.id}: the first change that named it`).toBe(
+          sheet.human,
+        );
       }
     }),
   { arbitrary: { runs: 60, seed: SEED } },

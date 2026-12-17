@@ -5,6 +5,7 @@
 // Public contract for the builder: prepare(path, settings options), then open(prepared, operator options).
 import { DatabaseSync } from "node:sqlite"; // edge: synchronous transactions are the ledger's driver contract
 import { inspect } from "node:util"; // edge: JSON omits Error's non-enumerable diagnostic fields
+
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as SettingsSnapshot from "@kalfa/config/Snapshot";
@@ -31,8 +32,8 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import * as Id from "../../Id.ts";
 import { Doorbell, Ledger, LedgerError } from "../../ledger/Ledger.ts";
 import * as LedgerSql from "../../ledger/LedgerSql.ts";
@@ -46,14 +47,22 @@ import * as OpenRepository from "./OpenRepository.ts";
 import * as RepositoriesGit from "./RepositoriesGit.ts";
 
 /** A failed confirm whose message carries the secret, so a leak of it shows in every output. */
-class ConfirmFault extends Schema.TaggedError<ConfirmFault, { readonly brand: unique symbol }>()("ConfirmFault", {
-  message: Schema.String,
-}) {}
+class ConfirmFault extends Schema.TaggedError<ConfirmFault, { readonly brand: unique symbol }>()(
+  "ConfirmFault",
+  {
+    message: Schema.String,
+  },
+) {}
 
 const services = Layer.mergeAll(NodeServices.layer, RepositoryOpenTest.toml, Digest.layerWebCrypto);
 
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
-  fc.nat().map((seed) => Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!);
+  fc
+    .nat()
+    .map(
+      (seed) =>
+        Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!,
+    );
 
 const ids = generated(Id.InputId);
 
@@ -115,9 +124,29 @@ describe("T878 composed repository opening", () => {
                 'fabrika-version = "bad"\n',
               ];
 
-              const reasons = [null, null, null, "version", "scope", "unknown", "syntax", "unknown", "invalid"];
+              const reasons = [
+                null,
+                null,
+                null,
+                "version",
+                "scope",
+                "unknown",
+                "syntax",
+                "unknown",
+                "invalid",
+              ];
               const lines = [null, null, 3, 1, 2, 2, 2, 2, 1];
-              const keys = [null, null, null, "fabrika-version", "instance.port", null, null, null, "fabrika-version"];
+              const keys = [
+                null,
+                null,
+                null,
+                "fabrika-version",
+                "instance.port",
+                null,
+                null,
+                null,
+                "fabrika-version",
+              ];
 
               for (const c of cells) {
                 personReads = 0;
@@ -125,7 +154,10 @@ describe("T878 composed repository opening", () => {
                 const index = c.pick % docs.length;
                 invalidPerson = c.move % 2 !== 0 && reasons[index] === null;
                 const padding = c.move % 6;
-                const body = docs[index] === null ? null : Function.pipe("\n", Str.repeat(padding)) + docs[index]!;
+                const body =
+                  docs[index] === null
+                    ? null
+                    : Function.pipe("\n", Str.repeat(padding)) + docs[index]!;
 
                 const result = yield* OpenRepository.prepare("selected-repo", options).pipe(
                   Effect.provide([reader(body, touches), fs, counted]),
@@ -134,13 +166,19 @@ describe("T878 composed repository opening", () => {
 
                 expect(Exit.isSuccess(result)).toBe(reasons[index] === null && !invalidPerson);
                 expect(personReads).toBe(index === 3 || index === 6 || index === 8 ? 0 : 1);
-                expect(Arr.filter(parsed, (value) => value === body)).toHaveLength(body === null ? 0 : 1);
+                expect(Arr.filter(parsed, (value) => value === body)).toHaveLength(
+                  body === null ? 0 : 1,
+                );
 
                 if (Exit.isSuccess(result)) {
                   const saved = result.value.settings;
                   const checked = yield* SettingsSnapshot.read(Declarations.all, saved);
                   expect(checked.values.port).toBe(port);
-                  expect(saved.origins["instance.port"]).toEqual({ _tag: "file", file: personName, line: 4 });
+                  expect(saved.origins["instance.port"]).toEqual({
+                    _tag: "file",
+                    file: personName,
+                    line: 4,
+                  });
 
                   if (index === 2) {
                     expect(saved.origins["fabrika-version"]).toEqual({
@@ -154,7 +192,9 @@ describe("T878 composed repository opening", () => {
                   expect(result.value.snapshot.commit).toBe(repoSnapshot(body).commit);
                 } else {
                   expect(Arr.some(result.cause.reasons, (r) => r._tag === "Fail")).toBe(true);
-                  const failure = Option.getOrUndefined(Arr.findFirst(result.cause.reasons, (r) => r._tag === "Fail"));
+                  const failure = Option.getOrUndefined(
+                    Arr.findFirst(result.cause.reasons, (r) => r._tag === "Fail"),
+                  );
 
                   if (failure?._tag === "Fail") {
                     expect(failure.error.reason._tag).toBe("InvalidDocument");
@@ -192,10 +232,13 @@ const forms = (word: string) => [
 it.effect.prop(
   "L8: injected opening traces leave import, build and start tripwires untouched",
   {
-    cells: Arbitrary.array(Arbitrary.schema(Schema.Struct({ move: Schema.Natural, pick: Schema.Natural })), {
-      minLength: 1,
-      maxLength: 8,
-    }),
+    cells: Arbitrary.array(
+      Arbitrary.schema(Schema.Struct({ move: Schema.Natural, pick: Schema.Natural })),
+      {
+        minLength: 1,
+        maxLength: 8,
+      },
+    ),
     selection: Id.InputId,
     request: Id.InputId,
     actor: Id.Person,
@@ -343,7 +386,8 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                 const body = Match.value(source).pipe(
                   Match.when(
                     0,
-                    () => `fabrika-version = "0.0.0"\n[unknown]\nvalue = ${Formatter.formatJson(secret)}\n`,
+                    () =>
+                      `fabrika-version = "0.0.0"\n[unknown]\nvalue = ${Formatter.formatJson(secret)}\n`,
                   ),
                   Match.when(3, () => `fabrika-version = ${Formatter.formatJson(secret)}\n`),
                   Match.when(4, () => `[${Formatter.formatJson(secret)}]\nvalue = true\n`),
@@ -357,7 +401,9 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                   makeDirectory: () => Effect.void,
                   writeFileString: () => Effect.void,
                   readFileString: () =>
-                    Effect.succeed(source === 6 ? `[instance]\nport = ${JSON.stringify(secret)}\n` : ""),
+                    Effect.succeed(
+                      source === 6 ? `[instance]\nport = ${JSON.stringify(secret)}\n` : "",
+                    ),
                 });
 
                 const spawner = ChildProcessSpawner.make((command) => {
@@ -372,7 +418,10 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
 
                   if (args.includes("--show-toplevel")) {
                     output = folder;
-                  } else if (args.includes("--show-object-format") && args.includes("--git-common-dir")) {
+                  } else if (
+                    args.includes("--show-object-format") &&
+                    args.includes("--git-common-dir")
+                  ) {
                     output = `sha1\n${folder}/.git\n`;
                   } else if (args.includes("config") || args.includes("--get-url")) {
                     output = `${url}/${index}`;
@@ -390,7 +439,9 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
 
                   // A failed fetch starts from a clone that lacks the commit, so the commit check misses first.
                   const failed =
-                    source === 2 && (args.includes(operation) || (operation === "fetch" && args.includes("--verify")));
+                    source === 2 &&
+                    (args.includes(operation) ||
+                      (operation === "fetch" && args.includes("--verify")));
                   const bytes = new TextEncoder().encode(output);
                   const errors = new TextEncoder().encode(`${url} ${folder} ${secret}`);
 
@@ -464,7 +515,10 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                             ...captured,
                             append: () =>
                               Effect.fail(
-                                LedgerError.make({ reason: "storage", message: `${url} ${folder} ${secret}` }),
+                                LedgerError.make({
+                                  reason: "storage",
+                                  message: `${url} ${folder} ${secret}`,
+                                }),
                               ),
                           }
                         : captured,
@@ -472,7 +526,9 @@ it("L9 [secrets]: generated opening flows redact every report, pending state, er
                     Effect.exit,
                   );
 
-                  expect(Exit.isSuccess(opened)).toBe(source !== 7 && (source !== 8 || c.move % 3 === 0));
+                  expect(Exit.isSuccess(opened)).toBe(
+                    source !== 7 && (source !== 8 || c.move % 3 === 0),
+                  );
 
                   if (Exit.isSuccess(opened)) {
                     expect(opened.value._tag).toBe(

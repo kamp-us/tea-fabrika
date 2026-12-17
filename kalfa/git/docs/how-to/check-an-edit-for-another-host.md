@@ -38,7 +38,10 @@ const edits: ReadonlyArray<Repository.Edit> = [
   new Map([[path("latest"), bytes]]), // NotAFile { path: "latest", holds: "link" }
   new Map([[path("docs"), bytes]]), // NotAFile { path: "docs", holds: "folder" }
   new Map([[path("README.md/x"), bytes]]), // PathInTheWay { path: "README.md/x", other: "README.md" }
-  new Map<Tree.Path, Uint8Array | "absent">([[path("README.md"), "absent"], [path("README.md/x"), bytes]]), // ok
+  new Map<Tree.Path, Uint8Array | "absent">([
+    [path("README.md"), "absent"],
+    [path("README.md/x"), bytes],
+  ]), // ok
 ];
 
 for (const edit of edits) {

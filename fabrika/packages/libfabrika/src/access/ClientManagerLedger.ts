@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { fromHere, lineFor } from "../ledger/Log.ts";
 import type { From } from "../processes/Mailbox.ts";
@@ -89,7 +90,9 @@ export const layer = (
           const entries = yield* Stream.runCollect(ledger.read(MEMBERS, head));
           const rows = yield* Effect.fromResult(
             Result.all(
-              Iterable.map(entries, (entry) => Result.map(decodeMemberEntry(entry), (event) => ({ entry, event }))),
+              Iterable.map(entries, (entry) =>
+                Result.map(decodeMemberEntry(entry), (event) => ({ entry, event })),
+              ),
             ),
           );
 
@@ -133,7 +136,9 @@ export const layer = (
 
         const { by, person, build } = founder;
         // Both callers, access.read and access.write, already own a span.
-        const from = yield* fromHere({ by, for: person, seen: 0, parent: null, build }).pipe(Effect.orDie);
+        const from = yield* fromHere({ by, for: person, seen: 0, parent: null, build }).pipe(
+          Effect.orDie,
+        );
         // Two first calls at once write the same line under one id: the referee keeps one,
         // and the other hears `id_reused` and reads what the first wrote. Any other refusal
         // fails: a stream with no `founded` would start with no members.
@@ -185,7 +190,11 @@ export const layer = (
             }
           }
 
-          const placed = yield* ledger.append(MEMBERS, id, lineFor({ ...from, seen: before.head }, event));
+          const placed = yield* ledger.append(
+            MEMBERS,
+            id,
+            lineFor({ ...from, seen: before.head }, event),
+          );
 
           if (placed._tag === "refused") {
             return yield* answer(Written.cases.refused.make({ reason: placed.reason }));
@@ -220,4 +229,5 @@ export const layer = (
     }),
   );
 
-const nonNull = (key: string, text: string | null): Record<string, string> => (text === null ? {} : { [key]: text });
+const nonNull = (key: string, text: string | null): Record<string, string> =>
+  text === null ? {} : { [key]: text };

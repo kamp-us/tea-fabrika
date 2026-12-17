@@ -16,7 +16,6 @@ import {
   String as Str,
   Record as Rec,
 } from "effect";
-
 import { Digest } from "effect/crypto";
 import { Base64 } from "effect/encoding";
 import * as fc from "fast-check";
@@ -40,7 +39,10 @@ const disk = <A>(step: Effect.Effect<A, PlatformError.PlatformError>) => Effect.
 
 const { join, relative, resolve } = path;
 
-const discovery = (files: Array<string>, seen?: { calls: number; asked?: Array<PathFilter.Input> }) =>
+const discovery = (
+  files: Array<string>,
+  seen?: { calls: number; asked?: Array<PathFilter.Input> },
+) =>
   Layer.effect(
     FileSystem.FileSystem,
     Effect.map(FileSystem.FileSystem, (fs) => ({
@@ -61,7 +63,12 @@ const refused = (reason: string) => ({ _tag: "Failure", failure: { _tag: "BuildE
 
 /** Removes each of these temp homes, one after another. */
 const removeAll = (gone: ReadonlyArray<string>) =>
-  disk(Effect.forEach(gone, (h) => fs.remove(h, { recursive: true, force: true }), { concurrency: 1, discard: true }));
+  disk(
+    Effect.forEach(gone, (h) => fs.remove(h, { recursive: true, force: true }), {
+      concurrency: 1,
+      discard: true,
+    }),
+  );
 
 afterEach(() => {
   const gone = homes.splice(0);
@@ -76,14 +83,21 @@ const home = async () => {
   return h;
 };
 
-const generated = fc.record({ name: fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/), label: fc.string() });
+const generated = fc.record({
+  name: fc.stringMatching(/^[a-z][a-z0-9]{0,12}$/),
+  label: fc.string(),
+});
 
 const chosen = { name: "view", label: "view-built" };
 
 type Input = ReturnType<typeof generated.generate>["value"];
 
 /** A law whose setup does not depend on the generated input: it runs once, then each run checks against its answer. */
-const lawAfter = <S>(name: string, setup: () => Promise<S>, check: (shared: S, input: Input) => Promise<void>) =>
+const lawAfter = <S>(
+  name: string,
+  setup: () => Promise<S>,
+  check: (shared: S, input: Input) => Promise<void>,
+) =>
   it(name, async () => {
     const shared = await setup();
     await fc.assert(
@@ -150,7 +164,10 @@ describe("P12 Rolldown build", () => {
         Effect.gen(function* () {
           yield* fs.makeDirectory(join(folder, "node_modules"));
           yield* fs.symlink(
-            resolve(import.meta.dirname, "../../../../node_modules/.pnpm/react@19.3.1/node_modules/react"),
+            resolve(
+              import.meta.dirname,
+              "../../../../node_modules/.pnpm/react@19.3.1/node_modules/react",
+            ),
             join(folder, "node_modules/react"),
           );
           yield* fs.writeFileString(file, clean);
@@ -165,32 +182,42 @@ describe("P12 Rolldown build", () => {
       const before = await disk(snapshot(out));
       await disk(fs.writeFileString(file, source));
       const failed = await runNode(Effect.result(build(options)));
-      expect(failed, "reachable input is checked even with files: []").toMatchObject(refused("compiler"));
+      expect(failed, "reachable input is checked even with files: []").toMatchObject(
+        refused("compiler"),
+      );
       expect(await disk(snapshot(out))).toEqual(before);
     });
   }
 
-  law("Compiler ledger rows use the same repo-relative paths as discovered inputs", async ({ name }) => {
-    const { build } = await import("./build.ts");
+  law(
+    "Compiler ledger rows use the same repo-relative paths as discovered inputs",
+    async ({ name }) => {
+      const { build } = await import("./build.ts");
 
-    const folder = await home(),
-      file = join(folder, `${name}.tsx`),
-      root = resolve(import.meta.dirname, "../../../..");
+      const folder = await home(),
+        file = join(folder, `${name}.tsx`),
+        root = resolve(import.meta.dirname, "../../../..");
 
-    await disk(fs.writeFileString(file, 'export const Tip = () => {"use no memo"; return <b>approved</b>;}'));
-    const inRepo = relative(root, file);
+      await disk(
+        fs.writeFileString(
+          file,
+          'export const Tip = () => {"use no memo"; return <b>approved</b>;}',
+        ),
+      );
+      const inRepo = relative(root, file);
 
-    const result = await runNode(
-      Effect.exit(
-        build({
-          out: join(folder, "dist"),
-          ledger: [{ file: inRepo, fn: "Tip", reason: "fixture approval" }],
-        }),
-      ).pipe(Effect.provide(discovery([inRepo]))),
-    );
+      const result = await runNode(
+        Effect.exit(
+          build({
+            out: join(folder, "dist"),
+            ledger: [{ file: inRepo, fn: "Tip", reason: "fixture approval" }],
+          }),
+        ).pipe(Effect.provide(discovery([inRepo]))),
+      );
 
-    expect(result).toMatchObject({ _tag: "Success" });
-  });
+      expect(result).toMatchObject({ _tag: "Success" });
+    },
+  );
   law(
     "default discovery checks a view without publishing siblings and custom modules export program",
     async ({ name, label }) => {
@@ -217,7 +244,9 @@ describe("P12 Rolldown build", () => {
       try {
         const built = await runNode(
           build({ out, programs: { "fabrika/counter": program } }).pipe(
-            Effect.provide(discovery([relative(resolve(import.meta.dirname, "../../../.."), view)])),
+            Effect.provide(
+              discovery([relative(resolve(import.meta.dirname, "../../../.."), view)]),
+            ),
           ),
         );
 
@@ -230,64 +259,74 @@ describe("P12 Rolldown build", () => {
 
         const failed = await runNode(
           Effect.result(build({ out, programs: { "fabrika/counter": program } })).pipe(
-            Effect.provide(discovery([relative(resolve(import.meta.dirname, "../../../.."), view)])),
+            Effect.provide(
+              discovery([relative(resolve(import.meta.dirname, "../../../.."), view)]),
+            ),
           ),
         );
 
-        expect(failed, "default discovery must check its TSX inputs").toMatchObject(refused("compiler"));
+        expect(failed, "default discovery must check its TSX inputs").toMatchObject(
+          refused("compiler"),
+        );
         expect(await disk(snapshot(out))).toEqual(before);
       } finally {
         await disk(fs.chmod(parent, 0o700));
       }
     },
   );
-  law("Compiler plant: calling compile without check publishes a skipped or impure rebuild", async ({ name }) => {
-    const { build } = await import("./build.ts");
+  law(
+    "Compiler plant: calling compile without check publishes a skipped or impure rebuild",
+    async ({ name }) => {
+      const { build } = await import("./build.ts");
 
-    const h = await home(),
-      file = join(h, `${name}.tsx`),
-      out = join(h, "dist");
+      const h = await home(),
+        file = join(h, `${name}.tsx`),
+        out = join(h, "dist");
 
-    await disk(fs.writeFileString(file, clean));
-    const options = { out, files: [file], ledger: [] };
-    const good = await runNode(build(options));
-    expect(good).toMatchObject({ build: expect.any(String) });
-    const before = await disk(snapshot(out));
-    expect(before.length).toBeGreaterThan(0);
+      await disk(fs.writeFileString(file, clean));
+      const options = { out, files: [file], ledger: [] };
+      const good = await runNode(build(options));
+      expect(good).toMatchObject({ build: expect.any(String) });
+      const before = await disk(snapshot(out));
+      expect(before.length).toBeGreaterThan(0);
 
-    for (const [name, source] of plants) {
-      await disk(fs.writeFileString(file, source));
-      const failed = await runNode(Effect.result(build(options)));
-      expect(failed, name).toMatchObject(refused("compiler"));
-      expect(await disk(snapshot(out)), name).toEqual(before);
-    }
-  });
-  law("Compiler plant: checking transformed files misses a stale ledger row or deleted input", async ({ name }) => {
-    const { build } = await import("./build.ts");
+      for (const [name, source] of plants) {
+        await disk(fs.writeFileString(file, source));
+        const failed = await runNode(Effect.result(build(options)));
+        expect(failed, name).toMatchObject(refused("compiler"));
+        expect(await disk(snapshot(out)), name).toEqual(before);
+      }
+    },
+  );
+  law(
+    "Compiler plant: checking transformed files misses a stale ledger row or deleted input",
+    async ({ name }) => {
+      const { build } = await import("./build.ts");
 
-    const h = await home(),
-      file = join(h, `${name}.tsx`),
-      out = join(h, "dist");
+      const h = await home(),
+        file = join(h, `${name}.tsx`),
+        out = join(h, "dist");
 
-    await disk(fs.writeFileString(file, clean));
-    await runNode(build({ out, files: [file], ledger: [] }));
-    const before = await disk(snapshot(out));
+      await disk(fs.writeFileString(file, clean));
+      await runNode(build({ out, files: [file], ledger: [] }));
+      const before = await disk(snapshot(out));
 
-    for (const stale of [file, join(h, "gone.tsx")]) {
-      const result = await runNode(
-        Effect.result(
-          build({
-            out,
-            files: [file],
-            ledger: [{ file: stale, fn: "Tip", reason: "test plant" }],
-          }),
-        ),
-      );
+      for (const stale of [file, join(h, "gone.tsx")]) {
+        const result = await runNode(
+          Effect.result(
+            build({
+              out,
+              files: [file],
+              ledger: [{ file: stale, fn: "Tip", reason: "test plant" }],
+            }),
+          ),
+        );
 
-      expect(result).toMatchObject(refused("compiler"));
-      expect(await disk(snapshot(out))).toEqual(before);
-    }
-  });
+        expect(result).toMatchObject(refused("compiler"));
+        expect(await disk(snapshot(out))).toEqual(before);
+      }
+    },
+  );
   lawAfter(
     "sealed program plant: generated source must execute without host imports or ambient bindings",
     // The build takes nothing from the generated input, so it runs once; each run bundles its own copy.
@@ -304,7 +343,9 @@ describe("P12 Rolldown build", () => {
             expect(Rec.keys(built.programs).length).toBeGreaterThan(0);
 
             for (const key of Rec.keys(built.programs)) {
-              expect(key, "one pack and one program segment").toMatch(/^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/);
+              expect(key, "one pack and one program segment").toMatch(
+                /^[A-Za-z_][\w-]*\/[A-Za-z_][\w-]*$/,
+              );
             }
 
             expect(built.programs["fabrika/counter"]).toMatchObject({
@@ -330,130 +371,149 @@ describe("P12 Rolldown build", () => {
 
       try {
         const generated = await bundle.generate({ format: "esm" });
-        expect(Arr.some(generated.output, (o) => o.type === "chunk" && o.exports.includes("default"))).toBe(true);
+        expect(
+          Arr.some(generated.output, (o) => o.type === "chunk" && o.exports.includes("default")),
+        ).toBe(true);
       } finally {
         await bundle.close();
       }
     },
   );
-  law("discovery keeps program TSX and leaves out test files and installed dependencies", async ({ name }) => {
-    const { build } = await import("./build.ts");
+  law(
+    "discovery keeps program TSX and leaves out test files and installed dependencies",
+    async ({ name }) => {
+      const { build } = await import("./build.ts");
 
-    const folder = await home(),
-      out = join(folder, "dist"),
-      root = resolve(import.meta.dirname, "../../../.."),
-      good = join(folder, `${name}.tsx`),
-      test = join(folder, `${name}.test.tsx`),
-      dependency = join(folder, "node_modules", `${name}.tsx`);
+      const folder = await home(),
+        out = join(folder, "dist"),
+        root = resolve(import.meta.dirname, "../../../.."),
+        good = join(folder, `${name}.tsx`),
+        test = join(folder, `${name}.test.tsx`),
+        dependency = join(folder, "node_modules", `${name}.tsx`);
 
-    await disk(
-      Effect.gen(function* () {
-        yield* fs.makeDirectory(join(folder, "node_modules"));
-        yield* fs.writeFileString(good, clean);
-        yield* fs.writeFileString(test, "this is invalid TSX");
-        yield* fs.writeFileString(dependency, "this is invalid TSX");
-      }),
-    );
-    const seen = { calls: 0 };
+      await disk(
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(join(folder, "node_modules"));
+          yield* fs.writeFileString(good, clean);
+          yield* fs.writeFileString(test, "this is invalid TSX");
+          yield* fs.writeFileString(dependency, "this is invalid TSX");
+        }),
+      );
+      const seen = { calls: 0 };
 
-    const built = await runNode(
-      build({ out, ledger: [] }).pipe(
-        Effect.provide(
-          discovery(
-            Arr.map([good, test, dependency], (file) => relative(root, file)),
-            seen,
+      const built = await runNode(
+        build({ out, ledger: [] }).pipe(
+          Effect.provide(
+            discovery(
+              Arr.map([good, test, dependency], (file) => relative(root, file)),
+              seen,
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(seen.calls, "default discovery ran").toBeGreaterThan(0);
-    expect(built.brain).toBe(join(out, "brain.mjs"));
-    expect((await disk(fs.readFileString(built.brain))).length).toBeGreaterThan(0);
-    // Plant: the same good file, refused, still fails through discovery.
-    await disk(fs.writeFileString(good, plants[0][1]));
+      expect(seen.calls, "default discovery ran").toBeGreaterThan(0);
+      expect(built.brain).toBe(join(out, "brain.mjs"));
+      expect((await disk(fs.readFileString(built.brain))).length).toBeGreaterThan(0);
+      // Plant: the same good file, refused, still fails through discovery.
+      await disk(fs.writeFileString(good, plants[0][1]));
 
-    const failed = await runNode(
-      Effect.result(build({ out, ledger: [] })).pipe(Effect.provide(discovery([relative(root, good)]))),
-    );
+      const failed = await runNode(
+        Effect.result(build({ out, ledger: [] })).pipe(
+          Effect.provide(discovery([relative(root, good)])),
+        ),
+      );
 
-    expect(failed).toMatchObject(refused("compiler"));
-  });
-  law("discovery asks for the files the compiler lint reads, so the two never name different folders", async () => {
-    const { build } = await import("./build.ts");
-    const { sourceFiles } = await import("./exam/compiler.ts");
+      expect(failed).toMatchObject(refused("compiler"));
+    },
+  );
+  law(
+    "discovery asks for the files the compiler lint reads, so the two never name different folders",
+    async () => {
+      const { build } = await import("./build.ts");
+      const { sourceFiles } = await import("./exam/compiler.ts");
 
-    const folder = await home(),
-      seen: { calls: number; asked: Array<PathFilter.Input> } = { calls: 0, asked: [] };
+      const folder = await home(),
+        seen: { calls: number; asked: Array<PathFilter.Input> } = { calls: 0, asked: [] };
 
-    await runNode(build({ out: join(folder, "dist"), ledger: [] }).pipe(Effect.provide(discovery([], seen))));
+      await runNode(
+        build({ out: join(folder, "dist"), ledger: [] }).pipe(Effect.provide(discovery([], seen))),
+      );
 
-    expect(seen.asked, "default discovery asked once").toHaveLength(1);
+      expect(seen.asked, "default discovery asked once").toHaveLength(1);
 
-    const asked = PathFilter.fromInput(seen.asked[0] ?? []);
-    // Folders of this repo, its look-alikes, the old name, and the two kinds of folder the lint skips.
-    const folderName = fc.constantFrom(
-      "fabrika",
-      "kalfa",
-      "next",
-      "fabrikalfa",
-      "fabrikas",
-      "node_modules",
-      ".hidden",
-      "src",
-    );
-    const file = fc.constantFrom("a.tsx", "a.ts", ".a.tsx", "a.test.tsx", "a.tsx.map");
-    const drawn = fc.tuple(folderName, fc.array(folderName, { maxLength: 3 }), file);
+      const asked = PathFilter.fromInput(seen.asked[0] ?? []);
+      // Folders of this repo, its look-alikes, the old name, and the two kinds of folder the lint skips.
+      const folderName = fc.constantFrom(
+        "fabrika",
+        "kalfa",
+        "next",
+        "fabrikalfa",
+        "fabrikas",
+        "node_modules",
+        ".hidden",
+        "src",
+      );
+      const file = fc.constantFrom("a.tsx", "a.ts", ".a.tsx", "a.test.tsx", "a.tsx.map");
+      const drawn = fc.tuple(folderName, fc.array(folderName, { maxLength: 3 }), file);
 
-    fc.assert(
-      fc.property(drawn, ([top, below, name]) => {
-        const path = [top, ...below, name].join("/");
+      fc.assert(
+        fc.property(drawn, ([top, below, name]) => {
+          const path = [top, ...below, name].join("/");
 
-        expect(PathFilter.excludes(asked, path), path).toBe(PathFilter.excludes(sourceFiles, path));
-      }),
-      { seed: 3503, numRuns: runsFor({ fast: 300, full: 1500 }) },
-    );
-  });
-  law("discovery plant: a disk failure is a typed BuildError and preserves the last good file", async ({ label }) => {
-    const { build } = await import("./build.ts");
-
-    const folder = await home(),
-      out = join(folder, "dist");
-
-    await disk(
-      Effect.gen(function* () {
-        yield* fs.makeDirectory(out);
-        yield* fs.writeFileString(join(out, "brain.mjs"), label);
-      }),
-    );
-    const before = await disk(snapshot(out));
-    let calls = 0;
-
-    const failing = Layer.effect(
-      FileSystem.FileSystem,
-      Effect.map(FileSystem.FileSystem, (fs) => ({
-        ...fs,
-        glob: () => {
-          calls++;
-
-          return Effect.fail(
-            PlatformError.systemError({
-              _tag: "PermissionDenied",
-              module: "FileSystem",
-              method: "glob",
-              description: "planted discovery disk failure",
-            }),
+          expect(PathFilter.excludes(asked, path), path).toBe(
+            PathFilter.excludes(sourceFiles, path),
           );
-        },
-      })),
-    );
+        }),
+        { seed: 3503, numRuns: runsFor({ fast: 300, full: 1500 }) },
+      );
+    },
+  );
+  law(
+    "discovery plant: a disk failure is a typed BuildError and preserves the last good file",
+    async ({ label }) => {
+      const { build } = await import("./build.ts");
 
-    // Effect.result catches typed failures only. A defect escapes this law.
-    const result = await runNode(Effect.result(build({ out, ledger: [] })).pipe(Effect.provide(failing)));
-    expect(calls).toBeGreaterThan(0);
-    expect(result).toMatchObject(refused("read"));
-    expect(await disk(snapshot(out))).toEqual(before);
-  });
+      const folder = await home(),
+        out = join(folder, "dist");
+
+      await disk(
+        Effect.gen(function* () {
+          yield* fs.makeDirectory(out);
+          yield* fs.writeFileString(join(out, "brain.mjs"), label);
+        }),
+      );
+      const before = await disk(snapshot(out));
+      let calls = 0;
+
+      const failing = Layer.effect(
+        FileSystem.FileSystem,
+        Effect.map(FileSystem.FileSystem, (fs) => ({
+          ...fs,
+          glob: () => {
+            calls++;
+
+            return Effect.fail(
+              PlatformError.systemError({
+                _tag: "PermissionDenied",
+                module: "FileSystem",
+                method: "glob",
+                description: "planted discovery disk failure",
+              }),
+            );
+          },
+        })),
+      );
+
+      // Effect.result catches typed failures only. A defect escapes this law.
+      const result = await runNode(
+        Effect.result(build({ out, ledger: [] })).pipe(Effect.provide(failing)),
+      );
+      expect(calls).toBeGreaterThan(0);
+      expect(result).toMatchObject(refused("read"));
+      expect(await disk(snapshot(out))).toEqual(before);
+    },
+  );
 });
 
 // P14 slice 2, fabrika/ (ticket 828): law L18 of the approved plan, on the app's real entry. The shape it
@@ -467,9 +527,9 @@ describe("P12 Rolldown build", () => {
 // the law reads the result against the last good bytes.
 describe("P14 slice 2, L18: the app's build carries the tab", () => {
   const sha = (text: string) =>
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).pipe(
-      Effect.provide(Digest.layerWebCrypto),
-    );
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(text)),
+    ).pipe(Effect.provide(Digest.layerWebCrypto));
 
   const failing = (method: "glob" | "writeFileString") =>
     Layer.effect(
@@ -499,7 +559,9 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
 
             // A custom property the design package's own token sheet declares.
             const token = /(--[a-z][a-z0-9-]*)\s*:/.exec(
-              yield* fs.readFileString(resolve(import.meta.dirname, "../../../packages/fabrika-design/src/tokens.css")),
+              yield* fs.readFileString(
+                resolve(import.meta.dirname, "../../../packages/fabrika-design/src/tokens.css"),
+              ),
             )![1]!;
 
             /** The tab's checks, held by every real build. */
@@ -513,11 +575,18 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
               expect(page!.hash).toBe(yield* sha(page!.body));
               expect(script!.hash).toBe(yield* sha(script!.body));
               expect(page!.body, "the page loads the script").toContain("/window.js");
-              expect(script!.body, "the tab bundle names no Node module").not.toMatch(/["'`]node:[a-z]/);
+              expect(script!.body, "the tab bundle names no Node module").not.toMatch(
+                /["'`]node:[a-z]/,
+              );
               // Manti's defaults precede our token mapping (tier-1-detail.md, Styling).
-              const styles = Arr.map([...Str.matchAll(/<style>([\s\S]*?)<\/style>/g)(page!.body)], (m) => m[1]!);
+              const styles = Arr.map(
+                [...Str.matchAll(/<style>([\s\S]*?)<\/style>/g)(page!.body)],
+                (m) => m[1]!,
+              );
               expect(styles, "the tab's three stylesheets").toHaveLength(3);
-              expect(styles[1], "the design package's tokens follow Manti's styles").toContain(token);
+              expect(styles[1], "the design package's tokens follow Manti's styles").toContain(
+                token,
+              );
             });
 
             // Every run's first build has the same input and the same bytes, so it is built once, for real, into a
@@ -527,7 +596,9 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
             const original = yield* build({ out: shared, ledger: [] });
             yield* holdsTheTab(original);
             // So the copy is the whole publication: nothing is left beside the output.
-            expect(yield* fs.readDirectory(first), "the build leaves nothing beside out").toEqual(["dist"]);
+            expect(yield* fs.readDirectory(first), "the build leaves nothing beside out").toEqual([
+              "dist",
+            ]);
             const published = yield* snapshot(shared);
 
             const seen = { built: 0, failed: 0 };
@@ -555,8 +626,12 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
                             yield* fs.copy(shared, out);
                             seen.built++;
                             good = yield* snapshot(out);
-                            expect(good, "the copy is the first build's whole publication").toEqual(published);
-                            expect(yield* sha(yield* fs.readFileString(join(out, "brain.mjs")))).toBe(original.build);
+                            expect(good, "the copy is the first build's whole publication").toEqual(
+                              published,
+                            );
+                            expect(
+                              yield* sha(yield* fs.readFileString(join(out, "brain.mjs"))),
+                            ).toBe(original.build);
                             continue;
                           }
 
@@ -577,15 +652,19 @@ describe("P14 slice 2, L18: the app's build carries the tab", () => {
 
                             const result = yield* Effect.result(attempt);
                             seen.failed++;
-                            expect(result).toMatchObject({ _tag: "Failure", failure: { _tag: "BuildError" } });
+                            expect(result).toMatchObject({
+                              _tag: "Failure",
+                              failure: { _tag: "BuildError" },
+                            });
 
                             if (move === "compiler") {
                               expect(result).toMatchObject(refused("compiler"));
                             }
 
-                            expect(yield* snapshot(out), `a ${move} failure changed the published output`).toEqual(
-                              good,
-                            );
+                            expect(
+                              yield* snapshot(out),
+                              `a ${move} failure changed the published output`,
+                            ).toEqual(good);
                             continue;
                           }
 

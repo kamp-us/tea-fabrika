@@ -31,6 +31,7 @@
 
 import { Ledger } from "@kampus/fabrika-old";
 import { Context, Duration, Effect, Exit, Layer, Option, Schema } from "effect";
+
 import { steady } from "../asks/ledger.ts";
 
 type Failed = { readonly _tag: "unknown" };
@@ -126,9 +127,10 @@ export type WriteNote = {
 };
 
 /** A named point where a planted fault may stop the process (FoundationDB's Buggify). */
-export class Faults extends Context.Service<Faults, { readonly at: (point: string) => Effect.Effect<void> }>()(
-  "@kampus/fabrika-old/pipeline/Faults",
-) {}
+export class Faults extends Context.Service<
+  Faults,
+  { readonly at: (point: string) => Effect.Effect<void> }
+>()("@kampus/fabrika-old/pipeline/Faults") {}
 
 /** No faults: what every run outside a fault test has. */
 export const noFaults = Layer.succeed(Faults, { at: () => Effect.void });
@@ -171,11 +173,16 @@ export const gate = (o: GateOptions) =>
 
     /** A lost lease: the program waits here until the host stops it. */
     const stop = (op: string, key: string, step: "refused_fence" | "refused_lease") =>
-      Effect.sync(() => say({ ev: "write", op, key, fence: o.fence, step })).pipe(Effect.andThen(Effect.never));
+      Effect.sync(() => say({ ev: "write", op, key, fence: o.fence, step })).pipe(
+        Effect.andThen(Effect.never),
+      );
 
     /** Sent again while the ledger does not answer, with no limit: the id makes a resend safe. */
     const append = (id: string, kind: string, data: unknown) =>
-      steady(`write ${kind} row`, ledger.append(stream, "any", { kind, writer: o.holder, data, id }, o.fence));
+      steady(
+        `write ${kind} row`,
+        ledger.append(stream, "any", { kind, writer: o.holder, data, id }, o.fence),
+      );
 
     /**
      * The lease is this fence's, with time to send in. Waits out a renew that is due, a ledger
@@ -222,7 +229,9 @@ export const gate = (o: GateOptions) =>
             Effect.matchEffect({
               onSuccess: () => note("done").pipe(Effect.as(answer)),
               onFailure: (e) =>
-                e._tag === "Fenced" ? stop(write.op, key, "refused_fence") : Effect.fail<Failed>({ _tag: "unknown" }),
+                e._tag === "Fenced"
+                  ? stop(write.op, key, "refused_fence")
+                  : Effect.fail<Failed>({ _tag: "unknown" }),
             }),
           );
 
@@ -235,7 +244,9 @@ export const gate = (o: GateOptions) =>
             return yield* finish(there.value);
           }
         } else {
-          const wrote = yield* append(`intent:${key}`, "intent", { key, op: write.op }).pipe(Effect.result);
+          const wrote = yield* append(`intent:${key}`, "intent", { key, op: write.op }).pipe(
+            Effect.result,
+          );
 
           if (wrote._tag === "Failure") {
             return yield* wrote.failure._tag === "Fenced"

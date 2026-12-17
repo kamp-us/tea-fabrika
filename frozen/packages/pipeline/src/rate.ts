@@ -1,5 +1,6 @@
 import { type Writer, writerOf } from "@kampus/fabrika-old";
 import { Schema } from "effect";
+
 import { type Gate, park, pass } from "./combos.ts";
 
 // Rate: count the "fix" and "noise" ratings on a rule's findings, and say
@@ -133,7 +134,10 @@ export function tallyOf(
   for (const finding of seen.values()) {
     const t = tally.get(finding.rule) ?? none;
     const counted = count(finding, rated, facts.shipped, silence(finding.rule));
-    tally.set(finding.rule, counted === null ? { ...t, open: t.open + 1 } : { ...t, [counted]: t[counted] + 1 });
+    tally.set(
+      finding.rule,
+      counted === null ? { ...t, open: t.open + 1 } : { ...t, [counted]: t[counted] + 1 },
+    );
   }
 
   return Object.fromEntries(tally);
@@ -145,7 +149,9 @@ export function tallyOf(
  * set here: it comes from the settings, and the type asks for a whole number
  * of at least 1, since a rule nobody rated has shown nothing.
  */
-export const Enough = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand("Enough"));
+export const Enough = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("Enough"),
+);
 export type Enough = typeof Enough.Type;
 
 /** A rule's mode: its findings only advise, or they stop the work. */

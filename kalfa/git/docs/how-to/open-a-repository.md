@@ -34,7 +34,9 @@ const settings = Schema.decodeUnknownSync(Settings.Settings)({
 });
 
 // A bare repository, such as one made with `git init --bare repo.git`.
-const RepositoryLive = ProcessRepository.layer({ path: "repo.git", settings }).pipe(Layer.provide(NodeServices.layer));
+const RepositoryLive = ProcessRepository.layer({ path: "repo.git", settings }).pipe(
+  Layer.provide(NodeServices.layer),
+);
 
 const program = Effect.gen(function* () {
   const repo = yield* Repository.Repository;

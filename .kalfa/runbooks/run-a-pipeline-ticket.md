@@ -136,26 +136,26 @@ triage -> plan -> the person approves -> exam, when rules change -> the exam's r
 Every step answers in the same five verbs, and the quest does too (today's code calls a quest a
 `lane`):
 
-| Verb | What it means here |
-|---|---|
-| `done` | The step finished, and the quest goes on. For the quest: merged, or triage closed the ticket. |
-| `send` | It goes to someone else, such as back to the builder. |
-| `ask` | It waits for a person. Answer in the `ticket` window. |
-| `skip` | Nothing more to do, on someone's decision: `closed`, `owner_no`, `research`, or `claimed` (another quest holds the ticket). |
-| `stuck` | It stopped and did not guess. The word after it says why. |
+| Verb    | What it means here                                                                                                          |
+| ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `done`  | The step finished, and the quest goes on. For the quest: merged, or triage closed the ticket.                               |
+| `send`  | It goes to someone else, such as back to the builder.                                                                       |
+| `ask`   | It waits for a person. Answer in the `ticket` window.                                                                       |
+| `skip`  | Nothing more to do, on someone's decision: `closed`, `owner_no`, `research`, or `claimed` (another quest holds the ticket). |
+| `stuck` | It stopped and did not guess. The word after it says why.                                                                   |
 
 The quest asks a person eight kinds of question (`packages/pipeline/src/stages/pipeline/routes.ts`):
 
-| Ask | What it is about |
-|---|---|
-| `approve` | The plan. Open questions in the plan are read here too. |
-| `exam_merge` | The exam's own pull request is open and its review passed, and rules are the person's call. The question says what the review met, and the head the checks passed at. |
-| `merge` | The merge yes, after the push. |
-| `step` | A step ended on `ask`, and it may be run again. |
-| `rounds_spent` | Review sent the build back too many times. `again` runs one more round; `stop` pauses. |
-| `exam_touched` | The builder changed the test writer's files. `builder_wrong` puts them back on the builder's work and runs the build there; `test_wrong` has the test writer write only them again, then the build goes on. Either adds one round to the bound. |
-| `exam_conflict` | Main changed the test writer's files while the quest was stopped. `again` runs the test writer, then the build; `stop` pauses. |
-| `spend` | A step spent the limit it was given. The cost so far is beside the question. `more` runs the step again; `stop` pauses there. |
+| Ask             | What it is about                                                                                                                                                                                                                                |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `approve`       | The plan. Open questions in the plan are read here too.                                                                                                                                                                                         |
+| `exam_merge`    | The exam's own pull request is open and its review passed, and rules are the person's call. The question says what the review met, and the head the checks passed at.                                                                           |
+| `merge`         | The merge yes, after the push.                                                                                                                                                                                                                  |
+| `step`          | A step ended on `ask`, and it may be run again.                                                                                                                                                                                                 |
+| `rounds_spent`  | Review sent the build back too many times. `again` runs one more round; `stop` pauses.                                                                                                                                                          |
+| `exam_touched`  | The builder changed the test writer's files. `builder_wrong` puts them back on the builder's work and runs the build there; `test_wrong` has the test writer write only them again, then the build goes on. Either adds one round to the bound. |
+| `exam_conflict` | Main changed the test writer's files while the quest was stopped. `again` runs the test writer, then the build; `stop` pauses.                                                                                                                  |
+| `spend`         | A step spent the limit it was given. The cost so far is beside the question. `more` runs the step again; `stop` pauses there.                                                                                                                   |
 
 ## When a quest is stuck
 
@@ -181,10 +181,10 @@ A read that fails still stops the quest at once. Waiting on a service comes in s
 
 Stuck words come at two levels. The ticket shows both.
 
-| Level | Words | Where |
-|---|---|---|
-| The quest, ten words | `not_yours`, `no_ticket`, `claim_held`, `step_failed`, `step_stuck`, `rounds_spent`, `sent_back`, `checks_not_run`, `checks_red`, `merged_elsewhere` | `stages/pipeline/outcome.ts` |
-| One step, under a quest's `step_stuck` | A step's own word whose row stops, or a `once` word twice in a row, such as ship's `checks_stuck`, `merge_failed`, `merge_unknown` | That step's own outcome, in the line it printed |
+| Level                                  | Words                                                                                                                                                | Where                                           |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| The quest, ten words                   | `not_yours`, `no_ticket`, `claim_held`, `step_failed`, `step_stuck`, `rounds_spent`, `sent_back`, `checks_not_run`, `checks_red`, `merged_elsewhere` | `stages/pipeline/outcome.ts`                    |
+| One step, under a quest's `step_stuck` | A step's own word whose row stops, or a `once` word twice in a row, such as ship's `checks_stuck`, `merge_failed`, `merge_unknown`                   | That step's own outcome, in the line it printed |
 
 A person's `no` or `stop` is a pause, not an end: the line ends `ask: owner: paused` (a `stop` on the
 spent rounds ends `stuck: rounds_spent`), and the same line goes on where the pick goes.

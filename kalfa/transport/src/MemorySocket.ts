@@ -35,8 +35,8 @@ const closeError = (code: number, reason?: string): Socket.SocketError =>
  *
  * @category constructors
  */
-export const pair: Effect.Effect<readonly [Socket.Socket, Socket.Socket], never, Scope.Scope> = Effect.gen(
-  function* () {
+export const pair: Effect.Effect<readonly [Socket.Socket, Socket.Socket], never, Scope.Scope> =
+  Effect.gen(function* () {
     const inboxes: readonly [Inbox, Inbox] = [
       yield* Queue.unbounded<Chunk, Socket.SocketError>(),
       yield* Queue.unbounded<Chunk, Socket.SocketError>(),
@@ -66,12 +66,17 @@ export const pair: Effect.Effect<readonly [Socket.Socket, Socket.Socket], never,
         Option.exists(closed, (by) => by !== self)
           ? Effect.void
           : Effect.failSync(
-              () => new Socket.SocketError({ reason: new Socket.SocketWriteError({ cause: "the socket is closed" }) }),
+              () =>
+                new Socket.SocketError({
+                  reason: new Socket.SocketWriteError({ cause: "the socket is closed" }),
+                }),
             ),
       );
 
       const writeAll = (chunks: ReadonlyArray<Chunk>) =>
-        Effect.flatMap(Queue.offerAll(far, chunks), (left) => (left.length === 0 ? Effect.void : dropped));
+        Effect.flatMap(Queue.offerAll(far, chunks), (left) =>
+          left.length === 0 ? Effect.void : dropped,
+        );
 
       return Socket.make({
         reader: Effect.as(
@@ -93,5 +98,4 @@ export const pair: Effect.Effect<readonly [Socket.Socket, Socket.Socket], never,
     yield* Effect.addFinalizer(() => failBoth(1000));
 
     return [end(0, inboxes[0], inboxes[1]), end(1, inboxes[1], inboxes[0])] as const;
-  },
-);
+  });

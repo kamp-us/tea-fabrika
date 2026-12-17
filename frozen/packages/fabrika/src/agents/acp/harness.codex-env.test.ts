@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterAll, describe, expect, it } from "@effect/vitest";
+
 import { codexEnvOf, flagsOf } from "../codex/adapter.ts";
 import { codexEnv } from "./harness.ts";
 
@@ -28,7 +30,12 @@ const handed = (PATH: string | undefined, tools?: readonly string[]) => {
   const home = madeHome();
   const folder = join(home, "copy");
   mkdirSync(folder);
-  const env = codexEnv({ PATH, HOME: home, USER: process.env.USER, TMPDIR: tmpdir() }, folder, "write", tools);
+  const env = codexEnv(
+    { PATH, HOME: home, USER: process.env.USER, TMPDIR: tmpdir() },
+    folder,
+    "write",
+    tools,
+  );
   const config = JSON.parse(env.CODEX_CONFIG ?? "{}");
   const set: Record<string, string> = config.shell_environment_policy.set;
   return { folder, env, config, set };
@@ -37,7 +44,9 @@ const handed = (PATH: string | undefined, tools?: readonly string[]) => {
 describe("what a command in Codex's box is handed", () => {
   it("keeps the PATH folders under home the box opens, drops the rest, and leaves Codex's own whole", () => {
     const tool = join(homedir(), ".a-made-up-tool");
-    const PATH = [join(homedir(), ".a-made-up-bin"), join(tool, "bin"), "/usr/bin", "/bin"].join(":");
+    const PATH = [join(homedir(), ".a-made-up-bin"), join(tool, "bin"), "/usr/bin", "/bin"].join(
+      ":",
+    );
     const { env, set } = handed(PATH, [tool]);
     expect(env.PATH).toBe(PATH);
     expect(set.PATH).toBe([join(tool, "bin"), "/usr/bin", "/bin"].join(":"));
@@ -104,7 +113,9 @@ describe.skipIf(process.platform !== "darwin" || noCodex || insideABox || tried.
     it(
       "a command sees the fence's git and npm settings, which core variables alone drop",
       () => {
-        const ran = inBox(`printf '%s|%s|%s' "$GIT_CONFIG_GLOBAL" "$NPM_CONFIG_USERCONFIG" "$XDG_CONFIG_HOME"`);
+        const ran = inBox(
+          `printf '%s|%s|%s' "$GIT_CONFIG_GLOBAL" "$NPM_CONFIG_USERCONFIG" "$XDG_CONFIG_HOME"`,
+        );
         expect(ran.status, ran.stderr).toBe(0);
         expect(ran.stdout).toBe("/dev/null|/dev/null|/var/empty");
       },

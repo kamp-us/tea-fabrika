@@ -2,6 +2,7 @@
 // process commits.
 import type { FencedJournal } from "@demlik/tea/persistence";
 import { Effect, Layer, Option, Schema } from "effect";
+
 import { Journal } from "./index.ts";
 import { logOf, type Saved } from "./internal/journal.ts";
 
@@ -20,7 +21,9 @@ const committed = (text: string): ReadonlyArray<Saved> => {
   return Option.match(line, {
     onNone: () => [],
     onSome: ({ record }) =>
-      (record._tag === "birth" || record._tag === "applied") && record.state !== undefined ? [record.state.states] : [],
+      (record._tag === "birth" || record._tag === "applied") && record.state !== undefined
+        ? [record.state.states]
+        : [],
   });
 };
 

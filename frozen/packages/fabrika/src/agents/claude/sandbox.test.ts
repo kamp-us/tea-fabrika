@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { gitOf, inside, opens, toolchain, toolRoot } from "./sandbox.ts";
 
 const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), "sandbox-")));
@@ -39,13 +41,21 @@ describe("the folder a program opens", () => {
   it.each([
     ["a version manager's own folder", ".volta/bin/node", ".volta"],
     ["a version's folder", ".nvm/versions/node/v22/bin/node", ".nvm/versions/node/v22"],
-    ["a package's folder", ".npm-global/lib/node_modules/c/bin/c.js", ".npm-global/lib/node_modules/c"],
+    [
+      "a package's folder",
+      ".npm-global/lib/node_modules/c/bin/c.js",
+      ".npm-global/lib/node_modules/c",
+    ],
     ["the holder, under home", "bin/codex", "bin"],
     ["the holder, under pnpm's folder on a Mac", "Library/pnpm/codex", "Library/pnpm"],
     ["the holder, under `.local`", ".local/bin/codex", ".local/bin"],
     ["the holder, under XDG's data", ".local/share/pnpm/codex", ".local/share/pnpm"],
     ["the holder, under `.config`", ".config/tool/codex", ".config/tool"],
-    ["the holder, under a Mac's app data", "Library/Application Support/x/codex", "Library/Application Support/x"],
+    [
+      "the holder, under a Mac's app data",
+      "Library/Application Support/x/codex",
+      "Library/Application Support/x",
+    ],
     ["the holder, in a folder that holds a login by name", ".cargo/bin/codex", ".cargo/bin"],
     ["the holder, in a login", ".ssh/bin/codex", ".ssh/bin"],
   ])("is %s", (_, program, root) => {
@@ -73,8 +83,12 @@ describe("the folder a program opens", () => {
 
   it("gives the toolchain the same answer: `.cargo` is not opened for `.cargo/bin`", () => {
     const env = { PATH: "", PNPM_HOME: "/opt/pnpm" };
-    expect(toolchain(env, join(homedir(), ".cargo", "bin", "node"))).toEqual([join(homedir(), ".cargo", "bin")]);
-    expect(toolchain(env, join(homedir(), "Library", "pnpm", "node"))).toEqual([join(homedir(), "Library", "pnpm")]);
+    expect(toolchain(env, join(homedir(), ".cargo", "bin", "node"))).toEqual([
+      join(homedir(), ".cargo", "bin"),
+    ]);
+    expect(toolchain(env, join(homedir(), "Library", "pnpm", "node"))).toEqual([
+      join(homedir(), "Library", "pnpm"),
+    ]);
   });
 });
 

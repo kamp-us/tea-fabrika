@@ -132,7 +132,9 @@ type Answer<A> = {
 type Key = { readonly fingerprint: string; readonly found: "created" | "reused" | "replaced" };
 
 const current = (page: Page, rejected: string | null) =>
-  Effect.promise((): Promise<Answer<Key>> => page.evaluate((r) => globalThis.__key.current(r), rejected));
+  Effect.promise((): Promise<Answer<Key>> =>
+    page.evaluate((r) => globalThis.__key.current(r), rejected),
+  );
 
 const claim = (page: Page) =>
   Effect.promise((): Promise<Answer<boolean>> => page.evaluate(() => globalThis.__key.claim()));
@@ -152,7 +154,12 @@ type Stored = {
 const stored = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(async () => {
-      const out: Array<{ kind: string; extractable?: boolean; exported?: boolean; bytes?: Array<number> }> = [];
+      const out: Array<{
+        kind: string;
+        extractable?: boolean;
+        exported?: boolean;
+        bytes?: Array<number>;
+      }> = [];
 
       const walk = async (v: unknown): Promise<void> => {
         if (v instanceof CryptoKey) {
@@ -163,7 +170,10 @@ const stored = (page: Page) =>
 
           out.push({ kind: `key:${v.type}`, extractable: v.extractable, exported });
         } else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
-          out.push({ kind: "bytes", bytes: [...new Uint8Array(ArrayBuffer.isView(v) ? v.buffer : v)] });
+          out.push({
+            kind: "bytes",
+            bytes: [...new Uint8Array(ArrayBuffer.isView(v) ? v.buffer : v)],
+          });
         } else if (typeof v === "string") {
           out.push({ kind: "string", bytes: [...new TextEncoder().encode(v)] });
         } else if (typeof v === "object" && v !== null) {
@@ -174,7 +184,6 @@ const stored = (page: Page) =>
       };
 
       for (const info of await indexedDB.databases()) {
-        // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
         const db = await new Promise<IDBDatabase>((ok, no) => {
           const open = indexedDB.open(info.name!);
           open.onsuccess = () => ok(open.result);
@@ -182,7 +191,6 @@ const stored = (page: Page) =>
         });
 
         for (const name of db.objectStoreNames) {
-          // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
           const all = await new Promise<Array<unknown>>((ok, no) => {
             const req = db.transaction(name, "readonly").objectStore(name).getAll();
             req.onsuccess = () => ok(req.result);
@@ -267,9 +275,13 @@ describe("L3: the browser key store", () => {
                       Effect.gen(function* () {
                         const context = yield* profile(b, script);
 
-                        const pages = yield* Effect.forEach(Array.from({ length: tabs }), () => tab(context), {
-                          concurrency: 1,
-                        });
+                        const pages = yield* Effect.forEach(
+                          Array.from({ length: tabs }),
+                          () => tab(context),
+                          {
+                            concurrency: 1,
+                          },
+                        );
 
                         // A fresh profile: every tab asks at once, and all get the one stored key.
                         const first = yield* Effect.forEach(pages, (p) => current(p, null), {
@@ -290,7 +302,10 @@ describe("L3: the browser key store", () => {
 
                           if (kind === 0) {
                             const a = yield* current(page, null);
-                            expect(a.ok, "a read of the stored key").toEqual({ fingerprint: stored_, found: "reused" });
+                            expect(a.ok, "a read of the stored key").toEqual({
+                              fingerprint: stored_,
+                              found: "reused",
+                            });
                           } else if (kind === 1) {
                             // The door removed the stored key: Ask again replaces it, once, for every tab.
                             const a = yield* current(page, stored_);
@@ -299,9 +314,10 @@ describe("L3: the browser key store", () => {
                             removed.push(stored_);
                             const other = pages[(m.tab + 1) % pages.length]!;
                             const b2 = yield* current(other, stored_);
-                            expect(b2.ok?.fingerprint, "a second tab adopts the first one's replacement").toBe(
-                              a.ok?.fingerprint,
-                            );
+                            expect(
+                              b2.ok?.fingerprint,
+                              "a second tab adopts the first one's replacement",
+                            ).toBe(a.ok?.fingerprint);
                             seen.adopted += pages.length > 1 ? 1 : 0;
                             stored_ = a.ok!.fingerprint;
                           } else if (kind === 2 && removed.length > 0) {
@@ -317,18 +333,25 @@ describe("L3: the browser key store", () => {
                             expect(a.err).toMatchObject({ _tag: "ClientKeyError", error: m.error });
                             expect(["open", "read", "write", "make", "sign"]).toContain(a.err?.op);
                             const after = yield* current(page, null);
-                            expect(after.ok?.fingerprint, "the failure replaced the key").toBe(stored_);
+                            expect(after.ok?.fingerprint, "the failure replaced the key").toBe(
+                              stored_,
+                            );
                           } else {
                             const a = yield* claim(page);
                             expect(a.err).toBeUndefined();
                             claims += a.ok === true ? 1 : 0;
                             seen.claimed++;
-                            expect(claims, "persistence was claimed more than once").toBeLessThanOrEqual(1);
+                            expect(
+                              claims,
+                              "persistence was claimed more than once",
+                            ).toBeLessThanOrEqual(1);
                           }
                         }
 
                         const rest = yield* stored(pages[0]!);
-                        expect(Arr.filter(rest, (v) => v.kind === "key:private").length).toBeGreaterThan(0);
+                        expect(
+                          Arr.filter(rest, (v) => v.kind === "key:private").length,
+                        ).toBeGreaterThan(0);
 
                         for (const v of rest) {
                           expect(

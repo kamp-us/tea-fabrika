@@ -1,8 +1,19 @@
 // Whether GitHub's reply is a rate limit, read from its status, its headers and its message: which limit, until when, and
 // for which resource. `pass` also works out how long to wait from that same reply. The live Layer and the fake both use
 // `sending`, so the two cannot drift.
-import { Clock, DateTime, Duration, Effect, Option, Predicate, Result, Schedule, Schema } from "effect";
+import {
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Predicate,
+  Result,
+  Schedule,
+  Schema,
+} from "effect";
 import { Headers } from "effect/http";
+
 import * as GitHub from "../GitHub.ts";
 import * as wire from "./wire.ts";
 
@@ -22,7 +33,9 @@ const SECONDARY = /\bsecondary rate\b/i;
 const FALLBACK = Duration.minutes(1);
 
 // x-ratelimit-reset: whole epoch seconds, digits only, so an empty text, `0x10` or `1e3` is no reset.
-const Reset = Schema.String.check(Schema.isPattern(/^\d+$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString));
+const Reset = Schema.String.check(Schema.isPattern(/^\d+$/u)).pipe(
+  Schema.decodeTo(Schema.FiniteFromString),
+);
 
 /** A time `millis` from the epoch, or none when `DateTime` cannot hold it. */
 const at = (millis: number): Option.Option<DateTime.Utc> => DateTime.make(millis);
@@ -31,7 +44,8 @@ const at = (millis: number): Option.Option<DateTime.Utc> => DateTime.make(millis
 // limit, not just primary, since Retry-After can be in whole seconds too.
 const MARGIN = Duration.seconds(1);
 
-const delay = (from: DateTime.Utc, to: DateTime.Utc) => Duration.max(Duration.zero, DateTime.distance(from, to));
+const delay = (from: DateTime.Utc, to: DateTime.Utc) =>
+  Duration.max(Duration.zero, DateTime.distance(from, to));
 
 /** Whether a reply is a rate limit, read from its status, headers and message. Pure: `now` is handed in. */
 export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limit> => {
@@ -56,7 +70,10 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
     Option.flatMap((value) => Result.getSuccess(Headers.parseRetryAfter(value))),
     // Keep the same supported range as the diagnostic timestamp.
     Option.flatMap((value) =>
-      Option.map(at(from + Duration.toMillis(Headers.retryAfterDelay(value, from))), (until) => ({ value, until })),
+      Option.map(at(from + Duration.toMillis(Headers.retryAfterDelay(value, from))), (until) => ({
+        value,
+        until,
+      })),
     ),
     Option.getOrUndefined,
   );
@@ -67,14 +84,19 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
 
   const limit = !secondaryText && spent ? "primary" : "secondary";
   const resetUntil = reset === undefined ? undefined : DateTime.max(reset, now);
-  const diagnostic = limit === "primary" ? (resetUntil ?? retryAfter?.until) : (retryAfter?.until ?? resetUntil);
+  const diagnostic =
+    limit === "primary" ? (resetUntil ?? retryAfter?.until) : (retryAfter?.until ?? resetUntil);
   const until = diagnostic ?? DateTime.addDuration(now, FALLBACK);
   const resource = reply.headers["x-ratelimit-resource"];
 
   const retry = retryAfter?.value;
   const relative = retry?._tag === "Duration" ? retry.duration : undefined;
   const absolute =
-    retry?._tag === "DateTime" ? (reset === undefined ? retry.dateTime : DateTime.max(reset, retry.dateTime)) : reset;
+    retry?._tag === "DateTime"
+      ? reset === undefined
+        ? retry.dateTime
+        : DateTime.max(reset, retry.dateTime)
+      : reset;
   const date = header("date").pipe(
     Option.flatMap((value) => Result.getSuccess(Headers.parseHttpDate(value))),
     Option.getOrUndefined,
@@ -100,7 +122,10 @@ export const read = (reply: GitHub.Reply, now: DateTime.Utc): Option.Option<Limi
  * The reply as it is, or `RateLimited` when `read` says so, at the Clock's time. A limited reply's status goes on the current
  * span, since `call` reads no reply then: each try writes it again, so the span holds the last.
  */
-export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitHub.Reply, GitHub.RateLimited> =>
+export const pass = (
+  operation: string,
+  reply: GitHub.Reply,
+): Effect.Effect<GitHub.Reply, GitHub.RateLimited> =>
   Effect.map(DateTime.now, (now) => read(reply, now)).pipe(
     Effect.flatMap(
       Option.match({
@@ -116,7 +141,10 @@ export const pass = (operation: string, reply: GitHub.Reply): Effect.Effect<GitH
 type Failure = GitHub.GitHubError | GitHub.RateLimited;
 
 const retryDelay = (held: GitHub.RateLimited, now: number) =>
-  held.wait ?? Duration.millis(Math.max(0, DateTime.toEpochMillis(DateTime.addDuration(held.until, MARGIN)) - now));
+  held.wait ??
+  Duration.millis(
+    Math.max(0, DateTime.toEpochMillis(DateTime.addDuration(held.until, MARGIN)) - now),
+  );
 
 /**
  * The waits of one request. A failure that is not a limit, or a wait that would pass `longest`, ends it with no sleep.
@@ -128,7 +156,9 @@ const waits = (longest: Duration.Duration) => {
   return Schedule.forever.pipe(
     Schedule.setInputType<Failure>(),
     Schedule.modifyDelay(({ input, now }) =>
-      Effect.succeed(Predicate.isTagged(input, "RateLimited") ? retryDelay(input, now) : Duration.zero),
+      Effect.succeed(
+        Predicate.isTagged(input, "RateLimited") ? retryDelay(input, now) : Duration.zero,
+      ),
     ),
     Schedule.while(({ input, attempt, duration }) => {
       if (!Predicate.isTagged(input, "RateLimited")) {
@@ -193,6 +223,11 @@ export const sending = (
   send: Effect.Effect<GitHub.Reply, Failure>,
   longest: Duration.Duration,
 ): Effect.Effect<GitHub.Reply, Failure> =>
-  (Duration.isPositive(longest) ? Effect.suspend(() => Effect.retry(send, waits(longest))) : send).pipe(
-    Effect.tapError((failed) => (Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void)),
+  (Duration.isPositive(longest)
+    ? Effect.suspend(() => Effect.retry(send, waits(longest)))
+    : send
+  ).pipe(
+    Effect.tapError((failed) =>
+      Predicate.isTagged(failed, "RateLimited") ? noted(failed) : Effect.void,
+    ),
   );

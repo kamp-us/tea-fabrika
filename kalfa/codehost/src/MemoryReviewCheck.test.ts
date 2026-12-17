@@ -1,15 +1,37 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
-import { changeId, failureWord, hostErrors, path, SEED, withMost } from "./CodeHost.test-support.ts";
-import { lawsRun, REVIEW_CHECK_LAWS, reviewChecks, type ReviewCheckSubject } from "./CodeHostTest.test-support.ts";
+
+import {
+  changeId,
+  failureWord,
+  hostErrors,
+  path,
+  SEED,
+  withMost,
+} from "./CodeHost.test-support.ts";
+import {
+  lawsRun,
+  REVIEW_CHECK_LAWS,
+  reviewChecks,
+  type ReviewCheckSubject,
+} from "./CodeHostTest.test-support.ts";
 import * as MemoryHost from "./MemoryHost.ts";
 import { holdReviewCheckSeed } from "./MemoryReviewCheck.test-support.ts";
-import { check, checksOf, plainChecks, plainReviews, reviewCheckScene, reviewsOf } from "./ReviewCheck.test-support.ts";
+import {
+  check,
+  checksOf,
+  plainChecks,
+  plainReviews,
+  reviewCheckScene,
+  reviewsOf,
+} from "./ReviewCheck.test-support.ts";
 
 const subject: ReviewCheckSubject<MemoryHost.MemoryHost> = {
   host: (seed, settings) => MemoryHost.layer(holdReviewCheckSeed(seed), settings),
-  addReview: (id, row) => Effect.orDie(MemoryHost.update((host) => MemoryHost.addReview(host, id, row))),
-  dismissReview: (id, index) => Effect.orDie(MemoryHost.update((host) => MemoryHost.dismissReview(host, id, index))),
+  addReview: (id, row) =>
+    Effect.orDie(MemoryHost.update((host) => MemoryHost.addReview(host, id, row))),
+  dismissReview: (id, index) =>
+    Effect.orDie(MemoryHost.update((host) => MemoryHost.dismissReview(host, id, index))),
   setCheck: (repository, commit, row) =>
     Effect.orDie(MemoryHost.update((host) => MemoryHost.setCheck(host, repository, commit, row))),
   fail: (name, error) =>
@@ -38,8 +60,21 @@ it.effect.prop(
   { world: reviewCheckScene },
   ({ world }) =>
     Effect.gen(function* () {
-      const { id, beside, across, head, earlier, fork, repository, other, empty, seed, marker, request, approval } =
-        world;
+      const {
+        id,
+        beside,
+        across,
+        head,
+        earlier,
+        fork,
+        repository,
+        other,
+        empty,
+        seed,
+        marker,
+        request,
+        approval,
+      } = world;
       const initial = holdReviewCheckSeed(seed);
       const first = MemoryHost.layer(initial, withMost(10));
       const second = MemoryHost.layer(initial, withMost(10));
@@ -64,10 +99,14 @@ it.effect.prop(
         yield* subject.setCheck(repository, head, checkRow);
         yield* subject.setCheck(repository, earlier, checkRow);
         yield* subject.setCheck(other, head, checkRow);
-        yield* MemoryHost.update((host) => MemoryHost.point(host, repository, world.branch, Option.some(earlier)));
+        yield* MemoryHost.update((host) =>
+          MemoryHost.point(host, repository, world.branch, Option.some(earlier)),
+        );
         const atBranch = check(marker, "Failed");
         yield* subject.setCheck(repository, earlier, atBranch);
-        expect(plainChecks((yield* checksOf(repository, head)).checks)).toEqual(plainChecks([checkRow]));
+        expect(plainChecks((yield* checksOf(repository, head)).checks)).toEqual(
+          plainChecks([checkRow]),
+        );
         const before = yield* MemoryHost.get;
         const refuse = (step: Parameters<typeof MemoryHost.update>[0]) =>
           Effect.gen(function* () {

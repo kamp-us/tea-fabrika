@@ -1,5 +1,6 @@
 import { Option, Schema } from "effect";
 import { z } from "zod";
+
 import { jsonSchemaOf } from "../../program/shape.ts";
 
 // The schema a Draft's answer is read by (./draft.ts): how the agent's JSON
@@ -47,7 +48,9 @@ function withoutSamePrefix(node: Record<string, unknown>): Record<string, unknow
   const walk = (value: unknown): unknown =>
     Array.isArray(value) ? value.map(walk) : isObject(value) ? withoutSamePrefix(value) : value;
   const { prefixItems, ...rest } = node;
-  const same = Array.isArray(prefixItems) && prefixItems.every((p) => JSON.stringify(p) === JSON.stringify(node.items));
+  const same =
+    Array.isArray(prefixItems) &&
+    prefixItems.every((p) => JSON.stringify(p) === JSON.stringify(node.items));
   const kept = prefixItems === undefined || same ? rest : node;
   return Object.fromEntries(Object.entries(kept).map(([key, value]) => [key, walk(value)]));
 }

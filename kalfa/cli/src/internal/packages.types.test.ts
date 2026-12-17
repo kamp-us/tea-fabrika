@@ -5,6 +5,7 @@
 // Real values, never `declare const`. The file also runs under vitest, and the compiler (`tsc`) reads every line.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
+
 import type { Refused } from "./failure.ts";
 import { type Packages, Unloaded } from "./packages.ts";
 

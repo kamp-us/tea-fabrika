@@ -13,13 +13,13 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Effect, Option, Schema } from "effect";
 
-export class UnknownSettingError extends Schema.TaggedError<UnknownSettingError, { readonly brand: unique symbol }>()(
-  "UnknownSettingError",
-  {
-    setting: Schema.String,
-    line: Schema.Int,
-  },
-) {
+export class UnknownSettingError extends Schema.TaggedError<
+  UnknownSettingError,
+  { readonly brand: unique symbol }
+>()("UnknownSettingError", {
+  setting: Schema.String,
+  line: Schema.Int,
+}) {
   get diagnostic(): Diagnostic.Carried {
     return Diagnostic.carry(UnknownSetting, {
       message: `The setting \`${this.setting}\` is not declared.`,

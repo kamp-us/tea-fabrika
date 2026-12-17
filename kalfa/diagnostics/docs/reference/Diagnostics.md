@@ -24,12 +24,12 @@ Service (an Effect `Context.Service`), keyed `@kalfa/diagnostics/Diagnostics`.
 
 Type. The fields of a report beside its code, as a caller writes them.
 
-| Field      | Type                                      |
-| ---------- | ----------------------------------------- |
-| `severity` | `"error"` or `"warning"`                  |
-| `message`  | `string`                                  |
+| Field      | Type                                                     |
+| ---------- | -------------------------------------------------------- |
+| `severity` | `"error"` or `"warning"`                                 |
+| `message`  | `string`                                                 |
 | `place`    | a [`Diagnostic.Place`](./Diagnostic.md#place) as written |
-| `hint`     | `string`                                  |
+| `hint`     | `string`                                                 |
 
 ## report
 

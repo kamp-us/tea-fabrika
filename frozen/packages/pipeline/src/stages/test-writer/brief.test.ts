@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { writer } from "./brief.ts";
 import { ASK, P1, pid, TAKEN } from "./scripted.ts";
 
@@ -19,7 +20,9 @@ describe("the writer's brief", () => {
 
   it("takes only `p<n>` ids and only `test` Properties", () => {
     expect(() => pid("c1")).toThrow();
-    expect(() => writer.fill({ ...brief, properties: [{ ...P1, tool: "tla" }] } as never)).toThrow();
+    expect(() =>
+      writer.fill({ ...brief, properties: [{ ...P1, tool: "tla" }] } as never),
+    ).toThrow();
   });
 
   it("says where to look when nothing was pointed at", () => {

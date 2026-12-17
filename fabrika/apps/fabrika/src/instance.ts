@@ -8,11 +8,15 @@ import { deploy } from "alchemy/Deploy";
 import * as Interaction from "alchemy/Interaction";
 import { localState } from "alchemy/State/LocalState";
 import { ByteSize, DateTime, Effect, Formatter, Layer, Option, Path } from "effect";
+
 import { stack } from "../alchemy.run.ts";
 import type { Built } from "./build.ts";
 import { Settings, type Options } from "./settings.ts";
 
-export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Built, "assets">, options: Options) {
+export const startDev = Effect.fn("instance.startDev")(function* (
+  built: Omit<Built, "assets">,
+  options: Options,
+) {
   const path = yield* Path.Path;
   const identity = options.start ?? (yield* (yield* ProcessIdGenerator).next);
   const span = yield* Effect.currentSpan;
@@ -46,7 +50,10 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
       port: checked.values.port,
       home: options.home,
       // A limit past 2^53 bytes is one no process reaches, so the largest safe number stands for it.
-      memory: Option.getOrElse(ByteSize.toNumber(checked.values.brainMemory), () => Number.MAX_SAFE_INTEGER),
+      memory: Option.getOrElse(
+        ByteSize.toNumber(checked.values.brainMemory),
+        () => Number.MAX_SAFE_INTEGER,
+      ),
       grace: checked.values.brainGrace,
     },
     (local, scope) => {
@@ -62,8 +69,7 @@ export const startDev = Effect.fn("instance.startDev")(function* (built: Omit<Bu
       );
 
       return deploy({ stack: stack(built, checked, local), stage: "local", dev: true, scope }).pipe(
-        Effect.provide(localState()),
-        Effect.provide(engine),
+        Effect.provide(localState().pipe(Layer.provideMerge(engine))),
       );
     },
   );

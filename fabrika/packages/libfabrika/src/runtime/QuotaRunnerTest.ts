@@ -6,6 +6,7 @@ import type { Scope } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+
 import { Appended } from "../coordination/index.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { Checkpoint } from "./ProcessStore.ts";
@@ -111,7 +112,11 @@ const Fills = Schema.Array(Cell).check(Schema.isMinLength(5), Schema.isMaxLength
 
 const Timers = Schema.Array(Cell).check(Schema.isMinLength(5), Schema.isMaxLength(8));
 
-const WIDE_TAPE = Array.from({ length: 25 }, (_, i) => ({ pick: i, amount: (i * 37) % 251, reopen: i % 3 === 0 }));
+const WIDE_TAPE = Array.from({ length: 25 }, (_, i) => ({
+  pick: i,
+  amount: (i * 37) % 251,
+  reopen: i % 3 === 0,
+}));
 
 const options = { arbitrary: { seed: 119120, runs: 40, size: 100 } };
 
@@ -148,7 +153,9 @@ const replayHistory = (open: Open, tape: typeof History.Type) =>
           const id = `history:${n}:${j}`;
 
           const m =
-            j === length - 1 ? Msg.cases.inc.make({ text: Str.repeat(c.amount % 256)("é😀") }) : Msg.cases.inc.make({});
+            j === length - 1
+              ? Msg.cases.inc.make({ text: Str.repeat(c.amount % 256)("é😀") })
+              : Msg.cases.inc.make({});
 
           expect(yield* w.input("alpha:1", id, m)).toHaveProperty("_tag", "placed");
           messages.push(id);
@@ -214,19 +221,28 @@ const laws = {
             yield* w.input("alpha:1", "first", Msg.cases.inc.make({}));
             yield* w.drain("alpha:1");
             const encode = Schema.encodeEffect(Schema.fromJsonString(Checkpoint));
-            let previous = yield* Schema.decodeUnknownEffect(Checkpoint)(yield* w.checkpoint("alpha:1"));
+            let previous = yield* Schema.decodeUnknownEffect(Checkpoint)(
+              yield* w.checkpoint("alpha:1"),
+            );
 
             for (const c of tape) {
               const old = yield* w.local("alpha:1");
-              const model = c.pick % 3 === 0 ? previous.saved.model : { payload: Str.repeat(c.amount % 120)("😀é\n") };
+              const model =
+                c.pick % 3 === 0
+                  ? previous.saved.model
+                  : { payload: Str.repeat(c.amount % 120)("😀é\n") };
               const next = { ...previous, saved: { ...previous.saved, model } };
               const nextText = yield* encode(next);
               const previousText = yield* encode(previous);
-              const delta = new TextEncoder().encode(nextText).length - new TextEncoder().encode(previousText).length;
+              const delta =
+                new TextEncoder().encode(nextText).length -
+                new TextEncoder().encode(previousText).length;
               yield* w.replace("alpha:1", next);
               const use = yield* w.local("alpha:1");
               expect(use.program.bytes - old.program.bytes).toBe(delta);
-              expect(use.program.writes - old.program.writes).toBe(nextText === previousText ? 0 : 1);
+              expect(use.program.writes - old.program.writes).toBe(
+                nextText === previousText ? 0 : 1,
+              );
               expect(use.recovery).toEqual(old.recovery);
               yield* w.reopen;
               expect(yield* w.checkpoint("alpha:1")).toEqual(next);
@@ -246,20 +262,28 @@ const laws = {
           Effect.gen(function* () {
             yield* TestClock.setTime(1_000);
             const w = yield* open(defaults);
-            const baseline = new Map<string, { project: Local["recovery"]; process: Local["recovery"] }>();
+            const baseline = new Map<
+              string,
+              { project: Local["recovery"]; process: Local["recovery"] }
+            >();
 
             for (const name of names) {
               yield* call(w, name, (r) => r.open("watcher"));
-              baseline.set(name, { project: yield* w.projectRecovery(name), process: (yield* w.local(name)).recovery });
+              baseline.set(name, {
+                project: yield* w.projectRecovery(name),
+                process: (yield* w.local(name)).recovery,
+              });
             }
 
             for (const [n, c] of tape.entries()) {
               const name = required(names[c.pick % names.length]);
 
               const m = required(
-                [Msg.cases.inc.make({}), Msg.cases.work.make({}), Msg.cases.schedule.make({ at: 1001 + n })][
-                  c.amount % 3
-                ],
+                [
+                  Msg.cases.inc.make({}),
+                  Msg.cases.work.make({}),
+                  Msg.cases.schedule.make({ at: 1001 + n }),
+                ][c.amount % 3],
               );
 
               expect(yield* w.input(name, `healthy:${n}`, m)).toHaveProperty("_tag", "placed");
@@ -271,8 +295,12 @@ const laws = {
               }
 
               for (const registered of names) {
-                expect(yield* w.projectRecovery(registered)).toEqual(required(baseline.get(registered)).project);
-                expect((yield* w.local(registered)).recovery).toEqual(required(baseline.get(registered)).process);
+                expect(yield* w.projectRecovery(registered)).toEqual(
+                  required(baseline.get(registered)).project,
+                );
+                expect((yield* w.local(registered)).recovery).toEqual(
+                  required(baseline.get(registered)).process,
+                );
               }
 
               const state = yield* w.local(name);
@@ -301,7 +329,10 @@ const laws = {
           Effect.gen(function* () {
             const w = yield* open(defaults);
             yield* TestClock.setTime(1_000);
-            expect(yield* w.msg("alpha:1", "healthy", Msg.cases.inc.make({}))).toHaveProperty("_tag", "accepted");
+            expect(yield* w.msg("alpha:1", "healthy", Msg.cases.inc.make({}))).toHaveProperty(
+              "_tag",
+              "accepted",
+            );
             const old = yield* w.program("sample/alpha");
             const location = required(tape[0]).pick % 3;
             const resource = required(tape[0]).amount % 2 === 0 ? "writes" : "storage";
@@ -319,11 +350,15 @@ const laws = {
             w.limits({
               ...defaults,
               recovery: {
-                project: location === 0 ? defaults.recovery.project : tighten(defaults.recovery.project),
-                process: location === 1 ? defaults.recovery.process : tighten(defaults.recovery.process),
+                project:
+                  location === 0 ? defaults.recovery.project : tighten(defaults.recovery.project),
+                process:
+                  location === 1 ? defaults.recovery.process : tighten(defaults.recovery.process),
               },
             });
-            const failure = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
+            const failure = yield* Effect.result(
+              w.msg("alpha:1", "pending", Msg.cases.throw.make({})),
+            );
             expect(failure).toHaveProperty("_tag", "Failure");
             const fits = location === 1 && resource === "writes" && spare === 1;
             const later = fits && (yield* w.local("alpha:1")).fault === null;
@@ -348,7 +383,10 @@ const laws = {
               expect(failure).toHaveProperty("failure._tag", "QuotasError");
               expect(failure).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
               expect(failure).toHaveProperty("failure.reason.resource", resource);
-              expect(failure).toHaveProperty("failure.reason.location", location === 1 ? "project" : "process");
+              expect(failure).toHaveProperty(
+                "failure.reason.location",
+                location === 1 ? "project" : "process",
+              );
               expect(failure).toHaveProperty("failure.reason.cause._tag", "ProgramDown");
               expect(failure).toHaveProperty("failure.reason.cause.reason", "step");
               expect(failure).toHaveProperty("failure.reason.cause.cause", expect.any(TypeError));
@@ -358,7 +396,10 @@ const laws = {
             expect(stopped.fault).not.toBeNull();
             expect(stopped.fault).toHaveProperty("_tag", "RecoveryReserveExhausted");
             expect(stopped.fault).toHaveProperty("resource", resource);
-            expect(stopped.fault).toHaveProperty("location", location === 1 ? "project" : "process");
+            expect(stopped.fault).toHaveProperty(
+              "location",
+              location === 1 ? "project" : "process",
+            );
             const saved = yield* w.journal("alpha:1");
             const checkpoint = yield* w.checkpoint("alpha:1");
             const entries = yield* w.entries;
@@ -371,29 +412,35 @@ const laws = {
               }
 
               yield* Effect.result(
-                call(w, "alpha:1", (r) => (c.pick % 2 === 0 ? r.due(120_000 + n * 60_001) : r.open("poll"))),
+                call(w, "alpha:1", (r) =>
+                  c.pick % 2 === 0 ? r.due(120_000 + n * 60_001) : r.open("poll"),
+                ),
               );
               expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
               expect(yield* w.journal("alpha:1")).toEqual(saved);
               expect(yield* w.checkpoint("alpha:1")).toEqual(checkpoint);
               expect(yield* w.entries).toEqual(entries);
-              const repeated = yield* Effect.result(w.msg("alpha:1", "pending", Msg.cases.throw.make({})));
+              const repeated = yield* Effect.result(
+                w.msg("alpha:1", "pending", Msg.cases.throw.make({})),
+              );
               expect(repeated).toHaveProperty("_tag", "Failure");
               expect(repeated).toHaveProperty("failure._tag", "QuotasError");
               expect(repeated).toHaveProperty("failure.reason._tag", "RecoveryReserveExhausted");
             }
 
             w.limits(defaults);
-            expect(yield* Effect.result(w.restart("alpha:1", "agent-restart", false))).toHaveProperty(
-              "_tag",
-              "Failure",
-            );
+            expect(
+              yield* Effect.result(w.restart("alpha:1", "agent-restart", false)),
+            ).toHaveProperty("_tag", "Failure");
             expect((yield* w.local("alpha:1")).fault).toEqual(stopped.fault);
             yield* w.restart("alpha:1", "person-restart", true);
             yield* w.drain("alpha:1");
             expect((yield* w.local("alpha:1")).fault).toBeNull();
             expect((yield* w.program("sample/alpha")).bytes).toBe(old.bytes);
-            expect(yield* w.input("beta:1", "unaffected", Msg.cases.inc.make({}))).toHaveProperty("_tag", "placed");
+            expect(yield* w.input("beta:1", "unaffected", Msg.cases.inc.make({}))).toHaveProperty(
+              "_tag",
+              "placed",
+            );
           }),
         ),
       options,
@@ -413,7 +460,10 @@ const laws = {
               yield* TestClock.setTime(1_000 + n * 60_001);
               const name = required(names[c.pick % 2]);
               const before = yield* w.program("sample/alpha");
-              expect(yield* w.input(name, `pair:${n}`, Msg.cases.inc.make({}))).toHaveProperty("_tag", "placed");
+              expect(yield* w.input(name, `pair:${n}`, Msg.cases.inc.make({}))).toHaveProperty(
+                "_tag",
+                "placed",
+              );
               const admitted = yield* w.program("sample/alpha");
               expect(admitted.writes).toBe(2);
               expect(admitted.ahead.writes).toBe(before.ahead.writes + 1);
@@ -423,7 +473,10 @@ const laws = {
               expect(settled.writes).toBe(2);
               expect(settled.ahead.writes).toBe(before.ahead.writes);
               expect(
-                Arr.filter(yield* w.entries, (e) => e._tag === "stepped" && e.id === `step:pair:${n}`),
+                Arr.filter(
+                  yield* w.entries,
+                  (e) => e._tag === "stepped" && e.id === `step:pair:${n}`,
+                ),
               ).toHaveLength(1);
               const saved = yield* w.snapshot;
               expect(yield* w.input(name, `refused:${n}`, Msg.cases.inc.make({}))).toEqual(
@@ -447,10 +500,9 @@ const laws = {
           const initial = yield* w.program("sample/alpha");
 
           for (const [n, c] of tape.entries()) {
-            expect(yield* w.msg(required(names[c.pick % 2]), `healthy:${n}`, Msg.cases.inc.make({}))).toHaveProperty(
-              "_tag",
-              "accepted",
-            );
+            expect(
+              yield* w.msg(required(names[c.pick % 2]), `healthy:${n}`, Msg.cases.inc.make({})),
+            ).toHaveProperty("_tag", "accepted");
           }
 
           const full = yield* w.program("sample/alpha");
@@ -459,7 +511,9 @@ const laws = {
           let terminal = false;
 
           for (const c of tape) {
-            const saved = yield* Schema.decodeUnknownEffect(Schema.NullOr(supervision))(yield* w.journal(name));
+            const saved = yield* Schema.decodeUnknownEffect(Schema.NullOr(supervision))(
+              yield* w.journal(name),
+            );
 
             if (saved !== null && saved.journal._tag !== "idle") {
               yield* w.drain(name);
@@ -469,7 +523,9 @@ const laws = {
               w.cut(null);
               terminal =
                 result._tag === "Success" &&
-                Schema.is(Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }))(result.success);
+                Schema.is(Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }))(
+                  result.success,
+                );
             }
 
             if (c.reopen) {
@@ -486,7 +542,9 @@ const laws = {
             const result = yield* Effect.result(w.msg(name, "poison", Msg.cases.throw.make({})));
             terminal =
               result._tag === "Success" &&
-              Schema.is(Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }))(result.success);
+              Schema.is(Schema.TaggedStruct("refused", { reason: Schema.Literal("dead") }))(
+                result.success,
+              );
           }
 
           yield* w.drain(name);
@@ -506,18 +564,30 @@ const laws = {
               (e) =>
                 e._tag === "send" &&
                 e.stream === "beta:1/inbox" &&
-                Schema.is(Schema.Struct({ m: Schema.Struct({ ref: Schema.Literal("inbound") }) }))(e.body),
+                Schema.is(Schema.Struct({ m: Schema.Struct({ ref: Schema.Literal("inbound") }) }))(
+                  e.body,
+                ),
             ),
           ).toBe(true);
           expect(
             Arr.some(
               entries,
-              (e) => e._tag === "demonitored" && Schema.is(Schema.Struct({ ref: Schema.Literal("outbound") }))(e.body),
+              (e) =>
+                e._tag === "demonitored" &&
+                Schema.is(Schema.Struct({ ref: Schema.Literal("outbound") }))(e.body),
             ),
           ).toBe(true);
-          expect(Arr.some(entries, (e) => Predicate.isString(e.stream) && Str.endsWith("/dead")(e.stream))).toBe(true);
+          expect(
+            Arr.some(
+              entries,
+              (e) => Predicate.isString(e.stream) && Str.endsWith("/dead")(e.stream),
+            ),
+          ).toBe(true);
           expect(yield* w.checkpoint(name)).not.toBeNull();
-          expect(yield* w.input("beta:1", "other", Msg.cases.inc.make({}))).toHaveProperty("_tag", "placed");
+          expect(yield* w.input("beta:1", "other", Msg.cases.inc.make({}))).toHaveProperty(
+            "_tag",
+            "placed",
+          );
           yield* w.drain("beta:1");
         }),
       );
@@ -562,7 +632,8 @@ const laws = {
           for (const [n, c] of tape.entries()) {
             const at = 1_000 + n * 120_002;
             yield* TestClock.setTime(at);
-            const m = c.pick % 2 === 0 ? Msg.cases.work.make({}) : Msg.cases.schedule.make({ at: at + 1 });
+            const m =
+              c.pick % 2 === 0 ? Msg.cases.work.make({}) : Msg.cases.schedule.make({ at: at + 1 });
             expect(yield* w.input("alpha:1", `deferred:${n}`, m)).toHaveProperty("_tag", "placed");
             yield* w.drain("alpha:1");
             const saved = yield* w.checkpoint("alpha:1");
@@ -581,7 +652,9 @@ const laws = {
               expect(yield* w.checkpoint("alpha:1")).toEqual(saved);
               expect(yield* w.journal("alpha:1")).toEqual(journal);
               expect((yield* w.local("alpha:1")).recovery).toEqual(usage.recovery);
-              expect(Arr.filter(yield* w.entries, (e) => e._tag === "dead" || e._tag === "exited")).toEqual([]);
+              expect(
+                Arr.filter(yield* w.entries, (e) => e._tag === "dead" || e._tag === "exited"),
+              ).toEqual([]);
             }
 
             yield* TestClock.setTime(at + 60_001);

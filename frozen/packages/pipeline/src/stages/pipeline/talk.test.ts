@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { Outcome } from "../../tickets/ticket.ts";
 import { MAX_ROUNDS } from "./machine.ts";
 import { endTalk } from "./talk.ts";

@@ -38,7 +38,9 @@ const underNodeModules = withFolder(fc.constant("node_modules"));
 /** A kept path moved out of `fabrika/`, or given another extension. */
 const elsewhere = fc.oneof(
   kept.chain((path) =>
-    fc.constantFrom("kalfa", "apps", "fabrikalfa", "next", "fabrikas").map((top) => [top, ...path.slice(1)]),
+    fc
+      .constantFrom("kalfa", "apps", "fabrikalfa", "next", "fabrikas")
+      .map((top) => [top, ...path.slice(1)]),
   ),
   kept.chain((path) =>
     fc

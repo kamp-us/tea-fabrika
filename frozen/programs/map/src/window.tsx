@@ -1,6 +1,14 @@
 import type { WindowProps } from "@kampus/fabrika-old";
 import type { Ticket } from "@kampus/pipeline/tickets/ticket";
-import { headOf, lineOf, type OpenAsk, openAsksOf, type StepNow, stepsOf, stepWords } from "@tea-fabrika/tracker";
+import {
+  headOf,
+  lineOf,
+  type OpenAsk,
+  openAsksOf,
+  type StepNow,
+  stepsOf,
+  stepWords,
+} from "@tea-fabrika/tracker";
 import {
   BaseEdge,
   type Edge,
@@ -17,6 +25,7 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+
 import type { map } from "./index.ts";
 import {
   type Family,
@@ -83,10 +92,15 @@ const AT: { readonly [N in ProgramName | "ledger"]: { x: number; y: number; w: n
 };
 
 /** Inputs fed by no wire, with where they come from instead. */
-const FED: Partial<Record<string, string>> = { "tracker.do": "its window", "agent.inbox": "deliver" };
+const FED: Partial<Record<string, string>> = {
+  "tracker.do": "its window",
+  "agent.inbox": "deliver",
+};
 
 const fromOf = (program: ProgramName, port: string): string | null =>
-  WIRES.find((w) => w.into[0] === program && w.into[1] === port)?.from[0] ?? FED[`${program}.${port}`] ?? null;
+  WIRES.find((w) => w.into[0] === program && w.into[1] === port)?.from[0] ??
+  FED[`${program}.${port}`] ??
+  null;
 
 /** What one ticket's facts say, for the boxes. */
 interface Lit {
@@ -177,7 +191,9 @@ function ProgramBox({ data }: NodeProps<Node<ProgramData>>) {
     <section className={`node${lit ? " lit" : ""}`} aria-label={program.name}>
       <div className="node-h">
         <span className="n">{program.name}</span>
-        <span className="sig">{program.at.replace(/^packages\/pipeline\/src\/|\/[^/]+$/g, "")}</span>
+        <span className="sig">
+          {program.at.replace(/^packages\/pipeline\/src\/|\/[^/]+$/g, "")}
+        </span>
       </div>
       {program.ins.length > 0 ? (
         <div className="ins">
@@ -194,7 +210,9 @@ function ProgramBox({ data }: NodeProps<Node<ProgramData>>) {
           ))}
         </div>
       ) : null}
-      {outsInline ? <div className="outl">out: {program.outs.map((p) => p.name).join(", ")}</div> : null}
+      {outsInline ? (
+        <div className="outl">out: {program.outs.map((p) => p.name).join(", ")}</div>
+      ) : null}
       {calls && call !== undefined ? <CallHandle at={call} /> : null}
     </section>
   );
@@ -302,8 +320,9 @@ function OperateFrame({ data }: NodeProps<Node<OperateData>>) {
           {op.outs.map((p) => `${p.name}: ${p.type}`).join(", ")}
         </span>
         <span className="how">
-          Holds each child's state and steps it by hand, as a library. No wires inside. A dashed spot is a step nothing
-          does yet. A tag like "in plan" names where a step lives today, outside operate.
+          Holds each child's state and steps it by hand, as a library. No wires inside. A dashed
+          spot is a step nothing does yet. A tag like "in plan" names where a step lives today,
+          outside operate.
           {data.lit.number === null ? "" : ` Lit by #${data.lit.number}'s facts.`}
         </span>
       </div>
@@ -335,8 +354,8 @@ function DeliverFrame() {
           </span>
         ))}
         <span className="how">
-          The other lane today. Its children are served on the ledger, each through its own agent program, told through
-          an inbox, not a wire.
+          The other lane today. Its children are served on the ledger, each through its own agent
+          program, told through an inbox, not a wire.
         </span>
       </div>
       <div className="chips">
@@ -365,7 +384,10 @@ function WireEdge(props: EdgeProps<Edge<WireData>>) {
     <>
       <BaseEdge path={path} className={`wire f-${family}`} interactionWidth={12} />
       <EdgeLabelRenderer>
-        <div className={`wl f-${family}`} style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+        <div
+          className={`wl f-${family}`}
+          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+        >
           <Shape family={family} />
           {type}
         </div>
@@ -384,7 +406,10 @@ function CallEdge(props: EdgeProps<Edge<CallData>>) {
     <>
       <BaseEdge path={path} className="call" interactionWidth={0} />
       <EdgeLabelRenderer>
-        <div className="cl" style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}>
+        <div
+          className="cl"
+          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+        >
           {props.data?.what}
         </div>
       </EdgeLabelRenderer>
@@ -432,7 +457,8 @@ function bodyOf(name: ProgramName, lit: Lit): ReactNode {
       const planned = lit.ticket?.timeline.findLast((e) => e.fact.type === "planned")?.fact;
       return planned?.type === "planned" ? (
         <span className="trunc">
-          {n}: plan v{planned.version}, {planned.tasks.length} {planned.tasks.length === 1 ? "task" : "tasks"}
+          {n}: plan v{planned.version}, {planned.tasks.length}{" "}
+          {planned.tasks.length === 1 ? "task" : "tasks"}
         </span>
       ) : (
         <span className="faint">no plan yet</span>
@@ -455,7 +481,15 @@ function bodyOf(name: ProgramName, lit: Lit): ReactNode {
   }
 }
 
-const BOXED: readonly ProgramName[] = ["tracker", "plan", "asks", "build", "review", "ship", "agent"];
+const BOXED: readonly ProgramName[] = [
+  "tracker",
+  "plan",
+  "asks",
+  "build",
+  "review",
+  "ship",
+  "agent",
+];
 
 const nodesOf = (lit: Lit): Node[] => [
   ...BOXED.map((name): Node<ProgramData> => ({

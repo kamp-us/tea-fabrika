@@ -57,7 +57,8 @@ export interface Model<T extends Types> {
    */
   readonly type: <
     const N extends string,
-    const R extends { readonly [relation: string]: Relation<(keyof T & string) | N, Holds, P> } = Nothing,
+    const R extends { readonly [relation: string]: Relation<(keyof T & string) | N, Holds, P> } =
+      Nothing,
     const P extends string = never,
   >(
     name: [N] extends [keyof T] ? never : [Extract<P, keyof R>] extends [never] ? Name<N> : never,

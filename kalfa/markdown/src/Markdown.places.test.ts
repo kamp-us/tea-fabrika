@@ -8,6 +8,7 @@
 // Each plant below is one wrong rule in Markdown.ts, run once by hand against a copy of the product and never kept.
 import { it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
+
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Support from "./Markdown.test-support.ts";
 import { runs, short } from "./Markdown.test-support.ts";
@@ -41,7 +42,11 @@ it.prop(
             continue;
           }
 
-          strictEqual(point.offset === undefined, false, `${label}: a ${node.type} ${which} has no offset`);
+          strictEqual(
+            point.offset === undefined,
+            false,
+            `${label}: a ${node.type} ${which} has no offset`,
+          );
 
           const offset = (point.offset ?? 0) + before.length + bom;
           const line = point.line + lines;
@@ -58,7 +63,11 @@ it.prop(
       seen.add(variant.cls);
     }
 
-    deepStrictEqual(Support.unreached(seen, Support.PLACED_REQUIRED), [], "classes never checked in this run");
+    deepStrictEqual(
+      Support.unreached(seen, Support.PLACED_REQUIRED),
+      [],
+      "classes never checked in this run",
+    );
   },
   runs(300),
 );

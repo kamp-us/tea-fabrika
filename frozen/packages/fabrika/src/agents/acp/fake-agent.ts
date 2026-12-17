@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable, Writable } from "node:stream";
+
 import * as acp from "@agentclientprotocol/sdk/unstable";
 
 // A scripted ACP agent: the official library's `agent()` app over stdio,
@@ -123,12 +124,19 @@ const loaded = (id: string): { readonly session: Session; readonly updates: Upda
 };
 
 const YES: acp.PermissionOption = { optionId: "yes", name: "Allow once", kind: "allow_once" };
-const CANCEL: acp.PermissionOption = { optionId: "cancel", name: "No, and stop", kind: "reject_once" };
+const CANCEL: acp.PermissionOption = {
+  optionId: "cancel",
+  name: "No, and stop",
+  kind: "reject_once",
+};
 
 /** The prompt words that ask to write, each with the options its ask offers. */
 const ASKS: readonly (readonly [string, readonly acp.PermissionOption[]])[] = [
   ["cancelonly", [YES, CANCEL]],
-  ["declinelast", [YES, CANCEL, { optionId: "decline", name: "No, and go on", kind: "reject_once" }]],
+  [
+    "declinelast",
+    [YES, CANCEL, { optionId: "decline", name: "No, and go on", kind: "reject_once" }],
+  ],
   [
     "write",
     [
@@ -227,10 +235,13 @@ const app = acp
 
     s.cancelled = false;
     s.turns += 1;
-    const text = ctx.params.prompt.map((block) => (block.type === "text" ? block.text : "")).join("");
+    const text = ctx.params.prompt
+      .map((block) => (block.type === "text" ? block.text : ""))
+      .join("");
     note(`prompt ${sessionId} ${s.turns} ${text.split(/\s+/)[0] ?? ""}`);
     const slow = /\bslowly\b/.test(text);
-    const keep = (update: Update) => appendFileSync(historyOf(sessionId), `${JSON.stringify(update)}\n`);
+    const keep = (update: Update) =>
+      appendFileSync(historyOf(sessionId), `${JSON.stringify(update)}\n`);
     const send = async (update: Update) => {
       keep(update);
       await ctx.client.notify(acp.methods.client.session.update, { sessionId, update });
@@ -247,7 +258,10 @@ const app = acp
 
     const turn = async (): Promise<acp.StopReason> => {
       if (/\bthink\b/.test(text)) {
-        await send({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hmm" } });
+        await send({
+          sessionUpdate: "agent_thought_chunk",
+          content: { type: "text", text: "hmm" },
+        });
         await send({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "ok" } });
       }
 
@@ -315,14 +329,14 @@ const app = acp
           rawInput: { file_path: join(here, "written.txt"), content: "written\n" },
         };
         await send({ sessionUpdate: "tool_call", ...call, status: "pending" });
-        const answer = await ctx.client.request<acp.RequestPermissionResponse, acp.RequestPermissionRequest>(
-          acp.methods.client.session.requestPermission,
-          {
-            sessionId,
-            toolCall: call,
-            options: [...asking[1]],
-          },
-        );
+        const answer = await ctx.client.request<
+          acp.RequestPermissionResponse,
+          acp.RequestPermissionRequest
+        >(acp.methods.client.session.requestPermission, {
+          sessionId,
+          toolCall: call,
+          options: [...asking[1]],
+        });
         const allowed =
           answer.outcome.outcome === "selected" &&
           (answer.outcome.optionId === "yes" || answer.outcome.optionId === "always");
@@ -379,7 +393,10 @@ const app = acp
   });
 
 const connection = app.connect(
-  acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>),
+  acp.ndJsonStream(
+    Writable.toWeb(process.stdout),
+    Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+  ),
 );
 
 // Its client gone (stdin closed), it ends: a killed tsh leaves no fake agent behind.

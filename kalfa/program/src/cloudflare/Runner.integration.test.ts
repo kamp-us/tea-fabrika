@@ -5,12 +5,24 @@
 // a port on 127.0.0.1, so it never runs on the laptop; it runs in the lead's proof run, on main's full run and in the scheduled run.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+
 import { afterAll, expect, it } from "@effect/vitest";
 import { EntryId, type Entry, RemoteLedger, Revision } from "@kalfa/ledger";
 import { Reader, stub } from "@kalfa/ledger/cloudflare";
-import { Cause, Context, Effect, Exit, Layer, ManagedRuntime, Result, Schema, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Layer,
+  ManagedRuntime,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { vi } from "vitest";
+
 import { Process, Program, State } from "../index.ts";
 import { openLedgerJournal } from "../internal/ledger.ts";
 import { partsOf } from "../internal/parts.ts";
@@ -112,10 +124,14 @@ const path = (...parts: ReadonlyArray<string>) => `/${parts.map(encodeURICompone
 
 /** A start of the counter as `name` at `place`, and its answer. */
 const startCounter = (place: string, name: string) =>
-  Effect.map(post(path("start", place), { process: name, program: "counter" }), (answer) => answer.body);
+  Effect.map(
+    post(path("start", place), { process: name, program: "counter" }),
+    (answer) => answer.body,
+  );
 
 /** A probe of the runner object at `place`. */
-const probe = (place: string, body: unknown) => Effect.map(post(path("probe", place), body), (answer) => answer.body);
+const probe = (place: string, body: unknown) =>
+  Effect.map(post(path("probe", place), body), (answer) => answer.body);
 
 const ModelShape = Schema.Struct({ states: Schema.Record(Schema.String, Schema.Json) });
 
@@ -131,8 +147,9 @@ const send = (ledger: RemoteLedger["Service"], name: string, id: string, body: S
 
 /** Every entry of `stream`. */
 const entriesOf = (ledger: RemoteLedger["Service"], stream: string) =>
-  Effect.map(Stream.runCollect(ledger.read(stream, Revision.make(0))).pipe(Effect.orDie), (all): ReadonlyArray<Entry> =>
-    Array.from(all),
+  Effect.map(
+    Stream.runCollect(ledger.read(stream, Revision.make(0))).pipe(Effect.orDie),
+    (all): ReadonlyArray<Entry> => Array.from(all),
   );
 
 /** Asks `read` again every 250 millis until `done` holds of its answer, up to `seconds`; the last answer either way. */
@@ -174,11 +191,16 @@ it.live(
       const at = Date.now() + 3_600_000;
 
       yield* probe(place, { _tag: "put", key: "probe/row", value: row });
-      expect(yield* probe(place, { _tag: "get", key: "probe/row" }), "the row reads back").toEqual(row);
+      expect(yield* probe(place, { _tag: "get", key: "probe/row" }), "the row reads back").toEqual(
+        row,
+      );
       yield* probe(place, { _tag: "setAlarm", at });
       expect(yield* probe(place, { _tag: "getAlarm" }), "the alarm reads back").toBe(at);
       yield* Effect.exit(probe(place, { _tag: "abort" }));
-      expect(yield* probe(place, { _tag: "get", key: "probe/row" }), "the row outlives a reset").toEqual(row);
+      expect(
+        yield* probe(place, { _tag: "get", key: "probe/row" }),
+        "the row outlives a reset",
+      ).toEqual(row);
       yield* probe(place, { _tag: "clearAlarm" });
     }),
   LONG,
@@ -194,14 +216,18 @@ suite(
 );
 
 /** Three moves of the counting program that end well. */
-const MOVES: ReadonlyArray<Move> = [1, 2, 3].map((id) => Move.make({ id, ops: [], ending: "ok", at: new Date(0) }));
+const MOVES: ReadonlyArray<Move> = [1, 2, 3].map((id) =>
+  Move.make({ id, ops: [], ending: "ok", at: new Date(0) }),
+);
 
 /** An empty context, typed as one that holds what an erased life needs. */
 const erased: Context.Context<unknown> = Context.makeUnsafe<unknown>(new Map());
 
 /** A life's work with its erased requirements said met: the law gives the scope, and the adder needs nothing more. */
 const closed = <A, E>(effect: Effect.Effect<A, E, unknown>): Effect.Effect<A, E> =>
-  effect.pipe(Effect.updateContext((given: Context.Context<never>) => Context.merge(erased, given)));
+  effect.pipe(
+    Effect.updateContext((given: Context.Context<never>) => Context.merge(erased, given)),
+  );
 
 // C2. Plant: skip the read after a conflict in the guard (the conflicted save is never kept, or kept twice).
 it.live(
@@ -227,14 +253,17 @@ it.live(
 
       const second = yield* remote(object, "c2-b");
       const key = "taken:1";
-      const unavailable = (reason: ProgramUnavailable["reason"]) => new ProgramUnavailable({ reason });
+      const unavailable = (reason: ProgramUnavailable["reason"]) =>
+        new ProgramUnavailable({ reason });
       const older = yield* openLedgerJournal(first, key, "older", 5, unavailable);
 
       yield* openLedgerJournal(second, key, "newer", 5, unavailable);
 
       const before = (yield* entriesOf(first, `journal/${key}`)).length;
       const Sum = State.make("sum", { schema: Schema.Int, defaultValue: () => 0 });
-      const adder = Program.make("adder").pipe(Program.inputs(Schema.Int, (n) => Sum.update((sum) => sum + n)));
+      const adder = Program.make("adder").pipe(
+        Program.inputs(Schema.Int, (n) => Sum.update((sum) => sum + n)),
+      );
       const exit = yield* Effect.exit(
         Effect.scoped(
           closed(
@@ -249,9 +278,10 @@ it.live(
         ),
       );
 
-      expect(Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "saved", "the older open is refused").toContain(
-        "TakenOver",
-      );
+      expect(
+        Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "saved",
+        "the older open is refused",
+      ).toContain("TakenOver");
       expect((yield* entriesOf(first, `journal/${key}`)).length, "and wrote nothing").toBe(before);
     }),
   LONG,
@@ -275,7 +305,11 @@ it.live(
         yield* send(ledger, "c:3", `a-${n}`, { _tag: "add", n });
       }
 
-      const firstHalf = yield* until(statesOf(place, "c:3"), (states) => numberOf(states, "total") === 6, 20);
+      const firstHalf = yield* until(
+        statesOf(place, "c:3"),
+        (states) => numberOf(states, "total") === 6,
+        20,
+      );
 
       expect(numberOf(firstHalf, "total"), "the first three").toBe(6);
       yield* Effect.exit(probe(place, { _tag: "abort" }));
@@ -284,10 +318,14 @@ it.live(
         yield* send(ledger, "c:3", `a-${n}`, { _tag: "add", n });
       }
 
-      const states = yield* until(statesOf(place, "c:3"), (found) => numberOf(found, "total") === 21, 20);
-      const [row] = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ journal: Schema.String })))(
-        yield* probe(place, { _tag: "rows" }),
+      const states = yield* until(
+        statesOf(place, "c:3"),
+        (found) => numberOf(found, "total") === 21,
+        20,
       );
+      const [row] = Schema.decodeUnknownSync(
+        Schema.Array(Schema.Struct({ journal: Schema.String })),
+      )(yield* probe(place, { _tag: "rows" }));
       const journal = yield* entriesOf(ledger, `journal/${row?.journal ?? ""}`);
 
       expect(numberOf(states, "total"), "the fold").toBe(21);
@@ -316,11 +354,17 @@ it.live(
         20,
       );
 
-      expect(yield* probe(place, { _tag: "getAlarm" }), "the alarm is the timer's time").toBe(rows[0]?.earliest);
+      expect(yield* probe(place, { _tag: "getAlarm" }), "the alarm is the timer's time").toBe(
+        rows[0]?.earliest,
+      );
       yield* Effect.exit(probe(place, { _tag: "abort" }));
       yield* Effect.sleep("3 seconds");
 
-      const states = yield* until(statesOf(place, "t:4"), (found) => numberOf(found, "fired") >= 1, 20);
+      const states = yield* until(
+        statesOf(place, "t:4"),
+        (found) => numberOf(found, "fired") >= 1,
+        20,
+      );
 
       expect(numberOf(states, "fired"), "handled once").toBe(1);
     }),
@@ -362,7 +406,11 @@ it.live(
       yield* startCounter(place, "c:6");
       yield* send(ledger, "c:6", "lost", { _tag: "add", n: 4 });
 
-      const states = yield* until(statesOf(place, "c:6"), (found) => numberOf(found, "total") === 4, 20);
+      const states = yield* until(
+        statesOf(place, "c:6"),
+        (found) => numberOf(found, "total") === 4,
+        20,
+      );
 
       expect(numberOf(states, "total"), "handled at the recheck").toBe(4);
     }),
@@ -385,7 +433,11 @@ it.live(
 
       expect(Exit.isSuccess(appended), "the append is kept").toBe(true);
 
-      const states = yield* until(statesOf(place, "c:7"), (found) => numberOf(found, "total") === 5, 20);
+      const states = yield* until(
+        statesOf(place, "c:7"),
+        (found) => numberOf(found, "total") === 5,
+        20,
+      );
 
       expect(numberOf(states, "total"), "handled at the recheck").toBe(5);
     }),
@@ -407,13 +459,21 @@ it.live(
       yield* startCounter(to, "r:1");
       yield* send(ledger, "s:1", "send", { _tag: "sendTo", to: "r:1", n: 7 });
 
-      const reached = yield* until(statesOf(to, "r:1"), (found) => numberOf(found, "total") === 7, 20);
+      const reached = yield* until(
+        statesOf(to, "r:1"),
+        (found) => numberOf(found, "total") === 7,
+        20,
+      );
 
       expect(numberOf(reached, "total"), "the send reached the other runner").toBe(7);
 
       yield* send(ledger, "s:1", "ghost", { _tag: "sendTo", to: "ghost:1", n: 1 });
 
-      const missed = yield* until(statesOf(from, "s:1"), (found) => numberOf(found, "missed") === 1, 20);
+      const missed = yield* until(
+        statesOf(from, "s:1"),
+        (found) => numberOf(found, "missed") === 1,
+        20,
+      );
 
       expect(numberOf(missed, "missed"), "a send to no process fails NoProcess").toBe(1);
       expect(yield* entriesOf(ledger, "inbox/ghost:1"), "and nothing is kept").toEqual([]);
@@ -447,7 +507,10 @@ it.live(
       const ledger = yield* remote(ledgerName, "c9");
       const stream = "outputs/s:9";
 
-      expect(yield* post(path("start", place), { process: "s:9", program: "shower" }), "started").toMatchObject({
+      expect(
+        yield* post(path("start", place), { process: "s:9", program: "shower" }),
+        "started",
+      ).toMatchObject({
         body: { _tag: "started" },
       });
       yield* send(ledger, "s:9", "press-1", { _tag: "add", n: 2 });

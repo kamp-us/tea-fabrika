@@ -5,8 +5,17 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
 import { BrainControl, BrainControlError, Command, Status } from "./BrainControl.ts";
-import { BrainProbe, BrainProbeError, Unreachable, Foreign, Readiness, Children, Cleanup } from "./BrainProbe.ts";
+import {
+  BrainProbe,
+  BrainProbeError,
+  Unreachable,
+  Foreign,
+  Readiness,
+  Children,
+  Cleanup,
+} from "./BrainProbe.ts";
 import { BrainSpec } from "./BrainSpec.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -34,7 +43,9 @@ export const loaded = (value: BrainSpec = spec, pid: number | null = 81) =>
     pid,
   });
 
-export const foreign = loaded(Schema.decodeSync(BrainSpec)({ ...spec, args: [...spec.args, "foreign"] }));
+export const foreign = loaded(
+  Schema.decodeSync(BrainSpec)({ ...spec, args: [...spec.args, "foreign"] }),
+);
 
 const World = Schema.Struct({
   job: Status,
@@ -51,7 +62,10 @@ const facts = Machine.make({
   model: World,
   msg: Msg,
   cmds: [],
-  init: (saved) => [saved ?? { job: absent, file: "absent", listener: "waiting", children: "gone" }, []],
+  init: (saved) => [
+    saved ?? { job: absent, file: "absent", listener: "waiting", children: "gone" },
+    [],
+  ],
   update: { observe: (_state, msg) => [msg.world, []] },
 });
 
@@ -68,7 +82,10 @@ export const make = Effect.fn("BrainControlTest.make")(function* (initial: Parti
 
   const observe = (next: Partial<World>) =>
     Effect.sync(() => {
-      [world] = applyCell(facts, world, { ...Tag.cases.observe.make({}), world: { ...world, ...next } });
+      [world] = applyCell(facts, world, {
+        ...Tag.cases.observe.make({}),
+        world: { ...world, ...next },
+      });
     });
 
   yield* observe(initial);
@@ -83,7 +100,10 @@ export const make = Effect.fn("BrainControlTest.make")(function* (initial: Parti
         action,
         release: Deferred.succeed(gate, undefined).pipe(Effect.asVoid),
         fail: (secret: string) =>
-          Deferred.fail(gate, BrainControlError.make({ reason: Command.make({ cause: secret }) })).pipe(Effect.asVoid),
+          Deferred.fail(
+            gate,
+            BrainControlError.make({ reason: Command.make({ cause: secret }) }),
+          ).pipe(Effect.asVoid),
       });
     });
     yield* Deferred.await(gate);
@@ -102,11 +122,15 @@ export const make = Effect.fn("BrainControlTest.make")(function* (initial: Parti
       Effect.mapError((cause) => BrainProbeError.make({ reason: Unreachable.make({ cause }) })),
       Effect.andThen(() =>
         world.listener === "foreign"
-          ? Effect.fail(BrainProbeError.make({ reason: Foreign.make({ cause: "foreign-listener" }) }))
+          ? Effect.fail(
+              BrainProbeError.make({ reason: Foreign.make({ cause: "foreign-listener" }) }),
+            )
           : Effect.void,
       ),
       Effect.map(() =>
-        world.listener === "ready" ? Readiness.cases.ready.make({}) : Readiness.cases.waiting.make({}),
+        world.listener === "ready"
+          ? Readiness.cases.ready.make({})
+          : Readiness.cases.waiting.make({}),
       ),
     ),
     cleanup: invoke("cleanup").pipe(

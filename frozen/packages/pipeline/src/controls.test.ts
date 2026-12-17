@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { controls, createControls, mustFail, mustPass, Result } from "./controls.ts";
 
 // Controls on their own: the pure answer, then the child stepped by hand the
@@ -48,7 +49,10 @@ describe("the child: one check run per side, the answer once all are back", () =
   const green = { failed: [] };
 
   it("asks for both runs, each carrying its key and side, and answers when both are back", () => {
-    const [running, cmds] = tests.start("p1", { bad: { commit: "base" }, good: { commit: "head" } });
+    const [running, cmds] = tests.start("p1", {
+      bad: { commit: "base" },
+      good: { commit: "head" },
+    });
     expect(cmds).toEqual([
       { type: "tests_control", key: "p1", side: "bad", on: { commit: "base" } },
       { type: "tests_control", key: "p1", side: "good", on: { commit: "head" } },
@@ -56,7 +60,11 @@ describe("the child: one check run per side, the answer once all are back", () =
     const half = tests.ran(running, "good", green);
     expect(half.phase).toBe("running");
     expect(tests.asked(half)).toEqual([cmds[0]]);
-    expect(tests.ran(half, "bad", red)).toEqual({ phase: "done", key: "p1", answer: { kind: "ok" } });
+    expect(tests.ran(half, "bad", red)).toEqual({
+      phase: "done",
+      key: "p1",
+      answer: { kind: "ok" },
+    });
     expect(tests.ran(half, "bad", green)).toEqual({
       phase: "done",
       key: "p1",

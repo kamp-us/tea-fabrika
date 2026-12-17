@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   TIMED_OUT,
@@ -48,7 +49,8 @@ describe("a stopped lane, typed again", () => {
       fake: { answers: REDO, see: SEE },
       again: [
         {
-          between: (where) => Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
+          between: (where) =>
+            Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
         },
       ],
     });
@@ -133,7 +135,9 @@ describe("a stopped lane, typed again", () => {
     expect(after.indexOf("push")).toBeLessThan(after.indexOf("merge"));
     // Self-fix PR 11a, round 3, mutation M2: a restart's read pushes nothing itself. The push step
     // after it puts the merged head on the pull request.
-    const pushStarted = ran.facts.findIndex((f, i) => i > restarted && f.type === "started" && f.stage === "push");
+    const pushStarted = ran.facts.findIndex(
+      (f, i) => i > restarted && f.type === "started" && f.stage === "push",
+    );
     expect(
       ran.facts.slice(restarted, pushStarted).filter((f) => f.type === "pushed"),
       said,
@@ -160,7 +164,8 @@ describe("a stopped lane, typed again", () => {
       fake: { see: SEE },
       again: [
         {
-          between: (where) => Effect.sync(() => pushToMain(where, [{ path: "src/lower.ts", text: MAIN_LOWER }])),
+          between: (where) =>
+            Effect.sync(() => pushToMain(where, [{ path: "src/lower.ts", text: MAIN_LOWER }])),
         },
       ],
     });

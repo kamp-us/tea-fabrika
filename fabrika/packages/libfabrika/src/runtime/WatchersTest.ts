@@ -28,7 +28,9 @@ const failStore = (): never => {
   throw new Error("one-shot watcher storage failure");
 };
 
-const json = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)));
+const json = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 const RUNS = runsFor({ fast: 10, full: 100 });
 
@@ -45,9 +47,15 @@ const patch = { type: "patch", base: 0, rev: 1, patch: [] } as const;
 
 const rows = (sql: Sql) => sql.exec("SELECT * FROM process_watchers");
 
-const build = Effect.fnUntraced(function* (sql: Sql, name: string, publish: WatcherManager["Service"]["publish"]) {
+const build = Effect.fnUntraced(function* (
+  sql: Sql,
+  name: string,
+  publish: WatcherManager["Service"]["publish"],
+) {
   const context = yield* Layer.build(
-    WatchersSql.layer(sql, { name, build: "test" }).pipe(Layer.provide(Layer.succeed(WatcherManager, { publish }))),
+    WatchersSql.layer(sql, { name, build: "test" }).pipe(
+      Layer.provide(Layer.succeed(WatcherManager, { publish })),
+    ),
   );
 
   return Context.get(context, Watchers);
@@ -62,7 +70,9 @@ const fails = Effect.fnUntraced(function* <A, E, R>(
 
   if (Exit.isFailure(exit)) {
     expect(Cause.hasFails(exit.cause)).toBe(true);
-    const error = yield* Schema.decodeUnknownEffect(Schema.toType(WatchersError))(Cause.squash(exit.cause));
+    const error = yield* Schema.decodeUnknownEffect(Schema.toType(WatchersError))(
+      Cause.squash(exit.cause),
+    );
     expect(error._tag).toBe("WatchersError");
     expect(error.reason._tag).toBe(reason);
     expect(error.reason.cause).toBeDefined();
@@ -108,7 +118,9 @@ export const suite = (database: Database) =>
             const publish: WatcherManager["Service"]["publish"] = (client, update) =>
               Effect.suspend(() => {
                 if (gone.has(client)) {
-                  return Effect.fail(new WatcherManagerError({ reason: new Gone({ cause: null }) }));
+                  return Effect.fail(
+                    new WatcherManagerError({ reason: new Gone({ cause: null }) }),
+                  );
                 }
 
                 frames.push({ client, update });
@@ -140,7 +152,8 @@ export const suite = (database: Database) =>
             }
 
             for (const step of walk) {
-              const client = held.length > 0 && step.pick % 3 !== 0 ? nth(held, step.pick) : step.client;
+              const client =
+                held.length > 0 && step.pick % 3 !== 0 ? nth(held, step.pick) : step.client;
 
               if (step.pick % 3 === 2) {
                 gone.add(client);
@@ -195,7 +208,8 @@ export const suite = (database: Database) =>
 
                 if (
                   Str.includes("process_watchers")(query) &&
-                  ((armed === "read" && read) || ((armed === "save" || armed === "cleanup") && write))
+                  ((armed === "read" && read) ||
+                    ((armed === "save" || armed === "cleanup") && write))
                 ) {
                   armed = null;
                   hit = true;
@@ -213,7 +227,9 @@ export const suite = (database: Database) =>
             const watches = yield* build(faulty, "counter:fault", (client) =>
               Effect.suspend(() => {
                 if (gone) {
-                  return Effect.fail(new WatcherManagerError({ reason: new Gone({ cause: null }) }));
+                  return Effect.fail(
+                    new WatcherManagerError({ reason: new Gone({ cause: null }) }),
+                  );
                 }
 
                 frames.push(client);
@@ -251,21 +267,34 @@ export const suite = (database: Database) =>
               const column = Option.getOrUndefined(
                 Arr.findFirst(
                   Rec.keys(row ?? {}),
-                  (k) => Predicate.isString((row ?? {})[k]) && Str.startsWith("{")(String((row ?? {})[k])),
+                  (k) =>
+                    Predicate.isString((row ?? {})[k]) &&
+                    Str.startsWith("{")(String((row ?? {})[k])),
                 ),
               );
 
               expect(column).toBeDefined();
               const original = String((row ?? {})[column ?? "value"]);
-              const damaged = step.pick % 2 !== 0 ? "{bad-json" : Formatter.formatJson({ ...json(original), v: 999 });
-              sql.exec(`UPDATE process_watchers SET "${column}"=? WHERE name=?`, damaged, "counter:fault");
+              const damaged =
+                step.pick % 2 !== 0
+                  ? "{bad-json"
+                  : Formatter.formatJson({ ...json(original), v: 999 });
+              sql.exec(
+                `UPDATE process_watchers SET "${column}"=? WHERE name=?`,
+                damaged,
+                "counter:fault",
+              );
               const before = rows(sql);
               frames.length = 0;
               yield* fails(watches.open(step.client, whole), "BadRow");
               yield* fails(watches.publish(patch), "BadRow");
               expect(rows(sql)).toEqual(before);
               expect(frames).toEqual([]);
-              sql.exec(`UPDATE process_watchers SET "${column}"=? WHERE name=?`, original, "counter:fault");
+              sql.exec(
+                `UPDATE process_watchers SET "${column}"=? WHERE name=?`,
+                original,
+                "counter:fault",
+              );
             }
           }),
         ),
@@ -289,12 +318,16 @@ export const suite = (database: Database) =>
                 const route = routes.get(client);
 
                 if (route === "gone") {
-                  return Effect.fail(new WatcherManagerError({ reason: new Gone({ cause: null }) }));
+                  return Effect.fail(
+                    new WatcherManagerError({ reason: new Gone({ cause: null }) }),
+                  );
                 }
 
                 if (route === "unknown") {
                   return Effect.fail(
-                    new WatcherManagerError({ reason: new Unreachable({ cause: new Error("send failed") }) }),
+                    new WatcherManagerError({
+                      reason: new Unreachable({ cause: new Error("send failed") }),
+                    }),
                   );
                 }
 
@@ -316,7 +349,9 @@ export const suite = (database: Database) =>
               routes.set(target, route);
               frames.length = 0;
               yield* watches.publish(patch);
-              expect(frames.sort()).toEqual(Arr.filter([...held], (c) => routes.get(c) === "sent").sort());
+              expect(frames.sort()).toEqual(
+                Arr.filter([...held], (c) => routes.get(c) === "sent").sort(),
+              );
 
               if (route === "gone") {
                 held.delete(target);

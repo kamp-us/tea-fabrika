@@ -4,9 +4,16 @@ import type { CommitId } from "@kalfa/git/CommitId";
 import type { Entry } from "@kalfa/ledger";
 import { RemoteLedger as Ledger } from "@kalfa/ledger";
 import { Array as Arr, Context, DateTime, Deferred, Effect, Exit, Fiber, Ref } from "effect";
+
 import { asBuildId, buildText } from "./BuildHost.test-support.ts";
 import { BuildHost, type HostBuild } from "./BuildHost.ts";
-import { type CatchUpTexture, copyOf, quiet, reportOf, sharedWorld } from "./CI.catchup.test-support.ts";
+import {
+  type CatchUpTexture,
+  copyOf,
+  quiet,
+  reportOf,
+  sharedWorld,
+} from "./CI.catchup.test-support.ts";
 import { entriesIn, follow, Watched } from "./CI.test-support.ts";
 import { STREAM, ask, request, said } from "./CI.world.test-support.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
@@ -73,12 +80,19 @@ interface CopiesScene {
  * once more at bound 1, so every run reaches the bound a single conflict meets.
  */
 export const copiesScenes = (texture: CatchUpTexture): ReadonlyArray<CopiesScene> => {
-  const base = settingsFrom({ ...texture.settings, classCount: Math.max(2, texture.settings.classCount) });
+  const base = settingsFrom({
+    ...texture.settings,
+    classCount: Math.max(2, texture.settings.classCount),
+  });
   const raw = { ...base, slots: Math.min(3, base.slots) };
 
   return [
     { label: "(az) different choices", raw, name: `${texture.pool.slice(80, 92)}.0` },
-    { label: "(az) different choices", raw: { ...raw, conflicts: 1 }, name: `${texture.pool.slice(80, 92)}.1` },
+    {
+      label: "(az) different choices",
+      raw: { ...raw, conflicts: 1 },
+      name: `${texture.pool.slice(80, 92)}.1`,
+    },
     { label: "(ba) the same choice", raw, name: `${texture.pool.slice(80, 92)}.2` },
   ];
 };
@@ -119,16 +133,26 @@ export const copiesRun = (scene: CopiesScene, values: Settings.Values, commit: C
       const id = (part: string) => `${scene.name}.${part}`;
 
       const holdOf = (append: Effect.Effect<void>, seat: Effect.Effect<void>) =>
-        Effect.map(Ref.make({ append: false, seat: false }), (armed): Hold => ({ armed, append, seat }));
+        Effect.map(Ref.make({ append: false, seat: false }), (armed): Hold => ({
+          armed,
+          append,
+          seat,
+        }));
 
       // A copy, built once its reader of the host's changes has joined: the law's reader and each copy before it ask `changes` once each.
       const copy = (hold: Hold) =>
         Effect.gen(function* () {
           const joined = (yield* controls.calls).filter((each) => each.call === "changes").length;
-          const context = yield* copyOf(values, Context.add(shared, Ledger, heldLedger(inner, hold)));
+          const context = yield* copyOf(
+            values,
+            Context.add(shared, Ledger, heldLedger(inner, hold)),
+          );
 
           yield* quiet(
-            Effect.map(controls.calls, (all) => all.filter((each) => each.call === "changes").length > joined),
+            Effect.map(
+              controls.calls,
+              (all) => all.filter((each) => each.call === "changes").length > joined,
+            ),
           );
 
           return context;
@@ -155,7 +179,9 @@ export const copiesRun = (scene: CopiesScene, values: Settings.Values, commit: C
 
         // B keeps its request and folds, and its seat is held; A then keeps a request of a higher class and seats it.
         yield* Ref.set(holdB.armed, { append: false, seat: true });
-        const late = yield* Effect.forkScoped(Effect.exit(Effect.provide(request(ask(commit, low), id("stale")), b)));
+        const late = yield* Effect.forkScoped(
+          Effect.exit(Effect.provide(request(ask(commit, low), id("stale")), b)),
+        );
         yield* Deferred.await(arrived);
         yield* Effect.exit(Effect.provide(request(ask(commit, high), id("first")), a));
         yield* Deferred.succeed(open, undefined);
@@ -197,7 +223,9 @@ export const copiesRun = (scene: CopiesScene, values: Settings.Values, commit: C
         changes: changes.items,
         answered,
         contested,
-        starts: (yield* controls.calls).flatMap((each) => (each.call === "start" ? [each.about] : [])),
+        starts: (yield* controls.calls).flatMap((each) =>
+          each.call === "start" ? [each.about] : [],
+        ),
       };
 
       return seen;

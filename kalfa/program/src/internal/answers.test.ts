@@ -4,6 +4,7 @@ import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
 // keeps an answer before the cell goes on. Both run in memory on every pull request, on a stand-in text journal that notes what is appended.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Exit, Option, Schema } from "effect";
+
 import { Program } from "../index.ts";
 import { between, live, pick, placeIn, SEED } from "../laws/support.test-support.ts";
 import { Job, jobId, makeDesk, makeFar, runOf, toolDraws } from "../laws/tools.test-support.ts";
@@ -41,7 +42,10 @@ const Line = Schema.Struct({
     Schema.Struct({
       _tag: Schema.Literal("message"),
       id: Schema.String,
-      msg: Schema.Struct({ _tag: Schema.String, cmd: Schema.optionalKey(Schema.Struct({ id: Schema.String })) }),
+      msg: Schema.Struct({
+        _tag: Schema.String,
+        cmd: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
+      }),
     }),
     Schema.Struct({
       _tag: Schema.Literal("applied"),
@@ -55,7 +59,10 @@ const Line = Schema.Struct({
 // fold a step's typed error with the Model as it was, and this is red after a step that ends with `Halted`.
 it.effect.prop(
   "U13 property: answers are dropped once a later step answers: for every drawn run of several steps with and without tools, some ending with a typed error after their uses, the Model after each step's answer, a typed error among them, holds the answers of that step only, one per use, and a step with no tools leaves none",
-  { draw: toolDraws, failing: Arbitrary.array(pick([false, true]), { minLength: 8, maxLength: 8 }) },
+  {
+    draw: toolDraws,
+    failing: Arbitrary.array(pick([false, true]), { minLength: 8, maxLength: 8 }),
+  },
   ({ draw, failing }) =>
     Effect.gen(function* () {
       const desk = yield* makeDesk;
@@ -88,7 +95,9 @@ it.effect.prop(
         if (step !== undefined) {
           after.push([
             step,
-            Object.entries(record.state.answers).map(([id, answers]) => [id, answers.length] as const),
+            Object.entries(record.state.answers).map(
+              ([id, answers]) => [id, answers.length] as const,
+            ),
           ]);
         }
       });
@@ -101,7 +110,10 @@ it.effect.prop(
 
       expect(Exit.isSuccess(life.exit), "the life ends well").toBe(true);
       expect(after, "after each step's answer, the answers of that step alone").toEqual(
-        jobs.map((job) => [jobId(job.id), job.uses.length === 0 ? [] : [[jobId(job.id), job.uses.length]]]),
+        jobs.map((job) => [
+          jobId(job.id),
+          job.uses.length === 0 ? [] : [[jobId(job.id), job.uses.length]],
+        ]),
       );
     }),
   { arbitrary: { runs: 100, seed: SEED } },
@@ -134,7 +146,9 @@ const machine = Machine.make({
 
 /** A schema as the log reads it: a check, which gives the value back as the log wrote it. U15 is about the engine's writes, not the shapes. */
 const reader = <A>(schema: Schema.Codec<A, unknown>) => ({
-  safeParse: (raw: unknown): { readonly success: true; readonly data: A } | { readonly success: false } =>
+  safeParse: (
+    raw: unknown,
+  ): { readonly success: true; readonly data: A } | { readonly success: false } =>
     Schema.is(schema)(raw) ? { success: true, data: raw } : { success: false },
 });
 
@@ -145,7 +159,10 @@ const Tagged = Schema.Struct({ _tag: Schema.String });
 // Delivery 1 is the run's first message, the one `go` below.
 it.effect.prop(
   'U15 property: the engine keeps an answer before the cell goes on: in a cell of a logged run, `Cmd.answers(ctx).save(msg, n)` succeeds only once the journal holds the line with id ["answer", <delivery>, "part", n]; `kept(n)` then gives msg back; the same part again appends nothing; and part 0 is refused with a defect',
-  { parts: Arbitrary.array(between(1, 5), { minLength: 1, maxLength: 5 }), again: pick([false, true]) },
+  {
+    parts: Arbitrary.array(between(1, 5), { minLength: 1, maxLength: 5 }),
+    again: pick([false, true]),
+  },
   ({ parts, again }) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -153,7 +170,9 @@ it.effect.prop(
         const ids: Array<string> = [];
         const journal = noting((raw) => {
           const line = Schema.decodeUnknownOption(
-            Schema.Struct({ record: Schema.Struct({ _tag: Schema.Literal("message"), id: Schema.String }) }),
+            Schema.Struct({
+              record: Schema.Struct({ _tag: Schema.Literal("message"), id: Schema.String }),
+            }),
           )(raw);
 
           if (Option.isSome(line)) {
@@ -213,7 +232,9 @@ it.effect.prop(
           "each part's line is kept when its answer returns, kept gives it back, and a resend appends nothing",
         ).toEqual(distinct.map((part) => [part, true, 0, Note.make({ part })]));
         expect(zero !== undefined && Exit.isFailure(zero), "part 0 is refused").toBe(true);
-        expect(ready.getState(), "each kept answer folds once, in the order it was kept").toEqual(distinct);
+        expect(ready.getState(), "each kept answer folds once, in the order it was kept").toEqual(
+          distinct,
+        );
       }),
     ),
   { arbitrary: { runs: 100, seed: SEED } },

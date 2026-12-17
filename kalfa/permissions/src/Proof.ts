@@ -37,7 +37,11 @@ const minted = new WeakMap<object, object>();
 /** Makes the proof of `seal`, the class whose check passed: frozen, and kept with that class. */
 export function mint<P>(seal: object, fields: Fields): Proof<P>;
 export function mint(seal: object, fields: Fields): Fields {
-  const proof = Object.freeze({ subject: fields.subject, permission: fields.permission, object: fields.object });
+  const proof = Object.freeze({
+    subject: fields.subject,
+    permission: fields.permission,
+    object: fields.object,
+  });
 
   minted.set(proof, seal);
 

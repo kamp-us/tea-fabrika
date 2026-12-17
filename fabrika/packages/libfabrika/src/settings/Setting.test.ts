@@ -19,15 +19,18 @@ import * as Exit from "effect/Exit";
 import * as Match from "effect/Match";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Setting from "./Fabrika.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -47,7 +50,9 @@ it.effect.prop(
   },
   ({ limit, window }) =>
     Effect.gen(function* () {
-      const values = yield* Declarations.all.parse(ConfigProvider.fromUnknown({ gateway: { limit, window } }));
+      const values = yield* Declarations.all.parse(
+        ConfigProvider.fromUnknown({ gateway: { limit, window } }),
+      );
       expect(values).toMatchObject({ gatewayLimit: limit, gatewayWindow: window });
       const defaults = yield* Declarations.all.parse(ConfigProvider.fromUnknown({}));
       expect(defaults.gatewayLimit).toBe(Declarations.gatewayLimit.default);
@@ -138,7 +143,9 @@ describe("L1, a Setting remains a Config", () => {
       fc.asyncProperty(segments, supplied, async (path, value) => {
         const setting = declare(path.join("."));
         expect(Config.isConfig(setting)).toBe(true);
-        const provider = ConfigProvider.fromUnknown(value._tag === "absent" ? {} : nest(path, value.value));
+        const provider = ConfigProvider.fromUnknown(
+          value._tag === "absent" ? {} : nest(path, value.value),
+        );
         const parsed = await run(setting.parse(provider));
         const yielded = await run(setting.pipe(Effect.provide(ConfigProvider.layer(provider))));
         expect(Exit.isSuccess(yielded)).toBe(Exit.isSuccess(parsed));
@@ -156,15 +163,46 @@ describe("L2, metadata is required, scope is nonempty, and the decoded type is k
     // Compiled by `pnpm typecheck`, never run: each call below must be refused by the compiler.
     const refused = () => [
       // @ts-expect-error scope is required.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", reload: "restart", since: "0.0.0" }),
-      // @ts-expect-error scope cannot be empty.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: [], reload: "restart", since: "0.0.0" }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        reload: "restart",
+        since: "0.0.0",
+      }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        // @ts-expect-error scope cannot be empty.
+        scope: [],
+        reload: "restart",
+        since: "0.0.0",
+      }),
       // @ts-expect-error default is required.
-      Setting.make("a.b", { schema: Port, doc: "d", scope: ["person"], reload: "restart", since: "0.0.0" }),
+      Setting.make("a.b", {
+        schema: Port,
+        doc: "d",
+        scope: ["person"],
+        reload: "restart",
+        since: "0.0.0",
+      }),
       // @ts-expect-error doc is required.
-      Setting.make("a.b", { schema: Port, default: 1, scope: ["person"], reload: "restart", since: "0.0.0" }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        scope: ["person"],
+        reload: "restart",
+        since: "0.0.0",
+      }),
       // @ts-expect-error reload is required.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: ["person"], since: "0.0.0" }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        scope: ["person"],
+        since: "0.0.0",
+      }),
       Setting.make("a.b", {
         schema: Port,
         // @ts-expect-error a default must have the schema's type.
@@ -174,14 +212,41 @@ describe("L2, metadata is required, scope is nonempty, and the decoded type is k
         reload: "restart",
         since: "0.0.0",
       }),
-      // @ts-expect-error a scope names only the two files.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: ["cloud"], reload: "restart", since: "0.0.0" }),
-      // @ts-expect-error reload is live or restart.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: ["person"], reload: "never", since: "0.0.0" }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        // @ts-expect-error a scope names only the two files.
+        scope: ["cloud"],
+        reload: "restart",
+        since: "0.0.0",
+      }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        scope: ["person"],
+        // @ts-expect-error reload is live or restart.
+        reload: "never",
+        since: "0.0.0",
+      }),
       // @ts-expect-error since is required (T730 L10): the release that introduced the key.
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: ["person"], reload: "restart" }),
-      // @ts-expect-error since is a release, never a number (T730 L10).
-      Setting.make("a.b", { schema: Port, default: 1, doc: "d", scope: ["person"], reload: "restart", since: 1 }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        scope: ["person"],
+        reload: "restart",
+      }),
+      Setting.make("a.b", {
+        schema: Port,
+        default: 1,
+        doc: "d",
+        scope: ["person"],
+        reload: "restart",
+        // @ts-expect-error since is a release, never a number (T730 L10).
+        since: 1,
+      }),
     ];
 
     expect(refused).toBeTypeOf("function");
@@ -218,9 +283,16 @@ describe("L3, absence gives the default, and an invalid present value never does
     fc.assert(
       fc.asyncProperty(segments, supplied, fc.boolean(), async (path, value, emptyFile) => {
         const setting = declare(path.join("."));
-        const root = value._tag === "absent" ? (emptyFile ? {} : nest(path.slice(0, -1), {})) : nest(path, value.value);
+        const root =
+          value._tag === "absent"
+            ? emptyFile
+              ? {}
+              : nest(path.slice(0, -1), {})
+            : nest(path, value.value);
         // An explicit empty string is supplied, not absent: it must fail, never become the default.
-        const exit = await run(setting.parse(ConfigProvider.fromUnknown(root, { preserveEmptyStrings: true })));
+        const exit = await run(
+          setting.parse(ConfigProvider.fromUnknown(root, { preserveEmptyStrings: true })),
+        );
 
         const want = Match.value(value).pipe(
           Match.tag("absent", () => DEFAULT),
@@ -236,7 +308,9 @@ describe("L3, absence gives the default, and an invalid present value never does
   it.live("vector: an empty environment and no files give every declared default", () =>
     Effect.gen(function* () {
       // vector: settings.md S3, "an empty file works": the empty provider decodes to every default.
-      const exit = yield* promised(() => run(Declarations.all.parse(ConfigProvider.fromUnknown({}))));
+      const exit = yield* promised(() =>
+        run(Declarations.all.parse(ConfigProvider.fromUnknown({}))),
+      );
       expect(Exit.isSuccess(exit)).toBe(true);
 
       if (Exit.isSuccess(exit)) {
@@ -258,8 +332,13 @@ describe("L4, a dotted declaration path reaches the nested value exactly once", 
         expect(setting.path).toBe(dotted);
         // Both spellings at once: the nested tables and one key whose own name holds the dots. A
         // one-segment path has no dots, so both spellings are the one key.
-        const both = path.length > 1 ? { ...(nest(path, nested) as object), [dotted]: literal } : nest(path, nested);
-        expect(await run(setting.parse(ConfigProvider.fromUnknown(both)))).toEqual(Exit.succeed(nested));
+        const both =
+          path.length > 1
+            ? { ...(nest(path, nested) as object), [dotted]: literal }
+            : nest(path, nested);
+        expect(await run(setting.parse(ConfigProvider.fromUnknown(both)))).toEqual(
+          Exit.succeed(nested),
+        );
 
         // The literal key alone is an unknown key to this setting, so it takes its default.
         if (path.length > 1) {
@@ -281,7 +360,9 @@ describe("L4, a dotted declaration path reaches the nested value exactly once", 
           expect(group.declarations.map((d) => d.path)).toEqual(paths.map((p) => p.join(".")));
           const root = Object.assign({}, ...paths.map((p, n) => nest(p, ((base + n) % 65535) + 1)));
           const exit = await run(group.parse(ConfigProvider.fromUnknown(root)));
-          expect(exit).toEqual(Exit.succeed(Rec.fromEntries(paths.map((_, n) => [`s${n}`, ((base + n) % 65535) + 1]))));
+          expect(exit).toEqual(
+            Exit.succeed(Rec.fromEntries(paths.map((_, n) => [`s${n}`, ((base + n) % 65535) + 1]))),
+          );
         },
       ),
       check,

@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.tree-edits.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import { missingId, textureArb, treeEditCarrier } from "./History.test-support.ts";
 import { commitIdFrom, editFrom, treeAt } from "./Laws.test-support.ts";
 import { settings } from "./Repository.test-support.ts";
@@ -67,7 +68,9 @@ export const treeEdits: Laws = (subject, run) => {
         expect(made, "the generator reaches many edits that change").toBeGreaterThan(20);
         expect(read, "the generator reads some of the trees back").toBeGreaterThan(5);
         expect(
-          carrier.cases.filter((each) => each.classes.includes("(k) a random edit") && each.intent === "tree").length,
+          carrier.cases.filter(
+            (each) => each.classes.includes("(k) a random edit") && each.intent === "tree",
+          ).length,
           "the drawn edits make trees",
         ).toBeGreaterThan(2);
       }),
@@ -102,7 +105,9 @@ export const treeEdits: Laws = (subject, run) => {
                 editWant(carrier, each, DEFAULT.limits.blob),
                 treeAt(seeded.trees, each.base),
               );
-              expect(yield* seeded.fingerprint, `${each.label}: the store is as it was`).toEqual(before);
+              expect(yield* seeded.fingerprint, `${each.label}: the store is as it was`).toEqual(
+                before,
+              );
             }
           }),
         );
@@ -134,8 +139,15 @@ export const treeEdits: Laws = (subject, run) => {
               refusals += 1;
               const before = yield* seeded.fingerprint;
               const result = yield* editing(seeded, each, k);
-              expectEdit(each.label, result, editWant(carrier, each, DEFAULT.limits.blob), undefined);
-              expect(yield* seeded.fingerprint, `${each.label}: the store is as it was`).toEqual(before);
+              expectEdit(
+                each.label,
+                result,
+                editWant(carrier, each, DEFAULT.limits.blob),
+                undefined,
+              );
+              expect(yield* seeded.fingerprint, `${each.label}: the store is as it was`).toEqual(
+                before,
+              );
             }
 
             // An id the store lacks with a change at a folder is NoSuchCommit, as nothing can be said of that folder.
@@ -155,8 +167,13 @@ export const treeEdits: Laws = (subject, run) => {
                 "an unknown base",
               );
 
-              expect(isMissing(error), "an unknown base with a change at a folder: NoSuchCommit").toBe(true);
-              expect(yield* seeded.fingerprint, "an unknown base: the store is as it was").toEqual(before);
+              expect(
+                isMissing(error),
+                "an unknown base with a change at a folder: NoSuchCommit",
+              ).toBe(true);
+              expect(yield* seeded.fingerprint, "an unknown base: the store is as it was").toEqual(
+                before,
+              );
             }
           }),
         );
@@ -180,9 +197,13 @@ export const treeEdits: Laws = (subject, run) => {
             expectEdit(tight.label, yield* editing(seeded, tight, 0), model, undefined);
 
             const absent = commitIdFrom(missingId(texture, 3, seeded.ids));
-            const unknown = yield* Effect.result(seeded.repository.editTree(absent, editFrom(tight.changes, false)));
+            const unknown = yield* Effect.result(
+              seeded.repository.editTree(absent, editFrom(tight.changes, false)),
+            );
             expectEdit(`${tight.label}, an unknown base`, unknown, model, undefined);
-            expect(yield* seeded.fingerprint, "a too large edit: the store is as it was").toEqual(before);
+            expect(yield* seeded.fingerprint, "a too large edit: the store is as it was").toEqual(
+              before,
+            );
           }),
         );
       }),

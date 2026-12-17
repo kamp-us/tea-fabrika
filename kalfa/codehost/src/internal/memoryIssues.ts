@@ -5,6 +5,7 @@
  * @internal
  */
 import { DateTime, HashMap, Option } from "effect";
+
 import type * as Issue from "../Issue.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
 import type { Most } from "../Settings.ts";

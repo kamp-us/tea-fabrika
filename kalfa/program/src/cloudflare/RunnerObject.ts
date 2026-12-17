@@ -6,6 +6,7 @@ import type * as cf from "@cloudflare/workers-types";
 import { BadRow, RemoteLedger, Unreachable } from "@kalfa/ledger";
 import { ParkedWaits, Reader, stub } from "@kalfa/ledger/cloudflare";
 import { Context, Effect, Layer, Option, Redacted, Schema, Scope } from "effect";
+
 import { partsOf, runnableOf, type Parts } from "../internal/parts.ts";
 import { Name, Place, StartAnswer } from "../internal/schemas.ts";
 import type { Journal } from "../Journal.ts";
@@ -34,7 +35,10 @@ export interface LedgerOf {
 }
 
 /** The services the programs need beyond what the runner gives. */
-type Needs<Programs extends ReadonlyArray<AnyProgram>> = Exclude<RequirementsOf<Programs[number]>, Process | Journal>;
+type Needs<Programs extends ReadonlyArray<AnyProgram>> = Exclude<
+  RequirementsOf<Programs[number]>,
+  Process | Journal
+>;
 
 /**
  * What a runner class is made with: its programs, which Ledger each place keeps its processes on, its settings, and the app's services: asked
@@ -52,7 +56,11 @@ export type RunnerOptions<Programs extends ReadonlyArray<AnyProgram>, Env> = {
   : { readonly services: (env: Env) => Layer.Layer<Needs<Programs>> });
 
 /** A start as it crosses to a runner object: the process name, the program's name, and the args in their JSON form. */
-const StartCallSchema = Schema.Struct({ process: Name, program: Schema.String, args: Schema.optionalKey(Schema.Json) });
+const StartCallSchema = Schema.Struct({
+  process: Name,
+  program: Schema.String,
+  args: Schema.optionalKey(Schema.Json),
+});
 
 /**
  * A start as it crosses to a runner object, in its JSON form: the process name, the program's name, and the args.
@@ -157,10 +165,15 @@ const built = <Env>(options: Erased<Env>, ctx: cf.DurableObjectState, env: Env):
     () => new Error(`RunnerObject: the settings do not read: ${JSON.stringify(options.settings)}`),
   );
   const target = options.ledger(env, place);
-  const ledgerLayer = stub(target.namespace, target.name).pipe(Layer.provideMerge(Reader.layer(place)));
+  const ledgerLayer = stub(target.namespace, target.name).pipe(
+    Layer.provideMerge(Reader.layer(place)),
+  );
   // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the stub, the reader and the app's services build at once
   const context = Effect.runSync(
-    Layer.buildWithScope(Layer.merge(ledgerLayer, options.services?.(env) ?? Layer.empty), Scope.makeUnsafe()),
+    Layer.buildWithScope(
+      Layer.merge(ledgerLayer, options.services?.(env) ?? Layer.empty),
+      Scope.makeUnsafe(),
+    ),
   );
   const runner = makeRunner(programs, settings, {
     place,
@@ -205,16 +218,18 @@ export const RunnerObject = <const Programs extends ReadonlyArray<AnyProgram>, E
 
 /** The args a program declares, or `never`. */
 type ArgsOf<P> =
-  P extends Program.Program<infer _N, infer A, infer _I, infer _O, infer _E, infer _R, infer _In> ? A : never;
+  P extends Program.Program<infer _N, infer A, infer _I, infer _O, infer _E, infer _R, infer _In>
+    ? A
+    : never;
 
 /**
  * A start's spec: the process name, the program, and its args only and exactly when the program declares them.
  *
  * @category models
  */
-export type StartSpec<P extends AnyProgram> = { readonly name: Name; readonly program: P } & ([ArgsOf<P>] extends [
-  never,
-]
+export type StartSpec<P extends AnyProgram> = { readonly name: Name; readonly program: P } & ([
+  ArgsOf<P>,
+] extends [never]
   ? { readonly args?: never }
   : { readonly args: ArgsOf<P> });
 
@@ -233,12 +248,19 @@ export const start = <P extends AnyProgram>(
     const args =
       parts.args === undefined
         ? undefined
-        : yield* Effect.orDie(Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(spec.args)).pipe(
+        : yield* Effect.orDie(
+            Schema.encodeUnknownEffect(Schema.toCodecJson(parts.args))(spec.args),
+          ).pipe(
             // A program's args schema is erased in its parts; one that needs services is the app's to give, and none here does.
             Effect.updateContext((given: Context.Context<never>) => Context.merge(erased, given)),
           );
     const answer = yield* Effect.tryPromise({
-      try: () => runner.start({ process: spec.name, program: parts.name, ...(args === undefined ? {} : { args }) }),
+      try: () =>
+        runner.start({
+          process: spec.name,
+          program: parts.name,
+          ...(args === undefined ? {} : { args }),
+        }),
       catch: (error) => new Unreachable({ cause: Redacted.make(error) }),
     });
 

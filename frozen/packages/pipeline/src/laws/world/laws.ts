@@ -2,7 +2,17 @@ import type { Entry } from "../../asks/ledger.ts";
 import { type Folded, foldLedger, openAsks } from "../../asks/rules.ts";
 import { taskId } from "../../ids.ts";
 import { nameOf } from "../../stages/outcome.ts";
-import { busy, deskOf, firstDesk, type Lane, type Lanes, type Note, planOfName, REAL, type Steps } from "./lanes.ts";
+import {
+  busy,
+  deskOf,
+  firstDesk,
+  type Lane,
+  type Lanes,
+  type Note,
+  planOfName,
+  REAL,
+  type Steps,
+} from "./lanes.ts";
 import type { Move, Safety, System } from "./search.ts";
 
 // The laws across lanes, and one planted mistake for each.
@@ -134,7 +144,9 @@ const PLANNED: readonly Entry[] = firstDesk("T1");
 const PLAN = planOfName("T1");
 const TASK = taskId("t1");
 
-export function deskWorld(options: DeskOptions): System<Desk, { fold: (e: readonly Entry[]) => Folded }> {
+export function deskWorld(
+  options: DeskOptions,
+): System<Desk, { fold: (e: readonly Entry[]) => Folded }> {
   const fold = options.fold ?? foldLedger;
   const add = (w: Desk, fact: Entry["fact"], round: boolean): Desk => ({
     desk: [...w.desk, { seq: w.desk.length + 1, fact }],
@@ -162,7 +174,10 @@ export function deskWorld(options: DeskOptions): System<Desk, { fold: (e: readon
       }
 
       for (const ask of openAsks(fold(w.desk))) {
-        for (const answer of [{ kind: "keep_going" as const, rounds: 1 }, { kind: "remove" as const }]) {
+        for (const answer of [
+          { kind: "keep_going" as const, rounds: 1 },
+          { kind: "remove" as const },
+        ]) {
           out.push({
             label: `the owner answers ${ask.id}: ${answer.kind}`,
             lane: 0,
@@ -210,7 +225,9 @@ const shipUpdate = REAL.ship;
 
 /** Ship takes "you are in the queue" as "there is no queue": it merges straight in, past the queue. */
 export const mergesPastTheQueue: Steps["ship"] = (s, m) =>
-  m.type === "ship_enqueue_ok" && m.value === "queued" ? shipUpdate(s, { ...m, value: "no_queue" }) : shipUpdate(s, m);
+  m.type === "ship_enqueue_ok" && m.value === "queued"
+    ? shipUpdate(s, { ...m, value: "no_queue" })
+    : shipUpdate(s, m);
 
 /**
  * Ship as it was before the waits were counted: each wait for the checks set
@@ -225,7 +242,8 @@ export const waitsForEver: Steps["ship"] = (s, m) => {
 };
 
 /** The loop takes a failed post of the verdicts as nothing, and waits on. */
-export const ignoresAFailedPost: Steps["loop"] = (s, m) => (m.type === "loop_post_err" ? [s, []] : loopUpdate(s, m));
+export const ignoresAFailedPost: Steps["loop"] = (s, m) =>
+  m.type === "loop_post_err" ? [s, []] : loopUpdate(s, m);
 
 /**
  * The asks core, with a fold that drops a stuck ask once a later round shows
@@ -240,7 +258,9 @@ export function dropsAnAskOnProgress(entries: readonly Entry[]): Folded {
       }
 
       const last = ask.open.at(-1) ?? 0;
-      return !entries.some((e) => e.seq > ask.at && e.fact.type === "reviewed" && e.fact.open < last);
+      return !entries.some(
+        (e) => e.seq > ask.at && e.fact.type === "reviewed" && e.fact.open < last,
+      );
     }),
   );
   return { ...folded, asks };

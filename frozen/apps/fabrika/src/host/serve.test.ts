@@ -1,5 +1,6 @@
 import type { SocketServer } from "effect/socket";
 import { describe, expect, it } from "vitest";
+
 import type { serve } from "./serve.ts";
 
 // On a home connected to a ledger server, each agent writes on its own session there (tracker

@@ -61,10 +61,10 @@ Runner cold-starts; saved journal is `idle` on process `p1`, `build: "h1"`; the 
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (wrong rule in product code that turns it red) |
-| --- | --- | --- | --- |
+| Law                                                                                                                                                                                                                                                                                            | Kind                                      | Inputs                                                                                                  | Plant (wrong rule in product code that turns it red)                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | T2958 L1: on every journal the walk reaches, an own-process `swapped` naming the build the model already holds returns the very same model (`toBe`); naming another build while idle moves only `build`. The law also asserts the walk reached both classes (`swapped_same`, `swapped_moved`). | test, in `supervisor.guards.laws.test.ts` | generated: `walk(p, tape, ..., { swaps: true })`, `policies` x `tapes`, `numRuns: 300`, the file's seed | (P1) the handler drops `s.build !== m.build` (today's main): idle same-build returns a new object, `toBe` fails. (P2) the handler refuses every idle `swapped`: `swapped_moved` sees no build change. |
-| Existing: L7, J1-J11, T2957 L1-L3, T2927 L1-L4, T2853 L1-L3, RunnerRecovery laws | as today | as today | unchanged files; must stay green |
+| Existing: L7, J1-J11, T2957 L1-L3, T2927 L1-L4, T2853 L1-L3, RunnerRecovery laws                                                                                                                                                                                                               | as today                                  | as today                                                                                                | unchanged files; must stay green                                                                                                                                                                      |
 
 No runner-level law. Why: the runner change is a deletion, and its safety is two facts that are each pinned or plain:
 L1 (the machine returns the same model) and `send`'s `next !== s` (`Runner.ts:774`, three lines, read in place). A
@@ -73,11 +73,11 @@ ticket. The lint for hand `_tag` compares in `Runner.ts` is ticket 2974's ground
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/runtime/internal/supervisor.ts` | `swapped` adds `&& s.build !== m.build`; doc line says the machine owns the skip | 2 |
-| `next/packages/libfabrika/src/runtime/Runner.ts` | `load`: drop the idle and build check, send `swapped` and `limited` under one `supervision !== null` | about -3 |
-| `next/packages/libfabrika/src/runtime/internal/supervisor.guards.laws.test.ts` | add T2958 L1; header comment names it | 0 (about 35 test lines) |
+| File                                                                           | Change                                                                                               | Product lines expected  |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | ----------------------- |
+| `next/packages/libfabrika/src/runtime/internal/supervisor.ts`                  | `swapped` adds `&& s.build !== m.build`; doc line says the machine owns the skip                     | 2                       |
+| `next/packages/libfabrika/src/runtime/Runner.ts`                               | `load`: drop the idle and build check, send `swapped` and `limited` under one `supervision !== null` | about -3                |
+| `next/packages/libfabrika/src/runtime/internal/supervisor.guards.laws.test.ts` | add T2958 L1; header comment names it                                                                | 0 (about 35 test lines) |
 
 ## Size
 

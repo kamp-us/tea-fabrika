@@ -11,13 +11,17 @@ import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+
 import { REFUSED } from "../SpanTag.ts";
 import * as State from "./internal/connection.ts";
 import { Answer, type Attached, RateCountFailure, RateRefusal, Wait } from "./Wire.ts";
 
 const Waited = Schema.TaggedUnion({ ready: { rev: Schema.Finite }, parked: {} });
 
-const Retry = Schema.Struct({ reason: RateRefusal.fields.reason, retryAfter: RateRefusal.fields.retryAfter });
+const Retry = Schema.Struct({
+  reason: RateRefusal.fields.reason,
+  retryAfter: RateRefusal.fields.retryAfter,
+});
 
 const Request = Schema.Struct({
   jsonrpc: Schema.Literal("2.0"),
@@ -41,7 +45,11 @@ type Options<E, ReadError> = {
   readonly save: (a: typeof Attached.Type) => void;
   readonly send: (text: string) => void;
   readonly close: (code: number) => void;
-  readonly wait: (stream: string, after: number, reader: string) => Effect.Effect<typeof Waited.Type, E>;
+  readonly wait: (
+    stream: string,
+    after: number,
+    reader: string,
+  ) => Effect.Effect<typeof Waited.Type, E>;
   readonly call: (method: string, params: Schema.Json) => Effect.Effect<typeof Answer.Type, E>;
 };
 
@@ -166,7 +174,9 @@ export const connection = <E, ReadError = never>(options: Options<E, ReadError>)
       }
 
       const reason =
-        Predicate.isObjectOrArray(error) && Predicate.hasProperty(error, "reason") && Predicate.isString(error.reason)
+        Predicate.isObjectOrArray(error) &&
+        Predicate.hasProperty(error, "reason") &&
+        Predicate.isString(error.reason)
           ? error.reason
           : "unreachable";
 

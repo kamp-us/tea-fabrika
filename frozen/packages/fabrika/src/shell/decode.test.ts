@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { shapeOf } from "../program/shape.ts";
 import { readValue } from "./decode.ts";
 

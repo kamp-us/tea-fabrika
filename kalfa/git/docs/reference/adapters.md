@@ -36,19 +36,19 @@ with the same files has the same id here and in a real repository. The layer nee
 `effect/crypto/Digest` (`Digest.layerWebCrypto`) or `@effect/platform-node/NodeCrypto` (`NodeCrypto.layerDigest`).
 `remotes` is optional.
 
-| Export | Is |
-|---|---|
-| `Store` | `{ commits, trees, blobs, refs, shallow }`, each a `ReadonlyMap` or `ReadonlySet`. |
-| `File` | `{ mode, content }`: a file to put in a tree, its bytes kept exactly and never read as text. |
-| `empty` | A store with nothing in it but git's empty tree. |
-| `tree(store, files)` | `Effect<{ store, id }, BadStore, Digest>`. Puts a `Map<Path, File>` in a store and answers the tree's id. Two paths with the same bytes share one blob. A path that is a folder of another fails `path-conflict`, and the store is as it was. No files give git's empty tree. |
-| `commit(fields)` | `Effect<Commit, never, Digest>`. Builds a commit from `{ tree, parents, author, committer, message }` and computes its id. It does not put it in a store. |
-| `add(store, commit)` | `Result<Store, BadStore>`. Puts a commit in a store. Its parents must be there (`missing-parent`), unless it is one of the store's shallow commits, and its tree must be (`missing-tree`). |
-| `point(store, ref, id)` | `Result<Store, BadStore>`. Points a ref at a commit of the store. The commit must be there (`missing-commit`) and no ref may be in the way (`ref-conflict`). |
-| `Remotes` | `{ names, stores }`: each remote name to a URL, and each URL to an `Effect<Store>`, read as it is at each fetch. |
-| `MemoryStore` | Service `{ get, set }` that reads and replaces the layer's store, so a test can move a ref between two calls. |
-| `layer` | The layer above. |
-| `BadStore` | Tagged error `{ reason }`. |
+| Export                  | Is                                                                                                                                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Store`                 | `{ commits, trees, blobs, refs, shallow }`, each a `ReadonlyMap` or `ReadonlySet`.                                                                                                                                                                                            |
+| `File`                  | `{ mode, content }`: a file to put in a tree, its bytes kept exactly and never read as text.                                                                                                                                                                                  |
+| `empty`                 | A store with nothing in it but git's empty tree.                                                                                                                                                                                                                              |
+| `tree(store, files)`    | `Effect<{ store, id }, BadStore, Digest>`. Puts a `Map<Path, File>` in a store and answers the tree's id. Two paths with the same bytes share one blob. A path that is a folder of another fails `path-conflict`, and the store is as it was. No files give git's empty tree. |
+| `commit(fields)`        | `Effect<Commit, never, Digest>`. Builds a commit from `{ tree, parents, author, committer, message }` and computes its id. It does not put it in a store.                                                                                                                     |
+| `add(store, commit)`    | `Result<Store, BadStore>`. Puts a commit in a store. Its parents must be there (`missing-parent`), unless it is one of the store's shallow commits, and its tree must be (`missing-tree`).                                                                                    |
+| `point(store, ref, id)` | `Result<Store, BadStore>`. Points a ref at a commit of the store. The commit must be there (`missing-commit`) and no ref may be in the way (`ref-conflict`).                                                                                                                  |
+| `Remotes`               | `{ names, stores }`: each remote name to a URL, and each URL to an `Effect<Store>`, read as it is at each fetch.                                                                                                                                                              |
+| `MemoryStore`           | Service `{ get, set }` that reads and replaces the layer's store, so a test can move a ref between two calls.                                                                                                                                                                 |
+| `layer`                 | The layer above.                                                                                                                                                                                                                                                              |
+| `BadStore`              | Tagged error `{ reason }`.                                                                                                                                                                                                                                                    |
 
 Each call reads the store as it is then, and a write is one step on the store, so two writes never interleave. A fetch
 copies what the store lacks from the remote's store. It has no tags and no transport.

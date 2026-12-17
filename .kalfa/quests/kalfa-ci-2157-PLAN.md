@@ -12,17 +12,17 @@ The work stays inside `kalfa/ci`, outside any GitHub host (2164 comes after). Wa
 
 ```ts
 // The whole idea, a sketch against main bd45e6be and Effect 4.1.3; not type-checked.
-import { CI, Read } from "@kalfa/ci"
+import { CI, Read } from "@kalfa/ci";
 
 // 1. One line for a caller that only wants the answer, shaped like Effect's Workflow.execute (it needs CI, as execute needs WorkflowEngine).
-const verdict = CI.verdict({ commit, class: "main" }, RequestId("land-41"))
+const verdict = CI.verdict({ commit, class: "main" }, RequestId("land-41"));
 //    Effect<Passed | Failed, BuildCanceled | UnknownClass | UnknownJob | NothingCounts | NoSuchCommit | CiRefused | CiUnavailable, CI>
 
 // 2. A state page follows any read: the answer now, then each answer that differs from the last.
-const page = Stream.unwrap(Effect.map(CI.CI.asEffect(), (ci) => ci.watch(Read.slots)))   // Stream<Slots, CiUnavailable>
+const page = Stream.unwrap(Effect.map(CI.CI.asEffect(), (ci) => ci.watch(Read.slots))); // Stream<Slots, CiUnavailable>
 
 // 3. The watch-main job reads every ending once, numbered 1, 2, 3 ... with no gaps, and resumes after the number it saved.
-const main = ci.endings(Option.some(EndingNumber.make(41)))   // Stream<Numbered, CiUnavailable>: 42, 43, ...
+const main = ci.endings(Option.some(EndingNumber.make(41))); // Stream<Numbered, CiUnavailable>: 42, 43, ...
 
 // Inside, all three ride one stream of folds:
 //   fold now -> ledger.wait(stream, head) -> read after head -> step each entry -> fold -> wait ...   (Stream.unfold)
@@ -114,18 +114,26 @@ two copies (2159), the GitHub host (2164 on).
 
 ```ts
 // kalfa/ci/src/Build.ts, added, a sketch.
-export const Canceler = Schema.Literal("person")            // 2158 widens it: "asker"; later "preempt", "floor", "triage"
-export type Canceler = typeof Canceler.Type
+export const Canceler = Schema.Literal("person"); // 2158 widens it: "asker"; later "preempt", "floor", "triage"
+export type Canceler = typeof Canceler.Type;
 
-export class Canceled extends Schema.TaggedClass<Canceled, { readonly brand: unique symbol }>()("Canceled", {
-  ...fields, canceler: Canceler,
-}) {}
-export type Build = Waiting | Running | Passed | Failed | Canceled
-export type Verdict = Passed | Failed
-export type Ending = Passed | Failed | Canceled
+export class Canceled extends Schema.TaggedClass<Canceled, { readonly brand: unique symbol }>()(
+  "Canceled",
+  {
+    ...fields,
+    canceler: Canceler,
+  },
+) {}
+export type Build = Waiting | Running | Passed | Failed | Canceled;
+export type Verdict = Passed | Failed;
+export type Ending = Passed | Failed | Canceled;
 
-export const EndingNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand("@kalfa/ci/EndingNumber"))
-export class Numbered extends Schema.Class<Numbered, { readonly brand: unique symbol }>("@kalfa/ci/Numbered")({
+export const EndingNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("@kalfa/ci/EndingNumber"),
+);
+export class Numbered extends Schema.Class<Numbered, { readonly brand: unique symbol }>(
+  "@kalfa/ci/Numbered",
+)({
   number: EndingNumber,
   ending: Schema.Union([Passed, Failed, Canceled]),
 }) {}
@@ -143,13 +151,13 @@ NothingCounts { jobs: Schema.NonEmptyArray(JobName) }       // D2: the asked job
 
 ```ts
 // kalfa/ci/src/Fact.ts, added, a sketch.
-export const Canceled = Schema.TaggedStruct("Canceled", { build: BuildId, canceler: Canceler })
-export const Fact = Schema.Union([Requested, Seated, Ended, Canceled])
+export const Canceled = Schema.TaggedStruct("Canceled", { build: BuildId, canceler: Canceler });
+export const Fact = Schema.Union([Requested, Seated, Ended, Canceled]);
 // Requested's `jobs` gains a check: at least one job counts (D2). A stored Requested with none does not decode, so on CI's stream it is a BadRow.
 ```
 
-| Entry type | Entry id | Source (1864) | A repeat |
-|---|---|---|---|
+| Entry type | Entry id                                          | Source (1864)                                 | A repeat                                                                                                                                                |
+| ---------- | ------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Canceled` | `child("ended", build)`, the same as `Ended` (D3) | built from Ledger facts and the host's change | the same cancel again is a resend; an `Ended` and a `Canceled` of one build, or two of either with other bodies, are `IdReused`, and CI keeps the first |
 
 `toEntry` and `fromEntry` follow the table; `fromEntry`'s own-id check already compares against `toEntry`'s id, so it
@@ -252,12 +260,12 @@ the Ledger allows ("It ends otherwise only when its caller interrupts it").
 
 ### Spans
 
-| Span | Attributes |
-|---|---|
+| Span         | Attributes                                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.verdict` | `vcs.ref.head.revision`, `kalfa.ci.request`, `kalfa.ci.class`; `cicd.pipeline.run.id` once known; `cicd.pipeline.result` `success`, `failure` or `cancellation` at the end |
-| `ci.watch` | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a build read |
-| `ci.endings` | `kalfa.ci.after`, the saved number, left out for none |
-| `ci.get` | as today, plus `cicd.pipeline.result` `cancellation` |
+| `ci.watch`   | `kalfa.ci.read` (`build` or `slots`); `cicd.pipeline.run.id` for a build read                                                                                              |
+| `ci.endings` | `kalfa.ci.after`, the saved number, left out for none                                                                                                                      |
+| `ci.get`     | as today, plus `cicd.pipeline.result` `cancellation`                                                                                                                       |
 
 Each failed span has `error.type`, the failure's tag. `ci.verdict` is the parent of the `ci.request` span it makes and
 of its `ci.watch`. No job list, body or setting value is an attribute, by 2156's rule. A `BuildCanceled` is a failure,
@@ -322,33 +330,33 @@ Run caps as 2156's: 100 to 200 runs under `it.effect`, in memory; a law over 10 
 
 ### Laws, slice 1
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| A8, numbered endings: after any history, `slots.endings(n)` gives the endings kept after the n-th, numbered n + 1 on with no gap, in the order their facts were applied; the items of one number are `Equal` after every later fact; the count is the number of ended and canceled builds. 200 runs | test | endings in order (ab), (ad) | number endings in request order, from `builds`: (ab) red; leave canceled builds out of `endings`: (ab) red; give the n-th again for `after` n: (ad) red | kalfa/ci/src/Slots.test.ts |
-| A9, canceled: `apply` of a `Canceled` of a running build gives `Canceled` with its canceler, frees its slot (`seat()` gives the next waiting build) and asks no work; of a waiting, ended, canceled or unknown build it is `NoSuchBuild` and leaves the value as it was; `Read.build` of it is `Canceled`, never `Passed` or `Failed`. 200 runs | test | (ac), histories (c) | answer a canceled build as `Failed`: (ac) red; keep its slot taken: (ac) red; let a cancel of a waiting build pass: (ac) red | kalfa/ci/src/Slots.test.ts |
-| A10, `Read.slots`: its answer is the fold it is given, `Equal` to it, and never fails. 100 runs | test | histories (c) | answer `Slots.empty` of the fold's settings: (c) red | kalfa/ci/src/Slots.test.ts |
-| A6, amended: `Canceled` round-trips through `toEntry` and `fromEntry`, with type `Canceled` and id `child("ended", build)`; a `Requested` whose jobs hold none that counts does not decode and cannot be made. 200 runs | test | asks (i), (ae) | key `Canceled` under `child("canceled", build)`: red; drop the counting check on `Requested`: (ae) red | kalfa/ci/src/Fact.test.ts |
-| A4, amended: the replay law's histories now hold cancels, and folds stay `Equal` through the memory ledger | test | histories (c), (ab) | keep `endings` in a `HashSet`: (ab) red | kalfa/ci/src/Slots.test.ts |
-| T1, amended: `Build` is exactly the five states; `Verdict` is `Passed \| Failed` and `Ending` is `Passed \| Failed \| Canceled`; `Read.slots` is `Read<Slots, never>`; a plain `number` is no `EndingNumber`; `Canceler` takes `"person"` and no other text | type | none: a type law has no inputs | type `Read.slots` as `Read<Slots, NoSuchBuild>`: red; put `Canceled` in `Verdict`: red | kalfa/ci/src/Values.types.test.ts |
-| T3, amended: `BuildCanceled` and `NothingCounts` are their own classes, at the top of an error, and neither is a reason of `CiRefused` or `CiUnavailable` | type | none | make `NothingCounts` a reason of `CiRefused`: red | kalfa/ci/src/Values.types.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                             | Kind (lint, type or test?) | Generator                      | Plant                                                                                                                                                   | Where                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| A8, numbered endings: after any history, `slots.endings(n)` gives the endings kept after the n-th, numbered n + 1 on with no gap, in the order their facts were applied; the items of one number are `Equal` after every later fact; the count is the number of ended and canceled builds. 200 runs                                             | test                       | endings in order (ab), (ad)    | number endings in request order, from `builds`: (ab) red; leave canceled builds out of `endings`: (ab) red; give the n-th again for `after` n: (ad) red | kalfa/ci/src/Slots.test.ts        |
+| A9, canceled: `apply` of a `Canceled` of a running build gives `Canceled` with its canceler, frees its slot (`seat()` gives the next waiting build) and asks no work; of a waiting, ended, canceled or unknown build it is `NoSuchBuild` and leaves the value as it was; `Read.build` of it is `Canceled`, never `Passed` or `Failed`. 200 runs | test                       | (ac), histories (c)            | answer a canceled build as `Failed`: (ac) red; keep its slot taken: (ac) red; let a cancel of a waiting build pass: (ac) red                            | kalfa/ci/src/Slots.test.ts        |
+| A10, `Read.slots`: its answer is the fold it is given, `Equal` to it, and never fails. 100 runs                                                                                                                                                                                                                                                 | test                       | histories (c)                  | answer `Slots.empty` of the fold's settings: (c) red                                                                                                    | kalfa/ci/src/Slots.test.ts        |
+| A6, amended: `Canceled` round-trips through `toEntry` and `fromEntry`, with type `Canceled` and id `child("ended", build)`; a `Requested` whose jobs hold none that counts does not decode and cannot be made. 200 runs                                                                                                                         | test                       | asks (i), (ae)                 | key `Canceled` under `child("canceled", build)`: red; drop the counting check on `Requested`: (ae) red                                                  | kalfa/ci/src/Fact.test.ts         |
+| A4, amended: the replay law's histories now hold cancels, and folds stay `Equal` through the memory ledger                                                                                                                                                                                                                                      | test                       | histories (c), (ab)            | keep `endings` in a `HashSet`: (ab) red                                                                                                                 | kalfa/ci/src/Slots.test.ts        |
+| T1, amended: `Build` is exactly the five states; `Verdict` is `Passed \| Failed` and `Ending` is `Passed \| Failed \| Canceled`; `Read.slots` is `Read<Slots, never>`; a plain `number` is no `EndingNumber`; `Canceler` takes `"person"` and no other text                                                                                     | type                       | none: a type law has no inputs | type `Read.slots` as `Read<Slots, NoSuchBuild>`: red; put `Canceled` in `Verdict`: red                                                                  | kalfa/ci/src/Values.types.test.ts |
+| T3, amended: `BuildCanceled` and `NothingCounts` are their own classes, at the top of an error, and neither is a reason of `CiRefused` or `CiUnavailable`                                                                                                                                                                                       | type                       | none                           | make `NothingCounts` a reason of `CiRefused`: red                                                                                                       | kalfa/ci/src/Values.types.test.ts |
 
 ### Laws, slice 2
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| W1, watch: for a played history and a watcher joining at a drawn point, the answers a watch of `Read.build(b)` and of `Read.slots` gave are exactly the answers `get` would give at each head from the join on, with each one equal to the one before dropped; the first is the answer at the join, before the stream grows. 100 runs | test | (ag), histories (c) | drop `Stream.changes`: (ag) red; give nothing until the stream first grows: (ag) red; `grow` from `Slots.empty` after each wait, so earlier facts are lost: (ag) red | kalfa/ci/src/CI.test.ts |
-| W2, watch's errors: a watch of `Read.build` of a build not on record fails `NoSuchBuild` first; each failure of `read` or `wait` ends the watch as `CiUnavailable` with that failure as reason; a foreign `Canceled` it cannot decode ends it as `CiUnavailable` with `BadRow`; no other error comes out. 100 runs | test | (ah), (ai) | retry `wait` inside the stream: (ah) red; skip an undecodable `Canceled`: (ai) red | kalfa/ci/src/CI.test.ts |
-| W3, `Read.slots` changes: a watch of `Read.slots` gives a new `Slots` as builds are asked for, seated, end and are canceled, each `Equal` to `get(Read.slots)` at that head | test | histories (c), (ab) | answer `Read.slots` from the layer's first fold: (ab) red | kalfa/ci/src/CI.test.ts |
-| C9, amended: a new layer over the same ledger answers every `get` as the old one did, and its `get(Read.slots)` is `Equal` to the old one's (the deferred C9 from 2156) | test | histories (c), (ab) | keep the fold's settings out of `Slots`, read from the layer instead: red; stamp each fold with the time: red | kalfa/ci/src/CI.test.ts |
-| V1, verdict: for each played history, `CI.verdict` of a new request answers `Passed` or `Failed` exactly as `get` answers the build once it ends, never before its ending is kept; of a build canceled on the host it fails `BuildCanceled` with that build and canceler `person`; asked again under the same id after the ending, it answers the same. 100 runs | test | histories (c), (ak) | answer the first answer of the watch, `Running`: (c) red; answer `Failed` for a canceled build: (ak) red; read the verdict from the host's change, not the Ledger: (ak) red | kalfa/ci/src/CI.test.ts |
-| V2, verdict passes refusals through: each refusal of 2156's C3 and C6 (unknown job, unknown class, commit not held, `CiRefused`, `CiUnavailable`) is `verdict`'s failure, unchanged; a `NoSuchBuild` never comes out of it | test | asks (l), (m), ledgers (p), (q) | map `UnknownJob` to `CiUnavailable`: (l) red | kalfa/ci/src/CI.test.ts |
-| V3, nothing counts (D2): a request, and a verdict, whose jobs hold none that counts fails `NothingCounts` with the asked names, writes nothing and calls no host, for a new id and a known one; one counting job among them is asked as today. 100 runs | test | (af) | let such a request through (2156's D7): (af) red; check after the read, so a known id answers its build: (af) red | kalfa/ci/src/CI.test.ts |
-| N1, endings: over a played history, `endings(none)` gives each ending once, numbered 1 to k with no gap, in the order kept; `endings(some(n))` gives exactly those after n; a reader that stops and resumes after its last number sees what a reader that never stopped saw; an ending kept while it reads arrives. 100 runs | test | (aj), (ab) | number by the Ledger's revision, so seats leave gaps: (aj) red; resume at n, not after it: (aj) red; give every ending of each fold again, with no running count: (aj) red | kalfa/ci/src/CI.test.ts |
-| N2, an ending never changes: two readers at different times give equal items for equal numbers; a second ending of one build, either kind and in either order, changes no item and writes nothing new. 100 runs | test | (ak) | key `Canceled` under its own id, so an end after a cancel lands too: (ak) red; let the later ending replace the first in `Slots`: (ak) red | kalfa/ci/src/CI.test.ts |
-| N3, endings' errors: each failure of `read` or `wait` ends `endings` as `CiUnavailable` with it as reason; no other error comes out | test | (ah) | retry `wait` inside the stream: (ah) red | kalfa/ci/src/CI.test.ts |
-| C10, amended: the fiber keeps a host's cancel of a running build as `Canceled` by `person` and seats the next waiting build; a cancel of a build that is not running writes nothing and logs no warning; the same cancel twice is kept once | test | (ak), endings (y) | keep a cancel of any build on record: (ak) red; skip the round after a cancel: (ak) red | kalfa/ci/src/CI.test.ts |
-| S2, spans: `ci.verdict`, `ci.watch` and `ci.endings` each have exactly the attribute keys of the Spans table, `error.type` on a failure, and no body, job list or setting value; `ci.get` of a canceled build has `cicd.pipeline.result` `cancellation`; `ci.verdict` is the parent of its `ci.request`. 100 runs | test | asks (i), (ak) | name the span `ci.wait`: red; put the job list on `ci.verdict`: (i) red; leave `error.type` off a failed watch: (ah) red | kalfa/ci/src/CI.test.ts |
-| T5, the service's types: `watch(Read.build(id))` is `Stream<Build, NoSuchBuild \| CiUnavailable>` and `watch(Read.slots)` is `Stream<Slots, CiUnavailable>`; `endings` takes `Option<EndingNumber>` and is `Stream<Numbered, CiUnavailable>`; `CI.verdict` is exactly `Effect<Verdict, BuildCanceled \| UnknownClass \| UnknownJob \| NothingCounts \| NoSuchCommit \| CiRefused \| CiUnavailable, CI>`; `request`'s error gains `NothingCounts` (T4 amended) | type | none | let `NoSuchBuild` into `verdict`'s error: red; type `endings`' `after` as `number`: red | kalfa/ci/src/CI.types.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Kind (lint, type or test?) | Generator                       | Plant                                                                                                                                                                       | Where                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| W1, watch: for a played history and a watcher joining at a drawn point, the answers a watch of `Read.build(b)` and of `Read.slots` gave are exactly the answers `get` would give at each head from the join on, with each one equal to the one before dropped; the first is the answer at the join, before the stream grows. 100 runs                                                                                                                         | test                       | (ag), histories (c)             | drop `Stream.changes`: (ag) red; give nothing until the stream first grows: (ag) red; `grow` from `Slots.empty` after each wait, so earlier facts are lost: (ag) red        | kalfa/ci/src/CI.test.ts       |
+| W2, watch's errors: a watch of `Read.build` of a build not on record fails `NoSuchBuild` first; each failure of `read` or `wait` ends the watch as `CiUnavailable` with that failure as reason; a foreign `Canceled` it cannot decode ends it as `CiUnavailable` with `BadRow`; no other error comes out. 100 runs                                                                                                                                            | test                       | (ah), (ai)                      | retry `wait` inside the stream: (ah) red; skip an undecodable `Canceled`: (ai) red                                                                                          | kalfa/ci/src/CI.test.ts       |
+| W3, `Read.slots` changes: a watch of `Read.slots` gives a new `Slots` as builds are asked for, seated, end and are canceled, each `Equal` to `get(Read.slots)` at that head                                                                                                                                                                                                                                                                                   | test                       | histories (c), (ab)             | answer `Read.slots` from the layer's first fold: (ab) red                                                                                                                   | kalfa/ci/src/CI.test.ts       |
+| C9, amended: a new layer over the same ledger answers every `get` as the old one did, and its `get(Read.slots)` is `Equal` to the old one's (the deferred C9 from 2156)                                                                                                                                                                                                                                                                                       | test                       | histories (c), (ab)             | keep the fold's settings out of `Slots`, read from the layer instead: red; stamp each fold with the time: red                                                               | kalfa/ci/src/CI.test.ts       |
+| V1, verdict: for each played history, `CI.verdict` of a new request answers `Passed` or `Failed` exactly as `get` answers the build once it ends, never before its ending is kept; of a build canceled on the host it fails `BuildCanceled` with that build and canceler `person`; asked again under the same id after the ending, it answers the same. 100 runs                                                                                              | test                       | histories (c), (ak)             | answer the first answer of the watch, `Running`: (c) red; answer `Failed` for a canceled build: (ak) red; read the verdict from the host's change, not the Ledger: (ak) red | kalfa/ci/src/CI.test.ts       |
+| V2, verdict passes refusals through: each refusal of 2156's C3 and C6 (unknown job, unknown class, commit not held, `CiRefused`, `CiUnavailable`) is `verdict`'s failure, unchanged; a `NoSuchBuild` never comes out of it                                                                                                                                                                                                                                    | test                       | asks (l), (m), ledgers (p), (q) | map `UnknownJob` to `CiUnavailable`: (l) red                                                                                                                                | kalfa/ci/src/CI.test.ts       |
+| V3, nothing counts (D2): a request, and a verdict, whose jobs hold none that counts fails `NothingCounts` with the asked names, writes nothing and calls no host, for a new id and a known one; one counting job among them is asked as today. 100 runs                                                                                                                                                                                                       | test                       | (af)                            | let such a request through (2156's D7): (af) red; check after the read, so a known id answers its build: (af) red                                                           | kalfa/ci/src/CI.test.ts       |
+| N1, endings: over a played history, `endings(none)` gives each ending once, numbered 1 to k with no gap, in the order kept; `endings(some(n))` gives exactly those after n; a reader that stops and resumes after its last number sees what a reader that never stopped saw; an ending kept while it reads arrives. 100 runs                                                                                                                                  | test                       | (aj), (ab)                      | number by the Ledger's revision, so seats leave gaps: (aj) red; resume at n, not after it: (aj) red; give every ending of each fold again, with no running count: (aj) red  | kalfa/ci/src/CI.test.ts       |
+| N2, an ending never changes: two readers at different times give equal items for equal numbers; a second ending of one build, either kind and in either order, changes no item and writes nothing new. 100 runs                                                                                                                                                                                                                                               | test                       | (ak)                            | key `Canceled` under its own id, so an end after a cancel lands too: (ak) red; let the later ending replace the first in `Slots`: (ak) red                                  | kalfa/ci/src/CI.test.ts       |
+| N3, endings' errors: each failure of `read` or `wait` ends `endings` as `CiUnavailable` with it as reason; no other error comes out                                                                                                                                                                                                                                                                                                                           | test                       | (ah)                            | retry `wait` inside the stream: (ah) red                                                                                                                                    | kalfa/ci/src/CI.test.ts       |
+| C10, amended: the fiber keeps a host's cancel of a running build as `Canceled` by `person` and seats the next waiting build; a cancel of a build that is not running writes nothing and logs no warning; the same cancel twice is kept once                                                                                                                                                                                                                   | test                       | (ak), endings (y)               | keep a cancel of any build on record: (ak) red; skip the round after a cancel: (ak) red                                                                                     | kalfa/ci/src/CI.test.ts       |
+| S2, spans: `ci.verdict`, `ci.watch` and `ci.endings` each have exactly the attribute keys of the Spans table, `error.type` on a failure, and no body, job list or setting value; `ci.get` of a canceled build has `cicd.pipeline.result` `cancellation`; `ci.verdict` is the parent of its `ci.request`. 100 runs                                                                                                                                             | test                       | asks (i), (ak)                  | name the span `ci.wait`: red; put the job list on `ci.verdict`: (i) red; leave `error.type` off a failed watch: (ah) red                                                    | kalfa/ci/src/CI.test.ts       |
+| T5, the service's types: `watch(Read.build(id))` is `Stream<Build, NoSuchBuild \| CiUnavailable>` and `watch(Read.slots)` is `Stream<Slots, CiUnavailable>`; `endings` takes `Option<EndingNumber>` and is `Stream<Numbered, CiUnavailable>`; `CI.verdict` is exactly `Effect<Verdict, BuildCanceled \| UnknownClass \| UnknownJob \| NothingCounts \| NoSuchCommit \| CiRefused \| CiUnavailable, CI>`; `request`'s error gains `NothingCounts` (T4 amended) | type                       | none                            | let `NoSuchBuild` into `verdict`'s error: red; type `endings`' `after` as `number`: red                                                                                     | kalfa/ci/src/CI.types.test.ts |
 
 The ticket's "a test watches `Read.slots` change as builds are admitted and end" is W3. No law is host-only: every one
 runs on the memory ledger and the memory host. No `.integration.` file is added.
@@ -374,24 +382,24 @@ generators may draw cancels; each 2156 law keeps its plants.
 
 ## Files
 
-| File | Slice | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/ci/src/Build.ts | 1 | 35 | `Canceler`, `Canceled`, `Build` with it, `Verdict`, `Ending`, `EndingNumber`, `Numbered` |
-| kalfa/ci/src/Errors.ts | 1 | 20 | `BuildCanceled`, `NothingCounts` |
-| kalfa/ci/src/Fact.ts | 1 | 20 | the `Canceled` fact under `child("ended", build)`; the counting check on `Requested` |
-| kalfa/ci/src/Slots.ts | 1 | 45 | a canceled tracked build, the `endings` list, `apply` of `Canceled`, `endings(after)` |
-| kalfa/ci/src/Read.ts | 1 | 15 | `Read.slots`, the span attributes field |
-| kalfa/ci/src/CI.ts | 2 | 110 | `grow`, `folds`, `watch`, `endings`, `verdict`, `NothingCounts` in `resolve`, the fiber's `HostCanceled`, `KNOWN`, `standing` |
-| kalfa/ci/src/index.ts | 1 | 2 | doc lines name `watch`, `endings` and `verdict` |
-| kalfa/ci/README.md | 1 and 2 | docs | the three calls, `Canceled` and its id, the numbering, the spans, D7's line replaced by the refusal |
-| kalfa/ci/GLOSSARY.md | 1 | docs | the new terms under `## New names` |
-| kalfa/ci/src/Slots.test-support.ts | 1 | tests | (ab) to (ae); cancels in the histories |
-| kalfa/ci/src/Slots.test.ts | 1 | tests | A8 to A10, A4 amended |
-| kalfa/ci/src/Fact.test.ts | 1 | tests | A6 amended |
-| kalfa/ci/src/Values.types.test.ts | 1 | tests | T1 and T3 amended |
-| kalfa/ci/src/CI.test-support.ts | 2 | tests | (af) to (ak), `Trouble.wait`, `foldEntries` learns `Canceled`, a fork-and-collect helper for streams |
-| kalfa/ci/src/CI.test.ts | 2 | tests | W1 to W3, V1 to V3, N1 to N3, C9 and C10 amended, S2 |
-| kalfa/ci/src/CI.types.test.ts | 2 | tests | T5, T4 amended |
+| File                               | Slice   | Product lines expected | Change                                                                                                                        |
+| ---------------------------------- | ------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/ci/src/Build.ts              | 1       | 35                     | `Canceler`, `Canceled`, `Build` with it, `Verdict`, `Ending`, `EndingNumber`, `Numbered`                                      |
+| kalfa/ci/src/Errors.ts             | 1       | 20                     | `BuildCanceled`, `NothingCounts`                                                                                              |
+| kalfa/ci/src/Fact.ts               | 1       | 20                     | the `Canceled` fact under `child("ended", build)`; the counting check on `Requested`                                          |
+| kalfa/ci/src/Slots.ts              | 1       | 45                     | a canceled tracked build, the `endings` list, `apply` of `Canceled`, `endings(after)`                                         |
+| kalfa/ci/src/Read.ts               | 1       | 15                     | `Read.slots`, the span attributes field                                                                                       |
+| kalfa/ci/src/CI.ts                 | 2       | 110                    | `grow`, `folds`, `watch`, `endings`, `verdict`, `NothingCounts` in `resolve`, the fiber's `HostCanceled`, `KNOWN`, `standing` |
+| kalfa/ci/src/index.ts              | 1       | 2                      | doc lines name `watch`, `endings` and `verdict`                                                                               |
+| kalfa/ci/README.md                 | 1 and 2 | docs                   | the three calls, `Canceled` and its id, the numbering, the spans, D7's line replaced by the refusal                           |
+| kalfa/ci/GLOSSARY.md               | 1       | docs                   | the new terms under `## New names`                                                                                            |
+| kalfa/ci/src/Slots.test-support.ts | 1       | tests                  | (ab) to (ae); cancels in the histories                                                                                        |
+| kalfa/ci/src/Slots.test.ts         | 1       | tests                  | A8 to A10, A4 amended                                                                                                         |
+| kalfa/ci/src/Fact.test.ts          | 1       | tests                  | A6 amended                                                                                                                    |
+| kalfa/ci/src/Values.types.test.ts  | 1       | tests                  | T1 and T3 amended                                                                                                             |
+| kalfa/ci/src/CI.test-support.ts    | 2       | tests                  | (af) to (ak), `Trouble.wait`, `foldEntries` learns `Canceled`, a fork-and-collect helper for streams                          |
+| kalfa/ci/src/CI.test.ts            | 2       | tests                  | W1 to W3, V1 to V3, N1 to N3, C9 and C10 amended, S2                                                                          |
+| kalfa/ci/src/CI.types.test.ts      | 2       | tests                  | T5, T4 amended                                                                                                                |
 
 No manifest, lockfile or rule-file change: no new dependency and no new import. `BuildHost`, the memory host and
 `@kalfa/ci/test` do not change.

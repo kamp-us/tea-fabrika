@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   type Ran,
@@ -71,9 +72,13 @@ describe("a stopped lane, typed again", () => {
       const said = ran.lines.join("\n");
       expect(ran.lines, said).not.toContain(TIMED_OUT);
       // The redo's run failed: its end says why, beside `run_failed`.
-      const asked = ran.facts.findIndex((f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"));
+      const asked = ran.facts.findIndex(
+        (f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"),
+      );
       expect(asked, said).toBeGreaterThan(-1);
-      const redo = ran.facts.slice(asked).find((f) => f.type === "ended" && f.stage === "test_writer");
+      const redo = ran.facts
+        .slice(asked)
+        .find((f) => f.type === "ended" && f.stage === "test_writer");
       expect(redo?.outcome, said).toEqual({ kind: "stuck", why: "run_failed" });
       expect(redo?.failure).toEqual(NO_REPORT);
       // The lane stops there, in the round exam_touched's `test_wrong` sent it to.
@@ -89,7 +94,8 @@ describe("a stopped lane, typed again", () => {
         failOnBase: NO_REPORT,
         again: [
           {
-            between: ({ home }) => keptGoingOn(home, { at: { _tag: "run", step: "test_writer" }, round: 2 }),
+            between: ({ home }) =>
+              keptGoingOn(home, { at: { _tag: "run", step: "test_writer" }, round: 2 }),
           },
         ],
       });
@@ -112,7 +118,8 @@ describe("a stopped lane, typed again", () => {
         failMutation: true,
         again: [
           {
-            between: (where) => Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
+            between: (where) =>
+              Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
           },
           {},
         ],
@@ -140,7 +147,8 @@ describe("a stopped lane, typed again", () => {
         failOnBase: NO_REPORT,
         again: [
           {
-            between: ({ home }) => keptGoingOn(home, { at: { _tag: "run", step: "test_writer", round: "next" } }),
+            between: ({ home }) =>
+              keptGoingOn(home, { at: { _tag: "run", step: "test_writer", round: "next" } }),
           },
         ],
       });
@@ -247,10 +255,14 @@ describe("a stopped lane, typed again", () => {
         });
         const said = ran.lines.join("\n");
         expect(ran.lines, said).not.toContain(TIMED_OUT);
-        const asked = ran.facts.findIndex((f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"));
+        const asked = ran.facts.findIndex(
+          (f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"),
+        );
         expect(asked, said).toBeGreaterThan(-1);
         // Every writer's end after the owner's `test_wrong` is the redo's: none skips.
-        const ends = ran.facts.slice(asked).filter((f) => f.type === "ended" && f.stage === "test_writer");
+        const ends = ran.facts
+          .slice(asked)
+          .filter((f) => f.type === "ended" && f.stage === "test_writer");
         expect(
           ends.map((f) => f.outcome),
           said,
@@ -327,9 +339,13 @@ describe("a stopped lane, typed again", () => {
       });
       const said = ran.lines.join("\n");
       expect(ran.lines, said).not.toContain(TIMED_OUT);
-      const asked = ran.facts.findIndex((f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"));
+      const asked = ran.facts.findIndex(
+        (f) => f.type === "asked" && String(f.ask).startsWith("a-exam_touched-"),
+      );
       expect(asked, said).toBeGreaterThan(-1);
-      const redo = ran.facts.slice(asked).find((f) => f.type === "ended" && f.stage === "test_writer");
+      const redo = ran.facts
+        .slice(asked)
+        .find((f) => f.type === "ended" && f.stage === "test_writer");
       expect(redo?.outcome, said).toEqual({ kind: "ask", who: "owner", for: "cannot_test" });
       expect(answeredWith(ran, "go_on"), said).toHaveLength(1);
       const { head, touched } = Schema.decodeUnknownSync(
@@ -361,7 +377,8 @@ describe("a test writer whose run on the base fails", () => {
   /** Ticket 117's failure, as the box would tell it. Made up: the cause and the code. */
   const NO_REPORT = { why: "no_report", code: 1, ms: 726_000, tail: "Error: boom" } as const;
   /** The writer's ends on the ticket, in turn. */
-  const writerEnds = (ran: Ran) => ran.facts.filter((f) => f.type === "ended" && f.stage === "test_writer");
+  const writerEnds = (ran: Ran) =>
+    ran.facts.filter((f) => f.type === "ended" && f.stage === "test_writer");
 
   it("keeps the cause on its `ended`, and the stuck comment names the cause and each row it could not test", async () => {
     const NEVER = "no test can build a name with no letters";
@@ -436,7 +453,8 @@ describe("a test writer whose run on the base fails", () => {
       failOnBase: NO_REPORT,
       again: [
         {
-          between: (where) => Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
+          between: (where) =>
+            Effect.sync(() => pushToMain(where, [{ path: "src/lower.test.ts", text: ON_MAIN }])),
         },
       ],
     });
@@ -461,6 +479,8 @@ describe("a test writer whose run on the base fails", () => {
     // The writer after the restart starts on main as the restart read it.
     const at = ran.facts.indexOf(restart ?? { type: "" });
     const after = ran.facts.slice(at).find((f) => f.type === "ended" && f.stage === "test_writer");
-    expect((after?.carry as { readonly base?: string } | undefined)?.base, said).toBe(restart?.onto);
+    expect((after?.carry as { readonly base?: string } | undefined)?.base, said).toBe(
+      restart?.onto,
+    );
   });
 });

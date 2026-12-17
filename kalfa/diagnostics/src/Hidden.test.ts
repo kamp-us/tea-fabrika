@@ -4,6 +4,7 @@
 // of cause the plan lists to them, so every class is in every run. The types are H6 (Hidden.types.test.ts).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Redacted, Schema } from "effect";
+
 import {
   asRecord,
   causeClasses,
@@ -35,11 +36,14 @@ class Probe extends Schema.TaggedError<Probe, { readonly brand: unique symbol }>
 }) {}
 
 /** The same error with an optional hidden cause. */
-class OptionalProbe extends Schema.TaggedError<OptionalProbe, { readonly brand: unique symbol }>()("OptionalProbe", {
-  word: Schema.String,
-  count: Schema.Int,
-  cause: Schema.optional(Hidden.Cause),
-}) {}
+class OptionalProbe extends Schema.TaggedError<OptionalProbe, { readonly brand: unique symbol }>()(
+  "OptionalProbe",
+  {
+    word: Schema.String,
+    count: Schema.Int,
+    cause: Schema.optional(Hidden.Cause),
+  },
+) {}
 
 /** The probe with no cause field at all: what each codec writes for the two public fields, so the laws compare against it and not against a number. */
 class Bare extends Schema.TaggedError<Bare, { readonly brand: unique symbol }>()("Bare", {
@@ -63,11 +67,18 @@ it.effect.prop(
       const made = causeClasses(drawn);
       expect(classIds(made), "the generator reaches every class").toBe("etrlu");
 
-      expect(Hidden.placeholder, "the placeholder is Effect's own text for an unlabeled Redacted").toBe("<redacted>");
+      expect(
+        Hidden.placeholder,
+        "the placeholder is Effect's own text for an unlabeled Redacted",
+      ).toBe("<redacted>");
 
       for (const codec of CODECS) {
-        const without = asRecord(codec.encode(Bare, new Bare({ word: drawn.word, count: drawn.count })));
-        const fields = Object.fromEntries(Object.entries(without).filter(([key]) => key !== "_tag"));
+        const without = asRecord(
+          codec.encode(Bare, new Bare({ word: drawn.word, count: drawn.count })),
+        );
+        const fields = Object.fromEntries(
+          Object.entries(without).filter(([key]) => key !== "_tag"),
+        );
 
         const cases = [
           ...made.map((each) => ({
@@ -111,7 +122,10 @@ it.effect.prop(
               .toSorted(),
             `${named}: the keys written`,
           ).toEqual(["_tag", ...Object.keys(fields), ...(each.has ? ["cause"] : [])].toSorted());
-          expect(each.id === "no cause" ? "cause" in wrote : false, `${named}: no key for an absent cause`).toBe(false);
+          expect(
+            each.id === "no cause" ? "cause" in wrote : false,
+            `${named}: no key for an absent cause`,
+          ).toBe(false);
 
           const { _tag, cause: _cause, ...rest } = wrote;
           expect(rest, `${named}: the fields written`).toEqual(fields);
@@ -120,8 +134,13 @@ it.effect.prop(
           const read = codec.decode(each.schema, wrote);
 
           expect(read._tag, `${named}: the tag read back`).toBe(each.error._tag);
-          expect([read.word, read.count], `${named}: the fields read back`).toEqual([drawn.word, drawn.count]);
-          expect(heldBy(read.cause), `${named}: the cause read back`).toBe(each.has ? "empty" : "none");
+          expect([read.word, read.count], `${named}: the fields read back`).toEqual([
+            drawn.word,
+            drawn.count,
+          ]);
+          expect(heldBy(read.cause), `${named}: the cause read back`).toBe(
+            each.has ? "empty" : "none",
+          );
         }
       }
     }),
@@ -154,7 +173,10 @@ it.effect.prop(
         const texts = [
           ...written(Probe, probe),
           ...written(Wrapper, new Wrapper({ word: "public", reason: probe })),
-          ...written(OptionalProbe, new OptionalProbe({ word: "public", count: 1, cause: each.hidden })),
+          ...written(
+            OptionalProbe,
+            new OptionalProbe({ word: "public", count: 1, cause: each.hidden }),
+          ),
         ];
 
         expect(showsAny(texts, found), `${each.id}: the word in what the codecs wrote`).toEqual([]);
@@ -184,13 +206,19 @@ it.effect.prop(
 
           expect(refused, `${schema.name}: ${wire.id} is refused`).not.toBeUndefined();
           expect(refused?.paths, `${schema.name}: ${wire.id}: named`).toEqual([["cause"]]);
-          expect(showsAny(refused?.messages ?? [], found), `${schema.name}: ${wire.id}: what it says`).toEqual([]);
+          expect(
+            showsAny(refused?.messages ?? [], found),
+            `${schema.name}: ${wire.id}: what it says`,
+          ).toEqual([]);
         }
       }
 
       // The one value that is read: the placeholder itself.
       expect(
-        refusal(Probe, taggedWire("Probe", { word: drawn.word, count: drawn.count, cause: "<redacted>" })),
+        refusal(
+          Probe,
+          taggedWire("Probe", { word: drawn.word, count: drawn.count, cause: "<redacted>" }),
+        ),
       ).toBeUndefined();
     }),
   { arbitrary: { runs: 200, seed: SEED } },
@@ -201,7 +229,9 @@ it.effect.prop(
   "H4 hidden cause: a cause that is no Redacted fails loudly, whatever it is, and a Redacted over it is kept as it is",
   {
     drawn: hiddenCauses,
-    anything: Arbitrary.schema(Schema.Unknown).pipe(Arbitrary.filter((value) => !Redacted.isRedacted(value))),
+    anything: Arbitrary.schema(Schema.Unknown).pipe(
+      Arbitrary.filter((value) => !Redacted.isRedacted(value)),
+    ),
   },
   ({ drawn, anything }) =>
     Effect.sync(() => {
@@ -213,11 +243,17 @@ it.effect.prop(
         ).toThrow();
         expect(Schema.is(Hidden.Cause)(raw), "a raw cause is no hidden cause").toBe(false);
         expect(
-          Schema.is(Probe)(taggedWire("Probe", { word: drawn.word, count: drawn.count, cause: "raw" })),
+          Schema.is(Probe)(
+            taggedWire("Probe", { word: drawn.word, count: drawn.count, cause: "raw" }),
+          ),
           "a plain object is no error",
         ).toBe(false);
 
-        const hidden = new Probe({ word: drawn.word, count: drawn.count, cause: Redacted.make(raw) });
+        const hidden = new Probe({
+          word: drawn.word,
+          count: drawn.count,
+          cause: Redacted.make(raw),
+        });
 
         expect(Redacted.value(hidden.cause), "a Redacted over it keeps it").toBe(raw);
       }
@@ -238,12 +274,15 @@ it.effect.prop(
         const probe = new Probe({ word: drawn.word, count: drawn.count, cause: each.hidden });
 
         const encoded = asRecord(Schema.encodeUnknownSync(Schema.toCodecIso(Probe))(probe));
-        expect(encoded["cause"], `${each.id}: the iso form holds the very hidden cause`).toBe(each.hidden);
+        expect(encoded["cause"], `${each.id}: the iso form holds the very hidden cause`).toBe(
+          each.hidden,
+        );
 
         const decoded = Schema.decodeUnknownSync(Schema.toCodecIso(Probe))(encoded);
-        expect(Redacted.value(decoded.cause), `${each.id}: read back, it holds the cause it was given`).toBe(
-          each.plain,
-        );
+        expect(
+          Redacted.value(decoded.cause),
+          `${each.id}: read back, it holds the cause it was given`,
+        ).toBe(each.plain);
       }
     }),
   { arbitrary: { runs: 100, seed: SEED } },

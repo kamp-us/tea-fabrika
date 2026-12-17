@@ -11,7 +11,12 @@ import { Document, isMap, isNode, isScalar, isSeq, LineCounter, parseDocument, v
 const READ = { version: "1.2", schema: "core", logLevel: "error" } as const;
 
 // `lineWidth: 0` writes one value per line and never folds; `aliasDuplicateObjects: false` writes no `&a1` anchors.
-const WRITE = { version: "1.2", schema: "core", lineWidth: 0, aliasDuplicateObjects: false } as const;
+const WRITE = {
+  version: "1.2",
+  schema: "core",
+  lineWidth: 0,
+  aliasDuplicateObjects: false,
+} as const;
 
 // A text that plain `stringify` writes as a block scalar or plain scalar that reads back changed is written double-quoted:
 // a text with a line break (a first line that is blank and a text that ends in a line break), and a text that starts
@@ -87,10 +92,10 @@ export const split = (text: string): Split => {
  *
  * @category errors
  */
-export class NoFrontmatter extends Schema.TaggedError<NoFrontmatter, { readonly brand: unique symbol }>()(
-  "NoFrontmatter",
-  {},
-) {}
+export class NoFrontmatter extends Schema.TaggedError<
+  NoFrontmatter,
+  { readonly brand: unique symbol }
+>()("NoFrontmatter", {}) {}
 
 /**
  * The frontmatter cannot be read, or the data cannot be written.
@@ -106,15 +111,15 @@ export class NoFrontmatter extends Schema.TaggedError<NoFrontmatter, { readonly 
  *
  * @category errors
  */
-export class BadFrontmatter extends Schema.TaggedError<BadFrontmatter, { readonly brand: unique symbol }>()(
-  "BadFrontmatter",
-  {
-    reason: Schema.Literals(["syntax", "value", "schema", "edit"]),
-    message: Schema.String,
-    line: Schema.optionalKey(Schema.Int),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
+export class BadFrontmatter extends Schema.TaggedError<
+  BadFrontmatter,
+  { readonly brand: unique symbol }
+>()("BadFrontmatter", {
+  reason: Schema.Literals(["syntax", "value", "schema", "edit"]),
+  message: Schema.String,
+  line: Schema.optionalKey(Schema.Int),
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 type Reason = BadFrontmatter["reason"];
 
@@ -134,13 +139,16 @@ const bad = (
 const fileLine = (counter: LineCounter, offset: number | undefined): number | undefined =>
   offset === undefined ? undefined : counter.linePos(offset).line + 1;
 
-const nodeLine = (counter: LineCounter, node: Node | null): number | undefined => fileLine(counter, node?.range?.[0]);
+const nodeLine = (counter: LineCounter, node: Node | null): number | undefined =>
+  fileLine(counter, node?.range?.[0]);
 
 const toJson = Schema.decodeUnknownResult(Schema.JsonObject);
 
-const schemaFailure = (cause: Schema.SchemaError): BadFrontmatter => bad("schema", oneLine(cause.message), { cause });
+const schemaFailure = (cause: Schema.SchemaError): BadFrontmatter =>
+  bad("schema", oneLine(cause.message), { cause });
 
-const valueFailure = (cause: Schema.SchemaError): BadFrontmatter => bad("value", oneLine(cause.message), { cause });
+const valueFailure = (cause: Schema.SchemaError): BadFrontmatter =>
+  bad("value", oneLine(cause.message), { cause });
 
 // A key becomes the text its map gives it. Only a text, a finite number or a boolean scalar has one; the text of a key that
 // is null, a list or a map, or that another key of its map gives too, would lose data in yaml's own reading with no error,
@@ -156,7 +164,10 @@ const keyText = (pair: Pair): Option.Option<string> => {
     : Option.none();
 };
 
-const unreadableKey = (counter: LineCounter, doc: Document.Parsed): Result.Result<void, BadFrontmatter> => {
+const unreadableKey = (
+  counter: LineCounter,
+  doc: Document.Parsed,
+): Result.Result<void, BadFrontmatter> => {
   let found: BadFrontmatter | undefined;
 
   visit(doc, {
@@ -196,14 +207,20 @@ interface Reading {
 
 // The frontmatter's text as a JSON object, with the YAML document it came from, or the first thing wrong with it.
 // `keepSourceTokens` makes no difference to what is read: it only lets `set` find where each value's text is.
-const reading = (frontmatter: string, keepSourceTokens: boolean): Result.Result<Reading, BadFrontmatter> => {
+const reading = (
+  frontmatter: string,
+  keepSourceTokens: boolean,
+): Result.Result<Reading, BadFrontmatter> => {
   const counter = new LineCounter();
   const doc = parseDocument(frontmatter, { ...READ, keepSourceTokens, lineCounter: counter });
   const error = doc.errors[0];
 
   if (error !== undefined) {
     return Result.fail(
-      bad("syntax", yamlMessage(error.message), { line: fileLine(counter, error.pos[0]), cause: error }),
+      bad("syntax", yamlMessage(error.message), {
+        line: fileLine(counter, error.pos[0]),
+        cause: error,
+      }),
     );
   }
 
@@ -211,7 +228,10 @@ const reading = (frontmatter: string, keepSourceTokens: boolean): Result.Result<
 
   if (warning !== undefined) {
     return Result.fail(
-      bad("value", yamlMessage(warning.message), { line: fileLine(counter, warning.pos[0]), cause: warning }),
+      bad("value", yamlMessage(warning.message), {
+        line: fileLine(counter, warning.pos[0]),
+        cause: warning,
+      }),
     );
   }
 
@@ -222,7 +242,9 @@ const reading = (frontmatter: string, keepSourceTokens: boolean): Result.Result<
 
   if (!isMap(doc.contents)) {
     return Result.fail(
-      bad("value", "The frontmatter must be a map of keys to values", { line: nodeLine(counter, doc.contents) }),
+      bad("value", "The frontmatter must be a map of keys to values", {
+        line: nodeLine(counter, doc.contents),
+      }),
     );
   }
 
@@ -232,7 +254,8 @@ const reading = (frontmatter: string, keepSourceTokens: boolean): Result.Result<
         try: () => doc.toJS(),
         catch: (cause) => bad("value", oneLine(String(cause)), { cause }),
       }),
-      (value) => Result.map(Result.mapError(toJson(value), valueFailure), (json) => ({ doc, json })),
+      (value) =>
+        Result.map(Result.mapError(toJson(value), valueFailure), (json) => ({ doc, json })),
     ),
   );
 };
@@ -298,7 +321,8 @@ const written = (json: Schema.JsonObject, options: typeof WRITE | typeof FLOW): 
   return doc.toString(options);
 };
 
-const yamlText = (json: Schema.JsonObject): string => (Object.keys(json).length === 0 ? "" : written(json, WRITE));
+const yamlText = (json: Schema.JsonObject): string =>
+  Object.keys(json).length === 0 ? "" : written(json, WRITE);
 
 /**
  * Writes a file: the data as the frontmatter, then the body byte for byte.
@@ -339,10 +363,13 @@ interface Spot {
 }
 
 const nonEmpty = (value: Json): boolean =>
-  Array.isArray(value) ? value.length > 0 : Predicate.isObject(value) && Object.keys(value).length > 0;
+  Array.isArray(value)
+    ? value.length > 0
+    : Predicate.isObject(value) && Object.keys(value).length > 0;
 
 // `{k: <value>}` with a one letter key: the value's own text is what lies between the braces.
-const flowLine = (value: Json): string => written({ k: value }, FLOW).slice("{k: ".length, -"}\n".length);
+const flowLine = (value: Json): string =>
+  written({ k: value }, FLOW).slice("{k: ".length, -"}\n".length);
 
 // `k:` and then the value's lines, each indented by two: the lines, with the indent taken off.
 const blockLines = (value: Json): ReadonlyArray<string> =>
@@ -351,21 +378,32 @@ const blockLines = (value: Json): ReadonlyArray<string> =>
     .slice(1, -1)
     .map((line) => line.slice(2));
 
-const mapIndent = (map: YAMLMap | undefined): number => (map?.srcToken?.type === "block-map" ? map.srcToken.indent : 0);
+const mapIndent = (map: YAMLMap | undefined): number =>
+  map?.srcToken?.type === "block-map" ? map.srcToken.indent : 0;
 
 const valueRange = (pair: Pair) => (isNode(pair.value) ? pair.value.range : undefined);
 
 const keyRange = (pair: Pair) => (isNode(pair.key) ? pair.key.range : undefined);
 
-const colonToken = (pair: Pair) => pair.srcToken?.sep?.find((token) => token.type === "map-value-ind");
+const colonToken = (pair: Pair) =>
+  pair.srcToken?.sep?.find((token) => token.type === "map-value-ind");
 
 // The first byte after a pair's text, whatever of it there is.
 const pairEnd = (pair: Pair): number =>
-  Math.max(valueRange(pair)?.[1] ?? 0, (colonToken(pair)?.offset ?? -1) + 1, keyRange(pair)?.[1] ?? 0);
+  Math.max(
+    valueRange(pair)?.[1] ?? 0,
+    (colonToken(pair)?.offset ?? -1) + 1,
+    keyRange(pair)?.[1] ?? 0,
+  );
 
 // A value's text runs from its first tag or anchor, else its start, to the end yaml gives it: a comment after it is not in
 // it, a block value's last line break is, and so is a comment inside it. A pair with no `:` has none to set a value after.
-const findSpot = (pair: Pair, frontmatter: string, map: YAMLMap, eol: string): Option.Option<Spot> => {
+const findSpot = (
+  pair: Pair,
+  frontmatter: string,
+  map: YAMLMap,
+  eol: string,
+): Option.Option<Spot> => {
   const colon = colonToken(pair);
 
   if (colon === undefined) {
@@ -396,7 +434,10 @@ const findSpot = (pair: Pair, frontmatter: string, map: YAMLMap, eol: string): O
   // sat at its key's column keeps it, and anything else goes two past it, or it would not be the key's value.
   const column = from - (frontmatter.lastIndexOf("\n", from - 1) + 1);
   const value = pair.value;
-  const compact = isSeq(value) && value.srcToken?.type === "block-seq" && value.srcToken.indent === mapIndent(map);
+  const compact =
+    isSeq(value) &&
+    value.srcToken?.type === "block-seq" &&
+    value.srcToken.indent === mapIndent(map);
 
   return Option.some({
     from,
@@ -417,7 +458,12 @@ const findSpot = (pair: Pair, frontmatter: string, map: YAMLMap, eol: string): O
 
 // The keys the file lacks, written as `write` writes them at the first key's column, at the end of the frontmatter, or, in a
 // top level flow map, after its last pair.
-const newKeysEdit = (frontmatter: string, map: YAMLMap | undefined, added: Schema.JsonObject, eol: string): Edit => {
+const newKeysEdit = (
+  frontmatter: string,
+  map: YAMLMap | undefined,
+  added: Schema.JsonObject,
+  eol: string,
+): Edit => {
   if (map?.flow === true) {
     const pairs = written(added, FLOW).slice(1, -"}\n".length);
     const last = map.items.at(-1);
@@ -458,7 +504,9 @@ const editsFor = (
     const spot = findSpot(pair, frontmatter, map, eol);
 
     if (Option.isNone(spot)) {
-      return Result.fail(bad("edit", `The key ${JSON.stringify(key)} has no colon to set a value after`));
+      return Result.fail(
+        bad("edit", `The key ${JSON.stringify(key)} has no colon to set a value after`),
+      );
     }
 
     edits.push({ from: spot.value.from, to: spot.value.to, text: spot.value.write(value) });
@@ -467,7 +515,9 @@ const editsFor = (
   edits.sort((a, b) => a.from - b.from);
 
   return Result.succeed(
-    added.length === 0 ? edits : [...edits, newKeysEdit(frontmatter, map, Object.fromEntries(added), eol)],
+    added.length === 0
+      ? edits
+      : [...edits, newKeysEdit(frontmatter, map, Object.fromEntries(added), eol)],
   );
 };
 
@@ -497,7 +547,11 @@ export const set = Effect.fn("markdown.frontmatter.set")(function* <
   text: string,
   values: Partial<S["Type"]>,
   schema: S,
-): Effect.fn.Return<string, NoFrontmatter | BadFrontmatter, S["DecodingServices"] | S["EncodingServices"]> {
+): Effect.fn.Return<
+  string,
+  NoFrontmatter | BadFrontmatter,
+  S["DecodingServices"] | S["EncodingServices"]
+> {
   const { frontmatter } = split(text);
 
   if (Option.isNone(frontmatter)) {
@@ -513,7 +567,9 @@ export const set = Effect.fn("markdown.frontmatter.set")(function* <
   const encode = (data: S["Type"]) =>
     Schema.encodeEffect(schema)(data).pipe(
       Effect.mapError(schemaFailure),
-      Effect.flatMap((encoded) => Effect.fromResult(Result.mapError(toJson(encoded), valueFailure))),
+      Effect.flatMap((encoded) =>
+        Effect.fromResult(Result.mapError(toJson(encoded), valueFailure)),
+      ),
     );
 
   const before = yield* encode(old);

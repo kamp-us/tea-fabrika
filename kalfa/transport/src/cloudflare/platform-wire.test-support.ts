@@ -29,7 +29,12 @@ export const Attachment = Schema.TaggedUnion({
  */
 export const Report = Schema.TaggedUnion({
   Answered: { wake: Schema.String, seq: Schema.Int, attachment: Attachment },
-  ClosedByServer: { wake: Schema.String, seq: Schema.Int, sent: Schema.NullOr(Schema.String), attachment: Attachment },
+  ClosedByServer: {
+    wake: Schema.String,
+    seq: Schema.Int,
+    sent: Schema.NullOr(Schema.String),
+    attachment: Attachment,
+  },
   CloseEvent: {
     wake: Schema.String,
     seq: Schema.Int,

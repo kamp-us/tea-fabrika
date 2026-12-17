@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+
 import { memoryTracing } from "../../shell/trace/otel.ts";
 import { agentTrace, cutKeys, KEPT_OUT } from "./agent.ts";
 
@@ -23,7 +24,8 @@ const lookUp = tool(
     ok: z.object({ meaning: z.string(), token: z.string() }),
     err: [],
   },
-  async ({ word }, _ctx, { ok }) => ok({ meaning: `the meaning of ${word}`, token: MADE_UP_GITHUB }),
+  async ({ word }, _ctx, { ok }) =>
+    ok({ meaning: `the meaning of ${word}`, token: MADE_UP_GITHUB }),
 );
 
 /** A model that asks for the tool once, then answers, echoing the key the tool read. */
@@ -32,7 +34,10 @@ const scripted = () => {
   return async () => {
     turn += 1;
     return turn === 1
-      ? { content: "Let me look.", toolCalls: [{ callId: "c1", name: "look_up", args: { word: "tea" } }] }
+      ? {
+          content: "Let me look.",
+          toolCalls: [{ callId: "c1", name: "look_up", args: { word: "tea" } }],
+        }
       : { content: `The word means tea. Your token is ${MADE_UP_GITHUB}.`, toolCalls: [] };
   };
 };
@@ -50,7 +55,8 @@ const keptRun = async () => {
 
       const agent = defineAgent({ model: scripted(), tools: [lookUp], instructions: "Answer." });
       yield* Effect.tryPromise({
-        try: () => agent.run(`What is tea? My key is ${MADE_UP_ANTHROPIC}.`, { onEvent: trace.onEvent }),
+        try: () =>
+          agent.run(`What is tea? My key is ${MADE_UP_ANTHROPIC}.`, { onEvent: trace.onEvent }),
         catch: () => ({ _tag: "agent_failed" as const }),
       });
       trace.end();
@@ -85,7 +91,9 @@ describe("cutting key-shaped text", () => {
   const words = fc.array(word, { minLength: 1, maxLength: 6 }).map((w) => w.join(" "));
   const key = fc.oneof(
     fc.stringMatching(/^[A-Za-z0-9]{36}$/).map((rest) => ["ghp", rest].join("_")),
-    fc.stringMatching(/^[A-Za-z0-9_-]{40,90}$/).map((rest) => ["sk", "ant", "api03", rest].join("-")),
+    fc
+      .stringMatching(/^[A-Za-z0-9_-]{40,90}$/)
+      .map((rest) => ["sk", "ant", "api03", rest].join("-")),
   );
   const OPTS = { numRuns: 300, seed: 119120 };
 
@@ -134,11 +142,20 @@ describe("cutting key-shaped text", () => {
     ["a Google API key", ["AIza", alnum.slice(0, 32), "_-x"].join("")],
     ["a Stripe secret key", ["sk", "live", alnum].join("_")],
     ["an npm token", ["npm", alnum].join("_")],
-    ["a JWT", [base64url({ alg: "HS256", typ: "JWT" }), base64url({ sub: "made-up" }), "c2lnbmF0dXJl_-x"].join(".")],
+    [
+      "a JWT",
+      [
+        base64url({ alg: "HS256", typ: "JWT" }),
+        base64url({ sub: "made-up" }),
+        "c2lnbmF0dXJl_-x",
+      ].join("."),
+    ],
   ])("cuts %s, and keeps the words around it", (_what, key) => {
     expect(cutKeys(`token: ${key} end`)).toBe("token: [key cut] end");
     expect(cutKeys(`token=${key}`)).toBe("token=[key cut]");
     // The mask reads a value as JSON text: a key on its own line comes right after `\n`.
-    expect(cutKeys(JSON.stringify(`a line\n${key}\tend`))).toBe(JSON.stringify("a line\n[key cut]\tend"));
+    expect(cutKeys(JSON.stringify(`a line\n${key}\tend`))).toBe(
+      JSON.stringify("a line\n[key cut]\tend"),
+    );
   });
 });

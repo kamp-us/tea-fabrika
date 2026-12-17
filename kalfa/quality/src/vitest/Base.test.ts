@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
+
 import { it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
 import fc from "fast-check";
 import { expect, inject } from "vitest";
 import { defineConfig, mergeConfig } from "vitest/config";
+
 import { base } from "./Base.ts";
 import { runsFor } from "./Depth.ts";
 import { SEED } from "./Seed.ts";
@@ -14,14 +16,28 @@ import { SEED } from "./Seed.ts";
 
 const RUNS = runsFor({ fast: 100, full: 200 });
 
-const Glob = Schema.Literals(["src/**/*.test.ts", "*.test.ts", "**/*.test.{ts,tsx}", "**/*.integration.test.ts"]);
+const Glob = Schema.Literals([
+  "src/**/*.test.ts",
+  "*.test.ts",
+  "**/*.test.{ts,tsx}",
+  "**/*.integration.test.ts",
+]);
 
 /** A globalSetup file a package may add of its own, relative or absolute, as fabrika's e2e suite root does. */
-const OwnSetup = Schema.Literals(["e2e/suite-root.global-setup.ts", "./setup.ts", "/repo/fabrika/setup.ts"]);
+const OwnSetup = Schema.Literals([
+  "e2e/suite-root.global-setup.ts",
+  "./setup.ts",
+  "/repo/fabrika/setup.ts",
+]);
 
 it.prop(
   "VB1: a package config that merges the base keeps both 60 s limits, the base's setup file and the base's globalSetup first, whatever its own settings",
-  { name: Schema.String, include: Schema.Array(Glob), exclude: Schema.Array(Glob), own: Schema.Array(OwnSetup) },
+  {
+    name: Schema.String,
+    include: Schema.Array(Glob),
+    exclude: Schema.Array(Glob),
+    own: Schema.Array(OwnSetup),
+  },
   ({ name, include, exclude, own }) => {
     const merged = mergeConfig(
       base,
@@ -62,7 +78,10 @@ it("VB2 scenario: under a config that merges the base, both property engines dra
 
   const draw = (seed?: number) =>
     Effect.runSync(
-      Arbitrary.sampleEffect(Arbitrary.schema(Schema.String), { count: 20, ...(seed === undefined ? {} : { seed }) }),
+      Arbitrary.sampleEffect(Arbitrary.schema(Schema.String), {
+        count: 20,
+        ...(seed === undefined ? {} : { seed }),
+      }),
     );
 
   expect(draw()).toEqual(draw(SEED));

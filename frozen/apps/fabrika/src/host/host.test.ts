@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -11,6 +12,7 @@ import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Logger, Schedule, Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import { describe, expect, it } from "vitest";
+
 import type { AsksNow, Marks } from "../asks.ts";
 import { attach, NoHost } from "../attach.ts";
 import type { Open } from "../desk/desk.ts";
@@ -77,7 +79,10 @@ const hostOn = (home: string, ours?: number, build?: string | null) =>
     // as SIGTERM does in host/main.ts, so no app attached holds the close.
     // The pid is this test's own, so `stopHost` on this home refuses it (host/stop.ts): a host
     // in a test's process is stopped with its scope, never by a signal.
-    yield* runHost({ home, pid: process.pid, ours, build }).pipe(Effect.scoped, Effect.forkIn(scope));
+    yield* runHost({ home, pid: process.pid, ours, build }).pipe(
+      Effect.scoped,
+      Effect.forkIn(scope),
+    );
     const { sock } = yield* pathsOf(home);
     yield* live(sock);
     return { stop: Scope.close(scope, Exit.void) };
@@ -124,10 +129,13 @@ const appOn = (sock: string, ours?: number) =>
         const n = id;
         id += 1;
         send({ type: "on", port: "desk", m: { type: "press", id: n, key } });
-        return yield* until(`the answer to ${key}`, () => page().find((m) => m.type === "answer" && m.id === n));
+        return yield* until(`the answer to ${key}`, () =>
+          page().find((m) => m.type === "answer" && m.id === n),
+        );
       });
     const send = (m: Up) => wire.send(m);
-    const type = (tile: string, data: string) => send({ type: "on", port: `tile:${tile}`, m: { type: "keys", data } });
+    const type = (tile: string, data: string) =>
+      send({ type: "on", port: `tile:${tile}`, m: { type: "keys", data } });
     return { wire, got, page, desk, rows, press, send, type, leave: Scope.close(scope, Exit.void) };
   });
 
@@ -170,7 +178,9 @@ describe("the host", () => {
         const first = app.page().map((m) => m.type);
         const ports = app.got.flatMap((m) => (m.type === "port" ? [m.port] : []));
         app.type("t1", "counter &\r");
-        yield* until("the job", () => (app.desk()?.jobs.t1?.running.length === 1 ? true : undefined));
+        yield* until("the job", () =>
+          app.desk()?.jobs.t1?.running.length === 1 ? true : undefined,
+        );
         yield* app.leave;
         // The app went: the job runs on, and the next app is shown the same desk.
         const again = yield* appOn(paths.sock);
@@ -183,12 +193,20 @@ describe("the host", () => {
     );
     expect(tileIds(seen.desk)).toEqual(["t1"]);
     // The asks go to every app, a page or not, as the ledger is read: so leave them out of the order.
-    expect(seen.first.filter((t) => t !== "asks").slice(0, 4)).toEqual(["keys", "programs", "host", "desk"]);
+    expect(seen.first.filter((t) => t !== "asks").slice(0, 4)).toEqual([
+      "keys",
+      "programs",
+      "host",
+      "desk",
+    ]);
     expect(seen.first).toContain("asks");
     expect(seen.ports).toEqual(["tile:t1"]);
-    expect(Object.entries(seen.after.jobs).map(([tile, jobs]) => [tile, jobs.running.map((j) => j.text)])).toEqual([
-      ["t1", ["counter"]],
-    ]);
+    expect(
+      Object.entries(seen.after.jobs).map(([tile, jobs]) => [
+        tile,
+        jobs.running.map((j) => j.text),
+      ]),
+    ).toEqual([["t1", ["counter"]]]);
     expect(tileIds(seen.after)).toEqual(["t1"]);
   });
 
@@ -209,7 +227,9 @@ describe("the host", () => {
           app.got.find((m) => m.type === "port" && !m.port.startsWith("tile:")),
         );
         app.type("t1", "\x03");
-        const gone = yield* until("counter's port gone", () => app.got.find((m) => m.type === "gone"));
+        const gone = yield* until("counter's port gone", () =>
+          app.got.find((m) => m.type === "gone"),
+        );
         const after = yield* app.press("<c-b>");
         yield* host.stop;
         return { port, gone, after };
@@ -235,7 +255,9 @@ describe("the host", () => {
         yield* app.press("<c-b>");
         yield* app.press("x");
         yield* app.press("y");
-        const closed = yield* until("the window told to close", () => app.got.find((m) => m.type === "close"));
+        const closed = yield* until("the window told to close", () =>
+          app.got.find((m) => m.type === "close"),
+        );
         const fresh = yield* until("a fresh desk", () => {
           const d = app.desk();
           return d !== undefined && d !== first && tileIds(d).length === 1 ? d : undefined;
@@ -263,7 +285,9 @@ describe("the host", () => {
         yield* until("b's desk", b.desk);
         const prefix = yield* a.press("<c-b>");
         const split = yield* a.press("|");
-        const onB = yield* until("the split on b", () => (tileIds(b.desk()).length === 2 ? b.desk() : undefined));
+        const onB = yield* until("the split on b", () =>
+          tileIds(b.desk()).length === 2 ? b.desk() : undefined,
+        );
         // b was given a port for the new tile's terminal, and was sent no answer: the keys were a's.
         const bPorts = b.got.flatMap((m) => (m.type === "port" ? [m.port] : []));
         const bAnswers = b.page().filter((m) => m.type === "answer");
@@ -323,7 +347,9 @@ describe("the host", () => {
         yield* app.press("<c-b>");
         // The line editor's Ctrl-B moves back one: X goes in before b.
         app.type("t1", "X");
-        const got = yield* until("aXb", () => (app.rows("t1")[0] === "tsh$ aXb" ? app.rows("t1")[0] : undefined));
+        const got = yield* until("aXb", () =>
+          app.rows("t1")[0] === "tsh$ aXb" ? app.rows("t1")[0] : undefined,
+        );
         yield* host.stop;
         return got;
       }),
@@ -345,9 +371,13 @@ describe("the host", () => {
         yield* until("t1's prompt", () => (a.rows("t1")[0] === "tsh$" ? true : undefined));
         const said = a.page().find((m) => m.type === "host");
         a.type("t1", "split\r");
-        const split = yield* until("the split on b", () => (tileIds(b.desk()).length === 2 ? b.desk() : undefined));
+        const split = yield* until("the split on b", () =>
+          tileIds(b.desk()).length === 2 ? b.desk() : undefined,
+        );
         a.type("t1", "focus --to t9\r");
-        const refused = yield* until("why", () => a.rows("t1").find((r) => r.startsWith("tsh: focus failed")));
+        const refused = yield* until("why", () =>
+          a.rows("t1").find((r) => r.startsWith("tsh: focus failed")),
+        );
         // `agents` is a tsh built-in now (the plan's grammar), so C-b S's desk word stands in.
         a.type("t1", "sync\r");
         const shown = yield* until("the sync lines on b", () =>
@@ -547,36 +577,41 @@ describe("the asks' later and seen", () => {
     ["a broken file", "{"],
     ["a file an older build wrote", '{"later":["1/a-1"]}'],
     // scenario: start a real host on a temporary home containing each historical asks.json file.
-  ])("scenario: starts on %s with every ask counted and new, and says so in the log", async (_, text) => {
-    const seen = await go(
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const { home, paths } = yield* seeded;
-        yield* fs.writeFileString(join(home, "asks.json"), text);
-        const logs: string[] = [];
-        const scope = yield* Scope.make();
-        yield* runHost({ home, pid: process.pid }).pipe(
-          Effect.scoped,
-          Effect.provide(Logger.layer([Logger.make((l) => logs.push(String(l.message)))])),
-          Effect.forkIn(scope),
-        );
-        yield* live(paths.sock);
-        const { app, asks } = yield* asksOn(paths.sock);
-        const now = said(asks());
-        yield* app.leave;
-        yield* Scope.close(scope, Exit.void);
-        return { now, logs };
-      }),
-    );
-    expect(seen.now).toEqual({
-      asks: [
-        ["1/a-1", false],
-        ["3/a-1", false],
-      ],
-      later: [],
-    });
-    expect(seen.logs.filter((l) => l.includes("the asks' later and seen did not read back"))).toHaveLength(1);
-  });
+  ])(
+    "scenario: starts on %s with every ask counted and new, and says so in the log",
+    async (_, text) => {
+      const seen = await go(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const { home, paths } = yield* seeded;
+          yield* fs.writeFileString(join(home, "asks.json"), text);
+          const logs: string[] = [];
+          const scope = yield* Scope.make();
+          yield* runHost({ home, pid: process.pid }).pipe(
+            Effect.scoped,
+            Effect.provide(Logger.layer([Logger.make((l) => logs.push(String(l.message)))])),
+            Effect.forkIn(scope),
+          );
+          yield* live(paths.sock);
+          const { app, asks } = yield* asksOn(paths.sock);
+          const now = said(asks());
+          yield* app.leave;
+          yield* Scope.close(scope, Exit.void);
+          return { now, logs };
+        }),
+      );
+      expect(seen.now).toEqual({
+        asks: [
+          ["1/a-1", false],
+          ["3/a-1", false],
+        ],
+        later: [],
+      });
+      expect(
+        seen.logs.filter((l) => l.includes("the asks' later and seen did not read back")),
+      ).toHaveLength(1);
+    },
+  );
 });
 
 describe("attaching", () => {
@@ -710,7 +745,9 @@ describe("attaching", () => {
     const failed = await go(
       Effect.gen(function* () {
         const { home } = yield* freshHome;
-        return yield* attach({ home, deliver: () => {}, start: Effect.succeed(Effect.void) }).pipe(Effect.flip);
+        return yield* attach({ home, deliver: () => {}, start: Effect.succeed(Effect.void) }).pipe(
+          Effect.flip,
+        );
       }),
     );
     expect(failed).toBeInstanceOf(NoHost);
@@ -721,14 +758,20 @@ describe("attaching", () => {
 
 /** Every line the host logs while `test` runs, as host/log would hold it. */
 const goLogged = <A, E>(
-  test: (lines: readonly string[]) => Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof platform>>,
+  test: (
+    lines: readonly string[],
+  ) => Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof platform>>,
 ) => {
   const lines: string[] = [];
   const caught = Logger.make((o) => {
     lines.push(Logger.formatSimple.log(o));
   });
   return Effect.runPromise(
-    test(lines).pipe(Effect.scoped, Effect.provide(Logger.layer([caught])), Effect.provide(platform)),
+    test(lines).pipe(
+      Effect.scoped,
+      Effect.provide(Logger.layer([caught])),
+      Effect.provide(platform),
+    ),
   );
 };
 
@@ -772,7 +815,9 @@ describe("the host and the keys file", () => {
         const b = yield* app.press("<c-b>");
         const a = yield* app.press("<c-a>");
         const split = yield* app.press("|");
-        const two = yield* until("the split", () => (tileIds(app.desk()).length === 2 ? true : undefined));
+        const two = yield* until("the split", () =>
+          tileIds(app.desk()).length === 2 ? true : undefined,
+        );
         yield* host.stop;
         return { keys, takes, b, a, split, two };
       }),
@@ -822,7 +867,11 @@ describe("the host and the keys file", () => {
       changes: [],
       file: { _tag: "refused", line: 1, why: "tezgah.zom is not a command" },
     });
-    expect(seen.good).toMatchObject({ prefix: "<c-a>", rows: defaults.rows, file: { _tag: "read" } });
+    expect(seen.good).toMatchObject({
+      prefix: "<c-a>",
+      rows: defaults.rows,
+      file: { _tag: "read" },
+    });
     expect(seen.bad).toMatchObject({
       prefix: "<c-a>",
       rows: defaults.rows,
@@ -848,8 +897,12 @@ describe("the host and the keys file", () => {
         yield* until("b's desk", b.desk);
         const armed = yield* a.press("<c-b>");
         yield* saveKeys(home, 'prefix = "ctrl+a"');
-        const onA = yield* until("a's new table", () => (lastKeys(a)?.prefix === "<c-a>" ? lastKeys(a) : undefined));
-        const onB = yield* until("b's new table", () => (lastKeys(b)?.prefix === "<c-a>" ? lastKeys(b) : undefined));
+        const onA = yield* until("a's new table", () =>
+          lastKeys(a)?.prefix === "<c-a>" ? lastKeys(a) : undefined,
+        );
+        const onB = yield* until("b's new table", () =>
+          lastKeys(b)?.prefix === "<c-a>" ? lastKeys(b) : undefined,
+        );
         const disarmed = yield* until("the prefix disarmed", () =>
           a.desk()?.prefix.armed === false ? lastTakes(a) : undefined,
         );
@@ -931,7 +984,11 @@ describe("the host and the keys file", () => {
             lines.filter((l) => fieldsOf(l).message === "did").length >= n ? true : undefined,
           );
         // A click on the first workspace in the top bar.
-        app.send({ type: "on", port: "desk", m: { type: "pick", workspace: desk.workspaces[0].id } });
+        app.send({
+          type: "on",
+          port: "desk",
+          m: { type: "pick", workspace: desk.workspaces[0].id },
+        });
         yield* done(1);
         app.send({ type: "on", port: "desk", m: { type: "run", does: "palette.open" } });
         app.send({ type: "on", port: "desk", m: { type: "run", does: "tezgah.split" } });
@@ -939,7 +996,11 @@ describe("the host and the keys file", () => {
         app.type("t1", "ordinary typing");
         yield* Effect.sleep("100 millis");
         // A second workspace, then a click on it: the word names the workspace clicked.
-        app.send({ type: "on", port: "desk", m: { type: "run", does: 'tezgah."workspace --to new"' } });
+        app.send({
+          type: "on",
+          port: "desk",
+          m: { type: "run", does: 'tezgah."workspace --to new"' },
+        });
         const second = yield* until("a second workspace, in front", () => {
           const [, w2] = app.desk()?.workspaces ?? [];
           return w2 !== undefined && app.desk()?.active === w2.id ? w2 : undefined;
@@ -948,7 +1009,9 @@ describe("the host and the keys file", () => {
         yield* done(5);
         // An ask picked in the asks list goes to its tile: its workspace comes forward.
         app.send({ type: "on", port: "desk", m: { type: "go", tile: "t1" } });
-        yield* until("t1's workspace forward", () => (app.desk()?.active === desk.workspaces[0].id ? true : undefined));
+        yield* until("t1's workspace forward", () =>
+          app.desk()?.active === desk.workspaces[0].id ? true : undefined,
+        );
         yield* host.stop;
         return lines
           .map(fieldsOf)
@@ -991,10 +1054,14 @@ it("K12: an editor save publishes one version to two windows and watcher echo ad
         },
       });
       const onA = yield* until("editor save on a", () =>
-        lastKeys(a)?.rows.find((row) => row.does === "tezgah.zoom")?.keys[0]?.key === "m" ? lastKeys(a) : undefined,
+        lastKeys(a)?.rows.find((row) => row.does === "tezgah.zoom")?.keys[0]?.key === "m"
+          ? lastKeys(a)
+          : undefined,
       );
       const onB = yield* until("editor save on b", () =>
-        lastKeys(b)?.rows.find((row) => row.does === "tezgah.zoom")?.keys[0]?.key === "m" ? lastKeys(b) : undefined,
+        lastKeys(b)?.rows.find((row) => row.does === "tezgah.zoom")?.keys[0]?.key === "m"
+          ? lastKeys(b)
+          : undefined,
       );
       expect(onA).toEqual(onB);
       expect(onA).toHaveProperty("version", expect.any(String));
@@ -1023,7 +1090,9 @@ it("K20: an editor a page opens shows its view on its own run's port, and closin
       app.send({ type: "page" });
       yield* until("a desk", app.desk);
       app.send({ type: "on", port: "desk", m: { type: "keys.open" } });
-      const opened = yield* until("the editor opened", () => app.page().find((m) => m.type === "keys.opened"));
+      const opened = yield* until("the editor opened", () =>
+        app.page().find((m) => m.type === "keys.opened"),
+      );
       const run = opened.type === "keys.opened" ? opened.run : "";
       const view = yield* until("the editor's view", () =>
         app.got.find((m) => m.type === "to" && m.port === `run:${run}`),
@@ -1034,7 +1103,9 @@ it("K20: an editor a page opens shows its view on its own run's port, and closin
         lines.find((l) => l.includes(`refused a message on run:${run}`)),
       );
       app.send({ type: "on", port: "desk", m: { type: "keys.close" } });
-      const closed = yield* until("the editor closed", () => app.page().find((m) => m.type === "keys.closed"));
+      const closed = yield* until("the editor closed", () =>
+        app.page().find((m) => m.type === "keys.closed"),
+      );
       const gone = app.got.find((m) => m.type === "gone" && m.port === `run:${run}`);
       yield* host.stop;
       return { run, view, refused, closed, gone };
@@ -1067,7 +1138,9 @@ it("K20: one window closing its editor leaves tsh's keys waiting on another wind
       a.type("t1", "keys\r");
 
       for (const app of [a, b]) {
-        yield* until("the editor asked for", () => app.page().find((m) => m.type === "show" && m.what === "keys"));
+        yield* until("the editor asked for", () =>
+          app.page().find((m) => m.type === "show" && m.what === "keys"),
+        );
         app.send({ type: "on", port: "desk", m: { type: "keys.open" } });
         yield* until("the editor opened", () => app.page().find((m) => m.type === "keys.opened"));
       }

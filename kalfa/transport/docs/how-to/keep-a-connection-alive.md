@@ -9,9 +9,15 @@ sleeps, so a ping wakes nothing. Your app sets two lengths of time, and decides 
 The gateway names the interval in its answer, so each app picks its own:
 
 ```ts
-yield* connection.send(
-  yield* Transport.answer(SignIn)({ version: hello.version, ping: Duration.seconds(30), answer: reply }),
-);
+yield *
+  connection.send(
+    yield *
+      Transport.answer(SignIn)({
+        version: hello.version,
+        ping: Duration.seconds(30),
+        answer: reply,
+      }),
+  );
 ```
 
 `serve` sets the ping and its pong as the object's auto-response when it builds. The platform then answers the exact
@@ -62,16 +68,16 @@ Transport.connect(options).pipe(Effect.provide(ConnectWait.layer(Duration.second
 
 `@kalfa/transport/Settings` declares the two as `@kalfa/config` settings, so an app checks them when it starts:
 
-| Key                       | Default      | Read by                           |
-| ------------------------- | ------------ | --------------------------------- |
-| `transport.ping-interval` | `30 seconds` | The gateway, in its answer.       |
+| Key                       | Default      | Read by                            |
+| ------------------------- | ------------ | ---------------------------------- |
+| `transport.ping-interval` | `30 seconds` | The gateway, in its answer.        |
 | `transport.connect-wait`  | `10 seconds` | The client, through `ConnectWait`. |
 
 ```ts
 import * as TransportSettings from "@kalfa/transport/Settings";
 
 const group = SettingGroup.make("board", ...TransportSettings.all, ...ownSettings);
-const { ping, connectWait } = TransportSettings.durations(yield* group);
+const { ping, connectWait } = TransportSettings.durations(yield * group);
 ```
 
 Only this entry point loads `@kalfa/config`. A browser client that reads no settings imports the root alone and gets

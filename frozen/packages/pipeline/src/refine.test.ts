@@ -1,6 +1,7 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+
 import { createRefine, type RefineMsg, type RefineState, sentBack } from "./refine.ts";
 
 // A toy use of the loop: the writer drafts lines of a poem on a topic; the
@@ -28,7 +29,8 @@ type Cmd = ReturnType<typeof poem.write> | ReturnType<typeof poem.check>;
 type AnyMsg = { readonly type: string };
 
 /** Step the machine the way a parent does, with `applyCell`. */
-const step = <M extends AnyMsg>(s: State, msg: M) => applyCell<State, AnyMsg, Cmd>(poem.machine, s, msg);
+const step = <M extends AnyMsg>(s: State, msg: M) =>
+  applyCell<State, AnyMsg, Cmd>(poem.machine, s, msg);
 
 const brief: Brief = { topic: "tea" };
 
@@ -93,7 +95,10 @@ describe("draft and vet", () => {
       "poem_check",
       "poem_write_ok",
     ]);
-    expect([other.write.cmdType, other.check.errType]).toEqual(["summary_write", "summary_check_err"]);
+    expect([other.write.cmdType, other.check.errType]).toEqual([
+      "summary_write",
+      "summary_check_err",
+    ]);
   });
 
   it("is done when the first draft passes, with the writer told the parent's note", () => {
@@ -187,7 +192,10 @@ describe("draft and vet", () => {
     expect(cmds).toEqual([]);
     // An answer that does not fit where it stopped changes nothing.
     expect(step(stopped, { type: "answer", answer: { kind: "retry" } })).toEqual([stopped, []]);
-    expect(step(stopped, { type: "answer", answer: { kind: "more", tries: 0 } })).toEqual([stopped, []]);
+    expect(step(stopped, { type: "answer", answer: { kind: "more", tries: 0 } })).toEqual([
+      stopped,
+      [],
+    ]);
   });
 
   it("stops when the writer or the checker fails, and a retry asks again with the same input", () => {
@@ -303,7 +311,10 @@ describe("draft and vet", () => {
   });
 
   it("asks again, after a restart, whatever was in flight: a draft being written or one being checked", () => {
-    const { state: writing, cmds: writeCmds } = walk([(c) => wrote(c, long), (c) => checked(c, [8])]);
+    const { state: writing, cmds: writeCmds } = walk([
+      (c) => wrote(c, long),
+      (c) => checked(c, [8]),
+    ]);
     const { state: checking, cmds: checkCmds } = walk([(c) => wrote(c, short)]);
     const reread = (s: State) => JSON.parse(JSON.stringify(s)) as State;
 
@@ -317,7 +328,10 @@ describe("draft and vet", () => {
   it("ignores a late answer in a phase it does not belong to", () => {
     const { state: done, cmds } = walk([(c) => wrote(c, short), (c) => checked(c, [1])]);
 
-    expect(step(done, { type: "poem_check_ok", value: { words: [9] }, at: 9 })).toEqual([done, cmds]);
+    expect(step(done, { type: "poem_check_ok", value: { words: [9] }, at: 9 })).toEqual([
+      done,
+      cmds,
+    ]);
     expect(step(done, start)).toEqual([done, []]);
   });
 });

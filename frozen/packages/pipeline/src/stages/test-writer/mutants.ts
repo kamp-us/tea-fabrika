@@ -1,5 +1,6 @@
 import { createDraft } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { createRefineLoop } from "../../combos.ts";
 import { type Controlling, createControls, Result } from "../../controls.ts";
 import type { Check } from "../../primitives.ts";
@@ -148,7 +149,10 @@ export const MUTANTS_NAMES = mutants.names;
  * answer: a dict of child models, each started with its own `init`
  * (`Cmd.batch` of both runs) and stepped by key as its answers come back.
  */
-export function startKills(commit: string, answers: readonly MutantAnswer[]): readonly [Killing, readonly KillCmd[]] {
+export function startKills(
+  commit: string,
+  answers: readonly MutantAnswer[],
+): readonly [Killing, readonly KillCmd[]] {
   const children: Record<string, Controlling<KillCmd>> = {};
   const cmds: KillCmd[] = [];
 
@@ -182,7 +186,10 @@ export function killRan(killing: Killing, cmd: KillCmd, result: Result | null): 
 }
 
 /** The job's outcome once every kill check is back. `null`: one is still running. */
-export function outcomeOf(answers: readonly MutantAnswer[], killing: Killing): MutantsOutcome | null {
+export function outcomeOf(
+  answers: readonly MutantAnswer[],
+  killing: Killing,
+): MutantsOutcome | null {
   const children = Object.values(killing);
 
   if (children.some((c) => c.phase === "running")) {

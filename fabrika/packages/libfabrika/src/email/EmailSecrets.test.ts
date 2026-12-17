@@ -1,6 +1,7 @@
 // P36, fabrika/: generated flows inspect every output, including the email notice.
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+
 import {
   EFFECT,
   OUTPUTS,

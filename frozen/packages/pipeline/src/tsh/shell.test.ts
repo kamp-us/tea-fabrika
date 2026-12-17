@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { defineMachine, type Sub } from "@demlik/tea";
 import {
   defineProgram,
@@ -19,6 +20,7 @@ import {
 import { fileStorage } from "@kampus/fabrika-old/storage/node";
 import { Duration, Effect, Fiber, Layer, Schema, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { codeHostOn } from "../code-host-github.ts";
 import { listen } from "../primitives.ts";
 import { CodeHost } from "../services.ts";
@@ -390,7 +392,9 @@ describe("tsh: review | ship", () => {
         const done = yield* line(text);
         expect(done.status).toBe(0);
         const verdicts = done.out.filter((l) => l.startsWith("review-scripted verdict "));
-        const found = done.out.filter((l) => l.startsWith("ship found ")).map((l) => JSON.parse(l.slice(11)));
+        const found = done.out
+          .filter((l) => l.startsWith("ship found "))
+          .map((l) => JSON.parse(l.slice(11)));
         expect(verdicts).toHaveLength(3);
         // Read mode: the machine stops where it would write, and says what it would send.
         expect(found.map((f) => [f.pr, f.facts?.ours, f.wouldSend?.type])).toEqual(
@@ -404,7 +408,10 @@ describe("tsh: review | ship", () => {
         expect(short.status).toBe(0);
         // The short line names a fact's words only: the ticket, a pair now, is in the JSON one.
         expect(short.out.filter((l) => l.startsWith("ship found "))).toEqual(
-          [1, 2, 3].map((n) => `ship found #${n}  facts (open, not_needed, green, clean)  wouldSend ship_enqueue`),
+          [1, 2, 3].map(
+            (n) =>
+              `ship found #${n}  facts (open, not_needed, green, clean)  wouldSend ship_enqueue`,
+          ),
         );
         // Each value fits the short width; the line adds its program and output in front.
         expect(short.out.every((l) => l.split(" ").slice(2).join(" ").length <= 100)).toBe(true);
@@ -419,7 +426,9 @@ describe("tsh: review | ship", () => {
         const { line } = yield* session(list, memoryStorage());
         const done = yield* line("say --text hello | ship --mode read");
         expect(done.status).toBe(1);
-        expect(done.err).toEqual(["tsh: say failed: say sent said down a pipe that answered bad_shape"]);
+        expect(done.err).toEqual([
+          "tsh: say failed: say sent said down a pipe that answered bad_shape",
+        ]);
         expect(reads).toEqual([]);
       }).pipe(Effect.scoped),
     );

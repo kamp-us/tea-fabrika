@@ -45,17 +45,17 @@ An error is a `Schema.TaggedError`. When it wraps a failure from below (a reject
 
 The cause is written in one of two forms, as the Effect library writes it:
 
-| Every caller has a cause? | The field |
-|---|---|
-| yes | `cause: Schema.Defect()` |
-| no, some call has none | `cause: Schema.optional(Schema.Defect())` |
+| Every caller has a cause?                | The field                                                                                                                                                                                                                                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| yes                                      | `cause: Schema.Defect()`                                                                                                                                                                                                                                                                 |
+| no, some call has none                   | `cause: Schema.optional(Schema.Defect())`                                                                                                                                                                                                                                                |
 | in `kalfa/`, the cause may quote a value | `cause: Hidden.Cause` from `@kalfa/diagnostics/Hidden`, or `Schema.optional(Hidden.Cause)`; never `Schema.Redacted`, whose JSON form writes the value (laws H1 to H5, `kalfa/diagnostics/src/Hidden.test.ts`, hold `Hidden.Cause` itself; no check refuses `Schema.Redacted` on a cause) |
 
 Never `Schema.optionalKey` on a cause. In the installed `effect` 4.1.2, `node_modules/effect/src`
 writes the optional form 16 times (`workers/WorkerError.ts:46`, `socket/Socket.ts:451`), the
 required form 12 times (`sql/SqlError.ts:21`) and `optionalKey` around a `Schema.Defect()` never.
 `Schema.optional` is `optionalKey` with `undefined` added (`node_modules/effect/src/Schema.ts:2434`).
-With `exactOptionalPropertyTypes` on (`tsconfig.base.json:8`), that is what lets
+With `exactOptionalPropertyTypes` on (`kalfa/quality/tsconfig.base.json:8`), that is what lets
 `new X({ reason, cause })` compile when `cause` may be `undefined`. Ordinary optional fields are
 another rule: `Schema.optionalKey` stays their default.
 
@@ -148,12 +148,11 @@ cause is a dropped fact.
 Lint is plain oxlint with its recommended rules (`package.json:14`, `.oxlintrc.json`), so no lint rule holds any
 of this. What does:
 
-- **Effect's checker,** run by `pnpm typecheck` through the patched compiler (`scripts/typecheck.ts:12`).
-  `preferSchemaTaggedError` (`tsconfig.base.json:55`) refuses `Data.TaggedError`, and `errorPayloadShadowsName`
-  (`tsconfig.base.json:81`) holds `fabrika/` and `kalfa/`. `instanceOfSchema` refuses `instanceof` on a Schema class in
-  each package whose own `tsconfig.json` turns it on: every `kalfa/` package, `fabrika/packages/libfabrika` and
-  `fabrika/apps/fabrika`. `tryCatchInEffectGen` (`tsconfig.base.json:63`) refuses a `try/catch` inside `Effect.gen`.
-  `anyUnknownInErrorContext` is not on.
+- **Not Effect's checker any more.** `pnpm typecheck` runs it at Effect's own defaults
+  (`kalfa/quality/tsconfig.base.json`, spec 3649). There `preferSchemaTaggedError` and `instanceOfSchema` are off, and
+  `errorPayloadShadowsName` and `tryCatchInEffectGen` are suggestions, which never fail `tsc`. So `tsc` no longer
+  refuses `Data.TaggedError`, a shadowing payload, `instanceof` on a Schema class or a `try/catch` inside `Effect.gen`.
+  `anyUnknownInErrorContext` is off.
 - **Laws, one per wrapper.** A package that wraps a failure proves the cause line with a law that reads the span, for
   example U1 in `kalfa/git/src/Unavailable.test.ts` and the error-cause suites in
   `fabrika/packages/libfabrika/src/node/ErrorCause.test.ts`. `GitHubError` is the one wrapper with no cause, and C9

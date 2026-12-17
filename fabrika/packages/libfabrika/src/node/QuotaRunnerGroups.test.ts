@@ -1,9 +1,11 @@
 // P34c, fabrika/: the runner quota laws run in five group files, and each group has exactly one of them.
 import { readdirSync } from "node:fs";
+
 import * as Arr from "effect/Array";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import * as QuotaRunnerTest from "../runtime/QuotaRunnerTest.ts";
 import * as QuotaRunnerTestSupport from "./QuotaRunner.test-support.ts";
 
@@ -19,7 +21,10 @@ describe("P34c runner quota groups", () => {
       readdirSync(import.meta.dirname),
       (name) => Str.startsWith("QuotaRunner.")(name) && Str.endsWith(".test.ts")(name),
     );
-    const groups = Arr.map(files, (name) => Schema.decodeUnknownSync(QuotaRunnerTestSupport.File)(name)[1]);
+    const groups = Arr.map(
+      files,
+      (name) => Schema.decodeUnknownSync(QuotaRunnerTestSupport.File)(name)[1],
+    );
 
     expect(Arr.sort(groups, Str.Order)).toEqual(Arr.sort(QuotaRunnerTest.groups, Str.Order));
   });

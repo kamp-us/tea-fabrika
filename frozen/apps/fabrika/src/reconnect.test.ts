@@ -1,5 +1,6 @@
 import { applyCell, type Settled } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import {
   attach,
   jitter,
@@ -38,18 +39,21 @@ const fold = (msgs: readonly Msg[], from: Reconnect = start()) => {
 const ENDED = "The link to the host ended: the other side closed.";
 const up = (at = 0) => attach.ok(attach({}), { kind: "up" }, at);
 
-const lost = (at: number) => attach.ok(attach({}), { kind: "lost", why: "The host did not answer." }, at);
+const lost = (at: number) =>
+  attach.ok(attach({}), { kind: "lost", why: "The host did not answer." }, at);
 
 const ended = (at: number): Msg => ({ type: "ended", why: ENDED, at });
 
-const version = (theirs: number, ours: number) => attach.ok(attach({}), { kind: "version", theirs, ours }, 0);
+const version = (theirs: number, ours: number) =>
+  attach.ok(attach({}), { kind: "version", theirs, ours }, 0);
 
 const restarted = (tried: Tried, at = 0) => restart.ok(restart({}), tried, at);
 const picked = (attempt: number, ms: number) => jitter.ok(jitter({ attempt }), ms);
 const due = (attempt: number): Msg => ({ type: "due", attempt });
 
 /** The timer the machine asks for now, or none. */
-const timerOf = (s: Reconnect) => reconnectMachine.subs?.find((sub) => sub.type === "timer")?.deps(s) ?? null;
+const timerOf = (s: Reconnect) =>
+  reconnectMachine.subs?.find((sub) => sub.type === "timer")?.deps(s) ?? null;
 
 describe("the reconnect machine", () => {
   it("starts with one try, and tells the window nothing on the app's first try", () => {
@@ -78,7 +82,16 @@ describe("the reconnect machine", () => {
   });
 
   it("asks for each wait with the next attempt, so the bound doubles up to 30 s", () => {
-    const { steps } = fold([up(), ended(0), picked(1, 1), due(1), lost(10), picked(2, 1), due(2), lost(20)]);
+    const { steps } = fold([
+      up(),
+      ended(0),
+      picked(1, 1),
+      due(1),
+      lost(10),
+      picked(2, 1),
+      due(2),
+      lost(20),
+    ]);
     expect(steps[1]).toEqual([jitter({ attempt: 1 })]);
     expect(steps[4]).toEqual([jitter({ attempt: 2 })]);
     expect(steps[7]).toEqual([jitter({ attempt: 3 })]);
@@ -157,7 +170,10 @@ describe("the reconnect machine", () => {
 
   it("waits and tries again when the restart fails, from a fresh count", () => {
     const from = fold([version(1, 2), { type: "restart" }]).s;
-    const { s, steps } = fold([restarted({ kind: "lost", why: "The old host did not stop." }, 50)], from);
+    const { s, steps } = fold(
+      [restarted({ kind: "lost", why: "The old host did not stop." }, 50)],
+      from,
+    );
     expect(s).toMatchObject({
       at: "waiting",
       retry: { attempt: 1 },

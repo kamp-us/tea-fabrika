@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { act, intentOf, keptAct } from "../../primitives.ts";
 import { Post } from "../operate/machine.ts";
 import { outcomesOf } from "../outcome.ts";
@@ -55,12 +56,23 @@ export const pushHead = act("push_head", { input: PushIn, ok: Schema.Null, err: 
 export const openPull = act("push_open", { input: OpenIn, ok: Schema.String, err: ["unknown"] });
 export const postReviews = act("push_post", { input: PostIn, ok: Schema.Null, err: ["unknown"] });
 
-export type PushCmd = ReturnType<typeof pushHead> | ReturnType<typeof openPull> | ReturnType<typeof postReviews>;
+export type PushCmd =
+  | ReturnType<typeof pushHead>
+  | ReturnType<typeof openPull>
+  | ReturnType<typeof postReviews>;
 
 export const Push = Schema.Union([
   Schema.Struct({ phase: Schema.Literal("idle") }),
-  Schema.Struct({ phase: Schema.Literal("pushing"), ask: PushAsk, asked: keptAct(pushHead, PushIn) }),
-  Schema.Struct({ phase: Schema.Literal("opening"), ask: PushAsk, asked: keptAct(openPull, OpenIn) }),
+  Schema.Struct({
+    phase: Schema.Literal("pushing"),
+    ask: PushAsk,
+    asked: keptAct(pushHead, PushIn),
+  }),
+  Schema.Struct({
+    phase: Schema.Literal("opening"),
+    ask: PushAsk,
+    asked: keptAct(openPull, OpenIn),
+  }),
   Schema.Struct({
     phase: Schema.Literal("posting"),
     ask: PushAsk,
@@ -71,7 +83,9 @@ export const Push = Schema.Union([
 ]);
 export type Push = typeof Push.Type;
 
-export type PushMsg = { readonly type: "start"; readonly ask: PushAsk } | { readonly type: "resume" };
+export type PushMsg =
+  | { readonly type: "start"; readonly ask: PushAsk }
+  | { readonly type: "resume" };
 
 type Step = readonly [Push, readonly PushCmd[]];
 const stay = (s: Push): Step => [s, []];
@@ -97,7 +111,9 @@ export const push = defineMachine({
       return [{ phase: "pushing", ask: m.ask, asked }, [asked]];
     },
     resume: (s): Step =>
-      s.phase === "pushing" || s.phase === "opening" || s.phase === "posting" ? [s, [s.asked]] : stay(s),
+      s.phase === "pushing" || s.phase === "opening" || s.phase === "posting"
+        ? [s, [s.asked]]
+        : stay(s),
     push_head_ok: (s): Step => {
       if (s.phase !== "pushing") {
         return stay(s);

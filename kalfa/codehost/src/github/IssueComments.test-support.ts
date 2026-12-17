@@ -9,6 +9,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option } from "effect";
+
 import * as Author from "../Author.ts";
 import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { commentText, onChangeRequest } from "../Comment.test-support.ts";
@@ -38,7 +39,9 @@ interface Held {
 }
 
 /** The fake's cell. */
-export class Hosted extends Context.Service<Hosted, Held>()("@kalfa/codehost/github/test/IssueComments") {}
+export class Hosted extends Context.Service<Hosted, Held>()(
+  "@kalfa/codehost/github/test/IssueComments",
+) {}
 
 const iso = (at: DateTime.Utc): string => DateTime.formatIso(at).replace(".000Z", "Z");
 
@@ -90,7 +93,9 @@ const sinceFilter = (held: Held, request: GitHub.Request) => {
 
   return (comment: Comment.Comment) =>
     at === undefined ||
-    (held.since === "after" ? secondsOf(comment.updatedAt) > at : secondsOf(comment.updatedAt) >= at);
+    (held.since === "after"
+      ? secondsOf(comment.updatedAt) > at
+      : secondsOf(comment.updatedAt) >= at);
 };
 
 /**
@@ -108,7 +113,11 @@ const rowText = (comment: Comment.Comment): string => {
 };
 
 /** A page of `rows`, with GitHub's `link` header to the next one when there is one. */
-const paged = (route: GitHub.RouteName, request: GitHub.Request, rows: ReadonlyArray<Comment.Comment>) => {
+const paged = (
+  route: GitHub.RouteName,
+  request: GitHub.Request,
+  rows: ReadonlyArray<Comment.Comment>,
+) => {
   const perPage = Number(text(request.query["per_page"]) ?? 30);
   const page = Number(text(request.query["page"]) ?? 1);
   // The page text, byte for byte what `JSON.stringify` of the rows would write.
@@ -117,11 +126,15 @@ const paged = (route: GitHub.RouteName, request: GitHub.Request, rows: ReadonlyA
     .map(rowText)
     .join(",")}]`;
   const next = new URLSearchParams({
-    ...Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, String(value)])),
+    ...Object.fromEntries(
+      Object.entries(request.query).map(([key, value]) => [key, String(value)]),
+    ),
     page: String(page + 1),
   });
   const headers: Record<string, string> =
-    page * perPage < rows.length ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` } : {};
+    page * perPage < rows.length
+      ? { link: `<https://api.github.com${request.path}?${next}>; rel="next"` }
+      : {};
 
   return raw(route, 200, body, headers);
 };
@@ -163,7 +176,8 @@ const issueListed = (held: Held, request: GitHub.Request): GitHubTest.Answer => 
 const fault = (route: GitHub.RouteName, failure: Errors.ReadError): GitHubTest.Answer =>
   Match.valueTags(failure, {
     HostUnavailable: () => raw(route, 503, ""),
-    HostRefused: () => raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
+    HostRefused: () =>
+      raw(route, 403, JSON.stringify({ message: "Resource not accessible by integration" })),
     HostUnreadable: () => raw(route, 200, "{ not json"),
     TooMany: () => ({
       route,
@@ -184,9 +198,11 @@ const changed = (held: Held, comment: Comment.Comment): void => {
 const answer = (held: Held, request: GitHub.Request): GitHubTest.Answer => {
   if (Option.isSome(held.failing)) return fault(request.route, held.failing.value);
 
-  const reply = request.route === REPO_LIST ? repoListed(held, request) : issueListed(held, request);
+  const reply =
+    request.route === REPO_LIST ? repoListed(held, request) : issueListed(held, request);
   held.requests += 1;
-  for (const edit of held.edits.filter((each) => each.after === held.requests)) changed(held, edit.comment);
+  for (const edit of held.edits.filter((each) => each.after === held.requests))
+    changed(held, edit.comment);
 
   return reply;
 };
@@ -200,7 +216,9 @@ export const fromCell: Layer.Layer<GitHub.GitHub, never, Hosted> = Layer.effect(
         send: (request) =>
           Effect.suspend(() => {
             const reply = answer(held, request);
-            return GitHub.GitHub.use((fake) => fake.send(request)).pipe(Effect.provide(GitHubTest.layer([reply])));
+            return GitHub.GitHub.use((fake) => fake.send(request)).pipe(
+              Effect.provide(GitHubTest.layer([reply])),
+            );
           }),
         poll: POLL,
       }),
@@ -240,16 +258,28 @@ const withPullRun = (held: IssueCommentHeld): IssueCommentHeld => {
 
   return {
     ...held,
-    comments: [...held.comments, ...pullComments(pull.id.repository, pull.id.number, top + 1000, 101, first - 1)],
+    comments: [
+      ...held.comments,
+      ...pullComments(pull.id.repository, pull.id.number, top + 1000, 101, first - 1),
+    ],
   };
 };
 
 /** The layer under test over a fake holding `held`. */
-export const over = (held: IssueCommentHeld, since: SinceMode, settings: Parameters<typeof CodeHostGitHub.layer>[0]) =>
-  CodeHostGitHub.layer(settings).pipe(Layer.provide(fromCell), Layer.provideMerge(cell(held, since)));
+export const over = (
+  held: IssueCommentHeld,
+  since: SinceMode,
+  settings: Parameters<typeof CodeHostGitHub.layer>[0],
+) =>
+  CodeHostGitHub.layer(settings).pipe(
+    Layer.provide(fromCell),
+    Layer.provideMerge(cell(held, since)),
+  );
 
 /** The shared suite's subject: the layer under test over the fake, with a run of 101 pull request comments before every other one. */
-export const issueCommentSubject = (since: SinceMode): CodeHostTest.IssueCommentSubject<Hosted> => ({
+export const issueCommentSubject = (
+  since: SinceMode,
+): CodeHostTest.IssueCommentSubject<Hosted> => ({
   host: (held, settings) => over(withPullRun(held), since, settings),
   change: (comment) => Hosted.use((held) => Effect.sync(() => changed(held, comment))),
   fail: (error) =>

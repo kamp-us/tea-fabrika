@@ -7,6 +7,7 @@
  */
 import type { Config } from "effect";
 import { ConfigProvider, Effect, Schema, SchemaIssue, String as Str } from "effect";
+
 import type { App } from "./App.ts";
 import { refused, SettingsError, STOP } from "./Files.ts";
 import type * as Setting from "./Setting.ts";
@@ -96,7 +97,8 @@ export const env = (app: App, record: Readonly<Record<string, string>>): Source 
     ConfigProvider.nested(app.name),
     ConfigProvider.constantCase,
   ),
-  origin: (path) => Origin.cases.env.make({ name: [app.prefix, ...path.map(Str.configCase)].join("_") }),
+  origin: (path) =>
+    Origin.cases.env.make({ name: [app.prefix, ...path.map(Str.configCase)].join("_") }),
 });
 
 /**
@@ -114,7 +116,9 @@ export const file = (name: string, document: TomlDocument): Source => ({
     Origin.cases.file.make({
       file: name,
       line:
-        document.spans.find((s) => s.path.length === path.length && s.path.every((p, n) => p === path[n]))?.line ?? 0,
+        document.spans.find(
+          (s) => s.path.length === path.length && s.path.every((p, n) => p === path[n]),
+        )?.line ?? 0,
     }),
 });
 
@@ -143,13 +147,16 @@ export const resolve = Effect.fnUntraced(function* <A>(group: Setting.Group<A>, 
     origins[d.path] = Origin.cases.default.make({});
 
     for (const source of order) {
-      const node = yield* source.provider
-        .load(d.segments)
-        .pipe(
-          Effect.mapError(
-            (cause) => new SettingsError({ reason: "read", message: `${d.path} could not be read.\n  ${STOP}`, cause }),
-          ),
-        );
+      const node = yield* source.provider.load(d.segments).pipe(
+        Effect.mapError(
+          (cause) =>
+            new SettingsError({
+              reason: "read",
+              message: `${d.path} could not be read.\n  ${STOP}`,
+              cause,
+            }),
+        ),
+      );
 
       if (node !== undefined) {
         origins[d.path] = source.origin(d.segments);
@@ -169,13 +176,23 @@ export const resolve = Effect.fnUntraced(function* <A>(group: Setting.Group<A>, 
       const issue = error.cause instanceof Schema.SchemaError ? error.cause.issue : undefined;
 
       const path =
-        issue === undefined ? [] : (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []);
+        issue === undefined
+          ? []
+          : (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []);
 
       const d = group.declarations.find((d) => d.segments.join(".") === path.join("."));
 
       return d === undefined
-        ? new SettingsError({ reason: "read", message: `The settings could not be read.\n  ${STOP}`, cause: error })
-        : refused(location(origins[d.path] ?? Origin.cases.default.make({})), d, supplied[d.path] ?? "");
+        ? new SettingsError({
+            reason: "read",
+            message: `The settings could not be read.\n  ${STOP}`,
+            cause: error,
+          })
+        : refused(
+            location(origins[d.path] ?? Origin.cases.default.make({})),
+            d,
+            supplied[d.path] ?? "",
+          );
     }),
   );
 

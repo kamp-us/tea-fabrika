@@ -3,7 +3,16 @@
 import { it, expect } from "@effect/vitest";
 import { Arbitrary, Schema, Effect, Fiber, Option, Result, Duration } from "effect";
 import { TestClock } from "effect/testing";
-import { fetchCarrier, type Scenario, EMPTY, found, call, modelRefs, readBack } from "./Fetch.carrier.test-support.ts";
+
+import {
+  fetchCarrier,
+  type Scenario,
+  EMPTY,
+  found,
+  call,
+  modelRefs,
+  readBack,
+} from "./Fetch.carrier.test-support.ts";
 import { recorder, type Hold, type FetchSubject } from "./Fetch.subject.test-support.ts";
 import { textureArb, refsModel } from "./History.test-support.ts";
 import { settings, expectFailure } from "./Repository.test-support.ts";
@@ -12,7 +21,9 @@ import { settle } from "./Settle.test-support.ts";
 import type { Laws } from "./SharedChecks.test-support.ts";
 
 /** A drawn remote limit in whole seconds, as F18 and F14 draw theirs. */
-const remoteArb = Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })));
+const remoteArb = Arbitrary.schema(
+  Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 3600 })),
+);
 
 // How long the law waits, in real time, for a cut call to end. It is the most a hung call costs, never a time the call is given: a call that ends
 // ends the wait at once. The test clock cannot bound it, since the call's end is real file work (its fetch folder is removed from the disk), which no
@@ -55,7 +66,11 @@ export const holds: Laws<FetchSubject> = (subject, run) => {
         for (let at = 0; at === 0 || at < named.length; at += 1) {
           yield* Effect.scoped(
             Effect.gen(function* () {
-              const seeded = yield* subject.seed(scenario.remote, scenario.local, scenario.settings);
+              const seeded = yield* subject.seed(
+                scenario.remote,
+                scenario.local,
+                scenario.settings,
+              );
               named = seeded.holds;
               const hold = found(seeded.holds[at], "hold");
               const place = `the hold at ${hold}`;
@@ -63,14 +78,20 @@ export const holds: Laws<FetchSubject> = (subject, run) => {
 
               const missing = yield* Effect.filter(
                 seeded.remoteIds,
-                (id) => Effect.map(Effect.result(seeded.repository.readCommit(id)), Result.isFailure),
+                (id) =>
+                  Effect.map(Effect.result(seeded.repository.readCommit(id)), Result.isFailure),
                 { concurrency: 1 },
               );
 
-              expect(missing.length, `${place}: the repository lacks the remote's commits`).toBeGreaterThan(0);
+              expect(
+                missing.length,
+                `${place}: the repository lacks the remote's commits`,
+              ).toBeGreaterThan(0);
 
               const gate = yield* seeded.hold(hold);
-              const fiber = yield* Effect.forkDetach(Effect.result(call(seeded, seeded.named, under, slot.layer)));
+              const fiber = yield* Effect.forkDetach(
+                Effect.result(call(seeded, seeded.named, under, slot.layer)),
+              );
 
               const there = yield* Effect.raceFirst(
                 Effect.as(gate.reached, true),
@@ -98,15 +119,19 @@ export const holds: Laws<FetchSubject> = (subject, run) => {
                   expect(Result.isFailure(read), `${place}: ${id} is still missing`).toBe(true);
 
                   if (Result.isFailure(read)) {
-                    expect(Schema.is(Repository.NoSuchCommit)(read.failure), `${place}: ${id} is NoSuchCommit`).toBe(
-                      true,
-                    );
+                    expect(
+                      Schema.is(Repository.NoSuchCommit)(read.failure),
+                      `${place}: ${id} is NoSuchCommit`,
+                    ).toBe(true);
                   }
                 }
 
                 expect(yield* seeded.packs, `${place}: no pack file was added`).toEqual(before);
               } else {
-                expect(fiber.pollUnsafe(), `${place}: the stow is not cut by the limit`).toBeUndefined();
+                expect(
+                  fiber.pollUnsafe(),
+                  `${place}: the stow is not cut by the limit`,
+                ).toBeUndefined();
                 yield* gate.open;
                 const result = yield* Fiber.join(fiber);
                 expect(Result.isSuccess(result), `${place}: the call answers`).toBe(true);
@@ -123,7 +148,9 @@ export const holds: Laws<FetchSubject> = (subject, run) => {
 
                 for (const stem of new Set(added.map((name) => name.replace(/\.[^.]+$/, "")))) {
                   for (const kind of ["pack", "rev", "idx"]) {
-                    expect(added, `${place}: ${stem} has its .${kind}`).toContain(`${stem}.${kind}`);
+                    expect(added, `${place}: ${stem} has its .${kind}`).toContain(
+                      `${stem}.${kind}`,
+                    );
                   }
                 }
 

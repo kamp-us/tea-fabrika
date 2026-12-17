@@ -28,10 +28,10 @@ split("# No frontmatter\n")       // { frontmatter: Option.none(), body: "# No f
 
 Interface. What `split` gives.
 
-| Field         | Type                     | Meaning                                                         |
-| ------------- | ------------------------ | --------------------------------------------------------------- |
-| `frontmatter` | `Option<string>`         | The YAML text between the fences, with its last line break.     |
-| `body`        | `string`                 | Everything after the closing fence, or the whole text.          |
+| Field         | Type             | Meaning                                                     |
+| ------------- | ---------------- | ----------------------------------------------------------- |
+| `frontmatter` | `Option<string>` | The YAML text between the fences, with its last line break. |
+| `body`        | `string`         | Everything after the closing fence, or the whole text.      |
 
 ## read
 
@@ -126,19 +126,19 @@ no second fence closes the block. `read` and `set` fail with it.
 
 Error class, tagged `BadFrontmatter`. The frontmatter cannot be read, or the data cannot be written.
 
-| Field     | Type                                        | Meaning                                                          |
-| --------- | ------------------------------------------- | ---------------------------------------------------------------- |
-| `reason`  | `"syntax" \| "value" \| "schema" \| "edit"` | What went wrong, below.                                          |
-| `message` | `string`                                    | One line, with no code frame and no line number in it.           |
-| `line`    | `number`, optional                          | The file's line, counted from 1, when one is known.              |
-| `cause`   | `unknown`, optional                         | The YAML library's error, or the `SchemaError`.                  |
+| Field     | Type                                        | Meaning                                                |
+| --------- | ------------------------------------------- | ------------------------------------------------------ |
+| `reason`  | `"syntax" \| "value" \| "schema" \| "edit"` | What went wrong, below.                                |
+| `message` | `string`                                    | One line, with no code frame and no line number in it. |
+| `line`    | `number`, optional                          | The file's line, counted from 1, when one is known.    |
+| `cause`   | `unknown`, optional                         | The YAML library's error, or the `SchemaError`.        |
 
-| `reason` | Meaning                                                                                                                                                                                                                                  |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `syntax` | The frontmatter is not YAML: a tab as indentation, a duplicate key, an unclosed quote, a second document.                                                                                                                                |
+| `reason` | Meaning                                                                                                                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `syntax` | The frontmatter is not YAML: a tab as indentation, a duplicate key, an unclosed quote, a second document.                                                                                                                                                     |
 | `value`  | It is YAML, but not a JSON object: a top level that is not a map, a tag that makes a `Set` or a `Date`, `.nan` or `.inf` as a value or a key, a key that is a list or null, two keys that give one text. On `write` and `set`, encoded data that is not JSON. |
-| `schema` | The caller's schema refused the data. The `cause` is the `SchemaError`, which names the field. No `line`.                                                                                                                               |
-| `edit`   | Only `set` gives it: the change cannot be made in this file's text without changing other data, or a pair has no `:` to set a value after. The message names the keys, never their values. No `line`.                                   |
+| `schema` | The caller's schema refused the data. The `cause` is the `SchemaError`, which names the field. No `line`.                                                                                                                                                     |
+| `edit`   | Only `set` gives it: the change cannot be made in this file's text without changing other data, or a pair has no `:` to set a value after. The message names the keys, never their values. No `line`.                                                         |
 
 ## The reading
 

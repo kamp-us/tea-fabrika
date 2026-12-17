@@ -7,6 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as Schema from "effect/Schema";
+
 import { Entry, Journal, JournalError } from "./Journal.ts";
 
 /** A store failure as the journal's own: a value that does not decode is a bad entry. */
@@ -30,8 +31,11 @@ export const layer = Layer.effect(
 
     return {
       read: (task: string) =>
-        store.get(task).pipe(Effect.mapBoth({ onFailure: translated, onSuccess: Option.getOrNull })),
-      write: (task: string, entry: Entry) => store.set(task, entry).pipe(Effect.mapError(translated)),
+        store
+          .get(task)
+          .pipe(Effect.mapBoth({ onFailure: translated, onSuccess: Option.getOrNull })),
+      write: (task: string, entry: Entry) =>
+        store.set(task, entry).pipe(Effect.mapError(translated)),
     };
   }),
 );

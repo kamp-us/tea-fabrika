@@ -130,7 +130,10 @@ type Needs = Effect.Effect<Probe, never, Filled>;
 type Ran = Effect.Effect<Probe, unknown, never> | Probe | Promise<Probe>;
 
 /** What fills a need: a layer or a context that holds it, or a function that takes a program that needs it and drops the need or runs it. */
-type Fills = Layer.Layer<Filled, unknown, unknown> | Context.Context<Filled> | ((self: Needs) => Ran);
+type Fills =
+  | Layer.Layer<Filled, unknown, unknown>
+  | Context.Context<Filled>
+  | ((self: Needs) => Ran);
 
 /** All a call is handed, in every place at once: an ask for the probe's key, a program that needs it, and a proof. */
 type Handed = AccessGrant.Ask<Filled> & Needs & AccessGrant.Proof;
@@ -142,7 +145,11 @@ type HandedNoAsk = Needs & AccessGrant.Proof;
 type Gives =
   | Fills
   | Ran
-  | Effect.Effect<Layer.Layer<Filled, unknown, unknown> | Context.Context<Filled>, unknown, unknown>;
+  | Effect.Effect<
+      Layer.Layer<Filled, unknown, unknown> | Context.Context<Filled>,
+      unknown,
+      unknown
+    >;
 type GivesWithin = Gives | ((...args: ReadonlyArray<Handed>) => Gives);
 
 /** True when `V`, handed `H` in every place, gives back a `T`. By assignability, so a generic `I` is set from the ask, not read as `unknown`. */
@@ -187,18 +194,21 @@ type HeldHere<V, Path extends string> = [V] extends [never]
 type PathsBelow<V, Path extends string, D, Took extends boolean> =
   IsAny<V> extends true
     ? never
-    :
-        | KeyHere<V, Path>
-        | ReaderHere<V, Path>
-        | FillHere<V, Path>
-        | (Took extends true ? HeldHere<V, Path> : never)
-        | ([D] extends [0]
-            ? never
-            :
-                | (V extends (...args: any) => infer R
-                    ? PathsBelow<R, `${Path}()`, Less[D & number], Took extends true ? true : TakesAsk<V>>
-                    : never)
-                | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
+    : | KeyHere<V, Path>
+      | ReaderHere<V, Path>
+      | FillHere<V, Path>
+      | (Took extends true ? HeldHere<V, Path> : never)
+      | ([D] extends [0]
+          ? never
+          : | (V extends (...args: any) => infer R
+                ? PathsBelow<
+                    R,
+                    `${Path}()`,
+                    Less[D & number],
+                    Took extends true ? true : TakesAsk<V>
+                  >
+                : never)
+            | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
 
 type Members<V, Path extends string, D, K, Took extends boolean> = K extends keyof V
   ? PathsBelow<V[K], Step<Path, K>, D, Took>
@@ -249,8 +259,16 @@ interface FillFixtures {
   readonly la: <I>(ask: Ask<I>, proof: Proof) => Layer.Layer<I>;
   readonly cx: <I>(ask: Ask<I>, proof: Proof) => Context.Context<I>;
   readonly cu: <I>(ask: Ask<I>) => (proof: Proof) => Pipe<I>;
-  readonly df: <I, A, E, R>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I>>;
-  readonly sf: <A, E, R, I>(self: Effect.Effect<A, E, R>, ask: Ask<I>, proof: Proof) => Effect.Effect<A, E, Exclude<R, I>>;
+  readonly df: <I, A, E, R>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, I>>;
+  readonly sf: <A, E, R, I>(
+    self: Effect.Effect<A, E, R>,
+    ask: Ask<I>,
+    proof: Proof,
+  ) => Effect.Effect<A, E, Exclude<R, I>>;
   readonly ru: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Promise<A>;
   readonly ec: <I>(ask: Ask<I>, proof: Proof) => Effect.Effect<Context.Context<I>>;
   readonly wr: <I>(ask: Ask<I>, proof: Proof) => { readonly layer: Layer.Layer<I> };
@@ -273,9 +291,15 @@ interface FillLookAlikes {
   readonly ln: <I>(ask: Ask<I>) => Layer.Layer<never>; // provides nothing
   readonly cn: <I>(ask: Ask<I>) => Context.Context<never>;
   readonly lo: <I>(ask: Ask<I>) => Layer.Layer<StandInProof>; // provides another key, not the ask's
-  readonly kp: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>; // keeps the need
-  readonly ad: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | I>; // adds it
-  readonly na: (proof: Proof) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>; // no ask
+  readonly kp: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>; // keeps the need
+  readonly ad: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | I>; // adds it
+  readonly na: (
+    proof: Proof,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>; // no ask
   readonly ay: (x: any) => Context.Context<unknown>; // an `any` parameter is no ask
   readonly ps: typeof Effect.provideService; // Effect's own fillers take a key, not an ask
   readonly ls: typeof Layer.succeed;
@@ -284,14 +308,23 @@ interface FillLookAlikes {
 
 // In T7, after the 2936 lines:
 expectTypeOf<ProofKeyPaths<FillFixtures>>().toEqualTypeOf<
-  | ".pf(ask) fills" | ".pf() fills"
-  | ".la(ask) fills" | ".la() fills"
-  | ".cx(ask) fills" | ".cx() fills"
-  | ".cu(ask) fills" | ".cu()() fills"
-  | ".df(ask) fills" | ".sf(ask) fills" | ".ru(ask) fills" | ".ec(ask) fills"
+  | ".pf(ask) fills"
+  | ".pf() fills"
+  | ".la(ask) fills"
+  | ".la() fills"
+  | ".cx(ask) fills"
+  | ".cx() fills"
+  | ".cu(ask) fills"
+  | ".cu()() fills"
+  | ".df(ask) fills"
+  | ".sf(ask) fills"
+  | ".ru(ask) fills"
+  | ".ec(ask) fills"
   | ".wr().layer fills"
-  | ".un(ask) fills" | ".un() fills"
-  | ".st.fill(ask) fills" | ".st.fill() fills"
+  | ".un(ask) fills"
+  | ".un() fills"
+  | ".st.fill(ask) fills"
+  | ".st.fill() fills"
 >();
 expectTypeOf<ProofKeyPaths<RuntimeFixture>>().not.toBeNever();
 expectTypeOf<MustBeNever<ProofKeyPaths<FillLookAlikes>>>().toEqualTypeOf<never>();
@@ -355,13 +388,13 @@ T7 keeps its id: this extends its walk, and no new law starts. If the lead wants
 `@kalfa/codehost` is T14 on `ec1d532` (T1 to T13 are taken); recheck that against main before the pull request goes
 ready, since law ids have collided before (https://github.com/kamp-us/tea-fabrika/issues/2944).
 
-| Law | Kind | Generated inputs | Plant (product change that turns it red) |
-| --- | --- | --- | --- |
-| **T7, the fill fixtures**: `ProofKeyPaths<FillFixtures>` is exactly the seventeen paths above; `ProofKeyPaths<RuntimeFixture>` is not `never` | type | No: types have no inputs; the fixtures are the classes (pf) to (mr) | None in product code: this keeps the module line from passing by finding nothing. Seen red by hand on the walk: drop `FillHere` and (df), (sf), (ru), (ec) and every `(ask)` path go missing; drop `HeldHere` and (wr) and (mr) go missing, the `()` paths of (pf), (la), (cx), (cu), (un), (st) too; make `Took` always `false` and the same; read `Filled` with `infer` instead of assignability and `.pf(ask) fills` goes missing |
-| **T7, the fill look-alikes**: `ProofKeyPaths<FillLookAlikes>` is `never` | type | No, as above; the classes are (nf) | None in product code. Seen red in the probe: drop the no-ask guard and (na), (ay) give paths; drop `FillHere`'s `nothing` guard and (dn), (an) do; drop `HeldHere`'s and the `.pipe` below (gr), (su), (po), (ln), (cn), (lo), (kp), (ad) do; make `Ran` hold `unknown` instead of `Probe` and (su), (po) do; drop `TakesAsk`'s `IsAny` and (ay) does; make `Took` always `true` and (na), (ay), (ls), (cm) do |
-| **T7, the module** (the existing line, now with fills): `ProofKeyPaths<typeof AccessGrant>` is `never` | type | No, as above | In `AccessGrant.ts`, each turns the line red and names its path: (pf) the ticket's `static fill = <I>(ask: Ask<I>, proof: Proof) => Effect.provideService(readProof(ask), proof)` on `Given`; (la) `static layer = ... Layer.succeed(readProof(ask), proof)` on `AccessGrant`; (cx) `static context = ... Context.make(readProof(ask), proof)` on `Asked`; (cu) `static provide = <I>(ask: Ask<I>) => Effect.provideService(readProof(ask))` on `AccessGrants`; (df) `static run = <I, A, E, R>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, R>) => Effect.provideService(self, readProof(ask), proof)` on `Given`; (sf) the same with `self` first, as a property on `exactly` (retype it `Gives & { readonly fill: ... }`); (ru) a static on `AccessGrant` that returns `Effect.runPromise(Effect.provideService(self, readProof(ask), proof))`; (ec) `Effect.succeed(Context.make(readProof(ask), proof))` as a static on `Given`; (wr) an instance method on `AccessGrant` that returns `{ layer: Layer.succeed(readProof(ask), proof) }`, the step-4 path `.AccessGrant.prototype.<name>().layer fills`; (un) `static fillAny = (ask: Ask<unknown>, proof: Proof) => Layer.succeed(readProof(ask), proof)` on `Asked`; (st) `static internals = { fill: ... }` on `AccessGrant`; (mr) `ManagedRuntime.make(Layer.succeed(readProof(ask), proof))` as a static on `AccessGrant`. Every 2936 reader plant still turns it red |
-| **T7, the rest, as on main**: the 2936 fixture and look-alike lines, `ProofReaders`, the export-name list, `Ask`'s keys and statics, the `@ts-expect-error` lines | type | No | As on main. A fill hung on `Ask` is caught twice: by `Ask`'s statics list and by the walk |
-| **T13**, and every run-time law of `@kalfa/codehost` | type, test | As today | No change: no product line moves |
+| Law                                                                                                                                                               | Kind       | Generated inputs                                                    | Plant (product change that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T7, the fill fixtures**: `ProofKeyPaths<FillFixtures>` is exactly the seventeen paths above; `ProofKeyPaths<RuntimeFixture>` is not `never`                     | type       | No: types have no inputs; the fixtures are the classes (pf) to (mr) | None in product code: this keeps the module line from passing by finding nothing. Seen red by hand on the walk: drop `FillHere` and (df), (sf), (ru), (ec) and every `(ask)` path go missing; drop `HeldHere` and (wr) and (mr) go missing, the `()` paths of (pf), (la), (cx), (cu), (un), (st) too; make `Took` always `false` and the same; read `Filled` with `infer` instead of assignability and `.pf(ask) fills` goes missing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **T7, the fill look-alikes**: `ProofKeyPaths<FillLookAlikes>` is `never`                                                                                          | type       | No, as above; the classes are (nf)                                  | None in product code. Seen red in the probe: drop the no-ask guard and (na), (ay) give paths; drop `FillHere`'s `nothing` guard and (dn), (an) do; drop `HeldHere`'s and the `.pipe` below (gr), (su), (po), (ln), (cn), (lo), (kp), (ad) do; make `Ran` hold `unknown` instead of `Probe` and (su), (po) do; drop `TakesAsk`'s `IsAny` and (ay) does; make `Took` always `true` and (na), (ay), (ls), (cm) do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| **T7, the module** (the existing line, now with fills): `ProofKeyPaths<typeof AccessGrant>` is `never`                                                            | type       | No, as above                                                        | In `AccessGrant.ts`, each turns the line red and names its path: (pf) the ticket's `static fill = <I>(ask: Ask<I>, proof: Proof) => Effect.provideService(readProof(ask), proof)` on `Given`; (la) `static layer = ... Layer.succeed(readProof(ask), proof)` on `AccessGrant`; (cx) `static context = ... Context.make(readProof(ask), proof)` on `Asked`; (cu) `static provide = <I>(ask: Ask<I>) => Effect.provideService(readProof(ask))` on `AccessGrants`; (df) `static run = <I, A, E, R>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, R>) => Effect.provideService(self, readProof(ask), proof)` on `Given`; (sf) the same with `self` first, as a property on `exactly` (retype it `Gives & { readonly fill: ... }`); (ru) a static on `AccessGrant` that returns `Effect.runPromise(Effect.provideService(self, readProof(ask), proof))`; (ec) `Effect.succeed(Context.make(readProof(ask), proof))` as a static on `Given`; (wr) an instance method on `AccessGrant` that returns `{ layer: Layer.succeed(readProof(ask), proof) }`, the step-4 path `.AccessGrant.prototype.<name>().layer fills`; (un) `static fillAny = (ask: Ask<unknown>, proof: Proof) => Layer.succeed(readProof(ask), proof)` on `Asked`; (st) `static internals = { fill: ... }` on `AccessGrant`; (mr) `ManagedRuntime.make(Layer.succeed(readProof(ask), proof))` as a static on `AccessGrant`. Every 2936 reader plant still turns it red |
+| **T7, the rest, as on main**: the 2936 fixture and look-alike lines, `ProofReaders`, the export-name list, `Ask`'s keys and statics, the `@ts-expect-error` lines | type       | No                                                                  | As on main. A fill hung on `Ask` is caught twice: by `Ask`'s statics list and by the walk                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **T13**, and every run-time law of `@kalfa/codehost`                                                                                                              | type, test | As today                                                            | No change: no product line moves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Lint, type or test? Type. Whether a member fills a key is a fact about its type, which oxlint's own rules do not
 read, and a run-time test cannot call an unknown static to see what it returns.
@@ -374,8 +407,8 @@ export, and no member, static, property or return of one down to four steps, hol
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
+| File                                           | What changes                                                                                                                                                                                                                                                                                                                                                                                                              | Product lines expected         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | Imports `Layer` and `type ManagedRuntime`. New `Filled`, `Probe`, `Needs`, `Ran`, `Fills`, `Handed`, `HandedNoAsk`, `Gives`, `GivesWithin`, `Calls`, `FillHere`, `TakesAsk`, `HeldHere`; `PathsBelow` and `Members` take `Took`; `ProofKeyPaths` passes `false` and its doc says "or fills it". New `FillFixtures`, `RuntimeFixture`, `FillLookAlikes`. In T7, three new lines; its plant comment and `it` title as above | 0 (about +120 / -6 test lines) |
 
 Not changed: `AccessGrant.ts`, `AccessGrant.test-support.ts`, every other test, `README.md`, `GLOSSARY.md`.

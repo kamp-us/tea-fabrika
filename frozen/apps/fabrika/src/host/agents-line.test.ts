@@ -7,6 +7,7 @@ import { getDefaultEnvironment, StdioClientTransport } from "@modelcontextprotoc
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Logger, Path, Schedule, Scope } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import type { Open } from "../desk/desk.ts";
 import { tilesOf } from "../desk/desk.ts";
 import { isContainerNode, type LayoutNode } from "../desk/layout/index.ts";
@@ -79,7 +80,8 @@ const fieldsOf = (line: string): Record<string, string> => {
 };
 
 /** The lines whose message is `message`, read as fields. */
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /** A host on `home`, its log caught in `lines`, and the app attached with its page loaded. */
 const hostOn = (home: string, lines: string[]) =>
@@ -97,13 +99,16 @@ const hostOn = (home: string, lines: string[]) =>
     );
     yield* reach(paths.mcp).pipe(
       Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("5 millis") }),
-      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no agents' socket") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("no agents' socket"),
+      }),
     );
     const got: Down[] = [];
     const app = yield* Scope.fork(yield* Scope.Scope);
-    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) => got.push(m)).pipe(
-      Scope.provide(app),
-    );
+    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) =>
+      got.push(m),
+    ).pipe(Scope.provide(app));
     yield* wire.up;
     wire.send({ type: "page" });
     yield* until("tile t1", () => got.find((m) => m.type === "port" && m.port === "tile:t1"));
@@ -131,9 +136,11 @@ const hostOn = (home: string, lines: string[]) =>
     const type = (tile: string, data: string) =>
       wire.send({ type: "on", port: `tile:${tile}`, m: { type: "keys", data } });
     /** A click on a tile, as the page sends it: it focuses the tile, and opens it if folded. */
-    const click = (tile: string) => wire.send({ type: "on", port: "desk", m: { type: "click", tile } });
+    const click = (tile: string) =>
+      wire.send({ type: "on", port: "desk", m: { type: "click", tile } });
     /** A folded tile's strip opened, or a container's, as the page sends it. */
-    const unfold = (node: string) => wire.send({ type: "on", port: "desk", m: { type: "unfold", node } });
+    const unfold = (node: string) =>
+      wire.send({ type: "on", port: "desk", m: { type: "unfold", node } });
     /** What a tile's terminal shows, as rows, wide enough that no line wraps. */
     const rows = (tile: string) =>
       gridOf(
@@ -195,7 +202,9 @@ const agentOn = (home: string, agent: string) =>
     const line = (text: string) =>
       call("line", { line: text }).pipe(
         Effect.map((a) =>
-          a.error ? ({ refused: a.text } as const) : ({ data: JSON.parse(a.text) as Record<string, unknown> } as const),
+          a.error
+            ? ({ refused: a.text } as const)
+            : ({ data: JSON.parse(a.text) as Record<string, unknown> } as const),
         ),
       );
     const tools = Effect.promise(() => client.listTools());
@@ -230,7 +239,9 @@ const freshHome = Effect.gen(function* () {
 
 /** Each tile of the desk, by id: its workspace, whether it is folded. */
 const nodesOf = (desk: Open | undefined) =>
-  desk === undefined ? [] : desk.workspaces.flatMap((ws) => tilesOf(ws).map((t) => [t.id, ws.id, t.folded] as const));
+  desk === undefined
+    ? []
+    : desk.workspaces.flatMap((ws) => tilesOf(ws).map((t) => [t.id, ws.id, t.folded] as const));
 
 describe("the line tool", { timeout: 30_000 }, () => {
   it("is listed on the open door with the spec's four hints, and takes only a line", async () => {
@@ -264,7 +275,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
         const desk = yield* until("claude's tile on the desk", () =>
           host.desk()?.agents?.claude === "t2" ? host.desk() : undefined,
         );
-        const shown = yield* until("the line on t2", () => host.rows("t2").find((r) => r.includes("$ counter")));
+        const shown = yield* until("the line on t2", () =>
+          host.rows("t2").find((r) => r.includes("$ counter")),
+        );
         // The person's own line, still there and still theirs.
         host.type("t1", "\r");
         const theirs = yield* until("the person's line ran", () =>
@@ -287,8 +300,12 @@ describe("the line tool", { timeout: 30_000 }, () => {
     expect(seen.answer).toMatchObject({
       data: { _tag: "job", job: { n: 1, text: "counter", tile: "t2", state: { _tag: "running" } } },
     });
-    expect(said(lines, "job_began")).toEqual([expect.objectContaining({ n: "1", tile: "t2", by: AGENT })]);
-    expect(said(lines, "agent_tile")).toEqual([expect.objectContaining({ agent: "claude", tile: "t2" })]);
+    expect(said(lines, "job_began")).toEqual([
+      expect.objectContaining({ n: "1", tile: "t2", by: AGENT }),
+    ]);
+    expect(said(lines, "agent_tile")).toEqual([
+      expect.objectContaining({ agent: "claude", tile: "t2" }),
+    ]);
   });
 
   it("keeps one tile per agent's name: the next line runs in the same tile", async () => {
@@ -386,12 +403,20 @@ describe("the line tool", { timeout: 30_000 }, () => {
         const host = yield* hostOn(home, lines);
         const agent = yield* agentOn(home, "claude");
         yield* agent.line("counter");
-        yield* until("claude's tile", () => (host.desk()?.agents?.claude === "t2" ? true : undefined));
+        yield* until("claude's tile", () =>
+          host.desk()?.agents?.claude === "t2" ? true : undefined,
+        );
         host.click("t2");
-        const opened = yield* until("the tile opened in the log", () => said(lines, "agent_tile_opened").at(0));
+        const opened = yield* until("the tile opened in the log", () =>
+          said(lines, "agent_tile_opened").at(0),
+        );
         host.type("t2", "seq --to 3\r");
-        const note = yield* until("the note on t2", () => host.rows("t2").find((r) => r.includes("lines here run as")));
-        const typed = yield* until("the refusal in the log", () => said(lines, "agent_tile_typed").at(0));
+        const note = yield* until("the note on t2", () =>
+          host.rows("t2").find((r) => r.includes("lines here run as")),
+        );
+        const typed = yield* until("the refusal in the log", () =>
+          said(lines, "agent_tile_typed").at(0),
+        );
         host.type("t2", "\x03");
         const stopped = yield* agent.jobWhen(1, (d) => stateOf({ job: d }) === "ended");
         // Clicked again: it was opened once.
@@ -407,7 +432,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
     expect(seen.note).toBe(NOTE);
     expect(seen.typed).toMatchObject({ agent: "claude", tile: "t2" });
     // The person's line is theirs: the log says one came, never what it said.
-    expect(seen.lines.filter((l) => l.includes("agent_tile_typed")).join("\n")).not.toContain("seq --to 3");
+    expect(seen.lines.filter((l) => l.includes("agent_tile_typed")).join("\n")).not.toContain(
+      "seq --to 3",
+    );
     expect(seen.stopped).toMatchObject({ n: 1 });
   });
 
@@ -427,7 +454,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
         // A desk change that leaves the agents' tiles as they were says nothing new of the host.
         const said = host.page().filter((m) => m.type === "host").length;
         host.click("t2");
-        yield* until("t2 focused", () => (host.desk()?.workspaces[0]?.focused === "t2" ? true : undefined));
+        yield* until("t2 focused", () =>
+          host.desk()?.workspaces[0]?.focused === "t2" ? true : undefined,
+        );
         const saidAfter = host.page().filter((m) => m.type === "host").length;
         return { before: before.agents, after, said, saidAfter };
       }),
@@ -445,7 +474,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
         const host = yield* hostOn(home, []);
         const agent = yield* agentOn(home, "claude");
         yield* agent.line("tally &");
-        yield* until("claude's tile", () => (host.desk()?.agents?.claude === "t2" ? true : undefined));
+        yield* until("claude's tile", () =>
+          host.desk()?.agents?.claude === "t2" ? true : undefined,
+        );
         // The agent ends its own tsh: the tile goes, and its name with it.
         yield* agent.line("exit");
         yield* until("t2 gone", () =>
@@ -459,7 +490,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
       }),
     );
     expect(seen.desk.agents.claude).not.toBe("t2");
-    expect(seen.next).toMatchObject({ data: { _tag: "job", job: { tile: seen.desk.agents.claude } } });
+    expect(seen.next).toMatchObject({
+      data: { _tag: "job", job: { tile: seen.desk.agents.claude } },
+    });
   });
 
   it("keeps the agent's tile across a host start: its tsh starts as the agent, and its job waits detached until the agent attaches it (call D)", async () => {
@@ -470,7 +503,9 @@ describe("the line tool", { timeout: 30_000 }, () => {
         const first = yield* hostOn(home, []);
         const was = yield* agentOn(home, "claude");
         yield* was.line("counter");
-        yield* until("claude's tile", () => (first.desk()?.agents?.claude === "t2" ? true : undefined));
+        yield* until("claude's tile", () =>
+          first.desk()?.agents?.claude === "t2" ? true : undefined,
+        );
         yield* was.leave;
         yield* first.stop;
         const host = yield* hostOn(home, lines);
@@ -527,7 +562,9 @@ describe("the line tool: what the mutation step found untested", { timeout: 30_0
         const agent = yield* agentOn(home, "claude");
         const from = Date.now();
         yield* agent.line("tally &");
-        yield* until("claude's tile", () => (host.desk()?.agents?.claude === "t2" ? true : undefined));
+        yield* until("claude's tile", () =>
+          host.desk()?.agents?.claude === "t2" ? true : undefined,
+        );
         // A change to the desk while t2 is folded: the person's own tile, clicked.
         host.click("t1");
         yield* Effect.sleep("200 millis");
@@ -540,7 +577,9 @@ describe("the line tool: what the mutation step found untested", { timeout: 30_0
         }
 
         host.unfold(column);
-        const opened = yield* until("the tile opened in the log", () => said(lines, "agent_tile_opened").at(0));
+        const opened = yield* until("the tile opened in the log", () =>
+          said(lines, "agent_tile_opened").at(0),
+        );
         const within = Date.now() - from;
         const focused = host.desk()?.workspaces[0]?.focused;
         host.click("t2");
@@ -563,7 +602,9 @@ describe("the line tool: what the mutation step found untested", { timeout: 30_0
         const home = yield* freshHome;
         const host = yield* hostOn(home, []);
         const claude = yield* agentOn(home, "claude");
-        yield* until("claude in the top bar", () => (host.now()?.agents?.length === 1 ? true : undefined));
+        yield* until("claude in the top bar", () =>
+          host.now()?.agents?.length === 1 ? true : undefined,
+        );
         const lead = yield* agentOn(home, "lead");
         yield* lead.line("tally &");
         yield* claude.line("tally &");

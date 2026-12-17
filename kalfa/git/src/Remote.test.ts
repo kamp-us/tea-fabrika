@@ -3,6 +3,7 @@
 // dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Redacted, Result, Schema } from "effect";
+
 import { ANY_CREDENTIAL_CLASSES, anyCredentialArb } from "./Credential.test-support.ts";
 import * as Credentials from "./Credentials.ts";
 import { branchAccepted, branchRefused, partArb } from "./History.test-support.ts";
@@ -12,9 +13,10 @@ import * as Remote from "./Remote.ts";
 const RUNS = { arbitrary: { runs: 200, seed: 119120 } };
 
 const label = (alphabet: string, most: number): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(Arbitrary.schema(Schema.Literals([...alphabet])), { minLength: 2, maxLength: most }).pipe(
-    Arbitrary.map((characters) => characters.join("")),
-  );
+  Arbitrary.array(Arbitrary.schema(Schema.Literals([...alphabet])), {
+    minLength: 2,
+    maxLength: most,
+  }).pipe(Arbitrary.map((characters) => characters.join("")));
 
 /** What one run draws to make URLs: a host, a port, and two names of a path, all plain letters and digits. */
 const urlArb = Arbitrary.all({
@@ -72,7 +74,10 @@ const REFUSED = (drawn: Drawn): ReadonlyArray<readonly [label: string, text: str
       `https://${drawn.host.slice(0, 1)}\r${drawn.host.slice(1)}.${drawn.domain}/${drawn.first}`,
     ],
     ["(w) a tab inside the path", `https://${host}/${drawn.first}\t${drawn.second}`],
-    ["(w) a control character inside the path", `https://${host}/${drawn.first}\u0001${drawn.second}`],
+    [
+      "(w) a control character inside the path",
+      `https://${host}/${drawn.first}\u0001${drawn.second}`,
+    ],
     ["(w) a space inside the path", `https://${host}/${drawn.first} ${drawn.second}`],
     ["(w) a control character in a path", `/${drawn.first}\n/${drawn.second}`],
     // (w) a backslash, which the parser reads as a slash in an https URL, and git reads as part of a name in a path.
@@ -117,7 +122,10 @@ const REFUSED = (drawn: Drawn): ReadonlyArray<readonly [label: string, text: str
     ["(z) two leading slashes", `//${host}/${drawn.first}`],
     ["(z) a file URL with one slash", `file:/${drawn.first}/${drawn.second}.git`],
     ["(z) a file URL with a host", `file://${host}/${drawn.first}`],
-    ["(z) a file URL whose path starts with two slashes", `file:////${drawn.first}/${drawn.second}.git`],
+    [
+      "(z) a file URL whose path starts with two slashes",
+      `file:////${drawn.first}/${drawn.second}.git`,
+    ],
     ["(z) https with one slash", `https:/${host}/${drawn.first}`],
     ["(z) https with no slash", `https:${host}/${drawn.first}`],
     ["(z) git's short ssh form", `git@${host}:${drawn.first}/${drawn.second}.git`],
@@ -233,8 +241,14 @@ const nameCandidates = (part: string): ReadonlyArray<readonly [label: string, te
   ["the empty text", ""],
   ["a name ending .lock", `${part}.lock`],
   ["a name with a space", `${part} x`],
-  ...branchAccepted(part).map(([name, text]): readonly [string, string] => [`accepted branch: ${name}`, text]),
-  ...branchRefused(part).map(([name, text]): readonly [string, string] => [`refused branch: ${name}`, text]),
+  ...branchAccepted(part).map(([name, text]): readonly [string, string] => [
+    `accepted branch: ${name}`,
+    text,
+  ]),
+  ...branchRefused(part).map(([name, text]): readonly [string, string] => [
+    `refused branch: ${name}`,
+    text,
+  ]),
 ];
 
 /** Whether `at` is between the two units of a pair of surrogates, where a unit put in changes what the pair is. */
@@ -246,7 +260,8 @@ const insidePair = (text: string, at: number): boolean => {
 };
 
 /** `text` with `bad` put in at `at`. */
-const withAt = (text: string, bad: string, at: number): string => `${text.slice(0, at)}${bad}${text.slice(at)}`;
+const withAt = (text: string, bad: string, at: number): string =>
+  `${text.slice(0, at)}${bad}${text.slice(at)}`;
 
 // Plant (F16): take `-x` as a name; decide a name by `Ref.BranchName` and not by `refs/remotes/<name>/x`; drop the line check on the
 // password; declare the password `Schema.String`, so JSON holds it; drop the well-formed check, so a lone surrogate is held; refuse a lone surrogate
@@ -263,19 +278,31 @@ it.prop(
       expect(Schema.is(Remote.Name)(text), `${name}: ${JSON.stringify(text)}`).toBe(expected);
     }
 
-    expect(credential.classes, "the generator reaches every credential class").toEqual(ANY_CREDENTIAL_CLASSES);
+    expect(credential.classes, "the generator reaches every credential class").toEqual(
+      ANY_CREDENTIAL_CLASSES,
+    );
 
     const codec = Schema.toCodecJson(Credentials.Credential);
-    const made = Schema.decodeUnknownResult(codec)({ username: credential.username, password: credential.password });
+    const made = Schema.decodeUnknownResult(codec)({
+      username: credential.username,
+      password: credential.password,
+    });
     expect(Result.isSuccess(made), "a good credential decodes").toBe(true);
 
     if (Result.isSuccess(made)) {
       expect(made.success.username).toBe(credential.username);
       expect(Redacted.isRedacted(made.success.password), "the password is Redacted").toBe(true);
-      expect(Redacted.value(made.success.password), "and it holds the password").toBe(credential.password);
+      expect(Redacted.value(made.success.password), "and it holds the password").toBe(
+        credential.password,
+      );
       expect(String(made.success.password), "it prints <redacted>").toBe("<redacted>");
-      expect(JSON.stringify(made.success), "JSON holds no password").not.toContain(credential.password);
-      expect(Result.isFailure(Result.try(() => Schema.encodeSync(codec)(made.success))), "no JSON form").toBe(true);
+      expect(JSON.stringify(made.success), "JSON holds no password").not.toContain(
+        credential.password,
+      );
+      expect(
+        Result.isFailure(Result.try(() => Schema.encodeSync(codec)(made.success))),
+        "no JSON form",
+      ).toBe(true);
     }
 
     const held = (username: string, password: string): boolean =>
@@ -289,14 +316,27 @@ it.prop(
       ["user name", credential.username],
       ["password", credential.password],
     ] as const) {
-      for (const bad of ["\r", "\n", "\0", "\uD800", "\uDBFF", "\uDC00", "\uDFFF", "\uD800x", "\uDC00\uD800"]) {
+      for (const bad of [
+        "\r",
+        "\n",
+        "\0",
+        "\uD800",
+        "\uDBFF",
+        "\uDC00",
+        "\uDFFF",
+        "\uD800x",
+        "\uDC00\uD800",
+      ]) {
         for (let at = 0; at <= text.length; at += 1) {
           if (bad === "\uDC00\uD800" && insidePair(text, at)) {
             continue;
           }
 
           const made = withAt(text, bad, at);
-          const refused = field === "user name" ? !held(made, credential.password) : !held(credential.username, made);
+          const refused =
+            field === "user name"
+              ? !held(made, credential.password)
+              : !held(credential.username, made);
 
           if (!refused) {
             wrong.push(`a ${JSON.stringify(bad)} at ${at} in the ${field} is held`);
@@ -318,7 +358,10 @@ it.prop(
       }
     }
 
-    expect(wrong.slice(0, 3), "every bad character is refused at every place, and a pair is held").toEqual([]);
+    expect(
+      wrong.slice(0, 3),
+      "every bad character is refused at every place, and a pair is held",
+    ).toEqual([]);
   },
   RUNS,
 );
@@ -350,8 +393,14 @@ const LOOPBACK_REFUSED = (drawn: Drawn): ReadonlyArray<readonly [label: string, 
     ["(y) http to the IPv4-mapped form of 127.0.0.1", `http://[::ffff:127.0.0.1]/${drawn.first}`],
     ["(y) http to the long form of [::1]", `http://[0:0:0:0:0:0:0:1]/${drawn.first}`],
     ["(y) http to 127.0.0.1 with a user", `http://${drawn.first}@127.0.0.1/${drawn.second}`],
-    ["(y) http to 127.0.0.1 with a user and a password", `http://${drawn.first}:${drawn.second}@127.0.0.1/r`],
-    ["(y) http to 127.0.0.1 with the default port written out", `http://127.0.0.1:80/${drawn.first}`],
+    [
+      "(y) http to 127.0.0.1 with a user and a password",
+      `http://${drawn.first}:${drawn.second}@127.0.0.1/r`,
+    ],
+    [
+      "(y) http to 127.0.0.1 with the default port written out",
+      `http://127.0.0.1:80/${drawn.first}`,
+    ],
     ["(y) http to 127.0.0.1 with a query", `http://127.0.0.1/${drawn.first}?x=${drawn.second}`],
     ["(y) http to 127.0.0.1 with a fragment", `http://127.0.0.1/${drawn.first}#${drawn.second}`],
     ["(y) http to 127.0.0.1 with a space after it", `http://127.0.0.1 /${drawn.first}`],
@@ -390,15 +439,23 @@ const LOOPBACK_CLASSES = [
 
 /** What an address draw gives: four numbers of an IPv4 address, eight groups of an IPv6 one (none zero, so the parser writes the text back as it was written), a whole IPv4 address as one number, and a port. */
 const addressArb = Arbitrary.all({
-  octets: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-    minLength: 4,
-    maxLength: 4,
-  }),
-  groups: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))), {
-    minLength: 8,
-    maxLength: 8,
-  }),
-  whole: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4_294_967_295 }))),
+  octets: Arbitrary.array(
+    Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+    {
+      minLength: 4,
+      maxLength: 4,
+    },
+  ),
+  groups: Arbitrary.array(
+    Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))),
+    {
+      minLength: 8,
+      maxLength: 8,
+    },
+  ),
+  whole: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4_294_967_295 })),
+  ),
   place: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),
 });
 
@@ -421,10 +478,16 @@ const ADDRESSES = (
         ),
       ),
     ],
-    ["an IPv6 address drawn whole", [`[${drawn.groups.map((group) => group.toString(16)).join(":")}]`]],
+    [
+      "an IPv6 address drawn whole",
+      [`[${drawn.groups.map((group) => group.toString(16)).join(":")}]`],
+    ],
     ["an IPv4 address as one number", [String(drawn.whole)]],
     ["127.0.0.1 with its numbers zero-padded", [`127.000.${String(third).padStart(3, "0")}.001`]],
-    ["a number of this machine's block and a dot after it", [`${first}.${second}.${third}.${fourth}.`, "127.0.0.1."]],
+    [
+      "a number of this machine's block and a dot after it",
+      [`${first}.${second}.${third}.${fourth}.`, "127.0.0.1."],
+    ],
   ];
 };
 
@@ -497,7 +560,10 @@ it.prop(
       }
     }
 
-    expect(wrong.slice(0, 3), "an address is taken exactly when it is 127.0.0.1 or [::1] as written").toEqual([]);
+    expect(
+      wrong.slice(0, 3),
+      "an address is taken exactly when it is 127.0.0.1 or [::1] as written",
+    ).toEqual([]);
 
     // Every port of the ends of the range: taken as the parser writes it, and refused when it is a default, out of range or written another way.
     for (const port of PORT_ENDS_ACCEPTED) {
@@ -515,7 +581,9 @@ it.prop(
     for (const port of PORT_ENDS_REFUSED) {
       for (const host of ["127.0.0.1", "[::1]"]) {
         expect(
-          Result.isFailure(Schema.decodeUnknownResult(Remote.Url)(`http://${host}:${port}/${drawn.first}`)),
+          Result.isFailure(
+            Schema.decodeUnknownResult(Remote.Url)(`http://${host}:${port}/${drawn.first}`),
+          ),
           `port ${JSON.stringify(port)} on ${host} is refused`,
         ).toBe(true);
       }

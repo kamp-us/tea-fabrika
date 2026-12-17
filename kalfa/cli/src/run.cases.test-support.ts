@@ -2,6 +2,7 @@
 // refused start, each with what `kalfa` must print and answer, worked out here from the seed and never from the code
 // under test. A law applies every case to each seed it draws and fails when a class it lists was not reached.
 import { Effect, Predicate, Ref } from "effect";
+
 import {
   at,
   type Dep,
@@ -41,10 +42,17 @@ import type * as Subcommand from "./Subcommand.ts";
 type World = Effect.Success<ReturnType<typeof buildWorld>>;
 
 /** A repo with two subcommands installed, the first running `script` and the second `other`, which logs its Layer's value. */
-export const buildWorld = (seed: Seed, script: ReadonlyArray<Step>, other: ReadonlyArray<Step> = [Step.Probe()]) =>
+export const buildWorld = (
+  seed: Seed,
+  script: ReadonlyArray<Step>,
+  other: ReadonlyArray<Step> = [Step.Probe()],
+) =>
   Effect.gen(function* () {
     const ran: Ran = yield* Ref.make(0);
-    const specs: ReadonlyArray<SubcommandSpec> = [subcommandSpec(seed, 0, script), subcommandSpec(seed, 1, other)];
+    const specs: ReadonlyArray<SubcommandSpec> = [
+      subcommandSpec(seed, 0, script),
+      subcommandSpec(seed, 1, other),
+    ];
     const subs = specs.map((spec) => buildSubcommand(spec, ran));
 
     const deps: ReadonlyArray<Dep> = subs.map((sub, index) => ({
@@ -74,7 +82,9 @@ interface Followed {
 
 /** The message a stopping value gives: its own `message`, or the one text for a value with none. */
 const stopMessage = (value: Stop): string =>
-  Predicate.hasProperty(value, "message") && Predicate.isString(value.message) ? value.message : NO_MESSAGE_TEXT;
+  Predicate.hasProperty(value, "message") && Predicate.isString(value.message)
+    ? value.message
+    : NO_MESSAGE_TEXT;
 
 /** The effect of each step on what is printed and counted, in order, up to the step that stops the run. */
 const follow = (spec: SubcommandSpec, script: ReadonlyArray<Step>): Followed => {
@@ -177,7 +187,12 @@ export const ENDING_IDS: ReadonlyArray<string> = [
   "version",
 ];
 
-const drawReport = (seed: Seed, index: number, severity: "error" | "warning", variant: number): ReportSpec => {
+const drawReport = (
+  seed: Seed,
+  index: number,
+  severity: "error" | "warning",
+  variant: number,
+): ReportSpec => {
   const texts = textVariants(at(seed.texts, index));
   const places = drawPlaces(at(seed.texts, index + 1));
 
@@ -210,7 +225,10 @@ const logsFor = (seed: Seed): ReadonlyArray<string> => [
 ];
 
 /** The logs and reports of a handler that finishes, the reports spread among the logs. */
-const interleave = (logs: ReadonlyArray<string>, reports: ReadonlyArray<Step>): ReadonlyArray<Step> => {
+const interleave = (
+  logs: ReadonlyArray<string>,
+  reports: ReadonlyArray<Step>,
+): ReadonlyArray<Step> => {
   const out: Array<Step> = [];
   const every = Math.max(1, Math.ceil(logs.length / (reports.length + 1)));
 
@@ -219,7 +237,11 @@ const interleave = (logs: ReadonlyArray<string>, reports: ReadonlyArray<Step>): 
 
     const report = reports[Math.floor(index / every)];
 
-    if (index % every === every - 1 && report !== undefined && Math.floor(index / every) < reports.length) {
+    if (
+      index % every === every - 1 &&
+      report !== undefined &&
+      Math.floor(index / every) < reports.length
+    ) {
       out.push(report);
     }
   });
@@ -277,10 +299,13 @@ export const endings = (seed: Seed): Effect.Effect<ReadonlyArray<Case>> =>
     const build = (script: (spec: SubcommandSpec) => ReadonlyArray<Step>) =>
       buildWorld(seed, script(subcommandSpec(seed, 0, [])));
 
-    const message = (index: number) => at(textVariants(at(seed.texts, index)), seed.nums[index] ?? 0).text;
+    const message = (index: number) =>
+      at(textVariants(at(seed.texts, index)), seed.nums[index] ?? 0).text;
 
     for (const [name, severities] of Object.entries(SEVERITIES)) {
-      const world = yield* build((spec) => interleave(logsFor(seed), reportsFor(seed, spec, severities)));
+      const world = yield* build((spec) =>
+        interleave(logsFor(seed), reportsFor(seed, spec, severities)),
+      );
 
       cases.push(scripted(`finish/${name}`, world));
     }
@@ -491,7 +516,9 @@ const subpaths = (seed: Seed): ReadonlyArray<string> => {
   const words = [0, 1, 2].map((index) => at(seed.words, index));
   const pick = seed.nums[0] ?? 0;
 
-  const broken = ["", ".", ".."].map((part) => `./${words.toSpliced(pick % (words.length + 1), 0, part).join("/")}`);
+  const broken = ["", ".", ".."].map(
+    (part) => `./${words.toSpliced(pick % (words.length + 1), 0, part).join("/")}`,
+  );
 
   return [
     ".",
@@ -630,7 +657,11 @@ export const refusals = (seed: Seed): Effect.Effect<ReadonlyArray<Refusal>> =>
 
       add(
         valid ? "field/valid" : "bad-field/cli",
-        withBad({ lists: ["dependencies"], kalfa: { cli: text }, entry: exporting(at(world.subs, 1)) }),
+        withBad({
+          lists: ["dependencies"],
+          kalfa: { cli: text },
+          entry: exporting(at(world.subs, 1)),
+        }),
         !valid,
         { message: valid ? undefined : FIELD(bad, "cli") },
       );
@@ -661,14 +692,24 @@ export const refusals = (seed: Seed): Effect.Effect<ReadonlyArray<Refusal>> =>
       });
 
     for (const named of reading) {
-      add("not-exported", withBad({ lists: ["dependencies"], kalfa: { cli: named }, entry: Entry.NoDefault() }), true, {
-        message: `${bad} names ${named} in its kalfa.cli field, but its exports give that path no "default" condition, so kalfa cannot load it.`,
-      });
+      add(
+        "not-exported",
+        withBad({ lists: ["dependencies"], kalfa: { cli: named }, entry: Entry.NoDefault() }),
+        true,
+        {
+          message: `${bad} names ${named} in its kalfa.cli field, but its exports give that path no "default" condition, so kalfa cannot load it.`,
+        },
+      );
 
       // Node refuses the entry as it resolves it, or the module throws as it loads: each is `load`, with the same words.
-      add("load", withBad({ lists: ["dependencies"], kalfa: { cli: named }, entry: Entry.Throws() }), true, {
-        message: `${bad}'s kalfa.cli entry ${named} failed to load.`,
-      });
+      add(
+        "load",
+        withBad({ lists: ["dependencies"], kalfa: { cli: named }, entry: Entry.Throws() }),
+        true,
+        {
+          message: `${bad}'s kalfa.cli entry ${named} failed to load.`,
+        },
+      );
 
       add("load/unresolved", withBad({ lists: ["dependencies"], kalfa: { cli: named } }), true, {
         message: `${bad}'s kalfa.cli entry ${named} failed to load.`,

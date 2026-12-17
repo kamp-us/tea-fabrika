@@ -4,9 +4,17 @@
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Array as Arr, Effect, Exit, Option, Predicate, Stream } from "effect";
+
 import { type Build } from "./Build.ts";
 import { asBuildId, buildText, commitsFrom } from "./BuildHost.test-support.ts";
-import { follow, settled, failures, repeatSettings, repeatTexture, Watched } from "./CI.test-support.ts";
+import {
+  follow,
+  settled,
+  failures,
+  repeatSettings,
+  repeatTexture,
+  Watched,
+} from "./CI.test-support.ts";
 import * as CI from "./CI.ts";
 import {
   RUNS,
@@ -31,12 +39,37 @@ import type { Slots } from "./Slots.ts";
 /** Every way a read or a wait fails a stream of CI's, before its first answer and after some, and a foreign `Canceled` CI cannot decode: the plan's (ah) and (ai). */
 const troubles = () => [
   ...failures().flatMap((failure) => [
-    { label: `the first read fails with ${failure._tag}`, before: { read: failure }, later: undefined, failure },
-    { label: `the first wait fails with ${failure._tag}`, before: { wait: failure }, later: undefined, failure },
-    { label: `a later read fails with ${failure._tag}`, before: {}, later: { read: failure }, failure },
-    { label: `a later wait fails with ${failure._tag}`, before: {}, later: { wait: failure }, failure },
+    {
+      label: `the first read fails with ${failure._tag}`,
+      before: { read: failure },
+      later: undefined,
+      failure,
+    },
+    {
+      label: `the first wait fails with ${failure._tag}`,
+      before: { wait: failure },
+      later: undefined,
+      failure,
+    },
+    {
+      label: `a later read fails with ${failure._tag}`,
+      before: {},
+      later: { read: failure },
+      failure,
+    },
+    {
+      label: `a later wait fails with ${failure._tag}`,
+      before: {},
+      later: { wait: failure },
+      failure,
+    },
   ]),
-  { label: "a foreign Canceled CI cannot decode", before: {}, later: "foreign" as const, failure: undefined },
+  {
+    label: "a foreign Canceled CI cannot decode",
+    before: {},
+    later: "foreign" as const,
+    failure: undefined,
+  },
 ];
 
 /** Follows a stream of CI's through one trouble: a request first, then the trouble, then another writer's fact to wake it; answers how it ended. */
@@ -103,7 +136,9 @@ it.effect.prop(
 
         const stranger = yield* Effect.scoped(
           Effect.gen(function* () {
-            const reader = yield* follow(watchOf(Read.build(asBuildId(buildText(`${id}.stranger`)))));
+            const reader = yield* follow(
+              watchOf(Read.build(asBuildId(buildText(`${id}.stranger`)))),
+            );
             yield* settled(() => false, 20);
 
             return endedWith(yield* reader.ended).said;
@@ -114,23 +149,32 @@ it.effect.prop(
 
         for (const trouble of troubles()) {
           for (const read of [Read.build(asBuildId(buildText(id))), Read.slots] as const) {
-            const seen = yield* troubled(watchOf<Build | Slots, unknown>(read), trouble, values, commit, id).pipe(
-              Effect.provide(world(values, [commit])),
-            );
+            const seen = yield* troubled(
+              watchOf<Build | Slots, unknown>(read),
+              trouble,
+              values,
+              commit,
+              id,
+            ).pipe(Effect.provide(world(values, [commit])));
 
             const ended = endedWith(seen.ended);
 
             expect(ended.said, `${trouble.label}: the watch ends`).toBe(
-              trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+              trouble.failure === undefined
+                ? "CiUnavailable BadRow"
+                : `CiUnavailable ${trouble.failure._tag}`,
             );
 
             if (trouble.failure !== undefined) {
-              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(
+                trouble.failure,
+              );
             }
 
-            expect(seen.items > 0, `${trouble.label}: an answer came first exactly when the first read worked`).toBe(
-              !("read" in trouble.before),
-            );
+            expect(
+              seen.items > 0,
+              `${trouble.label}: an answer came first exactly when the first read worked`,
+            ).toBe(!("read" in trouble.before));
           }
         }
       }),
@@ -159,11 +203,15 @@ it.effect.prop(
             const ended = endedWith(seen.ended);
 
             expect(ended.said, `${trouble.label}, after ${after}: endings end`).toBe(
-              trouble.failure === undefined ? "CiUnavailable BadRow" : `CiUnavailable ${trouble.failure._tag}`,
+              trouble.failure === undefined
+                ? "CiUnavailable BadRow"
+                : `CiUnavailable ${trouble.failure._tag}`,
             );
 
             if (trouble.failure !== undefined) {
-              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(trouble.failure);
+              expect(ended.reason, `${trouble.label}: the reason is the failure itself`).toBe(
+                trouble.failure,
+              );
             }
           }
         }

@@ -4,14 +4,29 @@
 import { expect, it } from "@effect/vitest";
 import { Context, type Duration, Effect, Exit, Fiber, Inspectable, Layer } from "effect";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
-import { answerKind, between, defectText, NAME_CHARS, textBetween } from "../Ledger.test-support.ts";
+import {
+  answerKind,
+  between,
+  defectText,
+  NAME_CHARS,
+  textBetween,
+} from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { answerTexture, junkAppends } from "./Answers.test-support.ts";
 import { channel, readers } from "./Channel.test-support.ts";
-import { headsIn, Model, objectOn, parksOf, parksTexture, playHistory, settled } from "./Parked.test-support.ts";
+import {
+  headsIn,
+  Model,
+  objectOn,
+  parksOf,
+  parksTexture,
+  playHistory,
+  settled,
+} from "./Parked.test-support.ts";
 import { ParkedWaits } from "./Parked.ts";
 import * as Reader from "./Reader.ts";
 import { standInScoped } from "./Storage.test-support.ts";
@@ -28,7 +43,11 @@ const STREAM = "a/b";
  * A Ledger object on a new stand-in with `history` entries on `STREAM`, a channel to it, and a stub over it whose waits park as `READER` with `recheck`,
  * for the scope. With `drop`, the object's Waker reaches nobody.
  */
-const stubWorld = (history: number, recheck: Duration.Input, options?: { readonly drop?: boolean }) =>
+const stubWorld = (
+  history: number,
+  recheck: Duration.Input,
+  options?: { readonly drop?: boolean },
+) =>
   Effect.gen(function* () {
     const world = readers(options);
     const standIn = yield* standInScoped();
@@ -36,7 +55,9 @@ const stubWorld = (history: number, recheck: Duration.Input, options?: { readonl
     const wire = yield* channel(object.calls, world);
     const reader = Context.get(yield* Layer.build(world.reader(READER)), Reader.Reader);
     const built = yield* Layer.build(
-      stub(wire.namespace, "app", { recheck }).pipe(Layer.provide(Layer.succeed(Reader.Reader, reader))),
+      stub(wire.namespace, "app", { recheck }).pipe(
+        Layer.provide(Layer.succeed(Reader.Reader, reader)),
+      ),
     );
 
     for (let n = 1; n <= history; n += 1) {
@@ -80,13 +101,17 @@ it.effect.prop(
               `${label}: the object answered Parked`,
             ).toBe(true);
             yield* ledger.append(STREAM, EntryId.make("grown"), { type: "T", body: {} });
-            expect(yield* settled(() => world.handed.length === 1), `${label}: the wake was handed to the reader`).toBe(
-              true,
-            );
+            expect(
+              yield* settled(() => world.handed.length === 1),
+              `${label}: the wake was handed to the reader`,
+            ).toBe(true);
             yield* landed;
             held?.release();
 
-            expect(yield* settled(() => waiting.pollUnsafe() !== undefined), `${label}: the wait answered`).toBe(true);
+            expect(
+              yield* settled(() => waiting.pollUnsafe() !== undefined),
+              `${label}: the wait answered`,
+            ).toBe(true);
             expect(yield* Fiber.join(waiting), `${label}: the new head`).toBe(history + 1);
           }),
         );
@@ -104,10 +129,15 @@ it.effect.prop(
   ({ history, seconds }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { ledger, wire, world, remote } = yield* stubWorld(history, `${seconds} seconds`, { drop: true });
+        const { ledger, wire, world, remote } = yield* stubWorld(history, `${seconds} seconds`, {
+          drop: true,
+        });
         const waiting = yield* Effect.forkChild(remote.wait(STREAM, Revision.make(history)));
 
-        expect(yield* settled(() => wire.reached.wait === 1 && wire.running() === 0), "parked").toBe(true);
+        expect(
+          yield* settled(() => wire.reached.wait === 1 && wire.running() === 0),
+          "parked",
+        ).toBe(true);
         yield* ledger.append(STREAM, EntryId.make("grown"), { type: "T", body: {} });
         expect(yield* settled(() => world.handed.length === 1), "the wake went nowhere").toBe(true);
         yield* TestClock.adjust(`${seconds * 1_000 - 1} millis`);
@@ -116,7 +146,10 @@ it.effect.prop(
         expect(wire.reached.wait, "1 ms before the recheck: one call").toBe(1);
         yield* TestClock.adjust("1 millis");
 
-        expect(yield* settled(() => waiting.pollUnsafe() !== undefined), "at the recheck: answered").toBe(true);
+        expect(
+          yield* settled(() => waiting.pollUnsafe() !== undefined),
+          "at the recheck: answered",
+        ).toBe(true);
         expect(yield* Fiber.join(waiting), "the new head").toBe(history + 1);
         expect(wire.reached.wait, "one more call than parks").toBe(2);
       }),
@@ -130,9 +163,21 @@ it.effect.prop(
 const wakeCalls = (
   head: number,
 ): ReadonlyArray<{ readonly id: string; readonly call: unknown; readonly asks: boolean }> => [
-  { id: "a call for its stream at its after", call: { stream: STREAM, revision: head }, asks: true },
-  { id: "a call for its stream under its after", call: { stream: STREAM, revision: 0 }, asks: true },
-  { id: "a call for its stream with a forged revision", call: { stream: STREAM, revision: head + 1_000 }, asks: true },
+  {
+    id: "a call for its stream at its after",
+    call: { stream: STREAM, revision: head },
+    asks: true,
+  },
+  {
+    id: "a call for its stream under its after",
+    call: { stream: STREAM, revision: 0 },
+    asks: true,
+  },
+  {
+    id: "a call for its stream with a forged revision",
+    call: { stream: STREAM, revision: head + 1_000 },
+    asks: true,
+  },
   { id: "a call for another stream", call: { stream: "a/bc", revision: 7 }, asks: false },
   { id: "not an object", call: 7, asks: false },
   { id: "no stream", call: { revision: 3 }, asks: false },
@@ -150,7 +195,10 @@ it.effect.prop(
         const { ledger, wire, reader, remote } = yield* stubWorld(history, "1 hour");
         const waiting = yield* Effect.forkChild(remote.wait(STREAM, Revision.make(history)));
 
-        expect(yield* settled(() => wire.reached.wait === 1 && wire.running() === 0), "parked").toBe(true);
+        expect(
+          yield* settled(() => wire.reached.wait === 1 && wire.running() === 0),
+          "parked",
+        ).toBe(true);
 
         for (const each of wakeCalls(history)) {
           const before = wire.reached.wait;
@@ -158,17 +206,24 @@ it.effect.prop(
 
           expect(Exit.isSuccess(exit), `${each.id}: woken never fails or dies`).toBe(true);
           expect(
-            yield* settled(() => wire.reached.wait - before === (each.asks ? 1 : 0) && wire.running() === 0),
+            yield* settled(
+              () => wire.reached.wait - before === (each.asks ? 1 : 0) && wire.running() === 0,
+            ),
             `${each.id}: asked again or not`,
           ).toBe(true);
           yield* landed;
           expect(waiting.pollUnsafe(), `${each.id}: the wait still waits`).toBeUndefined();
-          expect(wire.reached.wait - before, `${each.id}: the calls it made`).toBe(each.asks ? 1 : 0);
+          expect(wire.reached.wait - before, `${each.id}: the calls it made`).toBe(
+            each.asks ? 1 : 0,
+          );
         }
 
         yield* ledger.append(STREAM, EntryId.make("grown"), { type: "T", body: {} });
 
-        expect(yield* settled(() => waiting.pollUnsafe() !== undefined), "the stream grew: answered").toBe(true);
+        expect(
+          yield* settled(() => waiting.pollUnsafe() !== undefined),
+          "the stream grew: answered",
+        ).toBe(true);
         expect(yield* Fiber.join(waiting), "the new head, never a forged one").toBe(history + 1);
       }),
     ),
@@ -203,7 +258,10 @@ it.effect.prop(
 
         for (const junk of junkAppends(answers)) {
           wire.answer("wait", { kind: "value", value: junk.value });
-          expect(answerKind(yield* Effect.exit(parks.wait(READER, STREAM, Revision.make(0)))), junk.id).toBe("BadRow");
+          expect(
+            answerKind(yield* Effect.exit(parks.wait(READER, STREAM, Revision.make(0)))),
+            junk.id,
+          ).toBe("BadRow");
         }
 
         wire.answer("wait", { kind: "reject" });
@@ -232,11 +290,16 @@ it.effect.prop(
         const exit = yield* Effect.exit(Effect.scoped(Layer.build(Reader.layer(bad as string))));
 
         expect(answerKind(exit), `${Inspectable.toStringUnknown(bad)}: dies`).toBe("defect");
-        expect(defectText(exit), `${Inspectable.toStringUnknown(bad)}: names reader`).toContain("reader");
+        expect(defectText(exit), `${Inspectable.toStringUnknown(bad)}: names reader`).toContain(
+          "reader",
+        );
       }
 
       const built = yield* Effect.scoped(
-        Effect.map(Layer.build(Reader.layer(name)), (context) => Context.get(context, Reader.Reader).name),
+        Effect.map(
+          Layer.build(Reader.layer(name)),
+          (context) => Context.get(context, Reader.Reader).name,
+        ),
       );
 
       expect(built, "a good name builds").toBe(name);

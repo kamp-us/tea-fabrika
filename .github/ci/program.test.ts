@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+
 import { Match } from "effect";
 import { transformSync } from "esbuild";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { type Runner, samePaths, sameProgram } from "./program.ts";
 
 // Today's CI for both versions. Covers program.ts: whether a changed file is the same program on
@@ -113,7 +115,10 @@ const comment = fc.oneof(
   words.map((w) => `\n/**\n * ${w}\n *\n * ${w}\n */\n`),
 );
 
-const gap = fc.oneof({ weight: 3, arbitrary: fc.constantFrom(" ", "\n", "\n\n  ") }, { weight: 2, arbitrary: comment });
+const gap = fc.oneof(
+  { weight: 3, arbitrary: fc.constantFrom(" ", "\n", "\n\n  ") },
+  { weight: 2, arbitrary: comment },
+);
 
 // An unchanged tool comment on both sides, away from every changed comment: real files hold many.
 const preamble = fc.constantFrom("", "// oxlint-disable-next-line no-console\nconsole.log(0);\n");
@@ -126,7 +131,9 @@ const gaps = (count: number) => fc.array(gap, { minLength: count, maxLength: cou
 /** Two sides of one program whose gaps differ: comments added, removed or rewritten. */
 const pair = fc
   .tuple(preamble, tokens)
-  .chain(([head, list]) => fc.tuple(fc.constant(head), fc.constant(list), gaps(list.length), gaps(list.length)));
+  .chain(([head, list]) =>
+    fc.tuple(fc.constant(head), fc.constant(list), gaps(list.length), gaps(list.length)),
+  );
 
 const name = fc.constantFrom("a.ts", "b.tsx", "fabrika/packages/libfabrika/src/transport/x.ts");
 
@@ -288,7 +295,9 @@ const write = (form: Form, body: string) => {
   return form === "block" ? ` /*${tight}${body} */ ` : ` /** ${body} */\n`;
 };
 
-const tool = fc.constantFrom(...tools).chain(([body, forms]) => fc.tuple(fc.constant(body), fc.constantFrom(...forms)));
+const tool = fc
+  .constantFrom(...tools)
+  .chain(([body, forms]) => fc.tuple(fc.constant(body), fc.constantFrom(...forms)));
 
 it("property: a tool comment that was added, removed or changed is refused, in a line comment, a block or a doc block", () => {
   fc.assert(
@@ -324,7 +333,9 @@ it("property: a tool comment that was added, removed or changed is refused, in a
   for (const [body, forms] of tools) {
     for (const form of forms) {
       const plain = "const a = 1;\n";
-      expect(sameProgram("a.ts", plain, `${write(form, body)}${plain}`), `${form} ${body}`).toBe(false);
+      expect(sameProgram("a.ts", plain, `${write(form, body)}${plain}`), `${form} ${body}`).toBe(
+        false,
+      );
     }
   }
 });
@@ -365,16 +376,23 @@ it("scenario: a parse error on either side, or a parser that throws, is not the 
 // A second tool: esbuild with whitespace minified and no legal comments, as pull request 1165's
 // review checked. It normalizes literals (`0x10` becomes `16`), so it agrees only one way.
 const emit = (file: string, text: string) =>
-  transformSync(text, { loader: file.endsWith(".tsx") ? "tsx" : "ts", minifyWhitespace: true, legalComments: "none" })
-    .code;
+  transformSync(text, {
+    loader: file.endsWith(".tsx") ? "tsx" : "ts",
+    minifyWhitespace: true,
+    legalComments: "none",
+  }).code;
 
 it("property: when the program is the same, esbuild gives the same output for both sides", () => {
   fc.assert(
     fc.property(
       fc.oneof(
-        pair.map(([head, list, before, after]) => [join(head, list, before), join(head, list, after)] as const),
+        pair.map(
+          ([head, list, before, after]) =>
+            [join(head, list, before), join(head, list, after)] as const,
+        ),
         swapped.map(
-          ([head, list, changed, before, after]) => [join(head, list, before), join(head, changed, after)] as const,
+          ([head, list, changed, before, after]) =>
+            [join(head, list, before), join(head, changed, after)] as const,
         ),
       ),
       name,
@@ -402,7 +420,11 @@ const entry = fc
     fc.constantFrom<Status>("modified", "changed", "added", "deleted", "unread"),
     fc.constantFrom(null, 1, 128),
   )
-  .map(([stem, ext, status, code]) => ({ path: `fabrika/packages/libfabrika/src/${stem}${ext}`, status, code }));
+  .map(([stem, ext, status, code]) => ({
+    path: `fabrika/packages/libfabrika/src/${stem}${ext}`,
+    status,
+    code,
+  }));
 
 const files = fc.uniqueArray(entry, { selector: (e) => e.path, maxLength: 8 });
 

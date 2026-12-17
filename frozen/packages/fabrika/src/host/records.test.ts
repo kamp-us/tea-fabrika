@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { layer as nodePath } from "@effect/platform-node/NodePath";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { memoryStorage } from "../program/storage.ts";
 import { openJobs } from "./host-jobs.ts";
 import { migrateJob } from "./job-rules.ts";
@@ -87,7 +89,9 @@ describe("a job's record keeps who started it and who stopped it", () => {
   });
 
   it("keeps the person as the writer of a job the person started", async () => {
-    const { read } = await Effect.runPromise(recordAfter(join(dir, "person"), [began("counter-person-1", PERSON)]));
+    const { read } = await Effect.runPromise(
+      recordAfter(join(dir, "person"), [began("counter-person-1", PERSON)]),
+    );
     expect(read.job?.by).toBe(PERSON);
   });
 
@@ -100,7 +104,12 @@ describe("a job's record keeps who started it and who stopped it", () => {
       ]),
     );
     expect(read.job?.ended?.how).toBe("stopped");
-    expect(row).toMatchObject({ by: CLAUDE, how: "stopped", ended_by: PERSON, why: "wrong ticket" });
+    expect(row).toMatchObject({
+      by: CLAUDE,
+      how: "stopped",
+      ended_by: PERSON,
+      why: "wrong ticket",
+    });
   });
 
   it("keeps a person's own stop with ended_by the person and why null", async () => {

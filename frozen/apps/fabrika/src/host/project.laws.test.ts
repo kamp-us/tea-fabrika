@@ -1,10 +1,12 @@
 import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, type Path, Schedule, Scope } from "effect";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { gridOf } from "../editor/grid.ts";
 import type { Down } from "../link.ts";
 import { readToPage } from "../messages.ts";
@@ -89,7 +91,9 @@ it("P2: two real hosts keep equal tile and agent names, ledger files, jobs and p
   await fc.assert(
     fc.asyncProperty(ops, async (operations) => {
       const app = home();
-      const projects = await Promise.all(["left", "right"].map((name) => go(Project.check(repo(app, name)))));
+      const projects = await Promise.all(
+        ["left", "right"].map((name) => go(Project.check(repo(app, name)))),
+      );
       await go(
         Effect.gen(function* () {
           const hosts = [];
@@ -129,7 +133,9 @@ it("P2: two real hosts keep equal tile and agent names, ledger files, jobs and p
             }
           }
 
-          for (const op of operations.filter((op) => !["crash", "stale", "restart"].includes(op.action))) {
+          for (const op of operations.filter(
+            (op) => !["crash", "stale", "restart"].includes(op.action),
+          )) {
             const h = hosts[op.index]!;
             const other = hosts[1 - op.index]!;
             yield* quiet(hosts.map((x) => x.got));
@@ -148,19 +154,25 @@ it("P2: two real hosts keep equal tile and agent names, ledger files, jobs and p
               const line = op.action === "summon" ? "summon fake as scout" : "counter &";
               const times = typed(h.got, line);
               h.wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data: `${line}\r` } });
-              yield* until(() => typed(h.got, line) > times && rows(h.got, "tile:t1").at(-1) === "tsh$");
+              yield* until(
+                () => typed(h.got, line) > times && rows(h.got, "tile:t1").at(-1) === "tsh$",
+              );
             }
 
             yield* pause;
             expect(
               other.got
                 .slice(before)
-                .filter((m) => m.type === "to" && (m.port === "tile:t1" || m.port.startsWith("run:"))),
+                .filter(
+                  (m) => m.type === "to" && (m.port === "tile:t1" || m.port.startsWith("run:")),
+                ),
             ).toEqual([]);
           }
 
           for (const h of hosts) {
-            const pages = h.got.flatMap((m) => (m.type === "to" && m.port === "desk" ? [readToPage(m.m)] : []));
+            const pages = h.got.flatMap((m) =>
+              m.type === "to" && m.port === "desk" ? [readToPage(m.m)] : [],
+            );
             expect(pages.some((p) => p.kind === "read" && p.msg.type === "desk")).toBe(true);
             // Real files, rather than two in-memory maps with invented project labels.
             expect(statSync(join(h.durable, "ledger.sqlite")).isFile()).toBe(true);
@@ -183,10 +195,15 @@ type Recover = (
 ) => Effect.Effect<unknown, unknown, FileSystem.FileSystem | Path.Path>;
 
 /** P10's check: a crash, a stale cleanup or a restart of one project leaves its sibling's runtime files. */
-const leavesSibling = async (recover: Recover, operations: typeof ops extends fc.Arbitrary<infer A> ? A : never) => {
+const leavesSibling = async (
+  recover: Recover,
+  operations: typeof ops extends fc.Arbitrary<infer A> ? A : never,
+) => {
   const { Project } = await import("../project.ts");
   const app = home();
-  const projects = await Promise.all(["left", "right"].map((name) => go(Project.check(repo(app, name)))));
+  const projects = await Promise.all(
+    ["left", "right"].map((name) => go(Project.check(repo(app, name)))),
+  );
   const paths = await Promise.all(projects.map((project) => go(Project.paths(app, project))));
 
   for (const op of operations) {
@@ -232,7 +249,9 @@ plant("P10 remove a sibling socket", ops, async (operations) => {
   const { Project } = await import("../project.ts");
   await leavesSibling(
     (app, project, why, sibling) =>
-      Project.recover(app, project, why).pipe(Effect.andThen(Effect.sync(() => rmSync(sibling.sock, { force: true })))),
+      Project.recover(app, project, why).pipe(
+        Effect.andThen(Effect.sync(() => rmSync(sibling.sock, { force: true }))),
+      ),
     [...operations, { index: 0, action: "crash" }] as typeof operations,
   );
 });
@@ -291,7 +310,11 @@ it("P2: a project's host names its project, root, settings and reason in its rec
       const wire = yield* appWire(socket, () => undefined, undefined, project.key);
       yield* wire.up;
       wire.send({ type: "page" });
-      wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data: "summon fake as scout\r" } });
+      wire.send({
+        type: "on",
+        port: "tile:t1",
+        m: { type: "keys", data: "summon fake as scout\r" },
+      });
       const rows = yield* rowsOf(join(durable, "records", "agents.jsonl"), 1);
       expect(rows[0]).toMatchObject({ kind: "summon", project: project.key });
     }),

@@ -1,6 +1,7 @@
 // The stamp laws (H3 to H9). The laws wrap the subject's ledger themselves, so every provider runs them unchanged.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit, Layer, Option, References, Result, type Tracer } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import type { Entry, NewEntry } from "../Entry.ts";
 import type * as Errors from "../Errors.ts";
@@ -67,7 +68,15 @@ import {
 } from "../Ledger.test-support.ts";
 import { Ledger } from "../Ledger.ts";
 import * as LedgerMiddleware from "../LedgerMiddleware.ts";
-import { type Subject, type SuiteOptions, ROOMY, PLAIN, OTHER, REQUESTS, everything } from "./common.test-support.ts";
+import {
+  type Subject,
+  type SuiteOptions,
+  ROOMY,
+  PLAIN,
+  OTHER,
+  REQUESTS,
+  everything,
+} from "./common.test-support.ts";
 import {
   leftRight,
   died,
@@ -84,7 +93,8 @@ import { sendOp } from "./transactions.test-support.ts";
 
 export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptions): void => {
   const run = draw(options.runs, options.timeout);
-  const { wrapped, bare, remoteOnly, throughEach, sendMove, everythingOf, twin, twins } = stampKit(subject);
+  const { wrapped, bare, remoteOnly, throughEach, sendMove, everythingOf, twin, twins } =
+    stampKit(subject);
 
   describe(`${name}: the stamp laws of a Ledger`, () => {
     // Plant: hand an append with options on unstamped (a); hand wrapRemote's append on unstamped (a); give wrap's RemoteLedger as the inner one, unstamped (a); merge the writer's metadata over the stamped one (a); apply only the first tag (b); keep the writer's value on none (b); spread `right` into `left`'s slot (b);
@@ -131,8 +141,13 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
                 expect(entry.id, `${label}: in the order sent`).toBe(want.id);
                 expect(entry.type, `${label}: the type as sent`).toBe(want.type);
-                expect(JSON.stringify(entry.body) === want.body, `${label}: the body as sent`).toBe(true);
-                expect(entry.metadata, `${label}: the stamps' slots, and the writer's others`).toEqual(want.metadata);
+                expect(JSON.stringify(entry.body) === want.body, `${label}: the body as sent`).toBe(
+                  true,
+                );
+                expect(
+                  entry.metadata,
+                  `${label}: the stamps' slots, and the writer's others`,
+                ).toEqual(want.metadata);
               }
             }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), scripts.layer)));
 
@@ -150,16 +165,19 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                     (one, other) => one.position - other.position,
                   );
 
-                  expect(read.length, `${pair.id}, ${way}: every append was kept`).toBe(moves.length);
+                  expect(read.length, `${pair.id}, ${way}: every append was kept`).toBe(
+                    moves.length,
+                  );
 
                   for (const [at, entry] of read.entries()) {
                     const move = Arr.getUnsafe(moves, at);
                     const label = `${pair.id}, ${way}, entry ${move.id} (${move.writer})`;
 
                     expect(entry.id, `${label}: in the order sent`).toBe(move.id);
-                    expect(entry.metadata, `${label}: the stamps' slots, and the writer's others`).toEqual(
-                      stampedMetadata(move.entry.metadata, pair.left, pair.right, at + 1),
-                    );
+                    expect(
+                      entry.metadata,
+                      `${label}: the stamps' slots, and the writer's others`,
+                    ).toEqual(stampedMetadata(move.entry.metadata, pair.left, pair.right, at + 1));
                   }
                 }),
               () => ({
@@ -170,7 +188,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             );
 
             // One tag's stamp, read now with no ledger: it sets `left` as Left answered on its one fill, and changes nothing else.
-            const now = yield* LedgerMiddleware.stamp(Left).pipe(Effect.provide(scripted(Left, pair.left, played())));
+            const now = yield* LedgerMiddleware.stamp(Left).pipe(
+              Effect.provide(scripted(Left, pair.left, played())),
+            );
 
             for (const move of moves) {
               const made = now(move.entry);
@@ -222,10 +242,16 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                 for (const [at, move] of moves.entries()) {
                   yield* sendMove(ledger, move, at, heads);
 
-                  expect(counted.fills(), `${way}, append ${at}: each fill ran once for it`).toEqual([at + 1, at + 1]);
+                  expect(
+                    counted.fills(),
+                    `${way}, append ${at}: each fill ran once for it`,
+                  ).toEqual([at + 1, at + 1]);
                 }
               }),
-            () => ({ wrap: LedgerMiddleware.wrap(Left, Right), wrapRemote: LedgerMiddleware.wrapRemote(Left, Right) }),
+            () => ({
+              wrap: LedgerMiddleware.wrap(Left, Right),
+              wrapRemote: LedgerMiddleware.wrapRemote(Left, Right),
+            }),
             () => {
               const each = leftRight({ kind: "counter" }, { kind: "counter" });
 
@@ -276,18 +302,28 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
             yield* ledger.transaction(() => 0);
 
-            expect(stepping.seen.left.fills, "a step that appends nothing still reads each fill once").toBe(before + 4);
+            expect(
+              stepping.seen.left.fills,
+              "a step that appends nothing still reads each fill once",
+            ).toBe(before + 4);
 
             // (d): a step that appends and gives up.
             const way = Arr.getUnsafe(abandons(texture.abandon), 0);
             const held = yield* everything(ledger, ALL_STREAMS);
 
             yield* Effect.exit(
-              ledger.transaction(abandonStep(way, texture.abandon, [], Arr.getUnsafe(ALL_STREAMS, 0), OTHER)),
+              ledger.transaction(
+                abandonStep(way, texture.abandon, [], Arr.getUnsafe(ALL_STREAMS, 0), OTHER),
+              ),
             );
 
-            expect(stepping.seen.left.fills, "an abandoned step's transaction reads each fill once").toBe(before + 5);
-            expect(yield* everything(ledger, ALL_STREAMS), "and keeps none of its appends").toEqual(held);
+            expect(
+              stepping.seen.left.fills,
+              "an abandoned step's transaction reads each fill once",
+            ).toBe(before + 5);
+            expect(yield* everything(ledger, ALL_STREAMS), "and keeps none of its appends").toEqual(
+              held,
+            );
           }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), stepping.layer)));
 
           // (c): who asked, from the layer's Caller and from the caller's.
@@ -298,7 +334,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             const ledger = yield* Ledger;
 
             yield* send(ledger, REQUESTS, "c1", PLAIN);
-            yield* send(ledger, REQUESTS, "c2", PLAIN).pipe(Effect.provideService(Caller, Caller.of({ name: route })));
+            yield* send(ledger, REQUESTS, "c2", PLAIN).pipe(
+              Effect.provideService(Caller, Caller.of({ name: route })),
+            );
             yield* ledger
               .transaction((tx) =>
                 Arr.range(1, texture.context.appended).map((at) =>
@@ -309,7 +347,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             yield* send(ledger, REQUESTS, "c4", PLAIN);
 
             expect(
-              (yield* take(ledger, REQUESTS, asRevision(0))).map((entry) => [entry.id, entry.metadata]),
+              (yield* take(ledger, REQUESTS, asRevision(0))).map((entry) => [
+                entry.id,
+                entry.metadata,
+              ]),
               "the caller's Caller wins around its call or transaction, and the layer's is the one with none",
             ).toEqual([
               ["c1", { who: top }],
@@ -317,7 +358,11 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               ...Arr.range(1, texture.context.appended).map((at) => [`c3-${at}`, { who: route }]),
               ["c4", { who: top }],
             ]);
-          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Who), whoLayer.pipe(Layer.provide(callerLayer(top))))));
+          }).pipe(
+            Effect.provide(
+              wrapped(LedgerMiddleware.wrap(Who), whoLayer.pipe(Layer.provide(callerLayer(top)))),
+            ),
+          );
         }),
       run,
     );
@@ -329,14 +374,17 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
       { texture: stampTwinTexture },
       ({ texture }) =>
         Effect.gen(function* () {
-          const scripts = () => leftRight({ kind: "counter" }, { kind: "json", value: texture.stamped.right });
+          const scripts = () =>
+            leftRight({ kind: "counter" }, { kind: "json", value: texture.stamped.right });
           const moves = stampedMoves(texture.stamped);
           const history = twinHistory(texture.twin);
           const shaped = shapes(texture.twin.shape);
           const sizes = sized(texture.twin.size);
 
           const appends = (ops: ReadonlyArray<Op>) => (ledger: Service) =>
-            Effect.forEach(ops, (op) => Effect.map(Effect.exit(sendOp(ledger, op)), answered), { concurrency: 1 });
+            Effect.forEach(ops, (op) => Effect.map(Effect.exit(sendOp(ledger, op)), answered), {
+              concurrency: 1,
+            });
 
           const groups: ReadonlyArray<{
             readonly id: string;
@@ -347,7 +395,12 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             {
               id: "(a) appends of every writer's metadata",
               program: appends(
-                moves.map((move) => ({ id: move.id, stream: move.stream, entryId: move.id, entry: move.entry })),
+                moves.map((move) => ({
+                  id: move.id,
+                  stream: move.stream,
+                  entryId: move.id,
+                  entry: move.entry,
+                })),
               ),
               streams: stampedStreams(moves),
               bytes: ROOMY,
@@ -397,9 +450,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               group.bytes,
             );
 
-            expect(ran.stamped.answers, `${group.id}: each call answers as on the unwrapped twin`).toEqual(
-              ran.unwrapped.answers,
-            );
+            expect(
+              ran.stamped.answers,
+              `${group.id}: each call answers as on the unwrapped twin`,
+            ).toEqual(ran.unwrapped.answers);
             expect(ran.stamped.log, `${group.id}: the same log`).toEqual(ran.unwrapped.log);
             expect(died(ran.stamped.answers), `${group.id}: no call died`).toEqual([]);
           }
@@ -461,20 +515,32 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
           const fixed = { kind: "json", value: texture.stamped.left } as const;
 
           for (const each of sizes) {
-            const stampedBytes = countBytes(each.stream, each.entryId, each.entry.type, each.entry.body, {
-              ...each.entry.metadata,
-              left: texture.stamped.left,
-            });
+            const stampedBytes = countBytes(
+              each.stream,
+              each.entryId,
+              each.entry.type,
+              each.entry.body,
+              {
+                ...each.entry.metadata,
+                left: texture.stamped.left,
+              },
+            );
             const extra = stampedBytes - each.bytes;
             const limit = each.limit + extra;
 
             const answer = yield* Effect.gen(function* () {
               const ledger = yield* Ledger;
 
-              return answered(yield* Effect.exit(send(ledger, each.stream, each.entryId, each.entry)));
+              return answered(
+                yield* Effect.exit(send(ledger, each.stream, each.entryId, each.entry)),
+              );
             }).pipe(
               Effect.provide(
-                wrapped(LedgerMiddleware.wrap(Left, Right), leftRight(fixed, { kind: "none" }).layer, limit),
+                wrapped(
+                  LedgerMiddleware.wrap(Left, Right),
+                  leftRight(fixed, { kind: "none" }).layer,
+                  limit,
+                ),
               ),
             );
 
@@ -485,11 +551,18 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
           // (f) at the metadata's own level, and (z): values that are no record, or that turn as they are read. Each is made new for each ledger, since
           // some count their reads: the wrapped ledger answers what the unwrapped one answers, no call dies, and no kept entry holds a writer's left.
-          const levels: ReadonlyArray<{ readonly id: string; readonly made: () => ReadonlyArray<Sample<unknown>> }> = [
-            { id: "(f) metadata", made: () => metadataShapes(texture.stamped.forged, texture.twin.shape.word) },
+          const levels: ReadonlyArray<{
+            readonly id: string;
+            readonly made: () => ReadonlyArray<Sample<unknown>>;
+          }> = [
+            {
+              id: "(f) metadata",
+              made: () => metadataShapes(texture.stamped.forged, texture.twin.shape.word),
+            },
             {
               id: "(z) a value that turns as it is read",
-              made: () => changes(texture.change).map((change) => ({ id: change.id, value: change.entry })),
+              made: () =>
+                changes(texture.change).map((change) => ({ id: change.id, value: change.entry })),
             },
           ];
 
@@ -503,7 +576,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                   made,
                   (each, at) =>
                     Effect.map(
-                      Effect.exit(sendRaw(ledger, { stream: `m${at}`, id: "e1", entry: each.value })),
+                      Effect.exit(
+                        sendRaw(ledger, { stream: `m${at}`, id: "e1", entry: each.value }),
+                      ),
                       answered,
                     ),
                   { concurrency: 1 },
@@ -525,9 +600,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             );
 
             for (const [at, id] of stamped.ids.entries()) {
-              expect(Arr.getUnsafe(stamped.answers, at), `${level.id}, ${id}: answers as with no stamp`).toBe(
-                Arr.getUnsafe(unwrapped.answers, at),
-              );
+              expect(
+                Arr.getUnsafe(stamped.answers, at),
+                `${level.id}, ${id}: answers as with no stamp`,
+              ).toBe(Arr.getUnsafe(unwrapped.answers, at));
             }
 
             expect(died(stamped.answers), `${level.id}: no call died`).toEqual([]);
@@ -537,7 +613,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
             expect(
               kept.filter(
-                (entry) => JSON.stringify(entry.metadata["left"]) !== JSON.stringify(viaText(texture.stamped.left)),
+                (entry) =>
+                  JSON.stringify(entry.metadata["left"]) !==
+                  JSON.stringify(viaText(texture.stamped.left)),
               ),
               `${level.id}: every kept entry holds Left's value, never the writer's`,
             ).toEqual([]);
@@ -554,7 +632,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
         Effect.gen(function* () {
           const scripts = leftRight({ kind: "counter" }, { kind: "counter" });
           const body = reusable(texture.json, texture.leaf);
-          const resends: ReadonlyArray<Sample<Json>> = [{ id: "the same body", value: body }, ...equalVariants(body)];
+          const resends: ReadonlyArray<Sample<Json>> = [
+            { id: "the same body", value: body },
+            ...equalVariants(body),
+          ];
 
           yield* Effect.gen(function* () {
             const ledger = yield* Ledger;
@@ -575,7 +656,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                 `${resend.id}, plain: the first Placed`,
               ).toBe(firstSaid);
               expect(
-                answered(yield* Effect.exit(send(ledger, REQUESTS, "r1", entry, { expectedRevision: 0 }))),
+                answered(
+                  yield* Effect.exit(send(ledger, REQUESTS, "r1", entry, { expectedRevision: 0 })),
+                ),
                 `${resend.id}, plain with a stale expectedRevision: the first Placed`,
               ).toBe(firstSaid);
 
@@ -587,14 +670,18 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
                   : "refused";
               });
 
-              expect(inside, `${resend.id}, inside a transaction: the first Placed`).toBe(firstSaid);
+              expect(inside, `${resend.id}, inside a transaction: the first Placed`).toBe(
+                firstSaid,
+              );
             }
 
             expect(
               scripts.seen.left.fills > 1 + resends.length,
               "the stamps' values changed since the first send",
             ).toBe(true);
-            expect(yield* everything(ledger, [REQUESTS, OTHER]), "nothing new was kept").toEqual(before);
+            expect(yield* everything(ledger, [REQUESTS, OTHER]), "nothing new was kept").toEqual(
+              before,
+            );
             expect(
               Option.map(
                 Arr.findFirst(before, (entry) => entry.id === "r1"),
@@ -627,7 +714,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             Arr.range(1, depth).reduce<Effect.Effect<A, E2, R>>(
               (inner, level) =>
                 inner.pipe(
-                  Effect.withSpan(`test.span.${at}.${level}`, { sampled: Arr.getUnsafe(sampled, level - 1) === 1 }),
+                  Effect.withSpan(`test.span.${at}.${level}`, {
+                    sampled: Arr.getUnsafe(sampled, level - 1) === 1,
+                  }),
                 ),
               Effect.flatMap(Effect.orDie(Effect.currentSpan), (span) => {
                 opened.push(traced(span));
@@ -649,7 +738,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
             yield* within(
               ledger.transaction((tx) =>
-                Arr.range(1, texture.appended).map((at) => tx.append("in/transaction", asId(`x${at}`), PLAIN)),
+                Arr.range(1, texture.appended).map((at) =>
+                  tx.append("in/transaction", asId(`x${at}`), PLAIN),
+                ),
               ),
               last.depth,
               last.sampled,
@@ -661,7 +752,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               untraced: yield* take(ledger, "untraced", asRevision(0)),
               inside: yield* take(ledger, "in/transaction", asRevision(0)),
             };
-          }).pipe(Effect.provide(wrapped(LedgerMiddleware.wrap(Trace), traceLayer)), Effect.withTracer(watch.tracer));
+          }).pipe(
+            Effect.provide(wrapped(LedgerMiddleware.wrap(Trace), traceLayer)),
+            Effect.withTracer(watch.tracer),
+          );
 
           expect(
             read.traced.map((entry) => entry.metadata),
@@ -684,9 +778,13 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
           );
           const parents = ledgerSpans
             .filter(
-              (span) => span.name === "ledger.transaction" || ledgerSpans.indexOf(span) < texture.calls.length + 1,
+              (span) =>
+                span.name === "ledger.transaction" ||
+                ledgerSpans.indexOf(span) < texture.calls.length + 1,
             )
-            .map((span) => Option.getOrUndefined(Option.map(span.parent, (parent) => parent.spanId)));
+            .map((span) =>
+              Option.getOrUndefined(Option.map(span.parent, (parent) => parent.spanId)),
+            );
 
           expect(parents, "the span around each call is its ledger span's parent").toEqual([
             ...opened.slice(0, texture.calls.length).map((trace) => trace.spanId),
@@ -712,8 +810,12 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
             return {
               span,
-              none: (yield* take(ledger, "built/none", asRevision(0))).map((entry) => entry.metadata),
-              spanned: (yield* take(ledger, "built/spanned", asRevision(0))).map((entry) => entry.metadata),
+              none: (yield* take(ledger, "built/none", asRevision(0))).map(
+                (entry) => entry.metadata,
+              ),
+              spanned: (yield* take(ledger, "built/spanned", asRevision(0))).map(
+                (entry) => entry.metadata,
+              ),
             };
           });
 
@@ -723,8 +825,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             {
               id: "Effect.withSpan around Layer.build",
               run: Effect.scoped(
-                Effect.flatMap(Layer.build(layered()).pipe(Effect.withSpan("test.build", { sampled })), (built) =>
-                  Effect.provide(calls, built),
+                Effect.flatMap(
+                  Layer.build(layered()).pipe(Effect.withSpan("test.build", { sampled })),
+                  (built) => Effect.provide(calls, built),
                 ),
               ),
             },
@@ -738,7 +841,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             const seen = yield* build.run;
 
             expect(seen.none, `${build.id}: a call with no span has no trace slot`).toEqual([{}]);
-            expect(seen.spanned, `${build.id}: a call in a span holds that span`).toEqual([{ trace: seen.span }]);
+            expect(seen.spanned, `${build.id}: a call in a span holds that span`).toEqual([
+              { trace: seen.span },
+            ]);
           }
         }),
       run,
@@ -765,7 +870,11 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               program: (ledger) =>
                 Effect.forEach(
                   moves,
-                  (move) => Effect.map(Effect.exit(send(ledger, move.stream, move.id, move.entry)), answered),
+                  (move) =>
+                    Effect.map(
+                      Effect.exit(send(ledger, move.stream, move.id, move.entry)),
+                      answered,
+                    ),
                   {
                     concurrency: 1,
                   },
@@ -797,7 +906,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             const handed: Array<NewEntry> = [];
             const stampedWatch = yield* watching;
             const twinWatch = yield* watching;
-            const scripts = leftRight({ kind: "counter" }, { kind: "json", value: texture.stamped.right });
+            const scripts = leftRight(
+              { kind: "counter" },
+              { kind: "json", value: texture.stamped.right },
+            );
 
             const runOn = (layer: Layer.Layer<Ledger, E>) =>
               Effect.gen(function* () {
@@ -805,13 +917,19 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               }).pipe(Effect.provide(layer));
 
             yield* runOn(
-              wrapped(LedgerMiddleware.wrap(Left, Right, Trace), Layer.merge(scripts.layer, traceLayer), ROOMY, handed),
+              wrapped(
+                LedgerMiddleware.wrap(Left, Right, Trace),
+                Layer.merge(scripts.layer, traceLayer),
+                ROOMY,
+                handed,
+              ),
             ).pipe(Effect.withTracer(stampedWatch.tracer));
             yield* runOn(twin(handed)).pipe(Effect.withTracer(twinWatch.tracer));
 
-            expect(spanned(stampedWatch.spans), `${group.id}: the same spans as on the twin`).toEqual(
-              spanned(twinWatch.spans),
-            );
+            expect(
+              spanned(stampedWatch.spans),
+              `${group.id}: the same spans as on the twin`,
+            ).toEqual(spanned(twinWatch.spans));
           }
 
           // (y) the secret is Left's value.
@@ -828,7 +946,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
 
               if (flow.id === "kept") {
                 expect(
-                  (yield* take(ledger, "log/stamped", asRevision(0))).map((entry) => entry.metadata),
+                  (yield* take(ledger, "log/stamped", asRevision(0))).map(
+                    (entry) => entry.metadata,
+                  ),
                   "the secret reached the ledger in Left's slot",
                 ).toEqual([{ left: secret }]);
               }
@@ -837,15 +957,23 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
             }).pipe(
               // A span of the caller's own around the flow, so what the wrapper writes on the caller's span is seen too.
               Effect.withSpan("test.flow"),
-              Effect.provide(wrapped(LedgerMiddleware.wrap(Left, Right), secretScripts(secret).layer, flow.limit)),
-              Effect.provide(log.layer),
+              Effect.provide(
+                wrapped(
+                  LedgerMiddleware.wrap(Left, Right),
+                  secretScripts(secret).layer,
+                  flow.limit,
+                ).pipe(Layer.provideMerge(log.layer)),
+              ),
               Effect.provideService(References.MinimumLogLevel, "All"),
               Effect.withTracer(watch.tracer),
             );
 
             expect(answerKind(exit), `${flow.id}: the answer`).toBe(flow.answer);
             expect(
-              showsAny([...watch.spans.map(spanText), ...log.lines, ...answerTexts(exit)], needles(texture.secret)),
+              showsAny(
+                [...watch.spans.map(spanText), ...log.lines, ...answerTexts(exit)],
+                needles(texture.secret),
+              ),
               `${flow.id}: no span, log line or answer holds the secret in any form`,
             ).toEqual([]);
           }
@@ -903,7 +1031,9 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
           ];
 
           for (const build of builds) {
-            const exit = yield* Effect.exit(Effect.scoped(Effect.suspend(() => Layer.build(build.layer))));
+            const exit = yield* Effect.exit(
+              Effect.scoped(Effect.suspend(() => Layer.build(build.layer))),
+            );
 
             expect(answerKind(exit), `${build.id}: the build dies`).toBe("defect");
             expect(defectText(exit), `${build.id}: the defect names the slot`).toContain("left");
@@ -914,7 +1044,11 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
           }
 
           // (i) a fill that dies, and a per-entry function that throws, with Right holding the secret.
-          const broken: ReadonlyArray<{ readonly id: string; readonly left: Script; readonly inStep: boolean }> = [
+          const broken: ReadonlyArray<{
+            readonly id: string;
+            readonly left: Script;
+            readonly inStep: boolean;
+          }> = [
             { id: "a fill that dies, on a plain append", left: { kind: "dies" }, inStep: false },
             { id: "a fill that dies, on a transaction", left: { kind: "dies" }, inStep: true },
             {
@@ -938,7 +1072,10 @@ export const stamps = <E>(name: string, subject: Subject<E>, options: SuiteOptio
               const call: Effect.Effect<unknown, Errors.Refusal | Errors.Failure> = each.inStep
                 ? ledger.transaction((tx) =>
                     [1, 2, 3].map((at) =>
-                      tx.append(REQUESTS, asId(`i${at}`), { type: "T", body: { leaf: texture.leaf } }),
+                      tx.append(REQUESTS, asId(`i${at}`), {
+                        type: "T",
+                        body: { leaf: texture.leaf },
+                      }),
                     ),
                   )
                 : send(ledger, REQUESTS, "i1", { type: "T", body: { leaf: texture.leaf } });

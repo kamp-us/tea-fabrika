@@ -2,4 +2,8 @@
 import * as MembershipTest from "./MembershipTest.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 
-MembershipTest.submissionsSuite("memory", { log: MemoryLog.layer }, { runs: 100, timeout: 120_000 });
+MembershipTest.submissionsSuite(
+  "memory",
+  { log: MemoryLog.layer },
+  { runs: 100, timeout: 120_000 },
+);

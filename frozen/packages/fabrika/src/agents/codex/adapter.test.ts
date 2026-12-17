@@ -10,9 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, Stream } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { formOf } from "../agent/core.ts";
 import type { AdapterTurn } from "../agent/turn.ts";
 import { codexAdapter, codexFolders, rawOfLine } from "./adapter.ts";
@@ -52,7 +54,10 @@ describe("the folders Codex's own binary runs from", () => {
     const bin = join(owner, ".local/bin");
     mkdirSync(bin, { recursive: true });
     symlinkSync(target, join(bin, "codex"));
-    expect(codexFolders("codex", owner, { PATH: `/nowhere:${bin}` })).toEqual([bin, join(owner, ".codex/packages")]);
+    expect(codexFolders("codex", owner, { PATH: `/nowhere:${bin}` })).toEqual([
+      bin,
+      join(owner, ".codex/packages"),
+    ]);
   });
 
   it("never opens the folder this process runs in", () => {
@@ -66,7 +71,10 @@ describe("the folders Codex's own binary runs from", () => {
     const second = join(owner, "second/bin");
     program(join(first, "codex"));
     program(join(second, "codex"));
-    expect(codexFolders("codex", owner, { PATH: `${first}:${second}` })).toEqual([first, join(owner, "first")]);
+    expect(codexFolders("codex", owner, { PATH: `${first}:${second}` })).toEqual([
+      first,
+      join(owner, "first"),
+    ]);
   });
 
   it("skips a PATH entry that is not absolute, which would mean this process's folder", () => {
@@ -76,7 +84,10 @@ describe("the folders Codex's own binary runs from", () => {
   it("keeps a path it is given", () => {
     const given = join(owner, "tools/bin/codex");
     program(given);
-    expect(codexFolders(given, owner, { PATH: "" })).toEqual([join(owner, "tools/bin"), join(owner, "tools")]);
+    expect(codexFolders(given, owner, { PATH: "" })).toEqual([
+      join(owner, "tools/bin"),
+      join(owner, "tools"),
+    ]);
   });
 });
 
@@ -187,7 +198,9 @@ describe("how a prompt reaches Codex", () => {
   // Both pipes full, each side waiting on the other, if the adapter wrote the whole prompt before it
   // read a line. More than any pipe holds, each way.
   it("a Codex that prints a lot before it reads a word still gets the prompt and ends its turn", async () => {
-    const codex = standIn(`head -c 1000000 /dev/zero | tr '\\0' 'x'\necho\n${KEEPS}\n${ENDS_A_TURN}`);
+    const codex = standIn(
+      `head -c 1000000 /dev/zero | tr '\\0' 'x'\necho\n${KEEPS}\n${ENDS_A_TURN}`,
+    );
     const raws = await Effect.runPromise(turnOn(codex, { prompt: OVER_EVERY_LIMIT }));
     expect(stdinOf(codex) === OVER_EVERY_LIMIT).toBe(true);
     expect([...raws].at(-1)).toMatchObject({ _tag: "ended" });

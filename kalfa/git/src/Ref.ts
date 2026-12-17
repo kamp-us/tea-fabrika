@@ -7,6 +7,7 @@
  */
 import { Option, Result, Schema } from "effect";
 import * as Ordering from "effect/Order";
+
 import { CommitId } from "./CommitId.ts";
 import { byBytes } from "./internal/object.ts";
 
@@ -15,7 +16,8 @@ const HEADS = "refs/heads/";
 // Characters git refuses anywhere in a name: space, "~ ^ : ? * [ \", DEL and every control character.
 const FORBIDDEN = new Set([" ", "~", "^", ":", "?", "*", "[", "\\", "\u007F"]);
 
-const isForbidden = (character: string): boolean => FORBIDDEN.has(character) || (character.codePointAt(0) ?? 0) < 0x20;
+const isForbidden = (character: string): boolean =>
+  FORBIDDEN.has(character) || (character.codePointAt(0) ?? 0) < 0x20;
 
 // A lone surrogate has no UTF-8 bytes. A pair is one code point and never matches.
 const LONE_SURROGATE = /\p{Surrogate}/u;
@@ -50,9 +52,9 @@ const isBranchName = (text: string): boolean =>
  *
  * @category models
  */
-export const RefName = Schema.String.check(Schema.makeFilter(isRefName, { title: "a git ref name" })).pipe(
-  Schema.brand("@kalfa/git/RefName"),
-);
+export const RefName = Schema.String.check(
+  Schema.makeFilter(isRefName, { title: "a git ref name" }),
+).pipe(Schema.brand("@kalfa/git/RefName"));
 
 export type RefName = typeof RefName.Type;
 
@@ -65,9 +67,9 @@ export type RefName = typeof RefName.Type;
  *
  * @category models
  */
-export const BranchName = Schema.String.check(Schema.makeFilter(isBranchName, { title: "a git branch name" })).pipe(
-  Schema.brand("@kalfa/git/BranchName"),
-);
+export const BranchName = Schema.String.check(
+  Schema.makeFilter(isBranchName, { title: "a git branch name" }),
+).pipe(Schema.brand("@kalfa/git/BranchName"));
 
 export type BranchName = typeof BranchName.Type;
 
@@ -86,19 +88,22 @@ export class Ref extends Schema.Class<Ref, { readonly brand: unique symbol }>("@
  *
  * @category errors
  */
-export class BadRefName extends Schema.TaggedError<BadRefName, { readonly brand: unique symbol }>()("BadRefName", {
-  text: Schema.String,
-}) {}
+export class BadRefName extends Schema.TaggedError<BadRefName, { readonly brand: unique symbol }>()(
+  "BadRefName",
+  {
+    text: Schema.String,
+  },
+) {}
 
 /**
  * The failure of `branch`: the text is not a branch name.
  *
  * @category errors
  */
-export class BadBranchName extends Schema.TaggedError<BadBranchName, { readonly brand: unique symbol }>()(
-  "BadBranchName",
-  { text: Schema.String },
-) {}
+export class BadBranchName extends Schema.TaggedError<
+  BadBranchName,
+  { readonly brand: unique symbol }
+>()("BadBranchName", { text: Schema.String }) {}
 
 /**
  * Reads a ref name from text.

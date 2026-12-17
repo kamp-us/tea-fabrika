@@ -9,6 +9,7 @@
  * that carries no data. The view holds no state of its own: one person's selection or scroll is the page's.
  */
 import { Option, Schema } from "effect";
+
 import { runnableOf } from "./internal/parts.ts";
 import type { Down } from "./internal/schemas.ts";
 import type { Timeout } from "./internal/timers.ts";
@@ -24,7 +25,15 @@ import type { Page } from "./ViewPage.ts";
 export type InputOf<P> =
   P extends Program<infer _Name, infer _Args, infer In, infer _Out, infer _E, infer _R, infer _I>
     ? In
-    : P extends Supervised<infer _Name, infer _Args, infer In, infer _Out, infer _E, infer _R, infer _I>
+    : P extends Supervised<
+          infer _Name,
+          infer _Args,
+          infer In,
+          infer _Out,
+          infer _E,
+          infer _R,
+          infer _I
+        >
       ? In
       : never;
 
@@ -36,7 +45,15 @@ export type InputOf<P> =
 export type OutputOf<P> =
   P extends Program<infer _Name, infer _Args, infer _In, infer Out, infer _E, infer _R, infer _I>
     ? Out
-    : P extends Supervised<infer _Name, infer _Args, infer _In, infer Out, infer _E, infer _R, infer _I>
+    : P extends Supervised<
+          infer _Name,
+          infer _Args,
+          infer _In,
+          infer Out,
+          infer _E,
+          infer _R,
+          infer _I
+        >
       ? Out
       : never;
 
@@ -120,7 +137,9 @@ export interface View<P, Node> extends ViewOptions<P, Node> {
 }
 
 /** The rows of a key set, each key once with the tag it presses. A key under two tags dies, naming the key and both tags. */
-const rowsOf = (keys: Readonly<Record<string, ReadonlyArray<string> | undefined>>): ReadonlyMap<string, string> => {
+const rowsOf = (
+  keys: Readonly<Record<string, ReadonlyArray<string> | undefined>>,
+): ReadonlyMap<string, string> => {
   const pressed = new Map<string, string>();
 
   for (const [tag, row] of Object.entries(keys)) {
@@ -165,7 +184,8 @@ export const define = <P extends Any, Node>(
  */
 export const pressCodec = <P extends Any, Node>(
   view: View<P, Node>,
-): Schema.Codec<Pressable<P>, Schema.Json> | undefined => inputCodec<Pressable<P>>(runnableOf(view.program).parts);
+): Schema.Codec<Pressable<P>, Schema.Json> | undefined =>
+  inputCodec<Pressable<P>>(runnableOf(view.program).parts);
 
 /**
  * The input one keystroke presses, or none: a key no row holds, which the frame keeps for itself. The input is built as `{ _tag }` and decoded
@@ -173,7 +193,10 @@ export const pressCodec = <P extends Any, Node>(
  *
  * @category reads
  */
-export const keyed = <P extends Any, Node>(view: View<P, Node>, key: string): Option.Option<Pressable<P>> => {
+export const keyed = <P extends Any, Node>(
+  view: View<P, Node>,
+  key: string,
+): Option.Option<Pressable<P>> => {
   const codec = pressCodec(view);
   const tag = rowsOf(view.keys ?? {}).get(key);
 

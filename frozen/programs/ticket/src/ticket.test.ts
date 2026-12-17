@@ -1,4 +1,12 @@
-import { Ledger, memoryStorage, offer, type PayloadOf, start, streams, type Word } from "@kampus/fabrika-old";
+import {
+  Ledger,
+  memoryStorage,
+  offer,
+  type PayloadOf,
+  start,
+  streams,
+  type Word,
+} from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { type CodeFact, nameOf } from "@kampus/pipeline/tickets/ticket";
 import { Tickets, ticketsOnLedger } from "@kampus/pipeline/tickets/tickets";
@@ -6,6 +14,7 @@ import { Author, pullRequestsOf } from "@tea-fabrika/tracker";
 import { LANE, OWNER, SEVEN, SEVEN_BODY, SEVEN_TITLE } from "@tea-fabrika/tracker/seven";
 import { Effect, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { ticket, writeOf } from "./index.ts";
 import { type Shown, shownOf } from "./view.ts";
 
@@ -58,8 +67,10 @@ const session = (ledger: Ledger["Service"], flags: { readonly ticket?: number } 
     }
 
     const { run } = started;
-    const say = <K extends keyof Inputs & string>(input: K, value: PayloadOf<Inputs[K]>): Effect.Effect<Word> =>
-      offer(run, input, value);
+    const say = <K extends keyof Inputs & string>(
+      input: K,
+      value: PayloadOf<Inputs[K]>,
+    ): Effect.Effect<Word> => offer(run, input, value);
     const pick = (n: number): Effect.Effect<Word> => offer(run, "ticket", n);
     const until = (ok: (shown: Shown) => boolean) =>
       run.machines.tickets.changes.pipe(
@@ -71,7 +82,13 @@ const session = (ledger: Ledger["Service"], flags: { readonly ticket?: number } 
       );
     return { run, say, pick, until, sent, close: started.close };
   }).pipe(
-    Effect.provide(Layer.mergeAll(Layer.succeed(Ledger, ledger), Layer.succeed(Author, OWNER), pullRequestsOf([]))),
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(Ledger, ledger),
+        Layer.succeed(Author, OWNER),
+        pullRequestsOf([]),
+      ),
+    ),
   );
 
 describe("the ticket program", () => {
@@ -184,7 +201,8 @@ describe("the ticket program", () => {
         const three = yield* until((s) => (s.page?.opened.ticket.timeline.length ?? 0) === 2);
         yield* pick(7);
         const seven = yield* until(
-          (s) => s.page?.opened.ticket.number === 7 && (s.page?.opened.ticket.timeline.length ?? 0) > 7,
+          (s) =>
+            s.page?.opened.ticket.number === 7 && (s.page?.opened.ticket.timeline.length ?? 0) > 7,
         );
         yield* pick(4);
         const four = yield* until((s) => s.page?.opened.ticket.number === 4);

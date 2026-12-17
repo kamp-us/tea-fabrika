@@ -47,6 +47,7 @@ import type * as Digest from "effect/crypto/Digest";
 import type * as Duration from "effect/Duration";
 import type * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+
 import { Setting, SettingGroup } from "./index.ts";
 import { Update } from "./internal/apply.ts";
 
@@ -114,7 +115,10 @@ const liveLast = base.pipe(
 
 // FO6 (ticket 1842): file-only is a mark in the type, as `live` is. The same combinators, with `fileOnly` and `live` in
 // each order and among the others.
-const fileOnlyAlone = base.pipe(Setting.withDescription("Who carries a rule over."), Setting.fileOnly);
+const fileOnlyAlone = base.pipe(
+  Setting.withDescription("Who carries a rule over."),
+  Setting.fileOnly,
+);
 
 const fileOnlyFirst = base.pipe(
   Setting.fileOnly,
@@ -200,8 +204,11 @@ const refusals = () => [
   // @ts-expect-error FO6: a live file-only setting is not made file-only twice
   fileOnlyFirst.pipe(Setting.fileOnly),
 
-  // @ts-expect-error FO6: a file-only setting has no flag, so a hand-written record that names it does not compile
-  SettingGroup.layer(fileOnlyGroup, { version: "1.2.3", flags: { "delivery.carry-rule": Option.none<string>() } }),
+  SettingGroup.layer(fileOnlyGroup, {
+    version: "1.2.3",
+    // @ts-expect-error FO6: a file-only setting has no flag, so a hand-written record that names it does not compile
+    flags: { "delivery.carry-rule": Option.none<string>() },
+  }),
 
   Effect.gen(function* () {
     // @ts-expect-error T4: a setting is not an Effect, it is read only through its group
@@ -218,7 +225,9 @@ it("T1 type: a setting piped through any of the four combinators, in any order, 
   expectTypeOf(restartD).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, false, true>>();
   expectTypeOf(base).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, false>>();
   expectTypeOf(liveFirst).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
-  expectTypeOf(liveMiddle).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
+  expectTypeOf(liveMiddle).toEqualTypeOf<
+    Setting.Setting<"delivery.carry-rule", Rule, true, true>
+  >();
   expectTypeOf(liveLast).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
   expectTypeOf(liveLast.live).toEqualTypeOf<true>();
   expectTypeOf(liveLast.fileOnly).toEqualTypeOf<true>();
@@ -228,10 +237,18 @@ it("T1 type: a setting piped through any of the four combinators, in any order, 
 });
 
 it("FO6 type: a setting piped through `fileOnly` and `live` with the others, in any order, carries both marks, a group reads a live file-only setting as `Live`, and a file-only setting has no flag", () => {
-  expectTypeOf(fileOnlyAlone).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, false, true>>();
-  expectTypeOf(fileOnlyFirst).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
-  expectTypeOf(fileOnlyLast).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
-  expectTypeOf(fileOnlyMiddle).toEqualTypeOf<Setting.Setting<"delivery.carry-rule", Rule, true, true>>();
+  expectTypeOf(fileOnlyAlone).toEqualTypeOf<
+    Setting.Setting<"delivery.carry-rule", Rule, false, true>
+  >();
+  expectTypeOf(fileOnlyFirst).toEqualTypeOf<
+    Setting.Setting<"delivery.carry-rule", Rule, true, true>
+  >();
+  expectTypeOf(fileOnlyLast).toEqualTypeOf<
+    Setting.Setting<"delivery.carry-rule", Rule, true, true>
+  >();
+  expectTypeOf(fileOnlyMiddle).toEqualTypeOf<
+    Setting.Setting<"delivery.carry-rule", Rule, true, true>
+  >();
   expectTypeOf(fileOnlyAlone.fileOnly).toEqualTypeOf<true>();
   expectTypeOf(fileOnlyAlone.live).toEqualTypeOf<false>();
   expectTypeOf(fileOnlyLast.fileOnly).toEqualTypeOf<true>();
@@ -273,7 +290,9 @@ it("T3 type: yielding a group needs its layer, and the layer leaves only the fil
     SettingGroup.Identifier<"demo", typeof group.settings>
   >();
   expectTypeOf<typeof program>().not.toExtend<Effect.Effect<unknown, unknown, never>>();
-  expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
+  expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
   expectTypeOf<Effect.Error<typeof provided>>().toEqualTypeOf<SettingGroup.SettingsError>();
   expectTypeOf<Layer.Success<typeof demoLayer>>().toEqualTypeOf<
     SettingGroup.Identifier<"demo", typeof group.settings>
@@ -291,9 +310,20 @@ it("T4 type: a default of the wrong type, an empty or misnamed file list, a seco
 
 it("T5 type: the layer's only error is SettingsError with its ten reasons, and a file is the repo's or the user's", () => {
   expectTypeOf<Layer.Error<typeof demoLayer>>().toEqualTypeOf<SettingGroup.SettingsError>();
-  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
+  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
   expectTypeOf<SettingGroup.SettingsError["reason"]>().toEqualTypeOf<
-    "version" | "syntax" | "unknown" | "scope" | "invalid" | "missing" | "read" | "edit" | "write" | "snapshot"
+    | "version"
+    | "syntax"
+    | "unknown"
+    | "scope"
+    | "invalid"
+    | "missing"
+    | "read"
+    | "edit"
+    | "write"
+    | "snapshot"
   >();
   expectTypeOf<Setting.File>().toEqualTypeOf<"repo" | "user">();
 });
@@ -304,10 +334,18 @@ const snapshots = SettingGroup.snapshots(group);
 
 it("SN11 type: `snapshots(group)` is exactly a stream of snapshots that cannot fail and needs the group's layer and the digest", () => {
   expectTypeOf<typeof snapshots>().toEqualTypeOf<
-    Stream.Stream<SettingGroup.Snapshot, never, SettingGroup.Identifier<"demo", typeof group.settings> | Digest.Digest>
+    Stream.Stream<
+      SettingGroup.Snapshot,
+      never,
+      SettingGroup.Identifier<"demo", typeof group.settings> | Digest.Digest
+    >
   >();
-  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
-  expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
+  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
+  expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
 });
 
 // SN12: the receiver's layer needs what the stream needs and the digest, and no file system, no path and no
@@ -318,7 +356,9 @@ class Carrier extends Context.Service<Carrier, { readonly name: string }>()("Car
 // Real streams, so the file runs as well as compiles: the module builds `received` when Vitest loads it.
 const carried: Stream.Stream<unknown, never, Carrier> = Stream.empty;
 
-const failing: Stream.Stream<unknown, Error, Carrier> = Stream.fail(new Error("the carrier failed"));
+const failing: Stream.Stream<unknown, Error, Carrier> = Stream.fail(
+  new Error("the carrier failed"),
+);
 
 const received = SettingGroup.layerFromSnapshots(group, carried);
 
@@ -343,7 +383,9 @@ it("SN12 type: `layerFromSnapshots(group, s)` is exactly a layer of the group's 
   >();
   expectTypeOf<Layer.Success<typeof received>>().toEqualTypeOf<Layer.Success<typeof demoLayer>>();
   expectTypeOf<Layer.Services<typeof received>>().toEqualTypeOf<Carrier | Digest.Digest>();
-  expectTypeOf<Effect.Success<Effect.Effect<Effect.Success<typeof group>>>>().toEqualTypeOf<Values>();
+  expectTypeOf<
+    Effect.Success<Effect.Effect<Effect.Success<typeof group>>>
+  >().toEqualTypeOf<Values>();
   expectTypeOf<keyof Restart>().toEqualTypeOf<"_tag" | "name">();
 });
 
@@ -357,8 +399,12 @@ const texts = () => [
 
 it("X4 type: `jsonSchema(group, file)` and `reference(group)` answer a string, and a file other than the repo's or the user's does not compile", () => {
   expectTypeOf(texts).toBeFunction();
-  expectTypeOf<ReturnType<typeof SettingGroup.jsonSchema<"demo", typeof group.settings>>>().toEqualTypeOf<string>();
-  expectTypeOf<ReturnType<typeof SettingGroup.reference<"demo", typeof group.settings>>>().toEqualTypeOf<string>();
+  expectTypeOf<
+    ReturnType<typeof SettingGroup.jsonSchema<"demo", typeof group.settings>>
+  >().toEqualTypeOf<string>();
+  expectTypeOf<
+    ReturnType<typeof SettingGroup.reference<"demo", typeof group.settings>>
+  >().toEqualTypeOf<string>();
   expectTypeOf<
     Parameters<typeof SettingGroup.jsonSchema<"demo", typeof group.settings>>[1]
   >().toEqualTypeOf<Setting.File>();
@@ -370,7 +416,9 @@ const Slug = Schema.String.pipe(Schema.brand("Slug"));
 
 // A struct with a brand has no index signature left, so it is the case that needs the brand line of `NotPlain`; a
 // record with an index signature keeps its own.
-const Marked = Schema.Struct({ a: Schema.String, b: Schema.Array(Schema.Int) }).pipe(Schema.brand("Marked"));
+const Marked = Schema.Struct({ a: Schema.String, b: Schema.Array(Schema.Int) }).pipe(
+  Schema.brand("Marked"),
+);
 
 const Weights = Schema.Record(Schema.String, Schema.Finite).pipe(Schema.brand("Weights"));
 
@@ -378,7 +426,8 @@ const Weights = Schema.Record(Schema.String, Schema.Finite).pipe(Schema.brand("W
 const Wait = Schema.String.check(
   Schema.makeFilter(
     (text: string) =>
-      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) || "a length of time, as 10 seconds",
+      Option.isSome(Schema.decodeUnknownOption(Schema.DurationFromString)(text)) ||
+      "a length of time, as 10 seconds",
   ),
 );
 
@@ -400,10 +449,14 @@ const Dated: Schema.Codec<Dated> = Schema.Struct({
 // from "assignable one way": the inner record must still be read for its `Date`.
 const Deep = Schema.Struct({
   x: Schema.optionalKey(Schema.Int),
-  y: Schema.optionalKey(Schema.Struct({ x: Schema.optionalKey(Schema.Int), z: Schema.optionalKey(Schema.Date) })),
+  y: Schema.optionalKey(
+    Schema.Struct({ x: Schema.optionalKey(Schema.Int), z: Schema.optionalKey(Schema.Date) }),
+  ),
 });
 
-class Box extends Schema.Class<Box, { readonly brand: unique symbol }>("Box")({ size: Schema.Finite }) {}
+class Box extends Schema.Class<Box, { readonly brand: unique symbol }>("Box")({
+  size: Schema.Finite,
+}) {}
 
 // An interface and a type with the same fields: the decision refuses the first and accepts the second, since a type
 // alias of an object literal has an implicit index signature and an interface has none.
@@ -426,14 +479,19 @@ interface Corner {
 const Corner: Schema.Codec<Corner> = Schema.Struct({ x: Schema.optionalKey(Schema.Finite) });
 
 // A nominal struct: its type is a class, so it is refused as one.
-class Person extends Schema.Opaque<Person, { readonly brand: "Person" }>()(Schema.Struct({ name: Schema.String })) {}
+class Person extends Schema.Opaque<Person, { readonly brand: "Person" }>()(
+  Schema.Struct({ name: Schema.String }),
+) {}
 
 const plain = () => [
   Setting.make("plain.slug", Slug),
   Setting.make("plain.weights", Weights),
   Setting.make("plain.marked", Marked),
   Setting.make("plain.table", Schema.Record(Schema.String, Schema.Finite)),
-  Setting.make("plain.pair", Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) })),
+  Setting.make(
+    "plain.pair",
+    Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) }),
+  ),
   Setting.make("plain.wait", Wait),
   Setting.make("plain.tree", Tree),
   Setting.make("plain.spot", Spot),
@@ -496,9 +554,13 @@ it("T6 type: a setting's value is plain data, and the part that is not is named"
   expectTypeOf<
     Setting.NotPlain<{ readonly commits: number; readonly time: Duration.Duration }>
   >().toEqualTypeOf<Duration.Duration>();
-  expectTypeOf<Setting.NotPlain<{ readonly a: number; readonly b: ReadonlyArray<string> }>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Setting.NotPlain<{ readonly a: number; readonly b: ReadonlyArray<string> }>
+  >().toEqualTypeOf<never>();
   expectTypeOf<Setting.NotPlain<Point>>().toEqualTypeOf<Point>();
-  expectTypeOf<Setting.NotPlain<{ readonly at: Point; readonly n: number }>>().toEqualTypeOf<Point>();
+  expectTypeOf<
+    Setting.NotPlain<{ readonly at: Point; readonly n: number }>
+  >().toEqualTypeOf<Point>();
   expectTypeOf<Setting.NotPlain<Spot>>().toEqualTypeOf<never>();
 });
 
@@ -538,8 +600,12 @@ it("T7 type: a set and a remove each answer an Effect of the text, failing only 
   expectTypeOf<ReturnType<typeof editing.set<typeof carry>>>().toEqualTypeOf<
     Effect.Effect<string, SettingGroup.SettingsError>
   >();
-  expectTypeOf<ReturnType<typeof editing.remove>>().toEqualTypeOf<Effect.Effect<string, SettingGroup.SettingsError>>();
-  expectTypeOf<Effect.Services<ReturnType<typeof editing.set<typeof port>>>>().toEqualTypeOf<never>();
+  expectTypeOf<ReturnType<typeof editing.remove>>().toEqualTypeOf<
+    Effect.Effect<string, SettingGroup.SettingsError>
+  >();
+  expectTypeOf<
+    Effect.Services<ReturnType<typeof editing.set<typeof port>>>
+  >().toEqualTypeOf<never>();
   expectTypeOf<Effect.Services<ReturnType<typeof editing.remove>>>().toEqualTypeOf<never>();
   expectTypeOf<ReturnType<typeof SettingGroup.edit<"demo", typeof group.settings>>>().toEqualTypeOf<
     SettingGroup.Edit<typeof group.settings>
@@ -572,13 +638,19 @@ const onDisk = () => [
 
 it("T9 type: a disk set and remove each answer an Effect of nothing, failing only with SettingsError and needing the file system and the path service, and the wrong setting, value or file does not compile", () => {
   expectTypeOf(onDisk).toBeFunction();
-  expectTypeOf<ReturnType<typeof SettingGroup.set<"demo", typeof group.settings, typeof port>>>().toEqualTypeOf<
+  expectTypeOf<
+    ReturnType<typeof SettingGroup.set<"demo", typeof group.settings, typeof port>>
+  >().toEqualTypeOf<
     Effect.Effect<void, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path>
   >();
-  expectTypeOf<ReturnType<typeof SettingGroup.set<"demo", typeof group.settings, typeof carry>>>().toEqualTypeOf<
+  expectTypeOf<
+    ReturnType<typeof SettingGroup.set<"demo", typeof group.settings, typeof carry>>
+  >().toEqualTypeOf<
     Effect.Effect<void, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path>
   >();
-  expectTypeOf<ReturnType<typeof SettingGroup.remove<"demo", typeof group.settings>>>().toEqualTypeOf<
+  expectTypeOf<
+    ReturnType<typeof SettingGroup.remove<"demo", typeof group.settings>>
+  >().toEqualTypeOf<
     Effect.Effect<void, SettingGroup.SettingsError, FileSystem.FileSystem | Path.Path>
   >();
 });
@@ -587,11 +659,21 @@ it("T9 type: a disk set and remove each answer an Effect of nothing, failing onl
 // of the failure, and a raw cause does not compile. This function is never called.
 const errors = () => [
   new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c" }),
-  new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: Redacted.make(new Error("x")) }),
+  new SettingGroup.SettingsError({
+    reason: "read",
+    fault: "f",
+    closing: "c",
+    cause: Redacted.make(new Error("x")),
+  }),
   new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: undefined }),
 
-  // @ts-expect-error RF7: a raw failure is not a hidden one
-  new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: new Error("x") }),
+  new SettingGroup.SettingsError({
+    reason: "read",
+    fault: "f",
+    closing: "c",
+    // @ts-expect-error RF7: a raw failure is not a hidden one
+    cause: new Error("x"),
+  }),
 
   // @ts-expect-error RF7: a text is not a hidden one
   new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: "x" }),
@@ -599,7 +681,9 @@ const errors = () => [
 
 it("RF7 type: a SettingsError's cause is a Redacted of anything, or none, and a raw cause does not compile", () => {
   expectTypeOf(errors).toBeFunction();
-  expectTypeOf<SettingGroup.SettingsError["cause"]>().toEqualTypeOf<Redacted.Redacted<unknown> | undefined>();
+  expectTypeOf<SettingGroup.SettingsError["cause"]>().toEqualTypeOf<
+    Redacted.Redacted<unknown> | undefined
+  >();
 });
 
 // P8: a settings error holds its place and its diagnostic as data. `place` is a `Diagnostic.Place` or nothing, `diagnostic`
@@ -633,7 +717,9 @@ const placed = () => [
 it("P8 type: a SettingsError's place is a Diagnostic.Place or none, its diagnostic is the carried one or none, fault and closing are text, `file` and `line` are gone, and an environment place with a line does not compile", () => {
   expectTypeOf(placed).toBeFunction();
   expectTypeOf<SettingGroup.SettingsError["place"]>().toEqualTypeOf<Diagnostic.Place | undefined>();
-  expectTypeOf<SettingGroup.SettingsError["diagnostic"]>().toEqualTypeOf<Diagnostic.Carried | undefined>();
+  expectTypeOf<SettingGroup.SettingsError["diagnostic"]>().toEqualTypeOf<
+    Diagnostic.Carried | undefined
+  >();
   expectTypeOf<SettingGroup.SettingsError["fault"]>().toEqualTypeOf<string>();
   expectTypeOf<SettingGroup.SettingsError["closing"]>().toEqualTypeOf<string>();
   expectTypeOf<Extract<keyof SettingGroup.SettingsError, "file" | "line">>().toEqualTypeOf<never>();

@@ -6,13 +6,35 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { Mailbox, ProcessManager, ProcessStore, SessionManager, Writer } from "../coordination/index.ts";
+import {
+  Mailbox,
+  ProcessManager,
+  ProcessStore,
+  SessionManager,
+  Writer,
+} from "../coordination/index.ts";
 import type { LedgerError } from "../ledger/Ledger.ts";
 import { InputId } from "../ledger/Log.ts";
-import { A, brain, data, first, from, ids, PIDS, storage } from "../processes/Process.test-support.ts";
+import {
+  A,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  PIDS,
+  storage,
+} from "../processes/Process.test-support.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { recoveryStore } from "./RecoveryStore.ts";
 import { type Descriptor, ProgramRunner } from "./Runner.ts";
@@ -39,7 +61,8 @@ type Wiring = {
   fault: (cut: string) => Effect.Effect<void, LedgerError>;
 };
 
-const runnerLayer: (p: Descriptor, options: Wiring) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
+const runnerLayer: (p: Descriptor, options: Wiring) => ReturnType<typeof ProgramRunner.layer> =
+  ProgramRunner.layer;
 
 /** A saved recovery row, decoded as the store writes it. */
 const decodeRow = Schema.decodeUnknownSync(Schema.fromJsonString(Supervision));
@@ -140,7 +163,9 @@ export const world = (where: Where) => {
   const input = (id: string, n: number): Incoming => ({
     id,
     envelope: {
-      id: Schema.decodeUnknownSync(InputId)(`input_0000000000e008${String(++sent).padStart(12, "0")}`),
+      id: Schema.decodeUnknownSync(InputId)(
+        `input_0000000000e008${String(++sent).padStart(12, "0")}`,
+      ),
       by: owner,
       arrivedAt: 0,
       input: { _tag: "add", n },
@@ -181,7 +206,8 @@ export const world = (where: Where) => {
               const m = yield* Mailbox;
 
               return {
-                append: (i: Incoming) => m.send(NAME, i.id, i.envelope.input, from({ parent: i.envelope.id })),
+                append: (i: Incoming) =>
+                  m.send(NAME, i.id, i.envelope.input, from({ parent: i.envelope.id })),
                 commit: () => Effect.die("this program has no write Cmd"),
                 own: () => Effect.die("this program has no write Cmd"),
               };

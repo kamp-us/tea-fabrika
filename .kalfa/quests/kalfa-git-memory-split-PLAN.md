@@ -97,36 +97,39 @@ The shared laws stay one suite for any adapter. The memory side runs them in par
 // kalfa/git/src/SharedLaws.test-support.ts, a sketch. Today's RepositoryTest.ts, git mv'd: its helpers and S1 to S36,
 // cut into group functions in today's order. Not exported from /test, so K4 does not change.
 import { describe } from "@effect/vitest";
+
 import * as Rebase from "./Rebase.test-support.ts";
-import * as Squash from "./Squash.test-support.ts";
 import type { Run } from "./Rebase.test-support.ts";
 import type { Subject, SuiteOptions } from "./RepositoryTest.ts";
+import * as Squash from "./Squash.test-support.ts";
 
 type Laws = (subject: Subject, run: Run) => void;
 
-const reads: Laws = (subject, run) => { /* S1, S2, S3, S4, moved as they are */ };
+const reads: Laws = (subject, run) => {
+  /* S1, S2, S3, S4, moved as they are */
+};
 // ... history, spans, ... tree-edits: each a contiguous slice of today's suite body.
 
 /** Every law group, in the order the suite registers them. A new law joins a group; a new group needs its memory file (K6). */
 export const GROUPS = {
-  reads,              // S1 S2 S3 S4
-  history,            // S5 S6 S7 S8
-  spans,              // S9
+  reads, // S1 S2 S3 S4
+  history, // S5 S6 S7 S8
+  spans, // S9
   "no-working-copy": noWorkingCopy, // S10
   "patch-ids": patchIds, // S11 S11b S20 S21 S17
-  ranges,             // S18 S22
-  diffs,              // S23 S24 S19
-  writes,             // S12 S13 S14
-  files,              // S25 S26 S27 S28
-  text,               // S29 S30 S36
+  ranges, // S18 S22
+  diffs, // S23 S24 S19
+  writes, // S12 S13 S14
+  files, // S25 S26 S27 S28
+  text, // S29 S30 S36
   "tree-edits": treeEdits, // S31 S32 S33
-  rebase: Rebase.clean,            // S37 S38
-  "rebase-checks": Rebase.checks,  // S39 S40
-  "rebase-span": Rebase.span,      // S41
-  squash: Squash.clean,            // S42
-  "squash-empty": Squash.empty,    // S43 S44
-  "squash-checks": Squash.checks,  // S45
-  "squash-span": Squash.span,      // S46
+  rebase: Rebase.clean, // S37 S38
+  "rebase-checks": Rebase.checks, // S39 S40
+  "rebase-span": Rebase.span, // S41
+  squash: Squash.clean, // S42
+  "squash-empty": Squash.empty, // S43 S44
+  "squash-checks": Squash.checks, // S45
+  "squash-span": Squash.span, // S46
 } as const satisfies Record<string, Laws>;
 
 export type Group = keyof typeof GROUPS;
@@ -230,34 +233,34 @@ No new generator. M7 reuses `textureArb` and `shapes(texture)` from `History.tes
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (turns it red) | File |
-|---|---|---|---|---|
-| Every law the old file held runs, by its full name, in exactly one file: 6 M-laws and the 43 shared laws, `memory: the shared laws of Repository > <title>` unchanged | test, one-off in the PR | the JSON report of the old file (49 names) against the reports of the new files | drop a group from `GROUPS`; move a law out of its group into nowhere | the PR body: the two name lists and their diff, which is empty |
-| K6 each key of `GROUPS` has exactly one file `MemoryRepository.<key>.test.ts`, and no other `MemoryRepository.*.test.ts` but `MemoryRepository.test.ts` | test | scenario: the package's files as git lists them (`filesUnder`, as K2 does) | delete `MemoryRepository.squash-checks.test.ts`; add `MemoryRepository.extra.test.ts`; add a group with no file | `Package.test.ts` |
-| A part file's group is its name: `part` with a file name that is no group throws | test | scenario: `part` called with `MemoryRepository.nope.test.ts` and with a name with no group part | take the group from an argument the caller writes; accept an unknown name and run nothing | `Package.test.ts` (K6, second case) |
-| K4 unchanged: `/test` exports `FetchTest`, `settings`, `suite` only | test | scenario | export `GROUPS` or `part` from `RepositoryTest.ts` | `Package.test.ts` |
-| M7 two seeds of one history are two stores: a write through the first is seen by the first and not by the second, and the second reads as the history built fresh | test, generated | `textureArb`, classes (a) and (b), 100 runs | cache the whole seeded context (the cell) per history, (b) red; make `add` set into the held `commits` Map in place, (b) red; key the cache by the shape's label, so two histories share one store, (a) red | `MemoryRepository.test.ts` |
-| M1 and M3 vectors hold under both digest layers | test | the recorded git 2.40.1 vectors, fixed (they are git's own answers) | a test-side layer that hashes `sha256`, or answers hex in capitals | `MemoryRepository.test.ts` |
-| Each new file under 20 s on CI at 100 runs | measure, not a law | the PR's CI run, per-file times from each package's JSON report | (none: D3's own blocking check is M11's, ticket 2507) | the PR body: before and after table |
-| Types: the moved laws, `part`, `GROUPS` and both subjects type-check; the integration file still compiles | type | `turbo run typecheck --filter=@kalfa/git` | give `GROUPS` a value that is not `Laws` | `tsc` |
+| Law                                                                                                                                                                   | Kind                    | Inputs                                                                                          | Plant (turns it red)                                                                                                                                                                                        | File                                                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Every law the old file held runs, by its full name, in exactly one file: 6 M-laws and the 43 shared laws, `memory: the shared laws of Repository > <title>` unchanged | test, one-off in the PR | the JSON report of the old file (49 names) against the reports of the new files                 | drop a group from `GROUPS`; move a law out of its group into nowhere                                                                                                                                        | the PR body: the two name lists and their diff, which is empty |
+| K6 each key of `GROUPS` has exactly one file `MemoryRepository.<key>.test.ts`, and no other `MemoryRepository.*.test.ts` but `MemoryRepository.test.ts`               | test                    | scenario: the package's files as git lists them (`filesUnder`, as K2 does)                      | delete `MemoryRepository.squash-checks.test.ts`; add `MemoryRepository.extra.test.ts`; add a group with no file                                                                                             | `Package.test.ts`                                              |
+| A part file's group is its name: `part` with a file name that is no group throws                                                                                      | test                    | scenario: `part` called with `MemoryRepository.nope.test.ts` and with a name with no group part | take the group from an argument the caller writes; accept an unknown name and run nothing                                                                                                                   | `Package.test.ts` (K6, second case)                            |
+| K4 unchanged: `/test` exports `FetchTest`, `settings`, `suite` only                                                                                                   | test                    | scenario                                                                                        | export `GROUPS` or `part` from `RepositoryTest.ts`                                                                                                                                                          | `Package.test.ts`                                              |
+| M7 two seeds of one history are two stores: a write through the first is seen by the first and not by the second, and the second reads as the history built fresh     | test, generated         | `textureArb`, classes (a) and (b), 100 runs                                                     | cache the whole seeded context (the cell) per history, (b) red; make `add` set into the held `commits` Map in place, (b) red; key the cache by the shape's label, so two histories share one store, (a) red | `MemoryRepository.test.ts`                                     |
+| M1 and M3 vectors hold under both digest layers                                                                                                                       | test                    | the recorded git 2.40.1 vectors, fixed (they are git's own answers)                             | a test-side layer that hashes `sha256`, or answers hex in capitals                                                                                                                                          | `MemoryRepository.test.ts`                                     |
+| Each new file under 20 s on CI at 100 runs                                                                                                                            | measure, not a law      | the PR's CI run, per-file times from each package's JSON report                                 | (none: D3's own blocking check is M11's, ticket 2507)                                                                                                                                                       | the PR body: before and after table                            |
+| Types: the moved laws, `part`, `GROUPS` and both subjects type-check; the integration file still compiles                                                             | type                    | `turbo run typecheck --filter=@kalfa/git`                                                       | give `GROUPS` a value that is not `Laws`                                                                                                                                                                    | `tsc`                                                          |
 
 M7 compares plain snapshots of the store (as `held` in `MemoryRepository.test.ts` does), not the store object, because
 of Finding 1.
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/git/src/RepositoryTest.ts` → `SharedLaws.test-support.ts` | `git mv`; the suite body cut into 11 group functions, `GROUPS`, `title`, `runOf`, `part`; about 60 lines added, the rest moved | 0 |
-| `kalfa/git/src/RepositoryTest.ts` | written again: types, `settings`, `FetchTest`, `suite` over `GROUPS`; about 80 lines | 0 |
-| `kalfa/git/src/Rebase.test-support.ts` | `laws` becomes `clean`, `checks`, `span`; about 15 lines changed | 0 |
-| `kalfa/git/src/Squash.test-support.ts` | `laws` becomes `clean`, `empty`, `checks`, `span`; about 20 lines changed | 0 |
-| `kalfa/git/src/MemorySeed.test-support.ts` | `NodeCrypto.layerDigest` in both subjects; `builtOnce`; `MEMORY`; about 20 lines | 0 |
-| `kalfa/git/src/MemoryRepository.test.ts` | drop the `suite` line; M7 (about 50 lines); M1 and M3 over both layers (about 10 lines) | 0 |
-| `kalfa/git/src/MemoryRepository.<group>.test.ts` × 18 | new, 5 lines each | 0 |
-| `kalfa/git/src/Package.test.ts` | K6, about 30 lines | 0 |
-| `kalfa/git/README.md` | the `/test` paragraph (lines 532-538) stays true; add one line that the memory laws run in one file per group | 0 |
-| `kalfa/git/src/CommitEdit.test-support.ts:3` | its comment names RepositoryTest.ts; reword if the move makes it wrong | 0 |
+| File                                                             | Change                                                                                                                         | Product lines expected |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/git/src/RepositoryTest.ts` → `SharedLaws.test-support.ts` | `git mv`; the suite body cut into 11 group functions, `GROUPS`, `title`, `runOf`, `part`; about 60 lines added, the rest moved | 0                      |
+| `kalfa/git/src/RepositoryTest.ts`                                | written again: types, `settings`, `FetchTest`, `suite` over `GROUPS`; about 80 lines                                           | 0                      |
+| `kalfa/git/src/Rebase.test-support.ts`                           | `laws` becomes `clean`, `checks`, `span`; about 15 lines changed                                                               | 0                      |
+| `kalfa/git/src/Squash.test-support.ts`                           | `laws` becomes `clean`, `empty`, `checks`, `span`; about 20 lines changed                                                      | 0                      |
+| `kalfa/git/src/MemorySeed.test-support.ts`                       | `NodeCrypto.layerDigest` in both subjects; `builtOnce`; `MEMORY`; about 20 lines                                               | 0                      |
+| `kalfa/git/src/MemoryRepository.test.ts`                         | drop the `suite` line; M7 (about 50 lines); M1 and M3 over both layers (about 10 lines)                                        | 0                      |
+| `kalfa/git/src/MemoryRepository.<group>.test.ts` × 18            | new, 5 lines each                                                                                                              | 0                      |
+| `kalfa/git/src/Package.test.ts`                                  | K6, about 30 lines                                                                                                             | 0                      |
+| `kalfa/git/README.md`                                            | the `/test` paragraph (lines 532-538) stays true; add one line that the memory laws run in one file per group                  | 0                      |
+| `kalfa/git/src/CommitEdit.test-support.ts:3`                     | its comment names RepositoryTest.ts; reword if the move makes it wrong                                                         | 0                      |
 
 No file outside `kalfa/git`. No new dependency (`@effect/platform-node` is already a dev dependency). No new script.
 
@@ -270,27 +273,27 @@ No file outside `kalfa/git`. No new dependency (`@effect/platform-node` is alrea
 
 Expected times here (4-core box, one file at a time, 100 runs), per group:
 
-| Group | Laws | s here |
-|---|---|---|
-| reads | S1 S2 S3 S4 | 9.6 |
-| history | S5 S6 S7 S8 | 6.1 |
-| spans | S9 | 9.2 |
-| no-working-copy | S10 | 9.2 |
-| patch-ids | S11 S11b S20 S21 S17 | 11.8 |
-| ranges | S18 S22 | 7.0 |
-| diffs | S23 S24 S19 | 7.3 |
-| writes | S12 S13 S14 | 11.1 |
-| files | S25 S26 S27 S28 | 11.6 |
-| text | S29 S30 S36 | 5.1 |
-| tree-edits | S31 S32 S33 | 8.4 |
-| rebase | S37 S38 | 8.5 |
-| rebase-checks | S39 S40 | 10.3 |
-| rebase-span | S41 | 3.4 |
-| squash | S42 | 7.6 |
-| squash-empty | S43 S44 | 9.3 |
-| squash-checks | S45 | 8.6 |
-| squash-span | S46 | 4.6 |
-| (MemoryRepository.test.ts) | M1 to M7 | about 8 |
+| Group                      | Laws                 | s here  |
+| -------------------------- | -------------------- | ------- |
+| reads                      | S1 S2 S3 S4          | 9.6     |
+| history                    | S5 S6 S7 S8          | 6.1     |
+| spans                      | S9                   | 9.2     |
+| no-working-copy            | S10                  | 9.2     |
+| patch-ids                  | S11 S11b S20 S21 S17 | 11.8    |
+| ranges                     | S18 S22              | 7.0     |
+| diffs                      | S23 S24 S19          | 7.3     |
+| writes                     | S12 S13 S14          | 11.1    |
+| files                      | S25 S26 S27 S28      | 11.6    |
+| text                       | S29 S30 S36          | 5.1     |
+| tree-edits                 | S31 S32 S33          | 8.4     |
+| rebase                     | S37 S38              | 8.5     |
+| rebase-checks              | S39 S40              | 10.3    |
+| rebase-span                | S41                  | 3.4     |
+| squash                     | S42                  | 7.6     |
+| squash-empty               | S43 S44              | 9.3     |
+| squash-checks              | S45                  | 8.6     |
+| squash-span                | S46                  | 4.6     |
+| (MemoryRepository.test.ts) | M1 to M7             | about 8 |
 
 Before, the slowest laws were S45 132 s, S40 93 s, S42 22 s, S9 20 s, S10 20 s, S27 19 s.
 

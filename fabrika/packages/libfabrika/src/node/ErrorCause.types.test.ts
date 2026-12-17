@@ -6,6 +6,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import type * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 import * as fc from "fast-check";
+
 import { IdError } from "../Id.ts";
 import type * as Id from "../Id.ts";
 import type { Ledger } from "../ledger/Ledger.ts";
@@ -56,15 +57,21 @@ describe("T695, C8: error types accept a diagnostic cause", () => {
     type Append = ReturnType<(typeof Ledger)["Service"]["append"]>;
 
     expectTypeOf<Effect.Error<Append>>().toEqualTypeOf<LedgerError>();
-    expectTypeOf<Stream.Error<ReturnType<(typeof Ledger)["Service"]["read"]>>>().toEqualTypeOf<LedgerError>();
-    expectTypeOf<Effect.Error<(typeof ProcessStore)["Service"]["load"]>>().toEqualTypeOf<LedgerError>();
+    expectTypeOf<
+      Stream.Error<ReturnType<(typeof Ledger)["Service"]["read"]>>
+    >().toEqualTypeOf<LedgerError>();
+    expectTypeOf<
+      Effect.Error<(typeof ProcessStore)["Service"]["load"]>
+    >().toEqualTypeOf<LedgerError>();
 
     // Its own error since ticket 921 slice 1, read by tag: `runtime/Runtime.types.test.ts` holds the rest.
     type Load = Effect.Error<(typeof RecoveryStore)["Service"]["load"]>;
 
     expectTypeOf<Load["_tag"]>().toEqualTypeOf<"RecoveryStoreError">();
     expectTypeOf<Effect.Error<ReturnType<typeof decodeBuilt>>>().toEqualTypeOf<BuildError>();
-    expectTypeOf<Effect.Error<ReturnType<(typeof SpanSink)["Service"]["summaries"]>>>().toEqualTypeOf<SinkError>();
+    expectTypeOf<
+      Effect.Error<ReturnType<(typeof SpanSink)["Service"]["summaries"]>>
+    >().toEqualTypeOf<SinkError>();
 
     type Next = ReturnType<(typeof Id.Generator)["Service"]["next"]>;
 

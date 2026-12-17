@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { type Delivery, kind, type RefsOf } from "@kampus/fabrika-old";
 import { Effect, Exit, Queue, Schema, Scope } from "effect";
+
 import { queueLine } from "./status.ts";
 
 // The values a stage is told and has not finished, kept: the rule that what
@@ -66,7 +67,10 @@ export const queue = defineMachine({
     ],
     cleared: (s, m) => [{ ...s, clearing: s.clearing.filter((item) => item !== m.item) }, []],
     // Off the queue, unworked, by `drop`: never the one being worked.
-    dropped: (s, m) => [s.items[0] === m.item ? s : { ...s, items: s.items.filter((item) => item !== m.item) }, []],
+    dropped: (s, m) => [
+      s.items[0] === m.item ? s : { ...s, items: s.items.filter((item) => item !== m.item) },
+      [],
+    ],
   },
 });
 
@@ -108,7 +112,8 @@ export const workQueue = <E1, R1, E2, R2>(
     // queue from storage, so no save of the live queue comes after the drop.
     const live = yield* Scope.fork(yield* Effect.scope);
     const waiting = yield* queues.get(ID).start().pipe(Scope.provide(live));
-    const tidy = (item: string) => after(item).pipe(Effect.andThen(waiting.dispatch({ type: "cleared", item })));
+    const tidy = (item: string) =>
+      after(item).pipe(Effect.andThen(waiting.dispatch({ type: "cleared", item })));
 
     // What a killed start owed first.
     for (const item of waiting.getState().clearing) {

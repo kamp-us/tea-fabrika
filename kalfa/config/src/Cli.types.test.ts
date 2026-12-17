@@ -16,6 +16,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import { type FileSystem, type Path, Schema } from "effect";
 import type { Command } from "effect/cli";
+
 import { config } from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 
@@ -67,7 +68,9 @@ it('C9 type: `config(app, groups, options)` is a `Command<"config", ...>` whose 
   expectTypeOf<ReturnType<typeof accepted>[number]["name"]>().toEqualTypeOf<"config">();
   expectTypeOf(command.name).toEqualTypeOf<"config">();
   expectTypeOf<Command.Error<typeof command>>().toEqualTypeOf<SettingGroup.SettingsError>();
-  expectTypeOf<Command.Services<typeof command>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
+  expectTypeOf<Command.Services<typeof command>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
   expectTypeOf<ReadonlyArray<typeof Delivery | typeof Reconciliation>>().toExtend<Groups>();
   expectTypeOf<ReadonlyArray<typeof Elsewhere>>().not.toExtend<Groups>();
 });

@@ -2,6 +2,7 @@
 // kept once, while a fresh `linked` of the same account by another key of the same human is AccountKnown. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate } from "effect";
+
 import { N, sceneTexture } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
 import { SEED } from "./Keys.test-support.ts";
@@ -15,7 +16,8 @@ const answered = (exit: Exit.Exit<Revision, unknown>): string =>
     ? `revision ${exit.value}`
     : Option.match(Cause.findErrorOption(exit.cause), {
         onNone: () => "died",
-        onSome: (error) => (Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed"),
+        onSome: (error) =>
+          Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed",
       });
 
 // LK8. Plant: in `submit`, decide before the resend lookup (the second submit answers AccountKnown).

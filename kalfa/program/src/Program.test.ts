@@ -2,8 +2,10 @@
 // memory on every pull request: the only journal is memory, and no law starts anything real. Every drawn run applies every class the plan names (see
 // `Program.test-support.ts`), so no run can pass on less.
 import { isDeepStrictEqual } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Predicate, Schema, Stream } from "effect";
+
 import { Journal, Program, State } from "./index.ts";
 import {
   argsProgram,
@@ -52,7 +54,10 @@ const agree = (seen: Observed, want: ReturnType<typeof expected>, label: string)
   expect(seen.outputs, `${label}: the outputs`).toEqual(want.outputs);
   expect(seen.reads, `${label}: what each step read`).toEqual(want.reads);
   expect(changes(seen.saves), `${label}: what was saved`).toEqual(changes(want.models));
-  expect(endedAs(seen.exit, want.end), `${label}: how the run ended, ${JSON.stringify(want.end)}`).toBe(true);
+  expect(
+    endedAs(seen.exit, want.end),
+    `${label}: how the run ended, ${JSON.stringify(want.end)}`,
+  ).toBe(true);
 };
 
 // R1. Plant: read from the Model and not the step's buffer, and (b) is red; save one result message per write, keeping the first, and (c) is red;
@@ -94,12 +99,14 @@ it.effect.prop(
 
       agree(seen, want, "a run whose steps end well or fail typed");
       expect(want.end, "the plain model goes on to the end too").toEqual({ kind: "done" });
-      expect(seen.outputs.length, "one output for each step that ended well, and none for a failed one").toBe(
-        messages.filter((message) => message.ending === "ok").length,
-      );
-      expect(seen.heard, "the reporter hears each failed step's Cause once, in order, and nothing else").toEqual(
-        want.reported,
-      );
+      expect(
+        seen.outputs.length,
+        "one output for each step that ended well, and none for a failed one",
+      ).toBe(messages.filter((message) => message.ending === "ok").length);
+      expect(
+        seen.heard,
+        "the reporter hears each failed step's Cause once, in order, and nothing else",
+      ).toEqual(want.reported);
       expect(want.reported.length, "the run has failed steps").toBe(
         messages.filter((message) => message.ending !== "ok").length,
       );
@@ -126,8 +133,14 @@ it.effect.prop(
 
       const runs = [
         { ending: "failAndDie", cause: [`die refused ${id}`, `die defect ${id}`] },
-        { ending: "failInterruptAndDie", cause: [`die refused ${id}`, "interrupt", `die defect ${id}`] },
-        { ending: "failFailAndDie", cause: [`die refused ${id}`, `die refused ${id + 1000}`, `die defect ${id}`] },
+        {
+          ending: "failInterruptAndDie",
+          cause: [`die refused ${id}`, "interrupt", `die defect ${id}`],
+        },
+        {
+          ending: "failFailAndDie",
+          cause: [`die refused ${id}`, `die refused ${id + 1000}`, `die defect ${id}`],
+        },
         { ending: "die", cause: [`die defect ${id}`] },
         { ending: "throw", cause: [`die Error: defect ${id}`] },
       ] as const;
@@ -142,13 +155,17 @@ it.effect.prop(
           ended(seen.exit),
           `${label}: the stream ends with the step's reasons in order, each typed error a defect`,
         ).toEqual(cause);
-        expect(Exit.isFailure(seen.exit) && Cause.hasFails(seen.exit.cause), `${label}: no typed error is left`).toBe(
-          false,
+        expect(
+          Exit.isFailure(seen.exit) && Cause.hasFails(seen.exit.cause),
+          `${label}: no typed error is left`,
+        ).toBe(false);
+        expect(
+          seen.outputs.length,
+          `${label}: the steps before it are shown, and it and the one after are not`,
+        ).toBe(prefix.length);
+        expect(seen.reads.length, `${label}: no step after it runs`).toBe(
+          ending === "throw" ? id : id + 1,
         );
-        expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
-          prefix.length,
-        );
-        expect(seen.reads.length, `${label}: no step after it runs`).toBe(ending === "throw" ? id : id + 1);
         expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
       }
     }),
@@ -156,7 +173,9 @@ it.effect.prop(
 );
 
 /** The typed error of E4's step: the ticket's own. */
-class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", { id: Schema.Int }) {}
+class Busy extends Schema.TaggedError<Busy, { readonly brand: unique symbol }>()("Busy", {
+  id: Schema.Int,
+}) {}
 
 /** E4's program: its one step fails with a typed error beside a defect in one Cause, and keeps the error it made. */
 const busyProgram = (made: Array<Busy>) =>
@@ -202,18 +221,21 @@ it.effect(
         const exit = yield* busyProgram(made)()(Stream.make(0)).pipe(
           wrap(seen),
           Stream.runDrain,
-          Effect.provide(world.layer),
-          Effect.provide(ear.layer),
+          Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
           Effect.exit,
         );
 
         const cause = Exit.isFailure(exit) ? exit.cause : Cause.empty;
-        const defects = cause.reasons.map((reason) => (Cause.isDieReason(reason) ? reason.defect : reason));
+        const defects = cause.reasons.map((reason) =>
+          Cause.isDieReason(reason) ? reason.defect : reason,
+        );
 
         expect(seen, `${tool}: the callback never runs`).toEqual([]);
         expect(made.length, `${tool}: the step ran once`).toBe(1);
         expect(defects.length, `${tool}: the stream ends with two reasons`).toBe(2);
-        expect(defects[0], `${tool}: the first is the very error the step made, as a defect`).toBe(made[0]);
+        expect(defects[0], `${tool}: the first is the very error the step made, as a defect`).toBe(
+          made[0],
+        );
         expect(defects[1], `${tool}: the second is the defect`).toBe("bad");
         expect(Cause.hasFails(cause), `${tool}: no typed error is left`).toBe(false);
         expect(ear.heard, `${tool}: the reporter hears nothing`).toEqual([]);
@@ -247,9 +269,10 @@ it.effect.prop(
           Exit.isFailure(seen.exit) && Cause.hasInterruptsOnly(seen.exit.cause),
           `${label}: the stream does not end as an interrupt`,
         ).toBe(false);
-        expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
-          prefix.length,
-        );
+        expect(
+          seen.outputs.length,
+          `${label}: the steps before it are shown, and it and the one after are not`,
+        ).toBe(prefix.length);
         expect(seen.reads.length, `${label}: no step after it runs`).toBe(id + 1);
         expect(seen.heard, `${label}: the reporter hears nothing`).toEqual([]);
       }
@@ -269,7 +292,11 @@ it.effect.prop(
       const ends = endings(draw);
 
       const runs = [
-        { label: "a step that dies", messages: endingWith(draw, ends.die, "die", prefix.length), make: generator },
+        {
+          label: "a step that dies",
+          messages: endingWith(draw, ends.die, "die", prefix.length),
+          make: generator,
+        },
         {
           label: "a write its schema cannot encode",
           messages: endingWith(draw, ends.unencodable, "ok", prefix.length),
@@ -292,15 +319,20 @@ it.effect.prop(
         const seen = yield* execute(make, all);
 
         agree(seen, expected("steps", all), label);
-        expect(seen.outputs.length, `${label}: the steps before it are shown, and it and the one after are not`).toBe(
-          prefix.length,
-        );
+        expect(
+          seen.outputs.length,
+          `${label}: the steps before it are shown, and it and the one after are not`,
+        ).toBe(prefix.length);
       }
 
       const clashing = twinSteps(twin);
       const met = yield* execute(generator, clashing);
 
-      agree(met, expected("steps", clashing), `a second declaration of a used name, first touched by ${twin.first}`);
+      agree(
+        met,
+        expected("steps", clashing),
+        `a second declaration of a used name, first touched by ${twin.first}`,
+      );
     }),
   check(100),
 );
@@ -327,12 +359,16 @@ it.effect.prop(
         const model = want.models[index] ?? {};
         const moved = !isDeepStrictEqual(model, before);
 
-        expect(upto.length - counted, `step ${index}: one save when it changed something, none when it did not`).toBe(
-          moved ? 1 : 0,
-        );
+        expect(
+          upto.length - counted,
+          `step ${index}: one save when it changed something, none when it did not`,
+        ).toBe(moved ? 1 : 0);
 
         if (moved) {
-          expect(upto.at(-1), `step ${index}: one key per state written so far, in its encoded form`).toEqual(model);
+          expect(
+            upto.at(-1),
+            `step ${index}: one key per state written so far, in its encoded form`,
+          ).toEqual(model);
         }
 
         counted = upto.length;
@@ -350,7 +386,11 @@ it.effect.prop(
   { first: draws, second: draws, third: draws },
   ({ first, second, third }) =>
     Effect.gen(function* () {
-      const lists = [processSteps(first, 0), processSteps(second, 1), processSteps(third, 2)] as const;
+      const lists = [
+        processSteps(first, 0),
+        processSteps(second, 1),
+        processSteps(third, 2),
+      ] as const;
       const names = ["steps", "steps", "other"] as const;
       const reads: Array<Array<Array<number>>> = [[], [], []];
       const world = recording();
@@ -359,7 +399,9 @@ it.effect.prop(
       const outputs = yield* Effect.all(
         [
           collect(stepsProgram(reads[0] ?? [], names[0])(), lists[0]),
-          collect(stepsProgram(reads[1] ?? [], names[1])(), lists[1]).pipe(Effect.provide(apart.layer)),
+          collect(stepsProgram(reads[1] ?? [], names[1])(), lists[1]).pipe(
+            Effect.provide(apart.layer),
+          ),
           collect(stepsProgram(reads[2] ?? [], names[2])(), lists[2]),
         ],
         { concurrency: "unbounded" },
@@ -375,9 +417,10 @@ it.effect.prop(
       const saved = (all: ReadonlyArray<ReadonlyArray<Record<string, unknown>>>) =>
         all.map((place) => JSON.stringify(changes(place))).toSorted();
 
-      expect(saved([...world.places, ...apart.places]), "each process saved its own Models in its own place").toEqual(
-        saved(wants.map((want) => want.models)),
-      );
+      expect(
+        saved([...world.places, ...apart.places]),
+        "each process saved its own Models in its own place",
+      ).toEqual(saved(wants.map((want) => want.models)));
     }),
   check(100),
 );
@@ -412,14 +455,21 @@ it.effect.prop(
   },
   ({ args, count }) =>
     Effect.gen(function* () {
-      const messages = Array.from({ length: count }, (_, id) => Go.make({ id, ops: [], ending: "ok" }));
+      const messages = Array.from({ length: count }, (_, id) =>
+        Go.make({ id, ops: [], ending: "ok" }),
+      );
       const given = { steps: [], outputs: [] };
       const bare = { steps: [], outputs: [] };
 
-      const shown = yield* Stream.fromIterable(messages).pipe(argsProgram(given)(args), Stream.runCollect);
+      const shown = yield* Stream.fromIterable(messages).pipe(
+        argsProgram(given)(args),
+        Stream.runCollect,
+      );
 
       expect(given.steps, "each step was handed the args").toEqual(messages.map(() => ({ args })));
-      expect(given.outputs, "each outputs run was handed the args").toEqual(messages.map(() => ({ args })));
+      expect(given.outputs, "each outputs run was handed the args").toEqual(
+        messages.map(() => ({ args })),
+      );
       expect(shown, "and the outputs showed them").toEqual(messages.map(() => args));
 
       yield* Stream.fromIterable(messages).pipe(bareProgram(bare)(), Stream.runCollect);
@@ -487,9 +537,10 @@ it.prop(
   { label: word },
   ({ label }) => {
     for (const combinator of ["inputs", "outputs"] as const) {
-      expect(() => handedAnything(combinator, { label }), `${combinator} handed a plain record`).toThrow(
-        "not a program made by Program.make",
-      );
+      expect(
+        () => handedAnything(combinator, { label }),
+        `${combinator} handed a plain record`,
+      ).toThrow("not a program made by Program.make");
     }
   },
   check(100),
@@ -537,7 +588,12 @@ it.effect(
       }),
     );
 
-    const messages = [Tick.make({}), Switch.make({ to: "a" }), Switch.make({ to: "a" }), Tick.make({})];
+    const messages = [
+      Tick.make({}),
+      Switch.make({ to: "a" }),
+      Switch.make({ to: "a" }),
+      Tick.make({}),
+    ];
 
     return Effect.gen(function* () {
       const all = yield* Stream.fromIterable(messages).pipe(dial(), Stream.runCollect);
@@ -557,9 +613,10 @@ it.effect(
         { seen: 1, mode: "a" },
         { seen: 2, mode: "a" },
       ]);
-      expect(seen, "a reader of `seen` sees it change twice, and the mode-only steps are nothing to it").toEqual([
-        1, 2,
-      ]);
+      expect(
+        seen,
+        "a reader of `seen` sees it change twice, and the mode-only steps are nothing to it",
+      ).toEqual([1, 2]);
     }).pipe(Effect.provide(Journal.layerMemory));
   },
 );
@@ -567,5 +624,11 @@ it.effect(
 // R9. Plant: add a `reset` to the declaration, and the keys are red.
 it("R9 scenario: a state has no reset and no delete: a declaration's own keys are exactly its name, schema, first value, set and update", () => {
   // scenario: one declaration; no generated input says what a declaration may do.
-  expect(Object.keys(Plain).toSorted()).toEqual(["defaultValue", "name", "schema", "set", "update"]);
+  expect(Object.keys(Plain).toSorted()).toEqual([
+    "defaultValue",
+    "name",
+    "schema",
+    "set",
+    "update",
+  ]);
 });

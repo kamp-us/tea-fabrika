@@ -3,6 +3,7 @@
 // No class from brain.ts, and the only fake is the box's platform base class: the services are what the classes hand off to.
 import { DatabaseSync } from "node:sqlite";
 import { inspect } from "node:util";
+
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { it as effect } from "@effect/vitest";
 import { checklist } from "@kampus/checklist";
@@ -11,7 +12,12 @@ import { nodeExecution, type Descriptor } from "@kampus/libfabrika";
 import { revokeText } from "@kampus/libfabrika/access/Text";
 import { programBox } from "@kampus/libfabrika/box";
 import { Start } from "@kampus/libfabrika/processes/Process";
-import { copied, type ExitReason, fcBadReason, fcExitReason } from "@kampus/libfabrika/processes/Process.test-support";
+import {
+  copied,
+  type ExitReason,
+  fcBadReason,
+  fcExitReason,
+} from "@kampus/libfabrika/processes/Process.test-support";
 import * as QuotasSql from "@kampus/libfabrika/processes/QuotasSql";
 import * as Audit from "@kampus/libfabrika/runtime/Audit";
 import { Program } from "@kampus/libfabrika/runtime/Program";
@@ -35,12 +41,22 @@ import {
   signingReply,
 } from "@kampus/libfabrika/workers/runtime";
 import { runsFor, Stub } from "@kampus/vitest";
-import { Effect, Exit, Schema, DateTime, String as Str, Duration, Fiber, Predicate, Record as Rec } from "effect";
-
+import {
+  Effect,
+  Exit,
+  Schema,
+  DateTime,
+  String as Str,
+  Duration,
+  Fiber,
+  Predicate,
+  Record as Rec,
+} from "effect";
 import { Digest } from "effect/crypto";
 import * as fc from "fast-check";
 import { programs } from "virtual:fabrika-built";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { projectRuntime, type Env } from "./runtime.ts";
 
@@ -59,7 +75,9 @@ const Tag = Schema.TaggedUnion({
 
 // SAFETY: nothing is in the table until the world writes it, and every write here stores a
 // `built(...)` value, which is `{ hash, source }`.
-const table = vi.hoisted(() => ({ programs: {} as Record<string, { hash: string; source: string }> }));
+const table = vi.hoisted(() => ({
+  programs: {} as Record<string, { hash: string; source: string }>,
+}));
 
 vi.mock("./table.ts", () => table);
 
@@ -88,7 +106,8 @@ const callByName = (object: object, method: string, args: ReadonlyArray<unknown>
 // What the Project class hands off: each call runs one service method on the object's runtime.
 const projectObject = (ctx: DurableObjectState, env: Env) => {
   const runtime = projectRuntime(ctx, env);
-  const run = <A, E>(use: (p: ProjectCalls) => Effect.Effect<A, E>) => runtime.runPromise(ProjectService.use(use));
+  const run = <A, E>(use: (p: ProjectCalls) => Effect.Effect<A, E>) =>
+    runtime.runPromise(ProjectService.use(use));
 
   return {
     runtime,
@@ -98,8 +117,10 @@ const projectObject = (ctx: DurableObjectState, env: Env) => {
       Effect.runPromise(runtime.settingsRead(...args)),
     info: () => run((p) => p.info),
     clientConnect: () => run((p) => p.connect()),
-    challenge: (client: Parameters<ProjectCalls["challenge"]>[0]) => run((p) => p.challenge(client)),
-    initialize: (...args: Parameters<ProjectCalls["initialize"]>) => run((p) => p.initialize(...args)),
+    challenge: (client: Parameters<ProjectCalls["challenge"]>[0]) =>
+      run((p) => p.challenge(client)),
+    initialize: (...args: Parameters<ProjectCalls["initialize"]>) =>
+      run((p) => p.initialize(...args)),
     route: (...args: Parameters<ProjectCalls["route"]>) => run((p) => p.route(...args)),
     grant: (input: unknown) => run((p) => p.grant(input)),
     start: (...args: Parameters<ProjectCalls["start"]>) => run((p) => p.start(...args)),
@@ -112,10 +133,12 @@ const projectObject = (ctx: DurableObjectState, env: Env) => {
     own: (...args: Parameters<ProjectCalls["own"]>) => run((p) => p.own(...args)),
     publish: (...args: Parameters<ProjectCalls["publish"]>) => run((p) => p.publish(...args)),
     sign: (...args: Parameters<ProjectCalls["sign"]>) => run((p) => signingReply(p.sign(...args))),
-    commit: (...args: Parameters<ProjectCalls["commit"]>) => run((p) => commitReply(p.commit(...args))),
+    commit: (...args: Parameters<ProjectCalls["commit"]>) =>
+      run((p) => commitReply(p.commit(...args))),
     target: (...args: Parameters<ProjectCalls["target"]>) => run((p) => p.target(...args)),
     knock: (...args: Parameters<ProjectCalls["knock"]>) => run((p) => p.knock(...args)),
-    disconnect: (...args: Parameters<ProjectCalls["disconnect"]>) => run((p) => p.disconnect(...args)),
+    disconnect: (...args: Parameters<ProjectCalls["disconnect"]>) =>
+      run((p) => p.disconnect(...args)),
     register: (...args: Parameters<ProjectCalls["register"]>) => run((p) => p.register(...args)),
     join: (...args: Parameters<ProjectCalls["join"]>) => run((p) => p.join(...args)),
     leave: (...args: Parameters<ProjectCalls["leave"]>) => run((p) => p.leave(...args)),
@@ -123,18 +146,28 @@ const projectObject = (ctx: DurableObjectState, env: Env) => {
     exit: (...args: Parameters<ProjectCalls["exit"]>) => run((p) => p.exit(...args)),
     brain: (...args: Parameters<ProjectCalls["brain"]>) => run((p) => p.brain(...args)),
     // The quest's Project process calls, each the one service call the class makes.
-    processObject: (...args: Parameters<ProjectCalls["processObject"]>) => run((p) => p.processObject(...args)),
-    processStart: (...args: Parameters<ProjectCalls["processStart"]>) => run((p) => p.processStart(...args)),
-    processExit: (...args: Parameters<ProjectCalls["processExit"]>) => run((p) => p.processExit(...args)),
-    processStatus: (...args: Parameters<ProjectCalls["processStatus"]>) => run((p) => p.processStatus(...args)),
-    processResolve: (...args: Parameters<ProjectCalls["processResolve"]>) => run((p) => p.processResolve(...args)),
-    processDead: (...args: Parameters<ProjectCalls["processDead"]>) => run((p) => p.processDead(...args)),
-    processIsLive: (...args: Parameters<ProjectCalls["processIsLive"]>) => run((p) => p.processIsLive(...args)),
-    processMonitor: (...args: Parameters<ProjectCalls["processMonitor"]>) => run((p) => p.processMonitor(...args)),
+    processObject: (...args: Parameters<ProjectCalls["processObject"]>) =>
+      run((p) => p.processObject(...args)),
+    processStart: (...args: Parameters<ProjectCalls["processStart"]>) =>
+      run((p) => p.processStart(...args)),
+    processExit: (...args: Parameters<ProjectCalls["processExit"]>) =>
+      run((p) => p.processExit(...args)),
+    processStatus: (...args: Parameters<ProjectCalls["processStatus"]>) =>
+      run((p) => p.processStatus(...args)),
+    processResolve: (...args: Parameters<ProjectCalls["processResolve"]>) =>
+      run((p) => p.processResolve(...args)),
+    processDead: (...args: Parameters<ProjectCalls["processDead"]>) =>
+      run((p) => p.processDead(...args)),
+    processIsLive: (...args: Parameters<ProjectCalls["processIsLive"]>) =>
+      run((p) => p.processIsLive(...args)),
+    processMonitor: (...args: Parameters<ProjectCalls["processMonitor"]>) =>
+      run((p) => p.processMonitor(...args)),
     processDemonitor: (...args: Parameters<ProjectCalls["processDemonitor"]>) =>
       run((p) => p.processDemonitor(...args)),
-    processDown: (...args: Parameters<ProjectCalls["processDown"]>) => run((p) => p.processDown(...args)),
-    processReceive: (...args: Parameters<ProjectCalls["processReceive"]>) => run((p) => p.processReceive(...args)),
+    processDown: (...args: Parameters<ProjectCalls["processDown"]>) =>
+      run((p) => p.processDown(...args)),
+    processReceive: (...args: Parameters<ProjectCalls["processReceive"]>) =>
+      run((p) => p.processReceive(...args)),
   };
 };
 
@@ -143,15 +176,18 @@ type ProjectObject = ReturnType<typeof projectObject>;
 // What the Process class hands off, with the same descriptor reads and writes on its handles.
 const processObject = (ctx: DurableObjectState, env: Env) => {
   const runtime = processRuntime(ctx, env, programs);
-  const run = <A, E>(use: (p: ProcessCalls) => Effect.Effect<A, E>) => runtime.runPromise(ProcessService.use(use));
+  const run = <A, E>(use: (p: ProcessCalls) => Effect.Effect<A, E>) =>
+    runtime.runPromise(ProcessService.use(use));
 
   return {
     runtime,
-    configure: (descriptor: Descriptor) => Effect.runPromise(configureProcess(ctx, descriptor, runtime)),
+    configure: (descriptor: Descriptor) =>
+      Effect.runPromise(configureProcess(ctx, descriptor, runtime)),
     descriptor: () => Effect.runPromise(processDescriptor(ctx)),
     open: (client: string) => run((p) => p.open(client)),
     msg: (input: unknown) => run((p) => p.msg(input)),
-    mailed: (trace?: { readonly traceId: string; readonly spanId: string }) => run((p) => p.mailed(trace)),
+    mailed: (trace?: { readonly traceId: string; readonly spanId: string }) =>
+      run((p) => p.mailed(trace)),
     due: (at: number) => run((p) => p.due(at)),
     restart: (request: { id: string; build: string }) => run((p) => p.restart(request)),
     alarm: () => run((p) => p.alarm()),
@@ -167,7 +203,9 @@ type ProcessObject = ReturnType<typeof processObject>;
 /** A built program's table row: its hash is the SHA-256 of its source, as the builder's is. */
 const built = (source: string) =>
   Effect.runPromise(
-    Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(source))).pipe(
+    Digest.Digest.use((digest) =>
+      digest.digestHex(Digest.sha256, new TextEncoder().encode(source)),
+    ).pipe(
       Effect.map((hash) => ({ hash, source })),
       Effect.provide(Digest.layerWebCrypto),
     ),
@@ -188,7 +226,9 @@ const requesterCode = await built("requester");
 const responderCode = await built("responder");
 
 /** A call on a Durable Object stub rejected. */
-class StubFailure extends Schema.TaggedError<StubFailure>()("StubFailure", { cause: Schema.Defect() }) {}
+class StubFailure extends Schema.TaggedError<StubFailure>()("StubFailure", {
+  cause: Schema.Defect(),
+}) {}
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 
@@ -227,7 +267,10 @@ const approvals = {
       prepare: (s, m) => [{ ...s, count: s.count + 1 }, [caused(m.parent!)]],
       approve: (s, m) => [{ ...s, count: s.count + 1 }, [caused(m.parent!)]],
       write_ok: (s) => [{ ...s, replies: s.replies + 1 }, []],
-      write_err: (s, m) => [{ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }, []],
+      write_err: (s, m) => [
+        { ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] },
+        [],
+      ],
     },
   }),
   state: { v: 1, schema: Model, upgrades: [] },
@@ -287,7 +330,12 @@ const mailRequester = (config: { readonly self: string; readonly peer: string })
           return [s, []];
         }
 
-        const body = { ...Tag.cases.request.make({}), ref: m.ref, value: m.value, reply: config.self };
+        const body = {
+          ...Tag.cases.request.make({}),
+          ref: m.ref,
+          value: m.value,
+          reply: config.self,
+        };
 
         // A claimed sender rides beside the operands, as a program could try; the host binds the real one.
         const input =
@@ -303,7 +351,10 @@ const mailRequester = (config: { readonly self: string; readonly peer: string })
           : [s, []],
       send_ok: (s) => [s, []],
       send_err: (s, m) =>
-        s._tag === "waiting" && Predicate.isObjectOrArray(m.cmd.m) && "ref" in m.cmd.m && m.cmd.m.ref === s.ref
+        s._tag === "waiting" &&
+        Predicate.isObjectOrArray(m.cmd.m) &&
+        "ref" in m.cmd.m &&
+        m.cmd.m.ref === s.ref
           ? [RequestModel.cases.failed.make({ ref: s.ref, reason: m.error._tag }), []]
           : [s, []],
     },
@@ -525,7 +576,9 @@ const world = async (
           query: string,
           ...args: Parameters<typeof handles.sql.exec> extends [string, ...infer A] ? A : never
         ) => {
-          if (args.some((arg) => Predicate.isString(arg) && Str.startsWith("settings/instance/")(arg))) {
+          if (
+            args.some((arg) => Predicate.isString(arg) && Str.startsWith("settings/instance/")(arg))
+          ) {
             if (/SELECT \* FROM entries WHERE stream = \? AND rev > \?/i.test(query)) {
               settingsCounts.reads++;
             }
@@ -579,7 +632,9 @@ const world = async (
       entry.timer = Effect.runFork(
         Effect.sleep(
           Duration.millis(
-            tries === 0 ? Math.max(0, (entry.alarm ?? 0) - DateTime.toEpochMillis(DateTime.nowUnsafe())) : 100,
+            tries === 0
+              ? Math.max(0, (entry.alarm ?? 0) - DateTime.toEpochMillis(DateTime.nowUnsafe()))
+              : 100,
           ),
         ).pipe(
           Effect.andThen(
@@ -682,7 +737,9 @@ const world = async (
     },
     PROCESS: {
       getByName: (name: string) => {
-        const [, storageKey] = Schema.decodeUnknownSync(Schema.Tuple([Schema.String, Schema.String]))(JSON.parse(name));
+        const [, storageKey] = Schema.decodeUnknownSync(
+          Schema.Tuple([Schema.String, Schema.String]),
+        )(JSON.parse(name));
 
         const made = (): Entry => {
           const processDb = new DatabaseSync(":memory:");
@@ -709,7 +766,11 @@ const world = async (
 
           // SAFETY: processLogic in cloudflare/runtime.ts reads the object's `id.name`, its `storage` and,
           // to bind a program's tail, `exports`; those are the three members given here.
-          const processCtx = { id: { name }, storage: handles, exports: loopbacks } as unknown as DurableObjectState;
+          const processCtx = {
+            id: { name },
+            storage: handles,
+            exports: loopbacks,
+          } as unknown as DurableObjectState;
 
           const created: Entry = {
             db: processDb,
@@ -786,7 +847,11 @@ const world = async (
 
           if (Str.startsWith(`${poisonCode.hash}/`)(id) || requester || responder) {
             // The real box: its declaration carries the program's own maxDeliveries.
-            const program = requester ? requestProgram : responder ? mailResponder : poisonProgram(flow.limit);
+            const program = requester
+              ? requestProgram
+              : responder
+                ? mailResponder
+                : poisonProgram(flow.limit);
 
             const Box = programBox(
               program,
@@ -859,7 +924,8 @@ const world = async (
             },
             step: (model: unknown, msg: unknown) => Effect.runPromise(execution.step(model, msg)),
             fresh: (model: unknown, msg: unknown) => Effect.runPromise(execution.fresh(model, msg)),
-            update: (model: unknown, msg: unknown) => Effect.runPromise(execution.update(model, msg)),
+            update: (model: unknown, msg: unknown) =>
+              Effect.runPromise(execution.update(model, msg)),
             audit: (msg: unknown) =>
               Effect.runPromise(
                 execution.audit(msg).pipe(
@@ -871,8 +937,10 @@ const world = async (
               ),
             fold: (model: unknown, msg: unknown) => Effect.runPromise(execution.fold(model, msg)),
             upgrade: (saved: unknown) => Effect.runPromise(execution.upgrade(saved)),
-            reply: (cmd: unknown, outcome: unknown) => Effect.runPromise(execution.reply(cmd, outcome)),
-            check: (kind: string, event: unknown) => Effect.runPromise(execution.check(kind, event)),
+            reply: (cmd: unknown, outcome: unknown) =>
+              Effect.runPromise(execution.reply(cmd, outcome)),
+            check: (kind: string, event: unknown) =>
+              Effect.runPromise(execution.check(kind, event)),
             admit: (msg: unknown) => Effect.runPromise(execution.admit(msg)),
           };
         },
@@ -1055,7 +1123,11 @@ const world = async (
     startPoison: async (name: string) =>
       (
         await project.start(
-          Start.cases.first.make({ id: name, name, code: { program: "p34/poison-fixture", hash: poisonCode.hash } }),
+          Start.cases.first.make({
+            id: name,
+            name,
+            code: { program: "p34/poison-fixture", hash: poisonCode.hash },
+          }),
           {
             by: key.fingerprint,
             for: PERSON,
@@ -1096,7 +1168,9 @@ const world = async (
             platform: "headless",
             os: "linux",
             sentAt: SENT,
-            signed: await Effect.runPromise(key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\n${tab}\n${nonce}`)),
+            signed: await Effect.runPromise(
+              key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\n${tab}\n${nonce}`),
+            ),
           },
           { url: "http://127.0.0.1:18787", tab, name: key.fingerprint },
         ),
@@ -1154,7 +1228,9 @@ const world = async (
       const call = async (method: string, params: Schema.Json) => {
         id++;
         await runtime.runPromise(
-          ConnectionService.use((door) => door.message(socket, JSON.stringify({ jsonrpc: "2.0", id, method, params }))),
+          ConnectionService.use((door) =>
+            door.message(socket, JSON.stringify({ jsonrpc: "2.0", id, method, params })),
+          ),
         );
         const answer = frames.map((frame) => JSON.parse(frame)).find((frame) => frame.id === id);
 
@@ -1176,7 +1252,9 @@ const world = async (
           platform: "headless",
           os: "linux",
           sentAt: SENT,
-          signed: await Effect.runPromise(key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\n${tab}\n${nonce}`)),
+          signed: await Effect.runPromise(
+            key.proof(`fabrika-hello\nhttp://127.0.0.1:18787\n${tab}\n${nonce}`),
+          ),
         }),
       ).toMatchObject({ _tag: "ok" });
 
@@ -1217,7 +1295,9 @@ const world = async (
           sentAt: SENT,
         });
 
-        expect(await project.grant({ text, armored: await Effect.runPromise(key.proof(text)) })).toMatchObject({
+        expect(
+          await project.grant({ text, armored: await Effect.runPromise(key.proof(text)) }),
+        ).toMatchObject({
           _tag: "applied",
         });
       };
@@ -1291,11 +1371,17 @@ StartsTest.law(
         if (move === "refuse") {
           const turns = w.inits();
           w.refuseSettings(true);
-          expect(Exit.isFailure(yield* Effect.exit(Effect.promise(() => owner.object.open("settings-audit"))))).toBe(
-            true,
-          );
+          expect(
+            Exit.isFailure(
+              yield* Effect.exit(Effect.promise(() => owner.object.open("settings-audit"))),
+            ),
+          ).toBe(true);
           // A refused entry is 1 call that never reaches the Project: no read, no append, and no turn.
-          expect(costs).toEqual({ calls: before.calls + 1, reads: before.reads, appends: before.appends });
+          expect(costs).toEqual({
+            calls: before.calls + 1,
+            reads: before.reads,
+            appends: before.appends,
+          });
           expect(w.inits()).toBe(turns);
           w.refuseSettings(false);
         }
@@ -1328,10 +1414,13 @@ StartsTest.law(
 
           expect(answer).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
           count++;
-          expect(yield* Effect.promise(() => owner.object.open("settings-audit"))).toMatchObject({ view: { count } });
+          expect(yield* Effect.promise(() => owner.object.open("settings-audit"))).toMatchObject({
+            view: { count },
+          });
         } else if (move === "successor") {
           yield* Effect.tryPromise({
-            try: () => owner.object.restart({ id: `settings-restart-${index}`, build: counterCode.hash }),
+            try: () =>
+              owner.object.restart({ id: `settings-restart-${index}`, build: counterCode.hash }),
             catch: (cause) => new StubFailure({ cause }),
           });
           const rows = yield* Effect.promise(() => w.project.info());
@@ -1341,7 +1430,9 @@ StartsTest.law(
           pid = successor.process;
           restarts++;
           const view = yield* Effect.promise(() => owner.object.open("settings-audit"));
-          count = (yield* Schema.decodeUnknownEffect(Schema.Struct({ count: Schema.Int }))(view.view)).count;
+          count = (yield* Schema.decodeUnknownEffect(Schema.Struct({ count: Schema.Int }))(
+            view.view,
+          )).count;
         } else if (move === "alarm") {
           yield* Effect.promise(() => owner.object.due(0));
           yield* Effect.promise(() => owner.object.alarm());
@@ -1360,7 +1451,11 @@ describe("P12 Project configure recovery", () => {
   for (const fault of ["failed", "interrupted", "healthy"] as const) {
     it(`pinned: ${fault} configure restores the descriptor after an interrupted start`, async () => {
       // A2/A4: the build never waits on its bootstrap's delivery, so it answers whatever the delivery does.
-      const logged = [vi.spyOn(console, "log"), vi.spyOn(console, "error"), vi.spyOn(console, "warn")];
+      const logged = [
+        vi.spyOn(console, "log"),
+        vi.spyOn(console, "error"),
+        vi.spyOn(console, "warn"),
+      ];
       const w = await world(fault);
 
       const first = w.project.info().then(
@@ -1372,7 +1467,10 @@ describe("P12 Project configure recovery", () => {
       const result = await first;
       expect("value" in result).toBe(true);
       const descriptor = w.attempts[0]!;
-      const row = () => w.db.prepare("SELECT value, pending FROM dev_descriptors WHERE process=?").get(descriptor.id)!;
+      const row = () =>
+        w.db
+          .prepare("SELECT value, pending FROM dev_descriptors WHERE process=?")
+          .get(descriptor.id)!;
 
       if (fault === "interrupted") {
         await w.interrupt();
@@ -1388,7 +1486,8 @@ describe("P12 Project configure recovery", () => {
                   const text = inspect(call, { depth: 8 });
 
                   return (
-                    Str.includes(descriptor.id)(text) && (fault === "interrupted" || Str.includes("LedgerError")(text))
+                    Str.includes(descriptor.id)(text) &&
+                    (fault === "interrupted" || Str.includes("LedgerError")(text))
                   );
                 }),
               ),
@@ -1416,7 +1515,9 @@ describe("P12 Project configure recovery", () => {
       ]);
       // The next reopen delivers the same descriptor once and clears pending.
       await vi.waitFor(() => expect(Number(row().pending)).toBe(0), { timeout: 2_000 });
-      expect(w.attempts.filter((attempt) => attempt.name === "counter:1")).toHaveLength(fault === "healthy" ? 1 : 2);
+      expect(w.attempts.filter((attempt) => attempt.name === "counter:1")).toHaveLength(
+        fault === "healthy" ? 1 : 2,
+      );
 
       for (const attempt of w.attempts.filter((attempt) => attempt.name === "counter:1")) {
         expect(attempt).toEqual(descriptor);
@@ -1478,9 +1579,14 @@ describe("P12 Process RPC refusal answers", () => {
       const inbox = await w.project.read("approvals:1/inbox", 0, "audit");
       const isReply = Schema.is(Schema.Struct({ m: Schema.TaggedStruct("write_err", {}) }));
       expect(inbox.filter((row) => isReply(row.body))).toMatchObject([
-        { body: { m: { ...Tag.cases.write_err.make({}), reason: reason, error: { _tag: reason } } } },
+        {
+          body: { m: { ...Tag.cases.write_err.make({}), reason: reason, error: { _tag: reason } } },
+        },
       ]);
-      const checkpoint = w.process(pid).db.prepare("SELECT checkpoint FROM process_state WHERE process=?").get(pid);
+      const checkpoint = w
+        .process(pid)
+        .db.prepare("SELECT checkpoint FROM process_state WHERE process=?")
+        .get(pid);
       expect(JSON.parse(String(checkpoint!.checkpoint))).toMatchObject({
         saved: { model: { replies: 1, failures: [reason] } },
         cmds: [],
@@ -1488,9 +1594,9 @@ describe("P12 Process RPC refusal answers", () => {
       expect(await w.process(pid).object.open("audit")).toMatchObject({
         view: { replies: 1, failures: [reason] },
       });
-      expect((await w.project.read("approvals:1/inbox", 0, "audit")).filter((row) => isReply(row.body))).toHaveLength(
-        1,
-      );
+      expect(
+        (await w.project.read("approvals:1/inbox", 0, "audit")).filter((row) => isReply(row.body)),
+      ).toHaveLength(1);
       expect(w.calls()).toEqual({ signs: 1, commits: reason === "not_granted" ? 1 : 0 });
     });
   }
@@ -1544,7 +1650,9 @@ const until = async <A>(message: string, look: () => Promise<A>, done: (value: A
     await Effect.runPromise(Effect.sleep("20 millis"));
   }
 
-  throw new Error(`${message}: no answer in ${FLOW_WAIT} ms; last observed ${JSON.stringify(last)}`);
+  throw new Error(
+    `${message}: no answer in ${FLOW_WAIT} ms; last observed ${JSON.stringify(last)}`,
+  );
 };
 
 const NAME = "poison:1";
@@ -1572,7 +1680,9 @@ const runFlow = async (flow: RecoveryFlow) => {
 
   // A name with no live process throws, so `until` polls again and a check on it fails loudly.
   const live = async () =>
-    Schema.decodeUnknownSync(Schema.String)((await w.project.info()).find((row) => row.name === NAME)?.process);
+    Schema.decodeUnknownSync(Schema.String)(
+      (await w.project.info()).find((row) => row.name === NAME)?.process,
+    );
 
   const downs = async () =>
     (await w.project.read(`processes/${NAME}`, 0, "audit"))
@@ -1615,7 +1725,11 @@ const runFlow = async (flow: RecoveryFlow) => {
 
     if (n === BRAKE) {
       const [down] = await until("down", downs, (found) => found.length > 0);
-      expect(down).toMatchObject({ process: chain.at(-1), crashes: BRAKE, until: expect.any(Number) });
+      expect(down).toMatchObject({
+        process: chain.at(-1),
+        crashes: BRAKE,
+        until: expect.any(Number),
+      });
       held = Number(Predicate.hasProperty(down, "until") ? down.until : undefined);
 
       // Resends while down wake nothing: no step, no try counted, no restart.
@@ -1652,7 +1766,8 @@ const runFlow = async (flow: RecoveryFlow) => {
   }
 
   const dead = k === limit ? [chain.at(-2)!] : [];
-  const deadEvents = () => deadRows(chain).then((rows) => rows.map((row) => ({ ...Object(row.body), _tag: row._tag })));
+  const deadEvents = () =>
+    deadRows(chain).then((rows) => rows.map((row) => ({ ...Object(row.body), _tag: row._tag })));
   expect(await deadEvents()).toEqual(
     dead.map((process) => ({
       _tag: "dead",
@@ -1722,7 +1837,10 @@ const runFlow = async (flow: RecoveryFlow) => {
   return { w, current, restarts, live, route };
 };
 
-const flowOptions = { timeout: 600_000, arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } };
+const flowOptions = {
+  timeout: 600_000,
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) },
+};
 
 describe("ticket 402: P34 recovery on the Worker runtime", () => {
   // Effect Arbitrary: RecoveryFlow. Plant: key storage by the current process ID; clear receipts on
@@ -1730,7 +1848,8 @@ describe("ticket 402: P34 recovery on the Worker runtime", () => {
   effect.effect.prop(
     "delivery counts, accepted history and pending recovery survive successor selection and reopen",
     { flow: RecoveryFlow },
-    ({ flow }) => Effect.promise(() => runFlow({ ...flow, fault: "none", lost: null }).then(() => undefined)),
+    ({ flow }) =>
+      Effect.promise(() => runFlow({ ...flow, fault: "none", lost: null }).then(() => undefined)),
     flowOptions,
   );
   // Effect Arbitrary: RecoveryFlow. Plant: drop maxDeliveries from the box declaration; count a
@@ -1739,7 +1858,9 @@ describe("ticket 402: P34 recovery on the Worker runtime", () => {
     "default limit is 3, a program's declared limit wins, and RPC or decode faults spend no delivery",
     { flow: RecoveryFlow },
     ({ flow }) =>
-      Effect.promise(() => runFlow({ ...flow, throws: 3, reopen: "none", lost: null }).then(() => undefined)),
+      Effect.promise(() =>
+        runFlow({ ...flow, throws: 3, reopen: "none", lost: null }).then(() => undefined),
+      ),
     flowOptions,
   );
   // Effect Arbitrary: RecoveryFlow. Plant: throw away a checked refusal across RPC; clear pending
@@ -1907,7 +2028,10 @@ describe("P34c slice 1: structured exit reasons over Project RPC", () => {
                 )
                 .catch((cause: unknown) => ({ _tag: Object(cause)._tag }));
 
-              expect(reply, `invalid input is a typed refusal: ${JSON.stringify(cell.bad)}`).toMatchObject({
+              expect(
+                reply,
+                `invalid input is a typed refusal: ${JSON.stringify(cell.bad)}`,
+              ).toMatchObject({
                 _tag: "ProcessError",
               });
               expect(await exited(target.name), "a refused exit writes nothing").toEqual(before);
@@ -1939,13 +2063,17 @@ describe("P34c slice 1: structured exit reasons over Project RPC", () => {
       }),
       { seed: 119120, numRuns: runsFor({ fast: 4, full: 40 }), endOnFailure: true },
     );
-    expect([...done]).toEqual(expect.arrayContaining(["start", "throw", "exit", "bad", "retry", "reopen"]));
+    expect([...done]).toEqual(
+      expect.arrayContaining(["start", "throw", "exit", "bad", "retry", "reopen"]),
+    );
   }, 600_000);
 });
 
 const mailModel = (w: Awaited<ReturnType<typeof world>>, pid: string) => {
   const db = w.process(pid).db;
-  const table = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='process_state'").get();
+  const table = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='process_state'")
+    .get();
 
   if (table === undefined) {
     return null;
@@ -1964,7 +2092,12 @@ const mailRequest = (pid: string, ref: string) => ({
   seen: 0,
 });
 
-const oneExchange = async (w: Awaited<ReturnType<typeof world>>, requester: string, responder: string, ref: string) => {
+const oneExchange = async (
+  w: Awaited<ReturnType<typeof world>>,
+  requester: string,
+  responder: string,
+  ref: string,
+) => {
   await until(
     "the saved requester answers without a view call",
     async () => mailModel(w, requester),
@@ -1976,11 +2109,15 @@ const oneExchange = async (w: Awaited<ReturnType<typeof world>>, requester: stri
   expect(
     requests.filter(
       (row) =>
-        Predicate.hasProperty(row.body, "m") && Predicate.hasProperty(row.body.m, "ref") && row.body.m.ref === ref,
+        Predicate.hasProperty(row.body, "m") &&
+        Predicate.hasProperty(row.body.m, "ref") &&
+        row.body.m.ref === ref,
     ),
   ).toHaveLength(1);
   const receipts = await w.project.read("requester:1/outbox", 0, "audit");
-  expect(receipts.filter((row) => Predicate.hasProperty(row.body, "ref") && row.body.ref === ref)).toHaveLength(1);
+  expect(
+    receipts.filter((row) => Predicate.hasProperty(row.body, "ref") && row.body.ref === ref),
+  ).toHaveLength(1);
   await until(
     "the answered Send leaves no sender alarm",
     () => w.process(requester).object.savedAlarm(),
@@ -1995,7 +2132,9 @@ it("scenario: W2h, a target reopened before its alarm fires drains the saved let
   const responder = await w.startMail("responder");
   const client = await w.admit();
   w.holdAlarm(responder, true);
-  expect(await w.project.route(client, "process.send", mailRequest(requester, "held-target"))).toMatchObject({
+  expect(
+    await w.project.route(client, "process.send", mailRequest(requester, "held-target")),
+  ).toMatchObject({
     _tag: "ok",
     result: { _tag: "accepted" },
   });
@@ -2024,13 +2163,18 @@ it("scenario: W3, an evicted sender retries its owed Send from its alarm and add
     first = false;
     await release.promise;
   });
-  const sending = w.project.route(client, "process.send", mailRequest(requester, "held-sender")).catch(() => undefined);
+  const sending = w.project
+    .route(client, "process.send", mailRequest(requester, "held-sender"))
+    .catch(() => undefined);
   await until(
     "Project mail is saved and its reply is held",
     async () => !first,
     (held) => held,
   );
-  expect(await w.process(requester).object.savedAlarm(), "the owed Send already owns an alarm").toBeTypeOf("number");
+  expect(
+    await w.process(requester).object.savedAlarm(),
+    "the owed Send already owns an alarm",
+  ).toBeTypeOf("number");
   expect(await w.project.read("requester:1/outbox", 0, "audit")).toHaveLength(1);
   await w.reopenProcess(requester);
   release.resolve();
@@ -2068,7 +2212,9 @@ describe("P34c live object accounting", () => {
           );
 
           const w = yield* Effect.acquireRelease(
-            Effect.promise(() => world("healthy", { limit: null, lost: null }, undefined, { writes: 2 })),
+            Effect.promise(() =>
+              world("healthy", { limit: null, lost: null }, undefined, { writes: 2 }),
+            ),
             (w) => Effect.promise(() => w.close()),
           );
 
@@ -2084,10 +2230,19 @@ describe("P34c live object accounting", () => {
           // `letter` is the door's own key for the message id (0547 keeps wire names).
           const send = (pid: string, id: string) =>
             Effect.promise(() =>
-              door.call("process.send", { pid, letter: id, m: Tag.cases.inc.make({}), sentAt: SENT, seen: 0 }),
+              door.call("process.send", {
+                pid,
+                letter: id,
+                m: Tag.cases.inc.make({}),
+                sentAt: SENT,
+                seen: 0,
+              }),
             );
 
-          expect(yield* send(pid, "paid")).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
+          expect(yield* send(pid, "paid")).toMatchObject({
+            _tag: "ok",
+            result: { _tag: "accepted" },
+          });
           expect(yield* Effect.promise(() => w.process(pid).object.open("audit"))).toMatchObject({
             view: { count: 1 },
           });
@@ -2098,11 +2253,17 @@ describe("P34c live object accounting", () => {
           const counts = (db: DatabaseSync) =>
             Rec.fromEntries(
               db
-                .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+                .prepare(
+                  "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                )
                 .all()
                 .map(({ name }) => [
                   String(name),
-                  db.prepare(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`).get()?.n,
+                  db
+                    .prepare(
+                      `SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`,
+                    )
+                    .get()?.n,
                 ]),
             );
 
@@ -2123,7 +2284,9 @@ describe("P34c live object accounting", () => {
 
             return {
               total: rows.reduce((sum, row) => sum + Number(row.count), 0),
-              elsewhere: rows.filter((row) => row.hour !== Date.parse(SENT) || row.refused !== "other").length,
+              elsewhere: rows.filter(
+                (row) => row.hour !== Date.parse(SENT) || row.refused !== "other",
+              ).length,
             };
           };
 
@@ -2139,23 +2302,31 @@ describe("P34c live object accounting", () => {
             const before = both();
             const counted = refusals();
             const doorBefore = doorRows();
-            expect(yield* send(pid, `refused:${n}:${c.pick}`)).toMatchObject({ _tag: "refused", reason: "quota" });
+            expect(yield* send(pid, `refused:${n}:${c.pick}`)).toMatchObject({
+              _tag: "refused",
+              reason: "quota",
+            });
             const after = both();
             const doorAfter = doorRows();
 
             // Plant: Connection.ts ordinary() leaves `quota` off the frame span's refused tag, so the
             // connection.frame span lands as an unsent row and one measurements row; red here.
-            expect(doorAfter, `refusal ${n} saved a span row in the door's store`).toEqual(doorBefore);
+            expect(doorAfter, `refusal ${n} saved a span row in the door's store`).toEqual(
+              doorBefore,
+            );
 
             // Plant (countRefusal answers false, Sink.ts): the refused call is never counted, red here.
             expect(refusals().total, `refusal ${n} was not counted`).toBeGreaterThan(counted.total);
-            expect(refusals().elsewhere, `refusal ${n} was counted outside its hour or tag`).toBe(0);
+            expect(refusals().elsewhere, `refusal ${n} was counted outside its hour or tag`).toBe(
+              0,
+            );
 
             // Plant: a refused send that lands an envelope, a binding, a reply or a step as a row goes red here.
             if (n === 0) {
-              expect(withoutSums(after), "the first refusal saved a row outside its hourly count").toEqual(
-                withoutSums(before),
-              );
+              expect(
+                withoutSums(after),
+                "the first refusal saved a row outside its hourly count",
+              ).toEqual(withoutSums(before));
             } else {
               expect(after, `refusal ${n} saved a row`).toEqual(before);
             }
@@ -2172,7 +2343,10 @@ describe("P34c live object accounting", () => {
 
           // A different checked program has its own room in the same Project.
           const counterPid = w.attempts.find((d) => d.name === "counter:1")!.id;
-          expect(yield* send(counterPid, "other-program")).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
+          expect(yield* send(counterPid, "other-program")).toMatchObject({
+            _tag: "ok",
+            result: { _tag: "accepted" },
+          });
         }),
       ),
     { timeout: 120_000, arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 40 }) } },
@@ -2209,7 +2383,9 @@ describe("P34c live object accounting", () => {
           );
 
           const w = yield* Effect.acquireRelease(
-            Effect.promise(() => world("healthy", { limit: null, lost: null }, undefined, { writes: 2 })),
+            Effect.promise(() =>
+              world("healthy", { limit: null, lost: null }, undefined, { writes: 2 }),
+            ),
             (w) => Effect.promise(() => w.close()),
           );
 
@@ -2224,7 +2400,13 @@ describe("P34c live object accounting", () => {
           // `letter` is the door's own key for the message id (0547 keeps wire names).
           const send = (id: string) =>
             Effect.promise(() =>
-              door.call("process.send", { pid, letter: id, m: Tag.cases.inc.make({}), sentAt: SENT, seen: 0 }),
+              door.call("process.send", {
+                pid,
+                letter: id,
+                m: Tag.cases.inc.make({}),
+                sentAt: SENT,
+                seen: 0,
+              }),
             );
 
           expect(yield* send("paid")).toMatchObject({ _tag: "ok", result: { _tag: "accepted" } });
@@ -2241,13 +2423,16 @@ describe("P34c live object accounting", () => {
 
           const { policy } = Schema.decodeUnknownSync(
             Schema.fromJsonString(
-              Schema.Struct({ policy: Schema.Struct({ backoff: Schema.Struct({ resetAfterMs: Schema.Finite }) }) }),
+              Schema.Struct({
+                policy: Schema.Struct({ backoff: Schema.Struct({ resetAfterMs: Schema.Finite }) }),
+              }),
             ),
           )(journal?.value);
 
-          expect(early + late, "the law moves the clock past the healthy mark's window").toBeLessThan(
-            policy.backoff.resetAfterMs,
-          );
+          expect(
+            early + late,
+            "the law moves the clock past the healthy mark's window",
+          ).toBeLessThan(policy.backoff.resetAfterMs);
 
           // The door's refusal counts, by the hour its frame span ended in (0143).
           const countedIn = (at: number) =>
@@ -2275,22 +2460,32 @@ describe("P34c live object accounting", () => {
             }
 
             // Plant (Gateway.ts: the room check never refuses): the send is accepted; red here.
-            expect(yield* send(`refused:${n}:${c.pick}`)).toMatchObject({ _tag: "refused", reason: "quota" });
+            expect(yield* send(`refused:${n}:${c.pick}`)).toMatchObject({
+              _tag: "refused",
+              reason: "quota",
+            });
             w.onProjectCall(() => {});
-            expect(countedIn(spanEnds), `refusal ${n} was not counted in the hour its span ended`).toBeGreaterThan(
-              counted.ended,
+            expect(
+              countedIn(spanEnds),
+              `refusal ${n} was not counted in the hour its span ended`,
+            ).toBeGreaterThan(counted.ended);
+            expect(countedIn(other), `refusal ${n} was counted in the other hour`).toBe(
+              counted.other,
             );
-            expect(countedIn(other), `refusal ${n} was counted in the other hour`).toBe(counted.other);
 
             // Plant (supervisor.ts: the healthy mark is also saved on the first idle turn in a new
             // hour): the open after the crossing refusal charges one write of no bytes; red here.
-            expect(yield* w.localUsage(pid), `refusal ${n} changed the program's local account`).toEqual(local);
+            expect(
+              yield* w.localUsage(pid),
+              `refusal ${n} changed the program's local account`,
+            ).toEqual(local);
             expect(yield* Effect.promise(() => w.process(pid).object.open("audit"))).toMatchObject({
               view: { count: 1 },
             });
-            expect(yield* w.localUsage(pid), `the read after refusal ${n} changed the program's local account`).toEqual(
-              local,
-            );
+            expect(
+              yield* w.localUsage(pid),
+              `the read after refusal ${n} changed the program's local account`,
+            ).toEqual(local);
 
             if (c.reopen) {
               yield* Effect.promise(() => w.reopenAll());

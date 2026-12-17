@@ -1,8 +1,15 @@
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { Sub } from "@demlik/tea";
-import { createDraft, type DraftRun, extraTools, noSpend, sdkRunner } from "@kampus/fabrika-old/agents/claude";
+import {
+  createDraft,
+  type DraftRun,
+  extraTools,
+  noSpend,
+  sdkRunner,
+} from "@kampus/fabrika-old/agents/claude";
 import { Effect, Schema, Stream } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { initOf, resultOf, scriptedOpen, turnOf } from "./draft-scripted.ts";
 
 // The runner on a scripted query: no agent is started, so no test here needs
@@ -54,7 +61,9 @@ describe("the runner", () => {
     });
     const msgs = runner({ id: "note", type: "note", deps: RUN } as Sub<"note", DraftRun>);
     const ran = Effect.runPromise(
-      Stream.runCollect(msgs.pipe(Stream.takeUntil((msg) => !draft.is.tool(msg)))).pipe(Effect.map((all) => [...all])),
+      Stream.runCollect(msgs.pipe(Stream.takeUntil((msg) => !draft.is.tool(msg)))).pipe(
+        Effect.map((all) => [...all]),
+      ),
     );
     return { ran, seen: query.seen, shown, asked: query.asked };
   }
@@ -76,7 +85,11 @@ describe("the runner", () => {
   });
 
   it("ends the run as failed when the SDK lists more, and reads no message after that one", async () => {
-    const script = [initOf([...READS, "StructuredOutput", ...EXTRA]), turnOf("Read"), resultOf({ text: "done" })];
+    const script = [
+      initOf([...READS, "StructuredOutput", ...EXTRA]),
+      turnOf("Read"),
+      resultOf({ text: "done" }),
+    ];
     const { ran, seen, shown } = runOn(script);
 
     expect(await ran).toEqual([
@@ -84,7 +97,8 @@ describe("the runner", () => {
         type: "note_failed",
         key: "k",
         id: "k/1",
-        error: "the SDK listed 3 tools the run's options do not name, so the run was ended at its start",
+        error:
+          "the SDK listed 3 tools the run's options do not name, so the run was ended at its start",
         spend: noSpend,
       },
     ]);

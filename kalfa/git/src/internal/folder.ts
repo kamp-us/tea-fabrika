@@ -2,6 +2,7 @@
 // `<mode> <type> <id>` and a tab and the name. An entry no change touches is the exact bytes `ls-tree` printed, so a name that is
 // not UTF-8, a submodule and an odd mode pass through as they are.
 import { Result } from "effect";
+
 import { joined, latin1 } from "./bytes.ts";
 import type { Listed } from "./parse.ts";
 
@@ -27,7 +28,8 @@ const named = (name: Uint8Array): string | undefined => {
   return Result.isSuccess(text) ? text.success : undefined;
 };
 
-const entry = (head: string, name: Uint8Array): Uint8Array => joined([encoder.encode(`${head}\t`), name]);
+const entry = (head: string, name: Uint8Array): Uint8Array =>
+  joined([encoder.encode(`${head}\t`), name]);
 
 // What a listed entry becomes: its own line when nothing changes it, a new line, or nothing when it leaves.
 const becomes = (
@@ -83,7 +85,8 @@ export const lines = (
     }
   }
 
-  const below = (path: string): boolean => path.startsWith(above) && !path.slice(above.length).includes("/");
+  const below = (path: string): boolean =>
+    path.startsWith(above) && !path.slice(above.length).includes("/");
 
   for (const [path, id] of after) {
     if (below(path) && !kept.has(path) && id !== "absent") {

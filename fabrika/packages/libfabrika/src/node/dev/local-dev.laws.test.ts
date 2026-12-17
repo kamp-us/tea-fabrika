@@ -16,8 +16,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-
 import { vi } from "vitest";
+
 import type { devLife } from "./DevLife.ts";
 import { lifeCell, signal, terminate } from "./local-dev.ts";
 
@@ -35,7 +35,8 @@ const Tag = Schema.TaggedUnion({
 
 const SEED = 119120;
 
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 type Signal = "SIGTERM" | "SIGKILL";
 
@@ -49,7 +50,13 @@ type Entry = {
 // A running process the brain samples: started and listening, so `replacing` may fold.
 const running = Effect.fnUntraced(function* (pid: number) {
   const life = yield* lifeCell(null);
-  yield* life.send({ ...Tag.cases.started.make({}), start: "start-1", pid, build: "build-1", at: 0 });
+  yield* life.send({
+    ...Tag.cases.started.make({}),
+    start: "start-1",
+    pid,
+    build: "build-1",
+    at: 0,
+  });
   yield* life.send({ ...Tag.cases.listened.make({}), port: 40_001 });
   const log: Array<Entry> = [];
   const now = Clock.currentTimeMillis;
@@ -62,7 +69,11 @@ const running = Effect.fnUntraced(function* (pid: number) {
   // What the brain records once a step moved the state: the fact its new signal names.
   const record = (_prev: Life, next: { readonly signal: Signal }) =>
     Effect.gen(function* () {
-      log.push({ step: next.signal === "SIGTERM" ? "replacing" : "killed", at: yield* now, vouched: true });
+      log.push({
+        step: next.signal === "SIGTERM" ? "replacing" : "killed",
+        at: yield* now,
+        vouched: true,
+      });
     });
 
   const heard = (name: Signal) =>
@@ -172,7 +183,10 @@ describe("the memory restart's bounded stop, fabrika/", () => {
         if (code === "ESRCH") {
           expect(exit).toEqual(Exit.void);
         } else {
-          expect(Exit.isFailure(exit) && Arr.every(exit.cause.reasons, (reason) => reason._tag === "Die")).toBe(true);
+          expect(
+            Exit.isFailure(exit) &&
+              Arr.every(exit.cause.reasons, (reason) => reason._tag === "Die"),
+          ).toBe(true);
         }
       }).pipe(Effect.scoped),
     { arbitrary: { seed: SEED, runs: 50 } },
@@ -210,10 +224,20 @@ describe("the memory restart's bounded stop, fabrika/", () => {
         const w = yield* running(pid);
 
         const msg = Match.value(event).pipe(
-          Match.when("exited", () => ({ ...Tag.cases.exited.make({}), replacement: "start-1" }) as const),
+          Match.when(
+            "exited",
+            () => ({ ...Tag.cases.exited.make({}), replacement: "start-1" }) as const,
+          ),
           Match.when("stop", () => Tag.cases.stop.make({})),
           Match.orElse(
-            () => ({ ...Tag.cases.started.make({}), start: "start-2", pid: pid + 1, build: "build-1", at: 0 }) as const,
+            () =>
+              ({
+                ...Tag.cases.started.make({}),
+                start: "start-2",
+                pid: pid + 1,
+                build: "build-1",
+                at: 0,
+              }) as const,
           ),
         );
 
@@ -222,7 +246,9 @@ describe("the memory restart's bounded stop, fabrika/", () => {
         // It lands as the runtime's event fiber or the scope's close sends it: in a fiber of its own,
         // which waits its turn on the life state.
         const land = (at: string) =>
-          point === at ? Effect.forkScoped(w.life.send(msg)).pipe(Effect.map((f) => landed.push(f))) : Effect.void;
+          point === at
+            ? Effect.forkScoped(w.life.send(msg)).pipe(Effect.map((f) => landed.push(f)))
+            : Effect.void;
 
         // A fact's write takes a while, as a synced file write does: other fibers run meanwhile.
         const write = Effect.yieldNow.pipe(Effect.repeat({ times: 5 }));
@@ -246,7 +272,11 @@ describe("the memory restart's bounded stop, fabrika/", () => {
 
             if (name === "SIGTERM" && point === "grace") {
               const moment = Math.floor((share * grace) / 10_000);
-              landed.push(yield* Effect.forkScoped(Effect.sleep(moment).pipe(Effect.andThen(w.life.send(msg)))));
+              landed.push(
+                yield* Effect.forkScoped(
+                  Effect.sleep(moment).pipe(Effect.andThen(w.life.send(msg))),
+                ),
+              );
             }
           });
 

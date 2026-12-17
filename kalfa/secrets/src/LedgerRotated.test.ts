@@ -3,7 +3,8 @@
 // each leave one `Rotated` and one `PublicKey` per name and version. The ids make the second `Rotated` a resend the Ledger answers once.
 import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
-import { Arbitrary, Effect, Exit } from "effect";
+import { Arbitrary, Effect, Exit, Layer } from "effect";
+
 import {
   type AppendCall,
   type Answer,
@@ -100,7 +101,10 @@ it.effect.prop(
       /** A world where version 1 of `apps`' keys is kept and a person then put version 2. */
       const rotating = <A>(
         apps: ReadonlyArray<Declared>,
-        then: (inner: RemoteLedger["Service"], contents: MemoryStore.Contents["Service"]) => Effect.Effect<A>,
+        then: (
+          inner: RemoteLedger["Service"],
+          contents: MemoryStore.Contents["Service"],
+        ) => Effect.Effect<A>,
       ) =>
         Effect.gen(function* () {
           const inner = yield* RemoteLedger;
@@ -113,7 +117,13 @@ it.effect.prop(
           yield* contents.putKey("key", ring.key(2));
 
           return yield* then(inner, contents);
-        }).pipe(Effect.provide(memoryLedger), Effect.provide(MemoryStore.layer({ keys: { key: ring.key(1) } })));
+        }).pipe(
+          Effect.provide(
+            memoryLedger.pipe(
+              Layer.provideMerge(MemoryStore.layer({ keys: { key: ring.key(1) } })),
+            ),
+          ),
+        );
 
       count(`processes ${processes}`);
       count(`keep ${how}`);
@@ -123,7 +133,10 @@ it.effect.prop(
       const app = declared(name);
       const r1 = yield* rotating([app], (inner, contents) =>
         Effect.gen(function* () {
-          const ledger = wrapped(inner, failingKeeps(fails, keepFails(how, text), yieldsFrom(yields)));
+          const ledger = wrapped(
+            inner,
+            failingKeeps(fails, keepFails(how, text), yieldsFrom(yields)),
+          );
           const exits: Array<Exit.Exit<unknown, unknown>> = [];
 
           yield* Effect.gen(function* () {
@@ -162,7 +175,9 @@ it.effect.prop(
         }),
       );
 
-      expect(r2.exits.filter((exit) => !Exit.isSuccess(exit)).length, "r2: every racer signs").toBe(0);
+      expect(r2.exits.filter((exit) => !Exit.isSuccess(exit)).length, "r2: every racer signs").toBe(
+        0,
+      );
       expect(life(r2.keys), "r2: one Rotated, one key").toEqual(ONCE);
 
       // (r3) A keep fails in process A; process B then signs.
@@ -170,14 +185,21 @@ it.effect.prop(
       const r3 = yield* rotating([app], (inner, contents) =>
         Effect.gen(function* () {
           const failing = wrapped(inner, failingKeeps(1, keepFails(how, text), yieldsFrom(yields)));
-          const a = yield* Effect.exit(sign(app).pipe(Effect.provide(startOn(failing, contents, app))));
-          const b = yield* Effect.exit(sign(app).pipe(Effect.provide(startOn(inner, contents, app))));
+          const a = yield* Effect.exit(
+            sign(app).pipe(Effect.provide(startOn(failing, contents, app))),
+          );
+          const b = yield* Effect.exit(
+            sign(app).pipe(Effect.provide(startOn(inner, contents, app))),
+          );
 
           return { a, b, keys: yield* entriesOf(inner, keysOf(app.keyName)) };
         }),
       );
 
-      expect([Exit.isSuccess(r3.a), Exit.isSuccess(r3.b)], "r3: A fails, B signs").toEqual([false, true]);
+      expect([Exit.isSuccess(r3.a), Exit.isSuccess(r3.b)], "r3: A fails, B signs").toEqual([
+        false,
+        true,
+      ]);
       expect(life(r3.keys), "r3: one Rotated, one key").toEqual(ONCE);
 
       // (r4) Two names, each at version 2, rotate at once.

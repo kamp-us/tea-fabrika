@@ -1,4 +1,5 @@
 import { Cause, Exit, Schema } from "effect";
+
 import { TakenOver } from "./owned.ts";
 import { classOf, type ExitReason } from "./schemas.ts";
 
@@ -31,5 +32,7 @@ export const classifyExit = (exit: Exit.Exit<unknown, unknown>, asked: boolean):
 
   const failed = exit.cause.reasons.find(Cause.isFailReason);
 
-  return failed === undefined ? { _tag: "killed" } : { _tag: "defect", class: classOf(failed.error) };
+  return failed === undefined
+    ? { _tag: "killed" }
+    : { _tag: "defect", class: classOf(failed.error) };
 };

@@ -13,7 +13,10 @@ const closing = Effect.gen(function* () {
   const host = yield* CodeHost.CodeHost;
   const answers = yield* host.get(Read.Read.closingIssues(repository, live));
   for (const each of answers) {
-    console.log(each.id.number, each.issues.map((issue) => `${issue.repository}#${issue.number}`));
+    console.log(
+      each.id.number,
+      each.issues.map((issue) => `${issue.repository}#${issue.number}`),
+    );
   }
 });
 // 7 [ 'Acme/Infra#3', 'acme/board#3' ]

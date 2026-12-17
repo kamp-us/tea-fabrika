@@ -3,6 +3,7 @@
 // ledger.
 import { EntryId, type RemoteLedger, Revision } from "@kalfa/ledger";
 import { Arbitrary, Effect, Option, Schema, Stream } from "effect";
+
 import { Process } from "./index.ts";
 import { ProcessLedger } from "./ledger.ts";
 import { type ListedName, PROGRAMS, pick } from "./ViewPrograms.test-support.ts";
@@ -88,11 +89,17 @@ export const writeFacts = (ledger: Service, name: string, facts: Facts) =>
         yield* write("s-2", started(2, facts.second));
         return;
       case "unreadable":
-        yield* ledger.append(stream, EntryId.make("s-1"), { type: "started", body: { started: "not a fact" } });
+        yield* ledger.append(stream, EntryId.make("s-1"), {
+          type: "started",
+          body: { started: "not a fact" },
+        });
         return;
       case "mixed":
         yield* write("s-1", started(1, facts.first));
-        yield* ledger.append(stream, EntryId.make("s-bad"), { type: "started", body: { started: "not a fact" } });
+        yield* ledger.append(stream, EntryId.make("s-bad"), {
+          type: "started",
+          body: { started: "not a fact" },
+        });
         yield* write("s-2", started(2, facts.second));
         return;
     }
@@ -108,7 +115,13 @@ export const DEFAULT_PAGE = 2;
  * `quiet` ids), then one `started` of `newest`. The quiet run after the last `exited` is at least two pages less one long, so a walk that asks for `started`
  * meets at least one whole page with no entry and a `next`; the newest `started` lies past the first page.
  */
-export const writeLongFacts = (ledger: Service, name: string, lives: number, quiet: number, newest: FactProgram) =>
+export const writeLongFacts = (
+  ledger: Service,
+  name: string,
+  lives: number,
+  quiet: number,
+  newest: FactProgram,
+) =>
   Effect.gen(function* () {
     const stream = `processes/${name}`;
     const write = (id: string, fact: typeof ProcessLedger.Fact.Type) =>
@@ -126,7 +139,10 @@ export const writeLongFacts = (ledger: Service, name: string, lives: number, qui
       yield* write(`s-${n}`, started(n, "stranger"));
       yield* write(
         `e-${n}`,
-        ProcessLedger.Exited.make({ pid: Process.Pid.make(`pid-${n}`), reason: { _tag: "normal" } }),
+        ProcessLedger.Exited.make({
+          pid: Process.Pid.make(`pid-${n}`),
+          reason: { _tag: "normal" },
+        }),
       );
     }
 
@@ -223,7 +239,10 @@ export const readsBody = (program: FactProgram, body: Schema.Json): boolean => {
  * reads, else for a drawn one, so a fitting body meets its own program often. A law appends every body kind (b) to every stream kind (d).
  */
 export const cases = Arbitrary.all({
-  listed: Arbitrary.array(pick(["board", "watch", "quiet"] as const), { minLength: 1, maxLength: 3 }),
+  listed: Arbitrary.array(pick(["board", "watch", "quiet"] as const), {
+    minLength: 1,
+    maxLength: 3,
+  }),
   facts: histories,
   name: pick(NAMES),
   fitFor: pick(["board", "watch"] as const),

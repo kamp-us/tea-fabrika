@@ -6,10 +6,10 @@ Ticket: https://github.com/kamp-us/tea-fabrika/issues/2532, scope from its 2026-
 ```js
 // The whole idea, as a sketch: resolve keeps the optional strings and which keys CI_CONFIG set; one pure report()
 // turns that into the three texts; the script's tail only writes them.
-resolve('{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika"}')
+resolve('{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika"}');
 // => { _tag: "resolved", values: { turbo_timeout_minutes: 90, ..., turbo_test_concurrency: 1, ... },
 //      optional: { turbo_team: "tea-fabrika" }, set: ["turbo_test_concurrency", "turbo_team"] }
-report(resolved)
+report(resolved);
 // => { code: 0, output: "turbo_timeout_minutes=90\n...",       // numbers only, for $GITHUB_OUTPUT
 //      summary: "### CI_CONFIG, resolved\n\n| key | value | from |\n...", // every key, for $GITHUB_STEP_SUMMARY
 //      lines: ["config: turbo_timeout_minutes=90 (default)", ..., "config: turbo_api unset"] } // the log
@@ -87,7 +87,9 @@ so no Effect Schema here. Sketch:
  * @param {Resolved} resolved
  * @returns {{ code: 0 | 1, output: string, summary: string, lines: readonly string[] }}
  */
-export const report = (resolved) => { /* pure: no env, no fs */ };
+export const report = (resolved) => {
+  /* pure: no env, no fs */
+};
 ```
 
 Calls, each one line:
@@ -126,21 +128,22 @@ CI_CONFIG on GitHub: `{"turbo_test_concurrency":1,"turbo_team":"tea-fabrika","mo
    ```md
    ### CI_CONFIG, resolved
 
-   | key | value | from |
-   | --- | --- | --- |
-   | turbo_timeout_minutes | 90 | default |
-   | turbo_run_timeout_minutes | 30 | default |
-   | turbo_times_timeout_minutes | 60 | default |
-   | turbo_tables_timeout_minutes | 2 | default |
-   | turbo_test_concurrency | 1 | CI_CONFIG |
-   | turbo_test_max_workers | 2 | default |
-   | fast_times_retention_days | 90 | default |
-   | turbo_api | unset | default |
-   | turbo_team | tea-fabrika | CI_CONFIG |
+   | key                          | value       | from      |
+   | ---------------------------- | ----------- | --------- |
+   | turbo_timeout_minutes        | 90          | default   |
+   | turbo_run_timeout_minutes    | 30          | default   |
+   | turbo_times_timeout_minutes  | 60          | default   |
+   | turbo_tables_timeout_minutes | 2           | default   |
+   | turbo_test_concurrency       | 1           | CI_CONFIG |
+   | turbo_test_max_workers       | 2           | default   |
+   | fast_times_retention_days    | 90          | default   |
+   | turbo_api                    | unset       | default   |
+   | turbo_team                   | tea-fabrika | CI_CONFIG |
    ```
 
    and `lines` = nine `config: ...` lines in the same order, such as `config: turbo_test_concurrency=1 (CI_CONFIG)`
    and `config: turbo_api unset`.
+
 5. The run block appends `output` and `summary` to their files and `console.log`s each line. The turbo job reads its
    numbers from the job outputs, as today.
 6. An agent in a cloud session runs the lead skill's commands and reads the nine `config:` lines from the log.
@@ -194,15 +197,15 @@ module's, so a key dropped from `defaults` turns a law red.
 All in `.github/ci/config.test.ts`; all are tests (each is about values, not the shape of code, so no lint fits; the
 types are JSDoc, so no type law beyond `tsc` passing).
 
-| Law | What holds | Inputs | Plant (the wrong product code that turns it red) |
-| --- | --- | --- | --- |
-| C1 | A resolved config has every number key at its set value or default, `optional` holding exactly the optional keys set, and `set` exactly the known keys given, in key order; unknown keys change nothing | (u) (n) (s) (x) | resolve drops `optional` (today's code); `set` lists defaulted keys too; an unknown key (x) lands in `set` |
-| C2 | `output` is exactly one `key=value` line per number key, from `values`, and names no optional key, set or not | (n) (s) | `report` builds `output` from `values` and `optional` together |
-| C3 | `summary` is the heading, the table head and one row per known key in key order, value as resolved or `unset`, `from` `CI_CONFIG` exactly for keys in `set`; no row holds a `\|` beyond its four, and no newline inside a row | (u) (n) (s) (x) | `report` skips optional keys; or marks every row `default`; or prints `undefined` for an unset key |
-| C4 | `lines` hold one `config: ` line per known key, same order and values as the summary rows | (n) (s) | the log drops optional keys, or prints `key=` for an unset one |
-| C5 | A refused config gives `code: 1`, an empty `output`, a summary and one `::error title=CI_CONFIG::` line, both holding the error; neither holds any value from the input | (j) (b) (f) (r) | `report` writes the raw CI_CONFIG or the bad value into the summary; or `output` keeps numbers on a refusal |
-| C6 | Each refusal names its cause: (j) says no JSON object, (b) names the number key, (f) names the optional key, (r) names the relation | (j) (b) (f) (r) | the format check runs before the number check, so (b) with a bad URL beside it names the wrong key; or a relation is dropped from `relations` |
-| C7 | Run as a program (`node config.mjs` via `spawnSync(process.execPath, ...)` with temp `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY` files), the files hold exactly `report(resolve(CI_CONFIG)).output` and `.summary`, stdout the lines, and the exit code is `code` | three examples: unset, (n)+(s) set, one (f) refusal | the run block stops appending the summary; or appends the summary only on success |
+| Law | What holds                                                                                                                                                                                                                                                      | Inputs                                              | Plant (the wrong product code that turns it red)                                                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | A resolved config has every number key at its set value or default, `optional` holding exactly the optional keys set, and `set` exactly the known keys given, in key order; unknown keys change nothing                                                         | (u) (n) (s) (x)                                     | resolve drops `optional` (today's code); `set` lists defaulted keys too; an unknown key (x) lands in `set`                                    |
+| C2  | `output` is exactly one `key=value` line per number key, from `values`, and names no optional key, set or not                                                                                                                                                   | (n) (s)                                             | `report` builds `output` from `values` and `optional` together                                                                                |
+| C3  | `summary` is the heading, the table head and one row per known key in key order, value as resolved or `unset`, `from` `CI_CONFIG` exactly for keys in `set`; no row holds a `\|` beyond its four, and no newline inside a row                                   | (u) (n) (s) (x)                                     | `report` skips optional keys; or marks every row `default`; or prints `undefined` for an unset key                                            |
+| C4  | `lines` hold one `config: ` line per known key, same order and values as the summary rows                                                                                                                                                                       | (n) (s)                                             | the log drops optional keys, or prints `key=` for an unset one                                                                                |
+| C5  | A refused config gives `code: 1`, an empty `output`, a summary and one `::error title=CI_CONFIG::` line, both holding the error; neither holds any value from the input                                                                                         | (j) (b) (f) (r)                                     | `report` writes the raw CI_CONFIG or the bad value into the summary; or `output` keeps numbers on a refusal                                   |
+| C6  | Each refusal names its cause: (j) says no JSON object, (b) names the number key, (f) names the optional key, (r) names the relation                                                                                                                             | (j) (b) (f) (r)                                     | the format check runs before the number check, so (b) with a bad URL beside it names the wrong key; or a relation is dropped from `relations` |
+| C7  | Run as a program (`node config.mjs` via `spawnSync(process.execPath, ...)` with temp `GITHUB_OUTPUT` and `GITHUB_STEP_SUMMARY` files), the files hold exactly `report(resolve(CI_CONFIG)).output` and `.summary`, stdout the lines, and the exit code is `code` | three examples: unset, (n)+(s) set, one (f) refusal | the run block stops appending the summary; or appends the summary only on success                                                             |
 
 C7 uses three fixed examples, not generated ones: it checks the wiring of the run block, which takes no branch on the
 input beyond `code`, and each case starts a Node process (about 50 ms). `apt.test.ts` already spawns a process in a
@@ -213,13 +216,13 @@ beside it.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.github/ci/config.mjs` | `resolve` keeps `optional` and `set`; new `report`; run block writes `report`'s texts; header comment says the summary and log | about 45 changed or added |
-| `.github/ci/config.test.ts` | new: laws C1 to C7 and the generators | 0 (about 220 test lines) |
-| `.agents/skills/lead/SKILL.md` | the paragraph and three commands above | about 8 prose lines |
-| `.github/workflows/check.yaml` | none: no conflict with PR 2781 | 0 |
-| `.github/ci/fast-times.ts` | untouched | 0 |
+| File                           | Change                                                                                                                         | Product lines expected    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `.github/ci/config.mjs`        | `resolve` keeps `optional` and `set`; new `report`; run block writes `report`'s texts; header comment says the summary and log | about 45 changed or added |
+| `.github/ci/config.test.ts`    | new: laws C1 to C7 and the generators                                                                                          | 0 (about 220 test lines)  |
+| `.agents/skills/lead/SKILL.md` | the paragraph and three commands above                                                                                         | about 8 prose lines       |
+| `.github/workflows/check.yaml` | none: no conflict with PR 2781                                                                                                 | 0                         |
+| `.github/ci/fast-times.ts`     | untouched                                                                                                                      | 0                         |
 
 ## Size
 

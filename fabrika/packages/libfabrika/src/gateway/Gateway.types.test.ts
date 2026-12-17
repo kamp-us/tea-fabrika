@@ -7,6 +7,7 @@
 // Plant: add a member tagged `LedgerError` to one function's error.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Result } from "effect";
+
 import type { From } from "../processes/Mailbox.ts";
 import type { Recipient } from "../processes/Process.ts";
 import type { News } from "../runtime/News.ts";
@@ -33,7 +34,9 @@ type Ledgers = { readonly _tag: "LedgerError" };
 it("type: the gateway's store and nonce fail with GatewayError, never an error tagged LedgerError", () => {
   // The helper finds a ledger error where one is: in an Effect, in a Result, and in a function's answer.
   expectTypeOf<FromLedger<Failure<Effect.Effect<void, Own | Ledgers>>>>().toEqualTypeOf<Ledgers>();
-  expectTypeOf<FromLedger<Failure<() => Result.Result<boolean, Own | Ledgers>>>>().toEqualTypeOf<Ledgers>();
+  expectTypeOf<
+    FromLedger<Failure<() => Result.Result<boolean, Own | Ledgers>>>
+  >().toEqualTypeOf<Ledgers>();
   expectTypeOf<Failure<(name: string) => Effect.Effect<void, Own>>>().toEqualTypeOf<Own>();
 
   // GatewayStore: the one call that fails is `atomic`.

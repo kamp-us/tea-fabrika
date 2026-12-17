@@ -1,4 +1,5 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
+
 import { type ProjectRow, type Recent, rows } from "../projects.ts";
 import { agoWord } from "./frame.ts";
 import { Caps, Foot, Marked, useOverlay } from "./pop.tsx";
@@ -48,8 +49,11 @@ export function Welcome(props: WelcomeProps): ReactNode {
   const list = useRef<HTMLDivElement>(null);
   // The same rows the box lists (P21): welcome shows no project, so it leaves none out.
   const shown = rows(props.recent);
-  const selected = shown.some((r) => r.id === props.selected) ? props.selected : (shown[0]?.id ?? "folder");
-  const act = (row: ProjectRow) => (row._tag === "folder" ? props.onFolder() : props.onOpen(row.id));
+  const selected = shown.some((r) => r.id === props.selected)
+    ? props.selected
+    : (shown[0]?.id ?? "folder");
+  const act = (row: ProjectRow) =>
+    row._tag === "folder" ? props.onFolder() : props.onOpen(row.id);
   const tick = props.focusTick ?? 0;
   useLayoutEffect(() => {
     if (tick === 0) {
@@ -71,7 +75,9 @@ export function Welcome(props: WelcomeProps): ReactNode {
     <main className="welcome" aria-labelledby="welcome-title">
       <div className="welcome-body">
         <h1 id="welcome-title">Open a folder to start</h1>
-        <p className="welcome-sub">Each folder opens in its own window, with its own agents and jobs.</p>
+        <p className="welcome-sub">
+          Each folder opens in its own window, with its own agents and jobs.
+        </p>
         {props.refusal != null && (
           <div className="welcome-refusal" role="alert">
             <p>{props.refusal.why}</p>
@@ -168,7 +174,9 @@ export function Projects(props: ProjectsProps): ReactNode {
   const list = `${PROJECTS_BOX}-list`;
   const optionId = (id: string) => `${PROJECTS_BOX}-o-${id}`;
   useOverlay(box, PROJECTS_BOX, () => input.current?.focus(), props.onClose, true);
-  const selected = props.rows.some((r) => r.id === props.selected) ? props.selected : (props.rows[0]?.id ?? "folder");
+  const selected = props.rows.some((r) => r.id === props.selected)
+    ? props.selected
+    : (props.rows[0]?.id ?? "folder");
   useLayoutEffect(() => {
     document.getElementById(optionId(selected))?.scrollIntoView({ block: "nearest" });
   });
@@ -235,7 +243,9 @@ export function Projects(props: ProjectsProps): ReactNode {
                 )}
               </span>
               {row._tag === "recent" ? (
-                <span className={row.at === "open" ? "when open" : "when"}>{whenWord(row.at, now)}</span>
+                <span className={row.at === "open" ? "when open" : "when"}>
+                  {whenWord(row.at, now)}
+                </span>
               ) : (
                 <Caps caps={row.caps} />
               )}

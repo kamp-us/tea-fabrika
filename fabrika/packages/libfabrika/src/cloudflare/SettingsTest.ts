@@ -2,6 +2,7 @@
 import { describe, expect } from "@effect/vitest";
 import { Effect, Exit, Option, type Scope } from "effect";
 import * as fc from "fast-check";
+
 import * as StartsTest from "../settings/StartsTest.ts";
 
 export const paths = ["HTTP", "Connection", "Process", "RecordPart", "Project"] as const;
@@ -50,7 +51,10 @@ export interface Driver {
   readonly outputs: Effect.Effect<Outputs, unknown>;
 }
 
-export type Open = (recipe: StartsTest.Recipe, secret: string) => Effect.Effect<Driver, unknown, Scope.Scope>;
+export type Open = (
+  recipe: StartsTest.Recipe,
+  secret: string,
+) => Effect.Effect<Driver, unknown, Scope.Scope>;
 
 const pick = <A>(items: ReadonlyArray<A>, choice: number) =>
   Option.getOrThrow(Option.fromUndefinedOr(items[choice % items.length]));
@@ -65,7 +69,11 @@ export const suite = (runs: number, parts: number, open: Open) =>
       for (let part = 1; part <= parts; part++) {
         StartsTest.law(
           `L16 ${path} counts cold, concurrent, warm and reopened entries${parts > 1 ? `, part ${part} of ${parts}` : ""}`,
-          fc.tuple(StartsTest.recipe, StartsTest.sentinel, fc.array(fc.nat(), { minLength: 12, maxLength: 40 })),
+          fc.tuple(
+            StartsTest.recipe,
+            StartsTest.sentinel,
+            fc.array(fc.nat(), { minLength: 12, maxLength: 40 }),
+          ),
           ([recipe, secret, choices]) =>
             Effect.gen(function* () {
               const driver = yield* open(recipe, secret);
@@ -74,14 +82,20 @@ export const suite = (runs: number, parts: number, open: Open) =>
               let placed = false;
 
               for (const [index, choice] of choices.entries()) {
-                const moves = ready ? ["warm", "concurrent", "reopen", "deploy"] : ["cold", "concurrent", "failure"];
+                const moves = ready
+                  ? ["warm", "concurrent", "reopen", "deploy"]
+                  : ["cold", "concurrent", "failure"];
                 const move = pick(moves, choice);
 
                 if (move === "reopen" || move === "deploy") {
                   yield* entry.close;
 
                   if (move === "deploy") {
-                    yield* driver.deploy({ ...recipe, start: `${recipe.start}-${index}`, port: (choice % 65535) + 1 });
+                    yield* driver.deploy({
+                      ...recipe,
+                      start: `${recipe.start}-${index}`,
+                      port: (choice % 65535) + 1,
+                    });
                     placed = false;
                   }
 
@@ -140,7 +154,8 @@ export const suite = (runs: number, parts: number, open: Open) =>
                 const warm = driver.counts();
 
                 // Visit every method. The generated walk supplies repeated warm deliveries.
-                const methods = path === "Project" ? 3 : path === "Connection" || path === "Process" ? 2 : 4;
+                const methods =
+                  path === "Project" ? 3 : path === "Connection" || path === "Process" ? 2 : 4;
 
                 for (let n = 0; n < methods; n++) {
                   yield* entry.enter(n);
@@ -164,7 +179,11 @@ export const suite = (runs: number, parts: number, open: Open) =>
 
     StartsTest.law(
       "L10 [secrets] valid, rejected, failed, lost-answer and reopened flows inspect every named output",
-      fc.tuple(StartsTest.recipe, StartsTest.sentinel, fc.array(fc.nat(), { minLength: 20, maxLength: 60 })),
+      fc.tuple(
+        StartsTest.recipe,
+        StartsTest.sentinel,
+        fc.array(fc.nat(), { minLength: 20, maxLength: 60 }),
+      ),
       ([recipe, secret, choices]) =>
         Effect.gen(function* () {
           const driver = yield* open(recipe, secret);
@@ -190,7 +209,13 @@ export const suite = (runs: number, parts: number, open: Open) =>
               // Keep this owner cold so the next move can fail or lose its first answer.
               owners.set(path, yield* driver.open(path));
             } else {
-              driver.fault(move === "fail" ? "storage" : move === "lost" && path !== "Project" ? "lost" : "none");
+              driver.fault(
+                move === "fail"
+                  ? "storage"
+                  : move === "lost" && path !== "Project"
+                    ? "lost"
+                    : "none",
+              );
 
               const entry =
                 move === "reject"

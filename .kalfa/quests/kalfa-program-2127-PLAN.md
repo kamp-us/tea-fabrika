@@ -12,21 +12,25 @@ one pull request. A lane for 2129 works in the same package at the same time, so
 and puts its laws in new files (`## Working beside 2129`).
 
 ```ts
+import { Journal, Program, State } from "@kalfa/program";
 // The whole idea. The types were checked in a probe against this package on main (TypeScript 7.0.2, Effect 4.1.3,
 // "Probe run while planning"); no body was run.
 import { Effect, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
-import { Journal, Program, State } from "@kalfa/program";
 
-class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()("NoToken", {}) {}
+class NoToken extends Schema.TaggedError<NoToken, { readonly brand: unique symbol }>()(
+  "NoToken",
+  {},
+) {}
 const Args = Schema.Struct({ start: Schema.Finite });
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
 
 const counter = Program.make("counter", { args: Args }).pipe(
-  Program.init(function* ({ args }) {          // optional; once per process, before the first message
-    yield* HttpClient.HttpClient;              // may use services (tools, once 2133 lands)
-    if (args.start < 0) return yield* new NoToken();  // a failure stops the start
-    yield* Seen.set(args.start);               // may set states; the first step reads them
+  Program.init(function* ({ args }) {
+    // optional; once per process, before the first message
+    yield* HttpClient.HttpClient; // may use services (tools, once 2133 lands)
+    if (args.start < 0) return yield* new NoToken(); // a failure stops the start
+    yield* Seen.set(args.start); // may set states; the first step reads them
   }),
   Program.inputs(Schema.Finite, function* (n) {
     yield* Seen.update((s) => s + n);
@@ -38,7 +42,11 @@ const counter = Program.make("counter", { args: Args }).pipe(
 // counter({ start: 1 }) : <E2, R2>(input: Stream<number, E2, R2>) => Stream<number, E2 | NoToken, R2 | HttpClient | Journal>
 //                                                                                      ^ init's typed error, and only init's
 
-Stream.make(1, 2).pipe(counter({ start: 10 }), Stream.runCollect, Effect.provide(Journal.layerMemory));
+Stream.make(1, 2).pipe(
+  counter({ start: 10 }),
+  Stream.runCollect,
+  Effect.provide(Journal.layerMemory),
+);
 // [11, 13]: no output after init, one after each step
 ```
 
@@ -61,6 +69,7 @@ None needs the owner. Each is a call this plan takes and builds on, with how sur
   type line stays as it is). What would settle it: the lead's read. If the lead picks "defect", it is one `Effect.orDie`
   in the run and dropping the parameter. It also leaves a question for later: no ruled exit reason (`normal`,
   `shutdown`, `killed`, `defect`, `taken_over`) fits a typed start failure (`## Findings`).
+
 - **D2. Init is a tea Cmd at boot, not a message the run sends (85%).** This is tea's and Elm's own way: a machine's
   `init` returns the first Model and the Cmds to start with. Read in the installed tea 0.31.0, on a logged store the
   birth record keeps those Cmds as owed and runs them again after a crash until they answer
@@ -113,7 +122,7 @@ child of `program.run`. Out of scope: recovery of an init cut by a crash on a sa
 ## Searched first
 
 - Decisions read whole: 0005 and 0068. 0068 lists `init`, `inputs` and `outputs`, and its "Program.make(name, { args
-  })` with optional `Program.init`" is the shape here.
+  })`with optional`Program.init`" is the shape here.
 - `rg -il` over `.kalfa/decisions .kalfa/glossary .kalfa/patterns .kalfa/runbooks` for "Program.init", "init runs" and
   "\binit\b": hits are 0005, 0068, `runbooks/write-a-next-program.md` (today's `next/` machines, tea's own `init`) and
   `patterns/effect-services-and-layers.md` (a runtime built at app start). None settles anything this plan calls open.
@@ -163,12 +172,15 @@ export interface HasInit<E> {
 
 type InitError<I> = I extends HasInit<infer E> ? E : never;
 
-export interface Program<Name extends string, Args, In, Out, E, R, I = NoInit> extends Pipeable.Pipeable {
+export interface Program<Name extends string, Args, In, Out, E, R, I = NoInit>
+  extends Pipeable.Pipeable {
   readonly [ProgramTypeId]: {
     // ...the five markers as today, and:
     readonly init: Types.Invariant<I>; // so a program with an init does not fit where `NoInit` is asked for
   };
-  (...args: [Args] extends [never] ? [] : [args: Args]): <E2, R2>(
+  (
+    ...args: [Args] extends [never] ? [] : [args: Args]
+  ): <E2, R2>(
     input: Stream.Stream<In, E2, R2>,
   ) => Stream.Stream<Out, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal>;
 }
@@ -179,7 +191,10 @@ export declare const init: {
     body: (given: Given<Args>) => Generator<Eff, void, never>,
   ): <Name extends string, In, Out, E, R>(
     self: Program<Name, Args, In, Out, E, R, NoInit>,
-  ) => ClashOr<R | ServicesIn<Eff>, Program<Name, Args, In, Out, E, R | ServicesIn<Eff>, HasInit<ErrorsIn<Eff>>>>;
+  ) => ClashOr<
+    R | ServicesIn<Eff>,
+    Program<Name, Args, In, Out, E, R | ServicesIn<Eff>, HasInit<ErrorsIn<Eff>>>
+  >;
   <Args, E1, R1>(
     body: (given: Given<Args>) => Effect.Effect<void, E1, R1>,
   ): <Name extends string, In, Out, E, R>(
@@ -238,8 +253,8 @@ export const machine = Machine.make({
 
 ```ts
 // a sketch
-const live = yield* booting.ready.pipe(Effect.orDie);
-yield* live.idle();                          // the init cell has run at boot; its result message folds here
+const live = yield * booting.ready.pipe(Effect.orDie);
+yield * live.idle(); // the init cell has run at boot; its result message folds here
 const cause = failure;
 failure = undefined;
 if (cause !== undefined) {
@@ -249,8 +264,9 @@ if (cause !== undefined) {
 
 /** What a failed init does: the start stops, and the stream ends. Nothing is reported: the error is carried. */
 const stopStart = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<never, unknown> => {
-  if (Cause.hasDies(cause)) return Effect.orDie(Effect.failCause(cause));            // 2724's rule
-  if (Cause.hasFails(cause)) return Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isFailReason)));
+  if (Cause.hasDies(cause)) return Effect.orDie(Effect.failCause(cause)); // 2724's rule
+  if (Cause.hasFails(cause))
+    return Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isFailReason)));
   return Effect.die(new Error(`program ${program}: init interrupted itself`, { cause }));
 };
 ```
@@ -304,35 +320,35 @@ the step laws already draw, applied to init:
 Every law runs in memory on every pull request. None is host-only. Type laws sit in `Init.types.test.ts` in the form
 of `Program.types.test.ts` (each refusal one line, its `@ts-expect-error` above it, inside a thunk never called).
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| IT1, args: init gets `{ args }` typed by the args schema through `.pipe`, with no annotation; destructuring `{ args }` in a no-args program's init does not compile | type | type | type init's given as `{ args: Args }` always: the no-args line compiles, red | kalfa/program/src/Init.types.test.ts |
-| IT2, once: a second `Program.init`, before or after `inputs`, does not compile; one init after `inputs` compiles | type | type | take `any` init slot on `self` in place of `NoInit`: the second-init line compiles, red (seen in the probe) | kalfa/program/src/Init.types.test.ts |
-| IT3, init's typed error is the stream's: an init failing with `NoToken` gives a stream whose error is `E2 \| NoToken`; an init with no error and a program with no init give `E2` alone; the program's step error parameter does not hold `NoToken` | type | type | drop `InitError<I>` from the run call: the `NoToken` line red; add init's error to `E`: the step-error line red | kalfa/program/src/Init.types.test.ts |
-| IT4, init's needs: init's services are in the stream's requirements, and its states and `State.Write` are not | type | type | leave init's `R` out of the program's: the `HttpClient` line red | kalfa/program/src/Init.types.test.ts |
-| IT5, a clash across init and a step: a state named `seen`, text in init and a number in a step, makes the run call not compile | type | type | leave init's `R` out of `ClashOr`: the line compiles, red | kalfa/program/src/Init.types.test.ts |
-| IT6, both init forms infer: a generator init and an Effect-returning init that do the same work give the same stream error and requirements | type | type | keep only the generator overload: the Effect line fails, red | kalfa/program/src/Init.types.test.ts |
-| I1, init runs once, first, and its writes are what the first step reads: for every drawn init that ends well and every drawn message list, the init body runs exactly once, before the first step; a read inside init sees init's own writes; the outputs equal `expected` over `[init, ...messages]` with its first output dropped; no output comes before the first step; when init wrote, the first save after the empty Model holds its writes, encoded, and comes before any step's save; with an empty input, init still runs once and nothing is shown. 200 runs | test | (a) (b) (c) (d) (k) | send the init Cmd on every `input` message: the once line red at (d); read the Model and not the buffer inside init: (b) red; let `update` in init start from the first value: (c) red; emit outputs after init: the none-before line red; boot init only when a message arrives: (k) red | kalfa/program/src/Init.test.ts |
-| I2, a failed init stops the start: no step body runs (its counter stays 0), no output is shown, no save after the empty Model, and the reporter hears nothing; a typed error fails the stream with exactly init's typed errors, in order, and no interrupt; a defect, an encode failure, a clash, a throw before the Effect, and a typed error beside a defect end it as defects, each `Fail` turned into a `Die` with its value; an init that interrupts itself ends it with the defect `program <program>: init interrupted itself`, whose `cause` is init's Cause. 200 runs | test | (e) (f) (g) (h) (i) (o) (r) | report init's typed error and read the input: (e) red; fail with the whole Cause, interrupt included: (e) `failAndInterrupt` red; skip `orDie` for a defect: (r) red; read `failure` before `idle()`: (e) red when the result is still queued; take an interrupt-only init as success: (h) red; give init a name check of its own: (i) red when the twin is touched in init and then in a step | kalfa/program/src/Init.test.ts |
-| I3, each process runs its own init: two processes of one program, drawn args each, side by side under one `Journal.layerMemory`: each init runs once with its own args, and each one's outputs follow `expected` for its own init and messages. 100 runs | test | (l) | keep a ran-init flag at module level: the second process's init does not run, red | kalfa/program/src/Init.test.ts |
-| I4, an init that gives an Effect is an init too: the same operations written as a function form give the same outputs, saves and exit as the generator form. 100 runs | test | (m) | treat every init body as a generator: (m) red | kalfa/program/src/Init.test.ts |
-| I5, args reach init: for drawn args, init sees exactly that value; a no-args program's init is called with no `args` key. 100 runs | test | (n) | pass `{}` to init always: the args line red | kalfa/program/src/Init.test.ts |
-| I6, a hard stop during init: an init that writes and then waits; the fiber is interrupted once it waits: the run's exit is interrupted, no step runs, no output, no save after the empty Model, the reporter hears nothing, and init's own `onInterrupt` ran | scenario: one waiting init, one message queued | (w), as a scenario: the stop must land while init waits, and one timing case covers it | treat an interrupted init as done and read the input: the no-step line red | kalfa/program/src/Init.test.ts |
-| IS1, init's span: a program with init makes one `program.init` per process, its parent `program.run`, ending before the first `program.step` starts; each state call inside init has `program.init` as its parent; it carries `kalfa.program.name` and no value; a failed init's span ends failed; a program with no init makes no `program.init`. Read from the in-memory tracer (`tracing`). 100 runs | test | (a) (b) (e) (p) | name the span `init`: red; run the body outside the span: the state-call parent line red; send the init Cmd for every program: the no-init line red at (p) | kalfa/program/src/Init.test.ts |
-| P2, changed: `Program`'s keys are exactly `init`, `inputs`, `make` and `outputs` | scenario: the root at head | scenario: the source at head | drop the `init` export: red | kalfa/program/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind                                           | Generator                                                                              | Plant                                                                                                                                                                                                                                                                                                                                                                                          | Where                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| IT1, args: init gets `{ args }` typed by the args schema through `.pipe`, with no annotation; destructuring `{ args }` in a no-args program's init does not compile                                                                                                                                                                                                                                                                                                                                                                                                            | type                                           | type                                                                                   | type init's given as `{ args: Args }` always: the no-args line compiles, red                                                                                                                                                                                                                                                                                                                   | kalfa/program/src/Init.types.test.ts |
+| IT2, once: a second `Program.init`, before or after `inputs`, does not compile; one init after `inputs` compiles                                                                                                                                                                                                                                                                                                                                                                                                                                                               | type                                           | type                                                                                   | take `any` init slot on `self` in place of `NoInit`: the second-init line compiles, red (seen in the probe)                                                                                                                                                                                                                                                                                    | kalfa/program/src/Init.types.test.ts |
+| IT3, init's typed error is the stream's: an init failing with `NoToken` gives a stream whose error is `E2 \| NoToken`; an init with no error and a program with no init give `E2` alone; the program's step error parameter does not hold `NoToken`                                                                                                                                                                                                                                                                                                                            | type                                           | type                                                                                   | drop `InitError<I>` from the run call: the `NoToken` line red; add init's error to `E`: the step-error line red                                                                                                                                                                                                                                                                                | kalfa/program/src/Init.types.test.ts |
+| IT4, init's needs: init's services are in the stream's requirements, and its states and `State.Write` are not                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | type                                           | type                                                                                   | leave init's `R` out of the program's: the `HttpClient` line red                                                                                                                                                                                                                                                                                                                               | kalfa/program/src/Init.types.test.ts |
+| IT5, a clash across init and a step: a state named `seen`, text in init and a number in a step, makes the run call not compile                                                                                                                                                                                                                                                                                                                                                                                                                                                 | type                                           | type                                                                                   | leave init's `R` out of `ClashOr`: the line compiles, red                                                                                                                                                                                                                                                                                                                                      | kalfa/program/src/Init.types.test.ts |
+| IT6, both init forms infer: a generator init and an Effect-returning init that do the same work give the same stream error and requirements                                                                                                                                                                                                                                                                                                                                                                                                                                    | type                                           | type                                                                                   | keep only the generator overload: the Effect line fails, red                                                                                                                                                                                                                                                                                                                                   | kalfa/program/src/Init.types.test.ts |
+| I1, init runs once, first, and its writes are what the first step reads: for every drawn init that ends well and every drawn message list, the init body runs exactly once, before the first step; a read inside init sees init's own writes; the outputs equal `expected` over `[init, ...messages]` with its first output dropped; no output comes before the first step; when init wrote, the first save after the empty Model holds its writes, encoded, and comes before any step's save; with an empty input, init still runs once and nothing is shown. 200 runs        | test                                           | (a) (b) (c) (d) (k)                                                                    | send the init Cmd on every `input` message: the once line red at (d); read the Model and not the buffer inside init: (b) red; let `update` in init start from the first value: (c) red; emit outputs after init: the none-before line red; boot init only when a message arrives: (k) red                                                                                                      | kalfa/program/src/Init.test.ts       |
+| I2, a failed init stops the start: no step body runs (its counter stays 0), no output is shown, no save after the empty Model, and the reporter hears nothing; a typed error fails the stream with exactly init's typed errors, in order, and no interrupt; a defect, an encode failure, a clash, a throw before the Effect, and a typed error beside a defect end it as defects, each `Fail` turned into a `Die` with its value; an init that interrupts itself ends it with the defect `program <program>: init interrupted itself`, whose `cause` is init's Cause. 200 runs | test                                           | (e) (f) (g) (h) (i) (o) (r)                                                            | report init's typed error and read the input: (e) red; fail with the whole Cause, interrupt included: (e) `failAndInterrupt` red; skip `orDie` for a defect: (r) red; read `failure` before `idle()`: (e) red when the result is still queued; take an interrupt-only init as success: (h) red; give init a name check of its own: (i) red when the twin is touched in init and then in a step | kalfa/program/src/Init.test.ts       |
+| I3, each process runs its own init: two processes of one program, drawn args each, side by side under one `Journal.layerMemory`: each init runs once with its own args, and each one's outputs follow `expected` for its own init and messages. 100 runs                                                                                                                                                                                                                                                                                                                       | test                                           | (l)                                                                                    | keep a ran-init flag at module level: the second process's init does not run, red                                                                                                                                                                                                                                                                                                              | kalfa/program/src/Init.test.ts       |
+| I4, an init that gives an Effect is an init too: the same operations written as a function form give the same outputs, saves and exit as the generator form. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                          | test                                           | (m)                                                                                    | treat every init body as a generator: (m) red                                                                                                                                                                                                                                                                                                                                                  | kalfa/program/src/Init.test.ts       |
+| I5, args reach init: for drawn args, init sees exactly that value; a no-args program's init is called with no `args` key. 100 runs                                                                                                                                                                                                                                                                                                                                                                                                                                             | test                                           | (n)                                                                                    | pass `{}` to init always: the args line red                                                                                                                                                                                                                                                                                                                                                    | kalfa/program/src/Init.test.ts       |
+| I6, a hard stop during init: an init that writes and then waits; the fiber is interrupted once it waits: the run's exit is interrupted, no step runs, no output, no save after the empty Model, the reporter hears nothing, and init's own `onInterrupt` ran                                                                                                                                                                                                                                                                                                                   | scenario: one waiting init, one message queued | (w), as a scenario: the stop must land while init waits, and one timing case covers it | treat an interrupted init as done and read the input: the no-step line red                                                                                                                                                                                                                                                                                                                     | kalfa/program/src/Init.test.ts       |
+| IS1, init's span: a program with init makes one `program.init` per process, its parent `program.run`, ending before the first `program.step` starts; each state call inside init has `program.init` as its parent; it carries `kalfa.program.name` and no value; a failed init's span ends failed; a program with no init makes no `program.init`. Read from the in-memory tracer (`tracing`). 100 runs                                                                                                                                                                        | test                                           | (a) (b) (e) (p)                                                                        | name the span `init`: red; run the body outside the span: the state-call parent line red; send the init Cmd for every program: the no-init line red at (p)                                                                                                                                                                                                                                     | kalfa/program/src/Init.test.ts       |
+| P2, changed: `Program`'s keys are exactly `init`, `inputs`, `make` and `outputs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | scenario: the root at head                     | scenario: the source at head                                                           | drop the `init` export: red                                                                                                                                                                                                                                                                                                                                                                    | kalfa/program/src/Package.test.ts    |
 
 2126's and 2128's laws stay as they are: a program with no init boots exactly as before. T10 in
 `Program.types.test.ts` ("the stream's error is the input's alone") still holds for its program, which has no init.
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-|---|---|
-| Init runs once, before the first step, and its writes are what the first step reads | I1, I3, IS1 |
-| A failure in init stops the start: no step runs and the stream fails | I2, I6, IT3 |
-| A program without `Program.init` starts from each state's `defaultValue` | I1 (d), IS1 (p), and 2126's R1 unchanged |
-| Init's span is named `program.init` and goes where #2126's spans go | IS1 |
-| (Ticket text) It gets `{ args }`, can set states and use tools | IT1, I5, I1, IT4 (tools: services in general; a `Tool` itself is 2133's) |
+| Criterion                                                                           | Laws                                                                     |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Init runs once, before the first step, and its writes are what the first step reads | I1, I3, IS1                                                              |
+| A failure in init stops the start: no step runs and the stream fails                | I2, I6, IT3                                                              |
+| A program without `Program.init` starts from each state's `defaultValue`            | I1 (d), IS1 (p), and 2126's R1 unchanged                                 |
+| Init's span is named `program.init` and goes where #2126's spans go                 | IS1                                                                      |
+| (Ticket text) It gets `{ args }`, can set states and use tools                      | IT1, I5, I1, IT4 (tools: services in general; a `Tool` itself is 2133's) |
 
 ## Working beside 2129
 
@@ -359,19 +375,19 @@ provided to the init cell too.
 
 ## Files
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| kalfa/program/src/Program.ts | build | 55 | `init`, `NoInit`, `HasInit`, `InitError`, the seventh parameter on `Program`, `inputs` and `outputs`; module doc |
-| kalfa/program/src/internal/machine.ts | build | 15 | the `init` Cmd, `ctx`, `init_ok` and `init_err` |
-| kalfa/program/src/internal/process.ts | build | 35 | `Parts.init`, `ctx: { hasInit }`, the `init` cell, `idle()` after `ready`, `stopStart` |
-| kalfa/program/src/internal/step.ts | build | 5 | `runStep` takes its span name |
-| kalfa/program/src/index.ts | build | 2 | the module doc no longer says init comes later |
-| kalfa/program/README.md | build | docs | a section on `Program.init`: once, first, `{ args }`, what a failure does, no output after it; the stream's error line |
-| kalfa/program/src/Init.types.test.ts | tests | tests | IT1 to IT6 |
-| kalfa/program/src/Init.test.ts | tests | tests | I1 to I6, IS1 |
-| kalfa/program/src/Init.test-support.ts | tests | tests | the init draw (one `Go` plus args), `initProgram` over `stepsProgram` and `effectProgram`, a run counter per body |
-| kalfa/program/src/Program.test-support.ts | tests | tests | `export` on `operate` and `throwBefore` only |
-| kalfa/program/src/Package.test.ts | tests | tests | P2's key list gains `init` |
+| File                                      | Owner | Product lines expected | What                                                                                                                   |
+| ----------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| kalfa/program/src/Program.ts              | build | 55                     | `init`, `NoInit`, `HasInit`, `InitError`, the seventh parameter on `Program`, `inputs` and `outputs`; module doc       |
+| kalfa/program/src/internal/machine.ts     | build | 15                     | the `init` Cmd, `ctx`, `init_ok` and `init_err`                                                                        |
+| kalfa/program/src/internal/process.ts     | build | 35                     | `Parts.init`, `ctx: { hasInit }`, the `init` cell, `idle()` after `ready`, `stopStart`                                 |
+| kalfa/program/src/internal/step.ts        | build | 5                      | `runStep` takes its span name                                                                                          |
+| kalfa/program/src/index.ts                | build | 2                      | the module doc no longer says init comes later                                                                         |
+| kalfa/program/README.md                   | build | docs                   | a section on `Program.init`: once, first, `{ args }`, what a failure does, no output after it; the stream's error line |
+| kalfa/program/src/Init.types.test.ts      | tests | tests                  | IT1 to IT6                                                                                                             |
+| kalfa/program/src/Init.test.ts            | tests | tests                  | I1 to I6, IS1                                                                                                          |
+| kalfa/program/src/Init.test-support.ts    | tests | tests                  | the init draw (one `Go` plus args), `initProgram` over `stepsProgram` and `effectProgram`, a run counter per body      |
+| kalfa/program/src/Program.test-support.ts | tests | tests                  | `export` on `operate` and `throwBefore` only                                                                           |
+| kalfa/program/src/Package.test.ts         | tests | tests                  | P2's key list gains `init`                                                                                             |
 
 `kalfa/program/GLOSSARY.md` does not change: **Init** already says this.
 

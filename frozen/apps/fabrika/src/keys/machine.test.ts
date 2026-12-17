@@ -1,13 +1,15 @@
 import { applyCell } from "@demlik/tea";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { decodeKeys, defaults } from "../desk/keymap.ts";
 import { type Editor, type EditorCmd, type EditorMsg, editorMachine, matching } from "./machine.ts";
 
 // Today's version. The new editor's public machine is the builder's contract.
 const start = () => editorMachine.init(defaults, undefined)[0];
 
-const step = (model: Editor, msg: EditorMsg) => applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg);
+const step = (model: Editor, msg: EditorMsg) =>
+  applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg);
 
 const select = () => step(start(), { type: "select", does: "tezgah.zoom" })[0];
 
@@ -32,11 +34,17 @@ describe("today's keys editor", () => {
     }
 
     for (const query of ["zoom", "tezgah.zoom", "<prefix>m", "ctrl+b m"]) {
-      expect(matching(read.success, query).map((row: { does: string }) => row.does)).toContain("tezgah.zoom");
+      expect(matching(read.success, query).map((row: { does: string }) => row.does)).toContain(
+        "tezgah.zoom",
+      );
     }
 
-    expect(matching(read.success, "close-tile").map((row: { does: string }) => row.does)).toContain("tezgah.close");
-    expect(matching(read.success, "fold")).toContainEqual(expect.objectContaining({ does: "tezgah.fold", keys: [] }));
+    expect(matching(read.success, "close-tile").map((row: { does: string }) => row.does)).toContain(
+      "tezgah.close",
+    );
+    expect(matching(read.success, "fold")).toContainEqual(
+      expect.objectContaining({ does: "tezgah.fold", keys: [] }),
+    );
     expect(matching(read.success, "no such command")).toEqual([]);
   });
 
@@ -51,12 +59,18 @@ describe("today's keys editor", () => {
       const [saving, cmds] = step(model, { type: "save" });
       expect(saving.recording._tag).toBe("saving");
       expect(cmds).toContainEqual(
-        expect.objectContaining({ type: "edit", edit: { _tag: "bind", does: "tezgah.zoom", keys } }),
+        expect.objectContaining({
+          type: "edit",
+          edit: { _tag: "bind", does: "tezgah.zoom", keys },
+        }),
       );
     }
 
     expect(step(select(), { type: "unbind" })[1]).toContainEqual(
-      expect.objectContaining({ type: "edit", edit: { _tag: "bind", does: "tezgah.zoom", keys: [] } }),
+      expect.objectContaining({
+        type: "edit",
+        edit: { _tag: "bind", does: "tezgah.zoom", keys: [] },
+      }),
     );
     expect(step(select(), { type: "reset" })[1]).toContainEqual(
       expect.objectContaining({ type: "edit", edit: { _tag: "reset", does: "tezgah.zoom" } }),
@@ -77,12 +91,17 @@ describe("today's keys editor", () => {
     const [canceled, out] = step(candidate, { type: "cancel" });
     expect(canceled.recording._tag).toBe("idle");
     expect(out).toEqual([]);
-    expect(defaults.rows.find((row) => row.does === "palette.open")?.keys).toEqual([{ _tag: "alone", key: "<m-k>" }]);
+    expect(defaults.rows.find((row) => row.does === "palette.open")?.keys).toEqual([
+      { _tag: "alone", key: "<m-k>" },
+    ]);
   });
 
   it("K1: searching changes only the query and sends no edit", () => {
     const model = select();
-    expect(step(model, { type: "query", query: "fold" })).toEqual([{ ...model, query: "fold" }, []]);
+    expect(step(model, { type: "query", query: "fold" })).toEqual([
+      { ...model, query: "fold" },
+      [],
+    ]);
   });
 
   it("K14: live keys retain Undo only for its saved version", () => {
@@ -117,7 +136,10 @@ describe("today's keys editor", () => {
       throw new Error("no save request");
     }
 
-    expect(step(saving, { type: "failed", request: "older", why: "old failure" })).toEqual([saving, []]);
+    expect(step(saving, { type: "failed", request: "older", why: "old failure" })).toEqual([
+      saving,
+      [],
+    ]);
     const [failed, out] = step(saving, { type: "failed", request, why: "rename denied" });
     expect(failed.recording._tag).toBe("idle");
     expect(failed.error).toBe("Save failed: rename denied");

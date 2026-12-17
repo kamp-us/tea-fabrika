@@ -6,6 +6,7 @@
  * A tree id and a blob id are 40 lowercase hex digits, as a commit id is, and not each other. A path is checked by the rules of git's own `verify_path` for the name `.git`, written out here, so no path that passes is a name `git fsck` reads as `.git`. A path that passes can still be refused by a host for another reason, such as a link at `.gitmodules`: the mode check belongs to the push.
  */
 import { Schema } from "effect";
+
 import { OBJECT_ID } from "./internal/object.ts";
 
 /**
@@ -13,7 +14,9 @@ import { OBJECT_ID } from "./internal/object.ts";
  *
  * @category models
  */
-export const TreeId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/TreeId"));
+export const TreeId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/TreeId"),
+);
 
 export type TreeId = typeof TreeId.Type;
 
@@ -22,7 +25,9 @@ export type TreeId = typeof TreeId.Type;
  *
  * @category models
  */
-export const BlobId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/BlobId"));
+export const BlobId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/BlobId"),
+);
 
 export type BlobId = typeof BlobId.Type;
 
@@ -33,7 +38,8 @@ const LONE_SURROGATE = /\p{Surrogate}/u;
 const HFS_IGNORED = /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/g;
 
 // A name an HFS volume reads as `.git`.
-const isHfsDotGit = (part: string): boolean => part.replace(HFS_IGNORED, "").toLowerCase() === ".git";
+const isHfsDotGit = (part: string): boolean =>
+  part.replace(HFS_IGNORED, "").toLowerCase() === ".git";
 
 // A name an NTFS volume reads as `.git`: its short name `git~1`, trailing spaces and dots dropped, and a stream after a
 // colon dropped. NTFS also reads a backslash as a folder separator, so each piece between backslashes is checked.
@@ -57,9 +63,9 @@ const isPath = (text: string): boolean =>
  *
  * @category models
  */
-export const Path = Schema.String.check(Schema.makeFilter(isPath, { title: "a path in a git tree" })).pipe(
-  Schema.brand("@kalfa/git/Path"),
-);
+export const Path = Schema.String.check(
+  Schema.makeFilter(isPath, { title: "a path in a git tree" }),
+).pipe(Schema.brand("@kalfa/git/Path"));
 
 export type Path = typeof Path.Type;
 
@@ -81,7 +87,9 @@ export type Mode = typeof Mode.Type;
  *
  * @category models
  */
-export class Entry extends Schema.Class<Entry, { readonly brand: unique symbol }>("@kalfa/git/Entry")({
+export class Entry extends Schema.Class<Entry, { readonly brand: unique symbol }>(
+  "@kalfa/git/Entry",
+)({
   mode: Mode,
   blob: BlobId,
 }) {}

@@ -15,6 +15,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Struct from "effect/Struct";
+
 import type { Sql, SqlValue } from "../../Sql.ts";
 import { Archive, sha256 } from "../Archive.ts";
 import { type Measurements, MetricPoint, sinkError, SumPoint } from "../Trace.ts";
@@ -66,7 +67,12 @@ const decodeSum = Schema.decodeUnknownSync(SumColumns);
 /** @internal Closed hours in [from, to), oldest first, then the closed tag value. */
 export const readSums = (sql: Sql, piece: string, from: number, to: number): Array<SumPoint> =>
   Arr.map(
-    sql.exec(`SELECT * FROM sums WHERE piece = ? AND hour >= ? AND hour < ? ORDER BY hour, refused`, piece, from, to),
+    sql.exec(
+      `SELECT * FROM sums WHERE piece = ? AND hour >= ? AND hour < ? ORDER BY hour, refused`,
+      piece,
+      from,
+      to,
+    ),
     (row) => SumPoint.make(decodeSum(row)),
   );
 
@@ -104,8 +110,11 @@ const decodeSummary = Schema.decodeUnknownSync(
 );
 
 /** Reads `measurements` rows back as `Measurements`. */
-const healthRows = (sql: Sql, query: string, ...params: ReadonlyArray<number>): Array<Measurements> =>
-  Arr.map(sql.exec(query, ...params), (row) => toHealth(row));
+const healthRows = (
+  sql: Sql,
+  query: string,
+  ...params: ReadonlyArray<number>
+): Array<Measurements> => Arr.map(sql.exec(query, ...params), (row) => toHealth(row));
 
 const toHealth = (row: Record<string, SqlValue>): Measurements => {
   const { ok, ...rest } = decodeHealth(row);
@@ -114,7 +123,10 @@ const toHealth = (row: Record<string, SqlValue>): Measurements => {
 };
 
 /** @internal */
-export const writeHealth = (sql: Sql, { piece, at, ms, ok, error, lag, spanId }: Measurements): void =>
+export const writeHealth = (
+  sql: Sql,
+  { piece, at, ms, ok, error, lag, spanId }: Measurements,
+): void =>
   void sql.exec(
     `INSERT INTO measurements (piece, at, ms, ok, error, lag, "spanId") VALUES (?, ?, ?, ?, ?, ?, ?)`,
     piece,
@@ -167,7 +179,12 @@ export const rollup = (sql: Sql, now: number): void => {
   );
 
   for (const hour of hours) {
-    const rows = healthRows(sql, `SELECT * FROM measurements WHERE at >= ? AND at < ?`, hour, hour + HOUR);
+    const rows = healthRows(
+      sql,
+      `SELECT * FROM measurements WHERE at >= ? AND at < ?`,
+      hour,
+      hour + HOUR,
+    );
 
     for (const { piece, count, errors, ms, lag } of summarize(hour, rows)) {
       sql.exec(
@@ -192,7 +209,11 @@ export const rollup = (sql: Sql, now: number): void => {
 /** @internal */
 export const writeSize = (sql: Sql, now: number): void => {
   const start = hourStart(now);
-  const [had] = sql.exec(`SELECT count(*) AS n FROM sizes WHERE at >= ? AND at < ?`, start, start + HOUR);
+  const [had] = sql.exec(
+    `SELECT count(*) AS n FROM sizes WHERE at >= ? AND at < ?`,
+    start,
+    start + HOUR,
+  );
 
   if (had !== undefined && decodeCount(had).n > 0) {
     return;
@@ -204,11 +225,14 @@ export const writeSize = (sql: Sql, now: number): void => {
 /** The summaries whose hour is in `[from, to)`, oldest first. */
 /** @internal */
 export const readSummaries = (sql: Sql, from: number, to: number): Array<MetricPoint> =>
-  Arr.map(sql.exec(`SELECT * FROM summary WHERE hour >= ? AND hour < ? ORDER BY hour, piece`, from, to), (row) => {
-    const { p50, p95, max, ...rest } = decodeSummary(row);
+  Arr.map(
+    sql.exec(`SELECT * FROM summary WHERE hour >= ? AND hour < ? ORDER BY hour, piece`, from, to),
+    (row) => {
+      const { p50, p95, max, ...rest } = decodeSummary(row);
 
-    return MetricPoint.make({ ...rest, ms: { p50, p95, max } });
-  });
+      return MetricPoint.make({ ...rest, ms: { p50, p95, max } });
+    },
+  );
 
 const encoder = new TextEncoder();
 
@@ -239,7 +263,10 @@ const due = (sql: Sql, object: string, now: number): Array<Part> => {
   const cutoff = Math.floor((now - KEEP) / DAY) * DAY;
 
   const days = Arr.map(
-    sql.exec(`SELECT DISTINCT (at / ${DAY}) * ${DAY} AS day FROM measurements WHERE at < ? ORDER BY day`, cutoff),
+    sql.exec(
+      `SELECT DISTINCT (at / ${DAY}) * ${DAY} AS day FROM measurements WHERE at < ? ORDER BY day`,
+      cutoff,
+    ),
     (row) => decodeDay(row).day,
   );
 
@@ -294,7 +321,11 @@ const unchanged = (sql: Sql, { start, rows, last }: Part): boolean => {
 
 /** One try at one part: the put, then, in one step, its `sink.archive` row and, on a matching hash,
  *  its `archived` row and the deletion of only the rows it read. */
-const archivePart = Effect.fnUntraced(function* (sql: Sql, archive: (typeof Archive)["Service"], part: Part) {
+const archivePart = Effect.fnUntraced(function* (
+  sql: Sql,
+  archive: (typeof Archive)["Service"],
+  part: Part,
+) {
   const hash = yield* sha256(part.body);
   const began = yield* Clock.currentTimeMillis;
   const stored = yield* Effect.result(archive.put(part.key, part.body));

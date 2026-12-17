@@ -14,10 +14,15 @@ import { Effect } from "effect";
 import { Command } from "effect/cli";
 
 const demo = Command.make("demo").pipe(
-  Command.withSubcommands([config("demo", [Demo, Other], { version: "1.0.0", repo: process.cwd() })]),
+  Command.withSubcommands([
+    config("demo", [Demo, Other], { version: "1.0.0", repo: process.cwd() }),
+  ]),
 );
 
-Command.run(demo, { version: "1.0.0" }).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+Command.run(demo, { version: "1.0.0" }).pipe(
+  Effect.provide(NodeServices.layer),
+  NodeRuntime.runMain,
+);
 ```
 
 - `repo` is the folder that holds `.<app>/`. The command reads no other folder, the current one included, so hand it the

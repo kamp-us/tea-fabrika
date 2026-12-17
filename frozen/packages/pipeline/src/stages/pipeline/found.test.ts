@@ -1,5 +1,6 @@
 import { Cause, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { make } from "../../entity.ts";
 import { QuestionId } from "../../ids.ts";
 import type { FactOf } from "../../tickets/ticket.ts";
@@ -44,7 +45,11 @@ const PLAN = Schema.decodeUnknownSync(HeldDraft)({
 describe("a lane's program that broke", () => {
   it("says so in a line, and any other end says nothing here", () => {
     const unread = {};
-    const failed = { kind: "failed", cause: Cause.die(new Error("the disk broke")), unread } as const;
+    const failed = {
+      kind: "failed",
+      cause: Cause.die(new Error("the disk broke")),
+      unread,
+    } as const;
     expect(brokeWords(7, failed).join("\n")).toMatch(/^#7 broke: .*the disk broke/);
     expect(brokeWords(7, { kind: "ended", unread })).toEqual([]);
     expect(brokeWords(7, { kind: "stopped", unread })).toEqual([]);
@@ -77,7 +82,9 @@ describe("the jobs the test writer and the mutants' writer are told", () => {
       questions: [],
     });
     const jobs = jobsList(plan);
-    expect(jobs).toContain("Read a name: When a name comes in, it reads each name in one form (Fixture: three names)");
+    expect(jobs).toContain(
+      "Read a name: When a name comes in, it reads each name in one form (Fixture: three names)",
+    );
     expect(jobs).toContain(
       "The whole plan: When a whole list comes in, it reads each name in one form (Fixture: a list of a thousand names)",
     );
@@ -131,7 +138,10 @@ const FOUND: Finding = {
 
 describe("agent words a person or a pull request reads", () => {
   it.each<[string, readonly string[]]>([
-    ["a rule change's change and why", ruleChangeLines([{ path: ".oxlintrc.json", change: LOUD, why: LOUD }])],
+    [
+      "a rule change's change and why",
+      ruleChangeLines([{ path: ".oxlintrc.json", change: LOUD, why: LOUD }]),
+    ],
     ["a property nobody tested", untestedWords([{ when: LOUD, why: LOUD }])],
     ["a mutant let live", mutantWords([{ mutant: "m1", answer: "cannot", why: LOUD }])],
     [
@@ -144,7 +154,10 @@ describe("agent words a person or a pull request reads", () => {
     ],
     [
       "a finding against a decision, both sides",
-      againstWords({ decided: { questions: [{ ...QUESTION, id: Q1, ask: LOUD, lean: LOUD }], said: [LOUD] } }, [FOUND]),
+      againstWords(
+        { decided: { questions: [{ ...QUESTION, id: Q1, ask: LOUD, lean: LOUD }], said: [LOUD] } },
+        [FOUND],
+      ),
     ],
   ])("%s ping nobody and close nothing", (_name, lines) => {
     const text = lines.join("\n");
@@ -171,7 +184,9 @@ describe("agent words a person or a pull request reads", () => {
       ).filter((problem) => /backtick/i.test(problem));
 
     it("is refused by the plan's Check in words, or stays inside one code span", () => {
-      const [line = ""] = ruleChangeLines([{ path: PATH, change: "add a rule", why: "it needs one" }]);
+      const [line = ""] = ruleChangeLines([
+        { path: PATH, change: "add a rule", why: "it needs one" },
+      ]);
       const outside = outsideSpans(line);
       const held = !outside.includes(".json") && !outside.includes("more");
       expect({ refused: refused().length > 0 || held }).toEqual({ refused: true });
@@ -182,13 +197,17 @@ describe("agent words a person or a pull request reads", () => {
         return;
       }
 
-      const [line = ""] = ruleChangeLines([{ path: PATH, change: "add a rule", why: "it needs one" }]);
+      const [line = ""] = ruleChangeLines([
+        { path: PATH, change: "add a rule", why: "it needs one" },
+      ]);
       expect(mentions(outsideSpans(line))).toEqual([]);
       expect(references(outsideSpans(line))).toEqual([]);
     });
 
     it("an ordinary path stays as it was, one code span with no change to it", () => {
-      const [line = ""] = ruleChangeLines([{ path: ".oxlintrc.json", change: "add a rule", why: "it needs one" }]);
+      const [line = ""] = ruleChangeLines([
+        { path: ".oxlintrc.json", change: "add a rule", why: "it needs one" },
+      ]);
       expect(line).toContain("`.oxlintrc.json`");
       expect(refused(".oxlintrc.json")).toEqual([]);
     });
@@ -292,12 +311,16 @@ describe("what the runs on a ticket cost", () => {
   });
 
   it("takes what was billed when the list price is unknown", () => {
-    expect(spentWords([run({ listUsd: null, billed: 0.2 })])).toBe("The runs on this ticket have cost $0.20 so far.");
+    expect(spentWords([run({ listUsd: null, billed: 0.2 })])).toBe(
+      "The runs on this ticket have cost $0.20 so far.",
+    );
   });
 
   it("counts a run with no price as unknown, and never as free", () => {
     const words = spentWords([run({ listUsd: null }), run({ listUsd: null, billed: null })]);
-    expect(words).toBe("What the runs on this ticket have cost so far: price unknown for 2 of them.");
+    expect(words).toBe(
+      "What the runs on this ticket have cost so far: price unknown for 2 of them.",
+    );
     expect(words).not.toContain("$0");
   });
 

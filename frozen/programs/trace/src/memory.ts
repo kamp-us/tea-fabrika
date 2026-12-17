@@ -24,5 +24,8 @@ export const memoryTraces = (records: readonly JobTrace[]) => {
           },
         )
       : Effect.fail(new TraceUnread({ trace, message: "not a trace id: 32 hex characters" }));
-  return Layer.succeed(Traces, Traces.of({ read, watch: (trace) => Stream.fromEffect(read(trace)) }));
+  return Layer.succeed(
+    Traces,
+    Traces.of({ read, watch: (trace) => Stream.fromEffect(read(trace)) }),
+  );
 };

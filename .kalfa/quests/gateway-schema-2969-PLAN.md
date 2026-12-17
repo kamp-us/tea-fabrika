@@ -104,12 +104,12 @@ for independent proof of five named tables and both named indexes (exclude SQLit
 laws use scoped in-memory handles. Actual file close/reopen is covered by the local receipt below, alongside the
 existing persisted reopen path in `GatewayRevocation.integration.test.ts`. No host-only law is needed.
 
-| Id | Kind and inputs | Law | Product plant that turns it red |
-| --- | --- | --- | --- |
-| T2969 L1 | Test, generated (a) | Constructing a store and a not-yet-run `atomic` sends no SQL. Execute the same first effect twice, then the remaining warm steps. First call sends each of the seven creates once, each warm call sends none, every executed step uses one transaction and has the expected result. | Main's unconditional `ensure` repeats all seven. Moving `ensure` to construction fails the laziness check. Dropping either index fails schema inventory. |
-| T2969 L2 | Test, fixed (b) | A second store over the same live `Sql` runs its own seven creates once and sees the first store's committed value. A store on an independent blank SQLite handle also runs its own seven, reads an absent value and can save its own. A later call in each sends none. | Sharing `ready` by module or by `Sql` identity skips required first-use creates; clearing state during setup loses the saved value on the shared handle. |
+| Id       | Kind and inputs           | Law                                                                                                                                                                                                                                                                                                                                                                                                            | Product plant that turns it red                                                                                                                                                                                                                          |
+| -------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T2969 L1 | Test, generated (a)       | Constructing a store and a not-yet-run `atomic` sends no SQL. Execute the same first effect twice, then the remaining warm steps. First call sends each of the seven creates once, each warm call sends none, every executed step uses one transaction and has the expected result.                                                                                                                            | Main's unconditional `ensure` repeats all seven. Moving `ensure` to construction fails the laziness check. Dropping either index fails schema inventory.                                                                                                 |
+| T2969 L2 | Test, fixed (b)           | A second store over the same live `Sql` runs its own seven creates once and sees the first store's committed value. A store on an independent blank SQLite handle also runs its own seven, reads an absent value and can save its own. A later call in each sends none.                                                                                                                                        | Sharing `ready` by module or by `Sql` identity skips required first-use creates; clearing state during setup loses the saved value on the shared handle.                                                                                                 |
 | T2969 L3 | Test, fixed (c), (d), (e) | On a cold failure, the same store stays cold. Assert `GatewayError` with `Storage` and original cause for SQL faults; preserve the thrown `GatewayError` for the callback fault. After failure no gateway schema objects remain, `db.isTransaction` is false, and retry on the same store runs all seven, finds the failed write absent where applicable, and commits. SQL setup failure never calls the step. | Set `ready` before DDL (c), or after DDL or the callback but still inside the transaction (d, e for the placements they reach). Moving creates outside the transaction or into a separate committed transaction leaves schema after failure (c, d or e). |
-| T2969 L4 | Test, fixed (f) | After a successful step, a warm callback writes two changes and throws. Both changes roll back, typed error mapping is unchanged, and the following successful step sends no creates and reads the previously committed value. | Run warm `step` outside `Sql.transaction` and its writes leak; reset `ready` in the catch and the next successful step resends creates. |
+| T2969 L4 | Test, fixed (f)           | After a successful step, a warm callback writes two changes and throws. Both changes roll back, typed error mapping is unchanged, and the following successful step sends no creates and reads the previously committed value.                                                                                                                                                                                 | Run warm `step` outside `Sql.transaction` and its writes leak; reset `ready` in the catch and the next successful step resends creates.                                                                                                                  |
 
 Keep `gateway/Gateway.types.test.ts` and the `GatewayCauseTest` cases reached by `node/ErrorCause.test.ts` unchanged.
 L3 and the rollback assertions in L4 guard existing behavior. Record their baseline outcomes instead of inventing
@@ -294,32 +294,32 @@ command for the law file and append `-t 'T2969 L1'` (or the target law number). 
 test. Only the product file changed between plants. The build was restored in the scratch directory, then the
 directory was deleted. No plant was committed.
 
-| Law | Scratch change | First failed check |
-| --- | --- | --- |
-| L1 | Run `ensure` unconditionally | Rerunning the same effect sends seven creates. |
-| L1 | Run `ensure` during construction | Seven SQL statements before the effect executes. |
-| L1 | Omit `gateway_spent_until` | Schema inventory has six objects, not seven. |
-| L1 | Omit `gateway_delivered_trace` | Schema inventory has six objects, not seven. |
-| L2 | Share readiness across the module | Cold second store on the same `Sql` sends no creates. |
-| L2 | Share readiness by `Sql` identity | Cold second store on the same `Sql` sends no creates. |
-| L2 | Delete saved state during setup | Second store reads null instead of `17`. |
-| L3 | Set `ready` before DDL | DDL fault retry fails with no `gateway_state` table. |
-| L3 | Set `ready` after DDL inside the transaction | Step fault retry fails with no `gateway_state` table. |
-| L3 | Set `ready` after the callback inside the transaction | Commit fault retry fails with no `gateway_state` table. |
-| L3 | Run DDL before the transaction | The DDL fault leaves six schema objects. |
-| L3 | Run DDL in a separate committed transaction | DDL fault retry uses two transactions instead of one. |
-| L3 | Wrap the thrown `GatewayError` again | The step fault does not return the original `GatewayError`. |
-| L3 | Drop the `Storage` cause | The DDL fault loses the original error. |
-| L4 | Run a warm callback outside the transaction | The failed callback leaks `23` over the committed `17`. |
-| L4 | Clear `ready` on error | The step after a warm fault sends seven creates. |
+| Law | Scratch change                                        | First failed check                                          |
+| --- | ----------------------------------------------------- | ----------------------------------------------------------- |
+| L1  | Run `ensure` unconditionally                          | Rerunning the same effect sends seven creates.              |
+| L1  | Run `ensure` during construction                      | Seven SQL statements before the effect executes.            |
+| L1  | Omit `gateway_spent_until`                            | Schema inventory has six objects, not seven.                |
+| L1  | Omit `gateway_delivered_trace`                        | Schema inventory has six objects, not seven.                |
+| L2  | Share readiness across the module                     | Cold second store on the same `Sql` sends no creates.       |
+| L2  | Share readiness by `Sql` identity                     | Cold second store on the same `Sql` sends no creates.       |
+| L2  | Delete saved state during setup                       | Second store reads null instead of `17`.                    |
+| L3  | Set `ready` before DDL                                | DDL fault retry fails with no `gateway_state` table.        |
+| L3  | Set `ready` after DDL inside the transaction          | Step fault retry fails with no `gateway_state` table.       |
+| L3  | Set `ready` after the callback inside the transaction | Commit fault retry fails with no `gateway_state` table.     |
+| L3  | Run DDL before the transaction                        | The DDL fault leaves six schema objects.                    |
+| L3  | Run DDL in a separate committed transaction           | DDL fault retry uses two transactions instead of one.       |
+| L3  | Wrap the thrown `GatewayError` again                  | The step fault does not return the original `GatewayError`. |
+| L3  | Drop the `Storage` cause                              | The DDL fault loses the original error.                     |
+| L4  | Run a warm callback outside the transaction           | The failed callback leaks `23` over the committed `17`.     |
+| L4  | Clear `ready` on error                                | The step after a warm fault sends seven creates.            |
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/packages/libfabrika/src/gateway/GatewayStore.ts` | Guard `ensure` per store, publish `ready` after commit, correct the constructor doc. | About +12, -4 |
-| `next/packages/libfabrika/src/gateway/GatewayStore.laws.test.ts` | Four laws on synthetic SQLite and a small counting/fault wrapper. | 0 (about 150 test lines) |
-| `.kalfa/quests/gateway-schema-2969-PLAN.md` | Plan now; fill in the local receipt during the build. | 0 |
+| File                                                             | Change                                                                               | Product lines expected   |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------ |
+| `next/packages/libfabrika/src/gateway/GatewayStore.ts`           | Guard `ensure` per store, publish `ready` after commit, correct the constructor doc. | About +12, -4            |
+| `next/packages/libfabrika/src/gateway/GatewayStore.laws.test.ts` | Four laws on synthetic SQLite and a small counting/fault wrapper.                    | 0 (about 150 test lines) |
+| `.kalfa/quests/gateway-schema-2969-PLAN.md`                      | Plan now; fill in the local receipt during the build.                                | 0                        |
 
 No `Runner.ts`, caller, adapter, lockfile or other store edits. No production database, real signals, `launchctl`,
 Electron, network or git push.

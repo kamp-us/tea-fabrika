@@ -24,7 +24,16 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
-import { type Access, access, admitted, type Folded, type MemberEvent, members, type Reason } from "./Access.ts";
+
+import {
+  type Access,
+  access,
+  admitted,
+  type Folded,
+  type MemberEvent,
+  members,
+  type Reason,
+} from "./Access.ts";
 import { allows, EMPTY, foldAccess } from "./AccessFold.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -53,7 +62,14 @@ const TO = "ledger:home";
 
 const SENT = "2026-11-11T09:00:00.000Z";
 
-const SAW = { code: "4417", label: "Mac", location: "Istanbul", method: "compare", check: "touch", has: [] } as const;
+const SAW = {
+  code: "4417",
+  label: "Mac",
+  location: "Istanbul",
+  method: "compare",
+  check: "touch",
+  has: [],
+} as const;
 
 const TOOK = { label: "Mac", location: "Istanbul", method: "panel", check: "touch" } as const;
 
@@ -67,7 +83,11 @@ const ADD_SAW = {
   old: null,
 } as const;
 
-const signed = (signer: string) => ({ text: `signed by ${signer}`, armored: "-----SSHSIG-----", signer });
+const signed = (signer: string) => ({
+  text: `signed by ${signer}`,
+  armored: "-----SSHSIG-----",
+  signer,
+});
 
 // ---- The walk: blind choices, each read against the Model folded so far ----
 
@@ -139,7 +159,9 @@ const idFor = (event: MemberEvent): string => {
 };
 
 const signerFor = (event: MemberEvent): string | null =>
-  event._tag === "granted" || event._tag === "revoked" || event._tag === "added" ? event.signed.signer : null;
+  event._tag === "granted" || event._tag === "revoked" || event._tag === "added"
+    ? event.signed.signer
+    : null;
 
 const personFor = (event: MemberEvent): string | null => {
   switch (event._tag) {
@@ -154,11 +176,14 @@ const personFor = (event: MemberEvent): string | null => {
   }
 };
 
-const keysIn = (model: Folded): ReadonlyMap<string, Key> => (model._tag === "founded" ? model.keys : new Map());
+const keysIn = (model: Folded): ReadonlyMap<string, Key> =>
+  model._tag === "founded" ? model.keys : new Map();
 
-const idsIn = (model: Folded): ReadonlySet<string> => (model._tag === "founded" ? model.ids : new Set());
+const idsIn = (model: Folded): ReadonlySet<string> =>
+  model._tag === "founded" ? model.ids : new Set();
 
-const at = <A>(xs: ReadonlyArray<A>, n: number): A | undefined => (xs.length === 0 ? undefined : xs[n % xs.length]);
+const at = <A>(xs: ReadonlyArray<A>, n: number): A | undefined =>
+  xs.length === 0 ? undefined : xs[n % xs.length];
 
 const withStanding = (model: Folded, test: (key: Key) => boolean): ReadonlyArray<string> =>
   Arr.map(
@@ -170,7 +195,10 @@ const withStanding = (model: Folded, test: (key: Key) => boolean): ReadonlyArray
 const SIGNERS: ReadonlyArray<readonly [number, (key: Key) => boolean]> = [
   [5, (k) => k._tag === "live" && k.rank === "person"],
   [3, (k) => k._tag === "live" && k.rank === "recovery"],
-  [1, (k) => k._tag === "live" && (k.rank === "window" || k.rank === "agent" || k.rank === "hands")],
+  [
+    1,
+    (k) => k._tag === "live" && (k.rank === "window" || k.rank === "agent" || k.rank === "hands"),
+  ],
   [1, (k) => k._tag === "revoked"],
   [2, (k) => k._tag === "spent"],
   [2, (k) => k._tag === "replaced"],
@@ -181,7 +209,10 @@ const SIGNERS: ReadonlyArray<readonly [number, (key: Key) => boolean]> = [
 const pickSigner = (model: Folded, c: Choice, n: number): string => {
   const pools = Arr.flatMap(
     Arr.filter(
-      Arr.map(SIGNERS, ([weight, test]): [number, ReadonlyArray<string>] => [weight, withStanding(model, test)]),
+      Arr.map(SIGNERS, ([weight, test]): [number, ReadonlyArray<string>] => [
+        weight,
+        withStanding(model, test),
+      ]),
       ([, keys]) => keys.length > 0,
     ),
     ([weight, keys]) => Array.from({ length: weight }, () => keys),
@@ -236,7 +267,13 @@ const pickDrops = (model: Folded, c: Choice, signer: string): Array<string> =>
 const pickFor = (model: Folded, c: Choice): string =>
   c.for < 8 ? (model._tag === "founded" ? model.person : P) : c.for === 8 ? OTHER : "";
 
-const pickId = (model: Folded, c: Choice, refused: ReadonlyArray<string>, n: number, kind: string): string => {
+const pickId = (
+  model: Folded,
+  c: Choice,
+  refused: ReadonlyArray<string>,
+  n: number,
+  kind: string,
+): string => {
   const accepted = [...idsIn(model)];
 
   return (
@@ -282,13 +319,28 @@ const choose = (
     case "granted":
       return {
         _tag: "granted",
-        grant: { id, key: pickTarget(model, c, n, "leaf"), for: person, to: TO, as: c.as, saw: SAW, sentAt: SENT },
+        grant: {
+          id,
+          key: pickTarget(model, c, n, "leaf"),
+          for: person,
+          to: TO,
+          as: c.as,
+          saw: SAW,
+          sentAt: SENT,
+        },
         signed: signed(signer),
       };
     case "revoked":
       return {
         _tag: "revoked",
-        revoke: { id, key: pickTarget(model, c, n, "gone"), for: person, to: TO, saw: TOOK, sentAt: SENT },
+        revoke: {
+          id,
+          key: pickTarget(model, c, n, "gone"),
+          for: person,
+          to: TO,
+          saw: TOOK,
+          sentAt: SENT,
+        },
         signed: signed(signer),
       };
     case "person":
@@ -298,7 +350,11 @@ const choose = (
           id,
           for: person,
           to: TO,
-          adds: { _tag: "person", key: pickTarget(model, c, n, "device"), window: pickTarget(model, c, n + 1, "tab") },
+          adds: {
+            _tag: "person",
+            key: pickTarget(model, c, n, "device"),
+            window: pickTarget(model, c, n + 1, "tab"),
+          },
           drops: pickDrops(model, c, signer),
           saw: ADD_SAW,
           sentAt: SENT,
@@ -323,7 +379,9 @@ const choose = (
 };
 
 /** Fold a walk through the real machine from its real `init`, one Msg per event. */
-const walk = (choices: ReadonlyArray<Choice>): { readonly start: Folded; readonly steps: ReadonlyArray<Step> } => {
+const walk = (
+  choices: ReadonlyArray<Choice>,
+): { readonly start: Folded; readonly steps: ReadonlyArray<Step> } => {
   const [start, cmds] = access.init(null, {});
   expect(cmds).toEqual([]);
   const steps: Array<Step> = [];
@@ -420,7 +478,13 @@ const ruled = (pre: Founded, event: MemberEvent): "accepted" | Reason => {
   const signer = signerFor(event) ?? "";
   const rank = standing(pre, signer, personFor(event) ?? "");
 
-  if (rank !== "person" && rank !== "window" && rank !== "agent" && rank !== "hands" && rank !== "recovery") {
+  if (
+    rank !== "person" &&
+    rank !== "window" &&
+    rank !== "agent" &&
+    rank !== "hands" &&
+    rank !== "recovery"
+  ) {
     return rank;
   }
 
@@ -483,7 +547,11 @@ const dials = (keys: ReadonlyMap<string, Key>, name: string): boolean => {
 const chain = (keys: ReadonlyMap<string, Key>, name: string): ReadonlyArray<string> => {
   const out: Array<string> = [];
 
-  for (let on: string | null = name; on !== null && !out.includes(on); on = keys.get(on)?.under ?? null) {
+  for (
+    let on: string | null = name;
+    on !== null && !out.includes(on);
+    on = keys.get(on)?.under ?? null
+  ) {
     out.push(on);
   }
 
@@ -517,7 +585,9 @@ describe("ticket 706, the access machine's types", () => {
       expectTypeOf<Key>().not.toHaveProperty("replaced");
       expectTypeOf<Extract<Key, { readonly _tag: "spent" }>["rank"]>().toEqualTypeOf<"recovery">();
       expectTypeOf<Extract<Key, { readonly _tag: "spent" }>["under"]>().toEqualTypeOf<null>();
-      expectTypeOf<Extract<Key, { readonly _tag: "replaced" }>["rank"]>().toEqualTypeOf<"recovery">();
+      expectTypeOf<
+        Extract<Key, { readonly _tag: "replaced" }>["rank"]
+      >().toEqualTypeOf<"recovery">();
       expectTypeOf<Extract<Key, { readonly _tag: "replaced" }>["under"]>().toEqualTypeOf<null>();
       // @ts-expect-error a spent window cannot be written: only a sheet is spent
       const spentWindow: Key = { _tag: "spent", rank: "window", under: null };
@@ -561,7 +631,8 @@ describe("ticket 706, the access machine walked from init", () => {
           }
 
           const window = event.window;
-          const extra = window !== null && first !== undefined && !event.keys.includes(window) ? 1 : 0;
+          const extra =
+            window !== null && first !== undefined && !event.keys.includes(window) ? 1 : 0;
           expect(post.keys.size).toBe(new Set(event.keys).size + extra);
 
           if (extra === 1 && window !== null) {
@@ -671,8 +742,13 @@ describe("ticket 706, the access machine walked from init", () => {
           const { adds, drops } = event.add;
           const bySheet = pre.keys.get(signer)?.rank === "recovery";
           const sheets = withStanding(pre, (k) => k._tag === "live" && k.rank === "recovery");
-          const ended = adds._tag === "recovery" ? Arr.filter(sheets, (name) => name !== adds.key) : [];
-          const named = new Set([...Arr.filter(drops, (d) => d !== signer), ...ended, ...(bySheet ? [signer] : [])]);
+          const ended =
+            adds._tag === "recovery" ? Arr.filter(sheets, (name) => name !== adds.key) : [];
+          const named = new Set([
+            ...Arr.filter(drops, (d) => d !== signer),
+            ...ended,
+            ...(bySheet ? [signer] : []),
+          ]);
 
           for (const name of changed) {
             expect(named.has(name), `${name} changed but the event never named it`).toBe(true);
@@ -759,7 +835,10 @@ describe("ticket 706, the access machine walked from init", () => {
         }
 
         if (accepted && signer?._tag === "live" && signer.rank === "recovery") {
-          expect(keys.get(event.signed.signer)?._tag, "the sheet that let a device in is spent").toBe("spent");
+          expect(
+            keys.get(event.signed.signer)?._tag,
+            "the sheet that let a device in is spent",
+          ).toBe("spent");
         }
 
         if (accepted && event.add.adds._tag === "recovery") {
@@ -794,7 +873,10 @@ describe("ticket 706, the access machine walked from init", () => {
         }
 
         const stopped = Arr.map(
-          Arr.filter([...keysIn(pre)], ([name, k]) => k._tag === "live" && keys.get(name)?._tag !== "live"),
+          Arr.filter(
+            [...keysIn(pre)],
+            ([name, k]) => k._tag === "live" && keys.get(name)?._tag !== "live",
+          ),
           ([name]) => name,
         );
 
@@ -809,7 +891,10 @@ describe("ticket 706, the access machine walked from init", () => {
             independent++;
           }
 
-          expect("as" in admitted(view, name), `${name} after stopping ${Arr.join(stopped, ", ")}`).toBe(!hit);
+          expect(
+            "as" in admitted(view, name),
+            `${name} after stopping ${Arr.join(stopped, ", ")}`,
+          ).toBe(!hit);
         }
       }
     });
@@ -828,7 +913,9 @@ describe("ticket 706, the access machine walked from init", () => {
       ).toEqual(Arr.map(steps, (s) => s.kept));
 
       for (const [i, { pre, event, post }] of steps.entries()) {
-        expect(viewed(foldAccess(events.slice(0, i + 1))), `cut ${i + 1}`).toEqual(viewed(members(post)));
+        expect(viewed(foldAccess(events.slice(0, i + 1))), `cut ${i + 1}`).toEqual(
+          viewed(members(post)),
+        );
         const once = allows(pre, event);
 
         if (answer(post) === "accepted") {
@@ -840,10 +927,17 @@ describe("ticket 706, the access machine walked from init", () => {
         const view = members(post);
         expect(view.person).toBe(post._tag === "founded" ? post.person : "");
         expect(view.name).toBe(post._tag === "founded" ? post.name : "");
-        expect(Arr.map([...view.keys], ([name, k]) => [name, k.rank, k.live, k.under] as const).sort()).toEqual(
-          Arr.map([...keysIn(post)], ([name, k]) => [name, k.rank, k._tag === "live", k.under] as const).sort(),
+        expect(
+          Arr.map([...view.keys], ([name, k]) => [name, k.rank, k.live, k.under] as const).sort(),
+        ).toEqual(
+          Arr.map(
+            [...keysIn(post)],
+            ([name, k]) => [name, k.rank, k._tag === "live", k.under] as const,
+          ).sort(),
         );
-        expect([...view.spent].sort()).toEqual([...withStanding(post, (k) => k._tag === "spent")].sort());
+        expect([...view.spent].sort()).toEqual(
+          [...withStanding(post, (k) => k._tag === "spent")].sort(),
+        );
       }
 
       expect(events).toEqual(copies);

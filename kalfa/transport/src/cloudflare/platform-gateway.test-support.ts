@@ -4,11 +4,17 @@
 // services and the wire words only.
 import { Cause, Effect, Exit, Latch, Layer, Predicate, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
 import { attach } from "./internal/attachment.ts";
 import type { Attached, AttachmentError } from "./internal/attachment.ts";
-import { GateCommand, GateCommandText, GateReport, GateReportText } from "./platform-gate-wire.test-support.ts";
+import {
+  GateCommand,
+  GateCommandText,
+  GateReport,
+  GateReportText,
+} from "./platform-gate-wire.test-support.ts";
 import { Attachment } from "./platform-wire.test-support.ts";
 
 /** A JSON value: what an attachment or a body holds in these laws. */
@@ -28,7 +34,9 @@ const Answering = Schema.Struct({ answerClose: Schema.Literal(true) });
  * it. `report` is where it says what has no socket to be said on (an upgrade, a close the client can no longer hear, a close event);
  * the world decides where that goes, because a slot cannot keep it in memory across a sleep.
  */
-export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer.Layer<Gateway, never, Hibernation> =>
+export const rawGateway = (
+  report: (made: Report) => Effect.Effect<void>,
+): Layer.Layer<Gateway, never, Hibernation> =>
   Layer.effect(
     Gateway,
     Effect.gen(function* () {
@@ -64,13 +72,17 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
         });
 
       const say = (socket: SlotSocket, text: typeof GateReport.Type) =>
-        Effect.flatMap(Effect.orDie(Schema.encodeEffect(GateReportText)(text)), (encoded) => socket.send(encoded));
+        Effect.flatMap(Effect.orDie(Schema.encodeEffect(GateReportText)(text)), (encoded) =>
+          socket.send(encoded),
+        );
 
       // What `send` threw, as the defect the wrapper's `Effect.sync` makes of it.
       const thrownName = (cause: Cause.Cause<never>): string => {
         const found = Cause.findDefect(cause);
 
-        return Result.isSuccess(found) && found.success instanceof Error ? found.success.name : "unknown";
+        return Result.isSuccess(found) && found.success instanceof Error
+          ? found.success.name
+          : "unknown";
       };
 
       return Gateway.of({
@@ -88,9 +100,12 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
             const at = (seq += 1);
             active += 1;
 
-            const command = yield* Schema.decodeUnknownEffect(GateCommandText)(message).pipe(Effect.orDie);
+            const command = yield* Schema.decodeUnknownEffect(GateCommandText)(message).pipe(
+              Effect.orDie,
+            );
 
-            const answer = (body: Json) => say(socket, GateReport.cases.Reply.make({ wake, seq: at, active, body }));
+            const answer = (body: Json) =>
+              say(socket, GateReport.cases.Reply.make({ wake, seq: at, active, body }));
 
             // `kalfa` says the refusal is kalfa's own error, not the platform's throw or another library's error.
             const refusal = (error: AttachmentError): Json => ({
@@ -148,7 +163,8 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
 
                   yield* answer({ outcome, read: yield* read });
                 }),
-              putFunction: () => Effect.flatMap(stored({ call: () => "a function cannot be cloned" }), answer),
+              putFunction: () =>
+                Effect.flatMap(stored({ call: () => "a function cannot be cloned" }), answer),
               putUndefined: () => Effect.flatMap(stored(undefined), answer),
               putWhole: ({ value }) =>
                 Effect.flatMap(
@@ -227,7 +243,16 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
             const socket = attach(held);
             const attachment = yield* attachmentHeld(socket);
 
-            yield* report(GateReport.cases.CloseEvent.make({ wake, code, reason, wasClean, attachment, closing }));
+            yield* report(
+              GateReport.cases.CloseEvent.make({
+                wake,
+                code,
+                reason,
+                wasClean,
+                attachment,
+                closing,
+              }),
+            );
 
             // The platform's WebSocket page tells a handler to answer the peer's close with `close()`. The platform gives no second close
             // event for it, and whether the call throws is its own answer, so the outcome is not read.
@@ -239,7 +264,12 @@ export const rawGateway = (report: (made: Report) => Effect.Effect<void>): Layer
         push: () => Effect.die(new Error("the raw gateway does not push")),
         webSocketError: (held) =>
           Effect.gen(function* () {
-            yield* report(GateReport.cases.ErrorEvent.make({ wake, attachment: yield* attachmentHeld(attach(held)) }));
+            yield* report(
+              GateReport.cases.ErrorEvent.make({
+                wake,
+                attachment: yield* attachmentHeld(attach(held)),
+              }),
+            );
           }),
       });
     }),

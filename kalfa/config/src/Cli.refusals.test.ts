@@ -20,6 +20,7 @@ import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kampus/vitest";
 import { Cause, ConfigProvider, Effect, Exit, Option, Redacted, Schema } from "effect";
+
 import {
   command,
   declared,
@@ -109,9 +110,10 @@ it.effect.prop(
         const found = refusal(observed);
 
         expect(found.reason, `(${one.id}) the reason`).toBe("invalid");
-        expect(found.place, `(${one.id}) the place is the repo file at the fault's own line, never 0`).toEqual(
-          filePlace("repo", repoName(draw), placed.line),
-        );
+        expect(
+          found.place,
+          `(${one.id}) the place is the repo file at the fault's own line, never 0`,
+        ).toEqual(filePlace("repo", repoName(draw), placed.line));
         expect(found.message, `(${one.id}) the message`).toBe(
           `${repoName(draw)}, line ${placed.line}: ${settingName(draw)} is not ${one.tail}\n  ${draw.app} did not start.`,
         );
@@ -197,12 +199,16 @@ type ShortId = "k" | "k2" | "k3" | "k4";
 
 const SHORT_IDS: ReadonlyArray<ShortId> = ["k", "k2", "k3", "k4"];
 
-const short = <C extends Schema.Codec<any, unknown>>(draw: RuleDraw, schema: Setting.PlainSchema<C>): Setting.Any =>
+const short = <C extends Schema.Codec<any, unknown>>(
+  draw: RuleDraw,
+  schema: Setting.PlainSchema<C>,
+): Setting.Any =>
   Setting.make(settingName(draw), schema).pipe(Setting.withDescription("A setting."));
 
 const numbers = (count: number) => `[${Array.from({ length: count }, (_, n) => n + 1).join(", ")}]`;
 
-const atLeast = (count: number) => `a valid value. Expected a value with a length of at least ${count}.`;
+const atLeast = (count: number) =>
+  `a valid value. Expected a value with a length of at least ${count}.`;
 
 /** One case per class: (k) the ticket's empty non-empty list, (k2) a tuple with a rest, (k3) a tuple with optional items, (k4) a list item missing a key. */
 const shortCases = (draw: RuleDraw, need: number, spare: number) => {
@@ -211,7 +217,12 @@ const shortCases = (draw: RuleDraw, need: number, spare: number) => {
   const optional = Array.from({ length: spare }, () => Schema.optionalKey(Schema.Finite));
 
   return [
-    { id: "k", setting: short(draw, Schema.NonEmptyArray(Schema.Finite)), raw: "[]", tail: atLeast(1) },
+    {
+      id: "k",
+      setting: short(draw, Schema.NonEmptyArray(Schema.Finite)),
+      raw: "[]",
+      tail: atLeast(1),
+    },
     {
       id: "k2",
       setting: short(draw, Schema.TupleWithRest(Schema.Tuple(required), [Schema.Finite])),
@@ -226,7 +237,10 @@ const shortCases = (draw: RuleDraw, need: number, spare: number) => {
     },
     {
       id: "k4",
-      setting: short(draw, Schema.Array(Schema.Struct({ [first]: Schema.Finite, [second]: Schema.Finite }))),
+      setting: short(
+        draw,
+        Schema.Array(Schema.Struct({ [first]: Schema.Finite, [second]: Schema.Finite })),
+      ),
       raw: `[{ ${first} = 1 }]`,
       tail: "a valid value. Expected a table with every key it needs.",
     },
@@ -298,7 +312,9 @@ const messageCases = (draw: RuleDraw) =>
       id,
       setting: short(
         draw,
-        Schema.String.check(Schema.makeFilter(() => false, { expected: declared(draw), message: said(draw, n) })),
+        Schema.String.check(
+          Schema.makeFilter(() => false, { expected: declared(draw), message: said(draw, n) }),
+        ),
       ),
       raw: JSON.stringify(draw.secret),
       tail: `a valid value. ${said(draw, n)}`,
@@ -381,7 +397,9 @@ it.effect.prop(
       );
 
       expect(inFile.reason, "file: the reason").toBe("invalid");
-      expect(inFile.place, "file: the place").toEqual(filePlace("repo", repoName(draw), keyLine(draw)));
+      expect(inFile.place, "file: the place").toEqual(
+        filePlace("repo", repoName(draw), keyLine(draw)),
+      );
       expect(inFile.message, "file").toBe(
         `${repoName(draw)}, line ${keyLine(draw)}: ${name} ${wanted}\n  ${draw.app} did not start.`,
       );
@@ -395,10 +413,14 @@ it.effect.prop(
       expect(byVariable.place, "variable: the place is the variable").toEqual(
         Diagnostic.Place.cases.environment.make({ name: variable(draw) }),
       );
-      expect(byVariable.message, "variable").toBe(`${variable(draw)} ${wanted}\n  ${draw.app} did not start.`);
+      expect(byVariable.message, "variable").toBe(
+        `${variable(draw)} ${wanted}\n  ${draw.app} did not start.`,
+      );
       reach.mark("variable");
 
-      const byFlag = refusal(yield* startOn(group, { env, flags: { [name]: Option.some(one.text) }, repo: draw.repo }));
+      const byFlag = refusal(
+        yield* startOn(group, { env, flags: { [name]: Option.some(one.text) }, repo: draw.repo }),
+      );
 
       expect(byFlag.reason, "flag: the reason").toBe("invalid");
       expect(byFlag.place, "flag: the place is the flag").toEqual(
@@ -412,7 +434,9 @@ it.effect.prop(
       const byEdit = refusal(yield* edited(group, setting, "", refusedValue(one)));
 
       expect(byEdit.reason, "edit: the reason").toBe("invalid");
-      expect(byEdit.place, "edit: the repo file, no line").toEqual(filePlace("repo", repoName(draw)));
+      expect(byEdit.place, "edit: the repo file, no line").toEqual(
+        filePlace("repo", repoName(draw)),
+      );
       expect(byEdit.message, "edit").toBe(unchanged);
       reach.mark("edit");
 
@@ -426,16 +450,17 @@ it.effect.prop(
       const bySet = refusal(onTheDisk);
 
       expect(bySet.reason, "disk: the reason").toBe("invalid");
-      expect(bySet.place, "disk: the repo file, no line").toEqual(filePlace("repo", repoName(draw)));
+      expect(bySet.place, "disk: the repo file, no line").toEqual(
+        filePlace("repo", repoName(draw)),
+      );
       expect(bySet.message, "disk").toBe(unchanged);
       expect(onTheDisk.files, "disk: the file is as it was").toEqual(present);
       reach.mark("disk");
 
-      const ran = yield* command({ app: draw.app, groups: [group], repo: draw.repo, env, files: present }, [
-        "set",
-        name,
-        one.text,
-      ]);
+      const ran = yield* command(
+        { app: draw.app, groups: [group], repo: draw.repo, env, files: present },
+        ["set", name, one.text],
+      );
 
       const byCommand = refusal(ran);
 
@@ -477,7 +502,10 @@ it.effect.prop(
 
           expect(found.reason, `${at}: the reason`).toBe("read");
           expect(found.place, `${at}: the file a read was refused, no line`).toEqual(
-            filePlace(site === "home" || site === "app-home" ? "user" : "repo", siteWords(draw, site).file),
+            filePlace(
+              site === "home" || site === "app-home" ? "user" : "repo",
+              siteWords(draw, site).file,
+            ),
           );
           expect(found.message, `${at}: the message`).toBe(readMessage(draw, site, fault.because));
 
@@ -585,7 +613,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const reach = new Reach<string>([
         ...SECRET_FLOWS,
-        ...FAULT_IDS.flatMap((id) => ["repo", "home", "app-home", "disk-set"].map((site) => `${site}:${id}`)),
+        ...FAULT_IDS.flatMap((id) =>
+          ["repo", "home", "app-home", "disk-set"].map((site) => `${site}:${id}`),
+        ),
         ...ENVIRONMENT_SITES.map((site) => `env:${site}`),
       ]);
 
@@ -651,7 +681,8 @@ it.effect.prop(
   { draw: SourceDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const one = ruleCases({ ...draw }).find(({ id }) => id === "b") ?? expect.fail("no class (b)");
+      const one =
+        ruleCases({ ...draw }).find(({ id }) => id === "b") ?? expect.fail("no class (b)");
       const setting = one.setting;
       const group = makeGroup(draw, [setting]);
       const name = settingName(draw);
@@ -661,8 +692,14 @@ it.effect.prop(
       const denied = denial(repoPath(draw));
       const own = plain(draw);
       const ownGroup = makeGroup(draw, [own]);
-      const faults = [{ method: ["readFile", "readFileString"] as const, path: repoPath(draw), error: denied }];
-      const named = { "kalfa.config.app": app, "kalfa.config.setting": name, "kalfa.config.file": "repo" };
+      const faults = [
+        { method: ["readFile", "readFileString"] as const, path: repoPath(draw), error: denied },
+      ];
+      const named = {
+        "kalfa.config.app": app,
+        "kalfa.config.setting": name,
+        "kalfa.config.file": "repo",
+      };
 
       const rows: ReadonlyArray<Row> = [
         {
@@ -701,7 +738,12 @@ it.effect.prop(
         {
           id: "remove, read",
           span: "config.remove",
-          observed: yield* onDisk(ownGroup, own, { kind: "remove" }, { files: present, faults, env, repo: draw.repo }),
+          observed: yield* onDisk(
+            ownGroup,
+            own,
+            { kind: "remove" },
+            { files: present, faults, env, repo: draw.repo },
+          ),
           attributes: named,
         },
         {
@@ -742,7 +784,9 @@ it.effect.prop(
           return expect.fail(`${row.id}: the span has not ended`);
         }
 
-        const failure = Exit.isFailure(status.exit) ? Cause.findErrorOption(status.exit.cause) : Option.none();
+        const failure = Exit.isFailure(status.exit)
+          ? Cause.findErrorOption(status.exit.cause)
+          : Option.none();
 
         expect(Option.isSome(failure), `${row.id}: the span's exit is the failure`).toBe(true);
         expect(Option.getOrUndefined(failure), `${row.id}: the very error`).toBe(error);
@@ -770,7 +814,13 @@ it.prop(
   ({ raw }) => {
     // SAFETY: none, on purpose. The cast is the law: a type that stops a raw cause at compile time is not enough where a program casts past it, so the constructor must refuse it when it runs.
     expect(
-      () => new SettingGroup.SettingsError({ reason: "read", fault: "f", closing: "c", cause: raw as never }),
+      () =>
+        new SettingGroup.SettingsError({
+          reason: "read",
+          fault: "f",
+          closing: "c",
+          cause: raw as never,
+        }),
     ).toThrow();
 
     const kept = new SettingGroup.SettingsError({

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { FactOf } from "../../tickets/ticket.ts";
 import type { Item } from "../build/ticket.ts";
 import { tidyPaths } from "../mutation/stryker.ts";
@@ -38,13 +39,19 @@ describe("a red head after a review sent the work back", () => {
 
   it("keeps what the review left open, beside each failing test", () => {
     const open = withRed([REVIEW], ["src/a.test.ts > fails"], "");
-    expect(open.map((item) => item.text)).toEqual(["the review's finding", "src/a.test.ts > fails"]);
+    expect(open.map((item) => item.text)).toEqual([
+      "the review's finding",
+      "src/a.test.ts > fails",
+    ]);
     expect(open[1]?.from).toBe("tests");
   });
 
   it("drops the last red's names: only what fails now is open", () => {
     const open = withRed([REVIEW, OLD_RED], ["src/a.test.ts > fails"], "");
-    expect(open.map((item) => item.text)).toEqual(["the review's finding", "src/a.test.ts > fails"]);
+    expect(open.map((item) => item.text)).toEqual([
+      "the review's finding",
+      "src/a.test.ts > fails",
+    ]);
   });
 });
 
@@ -85,9 +92,10 @@ describe("what a run cost, when its step broke before it named a model", () => {
 
 describe("the last lines of a run with no report, before a public ticket shows them", () => {
   it("say the copy as `.` and the home as `~`", () => {
-    const text = ["FAIL /people/someone/fab/work/copies/abc123/src/a.test.ts", "at /people/someone/.cache/x.js:1"].join(
-      "\n",
-    );
+    const text = [
+      "FAIL /people/someone/fab/work/copies/abc123/src/a.test.ts",
+      "at /people/someone/.cache/x.js:1",
+    ].join("\n");
     expect(tidyPaths(text, "/people/someone/fab/work/copies/abc123", "/people/someone")).toBe(
       ["FAIL ./src/a.test.ts", "at ~/.cache/x.js:1"].join("\n"),
     );

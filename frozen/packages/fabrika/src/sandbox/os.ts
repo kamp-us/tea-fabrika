@@ -1,6 +1,8 @@
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
+
 import { Effect, FileSystem, Layer, Path } from "effect";
+
 import { fencedEnv, gitOf, opensHome, temps, toolchain } from "../agents/claude/sandbox.ts";
 import {
   type Credential,
@@ -55,7 +57,13 @@ export const settingsOf = (
       filesystem: {
         denyRead: [homedir(), ...temps()],
         // The workspace's own folders, not its root: its settings file is srt's, not the program's.
-        allowRead: [workspace.home, workspace.tmp, workspace.work, ...reads, ...tools.filter((t) => !opensHome(t))],
+        allowRead: [
+          workspace.home,
+          workspace.tmp,
+          workspace.work,
+          ...reads,
+          ...tools.filter((t) => !opensHome(t)),
+        ],
         allowWrite: [workspace.home, workspace.tmp, workspace.work, ...writes],
         denyWrite: [],
       },
@@ -73,32 +81,34 @@ const srt = Effect.try({
     }),
 });
 
-const wrap = (parent: SandboxOptions["parent"]) => (job: Job, workspace: Workspace, launch: Launch) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const cli = yield* srt;
-    // srt's own package too: on Linux its seccomp helper runs inside the sandbox.
-    const tools = [...toolchain(parent, process.execPath), path.dirname(path.dirname(cli))];
-    const { settings, opens } = settingsOf(job, workspace, tools);
+const wrap =
+  (parent: SandboxOptions["parent"]) => (job: Job, workspace: Workspace, launch: Launch) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cli = yield* srt;
+      // srt's own package too: on Linux its seccomp helper runs inside the sandbox.
+      const tools = [...toolchain(parent, process.execPath), path.dirname(path.dirname(cli))];
+      const { settings, opens } = settingsOf(job, workspace, tools);
 
-    if (opens !== null) {
-      return yield* new SandboxError({ why: "opens_home", what: opens });
-    }
+      if (opens !== null) {
+        return yield* new SandboxError({ why: "opens_home", what: opens });
+      }
 
-    const file = path.join(workspace.root, "srt.json");
-    yield* fs
-      .writeFileString(file, JSON.stringify(settings))
-      .pipe(Effect.mapError((e) => new SandboxError({ why: "no_start", what: e.message })));
-    return {
-      command: process.execPath,
-      // `--` first: without it srt reads the program's own flags as its own.
-      args: [cli, "--settings", file, "--", launch.command, ...launch.args],
-      // Its PATH keeps only folders the sandbox may read: a lookup stops at the first it may not.
-      env: fencedEnv(launch.env, tools),
-      cwd: launch.cwd,
-    } satisfies Launch;
-  });
+      const file = path.join(workspace.root, "srt.json");
+      yield* fs
+        .writeFileString(file, JSON.stringify(settings))
+        .pipe(Effect.mapError((e) => new SandboxError({ why: "no_start", what: e.message })));
+      return {
+        command: process.execPath,
+        // `--` first: without it srt reads the program's own flags as its own.
+        args: [cli, "--settings", file, "--", launch.command, ...launch.args],
+        // Its PATH keeps only folders the sandbox may read: a lookup stops at the first it may not.
+        env: fencedEnv(launch.env, tools),
+        cwd: launch.cwd,
+      } satisfies Launch;
+    });
 
 /** The `os` sandbox, on sandbox-runtime. */
-export const layerOs = (o: SandboxOptions) => Layer.effect(Sandbox, makeSandbox("os", wrap(o.parent), o));
+export const layerOs = (o: SandboxOptions) =>
+  Layer.effect(Sandbox, makeSandbox("os", wrap(o.parent), o));

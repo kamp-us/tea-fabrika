@@ -12,8 +12,16 @@
  */
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 // The Ledger's error classes, and nothing else of it: a slot on a ledger fails with them as they are (decision 0105).
-import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
+import {
+  AdmissionRefused,
+  BadRow,
+  IdReused,
+  StorageFailed,
+  TooBig,
+  Unreachable,
+} from "@kalfa/ledger";
 import { Schema } from "effect";
+
 import * as Name from "./Name.ts";
 
 /**
@@ -22,7 +30,10 @@ import * as Name from "./Name.ts";
  *
  * @category errors
  */
-export class StoreFailed extends Schema.TaggedError<StoreFailed, { readonly brand: unique symbol }>()("StoreFailed", {
+export class StoreFailed extends Schema.TaggedError<
+  StoreFailed,
+  { readonly brand: unique symbol }
+>()("StoreFailed", {
   cause: Hidden.Cause,
 }) {}
 
@@ -31,10 +42,10 @@ export class StoreFailed extends Schema.TaggedError<StoreFailed, { readonly bran
  *
  * @category errors
  */
-export class RecordFailed extends Schema.TaggedError<RecordFailed, { readonly brand: unique symbol }>()(
-  "RecordFailed",
-  { cause: Hidden.Cause },
-) {}
+export class RecordFailed extends Schema.TaggedError<
+  RecordFailed,
+  { readonly brand: unique symbol }
+>()("RecordFailed", { cause: Hidden.Cause }) {}
 
 /**
  * A secret's store answered, and there is nothing to give: nothing is held at the item, or what is held is the other kind. It names the
@@ -42,15 +53,15 @@ export class RecordFailed extends Schema.TaggedError<RecordFailed, { readonly br
  *
  * @category errors
  */
-export class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly brand: unique symbol }>()(
-  "SecretMissing",
-  {
-    secret: Name.SecretName,
-    store: Name.StoreId,
-    item: Schema.String,
-    reason: Schema.Literals(["absent", "kind", "algorithm"]),
-  },
-) {}
+export class SecretMissing extends Schema.TaggedError<
+  SecretMissing,
+  { readonly brand: unique symbol }
+>()("SecretMissing", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  item: Schema.String,
+  reason: Schema.Literals(["absent", "kind", "algorithm"]),
+}) {}
 
 /**
  * A generate found the routed item holding something already: a value, a key a person put there, or a key made before. It names the
@@ -58,11 +69,14 @@ export class SecretMissing extends Schema.TaggedError<SecretMissing, { readonly 
  *
  * @category errors
  */
-export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: unique symbol }>()("NameTaken", {
-  secret: Name.SecretName,
-  store: Name.StoreId,
-  item: Schema.String,
-}) {}
+export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: unique symbol }>()(
+  "NameTaken",
+  {
+    secret: Name.SecretName,
+    store: Name.StoreId,
+    item: Schema.String,
+  },
+) {}
 
 /**
  * The store answered a generate or a rotate and will not do it, and a retry will not help: its own login does not allow it (`login`), or
@@ -70,7 +84,10 @@ export class NameTaken extends Schema.TaggedError<NameTaken, { readonly brand: u
  *
  * @category errors
  */
-export class StoreCannot extends Schema.TaggedError<StoreCannot, { readonly brand: unique symbol }>()("StoreCannot", {
+export class StoreCannot extends Schema.TaggedError<
+  StoreCannot,
+  { readonly brand: unique symbol }
+>()("StoreCannot", {
   secret: Name.SecretName,
   store: Name.StoreId,
   reason: Schema.Literals(["login", "algorithm"]),
@@ -103,14 +120,14 @@ export type SlotRefusal = AdmissionRefused | TooBig | IdReused;
  *
  * @category errors
  */
-export class SecretsUnavailable extends Schema.TaggedError<SecretsUnavailable, { readonly brand: unique symbol }>()(
-  "SecretsUnavailable",
-  {
-    secret: Name.SecretName,
-    store: Name.StoreId,
-    reason: Schema.Union([StoreFailed, RecordFailed, Unreachable, StorageFailed, BadRow]),
-  },
-) {
+export class SecretsUnavailable extends Schema.TaggedError<
+  SecretsUnavailable,
+  { readonly brand: unique symbol }
+>()("SecretsUnavailable", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  reason: Schema.Union([StoreFailed, RecordFailed, Unreachable, StorageFailed, BadRow]),
+}) {
   override readonly cause = this.reason;
 }
 
@@ -125,14 +142,14 @@ export class SecretsUnavailable extends Schema.TaggedError<SecretsUnavailable, {
  *
  * @category errors
  */
-export class SecretsRefused extends Schema.TaggedError<SecretsRefused, { readonly brand: unique symbol }>()(
-  "SecretsRefused",
-  {
-    secret: Name.SecretName,
-    store: Name.StoreId,
-    reason: Schema.Union([AdmissionRefused, TooBig, IdReused]),
-  },
-) {
+export class SecretsRefused extends Schema.TaggedError<
+  SecretsRefused,
+  { readonly brand: unique symbol }
+>()("SecretsRefused", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  reason: Schema.Union([AdmissionRefused, TooBig, IdReused]),
+}) {
   override readonly cause = this.reason;
 }
 
@@ -141,10 +158,10 @@ export class SecretsRefused extends Schema.TaggedError<SecretsRefused, { readonl
  *
  * @category errors
  */
-export class RouteMissing extends Schema.TaggedError<RouteMissing, { readonly brand: unique symbol }>()(
-  "RouteMissing",
-  { secret: Name.SecretName },
-) {}
+export class RouteMissing extends Schema.TaggedError<
+  RouteMissing,
+  { readonly brand: unique symbol }
+>()("RouteMissing", { secret: Name.SecretName }) {}
 
 /**
  * A route that cannot work, found when the app starts. The reason says what is wrong: `store` for a store no one listed, `item` for an
@@ -154,13 +171,13 @@ export class RouteMissing extends Schema.TaggedError<RouteMissing, { readonly br
  *
  * @category errors
  */
-export class RouteRefused extends Schema.TaggedError<RouteRefused, { readonly brand: unique symbol }>()(
-  "RouteRefused",
-  {
-    secret: Name.SecretName,
-    store: Name.StoreId,
-    reason: Schema.Literals(["store", "item", "port", "place"]),
-    port: Schema.optional(Schema.Literals(["holds", "signs", "generates"])),
-    place: Schema.optional(Schema.Literals(["store", "runtime", "memory"])),
-  },
-) {}
+export class RouteRefused extends Schema.TaggedError<
+  RouteRefused,
+  { readonly brand: unique symbol }
+>()("RouteRefused", {
+  secret: Name.SecretName,
+  store: Name.StoreId,
+  reason: Schema.Literals(["store", "item", "port", "place"]),
+  port: Schema.optional(Schema.Literals(["holds", "signs", "generates"])),
+  place: Schema.optional(Schema.Literals(["store", "runtime", "memory"])),
+}) {}

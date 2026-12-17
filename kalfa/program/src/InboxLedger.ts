@@ -13,6 +13,7 @@
  */
 import { type LedgerAdmission, LedgerMiddleware, Revision } from "@kalfa/ledger";
 import { Clock, Context, Effect, Layer, Option, Result, Schema } from "effect";
+
 import { fateOf } from "./internal/facts.ts";
 import { factsIn, inboxOf, processesOf, TYPES } from "./internal/ledgerFacts.ts";
 import { Name } from "./internal/schemas.ts";
@@ -39,9 +40,10 @@ const PASS: Result.Result<void, string> = Result.succeed(undefined);
  *
  * @category services
  */
-export class LiveNameAdmission extends Context.Service<LiveNameAdmission, LedgerAdmission.LedgerAdmission>()(
-  "@kalfa/program/ledger/InboxLedger.LiveNameAdmission",
-) {}
+export class LiveNameAdmission extends Context.Service<
+  LiveNameAdmission,
+  LedgerAdmission.LedgerAdmission
+>()("@kalfa/program/ledger/InboxLedger.LiveNameAdmission") {}
 
 /**
  * The admission's Layer, for the list an app hands its Ledger's layer.
@@ -108,9 +110,12 @@ const encodeSlot = Schema.encodeSync(Slot);
  *
  * @category services
  */
-export class Stamp extends LedgerMiddleware.Service<Stamp>()("@kalfa/program/ledger/InboxLedger.Stamp", {
-  slot: "program",
-}) {}
+export class Stamp extends LedgerMiddleware.Service<Stamp>()(
+  "@kalfa/program/ledger/InboxLedger.Stamp",
+  {
+    slot: "program",
+  },
+) {}
 
 /**
  * The stamp's Layer: it reads the step's own process and delivery id from the caller's context, and the time from its `Clock`.

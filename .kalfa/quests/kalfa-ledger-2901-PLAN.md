@@ -22,16 +22,16 @@ https://github.com/kamp-us/tea-fabrika/issues/2900, an owner call.
 // The whole idea, a sketch. Calls named here were read in effect 4.1.3; nothing was type-checked.
 const streams = (prefix) =>
   Stream.unwrap(checked(prefix)) // the guards, as today
-    .pipe(Stream.withSpan("ledger.streams", { attributes: Spans.streamsStart })) // one span, for the list's whole life
+    .pipe(Stream.withSpan("ledger.streams", { attributes: Spans.streamsStart })); // one span, for the list's whole life
 
 // inside `checked`, once the guards pass:
 Stream.paginate(first, (cursor) =>
   look(book, (draft) => {
-    const upTo = cursor.upTo ?? draft.last().position // the log's last position, read once, with the first page
-    const names = draft.names({ prefix, after: cursor.after, upTo, count: size })
-    return [names, names.length < size ? Option.none() : Option.some({ after: last(names), upTo })]
+    const upTo = cursor.upTo ?? draft.last().position; // the log's last position, read once, with the first page
+    const names = draft.names({ prefix, after: cursor.after, upTo, count: size });
+    return [names, names.length < size ? Option.none() : Option.some({ after: last(names), upTo })];
   }),
-)
+);
 ```
 
 Words: `kalfa/ledger/GLOSSARY.md` (log, stream, position, Ledger object, stub, page). No new word; **Page** widens to
@@ -140,6 +140,7 @@ last name back. So SQLite may use byte order and memory code-unit order, and nei
   second statement. `DISTINCT` stays: a stream has a row per entry. The `UNIQUE (stream, revision)` index already orders
   by `stream`, so no new index. The Ledger object runs this same draft on its own SQLite
   (`cloudflare/internal/storage.ts`), so it pages too, with no change in `src/cloudflare/`.
+
 - **Memory** (`MemoryLedger.ts`): one pass over `state.streams`, keeping a sorted buffer of at most `count` names: a name
   goes in when it starts with `prefix`, is `> after` (JS string order), and its first entry's position is at or under
   `upTo`; when the buffer passes `count`, its greatest name drops. The state already holds every name; the page bounds
@@ -158,9 +159,17 @@ type NameCursor =
 /** One page of a list, on the draft. The log's last position is read once, with the first page; a short page is the last. */
 const namePage = (draft: Draft, prefix: string, cursor: NameCursor, size: number) => {
   const upTo = cursor._tag === "First" ? draft.last().position : cursor.upTo;
-  const names = draft.names({ prefix, after: cursor._tag === "First" ? undefined : cursor.name, upTo, count: size });
+  const names = draft.names({
+    prefix,
+    after: cursor._tag === "First" ? undefined : cursor.name,
+    upTo,
+    count: size,
+  });
   const name = names.at(-1);
-  const next = name === undefined || names.length < size ? Option.none() : Option.some({ _tag: "After", name, upTo } as const);
+  const next =
+    name === undefined || names.length < size
+      ? Option.none()
+      : Option.some({ _tag: "After", name, upTo } as const);
   return { names, next };
 };
 ```
@@ -250,12 +259,12 @@ storage (`Object.test.ts`), the stub over its channel (`Stub.test.ts`) and the s
 (`Laws.integration.test.ts`, C2, in the lead's proof run and main's full run). `S6` runs inside `spans`, on the providers
 that run it today. Q16 sits with Q14 in `SqliteLedger.test.ts`.
 
-| Law | What it says | Kind | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| N4 | A list gives exactly the names that start with the prefix, each once, compared as sets, over (n) x (o) x (p) x (q) x (s). | test, generated | Stop after the first page (n, `p + 1`); end on a page of `p` (n, `k * p + 1`); first page as `stream > prefix` (p, the prefix that is a name); `SELECT stream` without `DISTINCT`, deduped in the draft (q: the page holds fewer than `p` names and ends the list early); memory buffer sorted by `localeCompare` but filtered by `>` (o, case pair); the SQLite draft sorts its page with `toSorted()` before answering (o, the UTF-16 pair repeats a name); cursor `>=` in either provider (n: the last name of each page repeats). |
-| N5 | A stream made between two pages of a list is not in it, a name appended to mid-list is given once, and the stream sitting exactly on `upTo` is in it; a list after gives the new stream, over (r) x (s). | test, generated | Drop the `position <= ?` bound and memory's first-entry check (the new name is listed); bound by `position < ?` (the stream on `upTo` is lost); read `last()` on every page (the new name is listed). Through the stub the caller side may pull ahead, so there the first plant may stay green; the law must still hold. |
-| S6 | Each list ends exactly one `ledger.streams` span, whatever its page count; run to its end, its `stream_count` is the names it gave, over (n) x (s); stopped after one name, it ends one span, not failed, with a count from 1 to `p`. | test, generated | Collect every page before giving the first (the stopped list counts every name); give each page its own `Effect.fn("ledger.streams")` (more than one span); set the count from the last page alone (n, `p + 1`); keep today's `Effect.fn` span that ends before the stream is pulled (the count is 0). |
-| Q16 | On both SQLite drivers, no `run` during a list answers more rows than `p`, and the list gives every name, over (n) x (q) x (s). A counting port wraps `db.port`, as Q14's does. | test, generated | `NAMES` with no `LIMIT`, sliced to `count` in the draft. Only the port sees the rows. |
+| Law | What it says                                                                                                                                                                                                                          | Kind            | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N4  | A list gives exactly the names that start with the prefix, each once, compared as sets, over (n) x (o) x (p) x (q) x (s).                                                                                                             | test, generated | Stop after the first page (n, `p + 1`); end on a page of `p` (n, `k * p + 1`); first page as `stream > prefix` (p, the prefix that is a name); `SELECT stream` without `DISTINCT`, deduped in the draft (q: the page holds fewer than `p` names and ends the list early); memory buffer sorted by `localeCompare` but filtered by `>` (o, case pair); the SQLite draft sorts its page with `toSorted()` before answering (o, the UTF-16 pair repeats a name); cursor `>=` in either provider (n: the last name of each page repeats). |
+| N5  | A stream made between two pages of a list is not in it, a name appended to mid-list is given once, and the stream sitting exactly on `upTo` is in it; a list after gives the new stream, over (r) x (s).                              | test, generated | Drop the `position <= ?` bound and memory's first-entry check (the new name is listed); bound by `position < ?` (the stream on `upTo` is lost); read `last()` on every page (the new name is listed). Through the stub the caller side may pull ahead, so there the first plant may stay green; the law must still hold.                                                                                                                                                                                                              |
+| S6  | Each list ends exactly one `ledger.streams` span, whatever its page count; run to its end, its `stream_count` is the names it gave, over (n) x (s); stopped after one name, it ends one span, not failed, with a count from 1 to `p`. | test, generated | Collect every page before giving the first (the stopped list counts every name); give each page its own `Effect.fn("ledger.streams")` (more than one span); set the count from the last page alone (n, `p + 1`); keep today's `Effect.fn` span that ends before the stream is pulled (the count is 0).                                                                                                                                                                                                                                |
+| Q16 | On both SQLite drivers, no `run` during a list answers more rows than `p`, and the list gives every name, over (n) x (q) x (s). A counting port wraps `db.port`, as Q14's does.                                                       | test, generated | `NAMES` with no `LIMIT`, sliced to `count` in the draft. Only the port sees the rows.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Laws that already hold and must stay green with no edit: N1 to N3, S5 (one span per list, its prefix and count, none
 with the tracer off; the spans still end in the order the lists ran), Q4 (a port that answers no list fails a list with
@@ -275,17 +284,17 @@ drivers), Q11 (a list makes no transaction), the stub's list laws (`Stub.test.ts
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ledger/src/internal/provider.ts` | `NamesPage`; `Draft.names` takes it; `Watch.names`; `NameCursor` and `namePage`; `list` becomes paged under `Stream.withSpan` | about +40, -12 |
-| `kalfa/ledger/src/SqliteLedger.ts` | `NAMES` with the `>=`, `>`, `position <=` and `LIMIT` bounds; the draft binds them | about 6 |
-| `kalfa/ledger/src/MemoryLedger.ts` | `names` as one pass with a bounded sorted buffer and the first-entry check | about 15 |
-| `kalfa/ledger/src/laws/name-pages.ts` | new: generators (n) to (s); N4 and N5 (`listPages`), S6 (`listPageSpans`) | tests only, about 320 |
-| `kalfa/ledger/src/laws/streams.ts`, `laws/spans.ts` | each calls its page laws at the end of its group (`spans.ts` stays under 1,000) | tests only, 3 each |
-| `kalfa/ledger/src/SqliteLedger.test.ts` | Q16; its header names it | tests only, about 60 |
-| `kalfa/ledger/src/{MemoryLedger,SqliteLedger.node,SqliteLedger.better}.test.ts`, `src/cloudflare/{Object,Stub}.test.ts`, `src/cloudflare/Laws.integration.test.ts` | header comments that list the laws each suite carries add N4, N5 and S6 where they list them | comments |
-| `kalfa/ledger/README.md` | the `streams(prefix)` bullet in "Waits and lists" (pages, the log as it stood at the first page, a failure after names); the span paragraph (the list span lasts the list); the stale "Reads are not paged" line in the SQLite section becomes "Reads and lists are paged" (Findings 1) | prose |
-| `kalfa/ledger/GLOSSARY.md` | **Page** covers names too | prose |
+| File                                                                                                                                                               | Change                                                                                                                                                                                                                                                                                  | Product lines expected |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ledger/src/internal/provider.ts`                                                                                                                            | `NamesPage`; `Draft.names` takes it; `Watch.names`; `NameCursor` and `namePage`; `list` becomes paged under `Stream.withSpan`                                                                                                                                                           | about +40, -12         |
+| `kalfa/ledger/src/SqliteLedger.ts`                                                                                                                                 | `NAMES` with the `>=`, `>`, `position <=` and `LIMIT` bounds; the draft binds them                                                                                                                                                                                                      | about 6                |
+| `kalfa/ledger/src/MemoryLedger.ts`                                                                                                                                 | `names` as one pass with a bounded sorted buffer and the first-entry check                                                                                                                                                                                                              | about 15               |
+| `kalfa/ledger/src/laws/name-pages.ts`                                                                                                                              | new: generators (n) to (s); N4 and N5 (`listPages`), S6 (`listPageSpans`)                                                                                                                                                                                                               | tests only, about 320  |
+| `kalfa/ledger/src/laws/streams.ts`, `laws/spans.ts`                                                                                                                | each calls its page laws at the end of its group (`spans.ts` stays under 1,000)                                                                                                                                                                                                         | tests only, 3 each     |
+| `kalfa/ledger/src/SqliteLedger.test.ts`                                                                                                                            | Q16; its header names it                                                                                                                                                                                                                                                                | tests only, about 60   |
+| `kalfa/ledger/src/{MemoryLedger,SqliteLedger.node,SqliteLedger.better}.test.ts`, `src/cloudflare/{Object,Stub}.test.ts`, `src/cloudflare/Laws.integration.test.ts` | header comments that list the laws each suite carries add N4, N5 and S6 where they list them                                                                                                                                                                                            | comments               |
+| `kalfa/ledger/README.md`                                                                                                                                           | the `streams(prefix)` bullet in "Waits and lists" (pages, the log as it stood at the first page, a failure after names); the span paragraph (the list span lasts the list); the stale "Reads are not paged" line in the SQLite section becomes "Reads and lists are paged" (Findings 1) | prose                  |
+| `kalfa/ledger/GLOSSARY.md`                                                                                                                                         | **Page** covers names too                                                                                                                                                                                                                                                               | prose                  |
 
 No file in `src/cloudflare/` changes but comments. `Ledger.test-support.ts` and `laws/pages.ts` do not grow.
 

@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.patch-ids.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option } from "effect";
+
 import {
   changedFiles,
   comparedBytes,
@@ -36,12 +37,18 @@ import {
 } from "./SharedChecks.test-support.ts";
 
 /** The patch id of each case of an edit carrier, in case order: the id, or undefined for no change. */
-const patchIds = (seeded: Seeded, carrier: EditCarrier): Effect.Effect<ReadonlyArray<string | undefined>> =>
+const patchIds = (
+  seeded: Seeded,
+  carrier: EditCarrier,
+): Effect.Effect<ReadonlyArray<string | undefined>> =>
   Effect.forEach(
     carrier.cases,
     (each) =>
       Effect.map(
-        answered(seeded.repository.patchId(idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)), each.label),
+        answered(
+          seeded.repository.patchId(idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)),
+          each.label,
+        ),
         (id) => (id === undefined ? undefined : Option.getOrUndefined(id)),
       ),
     { concurrency: 1 },
@@ -57,7 +64,9 @@ export const patchIdLaws: Laws = (subject, run) => {
     ({ texture }) =>
       Effect.gen(function* () {
         const made = treeCarrier(texture);
-        expect(made.classes, "the generator reaches every tree class").toEqual(TREE_CARRIER_CLASSES);
+        expect(made.classes, "the generator reaches every tree class").toEqual(
+          TREE_CARRIER_CLASSES,
+        );
         let same = 0;
         let apart = 0;
 
@@ -72,9 +81,10 @@ export const patchIdLaws: Laws = (subject, run) => {
 
             nodes.forEach((node, i) => {
               if (node.files.length === 0) {
-                expect(treeAt(seeded.trees, i), `${shape.label}: commit ${i} has no files, so git's empty tree`).toBe(
-                  TREE_ID,
-                );
+                expect(
+                  treeAt(seeded.trees, i),
+                  `${shape.label}: commit ${i} has no files, so git's empty tree`,
+                ).toBe(TREE_ID);
               }
 
               nodes.slice(i + 1).forEach((other, k) => {
@@ -109,7 +119,10 @@ export const patchIdLaws: Laws = (subject, run) => {
                 "one folder level differs",
                 "one mode differs",
               ]) {
-                expect(treeAt(seeded.trees, place(label)), `${label}: a tree one change apart`).not.toBe(first);
+                expect(
+                  treeAt(seeded.trees, place(label)),
+                  `${label}: a tree one change apart`,
+                ).not.toBe(first);
               }
             }
           }),
@@ -154,9 +167,10 @@ export const patchIdLaws: Laws = (subject, run) => {
               for (const [j, b] of carrier.cases.entries()) {
                 if (i < j && a.key !== undefined && a.key === b.key) {
                   equal += 1;
-                  expect(ids[i], `${a.label} and ${b.label}: the model names them alike, so they have one id`).toBe(
-                    ids[j],
-                  );
+                  expect(
+                    ids[i],
+                    `${a.label} and ${b.label}: the model names them alike, so they have one id`,
+                  ).toBe(ids[j]);
                 }
               }
             }
@@ -190,9 +204,10 @@ export const patchIdLaws: Laws = (subject, run) => {
 
             for (const variant of carrier.variants) {
               const place = carrier.cases[variant]?.label;
-              expect(carrier.cases[variant]?.key, `${place}: the model names it apart from the drawn edit`).not.toBe(
-                carrier.cases[carrier.drawn]?.key,
-              );
+              expect(
+                carrier.cases[variant]?.key,
+                `${place}: the model names it apart from the drawn edit`,
+              ).not.toBe(carrier.cases[carrier.drawn]?.key);
               expect(ids[variant], `${place}: an id apart from the drawn edit's`).not.toBe(drawn);
               expect(ids[variant], `${place}: it has an id`).toBeDefined();
             }
@@ -201,14 +216,17 @@ export const patchIdLaws: Laws = (subject, run) => {
               for (const [j, b] of carrier.cases.entries()) {
                 if (i < j && a.key !== undefined && b.key !== undefined && a.key !== b.key) {
                   apart += 1;
-                  expect(ids[i], `${a.label} and ${b.label}: the model names them apart, so their ids differ`).not.toBe(
-                    ids[j],
-                  );
+                  expect(
+                    ids[i],
+                    `${a.label} and ${b.label}: the model names them apart, so their ids differ`,
+                  ).not.toBe(ids[j]);
                 }
               }
             }
 
-            expect(apart, "the generator reaches changes the model names apart").toBeGreaterThan(100);
+            expect(apart, "the generator reaches changes the model names apart").toBeGreaterThan(
+              100,
+            );
           }),
         );
       }),
@@ -224,7 +242,10 @@ export const patchIdLaws: Laws = (subject, run) => {
       Effect.gen(function* () {
         const carrier = everyEditClass(editCarrier(texture));
         const cut = cutShallow(carrier.history);
-        expect(cut, "the carrier is a line of commits, so a commit has a parent to hide").toBeDefined();
+        expect(
+          cut,
+          "the carrier is a line of commits, so a commit has a parent to hide",
+        ).toBeDefined();
 
         const check = (history: History, label: string) =>
           Effect.scoped(
@@ -280,51 +301,105 @@ export const patchIdLaws: Laws = (subject, run) => {
         const ask = <A, E>(
           limits: { readonly files: number; readonly diff: number },
           call: (seeded: Seeded) => Effect.Effect<A, E>,
-        ): Effect.Effect<A, E> => Effect.scoped(Effect.flatMap(subject.seed(carrier.history, settings(limits)), call));
+        ): Effect.Effect<A, E> =>
+          Effect.scoped(Effect.flatMap(subject.seed(carrier.history, settings(limits)), call));
 
-        const patch = (seeded: Seeded) => seeded.repository.patchId(idAt(seeded.ids, 0), idAt(seeded.ids, 1));
+        const patch = (seeded: Seeded) =>
+          seeded.repository.patchId(idAt(seeded.ids, 0), idAt(seeded.ids, 1));
 
         // The diff of the same two commits: at exactly the limits it answers the model's files, or `NotUtf8` when the drawn
         // bytes are not text, and one more is the same refusal `patchId` gives.
-        const diff = (seeded: Seeded) => seeded.repository.diff(idAt(seeded.ids, 0), idAt(seeded.ids, 1));
+        const diff = (seeded: Seeded) =>
+          seeded.repository.diff(idAt(seeded.ids, 0), idAt(seeded.ids, 1));
         const model = expectedOutcome(diffModel(carrier.before, carrier.after));
 
         const outcome = (limits: { readonly files: number; readonly diff: number }) =>
           Effect.map(Effect.result(ask(limits, diff)), diffResult);
 
-        expect(yield* outcome({ files, diff: bytes }), "diff at exactly both limits").toEqual(model);
-        expect(yield* outcome({ files: files + 5, diff: bytes + 50 }), "diff with room to spare").toEqual(model);
+        expect(yield* outcome({ files, diff: bytes }), "diff at exactly both limits").toEqual(
+          model,
+        );
+        expect(
+          yield* outcome({ files: files + 5, diff: bytes + 50 }),
+          "diff with room to spare",
+        ).toEqual(model);
 
-        const diffMany = yield* refused(ask({ files: files - 1, diff: bytes }, diff), "diff, one file too many");
-        expectFailure(diffMany, Repository.TooMany, { limit: "files", most: files - 1 }, "diff's files limit");
+        const diffMany = yield* refused(
+          ask({ files: files - 1, diff: bytes }, diff),
+          "diff, one file too many",
+        );
+        expectFailure(
+          diffMany,
+          Repository.TooMany,
+          { limit: "files", most: files - 1 },
+          "diff's files limit",
+        );
 
-        const diffLarge = yield* refused(ask({ files, diff: bytes - 1 }, diff), "diff, one byte too many");
+        const diffLarge = yield* refused(
+          ask({ files, diff: bytes - 1 }, diff),
+          "diff, one byte too many",
+        );
         expectFailure(diffLarge, Repository.DiffTooLarge, { most: bytes - 1 }, "diff's size limit");
 
-        const diffBoth = yield* refused(ask({ files: files - 1, diff: bytes - 1 }, diff), "diff, over both limits");
-        expectFailure(diffBoth, Repository.TooMany, { limit: "files", most: files - 1 }, "diff, over both is files");
+        const diffBoth = yield* refused(
+          ask({ files: files - 1, diff: bytes - 1 }, diff),
+          "diff, over both limits",
+        );
+        expectFailure(
+          diffBoth,
+          Repository.TooMany,
+          { limit: "files", most: files - 1 },
+          "diff, over both is files",
+        );
 
         const exact = yield* answered(ask({ files, diff: bytes }, patch), "at exactly both limits");
         reached.add("exactly the files limit");
         reached.add("exactly the diff limit");
-        expect(exact !== undefined && Option.isSome(exact), "at exactly both limits it has an id").toBe(true);
+        expect(
+          exact !== undefined && Option.isSome(exact),
+          "at exactly both limits it has an id",
+        ).toBe(true);
 
-        const roomy = yield* answered(ask({ files: files + 5, diff: bytes + 50 }, patch), "with room to spare");
+        const roomy = yield* answered(
+          ask({ files: files + 5, diff: bytes + 50 }, patch),
+          "with room to spare",
+        );
         expect(roomy, "limits that are not reached change nothing").toEqual(exact);
 
-        const tooMany = yield* refused(ask({ files: files - 1, diff: bytes }, patch), "one file too many");
+        const tooMany = yield* refused(
+          ask({ files: files - 1, diff: bytes }, patch),
+          "one file too many",
+        );
         reached.add("one file more than the limit");
-        expectFailure(tooMany, Repository.TooMany, { limit: "files", most: files - 1 }, "the files limit");
+        expectFailure(
+          tooMany,
+          Repository.TooMany,
+          { limit: "files", most: files - 1 },
+          "the files limit",
+        );
 
-        const tooLarge = yield* refused(ask({ files, diff: bytes - 1 }, patch), "one byte too many");
+        const tooLarge = yield* refused(
+          ask({ files, diff: bytes - 1 }, patch),
+          "one byte too many",
+        );
         reached.add("one byte more than the limit");
         expectFailure(tooLarge, Repository.DiffTooLarge, { most: bytes - 1 }, "the diff limit");
 
-        const both = yield* refused(ask({ files: files - 1, diff: bytes - 1 }, patch), "over both limits");
+        const both = yield* refused(
+          ask({ files: files - 1, diff: bytes - 1 }, patch),
+          "over both limits",
+        );
         reached.add("over both limits");
-        expectFailure(both, Repository.TooMany, { limit: "files", most: files - 1 }, "over both is the files limit");
+        expectFailure(
+          both,
+          Repository.TooMany,
+          { limit: "files", most: files - 1 },
+          "over both is the files limit",
+        );
 
-        expect([...reached].sort(), "the law reaches every limit class").toEqual([...LIMIT_CLASSES].sort());
+        expect([...reached].sort(), "the law reaches every limit class").toEqual(
+          [...LIMIT_CLASSES].sort(),
+        );
       }),
     run,
   );

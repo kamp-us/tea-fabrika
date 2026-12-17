@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   byNumber,
@@ -33,7 +34,13 @@ import {
   targetKey,
 } from "./Comment.test-support.ts";
 import * as Comment from "./Comment.ts";
-import { HostUnavailable, HostUnreadable, type ReadError, type WriteError, WriteMayHaveApplied } from "./Errors.ts";
+import {
+  HostUnavailable,
+  HostUnreadable,
+  type ReadError,
+  type WriteError,
+  WriteMayHaveApplied,
+} from "./Errors.ts";
 import {
   type Calls,
   COMMIT_REACHED,
@@ -59,13 +66,17 @@ it.effect.prop(
       const world = worldFrom(drawn);
       expect(reached(world), "the generator reaches every class").toBe(REACHED);
 
-      const [asked] = world.held.filter((each) => each.id.repository === world.repository).toSorted(byNumber);
+      const [asked] = world.held
+        .filter((each) => each.id.repository === world.repository)
+        .toSorted(byNumber);
 
       const next = world.held.find(
         (each) => each.id.repository === world.repository && each.id.number === drawn.number + 1,
       );
 
-      const there = world.held.find((each) => each.id.repository === world.other && each.id.number === drawn.number);
+      const there = world.held.find(
+        (each) => each.id.repository === world.other && each.id.number === drawn.number,
+      );
 
       if (asked === undefined || next === undefined || there === undefined) {
         return yield* Effect.die("the world holds the change requests the stand-ins answer with");
@@ -87,16 +98,16 @@ it.effect.prop(
         {
           place: "an answer for another number (m)",
           lie: true,
-          run: host(lying(world.held, { changeRequest: () => Effect.succeed(Option.some(next)) })).get(
-            Read.Read.changeRequest(asked.id),
-          ),
+          run: host(
+            lying(world.held, { changeRequest: () => Effect.succeed(Option.some(next)) }),
+          ).get(Read.Read.changeRequest(asked.id)),
         },
         {
           place: "an answer for another repository's change request of the same number (m)",
           lie: true,
-          run: host(lying(world.held, { changeRequest: () => Effect.succeed(Option.some(there)) })).get(
-            Read.Read.changeRequest(asked.id),
-          ),
+          run: host(
+            lying(world.held, { changeRequest: () => Effect.succeed(Option.some(there)) }),
+          ).get(Read.Read.changeRequest(asked.id)),
         },
         {
           place: "a list item of another repository (n)",
@@ -113,7 +124,8 @@ it.effect.prop(
           lie: true,
           run: host(
             lying(world.held, {
-              changeRequests: (repository) => Effect.succeed(modelList(world.held, repository, all)),
+              changeRequests: (repository) =>
+                Effect.succeed(modelList(world.held, repository, all)),
             }),
           ).get(Read.Read.changeRequests(world.repository, open)),
         },
@@ -122,7 +134,8 @@ it.effect.prop(
           lie: true,
           run: host(
             lying(world.held, {
-              changeRequests: (repository) => Effect.succeed(modelList(world.held, repository, all)),
+              changeRequests: (repository) =>
+                Effect.succeed(modelList(world.held, repository, all)),
             }),
           ).get(Read.Read.changeRequests(world.repository, here)),
         },
@@ -134,7 +147,9 @@ it.effect.prop(
         {
           place: "an honest list",
           lie: false,
-          run: host(truthfulReads(world.held)).get(Read.Read.changeRequests(world.repository, open)),
+          run: host(truthfulReads(world.held)).get(
+            Read.Read.changeRequests(world.repository, open),
+          ),
         },
       ];
 
@@ -154,7 +169,9 @@ it.effect.prop(
 
       expect(
         Result.getOrUndefined(
-          yield* Effect.result(host(truthfulReads(world.held)).get(Read.Read.changeRequests(world.repository, open))),
+          yield* Effect.result(
+            host(truthfulReads(world.held)).get(Read.Read.changeRequests(world.repository, open)),
+          ),
         )?.map(plain),
         "and the honest list is the open ones",
       ).toEqual(modelList(world.held, world.repository, open).map(plain));
@@ -191,9 +208,14 @@ it.effect.prop(
 
         if (fails) {
           expect(Result.isFailure(answer), `${place}: too many`).toBe(true);
-          expect(Result.isFailure(answer) ? answer.failure._tag : undefined, `${place}: as TooMany`).toBe("TooMany");
           expect(
-            Result.isFailure(answer) && Predicate.isTagged(answer.failure, "TooMany") ? answer.failure.most : undefined,
+            Result.isFailure(answer) ? answer.failure._tag : undefined,
+            `${place}: as TooMany`,
+          ).toBe("TooMany");
+          expect(
+            Result.isFailure(answer) && Predicate.isTagged(answer.failure, "TooMany")
+              ? answer.failure.most
+              : undefined,
             `${place}: holding most`,
           ).toBe(most);
         } else {
@@ -213,7 +235,10 @@ it.effect.prop(
         ),
       );
 
-      expect(spans.filter((span) => span.name === "codehost.get").length, "one span for the failed read").toBe(1);
+      expect(
+        spans.filter((span) => span.name === "codehost.get").length,
+        "one span for the failed read",
+      ).toBe(1);
     }),
   RUNS,
 );
@@ -234,23 +259,47 @@ it.effect.prop(
       const answers: ReadonlyArray<{
         readonly label: string;
         readonly answer: Effect.Effect<CommitId, HostCommit.Failure | HostUnreadable | WriteError>;
-        readonly expected: Result.Result<CommitId, HostCommit.Failure | HostUnreadable | WriteError>;
+        readonly expected: Result.Result<
+          CommitId,
+          HostCommit.Failure | HostUnreadable | WriteError
+        >;
       }> = [
-        { label: "HostUnavailable", answer: Effect.fail(unavailable), expected: Result.fail(unavailable) },
-        { label: "HostUnreadable", answer: Effect.fail(unreadable), expected: Result.fail(unreadable) },
+        {
+          label: "HostUnavailable",
+          answer: Effect.fail(unavailable),
+          expected: Result.fail(unavailable),
+        },
+        {
+          label: "HostUnreadable",
+          answer: Effect.fail(unreadable),
+          expected: Result.fail(unreadable),
+        },
         { label: "an id", answer: Effect.succeed(world.c0), expected: Result.succeed(world.c0) },
-        { label: "WriteMayHaveApplied", answer: Effect.fail(unclear), expected: Result.fail(unclear) },
+        {
+          label: "WriteMayHaveApplied",
+          answer: Effect.fail(unclear),
+          expected: Result.fail(unclear),
+        },
       ];
 
       for (const { label, answer, expected } of answers) {
         const calls: Calls = { asks: [] };
         const adapter = countingCommits(answer, calls);
 
-        const found = yield* Effect.result(writerOf("commit", adapter).write(Write.Write.commit(world.asks.a)));
+        const found = yield* Effect.result(
+          writerOf("commit", adapter).write(Write.Write.commit(world.asks.a)),
+        );
 
-        expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([world.asks.a]);
-        expect(calls.asks[0], `${label}: a copy the package owns, not the caller's own value`).not.toBe(world.asks.a);
-        expect(Result.isSuccess(found), `${label}: the same kind of answer`).toBe(Result.isSuccess(expected));
+        expect(calls.asks, `${label}: the adapter is handed the ask exactly once`).toEqual([
+          world.asks.a,
+        ]);
+        expect(
+          calls.asks[0],
+          `${label}: a copy the package owns, not the caller's own value`,
+        ).not.toBe(world.asks.a);
+        expect(Result.isSuccess(found), `${label}: the same kind of answer`).toBe(
+          Result.isSuccess(expected),
+        );
         expect(
           Result.isSuccess(found) ? found.success : found.failure,
           `${label}: the answer unchanged, the very value`,
@@ -277,7 +326,9 @@ it.effect.prop(
 
       const posted = new Comment.Posted({
         id: Schema.decodeSync(Comment.CommentId)(drawn.id),
-        link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
+        link: Schema.decodeSync(Comment.Link)(
+          `https://host.invalid/${world.here}/issues/1#c-${drawn.id}`,
+        ),
       });
 
       const answers: ReadonlyArray<{
@@ -297,17 +348,27 @@ it.effect.prop(
           const adapter = countingComments(Effect.fromResult(answer), calls);
 
           const { answer: found, spans } = yield* traced(
-            Effect.result(writerOf("comment", adapter).write(Write.Write.comment(target.on, text.text))),
+            Effect.result(
+              writerOf("comment", adapter).write(Write.Write.comment(target.on, text.text)),
+            ),
           );
 
-          expect(calls.asks.length, `${place}: the service is handed the comment exactly once`).toBe(1);
+          expect(
+            calls.asks.length,
+            `${place}: the service is handed the comment exactly once`,
+          ).toBe(1);
           expect(calls.asks[0]?.on, `${place}: the asked target`).toEqual(target.on);
-          expect(calls.asks[0]?.on, `${place}: as a copy the package owns, not the caller's own value`).not.toBe(
-            target.on,
-          );
+          expect(
+            calls.asks[0]?.on,
+            `${place}: as a copy the package owns, not the caller's own value`,
+          ).not.toBe(target.on);
           expect(calls.asks[0]?.text, `${place}: the very text`).toBe(text.text);
-          expect(targetKey(calls.asks[0]?.on ?? target.on), `${place}: of the asked kind`).toBe(targetKey(target.on));
-          expect(Result.isSuccess(found), `${place}: the same kind of answer`).toBe(Result.isSuccess(answer));
+          expect(targetKey(calls.asks[0]?.on ?? target.on), `${place}: of the asked kind`).toBe(
+            targetKey(target.on),
+          );
+          expect(Result.isSuccess(found), `${place}: the same kind of answer`).toBe(
+            Result.isSuccess(answer),
+          );
           expect(
             Result.isSuccess(found) ? found.success : found.failure,
             `${place}: the answer unchanged, the very value`,

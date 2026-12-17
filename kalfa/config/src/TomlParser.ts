@@ -28,7 +28,10 @@ const failure = (fault: Fault, path: ReadonlyArray<string>): TomlError =>
     cause: fault.cause,
   });
 
-const lift = <A>(run: () => Result.Result<A, Fault>, path: ReadonlyArray<string>): Effect.Effect<A, TomlError> =>
+const lift = <A>(
+  run: () => Result.Result<A, Fault>,
+  path: ReadonlyArray<string>,
+): Effect.Effect<A, TomlError> =>
   Effect.suspend(() => Effect.fromResult(Result.mapError(run(), (fault) => failure(fault, path))));
 
 /**

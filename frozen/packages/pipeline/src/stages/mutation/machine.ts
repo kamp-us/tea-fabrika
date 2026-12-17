@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { checkRun, gather, keptCmd } from "../../primitives.ts";
 import { Checked } from "../../tickets/ticket.ts";
 import { MutationOutcome } from "./outcome.ts";
@@ -142,7 +143,9 @@ const end = (s: Held, outcome: MutationOutcome, report: Partial<MutationReport> 
 
 /** Code's checks at the ask's own head, when they were green: the one case the tests are skipped on. Pure. */
 const greenAt = (ask: MutationAsk): Checked | null =>
-  ask.checked !== undefined && ask.checked.result === "green" && ask.checked.head === ask.head ? ask.checked : null;
+  ask.checked !== undefined && ask.checked.result === "green" && ask.checked.head === ask.head
+    ? ask.checked
+    : null;
 
 /** What a report says of a skipped run of the tests: the checks it trusted. Pure. */
 const trusting = (ask: MutationAsk): Partial<MutationReport> => {
@@ -175,7 +178,9 @@ export const mutation = defineMachine({
       return [{ ask: m.ask, phase: "reading", asked }, [asked]];
     },
     resume: (s): Step =>
-      s.phase === "reading" || s.phase === "testing" || s.phase === "mutating" ? [s, [s.asked]] : stay(s),
+      s.phase === "reading" || s.phase === "testing" || s.phase === "mutating"
+        ? [s, [s.asked]]
+        : stay(s),
 
     mutation_scope_ok: (s, m): Step => {
       if (s.phase !== "reading") {
@@ -202,7 +207,8 @@ export const mutation = defineMachine({
       const asked = runTests({ head: s.ask.head });
       return [{ ask: s.ask, spans, phase: "testing", asked }, [asked]];
     },
-    mutation_scope_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    mutation_scope_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
     mutation_tests_ok: (s, m): Step => {
       if (s.phase !== "testing") {
@@ -212,7 +218,11 @@ export const mutation = defineMachine({
       const { result, failed, tail } = m.value;
 
       if (result === "red") {
-        return end(s, { kind: "send", to: "builder", why: "tests_red" }, { spans: s.spans, failed, tail });
+        return end(
+          s,
+          { kind: "send", to: "builder", why: "tests_red" },
+          { spans: s.spans, failed, tail },
+        );
       }
 
       const { head, seed, most } = s.ask;
@@ -220,7 +230,9 @@ export const mutation = defineMachine({
       return [{ ...scoped(s), phase: "mutating", asked }, [asked]];
     },
     mutation_tests_err: (s): Step =>
-      s.phase === "testing" ? end(s, { kind: "stuck", why: "run_failed" }, { spans: s.spans }) : stay(s),
+      s.phase === "testing"
+        ? end(s, { kind: "stuck", why: "run_failed" }, { spans: s.spans })
+        : stay(s),
 
     mutation_run_ok: (s, m): Step =>
       s.phase === "mutating"

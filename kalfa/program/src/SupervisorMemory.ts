@@ -7,6 +7,7 @@
  * `records` reads. The list is lost when the app stops. It holds nothing else: the memory journal is `Journal.layerMemory`, at the root.
  */
 import { Context, Effect, Layer } from "effect";
+
 import { type Entry, Supervisor } from "./Supervisor.ts";
 
 /**
@@ -36,7 +37,12 @@ export class SupervisorMemory extends Context.Service<
               kept.push(entry);
             }),
         }),
-      ).pipe(Context.add(SupervisorMemory, SupervisorMemory.of({ records: Effect.sync(() => [...kept]) })));
+      ).pipe(
+        Context.add(
+          SupervisorMemory,
+          SupervisorMemory.of({ records: Effect.sync(() => [...kept]) }),
+        ),
+      );
     }),
   );
 }

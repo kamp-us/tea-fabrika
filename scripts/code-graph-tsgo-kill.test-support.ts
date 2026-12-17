@@ -12,6 +12,7 @@ import { realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
 import { waitForZombie } from "./code-graph-tsgo-proc.test-support.ts";
 
 interface Channel {
@@ -20,7 +21,9 @@ interface Channel {
 }
 
 const codeGraph = fileURLToPath(import.meta.resolve("@demlik/code-graph/dist/index.js"));
-const nativePreview = dirname(createRequire(codeGraph).resolve("@typescript/native-preview/package.json"));
+const nativePreview = dirname(
+  createRequire(codeGraph).resolve("@typescript/native-preview/package.json"),
+);
 const channelFile = realpathSync(join(nativePreview, "dist", "api", "syncChannel.js"));
 const { SyncRpcChannel } = (await import(pathToFileURL(channelFile).href)) as {
   readonly SyncRpcChannel: { readonly prototype: Channel };

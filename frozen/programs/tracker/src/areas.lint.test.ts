@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 // Areas PR 1, today's version: the tracker
@@ -36,8 +37,8 @@ const DESIGN_AREAS = [
 
 /** Each array literal of plain strings in `text`, as its strings. */
 const stringArrays = (text: string): readonly (readonly string[])[] =>
-  [...text.matchAll(/\[\s*((?:(["'`])[^"'`\n]*\2\s*,\s*)+(["'`])[^"'`\n]*\3\s*,?\s*)\]/g)].map((m) =>
-    [...(m[1] ?? "").matchAll(/(["'`])([^"'`\n]*)\1/g)].map((s) => s[2] ?? ""),
+  [...text.matchAll(/\[\s*((?:(["'`])[^"'`\n]*\2\s*,\s*)+(["'`])[^"'`\n]*\3\s*,?\s*)\]/g)].map(
+    (m) => [...(m[1] ?? "").matchAll(/(["'`])([^"'`\n]*)\1/g)].map((s) => s[2] ?? ""),
   );
 
 describe("the tracker's source (a7)", () => {
@@ -49,17 +50,24 @@ describe("the tracker's source (a7)", () => {
     const many = `export const AREAS = [\n\t"pipeline",\n\t"app",\n\t"host",\n] as const;`;
     expect(stringArrays(many)).toEqual([["pipeline", "app", "host"]]);
     expect(stringArrays(`Schema.Literals(['tracker', 'ticket'])`)).toEqual([["tracker", "ticket"]]);
-    expect(stringArrays(`Schema.Literals(["open", "closed", "all"])`)).toEqual([["open", "closed", "all"]]);
+    expect(stringArrays(`Schema.Literals(["open", "closed", "all"])`)).toEqual([
+      ["open", "closed", "all"],
+    ]);
   });
 
   it.each(sources.map((s) => [s.file, s.text] as const))("%s declares no `AREAS`", (_, text) => {
     expect(text).not.toMatch(/\b(?:const|let|var|function|class|enum|type|interface)\s+AREAS\b/);
   });
 
-  it.each(sources.map((s) => [s.file, s.text] as const))("%s holds no list of two or more area names", (_, text) => {
-    const lists = stringArrays(text).filter((list) => list.filter((s) => DESIGN_AREAS.includes(s)).length >= 2);
-    expect(lists).toEqual([]);
-  });
+  it.each(sources.map((s) => [s.file, s.text] as const))(
+    "%s holds no list of two or more area names",
+    (_, text) => {
+      const lists = stringArrays(text).filter(
+        (list) => list.filter((s) => DESIGN_AREAS.includes(s)).length >= 2,
+      );
+      expect(lists).toEqual([]);
+    },
+  );
 
   it.each(sources.map((s) => [s.file, s.text] as const))(
     '%s spells no area the trace names, "pipeline" or "app", as a string',

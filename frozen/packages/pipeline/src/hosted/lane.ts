@@ -13,8 +13,19 @@
 //   open    the pull request and the last review's verdict on it, each through the gate, once
 
 import { Ledger, Self, streams } from "@kampus/fabrika-old";
-import { Duration, Effect, Exit, type FileSystem, Option, type Path, Schedule, Schema, Stream } from "effect";
+import {
+  Duration,
+  Effect,
+  Exit,
+  type FileSystem,
+  Option,
+  type Path,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { readFacts, sendFact, steady, steadyCall } from "../asks/ledger.ts";
 import { bookOf, foldLedger, latestOf, openAsks } from "../asks/rules.ts";
 import { standingAt } from "../criteria/book.ts";
@@ -54,7 +65,13 @@ const EVERY = Schedule.spaced(Duration.millis(150));
 const decodeEnd = Schema.decodeUnknownExit(ChildEnd);
 const decodeDraft = Schema.decodeUnknownExit(Schema.Struct({ draft: HeldDraft }));
 
-type Needs = Self | Ledger | BuildWork | FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner;
+type Needs =
+  | Self
+  | Ledger
+  | BuildWork
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner;
 
 const handlers = (o: {
   readonly name: string;
@@ -84,7 +101,8 @@ const handlers = (o: {
         const git = yield* gitOn(work.env);
         const tree = `${work.dir}/${o.name.replace(/[^a-zA-Z0-9._-]/g, "_")}/tree`;
         yield* copyAt(git, outside.remote(repo), tree, head);
-        behind = (yield* git.git(["-C", tree, "merge-base", "--is-ancestor", main, head])).code !== 0;
+        behind =
+          (yield* git.git(["-C", tree, "merge-base", "--is-ancestor", main, head])).code !== 0;
       }
 
       const open = yield* outside.prFrom(repo, branch);
@@ -186,7 +204,10 @@ const handlers = (o: {
         op: "open",
         subject: branch,
         answer: Schema.String,
-        look: () => outside.prFrom(repo, branch).pipe(Effect.map((u) => (u === null ? Option.none() : Option.some(u)))),
+        look: () =>
+          outside
+            .prFrom(repo, branch)
+            .pipe(Effect.map((u) => (u === null ? Option.none() : Option.some(u)))),
         send: (k) => outside.open(k, { repo, branch, title: cmd.title, body: cmd.body }),
       });
       const book = bookOf(foldLedger(yield* readFacts), cmd.plan);
@@ -204,7 +225,9 @@ const handlers = (o: {
         subject: `${url}@${cmd.head}`,
         answer: Schema.Null,
         look: (key) =>
-          outside.hasComment(url, key).pipe(Effect.map((there) => (there ? Option.some(null) : Option.none()))),
+          outside
+            .hasComment(url, key)
+            .pipe(Effect.map((there) => (there ? Option.some(null) : Option.none()))),
         send: (key) => outside.comment(key, url, commentOf(verdict)).pipe(Effect.as(null)),
       });
       return { url };
@@ -242,7 +265,8 @@ const handlers = (o: {
     Stream.fromEffect(
       ownerOf(sub.deps.plan).pipe(
         Effect.repeat({
-          until: (now) => now.length !== sub.deps.asks.length || now.some((id) => !sub.deps.asks.includes(id)),
+          until: (now) =>
+            now.length !== sub.deps.asks.length || now.some((id) => !sub.deps.asks.includes(id)),
           schedule: EVERY,
         }),
         Effect.as<LaneMsg>({ type: "owner_moved" }),
@@ -270,7 +294,9 @@ const jobOf = (self: Self["Service"]) =>
     Effect.flatMap((rows) => {
       const row = rows.find((r) => r.id === "job");
       const job = row === undefined ? null : decodeJob(row.data);
-      return job !== null && Exit.isSuccess(job) ? Effect.succeed(job.value) : Effect.die("a lane booted with no job");
+      return job !== null && Exit.isSuccess(job)
+        ? Effect.succeed(job.value)
+        : Effect.die("a lane booted with no job");
     }),
   );
 
@@ -307,7 +333,9 @@ export const hostedLane: Stage<Lane, LaneMsg, LaneJob, Outside | Idempotency | N
   resume: { type: "resume" },
   finish: (end) =>
     Effect.succeed(
-      end.phase !== "over" ? null : { name: nameOf(end.outcome), outcome: end.outcome, report: end.report },
+      end.phase !== "over"
+        ? null
+        : { name: nameOf(end.outcome), outcome: end.outcome, report: end.report },
     ),
   agent: null,
 };

@@ -2,6 +2,7 @@ import { foldEvents, stubCtxThrowingProxy } from "@demlik/tea/pbt";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { astra, LANE_1, LANE_2, T117, T117_MADE_UP } from "./t117.ts";
 import { stopsOf } from "./ticket.ts";
@@ -21,7 +22,9 @@ const ctx = stubCtxThrowingProxy<undefined>();
 
 /** The window's text for a state: its markup with the tags taken out. */
 const textOf = (s: Model): { readonly markup: string; readonly text: string } => {
-  const markup = renderToStaticMarkup(createElement(TraceWindow, { view: shownOf(s), send: () => {} }));
+  const markup = renderToStaticMarkup(
+    createElement(TraceWindow, { view: shownOf(s), send: () => {} }),
+  );
   return { markup, text: markup.replaceAll(/<[^>]*>/g, " ").replaceAll(/\s+/g, " ") };
 };
 
@@ -101,7 +104,8 @@ const open117 = (more: readonly TraceMsg[]): Model =>
 const timesIn = (markup: string, part: string): number => markup.split(part).length - 1;
 
 /** The "one fact back" button's tag. */
-const backButton = (markup: string): string => markup.match(/<button[^>]*aria-label="one fact back"[^>]*>/)?.[0] ?? "";
+const backButton = (markup: string): string =>
+  markup.match(/<button[^>]*aria-label="one fact back"[^>]*>/)?.[0] ?? "";
 
 describe("the ticket view's window: its words and its marks", () => {
   it("says while its facts are read, and why they cannot be", () => {
@@ -132,7 +136,9 @@ describe("the ticket view's window: its words and its marks", () => {
   it("draws one gap row, for lane 2's restart, and names it in lane 2's label", () => {
     const { markup } = textOf(shown117());
     expect(timesIn(markup, 'class="tv-gap"')).toBe(1);
-    expect(markup).toContain('aria-label="lane 2, sent to build: checks red, 18 h 30 min later, restarted from plan"');
+    expect(markup).toContain(
+      'aria-label="lane 2, sent to build: checks red, 18 h 30 min later, restarted from plan"',
+    );
     expect(markup).toContain('aria-label="lane 1, stuck: tests red"');
   });
 

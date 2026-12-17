@@ -1,6 +1,7 @@
 import { defineProgram, input, output } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { misfit, type Pack, settingsOf } from "./packs.ts";
 
 // A pack names the wires it wants by the names of the core's outputs and
@@ -23,7 +24,10 @@ const numbers = (name: string) =>
 const core = numbers("core");
 
 /** A pack with these wires. `misfit` never starts it, so it makes no services. */
-const packOf = (listens: Readonly<Record<string, string>>, answers: Readonly<Record<string, string>>): Pack => ({
+const packOf = (
+  listens: Readonly<Record<string, string>>,
+  answers: Readonly<Record<string, string>>,
+): Pack => ({
   program: numbers("pack"),
   listens,
   answers,

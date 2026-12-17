@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Duration, Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { defineProgram } from "../program/program.ts";
 import { input } from "../program/shape.ts";
 import { deadLetters, redrive } from "./dead-letters.ts";
@@ -50,7 +51,16 @@ const world = (name: string, spec: SupervisorSpec) => {
     }
 
     r.up = false;
-    feed({ type: "exit", rev: ++rev, from: child, to: 1, incarnation: r.inc, reason, why: "x", at });
+    feed({
+      type: "exit",
+      rev: ++rev,
+      from: child,
+      to: 1,
+      incarnation: r.inc,
+      reason,
+      why: "x",
+      at,
+    });
   };
   /** Answer what the state asks for until it asks for nothing more (or `limit` steps). */
   const settle = (limit = 100) => {
@@ -140,7 +150,15 @@ describe("the supervisor's strategies", () => {
     w.did.length = 0;
     w.exit("c2", "crash");
     w.settle();
-    expect(w.did).toEqual(["stop c4", "stop c3", "stop c1", "start c1", "start c2", "start c3", "start c4"]);
+    expect(w.did).toEqual([
+      "stop c4",
+      "stop c3",
+      "stop c1",
+      "start c1",
+      "start c2",
+      "start c3",
+      "start c4",
+    ]);
     expect(w.state.restarted).toBe(1);
   });
 
@@ -188,7 +206,13 @@ describe("the supervisor's strategies", () => {
       why: "x",
       at: 10,
     });
-    s = step(s, { type: "started", name: "c4", incarnation: 1, at: 11, generation: generation ?? 0 });
+    s = step(s, {
+      type: "started",
+      name: "c4",
+      incarnation: 1,
+      at: 11,
+      generation: generation ?? 0,
+    });
     const c4 = s.children.find((c) => c.name === "c4");
     expect(c4?.run.is).toBe("stopping");
     // Last started, first stopped: c4, then c3; then c2, c3, c4 start again in order.
@@ -380,7 +404,9 @@ describe("restart backoff", () => {
       }).ok,
     ).toBe(false);
     expect(supervisor("s", spec).ok).toBe(true);
-    expect(supervisor("s", { ...spec, backoff: { minMs: 0, maxMs: 1, resetAfterMs: 0 } }).ok).toBe(false);
+    expect(supervisor("s", { ...spec, backoff: { minMs: 0, maxMs: 1, resetAfterMs: 0 } }).ok).toBe(
+      false,
+    );
   });
 });
 
@@ -401,12 +427,9 @@ describe("calls", () => {
     w.feed({ type: "replied", id: "q1" });
     w.feed(call(w.nextRev(), "q2", { op: "which_children" }));
     const which = w.state.outbox[0]?.res;
-    expect(which !== undefined && "children" in which ? which.children.map((c) => c.run) : []).toEqual([
-      "up",
-      "stopped",
-      "up",
-      "up",
-    ]);
+    expect(
+      which !== undefined && "children" in which ? which.children.map((c) => c.run) : [],
+    ).toEqual(["up", "stopped", "up", "up"]);
     w.feed({ type: "replied", id: "q2" });
     // A stopped child is not started again by its own strategy...
     w.exit("c1", "crash");
@@ -417,10 +440,14 @@ describe("calls", () => {
     w.settle();
     const res: Answer | undefined = w.state.outbox.find((o) => o.id === "q3")?.res;
     expect(res).toEqual({ ok: true, incarnation: 2 });
-    w.feed(call(w.nextRev(), "q4", { op: "start_child", spec: { name: "c9", restart: "temporary" } }));
+    w.feed(
+      call(w.nextRev(), "q4", { op: "start_child", spec: { name: "c9", restart: "temporary" } }),
+    );
     w.settle();
     expect(w.state.outbox.find((o) => o.id === "q4")?.res).toEqual({ ok: true, incarnation: 1 });
-    w.feed(call(w.nextRev(), "q5", { op: "start_child", spec: { name: "c9", restart: "temporary" } }));
+    w.feed(
+      call(w.nextRev(), "q5", { op: "start_child", spec: { name: "c9", restart: "temporary" } }),
+    );
     expect(w.state.outbox.find((o) => o.id === "q5")?.res).toEqual({
       ok: false,
       error: "already_started",
@@ -480,7 +507,8 @@ const bootCrash = new Set<string>();
 const worker = (trap: "no" | "graceful" | "ignore") =>
   defineProgram({
     name: `worker-${trap}`,
-    description: "Counts its inbox; crashes after crashAfter; ends or not on its parent's shutdown.",
+    description:
+      "Counts its inbox; crashes after crashAfter; ends or not on its parent's shutdown.",
     inputs: { inbox: input(envelope(Schema.Unknown), "One message.") },
     outputs: {},
     main: ({ serve }) =>
@@ -495,7 +523,11 @@ const worker = (trap: "no" | "graceful" | "ignore") =>
           yield* self.trapExit(true);
         }
 
-        const handle = yield* self.run(counter, { schema: Count, cursor: (s) => s.cursor }, { ctx: undefined });
+        const handle = yield* self.run(
+          counter,
+          { schema: Count, cursor: (s) => s.cursor },
+          { ctx: undefined },
+        );
         const machine = yield* handle.ready;
         yield* serve({
           inbox: (e) => {
@@ -701,11 +733,9 @@ describe("a two-level tree on the in-memory ledger", () => {
         };
       }).pipe(Effect.scoped, Effect.provide(layerMemory())),
     );
-    expect(out.which !== null && "children" in out.which ? out.which.children.map((c) => c.name) : []).toEqual([
-      "r:1",
-      "r:2",
-      "r:3",
-    ]);
+    expect(
+      out.which !== null && "children" in out.which ? out.which.children.map((c) => c.name) : [],
+    ).toEqual(["r:1", "r:2", "r:3"]);
     expect(out.term).toEqual({ ok: true });
     // r:3 ignores its shutdown: it is killed when its 200 ms run out.
     expect(out.tookMs).toBeGreaterThanOrEqual(200);
@@ -726,12 +756,18 @@ describe("a two-level tree on the in-memory ledger", () => {
         const t0 = Date.now();
         // r:2 crashes once now; every restart dies at boot until the flag is off.
         yield* cast("r:2", "boom", { crashAfter: true }, "test");
-        yield* until(Effect.map(ledger.readStream("sup:rest"), (rows) => rows.some((r) => r.kind === "restarted")));
+        yield* until(
+          Effect.map(ledger.readStream("sup:rest"), (rows) =>
+            rows.some((r) => r.kind === "restarted"),
+          ),
+        );
         bootCrash.delete("r:2");
         yield* until(Effect.map(upAt("r:3"), (n) => n > 0));
         yield* until(Effect.map(upAt("sup:rest"), (n) => n === 2));
         yield* sleep(300);
-        const exits = (yield* ledger.readStream("r:2")).filter((r) => r.kind === "exited").map((r) => r.at - t0);
+        const exits = (yield* ledger.readStream("r:2"))
+          .filter((r) => r.kind === "exited")
+          .map((r) => r.at - t0);
         return {
           exits,
           top: (yield* savedState("top", SupervisorState)).state,
@@ -764,12 +800,20 @@ describe("dead letters", () => {
       main: ({ serve }) =>
         Effect.gen(function* () {
           const self = yield* Self;
-          const handle = yield* self.run(counter, { schema: Count, cursor: (s) => s.cursor }, { ctx: undefined });
+          const handle = yield* self.run(
+            counter,
+            { schema: Count, cursor: (s) => s.cursor },
+            { ctx: undefined },
+          );
           const machine = yield* handle.ready;
           yield* serve({
             inbox: (e) => {
               // The bug: a poison body crashes the reducer, while the flag says the bug is in.
-              const poison = typeof e.body === "object" && e.body !== null && "poison" in e.body && poisoned.has("on");
+              const poison =
+                typeof e.body === "object" &&
+                e.body !== null &&
+                "poison" in e.body &&
+                poisoned.has("on");
               return machine.dispatch({ type: "inc", rev: e.rev, poison });
             },
           });
@@ -820,7 +864,9 @@ describe("dead letters", () => {
     expect(out.listed[0]?.message?.id).toBe("bad");
     expect(out.listed[0]?.redriven).toBe(false);
     expect(out.first.how).toBe("sent");
-    expect(out.second).toEqual(out.first.how === "sent" ? { how: "sent", rev: out.first.rev, dup: true } : null);
+    expect(out.second).toEqual(
+      out.first.how === "sent" ? { how: "sent", rev: out.first.rev, dup: true } : null,
+    );
     expect(out.notDead).toEqual({ how: "not_dead" });
     expect(out.after[0]?.redriven).toBe(true);
     // Three crashes on the poison, none on its resent copy, which is counted once.

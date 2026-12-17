@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { stepper, type Incoming, type ProgramRunner, type Refusal } from "@kampus/libfabrika";
 import { Writer } from "@kampus/libfabrika/access/SessionManager";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Result } from "effect";
+
 import {
   BAD,
   BadMsgCases,
@@ -27,7 +28,8 @@ import {
   writer,
 } from "./runner-contract.test-support.ts";
 
-const refusal = (actual: unknown, want: Refusal) => expect(actual).toEqual({ _tag: "refused", ...want });
+const refusal = (actual: unknown, want: Refusal) =>
+  expect(actual).toEqual({ _tag: "refused", ...want });
 
 it.effect.prop(
   "p22: program refusal keeps reason/now/most without append, view, patch or Cmd",
@@ -96,12 +98,20 @@ it.effect.prop(
       w.updates.length = 0;
 
       for (const [n, kind] of BAD.entries()) {
-        view = yield* freshBadMsg(w, runner, (i) => runner.msg(i), fresh(n + 1, badInput(c, kind)), view);
+        view = yield* freshBadMsg(
+          w,
+          runner,
+          (i) => runner.msg(i),
+          fresh(n + 1, badInput(c, kind)),
+          view,
+        );
       }
 
       // Clean control: the person-only port is real; a person's own guard input is accepted, appended and run.
       const person = Writer.cases.person.make({ key: "SHA256:exam-person", for: writer.for });
-      expect(yield* runner.msg(fresh(BAD.length + 1, badInput(c, "person_only"), person))).toMatchObject({
+      expect(
+        yield* runner.msg(fresh(BAD.length + 1, badInput(c, "person_only"), person)),
+      ).toMatchObject({
         _tag: "accepted",
       });
       expect((yield* w.rows())[0]).toMatchObject({ id: id("letter", BAD.length + 1) });
@@ -131,7 +141,9 @@ it.effect.prop(
               }
             }).pipe(Effect.andThen(runner.msg(i)));
 
-      const exit = yield* Effect.exit(freshBadMsg(w, runner, planted, fresh(1, badInput(c, c.on)), view));
+      const exit = yield* Effect.exit(
+        freshBadMsg(w, runner, planted, fresh(1, badInput(c, c.on)), view),
+      );
       expect(Exit.isFailure(exit)).toBe(true);
 
       if (Exit.isFailure(exit)) {
@@ -169,7 +181,10 @@ it.prop(
   ({ c }) => {
     const { body, ...want } = c;
     refusal({ _tag: "refused", ...want }, want);
-    unchanged({ log: [], model: empty, patches: [], cmds: [] }, { log: [], model: empty, patches: [], cmds: [] });
+    unchanged(
+      { log: [], model: empty, patches: [], cmds: [] },
+      { log: [], model: empty, patches: [], cmds: [] },
+    );
 
     for (const part of ["log", "patches", "cmds"] as const) {
       expect(() => unchanged({ [part]: [] }, { [part]: ["planted"] })).toThrow();

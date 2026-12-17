@@ -7,6 +7,7 @@
 // journal fresh for each drawn run, and every stop is plain Effect: an input that ends, or `Fiber.interrupt`.
 import { describe, expect, it } from "@effect/vitest";
 import { Context, Effect, Exit, Fiber, Layer, Predicate } from "effect";
+
 import { labelled } from "../internal/Labelled.test-support.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import { deliver } from "../Step.ts";
@@ -85,7 +86,9 @@ const places = <E>(made: Subject<E>, count: number) =>
 /** The one place a law needs. */
 const place = <E>(made: Subject<E>) =>
   Effect.flatMap(places(made, 1), ([opened]) =>
-    opened === undefined ? Effect.die(new Error("the journal opened no place")) : Effect.succeed(opened),
+    opened === undefined
+      ? Effect.die(new Error("the journal opened no place"))
+      : Effect.succeed(opened),
   );
 
 /** The ids of a list of messages. */
@@ -95,7 +98,11 @@ const ids = (messages: ReadonlyArray<Move>) => messages.map((message) => message
  * The laws every journal passes, as one Vitest `describe` block named `name`. Each law draws its runs from a fixed seed and builds the
  * journal fresh for each.
  */
-export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions = { runs: 100 }): void => {
+export const suite = <E>(
+  name: string,
+  made: Subject<E>,
+  options: SuiteOptions = { runs: 100 },
+): void => {
   const check = { arbitrary: { runs: options.runs, seed: SEED } };
 
   describe(`${name}: the laws every journal passes`, () => {
@@ -130,10 +137,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               world.ran[placeOf(world, "counting", k.id, 2)]?.reads,
               "the recovered step read the values after step k-1",
             ).toEqual(recovered.reads);
-            expect(second.outputs, "the second life shows step k's values first, then each new step's").toEqual([
-              recovered.after,
-              ...shown(next, recovered.after),
-            ]);
+            expect(
+              second.outputs,
+              "the second life shows step k's values first, then each new step's",
+            ).toEqual([recovered.after, ...shown(next, recovered.after)]);
             expect(Exit.isSuccess(second.exit), "the second life ends well").toBe(true);
           }),
         ),
@@ -163,16 +170,19 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               ids(first).map((id) => runsOf(world, "counting", id)),
               "every body of the first life ran once",
             ).toEqual(ids(first).map(() => 1));
-            expect(refusals(one.heard), "the first life reports each typed error once, in order").toEqual(
-              ids(first.filter((message) => message.ending === "fail")),
-            );
+            expect(
+              refusals(one.heard),
+              "the first life reports each typed error once, in order",
+            ).toEqual(ids(first.filter((message) => message.ending === "fail")));
             expect(second.heard, "the second life reports nothing").toEqual([]);
-            expect(second.outputs, "it shows only its new steps, from the values the first life kept").toEqual(
-              shown(next, after(first)),
-            );
-            expect(yield* kept(opened), "the place keeps what a plain fold of every step gives").toEqual(
-              after([...first, ...next]),
-            );
+            expect(
+              second.outputs,
+              "it shows only its new steps, from the values the first life kept",
+            ).toEqual(shown(next, after(first)));
+            expect(
+              yield* kept(opened),
+              "the place keeps what a plain fold of every step gives",
+            ).toEqual(after([...first, ...next]));
           }),
         ),
       check,
@@ -195,7 +205,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
 
             const one = yield* live(program, opened, [...first, k]);
 
-            expect(diedWith(one.exit, defectFor(k.id)), "the first life ended on step k's defect").toBe(true);
+            expect(
+              diedWith(one.exit, defectFor(k.id)),
+              "the first life ended on step k's defect",
+            ).toBe(true);
 
             const second = yield* live(program, opened, next);
             const from = after(first);
@@ -207,7 +220,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             ).toEqual(ids(first).map(() => 1));
 
             if (draw.always) {
-              expect(diedWith(second.exit, defectFor(k.id)), "the second life ends with the same defect").toBe(true);
+              expect(
+                diedWith(second.exit, defectFor(k.id)),
+                "the second life ends with the same defect",
+              ).toBe(true);
               expect(second.outputs, "and shows nothing").toEqual([]);
               expect(
                 next.map((message) => runsOf(world, "counting", message.id)),
@@ -218,7 +234,8 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               const recovered = fold(from, k, 2).after;
 
               expect(
-                placeOf(world, "counting", k.id, 2) < placeOf(world, "counting", next[0]?.id ?? -1, 1),
+                placeOf(world, "counting", k.id, 2) <
+                  placeOf(world, "counting", next[0]?.id ?? -1, 1),
                 "step k ran again before the first new step",
               ).toBe(true);
               expect(second.outputs, "its writes are kept, and the process goes on").toEqual([
@@ -259,7 +276,11 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             expect(
               next.map((message) => world.ran[placeOf(world, "counting", message.id, 1)]?.reads),
               "and reads what was saved, the date included",
-            ).toEqual(next.map((message, index) => fold(after(next.slice(0, index), from), message, 1).reads));
+            ).toEqual(
+              next.map(
+                (message, index) => fold(after(next.slice(0, index), from), message, 1).reads,
+              ),
+            );
             expect(
               Predicate.isTagged(defectOf(second.exit), "SchemaError"),
               "the first read ends the life with the schema's issue as its defect",
@@ -289,22 +310,35 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             const first = before(draw);
             const k = subject(draw, first.length, "wait");
             const next = later(draw, k.id + 1);
-            const theirMessages = [...before(other, 100), ...later(other, 100 + other.before.length)];
+            const theirMessages = [
+              ...before(other, 100),
+              ...later(other, 100 + other.before.length),
+            ];
 
-            const running = yield* live(counting(beside, name)(), theirs, theirMessages).pipe(Effect.forkScoped);
+            const running = yield* live(counting(beside, name)(), theirs, theirMessages).pipe(
+              Effect.forkScoped,
+            );
 
             yield* cut(counting(world)(), world, mine, [...first, k]);
 
             const second = yield* live(counting(world)(), mine, next);
             const besideLife = yield* Fiber.join(running);
-            const mineAfter = after([...first, k, ...next], FIRST, (message) => (message.id === k.id ? 2 : 1));
+            const mineAfter = after([...first, k, ...next], FIRST, (message) =>
+              message.id === k.id ? 2 : 1,
+            );
 
-            expect(second.outputs.at(-1), "the cut process shows its own values").toEqual(mineAfter);
+            expect(second.outputs.at(-1), "the cut process shows its own values").toEqual(
+              mineAfter,
+            );
             expect(yield* kept(mine), "and keeps them").toEqual(mineAfter);
-            expect(besideLife.outputs, "the other shows its own").toEqual(shown(theirMessages, FIRST));
+            expect(besideLife.outputs, "the other shows its own").toEqual(
+              shown(theirMessages, FIRST),
+            );
             expect(yield* kept(theirs), "and keeps its own").toEqual(after(theirMessages));
             expect(
-              [...world.runs.keys()].filter((key) => !key.startsWith("counting/") || Number(key.split("/")[1]) >= 100),
+              [...world.runs.keys()].filter(
+                (key) => !key.startsWith("counting/") || Number(key.split("/")[1]) >= 100,
+              ),
               "the rerun ran no body of the other",
             ).toEqual([]);
             expect(
@@ -348,12 +382,21 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             );
 
             if (draw.inside) {
-              expect(recovered === undefined ? undefined : said(recovered), "step k's span says recovered").toBe(true);
+              expect(
+                recovered === undefined ? undefined : said(recovered),
+                "step k's span says recovered",
+              ).toBe(true);
               expect(recovered?.parent, "in the second life's run span").toBe(run?.spanId);
-              expect(recovered?.attributes.get("kalfa.program.name"), "naming the program").toBe("counting");
-              expect(others.map(said), "and no new step says it").toEqual(others.map(() => undefined));
+              expect(recovered?.attributes.get("kalfa.program.name"), "naming the program").toBe(
+                "counting",
+              );
+              expect(others.map(said), "and no new step says it").toEqual(
+                others.map(() => undefined),
+              );
             } else {
-              expect(steps(lifeTwo).map(said), "no step says recovered").toEqual(steps(lifeTwo).map(() => undefined));
+              expect(steps(lifeTwo).map(said), "no step says recovered").toEqual(
+                steps(lifeTwo).map(() => undefined),
+              );
             }
           }),
         ),
@@ -393,28 +436,34 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               span.attributes.get("kalfa.program.recovered");
             const [run] = lifeTwo.spans().filter((span) => span.name === "program.run");
 
-            expect(runsOf(world, "counting", init.id), "the init ran once, or once more when it did not end well").toBe(
-              runs,
-            );
+            expect(
+              runsOf(world, "counting", init.id),
+              "the init ran once, or once more when it did not end well",
+            ).toBe(runs);
             expect(
               ids(first).map((id) => runsOf(world, "counting", id)),
               "the first life's steps ran only after an init that ended well",
             ).toEqual(ids(first).map(() => (well ? 1 : 0)));
-            expect(one.exit === undefined || Exit.isSuccess(one.exit), "a failed init ends the first life").toBe(
-              start !== "failOnce" && start !== "dieOnce",
-            );
-            expect(inits(lifeOne).map(said), "no init span of the first life says recovered").toEqual(
-              inits(lifeOne).map(() => undefined),
-            );
+            expect(
+              one.exit === undefined || Exit.isSuccess(one.exit),
+              "a failed init ends the first life",
+            ).toBe(start !== "failOnce" && start !== "dieOnce");
+            expect(
+              inits(lifeOne).map(said),
+              "no init span of the first life says recovered",
+            ).toEqual(inits(lifeOne).map(() => undefined));
             expect(
               inits(lifeTwo).map((span) => [said(span), span.parent]),
               "the second life's init span, when it runs again, says recovered, in that life's run span",
             ).toEqual(well ? [] : [[true, run?.spanId]]);
             expect(
-              placeOf(world, "counting", init.id, runs) < placeOf(world, "counting", next[0]?.id ?? -1, 1),
+              placeOf(world, "counting", init.id, runs) <
+                placeOf(world, "counting", next[0]?.id ?? -1, 1),
               "the init ran before the first new step",
             ).toBe(true);
-            expect(second.outputs, "the second life shows each new step's values").toEqual(shown(next, from));
+            expect(second.outputs, "the second life shows each new step's values").toEqual(
+              shown(next, from),
+            );
             expect(yield* kept(opened), "and keeps them").toEqual(after(next, from));
             expect(Exit.isSuccess(second.exit), "the second life ends well").toBe(true);
           }),
@@ -446,15 +495,18 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             const [once, again] = reads.filter((read) => read.id === k.id);
             const [step] = lifeTwo.spans().filter((span) => span.name === "program.step");
 
-            expect(once?.delivery.id, "the first run reads the id handed in, or one made when it arrived").toBe(
-              sent.delivered ? sent.id : once?.delivery.id,
-            );
+            expect(
+              once?.delivery.id,
+              "the first run reads the id handed in, or one made when it arrived",
+            ).toBe(sent.delivered ? sent.id : once?.delivery.id);
             expect(again?.run, "step k ran again").toBe(2);
             expect(again?.delivery.id, "and read the same delivery id").toBe(once?.delivery.id);
             expect(again?.delivery.metadata, "and metadata equal to what was handed in").toEqual(
               sent.delivered ? sent.metadata : {},
             );
-            expect(step?.attributes.get("kalfa.program.delivery"), "its span names that id").toBe(once?.delivery.id);
+            expect(step?.attributes.get("kalfa.program.delivery"), "its span names that id").toBe(
+              once?.delivery.id,
+            );
             expect(second.outputs[0], "its output or its refusal answers that id").toMatchObject({
               _tag: sent.refused ? "refused" : "shown",
               answers: once?.delivery.id,
@@ -465,8 +517,10 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
     );
 
     /** A drawn tool run on a fresh place, as `toolLives` runs it. */
-    const toolRun = (draw: Parameters<typeof jobsOf>[0], options: { readonly busyFirst: boolean }) =>
-      Effect.flatMap(place(made), (opened) => toolLives(opened, draw, options));
+    const toolRun = (
+      draw: Parameters<typeof jobsOf>[0],
+      options: { readonly busyFirst: boolean },
+    ) => Effect.flatMap(place(made), (opened) => toolLives(opened, draw, options));
 
     // U1. Plant: never call `keep`, and (t) is red, `execute` runs twice; number tea's answer ids by send order, not by use, and (w) or (c) is
     // red; take the use number when the answer comes, and (c) is red, two uses swap answers; save the plain encoded form, not the JSON one,
@@ -487,7 +541,9 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
             ).toEqual([]);
             expect(far.conflicts, "no key was sent with two bodies").toBe(0);
             expect(
-              jobs.flatMap((job) => job.uses.map((_use, index) => keyAt(far, job.id, index) === undefined)),
+              jobs.flatMap((job) =>
+                job.uses.map((_use, index) => keyAt(far, job.id, index) === undefined),
+              ),
               "every use reached execute once",
             ).toEqual(jobs.flatMap((job) => job.uses.map(() => false)));
 
@@ -496,18 +552,27 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
 
               const runs = gotBy(desk, job.id);
 
-              expect(runs, `job ${job.id}: each run got the first answer of each use it reached`).toEqual(
-                runs.map((got) => got.map((outcome, index) => (outcome === undefined ? undefined : want[index]))),
+              expect(
+                runs,
+                `job ${job.id}: each run got the first answer of each use it reached`,
+              ).toEqual(
+                runs.map((got) =>
+                  got.map((outcome, index) => (outcome === undefined ? undefined : want[index])),
+                ),
               );
-              expect(runs.at(-1), `job ${job.id}: its last run got every use's first answer`).toEqual(want);
+              expect(
+                runs.at(-1),
+                `job ${job.id}: its last run got every use's first answer`,
+              ).toEqual(want);
             }
 
             expect(desk.runs.get(drawn.k.id), "step k's body ran once per life it reached").toBe(
               drawn.j2 === undefined ? 2 : 3,
             );
-            expect((yield* kept(opened)).count, "the place keeps the count of the first answers").toBe(
-              countAfter(far, jobs),
-            );
+            expect(
+              (yield* kept(opened)).count,
+              "the place keeps the count of the first answers",
+            ).toBe(countAfter(far, jobs));
           }),
         ),
       check,
@@ -535,8 +600,13 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
                 return [line.id, line.use, given?.tool, given?.params];
               }),
             );
-            expect(new Set(lines.map((line) => `${line.id}/${line.use}`)).size, "one line per use").toBe(lines.length);
-            expect(lines.length, "every use answered").toBe(jobs.reduce((sum, job) => sum + job.uses.length, 0));
+            expect(
+              new Set(lines.map((line) => `${line.id}/${line.use}`)).size,
+              "one line per use",
+            ).toBe(lines.length);
+            expect(lines.length, "every use answered").toBe(
+              jobs.reduce((sum, job) => sum + job.uses.length, 0),
+            );
           }),
         ),
       check,
@@ -559,7 +629,9 @@ export const suite = <E>(name: string, made: Subject<E>, options: SuiteOptions =
               "every run got the same Busy",
             ).toEqual(runs.map(() => firstOutcomes(far, drawn.k)[0]));
             expect(firstOutcomes(far, drawn.k)[0]?._tag, "and it is a typed error").toBe("busy");
-            expect(key === undefined ? undefined : far.ran.get(key), "its execute ran once").toBe(1);
+            expect(key === undefined ? undefined : far.ran.get(key), "its execute ran once").toBe(
+              1,
+            );
           }),
         ),
       check,

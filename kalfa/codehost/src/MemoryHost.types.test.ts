@@ -1,6 +1,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { Effect, Option, type Stream } from "effect";
+
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type { CheckSet } from "./Check.ts";
 import type { ReadError } from "./Errors.ts";
@@ -22,8 +23,12 @@ const watchTypes = (
   expectTypeOf(watch(Read.changeRequests(repository, filter))).toEqualTypeOf<
     Stream.Stream<ReadonlyArray<ChangeRequest.ChangeRequest>, ReadError, MemoryHost>
   >();
-  expectTypeOf(watch(Read.reviews(id))).toEqualTypeOf<Stream.Stream<ReviewList, ReadError, MemoryHost>>();
-  expectTypeOf(watch(Read.checks(repository, commit))).toEqualTypeOf<Stream.Stream<CheckSet, ReadError, MemoryHost>>();
+  expectTypeOf(watch(Read.reviews(id))).toEqualTypeOf<
+    Stream.Stream<ReviewList, ReadError, MemoryHost>
+  >();
+  expectTypeOf(watch(Read.checks(repository, commit))).toEqualTypeOf<
+    Stream.Stream<CheckSet, ReadError, MemoryHost>
+  >();
   const name: Read<CheckSet>["name"] = "checks";
   const forged = {
     name,

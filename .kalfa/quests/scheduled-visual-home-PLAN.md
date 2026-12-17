@@ -85,13 +85,13 @@ new `visual` leg (`2f42c48ba`) went red.
 
 ## The choice
 
-| Option | CI | Laptop | What it costs | Verdict |
-|---|---|---|---|---|
-| A. `freshHome` pins `PLAYWRIGHT_BROWSERS_PATH` from the old home when nothing names it | fixed | fixed | `kalfa/quality` knows Playwright's 3-line default rule; FH2 checks it against the real Playwright, so a bump that changes the rule turns it red | **picked, 90%** |
-| B. Set it in `scheduled.yaml` only | fixed | broken | every runner and box must know; the brief's own reason against | no |
-| C. Stop dropping `XDG_CACHE_HOME` | Linux only | broken (macOS ignores XDG) | every tool shares the person's cache, against `freshHome`'s purpose | no |
-| D. Link the old browser folder into the new home | fixed | fixed | writes into a home FH1 says is empty; one link per test file | no |
-| E. Each package's `vitest.config.ts` sets it | fixed | fixed | the same rule in two packages, and more later | no |
+| Option                                                                                 | CI         | Laptop                     | What it costs                                                                                                                                   | Verdict         |
+| -------------------------------------------------------------------------------------- | ---------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| A. `freshHome` pins `PLAYWRIGHT_BROWSERS_PATH` from the old home when nothing names it | fixed      | fixed                      | `kalfa/quality` knows Playwright's 3-line default rule; FH2 checks it against the real Playwright, so a bump that changes the rule turns it red | **picked, 90%** |
+| B. Set it in `scheduled.yaml` only                                                     | fixed      | broken                     | every runner and box must know; the brief's own reason against                                                                                  | no              |
+| C. Stop dropping `XDG_CACHE_HOME`                                                      | Linux only | broken (macOS ignores XDG) | every tool shares the person's cache, against `freshHome`'s purpose                                                                             | no              |
+| D. Link the old browser folder into the new home                                       | fixed      | fixed                      | writes into a home FH1 says is empty; one link per test file                                                                                    | no              |
+| E. Each package's `vitest.config.ts` sets it                                           | fixed      | fixed                      | the same rule in two packages, and more later                                                                                                   | no              |
 
 Calls I made, each with its note:
 
@@ -177,12 +177,12 @@ variable, so step 2 answers undefined and nothing changes.
 
 ## Laws
 
-| Law | Kind | File | What it says | Inputs | Plant that turns it red |
-|---|---|---|---|---|---|
-| FH1 (kept, widened) | test, integration | `Home.integration.test.ts` | `HOME` is a new empty folder under the temp folder, the XDG folders are gone, and no key changes but `HOME` and at most an added `PLAYWRIGHT_BROWSERS_PATH`; `VOLTA_HOME`, `PNPM_HOME` kept | generated, as today, plus a generated host from `(a)` `(m)` | drop `PNPM_HOME` too; set `PLAYWRIGHT_BROWSERS_PATH` on a host `(m)` with no rule (red through FH3 as well) |
-| FH2 | test, integration | `Home.integration.test.ts` | For a generated env, the browser path the real Playwright gives in a child Node before `freshHome` equals the one it gives after, for each of 1 to 3 calls | generated `(a)`–`(k)`, `(n)` | P1–P10, P13 below |
-| FH3 | test, plain | `Home.test.ts` (new) | `browsersPath` follows Playwright's documented table on every platform, including ones this machine is not | generated `(a)`–`(c)`, `(e)`–`(j)`, `(l)`, `(m)` | P3, P4, P6–P9, P11, P12 |
-| FH4 | test, integration | `Home.integration.test.ts` | End to end through `base`: a child `vitest run` of a one-line fixture test, with `PLAYWRIGHT_BROWSERS_PATH` removed and `XDG_CACHE_HOME` pointed at a temp cache, prints a Chromium path under that temp cache | pinned, one case: the wiring is one line and has no input classes | `Setup.ts` passes `{ homedir: env.HOME }` after the move, or drops the host and pins nothing |
+| Law                 | Kind              | File                       | What it says                                                                                                                                                                                                   | Inputs                                                            | Plant that turns it red                                                                                     |
+| ------------------- | ----------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| FH1 (kept, widened) | test, integration | `Home.integration.test.ts` | `HOME` is a new empty folder under the temp folder, the XDG folders are gone, and no key changes but `HOME` and at most an added `PLAYWRIGHT_BROWSERS_PATH`; `VOLTA_HOME`, `PNPM_HOME` kept                    | generated, as today, plus a generated host from `(a)` `(m)`       | drop `PNPM_HOME` too; set `PLAYWRIGHT_BROWSERS_PATH` on a host `(m)` with no rule (red through FH3 as well) |
+| FH2                 | test, integration | `Home.integration.test.ts` | For a generated env, the browser path the real Playwright gives in a child Node before `freshHome` equals the one it gives after, for each of 1 to 3 calls                                                     | generated `(a)`–`(k)`, `(n)`                                      | P1–P10, P13 below                                                                                           |
+| FH3                 | test, plain       | `Home.test.ts` (new)       | `browsersPath` follows Playwright's documented table on every platform, including ones this machine is not                                                                                                     | generated `(a)`–`(c)`, `(e)`–`(j)`, `(l)`, `(m)`                  | P3, P4, P6–P9, P11, P12                                                                                     |
+| FH4                 | test, integration | `Home.integration.test.ts` | End to end through `base`: a child `vitest run` of a one-line fixture test, with `PLAYWRIGHT_BROWSERS_PATH` removed and `XDG_CACHE_HOME` pointed at a temp cache, prints a Chromium path under that temp cache | pinned, one case: the wiring is one line and has no input classes | `Setup.ts` passes `{ homedir: env.HOME }` after the move, or drops the host and pins nothing                |
 
 **FH2's oracle is Playwright itself.** A child `node --input-type=module -e` imports `playwright` and prints
 `{ homedir: os.homedir(), path: chromium.executablePath() }` as JSON. `executablePath()` reads the path the registry
@@ -258,17 +258,17 @@ PR CI (`check.yaml`) runs only `test` and `typecheck`, so it runs FH3 and nothin
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/quality/src/vitest/Home.ts` | `Host`, `NAMES`, `browsersPath`, the pin in `freshHome`, the doc | ~25 |
-| `kalfa/quality/src/vitest/Setup.ts` | pass the host; import `homedir` | 2 |
-| `kalfa/quality/src/vitest/Home.integration.test.ts` | FH1 takes a host and the key check; FH2; FH4 | 0 (~120 test) |
-| `kalfa/quality/src/vitest/Home.test.ts` | new: FH3 | 0 (~50 test) |
-| `kalfa/quality/src/vitest/fixtures/…` | FH4's fixture test and its config | 0 (~15 test) |
-| `kalfa/quality/package.json` | `playwright: "catalog:"` in `devDependencies`, for FH2 and FH4 | 1 |
-| `pnpm-lock.yaml` | the importer's new dev dependency, from `pnpm install` | ~4 |
-| `kalfa/quality/README.md` | the `Home.ts` row: "and Playwright's browser folder kept" | 1 |
-| `kalfa/quality/GLOSSARY.md` | the **Test base** entry's "fresh home" line, if the builder finds it now misleads; likely no change | 0–1 |
+| File                                                | Change                                                                                              | Product lines expected |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/quality/src/vitest/Home.ts`                  | `Host`, `NAMES`, `browsersPath`, the pin in `freshHome`, the doc                                    | ~25                    |
+| `kalfa/quality/src/vitest/Setup.ts`                 | pass the host; import `homedir`                                                                     | 2                      |
+| `kalfa/quality/src/vitest/Home.integration.test.ts` | FH1 takes a host and the key check; FH2; FH4                                                        | 0 (~120 test)          |
+| `kalfa/quality/src/vitest/Home.test.ts`             | new: FH3                                                                                            | 0 (~50 test)           |
+| `kalfa/quality/src/vitest/fixtures/…`               | FH4's fixture test and its config                                                                   | 0 (~15 test)           |
+| `kalfa/quality/package.json`                        | `playwright: "catalog:"` in `devDependencies`, for FH2 and FH4                                      | 1                      |
+| `pnpm-lock.yaml`                                    | the importer's new dev dependency, from `pnpm install`                                              | ~4                     |
+| `kalfa/quality/README.md`                           | the `Home.ts` row: "and Playwright's browser folder kept"                                           | 1                      |
+| `kalfa/quality/GLOSSARY.md`                         | the **Test base** entry's "fresh home" line, if the builder finds it now misleads; likely no change | 0–1                    |
 
 Nothing in `.github/`, `next/` or any lane the brief keeps out.
 

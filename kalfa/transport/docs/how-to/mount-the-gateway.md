@@ -29,10 +29,10 @@ Hold one `ManagedRuntime` built from the handlers, the platform's `Hibernation` 
 the platform's calls to its slot:
 
 ```ts
-import { DurableObject } from "cloudflare:workers";
-import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { Format } from "@kalfa/transport";
 import { Gateway, Hibernation, serve } from "@kalfa/transport/cloudflare";
+import { DurableObject } from "cloudflare:workers";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 
 export class Chat extends DurableObject<Env> {
   readonly gateway = ManagedRuntime.make(
@@ -40,7 +40,10 @@ export class Chat extends DurableObject<Env> {
   );
 
   override fetch(request: Request) {
-    if (new URL(request.url).pathname !== "/socket" || request.headers.get("Upgrade") !== "websocket") {
+    if (
+      new URL(request.url).pathname !== "/socket" ||
+      request.headers.get("Upgrade") !== "websocket"
+    ) {
       return new Response("Not found", { status: 404 });
     }
     return this.gateway.runPromise(Gateway.use((gateway) => gateway.upgrade()));
@@ -51,7 +54,9 @@ export class Chat extends DurableObject<Env> {
   }
 
   override webSocketClose(ws: WebSocket, code: number, reason: string, wasClean: boolean) {
-    return this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+    return this.gateway.runPromise(
+      Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+    );
   }
 
   override webSocketError(ws: WebSocket, error: unknown) {

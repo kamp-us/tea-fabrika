@@ -60,11 +60,11 @@ line, `kalfa: <message>`, with no code, place or severity. The help of a bad inv
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | The handler finished and reported no error. Warnings alone are 0, and so are `--help` and `--version`. |
-| 1 | The handler finished and reported one or more errors, each already printed. |
-| 2 | The run could not finish: a refused start, a bad invocation, a failure or a defect in the handler, or Ctrl-C. |
+| Code | Meaning                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------- |
+| 0    | The handler finished and reported no error. Warnings alone are 0, and so are `--help` and `--version`.        |
+| 1    | The handler finished and reported one or more errors, each already printed.                                   |
+| 2    | The run could not finish: a refused start, a bad invocation, a failure or a defect in the handler, or Ctrl-C. |
 
 Standard output and error are written out before the process exits, so a pipe that reads them gets every byte at exit
 code 1 or 2.

@@ -41,7 +41,8 @@ export const field = (value: Uint8Array | string): Bytes => {
 };
 
 /** @internal */
-export const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+export const same = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
 
 /** @internal */
 export const reader = (bytes: Uint8Array) => {
@@ -58,7 +59,8 @@ export const reader = (bytes: Uint8Array) => {
     return Option.some(out);
   };
 
-  const word = (): Option.Option<number> => Option.map(take(4), (b) => new DataView(b.buffer).getUint32(0));
+  const word = (): Option.Option<number> =>
+    Option.map(take(4), (b) => new DataView(b.buffer).getUint32(0));
 
   return {
     take,
@@ -74,18 +76,20 @@ export const holds = (ok: boolean): Option.Option<true> => (ok ? Option.some(tru
 /** @internal */
 export const armor = (blob: Uint8Array): string => {
   const body = Base64.encode(blob);
-  const rows = Array.from({ length: Math.ceil(body.length / 70) }, (_, i) => Str.slice(i * 70, (i + 1) * 70)(body));
+  const rows = Array.from({ length: Math.ceil(body.length / 70) }, (_, i) =>
+    Str.slice(i * 70, (i + 1) * 70)(body),
+  );
 
   return `-----BEGIN SSH SIGNATURE-----\n${Arr.join(rows, "\n")}\n-----END SSH SIGNATURE-----\n`;
 };
 
 /** @internal */
-export class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()(
-  "WebCryptoError",
-  {
-    cause: Schema.Defect(),
-  },
-) {}
+export class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
+  cause: Schema.Defect(),
+}) {}
 
 type CryptoMethod = "digest" | "importKey" | "verify";
 

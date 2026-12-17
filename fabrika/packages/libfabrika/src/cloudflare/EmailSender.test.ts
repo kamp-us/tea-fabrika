@@ -1,6 +1,7 @@
 // P36, fabrika/: EmailSender receives a binding as data. It cannot choose live mail from env.
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+
 import {
   EFFECT,
   flows,
@@ -15,7 +16,9 @@ import {
 } from "../email/Email.test-support.ts";
 
 interface WorkerEmail {
-  readonly emailSender: (binding: { readonly send: (message: unknown) => Effect.Effect<void, unknown> }) => EmailSender;
+  readonly emailSender: (binding: {
+    readonly send: (message: unknown) => Effect.Effect<void, unknown>;
+  }) => EmailSender;
 }
 
 const SOURCE = "../cloudflare/EmailSender.ts";

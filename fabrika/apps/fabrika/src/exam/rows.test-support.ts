@@ -76,7 +76,8 @@ const specificityAt = (pattern: string): Specificity => {
   ];
 };
 
-const compare = (a: Specificity, b: Specificity): number => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+const compare = (a: Specificity, b: Specificity): number =>
+  a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 /**
  * The rows that claim `path` (from the top of the repo, with `/`) with the most specific pattern:

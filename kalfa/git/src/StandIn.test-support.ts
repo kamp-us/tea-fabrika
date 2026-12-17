@@ -1,9 +1,21 @@
 // A stand-in for the process spawner: it answers each git command from a script, records every command
 // with its environment, the bytes it was given on stdin and on each extra input descriptor, and counts how many child scopes have ended, so a law can
 // see a child was ended without a real signal. A piped command (`ChildProcess.pipeTo`) is recorded as one command.
-import { Deferred, Duration, Effect, Layer, Option, PlatformError, Predicate, Ref, Sink, Stream } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  PlatformError,
+  Predicate,
+  Ref,
+  Sink,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type { Command } from "effect/process/ChildProcess";
+
 import { byBytes } from "./internal/object.ts";
 
 /** One git command as the stand-in saw it. `verb` is the plumbing command, after the global options. */
@@ -90,7 +102,9 @@ const stdinStream = (stdin: ChildProcess.CommandOptions["stdin"]) => {
 
 // The bytes a standard command was given on stdin, whole: none at all when it has no stream.
 const stdinBytes = (command: Command): Effect.Effect<Uint8Array> => {
-  const stream = ChildProcess.isStandardCommand(command) ? stdinStream(command.options.stdin) : undefined;
+  const stream = ChildProcess.isStandardCommand(command)
+    ? stdinStream(command.options.stdin)
+    : undefined;
 
   return Effect.orDie(Stream.mkUint8Array(stream ?? Stream.empty));
 };
@@ -108,7 +122,10 @@ const descriptors = (command: Command): Effect.Effect<Readonly<Record<string, De
       // A number passes an open descriptor through, and carries no bytes the stand-in can read.
       if (!Predicate.isNumber(config) && config.type === "input" && config.stream !== undefined) {
         const chunks = Array.from(yield* Effect.orDie(Stream.runCollect(config.stream)));
-        found[name] = { bytes: Uint8Array.from(chunks.flatMap((chunk) => Array.from(chunk))), chunks };
+        found[name] = {
+          bytes: Uint8Array.from(chunks.flatMap((chunk) => Array.from(chunk))),
+          chunks,
+        };
       }
     }
 
@@ -152,7 +169,16 @@ const commandFrom = (
       ? undefined
       : Option.getOrUndefined(Duration.fromInput(command.options.forceKillAfter));
 
-  return { args, ...split(args), extendEnv: command.options.extendEnv, forceKillAfter, env, input, piped: false, fds };
+  return {
+    args,
+    ...split(args),
+    extendEnv: command.options.extendEnv,
+    forceKillAfter,
+    env,
+    input,
+    piped: false,
+    fds,
+  };
 };
 
 /** A spawner that answers from `script`, which sees every command and says what it does. */
@@ -175,7 +201,9 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
         yield* Effect.addFinalizer(() =>
           reply === "hang, ignores the first signal"
             ? Effect.andThen(
-                call.forceKillAfter === undefined ? Effect.never : Effect.sleep(call.forceKillAfter),
+                call.forceKillAfter === undefined
+                  ? Effect.never
+                  : Effect.sleep(call.forceKillAfter),
                 Ref.update(ended, (n) => n + 1),
               )
             : Ref.update(ended, (n) => n + 1),
@@ -193,10 +221,14 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
 
         // A chunk of bytes is given as it is, so a law can cut the text in the middle of a character; a chunk of text is its UTF-8. Each chunk
         // comes in its own read, as a pipe hands its reader each write.
-        const chunks = (text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined) =>
+        const chunks = (
+          text: string | Uint8Array | ReadonlyArray<string | Uint8Array> | undefined,
+        ) =>
           text instanceof Uint8Array
             ? Stream.make(text)
-            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), { chunkSize: 1 }).pipe(
+            : Stream.fromIterable(Predicate.isString(text) ? [text] : (text ?? [""]), {
+                chunkSize: 1,
+              }).pipe(
                 Stream.map((chunk) => (Predicate.isString(chunk) ? encoder.encode(chunk) : chunk)),
               );
 
@@ -208,7 +240,13 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
           mine: Deferred.Deferred<void>,
           other: Deferred.Deferred<void>,
           stream: Stream.Stream<Uint8Array>,
-        ) => Stream.unwrap(Effect.andThen(Deferred.succeed(mine, undefined), Effect.as(Deferred.await(other), stream)));
+        ) =>
+          Stream.unwrap(
+            Effect.andThen(
+              Deferred.succeed(mine, undefined),
+              Effect.as(Deferred.await(other), stream),
+            ),
+          );
 
         const together = !stuck && reply.readTogether === true;
 
@@ -243,7 +281,9 @@ export const standIn = (script: (call: Call) => Reply): Effect.Effect<StandIn> =
       });
 
     return {
-      layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(ChildProcessSpawner.make(spawn)),
+      layer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner)(
+        ChildProcessSpawner.make(spawn),
+      ),
       calls: Ref.get(calls),
       ended: Ref.get(ended),
     };
@@ -259,7 +299,8 @@ export interface Table {
 const decoder = new TextDecoder();
 
 // git's own rule for a pattern without a wildcard: the ref itself, or a ref below it.
-const matches = (name: string, pattern: string): boolean => name === pattern || name.startsWith(`${pattern}/`);
+const matches = (name: string, pattern: string): boolean =>
+  name === pattern || name.startsWith(`${pattern}/`);
 
 const printed = (format: string, name: string, commit: string): string =>
   format
@@ -281,7 +322,10 @@ export const gitTable =
       case "version":
         return { code: 0, stdout: "git version 2.40.1\n" };
       case "rev-parse":
-        return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
+        return {
+          code: 0,
+          stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+        };
       case "cat-file": {
         if (!call.rest.includes("--batch-check")) {
           return rest(call);
@@ -311,15 +355,22 @@ export const gitTable =
           call.rest.find((word) => word.startsWith("--format="))?.slice("--format=".length) ??
           "%(objectname) %(objecttype) %(refname)";
 
-        const count = Number(call.rest.find((word) => word.startsWith("--count="))?.slice("--count=".length));
+        const count = Number(
+          call.rest.find((word) => word.startsWith("--count="))?.slice("--count=".length),
+        );
         const patterns = call.rest.filter((word) => !word.startsWith("--"));
 
         const found = table.refs
-          .filter(([name]) => patterns.length === 0 || patterns.some((pattern) => matches(name, pattern)))
+          .filter(
+            ([name]) => patterns.length === 0 || patterns.some((pattern) => matches(name, pattern)),
+          )
           .toSorted(([a], [b]) => byBytes(a, b))
           .slice(0, Number.isInteger(count) && count > 0 ? count : undefined);
 
-        return { code: 0, stdout: found.map(([name, commit]) => `${printed(format, name, commit)}\n`).join("") };
+        return {
+          code: 0,
+          stdout: found.map(([name, commit]) => `${printed(format, name, commit)}\n`).join(""),
+        };
       }
 
       default:

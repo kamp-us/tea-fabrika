@@ -12,6 +12,7 @@ import { TraceWindow } from "@tea-fabrika/trace/window";
 import { tracker } from "@tea-fabrika/tracker";
 import { TrackerWindow } from "@tea-fabrika/tracker/window";
 import type { ReactNode } from "react";
+
 import { reader } from "../messages.ts";
 
 // The windows the app knows, by program name: built into its bundle, for now.

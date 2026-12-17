@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.text.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import {
   NAME_CLASSES,
   nameCarrier,
@@ -49,7 +50,9 @@ export const text: Laws = (subject, run) => {
         expect(failing.length, "the generator reaches bytes that are not UTF-8").toBeGreaterThan(1);
         expect(
           carrier.cases.some(
-            (each) => each.expected.kind === "file" && (textModel(each.expected.bytes) ?? "").startsWith("\uFEFF"),
+            (each) =>
+              each.expected.kind === "file" &&
+              (textModel(each.expected.bytes) ?? "").startsWith("\uFEFF"),
           ),
           "the generator reaches a BOM",
         ).toBe(true);
@@ -84,7 +87,10 @@ export const text: Laws = (subject, run) => {
                 const again = yield* seeded.repository.readFile(commit, pathFrom(each.path));
                 const want = each.expected.kind === "file" ? each.expected.bytes : undefined;
                 expect(Option.getOrUndefined(again), `${each.label}: read again`).toEqual(want);
-                expect(Option.getOrUndefined(again), `${each.label}: not the array given before`).not.toBe(first.value);
+                expect(
+                  Option.getOrUndefined(again),
+                  `${each.label}: not the array given before`,
+                ).not.toBe(first.value);
               }
             }
           }),
@@ -108,7 +114,9 @@ export const text: Laws = (subject, run) => {
               }
 
               const passed = editFrom(each.changes, k % 2 === 1);
-              const result = yield* Effect.result(seeded.repository.editTree(idAt(seeded.ids, each.base), passed));
+              const result = yield* Effect.result(
+                seeded.repository.editTree(idAt(seeded.ids, each.base), passed),
+              );
               expectEdit(each.label, result, model, answerTree(seeded, each));
 
               for (const change of passed.values()) {

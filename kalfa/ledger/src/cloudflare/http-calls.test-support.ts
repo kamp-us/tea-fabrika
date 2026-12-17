@@ -8,6 +8,7 @@
 // request, the caller object numbers its answers on each line as it gives them, and this file hands a line's answers on to the stub in that order. A call
 // on no line (a law's own post) is given no place, so it leaves no gap in any line's count.
 import { randomUUID } from "node:crypto";
+
 import type { Calls } from "./LedgerObject.ts";
 
 /** The names of the four calls. */
@@ -73,7 +74,12 @@ const placeOf = (response: Response): number | undefined => {
  * A namespace whose objects are reached through the caller object `caller`, at `origin`, as objects of `target` (ledgers, factory, overlimit, junk or
  * thrower), each request sent by `send` (`fetch`, or a law's stand-in).
  */
-export const httpNamespace = (origin: string, caller: string, target: string, send: typeof fetch = fetch) => {
+export const httpNamespace = (
+  origin: string,
+  caller: string,
+  target: string,
+  send: typeof fetch = fetch,
+) => {
   const line = randomUUID();
 
   return {
@@ -98,7 +104,10 @@ const httpObject = (
     });
 
   /** What `read` makes of a response, handed on in its turn: what it needs of the body is read first, so the turn takes no more waiting. */
-  const handed = async <A>(response: Response, read: (response: Response) => Promise<A>): Promise<A> => {
+  const handed = async <A>(
+    response: Response,
+    read: (response: Response) => Promise<A>,
+  ): Promise<A> => {
     const refused = response.status === 200 ? undefined : await response.text();
     const value =
       refused === undefined
@@ -122,10 +131,17 @@ const httpObject = (
   };
 
   const one = (method: "append" | "wait") => async (call: unknown) =>
-    handed(await post(method, call), async (response): Promise<unknown> => JSON.parse(await response.text()));
+    handed(await post(method, call), async (response): Promise<unknown> =>
+      JSON.parse(await response.text()),
+    );
 
   const lines = (method: "read" | "streams") => async (call: unknown) =>
     handed(await post(method, call), async (response) => response.body);
 
-  return { append: one("append"), wait: one("wait"), read: lines("read"), streams: lines("streams") };
+  return {
+    append: one("append"),
+    wait: one("wait"),
+    read: lines("read"),
+    streams: lines("streams"),
+  };
 };

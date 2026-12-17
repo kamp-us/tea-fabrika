@@ -10,6 +10,7 @@
  * it. It imports Vitest, so only a test imports this file.
  */
 import type { Effect, Exit } from "effect";
+
 import { runAlone } from "./internal/alone.test-support.ts";
 import { partsOf } from "./internal/parts.ts";
 import type * as Program from "./Program.ts";
@@ -21,7 +22,9 @@ export { type Subject, type SuiteOptions, suite } from "./laws/journal.test-supp
 type Given = readonly [State.Any, unknown];
 
 /** One pair held to its declaration's type. */
-type Pair<P> = P extends readonly [State.State<infer N, infer A>, unknown] ? readonly [State.State<N, A>, A] : never;
+type Pair<P> = P extends readonly [State.State<infer N, infer A>, unknown]
+  ? readonly [State.State<N, A>, A]
+  : never;
 
 /** Every pair a test names, each held to its own declaration's type. */
 type Checked<T> = { readonly [K in keyof T]: Pair<T[K]> };
@@ -49,7 +52,15 @@ type Options<Args, T> = [Args] extends [never]
  *
  * @category testing
  */
-export const step: <Name extends string, Args, In, Out, E, R, const T extends ReadonlyArray<Given> = readonly []>(
+export const step: <
+  Name extends string,
+  Args,
+  In,
+  Out,
+  E,
+  R,
+  const T extends ReadonlyArray<Given> = readonly [],
+>(
   program: Program.Program<Name, Args, In, Out, E, R>,
   message: In,
   ...options: Options<Args, T>
@@ -57,4 +68,5 @@ export const step: <Name extends string, Args, In, Out, E, R, const T extends Re
   program: object,
   message: unknown,
   options?: { readonly states?: ReadonlyArray<Given>; readonly args?: unknown },
-): any => runAlone(partsOf(program), message, { states: options?.states ?? [], args: options?.args });
+): any =>
+  runAlone(partsOf(program), message, { states: options?.states ?? [], args: options?.args });

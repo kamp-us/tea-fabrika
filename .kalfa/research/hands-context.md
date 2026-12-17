@@ -123,15 +123,15 @@ Read from `next/packages/libfabrika/src/tasks/Task.ts`, `tasks/Tasks.ts`, `runti
 
 ## How the three compare with Fabrika
 
-| | Temporal | GitHub Actions | Buildkite | Fabrika today |
-| --- | --- | --- | --- | --- |
-| Who does the work | worker | runner | agent | hands |
-| Unit of work | activity task (one try), activity execution (all tries) | job | job | task, with one execution |
-| Queue | task queue, by name | queued job, no named queue | queue | one stream per hands key (`target:<key>`) |
-| Match rule | queue name only | all labels | queue, then all tags | target key, then all needs in `has` |
-| Who connects | worker polls | runner long-polls out | agent polls or streams | hands dial the brain |
-| States | scheduled, started, then completed, failed, timed out, canceled | queued, in progress, completed (+ conclusion) | scheduled, assigned, accepted, running, finished | requested, assigned, started, finished, collected |
-| A lost worker | retried on start-to-close or heartbeat timeout | re-queued after 60 s if not picked up | not checked | `unknown interrupted`, never run again |
+|                   | Temporal                                                        | GitHub Actions                                | Buildkite                                        | Fabrika today                                     |
+| ----------------- | --------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| Who does the work | worker                                                          | runner                                        | agent                                            | hands                                             |
+| Unit of work      | activity task (one try), activity execution (all tries)         | job                                           | job                                              | task, with one execution                          |
+| Queue             | task queue, by name                                             | queued job, no named queue                    | queue                                            | one stream per hands key (`target:<key>`)         |
+| Match rule        | queue name only                                                 | all labels                                    | queue, then all tags                             | target key, then all needs in `has`               |
+| Who connects      | worker polls                                                    | runner long-polls out                         | agent polls or streams                           | hands dial the brain                              |
+| States            | scheduled, started, then completed, failed, timed out, canceled | queued, in progress, completed (+ conclusion) | scheduled, assigned, accepted, running, finished | requested, assigned, started, finished, collected |
+| A lost worker     | retried on start-to-close or heartbeat timeout                  | re-queued after 60 s if not picked up         | not checked                                      | `unknown interrupted`, never run again            |
 
 Three things stand out.
 
@@ -204,14 +204,14 @@ The standard words are mostly taken inside kalfa, which is why Fabrika's custom 
 
 ## Side question: the place a process runs
 
-| System | Word | Source |
-| --- | --- | --- |
-| Erlang/OTP | node: "an executing Erlang runtime system that has been given a name", written `name@host`; `spawn(Node, M, F, A)` | [distributed Erlang](https://www.erlang.org/doc/system/distributed.html) |
-| Kubernetes | node: "may be a virtual or physical machine"; Pods run "on Nodes" | [nodes](https://kubernetes.io/docs/concepts/architecture/nodes/) |
-| Ray | head node and worker nodes; worker nodes "serve only to run user code in Ray tasks and actors" | [cluster key concepts](https://docs.ray.io/en/latest/cluster/key-concepts.html) |
-| Orleans | silo: "A silo hosts one or more grains"; silos form a cluster; choosing one is "grain placement" | [Orleans overview](https://learn.microsoft.com/en-us/dotnet/orleans/overview) |
-| Akka | address: the part of an actor path "describing the protocol and location by which the corresponding actor is reachable"; a cluster node is "A logical member of a cluster", `hostname:port:uid` | [addressing](https://doc.akka.io/libraries/akka-core/current/general/addressing.html), [cluster concepts](https://doc.akka.io/libraries/akka-core/current/typed/cluster-concepts.html) |
-| Temporal | worker process; no word for where a workflow runs | [workers](https://docs.temporal.io/workers) |
+| System     | Word                                                                                                                                                                                            | Source                                                                                                                                                                                 |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Erlang/OTP | node: "an executing Erlang runtime system that has been given a name", written `name@host`; `spawn(Node, M, F, A)`                                                                              | [distributed Erlang](https://www.erlang.org/doc/system/distributed.html)                                                                                                               |
+| Kubernetes | node: "may be a virtual or physical machine"; Pods run "on Nodes"                                                                                                                               | [nodes](https://kubernetes.io/docs/concepts/architecture/nodes/)                                                                                                                       |
+| Ray        | head node and worker nodes; worker nodes "serve only to run user code in Ray tasks and actors"                                                                                                  | [cluster key concepts](https://docs.ray.io/en/latest/cluster/key-concepts.html)                                                                                                        |
+| Orleans    | silo: "A silo hosts one or more grains"; silos form a cluster; choosing one is "grain placement"                                                                                                | [Orleans overview](https://learn.microsoft.com/en-us/dotnet/orleans/overview)                                                                                                          |
+| Akka       | address: the part of an actor path "describing the protocol and location by which the corresponding actor is reachable"; a cluster node is "A logical member of a cluster", `hostname:port:uid` | [addressing](https://doc.akka.io/libraries/akka-core/current/general/addressing.html), [cluster concepts](https://doc.akka.io/libraries/akka-core/current/typed/cluster-concepts.html) |
+| Temporal   | worker process; no word for where a workflow runs                                                                                                                                               | [workers](https://docs.temporal.io/workers)                                                                                                                                            |
 
 **Node is the common word,** and OTP, which Program follows, uses it. But:
 

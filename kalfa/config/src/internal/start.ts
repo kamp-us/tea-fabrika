@@ -3,6 +3,7 @@
  */
 import { ConfigProvider, Effect, Option, Ref, Schema, type Stream, SubscriptionRef } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Origin } from "../Sources.ts";
 import type { Reader } from "./check.ts";
 import { follow } from "./follow.ts";
@@ -54,7 +55,12 @@ interface Options {
 /**
  * The start's own steps, which a command that only reads shares so the two cannot drift: finds both files, reads the repo configuration, checks its minimum version, checks both files whole and resolves every setting. Fails with the first fault, ending `closing`.
  */
-export const load = Effect.fnUntraced(function* (group: Reader, format: Format, options: Options, closing: string) {
+export const load = Effect.fnUntraced(function* (
+  group: Reader,
+  format: Format,
+  options: Options,
+  closing: string,
+) {
   const { app } = group;
   const provider = yield* ConfigProvider.ConfigProvider;
   const user = yield* userPlace(app, format, provider, closing);
@@ -85,14 +91,18 @@ export const start = Effect.fnUntraced(function* (group: Reader, format: Format,
   const { setup, held } = yield* load(group, format, options, `${group.app} did not start.`);
 
   const { values, lives } = yield* running(held.settled);
-  const started = new Map(held.settled.map(({ setting, origin }) => [setting.name, Object.freeze(origin)]));
+  const started = new Map(
+    held.settled.map(({ setting, origin }) => [setting.name, Object.freeze(origin)]),
+  );
   const origins = yield* Ref.make(Object.freeze(Object.fromEntries(started)));
   const taking = yield* SubscriptionRef.make(held.settled);
   const window = Arr.findFirst(held.settled, ({ setting }) => setting === debounce);
 
   if (Option.isSome(window)) {
     // The window was checked when the file was read, so it decodes.
-    const length = yield* Schema.decodeUnknownEffect(Schema.DurationFromString)(window.value.value).pipe(Effect.orDie);
+    const length = yield* Schema.decodeUnknownEffect(Schema.DurationFromString)(
+      window.value.value,
+    ).pipe(Effect.orDie);
 
     yield* follow(setup, { lives, origins, started, taken: taking }, held, length);
   }

@@ -23,8 +23,21 @@ import {
   Revision,
   Unreachable,
 } from "@kalfa/ledger";
-import { Context, Data, Effect, Layer, Match, Random, Redacted, Result, Schema, Stream, SynchronizedRef } from "effect";
+import {
+  Context,
+  Data,
+  Effect,
+  Layer,
+  Match,
+  Random,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+  SynchronizedRef,
+} from "effect";
 import { Base64Url } from "effect/encoding";
+
 import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
@@ -69,7 +82,10 @@ const versionId = (version: Version): EntryId => {
   );
   const [first = "", ...rest] = parts;
 
-  return rest.reduce<EntryId>((id, part) => child(EntryName.make(part), id), EntryId.make(`b:${first}`));
+  return rest.reduce<EntryId>(
+    (id, part) => child(EntryName.make(part), id),
+    EntryId.make(`b:${first}`),
+  );
 };
 
 const PUBLIC_KEY = EntryName.make("public-key");
@@ -88,8 +104,11 @@ const keyId = (version: Version): EntryId => child(PUBLIC_KEY, versionId(version
 /** A use's id: its kind and 128 random bits as 32 hex digits, drawn once, before the first send. */
 const useId = (kind: EntryName): Effect.Effect<EntryId> =>
   Effect.map(
-    Effect.all(Array.from({ length: 4 }, () => Random.nextIntBetween(0, 2 ** 32, { halfOpen: true }))),
-    (draws) => child(kind, EntryId.make(draws.map((draw) => draw.toString(16).padStart(8, "0")).join(""))),
+    Effect.all(
+      Array.from({ length: 4 }, () => Random.nextIntBetween(0, 2 ** 32, { halfOpen: true })),
+    ),
+    (draws) =>
+      child(kind, EntryId.make(draws.map((draw) => draw.toString(16).padStart(8, "0")).join(""))),
   );
 
 // ---- entries
@@ -102,7 +121,9 @@ interface Pending {
 }
 
 const encodeFact = Schema.encodeSync(
-  Schema.toCodecJson(Schema.Union([Recorder.Fetched, Recorder.Signed, Recorder.Rotated, Recorder.Generated])),
+  Schema.toCodecJson(
+    Schema.Union([Recorder.Fetched, Recorder.Signed, Recorder.Rotated, Recorder.Generated]),
+  ),
 );
 
 /** A fact as the entry it is kept as: its type is its tag, and its body its own encoding. */
@@ -111,18 +132,26 @@ const factEntry = (fact: Recorder.Fact): Effect.Effect<Pending> => {
 
   return Match.value(fact).pipe(
     Match.tagsExhaustive({
-      Fetched: ({ name }) => Effect.map(useId(FETCHED), (id) => ({ stream: usesStream(name), id, entry })),
-      Signed: ({ name }) => Effect.map(useId(SIGNED), (id) => ({ stream: usesStream(name), id, entry })),
+      Fetched: ({ name }) =>
+        Effect.map(useId(FETCHED), (id) => ({ stream: usesStream(name), id, entry })),
+      Signed: ({ name }) =>
+        Effect.map(useId(SIGNED), (id) => ({ stream: usesStream(name), id, entry })),
       Rotated: ({ name, version }) =>
         Effect.succeed({ stream: keysStream(name), id: child(ROTATED, versionId(version)), entry }),
       Generated: ({ name, version }) =>
-        Effect.succeed({ stream: keysStream(name), id: child(GENERATED, versionId(version)), entry }),
+        Effect.succeed({
+          stream: keysStream(name),
+          id: child(GENERATED, versionId(version)),
+          entry,
+        }),
     }),
   );
 };
 
 /** A kept public key's body: the name it is kept for, and the key in its own encoding, the SPKI as base64url. */
-const KeyBody = Schema.toCodecJson(Schema.Struct({ name: Name.SecretName, ...PublicKeys.PublicKey.fields }));
+const KeyBody = Schema.toCodecJson(
+  Schema.Struct({ name: Name.SecretName, ...PublicKeys.PublicKey.fields }),
+);
 
 const encodeKey = Schema.encodeSync(KeyBody);
 
@@ -151,23 +180,30 @@ const keyOf = (name: SecretName, entry: Entry): Effect.Effect<PublicKey, BadRow>
     return Effect.fail(badRow("a public key kept under another id than its version's"));
   }
 
-  return named === name ? Effect.succeed(key) : Effect.fail(badRow("a public key kept for another secret"));
+  return named === name
+    ? Effect.succeed(key)
+    : Effect.fail(badRow("a public key kept for another secret"));
 };
 
 // ---- the slots on a ledger
 
 /** A Ledger error as a slot's: failures and refusals pass as they are; a bad entry and a moved head are Secrets' bugs. */
-const fromLedger: (error: Refusal | Failure) => Effect.Effect<never, Errors.SlotFailure | Errors.SlotRefusal> =
-  Match.type<Refusal | Failure>().pipe(
-    Match.tag("BadEntry", (error) => Effect.die(error)),
-    Match.tag("RevisionConflict", (error) => Effect.die(error)),
-    Match.orElse((error) => Effect.fail(error)),
-  );
+const fromLedger: (
+  error: Refusal | Failure,
+) => Effect.Effect<never, Errors.SlotFailure | Errors.SlotRefusal> = Match.type<
+  Refusal | Failure
+>().pipe(
+  Match.tag("BadEntry", (error) => Effect.die(error)),
+  Match.tag("RevisionConflict", (error) => Effect.die(error)),
+  Match.orElse((error) => Effect.fail(error)),
+);
 
 const appendTo =
   (ledger: RemoteLedger["Service"]) =>
   (pending: Pending): Effect.Effect<void, Errors.SlotFailure | Errors.SlotRefusal> =>
-    ledger.append(pending.stream, pending.id, pending.entry).pipe(Effect.asVoid, Effect.catch(fromLedger));
+    ledger
+      .append(pending.stream, pending.id, pending.entry)
+      .pipe(Effect.asVoid, Effect.catch(fromLedger));
 
 /** Every kept public key of a name, in the order kept. Only `PublicKey` entries are read, so `Rotated` and any other type are skipped. */
 const readKeys = (ledger: RemoteLedger["Service"], name: SecretName) =>
@@ -195,13 +231,16 @@ const strict = (ledger: RemoteLedger["Service"]) => {
  *
  * @category layers
  */
-export const layer: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys, never, RemoteLedger> = Layer.effectContext(
-  Effect.map(Effect.service(RemoteLedger), (ledger) => {
-    const slots = strict(ledger);
+export const layer: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys, never, RemoteLedger> =
+  Layer.effectContext(
+    Effect.map(Effect.service(RemoteLedger), (ledger) => {
+      const slots = strict(ledger);
 
-    return Context.make(Recorder.Recorder, slots.recorder).pipe(Context.add(PublicKeys.PublicKeys, slots.publicKeys));
-  }),
-);
+      return Context.make(Recorder.Recorder, slots.recorder).pipe(
+        Context.add(PublicKeys.PublicKeys, slots.publicKeys),
+      );
+    }),
+  );
 
 // ---- the keeping slots
 
@@ -211,7 +250,11 @@ export const layer: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys, never
  */
 type Kept = Data.TaggedEnum<{
   Use: { readonly pending: Pending };
-  Key: { readonly name: SecretName; readonly key: PublicKey; readonly store: typeof Name.StoreId.Type };
+  Key: {
+    readonly name: SecretName;
+    readonly key: PublicKey;
+    readonly store: typeof Name.StoreId.Type;
+  };
 }>;
 
 const Kept = Data.taggedEnum<Kept>();
@@ -285,108 +328,111 @@ export class Keeping extends Context.Service<
  *
  * @category layers
  */
-export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Keeping> = Layer.effectContext(
-  Effect.gen(function* () {
-    const state = yield* SynchronizedRef.make<State>(State.Keeping({ pending: [], keys: new Map() }));
-
-    /** Runs `keep` on the state while keeping, under the lock, or the strict slot after connect, outside it. */
-    const either = <E>(
-      keep: (held: Extract<State, { readonly _tag: "Keeping" }>) => Effect.Effect<State, E>,
-      connected: (slots: ReturnType<typeof strict>) => Effect.Effect<void, E>,
-    ): Effect.Effect<void, E> =>
-      Effect.flatten(
-        SynchronizedRef.modifyEffect(state, (current) =>
-          State.$match(current, {
-            Keeping: (held) => Effect.map(keep(held), (next) => [Effect.void, next] as const),
-            Connected: (on) => Effect.succeed([connected(strict(on.ledger)), current] as const),
-          }),
-        ),
+export const keeping: Layer.Layer<Recorder.Recorder | PublicKeys.PublicKeys | Keeping> =
+  Layer.effectContext(
+    Effect.gen(function* () {
+      const state = yield* SynchronizedRef.make<State>(
+        State.Keeping({ pending: [], keys: new Map() }),
       );
 
-    const recorder = Recorder.Recorder.of({
-      record: (fact) =>
-        either(
-          (held) =>
-            fact._tag === "Signed"
-              ? Effect.map(factEntry(fact), (pending) =>
-                  State.Keeping({
-                    ...held,
-                    pending: [...held.pending, Kept.Use({ pending })],
-                  }),
-                )
-              : Effect.fail(notConnected()),
-          (slots) => slots.recorder.record(fact),
-        ),
-    });
-
-    const publicKeys = PublicKeys.PublicKeys.of({
-      keep: (name, store, key) =>
-        either(
-          (held) => {
-            const kept = held.keys.get(name) ?? [];
-
-            return Effect.succeed(
-              kept.some((each) => each.version === key.version)
-                ? held
-                : State.Keeping({
-                    pending: [...held.pending, Kept.Key({ name, key, store })],
-                    keys: new Map([...held.keys, [name, [...kept, key]]]),
-                  }),
-            );
-          },
-          (slots) => slots.publicKeys.keep(name, store, key),
-        ),
-      read: (name) =>
-        Effect.flatMap(SynchronizedRef.get(state), (current) =>
-          State.$match(current, {
-            Keeping: (held) => Effect.succeed(held.keys.get(name) ?? []),
-            Connected: (on) => strict(on.ledger).publicKeys.read(name),
-          }),
-        ),
-    });
-
-    const connect = Effect.gen(function* () {
-      const ledger = yield* RemoteLedger;
-
-      // Strict first, so every use after this point goes to the ledger; then what was kept, in order.
-      const pending = yield* SynchronizedRef.modify(state, (current) => [
-        current.pending,
-        State.Connected({ ledger, pending: [] }),
-      ]);
-
-      const failed: Array<Kept> = [];
-      let first: string | undefined;
-
-      for (const each of pending) {
-        const sent = yield* Effect.result(
-          Kept.$match(each, {
-            Use: ({ pending: use }) => ledger.append(use.stream, use.id, use.entry),
-            Key: ({ name, key, store }) => sendKey(ledger, name, key, store),
-          }),
+      /** Runs `keep` on the state while keeping, under the lock, or the strict slot after connect, outside it. */
+      const either = <E>(
+        keep: (held: Extract<State, { readonly _tag: "Keeping" }>) => Effect.Effect<State, E>,
+        connected: (slots: ReturnType<typeof strict>) => Effect.Effect<void, E>,
+      ): Effect.Effect<void, E> =>
+        Effect.flatten(
+          SynchronizedRef.modifyEffect(state, (current) =>
+            State.$match(current, {
+              Keeping: (held) => Effect.map(keep(held), (next) => [Effect.void, next] as const),
+              Connected: (on) => Effect.succeed([connected(strict(on.ledger)), current] as const),
+            }),
+          ),
         );
 
-        if (Result.isFailure(sent)) {
-          first ??= sent.failure._tag;
+      const recorder = Recorder.Recorder.of({
+        record: (fact) =>
+          either(
+            (held) =>
+              fact._tag === "Signed"
+                ? Effect.map(factEntry(fact), (pending) =>
+                    State.Keeping({
+                      ...held,
+                      pending: [...held.pending, Kept.Use({ pending })],
+                    }),
+                  )
+                : Effect.fail(notConnected()),
+            (slots) => slots.recorder.record(fact),
+          ),
+      });
 
-          // A failure stays, to be sent again under its id; a refusal is dropped, since sending it again never helps.
-          if (isFailure(sent.failure)) {
-            failed.push(each);
+      const publicKeys = PublicKeys.PublicKeys.of({
+        keep: (name, store, key) =>
+          either(
+            (held) => {
+              const kept = held.keys.get(name) ?? [];
+
+              return Effect.succeed(
+                kept.some((each) => each.version === key.version)
+                  ? held
+                  : State.Keeping({
+                      pending: [...held.pending, Kept.Key({ name, key, store })],
+                      keys: new Map([...held.keys, [name, [...kept, key]]]),
+                    }),
+              );
+            },
+            (slots) => slots.publicKeys.keep(name, store, key),
+          ),
+        read: (name) =>
+          Effect.flatMap(SynchronizedRef.get(state), (current) =>
+            State.$match(current, {
+              Keeping: (held) => Effect.succeed(held.keys.get(name) ?? []),
+              Connected: (on) => strict(on.ledger).publicKeys.read(name),
+            }),
+          ),
+      });
+
+      const connect = Effect.gen(function* () {
+        const ledger = yield* RemoteLedger;
+
+        // Strict first, so every use after this point goes to the ledger; then what was kept, in order.
+        const pending = yield* SynchronizedRef.modify(state, (current) => [
+          current.pending,
+          State.Connected({ ledger, pending: [] }),
+        ]);
+
+        const failed: Array<Kept> = [];
+        let first: string | undefined;
+
+        for (const each of pending) {
+          const sent = yield* Effect.result(
+            Kept.$match(each, {
+              Use: ({ pending: use }) => ledger.append(use.stream, use.id, use.entry),
+              Key: ({ name, key, store }) => sendKey(ledger, name, key, store),
+            }),
+          );
+
+          if (Result.isFailure(sent)) {
+            first ??= sent.failure._tag;
+
+            // A failure stays, to be sent again under its id; a refusal is dropped, since sending it again never helps.
+            if (isFailure(sent.failure)) {
+              failed.push(each);
+            }
           }
         }
-      }
 
-      if (first !== undefined) {
-        yield* Effect.annotateCurrentSpan("error.type", first);
-      }
+        if (first !== undefined) {
+          yield* Effect.annotateCurrentSpan("error.type", first);
+        }
 
-      yield* SynchronizedRef.update(state, (current) =>
-        State.Connected({ ledger, pending: [...failed, ...current.pending] }),
+        yield* SynchronizedRef.update(state, (current) =>
+          State.Connected({ ledger, pending: [...failed, ...current.pending] }),
+        );
+      }).pipe(Effect.withSpan("secrets.connect"));
+
+      return Context.make(Recorder.Recorder, recorder).pipe(
+        Context.add(PublicKeys.PublicKeys, publicKeys),
+        Context.add(Keeping, Keeping.of({ connect })),
       );
-    }).pipe(Effect.withSpan("secrets.connect"));
-
-    return Context.make(Recorder.Recorder, recorder).pipe(
-      Context.add(PublicKeys.PublicKeys, publicKeys),
-      Context.add(Keeping, Keeping.of({ connect })),
-    );
-  }),
-);
+    }),
+  );

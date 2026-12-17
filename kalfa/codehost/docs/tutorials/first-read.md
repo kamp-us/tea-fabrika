@@ -24,7 +24,15 @@ Node 26 runs a TypeScript file as it is, so we need no build step.
 Make a file named `host.ts` with this text:
 
 ```ts
-import { Author, ChangeRequest, CodeHost, HostAccount, Read, RepositoryPath, Settings } from "@kalfa/codehost";
+import {
+  Author,
+  ChangeRequest,
+  CodeHost,
+  HostAccount,
+  Read,
+  RepositoryPath,
+  Settings,
+} from "@kalfa/codehost";
 import * as MemoryHost from "@kalfa/codehost/memory";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
@@ -36,7 +44,10 @@ const ada = new HostAccount.HostAccount({ id: HostAccount.AccountId.make(7), nam
 
 // The fields of a change request from a branch of the same repository into main.
 const fields = (number: number, branch: string, title: string) => ({
-  id: new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(number) }),
+  id: new ChangeRequest.ChangeRequestId({
+    repository,
+    number: ChangeRequest.ChangeNumber.make(number),
+  }),
   source: new ChangeRequest.SourceBranch({
     repository: Option.some(repository),
     name: Schema.decodeSync(Ref.BranchName)(branch),
@@ -53,7 +64,9 @@ const newPage = new ChangeRequest.Draft(fields(2, "new-page", "Add a page"));
 
 // A host with the two change requests.
 const seeded = Result.getOrThrow(
-  Result.flatMap(MemoryHost.add(MemoryHost.empty, fixTypo), (host) => MemoryHost.add(host, newPage)),
+  Result.flatMap(MemoryHost.add(MemoryHost.empty, fixTypo), (host) =>
+    MemoryHost.add(host, newPage),
+  ),
 );
 
 const settings: Settings.Values = { most: Settings.Most.make(500) };
@@ -91,9 +104,9 @@ A read of one change request answers an `Option`: the host may not have it.
 Now we ask for a list. Add these lines at the end of `program`, after the `console.log` line:
 
 ```ts
-  const filter = new ChangeRequest.Filter({ states: ["Open"] });
-  const open = yield* host.get(Read.Read.changeRequests(repository, filter));
-  console.log(open.map((each) => each.id.number));
+const filter = new ChangeRequest.Filter({ states: ["Open"] });
+const open = yield * host.get(Read.Read.changeRequests(repository, filter));
+console.log(open.map((each) => each.id.number));
 ```
 
 The filter passes only change requests in the `Open` state, so the draft stays out.
@@ -117,8 +130,11 @@ Drop the filter's `states`, as `new ChangeRequest.Filter({})`, and the list is `
 Add these lines at the end of `program`:
 
 ```ts
-  const absent = new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(99) });
-  console.log(yield* host.get(Read.Read.changeRequest(absent)));
+const absent = new ChangeRequest.ChangeRequestId({
+  repository,
+  number: ChangeRequest.ChangeNumber.make(99),
+});
+console.log(yield * host.get(Read.Read.changeRequest(absent)));
 ```
 
 Run it once more:

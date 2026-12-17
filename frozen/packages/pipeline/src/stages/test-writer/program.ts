@@ -2,6 +2,7 @@ import type { Sub } from "@demlik/tea";
 import { defineProgram, input, kind, output, type RefsOf } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Context, Effect, Schema, Stream } from "effect";
+
 import type { Result } from "../../controls.ts";
 import { nameOf } from "../outcome.ts";
 import {
@@ -44,9 +45,16 @@ export class TestsWork extends Context.Service<
   TestsWork,
   {
     /** The files at `base` the patterns cover. They exist, so they are never written. */
-    readonly taken: (base: string, includes: readonly string[]) => Effect.Effect<readonly string[], Failed>;
+    readonly taken: (
+      base: string,
+      includes: readonly string[],
+    ) => Effect.Effect<readonly string[], Failed>;
     /** The new files as a local commit on `base`. Sent again, it finds its own commit. */
-    readonly commit: (ticket: string, base: string, files: readonly File[]) => Effect.Effect<string, Failed>;
+    readonly commit: (
+      ticket: string,
+      base: string,
+      files: readonly File[],
+    ) => Effect.Effect<string, Failed>;
     /**
      * Each test, run on the commit, in a box with no login. A failure says why beside its tag, as
      * `RunFailure` (./checked.ts) has it; a bare tag says nothing more.
@@ -63,7 +71,11 @@ export class TestsWork extends Context.Service<
       written: TestsWritten,
       checked: readonly Checked[],
     ) => Effect.Effect<null, Failed>;
-    readonly checked: (ticket: string, version: number, head: string) => Effect.Effect<readonly Checked[], Failed>;
+    readonly checked: (
+      ticket: string,
+      version: number,
+      head: string,
+    ) => Effect.Effect<readonly Checked[], Failed>;
     /** One test at `on.commit`, with the mutant in, or without it when `on.mutant` is `null`. */
     readonly kill: (on: {
       readonly commit: string;
@@ -194,9 +206,15 @@ export const answersKind = kind({ ...answersKindBase, parent: "main" });
 export const answersChild = kind({ ...answersKindBase, parent: "lane" });
 
 /** One test writer run to its end, under `id`. Found mid-way, it goes on. */
-export const testsToTheEnd = (refs: RefsOf<typeof testsChild> | RefsOf<typeof testsKind>, id: string, ask: TestsAsk) =>
+export const testsToTheEnd = (
+  refs: RefsOf<typeof testsChild> | RefsOf<typeof testsKind>,
+  id: string,
+  ask: TestsAsk,
+) =>
   Effect.gen(function* () {
-    const runtime = yield* refs.get(id).start({ type: "start", ask, key: id }, { conflict: "use_existing" });
+    const runtime = yield* refs
+      .get(id)
+      .start({ type: "start", ask, key: id }, { conflict: "use_existing" });
     const end: TestWriter = yield* runtime.done();
 
     if (end.phase !== "over") {
@@ -213,7 +231,9 @@ export const answersToTheEnd = (
   ask: AnswersAsk,
 ) =>
   Effect.gen(function* () {
-    const runtime = yield* refs.get(id).start({ type: "start", ask, key: id }, { conflict: "use_existing" });
+    const runtime = yield* refs
+      .get(id)
+      .start({ type: "start", ask, key: id }, { conflict: "use_existing" });
     const end: Answers = yield* runtime.done();
 
     if (end.phase !== "over") {

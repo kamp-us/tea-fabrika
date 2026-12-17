@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../../host/host-jobs.ts";
 import { ear } from "../../program/ear.ts";
 import { listed } from "../../program/listed.ts";
@@ -21,11 +22,31 @@ it("T237-R2-5: withdrawing queued B twice keeps one prompt for A and routes y to
     outputs: { ask: turnProgram.outputs.ask, status: turnProgram.outputs.status },
     main: ({ send, serve }) =>
       Effect.gen(function* () {
-        yield* send("ask", { name: "scout", ask: "edit-a", title: "Write a.txt", answer: "waiting" });
-        yield* send("ask", { name: "scout", ask: "edit-b", title: "Write b.txt", answer: "waiting" });
+        yield* send("ask", {
+          name: "scout",
+          ask: "edit-a",
+          title: "Write a.txt",
+          answer: "waiting",
+        });
+        yield* send("ask", {
+          name: "scout",
+          ask: "edit-b",
+          title: "Write b.txt",
+          answer: "waiting",
+        });
         // The turn's current protocol spells a withdrawn question as a non-waiting refusal.
-        yield* send("ask", { name: "scout", ask: "edit-b", title: "Write b.txt", answer: "refused" });
-        yield* send("ask", { name: "scout", ask: "edit-b", title: "Write b.txt", answer: "refused" });
+        yield* send("ask", {
+          name: "scout",
+          ask: "edit-b",
+          title: "Write b.txt",
+          answer: "refused",
+        });
+        yield* send("ask", {
+          name: "scout",
+          ask: "edit-b",
+          title: "Write b.txt",
+          answer: "refused",
+        });
         yield* send("status", { name: "scout", text: "B was withdrawn" });
         yield* serve({
           allow: fork(({ ask, allow }: { ask: string; allow: boolean; by: string }) =>

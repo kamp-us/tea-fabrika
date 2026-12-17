@@ -1,8 +1,10 @@
 // fabrika/, the laws of the test port helper. An instance test's port must not be one the OS, or another
 // test process, can be given while the instance is still starting.
 import { createServer } from "node:net";
+
 import { Array as Arr, Effect } from "effect";
 import { expect, it } from "vitest";
+
 import { heldPort } from "./port.test-support.ts";
 
 // What another process sees when it tries the same port: the error code, or null when it binds.
@@ -10,7 +12,9 @@ const refused = (port: number) =>
   new Promise<string | null>((done) => {
     const server = createServer();
     server.once("error", (error: NodeJS.ErrnoException) => done(error.code ?? "error"));
-    server.listen({ port, host: "127.0.0.1", exclusive: true }, () => server.close(() => done(null)));
+    server.listen({ port, host: "127.0.0.1", exclusive: true }, () =>
+      server.close(() => done(null)),
+    );
   });
 
 it("scenario: ports held at the same time are all different, below the OS-assigned ranges, and free to bind", async () => {

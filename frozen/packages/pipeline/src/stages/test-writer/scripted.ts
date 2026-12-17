@@ -1,10 +1,17 @@
 import { applyCell } from "@demlik/tea";
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
+
 import type { Result } from "../../controls.ts";
 import { make } from "../../entity.ts";
 import { type Property, PropertyId } from "./brief.ts";
 import type { Checked } from "./checked.ts";
-import { runSub, type TestsAsk, type TestWriter, type TestWriterCmd, testWriter } from "./machine.ts";
+import {
+  runSub,
+  type TestsAsk,
+  type TestWriter,
+  type TestWriterCmd,
+  testWriter,
+} from "./machine.ts";
 import { DEFAULT_INCLUDES, type Written } from "./written.ts";
 
 // The test writer with no agent, no box and no test runner: a script says
@@ -44,7 +51,9 @@ export const ASK: TestsAsk = {
   plan: { version: 1, summary: "The hosted lane ends a child that exits with no row." },
   base: BASE,
   properties: [P1, P2],
-  pointers: [{ at: "packages/pipeline/src/hosted/lane-ends.ts", why: "a property test of this hang" }],
+  pointers: [
+    { at: "packages/pipeline/src/hosted/lane-ends.ts", why: "a property test of this hang" },
+  ],
   includes: [...DEFAULT_INCLUDES],
   tries: 3,
 };
@@ -92,7 +101,8 @@ export interface Script {
 
 type AnyMsg = { readonly type: string; readonly [field: string]: unknown };
 
-const step = (s: TestWriter, msg: AnyMsg) => applyCell<TestWriter, AnyMsg, TestWriterCmd>(testWriter, s, msg);
+const step = (s: TestWriter, msg: AnyMsg) =>
+  applyCell<TestWriter, AnyMsg, TestWriterCmd>(testWriter, s, msg);
 
 const ok = (cmd: TestWriterCmd, value: unknown): AnyMsg => ({ type: `${cmd.type}_ok`, cmd, value });
 
@@ -174,7 +184,13 @@ export function drive(script: Script, ask: TestsAsk = ASK) {
 
     const msg =
       said !== null && "error" in said
-        ? { type: "tests_write_failed", key: run.key, id: run.id, error: said.error, spend: noSpend }
+        ? {
+            type: "tests_write_failed",
+            key: run.key,
+            id: run.id,
+            error: said.error,
+            spend: noSpend,
+          }
         : {
             type: "tests_write_finished",
             key: run.key,

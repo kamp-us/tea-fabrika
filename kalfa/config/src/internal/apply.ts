@@ -3,6 +3,7 @@
  */
 import { Effect, Equal, Option, Ref, Schema, SubscriptionRef } from "effect";
 import * as Rec from "effect/Record";
+
 import type { Origin } from "../Sources.ts";
 import type { Settled } from "./read.ts";
 
@@ -25,7 +26,10 @@ export const Update = Schema.TaggedUnion({
 export type Update = typeof Update.Type;
 
 /** The updates from `before` to `after`, in `after`'s order. `before` is found by name, never by place, and a setting it does not hold gives none. */
-export const updates = (before: ReadonlyArray<Settled>, after: ReadonlyArray<Settled>): ReadonlyArray<Update> => {
+export const updates = (
+  before: ReadonlyArray<Settled>,
+  after: ReadonlyArray<Settled>,
+): ReadonlyArray<Update> => {
   const held = new Map(before.map(({ setting, value }) => [setting.name, value]));
 
   return after.flatMap(({ setting, value }) =>

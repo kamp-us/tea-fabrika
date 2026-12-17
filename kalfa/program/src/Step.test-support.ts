@@ -1,8 +1,20 @@
 // What the delivery laws share: a program whose step records the `Program.Step` it reads, a reporter that records the `Program.Step` in the context of
 // each report, the generators the plan names ((a) to (g)), and the runs that feed a program plain values and deliveries. The program's laws may not
 // import the Ledger (law P1), so the id alphabet is drawn here, the way the Ledger's own test support draws it.
-import { Arbitrary, Cause, Context, Effect, ErrorReporter, Exit, Layer, Option, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Effect,
+  ErrorReporter,
+  Exit,
+  Layer,
+  Option,
+  Schema,
+  Stream,
+} from "effect";
 import { WebCrypto } from "effect/crypto";
+
 import { Journal, Program, State } from "./index.ts";
 import { labelled } from "./internal/Labelled.test-support.ts";
 import type { Labelled } from "./internal/process.ts";
@@ -53,7 +65,15 @@ export const goodIds: Arbitrary.Arbitrary<ReadonlyArray<string>> = Arbitrary.all
   long: idOf(255, 255),
   name: word,
   parent: word,
-}).pipe(Arbitrary.map(({ drawn, one, long, name, parent }) => [...drawn, one, long, `${name}.h:${parent}`, UUID]));
+}).pipe(
+  Arbitrary.map(({ drawn, one, long, name, parent }) => [
+    ...drawn,
+    one,
+    long,
+    `${name}.h:${parent}`,
+    UUID,
+  ]),
+);
 
 // ---- (g) ids that are no delivery id, sent past the types
 
@@ -63,7 +83,14 @@ export const badIds: Arbitrary.Arbitrary<ReadonlyArray<unknown>> = Arbitrary.all
   left: idOf(1, 8),
   right: idOf(1, 8),
 }).pipe(
-  Arbitrary.map(({ long, left, right }) => ["", long, `${left}/${right}`, `${left} ${right}`, `${left}é${right}`, 7]),
+  Arbitrary.map(({ long, left, right }) => [
+    "",
+    long,
+    `${left}/${right}`,
+    `${left} ${right}`,
+    `${left}é${right}`,
+    7,
+  ]),
 );
 
 // ---- (h) known random bytes, so a law knows each new id before it is made
@@ -80,15 +107,25 @@ export const byteDraws: Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<number>>
  */
 export const uuidFrom = (bytes: ReadonlyArray<number>): string => {
   const hex = bytes
-    .map((byte, index) => (index === 6 ? (byte & 0x0f) | 0x40 : index === 8 ? (byte & 0x3f) | 0x80 : byte))
+    .map((byte, index) =>
+      index === 6 ? (byte & 0x0f) | 0x40 : index === 8 ? (byte & 0x3f) | 0x80 : byte,
+    )
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
 };
 
 /** A WebCrypto whose random bytes are the given chunks, one per call, in order: a law swaps it in with `WebCrypto.layer`. */
-export const knownCrypto = (chunks: ReadonlyArray<ReadonlyArray<number>>): typeof globalThis.crypto => {
+export const knownCrypto = (
+  chunks: ReadonlyArray<ReadonlyArray<number>>,
+): typeof globalThis.crypto => {
   let next = 0;
 
   return Object.assign(Object.create(globalThis.crypto), {
@@ -125,7 +162,9 @@ const metadata: Arbitrary.Arbitrary<Program.Metadata> = Arbitrary.all({
     ];
 
     return Schema.decodeUnknownSync(Program.Metadata)(
-      JSON.parse(`{${slots.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`),
+      JSON.parse(
+        `{${slots.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`,
+      ),
     );
   }),
 );
@@ -143,7 +182,9 @@ export type Tap = typeof Tap.Type;
 type Ending = Tap["ending"];
 
 /** The typed error a `fail` step ends with. */
-export class Torn extends Schema.TaggedError<Torn, { readonly brand: unique symbol }>()("Torn", { n: Schema.Int }) {}
+export class Torn extends Schema.TaggedError<Torn, { readonly brand: unique symbol }>()("Torn", {
+  n: Schema.Int,
+}) {}
 
 /** The one error object every `same` step fails with, as a module-level error is in an app. */
 export const shared = new Torn({ n: -1 });
@@ -398,10 +439,20 @@ interface Options {
 }
 
 /** Runs one process on the values, on its own memory journal, with the WebCrypto it is given. */
-export const feed = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>, options: Options = { init: false }) =>
+export const feed = (
+  values: ReadonlyArray<Tap | Program.Delivery<Tap>>,
+  options: Options = { init: false },
+) =>
   oneProcess(values, options).pipe(
-    Effect.provide(Journal.layerMemory),
-    Effect.provide(options.crypto === undefined ? WebCrypto.layer(globalThis.crypto) : WebCrypto.layer(options.crypto)),
+    Effect.provide(
+      Journal.layerMemory.pipe(
+        Layer.provideMerge(
+          options.crypto === undefined
+            ? WebCrypto.layer(globalThis.crypto)
+            : WebCrypto.layer(options.crypto),
+        ),
+      ),
+    ),
   );
 
 /** Runs two processes of one program side by side, under one memory journal. */
@@ -424,8 +475,7 @@ export const feedLabelled = (values: ReadonlyArray<Tap | Program.Delivery<Tap>>)
     const exit = yield* streamOf(values).pipe(
       labelled(taps(reads)),
       Stream.runForEach((one) => Effect.sync(() => shown.push(one))),
-      Effect.provide(Journal.layerMemory),
-      Effect.provide(hearing().layer),
+      Effect.provide(Journal.layerMemory.pipe(Layer.provideMerge(hearing().layer))),
       Effect.exit,
     );
 

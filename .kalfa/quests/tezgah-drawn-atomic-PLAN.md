@@ -18,16 +18,16 @@ The fix removes the cause. No timeout grows, nothing is retried, nothing is skip
 
 ## How sure, and the doubt at the top
 
-| Flake | Cause | How sure | What would settle the doubt |
-|---|---|---|---|
-| tezgah focus L28/L30, fold L33 | snapshot then a waiting per-name read | 90% | the plant law below hangs on today's `drawn` and passes on the fixed one |
+| Flake                          | Cause                                 | How sure | What would settle the doubt                                              |
+| ------------------------------ | ------------------------------------- | -------- | ------------------------------------------------------------------------ |
+| tezgah focus L28/L30, fold L33 | snapshot then a waiting per-name read | 90%      | the plant law below hangs on today's `drawn` and passes on the fixed one |
 
 ## Records
 
 What was read, so a reader can check each claim.
 
 - Decisions:,,
-.
+  .
 - Finding row on main: `field/findings/2026-11-18-tezgah-focus-runs-past-its-wait-limit.json`.
 - Code on main at 84f51f801 (after PR 1562): in the app's e2e folder, `tezgah.test-support.ts`,
   `tezgah-focus.visual.test.ts`, `tezgah-fold.visual.test.ts` and `p14.test-support.ts`.
@@ -105,10 +105,10 @@ Is this a setting? No. It is how a test helper reads the page, with no value a p
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
+| Law                                                                                                                                                                                                                                  | Kind                                                             | Generator                                                                                    | Plant                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | T1: `drawn` and `foldDrawn` never wait: on a static page whose regions and strips leave at generated moments during a read, each call returns within 2 s, and every name it returns is on the page with its box, or absent. 100 runs | test, visual (Chromium on a `page.setContent` page, no `dev.ts`) | fc.array: removals of 1 to 4 regions and strips, each at a generated read count; seed 119120 | put back today's per-name `boundingBox` read: a removal after the snapshot blocks for 30 s and the 2 s bound fails |
-| T2: the focus and fold scenarios pass 30 times in a row on CI, with the count in the PR (0036's proof) | test, visual | scenario: the existing L28/L30 and L33 scenarios, unchanged | none: a count, not a law |
+| T2: the focus and fold scenarios pass 30 times in a row on CI, with the count in the PR (0036's proof)                                                                                                                               | test, visual                                                     | scenario: the existing L28/L30 and L33 scenarios, unchanged                                  | none: a count, not a law                                                                                           |
 
 Lint, type or test? Each of these is a behavior, so a test. A shape rule would fit one case: "no
 auto-waiting Playwright read inside `drawn`". It cannot be told from a needed `waitFor` by syntax,
@@ -120,11 +120,11 @@ laptop.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| next/apps/fabrika/e2e/tezgah.test-support.ts | `drawn` and `foldDrawn` read names and boxes in one non-waiting call | tests | tests |
-| next/apps/fabrika/e2e/tezgah-drawn.visual.test.ts | new: T1 | tests | tests |
-| field/findings/2026-11-18-tezgah-focus-runs-past-its-wait-limit.json | its "runs close to its limit" marked as a wrong guess, with the cause, the ticket and this pull request | lead | none |
+| File                                                                 | Change                                                                                                  | Owner | Product lines expected |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| next/apps/fabrika/e2e/tezgah.test-support.ts                         | `drawn` and `foldDrawn` read names and boxes in one non-waiting call                                    | tests | tests                  |
+| next/apps/fabrika/e2e/tezgah-drawn.visual.test.ts                    | new: T1                                                                                                 | tests | tests                  |
+| field/findings/2026-11-18-tezgah-focus-runs-past-its-wait-limit.json | its "runs close to its limit" marked as a wrong guess, with the cause, the ticket and this pull request | lead  | none                   |
 
 ## Existing tools
 

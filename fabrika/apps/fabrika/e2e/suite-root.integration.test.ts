@@ -10,10 +10,12 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, Effect, Exit, Fiber, Option, Schema, Stream } from "effect";
+
 import setup from "./suite-root.global-setup.ts";
 import { sweep } from "./suite-root.sweep.ts";
 import { SuiteRoot } from "./suite-root.test-support.ts";
@@ -30,7 +32,9 @@ type Kind = typeof Kind.Type;
 
 const Case = Schema.Struct({
   folders: Schema.Array(Schema.Literals(["fw.", "fh.", "e."])).check(Schema.isMaxLength(3)),
-  children: Schema.Array(Schema.Struct({ kind: Kind, forgotten: Schema.Boolean })).check(Schema.isMaxLength(2)),
+  children: Schema.Array(Schema.Struct({ kind: Kind, forgotten: Schema.Boolean })).check(
+    Schema.isMaxLength(2),
+  ),
 });
 
 type Case = typeof Case.Type;
@@ -59,10 +63,13 @@ if (kind === "writes") process.on("SIGTERM", () => {
 setInterval(() => {}, 1000);
 process.stdout.write("ready\\n");`;
 
-const SIGNALS = new Map(Arr.map(Object.entries(constants.signals), ([name, n]) => [n, name] as const));
+const SIGNALS = new Map(
+  Arr.map(Object.entries(constants.signals), ([name, n]) => [n, name] as const),
+);
 
 /** How a child ended, read from its shell's status: a signal's name, or its exit code. */
-const ending = (code: number | null) => (code !== null && code > 128 ? (SIGNALS.get(code - 128) ?? code) : code);
+const ending = (code: number | null) =>
+  code !== null && code > 128 ? (SIGNALS.get(code - 128) ?? code) : code;
 
 const EXPECTED: Record<Kind, string | number> = { ends: "SIGTERM", ignores: "SIGKILL", writes: 0 };
 
@@ -70,23 +77,32 @@ const EXPECTED: Record<Kind, string | number> = { ends: "SIGTERM", ignores: "SIG
  *  is still running when the case ends. */
 const child = (kind: Kind, late: string) =>
   Effect.acquireRelease(
-    Effect.callback<{ readonly pid: number; readonly shell: ReturnType<typeof spawn> }>((resume) => {
-      const shell = spawn(
-        "sh",
-        ["-c", '"$0" -e "$1" "$2" "$3" & echo "$!"; wait "$!"', process.execPath, CHILD, kind, late],
-        { stdio: ["ignore", "pipe", "ignore"] },
-      );
-      let out = "";
-      shell.stdout.on("data", (b: Buffer) => {
-        out += b.toString();
-        const lines = out.split("\n");
-        const pid = Arr.findFirst(lines, (line) => /^\d+$/.test(line));
+    Effect.callback<{ readonly pid: number; readonly shell: ReturnType<typeof spawn> }>(
+      (resume) => {
+        const shell = spawn(
+          "sh",
+          [
+            "-c",
+            '"$0" -e "$1" "$2" "$3" & echo "$!"; wait "$!"',
+            process.execPath,
+            CHILD,
+            kind,
+            late,
+          ],
+          { stdio: ["ignore", "pipe", "ignore"] },
+        );
+        let out = "";
+        shell.stdout.on("data", (b: Buffer) => {
+          out += b.toString();
+          const lines = out.split("\n");
+          const pid = Arr.findFirst(lines, (line) => /^\d+$/.test(line));
 
-        if (pid._tag === "Some" && lines.includes("ready")) {
-          resume(Effect.succeed({ pid: Number(pid.value), shell }));
-        }
-      });
-    }),
+          if (pid._tag === "Some" && lines.includes("ready")) {
+            resume(Effect.succeed({ pid: Number(pid.value), shell }));
+          }
+        });
+      },
+    ),
     ({ pid, shell }) =>
       Effect.sync(() => {
         if (shell.exitCode === null && shell.signalCode === null) {
@@ -128,7 +144,9 @@ const one = (c: Case) =>
     Effect.gen(function* () {
       const { root, path } = yield* scratch;
       const folders = yield* Effect.forEach(c.folders, (prefix) => root.folder(prefix));
-      expect(Arr.every(folders, (folder) => folder.startsWith(`${path}/`) && existsSync(folder))).toBe(true);
+      expect(
+        Arr.every(folders, (folder) => folder.startsWith(`${path}/`) && existsSync(folder)),
+      ).toBe(true);
 
       const children = yield* Effect.forEach(c.children, ({ kind, forgotten }) =>
         Effect.gen(function* () {
@@ -144,7 +162,10 @@ const one = (c: Case) =>
       );
 
       sweep(path, GRACE);
-      expect(existsSync(path), "the sweep removed the root, and nothing a child wrote on its way out").toBe(false);
+      expect(
+        existsSync(path),
+        "the sweep removed the root, and nothing a child wrote on its way out",
+      ).toBe(false);
       expect(() => sweep(path, GRACE), "a second sweep does not throw").not.toThrow();
       expect(existsSync(path), "a second sweep changes nothing").toBe(false);
       const late = yield* Effect.exit(root.note(424_242));
@@ -152,9 +173,10 @@ const one = (c: Case) =>
       expect(existsSync(path), "a note after the sweep does not bring the root back").toBe(false);
 
       for (const { kind, shell } of Arr.filter(children, (c) => !c.forgotten)) {
-        expect(yield* exited(shell).pipe(Effect.timeout("5 seconds")), `a noted child that ${kind} on SIGTERM`).toBe(
-          EXPECTED[kind],
-        );
+        expect(
+          yield* exited(shell).pipe(Effect.timeout("5 seconds")),
+          `a noted child that ${kind} on SIGTERM`,
+        ).toBe(EXPECTED[kind]);
       }
 
       for (const { shell } of Arr.filter(children, (c) => c.forgotten)) {
@@ -173,17 +195,21 @@ it.live.prop(
   { arbitrary: { seed: SEED, runs: runsFor({ fast: 3, full: 10 }) } },
 );
 
-it.live("R4 scenario: at a plain end, the teardown removes the suite root and takes main's exit listener off", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const { path, teardown, before } = yield* scratch;
-      expect(existsSync(path), "setup made the root").toBe(true);
-      expect(process.listenerCount("exit"), "setup put one exit listener on").toBe(before + 1);
-      teardown();
-      expect(existsSync(path), "the teardown removed the root").toBe(false);
-      expect(process.listenerCount("exit"), "the teardown took its exit listener off").toBe(before);
-    }),
-  ),
+it.live(
+  "R4 scenario: at a plain end, the teardown removes the suite root and takes main's exit listener off",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { path, teardown, before } = yield* scratch;
+        expect(existsSync(path), "setup made the root").toBe(true);
+        expect(process.listenerCount("exit"), "setup put one exit listener on").toBe(before + 1);
+        teardown();
+        expect(existsSync(path), "the teardown removed the root").toBe(false);
+        expect(process.listenerCount("exit"), "the teardown took its exit listener off").toBe(
+          before,
+        );
+      }),
+    ),
 );
 
 /** How the child ends on SIGTERM: its note was still there when the stop reached it, or already gone. */
@@ -220,7 +246,10 @@ it.live(
             const child = yield* root.spawn(process.execPath, ["-e", NOTED, path]);
             // Watched from the outer scope, so its exit is read after this scope has stopped it.
             const ended = yield* Effect.forkDetach(Effect.exit(child.exitCode));
-            const said = yield* Stream.decodeText(child.stdout).pipe(Stream.splitLines, Stream.runHead);
+            const said = yield* Stream.decodeText(child.stdout).pipe(
+              Stream.splitLines,
+              Stream.runHead,
+            );
 
             expect(pids(), "the note is the child's own OS pid").toEqual([String(child.pid)]);
             expect(running(child.pid), "the noted pid is running").toBe(true);
@@ -231,9 +260,10 @@ it.live(
 
         expect(said, "the child said the pid the root noted").toEqual(Option.some(String(pid)));
         const exit = yield* Fiber.join(ended);
-        expect(Exit.isSuccess(exit) ? exit.value : exit, "the child ended on SIGTERM while still noted").toBe(
-          STOPPED.noted,
-        );
+        expect(
+          Exit.isSuccess(exit) ? exit.value : exit,
+          "the child ended on SIGTERM while still noted",
+        ).toBe(STOPPED.noted);
         expect(running(pid), "the child is gone").toBe(false);
         expect(pids(), "its note is gone").toEqual([]);
       }).pipe(Effect.provide(NodeServices.layer)),

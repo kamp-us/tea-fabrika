@@ -9,6 +9,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as FileSystem from "effect/FileSystem";
 import type { ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import * as CommitEditTest from "./CommitEdit.test-support.ts";
 import * as CommitEdit from "./CommitEdit.ts";
@@ -60,7 +61,8 @@ import * as Repository from "./Repository.ts";
 import * as RepositoryTest from "./RepositoryTest.test-support.ts";
 import * as Tree from "./Tree.ts";
 
-const commitIdFrom = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+const commitIdFrom = (text: string): CommitId.CommitId =>
+  Schema.decodeUnknownSync(CommitId.CommitId)(text);
 
 const refNameFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
 
@@ -118,7 +120,11 @@ CommitEditTest.suite("process", processSubject, { runs: 6, timeout: 1_800_000 })
 FetchTest.suite("process", processFetchSubject, { runs: 3, timeout: 1_800_000 });
 
 const signature = (flat: FlatSignature): Commit.Signature =>
-  new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
+  new Commit.Signature({
+    name: flat.name,
+    email: flat.email,
+    at: { seconds: flat.seconds, offset: flat.offset },
+  });
 
 /** The ids the memory store gives a history's commits and trees: what git must give too. */
 const memoryIds = (
@@ -175,7 +181,10 @@ it.effect.prop(
         const memory = yield* memoryIds(history);
 
         const real = yield* Effect.scoped(
-          Effect.map(processSubject.seed(history, settings), (seeded) => ({ ids: seeded.ids, trees: seeded.trees })),
+          Effect.map(processSubject.seed(history, settings), (seeded) => ({
+            ids: seeded.ids,
+            trees: seeded.trees,
+          })),
         );
 
         expect(real.ids, `${label}: commit ids`).toEqual(memory.ids);
@@ -229,7 +238,11 @@ it.effect(
 
       const [first] = yield* fastImport(
         dir,
-        bytes("commit refs/heads/main\nmark :1\n", `author ${ADA}\ncommitter ${ADA}\n`, "data 3\nhi\n\n"),
+        bytes(
+          "commit refs/heads/main\nmark :1\n",
+          `author ${ADA}\ncommitter ${ADA}\n`,
+          "data 3\nhi\n\n",
+        ),
       );
 
       yield* git(dir, [
@@ -292,11 +305,19 @@ it.effect(
       yield* openRepository(bare, settings).pipe(Effect.withTracer(tracer));
       const open = spans.filter((span) => span.name === "git.open");
       expect(open.length, "one git.open span").toBe(1);
-      expect(String(open[0]?.attributes.get("kalfa.git.version")), "the version git printed").toMatch(/\d+\.\d+/);
+      expect(
+        String(open[0]?.attributes.get("kalfa.git.version")),
+        "the version git printed",
+      ).toMatch(/\d+\.\d+/);
 
       const fs = yield* FileSystem.FileSystem;
       const empty = yield* fs.makeTempDirectoryScoped();
-      expectFailure(yield* failure(openRepository(empty, settings)), Repository.NoRepository, {}, "an empty folder");
+      expectFailure(
+        yield* failure(openRepository(empty, settings)),
+        Repository.NoRepository,
+        {},
+        "an empty folder",
+      );
       // An empty folder inside a repository: only `--git-dir` stops git from finding the one above it.
       yield* fs.makeDirectory(`${bare}/empty`);
       expectFailure(
@@ -322,15 +343,25 @@ const idAt = (ids: ReadonlyArray<CommitId.CommitId>, index: number): CommitId.Co
 const encodeDiff = (files: Diff.Diff) => Schema.encodeSync(Schema.Array(Diff.FileChange))(files);
 
 /** What `diff` came to as plain data: the files, or the failure's tag and the path it names. */
-const diffOutcome = (repo: Repository.Repository["Service"], from: CommitId.CommitId, to: CommitId.CommitId) =>
+const diffOutcome = (
+  repo: Repository.Repository["Service"],
+  from: CommitId.CommitId,
+  to: CommitId.CommitId,
+) =>
   Effect.map(Effect.result(repo.diff(from, to)), (result) =>
     Result.isSuccess(result)
       ? { files: encodeDiff(result.success) }
-      : { failure: result.failure._tag, path: "path" in result.failure ? result.failure.path : undefined },
+      : {
+          failure: result.failure._tag,
+          path: "path" in result.failure ? result.failure.path : undefined,
+        },
   );
 
-const patchIdOrUndefined = (repo: Repository.Repository["Service"], from: CommitId.CommitId, to: CommitId.CommitId) =>
-  Effect.map(repo.patchId(from, to), Option.getOrUndefined);
+const patchIdOrUndefined = (
+  repo: Repository.Repository["Service"],
+  from: CommitId.CommitId,
+  to: CommitId.CommitId,
+) => Effect.map(repo.patchId(from, to), Option.getOrUndefined);
 
 // Plant (I8): run porcelain `git diff` in place of `diff-tree`, which reads `diff.noprefix` and `diff.orderFile`; drop
 // `--verbatim`, which `patchid.stable` would change; leave `--no-renames` out; run porcelain `git diff` for the patch of `diff`; drop
@@ -356,14 +387,24 @@ it.effect.prop(
           const ids = () =>
             Effect.forEach(
               carrier.cases,
-              (each) => patchIdOrUndefined(seeded.repository, idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)),
+              (each) =>
+                patchIdOrUndefined(
+                  seeded.repository,
+                  idAt(seeded.ids, each.from),
+                  idAt(seeded.ids, each.to),
+                ),
               { concurrency: 1 },
             );
 
           const diffs = () =>
             Effect.forEach(
               carrier.cases,
-              (each) => diffOutcome(seeded.repository, idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)),
+              (each) =>
+                diffOutcome(
+                  seeded.repository,
+                  idAt(seeded.ids, each.from),
+                  idAt(seeded.ids, each.to),
+                ),
               { concurrency: 1 },
             );
 
@@ -388,7 +429,10 @@ it.effect.prop(
 
           expect(yield* ids(), "the same ids with the six config lines").toEqual(without);
           expect(yield* diffs(), "the same diffs with the six config lines").toEqual(diffsWithout);
-          expect(without.filter((id) => id !== undefined).length, "the edits have ids").toBeGreaterThan(20);
+          expect(
+            without.filter((id) => id !== undefined).length,
+            "the edits have ids",
+          ).toBeGreaterThan(20);
 
           expect(
             diffsWithout.filter((each) => "files" in each && each.files.length > 0).length,
@@ -440,7 +484,13 @@ it.effect(
       const repo = yield* openRepository(dir, RepositoryTest.settings({ files: 1, diff: 1 }));
       const [id0, id1, id2, id3, id4] = [c0, c1, c2, c3, c4].map((id) => commitIdFrom(id ?? ""));
 
-      if (id0 === undefined || id1 === undefined || id2 === undefined || id3 === undefined || id4 === undefined) {
+      if (
+        id0 === undefined ||
+        id1 === undefined ||
+        id2 === undefined ||
+        id3 === undefined ||
+        id4 === undefined
+      ) {
         return yield* Effect.die("fast-import gave fewer commits");
       }
 
@@ -451,8 +501,13 @@ it.effect(
       expect(added, "a submodule added has an id").toBeDefined();
       expect(moved, "a submodule moved to another commit has an id").toBeDefined();
       expect(added, "another commit in the submodule is another change").not.toBe(moved);
-      expect(addedOther, "the same submodule at another commit added is another change").not.toBe(added);
-      expect(yield* patchIdOrUndefined(repo, id1, id3), "a commit with the same files is no change").toBeUndefined();
+      expect(addedOther, "the same submodule at another commit added is another change").not.toBe(
+        added,
+      );
+      expect(
+        yield* patchIdOrUndefined(repo, id1, id3),
+        "a commit with the same files is no change",
+      ).toBeUndefined();
 
       // A file made a submodule: the file's bytes count against the one-byte limit, though the other side is a submodule.
       const error = yield* Effect.flip(repo.patchId(id0, id4));
@@ -481,9 +536,10 @@ it.effect(
         );
       }
 
-      expect(yield* repo.diff(id1, id3), "a commit with the same files is no change, whatever the submodule").toEqual(
-        [],
-      );
+      expect(
+        yield* repo.diff(id1, id3),
+        "a commit with the same files is no change, whatever the submodule",
+      ).toEqual([]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -512,7 +568,10 @@ it.effect(
 
       yield* repo.moveRef({ ref: refNameFrom("refs/heads/alias"), from: Option.some(x), to: y });
 
-      const listed = yield* git(dir, ["for-each-ref", "--format=%(refname)|%(objectname)|%(symref)"]);
+      const listed = yield* git(dir, [
+        "for-each-ref",
+        "--format=%(refname)|%(objectname)|%(symref)",
+      ]);
 
       expect(
         listed.trim().split("\n").toSorted(),
@@ -544,7 +603,10 @@ const madeStream = (made: ReadonlyArray<Made>): Uint8Array =>
   );
 
 /** A real bare repository holding the commits (`ours` is the second, `theirs` the third), and the service on it. */
-const mergedRepository = (made: ReadonlyArray<Made>, config: ReadonlyArray<readonly [string, string]> = []) =>
+const mergedRepository = (
+  made: ReadonlyArray<Made>,
+  config: ReadonlyArray<readonly [string, string]> = [],
+) =>
   Effect.gen(function* () {
     const dir = yield* bareRepository;
     const ids = (yield* fastImport(dir, madeStream(made))).map(commitIdFrom);
@@ -562,7 +624,10 @@ const mergedRepository = (made: ReadonlyArray<Made>, config: ReadonlyArray<reado
     return { dir, merge: { mergeBase, ours, theirs }, repo: yield* openRepository(dir, settings) };
   });
 
-const LINES = Array.from({ length: 10 }, (_, i) => `line ${i + 1} of a file long enough for git to see it again\n`);
+const LINES = Array.from(
+  { length: 10 },
+  (_, i) => `line ${i + 1} of a file long enough for git to see it again\n`,
+);
 
 // vector: git's own answers where `/memory`, which merges whole files, answers differently. Plant (I7): set
 // `merge.directoryRenames=true` in the repository's own config and drop the three `-c merge.*` pins, so the folder move
@@ -581,9 +646,10 @@ it.effect(
       ]);
 
       const lines = yield* byLine.repo.mergeTrees(byLine.merge);
-      expect(yield* git(byLine.dir, ["cat-file", "-p", `${lines}:f`]), "by line: both changes are in the file").toBe(
-        "A\nb\nC\n",
-      );
+      expect(
+        yield* git(byLine.dir, ["cat-file", "-p", `${lines}:f`]),
+        "by line: both changes are in the file",
+      ).toBe("A\nb\nC\n");
 
       // 2. Ours makes the file executable and theirs changes its content: git takes both, `/memory` would conflict.
       const both = yield* mergedRepository([
@@ -593,7 +659,10 @@ it.effect(
       ]);
 
       const taken = yield* both.repo.mergeTrees(both.merge);
-      expect(yield* git(both.dir, ["ls-tree", "--format=%(objectmode) %(path)", taken]), "mode").toBe("100755 f\n");
+      expect(
+        yield* git(both.dir, ["ls-tree", "--format=%(objectmode) %(path)", taken]),
+        "mode",
+      ).toBe("100755 f\n");
       expect(yield* git(both.dir, ["cat-file", "-p", `${taken}:f`]), "content").toBe("2\n");
 
       // 3. Ours renames the file and theirs changes it: git follows the rename, even when the repository's own config
@@ -610,10 +679,14 @@ it.effect(
       );
 
       const followed = yield* renamed.repo.mergeTrees(renamed.merge);
-      expect(yield* git(renamed.dir, ["ls-tree", "--name-only", followed]), "the file is at its new name").toBe("b\n");
-      expect(yield* git(renamed.dir, ["cat-file", "-p", `${followed}:b`]), "with theirs' change").toBe(
-        `${first?.toUpperCase() ?? ""}${rest.join("")}`,
-      );
+      expect(
+        yield* git(renamed.dir, ["ls-tree", "--name-only", followed]),
+        "the file is at its new name",
+      ).toBe("b\n");
+      expect(
+        yield* git(renamed.dir, ["cat-file", "-p", `${followed}:b`]),
+        "with theirs' change",
+      ).toBe(`${first?.toUpperCase() ?? ""}${rest.join("")}`);
 
       // 3b. Ours moves a folder and theirs adds a file to it: git reports the move as a conflict, naming the file at its new
       // place, even when the repository's own config says to move the file along, since every command pins the answer.
@@ -696,7 +769,9 @@ type ReadError =
   | Repository.TimedOut;
 
 /** What a read came to, as text a law compares: the bytes, none, or the failure's tag and the fields it holds. */
-const readOutcome = (read: Effect.Effect<Option.Option<Uint8Array | string>, ReadError>): Effect.Effect<string> =>
+const readOutcome = (
+  read: Effect.Effect<Option.Option<Uint8Array | string>, ReadError>,
+): Effect.Effect<string> =>
   Effect.map(Effect.result(read), (result) => {
     if (Result.isSuccess(result)) {
       const found = result.success;
@@ -754,7 +829,9 @@ const editOutcome = (
       return failureText(result.failure);
     }
 
-    return Predicate.isString(result.success) ? `tree:${result.success}` : `commit:${JSON.stringify(result.success)}`;
+    return Predicate.isString(result.success)
+      ? `tree:${result.success}`
+      : `commit:${JSON.stringify(result.success)}`;
   });
 
 // The edits of I10, drawn by class from the edit carrier, and one more that holds text a filter would change: lines that end in CRLF and
@@ -790,10 +867,14 @@ it.effect.prop(
       });
 
       // Three edits by class, from a draw, and the edit that holds text a filter would change; a commit of a change, of no change and of a refusal.
-      const classes = [0, 1, 2].map((k) => CONFIG_EDITS[(texture.nums[k + 20] ?? 0) % CONFIG_EDITS.length]);
+      const classes = [0, 1, 2].map(
+        (k) => CONFIG_EDITS[(texture.nums[k + 20] ?? 0) % CONFIG_EDITS.length],
+      );
 
       const chosen = [
-        ...classes.flatMap((label) => edits.cases.filter((each) => each.classes.includes(label ?? "")).slice(0, 1)),
+        ...classes.flatMap((label) =>
+          edits.cases.filter((each) => each.classes.includes(label ?? "")).slice(0, 1),
+        ),
         ...["(l) a file replaced with its own bytes", "(n) a link replaced"].flatMap((label) =>
           edits.cases.filter((each) => each.classes.includes(label)).slice(0, 1),
         ),
@@ -827,7 +908,9 @@ it.effect.prop(
 
           const answers = (seeded: RepositoryTest.Seeded) =>
             Effect.forEach(
-              drawn.flatMap(({ each, text: asText }) => (each === undefined ? [] : [{ each, text: asText }])),
+              drawn.flatMap(({ each, text: asText }) =>
+                each === undefined ? [] : [{ each, text: asText }],
+              ),
               ({ each, text: asText }) => {
                 const commit = idAt(seeded.ids, each.commit);
                 const path = Schema.decodeUnknownSync(Tree.Path)(each.path);
@@ -835,7 +918,9 @@ it.effect.prop(
                 return Effect.all(
                   [
                     readOutcome(seeded.repository.readFile(commit, path)),
-                    asText ? readOutcome(seeded.repository.readText(commit, path)) : Effect.succeed("not asked"),
+                    asText
+                      ? readOutcome(seeded.repository.readText(commit, path))
+                      : Effect.succeed("not asked"),
                   ],
                   { concurrency: 1 },
                 );
@@ -882,11 +967,18 @@ it.effect.prop(
           expect(editsWithout, "git edits as /memory edits").toEqual(yield* editing(modelEdits));
           yield* setConfigTable(dirs[0]);
           yield* setConfigTable(dirs[1]);
-          expect(yield* answers(real), "the same answers with every key of the config table set").toEqual(without);
-          expect(yield* editing(realEdits), "the same edits with every key of the config table set").toEqual(
-            editsWithout,
-          );
-          expect(without.filter(([raw]) => raw?.startsWith("file:")).length, "the reads have files").toBeGreaterThan(3);
+          expect(
+            yield* answers(real),
+            "the same answers with every key of the config table set",
+          ).toEqual(without);
+          expect(
+            yield* editing(realEdits),
+            "the same edits with every key of the config table set",
+          ).toEqual(editsWithout);
+          expect(
+            without.filter(([raw]) => raw?.startsWith("file:")).length,
+            "the reads have files",
+          ).toBeGreaterThan(3);
           expect(
             without.filter(([, asText]) => asText?.startsWith("text:")).length,
             "the reads have text, which the filter would change",
@@ -899,9 +991,10 @@ it.effect.prop(
             editsWithout.filter((each) => each.startsWith("commit:")).length,
             "the edits make commits",
           ).toBeGreaterThan(1);
-          expect(editsWithout.filter((each) => each === "NoChange").length, "an edit changes nothing").toBeGreaterThan(
-            0,
-          );
+          expect(
+            editsWithout.filter((each) => each === "NoChange").length,
+            "an edit changes nothing",
+          ).toBeGreaterThan(0);
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -937,7 +1030,9 @@ it.effect(
         ["a submodule in a folder", "dir/inner", "dir/inner"],
         ["a path below a submodule in a folder", "dir/inner/z", "dir/inner"],
       ] as const) {
-        const reads: ReadonlyArray<readonly [string, Effect.Effect<Option.Option<unknown>, unknown>]> = [
+        const reads: ReadonlyArray<
+          readonly [string, Effect.Effect<Option.Option<unknown>, unknown>]
+        > = [
           ["readFile", repo.readFile(commit, path(asked))],
           ["readText", repo.readText(commit, path(asked))],
         ];
@@ -952,9 +1047,10 @@ it.effect(
         }
       }
 
-      expect(Option.getOrUndefined(yield* repo.readText(commit, path("a"))), "a file beside a submodule reads").toBe(
-        "x\n",
-      );
+      expect(
+        Option.getOrUndefined(yield* repo.readText(commit, path("a"))),
+        "a file beside a submodule reads",
+      ).toBe("x\n");
       expect(
         Option.getOrUndefined(yield* repo.readText(commit, path("dir/f"))),
         "a file in the folder of a submodule reads",
@@ -975,7 +1071,10 @@ it.effect(
       const text = new TextEncoder().encode("new\n");
 
       const edit = (changes: ReadonlyArray<readonly [string, Uint8Array | "absent"]>) =>
-        repo.editTree(commit, new Map(changes.map(([target, change]) => [path(target), change] as const)));
+        repo.editTree(
+          commit,
+          new Map(changes.map(([target, change]) => [path(target), change] as const)),
+        );
 
       for (const [label, changes, named] of [
         ["a submodule replaced", [["sub", text]], "sub"],
@@ -1112,7 +1211,9 @@ const wayIn = (
     const tool = (name: string, then: string) =>
       Effect.gen(function* () {
         const file = `${tools}/${name}`;
-        yield* fs.writeFileString(file, `#!/bin/sh\ntouch "${markers}/${name}"\n${then}\n`, { mode: 0o755 });
+        yield* fs.writeFileString(file, `#!/bin/sh\ntouch "${markers}/${name}"\n${then}\n`, {
+          mode: 0o755,
+        });
 
         return file;
       });
@@ -1221,7 +1322,10 @@ it.effect.prop(
                 .pipe(Effect.provide(Credentials.none));
 
               // First, whether any program ran, since a program that ran is the finding, whatever the answer was.
-              expect(yield* fs.readDirectory(markers), `${place}: no program of the config ran`).toEqual([]);
+              expect(
+                yield* fs.readDirectory(markers),
+                `${place}: no program of the config ran`,
+              ).toEqual([]);
 
               expect(
                 answer.map((ref) => ({ name: ref.name, commit: ref.commit })),
@@ -1250,7 +1354,9 @@ it.effect.prop(
  */
 const lines = (word: string, changed = -1): Uint8Array =>
   new TextEncoder().encode(
-    Array.from({ length: 10 }, (_, i) => (i === changed ? `${word} changed\n` : `${word} line ${i}\n`)).join(""),
+    Array.from({ length: 10 }, (_, i) =>
+      i === changed ? `${word} changed\n` : `${word} line ${i}\n`,
+    ).join(""),
   );
 
 const isConflict = Schema.is(Repository.Conflict);
@@ -1268,16 +1374,18 @@ const answered = <E>(result: Result.Result<ReadonlyArray<Commit.Commit>, E>) => 
 
 /** What the call's span said of whether git's replay made the commits: `kalfa.git.replayed`, true or false, on every call. */
 const replayedIn = (spans: ReadonlyArray<Tracer.NativeSpan>): boolean | undefined => {
-  const attribute = Object.fromEntries(spans.find((span) => span.name === "git.rebase")?.attributes ?? [])[
-    "kalfa.git.replayed"
-  ];
+  const attribute = Object.fromEntries(
+    spans.find((span) => span.name === "git.rebase")?.attributes ?? [],
+  )["kalfa.git.replayed"];
 
   return Predicate.isBoolean(attribute) ? attribute : undefined;
 };
 
 /** The minor version of the git binary the repository at `dir` runs: `git version 2.<minor>.<patch>`. */
 const gitMinor = (dir: string) =>
-  Effect.map(git(dir, ["version"]), (text) => Number(/^git version 2\.(\d+)/.exec(text)?.[1] ?? Number.NaN));
+  Effect.map(git(dir, ["version"]), (text) =>
+    Number(/^git version 2\.(\d+)/.exec(text)?.[1] ?? Number.NaN),
+  );
 
 // Plants (I13), each an edit to a product file and the law it turns red. Each is checked by hand on git 2.40.1 for what git answers;
 // the law itself runs only here, in CI's full run.
@@ -1309,7 +1417,11 @@ it.effect(
         offset: "+0000",
       });
 
-      const file = (path: string, content: Uint8Array) => ({ path, mode: "100644" as const, content });
+      const file = (path: string, content: Uint8Array) => ({
+        path,
+        mode: "100644" as const,
+        content,
+      });
       const text = (value: string) => new TextEncoder().encode(value);
       const [one, two] = [lines("one"), lines("two")];
 
@@ -1398,9 +1510,10 @@ it.effect(
         kind: "conflict",
         paths: ["clash"],
       });
-      expect(steered.answers, "the repository's own inputs change no answer, and no way git made it").toEqual(
-        plain.answers,
-      );
+      expect(
+        steered.answers,
+        "the repository's own inputs change no answer, and no way git made it",
+      ).toEqual(plain.answers);
 
       // On git 2.44 and newer the rename case is made by replay, in the plain repository and in the steered one: a repository's `replay.refAction` and
       // `i18n.*` change neither the commits nor which way they were made. A conflict is never replayed. Older git has no replay.
@@ -1430,7 +1543,8 @@ const gitRebased = (
 
     if (ran.code !== 0) {
       // `-z` leaves a name as it is: with no `-z`, git quotes a name that holds a byte past ASCII.
-      const unmerged = (yield* gitIn(copy.root, ["diff", "--name-only", "-z", "--diff-filter=U"])).stdout;
+      const unmerged = (yield* gitIn(copy.root, ["diff", "--name-only", "-z", "--diff-filter=U"]))
+        .stdout;
       yield* gitIn(copy.root, ["rebase", "--abort"]);
 
       return {
@@ -1442,12 +1556,17 @@ const gitRebased = (
       } as const;
     }
 
-    const listed = (yield* gitIn(copy.root, ["rev-list", "--reverse", `${args.onto}..HEAD`])).stdout;
+    const listed = (yield* gitIn(copy.root, ["rev-list", "--reverse", `${args.onto}..HEAD`]))
+      .stdout;
     const ids = listed.split("\n").filter((line) => line !== "");
 
-    const made = yield* Effect.forEach(ids, (id) => Effect.orDie(clone.readCommit(commitIdFrom(id))), {
-      concurrency: 1,
-    });
+    const made = yield* Effect.forEach(
+      ids,
+      (id) => Effect.orDie(clone.readCommit(commitIdFrom(id))),
+      {
+        concurrency: 1,
+      },
+    );
 
     return { kind: "commits", made } as const;
   });
@@ -1474,7 +1593,13 @@ const gitRebaseReference = Effect.fnUntraced(function* (texture: Texture) {
         commit: copy.ids[each.commit] ?? "",
         onto: copy.ids[each.onto] ?? "",
       };
-      const keeping = yield* gitRebased(copy, clone, wanted, ["--empty=keep", "--reapply-cherry-picks"], committer);
+      const keeping = yield* gitRebased(
+        copy,
+        clone,
+        wanted,
+        ["--empty=keep", "--reapply-cherry-picks"],
+        committer,
+      );
       const dropping = yield* gitRebased(copy, clone, wanted, [], committer);
       return { each, wanted, keeping, dropping };
     }),
@@ -1522,7 +1647,9 @@ const againstGit = (reference: RebaseReference) =>
           kind: "conflict",
           paths: keeping.paths,
         });
-        expect(dropping, `${each.label}: git conflicts the same way without the flags`).toEqual(keeping);
+        expect(dropping, `${each.label}: git conflicts the same way without the flags`).toEqual(
+          keeping,
+        );
         continue;
       }
 
@@ -1562,9 +1689,10 @@ const againstGit = (reference: RebaseReference) =>
 
       if (dropping.kind === "commits") {
         const dropped = GIT_DROPS.includes(each.label);
-        expect(dropping.made.length < keeping.made.length, `${each.label}: git drops commits only for a cause`).toBe(
-          dropped,
-        );
+        expect(
+          dropping.made.length < keeping.made.length,
+          `${each.label}: git drops commits only for a cause`,
+        ).toBe(dropped);
 
         if (!dropped) {
           expect(
@@ -1602,7 +1730,9 @@ it.effect.prop(
 );
 
 /** The committers of I15: a name git writes as it is given, two it trims, one it keeps (a trailing dot), and an empty one it refuses. */
-const committerCases = (base: FlatSignature): ReadonlyArray<readonly [label: string, committer: Committer]> => [
+const committerCases = (
+  base: FlatSignature,
+): ReadonlyArray<readonly [label: string, committer: Committer]> => [
   ["a clean name", committerFrom(base)],
   ["a space at the start of a name", { name: ` ${base.name}`, email: base.email }],
   ["a space at the end of a name", { name: `${base.name} `, email: base.email }],
@@ -1641,9 +1771,10 @@ it.effect.prop(
             const memory = yield* memorySubject.seed(made.history, config);
             const dir = real.hidden[0] ?? "";
             const minor = yield* gitMinor(dir);
-            expect(minor >= 44, `the git this law opens is 2.${minor}, older than 2.44, so replay never runs`).toBe(
-              true,
-            );
+            expect(
+              minor >= 44,
+              `the git this law opens is 2.${minor}, older than 2.44, so replay never runs`,
+            ).toBe(true);
 
             for (const [k, each] of cases.entries()) {
               if (each === undefined) {
@@ -1662,11 +1793,18 @@ it.effect.prop(
               const theirs = yield* Effect.result(memory.repository.rebase(asking(memory)));
               const ours = yield* traced(Effect.result(real.repository.rebase(asking(real))));
 
-              expect(Result.isSuccess(theirs) && Result.isSuccess(ours.answer), `${place}: both answer`).toBe(true);
               expect(
-                Result.isSuccess(ours.answer) ? ours.answer.success.map((commit) => commit.id) : undefined,
+                Result.isSuccess(theirs) && Result.isSuccess(ours.answer),
+                `${place}: both answer`,
+              ).toBe(true);
+              expect(
+                Result.isSuccess(ours.answer)
+                  ? ours.answer.success.map((commit) => commit.id)
+                  : undefined,
                 `${place}: /process answers /memory's ids`,
-              ).toEqual(Result.isSuccess(theirs) ? theirs.success.map((commit) => commit.id) : undefined);
+              ).toEqual(
+                Result.isSuccess(theirs) ? theirs.success.map((commit) => commit.id) : undefined,
+              );
 
               // Git's ident trims a space at either end of a name, so replay writes another name than ours and the call answers by the merge path. It refuses an
               // empty name (ident.c): replay exits 128 and the merge path writes the commits. It keeps a trailing dot as it is, found on CI's git, so replay's bytes
@@ -1680,9 +1818,10 @@ it.effect.prop(
                 expect(replayedIn(ours.spans), `${place}: replay made the commits`).toBe(true);
               }
 
-              expect(yield* git(dir, ["for-each-ref", "refs/kalfa/rebase/"]), `${place}: no scratch ref is left`).toBe(
-                "",
-              );
+              expect(
+                yield* git(dir, ["for-each-ref", "refs/kalfa/rebase/"]),
+                `${place}: no scratch ref is left`,
+              ).toBe("");
             }
           }),
         );

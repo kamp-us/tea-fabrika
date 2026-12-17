@@ -23,7 +23,10 @@ const setup = (project: Pick<TestProject, "provide">) => {
   return () => remove(folder); // the teardown, at a plain end
 };
 // Setup.ts, in each worker, before each test file:
-freshHome(process.env, RunFolder.provided(inject("runFolder")), { platform: process.platform, homedir: homedir() });
+freshHome(process.env, RunFolder.provided(inject("runFolder")), {
+  platform: process.platform,
+  homedir: homedir(),
+});
 ```
 
 ## How others do it
@@ -103,6 +106,7 @@ module imports nothing from `vitest` at run time: Vitest warns when a globalSetu
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import type { TestProject } from "vitest/node";
 
 /** The key on globalThis that holds this process's running run folders. */
@@ -111,7 +115,9 @@ const KEY = Symbol.for("@kalfa/quality/vitest/run-folders");
 /** The run folders this process made and has not removed yet. The first call puts one `exit` listener on the process,
  *  which removes every folder still here: it is how a run folder goes on Ctrl+C or a kill, when Vitest skips the
  *  teardown. */
-const running = (): Set<string> => { /* read or make globalThis[KEY]; on first make, process.on("exit", sweep) */ };
+const running = (): Set<string> => {
+  /* read or make globalThis[KEY]; on first make, process.on("exit", sweep) */
+};
 
 /** Removes `folder` and every home in it. Synchronous, because an `exit` listener cannot wait, and safe to call twice. */
 const remove = (folder: string): void => {
@@ -148,13 +154,13 @@ small piece of process-wide state, which a reviewer may prefer as the count.
 
 ### What each config gets (checked on main)
 
-| Config | How it takes the base | Gets the run folder? |
-|---|---|---|
-| 29 package configs (`export default base`) | the object itself | yes, its own |
-| root `vitest.config.ts` | spreads `base.test` minus the reporters | yes: the root project runs it once; `repo` and `today` (`extends: true`) read the root's provided value |
-| `kalfa/quality/src/vitest/fixtures/vitest.config.ts` (FH4's child run) | spreads `base.test` minus `outputFile` | yes, its own, in the child's main |
+| Config                                                                                      | How it takes the base                                        | Gets the run folder?                                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 29 package configs (`export default base`)                                                  | the object itself                                            | yes, its own                                                                                                                                           |
+| root `vitest.config.ts`                                                                     | spreads `base.test` minus the reporters                      | yes: the root project runs it once; `repo` and `today` (`extends: true`) read the root's provided value                                                |
+| `kalfa/quality/src/vitest/fixtures/vitest.config.ts` (FH4's child run)                      | spreads `base.test` minus `outputFile`                       | yes, its own, in the child's main                                                                                                                      |
 | `next/apps/fabrika/vitest.config.ts` after https://github.com/kamp-us/tea-fabrika/pull/2778 | `mergeConfig(base, { test: { globalSetup: [suite root] } })` | yes: Vite 8.3.2's `mergeConfigRecursively` (`vite/dist/node/chunks/node.js`) joins arrays, `[...existing, ...value]`, so both setups run, base's first |
-| Stryker (`@stryker-mutator/vitest-runner` 10.1.1) | `createVitest` with the root config, then `ctx.start` | yes: `start` runs `initializeGlobalSetup`, and Stryker's `ctx.close()` runs the teardown |
+| Stryker (`@stryker-mutator/vitest-runner` 10.1.1)                                           | `createVitest` with the root config, then `ctx.start`        | yes: `start` runs `initializeGlobalSetup`, and Stryker's `ctx.close()` runs the teardown                                                               |
 
 No config on main sets its own `globalSetup`, so nothing replaces the base's today. A child Vitest started by a test
 (FH4, fabrika's `resources.laws.visual`) is its own main: it makes and removes its own run folder in the temp folder
@@ -186,16 +192,16 @@ is the one setting it needs, so no new setting.
 IDs go on in this package's style (FH1 to FH4 are the fresh home's). RF = run folder. Plants are written in each
 law's commit body, as the package does.
 
-| Law | What must hold | Kind | Inputs | Plant that turns it red |
-|---|---|---|---|---|
-| RF1 | For 1 to 4 setups with a stub project in one process: each provides one key, `runFolder`, with a new, empty folder directly in `tmpdir()`, unlike the others; homes `freshHome` makes are inside it; each teardown removes its own folder with every home and file in it, leaves the others, and a second call does not throw; the process has at most one more `exit` listener after all of it | test, `GlobalSetup.test.ts` | generated (a)(b)(c)(d)(e), `runsFor({ fast: 50, full: 200 })` | (c) teardown calls `rmSync` without `recursive` (a home with files stays); (a) teardown removes nothing (the leak); (d) teardown removes every folder in the set; (b) each setup adds its own `exit` listener; (e) `remove` without `force` throws the second time; provide under another key |
-| RF2 | A process that ran the real setup ends, by each way main Vitest ends, with none of its run folders left: `process.exit()` (Vitest's signal path), the event loop running dry, an uncaught error, and some folders torn down first | test, `RunFolder.integration.test.ts` (a child Node) | generated (g) × (b) × (c), each end kind pinned once, `runsFor({ fast: 4, full: 12 })` | (g) no `exit` listener, removal only in the teardown; the listener removes with `fs.promises.rm`, which never finishes in `exit`; the listener removes only the last folder made |
-| RF3 | A real Vitest run through the base, with two test files, leaves no `hh-*` and no `vr-*` folder anywhere under its `TMPDIR`, and each file's `HOME` was a folder two levels down, `TMPDIR/vr-*/hh-*` | test, `RunFolder.integration.test.ts`, pinned scenario (h) | pinned: a fixed run | `Setup.ts` passes `tmpdir()` again (the ticket's planted leak: two `hh-*` stay); `Base.ts` drops `globalSetup` (the run fails with `RunFolderMissing`); `GlobalSetup.ts` returns no teardown and adds no listener |
-| RF4 | `SIGTERM` to a real main Vitest while a test waits removes that run's folder and the waiting file's home | test, `RunFolder.integration.test.ts`, pinned scenario (h) | pinned: one run | no `exit` listener, removal only in the teardown (Vitest skips it on `SIGTERM`) |
-| RF5 | A provided value that is not an absolute path throws `RunFolderMissing` and makes no folder; an absolute path comes back unchanged | test, `RunFolder.test.ts` | generated (f), `runsFor({ fast: 50, full: 200 })` | (f) `provided` falls back to `tmpdir()` on `undefined`; it accepts a relative path; it accepts `""` |
-| RF6 | Under a config that merges the base, the worker got a run folder that exists, and this file's `HOME` is directly in it | test, `Base.test.ts`, scenario | none: it reads its own run | `Setup.ts` passes `tmpdir()` |
-| VB1 (grows) | A package config that merges the base keeps the base's `globalSetup` file, and it exists; one that adds its own `globalSetup` keeps the base's first | test, `Base.test.ts` | generated, as VB1 is today, plus a drawn extra globalSetup path | `Base.ts` drops `globalSetup`; names a path that does not exist |
-| type | `freshHome` refuses a plain string folder | type, a `@ts-expect-error` line in `RunFolder.test.ts` or a new `Home.types.test.ts` | none | `freshHome` takes `string` again |
+| Law         | What must hold                                                                                                                                                                                                                                                                                                                                                                                  | Kind                                                                                 | Inputs                                                                                 | Plant that turns it red                                                                                                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RF1         | For 1 to 4 setups with a stub project in one process: each provides one key, `runFolder`, with a new, empty folder directly in `tmpdir()`, unlike the others; homes `freshHome` makes are inside it; each teardown removes its own folder with every home and file in it, leaves the others, and a second call does not throw; the process has at most one more `exit` listener after all of it | test, `GlobalSetup.test.ts`                                                          | generated (a)(b)(c)(d)(e), `runsFor({ fast: 50, full: 200 })`                          | (c) teardown calls `rmSync` without `recursive` (a home with files stays); (a) teardown removes nothing (the leak); (d) teardown removes every folder in the set; (b) each setup adds its own `exit` listener; (e) `remove` without `force` throws the second time; provide under another key |
+| RF2         | A process that ran the real setup ends, by each way main Vitest ends, with none of its run folders left: `process.exit()` (Vitest's signal path), the event loop running dry, an uncaught error, and some folders torn down first                                                                                                                                                               | test, `RunFolder.integration.test.ts` (a child Node)                                 | generated (g) × (b) × (c), each end kind pinned once, `runsFor({ fast: 4, full: 12 })` | (g) no `exit` listener, removal only in the teardown; the listener removes with `fs.promises.rm`, which never finishes in `exit`; the listener removes only the last folder made                                                                                                              |
+| RF3         | A real Vitest run through the base, with two test files, leaves no `hh-*` and no `vr-*` folder anywhere under its `TMPDIR`, and each file's `HOME` was a folder two levels down, `TMPDIR/vr-*/hh-*`                                                                                                                                                                                             | test, `RunFolder.integration.test.ts`, pinned scenario (h)                           | pinned: a fixed run                                                                    | `Setup.ts` passes `tmpdir()` again (the ticket's planted leak: two `hh-*` stay); `Base.ts` drops `globalSetup` (the run fails with `RunFolderMissing`); `GlobalSetup.ts` returns no teardown and adds no listener                                                                             |
+| RF4         | `SIGTERM` to a real main Vitest while a test waits removes that run's folder and the waiting file's home                                                                                                                                                                                                                                                                                        | test, `RunFolder.integration.test.ts`, pinned scenario (h)                           | pinned: one run                                                                        | no `exit` listener, removal only in the teardown (Vitest skips it on `SIGTERM`)                                                                                                                                                                                                               |
+| RF5         | A provided value that is not an absolute path throws `RunFolderMissing` and makes no folder; an absolute path comes back unchanged                                                                                                                                                                                                                                                              | test, `RunFolder.test.ts`                                                            | generated (f), `runsFor({ fast: 50, full: 200 })`                                      | (f) `provided` falls back to `tmpdir()` on `undefined`; it accepts a relative path; it accepts `""`                                                                                                                                                                                           |
+| RF6         | Under a config that merges the base, the worker got a run folder that exists, and this file's `HOME` is directly in it                                                                                                                                                                                                                                                                          | test, `Base.test.ts`, scenario                                                       | none: it reads its own run                                                             | `Setup.ts` passes `tmpdir()`                                                                                                                                                                                                                                                                  |
+| VB1 (grows) | A package config that merges the base keeps the base's `globalSetup` file, and it exists; one that adds its own `globalSetup` keeps the base's first                                                                                                                                                                                                                                            | test, `Base.test.ts`                                                                 | generated, as VB1 is today, plus a drawn extra globalSetup path                        | `Base.ts` drops `globalSetup`; names a path that does not exist                                                                                                                                                                                                                               |
+| type        | `freshHome` refuses a plain string folder                                                                                                                                                                                                                                                                                                                                                       | type, a `@ts-expect-error` line in `RunFolder.test.ts` or a new `Home.types.test.ts` | none                                                                                   | `freshHome` takes `string` again                                                                                                                                                                                                                                                              |
 
 FH1 and FH2 keep their meaning: they `mkdtempSync` a folder as today, brand it with `RunFolder` (decode), and pass it.
 FH4 passes `browsers.fixture` as its filter.
@@ -229,22 +235,22 @@ Their names keep them out of the package's own runs, as `browsers.fixture.ts` is
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/quality/src/vitest/RunFolder.ts` | new: the brand, `RunFolderMissing`, `provided`, the `ProvidedContext` key | about 35 |
-| `kalfa/quality/src/vitest/GlobalSetup.ts` | new: makes, provides and removes the run folder; one `exit` listener per process | about 45 |
-| `kalfa/quality/src/vitest/Base.ts` | names `GlobalSetup.ts` as `globalSetup`; doc block | about 4 |
-| `kalfa/quality/src/vitest/Setup.ts` | homes in the provided run folder | about 4 |
-| `kalfa/quality/src/vitest/Home.ts` | `folder: RunFolder` in place of `temp: string`; doc blocks | about 5 |
-| `kalfa/quality/src/vitest/fixtures/vitest.config.ts` | include every `*.fixture.ts`; comment | about 3 |
-| `kalfa/quality/src/vitest/fixtures/home-1.fixture.ts`, `home-2.fixture.ts`, `stalls.fixture.ts` | new fixtures | 0 (test side, about 30) |
-| `kalfa/quality/src/vitest/GlobalSetup.test.ts` | new: RF1 | 0 (about 120) |
-| `kalfa/quality/src/vitest/RunFolder.test.ts` | new: RF5, the type law | 0 (about 45) |
-| `kalfa/quality/src/vitest/RunFolder.integration.test.ts` | new: RF2, RF3, RF4 | 0 (about 220) |
-| `kalfa/quality/src/vitest/Base.test.ts` | VB1 grows; RF6 | 0 (about 30) |
-| `kalfa/quality/src/vitest/Home.integration.test.ts` | FH1, FH2 brand their folder; FH4 names its filter | 0 (about 8) |
-| `kalfa/quality/README.md` | the base bullet says main makes and removes the run folder; two rows in the files table | prose |
-| `kalfa/quality/GLOSSARY.md` | **Run folder**; **Test base** mentions it | prose |
+| File                                                                                            | Change                                                                                  | Product lines expected  |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------- |
+| `kalfa/quality/src/vitest/RunFolder.ts`                                                         | new: the brand, `RunFolderMissing`, `provided`, the `ProvidedContext` key               | about 35                |
+| `kalfa/quality/src/vitest/GlobalSetup.ts`                                                       | new: makes, provides and removes the run folder; one `exit` listener per process        | about 45                |
+| `kalfa/quality/src/vitest/Base.ts`                                                              | names `GlobalSetup.ts` as `globalSetup`; doc block                                      | about 4                 |
+| `kalfa/quality/src/vitest/Setup.ts`                                                             | homes in the provided run folder                                                        | about 4                 |
+| `kalfa/quality/src/vitest/Home.ts`                                                              | `folder: RunFolder` in place of `temp: string`; doc blocks                              | about 5                 |
+| `kalfa/quality/src/vitest/fixtures/vitest.config.ts`                                            | include every `*.fixture.ts`; comment                                                   | about 3                 |
+| `kalfa/quality/src/vitest/fixtures/home-1.fixture.ts`, `home-2.fixture.ts`, `stalls.fixture.ts` | new fixtures                                                                            | 0 (test side, about 30) |
+| `kalfa/quality/src/vitest/GlobalSetup.test.ts`                                                  | new: RF1                                                                                | 0 (about 120)           |
+| `kalfa/quality/src/vitest/RunFolder.test.ts`                                                    | new: RF5, the type law                                                                  | 0 (about 45)            |
+| `kalfa/quality/src/vitest/RunFolder.integration.test.ts`                                        | new: RF2, RF3, RF4                                                                      | 0 (about 220)           |
+| `kalfa/quality/src/vitest/Base.test.ts`                                                         | VB1 grows; RF6                                                                          | 0 (about 30)            |
+| `kalfa/quality/src/vitest/Home.integration.test.ts`                                             | FH1, FH2 brand their folder; FH4 names its filter                                       | 0 (about 8)             |
+| `kalfa/quality/README.md`                                                                       | the base bullet says main makes and removes the run folder; two rows in the files table | prose                   |
+| `kalfa/quality/GLOSSARY.md`                                                                     | **Run folder**; **Test base** mentions it                                               | prose                   |
 
 Every file stays far under 1,000 lines.
 

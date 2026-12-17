@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Context, Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type Entry, listed } from "./listed.ts";
 import { defineProgram, kind, viewOf } from "./program.ts";
 import { flag, input, output } from "./shape.ts";
@@ -34,7 +35,8 @@ const count = defineProgram({
 
 const label = defineProgram({
   name: "label",
-  description: "Says each number it is told with its Prefix before it, and ends when its input closes.",
+  description:
+    "Says each number it is told with its Prefix before it, and ends when its input closes.",
   inputs: { n: input(Schema.Int, "A number.") },
   outputs: { text: output(Schema.String, "The number, labelled.") },
   main: ({ serve, send }) =>
@@ -94,7 +96,11 @@ const host = (entries: ReadonlyMap<string, Entry>) => {
   const piped = (from: string, fromFlags: Record<string, unknown>, to: string, id: string) =>
     Effect.gen(function* () {
       const heard: unknown[] = [];
-      const sink = yield* of(to).start({}, { text: (value: unknown) => heard.push(value) }, keeping(`${id}:to`));
+      const sink = yield* of(to).start(
+        {},
+        { text: (value: unknown) => heard.push(value) },
+        keeping(`${id}:to`),
+      );
 
       if (sink.kind !== "running") {
         return { kind: "refused" as const, why: sink.why };
@@ -110,7 +116,9 @@ const host = (entries: ReadonlyMap<string, Entry>) => {
       return { kind: ended.kind, heard };
     }).pipe(Effect.scoped);
   const called = (name: string, told: Record<string, readonly unknown[]>, id: string) =>
-    Effect.scoped(of(name).call({}, { told, listeners: {}, keeping: keeping(id), stopOn: Effect.never }));
+    Effect.scoped(
+      of(name).call({}, { told, listeners: {}, keeping: keeping(id), stopOn: Effect.never }),
+    );
   return { of, piped, called, keeping };
 };
 
@@ -144,7 +152,9 @@ describe("listed: a host that is not tsh", () => {
   it("refuses raw flags that do not fit before main runs: start checks them again, whatever the host says", async () => {
     const { builds, entries } = packed();
     const { of, keeping } = host(entries);
-    const started = await Effect.runPromise(Effect.scoped(of("count").start({ n: "five" }, {}, keeping("bad"))));
+    const started = await Effect.runPromise(
+      Effect.scoped(of("count").start({ n: "five" }, {}, keeping("bad"))),
+    );
     expect(started.kind).toBe("bad_shape");
     // A cost, not a leak: the services are built before start checks, and let go with the scope.
     expect(builds.base).toBe(1);
@@ -201,7 +211,11 @@ describe("listed: a host that is not tsh", () => {
 //                                            with its view as it was
 
 const tally = defineMachine({
-  types: { model: {} as { readonly n: number }, msg: {} as { readonly type: "plus" }, ctx: undefined },
+  types: {
+    model: {} as { readonly n: number },
+    msg: {} as { readonly type: "plus" },
+    ctx: undefined,
+  },
   cmds: [],
   init: (loaded) => [loaded ?? { n: 0 }, []],
   update: { plus: (s) => [{ n: s.n + 1 }, []] },

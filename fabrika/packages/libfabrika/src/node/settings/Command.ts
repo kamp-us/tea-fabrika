@@ -16,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
+
 import * as Declarations from "../../settings/Declarations.ts";
 import { Fabrika } from "../../settings/Fabrika.ts";
 import * as Load from "./Load.ts";
@@ -24,7 +25,9 @@ const declarations = Declarations.all.declarations;
 
 /** The entries that hold a value, as one record. */
 const present = (entries: ReadonlyArray<readonly [string, string | undefined]>) =>
-  Rec.fromEntries(Arr.filter(entries, (entry): entry is readonly [string, string] => entry[1] !== undefined));
+  Rec.fromEntries(
+    Arr.filter(entries, (entry): entry is readonly [string, string] => entry[1] !== undefined),
+  );
 
 const optional = (name: string) => Config.String(name).pipe(Config.withDefault(undefined));
 
@@ -82,7 +85,10 @@ export const make = (options: { readonly version: string }) =>
         });
 
         const rows = Reference.rows(Declarations.all, loaded.snapshot);
-        const warnings = loaded.repo === undefined ? [] : Print.warnings(Reference.warnings(rows, loaded.repo.minimum));
+        const warnings =
+          loaded.repo === undefined
+            ? []
+            : Print.warnings(Reference.warnings(rows, loaded.repo.minimum));
         const report = Print.report(rows, { all: flags.all });
 
         for (const warning of warnings) {
@@ -91,4 +97,8 @@ export const make = (options: { readonly version: string }) =>
 
         yield* Console.log(Str.trimEnd(report));
       }),
-  ).pipe(Command.withDescription("Print the settings this fabrika reads, with their origins and defaults."));
+  ).pipe(
+    Command.withDescription(
+      "Print the settings this fabrika reads, with their origins and defaults.",
+    ),
+  );

@@ -41,11 +41,11 @@ Byte math. The path is `<temp>/vr-XXXXXX/fh-XXXXXX/host/sock`: the temp folder p
 keeps today's rule, `< 103` (one byte of spare under `MAX_SOCKET_PATH`), so it fits while the temp folder is at most
 72 bytes (the run folder at most 82, the pins below).
 
-| Machine | `os.tmpdir()` | bytes | socket path | spare |
-| --- | --- | --- | --- | --- |
-| Linux, CI (`ubuntu-latest` sets no `TMPDIR`) | `/tmp` | 4 | 34 | 68 |
-| macOS default | `/var/folders/ab/<30 chars>/T` (Node drops the trailing `/`) | 48 | 78 | 24 |
-| Fails | any `TMPDIR` over 72 bytes | 73+ | 103+ | none: `FabrikaHomeTooLong` |
+| Machine                                      | `os.tmpdir()`                                                | bytes | socket path | spare                      |
+| -------------------------------------------- | ------------------------------------------------------------ | ----- | ----------- | -------------------------- |
+| Linux, CI (`ubuntu-latest` sets no `TMPDIR`) | `/tmp`                                                       | 4     | 34          | 68                         |
+| macOS default                                | `/var/folders/ab/<30 chars>/T` (Node drops the trailing `/`) | 48    | 78          | 24                         |
+| Fails                                        | any `TMPDIR` over 72 bytes                                   | 73+   | 103+        | none: `FabrikaHomeTooLong` |
 
 So the fallback is dead code on both default temp folders today; only a hand-set `TMPDIR` over 72 bytes ever reached
 it, and that person now gets an error that says to use a shorter `TMPDIR`.
@@ -57,11 +57,16 @@ it, and that person now gets an error that says to use a shorter `TMPDIR`.
 import { type RunFolder } from "@kalfa/quality/vitest";
 
 /** The fabrika home would put its socket past the limit: the temp folder is too long. */
-export class FabrikaHomeTooLong extends Schema.TaggedError<FabrikaHomeTooLong>()("FabrikaHomeTooLong", {
-  folder: Schema.String,
-  bytes: Schema.Number,
-}) {
-  override get message() { return `... ${this.bytes} bytes, the limit is 102: set a shorter TMPDIR`; }
+export class FabrikaHomeTooLong extends Schema.TaggedError<FabrikaHomeTooLong>()(
+  "FabrikaHomeTooLong",
+  {
+    folder: Schema.String,
+    bytes: Schema.Number,
+  },
+) {
+  override get message() {
+    return `... ${this.bytes} bytes, the limit is 102: set a shorter TMPDIR`;
+  }
 }
 
 export const fabrikaHome = (env: NodeJS.ProcessEnv, folder: RunFolder): void => {
@@ -93,13 +98,13 @@ Linux CI, no `TMPDIR`, `pnpm check` runs the root config's `repo` project.
 
 ## Laws
 
-| Id | Law | Kind, file | Inputs | Plant (turns it red) |
-| --- | --- | --- | --- | --- |
-| TH1 (rewrites L6) | For a real run folder of 60 to 110 bytes and any inherited env: when `<folder>/fh-XXXXXX/host/sock` is under 103 bytes, `fabrikaHome` sets `FABRIKA_HOME` to a new empty folder directly in the run folder, new on each call; else it throws `FabrikaHomeTooLong` and the run folder stays empty. `HOME`, the XDG folders, `VOLTA_HOME`, `PNPM_HOME` keep their values | test, `scripts/testhome.test.ts` | generated (a)(b)(c), seed from the base, `runsFor({ fast: 50, full: 100 })`; pinned (a) at 82, 83, 84 bytes | (a) fall back to `/tmp` when long (the old code); (a) `<=` for `<`; (b) `folder.length` for `Buffer.byteLength`; (a) make the folder before the check (the run folder is not empty after the throw); (c) keep an inherited `FABRIKA_HOME` |
-| TH2 | `fabrikaHome(env, "/tmp")` does not compile; a `RunFolder` does | type, `scripts/testhome.types.test.ts` (`@ts-expect-error`) | none: a type | `fabrikaHome` takes `string` |
-| TH3 | A real Vitest run through a config wired as the root's (base, then `scripts/vitest.setup.ts`), two fixture files: each file's `FABRIKA_HOME` was `TMPDIR/vr-*/fh-*`, and after the run no `vr-*`, `hh-*` or `fh-*` is left under its fresh `TMPDIR` | test, scenario, `scripts/testhome.test.ts` (a child Vitest, as L4 already runs one) | pinned: one run | `vitest.setup.ts` passes `tmpdir()` again (cast); `fabrikaHome` makes in `dirname(folder)`; the fixture config drops the base's `globalSetup` (the run fails with `RunFolderMissing`) |
-| V2 (update) | The root of `@kalfa/quality/vitest` gives `RunFolder`, `RunFolderMissing` and `provided` as `RunFolder.ts` has them, and still no test database | type, `kalfa/quality/src/vitest/index.types.test.ts` | none: a type | drop the new export from `index.ts` |
-| L4 | (exists, unchanged) a worker sees an isolated home and no XDG folders | test, scenario | | |
+| Id                | Law                                                                                                                                                                                                                                                                                                                                                                    | Kind, file                                                                          | Inputs                                                                                                      | Plant (turns it red)                                                                                                                                                                                                                      |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TH1 (rewrites L6) | For a real run folder of 60 to 110 bytes and any inherited env: when `<folder>/fh-XXXXXX/host/sock` is under 103 bytes, `fabrikaHome` sets `FABRIKA_HOME` to a new empty folder directly in the run folder, new on each call; else it throws `FabrikaHomeTooLong` and the run folder stays empty. `HOME`, the XDG folders, `VOLTA_HOME`, `PNPM_HOME` keep their values | test, `scripts/testhome.test.ts`                                                    | generated (a)(b)(c), seed from the base, `runsFor({ fast: 50, full: 100 })`; pinned (a) at 82, 83, 84 bytes | (a) fall back to `/tmp` when long (the old code); (a) `<=` for `<`; (b) `folder.length` for `Buffer.byteLength`; (a) make the folder before the check (the run folder is not empty after the throw); (c) keep an inherited `FABRIKA_HOME` |
+| TH2               | `fabrikaHome(env, "/tmp")` does not compile; a `RunFolder` does                                                                                                                                                                                                                                                                                                        | type, `scripts/testhome.types.test.ts` (`@ts-expect-error`)                         | none: a type                                                                                                | `fabrikaHome` takes `string`                                                                                                                                                                                                              |
+| TH3               | A real Vitest run through a config wired as the root's (base, then `scripts/vitest.setup.ts`), two fixture files: each file's `FABRIKA_HOME` was `TMPDIR/vr-*/fh-*`, and after the run no `vr-*`, `hh-*` or `fh-*` is left under its fresh `TMPDIR`                                                                                                                    | test, scenario, `scripts/testhome.test.ts` (a child Vitest, as L4 already runs one) | pinned: one run                                                                                             | `vitest.setup.ts` passes `tmpdir()` again (cast); `fabrikaHome` makes in `dirname(folder)`; the fixture config drops the base's `globalSetup` (the run fails with `RunFolderMissing`)                                                     |
+| V2 (update)       | The root of `@kalfa/quality/vitest` gives `RunFolder`, `RunFolderMissing` and `provided` as `RunFolder.ts` has them, and still no test database                                                                                                                                                                                                                        | type, `kalfa/quality/src/vitest/index.types.test.ts`                                | none: a type                                                                                                | drop the new export from `index.ts`                                                                                                                                                                                                       |
+| L4                | (exists, unchanged) a worker sees an isolated home and no XDG folders                                                                                                                                                                                                                                                                                                  | test, scenario                                                                      |                                                                                                             |                                                                                                                                                                                                                                           |
 
 Ctrl+C and SIGTERM need no new law: TH1 and TH3 prove the home is inside the run folder, and RF2 and RF4
 (`kalfa/quality/src/vitest/RunFolder.integration.test.ts`) prove main removes the run folder and everything in it on
@@ -115,17 +120,17 @@ each end. TH3 sends no signal, so it is a plain test, not `*.integration.test.ts
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `scripts/testhome.ts` | take `RunFolder`, drop the `/tmp` fallback, add `FabrikaHomeTooLong` | ~20 |
-| `scripts/vitest.setup.ts` | `provided(inject("runFolder"))` for `tmpdir()`; comment | ~4 |
-| `kalfa/quality/src/vitest/index.ts` | `export * from "./RunFolder.ts"`, with its doc block | ~6 |
-| `kalfa/quality/README.md` | the root's export list names `RunFolder` and `provided` | ~2 |
-| `scripts/testhome.test.ts` | L6 becomes TH1; add TH3 | tests |
-| `scripts/testhome.types.test.ts` | TH2 | tests |
-| `scripts/fixtures/vitest.config.ts`, `fh-1.fixture.ts`, `fh-2.fixture.ts` | TH3's child run, as `kalfa/quality/src/vitest/fixtures/` | tests |
-| `kalfa/quality/src/vitest/index.types.test.ts` | V2's key list grows by three | tests |
-| `scripts/tsconfig.json` | include `testhome*.ts`, `vitest.setup.ts`, `fixtures/*.ts`, so TH2 is read by a typecheck | ~1 |
+| File                                                                      | Change                                                                                    | Product lines expected |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
+| `scripts/testhome.ts`                                                     | take `RunFolder`, drop the `/tmp` fallback, add `FabrikaHomeTooLong`                      | ~20                    |
+| `scripts/vitest.setup.ts`                                                 | `provided(inject("runFolder"))` for `tmpdir()`; comment                                   | ~4                     |
+| `kalfa/quality/src/vitest/index.ts`                                       | `export * from "./RunFolder.ts"`, with its doc block                                      | ~6                     |
+| `kalfa/quality/README.md`                                                 | the root's export list names `RunFolder` and `provided`                                   | ~2                     |
+| `scripts/testhome.test.ts`                                                | L6 becomes TH1; add TH3                                                                   | tests                  |
+| `scripts/testhome.types.test.ts`                                          | TH2                                                                                       | tests                  |
+| `scripts/fixtures/vitest.config.ts`, `fh-1.fixture.ts`, `fh-2.fixture.ts` | TH3's child run, as `kalfa/quality/src/vitest/fixtures/`                                  | tests                  |
+| `kalfa/quality/src/vitest/index.types.test.ts`                            | V2's key list grows by three                                                              | tests                  |
+| `scripts/tsconfig.json`                                                   | include `testhome*.ts`, `vitest.setup.ts`, `fixtures/*.ts`, so TH2 is read by a typecheck | ~1                     |
 
 ## Size
 

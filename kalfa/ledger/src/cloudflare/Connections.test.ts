@@ -21,12 +21,21 @@ import {
   type Tracer,
 } from "effect";
 import { Socket } from "effect/socket";
+
 import { RuleOne } from "../Admissions.test-support.ts";
 import { draw } from "../Draw.test-support.ts";
 import { type Entry, Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
 import type { Failure } from "../Errors.ts";
-import { answered, between, defectText, NAME_CHARS, send, textBetween, watching } from "../Ledger.test-support.ts";
+import {
+  answered,
+  between,
+  defectText,
+  NAME_CHARS,
+  send,
+  textBetween,
+  watching,
+} from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission, LedgerAdmission } from "../LedgerAdmission.ts";
 import * as LedgerTest from "../LedgerTest.test-support.ts";
@@ -129,7 +138,10 @@ it.live.prop(
               entry: { type: "T", body: {} },
             });
 
-            expect(yield* soon(() => Option.isSome(client.ended())), `${label}: the connection ends`).toBe(true);
+            expect(
+              yield* soon(() => Option.isSome(client.ended())),
+              `${label}: the connection ends`,
+            ).toBe(true);
             expect(
               Option.map(client.ended(), (ended) => ended.code),
               `${label}: closed with 1000`,
@@ -144,14 +156,22 @@ it.live.prop(
               checked.map((each) => each.signedIn),
               `${label}: the check ran once and refused`,
             ).toEqual([false]);
-            expect(yield* idsIn(remote, "s/out"), `${label}: no frame after it changed the ledger`).toEqual([]);
+            expect(
+              yield* idsIn(remote, "s/out"),
+              `${label}: no frame after it changed the ledger`,
+            ).toEqual([]);
           }),
         );
       }
 
       // Frames that are no hello: text that is no frame, a value frame, a hello whose proof does not fit, and a hello with no shared version.
       for (const [label, sendIt, reason, answers] of [
-        ["text that is no frame", (client: RawClient) => client.text(`{not ${name}`), "FormatError", false],
+        [
+          "text that is no frame",
+          (client: RawClient) => client.text(`{not ${name}`),
+          "FormatError",
+          false,
+        ],
         [
           "a value frame before the hello",
           (client: RawClient) => client.send("value", { _tag: "Open", log: "app" }),
@@ -178,7 +198,10 @@ it.live.prop(
 
             yield* sendIt(client);
 
-            expect(yield* soon(() => Option.isSome(client.ended())), `${label}: the connection ends`).toBe(true);
+            expect(
+              yield* soon(() => Option.isSome(client.ended())),
+              `${label}: the connection ends`,
+            ).toBe(true);
             expect(client.ended(), `${label}: closed with 4000 and the error's name`).toEqual(
               Option.some({ code: 4000, reason }),
             );
@@ -186,7 +209,9 @@ it.live.prop(
               client.frames
                 .filter((frame) => frame.method === "answer")
                 .map((frame) =>
-                  Predicate.isObject(frame.value) && "_tag" in frame.value ? frame.value._tag : undefined,
+                  Predicate.isObject(frame.value) && "_tag" in frame.value
+                    ? frame.value._tag
+                    : undefined,
                 ),
               `${label}: answered only for no shared version`,
             ).toEqual(answers ? ["NoSharedVersion"] : []);
@@ -276,7 +301,10 @@ class Refuses extends Context.Service<Refuses, LedgerAdmission>()(
 
 const refusesLayer = Layer.succeed(
   Refuses,
-  Refuses.of({ admit: (entry) => (entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void) }),
+  Refuses.of({
+    admit: (entry) =>
+      entry.stream.startsWith("refused/") ? Result.fail("no entry here") : Result.void,
+  }),
 );
 
 const STREAMS = ["a", "free/b", "refused/c"] as const;
@@ -302,9 +330,10 @@ const againstMemory = <const List extends ReadonlyArray<AnyAdmission>>(
         const entryId = `x-${move.id}`;
         const entry = { type: "T", body: { n: move.body } };
 
-        expect(answered(yield* Effect.exit(send(client.ledger, stream, entryId, entry))), `${id}, append ${at}`).toBe(
-          answered(yield* Effect.exit(send(memory, stream, entryId, entry))),
-        );
+        expect(
+          answered(yield* Effect.exit(send(client.ledger, stream, entryId, entry))),
+          `${id}, append ${at}`,
+        ).toBe(answered(yield* Effect.exit(send(memory, stream, entryId, entry))));
       }
 
       expect(yield* idsIn(client.ledger, "refused/c"), `${id}: nothing refused is kept`).toEqual(
@@ -317,10 +346,13 @@ const againstMemory = <const List extends ReadonlyArray<AnyAdmission>>(
 it.live.prop(
   "S6 a far append through the class passes the class's admissions, for each list of (e): none, one that admits, the first of two refuses, the second of two refuses; it answers as the memory ledger with the same list answers, AdmissionRefused with its key included, and nothing refused is kept",
   {
-    moves: Arbitrary.array(Arbitrary.all({ stream: between(0, 2), id: between(0, 2), body: between(0, 3) }), {
-      minLength: 1,
-      maxLength: 6,
-    }),
+    moves: Arbitrary.array(
+      Arbitrary.all({ stream: between(0, 2), id: between(0, 2), body: between(0, 3) }),
+      {
+        minLength: 1,
+        maxLength: 6,
+      },
+    ),
   },
   ({ moves }) =>
     Effect.gen(function* () {
@@ -343,7 +375,12 @@ it.live.prop(
 // ---- S7: a far wait holds nothing
 
 /** (c): who appends past a parked far wait. */
-const WAKERS = ["the same connection", "another connection", "a program's stub", "a transaction"] as const;
+const WAKERS = [
+  "the same connection",
+  "another connection",
+  "a program's stub",
+  "a transaction",
+] as const;
 
 // S7. Plant: run the wait as `ledger.wait` inside the frame handler (the next frame never runs: the read on the same connection hangs); hand a
 // connection's wake to the app's Waker (it reaches the program readers' Waker, and no Wake is pushed: the wait hangs, its recheck an hour away).
@@ -363,13 +400,17 @@ it.live.prop(
               yield* send(client.ledger, stream, `h-${at}`, { type: "T", body: {} });
             }
 
-            const waiting = yield* Effect.forkChild(client.ledger.wait(stream, Revision.make(head)));
+            const waiting = yield* Effect.forkChild(
+              client.ledger.wait(stream, Revision.make(head)),
+            );
 
             expect(
               yield* soon(() => connectionRows(standIn).length === 1),
               `${waker}: one row parked for the connection`,
             ).toBe(true);
-            const appended = yield* within(send(client.ledger, "w/other", id, { type: "T", body: {} }));
+            const appended = yield* within(
+              send(client.ledger, "w/other", id, { type: "T", body: {} }),
+            );
 
             expect(
               appended !== "hung" && Exit.isSuccess(appended),
@@ -378,13 +419,16 @@ it.live.prop(
 
             const read = yield* readAll(client.ledger, stream);
 
-            expect(read !== "hung" && Exit.isSuccess(read) ? read.value.length : read, `${waker}: a read answers`).toBe(
-              head,
-            );
+            expect(
+              read !== "hung" && Exit.isSuccess(read) ? read.value.length : read,
+              `${waker}: a read answers`,
+            ).toBe(head);
 
             const listed = yield* within(Stream.runCollect(client.ledger.streams("w/")));
 
-            expect(listed !== "hung" && Exit.isSuccess(listed), `${waker}: a list answers`).toBe(true);
+            expect(listed !== "hung" && Exit.isSuccess(listed), `${waker}: a list answers`).toBe(
+              true,
+            );
             expect(waiting.pollUnsafe(), `${waker}: the wait still waits`).toBeUndefined();
 
             switch (waker) {
@@ -409,7 +453,9 @@ it.live.prop(
               }
               case "a transaction":
                 yield* Effect.orDie(
-                  ledger.transaction((tx) => tx.append(stream, EntryId.make(`past-${id}`), { type: "T", body: {} })),
+                  ledger.transaction((tx) =>
+                    tx.append(stream, EntryId.make(`past-${id}`), { type: "T", body: {} }),
+                  ),
                 );
                 break;
             }
@@ -451,7 +497,9 @@ it.live.prop(
 
         const waiting = yield* Effect.forkChild(client.ledger.wait(stream, Revision.make(head)));
 
-        expect(yield* soon(() => connectionRows(standIn).length === 1), "the wait parked").toBe(true);
+        expect(yield* soon(() => connectionRows(standIn).length === 1), "the wait parked").toBe(
+          true,
+        );
 
         for (let slept = 0; slept < sleeps; slept += 1) {
           yield* object.sleep;
@@ -511,20 +559,29 @@ it.live.prop(
         yield* notDue.send("value", { _tag: "Open", log: "app" });
         yield* due.send("value", { _tag: "Wait", ref: 1, stream, after: 0 });
         yield* notDue.send("value", { _tag: "Wait", ref: 1, stream, after: 5 });
-        expect(yield* soon(() => connectionRows(standIn).length === 2), "both connections parked").toBe(true);
+        expect(
+          yield* soon(() => connectionRows(standIn).length === 2),
+          "both connections parked",
+        ).toBe(true);
 
         // The program reader parks through the object's own wait call, as its stub sends it.
         yield* Effect.promise(() => calls.wait({ stream, after: 0, reader }));
         yield* Effect.orDie(
-          ledger.transaction((tx) => tx.append(stream, EntryId.make("one"), { type: "T", body: {} })),
+          ledger.transaction((tx) =>
+            tx.append(stream, EntryId.make("one"), { type: "T", body: {} }),
+          ),
         );
 
-        expect(yield* soon(() => wokenOn(due, stream)), "the due connection reads its Wake").toBe(true);
+        expect(yield* soon(() => wokenOn(due, stream)), "the due connection reads its Wake").toBe(
+          true,
+        );
         expect(
           yield* soon(() => world.handed.some((wake) => wake.reader === reader)),
           "the program reader's wake reaches the app's Waker",
         ).toBe(true);
-        expect(wokenOn(notDue, stream), "the connection whose wait is not due reads no Wake").toBe(false);
+        expect(wokenOn(notDue, stream), "the connection whose wait is not due reads no Wake").toBe(
+          false,
+        );
         expect(
           world.handed.map((wake) => wake.reader),
           "only the program reader's wake reaches the app's Waker",
@@ -541,7 +598,11 @@ const readerNames = (name: string) => [
   { id: "a connection's reader", name: `@kalfa/ledger/connection/${name}`, reserved: true },
   { id: "the prefix alone, with a dash", name: `@kalfa/ledger/connection/-`, reserved: true },
   { id: "a program's reader", name: `program-${name}`, reserved: false },
-  { id: "the prefix with one character cut", name: `@kalfa/ledger/connection${name}`, reserved: false },
+  {
+    id: "the prefix with one character cut",
+    name: `@kalfa/ledger/connection${name}`,
+    reserved: false,
+  },
   { id: "the prefix inside a name", name: `x@kalfa/ledger/connection/${name}`, reserved: false },
 ];
 
@@ -563,14 +624,19 @@ it.effect.prop(
           const built = yield* Effect.exit(Layer.build(Reader.layer(each.name)));
 
           if (each.reserved) {
-            expect(defectText(exit) ?? "no defect", `${each.id}: the wait call dies naming the reader`).toContain(
-              each.name,
-            );
-            expect(defectText(built) ?? "no defect", `${each.id}: Reader.layer dies naming the reader`).toContain(
-              each.name,
-            );
+            expect(
+              defectText(exit) ?? "no defect",
+              `${each.id}: the wait call dies naming the reader`,
+            ).toContain(each.name);
+            expect(
+              defectText(built) ?? "no defect",
+              `${each.id}: Reader.layer dies naming the reader`,
+            ).toContain(each.name);
           } else {
-            expect(Exit.isSuccess(exit) ? exit.value._tag : exit, `${each.id}: the wait call parks`).toBe("Parked");
+            expect(
+              Exit.isSuccess(exit) ? exit.value._tag : exit,
+              `${each.id}: the wait call parks`,
+            ).toBe("Parked");
             expect(Exit.isSuccess(built), `${each.id}: Reader.layer builds`).toBe(true);
           }
         }
@@ -611,9 +677,10 @@ it.live.prop(
             const other = yield* signedIn(object, "other", "1 hour");
 
             yield* Effect.forkChild(other.ledger.wait("e/keep", Revision.make(0)));
-            expect(yield* soon(() => connectionRows(standIn).length === 1), `${end}: the other connection parked`).toBe(
-              true,
-            );
+            expect(
+              yield* soon(() => connectionRows(standIn).length === 1),
+              `${end}: the other connection parked`,
+            ).toBe(true);
             standIn.plant({ reader: "program-1", stream: "e/keep", after: 0 });
 
             const before = connectionRows(standIn);
@@ -662,9 +729,13 @@ it.live.prop(
               }
             }
 
-            const gone = (row: Readonly<Record<string, unknown>>) => reader !== undefined && row["reader"] === reader;
+            const gone = (row: Readonly<Record<string, unknown>>) =>
+              reader !== undefined && row["reader"] === reader;
 
-            expect(yield* soon(() => !standIn.parked().some(gone)), `${end}: its reader has no row`).toBe(true);
+            expect(
+              yield* soon(() => !standIn.parked().some(gone)),
+              `${end}: its reader has no row`,
+            ).toBe(true);
             expect(
               standIn.parked().map((row) => `${String(row["reader"])} ${String(row["stream"])}`),
               `${end}: every other row is kept`,
@@ -699,18 +770,22 @@ it.live.prop(
         }
 
         expect(
-          (yield* Stream.runCollect(Stream.take(client.ledger.read("r/s", Revision.make(0)), 1))).length,
+          (yield* Stream.runCollect(Stream.take(client.ledger.read("r/s", Revision.make(0)), 1)))
+            .length,
           "one line",
         ).toBe(1);
 
         const all = yield* readAll(client.ledger, "r/s");
 
-        expect(all !== "hung" && Exit.isSuccess(all) ? all.value.length : all, "a later read answers whole").toBe(
-          count,
-        );
+        expect(
+          all !== "hung" && Exit.isSuccess(all) ? all.value.length : all,
+          "a later read answers whole",
+        ).toBe(count);
         const appended = yield* within(send(client.ledger, "r/t", id, { type: "T", body: {} }));
 
-        expect(appended !== "hung" && Exit.isSuccess(appended), "a later append answers").toBe(true);
+        expect(appended !== "hung" && Exit.isSuccess(appended), "a later append answers").toBe(
+          true,
+        );
 
         const raw = yield* rawSignedIn(object, "raw");
 
@@ -740,10 +815,13 @@ it.live.prop(
 /** The names of the events a span holds. */
 const eventsOf = (span: Tracer.Span): ReadonlyArray<string> =>
   Predicate.hasProperty(span, "events") && Array.isArray(span.events)
-    ? span.events.flatMap((each) => (Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : []))
+    ? span.events.flatMap((each) =>
+        Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : [],
+      )
     : [];
 
-const parentOf = (span: Tracer.Span): string | undefined => Option.getOrUndefined(span.parent)?.spanId;
+const parentOf = (span: Tracer.Span): string | undefined =>
+  Option.getOrUndefined(span.parent)?.spanId;
 
 // S13. Plant: run the call under a new root span (the provider span is no child of the frame's); put the event on `transport.serve` itself.
 it.live.prop(
@@ -758,7 +836,10 @@ it.live.prop(
           const { object } = yield* fresh;
           const client = yield* signedIn(object, "traced");
 
-          yield* send(client.ledger, `t/${stream}`, `i-${id}`, { type: `T${type}`, body: { body } });
+          yield* send(client.ledger, `t/${stream}`, `i-${id}`, {
+            type: `T${type}`,
+            body: { body },
+          });
 
           const dropping = yield* rawSignedIn(object, "dropping");
 
@@ -768,11 +849,14 @@ it.live.prop(
           const refusing = yield* rawSignedIn(object, "refusing");
 
           yield* refusing.send("value", { _tag: "Append", ref: 0 });
-          expect(yield* soon(() => Option.isSome(refusing.ended())), "a call before Open ends the connection").toBe(
-            true,
-          );
           expect(
-            yield* soon(() => watch.spans.some((span) => eventsOf(span).includes("ledger.serve.dropped"))),
+            yield* soon(() => Option.isSome(refusing.ended())),
+            "a call before Open ends the connection",
+          ).toBe(true);
+          expect(
+            yield* soon(() =>
+              watch.spans.some((span) => eventsOf(span).includes("ledger.serve.dropped")),
+            ),
             "dropped",
           ).toBe(true);
         }),
@@ -781,13 +865,18 @@ it.live.prop(
       const spans = watch.spans;
       const byId = new Map(spans.map((span) => [span.spanId, span]));
       const client = spans.find((span) => span.name === "ledger.append" && span.kind === "client");
-      const provider = spans.find((span) => span.name === "ledger.append" && span.kind !== "client");
+      const provider = spans.find(
+        (span) => span.name === "ledger.append" && span.kind !== "client",
+      );
       const frame = provider === undefined ? undefined : byId.get(parentOf(provider) ?? "");
 
-      expect(frame?.name, "the provider span's parent is a transport.serve span").toBe("transport.serve");
-      expect(frame === undefined ? undefined : parentOf(frame), "whose parent is the command's client span").toBe(
-        client?.spanId,
+      expect(frame?.name, "the provider span's parent is a transport.serve span").toBe(
+        "transport.serve",
       );
+      expect(
+        frame === undefined ? undefined : parentOf(frame),
+        "whose parent is the command's client span",
+      ).toBe(client?.spanId);
       expect(provider?.traceId, "in the command's trace").toBe(client?.traceId);
 
       for (const name of ["ledger.serve.refused", "ledger.serve.dropped"]) {
@@ -800,7 +889,9 @@ it.live.prop(
         ).toBe("transport.serve");
       }
 
-      for (const span of spans.filter((each) => each.name === "transport.serve" || each.name === "ledger.serve")) {
+      for (const span of spans.filter(
+        (each) => each.name === "transport.serve" || each.name === "ledger.serve",
+      )) {
         const text = JSON.stringify([...span.attributes]);
 
         for (const secret of [`t/${stream}`, `i-${id}`, `T${type}`, body]) {
@@ -833,7 +924,9 @@ it.live.prop(
             entry: { type: "T", body: {} },
           });
 
-          expect(yield* soon(() => Option.isSome(client.ended())), "the connection ends").toBe(true);
+          expect(yield* soon(() => Option.isSome(client.ended())), "the connection ends").toBe(
+            true,
+          );
           expect(standIn.rows(), "nothing is appended").toEqual([]);
         }),
       ).pipe(Effect.withTracer(watch.tracer));
@@ -891,7 +984,10 @@ it.effect.prop(
         const plain = withSockets(yield* standInScoped());
         const signing = withSockets(yield* standInScoped());
         const Unsigned = LedgerObject(defaults, { waker: () => world.waker });
-        const Signed = LedgerObject(defaults, { waker: () => world.waker, signIn: testSignIn().signIn });
+        const Signed = LedgerObject(defaults, {
+          waker: () => world.waker,
+          signIn: testSignIn().signIn,
+        });
         const unsigned = new Unsigned(plain.state, {});
         const signed = new Signed(signing.state, {});
         const url = `https://ledger.test/${path}`;
@@ -902,11 +998,14 @@ it.effect.prop(
         const header = Arr.getUnsafe(["", "h2c", "WebSocketx"], upgrade);
 
         expect(yield* status(unsigned, {}), "no sign-in: a plain request").toBe(404);
-        expect(yield* status(unsigned, { Upgrade: "websocket" }), "no sign-in: an upgrade").toBe(404);
-        expect(plain.accepted, "no sign-in: no socket accepted").toEqual([]);
-        expect(yield* status(signed, header === "" ? {} : { Upgrade: header }), "a sign-in: no websocket upgrade").toBe(
-          426,
+        expect(yield* status(unsigned, { Upgrade: "websocket" }), "no sign-in: an upgrade").toBe(
+          404,
         );
+        expect(plain.accepted, "no sign-in: no socket accepted").toEqual([]);
+        expect(
+          yield* status(signed, header === "" ? {} : { Upgrade: header }),
+          "a sign-in: no websocket upgrade",
+        ).toBe(426);
         expect(signing.accepted, "a sign-in: no socket accepted").toEqual([]);
       }),
     ),

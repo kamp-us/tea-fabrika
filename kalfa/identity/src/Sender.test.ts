@@ -2,6 +2,7 @@
 // what they mean. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Equal, Schema } from "effect";
+
 import * as Ids from "./Ids.ts";
 import { idText, pairs, SEED } from "./Keys.test-support.ts";
 import { Sender } from "./Sender.ts";
@@ -44,11 +45,18 @@ it.effect.prop(
       ).toEqual(Sender.cases.agent.make({ id, name, actsFor }));
 
       const fields = new Set(
-        Object.values(Sender.cases).flatMap((each) => Object.keys(each.fields).filter((field) => field !== "_tag")),
+        Object.values(Sender.cases).flatMap((each) =>
+          Object.keys(each.fields).filter((field) => field !== "_tag"),
+        ),
       );
 
       expect([...fields].toSorted(), "the field names").toEqual(["actsFor", "id", "key", "name"]);
-      expect(Object.keys(Sender.cases).toSorted(), "the four kinds").toEqual(["agent", "command", "hands", "window"]);
+      expect(Object.keys(Sender.cases).toSorted(), "the four kinds").toEqual([
+        "agent",
+        "command",
+        "hands",
+        "window",
+      ]);
     }),
   { arbitrary: { runs: 200, seed: SEED } },
 );

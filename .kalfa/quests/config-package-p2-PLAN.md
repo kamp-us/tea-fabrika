@@ -24,12 +24,12 @@ expect(Object.keys(manifest.dependencies).sort()).toEqual([
 
 [Merged #3035](https://github.com/kamp-us/tea-fabrika/pull/3035), `5baff32ece196be9936943db06035de2ccea5e8a`, added `ajv: catalog:` to `dependencies` and the runtime import to [`JsonSchema.ts`](../../kalfa/config/src/JsonSchema.ts#L13). The P2 file is byte-identical before and after that merge, at `e4fe248d65c73abdcb6ed02e3eddefee85442486` and at this plan's base. In the [historical failed integration job](https://github.com/kamp-us/tea-fabrika/actions/runs/46664696876/job/142703484130#step:7:701), P2 failed at line 251 with only `+ ajv`. That run did not reach the remaining P2 checks or keep an archive. The lead also reproduced the same assertion failure at the plan base.
 
-| Direct runtime dependency | Public path in the package | Packed value at base |
-|---|---|---|
-| `@decimalturn/toml-patch` | `./TomlParser` → `internal/toml` → `stringify`, used when editing text | `3.3.2` |
-| `@kalfa/diagnostics` | `./Snapshot` imports `Hidden`; `.` → `SettingGroup` → `internal/error` imports `Diagnostic` and `Hidden` | `0.0.0` |
-| `ajv` | `./JsonSchema` imports `Ajv2020` from `ajv/dist/2020.js` and constructs it at module load; `.` → `SettingGroup` → `internal/schema` → `JsonSchema`, and `./Cli` → `internal/schema` → `JsonSchema` | `8.20.0` |
-| `toml-eslint-parser` | `./TomlParser` → `internal/toml` → `parseTOML`, `getStaticTOMLValue`, `ParseError` | `1.0.3` |
+| Direct runtime dependency | Public path in the package                                                                                                                                                                         | Packed value at base |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `@decimalturn/toml-patch` | `./TomlParser` → `internal/toml` → `stringify`, used when editing text                                                                                                                             | `3.3.2`              |
+| `@kalfa/diagnostics`      | `./Snapshot` imports `Hidden`; `.` → `SettingGroup` → `internal/error` imports `Diagnostic` and `Hidden`                                                                                           | `0.0.0`              |
+| `ajv`                     | `./JsonSchema` imports `Ajv2020` from `ajv/dist/2020.js` and constructs it at module load; `.` → `SettingGroup` → `internal/schema` → `JsonSchema`, and `./Cli` → `internal/schema` → `JsonSchema` | `8.20.0`             |
+| `toml-eslint-parser`      | `./TomlParser` → `internal/toml` → `parseTOML`, `getStaticTOMLValue`, `ParseError`                                                                                                                 | `1.0.3`              |
 
 The sorted `dependencies` keys in [`package.json`](../../kalfa/config/package.json) and in the disposable archive match. Compared to P2, the only addition is `ajv`; no keys are removed. `effect` is a public runtime import but is in `peerDependencies` only in the archive (`4.1.3`); workspace development use does not make it a second direct dependency. Neither transitive dependencies nor dev tools belong on this list. The [lockfile's config importer](../../pnpm-lock.yaml#L772) pins Ajv 8.20.0 and the existing Effect 4.1.3, Rslib 1.0.5, Vitest 5.1.2 and TypeScript 7.0.2; the root pins pnpm 12.16.1. The installed Ajv 8.20.0 `dist/2020.js` has the named `Ajv2020` export used by config. No new API, schema, type, helper, setting or glossary word is needed.
 
@@ -42,8 +42,8 @@ The sorted `dependencies` keys in [`package.json`](../../kalfa/config/package.js
 
 ## Laws
 
-| Law | Kind | Inputs and plant |
-|---|---|---|
+| Law                                                                                       | Kind                                                                                                                | Inputs and plant                                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | P2: the installed archive's sorted direct `dependencies` keys equal the four pinned names | Integration test, existing [`Package.integration.test.ts`](../../kalfa/config/src/Package.integration.test.ts#L251) | Use the real archive for (a). Keep the old three-key expectation: (a) is red with only `+ ajv`, observed. For the exactness check, omit Ajv in (b) or add a fifth plain external dependency in (c): both must be red at equality. A subset check misses one of these faults. Review the literal for independence from the workspace manifest. |
 
 Keep the installed manifest decoder, public exports and dist file checks, Diagnostics version and archive checks, exact Effect peer check, dependency name and version restrictions, runtime smoke and declaration check, all four installed-copy refusals and the restored positive, archive digest and receipt unchanged. Do not add a dependency version assertion, derive the list from the manifest, or change equality to containment. The test of the installed artifact belongs in integration: a fixture can show the equality fails, but only the real pack/install can show pnpm's rewrites and Node's installed resolution.
@@ -58,11 +58,11 @@ Use fixed scenarios, not a property generator: the contract is one finite list o
 
 ## Files
 
-| File | Product lines expected | Change |
-|---|---:|---|
-| `.kalfa/quests/config-package-p2-PLAN.md` | 0 | Plan and evidence. |
-| `kalfa/config/src/Package.integration.test.ts` | 0 | One test line for `"ajv"`; rewrite the stale ticket 1310 C4 header count to say Diagnostics is a runtime dependency and the packed list is exact, keeping its existing plant. |
-| `kalfa/config/README.md` | 0 | In [Public modules](../../kalfa/config/README.md#L399), add Ajv for JSON Schema rules to the existing runtime dependency sentence. Keep the TOML and Diagnostics descriptions and Effect's peer role. The README ships inside the archive; only this prose changes. |
+| File                                           | Product lines expected | Change                                                                                                                                                                                                                                                              |
+| ---------------------------------------------- | ---------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.kalfa/quests/config-package-p2-PLAN.md`      |                      0 | Plan and evidence.                                                                                                                                                                                                                                                  |
+| `kalfa/config/src/Package.integration.test.ts` |                      0 | One test line for `"ajv"`; rewrite the stale ticket 1310 C4 header count to say Diagnostics is a runtime dependency and the packed list is exact, keeping its existing plant.                                                                                       |
+| `kalfa/config/README.md`                       |                      0 | In [Public modules](../../kalfa/config/README.md#L399), add Ajv for JSON Schema rules to the existing runtime dependency sentence. Keep the TOML and Diagnostics descriptions and Effect's peer role. The README ships inside the archive; only this prose changes. |
 
 ## Size
 

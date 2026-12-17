@@ -5,10 +5,10 @@
 // is not. Plant (after build): let select keep `collected` tasks.
 import { expect, it } from "@effect/vitest";
 import { Result, Schema, Match } from "effect";
+import * as Arr from "effect/Array";
+
 import * as Id from "../Id.ts";
 import { type Task, Request, Executor, Result as TaskResult, State } from "../tasks/Task.ts";
-
-import * as Arr from "effect/Array";
 import * as TaskAccess from "./TaskAccess.ts";
 
 const Item = Schema.Struct({
@@ -36,7 +36,9 @@ const taskFor = (a: typeof AnyItem.Type): Task => {
     Match.when("requested", () => State.cases.requested.make({ request: a.request })),
     Match.when("assigned", () => State.cases.assigned.make({ request: a.request, assignment })),
     Match.when("started", () => State.cases.started.make({ request: a.request, assignment })),
-    Match.when("finished", () => State.cases.finished.make({ request: a.request, assignment, result: a.result })),
+    Match.when("finished", () =>
+      State.cases.finished.make({ request: a.request, assignment, result: a.result }),
+    ),
     Match.orElse(() =>
       State.cases.collected.make({
         request: a.request,
@@ -64,7 +66,9 @@ it.prop(
     const tasks = Arr.map(items, (item) => taskFor({ ...item, matching: true }));
 
     const subjects = Arr.flatMap(tasks, (j) =>
-      j.state._tag === "absent" ? [] : [{ process: j.state.request.process, key: j.state.request.target }],
+      j.state._tag === "absent"
+        ? []
+        : [{ process: j.state.request.process, key: j.state.request.target }],
     );
 
     for (const subject of [{ key, process }, ...subjects]) {
@@ -109,7 +113,9 @@ it.prop(
       expect(TaskAccess.owns(task, { ...identity, execution: state.assignment.execution })).toBe(
         state.assignment.executor.key === identity.key,
       );
-      expect(TaskAccess.owns(task, { ...identity, execution: `${state.assignment.execution}x` })).toBe(false);
+      expect(
+        TaskAccess.owns(task, { ...identity, execution: `${state.assignment.execution}x` }),
+      ).toBe(false);
     }
   },
   { arbitrary: { seed: 119120, runs: 100 } },

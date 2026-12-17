@@ -11,6 +11,7 @@
 // Plant, run once and never kept: in `SettingGroup.ts` add `export { toml } from "./internal/toml.ts"` (or export the
 // `Format` type), and the matching `@ts-expect-error` below is unused, and `Leaked` is no longer `never`: tsc red.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type { Setting, SettingGroup } from "./index.ts";
 import type { Format } from "./internal/format.ts";
 

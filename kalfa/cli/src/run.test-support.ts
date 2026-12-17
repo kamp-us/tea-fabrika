@@ -25,6 +25,7 @@ import {
 } from "effect";
 import { Argument, CliError, Command, Flag } from "effect/cli";
 import { TestConsole } from "effect/testing";
+
 import { Refused } from "./internal/failure.ts";
 import { Packages, Unloaded } from "./internal/packages.ts";
 import { main } from "./internal/run.ts";
@@ -96,7 +97,13 @@ const KIND_IDS = ["control", "format", "surrogate", "separator", "backslash", "w
 
 type Kind = (typeof KIND_IDS)[number];
 
-const ESCAPED_KINDS: ReadonlyArray<Kind> = ["control", "format", "surrogate", "separator", "backslash"];
+const ESCAPED_KINDS: ReadonlyArray<Kind> = [
+  "control",
+  "format",
+  "surrogate",
+  "separator",
+  "backslash",
+];
 
 const ESCAPED = new Set<number>(ESCAPED_KINDS.flatMap((kind) => KINDS[kind]));
 
@@ -166,22 +173,27 @@ const modelEscape = (text: string): string =>
 
       return (
         SHORT[character] ??
-        Array.from({ length: character.length }, (_, unit) => hex(character.charCodeAt(unit))).join("")
+        Array.from({ length: character.length }, (_, unit) => hex(character.charCodeAt(unit))).join(
+          "",
+        )
       );
     })
     .join("");
 
 /** Undoes `modelEscape`: a backslash and one of `bfnrt\` or `u` and four hex digits is the character it names. */
 export const unescape = (text: string): string =>
-  text.replace(/\\(?:u([0-9a-f]{4})|([bfnrt\\]))/g, (_, digits: string | undefined, short: string | undefined) => {
-    if (digits !== undefined) {
-      return String.fromCharCode(Number.parseInt(digits, 16));
-    }
+  text.replace(
+    /\\(?:u([0-9a-f]{4})|([bfnrt\\]))/g,
+    (_, digits: string | undefined, short: string | undefined) => {
+      if (digits !== undefined) {
+        return String.fromCharCode(Number.parseInt(digits, 16));
+      }
 
-    const found = Object.entries(SHORT).find(([, written]) => written === `\\${short}`);
+      const found = Object.entries(SHORT).find(([, written]) => written === `\\${short}`);
 
-    return found?.[0] ?? "";
-  });
+      return found?.[0] ?? "";
+    },
+  );
 
 /** True when a line holds a character of the classes a line must never hold raw. */
 export const holdsRaw = (line: string): boolean =>
@@ -213,9 +225,13 @@ const placeKinds: ReadonlyArray<Kind> = ["control", "format", "surrogate", "sepa
 /** A place whose path holds one text class, or a plain one when no path can hold it (a repo path holds no backslash). */
 export const placeWith = (seed: TextSeed, id: string): Diagnostic.Place => {
   const found =
-    textVariants(seed, placeKinds).find((variant) => variant.id === id) ?? textVariants(seed, placeKinds)[0];
+    textVariants(seed, placeKinds).find((variant) => variant.id === id) ??
+    textVariants(seed, placeKinds)[0];
 
-  return Diagnostic.Place.cases.repo.make({ path: `src/${found?.text ?? "x"}`, line: (seed.pick % 90) + 1 });
+  return Diagnostic.Place.cases.repo.make({
+    path: `src/${found?.text ?? "x"}`,
+    line: (seed.pick % 90) + 1,
+  });
 };
 
 /** The places a seed makes, one of each kind, the two with paths carrying a member of each class in turn. */
@@ -238,12 +254,22 @@ export const drawPlaces = (seed: TextSeed): ReadonlyArray<Diagnostic.Place> => {
 // ---- what a handler does
 
 /** What a handler may stop with: a failure that carries a message, or a value that carries none. */
-export type Stop = Broken | Error | { readonly code: number } | { readonly message: number } | string | number | null;
+export type Stop =
+  | Broken
+  | Error
+  | { readonly code: number }
+  | { readonly message: number }
+  | string
+  | number
+  | null;
 
 /** A failure that carries a message, as a tagged error does. */
-export class Broken extends Schema.TaggedError<Broken, { readonly brand: unique symbol }>()("Broken", {
-  message: Schema.String,
-}) {}
+export class Broken extends Schema.TaggedError<Broken, { readonly brand: unique symbol }>()(
+  "Broken",
+  {
+    message: Schema.String,
+  },
+) {}
 
 /** One step of a handler, in the order it runs. */
 export type Step = Data.TaggedEnum<{
@@ -281,7 +307,8 @@ const interpret = Effect.fn("handler.act")(function* (
             : Diagnostics.report(declared, report);
         },
         Probe: () => Effect.flatMap(Probe, (probe) => Console.log(probe.value)),
-        Resolve: ({ segments }) => Effect.flatMap(Path.Path, (path) => Console.log(path.resolve(...segments))),
+        Resolve: ({ segments }) =>
+          Effect.flatMap(Path.Path, (path) => Console.log(path.resolve(...segments))),
         Fail: ({ value }) => Effect.fail(value),
         Die: ({ value }) => Effect.die(value),
         Interrupt: () => Effect.interrupt,
@@ -303,12 +330,17 @@ export interface SubcommandSpec {
  * argument; `<root> need` takes one required argument; `<root> bare` is a command with no handler of its own below it.
  */
 export const buildSubcommand = (spec: SubcommandSpec, ran: Ran): Subcommand.Subcommand => {
-  const declared = spec.codes.map((code) => Diagnostic.make(code, { explain: "A code made to fill a list." }));
+  const declared = spec.codes.map((code) =>
+    Diagnostic.make(code, { explain: "A code made to fill a list." }),
+  );
   const byName = new Map(declared.map((one): [string, Diagnostic.Declared] => [one.code, one]));
 
   const act = Command.make(
     "act",
-    { label: Flag.optional(Flag.String("label")), target: Argument.optional(Argument.String("target")) },
+    {
+      label: Flag.optional(Flag.String("label")),
+      target: Argument.optional(Argument.String("target")),
+    },
     () => interpret(spec.script, byName, ran),
   );
 
@@ -356,7 +388,9 @@ export const toSpecifier = (name: string, subpath: string): string =>
  * `Packages` on a repo in memory. A resolve that refuses and an import that throws are what Node gives, so the stand-in
  * fails as `layerNode` does: with an `Unloaded` that holds only its reason. The field and the subpath are put to it by `load.ts`.
  */
-export const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; readonly calls: Array<Call> } => {
+export const standIn = (
+  repo: Repo,
+): { readonly layer: Layer.Layer<Packages>; readonly calls: Array<Call> } => {
   const calls: Array<Call> = [];
 
   const layer = Layer.succeed(Packages, {
@@ -370,7 +404,9 @@ export const standIn = (repo: Repo): { readonly layer: Layer.Layer<Packages>; re
       Effect.sync(() => {
         calls.push(Call.Read({ name }));
 
-        return Option.fromNullishOr(Object.hasOwn(repo.installed, name) ? repo.installed[name] : undefined);
+        return Option.fromNullishOr(
+          Object.hasOwn(repo.installed, name) ? repo.installed[name] : undefined,
+        );
       }),
     load: (pkg, specifier) =>
       Effect.suspend(() => {
@@ -399,7 +435,10 @@ export interface SpanRecord {
   readonly spanId: string;
   readonly parent: string | undefined;
   readonly attributes: ReadonlyMap<string, unknown>;
-  readonly events: ReadonlyArray<{ readonly name: string; readonly attributes: Record<string, unknown> | undefined }>;
+  readonly events: ReadonlyArray<{
+    readonly name: string;
+    readonly attributes: Record<string, unknown> | undefined;
+  }>;
   readonly ended: boolean;
 }
 
@@ -431,7 +470,10 @@ export const recording = () => {
 };
 
 /** Every span between a span and the root, nearest first. */
-export const ancestors = (spans: ReadonlyArray<SpanRecord>, span: SpanRecord): ReadonlyArray<SpanRecord> => {
+export const ancestors = (
+  spans: ReadonlyArray<SpanRecord>,
+  span: SpanRecord,
+): ReadonlyArray<SpanRecord> => {
   const found: Array<SpanRecord> = [];
   let next = span.parent;
 
@@ -463,7 +505,11 @@ export interface Run {
 }
 
 /** Runs `main` on a repo, under the recording tracer, and reads what it wrote and asked for. */
-export const runOn = (repo: Repo, args: ReadonlyArray<string>, environment: Layer.Layer<never> = Layer.empty) =>
+export const runOn = (
+  repo: Repo,
+  args: ReadonlyArray<string>,
+  environment: Layer.Layer<never> = Layer.empty,
+) =>
   Effect.gen(function* () {
     const world = standIn(repo);
     const tracer = recording();
@@ -490,7 +536,11 @@ export const runOn = (repo: Repo, args: ReadonlyArray<string>, environment: Laye
 
 type List = "dependencies" | "devDependencies" | "optionalDependencies";
 
-export const LISTS: ReadonlyArray<List> = ["dependencies", "devDependencies", "optionalDependencies"];
+export const LISTS: ReadonlyArray<List> = [
+  "dependencies",
+  "devDependencies",
+  "optionalDependencies",
+];
 
 /** One dependency of a repo: what its manifest says, label it is listed, whether it is installed and what its entry is. */
 export interface Dep {
@@ -519,7 +569,9 @@ export const buildRepo = (
   } = {},
 ): Repo => {
   const listed = (list: List): Record<string, string> =>
-    Object.fromEntries(deps.filter((dep) => dep.lists.includes(list)).map((dep) => [dep.name, "1.0.0"]));
+    Object.fromEntries(
+      deps.filter((dep) => dep.lists.includes(list)).map((dep) => [dep.name, "1.0.0"]),
+    );
 
   const lists = Object.fromEntries(
     LISTS.map((list) => [list, listed(list)] as const).filter(
@@ -528,7 +580,9 @@ export const buildRepo = (
   );
 
   const own = (dep: Dep): Record<string, unknown> =>
-    dep.own === undefined ? {} : { dependencies: Object.fromEntries(dep.own.map((name) => [name, "1.0.0"])) };
+    dep.own === undefined
+      ? {}
+      : { dependencies: Object.fromEntries(dep.own.map((name) => [name, "1.0.0"])) };
 
   const manifestText = (dep: Dep): string =>
     dep.text ??
@@ -542,14 +596,18 @@ export const buildRepo = (
   const cliPath = (dep: Dep): string | undefined => {
     const field = dep.kalfa;
 
-    return Predicate.hasProperty(field, "cli") && Predicate.isString(field.cli) ? field.cli : undefined;
+    return Predicate.hasProperty(field, "cli") && Predicate.isString(field.cli)
+      ? field.cli
+      : undefined;
   };
 
   return {
     folder,
     ...(options.here === undefined ? {} : { here: options.here }),
     root: "root" in options ? options.root : JSON.stringify({ name: "demo-repo", ...lists }),
-    installed: Object.fromEntries(deps.filter((dep) => dep.installed).map((dep) => [dep.name, manifestText(dep)])),
+    installed: Object.fromEntries(
+      deps.filter((dep) => dep.installed).map((dep) => [dep.name, manifestText(dep)]),
+    ),
     entries: {
       ...Object.fromEntries(
         deps.flatMap((dep) => {
@@ -566,8 +624,10 @@ export const buildRepo = (
 };
 
 /** The `module` entry that exports a subcommand, and whatever else is given beside it. */
-export const exporting = (subcommand: Subcommand.Subcommand, beside: Record<string, unknown> = {}): Entry =>
-  Entry.Module({ exports: { ...beside, subcommand } });
+export const exporting = (
+  subcommand: Subcommand.Subcommand,
+  beside: Record<string, unknown> = {},
+): Entry => Entry.Module({ exports: { ...beside, subcommand } });
 
 // ---- a whole drawn world
 
@@ -588,7 +648,9 @@ export const seed: Arbitrary.Arbitrary<Seed> = Arbitrary.all({
 
 /** A distinct package name for the i-th word: some are scoped. */
 export const packageName = (s: Seed, index: number): string =>
-  index % 3 === 2 ? `@${at(s.words, index + 5)}/p${index}${at(s.words, index)}` : `p${index}${at(s.words, index)}`;
+  index % 3 === 2
+    ? `@${at(s.words, index + 5)}/p${index}${at(s.words, index)}`
+    : `p${index}${at(s.words, index)}`;
 
 /** A distinct root name for the i-th word, as the rule of a root name allows. */
 // Counted down, so that the root names sort the other way round from the packages that hold them (a package's name is
@@ -596,10 +658,17 @@ export const packageName = (s: Seed, index: number): string =>
 const rootName = (s: Seed, index: number): string => `r${9 - index}${at(s.words, index + 7)}`;
 
 /** The spec of a subcommand: its root, a script, and a code of its own. */
-export const subcommandSpec = (s: Seed, index: number, script: ReadonlyArray<Step>): SubcommandSpec => ({
+export const subcommandSpec = (
+  s: Seed,
+  index: number,
+  script: ReadonlyArray<Step>,
+): SubcommandSpec => ({
   root: rootName(s, index),
   script,
-  codes: [`${rootName(s, index)}/${at(s.words, index + 1)}`, `${rootName(s, index)}/${at(s.words, index + 2)}x`],
+  codes: [
+    `${rootName(s, index)}/${at(s.words, index + 1)}`,
+    `${rootName(s, index)}/${at(s.words, index + 2)}x`,
+  ],
   probe: `probe-${index}-${at(s.words, index + 3)}`,
 });
 
@@ -624,14 +693,22 @@ export const NO_MESSAGE_TEXT = "the subcommand stopped with a value that has no 
 
 const tree = (subs: ReadonlyArray<Subcommand.Subcommand>) =>
   Command.make("kalfa").pipe(
-    Command.withSubcommands(subs.toSorted((a, b) => (a.name < b.name ? -1 : 1)).map((sub) => sub.command)),
+    Command.withSubcommands(
+      subs.toSorted((a, b) => (a.name < b.name ? -1 : 1)).map((sub) => sub.command),
+    ),
   );
 
 /** What effect/cli alone does on these arguments over the subcommands' tree: what it printed to its log, and its refusal. */
-export const reference = (subs: ReadonlyArray<Subcommand.Subcommand>, args: ReadonlyArray<string>, version: string) =>
+export const reference = (
+  subs: ReadonlyArray<Subcommand.Subcommand>,
+  args: ReadonlyArray<string>,
+  version: string,
+) =>
   Effect.gen(function* () {
     const before = (yield* TestConsole.logLines).length;
-    const exit = yield* Effect.exit(Command.runWith(tree(subs), { version, renderErrors: false })(args));
+    const exit = yield* Effect.exit(
+      Command.runWith(tree(subs), { version, renderErrors: false })(args),
+    );
     const log = (yield* TestConsole.logLines).slice(before).map(String);
 
     const found = Exit.isFailure(exit) ? Cause.findError(exit.cause) : undefined;
@@ -661,6 +738,7 @@ export const packageVersion: Effect.Effect<string> = Effect.gen(function* () {
   const path = yield* Path.Path;
   const text = yield* fs.readFileString(path.resolve(import.meta.dirname, "..", "package.json"));
 
-  return (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({ version: Schema.String })))(text))
-    .version;
+  return (yield* Schema.decodeUnknownEffect(
+    Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+  )(text)).version;
 }).pipe(Effect.provide(NodeServices.layer), Effect.orDie);

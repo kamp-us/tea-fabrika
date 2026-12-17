@@ -11,12 +11,16 @@
 import { type InputMsgOf, memoryStorage, offer, start, viewOf } from "@kampus/fabrika-old";
 import { pullRequestsOf, type Shown, tracker } from "@tea-fabrika/tracker";
 import { Effect, Layer, Option, Ref, Schema, Stream } from "effect";
+
 import { agentLedger } from "./agent-session.ts";
 
 export { AGENT_KEY } from "./agent-session.ts";
 
 /** One write a post tells the tracker, as its window sends it: a file, a comment or a close. */
-export type Post = Extract<InputMsgOf<typeof tracker>, { readonly type: "file" | "comment" | "close" }>;
+export type Post = Extract<
+  InputMsgOf<typeof tracker>,
+  { readonly type: "file" | "comment" | "close" }
+>;
 
 /** A post the tracker refused, with why in words. */
 class PostFailed extends Schema.TaggedError<PostFailed>()("PostFailed", {
@@ -74,7 +78,9 @@ export const post = (home: string, name: string, writes: ReadonlyArray<Post>) =>
     const refused = yield* Ref.make<string | null>(null);
     yield* writing.run.machines.tickets.changes.pipe(
       Stream.runForEach((s) =>
-        s?.failed == null ? Effect.void : Ref.update(refused, (first) => first ?? s.failed?.why ?? null),
+        s?.failed == null
+          ? Effect.void
+          : Ref.update(refused, (first) => first ?? s.failed?.why ?? null),
       ),
       Effect.forkScoped,
     );

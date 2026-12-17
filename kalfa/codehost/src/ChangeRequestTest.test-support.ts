@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, Redacted, Result } from "effect";
+
 import { changeScene, type ChangeWorld, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { plain, SEED, shown, traced, withMost } from "./CodeHost.test-support.ts";
@@ -28,7 +29,10 @@ export interface ChangeRequestSubject<R> {
     name: ChangeWorld["branches"][number]["name"],
   ) => Effect.Effect<Option.Option<ChangeWorld["newest"]>, never, R>;
   readonly comments: Effect.Effect<ReadonlyArray<HeldComment>, never, R>;
-  readonly trouble: (name: "open" | "close", trouble: Option.Option<Trouble>) => Effect.Effect<void, never, R>;
+  readonly trouble: (
+    name: "open" | "close",
+    trouble: Option.Option<Trouble>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 export const CHANGE_REQUEST_LAWS = ["CR1", "CR2", "CR3-repeat", "CR5", "CR7-adapter"] as const;
@@ -37,7 +41,9 @@ export const readChange = (id: ChangeRequest.ChangeRequestId) =>
   CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(id)));
 
 const readList = (repository: ChangeWorld["repository"]) =>
-  CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequests(repository, new ChangeRequest.Filter({}))));
+  CodeHost.CodeHost.use((host) =>
+    host.get(Read.Read.changeRequests(repository, new ChangeRequest.Filter({}))),
+  );
 
 const outcome = <E extends { readonly _tag: string }, A>(result: Result.Result<A, E>) =>
   Result.isFailure(result) ? result.failure._tag : "success";
@@ -59,7 +65,11 @@ export const changeRequestSuite = <R>(
     world: ChangeWorld,
     changeRequests: ChangeRequestSeed["changeRequests"] = [],
     branches = world.branches,
-  ) => subject.host({ branches, changeRequests, issues: [world.issue], author: world.author.account }, withMost(1000));
+  ) =>
+    subject.host(
+      { branches, changeRequests, issues: [world.issue], author: world.author.account },
+      withMost(1000),
+    );
 
   describe(`${name}: change request write laws`, () => {
     it.effect.prop(
@@ -78,7 +88,11 @@ export const changeRequestSuite = <R>(
               held: [world.open, world.closed, world.merged, ...world.near, world.remote],
               newest: world.newest,
             },
-            { ask: fork, held: [world.draft, world.closed, world.remote], newest: world.forkCommit },
+            {
+              ask: fork,
+              held: [world.draft, world.closed, world.remote],
+              newest: world.forkCommit,
+            },
           ];
           for (const { ask, held, newest } of cases) {
             yield* Effect.gen(function* () {
@@ -95,7 +109,9 @@ export const changeRequestSuite = <R>(
                 author: world.author,
               });
               expect(yield* readChange(opened.id)).toEqual(Option.some(opened));
-              expect(yield* Effect.forEach(held, (each) => readChange(each.id))).toEqual(held.map(Option.some));
+              expect(yield* Effect.forEach(held, (each) => readChange(each.id))).toEqual(
+                held.map(Option.some),
+              );
               expect(yield* branchHeads).toEqual(before);
             }).pipe(Effect.provide(layer(world, held)));
           }
@@ -128,7 +144,9 @@ export const changeRequestSuite = <R>(
             yield* Effect.gen(function* () {
               const before = yield* readList(world.repository);
               const heads = yield* branchHeads;
-              expect(outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask)))).toBe(tag);
+              expect(
+                outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask))),
+              ).toBe(tag);
               expect(yield* readList(world.repository)).toEqual(before);
               expect(yield* branchHeads).toEqual(heads);
             }).pipe(Effect.provide(layer(world, held, branches)));
@@ -144,7 +162,14 @@ export const changeRequestSuite = <R>(
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = changeWorld(drawn);
-          const held = [world.draft, world.open, world.closed, world.merged, world.remote, world.remoteMissing];
+          const held = [
+            world.draft,
+            world.open,
+            world.closed,
+            world.merged,
+            world.remote,
+            world.remoteMissing,
+          ];
           for (const change of [world.draft, world.open, world.closed]) {
             for (const note of [undefined, world.note]) {
               yield* Effect.gen(function* () {
@@ -156,7 +181,9 @@ export const changeRequestSuite = <R>(
                   const comments = yield* subject.comments;
                   expect(comments).toHaveLength(note === undefined ? 0 : count);
                   for (const each of comments) {
-                    expect(each.on).toEqual(onChangeRequest(change.id.repository, change.id.number));
+                    expect(each.on).toEqual(
+                      onChangeRequest(change.id.repository, change.id.number),
+                    );
                     expect(each.text).toBe(note);
                   }
                   expect(yield* readChange(world.remote.id)).toEqual(Option.some(world.remote));
@@ -174,7 +201,9 @@ export const changeRequestSuite = <R>(
               expect(Result.getFailure(result)).toMatchObject({ value: { id } });
             }
             expect(yield* subject.comments).toEqual([]);
-            expect(yield* Effect.forEach(held, (each) => readChange(each.id))).toEqual(held.map(Option.some));
+            expect(yield* Effect.forEach(held, (each) => readChange(each.id))).toEqual(
+              held.map(Option.some),
+            );
           }).pipe(Effect.provide(layer(world, held)));
           yield* done("CR2");
         }),
@@ -190,7 +219,10 @@ export const changeRequestSuite = <R>(
           for (const ask of world.asks) {
             yield* Effect.gen(function* () {
               const opened = yield* ChangeRequests.openOrFind(world.repository, ask);
-              yield* subject.trouble("open", Option.some(new Errors.HostRefused({ reason: "denied" })));
+              yield* subject.trouble(
+                "open",
+                Option.some(new Errors.HostRefused({ reason: "denied" })),
+              );
               const changed = new ChangeRequests.OpenAsk({
                 ...ask,
                 target: world.open.target,
@@ -223,12 +255,18 @@ export const changeRequestSuite = <R>(
           for (const [trouble, tag, applied] of troubles) {
             yield* Effect.gen(function* () {
               yield* subject.trouble("open", Option.some(trouble));
-              expect(outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask)))).toBe(tag);
+              expect(
+                outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask))),
+              ).toBe(tag);
               const after = yield* readList(world.repository);
               expect(after).toHaveLength(applied ? 2 : 1);
               expect(after[0]).toEqual(world.closed);
               if (applied) {
-                expect(after[1]).toMatchObject({ _tag: "Draft", title: ask.title, newest: world.newest });
+                expect(after[1]).toMatchObject({
+                  _tag: "Draft",
+                  title: ask.title,
+                  newest: world.newest,
+                });
               }
               yield* subject.trouble("open", Option.none());
               const opened = yield* ChangeRequests.openOrFind(world.repository, ask);
@@ -243,14 +281,19 @@ export const changeRequestSuite = <R>(
                   ? Option.some(plain(new ChangeRequest.Closed({ ...change, _tag: "Closed" })))
                   : Option.map(before, plain);
                 yield* subject.trouble("close", Option.some(trouble));
-                expect(outcome(yield* Effect.result(ChangeRequests.close(change.id, world.note)))).toBe(tag);
+                expect(
+                  outcome(yield* Effect.result(ChangeRequests.close(change.id, world.note))),
+                ).toBe(tag);
                 expect(Option.map(yield* readChange(change.id), plain)).toEqual(expected);
                 const comments = (yield* subject.comments).map(plainComment);
                 if (applied) {
                   expect(comments).toHaveLength(beforeComments.length + 1);
                   expect(comments.slice(0, beforeComments.length)).toEqual(beforeComments);
                   expect(comments.slice(beforeComments.length)).toMatchObject([
-                    { text: world.note, on: `OnChangeRequest ${change.id.repository}#${change.id.number}` },
+                    {
+                      text: world.note,
+                      on: `OnChangeRequest ${change.id.repository}#${change.id.number}`,
+                    },
                   ]);
                 } else {
                   expect(comments).toEqual(beforeComments);
@@ -262,10 +305,12 @@ export const changeRequestSuite = <R>(
             yield* Effect.gen(function* () {
               for (const kind of ["open", "close"] as const)
                 yield* subject.trouble(kind, Option.some({ _tag: "Unclear", applies }));
-              expect(outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask)))).toBe("AlreadyOpen");
-              expect(outcome(yield* Effect.result(ChangeRequests.close(world.merged.id, world.note)))).toBe(
-                "ChangeRequestEnded",
-              );
+              expect(
+                outcome(yield* Effect.result(ChangeRequests.open(world.repository, ask))),
+              ).toBe("AlreadyOpen");
+              expect(
+                outcome(yield* Effect.result(ChangeRequests.close(world.merged.id, world.note))),
+              ).toBe("ChangeRequestEnded");
               expect(yield* readList(world.repository)).toEqual([world.merged, world.draft]);
               expect(yield* subject.comments).toEqual([]);
             }).pipe(Effect.provide(layer(world, [world.draft, world.merged])));
@@ -288,20 +333,28 @@ export const changeRequestSuite = <R>(
               expect(Reflect.ownKeys(writer)).toEqual(["write"]);
               expect(Reflect.set(writer, "write", undefined)).toBe(false);
             }
-            const { answer: opened, spans: opening } = yield* traced(ChangeRequests.openOrFind(world.repository, ask));
-            const { spans: found } = yield* traced(ChangeRequests.openOrFind(world.repository, ask));
+            const { answer: opened, spans: opening } = yield* traced(
+              ChangeRequests.openOrFind(world.repository, ask),
+            );
+            const { spans: found } = yield* traced(
+              ChangeRequests.openOrFind(world.repository, ask),
+            );
             const { spans: closing } = yield* traced(ChangeRequests.close(opened.id, world.note));
             const failure = Option.some(
               new Errors.HostRefused({ reason: "denied", cause: Redacted.make(world.marker) }),
             );
             yield* subject.trouble("close", failure);
-            const { spans: closeRefused } = yield* traced(Effect.result(ChangeRequests.close(opened.id, world.note)));
+            const { spans: closeRefused } = yield* traced(
+              Effect.result(ChangeRequests.close(opened.id, world.note)),
+            );
             yield* subject.trouble("open", failure);
             const { spans: helperRefused } = yield* traced(
               Effect.result(ChangeRequests.openOrFind(world.repository, ask)),
             );
             yield* subject.trouble("open", Option.none());
-            const { answer: forkOpened, spans: direct } = yield* traced(ChangeRequests.open(world.repository, fork));
+            const { answer: forkOpened, spans: direct } = yield* traced(
+              ChangeRequests.open(world.repository, fork),
+            );
             const { spans: refused } = yield* traced(
               Effect.result(
                 ChangeRequests.open(
@@ -312,9 +365,16 @@ export const changeRequestSuite = <R>(
             );
             const repo = { "kalfa.codehost.repository": world.repository };
             const id = { "vcs.change.id": String(opened.id.number) };
-            const branches = { "vcs.ref.head.name": ask.source.name, "vcs.ref.base.name": ask.target };
+            const branches = {
+              "vcs.ref.head.name": ask.source.name,
+              "vcs.ref.base.name": ask.target,
+            };
             const wip = { ...repo, ...branches, ...id, "vcs.change.state": "wip" };
-            const check = (spans: typeof opening, name: string, attributes: Readonly<Record<string, string>>) => {
+            const check = (
+              spans: typeof opening,
+              name: string,
+              attributes: Readonly<Record<string, string>>,
+            ) => {
               const matching = spans.filter((span) => span.name === name);
               expect(matching).toHaveLength(1);
               expect(Object.fromEntries(matching[0]?.attributes ?? [])).toEqual(attributes);
@@ -325,7 +385,11 @@ export const changeRequestSuite = <R>(
             check(found, "codehost.openOrFind", wip);
             expect(found.find((span) => span.name === "codehost.open")).toBeUndefined();
             check(closing, "codehost.close", { ...repo, ...id, "vcs.change.state": "closed" });
-            check(refused, "codehost.open", { ...repo, ...branches, "vcs.ref.base.name": world.open.target });
+            check(refused, "codehost.open", {
+              ...repo,
+              ...branches,
+              "vcs.ref.base.name": world.open.target,
+            });
             check(direct, "codehost.open", {
               ...repo,
               ...branches,

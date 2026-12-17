@@ -3,11 +3,13 @@ import { Result } from "effect";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { decodeKeys, defaults, type Keys } from "../desk/keymap.ts";
 import { type Editor, type EditorCmd, type EditorMsg, editorMachine } from "./machine.ts";
 import { announcement, focusAfter, KeysWindow } from "./window.tsx";
 
-const step = (model: Editor, msg: EditorMsg) => applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg)[0];
+const step = (model: Editor, msg: EditorMsg) =>
+  applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, model, msg)[0];
 
 const table = (text: string): Keys => {
   const read = decodeKeys(text, true);
@@ -27,7 +29,10 @@ const draw = (editor: Editor) =>
 
 describe("today's keyboard shortcuts view", () => {
   it("K18: current keys, source, unbound commands and spoken hints come from the applied table", () => {
-    const read = decodeKeys('prefix = "ctrl+a"\ntezgah.zoom = "cmd+shift+w"\ntezgah.fold = []', true);
+    const read = decodeKeys(
+      'prefix = "ctrl+a"\ntezgah.zoom = "cmd+shift+w"\ntezgah.fold = []',
+      true,
+    );
 
     if (Result.isFailure(read)) {
       throw new Error(read.failure.why);
@@ -38,7 +43,9 @@ describe("today's keyboard shortcuts view", () => {
       type: "select",
       does: "tezgah.zoom",
     })[0];
-    const html = renderToStaticMarkup(createElement(KeysWindow, { keys: read.success, editor: model, send: () => {} }));
+    const html = renderToStaticMarkup(
+      createElement(KeysWindow, { keys: read.success, editor: model, send: () => {} }),
+    );
     expect(html).toContain("Keyboard shortcuts");
     expect(html).toContain("tezgah.zoom");
     expect(html).toContain("yours");
@@ -58,15 +65,18 @@ describe("today's keyboard shortcuts view", () => {
     expect(html).toContain("tsh: <code>zoom</code>");
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain("No commands found.");
-    expect(draw(step(selected(read.success, "tezgah.zoom"), { type: "query", query: "no such command" }))).toContain(
-      "No commands found.",
-    );
+    expect(
+      draw(
+        step(selected(read.success, "tezgah.zoom"), { type: "query", query: "no such command" }),
+      ),
+    ).toContain("No commands found.");
   });
 
   it("K18: settings show their own labels and standalone keys, including Escape", () => {
     const keys = table('prefix = "ctrl+a"\nignore = ["ctrl+escape"]');
     const prefix = draw(selected(keys, "prefix"));
-    const selectedRow = (html: string) => /<li[^>]*aria-selected="true"[^>]*>[\s\S]*?<\/li>/.exec(html)?.[0];
+    const selectedRow = (html: string) =>
+      /<li[^>]*aria-selected="true"[^>]*>[\s\S]*?<\/li>/.exec(html)?.[0];
     expect(selectedRow(prefix)).toContain("Prefix · ctrl+a");
     expect(prefix).toContain('aria-keyshortcuts="Control+A"');
     expect(prefix).toContain("yours");
@@ -154,7 +164,8 @@ describe("today's keyboard shortcuts view", () => {
   });
 
   it("one live region stays mounted and only its words change as recording moves on", () => {
-    const region = (html: string) => /<p id="([^"]+)" class="keys-live" role="status">([^<]*)<\/p>/.exec(html);
+    const region = (html: string) =>
+      /<p id="([^"]+)" class="keys-live" role="status">([^<]*)<\/p>/.exec(html);
     const idle = selected(defaults, "tezgah.zoom");
     expect(region(draw(idle))?.[2]).toBe("");
     const waiting = step(idle, { type: "change" });
@@ -167,7 +178,9 @@ describe("today's keyboard shortcuts view", () => {
       type: "press",
       press: { key: "b", ctrl: true, alt: false, meta: false },
     });
-    expect(announcement(defaults, armed.recording)).toBe("ctrl+b recorded. Press the next key. No time limit.");
+    expect(announcement(defaults, armed.recording)).toBe(
+      "ctrl+b recorded. Press the next key. No time limit.",
+    );
     const candidate = step(armed, {
       type: "press",
       press: { key: "m", ctrl: false, alt: false, meta: false },
@@ -179,7 +192,9 @@ describe("today's keyboard shortcuts view", () => {
   it("names macOS's own keys only on a Mac", () => {
     const editor = selected(defaults, "tezgah.zoom");
     const on = (mac: boolean) =>
-      renderToStaticMarkup(createElement(KeysWindow, { keys: defaults, editor, send: () => {}, mac }));
+      renderToStaticMarkup(
+        createElement(KeysWindow, { keys: defaults, editor, send: () => {}, mac }),
+      );
     expect(on(true)).toContain("macOS owns these keys");
     expect(on(true)).toContain("Quit the app");
     expect(on(false)).not.toContain("macOS");
@@ -201,13 +216,23 @@ describe("today's keyboard shortcuts view", () => {
         version: "v1",
       },
     ];
-    const [saving, cmds] = applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, selected(defaults, "tezgah.zoom"), {
-      type: "unbind",
-    });
+    const [saving, cmds] = applyCell<Editor, EditorMsg, EditorCmd>(
+      editorMachine,
+      selected(defaults, "tezgah.zoom"),
+      {
+        type: "unbind",
+      },
+    );
     const request = cmds[0]?.request ?? "";
     const view = (editor: Editor) =>
-      renderToStaticMarkup(createElement(KeysWindow, { keys: defaults, editor, send: () => {}, changes }));
-    const failed = step(saving, { type: "failed", request, why: "save of keybindings.toml failed" });
+      renderToStaticMarkup(
+        createElement(KeysWindow, { keys: defaults, editor, send: () => {}, changes }),
+      );
+    const failed = step(saving, {
+      type: "failed",
+      request,
+      why: "save of keybindings.toml failed",
+    });
     expect(view(failed)).toContain("Save failed");
     expect(view(failed)).not.toContain("Keys saved.");
     const [again, next] = applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, failed, {
@@ -228,20 +253,26 @@ describe("today's keyboard shortcuts view", () => {
         modified: null,
         before: defaults,
         after: defaults,
-        displaced: [{ does: "tezgah.close" as const, key: { _tag: "after_prefix" as const, key: "x" } }],
+        displaced: [
+          { does: "tezgah.close" as const, key: { _tag: "after_prefix" as const, key: "x" } },
+        ],
         version: "v1",
       },
     ];
     const idle = { ...selected(defaults, "tezgah.zoom"), undo: "v1" };
     const result = (editor: Editor) =>
       /<div tabindex="-1" class="keys-result" role="status">([\s\S]*?)<\/div>/.exec(
-        renderToStaticMarkup(createElement(KeysWindow, { keys: defaults, editor, send: () => {}, changes })),
+        renderToStaticMarkup(
+          createElement(KeysWindow, { keys: defaults, editor, send: () => {}, changes }),
+        ),
       )?.[1] ?? "";
     expect(result(idle)).toContain("Keys saved.");
     expect(result(idle)).toContain("close lost ctrl+b then x.");
     expect(result(idle)).not.toContain("tezgah.close lost");
     expect(result(idle)).toContain("Undo");
-    const [saving] = applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, idle, { type: "unbind" });
+    const [saving] = applyCell<Editor, EditorMsg, EditorCmd>(editorMachine, idle, {
+      type: "unbind",
+    });
     expect(saving.recording._tag).toBe("saving");
     expect(result(saving)).toContain("Saving...");
     expect(result(saving)).not.toContain("Keys saved.");

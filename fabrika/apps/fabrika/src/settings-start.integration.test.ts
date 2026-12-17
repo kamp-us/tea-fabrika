@@ -10,6 +10,7 @@
 //   it has, listens on that port, and stops naming `instance.port` when the port is taken.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import * as Snapshot from "@kalfa/config/Snapshot";
@@ -35,9 +36,9 @@ import {
 } from "effect";
 import { Digest, SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpClient } from "effect/http";
-
 import * as fc from "fast-check";
 import { rolldown } from "rolldown";
+
 import { afterExit, readOutput } from "../e2e/child-output.test-support.ts";
 import { alive } from "../e2e/suite-root.sweep.ts";
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
@@ -46,9 +47,12 @@ import { heldPort } from "./port.test-support.ts";
 import { killWorkerd, workerdPids } from "./workerd.test-support.ts";
 
 /** The proxy answered, but not yet with the reopened Worker: a reply that is retried. */
-class NotReopened extends Schema.TaggedError<NotReopened, { readonly brand: unique symbol }>()("NotReopened", {
-  status: Schema.Int,
-}) {}
+class NotReopened extends Schema.TaggedError<NotReopened, { readonly brand: unique symbol }>()(
+  "NotReopened",
+  {
+    status: Schema.Int,
+  },
+) {}
 
 const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 
@@ -86,7 +90,10 @@ const home = Effect.gen(function* () {
       ? fs.remove(person, { force: true })
       : fs.writeFileString(person, `# the person's\n[instance]\nport = ${port}\n`);
 
-  return { places: { person: { path: person, name: PERSON }, repo: { text: null, name: REPO } }, write };
+  return {
+    places: { person: { path: person, name: PERSON }, repo: { text: null, name: REPO } },
+    write,
+  };
 });
 
 it.effect.prop(
@@ -107,8 +114,14 @@ it.effect.prop(
         Load.load({
           ...h.places,
           repo: { name: REPO, text: source === "repo" ? policy : "" },
-          env: source === "env" ? { FABRIKA_GATEWAY_LIMIT: String(limit), FABRIKA_GATEWAY_WINDOW: String(window) } : {},
-          flags: source === "flags" ? { "gateway.limit": String(limit), "gateway.window": String(window) } : {},
+          env:
+            source === "env"
+              ? { FABRIKA_GATEWAY_LIMIT: String(limit), FABRIKA_GATEWAY_WINDOW: String(window) }
+              : {},
+          flags:
+            source === "flags"
+              ? { "gateway.limit": String(limit), "gateway.window": String(window) }
+              : {},
           version: "0.0.0",
         }),
       );
@@ -122,7 +135,10 @@ it.effect.prop(
 
         if (Exit.isSuccess(result)) {
           expect(result.value.values).toMatchObject({ gatewayLimit: limit, gatewayWindow: window });
-          expect(result.value.snapshot.values).toMatchObject({ "gateway.limit": limit, "gateway.window": window });
+          expect(result.value.snapshot.values).toMatchObject({
+            "gateway.limit": limit,
+            "gateway.window": window,
+          });
         }
       }
     }).pipe(Effect.provide(services)),
@@ -142,7 +158,12 @@ it.effect.prop(
       const h = yield* home;
 
       const result = yield* Effect.exit(
-        Load.load({ ...h.places, env: {}, flags: { "gateway.limit": String(bad) }, version: "0.0.0" }),
+        Load.load({
+          ...h.places,
+          env: {},
+          flags: { "gateway.limit": String(bad) },
+          version: "0.0.0",
+        }),
       );
 
       expect(Exit.isFailure(result)).toBe(true);
@@ -194,7 +215,9 @@ describe("L13, each process start keeps the exact settings and hash it began wit
                   processes.push({
                     port,
                     held: loaded.snapshot,
-                    saved: yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(loaded.snapshot),
+                    saved: yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(
+                      loaded.snapshot,
+                    ),
                   });
                 });
 
@@ -208,7 +231,9 @@ describe("L13, each process start keeps the exact settings and hash it began wit
                   yield* begin(a.env);
                 } else if (processes.length > 0) {
                   const p = processes[a.which % processes.length]!;
-                  const replayed = yield* Schema.decodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(p.saved);
+                  const replayed = yield* Schema.decodeEffect(
+                    Schema.fromJsonString(Snapshot.Snapshot),
+                  )(p.saved);
                   expect(replayed.values["instance.port"]).toBe(p.port);
                   // The process's own value never moves, though files changed since it began.
                   expect(p.held.values["instance.port"]).toBe(p.port);
@@ -232,7 +257,11 @@ describe("L13, each process start keeps the exact settings and hash it began wit
 });
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-const forms = (secret: string) => [secret, Str.slice(1, -1)(JSON.stringify(secret)), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  Str.slice(1, -1)(JSON.stringify(secret)),
+  encodeURIComponent(secret),
+];
 
 const secret = fc
   .tuple(fc.stringMatching(/^[A-Za-z0-9]{6,12}$/), fc.constantFrom('"', "/", " ", "+", "&"))
@@ -248,7 +277,11 @@ const placed = (port: number, word: string) => {
     { person: `[instance.port]\nfounder = ${s}\n`, repo: "", refused: true },
     { person: `[instance]\nport = { founder = ${s} }\n`, repo: "", refused: true },
     { person: `[instance]\nport = [${s}]\n`, repo: "", refused: true },
-    { person: `[instance]\nport = ${port}\n`, repo: `[fabrika-version]\nfounder = ${s}\n`, refused: true },
+    {
+      person: `[instance]\nport = ${port}\n`,
+      repo: `[fabrika-version]\nfounder = ${s}\n`,
+      refused: true,
+    },
     { person: `[instance]\nport = ${port}\n`, repo: `fabrika-version = [${s}]\n`, refused: true },
   );
 };
@@ -259,8 +292,16 @@ describe("L14 [secrets], a start saves and says only declared settings", () => {
       fc.asyncProperty(
         fc
           .tuple(secret, fc.integer({ min: 1, max: 65535 }))
-          .chain(([word, port]) => fc.tuple(fc.constant(word), fc.constant(port), placed(port, word))),
-        fc.constantFrom("FABRIKA_FOUNDER", "FABRIKA_WINDOW", "FABRIKA_PERSON", "FABRIKA_TOKEN", "GITHUB_TOKEN"),
+          .chain(([word, port]) =>
+            fc.tuple(fc.constant(word), fc.constant(port), placed(port, word)),
+          ),
+        fc.constantFrom(
+          "FABRIKA_FOUNDER",
+          "FABRIKA_WINDOW",
+          "FABRIKA_PERSON",
+          "FABRIKA_TOKEN",
+          "GITHUB_TOKEN",
+        ),
         async ([word, _port, place], field) => {
           const exit = await Effect.runPromiseExit(
             Effect.scoped(
@@ -278,7 +319,9 @@ describe("L14 [secrets], a start saves and says only declared settings", () => {
                   version: "0.0.0",
                 });
 
-                return yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(loaded.snapshot);
+                return yield* Schema.encodeEffect(Schema.fromJsonString(Snapshot.Snapshot))(
+                  loaded.snapshot,
+                );
               }),
             ).pipe(Effect.provide(services)),
           );
@@ -322,7 +365,13 @@ const instrumented = Effect.fnUntraced(function* (
   const built = yield* build({ out: path.join(home, "dist") });
 
   const input = {
-    ...(yield* StartsTest.input({ port: port.port, start, build: built.build, revision: null, origin: "flag" })),
+    ...(yield* StartsTest.input({
+      port: port.port,
+      start,
+      build: built.build,
+      revision: null,
+      origin: "flag",
+    })),
     founding: { person: "person_01m6v5270hf3c8x2q7w9z4k5mn", founder: key.line, window: key.raw },
   };
 
@@ -331,7 +380,9 @@ const instrumented = Effect.fnUntraced(function* (
   yield* fs.writeFileString(source, entry({ hash: input.settings.hash, build: built.build }));
 
   const bundle = yield* Effect.acquireRelease(
-    Effect.promise(() => rolldown({ input: source, external: [/^cloudflare:/], platform: "neutral" })),
+    Effect.promise(() =>
+      rolldown({ input: source, external: [/^cloudflare:/], platform: "neutral" }),
+    ),
     (owned) => Effect.promise(() => owned.close()),
   );
 
@@ -341,14 +392,16 @@ const instrumented = Effect.fnUntraced(function* (
   return yield* SuiteRoot.instance({ ...built, brain }, { ...input, home });
 });
 
-it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm gates and reopens", () =>
-  // scenario: Alchemy, workerd's object bridge and isolate lifetime require one real local instance.
-  // Run only in the lead's isolated container. No socket or Docker allowance is requested by this law.
-  Effect.gen(function* () {
-    // The test changes platform answers and SQL failure cuts.
-    const { instance } = yield* instrumented(
-      "instance-start-scenario",
-      ({ hash, build }) => `
+it.live(
+  "scenario: T753 L13 real Worker retries the same HTTP owner, shares warm gates and reopens",
+  () =>
+    // scenario: Alchemy, workerd's object bridge and isolate lifetime require one real local instance.
+    // Run only in the lead's isolated container. No socket or Docker allowance is requested by this law.
+    Effect.gen(function* () {
+      // The test changes platform answers and SQL failure cuts.
+      const { instance } = yield* instrumented(
+        "instance-start-scenario",
+        ({ hash, build }) => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";
       export { Process, Connection, RecordPart, Control };
       export class Project extends OriginalProject {
@@ -397,112 +450,128 @@ it.live("scenario: T753 L13 real Worker retries the same HTTP owner, shares warm
         return worker.fetch(request, env, ctx);
       } };
     `,
-    );
+      );
 
-    yield* HttpClient.get(`${instance.url}/__settings_arm`);
+      yield* HttpClient.get(`${instance.url}/__settings_arm`);
 
-    const probe = Effect.gen(function* () {
-      const response = yield* HttpClient.get(`${instance.url}/__settings_probe`);
+      const probe = Effect.gen(function* () {
+        const response = yield* HttpClient.get(`${instance.url}/__settings_probe`);
 
-      return yield* response.json.pipe(
-        Effect.flatMap(
-          Schema.decodeUnknownEffect(
-            Schema.Struct({
-              calls: Schema.Int,
-              reads: Schema.Int,
-              appends: Schema.Int,
-              rows: Schema.Array(
-                Schema.Struct({
-                  id: Schema.String,
-                  body: Schema.String,
-                  sentAt: Schema.String,
-                  traceId: Schema.String,
-                }),
-              ),
-            }),
+        return yield* response.json.pipe(
+          Effect.flatMap(
+            Schema.decodeUnknownEffect(
+              Schema.Struct({
+                calls: Schema.Int,
+                reads: Schema.Int,
+                appends: Schema.Int,
+                rows: Schema.Array(
+                  Schema.Struct({
+                    id: Schema.String,
+                    body: Schema.String,
+                    sentAt: Schema.String,
+                    traceId: Schema.String,
+                  }),
+                ),
+              }),
+            ),
           ),
-        ),
-      );
-    });
+        );
+      });
 
-    const request = HttpClient.get(`${instance.url}/`);
-    expect((yield* request).status).toBeGreaterThanOrEqual(500);
-    expect((yield* probe).calls).toBe(1);
-    expect((yield* request).status).toBeGreaterThanOrEqual(500);
-    expect((yield* probe).calls).toBe(2);
-    expect((yield* request).status).toBe(200);
-    const cold = yield* probe;
-    expect(cold.calls).toBe(3);
-    expect(cold.rows).toHaveLength(1);
-    const saved = cold.rows[0];
-    expect(saved).toBeDefined();
-
-    for (let n = 0; n < 4; n++) {
+      const request = HttpClient.get(`${instance.url}/`);
+      expect((yield* request).status).toBeGreaterThanOrEqual(500);
+      expect((yield* probe).calls).toBe(1);
+      expect((yield* request).status).toBeGreaterThanOrEqual(500);
+      expect((yield* probe).calls).toBe(2);
       expect((yield* request).status).toBe(200);
-    }
+      const cold = yield* probe;
+      expect(cold.calls).toBe(3);
+      expect(cold.rows).toHaveLength(1);
+      const saved = cold.rows[0];
+      expect(saved).toBeDefined();
 
-    expect(yield* probe).toEqual(cold);
-    // Every RecordPart method shares one successful activation context.
-    const { write, read, content, deleteContent } = instance.record("settings-law", "spans/57");
+      for (let n = 0; n < 4; n++) {
+        expect((yield* request).status).toBe(200);
+      }
 
-    // The stub's type leaves each method optional; a missing one is a broken binding, never a pass.
-    if (write === undefined || read === undefined || content === undefined || deleteContent === undefined) {
-      return yield* Effect.die(new Error("record binding is missing a method"));
-    }
+      expect(yield* probe).toEqual(cold);
+      // Every RecordPart method shares one successful activation context.
+      const { write, read, content, deleteContent } = instance.record("settings-law", "spans/57");
 
-    const record = Effect.fnUntraced(function* (method: "write" | "read" | "content" | "deleteContent") {
-      const chain = Chain.cases.spans.make({});
+      // The stub's type leaves each method optional; a missing one is a broken binding, never a pass.
+      if (
+        write === undefined ||
+        read === undefined ||
+        content === undefined ||
+        deleteContent === undefined
+      ) {
+        return yield* Effect.die(new Error("record binding is missing a method"));
+      }
 
-      return yield* Match.value(method).pipe(
-        Match.when("write", () => Effect.promise(() => write(chain, 57, []))),
-        Match.when("read", () => Effect.promise(() => read(chain, 57, 0))),
-        Match.when("content", () => Effect.promise(() => content(chain, 57, "absent"))),
-        Match.orElse(() =>
-          Effect.promise(() => deleteContent(chain, 57, "absent", { by: "test-person", at: 0, reason: "requested" })),
+      const record = Effect.fnUntraced(function* (
+        method: "write" | "read" | "content" | "deleteContent",
+      ) {
+        const chain = Chain.cases.spans.make({});
+
+        return yield* Match.value(method).pipe(
+          Match.when("write", () => Effect.promise(() => write(chain, 57, []))),
+          Match.when("read", () => Effect.promise(() => read(chain, 57, 0))),
+          Match.when("content", () => Effect.promise(() => content(chain, 57, "absent"))),
+          Match.orElse(() =>
+            Effect.promise(() =>
+              deleteContent(chain, 57, "absent", { by: "test-person", at: 0, reason: "requested" }),
+            ),
+          ),
+        );
+      });
+
+      for (const method of ["write", "read", "content", "deleteContent"] as const) {
+        yield* record(method);
+      }
+
+      const recordCold = yield* probe;
+      expect(recordCold.calls - cold.calls).toBe(1);
+      expect(recordCold.reads - cold.reads).toBe(1);
+      expect(recordCold.appends - cold.appends).toBe(0);
+
+      for (const method of ["write", "read", "content", "deleteContent"] as const) {
+        yield* record(method);
+      }
+
+      expect(yield* probe).toEqual(recordCold);
+      yield* killWorkerd(process.pid);
+      // The proxy can reply 502 while workerd reopens, so retry non-200 replies too.
+      yield* request.pipe(
+        Effect.filterOrFail(
+          (response) => response.status === 200,
+          (response) => NotReopened.make({ status: response.status }),
         ),
+        Effect.retry({ times: 100, schedule: Schedule.spaced("100 millis") }),
       );
-    });
-
-    for (const method of ["write", "read", "content", "deleteContent"] as const) {
-      yield* record(method);
-    }
-
-    const recordCold = yield* probe;
-    expect(recordCold.calls - cold.calls).toBe(1);
-    expect(recordCold.reads - cold.reads).toBe(1);
-    expect(recordCold.appends - cold.appends).toBe(0);
-
-    for (const method of ["write", "read", "content", "deleteContent"] as const) {
-      yield* record(method);
-    }
-
-    expect(yield* probe).toEqual(recordCold);
-    yield* killWorkerd(process.pid);
-    // The proxy can reply 502 while workerd reopens, so retry non-200 replies too.
-    yield* request.pipe(
-      Effect.filterOrFail(
-        (response) => response.status === 200,
-        (response) => NotReopened.make({ status: response.status }),
-      ),
-      Effect.retry({ times: 100, schedule: Schedule.spaced("100 millis") }),
-    );
-    expect((yield* request).status).toBe(200);
-    const reopened = yield* probe;
-    expect(reopened.rows).toEqual(cold.rows);
-    expect(reopened.calls).toBeGreaterThan(recordCold.calls);
-  }).pipe(
-    Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
-  ),
+      expect((yield* request).status).toBe(200);
+      const reopened = yield* probe;
+      expect(reopened.rows).toEqual(cold.rows);
+      expect(reopened.calls).toBeGreaterThan(recordCold.calls);
+    }).pipe(
+      Effect.provide([
+        NodeServices.layer,
+        Digest.layerWebCrypto,
+        SecureRandom.layerWebCrypto,
+        FetchHttpClient.layer,
+      ]),
+    ),
 );
 
-it.live("scenario: requests that reach a fresh Worker while its first read of the start is under way all answer", () =>
-  // scenario: one fixed shape on the real runtime, because only it gives each request to a Worker its
-  // own I/O context and cancels as hung a request that waits on work another request started. The
-  // Project answers each settings start 300 ms late, so every request arrives before any read ends.
-  Effect.gen(function* () {
-    const { instance } = yield* instrumented(
-      "instance-start-at-once",
-      () => `
+it.live(
+  "scenario: requests that reach a fresh Worker while its first read of the start is under way all answer",
+  () =>
+    // scenario: one fixed shape on the real runtime, because only it gives each request to a Worker its
+    // own I/O context and cancels as hung a request that waits on work another request started. The
+    // Project answers each settings start 300 ms late, so every request arrives before any read ends.
+    Effect.gen(function* () {
+      const { instance } = yield* instrumented(
+        "instance-start-at-once",
+        () => `
       import worker, { Project as OriginalProject, Process, Connection, RecordPart, Control } from "./original.mjs";
       export { Process, Connection, RecordPart, Control };
       export class Project extends OriginalProject {
@@ -513,16 +582,23 @@ it.live("scenario: requests that reach a fresh Worker while its first read of th
       }
       export default worker;
     `,
-    );
+      );
 
-    const request = HttpClient.get(`${instance.url}/`);
-    const answers = yield* Effect.forEach(Array.from({ length: 24 }), () => request, { concurrency: "unbounded" });
-    expect(Arr.map(answers, (response) => response.status)).toEqual(Arr.map(answers, () => 200));
-    // A read has finished, so a later request answers from it.
-    expect((yield* request).status).toBe(200);
-  }).pipe(
-    Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
-  ),
+      const request = HttpClient.get(`${instance.url}/`);
+      const answers = yield* Effect.forEach(Array.from({ length: 24 }), () => request, {
+        concurrency: "unbounded",
+      });
+      expect(Arr.map(answers, (response) => response.status)).toEqual(Arr.map(answers, () => 200));
+      // A read has finished, so a later request answers from it.
+      expect((yield* request).status).toBe(200);
+    }).pipe(
+      Effect.provide([
+        NodeServices.layer,
+        Digest.layerWebCrypto,
+        SecureRandom.layerWebCrypto,
+        FetchHttpClient.layer,
+      ]),
+    ),
 );
 
 /** Whether the suite root holds a note for `pid`. */
@@ -549,7 +625,10 @@ it.live(
 
           const running = yield* workerdPids(process.pid);
           expect(running, "one workerd runs below this process").toHaveLength(1);
-          expect(Arr.sort(workerd(), Order.Number), "workerd names every workerd below this process").toEqual(running);
+          expect(
+            Arr.sort(workerd(), Order.Number),
+            "workerd names every workerd below this process",
+          ).toEqual(running);
           expect(
             Arr.map(running, (pid) => notedIn(root, pid)),
             "each one is noted",
@@ -557,13 +636,20 @@ it.live(
 
           const killed = yield* killWorkerd(process.pid);
           // Alchemy restarts it on the same ports; its new pid is heard once the new one listens.
-          const next = yield* Effect.sync(() => Arr.findFirst(workerd(), (pid) => pid !== killed)).pipe(
+          const next = yield* Effect.sync(() =>
+            Arr.findFirst(workerd(), (pid) => pid !== killed),
+          ).pipe(
             Effect.flatMap(Effect.fromOption),
             Effect.retry({ times: 300, schedule: Schedule.spaced("100 millis") }),
           );
 
-          expect(Arr.sort(workerd(), Order.Number), "workerd names only the restarted one").toEqual([next]);
-          expect(yield* workerdPids(process.pid), "the restarted workerd is the one running").toEqual([next]);
+          expect(Arr.sort(workerd(), Order.Number), "workerd names only the restarted one").toEqual(
+            [next],
+          );
+          expect(
+            yield* workerdPids(process.pid),
+            "the restarted workerd is the one running",
+          ).toEqual([next]);
           expect(notedIn(root, killed), "the killed workerd's note is gone").toBe(false);
           expect(notedIn(root, next), "the new workerd is noted").toBe(true);
 
@@ -571,16 +657,21 @@ it.live(
         }),
       );
 
-      expect(Arr.map([old, replacement], alive), "both workerd processes are gone after the scope").toEqual([
-        false,
-        false,
-      ]);
+      expect(
+        Arr.map([old, replacement], alive),
+        "both workerd processes are gone after the scope",
+      ).toEqual([false, false]);
       expect(
         Arr.map([old, replacement], (pid) => notedIn(root, pid)),
         "neither is noted after the scope",
       ).toEqual([false, false]);
     }).pipe(
-      Effect.provide([NodeServices.layer, Digest.layerWebCrypto, SecureRandom.layerWebCrypto, FetchHttpClient.layer]),
+      Effect.provide([
+        NodeServices.layer,
+        Digest.layerWebCrypto,
+        SecureRandom.layerWebCrypto,
+        FetchHttpClient.layer,
+      ]),
     ),
 );
 

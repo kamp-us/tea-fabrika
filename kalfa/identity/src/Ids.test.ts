@@ -2,8 +2,18 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId } from "@kalfa/ledger";
 import { Arbitrary, Effect, Option, Schema } from "effect";
+
 import * as Ids from "./Ids.ts";
-import { between, bytes, idText, NON_CANONICAL, notAPoint, pairs, SEED, SMALL_ORDER } from "./Keys.test-support.ts";
+import {
+  between,
+  bytes,
+  idText,
+  NON_CANONICAL,
+  notAPoint,
+  pairs,
+  SEED,
+  SMALL_ORDER,
+} from "./Keys.test-support.ts";
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -66,25 +76,40 @@ const refusedKeys = (suffix: string): ReadonlyArray<Case> => {
 };
 
 /** The text of a key id over 32 bytes, written here so the product's own `fromPublicKey` never makes it. */
-const idOf = (bytes32: Uint8Array): string => `ed25519:${Buffer.from(bytes32).toString("base64url")}`;
+const idOf = (bytes32: Uint8Array): string =>
+  `ed25519:${Buffer.from(bytes32).toString("base64url")}`;
 
 /** Key ids that pass the pattern and the write-back, and are no key: (x) 32 bytes that are no point, (y) each of the 8 points of small order, and (n) each of the 20 non-canonical encodings of a point. */
 const refusedPoints = (noise: Uint8Array): ReadonlyArray<Case> => [
   { id: "(x) 32 bytes that are no point", text: idOf(notAPoint(noise)) },
-  ...SMALL_ORDER.map((point, index) => ({ id: `(y) small-order point ${index}`, text: idOf(point) })),
+  ...SMALL_ORDER.map((point, index) => ({
+    id: `(y) small-order point ${index}`,
+    text: idOf(point),
+  })),
   // (n): a second text for a real point, its y written as p + k. A loose decode takes it, so only the strict one refuses it.
-  ...NON_CANONICAL.map((point, index) => ({ id: `(n) non-canonical point ${index}`, text: idOf(point) })),
+  ...NON_CANONICAL.map((point, index) => ({
+    id: `(n) non-canonical point ${index}`,
+    text: idOf(point),
+  })),
 ];
 
 const KEY_CLASSES = 10 + BAD_CHARS.length * 2 + 3 + 1 + 8 + 20;
 
 /** Names the schema must refuse. */
-const refusedNames = (name: string, long: string, place: number, length: number): ReadonlyArray<Case> => [
+const refusedNames = (
+  name: string,
+  long: string,
+  place: number,
+  length: number,
+): ReadonlyArray<Case> => [
   { id: "empty", text: "" },
   { id: "65 characters", text: long.slice(0, 65) },
   { id: "65 characters of one kind", text: "a".repeat(65) },
   ...BAD_CHARS.flatMap((bad) => [
-    { id: `${JSON.stringify(bad)} in the middle`, text: `${name.slice(0, place)}${bad}${name.slice(place + 1)}` },
+    {
+      id: `${JSON.stringify(bad)} in the middle`,
+      text: `${name.slice(0, place)}${bad}${name.slice(place + 1)}`,
+    },
     { id: `${JSON.stringify(bad)} at the start`, text: `${bad}${name.slice(0, length)}` },
     { id: `${JSON.stringify(bad)} at the end`, text: `${name.slice(0, length)}${bad}` },
   ]),
@@ -106,7 +131,10 @@ it.effect.prop(
       expect(suffix, "43 characters of base64url").toMatch(/^[A-Za-z0-9_-]{43}$/u);
       expect(takes(Ids.KeyId, made), "the id of a key is a key id").toBe(true);
       expect(Ids.publicKey(made), "and its 32 bytes come back").toEqual(key);
-      expect(Ids.fromPublicKey(Ids.publicKey(made)), "and the id of those bytes is the same id").toBe(made);
+      expect(
+        Ids.fromPublicKey(Ids.publicKey(made)),
+        "and the id of those bytes is the same id",
+      ).toBe(made);
 
       expect(made, "the id of a key is the text written here").toBe(idOf(key));
 
@@ -114,13 +142,17 @@ it.effect.prop(
       expect(keys.length, "the generator reaches every refused key class").toBe(KEY_CLASSES);
 
       for (const each of keys) {
-        expect(takes(Ids.KeyId, each.text), `${each.id}: ${JSON.stringify(each.text.slice(0, 60))} is no key id`).toBe(
-          false,
-        );
+        expect(
+          takes(Ids.KeyId, each.text),
+          `${each.id}: ${JSON.stringify(each.text.slice(0, 60))} is no key id`,
+        ).toBe(false);
       }
 
       for (const point of [notAPoint(texture.noise), ...SMALL_ORDER, ...NON_CANONICAL]) {
-        expect(() => Ids.fromPublicKey(point), "32 bytes that are no key are a defect for fromPublicKey").toThrow();
+        expect(
+          () => Ids.fromPublicKey(point),
+          "32 bytes that are no key are a defect for fromPublicKey",
+        ).toThrow();
       }
 
       // An agent id is a Ledger entry id, and no other text: every entry id is one, and a drawn text is one exactly when the Ledger takes it.
@@ -164,11 +196,15 @@ it.effect.prop(
             id: `an entry id's ${extra}`,
             text: `${texture.name.slice(0, 30)}${extra}`,
           })),
-          { id: "a drawn text that is no id", text: /^[A-Za-z0-9_-]{1,64}$/u.test(texture.text) ? " " : texture.text },
+          {
+            id: "a drawn text that is no id",
+            text: /^[A-Za-z0-9_-]{1,64}$/u.test(texture.text) ? " " : texture.text,
+          },
         ]) {
-          expect(takes(schema, each.text), `${each.id}: ${JSON.stringify(each.text.slice(0, 40))} is no id`).toBe(
-            false,
-          );
+          expect(
+            takes(schema, each.text),
+            `${each.id}: ${JSON.stringify(each.text.slice(0, 40))} is no id`,
+          ).toBe(false);
         }
       }
     }),

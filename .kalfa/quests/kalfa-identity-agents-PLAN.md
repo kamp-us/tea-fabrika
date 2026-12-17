@@ -175,7 +175,7 @@ case "left":   return this.#leave(signer, change.agent);
 1. `id` is the id of an agent the project ever had, keyed or summoned, here or gone, else `AgentKnown`.
 2. `name` is the name of an agent of the signer's human that is here (`#present`), else `NameTaken`.
 3. The agent goes last on `agents`: `{ _tag: "summoned", id, name, human: signer.human, key: none, summonedBy:
-signer.id, leftBy: none }`. No key moves, so `#keysAt` is not stamped and an `added`'s `seen` is not touched.
+   signer.id, leftBy: none }`. No key moves, so `#keysAt` is not stamped and an `added`'s `seen` is not touched.
 
 The same two checks, in the same order, as `#grant` (2112's A3 pins the order there). `#grant`'s checks already scan
 every agent and call `#present`, so a grant meets a summoned agent's id and name with no change.

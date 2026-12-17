@@ -4,6 +4,7 @@ import { propertyInvariant } from "@demlik/tea/pbt";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema, Record as Rec } from "effect";
 import * as fc from "fast-check";
+
 import { inboxMachine } from "./program.ts";
 
 const SEED = 119120;
@@ -87,13 +88,15 @@ describe("ticket 884 the inbox program, slice 1", () => {
     { arbitrary: { seed: SEED, runs: RUNS } },
   );
 
-  it.effect("pinned: I3 the program has no input names, as amendment A-Runner requires for slice 1", () =>
-    Effect.gen(function* () {
-      // CI checks the type pin. The window's press type belongs to slice 2.
-      const { inbox } = yield* Effect.promise(load);
-      expectTypeOf<keyof (typeof inbox)["inputs"]>().toEqualTypeOf<never>();
-      expect(Rec.keys(inbox.inputs)).toEqual([]);
-    }),
+  it.effect(
+    "pinned: I3 the program has no input names, as amendment A-Runner requires for slice 1",
+    () =>
+      Effect.gen(function* () {
+        // CI checks the type pin. The window's press type belongs to slice 2.
+        const { inbox } = yield* Effect.promise(load);
+        expectTypeOf<keyof (typeof inbox)["inputs"]>().toEqualTypeOf<never>();
+        expect(Rec.keys(inbox.inputs)).toEqual([]);
+      }),
   );
 
   it.effect.prop(

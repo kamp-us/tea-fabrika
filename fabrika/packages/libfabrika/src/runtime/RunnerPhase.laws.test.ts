@@ -9,6 +9,7 @@ import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Activity } from "../processes/Process.ts";
 import { ProgramDown } from "./Program.ts";
@@ -58,10 +59,13 @@ it.effect.prop(
       const seen: Array<Seen> = [];
       const w = yield* world({
         append: "send",
-        before: (input) => Effect.sync(() => seen.push({ letter: input.letter, phase: input.phase })),
+        before: (input) =>
+          Effect.sync(() => seen.push({ letter: input.letter, phase: input.phase })),
       });
       const id = ids(saved, fresh);
-      const placed = yield* Effect.forEach(saved, (b, i) => w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)));
+      const placed = yield* Effect.forEach(saved, (b, i) =>
+        w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)),
+      );
       const runner = yield* w.open(placed);
 
       for (const [i, b] of fresh.entries()) {
@@ -96,9 +100,12 @@ it.effect.prop(
             : undefined;
       const w = yield* world({
         append: "send",
-        before: (input) => (input.letter === target ? Effect.die(new Classes[death.error]("planted")) : Effect.void),
+        before: (input) =>
+          input.letter === target ? Effect.die(new Classes[death.error]("planted")) : Effect.void,
       });
-      const placed = yield* Effect.forEach(saved, (b, i) => w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)));
+      const placed = yield* Effect.forEach(saved, (b, i) =>
+        w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)),
+      );
 
       if (side === "saved") {
         const down = yield* Effect.flip(w.open(placed));
@@ -106,7 +113,9 @@ it.effect.prop(
         expect(down).toMatchObject({ reason: "saved_letter" });
         expect(Schema.is(ProgramDown)(down) && down.errorClass).toBe(death.error);
         expect(yield* w.inbox, "every saved letter is still in the inbox").toEqual(id.saved);
-        expect(yield* w.state, "the process ends for its saved letter").toEqual(ended("saved_letter", death.error));
+        expect(yield* w.state, "the process ends for its saved letter").toEqual(
+          ended("saved_letter", death.error),
+        );
 
         return;
       }
@@ -130,7 +139,9 @@ it.effect.prop(
         expect(Schema.is(ProgramDown)(down), "runner.msg fails with ProgramDown").toBe(true);
         expect(down).toMatchObject({ reason: "step" });
         expect(Schema.is(ProgramDown)(down) && down.errorClass).toBe(death.error);
-        expect(yield* w.state, "the process ends for its new letter").toEqual(ended("step", death.error));
+        expect(yield* w.state, "the process ends for its new letter").toEqual(
+          ended("step", death.error),
+        );
 
         return;
       }
@@ -142,11 +153,16 @@ it.effect.prop(
 
 it.effect.prop(
   "T2929 L1: a saved letter whose fold answers refused fails the open with ProgramDown saved_letter, never step",
-  { saved: letters.saved, index: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })) },
+  {
+    saved: letters.saved,
+    index: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+  },
   ({ saved, index }) =>
     Effect.gen(function* () {
       const w = yield* world({ refuseFold: index % saved.length });
-      const placed = yield* Effect.forEach(saved, (b, i) => w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)));
+      const placed = yield* Effect.forEach(saved, (b, i) =>
+        w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)),
+      );
       const down = yield* Effect.flip(w.open(placed));
 
       expect(Schema.is(ProgramDown)(down), "the open fails with ProgramDown").toBe(true);
@@ -155,39 +171,43 @@ it.effect.prop(
   options,
 );
 
-it.effect("scenario: T3033 L1: a failed stepping activity write leaves the saved journal idle when msg fails", () =>
-  Effect.gen(function* () {
-    const decodeStepping = Schema.decodeUnknownResult(Schema.fromJsonString(Activity.cases.stepping));
-    let armed = false;
-    let hits = 0;
-    const w = yield* world({
-      append: "send",
-      wrap: (sql) => ({
-        ...sql,
-        exec: (query, ...params) => {
-          if (
-            armed &&
-            query.startsWith("INSERT INTO process_activity (") &&
-            Result.isSuccess(decodeStepping(params[1]))
-          ) {
-            armed = false;
-            hits++;
-            throw new Error("SQLITE_IOERR");
-          }
+it.effect(
+  "scenario: T3033 L1: a failed stepping activity write leaves the saved journal idle when msg fails",
+  () =>
+    Effect.gen(function* () {
+      const decodeStepping = Schema.decodeUnknownResult(
+        Schema.fromJsonString(Activity.cases.stepping),
+      );
+      let armed = false;
+      let hits = 0;
+      const w = yield* world({
+        append: "send",
+        wrap: (sql) => ({
+          ...sql,
+          exec: (query, ...params) => {
+            if (
+              armed &&
+              query.startsWith("INSERT INTO process_activity (") &&
+              Result.isSuccess(decodeStepping(params[1]))
+            ) {
+              armed = false;
+              hits++;
+              throw new Error("SQLITE_IOERR");
+            }
 
-          return sql.exec(query, ...params);
-        },
-      }),
-    });
-    const runner = yield* w.open([]);
-    armed = true;
+            return sql.exec(query, ...params);
+          },
+        }),
+      });
+      const runner = yield* w.open([]);
+      armed = true;
 
-    const failed = yield* Effect.flip(runner.msg(delivery(letterId(1), 1, "first", OWNER)));
-    const journal = yield* w.savedJournal;
+      const failed = yield* Effect.flip(runner.msg(delivery(letterId(1), 1, "first", OWNER)));
+      const journal = yield* w.savedJournal;
 
-    expect(hits, "the stepping activity write failed once").toBe(1);
-    expect(failed).toBeInstanceOf(LedgerError);
-    expect(failed).toMatchObject({ reason: "storage" });
-    expect(journal, "saved journal at the failed return").toBe("idle");
-  }),
+      expect(hits, "the stepping activity write failed once").toBe(1);
+      expect(failed).toBeInstanceOf(LedgerError);
+      expect(failed).toMatchObject({ reason: "storage" });
+      expect(journal, "saved journal at the failed return").toBe("idle");
+    }),
 );

@@ -15,8 +15,15 @@
  * may start, end, send to, link, signal or watch a process: a guard pipes onto the call.
  */
 import { Context, type Duration, Effect, Layer, Option, Schema } from "effect";
+
 import { runnableOf } from "./internal/parts.ts";
-import { type CallOptions, type MonitorOptions, makeRegistry, type Registry, remember } from "./internal/registry.ts";
+import {
+  type CallOptions,
+  type MonitorOptions,
+  makeRegistry,
+  type Registry,
+  remember,
+} from "./internal/registry.ts";
 import * as schemas from "./internal/schemas.ts";
 import { InTool, selfIn } from "./internal/self.ts";
 import * as timers from "./internal/timers.ts";
@@ -53,7 +60,15 @@ type Startable = Program.Any;
 type ArgsOf<P> =
   P extends Program.Program<infer _N, infer A, infer _I, infer _O, infer _E, infer _R, infer _In>
     ? A
-    : P extends Program.Supervised<infer _N, infer A, infer _I, infer _O, infer _E, infer _R, infer _In>
+    : P extends Program.Supervised<
+          infer _N,
+          infer A,
+          infer _I,
+          infer _O,
+          infer _E,
+          infer _R,
+          infer _In
+        >
       ? A
       : never;
 
@@ -61,7 +76,15 @@ type ArgsOf<P> =
 export type RequirementsOf<P> =
   P extends Program.Program<infer _N, infer _A, infer _I, infer _O, infer _E, infer R, infer _In>
     ? Exclude<R, State.Any | State.Write>
-    : P extends Program.Supervised<infer _N, infer _A, infer _I, infer _O, infer _E, infer R, infer _In>
+    : P extends Program.Supervised<
+          infer _N,
+          infer _A,
+          infer _I,
+          infer _O,
+          infer _E,
+          infer R,
+          infer _In
+        >
       ? Exclude<R, State.Any | State.Write> | Supervisor
       : never;
 
@@ -153,7 +176,11 @@ export class Process extends Context.Service<
      * Hands one message to the process under `name`, after every earlier message from the same caller, or keeps it while a restart is owed.
      * Any other name fails `NoProcess`; a name whose restart policy has not answered yet waits for the answer.
      */
-    readonly send: (name: Name, message: unknown, options: CallOptions) => Effect.Effect<void, NoProcess>;
+    readonly send: (
+      name: Name,
+      message: unknown,
+      options: CallOptions,
+    ) => Effect.Effect<void, NoProcess>;
     /**
      * Watches the live pid of a name for the caller, a process that lists `Process.Down`: when that pid ends, the caller gets one down message
      * with the answered ref; with no live pid, it gets `noproc` at once. A caller that cannot read a down message dies here.
@@ -208,10 +235,14 @@ export class Process extends Context.Service<
   static readonly Down = schemas.Down;
 
   /** Every child in one place, in memory, named `memory` unless the app names it. All of it is lost when the app stops. */
-  static readonly layerMemory = (options?: { readonly place?: Place | undefined }): Layer.Layer<Process> =>
+  static readonly layerMemory = (options?: {
+    readonly place?: Place | undefined;
+  }): Layer.Layer<Process> =>
     Layer.effect(
       Process,
-      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) => serviceOver(registry)),
+      Effect.map(makeRegistry(options?.place ?? schemas.Place.make("memory")), (registry) =>
+        serviceOver(registry),
+      ),
     );
 
   /** Inside a step: starts a child, as a tool, so a step run again gets the first answer and starts nothing new. */
@@ -228,21 +259,27 @@ export class Process extends Context.Service<
     })({ name: child.name, program: runnableOf(child.program).parts.name });
 
   /** Inside a step: ends the step's own child, as a tool. */
-  static readonly terminateChild = (name: Name): Effect.Effect<void, NotChild, Process> => terminateTool(name);
+  static readonly terminateChild = (name: Name): Effect.Effect<void, NotChild, Process> =>
+    terminateTool(name);
 
   /** Inside a step: the live pid, place and program of a name, as a tool, so a step run again reads what its first run read. */
-  static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> => whereisTool(name);
+  static readonly whereis = (name: Name): Effect.Effect<Option.Option<Where>, never, Process> =>
+    whereisTool(name);
 
   /**
    * Inside a step: ties the step's own pid to the live pid of `name`. A plain call, not a tool: a link belongs to a pid, so a step run again
    * on a new pid links that pid, and a second link is nothing.
    */
   static readonly link = (name: Name): Effect.Effect<LinkAnswer, never, Process> =>
-    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.link(name, caller)));
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.link(name, caller)),
+    );
 
   /** Inside a step: unties the step's own pid and `pid`. A plain call, as `link` is. */
   static readonly unlink = (pid: Pid): Effect.Effect<void, never, Process> =>
-    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.unlink(pid, caller)));
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.unlink(pid, caller)),
+    );
 
   /** Inside a step: sends an exit signal to `pid`, as a tool, so a step run again sends nothing twice. */
   static readonly exit = (pid: Pid, signal: ExitSignal): Effect.Effect<void, never, Process> =>
@@ -294,17 +331,27 @@ export const serviceOver = (
       startChild: (child, call) =>
         registry
           .start(child, call)
-          .pipe(Effect.tap(annotatePid), traced("program.startChild", attributesOf(child.name, call.caller))),
+          .pipe(
+            Effect.tap(annotatePid),
+            traced("program.startChild", attributesOf(child.name, call.caller)),
+          ),
       terminateChild: (name, call) =>
-        registry.terminate(name, call).pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
-      whereis: (name) => whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
-      link: (name, caller) => registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
+        registry
+          .terminate(name, call)
+          .pipe(traced("program.terminateChild", attributesOf(name, call.caller))),
+      whereis: (name) =>
+        whereis(name).pipe(traced("program.whereis", attributesOf(name, undefined))),
+      link: (name, caller) =>
+        registry.link(name, caller).pipe(traced("program.link", attributesOf(name, caller))),
       unlink: (pid, caller) =>
         registry.unlink(pid, caller).pipe(traced("program.unlink", pidAttributesOf(pid, caller))),
       exit: (pid, signal, call) =>
-        registry
-          .exit(pid, signal, call)
-          .pipe(traced("program.exit", { ...pidAttributesOf(pid, call.caller), "kalfa.program.signal": signal })),
+        registry.exit(pid, signal, call).pipe(
+          traced("program.exit", {
+            ...pidAttributesOf(pid, call.caller),
+            "kalfa.program.signal": signal,
+          }),
+        ),
       send: (name, message, call) =>
         send(name, message, call).pipe(traced("program.send", attributesOf(name, call.caller))),
       monitor: (name, call) =>
@@ -313,9 +360,12 @@ export const serviceOver = (
           traced("program.monitor", monitorAttributes(call.caller, name)),
         ),
       demonitor: (ref, call) =>
-        registry
-          .demonitor(ref, call)
-          .pipe(traced("program.demonitor", { ...monitorAttributes(call.caller), "kalfa.program.ref": ref })),
+        registry.demonitor(ref, call).pipe(
+          traced("program.demonitor", {
+            ...monitorAttributes(call.caller),
+            "kalfa.program.ref": ref,
+          }),
+        ),
     }),
     registry,
   );
@@ -327,7 +377,9 @@ const StartParameters = Schema.Struct({ name: schemas.Name, program: Schema.Stri
 const callerOf: Effect.Effect<Caller> = Effect.contextWith((context: Context.Context<never>) => {
   const self = selfIn(context);
 
-  return self === undefined ? Effect.die(new Error("a process call was used outside a step")) : Effect.succeed(self);
+  return self === undefined
+    ? Effect.die(new Error("a process call was used outside a step"))
+    : Effect.succeed(self);
 });
 
 const terminateTool = Tool.make("program.terminateChild", {
@@ -343,7 +395,9 @@ const whereisTool = Tool.make("program.whereis", {
   parameters: schemas.Name,
   success: Schema.Option(schemas.Where),
   execute: (name) =>
-    Effect.flatMap(Process, (process) => process.whereis(name)).pipe(Effect.provideService(InTool, true)),
+    Effect.flatMap(Process, (process) => process.whereis(name)).pipe(
+      Effect.provideService(InTool, true),
+    ),
 });
 
 const exitTool = Tool.make("program.exit", {
@@ -366,7 +420,7 @@ const monitorTool = Tool.make("program.monitor", {
 const demonitorTool = Tool.make("program.demonitor", {
   parameters: schemas.Ref,
   execute: (ref) =>
-    Effect.flatMap(callerOf, (caller) => Effect.flatMap(Process, (process) => process.demonitor(ref, { caller }))).pipe(
-      Effect.provideService(InTool, true),
-    ),
+    Effect.flatMap(callerOf, (caller) =>
+      Effect.flatMap(Process, (process) => process.demonitor(ref, { caller })),
+    ).pipe(Effect.provideService(InTool, true)),
 });

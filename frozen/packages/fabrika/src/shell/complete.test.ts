@@ -1,5 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { EMPTY, type Jobs } from "../host/jobs.ts";
 import { listed } from "../program/listed.ts";
 import { defineProgram } from "../program/program.ts";
@@ -96,7 +97,10 @@ describe("Tab completion after a pipe", () => {
   // than the checker's would offer a program the checker then refuses at the |.
   type Spec = Parameters<typeof defineProgram>[0];
   const program = (name: string, inputs: Spec["inputs"], outputs: Spec["outputs"] = {}) =>
-    listed(defineProgram({ name, description: name, inputs, outputs, main: () => Effect.void }), Layer.empty);
+    listed(
+      defineProgram({ name, description: name, inputs, outputs, main: () => Effect.void }),
+      Layer.empty,
+    );
   const wider = programList([
     ...SMALL,
     program("sink", { any: anyInput("Anything.") }),
@@ -124,7 +128,9 @@ function expectSameAsChecker(before: string, programs: ProgramList) {
 
   for (const [next, entry] of programs) {
     const ways = [next, ...Object.keys(entry.program.inputs).map((i) => `${next} <${i}`)];
-    const wires = ways.some((way) => checkedAt(`${before} | ${way}`, programs) !== before.length + 1);
+    const wires = ways.some(
+      (way) => checkedAt(`${before} | ${way}`, programs) !== before.length + 1,
+    );
     expect(offered.includes(next), `${before} | ${next}`).toBe(wires);
   }
 }

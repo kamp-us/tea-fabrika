@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, EntryId, RemoteLedger } from "@kalfa/ledger";
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, SchemaAST, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { peek } from "./Facts.test-support.ts";
 import {
   admittingLedger,
@@ -68,7 +69,12 @@ it.effect.prop(
       yield* startHearer(w, "h:0", plain("h:0"));
 
       for (const teller1 of ["teller:1", "teller:2"]) {
-        yield* w.run(w.process.startChild({ name: nameOf(teller1), program: teller }, { id: `start-${teller1}` }));
+        yield* w.run(
+          w.process.startChild(
+            { name: nameOf(teller1), program: teller },
+            { id: `start-${teller1}` },
+          ),
+        );
       }
 
       for (const [index, write] of writes.entries()) {
@@ -78,13 +84,19 @@ it.effect.prop(
           case "teller:1":
           case "teller:2":
             yield* appSend(w, write.writer, Tell.make({ to: "h:0", label }), `tell-${label}`);
-            yield* until(() => notesOf(w.lab.bench, `told/${label}`).length === 1, `${label} was told`, 5_000);
+            yield* until(
+              () => notesOf(w.lab.bench, `told/${label}`).length === 1,
+              `${label} was told`,
+              5_000,
+            );
             break;
           case "app":
             yield* appSend(w, "h:0", Poke.make({ label }), `app-${label}`);
             break;
           case "press":
-            yield* Effect.orDie(press(w.ledger, "h:0", label, metadataOf(write.slot, index, write.json)));
+            yield* Effect.orDie(
+              press(w.ledger, "h:0", label, metadataOf(write.slot, index, write.json)),
+            );
             break;
         }
       }
@@ -132,7 +144,11 @@ it.effect.prop(
 
       yield* untilHeard(w.lab, "old", read);
       yield* appSend(w, name, Poke.make({ label: "hold" }), "hold");
-      yield* until(() => notesOf(w.lab.bench, "old/entered").length === 1, "the old step holds", 5_000);
+      yield* until(
+        () => notesOf(w.lab.bench, "old/entered").length === 1,
+        "the old step holds",
+        5_000,
+      );
 
       for (let index = 0; index < unread; index += 1) {
         yield* appSend(w, name, Poke.make({ label: `unread-${index}` }), `unread-${index}`);
@@ -140,7 +156,9 @@ it.effect.prop(
 
       switch (end) {
         case "terminate": {
-          const stopping = yield* Effect.forkChild(w.run(w.process.terminateChild(nameOf(name), { id: "t" })));
+          const stopping = yield* Effect.forkChild(
+            w.run(w.process.terminateChild(nameOf(name), { id: "t" })),
+          );
 
           yield* settle();
           yield* open(w.lab.bench, "old/hold");
@@ -172,7 +190,10 @@ it.effect.prop(
       }
 
       yield* w.run(
-        w.process.startChild({ name: nameOf(name), program: hearer, args: plain("new") }, { id: "start-again" }),
+        w.process.startChild(
+          { name: nameOf(name), program: hearer, args: plain("new") },
+          { id: "start-again" },
+        ),
       );
 
       for (let index = 0; index < fresh; index += 1) {
@@ -220,7 +241,11 @@ it.effect.prop(
 
 // ---- I10: a dropped wake is caught by the recheck
 
-const WAKES: ReadonlyArray<Wakes> = [{ _tag: "never" }, { _tag: "late", after: "100 millis" }, { _tag: "failOnce" }];
+const WAKES: ReadonlyArray<Wakes> = [
+  { _tag: "never" },
+  { _tag: "late", after: "100 millis" },
+  { _tag: "failOnce" },
+];
 
 // I10. Plant: read only on a wake, with no recheck, and "never answers" is red; read the recheck from a fixed constant, and the 50 millis setting
 // is red, nothing is read within it.
@@ -260,7 +285,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       // vector: the plan's settings table and three fixed values.
-      expect(ProcessLedger.defaults, "the defaults").toEqual({ recheck: "10 seconds", answer: "10 seconds" });
+      expect(ProcessLedger.defaults, "the defaults").toEqual({
+        recheck: "10 seconds",
+        answer: "10 seconds",
+      });
       expect(
         Exit.isSuccess(Schema.decodeUnknownExit(ProcessLedger.Settings)(ProcessLedger.defaults)),
         "they decode",
@@ -277,8 +305,14 @@ it.effect(
           ),
         );
 
-        expect(Exit.isFailure(built) && Cause.hasDies(built.cause), `${setting}: dies at build`).toBe(true);
-        expect(Exit.isFailure(built) ? String(Cause.squash(built.cause)) : "", `${setting}: named`).toContain(setting);
+        expect(
+          Exit.isFailure(built) && Cause.hasDies(built.cause),
+          `${setting}: dies at build`,
+        ).toBe(true);
+        expect(
+          Exit.isFailure(built) ? String(Cause.squash(built.cause)) : "",
+          `${setting}: named`,
+        ).toContain(setting);
       }
     }).pipe(Effect.scoped),
 );
@@ -327,24 +361,46 @@ it.effect(
       // scenario: three fixed programs, one place.
       const w = yield* world();
       const trapped = yield* w.run(
-        w.process.startChild({ name: nameOf("trap:0"), program: trapper, args: { label: "trap" } }, { id: "trap" }),
+        w.process.startChild(
+          { name: nameOf("trap:0"), program: trapper, args: { label: "trap" } },
+          { id: "trap" },
+        ),
       );
 
       if (trapped._tag === "started") {
         yield* w.run(w.process.exit(trapped.pid, "shutdown", { id: "sig" }));
       }
 
-      yield* until(() => notesOf(w.lab.bench, "trap/exits").length === 1, "the trapper read its Exit", 5_000);
+      yield* until(
+        () => notesOf(w.lab.bench, "trap/exits").length === 1,
+        "the trapper read its Exit",
+        5_000,
+      );
 
       yield* w.run(
-        w.process.startChild({ name: nameOf("watch:0"), program: watcher, args: { label: "watch" } }, { id: "watch" }),
+        w.process.startChild(
+          { name: nameOf("watch:0"), program: watcher, args: { label: "watch" } },
+          { id: "watch" },
+        ),
       );
-      yield* w.run(w.process.startChild({ name: nameOf("t:0"), program: kid, args: calm("kid-t") }, { id: "t" }));
+      yield* w.run(
+        w.process.startChild(
+          { name: nameOf("t:0"), program: kid, args: calm("kid-t") },
+          { id: "t" },
+        ),
+      );
       yield* appSend(w, "watch:0", Watch.make({ name: "t:0", cut: "none" }), "watch-1");
-      yield* until(() => notesOf(w.lab.bench, "watch/refs").length === 1, "the watcher monitors", 5_000);
+      yield* until(
+        () => notesOf(w.lab.bench, "watch/refs").length === 1,
+        "the watcher monitors",
+        5_000,
+      );
       yield* w.run(w.process.terminateChild(nameOf("t:0"), { id: "end-t" }));
       yield* until(
-        () => notesOf(w.lab.bench, "watch/inbox").some((note) => (note as { _tag: string })._tag === "down"),
+        () =>
+          notesOf(w.lab.bench, "watch/inbox").some(
+            (note) => (note as { _tag: string })._tag === "down",
+          ),
         "the watcher read its Down",
         5_000,
       );
@@ -354,7 +410,9 @@ it.effect(
       yield* until(() => notesOf(w.lab.bench, "h/entered").length === 1, "the step holds", 5_000);
       yield* appSend(w, "h:0", Poke.make({ label: "unread" }), "unread");
 
-      const stopping = yield* Effect.forkChild(w.run(w.process.terminateChild(nameOf("h:0"), { id: "end-h" })));
+      const stopping = yield* Effect.forkChild(
+        w.run(w.process.terminateChild(nameOf("h:0"), { id: "end-h" })),
+      );
 
       yield* settle();
       yield* open(w.lab.bench, "h/hold");
@@ -399,13 +457,17 @@ it.effect.prop(
 
       const exit = yield* Effect.exit(appSend(w, "h:0", NO_JSON[noJson]?.(), "bad-1"));
 
-      expect(Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "", "dies naming the rule").toContain(
-        "a message sent on the ledger must be JSON",
-      );
+      expect(
+        Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "",
+        "dies naming the rule",
+      ).toContain("a message sent on the ledger must be JSON");
       expect((yield* inboxOf(w.raw, "h:0")).length, "nothing appended").toBe(0);
 
       yield* Effect.orDie(
-        w.raw.append(InboxLedger.streamOf(nameOf("h:0")), EntryId.make("misfit"), { type: "message", body }),
+        w.raw.append(InboxLedger.streamOf(nameOf("h:0")), EntryId.make("misfit"), {
+          type: "message",
+          body,
+        }),
       );
       yield* Effect.orDie(press(w.raw, "h:0", "good"));
       yield* untilHeard(w.lab, "h", 1);
@@ -430,7 +492,9 @@ const writer = Program.make("writer").pipe(
       parameters: Schema.String,
       execute: (label, key) =>
         Effect.flatMap(RemoteLedger, (ledger) =>
-          Effect.orDie(ledger.append(`notes/${label}`, EntryId.make(key), { type: "note", body: label })),
+          Effect.orDie(
+            ledger.append(`notes/${label}`, EntryId.make(key), { type: "note", body: label }),
+          ),
         ),
     })(message.label),
   ),
@@ -447,8 +511,12 @@ it.effect.prop(
       const w = yield* world({ stamp: true, journal: "ledger" });
 
       yield* startHearer(w, "h:0", plain("h"));
-      yield* w.run(w.process.startChild({ name: nameOf("teller:1"), program: teller }, { id: "teller" }));
-      yield* w.run(w.process.startChild({ name: nameOf("writer:1"), program: writer }, { id: "writer" }));
+      yield* w.run(
+        w.process.startChild({ name: nameOf("teller:1"), program: teller }, { id: "teller" }),
+      );
+      yield* w.run(
+        w.process.startChild({ name: nameOf("writer:1"), program: writer }, { id: "writer" }),
+      );
       yield* appSend(w, "teller:1", Tell.make({ to: "h:0", label }), "tell-1");
       yield* appSend(w, "writer:1", Write.make({ label }), "write-1");
       yield* untilHeard(w.lab, "h", 1);
@@ -470,15 +538,19 @@ it.effect.prop(
         ...(yield* inboxOf(w.raw, "teller:1")),
         ...(yield* inboxOf(w.raw, "writer:1")),
         ...(yield* entriesOf(w.raw, ProcessLedger.streamOf(nameOf("h:0")))),
-        ...(yield* Effect.flatMap(Stream.runCollect(w.raw.streams("journal/")).pipe(Effect.orDie), (streams) =>
-          Effect.forEach(streams, (stream) => entriesOf(w.raw, stream)),
+        ...(yield* Effect.flatMap(
+          Stream.runCollect(w.raw.streams("journal/")).pipe(Effect.orDie),
+          (streams) => Effect.forEach(streams, (stream) => entriesOf(w.raw, stream)),
         )).flat(),
       ];
 
       expect(outside.length, "entries written outside a step").toBeGreaterThan(3);
 
       for (const entry of outside) {
-        expect(Object.hasOwn(entry.metadata, "program"), `${entry.stream} ${entry.id}: no program slot`).toBe(false);
+        expect(
+          Object.hasOwn(entry.metadata, "program"),
+          `${entry.stream} ${entry.id}: no program slot`,
+        ).toBe(false);
       }
     }).pipe(Effect.scoped),
   check(20),
@@ -491,15 +563,22 @@ it.effect.prop(
 // red.
 it.effect.prop(
   "I16 property: a step links to the writer's span: for an entry with a well-formed `trace` slot, the step's span has exactly one link, to that span id, and that span is not its parent; a missing or malformed slot, or one with empty ids, gives no link and the entry is still handled; a step run again links too",
-  { slot: pick(["trace", "badTrace", "emptyTrace", "none"] as const), n: between(1, 1000), again: pick([false, true]) },
+  {
+    slot: pick(["trace", "badTrace", "emptyTrace", "none"] as const),
+    n: between(1, 1000),
+    again: pick([false, true]),
+  },
   ({ slot, n, again }) =>
     Effect.gen(function* () {
       const traced = tracing();
       const w = yield* world();
 
-      yield* startHearer(w, "h:0", { key: "h", dieOn: again ? "linked" : "", holdOn: "" }, true).pipe(
-        Effect.withTracer(traced.tracer),
-      );
+      yield* startHearer(
+        w,
+        "h:0",
+        { key: "h", dieOn: again ? "linked" : "", holdOn: "" },
+        true,
+      ).pipe(Effect.withTracer(traced.tracer));
       yield* Effect.orDie(press(w.raw, "h:0", "linked", metadataOf(slot, n, null)));
       yield* untilHeard(w.lab, "h", 1);
       yield* settle();
@@ -507,13 +586,17 @@ it.effect.prop(
       const steps = traced
         .spans()
         .filter(
-          (span) => span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "press-linked",
+          (span) =>
+            span.name === "program.step" &&
+            span.attributes.get("kalfa.program.delivery") === "press-linked",
         );
 
       expect(steps.length, "the step ran, again when it died").toBe(again ? 2 : 1);
 
       for (const step of steps) {
-        expect(step.links, `${slot}: its links`).toEqual(slot === "trace" ? [traceSlot(n).spanId] : []);
+        expect(step.links, `${slot}: its links`).toEqual(
+          slot === "trace" ? [traceSlot(n).spanId] : [],
+        );
         expect(step.parent, "the writer's span is no parent").not.toBe(traceSlot(n).spanId);
       }
     }).pipe(Effect.scoped),
@@ -551,9 +634,10 @@ it.effect.prop(
       }
 
       expect(Schema.is(JournalLedger.ProgramUnavailable)(defect), "ProgramUnavailable").toBe(true);
-      expect((defect as { reason: { _tag: string } }).reason._tag, "with the failure as its reason").toBe(
-        fault.failure,
-      );
+      expect(
+        (defect as { reason: { _tag: string } }).reason._tag,
+        "with the failure as its reason",
+      ).toBe(fault.failure);
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -598,7 +682,11 @@ it.effect.prop(
       const unavailable = heard.heard
         .flatMap((cause) => cause.reasons)
         .flatMap((reason) =>
-          Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : [],
+          Cause.isFailReason(reason)
+            ? [reason.error]
+            : Cause.isDieReason(reason)
+              ? [reason.defect]
+              : [],
         )
         .filter(Schema.is(JournalLedger.ProgramUnavailable));
 
@@ -615,7 +703,10 @@ it.effect.prop(
 /** Every key an AST names, its own and every nested struct's, through unions, optional keys and transformations. */
 const keysIn = (ast: SchemaAST.AST): ReadonlyArray<string> => {
   if (SchemaAST.isObjects(ast)) {
-    return ast.propertySignatures.flatMap((property) => [String(property.name), ...keysIn(property.type)]);
+    return ast.propertySignatures.flatMap((property) => [
+      String(property.name),
+      ...keysIn(property.type),
+    ]);
   }
 
   return SchemaAST.isUnion(ast) ? ast.types.flatMap(keysIn) : [];
@@ -628,5 +719,10 @@ it("I18 vector: no field is a bare `by`: no key of `ProcessLedger.Fact`, `InboxL
     expect(keysIn(schema.ast), "no by").not.toContain("by");
   }
 
-  expect(keysIn(InboxLedger.Slot.ast).toSorted(), "the slot's keys").toEqual(["at", "delivery", "process", "reply"]);
+  expect(keysIn(InboxLedger.Slot.ast).toSorted(), "the slot's keys").toEqual([
+    "at",
+    "delivery",
+    "process",
+    "reply",
+  ]);
 });

@@ -1,7 +1,19 @@
 // What the laws of this package's three modules share: generators for good and broken codes, places and
 // texts. Each law applies every break and every kind of odd good value to each value it draws, so each case a
 // law must reach is in every run, and no run can pass on less.
-import { Arbitrary, Array as Arr, Cause, Effect, Exit, Option, Predicate, Result, Schema, Tracer } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Cause,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Result,
+  Schema,
+  Tracer,
+} from "effect";
+
 import * as Diagnostic from "./Diagnostic.ts";
 import * as Diagnostics from "./Diagnostics.ts";
 import * as TestDiagnostics from "./TestDiagnostics.ts";
@@ -213,7 +225,10 @@ const FLAG_KINDS: ReadonlyArray<Break<string, string>> = [
   { name: "one hyphen and one character", apply: (body) => `-${body.slice(0, 1)}` },
   { name: "one hyphen and a digit", apply: () => "-1" },
   { name: "one hyphen and a character past U+024F", apply: () => "-设" },
-  { name: "one hyphen and a character outside the Basic Multilingual Plane", apply: () => "-\u{1F600}" },
+  {
+    name: "one hyphen and a character outside the Basic Multilingual Plane",
+    apply: () => "-\u{1F600}",
+  },
   { name: "a name past U+024F", apply: (body) => `--设置${body}` },
   { name: "a name outside the Basic Multilingual Plane", apply: (body) => `--\u{1F600}${body}` },
   { name: "more than 200 characters", apply: (body) => `--${body.padEnd(201, "x")}` },
@@ -243,7 +258,10 @@ const placeVariants = (parts: PlaceParts): ReadonlyArray<Case<PlaceParts>> => {
         name: `after the first part, ${kind.name}`,
         value: { ...parts, segments: [first, kind.apply(first), ...parts.segments.slice(1)] },
       },
-      { name: `last, ${kind.name}`, value: { ...parts, segments: [...parts.segments, kind.apply(first)] } },
+      {
+        name: `last, ${kind.name}`,
+        value: { ...parts, segments: [...parts.segments, kind.apply(first)] },
+      },
     ]),
   ];
 };
@@ -260,7 +278,10 @@ const homeVariants = (parts: PlaceParts): ReadonlyArray<Case<HomeParts>> => {
   const starts = [
     { name: "a ~ start", start: "~" },
     { name: "a $NAME start as drawn", start: `$${parts.name}` },
-    ...NAME_KINDS.map((kind) => ({ name: `a $NAME start that is ${kind.name}`, start: `$${kind.apply(parts.name)}` })),
+    ...NAME_KINDS.map((kind) => ({
+      name: `a $NAME start that is ${kind.name}`,
+      start: `$${kind.apply(parts.name)}`,
+    })),
   ];
 
   const plain = starts.map(({ name, start }) => ({ name, value: { ...parts, start } }));
@@ -283,34 +304,56 @@ const homeVariants = (parts: PlaceParts): ReadonlyArray<Case<HomeParts>> => {
 const homePath = ({ start, segments }: HomeParts): string => [start, ...segments].join("/");
 
 // The places a path makes: with no line, a line, and a line and a column, each with the text a person reads.
-const repoShapes = (path: string, { line, column }: PlaceParts): ReadonlyArray<Shown<typeof Repo.Type>> => [
+const repoShapes = (
+  path: string,
+  { line, column }: PlaceParts,
+): ReadonlyArray<Shown<typeof Repo.Type>> => [
   { name: "no line", value: Repo.make({ path }), text: path },
   { name: "a line", value: Repo.make({ path, line }), text: `${path}:${line}` },
-  { name: "a line and a column", value: Repo.make({ path, line, column }), text: `${path}:${line}:${column}` },
+  {
+    name: "a line and a column",
+    value: Repo.make({ path, line, column }),
+    text: `${path}:${line}:${column}`,
+  },
 ];
 
-const homeShapes = (path: string, { line, column }: PlaceParts): ReadonlyArray<Shown<typeof Home.Type>> => [
+const homeShapes = (
+  path: string,
+  { line, column }: PlaceParts,
+): ReadonlyArray<Shown<typeof Home.Type>> => [
   { name: "no line", value: Home.make({ path }), text: path },
   { name: "a line", value: Home.make({ path, line }), text: `${path}:${line}` },
-  { name: "a line and a column", value: Home.make({ path, line, column }), text: `${path}:${line}:${column}` },
+  {
+    name: "a line and a column",
+    value: Home.make({ path, line, column }),
+    text: `${path}:${line}:${column}`,
+  },
 ];
 
 /** Every good file in the repo these parts make: the whole repo, and each class of path with each shape. */
 export const repoPlaces = (parts: PlaceParts): ReadonlyArray<Shown<typeof Repo.Type>> => [
   { name: "the whole repo", value: Repo.make({ path: "." }), text: "." },
   ...placeVariants(parts).flatMap(({ name, value }) =>
-    repoShapes(join(value.segments), value).map((shape) => ({ ...shape, name: `${name}, ${shape.name}` })),
+    repoShapes(join(value.segments), value).map((shape) => ({
+      ...shape,
+      name: `${name}, ${shape.name}`,
+    })),
   ),
 ];
 
 /** Every good file under the home folder these parts make, each class of start and part with each shape. */
 export const homePlaces = (parts: PlaceParts): ReadonlyArray<Shown<typeof Home.Type>> =>
   homeVariants(parts).flatMap(({ name, value }) =>
-    homeShapes(homePath(value), value).map((shape) => ({ ...shape, name: `${name}, ${shape.name}` })),
+    homeShapes(homePath(value), value).map((shape) => ({
+      ...shape,
+      name: `${name}, ${shape.name}`,
+    })),
   );
 
 /** Every good environment variable these parts make, each class of name. */
-export const environmentPlaces = (parts: PlaceParts): ReadonlyArray<Shown<typeof Environment.Type>> => [
+export const environmentPlaces = (
+  parts: PlaceParts,
+): ReadonlyArray<Shown<typeof Environment.Type>> => [
   {
     name: "a name as drawn",
     value: Environment.make({ name: parts.name }),
@@ -332,7 +375,11 @@ export const flagPlaces = (parts: PlaceParts): ReadonlyArray<Shown<typeof Flag.T
   FLAG_KINDS.map((kind) => {
     const name = kind.apply(parts.flag);
 
-    return { name: `a flag that is ${kind.name}`, value: Flag.make({ name }), text: `flag ${name}` };
+    return {
+      name: `a flag that is ${kind.name}`,
+      value: Flag.make({ name }),
+      text: `flag ${name}`,
+    };
   });
 
 /** Every good place these parts make, of every kind and class. */
@@ -369,9 +416,15 @@ interface Counted {
 const COUNT_BREAKS: ReadonlyArray<Break<Counted, object>> = [
   { name: "a line of 0", apply: ({ tag, path }) => write(tag, { path, line: 0 }) },
   { name: "a negative line", apply: ({ tag, path, line }) => write(tag, { path, line: -line }) },
-  { name: "a fractional line", apply: ({ tag, path, line }) => write(tag, { path, line: line + 0.5 }) },
+  {
+    name: "a fractional line",
+    apply: ({ tag, path, line }) => write(tag, { path, line: line + 0.5 }),
+  },
   { name: "a column of 0", apply: ({ tag, path, line }) => write(tag, { path, line, column: 0 }) },
-  { name: "a negative column", apply: ({ tag, path, line, column }) => write(tag, { path, line, column: -column }) },
+  {
+    name: "a negative column",
+    apply: ({ tag, path, line, column }) => write(tag, { path, line, column: -column }),
+  },
   {
     name: "a fractional column",
     apply: ({ tag, path, line, column }) => write(tag, { path, line, column: column + 0.5 }),
@@ -382,7 +435,8 @@ const COUNT_BREAKS: ReadonlyArray<Break<Counted, object>> = [
 const repo = (path: string): object => write("repo", { path });
 
 // A path that starts with a drive letter and a colon, built from pieces joined at run time.
-const drive = (letter: string, segments: ReadonlyArray<string>): string => [`${letter}:`, ...segments].join("/");
+const drive = (letter: string, segments: ReadonlyArray<string>): string =>
+  [`${letter}:`, ...segments].join("/");
 
 const REPO_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
   { name: "an empty path", apply: () => repo("") },
@@ -395,12 +449,27 @@ const REPO_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
   { name: "a backslash", apply: ({ segments }) => repo(`${join(segments)}\\x`) },
   { name: "a line on the whole repo", apply: ({ line }) => write("repo", { path: ".", line }) },
   { name: "a first part that is ~", apply: ({ segments }) => repo(`~/${join(segments)}`) },
-  { name: "a first part that is ~ and a login", apply: ({ segments }) => repo(`~${join(segments)}`) },
+  {
+    name: "a first part that is ~ and a login",
+    apply: ({ segments }) => repo(`~${join(segments)}`),
+  },
   { name: "a first part that is $", apply: ({ segments }) => repo(`$/${join(segments)}`) },
-  { name: "a first part that is $ and a name", apply: ({ segments, name }) => repo(`$${name}/${join(segments)}`) },
-  { name: "a first part that is $ and a digit", apply: ({ segments }) => repo(`$1/${join(segments)}`) },
-  { name: "a first part that is a drive letter, upper case", apply: ({ segments }) => repo(drive("C", segments)) },
-  { name: "a first part that is a drive letter, lower case", apply: ({ segments }) => repo(drive("z", segments)) },
+  {
+    name: "a first part that is $ and a name",
+    apply: ({ segments, name }) => repo(`$${name}/${join(segments)}`),
+  },
+  {
+    name: "a first part that is $ and a digit",
+    apply: ({ segments }) => repo(`$1/${join(segments)}`),
+  },
+  {
+    name: "a first part that is a drive letter, upper case",
+    apply: ({ segments }) => repo(drive("C", segments)),
+  },
+  {
+    name: "a first part that is a drive letter, lower case",
+    apply: ({ segments }) => repo(drive("z", segments)),
+  },
   {
     name: "a first part that is a drive letter, then Users and a login",
     apply: ({ segments, login }) => repo(drive("C", ["Users", login, ...segments])),
@@ -414,7 +483,10 @@ const REPO_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
     name: "a first part that is a drive letter and a colon joined to Users, then a login",
     apply: ({ segments, login }) => repo([["C:", "Users"].join(""), login, ...segments].join("/")),
   },
-  { name: "a first part with a colon inside", apply: ({ segments }) => repo(["a:b", ...segments].join("/")) },
+  {
+    name: "a first part with a colon inside",
+    apply: ({ segments }) => repo(["a:b", ...segments].join("/")),
+  },
   {
     name: "a first part that ends with a colon",
     apply: ({ segments }) => repo([`${firstPart(segments)}:`, ...segments].join("/")),
@@ -425,7 +497,8 @@ const REPO_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
   },
   ...COUNT_BREAKS.map((count) => ({
     name: count.name,
-    apply: ({ segments, line, column }: PlaceParts) => count.apply({ tag: "repo", path: join(segments), line, column }),
+    apply: ({ segments, line, column }: PlaceParts) =>
+      count.apply({ tag: "repo", path: join(segments), line, column }),
   })),
 ];
 
@@ -442,23 +515,47 @@ const HOME_BREAKS: ReadonlyArray<Break<HomeParts, object>> = [
   { name: "a dot", apply: () => home(".") },
   { name: "an absolute path", apply: ({ segments }) => home(`/${join(segments)}`) },
   { name: "~ and a login", apply: ({ segments }) => home(`~${join(segments)}`) },
-  { name: "a name in braces", apply: ({ name, segments }) => home(`${braced(name)}/${join(segments)}`) },
+  {
+    name: "a name in braces",
+    apply: ({ name, segments }) => home(`${braced(name)}/${join(segments)}`),
+  },
   { name: "$ and no name", apply: ({ segments }) => home(`$/${join(segments)}`) },
   {
     name: "$ and a name that starts with a digit",
     apply: ({ name, segments }) => home(`$1${name}/${join(segments)}`),
   },
-  { name: "a name with a hyphen", apply: ({ name, segments }) => home(`$${name}-${name}/${join(segments)}`) },
-  { name: "a name with a dot", apply: ({ name, segments }) => home(`$${name}.${name}/${join(segments)}`) },
-  { name: "a name with a space", apply: ({ name, segments }) => home(`$${name} ${name}/${join(segments)}`) },
-  { name: "a name with a letter past ASCII", apply: ({ name, segments }) => home(`$${name}é/${join(segments)}`) },
+  {
+    name: "a name with a hyphen",
+    apply: ({ name, segments }) => home(`$${name}-${name}/${join(segments)}`),
+  },
+  {
+    name: "a name with a dot",
+    apply: ({ name, segments }) => home(`$${name}.${name}/${join(segments)}`),
+  },
+  {
+    name: "a name with a space",
+    apply: ({ name, segments }) => home(`$${name} ${name}/${join(segments)}`),
+  },
+  {
+    name: "a name with a letter past ASCII",
+    apply: ({ name, segments }) => home(`$${name}é/${join(segments)}`),
+  },
   {
     name: "a name with a character past U+024F",
     apply: ({ name, segments }) => home(`$${name}设/${join(segments)}`),
   },
-  { name: "an empty part after the start", apply: (parts) => home([parts.start, ...through(parts, "")].join("/")) },
-  { name: "a . part after the start", apply: (parts) => home([parts.start, ...through(parts, ".")].join("/")) },
-  { name: "a .. part after the start", apply: (parts) => home([parts.start, ...through(parts, "..")].join("/")) },
+  {
+    name: "an empty part after the start",
+    apply: (parts) => home([parts.start, ...through(parts, "")].join("/")),
+  },
+  {
+    name: "a . part after the start",
+    apply: (parts) => home([parts.start, ...through(parts, ".")].join("/")),
+  },
+  {
+    name: "a .. part after the start",
+    apply: (parts) => home([parts.start, ...through(parts, "..")].join("/")),
+  },
   { name: "a trailing slash", apply: (parts) => home(`${homePath(parts)}/`) },
   { name: "a backslash", apply: (parts) => home(`${homePath(parts)}\\x`) },
   { name: "a drive", apply: ({ segments }) => home(`C:/${join(segments)}`) },
@@ -474,8 +571,14 @@ const noCounts = (
   tag: "environment" | "flag",
   name: (parts: PlaceParts) => string,
 ): ReadonlyArray<Break<PlaceParts, object>> => [
-  { name: `${tag} with a line`, apply: (parts) => write(tag, { name: name(parts), line: parts.line }) },
-  { name: `${tag} with a column`, apply: (parts) => write(tag, { name: name(parts), column: parts.column }) },
+  {
+    name: `${tag} with a line`,
+    apply: (parts) => write(tag, { name: name(parts), line: parts.line }),
+  },
+  {
+    name: `${tag} with a column`,
+    apply: (parts) => write(tag, { name: name(parts), column: parts.column }),
+  },
   {
     name: `${tag} with a line and a column`,
     apply: (parts) => write(tag, { name: name(parts), line: parts.line, column: parts.column }),
@@ -536,7 +639,10 @@ const FLAG_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
       name: `${refused.name} inside`,
       apply: (parts: PlaceParts) => flag(`--${parts.flag}${refused.value}${parts.flag}`),
     },
-    { name: `${refused.name} at the end`, apply: (parts: PlaceParts) => flag(`--${parts.flag}${refused.value}`) },
+    {
+      name: `${refused.name} at the end`,
+      apply: (parts: PlaceParts) => flag(`--${parts.flag}${refused.value}`),
+    },
     { name: `${refused.name} alone after two hyphens`, apply: () => flag(`--${refused.value}`) },
     { name: `${refused.name} alone after one hyphen`, apply: () => flag(`-${refused.value}`) },
   ]),
@@ -546,42 +652,66 @@ const FLAG_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
 /** What makes a place no place of any kind: an old shape, an unknown or missing tag, and another kind's fields. */
 const SHAPE_BREAKS: ReadonlyArray<Break<PlaceParts, object>> = [
   { name: "the old shape, a path", apply: ({ segments }) => ({ path: join(segments) }) },
-  { name: "the old shape, a path and a line", apply: ({ segments, line }) => ({ path: join(segments), line }) },
+  {
+    name: "the old shape, a path and a line",
+    apply: ({ segments, line }) => ({ path: join(segments), line }),
+  },
   { name: "the old shape, the whole repo", apply: () => ({ path: "." }) },
   { name: "a name and no tag", apply: ({ name }) => ({ name }) },
   { name: "nothing", apply: () => ({}) },
   { name: "an unknown tag", apply: ({ segments }) => write("file", { path: join(segments) }) },
-  { name: "a tag with another case", apply: ({ segments }) => write("Repo", { path: join(segments) }) },
+  {
+    name: "a tag with another case",
+    apply: ({ segments }) => write("Repo", { path: join(segments) }),
+  },
   { name: "an empty tag", apply: ({ segments }) => write("", { path: join(segments) }) },
-  { name: "an environment tag with a path", apply: ({ segments }) => write("environment", { path: join(segments) }) },
-  { name: "a flag tag with a path", apply: ({ segments }) => write("flag", { path: join(segments) }) },
+  {
+    name: "an environment tag with a path",
+    apply: ({ segments }) => write("environment", { path: join(segments) }),
+  },
+  {
+    name: "a flag tag with a path",
+    apply: ({ segments }) => write("flag", { path: join(segments) }),
+  },
   { name: "a home tag with a name", apply: ({ name }) => write("home", { name }) },
   { name: "a repo tag with a name", apply: ({ name }) => write("repo", { name }) },
 ];
 
-const named = (breaks: ReadonlyArray<Break<PlaceParts, object>>, parts: PlaceParts): ReadonlyArray<Case<object>> =>
+const named = (
+  breaks: ReadonlyArray<Break<PlaceParts, object>>,
+  parts: PlaceParts,
+): ReadonlyArray<Case<object>> =>
   breaks.map((broken) => ({ name: broken.name, value: broken.apply(parts) }));
 
 /** Every way to break a file in the repo, made from each class of odd good parts. */
 export const repoBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> =>
   placeVariants(parts).flatMap((variant) =>
-    named(REPO_BREAKS, variant.value).map((each) => ({ name: `${each.name}, ${variant.name}`, value: each.value })),
+    named(REPO_BREAKS, variant.value).map((each) => ({
+      name: `${each.name}, ${variant.name}`,
+      value: each.value,
+    })),
   );
 
 /** Every way to break a file under the home folder, made from each class of start and odd good parts. */
 export const homeBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> =>
   homeVariants(parts).flatMap((variant) =>
-    HOME_BREAKS.map((broken) => ({ name: `${broken.name}, ${variant.name}`, value: broken.apply(variant.value) })),
+    HOME_BREAKS.map((broken) => ({
+      name: `${broken.name}, ${variant.name}`,
+      value: broken.apply(variant.value),
+    })),
   );
 
 /** Every way to break an environment variable. */
-export const environmentBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> => named(ENVIRONMENT_BREAKS, parts);
+export const environmentBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> =>
+  named(ENVIRONMENT_BREAKS, parts);
 
 /** Every way to break a flag. */
-export const flagBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> => named(FLAG_BREAKS, parts);
+export const flagBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> =>
+  named(FLAG_BREAKS, parts);
 
 /** Every way to give a value that is no place of any kind. */
-export const shapeBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> => named(SHAPE_BREAKS, parts);
+export const shapeBreaks = (parts: PlaceParts): ReadonlyArray<Case<object>> =>
+  named(SHAPE_BREAKS, parts);
 
 // ---- logins and the roots a machine puts them in
 
@@ -641,7 +771,10 @@ export const rootedAtLogin = ({
 /** Every break of every kind of place, made from the drawn parts as they are, and each login's path in each root. */
 export const brokenPlaces = (parts: PlaceParts): ReadonlyArray<Case<object>> => [
   ...named(REPO_BREAKS, parts),
-  ...HOME_BREAKS.map((broken) => ({ name: broken.name, value: broken.apply({ ...parts, start: "~" }) })),
+  ...HOME_BREAKS.map((broken) => ({
+    name: broken.name,
+    value: broken.apply({ ...parts, start: "~" }),
+  })),
   ...environmentBreaks(parts),
   ...flagBreaks(parts),
   ...shapeBreaks(parts),
@@ -755,7 +888,11 @@ export const fieldVariants = ({
   readonly fields: GoodFields;
   readonly parts: PlaceParts;
 }): ReadonlyArray<GoodFields> => [
-  ...TEXT_KINDS.map((kind) => ({ ...fields, message: kind.apply(fields.message), hint: kind.apply(fields.hint) })),
+  ...TEXT_KINDS.map((kind) => ({
+    ...fields,
+    message: kind.apply(fields.message),
+    hint: kind.apply(fields.hint),
+  })),
   ...classPlaces(parts).map((place) => ({ ...fields, place })),
 ];
 
@@ -799,14 +936,17 @@ export const observed = (code: string, fields: object, before: ReadonlyArray<Ite
 
     const earlier = Effect.forEach(
       before,
-      (item) => Diagnostics.report(Diagnostic.make(item.code, { explain: "A long text." }), item.fields),
+      (item) =>
+        Diagnostics.report(Diagnostic.make(item.code, { explain: "A long text." }), item.fields),
       { concurrency: 1, discard: true },
     );
 
     const { exit, reported } = yield* earlier.pipe(
       Effect.andThen(last),
       Effect.exit,
-      Effect.flatMap((exit) => Effect.map(TestDiagnostics.reported, (reported) => ({ exit, reported }))),
+      Effect.flatMap((exit) =>
+        Effect.map(TestDiagnostics.reported, (reported) => ({ exit, reported })),
+      ),
       Effect.withTracer(tracer),
       Effect.provide(TestDiagnostics.layer),
     );
@@ -874,29 +1014,44 @@ const ADeclared = Schema.declare((value: unknown): value is Diagnostic.Declared 
  * Class (a): a typed error whose class gives `diagnostic` by a getter, so the key is on the class and not on the
  * value. The getter carries the error's own fields, its severity too, as a caller's spread would.
  */
-export class CarryingError extends Schema.TaggedError<CarryingError, { readonly brand: unique symbol }>()(
-  "CarryingError",
-  { declared: ADeclared, message: Schema.String, place: AnObject, hint: Schema.String, severity: Schema.String },
-) {
+export class CarryingError extends Schema.TaggedError<
+  CarryingError,
+  { readonly brand: unique symbol }
+>()("CarryingError", {
+  declared: ADeclared,
+  message: Schema.String,
+  place: AnObject,
+  hint: Schema.String,
+  severity: Schema.String,
+}) {
   get diagnostic(): Diagnostic.Carried {
     return carryHeld(this.declared, this);
   }
 }
 
 /** A typed error with a `cause` field and no getter: whatever its cause carries, it carries nothing itself. */
-class CausedError extends Schema.TaggedError<CausedError, { readonly brand: unique symbol }>()("CausedError", {
-  cause: AnObject,
-}) {}
+class CausedError extends Schema.TaggedError<CausedError, { readonly brand: unique symbol }>()(
+  "CausedError",
+  {
+    cause: AnObject,
+  },
+) {}
 
 /** A typed error with no getter: it carries nothing. */
-class PlainError extends Schema.TaggedError<PlainError, { readonly brand: unique symbol }>()("PlainError", {
-  note: Schema.String,
-}) {}
+class PlainError extends Schema.TaggedError<PlainError, { readonly brand: unique symbol }>()(
+  "PlainError",
+  {
+    note: Schema.String,
+  },
+) {}
 
 /** Class (g): a typed error whose `diagnostic` getter throws the error it holds. */
-class ThrowingError extends Schema.TaggedError<ThrowingError, { readonly brand: unique symbol }>()("ThrowingError", {
-  boom: Schema.declare(Predicate.isError),
-}) {
+class ThrowingError extends Schema.TaggedError<ThrowingError, { readonly brand: unique symbol }>()(
+  "ThrowingError",
+  {
+    boom: Schema.declare(Predicate.isError),
+  },
+) {
   get diagnostic(): Diagnostic.Carried {
     throw this.boom;
   }
@@ -908,9 +1063,12 @@ type Impostor = string | null | undefined | object;
 const AnImpostor = Schema.Union([Schema.String, Schema.Null, Schema.Undefined, AnObject]);
 
 /** A typed error whose `diagnostic` getter answers whatever it holds, a value `carry` did not make. */
-class ImpostorError extends Schema.TaggedError<ImpostorError, { readonly brand: unique symbol }>()("ImpostorError", {
-  held: AnImpostor,
-}) {
+class ImpostorError extends Schema.TaggedError<ImpostorError, { readonly brand: unique symbol }>()(
+  "ImpostorError",
+  {
+    held: AnImpostor,
+  },
+) {
   get diagnostic(): Impostor {
     return this.held;
   }
@@ -957,7 +1115,13 @@ export const carriers = (declared: Diagnostic.Declared, spread: Spread): Readonl
       carries: true,
       held: carried,
     },
-    { id: "c", name: "a native Error with an own diagnostic field", value: native, carries: true, held: carried },
+    {
+      id: "c",
+      name: "a native Error with an own diagnostic field",
+      value: native,
+      carries: true,
+      held: carried,
+    },
   ];
 };
 
@@ -980,9 +1144,19 @@ const holding = (name: string, impostor: Impostor): ReadonlyArray<Shaped> => {
   const native = Object.assign(new Error(name), { diagnostic: impostor });
 
   return [
-    { id: "f", name: `${name}, on a plain object`, value: { diagnostic: impostor }, carries: false },
+    {
+      id: "f",
+      name: `${name}, on a plain object`,
+      value: { diagnostic: impostor },
+      carries: false,
+    },
     { id: "f", name: `${name}, on a native Error`, value: native, carries: false },
-    { id: "f", name: `${name}, by a class getter`, value: new ImpostorError({ held: impostor }), carries: false },
+    {
+      id: "f",
+      name: `${name}, by a class getter`,
+      value: new ImpostorError({ held: impostor }),
+      carries: false,
+    },
   ];
 };
 
@@ -995,7 +1169,12 @@ export const nonCarriers = (
   spread: Spread,
   { text, count }: Plain,
 ): ReadonlyArray<Shaped> => {
-  const fields = { severity: "error", message: spread.message, place: spread.place, hint: spread.hint };
+  const fields = {
+    severity: "error",
+    message: spread.message,
+    place: spread.place,
+    hint: spread.hint,
+  };
 
   const notObjects: ReadonlyArray<[string, Failure]> = [
     ["undefined", undefined],
@@ -1022,7 +1201,10 @@ export const nonCarriers = (
       Predicate.isObjectKeyword(value)
         ? [
             [`a native Error whose cause is a carrier (${id})`, new Error(text, { cause: value })],
-            [`a TaggedError with a cause field holding a carrier (${id})`, new CausedError({ cause: value })],
+            [
+              `a TaggedError with a cause field holding a carrier (${id})`,
+              new CausedError({ cause: value }),
+            ],
             [
               `a native Error two causes deep from a carrier (${id})`,
               new Error(text, { cause: new Error(text, { cause: value }) }),
@@ -1035,7 +1217,10 @@ export const nonCarriers = (
   const impostors: ReadonlyArray<[string, Impostor]> = [
     ["a reported diagnostic with all five fields", { code: declared.code, ...fields }],
     ["a look-alike with declared and fields", { declared, fields }],
-    ["a look-alike with another symbol", { [Symbol("@kalfa/diagnostics/Carried")]: true, declared, fields }],
+    [
+      "a look-alike with another symbol",
+      { [Symbol("@kalfa/diagnostics/Carried")]: true, declared, fields },
+    ],
     ["a Declared", declared],
     ["a drawn string", text],
     ["null", null],
@@ -1050,7 +1235,11 @@ export const nonCarriers = (
 };
 
 /** One value of each class (a) to (f), made from a declared code, fields and the pieces the others are drawn from. */
-export const everyClass = (declared: Diagnostic.Declared, spread: Spread, plain: Plain): ReadonlyArray<Shaped> => [
+export const everyClass = (
+  declared: Diagnostic.Declared,
+  spread: Spread,
+  plain: Plain,
+): ReadonlyArray<Shaped> => [
   ...carriers(declared, spread),
   ...nonCarriers(declared, spread, plain),
 ];
@@ -1101,7 +1290,10 @@ export const carriedSets = ({
   readonly blanks: string;
   readonly other: string;
 }): ReadonlyArray<{ readonly name: string; readonly spread: Spread }> => [
-  ...[drawn.fields, ...fieldVariants(drawn)].map((spread, index) => ({ name: `good fields, case ${index}`, spread })),
+  ...[drawn.fields, ...fieldVariants(drawn)].map((spread, index) => ({
+    name: `good fields, case ${index}`,
+    spread,
+  })),
   ...badHeld({ fields: drawn.fields, blanks, parts: drawn.parts }).map(({ name, held }) => ({
     name,
     spread: { ...held, severity: drawn.fields.severity },
@@ -1135,7 +1327,9 @@ export const observedCarried = (values: ReadonlyArray<Failure>) =>
 
     const { exit, reported } = yield* handled.pipe(
       Effect.exit,
-      Effect.flatMap((exit) => Effect.map(TestDiagnostics.reported, (reported) => ({ exit, reported }))),
+      Effect.flatMap((exit) =>
+        Effect.map(TestDiagnostics.reported, (reported) => ({ exit, reported })),
+      ),
       Effect.withTracer(tracer),
       Effect.provide(TestDiagnostics.layer),
     );
@@ -1147,7 +1341,9 @@ export const observedCarried = (values: ReadonlyArray<Failure>) =>
 export const readWatched = (value: Failure) =>
   Effect.gen(function* () {
     const { spans, tracer } = yield* watching;
-    const found = yield* Effect.sync(() => Diagnostic.fromError(value)).pipe(Effect.withTracer(tracer));
+    const found = yield* Effect.sync(() => Diagnostic.fromError(value)).pipe(
+      Effect.withTracer(tracer),
+    );
 
     return { found, spans };
   });

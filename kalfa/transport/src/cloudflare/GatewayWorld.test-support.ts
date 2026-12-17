@@ -4,6 +4,7 @@
 import { Effect, Latch, Layer, Predicate, Queue, References, Schema, Tracer } from "effect";
 import type { Duration, Exit, Scope } from "effect";
 import type { Socket } from "effect/socket";
+
 import { Format } from "../index.ts";
 import type { FormatError } from "../index.ts";
 import { recording } from "../Transport.test-support.ts";
@@ -46,7 +47,10 @@ interface StandIn {
   /** One client connecting with options as a cast lets them through, which `upgrade` must refuse. */
   readonly openUnchecked: (options: Json) => Effect.Effect<Session, never, Scope.Scope>;
   /** A push to a target as a cast lets it through, which `push` must refuse; how it ended. */
-  readonly pushUnchecked: (to: Json, value: typeof Pushed.Type) => Effect.Effect<Exit.Exit<void, FormatError>>;
+  readonly pushUnchecked: (
+    to: Json,
+    value: typeof Pushed.Type,
+  ) => Effect.Effect<Exit.Exit<void, FormatError>>;
   /** What the fixture reports, for a law that has no session to read it from. */
   readonly reports: Queue.Queue<typeof Report.Type>;
   /** How many sockets `upgrade` has accepted. */
@@ -141,7 +145,9 @@ const tampered = (
           if (Predicate.isString(message) && message.startsWith(tamperMarker)) {
             return Effect.orDie(
               Effect.flatMap(
-                Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(message.slice(tamperMarker.length)),
+                Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+                  message.slice(tamperMarker.length),
+                ),
                 (value) => attach(socket).setAttachment(Schema.Json, value),
               ),
             );
@@ -206,7 +212,11 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
       send: (data) => {
         const held: unknown = socket.deserializeAttachment();
 
-        if (failingSend !== undefined && Predicate.hasProperty(held, "id") && held.id === failingSend) {
+        if (
+          failingSend !== undefined &&
+          Predicate.hasProperty(held, "id") &&
+          held.id === failingSend
+        ) {
           failingSend = undefined;
           thrown("send");
         }
@@ -217,7 +227,8 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
         closeCalls += 1;
         socket.close(code, reason);
       },
-      deserializeAttachment: (): unknown => (faults.unreadable ? thrown("unreadable") : socket.deserializeAttachment()),
+      deserializeAttachment: (): unknown =>
+        faults.unreadable ? thrown("unreadable") : socket.deserializeAttachment(),
       serializeAttachment: (value: unknown) =>
         faults.closingMark && Predicate.hasProperty(value, "closing") && value.closing === true
           ? thrown("unwritable")
@@ -256,7 +267,11 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
               Effect.andThen(
                 Effect.sync(() => {
                   // "after the next frame call": the call has begun, so what follows it cannot read the attachment.
-                  if (faults.armed && Predicate.isTagged(made, "Called") && made.event === "frame") {
+                  if (
+                    faults.armed &&
+                    Predicate.isTagged(made, "Called") &&
+                    made.event === "frame"
+                  ) {
                     faults.armed = false;
                     faults.unreadable = true;
                   }
@@ -310,7 +325,10 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
           ),
       sleep: gateway.sleep,
       // The stand-in runs its events as fibers in this process: letting them all run is enough.
-      settle: Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { concurrency: 1, discard: true }),
+      settle: Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, {
+        concurrency: 1,
+        discard: true,
+      }),
       watch: (effect) =>
         effect.pipe(
           Effect.withTracer(tracer),
@@ -323,7 +341,8 @@ export const memoryWorld = (script: typeof Script.Type): Effect.Effect<World, ne
 
           return socket === undefined ? Effect.void : gateway.drop(socket);
         },
-        tamper: (target, attachment) => through(target, `${tamperMarker}${JSON.stringify(attachment)}`),
+        tamper: (target, attachment) =>
+          through(target, `${tamperMarker}${JSON.stringify(attachment)}`),
         peek: (target) =>
           Effect.andThen(through(target, peekMarker), Queue.take(peeked)).pipe(
             Effect.map((kept) => (kept === NO_ATTACHMENT ? undefined : kept)),

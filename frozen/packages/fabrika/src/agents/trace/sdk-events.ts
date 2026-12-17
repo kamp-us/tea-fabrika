@@ -113,7 +113,8 @@ const blocks = <A>(content: unknown, read: (block: unknown) => Option.Option<A>)
   Array.isArray(content) ? content.flatMap((block) => Option.toArray(read(block))) : [];
 
 const usageOf = (u: Usage) => ({
-  inputTokens: u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
+  inputTokens:
+    u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
   outputTokens: u.output_tokens,
   cachedInputTokens: u.cache_read_input_tokens ?? 0,
 });
@@ -152,7 +153,9 @@ export const sdkEvents = (runId: string): SdkEvents => {
     const { calls, usage } = open;
     open = null;
     const known =
-      usage === undefined ? {} : { usage: usageOf(output === undefined ? usage : { ...usage, output_tokens: output }) };
+      usage === undefined
+        ? {}
+        : { usage: usageOf(output === undefined ? usage : { ...usage, output_tokens: output }) };
     return [{ runId, at, type: "TurnSettled", turn: { content: "", toolCalls: calls }, ...known }];
   };
 
@@ -175,7 +178,14 @@ export const sdkEvents = (runId: string): SdkEvents => {
       const done = settle(at);
 
       if (m.subtype === "success" && !m.is_error) {
-        return [...done, { ...head, type: "RunDone", status: { kind: "done", output: null, usage: usageOf(m.usage) } }];
+        return [
+          ...done,
+          {
+            ...head,
+            type: "RunDone",
+            status: { kind: "done", output: null, usage: usageOf(m.usage) },
+          },
+        ];
       }
 
       const failure =

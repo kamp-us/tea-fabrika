@@ -11,6 +11,7 @@
 // New in 110: `memoryService`, the same service with no alarm fiber: each call runs the due jobs
 // first. For a ledger made outside an Effect scope (the pipeline's `memoryLedger`).
 import { Clock, Duration, Effect, Layer, PubSub, Stream } from "effect";
+
 import { fromRaw, type Lease, Ledger, type Raw, type Row } from "./ledger.ts";
 import {
   type AppendResult,
@@ -73,7 +74,12 @@ type Proc = {
   fence: number | null;
   /** 102: when it was registered; its limits (dollars in micro-dollars) and its subtree's use. */
   at: number;
-  max: { usd: number | null; tokens: number | null; wallMs: number | null; children: number | null };
+  max: {
+    usd: number | null;
+    tokens: number | null;
+    wallMs: number | null;
+    children: number | null;
+  };
   deadline: number | null;
   used: { usd: number; tokens: number };
   limited: LimitKind | null;
@@ -105,7 +111,8 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
 
   const revOf = (stream: string) => streams.get(stream)?.length ?? 0;
   const ownerOf = (stream: string) => namesOver(stream).find((n) => names.has(n)) ?? null;
-  const openInbox = (stream: string) => isInbox(stream) && ownerOf(stream) === stream.slice(0, -"/inbox".length);
+  const openInbox = (stream: string) =>
+    isInbox(stream) && ownerOf(stream) === stream.slice(0, -"/inbox".length);
   const nested = (name: string) =>
     namesOver(name)
       .slice(0, -1)
@@ -213,7 +220,13 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     return { ok: true, created: true, pos: r.pos, rev: r.rev };
   };
 
-  const append = (now: number, stream: string, expected: Expected, e: Event, fence: number | null): AppendResult => {
+  const append = (
+    now: number,
+    stream: string,
+    expected: Expected,
+    e: Event,
+    fence: number | null,
+  ): AppendResult => {
     const owner = ownerOf(stream);
 
     if (owner === null) {
@@ -235,7 +248,13 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     return insert(now, stream, expected, e);
   };
 
-  const claim = (now: number, name: string, holder: string, expectedRev: number, ttlMs: number): ClaimResult => {
+  const claim = (
+    now: number,
+    name: string,
+    holder: string,
+    expectedRev: number,
+    ttlMs: number,
+  ): ClaimResult => {
     const proc = names.get(name);
 
     if (proc === undefined) {
@@ -489,7 +508,9 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     const out: Written[] = [];
     const incarnation = p.incarnation;
     const pos = takeDown(now, name, { reason, why, suspect, by: null, writer }, out);
-    return pos === 0 ? { ok: false, why: "fenced" } : { ok: true, pos, incarnation, dup: false, written: out };
+    return pos === 0
+      ? { ok: false, why: "fenced" }
+      : { ok: true, pos, incarnation, dup: false, written: out };
   };
 
   const monitor = (now: number, fence: number, ref: string, target: string): MonitorResult => {
@@ -786,7 +807,11 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     return { kind, at: name, used: 0, max: p.max.children ?? 0 };
   };
   /** The outermost limit in `c` crossed now, or that `ask` more would cross. */
-  const overOf = (now: number, c: readonly [string, Proc][], ask: { usd: number; tokens: number }): Over | null => {
+  const overOf = (
+    now: number,
+    c: readonly [string, Proc][],
+    ask: { usd: number; tokens: number },
+  ): Over | null => {
     for (const [name, p] of [...c].reverse()) {
       if (p.deadline !== null && p.deadline <= now) {
         return where(now, name, p, "wall");
@@ -803,7 +828,8 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
 
     return null;
   };
-  const overIn = (now: number, name: string, ask: { usd: number; tokens: number }) => overOf(now, chain(name), ask);
+  const overIn = (now: number, name: string, ask: { usd: number; tokens: number }) =>
+    overOf(now, chain(name), ask);
   /** Names running under `name`, at every depth. */
   const liveUnder = (name: string): number => {
     let n = 0;
@@ -979,7 +1005,12 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     return { ok: true, dup: false, over, written: out };
   };
 
-  const setLimits = (now: number, name: string, limits: Limits, writer: string): SetLimitsResult => {
+  const setLimits = (
+    now: number,
+    name: string,
+    limits: Limits,
+    writer: string,
+  ): SetLimitsResult => {
     if (limitsRefusal(limits) !== null) {
       return { ok: false, why: "denied" };
     }
@@ -1077,7 +1108,8 @@ export const memoryLedger = (graceMs: number, maxDeliveries: number | null = MAX
     }
   };
 
-  const under = (stream: string, prefix: string) => stream === prefix || stream.startsWith(`${prefix}/`);
+  const under = (stream: string, prefix: string) =>
+    stream === prefix || stream.startsWith(`${prefix}/`);
 
   return {
     register,
@@ -1149,8 +1181,10 @@ const serviceOf = (
     }).pipe(Effect.tap(() => ring));
   const raw: Raw = {
     register: (name, writer) => step((now) => m.register(now, name, writer)),
-    append: (stream, expected, event, fence) => step((now) => m.append(now, stream, expected, event, fence)),
-    claim: (name, holder, expectedRev, ttlMs) => step((now) => m.claim(now, name, holder, expectedRev, ttlMs)),
+    append: (stream, expected, event, fence) =>
+      step((now) => m.append(now, stream, expected, event, fence)),
+    claim: (name, holder, expectedRev, ttlMs) =>
+      step((now) => m.claim(now, name, holder, expectedRev, ttlMs)),
     renew: (name, fence, ttlMs) => step((now) => m.renew(now, name, fence, ttlMs)),
     cancel: (name, writer) => step((now) => m.cancel(now, name, writer)),
     exit: (name, fence, reason, why, suspect, writer) =>
@@ -1160,7 +1194,8 @@ const serviceOf = (
     link: (fence, other) => step(() => m.link(fence, other)),
     unlink: (fence, other) => step(() => m.unlink(fence, other)),
     trapExit: (fence, on) => step(() => m.trapExit(fence, on)),
-    startChild: (fence, child, after, limits) => step((now) => m.startChild(now, fence, child, after, limits)),
+    startChild: (fence, child, after, limits) =>
+      step((now) => m.startChild(now, fence, child, after, limits)),
     exitChild: (fence, child, incarnation, signal, why) =>
       step((now) => m.exitChild(now, fence, child, incarnation, signal, why)),
     processInfo: (name) => step(() => m.processInfo(name)),
@@ -1213,4 +1248,9 @@ export const layerMemory = (o: MemoryOptions = {}) =>
  * live one, as it is made outside any Effect.
  */
 export const memoryService = (o: MemoryOptions = {}): Ledger["Service"] =>
-  serviceOf(ledgerOf(o), Effect.runSync(PubSub.unbounded<string>()), true, Clock.Clock.defaultValue());
+  serviceOf(
+    ledgerOf(o),
+    Effect.runSync(PubSub.unbounded<string>()),
+    true,
+    Clock.Clock.defaultValue(),
+  );

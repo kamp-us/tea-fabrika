@@ -3,10 +3,18 @@
 
 import { expect } from "@effect/vitest";
 import { Layer, Effect, Schema, Result, Predicate } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import * as Credentials from "./Credentials.ts";
 import { type FetchSeeded, NOWHERE, type FetchSubject } from "./Fetch.subject.test-support.ts";
-import { type History, type Texture, shapes, walkModel, refsModel, cutShallow } from "./History.test-support.ts";
+import {
+  type History,
+  type Texture,
+  shapes,
+  walkModel,
+  refsModel,
+  cutShallow,
+} from "./History.test-support.ts";
 import { numAt, refNameFrom, idAt, encodeCommit, plainRefs } from "./Laws.test-support.ts";
 import * as Remote from "./Remote.ts";
 import { settings, expectFailure } from "./Repository.test-support.ts";
@@ -29,7 +37,10 @@ export interface Scenario {
 }
 
 type Outcome =
-  | { readonly kind: "refs"; readonly refs: ReadonlyArray<{ readonly name: string; readonly commit: number }> }
+  | {
+      readonly kind: "refs";
+      readonly refs: ReadonlyArray<{ readonly name: string; readonly commit: number }>;
+    }
   | { readonly kind: "no-such-remote" }
   | { readonly kind: "fetch-failed" }
   | { readonly kind: "too-short" }
@@ -146,7 +157,11 @@ export const fetchCarrier = (texture: Texture): Carrier => {
       settings: base,
     },
     exact: { remote: random, local: prefix(random, texture), settings: settings({ refs: heads }) },
-    past: { remote: random, local: prefix(random, texture), settings: settings({ refs: heads - 1 }) },
+    past: {
+      remote: random,
+      local: prefix(random, texture),
+      settings: settings({ refs: heads - 1 }),
+    },
   };
 
   const plain = (under: string, via: Attempt["via"]): Attempt => ({
@@ -230,12 +245,15 @@ export const FETCH_CLASSES = [
 export const reachedClasses = (carrier: Carrier): ReadonlyArray<string> => {
   const plainRemote = carrier.scenarios.plain.remote;
   const plainLocal = carrier.scenarios.plain.local;
-  const answered = carrier.attempts.flatMap((attempt) => (attempt.outcome.kind === "refs" ? [attempt] : []));
+  const answered = carrier.attempts.flatMap((attempt) =>
+    attempt.outcome.kind === "refs" ? [attempt] : [],
+  );
   const only = (attempt: Attempt) => (attempt.outcome.kind === "refs" ? attempt.outcome.refs : []);
 
   const shares = (under: string): boolean =>
     plainRemote.refs.some(
-      (ref) => ref.name.startsWith(under) && ref.name !== under && !ref.name.startsWith(`${under}/`),
+      (ref) =>
+        ref.name.startsWith(under) && ref.name !== under && !ref.name.startsWith(`${under}/`),
     );
 
   const localMain = plainLocal.refs.find((ref) => ref.name === "refs/heads/main")?.commit;
@@ -244,37 +262,62 @@ export const reachedClasses = (carrier: Carrier): ReadonlyArray<string> => {
   const checks: ReadonlyArray<readonly [string, boolean]> = [
     [
       "(a) one branch, exactly",
-      answered.some((a) => only(a).length === 1 && only(a)[0]?.name === a.under && a.under.startsWith("refs/heads/")),
+      answered.some(
+        (a) =>
+          only(a).length === 1 && only(a)[0]?.name === a.under && a.under.startsWith("refs/heads/"),
+      ),
     ],
     [
       "(a) one ref outside the branches, exactly",
-      answered.some((a) => only(a).length === 1 && only(a)[0]?.name === a.under && a.under.startsWith("refs/kalfa/")),
+      answered.some(
+        (a) =>
+          only(a).length === 1 && only(a)[0]?.name === a.under && a.under.startsWith("refs/kalfa/"),
+      ),
     ],
     [
       "(b) a folder of refs",
-      answered.some((a) => only(a).length >= 2 && only(a).every((r) => r.name.startsWith(`${a.under}/`))),
+      answered.some(
+        (a) => only(a).length >= 2 && only(a).every((r) => r.name.startsWith(`${a.under}/`)),
+      ),
     ],
-    ["(c) a remote ref that shares the text", answered.some((a) => a.scenario === "plain" && shares(a.under))],
+    [
+      "(c) a remote ref that shares the text",
+      answered.some((a) => a.scenario === "plain" && shares(a.under)),
+    ],
     ["(d) nothing there", answered.some((a) => only(a).length === 0)],
     [
       "(f) the local repository holds an answered tip",
-      answered.some((a) => a.scenario === "plain" && only(a).some((r) => r.commit < plainLocal.nodes.length)),
+      answered.some(
+        (a) => a.scenario === "plain" && only(a).some((r) => r.commit < plainLocal.nodes.length),
+      ),
     ],
     [
       "(f) a branch of the same name at another commit",
       localMain !== undefined && remoteMain !== undefined && localMain !== remoteMain,
     ],
-    ["(h) the remote by name", carrier.attempts.some((a) => a.via === "name" && a.outcome.kind === "refs")],
+    [
+      "(h) the remote by name",
+      carrier.attempts.some((a) => a.via === "name" && a.outcome.kind === "refs"),
+    ],
     ["(i) a name with no remote", carrier.attempts.some((a) => a.via === "unnamed")],
-    ["(j) the remote by a URL", carrier.attempts.some((a) => a.via === "url" && a.outcome.kind === "refs")],
+    [
+      "(j) the remote by a URL",
+      carrier.attempts.some((a) => a.via === "url" && a.outcome.kind === "refs"),
+    ],
     ["(k) a URL that reaches no repository", carrier.attempts.some((a) => a.via === "nowhere")],
     [
       "(l) a remote whose history is cut",
       carrier.attempts.some((a) => a.scenario === "cut" && a.outcome.kind === "too-short"),
     ],
     ["(m) a remote ref that moves", carrier.move.to !== remoteMain],
-    ["(n) one more ref than the limit", carrier.attempts.some((a) => a.outcome.kind === "too-many")],
-    ["(n) exactly the limit", carrier.attempts.some((a) => a.scenario === "exact" && a.outcome.kind === "refs")],
+    [
+      "(n) one more ref than the limit",
+      carrier.attempts.some((a) => a.outcome.kind === "too-many"),
+    ],
+    [
+      "(n) exactly the limit",
+      carrier.attempts.some((a) => a.scenario === "exact" && a.outcome.kind === "refs"),
+    ],
     ["(p) the slot fails", carrier.slots.includes("fails")],
     ["(q) the local repository is shallow", carrier.attempts.some((a) => a.scenario === "shallow")],
   ];
@@ -286,7 +329,11 @@ export const reachedClasses = (carrier: Carrier): ReadonlyArray<string> => {
 // Running an attempt
 // ---------------------------------------------------------------------------------------------------------
 
-export const remoteFor = (seeded: FetchSeeded, attempt: Attempt, url: Remote.Remote | undefined): Remote.Remote => {
+export const remoteFor = (
+  seeded: FetchSeeded,
+  attempt: Attempt,
+  url: Remote.Remote | undefined,
+): Remote.Remote => {
   switch (attempt.via) {
     case "name":
       return seeded.named;
@@ -335,7 +382,9 @@ export const readBack = (
         const id = idAt(seeded.remoteIds, index);
         const here = yield* seeded.repository.readCommit(id);
         const there = yield* seeded.remote.readCommit(id);
-        expect(encodeCommit(here), `${place}: commit ${index} reads back as the remote's`).toEqual(encodeCommit(there));
+        expect(encodeCommit(here), `${place}: commit ${index} reads back as the remote's`).toEqual(
+          encodeCommit(there),
+        );
 
         // The files come with the commit: each path reads the remote's bytes, or fails as the remote's read does.
         for (const file of scenario.remote.nodes[index]?.files ?? []) {
@@ -343,10 +392,14 @@ export const readBack = (
           const mine = yield* Effect.result(seeded.repository.readFile(id, path));
           const theirs = yield* Effect.result(seeded.remote.readFile(id, path));
 
-          expect(Result.isSuccess(mine), `${place}: commit ${index} reads ${file.path}`).toBe(Result.isSuccess(theirs));
+          expect(Result.isSuccess(mine), `${place}: commit ${index} reads ${file.path}`).toBe(
+            Result.isSuccess(theirs),
+          );
 
           if (Result.isSuccess(mine) && Result.isSuccess(theirs)) {
-            expect(mine.success, `${place}: commit ${index}, the bytes of ${file.path}`).toEqual(theirs.success);
+            expect(mine.success, `${place}: commit ${index}, the bytes of ${file.path}`).toEqual(
+              theirs.success,
+            );
           }
         }
       }),
@@ -386,7 +439,12 @@ export const expectOutcome = (
     case "too-short":
       return expectFailure(result.failure, Repository.HistoryTooShort, {}, place);
     case "too-many":
-      return expectFailure(result.failure, Repository.TooMany, { limit: "refs", most: outcome.most }, place);
+      return expectFailure(
+        result.failure,
+        Repository.TooMany,
+        { limit: "refs", most: outcome.most },
+        place,
+      );
   }
 };
 
@@ -398,7 +456,9 @@ export const eachAttempt = <A, E>(
   check: (seeded: FetchSeeded, scenario: Scenario, attempt: Attempt) => Effect.Effect<A, E>,
 ): Effect.Effect<ReadonlyArray<A>, E> =>
   Effect.forEach(
-    SCENARIO_KEYS.filter((key) => carrier.attempts.some((attempt) => attempt.scenario === key && chosen(attempt))),
+    SCENARIO_KEYS.filter((key) =>
+      carrier.attempts.some((attempt) => attempt.scenario === key && chosen(attempt)),
+    ),
     (key) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -423,9 +483,17 @@ const FOLDERS = ["refs/heads", "refs/kalfa", "refs/remotes", "refs/tags", "refs/
 
 /** Every ref of each folder a fetch must leave alone. The limit on refs is lifted for the read, so a small limit never hides a ref. */
 export const refsOfFolders = (seeded: FetchSeeded) =>
-  Effect.forEach(FOLDERS, (folder) => seeded.repository.readRefs(refNameFrom(folder)).pipe(Effect.result), {
-    concurrency: 1,
-  }).pipe(Effect.map((all) => all.map((one) => (Result.isSuccess(one) ? plainRefs(one.success) : "too many"))));
+  Effect.forEach(
+    FOLDERS,
+    (folder) => seeded.repository.readRefs(refNameFrom(folder)).pipe(Effect.result),
+    {
+      concurrency: 1,
+    },
+  ).pipe(
+    Effect.map((all) =>
+      all.map((one) => (Result.isSuccess(one) ? plainRefs(one.success) : "too many")),
+    ),
+  );
 
 /** A value as text a leak can be found in: a Map and a Set show what they hold, and bytes show as the text they encode. */
 export const shown = <A>(value: A): string =>

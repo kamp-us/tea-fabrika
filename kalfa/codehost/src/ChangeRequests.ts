@@ -1,4 +1,5 @@
 import { Effect, Option, Redacted, Schema } from "effect";
+
 import {
   type ChangeRequestId,
   type Closed,
@@ -25,14 +26,20 @@ import { Write } from "./Write.ts";
 export { OpenAsk } from "./ChangeRequest.ts";
 
 /** Opens a change request through the current open writer. */
-export const open = (repository: RepositoryPath, ask: OpenAsk): Effect.Effect<Draft | Open, OpenError, OpenWriter> => {
+export const open = (
+  repository: RepositoryPath,
+  ask: OpenAsk,
+): Effect.Effect<Draft | Open, OpenError, OpenWriter> => {
   const write = Write.open(repository, ask);
 
   return OpenWriter.use((writer) => writer.write(write));
 };
 
 /** Closes a change request. Providing a note posts it even when the request is already Closed. */
-export const close = (id: ChangeRequestId, note?: Comment.Text): Effect.Effect<Closed, CloseError, CloseWriter> => {
+export const close = (
+  id: ChangeRequestId,
+  note?: Comment.Text,
+): Effect.Effect<Closed, CloseError, CloseWriter> => {
   const write = Write.close(id, note);
 
   return CloseWriter.use((writer) => writer.write(write));
@@ -49,11 +56,16 @@ export const openOrFind = (
     repository,
     new Filter({
       states: ["Draft", "Open"],
-      source: new SourceBranch({ repository: Option.some(owned.source.repository), name: owned.source.name }),
+      source: new SourceBranch({
+        repository: Option.some(owned.source.repository),
+        name: owned.source.name,
+      }),
     }),
   );
   const find = CodeHost.use((host) =>
-    Effect.map(host.get(read), (items) => items.find((each) => each._tag === "Draft" || each._tag === "Open")),
+    Effect.map(host.get(read), (items) =>
+      items.find((each) => each._tag === "Draft" || each._tag === "Open"),
+    ),
   );
 
   return Effect.gen(function* () {
@@ -66,7 +78,9 @@ export const openOrFind = (
     return yield* OpenWriter.use((writer) => writer.write(write)).pipe(
       Effect.catchTag("AlreadyOpen", (duplicate) =>
         Effect.flatMap(find, (again) =>
-          again === undefined ? new HostUnreadable({ cause: Redacted.make(duplicate) }) : Effect.succeed(again),
+          again === undefined
+            ? new HostUnreadable({ cause: Redacted.make(duplicate) })
+            : Effect.succeed(again),
         ),
       ),
     );

@@ -23,6 +23,7 @@ import { Array as Arr, pipe, Record as Rec, String as Str, Option, Schema } from
 import * as fc from "fast-check";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
 import { checklist, checklistMachine } from "./program.ts";
 import { checklistWindow } from "./window.tsx";
 
@@ -71,7 +72,9 @@ const attr = (tag: string, name: string) => {
 
 /** The text of the element whose id is `id`, up to its own closing tag. */
 const byId = (html: string, id: string): string | null => {
-  const open = new RegExp(`<([a-z]+)[^>]*\\sid="${Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(id)}"[^>]*>`).exec(html);
+  const open = new RegExp(
+    `<([a-z]+)[^>]*\\sid="${Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")(id)}"[^>]*>`,
+  ).exec(html);
 
   if (open === null) {
     return null;
@@ -80,7 +83,9 @@ const byId = (html: string, id: string): string | null => {
   const rest = Str.slice(open.index + open[0].length)(html);
   const end = Str.indexOf(`</${open[1]}>`)(rest);
 
-  return Str.trim(text(Option.match(end, { onNone: () => rest, onSome: (at) => Str.slice(0, at)(rest) })));
+  return Str.trim(
+    text(Option.match(end, { onNone: () => rest, onSome: (at) => Str.slice(0, at)(rest) })),
+  );
 };
 
 /** A control's accessible name in this markup: its aria-label, its labelledby text or its `for` label. */
@@ -104,19 +109,28 @@ const named = (html: string, tag: string): string | null => {
   }
 
   const id = attr(tag, "id");
-  const forLabel = id === null ? null : new RegExp(`<label[^>]*\\sfor="${id}"[^>]*>([\\s\\S]*?)</label>`).exec(html);
+  const forLabel =
+    id === null
+      ? null
+      : new RegExp(`<label[^>]*\\sfor="${id}"[^>]*>([\\s\\S]*?)</label>`).exec(html);
 
   return forLabel === null ? null : Str.trim(text(forLabel[1]!));
 };
 
-const tags = (html: string, pattern: RegExp) => Arr.map([...Str.matchAll(pattern)(html)], (m) => m[0]);
+const tags = (html: string, pattern: RegExp) =>
+  Arr.map([...Str.matchAll(pattern)(html)], (m) => m[0]);
 
 const name = fc.oneof(
   fc.stringMatching(/^[a-z][a-z &<>"']{0,20}$/).map((s) => Str.trimEnd(s)),
   fc.constant(Str.repeat(80)("a")),
 );
 
-const choice = fc.record({ move: fc.nat(), pick: fc.nat(), name, later: fc.integer({ min: 0, max: 2 * DAY }) });
+const choice = fc.record({
+  move: fc.nat(),
+  pick: fc.nat(),
+  name,
+  later: fc.integer({ min: 0, max: 2 * DAY }),
+});
 
 type Choice = typeof choice extends fc.Arbitrary<infer C> ? C : never;
 
@@ -133,7 +147,9 @@ const fold = (list: ReadonlyArray<Choice>): ReadonlyArray<View> => {
     const options: Array<Msg> = [
       { ...Tag.cases.add.make({}), name: c.name },
       // Once an item is stamped, its real wake time makes the late state reachable.
-      ...(wake === null ? [] : [{ ...Tag.cases.timer.make({}), at: wake, arrivedAt: Math.max(now, wake) + c.later }]),
+      ...(wake === null
+        ? []
+        : [{ ...Tag.cases.timer.make({}), at: wake, arrivedAt: Math.max(now, wake) + c.later }]),
       ...(held === null
         ? []
         : ([
@@ -144,7 +160,9 @@ const fold = (list: ReadonlyArray<Choice>): ReadonlyArray<View> => {
     ];
 
     const msg = options[c.move % options.length]!;
-    expect(Schema.is(checklistMachine.msg)(msg), "the walk sends a checked program input").toBe(true);
+    expect(Schema.is(checklistMachine.msg)(msg), "the walk sends a checked program input").toBe(
+      true,
+    );
 
     if (checklist.refuse(model, msg) === null) {
       model = applyCell(checklistMachine, model, msg)[0];
@@ -191,7 +209,9 @@ describe("L24: the checklist window's markup", () => {
           const html = render(view, null, draft);
           const boxes = tags(html, /<input[^>]*type="checkbox"[^>]*>/g);
           expect(boxes, "one box per item").toHaveLength(view.items.length);
-          expect(Arr.map(boxes, (b) => named(html, b)).sort()).toEqual(Arr.map(view.items, (i) => i.name).sort());
+          expect(Arr.map(boxes, (b) => named(html, b)).sort()).toEqual(
+            Arr.map(view.items, (i) => i.name).sort(),
+          );
           expect(
             pipe(
               boxes,
@@ -249,34 +269,41 @@ describe("L24: the checklist window's markup", () => {
   it("the add field is labeled by the add input's description, capped at 80, shows the draft and carries the refusal words", () => {
     let shown = 0;
     fc.assert(
-      fc.property(views, fc.string({ maxLength: 80 }), fc.option(REASONS), name, (view, draft, reason, item) => {
-        const words = reason === null ? null : refused({ ...Tag.cases.add.make({}), name: item }, reason);
-        const html = render(view, words, draft);
-        const fields = tags(html, /<input[^>]*type="text"[^>]*>/g);
-        expect(fields).toHaveLength(1);
-        const field = fields[0]!;
-        expect(named(html, field)).toBe(checklist.inputs.add.description);
-        expect(attr(field, "maxLength") ?? attr(field, "maxlength")).toBe("80");
-        expect(attr(field, "value") ?? "").toBe(draft);
+      fc.property(
+        views,
+        fc.string({ maxLength: 80 }),
+        fc.option(REASONS),
+        name,
+        (view, draft, reason, item) => {
+          const words =
+            reason === null ? null : refused({ ...Tag.cases.add.make({}), name: item }, reason);
+          const html = render(view, words, draft);
+          const fields = tags(html, /<input[^>]*type="text"[^>]*>/g);
+          expect(fields).toHaveLength(1);
+          const field = fields[0]!;
+          expect(named(html, field)).toBe(checklist.inputs.add.description);
+          expect(attr(field, "maxLength") ?? attr(field, "maxlength")).toBe("80");
+          expect(attr(field, "value") ?? "").toBe(draft);
 
-        const described = Str.trim(
-          pipe(
-            Str.split(attr(field, "aria-describedby") ?? "", /\s+/),
-            Arr.filter((id) => id !== ""),
-            Arr.map((id) => byId(html, id) ?? ""),
-            Arr.join(" "),
-          ),
-        );
+          const described = Str.trim(
+            pipe(
+              Str.split(attr(field, "aria-describedby") ?? "", /\s+/),
+              Arr.filter((id) => id !== ""),
+              Arr.map((id) => byId(html, id) ?? ""),
+              Arr.join(" "),
+            ),
+          );
 
-        if (words === null) {
-          expect(described, "no refusal, no description words").toBe("");
+          if (words === null) {
+            expect(described, "no refusal, no description words").toBe("");
 
-          return;
-        }
+            return;
+          }
 
-        shown++;
-        expect(described, "the refusal is tied to the field").toContain(words);
-      }),
+          shown++;
+          expect(described, "the refusal is tied to the field").toContain(words);
+        },
+      ),
       { seed: SEED, numRuns: 50 },
     );
     expect(shown).toBeGreaterThan(0);

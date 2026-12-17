@@ -14,12 +14,21 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
-
 import { expectTypeOf } from "vitest";
+
 import { inbox } from "../processes/Mailbox.ts";
 import type { Sql } from "../Sql.ts";
 import * as Chaos from "./Chaos.ts";
-import { BadRow, BadTarget, Nemesis, NemesisError, NotGranted, Off, Storage, Unreachable } from "./Nemesis.ts";
+import {
+  BadRow,
+  BadTarget,
+  Nemesis,
+  NemesisError,
+  NotGranted,
+  Off,
+  Storage,
+  Unreachable,
+} from "./Nemesis.ts";
 import * as NemesisNone from "./NemesisNone.ts";
 
 /** A fresh scoped file, yielding a scoped connection Effect that reopens that file. */
@@ -67,7 +76,11 @@ export type Driver = {
     options?: { readonly tails?: number; readonly parked?: number; readonly failure?: Failure },
   ) => Effect.Effect<Service, never, Scope.Scope>;
   readonly page: number;
-  readonly damage: (sql: Sql, key: string, kind: "json" | "body" | "zero" | "negative" | "fraction") => void;
+  readonly damage: (
+    sql: Sql,
+    key: string,
+    kind: "json" | "body" | "zero" | "negative" | "fraction",
+  ) => void;
   readonly telemetry: (
     sql: Sql,
     process: string,
@@ -94,7 +107,8 @@ const integer = (minimum: number, maximum: number) =>
 
 const ordinal = integer(1, 10000);
 
-const request = (fault: Chaos.Fault, n: number) => Chaos.Fire.make({ id, ordinal: n, target, fault });
+const request = (fault: Chaos.Fault, n: number) =>
+  Chaos.Fire.make({ id, ordinal: n, target, fault });
 
 const fire = Arbitrary.schema(Chaos.Fault);
 
@@ -117,7 +131,9 @@ expectTypeOf<Effect.Services<ReturnType<Service["fire"]>>>().toEqualTypeOf<never
 
 expectTypeOf<Effect.Services<ReturnType<Service["check"]>>>().toEqualTypeOf<never>();
 
-expectTypeOf<NemesisError["reason"]>().toEqualTypeOf<Off | BadTarget | NotGranted | Unreachable | BadRow | Storage>();
+expectTypeOf<NemesisError["reason"]>().toEqualTypeOf<
+  Off | BadTarget | NotGranted | Unreachable | BadRow | Storage
+>();
 
 const failed = Effect.fnUntraced(function* <A>(
   work: Effect.Effect<A, NemesisError>,
@@ -146,14 +162,16 @@ const failed = Effect.fnUntraced(function* <A>(
 const readReport = Effect.fnUntraced(function* (nemesis: Service, binding = target) {
   const report = yield* nemesis.check(binding);
   const codec = Schema.toCodecJson(Chaos.Report);
-  expect(yield* Schema.decodeUnknownEffect(codec)(yield* Schema.encodeEffect(codec)(report))).toEqual(report);
+  expect(
+    yield* Schema.decodeUnknownEffect(codec)(yield* Schema.encodeEffect(codec)(report)),
+  ).toEqual(report);
 
   return report;
 });
 
-const marker = Arbitrary.schema(Schema.String.check(Schema.isMinLength(12), Schema.isMaxLength(24))).pipe(
-  Arbitrary.map((text) => `PRIVATE_${text}_" /ü_END`),
-);
+const marker = Arbitrary.schema(
+  Schema.String.check(Schema.isMinLength(12), Schema.isMaxLength(24)),
+).pipe(Arbitrary.map((text) => `PRIVATE_${text}_" /ü_END`));
 
 const noLeak = (output: unknown, secret: string, name = "output") => {
   const text = JSON.stringify(output);
@@ -168,7 +186,15 @@ const noLeak = (output: unknown, secret: string, name = "output") => {
   }
 };
 
-export const suite = ({ database, service, seed, head, page: PAGE, damage: corrupt, telemetry }: Driver) =>
+export const suite = ({
+  database,
+  service,
+  seed,
+  head,
+  page: PAGE,
+  damage: corrupt,
+  telemetry,
+}: Driver) =>
   describe("P17b history and off contract, fabrika/", () => {
     it.effect.prop(
       "Off refuses both operations with its own nested typed error",
@@ -286,12 +312,16 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
             const open = yield* database;
             const sql = yield* open;
             const expected = yield* seed(sql, count, "body");
-            const nemesis = yield* service(sql, () => Effect.die("check must never fire"), { tails });
+            const nemesis = yield* service(sql, () => Effect.die("check must never fire"), {
+              tails,
+            });
             const report = yield* readReport(nemesis);
             expect(report).toMatchObject({ ...expected, letters: count, doubled: 0, gaps: 0 });
             expect(Arr.map(report.restarts, (row) => row.ref)).toEqual(["restart-1"]);
             expect(yield* head(sql, inbox(target.name))).toBeGreaterThan(expected.boundary);
-            expect(yield* head(sql, `processes/${target.name}`)).toBeGreaterThan(expected.processBoundary);
+            expect(yield* head(sql, `processes/${target.name}`)).toBeGreaterThan(
+              expected.processBoundary,
+            );
           }),
         ),
       { arbitrary },
@@ -305,7 +335,9 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
           Effect.gen(function* () {
             const open = yield* database;
             const sql = yield* open;
-            const nemesis = yield* service(sql, () => Effect.die("check must never fire"), { parked: n });
+            const nemesis = yield* service(sql, () => Effect.die("check must never fire"), {
+              parked: n,
+            });
             expect(yield* readReport(nemesis)).toMatchObject({
               boundary: 0,
               processBoundary: 0,
@@ -325,7 +357,9 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
         Arbitrary.all({
           count: integer(PAGE + 1, PAGE * 2 + 7),
           pick: integer(0, 1000000),
-          damage: Arbitrary.schema(Schema.Literals(["json", "body", "zero", "negative", "fraction"])),
+          damage: Arbitrary.schema(
+            Schema.Literals(["json", "body", "zero", "negative", "fraction"]),
+          ),
         }),
       ],
       ([{ count, pick, damage }]) =>
@@ -349,7 +383,9 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
       "wait and partial read failures translate lower errors without losing their causes",
       [
         Arbitrary.schema(Schema.Literals(["unreachable", "bad_row", "storage"])),
-        Arbitrary.schema(Schema.Literals(["inbox-wait", "process-wait", "inbox-read", "process-read"])),
+        Arbitrary.schema(
+          Schema.Literals(["inbox-wait", "process-wait", "inbox-read", "process-read"]),
+        ),
         marker,
       ],
       ([reason, part, secret]) =>
@@ -378,7 +414,9 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
             expect(translated.reason.cause).toHaveProperty("reason.cause._tag", "LedgerError");
 
             const chain = yield* Schema.decodeUnknownEffect(
-              Schema.Struct({ reason: Schema.Struct({ cause: Schema.Struct({ cause: Schema.Unknown }) }) }),
+              Schema.Struct({
+                reason: Schema.Struct({ cause: Schema.Struct({ cause: Schema.Unknown }) }),
+              }),
             )(translated.reason.cause);
 
             expect(chain.reason.cause.cause).toBe(cause);
@@ -407,13 +445,18 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
 
             const live = yield* service(sql, () =>
               refuse
-                ? Effect.fail(new NemesisError({ reason: new BadTarget({ cause: new Error(errorText) }) }))
+                ? Effect.fail(
+                    new NemesisError({ reason: new BadTarget({ cause: new Error(errorText) }) }),
+                  )
                 : Effect.succeed(outcome),
             );
 
             const off = Context.get(yield* Layer.build(NemesisNone.layer), Nemesis);
             const binding = Chaos.Target.make({ ...target, key: keyText });
-            const privateFault = Chaos.Fault.cases.revoke_key.make({ client: target.client, key: keyText });
+            const privateFault = Chaos.Fault.cases.revoke_key.make({
+              client: target.client,
+              key: keyText,
+            });
 
             const outputs = yield* Effect.gen(function* () {
               const report = yield* readReport(live, binding);
@@ -434,8 +477,12 @@ export const suite = ({ database, service, seed, head, page: PAGE, damage: corru
             // The operation spans have ended before flush. These are stored JobRecord rows, not a spy.
             const { rows, health } = yield* recording.read;
             const own = Arr.filter(rows, (row) => /nemesis/i.test(row.name));
-            expect(Arr.filter(own, (row) => /fire/i.test(row.name)).length).toBeGreaterThanOrEqual(2);
-            expect(Arr.filter(own, (row) => /check/i.test(row.name)).length).toBeGreaterThanOrEqual(2);
+            expect(Arr.filter(own, (row) => /fire/i.test(row.name)).length).toBeGreaterThanOrEqual(
+              2,
+            );
+            expect(Arr.filter(own, (row) => /check/i.test(row.name)).length).toBeGreaterThanOrEqual(
+              2,
+            );
             expect(health.length).toBeGreaterThanOrEqual(4);
 
             // Each named output is visited separately; an empty list cannot stand in for stored spans.

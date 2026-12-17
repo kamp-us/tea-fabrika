@@ -14,4 +14,5 @@ export const recordLaw = (name: string) => (id: string) =>
   });
 
 /** The ids of the laws of the suite named `name` that have run to their end, in order. */
-export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.get(name) ?? [])].toSorted();
+export const lawsRun = (name: string): ReadonlyArray<string> =>
+  [...(finished.get(name) ?? [])].toSorted();

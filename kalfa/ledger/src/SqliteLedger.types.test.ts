@@ -3,9 +3,11 @@
 // must stay a compile error. The helpers hold the law's lines and take their values as parameters, so no value is declared out of thin air, and each `it`
 // only names its helper, so the file also runs under vitest by path.
 import type { DatabaseSync } from "node:sqlite";
+
 import { expectTypeOf, it } from "@effect/vitest";
 import type BetterSqlite3 from "better-sqlite3";
 import type { Layer } from "effect";
+
 import type { StorageFailed } from "./Errors.ts";
 import type { Ledger, RemoteLedger } from "./Ledger.ts";
 import * as SqliteLedger from "./SqliteLedger.ts";
@@ -45,7 +47,9 @@ const port = (
   expectTypeOf(fromBetter).toEqualTypeOf<SqliteLedger.Database>();
 
   // The layer gives the Ledger and the RemoteLedger, may fail as StorageFailed when its table cannot be made, and needs nothing else.
-  expectTypeOf(SqliteLedger.layer(synchronous)).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger, StorageFailed>>();
+  expectTypeOf(SqliteLedger.layer(synchronous)).toEqualTypeOf<
+    Layer.Layer<Ledger | RemoteLedger, StorageFailed>
+  >();
 
   return [asyncRun, asyncTransaction];
 };

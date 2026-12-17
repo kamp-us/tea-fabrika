@@ -2,10 +2,12 @@
 // nothing else. The HTTP client is a stand-in that answers with the JSON GitHub's users API returned for `octocat`, saved from a real response.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestConsole } from "effect/testing";
+
 import { lookUp } from "./Hacker.test-support.ts";
 
 /** What GitHub's users API answered for `octocat`, saved from a real response. */
@@ -55,7 +57,10 @@ const standIn = (asked: Array<string>) =>
 
         return HttpClientResponse.fromWeb(
           request,
-          new Response(JSON.stringify(octocat), { status: 200, headers: { "content-type": "application/json" } }),
+          new Response(JSON.stringify(octocat), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
         );
       }),
     ),
@@ -79,13 +84,20 @@ it.effect(
       expect(asked, "one request for each message").toEqual(
         Array.from({ length: 3 }, () => "https://api.github.com/users/octocat"),
       );
-      expect(lines, "the answer, logged once for each message").toEqual([octocat, octocat, octocat]);
+      expect(lines, "the answer, logged once for each message").toEqual([
+        octocat,
+        octocat,
+        octocat,
+      ]);
       expect(imported.toSorted(), "imports from these three modules and no other").toEqual([
         "@kalfa/program",
         "effect",
         "effect/http",
       ]);
-      expect(text.split("Effect.provide(Journal.layerMemory)").length - 1, "one line gives it the journal").toBe(1);
+      expect(
+        text.split("Effect.provide(Journal.layerMemory)").length - 1,
+        "one line gives it the journal",
+      ).toBe(1);
     });
   },
 );

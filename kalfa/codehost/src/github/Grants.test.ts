@@ -4,11 +4,13 @@
 // hold `granted` for reads and comments, and Q3 for a host commit. They run in memory on every pull request, on the test clock, so the
 // client's real decoding runs on GitHub's own JSON.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   askOf,
   GRANT_REACHED,
@@ -45,7 +47,12 @@ import {
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 import { linkOf } from "./CommentSteps.test-support.ts";
 import { gitData, held as heldGitData, seededData } from "./GitData.test-support.ts";
-import { GIT_DATA_REACHED, gitDataScene, gitDataWorld, reachedGitData } from "./GitDataWorld.test-support.ts";
+import {
+  GIT_DATA_REACHED,
+  gitDataScene,
+  gitDataWorld,
+  reachedGitData,
+} from "./GitDataWorld.test-support.ts";
 import {
   addedByRows,
   type Broken,
@@ -83,7 +90,11 @@ const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 // N0 to N7 and N9, the shared grant laws, on `grants` over the fake GitHub. Plant: leave out `gives` from `grants` (pass the identity: N1 red, an ask of
 // `open` is refused as wider); read `gives` off the ask in place of the permissions (N0 red).
-CodeHostTest.accessGrants("github grants", grantSubject, { runs: 100, timeout: 60_000, legacyActionsOnly: true });
+CodeHostTest.accessGrants("github grants", grantSubject, {
+  runs: 100,
+  timeout: 60_000,
+  legacyActionsOnly: true,
+});
 
 // N7 runs as the suite says. Plant: annotate the account on the grant's span (N7 red).
 // N8. Plant: leave the `accessGrants` call out (no N law runs, red).
@@ -105,10 +116,17 @@ it.effect(
       // test: the set of asks is small enough to walk whole, so every one is listed, not drawn.
       expect(SUBSETS.length, "every set").toBe(512);
 
-      const gives = yield* AccessGrant.AccessGrants.use((grants) => Effect.succeed(grants.gives)).pipe(
+      const gives = yield* AccessGrant.AccessGrants.use((grants) =>
+        Effect.succeed(grants.gives),
+      ).pipe(
         Effect.provide(
           grantsOn(
-            { installed: [], account: { id: 1, name: "a" }, opens: Option.none(), lasts: Duration.hours(1) },
+            {
+              installed: [],
+              account: { id: 1, name: "a" },
+              opens: Option.none(),
+              lasts: Duration.hours(1),
+            },
             { lasts: "1 hour", wider: false },
           ),
         ),
@@ -122,9 +140,10 @@ it.effect(
         const least = opened({ ...needs(actions), metadata: "read" });
         const given = Option.getOrElse(least, (): ReadonlyArray<AccessGrant.Action> => []);
 
-        expect(Option.getOrUndefined(least), `${label}: the least answer opens the closure`).toEqual(
-          leastOpened(actions),
-        );
+        expect(
+          Option.getOrUndefined(least),
+          `${label}: the least answer opens the closure`,
+        ).toEqual(leastOpened(actions));
         expect(
           actions.filter((action) => !given.includes(action)),
           `${label}: it holds the set`,
@@ -135,13 +154,17 @@ it.effect(
         ).toEqual(addedByRows(actions));
 
         if (actions.length > 0) {
-          expect(gives(Schema.decodeSync(AccessGrant.Actions)(actions)), `${label}: what the service gives`).toEqual(
-            leastOpened(actions),
-          );
+          expect(
+            gives(Schema.decodeSync(AccessGrant.Actions)(actions)),
+            `${label}: what the service gives`,
+          ).toEqual(leastOpened(actions));
         }
       }
 
-      expect(Option.getOrUndefined(opened({ metadata: "read" })), "metadata alone opens nothing").toEqual([]);
+      expect(
+        Option.getOrUndefined(opened({ metadata: "read" })),
+        "metadata alone opens nothing",
+      ).toEqual([]);
     }),
 );
 
@@ -162,7 +185,10 @@ it.effect.prop(
           options,
           token: (written) => ({ ...written, permissions }),
         });
-        expect(Result.getOrUndefined(answer)?.given).toMatchObject({ repository: world.repository, actions });
+        expect(Result.getOrUndefined(answer)?.given).toMatchObject({
+          repository: world.repository,
+          actions,
+        });
         expect(now.sent.map(({ route }) => route)).toEqual(STEPS);
         expect(now.sent.find(({ route }) => route === TOKEN_ROUTE)?.body).toEqual({
           repositories: [world.repository.slice(world.repository.indexOf("/") + 1)],
@@ -189,7 +215,11 @@ it.effect.prop(
 // ---------------------------------------------------------------------------------------------------------
 
 /** What the core's rule makes of an answer that opens `given`, written here: narrower than the ask, then wider than the test's least for it, else a grant. */
-const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<AccessGrant.Action>, wider: boolean) =>
+const ruled = (
+  asked: ReadonlyArray<AccessGrant.Action>,
+  given: ReadonlyArray<AccessGrant.Action>,
+  wider: boolean,
+) =>
   asked.some((action) => !given.includes(action))
     ? "GrantRefused narrower"
     : given.some((action) => !leastOpened(asked).includes(action)) && !wider
@@ -197,7 +227,11 @@ const ruled = (asked: ReadonlyArray<AccessGrant.Action>, given: ReadonlyArray<Ac
       : `a grant of [${given.join(", ")}]`;
 
 /** One permission swapped for another level, or left out. */
-const withLevel = (permissions: Readonly<Record<string, string>>, name: string, level: string | undefined) =>
+const withLevel = (
+  permissions: Readonly<Record<string, string>>,
+  name: string,
+  level: string | undefined,
+) =>
   Object.fromEntries([
     ...Object.entries(permissions).filter(([key]) => key !== name),
     ...(level === undefined ? [] : [[name, level] as const]),
@@ -212,7 +246,8 @@ const oneSwapped = (path: string): string => {
 };
 
 /** The ask of `read` alone, which needs five permissions at `read`: (k2) reaches a raise on it in every world. */
-const readAsk = (world: GrantWorld) => AccessGrant.ask(world.repository, ["read"], { proof: StandInProof });
+const readAsk = (world: GrantWorld) =>
+  AccessGrant.ask(world.repository, ["read"], { proof: StandInProof });
 
 // Plant: treat `metadata: read` as unnamed ((k1) red); compare keys only ((k1) red); drop unknown keys ((k4) red); take any level text
 // as `read` ((k5) red); read absent permissions as none ((k6) red); pass the asked path in another case ((k9) red); give `"all"` with no
@@ -225,7 +260,10 @@ it.effect.prop(
       const world = grantWorld(drawn, legacyActions);
       expect(reachedGrants(world), "the generator reaches every class").toBe(GRANT_REACHED);
 
-      const asks = [...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)), readAsk(world)];
+      const asks = [
+        ...[world.asks.a, world.asks.b, world.asks.c].map((each) => askOf(world, each)),
+        readAsk(world),
+      ];
       const reached = new Set<string>();
 
       for (const ask of asks) {
@@ -237,7 +275,10 @@ it.effect.prop(
 
         // (k1) to (k3): the actions the permissions open, by the core's rule, under both settings.
         const changed: ReadonlyArray<
-          readonly [string, (permissions: Readonly<Record<string, string>>) => Record<string, string>]
+          readonly [
+            string,
+            (permissions: Readonly<Record<string, string>>) => Record<string, string>,
+          ]
         > = [
           ["(k1) as asked", (permissions) => ({ ...permissions })],
           ...(atRead === undefined
@@ -245,7 +286,8 @@ it.effect.prop(
             : [
                 [
                   "(k2) one read raised",
-                  (permissions: Readonly<Record<string, string>>) => withLevel(permissions, atRead, "write"),
+                  (permissions: Readonly<Record<string, string>>) =>
+                    withLevel(permissions, atRead, "write"),
                 ] as const,
               ]),
           ["(k3) one left out", (permissions) => withLevel(permissions, pick, undefined)],
@@ -254,7 +296,8 @@ it.effect.prop(
             : [
                 [
                   "(k3) one write lowered",
-                  (permissions: Readonly<Record<string, string>>) => withLevel(permissions, atWrite, "read"),
+                  (permissions: Readonly<Record<string, string>>) =>
+                    withLevel(permissions, atWrite, "read"),
                 ] as const,
               ]),
         ];
@@ -275,71 +318,111 @@ it.effect.prop(
         }
 
         // (k4) to (k10): each answer that is no grant, by its error.
-        const unnamed = ["members", "secrets", "workflows", "a_new_permission"][drawn.add % 4] ?? "secrets";
-        const refusing: ReadonlyArray<readonly [string, (written: TokenJson) => unknown, string]> = [
+        const unnamed =
+          ["members", "secrets", "workflows", "a_new_permission"][drawn.add % 4] ?? "secrets";
+        const refusing: ReadonlyArray<readonly [string, (written: TokenJson) => unknown, string]> =
           [
-            "(k4) a permission no action names",
-            (written) => ({ ...written, permissions: { ...permissionsOf(written), [unnamed]: "read" } }),
-            "HostUnreadable",
-          ],
-          [
-            "(k5) a level none",
-            (written) => ({ ...written, permissions: withLevel(permissionsOf(written), pick, "none") }),
-            "HostUnreadable",
-          ],
-          [
-            "(k5) an empty level",
-            (written) => ({ ...written, permissions: withLevel(permissionsOf(written), pick, "") }),
-            "HostUnreadable",
-          ],
-          ["(k6) no permissions", (written) => without(written, ["permissions"]), "HostUnreadable"],
-          ["(k6) null", (written) => ({ ...written, permissions: null }), "HostUnreadable"],
-          ["(k6) a list", (written) => ({ ...written, permissions: ["issues"] }), "HostUnreadable"],
-          [
-            "(k6) a number",
-            (written) => ({ ...written, permissions: { ...permissionsOf(written), issues: 2 } }),
-            "HostUnreadable",
-          ],
-          [
-            "(k7) all",
-            (written) => ({ ...without(written, ["repositories"]), repository_selection: "all" }),
-            "GrantRefused repositories",
-          ],
-          ["(k7b) selected, no list", (written) => without(written, ["repositories"]), "HostUnreadable"],
-          [
-            "(k7b) no selection, no list",
-            (written) => without(written, ["repositories", "repository_selection"]),
-            "HostUnreadable",
-          ],
-          [
-            "(k8) another repository",
-            (written) => ({ ...written, repositories: [{ id: 2, name: "x", full_name: world.sibling }] }),
-            "GrantRefused repositories",
-          ],
-          [
-            "(k8b) the asked and another",
-            (written) => ({
-              ...written,
-              repositories: [...(written.repositories ?? []), { id: 2, name: "x", full_name: world.sibling }],
-            }),
-            "GrantRefused repositories",
-          ],
-          [
-            "(k9) every letter swapped",
-            (written) => ({ ...written, repositories: [{ id: 1, name: "x", full_name: world.folded }] }),
-            "HostRefused letter_case",
-          ],
-          [
-            "(k9) one letter swapped",
-            (written) => ({
-              ...written,
-              repositories: [{ id: 1, name: "x", full_name: oneSwapped(world.repository) }],
-            }),
-            "HostRefused letter_case",
-          ],
-          ["(k10) expires soon", (written) => ({ ...written, expires_at: "soon" }), "HostUnreadable"],
-          ["(k10) expires empty", (written) => ({ ...written, expires_at: "" }), "HostUnreadable"],
-        ];
+            [
+              "(k4) a permission no action names",
+              (written) => ({
+                ...written,
+                permissions: { ...permissionsOf(written), [unnamed]: "read" },
+              }),
+              "HostUnreadable",
+            ],
+            [
+              "(k5) a level none",
+              (written) => ({
+                ...written,
+                permissions: withLevel(permissionsOf(written), pick, "none"),
+              }),
+              "HostUnreadable",
+            ],
+            [
+              "(k5) an empty level",
+              (written) => ({
+                ...written,
+                permissions: withLevel(permissionsOf(written), pick, ""),
+              }),
+              "HostUnreadable",
+            ],
+            [
+              "(k6) no permissions",
+              (written) => without(written, ["permissions"]),
+              "HostUnreadable",
+            ],
+            ["(k6) null", (written) => ({ ...written, permissions: null }), "HostUnreadable"],
+            [
+              "(k6) a list",
+              (written) => ({ ...written, permissions: ["issues"] }),
+              "HostUnreadable",
+            ],
+            [
+              "(k6) a number",
+              (written) => ({ ...written, permissions: { ...permissionsOf(written), issues: 2 } }),
+              "HostUnreadable",
+            ],
+            [
+              "(k7) all",
+              (written) => ({ ...without(written, ["repositories"]), repository_selection: "all" }),
+              "GrantRefused repositories",
+            ],
+            [
+              "(k7b) selected, no list",
+              (written) => without(written, ["repositories"]),
+              "HostUnreadable",
+            ],
+            [
+              "(k7b) no selection, no list",
+              (written) => without(written, ["repositories", "repository_selection"]),
+              "HostUnreadable",
+            ],
+            [
+              "(k8) another repository",
+              (written) => ({
+                ...written,
+                repositories: [{ id: 2, name: "x", full_name: world.sibling }],
+              }),
+              "GrantRefused repositories",
+            ],
+            [
+              "(k8b) the asked and another",
+              (written) => ({
+                ...written,
+                repositories: [
+                  ...(written.repositories ?? []),
+                  { id: 2, name: "x", full_name: world.sibling },
+                ],
+              }),
+              "GrantRefused repositories",
+            ],
+            [
+              "(k9) every letter swapped",
+              (written) => ({
+                ...written,
+                repositories: [{ id: 1, name: "x", full_name: world.folded }],
+              }),
+              "HostRefused letter_case",
+            ],
+            [
+              "(k9) one letter swapped",
+              (written) => ({
+                ...written,
+                repositories: [{ id: 1, name: "x", full_name: oneSwapped(world.repository) }],
+              }),
+              "HostRefused letter_case",
+            ],
+            [
+              "(k10) expires soon",
+              (written) => ({ ...written, expires_at: "soon" }),
+              "HostUnreadable",
+            ],
+            [
+              "(k10) expires empty",
+              (written) => ({ ...written, expires_at: "" }),
+              "HostUnreadable",
+            ],
+          ];
 
         for (const [kind, token, expected] of refusing) {
           reached.add(kind.slice(0, kind.indexOf(")") + 1));
@@ -355,7 +438,9 @@ it.effect.prop(
 
         for (const written of [utc, shifted]) {
           reached.add("(k11)");
-          const run = yield* grantWith(world, ask, true, { token: (each) => ({ ...each, expires_at: written }) });
+          const run = yield* grantWith(world, ask, true, {
+            token: (each) => ({ ...each, expires_at: written }),
+          });
 
           expect(
             Result.isSuccess(run.answer)
@@ -421,11 +506,16 @@ it.effect.prop(
         expect(second?.params, `${each.label}: GitHub's installation id`).toEqual({
           installation_id: String(installationOf(world.repository)),
         });
-        expect(second?.body, `${each.label}: the repository name alone and the permissions the actions need`).toEqual({
+        expect(
+          second?.body,
+          `${each.label}: the repository name alone and the permissions the actions need`,
+        ).toEqual({
           repositories: [world.repository.slice(slash + 1)],
           permissions: tableNeeds(each.actions),
         });
-        expect(third?.params, `${each.label}: the App's own user`).toEqual({ username: `${SLUG}[bot]` });
+        expect(third?.params, `${each.label}: the App's own user`).toEqual({
+          username: `${SLUG}[bot]`,
+        });
         expect(
           third?.auth._tag === "Token" ? Redacted.value(third.auth.token) : third?.auth._tag,
           `${each.label}: with the token GitHub just gave`,
@@ -457,15 +547,22 @@ it.effect.prop(
 
         for (const failure of failures) {
           const label = `${route} ${failure.label}`;
-          const { answer, now } = yield* grantWith(world, ask, true, { broken: [route, failure.broken] });
+          const { answer, now } = yield* grantWith(world, ask, true, {
+            broken: [route, failure.broken],
+          });
 
           expect(seen(answer), `${label}: the error`).toBe(failure.expected);
 
           const cause = Result.isFailure(answer) ? causeOf(answer.failure) : undefined;
 
-          expect(reasonOf(cause), `${label}: the client's failure is its hidden cause`).toBe(failure.cause);
+          expect(reasonOf(cause), `${label}: the client's failure is its hidden cause`).toBe(
+            failure.cause,
+          );
 
-          if (failure.broken._tag === "Fails" && !(route === TOKEN_ROUTE && failure.cause === "Undecodable")) {
+          if (
+            failure.broken._tag === "Fails" &&
+            !(route === TOKEN_ROUTE && failure.cause === "Undecodable")
+          ) {
             expect(cause, `${label}: the very failure`).toBe(failure.broken.error);
           }
 
@@ -508,15 +605,34 @@ it.effect.prop(
       };
 
       const cases: ReadonlyArray<readonly [string, Parameters<typeof grantWith>[3]]> = [
-        ["(k10) an Undecodable whose cause holds the answer", { broken: [TOKEN_ROUTE, holding] as const }],
-        ["(k10) expires soon", { token: (written: TokenJson) => ({ ...written, expires_at: "soon" }) }],
-        ["(k10) expires empty", { token: (written: TokenJson) => ({ ...written, expires_at: "" }) }],
+        [
+          "(k10) an Undecodable whose cause holds the answer",
+          { broken: [TOKEN_ROUTE, holding] as const },
+        ],
+        [
+          "(k10) expires soon",
+          { token: (written: TokenJson) => ({ ...written, expires_at: "soon" }) },
+        ],
+        [
+          "(k10) expires empty",
+          { token: (written: TokenJson) => ({ ...written, expires_at: "" }) },
+        ],
         [
           "(k10) a token that is no text",
-          { token: (written: TokenJson) => ({ ...written, expires_at: 5, token: { held: written.token } }) },
+          {
+            token: (written: TokenJson) => ({
+              ...written,
+              expires_at: 5,
+              token: { held: written.token },
+            }),
+          },
         ],
         ...stepFailures(USER_ROUTE, until).map(
-          (failure) => [`user step ${failure.label}`, { broken: [USER_ROUTE, failure.broken] as const }] as const,
+          (failure) =>
+            [
+              `user step ${failure.label}`,
+              { broken: [USER_ROUTE, failure.broken] as const },
+            ] as const,
         ),
       ];
 
@@ -573,7 +689,9 @@ const readFake = (world: World) => {
         : onePull(one.pull),
       pullPages([first, ...pages]),
       GitHubTest.answer(OneIssue, ({ params }) => ({ number: Number(params["issue_number"]) })),
-      GitHubTest.answer(PostAComment, ({ params }) => ({ id: 77, html_url: linkOf(params, 77) }), { status: 201 }),
+      GitHubTest.answer(PostAComment, ({ params }) => ({ id: 77, html_url: linkOf(params, 77) }), {
+        status: 201,
+      }),
     ]),
   };
 };
@@ -582,15 +700,23 @@ const everything = new ChangeRequest.Filter({});
 
 /** Every read and comment `granted` offers, on a repository, as results: one read, a list read, and a comment on each target kind. */
 const calls = (repository: RepositoryPath, number: number, text: Comment.Text) => ({
-  one: Effect.result(CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequest(changeId(repository, number))))),
-  list: Effect.result(CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequests(repository, everything)))),
+  one: Effect.result(
+    CodeHost.CodeHost.use((host) =>
+      host.get(Read.Read.changeRequest(changeId(repository, number))),
+    ),
+  ),
+  list: Effect.result(
+    CodeHost.CodeHost.use((host) => host.get(Read.Read.changeRequests(repository, everything))),
+  ),
   onChange: Effect.result(
     CodeHost.CommentWriter.use((writer) =>
       writer.write(Write.Write.comment(onChangeRequest(repository, number), text)),
     ),
   ),
   onIssue: Effect.result(
-    CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(onIssue(repository, number + 1), text))),
+    CodeHost.CommentWriter.use((writer) =>
+      writer.write(Write.Write.comment(onIssue(repository, number + 1), text)),
+    ),
   ),
 });
 
@@ -617,9 +743,15 @@ it.effect.prop(
       yield* TestClock.setTime(0);
       const fake = readFake(world);
       const number = fake.one?.expected.id.number ?? 1;
-      const grant = yield* grantOf(world.repository, AccessGrant.ACTIONS, DateTime.makeUnsafe(3_600_000));
+      const grant = yield* grantOf(
+        world.repository,
+        AccessGrant.ACTIONS,
+        DateTime.makeUnsafe(3_600_000),
+      );
 
-      const run = (layer: Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub>) =>
+      const run = (
+        layer: Layer.Layer<CodeHost.CodeHost | CodeHost.CommentWriter, never, GitHub.GitHub>,
+      ) =>
         Effect.gen(function* () {
           const answers = yield* everyCall(world.repository, number, COMMENT_TEXT);
 
@@ -629,7 +761,9 @@ it.effect.prop(
       const withGrant = yield* run(CodeHostGitHub.granted(grant, withMost(1000)));
       const plain = yield* run(CodeHostGitHub.layer(withMost(1000)));
 
-      expect(plainAll(withGrant.answers), "the same answers as layer").toEqual(plainAll(plain.answers));
+      expect(plainAll(withGrant.answers), "the same answers as layer").toEqual(
+        plainAll(plain.answers),
+      );
       expect(withGrant.answers.list._tag, "the list read answers").toBe("Success");
       expect(
         withGrant.requests.filter((request) => request.route === ManyPulls.route).length,
@@ -773,7 +907,9 @@ it.effect.prop(
             return { answer, requests: yield* sent };
           }).pipe(
             Effect.provide(
-              CodeHostGitHub.granted(grant, withMost(1000)).pipe(Layer.provideMerge(recorded(fake.layer))),
+              CodeHostGitHub.granted(grant, withMost(1000)).pipe(
+                Layer.provideMerge(recorded(fake.layer)),
+              ),
             ),
           );
 
@@ -781,14 +917,17 @@ it.effect.prop(
           const label = `${each.label} ${call}`;
 
           if (refused) {
-            expect(Result.isFailure(answer) ? failureWord(answer.failure) : "answers", `${label}: refused`).toBe(
-              `HostRefused ${each.reason}`,
-            );
+            expect(
+              Result.isFailure(answer) ? failureWord(answer.failure) : "answers",
+              `${label}: refused`,
+            ).toBe(`HostRefused ${each.reason}`);
           } else {
             expect(Result.isSuccess(answer), `${label}: answered`).toBe(true);
           }
 
-          expect(requests.length === 0, `${label}: ${refused ? "nothing sent" : "sent"}`).toBe(refused);
+          expect(requests.length === 0, `${label}: ${refused ? "nothing sent" : "sent"}`).toBe(
+            refused,
+          );
         }
       }
     }),
@@ -812,7 +951,8 @@ it.effect.prop(
       const expires = DateTime.makeUnsafe(3_600_000);
       const noPush = AccessGrant.ACTIONS.filter((action) => action !== "push");
       const slash = repository.indexOf("/");
-      const sibling = `${repository.slice(0, slash)}/${repository.slice(slash + 1)}-other` as RepositoryPath;
+      const sibling =
+        `${repository.slice(0, slash)}/${repository.slice(slash + 1)}-other` as RepositoryPath;
       const folded = [...repository]
         .map((each) => (each === each.toLowerCase() ? each.toUpperCase() : each.toLowerCase()))
         .join("") as RepositoryPath;
@@ -824,7 +964,13 @@ it.effect.prop(
         readonly at: number;
         readonly gives: "a commit" | "HostRefused grant" | "HostRefused expired";
       }> = [
-        { label: "(g) every action but push", on: repository, actions: noPush, at: 0, gives: "HostRefused grant" },
+        {
+          label: "(g) every action but push",
+          on: repository,
+          actions: noPush,
+          at: 0,
+          gives: "HostRefused grant",
+        },
         {
           label: "(g) another repository",
           on: sibling,
@@ -843,8 +989,20 @@ it.effect.prop(
                 gives: "HostRefused grant" as const,
               },
             ]),
-        { label: "(i) at expires", on: repository, actions: ["push"], at: 3_600_000, gives: "HostRefused expired" },
-        { label: "(i) after expires", on: repository, actions: ["push"], at: 3_600_001, gives: "HostRefused expired" },
+        {
+          label: "(i) at expires",
+          on: repository,
+          actions: ["push"],
+          at: 3_600_000,
+          gives: "HostRefused expired",
+        },
+        {
+          label: "(i) after expires",
+          on: repository,
+          actions: ["push"],
+          at: 3_600_001,
+          gives: "HostRefused expired",
+        },
         {
           label: "(q3) after expires, on another repository",
           on: sibling,
@@ -874,7 +1032,9 @@ it.effect.prop(
           return { answer, requests: (yield* heldGitData).sent };
         }).pipe(
           Effect.provide(
-            CodeHostGitHub.granted(grant, withMost(1000)).pipe(Layer.provideMerge(gitData(seededData(world.seed)))),
+            CodeHostGitHub.granted(grant, withMost(1000)).pipe(
+              Layer.provideMerge(gitData(seededData(world.seed))),
+            ),
           ),
         );
 
@@ -882,14 +1042,17 @@ it.effect.prop(
           expect(Result.isSuccess(answer), `${each.label}: the commit is made`).toBe(true);
           expect(
             requests.map((request) =>
-              request.auth._tag === "Token" ? Redacted.value(request.auth.token) : request.auth._tag,
+              request.auth._tag === "Token"
+                ? Redacted.value(request.auth.token)
+                : request.auth._tag,
             ),
             `${each.label}: every request with the grant's secret`,
           ).toEqual(requests.map(() => GRANT_SECRET));
         } else {
-          expect(Result.isFailure(answer) ? failureWord(answer.failure) : "a commit", `${each.label}: refused`).toBe(
-            each.gives,
-          );
+          expect(
+            Result.isFailure(answer) ? failureWord(answer.failure) : "a commit",
+            `${each.label}: refused`,
+          ).toBe(each.gives);
           expect(requests, `${each.label}: nothing sent`).toEqual([]);
         }
       }

@@ -3,6 +3,7 @@
  * `@kalfa/ledger/cloudflare` only: a caller of the Ledger's `wait` sees neither.
  */
 import { Context, type Effect, Schema } from "effect";
+
 import { Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
 
@@ -28,6 +29,10 @@ export type Waited = typeof Waited.Type;
 export class ParkedWaits extends Context.Service<
   ParkedWaits,
   {
-    readonly wait: (reader: string, stream: string, after: Revision) => Effect.Effect<Waited, Failure>;
+    readonly wait: (
+      reader: string,
+      stream: string,
+      after: Revision,
+    ) => Effect.Effect<Waited, Failure>;
   }
 >()("@kalfa/ledger/cloudflare/ParkedWaits") {}

@@ -3,7 +3,17 @@
 // checked by the compiler (`tsc`, and the root `typecheck`), not by a test run: each `@ts-expect-error` below is a mistake, and it must stay a compile
 // error. The helper holds the law's lines and its `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
-import { Context, Effect, type Exit, type Fiber, Layer, type ManagedRuntime, Schema, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  type Exit,
+  type Fiber,
+  Layer,
+  type ManagedRuntime,
+  Schema,
+  Stream,
+} from "effect";
+
 import { proven, StandInProof } from "./AccessGrant.test-support.ts";
 import * as AccessGrant from "./AccessGrant.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -12,10 +22,14 @@ import type { RepositoryPath } from "./RepositoryPath.ts";
 import type * as Settings from "./Settings.ts";
 
 /** A key whose proof has no `object`: not a proof a grant can read. */
-class NoObject extends Context.Service<NoObject, { readonly subject: string }>()("@kalfa/codehost/test/NoObject") {}
+class NoObject extends Context.Service<NoObject, { readonly subject: string }>()(
+  "@kalfa/codehost/test/NoObject",
+) {}
 
 /** A key whose proof names its object and no actions: not a proof a grant can read either. */
-class NoActions extends Context.Service<NoActions, { readonly object: string }>()("@kalfa/codehost/test/NoActions") {}
+class NoActions extends Context.Service<NoActions, { readonly object: string }>()(
+  "@kalfa/codehost/test/NoActions",
+) {}
 
 /**
  * The module's exports that are a function from an ask to its proof key: there must be none. The name list in T14 catches a new export of any shape;
@@ -67,7 +81,10 @@ type Returns<V> = V extends {
  */
 type ReaderHere<V, Path extends string> = V extends (...args: never) => unknown
   ? Returns<V> extends [infer R1, infer R2, infer R3, infer R4]
-    ? KeyHere<R1, `${Path}()`> | KeyHere<R2, `${Path}()`> | KeyHere<R3, `${Path}()`> | KeyHere<R4, `${Path}()`>
+    ? | KeyHere<R1, `${Path}()`>
+      | KeyHere<R2, `${Path}()`>
+      | KeyHere<R3, `${Path}()`>
+      | KeyHere<R4, `${Path}()`>
     : never
   : never;
 
@@ -216,7 +233,12 @@ type PathsBelow<V, Path extends string, D, Took extends boolean> =
       | ([D] extends [0]
           ? never
           : | (V extends (...args: any) => infer R
-                ? PathsBelow<R, `${Path}()`, Less[D & number], Took extends true ? true : TakesAsk<V>>
+                ? PathsBelow<
+                    R,
+                    `${Path}()`,
+                    Less[D & number],
+                    Took extends true ? true : TakesAsk<V>
+                  >
                 : never)
             | (V extends object ? Members<V, Path, Less[D & number], keyof V, Took> : never));
 
@@ -287,17 +309,36 @@ interface Fixtures {
   // A reader overloaded beside a junk signature, one step down: each signature's return is read on its own.
   readonly oa: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any } };
   readonly on: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): never } };
-  readonly ok: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): Context.Key<string, never> } };
+  readonly ok: {
+    readonly deep: {
+      <I>(ask: Ask<I>): Context.Key<I, Proof>;
+      (x: string): Context.Key<string, never>;
+    };
+  };
   readonly ol: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof> } };
-  readonly os: { readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (ask: Ask<unknown>): any } };
+  readonly os: {
+    readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (ask: Ask<unknown>): any };
+  };
   // The reader in the middle of three: TS fills slots 1 to 3 from the first signature onward, so this one sits in slot 3.
-  readonly om: { readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any } };
+  readonly om: {
+    readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any };
+  };
   // The reader first, then second, of four signatures: slots 1 and 2.
   readonly p1: {
-    readonly deep: { <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any; (y: number): any; (z: boolean): any };
+    readonly deep: {
+      <I>(ask: Ask<I>): Context.Key<I, Proof>;
+      (x: string): any;
+      (y: number): any;
+      (z: boolean): any;
+    };
   };
   readonly p2: {
-    readonly deep: { (x: string): any; <I>(ask: Ask<I>): Context.Key<I, Proof>; (y: number): any; (z: boolean): any };
+    readonly deep: {
+      (x: string): any;
+      <I>(ask: Ask<I>): Context.Key<I, Proof>;
+      (y: number): any;
+      (z: boolean): any;
+    };
   };
 }
 
@@ -346,9 +387,21 @@ interface FillFixtures {
   readonly st: { readonly fill: <I>(ask: Ask<I>, proof: Proof) => Pipe<I> };
   // Runs, the value bare or wrapped.
   readonly rs: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => A;
-  readonly re: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Exit.Exit<A, E>;
-  readonly rx: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
-  readonly rf: <I, A, E>(ask: Ask<I>, proof: Proof, self: Effect.Effect<A, E, I>) => Fiber.Fiber<A, E>;
+  readonly re: <I, A, E>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, I>,
+  ) => Exit.Exit<A, E>;
+  readonly rx: <I, A, E>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, I>,
+  ) => Promise<Exit.Exit<A, E>>;
+  readonly rf: <I, A, E>(
+    ask: Ask<I>,
+    proof: Proof,
+    self: Effect.Effect<A, E, I>,
+  ) => Fiber.Fiber<A, E>;
   // Data-first, and the value dropped: it takes the program, so any value counts.
   readonly dv: <I, A, E, R>(
     ask: Ask<I>,
@@ -356,7 +409,9 @@ interface FillFixtures {
     self: Effect.Effect<A, E, R>,
   ) => Effect.Effect<void, E, Exclude<R, I>>;
   // Curried, the run's value in a promise of an exit: the outer call takes no program, so the value must be the probe's.
-  readonly cr: <I>(ask: Ask<I>) => <A, E>(proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
+  readonly cr: <I>(
+    ask: Ask<I>,
+  ) => <A, E>(proof: Proof, self: Effect.Effect<A, E, I>) => Promise<Exit.Exit<A, E>>;
   // A function of the program that drops the value, wraps it, or adds a need of its own.
   readonly av: <I>(
     ask: Ask<I>,
@@ -365,17 +420,34 @@ interface FillFixtures {
   readonly ex: <I>(
     ask: Ask<I>,
     proof: Proof,
-  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<Exit.Exit<A, E>, never, Exclude<R, I>>;
+  ) => <A, E, R>(
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<Exit.Exit<A, E>, never, Exclude<R, I>>;
   readonly tp: <I>(
     ask: Ask<I>,
     proof: Proof,
-  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, I> | AccessGrant.AccessGrants>;
+  ) => <A, E, R>(
+    self: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, I> | AccessGrant.AccessGrants>;
   // A fill overloaded beside a junk signature, one step down: each signature is also read on its own.
-  readonly oa: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): any } };
-  readonly on: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): never } };
-  readonly oi: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): () => Promise<void> } };
-  readonly op: { readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (proof: Proof): Pipe<unknown> } };
-  readonly ol: { readonly deep: { (ask: Ask<unknown>): any; <I>(ask: Ask<I>, proof: Proof): Pipe<I> } };
+  readonly oa: {
+    readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): any };
+  };
+  readonly on: {
+    readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (ask: Ask<unknown>): never };
+  };
+  readonly oi: {
+    readonly deep: {
+      <I>(ask: Ask<I>, proof: Proof): Pipe<I>;
+      (ask: Ask<unknown>): () => Promise<void>;
+    };
+  };
+  readonly op: {
+    readonly deep: { <I>(ask: Ask<I>, proof: Proof): Pipe<I>; (proof: Proof): Pipe<unknown> };
+  };
+  readonly ol: {
+    readonly deep: { (ask: Ask<unknown>): any; <I>(ask: Ask<I>, proof: Proof): Pipe<I> };
+  };
   // A fill of a Stream: as a function of the stream, and data-first.
   readonly sm: <I>(
     ask: Ask<I>,
@@ -409,10 +481,16 @@ interface FillLookAlikes {
   readonly cn: <I>(ask: Ask<I>) => Context.Context<never>;
   readonly lo: <I>(ask: Ask<I>) => Layer.Layer<StandInProof>;
   // Keeps the need, or adds it.
-  readonly kp: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  readonly ad: <I>(ask: Ask<I>) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | I>;
+  readonly kp: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly ad: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R | I>;
   // No ask: an `any` parameter is no ask either.
-  readonly na: (proof: Proof) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>;
+  readonly na: (
+    proof: Proof,
+  ) => <A, E, R>(self: Effect.Effect<A, E, R>) => Effect.Effect<A, E, never>;
   readonly ay: (x: any) => Context.Context<unknown>;
   // A function that takes no program, though what it gives needs nothing: it ran none.
   readonly ig: <I>(ask: Ask<I>, proof: Proof) => () => Promise<void>;
@@ -425,10 +503,16 @@ interface FillLookAlikes {
   // Effect's own Stream filler takes a key; a Stream function that keeps or adds the need; a Stream made from an ask that is not the probe's
   // value; a run of the Stream that keeps the need.
   readonly sp: typeof Stream.provideService;
-  readonly sk: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R>;
-  readonly sa: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | I>;
+  readonly sk: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R>;
+  readonly sa: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | I>;
   readonly ss: (ask: Ask<unknown>) => Stream.Stream<number>;
-  readonly sr: <I>(ask: Ask<I>) => <A, E, R>(self: Stream.Stream<A, E, R>) => Effect.Effect<void, E, R>;
+  readonly sr: <I>(
+    ask: Ask<I>,
+  ) => <A, E, R>(self: Stream.Stream<A, E, R>) => Effect.Effect<void, E, R>;
 }
 
 // T14. Plant: give `grant` `R = never` (take the proof with `Effect.orDie` or as a plain argument); make `Ask`'s constructor public; add `TooMany`
@@ -466,7 +550,11 @@ const grantTypes = (
   const program = AccessGrant.AccessGrants.use((service) => service.grant(ask));
 
   expectTypeOf(program).toEqualTypeOf<
-    Effect.Effect<AccessGrant.AccessGrant, Errors.GrantError, AccessGrant.AccessGrants | StandInProof>
+    Effect.Effect<
+      AccessGrant.AccessGrant,
+      Errors.GrantError,
+      AccessGrant.AccessGrants | StandInProof
+    >
   >();
 
   const given = program.pipe(
@@ -588,7 +676,9 @@ const grantTypes = (
     Errors.GrantRefused | Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
   >();
   expectTypeOf<Extract<Errors.GrantError, { readonly _tag: "TooMany" }>>().toEqualTypeOf<never>();
-  expectTypeOf<Extract<Errors.GrantError, { readonly _tag: "WriteMayHaveApplied" }>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Extract<Errors.GrantError, { readonly _tag: "WriteMayHaveApplied" }>
+  >().toEqualTypeOf<never>();
 
   // An object made first and passed after, so no check of an object literal's extra keys hides the real one.
   const forged = {

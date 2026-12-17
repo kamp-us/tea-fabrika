@@ -4,6 +4,7 @@
 import * as Schema from "effect/Schema";
 import { uniformInt } from "pure-rand/distribution/uniformInt";
 import { xoroshiro128plus, xoroshiro128plusFromState } from "pure-rand/generator/xoroshiro128plus";
+
 import * as Chaos from "./Chaos.ts";
 
 const Word = Schema.Int.check(Schema.isBetween({ minimum: -0x80000000, maximum: 0x7fffffff }));
@@ -13,7 +14,10 @@ const Word = Schema.Int.check(Schema.isBetween({ minimum: -0x80000000, maximum: 
  *
  * @category schemas
  */
-export const Schedule = Schema.Struct({ version: Schema.Literal(1), words: Schema.Tuple([Word, Word, Word, Word]) });
+export const Schedule = Schema.Struct({
+  version: Schema.Literal(1),
+  words: Schema.Tuple([Word, Word, Word, Word]),
+});
 
 const words = Schema.decodeUnknownSync(Schedule.fields.words);
 
@@ -63,5 +67,8 @@ export const draw = (schedule: typeof Schedule.Type, start: typeof Chaos.Start.T
   const random = xoroshiro128plusFromState(schedule.words);
   const choice = uniformInt(random, 0, 9);
 
-  return { fault: select(choice, start), schedule: Schedule.make({ version: 1, words: words(random.getState()) }) };
+  return {
+    fault: select(choice, start),
+    schedule: Schedule.make({ version: 1, words: words(random.getState()) }),
+  };
 };

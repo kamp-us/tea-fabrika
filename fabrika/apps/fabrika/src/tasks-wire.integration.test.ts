@@ -8,22 +8,33 @@ import { grantText, revokeText } from "@kampus/libfabrika/access/Text";
 import { build } from "@kampus/libfabrika/build";
 import { Task, Result } from "@kampus/libfabrika/tasks/Task";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Effect, FileSystem, Path, Queue, Schema, Array as Arr, String as Str, Formatter } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Path,
+  Queue,
+  Schema,
+  Array as Arr,
+  String as Str,
+  Formatter,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient, HttpBody, HttpClient } from "effect/http";
 
-import { keptEnv } from "./env.test-support.ts";
-
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
+import { keptEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { programs } from "./table.ts";
 import type { Project as SeededProject } from "./tasks-wire.test-support.ts";
 
-class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()("CallError", {
-  message: Schema.String,
-  cause: Schema.Defect(),
-}) {}
+class CallError extends Schema.TaggedError<CallError, { readonly brand: unique symbol }>()(
+  "CallError",
+  {
+    message: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {}
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 
@@ -43,7 +54,12 @@ type Frame = typeof Frame.Type;
 
 class Closed extends Schema.TaggedError<Closed>()("Closed", { code: Schema.Int }) {}
 
-const socket = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identity, tab: string, authorized = true) {
+const socket = Effect.fnUntraced(function* (
+  url: string,
+  key: SshsigTest.Identity,
+  tab: string,
+  authorized = true,
+) {
   const inbox = yield* Queue.unbounded<Frame | Closed>();
   const frames: Array<Frame> = [];
   let closed: Closed | undefined;
@@ -104,7 +120,9 @@ const socket = Effect.fnUntraced(function* (url: string, key: SshsigTest.Identit
     challenge = frame;
   } while (challenge.method !== "challenge");
 
-  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(challenge.params);
+  const { nonce } = yield* Schema.decodeUnknownEffect(Schema.Struct({ nonce: Schema.String }))(
+    challenge.params,
+  );
 
   const answer = yield* call("initialize", {
     versions: [1],
@@ -204,7 +222,10 @@ it.live(
               _tag: "first",
               id: "start-wire",
               name: "wire:1",
-              code: { program: "fabrika/counter", hash: built.programs["fabrika/counter"]?.hash ?? "missing" },
+              code: {
+                program: "fabrika/counter",
+                hash: built.programs["fabrika/counter"]?.hash ?? "missing",
+              },
             },
             {
               by: root.fingerprint,
@@ -229,12 +250,21 @@ it.live(
           to: "tasks-wire",
           as: "hands",
           sentAt: SENT,
-          saw: { label: "test", location: "test", code: "1234", method: "command", check: "touch", has: ["git"] },
+          saw: {
+            label: "test",
+            location: "test",
+            code: "1234",
+            method: "command",
+            check: "touch",
+            has: ["git"],
+          },
         });
 
         const armored = yield* root.proof(value);
 
-        const reply = yield* HttpClient.post(`${url}/grant`, { body: HttpBody.jsonUnsafe({ text: value, armored }) });
+        const reply = yield* HttpClient.post(`${url}/grant`, {
+          body: HttpBody.jsonUnsafe({ text: value, armored }),
+        });
 
         expect(reply.status >= 200 && reply.status < 300).toBe(true);
       });
@@ -243,12 +273,15 @@ it.live(
       yield* grant(other, "other");
       const first = yield* socket(url, hands, "first");
       expect(
-        Arr.filter(first.frames, (f) => f.method !== undefined && Str.startsWith("tasks.")(f.method) === true),
+        Arr.filter(
+          first.frames,
+          (f) => f.method !== undefined && Str.startsWith("tasks.")(f.method) === true,
+        ),
       ).toEqual([]);
 
-      const taken = yield* Schema.decodeUnknownEffect(Schema.TaggedStruct("assigned", { task: Task }))(
-        ok(yield* first.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 })),
-      );
+      const taken = yield* Schema.decodeUnknownEffect(
+        Schema.TaggedStruct("assigned", { task: Task }),
+      )(ok(yield* first.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 })));
 
       expect(taken.task.state._tag).toBe("assigned");
 
@@ -257,35 +290,87 @@ it.live(
       }
 
       const execution = taken.task.state.assignment.execution;
-      expect(taken.task.state.request).toMatchObject({ id: "wire-task", target: hands.fingerprint, process: PROCESS });
+      expect(taken.task.state.request).toMatchObject({
+        id: "wire-task",
+        target: hands.fingerprint,
+        process: PROCESS,
+      });
       first.close();
       const resumed = yield* socket(url, hands, "resumed");
-      expect(ok(yield* resumed.call("tasks.take", { process: PROCESS, sentAt: "retry", seen: 0 }))).toEqual(taken);
+      expect(
+        ok(yield* resumed.call("tasks.take", { process: PROCESS, sentAt: "retry", seen: 0 })),
+      ).toEqual(taken);
       const stranger = yield* socket(url, other, "stranger");
       const resource = { process: PROCESS, task: "wire-task" };
       no(yield* stranger.call("tasks.read", resource));
       no(yield* stranger.call("tasks.started", { ...resource, execution, sentAt: SENT, seen: 0 }));
-      expect(ok(yield* stranger.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 }))).toEqual({
+      expect(
+        ok(yield* stranger.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 })),
+      ).toEqual({
         _tag: "idle",
       });
-      const started = ok(yield* resumed.call("tasks.started", { ...resource, execution, sentAt: SENT, seen: 0 }));
-      expect(ok(yield* resumed.call("tasks.started", { ...resource, execution, sentAt: "retry", seen: 0 }))).toEqual(
-        started,
+      const started = ok(
+        yield* resumed.call("tasks.started", { ...resource, execution, sentAt: SENT, seen: 0 }),
       );
+      expect(
+        ok(
+          yield* resumed.call("tasks.started", {
+            ...resource,
+            execution,
+            sentAt: "retry",
+            seen: 0,
+          }),
+        ),
+      ).toEqual(started);
       const result = Result.cases.exited.make({ code: 0, version: "fixture-result" });
-      no(yield* stranger.call("tasks.finish", { ...resource, execution, result, sentAt: SENT, seen: 0 }));
+      no(
+        yield* stranger.call("tasks.finish", {
+          ...resource,
+          execution,
+          result,
+          sentAt: SENT,
+          seen: 0,
+        }),
+      );
 
       const finished = ok(
-        yield* resumed.call("tasks.finish", { ...resource, execution, result, sentAt: SENT, seen: 0 }),
+        yield* resumed.call("tasks.finish", {
+          ...resource,
+          execution,
+          result,
+          sentAt: SENT,
+          seen: 0,
+        }),
       );
 
       expect(
-        ok(yield* resumed.call("tasks.finish", { ...resource, execution, result, sentAt: "retry", seen: 0 })),
+        ok(
+          yield* resumed.call("tasks.finish", {
+            ...resource,
+            execution,
+            result,
+            sentAt: "retry",
+            seen: 0,
+          }),
+        ),
       ).toEqual(finished);
-      const read = yield* Schema.decodeUnknownEffect(Task)(ok(yield* resumed.call("tasks.read", resource)));
-      expect(read.state).toMatchObject({ _tag: "finished", result, assignment: taken.task.state.assignment });
-      expect(Arr.map(read.events, (e) => e.event)).toEqual(["requested", "taken", "started", "finished"]);
-      expect(ok(yield* resumed.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 }))).toEqual({
+      const read = yield* Schema.decodeUnknownEffect(Task)(
+        ok(yield* resumed.call("tasks.read", resource)),
+      );
+      expect(read.state).toMatchObject({
+        _tag: "finished",
+        result,
+        assignment: taken.task.state.assignment,
+      });
+      expect(Arr.map(read.events, (e) => e.event)).toEqual([
+        "requested",
+        "taken",
+        "started",
+        "finished",
+      ]);
+      expect(
+        ok(yield* resumed.call("tasks.take", { process: PROCESS, sentAt: SENT, seen: 0 })),
+      ).toEqual({
         _tag: "idle",
       });
 
@@ -300,7 +385,9 @@ it.live(
 
       const armored = yield* root.proof(revoke);
 
-      yield* HttpClient.post(`${url}/grant`, { body: HttpBody.jsonUnsafe({ text: revoke, armored }) });
+      yield* HttpClient.post(`${url}/grant`, {
+        body: HttpBody.jsonUnsafe({ text: revoke, armored }),
+      });
 
       for (const [method, params] of [
         ["tasks.finish", { ...resource, execution, result, sentAt: "revoked", seen: 0 }],

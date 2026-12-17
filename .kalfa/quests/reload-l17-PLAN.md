@@ -7,8 +7,8 @@ vitest 5.1.2, fast-check 4.10.2, Node 26.13.0.
 ```ts
 // The whole idea, as a sketch. The copy of dev.ts resolves the app's own packages, and the wait for
 // dev's line ends the moment dev's stdout ends, naming its exit code and its stderr.
-yield* fs.symlink(path.join(APP, "node_modules"), path.join(home, "node_modules")); // was: six hand-picked names
-const line = yield* run.nextLine(accept);
+yield * fs.symlink(path.join(APP, "node_modules"), path.join(home, "node_modules")); // was: six hand-picked names
+const line = yield * run.nextLine(accept);
 // dev printed it            -> the line
 // dev's stdout ended first  -> DevExited { code: 1, stderr: "...ERR_MODULE_NOT_FOUND ... '@kalfa/config'..." }  at once
 // 60 s and dev still quiet  -> DevSilent { stderr: "..." }
@@ -75,19 +75,30 @@ Sketch. Names follow the file's own `BrowserFailure` style in `reload.visual.tes
 // e2e/reload.test-support.ts
 
 /** dev's stdout ended before it printed the line a law waits for. */
-export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()("DevExited", {
-  code: Schema.Number, // dev's exit code
-  stderr: Schema.String, // its last 20 lines
-}) {}
+export class DevExited extends Schema.TaggedError<DevExited, { readonly brand: unique symbol }>()(
+  "DevExited",
+  {
+    code: Schema.Number, // dev's exit code
+    stderr: Schema.String, // its last 20 lines
+  },
+) {}
 
 /** dev still runs but printed no wanted line within the deadline. */
-export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()("DevSilent", {
-  stderr: Schema.String, // its last 20 lines
-}) {}
+export class DevSilent extends Schema.TaggedError<DevSilent, { readonly brand: unique symbol }>()(
+  "DevSilent",
+  {
+    stderr: Schema.String, // its last 20 lines
+  },
+) {}
 
 /** The wait for one of dev's lines, over its stdout lines, its exit and its stderr so far. Exported for its law. */
 export const heard =
-  (lines: Queue.Dequeue<string, Cause.Done>, exit: Effect.Effect<number>, stderr: () => string, ms = 60_000) =>
+  (
+    lines: Queue.Dequeue<string, Cause.Done>,
+    exit: Effect.Effect<number>,
+    stderr: () => string,
+    ms = 60_000,
+  ) =>
   (accept: (line: string) => boolean): Effect.Effect<string, DevExited | DevSilent> =>
     Effect.gen(function* () {
       while (true) {
@@ -98,7 +109,10 @@ export const heard =
       Effect.catchTag("Done", () =>
         exit.pipe(Effect.flatMap((code) => DevExited.make({ code, stderr: tail(stderr()) }))),
       ),
-      Effect.timeoutOrElse({ duration: ms, orElse: () => DevSilent.make({ stderr: tail(stderr()) }) }),
+      Effect.timeoutOrElse({
+        duration: ms,
+        orElse: () => DevSilent.make({ stderr: tail(stderr()) }),
+      }),
     );
 ```
 
@@ -128,8 +142,7 @@ Seed 119120, first run, before the fix:
 
 1. `fixture` makes `<repo>/.p15e.1P0x3N/` with `node_modules/{effect,@effect,@demlik,@kampus,@alchemy.run,react}`.
 2. `cli` writes `.p15e.1P0x3N/dev.ts` with five import paths rewritten; `@kalfa/config/TomlParser` stays bare.
-3. Node looks for `@kalfa/config` in `.p15e.1P0x3N/node_modules`, then `<repo>/node_modules`. Neither has it after PR
-   2546. The child exits 1 and writes the error to stderr.
+3. Node looks for `@kalfa/config` in `.p15e.1P0x3N/node_modules`, then `<repo>/node_modules`. Neither has it after PR 2546. The child exits 1 and writes the error to stderr.
 4. stdout closes with no line. Today: `nextLine` keeps taking from a queue nobody will fill, and dies after 60 s
    with "dev printed no reload answer".
 5. After the fix, step 3 finds `.p15e.1P0x3N/node_modules/@kalfa/config` through the link to the app's
@@ -143,13 +156,13 @@ reaches `@kampus/fabrika` (`turbo --affected`), not only on the schedule. Neithe
 port. `reload.test-support.integration.test.ts` keeps its span laws; it is integration only because they write
 SQLite under real timing.
 
-| Id  | Law                                                                                                                                                       | Kind | Inputs                                         | Plant (wrong product rule that turns it red)                                                                                                           |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| R1  | Every bare import in `dev.ts` names a package that the fixture's own `node_modules` holds, and it is the same folder the app resolves                     | test | every bare import of the real `dev.ts`, parsed with `oxc-parser` (an app dependency) | Bring back the six-name list: `@kalfa/config` is missing, red. Link the root's `node_modules` in place of the app's: `@kalfa` missing, red            |
-| R2  | When dev's stdout ends before a wanted line, `nextLine` fails with `DevExited` carrying dev's exit code and stderr tail, before the deadline              | test | generators (a), (d)                            | Today's wait (take lines until the deadline, ignore the end): it gives `DevSilent` or a defect after the clock moves, red                              |
-| R3  | A wanted line dev printed before its stdout ended is returned, never `DevExited`                                                                          | test | generator (b)                                  | Race the exit against the next take (P19Guard-style `raceFirst`), so a queued line loses to an exit already known: `DevExited`, red                    |
-| R4  | dev still runs and prints no wanted line: `DevSilent` at the deadline, with its stderr tail                                                               | test | generator (c)                                  | Treat a quiet stdout as an exit (fail `DevExited` when no line came): wrong tag, red                                                                   |
-| L17 | The existing law, unchanged: generated save flows keep source, bearer and absolute paths out of dev's printed lines, errors and spans                      | test | its own generators, seed 119120                | Today's six-name fixture: red at `cli`, now with `DevExited` naming `@kalfa/config`                                                                    |
+| Id  | Law                                                                                                                                          | Kind | Inputs                                                                               | Plant (wrong product rule that turns it red)                                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| R1  | Every bare import in `dev.ts` names a package that the fixture's own `node_modules` holds, and it is the same folder the app resolves        | test | every bare import of the real `dev.ts`, parsed with `oxc-parser` (an app dependency) | Bring back the six-name list: `@kalfa/config` is missing, red. Link the root's `node_modules` in place of the app's: `@kalfa` missing, red |
+| R2  | When dev's stdout ends before a wanted line, `nextLine` fails with `DevExited` carrying dev's exit code and stderr tail, before the deadline | test | generators (a), (d)                                                                  | Today's wait (take lines until the deadline, ignore the end): it gives `DevSilent` or a defect after the clock moves, red                  |
+| R3  | A wanted line dev printed before its stdout ended is returned, never `DevExited`                                                             | test | generator (b)                                                                        | Race the exit against the next take (P19Guard-style `raceFirst`), so a queued line loses to an exit already known: `DevExited`, red        |
+| R4  | dev still runs and prints no wanted line: `DevSilent` at the deadline, with its stderr tail                                                  | test | generator (c)                                                                        | Treat a quiet stdout as an exit (fail `DevExited` when no line came): wrong tag, red                                                       |
+| L17 | The existing law, unchanged: generated save flows keep source, bearer and absolute paths out of dev's printed lines, errors and spans        | test | its own generators, seed 119120                                                      | Today's six-name fixture: red at `cli`, now with `DevExited` naming `@kalfa/config`                                                        |
 
 R1 uses no generator: its domain is the real file's import list, small and fixed, and the law checks every member.
 It checks that `<fixture>/node_modules/<package>` exists and its real path equals `<APP>/node_modules/<package>`'s.
@@ -175,11 +188,11 @@ lines and uses for the accepted one).
 
 ## Files
 
-| File                                                   | Change                                                                                                          | Product lines expected |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `next/apps/fabrika/e2e/reload.test-support.ts`         | `fixture` links the app's `node_modules`; `DevExited`, `DevSilent`, `heard`; `cli` uses `runIntoQueue` and `heard` | 0 (test support, about 40 lines) |
-| `next/apps/fabrika/e2e/reload.test-support.test.ts`    | new: R1 to R4                                                                                                   | 0 (about 120 lines)    |
-| `next/apps/fabrika/e2e/reload.visual.test.ts`          | none expected; only if a type needs it                                                                          | 0                      |
+| File                                                | Change                                                                                                             | Product lines expected           |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `next/apps/fabrika/e2e/reload.test-support.ts`      | `fixture` links the app's `node_modules`; `DevExited`, `DevSilent`, `heard`; `cli` uses `runIntoQueue` and `heard` | 0 (test support, about 40 lines) |
+| `next/apps/fabrika/e2e/reload.test-support.test.ts` | new: R1 to R4                                                                                                      | 0 (about 120 lines)              |
+| `next/apps/fabrika/e2e/reload.visual.test.ts`       | none expected; only if a type needs it                                                                             | 0                                |
 
 No product code changes. Nothing under `kalfa/ledger`, `kalfa/codehost`, `kalfa/github`, `kalfa/ci`,
 `kalfa/identity`, `kalfa/git`, `kalfa/program`, the root lint config, Node pinning or `.github/ci`.

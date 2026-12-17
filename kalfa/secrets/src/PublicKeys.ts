@@ -7,6 +7,7 @@
  * version stays readable, so a signature made before a rotation still checks.
  */
 import { Context, type Effect, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import * as Signature from "./Signature.ts";

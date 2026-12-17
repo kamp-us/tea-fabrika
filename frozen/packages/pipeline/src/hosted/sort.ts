@@ -17,6 +17,7 @@
 import { Ledger, type Self } from "@kampus/fabrika-old";
 import type { DraftRun } from "@kampus/fabrika-old/agents/claude";
 import { Effect, Exit, Option, Schema, Stream } from "effect";
+
 import { type Fact, type Hold, sendFact } from "../asks/ledger.ts";
 import { planOf, readTicketId } from "../ids.ts";
 import { nameOf } from "../stages/outcome.ts";
@@ -141,7 +142,8 @@ export const sortWritesOf = (
           op: "label",
           subject: `${write.ticket}:${write.label}`,
           answer: Schema.Null,
-          look: () => issues.labels(write.ticket).pipe(Effect.map((ls) => found(ls.includes(write.label)))),
+          look: () =>
+            issues.labels(write.ticket).pipe(Effect.map((ls) => found(ls.includes(write.label)))),
           send: (key) => issues.label(key, write.ticket, write.label).pipe(Effect.as(null)),
         });
       case "close":

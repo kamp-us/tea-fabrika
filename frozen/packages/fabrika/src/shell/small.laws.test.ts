@@ -11,6 +11,7 @@ import {
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { MsgOf } from "../program/program.ts";
 import { memoryStorage } from "../program/storage.ts";
 import { tally } from "./small.ts";
@@ -56,7 +57,8 @@ const addsIt: Law = {
 
 const sumsAll: Law = {
   name: "from a fresh start, the total is the sum of every number told",
-  check: (machine) => propertyTrace(machine, ctx, lists, (steps, last) => last.total === sum(steps), OPTS),
+  check: (machine) =>
+    propertyTrace(machine, ctx, lists, (steps, last) => last.total === sum(steps), OPTS),
 };
 
 const goesOn: Law = {
@@ -100,7 +102,10 @@ const broken = (machine: Count): readonly string[] =>
   }).map((law) => law.name);
 
 // Planted mistakes: the real machine with one part changed.
-const addsTwice: Count = { ...count, update: { add: (s, m) => [{ total: s.total + 2 * m.n }, []] } };
+const addsTwice: Count = {
+  ...count,
+  update: { add: (s, m) => [{ total: s.total + 2 * m.n }, []] },
+};
 const startsAtOne: Count = { ...count, init: (loaded) => [loaded ?? { total: 1 }, []] };
 const forgetsTheKept: Count = { ...count, init: () => [{ total: 0 }, []] };
 /** tally's add before it had a rule: the sum, whatever it is. */
@@ -151,7 +156,10 @@ describe("tally's total is kept", () => {
   });
 
   it("the law is seen to fail on a planted mistake: a total that adds half of each number dies at its first save that is not whole", async () => {
-    const addsHalf: Count = { ...count, update: { add: (s, m) => [{ total: s.total + m.n / 2 }, []] } };
+    const addsHalf: Count = {
+      ...count,
+      update: { add: (s, m) => [{ total: s.total + m.n / 2 }, []] },
+    };
     await expect(keepsEvery(addsHalf, lists, 20)).rejects.toThrow(/Counterexample/);
   });
 
@@ -164,8 +172,8 @@ describe("tally's total is kept", () => {
     // Why: each number is one the input takes, and their sum is not a safe whole number.
     expect([first, second].every(Number.isSafeInteger)).toBe(true);
     const handle = await Effect.runPromise(memoryStorage().open("tally:r1", null));
-    await expect(handle.store("count", "total", State).save({ total: first + second })).rejects.toThrow(
-      "does not fit its own schema",
-    );
+    await expect(
+      handle.store("count", "total", State).save({ total: first + second }),
+    ).rejects.toThrow("does not fit its own schema");
   });
 });

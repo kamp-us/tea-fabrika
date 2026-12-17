@@ -12,6 +12,7 @@
  * defect names the fault and never the value.
  */
 import { Cause, Context, Effect, Option, Ref, Result, Schema, Stream } from "effect";
+
 import { AccountsUnavailable, NotAuthorized } from "./Errors.ts";
 import { AccountId, Site } from "./Ids.ts";
 
@@ -46,7 +47,9 @@ type Stage = "start" | "shown" | "authorized";
 // The default keeps only the schema's own fields, so a token hung on a value is dropped.
 const decode = Schema.decodeUnknownResult(Authorizing);
 
-const decodeFailure = Schema.decodeUnknownResult(Schema.Union([NotAuthorized, AccountsUnavailable]));
+const decodeFailure = Schema.decodeUnknownResult(
+  Schema.Union([NotAuthorized, AccountsUnavailable]),
+);
 
 /** A bug in the adapter: the stream dies, with the fault and never the value, which may hold what no span or error may. */
 const fault = (site: Site, what: string): Effect.Effect<never> =>
@@ -66,7 +69,10 @@ const step = (site: Site, stage: Ref.Ref<Stage>, value: unknown): Effect.Effect<
 
     if (authorizing._tag === "show") {
       if (now !== "start") {
-        return yield* fault(site, `answered a show after a ${now === "shown" ? "show" : "authorized"}`);
+        return yield* fault(
+          site,
+          `answered a show after a ${now === "shown" ? "show" : "authorized"}`,
+        );
       }
 
       yield* Ref.set(stage, "shown");
@@ -139,7 +145,8 @@ const stopped = (
 
   return Option.match(Cause.findErrorOption(cause), {
     // No failure and no defect: only an interrupt, which passes through as one, keeping which fiber stopped it.
-    onNone: () => Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isInterruptReason))),
+    onNone: () =>
+      Effect.failCause(Cause.fromReasons(cause.reasons.filter(Cause.isInterruptReason))),
     onSome: (error) => refused(site, stage, error),
   });
 };
@@ -147,7 +154,9 @@ const stopped = (
 /** The end of the adapter's stream: a defect unless the account came. */
 const ended = (site: Site, stage: Ref.Ref<Stage>): Effect.Effect<void> =>
   Effect.flatMap(Ref.get(stage), (now) =>
-    now === "authorized" ? Effect.void : fault(site, `ended ${now === "start" ? "with nothing" : "after the show"}`),
+    now === "authorized"
+      ? Effect.void
+      : fault(site, `ended ${now === "start" ? "with nothing" : "after the show"}`),
   );
 
 /**
@@ -167,7 +176,10 @@ export class Accounts extends Context.Service<
    * Wraps an adapter: one `identity.authorize` span per run, with the site, the answer and, when authorized, the account's number; the order checked; each
    * value read again through its schema and each failure made again, so nothing an adapter hangs on them gets past.
    */
-  static make(adapter: { readonly site: Site; readonly authorize: Authorize }): Accounts["Service"] {
+  static make(adapter: {
+    readonly site: Site;
+    readonly authorize: Authorize;
+  }): Accounts["Service"] {
     const site = adapter.site;
 
     return {

@@ -14,6 +14,7 @@ import {
   Schema,
 } from "effect";
 import type { PlatformError } from "effect";
+
 import { instanceDatabase } from "../src/instance-database.test-support.ts";
 
 /** An instance's home, and the stop that ends every process that writes in it. */
@@ -64,9 +65,11 @@ const scan = (
         path = yield* Path.Path;
 
       // Only the running pass passes over a file renamed or deleted between its listing and its read.
-      const gone = (error: PlatformError.PlatformError) => pass === "running" && error.reason._tag === "NotFound";
+      const gone = (error: PlatformError.PlatformError) =>
+        pass === "running" && error.reason._tag === "NotFound";
       const keys = [path.join(dir, "person"), path.join(dir, "person.pub")];
-      const read: Array<{ readonly file: string; readonly label: string; readonly bytes: string }> = [];
+      const read: Array<{ readonly file: string; readonly label: string; readonly bytes: string }> =
+        [];
 
       for (const name of yield* fs.readDirectory(dir, { recursive: true })) {
         const file = path.join(dir, name);
@@ -99,18 +102,18 @@ const scan = (
         const allowed = new Map<string, string>();
         retained.set(file, allowed);
 
-        const tables = Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String })))(
-          db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all(),
-        );
+        const tables = Schema.decodeUnknownSync(
+          Schema.Array(Schema.Struct({ name: Schema.String })),
+        )(db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all());
 
         for (const { name } of tables) {
           const table = `"${pipe(name, Str.replaceAll('"', '""'))}"`;
 
           const keys = Arr.map(
             Arr.filter(
-              Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ name: Schema.String, pk: Schema.Int })))(
-                db.prepare(`PRAGMA table_info(${table})`).all(),
-              ),
+              Schema.decodeUnknownSync(
+                Schema.Array(Schema.Struct({ name: Schema.String, pk: Schema.Int })),
+              )(db.prepare(`PRAGMA table_info(${table})`).all()),
               (column) => column.pk > 0,
             ),
             (column) => column.name,
@@ -125,7 +128,9 @@ const scan = (
             const row = Rec.fromEntries(
               Arr.map(Rec.toEntries(read), ([column, value]) => [
                 column,
-                Predicate.isBigInt(value) && value >= Number.MIN_SAFE_INTEGER && value <= Number.MAX_SAFE_INTEGER
+                Predicate.isBigInt(value) &&
+                value >= Number.MIN_SAFE_INTEGER &&
+                value <= Number.MAX_SAFE_INTEGER
                   ? Number(value)
                   : value,
               ]),

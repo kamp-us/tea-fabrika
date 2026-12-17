@@ -2,6 +2,7 @@ import { jevQuestions } from "@demlik/tea/jev";
 import { ConfigProvider, Effect, Exit, Layer, Redacted } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { describe, expect, it } from "vitest";
+
 import { JevReceipts, jevFromConfig, liveJev, receiptLine, USD_PER_TOKEN } from "./jev-live.ts";
 import { Jev } from "./services.ts";
 
@@ -61,7 +62,9 @@ describe("the live Jev", () => {
     expect(JSON.parse(sent[0]?.body ?? "")).toEqual(request);
     expect(spent).toMatchObject({ calls: 2, input: 2000, output: 4 });
     expect(spent.usd).toBeCloseTo(2004 * USD_PER_TOKEN, 12);
-    expect(receiptLine(spent)).toMatch(/^jev: 2 calls, 2000 input and 4 output tokens, \$0\.0001, \d+ ms a call$/);
+    expect(receiptLine(spent)).toMatch(
+      /^jev: 2 calls, 2000 input and 4 output tokens, \$0\.0001, \d+ ms a call$/,
+    );
   });
 
   it("refuses a call past the cap before sending it", async () => {
@@ -80,7 +83,9 @@ describe("the live Jev", () => {
     const { sent, http } = fake();
     // One call is 1,002 tokens, about $0.000042: a cap of $0.00005 lets one through.
     const { exits } = await Effect.runPromise(
-      calls(3).pipe(Effect.provide(Layer.provide(liveJev(key, { calls: 100, usd: 0.00005 }), http))),
+      calls(3).pipe(
+        Effect.provide(Layer.provide(liveJev(key, { calls: 100, usd: 0.00005 }), http)),
+      ),
     );
     expect(exits.map(Exit.isSuccess)).toEqual([true, true, false]);
     expect(sent).toHaveLength(2);

@@ -48,14 +48,20 @@ export const isEffectSpec = <I, O, T extends readonly string[]>(
   Schema.isSchema(spec.input) && Schema.isSchema(spec.ok);
 
 /** zod: the schema as the core `Cmd.define` takes it. A zod schema already is a Standard Schema. */
-const standard = <T>(schema: Plain<T>) => (Schema.isSchema(schema) ? Schema.toStandardSchemaV1(schema) : schema);
+const standard = <T>(schema: Plain<T>) =>
+  Schema.isSchema(schema) ? Schema.toStandardSchemaV1(schema) : schema;
 
 /**
  * zod: a Cmd with a zod slot. tea's Effect `Cmd.make` refuses zod, so this
  * wraps any Effect slot and hands the spec to the core `Cmd.define`. The Cmd
  * it gives back is the one tea's Effect `Cmd.make` gives for the same types.
  */
-export const zodCmd = <const N extends string, I extends CmdInput, O, const T extends readonly string[]>(
+export const zodCmd = <
+  const N extends string,
+  I extends CmdInput,
+  O,
+  const T extends readonly string[],
+>(
   name: N,
   spec: Spec<I, O, T>,
 ) => Cmd.define(name, { input: standard(spec.input), ok: standard(spec.ok), err: spec.err });

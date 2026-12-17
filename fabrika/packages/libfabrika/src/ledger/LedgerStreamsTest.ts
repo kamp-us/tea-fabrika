@@ -5,6 +5,7 @@ import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Layer, Schema, type Scope, Stream } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger } from "./Ledger.ts";
 import * as LedgerSql from "./LedgerSql.ts";
@@ -25,7 +26,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
           body: Line.fields.body,
           traceId: Line.fields.traceId,
           prefix: Schema.Literals(["job:", "job:%", "job:_", "job:\\", "job:é"]),
-          total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(PAGE + 1), Schema.isLessThanOrEqualTo(PAGE * 2 + 3)),
+          total: Schema.Int.check(
+            Schema.isGreaterThanOrEqualTo(PAGE + 1),
+            Schema.isLessThanOrEqualTo(PAGE * 2 + 3),
+          ),
           cells: Schema.Array(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).check(
             Schema.isMinLength(6),
             Schema.isMaxLength(16),
@@ -61,7 +65,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
               Schema.TaggedStruct("discovery", { value: Line.fields.body }).make({ value: a.body }),
             );
 
-            const answer = yield* Ledger.use((l) => l.append(stream, id, line)).pipe(Effect.provide(life));
+            const answer = yield* Ledger.use((l) => l.append(stream, id, line)).pipe(
+              Effect.provide(life),
+            );
             expect(answer._tag).toBe("placed");
             names.add(stream);
           });
@@ -86,11 +92,13 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) => {
               seen.add("duplicate");
             }
 
-            const actual = yield* LedgerStreams.use((s) => Stream.runCollect(s.list(a.prefix))).pipe(
-              Effect.provide(life),
-            );
+            const actual = yield* LedgerStreams.use((s) =>
+              Stream.runCollect(s.list(a.prefix)),
+            ).pipe(Effect.provide(life));
 
-            const expected = Arr.filter([...names], (name) => Str.startsWith(a.prefix)(name)).sort();
+            const expected = Arr.filter([...names], (name) =>
+              Str.startsWith(a.prefix)(name),
+            ).sort();
             expect([...actual]).toEqual(expected);
             expect(new Set(actual).size).toBe(actual.length);
             seen.add(a.prefix);

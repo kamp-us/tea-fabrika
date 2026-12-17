@@ -24,6 +24,7 @@ import {
   Schema,
 } from "effect";
 import * as ByteSize from "effect/ByteSize";
+
 import { Records } from "./Records.ts";
 
 /** The repo root every law reads. */
@@ -53,7 +54,11 @@ const absolute = (path: string) => (path.startsWith("/") ? path : `${ROOT}/${pat
 const normal = (path: string) =>
   (path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path).replace(/\/+/gu, "/");
 
-const fault = (tag: "NotFound" | "BadResource" | "PermissionDenied" | "Unknown", method: string, path: string) =>
+const fault = (
+  tag: "NotFound" | "BadResource" | "PermissionDenied" | "Unknown",
+  method: string,
+  path: string,
+) =>
   // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
   PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path });
 
@@ -96,7 +101,10 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
         const rest = path.slice(prefix.length);
         const name = rest.split("/")[0] ?? "";
 
-        names.set(name, rest.includes("/") || folders.has(`${prefix}${name}`) ? "Directory" : "File");
+        names.set(
+          name,
+          rest.includes("/") || folders.has(`${prefix}${name}`) ? "Directory" : "File",
+        );
       }
     }
 
@@ -108,7 +116,9 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
     access: (path) => {
       const at = normal(path);
 
-      return files.has(at) || folders.has(at) ? Effect.void : Effect.fail(fault("NotFound", "access", path));
+      return files.has(at) || folders.has(at)
+        ? Effect.void
+        : Effect.fail(fault("NotFound", "access", path));
     },
     readFile: (path) => {
       const at = normal(path);
@@ -125,7 +135,9 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
         ? Effect.fail(fault("PermissionDenied", "readDirectoryEntries", path))
         : folders.has(at)
           ? Effect.succeed(children(at))
-          : Effect.fail(fault(files.has(at) ? "BadResource" : "NotFound", "readDirectoryEntries", path));
+          : Effect.fail(
+              fault(files.has(at) ? "BadResource" : "NotFound", "readDirectoryEntries", path),
+            );
     },
     stat: (path) => {
       const at = normal(path);
@@ -141,7 +153,9 @@ export const fileSystem = (disk: Disk): FileSystem.FileSystem => {
     readLink: (path) => {
       const at = normal(path);
 
-      return Effect.fail(fault(files.has(at) || folders.has(at) ? "Unknown" : "NotFound", "readLink", path));
+      return Effect.fail(
+        fault(files.has(at) || folders.has(at) ? "Unknown" : "NotFound", "readLink", path),
+      );
     },
   });
 };
@@ -238,7 +252,18 @@ const REPO_KINDS = [
 ] as const;
 
 /** Records' own test words, for names, folders and prose. */
-export const WORDS = ["notes", "plans", "pages", "logs", "drafts", "ideas", "steps", "tea", "shelf", "order"] as const;
+export const WORDS = [
+  "notes",
+  "plans",
+  "pages",
+  "logs",
+  "drafts",
+  "ideas",
+  "steps",
+  "tea",
+  "shelf",
+  "order",
+] as const;
 
 const NAMES = [...REPO_KINDS, ...WORDS] as const;
 
@@ -273,25 +298,33 @@ export const kinds: Arbitrary.Arbitrary<ReadonlyArray<KindText>> = Arbitrary.arr
   { maxLength: 6 },
 ).pipe(
   Arbitrary.map((drawn) =>
-    Arr.dedupeWith(drawn, (a, b) => a.name === b.name).reduce<ReadonlyArray<KindText>>((made, kind, n) => {
-      const before = made[n - 1];
-      const own = `${kind.top}-${n}/${Option.match(kind.below, { onNone: () => "", onSome: (below) => `${below}/` })}`;
+    Arr.dedupeWith(drawn, (a, b) => a.name === b.name).reduce<ReadonlyArray<KindText>>(
+      (made, kind, n) => {
+        const before = made[n - 1];
+        const own = `${kind.top}-${n}/${Option.match(kind.below, { onNone: () => "", onSome: (below) => `${below}/` })}`;
 
-      return [
-        ...made,
-        {
-          name: kind.name,
-          path: kind.beside && before !== undefined ? `${before.path.slice(0, -1)}-old${n}/` : own,
-          prompt: kind.prompt,
-          summary: Option.getOrUndefined(kind.summary),
-        },
-      ];
-    }, []),
+        return [
+          ...made,
+          {
+            name: kind.name,
+            path:
+              kind.beside && before !== undefined ? `${before.path.slice(0, -1)}-old${n}/` : own,
+            prompt: kind.prompt,
+            summary: Option.getOrUndefined(kind.summary),
+          },
+        ];
+      },
+      [],
+    ),
   ),
 );
 
 /** One kind whose summary is the first level-one heading, at `notes/`. */
-export const HEADING_KIND: KindText = { name: "notes", path: "notes/", prompt: "Notes, one per idea." };
+export const HEADING_KIND: KindText = {
+  name: "notes",
+  path: "notes/",
+  prompt: "Notes, one per idea.",
+};
 
 /** One kind whose summary is the frontmatter value `field`, at `pages/`. */
 export const fieldKind = (field: string): KindText => ({

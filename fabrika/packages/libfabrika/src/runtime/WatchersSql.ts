@@ -5,13 +5,19 @@
 import { applyCell } from "@demlik/tea";
 import { Clock, Effect, Layer, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Sql } from "../Sql.ts";
 import type { Update } from "./Entry.ts";
 import { Model, Msg, watchers } from "./internal/watchers.ts";
 import { WatcherManager } from "./WatcherManager.ts";
 import { BadRow, Storage, Watchers, WatchersError } from "./Watchers.ts";
 
-const Saved = Schema.Struct({ v: Schema.Literal(1), build: Schema.String, name: Schema.String, state: Model });
+const Saved = Schema.Struct({
+  v: Schema.Literal(1),
+  build: Schema.String,
+  name: Schema.String,
+  state: Model,
+});
 
 const decode = Schema.decodeUnknownResult(Schema.fromJsonString(Saved));
 
@@ -20,10 +26,14 @@ const encode = Schema.encodeSync(Schema.fromJsonString(Saved));
 const stored = <A>(f: () => A) =>
   Effect.try({
     try: f,
-    catch: (cause) => (Schema.is(WatchersError)(cause) ? cause : new WatchersError({ reason: new Storage({ cause }) })),
+    catch: (cause) =>
+      Schema.is(WatchersError)(cause)
+        ? cause
+        : new WatchersError({ reason: new Storage({ cause }) }),
   });
 
-const TABLE = "CREATE TABLE IF NOT EXISTS process_watchers (name TEXT PRIMARY KEY, value TEXT NOT NULL)";
+const TABLE =
+  "CREATE TABLE IF NOT EXISTS process_watchers (name TEXT PRIMARY KEY, value TEXT NOT NULL)";
 
 /** The saved membership as the machine's Model; the table must exist. */
 const load = (sql: Sql, name: string) => {
@@ -114,7 +124,13 @@ export const layer = (
       const end = Effect.fn("watchers.end")(function* (client: string, position: number) {
         const at = yield* Clock.currentTimeMillis;
         yield* change(Msg.cases.end.make({ client }));
-        yield* Effect.annotateCurrentSpan({ ...attributes(), client, position, at, reason: "gone" });
+        yield* Effect.annotateCurrentSpan({
+          ...attributes(),
+          client,
+          position,
+          at,
+          reason: "gone",
+        });
       });
 
       const deliver = Effect.fnUntraced(function* (client: string, update: Update) {
@@ -129,10 +145,15 @@ export const layer = (
       });
 
       return {
-        open: Effect.fn("watchers.open")(function* (client: string, whole: Extract<Update, { type: "whole" }>) {
+        open: Effect.fn("watchers.open")(function* (
+          client: string,
+          whole: Extract<Update, { type: "whole" }>,
+        ) {
           const at = yield* Clock.currentTimeMillis;
 
-          const evicted = yield* change(Msg.cases.open.make({ watch: { client, at, position: whole.rev } }));
+          const evicted = yield* change(
+            Msg.cases.open.make({ watch: { client, at, position: whole.rev } }),
+          );
 
           const outcome = yield* deliver(client, whole);
           yield* Effect.annotateCurrentSpan({

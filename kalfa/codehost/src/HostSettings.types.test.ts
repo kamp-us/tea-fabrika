@@ -1,6 +1,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { BranchName } from "@kalfa/git/Ref";
 import { Effect } from "effect";
+
 import type { ReadError } from "./Errors.ts";
 import { CodeHost, HostSettings, Read, type RepositoryPath, type Write } from "./index.ts";
 import * as MemoryHost from "./MemoryHost.ts";
@@ -25,7 +26,11 @@ type ReadName =
   | "issueComments"
   | "closingIssues";
 
-const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, host: CodeHost.CodeHost["Service"]) => {
+const settingsTypes = (
+  value: Value,
+  repository: RepositoryPath.RepositoryPath,
+  host: CodeHost.CodeHost["Service"],
+) => {
   expectTypeOf(HostSettings.HostSettings.fields).toHaveProperty("defaultBranch");
   expectTypeOf<keyof typeof HostSettings.HostSettings.fields>().toEqualTypeOf<keyof Value>();
   expectTypeOf<keyof (typeof HostSettings.HostSettings)["Encoded"]>().toEqualTypeOf<keyof Value>();
@@ -35,13 +40,17 @@ const settingsTypes = (value: Value, repository: RepositoryPath.RepositoryPath, 
   expectTypeOf<(typeof HostSettings.Patch)["Encoded"]>().toEqualTypeOf<{
     readonly [Field in keyof Value]?: Field extends "defaultBranch" ? string : Value[Field];
   }>();
-  expectTypeOf(new HostSettings.HostSettings(value).differences({})).toEqualTypeOf<ReadonlyArray<keyof Value>>();
+  expectTypeOf(new HostSettings.HostSettings(value).differences({})).toEqualTypeOf<
+    ReadonlyArray<keyof Value>
+  >();
   expectTypeOf(MemoryHost.hostSettings).toEqualTypeOf<
     (
       repository: RepositoryPath.RepositoryPath,
     ) => Effect.Effect<HostSettings.HostSettings, ReadError, MemoryHost.MemoryHost>
   >();
-  const onlyCodeHost = MemoryHost.hostSettings(repository).pipe(Effect.provideService(CodeHost.CodeHost, host));
+  const onlyCodeHost = MemoryHost.hostSettings(repository).pipe(
+    Effect.provideService(CodeHost.CodeHost, host),
+  );
   expectTypeOf(onlyCodeHost).toEqualTypeOf<
     Effect.Effect<HostSettings.HostSettings, ReadError, MemoryHost.MemoryHost>
   >();

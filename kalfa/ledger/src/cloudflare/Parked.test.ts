@@ -2,8 +2,20 @@
 // `Storage.test-support.ts`. A wait answers at once, Ready or Parked; a parked one is one row and nothing running; a write that kept an entry past it hands
 // its reader one wake, in the background, and never waits on it. They run in Node on every pull request; the real platform runs C7 and C8.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Effect, Exit, Fiber, Inspectable, Layer, Scheduler, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Effect,
+  Exit,
+  Fiber,
+  Inspectable,
+  Layer,
+  Scheduler,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -65,7 +77,12 @@ const parkedWorld = (standIn: StandIn, texture: ParksTexture, waker?: Layer.Laye
   });
 
 /** Makes every park of (a), each `after` read against its stream's head now, and answers what each answered beside what the model says. */
-const parkAll = (parked: ParkedWaits["Service"], standIn: StandIn, texture: ParksTexture, model: Model) =>
+const parkAll = (
+  parked: ParkedWaits["Service"],
+  standIn: StandIn,
+  texture: ParksTexture,
+  model: Model,
+) =>
   Effect.forEach(parksOf(texture), (park) =>
     Effect.gen(function* () {
       const head = headsIn(standIn).get(park.stream) ?? 0;
@@ -82,7 +99,10 @@ const parkAll = (parked: ParkedWaits["Service"], standIn: StandIn, texture: Park
 
 /** A Waker that records each wake it was handed into `into`. */
 const recordingInto = (into: Array<Waker.Wake>): Layer.Layer<Waker.Waker> =>
-  Layer.succeed(Waker.Waker, Waker.Waker.of({ wake: (wake) => Effect.sync(() => into.push(wake)) }));
+  Layer.succeed(
+    Waker.Waker,
+    Waker.Waker.of({ wake: (wake) => Effect.sync(() => into.push(wake)) }),
+  );
 
 // ---- P1: ready or parked
 
@@ -110,7 +130,9 @@ it.effect.prop(
           const answer = yield* parked.wait(park.reader, park.stream, Revision.make(after));
           const label = `${park.reader} on ${park.stream} after ${after} at head ${now}`;
 
-          expect(answer, `${label}: the answer`).toEqual(model.park(park.reader, park.stream, after, now));
+          expect(answer, `${label}: the answer`).toEqual(
+            model.park(park.reader, park.stream, after, now),
+          );
           expect(parkedIn(standIn), `${label}: the rows`).toEqual(model.held());
         }
       }),
@@ -140,11 +162,16 @@ it.effect.prop(
           const label = `${park.reader} on ${park.stream} after ${after}`;
           const fiber = yield* Effect.forkChild(
             Effect.promise(() =>
-              wire.namespace.getByName("app").wait({ stream: park.stream, after, reader: park.reader }),
+              wire.namespace
+                .getByName("app")
+                .wait({ stream: park.stream, after, reader: park.reader }),
             ),
           );
 
-          expect(yield* settled(() => fiber.pollUnsafe() !== undefined, 1_000), `${label}: the call ended`).toBe(true);
+          expect(
+            yield* settled(() => fiber.pollUnsafe() !== undefined, 1_000),
+            `${label}: the call ended`,
+          ).toBe(true);
           expect(wire.running(), `${label}: no call is running in the object`).toBe(0);
 
           const sent = yield* Fiber.join(fiber).pipe(Effect.orDie);
@@ -186,7 +213,10 @@ it.effect.prop(
               if (at === rebuilds) {
                 for (const stream of POOL) {
                   for (const n of [1, 2, 3]) {
-                    yield* ledger.append(stream, EntryId.make(`past-${n}`), { type: "T", body: { n } });
+                    yield* ledger.append(stream, EntryId.make(`past-${n}`), {
+                      type: "T",
+                      body: { n },
+                    });
                     expected.push(...model.woken(headsIn(standIn)));
                   }
                 }
@@ -197,9 +227,10 @@ it.effect.prop(
           );
         }
 
-        expect(sortedRows(handed.at(-1) ?? []), "the last Waker: exactly the wakes the rows call for").toEqual(
-          sortedRows(expected),
-        );
+        expect(
+          sortedRows(handed.at(-1) ?? []),
+          "the last Waker: exactly the wakes the rows call for",
+        ).toEqual(sortedRows(expected));
         expect(
           handed.slice(0, -1).map((each) => each.length),
           "the Wakers before it: none",
@@ -295,7 +326,9 @@ const lookingAt = (standIn: () => StandIn, seen: Array<Seen>): Layer.Layer<Waker
             wake,
             kept: standIn()
               .rows()
-              .some((row) => row["stream"] === wake.stream && Number(row["revision"]) >= wake.revision),
+              .some(
+                (row) => row["stream"] === wake.stream && Number(row["revision"]) >= wake.revision,
+              ),
           });
         }),
     }),
@@ -353,7 +386,10 @@ it.effect.prop(
               `${kind}: every wake's entry was kept when it ran`,
             ).toEqual([]);
 
-            return { answer: comparedAnswer(exit), points: pointsOf(queries, transactions, Exit.isSuccess(exit)) };
+            return {
+              answer: comparedAnswer(exit),
+              points: pointsOf(queries, transactions, Exit.isSuccess(exit)),
+            };
           }),
         );
 
@@ -385,10 +421,14 @@ it.effect.prop(
 
               yield* backgroundDone(standIn);
 
-              const wakeSpans = watch.spans.slice(spans).filter((span) => span.name === "ledger.wake");
+              const wakeSpans = watch.spans
+                .slice(spans)
+                .filter((span) => span.name === "ledger.wake");
 
               expect(standIn.fired(), `${label}: it was thrown`).toBe(true);
-              expect(comparedAnswer(exit), `${label}: the write answers as without a break`).toBe(clean.answer);
+              expect(comparedAnswer(exit), `${label}: the write answers as without a break`).toBe(
+                clean.answer,
+              );
               expect(seen, `${label}: no wake`).toEqual([]);
               expect(parkedIn(standIn), `${label}: the rows are kept`).toEqual(before);
               expect(
@@ -415,7 +455,10 @@ it.effect.prop(
 // ---- P6: a failed wake is dropped
 
 /** A reader's own failure, as an app's Waker may fail with it. */
-class ReaderGone extends Schema.TaggedError<ReaderGone, { readonly brand: unique symbol }>()("ReaderGone", {}) {}
+class ReaderGone extends Schema.TaggedError<ReaderGone, { readonly brand: unique symbol }>()(
+  "ReaderGone",
+  {},
+) {}
 
 /** The Waker textures of (c) a stand-in can make, and the error.type each leaves on its wake's span. */
 const TEXTURES = [
@@ -492,7 +535,8 @@ it.effect.prop(
             yield* parked.wait("runner-3", "a/bc", Revision.make(head));
             const twin = yield* objectOn(twinStandIn);
             /** One call of the twin, seen by its own tracer. */
-            const onTwin = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.withTracer(twinWatch.tracer));
+            const onTwin = <A, E>(effect: Effect.Effect<A, E>) =>
+              effect.pipe(Effect.withTracer(twinWatch.tracer));
 
             yield* onTwin(playHistory(twin.ledger, texture));
 
@@ -500,7 +544,10 @@ it.effect.prop(
             const fill = POOL.flatMap((_, at) =>
               [1, 2, 3].map(() => ({ kind: "a plain append" as const, stream: at, size: 1 })),
             );
-            const all = [...writesOf(writes), ...fill.map((each, at) => ({ ...each, n: 1_000 + at }))];
+            const all = [
+              ...writesOf(writes),
+              ...fill.map((each, at) => ({ ...each, n: 1_000 + at })),
+            ];
 
             for (const each of all) {
               const label = `${waker.id}, write ${each.n}, ${each.kind}`;
@@ -524,7 +571,10 @@ it.effect.prop(
 
               // Each wake this write made sends once, after it answered.
               woken += model.woken(headsIn(standIn)).length;
-              expect(yield* settled(() => marks.length === woken), `${label}: its wakes were sent`).toBe(true);
+              expect(
+                yield* settled(() => marks.length === woken),
+                `${label}: its wakes were sent`,
+              ).toBe(true);
               expect(comparedAnswer(exit), `${label}: as with no parked wait`).toBe(
                 comparedAnswer(yield* onTwin(Effect.exit(write(twin.ledger, each)))),
               );
@@ -540,7 +590,11 @@ it.effect.prop(
               expect(
                 yield* parked.wait("later", stream, Revision.make(Math.max(0, head - 1))),
                 `${waker.id}: a later wait on ${stream}`,
-              ).toEqual(yield* onTwin(twin.parked.wait("later", stream, Revision.make(Math.max(0, head - 1)))));
+              ).toEqual(
+                yield* onTwin(
+                  twin.parked.wait("later", stream, Revision.make(Math.max(0, head - 1))),
+                ),
+              );
             }
 
             yield* TestClock.adjust(`${TIMEOUT + 1_000} millis`);
@@ -551,17 +605,25 @@ it.effect.prop(
             expect(marks.length, `${waker.id}: every park was woken`).toBeGreaterThan(0);
             expect(wakes.length, `${waker.id}: one span per wake`).toBe(marks.length);
             expect(
-              Arr.dedupe(wakes.map((span) => `${span.status._tag} ${String(span.attributes.get("error.type"))}`)),
+              Arr.dedupe(
+                wakes.map(
+                  (span) => `${span.status._tag} ${String(span.attributes.get("error.type"))}`,
+                ),
+              ),
               `${waker.id}: each wake's span ended, with its error.type`,
             ).toEqual([`Ended ${String(waker.errorType)}`]);
 
             /** The error.type of every append, transaction and read span, in order: what the calls themselves said. */
             const said = (spans: ReadonlyArray<(typeof watch.spans)[number]>) =>
               spans
-                .filter((span) => ["ledger.append", "ledger.transaction", "ledger.read"].includes(span.name))
+                .filter((span) =>
+                  ["ledger.append", "ledger.transaction", "ledger.read"].includes(span.name),
+                )
                 .map((span) => `${span.name} ${String(span.attributes.get("error.type"))}`);
 
-            expect(said(watch.spans), `${waker.id}: the failure shows on no other span`).toEqual(said(twinWatch.spans));
+            expect(said(watch.spans), `${waker.id}: the failure shows on no other span`).toEqual(
+              said(twinWatch.spans),
+            );
           }),
         ).pipe(Effect.withTracer(watch.tracer));
       }
@@ -596,7 +658,10 @@ it.effect.prop(
           yield* settled(() => false, 20);
           expect(wakeSpan()?.status._tag, "1 ms before the timeout: still running").toBe("Started");
           yield* TestClock.adjust("1 millis");
-          expect(yield* settled(() => wakeSpan()?.status._tag === "Ended"), "at the timeout: ended").toBe(true);
+          expect(
+            yield* settled(() => wakeSpan()?.status._tag === "Ended"),
+            "at the timeout: ended",
+          ).toBe(true);
           expect(wakeSpan()?.attributes.get("error.type"), "its error.type").toBe("TimeoutError");
         }),
       ).pipe(Effect.withTracer(watch.tracer));
@@ -616,7 +681,11 @@ it.effect.prop(
   ({ texture, word }) =>
     Effect.gen(function* () {
       const watch = yield* watching;
-      const entry = { type: `${word}Type`, body: { note: `${word}-body` }, metadata: { slot: `${word}-slot` } };
+      const entry = {
+        type: `${word}Type`,
+        body: { note: `${word}-body` },
+        metadata: { slot: `${word}-slot` },
+      };
 
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -651,7 +720,9 @@ it.effect.prop(
             for (const n of [1, 2, 3]) {
               const spans = watch.spans.length;
 
-              yield* ledger.append(stream, EntryId.make(`${word}-${at}-${n}`), entry).pipe(Effect.withSpan("writer"));
+              yield* ledger
+                .append(stream, EntryId.make(`${word}-${at}-${n}`), entry)
+                .pipe(Effect.withSpan("writer"));
               yield* backgroundDone(standIn);
 
               const writer = watch.spans.slice(spans).find((span) => span.name === "writer");
@@ -718,12 +789,13 @@ it.effect.prop(
 // ---- P9: guards
 
 /** Readers that are no name, as a call past the types sends them. */
-const BAD_READERS: ReadonlyArray<{ readonly id: string; readonly call: Record<string, unknown> }> = [
-  { id: "an empty reader", call: { reader: "" } },
-  { id: "a lone surrogate", call: { reader: "\uD800" } },
-  { id: "a number", call: { reader: 7 } },
-  { id: "no reader", call: {} },
-];
+const BAD_READERS: ReadonlyArray<{ readonly id: string; readonly call: Record<string, unknown> }> =
+  [
+    { id: "an empty reader", call: { reader: "" } },
+    { id: "a lone surrogate", call: { reader: "\uD800" } },
+    { id: "a number", call: { reader: 7 } },
+    { id: "no reader", call: {} },
+  ];
 
 // P9. Plant: take Schema.String for the reader with no name check (a row with reader "" is kept); drop the object's own reader guard in `wait` (the
 // object's own ParkedWaits keeps a row with reader "").
@@ -738,7 +810,10 @@ it.effect.prop(
         const before = { rows: parkedIn(standIn), read: yield* revisionsOf(ledger) };
 
         for (const bad of [
-          ...BAD_READERS.map((each) => ({ id: each.id, call: { stream: "a/b", after: 0, ...each.call } })),
+          ...BAD_READERS.map((each) => ({
+            id: each.id,
+            call: { stream: "a/b", after: 0, ...each.call },
+          })),
           { id: "no stream", call: { after: 0, reader: "program-1" } },
           { id: "an after that is text", call: { stream: "a/b", after: "0", reader: "program-1" } },
           { id: "null", call: null },
@@ -752,21 +827,25 @@ it.effect.prop(
 
         for (const bad of BAD_READERS) {
           // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a reader sent past its type, as a caller from JavaScript may
-          const exit = yield* Effect.exit(parked.wait(bad.call["reader"] as string, "a/b", Revision.make(0)));
+          const exit = yield* Effect.exit(
+            parked.wait(bad.call["reader"] as string, "a/b", Revision.make(0)),
+          );
 
           expect(answerKind(exit), `${bad.id} through the object's own wait: dies`).toBe("defect");
-          expect(defectText(exit), `${bad.id} through the object's own wait: the defect names reader`).toContain(
-            "reader",
-          );
+          expect(
+            defectText(exit),
+            `${bad.id} through the object's own wait: the defect names reader`,
+          ).toContain("reader");
         }
 
         for (const after of BAD_AFTERS) {
           // oxlint-disable-next-line fabrika/no-type-assertions -- edge: an after sent past its type, as a caller from JavaScript may
           const exit = yield* Effect.exit(parked.wait("program-1", "a/b", after as Revision));
 
-          expect(defectText(exit), `after ${Inspectable.toStringUnknown(after)}: the defect names after`).toContain(
-            "after",
-          );
+          expect(
+            defectText(exit),
+            `after ${Inspectable.toStringUnknown(after)}: the defect names after`,
+          ).toContain("after");
         }
 
         // An after of -1 is a whole number, so the wire takes it, and the parked wait's own guard names it.
@@ -779,10 +858,14 @@ it.effect.prop(
           ),
         );
 
-        expect(defectText(served), "a served after of -1: the defect names after").toContain("after");
+        expect(defectText(served), "a served after of -1: the defect names after").toContain(
+          "after",
+        );
 
         for (const stream of ["", "\uD800"]) {
-          const served = yield* Effect.promise(() => calls.wait({ stream, after: 0, reader: "program-1" }));
+          const served = yield* Effect.promise(() =>
+            calls.wait({ stream, after: 0, reader: "program-1" }),
+          );
 
           expect(
             yield* Schema.decodeUnknownEffect(WireWaited)(served).pipe(Effect.orDie),
@@ -804,7 +887,10 @@ it.effect.prop(
         const woken = standIn.wakes().length;
         const head = headsIn(standIn).get(OUTSIDE) ?? 0;
 
-        expect(yield* parked.wait("runner-9", OUTSIDE, Revision.make(head)), "a good reader parks").toEqual({
+        expect(
+          yield* parked.wait("runner-9", OUTSIDE, Revision.make(head)),
+          "a good reader parks",
+        ).toEqual({
           _tag: "Parked",
         });
         yield* ledger.append(OUTSIDE, EntryId.make("after-the-guards"), { type: "T", body: {} });
@@ -823,10 +909,13 @@ it.effect.prop(
  * What P10 draws: rows whose reader is no name, each on a stream of the pool at or past its head by an offset, planted past the platform. A row is due only
  * after a write that kept an entry past it, as a parked row is: a write that kept nothing sweeps nothing.
  */
-const badRowsTexture = Arbitrary.array(Arbitrary.all({ stream: between(0, POOL.length - 1), offset: between(0, 3) }), {
-  minLength: 1,
-  maxLength: 3,
-});
+const badRowsTexture = Arbitrary.array(
+  Arbitrary.all({ stream: between(0, POOL.length - 1), offset: between(0, 3) }),
+  {
+    minLength: 1,
+    maxLength: 3,
+  },
+);
 
 // P10. Plant: decode every due row inside the sweep's transaction and let one that does not decode fail it (the whole sweep rolls back and no good reader is
 // woken again); keep a row that did not decode (it is due again at every write).
@@ -868,18 +957,27 @@ it.effect.prop(
 
             const badSpans = watch.spans
               .slice(spans)
-              .filter((span) => span.name === "ledger.wake" && span.attributes.get("error.type") === "BadRow");
+              .filter(
+                (span) =>
+                  span.name === "ledger.wake" && span.attributes.get("error.type") === "BadRow",
+              );
 
-            expect(sortedRows(standIn.wakes().slice(before)), `${label}: the good rows' wakes`).toEqual(
-              sortedRows(model.woken(heads)),
+            expect(
+              sortedRows(standIn.wakes().slice(before)),
+              `${label}: the good rows' wakes`,
+            ).toEqual(sortedRows(model.woken(heads)));
+            expect(badSpans.length, `${label}: one BadRow span per bad row it passed`).toBe(
+              due.length,
             );
-            expect(badSpans.length, `${label}: one BadRow span per bad row it passed`).toBe(due.length);
             expect(
               badSpans.map((span) => span.attributes.get("kalfa.ledger.reader")),
               `${label}: no reader on a BadRow span`,
             ).toEqual(due.map(() => undefined));
             expect(parkedIn(standIn), `${label}: the rows left`).toEqual(
-              sortedRows([...model.held(), ...[...badRows].map(([stream, after]) => ({ reader: "", stream, after }))]),
+              sortedRows([
+                ...model.held(),
+                ...[...badRows].map(([stream, after]) => ({ reader: "", stream, after })),
+              ]),
             );
 
             if (each.n % 3 === 2) {

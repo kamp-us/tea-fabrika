@@ -4,6 +4,7 @@
 // host for each run and asks the service, so a host that passes reads comments as every other one does.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, type Tracer } from "effect";
+
 import {
   accountTexts,
   failureWord,
@@ -15,7 +16,15 @@ import {
   withMost,
 } from "./CodeHost.test-support.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
-import { CodeHost, Comment, type Errors, type Issue, Read, type RepositoryPath, type Settings } from "./index.ts";
+import {
+  CodeHost,
+  Comment,
+  type Errors,
+  type Issue,
+  Read,
+  type RepositoryPath,
+  type Settings,
+} from "./index.ts";
 import {
   before,
   byUpdate,
@@ -41,7 +50,10 @@ export type { IssueCommentHeld } from "./IssueComment.test-support.ts";
 /** A kind of code host adapter, as the issue comment laws reach it. */
 export interface IssueCommentSubject<R> {
   /** A new host holding these issues, change requests and comments, with these settings: one for each run of each law. */
-  readonly host: (held: IssueCommentHeld, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly host: (
+    held: IssueCommentHeld,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
   /** A person posts a comment (a new id) or edits one (a held id, a later update time). */
   readonly change: (comment: Comment.Comment) => Effect.Effect<void, never, R>;
   /** The comment read fails from now on with this error, or answers again with none. */
@@ -94,7 +106,10 @@ const whole = <R = never>(
 const boundFor = (count: number, most: number): number => Math.ceil(count / most) + 2;
 
 /** The held comments with these changes made: an edit replaces the comment of its id, a new one is added. */
-const withChanges = (held: ReadonlyArray<Comment.Comment>, changes: ReadonlyArray<Comment.Comment>) => [
+const withChanges = (
+  held: ReadonlyArray<Comment.Comment>,
+  changes: ReadonlyArray<Comment.Comment>,
+) => [
   ...held.map((each) => changes.find((one) => one.id === each.id) ?? each),
   ...changes.filter((one) => !held.some((each) => each.id === one.id)),
 ];
@@ -107,7 +122,8 @@ export const issueCommentSuite = <R>(
 ): void => {
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
   const draws = { world: issueCommentWorlds };
-  const hostOf = (world: IssueCommentWorld, most = world.most) => subject.host(world.held, withMost(most));
+  const hostOf = (world: IssueCommentWorld, most = world.most) =>
+    subject.host(world.held, withMost(most));
 
   describe(`${name}: issue comment read laws`, () => {
     // Plant: the memory read ignores the repository (b); the GitHub drop of `/pull/` rows removed (d); the core skips its `OnIssue`
@@ -117,23 +133,35 @@ export const issueCommentSuite = <R>(
       draws,
       ({ world }) =>
         Effect.gen(function* () {
-          expect(reachedIssueComments(world), "the generator reaches every class").toBe(ISSUE_COMMENT_REACHED);
+          expect(reachedIssueComments(world), "the generator reaches every class").toBe(
+            ISSUE_COMMENT_REACHED,
+          );
 
           for (const repository of [world.repository, world.other, world.empty]) {
             for (const [label, issue] of world.issues) {
-              const read = yield* whole(repository, issue, before(world), world.held.comments.length + 2);
+              const read = yield* whole(
+                repository,
+                issue,
+                before(world),
+                world.held.comments.length + 2,
+              );
 
               for (const page of read.pages) {
-                expect(page.comments.length, `${label}: at most the limit`).toBeLessThanOrEqual(world.most);
+                expect(page.comments.length, `${label}: at most the limit`).toBeLessThanOrEqual(
+                  world.most,
+                );
                 const times = page.comments.map((each) => secondsOf(each.updatedAt));
-                expect(times, `${label}: oldest update first`).toEqual(times.toSorted((a, b) => a - b));
+                expect(times, `${label}: oldest update first`).toEqual(
+                  times.toSorted((a, b) => a - b),
+                );
 
                 for (const each of page.comments) {
                   expect(each.on._tag, `${label}: on an issue`).toBe("OnIssue");
                   expect(each.on.id.repository, `${label}: the asked repository`).toBe(repository);
                   expect(
                     world.held.issues.some(
-                      (one) => one.id.repository === repository && one.id.number === each.on.id.number,
+                      (one) =>
+                        one.id.repository === repository && one.id.number === each.on.id.number,
                     ),
                     `${label}: ${each.id} is on a number held as an issue, never a change request's`,
                   ).toBe(true);
@@ -163,15 +191,20 @@ export const issueCommentSuite = <R>(
           ];
 
           for (const [label, issue, from] of reads) {
-            const expected = modelComments(world.held.comments, world.repository, filterOf(issue, from));
+            const expected = modelComments(
+              world.held.comments,
+              world.repository,
+              filterOf(issue, from),
+            );
             const bound = boundFor(expected.length, world.most);
             const read = yield* whole(world.repository, issue, from, bound);
 
             expect(read.ended, `${label}: the read ends`).toBe(true);
             expect(read.pages.length, `${label}: within ${bound} reads`).toBeLessThanOrEqual(bound);
-            expect(plainComments(read.last.values()), `${label}: every comment the filter passes`).toEqual(
-              plainComments(expected),
-            );
+            expect(
+              plainComments(read.last.values()),
+              `${label}: every comment the filter passes`,
+            ).toEqual(plainComments(expected));
             expect(
               read.pages.reduce((sum, page) => sum + page.comments.length, 0),
               `${label}: no comment twice`,
@@ -204,7 +237,12 @@ export const issueCommentSuite = <R>(
           const from = Comment.Since.from(second(at));
 
           for (const [label, issue] of world.issues) {
-            const read = yield* whole(world.repository, issue, from, world.held.comments.length + 4);
+            const read = yield* whole(
+              world.repository,
+              issue,
+              from,
+              world.held.comments.length + 4,
+            );
             const expected = modelComments(now, world.repository, filterOf(issue, from));
 
             expect(read.ended, `${label}: the read ends`).toBe(true);
@@ -212,7 +250,9 @@ export const issueCommentSuite = <R>(
               plainComments(read.last.values()),
               `${label}: the changed ones and those at or after the time`,
             ).toEqual(plainComments(expected));
-            for (const each of changes.filter((one) => passesComment(world.repository, filterOf(issue, from), one))) {
+            for (const each of changes.filter((one) =>
+              passesComment(world.repository, filterOf(issue, from), one),
+            )) {
               expect(read.last.has(each.id), `${label}: ${each.id} changed`).toBe(true);
             }
           }
@@ -257,7 +297,9 @@ export const issueCommentSuite = <R>(
 
           expect(changes.length, "two edits and a new comment landed in one second").toBe(3);
           expect(read.ended, "the read ends").toBe(true);
-          expect(plainComments(read.last.values()), "every comment, as it is now").toEqual(plainComments(now));
+          expect(plainComments(read.last.values()), "every comment, as it is now").toEqual(
+            plainComments(now),
+          );
           yield* done("IC4");
         }).pipe(Effect.provide(hostOf(world))),
       run,
@@ -278,9 +320,13 @@ export const issueCommentSuite = <R>(
                 Effect.provide(hostOf(world, most)),
               ),
             );
-            expect(read._tag === "Success" ? "answered" : failureWord(read.failure), `limit ${most}`).toBe("answered");
+            expect(
+              read._tag === "Success" ? "answered" : failureWord(read.failure),
+              `limit ${most}`,
+            ).toBe("answered");
             if (read._tag === "Success") {
-              for (const page of read.success.pages) expect(page.comments.length).toBeLessThanOrEqual(most);
+              for (const page of read.success.pages)
+                expect(page.comments.length).toBeLessThanOrEqual(most);
               expect(read.success.last.size, `limit ${most}: every comment`).toBe(count);
             }
           }
@@ -295,10 +341,12 @@ export const issueCommentSuite = <R>(
       draws,
       ({ world }) =>
         Effect.gen(function* () {
-          const word = <A, E extends { readonly _tag: string }>(effect: Effect.Effect<A, E, CodeHost.CodeHost>) =>
-            effect.pipe(Effect.match({ onFailure: failureWord, onSuccess: () => "answered" }));
+          const word = <A, E extends { readonly _tag: string }>(
+            effect: Effect.Effect<A, E, CodeHost.CodeHost>,
+          ) => effect.pipe(Effect.match({ onFailure: failureWord, onSuccess: () => "answered" }));
           const reads = world.issues.map(
-            ([label, issue]) => [label, pageOf(world.repository, filterOf(issue, before(world)))] as const,
+            ([label, issue]) =>
+              [label, pageOf(world.repository, filterOf(issue, before(world)))] as const,
           );
 
           for (const error of hostErrors) {
@@ -306,11 +354,12 @@ export const issueCommentSuite = <R>(
             for (const [label, read] of reads)
               expect(yield* word(read), `${label}: ${error._tag}`).toBe(failureWord(error));
             yield* subject.fail(Option.none());
-            for (const [label, read] of reads) expect(yield* word(read), `${label}: answers again`).toBe("answered");
+            for (const [label, read] of reads)
+              expect(yield* word(read), `${label}: answers again`).toBe("answered");
           }
-          expect((yield* pageOf(world.repository, filterOf(undefined, before(world)))).comments.length).toBe(
-            world.most,
-          );
+          expect(
+            (yield* pageOf(world.repository, filterOf(undefined, before(world)))).comments.length,
+          ).toBe(world.most);
           yield* done("IC6");
         }).pipe(Effect.provide(hostOf(world))),
       run,
@@ -324,7 +373,9 @@ export const issueCommentSuite = <R>(
         Effect.gen(function* () {
           const reads = [];
           for (const [label, issue] of world.issues) {
-            const { answer, spans } = yield* traced(pageOf(world.repository, filterOf(issue, before(world))));
+            const { answer, spans } = yield* traced(
+              pageOf(world.repository, filterOf(issue, before(world))),
+            );
             reads.push({ label, issue, answer, spans });
           }
 
@@ -332,7 +383,9 @@ export const issueCommentSuite = <R>(
             const named = spans.filter((span) => span.name === "codehost.get");
             expect(named.length, "one span codehost.get").toBe(1);
             expect(named[0]?.status._tag, "the span ended").toBe("Ended");
-            return Object.fromEntries([...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]));
+            return Object.fromEntries(
+              [...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]),
+            );
           };
 
           for (const each of reads) {
@@ -342,13 +395,21 @@ export const issueCommentSuite = <R>(
             expect(attributes["kalfa.codehost.issue.id"], each.label).toBe(
               each.issue === undefined ? undefined : String(each.issue),
             );
-            expect(attributes["kalfa.codehost.count"], each.label).toBe(String(each.answer.comments.length));
-            expect(attributes["kalfa.codehost.more"], each.label).toBe(String(Option.isSome(each.answer.next)));
+            expect(attributes["kalfa.codehost.count"], each.label).toBe(
+              String(each.answer.comments.length),
+            );
+            expect(attributes["kalfa.codehost.more"], each.label).toBe(
+              String(Option.isSome(each.answer.next)),
+            );
           }
 
           const needles = [
             world.marker,
-            ...world.held.comments.flatMap((each) => [...forms(each.text), ...accountTexts(each.author), each.link]),
+            ...world.held.comments.flatMap((each) => [
+              ...forms(each.text),
+              ...accountTexts(each.author),
+              each.link,
+            ]),
           ];
           for (const span of reads.flatMap((each) => each.spans)) {
             for (const text of shown(span)) {

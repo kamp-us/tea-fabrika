@@ -8,6 +8,7 @@
  * page forgets its waiting presses when it closes.
  */
 import { Effect, Option, Schema } from "effect";
+
 import { mint } from "./internal/delivery.ts";
 import type { Any } from "./Program.ts";
 import type { DeliveryId } from "./Step.ts";
@@ -45,7 +46,11 @@ export interface Page<In, Out> {
  *
  * @category constructors
  */
-export const page = <In, Out>(): Page<In, Out> => ({ data: Option.none(), waiting: [], refusal: Option.none() });
+export const page = <In, Out>(): Page<In, Out> => ({
+  data: Option.none(),
+  waiting: [],
+  refusal: Option.none(),
+});
 
 /**
  * A new press: a random UUID for its id, from Effect's `WebCrypto` reference, so it needs nothing, and its body in the inputs' JSON form.

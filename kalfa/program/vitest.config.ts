@@ -5,10 +5,15 @@
 // extends (and the Ledger object's, which the runner imports), so it is aliased to the package's own stand-in (ticket
 // 2146).
 import { join } from "node:path";
+
 import { base } from "@kalfa/quality/vitest";
 import { mergeConfig } from "vitest/config";
 
 export default mergeConfig(base, {
-  resolve: { alias: { "cloudflare:workers": join(import.meta.dirname, "src/cloudflare/workers.test-support.ts") } },
+  resolve: {
+    alias: {
+      "cloudflare:workers": join(import.meta.dirname, "src/cloudflare/workers.test-support.ts"),
+    },
+  },
   test: { server: { deps: { inline: ["@demlik/tea"] } } },
 });

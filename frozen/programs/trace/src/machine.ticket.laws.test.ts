@@ -11,6 +11,7 @@ import type { JobTrace, MsgOf } from "@kampus/fabrika-old";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Model, trace } from "./machine.ts";
 import { stopsOf } from "./ticket.ts";
 import { NUMBER, SOME_STORIES } from "./timelines.ts";
@@ -44,10 +45,13 @@ const lanesIn = (timeline: readonly Entry[]): readonly string[] => [
 /** A lane is open: a step not ended, or an ask not answered. */
 const anyOpen = (timeline: readonly Entry[]): boolean => {
   const ended = new Set(timeline.flatMap((e) => (e.fact.type === "ended" ? [e.fact.run] : [])));
-  const answered = new Set(timeline.flatMap((e) => (e.fact.type === "answered" ? [e.fact.ask] : [])));
+  const answered = new Set(
+    timeline.flatMap((e) => (e.fact.type === "answered" ? [e.fact.ask] : [])),
+  );
   return timeline.some(
     (e) =>
-      (e.fact.type === "started" && !ended.has(e.fact.run)) || (e.fact.type === "asked" && !answered.has(e.fact.ask)),
+      (e.fact.type === "started" && !ended.has(e.fact.run)) ||
+      (e.fact.type === "asked" && !answered.has(e.fact.ask)),
   );
 };
 
@@ -65,7 +69,12 @@ const record = (id: string): JobTrace => ({
 
 const times = [...new Set(TIMELINES.flatMap((tl) => tl.map((e) => e.at)))];
 
-const rows = fc.constantFrom(...traces.map((t) => `lane:${t}`), "job", "run:r-plan-2", "span:ffffffffffffffff");
+const rows = fc.constantFrom(
+  ...traces.map((t) => `lane:${t}`),
+  "job",
+  "run:r-plan-2",
+  "span:ffffffffffffffff",
+);
 
 /** One entry per Msg type: leaving one out does not compile. */
 const table: MsgArbitraryTable<Msg> = {
@@ -107,7 +116,8 @@ const every = (law: (step: TraceStep) => void) =>
   );
 
 /** The ticket a state shows, or `null` in the job view. */
-const numberOf = (s: Model): number | null => (s.shows.kind === "ticket" ? s.shows.facts.number : null);
+const numberOf = (s: Model): number | null =>
+  s.shows.kind === "ticket" ? s.shows.facts.number : null;
 
 /** The facts a ticket view has read, or `null`. */
 const timelineOf = (s: Model): readonly Entry[] | null =>
@@ -149,7 +159,8 @@ const after = (msgs: readonly Msg[]): Model => foldEvents(trace, ctx, null, msgs
 const showing = (timeline: readonly Entry[], more: readonly Msg[] = []): Model =>
   after([{ type: "ticket", number: NUMBER }, { type: "facts", number: NUMBER, timeline }, ...more]);
 
-const atOf = (s: Model): number | null | undefined => (s.shows.kind === "ticket" ? s.shows.at : undefined);
+const atOf = (s: Model): number | null | undefined =>
+  s.shows.kind === "ticket" ? s.shows.at : undefined;
 
 describe("the trace machine's ticket view (M1 to M4)", () => {
   it("M1: ticket replaces what shows with that ticket's facts, read again, live, rows closed; the same number again changes nothing", () => {
@@ -215,7 +226,9 @@ describe("the trace machine's ticket view (M1 to M4)", () => {
     const timeline = TIMELINES[0] ?? [];
     const lane = lanesIn(timeline)[0] ?? "";
     const s = showing(timeline, [{ type: "got", trace: record(lane) }]);
-    expect(s.shows.kind === "ticket" && s.shows.records.map((r) => [r.id, r.read.at])).toEqual([[lane, "read"]]);
+    expect(s.shows.kind === "ticket" && s.shows.records.map((r) => [r.id, r.read.at])).toEqual([
+      [lane, "read"],
+    ]);
   });
 
   it("M3: the facts are read while a ticket shows, and only then", () => {

@@ -17,6 +17,7 @@ tsdown, publint and attw linked in from config, and then reverted (`git status` 
 // build fails when a built file imports anything but the package's own dependencies and peers, or when publint or
 // attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -39,7 +40,10 @@ export default defineConfig({
   dts: { sourcemap: true },
   // `neverBundle` keeps every package import as written, so `onlyImport` sees a dev dependency instead of a copy of
   // it in `dist/node_modules/`.
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   // Rewrites `publishConfig.exports` from the entries on every build, so the tarball's `exports` name `dist/` only.
   exports: { devExports: true },
   publint: { level: "error" },
@@ -123,31 +127,31 @@ export default defineConfig({
 
 ## What the trial proved
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| T1 | The recipe, all five entries under `neutral`, manifest as on the base | **exit 1:** `@octokit/openapi-types is imported in internal/Check.d.ts but is not included in deps.onlyImport option.` The `.js` side passed. |
-| T2 | T1 with `@octokit/openapi-types` in `dependencies`, `private` and `engines` gone, `files` as below | exit 0. `✔ [attw] No problems found`, `✔ [publint] No issues found`. 43 files in `dist/`. `tsconfig.json` used as is; no `tsconfig.build.json` needed. |
-| T3 | `pnpm pack`, tarball read | `README.md`, `package.json`, `dist/`, `docs/` (22 pages), `src/` (six files: the five entries and `Login.ts`; six more in `internal/`). No `*.test.ts` (`internal/limit.test.ts` left out), no `*.test-support.ts`, no `fixtures/`. `exports`: `.`, `./AccessToken`, `./live`, `./Settings`, `./test`, `./package.json`, each `./dist/<name>.js`. Dependencies `@kalfa/config 0.0.0`, `@octokit/auth-app 8.3.1`, `@octokit/openapi-types 29.0.1`; peer `effect: 4.2.0` (still `catalog:`; slice 1 moves it to `catalog:peers`). |
-| T4 | Each map's `sources`, resolved inside the unpacked tarball | 21 maps, 0 missing sources. |
-| T5 | esbuild 0.28.2, `platform: "browser"`, conditions `workerd`, `worker`, `browser`, a Worker importing `src/GitHubLive.ts` and `src/GitHub.ts` | Builds. 196 modules carried, 8 of them `@octokit/*`, no `from "node:..."` in the output. |
-| T6 | `rg` over non-test `src/` for `node:`, `process.`, `Buffer`, `__dirname`, `import.meta`, `globalThis` | No hit. `dist/test.js` imports `effect`, `effect/crypto`, `effect/graphql`, `effect/http` and the package's own files only. |
+| #   | What was tried                                                                                                                               | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | The recipe, all five entries under `neutral`, manifest as on the base                                                                        | **exit 1:** `@octokit/openapi-types is imported in internal/Check.d.ts but is not included in deps.onlyImport option.` The `.js` side passed.                                                                                                                                                                                                                                                                                                                                                                                   |
+| T2  | T1 with `@octokit/openapi-types` in `dependencies`, `private` and `engines` gone, `files` as below                                           | exit 0. `✔ [attw] No problems found`, `✔ [publint] No issues found`. 43 files in `dist/`. `tsconfig.json` used as is; no `tsconfig.build.json` needed.                                                                                                                                                                                                                                                                                                                                                                          |
+| T3  | `pnpm pack`, tarball read                                                                                                                    | `README.md`, `package.json`, `dist/`, `docs/` (22 pages), `src/` (six files: the five entries and `Login.ts`; six more in `internal/`). No `*.test.ts` (`internal/limit.test.ts` left out), no `*.test-support.ts`, no `fixtures/`. `exports`: `.`, `./AccessToken`, `./live`, `./Settings`, `./test`, `./package.json`, each `./dist/<name>.js`. Dependencies `@kalfa/config 0.0.0`, `@octokit/auth-app 8.3.1`, `@octokit/openapi-types 29.0.1`; peer `effect: 4.2.0` (still `catalog:`; slice 1 moves it to `catalog:peers`). |
+| T4  | Each map's `sources`, resolved inside the unpacked tarball                                                                                   | 21 maps, 0 missing sources.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| T5  | esbuild 0.28.2, `platform: "browser"`, conditions `workerd`, `worker`, `browser`, a Worker importing `src/GitHubLive.ts` and `src/GitHub.ts` | Builds. 196 modules carried, 8 of them `@octokit/*`, no `from "node:..."` in the output.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| T6  | `rg` over non-test `src/` for `node:`, `process.`, `Buffer`, `__dirname`, `import.meta`, `globalThis`                                        | No hit. `dist/test.js` imports `effect`, `effect/crypto`, `effect/graphql`, `effect/http` and the package's own files only.                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 Not run: the integration laws (`GitHubLive.integration.test.ts`, `Login.integration.test.ts`; CI only), workerd.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`). Already in the low-end run and LE12. |
-| 2, test libraries | No entry imports `vitest` or `@effect/vitest`; with neither listed, `onlyImport` refuses one in any entry (plant (v)). Doubt 1. |
-| 3, source ships | `files` below; T3, T4. No shipped file imports a `*.test-support.ts` file (read; T4's zero missing). |
-| 4, tsdown | The recipe; T1, T2. `@octokit/openapi-types` in `dependencies`. No knip, no custom dist check. |
-| 5, runtime | `neutral` for all five; no `platform: 'node'` block; `engines.node` goes. |
-| 6, `/test` entries | `./test`, the fake GitHub, ships as an entry (under `neutral`, doubt 1). |
-| 7, pnpm only | github has no `Pnpm.ts`; `prepack` is `tsdown`. |
-| 8, manifest tests go | P1's manifest asserts deleted; its catalog and docs asserts kept as P1 (below). |
-| 9, no pack-and-install test | github has none. |
-| 10, pkg.pr.new | Dropping `private` puts github in `./kalfa/*`'s list. |
+| Line                        | Met by                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"` (`^4.2.0`). Already in the low-end run and LE12.                                     |
+| 2, test libraries           | No entry imports `vitest` or `@effect/vitest`; with neither listed, `onlyImport` refuses one in any entry (plant (v)). Doubt 1. |
+| 3, source ships             | `files` below; T3, T4. No shipped file imports a `*.test-support.ts` file (read; T4's zero missing).                            |
+| 4, tsdown                   | The recipe; T1, T2. `@octokit/openapi-types` in `dependencies`. No knip, no custom dist check.                                  |
+| 5, runtime                  | `neutral` for all five; no `platform: 'node'` block; `engines.node` goes.                                                       |
+| 6, `/test` entries          | `./test`, the fake GitHub, ships as an entry (under `neutral`, doubt 1).                                                        |
+| 7, pnpm only                | github has no `Pnpm.ts`; `prepack` is `tsdown`.                                                                                 |
+| 8, manifest tests go        | P1's manifest asserts deleted; its catalog and docs asserts kept as P1 (below).                                                 |
+| 9, no pack-and-install test | github has none.                                                                                                                |
+| 10, pkg.pr.new              | Dropping `private` puts github in `./kalfa/*`'s list.                                                                           |
 
 ## The shape
 
@@ -164,19 +168,19 @@ Not run: the integration laws (`GitHubLive.integration.test.ts`, `Login.integrat
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/github"
+    "directory": "kalfa/github",
   },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
     "test:integration": "vitest run integration.test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "dependencies": {
     "@kalfa/config": "workspace:*",
     "@octokit/auth-app": "catalog:",
-    "@octokit/openapi-types": "catalog:"
+    "@octokit/openapi-types": "catalog:",
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -191,7 +195,7 @@ Not run: the integration laws (`GitHubLive.integration.test.ts`, `Login.integrat
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
@@ -200,15 +204,15 @@ Not run: the integration laws (`GitHubLive.integration.test.ts`, `Login.integrat
     "./live": "./src/GitHubLive.ts",
     "./Settings": "./src/Settings.ts",
     "./test": "./src/TestGitHub.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "access": "public",
-    "exports": { ".": "./dist/index.js", "...": "./dist/<key>.js each, as T3" }
+    "exports": { ".": "./dist/index.js", "...": "./dist/<key>.js each, as T3" },
   },
   "peerDependencies": {
-    "effect": "catalog:peers"
-  }
+    "effect": "catalog:peers",
+  },
 }
 ```
 
@@ -292,17 +296,17 @@ Nothing new. tsdown, publint, `@arethetypeswrong/core` and `catalogs.peers` are 
 The publish shape is held by the build (B1 to B4, as in 3199 and 3200), proven by plants the builder runs for the
 pull request. P1 and P2 are tests.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, and no `node:` module. | (o) move `@octokit/openapi-types` to `devDependencies` (T1). (n) add `import { createHash } from "node:crypto"` used in `TestGitHub.ts`. (v) import `vitest`'s `expect` in `TestGitHub.ts`. |
-| B2 | build | publint: published `exports` point at files that exist. | Drop `dist` from `files`. |
-| B3 | build | Published `exports` point at `dist/` only. | Hand-edit `publishConfig.exports["./test"]` to `./src/TestGitHub.ts`: `devExports` rewrites it on the next build (show the diff). |
-| B4 | build | attw: every entry has types it can resolve. | Set `dts: false`. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight off the JSON import, past the `manifest` type. |
-| P1 | test (scenario) | The catalog pins `@octokit/openapi-types` and `@octokit/auth-app` exact, auth-app at 8.3.1, and the README and `types.md` name the types' version. | Write `^29.0.1` in the catalog; or change the version the README names. |
-| P2 | test (scenario) | No package file names this repository or its records, the manifest's `repository` and the license's copyright line aside. | (a) the repo's name in the README. (c) in the manifest's `description`. (e) in the license's body. (w) skip all of `package.json` in `textOf`: (c) passes, red. |
-| P3, P4, R1, GQ7 | test | Unchanged. | As today. |
-| LE11, LE12 | test (low-end run) | Unchanged: github is listed, and now peers from `catalog:peers`. | Drop github from `kalfa/effect-peers/4.2.0`'s devDependencies: LE11 names it `PeerNotRunAtLowEnd`. |
+| Law             | Kind                | What it says                                                                                                                                       | Plant that turns it red                                                                                                                                                                     |
+| --------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1              | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, and no `node:` module.                                             | (o) move `@octokit/openapi-types` to `devDependencies` (T1). (n) add `import { createHash } from "node:crypto"` used in `TestGitHub.ts`. (v) import `vitest`'s `expect` in `TestGitHub.ts`. |
+| B2              | build               | publint: published `exports` point at files that exist.                                                                                            | Drop `dist` from `files`.                                                                                                                                                                   |
+| B3              | build               | Published `exports` point at `dist/` only.                                                                                                         | Hand-edit `publishConfig.exports["./test"]` to `./src/TestGitHub.ts`: `devExports` rewrites it on the next build (show the diff).                                                           |
+| B4              | build               | attw: every entry has types it can resolve.                                                                                                        | Set `dts: false`.                                                                                                                                                                           |
+| T               | type                | `tsdown.config.ts` type-checks under the package's `tsc`.                                                                                          | Read `pkg.dependencies` straight off the JSON import, past the `manifest` type.                                                                                                             |
+| P1              | test (scenario)     | The catalog pins `@octokit/openapi-types` and `@octokit/auth-app` exact, auth-app at 8.3.1, and the README and `types.md` name the types' version. | Write `^29.0.1` in the catalog; or change the version the README names.                                                                                                                     |
+| P2              | test (scenario)     | No package file names this repository or its records, the manifest's `repository` and the license's copyright line aside.                          | (a) the repo's name in the README. (c) in the manifest's `description`. (e) in the license's body. (w) skip all of `package.json` in `textOf`: (c) passes, red.                             |
+| P3, P4, R1, GQ7 | test                | Unchanged.                                                                                                                                         | As today.                                                                                                                                                                                   |
+| LE11, LE12      | test (low-end run)  | Unchanged: github is listed, and now peers from `catalog:peers`.                                                                                   | Drop github from `kalfa/effect-peers/4.2.0`'s devDependencies: LE11 names it `PeerNotRunAtLowEnd`.                                                                                          |
 
 No law checks "src ships without its tests" or the `LICENSE` file: `files` and npm's own rule hold them. The pull
 request shows the tarball listing and T5's bundle as evidence.
@@ -325,20 +329,20 @@ runner import from the test entry.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/github/tsdown.config.ts` | New, the recipe | about 25 |
-| `kalfa/github/package.json` | As sketched; export maps written by tsdown | 0 (config, about 40 changed) |
-| `kalfa/github/LICENSE` | New, MIT, config's text | 0 |
-| `kalfa/github/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 |
-| `kalfa/github/{rslib.config.ts,tsconfig.build.json}` | Deleted | 0 |
-| `kalfa/github/src/Package.test.ts` | P1 cut down, P2's `textOf`, header | 0 (about 80 out, 20 in) |
-| `kalfa/github/README.md` | Install section | 0 |
-| `kalfa/github/docs/tutorials/first-call.md` | Install from npm, Node line | 0 |
-| `kalfa/github/docs/reference/{types,GitHub}.md` | One line each | 0 |
-| `kalfa/github/fixtures/README.md` | One line | 0 |
-| `.changeset/kalfa-github-first-release.md` | New | 0 |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
+| File                                                 | Change                                     | Product lines expected       |
+| ---------------------------------------------------- | ------------------------------------------ | ---------------------------- |
+| `kalfa/github/tsdown.config.ts`                      | New, the recipe                            | about 25                     |
+| `kalfa/github/package.json`                          | As sketched; export maps written by tsdown | 0 (config, about 40 changed) |
+| `kalfa/github/LICENSE`                               | New, MIT, config's text                    | 0                            |
+| `kalfa/github/tsconfig.json`                         | `include` gains `tsdown.config.ts`         | 0                            |
+| `kalfa/github/{rslib.config.ts,tsconfig.build.json}` | Deleted                                    | 0                            |
+| `kalfa/github/src/Package.test.ts`                   | P1 cut down, P2's `textOf`, header         | 0 (about 80 out, 20 in)      |
+| `kalfa/github/README.md`                             | Install section                            | 0                            |
+| `kalfa/github/docs/tutorials/first-call.md`          | Install from npm, Node line                | 0                            |
+| `kalfa/github/docs/reference/{types,GitHub}.md`      | One line each                              | 0                            |
+| `kalfa/github/fixtures/README.md`                    | One line                                   | 0                            |
+| `.changeset/kalfa-github-first-release.md`           | New                                        | 0                            |
+| `pnpm-lock.yaml`                                     | From `pnpm install`                        | 0                            |
 
 ## Size
 
@@ -371,7 +375,7 @@ None new. "Published package" (`kalfa/GLOSSARY.md`) covers github.
 
 ## What this cannot tell us
 
-- No workerd run (the bar's line 5 says none yet). T5 proves the live entry *bundles* for a Worker, `@octokit/auth-app`
+- No workerd run (the bar's line 5 says none yet). T5 proves the live entry _bundles_ for a Worker, `@octokit/auth-app`
   included; it does not prove an App login runs there. The Login integration law runs on Node in CI only.
 - T5's esbuild options are wrangler's as config's plan read them, not from wrangler's own source.
 - Doubt 1's other way (two blocks, one export map) is untried.

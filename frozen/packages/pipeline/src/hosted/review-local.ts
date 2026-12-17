@@ -14,9 +14,16 @@
 import { type Ledger, Self } from "@kampus/fabrika-old";
 import { Context, Effect, Exit, type FileSystem, type Path, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { readFacts, sendFact } from "../asks/ledger.ts";
 import { bookOf, foldLedger } from "../asks/rules.ts";
-import { bookTarget, type LocalCheck, localCodeHost, taskOf, taskTarget } from "../code-host-local.ts";
+import {
+  bookTarget,
+  type LocalCheck,
+  localCodeHost,
+  taskOf,
+  taskTarget,
+} from "../code-host-local.ts";
 import { kept } from "../criteria/record.ts";
 import { Owner, PLAN, PlanId } from "../ids.ts";
 import { CodeHost } from "../services.ts";
@@ -65,7 +72,9 @@ export const localReviewTurn =
         const outside = yield* Outside;
         const git = yield* gitOn(work.env);
         // A clone that cannot be made leaves the reviewer to say it does not hold the commit.
-        yield* copyAt(git, outside.remote(repoOfPlan(at.plan)), dir, brief.head).pipe(Effect.ignore);
+        yield* copyAt(git, outside.remote(repoOfPlan(at.plan)), dir, brief.head).pipe(
+          Effect.ignore,
+        );
       }
 
       return yield* reviewTurn(agent)(ask);
@@ -80,9 +89,10 @@ type LocalTurnNeeds =
   | ChildProcessSpawner.ChildProcessSpawner;
 
 /** The checks a local review runs at the head, in the copy's root. At least one. */
-export class LocalChecks extends Context.Service<LocalChecks, readonly [LocalCheck, ...LocalCheck[]]>()(
-  "@kampus/fabrika-old/pipeline/LocalChecks",
-) {}
+export class LocalChecks extends Context.Service<
+  LocalChecks,
+  readonly [LocalCheck, ...LocalCheck[]]
+>()("@kampus/fabrika-old/pipeline/LocalChecks") {}
 
 export const LocalReviewJob = Schema.Struct({
   plan: PlanId,

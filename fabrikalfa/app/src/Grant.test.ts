@@ -4,11 +4,14 @@ import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
 import { GrantRecord, STREAM } from "./Record.ts";
 
-const runs = (fast: number, full: number) => ({ arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED } });
+const runs = (fast: number, full: number) => ({
+  arbitrary: { runs: runsFor({ fast, full }), seed: Law.SEED },
+});
 
 /** A draw of one asker's world: the askers, which one asks, the ask, the App id, a key and the installation token GitHub gives. */
 const draw = Arbitrary.all({
@@ -24,7 +27,8 @@ const draw = Arbitrary.all({
 type Draw = typeof draw extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The asker of a draw. */
-const askerOf = (drawn: Draw): Law.Asker => Arr.getUnsafe(drawn.askers, drawn.who % drawn.askers.length);
+const askerOf = (drawn: Draw): Law.Asker =>
+  Arr.getUnsafe(drawn.askers, drawn.who % drawn.askers.length);
 
 /** The world of a draw: its settings file holding `rows`, its env, and GitHub answering as `host` says. */
 const worldOf = (
@@ -49,9 +53,9 @@ const askNow = (drawn: Draw, world: World.World) =>
 
 const encodeGrantRecord = Schema.encodeSync(Schema.toCodecJson(GrantRecord));
 const expectGrantRows = (run: World.Run) => {
-  expect(run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body }))).toEqual(
-    run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })),
-  );
+  expect(
+    run.entries.filter(({ stream }) => stream === STREAM).map(({ type, body }) => ({ type, body })),
+  ).toEqual(run.records.map((record) => ({ type: record._tag, body: encodeGrantRecord(record) })));
 };
 
 /**
@@ -61,7 +65,9 @@ const expectGrantRows = (run: World.Run) => {
  */
 const expectPinned = (run: World.Run, drawn: Draw) => {
   const asker = askerOf(drawn);
-  const asked = Law.ACTIONS.filter((action) => drawn.wanted.actions.some((wanted) => wanted === action));
+  const asked = Law.ACTIONS.filter((action) =>
+    drawn.wanted.actions.some((wanted) => wanted === action),
+  );
   expectGrantRows(run);
 
   for (const record of run.records) {
@@ -79,7 +85,10 @@ const expectPinned = (run: World.Run, drawn: Draw) => {
             },
       );
     } else {
-      expect(record.for, record._tag).toEqual({ repository: drawn.wanted.repository, actions: asked });
+      expect(record.for, record._tag).toEqual({
+        repository: drawn.wanted.repository,
+        actions: asked,
+      });
     }
   }
 };
@@ -108,7 +117,11 @@ it.effect.prop(
       const grantWorld = worldOf(drawn, [
         ...allowed(drawn),
         Law.holds(asker.name, "push", repository),
-        { subject: `asker:${asker.name}`, relation: "variable_writer", object: `repository:${repository}` },
+        {
+          subject: `asker:${asker.name}`,
+          relation: "variable_writer",
+          object: `repository:${repository}`,
+        },
       ]);
       let keyReads = 0;
       const world = {
@@ -153,7 +166,10 @@ it.effect.prop(
       expect(granted.status).toBe(200);
       expect(granted.records.at(-1)).toMatchObject({
         _tag: "Granted",
-        for: { repository, actions: Law.ACTIONS.filter((action) => actions.some((wanted) => wanted === action)) },
+        for: {
+          repository,
+          actions: Law.ACTIONS.filter((action) => actions.some((wanted) => wanted === action)),
+        },
         given: { gives: Law.givesOf(actions) },
       });
       expect(keyReads).toBeGreaterThan(0);
@@ -174,9 +190,15 @@ it.effect.prop(
 
       expect(run.status, run.body).toBe(200);
       expectPinned(run, drawn);
-      expect(run.records.map((record) => record._tag)).toEqual([...gives.map(() => "Decided"), "Decided", "Granted"]);
+      expect(run.records.map((record) => record._tag)).toEqual([
+        ...gives.map(() => "Decided"),
+        "Decided",
+        "Granted",
+      ]);
       expect(
-        run.records.flatMap((record) => (record._tag === "Decided" ? [[record.for.permission, record.result]] : [])),
+        run.records.flatMap((record) =>
+          record._tag === "Decided" ? [[record.for.permission, record.result]] : [],
+        ),
       ).toEqual([...gives.map((action) => [action, "allowed"]), ["fetch", "allowed"]]);
       expect(new Set(run.records.map((record) => record.ask)).size).toBe(1);
       expect(run.records.every((record) => record.asker === asker.name)).toBe(true);
@@ -186,22 +208,26 @@ it.effect.prop(
       expect(granted?._tag === "Granted" && granted.given.gives).toEqual(gives);
       expect(granted?._tag === "Granted" && granted.given.repository).toBe(drawn.wanted.repository);
       expect(
-        Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ records: Schema.Array(Schema.Unknown) })))(
-          run.body,
-        ).records,
+        Schema.decodeUnknownSync(
+          Schema.fromJsonString(Schema.Struct({ records: Schema.Array(Schema.Unknown) })),
+        )(run.body).records,
       ).toHaveLength(run.records.length);
     }),
   runs(20, 100),
 );
 
 /** The streams Secrets keeps a fetch's record on. */
-const fetchedOf = (run: World.Run) => run.entries.filter((entry) => entry.stream.startsWith("secrets/"));
+const fetchedOf = (run: World.Run) =>
+  run.entries.filter((entry) => entry.stream.startsWith("secrets/"));
 
 /** The partner GitHub gives with an action, and the action it comes with. */
 const PARTNER = { open: "close", putRefRule: "putHostSettings" } as const;
 
 /** (c) An ask that holds `open` or `putRefRule` and not its partner; the asker holds every asked relation and not the partner's. */
-const partnerless = Arbitrary.all({ drawn: draw, lead: Law.pick(["open", "putRefRule"] as const) }).pipe(
+const partnerless = Arbitrary.all({
+  drawn: draw,
+  lead: Law.pick(["open", "putRefRule"] as const),
+}).pipe(
   Arbitrary.map(({ drawn, lead }) => {
     const partner = PARTNER[lead];
     const actions = [lead, ...drawn.wanted.actions.filter((action) => action !== partner)];
@@ -235,7 +261,11 @@ const without = (
 ): ReadonlyArray<Law.Row> => {
   const asker = askerOf(drawn);
   const elsewhere =
-    how === "none" ? [] : how === "other" ? `${drawn.wanted.repository}-x` : drawn.wanted.repository.toUpperCase();
+    how === "none"
+      ? []
+      : how === "other"
+        ? `${drawn.wanted.repository}-x`
+        : drawn.wanted.repository.toUpperCase();
 
   return [
     ...Law.givesOf(drawn.wanted.actions).flatMap((action) =>
@@ -255,7 +285,9 @@ const expectRefused = (run: World.Run, drawn: Draw, missing: ReadonlyArray<Law.A
 
   expect(run.status, run.body).toBe(403);
   expect(
-    run.records.map((record) => (record._tag === "Decided" ? [record.for.permission, record.result] : record._tag)),
+    run.records.map((record) =>
+      record._tag === "Decided" ? [record.for.permission, record.result] : record._tag,
+    ),
   ).toEqual(gives.map((action) => [action, missing.includes(action) ? "refused" : "allowed"]));
   expect(fetchedOf(run)).toEqual([]);
   expect(run.seen).toEqual([]);
@@ -283,13 +315,21 @@ it.effect.prop(
 // Plants: keep records with `Effect.forkDaemon` after the step; ignore a failed keep.
 it.effect.prop(
   "G3: when the ledger fails or refuses the k-th append of an ask, nothing after it runs and the answer is 503; the appends before k are kept",
-  { drawn: draw, at: Law.pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]), as: Law.pick(["Unreachable", "TooBig"] as const) },
+  {
+    drawn: draw,
+    at: Law.pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    as: Law.pick(["Unreachable", "TooBig"] as const),
+  },
   ({ drawn, at, as }) =>
     Effect.gen(function* () {
       const asker = askerOf(drawn);
       const good = yield* World.ask(worldOf(drawn, allowed(drawn)), asker, drawn.wanted);
       const k = ((at - 1) % good.appends) + 1;
-      const run = yield* World.ask(worldOf(drawn, allowed(drawn), { breaks: { at: k, as } }), asker, drawn.wanted);
+      const run = yield* World.ask(
+        worldOf(drawn, allowed(drawn), { breaks: { at: k, as } }),
+        asker,
+        drawn.wanted,
+      );
       // The appends of a good ask: a decision per action of gives, the fetch's, Secrets' Fetched, then Granted.
       const decisions = Law.givesOf(drawn.wanted.actions).length + 1;
 
@@ -343,7 +383,11 @@ it.effect.prop(
       const key = Law.keyAt(drawn.key);
       const runs_ = [
         yield* World.ask(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
-        yield* World.ask(worldOf(c.drawn, without(c.drawn, c.missing, "none")), askerOf(c.drawn), c.drawn.wanted),
+        yield* World.ask(
+          worldOf(c.drawn, without(c.drawn, c.missing, "none")),
+          askerOf(c.drawn),
+          c.drawn.wanted,
+        ),
         yield* World.grantDirect(worldOf(drawn, allowed(drawn), { host }), asker, drawn.wanted),
         yield* World.grantDirect(
           worldOf(drawn, allowed(drawn), { breaks: { at: 1, as: "Unreachable" } }),
@@ -376,14 +420,20 @@ it.effect.prop(
     Effect.gen(function* () {
       const gives = Law.givesOf(drawn.wanted.actions);
       const rows = allowed(drawn).flatMap((row) =>
-        row !== Law.FETCHER ? [row] : how === "missing" ? [] : [{ ...row, object: "secret:github/other-key" }],
+        row !== Law.FETCHER
+          ? [row]
+          : how === "missing"
+            ? []
+            : [{ ...row, object: "secret:github/other-key" }],
       );
       const run = yield* askNow(drawn, worldOf(drawn, rows));
 
       expect(run.status, run.body).toBe(403);
       expectPinned(run, drawn);
       expect(
-        run.records.map((record) => (record._tag === "Decided" ? [record.for.permission, record.result] : record._tag)),
+        run.records.map((record) =>
+          record._tag === "Decided" ? [record.for.permission, record.result] : record._tag,
+        ),
       ).toEqual([...gives.map((action) => [action, "allowed"]), ["fetch", "refused"]]);
       expect(run.records.at(-1)?._tag === "Decided" && run.records.at(-1)).toMatchObject({
         for: { subject: "app:fabrikalfa", object: "secret:github/app-key" },
@@ -423,7 +473,9 @@ it.effect.prop(
 
       const asked = run.seen.find((seen) => seen.route === Law.TOKEN_ROUTE);
 
-      expect(JSON.parse(asked?.body ?? "{}").repositories).toEqual([drawn.wanted.repository.split("/")[1]]);
+      expect(JSON.parse(asked?.body ?? "{}").repositories).toEqual([
+        drawn.wanted.repository.split("/")[1],
+      ]);
     }),
   runs(20, 100),
 );
@@ -432,7 +484,11 @@ it.effect.prop(
 // A PKCS#1 key is refused only in workerd (auth-app converts it on Node), so W1's Worker holds that class; here a key no runtime signs with.
 it.effect.prop(
   "G8: with GITHUB_APP_KEY unset or empty, a GrantFailed key_missing after the decisions and no request; with a key that cannot sign, a GrantFailed login that shows no key text",
-  { drawn: draw, absent: Law.pick(["unset", "empty"] as const), broken: Law.pick(["body", "text"] as const) },
+  {
+    drawn: draw,
+    absent: Law.pick(["unset", "empty"] as const),
+    broken: Law.pick(["body", "text"] as const),
+  },
   ({ drawn, absent, broken }) =>
     Effect.gen(function* () {
       const gives = Law.givesOf(drawn.wanted.actions);
@@ -453,7 +509,11 @@ it.effect.prop(
       expect(missing.seen).toEqual([]);
 
       const bad = Law.unsignable(Law.keyAt(drawn.key).pkcs8, broken);
-      const login = yield* World.ask(worldOf(drawn, allowed(drawn), { key: bad }), asker, drawn.wanted);
+      const login = yield* World.ask(
+        worldOf(drawn, allowed(drawn), { key: bad }),
+        asker,
+        drawn.wanted,
+      );
 
       expect(login.status, login.body).toBe(502);
       expectGrantRows(login);

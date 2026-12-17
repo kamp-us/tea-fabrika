@@ -10,6 +10,7 @@ import { type MsgOf, memoryStorage } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { intentOf } from "../../primitives.ts";
 import { fileNote, gatherPack, MAX_WAITS, Review, review } from "./machine.ts";
@@ -77,12 +78,21 @@ const packs = fc.oneof(
   },
 );
 
-const pass = (n: number): Row => ({ id: c(n), grade: "pass", where: [], says: "seen", limit: null });
+const pass = (n: number): Row => ({
+  id: c(n),
+  grade: "pass",
+  where: [],
+  says: "seen",
+  limit: null,
+});
 
 const FORMS: readonly Form[] = [
   { rows: [pass(1), pass(2)], findings: [], skipped: [] },
   {
-    rows: [{ id: c(1), grade: "fail", where: [{ file: "a.ts", first: 1, last: 2 }], says: "stuck shut" }, pass(2)],
+    rows: [
+      { id: c(1), grade: "fail", where: [{ file: "a.ts", first: 1, last: 2 }], says: "stuck shut" },
+      pass(2),
+    ],
     findings: [
       {
         kind: "review-code",
@@ -163,7 +173,9 @@ const table: MsgArbitraryTable<Msg> = {
     ran: fc.constantFrom(...RANS),
   }),
   review_file_note_ok: fc.tuple(head, note).map(([h, n]) => fileNote.ok(fileOf(h, n), "kept", 0)),
-  review_file_note_err: fc.tuple(head, note).map(([h, n]) => fileNote.err(fileOf(h, n), UNKNOWN, 0)),
+  review_file_note_err: fc
+    .tuple(head, note)
+    .map(([h, n]) => fileNote.err(fileOf(h, n), UNKNOWN, 0)),
 };
 
 /** Weighted to what moves a review on, so every phase is reached. */

@@ -14,8 +14,8 @@ caller's lifecycle observer. Either place passes every law below; only W2's file
 ```ts
 // The whole idea, as a sketch. Alchemy already reports every workerd start, with its OS pid, through its own
 // lifecycle hook. The product lets a caller listen beside libfabrika; the suite root listens and notes the pid.
-const root = yield* SuiteRoot.provided;
-const { instance, workerd } = yield* root.instance(built, options); // localInstance, with a listener
+const root = yield * SuiteRoot.provided;
+const { instance, workerd } = yield * root.instance(built, options); // localInstance, with a listener
 // workerd start (pid 4242)  -> root/pids/4242 written
 // workerd exits, 4242 gone  -> root/pids/4242 removed
 // worker SIGKILLed          -> note stays; main Vitest's sweep SIGTERMs 4242 (SIGKILL after 5 s)
@@ -92,6 +92,7 @@ new kind of import. If `lint:boundaries` objects, it moves to `dependencies`.
 ```ts
 import type { RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { RuntimeLifecycle } from "@alchemy.run/cloudflare-runtime/core/Runtime";
+
 import { localInstance } from "../src/local-instance.ts"; // cheap: it imports instance.ts lazily
 import { alive, GRACE } from "./suite-root.sweep.ts"; // `alive` becomes an export, unchanged
 
@@ -117,7 +118,9 @@ class SuiteRoot {
   instance(...args: Parameters<typeof localInstance>) {
     return Effect.gen({ self: this }, function* () {
       const { listener, workerd } = yield* this.watch(); // released after the instance: finalizers run in reverse
-      const instance = yield* localInstance(...args).pipe(Effect.provideService(RuntimeLifecycle, listener));
+      const instance = yield* localInstance(...args).pipe(
+        Effect.provideService(RuntimeLifecycle, listener),
+      );
 
       return { instance, workerd };
     });
@@ -185,13 +188,13 @@ Every new law runs in CI. W1 and W2 send no signal and touch no real workerd; W1
 signals and start real workerd, so they are `*.integration.test.ts` and `*.visual.test.ts`, which `pnpm test`
 excludes, as `suite-root.integration.test.ts` does today.
 
-| Law | Kind | File | Holds | Inputs | Plant (product or support code that turns it red) |
-| --- | --- | --- | --- | --- | --- |
-| W1 | test, PR CI | `e2e/suite-root.test.ts` | After every event, the notes in the root are exactly the started pids not yet known gone. After release, a pid is forgotten only if `running` said it ended; a pid still running stays noted. A start never notes a pid that is not a whole number above zero. A failed note does not throw. | Generated event sequences (a) to (f), stand-in `running`; the law's root is `SuiteRoot.from` of a folder made with `root.folder("w1.")` plus its own `pids/`, so the fake pids sit in a nested folder no sweep reads and never reach a real process | (a) the listener ignores `start`; (a) `exit` forgets nothing; (b) `exit` forgets every noted pid, whatever its Worker or liveness; (c) the `Started` guard dropped; (d) release forgets all without asking `running`; (e) entries kept in a `Map` keyed by Worker, so a second start replaces the first and its note is never forgotten; (f) `note` failure rethrown |
-| W2 | test, integration | `src/local-instance.integration.test.ts` (deploy mocked) | A caller's `RuntimeLifecycle` hears the start event, and libfabrika's still starts the brain. | One fixed event, the mock's start of pid 27001. Generating more adds nothing: the mock fires one kind, and W1 covers the kinds. | `instance.ts` does not add `listener` (the caller hears nothing); `instance.ts` puts `listener` in place of libfabrika's (libfabrika's `started` never resolves, so the law gives `localInstance` a 30 s `Effect.timeout` and fails on it, rather than wait for Vitest's own limit) |
-| W3 | test, integration, real workerd | `src/settings-start.integration.test.ts` | While a real instance runs, `workerd` equals the pids of every `workerd` under this process (`tree(process.pid)`), each noted in the root. After `killWorkerd` and Alchemy's restart, the old pid's note is gone and the new pid is noted. After the scope closes, both processes are gone and neither is noted. | One scenario. Why no stand-in: only the real stack shows the event crossing Alchemy's provider layers and the pid being the real workerd's; W1 holds the same rules on a stand-in first. | `instance.ts` does not add `listener` (`workerd` is empty); the listener never forgets on `exit` (the old pid stays noted); `root.instance` provides the listener only after `localInstance` has started (nothing heard) |
-| W4 | test, visual, scheduled run | `e2e/resources.laws.visual.test.ts` | Pinned: a one-file child held at `server`, then sent SIGINT, leaves no workerd, listener or home. The existing generated one-file walks gain the same check wherever they hold at `server` or later. | Pinned plus the existing walks | `servedCounter` back on bare `localInstance` (lint stops that, so the plant is `root.instance` without the `provideService`): workerd survives with parent 1, as the 2778 probe saw |
-| W5 | lint | `.oxlintrc.json` | The three fixture files cannot import `local-instance.ts`, statically or with `import()`. | n/a | `instrumented` back on `import { localInstance } from "./local-instance.ts"`; P16 back on `import("../src/local-instance.ts")` |
+| Law | Kind                            | File                                                     | Holds                                                                                                                                                                                                                                                                                                            | Inputs                                                                                                                                                                                                                                              | Plant (product or support code that turns it red)                                                                                                                                                                                                                                                                                                                    |
+| --- | ------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W1  | test, PR CI                     | `e2e/suite-root.test.ts`                                 | After every event, the notes in the root are exactly the started pids not yet known gone. After release, a pid is forgotten only if `running` said it ended; a pid still running stays noted. A start never notes a pid that is not a whole number above zero. A failed note does not throw.                     | Generated event sequences (a) to (f), stand-in `running`; the law's root is `SuiteRoot.from` of a folder made with `root.folder("w1.")` plus its own `pids/`, so the fake pids sit in a nested folder no sweep reads and never reach a real process | (a) the listener ignores `start`; (a) `exit` forgets nothing; (b) `exit` forgets every noted pid, whatever its Worker or liveness; (c) the `Started` guard dropped; (d) release forgets all without asking `running`; (e) entries kept in a `Map` keyed by Worker, so a second start replaces the first and its note is never forgotten; (f) `note` failure rethrown |
+| W2  | test, integration               | `src/local-instance.integration.test.ts` (deploy mocked) | A caller's `RuntimeLifecycle` hears the start event, and libfabrika's still starts the brain.                                                                                                                                                                                                                    | One fixed event, the mock's start of pid 27001. Generating more adds nothing: the mock fires one kind, and W1 covers the kinds.                                                                                                                     | `instance.ts` does not add `listener` (the caller hears nothing); `instance.ts` puts `listener` in place of libfabrika's (libfabrika's `started` never resolves, so the law gives `localInstance` a 30 s `Effect.timeout` and fails on it, rather than wait for Vitest's own limit)                                                                                  |
+| W3  | test, integration, real workerd | `src/settings-start.integration.test.ts`                 | While a real instance runs, `workerd` equals the pids of every `workerd` under this process (`tree(process.pid)`), each noted in the root. After `killWorkerd` and Alchemy's restart, the old pid's note is gone and the new pid is noted. After the scope closes, both processes are gone and neither is noted. | One scenario. Why no stand-in: only the real stack shows the event crossing Alchemy's provider layers and the pid being the real workerd's; W1 holds the same rules on a stand-in first.                                                            | `instance.ts` does not add `listener` (`workerd` is empty); the listener never forgets on `exit` (the old pid stays noted); `root.instance` provides the listener only after `localInstance` has started (nothing heard)                                                                                                                                             |
+| W4  | test, visual, scheduled run     | `e2e/resources.laws.visual.test.ts`                      | Pinned: a one-file child held at `server`, then sent SIGINT, leaves no workerd, listener or home. The existing generated one-file walks gain the same check wherever they hold at `server` or later.                                                                                                             | Pinned plus the existing walks                                                                                                                                                                                                                      | `servedCounter` back on bare `localInstance` (lint stops that, so the plant is `root.instance` without the `provideService`): workerd survives with parent 1, as the 2778 probe saw                                                                                                                                                                                  |
+| W5  | lint                            | `.oxlintrc.json`                                         | The three fixture files cannot import `local-instance.ts`, statically or with `import()`.                                                                                                                                                                                                                        | n/a                                                                                                                                                                                                                                                 | `instrumented` back on `import { localInstance } from "./local-instance.ts"`; P16 back on `import("../src/local-instance.ts")`                                                                                                                                                                                                                                       |
 
 R1 to R7 stay as they are. R1 already holds that the sweep ends any noted pid, SIGTERM first and SIGKILL for one that
 ignores it; W3 holds that workerd's pid is the one noted, and W4 holds the two together end to end.
@@ -219,17 +222,17 @@ Seed 119120 (AGENTS shared seed), `runsFor({ fast: 50, full: 200 })` as R3 does.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/apps/fabrika/src/instance.ts` (70 lines) | read the caller's `RuntimeLifecycle`, add it beside libfabrika's | +6 |
-| `next/apps/fabrika/e2e/suite-root.test-support.ts` (62) | `watch`, `instance` | 0 (test support, about +65) |
-| `next/apps/fabrika/e2e/suite-root.sweep.ts` (60) | export `alive` | 0 (+1 word) |
-| `next/apps/fabrika/e2e/suite-root.test.ts` (227) | W1 | 0 (about +120) |
-| `next/apps/fabrika/src/local-instance.integration.test.ts` (337) | W2 | 0 (about +35) |
-| `next/apps/fabrika/src/settings-start.integration.test.ts` (606) | `instrumented` on `root.instance`, its two callers read `.instance`, W3 | 0 (about +70) |
-| `next/apps/fabrika/e2e/one-file.visual.test.ts` (562) | P16 and `servedCounter` on `root.instance`; the `server` row gets `pid` | 0 (about +5) |
-| `next/apps/fabrika/e2e/resources.laws.visual.test.ts` (354) | W4's pinned `server` hold for `ONE_FILE` | 0 (+3) |
-| `.oxlintrc.json` | W5's two `paths` entries and one comment line | 0 (about +9) |
+| File                                                             | Change                                                                  | Product lines expected      |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------- |
+| `next/apps/fabrika/src/instance.ts` (70 lines)                   | read the caller's `RuntimeLifecycle`, add it beside libfabrika's        | +6                          |
+| `next/apps/fabrika/e2e/suite-root.test-support.ts` (62)          | `watch`, `instance`                                                     | 0 (test support, about +65) |
+| `next/apps/fabrika/e2e/suite-root.sweep.ts` (60)                 | export `alive`                                                          | 0 (+1 word)                 |
+| `next/apps/fabrika/e2e/suite-root.test.ts` (227)                 | W1                                                                      | 0 (about +120)              |
+| `next/apps/fabrika/src/local-instance.integration.test.ts` (337) | W2                                                                      | 0 (about +35)               |
+| `next/apps/fabrika/src/settings-start.integration.test.ts` (606) | `instrumented` on `root.instance`, its two callers read `.instance`, W3 | 0 (about +70)               |
+| `next/apps/fabrika/e2e/one-file.visual.test.ts` (562)            | P16 and `servedCounter` on `root.instance`; the `server` row gets `pid` | 0 (about +5)                |
+| `next/apps/fabrika/e2e/resources.laws.visual.test.ts` (354)      | W4's pinned `server` hold for `ONE_FILE`                                | 0 (+3)                      |
+| `.oxlintrc.json`                                                 | W5's two `paths` entries and one comment line                           | 0 (about +9)                |
 
 Every file stays well under 1,000 lines.
 

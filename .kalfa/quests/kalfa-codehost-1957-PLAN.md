@@ -39,15 +39,15 @@ readonly watch: <A>(read: Read.Read<A>) => Stream.Stream<A, ReadError>
 
 ## Laws
 
-| Law | Holds by | Plant that turns it red |
-| --- | --- | --- |
-| CW1. The same `Read<A>` has each of the four exact answer types and `ReadError` | Type, fixed assertions for all four and a wrong argument/forged read case | Widen the result to a union or `unknown`, change the error, or accept a hand-built `Read`. |
-| CW2. First answer matches `get`; then give exactly each different answer | Shared test, (a), with expected answers independent of implementation equality | Skip the initial empty answer, compare by object identity, shown account name, or only by request id/check name, apply global distinct to A/B/A, or drop an ordered burst by rereading the cell. Each relevant change must reach a watcher. |
-| CW3. Keep the read's target, normalization and list boundary | Shared test, (a), (b) | Ignore the list filter, case-fold a repository, let another commit affect the result, skip normalizing the ordered list, or truncate one of the three lists instead of `TooMany`. |
-| CW4. Fail exactly as `get` fails and stop | Shared test, (b), compare the full typed error with `get` at the failing state and retain error payload | Replace a refusal with a successful empty answer, strip its hidden cause, or skip/retry an intervening failure that clears before the consumer next pulls. |
-| CW5. Lifecycle belongs to each consumer | Shared test, (c), plus memory-only scoped cleanup test using the private source seam, not a public test control | Capture the initial host on construction, share last answer across consumers/layers, leave a subscription active on take/failure/interrupt, or fail to deliver the first post-subscribe write. |
-| CW6. Exactly one lifetime span, safe fields only | Shared test, (d), reusing `traced` and `shown`; assert ends and no nested get span for watch | Span construction only, trace every reread, leak markers in an event or attribute, or leave the span open when canceled. |
-| CW7. The draft exposes no unsupported root method | Type, fixed package boundary | Add `watch` to `CodeHost["Service"]` or export the memory watch at the root before the public cut. |
+| Law                                                                             | Holds by                                                                                                        | Plant that turns it red                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CW1. The same `Read<A>` has each of the four exact answer types and `ReadError` | Type, fixed assertions for all four and a wrong argument/forged read case                                       | Widen the result to a union or `unknown`, change the error, or accept a hand-built `Read`.                                                                                                                                                  |
+| CW2. First answer matches `get`; then give exactly each different answer        | Shared test, (a), with expected answers independent of implementation equality                                  | Skip the initial empty answer, compare by object identity, shown account name, or only by request id/check name, apply global distinct to A/B/A, or drop an ordered burst by rereading the cell. Each relevant change must reach a watcher. |
+| CW3. Keep the read's target, normalization and list boundary                    | Shared test, (a), (b)                                                                                           | Ignore the list filter, case-fold a repository, let another commit affect the result, skip normalizing the ordered list, or truncate one of the three lists instead of `TooMany`.                                                           |
+| CW4. Fail exactly as `get` fails and stop                                       | Shared test, (b), compare the full typed error with `get` at the failing state and retain error payload         | Replace a refusal with a successful empty answer, strip its hidden cause, or skip/retry an intervening failure that clears before the consumer next pulls.                                                                                  |
+| CW5. Lifecycle belongs to each consumer                                         | Shared test, (c), plus memory-only scoped cleanup test using the private source seam, not a public test control | Capture the initial host on construction, share last answer across consumers/layers, leave a subscription active on take/failure/interrupt, or fail to deliver the first post-subscribe write.                                              |
+| CW6. Exactly one lifetime span, safe fields only                                | Shared test, (d), reusing `traced` and `shown`; assert ends and no nested get span for watch                    | Span construction only, trace every reread, leak markers in an event or attribute, or leave the span open when canceled.                                                                                                                    |
+| CW7. The draft exposes no unsupported root method                               | Type, fixed package boundary                                                                                    | Add `watch` to `CodeHost["Service"]` or export the memory watch at the root before the public cut.                                                                                                                                          |
 
 Keep the shared suite independent of `MemoryHost`, using a typed subject with a bound generic watch and only the seed, change and failure controls the laws need. Reuse the `/test` suite registration and `lawsRun` tally, and add a memory runner that asserts every shared law ran. No host-only laws: there is no network or real host. No new domain words for `GLOSSARY.md`; `watch` is the settled operation name, not a new entity.
 
@@ -55,12 +55,12 @@ Keep the shared suite independent of `MemoryHost`, using a typed subject with a 
 
 Paths below are relative to `kalfa/codehost/`.
 
-| File | Work | Product lines expected |
-| --- | --- | ---: |
-| `src/MemoryHost.ts` | Switch the private cell, bind the four reads to a supplied host and add the test-only watch. | 35–65 |
-| `src/WatchTest.ts`, `src/CodeHostTest.ts` | Shared laws, subject and `/test` registration. | 0 |
-| `src/MemoryWatch.test.ts`, `src/MemoryHost.types.test.ts`, `src/Package.test.ts` | Memory driver and lifecycle tests, exact type and package boundary assertions. | 0 |
-| `README.md` | Document the test-only memory entry point and explicit public boundary. | 0 |
+| File                                                                             | Work                                                                                         | Product lines expected |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------: |
+| `src/MemoryHost.ts`                                                              | Switch the private cell, bind the four reads to a supplied host and add the test-only watch. |                  35–65 |
+| `src/WatchTest.ts`, `src/CodeHostTest.ts`                                        | Shared laws, subject and `/test` registration.                                               |                      0 |
+| `src/MemoryWatch.test.ts`, `src/MemoryHost.types.test.ts`, `src/Package.test.ts` | Memory driver and lifecycle tests, exact type and package boundary assertions.               |                      0 |
+| `README.md`                                                                      | Document the test-only memory entry point and explicit public boundary.                      |                      0 |
 
 ## Size
 

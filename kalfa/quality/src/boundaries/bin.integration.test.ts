@@ -2,8 +2,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { expect, it } from "@effect/vitest";
 import { inject } from "vitest";
+
 import { provided } from "../vitest/RunFolder.ts";
 import { nodeEdge, runBoundaries } from "./bin.ts";
 
@@ -32,9 +34,13 @@ const root = {
 const withTelemetry = {
   ...root,
   libraries: { ...root.libraries, "kalfa/telemetry": "kalfa-telemetry" },
-  libraryTypes: { ...root.libraryTypes, "kalfa-telemetry": { imports: ["kalfa-ledger"], pure: false } },
+  libraryTypes: {
+    ...root.libraryTypes,
+    "kalfa-telemetry": { imports: ["kalfa-ledger"], pure: false },
+  },
 };
-const manifest = (name: string) => JSON.stringify({ name, private: true, exports: "./src/index.ts" });
+const manifest = (name: string) =>
+  JSON.stringify({ name, private: true, exports: "./src/index.ts" });
 const workspace = {
   "package.json": JSON.stringify({
     name: "boundary-proof",
@@ -42,7 +48,9 @@ const workspace = {
     scripts: { "lint:boundaries": `node ${JSON.stringify(entry)}` },
   }),
   "pnpm-workspace.yaml": "packages:\n  - 'kalfa/*'\n  - 'packages/*'\n",
-  "tsconfig.json": JSON.stringify({ compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext" } }),
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: { module: "NodeNext", moduleResolution: "NodeNext" },
+  }),
   "boundary-rules.json": JSON.stringify(root),
   "kalfa/diagnostics/package.json": manifest("@kalfa/diagnostics"),
   "kalfa/diagnostics/src/index.ts": "export const diagnostic = 'diagnostic';\n",
@@ -64,12 +72,17 @@ const b11 = (name: string) => ({
 });
 const b19Specifier = "../../fabrika-design/src/index.ts";
 const cases = [
-  { name: "allowed Ledger import", expected: [], files: { [telemetrySource]: 'import "@kalfa/ledger";\n' } },
+  {
+    name: "allowed Ledger import",
+    expected: [],
+    files: { [telemetrySource]: 'import "@kalfa/ledger";\n' },
+  },
   {
     name: "B11",
     expected: [b11("boundary-proof-undeclared")],
     files: {
-      "kalfa/boundary-proof-undeclared/package.json": '{"name":"@kalfa/boundary-proof-undeclared","private":true}',
+      "kalfa/boundary-proof-undeclared/package.json":
+        '{"name":"@kalfa/boundary-proof-undeclared","private":true}',
     },
   },
   {
@@ -110,7 +123,8 @@ const diagnosticLines = (text: string) =>
     .split("\n")
     .filter((line) => /\bB\d+ [a-z-]+  /.test(line))
     .toSorted();
-const sorted = (facts: unknown[]) => facts.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+const sorted = (facts: unknown[]) =>
+  facts.toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
 const run = (folder: string | URL, file: string, argv: string[]) => {
   const result = spawnSync(file, argv, { cwd: folder, encoding: "utf8" });
@@ -130,7 +144,9 @@ it.each(cases)("pinned: only Code Graph decides imports ($name)", ({ name, expec
   const reference = join(temp, "reference.json");
   const captured = join(temp, "captured.json");
   const declared = name !== "no Telemetry declaration";
-  const declaration = declared ? { [local]: '{"type":"kalfa-telemetry","imports":["kalfa-ledger"],"pure":false}' } : {};
+  const declaration = declared
+    ? { [local]: '{"type":"kalfa-telemetry","imports":["kalfa-ledger"],"pure":false}' }
+    : {};
   for (const [path, text] of Object.entries({ ...workspace, ...declaration, ...files })) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });
     writeFileSync(join(cwd, path), text);
@@ -166,7 +182,9 @@ it.each(cases)("pinned: only Code Graph decides imports ($name)", ({ name, expec
     }),
     name,
   ).toBe(0);
-  expect(JSON.parse(readFileSync(captured, "utf8")), `${name}: assembled rules`).toEqual(expectedRules);
+  expect(JSON.parse(readFileSync(captured, "utf8")), `${name}: assembled rules`).toEqual(
+    expectedRules,
+  );
   const inspect = (path: string) => {
     restoreLedger();
     const result = run(cwd, native, [...args, path, "--json"]);

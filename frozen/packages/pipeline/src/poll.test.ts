@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type Changed, createPoll } from "./poll.ts";
 import { act, gather, intentOf, listen } from "./primitives.ts";
 
@@ -35,7 +36,8 @@ type State = ReturnType<typeof ci.start>;
 const pace = { every: 1000, limit: 300 };
 
 /** The parent's part: a change becomes a `pr` fact, named by where it stands. */
-const fact = (c: Changed<Checks>) => writePr({ pr: 74, state: c.value.state, intent: intentOf(c.key, "pr", c.tick) });
+const fact = (c: Changed<Checks>) =>
+  writePr({ pr: 74, state: c.value.state, intent: intentOf(c.key, "pr", c.tick) });
 
 /** The clock fires: what it was set for arrives as the Msg. */
 const fire = (s: State) => ci.ticked(s, ci.clock(s).msg);
@@ -81,8 +83,14 @@ describe("poll: a fact only on change", () => {
     const s0 = ci.start("pr-74", { pr: 74 }, pace);
     const [reading] = fire(s0);
 
-    expect(ci.ticked(s0, { type: "ci_tick", key: "pr-74", tick: 5, phase: "waiting" })).toEqual([s0, []]);
-    expect(ci.ticked(s0, { type: "ci_tick", key: "pr-75", tick: 0, phase: "waiting" })).toEqual([s0, []]);
+    expect(ci.ticked(s0, { type: "ci_tick", key: "pr-74", tick: 5, phase: "waiting" })).toEqual([
+      s0,
+      [],
+    ]);
+    expect(ci.ticked(s0, { type: "ci_tick", key: "pr-75", tick: 0, phase: "waiting" })).toEqual([
+      s0,
+      [],
+    ]);
     expect(ci.ticked(reading, ci.clock(s0).msg)).toEqual([reading, []]);
   });
 
@@ -122,7 +130,9 @@ describe("poll: a fact only on change", () => {
   });
 
   it("its clock is a Listen on tea's built-in timer, on while the parent holds a poll", () => {
-    const clock = listen("timer", (p: { ci: State | null }) => (p.ci === null ? null : ci.clock(p.ci)));
+    const clock = listen("timer", (p: { ci: State | null }) =>
+      p.ci === null ? null : ci.clock(p.ci),
+    );
     expect(clock.deps({ ci: null })).toBeNull();
     expect(clock.deps({ ci: ci.start("pr-74", { pr: 74 }, pace) })).toMatchObject({ ms: 1000 });
   });

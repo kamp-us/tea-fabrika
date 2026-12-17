@@ -7,6 +7,7 @@
 // time order, so a host that sorts by id and one that sorts by time give two different lists. `reachedIssueComments` names the classes,
 // each read off the drawn world itself, so a class dropped from the generator fails loudly.
 import { Arbitrary, DateTime, Schema } from "effect";
+
 import * as Author from "./Author.ts";
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import { between, listing, scene, worldFrom } from "./CodeHost.test-support.ts";
@@ -23,9 +24,11 @@ export { second, secondsOf } from "./Issue.test-support.ts";
 // Pieces
 // ---------------------------------------------------------------------------------------------------------
 
-const commentId = (value: number): Comment.CommentId => Schema.decodeUnknownSync(Comment.CommentId)(value);
+const commentId = (value: number): Comment.CommentId =>
+  Schema.decodeUnknownSync(Comment.CommentId)(value);
 
-export const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
+export const issueNumber = (value: number): Issue.IssueNumber =>
+  Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
 /** A comment's link as GitHub writes it: on the issue's or the pull request's page, with the id. */
 const linkFor = (on: Comment.Target, id: number): Comment.Link =>
@@ -56,7 +59,11 @@ export const commentOf = (spec: CommentSpec): Comment.Comment =>
 
 /** The comment as a person edits it at a later second: another text, the same id, target, author and first time. */
 export const editedComment = (comment: Comment.Comment, at: number): Comment.Comment =>
-  new Comment.Comment({ ...comment, text: commentText(`${comment.text} edited`), updatedAt: second(at) });
+  new Comment.Comment({
+    ...comment,
+    text: commentText(`${comment.text} edited`),
+    updatedAt: second(at),
+  });
 
 /** A comment as plain data, whole: `Equal` on an account looks at its id only, so a law that must see a name too compares this. */
 export const plainRead = (comment: Comment.Comment) => Schema.encodeSync(Comment.Comment)(comment);
@@ -78,7 +85,11 @@ export const admittedComment = (since: Comment.Since, comment: Comment.Comment):
 };
 
 /** Whether a read of `repository` with `filter` gives the comment, by its rule: on an issue of that repository, the one named, admitted. */
-export const passesComment = (repository: RepositoryPath, filter: Comment.Filter, comment: Comment.Comment): boolean =>
+export const passesComment = (
+  repository: RepositoryPath,
+  filter: Comment.Filter,
+  comment: Comment.Comment,
+): boolean =>
   comment.on._tag === "OnIssue" &&
   comment.on.id.repository === repository &&
   (filter.issue === undefined || comment.on.id.number === filter.issue) &&
@@ -93,7 +104,10 @@ export const modelComments = (
   held.filter((each) => passesComment(repository, filter, each)).toSorted((a, b) => a.id - b.id);
 
 /** A filter of this issue, or none, reading from `since`. */
-export const filterOf = (issue: Issue.IssueNumber | undefined, since: Comment.Since): Comment.Filter =>
+export const filterOf = (
+  issue: Issue.IssueNumber | undefined,
+  since: Comment.Since,
+): Comment.Filter =>
   new Comment.Filter({ ...(issue === undefined ? {} : { issue }), updatedSince: since });
 
 /** Comments in update order, and by id in one second: one order a host may give. */
@@ -105,7 +119,11 @@ export const byUpdate = (a: Comment.Comment, b: Comment.Comment): number =>
 // ---------------------------------------------------------------------------------------------------------
 
 /** One drawn comment past the fixed ones: its second in the window, its target among the issues, and whether it was edited. */
-const extra = Arbitrary.all({ offset: between(0, 8), target: between(0, 3), edited: between(0, 1) });
+const extra = Arbitrary.all({
+  offset: between(0, 8),
+  target: between(0, 3),
+  edited: between(0, 1),
+});
 
 /** Everything an issue comment world is made of, as plain drawn values. */
 const issueCommentScene = Arbitrary.all({
@@ -168,13 +186,19 @@ const issueCommentWorld = (drawn: IssueCommentScene): IssueCommentWorld => {
   const { start, most, first } = drawn;
   const texts = textsOf(marker, drawn.base.words[0].trim() || "word");
   const person = new Author.Account({
-    account: new HostAccount.HostAccount({ id: HostAccount.AccountId.make(drawn.base.account), name: `${marker} one` }),
+    account: new HostAccount.HostAccount({
+      id: HostAccount.AccountId.make(drawn.base.account),
+      name: `${marker} one`,
+    }),
   });
   const authors: ReadonlyArray<Author.Author> = [person, Author.ghost];
 
   const issues = [0, 1, 2, 3, 4].map((index) => openIssue(issueIdOf(repository, first + index)));
   const thereIssues = [0, 1].map((index) => openIssue(issueIdOf(other, first + index)));
-  const changeRequests = [...listing(base, repository, 2, first + 10), ...listing(base, other, 1, first + 10)];
+  const changeRequests = [
+    ...listing(base, repository, 2, first + 10),
+    ...listing(base, other, 1, first + 10),
+  ];
 
   const seconds = [
     ...Array.from({ length: most + 1 }, () => start),
@@ -186,9 +210,17 @@ const issueCommentWorld = (drawn: IssueCommentScene): IssueCommentWorld => {
     start + 8,
   ];
   const onHere = (index: number) => onIssue(repository, first + (index % 4));
-  const parts: ReadonlyArray<{ readonly on: Comment.Target; readonly at: number; readonly edited: boolean }> = [
+  const parts: ReadonlyArray<{
+    readonly on: Comment.Target;
+    readonly at: number;
+    readonly edited: boolean;
+  }> = [
     ...seconds.map((at, index) => ({ on: onHere(index), at, edited: index % 3 === 1 })),
-    ...drawn.extras.map((each) => ({ on: onHere(each.target), at: start + each.offset, edited: each.edited === 1 })),
+    ...drawn.extras.map((each) => ({
+      on: onHere(each.target),
+      at: start + each.offset,
+      edited: each.edited === 1,
+    })),
     { on: onChangeRequest(repository, first + 10), at: start, edited: false },
     { on: onChangeRequest(repository, first + 11), at: start + 4, edited: true },
     { on: onChangeRequest(repository, first + 10), at: start + 8, edited: false },
@@ -204,7 +236,11 @@ const issueCommentWorld = (drawn: IssueCommentScene): IssueCommentWorld => {
   // The first comment, at the first second, takes the larger id of it and the one alone at `start + 2`, so the id order is never the time order.
   const [early, late] = [drawnIds[0] ?? 0, drawnIds[most + 1] ?? 0];
   const idAt = (index: number) =>
-    index === 0 ? Math.max(early, late) : index === most + 1 ? Math.min(early, late) : (drawnIds[index] ?? 0);
+    index === 0
+      ? Math.max(early, late)
+      : index === most + 1
+        ? Math.min(early, late)
+        : (drawnIds[index] ?? 0);
 
   const comments = parts.map((part, index) =>
     commentOf({
@@ -243,20 +279,25 @@ export const issueCommentWorlds: Arbitrary.Arbitrary<IssueCommentWorld> = issueC
 
 /** The comments a whole read of the world's repository gives: those on its issues. */
 export const hereOf = (world: IssueCommentWorld): ReadonlyArray<Comment.Comment> =>
-  world.held.comments.filter((each) => each.on._tag === "OnIssue" && each.on.id.repository === world.repository);
+  world.held.comments.filter(
+    (each) => each.on._tag === "OnIssue" && each.on.id.repository === world.repository,
+  );
 
 /** The last second any comment is at. */
 export const latest = (comments: ReadonlyArray<Comment.Comment>): number =>
   Math.max(...comments.map((each) => secondsOf(each.updatedAt)));
 
 /** A start before every comment. */
-export const before = (world: IssueCommentWorld): Comment.Since => Comment.Since.from(second(world.start - 1));
+export const before = (world: IssueCommentWorld): Comment.Since =>
+  Comment.Since.from(second(world.start - 1));
 
 /**
  * The start points (g) and the exact rests (h) of a whole read of the world's repository: before every comment, exactly at a tie
  * second, after every comment, and a `Since` that leaves exactly `most`, and `most + 1`.
  */
-export const startsOf = (world: IssueCommentWorld): ReadonlyArray<readonly [label: string, since: Comment.Since]> => {
+export const startsOf = (
+  world: IssueCommentWorld,
+): ReadonlyArray<readonly [label: string, since: Comment.Since]> => {
   const sorted = hereOf(world).toSorted(byUpdate);
   const leaving = (count: number): Comment.Since => {
     const head = sorted[sorted.length - count];
@@ -306,7 +347,8 @@ export const changesAt = (
 /** How many comments each second holds. */
 const perSecond = (comments: ReadonlyArray<Comment.Comment>): ReadonlyMap<number, number> => {
   const counts = new Map<number, number>();
-  for (const each of comments) counts.set(secondsOf(each.updatedAt), (counts.get(secondsOf(each.updatedAt)) ?? 0) + 1);
+  for (const each of comments)
+    counts.set(secondsOf(each.updatedAt), (counts.get(secondsOf(each.updatedAt)) ?? 0) + 1);
   return counts;
 };
 
@@ -319,7 +361,9 @@ export const reachedIssueComments = (world: IssueCommentWorld): string => {
   const onChange = all.filter(
     (each) => each.on._tag === "OnChangeRequest" && each.on.id.repository === world.repository,
   );
-  const there = all.filter((each) => each.on.id.repository === world.other && each.on._tag === "OnIssue");
+  const there = all.filter(
+    (each) => each.on.id.repository === world.other && each.on._tag === "OnIssue",
+  );
   const numbers = (kind: Comment.Target["_tag"], repository: RepositoryPath): ReadonlySet<number> =>
     new Set(
       all
@@ -327,10 +371,14 @@ export const reachedIssueComments = (world: IssueCommentWorld): string => {
         .map((each) => each.on.id.number),
     );
   const issueNumbers: ReadonlySet<number> = new Set(
-    world.held.issues.filter((each) => each.id.repository === world.repository).map((each) => each.id.number),
+    world.held.issues
+      .filter((each) => each.id.repository === world.repository)
+      .map((each) => each.id.number),
   );
   const changeNumbers: ReadonlySet<number> = new Set(
-    world.held.changeRequests.filter((each) => each.id.repository === world.repository).map((each) => each.id.number),
+    world.held.changeRequests
+      .filter((each) => each.id.repository === world.repository)
+      .map((each) => each.id.number),
   );
   const ids = all.map((each) => each.id);
   const sortedByTime = here.toSorted(byUpdate).map((each) => each.id);
@@ -351,7 +399,10 @@ export const reachedIssueComments = (world: IssueCommentWorld): string => {
     ],
     [
       "b",
-      there.length > 0 && [...numbers("OnIssue", world.other)].some((n) => numbers("OnIssue", world.repository).has(n)),
+      there.length > 0 &&
+        [...numbers("OnIssue", world.other)].some((n) =>
+          numbers("OnIssue", world.repository).has(n),
+        ),
     ],
     [
       "c",
@@ -367,14 +418,19 @@ export const reachedIssueComments = (world: IssueCommentWorld): string => {
       "e",
       named.includes(undefined) &&
         named.some((n) => n !== undefined && numbers("OnIssue", world.repository).has(n)) &&
-        named.some((n) => n !== undefined && issueNumbers.has(n) && !numbers("OnIssue", world.repository).has(n)) &&
+        named.some(
+          (n) =>
+            n !== undefined && issueNumbers.has(n) && !numbers("OnIssue", world.repository).has(n),
+        ) &&
         named.some((n) => n !== undefined && changeNumbers.has(n)) &&
         named.some((n) => n !== undefined && !issueNumbers.has(n) && !changeNumbers.has(n)),
     ],
     [
       "g",
       starts.some(([, since]) => rest(since) === here.length) &&
-        starts.some(([, since]) => (counts.get(secondsOf(since.at)) ?? 0) > 1 && rest(since) < here.length) &&
+        starts.some(
+          ([, since]) => (counts.get(secondsOf(since.at)) ?? 0) > 1 && rest(since) < here.length,
+        ) &&
         starts.some(([, since]) => rest(since) === 0),
     ],
     [

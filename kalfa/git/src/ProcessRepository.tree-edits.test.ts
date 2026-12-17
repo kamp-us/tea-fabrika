@@ -3,7 +3,14 @@
 // The adapter's stand-in laws run in six files by part, so each runs in its own worker (ticket 2856).
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
-import { blobId as contentId, commitIdArb, editModel, partArb, type FileSpec } from "./History.test-support.ts";
+
+import {
+  blobId as contentId,
+  commitIdArb,
+  editModel,
+  partArb,
+  type FileSpec,
+} from "./History.test-support.ts";
 import { byBytes } from "./internal/object.ts";
 import {
   int,
@@ -36,14 +43,17 @@ interface Leaf {
   readonly id: string;
 }
 
-const latin1 = (octets: Uint8Array): string => Array.from(octets, (octet) => String.fromCharCode(octet)).join("");
+const latin1 = (octets: Uint8Array): string =>
+  Array.from(octets, (octet) => String.fromCharCode(octet)).join("");
 
 /** An entry as `ls-tree -z` prints it, without the NUL: the head, a tab and the name's own bytes. */
 const entryLine = (head: string, name: Uint8Array): Uint8Array => concat(head, "\t", name);
 
-const leafLine = (leaf: Leaf): Uint8Array => entryLine(`${leaf.mode} ${leaf.type} ${leaf.id}`, leaf.name);
+const leafLine = (leaf: Leaf): Uint8Array =>
+  entryLine(`${leaf.mode} ${leaf.type} ${leaf.id}`, leaf.name);
 
-const parentFolder = (dir: string): string => (dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "");
+const parentFolder = (dir: string): string =>
+  dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
 
 /** Every folder that holds a leaf or a folder, the top excluded: each prefix of each leaf's folder. */
 const foldersIn = (leaves: ReadonlyArray<Leaf>): ReadonlySet<string> =>
@@ -132,10 +142,28 @@ it.effect.prop(
 
       // What the base also holds that no `Path` can name, or that no edit touches: names that are not UTF-8, a submodule, an odd mode.
       const extras: ReadonlyArray<Leaf> = [
-        { dir: "", name: Uint8Array.of(0xfe, 0xff, 0x61), mode: "100644", type: "blob", id: hexId("a", 1) },
+        {
+          dir: "",
+          name: Uint8Array.of(0xfe, 0xff, 0x61),
+          mode: "100644",
+          type: "blob",
+          id: hexId("a", 1),
+        },
         { dir: "", name: encoder.encode("sub"), mode: "160000", type: "commit", id: hexId("a", 2) },
-        { dir: `n${p}`, name: Uint8Array.of(0xff, 0x2d, 0x78), mode: "100644", type: "blob", id: hexId("a", 3) },
-        { dir: `n${p}`, name: encoder.encode("odd"), mode: "100664", type: "blob", id: hexId("a", 4) },
+        {
+          dir: `n${p}`,
+          name: Uint8Array.of(0xff, 0x2d, 0x78),
+          mode: "100644",
+          type: "blob",
+          id: hexId("a", 3),
+        },
+        {
+          dir: `n${p}`,
+          name: encoder.encode("odd"),
+          mode: "100664",
+          type: "blob",
+          id: hexId("a", 4),
+        },
       ];
 
       const leavesFrom = (files: ReadonlyArray<FileSpec>): ReadonlyArray<Leaf> => [
@@ -187,7 +215,10 @@ it.effect.prop(
       const picked = spec.picks.flatMap((pick) => menu.slice(pick, pick + 1));
 
       const drawn = [
-        ...new Map<string, Uint8Array | "absent">([...picked, ...refusals.slice(spec.refuse - 1, spec.refuse)]),
+        ...new Map<string, Uint8Array | "absent">([
+          ...picked,
+          ...refusals.slice(spec.refuse - 1, spec.refuse),
+        ]),
       ];
 
       // Edits that change nothing, made every run: the drawn ones rarely are.
@@ -268,7 +299,10 @@ it.effect.prop(
             case "version":
               return { code: 0, stdout: "git version 2.40.1\n" };
             case "rev-parse":
-              return { code: 0, stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n" };
+              return {
+                code: 0,
+                stdout: call.rest.includes("--is-shallow-repository") ? "false\n" : ".\n",
+              };
             case "cat-file":
               return {
                 code: 0,
@@ -283,7 +317,10 @@ it.effect.prop(
                     }
 
                     // A tree and a blob of the store are held too, with their own type: a tree is its own tree, a blob has none.
-                    if (trees.has(id) || (id.endsWith("^{tree}") && trees.has(id.slice(0, -"^{tree}".length)))) {
+                    if (
+                      trees.has(id) ||
+                      (id.endsWith("^{tree}") && trees.has(id.slice(0, -"^{tree}".length)))
+                    ) {
                       return `${id.replace("^{tree}", "")} tree 100\n`;
                     }
 
@@ -297,7 +334,10 @@ it.effect.prop(
 
               return listing === undefined
                 ? { code: 128, stderr: "fatal: not a tree" }
-                : { code: 0, stdout: concat(...listing.flatMap((line) => [line, Uint8Array.of(0)])) };
+                : {
+                    code: 0,
+                    stdout: concat(...listing.flatMap((line) => [line, Uint8Array.of(0)])),
+                  };
             }
 
             case "hash-object": {
@@ -317,7 +357,9 @@ it.effect.prop(
                 return (
                   /^[0-7]{6}$/.test(mode ?? "") &&
                   (type === "commit" ||
-                    (type === "tree" ? trees.has(id ?? "") : type === "blob" && blobs.has(id ?? "")))
+                    (type === "tree"
+                      ? trees.has(id ?? "")
+                      : type === "blob" && blobs.has(id ?? "")))
                 );
               });
 
@@ -344,7 +386,9 @@ it.effect.prop(
         const opened = (yield* stand.calls).length;
 
         const edit = new Map(
-          changes.map(([path, change]) => [Schema.decodeUnknownSync(Tree.Path)(path), change] as const),
+          changes.map(
+            ([path, change]) => [Schema.decodeUnknownSync(Tree.Path)(path), change] as const,
+          ),
         );
 
         const result = yield* Effect.result(repo.editTree(commit, edit));
@@ -356,7 +400,11 @@ it.effect.prop(
         // A tree's id and a blob's id the store holds are no commit: the base is refused by name, and git is asked once and writes nothing.
         // Plant: delete editTree's `checked.get(base)?.type !== "commit"` check, red.
         if (model.kind !== "too-large") {
-          const wrong = [root, ...dirs.slice(0, 1).map((dir) => treeId.get(dir) ?? ""), contentId(held(0))];
+          const wrong = [
+            root,
+            ...dirs.slice(0, 1).map((dir) => treeId.get(dir) ?? ""),
+            contentId(held(0)),
+          ];
 
           for (const id of wrong) {
             const { repo: other, stand: otherStand } = yield* open(git, { blob: limit });
@@ -367,12 +415,18 @@ it.effect.prop(
             expect(Result.isFailure(refused), `${place}: ${id} is no commit`).toBe(true);
 
             if (Result.isFailure(refused)) {
-              expectFailure(refused.failure, Repository.NoSuchCommit, { id }, `${place}: ${id} is named`);
+              expectFailure(
+                refused.failure,
+                Repository.NoSuchCommit,
+                { id },
+                `${place}: ${id} is named`,
+              );
             }
 
-            expect(ran, `${place}: a base that is no commit is asked about once and nothing is written`).toEqual([
-              "cat-file",
-            ]);
+            expect(
+              ran,
+              `${place}: a base that is no commit is asked about once and nothing is written`,
+            ).toEqual(["cat-file"]);
           }
         }
 
@@ -384,16 +438,25 @@ it.effect.prop(
           wrote[writer] += 1;
 
           const bent = yield* open(
-            (call) => (call.verb === writer ? { code: 0, stdout: malformed[spec.bad] ?? "" } : git(call)),
+            (call) =>
+              call.verb === writer ? { code: 0, stdout: malformed[spec.bad] ?? "" } : git(call),
             { blob: limit },
           );
 
           const bad = yield* Effect.result(bent.repo.editTree(commit, edit));
 
-          expect(Result.isFailure(bad), `${place}: ${writer} printed no object id, so the edit fails`).toBe(true);
+          expect(
+            Result.isFailure(bad),
+            `${place}: ${writer} printed no object id, so the edit fails`,
+          ).toBe(true);
 
           if (Result.isFailure(bad)) {
-            unavailable(bad.failure, Repository.Unreadable, {}, `${place}: ${writer} printed no object id`);
+            unavailable(
+              bad.failure,
+              Repository.Unreadable,
+              {},
+              `${place}: ${writer} printed no object id`,
+            );
           }
         }
 
@@ -431,7 +494,9 @@ it.effect.prop(
         // The commit is asked about first, and only it and its tree are asked about. A content over the limit runs no command at all.
         if (model.kind !== "too-large") {
           const firstAsked = [...asked(seen[0])];
-          expect(firstAsked.includes(commit), `${place}: the commit is asked about first`).toBe(true);
+          expect(firstAsked.includes(commit), `${place}: the commit is asked about first`).toBe(
+            true,
+          );
           expect(
             firstAsked.every((id) => id === commit || id === `${commit}^{tree}`),
             `${place}: nothing else is asked`,
@@ -451,11 +516,26 @@ it.effect.prop(
 
           if (Result.isFailure(result)) {
             if (model.kind === "too-large") {
-              expectFailure(result.failure, Repository.FileTooLarge, { path: model.path, most: model.most }, place);
+              expectFailure(
+                result.failure,
+                Repository.FileTooLarge,
+                { path: model.path, most: model.most },
+                place,
+              );
             } else if (model.kind === "not-a-file") {
-              expectFailure(result.failure, Repository.NotAFile, { path: model.path, holds: model.holds }, place);
+              expectFailure(
+                result.failure,
+                Repository.NotAFile,
+                { path: model.path, holds: model.holds },
+                place,
+              );
             } else {
-              expectFailure(result.failure, Repository.PathInTheWay, { path: model.path, other: model.other }, place);
+              expectFailure(
+                result.failure,
+                Repository.PathInTheWay,
+                { path: model.path, other: model.other },
+                place,
+              );
             }
           }
 
@@ -471,15 +551,22 @@ it.effect.prop(
         for (const [path] of changes) {
           const parts = path.split("/");
 
-          for (let at = 0; at < parts.length - 1 && dirs.includes(parts.slice(0, at + 1).join("/")); at++) {
+          for (
+            let at = 0;
+            at < parts.length - 1 && dirs.includes(parts.slice(0, at + 1).join("/"));
+            at++
+          ) {
             wanted.add(treeId.get(parts.slice(0, at + 1).join("/")) ?? "");
           }
         }
 
-        const listed = seen.filter((each) => each.verb === "ls-tree").map((each) => each.args.at(-1) ?? "");
-        expect(listed.map((id) => (id === commit ? root : id)).toSorted(), `${place}: the folders listed`).toEqual(
-          [...wanted].toSorted(),
-        );
+        const listed = seen
+          .filter((each) => each.verb === "ls-tree")
+          .map((each) => each.args.at(-1) ?? "");
+        expect(
+          listed.map((id) => (id === commit ? root : id)).toSorted(),
+          `${place}: the folders listed`,
+        ).toEqual([...wanted].toSorted());
         const shown = new Set<string>([root, commit]);
 
         for (const id of listed) {
@@ -510,7 +597,9 @@ it.effect.prop(
         );
 
         const mktrees = seen.filter((each) => each.verb === "mktree");
-        expect(mktrees.length, `${place}: one mktree for each changed folder`).toBe(changedDirs.length);
+        expect(mktrees.length, `${place}: one mktree for each changed folder`).toBe(
+          changedDirs.length,
+        );
         const newIds = new Map<string, string>();
         let lastDepth = Number.POSITIVE_INFINITY;
 
@@ -520,7 +609,9 @@ it.effect.prop(
           // What the folder must be given: its own entries as the base listed them, a changed file as `mode blob id`, a folder below with
           // its new id when something below it changed and its old one when not.
           const expectedFor = (dir: string): ReadonlySet<string> | undefined => {
-            const lines = finalLeaves.filter((leaf) => leaf.dir === dir).map((leaf) => latin1(leafLine(leaf)));
+            const lines = finalLeaves
+              .filter((leaf) => leaf.dir === dir)
+              .map((leaf) => latin1(leafLine(leaf)));
 
             for (const folder of foldersIn(finalLeaves)) {
               const id = changedDirs.includes(folder) ? newIds.get(folder) : treeId.get(folder);
@@ -531,7 +622,12 @@ it.effect.prop(
 
               if (parentFolder(folder) === dir) {
                 lines.push(
-                  latin1(entryLine(`040000 tree ${id}`, encoder.encode(folder.slice(dir === "" ? 0 : dir.length + 1)))),
+                  latin1(
+                    entryLine(
+                      `040000 tree ${id}`,
+                      encoder.encode(folder.slice(dir === "" ? 0 : dir.length + 1)),
+                    ),
+                  ),
                 );
               }
             }

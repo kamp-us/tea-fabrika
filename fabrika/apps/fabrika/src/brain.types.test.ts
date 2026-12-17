@@ -5,8 +5,11 @@ import { expectTypeOf, it } from "@effect/vitest";
 // typecheck, so the lead and CI run it with `pnpm typecheck`.
 // Plant: put `unknown` back on the class's `update`.
 import type { Published } from "@kampus/libfabrika/runtime/News";
+
 import type { Project } from "./brain.ts";
 
 it("type: L6 the Project class's publish takes a client and a Published", () => {
-  expectTypeOf<Parameters<Project["publish"]>>().toEqualTypeOf<[client: string, update: Published]>();
+  expectTypeOf<Parameters<Project["publish"]>>().toEqualTypeOf<
+    [client: string, update: Published]
+  >();
 });

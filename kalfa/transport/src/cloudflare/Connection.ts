@@ -8,6 +8,7 @@
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 import { Schema } from "effect";
 import type { Effect, Option } from "effect";
+
 import type { Frame } from "../index.ts";
 
 /**
@@ -35,9 +36,9 @@ const isCloseCode = (code: number): boolean => code === 1000 || (code >= 3000 &&
  *
  * @category models
  */
-export const CloseCode = Schema.Int.check(Schema.makeFilter((code: number) => isCloseCode(code))).pipe(
-  Schema.brand("@kalfa/transport/CloseCode"),
-);
+export const CloseCode = Schema.Int.check(
+  Schema.makeFilter((code: number) => isCloseCode(code)),
+).pipe(Schema.brand("@kalfa/transport/CloseCode"));
 
 /**
  * A code a socket may be closed with.
@@ -117,10 +118,13 @@ export type Target = typeof Target.Type;
  *
  * @category errors
  */
-export class NoteError extends Schema.TaggedError<NoteError, { readonly brand: unique symbol }>()("NoteError", {
-  reason: Schema.Literals(["encode", "decode", "write"]),
-  cause: Hidden.Cause,
-}) {}
+export class NoteError extends Schema.TaggedError<NoteError, { readonly brand: unique symbol }>()(
+  "NoteError",
+  {
+    reason: Schema.Literals(["encode", "decode", "write"]),
+    cause: Hidden.Cause,
+  },
+) {}
 
 /**
  * What a handler of `serve` is given for one socket.

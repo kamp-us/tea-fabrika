@@ -4,6 +4,7 @@
 // `it` only names it, so the file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import type * as Secrets from "./Secrets.ts";
@@ -11,9 +12,13 @@ import * as Signature from "./Signature.ts";
 import type * as Signer from "./Signer.ts";
 import * as SigningKey from "./SigningKey.ts";
 
-class MaySignAs extends Context.Service<MaySignAs, { readonly object: string }>()("@kalfa/secrets/types/MaySignAs") {}
+class MaySignAs extends Context.Service<MaySignAs, { readonly object: string }>()(
+  "@kalfa/secrets/types/MaySignAs",
+) {}
 
-class MayManage extends Context.Service<MayManage, { readonly object: string }>()("@kalfa/secrets/types/MayManage") {}
+class MayManage extends Context.Service<MayManage, { readonly object: string }>()(
+  "@kalfa/secrets/types/MayManage",
+) {}
 
 // A8. Plant: type generate as needing the sign proof `I` (the needs lines fail); drop `SecretsRefused` from either (the error lines fail); give the success as the
 // private key (the private-key lines fail); keep the proof key as a field named `rotate` (the call line fails); give a given key `generate` (its line compiles).
@@ -33,32 +38,48 @@ const generatedTypes = () => {
   });
 
   // A generate gives only a public key, fails as the store and the ledger can, and needs the rotation's proof key and the service.
-  expectTypeOf<Effect.Success<typeof ClientKey.generate>>().toEqualTypeOf<typeof PublicKeys.PublicKey.Type>();
+  expectTypeOf<Effect.Success<typeof ClientKey.generate>>().toEqualTypeOf<
+    typeof PublicKeys.PublicKey.Type
+  >();
   expectTypeOf<Effect.Error<typeof ClientKey.generate>>().toEqualTypeOf<
     Errors.NameTaken | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused
   >();
-  expectTypeOf<Effect.Services<typeof ClientKey.generate>>().toEqualTypeOf<MayManage | Secrets.Secrets>();
+  expectTypeOf<Effect.Services<typeof ClientKey.generate>>().toEqualTypeOf<
+    MayManage | Secrets.Secrets
+  >();
 
   // A rotate gives only a public key, fails Missing where a generate fails Taken, and needs the same.
-  expectTypeOf<Effect.Success<typeof ClientKey.rotate>>().toEqualTypeOf<typeof PublicKeys.PublicKey.Type>();
+  expectTypeOf<Effect.Success<typeof ClientKey.rotate>>().toEqualTypeOf<
+    typeof PublicKeys.PublicKey.Type
+  >();
   expectTypeOf<Effect.Error<typeof ClientKey.rotate>>().toEqualTypeOf<
     Errors.SecretMissing | Errors.StoreCannot | Errors.SecretsUnavailable | Errors.SecretsRefused
   >();
-  expectTypeOf<Effect.Services<typeof ClientKey.rotate>>().toEqualTypeOf<MayManage | Secrets.Secrets>();
+  expectTypeOf<Effect.Services<typeof ClientKey.rotate>>().toEqualTypeOf<
+    MayManage | Secrets.Secrets
+  >();
 
   // The sign's proof alone does not open them: the rotation's proof key is still needed.
-  const signProofOnly = ClientKey.generate.pipe(Effect.provideService(MaySignAs, { object: ClientKey.object }));
+  const signProofOnly = ClientKey.generate.pipe(
+    Effect.provideService(MaySignAs, { object: ClientKey.object }),
+  );
 
-  expectTypeOf<Effect.Services<typeof signProofOnly>>().toEqualTypeOf<MayManage | Secrets.Secrets>();
+  expectTypeOf<Effect.Services<typeof signProofOnly>>().toEqualTypeOf<
+    MayManage | Secrets.Secrets
+  >();
 
-  const guarded = ClientKey.rotate.pipe(Effect.provideService(MayManage, { object: ClientKey.object }));
+  const guarded = ClientKey.rotate.pipe(
+    Effect.provideService(MayManage, { object: ClientKey.object }),
+  );
 
   expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<Secrets.Secrets>();
 
   // Nothing gives the private key, and the rotation's proof key is no field of the declaration.
   expectTypeOf<Effect.Success<typeof ClientKey.generate>>().not.toExtend<Signer.PrivateKey>();
   expectTypeOf<Effect.Success<typeof ClientKey.rotate>>().not.toExtend<Signer.PrivateKey>();
-  expectTypeOf(ClientKey.rotate).not.toExtend<Context.Key<MayManage, { readonly object: string }>>();
+  expectTypeOf(ClientKey.rotate).not.toExtend<
+    Context.Key<MayManage, { readonly object: string }>
+  >();
 
   // The errors are caught by their tags.
   const handled = ClientKey.generate.pipe(
@@ -68,7 +89,9 @@ const generatedTypes = () => {
     }),
   );
 
-  expectTypeOf<Effect.Error<typeof handled>>().toEqualTypeOf<Errors.SecretsUnavailable | Errors.SecretsRefused>();
+  expectTypeOf<Effect.Error<typeof handled>>().toEqualTypeOf<
+    Errors.SecretsUnavailable | Errors.SecretsRefused
+  >();
 
   // A given key has neither call.
   // @ts-expect-error a given key is not generated

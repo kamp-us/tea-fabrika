@@ -15,6 +15,7 @@ import * as Arr from "effect/Array";
 import * as Match from "effect/Match";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import type { Sql } from "../Sql.ts";
 import { property } from "../Testing.test-support.ts";
 import { Receipt } from "./internal/recovery.ts";
@@ -37,7 +38,11 @@ const CAPACITY = 1024 ** 2;
 const TOP = 1000;
 
 /** A journal as the runner saves it: its own fields beside every receipt it holds. */
-const Journal = Schema.Struct({ name: Schema.String, n: Schema.Int, receipts: Schema.Array(Receipt) });
+const Journal = Schema.Struct({
+  name: Schema.String,
+  n: Schema.Int,
+  receipts: Schema.Array(Receipt),
+});
 
 type Journal = typeof Journal.Type;
 
@@ -57,9 +62,17 @@ const journal = (n: number, receipts: ReadonlyMap<string, number>): Journal => (
 });
 
 /** A save the walk sends: the journal, and the value of each receipt it carries. */
-type Sent = { readonly saved: Journal; readonly n: number; readonly values: ReadonlyMap<string, number> };
+type Sent = {
+  readonly saved: Journal;
+  readonly n: number;
+  readonly values: ReadonlyMap<string, number>;
+};
 
-const sent = (n: number, values: ReadonlyMap<string, number>): Sent => ({ saved: journal(n, values), n, values });
+const sent = (n: number, values: ReadonlyMap<string, number>): Sent => ({
+  saved: journal(n, values),
+  n,
+  values,
+});
 
 const store = (sql: Sql) => recoveryStore(sql, { name: NAME, capacity: CAPACITY, schema: Journal });
 
@@ -178,7 +191,17 @@ const Same = fc.record({
   again: fc.constantFrom("same store", "same store after a load", "fresh store"),
 });
 
-const MOVES = ["save", "big", "cut", "retry", "other", "again", "load", "receipt", "input"] as const;
+const MOVES = [
+  "save",
+  "big",
+  "cut",
+  "retry",
+  "other",
+  "again",
+  "load",
+  "receipt",
+  "input",
+] as const;
 
 type Move = (typeof MOVES)[number];
 
@@ -228,7 +251,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                     world.set(`l-${made++}`, grow.value);
                   }
 
-                  const n = sql.exec("SELECT letter FROM process_receipts WHERE name=?", NAME).length;
+                  const n = sql.exec(
+                    "SELECT letter FROM process_receipts WHERE name=?",
+                    NAME,
+                  ).length;
                   const before = count.rows;
                   yield* saver.save(journal(0, world)).pipe(Effect.orDie);
                   const got = count.rows - before;
@@ -237,7 +263,9 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                   last = { n, rows: got, expected };
 
                   if (i === 0) {
-                    seen.push(`${loaded ? "loaded" : "cold"}, first save at n=${n}: ${got} rows (law: ${expected})`);
+                    seen.push(
+                      `${loaded ? "loaded" : "cold"}, first save at n=${n}: ${got} rows (law: ${expected})`,
+                    );
                   }
 
                   wrong ||= got !== expected;
@@ -246,9 +274,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                 seen.push(`last save at n=${last.n}: ${last.rows} rows (law: ${last.expected})`);
               }
 
-              expect(wrong, `L5: rows SQL returned during a save, by receipts kept: ${Arr.join(seen, "; ")}`).toBe(
-                false,
-              );
+              expect(
+                wrong,
+                `L5: rows SQL returned during a save, by receipts kept: ${Arr.join(seen, "; ")}`,
+              ).toBe(false);
             }),
           { numRuns: runsFor({ fast: 5, full: 50 }) },
         ),
@@ -287,7 +316,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                 }
 
                 // A left-out receipt stays stored, as the runner's old snapshots rely on.
-                return sent(n, new Map(Arr.filter([...receipts], (_, i) => ((cell.drop >> (i % 30)) & 1) === 0)));
+                return sent(
+                  n,
+                  new Map(Arr.filter([...receipts], (_, i) => ((cell.drop >> (i % 30)) & 1) === 0)),
+                );
               };
 
               const committed = (save: Sent, by: "kept" | "other" = "kept") => {
@@ -305,7 +337,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
               /** The twin's answer: a fresh store on the twin for this one call. */
               const fresh = (sql: Sql) => store(sql);
 
-              const both = Effect.fnUntraced(function* (saved: Journal, onA: Effect.Effect<void, unknown>) {
+              const both = Effect.fnUntraced(function* (
+                saved: Journal,
+                onA: Effect.Effect<void, unknown>,
+              ) {
                 const left = yield* Effect.exit(onA);
                 const right = yield* Effect.exit(fresh(twin).save(saved));
                 expect(
@@ -332,7 +367,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                 switch (move) {
                   case "save": {
                     const save = value(cell, n);
-                    expect(yield* both(save.saved, kept.save(save.saved)), "L6: a plain save commits").toBe(true);
+                    expect(
+                      yield* both(save.saved, kept.save(save.saved)),
+                      "L6: a plain save commits",
+                    ).toBe(true);
                     committed(save);
                     break;
                   }
@@ -342,10 +380,16 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
 
                     const saved = {
                       ...save.saved,
-                      receipts: [...save.saved.receipts, receipt("huge", 0, Str.repeat(CAPACITY)("x"))],
+                      receipts: [
+                        ...save.saved.receipts,
+                        receipt("huge", 0, Str.repeat(CAPACITY)("x")),
+                      ],
                     };
 
-                    expect(yield* both(saved, kept.save(saved)), "L6: a save past capacity is refused").toBe(false);
+                    expect(
+                      yield* both(saved, kept.save(saved)),
+                      "L6: a save past capacity is refused",
+                    ).toBe(false);
                     // Its retry sends the same journal without the receipt that did not fit.
                     failed = save;
                     break;
@@ -364,8 +408,12 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                       failed = save;
                       done.add("cut_hit");
                     } else {
-                      expect(Exit.isSuccess(exit), "L6: a save the cut did not reach commits").toBe(true);
-                      expect(Exit.isSuccess(yield* Effect.exit(fresh(twin).save(save.saved)))).toBe(true);
+                      expect(Exit.isSuccess(exit), "L6: a save the cut did not reach commits").toBe(
+                        true,
+                      );
+                      expect(Exit.isSuccess(yield* Effect.exit(fresh(twin).save(save.saved)))).toBe(
+                        true,
+                      );
                       committed(save);
                     }
 
@@ -379,7 +427,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                     }
 
                     const save = failed;
-                    expect(yield* both(save.saved, kept.save(save.saved)), "L6: a retried save commits").toBe(true);
+                    expect(
+                      yield* both(save.saved, kept.save(save.saved)),
+                      "L6: a retried save commits",
+                    ).toBe(true);
                     committed(save);
                     failed = null;
                     break;
@@ -395,7 +446,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
 
                     if (own.length > 0) {
                       const [letter, v] = choose(own, cell.pick);
-                      save = sent(base.n, new Map([...base.values, [letter, (v + 1 + (cell.value % 9)) % 10]]));
+                      save = sent(
+                        base.n,
+                        new Map([...base.values, [letter, (v + 1 + (cell.value % 9)) % 10]]),
+                      );
                     }
 
                     expect(
@@ -427,7 +481,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                       done.add("again_over_other");
                     }
 
-                    expect(yield* both(save.saved, kept.save(save.saved)), "L6: a save sent again commits").toBe(true);
+                    expect(
+                      yield* both(save.saved, kept.save(save.saved)),
+                      "L6: a save sent again commits",
+                    ).toBe(true);
                     committed(save);
                     break;
                   }
@@ -448,9 +505,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                       move === "receipt" ? s.receipt(letter) : s.input(letter);
 
                     const got = yield* read(kept).pipe(Effect.orDie);
-                    expect(got, `L6: the long-lived store's ${move} of ${letter} is the fresh stores'`).toEqual(
-                      yield* read(fresh(twin)).pipe(Effect.orDie),
-                    );
+                    expect(
+                      got,
+                      `L6: the long-lived store's ${move} of ${letter} is the fresh stores'`,
+                    ).toEqual(yield* read(fresh(twin)).pipe(Effect.orDie));
                     expect(got).toEqual(yield* read(fresh(a)).pipe(Effect.orDie));
                     break;
                   }
@@ -463,10 +521,14 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
                   twin: yield* fresh(twin).load.pipe(Effect.orDie),
                 };
 
-                expect(loads.a, `L6: after ${move}, a fresh store loads the same journal from both databases`).toEqual(
-                  loads.twin,
-                );
-                expect(rows(a), `L6: after ${move}, both databases hold the same recovery rows`).toEqual(rows(twin));
+                expect(
+                  loads.a,
+                  `L6: after ${move}, a fresh store loads the same journal from both databases`,
+                ).toEqual(loads.twin);
+                expect(
+                  rows(a),
+                  `L6: after ${move}, both databases hold the same recovery rows`,
+                ).toEqual(rows(twin));
               }
             });
 
@@ -474,7 +536,9 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
           // An empty walk cannot pass: every move ran, a cut landed inside a transaction, a second store
           // changed only receipts under a journal row it left as it was, and the long-lived store then
           // sent its own last save over that change.
-          expect([...done].sort()).toEqual([...MOVES, "cut_hit", "other_receipts_only", "again_over_other"].sort());
+          expect([...done].sort()).toEqual(
+            [...MOVES, "cut_hit", "other_receipts_only", "again_over_other"].sort(),
+          );
         }),
       600_000,
     );
@@ -488,7 +552,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
             Effect.gen(function* () {
               const sql = yield* open;
               const { sql: watched, writes } = writing(sql);
-              const saved = journal(n, new Map(Arr.map(values, (value, i): [string, number] => [`l-${i}`, value])));
+              const saved = journal(
+                n,
+                new Map(Arr.map(values, (value, i): [string, number] => [`l-${i}`, value])),
+              );
               const first = store(watched);
               yield* first.save(saved).pipe(Effect.orDie);
               const before = rows(sql);
@@ -500,7 +567,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
 
               const from = writes.length;
               yield* sender.save(saved).pipe(Effect.orDie);
-              expect(writes.slice(from), `L7: rows written by a save sent again unchanged, ${again}`).toEqual([]);
+              expect(
+                writes.slice(from),
+                `L7: rows written by a save sent again unchanged, ${again}`,
+              ).toEqual([]);
               expect(rows(sql), "L7: the rows are as the first save left them").toEqual(before);
             }),
           { numRuns: runsFor({ fast: 10, full: 100 }) },

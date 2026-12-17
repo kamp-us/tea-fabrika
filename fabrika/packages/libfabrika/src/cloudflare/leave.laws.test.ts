@@ -9,6 +9,7 @@
 // holds: a new watch for a session, a repeat of a held one, the one exit of the watched process,
 // or the close of a session that holds watches or of one that holds none.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -20,9 +21,9 @@ import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-
 import * as fc from "fast-check";
 import { vi } from "vitest";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { NORMAL, PIDS } from "../processes/Process.test-support.ts";
 import { Recipient } from "../processes/Process.ts";
@@ -38,9 +39,12 @@ vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {}, DurableObject
 const SEED = 119120;
 
 /** A Promise the law awaited rejected: fast-check's failed assertion. */
-class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()("Rejected", {
-  cause: Schema.Defect(),
-}) {}
+class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
+  "Rejected",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 const rejected = (cause: unknown) => new Rejected({ cause });
 
@@ -72,7 +76,10 @@ const START = await Effect.runPromise(
 const Fact = Schema.fromJsonString(
   Schema.Struct({
     ref: Schema.String,
-    to: Schema.Struct({ client: Schema.optionalKey(Schema.String), session: Schema.optionalKey(Schema.String) }),
+    to: Schema.Struct({
+      client: Schema.optionalKey(Schema.String),
+      session: Schema.optionalKey(Schema.String),
+    }),
     reason: Schema.optionalKey(Schema.String),
   }),
 );
@@ -171,7 +178,9 @@ const instance = Effect.fnUntraced(function* () {
         swap: async () => ({ _tag: "same" }),
       }),
     },
-    CONNECTION: { getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }) },
+    CONNECTION: {
+      getByName: () => ({ ring: async () => {}, notify: async () => {}, probe: async () => 42 }),
+    },
     RECORD: { getByName: () => ({ write: async () => ({ _tag: "written" }) }) },
     MEASUREMENTS: {},
     LOADER: {
@@ -199,7 +208,8 @@ const instance = Effect.fnUntraced(function* () {
       "checkDelivery",
     ].map((method) => [
       method,
-      () => (method === "retire" ? Effect.void : Effect.die(`the door is not under test: ${method}`)),
+      () =>
+        method === "retire" ? Effect.void : Effect.die(`the door is not under test: ${method}`),
     ]),
   );
 
@@ -274,11 +284,15 @@ describe("ticket 979: a closed socket's leave ends its session's watches", () =>
                       if (move < 5) {
                         // A watch for a session: a held one again or a new one, sometimes on a ref it holds.
                         const reuse = holders.length > 0 && g(fc.boolean);
-                        const session = reuse ? holders[g(fc.nat, { max: holders.length - 1 })]! : PIDS[sessions++]!;
+                        const session = reuse
+                          ? holders[g(fc.nat, { max: holders.length - 1 })]!
+                          : PIDS[sessions++]!;
                         const client = CLIENTS[g(fc.nat, { max: CLIENTS.length - 1 })]!;
                         const ref = REFS[g(fc.nat, { max: REFS.length - 1 })]!;
                         const to = Recipient.cases.client.make({ client, session });
-                        expect(Exit.isSuccess(yield* Effect.exit(i.monitor(ref, pid, to, origin)))).toBe(true);
+                        expect(
+                          Exit.isSuccess(yield* Effect.exit(i.monitor(ref, pid, to, origin))),
+                        ).toBe(true);
                         const watches = held.get(session) ?? new Map<string, "live" | "fired">();
                         const key = yield* Schema.encodeEffect(Key)([client, ref]);
                         watches.set(key, watches.get(key) ?? (running ? "live" : "fired"));
@@ -297,7 +311,10 @@ describe("ticket 979: a closed socket's leave ends its session's watches", () =>
                         }
                       } else {
                         // A close: a session that holds watches, or one that never held any.
-                        const session = move < 10 ? holders[g(fc.nat, { max: holders.length - 1 })]! : PIDS[NONE + n]!;
+                        const session =
+                          move < 10
+                            ? holders[g(fc.nat, { max: holders.length - 1 })]!
+                            : PIDS[NONE + n]!;
 
                         const ending = [...(held.get(session) ?? [])]
                           .filter(([, state]) => state === "live")
@@ -306,19 +323,25 @@ describe("ticket 979: a closed socket's leave ends its session's watches", () =>
                         const before = i.facts("demonitored").length;
                         const client = CLIENTS[g(fc.nat, { max: CLIENTS.length - 1 })]!;
                         const exit = yield* closed(i.project.leave(client, session));
-                        expect(exit, "the leave succeeds with no caller's span").toStrictEqual(Exit.void);
+                        expect(exit, "the leave succeeds with no caller's span").toStrictEqual(
+                          Exit.void,
+                        );
                         const written = i.facts("demonitored").slice(before);
                         expect(
                           written.map((f) => [f.to.client, f.ref, f.to.session, f.reason]).sort(),
                           "each live watch of the closed session ends once, as its watcher exited",
-                        ).toEqual(ending.map(([c, ref]) => [c, ref, session, "watcher_exited"]).sort());
+                        ).toEqual(
+                          ending.map(([c, ref]) => [c, ref, session, "watcher_exited"]).sort(),
+                        );
                         held.delete(session);
                       }
                     }
 
                     // A watch no leave ended has no demonitored fact: another session's close left it alone.
                     const ended = new Set(
-                      i.facts("demonitored").map((f) => JSON.stringify([f.to.client, f.to.session, f.ref])),
+                      i
+                        .facts("demonitored")
+                        .map((f) => JSON.stringify([f.to.client, f.to.session, f.ref])),
                     );
 
                     const kept = [...held].flatMap(([session, watches]) =>

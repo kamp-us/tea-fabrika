@@ -2,6 +2,7 @@
 // place and of a carried diagnostic. They are checked by the compiler, not by a test run.
 import { expectTypeOf, it } from "@effect/vitest";
 import { type Context, Effect, type Layer, type Option } from "effect";
+
 import * as Diagnostic from "./Diagnostic.ts";
 import * as Diagnostics from "./Diagnostics.ts";
 import * as TestDiagnostics from "./TestDiagnostics.ts";
@@ -26,17 +27,24 @@ const reportContract = (declared: Diagnostic.Declared) => {
   const variable = Cases.environment.make({ name: "DEMO_INSTANCE_PORT" });
   const option = Cases.flag.make({ name: "--instance.port" });
   const environment: Fields = { ...fields, place: variable };
-  const home: Fields = { ...fields, place: Cases.home.make({ path: "~/.demo/demo.toml", line: 1, column: 1 }) };
+  const home: Fields = {
+    ...fields,
+    place: Cases.home.make({ path: "~/.demo/demo.toml", line: 1, column: 1 }),
+  };
   const flag: Fields = { ...fields, place: option };
 
   expectTypeOf([environment, home, flag]).toBeArray();
 
   // @ts-expect-error a code written as a string is not a declared code
   expectTypeOf(Diagnostics.report("config/unknown-setting", fields)).toBeObject();
-  // @ts-expect-error an object with a code and a text is not a declared code: only `make` builds one
-  expectTypeOf(Diagnostics.report({ code: "config/unknown-setting", explain: "A long text." }, fields)).toBeObject();
-  // @ts-expect-error a report with no hint
-  expectTypeOf(Diagnostics.report(declared, { severity: "error", message: "m", place: repo })).toBeObject();
+  expectTypeOf(
+    // @ts-expect-error an object with a code and a text is not a declared code: only `make` builds one
+    Diagnostics.report({ code: "config/unknown-setting", explain: "A long text." }, fields),
+  ).toBeObject();
+  expectTypeOf(
+    // @ts-expect-error a report with no hint
+    Diagnostics.report(declared, { severity: "error", message: "m", place: repo }),
+  ).toBeObject();
   // @ts-expect-error a place with no kind: the old shape, a path alone
   expectTypeOf(Diagnostics.report(declared, { ...fields, place: { path: "." } })).toBeObject();
   // D8 plant: declare `line` on `Environment` as `optionalKey(Count)`, and this `@ts-expect-error` is unused.
@@ -60,7 +68,9 @@ const testLayerContract = () => {
   >();
 
   // A read with no test Layer is an Effect that still needs one, so it is no Effect that needs nothing.
-  expectTypeOf(TestDiagnostics.reported).not.toExtend<Effect.Effect<ReadonlyArray<Diagnostic.Reported>>>();
+  expectTypeOf(TestDiagnostics.reported).not.toExtend<
+    Effect.Effect<ReadonlyArray<Diagnostic.Reported>>
+  >();
 };
 
 it("D8 type: report takes only a declared code and the fields beside it", () => {
@@ -80,14 +90,25 @@ const serviceContract = (service: Service, decoded: Diagnostic.Reported) => {
   // brand, or give the brand an optional key: both lines below compile, and their `@ts-expect-error` is unused.
   // @ts-expect-error a value decoded with the public Schemas is not what `report` hands the service
   expectTypeOf(service.report(decoded)).toBeObject();
-  const bad = { ...decoded, message: "", hint: "", place: { ...Cases.repo.make({ path: "x" }), path: "/etc/../x" } };
+  const bad = {
+    ...decoded,
+    message: "",
+    hint: "",
+    place: { ...Cases.repo.make({ path: "x" }), path: "/etc/../x" },
+  };
   // @ts-expect-error nor is one that never passed `report`'s checks: a blank message and hint and a bad place
   expectTypeOf(service.report(bad)).toBeObject();
 
   // A provider may read every field without naming the brand: a function over the wider type fits.
   const provider = (diagnostic: Diagnostic.Reported): Effect.Effect<void> =>
     Effect.sync(() => {
-      void [diagnostic.code, diagnostic.severity, diagnostic.message, diagnostic.place, diagnostic.hint];
+      void [
+        diagnostic.code,
+        diagnostic.severity,
+        diagnostic.message,
+        diagnostic.place,
+        diagnostic.hint,
+      ];
     });
 
   expectTypeOf(provider).toExtend<Service["report"]>();
@@ -102,7 +123,9 @@ const placeContract = () => {
   // D25 plant: make `formatPlace` an Effect that reads `Config.string("HOME")`, and the last check fails.
   expectTypeOf<typeof Diagnostic.Place.DecodingServices>().toEqualTypeOf<never>();
   expectTypeOf<typeof Diagnostic.Place.EncodingServices>().toEqualTypeOf<never>();
-  expectTypeOf<typeof Diagnostic.formatPlace>().toEqualTypeOf<(place: Diagnostic.Place) => string>();
+  expectTypeOf<typeof Diagnostic.formatPlace>().toEqualTypeOf<
+    (place: Diagnostic.Place) => string
+  >();
 };
 
 it("D25 type: a place reads nothing, and its text is a plain function", () => {
@@ -113,18 +136,28 @@ it("D25 type: a place reads nothing, and its text is a plain function", () => {
 // A carried diagnostic's fields beside its code, as a caller writes them: no severity.
 type Written = Omit<Fields, "severity">;
 
-const carryContract = (declared: Diagnostic.Declared, carried: Diagnostic.Carried, service: Service) => {
+const carryContract = (
+  declared: Diagnostic.Declared,
+  carried: Diagnostic.Carried,
+  service: Service,
+) => {
   const place = Cases.repo.make({ path: "." });
 
   // D32 plant: let `carry` take a severity, and the `@ts-expect-error` on its severity line is unused.
   expectTypeOf(Diagnostic.carry).toEqualTypeOf<
     (declared: Diagnostic.Declared, fields: Written) => Diagnostic.Carried
   >();
-  expectTypeOf(Diagnostic.carry(declared, { message: "m", place, hint: "h" })).toEqualTypeOf<Diagnostic.Carried>();
-  // @ts-expect-error a carried diagnostic is always an error: `carry` takes no severity
-  expectTypeOf(Diagnostic.carry(declared, { severity: "warning", message: "m", place, hint: "h" })).toBeObject();
-  // @ts-expect-error a code written as a string is not a declared code
-  expectTypeOf(Diagnostic.carry("config/unknown-setting", { message: "m", place, hint: "h" })).toBeObject();
+  expectTypeOf(
+    Diagnostic.carry(declared, { message: "m", place, hint: "h" }),
+  ).toEqualTypeOf<Diagnostic.Carried>();
+  expectTypeOf(
+    // @ts-expect-error a carried diagnostic is always an error: `carry` takes no severity
+    Diagnostic.carry(declared, { severity: "warning", message: "m", place, hint: "h" }),
+  ).toBeObject();
+  expectTypeOf(
+    // @ts-expect-error a code written as a string is not a declared code
+    Diagnostic.carry("config/unknown-setting", { message: "m", place, hint: "h" }),
+  ).toBeObject();
 
   // D32 plant: widen the carried fields' severity to `Diagnostic.Severity`, and this exact-type check fails.
   expectTypeOf<Diagnostic.Carried["fields"]["severity"]>().toEqualTypeOf<"error">();

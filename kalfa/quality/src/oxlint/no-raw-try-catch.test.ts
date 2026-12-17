@@ -6,6 +6,7 @@
 // - drop the import gate: a plain file's `try/catch` fires;
 // - report `try/catch/finally` too: the line with all three fires.
 import { it } from "@effect/vitest";
+
 import { noRawTryCatch } from "./no-raw-try-catch.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 

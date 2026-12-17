@@ -28,13 +28,13 @@ Object classes with `exports`:
   "durable_objects": {
     "bindings": [
       { "name": "WORKSPACE_LEDGER", "class_name": "WorkspaceLedger" },
-      { "name": "PROGRAMS", "class_name": "Program" }
-    ]
+      { "name": "PROGRAMS", "class_name": "Program" },
+    ],
   },
   "exports": {
     "WorkspaceLedger": { "type": "durable-object", "storage": "sqlite" },
-    "Program": { "type": "durable-object", "storage": "sqlite" }
-  }
+    "Program": { "type": "durable-object", "storage": "sqlite" },
+  },
 }
 ```
 
@@ -44,7 +44,7 @@ If your Worker already uses `migrations`, declare the classes there instead, wit
 
 ```jsonc
 {
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceLedger", "Program"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceLedger", "Program"] }],
 }
 ```
 
@@ -57,10 +57,10 @@ how a wake reaches a reader's object by its name.
 
 ```ts
 import type * as cf from "@cloudflare/workers-types";
-import { DurableObject } from "cloudflare:workers";
-import { Context, Effect, Layer, Scope } from "effect";
 import { defaults, EntryId, RemoteLedger, Revision } from "@kalfa/ledger";
 import { LedgerObject, Reader, stub, Waker } from "@kalfa/ledger/cloudflare";
+import { DurableObject } from "cloudflare:workers";
+import { Context, Effect, Layer, Scope } from "effect";
 
 // `wrangler types` writes this for a real app.
 interface Env {
@@ -70,7 +70,9 @@ interface Env {
 
 export class WorkspaceLedger extends LedgerObject(defaults, {
   waker: (env: Env) =>
-    Waker.layer((reader, call) => Effect.tryPromise(() => env.PROGRAMS.getByName(reader).woken(call))),
+    Waker.layer((reader, call) =>
+      Effect.tryPromise(() => env.PROGRAMS.getByName(reader).woken(call)),
+    ),
 }) {}
 ```
 
@@ -88,7 +90,9 @@ export class Program extends DurableObject<Env> {
 
   constructor(ctx: cf.DurableObjectState, env: Env) {
     super(ctx, env);
-    this.#reader = Effect.runSync(Layer.buildWithScope(Reader.layer(ctx.id.name ?? "program"), Scope.makeUnsafe()));
+    this.#reader = Effect.runSync(
+      Layer.buildWithScope(Reader.layer(ctx.id.name ?? "program"), Scope.makeUnsafe()),
+    );
   }
 
   // The Ledger object's Waker calls this.
@@ -97,7 +101,9 @@ export class Program extends DurableObject<Env> {
   }
 
   takeOver(): Promise<string> {
-    const ledger = stub(this.env.WORKSPACE_LEDGER, "app").pipe(Layer.provide(Layer.succeedContext(this.#reader)));
+    const ledger = stub(this.env.WORKSPACE_LEDGER, "app").pipe(
+      Layer.provide(Layer.succeedContext(this.#reader)),
+    );
 
     return Effect.runPromise(
       Effect.gen(function* () {
@@ -134,7 +140,9 @@ export default {
 Pass a Waker that reaches no one. The class still asks for one, so a forgotten Waker does not compile:
 
 ```ts
-export class QuietLedger extends LedgerObject(defaults, { waker: () => Waker.layer(() => Effect.void) }) {}
+export class QuietLedger extends LedgerObject(defaults, {
+  waker: () => Waker.layer(() => Effect.void),
+}) {}
 ```
 
 ## Add admissions
@@ -143,14 +151,17 @@ Give the class its admissions as one `{ list, layer }` value. A layer that does 
 compile:
 
 ```ts
-import { Result } from "effect";
 import type { LedgerAdmission } from "@kalfa/ledger";
+import { Result } from "effect";
 
 class OnlyCi extends Context.Service<OnlyCi, LedgerAdmission.LedgerAdmission>()("app/OnlyCi") {}
 
 const onlyCi = Layer.succeed(
   OnlyCi,
-  OnlyCi.of({ admit: (entry) => (entry.stream.startsWith("ci/") ? Result.void : Result.fail("only ci streams")) }),
+  OnlyCi.of({
+    admit: (entry) =>
+      entry.stream.startsWith("ci/") ? Result.void : Result.fail("only ci streams"),
+  }),
 );
 
 export class CiLedger extends LedgerObject(defaults, {

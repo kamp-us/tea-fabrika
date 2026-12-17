@@ -7,6 +7,7 @@ import * as Markdown from "@kalfa/markdown/Markdown";
 import { Effect, Option, PathFilter, Predicate, Schema } from "effect";
 import type { Heading } from "mdast";
 import { toString } from "mdast-util-to-string";
+
 import { KindName, KindPath } from "./Settings.ts";
 
 /**
@@ -14,7 +15,9 @@ import { KindName, KindPath } from "./Settings.ts";
  *
  * @category models
  */
-export const Summary = Schema.Trimmed.check(Schema.isNonEmpty()).pipe(Schema.brand("@kalfa/records/Summary"));
+export const Summary = Schema.Trimmed.check(Schema.isNonEmpty()).pipe(
+  Schema.brand("@kalfa/records/Summary"),
+);
 
 export type Summary = typeof Summary.Type;
 
@@ -45,7 +48,11 @@ export class RecordKind extends Schema.Class<RecordKind, { readonly brand: uniqu
    * own `README.md`. A folder whose name ends in `.md` is no record, though the files inside it may be.
    */
   static readonly files = PathFilter.select(
-    ["**/*.md", PathFilter.exclude("**/*.md", { directoryOnly: true, subtree: "self" }), "!README.md"],
+    [
+      "**/*.md",
+      PathFilter.exclude("**/*.md", { directoryOnly: true, subtree: "self" }),
+      "!README.md",
+    ],
     { dot: true },
   );
 
@@ -69,7 +76,10 @@ const value = (text: string, field: string): Effect.Effect<Option.Option<Summary
 
       return Predicate.isString(found) ? said(found.trim()) : Option.none();
     }),
-    Effect.catchTags({ NoFrontmatter: () => Effect.succeedNone, BadFrontmatter: () => Effect.succeedNone }),
+    Effect.catchTags({
+      NoFrontmatter: () => Effect.succeedNone,
+      BadFrontmatter: () => Effect.succeedNone,
+    }),
   );
 
 // A line that may be a level-one heading at the root: an ATX `#` with up to three spaces before it, or a setext `=`
@@ -129,7 +139,10 @@ const firstTitle = (body: string): Option.Option<Heading> =>
 const heading = (text: string): Option.Option<Summary> => {
   const { body } = Frontmatter.split(text);
   const part = throughFirstTitle(body);
-  const early = part === undefined ? Option.none<string>() : Option.map(firstTitle(part), (title) => toString(title));
+  const early =
+    part === undefined
+      ? Option.none<string>()
+      : Option.map(firstTitle(part), (title) => toString(title));
 
   return Option.filter(early, (title) => !title.includes("[")).pipe(
     Option.orElse(() => Option.map(firstTitle(body), (title) => toString(title))),

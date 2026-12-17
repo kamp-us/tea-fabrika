@@ -18,6 +18,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Cause, Effect, Exit, Schema } from "effect";
+
 import {
   APP,
   boot,
@@ -54,7 +55,9 @@ const FIELDS: ReadonlyArray<Slot> = ["a.x", "a.y", "b.p", "b.q", "l.plain"];
 const placeOf = (error: { readonly place?: unknown } | undefined) => {
   const place = error?.place;
 
-  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(place)
+  return Schema.is(Schema.Struct({ path: Schema.String, line: Schema.optionalKey(Schema.Int) }))(
+    place,
+  )
     ? { path: place.path, line: place.line }
     : undefined;
 };
@@ -68,7 +71,9 @@ it.effect.prop(
   ({ chain }) =>
     Effect.gen(function* () {
       const { files, lines } = disk(chain);
-      const { values, origins } = succeeded(yield* start(plainGroup, files, { here: hereOf(chain) }));
+      const { values, origins } = succeeded(
+        yield* start(plainGroup, files, { here: hereOf(chain) }),
+      );
 
       for (const slot of FIELDS) {
         const wanted = expected(chain, lines, slot);
@@ -110,7 +115,9 @@ it.effect.prop(
       };
 
       const { files, lines } = disk(chain);
-      const { values, origins } = succeeded(yield* start(plainGroup, files, { here: hereOf(chain) }));
+      const { values, origins } = succeeded(
+        yield* start(plainGroup, files, { here: hereOf(chain) }),
+      );
 
       for (const slot of ["a.x", "a.y"] as const) {
         const wanted = expected(chain, lines, slot);
@@ -166,10 +173,23 @@ it.effect.prop(
       const side = `${folderOf(chain.folders, chain.folders.length - 1)}/side/.${APP}/${APP}.toml`;
 
       const every = SLOTS.map((name, slot) =>
-        name.startsWith("l.") ? `${name.slice(2)} = ["off-path"]` : `${name.slice(2)} = ${9000 + slot}`,
+        name.startsWith("l.")
+          ? `${name.slice(2)} = ["off-path"]`
+          : `${name.slice(2)} = ${9000 + slot}`,
       );
 
-      const strange = ["[a]", every[0], every[1], "[b]", every[2], every[3], "[l]", every[4], every[5], ""].join("\n");
+      const strange = [
+        "[a]",
+        every[0],
+        every[1],
+        "[b]",
+        every[2],
+        every[3],
+        "[l]",
+        every[4],
+        every[5],
+        "",
+      ].join("\n");
       const offPath = chain.folders.length === 0 ? [below] : [below, side];
 
       const started = yield* start(
@@ -261,7 +281,9 @@ it.effect.prop(
       const { files, lines } = disk(chain, texted(chain, texts));
       const env = byVariable ? { DEMO_L_JOINED: "v1,v2" } : {};
 
-      const { values, origins } = succeeded(yield* start(joinedGroup(), files, { here: hereOf(chain), env }));
+      const { values, origins } = succeeded(
+        yield* start(joinedGroup(), files, { here: hereOf(chain), env }),
+      );
 
       const joinedWanted = byVariable
         ? { value: ["v1", "v2"], origin: Origin.cases.env.make({ name: "DEMO_L_JOINED" }) }
@@ -308,7 +330,10 @@ it.effect.prop(
       const error = failure(yield* start(distinctGroup(), files, { here: hereOf(chain) }));
 
       expect(error?.reason).toBe("invalid");
-      expect(placeOf(error)).toEqual({ path: nearest?.name, line: lines[nearest?.path ?? ""]?.["l.joined"] });
+      expect(placeOf(error)).toEqual({
+        path: nearest?.name,
+        line: lines[nearest?.path ?? ""]?.["l.joined"],
+      });
     }),
   check,
 );
@@ -318,7 +343,9 @@ const printed = (error: unknown) =>
   JSON.stringify([
     error instanceof Error ? error.message : "",
     typeof error === "object" && error !== null && "place" in error ? error.place : undefined,
-    typeof error === "object" && error !== null && "diagnostic" in error ? error.diagnostic : undefined,
+    typeof error === "object" && error !== null && "diagnostic" in error
+      ? error.diagnostic
+      : undefined,
   ]);
 
 // C8: a file is named from the repo's root in every origin, message and place.
@@ -362,7 +389,11 @@ it.effect.prop(
   ({ outside }) =>
     Effect.gen(function* () {
       const here =
-        outside.kind === "sibling" ? `/${outside.word}x` : outside.kind === "parent" ? "/" : `/tmp/${outside.word}`;
+        outside.kind === "sibling"
+          ? `/${outside.word}x`
+          : outside.kind === "parent"
+            ? "/"
+            : `/tmp/${outside.word}`;
 
       const started = yield* start(plainGroup, {}, { here });
 
@@ -373,7 +404,9 @@ it.effect.prop(
       expect(reasons.every((reason) => Cause.isDieReason(reason))).toBe(true);
       expect(reasons.length).toBeGreaterThan(0);
 
-      const text = reasons.map((reason) => (Cause.isDieReason(reason) ? String(reason.defect) : "")).join(" ");
+      const text = reasons
+        .map((reason) => (Cause.isDieReason(reason) ? String(reason.defect) : ""))
+        .join(" ");
 
       expect(text).not.toContain(ROOT);
       expect(text).not.toContain(here === "/" ? "\u0000" : here);
@@ -399,7 +432,11 @@ it.effect.prop(
   ({ move }) =>
     Effect.gen(function* () {
       const none = [false, false, false, false, false, false];
-      const chain: Chain = { folders: move.folders, held: [[true, ...none.slice(1)], none, none, none], user: none };
+      const chain: Chain = {
+        folders: move.folders,
+        held: [[true, ...none.slice(1)], none, none, none],
+        user: none,
+      };
       const repo = filesOf(chain).repo;
       const target = repo[1 + (move.at % move.folders.length)];
       const files = move.rootHolds ? disk(chain).files : {};

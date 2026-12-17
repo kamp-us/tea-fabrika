@@ -6,10 +6,13 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import * as Diagnostics from "@kalfa/diagnostics/Diagnostics";
 import { Effect, Layer, Path } from "effect";
 import { Command } from "effect/cli";
+
 import { Other, Probe } from "./Subcommand.test-support.ts";
 import * as Subcommand from "./Subcommand.ts";
 
-const KeyShape = Diagnostic.make("leak/key-shape", { explain: "A line has the shape of a private key." });
+const KeyShape = Diagnostic.make("leak/key-shape", {
+  explain: "A line has the shape of a private key.",
+});
 
 // A handler that needs `Probe`, one that needs `Other`, one that needs `Path` (Node's platform), and one that reports.
 const needsProbe = Command.make("leak", {}, () => Effect.flatMap(Probe, () => Effect.void));
@@ -72,7 +75,10 @@ const shapeContract = (widened: string, either: "a" | "b") => {
   // which a run checks.
   const provided = Command.provide(needsProbe, gives);
   const given = Subcommand.make(provided, { layer: Layer.empty, diagnostics });
-  const piped = Subcommand.make(needsProbe.pipe(Command.provide(gives)), { layer: Layer.empty, diagnostics });
+  const piped = Subcommand.make(needsProbe.pipe(Command.provide(gives)), {
+    layer: Layer.empty,
+    diagnostics,
+  });
   const wide = Subcommand.make(Command.make(widened), { layer: Layer.empty, diagnostics });
 
   expectTypeOf(given).toEqualTypeOf<Subcommand.Subcommand<"leak">>();
@@ -80,11 +86,17 @@ const shapeContract = (widened: string, either: "a" | "b") => {
   expectTypeOf(wide).toEqualTypeOf<Subcommand.Subcommand<string>>();
 
   // A name that is a union, and a command typed by hand instead of inferred, as an author may write it.
-  const typed: Command.Command<"leak", Record<never, never>, Record<never, never>, never, never> = Command.make("leak");
+  const typed: Command.Command<
+    "leak",
+    Record<never, never>,
+    Record<never, never>,
+    never,
+    never
+  > = Command.make("leak");
 
-  expectTypeOf(Subcommand.make(Command.make(either), { layer: Layer.empty, diagnostics })).toEqualTypeOf<
-    Subcommand.Subcommand<"a" | "b">
-  >();
+  expectTypeOf(
+    Subcommand.make(Command.make(either), { layer: Layer.empty, diagnostics }),
+  ).toEqualTypeOf<Subcommand.Subcommand<"a" | "b">>();
   expectTypeOf(Subcommand.make(typed, { layer: Layer.empty, diagnostics })).toEqualTypeOf<
     Subcommand.Subcommand<"leak">
   >();
@@ -128,8 +140,11 @@ const shapeContract = (widened: string, either: "a" | "b") => {
   // @ts-expect-error a list of codes holds declared codes, never text
   const text = Subcommand.make(typed, { layer: Layer.empty, diagnostics: ["leak/key-shape"] });
 
-  // @ts-expect-error a plain object with a code and a text is no declared code: only `Diagnostic.make` builds one
-  const plainCode = Subcommand.make(typed, { layer: Layer.empty, diagnostics: [{ code: "a/b", explain: "x" }] });
+  const plainCode = Subcommand.make(typed, {
+    layer: Layer.empty,
+    // @ts-expect-error a plain object with a code and a text is no declared code: only `Diagnostic.make` builds one
+    diagnostics: [{ code: "a/b", explain: "x" }],
+  });
 
   // @ts-expect-error the list of codes is required
   const noList = Subcommand.make(typed, { layer: Layer.empty });
@@ -177,7 +192,9 @@ it("K10 type: make gives a Subcommand named by its command and refuses what its 
 
 // R3, ticket 3504: `Folders` is something `kalfa` gives, so a command and a Layer may need it, and a service `kalfa` does
 // not give is still named.
-const needsFolders = Command.make("leak", {}, () => Effect.flatMap(Subcommand.Folders, () => Effect.void));
+const needsFolders = Command.make("leak", {}, () =>
+  Effect.flatMap(Subcommand.Folders, () => Effect.void),
+);
 
 const fromFolders = Layer.effect(
   Probe,
@@ -193,10 +210,15 @@ const foldersContract = () => {
 
   expectTypeOf(folders).toEqualTypeOf<Array<Subcommand.Subcommand<"leak">>>();
   expectTypeOf(Subcommand.make).toExtend<Takes<Layer.Layer<Probe, never, Subcommand.Folders>>>();
-  expectTypeOf(Subcommand.make).not.toExtend<Takes<Layer.Layer<Probe, never, Subcommand.Folders | Other>>>();
+  expectTypeOf(Subcommand.make).not.toExtend<
+    Takes<Layer.Layer<Probe, never, Subcommand.Folders | Other>>
+  >();
 
   // What a handler reads from it: the repo's root and the run folder, as text.
-  expectTypeOf<Subcommand.Folders["Service"]>().toEqualTypeOf<{ readonly root: string; readonly here: string }>();
+  expectTypeOf<Subcommand.Folders["Service"]>().toEqualTypeOf<{
+    readonly root: string;
+    readonly here: string;
+  }>();
 
   // @ts-expect-error a service `kalfa` does not give is still refused beside `Folders`
   const missing = Subcommand.make(needsOther, { layer: Layer.empty, diagnostics });

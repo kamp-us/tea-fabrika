@@ -2,6 +2,7 @@
 // Current checked-writer, forged-role, signer and revocation checks run on the real Gateway.
 // The complete closed method list belongs to P25 and remains a separately named pending law.
 import { DatabaseSync } from "node:sqlite";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { expect, it } from "@effect/vitest";
 import { Gateway, Id, type Incoming } from "@kampus/libfabrika";
@@ -40,9 +41,12 @@ import {
 import { Base64, Base64Url } from "effect/encoding";
 import { RateLimiter } from "effect/persistence";
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 20 }), size: 4096, concurrency: 1 } };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 20 }), size: 4096, concurrency: 1 },
+};
 
-const bounded = (min: number, max: number) => Schema.String.check(Schema.isMinLength(min), Schema.isMaxLength(max));
+const bounded = (min: number, max: number) =>
+  Schema.String.check(Schema.isMinLength(min), Schema.isMaxLength(max));
 
 const GatewayCalls = Arbitrary.schema(
   Schema.Struct({
@@ -54,12 +58,18 @@ const GatewayCalls = Arbitrary.schema(
 type DoorCall = typeof GatewayCalls extends Arbitrary.Arbitrary<infer C> ? C : never;
 
 // WebCrypto owns ephemeral test key generation and signing. No machine key is read or printed.
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
 const web = <A>(f: () => Promise<A>) =>
-  Effect.tryPromise({ try: f, catch: () => WebCryptoError.make({ message: "test crypto failed" }) });
+  Effect.tryPromise({
+    try: f,
+    catch: () => WebCryptoError.make({ message: "test crypto failed" }),
+  });
 
 const key = Effect.fnUntraced(function* () {
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
@@ -141,7 +151,9 @@ const world = Effect.fnUntraced(function* () {
     Id.Generator.layer,
     ProcessIdGenerator.layer,
     RateLimiter.layer.pipe(
-      Layer.provide(RateLimiterSql.layer(sql, { build: "p8", policy: { limit: 100_000, window: 60_000 } })),
+      Layer.provide(
+        RateLimiterSql.layer(sql, { build: "p8", policy: { limit: 100_000, window: 60_000 } }),
+      ),
     ),
   );
 
@@ -218,7 +230,9 @@ const world = Effect.fnUntraced(function* () {
     },
   });
 
-  expect((yield* door.grant({ text: grant, armored: yield* root.sign(grant) }))._tag).toBe("applied");
+  expect((yield* door.grant({ text: grant, armored: yield* root.sign(grant) }))._tag).toBe(
+    "applied",
+  );
 
   return { door, log, agent, root, hello, delivered };
 });
@@ -325,7 +339,12 @@ it.effect.prop(
         for: person,
         parent: input.envelope.id,
       });
-      const signed = yield* w.door.sign(pid, "cmd_0000000000e008000000000001", input.envelope.id, "saved");
+      const signed = yield* w.door.sign(
+        pid,
+        "cmd_0000000000e008000000000001",
+        input.envelope.id,
+        "saved",
+      );
       expect(signed.by).toEqual(input.envelope.by);
 
       for (const by of [
@@ -333,7 +352,9 @@ it.effect.prop(
         { ...input.envelope.by, for: "person_0000000000e008000000000002" },
         Writer.cases.person.make({ key: input.envelope.by.key, for: input.envelope.by.for }),
       ]) {
-        failure(yield* Effect.exit(w.door.accept({ ...input, envelope: { ...input.envelope, by } })));
+        failure(
+          yield* Effect.exit(w.door.accept({ ...input, envelope: { ...input.envelope, by } })),
+        );
       }
     }),
   options,
@@ -368,7 +389,15 @@ const changes = Effect.fnUntraced(function* (w: World, c: DoorCall) {
       to: "p8",
       adds: Adds.cases.person.make({ key: joining.line, window: joining.raw }),
       drops: [],
-      saw: { method: "device", check: "touch", location: label, has: [], typed: false, kept: null, old: null },
+      saw: {
+        method: "device",
+        check: "touch",
+        location: label,
+        has: [],
+        typed: false,
+        kept: null,
+        old: null,
+      },
       sentAt,
     }),
   };
@@ -399,10 +428,14 @@ it.effect.prop(
 
       // Clean control: the same three texts signed by the person key do change membership.
       for (const text of [kinds.granted, kinds.added, kinds.revoked]) {
-        expect((yield* w.door.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe("applied");
+        expect((yield* w.door.grant({ text, armored: yield* w.root.sign(text) }))._tag).toBe(
+          "applied",
+        );
       }
 
-      expect((yield* Stream.runCollect(w.log.read("gateway/access", 0))).length).toBeGreaterThanOrEqual(3);
+      expect(
+        (yield* Stream.runCollect(w.log.read("gateway/access", 0))).length,
+      ).toBeGreaterThanOrEqual(3);
     }),
   options,
 );
@@ -419,7 +452,9 @@ it.effect.prop(
       const planted: GrantDoor = {
         grant: (input) =>
           Effect.gen(function* () {
-            const { text } = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.String }))(input);
+            const { text } = Schema.decodeUnknownSync(Schema.Struct({ text: Schema.String }))(
+              input,
+            );
             const change = Schema.decodeSync(Schema.fromJsonString(Change))(text);
 
             return change._tag === "added"
@@ -456,13 +491,19 @@ it.effect.prop(
       }
 
       yield* w.door.accept(input);
-      expect((yield* w.door.grant({ text: removal, armored: yield* w.root.sign(removal) }))._tag).toBe("applied");
+      expect(
+        (yield* w.door.grant({ text: removal, armored: yield* w.root.sign(removal) }))._tag,
+      ).toBe("applied");
       expect(yield* w.door.route(client, "process.send", request(c.body))).toEqual({
         _tag: "refused",
         reason: "not_granted",
       });
       failure(yield* Effect.exit(w.door.accept(input)));
-      failure(yield* Effect.exit(w.door.sign(pid, "cmd_0000000000e008000000000002", input.envelope.id, "saved")));
+      failure(
+        yield* Effect.exit(
+          w.door.sign(pid, "cmd_0000000000e008000000000002", input.envelope.id, "saved"),
+        ),
+      );
     }),
   options,
 );
@@ -513,9 +554,17 @@ const methodAnswer = (method: string, actual: { _tag: string; reason?: string })
 type Answer = { _tag: string; reason?: string; result?: unknown };
 
 type PolicyDoor = {
-  readonly call: (method: string, target?: string, input?: string, body?: string) => Effect.Effect<Answer>;
+  readonly call: (
+    method: string,
+    target?: string,
+    input?: string,
+    body?: string,
+  ) => Effect.Effect<Answer>;
   // This installs into the real dispatch table, before its agent policy check.
-  readonly install: (method: string, handler: () => Effect.Effect<Schema.Json>) => Effect.Effect<void>;
+  readonly install: (
+    method: string,
+    handler: () => Effect.Effect<Schema.Json>,
+  ) => Effect.Effect<void>;
   readonly personCall: (method: string) => Effect.Effect<Answer>;
   readonly checklistInputs: (
     inputs: ReadonlyArray<{ name: string; readOnly: boolean; personOnly: boolean }>,
@@ -570,7 +619,11 @@ const knockAnswer = (actual: Effect.Success<ReturnType<PolicyDoor["knock"]>>, as
   expect(actual.writes).toEqual([]);
 };
 
-const installedRefusal = Effect.fnUntraced(function* (policy: PolicyDoor, method: string, body: string) {
+const installedRefusal = Effect.fnUntraced(function* (
+  policy: PolicyDoor,
+  method: string,
+  body: string,
+) {
   let calls = 0;
   yield* policy.install(method, () =>
     Effect.sync(() => {
@@ -589,7 +642,9 @@ const installedRefusal = Effect.fnUntraced(function* (policy: PolicyDoor, method
 it.effect.prop(
   "not built: P25 agent policy / every current method, unknown method and process target follows the closed table",
   {
-    c: Arbitrary.schema(Schema.Struct({ name: bounded(1, 96), body: bounded(0, 4096), unknown: bounded(1, 88) })),
+    c: Arbitrary.schema(
+      Schema.Struct({ name: bounded(1, 96), body: bounded(0, 4096), unknown: bounded(1, 88) }),
+    ),
   },
   ({ c }, ctx) =>
     Effect.gen(function* () {
@@ -628,9 +683,26 @@ it.effect.prop(
 
       for (const method of [...METHODS, `unknown.${c.unknown}`]) {
         if (method === "process.send") {
-          for (const target of ["checklist", "counter", "chaos", "window", "unknown", `checklist-looking-${c.name}`]) {
-            for (const input of ["check", "uncheck", "left", "items", ...personInputs, "undeclared"]) {
-              methodAnswer(`${method}:${target}:${input}`, yield* policy.call(method, target, input, c.body));
+          for (const target of [
+            "checklist",
+            "counter",
+            "chaos",
+            "window",
+            "unknown",
+            `checklist-looking-${c.name}`,
+          ]) {
+            for (const input of [
+              "check",
+              "uncheck",
+              "left",
+              "items",
+              ...personInputs,
+              "undeclared",
+            ]) {
+              methodAnswer(
+                `${method}:${target}:${input}`,
+                yield* policy.call(method, target, input, c.body),
+              );
             }
           }
         } else {
@@ -734,7 +806,9 @@ it.effect.prop(
       const dispatch = Effect.fnUntraced(function* (method: string) {
         const h = handler.get(method);
 
-        return h !== undefined ? { _tag: "ok", result: yield* h() } : { _tag: "refused", reason: "unknown_method" };
+        return h !== undefined
+          ? { _tag: "ok", result: yield* h() }
+          : { _tag: "refused", reason: "unknown_method" };
       });
 
       const clean: PolicyDoor = {
@@ -750,12 +824,19 @@ it.effect.prop(
       };
 
       for (const input of personInputs) {
-        methodAnswer(`process.send:checklist:${input}`, yield* clean.call("process.send", "checklist", input));
+        methodAnswer(
+          `process.send:checklist:${input}`,
+          yield* clean.call("process.send", "checklist", input),
+        );
       }
 
       yield* installedRefusal(clean, `planted.${name}`, body);
       expect(
-        Exit.isFailure(yield* Effect.exit(installedRefusal({ ...clean, call: dispatch }, `planted.${name}`, body))),
+        Exit.isFailure(
+          yield* Effect.exit(
+            installedRefusal({ ...clean, call: dispatch }, `planted.${name}`, body),
+          ),
+        ),
       ).toBe(true);
     }),
   options,
@@ -781,7 +862,9 @@ it.prop(
     message: bounded(0, 128),
   },
   ({ files, message }) => {
-    const absent = new Set(Object.entries(files).flatMap(([path, present]) => (present ? [path] : [])));
+    const absent = new Set(
+      Object.entries(files).flatMap(([path, present]) => (present ? [path] : [])),
+    );
     const present = new Set([...absent, policyPath]);
     let loads = 0;
 
@@ -827,7 +910,9 @@ it.prop(
     }
 
     // @ts-expect-error The runtime boundary must also refuse a missing parked-wait Effect.
-    expect(() => presence(present, () => ({ ...clean, parkedWait: undefined }))).toThrow("missing parked wait");
+    expect(() => presence(present, () => ({ ...clean, parkedWait: undefined }))).toThrow(
+      "missing parked wait",
+    );
   },
   options,
 );

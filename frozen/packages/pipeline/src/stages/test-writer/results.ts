@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import type { Result } from "../../controls.ts";
 
 // A vitest JSON report, read for the tests a writer named. Pure.
@@ -55,7 +56,8 @@ export const resultsOf = (
     }
 
     const found = file.assertionResults.find(
-      (a) => a.title === test.name || a.fullName === test.name || a.fullName?.endsWith(` ${test.name}`),
+      (a) =>
+        a.title === test.name || a.fullName === test.name || a.fullName?.endsWith(` ${test.name}`),
     );
 
     if (found !== undefined) {
@@ -119,5 +121,7 @@ export const failuresOf = (
       }));
     }
 
-    return file.status === "failed" ? [{ name: oneLine(path), error: firstLine(file.message) }] : [];
+    return file.status === "failed"
+      ? [{ name: oneLine(path), error: firstLine(file.message) }]
+      : [];
   });

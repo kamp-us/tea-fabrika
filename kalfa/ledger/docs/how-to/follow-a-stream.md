@@ -9,9 +9,9 @@ entries already kept, then each new one once it is kept. It never ends by itself
 A pane shows what the stream already holds, then each new entry. Follow from 0 to get the whole stream:
 
 ```ts
-import { Console, Effect, Fiber, Stream } from "effect";
 import { EntryId, Ledger, RemoteLedger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Effect, Fiber, Stream } from "effect";
 
 const JOURNAL = "app/journal";
 

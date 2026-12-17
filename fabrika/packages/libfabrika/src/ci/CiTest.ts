@@ -8,6 +8,7 @@ import * as Order from "effect/Order";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import type { CheckRun } from "./Ci.ts";
 import { Checks, Ci, CiError, RateLimited, Status, Unavailable } from "./Ci.ts";
 
@@ -23,7 +24,11 @@ const item = <A>(items: ReadonlyArray<A>, n: number): A => {
   return found;
 };
 
-export type Report = { readonly commit: string; readonly run: typeof CheckRun.Type; readonly order: number | null };
+export type Report = {
+  readonly commit: string;
+  readonly run: typeof CheckRun.Type;
+  readonly order: number | null;
+};
 
 export type Fault =
   | { readonly kind: "fault"; readonly reason: "unavailable" | "rate_limited" }
@@ -57,7 +62,9 @@ const rank = (run: typeof CheckRun.Type) => {
 
 const reasons = { unavailable: Unavailable, rate_limited: RateLimited };
 
-export const layer = (options: { readonly token?: Redacted.Redacted<string> } = {}): Layer.Layer<Ci | Control> =>
+export const layer = (
+  options: { readonly token?: Redacted.Redacted<string> } = {},
+): Layer.Layer<Ci | Control> =>
   Layer.effectContext(
     Effect.sync(() => {
       const reports = new Map<string, Map<string, Report>>();
@@ -67,7 +74,9 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
       const failure = (method: "start" | "at") =>
         Effect.suspend(() => {
           const fault = faults[method].shift();
-          const cause = new Error(options.token === undefined ? "scripted CI failure" : Redacted.value(options.token));
+          const cause = new Error(
+            options.token === undefined ? "scripted CI failure" : Redacted.value(options.token),
+          );
 
           if (fault?.kind === "fault") {
             return Effect.fail(CiError.make({ reason: reasons[fault.reason].make({ cause }) }));
@@ -103,7 +112,9 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                   const group = Option.getOrUndefined(
                     Arr.findFirst(
                       groups,
-                      (g) => g[0]?.run.name === report.run.name && g[0]?.run.source === report.run.source,
+                      (g) =>
+                        g[0]?.run.name === report.run.name &&
+                        g[0]?.run.source === report.run.source,
                     ),
                   );
 
@@ -118,19 +129,25 @@ export const layer = (options: { readonly token?: Redacted.Redacted<string> } = 
                   const unplaced = Arr.filter(group, (r) => r.order === null);
                   const candidates = unplaced.length > 0 ? unplaced : group;
 
-                  const selected = Arr.reduce(Arr.drop(candidates, 1), item(candidates, 0), (a, b) => {
-                    if (unplaced.length === 0 && a.order !== b.order) {
-                      return (a.order ?? 0) > (b.order ?? 0) ? a : b;
-                    }
+                  const selected = Arr.reduce(
+                    Arr.drop(candidates, 1),
+                    item(candidates, 0),
+                    (a, b) => {
+                      if (unplaced.length === 0 && a.order !== b.order) {
+                        return (a.order ?? 0) > (b.order ?? 0) ? a : b;
+                      }
 
-                    if (unplaced.length === 0 && rank(a.run) !== rank(b.run)) {
-                      return rank(a.run) > rank(b.run) ? a : b;
-                    }
+                      if (unplaced.length === 0 && rank(a.run) !== rank(b.run)) {
+                        return rank(a.run) > rank(b.run) ? a : b;
+                      }
 
-                    return a.run.id > b.run.id ? a : b;
-                  });
+                      return a.run.id > b.run.id ? a : b;
+                    },
+                  );
 
-                  return unplaced.length > 0 ? { ...selected.run, status: Status.cases.queued.make({}) } : selected.run;
+                  return unplaced.length > 0
+                    ? { ...selected.run, status: Status.cases.queued.make({}) }
+                    : selected.run;
                 });
               }),
             ),
@@ -161,7 +178,15 @@ export const status = fc.oneof(
   fc.constant(Status.cases.queued.make({})),
   fc.constant(Status.cases.running.make({})),
   fc
-    .constantFrom("success", "failure", "timed_out", "skipped", "neutral", "cancelled", "startup_failure")
+    .constantFrom(
+      "success",
+      "failure",
+      "timed_out",
+      "skipped",
+      "neutral",
+      "cancelled",
+      "startup_failure",
+    )
     .map((conclusion) => Status.cases.done.make({ conclusion })),
 );
 
@@ -183,12 +208,19 @@ const expected = (reports: ReadonlyArray<Report>, commit: string) => {
     reports,
     (r, i) =>
       r.commit === commit &&
-      !Arr.some(reports.slice(i + 1), (later) => later.commit === commit && later.run.id === r.run.id),
+      !Arr.some(
+        reports.slice(i + 1),
+        (later) => later.commit === commit && later.run.id === r.run.id,
+      ),
   );
 
   const keys = Arr.filter(
     latest,
-    (r, i) => !Arr.some(latest.slice(0, i), (p) => p.run.name === r.run.name && p.run.source === r.run.source),
+    (r, i) =>
+      !Arr.some(
+        latest.slice(0, i),
+        (p) => p.run.name === r.run.name && p.run.source === r.run.source,
+      ),
   );
 
   return Arr.map(keys, ({ run: key }) => {
@@ -198,7 +230,10 @@ const expected = (reports: ReadonlyArray<Report>, commit: string) => {
     const pool =
       unknown.length > 0
         ? unknown
-        : Arr.filter(group, (r) => r.order === Math.max(...Arr.map(group, (p) => p.order ?? -Infinity)));
+        : Arr.filter(
+            group,
+            (r) => r.order === Math.max(...Arr.map(group, (p) => p.order ?? -Infinity)),
+          );
 
     const priority = (r: typeof CheckRun.Type) =>
       r.status._tag !== "done"
@@ -212,17 +247,33 @@ const expected = (reports: ReadonlyArray<Report>, commit: string) => {
     const worst =
       unknown.length > 0
         ? pool
-        : Arr.filter(pool, (r) => priority(r.run) === Math.max(...Arr.map(pool, (p) => priority(p.run))));
+        : Arr.filter(
+            pool,
+            (r) => priority(r.run) === Math.max(...Arr.map(pool, (p) => priority(p.run))),
+          );
 
-    const winner = item(Arr.sort(worst, Order.flip(Order.mapInput(Order.String, (r: Report) => r.run.id))), 0);
+    const winner = item(
+      Arr.sort(worst, Order.flip(Order.mapInput(Order.String, (r: Report) => r.run.id))),
+      0,
+    );
 
-    return unknown.length > 0 ? { ...winner.run, status: Status.cases.queued.make({}) } : winner.run;
+    return unknown.length > 0
+      ? { ...winner.run, status: Status.cases.queued.make({}) }
+      : winner.run;
   });
 };
 
 const sorted = (runs: ReadonlyArray<typeof CheckRun.Type>) =>
   [...runs].sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : a.source < b.source ? -1 : a.source > b.source ? 1 : 0,
+    a.name < b.name
+      ? -1
+      : a.name > b.name
+        ? 1
+        : a.source < b.source
+          ? -1
+          : a.source > b.source
+            ? 1
+            : 0,
   );
 
 export const suite = (testLayer: Layer.Layer<Ci | Control>) =>
@@ -303,14 +354,21 @@ export const suite = (testLayer: Layer.Layer<Ci | Control>) =>
             }
 
             fc.modelRun(
-              () => ({ model: { reports, commits: ["commit", "empty"], starts: new Set<string>() }, real }),
+              () => ({
+                model: { reports, commits: ["commit", "empty"], starts: new Set<string>() },
+                real,
+              }),
               commands,
             );
             expect(Schema.is(Checks)(yield* real.ci.at("commit"))).toBe(true);
 
             const latest = Arr.filter(
               reports,
-              (r, i) => !Arr.some(reports.slice(i + 1), (p) => p.commit === r.commit && p.run.id === r.run.id),
+              (r, i) =>
+                !Arr.some(
+                  reports.slice(i + 1),
+                  (p) => p.commit === r.commit && p.run.id === r.run.id,
+                ),
             );
 
             const second = yield* Layer.build(testLayer);
@@ -321,7 +379,9 @@ export const suite = (testLayer: Layer.Layer<Ci | Control>) =>
             }
 
             for (const commit of new Set(Arr.map(reports, (r) => r.commit))) {
-              expect(sorted(yield* Context.get(second, Ci).at(commit))).toEqual(sorted(yield* real.ci.at(commit)));
+              expect(sorted(yield* Context.get(second, Ci).at(commit))).toEqual(
+                sorted(yield* real.ci.at(commit)),
+              );
             }
           }).pipe(Effect.scoped, sync);
         }),

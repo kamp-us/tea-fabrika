@@ -14,6 +14,7 @@ import {
   Schema,
 } from "effect";
 import type { Scope, Tracer } from "effect";
+
 import * as Mail from "./Mail.ts";
 import type { merger } from "./Merger.ts";
 
@@ -45,33 +46,45 @@ export type World = {
     readonly read: (change: number) => Effect.Effect<{ readonly state: string } | undefined>;
   };
   readonly ci: {
-    readonly fail: (method: "start" | "at", fault: Fault<"unavailable" | "rate_limited">) => Effect.Effect<void>;
+    readonly fail: (
+      method: "start" | "at",
+      fault: Fault<"unavailable" | "rate_limited">,
+    ) => Effect.Effect<void>;
   };
   readonly alarms: { readonly saved: Effect.Effect<ReadonlyArray<Saved>> };
   readonly current: () => {
     readonly model: Effect.Effect<Model | null, unknown>;
-    readonly letters: (name: string) => Effect.Effect<ReadonlyArray<{ readonly m: unknown }>, unknown>;
+    readonly letters: (
+      name: string,
+    ) => Effect.Effect<ReadonlyArray<{ readonly m: unknown }>, unknown>;
     readonly checkpoint: Effect.Effect<unknown, unknown>;
   };
   readonly reset: Effect.Effect<void>;
   readonly reopen: Effect.Effect<void, unknown>;
   readonly fire: Effect.Effect<void, unknown>;
   readonly green: Effect.Effect<void>;
-  readonly deliver: (input: typeof Mail.Land.Type | typeof Mail.Abandon.Type) => Effect.Effect<unknown, unknown>;
+  readonly deliver: (
+    input: typeof Mail.Land.Type | typeof Mail.Abandon.Type,
+  ) => Effect.Effect<unknown, unknown>;
   readonly land: (ref: string) => Effect.Effect<unknown, unknown>;
   readonly savedReplies: Effect.Effect<ReadonlyArray<unknown>, unknown>;
 };
 
 export type Driver = {
   readonly open: (token?: Redacted.Redacted<string>) => Effect.Effect<World, unknown, Scope.Scope>;
-  readonly capture: () => { readonly tracer: Tracer.Tracer; readonly text: () => ReadonlyArray<string> };
+  readonly capture: () => {
+    readonly tracer: Tracer.Tracer;
+    readonly text: () => ReadonlyArray<string>;
+  };
   readonly unleaked: (outputs: ReadonlyArray<string>, secrets: ReadonlyArray<string>) => void;
 };
 
 const NAME = "merger:1";
 
 const replies = Effect.fnUntraced(function* (h: World) {
-  return Arr.map(yield* h.current().letters("queue"), (letter) => Schema.decodeUnknownSync(Mail.Reply)(letter.m));
+  return Arr.map(yield* h.current().letters("queue"), (letter) =>
+    Schema.decodeUnknownSync(Mail.Reply)(letter.m),
+  );
 });
 
 const finish = Effect.fnUntraced(function* (h: World) {
@@ -178,7 +191,11 @@ export const suite = (driver: Driver) =>
       }),
     );
 
-    type Real = { h: World; inspect: Effect.Effect<void, unknown>; token: Redacted.Redacted<string> };
+    type Real = {
+      h: World;
+      inspect: Effect.Effect<void, unknown>;
+      token: Redacted.Redacted<string>;
+    };
 
     const Cell = Schema.Struct({
       pick: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
@@ -230,7 +247,9 @@ export const suite = (driver: Driver) =>
           } else {
             yield* r.h.host.fail(
               Match.value(state).pipe(
-                Match.tag("reading", () => (cell.pick % 3 === 0 ? ("update" as const) : ("change" as const))),
+                Match.tag("reading", () =>
+                  cell.pick % 3 === 0 ? ("update" as const) : ("change" as const),
+                ),
                 Match.tag("updating", () => "update" as const),
                 Match.orElse(() => "merge" as const),
               ),
@@ -281,7 +300,10 @@ export const suite = (driver: Driver) =>
         yield* h.land("busy");
 
         const inspect = Effect.gen(function* () {
-          const letters = [...(yield* h.current().letters(NAME)), ...(yield* h.current().letters("queue"))];
+          const letters = [
+            ...(yield* h.current().letters(NAME)),
+            ...(yield* h.current().letters("queue")),
+          ];
           const checkpoint = yield* h.current().checkpoint;
           const savedReplies = yield* h.savedReplies;
           driver.unleaked(

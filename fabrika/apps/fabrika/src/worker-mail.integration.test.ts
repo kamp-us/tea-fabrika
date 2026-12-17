@@ -17,14 +17,22 @@ import {
   DateTime,
   Formatter,
   Option,
+  Layer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { rolldown } from "rolldown";
 import { expect, it } from "vitest";
+
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
+
+/** The local state layer with Node's crypto and services fed in, as the dev stack runs it. */
+const onNode = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
+  layer.pipe(
+    Layer.provideMerge(SecureRandom.layerWebCrypto),
+    Layer.provideMerge(NodeServices.layer),
+  );
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
  *  A law hands over only the fields it reads, so a case holds the key alone. */
@@ -118,10 +126,14 @@ export class Control extends Brain.Control {
 }`,
   );
   yield* Effect.acquireRelease(
-    Effect.promise(() => rolldown({ input: entry, platform: "browser", external: ["cloudflare:workers"] })),
+    Effect.promise(() =>
+      rolldown({ input: entry, platform: "browser", external: ["cloudflare:workers"] }),
+    ),
     (bundle) => Effect.promise(() => bundle.close()),
   ).pipe(
-    Effect.flatMap((bundle) => Effect.promise(() => bundle.generate({ format: "esm", codeSplitting: false }))),
+    Effect.flatMap((bundle) =>
+      Effect.promise(() => bundle.generate({ format: "esm", codeSplitting: false })),
+    ),
     Effect.flatMap((out) =>
       fs.writeFileString(
         brain,
@@ -141,8 +153,12 @@ export class Control extends Brain.Control {
 const mailDiagnostics = () => {
   const frames: Array<{ at: number; elapsed: number; raw: string }> = [];
   const events: Array<{ at: number; elapsed: number; event: string; value: unknown }> = [];
-  const stamp = () => ({ at: DateTime.toEpochMillis(DateTime.nowUnsafe()), elapsed: performance.now() });
-  const note = (event: string, value: object | null = null) => events.push({ ...stamp(), event, value });
+  const stamp = () => ({
+    at: DateTime.toEpochMillis(DateTime.nowUnsafe()),
+    elapsed: performance.now(),
+  });
+  const note = (event: string, value: object | null = null) =>
+    events.push({ ...stamp(), event, value });
   note("start");
 
   const read = async <A>(label: string, call: () => Promise<A>) => {
@@ -151,11 +167,19 @@ const mailDiagnostics = () => {
 
     try {
       value = await call();
-      console.error("T880 observation", JSON.stringify({ label, start, end: stamp(), value }, null, 2));
+      console.error(
+        "T880 observation",
+        JSON.stringify({ label, start, end: stamp(), value }, null, 2),
+      );
     } catch (error) {
       console.error(
         "T880 observation",
-        JSON.stringify({ label, start, end: stamp(), error: error instanceof Error ? error.name : "unknown" }),
+        JSON.stringify({
+          label,
+          start,
+          end: stamp(),
+          error: error instanceof Error ? error.name : "unknown",
+        }),
       );
     }
 
@@ -168,7 +192,10 @@ const mailDiagnostics = () => {
     capture: async (instance: Instance, requester: string, responder: string) => {
       const frozen = frames.slice();
       note("failure", { requester, responder });
-      console.error("T880 diagnostics", JSON.stringify({ version: "fabrika", frozen, events }, null, 2));
+      console.error(
+        "T880 diagnostics",
+        JSON.stringify({ version: "fabrika", frozen, events }, null, 2),
+      );
 
       for (const name of ["requester:1", "responder:1"]) {
         for (const stream of [`${name}/inbox`, `${name}/outbox`, `processes/${name}`]) {
@@ -187,12 +214,18 @@ const mailDiagnostics = () => {
 
         for (;;) {
           const page = await read(`spans/${pid}/${part}/${after}`, () =>
-            instance.record(PROJECT, `job/${pid}/${part}`).read({ _tag: "job", process: pid }, part, after),
+            instance
+              .record(PROJECT, `job/${pid}/${part}`)
+              .read({ _tag: "job", process: pid }, part, after),
           );
 
           const decoded = Schema.decodeUnknownSync(
             Schema.NullOr(
-              Schema.Struct({ after: Schema.Int, rolled: Schema.Boolean, spans: Schema.Array(Schema.Json) }),
+              Schema.Struct({
+                after: Schema.Int,
+                rolled: Schema.Boolean,
+                spans: Schema.Array(Schema.Json),
+              }),
             ),
           )(page);
 
@@ -241,14 +274,20 @@ const world = async (
 
       const key = yield* SshsigTest.identity;
       yield* scopedEnv({ FABRIKA_HOME: home });
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const selections: Record<string, string> = {};
 
       for (const pair of [1, 2]) {
         for (const role of ["requester", "responder"] as const) {
           const name = `${role}-${pair}`;
           const file = path.join(home, `${name}.ts`);
-          yield* fs.writeFileString(file, source(role, pair, braked && role === "responder" && pair === 1));
+          yield* fs.writeFileString(
+            file,
+            source(role, pair, braked && role === "responder" && pair === 1),
+          );
           selections[`p41/${name}`] = file;
         }
       }
@@ -337,16 +376,12 @@ const world = async (
                 from,
               );
 
-              return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
+              return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started)
+                .process;
             },
           }),
         );
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(localState()),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(NodeServices.layer),
-      );
+      }).pipe(Effect.scoped, Effect.provide(onNode(localState())));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 };
@@ -402,8 +437,10 @@ const wire = async (
       diagnostics.frame(
         initialized || raw === "pong"
           ? raw
-          : JSON.stringify(Schema.decodeSync(Schema.fromJsonString(Schema.Json))(raw), (name, value) =>
-              ["key", "nonce", "signed", "token"].includes(name) ? "[redacted]" : value,
+          : JSON.stringify(
+              Schema.decodeSync(Schema.fromJsonString(Schema.Json))(raw),
+              (name, value) =>
+                ["key", "nonce", "signed", "token"].includes(name) ? "[redacted]" : value,
             ),
       );
     }
@@ -427,7 +464,10 @@ const wire = async (
       const index = Arr.findFirstIndex(frames, match);
 
       if (Option.isSome(index)) {
-        diagnostics?.note("consumed", { id: frames[index.value].id, method: frames[index.value].method });
+        diagnostics?.note("consumed", {
+          id: frames[index.value].id,
+          method: frames[index.value].method,
+        });
 
         return frames.splice(index.value, 1)[0];
       }
@@ -462,7 +502,9 @@ const wire = async (
         platform: "headless",
         os: "linux",
         sentAt: SENT,
-        signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+        signed: await Effect.runPromise(
+          key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+        ),
       })
     ).error,
   ).toBeUndefined();
@@ -498,7 +540,8 @@ const answer = async (instance: Instance, name = "requester:1", ref = "exchange"
 const changed = async (client: Awaited<ReturnType<typeof wire>>, phase: string) =>
   client.next(
     (frame) =>
-      frame.method === "view.patch" && frame.params.patch.some((p: any) => p.path === "/phase" && p.value === phase),
+      frame.method === "view.patch" &&
+      frame.params.patch.some((p: any) => p.path === "/phase" && p.value === phase),
   );
 
 // scenario: only workerd runs these two Process objects, real RPC and platform alarms.
@@ -513,10 +556,15 @@ it("scenario: W1 and W6, the door receives waiting then answered 8 and both obje
     });
     await changed(client, "waiting");
     const patch = await changed(client, "answered");
-    expect(patch.params.patch).toEqual(expect.arrayContaining([{ op: "replace", path: "/value", value: 8 }]));
+    expect(patch.params.patch).toEqual(
+      expect.arrayContaining([{ op: "replace", path: "/value", value: 8 }]),
+    );
     await until(
       "idle alarms",
-      async () => [await instance.process(requester).savedAlarm(), await instance.process(responder).savedAlarm()],
+      async () => [
+        await instance.process(requester).savedAlarm(),
+        await instance.process(responder).savedAlarm(),
+      ],
       (alarms) => Arr.every(alarms, (at) => at == null),
     );
   });
@@ -550,7 +598,10 @@ it("scenario: W2, aborting the target after its wake preserves one request and o
             .process(responder)
             .abort()
             .then((value: unknown) => {
-              fixture.diagnostics?.note("abort.result", { status: "fulfilled", value: value ?? null });
+              fixture.diagnostics?.note("abort.result", {
+                status: "fulfilled",
+                value: value ?? null,
+              });
             })
             .catch((cause: unknown) => {
               fixture.diagnostics?.note("abort.result", {
@@ -563,11 +614,17 @@ it("scenario: W2, aborting the target after its wake preserves one request and o
 
         await changed(client, "answered");
         await answer(instance, "requester:1", "eviction");
-        expect(Arr.filter(await facts(instance, "requester:1/outbox"), (r) => r.ref === "eviction")).toHaveLength(1);
+        expect(
+          Arr.filter(await facts(instance, "requester:1/outbox"), (r) => r.ref === "eviction"),
+        ).toHaveLength(1);
         const inbox = await facts(instance, "responder:1/inbox");
-        expect(Arr.filter(inbox, (r) => r.m?._tag === "request" && r.m.ref === "eviction")).toHaveLength(1);
+        expect(
+          Arr.filter(inbox, (r) => r.m?._tag === "request" && r.m.ref === "eviction"),
+        ).toHaveLength(1);
         const answers = await facts(instance, "requester:1/inbox");
-        expect(Arr.filter(answers, (r) => r.m?._tag === "answer" && r.m.ref === "eviction")).toHaveLength(1);
+        expect(
+          Arr.filter(answers, (r) => r.m?._tag === "answer" && r.m.ref === "eviction"),
+        ).toHaveLength(1);
         await until(
           "the requester has drained its answer",
           () => instance.process(requester).savedAlarm(),
@@ -658,15 +715,22 @@ it("scenario: W5, mail respects a target's brake while another pair completes", 
       expect(healthy).toHaveLength(1);
       expect(healthy[0].m.value).toBe(8);
       expect(down.rev).toBeLessThan(healthy[0].rev);
-      expect(Arr.filter(await facts(instance, "responder:1/inbox"), (r) => r.m?.ref === "braked")).toHaveLength(1);
-      expect(Arr.filter(await facts(instance, "requester:1/inbox"), (r) => r.m?._tag === "answer")).toEqual([]);
+      expect(
+        Arr.filter(await facts(instance, "responder:1/inbox"), (r) => r.m?.ref === "braked"),
+      ).toHaveLength(1);
+      expect(
+        Arr.filter(await facts(instance, "requester:1/inbox"), (r) => r.m?._tag === "answer"),
+      ).toEqual([]);
       expect(await client.call("view.open", { pid: requester })).toMatchObject({
         result: { view: { phase: "waiting", ref: "braked" } },
       });
       expect(await instance.process(responder).savedAlarm()).toBe(down.until);
       const lifecycle = await facts(instance, "processes/responder:1");
       expect(
-        Arr.filter(lifecycle, (r) => r._tag === "restarted" && r.rev > down.rev && r.rev < healthy[0].rev),
+        Arr.filter(
+          lifecycle,
+          (r) => r._tag === "restarted" && r.rev > down.rev && r.rev < healthy[0].rev,
+        ),
       ).toEqual([]);
       expect(Arr.filter(lifecycle, (r) => r._tag === "restarted" && r.rev > down.rev)).toEqual([]);
     },
@@ -691,13 +755,19 @@ const checklistWorld = async (
       const path = yield* Path.Path;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "alarm866-" });
       yield* scopedEnv({ FABRIKA_HOME: home });
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const wrapper = path.join(home, "checklist.ts");
       yield* fs.writeFileString(
         wrapper,
         `export { checklist as program } from ${Formatter.formatJson(path.resolve(import.meta.dirname, "../../../programs/checklist/src/program.ts"))};\n`,
       );
-      const built = yield* build({ out: path.join(home, "dist"), programs: { "fabrika/checklist": wrapper } });
+      const built = yield* build({
+        out: path.join(home, "dist"),
+        programs: { "fabrika/checklist": wrapper },
+      });
       const key = yield* SshsigTest.identity;
       const held = yield* Effect.acquireRelease(heldPort(), (port) => port.release);
 
@@ -743,7 +813,8 @@ const checklistWorld = async (
               from,
             );
 
-            return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
+            return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started)
+              .process;
           },
           connect: () =>
             Effect.runPromiseWith(context)(
@@ -765,12 +836,7 @@ const checklistWorld = async (
             ),
         }),
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(localState()),
-      Effect.provide(SecureRandom.layerWebCrypto),
-      Effect.provide(NodeServices.layer),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(onNode(localState()))),
   );
 };
 
@@ -867,7 +933,10 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "t1041-" });
 
       yield* scopedEnv({ FABRIKA_HOME: home });
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const selections: Record<string, string> = {};
 
       for (const role of ["writer", "reader"] as const) {
@@ -898,7 +967,9 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
       });
 
       const loaded = {
-        snapshot: yield* Snapshot.make(Declarations.all, resolved).pipe(Effect.provide(Digest.layerWebCrypto)),
+        snapshot: yield* Snapshot.make(Declarations.all, resolved).pipe(
+          Effect.provide(Digest.layerWebCrypto),
+        ),
       };
 
       expect(resolved.values.mailUnread, "the repo file's value is read").toBe(2);
@@ -934,10 +1005,14 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
         const project = instance.project(PROJECT);
 
         const start = async (request: Start) =>
-          Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(await project.start(request, from))
-            .process;
+          Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(
+            await project.start(request, from),
+          ).process;
 
-        const code = (role: string) => ({ program: `t1041/${role}`, hash: built.programs[`t1041/${role}`]!.hash });
+        const code = (role: string) => ({
+          program: `t1041/${role}`,
+          hash: built.programs[`t1041/${role}`]!.hash,
+        });
 
         const writer = await start({
           _tag: "first",
@@ -1006,7 +1081,9 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
           Math.max(
             0,
             ...Arr.map(
-              (await (instance as Instance).project(PROJECT).read(stream, 0, "audit")) as Array<any>,
+              (await (instance as Instance)
+                .project(PROJECT)
+                .read(stream, 0, "audit")) as Array<any>,
               (row) => row.body.pos ?? row.pos,
             ),
           );
@@ -1030,7 +1107,10 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
         );
         expect(await send(1), "the first letter is saved").toBe("queued");
         expect(await send(2), "the second letter is saved").toBe("queued");
-        expect(await send(3), "L14: the repo file's cap of 2 unread answers the third letter full").toBe("full");
+        expect(
+          await send(3),
+          "L14: the repo file's cap of 2 unread answers the third letter full",
+        ).toBe("full");
         expect(
           Arr.filter(await lifecycle(), (r) => r._tag === "restarted"),
           "the reader had not started again, so the full answer is the cap's and no read had happened",
@@ -1049,14 +1129,11 @@ it("scenario: T1041 L14, a repo file's mail.unread = 2 makes the third unread le
           () => last("processes/reader:1/acked"),
           (acked) => acked >= end,
         );
-        expect(await send(3), "L14: once the reader read, a resend of the third letter lands").toBe("queued");
+        expect(await send(3), "L14: once the reader read, a resend of the third letter lands").toBe(
+          "queued",
+        );
         expect(await letters(), "the resend is saved").toEqual([1, 2, 3]);
       });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(localState()),
-      Effect.provide(SecureRandom.layerWebCrypto),
-      Effect.provide(NodeServices.layer),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(onNode(localState()))),
   );
 }, 180_000);

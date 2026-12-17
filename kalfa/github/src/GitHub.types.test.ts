@@ -5,6 +5,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Context, Duration, Stream } from "effect";
 import { Data, DateTime, type Effect, type Option, Redacted, Schema, SchemaGetter } from "effect";
+
 import type { Shouter, ShoutedAnswer, ShoutedIssue, ShoutedQuery } from "./GitHub.test-support.ts";
 import { Dispatch, DispatchUnread, ListCheckRuns, ShoutedRuns } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
@@ -47,7 +48,10 @@ const IssuePayload = Schema.Struct({
   labels: Schema.Array(Schema.String),
 });
 
-const DispatchPayload = Schema.Struct({ ref: Schema.String, inputs: Schema.Struct({ any: Schema.String }) });
+const DispatchPayload = Schema.Struct({
+  ref: Schema.String,
+  inputs: Schema.Struct({ any: Schema.String }),
+});
 
 // T1. Plant: widen `RouteName` to `${Method} ${string}`, and every `@ts-expect-error` below is unused.
 const routeText = () => {
@@ -170,7 +174,9 @@ const payloadKeys = () => {
   });
 
   const optionalPermissions = GitHub.route(INSTALLATION_TOKEN, {
-    payload: Schema.Struct({ permissions: Schema.optional(Schema.Struct({ issues: Schema.Literals(["read"]) })) }),
+    payload: Schema.Struct({
+      permissions: Schema.optional(Schema.Struct({ issues: Schema.Literals(["read"]) })),
+    }),
   });
 
   expectTypeOf([optionalBody, optionalPermissions]).toBeArray();
@@ -178,14 +184,18 @@ const payloadKeys = () => {
   const beside = Schema.Struct({ title: Schema.String, titel: Schema.String });
   // @ts-expect-error a key GitHub's body lacks, beside every key it requires
   GitHub.route(CREATE_ISSUE, { payload: beside });
-  // @ts-expect-error labels is a list of texts
-  GitHub.route(CREATE_ISSUE, { payload: Schema.Struct({ title: Schema.String, labels: Schema.Finite }) });
+  GitHub.route(CREATE_ISSUE, {
+    // @ts-expect-error labels is a list of texts
+    payload: Schema.Struct({ title: Schema.String, labels: Schema.Finite }),
+  });
   // @ts-expect-error the cancel route has no body
   GitHub.route(CANCEL, { payload: IssuePayload });
   // @ts-expect-error a route whose body is required cannot be declared without one
   GitHub.route(CREATE_ISSUE);
-  // @ts-expect-error `title` is required, and a value of `undefined` is dropped before it is sent
-  GitHub.route(CREATE_ISSUE, { payload: Schema.Struct({ title: Schema.UndefinedOr(Schema.String) }) });
+  GitHub.route(CREATE_ISSUE, {
+    // @ts-expect-error `title` is required, and a value of `undefined` is dropped before it is sent
+    payload: Schema.Struct({ title: Schema.UndefinedOr(Schema.String) }),
+  });
   // @ts-expect-error nor with an options object that leaves the payload out
   GitHub.route(CREATE_ISSUE, {});
 
@@ -203,7 +213,10 @@ const payloadKeys = () => {
 
   // Where the description leaves an object open, any key fits below it.
   const inputs = GitHub.route(DISPATCH, {
-    payload: Schema.Struct({ ref: Schema.String, inputs: Schema.Struct({ a: Schema.String, b: Schema.Boolean }) }),
+    payload: Schema.Struct({
+      ref: Schema.String,
+      inputs: Schema.Struct({ a: Schema.String, b: Schema.Boolean }),
+    }),
     bodiless: [204],
   });
 
@@ -214,11 +227,15 @@ const payloadKeys = () => {
 // compiles; treat an index signature as closed, and the languages line fails; read only the first member of a `OneOf`,
 // and the `sha` line fails.
 const answerFields = () => {
-  const ok = GitHub.route(CHECK_RUNS, { success: Schema.Struct({ check_runs: Schema.Array(CheckRun) }) });
+  const ok = GitHub.route(CHECK_RUNS, {
+    success: Schema.Struct({ check_runs: Schema.Array(CheckRun) }),
+  });
   const success = Schema.Struct({ check_rnus: Schema.Array(CheckRun) });
   // @ts-expect-error a misspelled field
   GitHub.route(CHECK_RUNS, { success });
-  const nested = Schema.Struct({ check_runs: Schema.Array(Schema.Struct({ nmae: Schema.String })) });
+  const nested = Schema.Struct({
+    check_runs: Schema.Array(Schema.Struct({ nmae: Schema.String })),
+  });
   // @ts-expect-error a misspelled field two levels down
   GitHub.route(CHECK_RUNS, { success: nested });
 
@@ -234,7 +251,9 @@ const answerFields = () => {
 
   // GitHub's `int64` is `number | bigint`; a number fits it. A null on a field GitHub never sends null still compiles.
   const loose = Schema.Struct({
-    check_runs: Schema.Array(Schema.Struct({ id: Schema.Finite, name: Schema.NullOr(Schema.String) })),
+    check_runs: Schema.Array(
+      Schema.Struct({ id: Schema.Finite, name: Schema.NullOr(Schema.String) }),
+    ),
   });
 
   const compiles = GitHub.route(CHECK_RUNS, { success: loose });
@@ -252,7 +271,9 @@ const answerFields = () => {
 
   // A part of the description that is open is checked at run time only: anything fits.
   const zen = GitHub.route(ZEN, { body: "text", success: Schema.String });
-  const languages = GitHub.route(LANGUAGES, { success: Schema.Struct({ anything: Schema.Finite }) });
+  const languages = GitHub.route(LANGUAGES, {
+    success: Schema.Struct({ anything: Schema.Finite }),
+  });
 
   // A field found in one member of a `OneOf` answer compiles; one found in no member does not.
   const result = GitHub.route(MERGE_RESULT, {
@@ -362,10 +383,14 @@ const token = GitHub.route(INSTALLATION_TOKEN, {
 
 const search = GitHub.route(SEARCH_ISSUES, { query: { q: Schema.String } });
 
-const optionalQuery = GitHub.route(CHECK_RUNS, { query: { status: Schema.optionalKey(Schema.Literals(["queued"])) } });
+const optionalQuery = GitHub.route(CHECK_RUNS, {
+  query: { status: Schema.optionalKey(Schema.Literals(["queued"])) },
+});
 
 // The decoded type is not the encoded one: a date a caller holds as a DateTime, GitHub reads as text.
-const dated = GitHub.route(CREATE_ISSUE, { payload: Schema.Struct({ title: Schema.DateTimeUtcFromString }) });
+const dated = GitHub.route(CREATE_ISSUE, {
+  payload: Schema.Struct({ title: Schema.DateTimeUtcFromString }),
+});
 
 // T5. Plant: make every input key optional, and the lines that leave out `params`, `payload` or a required query key compile;
 // type `payload` as the Schema's encoded type, and the `dated` lines swap.
@@ -387,8 +412,11 @@ const inputs = () => {
   const refused1 = GitHub.call(issue, { params: RepoParams, payload: { title: "t", titel: "x" } });
   // @ts-expect-error the issue route requires its payload
   const refused2 = GitHub.call(issue, { params: RepoParams });
-  // @ts-expect-error a payload is the decoded type: a DateTime, not the text it is sent as
-  const refused3 = GitHub.call(dated, { params: RepoParams, payload: { title: "2026-01-01T00:00:00.000Z" } });
+  const refused3 = GitHub.call(dated, {
+    params: RepoParams,
+    // @ts-expect-error a payload is the decoded type: a DateTime, not the text it is sent as
+    payload: { title: "2026-01-01T00:00:00.000Z" },
+  });
   // @ts-expect-error a route with no path name has no `params` key
   const refused4 = GitHub.call(zen, { params: {} });
   // @ts-expect-error a route with path names requires `params`
@@ -405,8 +433,12 @@ const inputs = () => {
   const refused10 = GitHub.call(cancel, { params: { ...RepoParams, run_id: 1 }, payload: {} });
 
   // The input is exactly what the route declared: the path names, and nothing else for the cancel route.
-  expectTypeOf<GitHub.Input<typeof cancel>>().toExtend<{ readonly params: Check.Params<typeof CANCEL> }>();
-  expectTypeOf<{ readonly params: Check.Params<typeof CANCEL> }>().toExtend<GitHub.Input<typeof cancel>>();
+  expectTypeOf<GitHub.Input<typeof cancel>>().toExtend<{
+    readonly params: Check.Params<typeof CANCEL>;
+  }>();
+  expectTypeOf<{ readonly params: Check.Params<typeof CANCEL> }>().toExtend<
+    GitHub.Input<typeof cancel>
+  >();
   expectTypeOf<GitHub.Input<typeof issue>["payload"]>().toEqualTypeOf<{
     readonly title: string;
     readonly body?: string;
@@ -443,10 +475,16 @@ const callType = () => {
   >();
   expectTypeOf(GitHub.call(zen, {})).toEqualTypeOf<Effect.Effect<void, Failures, GitHub.GitHub>>();
   expectTypeOf(
-    GitHub.call(DispatchUnread, { params: { ...RepoParams, workflow_id: "w" }, payload: { ref: "main" } }),
+    GitHub.call(DispatchUnread, {
+      params: { ...RepoParams, workflow_id: "w" },
+      payload: { ref: "main" },
+    }),
   ).toEqualTypeOf<Effect.Effect<void, Failures, GitHub.GitHub>>();
   // A route with a 2xx that has no body, and a success declared: the answer is the success or none.
-  const dispatched = GitHub.call(Dispatch, { params: { ...RepoParams, workflow_id: "w" }, payload: { ref: "main" } });
+  const dispatched = GitHub.call(Dispatch, {
+    params: { ...RepoParams, workflow_id: "w" },
+    payload: { ref: "main" },
+  });
 
   expectTypeOf<Done<typeof dispatched>>().toEqualTypeOf<
     Option.Option<{ readonly workflow_run_id: number; readonly run_url: string }>
@@ -532,7 +570,11 @@ const routeOptions = () => {
     GitHub.route(ZEN, { body: "text", success: Schema.String }),
     GitHub.route("GET /octocat", { body: "text", success: Schema.String }),
     GitHub.route(ZEN, { body: "text", success: Counted }),
-    GitHub.route(README, { body: "text", accept: "application/vnd.github.raw+json", success: Schema.String }),
+    GitHub.route(README, {
+      body: "text",
+      accept: "application/vnd.github.raw+json",
+      success: Schema.String,
+    }),
     GitHub.route(ZEN, { body: "text", auth: "none", success: Schema.String }),
     GitHub.route(GET_REPO, { auth: "none" }),
     GitHub.route(GET_REPO, { accept: "application/vnd.github+json" }),
@@ -583,7 +625,9 @@ const callOptions = () => {
   const none = GitHub.call(zenText, {}, { token: Redacted.make("t") });
 
   expectTypeOf([ok, plain, none]).toBeArray();
-  expectTypeOf(GitHub.call(zenText, {})).toEqualTypeOf<Effect.Effect<string, Failures, GitHub.GitHub>>();
+  expectTypeOf(GitHub.call(zenText, {})).toEqualTypeOf<
+    Effect.Effect<string, Failures, GitHub.GitHub>
+  >();
   expectTypeOf(GitHub.call(repo, { params }, { token: Redacted.make("t") })).toEqualTypeOf<
     Effect.Effect<{ readonly id: number }, Failures, GitHub.GitHub>
   >();
@@ -626,14 +670,21 @@ const everyWay = () => {
   expectTypeOf(zen.auth).toEqualTypeOf<"login">();
 
   // A type argument for the settings: it may say only what the options say.
-  const agreeing = GitHub.route<typeof GET_REPO, never, None, never, { body: "text" }>(GET_REPO, { body: "text" });
+  const agreeing = GitHub.route<typeof GET_REPO, never, None, never, { body: "text" }>(GET_REPO, {
+    body: "text",
+  });
   expectTypeOf(agreeing.body).toEqualTypeOf<"text">();
   // @ts-expect-error the type says text, and no options say it
   const bareText = GitHub.route<typeof GET_REPO, never, None, never, { body: "text" }>(GET_REPO);
-  // @ts-expect-error the type says none, and the options say nothing
-  const emptyNone = GitHub.route<typeof GET_REPO, never, None, never, { auth: "none" }>(GET_REPO, {});
+  const emptyNone = GitHub.route<typeof GET_REPO, never, None, never, { auth: "none" }>(
+    GET_REPO,
+    // @ts-expect-error the type says none, and the options say nothing
+    {},
+  );
   // @ts-expect-error the type says none, and the options leave `auth` out
-  const noAuth = GitHub.route<typeof ZEN, never, None, never, { body: "text"; auth: "none" }>(ZEN, { body: "text" });
+  const noAuth = GitHub.route<typeof ZEN, never, None, never, { body: "text"; auth: "none" }>(ZEN, {
+    body: "text",
+  });
   // A type argument whose keys are optional leaves both open.
   const viaTypeArgument = GitHub.route<typeof GET_REPO, never, None, never, Open>(GET_REPO, {});
   expectTypeOf(viaTypeArgument.body).toEqualTypeOf<"json" | "text">();
@@ -668,7 +719,11 @@ const everyWay = () => {
 
   // A token: taken where the route sends the login, refused wherever it may send none.
   const token = { token: Redacted.make("t") };
-  const taken = [GitHub.call(bare, input, token), GitHub.call(text, input, token), GitHub.call(zen, {}, token)];
+  const taken = [
+    GitHub.call(bare, input, token),
+    GitHub.call(text, input, token),
+    GitHub.call(zen, {}, token),
+  ];
   // @ts-expect-error a route declared none sends no token
   const noneToken = GitHub.call(none, input, token);
   // @ts-expect-error a route that may be none drops a token
@@ -749,7 +804,9 @@ const pagesType = (
   // The Stream gives the success, fails as `call` does, and needs the service and the Schemas' services.
   const listed = GitHub.pages(ListCheckRuns, { params, query });
 
-  expectTypeOf(listed).toEqualTypeOf<Stream.Stream<GitHub.Success<typeof ListCheckRuns>, Failures, GitHub.GitHub>>();
+  expectTypeOf(listed).toEqualTypeOf<
+    Stream.Stream<GitHub.Success<typeof ListCheckRuns>, Failures, GitHub.GitHub>
+  >();
   expectTypeOf<StreamParts<typeof listed>["gives"]>().toEqualTypeOf<{
     readonly check_runs: ReadonlyArray<{
       readonly id: number;
@@ -781,9 +838,13 @@ const pagesType = (
   // @ts-expect-error a PUT
   const put = GitHub.pages(GitHub.route(STAR), { params: RepoParams });
   // @ts-expect-error a PATCH
-  const patch = GitHub.pages(GitHub.route(UPDATE_ISSUE), { params: { ...RepoParams, issue_number: 1 } });
+  const patch = GitHub.pages(GitHub.route(UPDATE_ISSUE), {
+    params: { ...RepoParams, issue_number: 1 },
+  });
   // @ts-expect-error a DELETE
-  const del = GitHub.pages(GitHub.route(DELETE_COMMENT), { params: { ...RepoParams, comment_id: 1 } });
+  const del = GitHub.pages(GitHub.route(DELETE_COMMENT), {
+    params: { ...RepoParams, comment_id: 1 },
+  });
   // @ts-expect-error a GET with no declared success has nothing to read
   const unread = GitHub.pages(unreadList, { params, query });
   // @ts-expect-error a GET with a 204 beside its 200 has a page with no body
@@ -791,7 +852,10 @@ const pagesType = (
 
   // The ways an `Op` can be typed.
   // @ts-expect-error explicit type arguments do not skip the check
-  const explicit = GitHub.pages<typeof issue>(issue, { params: RepoParams, payload: { title: "t" } });
+  const explicit = GitHub.pages<typeof issue>(issue, {
+    params: RepoParams,
+    payload: { title: "t" },
+  });
   // A union of a route that may be read and one that may not is refused, so the first route does not carry the second.
   const mixed = either ? ListCheckRuns : issue;
   // @ts-expect-error a union is read member by member, and the POST is one
@@ -801,7 +865,11 @@ const pagesType = (
   const both = GitHub.pages(gets, { params, query });
 
   expectTypeOf(both).toEqualTypeOf<
-    Stream.Stream<GitHub.Success<typeof ListCheckRuns> | GitHub.Success<typeof ListBranches>, Failures, GitHub.GitHub>
+    Stream.Stream<
+      GitHub.Success<typeof ListCheckRuns> | GitHub.Success<typeof ListBranches>,
+      Failures,
+      GitHub.GitHub
+    >
   >();
 
   // A route typed over several route names is refused as a whole, with an input as wide as the route, so only the route can

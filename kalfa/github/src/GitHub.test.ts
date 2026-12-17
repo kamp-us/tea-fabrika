@@ -1,7 +1,19 @@
 // T26 and T27: what `GitHub.route` makes from a route text. The type laws are in GitHub.types.test.ts; these run, so a
 // route that compiles but carries the wrong method or path is caught before `call` (ticket 1944's second slice) reads it.
 import { assert, describe, expect, it } from "@effect/vitest";
-import { Cause, DateTime, Duration, Effect, Exit, Inspectable, Option, Predicate, Redacted, Schema } from "effect";
+import {
+  Cause,
+  DateTime,
+  Duration,
+  Effect,
+  Exit,
+  Inspectable,
+  Option,
+  Predicate,
+  Redacted,
+  Schema,
+} from "effect";
+
 import {
   answerBody,
   checkCallCompletion,
@@ -126,7 +138,10 @@ it("T27 vector: a made Route holds a declared part as an own key, and holds no k
   expect(held(GitHub.route(CHECK_RUNS, { query: { per_page: Schema.Int } }))).toEqual(["query"]);
   expect(held(GitHub.route(CHECK_RUNS, { success: answer }))).toEqual(["success"]);
   expect(held(GitHub.route(CREATE_ISSUE, { payload: TitleOnly }))).toEqual(["payload"]);
-  expect(held(GitHub.route(DISPATCH, { payload: RefOnly, bodiless: [204] }))).toEqual(["bodiless", "payload"]);
+  expect(held(GitHub.route(DISPATCH, { payload: RefOnly, bodiless: [204] }))).toEqual([
+    "bodiless",
+    "payload",
+  ]);
   expect(held(GitHub.route(DISPATCH, { payload: RefOnly, success, bodiless: [204] }))).toEqual([
     "bodiless",
     "payload",
@@ -185,8 +200,14 @@ describe("C1, the path", () => {
         const slotName = SLOTS[slot] ?? "ref";
         const route = ListCheckRuns.route;
 
-        const call = (params: { readonly owner: string; readonly repo: string; readonly ref: string }) =>
-          observed(GitHub.call(ListCheckRuns, { params, query: { per_page: 1 } }), () => json({ check_runs: [] }));
+        const call = (params: {
+          readonly owner: string;
+          readonly repo: string;
+          readonly ref: string;
+        }) =>
+          observed(GitHub.call(ListCheckRuns, { params, query: { per_page: 1 } }), () =>
+            json({ check_runs: [] }),
+          );
 
         for (const variant of textVariants(base[slotName], length)) {
           const params = withSlot(base, slotName, variant.value);
@@ -253,7 +274,11 @@ describe("C1, the path", () => {
             expect(requests[0]?.path, number.name).toBe(
               `/repos/${enc(owner)}/${enc(repo)}/actions/runs/${number.value}/cancel`,
             );
-            expect(requests[0]?.params, number.name).toEqual({ owner, repo, run_id: String(number.value) });
+            expect(requests[0]?.params, number.name).toEqual({
+              owner,
+              repo,
+              run_id: String(number.value),
+            });
           }
         }
 
@@ -268,7 +293,11 @@ describe("C1, the path", () => {
           expect(requests[0]?.path, `k: a bigint, ${big}`).toBe(
             `/repos/${enc(owner)}/${enc(repo)}/actions/runs/${big.toString(10)}/cancel`,
           );
-          expect(requests[0]?.params, `k: a bigint, ${big}`).toEqual({ owner, repo, run_id: big.toString(10) });
+          expect(requests[0]?.params, `k: a bigint, ${big}`).toEqual({
+            owner,
+            repo,
+            run_id: big.toString(10),
+          });
         }
       }),
     { arbitrary: { seed: SEED, runs: 300 } },
@@ -276,7 +305,8 @@ describe("C1, the path", () => {
 });
 
 /** The value of a success. */
-const succeeded = <A, E>(exit: Exit.Exit<A, E>): A | undefined => (Exit.isSuccess(exit) ? exit.value : undefined);
+const succeeded = <A, E>(exit: Exit.Exit<A, E>): A | undefined =>
+  Exit.isSuccess(exit) ? exit.value : undefined;
 
 // ---- C2, the query
 
@@ -327,8 +357,17 @@ describe("C2, the query", () => {
         }
 
         // A boolean that is false, and a number that is zero, are given.
-        for (const query of [{}, { all: false }, { all: true }, { all: false, per_page: 0 }, { per_page: perPage }]) {
-          const { exit, requests } = yield* observed(GitHub.call(ListNotifications, { query }), () => json([]));
+        for (const query of [
+          {},
+          { all: false },
+          { all: true },
+          { all: false, per_page: 0 },
+          { per_page: perPage },
+        ]) {
+          const { exit, requests } = yield* observed(
+            GitHub.call(ListNotifications, { query }),
+            () => json([]),
+          );
 
           expect(Exit.isSuccess(exit)).toBe(true);
           assert.deepStrictEqual(requests[0]?.query, given(query));
@@ -386,7 +425,12 @@ describe("C3, a left-out field is never sent", () => {
           { title: a, body: undefined },
           { title: a },
           { title: "", body: "", assignee: "", milestone: 0, labels: [], assignees: [] },
-          { title: a, assignee: null, milestone: null, labels: [{ name: b, description: null, color: undefined }] },
+          {
+            title: a,
+            assignee: null,
+            milestone: null,
+            labels: [{ name: b, description: null, color: undefined }],
+          },
           {
             title: a,
             labels: [
@@ -394,13 +438,25 @@ describe("C3, a left-out field is never sent", () => {
               { name: c, color: "" },
             ],
           },
-          { title: a, body: b, assignee: c, milestone: n, labels: [{ name: b }], assignees: [a, b, ""] },
-          { title: a, body: picks % 2 === 0 ? undefined : b, labels: picks % 3 === 0 ? [] : [{ name: c }] },
+          {
+            title: a,
+            body: b,
+            assignee: c,
+            milestone: n,
+            labels: [{ name: b }],
+            assignees: [a, b, ""],
+          },
+          {
+            title: a,
+            body: picks % 2 === 0 ? undefined : b,
+            labels: picks % 3 === 0 ? [] : [{ name: c }],
+          },
         ];
 
         for (const payload of issues) {
-          const { exit, requests } = yield* observed(GitHub.call(CreateIssue, { params: OWNER, payload }), () =>
-            json({}, 201),
+          const { exit, requests } = yield* observed(
+            GitHub.call(CreateIssue, { params: OWNER, payload }),
+            () => json({}, 201),
           );
 
           expect(Exit.isSuccess(exit), JSON.stringify(payload)).toBe(true);
@@ -445,7 +501,14 @@ describe("C3, a left-out field is never sent", () => {
               [`${b}4`, null],
             ]),
           },
-          { ref: a, inputs: { x: { y: { z: undefined, w: n } }, list: [{ k: undefined, v: 2 }], u: undefined } },
+          {
+            ref: a,
+            inputs: {
+              x: { y: { z: undefined, w: n } },
+              list: [{ k: undefined, v: 2 }],
+              u: undefined,
+            },
+          },
         ];
 
         for (const payload of dispatches) {
@@ -480,7 +543,11 @@ describe("C3, a left-out field is never sent", () => {
         const refused: ReadonlyArray<{
           readonly name: string;
           readonly route: string;
-          readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+          readonly program: Effect.Effect<
+            unknown,
+            GitHub.GitHubError | GitHub.RateLimited,
+            GitHub.GitHub
+          >;
         }> = [
           {
             name: "v: a hole in an array",
@@ -501,7 +568,10 @@ describe("C3, a left-out field is never sent", () => {
           {
             name: "w: NaN",
             route: CreateIssue.route,
-            program: GitHub.call(CreateIssue, { params: OWNER, payload: { title: a, milestone: Number.NaN } }),
+            program: GitHub.call(CreateIssue, {
+              params: OWNER,
+              payload: { title: a, milestone: Number.NaN },
+            }),
           },
           {
             name: "w: Infinity",
@@ -527,7 +597,10 @@ describe("C3, a left-out field is never sent", () => {
           {
             name: "x: a key the permissions lack",
             route: MakeToken.route,
-            program: GitHub.call(MakeToken, { params: { installation_id: 1 }, payload: extraToken }),
+            program: GitHub.call(MakeToken, {
+              params: { installation_id: 1 },
+              payload: extraToken,
+            }),
           },
         ];
 
@@ -540,12 +613,15 @@ describe("C3, a left-out field is never sent", () => {
 
         // With nothing to send, the Request has no `body` key at all, not a `body` of `undefined`.
         const bodiless = [
-          yield* observed(GitHub.call(CancelRun, { params: { ...OWNER, run_id: n } }), () => json({}, 202)),
+          yield* observed(GitHub.call(CancelRun, { params: { ...OWNER, run_id: n } }), () =>
+            json({}, 202),
+          ),
           yield* observed(GitHub.call(MakeToken, { params: { installation_id: n } }), () =>
             json({ token: a, expires_at: "2026-11-22T00:00:00.000Z" }, 201),
           ),
-          yield* observed(GitHub.call(ListCheckRuns, { params: { ...OWNER, ref: a }, query: { per_page: 1 } }), () =>
-            json({ check_runs: [] }),
+          yield* observed(
+            GitHub.call(ListCheckRuns, { params: { ...OWNER, ref: a }, query: { per_page: 1 } }),
+            () => json({ check_runs: [] }),
           ),
         ];
 
@@ -573,7 +649,10 @@ describe("C4, the answer", () => {
         for (const each of [list, [], list.slice(0, 1)]) {
           for (const printing of printings(answerBody(each))) {
             const { exit } = yield* observed(
-              GitHub.call(ListCheckRuns, { params: { owner: "o", repo: "r", ref: "main" }, query: { per_page: 1 } }),
+              GitHub.call(ListCheckRuns, {
+                params: { owner: "o", repo: "r", ref: "main" },
+                query: { per_page: 1 },
+              }),
               () => text(printing.body),
             );
 
@@ -584,13 +663,25 @@ describe("C4, the answer", () => {
         // The decoded type is not the encoded one: a date.
         const iso = DateTime.formatIso(DateTime.makeUnsafe(expires));
 
-        const made = yield* observed(GitHub.call(MakeToken, { params: { installation_id: 1 }, payload: {} }), () =>
-          json({ token, expires_at: iso, permissions: { issues: "read" }, repository_selection: "all" }, 201),
+        const made = yield* observed(
+          GitHub.call(MakeToken, { params: { installation_id: 1 }, payload: {} }),
+          () =>
+            json(
+              {
+                token,
+                expires_at: iso,
+                permissions: { issues: "read" },
+                repository_selection: "all",
+              },
+              201,
+            ),
         );
 
         assert.deepStrictEqual(
           succeeded(made.exit),
-          Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String, expires_at: Schema.DateTimeUtcFromString }))({
+          Schema.decodeUnknownSync(
+            Schema.Struct({ token: Schema.String, expires_at: Schema.DateTimeUtcFromString }),
+          )({
             token,
             expires_at: iso,
           }),
@@ -599,7 +690,10 @@ describe("C4, the answer", () => {
         // A dispatch: 204 has no body to read, 200 has one.
         const dispatch = (reply: GitHub.Reply) =>
           observed(
-            GitHub.call(Dispatch, { params: { owner: "o", repo: "r", workflow_id: "w" }, payload: { ref: "main" } }),
+            GitHub.call(Dispatch, {
+              params: { owner: "o", repo: "r", workflow_id: "w" },
+              payload: { ref: "main" },
+            }),
             () => reply,
           );
 
@@ -607,16 +701,25 @@ describe("C4, the answer", () => {
         const body = yield* dispatch(json({ workflow_run_id: 1, run_url: url, html_url: url }));
 
         assert.deepStrictEqual(succeeded(empty.exit), Option.none());
-        assert.deepStrictEqual(succeeded(body.exit), Option.some({ workflow_run_id: 1, run_url: url }));
+        assert.deepStrictEqual(
+          succeeded(body.exit),
+          Option.some({ workflow_run_id: 1, run_url: url }),
+        );
 
         // With nothing declared to read, an answer is `void`: the body is not read, whatever it is.
         const unread = yield* observed(
-          GitHub.call(DispatchUnread, { params: { owner: "o", repo: "r", workflow_id: "w" }, payload: { ref: run } }),
+          GitHub.call(DispatchUnread, {
+            params: { owner: "o", repo: "r", workflow_id: "w" },
+            payload: { ref: run },
+          }),
           () => text("<not json>", 200),
         );
 
         const unread204 = yield* observed(
-          GitHub.call(DispatchUnread, { params: { owner: "o", repo: "r", workflow_id: "w" }, payload: { ref: run } }),
+          GitHub.call(DispatchUnread, {
+            params: { owner: "o", repo: "r", workflow_id: "w" },
+            payload: { ref: run },
+          }),
           () => text("", 204),
         );
 
@@ -640,7 +743,10 @@ const ROUTE = ListCheckRuns.route;
 
 // A function, so a missing `call` fails each law that uses it, not the whole file.
 const callRuns = () =>
-  GitHub.call(ListCheckRuns, { params: { owner: "o", repo: "r", ref: "main" }, query: { per_page: 1 } });
+  GitHub.call(ListCheckRuns, {
+    params: { owner: "o", repo: "r", ref: "main" },
+    query: { per_page: 1 },
+  });
 
 // C5. Plant: decode with `Effect.orDie`; report the side as `input`; leave out the cause.
 describe("C5, an answer that cannot be read", () => {
@@ -668,7 +774,10 @@ describe("C5, an answer that cannot be read", () => {
             name: "G: an id is a text, three levels down",
             body: JSON.stringify({ check_runs: [{ ...one, id: String(one.id) }, ...rest] }),
           },
-          { name: "G: a status is a number", body: JSON.stringify({ check_runs: [{ ...one, status: at }, ...rest] }) },
+          {
+            name: "G: a status is a number",
+            body: JSON.stringify({ check_runs: [{ ...one, status: at }, ...rest] }),
+          },
           {
             name: "G: a name is an object",
             body: JSON.stringify({ check_runs: [...rest, { ...one, name: { mark } }] }),
@@ -676,7 +785,9 @@ describe("C5, an answer that cannot be read", () => {
           { name: "H: the list is missing", body: JSON.stringify({ total_count: 0 }) },
           {
             name: "H: a name is missing",
-            body: JSON.stringify({ check_runs: [{ id: 1, status: "queued", conclusion: null }, ...rest] }),
+            body: JSON.stringify({
+              check_runs: [{ id: 1, status: "queued", conclusion: null }, ...rest],
+            }),
           },
           {
             name: "I: a status outside the literals",
@@ -779,7 +890,10 @@ describe("C6, GitHub's 4xx", () => {
           },
           {
             name: "L: every field",
-            reply: json({ message, documentation_url: `https://docs.github.com/${slug}`, errors }, status),
+            reply: json(
+              { message, documentation_url: `https://docs.github.com/${slug}`, errors },
+              status,
+            ),
             expect: { message, documentationUrl: `https://docs.github.com/${slug}`, errors },
           },
           { name: "O: an empty object", reply: json({}, status), expect: {} },
@@ -791,10 +905,17 @@ describe("C6, GitHub's 4xx", () => {
           // 1945, (j): `errors` as the one text GitHub sends beside the others, alone, and with a field of another kind.
           {
             name: "j: errors as one text, beside message and documentation_url",
-            reply: json({ message, documentation_url: `https://docs.github.com/${slug}`, errors: echo }, status),
+            reply: json(
+              { message, documentation_url: `https://docs.github.com/${slug}`, errors: echo },
+              status,
+            ),
             expect: { message, documentationUrl: `https://docs.github.com/${slug}`, errors: echo },
           },
-          { name: "j: errors as one text, alone", reply: json({ errors: echo }, status), expect: { errors: echo } },
+          {
+            name: "j: errors as one text, alone",
+            reply: json({ errors: echo }, status),
+            expect: { errors: echo },
+          },
           {
             name: "j: a number where documentation_url is a text keeps the others",
             reply: json({ message, documentation_url: number, errors: echo }, status),
@@ -807,7 +928,10 @@ describe("C6, GitHub's 4xx", () => {
           },
           {
             name: "j: errors as null keeps the message and the address",
-            reply: json({ message, documentation_url: `https://docs.github.com/${slug}`, errors: null }, status),
+            reply: json(
+              { message, documentation_url: `https://docs.github.com/${slug}`, errors: null },
+              status,
+            ),
             expect: { message, documentationUrl: `https://docs.github.com/${slug}` },
           },
         ];
@@ -826,9 +950,10 @@ describe("C6, GitHub's 4xx", () => {
             expect(reason.status, each.name).toBe(status);
 
             for (const key of ["message", "documentationUrl", "errors"] as const) {
-              expect(Object.hasOwn(reason, key), `${each.name}: ${key} is there exactly when GitHub sent it`).toBe(
-                Object.hasOwn(each.expect, key),
-              );
+              expect(
+                Object.hasOwn(reason, key),
+                `${each.name}: ${key} is there exactly when GitHub sent it`,
+              ).toBe(Object.hasOwn(each.expect, key));
             }
 
             // `message` is also the name of an error's own text, so a field that GitHub left out is read as given only when it is there.
@@ -837,7 +962,11 @@ describe("C6, GitHub's 4xx", () => {
             }
 
             if (Object.hasOwn(each.expect, "documentationUrl")) {
-              assert.deepStrictEqual(reason.documentationUrl, each.expect.documentationUrl, each.name);
+              assert.deepStrictEqual(
+                reason.documentationUrl,
+                each.expect.documentationUrl,
+                each.name,
+              );
             }
 
             if (Object.hasOwn(each.expect, "errors")) {
@@ -866,7 +995,9 @@ describe("C7, other statuses", () => {
     ({ informational, redirect, beyond, success }) =>
       Effect.gen(function* () {
         for (const status of [informational, redirect, beyond, 600]) {
-          const { exit } = yield* observed(callRuns(), () => json({ check_runs: [], message: "nope" }, status));
+          const { exit } = yield* observed(callRuns(), () =>
+            json({ check_runs: [], message: "nope" }, status),
+          );
           const found = reasonHeld(exit);
 
           expect(found?.operation).toBe(ROUTE);
@@ -879,8 +1010,9 @@ describe("C7, other statuses", () => {
           }
         }
 
-        const { exit } = yield* observed(GitHub.call(CancelRun, { params: { owner: "o", repo: "r", run_id: 1 } }), () =>
-          json({}, success),
+        const { exit } = yield* observed(
+          GitHub.call(CancelRun, { params: { owner: "o", repo: "r", run_id: 1 } }),
+          () => json({}, success),
         );
 
         assert.deepStrictEqual(succeeded(exit), {});
@@ -894,7 +1026,10 @@ describe("C7, other statuses", () => {
 
         const passed = yield* Effect.exit(
           callRuns().pipe(
-            Effect.provideService(GitHub.GitHub, { send: () => Effect.fail(limited), poll: Duration.seconds(1) }),
+            Effect.provideService(GitHub.GitHub, {
+              send: () => Effect.fail(limited),
+              poll: Duration.seconds(1),
+            }),
           ),
         );
 
@@ -964,7 +1099,10 @@ const TEMPLATE_MARKS = ['"', "\\", "{", "}", "[", "]", "{repo}"] as const;
 
 const attributesText = (span: { readonly attributes: ReadonlyMap<string, unknown> }): string =>
   [...span.attributes]
-    .map(([key, value]) => `${key}=${Predicate.isBigInt(value) ? String(value) : JSON.stringify(value)}`)
+    .map(
+      ([key, value]) =>
+        `${key}=${Predicate.isBigInt(value) ? String(value) : JSON.stringify(value)}`,
+    )
     .join("\n");
 
 // C9. Plant: name the span `GitHub.call`; add the filled path as `url.full`; give `GitHubError` a `message` from its
@@ -997,14 +1135,22 @@ describe("C9, the span", () => {
         for (const marker of markers) {
           const places: ReadonlyArray<{
             readonly name: string;
-            readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+            readonly program: Effect.Effect<
+              unknown,
+              GitHub.GitHubError | GitHub.RateLimited,
+              GitHub.GitHub
+            >;
             readonly reply: GitHub.Reply;
             // The route a place calls when it is not the check runs route, and false when `call` refuses before it sends.
             readonly operation?: { readonly method: GitHub.Method; readonly route: string };
             readonly sends?: false;
           }> = [
             { name: "a path value", program: runs(marker), reply: json({ check_runs: [] }) },
-            { name: "a query value", program: runs("main", marker), reply: json({ check_runs: [] }) },
+            {
+              name: "a query value",
+              program: runs("main", marker),
+              reply: json({ check_runs: [] }),
+            },
             {
               name: "a payload value",
               program: GitHub.call(CreateIssue, { params: OWNER, payload: { title: marker } }),
@@ -1014,9 +1160,15 @@ describe("C9, the span", () => {
             {
               name: "a read answer field",
               program: runs("main"),
-              reply: json({ check_runs: [{ id: 1, name: marker, status: "queued", conclusion: null }] }),
+              reply: json({
+                check_runs: [{ id: 1, name: marker, status: "queued", conclusion: null }],
+              }),
             },
-            { name: "an unread answer field", program: runs("main"), reply: json({ check_runs: [], other: marker }) },
+            {
+              name: "an unread answer field",
+              program: runs("main"),
+              reply: json({ check_runs: [], other: marker }),
+            },
             { name: "a 4xx message", program: runs("main"), reply: json({ message: marker }, 422) },
             {
               name: "a 4xx errors value",
@@ -1085,7 +1237,10 @@ describe("C9, the span", () => {
             const held = reasonHeld(exit);
 
             if (Predicate.isTagged(held?.reason, "Undecodable")) {
-              expect(held?.reason.message, `${label}: Undecodable.message holds the marker`).not.toContain(tag);
+              expect(
+                held?.reason.message,
+                `${label}: Undecodable.message holds the marker`,
+              ).not.toContain(tag);
             }
 
             if (Exit.isFailure(exit)) {
@@ -1108,7 +1263,10 @@ describe("C9, the span", () => {
       }),
     { arbitrary: { seed: SEED, runs: 200 } },
   );
-  it.effect("scenario: interrupting a blocked call ends its span without the caller's cause", interruptedCall);
+  it.effect(
+    "scenario: interrupting a blocked call ends its span without the caller's cause",
+    interruptedCall,
+  );
 });
 
 // ---- C11, a Schema that may be async stays an Effect
@@ -1132,10 +1290,13 @@ describe("C11, a Schema that may be async stays an Effect", () => {
 
         expect(Exit.isSuccess(runs.exit)).toBe(true);
         assert.deepStrictEqual(runs.requests[0]?.query, { per_page: 1, check_name: shout(name) });
-        assert.deepStrictEqual(succeeded(runs.exit), { check_runs: [{ id: 1, name: shout(answer) }] });
+        assert.deepStrictEqual(succeeded(runs.exit), {
+          check_runs: [{ id: 1, name: shout(answer) }],
+        });
 
-        const issue = yield* observed(GitHub.call(ShoutedIssue, { params: OWNER, payload: { title } }), () =>
-          json({}, 201),
+        const issue = yield* observed(
+          GitHub.call(ShoutedIssue, { params: OWNER, payload: { title } }),
+          () => json({}, 201),
         ).pipe(Effect.provideService(Shouter, service));
 
         expect(Exit.isSuccess(issue.exit)).toBe(true);
@@ -1174,7 +1335,11 @@ describe("C12, a text answer", () => {
           const body = answer.value;
 
           const plain = yield* observed(GitHub.call(ZenAsLogin, {}), () => text(body));
-          assert.deepStrictEqual(succeeded(plain.exit), Schema.decodeUnknownSync(Schema.String)(body), answer.name);
+          assert.deepStrictEqual(
+            succeeded(plain.exit),
+            Schema.decodeUnknownSync(Schema.String)(body),
+            answer.name,
+          );
           expect(Exit.isSuccess(plain.exit), answer.name).toBe(true);
 
           const none = yield* observed(GitHub.call(Zen, {}), () => text(body, 200));
@@ -1182,7 +1347,11 @@ describe("C12, a text answer", () => {
 
           // A Schema from a text to a Struct is read from the raw text.
           const counted = yield* observed(GitHub.call(ZenCounted, {}), () => text(body));
-          assert.deepStrictEqual(succeeded(counted.exit), { text: body, length: body.length }, answer.name);
+          assert.deepStrictEqual(
+            succeeded(counted.exit),
+            { text: body, length: body.length },
+            answer.name,
+          );
 
           // With nothing declared to read, the answer is `void`, whatever the text.
           const unread = yield* observed(GitHub.call(ZenUnread, {}), () => text(body));
@@ -1217,7 +1386,9 @@ describe("C13, who a request is sent as", () => {
         const given0 = given.requests[0]?.auth;
 
         expect(given0?._tag, "g: a token given").toBe("Token");
-        expect(given0?._tag === "Token" ? Redacted.value(given0.token) : undefined).toBe(drawn.token);
+        expect(given0?._tag === "Token" ? Redacted.value(given0.token) : undefined).toBe(
+          drawn.token,
+        );
 
         const none = yield* repo();
 
@@ -1226,9 +1397,10 @@ describe("C13, who a request is sent as", () => {
         const textual = yield* observed(GitHub.call(ZenAsLogin, {}, { token }), () => text("z"));
         const textual0 = textual.requests[0]?.auth;
 
-        expect(textual0?._tag === "Token" ? Redacted.value(textual0.token) : undefined, "g: a text route").toBe(
-          drawn.token,
-        );
+        expect(
+          textual0?._tag === "Token" ? Redacted.value(textual0.token) : undefined,
+          "g: a text route",
+        ).toBe(drawn.token);
 
         // (g) A route that sends no token sends none, and a token forced past the types is a defect and no request.
         const bare = yield* observed(GitHub.call(Zen, {}), () => text("z"));
@@ -1237,17 +1409,22 @@ describe("C13, who a request is sent as", () => {
 
         const secret = `ghp_zq${drawn.length.toString(36)}x${drawn.token}`;
 
-        const forced = yield* observed(GitHub.call(Zen, {}, untyped({ token: Redacted.make(secret) })), () =>
-          text("z"),
+        const forced = yield* observed(
+          GitHub.call(Zen, {}, untyped({ token: Redacted.make(secret) })),
+          () => text("z"),
         );
 
-        expect(Exit.isFailure(forced.exit) && Cause.hasDies(forced.exit.cause), "g: a token past the types dies").toBe(
-          true,
-        );
+        expect(
+          Exit.isFailure(forced.exit) && Cause.hasDies(forced.exit.cause),
+          "g: a token past the types dies",
+        ).toBe(true);
         expect(forced.requests, "g: nothing sent").toHaveLength(0);
 
         if (Exit.isFailure(forced.exit)) {
-          const rendered = [Cause.pretty(forced.exit.cause), String(Cause.squash(forced.exit.cause))].join("\n");
+          const rendered = [
+            Cause.pretty(forced.exit.cause),
+            String(Cause.squash(forced.exit.cause)),
+          ].join("\n");
 
           expect(rendered, "g: the route").toContain("GET /zen");
 
@@ -1261,7 +1438,12 @@ describe("C13, who a request is sent as", () => {
 
         expect(asked.requests[0]?.accept, "h: declared").toBe("application/vnd.github.raw+json");
 
-        for (const request of [given.requests[0], none.requests[0], bare.requests[0], textual.requests[0]]) {
+        for (const request of [
+          given.requests[0],
+          none.requests[0],
+          bare.requests[0],
+          textual.requests[0],
+        ]) {
           expect(Object.hasOwn(request ?? {}, "accept"), "h: undeclared").toBe(false);
         }
       }),
@@ -1279,12 +1461,18 @@ describe("C14, a 5xx", () => {
       Effect.gen(function* () {
         for (const { method, program } of METHOD_CALLS) {
           for (const status of [drawn.serverStatus, 500, 599]) {
-            for (const reply of [json({ message: "m" }, status), text("<html>bad</html>", status)]) {
+            for (const reply of [
+              json({ message: "m" }, status),
+              text("<html>bad</html>", status),
+            ]) {
               const { exit } = yield* observed(program, () => reply);
               const found = reasonHeld(exit);
               const label = `${method} ${status}`;
 
-              expect(Exit.isFailure(exit) && !Cause.hasDies(exit.cause), `${label}: no defect`).toBe(true);
+              expect(
+                Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
+                `${label}: no defect`,
+              ).toBe(true);
               expect(found?.reason._tag, label).toBe("ServerError");
 
               if (found?.reason._tag === "ServerError") {
@@ -1310,7 +1498,10 @@ describe("C15, a query value a URL cannot carry", () => {
 
         const loose = (value: Schema.Json) =>
           observed(
-            GitHub.call(LooseQuery, untyped({ params: { ...REPO, ref: "main" }, query: { per_page: value } })),
+            GitHub.call(
+              LooseQuery,
+              untyped({ params: { ...REPO, ref: "main" }, query: { per_page: value } }),
+            ),
             () => json({ check_runs: [] }),
           );
 
@@ -1374,17 +1565,33 @@ describe("C16, a call's own token never shows", () => {
 
         const outcomes: ReadonlyArray<{
           readonly name: string;
-          readonly program: Effect.Effect<unknown, GitHub.GitHubError | GitHub.RateLimited, GitHub.GitHub>;
+          readonly program: Effect.Effect<
+            unknown,
+            GitHub.GitHubError | GitHub.RateLimited,
+            GitHub.GitHub
+          >;
           readonly reply: GitHub.Reply;
         }> = [
-          { name: "a 2xx", program: GitHub.call(GetRepo, { params: REPO }, { token }), reply: json(REPO_JSON) },
+          {
+            name: "a 2xx",
+            program: GitHub.call(GetRepo, { params: REPO }, { token }),
+            reply: json(REPO_JSON),
+          },
           {
             name: "a 4xx",
             program: GitHub.call(GetRepo, { params: REPO }, { token }),
             reply: json({ message: "Not Found", errors: "gone" }, 404),
           },
-          { name: "a 5xx", program: GitHub.call(GetRepo, { params: REPO }, { token }), reply: json({}, 502) },
-          { name: "a 3xx", program: GitHub.call(GetRepo, { params: REPO }, { token }), reply: json({}, 302) },
+          {
+            name: "a 5xx",
+            program: GitHub.call(GetRepo, { params: REPO }, { token }),
+            reply: json({}, 502),
+          },
+          {
+            name: "a 3xx",
+            program: GitHub.call(GetRepo, { params: REPO }, { token }),
+            reply: json({}, 302),
+          },
           {
             name: "an answer that cannot be read",
             program: GitHub.call(GetRepo, { params: REPO }, { token }),
@@ -1392,9 +1599,13 @@ describe("C16, a call's own token never shows", () => {
           },
           {
             name: "a refused query value",
-            program: GitHub.call(LooseQuery, untyped({ params: { ...REPO, ref: "main" }, query: { per_page: null } }), {
-              token,
-            }),
+            program: GitHub.call(
+              LooseQuery,
+              untyped({ params: { ...REPO, ref: "main" }, query: { per_page: null } }),
+              {
+                token,
+              },
+            ),
             reply: json({}),
           },
           {
@@ -1429,7 +1640,12 @@ describe("C16, a call's own token never shows", () => {
             const held = failure(exit);
 
             if (held !== undefined) {
-              shown.push(String(held), Inspectable.toStringUnknown(held), JSON.stringify(held), ...reachable(held));
+              shown.push(
+                String(held),
+                Inspectable.toStringUnknown(held),
+                JSON.stringify(held),
+                ...reachable(held),
+              );
             }
           }
 

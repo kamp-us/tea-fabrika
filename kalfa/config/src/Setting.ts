@@ -7,6 +7,7 @@
  */
 import { Config, Schema, String as Str } from "effect";
 import * as Rec from "effect/Record";
+
 import type { App } from "./App.ts";
 
 /**
@@ -111,7 +112,14 @@ export const make = <C extends Schema.Codec<any, unknown>, const S extends Scope
     }),
   );
 
-  return Object.assign(config, { ...options, format: options.format ?? "json", app, path, segments, env });
+  return Object.assign(config, {
+    ...options,
+    format: options.format ?? "json",
+    app,
+    path,
+    segments,
+    env,
+  });
 };
 
 /**
@@ -178,7 +186,9 @@ const conflict = (app: App, declarations: ReadonlyArray<Setting<unknown>>) => {
  *
  * @category models
  */
-export type Values<R extends Record<string, Setting<any>>> = Readonly<Config.Success<ReturnType<typeof Config.all<R>>>>;
+export type Values<R extends Record<string, Setting<any>>> = Readonly<
+  Config.Success<ReturnType<typeof Config.all<R>>>
+>;
 
 /**
  * Joins a record of one app's settings into one group. An app's own `Setting.group` is this one with the app given.
@@ -189,7 +199,10 @@ export type Values<R extends Record<string, Setting<any>>> = Readonly<Config.Suc
  *
  * @category constructors
  */
-export const group = <const R extends Record<string, Setting<any>>>(app: App, settings: R): Group<Values<R>, R> => {
+export const group = <const R extends Record<string, Setting<any>>>(
+  app: App,
+  settings: R,
+): Group<Values<R>, R> => {
   const declarations = Rec.values(settings);
   const refused = conflict(app, declarations);
 

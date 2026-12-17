@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+
 import { keyFileOf, keyFileText, keyLineOf, keyOnly, parse, sign, verify } from "./sshsig.ts";
 
 // A signature `ssh-keygen -Y sign -n fabrika-ledger` made, with a key made for this test and thrown
 // away. Only its public half is here. `ssh-keygen -Y verify` said: Good "fabrika-ledger" signature.
-const OPENSSH_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIETuSGZxryszIPBvnpi+QdpZR0FTah8q8SCLcnheuzi8 test key";
+const OPENSSH_KEY =
+  "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIETuSGZxryszIPBvnpi+QdpZR0FTah8q8SCLcnheuzi8 test key";
 
 const OPENSSH_MESSAGE = "fabrika ledger login\nledger: http://127.0.0.1/demo\n";
 
@@ -17,7 +19,10 @@ pNUjQeOHf/WEprXNpiEeyriUSf9QIU+K9oDQ==
 const NS = "fabrika-ledger";
 
 const newKey = async () => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
   return { key: pair.privateKey, raw, line: keyLineOf(raw) };
 };
@@ -111,7 +116,10 @@ describe("an OpenSSH key file", () => {
     `-----BEGIN OPENSSH PRIVATE KEY-----\n${btoa(String.fromCharCode(...blob))}\n-----END OPENSSH PRIVATE KEY-----\n`;
 
   it("written here reads back as the same key, and signs for its key line", async () => {
-    const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+      "sign",
+      "verify",
+    ])) as CryptoKeyPair;
     const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
     const read = await keyFileOf(await keyFileText(pair, "alice@laptop"));
 

@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import type { Layer } from "effect";
+
 import type { BuildHost } from "../BuildHost.ts";
 import * as GitHubBuildHost from "./GitHubBuildHost.ts";
 import * as Routes from "./Routes.ts";
@@ -16,11 +17,16 @@ const types = (settings: Settings.Values, repository: GitHubBuildHost.Repository
     Layer.Layer<BuildHost, never, GitHub.GitHub>
   >();
 
-  expectTypeOf<{ readonly owner: string; readonly name: string }>().not.toExtend<GitHubBuildHost.Repository>();
+  expectTypeOf<{
+    readonly owner: string;
+    readonly name: string;
+  }>().not.toExtend<GitHubBuildHost.Repository>();
   expectTypeOf<string>().not.toExtend<Settings.Values["lookback"]>();
   expectTypeOf<string>().not.toExtend<Settings.Values["workflow"]>();
 
-  expectTypeOf(Routes.ListRuns.route).toEqualTypeOf<"GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs">();
+  expectTypeOf(
+    Routes.ListRuns.route,
+  ).toEqualTypeOf<"GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs">();
   expectTypeOf(Routes.CreateRef.route).toEqualTypeOf<"POST /repos/{owner}/{repo}/git/refs">();
   expectTypeOf(
     Routes.ListAnnotations.route,

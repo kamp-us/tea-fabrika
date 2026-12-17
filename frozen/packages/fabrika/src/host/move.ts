@@ -21,8 +21,17 @@
 // workerd runs this file in the ledger's Worker (bundled with durable-object.ts); Node runs it in
 // the tests and on the laptop side of the move. Web crypto only.
 import { Option, Schema } from "effect";
+
 import { isAgentName, isDoorStream, isPersonKind, MEMBERS, type Stamp, stampText } from "./door.ts";
-import { type Db, importEvent, LEDGER_KINDS, readStream, type SqlRow, type Written, writeUnguarded } from "./rules.ts";
+import {
+  type Db,
+  importEvent,
+  LEDGER_KINDS,
+  readStream,
+  type SqlRow,
+  type Written,
+  writeUnguarded,
+} from "./rules.ts";
 
 // ---------------------------------------------------------------- the wire
 
@@ -90,7 +99,11 @@ export type Progress = typeof Progress.Type;
 
 /** The writer text a moved row gets on the new ledger: the door's, from `By`. */
 export const writerFor = (by: By, founder: string): string =>
-  stampText(by.kind === "founder" ? { kind: "user", id: founder } : { kind: "agent", id: by.id, for: founder });
+  stampText(
+    by.kind === "founder"
+      ? { kind: "user", id: founder }
+      : { kind: "agent", id: by.id, for: founder },
+  );
 
 /**
  * Who an old row's writer was, as the move maps it, or null when it cannot: then the move stops
@@ -130,7 +143,8 @@ export type Line = {
   readonly id: string | null;
 };
 
-export const lineOf = (e: Line): string => JSON.stringify([e.stream, e.rev, e.writer, e.kind, e.at, e.data, e.id]);
+export const lineOf = (e: Line): string =>
+  JSON.stringify([e.stream, e.rev, e.writer, e.kind, e.at, e.data, e.id]);
 
 /** SHA-256 over every line in order, one line each, as hex. */
 export const hashLines = async (lines: readonly Line[]): Promise<string> => {
@@ -245,7 +259,9 @@ export const migrateMove = (db: Db): void =>
 const OUTSIDE_DOOR = "stream != 'door' AND substr(stream, 1, 5) != 'door/'";
 
 const progressOf = (db: Db): { last: number; count: number } => {
-  const r = db.all("SELECT coalesce(max(source), 0) AS last, count(*) AS count FROM door_imported")[0];
+  const r = db.all(
+    "SELECT coalesce(max(source), 0) AS last, count(*) AS count FROM door_imported",
+  )[0];
   return { last: n(r?.last), count: n(r?.count) };
 };
 
@@ -306,7 +322,9 @@ const mayImport = (db: Db, founder: string | null, who: Stamp): Refused | null =
   }
 
   const state = moveStateOf(db);
-  return state.kind === "open" ? refuse(409, `the import window is closed: the ledger opened by ${state.by}`) : null;
+  return state.kind === "open"
+    ? refuse(409, `the import window is closed: the ledger opened by ${state.by}`)
+    : null;
 };
 
 // No parameter property here: Node runs this file by stripping its types, and cannot strip one.
@@ -481,7 +499,10 @@ export const sealMove = async (
     }
 
     if (after.count !== want.count || hash !== want.hash) {
-      return refuse(409, `the seal does not match: this ledger holds ${after.count} moved events, hash ${hash}`);
+      return refuse(
+        409,
+        `the seal does not match: this ledger holds ${after.count} moved events, hash ${hash}`,
+      );
     }
 
     const res = writeUnguarded(db, now, MOVE, "any", {

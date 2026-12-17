@@ -1,6 +1,7 @@
 // Reads what git prints: `cat-file --batch` and `--batch-check`, `for-each-ref`, `rev-list`, `merge-base`, `diff-tree` and `version`. Each reader is
 // a pure function of the text or the bytes git printed and answers a Result, so the adapter decides what a failure means.
 import { Option, Result, Schema } from "effect";
+
 import * as Commit from "../Commit.ts";
 import { CommitId } from "../CommitId.ts";
 import * as Diff from "../Diff.ts";
@@ -17,13 +18,21 @@ const SPACE = 0x20;
 // Git's text is UTF-8 or it is not text: a byte that is not valid is a failure, never a replacement character. A leading BOM is kept.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-const text = (bytes: Uint8Array): Result.Result<string, unknown> => Result.try(() => utf8.decode(bytes));
+const text = (bytes: Uint8Array): Result.Result<string, unknown> =>
+  Result.try(() => utf8.decode(bytes));
 
 const unreadable = (problem: string): Repository.GitUnavailable =>
-  new Repository.GitUnavailable({ reason: new Repository.Unreadable({ cause: new Error(problem) }) });
+  new Repository.GitUnavailable({
+    reason: new Repository.Unreadable({ cause: new Error(problem) }),
+  });
 
-const commitId = (value: string, owner: string): Result.Result<CommitId, Repository.GitUnavailable> =>
-  Result.mapError(Schema.decodeUnknownResult(CommitId)(value), () => unreadable(`${owner} is not a commit id`));
+const commitId = (
+  value: string,
+  owner: string,
+): Result.Result<CommitId, Repository.GitUnavailable> =>
+  Result.mapError(Schema.decodeUnknownResult(CommitId)(value), () =>
+    unreadable(`${owner} is not a commit id`),
+  );
 
 /**
  * What `cat-file --batch-check` says about one object that exists.
@@ -44,7 +53,9 @@ export interface Checked {
  *
  * @internal
  */
-export const checks = (output: string): Result.Result<ReadonlyMap<string, Checked>, Repository.GitUnavailable> =>
+export const checks = (
+  output: string,
+): Result.Result<ReadonlyMap<string, Checked>, Repository.GitUnavailable> =>
   Result.gen(function* () {
     const found = new Map<string, Checked>();
 
@@ -54,7 +65,12 @@ export const checks = (output: string): Result.Result<ReadonlyMap<string, Checke
       if (type !== "missing") {
         const count = Number(size);
 
-        if (id === undefined || type === undefined || rest.length > 0 || !Number.isSafeInteger(count)) {
+        if (
+          id === undefined ||
+          type === undefined ||
+          rest.length > 0 ||
+          !Number.isSafeInteger(count)
+        ) {
           return yield* Result.fail(unreadable("a batch-check line has an unexpected form"));
         }
 
@@ -70,7 +86,9 @@ export const checks = (output: string): Result.Result<ReadonlyMap<string, Checke
  *
  * @internal
  */
-export const ids = (output: string): Result.Result<ReadonlyArray<CommitId>, Repository.GitUnavailable> =>
+export const ids = (
+  output: string,
+): Result.Result<ReadonlyArray<CommitId>, Repository.GitUnavailable> =>
   Result.all(
     output
       .split("\n")
@@ -94,7 +112,10 @@ const refName = (name: string): Result.Result<Ref.RefName, Repository.GitUnavail
  */
 export const refIds = (
   output: string,
-): Result.Result<ReadonlyArray<{ readonly id: string; readonly name: Ref.RefName }>, Repository.GitUnavailable> =>
+): Result.Result<
+  ReadonlyArray<{ readonly id: string; readonly name: Ref.RefName }>,
+  Repository.GitUnavailable
+> =>
   Result.all(
     output
       .split("\n")
@@ -142,11 +163,14 @@ export const refs = (
       }
 
       if (type !== "commit") {
-        return yield* Result.fail(unreadable("a for-each-ref line names an object of an unknown type"));
+        return yield* Result.fail(
+          unreadable("a for-each-ref line names an object of an unknown type"),
+        );
       }
 
-      const ref = yield* Result.mapError(Schema.decodeUnknownResult(Ref.Ref)({ name, commit: id }), () =>
-        unreadable("a for-each-ref line is not a commit's ref"),
+      const ref = yield* Result.mapError(
+        Schema.decodeUnknownResult(Ref.Ref)({ name, commit: id }),
+        () => unreadable("a for-each-ref line is not a commit's ref"),
       );
 
       read.push(ref);
@@ -221,7 +245,11 @@ export const version = (output: string): Result.Result<Version, Repository.GitUn
 
   return major === undefined || minor === undefined
     ? Result.fail(unreadable("git printed no version"))
-    : Result.succeed({ found: `${major}.${minor}${rest ?? ""}`, major: Number(major), minor: Number(minor) });
+    : Result.succeed({
+        found: `${major}.${minor}${rest ?? ""}`,
+        major: Number(major),
+        minor: Number(minor),
+      });
 };
 
 // The bytes of each line of a part of an object, without the line's own end.
@@ -245,11 +273,19 @@ const signature = (value: Uint8Array): Result.Result<Commit.Signature, unknown> 
   Result.flatMap(text(value), (line) => {
     const [, name, email, seconds, offset] = IDENT.exec(line) ?? [];
 
-    return Schema.decodeUnknownResult(Commit.Signature)({ name, email, at: { seconds: Number(seconds), offset } });
+    return Schema.decodeUnknownResult(Commit.Signature)({
+      name,
+      email,
+      at: { seconds: Number(seconds), offset },
+    });
   });
 
-const commit = (id: CommitId, body: Uint8Array): Result.Result<Commit.Commit, Repository.UnreadableCommit> => {
-  const bad = (reason: Repository.UnreadableCommit["reason"]) => new Repository.UnreadableCommit({ id, reason });
+const commit = (
+  id: CommitId,
+  body: Uint8Array,
+): Result.Result<Commit.Commit, Repository.UnreadableCommit> => {
+  const bad = (reason: Repository.UnreadableCommit["reason"]) =>
+    new Repository.UnreadableCommit({ id, reason });
   const blank = body.findIndex((byte, at) => byte === NEWLINE && body[at + 1] === NEWLINE);
 
   if (blank === -1) {
@@ -296,7 +332,9 @@ const commit = (id: CommitId, body: Uint8Array): Result.Result<Commit.Commit, Re
   }
 
   const treeId = Schema.decodeUnknownResult(TreeId)(tree);
-  const parentIds = Result.all(parents.map((parent) => Schema.decodeUnknownResult(CommitId)(parent)));
+  const parentIds = Result.all(
+    parents.map((parent) => Schema.decodeUnknownResult(CommitId)(parent)),
+  );
   const authored = signature(author);
   const committed = signature(committer);
   const message = text(body.subarray(blank + 2));
@@ -484,7 +522,10 @@ export interface Change {
  */
 export const isGitlink = (side: Side): boolean => side.mode === GITLINK;
 
-const side = (mode: string, id: string): Result.Result<Side | undefined, Repository.GitUnavailable> =>
+const side = (
+  mode: string,
+  id: string,
+): Result.Result<Side | undefined, Repository.GitUnavailable> =>
   mode === ABSENT
     ? Result.succeed(undefined)
     : OBJECT_ID.test(id)
@@ -524,7 +565,9 @@ const change = (head: string, path: string): Result.Result<Change, Repository.Gi
  *
  * @internal
  */
-export const changes = (output: Uint8Array): Result.Result<ReadonlyArray<Change>, Repository.GitUnavailable> =>
+export const changes = (
+  output: Uint8Array,
+): Result.Result<ReadonlyArray<Change>, Repository.GitUnavailable> =>
   Result.gen(function* () {
     const read: Array<Change> = [];
 
@@ -561,7 +604,9 @@ export const patchId = (output: string): Result.Result<Diff.PatchId, Repository.
   const [id, ...rest] = (first ?? "").split(" ");
 
   return rest.length === 1
-    ? Result.mapError(Schema.decodeUnknownResult(Diff.PatchId)(id), () => unreadable("patch-id printed no patch id"))
+    ? Result.mapError(Schema.decodeUnknownResult(Diff.PatchId)(id), () =>
+        unreadable("patch-id printed no patch id"),
+      )
     : Result.fail(unreadable("patch-id printed no patch id"));
 };
 
@@ -579,7 +624,8 @@ interface Section {
 }
 
 const startsWith = (row: Uint8Array, prefix: string): boolean =>
-  row.length >= prefix.length && Array.from(prefix).every((character, at) => row[at] === character.charCodeAt(0));
+  row.length >= prefix.length &&
+  Array.from(prefix).every((character, at) => row[at] === character.charCodeAt(0));
 
 // `@@ -<old start>[,<old count>] +<new start>[,<new count>] @@`, and then any text. A count that is left out is 1. The numbers
 // are ASCII and short, so the front of the row is all that is read.
@@ -588,7 +634,9 @@ const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 const HEADER_BYTES = 80;
 
 // A patch as its rows, each with its line end. git ends every row it prints, so a patch that does not end in one was cut.
-const rows = (output: Uint8Array): Result.Result<ReadonlyArray<Uint8Array>, Repository.GitUnavailable> => {
+const rows = (
+  output: Uint8Array,
+): Result.Result<ReadonlyArray<Uint8Array>, Repository.GitUnavailable> => {
   if (output.length > 0 && output[output.length - 1] !== NEWLINE) {
     return Result.fail(unreadable("a patch is cut or has no end of line"));
   }
@@ -614,7 +662,12 @@ const sections = (
     let at = 0;
 
     // `count` lines of one side, each `prefix` and then its bytes, and the marker line after the last that says it has no end.
-    const take = (prefix: string, kind: Printed["kind"], first: number, count: number): Array<Printed> | undefined => {
+    const take = (
+      prefix: string,
+      kind: Printed["kind"],
+      first: number,
+      count: number,
+    ): Array<Printed> | undefined => {
       const taken: Array<Printed> = [];
 
       for (let line = 0; line < count; line++) {
@@ -652,7 +705,10 @@ const sections = (
       at += 1;
       let binary = false;
 
-      for (let row = printed[at]; row !== undefined && !startsWith(row, "@@ ") && !startsWith(row, "diff --git ");) {
+      for (
+        let row = printed[at];
+        row !== undefined && !startsWith(row, "@@ ") && !startsWith(row, "diff --git ");
+      ) {
         binary ||= startsWith(row, "Binary files ");
         at += 1;
         row = printed[at];
@@ -661,16 +717,27 @@ const sections = (
       const lines: Array<Printed> = [];
 
       for (let row = printed[at]; row !== undefined && startsWith(row, "@@ "); row = printed[at]) {
-        const [, oldStart, oldCount, newStart, newCount] = HUNK.exec(latin1(row.subarray(0, HEADER_BYTES))) ?? [];
+        const [, oldStart, oldCount, newStart, newCount] =
+          HUNK.exec(latin1(row.subarray(0, HEADER_BYTES))) ?? [];
 
         if (oldStart === undefined || newStart === undefined) {
           return yield* Result.fail(unreadable("a hunk header has an unexpected form"));
         }
 
         at += 1;
-        const removed = take("-", "Removed", Number(oldStart), oldCount === undefined ? 1 : Number(oldCount));
+        const removed = take(
+          "-",
+          "Removed",
+          Number(oldStart),
+          oldCount === undefined ? 1 : Number(oldCount),
+        );
 
-        const added = take("+", "Added", Number(newStart), newCount === undefined ? 1 : Number(newCount));
+        const added = take(
+          "+",
+          "Added",
+          Number(newStart),
+          newCount === undefined ? 1 : Number(newCount),
+        );
 
         if (removed === undefined || added === undefined) {
           return yield* Result.fail(unreadable("a hunk holds fewer lines than its header says"));
@@ -703,7 +770,9 @@ export const patch = (
     const wanted = changed.reduce((total, each) => total + (each.status === "T" ? 2 : 1), 0);
 
     if (found.length !== wanted) {
-      return yield* Result.fail(unreadable("a patch has another count of sections than the raw list has entries"));
+      return yield* Result.fail(
+        unreadable("a patch has another count of sections than the raw list has entries"),
+      );
     }
 
     const contents: Array<Diff.Content> = [];
@@ -765,24 +834,31 @@ export const files = (
 ): Result.Result<Diff.Diff, Repository.GitUnavailable> =>
   Result.all(
     pairs.map(([each, content]) =>
-      Result.flatMap(filePath(each), (path): Result.Result<Diff.FileChange, Repository.GitUnavailable> => {
-        if (each.status === "A") {
-          return Result.map(entry(each.after), (after) => Diff.New.make({ path, after, content }));
-        }
+      Result.flatMap(
+        filePath(each),
+        (path): Result.Result<Diff.FileChange, Repository.GitUnavailable> => {
+          if (each.status === "A") {
+            return Result.map(entry(each.after), (after) =>
+              Diff.New.make({ path, after, content }),
+            );
+          }
 
-        if (each.status === "D") {
-          return Result.map(entry(each.before), (before) => Diff.Deleted.make({ path, before, content }));
-        }
+          if (each.status === "D") {
+            return Result.map(entry(each.before), (before) =>
+              Diff.Deleted.make({ path, before, content }),
+            );
+          }
 
-        return Result.gen(function* () {
-          return Diff.Modified.make({
-            path,
-            before: yield* entry(each.before),
-            after: yield* entry(each.after),
-            content,
+          return Result.gen(function* () {
+            return Diff.Modified.make({
+              path,
+              before: yield* entry(each.before),
+              after: yield* entry(each.after),
+              content,
+            });
           });
-        });
-      }),
+        },
+      ),
     ),
   );
 
@@ -814,7 +890,9 @@ const LISTED_HEAD = /^[0-7]{6} (?:blob|tree|commit) [0-9a-f]{40}\t/;
  *
  * @internal
  */
-export const listing = (output: Uint8Array): Result.Result<ReadonlyArray<Listed>, Repository.GitUnavailable> =>
+export const listing = (
+  output: Uint8Array,
+): Result.Result<ReadonlyArray<Listed>, Repository.GitUnavailable> =>
   Result.gen(function* () {
     const read: Array<Listed> = [];
 

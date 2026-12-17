@@ -5,6 +5,7 @@
 // It shares the message shape with the responder, never the responder's code.
 import { Machine } from "@demlik/tea/effect";
 import { Schema, Predicate } from "effect";
+
 import { Program } from "../Program.ts";
 import { send } from "../Send.ts";
 
@@ -75,7 +76,10 @@ export const mailRequester = (config: { readonly self: string; readonly peer: st
           : [s, []],
       send_ok: (s) => [s, []],
       send_err: (s, m) =>
-        s._tag === "waiting" && Predicate.isObjectOrArray(m.cmd.m) && "ref" in m.cmd.m && m.cmd.m.ref === s.ref
+        s._tag === "waiting" &&
+        Predicate.isObjectOrArray(m.cmd.m) &&
+        "ref" in m.cmd.m &&
+        m.cmd.m.ref === s.ref
           ? [Model.cases.failed.make({ ref: s.ref, reason: m.error._tag }), []]
           : [s, []],
     },

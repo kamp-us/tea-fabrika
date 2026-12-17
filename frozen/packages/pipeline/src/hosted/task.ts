@@ -13,12 +13,20 @@
 import type { Ledger, Self } from "@kampus/fabrika-old";
 import { Effect, Exit, FileSystem, Option, type Path, Schema, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { readFacts } from "../asks/ledger.ts";
 import { foldLedger } from "../asks/rules.ts";
 import { sessionOf } from "../combos.ts";
 import type { PlanId } from "../ids.ts";
 import { PlanId as PlanIdSchema, TaskId } from "../ids.ts";
-import { type BuildBrief, type BuildDrafted, Builder, HeldBuilt, type Ran, Settings } from "../stages/build/form.ts";
+import {
+  type BuildBrief,
+  type BuildDrafted,
+  Builder,
+  HeldBuilt,
+  type Ran,
+  Settings,
+} from "../stages/build/form.ts";
 import { Pushed } from "../stages/build/services.ts";
 import { Item } from "../stages/build/ticket.ts";
 import { nameOf } from "../stages/outcome.ts";
@@ -104,7 +112,12 @@ const handlers = (o: {
   const repo = repoOfPlan(job.plan);
   const tree = `${o.work.dir}/${o.name.replace(/[^a-zA-Z0-9._-]/g, "_")}/tree`;
   const ask = (brief: BuildBrief | null, settings: Settings | null) =>
-    askAgent(agentOf(o.name), askId(job), brief === null ? null : { brief, settings }, asWritten<BuildAnswer>());
+    askAgent(
+      agentOf(o.name),
+      askId(job),
+      brief === null ? null : { brief, settings },
+      asWritten<BuildAnswer>(),
+    );
   const read = (cmd: ReturnType<typeof readTask>) =>
     Effect.gen(function* () {
       const state = foldLedger(yield* readFacts);
@@ -134,11 +147,21 @@ const handlers = (o: {
       yield* copyAt(git, remote, tree, cmd.base);
       const fs = yield* FileSystem.FileSystem;
       const file = `${tree}/.git/fabrika.patch`;
-      yield* fs.writeFileString(file, patch).pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
+      yield* fs
+        .writeFileString(file, patch)
+        .pipe(Effect.mapError((): Failed => ({ _tag: "unknown" })));
       yield* git.ok(["-C", tree, "apply", "--index", "--binary", file]);
       const subject = `${cmd.branch}@${cmd.base}`;
       const key = `${o.name}#push:${subject}`;
-      yield* commitGit.ok(["-C", tree, "commit", "--no-verify", "-q", "-m", `${cmd.message}\n\nFabrika-Key: ${key}`]);
+      yield* commitGit.ok([
+        "-C",
+        tree,
+        "commit",
+        "--no-verify",
+        "-q",
+        "-m",
+        `${cmd.message}\n\nFabrika-Key: ${key}`,
+      ]);
       const sha = (yield* git.ok(["-C", tree, "rev-parse", "HEAD"])).trim();
       const pushed: Pushed = { head: sha, changed: true };
       return yield* gate.once({

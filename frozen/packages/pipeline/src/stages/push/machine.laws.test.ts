@@ -9,7 +9,16 @@ import {
 import type { MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { openPull, type Push, type PushAsk, type PushCmd, postReviews, push, pushHead } from "./machine.ts";
+
+import {
+  openPull,
+  type Push,
+  type PushAsk,
+  type PushCmd,
+  postReviews,
+  push,
+  pushHead,
+} from "./machine.ts";
 
 // The push step's laws on its real reducer, from its real `init`, each seen to fail on a planted
 // mistake. Today's version.
@@ -20,7 +29,14 @@ type PushStep = Step<Push, Msg, PushCmd>;
 
 const ASK: PushAsk = { ticket: "o/r#1", number: 1, head: "h1", title: "t", body: "b", posts: [] };
 const PUSH = pushHead({ ticket: "o/r#1", number: 1, head: "h1", intent: "i" });
-const OPEN = openPull({ ticket: "o/r#1", number: 1, head: "h1", title: "t", body: "b", intent: "i" });
+const OPEN = openPull({
+  ticket: "o/r#1",
+  number: 1,
+  head: "h1",
+  title: "t",
+  body: "b",
+  intent: "i",
+});
 const POST = postReviews({ pr: "P", head: "h1", posts: [], intent: "i" });
 
 const arbs: MsgArbitraryTable<Msg> = {
@@ -113,21 +129,24 @@ const overStays = ({ prev, next, cmds }: PushStep) => {
 describe("the push step's laws", () => {
   it("opens only after the push", () => check(push, opensAfterPush));
   it("names every failure", () => check(push, failuresAreNamed));
-  it("is done only after posting, on the head the review passed", () => check(push, doneOnThatHead));
+  it("is done only after posting, on the head the review passed", () =>
+    check(push, doneOnThatHead));
   it("stays over", () => check(push, overStays));
 });
 
 describe("each law fails on a planted mistake", () => {
   it("opens on a failed push", () => {
     const planted = plant({
-      push_head_err: (s, m) => push.update.push_head_ok(s, { ...m, type: "push_head_ok", value: null }),
+      push_head_err: (s, m) =>
+        push.update.push_head_ok(s, { ...m, type: "push_head_ok", value: null }),
     });
     expect(() => check(planted, opensAfterPush)).toThrow();
   });
 
   it("a failed post read as done", () => {
     const planted = plant({
-      push_post_err: (s, m) => push.update.push_post_ok(s, { ...m, type: "push_post_ok", value: null }),
+      push_post_err: (s, m) =>
+        push.update.push_post_ok(s, { ...m, type: "push_post_ok", value: null }),
     });
     expect(() => check(planted, failuresAreNamed)).toThrow();
   });

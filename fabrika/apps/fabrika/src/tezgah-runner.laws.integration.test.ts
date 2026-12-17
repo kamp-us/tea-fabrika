@@ -42,8 +42,8 @@ import {
   Option,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { describe, expect, it } from "vitest";
+
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
 import { build } from "./build.ts";
 import { noTracking, scopedEnv } from "./env.test-support.ts";
@@ -90,7 +90,11 @@ type Instance = Record<string, any>;
 const pause = (ms = 100) => Effect.runPromise(Effect.sleep(Duration.millis(ms)));
 
 /** Polls an observable fact; a timeout fails with the last observed value. */
-const until = async <A>(label: string, look: () => Promise<A>, done: (value: A) => boolean): Promise<A> => {
+const until = async <A>(
+  label: string,
+  look: () => Promise<A>,
+  done: (value: A) => boolean,
+): Promise<A> => {
   const end = DateTime.toEpochMillis(DateTime.nowUnsafe()) + WAIT;
   let last: unknown = null;
 
@@ -127,7 +131,11 @@ const door = async (instance: Instance, key: Key, tab: string) => {
   });
 
   const next = async (match: (frame: any) => boolean) => {
-    const found = await until("a frame", async () => Arr.findFirstIndex(frames, match), Option.isSome);
+    const found = await until(
+      "a frame",
+      async () => Arr.findFirstIndex(frames, match),
+      Option.isSome,
+    );
 
     return frames.splice(Option.getOrThrow(found), 1)[0];
   };
@@ -168,7 +176,10 @@ const startInstance = Effect.fnUntraced(
     // A short home: a socket path has a 103-byte limit.
     const home = yield* fs.makeTempDirectoryScoped({ prefix: "ds2a-" });
     yield* scopedEnv({ FABRIKA_HOME: home });
-    yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+    yield* fs.symlink(
+      path.resolve(import.meta.dirname, "../node_modules"),
+      path.join(home, "node_modules"),
+    );
     const built = yield* build({ out: path.join(home, "dist") });
     const port = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
     const key = yield* SshsigTest.identity;
@@ -187,8 +198,7 @@ const startInstance = Effect.fnUntraced(
 
     return { instance, key };
   },
-  Effect.provide(SecureRandom.layerWebCrypto),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
 );
 
 const calls = (instance: Instance) => {
@@ -198,7 +208,10 @@ const calls = (instance: Instance) => {
     info: async (): Promise<Array<any>> => project().info(),
     facts: async (stream: string): Promise<Array<any>> =>
       // SAFETY: the audit read answers the stream's rows as an array.
-      Arr.map((await project().read(stream, 0, "audit")) as Array<any>, (row) => ({ ...row.body, _tag: row._tag })),
+      Arr.map((await project().read(stream, 0, "audit")) as Array<any>, (row) => ({
+        ...row.body,
+        _tag: row._tag,
+      })),
   };
 };
 
@@ -239,15 +252,22 @@ const open: RunnerTest.Open = Effect.gen(function* () {
           seen: 0,
         });
 
-        return answer.result ?? { _tag: "error", reason: String(answer.error?.data?.reason ?? "none") };
+        return (
+          answer.result ?? { _tag: "error", reason: String(answer.error?.data?.reason ?? "none") }
+        );
       }),
-    view: Effect.promise(async () => (await socket.call("view.open", { pid: tezgah.pid })).result?.view),
+    view: Effect.promise(
+      async () => (await socket.call("view.open", { pid: tezgah.pid })).result?.view,
+    ),
     process: (name: string) =>
       Effect.promise(async () => {
         const live = Arr.some(await calls(instance).info(), (row) => row.name === name);
 
         const exited = Arr.map(
-          Arr.filter(await calls(instance).facts(`processes/${name}`), (row) => row._tag === "exited"),
+          Arr.filter(
+            await calls(instance).facts(`processes/${name}`),
+            (row) => row._tag === "exited",
+          ),
           (row) => row.reason,
         );
 
@@ -266,7 +286,10 @@ const shown = (view: any) => {
   const space = (view?.workspaces ?? []).find((w: any) => w.n === 1);
   const ids = space === undefined ? [] : order(space.layout);
 
-  return Arr.map(ids, (id) => ({ id, name: (view.tiles ?? []).find((t: any) => t.id === id)?.shows }));
+  return Arr.map(ids, (id) => ({
+    id,
+    name: (view.tiles ?? []).find((t: any) => t.id === id)?.shows,
+  }));
 };
 
 describe("Desk S2a L12: a headless window follows tezgah on the real instance", () => {
@@ -319,12 +342,15 @@ describe("Desk S2a L12: a headless window follows tezgah on the real instance", 
 
           yield* Effect.promise(async () => {
             const tezgah = await findTezgah(instance);
-            const view = async () => (await socket.call("view.open", { pid: tezgah.pid })).result?.view;
+            const view = async () =>
+              (await socket.call("view.open", { pid: tezgah.pid })).result?.view;
 
             const tiles = () =>
-              Arr.map(run.getState().tiles, (t) => ({ id: t.id, name: t.name, open: t.reach._tag === "open" })).sort(
-                (a, b) => (a.id < b.id ? -1 : 1),
-              );
+              Arr.map(run.getState().tiles, (t) => ({
+                id: t.id,
+                name: t.name,
+                open: t.reach._tag === "open",
+              })).sort((a, b) => (a.id < b.id ? -1 : 1));
 
             /** The window shows exactly workspace 1's tiles in tezgah's view, each one open. */
             const follows = async (label: string, count: number) => {
@@ -355,7 +381,9 @@ describe("Desk S2a L12: a headless window follows tezgah on the real instance", 
                 seen: 0,
               });
 
-              expect(sent.result, `L12: tezgah takes ${JSON.stringify(m)}`).toMatchObject({ _tag: "accepted" });
+              expect(sent.result, `L12: tezgah takes ${JSON.stringify(m)}`).toMatchObject({
+                _tag: "accepted",
+              });
             };
 
             await until(
@@ -363,7 +391,10 @@ describe("Desk S2a L12: a headless window follows tezgah on the real instance", 
               async () => run.getState().link._tag,
               (link) => link === "online",
             );
-            const one = await follows("the window's own attach makes workspace 1 of checklist:1", 1);
+            const one = await follows(
+              "the window's own attach makes workspace 1 of checklist:1",
+              1,
+            );
             expect(
               Arr.map(one, (t) => t.name),
               "L12: workspace 1's first tile is the boot list's checklist:1",

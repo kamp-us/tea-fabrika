@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { asksOnStall } from "../../asks/rules.ts";
 import { BuildReport } from "../build/machine.ts";
 import { BuildOutcome } from "../build/outcome.ts";
@@ -144,7 +145,9 @@ export function afterBuild(round: number, built: BuildEnd): Next {
 
   switch (outcome.kind) {
     case "done":
-      return !outcome.changed && round > 1 ? end({ kind: "ask", who: "owner", for: "no_change" }) : { go: "review" };
+      return !outcome.changed && round > 1
+        ? end({ kind: "ask", who: "owner", for: "no_change" })
+        : { go: "review" };
     case "skip":
       return end({ kind: "skip", why: outcome.why });
     default:
@@ -157,8 +160,13 @@ export function afterBuild(round: number, built: BuildEnd): Next {
  * build again, told them, or stop and ask the owner.
  */
 function again(rounds: readonly Round[], items: readonly Item[]): Next {
-  const opens = [...rounds.slice(0, -1).flatMap((r) => (r.open === null ? [] : [r.open])), items.length];
-  return asksOnStall(opens) ? end({ kind: "ask", who: "owner", for: "no_progress" }) : { go: "build", items };
+  const opens = [
+    ...rounds.slice(0, -1).flatMap((r) => (r.open === null ? [] : [r.open])),
+    items.length,
+  ];
+  return asksOnStall(opens)
+    ? end({ kind: "ask", who: "owner", for: "no_progress" })
+    : { go: "build", items };
 }
 
 /**
@@ -190,7 +198,9 @@ export function afterReview(
     case "send":
       return rounds.length === 0 ? end({ kind: "stuck", why: "review" }) : again(rounds, items);
     case "skip":
-      return outcome.why === "draft" ? end({ kind: "stuck", why: "review" }) : end({ kind: "skip", why: outcome.why });
+      return outcome.why === "draft"
+        ? end({ kind: "stuck", why: "review" })
+        : end({ kind: "skip", why: outcome.why });
     default:
       return end({ kind: "stuck", why: "review" });
   }
@@ -213,7 +223,9 @@ export function shipItems(shipped: ShipEnd): readonly Item[] {
       text: `The ship stage sent it back: ${nameOf(outcome)}.`,
       says: "The review passed, and the pull request still could not be shipped.",
       where: [],
-      wants: ["The pull request can be shipped: checks green, no conflicts, nothing left unanswered."],
+      wants: [
+        "The pull request can be shipped: checks green, no conflicts, nothing left unanswered.",
+      ],
     },
   ];
 }

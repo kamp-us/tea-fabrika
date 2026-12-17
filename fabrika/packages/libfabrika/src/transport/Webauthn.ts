@@ -15,7 +15,19 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { armor, type Bytes, field, holds, join, reader, same, subtle, u32, utf8 } from "./internal/binary.ts";
+
+import {
+  armor,
+  type Bytes,
+  field,
+  holds,
+  join,
+  reader,
+  same,
+  subtle,
+  u32,
+  utf8,
+} from "./internal/binary.ts";
 
 const KEY = "sk-ecdsa-sha2-nistp256@openssh.com";
 
@@ -85,12 +97,19 @@ export const passkeyRp = (line: string): Option.Option<string> =>
  * @category models
  */
 export const PasskeyLine = Schema.String.check(
-  Schema.makeFilter((line: string) => (Option.isSome(passkeyBlob(line)) ? undefined : "an OpenSSH P-256 passkey line")),
+  Schema.makeFilter((line: string) =>
+    Option.isSome(passkeyBlob(line)) ? undefined : "an OpenSSH P-256 passkey line",
+  ),
 ).pipe(Schema.brand("PasskeyLine"));
 
 // Both DER integers and SSH mpints are positive, minimally encoded signed integers.
 const fixed = (n: Bytes): Option.Option<Bytes> => {
-  if (n.length === 0 || n.length > 33 || (n[0] ?? 128) >= 128 || (n.length > 1 && n[0] === 0 && (n[1] ?? 0) < 128)) {
+  if (
+    n.length === 0 ||
+    n.length > 33 ||
+    (n[0] ?? 128) >= 128 ||
+    (n.length > 1 && n[0] === 0 && (n[1] ?? 0) < 128)
+  ) {
     return Option.none();
   }
 
@@ -164,7 +183,10 @@ export const checkPasskey = Effect.fn("transport.checkPasskey")(function* (
     const client = yield* r.string();
     const extensions = yield* r.string();
     yield* holds(
-      r.rest() === 0 && (flags & 5) === 5 && (flags & 0x62) === 0 && !((flags & 16) !== 0 && (flags & 8) === 0),
+      r.rest() === 0 &&
+        (flags & 5) === 5 &&
+        (flags & 0x62) === 0 &&
+        !((flags & 16) !== 0 && (flags & 8) === 0),
     );
     yield* holds(((flags & 128) !== 0) === extensions.length > 0);
 
@@ -198,22 +220,38 @@ export const checkPasskey = Effect.fn("transport.checkPasskey")(function* (
         const clientHash = new Uint8Array(yield* subtle("digest", "SHA-256", p.client));
         const auth = join(hash, new Uint8Array([p.flags]), u32(p.counter), p.extensions);
 
-        const key = yield* subtle("importKey", "raw", p.point, { name: "ECDSA", namedCurve: "P-256" }, false, [
+        const key = yield* subtle(
+          "importKey",
+          "raw",
+          p.point,
+          { name: "ECDSA", namedCurve: "P-256" },
+          false,
+          ["verify"],
+        );
+
+        const ok = yield* subtle(
           "verify",
-        ]);
+          { name: "ECDSA", hash: "SHA-256" },
+          key,
+          p.raw,
+          join(auth, clientHash),
+        );
 
-        const ok = yield* subtle("verify", { name: "ECDSA", hash: "SHA-256" }, key, p.raw, join(auth, clientHash));
-
-        return ok ? { origin, rp, be: (p.flags & 8) !== 0, bs: (p.flags & 16) !== 0, counter: p.counter } : null;
+        return ok
+          ? { origin, rp, be: (p.flags & 8) !== 0, bs: (p.flags & 16) !== 0, counter: p.counter }
+          : null;
       }),
     ),
     Effect.orElseSucceed(() => null),
   );
 });
 
-class BadAssertion extends Schema.TaggedError<BadAssertion, { readonly brand: unique symbol }>()("BadAssertion", {
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+class BadAssertion extends Schema.TaggedError<BadAssertion, { readonly brand: unique symbol }>()(
+  "BadAssertion",
+  {
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 /**
  * Turns a browser's WebAuthn assertion into an armored SSHSIG over `text`.
@@ -292,7 +330,13 @@ export const writeWebauthnSshsig = Effect.fn("transport.writeWebauthnSshsig")(fu
   );
 
   const digest = new Uint8Array(yield* subtle("digest", "SHA-512", utf8(a.text)));
-  const challenge = join(utf8("SSHSIG"), field("fabrika-client"), field(""), field("sha512"), field(digest));
+  const challenge = join(
+    utf8("SSHSIG"),
+    field("fabrika-client"),
+    field(""),
+    field("sha512"),
+    field(digest),
+  );
 
   const checked = yield* checkPasskey(blob, signature, challenge, {
     rp: text(key.rp),
@@ -304,6 +348,14 @@ export const writeWebauthnSshsig = Effect.fn("transport.writeWebauthnSshsig")(fu
   }
 
   return armor(
-    join(utf8("SSHSIG"), u32(1), field(blob), field("fabrika-client"), field(""), field("sha512"), field(signature)),
+    join(
+      utf8("SSHSIG"),
+      u32(1),
+      field(blob),
+      field("fabrika-client"),
+      field(""),
+      field("sha512"),
+      field(signature),
+    ),
   );
 });

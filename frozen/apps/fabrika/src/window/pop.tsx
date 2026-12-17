@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+
 import {
   activeIn,
   type Cap,
@@ -57,7 +58,13 @@ export function Caps(props: { readonly caps: readonly Cap[] }): ReactNode {
 /** A row's state, as a shape and a color: never color alone. The top bar's host item wears one too. */
 export function IconOf(props: { readonly icon: Icon }): ReactNode {
   const ring = (extra: ReactNode, dashed = false) => (
-    <svg className={`ic ic-${props.icon}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+    <svg
+      className={`ic ic-${props.icon}`}
+      viewBox="0 0 16 16"
+      width="16"
+      height="16"
+      aria-hidden="true"
+    >
       <circle
         cx="8"
         cy="8"
@@ -87,9 +94,18 @@ export function IconOf(props: { readonly icon: Icon }): ReactNode {
     case "running":
       return ring(<path d="M8 4.25a3.75 3.75 0 0 1 0 7.5z" fill="currentColor" />);
     case "failed":
-      return ring(<path d="M6 6l4 4M10 6l-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />);
+      return ring(
+        <path
+          d="M6 6l4 4M10 6l-4 4"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />,
+      );
     case "stopped":
-      return ring(<rect x="5.75" y="5.75" width="4.5" height="4.5" rx="0.75" fill="currentColor" />);
+      return ring(
+        <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="0.75" fill="currentColor" />,
+      );
     case "done":
       return ring(
         <path
@@ -170,7 +186,10 @@ export const useOverlay = (
 };
 
 /** A footer of key hints: `↑ ↓ Move   ↵ Open   H Later   Esc Close`. */
-export function Foot(props: { readonly hints: readonly Hint[]; readonly children?: ReactNode }): ReactNode {
+export function Foot(props: {
+  readonly hints: readonly Hint[];
+  readonly children?: ReactNode;
+}): ReactNode {
   return (
     <div className="pop-foot" aria-hidden="true">
       {props.children}
@@ -340,7 +359,13 @@ export function Menu(props: MenuProps): ReactNode {
                 onPointerMove={() => setAt(foldId(section.id))}
                 onClick={() => run({ do: "fold", section: section.id })}
               >
-                <svg className="pop-chev" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+                <svg
+                  className="pop-chev"
+                  viewBox="0 0 12 12"
+                  width="12"
+                  height="12"
+                  aria-hidden="true"
+                >
                   <path
                     d="M3 4.5l3 3 3-3"
                     fill="none"
@@ -402,7 +427,9 @@ export function WordsOf(props: { readonly words: Words }): ReactNode {
   }
 
   // A row's pieces never move: their place is their key.
-  return words.map((p, k) => (p.typed ? <code key={k}>{p.text}</code> : <span key={k}>{p.text}</span>));
+  return words.map((p, k) =>
+    p.typed ? <code key={k}>{p.text}</code> : <span key={k}>{p.text}</span>,
+  );
 }
 
 /**
@@ -691,7 +718,9 @@ let lastGone: number | null = null;
 
 /** Where a tooltip sits: under its item in the window's top half, over it in the bottom half. */
 const placeOf = (r: DOMRect) => ({
-  ...(r.top < window.innerHeight / 2 ? { top: r.bottom + 6 } : { bottom: window.innerHeight - r.top + 6 }),
+  ...(r.top < window.innerHeight / 2
+    ? { top: r.bottom + 6 }
+    : { bottom: window.innerHeight - r.top + 6 }),
   ...(r.left + r.width / 2 > window.innerWidth / 2
     ? { right: Math.max(8, window.innerWidth - r.right) }
     : { left: Math.max(8, r.left) }),
@@ -751,7 +780,8 @@ export const useTip = (tip: Tip, quiet: boolean) => {
   return {
     on: {
       "aria-describedby": at === null ? undefined : id,
-      onPointerEnter: (e: { readonly currentTarget: Element }) => show(e.currentTarget, tipWait(Date.now(), lastGone)),
+      onPointerEnter: (e: { readonly currentTarget: Element }) =>
+        show(e.currentTarget, tipWait(Date.now(), lastGone)),
       onPointerLeave: hide,
       onPointerDownCapture: hide,
       onFocus: (e: { readonly currentTarget: Element }) => {

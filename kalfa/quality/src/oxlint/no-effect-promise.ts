@@ -12,6 +12,7 @@
  * object in parentheses is refused too.
  */
 import type { CreateRule } from "@oxlint/plugins";
+
 import { grouped, plainCall } from "./internal/Syntax.ts";
 
 /**
@@ -38,7 +39,9 @@ export const noEffectPromise: CreateRule = {
           const [only] = node.arguments;
 
           const isObject =
-            node.arguments.length === 1 && only?.type === "ObjectExpression" && grouped(context.sourceCode, only) === 0;
+            node.arguments.length === 1 &&
+            only?.type === "ObjectExpression" &&
+            grouped(context.sourceCode, only) === 0;
 
           if (isObject) {
             return;

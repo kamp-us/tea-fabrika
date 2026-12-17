@@ -5,8 +5,14 @@
  */
 import { Effect, Option, Schema } from "effect";
 import * as Rec from "effect/Record";
+
 import { BuiltProgram } from "../runtime/Built.ts";
-import { Declaration, workerExecution, type ExecutionCalls, type ProgramSource } from "../runtime/Execution.ts";
+import {
+  Declaration,
+  workerExecution,
+  type ExecutionCalls,
+  type ProgramSource,
+} from "../runtime/Execution.ts";
 import { ProgramDown } from "../runtime/Program.ts";
 import type { bind } from "./tail.ts";
 
@@ -101,7 +107,9 @@ export const workerLoader = (
         : (Rec.values(programs).find((p) => p.hash === hash) ??
           (lookup === undefined
             ? null
-            : yield* lookup(hash).pipe(Effect.mapError((cause) => new ProgramDown({ reason: "load", cause })))));
+            : yield* lookup(hash).pipe(
+                Effect.mapError((cause) => new ProgramDown({ reason: "load", cause })),
+              )));
 
     const code =
       found == null
@@ -131,7 +139,8 @@ export const workerLoader = (
     }));
 
     const rpc = worker.getEntrypoint<Calls>();
-    const fail = (cause: unknown) => new ProgramDown({ reason: "load", error: "ProgramDown", cause });
+    const fail = (cause: unknown) =>
+      new ProgramDown({ reason: "load", error: "ProgramDown", cause });
     const work = Effect.tryPromise({ try: () => rpc.describe(), catch: fail });
     const raw = yield* work;
 

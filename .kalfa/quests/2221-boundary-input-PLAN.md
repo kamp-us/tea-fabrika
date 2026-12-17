@@ -80,12 +80,12 @@ const Declaration = Schema.Struct({
 
 ## Laws
 
-| Law | Kind and green evidence | Plant that turns it red |
-| --- | --- | --- |
-| Add only what is declared | Test: (a) equals the hand-assembled root input plus exactly the local rows; assert every old value, including all 31 mappings and all non-library keys, and unchanged output on no declarations. | Rebuild only recognized top-level fields, replace a root row, or auto-map a missing file (a). |
-| Fail closed on bad input | Test: (b), (c) and (d) turn red before the native call, with the failing path or identity. Use a process stand-in to verify nothing was launched and no scratch file remains. | Strip unknown fields, parse with last-key-wins, skip a bad file, trust a supplied path or prefix, follow a link, keep the last collision, or skip a bad import reference (b–d). |
-| Preserve the command contract | Test with a process stand-in: (e) gets the root cwd, exact flags, one temp file, stdout/stderr and native status; file is removed on pass and failure. Keep the existing LS1–LS4 in `.github/ci/lint.repo.test.ts` green; no change to their selection contract. | Convert native 1 to 0, drop `--ci`, move cwd, or add a different `lint:` pass (e). |
-| Only Code Graph decides imports | Native parity on (f): a named allowed bare import passes; B11, B12 and B19 retain their exact diagnostic identities. Use an authored graph, not generated or checkout-dependent graphs, to know which native path each import exercises. | Drop the allowed import from the assembled row, auto-declare the control, admit the denied bare import, disable B19, or redirect a denied import and leave the count unchanged (f). |
+| Law                             | Kind and green evidence                                                                                                                                                                                                                                          | Plant that turns it red                                                                                                                                                             |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add only what is declared       | Test: (a) equals the hand-assembled root input plus exactly the local rows; assert every old value, including all 31 mappings and all non-library keys, and unchanged output on no declarations.                                                                 | Rebuild only recognized top-level fields, replace a root row, or auto-map a missing file (a).                                                                                       |
+| Fail closed on bad input        | Test: (b), (c) and (d) turn red before the native call, with the failing path or identity. Use a process stand-in to verify nothing was launched and no scratch file remains.                                                                                    | Strip unknown fields, parse with last-key-wins, skip a bad file, trust a supplied path or prefix, follow a link, keep the last collision, or skip a bad import reference (b–d).     |
+| Preserve the command contract   | Test with a process stand-in: (e) gets the root cwd, exact flags, one temp file, stdout/stderr and native status; file is removed on pass and failure. Keep the existing LS1–LS4 in `.github/ci/lint.repo.test.ts` green; no change to their selection contract. | Convert native 1 to 0, drop `--ci`, move cwd, or add a different `lint:` pass (e).                                                                                                  |
+| Only Code Graph decides imports | Native parity on (f): a named allowed bare import passes; B11, B12 and B19 retain their exact diagnostic identities. Use an authored graph, not generated or checkout-dependent graphs, to know which native path each import exercises.                         | Drop the allowed import from the assembled row, auto-declare the control, admit the denied bare import, disable B19, or redirect a denied import and leave the count unchanged (f). |
 
 ## Generators
 
@@ -120,13 +120,13 @@ bare import targets real manifests with the matching names and minimal exported 
 `kalfa/telemetry/boundary-rules.json` as `{ "type": "kalfa-telemetry", "imports": ["kalfa-ledger"], "pure": false }`.
 Use these named cases, preserving the existing negative diagnostic identities:
 
-| Case | Fixture source or change | Expected native result |
-| --- | --- | --- |
-| Allowed | `kalfa/telemetry/src/boundary-proof.ts` imports `@kalfa/ledger` by bare name | 0, no findings |
-| Undeclared | Add only the manifest at `kalfa/boundary-proof-undeclared/package.json` | 1, existing B11 for `kalfa/boundary-proof-undeclared` |
-| Denied bare import | `kalfa/telemetry/src/boundary-proof.ts` imports `@kalfa/diagnostics` | 1, existing B12 from Telemetry to Diagnostics |
+| Case                     | Fixture source or change                                                                                    | Expected native result                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Allowed                  | `kalfa/telemetry/src/boundary-proof.ts` imports `@kalfa/ledger` by bare name                                | 0, no findings                                                               |
+| Undeclared               | Add only the manifest at `kalfa/boundary-proof-undeclared/package.json`                                     | 1, existing B11 for `kalfa/boundary-proof-undeclared`                        |
+| Denied bare import       | `kalfa/telemetry/src/boundary-proof.ts` imports `@kalfa/diagnostics`                                        | 1, existing B12 from Telemetry to Diagnostics                                |
 | Denied relative crossing | `packages/fabrika/src/boundary-proof.ts` imports `../../fabrika-design/src/index.ts`, which exports `Theme` | 1, existing B19 from Fabrika to Fabrika Design despite the allowed type edge |
-| No Telemetry declaration | Omit only the fixture declaration from the import-free base graph | 1, existing B11 for `kalfa/telemetry` |
+| No Telemetry declaration | Omit only the fixture declaration from the import-free base graph                                           | 1, existing B11 for `kalfa/telemetry`                                        |
 
 Write the complete expected merged input independently from the authored fixture: its exact root policy plus the
 literal mapping `"kalfa/telemetry": "kalfa-telemetry"` and type row
@@ -159,10 +159,10 @@ cannot prove the native gate or ledger behavior, so keep this in Quality's exist
 
 ## Files and size
 
-| Path | Work | Product lines expected |
-| --- | --- | ---: |
+| Path                                                   | Work                                                           |              Product lines expected |
+| ------------------------------------------------------ | -------------------------------------------------------------- | ----------------------------------: |
 | `kalfa/quality/src/boundaries/bin.integration.test.ts` | Authored fixture, independent expected input and native parity | 0 (about 70–120 changed test lines) |
-| `kalfa/quality/src/boundaries/Input.test.ts` | Run the existing pinned 31-mapping proof unchanged | 0 |
+| `kalfa/quality/src/boundaries/Input.test.ts`           | Run the existing pinned 31-mapping proof unchanged             |                                   0 |
 
 ## Size
 

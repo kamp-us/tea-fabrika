@@ -2,6 +2,7 @@
 // `fetch` is in GitHubLive.test.ts, since it makes Promises. Each law applies, to each value it draws, one made from it for every class of odd value, so every case a law must reach is
 // in every run and no run can pass on less.
 import { Arbitrary, Array as Arr, Option, Schema } from "effect";
+
 import { between, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import * as Settings from "./Settings.ts";
@@ -53,7 +54,8 @@ export const makeRequest = (parts: {
 });
 
 /** `send` on the service. */
-export const send = (request: GitHub.Request) => GitHub.GitHub.use((service) => service.send(request));
+export const send = (request: GitHub.Request) =>
+  GitHub.GitHub.use((service) => service.send(request));
 
 // ---- hosts and addresses
 
@@ -147,11 +149,14 @@ export const parsedRule = (text: string): boolean =>
   });
 
 /** The host as the text writes it, between `https://` and the port or path, lower-cased as a URL keeps it. */
-export const writtenHost = (text: string): string => (/^https:\/\/([^/:]*)/u.exec(text)?.[1] ?? "").toLowerCase();
+export const writtenHost = (text: string): string =>
+  (/^https:\/\/([^/:]*)/u.exec(text)?.[1] ?? "").toLowerCase();
 
 /** The host the URL parser reads from the text, or nothing when it does not parse. */
 export const parsedHost = (text: string): string | undefined =>
-  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(Schema.URLFromString)(text), (url) => url.hostname));
+  Option.getOrUndefined(
+    Option.map(Schema.decodeUnknownOption(Schema.URLFromString)(text), (url) => url.hostname),
+  );
 
 /** Four octets for a dotted IPv4 host, each from 0 to 255. */
 export const octets = Arbitrary.array(between(0, 255), { minLength: 4, maxLength: 4 });
@@ -247,7 +252,10 @@ export const queryClasses = (
   { name: "n: marks in a value", query: { q: one } },
   { name: "n: marks in a key and a value", query: { [one]: two } },
   { name: "n: two keys", query: { per_page: count, [two]: one } },
-  { name: "o: a number and a boolean", query: { per_page: count, page: 0 - count, draft: count % 2 === 0 } },
+  {
+    name: "o: a number and a boolean",
+    query: { per_page: count, page: 0 - count, draft: count % 2 === 0 },
+  },
   { name: "o: an empty list", query: { exclude: [] } },
   { name: "o: a list of one", query: { exclude: [one] } },
   { name: "o: a list of many", query: { exclude: [one, two, `${count}`, one] } },
@@ -317,7 +325,9 @@ export const goodTokens = (
  * A token a header cannot carry (q): with CR, LF, NUL, a space, a tab, letters past Latin-1 and `=` in the middle, and the empty
  * text. A token that is not `token68` is refused whole, so each holds `marker` as well.
  */
-export const badTokens = (marker: string): ReadonlyArray<{ readonly name: string; readonly token: string }> => {
+export const badTokens = (
+  marker: string,
+): ReadonlyArray<{ readonly name: string; readonly token: string }> => {
   const body = `zq${marker.replace(/[^A-Za-z0-9]/gu, "")}`;
 
   return [
@@ -334,7 +344,10 @@ export const badTokens = (marker: string): ReadonlyArray<{ readonly name: string
 };
 
 /** Whether a text is anywhere in `texts`. */
-export const showsAny = (texts: ReadonlyArray<string>, forms: ReadonlyArray<string>): ReadonlyArray<string> =>
+export const showsAny = (
+  texts: ReadonlyArray<string>,
+  forms: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
   forms.filter((form) => form !== "" && texts.some((each) => each.includes(form)));
 
 // ---- rate limits (ticket 2677)
@@ -363,21 +376,47 @@ export interface Limited {
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8" } as const;
 
 /** GitHub's whole text for a secondary limit, as Octokit's tests and GitHub's docs quote it. */
-const SECONDARY_TEXT = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
+const SECONDARY_TEXT =
+  "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
 
 /** GitHub's text for a spent primary limit: this client never reads it. */
 const primaryText = (marker: string) => `API rate limit exceeded for installation ID ${marker}.`;
 
-const said = (message: string) => JSON.stringify({ message, documentation_url: "https://docs.github.com/rest" });
+const said = (message: string) =>
+  JSON.stringify({ message, documentation_url: "https://docs.github.com/rest" });
 
 /** The headers of a spent primary limit, its reset `reset` epoch seconds. */
-const spent = (reset: number) => ({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(reset) });
+const spent = (reset: number) => ({
+  "x-ratelimit-remaining": "0",
+  "x-ratelimit-reset": String(reset),
+});
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
-const LONG_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const LONG_DAYS = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 const two = (value: number) => String(value).padStart(2, "0");
 
@@ -400,7 +439,9 @@ const httpDates = (seconds: number) => {
  * by GitHub's text (whole, and with `marker` around it), secondary by `retry-after` alone, and a bare 429 (empty, and JSON that
  * names no limit).
  */
-export const limits = (draw: LimitDraw): ReadonlyArray<Limited & { readonly limit: "primary" | "secondary" }> => [
+export const limits = (
+  draw: LimitDraw,
+): ReadonlyArray<Limited & { readonly limit: "primary" | "secondary" }> => [
   ...[403, 429].flatMap((status) => [
     {
       name: `s: ${status}, primary, spent with a reset`,
@@ -442,7 +483,9 @@ export const limits = (draw: LimitDraw): ReadonlyArray<Limited & { readonly limi
 ];
 
 /** (y) The resource GitHub names: each it names in its docs, a drawn word, none, and an empty header. */
-export const resources = (marker: string): ReadonlyArray<{ readonly name: string; readonly header?: string }> => [
+export const resources = (
+  marker: string,
+): ReadonlyArray<{ readonly name: string; readonly header?: string }> => [
   ...["core", "search", "graphql", "integration_manifest", "code_search"].map((each) => ({
     name: `y: ${each}`,
     header: each,
@@ -456,7 +499,10 @@ export const resources = (marker: string): ReadonlyArray<{ readonly name: string
 /** A class's reply, with the resource header set when the resource class sends one. */
 export const withResource = (each: Limited, resource: { readonly header?: string }): Limited => ({
   ...each,
-  headers: resource.header === undefined ? each.headers : { ...each.headers, "x-ratelimit-resource": resource.header },
+  headers:
+    resource.header === undefined
+      ? each.headers
+      : { ...each.headers, "x-ratelimit-resource": resource.header },
 });
 
 /** One reply of (t) or (w): its class, headers and body on any 403 or 429, and the second `until` must be. */
@@ -477,8 +523,18 @@ export const waits = ({ now, wait }: LimitDraw): ReadonlyArray<Waited> => {
   const past = Math.max(0, now - wait);
 
   return [
-    { name: "t: retry-after in seconds", headers: { "retry-after": String(wait) }, body: "{}", until: now + wait },
-    { name: "t: retry-after as an IMF-fixdate", headers: { "retry-after": later.imf }, body: "{}", until: now + wait },
+    {
+      name: "t: retry-after in seconds",
+      headers: { "retry-after": String(wait) },
+      body: "{}",
+      until: now + wait,
+    },
+    {
+      name: "t: retry-after as an IMF-fixdate",
+      headers: { "retry-after": later.imf },
+      body: "{}",
+      until: now + wait,
+    },
     {
       name: "t: retry-after as an RFC 850 date",
       headers: { "retry-after": later.rfc850 },
@@ -492,7 +548,12 @@ export const waits = ({ now, wait }: LimitDraw): ReadonlyArray<Waited> => {
       until: now + wait,
     },
     { name: "t: the reset when spent", headers: spent(now + wait), body: "{}", until: now + wait },
-    { name: "t: the one-minute fallback", headers: {}, body: said(SECONDARY_TEXT), until: now + 60 },
+    {
+      name: "t: the one-minute fallback",
+      headers: {},
+      body: said(SECONDARY_TEXT),
+      until: now + 60,
+    },
     { name: "t: a reset already past", headers: spent(past), body: "{}", until: now },
     {
       name: "t: a retry-after date already past",
@@ -535,7 +596,12 @@ const NO_TIME = ["soon", "1.5", "-5", "", "99999999999999999999", "0x10", "1e3"]
  * GitHub's secondary text with a `retry-after` that holds no time. Each falls to the fallback, one minute.
  */
 export const noTimes = ({ now }: LimitDraw): ReadonlyArray<Waited> => [
-  { name: "w: spent, the reset missing", headers: { "x-ratelimit-remaining": "0" }, body: "{}", until: now + 60 },
+  {
+    name: "w: spent, the reset missing",
+    headers: { "x-ratelimit-remaining": "0" },
+    body: "{}",
+    until: now + 60,
+  },
   ...NO_TIME.map((value) => ({
     name: `w: spent, the reset ${JSON.stringify(value)}`,
     headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": value },
@@ -567,7 +633,11 @@ export const notLimits = (draw: LimitDraw): ReadonlyArray<Limited> => {
     {
       name: "x: 403, calls left",
       status: 403,
-      headers: { ...JSON_TYPE, "x-ratelimit-remaining": String(draw.left), "x-ratelimit-reset": String(draw.now) },
+      headers: {
+        ...JSON_TYPE,
+        "x-ratelimit-remaining": String(draw.left),
+        "x-ratelimit-reset": String(draw.now),
+      },
       body: said(draw.marker),
     },
     // Only the text "0" is a spent limit: each of these reads as zero by `Number`, and none is GitHub's "0". A value with a space
@@ -575,7 +645,11 @@ export const notLimits = (draw: LimitDraw): ReadonlyArray<Limited> => {
     ...["", "00", "-0", "0.0", "0x0"].map((remaining) => ({
       name: `x: 403, remaining ${JSON.stringify(remaining)}, which is not "0"`,
       status: 403,
-      headers: { ...JSON_TYPE, "x-ratelimit-remaining": remaining, "x-ratelimit-reset": String(draw.now + draw.wait) },
+      headers: {
+        ...JSON_TYPE,
+        "x-ratelimit-remaining": remaining,
+        "x-ratelimit-reset": String(draw.now + draw.wait),
+      },
       body: said(draw.marker),
     })),
     {
@@ -618,17 +692,22 @@ export const secondaryHits = (marker: string): ReadonlyArray<Limited> =>
 
 /** (z) Near misses of the secondary text, on a 403 with no header: none is a limit. */
 export const secondaryMisses = (marker: string): ReadonlyArray<Limited> => [
-  ...["secondaryrate", "secondary-rate", "secondary rates", "a secondary ratelimit"].map((text) => ({
-    name: `z: a near miss, ${text}`,
-    status: 403,
-    headers: JSON_TYPE,
-    body: said(`${marker} ${text} ${marker}`),
-  })),
+  ...["secondaryrate", "secondary-rate", "secondary rates", "a secondary ratelimit"].map(
+    (text) => ({
+      name: `z: a near miss, ${text}`,
+      status: 403,
+      headers: JSON_TYPE,
+      body: said(`${marker} ${text} ${marker}`),
+    }),
+  ),
   {
     name: "z: the text in documentation_url, not in message",
     status: 403,
     headers: JSON_TYPE,
-    body: JSON.stringify({ message: marker, documentation_url: "https://docs.github.com/secondary rate limits" }),
+    body: JSON.stringify({
+      message: marker,
+      documentation_url: "https://docs.github.com/secondary rate limits",
+    }),
   },
 ];
 
@@ -655,7 +734,10 @@ export type Step = Limited | "fails";
 /** How a case's call ends: the repository, a `GitHubError` of this reason, or a `RateLimited` read from one step's reply. */
 export type Ending =
   | { readonly _tag: "Repo" }
-  | { readonly _tag: "GitHubError"; readonly reason: "ClientError" | "ServerError" | "Unavailable" | "Undecodable" }
+  | {
+      readonly _tag: "GitHubError";
+      readonly reason: "ClientError" | "ServerError" | "Unavailable" | "Undecodable";
+    }
   | {
       readonly _tag: "RateLimited";
       readonly limit: "primary" | "secondary";
@@ -688,9 +770,19 @@ export const longestText = (longest: number): `${number} millis` => `${longest} 
 /** The repository every case's call reads. */
 export const REPO_ANSWER = { id: 1296269, full_name: "o/r", private: false } as const;
 
-const answered: Limited = { name: "a 200", status: 200, headers: JSON_TYPE, body: JSON.stringify(REPO_ANSWER) };
+const answered: Limited = {
+  name: "a 200",
+  status: 200,
+  headers: JSON_TYPE,
+  body: JSON.stringify(REPO_ANSWER),
+};
 
-const notFound: Limited = { name: "a 404", status: 404, headers: JSON_TYPE, body: said("Not Found") };
+const notFound: Limited = {
+  name: "a 404",
+  status: 404,
+  headers: JSON_TYPE,
+  body: said("Not Found"),
+};
 
 /** A secondary limit by `retry-after` alone, in seconds, on a 403 or a 429. */
 export const retryAfter = (seconds: number, status = 429): Limited => ({
@@ -713,13 +805,19 @@ const bare: Limited = { name: "a bare 429", status: 429, headers: {}, body: "" }
 
 /** Seconds from the reply to GitHub's time, for a class's limit: its header's wait, or the one-minute fallback. */
 const untilOf = (each: Limited, wait: number): number =>
-  each.headers["retry-after"] !== undefined || each.headers["x-ratelimit-reset"] !== undefined ? wait : 60;
+  each.headers["retry-after"] !== undefined || each.headers["x-ratelimit-reset"] !== undefined
+    ? wait
+    : 60;
 
 const SECOND = 1000;
 
 /** (aa) and (ab)'s first limits: each `limits` class with this wait, and a reset already past, with its limit and its wait. */
 const firstLimits = (draw: WaitDraw, wait: number) => [
-  ...limits({ ...draw, wait }).map((each) => ({ reply: each, limit: each.limit, until: untilOf(each, wait) })),
+  ...limits({ ...draw, wait }).map((each) => ({
+    reply: each,
+    limit: each.limit,
+    until: untilOf(each, wait),
+  })),
   {
     reply: { ...spentUntil(Math.max(0, draw.now - draw.wait)), name: "403, a reset already past" },
     limit: "primary" as const,
@@ -771,7 +869,12 @@ const givesUp = (
   steps: [first, answered],
   longest,
   sends: [0],
-  ends: { _tag: "RateLimited", limit, until: until * SECOND, ...(resource === undefined ? {} : { resource }) },
+  ends: {
+    _tag: "RateLimited",
+    limit,
+    until: until * SECOND,
+    ...(resource === undefined ? {} : { resource }),
+  },
 });
 
 /**
@@ -788,11 +891,36 @@ export const pastTheLimit = (draw: WaitDraw): ReadonlyArray<WaitCase> => {
   return [
     givesUp("ab: the wake 1 ms past", retryAfter(wait), (wait + 1) * SECOND - 1, "secondary", wait),
     givesUp("ab: the wake 1 s past", retryAfter(wait), wait * SECOND, "secondary", wait),
-    givesUp("ab: the wake an hour past", retryAfter(longest + 3599), longest * SECOND, "secondary", longest + 3599),
-    givesUp("ab: GitHub's time within, the margin past", retryAfter(wait), wait * SECOND + 500, "secondary", wait),
-    givesUp("ab: a primary with its resource, 1 s past", resourced, wait * SECOND, "primary", wait, "core"),
+    givesUp(
+      "ab: the wake an hour past",
+      retryAfter(longest + 3599),
+      longest * SECOND,
+      "secondary",
+      longest + 3599,
+    ),
+    givesUp(
+      "ab: GitHub's time within, the margin past",
+      retryAfter(wait),
+      wait * SECOND + 500,
+      "secondary",
+      wait,
+    ),
+    givesUp(
+      "ab: a primary with its resource, 1 s past",
+      resourced,
+      wait * SECOND,
+      "primary",
+      wait,
+      "core",
+    ),
     ...firstLimits(draw, wait).map((first) =>
-      givesUp(`ab: a longest wait of 0, ${first.reply.name}`, first.reply, 0, first.limit, first.until),
+      givesUp(
+        `ab: a longest wait of 0, ${first.reply.name}`,
+        first.reply,
+        0,
+        first.limit,
+        first.until,
+      ),
     ),
   ];
 };

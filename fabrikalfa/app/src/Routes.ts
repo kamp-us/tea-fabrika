@@ -4,6 +4,7 @@
  */
 import { Effect, Option } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+
 import * as Ask from "./Ask.ts";
 import { type Commit, serve as health } from "./Health.ts";
 
@@ -14,7 +15,8 @@ import { type Commit, serve as health } from "./Health.ts";
  */
 export const serve = (commit: Commit) =>
   Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-    Option.getOrUndefined(Option.map(HttpServerRequest.toURL(request), (url) => url.pathname)) === "/grants"
+    Option.getOrUndefined(Option.map(HttpServerRequest.toURL(request), (url) => url.pathname)) ===
+    "/grants"
       ? Ask.serve
       : health(commit),
   );

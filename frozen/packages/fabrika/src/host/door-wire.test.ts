@@ -1,7 +1,9 @@
 import { Agent, request } from "node:http";
+
 import { Effect, Exit, Redacted } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { type DoorRefused, doorOf, layerHttp } from "./http.ts";
 import { Ledger, streams } from "./ledger.ts";
 import { grant, layerSignerKey } from "./signer.ts";
@@ -15,7 +17,8 @@ import { ledgerOptions } from "./worker-options.ts";
 const pairOf = async () =>
   (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 
-const lineOf = async (p: CryptoKeyPair) => keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", p.publicKey)));
+const lineOf = async (p: CryptoKeyPair) =>
+  keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", p.publicKey)));
 
 const users = new Map<string, { id: number; keys: string[] }>();
 /** Every call the Worker made to the fake GitHub: its path, and its `authorization` header. */
@@ -85,7 +88,9 @@ const door = () => doorOf({ url, ledger: LEDGER });
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e);
 
 const asLedger = <A, E>(token: Redacted.Redacted<string>, e: Effect.Effect<A, E, Ledger>) =>
-  Effect.runPromiseExit(e.pipe(Effect.provide(layerHttp({ url, ledger: LEDGER, token })), Effect.scoped));
+  Effect.runPromiseExit(
+    e.pipe(Effect.provide(layerHttp({ url, ledger: LEDGER, token })), Effect.scoped),
+  );
 
 const post = (path: string, body: unknown, token?: string) =>
   fetch(`${url}/${LEDGER}/${path}`, {
@@ -368,7 +373,9 @@ const onOneConnection = async (calls: { path: string; body: string; token?: stri
             },
             (res) => {
               res.resume();
-              res.on("end", () => resolve({ status: res.statusCode ?? 0, reused: req.reusedSocket }));
+              res.on("end", () =>
+                resolve({ status: res.statusCode ?? 0, reused: req.reusedSocket }),
+              );
             },
           );
           req.on("error", () => resolve({ status: 0, reused: req.reusedSocket }));
@@ -429,7 +436,9 @@ describe("two objects on one server", () => {
         expires: Date.now() + 60_000,
       }).pipe(Effect.provide(layerSignerKey(alice))),
     );
-    expect(await statusOf(other.agentLogin(g).pipe(Effect.provide(layerSignerKey(triage))))).toBe(401);
+    expect(await statusOf(other.agentLogin(g).pipe(Effect.provide(layerSignerKey(triage))))).toBe(
+      401,
+    );
   });
 });
 
@@ -494,7 +503,11 @@ describe("a local door", () => {
   it("knows its one person by the secret, and an agent token as an agent for them", async () => {
     const secret = Redacted.make("fabrika_l_test-secret");
     const local = new Miniflare(
-      ledgerOptions({ persist: false, direct: 0, door: { kind: "local", person: "owner", secret } }),
+      ledgerOptions({
+        persist: false,
+        direct: 0,
+        door: { kind: "local", person: "owner", secret },
+      }),
     );
 
     try {
@@ -511,7 +524,10 @@ describe("a local door", () => {
           yield* ledger.register("t", "user:owner");
           yield* ledger.append("t/inbox", "any", { kind: "note", writer: "user:owner", data: {} });
           return yield* ledger.readStream("t/inbox");
-        }).pipe(Effect.provide(layerHttp({ url: base, ledger: "x", token: a.token })), Effect.scoped),
+        }).pipe(
+          Effect.provide(layerHttp({ url: base, ledger: "x", token: a.token })),
+          Effect.scoped,
+        ),
       );
 
       if (Exit.isFailure(exit)) {

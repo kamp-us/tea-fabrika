@@ -13,6 +13,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+
 import { ParentText } from "../coordination/index.ts";
 import { Deliveries, Policy } from "./internal/recovery.ts";
 import { isJsonObject } from "./Patch.ts";
@@ -28,7 +29,8 @@ const isDeclared = (u: unknown): u is Declared => Schema.isSchema(u);
 
 const isCode = <F>(u: unknown): u is F => Predicate.isFunction(u);
 
-const code = <F>(expected: string) => Schema.declare((u: unknown): u is F => isCode<F>(u), { expected });
+const code = <F>(expected: string) =>
+  Schema.declare((u: unknown): u is F => isCode<F>(u), { expected });
 
 /** What the runner needs of a tea machine: its update table, its Cmd definitions and its init. */
 type Steps = {
@@ -38,7 +40,8 @@ type Steps = {
 };
 
 /** `typeof` says "object": null too, but no function. The null check is a second read, as it was. */
-const isObjectOrNull = (u: unknown): u is object | null => Predicate.isObjectOrArray(u) || Predicate.isNull(u);
+const isObjectOrNull = (u: unknown): u is object | null =>
+  Predicate.isObjectOrArray(u) || Predicate.isNull(u);
 
 const isSteps = (u: unknown): u is Steps =>
   Predicate.isObjectOrArray(u) &&
@@ -118,7 +121,10 @@ const InputSchema = Schema.TaggedUnion({
  */
 export type Input = typeof InputSchema.Type;
 
-type ReadPort<Q extends Declared, A> = Omit<typeof InputSchema.cases.read.Type, "schema" | "answer"> & {
+type ReadPort<Q extends Declared, A> = Omit<
+  typeof InputSchema.cases.read.Type,
+  "schema" | "answer"
+> & {
   readonly schema: Q;
   readonly description: string;
   readonly answer: A;
@@ -128,7 +134,10 @@ const readInput = InputSchema.cases.read.make;
 
 const writeInput = InputSchema.cases.write.make;
 
-const readPort = <Q extends Declared, A extends (view: never, input: NoInfer<Q["Type"]>) => unknown>(
+const readPort = <
+  Q extends Declared,
+  A extends (view: never, input: NoInfer<Q["Type"]>) => unknown,
+>(
   spec: Omit<ReadPort<Q, A>, "_tag">,
 ): ReadPort<Q, A> => ({ ...readInput(spec), schema: spec.schema, answer: spec.answer });
 
@@ -274,7 +283,10 @@ type ViewFor<I> = {
 
 type Policies<W> = {
   readonly [K in keyof W]: {
-    readonly schema: Schema.Codec<Schema.TaggedStruct<K & string, Record<never, never>>["Type"], unknown>;
+    readonly schema: Schema.Codec<
+      Schema.TaggedStruct<K & string, Record<never, never>>["Type"],
+      unknown
+    >;
     readonly personOnly: boolean;
   };
 };
@@ -291,7 +303,10 @@ type Spec<T extends ProgramMachine, V extends Schema.Json, I, O, W, A extends De
     readonly data: A;
     readonly select: (msg: NoInfer<T["msg"]["Type"]>) => NoInfer<A["Type"]>;
   };
-  readonly refuse: (model: NoInfer<T["model"]["Type"]>, msg: NoInfer<T["msg"]["Type"]>) => Refusal | null;
+  readonly refuse: (
+    model: NoInfer<T["model"]["Type"]>,
+    msg: NoInfer<T["msg"]["Type"]>,
+  ) => Refusal | null;
   readonly inputs: I & Ports<NoInfer<T["msg"]["Type"]>, I>;
   readonly outputs: O;
   readonly writes: W & Policies<W>;
@@ -301,7 +316,9 @@ type Spec<T extends ProgramMachine, V extends Schema.Json, I, O, W, A extends De
 type FilledPort<T extends ProgramMachine, P> =
   P extends Pick<typeof InputSchema.cases.read.Type, "_tag">
     ? P
-    : Omit<typeof InputSchema.cases.write.Type, "schema"> & { readonly schema: T["msg"] & Declared };
+    : Omit<typeof InputSchema.cases.write.Type, "schema"> & {
+        readonly schema: T["msg"] & Declared;
+      };
 
 type FilledPorts<T extends ProgramMachine, I> = {
   readonly [K in keyof I]: FilledPort<T, I[K]>;
@@ -476,7 +493,11 @@ const makeEffect = Effect.fn("program.make")(function* <
  */
 export const Program = { schema: Declaration, make, makeEffect };
 
-type PortFields<M, K extends string> = M extends Typed ? (K extends M["_tag"] ? Omit<M, "_tag"> : never) : never;
+type PortFields<M, K extends string> = M extends Typed
+  ? K extends M["_tag"]
+    ? Omit<M, "_tag">
+    : never
+  : never;
 
 type PortSchema<P extends typeof Declaration.Type, K extends string> = string extends K
   ? Declared
@@ -652,7 +673,11 @@ export class ProgramDown extends Schema.TaggedError<ProgramDown>()("ProgramDown"
 
     const original = "cause" in this ? this.cause : this;
 
-    return original instanceof Error ? original.constructor.name : original === null ? "null" : typeof original;
+    return original instanceof Error
+      ? original.constructor.name
+      : original === null
+        ? "null"
+        : typeof original;
   }
 }
 
@@ -686,12 +711,15 @@ const decodeJson = Schema.decodeUnknownResult(Schema.Json);
 const isTyped = (u: unknown): u is Typed =>
   Predicate.isObjectOrArray(u) && Predicate.hasProperty(u, "_tag") && Predicate.isString(u._tag);
 
-const decodeTyped = (u: unknown): Option.Option<Typed> => (isTyped(u) ? Option.some(u) : Option.none());
+const decodeTyped = (u: unknown): Option.Option<Typed> =>
+  isTyped(u) ? Option.some(u) : Option.none();
 
 const decodeWake = Schema.decodeUnknownResult(Schema.NullOr(Schema.Number));
 
 /** What each failed result failed with, in order: a check that meets several keeps them all. */
-const failures = (results: ReadonlyArray<Result.Result<unknown, unknown>>): ReadonlyArray<unknown> =>
+const failures = (
+  results: ReadonlyArray<Result.Result<unknown, unknown>>,
+): ReadonlyArray<unknown> =>
   Arr.flatMap(results, (result) => (Result.isFailure(result) ? [result.failure] : []));
 
 /** Runs `f`, turning any throw into ProgramDown with `reason`. */
@@ -726,7 +754,9 @@ const settled = (defs: ReadonlyArray<AnyCmdDef>, msg: unknown): Option.Option<bo
   }
 
   const type = typed.value._tag;
-  const def = Option.getOrUndefined(Arr.findFirst(defs, (d) => d.okType === type || d.errType === type));
+  const def = Option.getOrUndefined(
+    Arr.findFirst(defs, (d) => d.okType === type || d.errType === type),
+  );
 
   if (def === undefined || !Predicate.isObjectOrArray(msg)) {
     return Option.none();
@@ -802,7 +832,8 @@ export const stepper = (declared: unknown): Result.Result<Stepper, Schema.Schema
       !saved &&
       Option.exists(
         typed,
-        (m) => m._tag === "timer" || Arr.some(defs, (d) => d.okType === m._tag || d.errType === m._tag),
+        (m) =>
+          m._tag === "timer" || Arr.some(defs, (d) => d.okType === m._tag || d.errType === m._tag),
       )
     ) {
       return Option.none();
@@ -818,7 +849,9 @@ export const stepper = (declared: unknown): Result.Result<Stepper, Schema.Schema
 
     const decoded = decodeMsg(raw);
 
-    return Result.isSuccess(decoded) && isTyped(decoded.success) ? Option.some(decoded.success) : Option.none();
+    return Result.isSuccess(decoded) && isTyped(decoded.success)
+      ? Option.some(decoded.success)
+      : Option.none();
   };
 
   /** A Cmd the machine returned: a declared one must match its input schema. */
@@ -841,7 +874,11 @@ export const stepper = (declared: unknown): Result.Result<Stepper, Schema.Schema
   };
 
   /** The machine's answer as JSON, checked. Bad data is ProgramDown with `reason`. */
-  const prepare = (next: unknown, cmds: ReadonlyArray<unknown>, reason: ProgramDown["reason"]): Prepared => {
+  const prepare = (
+    next: unknown,
+    cmds: ReadonlyArray<unknown>,
+    reason: ProgramDown["reason"],
+  ): Prepared => {
     const encoded = encodeModel(next);
     const view = guard(reason, () => encodeView(program.view.select(next)));
     const wake = guard(reason, () => decodeWake(program.wake(next)));
@@ -853,7 +890,11 @@ export const stepper = (declared: unknown): Result.Result<Stepper, Schema.Schema
       Result.isFailure(wake) ||
       Arr.some(json, Result.isFailure)
     ) {
-      throw new ProgramDown({ reason, error: "ProgramDown", cause: failures([encoded, view, wake, ...json]) });
+      throw new ProgramDown({
+        reason,
+        error: "ProgramDown",
+        cause: failures([encoded, view, wake, ...json]),
+      });
     }
 
     const model = decodeJson(encoded.success);
@@ -874,7 +915,8 @@ export const stepper = (declared: unknown): Result.Result<Stepper, Schema.Schema
   const checked = <A>(f: () => A): Result.Result<A, ProgramDown> =>
     Result.try({
       try: f,
-      catch: (cause) => (Schema.is(ProgramDown)(cause) ? cause : new ProgramDown({ reason: "step", cause })),
+      catch: (cause) =>
+        Schema.is(ProgramDown)(cause) ? cause : new ProgramDown({ reason: "step", cause }),
     });
 
   const fresh: Stepper["fresh"] = (raw, msg) =>

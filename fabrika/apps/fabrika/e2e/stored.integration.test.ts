@@ -21,9 +21,9 @@ import {
   PlatformError,
   Ref,
 } from "effect";
-
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { stored } from "./stored.test-support.ts";
 
 const SEED = 119120;
@@ -39,7 +39,8 @@ const homes = fc
   .uniqueArray(fc.constantFrom(...NAMES), { minLength: 1 })
   .chain((files) => fc.record({ files: fc.constant(files), renamed: fc.subarray(files) }));
 
-const byLabel = ([a]: readonly [string, string], [b]: readonly [string, string]) => (a < b ? -1 : a > b ? 1 : 0);
+const byLabel = ([a]: readonly [string, string], [b]: readonly [string, string]) =>
+  a < b ? -1 : a > b ? 1 : 0;
 
 describe("stored", () => {
   it("[secrets] files renamed into place under a listing never fail the scan, and the stopped pass reads each file's last write", () =>
@@ -60,7 +61,11 @@ describe("stored", () => {
                 const write = (name: string, text: string) =>
                   real
                     .writeFileString(path.join(dir, `${name}.tmp`), text)
-                    .pipe(Effect.andThen(real.rename(path.join(dir, `${name}.tmp`), path.join(dir, name))));
+                    .pipe(
+                      Effect.andThen(
+                        real.rename(path.join(dir, `${name}.tmp`), path.join(dir, name)),
+                      ),
+                    );
 
                 const last = (name: string) => JSON.stringify(`stopped_${secret}_${name}`);
 
@@ -77,7 +82,10 @@ describe("stored", () => {
                       }
 
                       for (const name of renamed) {
-                        yield* real.writeFileString(path.join(dir, `${name}.tmp`), Formatter.formatJson("listed"));
+                        yield* real.writeFileString(
+                          path.join(dir, `${name}.tmp`),
+                          Formatter.formatJson("listed"),
+                        );
                       }
 
                       const names = yield* real.readDirectory(folder, options);
@@ -107,12 +115,18 @@ describe("stored", () => {
                 );
                 expect(
                   Arr.sort(
-                    Arr.filter(disk.raw, ([label]) => !pipe(label, Str.startsWith("home (running)"))),
+                    Arr.filter(
+                      disk.raw,
+                      ([label]) => !pipe(label, Str.startsWith("home (running)")),
+                    ),
                     byLabel,
                   ),
                 ).toEqual(
                   Arr.sort(
-                    Arr.map(files, (name): readonly [string, string] => [`home /${name}`, last(name)]),
+                    Arr.map(files, (name): readonly [string, string] => [
+                      `home /${name}`,
+                      last(name),
+                    ]),
                     byLabel,
                   ),
                 );
@@ -147,7 +161,11 @@ describe("stored", () => {
                 insert.run(pipe("x", Str.repeat(sentinel.length)));
               }
 
-              const disk = yield* stored({ dir, stop: Effect.sync(() => db.close()) }, new Map(), []);
+              const disk = yield* stored(
+                { dir, stop: Effect.sync(() => db.close()) },
+                new Map(),
+                [],
+              );
 
               const holders = Arr.map(
                 Arr.filter(disk.raw, ([, text]) => pipe(text, Str.includes(sentinel))),
@@ -155,7 +173,9 @@ describe("stored", () => {
               );
 
               // The clean stop folds the WAL into the database and deletes it, and the row is gone.
-              expect(Arr.filter(holders, (label) => !pipe(label, Str.startsWith("home (running)")))).toEqual([]);
+              expect(
+                Arr.filter(holders, (label) => !pipe(label, Str.startsWith("home (running)"))),
+              ).toEqual([]);
               expect(disk.running).toContain("/brain.records.sqlite-wal");
               expect(holders).toContain("home (running) /brain.records.sqlite-wal");
             }),
@@ -184,7 +204,10 @@ describe("stored", () => {
                 yield* fs.makeDirectory(path.join(dir, "records"));
 
                 for (const name of files) {
-                  yield* fs.writeFileString(path.join(dir, name), Formatter.formatJson(`${name}_${secret}`));
+                  yield* fs.writeFileString(
+                    path.join(dir, name),
+                    Formatter.formatJson(`${name}_${secret}`),
+                  );
                 }
 
                 const db = yield* spanQueue(path.join(dir, "brain.records.sqlite"));
@@ -198,8 +221,14 @@ describe("stored", () => {
                   insert.run(pipe("x", Str.repeat(sentinel.length)));
                 }
 
-                const disk = yield* stored({ dir, stop: Effect.sync(() => db.close()) }, new Map(), []);
-                const running = Arr.filter(disk.raw, ([label]) => pipe(label, Str.startsWith("home (running)")));
+                const disk = yield* stored(
+                  { dir, stop: Effect.sync(() => db.close()) },
+                  new Map(),
+                  [],
+                );
+                const running = Arr.filter(disk.raw, ([label]) =>
+                  pipe(label, Str.startsWith("home (running)")),
+                );
                 const labels = new Set(Arr.map(disk.outputs, ([label]) => label));
 
                 expect(running.length).toBeGreaterThan(0);
@@ -213,7 +242,8 @@ describe("stored", () => {
                   Arr.some(
                     disk.outputs,
                     ([label, text]) =>
-                      label === "home (running) /brain.records.sqlite-wal" && pipe(text, Str.includes(sentinel)),
+                      label === "home (running) /brain.records.sqlite-wal" &&
+                      pipe(text, Str.includes(sentinel)),
                   ),
                   "the WAL's deleted row is an output",
                 ).toBe(true);
@@ -233,7 +263,11 @@ describe("stored", () => {
             failing: fc.constantFrom(...files),
             method: fc.constantFrom("stat" as const, "readFile" as const),
             pass: fc.constantFrom("running" as const, "stopped" as const),
-            reason: fc.constantFrom("NotFound" as const, "PermissionDenied" as const, "Busy" as const),
+            reason: fc.constantFrom(
+              "NotFound" as const,
+              "PermissionDenied" as const,
+              "Busy" as const,
+            ),
           }),
         ),
         ({ files, failing, method, pass, reason }) =>
@@ -271,13 +305,15 @@ describe("stored", () => {
                 const fs: FileSystem.FileSystem = {
                   ...real,
                   stat: (file) => fault(file, "stat").pipe(Effect.andThen(real.stat(file))),
-                  readFile: (file) => fault(file, "readFile").pipe(Effect.andThen(real.readFile(file))),
+                  readFile: (file) =>
+                    fault(file, "readFile").pipe(Effect.andThen(real.readFile(file))),
                 };
 
-                const exit = yield* stored({ dir, stop: Ref.set(stopped, true) }, new Map(), []).pipe(
-                  Effect.provideService(FileSystem.FileSystem, fs),
-                  Effect.exit,
-                );
+                const exit = yield* stored(
+                  { dir, stop: Ref.set(stopped, true) },
+                  new Map(),
+                  [],
+                ).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.exit);
 
                 const all = Arr.sort(
                   Arr.map(files, (name) => `/${name}`),
@@ -290,7 +326,10 @@ describe("stored", () => {
                     running: Arr.sort(disk.running, Order.String),
                     stopped: Arr.sort(
                       Arr.map(
-                        Arr.filter(disk.raw, ([label]) => !pipe(label, Str.startsWith("home (running)"))),
+                        Arr.filter(
+                          disk.raw,
+                          ([label]) => !pipe(label, Str.startsWith("home (running)")),
+                        ),
                         ([label]) => pipe(label, Str.slice("home ".length)),
                       ),
                       Order.String,
@@ -303,7 +342,10 @@ describe("stored", () => {
                       ? {
                           failed: error.reason._tag,
                           method: error.reason.method,
-                          path: "pathOrDescriptor" in error.reason ? error.reason.pathOrDescriptor : undefined,
+                          path:
+                            "pathOrDescriptor" in error.reason
+                              ? error.reason.pathOrDescriptor
+                              : undefined,
                         }
                       : { failed: String(error) };
                   },

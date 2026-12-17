@@ -1,5 +1,7 @@
 import { rmSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   type FakeScript,
@@ -156,7 +158,9 @@ describe("a lane, on what the real agents answered", () => {
       .slice(answered)
       .filter((f) => f.type === "commented")
       .map((f) => String(f.body));
-    expect(later.filter((said) => /no test/i.test(said) && said.includes(REAL_P1.when))).not.toEqual([]);
+    expect(
+      later.filter((said) => /no test/i.test(said) && said.includes(REAL_P1.when)),
+    ).not.toEqual([]);
   });
 
   // P16
@@ -195,10 +199,13 @@ describe("a lane, on what the real agents answered", () => {
         { unseen: "The fixture run is elsewhere, so nothing here could show it." },
         ["The fixture run is elsewhere, so nothing here could show it."],
       ],
-    ])("a step's question reads in words, %s, and what each pick does", async (_name, fake, words) => {
-      const ran = await lane({ within: 50, picks: { approve: "approve", step: "stop" }, fake });
-      reads(ran, "a-step", words);
-    });
+    ])(
+      "a step's question reads in words, %s, and what each pick does",
+      async (_name, fake, words) => {
+        const ran = await lane({ within: 50, picks: { approve: "approve", step: "stop" }, fake });
+        reads(ran, "a-step", words);
+      },
+    );
 
     // Self-fix PR 11, row 28: a test that already passes goes back to the writer one time, with its
     // names, so it can fix that test. Its fix is the same file, written again: never a stop.
@@ -292,7 +299,9 @@ describe("a lane, on what the real agents answered", () => {
           ["tests", 1],
           ["build", 1],
         ];
-        const untold = steps.filter(([step, at]) => !(runsOf(ran, step)[at]?.prompt ?? "").includes(RUN3_LEAN));
+        const untold = steps.filter(
+          ([step, at]) => !(runsOf(ran, step)[at]?.prompt ?? "").includes(RUN3_LEAN),
+        );
         expect(untold).toEqual([]);
       });
 
@@ -318,7 +327,9 @@ describe("a lane, on what the real agents answered", () => {
           { blind: { hidden: false } },
           { blind: { hidden: false } },
         ]);
-        expect(answeredWith(ran, "no").map((fact) => ("format" in fact ? fact.answer : null))).toEqual([
+        expect(
+          answeredWith(ran, "no").map((fact) => ("format" in fact ? fact.answer : null)),
+        ).toEqual([
           { _tag: "against", pick: "no", note: NOTE },
           { _tag: "against", pick: "no", note: NOTE },
         ]);

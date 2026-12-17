@@ -6,6 +6,7 @@
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Layer, Option } from "effect";
 import { Socket } from "effect/socket";
+
 import { Format, Transport } from "../index.ts";
 import {
   between,
@@ -50,7 +51,10 @@ const helloApp = (each: HelloCase, issue: () => unknown, log: Log) =>
           }),
         frame: (connection, frame) =>
           Effect.gen(function* () {
-            const hello = yield* Transport.accept({ versions: each.gateway.versions, hello: each.app.proof })(frame);
+            const hello = yield* Transport.accept({
+              versions: each.gateway.versions,
+              hello: each.app.proof,
+            })(frame);
             const saved = yield* connection.note;
 
             log.answered.push(connection.id);
@@ -86,7 +90,9 @@ const servedHello = (each: HelloCase, sleeps: number) =>
 
     const made: Array<unknown> = [];
 
-    const connected = yield* mustEnd(connectOf(each, made).pipe(Effect.provideService(Socket.Socket, client)));
+    const connected = yield* mustEnd(
+      connectOf(each, made).pipe(Effect.provideService(Socket.Socket, client)),
+    );
 
     return { connected, made, log };
   }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc));
@@ -113,9 +119,10 @@ it.effect.prop(
 
         checkWhole(each, { ...connected, made, seen: newSeen() });
         expect(log.opened, `${each.name}: open ran once`).toHaveLength(1);
-        expect(log.answered, `${each.name}: the hello was answered once, under the id open was given`).toEqual(
-          log.opened,
-        );
+        expect(
+          log.answered,
+          `${each.name}: the hello was answered once, under the id open was given`,
+        ).toEqual(log.opened);
       }
     }),
   { arbitrary: { seed: SEED, runs: 50 } },

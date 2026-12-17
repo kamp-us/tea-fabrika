@@ -20,6 +20,7 @@ import {
 } from "effect";
 import * as FileSystem from "effect/FileSystem";
 import { ChildProcessSpawner } from "effect/process";
+
 import * as Commit from "./Commit.ts";
 import type { CommitId } from "./CommitId.ts";
 import { joined } from "./internal/bytes.ts";
@@ -78,7 +79,8 @@ const succeeded = (output: Output): Effect.Effect<Output, Repository.GitUnavaila
 const stdoutText = (output: Output): Effect.Effect<string, Repository.GitUnavailable> =>
   Effect.fromResult(Parse.lossless(output.stdout));
 
-const lines = (ids: ReadonlyArray<string>): Uint8Array => encoder.encode(ids.map((id) => `${id}\n`).join(""));
+const lines = (ids: ReadonlyArray<string>): Uint8Array =>
+  encoder.encode(ids.map((id) => `${id}\n`).join(""));
 
 // What the repository holds under each id, from one `cat-file --batch-check`: its type, and nothing for an id it lacks.
 const held = Effect.fnUntraced(function* (
@@ -182,7 +184,9 @@ const failed = Effect.fnUntraced(function* (
 
 // The sides of a changed file that hold a blob: a side the file lacks and a submodule's side hold none.
 const blobSides = (change: Parse.Change): ReadonlyArray<Parse.Side> =>
-  [change.before, change.after].flatMap((side) => (side === undefined || Parse.isGitlink(side) ? [] : [side]));
+  [change.before, change.after].flatMap((side) =>
+    side === undefined || Parse.isGitlink(side) ? [] : [side],
+  );
 
 // What a listed entry is, as a path's rule needs it: a link is a blob with mode 120000, a submodule a commit.
 const entryKind = (entry: Parse.Listed): Lookup.Kind => {
@@ -212,7 +216,9 @@ const kindIn =
 const printedId = (output: Output): Effect.Effect<string, Repository.GitUnavailable> => {
   const id = new TextDecoder().decode(output.stdout).trim();
 
-  return OBJECT_ID.test(id) ? Effect.succeed(id) : Effect.fail(unreadable(new Error("git printed no object id")));
+  return OBJECT_ID.test(id)
+    ? Effect.succeed(id)
+    : Effect.fail(unreadable(new Error("git printed no object id")));
 };
 
 // The name every fetch folder starts with. The sweep removes only folders with this name.
@@ -293,7 +299,9 @@ const probed = Effect.fnUntraced(function* (
     objects === undefined ||
     objects === ""
   ) {
-    return yield* unreadable(new Error("git answered the four questions of a fetch in another form"));
+    return yield* unreadable(
+      new Error("git answered the four questions of a fetch in another form"),
+    );
   }
 
   if (shallow === "true") {
@@ -345,7 +353,9 @@ const stow = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, from: strin
   const names = yield* fs.readDirectory(packs);
 
   const stems = new Set(
-    names.flatMap((name) => (/^pack-.+\.(?:pack|rev|idx)$/.test(name) ? [name.replace(/\.[^.]+$/, "")] : [])),
+    names.flatMap((name) =>
+      /^pack-.+\.(?:pack|rev|idx)$/.test(name) ? [name.replace(/\.[^.]+$/, "")] : [],
+    ),
   );
 
   for (const stem of [...stems].toSorted()) {
@@ -360,9 +370,11 @@ const stow = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, from: strin
 // What `git replay` reads from a repository's own config or from the machine, written out so no config steers it: the encoding of the commits it writes and of their
 // messages, and, from git 2.53, whether it moves the ref itself (the default, which prints nothing) or prints the move for us to read. A `-c` beats the repository's
 // config, and git 2.44 to 2.52 ignore a key they do not know, so one command line serves every version.
-const REPLAY_PINS = ["i18n.commitEncoding=UTF-8", "i18n.logOutputEncoding=UTF-8", "replay.refAction=print"].flatMap(
-  (pin) => ["-c", pin],
-);
+const REPLAY_PINS = [
+  "i18n.commitEncoding=UTF-8",
+  "i18n.logOutputEncoding=UTF-8",
+  "replay.refAction=print",
+].flatMap((pin) => ["-c", pin]);
 
 // The prefix of the scratch ref one rebase makes for `replay --advance`, and removes before it answers.
 const REBASE_REFS = "refs/kalfa/rebase/";
@@ -382,7 +394,10 @@ const calls = (
   // whose release can be neither bounded nor dropped.
   const folder = (gitDir: string) =>
     Effect.acquireRelease(
-      Effect.mapError(disk.fs.makeTempDirectory({ directory: gitDir, prefix: FETCH_FOLDER }), unreadable),
+      Effect.mapError(
+        disk.fs.makeTempDirectory({ directory: gitDir, prefix: FETCH_FOLDER }),
+        unreadable,
+      ),
       (dir) => Effect.ignore(Effect.timeout(disk.fs.remove(dir, { recursive: true }), disk.kill)),
     );
 
@@ -417,8 +432,11 @@ const calls = (
   // submodule still holds one on its file side.
   const withinSize = Effect.fnUntraced(function* (changed: ReadonlyArray<Parse.Change>) {
     const blobs = [...new Set(changed.flatMap(blobSides).map((side) => side.id))];
-    const sizes = blobs.length === 0 ? new Map<string, Parse.Checked>() : yield* blobSizes(run, blobs);
-    const bytes = changed.flatMap(blobSides).reduce((total, side) => total + (sizes.get(side.id)?.size ?? 0), 0);
+    const sizes =
+      blobs.length === 0 ? new Map<string, Parse.Checked>() : yield* blobSizes(run, blobs);
+    const bytes = changed
+      .flatMap(blobSides)
+      .reduce((total, side) => total + (sizes.get(side.id)?.size ?? 0), 0);
 
     if (bytes > limits.diff) {
       return yield* new Repository.DiffTooLarge({ most: limits.diff });
@@ -510,7 +528,9 @@ const calls = (
 
       const refs = yield* Effect.fromResult(Parse.refs(yield* stdoutText(output)));
 
-      return refs.length > limits.refs ? yield* new Repository.TooMany({ limit: "refs", most: limits.refs }) : refs;
+      return refs.length > limits.refs
+        ? yield* new Repository.TooMany({ limit: "refs", most: limits.refs })
+        : refs;
     }),
     walk: Effect.fnUntraced(function* ({ include, exclude }) {
       yield* known(run, [...include, ...exclude]);
@@ -546,7 +566,9 @@ const calls = (
         return [];
       }
 
-      const bases = yield* Effect.fromResult(Parse.ids(yield* stdoutText(yield* succeeded(output))));
+      const bases = yield* Effect.fromResult(
+        Parse.ids(yield* stdoutText(yield* succeeded(output))),
+      );
 
       return bases.length > limits.commits
         ? yield* new Repository.TooMany({ limit: "commits", most: limits.commits })
@@ -578,7 +600,10 @@ const calls = (
       // Two commands one after the other and never a pipe: a pipe's exit code is the last command's only, so a `diff-tree`
       // that failed would hand `patch-id` nothing, and nothing would read as no change.
       const patch = yield* patchBytes(from, to);
-      const printed = yield* Effect.flatMap(run(["patch-id", "--verbatim"], patch.stdout), succeeded);
+      const printed = yield* Effect.flatMap(
+        run(["patch-id", "--verbatim"], patch.stdout),
+        succeeded,
+      );
 
       return Option.some(yield* Effect.fromResult(Parse.patchId(yield* stdoutText(printed))));
     }),
@@ -626,7 +651,9 @@ const calls = (
 
       yield* withinSize(changed);
 
-      const contents = yield* Effect.fromResult(Parse.patch(changed, (yield* patchBytes(from, to)).stdout));
+      const contents = yield* Effect.fromResult(
+        Parse.patch(changed, (yield* patchBytes(from, to)).stdout),
+      );
 
       return yield* Effect.fromResult(Parse.files(Arr.zip(changed, contents)));
     }),
@@ -737,7 +764,9 @@ const calls = (
       const [id, ...more] = yield* Effect.fromResult(Parse.ids(yield* stdoutText(output)));
 
       if (id === undefined || more.length > 0) {
-        return yield* unavailable(new Repository.Unreadable({ cause: new Error("git printed no single commit id") }));
+        return yield* unavailable(
+          new Repository.Unreadable({ cause: new Error("git printed no single commit id") }),
+        );
       }
 
       return new Commit.Commit({ ...commit, id });
@@ -745,7 +774,9 @@ const calls = (
     mergeTrees: Effect.fnUntraced(function* ({ mergeBase, ours, theirs }) {
       // `--merge-base` came in git 2.40, so an older git refuses before any command runs.
       if (!canMerge(version)) {
-        return yield* unavailable(new Repository.GitTooOld({ found: version.found, needs: MERGE_NEEDS }));
+        return yield* unavailable(
+          new Repository.GitTooOld({ found: version.found, needs: MERGE_NEEDS }),
+        );
       }
 
       yield* known(run, [mergeBase, ours, theirs]);
@@ -774,7 +805,9 @@ const calls = (
       }
 
       return first === undefined
-        ? yield* unavailable(new Repository.Unreadable({ cause: new Error("a conflict named no path") }))
+        ? yield* unavailable(
+            new Repository.Unreadable({ cause: new Error("a conflict named no path") }),
+          )
         : yield* new Repository.Conflict({ paths: [first, ...rest] });
     }),
     // Every new commit at once, with one `git replay`, or none and the merge path runs. Each step runs only when the one before it passed; a command that
@@ -786,7 +819,10 @@ const calls = (
             return Option.none();
           }
 
-          const digits = [yield* Random.nextIntBetween(0, 0xffff_ffff), yield* Random.nextIntBetween(0, 0xffff_ffff)];
+          const digits = [
+            yield* Random.nextIntBetween(0, 0xffff_ffff),
+            yield* Random.nextIntBetween(0, 0xffff_ffff),
+          ];
 
           const ref = Schema.decodeUnknownSync(Ref.RefName)(
             `${REBASE_REFS}${digits.map((digit) => digit.toString(16).padStart(8, "0")).join("")}`,
@@ -801,7 +837,9 @@ const calls = (
             ),
             (created) =>
               created
-                ? Effect.ignore(Effect.timeout(run(["update-ref", "--no-deref", "-d", ref]), disk.kill))
+                ? Effect.ignore(
+                    Effect.timeout(run(["update-ref", "--no-deref", "-d", ref]), disk.kill),
+                  )
                 : Effect.void,
           );
 
@@ -823,7 +861,10 @@ const calls = (
           ]);
 
           const printed = Result.getOrUndefined(Parse.lossless(replayed.stdout));
-          const line = replayed.code === 0 && printed !== undefined ? Parse.update(printed, ref) : Option.none();
+          const line =
+            replayed.code === 0 && printed !== undefined
+              ? Parse.update(printed, ref)
+              : Option.none();
 
           // Our ref, moved from `onto`, to one new commit.
           if (Option.isNone(line) || line.value.old !== onto) {
@@ -866,13 +907,16 @@ const calls = (
           if (
             ids
               .map((id) => sizes.get(id))
-              .some((each) => each === undefined || each.type !== "commit" || each.size > limits.bytes)
+              .some(
+                (each) => each === undefined || each.type !== "commit" || each.size > limits.bytes,
+              )
           ) {
             return Option.none();
           }
 
           const batched = yield* run(["cat-file", "--batch"], lines(ids));
-          const read = batched.code === 0 ? Result.getOrUndefined(Parse.batch(batched.stdout)) : undefined;
+          const read =
+            batched.code === 0 ? Result.getOrUndefined(Parse.batch(batched.stdout)) : undefined;
 
           if (read === undefined || read.length !== ids.length) {
             return Option.none();
@@ -943,7 +987,10 @@ const calls = (
           there(["init", "--bare", "--quiet", "--template=", `--object-format=${format}`]),
           succeeded,
         );
-        yield* Effect.mapError(disk.fs.writeFileString(`${fresh}/objects/info/alternates`, `${objects}\n`), unreadable);
+        yield* Effect.mapError(
+          disk.fs.writeFileString(`${fresh}/objects/info/alternates`, `${objects}\n`),
+          unreadable,
+        );
 
         // What a credential needs: the bytes for descriptor 3, git's stderr scrubbed of its values as it arrives, and the helper that reads the descriptor.
         const secret = Option.map(credential, (each) => ({
@@ -957,7 +1004,10 @@ const calls = (
             .transfer(
               fresh,
               Option.getOrUndefined(Option.map(secret, (each) => each.bytes)),
-              Option.match(secret, { onNone: () => firstText(limits.bytes), onSome: (each) => each.keep }),
+              Option.match(secret, {
+                onNone: () => firstText(limits.bytes),
+                onSome: (each) => each.keep,
+              }),
             )([
               ...TRANSFER_PINS,
               ...(Option.isSome(secret) ? HELPER_PINS : []),
@@ -967,7 +1017,9 @@ const calls = (
               `+${under}*:${SCRATCH}${under}*`,
             ])
             // The bytes are zeroed when the child is gone, after every ending.
-            .pipe(Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))))
+            .pipe(
+              Effect.ensuring(Effect.sync(() => Option.map(secret, (each) => each.bytes.fill(0)))),
+            )
         );
 
         // With a credential, `moved.stderr` was scrubbed as git printed it, so it never held a value.
@@ -1029,7 +1081,8 @@ const NOTHING_YET: Tally = { removed: 0, failed: 0 };
 // Whether what `lstat` found is a folder this adapter left behind: a folder by its own `lstat`, never a link, whose mtime is `stale` old or older, as git's
 // `prune` reads a temporary file. An entry with no mtime is no leftover. A clock that moved back makes a folder younger, never older.
 const isLeftover = (info: FileSystem.File.Info, stale: Duration.Duration, now: number): boolean =>
-  info.type === "Directory" && Option.exists(info.mtime, (mtime) => now - mtime.getTime() >= Duration.toMillis(stale));
+  info.type === "Directory" &&
+  Option.exists(info.mtime, (mtime) => now - mtime.getTime() >= Duration.toMillis(stale));
 
 // Removes each `kalfa-fetch-*` folder of the git directory that is `stale` old or older, as a layer opens. It never fails and never waits past `kill`: a failure is
 // counted or named by `kalfa.git.ended` on its span first, then dropped, and what a cut leaves is found by the next open. The span holds counts and how it ended,
@@ -1050,7 +1103,10 @@ const sweep = Effect.fn("git.sweep")(function* (
 
   const counted = (tally: Tally) =>
     Effect.as(
-      Effect.annotateCurrentSpan({ "kalfa.git.removed": tally.removed, "kalfa.git.failed": tally.failed }),
+      Effect.annotateCurrentSpan({
+        "kalfa.git.removed": tally.removed,
+        "kalfa.git.failed": tally.failed,
+      }),
       tally,
     );
 
@@ -1114,15 +1170,18 @@ const printedDirectory = (output: Output): Option.Option<string> =>
 // git 2.38 is the oldest the calls are held to, and the oldest a layer opens on.
 const OPEN_NEEDS = "2.38";
 
-const isNewEnough = ({ major, minor }: Parse.Version): boolean => major > 2 || (major === 2 && minor >= 38);
+const isNewEnough = ({ major, minor }: Parse.Version): boolean =>
+  major > 2 || (major === 2 && minor >= 38);
 
 // `merge-tree --merge-base` needs git 2.40.
 const MERGE_NEEDS = "2.40";
 
-const canMerge = ({ major, minor }: Parse.Version): boolean => major > 2 || (major === 2 && minor >= 40);
+const canMerge = ({ major, minor }: Parse.Version): boolean =>
+  major > 2 || (major === 2 && minor >= 40);
 
 // `git replay` came in git 2.44. Before it, a rebase is made by the merge path alone.
-const canReplay = ({ major, minor }: Parse.Version): boolean => major > 2 || (major === 2 && minor >= 44);
+const canReplay = ({ major, minor }: Parse.Version): boolean =>
+  major > 2 || (major === 2 && minor >= 44);
 
 /**
  * Layer that provides `Repository` over the bare repository at `path`, by running the `git` binary.

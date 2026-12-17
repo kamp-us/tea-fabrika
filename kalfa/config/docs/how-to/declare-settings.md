@@ -11,10 +11,10 @@ Start with `Setting.make(name, schema)` and add the rest in a pipe. The order in
 import { Setting } from "@kalfa/config";
 import { Schema } from "effect";
 
-export const approver = Setting.make("delivery.approver", Schema.Literals(["people", "owner"])).pipe(
-  Setting.withDefault("people"),
-  Setting.withDescription("Who approves a landing."),
-);
+export const approver = Setting.make(
+  "delivery.approver",
+  Schema.Literals(["people", "owner"]),
+).pipe(Setting.withDefault("people"), Setting.withDescription("Who approves a landing."));
 ```
 
 - The name is dotted words of lowercase letters and digits, with single hyphens: `delivery.approver`.

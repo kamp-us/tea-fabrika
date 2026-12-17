@@ -1,5 +1,15 @@
-import { defineProgram, flag, input, type Kit, kind, output, type RefsOf, type Send } from "@kampus/fabrika-old";
+import {
+  defineProgram,
+  flag,
+  input,
+  type Kit,
+  kind,
+  output,
+  type RefsOf,
+  type Send,
+} from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import { claim, holding as holds, newLane, release } from "../../asks/claims.ts";
 import { markOf } from "../../criteria/mark.ts";
 import { type LaneId, readTicketId, type TicketId } from "../../ids.ts";
@@ -108,7 +118,10 @@ export const Ended = Schema.Struct({
 export type Ended = typeof Ended.Type;
 
 const OUTPUTS = {
-  step: output(Step, "Each stage of each round, as it ends: its outcome, the pull request, and what it cost."),
+  step: output(
+    Step,
+    "Each stage of each round, as it ends: its outcome, the pull request, and what it cost.",
+  ),
   ended: output(Ended, "Once per ticket: how the loop ended, why, and every round."),
 };
 
@@ -144,7 +157,11 @@ const reviewKind = kind({
   drawing: ({ id, kept, start }) =>
     reviewDrawing(
       `round ${roundOf(id)}`,
-      kept !== null && kept.phase !== "idle" ? kept.ask.pr : start?.type === "start" ? start.ask.pr : id,
+      kept !== null && kept.phase !== "idle"
+        ? kept.ask.pr
+        : start?.type === "start"
+          ? start.ask.pr
+          : id,
     ),
   status: reviewLine,
 });
@@ -188,7 +205,9 @@ const reviewToTheEnd = (
   settings: Settings,
 ) =>
   Effect.gen(function* () {
-    const runtime = yield* reviews.get(id).start({ type: "start", ask: { pr, head: null, rubrics }, settings });
+    const runtime = yield* reviews
+      .get(id)
+      .start({ type: "start", ask: { pr, head: null, rubrics }, settings });
     const end = yield* runtime.done();
 
     if (end.phase !== "over") {
@@ -197,7 +216,12 @@ const reviewToTheEnd = (
 
     // Its round, for this loop's ship to read.
     yield* keepRows(end.report, pr);
-    const reviewed: Reviewed = { pr, outcome: end.outcome, name: nameOf(end.outcome), ...end.report };
+    const reviewed: Reviewed = {
+      pr,
+      outcome: end.outcome,
+      name: nameOf(end.outcome),
+      ...end.report,
+    };
     return reviewed;
   }).pipe(Effect.scoped);
 
@@ -269,7 +293,13 @@ const loopInterpret = ({ send, machines }: Stages) => {
       }).pipe(settled),
     loop_review: (cmd: ReturnType<typeof runReview>) =>
       Effect.gen(function* () {
-        const reviewed = yield* reviewToTheEnd(machines.review, cmd.intent, cmd.pr, cmd.rubrics, cmd.settings);
+        const reviewed = yield* reviewToTheEnd(
+          machines.review,
+          cmd.intent,
+          cmd.pr,
+          cmd.rubrics,
+          cmd.settings,
+        );
         yield* step(cmd.ticket, cmd.round, {
           stage: "review",
           name: reviewed.name,
@@ -307,7 +337,9 @@ const loopInterpret = ({ send, machines }: Stages) => {
                   outcome: found.outcome,
                   said:
                     found.name ??
-                    (found.wouldSend !== null ? `would_send:${found.wouldSend.type}` : "would_wait:checks"),
+                    (found.wouldSend !== null
+                      ? `would_send:${found.wouldSend.type}`
+                      : "would_wait:checks"),
                 })),
               );
         yield* step(cmd.ticket, cmd.round, {
@@ -329,7 +361,10 @@ const loopInterpret = ({ send, machines }: Stages) => {
 const AGENTS = LoopSettings.fields.agents.schema;
 
 const FLAGS = {
-  rubrics: flag(Schema.String, "The folder the review's rubric texts are read from: code.md, doc.md, skill.md."),
+  rubrics: flag(
+    Schema.String,
+    "The folder the review's rubric texts are read from: code.md, doc.md, skill.md.",
+  ),
   model: flag(Schema.String, "The model the builder and the reviewer run on."),
   effort: flag(Schema.Literals(EFFORTS), "How hard the builder and the reviewer think."),
   budget: flag(
@@ -359,7 +394,13 @@ const loopKind = kind({
   }),
   recovered: (s) => (s.phase === "idle" ? null : { type: "resume" }),
   drawing: ({ id, kept, start }) =>
-    loopDrawing(kept !== null && kept.phase !== "idle" ? kept.ticket : start?.type === "start" ? start.ticket : id),
+    loopDrawing(
+      kept !== null && kept.phase !== "idle"
+        ? kept.ticket
+        : start?.type === "start"
+          ? start.ticket
+          : id,
+    ),
   // The loop's line says the stage; the stage's own says where in it: `#6 round 1: reviewing PR #8`
   // beside `#8: waiting on checks`.
   status: loopLine,

@@ -3,6 +3,7 @@
 // signature in any form and no body in any span, log line or refusal. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, type Tracer } from "effect";
+
 import { byteForms, displays, showsAny, spanText } from "./Accounts.test-support.ts";
 import { N, sceneTexture } from "./History.test-support.ts";
 import { V } from "./Invite.test-support.ts";
@@ -95,7 +96,9 @@ it.effect.prop(
         }
       }
 
-      const submits = run.spans.filter((span) => span.name === "identity.submit").slice(-cases.length);
+      const submits = run.spans
+        .filter((span) => span.name === "identity.submit")
+        .slice(-cases.length);
 
       for (const [index, { note, expected }] of cases.entries()) {
         expect(attributesOf(submits[index]), `T9: ${note}`).toEqual(expected);

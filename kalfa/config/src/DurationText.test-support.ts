@@ -4,14 +4,31 @@
  * A law builds one case for each class from the drawn seeds, never the cross product, and `Reach.done` fails when a class was not reached.
  */
 import { Duration, Option, Schema } from "effect";
-import { type DurationClass, durations, number, pick, type TextDraw } from "./SettingGroup.text.test-support.ts";
+
+import {
+  type DurationClass,
+  durations,
+  number,
+  pick,
+  type TextDraw,
+} from "./SettingGroup.text.test-support.ts";
 
 /**
  * The classes, as the plan names them. (u) whole amounts and (d) fractions are taken; (z) zero, (n) a fraction of a nano, (r) a fraction that rounds to zero, (p) more than three places, (o) too many digits and (e) Effect's own near misses are refused, and (t) is no text at all.
  */
 export type DurationTextClass = "u" | "d" | "z" | "n" | "r" | "p" | "o" | "e" | "t";
 
-export const DURATION_TEXT_CLASSES: ReadonlyArray<DurationTextClass> = ["u", "d", "z", "n", "r", "p", "o", "e", "t"];
+export const DURATION_TEXT_CLASSES: ReadonlyArray<DurationTextClass> = [
+  "u",
+  "d",
+  "z",
+  "n",
+  "r",
+  "p",
+  "o",
+  "e",
+  "t",
+];
 
 /** One case: its class, the value, whether the schema takes it, and whether it is a narrowing, a text Effect reads above zero that the schema still refuses. */
 export interface Case {
@@ -43,7 +60,12 @@ const plural = (draw: TextDraw, n: number): string => (pick(draw, n) % 2 === 0 ?
 /** W1's classes whose texts Effect reads but the schema refuses: more places or more digits than it takes. */
 const NARROWED: ReadonlySet<DurationClass> = new Set(["decimal", "huge"]);
 
-const taken = (id: DurationTextClass, value: string): Case => ({ id, value, taken: true, narrowing: false });
+const taken = (id: DurationTextClass, value: string): Case => ({
+  id,
+  value,
+  taken: true,
+  narrowing: false,
+});
 
 const refused = (id: DurationTextClass, value: unknown, narrowing = false): Case => ({
   id,

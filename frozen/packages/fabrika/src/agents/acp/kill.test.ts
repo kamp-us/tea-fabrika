@@ -1,10 +1,19 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit } from "effect";
+
 import type { Session } from "./session.ts";
 
 // The user's job when a session is cut off: an acp job in tsh, tsh killed
@@ -23,7 +32,8 @@ interface Life {
 }
 
 /** kill -9, and wait for it to be gone. Nothing happens to one already gone. */
-const kill = ({ child, exited }: Life) => Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(exited));
+const kill = ({ child, exited }: Life) =>
+  Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(exited));
 
 /** One tsh, on `home`, running `line`. Killed when the test ends, so a test stopped mid-wait leaves none. */
 const life = (home: string, line: string) =>
@@ -60,7 +70,8 @@ const kept = (home: string): Session | null => {
     return null;
   }
 
-  let newest: { readonly opened: number; readonly count: number; readonly body: string } | null = null;
+  let newest: { readonly opened: number; readonly count: number; readonly body: string } | null =
+    null;
 
   for (const name of readdirSync(dir).filter((n) => /%2Fmachine%2Fsession%2F/.test(n))) {
     try {

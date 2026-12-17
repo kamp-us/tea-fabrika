@@ -24,6 +24,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor, Stub } from "@kampus/vitest";
 import { Arbitrary, Effect, Match, Predicate, Redacted, Result, Schema } from "effect";
+
 import type { ProcessBinding, ProjectBinding, RecordBinding } from "./bindings.ts";
 import { control, Payloads } from "./control.ts";
 import * as DispatcherLive from "./DispatcherLive.ts";
@@ -76,7 +77,9 @@ type Payload = Schema.Codec<ReadonlyArray<unknown>, ReadonlyArray<unknown>>;
 
 /** The door's table of argument schemas, read under the names this law calls: a table that misses a
  *  name, or whose decoder needs a service, fails the type check here. */
-const payloads: { readonly [T in Target]: { readonly [M in (typeof allowed)[T][number]]: Payload } } = Payloads;
+const payloads: {
+  readonly [T in Target]: { readonly [M in (typeof allowed)[T][number]]: Payload };
+} = Payloads;
 
 /** The schema the door decodes `method`'s arguments with, or undefined for a name it does not call. */
 const payloadFor = (target: Target, method: string): Payload | undefined => {
@@ -149,9 +152,18 @@ const Walk = Schema.Struct({
 });
 
 /** One call a stub was given: which object, by which namespace key, which method and what arguments. */
-type Call = { readonly target: Target; readonly key: string; readonly method: string; readonly args: unknown };
+type Call = {
+  readonly target: Target;
+  readonly key: string;
+  readonly method: string;
+  readonly args: unknown;
+};
 
-type Request = { readonly target: Target; readonly method: string; readonly args: ReadonlyArray<unknown> };
+type Request = {
+  readonly target: Target;
+  readonly method: string;
+  readonly args: ReadonlyArray<unknown>;
+};
 
 const unexpected = (name: string) => {
   throw new Error(`the control door read ${name} on a binding this law does not give it`);
@@ -200,13 +212,17 @@ const ask = Effect.fnUntraced(function* (env: Env, body: string) {
     {},
   ).pipe(Effect.provide(DispatcherLive.layer));
 
-  const text = yield* Effect.tryPromise({ try: () => response.text(), catch: (cause) => new Unread({ cause }) });
+  const text = yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) => new Unread({ cause }),
+  });
 
   return { status: response.status, answer: yield* Schema.decodeUnknownEffect(Answer)(text) };
 });
 
 /** The reason a failure answer gives, or undefined for a value. */
-const refusal = (answer: typeof Answer.Type) => ("error" in answer ? answer.error.reason : undefined);
+const refusal = (answer: typeof Answer.Type) =>
+  "error" in answer ? answer.error.reason : undefined;
 
 const sample = Effect.fnUntraced(function* <A>(arbitrary: Arbitrary.Arbitrary<A>, seed: number) {
   return (yield* Arbitrary.sampleEffect(arbitrary, { seed, count: 1 }))[0]!;
@@ -268,11 +284,14 @@ const cases = new Map<string, (seed: number) => Effect.Effect<Request, unknown>>
       (method) =>
         [
           `${target}.${method}`,
-          (seed: number) => Effect.map(valid(target, method, seed), (args) => ({ target, method, args })),
+          (seed: number) =>
+            Effect.map(valid(target, method, seed), (args) => ({ target, method, args })),
         ] as const,
     ),
   ),
-  ...targets.map((target) => [`${target}:bad_row`, (seed: number) => spoiled(target, seed)] as const),
+  ...targets.map(
+    (target) => [`${target}:bad_row`, (seed: number) => spoiled(target, seed)] as const,
+  ),
   ...targets.map(
     (target) =>
       [
@@ -297,7 +316,11 @@ const cases = new Map<string, (seed: number) => Effect.Effect<Request, unknown>>
         return {
           target: "project" as const,
           method: "commit",
-          args: [args[0], { ...(Predicate.isObject(input) ? input : {}), process }, ...args.slice(2)],
+          args: [
+            args[0],
+            { ...(Predicate.isObject(input) ? input : {}), process },
+            ...args.slice(2),
+          ],
         };
       }),
   ],
@@ -319,7 +342,11 @@ const oracle = Effect.fnUntraced(function* (
   }
 
   // A Project `commit` that names its own process is refused whatever else its arguments hold.
-  if (target === "project" && method === "commit" && Predicate.hasProperty(received[1], "process")) {
+  if (
+    target === "project" &&
+    method === "commit" &&
+    Predicate.hasProperty(received[1], "process")
+  ) {
     return { reached: "project.commit:reserved", refused: "reserved", calls: [] };
   }
 

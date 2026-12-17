@@ -1,5 +1,6 @@
 import { Duration, Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { programList } from "../shell/programs.ts";
 import { SMALL } from "../shell/small.ts";
 import { driveFor } from "./drive.ts";
@@ -119,7 +120,11 @@ describe("a stop call, read", () => {
   });
 
   it("is refused when it names no job, and the refusal names n", () => {
-    for (const args of [{ why: "wrong ticket" }, { n: "3", why: "wrong ticket" }, { n: 1.5, why: "x" }]) {
+    for (const args of [
+      { why: "wrong ticket" },
+      { n: "3", why: "wrong ticket" },
+      { n: 1.5, why: "x" },
+    ]) {
       const call = callOf(LIST, STOP, args);
       expect(call.kind).toBe("refused");
       expect(call.kind === "refused" ? call.why : "").toMatch(/\bn\b/);
@@ -169,6 +174,9 @@ describe("the door's stop, as the host hands it", () => {
     const job = answer.kind === "done" ? Reflect.get(Object(answer.data), "job") : undefined;
     const lines: unknown = Reflect.get(Object(job), "lines");
     expect(lines).toHaveLength(LAST_MAX);
-    expect(Array.isArray(lines) ? [lines[0], lines.at(-1)] : []).toEqual(["2", String(LAST_MAX + 1)]);
+    expect(Array.isArray(lines) ? [lines[0], lines.at(-1)] : []).toEqual([
+      "2",
+      String(LAST_MAX + 1),
+    ]);
   });
 });

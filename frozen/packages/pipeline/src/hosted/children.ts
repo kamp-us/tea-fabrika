@@ -25,7 +25,9 @@ export const serveChildren = <R>(
     const served = new Set<string>();
     let rev = 0;
     const once = Effect.gen(function* () {
-      const rows = yield* ledger.readStream(childrenOf(parent), rev).pipe(Effect.orElseSucceed(() => []));
+      const rows = yield* ledger
+        .readStream(childrenOf(parent), rev)
+        .pipe(Effect.orElseSucceed(() => []));
 
       for (const row of rows) {
         rev = Math.max(rev, row.rev);

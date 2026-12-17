@@ -19,44 +19,44 @@ the call, and its error shows on it.
 
 ## Layers
 
-| Layer | What it gives |
-| --- | --- |
-| `Process.layerMemory(options?)` | `Layer<Process>`. Every child in one place, in memory, named `memory` unless `options.place` names it. All of it is lost when the app stops. |
-| `ProcessLedger.layer({ place })` | The same, with each life's facts on the Ledger. See [The ledger entry point](./ledger.md#processledger). |
+| Layer                            | What it gives                                                                                                                                |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Process.layerMemory(options?)`  | `Layer<Process>`. Every child in one place, in memory, named `memory` unless `options.place` names it. All of it is lost when the app stops. |
+| `ProcessLedger.layer({ place })` | The same, with each life's facts on the Ledger. See [The ledger entry point](./ledger.md#processledger).                                     |
 
 No program reads its place.
 
 ## The service
 
-| Call | Type |
-| --- | --- |
-| `startChild(child, { id, caller? })` | `Effect<StartAnswer, never, RequirementsOf<P> \| Journal>` |
-| `terminateChild(name, { id, caller? })` | `Effect<void, NotChild>` |
-| `whereis(name)` | `Effect<Option<Where>>` |
-| `send(name, message, { id, caller? })` | `Effect<void, NoProcess>` |
-| `link(name, caller)` | `Effect<LinkAnswer>` |
-| `unlink(pid, caller)` | `Effect<void>` |
-| `exit(pid, signal, { id, caller? })` | `Effect<void>` |
-| `monitor(name, { id, caller })` | `Effect<Ref>` |
-| `demonitor(ref, { caller })` | `Effect<void>` |
+| Call                                    | Type                                                       |
+| --------------------------------------- | ---------------------------------------------------------- |
+| `startChild(child, { id, caller? })`    | `Effect<StartAnswer, never, RequirementsOf<P> \| Journal>` |
+| `terminateChild(name, { id, caller? })` | `Effect<void, NotChild>`                                   |
+| `whereis(name)`                         | `Effect<Option<Where>>`                                    |
+| `send(name, message, { id, caller? })`  | `Effect<void, NoProcess>`                                  |
+| `link(name, caller)`                    | `Effect<LinkAnswer>`                                       |
+| `unlink(pid, caller)`                   | `Effect<void>`                                             |
+| `exit(pid, signal, { id, caller? })`    | `Effect<void>`                                             |
+| `monitor(name, { id, caller })`         | `Effect<Ref>`                                              |
+| `demonitor(ref, { caller })`            | `Effect<void>`                                             |
 
 `caller` is `{ name, pid }`, the process that calls. Left out, the app calls.
 
 ## Calls inside a step
 
-| Call | Type | Kind |
-| --- | --- | --- |
-| `Process.startChild(child)` | `Effect<StartAnswer, never, Process \| RequirementsOf<P> \| Journal>` | tool |
-| `Process.terminateChild(name)` | `Effect<void, NotChild, Process>` | tool |
-| `Process.whereis(name)` | `Effect<Option<Where>, never, Process>` | tool |
-| `Process.send(name, message)` | `Effect<void, NoProcess, Process>` | tool |
-| `Process.link(name)` | `Effect<LinkAnswer, never, Process>` | plain call |
-| `Process.unlink(pid)` | `Effect<void, never, Process>` | plain call |
-| `Process.exit(pid, signal)` | `Effect<void, never, Process>` | tool |
-| `Process.monitor(name)` | `Effect<Ref, never, Process>` | tool |
-| `Process.demonitor(ref)` | `Effect<void, never, Process>` | tool |
-| `Process.startTimer(when)` | `Effect<Ref, never, Listed<Timeout>>` | see [Timers](#timers) |
-| `Process.cancelTimer(ref)` | `Effect<void, never, Listed<Timeout>>` | see [Timers](#timers) |
+| Call                           | Type                                                                  | Kind                  |
+| ------------------------------ | --------------------------------------------------------------------- | --------------------- |
+| `Process.startChild(child)`    | `Effect<StartAnswer, never, Process \| RequirementsOf<P> \| Journal>` | tool                  |
+| `Process.terminateChild(name)` | `Effect<void, NotChild, Process>`                                     | tool                  |
+| `Process.whereis(name)`        | `Effect<Option<Where>, never, Process>`                               | tool                  |
+| `Process.send(name, message)`  | `Effect<void, NoProcess, Process>`                                    | tool                  |
+| `Process.link(name)`           | `Effect<LinkAnswer, never, Process>`                                  | plain call            |
+| `Process.unlink(pid)`          | `Effect<void, never, Process>`                                        | plain call            |
+| `Process.exit(pid, signal)`    | `Effect<void, never, Process>`                                        | tool                  |
+| `Process.monitor(name)`        | `Effect<Ref, never, Process>`                                         | tool                  |
+| `Process.demonitor(ref)`       | `Effect<void, never, Process>`                                        | tool                  |
+| `Process.startTimer(when)`     | `Effect<Ref, never, Listed<Timeout>>`                                 | see [Timers](#timers) |
+| `Process.cancelTimer(ref)`     | `Effect<void, never, Listed<Timeout>>`                                | see [Timers](#timers) |
 
 A process call other than a timer's, used outside a step, is the defect `a process call was used outside a step`. A
 tool's key and saved answer follow [`Tool`](./Tool.md). `link` and `unlink` are plain calls on the step's own pid, run
@@ -64,12 +64,12 @@ again with the step: a step run again on a new pid links that pid, which is the 
 
 ## Names, pids and places
 
-| Schema | Shape |
-| --- | --- |
-| `Process.Name` | One or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`, `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. Branded. |
-| `Process.Pid` | One life's id: a random UUID, new for each life. Branded, with a Ledger entry id's shape. |
-| `Process.Place` | Where a process runs: 1 to 255 letters, digits, `-`, `_`, `.` and `:`. Branded. |
-| `Process.Ref` | A monitor's or a timer's id: a random UUID. Branded, with a Ledger entry id's shape. |
+| Schema          | Shape                                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Process.Name`  | One or more parts joined by `/`, each a lower-case letter or a digit, then lower-case letters, digits, `.`, `_`, `:` and `-`: `tracker:1`, `ada/scout`, `ada/scout/helper`. Branded. |
+| `Process.Pid`   | One life's id: a random UUID, new for each life. Branded, with a Ledger entry id's shape.                                                                                            |
+| `Process.Place` | Where a process runs: 1 to 255 letters, digits, `-`, `_`, `.` and `:`. Branded.                                                                                                      |
+| `Process.Ref`   | A monitor's or a timer's id: a random UUID. Branded, with a Ledger entry id's shape.                                                                                                 |
 
 - Two processes of one program run side by side under two names, each with its own states.
 - A restart under the same name is a new pid.
@@ -83,12 +83,12 @@ again with the step: a step run again on a new pid links that pid, which is the 
 
 It answers once the child is ready, a `Process.StartAnswer`:
 
-| Answer | When |
-| --- | --- |
-| `started { pid }` | The child is ready, with this life's pid. |
-| `already_started { pid }` | The name already has a live process. |
-| `already_present` | The name is held with no live pid: a start still waiting for its child, or a restart owed. |
-| `not_started { reason }` | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
+| Answer                    | When                                                                                                                                         |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `started { pid }`         | The child is ready, with this life's pid.                                                                                                    |
+| `already_started { pid }` | The name already has a live process.                                                                                                         |
+| `already_present`         | The name is held with no live pid: a start still waiting for its child, or a restart owed.                                                   |
+| `not_started { reason }`  | The child's init failed. `reason` is `error { class }` or `defect { class }`, named by the class, never the message. The name is free again. |
 
 - The child runs with the services of the call that started it. `RequirementsOf<P>` is its program's needs without
   states, and the `Supervisor` for a supervised one.
@@ -126,13 +126,13 @@ down or owed a restart, it answers none.
 
 `Process.ExitReason`, why a pid ended:
 
-| Reason | When |
-| --- | --- |
-| `normal` | It ended well and nobody asked. |
-| `shutdown` | It ended well after `terminateChild` or a `shutdown` signal asked. |
-| `killed` | It was interrupted, its shutdown time passed, a `kill` came, or the app's scope closed. |
-| `defect { class }` | It died. `class` is the error's class, never its message. |
-| `taken_over` | Its journal was opened again elsewhere, and its next save was refused with [`Journal.TakenOver`](./Journal.md#journaltakenover). See [Takeover](./ledger.md#takeover). |
+| Reason             | When                                                                                                                                                                   |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `normal`           | It ended well and nobody asked.                                                                                                                                        |
+| `shutdown`         | It ended well after `terminateChild` or a `shutdown` signal asked.                                                                                                     |
+| `killed`           | It was interrupted, its shutdown time passed, a `kill` came, or the app's scope closed.                                                                                |
+| `defect { class }` | It died. `class` is the error's class, never its message.                                                                                                              |
+| `taken_over`       | Its journal was opened again elsewhere, and its next save was refused with [`Journal.TakenOver`](./Journal.md#journaltakenover). See [Takeover](./ledger.md#takeover). |
 
 A taken-over pid lives on where its journal was opened again, so this place tells no one it ended: no watcher gets a down
 message, no linked pid gets an exit signal, and no `exited` fact is written. The pid leaves this place's table. On
@@ -146,12 +146,12 @@ during the wait leaves the defect on record.
 
 ## Links and exit signals
 
-| Schema | Shape |
-| --- | --- |
-| `Process.LinkAnswer` | `linked { pid }` or `noproc` |
-| `Process.NoProc` | `noproc {}`: the name had no live process. Never an exit reason. |
-| `Process.ExitSignal` | `"shutdown"` or `"kill"` |
-| `Process.Exit` | `exit { pid?, reason }`: the pid that ended or sent the signal, left out when the app sent it. |
+| Schema               | Shape                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------- |
+| `Process.LinkAnswer` | `linked { pid }` or `noproc`                                                                   |
+| `Process.NoProc`     | `noproc {}`: the name had no live process. Never an exit reason.                               |
+| `Process.ExitSignal` | `"shutdown"` or `"kill"`                                                                       |
+| `Process.Exit`       | `exit { pid?, reason }`: the pid that ended or sent the signal, left out when the app sent it. |
 
 - **A link ties two pids**, both ways, once. A second link is nothing, and so is a link to oneself.
 - `link` answers `linked` with the live pid, or `noproc` at once for a name with no live process: never started, ended,
@@ -197,11 +197,11 @@ during the wait leaves the defect on record.
 
 A process sets a timer on itself, from a step or its init, and gets one `Process.Timeout` message when the time comes.
 
-| Name | What it is |
-| --- | --- |
-| `Process.Timeout` | Schema: `timeout { ref, at }`. `at` is the point the timer was set for, a `DateTime.Utc`, never the time it fired. |
-| `Process.startTimer(when)` | Sets a timer and answers its `Ref`. `when` is a `DateTime`, or a length: millis, `"5 minutes"`, a `Duration`. |
-| `Process.cancelTimer(ref)` | Ends one of the process's own timers. A ref that fired, was canceled or never was changes nothing. |
+| Name                       | What it is                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `Process.Timeout`          | Schema: `timeout { ref, at }`. `at` is the point the timer was set for, a `DateTime.Utc`, never the time it fired. |
+| `Process.startTimer(when)` | Sets a timer and answers its `Ref`. `when` is a `DateTime`, or a length: millis, `"5 minutes"`, a `Duration`.      |
+| `Process.cancelTimer(ref)` | Ends one of the process's own timers. A ref that fired, was canceled or never was changes nothing.                 |
 
 - A negative, infinite or `NaN` length is the defect `a timer's length must be finite and not negative`. A point
   already past fires at once.
@@ -224,12 +224,12 @@ A process sets a timer on itself, from a step or its init, and gets one `Process
 
 ## Other types
 
-| Name | What it is |
-| --- | --- |
-| `Process.Where` | Schema: `{ pid, place, program }`. |
+| Name                  | What it is                               |
+| --------------------- | ---------------------------------------- |
+| `Process.Where`       | Schema: `{ pid, place, program }`.       |
 | `Process.StartAnswer` | Schema: see [`startChild`](#startchild). |
-| `Process.NotChild` | Tagged error `NotChild { process }`. |
-| `Process.NoProcess` | Tagged error `NoProcess { process }`. |
+| `Process.NotChild`    | Tagged error `NotChild { process }`.     |
+| `Process.NoProcess`   | Tagged error `NoProcess { process }`.    |
 
 The signatures above also name `ChildSpec<P>`, `Caller` and `RequirementsOf<P>`. They are types of the module, not
 exports of any entry point.

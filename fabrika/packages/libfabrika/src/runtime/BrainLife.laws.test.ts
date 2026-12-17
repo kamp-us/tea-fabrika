@@ -5,6 +5,7 @@ import { syncTest } from "@kampus/libfabrika/testing";
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { fcProcessIds, processId } from "../Id.test-support.ts";
 import { BrainState, brainLife } from "./BrainLife.ts";
 
@@ -43,7 +44,13 @@ const lifecycle = fc.record({
 
 const normalLife = { start, after, build: "build-a", until: 250, reason: "crash" };
 
-const stopInFlight = [events[0], Tag.cases.stop.make({}), events[1], events[2], Tag.cases.stopped.make({})] as const;
+const stopInFlight = [
+  events[0],
+  Tag.cases.stop.make({}),
+  events[1],
+  events[2],
+  Tag.cases.stopped.make({}),
+] as const;
 
 const messages = lifecycle.map(
   ({ start, after, build, until, reason }) =>
@@ -110,8 +117,17 @@ describe("P12 instance machine laws", () => {
       brainLife,
       {},
       fc.array(message, { maxLength: 40 }),
-      ({ prev, next, cmds }: { prev: { _tag: string }; next: { _tag: string }; cmds: ReadonlyArray<unknown> }) =>
-        !["braked", "stopped"].includes(prev._tag) || (next._tag === prev._tag && cmds.length === 0),
+      ({
+        prev,
+        next,
+        cmds,
+      }: {
+        prev: { _tag: string };
+        next: { _tag: string };
+        cmds: ReadonlyArray<unknown>;
+      }) =>
+        !["braked", "stopped"].includes(prev._tag) ||
+        (next._tag === prev._tag && cmds.length === 0),
       { seed: SEED, numRuns: 100 },
     );
   });

@@ -1,6 +1,7 @@
 import { Effect, Layer, Stream } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../../host/host-jobs.ts";
 import { ear } from "../../program/ear.ts";
 import { listed } from "../../program/listed.ts";
@@ -71,7 +72,10 @@ const typed = (line: string) =>
     const jobs = yield* openJobs(storage);
     const printed = ear<Printed>();
     const ready = ear<Ready>();
-    const list = programList([...SMALL, listed(turnProgram, Layer.succeed(SummonManager, m.service))]);
+    const list = programList([
+      ...SMALL,
+      listed(turnProgram, Layer.succeed(SummonManager, m.service)),
+    ]);
     const started = yield* start(
       tsh,
       { show: "short" },
@@ -117,7 +121,9 @@ describe("S-1: the agent is handed the prose exactly as typed", () => {
   }, 120_000);
 
   it("keeps #7 twice? and don't, on the line the plan traces", async () => {
-    const seen = await Effect.runPromise(typed("@scout why does post print #7 twice? don't guess; check a | b & c"));
+    const seen = await Effect.runPromise(
+      typed("@scout why does post print #7 twice? don't guess; check a | b & c"),
+    );
     expect(seen.status).toBe(0);
     expect(seen.prompts).toEqual(["why does post print #7 twice? don't guess; check a | b & c"]);
   });

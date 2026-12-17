@@ -11,16 +11,16 @@ another lane's and is not touched.
 and the root gets one new script that names the pull request's passes:
 
 ```yaml
-      - name: lint
-        if: github.event_name == 'pull_request'
-        run: pnpm run lint-pr          # every lint:* pass but the three code-graph ones: about 5 s
-      - name: whole-repo lint
-        if: github.event_name != 'pull_request'
-        run: pnpm lint                 # unchanged: every pass, lint:dead last, about 100 s
-      - name: dead exports ledger committed
-        if: github.event_name != 'pull_request'
-        run: git diff --exit-code -- unreachable-ledger.json
-      - name: lists only shrink        # unchanged, every event
+- name: lint
+  if: github.event_name == 'pull_request'
+  run: pnpm run lint-pr # every lint:* pass but the three code-graph ones: about 5 s
+- name: whole-repo lint
+  if: github.event_name != 'pull_request'
+  run: pnpm lint # unchanged: every pass, lint:dead last, about 100 s
+- name: dead exports ledger committed
+  if: github.event_name != 'pull_request'
+  run: git diff --exit-code -- unreachable-ledger.json
+- name: lists only shrink # unchanged, every event
 ```
 
 ```jsonc
@@ -54,17 +54,17 @@ All runs after #2757 (the current `lint` script): 28 `pull_request`, 9 `merge_gr
 `unreachable ledger:` line. One more run (46385674264) was on a branch from before #2757 and is left out of the rest
 figure.
 
-| What | p50 | p95 | max |
-| --- | ---: | ---: | ---: |
-| `lint` step, whole | 101 s | 127 s | 139 s |
-| `lint:dead` | 89 s | 112 s | 123 s |
-| `lint:layers` | 10.0 s | 12.8 s | 16.2 s |
-| `lint:boundaries` | 10.1 s | 12.6 s | 17.8 s |
-| the other 9 passes, each | 0.6 to 1.9 s | 0.8 to 2.7 s | 2.8 to 5.2 s |
-| the parallel half (step start to `lint:dead` start) | 11.8 s | 14.7 s | 15.6 s |
-| **the other 9 passes, wall (step start to their last `Done`)** | **4.7 s** | **6.3 s** | **7.0 s** |
-| turbo job pickup (created to started) | 2 s | 28 s | 37 s |
-| turbo job setup before its `turbo` step (checkout, pnpm, install) | 28 s | 32 s | 34 s |
+| What                                                              |          p50 |          p95 |          max |
+| ----------------------------------------------------------------- | -----------: | -----------: | -----------: |
+| `lint` step, whole                                                |        101 s |        127 s |        139 s |
+| `lint:dead`                                                       |         89 s |        112 s |        123 s |
+| `lint:layers`                                                     |       10.0 s |       12.8 s |       16.2 s |
+| `lint:boundaries`                                                 |       10.1 s |       12.6 s |       17.8 s |
+| the other 9 passes, each                                          | 0.6 to 1.9 s | 0.8 to 2.7 s | 2.8 to 5.2 s |
+| the parallel half (step start to `lint:dead` start)               |       11.8 s |       14.7 s |       15.6 s |
+| **the other 9 passes, wall (step start to their last `Done`)**    |    **4.7 s** |    **6.3 s** |    **7.0 s** |
+| turbo job pickup (created to started)                             |          2 s |         28 s |         37 s |
+| turbo job setup before its `turbo` step (checkout, pnpm, install) |         28 s |         32 s |         34 s |
 
 Per pass p50: `oxlint` 1.0, `format` 1.7, `records` 1.9, `runbooks` 1.9, `twin` 1.4, `compiler` 1.3, `browser` 1.1,
 `stylelint` 0.9, `tokens` 0.6 s. Run ids are in the 44 listed by that query with `created_at > 2026-11-30T08:43:00Z`.
@@ -153,11 +153,11 @@ with `yaml` (a dependency of `.github/ci` already) and reads the root `package.j
 
 A step's `if` is compared after trimming a surrounding `${{ ... }}` and spaces, so either spelling passes.
 
-| Law | Kind | What holds | Plant that turns it red |
-| --- | --- | --- | --- |
-| LS1 | repo test | In job `turbo`, exactly one step runs `pnpm run lint-pr`, and its `if` is `github.event_name == 'pull_request'`; exactly one step runs `pnpm lint`, and its `if` is `github.event_name != 'pull_request'`; no other step's `run` names `lint`. | Delete the `whole-repo lint` step (the queue loses `lint:dead`); or drop its `if` (pull requests run 100 s again); or change the pull request step to `pnpm lint`. |
-| LS2 | repo test | The step whose `run` is `git diff --exit-code -- unreachable-ledger.json` comes after the `pnpm lint` step and has the same `if`. | Move the ledger step above `whole-repo lint` (it then diffs an unpruned file and always passes); or drop its `if`. |
-| LS3 | repo test | The step that runs `ratchet.ts` has no `if` that reads `github.event_name`. | Add `if: github.event_name != 'pull_request'` to `lists only shrink`. |
+| Law | Kind                | What holds                                                                                                                                                                                                                                                                                                                                                                                                                                | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LS1 | repo test           | In job `turbo`, exactly one step runs `pnpm run lint-pr`, and its `if` is `github.event_name == 'pull_request'`; exactly one step runs `pnpm lint`, and its `if` is `github.event_name != 'pull_request'`; no other step's `run` names `lint`.                                                                                                                                                                                            | Delete the `whole-repo lint` step (the queue loses `lint:dead`); or drop its `if` (pull requests run 100 s again); or change the pull request step to `pnpm lint`.                                                                                                                                                                                                         |
+| LS2 | repo test           | The step whose `run` is `git diff --exit-code -- unreachable-ledger.json` comes after the `pnpm lint` step and has the same `if`.                                                                                                                                                                                                                                                                                                         | Move the ledger step above `whole-repo lint` (it then diffs an unpruned file and always passes); or drop its `if`.                                                                                                                                                                                                                                                         |
+| LS3 | repo test           | The step that runs `ratchet.ts` has no `if` that reads `github.event_name`.                                                                                                                                                                                                                                                                                                                                                               | Add `if: github.event_name != 'pull_request'` to `lists only shrink`.                                                                                                                                                                                                                                                                                                      |
 | LS4 | repo test, property | For every script name drawn from (a) to (d), with each pattern taken from between `"/` and `/"` in the script's text and read as `new RegExp(...)`, as pnpm reads `run "/<regex>/"`: `lint-pr` selects it exactly when it is a `lint:` name other than the three; `lint` selects it, or runs it by name (`pnpm run lint:dead`), exactly when it is a `lint:` name. Also, over the real `package.json`, the two selections are those sets. | `lint-pr`'s pattern back to `^lint:(?!dead$)` (layers and boundaries on pull requests: (b) is red); drop the group's `$`, `^lint:(?!dead\|layers\|boundaries)` (`lint:deadline` skipped: (c) is red); `lint`'s pattern narrowed to `^lint:(?!dead$\|layers$)` (the queue loses `lint:layers`: (b) is red); drop the `^` from `lint-pr` (`xlint:foo` selected: (d) is red). |
 
 LS1 to LS3 use no generated inputs: each input is one real file, and each plant is an edit to it. LS4 does, because
@@ -199,13 +199,13 @@ tighten it.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `package.json` | Add `lint-pr`. `lint` unchanged. | +1 |
-| `.github/workflows/check.yaml` | The `lint` step becomes `lint` (pull request, `pnpm run lint-pr`) and `whole-repo lint` (other events, `pnpm lint`); the ledger step gets the same `if`; header and step comments updated. | about +8 -4 |
-| `.github/ci/lint.repo.test.ts` | New: LS1 to LS4. | 0 (test, about 80 to 110 lines) |
-| `AGENTS.md` | One sentence under "Checks". | 0 (prose, 2 lines) |
-| `.agents/skills/laws-and-build/SKILL.md` | One sentence in "Checks and commits". | 0 (prose, 2 lines) |
+| File                                     | Change                                                                                                                                                                                     | Product lines expected          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `package.json`                           | Add `lint-pr`. `lint` unchanged.                                                                                                                                                           | +1                              |
+| `.github/workflows/check.yaml`           | The `lint` step becomes `lint` (pull request, `pnpm run lint-pr`) and `whole-repo lint` (other events, `pnpm lint`); the ledger step gets the same `if`; header and step comments updated. | about +8 -4                     |
+| `.github/ci/lint.repo.test.ts`           | New: LS1 to LS4.                                                                                                                                                                           | 0 (test, about 80 to 110 lines) |
+| `AGENTS.md`                              | One sentence under "Checks".                                                                                                                                                               | 0 (prose, 2 lines)              |
+| `.agents/skills/laws-and-build/SKILL.md` | One sentence in "Checks and commits".                                                                                                                                                      | 0 (prose, 2 lines)              |
 
 Not touched: `required.mjs` (no new job), `config.mjs` (no new number), `fast-times.ts` and its test (they read the
 `turbo` run steps, not the lint step), `.oxlintrc.json`.

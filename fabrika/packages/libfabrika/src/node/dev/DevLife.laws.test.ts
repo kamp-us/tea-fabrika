@@ -9,6 +9,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import type { DevState } from "./DevLife.ts";
 import { address, devLife, pending, reachable, target } from "./DevLife.ts";
 
@@ -239,7 +240,8 @@ const legal: Record<Phase, ReadonlyArray<readonly [Kind, number]>> = {
 };
 
 // The pid a state holds, or null where it holds none.
-const held = (s: State): number | null => (Predicate.hasProperty(s, "pid") && Predicate.isNumber(s.pid) ? s.pid : null);
+const held = (s: State): number | null =>
+  Predicate.hasProperty(s, "pid") && Predicate.isNumber(s.pid) ? s.pid : null;
 
 const message = (kind: Kind, c: Choice, index: number, s: State): Msg => {
   // A sample reads the running process, or now and then one that has already gone.
@@ -272,7 +274,13 @@ const message = (kind: Kind, c: Choice, index: number, s: State): Msg => {
   }
 
   if (kind === "replacing") {
-    return { ...Tag.cases.replacing.make({}), pid: sampled, replacement: `replace-${index}`, bytes: c.bytes, at: c.at };
+    return {
+      ...Tag.cases.replacing.make({}),
+      pid: sampled,
+      replacement: `replace-${index}`,
+      bytes: c.bytes,
+      at: c.at,
+    };
   }
 
   if (kind === "killed") {
@@ -390,7 +398,10 @@ const main = (ref: Ref, msg: Msg): readonly [Ref, Settled] => {
     // The event links to the start before it, or to the last durable start the driver read.
     const up = ref.port === null ? "spawned" : "online";
 
-    return [{ ...ref, phase: up, pid: msg.pid, start: msg.start, after: ref.start ?? ref.last }, null];
+    return [
+      { ...ref, phase: up, pid: msg.pid, start: msg.start, after: ref.start ?? ref.last },
+      null,
+    ];
   }
 
   if (msg._tag === "exited") {
@@ -410,7 +421,9 @@ const main = (ref: Ref, msg: Msg): readonly [Ref, Settled] => {
   }
 
   if (msg._tag === "stop") {
-    return phase === "stopping" || phase === "stopped" ? [ref, null] : [{ ...ref, phase: "stopping", pid: null }, null];
+    return phase === "stopping" || phase === "stopped"
+      ? [ref, null]
+      : [{ ...ref, phase: "stopping", pid: null }, null];
   }
 
   return phase === "stopping"
@@ -422,7 +435,8 @@ const main = (ref: Ref, msg: Msg): readonly [Ref, Settled] => {
 const leaves = (value: unknown): ReadonlyArray<unknown> =>
   Predicate.isObject(value) ? Arr.flatMap(Rec.values(value), leaves) : [value];
 
-const pids = (s: State) => Arr.filter(leaves(s), (v) => Predicate.isNumber(v) && v >= PIDS.min && v <= PIDS.max);
+const pids = (s: State) =>
+  Arr.filter(leaves(s), (v) => Predicate.isNumber(v) && v >= PIDS.min && v <= PIDS.max);
 
 type Step = {
   readonly index: number;
@@ -500,7 +514,11 @@ const count = (seen: ReturnType<typeof coverage>, step: Step) => {
     seen.failed++;
   }
 
-  if (step.before.phase === "stopping" && step.msg._tag !== "stopped" && step.msg._tag !== "listened") {
+  if (
+    step.before.phase === "stopping" &&
+    step.msg._tag !== "stopped" &&
+    step.msg._tag !== "listened"
+  ) {
     seen.late++;
   }
 
@@ -523,7 +541,11 @@ const count = (seen: ReturnType<typeof coverage>, step: Step) => {
   const running = step.before.phase === "spawned" || step.before.phase === "online";
   const sampled = step.msg._tag === "replacing" || step.msg._tag === "killed" ? step.msg.pid : null;
 
-  if (sampled !== null && sampled !== step.before.pid && (running || step.before.phase === "replacing")) {
+  if (
+    sampled !== null &&
+    sampled !== step.before.pid &&
+    (running || step.before.phase === "replacing")
+  ) {
     seen.stale++;
   }
 
@@ -554,8 +576,11 @@ describe("T708 dev life laws", () => {
           expect(pending(next)).toBe(ref.token);
           // Only a live process is a sample target. A replace still holds the old pid for its kill, and
           // no other state hides a pid.
-          const holds = ref.phase === "spawned" || ref.phase === "online" || ref.phase === "replacing";
-          expect(target(next)).toBe(ref.phase === "spawned" || ref.phase === "online" ? ref.pid : null);
+          const holds =
+            ref.phase === "spawned" || ref.phase === "online" || ref.phase === "replacing";
+          expect(target(next)).toBe(
+            ref.phase === "spawned" || ref.phase === "online" ? ref.pid : null,
+          );
           expect(pids(next)).toEqual(holds ? [ref.pid] : []);
           expect(next._tag === "replacing" ? next.signal : null).toBe(ref.signal);
 
@@ -587,7 +612,8 @@ describe("T708 dev life laws", () => {
           expect(next._tag === "replacing" ? target(next) : null).toBeNull();
           // Once replaced, a sample over the limit changes nothing until a new start.
           expect(armed && msg._tag === "replacing" ? next : prev).toEqual(prev);
-          const began = msg._tag === "replacing" && next._tag === "replacing" && prev._tag !== "replacing";
+          const began =
+            msg._tag === "replacing" && next._tag === "replacing" && prev._tag !== "replacing";
           // A second replace in one walk came after a new start re-armed the sampler.
           seen.again += began && replaces > 0 ? 1 : 0;
           replaces += began ? 1 : 0;
@@ -599,7 +625,10 @@ describe("T708 dev life laws", () => {
             sample === null
               ? []
               : Array.from({ length: choice.burst - 1 }, (_, n) =>
-                  applyCell(devLife, next, { ...sample, replacement: `${sample.replacement}-${n + 1}` }),
+                  applyCell(devLife, next, {
+                    ...sample,
+                    replacement: `${sample.replacement}-${n + 1}`,
+                  }),
                 );
 
           seen.repeats += repeats.length;
@@ -639,7 +668,9 @@ describe("T708 dev life laws", () => {
       }),
       { seed: SEED, numRuns: 200 },
     );
-    expect(seen.early, "walks reached an online replacement before its listener").toBeGreaterThan(0);
+    expect(seen.early, "walks reached an online replacement before its listener").toBeGreaterThan(
+      0,
+    );
     expect(seen.reachable).toBeGreaterThan(0);
   });
 
@@ -661,7 +692,12 @@ describe("T708 dev life laws", () => {
           const listened = message("listened", real, index, prev);
           const [first] = applyCell(devLife, applyCell(devLife, prev, started)[0], listened);
           const [second] = applyCell(devLife, applyCell(devLife, prev, listened)[0], started);
-          const usable = (s: State) => ({ _tag: s._tag, address: address(s), target: target(s), pending: pending(s) });
+          const usable = (s: State) => ({
+            _tag: s._tag,
+            address: address(s),
+            target: target(s),
+            pending: pending(s),
+          });
           expect(usable(first)).toEqual(usable(second));
           expect(usable(first)).toEqual({
             _tag: choice.port === 0 ? "spawned" : "online",

@@ -45,7 +45,24 @@ interface Colors {
 }
 
 /** The terminal's sixteen colors, in ANSI order: the eight, then their bright eight. */
-type Palette = readonly [Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex, Hex];
+type Palette = readonly [
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+  Hex,
+];
 
 interface Terminal {
   readonly foreground: Hex;
@@ -60,7 +77,11 @@ export interface Theme {
   readonly look: "dark" | "light";
   /** Where the values came from: a Radix pick, kept, since a new Radix version changes them. */
   readonly from: {
-    readonly radix: { readonly version: "3.0.0"; readonly gray: "slate"; readonly accent: "indigo" };
+    readonly radix: {
+      readonly version: "3.0.0";
+      readonly gray: "slate";
+      readonly accent: "indigo";
+    };
   };
   readonly colors: Colors;
   readonly terminal: Terminal;
@@ -140,7 +161,16 @@ export const fabrikaLight: Theme = {
 /** A theme's terminal colors by ghostty-web's names (its `ITheme`), the palette in ANSI order. */
 export const terminalTheme = ({ terminal: t }: Theme) => {
   const [black, red, green, yellow, blue, magenta, cyan, white, ...b] = t.palette;
-  const [brightBlack, brightRed, brightGreen, brightYellow, brightBlue, brightMagenta, brightCyan, brightWhite] = b;
+  const [
+    brightBlack,
+    brightRed,
+    brightGreen,
+    brightYellow,
+    brightBlue,
+    brightMagenta,
+    brightCyan,
+    brightWhite,
+  ] = b;
   return {
     foreground: t.foreground,
     background: t.background,
@@ -171,7 +201,8 @@ interface Look {
 }
 
 /** The window's frame, what shows before the page draws and behind it as the window resizes. */
-export const frameColor = (look: Look) => (look.shouldUseDarkColors ? fabrika : fabrikaLight).colors.desk;
+export const frameColor = (look: Look) =>
+  (look.shouldUseDarkColors ? fabrika : fabrikaLight).colors.desk;
 
 /**
  * Repaint a window's frame on each look change, as the page follows it with light-dark(), until the

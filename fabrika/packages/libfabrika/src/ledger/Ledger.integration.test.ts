@@ -17,6 +17,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -34,6 +35,7 @@ import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import { processId } from "../Id.test-support.ts";
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger, LedgerError, type LedgerCalls } from "./Ledger.ts";
@@ -86,7 +88,11 @@ const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 type Store = Effect.Effect<Sql, never, Scope.Scope>;
 
 const onSql = (sql: Store, doorbell: Layer.Layer<Doorbell> = quiet) =>
-  Layer.unwrap(sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(doorbell)))));
+  Layer.unwrap(
+    sql.pipe(
+      Effect.map((sql) => LedgerSql.layer(sql, { reader: READER }).pipe(Layer.provide(doorbell))),
+    ),
+  );
 
 const line = (over: Partial<Line> = {}): Line => ({
   by: "SHA256:writer-a",
@@ -105,7 +111,8 @@ const placed = (rev: number, pos: number) => ({ _tag: "placed", rev, pos });
 
 const refused = (reason: string) => ({ _tag: "refused", reason });
 
-const readAll = (stream: string, after = 0) => Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, after)));
+const readAll = (stream: string, after = 0) =>
+  Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, after)));
 
 /** A Sql that counts its calls, so a test can see that nothing was read. */
 const counting = (sql: Sql) => {
@@ -180,41 +187,58 @@ const capture = () => {
     },
   });
 
-  const ended = (name: string) => Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended");
+  const ended = (name: string) =>
+    Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended");
 
   return { tracer, ended };
 };
 
 describe("p18, the ledger suite on Ledger.sql", () => {
-  it.effect("the same id sent twice with the same content is one entry, placed the same, the first kept", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      const first = yield* ledger.append("notes:1", "w-9", line({ sentAt: "first", seen: 0, build: "b-1" }));
-      const again = yield* ledger.append("notes:1", "w-9", line({ sentAt: "second", seen: 1, build: "b-2" }));
-      expect(first).toEqual(placed(1, 1));
-      expect(again).toEqual(first);
-      const entries = yield* readAll("notes:1");
-      expect(Arr.map(entries, (e) => [e.id, e.rev, e.sentAt, e.seen, e.build])).toEqual([
-        ["w-9", 1, "first", 0, "b-1"],
-      ]);
-      expect(yield* ledger.append("notes:1", "w-10", line())).toEqual(placed(2, 2));
-    }).pipe(Effect.provide(onSql(fresh()))),
+  it.effect(
+    "the same id sent twice with the same content is one entry, placed the same, the first kept",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const first = yield* ledger.append(
+          "notes:1",
+          "w-9",
+          line({ sentAt: "first", seen: 0, build: "b-1" }),
+        );
+        const again = yield* ledger.append(
+          "notes:1",
+          "w-9",
+          line({ sentAt: "second", seen: 1, build: "b-2" }),
+        );
+        expect(first).toEqual(placed(1, 1));
+        expect(again).toEqual(first);
+        const entries = yield* readAll("notes:1");
+        expect(Arr.map(entries, (e) => [e.id, e.rev, e.sentAt, e.seen, e.build])).toEqual([
+          ["w-9", 1, "first", 0, "b-1"],
+        ]);
+        expect(yield* ledger.append("notes:1", "w-10", line())).toEqual(placed(2, 2));
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 
   // Plant: same() compares traceId, so a retry in another trace is refused.
-  it.effect("traceId never decides: a resend gets its first placing and keeps the first trace", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      expect(yield* ledger.append("notes:1", "w-1", line())).toEqual(placed(1, 1));
-      expect(yield* ledger.append("notes:1", "w-2", line())).toEqual(placed(2, 2));
-      expect(yield* ledger.append("notes:1", "w-1", line({ traceId: OTHER_TRACE }))).toEqual(placed(1, 1));
-      const entries = yield* readAll("notes:1");
-      expect(Arr.map(entries, (entry) => [entry.id, entry.rev, entry.pos, entry.traceId])).toEqual([
-        ["w-1", 1, 1, TRACE],
-        ["w-2", 2, 2, TRACE],
-      ]);
-      expect(yield* ledger.append("notes:1", "w-3", line())).toEqual(placed(3, 3));
-    }).pipe(Effect.provide(onSql(fresh()))),
+  it.effect(
+    "traceId never decides: a resend gets its first placing and keeps the first trace",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        expect(yield* ledger.append("notes:1", "w-1", line())).toEqual(placed(1, 1));
+        expect(yield* ledger.append("notes:1", "w-2", line())).toEqual(placed(2, 2));
+        expect(yield* ledger.append("notes:1", "w-1", line({ traceId: OTHER_TRACE }))).toEqual(
+          placed(1, 1),
+        );
+        const entries = yield* readAll("notes:1");
+        expect(
+          Arr.map(entries, (entry) => [entry.id, entry.rev, entry.pos, entry.traceId]),
+        ).toEqual([
+          ["w-1", 1, 1, TRACE],
+          ["w-2", 2, 2, TRACE],
+        ]);
+        expect(yield* ledger.append("notes:1", "w-3", line())).toEqual(placed(3, 3));
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 
   const changes: ReadonlyArray<readonly [string, Partial<Line>]> = [
@@ -225,16 +249,18 @@ describe("p18, the ledger suite on Ledger.sql", () => {
     ["body", { body: { note: "n-7f3a", base: 4 } }],
   ];
 
-  it.effect.each(changes)("the same id with another %s is refused id_reused, and nothing is written", ([, change]) =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      expect(yield* ledger.append("notes:1", "w-9", line())).toEqual(placed(1, 1));
-      expect(yield* ledger.append("notes:1", "w-9", line(change))).toEqual(refused("id_reused"));
-      const entries = yield* readAll("notes:1");
-      expect(entries).toHaveLength(1);
-      expect(entries[0]).toMatchObject(line());
-      expect(yield* ledger.append("notes:1", "w-10", line())).toEqual(placed(2, 2));
-    }).pipe(Effect.provide(onSql(fresh()))),
+  it.effect.each(changes)(
+    "the same id with another %s is refused id_reused, and nothing is written",
+    ([, change]) =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        expect(yield* ledger.append("notes:1", "w-9", line())).toEqual(placed(1, 1));
+        expect(yield* ledger.append("notes:1", "w-9", line(change))).toEqual(refused("id_reused"));
+        const entries = yield* readAll("notes:1");
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject(line());
+        expect(yield* ledger.append("notes:1", "w-10", line())).toEqual(placed(2, 2));
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 
   it.effect("an id is checked per stream: the same id on another stream is a new entry", () =>
@@ -245,28 +271,37 @@ describe("p18, the ledger suite on Ledger.sql", () => {
     }).pipe(Effect.provide(onSql(fresh()))),
   );
 
-  it.effect("two streams written in turn: reads in rev order, pos 1, 2, 3, rev only grows, after cuts", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      const answers = [];
+  it.effect(
+    "two streams written in turn: reads in rev order, pos 1, 2, 3, rev only grows, after cuts",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const answers = [];
 
-      for (const n of [1, 2, 3]) {
-        answers.push(yield* ledger.append("a", `a-${n}`, line({ body: n })));
-        answers.push(yield* ledger.append("b", `b-${n}`, line({ body: n })));
-      }
+        for (const n of [1, 2, 3]) {
+          answers.push(yield* ledger.append("a", `a-${n}`, line({ body: n })));
+          answers.push(yield* ledger.append("b", `b-${n}`, line({ body: n })));
+        }
 
-      expect(answers).toEqual([placed(1, 1), placed(2, 1), placed(3, 2), placed(4, 2), placed(5, 3), placed(6, 3)]);
-      const a = yield* readAll("a");
-      expect(Arr.map(a, (e) => [e.id, e.rev, e.pos, e.body])).toEqual([
-        ["a-1", 1, 1, 1],
-        ["a-2", 3, 2, 2],
-        ["a-3", 5, 3, 3],
-      ]);
-      expect(Arr.map(yield* readAll("a", 3), (e) => e.id)).toEqual(["a-3"]);
-      expect(Arr.map(yield* readAll("b", 2), (e) => e.id)).toEqual(["b-2", "b-3"]);
-      expect(yield* readAll("b", 6)).toEqual([]);
-      expect(yield* readAll("c")).toEqual([]);
-    }).pipe(Effect.provide(onSql(fresh()))),
+        expect(answers).toEqual([
+          placed(1, 1),
+          placed(2, 1),
+          placed(3, 2),
+          placed(4, 2),
+          placed(5, 3),
+          placed(6, 3),
+        ]);
+        const a = yield* readAll("a");
+        expect(Arr.map(a, (e) => [e.id, e.rev, e.pos, e.body])).toEqual([
+          ["a-1", 1, 1, 1],
+          ["a-2", 3, 2, 2],
+          ["a-3", 5, 3, 3],
+        ]);
+        expect(Arr.map(yield* readAll("a", 3), (e) => e.id)).toEqual(["a-3"]);
+        expect(Arr.map(yield* readAll("b", 2), (e) => e.id)).toEqual(["b-2", "b-3"]);
+        expect(yield* readAll("b", 6)).toEqual([]);
+        expect(yield* readAll("c")).toEqual([]);
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 
   it("for any run of appends, every answer and every read match a plain model (fast-check)", () => {
@@ -281,7 +316,10 @@ describe("p18, the ledger suite on Ledger.sql", () => {
 
     const model = (commands: ReadonlyArray<Command>) => {
       const kept = new Map<string, { id: string; body: number; rev: number; pos: number }>();
-      const streams = new Map<string, Array<{ id: string; body: number; rev: number; pos: number }>>();
+      const streams = new Map<
+        string,
+        Array<{ id: string; body: number; rev: number; pos: number }>
+      >();
       let head = 0;
 
       const answers = Arr.map(commands, ({ stream, id, body, ahead }) => {
@@ -334,9 +372,9 @@ describe("p18, the ledger suite on Ledger.sql", () => {
 
             for (const stream of ["a", "b", "c"]) {
               const entries = yield* readAll(stream);
-              expect(Arr.map(entries, (e) => ({ id: e.id, body: e.body, rev: e.rev, pos: e.pos }))).toEqual(
-                expected.streams.get(stream) ?? [],
-              );
+              expect(
+                Arr.map(entries, (e) => ({ id: e.id, body: e.body, rev: e.rev, pos: e.pos })),
+              ).toEqual(expected.streams.get(stream) ?? []);
             }
           }).pipe(Effect.provide(onSql(fresh()))),
         ),
@@ -345,22 +383,25 @@ describe("p18, the ledger suite on Ledger.sql", () => {
     );
   });
 
-  it.effect("a wait is ready with news, parks without, and the next append to its stream rings it once", () => {
-    const { rang, layer } = bell();
+  it.effect(
+    "a wait is ready with news, parks without, and the next append to its stream rings it once",
+    () => {
+      const { rang, layer } = bell();
 
-    return Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      yield* ledger.append("a", "w-1", line());
-      expect(yield* ledger.wait("a", 0)).toEqual({ _tag: "ready", rev: 1 });
-      expect(yield* ledger.wait("a", 1)).toEqual({ _tag: "parked" });
-      yield* ledger.append("b", "w-1", line());
-      yield* ledger.append("a", "w-1", line());
-      expect(rang).toEqual([]);
-      yield* ledger.append("a", "w-2", line());
-      yield* ledger.append("a", "w-3", line());
-      expect(rang).toEqual([{ to: READER, stream: "a", rev: 3 }]);
-    }).pipe(Effect.provide(onSql(fresh(), layer)));
-  });
+      return Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        yield* ledger.append("a", "w-1", line());
+        expect(yield* ledger.wait("a", 0)).toEqual({ _tag: "ready", rev: 1 });
+        expect(yield* ledger.wait("a", 1)).toEqual({ _tag: "parked" });
+        yield* ledger.append("b", "w-1", line());
+        yield* ledger.append("a", "w-1", line());
+        expect(rang).toEqual([]);
+        yield* ledger.append("a", "w-2", line());
+        yield* ledger.append("a", "w-3", line());
+        expect(rang).toEqual([{ to: READER, stream: "a", rev: 3 }]);
+      }).pipe(Effect.provide(onSql(fresh(), layer)));
+    },
+  );
 
   it.effect(
     "the file closed and opened again holds every placed entry once, with no gap, and a parked wait still rings",
@@ -400,39 +441,51 @@ describe("p18, the ledger suite on Ledger.sql", () => {
   // The plan asks for a yield after every op, `MaxOpsBeforeYield` 1. On effect 4.1.1, 1 hangs even a
   // plain `Effect.forEach` of three fibers and 2 never finishes it (measured 2026-11-07), so this
   // takes 3, the smallest that runs: a fiber still yields every few ops.
-  it.live("many writers at once, as fibers that yield every few ops, all place with no rev or pos twice", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      const writes = Array.from({ length: 60 }, (_, i) => i);
+  it.live(
+    "many writers at once, as fibers that yield every few ops, all place with no rev or pos twice",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        const writes = Array.from({ length: 60 }, (_, i) => i);
 
-      const answers = yield* Effect.forEach(writes, (i) => ledger.append(`s${i % 3}`, `w-${i}`, line({ body: i })), {
-        concurrency: "unbounded",
-      }).pipe(Effect.provideService(References.MaxOpsBeforeYield, 3));
+        const answers = yield* Effect.forEach(
+          writes,
+          (i) => ledger.append(`s${i % 3}`, `w-${i}`, line({ body: i })),
+          {
+            concurrency: "unbounded",
+          },
+        ).pipe(Effect.provideService(References.MaxOpsBeforeYield, 3));
 
-      const revs = Arr.map(answers, (answer) => (answer._tag === "placed" ? answer.rev : -1));
-      expect([...revs].sort((x, y) => x - y)).toEqual(Arr.map(writes, (i) => i + 1));
+        const revs = Arr.map(answers, (answer) => (answer._tag === "placed" ? answer.rev : -1));
+        expect([...revs].sort((x, y) => x - y)).toEqual(Arr.map(writes, (i) => i + 1));
 
-      for (const stream of ["s0", "s1", "s2"]) {
-        const entries = yield* readAll(stream);
-        expect(Arr.map(entries, (e) => e.pos)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-        expect(Arr.map(entries, (e) => e.rev)).toEqual(Arr.map(entries, (e) => e.rev).sort((x, y) => x - y));
-      }
-    }).pipe(Effect.provide(onSql(fresh()))),
+        for (const stream of ["s0", "s1", "s2"]) {
+          const entries = yield* readAll(stream);
+          expect(Arr.map(entries, (e) => e.pos)).toEqual(
+            Array.from({ length: 20 }, (_, i) => i + 1),
+          );
+          expect(Arr.map(entries, (e) => e.rev)).toEqual(
+            Arr.map(entries, (e) => e.rev).sort((x, y) => x - y),
+          );
+        }
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 });
 
 describe("p93, seen is bounded by the log's head", () => {
-  it.effect("seen past the head is refused seen_ahead and nothing is written; seen at the head is placed", () =>
-    Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      expect(yield* ledger.append("a", "w-1", line({ seen: 1 }))).toEqual(refused("seen_ahead"));
-      expect(yield* ledger.append("a", "w-2", line({ seen: 0 }))).toEqual(placed(1, 1));
-      expect(yield* ledger.append("a", "w-3", line({ seen: 1 }))).toEqual(placed(2, 2));
-      expect(yield* ledger.append("a", "w-4", line({ seen: 3 }))).toEqual(refused("seen_ahead"));
-      expect(yield* ledger.append("a", "w-5", line({ seen: 50 }))).toEqual(refused("seen_ahead"));
-      expect(Arr.map(yield* readAll("a"), (e) => e.id)).toEqual(["w-2", "w-3"]);
-      expect(yield* ledger.append("a", "w-6", line({ seen: 2 }))).toEqual(placed(3, 3));
-    }).pipe(Effect.provide(onSql(fresh()))),
+  it.effect(
+    "seen past the head is refused seen_ahead and nothing is written; seen at the head is placed",
+    () =>
+      Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        expect(yield* ledger.append("a", "w-1", line({ seen: 1 }))).toEqual(refused("seen_ahead"));
+        expect(yield* ledger.append("a", "w-2", line({ seen: 0 }))).toEqual(placed(1, 1));
+        expect(yield* ledger.append("a", "w-3", line({ seen: 1 }))).toEqual(placed(2, 2));
+        expect(yield* ledger.append("a", "w-4", line({ seen: 3 }))).toEqual(refused("seen_ahead"));
+        expect(yield* ledger.append("a", "w-5", line({ seen: 50 }))).toEqual(refused("seen_ahead"));
+        expect(Arr.map(yield* readAll("a"), (e) => e.id)).toEqual(["w-2", "w-3"]);
+        expect(yield* ledger.append("a", "w-6", line({ seen: 2 }))).toEqual(placed(3, 3));
+      }).pipe(Effect.provide(onSql(fresh()))),
   );
 
   it.effect("seen is checked against the whole log's head, not its stream's newest", () =>
@@ -463,7 +516,9 @@ describe("p93, seen is bounded by the log's head", () => {
             for (const [i, { stream, offset }] of writes.entries()) {
               const seen = Math.max(0, head + offset);
               const answer = yield* ledger.append(stream, `w-${i}`, line({ seen }));
-              expect(answer).toEqual(seen > head ? refused("seen_ahead") : placed(head + 1, expect.any(Number)));
+              expect(answer).toEqual(
+                seen > head ? refused("seen_ahead") : placed(head + 1, expect.any(Number)),
+              );
 
               if (answer._tag === "placed") {
                 head = answer.rev;
@@ -528,7 +583,12 @@ describe("p19, read is a lazy Stream, and arrivedAt is the referee's Clock", () 
   it.effect("sentAt reads back as the writer sent it, byte for byte", () =>
     Effect.gen(function* () {
       const ledger = yield* Ledger;
-      const sent = ["2026-11-07T23:12:04.5+03:00", "07/11/2026 23:12", "٢٠٢٦-١١-٠٧", "1762549801311"];
+      const sent = [
+        "2026-11-07T23:12:04.5+03:00",
+        "07/11/2026 23:12",
+        "٢٠٢٦-١١-٠٧",
+        "1762549801311",
+      ];
 
       for (const [i, sentAt] of sent.entries()) {
         yield* ledger.append("a", `w-${i}`, line({ sentAt }));
@@ -574,7 +634,11 @@ describe("p20, failures are typed, and pass", () => {
               expect(error).toBeInstanceOf(LedgerError);
             }
 
-            expect(Arr.map(errors, (error) => error.reason)).toEqual(["unreachable", "unreachable", "unreachable"]);
+            expect(Arr.map(errors, (error) => error.reason)).toEqual([
+              "unreachable",
+              "unreachable",
+              "unreachable",
+            ]);
           }).pipe(Effect.provide(LedgerRemote.layer(stub, { reader: READER })));
         },
         { concurrency: 1, discard: true },
@@ -608,7 +672,11 @@ describe("p20, failures are typed, and pass", () => {
               expect(error).toBeInstanceOf(LedgerError);
             }
 
-            expect(Arr.map(errors, (error) => error.reason)).toEqual(["bad_row", "bad_row", "bad_row"]);
+            expect(Arr.map(errors, (error) => error.reason)).toEqual([
+              "bad_row",
+              "bad_row",
+              "bad_row",
+            ]);
           }).pipe(Effect.provide(LedgerRemote.layer(stub, { reader: READER })));
         },
         { concurrency: 1, discard: true },
@@ -616,33 +684,36 @@ describe("p20, failures are typed, and pass", () => {
     { arbitrary: { seed: 119120, runs: 12 } },
   );
 
-  it.effect("a stub that answers well is decoded, and the reader's name rides on each read and wait", () => {
-    const asked: Array<readonly [string, string, number, string]> = [];
+  it.effect(
+    "a stub that answers well is decoded, and the reader's name rides on each read and wait",
+    () => {
+      const asked: Array<readonly [string, string, number, string]> = [];
 
-    const stub: LedgerCalls = {
-      append: () => Promise.resolve({ _tag: "placed", rev: 1, pos: 1 }),
-      read: (stream, after, reader) => {
-        asked.push(["read", stream, after, reader]);
+      const stub: LedgerCalls = {
+        append: () => Promise.resolve({ _tag: "placed", rev: 1, pos: 1 }),
+        read: (stream, after, reader) => {
+          asked.push(["read", stream, after, reader]);
 
-        return Promise.resolve(Arr.filter(page, (entry) => entry.rev > after));
-      },
-      wait: (stream, after, reader) => {
-        asked.push(["wait", stream, after, reader]);
+          return Promise.resolve(Arr.filter(page, (entry) => entry.rev > after));
+        },
+        wait: (stream, after, reader) => {
+          asked.push(["wait", stream, after, reader]);
 
-        return Promise.resolve({ _tag: "parked" });
-      },
-    };
+          return Promise.resolve({ _tag: "parked" });
+        },
+      };
 
-    return Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      expect(yield* ledger.append("a", "w-1", line())).toEqual(placed(1, 1));
-      expect(yield* Stream.runCollect(ledger.read("a", 0))).toEqual(page);
-      expect(yield* ledger.wait("a", 1)).toEqual({ _tag: "parked" });
-      expect(asked[0]).toEqual(["read", "a", 0, READER]);
-      expect(asked.at(-1)).toEqual(["wait", "a", 1, READER]);
-      expect(Arr.every(asked, ([, , , reader]) => reader === READER)).toBe(true);
-    }).pipe(Effect.provide(LedgerRemote.layer(stub, { reader: READER })));
-  });
+      return Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        expect(yield* ledger.append("a", "w-1", line())).toEqual(placed(1, 1));
+        expect(yield* Stream.runCollect(ledger.read("a", 0))).toEqual(page);
+        expect(yield* ledger.wait("a", 1)).toEqual({ _tag: "parked" });
+        expect(asked[0]).toEqual(["read", "a", 0, READER]);
+        expect(asked.at(-1)).toEqual(["wait", "a", 1, READER]);
+        expect(Arr.every(asked, ([, , , reader]) => reader === READER)).toBe(true);
+      }).pipe(Effect.provide(LedgerRemote.layer(stub, { reader: READER })));
+    },
+  );
 
   it.effect.prop(
     "a SQL throw on one call gives storage, and the next call on the same runtime works",
@@ -654,15 +725,24 @@ describe("p20, failures are typed, and pass", () => {
           Effect.flatMap(Effect.map(fresh(), throwingOnce), ({ sql, arm }) =>
             Effect.gen(function* () {
               const runtime = ManagedRuntime.make(onSql(Effect.succeed(sql)));
-              const append = (id: string) => Ledger.use((ledger) => ledger.append(value, id, line()));
-              expect(yield* Effect.promise(() => runtime.runPromise(append("w-1")))).toEqual(placed(1, 1));
+              const append = (id: string) =>
+                Ledger.use((ledger) => ledger.append(value, id, line()));
+              expect(yield* Effect.promise(() => runtime.runPromise(append("w-1")))).toEqual(
+                placed(1, 1),
+              );
               arm();
-              const failed = yield* Effect.promise(() => runtime.runPromise(Effect.flip(append("w-2"))));
+              const failed = yield* Effect.promise(() =>
+                runtime.runPromise(Effect.flip(append("w-2"))),
+              );
               expect(failed).toBeInstanceOf(LedgerError);
               expect(failed.reason).toBe("storage");
-              expect(yield* Effect.promise(() => runtime.runPromise(append("w-3")))).toEqual(placed(2, 2));
+              expect(yield* Effect.promise(() => runtime.runPromise(append("w-3")))).toEqual(
+                placed(2, 2),
+              );
               arm();
-              const read = yield* Effect.promise(() => runtime.runPromise(Effect.flip(readAll(value))));
+              const read = yield* Effect.promise(() =>
+                runtime.runPromise(Effect.flip(readAll(value))),
+              );
               expect(read.reason).toBe("storage");
               arm();
 
@@ -671,10 +751,12 @@ describe("p20, failures are typed, and pass", () => {
               );
 
               expect(waited.reason).toBe("storage");
-              expect(Arr.map(yield* Effect.promise(() => runtime.runPromise(readAll(value))), (e) => e.id)).toEqual([
-                "w-1",
-                "w-3",
-              ]);
+              expect(
+                Arr.map(
+                  yield* Effect.promise(() => runtime.runPromise(readAll(value))),
+                  (e) => e.id,
+                ),
+              ).toEqual(["w-1", "w-3"]);
               yield* Effect.promise(() => runtime.dispose());
             }),
           ),
@@ -710,7 +792,11 @@ describe("p20, failures are typed, and pass", () => {
                 expect(error).toBeInstanceOf(LedgerError);
               }
 
-              expect(Arr.map(errors, (error) => error.reason)).toEqual(["storage", "storage", "storage"]);
+              expect(Arr.map(errors, (error) => error.reason)).toEqual([
+                "storage",
+                "storage",
+                "storage",
+              ]);
             }).pipe(
               Effect.provide(
                 onSql(
@@ -778,7 +864,12 @@ describe("p20, failures are typed, and pass", () => {
                 expect(error).toBeInstanceOf(LedgerError);
               }
 
-              expect(Arr.map(errors, (error) => error.reason)).toEqual(["bad_row", "bad_row", "bad_row", "bad_row"]);
+              expect(Arr.map(errors, (error) => error.reason)).toEqual([
+                "bad_row",
+                "bad_row",
+                "bad_row",
+                "bad_row",
+              ]);
               // The rows that do decode still read.
               expect(Arr.map(yield* readAll("ok"), (e) => e.id)).toEqual(["w-1"]);
             }).pipe(Effect.provide(onSql(Effect.succeed(nodeSql(db)))));
@@ -789,7 +880,9 @@ describe("p20, failures are typed, and pass", () => {
   );
 
   it("a wait leaves nothing running: Effect.runSync of a parking wait answers parked", () => {
-    const answer = Effect.runSync(Ledger.use((ledger) => ledger.wait("a", 0)).pipe(Effect.provide(onSql(fresh()))));
+    const answer = Effect.runSync(
+      Ledger.use((ledger) => ledger.wait("a", 0)).pipe(Effect.provide(onSql(fresh()))),
+    );
     expect(answer).toEqual({ _tag: "parked" });
   });
 });
@@ -797,26 +890,28 @@ describe("p20, failures are typed, and pass", () => {
 // The plan's "what this piece records": P6 gives `Sql.size()` and its Node half, page_count times
 // page_size, for P37's hourly size row (how close the one object is to 10 GB; experiment 224).
 describe("Sql.size on node:sqlite, the object's bytes for P37's size row", () => {
-  it.effect("answers the file's bytes, positive once the ledger is used, and grows with writes", () =>
-    Effect.gen(function* () {
-      const path = yield* freshPath;
-      const sql = nodeSql(yield* openDb(path));
-      yield* Effect.gen(function* () {
-        const ledger = yield* Ledger;
-        yield* ledger.append("a", "w-0", line());
-        const first = sql.size();
-        expect(first).toBeGreaterThan(0);
-        // With SQLite's default rollback journal, the file holds exactly page_count pages.
-        expect(first).toBe(statSync(path).size);
+  it.effect(
+    "answers the file's bytes, positive once the ledger is used, and grows with writes",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* freshPath;
+        const sql = nodeSql(yield* openDb(path));
+        yield* Effect.gen(function* () {
+          const ledger = yield* Ledger;
+          yield* ledger.append("a", "w-0", line());
+          const first = sql.size();
+          expect(first).toBeGreaterThan(0);
+          // With SQLite's default rollback journal, the file holds exactly page_count pages.
+          expect(first).toBe(statSync(path).size);
 
-        for (let n = 1; n <= 50; n++) {
-          yield* ledger.append("a", `w-${n}`, line({ body: { note: Str.repeat(4_000)("x") } }));
-        }
+          for (let n = 1; n <= 50; n++) {
+            yield* ledger.append("a", `w-${n}`, line({ body: { note: Str.repeat(4_000)("x") } }));
+          }
 
-        const after = sql.size();
-        expect(after).toBeGreaterThan(first + 50 * 4_000);
-        expect(after).toBe(statSync(path).size);
-      }).pipe(Effect.provide(onSql(Effect.succeed(sql))));
-    }),
+          const after = sql.size();
+          expect(after).toBeGreaterThan(first + 50 * 4_000);
+          expect(after).toBe(statSync(path).size);
+        }).pipe(Effect.provide(onSql(Effect.succeed(sql))));
+      }),
   );
 });

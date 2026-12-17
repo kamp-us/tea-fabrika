@@ -41,12 +41,12 @@ values; neither the summary nor the schema is a secret scanner. Review every ent
 
 ## Current trees and prior evidence
 
-| Pin | What it proves, and what to keep |
-| --- | --- |
-| Main `8fa82554b0c385d03f897fd08816268012a88d25` | `.github/workflows/check.yaml:85` and `.github/workflows/scheduled.yaml:114` both pass `CI_CONFIG: ${{ vars.CI_CONFIG }}`. The CLI allows unknowns; #3061's pure resolver and Worker are strict by default. |
-| Published #2797 `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00` | Existing draft head, not the local strict reconciliation or a safe trigger target. |
+| Pin                                                                                      | What it proves, and what to keep                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Main `8fa82554b0c385d03f897fd08816268012a88d25`                                          | `.github/workflows/check.yaml:85` and `.github/workflows/scheduled.yaml:114` both pass `CI_CONFIG: ${{ vars.CI_CONFIG }}`. The CLI allows unknowns; #3061's pure resolver and Worker are strict by default.                                                                                     |
+| Published #2797 `f019c7b85dcf8e34f64acd4fd4a89715cc1eff00`                               | Existing draft head, not the local strict reconciliation or a safe trigger target.                                                                                                                                                                                                              |
 | Local `c8f25ec6f63f7f8c2b83e7f5c9a363f0150a76ab`, merged with pinned main at `3c8928ebc` | Preserve the shared strict parser, no bypass, and the C5/C8/V2 fixes. [Independent recheck](https://github.com/kamp-us/tea-fabrika/pull/2797#issuecomment-7309482561) reported 15/15 config tests at both depths and three formerly escaping plants caught. It did not review the file cutover. |
-| Local #2816 `33b6fde95` | Its `config: resolved` success line is reusable; both raw bindings remain. Do not land or publish its old plan or literal environment-based skill example. |
+| Local #2816 `33b6fde95`                                                                  | Its `config: resolved` success line is reusable; both raw bindings remain. Do not land or publish its old plan or literal environment-based skill example.                                                                                                                                      |
 
 For earlier review evidence and superseded instructions, see `git show 2f66b1fc6:.kalfa/quests/t2530-config-unknown-key-PLAN.md`.
 Recheck remote head and target when authorized; keep the published head and reviewed base in the ancestry, and merge
@@ -122,15 +122,15 @@ legacy environment value. Fixed child processes cover routing and file failures;
 
 ## Laws
 
-| Law | Kind, inputs and result | Plant that turns it red |
-| --- | --- | --- |
-| C1–C3 | Tests, (u), (n), (s): preserve defaults, configured values, seven numeric-only outputs, optional rows and correct provenance. | Drop optional handling or output a string row for (s). |
-| C4 | Test, (u), (n), (s): replace the old value-log expectation with a fixed success line and no synthetic payload anywhere in that stream. | Restore per-key value logging for (n) or (s). |
-| C5, C6 | Tests, (j), (b), (f), (r), (x), (p), (q), (xb): fail with empty step output, exact safe refusal channels, no values, and only the expected cause. Unknowns win over bad known values. | Append an unknown number, a valid known value or a hidden key; move unknown validation later for (xb). |
-| C8 | Test, (x), (p), (q), (xb): count all names and hidden names separately; compare complete sorted quoted names and both repair actions. | Accept inherited keys, widen print filter, count only visible names or drop either repair action. |
-| V2 | Test, (n), (s), (x), (p), (q), (xb): same CLI/shared resolver for known and refused values, and retain the mixed printable/hidden regression. | Pass the temporary compatibility option again or loosen the conservative filter. |
-| C7 and file boundary | Child-process tests, (file): independently check exit, exact stdout/stderr, output and summary files (including absent paths), no input values on refusals, no fallback on read error, and no effect from the legacy env. Include readable malformed JSON and unknown keys so both reach shared validation. | Use `process.env.CI_CONFIG`, accept blank or missing file, or append outputs after refusal. |
-| Both workflow paths | Existing `actionlint` for syntax; static acceptance inspection below for wiring, not a YAML unit test. | Restore the old binding independently in either tree, omit the sparse file, or move raw interpolation to a different expression. The inspection must reject each plant. |
+| Law                  | Kind, inputs and result                                                                                                                                                                                                                                                                                     | Plant that turns it red                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1–C3                | Tests, (u), (n), (s): preserve defaults, configured values, seven numeric-only outputs, optional rows and correct provenance.                                                                                                                                                                               | Drop optional handling or output a string row for (s).                                                                                                                  |
+| C4                   | Test, (u), (n), (s): replace the old value-log expectation with a fixed success line and no synthetic payload anywhere in that stream.                                                                                                                                                                      | Restore per-key value logging for (n) or (s).                                                                                                                           |
+| C5, C6               | Tests, (j), (b), (f), (r), (x), (p), (q), (xb): fail with empty step output, exact safe refusal channels, no values, and only the expected cause. Unknowns win over bad known values.                                                                                                                       | Append an unknown number, a valid known value or a hidden key; move unknown validation later for (xb).                                                                  |
+| C8                   | Test, (x), (p), (q), (xb): count all names and hidden names separately; compare complete sorted quoted names and both repair actions.                                                                                                                                                                       | Accept inherited keys, widen print filter, count only visible names or drop either repair action.                                                                       |
+| V2                   | Test, (n), (s), (x), (p), (q), (xb): same CLI/shared resolver for known and refused values, and retain the mixed printable/hidden regression.                                                                                                                                                               | Pass the temporary compatibility option again or loosen the conservative filter.                                                                                        |
+| C7 and file boundary | Child-process tests, (file): independently check exit, exact stdout/stderr, output and summary files (including absent paths), no input values on refusals, no fallback on read error, and no effect from the legacy env. Include readable malformed JSON and unknown keys so both reach shared validation. | Use `process.env.CI_CONFIG`, accept blank or missing file, or append outputs after refusal.                                                                             |
+| Both workflow paths  | Existing `actionlint` for syntax; static acceptance inspection below for wiring, not a YAML unit test.                                                                                                                                                                                                      | Restore the old binding independently in either tree, omit the sparse file, or move raw interpolation to a different expression. The inspection must reject each plant. |
 
 Use local fixtures and explicit child environments. Run normal and full depth `.github/ci/config.test.ts`, the CI
 package tests and typecheck, existing Worker grant tests with their GitHub stand-in, `actionlint` at the workflow pin
@@ -181,16 +181,16 @@ Neither an installed Worker grant nor a successful write is required. None of th
 
 ## Files
 
-| Path | Future change | Product lines expected |
-| --- | --- | ---: |
-| `.github/ci/config.json` | Seed reviewed defaults, with only independently documented and reviewed non-sensitive overrides if needed. | 1–10 |
-| `.github/ci/config-value.mjs` | Keep strict shared validation and remove variable-specific diagnostic wording only. | 5–12 |
-| `.github/ci/config.mjs` | Read the explicit file, fail closed, report file provenance and log success status only. | 20–40 |
-| `.github/ci/config.test.ts` | Adapt the reviewed resolver laws and prove CLI and reporting boundaries. | 0 (70–130 test lines) |
-| `.github/workflows/{check,scheduled}.yaml` | Replace both raw bindings with the same file command. Keep other wiring untouched. | 6–14 total |
-| `.agents/skills/{lead,pr}/SKILL.md`, `.kalfa/runbooks/deploy-fabrikalfa.md` | Restore only current generic handoff and retire stale CI deployment guidance. | 0 (15–40 prose lines) |
-| `.kalfa/decisions/` new ADR and ADR 0099 | Separate decision-only PR, held pending a safe prerequisite. | 0 (5–15 prose lines) |
-| `.kalfa/quests/t2530-config-unknown-key-PLAN.md` | Only file edited in this pass. | 0 |
+| Path                                                                        | Future change                                                                                              | Product lines expected |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `.github/ci/config.json`                                                    | Seed reviewed defaults, with only independently documented and reviewed non-sensitive overrides if needed. |                   1–10 |
+| `.github/ci/config-value.mjs`                                               | Keep strict shared validation and remove variable-specific diagnostic wording only.                        |                   5–12 |
+| `.github/ci/config.mjs`                                                     | Read the explicit file, fail closed, report file provenance and log success status only.                   |                  20–40 |
+| `.github/ci/config.test.ts`                                                 | Adapt the reviewed resolver laws and prove CLI and reporting boundaries.                                   |  0 (70–130 test lines) |
+| `.github/workflows/{check,scheduled}.yaml`                                  | Replace both raw bindings with the same file command. Keep other wiring untouched.                         |             6–14 total |
+| `.agents/skills/{lead,pr}/SKILL.md`, `.kalfa/runbooks/deploy-fabrikalfa.md` | Restore only current generic handoff and retire stale CI deployment guidance.                              |  0 (15–40 prose lines) |
+| `.kalfa/decisions/` new ADR and ADR 0099                                    | Separate decision-only PR, held pending a safe prerequisite.                                               |   0 (5–15 prose lines) |
+| `.kalfa/quests/t2530-config-unknown-key-PLAN.md`                            | Only file edited in this pass.                                                                             |                      0 |
 
 No new glossary term: **repository variable** keeps its meaning in `kalfa/codehost/GLOSSARY.md`; it is not a secret
 or an environment variable. **CI config file** names the JSON file, not a new configurable source type.

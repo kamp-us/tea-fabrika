@@ -1,6 +1,7 @@
 import { ClientRows, ClientRowsError } from "@kampus/libfabrika/transport/ClientRows";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+
 import { errorClass } from "./index.ts";
 
 /** Each row names its tab. Nothing is delivered or removed in this slice. */
@@ -12,13 +13,20 @@ export const browserRows = Layer.succeed(ClientRows, {
           Effect.callback<IDBDatabase, ClientRowsError>((resume) => {
             try {
               const request = indexedDB.open("fabrika-rows", 1);
-              request.onupgradeneeded = () => request.result.createObjectStore("rows", { keyPath: "id" });
+              request.onupgradeneeded = () =>
+                request.result.createObjectStore("rows", { keyPath: "id" });
               request.onsuccess = () => resume(Effect.succeed(request.result));
               request.onerror = () =>
-                resume(Effect.fail(ClientRowsError.make({ op: "open", error: errorClass(request.error) })));
+                resume(
+                  Effect.fail(
+                    ClientRowsError.make({ op: "open", error: errorClass(request.error) }),
+                  ),
+                );
               request.onblocked = () => {
                 request.onsuccess = () => request.result.close();
-                resume(Effect.fail(ClientRowsError.make({ op: "open", error: "InvalidStateError" })));
+                resume(
+                  Effect.fail(ClientRowsError.make({ op: "open", error: "InvalidStateError" })),
+                );
               };
             } catch (cause) {
               resume(Effect.fail(ClientRowsError.make({ op: "open", error: errorClass(cause) })));
@@ -33,7 +41,9 @@ export const browserRows = Layer.succeed(ClientRows, {
             tx.objectStore("rows").put(row);
             tx.oncomplete = () => resume(Effect.void);
             tx.onerror = tx.onabort = () =>
-              resume(Effect.fail(ClientRowsError.make({ op: "write", error: errorClass(tx.error) })));
+              resume(
+                Effect.fail(ClientRowsError.make({ op: "write", error: errorClass(tx.error) })),
+              );
 
             return Effect.sync(() => {
               try {

@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Array as Arr, Cause, Effect, Exit, Option, Schema, Tracer } from "effect";
+
 import {
   blocks,
   fieldKind,
@@ -17,9 +18,15 @@ import {
 } from "./Records.files.test-support.ts";
 import { Records, UnknownKind } from "./Records.ts";
 
-const check = (fast: number, full: number) => ({ arbitrary: { seed: 2268, runs: runsFor({ fast, full }) } });
+const check = (fast: number, full: number) => ({
+  arbitrary: { seed: 2268, runs: runsFor({ fast, full }) },
+});
 
-const listed = (files: Readonly<Record<string, string>>, name: string, vanish?: ReadonlyArray<string>) =>
+const listed = (
+  files: Readonly<Record<string, string>>,
+  name: string,
+  vanish?: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
     const records = yield* Records;
 
@@ -89,10 +96,13 @@ const fileOf = (
   }
 };
 
-const files = Arbitrary.array(Arbitrary.all({ shape: pick(SHAPES), a: pick(WORDS), b: pick(WORDS), c: pick(WORDS) }), {
-  minLength: 1,
-  maxLength: 12,
-});
+const files = Arbitrary.array(
+  Arbitrary.all({ shape: pick(SHAPES), a: pick(WORDS), b: pick(WORDS), c: pick(WORDS) }),
+  {
+    minLength: 1,
+    maxLength: 12,
+  },
+);
 
 // Plants: drop a nested `README.md`; keep the top one; leave `dot` out, so `.draft.md` is lost; keep the walk's order.
 it.effect.prop(
@@ -104,7 +114,9 @@ it.effect.prop(
       const kind = Arr.getUnsafe(all, chosen % all.length);
       const drawnFiles = shapes.flatMap(({ shape, a, b, c }) => fileOf(shape, kind.path, a, b, c));
       // A path that is another drawn path's folder stays a folder: a disk holds no file and folder of one name.
-      const kept = drawnFiles.filter(({ path }) => !drawnFiles.some((other) => other.path.startsWith(`${path}/`)));
+      const kept = drawnFiles.filter(
+        ({ path }) => !drawnFiles.some((other) => other.path.startsWith(`${path}/`)),
+      );
       const disk: Record<string, string> = { [SETTINGS]: blocks(all) };
 
       for (const { path } of kept) {
@@ -118,7 +130,9 @@ it.effect.prop(
         }
       }
 
-      const expected = [...new Set(kept.filter((file) => file.record).map((file) => file.path))].sort(byCodeUnits);
+      const expected = [
+        ...new Set(kept.filter((file) => file.record).map((file) => file.path)),
+      ].sort(byCodeUnits);
       const got = yield* listed(disk, kind.name);
 
       expect(got.map((record) => record.path)).toEqual(expected);
@@ -201,10 +215,15 @@ it.effect.prop(
 // Plant: let a `NotFound` on a record's read through as a defect.
 it.effect.prop(
   "L10: a record whose file is gone between the walk and the read is left out, and the others are listed",
-  { names: Arbitrary.array(pick(WORDS), { minLength: 2, maxLength: 6 }), gone: pick([0, 1, 2, 3, 4, 5]) },
+  {
+    names: Arbitrary.array(pick(WORDS), { minLength: 2, maxLength: 6 }),
+    gone: pick([0, 1, 2, 3, 4, 5]),
+  },
   ({ names, gone }) =>
     Effect.gen(function* () {
-      const paths = [...new Set(names)].map((name) => `${HEADING_KIND.path}${name}.md`).sort(byCodeUnits);
+      const paths = [...new Set(names)]
+        .map((name) => `${HEADING_KIND.path}${name}.md`)
+        .sort(byCodeUnits);
       const lost = Arr.getUnsafe(paths, gone % paths.length);
       const disk: Record<string, string> = { [SETTINGS]: blocks([HEADING_KIND]) };
 
@@ -262,16 +281,24 @@ it.effect(
         "records.list",
       ]);
       expect(
-        own.filter((span) => span.name === "records.list").map((span) => span.attributes.get("kalfa.records.kind")),
+        own
+          .filter((span) => span.name === "records.list")
+          .map((span) => span.attributes.get("kalfa.records.kind")),
       ).toEqual([kind.name, HEADING_KIND.name, "absent"]);
 
       for (const span of spans) {
         for (const [attribute, value] of span.attributes) {
-          expect(`${attribute}=${String(value)}`.includes(marker), `${span.name}: ${attribute}`).toBe(false);
+          expect(
+            `${attribute}=${String(value)}`.includes(marker),
+            `${span.name}: ${attribute}`,
+          ).toBe(false);
         }
 
         for (const [event, , attributes] of span.events) {
-          expect(`${event} ${JSON.stringify(attributes)}`.includes(marker), `${span.name}: ${event}`).toBe(false);
+          expect(
+            `${event} ${JSON.stringify(attributes)}`.includes(marker),
+            `${span.name}: ${event}`,
+          ).toBe(false);
         }
       }
     }),
@@ -280,7 +307,10 @@ it.effect(
 // Plant: let Effect's walk skip a folder whose listing is refused, as its `glob` does.
 it.effect.prop(
   "L18: a folder inside a kind's folder that cannot be listed makes `list` die, never a shorter list",
-  { names: Arbitrary.array(pick(WORDS), { minLength: 1, maxLength: 5 }), lockedAt: pick([0, 1, 2, 3, 4]) },
+  {
+    names: Arbitrary.array(pick(WORDS), { minLength: 1, maxLength: 5 }),
+    lockedAt: pick([0, 1, 2, 3, 4]),
+  },
   ({ names, lockedAt }) =>
     Effect.gen(function* () {
       const folders = [...new Set(names)];
@@ -300,7 +330,9 @@ it.effect.prop(
         }).pipe(Effect.provide(recordsLayer({ files: disk, locked: [locked] }))),
       );
 
-      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${locked}: ${String(exit)}`).toBe(true);
+      expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), `${locked}: ${String(exit)}`).toBe(
+        true,
+      );
     }),
   check(20, 100),
 );

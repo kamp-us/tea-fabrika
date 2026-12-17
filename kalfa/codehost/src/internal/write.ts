@@ -17,6 +17,7 @@
 import { CommitId } from "@kalfa/git/CommitId";
 import type { NoSuchCommit } from "@kalfa/git/Repository";
 import { Effect, Schema } from "effect";
+
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as Check from "../Check.ts";
 import * as Comment from "../Comment.ts";
@@ -64,7 +65,11 @@ interface Kinds {
     readonly failure: NoSuchChangeRequest | ChangeRequestEnded;
   };
   readonly postCheck: {
-    readonly ask: { readonly repository: RepositoryPath; readonly commit: CommitId; readonly post: Check.CheckPost };
+    readonly ask: {
+      readonly repository: RepositoryPath;
+      readonly commit: CommitId;
+      readonly post: Check.CheckPost;
+    };
     readonly answer: Check.Check;
     readonly failure: NoSuchCommit;
   };
@@ -110,7 +115,9 @@ export type Attributes = Readonly<Record<string, string | number | boolean>>;
  *
  * @category models
  */
-export type Adapter<K extends Name> = (ask: Ask<K>) => Effect.Effect<Answer<K>, Failure<K> | WriteError>;
+export type Adapter<K extends Name> = (
+  ask: Ask<K>,
+) => Effect.Effect<Answer<K>, Failure<K> | WriteError>;
 
 /**
  * The writer of one kind: it carries out a write of that kind, and of no other.
@@ -123,7 +130,9 @@ export interface Writer<K extends Name> {
 
 /** A copy of `ask` this package owns: every field read once, through the kind's own Schema. An ask the Schema refuses throws. */
 const ownedCommit = (ask: HostCommit.HostCommit): HostCommit.HostCommit =>
-  Schema.decodeUnknownSync(HostCommit.HostCommit)(Schema.encodeUnknownSync(HostCommit.HostCommit)(ask));
+  Schema.decodeUnknownSync(HostCommit.HostCommit)(
+    Schema.encodeUnknownSync(HostCommit.HostCommit)(ask),
+  );
 
 /** The same for a comment's target and text. */
 const ownedComment = (ask: CommentAsk): CommentAsk => ({
@@ -205,7 +214,10 @@ export class CommentWrite {
     const kind: Attributes =
       owned.on._tag === "OnIssue"
         ? { "kalfa.codehost.target": "issue", "kalfa.codehost.issue.id": owned.on.id.number }
-        : { "kalfa.codehost.target": "change_request", "vcs.change.id": String(owned.on.id.number) };
+        : {
+            "kalfa.codehost.target": "change_request",
+            "vcs.change.id": String(owned.on.id.number),
+          };
 
     this.#ask = owned;
     this.attributes = Object.freeze({
@@ -237,7 +249,9 @@ export class OpenWrite {
 
   constructor(repository: RepositoryPath, ask: ChangeRequest.OpenAsk) {
     const targetRepository = Schema.decodeUnknownSync(RepositoryPath)(repository);
-    const owned = Schema.decodeUnknownSync(ChangeRequest.OpenAsk)(Schema.encodeUnknownSync(ChangeRequest.OpenAsk)(ask));
+    const owned = Schema.decodeUnknownSync(ChangeRequest.OpenAsk)(
+      Schema.encodeUnknownSync(ChangeRequest.OpenAsk)(ask),
+    );
     Object.freeze(owned.source);
     this.#ask = Object.freeze({ repository: targetRepository, ask: Object.freeze(owned) });
     this.attributes = Object.freeze({
@@ -268,7 +282,9 @@ export class CloseWrite {
     );
     Object.freeze(owned);
     this.#ask = Object.freeze(
-      note === undefined ? { id: owned } : { id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) },
+      note === undefined
+        ? { id: owned }
+        : { id: owned, note: Schema.decodeUnknownSync(Comment.Text)(note) },
     );
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": owned.repository,
@@ -289,13 +305,19 @@ export class PostCheckWrite {
   readonly #ask: Ask<"postCheck">;
   readonly name = "postCheck" as const;
   readonly attributes: Attributes;
-  readonly answered = (check: Check.Check): Attributes => ({ "kalfa.codehost.check.state": check.state });
+  readonly answered = (check: Check.Check): Attributes => ({
+    "kalfa.codehost.check.state": check.state,
+  });
 
   constructor(repository: RepositoryPath, commit: CommitId, post: Check.CheckPost) {
     const targetRepository = Schema.decodeUnknownSync(RepositoryPath)(repository);
     const targetCommit = Schema.decodeUnknownSync(CommitId)(commit);
     const owned = Schema.decodeUnknownSync(Check.CheckPost)(post);
-    this.#ask = Object.freeze({ repository: targetRepository, commit: targetCommit, post: Object.freeze(owned) });
+    this.#ask = Object.freeze({
+      repository: targetRepository,
+      commit: targetCommit,
+      post: Object.freeze(owned),
+    });
     this.attributes = Object.freeze({
       "kalfa.codehost.repository": targetRepository,
       "vcs.ref.head.revision": targetCommit,
@@ -353,14 +375,20 @@ export const Write = Object.freeze({
   /** Makes a host commit and answers its id. */
   commit: (ask: HostCommit.HostCommit): Write<"commit"> => new CommitWrite(ask),
   /** Posts a comment on a change request or an issue and answers the comment's id and link. */
-  comment: (on: Comment.Target, text: Comment.Text): Write<"comment"> => new CommentWrite({ on, text }),
+  comment: (on: Comment.Target, text: Comment.Text): Write<"comment"> =>
+    new CommentWrite({ on, text }),
   /** Opens a change request and answers the Draft or Open request. */
-  open: (repository: RepositoryPath, ask: ChangeRequest.OpenAsk): Write<"open"> => new OpenWrite(repository, ask),
+  open: (repository: RepositoryPath, ask: ChangeRequest.OpenAsk): Write<"open"> =>
+    new OpenWrite(repository, ask),
   /** Closes a change request, optionally with a note, and answers the Closed request. */
-  close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> => new CloseWrite(id, note),
+  close: (id: ChangeRequest.ChangeRequestId, note?: Comment.Text): Write<"close"> =>
+    new CloseWrite(id, note),
   /** Posts a check on a commit and answers the check just put there. */
-  postCheck: (repository: RepositoryPath, commit: CommitId, post: Check.CheckPost): Write<"postCheck"> =>
-    new PostCheckWrite(repository, commit, post),
+  postCheck: (
+    repository: RepositoryPath,
+    commit: CommitId,
+    post: Check.CheckPost,
+  ): Write<"postCheck"> => new PostCheckWrite(repository, commit, post),
 });
 
 /**

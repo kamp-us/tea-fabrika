@@ -54,9 +54,9 @@ export type PriorityClass = typeof PriorityClass.Type;
  *
  * @category models
  */
-export const JobName = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/u)).pipe(
-  Schema.brand("@kalfa/ci/JobName"),
-);
+export const JobName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/u),
+).pipe(Schema.brand("@kalfa/ci/JobName"));
 
 export type JobName = typeof JobName.Type;
 
@@ -109,34 +109,46 @@ const fields = { build: BuildId, commit: CommitId, class: PriorityClass };
  *
  * @category models
  */
-export class Waiting extends Schema.TaggedClass<Waiting, { readonly brand: unique symbol }>()("Waiting", fields) {}
+export class Waiting extends Schema.TaggedClass<Waiting, { readonly brand: unique symbol }>()(
+  "Waiting",
+  fields,
+) {}
 
 /**
  * A build seated into a slot, running on the host.
  *
  * @category models
  */
-export class Running extends Schema.TaggedClass<Running, { readonly brand: unique symbol }>()("Running", fields) {}
+export class Running extends Schema.TaggedClass<Running, { readonly brand: unique symbol }>()(
+  "Running",
+  fields,
+) {}
 
 /**
  * A build that ended with every job that counts passed. `jobs` is the host's whole report.
  *
  * @category models
  */
-export class Passed extends Schema.TaggedClass<Passed, { readonly brand: unique symbol }>()("Passed", {
-  ...fields,
-  jobs: Report,
-}) {}
+export class Passed extends Schema.TaggedClass<Passed, { readonly brand: unique symbol }>()(
+  "Passed",
+  {
+    ...fields,
+    jobs: Report,
+  },
+) {}
 
 /**
  * A build that ended with a job that counts failed or missing from the report. `jobs` is the host's whole report.
  *
  * @category models
  */
-export class Failed extends Schema.TaggedClass<Failed, { readonly brand: unique symbol }>()("Failed", {
-  ...fields,
-  jobs: Report,
-}) {}
+export class Failed extends Schema.TaggedClass<Failed, { readonly brand: unique symbol }>()(
+  "Failed",
+  {
+    ...fields,
+    jobs: Report,
+  },
+) {}
 
 /**
  * Schema for what stopped a canceled build. Here only a person: a host's cancel that CI did not send.
@@ -152,10 +164,13 @@ export type Canceler = typeof Canceler.Type;
  *
  * @category models
  */
-export class Canceled extends Schema.TaggedClass<Canceled, { readonly brand: unique symbol }>()("Canceled", {
-  ...fields,
-  canceler: Canceler,
-}) {}
+export class Canceled extends Schema.TaggedClass<Canceled, { readonly brand: unique symbol }>()(
+  "Canceled",
+  {
+    ...fields,
+    canceler: Canceler,
+  },
+) {}
 
 /**
  * Where a build stands: waiting, running, ended with its verdict, or canceled.
@@ -194,7 +209,9 @@ export type EndingNumber = typeof EndingNumber.Type;
  *
  * @category models
  */
-export class Numbered extends Schema.Class<Numbered, { readonly brand: unique symbol }>("@kalfa/ci/Numbered")({
+export class Numbered extends Schema.Class<Numbered, { readonly brand: unique symbol }>(
+  "@kalfa/ci/Numbered",
+)({
   number: EndingNumber,
   ending: Schema.Union([Passed, Failed, Canceled]),
 }) {}

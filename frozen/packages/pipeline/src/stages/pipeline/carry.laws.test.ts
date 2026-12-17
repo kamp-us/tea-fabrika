@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, Layer } from "effect";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { type Given, type Now, carry } from "./carry.ts";
 import { makeLaneHome } from "./lane-fixture.ts";
 import { LaneHome, LaneWork, laneWork } from "./work.ts";
@@ -77,7 +79,15 @@ const NEW_YAML: readonly ((i: string) => string)[] = [
  */
 type Mut = "word" | "number" | "append" | "reindent" | "inString" | "between" | "trailing";
 
-const MUTS: readonly Mut[] = ["word", "number", "append", "reindent", "inString", "between", "trailing"];
+const MUTS: readonly Mut[] = [
+  "word",
+  "number",
+  "append",
+  "reindent",
+  "inString",
+  "between",
+  "trailing",
+];
 
 const WS_ONLY: ReadonlySet<Mut> = new Set(["reindent", "inString", "between", "trailing"]);
 
@@ -95,7 +105,9 @@ const mutate = (l: Line, m: Mut): Line => {
     }
     case "number": {
       const n = /\d+/.exec(t);
-      return n ? to(`${t.slice(0, n.index)}${Number(n[0]) + 1}${t.slice(n.index + n[0].length)}`) : append();
+      return n
+        ? to(`${t.slice(0, n.index)}${Number(n[0]) + 1}${t.slice(n.index + n[0].length)}`)
+        : append();
     }
     case "append":
       return append();
@@ -132,7 +144,9 @@ const mutate = (l: Line, m: Mut): Line => {
 };
 
 /** An edit on the base file: a line replaced by 0, 1 or 2 lines, or lines put into a gap. */
-type Op = { kind: "replace"; line: number; to: Line[] } | { kind: "insert"; gap: number; lines: Line[] };
+type Op =
+  | { kind: "replace"; line: number; to: Line[] }
+  | { kind: "insert"; gap: number; lines: Line[] };
 
 const spot = (o: Op) => (o.kind === "insert" ? `g${o.gap}` : `l${o.line}`);
 
@@ -245,7 +259,12 @@ const blockLines = (b: BlockSpec): Line[] => {
   const name = pick(NAMES, b.name);
   const text =
     b.kind === "code"
-      ? [`function ${name}(a, b) {`, ...b.body.flatMap((s) => pick(CODE, s)(pick(CODE_INDENTS, b.indent))), "}", ""]
+      ? [
+          `function ${name}(a, b) {`,
+          ...b.body.flatMap((s) => pick(CODE, s)(pick(CODE_INDENTS, b.indent))),
+          "}",
+          "",
+        ]
       : [`${name}:`, ...b.body.flatMap((s) => pick(YAML, s)(pick(YAML_INDENTS, b.indent))), ""];
   return text.map((t) => ({ text: t, kind: b.kind }));
 };
@@ -281,7 +300,12 @@ const addOnce = (ops: Op[], o: Op | undefined) => {
  * Main's edits. `far` picks a spot at least 3 untouched lines from every edit in `avoid`;
  * `touch` changes the words of a line the PR changed; `any` picks any spot.
  */
-const mainOps = (base: readonly Line[], specs: readonly MainSpec[], avoid: readonly Op[], touch: boolean) => {
+const mainOps = (
+  base: readonly Line[],
+  specs: readonly MainSpec[],
+  avoid: readonly Op[],
+  touch: boolean,
+) => {
   const out: Op[] = [];
   const touchable = avoid.flatMap((o) => (o.kind === "replace" ? [o.line] : []));
 
@@ -302,10 +326,16 @@ const mainOps = (base: readonly Line[], specs: readonly MainSpec[], avoid: reado
 };
 
 /** The PR made again: the same, split in two commits, or one thing different. */
-const remakeOps = (base: readonly Line[], p: readonly Op[], push: Extract<Spec["push"], { kind: "remake" }>) => {
+const remakeOps = (
+  base: readonly Line[],
+  p: readonly Op[],
+  push: Extract<Spec["push"], { kind: "remake" }>,
+) => {
   const extra = (): { how: How; ops: Op[] } => {
     const free = choices(base, push.extra).filter((c) => !p.some((x) => spot(x) === spot(c)));
-    return free.length === 0 ? { how: "same", ops: [...p] } : { how: "extra", ops: [...p, pick(free, push.at)] };
+    return free.length === 0
+      ? { how: "same", ops: [...p] }
+      : { how: "extra", ops: [...p, pick(free, push.at)] };
   };
 
   switch (push.how) {
@@ -315,7 +345,9 @@ const remakeOps = (base: readonly Line[], p: readonly Op[], push: Extract<Spec["
     case "extra":
       return extra();
     case "tweak": {
-      const spots = p.flatMap((o, k) => (o.kind === "insert" ? o.lines : o.to).map((_, j) => [k, j] as const));
+      const spots = p.flatMap((o, k) =>
+        (o.kind === "insert" ? o.lines : o.to).map((_, j) => [k, j] as const),
+      );
 
       if (spots.length === 0) {
         return extra();
@@ -327,7 +359,9 @@ const remakeOps = (base: readonly Line[], p: readonly Op[], push: Extract<Spec["
           return o;
         }
 
-        const lines = (o.kind === "insert" ? o.lines : o.to).map((l, m) => (m === j ? mutate(l, push.mut) : l));
+        const lines = (o.kind === "insert" ? o.lines : o.to).map((l, m) =>
+          m === j ? mutate(l, push.mut) : l,
+        );
         return o.kind === "insert" ? { ...o, lines } : { ...o, to: lines };
       });
       return { how: "tweak" as How, ops };
@@ -356,7 +390,8 @@ const remakeOps = (base: readonly Line[], p: readonly Op[], push: Extract<Spec["
   }
 };
 
-const norm = (ls: readonly Line[]) => ls.map((l) => l.text.replace(/\s+/g, "")).filter((t) => t !== "");
+const norm = (ls: readonly Line[]) =>
+  ls.map((l) => l.text.replace(/\s+/g, "")).filter((t) => t !== "");
 
 const strings = (t: string) => (t.match(/"[^"]*"/g) ?? []).join("|");
 
@@ -374,7 +409,9 @@ const meaningfulWhitespace = (x: readonly Line[], y: readonly Line[]) => {
       return false;
     }
 
-    return (l.kind === "yaml" && lead(l.text) !== lead(m.text)) || strings(l.text) !== strings(m.text);
+    return (
+      (l.kind === "yaml" && lead(l.text) !== lead(m.text)) || strings(l.text) !== strings(m.text)
+    );
   });
 };
 
@@ -389,8 +426,14 @@ type Over =
   | { kind: "same_change" }
   | { kind: "touch"; kept: MainSpec["keep"]; ops: Op[] };
 
-const replayOver = (base: readonly Line[], p: readonly Op[], e: readonly Op[], keep: MainSpec["keep"]): Over => {
-  const touches = (x: Op) => x.kind === "replace" && p.some((y) => y.kind === "replace" && y.line === x.line);
+const replayOver = (
+  base: readonly Line[],
+  p: readonly Op[],
+  e: readonly Op[],
+  keep: MainSpec["keep"],
+): Over => {
+  const touches = (x: Op) =>
+    x.kind === "replace" && p.some((y) => y.kind === "replace" && y.line === x.line);
   const touched = e.filter(touches);
 
   if (touched.length === 0) {
@@ -405,7 +448,9 @@ const replayOver = (base: readonly Line[], p: readonly Op[], e: readonly Op[], k
   let kept = keep;
 
   for (const y of p) {
-    const x = touched.find((t) => t.kind === "replace" && y.kind === "replace" && t.line === y.line);
+    const x = touched.find(
+      (t) => t.kind === "replace" && y.kind === "replace" && t.line === y.line,
+    );
 
     if (x === undefined || x.kind !== "replace" || y.kind !== "replace") {
       ops.push(y);
@@ -449,7 +494,13 @@ const build = (spec: Spec): Built => {
 
   const a = apply(base, p);
   const push = spec.push;
-  const out = (b: Line[], e: Op[], label: Label, why: string, split: Line[] | null = null): Built => ({
+  const out = (
+    b: Line[],
+    e: Op[],
+    label: Label,
+    why: string,
+    split: Line[] | null = null,
+  ): Built => ({
     base,
     a,
     main: e.length > 0 ? apply(base, e) : null,
@@ -485,7 +536,8 @@ const build = (spec: Spec): Built => {
   }
 
   const b = apply(base, [...e, ...q.ops]);
-  const split = q.how === "split" ? apply(base, [...e, ...q.ops.slice(0, Math.floor(q.ops.length / 2))]) : null;
+  const split =
+    q.how === "split" ? apply(base, [...e, ...q.ops.slice(0, Math.floor(q.ops.length / 2))]) : null;
   const before = a;
   const after = apply(base, q.ops);
 
@@ -515,7 +567,8 @@ const IDENTITY = {
   GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
 };
 
-const fileText = (lines: readonly Line[]) => (lines.length === 0 ? "" : `${lines.map((l) => l.text).join("\n")}\n`);
+const fileText = (lines: readonly Line[]) =>
+  lines.length === 0 ? "" : `${lines.map((l) => l.text).join("\n")}\n`;
 
 /** The smallest cases each planted break fails on, run first: a moved line, a reindented YAML key. */
 const MOVED_LINE: Spec = {
@@ -590,7 +643,11 @@ describe("carry, over 165's generated cases, on real git", () => {
     Effect.runPromise(
       effect.pipe(
         Effect.provide(
-          laneWork.pipe(Layer.provide(Layer.succeed(LaneHome, { home, checkout: seed, briefs: "", person: "owner" }))),
+          laneWork.pipe(
+            Layer.provide(
+              Layer.succeed(LaneHome, { home, checkout: seed, briefs: "", person: "owner" }),
+            ),
+          ),
         ),
       ),
     );
@@ -687,11 +744,17 @@ describe("carry, over 165's generated cases, on real git", () => {
     await holds(carry);
   });
 
-  it("catches keepsOnId: carry keeps on the -U0 id instead of asking for a glance", { timeout: 600_000 }, async () => {
-    const keepsOnId: Carry = (given, now) =>
-      now.head !== given.head && now.diff === given.diff ? { _tag: "kept", why: "replayed" } : carry(given, now);
-    await expect(holds(keepsOnId)).rejects.toThrow();
-  });
+  it(
+    "catches keepsOnId: carry keeps on the -U0 id instead of asking for a glance",
+    { timeout: 600_000 },
+    async () => {
+      const keepsOnId: Carry = (given, now) =>
+        now.head !== given.head && now.diff === given.diff
+          ? { _tag: "kept", why: "replayed" }
+          : carry(given, now);
+      await expect(holds(keepsOnId)).rejects.toThrow();
+    },
+  );
 
   it("catches stableId: the diff's id read with --stable", { timeout: 600_000 }, async () => {
     await expect(holds(carry, STABLE)).rejects.toThrow();

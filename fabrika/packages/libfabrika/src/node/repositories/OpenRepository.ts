@@ -16,7 +16,12 @@ import * as Str from "effect/String";
 import * as Id from "../../Id.ts";
 import * as Log from "../../ledger/Log.ts";
 import * as Open from "../../packs/Open.ts";
-import { Event, RepositoryId, RepositoryTrust, TrustDecision } from "../../packs/RepositoryTrust.ts";
+import {
+  Event,
+  RepositoryId,
+  RepositoryTrust,
+  TrustDecision,
+} from "../../packs/RepositoryTrust.ts";
 import { Repositories } from "../../repositories/Repositories.ts";
 import * as Declarations from "../../settings/Declarations.ts";
 import * as Load from "../settings/Load.ts";
@@ -25,22 +30,25 @@ class Storage extends Schema.TaggedError<Storage, { readonly brand: unique symbo
   cause: Schema.Defect(),
 }) {}
 
-class InvalidDocument extends Schema.TaggedError<InvalidDocument, { readonly brand: unique symbol }>()(
-  "InvalidDocument",
-  { cause: Schema.Defect() },
-) {}
+class InvalidDocument extends Schema.TaggedError<
+  InvalidDocument,
+  { readonly brand: unique symbol }
+>()("InvalidDocument", { cause: Schema.Defect() }) {}
 
-class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()("ReadFailed", {
-  cause: Schema.Defect(),
-}) {}
-
-class OpenRepositoryError extends Schema.TaggedError<OpenRepositoryError, { readonly brand: unique symbol }>()(
-  "OpenRepositoryError",
+class ReadFailed extends Schema.TaggedError<ReadFailed, { readonly brand: unique symbol }>()(
+  "ReadFailed",
   {
-    reason: Schema.Union([Storage, InvalidDocument, ReadFailed]),
-    message: Schema.String,
+    cause: Schema.Defect(),
   },
 ) {}
+
+class OpenRepositoryError extends Schema.TaggedError<
+  OpenRepositoryError,
+  { readonly brand: unique symbol }
+>()("OpenRepositoryError", {
+  reason: Schema.Union([Storage, InvalidDocument, ReadFailed]),
+  message: Schema.String,
+}) {}
 
 const failed = (reason: "storage" | "document" | "read", cause: unknown, message?: string) =>
   OpenRepositoryError.make({
@@ -82,8 +90,10 @@ const documentFailed = (cause: Files.SettingsError) => {
       ? undefined
       : /^, line ([0-9]+):/.exec(Function.pipe(cause.message, Str.slice(label.length)))?.[1];
 
-  const location = label === undefined ? "Settings" : `${label}${line === undefined ? "" : `, line ${line}`}`;
-  const detail = label === undefined ? "" : Function.pipe(cause.message, Str.slice(location.length + 2));
+  const location =
+    label === undefined ? "Settings" : `${label}${line === undefined ? "" : `, line ${line}`}`;
+  const detail =
+    label === undefined ? "" : Function.pipe(cause.message, Str.slice(location.length + 2));
 
   const keys = Arr.flatMap(Declarations.all.declarations, (d) =>
     Arr.map(d.segments, (_, n) => Arr.join(d.segments.slice(0, n + 1), ".")),
@@ -160,7 +170,11 @@ export const prepare = Effect.fn("repositoryOpen.prepare")(function* (
 
   const { text, ...snapshot } = repository.snapshot;
 
-  return { snapshot: { ...snapshot, present: text !== null }, settings: loaded.snapshot, values: loaded.values };
+  return {
+    snapshot: { ...snapshot, present: text !== null },
+    settings: loaded.snapshot,
+    values: loaded.values,
+  };
 });
 
 /**
@@ -216,9 +230,17 @@ export const open = Effect.fn("repositoryOpen.open")(function* <E, R>(
   };
 
   const selected = Event.cases.selected.make({ ...snapshot, request: selection });
-  const from = yield* Log.fromHere({ by: options.by, for: options.actor, seen: 0, parent: null, build: options.build });
+  const from = yield* Log.fromHere({
+    by: options.by,
+    for: options.actor,
+    seen: 0,
+    parent: null,
+    build: options.build,
+  });
   // A retry keeps the same append id; the ledger retains the first placing's writer clock and trace.
-  const placed = yield* trust.write(selected, from).pipe(Effect.mapError((cause) => failed("storage", cause)));
+  const placed = yield* trust
+    .write(selected, from)
+    .pipe(Effect.mapError((cause) => failed("storage", cause)));
   const answerFrom = { ...from, seen: placed.rev, parent: selection };
   yield* session.send(Open.Msg.cases.checked.make({ selection, snapshot }));
   let state = yield* session.send(Open.Msg.cases.history.make({ selection, events: history }));
@@ -228,8 +250,12 @@ export const open = Effect.fn("repositoryOpen.open")(function* <E, R>(
       return state;
     }
 
-    const accepted = yield* options.confirm(snapshot).pipe(Effect.mapError((cause) => failed("storage", cause)));
-    const decision = accepted ? TrustDecision.cases.accepted.make({}) : TrustDecision.cases.denied.make({});
+    const accepted = yield* options
+      .confirm(snapshot)
+      .pipe(Effect.mapError((cause) => failed("storage", cause)));
+    const decision = accepted
+      ? TrustDecision.cases.accepted.make({})
+      : TrustDecision.cases.denied.make({});
     yield* trust
       .write(
         Event.cases.decision.make({
@@ -246,7 +272,9 @@ export const open = Effect.fn("repositoryOpen.open")(function* <E, R>(
         { ...answerFrom, sentAt: DateTime.formatIso(yield* DateTime.now) },
       )
       .pipe(Effect.mapError((cause) => failed("storage", cause)));
-    state = yield* session.send(Open.Msg.cases.answer.make({ selection, request: options.request, decision }));
+    state = yield* session.send(
+      Open.Msg.cases.answer.make({ selection, request: options.request, decision }),
+    );
   }
 
   if (state._tag !== "saving" && !(state._tag === "refused" && state.reason === "denied")) {

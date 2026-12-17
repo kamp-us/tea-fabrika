@@ -17,18 +17,36 @@ import * as fc from "fast-check";
 // `runtime.ts:208` (a saved descriptor), `runtime.ts:223` (the checked bucket put),
 // `runtime.ts:729` (a process object's own name), `connection.ts:16` (a connection's own name).
 import { describe, expect, it, vi } from "vitest";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { ProgramDown } from "../runtime/Program.ts";
 import * as Start from "../settings/Start.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import { Chain, SinkError } from "../telemetry/Trace.ts";
-import type { ConnectionBinding, ProcessBinding, ProjectBinding, RecordBinding } from "./bindings.ts";
+import type {
+  ConnectionBinding,
+  ProcessBinding,
+  ProjectBinding,
+  RecordBinding,
+} from "./bindings.ts";
 import { programBox } from "./box.ts";
 import { connectionLayer } from "./connection.ts";
 import { fetch, workerLoader } from "./index.ts";
-import { BucketClient, GatewayClient, ProcessClient, ProjectClient, StorageClient } from "./platform.ts";
+import {
+  BucketClient,
+  GatewayClient,
+  ProcessClient,
+  ProjectClient,
+  StorageClient,
+} from "./platform.ts";
 import { recordWrite } from "./record.ts";
-import { type BrainOptions, checkedPut, type Env, processDescriptor, processRuntime } from "./runtime.ts";
+import {
+  type BrainOptions,
+  checkedPut,
+  type Env,
+  processDescriptor,
+  processRuntime,
+} from "./runtime.ts";
 import * as WaitsLive from "./WaitsLive.ts";
 
 // Only the platform base class is fake, as in runner-reply.laws.test.ts.
@@ -39,7 +57,11 @@ const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 const RUNS = 100;
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -133,13 +155,16 @@ describe("T695, the platform clients keep what the platform rejected with", () =
             `${call.client}.${call.method} is a call or an Effect`,
           ).toBe(true);
           // A real Request, so a client that hands `fetch` to a typed stub has one to read.
-          const error = yield* Effect.flip(run(method, new Request("http://127.0.0.1:8787/client/a/b")));
+          const error = yield* Effect.flip(
+            run(method, new Request("http://127.0.0.1:8787/client/a/b")),
+          );
           expect(error).toBeInstanceOf(LedgerError);
           const lost = error instanceof LedgerError ? error : undefined;
           expect(lost?.reason).toBe("unreachable");
-          expect(kept(call.client, call.method, lost?.cause), `${call.client}.${call.method} keeps the rejection`).toBe(
-            failure,
-          );
+          expect(
+            kept(call.client, call.method, lost?.cause),
+            `${call.client}.${call.method} keeps the rejection`,
+          ).toBe(failure);
         }
       }),
   );
@@ -192,7 +217,9 @@ describe("T695, the worker loader keeps why a program did not load", () => {
         );
 
         expect(error.reason).toBe("load");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 
@@ -215,7 +242,10 @@ describe("T695, the worker loader keeps why a program did not load", () => {
         // SAFETY: the `toBeInstanceOf(ProgramDown)` check just above holds for `error`.
         expect((error as ProgramDown).reason).toBe("load");
         // SAFETY: `error` was checked to be a ProgramDown two lines up.
-        expect(Schema.isSchemaError((error as ProgramDown).cause), "the cause is the stepper's failure").toBe(true);
+        expect(
+          Schema.isSchemaError((error as ProgramDown).cause),
+          "the cause is the stepper's failure",
+        ).toBe(true);
       }),
   );
 });
@@ -238,12 +268,20 @@ const env: Env = fake({
   PROJECT: {
     getByName: () =>
       Stub.make<ProjectBinding>(() => rejects(new Error("no project in this law")), {
-        settingsStart: async () => Start.Reply.cases.ok.make({ value: StartsTest.receipt(INSTANCE) }),
+        settingsStart: async () =>
+          Start.Reply.cases.ok.make({ value: StartsTest.receipt(INSTANCE) }),
       }),
   },
-  RECORD: { getByName: () => Stub.make<RecordBinding>(() => rejects(new Error("no record in this law"))) },
-  CONNECTION: { getByName: () => Stub.make<ConnectionBinding>(() => rejects(new Error("no connection in this law"))) },
-  PROCESS: { getByName: () => Stub.make<ProcessBinding>(() => rejects(new Error("no process in this law"))) },
+  RECORD: {
+    getByName: () => Stub.make<RecordBinding>(() => rejects(new Error("no record in this law"))),
+  },
+  CONNECTION: {
+    getByName: () =>
+      Stub.make<ConnectionBinding>(() => rejects(new Error("no connection in this law"))),
+  },
+  PROCESS: {
+    getByName: () => Stub.make<ProcessBinding>(() => rejects(new Error("no process in this law"))),
+  },
   MEASUREMENTS: Stub.make<R2Bucket>(() => rejects(new Error("no bucket in this law"))),
   LOADER: loader(() => Promise.resolve(null)),
 });
@@ -263,10 +301,14 @@ describe("T695, the object adapters keep what failed", () => {
     }),
     ({ name, at }) =>
       Effect.gen(function* () {
-        const error = yield* Effect.flip(recordWrite(objectState(name), undefined, Chain.cases.spans.make({}), at, []));
+        const error = yield* Effect.flip(
+          recordWrite(objectState(name), undefined, Chain.cases.spans.make({}), at, []),
+        );
         expect(error).toBeInstanceOf(SinkError);
         expect(error.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 
@@ -277,7 +319,9 @@ describe("T695, the object adapters keep what failed", () => {
     ({ at, other }) =>
       Effect.gen(function* () {
         const name = Formatter.formatJson(["p", `spans/${other}`]);
-        const error = yield* Effect.flip(recordWrite(objectState(name), undefined, Chain.cases.spans.make({}), at, []));
+        const error = yield* Effect.flip(
+          recordWrite(objectState(name), undefined, Chain.cases.spans.make({}), at, []),
+        );
         expect(error.reason).toBe("bad_row");
         expect(error.cause).toBeUndefined();
       }),
@@ -291,7 +335,9 @@ describe("T695, the object adapters keep what failed", () => {
       Effect.gen(function* () {
         const error = yield* Effect.flip(processDescriptor(objectState("x", { id })));
         expect(error.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 
@@ -370,13 +416,19 @@ describe("T695, the object adapters keep what failed", () => {
                   }),
                 (runtime) => Effect.promise(() => runtime.dispose()),
               )
-            : Effect.scoped(Layer.build(connectionLayer(state, env, config).pipe(Layer.provide(WaitsLive.layer)))),
+            : Effect.scoped(
+                Layer.build(
+                  connectionLayer(state, env, config).pipe(Layer.provide(WaitsLive.layer)),
+                ),
+              ),
         );
 
         expect(error).toBeInstanceOf(LedgerError);
         const ledger = error instanceof LedgerError ? error : undefined;
         expect(ledger?.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(ledger?.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(ledger?.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });
@@ -385,7 +437,10 @@ describe("T695, the public route keeps what failed", () => {
   // C1, fetch.ts:67. Plant: `catch: () => new LedgerError({ reason: "bad_row" })`.
   law(
     "C1: a grant URL whose client name is broken percent-encoding fails `bad_row` with the URIError",
-    fc.record({ head: fc.stringMatching(/^[a-z0-9]{0,8}$/), broken: fc.constantFrom("%E0%A4%A", "%", "%zz", "%C3") }),
+    fc.record({
+      head: fc.stringMatching(/^[a-z0-9]{0,8}$/),
+      broken: fc.constantFrom("%E0%A4%A", "%", "%zz", "%C3"),
+    }),
     ({ head, broken }) =>
       Effect.gen(function* () {
         const request = new Request(`http://127.0.0.1:${8787}/grant/client/${head}${broken}`, {

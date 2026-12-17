@@ -25,10 +25,10 @@ We run the program with `tsx`.
 Make a file named `values.ts` with this text:
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
-import { Socket } from "effect/socket";
 import { Format, Transport } from "@kalfa/transport";
 import * as MemorySocket from "@kalfa/transport/memory";
+import { Effect, Schema, Stream } from "effect";
+import { Socket } from "effect/socket";
 
 const Progress = Schema.Struct({ done: Schema.Int, of: Schema.Int });
 
@@ -79,10 +79,10 @@ normal close code, 1000. The left end sees that close and ends cleanly too.
 Now the sender will use a looser schema than the reader. Make a file named `refuse.ts`:
 
 ```ts
-import { Effect, Schema, Stream } from "effect";
-import { Socket } from "effect/socket";
 import { Format, Transport } from "@kalfa/transport";
 import * as MemorySocket from "@kalfa/transport/memory";
+import { Effect, Schema, Stream } from "effect";
+import { Socket } from "effect/socket";
 
 const Progress = Schema.Struct({ done: Schema.Int, of: Schema.Int });
 const Loose = Schema.Struct({ done: Schema.Number, of: Schema.Number });

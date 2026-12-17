@@ -9,6 +9,7 @@ import {
 } from "@demlik/tea/pbt";
 import type { MsgOf } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { counter } from "./index.ts";
 
 // The counter's laws, on tea's pbt: after every step of any list of presses, from the real init.
@@ -33,12 +34,19 @@ interface Law {
 const addsOne: Law = {
   name: "each press of +1 adds exactly one to the count, and asks for no work",
   check: (machine) =>
-    propertyInvariant(machine, ctx, lists, ({ prev, next, cmds }) => next.n === prev.n + 1 && cmds.length === 0, OPTS),
+    propertyInvariant(
+      machine,
+      ctx,
+      lists,
+      ({ prev, next, cmds }) => next.n === prev.n + 1 && cmds.length === 0,
+      OPTS,
+    ),
 };
 
 const countsEvery: Law = {
   name: "from the start, the count is how many presses of +1 came",
-  check: (machine) => propertyTrace(machine, ctx, lists, (steps, last) => last.n === steps.length, OPTS),
+  check: (machine) =>
+    propertyTrace(machine, ctx, lists, (steps, last) => last.n === steps.length, OPTS),
 };
 
 const LAWS = [addsOne, countsEvery];

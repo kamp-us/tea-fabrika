@@ -13,10 +13,14 @@ import {
   SchemaIssue,
 } from "effect";
 import * as fc from "fast-check";
+
 import { merger } from "./Merger.ts";
 import * as Settings from "./Settings.ts";
 
-const positive = fc.oneof(fc.integer({ min: 1, max: 300 }), fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }));
+const positive = fc.oneof(
+  fc.integer({ min: 1, max: 300 }),
+  fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+);
 
 const invalid = fc.oneof(
   fc.integer({ max: 0 }),
@@ -50,7 +54,10 @@ it("L11: a person's nested table supplies values or defaults and refuses only ba
         const read = (settings: Schema.Json) =>
           Effect.runSyncExit(
             Settings.all.parse(
-              ConfigProvider.fromUnknown({ pack: { pipeline: { settings } } }, { preserveEmptyStrings: true }).pipe(
+              ConfigProvider.fromUnknown(
+                { pack: { pipeline: { settings } } },
+                { preserveEmptyStrings: true },
+              ).pipe(
                 ConfigProvider.nested("settings"),
                 ConfigProvider.nested("pipeline"),
                 ConfigProvider.nested("pack"),
@@ -62,7 +69,9 @@ it("L11: a person's nested table supplies values or defaults and refuses only ba
           queue: {
             ...(omitted[5] === true ? {} : { most: values.most }),
             ...(omitted[0] === true ? {} : { kinds: { rows: [values.glob], docs: [values.glob] } }),
-            ...(omitted[1] === true ? {} : { checks: { rows: values.rows, docs: values.docs, code: values.code } }),
+            ...(omitted[1] === true
+              ? {}
+              : { checks: { rows: values.rows, docs: values.docs, code: values.code } }),
           },
           merger: {
             ...(omitted[2] === true ? {} : { wait: values.wait }),
@@ -158,7 +167,9 @@ it("L11: a person's nested table supplies values or defaults and refuses only ba
 
         // A zero poll was once missed by this generated table's invalid-value draw.
         expect(Exit.isFailure(read({ ...table, merger: { ...table.merger, poll: 0 } }))).toBe(true);
-        expect(Exit.isFailure(read({ ...table, merger: { ...table.merger, rounds: 0 } }))).toBe(true);
+        expect(Exit.isFailure(read({ ...table, merger: { ...table.merger, rounds: 0 } }))).toBe(
+          true,
+        );
         expect(Exit.isFailure(read({ ...table, queue: { ...table.queue, most: 0 } }))).toBe(true);
         const refused = read(broken);
         expect(Exit.isFailure(refused)).toBe(true);
@@ -166,11 +177,15 @@ it("L11: a person's nested table supplies values or defaults and refuses only ba
         if (Exit.isFailure(refused)) {
           const keys = Arr.flatMap(refused.cause.reasons, (reason) =>
             reason._tag === "Fail" && reason.error.cause._tag === "SchemaError"
-              ? Arr.map(SchemaIssue.makeFormatterStandardSchemaV1()(reason.error.cause.issue).issues, (issue) =>
-                  Arr.join(
-                    Arr.map(issue.path ?? [], (part) => String(Predicate.isObject(part) ? part.key : part)),
-                    ".",
-                  ),
+              ? Arr.map(
+                  SchemaIssue.makeFormatterStandardSchemaV1()(reason.error.cause.issue).issues,
+                  (issue) =>
+                    Arr.join(
+                      Arr.map(issue.path ?? [], (part) =>
+                        String(Predicate.isObject(part) ? part.key : part),
+                      ),
+                      ".",
+                    ),
                 )
               : [],
           );
@@ -194,13 +209,17 @@ it("L11: a person's nested table supplies values or defaults and refuses only ba
 it("L11: every declared numeric setting refuses zero, negatives and fractions at its own path", () => {
   fc.assert(
     fc.property(invalid, fc.nat(), (bad, pick) => {
-      const declarations = Arr.filter(Settings.all.declarations, (d) => Predicate.isNumber(d.default));
+      const declarations = Arr.filter(Settings.all.declarations, (d) =>
+        Predicate.isNumber(d.default),
+      );
       expect(declarations.length).toBeGreaterThan(0);
       const declaration = declarations[pick % declarations.length]!;
       const [group, key] = Str.split(declaration.path, ".") as [string, string];
 
       const parse = (value: Schema.Json) =>
-        Effect.runSyncExit(Settings.all.parse(ConfigProvider.fromUnknown({ [group]: { [key]: value } })));
+        Effect.runSyncExit(
+          Settings.all.parse(ConfigProvider.fromUnknown({ [group]: { [key]: value } })),
+        );
 
       for (const value of [bad, 0]) {
         const refused = parse(value);
@@ -209,11 +228,15 @@ it("L11: every declared numeric setting refuses zero, negatives and fractions at
         if (Exit.isFailure(refused)) {
           const paths = Arr.flatMap(refused.cause.reasons, (reason) =>
             reason._tag === "Fail" && reason.error.cause._tag === "SchemaError"
-              ? Arr.map(SchemaIssue.makeFormatterStandardSchemaV1()(reason.error.cause.issue).issues, (issue) =>
-                  Arr.join(
-                    Arr.map(issue.path ?? [], (part) => String(Predicate.isObject(part) ? part.key : part)),
-                    ".",
-                  ),
+              ? Arr.map(
+                  SchemaIssue.makeFormatterStandardSchemaV1()(reason.error.cause.issue).issues,
+                  (issue) =>
+                    Arr.join(
+                      Arr.map(issue.path ?? [], (part) =>
+                        String(Predicate.isObject(part) ? part.key : part),
+                      ),
+                      ".",
+                    ),
                 )
               : [],
           );

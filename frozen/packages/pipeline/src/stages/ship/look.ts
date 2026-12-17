@@ -1,6 +1,7 @@
 import { applyCell } from "@demlik/tea";
 import { ATTR, nowNanos, SERVICE_NAME } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import type { CriteriaRecord } from "../../criteria/record.ts";
 import type { CodeHost } from "../../services.ts";
 import { nameOf } from "../outcome.ts";
@@ -64,7 +65,10 @@ const folded = (type: string) => said(`msg ${type}`, { [ATTR.msg]: type });
  * first write or wait. `name`: its span's, as a ship that runs is named
  * (../traced.ts).
  */
-export const look = (pr: string, name: string = prName(pr)): Effect.Effect<Look, never, CodeHost | CriteriaRecord> => {
+export const look = (
+  pr: string,
+  name: string = prName(pr),
+): Effect.Effect<Look, never, CodeHost | CriteriaRecord> => {
   const drawing = shipDrawing(name, pr);
   const mine = { [ATTR.machine]: "ship", [SERVICE_NAME]: drawing.service ?? "ship" };
   return Effect.gen(function* () {
@@ -77,7 +81,9 @@ export const look = (pr: string, name: string = prName(pr)): Effect.Effect<Look,
     }
 
     const answer = yield* shipReadInterpret.ship_facts(read).pipe(
-      Effect.onExit((exit) => Effect.annotateCurrentSpan(ATTR.cmdOutcome, exit._tag === "Success" ? "ok" : "failed")),
+      Effect.onExit((exit) =>
+        Effect.annotateCurrentSpan(ATTR.cmdOutcome, exit._tag === "Success" ? "ok" : "failed"),
+      ),
       Effect.withSpan(drawing.steps.ship_facts ?? "ship_facts", {
         attributes: { ...mine, [ATTR.cmd]: "ship_facts" },
       }),

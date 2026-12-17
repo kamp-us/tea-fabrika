@@ -20,6 +20,7 @@ import { fold, ROOT, readRow } from "@tea-fabrika/tracker";
 import { Effect, Layer, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { copyInto, LinkDropped, MoveStopped, MoveTarget } from "./move.ts";
 
 // The move's law: any tracker streams, moved in chunks of any size over a link that may drop
@@ -37,7 +38,11 @@ const arbOp = fc.record({
   ticket: fc.integer({ min: 1, max: 4 }),
   writer: fc.constantFrom(...WRITERS),
   fact: fc.oneof(
-    fc.record({ type: fc.constant("filed"), title: fc.constantFrom("A", "B c"), body: fc.string() }),
+    fc.record({
+      type: fc.constant("filed"),
+      title: fc.constantFrom("A", "B c"),
+      body: fc.string(),
+    }),
     fc.record({ type: fc.constant("commented"), body: fc.constantFrom("ok", "seen it", " x ") }),
     fc.constant({ type: "closed" }),
     fc.constant({ type: "reopened" }),
@@ -129,7 +134,10 @@ const ticketsOf = (rows: readonly Row[]) => {
   });
   const folded = fold([], entries);
   return {
-    tickets: folded.tickets.map((t) => ({ ...t, timeline: t.timeline.map(({ pos: _pos, ...e }) => e) })),
+    tickets: folded.tickets.map((t) => ({
+      ...t,
+      timeline: t.timeline.map(({ pos: _pos, ...e }) => e),
+    })),
     problems: folded.problems.map((p) => p.replace(/^row \d+/, "row")),
   };
 };
@@ -156,11 +164,16 @@ describe("a moved ledger folds as the old one did", () => {
 
           if (drop !== null) {
             await Effect.runPromise(
-              copyInto(rows, { chunk, pauseMs: 1 }).pipe(Effect.provide(target(db, drop)), Effect.ignore),
+              copyInto(rows, { chunk, pauseMs: 1 }).pipe(
+                Effect.provide(target(db, drop)),
+                Effect.ignore,
+              ),
             );
           }
 
-          const done = await Effect.runPromise(copyInto(rows, { chunk }).pipe(Effect.provide(target(db, null))));
+          const done = await Effect.runPromise(
+            copyInto(rows, { chunk }).pipe(Effect.provide(target(db, null))),
+          );
           expect(done.progress.state).toMatchObject({ kind: "open", by: "seal" });
           expect(ticketsOf(rowsOf(db, false))).toEqual(ticketsOf(rowsOf(old, true)));
         },

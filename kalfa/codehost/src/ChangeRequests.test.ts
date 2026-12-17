@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Redacted, Result } from "effect";
+
 import { changeScene, type ChangeWorld, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { SEED, hostErrors, truthfulReads, withMost } from "./CodeHost.test-support.ts";
@@ -34,7 +35,9 @@ const script = (
         if (response === undefined) return Effect.die("unexpected read");
         if ("_tag" in response) return Effect.fail(response);
 
-        return Effect.succeed(response.filter((each) => each.id.repository === repository && filter.matches(each)));
+        return Effect.succeed(
+          response.filter((each) => each.id.repository === repository && filter.matches(each)),
+        );
       },
     },
     withMost(most),
@@ -45,7 +48,9 @@ const script = (
     const response = opens[received.length - 1];
     if (response === undefined) return Effect.die("unexpected open");
 
-    return response._tag === "Draft" || response._tag === "Open" ? Effect.succeed(response) : Effect.fail(response);
+    return response._tag === "Draft" || response._tag === "Open"
+      ? Effect.succeed(response)
+      : Effect.fail(response);
   });
 
   return {
@@ -82,7 +87,9 @@ it.effect.prop(
         draft: false,
       });
       const first = script(world, [world.listed], []);
-      expect(yield* first.run(ChangeRequests.openOrFind(world.repository, changed))).toBe(world.draft);
+      expect(yield* first.run(ChangeRequests.openOrFind(world.repository, changed))).toBe(
+        world.draft,
+      );
       expect(first.calls).toEqual(["read"]);
       const expected = new ChangeRequest.Filter({
         states: ["Draft", "Open"],
@@ -100,13 +107,17 @@ it.effect.prop(
 
       for (const error of [...hostErrors, new Errors.TooMany({ most: 1 })]) {
         const failed = script(world, [error], []);
-        const result = yield* failed.run(Effect.result(ChangeRequests.openOrFind(world.repository, ask)));
+        const result = yield* failed.run(
+          Effect.result(ChangeRequests.openOrFind(world.repository, ask)),
+        );
         expect(Result.getFailure(result)).toEqual(Option.some(error));
         expect(failed.calls).toEqual(["read"]);
       }
       const over = script(world, [world.listed], [], 1);
       expect(
-        Result.getFailure(yield* over.run(Effect.result(ChangeRequests.openOrFind(world.repository, ask)))),
+        Result.getFailure(
+          yield* over.run(Effect.result(ChangeRequests.openOrFind(world.repository, ask))),
+        ),
       ).toEqual(Option.some(new Errors.TooMany({ most: 1 })));
       expect(over.calls).toEqual(["read"]);
     }),
@@ -124,7 +135,9 @@ it.effect.prop(
       const readError = new Errors.HostUnavailable({});
       for (const response of [world.listed, [], readError]) {
         const racing = script(world, [[], response], [already]);
-        const result = yield* racing.run(Effect.result(ChangeRequests.openOrFind(world.repository, ask)));
+        const result = yield* racing.run(
+          Effect.result(ChangeRequests.openOrFind(world.repository, ask)),
+        );
         expect(racing.calls).toEqual(["read", "open", "read"]);
         expect(racing.searches[1]).toEqual(racing.searches[0]);
         if ("_tag" in response) {
@@ -148,7 +161,9 @@ it.effect.prop(
         new Errors.WriteMayHaveApplied({}),
       ]) {
         const failed = script(world, [[], world.listed], [error]);
-        const result = yield* failed.run(Effect.result(ChangeRequests.openOrFind(world.repository, ask)));
+        const result = yield* failed.run(
+          Effect.result(ChangeRequests.openOrFind(world.repository, ask)),
+        );
         expect(Option.getOrThrow(Result.getFailure(result))).toBe(error);
         expect(failed.calls).toEqual(["read", "open"]);
       }
@@ -175,7 +190,9 @@ it.effect.prop(
       expect(yield* first.run(helper)).toBe(opened);
       expect(yield* first.run(direct)).toBe(opened);
       expect(first.received).toEqual([ask, ask]);
-      expect(first.searches[0]?.filter.source?.repository).toEqual(Option.some(ask.source.repository));
+      expect(first.searches[0]?.filter.source?.repository).toEqual(
+        Option.some(ask.source.repository),
+      );
 
       const volatile = new ChangeRequests.OpenAsk({ ...ask, source: { ...ask.source } });
       let reads = 0;
@@ -183,8 +200,12 @@ it.effect.prop(
         get: () => (++reads === 1 ? ask.source.repository : other.source.repository),
       });
       const snapshot = script(world, [[]], [opened]);
-      expect(yield* snapshot.run(ChangeRequests.openOrFind(world.repository, volatile))).toBe(opened);
-      expect(snapshot.searches[0]?.filter.source?.repository).toEqual(Option.some(ask.source.repository));
+      expect(yield* snapshot.run(ChangeRequests.openOrFind(world.repository, volatile))).toBe(
+        opened,
+      );
+      expect(snapshot.searches[0]?.filter.source?.repository).toEqual(
+        Option.some(ask.source.repository),
+      );
       expect(snapshot.received).toEqual([ask]);
       const otherHost = script(world, [], [world.open]);
       const firstHostAsks: Array<ChangeRequest.OpenAsk> = [];
@@ -239,7 +260,9 @@ it.effect.prop(
         }
         const writer = write.name === "open" ? retained : closeWriter;
         for (const forged of [wrong, { ...write }, Object.create(prototype)]) {
-          const effect: Effect.Effect<unknown, unknown> = Reflect.apply(writer.write, writer, [forged]);
+          const effect: Effect.Effect<unknown, unknown> = Reflect.apply(writer.write, writer, [
+            forged,
+          ]);
           expect(Effect.isEffect(effect)).toBe(true);
           const exit = yield* Effect.exit(effect);
           expect(exit._tag).toBe("Failure");

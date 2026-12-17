@@ -4,6 +4,7 @@
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+
 import type { ProcessId } from "../ProcessId.ts";
 
 /**
@@ -11,7 +12,9 @@ import type { ProcessId } from "../ProcessId.ts";
  *
  * @category errors
  */
-export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", { cause: Schema.Defect() }) {}
+export class Unreachable extends Schema.TaggedError<Unreachable>()("Unreachable", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * A history row or its position is invalid: the ledger answered `bad_row`, a position is not a
@@ -33,9 +36,12 @@ export class Storage extends Schema.TaggedError<Storage>()("Storage", { cause: S
  *
  * @category errors
  */
-export class ProcessHistoryError extends Schema.TaggedError<ProcessHistoryError>()("ProcessHistoryError", {
-  reason: Schema.Union([Unreachable, BadRow, Storage]),
-}) {}
+export class ProcessHistoryError extends Schema.TaggedError<ProcessHistoryError>()(
+  "ProcessHistoryError",
+  {
+    reason: Schema.Union([Unreachable, BadRow, Storage]),
+  },
+) {}
 
 /**
  * Two separately captured stream boundaries and the facts read through them.

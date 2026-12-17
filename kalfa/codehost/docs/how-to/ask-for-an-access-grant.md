@@ -64,12 +64,12 @@ On GitHub, hand the grant to `CodeHostGitHub.granted` to read and write with its
 
 `GrantRefused` means the host answered, but its answer is not what was asked. Its `reason`:
 
-| `reason` | Means |
-|---|---|
-| `repositories` | The answer opens another repository, more than one, or every repository. |
-| `narrower` | It opens less than you asked. |
-| `wider` | It opens an action outside what the host gives, and `codehost.grant.wider` is false. |
-| `expired` | It is already out of time. |
+| `reason`       | Means                                                                                |
+| -------------- | ------------------------------------------------------------------------------------ |
+| `repositories` | The answer opens another repository, more than one, or every repository.             |
+| `narrower`     | It opens less than you asked.                                                        |
+| `wider`        | It opens an action outside what the host gives, and `codehost.grant.wider` is false. |
+| `expired`      | It is already out of time.                                                           |
 
 The package ends a refused answer's secret at once, so nobody holds it. The grant can also fail `HostUnavailable`,
 `HostRefused` or `HostUnreadable`, as a read does.

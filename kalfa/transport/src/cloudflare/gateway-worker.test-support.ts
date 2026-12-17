@@ -8,6 +8,7 @@
 import type * as cf from "@cloudflare/workers-types";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
+
 import { Format } from "../index.ts";
 import { Tag } from "./Connection.ts";
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
@@ -16,7 +17,13 @@ import type { Report } from "./gateway-wire.test-support.ts";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
 import { route } from "./platform-wire.test-support.ts";
-import { LoosePushedText, Pushed, PushOutcome, RawTagsText, TargetText } from "./push-wire.test-support.ts";
+import {
+  LoosePushedText,
+  Pushed,
+  PushOutcome,
+  RawTagsText,
+  TargetText,
+} from "./push-wire.test-support.ts";
 
 // The platform globals the Worker uses, typed by the platform.
 declare const WebSocketPair: typeof cf.WebSocketPair;
@@ -28,7 +35,10 @@ interface Env {
 
 /** The options a client gave `upgrade`, as the JSON in the query says; none when the query has none. */
 const OptionsText = Schema.fromJsonString(
-  Schema.Struct({ traceFrames: Schema.optionalKey(Schema.Boolean), tags: Schema.optionalKey(Schema.Array(Tag)) }),
+  Schema.Struct({
+    traceFrames: Schema.optionalKey(Schema.Boolean),
+    tags: Schema.optionalKey(Schema.Array(Tag)),
+  }),
 );
 
 const encodeReport = Schema.encodeSync(ReportText);
@@ -88,7 +98,9 @@ export class GatewayGate extends DurableObject<Env> {
       const options = query.get("options");
 
       return this.gateway.runPromise(
-        Gateway.use((gateway) => gateway.upgrade(options === null ? undefined : decodeOptions(options))),
+        Gateway.use((gateway) =>
+          gateway.upgrade(options === null ? undefined : decodeOptions(options)),
+        ),
       );
     }
 
@@ -110,20 +122,32 @@ export class GatewayGate extends DurableObject<Env> {
 
     const tags = query.get("tags");
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1], [found.value.role, ...(tags === null ? [] : decodeTags(tags))]);
+    this.ctx.acceptWebSocket(pair[1], [
+      found.value.role,
+      ...(tags === null ? [] : decodeTags(tags)),
+    ]);
 
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
   override async webSocketMessage(ws: cf.WebSocket, message: string | ArrayBuffer): Promise<void> {
     if (!this.isLog(ws)) {
-      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketMessage(ws, message)));
+      await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketMessage(ws, message)),
+      );
     }
   }
 
-  override async webSocketClose(ws: cf.WebSocket, code: number, reason: string, wasClean: boolean): Promise<void> {
+  override async webSocketClose(
+    ws: cf.WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean,
+  ): Promise<void> {
     if (!this.isLog(ws)) {
-      await this.gateway.runPromise(Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)));
+      await this.gateway.runPromise(
+        Gateway.use((gateway) => gateway.webSocketClose(ws, code, reason, wasClean)),
+      );
     }
   }
 

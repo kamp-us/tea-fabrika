@@ -9,7 +9,14 @@
 import { expect, it } from "@effect/vitest";
 import { strictEqual } from "@effect/vitest/utils";
 import { Arbitrary, Effect, Schema } from "effect";
-import { keepsBytes, PARTS, readsBack, runs, tagOrReason } from "./Frontmatter.set.checks.test-support.ts";
+
+import {
+  keepsBytes,
+  PARTS,
+  readsBack,
+  runs,
+  tagOrReason,
+} from "./Frontmatter.set.checks.test-support.ts";
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
@@ -19,49 +26,54 @@ const OLD_AND_VALUES = [...Support.OLD_CLASSES, "m", "n", "o", "p", "q", "r", "s
 // ---------------------------------------------------------------------------------------------------------------------
 
 // E1. Plant: write the edited yaml Document with its own `toString`, so the folded block and `[one, two]` reflow, red.
-it.effect("scenario: E1 the ticket's file: only the one value changes, every other line is the same bytes", () =>
-  Effect.gen(function* () {
-    const Shape = Schema.Struct({
-      number: Schema.Int,
-      status: Schema.Literals(["proposed", "accepted"]),
-      summary: Schema.String,
-      tags: Schema.Array(Schema.String),
-    });
+it.effect(
+  "scenario: E1 the ticket's file: only the one value changes, every other line is the same bytes",
+  () =>
+    Effect.gen(function* () {
+      const Shape = Schema.Struct({
+        number: Schema.Int,
+        status: Schema.Literals(["proposed", "accepted"]),
+        summary: Schema.String,
+        tags: Schema.Array(Schema.String),
+      });
 
-    const lines = [
-      "---",
-      "number: 87",
-      "status: proposed   # waits for a yes",
-      "summary: >",
-      "  Data on top",
-      "  and free text below.",
-      "tags: [one, two]",
-      "---",
-      "# A title",
-      "",
-    ];
+      const lines = [
+        "---",
+        "number: 87",
+        "status: proposed   # waits for a yes",
+        "summary: >",
+        "  Data on top",
+        "  and free text below.",
+        "tags: [one, two]",
+        "---",
+        "# A title",
+        "",
+      ];
 
-    const text = lines.join("\n");
-    const next = yield* Frontmatter.set(text, { status: "accepted" }, Shape);
+      const text = lines.join("\n");
+      const next = yield* Frontmatter.set(text, { status: "accepted" }, Shape);
 
-    strictEqual(next, text.replace("proposed", "accepted"));
-    strictEqual(
-      next,
-      "---\nnumber: 87\nstatus: accepted   # waits for a yes\nsummary: >\n  Data on top\n  and free text below.\ntags: [one, two]\n---\n# A title\n",
-    );
+      strictEqual(next, text.replace("proposed", "accepted"));
+      strictEqual(
+        next,
+        "---\nnumber: 87\nstatus: accepted   # waits for a yes\nsummary: >\n  Data on top\n  and free text below.\ntags: [one, two]\n---\n# A title\n",
+      );
 
-    const tags = yield* Frontmatter.set(text, { tags: ["one", "two", "three"] }, Shape);
+      const tags = yield* Frontmatter.set(text, { tags: ["one", "two", "three"] }, Shape);
 
-    strictEqual(tags, text.replace("[one, two]", "[one, two, three]"));
+      strictEqual(tags, text.replace("[one, two]", "[one, two, three]"));
 
-    const summary = yield* Frontmatter.set(text, { summary: "Short" }, Shape);
+      const summary = yield* Frontmatter.set(text, { summary: "Short" }, Shape);
 
-    strictEqual(summary, text.replace("summary: >\n  Data on top\n  and free text below.\n", "summary: Short\n"));
+      strictEqual(
+        summary,
+        text.replace("summary: >\n  Data on top\n  and free text below.\n", "summary: Short\n"),
+      );
 
-    const refused = yield* Effect.flip(Frontmatter.set(text, { number: 1.5 }, Shape));
+      const refused = yield* Effect.flip(Frontmatter.set(text, { number: 1.5 }, Shape));
 
-    strictEqual(tagOrReason(refused), "schema");
-  }),
+      strictEqual(tagOrReason(refused), "schema");
+    }),
 );
 
 // E2. Plants, each one wrong rule in Frontmatter.ts (run once, never kept): start a later-line value's text at the end of its key's `:`, so
@@ -100,12 +112,14 @@ for (const group of Support.CASE_GROUPS.slice(0, 1)) {
 // E2 and E3 on the wide cases. A run takes three of the collection grid's nine old forms, six of the mix's nineteen, and the scalar and key texts it
 // draws; this run takes every one, with the first texts and keys every run draws alike (one key is 19,000 characters long). Plant (run once, restored):
 // `set` returns the text as it was past 60 changed keys: the wide grid changes 180 and goes red, a run's 60 does not reach it.
-it.effect("pinned: E2 and E3 over the wide cases, the whole grid and the first texts and keys", () =>
-  Effect.gen(function* () {
-    const [run] = yield* Arbitrary.sampleEffect(Base.run, { count: 1, seed: 119120 });
-    const cases = Support.typedSets(run ?? expect.unreachable("no run"), true);
+it.effect(
+  "pinned: E2 and E3 over the wide cases, the whole grid and the first texts and keys",
+  () =>
+    Effect.gen(function* () {
+      const [run] = yield* Arbitrary.sampleEffect(Base.run, { count: 1, seed: 119120 });
+      const cases = Support.typedSets(run ?? expect.unreachable("no run"), true);
 
-    yield* keepsBytes(cases, OLD_AND_VALUES);
-    yield* readsBack(cases, OLD_AND_VALUES);
-  }),
+      yield* keepsBytes(cases, OLD_AND_VALUES);
+      yield* readsBack(cases, OLD_AND_VALUES);
+    }),
 );

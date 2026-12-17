@@ -4,6 +4,7 @@
  * This module runs nothing when it loads, and imports nothing from `vitest` at run time.
  */
 import { isAbsolute } from "node:path";
+
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -19,9 +20,9 @@ declare module "vitest" {
  *
  * @category models
  */
-export const RunFolder = Schema.String.check(Schema.makeFilter((path: string) => isAbsolute(path))).pipe(
-  Schema.brand("RunFolder"),
-);
+export const RunFolder = Schema.String.check(
+  Schema.makeFilter((path: string) => isAbsolute(path)),
+).pipe(Schema.brand("RunFolder"));
 
 export type RunFolder = typeof RunFolder.Type;
 
@@ -30,10 +31,10 @@ export type RunFolder = typeof RunFolder.Type;
  *
  * @category errors
  */
-export class RunFolderMissing extends Schema.TaggedError<RunFolderMissing, { readonly brand: unique symbol }>()(
-  "RunFolderMissing",
-  { provided: Schema.Unknown },
-) {
+export class RunFolderMissing extends Schema.TaggedError<
+  RunFolderMissing,
+  { readonly brand: unique symbol }
+>()("RunFolderMissing", { provided: Schema.Unknown }) {
   override get message(): string {
     return (
       `main Vitest provided no run folder (got ${String(this.provided)}): spread \`base.test\` or use ` +
@@ -49,4 +50,7 @@ export class RunFolderMissing extends Schema.TaggedError<RunFolderMissing, { rea
  * @category decoding
  */
 export const provided = (value: unknown): RunFolder =>
-  Option.getOrThrowWith(Schema.decodeUnknownOption(RunFolder)(value), () => new RunFolderMissing({ provided: value }));
+  Option.getOrThrowWith(
+    Schema.decodeUnknownOption(RunFolder)(value),
+    () => new RunFolderMissing({ provided: value }),
+  );

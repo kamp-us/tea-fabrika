@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -6,6 +7,7 @@ import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Path, Schedule, Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import { describe, expect, it } from "vitest";
+
 import { attach, restart } from "../attach.ts";
 import type { Down } from "../link.ts";
 import { readToPage, type ToPage } from "../messages.ts";
@@ -242,11 +244,15 @@ describe("stopping the old host", () => {
         const { home, paths } = yield* freshHome;
         yield* fs.makeDirectory(paths.dir, { recursive: true, mode: 0o700 });
         // A live process of this test's own, named by a pid file left behind: no host is there.
-        const sleeper = yield* ChildProcess.make(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-        });
+        const sleeper = yield* ChildProcess.make(
+          process.execPath,
+          ["-e", "setTimeout(() => {}, 60000)"],
+          {
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+          },
+        );
         yield* fs.writeFileString(paths.pid, `${sleeper.pid}\n`);
         const answer = yield* stopHost(home);
         const running = yield* sleeper.isRunning;

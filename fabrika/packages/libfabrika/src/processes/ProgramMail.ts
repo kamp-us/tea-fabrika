@@ -5,6 +5,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
+
 import type { From } from "./Mailbox.ts";
 import type { State } from "./Process.ts";
 

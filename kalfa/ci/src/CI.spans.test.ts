@@ -2,7 +2,18 @@
 // how a law waits for CI's fiber: `CI.world.test-support.ts`; S3, the catch-up's span: `CI.spans-catchup.test.ts`; CI's other laws: the other
 // `CI.<group>.test.ts` files. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Array as Arr, Cause, DateTime, Effect, Exit, Option, Predicate, Stream, type Tracer } from "effect";
+import {
+  Array as Arr,
+  Cause,
+  DateTime,
+  Effect,
+  Exit,
+  Option,
+  Predicate,
+  Stream,
+  type Tracer,
+} from "effect";
+
 import { type Build } from "./Build.ts";
 import { asBuildId, buildText, toCommit, commitsFrom } from "./BuildHost.test-support.ts";
 import { BuildHost, HostRunning } from "./BuildHost.ts";
@@ -61,12 +72,18 @@ it.effect.prop(
         const raw = {
           ...base,
           slots: 16,
-          jobs: base.jobs.map((job, index) => ({ ...job, name: `qzjob${index}x${drawn.commit.slice(0, 6)}` })),
+          jobs: base.jobs.map((job, index) => ({
+            ...job,
+            name: `qzjob${index}x${drawn.commit.slice(0, 6)}`,
+          })),
         };
 
         const values = yield* startedValues(raw);
         const commit = toCommit(drawn.commit);
-        const unheld = Arr.getUnsafe(commitsFrom(drawn.pool.replaceAll(/[^0-9a-f]/gu, "0").padEnd(80, "0"), 1, 7), 0);
+        const unheld = Arr.getUnsafe(
+          commitsFrom(drawn.pool.replaceAll(/[^0-9a-f]/gu, "0").padEnd(80, "0"), 1, 7),
+          0,
+        );
         const klass = Arr.getUnsafe(raw.classes, 0);
         const ids = asks(drawn).map((each) => each.id);
         const watch = yield* watching;
@@ -107,7 +124,9 @@ it.effect.prop(
           }
 
           const missing = shape.always.filter((key) => !keys.includes(key));
-          const extra = keys.filter((key) => !shape.always.includes(key) && !shape.may.includes(key));
+          const extra = keys.filter(
+            (key) => !shape.always.includes(key) && !shape.may.includes(key),
+          );
 
           if (missing.length > 0 || extra.length > 0) {
             problems.push(`${span.name}: missing ${missing.join(",")}, extra ${extra.join(",")}`);
@@ -120,14 +139,22 @@ it.effect.prop(
           }
 
           if (span.name === "ci.get" && tag === undefined) {
-            const states = ["cicd.pipeline.run.state", "cicd.pipeline.result"].filter((key) => keys.includes(key));
+            const states = ["cicd.pipeline.run.state", "cicd.pipeline.result"].filter((key) =>
+              keys.includes(key),
+            );
 
             if (states.length !== 1 || !keys.includes("cicd.pipeline.run.id")) {
-              problems.push(`ci.get: a read of a build says its id and one state, not ${keys.join(",")}`);
+              problems.push(
+                `ci.get: a read of a build says its id and one state, not ${keys.join(",")}`,
+              );
             }
           }
 
-          if (span.name === "ci.request" && tag === undefined && !keys.includes("cicd.pipeline.run.id")) {
+          if (
+            span.name === "ci.request" &&
+            tag === undefined &&
+            !keys.includes("cicd.pipeline.run.id")
+          ) {
             problems.push("ci.request: an answered request names its build");
           }
 
@@ -181,7 +208,10 @@ it.effect.prop(
         const raw = {
           ...base,
           slots: 16,
-          jobs: base.jobs.map((job, index) => ({ ...job, name: `qzjob${index}x${drawn.commit.slice(0, 6)}` })),
+          jobs: base.jobs.map((job, index) => ({
+            ...job,
+            name: `qzjob${index}x${drawn.commit.slice(0, 6)}`,
+          })),
         };
         const values = yield* startedValues(raw);
         const commit = toCommit(drawn.commit);
@@ -201,7 +231,9 @@ it.effect.prop(
               // Every other ask names its jobs, so a job list on a span would be seen.
               const named = index % 2 === 1 ? raw.jobs.map((job) => job.name) : undefined;
               const reader = yield* follow(
-                Stream.fromEffect(Effect.exit(CI.verdict(ask(commit, klass, named), toRequest(each)))),
+                Stream.fromEffect(
+                  Effect.exit(CI.verdict(ask(commit, klass, named), toRequest(each))),
+                ),
               );
               yield* settled(() => false, 5);
               yield* index === 0
@@ -209,7 +241,10 @@ it.effect.prop(
                 : controls.end(
                     asBuildId(buildText(each)),
                     Object.fromEntries(
-                      raw.jobs.map((job) => [job.name, drawn.bits[index % 8] === true ? "passed" : "failed"]),
+                      raw.jobs.map((job) => [
+                        job.name,
+                        drawn.bits[index % 8] === true ? "passed" : "failed",
+                      ]),
                     ),
                   );
               yield* settled(() => reader.items.length > 0);
@@ -218,7 +253,10 @@ it.effect.prop(
             yield* Effect.exit(CI.verdict(ask(commit, "zq-not-listed"), toRequest("s2.class")));
             yield* Effect.exit(get(buildText(Arr.getUnsafe(ids, 0))));
 
-            for (const read of [Read.build(asBuildId(buildText(Arr.getUnsafe(ids, 1)))), Read.slots] as const) {
+            for (const read of [
+              Read.build(asBuildId(buildText(Arr.getUnsafe(ids, 1)))),
+              Read.slots,
+            ] as const) {
               const reader = yield* follow(watchOf<Build | Slots, unknown>(read));
               yield* settled(() => reader.items.length > 0);
               yield* reader.stop;
@@ -258,7 +296,9 @@ it.effect.prop(
           }
 
           const missing = shape.always.filter((key) => !keys.includes(key));
-          const extra = keys.filter((key) => !shape.always.includes(key) && !shape.may.includes(key));
+          const extra = keys.filter(
+            (key) => !shape.always.includes(key) && !shape.may.includes(key),
+          );
 
           if (missing.length > 0 || extra.length > 0) {
             problems.push(`${span.name}: missing ${missing.join(",")}, extra ${extra.join(",")}`);
@@ -292,33 +332,44 @@ it.effect.prop(
           ciAttributes(span)["cicd.pipeline.result"],
         ]);
         const canceledGet = watch.spans.filter(
-          (span) => span.name === "ci.get" && ciAttributes(span)["cicd.pipeline.result"] === "cancellation",
+          (span) =>
+            span.name === "ci.get" && ciAttributes(span)["cicd.pipeline.result"] === "cancellation",
         );
 
         const childrenOf = (parent: Tracer.Span, name: string) =>
           watch.spans.filter(
-            (span) => span.name === name && Option.getOrUndefined(span.parent)?.spanId === parent.spanId,
+            (span) =>
+              span.name === name && Option.getOrUndefined(span.parent)?.spanId === parent.spanId,
           ).length;
 
         expect(problems, "every span holds exactly its attributes").toEqual([]);
-        expect(results.at(0), "a canceled verdict fails BuildCanceled and says cancellation").toEqual([
-          "BuildCanceled",
-          "cancellation",
-        ]);
+        expect(
+          results.at(0),
+          "a canceled verdict fails BuildCanceled and says cancellation",
+        ).toEqual(["BuildCanceled", "cancellation"]);
         expect(
           results
             .slice(1, ids.length)
-            .every(([error, result]) => error === "answered" && (result === "success" || result === "failure")),
+            .every(
+              ([error, result]) =>
+                error === "answered" && (result === "success" || result === "failure"),
+            ),
           "an answered verdict says success or failure",
         ).toBe(true);
         expect(results.at(-1)?.[0], "a refused verdict says its error").toBe("UnknownClass");
-        expect(canceledGet.length, "ci.get of a canceled build says cancellation").toBeGreaterThan(0);
+        expect(canceledGet.length, "ci.get of a canceled build says cancellation").toBeGreaterThan(
+          0,
+        );
         expect(
-          verdicts.slice(0, ids.length).map((span) => [childrenOf(span, "ci.request"), childrenOf(span, "ci.watch")]),
+          verdicts
+            .slice(0, ids.length)
+            .map((span) => [childrenOf(span, "ci.request"), childrenOf(span, "ci.watch")]),
           "each verdict is the parent of its request and its watch",
         ).toEqual(ids.map(() => [1, 1]));
         expect(
-          ours.filter((span) => span.name === "ci.endings").map((span) => ciAttributes(span)["kalfa.ci.after"]),
+          ours
+            .filter((span) => span.name === "ci.endings")
+            .map((span) => ciAttributes(span)["kalfa.ci.after"]),
           "ci.endings says the number it resumes after, and nothing for none",
         ).toEqual([undefined, 1, undefined]);
         expect(

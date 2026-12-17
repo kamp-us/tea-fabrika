@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { LIMIT_MS, traceCase, type Variant } from "./lane-ends.ts";
 import { driveCase, isLaneStep, type Script, type Step, stepsOf } from "./lane-trace.ts";
 
@@ -11,9 +12,9 @@ const acts = (steps: readonly Step[]) => steps.map((s) => `${s.act}(${s.k})`);
 const laneMoves = (steps: readonly Step[]) => acts(steps.filter((s) => isLaneStep(s.act)));
 
 const traced = (variant: Variant) =>
-  Effect.runPromise(traceCase({ endings: ["row_done", "no_row"], variant, limitMs: LIMIT_MS, settle: true })).then(
-    (r) => stepsOf(r.log, 3),
-  );
+  Effect.runPromise(
+    traceCase({ endings: ["row_done", "no_row"], variant, limitMs: LIMIT_MS, settle: true }),
+  ).then((r) => stepsOf(r.log, 3));
 
 describe("a hosted lane's log, as the spec's steps", () => {
   it("the fixed lane: a done row goes on, an exit with no row ends it, then the lane exits", async () => {
@@ -61,7 +62,13 @@ describe("a run driven down one path of the spec", () => {
   it("the fixed lane makes the path's moves", async () => {
     const r = await Effect.runPromise(driveCase({ variant: "fixed", script, n: 3 }));
     expect(r.stalled).toBeNull();
-    expect(laneMoves(r.steps)).toEqual(["Start(1)", "SeeRow(1)", "Start(2)", "SeeExit(2)", "Exit(2)"]);
+    expect(laneMoves(r.steps)).toEqual([
+      "Start(1)",
+      "SeeRow(1)",
+      "Start(2)",
+      "SeeExit(2)",
+      "Exit(2)",
+    ]);
   });
 
   it("today's lane stalls where the path takes the EXIT", async () => {

@@ -100,7 +100,8 @@ const part = (key: string, value: unknown, name: string | null): string | null =
   return inside === null ? null : `${key} ${inside}`;
 };
 
-const cut = (line: string, width: number) => (line.length > width ? `${line.slice(0, width - 1)}…` : line);
+const cut = (line: string, width: number) =>
+  line.length > width ? `${line.slice(0, width - 1)}…` : line;
 
 /** A value as one short line. */
 export function shortOf(value: unknown, width = WIDTH): string {
@@ -136,7 +137,11 @@ export function shortOf(value: unknown, width = WIDTH): string {
   }
 
   for (const [key, field] of Object.entries(value)) {
-    if ((FIRST as readonly string[]).includes(key) || key === "name" || (TAGS as readonly string[]).includes(key)) {
+    if (
+      (FIRST as readonly string[]).includes(key) ||
+      key === "name" ||
+      (TAGS as readonly string[]).includes(key)
+    ) {
       continue;
     }
 

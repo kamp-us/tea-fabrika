@@ -1,8 +1,15 @@
 import { applyCell, type Sub } from "@demlik/tea";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { ShipFacts } from "../stages/ship/facts.ts";
-import { DEFAULT_WAITS, readShipFacts, type Ship, type ShipCmd, ship } from "../stages/ship/machine.ts";
+import {
+  DEFAULT_WAITS,
+  readShipFacts,
+  type Ship,
+  type ShipCmd,
+  ship,
+} from "../stages/ship/machine.ts";
 import { CRITERIA, metAt, ON_TIP } from "../stages/ship/scripted.ts";
 import * as pbt from "./ship-pbt.ts";
 import * as old from "./ship.ts";
@@ -34,7 +41,9 @@ const breaks = <S extends Ship, U extends Sub>(
 ): readonly string[] => properties.flatMap((p) => (caught(p, machine) === null ? [] : [p.name]));
 
 /** The real ship machine with one step changed after it runs: a planted mistake for a new law. */
-const after = (change: (prev: Ship, msg: pbt.AnyShipMsg, next: Ship) => Ship): pbt.ShipLike<Ship, never> =>
+const after = (
+  change: (prev: Ship, msg: pbt.AnyShipMsg, next: Ship) => Ship,
+): pbt.ShipLike<Ship, never> =>
   pbt.planted<Ship>({ phase: "idle" }, (s, m) => {
     const [next, cmds] = applyCell<Ship, pbt.AnyShipMsg, ShipCmd>(ship, s, m);
     return [change(s, m, next), cmds];
@@ -131,12 +140,17 @@ describe("ship, as property tests", () => {
         ? { ...next, outcome: { ...next.outcome, cleanup: "done" } }
         : next,
     );
-    expect(breaks(pbt.RUN_2, saysDone)).toEqual([pbt.GIVES_ITS_OUTCOME.name, pbt.LANDS_WHEN_READY.name]);
+    expect(breaks(pbt.RUN_2, saysDone)).toEqual([
+      pbt.GIVES_ITS_OUTCOME.name,
+      pbt.LANDS_WHEN_READY.name,
+    ]);
   });
 
   it("a run that waits forever when there is no merge queue breaks only 'a ready pull request lands'", () => {
     const waitsForAQueue = after((prev, msg, next) =>
-      prev.phase === "enqueueing" && msg.type === "ship_enqueue_ok" && msg.value === "no_queue" ? prev : next,
+      prev.phase === "enqueueing" && msg.type === "ship_enqueue_ok" && msg.value === "no_queue"
+        ? prev
+        : next,
     );
     expect(breaks(pbt.RUN_2, waitsForAQueue)).toEqual([pbt.LANDS_WHEN_READY.name]);
   });
@@ -161,12 +175,21 @@ describe("ship, as property tests", () => {
         { phase: "idle" },
         { type: "start", pr: pbt.PR },
       );
-      const [next, cmds] = applyCell<Ship, pbt.AnyShipMsg, ShipCmd>(ship, reading, readShipFacts.ok(reads, f, 0));
+      const [next, cmds] = applyCell<Ship, pbt.AnyShipMsg, ShipCmd>(
+        ship,
+        reading,
+        readShipFacts.ok(reads, f, 0),
+      );
       return { phase: next.phase, cmds: cmds.map((c) => c.type) };
     };
 
     it("a head the rows were carried to goes on as one they were judged at does", () => {
-      const carried = { ...READY, head: "B", verdicts: metAt("A"), carried: [{ from: "A", to: "B" }] };
+      const carried = {
+        ...READY,
+        head: "B",
+        verdicts: metAt("A"),
+        carried: [{ from: "A", to: "B" }],
+      };
       expect(onRead(carried)).toEqual(onRead({ ...READY, head: "B", verdicts: metAt("B") }));
       expect(onRead({ ...carried, carried: [] })).toMatchObject({ phase: "over" });
     });
@@ -199,7 +222,17 @@ describe("ship, as property tests", () => {
   it("the generator reaches every phase, and a landing both whole and in part", () => {
     const { phases, outcomes } = pbt.reach(2000, 7);
     expect(Object.keys(phases).sort()).toEqual(
-      ["idle", "reading", "rerunning", "waiting", "enqueueing", "merging", "queued", "finishing", "over"].sort(),
+      [
+        "idle",
+        "reading",
+        "rerunning",
+        "waiting",
+        "enqueueing",
+        "merging",
+        "queued",
+        "finishing",
+        "over",
+      ].sort(),
     );
     expect(outcomes).toHaveProperty("done");
     expect(outcomes).toHaveProperty("done:part");

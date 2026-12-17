@@ -7,8 +7,19 @@
 // another until one is seen, at most 100 times. No law waits on real time; the clock is the test's own.
 import { describe, expect, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
-import { Array as Arr, Clock, DateTime, Effect, Fiber, type Layer, Predicate, Ref, Stream } from "effect";
+import {
+  Array as Arr,
+  Clock,
+  DateTime,
+  Effect,
+  Fiber,
+  type Layer,
+  Predicate,
+  Ref,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import type { BuildId, Report } from "./Build.ts";
 import {
   changeFor,
@@ -47,7 +58,8 @@ export interface SuiteOptions {
 const finished = new Map<string, Set<string>>();
 
 /** The ids of the laws of the suite named `name` that have run to their end, in order. */
-export const lawsRun = (name: string): ReadonlyArray<string> => [...(finished.get(name) ?? [])].toSorted();
+export const lawsRun = (name: string): ReadonlyArray<string> =>
+  [...(finished.get(name) ?? [])].toSorted();
 
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H5"];
@@ -129,8 +141,14 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
         Effect.gen(function* () {
           const scene = hostScene(drawn);
           const commit = scene.commit;
-          expect(scene.inTurn.times, "the in-turn build is started 1 to 5 times").toBeGreaterThanOrEqual(1);
-          expect(scene.atOnce.times, "the at-once build is started 1 to 5 times").toBeLessThanOrEqual(5);
+          expect(
+            scene.inTurn.times,
+            "the in-turn build is started 1 to 5 times",
+          ).toBeGreaterThanOrEqual(1);
+          expect(
+            scene.atOnce.times,
+            "the at-once build is started 1 to 5 times",
+          ).toBeLessThanOrEqual(5);
 
           const seen = yield* Effect.gen(function* () {
             const host = yield* BuildHost;
@@ -142,7 +160,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             }
 
             yield* Effect.all(
-              Array.from({ length: scene.atOnce.times }, () => host.start(scene.atOnce.build, commit, scene.jobs)),
+              Array.from({ length: scene.atOnce.times }, () =>
+                host.start(scene.atOnce.build, commit, scene.jobs),
+              ),
               { concurrency: "unbounded" },
             );
 
@@ -200,14 +220,24 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             return { before, after };
           }).pipe(Effect.provide(subject.host(scene.held)));
 
-          expect(answers.before.held, "each held commit is held").toEqual(scene.held.map(() => true));
-          expect(answers.before.unheld, "a commit not held is not").toEqual(scene.unheld.map(() => false));
+          expect(answers.before.held, "each held commit is held").toEqual(
+            scene.held.map(() => true),
+          );
+          expect(answers.before.unheld, "a commit not held is not").toEqual(
+            scene.unheld.map(() => false),
+          );
           expect(answers.before.later, "a commit to be held later is not held yet").toEqual(
             scene.later.map(() => false),
           );
-          expect(answers.after.held, "a held commit stays held").toEqual(scene.held.map(() => true));
-          expect(answers.after.unheld, "a commit not held stays so").toEqual(scene.unheld.map(() => false));
-          expect(answers.after.later, "a commit held later is held").toEqual(scene.later.map(() => true));
+          expect(answers.after.held, "a held commit stays held").toEqual(
+            scene.held.map(() => true),
+          );
+          expect(answers.after.unheld, "a commit not held stays so").toEqual(
+            scene.unheld.map(() => false),
+          );
+          expect(answers.after.later, "a commit held later is held").toEqual(
+            scene.later.map(() => true),
+          );
 
           yield* done("H2");
         }),
@@ -254,7 +284,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
                 } else if (each.kind === "end") {
                   yield* subject.end(each.build, each.jobs);
                 } else {
-                  const now = (yield* host.list(DateTime.makeUnsafe(0))).find((build) => build.build === each.build);
+                  const now = (yield* host.list(DateTime.makeUnsafe(0))).find(
+                    (build) => build.build === each.build,
+                  );
 
                   if (now === undefined) {
                     return yield* Effect.die(new Error(`the host lost ${each.build}`));
@@ -302,13 +334,15 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           const probes = new Set(Array.from({ length: 200 }, (_, index) => scene.probe(index)));
           const moved = seen.all.filter((change) => !probes.has(change.build));
 
-          expect(moved.map(word), "an early subscriber sees every change of the moves, in order, once").toEqual(
-            expected,
-          );
+          expect(
+            moved.map(word),
+            "an early subscriber sees every change of the moves, in order, once",
+          ).toEqual(expected);
           expect(
             seen.all.every(
               (change, index) =>
-                index === 0 || DateTime.isGreaterThanOrEqualTo(change.at, Arr.getUnsafe(seen.all, index - 1).at),
+                index === 0 ||
+                DateTime.isGreaterThanOrEqualTo(change.at, Arr.getUnsafe(seen.all, index - 1).at),
             ),
             "in the order they happened",
           ).toBe(true);
@@ -325,9 +359,10 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             "(v) a late subscriber sees no change from before it joined",
           ).toBe(true);
           const from = seen.all.findIndex((change) => change.build === first?.build);
-          expect(seen.fromLate.map(whole), "(v) and every change after it joined, in order, once").toEqual(
-            seen.all.slice(from, from + seen.fromLate.length).map(whole),
-          );
+          expect(
+            seen.fromLate.map(whole),
+            "(v) and every change after it joined, in order, once",
+          ).toEqual(seen.all.slice(from, from + seen.fromLate.length).map(whole));
           expect(seen.all[from + seen.fromLate.length - 1]?.build, "up to its last probe").toBe(
             scene.probe(seen.lateProbes[1]),
           );
@@ -381,7 +416,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             "(al), (am) the scene notes progress on a running build in a later second",
           ).toBe("progress");
           expect(
-            scene.moves.some((move, index) => move.kind === "start" && move.again && gap(index) >= 1),
+            scene.moves.some(
+              (move, index) => move.kind === "start" && move.again && gap(index) >= 1,
+            ),
             "(an) the scene starts a running build again after time passed",
           ).toBe(true);
 
@@ -402,7 +439,10 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
               yield* TestClock.adjust(gap(index));
               // The start of the second the move begins in: GitHub writes its times to the second, so what the move changes, the host changed at or
               // after it.
-              const moved = DateTime.startOf(DateTime.makeUnsafe(yield* Clock.currentTimeMillis), "second");
+              const moved = DateTime.startOf(
+                DateTime.makeUnsafe(yield* Clock.currentTimeMillis),
+                "second",
+              );
 
               if (move.kind === "start") {
                 const before = yield* Clock.currentTimeMillis;
@@ -476,16 +516,19 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           expect(said?._tag, "(ap) the progressed build was last seen running").toBe("HostRunning");
 
           if (subject.progress === undefined) {
-            expect(listed.map(whole), "(ap) a host that notes no progress does not list it since the progress").toEqual(
-              [],
-            );
+            expect(
+              listed.map(whole),
+              "(ap) a host that notes no progress does not list it since the progress",
+            ).toEqual([]);
           } else {
             expect(
               listed.map(whole),
               "(ap) a host that notes progress lists it once since the progress, running",
             ).toEqual(said === undefined ? [] : [whole(said)]);
             expect(
-              listed.every((each) => crossed !== undefined && DateTime.isLessThan(each.at, crossed.moved)),
+              listed.every(
+                (each) => crossed !== undefined && DateTime.isLessThan(each.at, crossed.moved),
+              ),
               "(ap) at its start, before since",
             ).toBe(true);
           }
@@ -522,7 +565,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
               const said = whole(change);
 
               expect(
-                read.changes.filter((each) => each.build === build && each._tag === "HostRunning").map(whole),
+                read.changes
+                  .filter((each) => each.build === build && each._tag === "HostRunning")
+                  .map(whole),
                 `${after}: changes reported ${build} running once`,
               ).toEqual([said]);
               expect(
@@ -538,7 +583,10 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
               const first = times.get(build) ?? DateTime.formatIso(change.at);
               times.set(build, first);
-              expect(DateTime.formatIso(change.at), `${after}: the time of ${build} never moves`).toBe(first);
+              expect(
+                DateTime.formatIso(change.at),
+                `${after}: the time of ${build} never moves`,
+              ).toBe(first);
 
               const bounds = seen.started.get(build);
 

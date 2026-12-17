@@ -1,6 +1,7 @@
 import { DurableObjectState as ObjectState } from "@alchemy.run/cloudflare/Workers/DurableObjectState";
 import { WorkerEnvironment } from "@alchemy.run/cloudflare/Workers/WorkerRuntime";
 import { Context, Effect, Layer, Schema } from "effect";
+
 import { RecordedStart } from "../settings/RecordedStart.ts";
 import { recordPart } from "../telemetry/RecordPart.ts";
 import { SinkError } from "../telemetry/Sink.ts";
@@ -24,7 +25,9 @@ const part = Effect.fnUntraced(function* (
 ) {
   const [, name] = yield* Schema.decodeUnknownEffect(
     Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
-  )(ctx.id.name).pipe(Effect.mapError((cause) => new SinkError({ reason: "bad_row", held: 0, cause })));
+  )(ctx.id.name).pipe(
+    Effect.mapError((cause) => new SinkError({ reason: "bad_row", held: 0, cause })),
+  );
 
   const expected = chain._tag === "spans" ? `spans/${at}` : `job/${chain.process}/${at}`;
 
@@ -88,7 +91,9 @@ export const recordPartImplementation = Effect.gen(function* () {
   const env = yield* WorkerEnvironment;
 
   const Legacy = Schema.Struct({
-    limits: Schema.optionalKey(Schema.Struct({ recordBytes: Schema.Int.check(Schema.isGreaterThan(0)) })),
+    limits: Schema.optionalKey(
+      Schema.Struct({ recordBytes: Schema.Int.check(Schema.isGreaterThan(0)) }),
+    ),
   });
 
   // SAFETY: Alchemy types the Worker's `env` as `Record<string, any>`; the Brain Worker in fabrika/apps/fabrika/alchemy.run.ts binds every key `Env` names.
@@ -118,9 +123,12 @@ export const recordPartImplementation = Effect.gen(function* () {
   const raw = state.raw as unknown as DurableObjectState;
 
   return {
-    write: (chain, at, rows) => cap.pipe(Effect.flatMap((bytes) => recordWrite(raw, bytes, chain, at, rows))),
-    read: (chain, at, after) => cap.pipe(Effect.flatMap((bytes) => recordRead(raw, bytes, chain, at, after))),
-    content: (chain, at, id) => cap.pipe(Effect.flatMap((bytes) => recordContent(raw, bytes, chain, at, id))),
+    write: (chain, at, rows) =>
+      cap.pipe(Effect.flatMap((bytes) => recordWrite(raw, bytes, chain, at, rows))),
+    read: (chain, at, after) =>
+      cap.pipe(Effect.flatMap((bytes) => recordRead(raw, bytes, chain, at, after))),
+    content: (chain, at, id) =>
+      cap.pipe(Effect.flatMap((bytes) => recordContent(raw, bytes, chain, at, id))),
     deleteContent: (chain, at, id, by) =>
       cap.pipe(Effect.flatMap((bytes) => recordDelete(raw, bytes, chain, at, id, by))),
   } satisfies RecordShape;

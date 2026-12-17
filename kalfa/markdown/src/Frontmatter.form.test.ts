@@ -9,7 +9,16 @@ import { expect, it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Result, Schema, Tracer } from "effect";
 import { CST, isAlias, isCollection, isScalar, Lexer, parseDocument, visit } from "yaml";
-import { at, GROUPS, labeled, missing, pinnedRun, runs, writeOk } from "./Frontmatter.checks.test-support.ts";
+
+import {
+  at,
+  GROUPS,
+  labeled,
+  missing,
+  pinnedRun,
+  runs,
+  writeOk,
+} from "./Frontmatter.checks.test-support.ts";
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -101,7 +110,10 @@ it("pinned: F2's anchor check finds every anchor and alias yaml's reading makes,
 const form = (run: Support.Run, wide: boolean): void => {
   const checked: Array<string> = [];
 
-  for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+  for (const variant of [
+    ...Support.dataVariants(run.seeds, wide),
+    ...Support.bodyVariants(run.seeds),
+  ]) {
     const data = Support.jsonData(run.json, variant.pools);
     const text = writeOk(data, variant.body, Support.S1, variant.group);
     const tail = `---\n${variant.body}`;
@@ -112,7 +124,11 @@ const form = (run: Support.Run, wide: boolean): void => {
     const yaml = text.slice(4, text.length - tail.length);
 
     for (const line of yaml.split("\n")) {
-      strictEqual(FENCES.has(line), false, `${variant.group}: a written line is ${JSON.stringify(line)}`);
+      strictEqual(
+        FENCES.has(line),
+        false,
+        `${variant.group}: a written line is ${JSON.stringify(line)}`,
+      );
     }
 
     strictEqual(anchored(yaml), false, `${variant.group}: an anchor or alias was written`);
@@ -146,18 +162,28 @@ const lineEnds = (run: Support.Run, wide: boolean) =>
   Effect.gen(function* () {
     const checked: Array<string> = [];
 
-    for (const variant of [...Support.dataVariants(run.seeds, wide), ...Support.bodyVariants(run.seeds)]) {
+    for (const variant of [
+      ...Support.dataVariants(run.seeds, wide),
+      ...Support.bodyVariants(run.seeds),
+    ]) {
       const data = Support.jsonData(run.json, variant.pools);
       const text = writeOk(data, variant.body, Support.S1, variant.group);
       const head = text.slice(0, text.length - variant.body.length).replaceAll("\n", "\r\n");
-      const file = yield* labeled(variant.group, Frontmatter.read(`${head}${variant.body}`, Support.S1));
+      const file = yield* labeled(
+        variant.group,
+        Frontmatter.read(`${head}${variant.body}`, Support.S1),
+      );
 
       deepStrictEqual(file.data, data, `${variant.group}: data`);
       strictEqual(file.body, variant.body, `${variant.group}: body`);
       checked.push(variant.group);
     }
 
-    deepStrictEqual(missing(checked, Support.TEXT_REQUIRED), [], "groups never checked in this run");
+    deepStrictEqual(
+      missing(checked, Support.TEXT_REQUIRED),
+      [],
+      "groups never checked in this run",
+    );
   });
 
 // F11. Plant: take a fence only when the line is exactly `---`, red.
@@ -186,7 +212,11 @@ it.effect.prop(
       const Note = Schema.Struct({ note: Schema.String });
 
       const files: ReadonlyArray<readonly [string, string, Schema.Codec<unknown, unknown>]> = [
-        ["success", Result.getOrThrow(Frontmatter.write({ data: { note: marker }, body }, Note)), Note],
+        [
+          "success",
+          Result.getOrThrow(Frontmatter.write({ data: { note: marker }, body }, Note)),
+          Note,
+        ],
         ["no frontmatter", `${marker}\n`, Note],
         ["syntax", `---\n\t${marker}: 1\n---\n${body}`, Note],
         ["value", `---\n- ${marker}\n---\n${body}`, Note],

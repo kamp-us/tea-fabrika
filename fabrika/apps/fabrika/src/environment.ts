@@ -5,7 +5,9 @@ import { Array as Arr, Config, ConfigProvider, Effect, Record as Rec } from "eff
 
 /** The entries that hold a value, as one record. */
 export const present = (entries: ReadonlyArray<readonly [string, string | undefined]>) =>
-  Rec.fromEntries(Arr.filter(entries, (entry): entry is readonly [string, string] => entry[1] !== undefined));
+  Rec.fromEntries(
+    Arr.filter(entries, (entry): entry is readonly [string, string] => entry[1] !== undefined),
+  );
 
 /**
  * The home folder's variable and each declared setting's, read when the effect runs, as process.env
@@ -16,7 +18,10 @@ export const environment = Effect.suspend(() =>
     home: Config.String("FABRIKA_HOME").pipe(Config.withDefault(undefined)),
     settings: Config.all(
       Object.fromEntries(
-        Declarations.all.declarations.map((d) => [d.env, Config.String(d.env).pipe(Config.withDefault(undefined))]),
+        Declarations.all.declarations.map((d) => [
+          d.env,
+          Config.String(d.env).pipe(Config.withDefault(undefined)),
+        ]),
       ),
     ),
   }).parse(ConfigProvider.fromEnv({ preserveEmptyStrings: true })),

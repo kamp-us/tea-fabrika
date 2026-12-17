@@ -3,6 +3,7 @@
  * public key, and the generate and rotate of a generated key.
  */
 import { Context, Effect, Match, Redacted } from "effect";
+
 import * as Errors from "../Errors.ts";
 import * as Name from "../Name.ts";
 import type * as PublicKeys from "../PublicKeys.ts";
@@ -36,9 +37,13 @@ const ask = <A, R>(
   context: Context.Context<R>,
   unavailable: (reason: Errors.StoreFailed) => Errors.SecretsUnavailable,
 ): Effect.Effect<A, Errors.SecretsUnavailable> =>
-  Effect.updateContext(Effect.suspend(port), (caller: Context.Context<never>) => Context.merge(context, caller)).pipe(
+  Effect.updateContext(Effect.suspend(port), (caller: Context.Context<never>) =>
+    Context.merge(context, caller),
+  ).pipe(
     Effect.mapError(unavailable),
-    Effect.catchDefect((defect) => Effect.die(new Errors.StoreFailed({ cause: Redacted.make(defect) }))),
+    Effect.catchDefect((defect) =>
+      Effect.die(new Errors.StoreFailed({ cause: Redacted.make(defect) })),
+    ),
   );
 
 /** The route of a declared secret. A secret that was not listed is a fault in the code, so it dies before any store is asked. */
@@ -89,9 +94,13 @@ const about = (
   return {
     name,
     store,
-    unavailable: (reason: Errors.StoreFailed) => new Errors.SecretsUnavailable({ secret: name, store, reason }),
-    fromSlot: (error: Errors.SlotFailure | Errors.SlotRefusal): Errors.SecretsUnavailable | Errors.SecretsRefused => {
-      const refused = (reason: Errors.SlotRefusal) => new Errors.SecretsRefused({ secret: name, store, reason });
+    unavailable: (reason: Errors.StoreFailed) =>
+      new Errors.SecretsUnavailable({ secret: name, store, reason }),
+    fromSlot: (
+      error: Errors.SlotFailure | Errors.SlotRefusal,
+    ): Errors.SecretsUnavailable | Errors.SecretsRefused => {
+      const refused = (reason: Errors.SlotRefusal) =>
+        new Errors.SecretsRefused({ secret: name, store, reason });
 
       return Match.value(error).pipe(
         Match.tags({ AdmissionRefused: refused, TooBig: refused, IdReused: refused }),
@@ -126,7 +135,9 @@ export const fetch = (world: World) =>
     const { value, version } = held.value;
 
     yield* Effect.annotateCurrentSpan("kalfa.secrets.version", version);
-    yield* world.recorder.record(new Recorder.Fetched({ name, store, version })).pipe(Effect.mapError(fromSlot));
+    yield* world.recorder
+      .record(new Recorder.Fetched({ name, store, version }))
+      .pipe(Effect.mapError(fromSlot));
 
     return value;
   });
@@ -181,7 +192,9 @@ export const sign = (world: World) =>
       }).pipe(Effect.mapError(fromSlot)),
     );
 
-    yield* world.recorder.record(new Recorder.Signed({ name, store, version })).pipe(Effect.mapError(fromSlot));
+    yield* world.recorder
+      .record(new Recorder.Signed({ name, store, version }))
+      .pipe(Effect.mapError(fromSlot));
 
     return { signature, version, algorithm: key.algorithm };
   });
@@ -226,12 +239,15 @@ export const publicKeys = (world: World) =>
     // A read is never refused, so its failure is always `SecretsUnavailable`.
     const kept = yield* world.publicKeys
       .read(name)
-      .pipe(Effect.mapError((reason) => new Errors.SecretsUnavailable({ secret: name, store, reason })));
+      .pipe(
+        Effect.mapError((reason) => new Errors.SecretsUnavailable({ secret: name, store, reason })),
+      );
 
     const newest = kept.toReversed();
 
     const first =
-      current instanceof Store.Missing || newest.some((each) => each.version === current.value.version)
+      current instanceof Store.Missing ||
+      newest.some((each) => each.version === current.value.version)
         ? []
         : [current.value];
 

@@ -12,6 +12,7 @@
 import { Setting, type SettingGroup } from "@kalfa/config";
 import { Schema } from "effect";
 import type { Duration } from "effect";
+
 import { CONNECT_WAIT, PING_INTERVAL } from "./internal/defaults.ts";
 
 /**
@@ -19,14 +20,18 @@ import { CONNECT_WAIT, PING_INTERVAL } from "./internal/defaults.ts";
  *
  * @category models
  */
-export const PingInterval = Setting.DurationText.pipe(Schema.brand("@kalfa/transport/PingInterval"));
+export const PingInterval = Setting.DurationText.pipe(
+  Schema.brand("@kalfa/transport/PingInterval"),
+);
 
 /**
  * A connect wait: a length of time above zero, as `10 seconds`, in config's duration text.
  *
  * @category models
  */
-export const ConnectWaitText = Setting.DurationText.pipe(Schema.brand("@kalfa/transport/ConnectWait"));
+export const ConnectWaitText = Setting.DurationText.pipe(
+  Schema.brand("@kalfa/transport/ConnectWait"),
+);
 
 /**
  * `transport.ping-interval`, how often a client pings its gateway: the gateway names it in its answer.
@@ -47,7 +52,9 @@ export const pingInterval = Setting.make("transport.ping-interval", PingInterval
  */
 export const connectWait = Setting.make("transport.connect-wait", ConnectWaitText).pipe(
   Setting.withDefault(ConnectWaitText.make(CONNECT_WAIT)),
-  Setting.withDescription("How long connect waits for the gateway's challenge, and then for its answer."),
+  Setting.withDescription(
+    "How long connect waits for the gateway's challenge, and then for its answer.",
+  ),
 );
 
 /**

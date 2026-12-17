@@ -5,6 +5,7 @@
  * @internal
  */
 import { DateTime, HashMap, Match, Option, Result, Schema } from "effect";
+
 import * as Author from "../Author.ts";
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import * as Comment from "../Comment.ts";
@@ -18,7 +19,10 @@ import type { Most } from "../Settings.ts";
 interface HoldsComments {
   readonly access: { readonly account: HostAccount.HostAccount };
   readonly issues: HashMap.HashMap<Issue.IssueId, Issue.Issue>;
-  readonly changeRequests: HashMap.HashMap<ChangeRequest.ChangeRequestId, ChangeRequest.ChangeRequest>;
+  readonly changeRequests: HashMap.HashMap<
+    ChangeRequest.ChangeRequestId,
+    ChangeRequest.ChangeRequest
+  >;
   readonly comments: ReadonlyArray<Comment.Comment>;
 }
 
@@ -30,7 +34,8 @@ const refusal = (host: HoldsComments, on: Comment.Target): Option.Option<"kind" 
   const [held, other] = Match.valueTags(on, {
     OnChangeRequest: ({ id }) =>
       [HashMap.has(host.changeRequests, id), [...HashMap.keys(host.issues)].some(same)] as const,
-    OnIssue: ({ id }) => [HashMap.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
+    OnIssue: ({ id }) =>
+      [HashMap.has(host.issues, id), [...HashMap.keys(host.changeRequests)].some(same)] as const,
   });
 
   return held ? Option.none() : Option.some(other ? "kind" : "missing");
@@ -62,7 +67,9 @@ export const comment = <H extends HoldsComments>(
     return Result.fail(new HostRefused({ reason: refused.value }));
   }
 
-  const id = Schema.decodeSync(Comment.CommentId)(Math.max(0, ...host.comments.map((each) => each.id)) + 1);
+  const id = Schema.decodeSync(Comment.CommentId)(
+    Math.max(0, ...host.comments.map((each) => each.id)) + 1,
+  );
   const link = linkOf(on, id);
   const posted = new Comment.Comment({
     id,
@@ -74,7 +81,10 @@ export const comment = <H extends HoldsComments>(
     updatedAt: at,
   });
 
-  return Result.succeed([{ ...host, comments: [...host.comments, posted] }, new Comment.Posted({ id, link })] as const);
+  return Result.succeed([
+    { ...host, comments: [...host.comments, posted] },
+    new Comment.Posted({ id, link }),
+  ] as const);
 };
 
 /** The host holding a comment a person posted: `held` when its id is held, `not held` when its target is not held as that kind. */
@@ -89,9 +99,15 @@ export const added = <H extends HoldsComments>(
       : Result.succeed({ ...host, comments: [...host.comments, posted] });
 
 /** The host with a held comment replaced, as a person edits it: `not held` when no comment of that id is held on that target. */
-export const changed = <H extends HoldsComments>(host: H, edit: Comment.Comment): Result.Result<H, "not held"> =>
+export const changed = <H extends HoldsComments>(
+  host: H,
+  edit: Comment.Comment,
+): Result.Result<H, "not held"> =>
   host.comments.some((each) => each.id === edit.id && sameTarget(each.on, edit.on))
-    ? Result.succeed({ ...host, comments: host.comments.map((each) => (each.id === edit.id ? edit : each)) })
+    ? Result.succeed({
+        ...host,
+        comments: host.comments.map((each) => (each.id === edit.id ? edit : each)),
+      })
     : Result.fail("not held");
 
 /**

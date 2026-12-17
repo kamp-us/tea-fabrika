@@ -6,6 +6,7 @@ import { type Incoming, type ProgramRunner, Sent } from "@kampus/libfabrika";
 import { runsFor } from "@kampus/vitest";
 import { Array as Arr, String as Str, Arbitrary, Effect, flow, Option, Schema } from "effect";
 import type { Scope } from "effect";
+
 import type { Open as RunnerOpen } from "./RunnerTest.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -42,7 +43,11 @@ export type Open = Effect.Effect<
     readonly agent: Incoming["envelope"]["by"];
     readonly letter: (n: number, input: Schema.Json, by?: Incoming["envelope"]["by"]) => Incoming;
     readonly fault: {
-      readonly arm: (name: string, letter: string, errors: ReadonlyArray<ErrorClass>) => Effect.Effect<void>;
+      readonly arm: (
+        name: string,
+        letter: string,
+        errors: ReadonlyArray<ErrorClass>,
+      ) => Effect.Effect<void>;
       readonly before: (input: Before) => Effect.Effect<void>;
       readonly saved: Effect.Effect<unknown>;
     };
@@ -57,17 +62,30 @@ const NAME = "checklist:1";
 
 const PROGRAM = "fabrika/checklist";
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 5, full: 25 }) }, timeout: 120_000 };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 5, full: 25 }) },
+  timeout: 120_000,
+};
 
-const integer = (maximum: number) => Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
+const integer = (maximum: number) =>
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum })));
 
-const walk = Arbitrary.array(Arbitrary.all({ pick: integer(1000), retry: Arbitrary.schema(Schema.Boolean) }), {
-  minLength: 12,
-  maxLength: 24,
-});
+const walk = Arbitrary.array(
+  Arbitrary.all({ pick: integer(1000), retry: Arbitrary.schema(Schema.Boolean) }),
+  {
+    minLength: 12,
+    maxLength: 24,
+  },
+);
 
 const View = Schema.Struct({
-  items: Schema.Array(Schema.Struct({ name: Schema.String, state: Schema.String, note: Schema.NullOr(Schema.String) })),
+  items: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      state: Schema.String,
+      note: Schema.NullOr(Schema.String),
+    }),
+  ),
   left: Schema.Int,
 });
 
@@ -117,10 +135,14 @@ export const suite = (open: Open, checklist: unknown) =>
             yield* Effect.scoped(
               Effect.gen(function* () {
                 const { runner } = yield* world.session(NAME, PROGRAM, checklist, {});
-                expect((yield* send(runner, { ...Tag.cases.add.make({}), name: "first" })).answer._tag).toBe(
-                  "accepted",
+                expect(
+                  (yield* send(runner, { ...Tag.cases.add.make({}), name: "first" })).answer._tag,
+                ).toBe("accepted");
+                const checked = yield* send(
+                  runner,
+                  { ...Tag.cases.check.make({}), name: "first", note },
+                  world.agent,
                 );
-                const checked = yield* send(runner, { ...Tag.cases.check.make({}), name: "first", note }, world.agent);
                 expect(checked.answer._tag).toBe("accepted");
                 expect(
                   (yield* send(
@@ -142,15 +164,18 @@ export const suite = (open: Open, checklist: unknown) =>
                 });
                 const refusal = yield* send(runner, { ...Tag.cases.add.make({}), name: "first" });
                 expect(refusal.answer).toEqual(Sent.cases.refused.make({ reason: "taken" }));
-                expect((yield* send(runner, { ...Tag.cases.remove.make({}), name: "first" })).answer._tag).toBe(
-                  "accepted",
-                );
+                expect(
+                  (yield* send(runner, { ...Tag.cases.remove.make({}), name: "first" })).answer
+                    ._tag,
+                ).toBe("accepted");
                 // This add is now legal, but the same identity must still receive its first refusal.
               }),
             );
 
             const refused = Option.getOrUndefined(
-              Arr.findFirst(replies, (reply) => Schema.is(Schema.TaggedStruct("refused", {}))(reply.answer)),
+              Arr.findFirst(replies, (reply) =>
+                Schema.is(Schema.TaggedStruct("refused", {}))(reply.answer),
+              ),
             );
 
             expect(refused).toBeDefined();
@@ -201,7 +226,10 @@ export const suite = (open: Open, checklist: unknown) =>
                       return yield* Effect.die(new Error("the checklist walk has no legal input"));
                     }
 
-                    const by = input._tag === "check" || input._tag === "uncheck" ? world.agent : world.person;
+                    const by =
+                      input._tag === "check" || input._tag === "uncheck"
+                        ? world.agent
+                        : world.person;
                     expect((yield* send(runner, input, by)).answer._tag).toBe("accepted");
 
                     if (input._tag === "remove") {
@@ -242,10 +270,13 @@ export const suite = (open: Open, checklist: unknown) =>
       "one stable fresh letter fails once or three times across real replacements; saved folds and other letters do not spend the arm",
       [
         Arbitrary.schema(Schema.Literals([1, 3])),
-        Arbitrary.array(Arbitrary.schema(Schema.Literals(["TypeError", "RangeError", "URIError"])), {
-          minLength: 3,
-          maxLength: 3,
-        }),
+        Arbitrary.array(
+          Arbitrary.schema(Schema.Literals(["TypeError", "RangeError", "URIError"])),
+          {
+            minLength: 3,
+            maxLength: 3,
+          },
+        ),
         integer(3),
       ],
       ([times, classes, cut]) =>
@@ -261,16 +292,19 @@ export const suite = (open: Open, checklist: unknown) =>
 
             const errors = classes.slice(0, times);
             yield* world.fault.arm(NAME, poison.id, errors);
-            const start = () => world.session(NAME, PROGRAM, checklist, {}, undefined, world.fault.before);
+            const start = () =>
+              world.session(NAME, PROGRAM, checklist, {}, undefined, world.fault.before);
             yield* Effect.scoped(
               Effect.gen(function* () {
                 const { runner } = yield* start();
-                expect((yield* runner.msg(world.letter(1, { ...Tag.cases.add.make({}), name: "kept" })))._tag).toBe(
-                  "accepted",
-                );
-                expect((yield* runner.msg(world.letter(2, { ...Tag.cases.add.make({}), name: "other" })))._tag).toBe(
-                  "accepted",
-                );
+                expect(
+                  (yield* runner.msg(world.letter(1, { ...Tag.cases.add.make({}), name: "kept" })))
+                    ._tag,
+                ).toBe("accepted");
+                expect(
+                  (yield* runner.msg(world.letter(2, { ...Tag.cases.add.make({}), name: "other" })))
+                    ._tag,
+                ).toBe("accepted");
               }),
             );
             const processes: Array<string> = [];
@@ -309,14 +343,21 @@ export const suite = (open: Open, checklist: unknown) =>
 
             expect(new Set(processes).size).toBe(times);
             const armed = Schema.decodeUnknownSync(Controller)(yield* world.fault.saved);
-            expect(armed.attempts).toEqual(Arr.map(processes, (process, n) => ({ process, error: errors[n] })));
+            expect(armed.attempts).toEqual(
+              Arr.map(processes, (process, n) => ({ process, error: errors[n] })),
+            );
             const lives = yield* world.history(NAME);
-            const restarts = Arr.filter(lives, Schema.is(Schema.TaggedStruct("restarted", { body: Schema.Unknown })));
+            const restarts = Arr.filter(
+              lives,
+              Schema.is(Schema.TaggedStruct("restarted", { body: Schema.Unknown })),
+            );
             expect(restarts.length).toBeGreaterThanOrEqual(times);
 
             for (const [n, process] of processes.entries()) {
               expect(
-                Arr.some(restarts, (row) => Schema.is(Schema.Struct({ after: Schema.Literal(process) }))(row.body)),
+                Arr.some(restarts, (row) =>
+                  Schema.is(Schema.Struct({ after: Schema.Literal(process) }))(row.body),
+                ),
               ).toBe(true);
 
               const exited = Arr.filter(
@@ -325,19 +366,26 @@ export const suite = (open: Open, checklist: unknown) =>
                   Schema.TaggedStruct("exited", {
                     body: Schema.Struct({
                       process: Schema.String,
-                      reason: Schema.TaggedStruct("crashed", { phase: Schema.String, error: Schema.String }),
+                      reason: Schema.TaggedStruct("crashed", {
+                        phase: Schema.String,
+                        error: Schema.String,
+                      }),
                     }),
                   }),
                 ),
               );
 
               expect(
-                Option.getOrUndefined(Arr.findFirst(exited, (exit) => exit.body.process === process))?.body.reason,
+                Option.getOrUndefined(
+                  Arr.findFirst(exited, (exit) => exit.body.process === process),
+                )?.body.reason,
               ).toEqual(
-                Schema.TaggedStruct("crashed", { phase: Schema.String, error: Schema.String }).make({
-                  phase: "step",
-                  error: errors[n] ?? "",
-                }),
+                Schema.TaggedStruct("crashed", { phase: Schema.String, error: Schema.String }).make(
+                  {
+                    phase: "step",
+                    error: errors[n] ?? "",
+                  },
+                ),
               );
             }
 
@@ -349,12 +397,17 @@ export const suite = (open: Open, checklist: unknown) =>
                   expect((yield* runner.msg(poison))._tag).toBe("accepted");
                   expect(
                     Option.getOrUndefined(
-                      Arr.findFirst(shown((yield* runner.open("success")).view).items, (item) => item.name === "kept"),
+                      Arr.findFirst(
+                        shown((yield* runner.open("success")).view).items,
+                        (item) => item.name === "kept",
+                      ),
                     ),
                   ).toMatchObject({ state: "checked", note: "first-agent-note" });
                 } else {
                   for (let n = 0; n < cut + 1; n++) {
-                    expect(yield* runner.msg(poison)).toEqual(Sent.cases.refused.make({ reason: "dead" }));
+                    expect(yield* runner.msg(poison)).toEqual(
+                      Sent.cases.refused.make({ reason: "dead" }),
+                    );
                   }
                 }
 
@@ -369,10 +422,15 @@ export const suite = (open: Open, checklist: unknown) =>
                 ).toBe("accepted");
                 expect(
                   Option.getOrUndefined(
-                    Arr.findFirst(shown((yield* runner.open("other")).view).items, (item) => item.name === "other"),
+                    Arr.findFirst(
+                      shown((yield* runner.open("other")).view).items,
+                      (item) => item.name === "other",
+                    ),
                   )?.note,
                 ).toBe("unrelated-note");
-                expect(Schema.decodeUnknownSync(Controller)(yield* world.fault.saved).attempts).toEqual(armed.attempts);
+                expect(
+                  Schema.decodeUnknownSync(Controller)(yield* world.fault.saved).attempts,
+                ).toEqual(armed.attempts);
 
                 // Rearm an already saved input, then force the real successor to fold it from history.
                 const saved = world.letter(
@@ -385,19 +443,23 @@ export const suite = (open: Open, checklist: unknown) =>
                 yield* runner.restart({ id: "person-fold-saved", build: "chaos-law" });
                 yield* runner.open("folded");
                 expect((yield* runner.msg(saved))._tag).toBe("accepted");
-                expect(Schema.decodeUnknownSync(Controller)(yield* world.fault.saved).attempts).toEqual([]);
+                expect(
+                  Schema.decodeUnknownSync(Controller)(yield* world.fault.saved).attempts,
+                ).toEqual([]);
               }),
             );
             const dead = yield* world.dead;
             expect(dead).toHaveLength(times === 3 ? 1 : 0);
 
             if (times === 3) {
-              expect(dead[0]).toMatchObject({ body: { m: poison.id, tries: 3, errors, name: NAME, program: PROGRAM } });
+              expect(dead[0]).toMatchObject({
+                body: { m: poison.id, tries: 3, errors, name: NAME, program: PROGRAM },
+              });
             }
 
-            expect(Arr.filter(yield* world.letters(NAME), (row) => row.id === poison.id)).toHaveLength(
-              times === 1 ? 1 : 0,
-            );
+            expect(
+              Arr.filter(yield* world.letters(NAME), (row) => row.id === poison.id),
+            ).toHaveLength(times === 1 ? 1 : 0);
           }),
         ),
       options,

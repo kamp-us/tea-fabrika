@@ -55,14 +55,14 @@ An app hands tsh its programs as the `Programs` service, and `runTsh` runs it. T
 bin, the one `fixtures/acp-tsh/tsh.ts` is:
 
 ```ts
-import {Shell} from "@kampus/fabrika";
-import {acpEntry} from "@kampus/fabrika/agents/acp";
-import {runTsh} from "@kampus/fabrika/shell";
-import {Effect} from "effect";
+import { Shell } from "@kampus/fabrika";
+import { acpEntry } from "@kampus/fabrika/agents/acp";
+import { runTsh } from "@kampus/fabrika/shell";
+import { Effect } from "effect";
 
 const programs = Shell.programList([...Shell.SMALL, acpEntry]);
 process.exitCode = await Effect.runPromise(
-	runTsh().pipe(Effect.provideService(Shell.Programs, programs)),
+  runTsh().pipe(Effect.provideService(Shell.Programs, programs)),
 );
 ```
 
@@ -85,11 +85,13 @@ hands it to every tile's tsh, so a job is the same `%n` in every tile. Job numbe
 are never given twice, as WezTerm's and tmux's ids:
 
 ```ts
-const jobs = yield* openJobs(memoryStorage()); // the host's table, for the caller's scope
-const started = yield* start(tsh, {show: "short"}, outputs, {id, storage}).pipe(
-	Effect.provideService(Shell.Programs, programs),
-	Effect.provideService(HostJobs, jobs),
-);
+const jobs = yield * openJobs(memoryStorage()); // the host's table, for the caller's scope
+const started =
+  yield *
+  start(tsh, { show: "short" }, outputs, { id, storage }).pipe(
+    Effect.provideService(Shell.Programs, programs),
+    Effect.provideService(HostJobs, jobs),
+  );
 ```
 
 When tsh leaves, it detaches only the jobs it runs. A line is one job and one trace: its first
@@ -140,12 +142,12 @@ page: output(ExperimentPage, "One experiment.", {person: {line: ExperimentPage.t
 markdown: output(Schema.String, "The page as markdown.", {person: "none"}),
 ```
 
-| Form | What tsh prints, with nothing piped |
-|---|---|
+| Form      | What tsh prints, with nothing piped                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `{table}` | One table once the run has ended, on tsh's `table` output: the terminal lays it out at its own width (`table.ts`). About one screen of rows, 20, then how many are left; `--all` prints every row |
-| `{line}` | The line, with no output's name before it |
-| `"none"` | Nothing: the output is for a pipe or a window |
-| left out | Its short form by its fields (`short.ts`), with the output's name when the program has several |
+| `{line}`  | The line, with no output's name before it                                                                                                                                                         |
+| `"none"`  | Nothing: the output is for a pipe or a window                                                                                                                                                     |
+| left out  | Its short form by its fields (`short.ts`), with the output's name when the program has several                                                                                                    |
 
 - When a pipe or a `$( )` takes another output of the same run, a line or a table is not
   printed: the person asked for the answer in that other form. `experiments | markdown` draws
@@ -184,7 +186,7 @@ What an app needs is public, in two places:
 - `Shell`, a namespace on the top level (`./index.ts`): the program list (`programList`,
   `Programs`, `SMALL`), tsh as a program (`tsh`), and the parts a test of a line
   uses (`parse`, `check`, `complete`, `helpOf`, `partsHelp`, `EMPTY`, `shapeLines`, `typeOf`,
-  `Shorten`).  `Search` is the Ctrl-R search (`search.ts`), for a line editor an app writes itself, as the
+  `Shorten`). `Search` is the Ctrl-R search (`search.ts`), for a line editor an app writes itself, as the
   fabrika app does. None of it names a platform. The jobs tsh shows are the host's: `HostJobs`
   and `openJobs` are on the top level too (`../host/host-jobs.ts`).
 - `@kampus/fabrika/shell`: `runTsh` and `homeOf`. The launcher holds a terminal, files and
@@ -192,26 +194,26 @@ What an app needs is public, in two places:
 
 The trace files are on `@kampus/fabrika/otel`.
 
-| File | What it is |
-|---|---|
-| `index.ts` | The `Shell` namespace: what the top level shows of this part |
-| `main.ts` | `runTsh(options)`: the launcher. A terminal, `-c '<lines>'`, a script file, or stdin |
-| `programs.ts` | `programList`, the `Programs` service, exit status from how a run ended |
-| `small.ts` | The small programs: `say`, `seq`, `double`, `upper`, `sleep`, `true`, `false`, `tally` |
-| `shell.ts` | `tsh` as a program: lines in, printed values and tables out, no terminal in it |
-| `grammar.ts` | The line grammar: statements, `;` `&` `&&` `\|\|`, pipes, `--flag value`, `input=value`, `$( )` |
-| `check.ts` | A parsed line checked against the program list before anything starts; `fedBy`, the inputs of a program a pipe can feed |
-| `decode.ts` | A word on a line read as a value of a program's own shape |
-| `builtins.ts` | `jobs`, `ps`, `tell`, `close`, `stop`, `attach`, `programs`, `help`, `exit` |
-| `help.ts` | What `<program> --help` prints, whole or one part, from the program's declaration |
-| `complete.ts` | Tab completion, from the line typed so far |
-| `search.ts` | Ctrl-R history search |
-| `launch.ts` | Command line and environment reading: `--json`, `-c`, `TSH_HOME`, `TSH_TRACE` |
-| `short.ts` | A sent value as one short line |
-| `table.ts` | A table for a person: made from an output's table view, laid out at a width, drawn plain or in color |
-| `title.ts` | What a typed line is called in a trace |
-| `trace/otel.ts` | Spans out over OTLP/HTTP. On `@kampus/fabrika/otel` |
-| `trace/view.ts` | What a trace viewer is shown. On `@kampus/fabrika/otel` |
+| File            | What it is                                                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `index.ts`      | The `Shell` namespace: what the top level shows of this part                                                            |
+| `main.ts`       | `runTsh(options)`: the launcher. A terminal, `-c '<lines>'`, a script file, or stdin                                    |
+| `programs.ts`   | `programList`, the `Programs` service, exit status from how a run ended                                                 |
+| `small.ts`      | The small programs: `say`, `seq`, `double`, `upper`, `sleep`, `true`, `false`, `tally`                                  |
+| `shell.ts`      | `tsh` as a program: lines in, printed values and tables out, no terminal in it                                          |
+| `grammar.ts`    | The line grammar: statements, `;` `&` `&&` `\|\|`, pipes, `--flag value`, `input=value`, `$( )`                         |
+| `check.ts`      | A parsed line checked against the program list before anything starts; `fedBy`, the inputs of a program a pipe can feed |
+| `decode.ts`     | A word on a line read as a value of a program's own shape                                                               |
+| `builtins.ts`   | `jobs`, `ps`, `tell`, `close`, `stop`, `attach`, `programs`, `help`, `exit`                                             |
+| `help.ts`       | What `<program> --help` prints, whole or one part, from the program's declaration                                       |
+| `complete.ts`   | Tab completion, from the line typed so far                                                                              |
+| `search.ts`     | Ctrl-R history search                                                                                                   |
+| `launch.ts`     | Command line and environment reading: `--json`, `-c`, `TSH_HOME`, `TSH_TRACE`                                           |
+| `short.ts`      | A sent value as one short line                                                                                          |
+| `table.ts`      | A table for a person: made from an output's table view, laid out at a width, drawn plain or in color                    |
+| `title.ts`      | What a typed line is called in a trace                                                                                  |
+| `trace/otel.ts` | Spans out over OTLP/HTTP. On `@kampus/fabrika/otel`                                                                     |
+| `trace/view.ts` | What a trace viewer is shown. On `@kampus/fabrika/otel`                                                                 |
 
 The dev script is `packages/fabrika/bin/tsh-small`. It runs `bin.ts` with the small programs
 only. The package installs no command: since experiment 114 the one `tsh` is `@kampus/pipeline`'s.
@@ -223,13 +225,13 @@ Settings come from the environment:
 
 ## Commands
 
-| What | Command |
-|---|---|
-| Run with the small programs | `packages/fabrika/bin/tsh-small` |
-| Run with the pipeline's programs | `bin/tsh` or `pnpm tsh` (see `packages/pipeline/`) |
-| Typecheck the package | `pnpm --filter @kampus/fabrika typecheck` |
-| Test this part | `pnpm vitest run packages/fabrika/src/shell` |
-| Lint (whole repo, with the layer check) | `pnpm lint` |
+| What                                    | Command                                            |
+| --------------------------------------- | -------------------------------------------------- |
+| Run with the small programs             | `packages/fabrika/bin/tsh-small`                   |
+| Run with the pipeline's programs        | `bin/tsh` or `pnpm tsh` (see `packages/pipeline/`) |
+| Typecheck the package                   | `pnpm --filter @kampus/fabrika typecheck`          |
+| Test this part                          | `pnpm vitest run packages/fabrika/src/shell`       |
+| Lint (whole repo, with the layer check) | `pnpm lint`                                        |
 
 Tests that drive the pipeline's programs live in `packages/pipeline/src/tsh/`, not here. Two
 groups of tests that name no pipeline program came here in experiment 114: `decode.test.ts` (a

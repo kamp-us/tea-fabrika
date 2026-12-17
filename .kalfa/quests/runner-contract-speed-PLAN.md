@@ -30,43 +30,43 @@ All on this box with `nice -n 15`, from `next/apps/fabrika`. The timing scripts 
 **Per law, today** (`vitest run src/exam/runner-contract.test.ts src/exam/runner-contract-replay.test.ts
 --reporter=verbose`, both files at once). Letters A to O name the laws in this plan.
 
-| Id | File today | Law (title start) | ms |
-| --- | --- | --- | ---: |
-| A | contract | p22: program refusal keeps reason/now/most | 2383 |
-| B | contract | p22: malformed fresh shapes are bad_msg (pure, `it.prop`) | 69 |
-| C | contract | p22: every malformed or disallowed fresh input through runner.msg is bad_msg | 5452 |
-| D | contract | checker plants: a runner that appends, publishes or runs a Cmd | 1476 |
-| E | contract | p22/p25: saved mail with a bad shape is refused on replay | 2623 |
-| F | contract | p25: an accepted saved letter whose shape no longer decodes crashes | 3647 |
-| G | contract | p22: a successful fresh step cannot install or run before append succeeds | 3061 |
-| H | contract | p25: a fresh throw is ProgramDown | 2275 |
-| I | contract | p25: a ProgramDown names its saved error class (pure) | 17 |
-| J | contract | checker controls: append-first, patch, Cmd ... plants fail (pure) | 67 |
-| K | replay | p25: accepted replay never calls refuse | 8624 |
-| L | replay | p25: a saved fold failure crashes and retains every accepted input | 1482 |
-| M | replay | p25: default delivery limit counts three fresh failures | 6128 |
-| N | replay | p25: the real Gateway answers dead (20 runs, its own options) | 1865 |
-| O | replay | p25: saved failure restarts with backoff | 3630 |
+| Id  | File today | Law (title start)                                                            |   ms |
+| --- | ---------- | ---------------------------------------------------------------------------- | ---: |
+| A   | contract   | p22: program refusal keeps reason/now/most                                   | 2383 |
+| B   | contract   | p22: malformed fresh shapes are bad_msg (pure, `it.prop`)                    |   69 |
+| C   | contract   | p22: every malformed or disallowed fresh input through runner.msg is bad_msg | 5452 |
+| D   | contract   | checker plants: a runner that appends, publishes or runs a Cmd               | 1476 |
+| E   | contract   | p22/p25: saved mail with a bad shape is refused on replay                    | 2623 |
+| F   | contract   | p25: an accepted saved letter whose shape no longer decodes crashes          | 3647 |
+| G   | contract   | p22: a successful fresh step cannot install or run before append succeeds    | 3061 |
+| H   | contract   | p25: a fresh throw is ProgramDown                                            | 2275 |
+| I   | contract   | p25: a ProgramDown names its saved error class (pure)                        |   17 |
+| J   | contract   | checker controls: append-first, patch, Cmd ... plants fail (pure)            |   67 |
+| K   | replay     | p25: accepted replay never calls refuse                                      | 8624 |
+| L   | replay     | p25: a saved fold failure crashes and retains every accepted input           | 1482 |
+| M   | replay     | p25: default delivery limit counts three fresh failures                      | 6128 |
+| N   | replay     | p25: the real Gateway answers dead (20 runs, its own options)                | 1865 |
+| O   | replay     | p25: saved failure restarts with backoff                                     | 3630 |
 
 Run again by group with `-t`, the times move 20 to 40% between runs (C: 5.5 to 6.8 s; K: 8.6 to 10.3 s). Read every
 number here as plus or minus a fifth.
 
 **Per case, where the time goes** (scratch loops of 200 to 1,000 cases under `it.effect`):
 
-| Step | ms per call |
-| --- | ---: |
-| `world(program)` alone | 0.30 |
-| `world` + `w.boot` (the first ProcessManager start) | 1.08 |
-| `world` + `w.runner()` | 1.56 |
+| Step                                                               |                      ms per call |
+| ------------------------------------------------------------------ | -------------------------------: |
+| `world(program)` alone                                             |                             0.30 |
+| `world` + `w.boot` (the first ProcessManager start)                |                             1.08 |
+| `world` + `w.runner()`                                             |                             1.56 |
 | `world` + `w.runner()` + first `runner.open` (what every law pays) | 2.9 (4.3 under the CPU profiler) |
-| a second `runner.open` | 0.50 |
-| `runner.msg`, accepted fresh letter | 4.18 |
-| `runner.msg`, the same letter again (a resend) | 0.76 |
-| `runner.msg`, refused `bad_msg` | 0.54 |
-| `runner.msg`, the program throws | 2.6 to 3.8 |
-| `w.recover(runner)` | 1.71 |
-| `w.rows()` | 0.13 |
-| `makeProgram` | 0.16 |
+| a second `runner.open`                                             |                             0.50 |
+| `runner.msg`, accepted fresh letter                                |                             4.18 |
+| `runner.msg`, the same letter again (a resend)                     |                             0.76 |
+| `runner.msg`, refused `bad_msg`                                    |                             0.54 |
+| `runner.msg`, the program throws                                   |                       2.6 to 3.8 |
+| `w.recover(runner)`                                                |                             1.71 |
+| `w.rows()`                                                         |                             0.13 |
+| `makeProgram`                                                      |                             0.16 |
 
 - **The program costs nothing to rebuild.** The same loop with one `makeProgram` shared by all cases ran at 2.89 ms per
   case, the same as a new one per case. So "build the program once per file" saves nothing.
@@ -86,13 +86,13 @@ per case). The other 33 s is the law's own runner calls, which are what each law
 
 ## Repeated work, looked for first
 
-| Where | What repeats | Kept or cut | Saving |
-| --- | --- | --- | ---: |
+| Where                  | What repeats                                                                                                                                                             | Kept or cut                                                                      |                                                      Saving |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------------: |
 | C and D, `freshBadMsg` | reads the view with `runner.open("watcher-1")` before each bad input and again after. The "before" of input k+1 is the "after" of input k, read with nothing in between. | **Cut**: read once before the loop, then thread each "after" into the next call. | 0.8 to 1.4 s on C (scratch, before against after, same run) |
-| every law | `world()` per case | Kept: fresh state | none |
-| every law | `makeProgram` per case | Kept: measured, no saving | 0 |
-| M, N, O | `yield* w.boot` and then `w.runner()`, which boots again (a status read on the second) | Kept: about 0.3 ms × 300 = 0.1 s, and the law text would change | 0.1 s |
-| K | one `runner.msg` resend per body | Kept: the resend is K's claim | none |
+| every law              | `world()` per case                                                                                                                                                       | Kept: fresh state                                                                |                                                        none |
+| every law              | `makeProgram` per case                                                                                                                                                   | Kept: measured, no saving                                                        |                                                           0 |
+| M, N, O                | `yield* w.boot` and then `w.runner()`, which boots again (a status read on the second)                                                                                   | Kept: about 0.3 ms × 300 = 0.1 s, and the law text would change                  |                                                       0.1 s |
+| K                      | one `runner.msg` resend per body                                                                                                                                         | Kept: the resend is K's claim                                                    |                                                        none |
 
 The `freshBadMsg` change, as a sketch of the new shape (only these lines change):
 
@@ -116,10 +116,11 @@ const freshBadMsg = Effect.fnUntraced(function* (
 });
 
 // In C:
-let view: unknown = (yield* runner.open("watcher-1")).view;
+let view: unknown = (yield * runner.open("watcher-1")).view;
 w.updates.length = 0;
 for (const [n, kind] of BAD.entries()) {
-  view = yield* freshBadMsg(w, runner, (i) => runner.msg(i), fresh(n + 1, badInput(c, kind)), view);
+  view =
+    yield * freshBadMsg(w, runner, (i) => runner.msg(i), fresh(n + 1, badInput(c, kind)), view);
 }
 
 // In D: read `view` once where `yield* runner.open("watcher-1")` stands today, and pass it as the last argument.
@@ -153,12 +154,12 @@ new one is faster. Call, 90% sure.
 Four files, one per law group, named for what the group claims. Every law body moves byte for byte, except C and D's
 `freshBadMsg` calls above.
 
-| File | Laws | What they claim | Local s (sum) |
-| --- | --- | --- | ---: |
-| `runner-contract.test.ts` (stays) | A, B, C, D, G, J | a fresh input the runner or program refuses changes nothing: program refusal, every `bad_msg` path, append before install, and the checker's own plants | ~11.8 (12.5 less C's saving) |
-| `runner-contract-replay.test.ts` (stays) | K, E | replay of saved mail: accepted history is never re-refused and its resends answer the first placing; saved mail with a bad shape is refused, kept, and replay goes on | ~11.2 |
-| `runner-contract-crash.test.ts` (new) | F, H, I, L, O | when the runner is down (`ProgramDown`): a saved letter that no longer decodes, a fresh throw, the error class it names, a saved fold failure, and the restart with backoff | ~11.1 |
-| `runner-contract-delivery.test.ts` (new) | M, N | the delivery limit: three fresh failures then `dead`, and the real Gateway's settled `dead` answer that no fourth delivery reaches | ~8.0 |
+| File                                     | Laws             | What they claim                                                                                                                                                             |                Local s (sum) |
+| ---------------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------: |
+| `runner-contract.test.ts` (stays)        | A, B, C, D, G, J | a fresh input the runner or program refuses changes nothing: program refusal, every `bad_msg` path, append before install, and the checker's own plants                     | ~11.8 (12.5 less C's saving) |
+| `runner-contract-replay.test.ts` (stays) | K, E             | replay of saved mail: accepted history is never re-refused and its resends answer the first placing; saved mail with a bad shape is refused, kept, and replay goes on       |                        ~11.2 |
+| `runner-contract-crash.test.ts` (new)    | F, H, I, L, O    | when the runner is down (`ProgramDown`): a saved letter that no longer decodes, a fresh throw, the error class it names, a saved fold failure, and the restart with backoff |                        ~11.1 |
+| `runner-contract-delivery.test.ts` (new) | M, N             | the delivery limit: three fresh failures then `dead`, and the real Gateway's settled `dead` answer that no fourth delivery reaches                                          |                         ~8.0 |
 
 Why four, and why these: three files would leave one at 16 to 20 s local (about 23 to 28 s on CI), too close to the
 30 s bar. Five would cut C, D and B (the `bad_msg` group) away from A, G and J, for about 3 s less on the largest file.
@@ -201,12 +202,12 @@ export const fresh = (n: number, input: unknown, by: Incoming["envelope"]["by"] 
 
 Who reads what:
 
-| Export | contract | replay | crash | delivery |
-| --- | :-: | :-: | :-: | :-: |
-| `Tag` | B | | | N |
-| `replayRefuse` | | K | F, L, O | |
-| `failedAs` | J | | F, H, L, O | M, N |
-| `BAD`, `BadMsgCases`, `badInput`, `fresh` | C, D | E | F (`BadMsgCases`, `badInput`, `fresh`) | |
+| Export                                    | contract | replay |                 crash                  | delivery |
+| ----------------------------------------- | :------: | :----: | :------------------------------------: | :------: |
+| `Tag`                                     |    B     |        |                                        |    N     |
+| `replayRefuse`                            |          |   K    |                F, L, O                 |          |
+| `failedAs`                                |    J     |        |               F, H, L, O               |   M, N   |
+| `BAD`, `BadMsgCases`, `badInput`, `fresh` |   C, D   |   E    | F (`BadMsgCases`, `badInput`, `fresh`) |          |
 
 What stays in one file, because only its own laws read it: `refusal`, `freshBadMsg`, `patches`, the `World` and
 `Runner` types (contract); `openDoor`, `WebCryptoError`, `terminalAnswer` and the delivery file's own `World` type
@@ -250,15 +251,15 @@ Law C, one case, after the change:
 
 No product code changes, so these laws hold the move and the one change, as in #2821's plan.
 
-| Id | Kind | Law | Generated inputs | Plant (what turns it red) |
-| --- | --- | --- | --- | --- |
-| S1 | test, one-time, not committed | The 15 titles across today's two files on main equal the titles across the four new files, each once, all passing. Compare `--reporter=json` on main with the same on the branch: sorted `assertionResults[].fullName` lists equal, 15 entries, every `status` `passed`. | No: two fixed lists. | Leave H out of the crash file: 14 titles, red. Put E in both replay and contract: 16, red. |
-| S2 | review, by eye | Every law body, plant comment and helper moves unchanged, and so do `opts`, N's options and K's options. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved. The only changed lines are imports, `export` keywords, the merged `Tag`, the file heads, the support file's head, and C and D's `freshBadMsg` lines. | No: a diff check. | Change `runs: 20` in N to `runs: 10` while moving it: the line shows as changed, red. |
-| S3 | lint, `max-lines` (oxlint default 1,000) | Every file stays under 1,000 lines (expected: support about 395, contract about 200, replay about 110, crash about 150, delivery about 255). | No: lint reads the files. | Move every law into the support file instead (about 1,100 lines): `pnpm lint` red. |
-| S4 | lint, `pnpm lint` (oxlint, `lint:dead`, `lint:layers`) | No unused import, and no export left without a reader, after the move. | No. | Keep `Body` in the contract file's import list after `BadMsgCases`, its last reader there, moved: oxlint's `no-unused-vars` red. |
-| S5 | test, the changed law | C and D still compare each input's view with the view just before it. | C's and D's own generators, unchanged. | In C, pass the view read before the loop to every call instead of the threaded one, and plant a runner that folds the `person_only` input (below): C still goes red, at `person_only`. Then make `freshBadMsg` compare against `{ body: "", version: -1 }`: red at the first input, so the comparison is live. |
-| S6 | test, plants rerun once | Each new file still reaches the code. One temporary edit in `next/packages/libfabrika/src/runtime/Runner.ts` per file, run once, seen red, undone. Contract: in `accept` (near line 3071), drop `(port.personOnly && input.envelope.by._tag !== "person")`: C red at `person_only`. Replay: in the saved-mail check (near line 1814), drop `\|\| port.personOnly`: E red (the saved guard mail folds). Crash: in the saved-letter step (near line 1705), name the reason `"step"`, not `"saved_letter"`: F and L red. Delivery: in `deliveries` (near line 786), add 1 to `s.policy.maxDeliveries`: M red at try 3. | The laws' own generators. | Each edit named is the plant. |
-| S7 | measure, for the PR body | Each of the four files takes under 15 s locally when all four run together (method below). | No: a time. | Put C and K in one file: over 15 s, red. |
+| Id  | Kind                                                   | Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Generated inputs                       | Plant (what turns it red)                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | test, one-time, not committed                          | The 15 titles across today's two files on main equal the titles across the four new files, each once, all passing. Compare `--reporter=json` on main with the same on the branch: sorted `assertionResults[].fullName` lists equal, 15 entries, every `status` `passed`.                                                                                                                                                                                                                                                                                                                                            | No: two fixed lists.                   | Leave H out of the crash file: 14 titles, red. Put E in both replay and contract: 16, red.                                                                                                                                                                                                                     |
+| S2  | review, by eye                                         | Every law body, plant comment and helper moves unchanged, and so do `opts`, N's options and K's options. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved. The only changed lines are imports, `export` keywords, the merged `Tag`, the file heads, the support file's head, and C and D's `freshBadMsg` lines.                                                                                                                                                                                                                                                                             | No: a diff check.                      | Change `runs: 20` in N to `runs: 10` while moving it: the line shows as changed, red.                                                                                                                                                                                                                          |
+| S3  | lint, `max-lines` (oxlint default 1,000)               | Every file stays under 1,000 lines (expected: support about 395, contract about 200, replay about 110, crash about 150, delivery about 255).                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | No: lint reads the files.              | Move every law into the support file instead (about 1,100 lines): `pnpm lint` red.                                                                                                                                                                                                                             |
+| S4  | lint, `pnpm lint` (oxlint, `lint:dead`, `lint:layers`) | No unused import, and no export left without a reader, after the move.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | No.                                    | Keep `Body` in the contract file's import list after `BadMsgCases`, its last reader there, moved: oxlint's `no-unused-vars` red.                                                                                                                                                                               |
+| S5  | test, the changed law                                  | C and D still compare each input's view with the view just before it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | C's and D's own generators, unchanged. | In C, pass the view read before the loop to every call instead of the threaded one, and plant a runner that folds the `person_only` input (below): C still goes red, at `person_only`. Then make `freshBadMsg` compare against `{ body: "", version: -1 }`: red at the first input, so the comparison is live. |
+| S6  | test, plants rerun once                                | Each new file still reaches the code. One temporary edit in `next/packages/libfabrika/src/runtime/Runner.ts` per file, run once, seen red, undone. Contract: in `accept` (near line 3071), drop `(port.personOnly && input.envelope.by._tag !== "person")`: C red at `person_only`. Replay: in the saved-mail check (near line 1814), drop `\|\| port.personOnly`: E red (the saved guard mail folds). Crash: in the saved-letter step (near line 1705), name the reason `"step"`, not `"saved_letter"`: F and L red. Delivery: in `deliveries` (near line 786), add 1 to `s.policy.maxDeliveries`: M red at try 3. | The laws' own generators.              | Each edit named is the plant.                                                                                                                                                                                                                                                                                  |
+| S7  | measure, for the PR body                               | Each of the four files takes under 15 s locally when all four run together (method below).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | No: a time.                            | Put C and K in one file: over 15 s, red.                                                                                                                                                                                                                                                                       |
 
 S1 is one-time, not committed: the loss it guards is a law that was in an old file and is in no new file. After the
 merge there is nothing left to compare against, so the PR body keeps the two lists.
@@ -288,14 +289,14 @@ beside them. The `jq` per-law list doubles as S1's title list.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/apps/fabrika/src/exam/runner-contract.test-support.ts` | add the moved helpers (table above), merge `Tag`, new head | 0; +about 100, to about 395 |
-| `next/apps/fabrika/src/exam/runner-contract.test.ts` | keep A, B, C, D, G, J; move out E, F, H, I and the shared helpers; `freshBadMsg` reads the view once per input; new head | 0; to about 200 |
-| `next/apps/fabrika/src/exam/runner-contract-replay.test.ts` | keep K; take E; move out L, M, N, O, `openDoor`, `WebCryptoError`, the duplicate `replayRefuse` and `failedAs`; new head | 0; to about 110 |
-| `next/apps/fabrika/src/exam/runner-contract-crash.test.ts` | new: F, H, I, L, O | 0; about 150 |
-| `next/apps/fabrika/src/exam/runner-contract-delivery.test.ts` | new: M, N, `openDoor`, `WebCryptoError`, `terminalAnswer` | 0; about 255 |
-| `.kalfa/quests/runner-contract-speed-PLAN.md` | this plan | 0 |
+| File                                                          | Change                                                                                                                   | Product lines expected      |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| `next/apps/fabrika/src/exam/runner-contract.test-support.ts`  | add the moved helpers (table above), merge `Tag`, new head                                                               | 0; +about 100, to about 395 |
+| `next/apps/fabrika/src/exam/runner-contract.test.ts`          | keep A, B, C, D, G, J; move out E, F, H, I and the shared helpers; `freshBadMsg` reads the view once per input; new head | 0; to about 200             |
+| `next/apps/fabrika/src/exam/runner-contract-replay.test.ts`   | keep K; take E; move out L, M, N, O, `openDoor`, `WebCryptoError`, the duplicate `replayRefuse` and `failedAs`; new head | 0; to about 110             |
+| `next/apps/fabrika/src/exam/runner-contract-crash.test.ts`    | new: F, H, I, L, O                                                                                                       | 0; about 150                |
+| `next/apps/fabrika/src/exam/runner-contract-delivery.test.ts` | new: M, N, `openDoor`, `WebCryptoError`, `terminalAnswer`                                                                | 0; about 255                |
+| `.kalfa/quests/runner-contract-speed-PLAN.md`                 | this plan                                                                                                                | 0                           |
 
 No `layer-rules.json`, `.oxlintrc.json` or vitest config change: all files stay in `next/apps/fabrika/src/exam`, and
 no rule names these files (`rg runner-contract` finds them only in old plans, which are records and stay).

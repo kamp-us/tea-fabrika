@@ -7,6 +7,7 @@
  * tag or field, or a reordered field, changes the signed bytes. Nothing here signs or verifies.
  */
 import * as Schema from "effect/Schema";
+
 import { Add, Grant, Revoke } from "./Access.ts";
 
 /**
@@ -27,21 +28,24 @@ const encode = Schema.encodeSync(Schema.fromJsonString(Change));
  *
  * @category constructors
  */
-export const grantText = (grant: typeof Grant.Type): string => `${encode(Change.cases.granted.make({ grant }))}\n`;
+export const grantText = (grant: typeof Grant.Type): string =>
+  `${encode(Change.cases.granted.make({ grant }))}\n`;
 
 /**
  * Returns the text a person key signs for a removal: the tagged JSON plus one line feed.
  *
  * @category constructors
  */
-export const revokeText = (revoke: typeof Revoke.Type): string => `${encode(Change.cases.revoked.make({ revoke }))}\n`;
+export const revokeText = (revoke: typeof Revoke.Type): string =>
+  `${encode(Change.cases.revoked.make({ revoke }))}\n`;
 
 /**
  * Returns the text a key signs for an addition: the tagged JSON plus one line feed.
  *
  * @category constructors
  */
-export const addText = (add: typeof Add.Type): string => `${encode(Change.cases.added.make({ add }))}\n`;
+export const addText = (add: typeof Add.Type): string =>
+  `${encode(Change.cases.added.make({ add }))}\n`;
 
 const Enrollment = Schema.TaggedStruct("enrolled", {
   id: Schema.String,

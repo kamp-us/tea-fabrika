@@ -3,9 +3,10 @@
 import { describe, expect, it } from "@effect/vitest";
 // The id format, clocks, rollback and exhaustion are Id.Generator's own laws, in Id.test.ts.
 import { Stub } from "@kampus/vitest";
-import { Cause, Effect, Exit, Option, Schema, Tracer, Match } from "effect";
+import { Cause, Effect, Exit, Option, Schema, Tracer, Match, Layer } from "effect";
 import { WebCrypto } from "effect/crypto";
 import { TestClock } from "effect/testing";
+
 import { processClocks } from "../Id.test-support.ts";
 import { ProcessIdGenerator } from "./ProcessIdGenerator.ts";
 
@@ -44,7 +45,9 @@ const Calls = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16 }));
 
 const Many = Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: 1024 }));
 
-const BeforeEpoch = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
+const BeforeEpoch = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+);
 
 const options = { arbitrary: { seed: 119120, runs: 40 } };
 
@@ -176,7 +179,9 @@ describe("P10 shared process ids", () => {
         });
 
         // The generator draws through the WebCrypto reference: all ones for `clock` and `exhausted`, a throw for `entropy`.
-        const crypto = cryptoFilling(exitReason === "entropy" ? Option.some(new Error(marker)) : Option.none());
+        const crypto = cryptoFilling(
+          exitReason === "entropy" ? Option.some(new Error(marker)) : Option.none(),
+        );
 
         return Effect.gen(function* () {
           yield* TestClock.setTime(
@@ -217,8 +222,9 @@ describe("P10 shared process ids", () => {
             }
           }
         }).pipe(
-          Effect.provide(ProcessIdGenerator.layer),
-          Effect.provide(WebCrypto.layer(crypto)),
+          Effect.provide(
+            ProcessIdGenerator.layer.pipe(Layer.provideMerge(WebCrypto.layer(crypto))),
+          ),
           Effect.withTracer(tracer),
         );
       },

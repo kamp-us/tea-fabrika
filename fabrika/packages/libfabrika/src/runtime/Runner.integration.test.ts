@@ -12,32 +12,37 @@ import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arbitrary from "effect/Arbitrary";
+import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Formatter from "effect/Formatter";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as TestClock from "effect/testing/TestClock";
-
-import * as Arr from "effect/Array";
-import * as FileSystem from "effect/FileSystem";
-import * as Formatter from "effect/Formatter";
-import * as Path from "effect/Path";
-import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-
+import * as TestClock from "effect/testing/TestClock";
 import * as fc from "fast-check";
+
 import { SessionManagerError, Storage } from "../access/SessionManager.ts";
-import { type Envelope, type NotGranted, SessionManager, SignRequest, Writer } from "../coordination/index.ts";
+import {
+  type Envelope,
+  type NotGranted,
+  SessionManager,
+  SignRequest,
+  Writer,
+} from "../coordination/index.ts";
 import { processId, processIds } from "../Id.test-support.ts";
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -45,7 +50,15 @@ import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
 import { Appended, type Entry, InputId, lineFor } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { letterLine, Mailbox, type From } from "../processes/Mailbox.ts";
-import { Activity, Down, Owner, Recipient, recoverActivity, signalId, Start } from "../processes/Process.ts";
+import {
+  Activity,
+  Down,
+  Owner,
+  Recipient,
+  recoverActivity,
+  signalId,
+  Start,
+} from "../processes/Process.ts";
 import type { QuotasError } from "../processes/Quotas.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import type { Sql } from "../Sql.ts";
@@ -104,7 +117,8 @@ const BUILD = "p11-build-a";
 
 const NAME = "queue:1";
 
-const writer = (as: "person" | "agent" = "person") => Writer.cases[as].make({ key: `SHA256:${as}`, for: PERSON });
+const writer = (as: "person" | "agent" = "person") =>
+  Writer.cases[as].make({ key: `SHA256:${as}`, for: PERSON });
 
 const owner = Writer.cases.agent.make({ key: "SHA256:owner", for: PERSON });
 
@@ -171,9 +185,12 @@ const work = Cmd.make("work", {
 class DiskError extends Schema.TaggedError<DiskError>()("disk", {}) {}
 
 // A world that could not be built: the fixture failed, not the runner under test.
-class FixtureError extends Schema.TaggedError<FixtureError, { readonly brand: unique symbol }>()("FixtureError", {
-  cause: Schema.Defect(),
-}) {}
+class FixtureError extends Schema.TaggedError<FixtureError, { readonly brand: unique symbol }>()(
+  "FixtureError",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 class WorkValue extends Schema.Class<WorkValue>("WorkValue")({
   n: Schema.Int,
@@ -204,7 +221,9 @@ const command = (r: Request) =>
 const nextWrite = (s: Model): readonly [Model, ReadonlyArray<ReturnType<typeof write>>] => {
   const [next, ...queue] = s.queue;
 
-  return next === undefined ? [{ ...s, busy: false }, []] : [{ ...s, queue, busy: true }, [command(next)]];
+  return next === undefined
+    ? [{ ...s, busy: false }, []]
+    : [{ ...s, queue, busy: true }, [command(next)]];
 };
 
 const machine = Machine.make({
@@ -229,11 +248,16 @@ const machine = Machine.make({
     timer: (s, m) => [{ ...s, count: s.count + 1, wake: m.at + 10 }, [work({ n: m.at })]],
     schedule: (s, m) => [{ ...s, wake: m.at }, []],
     write_ok: (s) => nextWrite({ ...s, replies: s.replies + 1 }),
-    write_err: (s, m) => nextWrite({ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }),
+    write_err: (s, m) =>
+      nextWrite({ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }),
     work_ok: (s) => nextWrite({ ...s, replies: s.replies + 1 }),
-    work_err: (s, m) => nextWrite({ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }),
+    work_err: (s, m) =>
+      nextWrite({ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }),
     fire_ok: (s) => [{ ...s, replies: s.replies + 1 }, []],
-    fire_err: (s, m) => [{ ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] }, []],
+    fire_err: (s, m) => [
+      { ...s, replies: s.replies + 1, failures: [...s.failures, m.error._tag] },
+      [],
+    ],
   },
 });
 
@@ -347,7 +371,8 @@ type Disks = Effect.Success<typeof disks>;
 // A test store's journal in memory and no disk sync (`TestDatabase.make`): a disk sync guards
 // against power loss, which a test process cannot have; here it only made the time follow the disk
 // (ticket 585, decision 0052).
-const connect = ({ scope }: Disks, path: string) => Effect.runSync(Scope.provide(scope)(TestDatabase.make(path)));
+const connect = ({ scope }: Disks, path: string) =>
+  Effect.runSync(Scope.provide(scope)(TestDatabase.make(path)));
 
 const disk = (disks: Disks) => {
   const path = disks.at(`${++disks.files}.db`);
@@ -382,18 +407,23 @@ const disk = (disks: Disks) => {
 
 const read = (stream: string) => Ledger.use((l) => Stream.runCollect(l.read(stream, 0)));
 
-const body = (row: Entry) => Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(row.body);
+const body = (row: Entry) =>
+  Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(row.body);
 
 const inbox = read(`${NAME}/inbox`);
 
 const events = read("facts");
 
-const steps = read(PROCESS).pipe(Effect.map((rows) => Arr.filter(rows, (r) => r._tag === "stepped")));
+const steps = read(PROCESS).pipe(
+  Effect.map((rows) => Arr.filter(rows, (r) => r._tag === "stepped")),
+);
 
 const resultLetters = inbox.pipe(
   Effect.map((rows) =>
     Arr.filter(rows, (r) => {
-      const m = Schema.decodeUnknownOption(Schema.Struct({ m: Schema.Struct({ _tag: Schema.String }) }))(r.body);
+      const m = Schema.decodeUnknownOption(
+        Schema.Struct({ m: Schema.Struct({ _tag: Schema.String }) }),
+      )(r.body);
 
       return Option.isSome(m) && /_(ok|err)$/.test(m.value.m._tag);
     }),
@@ -425,7 +455,9 @@ const activityStorage = () => {
   const calls: Array<unknown> = [];
 
   const stored = <A>(f: () => A) =>
-    Effect.suspend(() => (aborted ? Effect.fail(new LedgerError({ reason: "storage" })) : Effect.sync(f)));
+    Effect.suspend(() =>
+      aborted ? Effect.fail(new LedgerError({ reason: "storage" })) : Effect.sync(f),
+    );
 
   const storage: ActivityStorage = {
     get: (key) => stored(() => (key === "activity" ? structuredClone(pending) : undefined)),
@@ -473,7 +505,8 @@ const worldOn = async (
   } = {},
 ) => {
   const { ProgramRunner, defaultPolicy } = await import("./Runner.ts");
-  const { ProgramLoader, CheckedWriter, WatcherManager, Alarm, Recording } = await import("./Entry.ts");
+  const { ProgramLoader, CheckedWriter, WatcherManager, Alarm, Recording } =
+    await import("./Entry.ts");
   const { ProcessStore } = await import("./ProcessStore.ts");
   const coordination = await import("../coordination/index.ts");
   const store = disk(disks);
@@ -521,7 +554,11 @@ const worldOn = async (
             ...p,
             inputs: {
               ...p.inputs,
-              add: Input.cases.write.make({ schema: options.addPort, description: "Add", personOnly: false }),
+              add: Input.cases.write.make({
+                schema: options.addPort,
+                description: "Add",
+                personOnly: false,
+              }),
             },
           };
 
@@ -539,7 +576,15 @@ const worldOn = async (
     commit: false,
     record: false,
     flush: false,
-    work: "ok" as "ok" | "declared" | "undeclared" | "throw" | "malformed" | "tagged" | "class" | "non_json",
+    work: "ok" as
+      | "ok"
+      | "declared"
+      | "undeclared"
+      | "throw"
+      | "malformed"
+      | "tagged"
+      | "class"
+      | "non_json",
     pause: false,
     load: "" as "" | "down" | "pause" | "limit",
   };
@@ -572,7 +617,9 @@ const worldOn = async (
               if (fault.sign) {
                 fault.sign = false;
 
-                return yield* new SessionManagerError({ reason: new Storage({ cause: new Error("unreachable") }) });
+                return yield* new SessionManagerError({
+                  reason: new Storage({ cause: new Error("unreachable") }),
+                });
               }
 
               return session;
@@ -612,7 +659,8 @@ const worldOn = async (
     1024 * 1024 * 1024,
   );
 
-  const monitors = () => Layer.mergeAll(SpanSink.layer(sink.sql, { object: process }), records, Archive.memory);
+  const monitors = () =>
+    Layer.mergeAll(SpanSink.layer(sink.sql, { object: process }), records, Archive.memory);
   const base = () => Layer.mergeAll(data(), sessions(), monitors());
 
   // Lose only the reply to a real answer append. The inbox row remains on disk.
@@ -778,7 +826,9 @@ const worldOn = async (
                   ...loaded,
                   // A new delivery limit is a journal change the load saves.
                   declaration:
-                    fault.load === "limit" ? { ...loaded.declaration, maxDeliveries: 7 } : loaded.declaration,
+                    fault.load === "limit"
+                      ? { ...loaded.declaration, maxDeliveries: 7 }
+                      : loaded.declaration,
                   execution: options.execution?.(loaded.execution) ?? loaded.execution,
                 };
               }),
@@ -793,7 +843,10 @@ const worldOn = async (
             // A view the runner published that is not a Model is a bug under test, so it stays a defect.
             const decoded =
               update.type === "whole"
-                ? { ...update, view: yield* Effect.orDie(Schema.decodeUnknownEffect(Model)(update.view)) }
+                ? {
+                    ...update,
+                    view: yield* Effect.orDie(Schema.decodeUnknownEffect(Model)(update.view)),
+                  }
                 : update;
 
             updates.push(structuredClone(decoded));
@@ -864,7 +917,12 @@ const worldOn = async (
 
                 return answer;
               }),
-            commit: (id: string, session: { readonly parent: string }, stream: string, event: { _tag: string }) =>
+            commit: (
+              id: string,
+              session: { readonly parent: string },
+              stream: string,
+              event: { _tag: string },
+            ) =>
               Effect.gen(function* () {
                 calls.push({ kind: event._tag, id, parent: session.parent });
                 const checked = yield* s.receipt(id, session.parent, process, event._tag);
@@ -1033,8 +1091,13 @@ const worldOn = async (
 
 // One case: its body builds worlds on disks that the test's scope gives back.
 const onDisks = <A>(
-  body: (world: (options?: Parameters<typeof worldOn>[1]) => ReturnType<typeof worldOn>) => Promise<A>,
-) => disks.pipe(Effect.flatMap((disks) => Effect.promise(() => body((options) => worldOn(disks, options)))));
+  body: (
+    world: (options?: Parameters<typeof worldOn>[1]) => ReturnType<typeof worldOn>,
+  ) => Promise<A>,
+) =>
+  disks.pipe(
+    Effect.flatMap((disks) => Effect.promise(() => body((options) => worldOn(disks, options)))),
+  );
 
 describe("ticket 884, fabrika/ brain mail", () => {
   // Independent of the new helper: this is the reserved wire format in A-BrainMail.
@@ -1057,12 +1120,16 @@ describe("ticket 884, fabrika/ brain mail", () => {
             for (const [index, msg] of msgs.entries()) {
               // Keep every move within the real program's refusal limit.
               const next = { ...msg, n: Math.abs(msg.n % 10) };
-              expect(yield* appendNotice(notice(String(index)), next)).toMatchObject({ _tag: "placed" });
+              expect(yield* appendNotice(notice(String(index)), next)).toMatchObject({
+                _tag: "placed",
+              });
               [model] = applyCell(machine, model, next);
               expect((yield* r.open(`notice-${index}`)).view).toEqual(model);
             }
 
-            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual(Arr.map(msgs, (_, i) => notice(String(i))));
+            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual(
+              Arr.map(msgs, (_, i) => notice(String(i))),
+            );
           }).pipe(Effect.provide(w.layer())),
         );
         w.reopen();
@@ -1104,14 +1171,24 @@ describe("ticket 884, fabrika/ brain mail", () => {
 
             const mailbox = yield* Mailbox;
             expect(
-              yield* mailbox.send(NAME, notice("mail"), { ...Tag.cases.add.make({}), n: 7 }, from({ by: by.key })),
+              yield* mailbox.send(
+                NAME,
+                notice("mail"),
+                { ...Tag.cases.add.make({}), n: 7 },
+                from({ by: by.key }),
+              ),
             ).toEqual({
               _tag: "refused",
               reason: "forbidden",
             });
             expect(yield* inbox).toEqual([]);
             expect(
-              yield* mailbox.send(NAME, "plain-mail", { ...Tag.cases.add.make({}), n: 7 }, from({ by: by.key })),
+              yield* mailbox.send(
+                NAME,
+                "plain-mail",
+                { ...Tag.cases.add.make({}), n: 7 },
+                from({ by: by.key }),
+              ),
             ).toMatchObject({
               _tag: "placed",
             });
@@ -1134,7 +1211,12 @@ describe("ticket 884, fabrika/ brain mail", () => {
               Tag.cases.unknown.make({}),
               { ...Tag.cases.add.make({}), n: "bad" },
               { ...Tag.cases.timer.make({}), at: 42 },
-              { ...Tag.cases.work_ok.make({}), cmd: { ...Tag.cases.work.make({}), n: 1 }, value: 1, at: 42 },
+              {
+                ...Tag.cases.work_ok.make({}),
+                cmd: { ...Tag.cases.work.make({}), n: 1 },
+                value: 1,
+                at: 42,
+              },
               null,
               { ...Tag.cases.add.make({}), n: 7, parent: "forged" },
               Tag.cases.throw.make({}),
@@ -1189,7 +1271,12 @@ describe("ticket 884, fabrika/ brain mail", () => {
             const r = yield* w.ProgramRunner;
             const before = (yield* r.open("before")).view;
             const mailbox = yield* Mailbox;
-            yield* mailbox.send(NAME, "throwing-port", { ...Tag.cases.add.make({}), n: -n }, from());
+            yield* mailbox.send(
+              NAME,
+              "throwing-port",
+              { ...Tag.cases.add.make({}), n: -n },
+              from(),
+            );
             expect((yield* r.open("bad-port")).view).toEqual(before);
             expect((yield* r.open("after-bad-port")).view).toEqual(before);
             expect(checked).toEqual([-n]);
@@ -1204,7 +1291,10 @@ describe("ticket 884, fabrika/ brain mail", () => {
             expect((yield* r.open("good-port")).view).toEqual({ ...before, count: 1 });
             expect(checked).toEqual([-n, n + 1]);
             expect((yield* r.open("after-good-port")).view).toEqual({ ...before, count: 1 });
-            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual([notice("bypass-port"), "good-port"]);
+            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual([
+              notice("bypass-port"),
+              "good-port",
+            ]);
             expect(Arr.filter(yield* read(PROCESS), (row) => row._tag === "down")).toEqual([]);
           }).pipe(Effect.provide(w.layer())),
         );
@@ -1237,7 +1327,8 @@ describe("ticket 884, fabrika/ brain mail", () => {
           execution: (actual) => ({
             ...actual,
             admit: (m) => (failing && point === "admit" ? Effect.fail(error) : actual.admit(m)),
-            step: (model, m) => (failing && point === "step" ? Effect.fail(error) : actual.step(model, m)),
+            step: (model, m) =>
+              failing && point === "step" ? Effect.fail(error) : actual.step(model, m),
           }),
         });
 
@@ -1247,7 +1338,11 @@ describe("ticket 884, fabrika/ brain mail", () => {
             const before = (yield* r.open("before")).view;
             const mailbox = yield* Mailbox;
             yield* mailbox.send(NAME, "retry-mail", { ...Tag.cases.add.make({}), n }, from());
-            expect(yield* failure(r.open("failed"))).toMatchObject({ _tag: "ProgramDown", reason: "step", source });
+            expect(yield* failure(r.open("failed"))).toMatchObject({
+              _tag: "ProgramDown",
+              reason: "step",
+              source,
+            });
             expect(yield* steps).toEqual([]);
             expect(yield* ProcessStore.use((s) => s.placed("retry-mail"))).toBeNull();
             failing = false;
@@ -1255,7 +1350,10 @@ describe("ticket 884, fabrika/ brain mail", () => {
             expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual(["retry-mail"]);
             yield* mailbox.send(NAME, "later-mail", { ...Tag.cases.add.make({}), n: 1 }, from());
             expect((yield* r.open("later")).view).toEqual({ ...before, count: n + 1 });
-            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual(["retry-mail", "later-mail"]);
+            expect(Arr.map(yield* steps, (row) => body(row).input)).toEqual([
+              "retry-mail",
+              "later-mail",
+            ]);
             expect(Arr.filter(yield* read(PROCESS), (row) => row._tag === "down")).toEqual([]);
           }).pipe(Effect.provide(w.layer())),
         );
@@ -1277,11 +1375,19 @@ describe("P11 activity durability, experiment 231", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const r: Runner = yield* w.ProgramRunner;
-          expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({ _tag: "accepted" });
+          expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({
+            _tag: "accepted",
+          });
           const step = activity.calls.indexOf("step");
           expect(step).toBeGreaterThanOrEqual(0);
           expect(activity.calls.slice(0, step + 1).slice(-3)).toEqual([
-            { put: Activity.cases.stepping.make({ process: PROCESS, letter: "letter-1", build: BUILD }) },
+            {
+              put: Activity.cases.stepping.make({
+                process: PROCESS,
+                letter: "letter-1",
+                build: BUILD,
+              }),
+            },
             "sync",
             "step",
           ]);
@@ -1312,7 +1418,9 @@ describe("P11 activity durability, experiment 231", () => {
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
-                expect(yield* failure(r.msg(w.input(1, { ...Tag.cases.add.make({}), n: value })))).toMatchObject({
+                expect(
+                  yield* failure(r.msg(w.input(1, { ...Tag.cases.add.make({}), n: value }))),
+                ).toMatchObject({
                   _tag: "ProgramDown",
                   reason: "step",
                 });
@@ -1334,68 +1442,74 @@ describe("P11 activity durability, experiment 231", () => {
 });
 
 describe("p14 turns and watcher revisions", () => {
-  it.live("plant, keep every client forever: the 1,025th opens and evicts the least recently seen", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
+  it.live(
+    "plant, keep every client forever: the 1,025th opens and evicts the least recently seen",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
 
-          for (let n = 0; n < 1024; n++) {
-            yield* r.open(`client-${n}`);
-          }
-
-          // Refresh the first client, so insertion order alone picks the wrong eviction.
-          yield* r.open("client-0");
-          expect(yield* r.open("client-1024")).toEqual({ rev: 0, view: initial });
-          yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
-          expect(w.published.get("client-1")).toEqual([{ type: "whole", rev: 0, view: initial }]);
-
-          for (let n = 0; n <= 1024; n++) {
-            if (n === 1) {
-              continue;
+            for (let n = 0; n < 1024; n++) {
+              yield* r.open(`client-${n}`);
             }
 
-            expect(w.published.get(`client-${n}`)?.at(-1)).toMatchObject({
-              type: "patch",
-              base: 0,
-              rev: 1,
-            });
-          }
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+            // Refresh the first client, so insertion order alone picks the wrong eviction.
+            yield* r.open("client-0");
+            expect(yield* r.open("client-1024")).toEqual({ rev: 0, view: initial });
+            yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
+            expect(w.published.get("client-1")).toEqual([{ type: "whole", rev: 0, view: initial }]);
+
+            for (let n = 0; n <= 1024; n++) {
+              if (n === 1) {
+                continue;
+              }
+
+              expect(w.published.get(`client-${n}`)?.at(-1)).toMatchObject({
+                type: "patch",
+                base: 0,
+                rev: 1,
+              });
+            }
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
-  it.live("plant, remove the permit: concurrent bursts accept every input once with consecutive positions", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          yield* r.open("a");
-          yield* r.open("b");
-          const messages = Array.from({ length: 24 }, (_, i) => w.input(i + 1, { ...Tag.cases.add.make({}), n: 1 }));
-
-          const answers = yield* Effect.forEach(messages, (m) => r.msg(m), {
-            concurrency: "unbounded",
-          });
-
-          expect(Arr.every(answers, (a) => a._tag === "accepted")).toBe(true);
-          expect(Arr.map(answers, (a) => (a._tag === "accepted" ? a.pos : -1)).sort((a, b) => a - b)).toEqual(
-            Array.from({ length: 24 }, (_, i) => i + 1),
-          );
-          expect(yield* inbox).toHaveLength(24);
-          expect((yield* r.open("inspect")).view.count).toBe(24);
-
-          for (const client of ["a", "b"]) {
-            const updates = w.published.get(client);
-            expect(updates === undefined ? undefined : Arr.map(updates, (u) => u.rev)).toEqual(
-              Array.from({ length: 25 }, (_, i) => i),
+  it.live(
+    "plant, remove the permit: concurrent bursts accept every input once with consecutive positions",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            yield* r.open("a");
+            yield* r.open("b");
+            const messages = Array.from({ length: 24 }, (_, i) =>
+              w.input(i + 1, { ...Tag.cases.add.make({}), n: 1 }),
             );
-          }
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+
+            const answers = yield* Effect.forEach(messages, (m) => r.msg(m), {
+              concurrency: "unbounded",
+            });
+
+            expect(Arr.every(answers, (a) => a._tag === "accepted")).toBe(true);
+            expect(
+              Arr.map(answers, (a) => (a._tag === "accepted" ? a.pos : -1)).sort((a, b) => a - b),
+            ).toEqual(Array.from({ length: 24 }, (_, i) => i + 1));
+            expect(yield* inbox).toHaveLength(24);
+            expect((yield* r.open("inspect")).view.count).toBe(24);
+
+            for (const client of ["a", "b"]) {
+              const updates = w.published.get(client);
+              expect(updates === undefined ? undefined : Arr.map(updates, (u) => u.rev)).toEqual(
+                Array.from({ length: 25 }, (_, i) => i),
+              );
+            }
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
   it.live("plant, confuse global rev with inbox pos: unrelated writes cause no watcher gaps", () =>
     onDisks(async (world) => {
@@ -1409,7 +1523,9 @@ describe("p14 turns and watcher revisions", () => {
           yield* ledger.append("elsewhere", "noise", lineFor(from(), { _tag: "noise" }));
           yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 3 }));
           const updates = w.published.get("a");
-          expect(updates === undefined ? undefined : Arr.map(updates, (u) => u.rev)).toEqual([0, 1, 2]);
+          expect(updates === undefined ? undefined : Arr.map(updates, (u) => u.rev)).toEqual([
+            0, 1, 2,
+          ]);
           expect((yield* r.open("inspect")).view.count).toBe(5);
         }).pipe(Effect.provide(w.layer())),
       );
@@ -1419,7 +1535,11 @@ describe("p14 turns and watcher revisions", () => {
 
 describe("p22 refusal and p25 thrown steps", () => {
   for (const [label, msg, answer] of [
-    ["bad fresh shape", { ...Tag.cases.add.make({}), n: "bad" }, { _tag: "refused", reason: "bad_msg" }],
+    [
+      "bad fresh shape",
+      { ...Tag.cases.add.make({}), n: "bad" },
+      { _tag: "refused", reason: "bad_msg" },
+    ],
     [
       "program refusal",
       { ...Tag.cases.add.make({}), n: 1001 },
@@ -1429,7 +1549,10 @@ describe("p22 refusal and p25 thrown steps", () => {
     it.effect.prop(
       `plant, append before refusal: ${label} changes no history, view or Cmd`,
       {
-        generated: label === "program refusal" ? Schema.Int.check(Schema.isGreaterThan(1000)) : Schema.String,
+        generated:
+          label === "program refusal"
+            ? Schema.Int.check(Schema.isGreaterThan(1000))
+            : Schema.String,
       },
       ({ generated }) =>
         Effect.forEach(
@@ -1508,7 +1631,12 @@ describe("p22 refusal and p25 thrown steps", () => {
                   ["bad", poison],
                   ["good-b", 2],
                 ] as const) {
-                  const sent = yield* m.send(NAME, id, { ...Tag.cases.add.make({}), n: value }, from());
+                  const sent = yield* m.send(
+                    NAME,
+                    id,
+                    { ...Tag.cases.add.make({}), n: value },
+                    from(),
+                  );
 
                   if (sent._tag === "placed") {
                     placed.push({ id, rev: sent.rev, pos: sent.pos });
@@ -1517,13 +1645,21 @@ describe("p22 refusal and p25 thrown steps", () => {
 
                 // These letters were accepted before the saved model. Only accepted poison is down.
                 yield* ProcessStore.use((s) =>
-                  s.save({ saved: { v: 1, build: BUILD, model: initial, after: 0 }, turn: null, cmds: [] }, placed),
+                  s.save(
+                    {
+                      saved: { v: 1, build: BUILD, model: initial, after: 0 },
+                      turn: null,
+                      cmds: [],
+                    },
+                    placed,
+                  ),
                 );
               }).pipe(
                 Effect.provide(
-                  Layer.mergeAll(Mailbox.layer, ProcessStore.layer(w.store.sql, { process: PROCESS })).pipe(
-                    Layer.provide(w.base()),
-                  ),
+                  Layer.mergeAll(
+                    Mailbox.layer,
+                    ProcessStore.layer(w.store.sql, { process: PROCESS }),
+                  ).pipe(Layer.provide(w.base())),
                 ),
               ),
             );
@@ -1535,7 +1671,9 @@ describe("p22 refusal and p25 thrown steps", () => {
                   _tag: "ProgramDown",
                   reason: "saved_letter",
                 });
-                expect(yield* failure(r.msg(w.input(4, { ...Tag.cases.add.make({}), n: 3 })))).toMatchObject({
+                expect(
+                  yield* failure(r.msg(w.input(4, { ...Tag.cases.add.make({}), n: 3 }))),
+                ).toMatchObject({
                   _tag: "ProgramDown",
                 });
                 expect(yield* inbox).toEqual(before);
@@ -1551,8 +1689,18 @@ describe("p22 refusal and p25 thrown steps", () => {
 
 describe("p35 Cmd order, replay and recorded failures", () => {
   for (const [mode, ok, answer, failures] of [
-    ["tagged", Schema.Int, { ...Tag.cases.work_err.make({}), error: { _tag: "disk" }, reason: "disk" }, ["disk"]],
-    ["class", Schema.Struct({ n: Schema.Int }), { ...Tag.cases.work_ok.make({}), value: { n: 29 } }, []],
+    [
+      "tagged",
+      Schema.Int,
+      { ...Tag.cases.work_err.make({}), error: { _tag: "disk" }, reason: "disk" },
+      ["disk"],
+    ],
+    [
+      "class",
+      Schema.Struct({ n: Schema.Int }),
+      { ...Tag.cases.work_ok.make({}), value: { n: 29 } },
+      [],
+    ],
     [
       "non_json",
       Schema.Unknown,
@@ -1587,7 +1735,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
               await Effect.runPromise(
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
-                  expect(yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value }))).toMatchObject({
+                  expect(
+                    yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value })),
+                  ).toMatchObject({
                     _tag: "accepted",
                   });
                   const answers = yield* resultLetters;
@@ -1620,7 +1770,10 @@ describe("p35 Cmd order, replay and recorded failures", () => {
               await Effect.runPromise(
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
-                  expect((yield* r.open("after-wake")).view).toMatchObject({ replies: 1, failures });
+                  expect((yield* r.open("after-wake")).view).toMatchObject({
+                    replies: 1,
+                    failures,
+                  });
                   expect(yield* resultLetters).toHaveLength(1);
                   expect(w.workCalls()).toBe(1);
                 }).pipe(Effect.provide(w.layer())),
@@ -1638,7 +1791,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const r: Runner = yield* w.ProgramRunner;
-          expect(yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 17 }))).toMatchObject({ _tag: "accepted" });
+          expect(yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 17 }))).toMatchObject({
+            _tag: "accepted",
+          });
           expect(w.workCalls()).toBe(1);
           expect(yield* resultLetters).toHaveLength(1);
           expect((yield* r.open("a")).view.replies).toBe(1);
@@ -1657,8 +1812,12 @@ describe("p35 Cmd order, replay and recorded failures", () => {
             const r: Runner = yield* w.ProgramRunner;
             yield* r.open("a");
             const alarmCount = w.alarms.length;
-            const result = yield* Effect.exit(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 19 })));
-            expect(Exit.isFailure(result) || (Exit.isSuccess(result) && result.value._tag === "refused")).toBe(true);
+            const result = yield* Effect.exit(
+              r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 19 })),
+            );
+            expect(
+              Exit.isFailure(result) || (Exit.isSuccess(result) && result.value._tag === "refused"),
+            ).toBe(true);
             expect(w.workCalls()).toBe(0);
             expect(yield* inbox).toEqual([]);
             expect(w.published.get("a")).toHaveLength(1);
@@ -1691,7 +1850,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
                   yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value }));
                   const answers = yield* resultLetters;
                   expect(answers).toHaveLength(1);
-                  expect(answers[0]?.body).toMatchObject({ m: { ...Tag.cases.work_err.make({}), reason } });
+                  expect(answers[0]?.body).toMatchObject({
+                    m: { ...Tag.cases.work_err.make({}), reason },
+                  });
                   expect((yield* r.open("inspect")).view.replies).toBe(1);
                 }).pipe(Effect.provide(w.layer())),
               );
@@ -1729,8 +1890,12 @@ describe("p35 Cmd order, replay and recorded failures", () => {
                   expect(yield* resultLetters).toHaveLength(1);
                   expect((yield* resultLetters)[0]?.body).toMatchObject({
                     m: {
-                      ...(value === "fabrika/chaos" ? Tag.cases.fire_ok : Tag.cases.fire_err).make({}),
-                      ...(value === "fabrika/chaos" ? {} : { error: { _tag: "bad_cmd" }, reason: "bad_cmd" }),
+                      ...(value === "fabrika/chaos" ? Tag.cases.fire_ok : Tag.cases.fire_err).make(
+                        {},
+                      ),
+                      ...(value === "fabrika/chaos"
+                        ? {}
+                        : { error: { _tag: "bad_cmd" }, reason: "bad_cmd" }),
                     },
                   });
                 }).pipe(Effect.provide(w.layer())),
@@ -1742,47 +1907,54 @@ describe("p35 Cmd order, replay and recorded failures", () => {
     );
   }
 
-  it.live("plant, execute folded Cmds: wake rebuilds state from inbox without calling handlers", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const sent = yield* Mailbox.use((m) =>
-            m.send(NAME, "prior-work", { ...Tag.cases.work.make({}), n: 27 }, from()),
-          );
-
-          expect(sent._tag).toBe("placed");
-
-          if (sent._tag === "placed") {
-            yield* ProcessStore.use((s) =>
-              s.save({ saved: { v: 1, build: BUILD, model: initial, after: 0 }, turn: null, cmds: [] }, [
-                { id: "prior-work", rev: sent.rev, pos: sent.pos },
-              ]),
+  it.live(
+    "plant, execute folded Cmds: wake rebuilds state from inbox without calling handlers",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const sent = yield* Mailbox.use((m) =>
+              m.send(NAME, "prior-work", { ...Tag.cases.work.make({}), n: 27 }, from()),
             );
-          }
-        }).pipe(
-          Effect.provide(
-            Layer.mergeAll(Mailbox.layer, ProcessStore.layer(w.store.sql, { process: PROCESS })).pipe(
-              Layer.provide(w.base()),
+
+            expect(sent._tag).toBe("placed");
+
+            if (sent._tag === "placed") {
+              yield* ProcessStore.use((s) =>
+                s.save(
+                  { saved: { v: 1, build: BUILD, model: initial, after: 0 }, turn: null, cmds: [] },
+                  [{ id: "prior-work", rev: sent.rev, pos: sent.pos }],
+                ),
+              );
+            }
+          }).pipe(
+            Effect.provide(
+              Layer.mergeAll(
+                Mailbox.layer,
+                ProcessStore.layer(w.store.sql, { process: PROCESS }),
+              ).pipe(Layer.provide(w.base())),
             ),
           ),
-        ),
-      );
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          yield* r.open("a");
-          expect(w.workCalls()).toBe(0);
-          expect(yield* resultLetters).toHaveLength(0);
-          expect(yield* inbox).toHaveLength(1);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+        );
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            yield* r.open("a");
+            expect(w.workCalls()).toBe(0);
+            expect(yield* resultLetters).toHaveLength(0);
+            expect(yield* inbox).toHaveLength(1);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
   it.effect.prop(
     "A-Timer: asking for the same wake after a new input delivers a second timer with its own arrival",
     {
-      asked: Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))]),
+      asked: Schema.Union([
+        Schema.Literal(0),
+        Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+      ]),
       lag: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
     },
     ({ asked, lag }) =>
@@ -1838,7 +2010,10 @@ describe("p35 Cmd order, replay and recorded failures", () => {
   it.effect.prop(
     "A-Timer: a due repeated after a failed step keeps one letter and its first arrival",
     {
-      asked: Schema.Union([Schema.Literal(0), Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))]),
+      asked: Schema.Union([
+        Schema.Literal(0),
+        Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
+      ]),
       lag: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 })),
     },
     ({ asked, lag }) =>
@@ -1915,7 +2090,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
             const before = [...w.alarms];
 
             const failing =
-              fault === "ledger" ? "SELECT checkpoint FROM process_state" : "INSERT INTO process_recovery";
+              fault === "ledger"
+                ? "SELECT checkpoint FROM process_state"
+                : "INSERT INTO process_recovery";
 
             w.store.fault.query = (q) => Str.startsWith(failing)(q);
             w.store.fault.once = fault === "ledger" || fault === "recovery";
@@ -1944,7 +2121,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
 
               expect(failed).toBe(failure);
               expect(w.store.fault.once).toBe(false);
-              expect(w.alarms).toEqual(retries ? [...before, now + w.policy.backoff.minMs] : before);
+              expect(w.alarms).toEqual(
+                retries ? [...before, now + w.policy.backoff.minMs] : before,
+              );
             }).pipe(Effect.provide(w.layer()));
           }),
         { concurrency: 1, discard: true },
@@ -2002,7 +2181,9 @@ describe("p35 Cmd order, replay and recorded failures", () => {
           expect(w.workCalls()).toBe(1);
           expect((yield* r.open("a")).view).toMatchObject({ count: 1, replies: 1, wake: 50 });
           expect(
-            Arr.filter(yield* inbox, (row) => Str.includes('"_tag":"timer"')(JSON.stringify(row.body))),
+            Arr.filter(yield* inbox, (row) =>
+              Str.includes('"_tag":"timer"')(JSON.stringify(row.body)),
+            ),
           ).toHaveLength(1);
           expect(w.alarms.at(-1)).toBe(50);
         }).pipe(Effect.provide(w.layer())),
@@ -2018,42 +2199,49 @@ describe("p35 Cmd order, replay and recorded failures", () => {
       );
     }),
   );
-  it.live("plant, re-fire an unanswered dispatch: an interrupted handler remains visible after wake", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      w.fault.pause = true;
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          const running = yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 31 })).pipe(Effect.forkChild);
-          yield* Deferred.await(w.entered);
-          yield* Fiber.interrupt(running);
-          expect(w.workCalls()).toBe(1);
-          expect(yield* resultLetters).toHaveLength(0);
-        }).pipe(Effect.provide(w.layer())),
-      );
-      w.reopen();
-      w.fault.pause = false;
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          expect((yield* r.open("a")).rev).toBe(1);
-          expect(w.workCalls()).toBe(1);
-          expect(yield* resultLetters).toHaveLength(0);
-          const tables = w.store.db().prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-
-          const saved = Arr.map(tables, ({ name }) =>
-            w.store
+  it.live(
+    "plant, re-fire an unanswered dispatch: an interrupted handler remains visible after wake",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        w.fault.pause = true;
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            const running = yield* r
+              .msg(w.input(1, { ...Tag.cases.work.make({}), n: 31 }))
+              .pipe(Effect.forkChild);
+            yield* Deferred.await(w.entered);
+            yield* Fiber.interrupt(running);
+            expect(w.workCalls()).toBe(1);
+            expect(yield* resultLetters).toHaveLength(0);
+          }).pipe(Effect.provide(w.layer())),
+        );
+        w.reopen();
+        w.fault.pause = false;
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            expect((yield* r.open("a")).rev).toBe(1);
+            expect(w.workCalls()).toBe(1);
+            expect(yield* resultLetters).toHaveLength(0);
+            const tables = w.store
               .db()
-              .prepare(`SELECT * FROM "${String(name)}"`)
-              .all(),
-          );
+              .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+              .all();
 
-          expect(Formatter.formatJson(saved)).toContain("dispatched");
-          expect(Formatter.formatJson(saved)).toContain("31");
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+            const saved = Arr.map(tables, ({ name }) =>
+              w.store
+                .db()
+                .prepare(`SELECT * FROM "${String(name)}"`)
+                .all(),
+            );
+
+            expect(Formatter.formatJson(saved)).toContain("dispatched");
+            expect(Formatter.formatJson(saved)).toContain("31");
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
 });
 
@@ -2067,7 +2255,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
         (value) =>
           onDisks(async (world) => {
             const w = await world();
-            const person = w.input(1, { ...Tag.cases.request.make({}), token: "person", tag: "answered" });
+            const person = w.input(1, {
+              ...Tag.cases.request.make({}),
+              token: "person",
+              tag: "answered",
+            });
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
@@ -2077,7 +2269,12 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                   yield* m.send(
                     NAME,
                     "borrowed-mail",
-                    { ...Tag.cases.request.make({}), token: value, parent: person.envelope.id, tag: "answered" },
+                    {
+                      ...Tag.cases.request.make({}),
+                      token: value,
+                      parent: person.envelope.id,
+                      tag: "answered",
+                    },
                     from({ by: writer("agent").key }),
                   ),
                 ).toMatchObject({ _tag: "placed" });
@@ -2086,7 +2283,9 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 expect(yield* ProcessStore.use((s) => s.placed("borrowed-mail"))).toBeNull();
                 expect(yield* events).toEqual([]);
                 expect(w.signCalls).toEqual([]);
-                expect(w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n).toBe(0);
+                expect(
+                  w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n,
+                ).toBe(0);
                 // Mail still works on a public port; only the borrowed parent is refused.
                 yield* m.send(NAME, "ordinary-mail", { ...Tag.cases.add.make({}), n: 2 }, from());
                 expect((yield* r.open("ordinary")).view.count).toBe(2);
@@ -2099,33 +2298,45 @@ describe("p69 sender survives queued work and Cmd replies", () => {
   );
 
   for (const as of ["person", "agent"] as const) {
-    it.live(`p69 plant, admit person-only mail: mail from ${as} cannot use a person-only port`, () =>
-      onDisks(async (world) => {
-        const w = await world();
-        Object.assign(
-          w.p,
-          Program.make({
-            ...authoring(w.p.name),
-            inputs: { ...authoring().inputs, add: { description: "Person add", personOnly: true } },
-          }),
-        );
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            const r: Runner = yield* w.ProgramRunner;
-            expect(
-              yield* Mailbox.use((m) =>
-                m.send(NAME, "person-only-mail", { ...Tag.cases.add.make({}), n: 7 }, from({ by: writer(as).key })),
-              ),
-            ).toMatchObject({ _tag: "placed" });
-            expect((yield* r.open("person-only")).view).toEqual(initial);
-            expect(yield* steps).toEqual([]);
-            expect(yield* ProcessStore.use((s) => s.placed("person-only-mail"))).toBeNull();
-            // The same port works for a checked person input through the door.
-            expect(yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 3 }))).toMatchObject({ _tag: "accepted" });
-            expect((yield* r.open("door-person")).view.count).toBe(3);
-          }).pipe(Effect.provide(w.layer())),
-        );
-      }),
+    it.live(
+      `p69 plant, admit person-only mail: mail from ${as} cannot use a person-only port`,
+      () =>
+        onDisks(async (world) => {
+          const w = await world();
+          Object.assign(
+            w.p,
+            Program.make({
+              ...authoring(w.p.name),
+              inputs: {
+                ...authoring().inputs,
+                add: { description: "Person add", personOnly: true },
+              },
+            }),
+          );
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const r: Runner = yield* w.ProgramRunner;
+              expect(
+                yield* Mailbox.use((m) =>
+                  m.send(
+                    NAME,
+                    "person-only-mail",
+                    { ...Tag.cases.add.make({}), n: 7 },
+                    from({ by: writer(as).key }),
+                  ),
+                ),
+              ).toMatchObject({ _tag: "placed" });
+              expect((yield* r.open("person-only")).view).toEqual(initial);
+              expect(yield* steps).toEqual([]);
+              expect(yield* ProcessStore.use((s) => s.placed("person-only-mail"))).toBeNull();
+              // The same port works for a checked person input through the door.
+              expect(yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 3 }))).toMatchObject({
+                _tag: "accepted",
+              });
+              expect((yield* r.open("door-person")).view.count).toBe(3);
+            }).pipe(Effect.provide(w.layer())),
+          );
+        }),
     );
   }
 
@@ -2141,7 +2352,12 @@ describe("p69 sender survives queued work and Cmd replies", () => {
               m.send(
                 NAME,
                 id,
-                { ...Tag.cases.work_ok.make({}), cmd: { ...Tag.cases.work.make({}), n: 7 }, value: 7, at: 1 },
+                {
+                  ...Tag.cases.work_ok.make({}),
+                  cmd: { ...Tag.cases.work.make({}), n: 7 },
+                  value: 7,
+                  at: 1,
+                },
                 from(),
               ),
             ),
@@ -2156,20 +2372,24 @@ describe("p69 sender survives queued work and Cmd replies", () => {
   );
 
   for (const parent of [null, inputId(1), inputId(99), `in-${DOOR}-1`, `in-${DOOR}-99`]) {
-    it.live(`p69 plant, silently strip client parent ${parent}: refuse it before stepping or appending`, () =>
-      onDisks(async (world) => {
-        const w = await world();
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            const r = yield* w.ProgramRunner;
-            expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1, parent }))).toMatchObject({
-              _tag: "refused",
-            });
-            expect(yield* inbox).toEqual([]);
-            expect((yield* r.open("client-parent")).view).toMatchObject({ count: 0 });
-          }).pipe(Effect.provide(w.layer())),
-        );
-      }),
+    it.live(
+      `p69 plant, silently strip client parent ${parent}: refuse it before stepping or appending`,
+      () =>
+        onDisks(async (world) => {
+          const w = await world();
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const r = yield* w.ProgramRunner;
+              expect(
+                yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1, parent })),
+              ).toMatchObject({
+                _tag: "refused",
+              });
+              expect(yield* inbox).toEqual([]);
+              expect((yield* r.open("client-parent")).view).toMatchObject({ count: 0 });
+            }).pipe(Effect.provide(w.layer())),
+          );
+        }),
     );
   }
 
@@ -2191,7 +2411,12 @@ describe("p69 sender survives queued work and Cmd replies", () => {
 
             const agent = w.input(
               2,
-              { ...Tag.cases.request.make({}), token: value, parent: person.envelope.id, tag: "answered" },
+              {
+                ...Tag.cases.request.make({}),
+                token: value,
+                parent: person.envelope.id,
+                tag: "answered",
+              },
               "agent",
             );
 
@@ -2202,9 +2427,14 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 // program or spent a receipt. Cross-process and spent-parent guards cannot save us.
                 yield* w.deliver(person, "approve");
                 yield* w.deliver(agent, "comment");
-                expect(w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n).toBe(0);
+                expect(
+                  w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n,
+                ).toBe(0);
                 const sent = yield* r.msg(agent);
-                expect(yield* events, "an agent input must never produce a person-signed answered").toEqual([]);
+                expect(
+                  yield* events,
+                  "an agent input must never produce a person-signed answered",
+                ).toEqual([]);
                 expect(sent).toMatchObject({ _tag: "refused" });
                 expect(w.signCalls).toEqual([]);
                 expect(yield* inbox).toEqual([]);
@@ -2224,7 +2454,10 @@ describe("p69 sender survives queued work and Cmd replies", () => {
         (value) =>
           onDisks(async (world) => {
             const w = await world();
-            const Stamped = Schema.TaggedStruct("work", { n: Schema.Int, parent: Schema.optionalKey(Schema.String) });
+            const Stamped = Schema.TaggedStruct("work", {
+              n: Schema.Int,
+              parent: Schema.optionalKey(Schema.String),
+            });
             Object.assign(
               w.p,
               Program.make({
@@ -2259,9 +2492,9 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 yield* w.deliver(input, "comment");
                 expect(yield* r.msg(input)).toMatchObject({ _tag: "accepted" });
                 expect((yield* r.open("stamp")).view).toMatchObject({ note: input.envelope.id });
-                expect(Arr.map(yield* events, (row) => ({ by: row.by, parent: row.parent }))).toEqual([
-                  { by: writer("agent").key, parent: input.envelope.id },
-                ]);
+                expect(
+                  Arr.map(yield* events, (row) => ({ by: row.by, parent: row.parent })),
+                ).toEqual([{ by: writer("agent").key, parent: input.envelope.id }]);
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -2280,7 +2513,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
             const w = await world();
             w.fault.pause = true;
             const a = w.input(1, { ...Tag.cases.work.make({}), n: 37 });
-            const b = w.input(2, { ...Tag.cases.request.make({}), token: value, tag: "saved" }, "agent");
+            const b = w.input(
+              2,
+              { ...Tag.cases.request.make({}), token: value, tag: "saved" },
+              "agent",
+            );
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
@@ -2295,11 +2532,17 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 yield* Deferred.succeed(w.gate, undefined);
                 yield* Fiber.join(running);
                 const rows = yield* events;
-                expect(Arr.map(rows, (row) => ({ token: body(row).token, by: row.by, parent: row.parent }))).toEqual([
-                  { token: value, by: writer("agent").key, parent: b.envelope.id },
-                ]);
+                expect(
+                  Arr.map(rows, (row) => ({
+                    token: body(row).token,
+                    by: row.by,
+                    parent: row.parent,
+                  })),
+                ).toEqual([{ token: value, by: writer("agent").key, parent: b.envelope.id }]);
                 expect((yield* r.open("done")).view).toMatchObject({ queue: [], replies: 2 });
-                expect(w.signCalls).toMatchObject([{ parent: b.envelope.id, process: PROCESS, kind: "saved" }]);
+                expect(w.signCalls).toMatchObject([
+                  { parent: b.envelope.id, process: PROCESS, kind: "saved" },
+                ]);
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -2309,7 +2552,9 @@ describe("p69 sender survives queued work and Cmd replies", () => {
   );
   it.effect.prop(
     "plant, read expected writers from returned parents: generated inputs keep an independent sender table",
-    { generated: Schema.Array(Schema.Boolean).check(Schema.isMinLength(8), Schema.isMaxLength(16)) },
+    {
+      generated: Schema.Array(Schema.Boolean).check(Schema.isMinLength(8), Schema.isMaxLength(16)),
+    },
     ({ generated }) =>
       Effect.forEach(
         [undefined, generated],
@@ -2330,13 +2575,21 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 for (const [index, asPerson] of senders.entries()) {
                   const token = `request-${index}`;
                   const as = asPerson ? "person" : "agent";
-                  const m = w.input(index + 1, { ...Tag.cases.request.make({}), token, tag: "saved" }, as);
+                  const m = w.input(
+                    index + 1,
+                    { ...Tag.cases.request.make({}), token, tag: "saved" },
+                    as,
+                  );
                   expected.push({ token, by: writer(as).key, parent: m.envelope.id });
                   yield* w.deliver(m, "comment");
                   yield* r.msg(m);
                 }
 
-                const own = w.input(99, { ...Tag.cases.background.make({}), token: "own", tag: "polled" });
+                const own = w.input(99, {
+                  ...Tag.cases.background.make({}),
+                  token: "own",
+                  tag: "polled",
+                });
                 yield* r.msg(own);
                 expected.push({ token: "own", by: owner.key, parent: null });
                 expect(
@@ -2371,7 +2624,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
           (value) =>
             onDisks(async (world) => {
               const w = await world();
-              const i = w.input(1, { ...Tag.cases.request.make({}), token: value, tag: "answered" }, as);
+              const i = w.input(
+                1,
+                { ...Tag.cases.request.make({}), token: value, tag: "answered" },
+                as,
+              );
               await Effect.runPromise(
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
@@ -2417,19 +2674,28 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                   ...machine,
                   update: {
                     ...machine.update,
-                    request: (s: Model, m: Request) => [s, [command(m), command({ ...m, token: "second" })]],
+                    request: (s: Model, m: Request) => [
+                      s,
+                      [command(m), command({ ...m, token: "second" })],
+                    ],
                   },
                 },
               }),
             );
-            const first = w.input(1, { ...Tag.cases.request.make({}), token: value, tag: "answered" });
+            const first = w.input(1, {
+              ...Tag.cases.request.make({}),
+              token: value,
+              tag: "answered",
+            });
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
                 yield* w.deliver(first);
                 yield* r.msg(first);
                 expect(Arr.map(yield* events, (row) => body(row).token)).toEqual([value]);
-                expect((yield* resultLetters).at(-1)?.body).toMatchObject({ m: { reason: "spent" } });
+                expect((yield* resultLetters).at(-1)?.body).toMatchObject({
+                  m: { reason: "spent" },
+                });
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -2449,9 +2715,14 @@ describe("p69 sender survives queued work and Cmd replies", () => {
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
-                yield* r.msg(w.input(1, { ...Tag.cases.background.make({}), token: value, tag: "answered" }));
+                yield* r.msg(
+                  w.input(1, { ...Tag.cases.background.make({}), token: value, tag: "answered" }),
+                );
                 expect(yield* events).toEqual([]);
-                expect(w.calls, "the runner must refuse before reaching the permissive own writer").toEqual([]);
+                expect(
+                  w.calls,
+                  "the runner must refuse before reaching the permissive own writer",
+                ).toEqual([]);
                 expect((yield* resultLetters).at(-1)?.body).toMatchObject({
                   m: { reason: "person_only" },
                 });
@@ -2474,7 +2745,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
             onDisks(async (world) => {
               const w = await world();
               w.fault[lost] = true;
-              const i = w.input(1, { ...Tag.cases.request.make({}), token: value, tag: "saved" }, "agent");
+              const i = w.input(
+                1,
+                { ...Tag.cases.request.make({}), token: value, tag: "saved" },
+                "agent",
+              );
               await Effect.runPromise(
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
@@ -2487,13 +2762,15 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
                   expect(yield* r.msg(i)).toMatchObject({ _tag: "accepted" });
-                  expect(Arr.map(yield* events, (row) => ({ by: row.by, parent: row.parent }))).toEqual([
-                    { by: writer("agent").key, parent: i.envelope.id },
-                  ]);
+                  expect(
+                    Arr.map(yield* events, (row) => ({ by: row.by, parent: row.parent })),
+                  ).toEqual([{ by: writer("agent").key, parent: i.envelope.id }]);
                   expect(w.signCalls.length).toBeGreaterThanOrEqual(2);
                   expect(new Set(Arr.map(w.signCalls, (call) => call.id)).size).toBe(1);
                   expect(
-                    Arr.filter(yield* resultLetters, (row) => Str.includes("write_ok")(JSON.stringify(row.body))),
+                    Arr.filter(yield* resultLetters, (row) =>
+                      Str.includes("write_ok")(JSON.stringify(row.body)),
+                    ),
                   ).toHaveLength(1);
                 }).pipe(Effect.provide(w.layer())),
               );
@@ -2515,7 +2792,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
             const w = await world();
             w.fault.pause = true;
             const a = w.input(1, { ...Tag.cases.work.make({}), n: 41 });
-            const b = w.input(2, { ...Tag.cases.request.make({}), token: value, tag: "saved" }, "agent");
+            const b = w.input(
+              2,
+              { ...Tag.cases.request.make({}), token: value, tag: "saved" },
+              "agent",
+            );
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
@@ -2542,18 +2823,25 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                     `${PROCESS}/1/0/answer`,
                     lineFor(from({ parent: a.envelope.id }), {
                       _tag: "send",
-                      m: Schema.decodeUnknownSync(Schema.Json)(work.ok(work({ n: 41 }), 41, 1794099600003)),
+                      m: Schema.decodeUnknownSync(Schema.Json)(
+                        work.ok(work({ n: 41 }), 41, 1794099600003),
+                      ),
                     }),
                   ),
                 );
                 yield* r.open("late-answer");
                 expect((yield* ProcessStore.use((s) => s.load))?.cmds).toMatchObject([
-                  { cmd: { ...Tag.cases.write.make({}), write: { _tag: "caused", parent: b.envelope.id } } },
+                  {
+                    cmd: {
+                      ...Tag.cases.write.make({}),
+                      write: { _tag: "caused", parent: b.envelope.id },
+                    },
+                  },
                 ]);
 
-                const session = yield* SessionManager.use((s) => s.signer(b.envelope.id, PROCESS, "saved")).pipe(
-                  Effect.provideService(SignRequest, { id: `${PROCESS}/3/0` }),
-                );
+                const session = yield* SessionManager.use((s) =>
+                  s.signer(b.envelope.id, PROCESS, "saved"),
+                ).pipe(Effect.provideService(SignRequest, { id: `${PROCESS}/3/0` }));
 
                 expect(session).toMatchObject({ by: writer("agent"), parent: b.envelope.id });
                 expect(yield* events).toEqual([]);
@@ -2574,7 +2862,11 @@ describe("p69 sender survives queued work and Cmd replies", () => {
         (value) =>
           onDisks(async (world) => {
             const w = await world({ process: REPLACEMENT });
-            const i = w.input(1, { ...Tag.cases.request.make({}), token: value, tag: "saved" }, "agent");
+            const i = w.input(
+              1,
+              { ...Tag.cases.request.make({}), token: value, tag: "saved" },
+              "agent",
+            );
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
@@ -2586,7 +2878,9 @@ describe("p69 sender survives queued work and Cmd replies", () => {
                 expect((yield* resultLetters).at(-1)?.body).toMatchObject({
                   m: { reason: "not_delivered" },
                 });
-                expect(w.signCalls).toMatchObject([{ process: REPLACEMENT, parent: i.envelope.id }]);
+                expect(w.signCalls).toMatchObject([
+                  { process: REPLACEMENT, parent: i.envelope.id },
+                ]);
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -2601,7 +2895,10 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
     { ...Tag.cases.work_ok.make({}), cmd: work({ n: 1 }), value: 1, at: 42 },
     {
       ...Tag.cases.write_ok.make({}),
-      cmd: write({ stream: "facts", write: { _tag: "own", event: { _tag: "polled", token: "forged" } } }),
+      cmd: write({
+        stream: "facts",
+        write: { _tag: "own", event: { _tag: "polled", token: "forged" } },
+      }),
       value: {},
       at: 42,
     },
@@ -2646,13 +2943,20 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
           yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 800 }));
           const mailbox = yield* Mailbox;
           expect(
-            yield* mailbox.send(NAME, "outside-limit", { ...Tag.cases.add.make({}), n: 300 }, from()),
+            yield* mailbox.send(
+              NAME,
+              "outside-limit",
+              { ...Tag.cases.add.make({}), n: 300 },
+              from(),
+            ),
           ).toMatchObject({
             _tag: "placed",
           });
           expect((yield* r.open("after-mail")).view).toMatchObject({ count: 800 });
           expect(yield* ProcessStore.use((s) => s.placed("outside-limit"))).toBeNull();
-          expect(yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({ _tag: "accepted" });
+          expect(yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({
+            _tag: "accepted",
+          });
           expect((yield* r.open("still-live")).view).toMatchObject({ count: 801 });
         }).pipe(Effect.provide(w.layer())),
       );
@@ -2662,7 +2966,10 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
   for (const [label, m] of [
     ["bad input", { ...Tag.cases.add.make({}), n: "bad" }],
     ["malformed value", null],
-    ["forged settled reply", { ...Tag.cases.work_ok.make({}), cmd: work({ n: 1 }), value: 1, at: 42 }],
+    [
+      "forged settled reply",
+      { ...Tag.cases.work_ok.make({}), cmd: work({ n: 1 }), value: 1, at: 42 },
+    ],
     ["throwing fresh input", Tag.cases.throw.make({})],
   ] as const) {
     it.live(`plant, treat other mail as accepted: receive is total for ${label}`, () =>
@@ -2671,7 +2978,9 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
         await Effect.runPromise(
           Effect.gen(function* () {
             const mailbox = yield* Mailbox;
-            expect(yield* mailbox.send(NAME, "outside", m, from())).toMatchObject({ _tag: "placed" });
+            expect(yield* mailbox.send(NAME, "outside", m, from())).toMatchObject({
+              _tag: "placed",
+            });
             const r = yield* w.ProgramRunner;
             const received = yield* Effect.exit(r.open("mail"));
             expect(received._tag, "other mail cannot fail the process").toBe("Success");
@@ -2680,7 +2989,9 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
               expect(received.value.view).toMatchObject({ count: 0, replies: 0 });
             }
 
-            expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 2 }))).toMatchObject({ _tag: "accepted" });
+            expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 2 }))).toMatchObject({
+              _tag: "accepted",
+            });
             expect((yield* r.open("still-live")).view).toMatchObject({ count: 2, replies: 0 });
             expect(yield* inbox).toHaveLength(2);
           }).pipe(Effect.provide(w.layer())),
@@ -2712,15 +3023,19 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
                 ).toMatchObject({ _tag: "placed" });
                 const r = yield* w.ProgramRunner;
                 const opened = yield* Effect.exit(r.open("down-mail"));
-                expect(opened._tag, "DOWN is fresh mail, never a corrupt accepted letter").toBe("Success");
+                expect(opened._tag, "DOWN is fresh mail, never a corrupt accepted letter").toBe(
+                  "Success",
+                );
 
                 if (Exit.isSuccess(opened)) {
                   expect(opened.value.view).toMatchObject({ count: 0 });
                 }
 
-                expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({
-                  _tag: "accepted",
-                });
+                expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject(
+                  {
+                    _tag: "accepted",
+                  },
+                );
                 expect((yield* r.open("still-live")).view).toMatchObject({ count: 1 });
                 expect(Arr.filter(yield* read(PROCESS), (row) => row._tag === "down")).toEqual([]);
               }).pipe(Effect.provide(w.layer())),
@@ -2753,7 +3068,9 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
               await Effect.runPromise(
                 Effect.gen(function* () {
                   const mailbox = yield* Mailbox;
-                  expect(yield* mailbox.send(NAME, value, { ...Tag.cases.add.make({}), n: 999 }, from())).toEqual({
+                  expect(
+                    yield* mailbox.send(NAME, value, { ...Tag.cases.add.make({}), n: 999 }, from()),
+                  ).toEqual({
                     _tag: "refused",
                     reason: "forbidden",
                   });
@@ -2765,29 +3082,35 @@ describe("P11 review: fresh input, accepted history, and brain-only ids", () => 
         ),
       { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
     );
-    it.live(`plant, authorize ${id}: a caused write cannot spend a parent under a runner-owned id`, () =>
-      onDisks(async (world) => {
-        const w = await world();
-        const input = w.input(1, { ...Tag.cases.add.make({}), n: 1 });
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            yield* w.deliver(input);
-            const sessions = yield* SessionManager;
+    it.live(
+      `plant, authorize ${id}: a caused write cannot spend a parent under a runner-owned id`,
+      () =>
+        onDisks(async (world) => {
+          const w = await world();
+          const input = w.input(1, { ...Tag.cases.add.make({}), n: 1 });
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              yield* w.deliver(input);
+              const sessions = yield* SessionManager;
 
-            const refused = yield* Effect.exit(
-              sessions.signer(input.envelope.id, PROCESS, "saved").pipe(Effect.provideService(SignRequest, { id })),
-            );
+              const refused = yield* Effect.exit(
+                sessions
+                  .signer(input.envelope.id, PROCESS, "saved")
+                  .pipe(Effect.provideService(SignRequest, { id })),
+              );
 
-            expect(refused._tag, "runner ids never acquire a signing receipt").toBe("Failure");
-            expect(w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n).toBe(0);
-            expect(
-              yield* sessions
-                .signer(input.envelope.id, PROCESS, "saved")
-                .pipe(Effect.provideService(SignRequest, { id: "real-write" })),
-            ).toMatchObject({ parent: input.envelope.id });
-          }).pipe(Effect.provide(w.base())),
-        );
-      }),
+              expect(refused._tag, "runner ids never acquire a signing receipt").toBe("Failure");
+              expect(
+                w.authority.db().prepare("SELECT count(*) AS n FROM gateway_receipts").get()?.n,
+              ).toBe(0);
+              expect(
+                yield* sessions
+                  .signer(input.envelope.id, PROCESS, "saved")
+                  .pipe(Effect.provideService(SignRequest, { id: "real-write" })),
+              ).toMatchObject({ parent: input.envelope.id });
+            }).pipe(Effect.provide(w.base())),
+          );
+        }),
     );
     it.live(`plant, trust an Incoming id: a client delivery cannot claim ${id}`, () =>
       onDisks(async (world) => {
@@ -2851,7 +3174,9 @@ describe("P11 review: write boundaries, ports, and watcher bounds", () => {
                     const r = yield* w.ProgramRunner;
                     yield* w.deliver(input, "comment");
                     yield* r.msg(input);
-                    expect(w.calls, "no checked commit may be attempted on this stream").toEqual([]);
+                    expect(w.calls, "no checked commit may be attempted on this stream").toEqual(
+                      [],
+                    );
                     expect(yield* read(stream)).toEqual([]);
                     expect(Arr.map(yield* resultLetters, (row) => row.body)).toMatchObject([
                       { m: { ...Tag.cases.write_err.make({}), reason: expect.any(String) } },
@@ -2885,7 +3210,10 @@ describe("P11 review: write boundaries, ports, and watcher bounds", () => {
                     ...machine,
                     update: {
                       ...machine.update,
-                      work: (s: Model) => [s, [command({ token: "refused-commit", parent: inputId(1), tag: "saved" })]],
+                      work: (s: Model) => [
+                        s,
+                        [command({ token: "refused-commit", parent: inputId(1), tag: "saved" })],
+                      ],
                     },
                   },
                 }),
@@ -2898,7 +3226,9 @@ describe("P11 review: write boundaries, ports, and watcher bounds", () => {
                   yield* r.msg(input);
                   expect(w.calls).toHaveLength(1);
                   expect(Arr.map(yield* resultLetters, (row) => row.body)).toMatchObject([
-                    { m: { ...Tag.cases.write_err.make({}), reason: value, error: { _tag: value } } },
+                    {
+                      m: { ...Tag.cases.write_err.make({}), reason: value, error: { _tag: value } },
+                    },
                   ]);
                   expect(yield* events).toEqual([]);
                 }).pipe(Effect.provide(w.layer())),
@@ -2911,83 +3241,94 @@ describe("P11 review: write boundaries, ports, and watcher bounds", () => {
   }
 
   for (const port of ["read", "personOnly"] as const) {
-    it.live(`plant, treat port policy as documentation: ${port} port cannot accept an agent write`, () =>
-      onDisks(async (world) => {
-        const w = await world();
-        Object.assign(
-          w.p,
-          Program.make({
-            ...authoring(w.p.name),
-            inputs: {
-              add:
-                port === "read"
-                  ? Input.cases.read.make({
-                      schema: Msg,
-                      description: "Read count",
-                      answer: (v: Model) => v.count,
-                    })
-                  : { description: "Person add", personOnly: true },
-            },
-          }),
-        );
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            const r = yield* w.ProgramRunner;
-            yield* r.open("before");
-            expect(yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 4 }, "agent"))).toMatchObject({
-              _tag: "refused",
-            });
-            expect(yield* inbox).toEqual([]);
-            expect((yield* r.open("after")).view).toMatchObject({ count: 0 });
-            expect(w.published.get("before")).toHaveLength(1);
-          }).pipe(Effect.provide(w.layer())),
-        );
-      }),
+    it.live(
+      `plant, treat port policy as documentation: ${port} port cannot accept an agent write`,
+      () =>
+        onDisks(async (world) => {
+          const w = await world();
+          Object.assign(
+            w.p,
+            Program.make({
+              ...authoring(w.p.name),
+              inputs: {
+                add:
+                  port === "read"
+                    ? Input.cases.read.make({
+                        schema: Msg,
+                        description: "Read count",
+                        answer: (v: Model) => v.count,
+                      })
+                    : { description: "Person add", personOnly: true },
+              },
+            }),
+          );
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const r = yield* w.ProgramRunner;
+              yield* r.open("before");
+              expect(
+                yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 4 }, "agent")),
+              ).toMatchObject({
+                _tag: "refused",
+              });
+              expect(yield* inbox).toEqual([]);
+              expect((yield* r.open("after")).view).toMatchObject({ count: 0 });
+              expect(w.published.get("before")).toHaveLength(1);
+            }).pipe(Effect.provide(w.layer())),
+          );
+        }),
     );
   }
 
-  it.live("plant, accept unlimited client text: a 257-character id is refused before registering a watcher", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      const over = Str.repeat(257)("c");
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r = yield* w.ProgramRunner;
-          yield* r.open(Str.repeat(256)("c"));
-          expect((yield* Effect.exit(r.open(over)))._tag).toBe("Failure");
-          yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
-          expect(w.published.has(over)).toBe(false);
-          expect(w.published.get(Str.repeat(256)("c"))).toHaveLength(2);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+  it.live(
+    "plant, accept unlimited client text: a 257-character id is refused before registering a watcher",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        const over = Str.repeat(257)("c");
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r = yield* w.ProgramRunner;
+            yield* r.open(Str.repeat(256)("c"));
+            expect((yield* Effect.exit(r.open(over)))._tag).toBe("Failure");
+            yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
+            expect(w.published.has(over)).toBe(false);
+            expect(w.published.get(Str.repeat(256)("c"))).toHaveLength(2);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
-  it.live("plant, retain every client forever: watcher fanout stays bounded across repeated opens", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      // A finite test workload, not the exact product cap. A smaller refusal or eviction cap
-      // passes too. This also catches a limit that counts repeat opens as new clients.
-      const most = 1024;
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r = yield* w.ProgramRunner;
-          yield* r.open("repeat");
-
-          for (let n = 0; n <= most; n++) {
+  it.live(
+    "plant, retain every client forever: watcher fanout stays bounded across repeated opens",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        // A finite test workload, not the exact product cap. A smaller refusal or eviction cap
+        // passes too. This also catches a limit that counts repeat opens as new clients.
+        const most = 1024;
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r = yield* w.ProgramRunner;
             yield* r.open("repeat");
-          }
 
-          for (let n = 0; n <= most; n++) {
-            yield* Effect.exit(r.open(`client-${n}`));
-          }
+            for (let n = 0; n <= most; n++) {
+              yield* r.open("repeat");
+            }
 
-          w.published.clear();
-          yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
-          expect(w.published.size, "one process cannot retain every client ever opened").toBeLessThanOrEqual(most);
-          expect(w.published.size).toBeGreaterThan(0);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+            for (let n = 0; n <= most; n++) {
+              yield* Effect.exit(r.open(`client-${n}`));
+            }
+
+            w.published.clear();
+            yield* r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 1 }));
+            expect(
+              w.published.size,
+              "one process cannot retain every client ever opened",
+            ).toBeLessThanOrEqual(most);
+            expect(w.published.size).toBeGreaterThan(0);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
 });
 
@@ -3013,8 +3354,12 @@ describe("P11 recovery gaps and durable installation", () => {
               w.store.fault.once = true;
               w.store.fault.query = (q) =>
                 Str.startsWith("INSERT INTO process_state")(q) &&
-                Number(w.ledgerDisk.db().prepare("SELECT count(*) AS n FROM entries WHERE _tag='stepped'").get()?.n) >
-                  0;
+                Number(
+                  w.ledgerDisk
+                    .db()
+                    .prepare("SELECT count(*) AS n FROM entries WHERE _tag='stepped'")
+                    .get()?.n,
+                ) > 0;
             }
 
             const inspect = Effect.gen(function* () {
@@ -3023,7 +3368,11 @@ describe("P11 recovery gaps and durable installation", () => {
               expect(Arr.map(yield* inbox, (row) => row.id)).toEqual([i.id]);
               expect(w.workCalls()).toBe(0);
               expect((yield* ProcessStore.use((s) => s.load))?.cmds).toMatchObject([
-                { id: `${PROCESS}/1/0`, state: "dispatched", cmd: { ...Tag.cases.work.make({}), n: 71 } },
+                {
+                  id: `${PROCESS}/1/0`,
+                  state: "dispatched",
+                  cmd: { ...Tag.cases.work.make({}), n: 71 },
+                },
               ]);
             });
 
@@ -3081,7 +3430,9 @@ describe("P11 recovery gaps and durable installation", () => {
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r = yield* w.ProgramRunner;
-                expect(yield* failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 1 })))).toMatchObject({
+                expect(
+                  yield* failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 1 }))),
+                ).toMatchObject({
                   _tag: "LedgerError",
                 });
                 expect(yield* resultLetters).toHaveLength(1);
@@ -3105,64 +3456,77 @@ describe("P11 recovery gaps and durable installation", () => {
       ),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
-  it.live("p35 plant, drop replayed follow-ups: an answer folded on wake saves its new Cmd without running it", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      Object.assign(
-        w.p,
-        Program.make({
-          ...authoring(w.p.name),
-          machine: {
-            ...machine,
-            update: { ...machine.update, work_ok: (s: Model) => [s, [work({ n: 73 })]] },
-          },
-        }),
-      );
-      w.fault.answer = true;
-      await Effect.runPromise(
-        w.ProgramRunner.use((r) => failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 72 })))).pipe(
-          Effect.provide(w.layer()),
-        ),
-      );
-      w.reopen();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r = yield* w.ProgramRunner;
-          yield* r.open("follow-up-wake");
-          expect(w.workCalls()).toBe(1);
-          const saved = yield* ProcessStore.use((s) => s.load);
-          expect(
-            saved === null
-              ? undefined
-              : Arr.filter(saved.cmds, (cmd) => Predicate.hasProperty(cmd, "id") && cmd.id === `${PROCESS}/2/0`),
-          ).toMatchObject([{ id: `${PROCESS}/2/0`, state: "dispatched", cmd: { ...Tag.cases.work.make({}), n: 73 } }]);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+  it.live(
+    "p35 plant, drop replayed follow-ups: an answer folded on wake saves its new Cmd without running it",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        Object.assign(
+          w.p,
+          Program.make({
+            ...authoring(w.p.name),
+            machine: {
+              ...machine,
+              update: { ...machine.update, work_ok: (s: Model) => [s, [work({ n: 73 })]] },
+            },
+          }),
+        );
+        w.fault.answer = true;
+        await Effect.runPromise(
+          w.ProgramRunner.use((r) =>
+            failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: 72 }))),
+          ).pipe(Effect.provide(w.layer())),
+        );
+        w.reopen();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r = yield* w.ProgramRunner;
+            yield* r.open("follow-up-wake");
+            expect(w.workCalls()).toBe(1);
+            const saved = yield* ProcessStore.use((s) => s.load);
+            expect(
+              saved === null
+                ? undefined
+                : Arr.filter(
+                    saved.cmds,
+                    (cmd) => Predicate.hasProperty(cmd, "id") && cmd.id === `${PROCESS}/2/0`,
+                  ),
+            ).toMatchObject([
+              {
+                id: `${PROCESS}/2/0`,
+                state: "dispatched",
+                cmd: { ...Tag.cases.work.make({}), n: 73 },
+              },
+            ]);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
-  it.live("opening after a failed append clears the prepared turn without accepting its input", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      const { ProcessStore } = await import("./ProcessStore.ts");
-      w.fault.append = "before";
-      await Effect.runPromise(
-        w.ProgramRunner.use((r) => failure(r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 7 })))).pipe(
-          Effect.provide(w.layer()),
-        ),
-      );
-      w.reopen();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          expect(yield* r.open("a")).toMatchObject({ rev: 0, view: { count: 0 } });
-          expect(yield* ProcessStore.use((s) => s.load)).toMatchObject({
-            saved: { after: 0, model: { count: 0 } },
-            turn: null,
-          });
-          expect(yield* inbox).toEqual([]);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+  it.live(
+    "opening after a failed append clears the prepared turn without accepting its input",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        const { ProcessStore } = await import("./ProcessStore.ts");
+        w.fault.append = "before";
+        await Effect.runPromise(
+          w.ProgramRunner.use((r) =>
+            failure(r.msg(w.input(1, { ...Tag.cases.add.make({}), n: 7 }))),
+          ).pipe(Effect.provide(w.layer())),
+        );
+        w.reopen();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            expect(yield* r.open("a")).toMatchObject({ rev: 0, view: { count: 0 } });
+            expect(yield* ProcessStore.use((s) => s.load)).toMatchObject({
+              saved: { after: 0, model: { count: 0 } },
+              turn: null,
+            });
+            expect(yield* inbox).toEqual([]);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
   it.effect.prop(
     "an async handler result schema produces a saved bad_cmd reply",
@@ -3197,7 +3561,9 @@ describe("P11 recovery gaps and durable installation", () => {
             await Effect.runPromise(
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
-                expect((yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value })))._tag).toBe("accepted");
+                expect(
+                  (yield* r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value })))._tag,
+                ).toBe("accepted");
                 expect(Arr.map(yield* resultLetters, (row) => row.body)).toMatchObject([
                   { m: { ...Tag.cases.work_err.make({}), reason: "bad_cmd" } },
                 ]);
@@ -3209,74 +3575,100 @@ describe("P11 recovery gaps and durable installation", () => {
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
 
-  for (const cut of ["before append", "after append", "after stepped", "before checkpoint"] as const) {
-    it.live(`plant, trust a prepared model: recovery ${cut} saves one accepted input at its original placing`, () =>
+  for (const cut of [
+    "before append",
+    "after append",
+    "after stepped",
+    "before checkpoint",
+  ] as const) {
+    it.live(
+      `plant, trust a prepared model: recovery ${cut} saves one accepted input at its original placing`,
+      () =>
+        onDisks(async (world) => {
+          const w = await world();
+          const i = w.input(1, { ...Tag.cases.add.make({}), n: 7 });
+
+          if (cut === "before append") {
+            w.fault.append = "before";
+          }
+
+          if (cut === "after append") {
+            w.fault.append = "after";
+          }
+
+          if (cut === "after stepped") {
+            w.fault.record = true;
+          }
+
+          if (cut === "before checkpoint") {
+            w.store.fault.once = true;
+            w.store.fault.query = (q) =>
+              /^\s*(INSERT|UPDATE|REPLACE)/i.test(q) &&
+              Boolean(
+                w.ledgerDisk
+                  .db()
+                  .prepare("SELECT name FROM sqlite_master WHERE name='entries'")
+                  .get(),
+              ) &&
+              Number(
+                w.ledgerDisk
+                  .db()
+                  .prepare("SELECT count(*) AS n FROM entries WHERE _tag='stepped'")
+                  .get()?.n,
+              ) > 0;
+          }
+
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const r: Runner = yield* w.ProgramRunner;
+              expect(yield* failure(r.msg(i))).toMatchObject({ _tag: "LedgerError" });
+            }).pipe(Effect.provide(w.layer())),
+          );
+          w.reopen();
+          await Effect.runPromise(
+            Effect.gen(function* () {
+              const r: Runner = yield* w.ProgramRunner;
+              const answer = yield* r.msg(i);
+              const letters = yield* inbox;
+              expect(letters).toHaveLength(1);
+              expect(answer).toEqual({
+                _tag: "accepted",
+                rev: letters[0]!.rev,
+                pos: letters[0]!.pos,
+              });
+              expect(yield* r.open("a")).toMatchObject({
+                rev: letters[0]!.pos,
+                view: { count: 7 },
+              });
+              expect(yield* steps).toHaveLength(1);
+              expect((yield* steps)[0]).toMatchObject({
+                body: { input: i.id, pos: 1 },
+                build: BUILD,
+              });
+              expect(w.workCalls()).toBe(0);
+            }).pipe(Effect.provide(w.layer())),
+          );
+        }),
+    );
+  }
+
+  it.live(
+    "plant, check refusal before duplicate id: resend returns the original placing despite later state",
+    () =>
       onDisks(async (world) => {
         const w = await world();
-        const i = w.input(1, { ...Tag.cases.add.make({}), n: 7 });
-
-        if (cut === "before append") {
-          w.fault.append = "before";
-        }
-
-        if (cut === "after append") {
-          w.fault.append = "after";
-        }
-
-        if (cut === "after stepped") {
-          w.fault.record = true;
-        }
-
-        if (cut === "before checkpoint") {
-          w.store.fault.once = true;
-          w.store.fault.query = (q) =>
-            /^\s*(INSERT|UPDATE|REPLACE)/i.test(q) &&
-            Boolean(w.ledgerDisk.db().prepare("SELECT name FROM sqlite_master WHERE name='entries'").get()) &&
-            Number(w.ledgerDisk.db().prepare("SELECT count(*) AS n FROM entries WHERE _tag='stepped'").get()?.n) > 0;
-        }
-
-        await Effect.runPromise(
-          Effect.gen(function* () {
-            const r: Runner = yield* w.ProgramRunner;
-            expect(yield* failure(r.msg(i))).toMatchObject({ _tag: "LedgerError" });
-          }).pipe(Effect.provide(w.layer())),
-        );
-        w.reopen();
+        const i = w.input(1, { ...Tag.cases.add.make({}), n: 800 });
         await Effect.runPromise(
           Effect.gen(function* () {
             const r: Runner = yield* w.ProgramRunner;
             const answer = yield* r.msg(i);
-            const letters = yield* inbox;
-            expect(letters).toHaveLength(1);
-            expect(answer).toEqual({ _tag: "accepted", rev: letters[0]!.rev, pos: letters[0]!.pos });
-            expect(yield* r.open("a")).toMatchObject({
-              rev: letters[0]!.pos,
-              view: { count: 7 },
-            });
-            expect(yield* steps).toHaveLength(1);
-            expect((yield* steps)[0]).toMatchObject({ body: { input: i.id, pos: 1 }, build: BUILD });
-            expect(w.workCalls()).toBe(0);
+            yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 100 }));
+            expect(yield* r.msg({ ...i, seen: 999999, sentAt: "retry clock" })).toEqual(answer);
+            expect((yield* r.open("a")).view.count).toBe(900);
+            expect(yield* inbox).toHaveLength(2);
           }).pipe(Effect.provide(w.layer())),
         );
       }),
-    );
-  }
-
-  it.live("plant, check refusal before duplicate id: resend returns the original placing despite later state", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      const i = w.input(1, { ...Tag.cases.add.make({}), n: 800 });
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          const answer = yield* r.msg(i);
-          yield* r.msg(w.input(2, { ...Tag.cases.add.make({}), n: 100 }));
-          expect(yield* r.msg({ ...i, seen: 999999, sentAt: "retry clock" })).toEqual(answer);
-          expect((yield* r.open("a")).view.count).toBe(900);
-          expect(yield* inbox).toHaveLength(2);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
   );
   it.live(
     "S3 scenario: one v1 checkpoint woken by a v3 build; a successful wake upgrade records ran and the checkpoint's build (L6), which the plant that replaces without recording breaks",
@@ -3295,7 +3687,10 @@ describe("P11 recovery gaps and durable installation", () => {
           {
             name: "add_runtime",
             from: 2,
-            run: (raw: unknown) => ({ ...initial, count: Schema.decodeUnknownSync(Middle)(raw).count }),
+            run: (raw: unknown) => ({
+              ...initial,
+              count: Schema.decodeUnknownSync(Middle)(raw).count,
+            }),
           },
         ];
 
@@ -3309,7 +3704,11 @@ describe("P11 recovery gaps and durable installation", () => {
               turn: null,
               cmds: [],
             });
-          }).pipe(Effect.provide(ProcessStore.layer(w.store.sql, { process: PROCESS }).pipe(Layer.provide(w.base())))),
+          }).pipe(
+            Effect.provide(
+              ProcessStore.layer(w.store.sql, { process: PROCESS }).pipe(Layer.provide(w.base())),
+            ),
+          ),
         );
         await Effect.runPromise(
           Effect.gen(function* () {
@@ -3329,7 +3728,9 @@ describe("P11 recovery gaps and durable installation", () => {
           Effect.gen(function* () {
             const r: Runner = yield* w.ProgramRunner;
             expect((yield* r.open("b")).view.count).toBe(9);
-            expect(Arr.filter(yield* read(PROCESS), (row) => row._tag === "state.upgraded")).toHaveLength(1);
+            expect(
+              Arr.filter(yield* read(PROCESS), (row) => row._tag === "state.upgraded"),
+            ).toHaveLength(1);
           }).pipe(Effect.provide(w.layer())),
         );
       }),
@@ -3337,7 +3738,9 @@ describe("P11 recovery gaps and durable installation", () => {
   it.effect.prop(
     "plant, accept an undeclared event: caller-supplied personOnly cannot authorize a write",
     {
-      generated: Request.fields.tag.check(Schema.makeFilter((tag) => !["saved", "answered", "polled"].includes(tag))),
+      generated: Request.fields.tag.check(
+        Schema.makeFilter((tag) => !["saved", "answered", "polled"].includes(tag)),
+      ),
     },
     ({ generated }) =>
       Effect.forEach(
@@ -3361,7 +3764,9 @@ describe("P11 recovery gaps and durable installation", () => {
                 expect(yield* events).toEqual([]);
                 expect(w.signCalls).toEqual([]);
                 expect(w.calls).toEqual([]);
-                expect((yield* resultLetters).at(-1)?.body).toMatchObject({ m: { reason: "bad_cmd" } });
+                expect((yield* resultLetters).at(-1)?.body).toMatchObject({
+                  m: { reason: "bad_cmd" },
+                });
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -3474,7 +3879,9 @@ describe("P11 recovery gaps and durable installation", () => {
                 const r: Runner = yield* w.ProgramRunner;
                 yield* r.msg(w.input(1, { ...Tag.cases.fire.make({}), extra: value }));
                 expect(w.fireCalls()).toBe(0);
-                expect((yield* resultLetters).at(-1)?.body).toMatchObject({ m: { reason: "bad_cmd" } });
+                expect((yield* resultLetters).at(-1)?.body).toMatchObject({
+                  m: { reason: "bad_cmd" },
+                });
               }).pipe(Effect.provide(w.layer())),
             );
           }),
@@ -3485,41 +3892,59 @@ describe("P11 recovery gaps and durable installation", () => {
 });
 
 describe("P11 monitoring, content and storage failures", () => {
-  const recorded = (process = PROCESS) => RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process })));
-  it.live("plant, flush before spans end: step, Cmd, write, due and open reach the process JobRecord", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          yield* r.open("a");
-          const i = w.input(1, { ...Tag.cases.request.make({}), token: "linked", tag: "saved" }, "agent");
-          yield* w.deliver(i, "comment");
-          yield* r.msg(i);
-          yield* r.due(50);
-          const rows: ReadonlyArray<SpanRow> = yield* recorded();
+  const recorded = (process = PROCESS) =>
+    RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process })));
+  it.live(
+    "plant, flush before spans end: step, Cmd, write, due and open reach the process JobRecord",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            yield* r.open("a");
+            const i = w.input(
+              1,
+              { ...Tag.cases.request.make({}), token: "linked", tag: "saved" },
+              "agent",
+            );
+            yield* w.deliver(i, "comment");
+            yield* r.msg(i);
+            yield* r.due(50);
+            const rows: ReadonlyArray<SpanRow> = yield* recorded();
 
-          for (const name of ["runner.open", "runner.step", "runner.cmd", "runner.write", "runner.due"]) {
-            expect(Arr.some(rows, (row) => row.name === name)).toBe(true);
-          }
+            for (const name of [
+              "runner.open",
+              "runner.step",
+              "runner.cmd",
+              "runner.write",
+              "runner.due",
+            ]) {
+              expect(Arr.some(rows, (row) => row.name === name)).toBe(true);
+            }
 
-          const linked = Arr.filter(rows, (row) => row.name === "runner.write");
-          expect(
-            Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "runner.cmd"))?.attributes,
-          ).toMatchObject({
-            "fab.process": PROCESS,
-            "fab.runner.cmd": "write",
-            "fab.runner.id": w.signCalls[0]!.id,
-          });
-          expect(linked[0]?.attributes["fab.runner.stream"]).toBe("facts");
-          expect(
-            Arr.some(linked, (row) => Arr.some(row.links, (link) => link.traceId === TRACE && link.spanId === SPAN)),
-          ).toBe(true);
-          expect(Arr.some(linked, (row) => Rec.values(row.attributes).includes(w.signCalls[0]!.id))).toBe(true);
-          expect(w.sink.db().prepare("SELECT count(*) AS n FROM unsent").get()?.n).toBe(0);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+            const linked = Arr.filter(rows, (row) => row.name === "runner.write");
+            expect(
+              Option.getOrUndefined(Arr.findFirst(rows, (row) => row.name === "runner.cmd"))
+                ?.attributes,
+            ).toMatchObject({
+              "fab.process": PROCESS,
+              "fab.runner.cmd": "write",
+              "fab.runner.id": w.signCalls[0]!.id,
+            });
+            expect(linked[0]?.attributes["fab.runner.stream"]).toBe("facts");
+            expect(
+              Arr.some(linked, (row) =>
+                Arr.some(row.links, (link) => link.traceId === TRACE && link.spanId === SPAN),
+              ),
+            ).toBe(true);
+            expect(
+              Arr.some(linked, (row) => Rec.values(row.attributes).includes(w.signCalls[0]!.id)),
+            ).toBe(true);
+            expect(w.sink.db().prepare("SELECT count(*) AS n FROM unsent").get()?.n).toBe(0);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
   it.effect.prop(
     "plant, use traceId as authority: changed trace context cannot replace the direct parent sender",
@@ -3530,7 +3955,11 @@ describe("P11 monitoring, content and storage failures", () => {
         (value) =>
           onDisks(async (world) => {
             const w = await world();
-            const agent = w.input(1, { ...Tag.cases.request.make({}), token: value, tag: "saved" }, "agent");
+            const agent = w.input(
+              1,
+              { ...Tag.cases.request.make({}), token: value, tag: "saved" },
+              "agent",
+            );
             const person = w.input(2, { ...Tag.cases.add.make({}), n: 1 });
             await Effect.runPromise(
               Effect.gen(function* () {
@@ -3566,7 +3995,12 @@ describe("P11 monitoring, content and storage failures", () => {
               Effect.gen(function* () {
                 const r: Runner = yield* w.ProgramRunner;
                 yield* r.msg(
-                  w.input(1, { ...Tag.cases.work.make({}), n: 59, signature, body: "private model body P11" }),
+                  w.input(1, {
+                    ...Tag.cases.work.make({}),
+                    n: 59,
+                    signature,
+                    body: "private model body P11",
+                  }),
                 );
                 const rows: ReadonlyArray<SpanRow> = yield* recorded();
 
@@ -3578,7 +4012,9 @@ describe("P11 monitoring, content and storage failures", () => {
                   })),
                 );
 
-                const measurements = Formatter.formatJson(w.sink.db().prepare("SELECT * FROM measurements").all());
+                const measurements = Formatter.formatJson(
+                  w.sink.db().prepare("SELECT * FROM measurements").all(),
+                );
 
                 for (const secret of [marker, signature, "private model body P11"]) {
                   expect(tags).not.toContain(secret);
@@ -3587,7 +4023,9 @@ describe("P11 monitoring, content and storage failures", () => {
 
                 const failed = Arr.filter(rows, (row) => !row.ok);
                 expect(failed.length).toBeGreaterThan(0);
-                expect(Arr.some(failed, (row) => Predicate.isString(row.attributes["error.type"]))).toBe(true);
+                expect(
+                  Arr.some(failed, (row) => Predicate.isString(row.attributes["error.type"])),
+                ).toBe(true);
                 const records = yield* RecordManager;
 
                 const content = yield* Effect.forEach(
@@ -3601,19 +4039,29 @@ describe("P11 monitoring, content and storage failures", () => {
                 const contentSpan =
                   failed[
                     Option.getOrElse(
-                      Arr.findFirstIndex(content, (value) => Str.includes(marker)(JSON.stringify(value))),
+                      Arr.findFirstIndex(content, (value) =>
+                        Str.includes(marker)(JSON.stringify(value)),
+                      ),
                       () => -1,
                     )
                   ]!;
 
-                yield* records.deleteContent({ _tag: "job", process: PROCESS }, contentSpan.spanId, {
-                  by: "SHA256:person",
-                  reason: value,
-                });
+                yield* records.deleteContent(
+                  { _tag: "job", process: PROCESS },
+                  contentSpan.spanId,
+                  {
+                    by: "SHA256:person",
+                    reason: value,
+                  },
+                );
                 expect(
-                  Option.getOrNull(yield* records.content({ _tag: "job", process: PROCESS }, contentSpan.spanId)),
+                  Option.getOrNull(
+                    yield* records.content({ _tag: "job", process: PROCESS }, contentSpan.spanId),
+                  ),
                 ).toMatchObject({ _tag: "deleted", reason: value });
-                expect(Arr.some(yield* recorded(), (row) => row.spanId === contentSpan.spanId)).toBe(true);
+                expect(
+                  Arr.some(yield* recorded(), (row) => row.spanId === contentSpan.spanId),
+                ).toBe(true);
                 expect(Formatter.formatJson(yield* resultLetters)).not.toContain(marker);
               }).pipe(Effect.provide(w.layer())),
             );
@@ -3622,20 +4070,24 @@ describe("P11 monitoring, content and storage failures", () => {
       ),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
-  it.live("plant, flush success only: a thrown fresh step reaches JobRecord before returning failure", () =>
-    onDisks(async (world) => {
-      const w = await world();
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const r: Runner = yield* w.ProgramRunner;
-          expect(yield* failure(r.msg(w.input(1, Tag.cases.throw.make({}))))).toMatchObject({
-            _tag: "ProgramDown",
-          });
-          expect(Arr.some(yield* recorded(), (row) => row.name === "runner.step" && !row.ok)).toBe(true);
-          expect(w.sink.db().prepare("SELECT count(*) AS n FROM unsent").get()?.n).toBe(0);
-        }).pipe(Effect.provide(w.layer())),
-      );
-    }),
+  it.live(
+    "plant, flush success only: a thrown fresh step reaches JobRecord before returning failure",
+    () =>
+      onDisks(async (world) => {
+        const w = await world();
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const r: Runner = yield* w.ProgramRunner;
+            expect(yield* failure(r.msg(w.input(1, Tag.cases.throw.make({}))))).toMatchObject({
+              _tag: "ProgramDown",
+            });
+            expect(
+              Arr.some(yield* recorded(), (row) => row.name === "runner.step" && !row.ok),
+            ).toBe(true);
+            expect(w.sink.db().prepare("SELECT count(*) AS n FROM unsent").get()?.n).toBe(0);
+          }).pipe(Effect.provide(w.layer())),
+        );
+      }),
   );
 
   for (const piece of ["process store", "sink"] as const) {
@@ -3661,7 +4113,9 @@ describe("P11 monitoring, content and storage failures", () => {
                 Effect.gen(function* () {
                   const r: Runner = yield* w.ProgramRunner;
                   // The recovery store's own error keeps the Sql throw beneath it.
-                  expect(yield* failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value })))).toMatchObject(
+                  expect(
+                    yield* failure(r.msg(w.input(1, { ...Tag.cases.work.make({}), n: value }))),
+                  ).toMatchObject(
                     piece === "sink"
                       ? { reason: "storage" }
                       : {

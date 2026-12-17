@@ -1,7 +1,19 @@
 // Throwaway keys, settings and input generators shared by the grant laws.
 import { createHash, createVerify, generateKeyPairSync } from "node:crypto";
+
 import { SettingGroup } from "@kalfa/config";
-import { Arbitrary, Array as Arr, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  ConfigProvider,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+} from "effect";
+
 import * as Settings from "./Settings.ts";
 
 /** A fixed seed makes a red run repeat. */
@@ -65,7 +77,10 @@ export const encodings = (mark: string): ReadonlyArray<string> => {
 };
 
 export const keyWindowsOf = (pem: string): ReadonlySet<string> =>
-  new Set([...encodings(pemBody(pem)).flatMap(windows), ...encodings(pem).slice(1).flatMap(windows)]);
+  new Set([
+    ...encodings(pemBody(pem)).flatMap(windows),
+    ...encodings(pem).slice(1).flatMap(windows),
+  ]);
 
 /** A JWT's claims, and whether its RS256 signature verifies with `publicPem`; none for a text that is no JWT. */
 export const readJwt = (
@@ -164,7 +179,9 @@ export const givesOf = (asked: ReadonlyArray<Action>): ReadonlyArray<Action> => 
     held.set(name, Math.max(level, held.get(name) ?? 0));
   }
 
-  return ACTIONS.filter((action) => NEEDS[action].every(([name, level]) => (held.get(name) ?? 0) >= level));
+  return ACTIONS.filter((action) =>
+    NEEDS[action].every(([name, level]) => (held.get(name) ?? 0) >= level),
+  );
 };
 
 /** One asker of a draw: its name, the Worker secret its hash is under, and its token. */
@@ -189,7 +206,11 @@ export const holds = (asker: string, action: Action, repository: string): Row =>
 });
 
 /** The app may fetch its key. */
-export const FETCHER: Row = { subject: "app:fabrikalfa", relation: "fetcher", object: "secret:github/app-key" };
+export const FETCHER: Row = {
+  subject: "app:fabrikalfa",
+  relation: "fetcher",
+  object: "secret:github/app-key",
+};
 
 /** What a settings file holds. */
 export interface SettingsFile {
@@ -199,14 +220,18 @@ export interface SettingsFile {
 }
 
 /** The Worker secret an asker's hash is under: `ASKER_<NAME>_SHA256`. */
-export const bindingOf = (name: string): string => `ASKER_${name.toUpperCase().replaceAll("-", "_")}_SHA256`;
+export const bindingOf = (name: string): string =>
+  `ASKER_${name.toUpperCase().replaceAll("-", "_")}_SHA256`;
 
 const quoted = (text: string): string => JSON.stringify(text);
 
 /** A settings file's text. `longest-wait` is 0, so a 5xx fails at once. */
 export const tomlOf = (
   file: SettingsFile,
-  options?: { readonly appId?: string | null; readonly omit?: ReadonlyArray<"askers" | "relationships"> },
+  options?: {
+    readonly appId?: string | null;
+    readonly omit?: ReadonlyArray<"askers" | "relationships">;
+  },
 ): string =>
   [
     "[github-app]",
@@ -260,7 +285,9 @@ export const settingsLayer = (
             readFileString: (path) => {
               const found = files[path];
 
-              return found === undefined ? FileSystem.makeNoop({}).readFileString(path) : Effect.succeed(found);
+              return found === undefined
+                ? FileSystem.makeNoop({}).readFileString(path)
+                : Effect.succeed(found);
             },
           }),
         ),
@@ -296,7 +323,9 @@ export {
 // ---- generators
 
 const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(Arbitrary.map((n) => n + 0));
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(
+    Arbitrary.map((n) => n + 0),
+  );
 
 export const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => Arr.getUnsafe(choices, index)));
@@ -321,11 +350,18 @@ export const askerName = Arbitrary.array(text("abcdefghijklmnopqrstuvwxyz0123456
 );
 
 /** (a) One to three askers of different names, each with its own token. */
-export const askers = Arbitrary.array(Arbitrary.all({ name: askerName, token }), { minLength: 1, maxLength: 3 }).pipe(
+export const askers = Arbitrary.array(Arbitrary.all({ name: askerName, token }), {
+  minLength: 1,
+  maxLength: 3,
+}).pipe(
   Arbitrary.map((drawn) =>
     drawn
       .filter((each, at) => drawn.findIndex((other) => other.name === each.name) === at)
-      .map(({ name, token: drawnToken }): Asker => ({ name, binding: bindingOf(name), token: drawnToken })),
+      .map(({ name, token: drawnToken }): Asker => ({
+        name,
+        binding: bindingOf(name),
+        token: drawnToken,
+      })),
   ),
 );
 
@@ -335,7 +371,10 @@ export const REPOSITORIES = ["kamp-us/tea-fabrika", "kamp-us/other", "o/r"] as c
 /** (b) A valid bare grant: a repository and one to four bare actions, repeats allowed. Push belongs to the typed commit ask. */
 export const wanted = Arbitrary.all({
   repository: pick(REPOSITORIES),
-  actions: Arbitrary.array(pick(ACTIONS.filter((action) => action !== "push")), { minLength: 1, maxLength: 4 }),
+  actions: Arbitrary.array(pick(ACTIONS.filter((action) => action !== "push")), {
+    minLength: 1,
+    maxLength: 4,
+  }),
 });
 
 /** An instant on the app's clock, in milliseconds since 1970: after 1970 and before any grant the stand-in gives runs out (2099). */
@@ -345,13 +384,20 @@ export const instant = between(1, 4_000_000_000_000);
 export const appId = between(1, 9_999_999);
 
 /** The Worker's env for a draw: the key, and each asker's hash under its binding. */
-export const envOf = (key: string, drawn: ReadonlyArray<Asker>): Readonly<Record<string, string>> => ({
+export const envOf = (
+  key: string,
+  drawn: ReadonlyArray<Asker>,
+): Readonly<Record<string, string>> => ({
   GITHUB_APP_KEY: key,
   ...Object.fromEntries(drawn.map((asker) => [asker.binding, sha256(asker.token)])),
 });
 
 /** (r) Rows for other askers and other repositories that change nothing for `asker` on `repository`. */
-export const unrelated = (askersDrawn: ReadonlyArray<Asker>, asker: Asker, repository: string): ReadonlyArray<Row> =>
+export const unrelated = (
+  askersDrawn: ReadonlyArray<Asker>,
+  asker: Asker,
+  repository: string,
+): ReadonlyArray<Row> =>
   askersDrawn.flatMap((other) =>
     REPOSITORIES.flatMap((each) =>
       other.name === asker.name && each === repository

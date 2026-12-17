@@ -11,6 +11,7 @@
 // than once per write, which the service allows.
 import { Duration, Effect, Layer, Stream } from "effect";
 import type { Miniflare } from "miniflare";
+
 import { StorageBroken } from "../program/storage.ts";
 import { fromRaw, Ledger, LedgerUnreachable, rawOf, type WireCall } from "./ledger.ts";
 import type { RecordCalls } from "./traces.ts";
@@ -29,7 +30,11 @@ const methodOf =
   };
 
 /** The job record named `<ledger>/<trace>`, in `mf`, over its `JOB_RECORD` binding. */
-const recordStub = async (mf: Pick<Miniflare, "getDurableObjectNamespace">, ledger: string, trace: string) => {
+const recordStub = async (
+  mf: Pick<Miniflare, "getDurableObjectNamespace">,
+  ledger: string,
+  trace: string,
+) => {
   const ns: object = await mf.getDurableObjectNamespace("JOB_RECORD");
   const name = `${ledger}/${trace}`;
   const stub: unknown = methodOf(ns, "get")(methodOf(ns, "idFromName")(name));
@@ -61,7 +66,11 @@ export const recordsInside =
  * One job record's own views, past the door: every row of every table (`dump`), and the bytes
  * its steps hold (`sizes`). What a law and experiment 166 read.
  */
-export const recordInside = (mf: Pick<Miniflare, "getDurableObjectNamespace">, ledger: string, trace: string) => {
+export const recordInside = (
+  mf: Pick<Miniflare, "getDurableObjectNamespace">,
+  ledger: string,
+  trace: string,
+) => {
   const view = (method: "dump" | "sizes") => async (): Promise<unknown> => {
     const { name, stub } = await recordStub(mf, ledger, trace);
     return JSON.parse(String(await methodOf(stub, method)(name)));

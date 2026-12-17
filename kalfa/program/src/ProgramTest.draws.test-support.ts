@@ -1,10 +1,12 @@
 // What A1 draws: one step alone (i), with some states given and some not, the date state always given so a given value goes through its JSON
 // form (e), the step's operations, and how it ends.
 import { Arbitrary, Schema } from "effect";
+
 import { Count, FIRST, Move, Text, type Values, When } from "./laws/support.test-support.ts";
 
 /** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 const Alone = Schema.Struct({
   count: Schema.UndefinedOr(between(-999, 999)),

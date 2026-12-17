@@ -101,13 +101,18 @@ declare function call<Op extends Operation>(
 ): Effect.Effect<GraphQL.Result<Op>, GitHubError | RateLimited, GitHub | GraphQL.Services<Op>>;
 
 // Sketch: a new reason under the existing error, not a second top-level error.
-class GraphQLErrors extends Schema.TaggedError<GraphQLErrors, { readonly brand: unique symbol }>()("GraphQLErrors", {
-  errors: Schema.NonEmptyArray(Schema.Struct({
-    type: Schema.optionalKey(Schema.String),
-    message: Schema.String,
-    path: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Int]))),
-  })),
-}) {}
+class GraphQLErrors extends Schema.TaggedError<GraphQLErrors, { readonly brand: unique symbol }>()(
+  "GraphQLErrors",
+  {
+    errors: Schema.NonEmptyArray(
+      Schema.Struct({
+        type: Schema.optionalKey(Schema.String),
+        message: Schema.String,
+        path: Schema.optionalKey(Schema.Array(Schema.Union([Schema.String, Schema.Int]))),
+      }),
+    ),
+  },
+) {}
 ```
 
 1. Re-export `GraphQL` unchanged from `effect/graphql`, then dispatch by `GraphQL.isOperation`. Accept query/mutation
@@ -233,16 +238,16 @@ Use exact fixtures for build, emitted metadata, and clock/HTTP status branches, 
 
 ## Laws
 
-| Law | Holds | Plant that turns it red |
-| --- | --- | --- |
-| GQ1: `call` infers query/mutation result, both schema service directions, and only `GitHubError \| RateLimited`. REST types and `pages` stay as before. | Type, (a), (g) | Erase the encoding service; allow `GraphQL.Any` (subscription or middleware); replace `RouteName` or widen `pages`. |
-| GQ2: The sent POST holds the exact operation name/document and encoded JSON object. Input failure never reaches send, missing stays missing, null stays null. | Test, (a), (c) | Send unencoded variables; allow array output; stringify undefined as null; bypass the encoder when there are no variables; use `/api/v3/graphql`. |
-| GQ3: A successful response passes through the result Schema; any nonempty valid errors beat valid partial data, with optional fields and order retained. Bad envelope, data or result fails as `Undecodable` answer. | Test, (b) | Decode data first, discard errors after the first, drop a numeric path segment, erase `type`, let empty errors or null data succeed. |
-| GQ4: HTTP status and uncertainty survive. Existing rate limits use the same budget; a 5xx or lost reply may have applied only for a sent mutation. No resend on a 200 GraphQL error, 5xx, or 307/308. | Test, (c), (e) | Treat any POST as a mutation, turn a 5xx into `GraphQLErrors`, bypass `limit.pass`, call `limit.sending` on decoded 200 errors, follow a 307. Assert failure and send count, not just reason tag. |
-| GQ5: A fake covers the declared GraphQL operation by exact match and sends its envelope through the real decoder. Old answers and REST-only Layers work. | Test, (d), (b) | Match all GraphQL answers on `/graphql`; match by name alone; reverse first exact match; return fake data directly; try to use REST send when GraphQL capability is missing. |
-| GQ6: GraphQL call spans carry the exact OTel operation name/type, never any marker values or an HTTP child span. A malformed name is refused before annotation or send. | Test, (e), (b), (c) | Annotate with request body, malformed name, or error text; use `operation.type: "POST"`; add outer `cause = reason`; omit HTTP tracing suppression. Assert success and failure spans, including recorded events/causes. |
-| GQ7: A typo in a document the package actually calls fails both the named check and `build`; valid query and mutation documents pass offline. | Test/build, (f) | Skip `validate`, validate a duplicate happy document, accept no fixtures, or remove the build hook. Plant a name/kind mismatch after SDL validation succeeds. |
-| GQ8: The experimental allowance is effective only for this package; callers can construct native operations from the public re-export. | Type/lint, (g) | Remove scoped allowance and get a diagnostic here; move it to the root base list and the outside direct-use negative goes green; remove the re-export and the public-entry positive fails. Check imports with no widening diff outside `kalfa/github`. |
+| Law                                                                                                                                                                                                                  | Holds               | Plant that turns it red                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GQ1: `call` infers query/mutation result, both schema service directions, and only `GitHubError \| RateLimited`. REST types and `pages` stay as before.                                                              | Type, (a), (g)      | Erase the encoding service; allow `GraphQL.Any` (subscription or middleware); replace `RouteName` or widen `pages`.                                                                                                                                    |
+| GQ2: The sent POST holds the exact operation name/document and encoded JSON object. Input failure never reaches send, missing stays missing, null stays null.                                                        | Test, (a), (c)      | Send unencoded variables; allow array output; stringify undefined as null; bypass the encoder when there are no variables; use `/api/v3/graphql`.                                                                                                      |
+| GQ3: A successful response passes through the result Schema; any nonempty valid errors beat valid partial data, with optional fields and order retained. Bad envelope, data or result fails as `Undecodable` answer. | Test, (b)           | Decode data first, discard errors after the first, drop a numeric path segment, erase `type`, let empty errors or null data succeed.                                                                                                                   |
+| GQ4: HTTP status and uncertainty survive. Existing rate limits use the same budget; a 5xx or lost reply may have applied only for a sent mutation. No resend on a 200 GraphQL error, 5xx, or 307/308.                | Test, (c), (e)      | Treat any POST as a mutation, turn a 5xx into `GraphQLErrors`, bypass `limit.pass`, call `limit.sending` on decoded 200 errors, follow a 307. Assert failure and send count, not just reason tag.                                                      |
+| GQ5: A fake covers the declared GraphQL operation by exact match and sends its envelope through the real decoder. Old answers and REST-only Layers work.                                                             | Test, (d), (b)      | Match all GraphQL answers on `/graphql`; match by name alone; reverse first exact match; return fake data directly; try to use REST send when GraphQL capability is missing.                                                                           |
+| GQ6: GraphQL call spans carry the exact OTel operation name/type, never any marker values or an HTTP child span. A malformed name is refused before annotation or send.                                              | Test, (e), (b), (c) | Annotate with request body, malformed name, or error text; use `operation.type: "POST"`; add outer `cause = reason`; omit HTTP tracing suppression. Assert success and failure spans, including recorded events/causes.                                |
+| GQ7: A typo in a document the package actually calls fails both the named check and `build`; valid query and mutation documents pass offline.                                                                        | Test/build, (f)     | Skip `validate`, validate a duplicate happy document, accept no fixtures, or remove the build hook. Plant a name/kind mismatch after SDL validation succeeds.                                                                                          |
+| GQ8: The experimental allowance is effective only for this package; callers can construct native operations from the public re-export.                                                                               | Type/lint, (g)      | Remove scoped allowance and get a diagnostic here; move it to the root base list and the outside direct-use negative goes green; remove the re-export and the public-entry positive fails. Check imports with no widening diff outside `kalfa/github`. |
 
 No host-only law in this lane. The stand-in proves encoding, wire shape, transport handling, decoding and privacy, not
 GitHub's behavior, live authorization or actual mutation results. Do not add or run an integration test for this plan.
@@ -256,14 +261,14 @@ It changes `RateLimited` and timing comments in `GitHub.ts`, live/fake layer tim
 away from the changed limit branches/comments, and put new tests in sibling files. When either lands later, review the
 actual overlap, retain that change's timing contract, and rerun both sets of mock laws. Do not rebase, merge, or edit the held head.
 
-| Files | What changes | Product lines expected |
-| --- | --- | ---: |
-| `kalfa/github/src/GitHub.ts`, `kalfa/github/src/internal/graphql.ts` | Add reason, additive service capability, dispatch; keep GraphQL encode and reply reading together. Outside `RateLimited`, REST prepare/read and paging. | 110–165 |
-| `kalfa/github/src/GitHubLive.ts`, `kalfa/github/src/internal/login.ts` | Endpoint/header choice, no-redirect HTTP client for GraphQL, safe wire classification and capability wiring; share existing login and wait, no `internal/limit.ts` or REST policy edit. | 40–70 |
-| `kalfa/github/src/TestGitHub.ts` | Overload `answer` by operation kind; GraphQL match/send branch in `layer`, away from held wait docs and REST matching. | 35–65 |
-| `kalfa/github/src/GitHubGraphQL.test.ts`, `GitHubGraphQL.types.test.ts`, `GitHubGraphQL.test-support.ts`, `GitHubGraphQL.document.test.ts` (all under `kalfa/github/src/`) | Mocked laws, real Effect declarations and node-only build check. Reuse span/testing helpers where they already fit. | 0 (200–320 test lines) |
-| `kalfa/github/package.json`, `pnpm-lock.yaml`, `kalfa/github/fixtures/github.schema.graphql`, `tsconfig.base.json` | Exact build-only dependency, frozen upstream SDL, check hook, scoped checker allowance. | 0 (about 15 config lines, lock and upstream data separate) |
-| `kalfa/github/README.md` | Isolated GraphQL section: scope, checker, error, telemetry and mock example; leave existing timing sections alone. | 0 (25–45 prose lines) |
+| Files                                                                                                                                                                      | What changes                                                                                                                                                                            |                                     Product lines expected |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------: |
+| `kalfa/github/src/GitHub.ts`, `kalfa/github/src/internal/graphql.ts`                                                                                                       | Add reason, additive service capability, dispatch; keep GraphQL encode and reply reading together. Outside `RateLimited`, REST prepare/read and paging.                                 |                                                    110–165 |
+| `kalfa/github/src/GitHubLive.ts`, `kalfa/github/src/internal/login.ts`                                                                                                     | Endpoint/header choice, no-redirect HTTP client for GraphQL, safe wire classification and capability wiring; share existing login and wait, no `internal/limit.ts` or REST policy edit. |                                                      40–70 |
+| `kalfa/github/src/TestGitHub.ts`                                                                                                                                           | Overload `answer` by operation kind; GraphQL match/send branch in `layer`, away from held wait docs and REST matching.                                                                  |                                                      35–65 |
+| `kalfa/github/src/GitHubGraphQL.test.ts`, `GitHubGraphQL.types.test.ts`, `GitHubGraphQL.test-support.ts`, `GitHubGraphQL.document.test.ts` (all under `kalfa/github/src/`) | Mocked laws, real Effect declarations and node-only build check. Reuse span/testing helpers where they already fit.                                                                     |                                     0 (200–320 test lines) |
+| `kalfa/github/package.json`, `pnpm-lock.yaml`, `kalfa/github/fixtures/github.schema.graphql`, `tsconfig.base.json`                                                         | Exact build-only dependency, frozen upstream SDL, check hook, scoped checker allowance.                                                                                                 | 0 (about 15 config lines, lock and upstream data separate) |
+| `kalfa/github/README.md`                                                                                                                                                   | Isolated GraphQL section: scope, checker, error, telemetry and mock example; leave existing timing sections alone.                                                                      |                                      0 (25–45 prose lines) |
 
 ## Size
 

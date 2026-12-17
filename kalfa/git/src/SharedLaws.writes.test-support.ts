@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.writes.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import {
   CONFLICT_MERGE_CLASSES,
@@ -107,7 +108,9 @@ const writeAndRead = (
     const commit = yield* writeCall(repo, fields);
     const expected = expectedWrite(commit.id, fields, committer, seconds);
     expect(encodeCommit(commit), `${place}: what was written`).toEqual(expected);
-    expect(encodeCommit(yield* repo.readCommit(commit.id)), `${place}: read back`).toEqual(expected);
+    expect(encodeCommit(yield* repo.readCommit(commit.id)), `${place}: read back`).toEqual(
+      expected,
+    );
 
     return commit;
   });
@@ -140,7 +143,9 @@ const readModelBack = (
     [...new Set([...refQueries(now), ...extra])],
     (under) =>
       Effect.map(seeded.repository.readRefs(refNameFrom(under)), (refs) => {
-        expect(plainRefs(refs), `${place}: refs under ${under}`).toEqual(expectedRefs(now, seeded.ids, under));
+        expect(plainRefs(refs), `${place}: refs under ${under}`).toEqual(
+          expectedRefs(now, seeded.ids, under),
+        );
       }),
     { concurrency: 1 },
   );
@@ -207,9 +212,10 @@ export const writes: Laws = (subject, run) => {
                 message: node.message,
               });
 
-              expect(encodeCommit(commit), `${shape.label}: commit ${i} written from its own fields`).toEqual(
-                expectedCommit(history, ids, trees, i),
-              );
+              expect(
+                encodeCommit(commit),
+                `${shape.label}: commit ${i} written from its own fields`,
+              ).toEqual(expectedCommit(history, ids, trees, i));
             }
 
             // Each refusal has a sound tree, sound parents and a small message but the one thing it breaks, so each
@@ -227,7 +233,13 @@ export const writes: Laws = (subject, run) => {
 
             for (const [label, message] of nulMessages(word)) {
               refused.add(label);
-              yield* refusedWrite(seeded, { ...sound, message }, Repository.NulInMessage, {}, place(label));
+              yield* refusedWrite(
+                seeded,
+                { ...sound, message },
+                Repository.NulInMessage,
+                {},
+                place(label),
+              );
             }
 
             for (const [label, bad] of [
@@ -235,7 +247,13 @@ export const writes: Laws = (subject, run) => {
               ["a commit's id given as the tree", treeIdFrom(idAt(ids, n - 1))],
             ] as const) {
               refused.add(label);
-              yield* refusedWrite(seeded, { ...sound, tree: bad }, Repository.NoSuchTree, { id: bad }, place(label));
+              yield* refusedWrite(
+                seeded,
+                { ...sound, tree: bad },
+                Repository.NoSuchTree,
+                { id: bad },
+                place(label),
+              );
             }
 
             for (const [label, parents, bad] of [
@@ -249,15 +267,25 @@ export const writes: Laws = (subject, run) => {
               ["a parent the store lacks, first of two", [gone, idAt(ids, 0)], gone],
             ] as const) {
               refused.add(label);
-              yield* refusedWrite(seeded, { ...sound, parents }, Repository.NoSuchCommit, { id: bad }, place(label));
+              yield* refusedWrite(
+                seeded,
+                { ...sound, parents },
+                Repository.NoSuchCommit,
+                { id: bad },
+                place(label),
+              );
             }
 
             yield* readRefsBack(seeded, history, `${shape.label}: after every write and refusal`);
           }),
         );
 
-        expect([...reached].sort(), "the generator reaches every write class").toEqual([...WRITE_SHAPE_CLASSES].sort());
-        expect([...refused].sort(), "the generator reaches every refusal class").toEqual([...REFUSAL_CLASSES].sort());
+        expect([...reached].sort(), "the generator reaches every write class").toEqual(
+          [...WRITE_SHAPE_CLASSES].sort(),
+        );
+        expect([...refused].sort(), "the generator reaches every refusal class").toEqual(
+          [...REFUSAL_CLASSES].sort(),
+        );
 
         const root = everyShape(texture).find((shape) => shape.label === "one root");
 
@@ -267,7 +295,10 @@ export const writes: Laws = (subject, run) => {
 
         // The committer is the settings' one, whatever it holds, at each clock: the start of time, a drawn day, a second past 2^32.
         const clocks = [0, 1_700_000_000 + numAt(texture, 40), 4_294_967_296 + numAt(texture, 41)];
-        expect(committerAccepted(flatAt(texture, 2)).length, "the committer classes").toBeGreaterThan(8);
+        expect(
+          committerAccepted(flatAt(texture, 2)).length,
+          "the committer classes",
+        ).toBeGreaterThan(8);
 
         for (const [label, person] of committerAccepted(flatAt(texture, 2))) {
           yield* Effect.scoped(
@@ -356,13 +387,27 @@ export const writes: Laws = (subject, run) => {
           ] as const) {
             yield* Effect.scoped(
               Effect.gen(function* () {
-                const seeded = yield* subject.seed(root.history, settings({ bytes: limit }, committer));
-                const fields = { tree: treeAt(seeded.trees, 0), parents: [idAt(seeded.ids, 0)], author, message };
+                const seeded = yield* subject.seed(
+                  root.history,
+                  settings({ bytes: limit }, committer),
+                );
+                const fields = {
+                  tree: treeAt(seeded.trees, 0),
+                  parents: [idAt(seeded.ids, 0)],
+                  author,
+                  message,
+                };
                 const at = `${label}, a limit of ${limit} bytes`;
                 yield* clockAt(second, texture, 61);
 
                 if (over) {
-                  yield* refusedWrite(seeded, fields, Repository.TooLargeToWrite, { most: limit }, at);
+                  yield* refusedWrite(
+                    seeded,
+                    fields,
+                    Repository.TooLargeToWrite,
+                    { most: limit },
+                    at,
+                  );
                 } else {
                   yield* writeAndRead(seeded.repository, fields, committer, second, at);
                 }
@@ -384,13 +429,20 @@ export const writes: Laws = (subject, run) => {
       Effect.gen(function* () {
         const { history, names } = moveCarrier(texture);
         const classes = new Set<string>();
-        const extra = [...Object.values(names), "refs/heads", "refs/kalfa/candidates", "refs/remotes/origin"];
+        const extra = [
+          ...Object.values(names),
+          "refs/heads",
+          "refs/kalfa/candidates",
+          "refs/remotes/origin",
+        ];
 
         yield* Effect.scoped(
           Effect.gen(function* () {
             const seeded = yield* subject.seed(history, DEFAULT);
             const repo = seeded.repository;
-            const model = new Map<string, number>(history.refs.map((ref) => [ref.name, ref.commit]));
+            const model = new Map<string, number>(
+              history.refs.map((ref) => [ref.name, ref.commit]),
+            );
             const check = (place: string) => readModelBack(seeded, history, model, extra, place);
             const at = (index: number): CommitId.CommitId => idAt(seeded.ids, index);
 
@@ -400,17 +452,36 @@ export const writes: Laws = (subject, run) => {
             // Refused moves first, on the store as the history made it.
             for (const [label, ref, from, to] of [
               ["from none while the ref exists", names.side, Option.none(), MOVE.three],
-              ["from a commit while the ref is at another", names.side, Option.some(MOVE.three), MOVE.merge],
-              ["from a commit while the ref is gone", names.gone, Option.some(MOVE.three), MOVE.merge],
+              [
+                "from a commit while the ref is at another",
+                names.side,
+                Option.some(MOVE.three),
+                MOVE.merge,
+              ],
+              [
+                "from a commit while the ref is gone",
+                names.gone,
+                Option.some(MOVE.three),
+                MOVE.merge,
+              ],
             ] as const) {
               classes.add(label);
-              expectFailure(yield* failed(move(ref, from, to), label), Repository.RefMoved, { ref }, label);
+              expectFailure(
+                yield* failed(move(ref, from, to), label),
+                Repository.RefMoved,
+                { ref },
+                label,
+              );
               yield* check(`${label}: no ref moved`);
             }
 
             for (const [label, ref, other] of [
               ["making a ref inside a ref's name", `${names.main}/x`, names.main],
-              ["making a ref above two refs, which names the first by bytes", "refs/kalfa/candidates", names.earlier],
+              [
+                "making a ref above two refs, which names the first by bytes",
+                "refs/kalfa/candidates",
+                names.earlier,
+              ],
             ] as const) {
               classes.add(label);
 
@@ -424,14 +495,21 @@ export const writes: Laws = (subject, run) => {
             }
 
             for (const [label, to] of [
-              ["to a commit the store lacks", missingId(texture, 5, [...seeded.ids, ...seeded.trees])],
+              [
+                "to a commit the store lacks",
+                missingId(texture, 5, [...seeded.ids, ...seeded.trees]),
+              ],
               ["to a tree's id", treeAt(seeded.trees, 1)],
             ] as const) {
               classes.add(label);
 
               expectFailure(
                 yield* failed(
-                  repo.moveRef({ ref: refNameFrom(names.branch), from: Option.none(), to: commitIdFrom(to) }),
+                  repo.moveRef({
+                    ref: refNameFrom(names.branch),
+                    from: Option.none(),
+                    to: commitIdFrom(to),
+                  }),
                   label,
                 ),
                 Repository.NoSuchCommit,
@@ -446,8 +524,18 @@ export const writes: Laws = (subject, run) => {
               ["making a candidate ref", names.fresh, Option.none(), MOVE.merge],
               ["making a remote ref", names.remote, Option.none(), MOVE.side],
               ["moving a branch forward", names.main, Option.some(MOVE.main), MOVE.merge],
-              ["moving a branch back to an older commit", names.main, Option.some(MOVE.merge), MOVE.one],
-              ["moving a branch to the commit it is at", names.main, Option.some(MOVE.one), MOVE.one],
+              [
+                "moving a branch back to an older commit",
+                names.main,
+                Option.some(MOVE.merge),
+                MOVE.one,
+              ],
+              [
+                "moving a branch to the commit it is at",
+                names.main,
+                Option.some(MOVE.one),
+                MOVE.one,
+              ],
             ] as const) {
               classes.add(label);
               yield* move(ref, from, to);
@@ -469,10 +557,18 @@ export const writes: Laws = (subject, run) => {
               { concurrency: "unbounded" },
             );
 
-            expect(raced.filter(Result.isSuccess).length, "exactly one of two moves from one commit wins").toBe(1);
+            expect(
+              raced.filter(Result.isSuccess).length,
+              "exactly one of two moves from one commit wins",
+            ).toBe(1);
 
             for (const result of raced.filter(Result.isFailure)) {
-              expectFailure(result.failure, Repository.RefMoved, { ref: names.main }, "the move that lost");
+              expectFailure(
+                result.failure,
+                Repository.RefMoved,
+                { ref: names.main },
+                "the move that lost",
+              );
             }
 
             const [landed] = yield* repo.readRefs(refNameFrom(names.main));
@@ -481,10 +577,20 @@ export const writes: Laws = (subject, run) => {
             model.set(names.main, winner ?? MOVE.one);
             yield* check("two moves from one commit at once: the ref is where the winner put it");
 
-            expect([...classes].sort(), "the generator reaches every move class").toEqual([...MOVE_CLASSES].sort());
+            expect([...classes].sort(), "the generator reaches every move class").toEqual(
+              [...MOVE_CLASSES].sort(),
+            );
 
             // A walk: each step reads where its ref is now, and a third of the steps ask from a commit that is wrong.
-            const pool = [names.main, names.side, names.candidate, names.fresh, names.remote, names.branch, names.gone];
+            const pool = [
+              names.main,
+              names.side,
+              names.candidate,
+              names.fresh,
+              names.remote,
+              names.branch,
+              names.gone,
+            ];
 
             const count = history.nodes.length;
 
@@ -503,7 +609,12 @@ export const writes: Laws = (subject, run) => {
               const place = `walk ${k}, ${ref}`;
 
               if (k % 3 === 0) {
-                expectFailure(yield* failed(move(ref, wrong, to), place), Repository.RefMoved, { ref }, place);
+                expectFailure(
+                  yield* failed(move(ref, wrong, to), place),
+                  Repository.RefMoved,
+                  { ref },
+                  place,
+                );
               } else {
                 yield* move(ref, Option.fromNullishOr(current), to);
                 model.set(ref, to);
@@ -557,10 +668,14 @@ export const writes: Laws = (subject, run) => {
               // Swapped, the answer is the same: a clean merge gives one tree and a conflict names the same paths.
               for (const swapped of shape.label === "merges" ? [false, true] : [false]) {
                 const place = `${shape.label}, ${merge.label}${swapped ? ", ours and theirs swapped" : ""}`;
-                const answer = yield* Effect.result(repo.mergeTrees(mergeArgs(seeded, merge, swapped)));
+                const answer = yield* Effect.result(
+                  repo.mergeTrees(mergeArgs(seeded, merge, swapped)),
+                );
 
                 if (merge.expected.kind === "clean") {
-                  expect(Result.isSuccess(answer), `${place}: a clean merge answers a tree`).toBe(true);
+                  expect(Result.isSuccess(answer), `${place}: a clean merge answers a tree`).toBe(
+                    true,
+                  );
 
                   if (Result.isSuccess(answer)) {
                     expect(answer.success, `${place}: the tree of the files the model gives`).toBe(
@@ -572,7 +687,12 @@ export const writes: Laws = (subject, run) => {
                   expect(Result.isFailure(answer), `${place}: a conflict is a failure`).toBe(true);
 
                   if (Result.isFailure(answer)) {
-                    expectFailure(answer.failure, Repository.Conflict, { paths: conflictPaths(merge) }, place);
+                    expectFailure(
+                      answer.failure,
+                      Repository.Conflict,
+                      { paths: conflictPaths(merge) },
+                      place,
+                    );
                   }
                 }
               }
@@ -633,9 +753,10 @@ export const writes: Laws = (subject, run) => {
                     message: "m\n",
                   });
 
-                  expect((yield* seeded.repository.readCommit(written.id)).tree, `${place}: a commit on the tree`).toBe(
-                    tree,
-                  );
+                  expect(
+                    (yield* seeded.repository.readCommit(written.id)).tree,
+                    `${place}: a commit on the tree`,
+                  ).toBe(tree);
                 }),
               { concurrency: 1 },
             ),

@@ -24,6 +24,7 @@ import {
 } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import { TestClock } from "effect/testing";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { Reach } from "./SettingGroup.edit.test-support.ts";
@@ -46,8 +47,8 @@ export const DEFAULT = 18787;
 
 const clean = Schema.makeFilter(
   (text: string) =>
-    !["person", "instance", "config", "watch", "debounce", "home", "version", "constructor"].some((word) =>
-      text.includes(word),
+    !["person", "instance", "config", "watch", "debounce", "home", "version", "constructor"].some(
+      (word) => text.includes(word),
     ),
 );
 
@@ -61,7 +62,9 @@ const Count = Schema.Int.check(
 const Pick = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 999 }));
 
 /** A secret-looking word, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 /** Words: ten tables, then the keys. */
 const WORDS = 28;
@@ -95,7 +98,8 @@ export type SharedDraw = typeof SharedDraw.Type;
 
 const word = (draw: SharedDraw, n: number): string => draw.words[n] ?? `w${n}`;
 
-export const number = (draw: SharedDraw, n: number): number => draw.numbers[n % draw.numbers.length] ?? 4100;
+export const number = (draw: SharedDraw, n: number): number =>
+  draw.numbers[n % draw.numbers.length] ?? 4100;
 
 const pick = (draw: SharedDraw, n: number): number => draw.picks[n % draw.picks.length] ?? 0;
 
@@ -124,7 +128,12 @@ interface Spec {
 }
 
 /** The value each kind holds when nothing sets it. */
-const DEFAULTS: Readonly<Record<Kind, unknown>> = { port: DEFAULT, struct: { m: 1 }, items: [], text: "unset" };
+const DEFAULTS: Readonly<Record<Kind, unknown>> = {
+  port: DEFAULT,
+  struct: { m: 1 },
+  items: [],
+  text: "unset",
+};
 
 const BOTH = ["repo", "user"] as const;
 
@@ -163,7 +172,11 @@ export const layout = (draw: SharedDraw) => {
       ctorTop: { name: `constructor.${k(16)}`, kind: "port", files: BOTH },
       ctorIn: { name: `${t(0)}.constructor`, kind: "port", files: BOTH },
     },
-  } as const satisfies { readonly t0: string; readonly a: Record<string, Spec>; readonly b: Record<string, Spec> };
+  } as const satisfies {
+    readonly t0: string;
+    readonly a: Record<string, Spec>;
+    readonly b: Record<string, Spec>;
+  };
 };
 
 /** The marks of a spec on a setting: the files that may set it, file-only and live. */
@@ -188,11 +201,17 @@ const declare = (spec: Spec): Setting.Any => {
     case "port":
       return marked(spec, withValue(spec, Setting.make(spec.name, Port).pipe(described), DEFAULT));
     case "struct":
-      return marked(spec, withValue(spec, Setting.make(spec.name, Member).pipe(described), { m: 1 }));
+      return marked(
+        spec,
+        withValue(spec, Setting.make(spec.name, Member).pipe(described), { m: 1 }),
+      );
     case "items":
       return marked(spec, withValue(spec, Setting.make(spec.name, Items).pipe(described), []));
     case "text":
-      return marked(spec, withValue(spec, Setting.make(spec.name, Schema.String).pipe(described), "unset"));
+      return marked(
+        spec,
+        withValue(spec, Setting.make(spec.name, Schema.String).pipe(described), "unset"),
+      );
   }
 };
 
@@ -202,7 +221,11 @@ const makeGroup = (app: string, specs: ReadonlyArray<Spec>) =>
 type AnyGroup = ReturnType<typeof makeGroup>;
 
 /** The specs of A (without the live one unless asked) and of B. */
-export const settingsFor = (draw: SharedDraw, side: "A" | "B", live = false): ReadonlyArray<Spec> => {
+export const settingsFor = (
+  draw: SharedDraw,
+  side: "A" | "B",
+  live = false,
+): ReadonlyArray<Spec> => {
   const names = layout(draw);
 
   if (side === "B") {
@@ -222,11 +245,16 @@ export const groupsFor = (draw: SharedDraw, live = false) => ({
 
 /** The field a setting's value has: the last word of its name. */
 export const fieldFor = (name: string): string =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 /** The environment variable that sets a setting. */
 export const variable = (app: string, name: string): string =>
-  [app.toUpperCase(), ...name.split(".").map((part) => part.replace(/-/gu, "_").toUpperCase())].join("_");
+  [
+    app.toUpperCase(),
+    ...name.split(".").map((part) => part.replace(/-/gu, "_").toUpperCase()),
+  ].join("_");
 
 /** The setting names a file may hold, for the nearest guess of the command: the window is B's, so it is there. */
 export const namesIn = (draw: SharedDraw, file: "repo" | "user"): ReadonlyArray<string> => [
@@ -444,7 +472,11 @@ export const shared = (draw: SharedDraw, options: Options = {}): Doc => {
       wrote[b.items.name] = items;
       text.put("B", `[${word(draw, 8)}]`);
 
-      text.put("B", `${word(draw, 24)} = [ ${items.map((item) => `{ n = ${item.n} }`).join(", ")} ]`, b.items.name);
+      text.put(
+        "B",
+        `${word(draw, 24)} = [ ${items.map((item) => `{ n = ${item.n} }`).join(", ")} ]`,
+        b.items.name,
+      );
     }
 
     if (form === "array") {
@@ -512,7 +544,10 @@ export const editScenes = (draw: SharedDraw) => {
 };
 
 /** A row of nobody's, the text of a key one edit from B's `shared` name, in the shared table. */
-export const typo = (draw: SharedDraw, edits: 1 | 2): { readonly key: string; readonly name: string } => {
+export const typo = (
+  draw: SharedDraw,
+  edits: 1 | 2,
+): { readonly key: string; readonly name: string } => {
   const key = (edits === 1 ? oneEdit : twoEdits)(fieldFor(layout(draw).b.shared.name));
 
   return { key, name: `${layout(draw).t0}.${key}` };
@@ -551,7 +586,11 @@ export const hintScenes = (draw: SharedDraw, file: File): ReadonlyArray<HintScen
   const pad = pick(draw, 12) % 3;
   const name = (key: string) => `${table}.${key}`;
   const group = (specs: ReadonlyArray<Spec>) => makeGroup(draw.app, specs);
-  const spec = (key: string, files: Setting.Files): Spec => ({ name: name(key), kind: "port", files });
+  const spec = (key: string, files: Setting.Files): Spec => ({
+    name: name(key),
+    kind: "port",
+    files,
+  });
 
   const scene = (
     id: Hinted,
@@ -578,7 +617,10 @@ export const hintScenes = (draw: SharedDraw, file: File): ReadonlyArray<HintScen
   ];
 
   // The other file's name and the file's own, in one group and in two.
-  const shapes = (mine: Spec, theirs: Spec): ReadonlyArray<readonly [string, ReadonlyArray<AnyGroup>]> => [
+  const shapes = (
+    mine: Spec,
+    theirs: Spec,
+  ): ReadonlyArray<readonly [string, ReadonlyArray<AnyGroup>]> => [
     ["one group", [group([mine, theirs])]],
     ["two groups", [group([mine]), group([theirs])]],
     ["two groups, the other first", [group([theirs]), group([mine])]],
@@ -587,7 +629,9 @@ export const hintScenes = (draw: SharedDraw, file: File): ReadonlyArray<HintScen
   return [
     // The typed key is two edits from the file's own `w` and one from the other file's `wz`: the message names the farther, which the file may set.
     ...owns(stem).flatMap(([scope, mine]) =>
-      shapes(mine, near).map(([shape, groups]) => scene("leak", `${scope}, ${shape}`, groups, `${stem}zz`, name(stem))),
+      shapes(mine, near).map(([shape, groups]) =>
+        scene("leak", `${scope}, ${shape}`, groups, `${stem}zz`, name(stem)),
+      ),
     ),
     // Three edits from the file's own, two from the other file's: nothing the file may set is near, so no name is suggested.
     ...owns(stem).flatMap(([scope, mine]) =>
@@ -597,7 +641,9 @@ export const hintScenes = (draw: SharedDraw, file: File): ReadonlyArray<HintScen
     ),
     // The file's own name is far from the typed key `wzy`, the other file's `wz` is one edit away: no name is suggested.
     ...owns(FAR).flatMap(([scope, mine]) =>
-      shapes(mine, near).map(([shape, groups]) => scene("far", `${scope}, ${shape}`, groups, `${stem}zy`, undefined)),
+      shapes(mine, near).map(([shape, groups]) =>
+        scene("far", `${scope}, ${shape}`, groups, `${stem}zy`, undefined),
+      ),
     ),
     // Two names the file may set, `w` two edits from the key and `wz` one: the nearer is named whichever is declared first.
     ...(
@@ -618,7 +664,10 @@ export const expectedValues = (
   env: Readonly<Record<string, number>>,
 ): Readonly<Record<string, unknown>> =>
   Object.fromEntries(
-    specs.map((spec) => [fieldFor(spec.name), wrote[spec.name] ?? env[spec.name] ?? DEFAULTS[spec.kind]] as const),
+    specs.map(
+      (spec) =>
+        [fieldFor(spec.name), wrote[spec.name] ?? env[spec.name] ?? DEFAULTS[spec.kind]] as const,
+    ),
   );
 
 /** Where each setting's value came from: the line of its key, a variable, or the default. An array of tables has no line the law holds. */
@@ -661,8 +710,16 @@ export type File = "repo" | "user";
 export const FILES: ReadonlyArray<File> = ["repo", "user"];
 
 export const places = (app: string) => ({
-  repo: { dir: `${ROOT}/.${app}`, path: `${ROOT}/.${app}/${app}.toml`, name: `.${app}/${app}.toml` },
-  user: { dir: `${HOME}/.${app}`, path: `${HOME}/.${app}/${app}.toml`, name: `~/.${app}/${app}.toml` },
+  repo: {
+    dir: `${ROOT}/.${app}`,
+    path: `${ROOT}/.${app}/${app}.toml`,
+    name: `.${app}/${app}.toml`,
+  },
+  user: {
+    dir: `${HOME}/.${app}`,
+    path: `${HOME}/.${app}/${app}.toml`,
+    name: `~/.${app}/${app}.toml`,
+  },
 });
 
 type Texts = Readonly<Partial<Record<File, string>>>;
@@ -699,10 +756,15 @@ const boot = Effect.fnUntraced(function* (group: AnyGroup, scene: Scene = {}) {
   const spans: Array<Tracer.NativeSpan> = [];
 
   const files = Object.fromEntries(
-    FILES.flatMap((file) => (scene.texts?.[file] === undefined ? [] : [[site[file].path, scene.texts[file]] as const])),
+    FILES.flatMap((file) =>
+      scene.texts?.[file] === undefined ? [] : [[site[file].path, scene.texts[file]] as const],
+    ),
   );
 
-  const disk = yield* MemoryFiles.live({ files, folders: [ROOT, HOME, site.repo.dir, site.user.dir] });
+  const disk = yield* MemoryFiles.live({
+    files,
+    folders: [ROOT, HOME, site.repo.dir, site.user.dir],
+  });
 
   const tracer = Tracer.make({
     span: (options) => {
@@ -714,18 +776,26 @@ const boot = Effect.fnUntraced(function* (group: AnyGroup, scene: Scene = {}) {
   });
 
   const logger = Logger.map(Logger.formatStructured, (entry) => {
-    logs.push({ raw: JSON.stringify(entry), level: String(entry.level), message: String(entry.message) });
+    logs.push({
+      raw: JSON.stringify(entry),
+      level: String(entry.level),
+      message: String(entry.message),
+    });
   });
 
   const scope = yield* Scope.make();
   const system = Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk.fileSystem), Path.layer);
-  const layer = SettingGroup.layer(group, { version: VERSION, repo: ROOT }).pipe(Layer.provideMerge(system));
+  const layer = SettingGroup.layer(group, { version: VERSION, repo: ROOT }).pipe(
+    Layer.provideMerge(system),
+  );
 
   const built = yield* Layer.buildWithScope(layer, scope).pipe(
     Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...(scene.env ?? environment()) } }))),
+    Effect.provide(
+      ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...(scene.env ?? environment()) } })),
+    ),
     Effect.exit,
   );
 
@@ -743,7 +813,10 @@ const isReading = (field: unknown): field is Effect.Effect<unknown> => Effect.is
 /** What a program reads from a started group: each field's value (a live one read now), and each origin. */
 const readValues = Effect.fnUntraced(function* (group: AnyGroup, context: Built) {
   const values: Readonly<Record<string, unknown>> = yield* Effect.provideContext(group, context);
-  const origins: Readonly<Record<string, unknown>> = yield* Effect.provideContext(SettingGroup.origins(group), context);
+  const origins: Readonly<Record<string, unknown>> = yield* Effect.provideContext(
+    SettingGroup.origins(group),
+    context,
+  );
   const now: Record<string, unknown> = {};
 
   for (const [name, value] of Object.entries(values)) {
@@ -770,7 +843,10 @@ export interface Started {
 }
 
 /** Starts a group once, reads what it left and ends it. */
-export const startOn = Effect.fnUntraced(function* (group: AnyGroup, scene: Scene): Effect.fn.Return<Started> {
+export const startOn = Effect.fnUntraced(function* (
+  group: AnyGroup,
+  scene: Scene,
+): Effect.fn.Return<Started> {
   const { built, scope, logs, spans } = yield* boot(group, scene);
 
   if (Exit.isFailure(built)) {
@@ -790,9 +866,13 @@ export const startOn = Effect.fnUntraced(function* (group: AnyGroup, scene: Scen
           reason: error.reason,
           place: error.place,
           message: error.message,
-          printed: [String(built.cause), error.message, String(error.cause), String(error), JSON.stringify(error)].join(
-            "\n",
-          ),
+          printed: [
+            String(built.cause),
+            error.message,
+            String(error.cause),
+            String(error),
+            JSON.stringify(error),
+          ].join("\n"),
           values: {},
           origins: {},
           snapshot: "",
@@ -829,7 +909,8 @@ export const startOn = Effect.fnUntraced(function* (group: AnyGroup, scene: Scen
 });
 
 /** Whether a line is a warning or worse. */
-export const loud = (line: Line): boolean => ["warn", "error", "fatal"].includes(line.level.toLowerCase());
+export const loud = (line: Line): boolean =>
+  ["warn", "error", "fatal"].includes(line.level.toLowerCase());
 
 /** The origin a value from a file has. */
 const inFile = (file: string, line: number) => Origin.cases.file.make({ file, line });
@@ -848,7 +929,10 @@ export const forms = (secret: string): ReadonlyArray<string> => [
 /** The scheduler turns the follower may take between an event reaching it and its timer being set. */
 const TURNS = 10;
 
-const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, { discard: true, concurrency: 1 });
+const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, {
+  discard: true,
+  concurrency: 1,
+});
 
 /** The quiet window of a group that sets none, in milliseconds. */
 const WINDOW = 100;
@@ -876,7 +960,10 @@ const real = Effect.callback<void>((resume) => {
 const LULL = 12;
 
 /** A short real wait: a snapshot's digest settles on the platform's crypto, so a law that says "no new snapshot" must give a late one the time to come, which the scheduler's turns and the test clock do not. */
-export const lull = Effect.forEach(Array.from({ length: LULL }), () => real, { discard: true, concurrency: 1 });
+export const lull = Effect.forEach(Array.from({ length: LULL }), () => real, {
+  discard: true,
+  concurrency: 1,
+});
 
 /** Real milliseconds until `done` holds, or until they run out, so a late digest cannot fail a law and a missing item still does. */
 export const until = (done: () => boolean) =>
@@ -894,7 +981,11 @@ export const flush = (disk: MemoryFiles.LiveDisk) =>
 const isChanges = (value: unknown): value is Stream.Stream<unknown> => Stream.isStream(value);
 
 /** Starts a group and collects its live field's `changes` and its snapshots as they come. Fails the law when the start fails. */
-export const bootRunning = Effect.fnUntraced(function* (group: AnyGroup, scene: Scene, liveField: string) {
+export const bootRunning = Effect.fnUntraced(function* (
+  group: AnyGroup,
+  scene: Scene,
+  liveField: string,
+) {
   const booted = yield* boot(group, scene);
 
   if (Exit.isFailure(booted.built)) {
@@ -917,7 +1008,9 @@ export const bootRunning = Effect.fnUntraced(function* (group: AnyGroup, scene: 
   }
 
   yield* SettingGroup.snapshots(group).pipe(
-    Stream.runForEach((snapshot) => Effect.sync(() => void snapshots.push(JSON.stringify(snapshot)))),
+    Stream.runForEach((snapshot) =>
+      Effect.sync(() => void snapshots.push(JSON.stringify(snapshot))),
+    ),
     Effect.provideContext(context),
     Effect.provide(Digest.layerWebCrypto),
     Effect.forkIn(booted.scope),
@@ -931,7 +1024,8 @@ export const bootRunning = Effect.fnUntraced(function* (group: AnyGroup, scene: 
 type Running = Effect.Success<ReturnType<typeof bootRunning>>;
 
 /** The root `config.update` spans a running group has ended. */
-export const updates = (running: Running) => running.spans.filter((span) => span.name === "config.update");
+export const updates = (running: Running) =>
+  running.spans.filter((span) => span.name === "config.update");
 
 // ---------------------------------------------------------------------------------------------
 // A's own faults, with B's keys around them (SH2)
@@ -1012,7 +1106,12 @@ export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): 
     case "g":
       // A plain value place A's table belongs.
       return {
-        docs: { [file]: shared(draw, { ...around, top: rowsFor([[`${table(a.struct)} = ${value}`, "#g"]]) }) },
+        docs: {
+          [file]: shared(draw, {
+            ...around,
+            top: rowsFor([[`${table(a.struct)} = ${value}`, "#g"]]),
+          }),
+        },
         reason: "invalid",
         at: { file, key: "#g" },
         need: true,
@@ -1025,7 +1124,10 @@ export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): 
         docs: {
           [file]: shared(draw, {
             ...around,
-            tail: rowsFor([[`[${table(a.struct)}]`], [`${key(a.struct)} = { m = 5, ${word(draw, 27)} = 1 }`, "#h"]]),
+            tail: rowsFor([
+              [`[${table(a.struct)}]`],
+              [`${key(a.struct)} = { m = 5, ${word(draw, 27)} = 1 }`, "#h"],
+            ]),
           }),
         },
         reason: "invalid",
@@ -1054,7 +1156,12 @@ export const faulty = (draw: SharedDraw, id: FaultId, file: File, value = "1"): 
 
     case "j":
       return {
-        docs: { user: shared(draw, { ...around, top: rowsFor([[`${draw.app}-version = "1.0.0"`, "#j"]]) }) },
+        docs: {
+          user: shared(draw, {
+            ...around,
+            top: rowsFor([[`${draw.app}-version = "1.0.0"`, "#j"]]),
+          }),
+        },
         reason: "scope",
         at: { file: "user", key: "#j" },
         need: true,
@@ -1102,7 +1209,9 @@ export const without = (text: string, word: string): string =>
 export const blanked = (text: string, word: string): string =>
   text
     .split("\n")
-    .map((line) => (new RegExp(`^\\s*(?:[A-Za-z0-9_-]+\\.)*${word}\\s*=`, "u").test(line) ? "" : line))
+    .map((line) =>
+      new RegExp(`^\\s*(?:[A-Za-z0-9_-]+\\.)*${word}\\s*=`, "u").test(line) ? "" : line,
+    )
     .join("\n");
 
 /** The line a key is on, from 1, or none. */

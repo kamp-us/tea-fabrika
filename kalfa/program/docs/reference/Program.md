@@ -11,14 +11,14 @@ import { Program } from "@kalfa/program";
 A program is built in one pipe: `make`, then `init`, `inputs` and `outputs`, each at most once, in any order. A
 second `inputs`, `outputs` or `init` does not compile.
 
-| Call | What it does |
-| --- | --- |
-| `make(name)` | Starts a program with no args. |
-| `make(name, { args })` | Starts a program whose process is started with a value of the `args` schema. Init, each step and the outputs are handed `{ args }`. |
-| `init(body)` | What runs once when a process starts, before its first message. See [`init`](#init). |
-| `inputs(schema, step)` | What the program reads, and the step that runs once for each message. See [`inputs`](#inputs). |
-| `outputs(schema, output)` | What the program shows after each step. See [`outputs`](#outputs). |
-| `supervise(options)`, `supervise(program, options)` | A supervised program. See [`supervise`](#supervise). |
+| Call                                                | What it does                                                                                                                        |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `make(name)`                                        | Starts a program with no args.                                                                                                      |
+| `make(name, { args })`                              | Starts a program whose process is started with a value of the `args` schema. Init, each step and the outputs are handed `{ args }`. |
+| `init(body)`                                        | What runs once when a process starts, before its first message. See [`init`](#init).                                                |
+| `inputs(schema, step)`                              | What the program reads, and the step that runs once for each message. See [`inputs`](#inputs).                                      |
+| `outputs(schema, output)`                           | What the program shows after each step. See [`outputs`](#outputs).                                                                  |
+| `supervise(options)`, `supervise(program, options)` | A supervised program. See [`supervise`](#supervise).                                                                                |
 
 The `name` is the program's name. A raw run call's journal key is the program's name; a started child's is its process
 name (see [`Process`](./Process.md)).
@@ -68,8 +68,9 @@ Program.init(({ args }) => effect)
 ## The run call
 
 ```ts
-const run: (input: Stream<In | Delivery<In>, E2, R2>) => Stream<Out, E2 | InitError, R | R2 | Journal>
-  = program(args);
+const run: (
+  input: Stream<In | Delivery<In>, E2, R2>,
+) => Stream<Out, E2 | InitError, R | R2 | Journal> = program(args);
 ```
 
 - Calling the program gives a function from the input stream to the output stream. Pass args only when the program
@@ -96,10 +97,10 @@ const supervised = Program.supervise(program, { restart: schedule });
 
 `Context.Service` keyed `@kalfa/program/Step`. Inside a step, its delivery:
 
-| Field | Type | What it is |
-| --- | --- | --- |
-| `id` | `DeliveryId` | The id handed in with `deliver`, or a new one made when the message arrived. A step run again reads the same one. |
-| `metadata` | `Metadata` | The metadata handed in with `deliver`, the same object, or `{}`. |
+| Field      | Type         | What it is                                                                                                        |
+| ---------- | ------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `id`       | `DeliveryId` | The id handed in with `deliver`, or a new one made when the message arrived. A step run again reads the same one. |
+| `metadata` | `Metadata`   | The metadata handed in with `deliver`, the same object, or `{}`.                                                  |
 
 - The run provides it to each step, so a step that reads it adds nothing to the stream's requirements.
 - An init that reads it leaves `Program.Step` in the requirements, so the run does not compile until someone provides it.
@@ -122,18 +123,18 @@ Program.deliver(message, { id?, metadata? }): Delivery<M>
 
 ## Values and types
 
-| Name | What it is |
-| --- | --- |
-| `DeliveryId` | Branded schema: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the Ledger entry id's shape. |
-| `Metadata` | Schema: `Record<string, Json>`, in named slots other packages own, such as `identity`. The program reads none of it. |
-| `Delivery<M>` | A message with its `id` (or `undefined`) and `metadata`, as `deliver` makes it. |
-| `Program<Name, Args, In, Out, E, R, I>` | A program. `E` is its steps' errors, `R` what it requires, `I` its init slot. |
-| `Supervised<Name, Args, In, Out, E, R, I>` | A supervised program. |
-| `SuperviseOptions<RS>` | `{ restart }`, what `supervise` takes. |
-| `Any` | Any program or supervised program: what a start and a view take. |
-| `NoInit`, `HasInit<E>` | The init slot of a program without and with an init. |
-| `StateClash<Name>` | What a program becomes when two of its states share a name and differ in type. No run call takes it. |
-| `Listed<A>` | See below. |
+| Name                                       | What it is                                                                                                           |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `DeliveryId`                               | Branded schema: 1 to 255 letters, digits, `-`, `_`, `.` and `:`, the Ledger entry id's shape.                        |
+| `Metadata`                                 | Schema: `Record<string, Json>`, in named slots other packages own, such as `identity`. The program reads none of it. |
+| `Delivery<M>`                              | A message with its `id` (or `undefined`) and `metadata`, as `deliver` makes it.                                      |
+| `Program<Name, Args, In, Out, E, R, I>`    | A program. `E` is its steps' errors, `R` what it requires, `I` its init slot.                                        |
+| `Supervised<Name, Args, In, Out, E, R, I>` | A supervised program.                                                                                                |
+| `SuperviseOptions<RS>`                     | `{ restart }`, what `supervise` takes.                                                                               |
+| `Any`                                      | Any program or supervised program: what a start and a view take.                                                     |
+| `NoInit`, `HasInit<E>`                     | The init slot of a program without and with an init.                                                                 |
+| `StateClash<Name>`                         | What a program becomes when two of its states share a name and differ in type. No run call takes it.                 |
+| `Listed<A>`                                | See below.                                                                                                           |
 
 ### `Listed`
 

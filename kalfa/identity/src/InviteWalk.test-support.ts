@@ -2,6 +2,7 @@
 // clock between moves by nothing, minutes or more than a day. It reads the model it folds and picks each next move from what is possible there, so most moves
 // are valid and each way to be wrong is drawn the rest of the time. The model it is judged by is `Invite.test-support.ts`'s.
 import { Result } from "effect";
+
 import {
   agentFor,
   answer,
@@ -37,10 +38,29 @@ import type { Project } from "./Project.ts";
 import type * as Signed from "./Signed.ts";
 
 /** The clock steps a walker takes between two moves: none, a few minutes, more than a day, and back by minutes or a day. */
-const STEPS = [0, 0, 0, 0, 60_000, 180_000, 600_000, 3_600_000, DAY - 1, DAY + 1, 3 * DAY, -600_000, -DAY];
+const STEPS = [
+  0,
+  0,
+  0,
+  0,
+  60_000,
+  180_000,
+  600_000,
+  3_600_000,
+  DAY - 1,
+  DAY + 1,
+  3 * DAY,
+  -600_000,
+  -DAY,
+];
 
 /** The next invite move at a model: valid most of the time, and one of each way to be wrong the rest. */
-const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number) => number): AnyMove => {
+const nextInviteMove = (
+  ctx: Ctx,
+  model: Model,
+  at: number,
+  next: (limit: number) => number,
+): AnyMove => {
   const fresh =
     Math.max(
       V.FRESH,
@@ -54,7 +74,9 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
   const signer = nth(humans, next) ?? live[0] ?? { n: 0, human: 0 };
   const knownHumans = model.humans.map((human) => human.h);
   const newHuman = Math.max(...knownHumans, ...model.invites.map((each) => each.human)) + 1;
-  const pendingNew = model.invites.filter((each) => each.brings._ === "newHuman").map((each) => each.human);
+  const pendingNew = model.invites
+    .filter((each) => each.brings._ === "newHuman")
+    .map((each) => each.human);
   // The invites still in their day, so most accepts meet the checks after the day's; a few stale ones are drawn on purpose in case 9.
   const inTime = model.invites.filter((each) => at <= each.invitedAt + DAY);
   const open = inTime.filter((each) => each.state._ === "open");
@@ -94,11 +116,18 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
 
     if (brought._ === "ownKey") {
       return next(2) === 0
-        ? accept(device, target.n, OWN_KINDS.find((kind) => kind !== brought.kind) ?? "hands", undefined)
+        ? accept(
+            device,
+            target.n,
+            OWN_KINDS.find((kind) => kind !== brought.kind) ?? "hands",
+            undefined,
+          )
         : accept(device, target.n, brought.kind, fresh + 1);
     }
 
-    return next(2) === 0 ? accept(device, target.n, "window", fresh + 1) : accept(device, target.n, "human", undefined);
+    return next(2) === 0
+      ? accept(device, target.n, "window", fresh + 1)
+      : accept(device, target.n, "human", undefined);
   };
 
   switch (roll) {
@@ -153,13 +182,17 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
       const target = nth(next(2) === 0 ? open : taken, next) ?? nth(model.invites, next);
       const bent = BENTS[next(BENTS.length)];
 
-      return target === undefined ? accept(fresh, fresh + 2, "human", fresh + 1, bent) : fitting(target, bent);
+      return target === undefined
+        ? accept(fresh, fresh + 2, "human", fresh + 1, bent)
+        : fitting(target, bent);
     }
     case 9: {
       // (a2): an invite the project never had, a taken one, or one past its day.
       const target = nth(next(3) === 0 ? model.invites : taken, next);
 
-      return target === undefined || next(3) === 0 ? accept(fresh, fresh + 2, "human", fresh + 1) : fitting(target);
+      return target === undefined || next(3) === 0
+        ? accept(fresh, fresh + 2, "human", fresh + 1)
+        : fitting(target);
     }
     case 10:
     case 28:
@@ -264,7 +297,12 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
 
       return target.brings._ === "ownKey" && stranger !== undefined && next(2) === 0
         ? inviteGrant(stranger.n, target.state.key, target.n, target.state.kind)
-        : inviteGrant(signer.n, target.state.key, target.n, target.state.kind === "human" ? "window" : "human");
+        : inviteGrant(
+            signer.n,
+            target.state.key,
+            target.n,
+            target.state.kind === "human" ? "window" : "human",
+          );
     }
     case 25: {
       // An own invite and its accept, or a misfit accept, so the own key's refusals at the accept and at the grant have something to work on.
@@ -295,7 +333,9 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
           next,
         );
 
-        return pending === undefined ? invite(signer.n, fresh, signer.human, own(ownKind)) : fitting(pending);
+        return pending === undefined
+          ? invite(signer.n, fresh, signer.human, own(ownKind))
+          : fitting(pending);
       }
 
       const target = nth(next(4) !== 0 && owned.length > 0 ? owned : granted, next);
@@ -319,7 +359,10 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
     case 27: {
       // (g2): a new human made since by another invite: an accepted invite for a human who is in now, or a second invite for a human one already names.
       const made = accepted.filter(
-        (each) => each.brings._ === "newHuman" && knownHumans.includes(each.human) && each.state._ !== "open",
+        (each) =>
+          each.brings._ === "newHuman" &&
+          knownHumans.includes(each.human) &&
+          each.state._ !== "open",
       );
       const target = nth(made, next);
 
@@ -340,7 +383,9 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
     case 18: {
       // (g3): a grant with no invite of a waiting key, a waiting sheet or an invite key.
       const waiting = accepted.flatMap((each) =>
-        each.state._ === "open" ? [] : [each.state.key, ...(each.state.sheet === undefined ? [] : [each.state.sheet])],
+        each.state._ === "open"
+          ? []
+          : [each.state.key, ...(each.state.sheet === undefined ? [] : [each.state.sheet])],
       );
       const target = nth([...waiting, ...model.invites.map((each) => each.n)], next) ?? fresh;
 
@@ -350,7 +395,13 @@ const nextInviteMove = (ctx: Ctx, model: Model, at: number, next: (limit: number
       // An agent of a drawn name, so names meet across humans.
       const name = nth(ctx.agentNames, next) ?? agentFor(fresh).name;
 
-      return { _: "grant", signer: signer.n, target: fresh, kind: "agent", agent: { id: agentFor(fresh).id, name } };
+      return {
+        _: "grant",
+        signer: signer.n,
+        target: fresh,
+        kind: "agent",
+        agent: { id: agentFor(fresh).id, name },
+      };
     }
     default:
       return nextMove(ctx, model, next);
@@ -368,7 +419,11 @@ export interface TimedStep {
 /** (v): an invite history: a created project, then 1 to 60 moves, invite moves and `historyFor`'s, each at a time the clock stepped to. */
 export const inviteHistoryFor = (
   scene: Scene,
-): { readonly ctx: Ctx; readonly steps: ReadonlyArray<TimedStep>; readonly models: ReadonlyArray<Model> } => {
+): {
+  readonly ctx: Ctx;
+  readonly steps: ReadonlyArray<TimedStep>;
+  readonly models: ReadonlyArray<Model>;
+} => {
   const ctx = contextFor(scene);
   const next = numbers(scene.picks);
   const length = 1 + next(60);

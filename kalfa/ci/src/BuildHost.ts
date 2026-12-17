@@ -8,7 +8,15 @@
  * are `@kalfa/ci/test`.
  */
 import type { CommitId } from "@kalfa/git/CommitId";
-import { type Array as Arr, Context, type DateTime, type Effect, Schema, type Stream } from "effect";
+import {
+  type Array as Arr,
+  Context,
+  type DateTime,
+  type Effect,
+  Schema,
+  type Stream,
+} from "effect";
+
 import { BuildId, type JobName, Report } from "./Build.ts";
 import type { HostError } from "./Errors.ts";
 
@@ -22,7 +30,10 @@ import type { HostError } from "./Errors.ts";
  *
  * @category models
  */
-export class HostRunning extends Schema.TaggedClass<HostRunning, { readonly brand: unique symbol }>()("HostRunning", {
+export class HostRunning extends Schema.TaggedClass<
+  HostRunning,
+  { readonly brand: unique symbol }
+>()("HostRunning", {
   build: BuildId,
   at: Schema.DateTimeUtc,
 }) {}
@@ -32,24 +43,27 @@ export class HostRunning extends Schema.TaggedClass<HostRunning, { readonly bran
  *
  * @category models
  */
-export class HostEnded extends Schema.TaggedClass<HostEnded, { readonly brand: unique symbol }>()("HostEnded", {
-  build: BuildId,
-  at: Schema.DateTimeUtc,
-  jobs: Report,
-}) {}
+export class HostEnded extends Schema.TaggedClass<HostEnded, { readonly brand: unique symbol }>()(
+  "HostEnded",
+  {
+    build: BuildId,
+    at: Schema.DateTimeUtc,
+    jobs: Report,
+  },
+) {}
 
 /**
  * The host says a build was canceled at `at`.
  *
  * @category models
  */
-export class HostCanceled extends Schema.TaggedClass<HostCanceled, { readonly brand: unique symbol }>()(
-  "HostCanceled",
-  {
-    build: BuildId,
-    at: Schema.DateTimeUtc,
-  },
-) {}
+export class HostCanceled extends Schema.TaggedClass<
+  HostCanceled,
+  { readonly brand: unique symbol }
+>()("HostCanceled", {
+  build: BuildId,
+  at: Schema.DateTimeUtc,
+}) {}
 
 /**
  * Schema for what the host says about one build now: running, ended with each job's verdict, or canceled.

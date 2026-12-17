@@ -4,17 +4,23 @@
 // readers.origins.laws.test.ts for every other kind; the world and fixtures are in readers.test-support.ts.
 import { Recorder, runsFor, Stub } from "@kampus/vitest";
 import { Cause, Effect, Exit, Layer, Redacted, Schema } from "effect";
-
 import * as Formatter from "effect/Formatter";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
+
 import { Writer } from "../coordination/index.ts";
 import { News } from "../runtime/News.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import { Chain } from "../telemetry/Trace.ts";
 import { Attached } from "../transport/Wire.ts";
-import { ConnectionService, connectionRuntime, GatewayWaits, gatewayLayer, gatewayProject } from "./connection.ts";
+import {
+  ConnectionService,
+  connectionRuntime,
+  GatewayWaits,
+  gatewayLayer,
+  gatewayProject,
+} from "./connection.ts";
 import { control } from "./control.ts";
 import { Dispatcher } from "./Dispatcher.ts";
 import * as DispatcherLive from "./DispatcherLive.ts";
@@ -34,7 +40,8 @@ import * as WaitsLive from "./WaitsLive.ts";
 /** SHA-256 of no bytes (FIPS 180-2's empty-message digest). */
 const EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-const malformed = (schema: Schema.Top) => fc.jsonValue().filter((value) => !Schema.is(schema)(value));
+const malformed = (schema: Schema.Top) =>
+  fc.jsonValue().filter((value) => !Schema.is(schema)(value));
 
 corruptions("readers");
 
@@ -55,7 +62,12 @@ const parserControl = (request: Request, env: Env) =>
       return response;
     }
 
-    const legacy: Effect.Effect<Response, unknown> = Reflect.apply(control, undefined, [request, env, "test", {}]);
+    const legacy: Effect.Effect<Response, unknown> = Reflect.apply(control, undefined, [
+      request,
+      env,
+      "test",
+      {},
+    ]);
 
     return yield* legacy;
   });
@@ -110,7 +122,11 @@ for (const method of ["message", "close", "ring", "probe", "notify"] as const) {
 
           const work = () =>
             ({
-              message: () => gateway.message(w.socket, '{"jsonrpc":"2.0","id":1,"method":"view.open","params":{}}'),
+              message: () =>
+                gateway.message(
+                  w.socket,
+                  '{"jsonrpc":"2.0","id":1,"method":"view.open","params":{}}',
+                ),
               close: () => gateway.close(w.socket),
               ring: () => gateway.ring("stream", 1),
               probe: () => gateway.probe("session"),
@@ -223,7 +239,11 @@ it("Connection ready RPC decoding fails in the typed channel before the wait ref
         w.db.close();
       }
     }),
-    { seed: 119120, numRuns: runsFor({ fast: 6, full: 20 }), examples: [[null], [{}], [{ rev: "1" }], [{ rev: 1.5 }]] },
+    {
+      seed: 119120,
+      numRuns: runsFor({ fast: 6, full: 20 }),
+      examples: [[null], [{}], [{ rev: "1" }], [{ rev: 1.5 }]],
+    },
   );
 });
 
@@ -269,7 +289,9 @@ const dispatchedOnce = (
   expect(calls, "the request path dispatches once").toHaveLength(1);
   const [call] = calls;
   expect(call?.[0], "with the Worker's own bindings").toBe(env);
-  expect(call?.[2], "and exactly the request the law sent").toEqual(JSON.parse(JSON.stringify(body)));
+  expect(call?.[2], "and exactly the request the law sent").toEqual(
+    JSON.parse(JSON.stringify(body)),
+  );
   expect(exits, "the one dispatch ran once").toHaveLength(1);
   typed(exits[0]!);
 };
@@ -291,7 +313,9 @@ it("control bucket bytes fail as a typed parse error before its HTTP error respo
           args: ["key", raw, "checksum"],
         };
 
-        const exit = await Effect.runPromiseExit(recordedControl(body, { "content-type": "application/json" }, w.env));
+        const exit = await Effect.runPromiseExit(
+          recordedControl(body, { "content-type": "application/json" }, w.env),
+        );
         expect(Exit.isSuccess(exit)).toBe(true);
 
         const { response, calls, exits } = Exit.isSuccess(exit)
@@ -313,7 +337,10 @@ it("control bucket bytes fail as a typed parse error before its HTTP error respo
 // succeeds); `control.ts` calls the dispatch body inline, past `Dispatcher` (red: no recorded call).
 for (const field of ["put key", "put checksum", "head key"] as const) {
   it(`control checks outside ${field} as text instead of coercing it or throwing`, async () => {
-    const input: fc.Arbitrary<unknown> = fc.oneof(malformed(Schema.String), fc.record({ toString: fc.jsonValue() }));
+    const input: fc.Arbitrary<unknown> = fc.oneof(
+      malformed(Schema.String),
+      fc.record({ toString: fc.jsonValue() }),
+    );
     await fc.assert(
       fc.asyncProperty(input, async (raw) => {
         const w = world();
@@ -351,7 +378,11 @@ for (const field of ["put key", "put checksum", "head key"] as const) {
           w.db.close();
         }
       }),
-      { seed: 119120, numRuns: runsFor({ fast: 5, full: 20 }), examples: [[{ toString: 0 }], [null], [17]] },
+      {
+        seed: 119120,
+        numRuns: runsFor({ fast: 5, full: 20 }),
+        examples: [[{ toString: 0 }], [null], [17]],
+      },
     );
   });
 }
@@ -454,7 +485,9 @@ it("Connection rejects missing or malformed URL segments with a typed error", as
         const gateway = await runtime.runPromise(ConnectionService);
         typed(
           await runtime.runPromiseExit(
-            gateway.fetch(new Request(`http://local${path}`, { headers: { upgrade: "websocket" } })),
+            gateway.fetch(
+              new Request(`http://local${path}`, { headers: { upgrade: "websocket" } }),
+            ),
           ),
         );
       } finally {
@@ -463,7 +496,11 @@ it("Connection rejects missing or malformed URL segments with a typed error", as
         w.db.close();
       }
     }),
-    { seed: 119120, numRuns: runsFor({ fast: 5, full: 20 }), examples: [["/ws"], ["/ws/%/tab"], ["/ws/key/%"]] },
+    {
+      seed: 119120,
+      numRuns: runsFor({ fast: 5, full: 20 }),
+      examples: [["/ws"], ["/ws/%/tab"], ["/ws/key/%"]],
+    },
   );
 });
 
@@ -475,12 +512,16 @@ StartsTest.law(
   }),
   ({ cap, id }) =>
     Effect.gen(function* () {
-      const w = yield* Effect.acquireRelease(Effect.sync(world), (value) => Effect.sync(() => value.db.close()));
+      const w = yield* Effect.acquireRelease(Effect.sync(world), (value) =>
+        Effect.sync(() => value.db.close()),
+      );
       let size = 0;
       const raw = w.ctx.storage.sql;
 
       const ctx = Stub.make<DurableObjectState>(unexpected, {
-        id: Stub.make<DurableObjectId>(unexpected, { name: Formatter.formatJson(["settings-law", "spans/0"]) }),
+        id: Stub.make<DurableObjectId>(unexpected, {
+          name: Formatter.formatJson(["settings-law", "spans/0"]),
+        }),
         storage: Stub.make<DurableObjectStorage>(unexpected, {
           transactionSync: w.ctx.storage.transactionSync,
           sql: Stub.make<SqlStorage>(unexpected, {

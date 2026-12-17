@@ -7,6 +7,7 @@ import * as Formatter from "effect/Formatter";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { REFUSED } from "../SpanTag.ts";
 import { Routes } from "./Routes.ts";
 import { Answer, Attached, RateCountFailure } from "./Wire.ts";
@@ -47,10 +48,9 @@ const Request = Schema.fromJsonString(
  *
  * @category combinators
  */
-export const answerFrame = Effect.fn("transport.answerFrame")(function* <A extends typeof Attached.Type>(
-  text: string,
-  attached: A,
-) {
+export const answerFrame = Effect.fn("transport.answerFrame")(function* <
+  A extends typeof Attached.Type,
+>(text: string, attached: A) {
   const routes = yield* Routes;
   const request = Schema.decodeResult(Request)(text);
 
@@ -71,7 +71,9 @@ export const answerFrame = Effect.fn("transport.answerFrame")(function* <A exten
     };
   }
 
-  const exit = yield* Effect.exit(routes.route(method, params, attached._tag === "online" ? attached.identity : null));
+  const exit = yield* Effect.exit(
+    routes.route(method, params, attached._tag === "online" ? attached.identity : null),
+  );
 
   if (Exit.isFailure(exit)) {
     if (Option.exists(Exit.findErrorOption(exit), Schema.is(RateCountFailure))) {
@@ -91,7 +93,11 @@ export const answerFrame = Effect.fn("transport.answerFrame")(function* <A exten
       send: JSON.stringify({
         jsonrpc: "2.0",
         id,
-        error: { code: -32000, message: reason, data: { reason, ...(retryAfter === undefined ? {} : { retryAfter }) } },
+        error: {
+          code: -32000,
+          message: reason,
+          data: { reason, ...(retryAfter === undefined ? {} : { retryAfter }) },
+        },
       }),
       attached,
     }),

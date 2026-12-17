@@ -11,6 +11,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import { Entry, encodedBytes, lineFor, type Line } from "../ledger/Log.ts";
 import { Selection } from "../ledger/Referee.ts";
 import { accountingEntries, nextPlace } from "../ledger/RefereeSql.ts";
@@ -46,13 +47,21 @@ const key = Schema.encodeSync(Schema.fromJsonString(Quota.Account));
 
 const readAccount = Schema.decodeUnknownSync(Schema.fromJsonString(Quota.Account));
 
-const Stepped = Schema.TaggedStruct("stepped", { input: Schema.String, pos: Schema.Finite, build: Schema.String });
+const Stepped = Schema.TaggedStruct("stepped", {
+  input: Schema.String,
+  pos: Schema.Finite,
+  build: Schema.String,
+});
 
 const StepBody = Schema.Struct({ input: Schema.String, pos: Schema.Finite, build: Schema.String });
 
 const readStep = Schema.decodeUnknownOption(StepBody);
 
-const Held = Schema.Struct({ account: Schema.String, bytes: Schema.Finite, settled: Schema.Finite });
+const Held = Schema.Struct({
+  account: Schema.String,
+  bytes: Schema.Finite,
+  settled: Schema.Finite,
+});
 
 const readHeld = Schema.decodeUnknownSync(Held);
 
@@ -96,7 +105,8 @@ const infrastructure = (stream: string) =>
 
 const programAccount = (program: string) => Quota.Account.cases.program.make({ program });
 
-const recoveryAccount = (name: string) => Quota.Account.cases.recovery.make({ name, location: "project" });
+const recoveryAccount = (name: string) =>
+  Quota.Account.cases.recovery.make({ name, location: "project" });
 
 const none = { writes: 0, bytes: 0 };
 
@@ -134,10 +144,16 @@ const use = (model: Quota.Model): Use => ({
  */
 export const layer = (sql: Sql, options: { readonly brain: string; readonly limits: Limits }) =>
   Layer.unwrap(
-    Effect.flatMap(Clock.Clock, (clock) => Effect.try({ try: () => make(sql, options, clock), catch: failed })),
+    Effect.flatMap(Clock.Clock, (clock) =>
+      Effect.try({ try: () => make(sql, options, clock), catch: failed }),
+    ),
   );
 
-const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limits }, clock: Clock.Clock) => {
+const make = (
+  sql: Sql,
+  options: { readonly brain: string; readonly limits: Limits },
+  clock: Clock.Clock,
+) => {
   // The authority a synchronous step runs under, set by `within` around it and nowhere else.
   let authority: Option.Option<Authority> = Option.none();
   const limits = options.limits;
@@ -150,7 +166,11 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
 
   const allowance = (account: Quota.Account): Allowance =>
     Quota.Account.match(account, {
-      program: () => ({ writes: limits.writes, bytes: limits.storage, message: limits.recovery.project.message }),
+      program: () => ({
+        writes: limits.writes,
+        bytes: limits.storage,
+        message: limits.recovery.project.message,
+      }),
       recovery: ({ location }) => limits.recovery[location],
       local: () => limits.recovery.process,
     });
@@ -340,7 +360,9 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
     const registry = table();
     const life = Option.getOrUndefined(registry.life(process));
 
-    return life === undefined ? refuse : asPayer(entry, owner(entry, registry), recoveryAccount(life.name));
+    return life === undefined
+      ? refuse
+      : asPayer(entry, owner(entry, registry), recoveryAccount(life.name));
   };
 
   // A process's runtime writes only its own stream. Its step record settles the charge its message
@@ -374,7 +396,11 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
         }),
       )[0],
     );
-    sql.exec("UPDATE quota_steps SET settled=1 WHERE name=? AND message=?", target.name, step.message);
+    sql.exec(
+      "UPDATE quota_steps SET settled=1 WHERE name=? AND message=?",
+      target.name,
+      step.message,
+    );
     charged(entry, step.payer);
 
     return free;
@@ -431,7 +457,10 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
         },
       });
 
-      const ahead = entry.stream === `${target.name}/inbox` ? { writes: 1, bytes: aheadFor(entry, target) } : none;
+      const ahead =
+        entry.stream === `${target.name}/inbox`
+          ? { writes: 1, bytes: aheadFor(entry, target) }
+          : none;
       save(
         applyCell(
           unlimited,
@@ -496,7 +525,12 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
   // The trial runs the admission itself at the place the message will land, past the `before`
   // entries the caller writes first and at the referee's arrival time, then rolls it back: the
   // answer is the one an append there would get, and nothing is saved either way.
-  const admits = Effect.fnUntraced(function* (name: string, id: string, line: Line, before: number) {
+  const admits = Effect.fnUntraced(function* (
+    name: string,
+    id: string,
+    line: Line,
+    before: number,
+  ) {
     const rollback = new Error("quota trial");
     let fits = false;
     const stream = `${name}/inbox`;
@@ -544,8 +578,10 @@ const make = (sql: Sql, options: { readonly brain: string; readonly limits: Limi
     ordinary: (process, step) => within(Authority.cases.program.make({ process }), step),
     recovering: (process, step) => within(Authority.cases.recovery.make({ process }), step),
     infrastructure: (step) => within(Authority.cases.infrastructure.make({}), step),
-    runtime: (process, work) => work.pipe(Effect.provideService(TrustedWriter, Writer.cases.runtime.make({ process }))),
-    own: (process, work) => work.pipe(Effect.provideService(TrustedWriter, Writer.cases.own.make({ process }))),
+    runtime: (process, work) =>
+      work.pipe(Effect.provideService(TrustedWriter, Writer.cases.runtime.make({ process }))),
+    own: (process, work) =>
+      work.pipe(Effect.provideService(TrustedWriter, Writer.cases.own.make({ process }))),
   });
 
   return Layer.mergeAll(
@@ -578,7 +614,11 @@ const LocalTables = [
   "CREATE TABLE IF NOT EXISTS quota_fault (name TEXT PRIMARY KEY,value TEXT NOT NULL)",
 ];
 
-const Pending = Schema.Struct({ operation: Schema.String, writes: Schema.Finite, bytes: Schema.Finite });
+const Pending = Schema.Struct({
+  operation: Schema.String,
+  writes: Schema.Finite,
+  bytes: Schema.Finite,
+});
 
 const Fault = Schema.Struct({ ...Pending.fields, fault: RecoveryReserveExhausted });
 
@@ -586,7 +626,10 @@ const faultEncode = Schema.encodeSync(Schema.fromJsonString(Fault));
 
 const faultDecode = Schema.decodeUnknownSync(Schema.fromJsonString(Fault));
 
-class Stopped extends Schema.TaggedError<Stopped>()("Stopped", { pending: Pending, fault: RecoveryReserveExhausted }) {}
+class Stopped extends Schema.TaggedError<Stopped>()("Stopped", {
+  pending: Pending,
+  fault: RecoveryReserveExhausted,
+}) {}
 
 /**
  * Creates the accounting port for one name's own store. It keeps the name's local account, its
@@ -594,7 +637,10 @@ class Stopped extends Schema.TaggedError<Stopped>()("Stopped", { pending: Pendin
  *
  * @category constructors
  */
-export const accounting = (sql: Sql, options: { readonly name: string; readonly limits: Allowance }): Accounting => {
+export const accounting = (
+  sql: Sql,
+  options: { readonly name: string; readonly limits: Allowance },
+): Accounting => {
   const local = Quota.Account.cases.local.make({ name: options.name });
   const recovery = Quota.Account.cases.recovery.make({ name: options.name, location: "process" });
   const machine = (account: Quota.Account) => Quota.make({ account, limits: options.limits });
@@ -726,7 +772,11 @@ export const accounting = (sql: Sql, options: { readonly name: string; readonly 
             }),
           )[0];
 
-          return { program: load(local).total, recovery: use(reserve), fault: fault()?.fault ?? null };
+          return {
+            program: load(local).total,
+            recovery: use(reserve),
+            fault: fault()?.fault ?? null,
+          };
         },
         catch: failed,
       }),

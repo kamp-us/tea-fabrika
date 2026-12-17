@@ -3,6 +3,7 @@ import type { AgentEvent } from "@demlik/tea/agent";
 import type { AgentSpans } from "@demlik/tea/otel";
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Clock, Deferred, Effect, FileSystem, Path, Queue, Schema } from "effect";
+
 import { type Entry, listed } from "../../program/listed.ts";
 import { defineProgram, kind } from "../../program/program.ts";
 import { flag, input, output } from "../../program/shape.ts";
@@ -137,10 +138,13 @@ const folderOf = (given: string, kind: "scratch" | "repo") =>
       return yield* refused(`--folder ${given} is not there`);
     }
 
-    const gitIn = (at: string) => fs.exists(path.join(at, ".git")).pipe(Effect.orElseSucceed(() => false));
+    const gitIn = (at: string) =>
+      fs.exists(path.join(at, ".git")).pipe(Effect.orElseSucceed(() => false));
 
     if (kind === "repo") {
-      return (yield* gitIn(real)) ? real : yield* refused(`--folder ${given} is not a git repository's top folder`);
+      return (yield* gitIn(real))
+        ? real
+        : yield* refused(`--folder ${given} is not a git repository's top folder`);
     }
 
     let at = real;
@@ -195,7 +199,10 @@ const acpIn = (place: "scratch" | "repo") =>
     name: "acp",
     description: `An ACP client: starts one agent harness over the Agent Client Protocol, opens one session in ${place === "scratch" ? "a scratch folder" : "a git repository"}, and runs each prompt it is told as a turn. Started again under the same run, it opens the same session and sends the prompt a kill cut off.`,
     flags: {
-      agent: flag(Schema.Literals(AGENTS), "The harness: claude, codex, or fake (scripted, no model)."),
+      agent: flag(
+        Schema.Literals(AGENTS),
+        "The harness: claude, codex, or fake (scripted, no model).",
+      ),
       folder: flag(
         Schema.String,
         place === "scratch"
@@ -233,7 +240,10 @@ const acpIn = (place: "scratch" | "repo") =>
       effort: input(Schema.String, "Set the effort now, by one of opened's efforts."),
     },
     outputs: {
-      opened: output(OpenedOut, "Once per start: the session, how it was opened, and how long that took."),
+      opened: output(
+        OpenedOut,
+        "Once per start: the session, how it was opened, and how long that took.",
+      ),
       told: output(
         Schema.Struct({ turn: Count }),
         "Each prompt told, as it joins the turns: the number of its turn, which its result says too.",
@@ -257,7 +267,8 @@ const acpIn = (place: "scratch" | "repo") =>
           tags: (s) => ({ "acp.turns": s.turns, "acp.waiting": s.waiting.length }),
           attributes: { "acp.agent": kept?.agent ?? "none yet" },
         }),
-        status: (s) => `${s.agent ?? "no session yet"} · ${s.turns} turns · ${s.waiting.length} waiting`,
+        status: (s) =>
+          `${s.agent ?? "no session yet"} · ${s.turns} turns · ${s.waiting.length} waiting`,
       }),
       // Not kept: folded again from the harness at every start, and only shown.
       transcript: kind({
@@ -307,7 +318,9 @@ const acpIn = (place: "scratch" | "repo") =>
         const was = kept.getState();
 
         if (was.agent !== null && was.agent !== flags.agent) {
-          return yield* refused(`this run's session is on ${was.agent}: it cannot move to ${flags.agent}`);
+          return yield* refused(
+            `this run's session is on ${was.agent}: it cannot move to ${flags.agent}`,
+          );
         }
 
         const booting = yield* runTraced(
@@ -323,7 +336,8 @@ const acpIn = (place: "scratch" | "repo") =>
         );
         const view = yield* booting.ready;
         yield* watch("transcript", "transcript", view);
-        const fold = <M extends Parameters<typeof view.dispatch>[0]>(msg: M) => view.dispatch(msg).pipe(Effect.orDie);
+        const fold = <M extends Parameters<typeof view.dispatch>[0]>(msg: M) =>
+          view.dispatch(msg).pipe(Effect.orDie);
 
         // ---------------------------------------------------------------- what the harness sends
         const items = yield* Queue.unbounded<Item>();
@@ -337,7 +351,8 @@ const acpIn = (place: "scratch" | "repo") =>
           yield* Deferred.await(done);
         });
 
-        let turn: { readonly events: AcpEvents; readonly spans: AgentSpans<null> | null } | null = null;
+        let turn: { readonly events: AcpEvents; readonly spans: AgentSpans<null> | null } | null =
+          null;
         const draw = (events: readonly AgentEvent<null>[]) => {
           for (const event of events) {
             turn?.spans?.onEvent(event);

@@ -1,10 +1,12 @@
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { layer as nodePath } from "@effect/platform-node/NodePath";
 import { Effect, Fiber, Layer, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../../host/host-jobs.ts";
 import { traceIdOf } from "../../host/jobs.ts";
 import { keepJobs, layerRecordTraces, type Records, stepsInto } from "../../host/records.ts";
@@ -46,7 +48,10 @@ const lineIn = (at: string, line: string) =>
         { show: "short" },
         { printed: printed.hear, ready: ready.hear },
         { id: "tsh:records", storage },
-      ).pipe(Effect.provideService(Programs, programList(SMALL)), Effect.provideService(HostJobs, jobs));
+      ).pipe(
+        Effect.provideService(Programs, programList(SMALL)),
+        Effect.provideService(HostJobs, jobs),
+      );
 
       if (started.kind !== "running") {
         return yield* Effect.die("tsh did not start");
@@ -90,14 +95,18 @@ describe("a host's records", () => {
     expect(services).toContain("seq");
     expect(services).toContain("tally");
     // The line's span is the one root: its name is the line's programs.
-    expect(record.spans.filter((s) => s.parent === null).map((s) => s.name)).toEqual(["seq | tally"]);
+    expect(record.spans.filter((s) => s.parent === null).map((s) => s.name)).toEqual([
+      "seq | tally",
+    ]);
     expect(record.steps.map((s) => [s.machine, s.n])).toEqual([
       ["count", 1],
       ["count", 2],
       ["count", 3],
     ]);
     // One file: the job's. tsh's own run and the host's table began no job.
-    expect(readdirSync(at).filter((f) => f.endsWith(".sqlite"))).toEqual([`${record.trace}.sqlite`]);
+    expect(readdirSync(at).filter((f) => f.endsWith(".sqlite"))).toEqual([
+      `${record.trace}.sqlite`,
+    ]);
   });
 
   it("keep a failed line's end as failed", async () => {

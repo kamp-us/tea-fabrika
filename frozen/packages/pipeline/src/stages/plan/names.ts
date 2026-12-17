@@ -40,7 +40,11 @@ function manifestNames(manifest: unknown): readonly string[] {
 
   const { name, bin, exports } = read.value;
   const commands =
-    bin === undefined ? [] : typeof bin === "string" ? [name.replace(/^@[^/]+\//, "")] : Object.keys(bin);
+    bin === undefined
+      ? []
+      : typeof bin === "string"
+        ? [name.replace(/^@[^/]+\//, "")]
+        : Object.keys(bin);
   const subpaths =
     exports !== null && typeof exports === "object"
       ? Object.keys(exports)
@@ -52,7 +56,9 @@ function manifestNames(manifest: unknown): readonly string[] {
 
 /** Every piece of code in a markdown page: fenced blocks and inline spans. */
 function codeIn(markdown: string): readonly string[] {
-  const fences = [...markdown.matchAll(/^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^\1/gm)].map((m) => m[2] ?? "");
+  const fences = [...markdown.matchAll(/^(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^\1/gm)].map(
+    (m) => m[2] ?? "",
+  );
   const prose = markdown.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1/gm, " ");
   const spans = [...prose.matchAll(/(`+)([^`]+?)\1/g)].map((m) => m[2] ?? "");
   return [...fences, ...spans];

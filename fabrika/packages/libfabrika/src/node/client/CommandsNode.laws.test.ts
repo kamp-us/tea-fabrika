@@ -32,8 +32,8 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Commands } from "../../client/Commands.ts";
 import { Command, type Result } from "../../tasks/Task.ts";
 import { property } from "../../Testing.test-support.ts";
@@ -85,7 +85,8 @@ const expected = (child: Child): Result => {
   // Bytes are UTF-8 exactly when decoding and encoding again gives them back: a byte that is not
   // becomes U+FFFD, three other bytes. stdout that is not UTF-8 answers an empty version.
   const text =
-    encoder.encode(decoded).every((b, i) => b === out[i]) && encoder.encode(decoded).length === out.length
+    encoder.encode(decoded).every((b, i) => b === out[i]) &&
+    encoder.encode(decoded).length === out.length
       ? decoded
       : "";
 
@@ -120,7 +121,11 @@ const cut = (bytes: Uint8Array, at: ReadonlyArray<number>): Array<Uint8Array> =>
 };
 
 /** Two chunk lists merged in a generated order that keeps each list's own order. */
-const merge = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>, picks: ReadonlyArray<boolean>): Array<A> => {
+const merge = <A>(
+  a: ReadonlyArray<A>,
+  b: ReadonlyArray<A>,
+  picks: ReadonlyArray<boolean>,
+): Array<A> => {
   const out: Array<A> = [];
 
   let i = 0,
@@ -128,7 +133,8 @@ const merge = <A>(a: ReadonlyArray<A>, b: ReadonlyArray<A>, picks: ReadonlyArray
     k = 0;
 
   while (i < a.length || j < b.length) {
-    const takeA = j >= b.length || (i < a.length && (picks[k++ % Math.max(picks.length, 1)] ?? true));
+    const takeA =
+      j >= b.length || (i < a.length && (picks[k++ % Math.max(picks.length, 1)] ?? true));
     // SAFETY: the loop guard keeps i below a.length when it takes from a, and j below b.length otherwise.
     out.push(takeA ? (a[i++] as A) : (b[j++] as A));
   }
@@ -164,7 +170,9 @@ const ChildArb: fc.Arbitrary<Child> = fc
   })
   .map((g): Child => {
     // No byte order mark: the plan does not say whether a leading one stays in `version`.
-    let out = encoder.encode(Function.pipe(g.text, Str.replaceAll("﻿", ""), Str.repeat(g.repeat)) + g.ending);
+    let out = encoder.encode(
+      Function.pipe(g.text, Str.replaceAll("﻿", ""), Str.repeat(g.repeat)) + g.ending,
+    );
 
     if (g.broken !== null) {
       // 0xFF is never a byte of UTF-8, wherever it stands.
@@ -217,13 +225,18 @@ describe("P39 slice 4b: the real command layer", () => {
             Effect.gen(function* () {
               const seen = fresh();
               const exit = yield* execute(child, seen, { PATH: "/usr/bin" }, withGit());
-              expect(Exit.isSuccess(exit), `C1: execute never fails or dies: ${String(exit)}`).toBe(true);
+              expect(Exit.isSuccess(exit), `C1: execute never fails or dies: ${String(exit)}`).toBe(
+                true,
+              );
 
               if (!Exit.isSuccess(exit)) {
                 return;
               }
 
-              expect(exit.value._tag, "C1: a child past its cap is stopped, never waited on forever").toBe("Some");
+              expect(
+                exit.value._tag,
+                "C1: a child past its cap is stopped, never waited on forever",
+              ).toBe("Some");
 
               if (exit.value._tag !== "Some") {
                 return;
@@ -231,11 +244,15 @@ describe("P39 slice 4b: the real command layer", () => {
 
               const answer = exit.value.value;
               const want = expected(child);
-              expect(answer, "C1: the answer is the oracle's, from the child's bytes alone").toEqual(want);
+              expect(
+                answer,
+                "C1: the answer is the oracle's, from the child's bytes alone",
+              ).toEqual(want);
               expect(seen.commands.length, "C1: one execute spawns one child").toBe(1);
-              expect(seen.closes, "C1: every child that started has its scope closed by the time execute answers").toBe(
-                seen.spawns,
-              );
+              expect(
+                seen.closes,
+                "C1: every child that started has its scope closed by the time execute answers",
+              ).toBe(seen.spawns);
               reached.add(
                 want._tag === "failed"
                   ? want.reason
@@ -252,31 +269,40 @@ describe("P39 slice 4b: the real command layer", () => {
         );
         // The walk is no law unless it reached each answer at least once.
         expect([...reached]).toEqual(
-          expect.arrayContaining(["spawn_failed", "output_limit", "exited", "exited:empty", "endless"]),
+          expect.arrayContaining([
+            "spawn_failed",
+            "output_limit",
+            "exited",
+            "exited:empty",
+            "endless",
+          ]),
         );
       }),
     120_000,
   );
 
-  it.live("C1 vector: real git's own stdout, saved by C4's run, answers exited with its line less the newline", () =>
-    Effect.gen(function* () {
-      expect(gitVectors.length).toBeGreaterThan(0);
+  it.live(
+    "C1 vector: real git's own stdout, saved by C4's run, answers exited with its line less the newline",
+    () =>
+      Effect.gen(function* () {
+        expect(gitVectors.length).toBeGreaterThan(0);
 
-      for (const vector of gitVectors) {
-        const seen = fresh();
+        for (const vector of gitVectors) {
+          const seen = fresh();
 
-        const child: Child = {
-          spawn: "ok",
-          chunks: [{ to: "out", bytes: encoder.encode(vector.stdout) }],
-          code: 0,
-          endless: false,
-        };
+          const child: Child = {
+            spawn: "ok",
+            chunks: [{ to: "out", bytes: encoder.encode(vector.stdout) }],
+            code: 0,
+            endless: false,
+          };
 
-        const exit = yield* execute(child, seen, { PATH: "/usr/bin" }, withGit());
-        const answer = Exit.isSuccess(exit) && exit.value._tag === "Some" ? exit.value.value : null;
-        expect(answer).toEqual({ _tag: "exited", code: 0, version: vector.version });
-      }
-    }),
+          const exit = yield* execute(child, seen, { PATH: "/usr/bin" }, withGit());
+          const answer =
+            Exit.isSuccess(exit) && exit.value._tag === "Some" ? exit.value.value : null;
+          expect(answer).toEqual({ _tag: "exited", code: 0, version: vector.version });
+        }
+      }),
   );
 
   it.live(
@@ -287,7 +313,10 @@ describe("P39 slice 4b: the real command layer", () => {
           env: fc.dictionary(Word, fc.string({ maxLength: 40 }), { maxKeys: 12 }),
           name: Word.filter((w) => w !== "PATH"),
           secret: fc.stringMatching(/^[A-Za-z0-9+/=_-]{12,40}$/),
-          path: fc.array(fc.stringMatching(/^\/[a-z]{1,8}(\/[a-z]{1,8})?$/), { minLength: 1, maxLength: 4 }),
+          path: fc.array(fc.stringMatching(/^\/[a-z]{1,8}(\/[a-z]{1,8})?$/), {
+            minLength: 1,
+            maxLength: 4,
+          }),
         }),
         ({ env, name, secret, path }) =>
           Effect.gen(function* () {
@@ -304,17 +333,26 @@ describe("P39 slice 4b: the real command layer", () => {
             }
 
             expect(command.command, "C2: the executable is git, found on PATH").toBe("git");
-            expect(Arr.map(command.args, String), "C2: the argv is exactly --version").toEqual(["--version"]);
-            expect(command.options.extendEnv, "C2: the child is not given the hands' environment").toBe(false);
+            expect(Arr.map(command.args, String), "C2: the argv is exactly --version").toEqual([
+              "--version",
+            ]);
+            expect(
+              command.options.extendEnv,
+              "C2: the child is not given the hands' environment",
+            ).toBe(false);
             const childEnv = command.options.env ?? {};
-            expect(Rec.keys(childEnv), "C2: the child's environment holds PATH and nothing else").toEqual(["PATH"]);
+            expect(
+              Rec.keys(childEnv),
+              "C2: the child's environment holds PATH and nothing else",
+            ).toEqual(["PATH"]);
             expect(String(childEnv["PATH"]), "C2: PATH is the hands' own PATH").toBe(PATH);
 
             // Every named output of the spawn: the executable, the argv and every option, in each form a
             // value could be written.
             const text = yield* Schema.encodeEffect(
               Schema.fromJsonString(Schema.Unknown, {
-                replacer: (_k, v) => (Predicate.isObjectOrArray(v) && "value" in v ? String(v.value) : v),
+                replacer: (_k, v) =>
+                  Predicate.isObjectOrArray(v) && "value" in v ? String(v.value) : v,
               }),
             )({ c: command.command, a: Arr.map(command.args, String), o: command.options });
 
@@ -369,7 +407,10 @@ describe("P39 slice 4b: the real command layer", () => {
                   });
                 }
               });
-              const runnable = Arr.some(folders, (f) => f.kind === "file" && (f.mode & 0o111) !== 0);
+              const runnable = Arr.some(
+                folders,
+                (f) => f.kind === "file" && (f.mode & 0o111) !== 0,
+              );
 
               const has = yield* Commands.use((commands) => Effect.succeed(commands.has)).pipe(
                 Effect.provide(
@@ -398,7 +439,9 @@ describe("P39 slice 4b: the real command layer", () => {
             }),
           { numRuns: 100 },
         );
-        expect([...reached]).toEqual(expect.arrayContaining(["git", "none", "file-without-x", "folder"]));
+        expect([...reached]).toEqual(
+          expect.arrayContaining(["git", "none", "file-without-x", "folder"]),
+        );
       }),
     120_000,
   );

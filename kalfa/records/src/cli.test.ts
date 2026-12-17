@@ -9,9 +9,20 @@ import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Layer, Option, Path, Schema } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
+
 import { records } from "./cli.ts";
 import { Finding } from "./Finding.ts";
-import { cliLayers, fileLines, HEADINGS, ROOT, runbook, SKILL, slug, Words, world } from "./Records.test-support.ts";
+import {
+  cliLayers,
+  fileLines,
+  HEADINGS,
+  ROOT,
+  runbook,
+  SKILL,
+  slug,
+  Words,
+  world,
+} from "./Records.test-support.ts";
 import * as Runbooks from "./Runbooks.ts";
 
 const check = { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 100 }) } };
@@ -40,7 +51,9 @@ const run = (args: ReadonlyArray<string>, files: Record<string, string>) =>
       return { exit, reported: yield* TestDiagnostics.reported };
     }).pipe(Effect.provide(Layer.merge(cliLayers(root, files), TestDiagnostics.layer)));
 
-    const printed = (yield* TestConsole.logLines).slice(already).flatMap((line) => String(line).split("\n"));
+    const printed = (yield* TestConsole.logLines)
+      .slice(already)
+      .flatMap((line) => String(line).split("\n"));
 
     return { exit, printed, reported };
   }).pipe(Effect.provide(Path.layer));
@@ -85,7 +98,12 @@ const sevText = ({ before, blank, missing }: typeof Fault.Type) =>
     "",
     "# A runbook",
     "",
-    ...HEADINGS.filter((h) => !missing.includes(h)).flatMap((h) => [`## ${h}`, "", "- [ ] a step", ""]),
+    ...HEADINGS.filter((h) => !missing.includes(h)).flatMap((h) => [
+      `## ${h}`,
+      "",
+      "- [ ] a step",
+      "",
+    ]),
   ].join("\n")}\n`;
 
 /** The repo of drawn runbook faults: each sev runbook breaks its rules, and the skill links the linked ones. */
@@ -242,7 +260,9 @@ it.effect.prop(
   check,
 );
 
-const codes = (reported: ReadonlyArray<Diagnostic.Reported>) => [...new Set(reported.map(({ code }) => code))];
+const codes = (reported: ReadonlyArray<Diagnostic.Reported>) => [
+  ...new Set(reported.map(({ code }) => code)),
+];
 
 // Plant: set `ALL` to `["map", "runbook"]`.
 it.effect.prop(
@@ -267,7 +287,8 @@ it.effect.prop(
 );
 
 /** Where a report points, as a path and a line, 0 for none. */
-const at = (place: Diagnostic.Place) => (place._tag === "repo" ? { path: place.path, line: place.line ?? 0 } : null);
+const at = (place: Diagnostic.Place) =>
+  place._tag === "repo" ? { path: place.path, line: place.line ?? 0 } : null;
 
 // Plant: drop the `.sort(order)`.
 it.effect.prop(
@@ -280,7 +301,9 @@ it.effect.prop(
 
       expect(places.length, "the drawn repo has findings").toBeGreaterThan(0);
 
-      const sorted = [...places].sort((a, b) => (a!.path < b!.path ? -1 : a!.path > b!.path ? 1 : a!.line - b!.line));
+      const sorted = [...places].sort((a, b) =>
+        a!.path < b!.path ? -1 : a!.path > b!.path ? 1 : a!.line - b!.line,
+      );
 
       expect(places).toEqual(sorted);
     }),
@@ -307,7 +330,9 @@ it.effect.prop(
           : `${slug(first)}:${slug(second)}/AGENTS.md`;
 
       const text = kind === "runbook" ? runbook("summary", [], "") : fileLines(201, 8);
-      const { exit, reported } = yield* run(kind === "runbook" ? ["check", "runbook"] : ["check"], { [path]: text });
+      const { exit, reported } = yield* run(kind === "runbook" ? ["check", "runbook"] : ["check"], {
+        [path]: text,
+      });
 
       expect(Exit.isSuccess(exit), String(exit)).toBe(true);
       expect(reported.map(({ place }) => place)).toEqual([{ _tag: "repo", path: "." }]);

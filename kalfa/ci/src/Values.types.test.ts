@@ -14,6 +14,7 @@ import type {
   Unreachable,
 } from "@kalfa/ledger";
 import { Effect, type Result } from "effect";
+
 import * as Build from "./Build.ts";
 import type * as Errors from "./Errors.ts";
 import type { Fact } from "./Fact.ts";
@@ -57,16 +58,24 @@ const valueTypes = ({ text, entry, commit, klass, job, slots, fact, read, count 
   expectTypeOf<Build.Numbered["ending"]>().toEqualTypeOf<Build.Ending>();
   expectTypeOf<Build.Numbered["number"]>().toEqualTypeOf<Build.EndingNumber>();
 
-  expectTypeOf(slots.apply(fact)).toEqualTypeOf<Result.Result<Applied, Errors.UnknownClass | Errors.NoSuchBuild>>();
-  expectTypeOf(read.build(Build.buildFor(entry))).toEqualTypeOf<Read<Build.Build, Errors.NoSuchBuild>>();
+  expectTypeOf(slots.apply(fact)).toEqualTypeOf<
+    Result.Result<Applied, Errors.UnknownClass | Errors.NoSuchBuild>
+  >();
+  expectTypeOf(read.build(Build.buildFor(entry))).toEqualTypeOf<
+    Read<Build.Build, Errors.NoSuchBuild>
+  >();
   expectTypeOf(Build.buildFor(entry)).toEqualTypeOf<Build.BuildId>();
 
   // A request id is an entry id, with no mapping between them.
   expectTypeOf<Build.RequestId>().toEqualTypeOf<EntryId>();
 
   // A build request takes its jobs left out, or one at least.
-  expectTypeOf(new Build.BuildRequest({ commit, class: klass })).toEqualTypeOf<Build.BuildRequest>();
-  expectTypeOf(new Build.BuildRequest({ commit, class: klass, jobs: [job] })).toEqualTypeOf<Build.BuildRequest>();
+  expectTypeOf(
+    new Build.BuildRequest({ commit, class: klass }),
+  ).toEqualTypeOf<Build.BuildRequest>();
+  expectTypeOf(
+    new Build.BuildRequest({ commit, class: klass, jobs: [job] }),
+  ).toEqualTypeOf<Build.BuildRequest>();
 
   const refused = [
     // @ts-expect-error a plain string is no build id
@@ -146,7 +155,9 @@ const errorTypes = ({ refusal, unavailable }: Reasons) => {
 
   // `NothingCounts` too, and it names the jobs that were asked.
   expectTypeOf<Errors.NothingCounts["_tag"]>().toEqualTypeOf<"NothingCounts">();
-  expectTypeOf<Errors.NothingCounts["jobs"]>().toEqualTypeOf<readonly [Build.JobName, ...Array<Build.JobName>]>();
+  expectTypeOf<Errors.NothingCounts["jobs"]>().toEqualTypeOf<
+    readonly [Build.JobName, ...Array<Build.JobName>]
+  >();
   expectTypeOf<
     Extract<Errors.CiRefused["reason"] | Errors.CiUnavailable["reason"], Errors.NothingCounts>
   >().toBeNever();
@@ -163,7 +174,9 @@ const errorTypes = ({ refusal, unavailable }: Reasons) => {
   expectTypeOf(unavailable.cause).toEqualTypeOf<Errors.CiUnavailable["reason"]>();
 
   // A reason is caught by its tag, and the error stays for the other reasons.
-  const handled = Effect.fail(refusal).pipe(Effect.catchReason("CiRefused", "IdReused", () => Effect.succeed("again")));
+  const handled = Effect.fail(refusal).pipe(
+    Effect.catchReason("CiRefused", "IdReused", () => Effect.succeed("again")),
+  );
 
   expectTypeOf(handled).toEqualTypeOf<Effect.Effect<string, Errors.CiRefused>>();
 };

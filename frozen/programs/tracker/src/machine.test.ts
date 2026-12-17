@@ -2,6 +2,7 @@ import { replay } from "@demlik/tea";
 import type { MsgOf } from "@kampus/fabrika-old";
 import type { Entry } from "@kampus/pipeline/tickets/ticket";
 import { describe, expect, it } from "vitest";
+
 import { load, over, pullRequests, save, shownOf, statusOf, tracker } from "./machine.ts";
 import type { Write } from "./ticket.ts";
 
@@ -58,7 +59,11 @@ describe("the tracker's machine", () => {
 
   it("writes one at a time, in the order asked, and reads the ledger after each", () => {
     const asked = steps(loaded(0, []), wrote("w1", file), wrote("w2", close), wrote("w3", reopen));
-    expect(asked.cmds).toEqual([load({ after: 0 }), pullRequests({}), save({ id: "w1", write: file, next: 1 })]);
+    expect(asked.cmds).toEqual([
+      load({ after: 0 }),
+      pullRequests({}),
+      save({ id: "w1", write: file, next: 1 }),
+    ]);
     expect(asked.state.saving.map((s) => s.id)).toEqual(["w1", "w2", "w3"]);
     expect(statusOf(asked.state)).toBe("0 open, 0 closed, saving 3");
 
@@ -70,7 +75,10 @@ describe("the tracker's machine", () => {
       wrote("w3", reopen),
       save.ok(first, { ticket: 1 }),
     );
-    expect(after.cmds.slice(3)).toEqual([load({ after: 0 }), save({ id: "w2", write: close, next: 1 })]);
+    expect(after.cmds.slice(3)).toEqual([
+      load({ after: 0 }),
+      save({ id: "w2", write: close, next: 1 }),
+    ]);
     expect(after.state.saving.map((s) => s.id)).toEqual(["w2", "w3"]);
   });
 
@@ -96,7 +104,9 @@ describe("the tracker's machine", () => {
     // The next write asked for clears it: the person has moved on.
     const refused = save.err(first, { _tag: "refused", why: "no inbox" });
     expect(steps(loaded(0, []), wrote("w1", file), refused).state.failed?.why).toBe("no inbox");
-    expect(steps(loaded(0, []), wrote("w1", file), refused, wrote("w3", file)).state.failed).toBeNull();
+    expect(
+      steps(loaded(0, []), wrote("w1", file), refused, wrote("w3", file)).state.failed,
+    ).toBeNull();
   });
 
   it("quits only once nothing is left to save, and writes nothing asked after", () => {
@@ -105,7 +115,12 @@ describe("the tracker's machine", () => {
     expect(over(quitting.state)).toBe(false);
     expect(quitting.state.saving.map((w) => w.id)).toEqual(["w1"]);
     expect(quitting.subs).toEqual([]);
-    const done = steps(loaded(0, []), wrote("w1", file), { type: "quit" }, save.ok(first, { ticket: 1 }));
+    const done = steps(
+      loaded(0, []),
+      wrote("w1", file),
+      { type: "quit" },
+      save.ok(first, { ticket: 1 }),
+    );
     expect(over(done.state)).toBe(true);
   });
 
@@ -122,7 +137,9 @@ describe("the tracker's machine", () => {
     expect(open.page.kind === "ticket" && open.page.opened?.ticket.title).toBe("Login fails");
     const none = shownOf(steps(loaded(0, entries), { type: "open", ticket: 9 }).state);
     expect(none.page).toEqual({ kind: "ticket", number: 9, opened: null });
-    const back = shownOf(steps(loaded(0, entries), { type: "open", ticket: 1 }, { type: "list" }).state);
+    const back = shownOf(
+      steps(loaded(0, entries), { type: "open", ticket: 1 }, { type: "list" }).state,
+    );
     expect(back.page.kind).toBe("list");
   });
 

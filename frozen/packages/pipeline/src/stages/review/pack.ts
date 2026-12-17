@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import { Effect, Schema } from "effect";
+
 import { Version } from "../../criteria/book.ts";
 import { readMark } from "../../criteria/mark.ts";
 import { CriterionId, criterionId } from "../../ids.ts";
@@ -29,7 +31,8 @@ export const TEXT_KINDS = ["review-code", "review-doc", "review-skill"] as const
 export const TextKind = Schema.Literals(TEXT_KINDS);
 export type TextKind = typeof TextKind.Type;
 
-export const isTextKind = (kind: Kind): kind is TextKind => (TEXT_KINDS as readonly string[]).includes(kind);
+export const isTextKind = (kind: Kind): kind is TextKind =>
+  (TEXT_KINDS as readonly string[]).includes(kind);
 
 /** One acceptance criterion of the ticket. */
 export const Criterion = Schema.Struct({
@@ -212,7 +215,8 @@ function sectionUnder(
   return own === null ? null : section;
 }
 
-const isNamed = (name: string) => (heading: string) => heading.replace(/:$/, "").trim().toLowerCase() === name;
+const isNamed = (name: string) => (heading: string) =>
+  heading.replace(/:$/, "").trim().toLowerCase() === name;
 
 /**
  * The acceptance criteria a ticket's text lists: the checkbox items under its
@@ -293,7 +297,9 @@ const SIGNED = /\n+[ \t]*🤖 Generated with [^\n]*(?:\n+[ \t]*https:\/\/\S+[ \t
  * the builder saying there are none.
  */
 export function deviationsIn(body: string): Deviations {
-  const section = (sectionUnder(body, isNamed("deviations"), (level, own) => level <= own) ?? []).join("\n").trim();
+  const section = (sectionUnder(body, isNamed("deviations"), (level, own) => level <= own) ?? [])
+    .join("\n")
+    .trim();
   const text = `\n${section}`.replace(SIGNED, "").trim();
 
   if (text === "") {

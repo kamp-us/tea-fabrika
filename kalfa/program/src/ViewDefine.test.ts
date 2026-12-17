@@ -2,8 +2,17 @@
 // are two plain structs and one made by a class.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Option, Result, Schema } from "effect";
+
 import * as ProgramView from "./view.ts";
-import { between, board, check, KEYED_TAGS, type KeyedTag, pick, Toggle } from "./ViewPrograms.test-support.ts";
+import {
+  between,
+  board,
+  check,
+  KEYED_TAGS,
+  type KeyedTag,
+  pick,
+  Toggle,
+} from "./ViewPrograms.test-support.ts";
 
 /** Keys a row may hold, and the frame's own keys, which no row holds. */
 const KEYS = ["r", "c", "t", "x", "Enter", "ctrl+r", " ", "é"] as const;
@@ -41,7 +50,8 @@ it.effect.prop(
 
       if (doubled.length > 0) {
         const died = Result.try(make);
-        const message = Result.isFailure(died) && died.failure instanceof Error ? died.failure.message : "";
+        const message =
+          Result.isFailure(died) && died.failure instanceof Error ? died.failure.message : "";
 
         expect(Result.isFailure(died), "a key bound to two inputs dies").toBe(true);
         expect(
@@ -61,12 +71,19 @@ it.effect.prop(
         expect(got, `${pressed}: no row holds it`).toEqual(Option.none());
       } else {
         expect(Option.getOrThrow(got)._tag, `${pressed} presses ${tag}`).toBe(tag);
-        expect(Schema.is(Toggle)(Option.getOrThrow(got)), "a class input is the class's value").toBe(tag === "toggle");
+        expect(
+          Schema.is(Toggle)(Option.getOrThrow(got)),
+          "a class input is the class's value",
+        ).toBe(tag === "toggle");
       }
 
       const shown = ProgramView.props(
         view,
-        { data: Option.some({ columns: [], drawn: DateTime.makeUnsafe(0) }), waiting: [], refusal: Option.none() },
+        {
+          data: Option.some({ columns: [], drawn: DateTime.makeUnsafe(0) }),
+          waiting: [],
+          refusal: Option.none(),
+        },
         () => undefined,
       );
       const hintOf = Option.getOrThrow(shown).hint;

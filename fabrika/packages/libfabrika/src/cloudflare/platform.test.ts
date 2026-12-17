@@ -11,15 +11,22 @@ import * as Fiber from "effect/Fiber";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import { assert, expect } from "vitest";
+
 import { Writer } from "../coordination/index.ts";
 import { LedgerError } from "../ledger/Ledger.ts";
 import { Activity } from "../processes/Process.ts";
 import { News } from "../runtime/News.ts";
 import * as RepliesTest from "../runtime/RepliesTest.ts";
 import type { ConnectionBinding, ProcessBinding, ProjectBinding } from "./bindings.ts";
-import { BucketClient, GatewayClient, ProcessClient, ProjectClient, StorageClient, rejected } from "./platform.ts";
+import {
+  BucketClient,
+  GatewayClient,
+  ProcessClient,
+  ProjectClient,
+  StorageClient,
+  rejected,
+} from "./platform.ts";
 
 class WireFault extends Error {
   override name = "WireFault";
@@ -82,7 +89,9 @@ it.effect.prop(
       const member = clients(kind.make(text))[client]?.[method];
       // A real Request, so a client that hands `fetch` to a typed stub has one to read; the
       // rejecting stub ignores what every other method is given.
-      const error = yield* Effect.flip(run(member, new Request("http://127.0.0.1:8787/client/a/b")));
+      const error = yield* Effect.flip(
+        run(member, new Request("http://127.0.0.1:8787/client/a/b")),
+      );
       expect(error).toMatchObject({ _tag: "LedgerError", reason: "unreachable" });
       assert(error instanceof LedgerError);
       expect(error.message).toContain(kind.name);
@@ -110,7 +119,10 @@ it.effect.prop(
   ({ method, reason, text }) =>
     Effect.gen(function* () {
       // The bridge answers a typed failure as data: Alchemy's error envelope around the encoded error.
-      const envelope = { _tag: ErrorTag, error: encodeRpcError(new LedgerError({ reason, message: text })) };
+      const envelope = {
+        _tag: ErrorTag,
+        error: encodeRpcError(new LedgerError({ reason, message: text })),
+      };
       // A Process stub whose every method resolves with the envelope, as the object's bridge does.
       const answering = Stub.make<ProcessBinding>(() => async () => envelope);
       const error = yield* Effect.flip(named(ProcessClient.make(answering)).get(method)!());
@@ -132,7 +144,9 @@ it.effect.prop(
   ({ method, name, text }) =>
     Effect.gen(function* () {
       const fault = faults.find((kind) => kind.name === name)!.make(text);
-      const call = named(ProcessClient.make(Stub.make<ProcessBinding>(() => thrower(fault)))).get(method)!;
+      const call = named(ProcessClient.make(Stub.make<ProcessBinding>(() => thrower(fault)))).get(
+        method,
+      )!;
       const error = yield* Effect.flip(call());
       expect(error).toMatchObject({ _tag: "LedgerError", reason: "unreachable" });
       assert(error instanceof LedgerError);
@@ -152,9 +166,9 @@ it.effect.prop(
 // above and error-cause.test.ts hold it.
 // Plants: no `errors: [LedgerError]` on the stub; map every failure to `unreachable`; keep the
 // thrown value and drop the RpcCallError.
-const calls = Rec.keys(GatewayClient.make(Stub.make<ConnectionBinding>(() => thrower(new Error("probe"))))).filter(
-  (method) => method !== "fetch",
-);
+const calls = Rec.keys(
+  GatewayClient.make(Stub.make<ConnectionBinding>(() => thrower(new Error("probe")))),
+).filter((method) => method !== "fetch");
 
 it.effect("vector: the Connection client has calls for this law to walk", () =>
   // A floor, so a client that loses its methods cannot shrink the law below to nothing.
@@ -213,11 +227,17 @@ it.effect.prop(
 // back as the very Response the object answered. A rejected request is the first law in this file.
 // Plants: call the platform `fetch` straight, as the reviewed head did; rebuild the answer without its
 // body, which rebuilds a 101 too.
-const requestHeaders = ["x-fabrika", "sec-websocket-key", "sec-websocket-protocol", "content-type"] as const;
+const requestHeaders = [
+  "x-fabrika",
+  "sec-websocket-key",
+  "sec-websocket-protocol",
+  "content-type",
+] as const;
 
 /** A 101 answer as workerd gives one for a socket upgrade. Node refuses to build a Response with that
  *  status, so the status alone is set on a real Response. */
-const upgraded = (): Response => Object.defineProperty(new Response(null), "status", { value: 101 });
+const upgraded = (): Response =>
+  Object.defineProperty(new Response(null), "status", { value: 101 });
 
 /** Text a URL, a header and a UTF-8 body can carry unchanged: no lone surrogate. */
 const Text = Schema.String.check(Schema.makeFilter((text) => !/\p{Surrogate}/u.test(text)));
@@ -269,7 +289,9 @@ it.effect.prop(
       expect(into.request.url).toBe(request.url);
       expect([...into.request.headers]).toEqual([...request.headers]);
       expect(yield* Effect.promise(() => into.request.text())).toBe(method === "GET" ? "" : body);
-      expect(into.signal, "Alchemy's fetcher hands the object an abort signal").toBeInstanceOf(AbortSignal);
+      expect(into.signal, "Alchemy's fetcher hands the object an abort signal").toBeInstanceOf(
+        AbortSignal,
+      );
 
       if (upgrade) {
         expect(answer, "a socket upgrade comes back as the object's own Response").toBe(answered);
@@ -299,7 +321,9 @@ it.effect.prop(
 
       const signal = yield* Deferred.await(reached);
       yield* Fiber.interrupt(pending);
-      expect(signal?.aborted, "the caller's interruption aborts the request into the object").toBe(true);
+      expect(signal?.aborted, "the caller's interruption aborts the request into the object").toBe(
+        true,
+      );
     }),
   { arbitrary: { runs: 100, seed: 119120 } },
 );
@@ -311,7 +335,10 @@ it.effect.prop(
 // rows). The calls are every Connection call and every Process call, from each client's own keys.
 // The thrown value is each fault class above, bare text, or an object holding the text. Plants:
 // `Effect.fn` back on `reach`, with Process's own tracer switch gone; a span named with the message.
-const reachedCalls = [...calls.map((call) => `Gateway.${call}`), ...processMethods.map((call) => `Process.${call}`)];
+const reachedCalls = [
+  ...calls.map((call) => `Gateway.${call}`),
+  ...processMethods.map((call) => `Process.${call}`),
+];
 
 const PID = "process_01m6v5270hetdrt4r8h9vvjwjs";
 
@@ -324,7 +351,9 @@ const letter = (call: string, secret: string): ReadonlyArray<unknown> => {
     "Gateway.probe": ["session-1"],
     "Process.msg": [{ text: secret }],
     "Process.usage": [[{ process: secret, method: "msg", cpuMs: 1, wallMs: 2, outcome: "ok" }]],
-    "Process.activity": [Activity.cases.stepping.make({ process: PID, letter: secret, build: "build-1" })],
+    "Process.activity": [
+      Activity.cases.stepping.make({ process: PID, letter: secret, build: "build-1" }),
+    ],
     "Process.configure": [
       {
         id: PID,
@@ -356,7 +385,11 @@ it.effect.prop(
       const fault = faults.find((kind) => kind.name === name);
 
       const thrown: unknown =
-        fault !== undefined ? fault.make(secret) : name === "text" ? secret : { message: secret, news: secret };
+        fault !== undefined
+          ? fault.make(secret)
+          : name === "text"
+            ? secret
+            : { message: secret, news: secret };
 
       const captured = RepliesTest.capture();
       const [client = "", method = ""] = Str.split(call, ".");
@@ -395,7 +428,9 @@ it.effect.prop(
   },
   ({ name, text }) =>
     Effect.sync(() => {
-      const thrown = rejected(new LedgerError({ reason: "unreachable", message: `${name}: ${text}` }));
+      const thrown = rejected(
+        new LedgerError({ reason: "unreachable", message: `${name}: ${text}` }),
+      );
       expect(thrown).toBeInstanceOf(Error);
       expect(thrown).not.toBeInstanceOf(LedgerError);
       assert(thrown instanceof Error);

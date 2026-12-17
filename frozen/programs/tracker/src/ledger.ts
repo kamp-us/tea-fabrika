@@ -16,6 +16,7 @@ import {
 } from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
 import { Clock, Context, Duration, Effect, Stream } from "effect";
+
 import type { ClockSub, load, PollSub, save, saveHints } from "./machine.ts";
 import { type AreaWrite, areaFactOf, factOf, isAreaWrite, type TicketWrite } from "./ticket.ts";
 
@@ -261,7 +262,9 @@ export const prepareAsk = (ticket: number, ask: string, draft: unknown) =>
     for (let tries = 0; tries < TRIES; tries++) {
       const rows = yield* ledger.readStream(inbox, 0, -1);
       const timeline = timelineOf(ticket, rows);
-      const existing = factsOf(timeline, "asked").find((a) => "format" in a && (a.ask === ask || a.replaces === ask));
+      const existing = factsOf(timeline, "asked").find(
+        (a) => "format" in a && (a.ask === ask || a.replaces === ask),
+      );
       const withdrawn = factsOf(timeline, "withdrawn").some((w) => w.ask === ask);
 
       if (existing !== undefined && "format" in existing && (withdrawn || existing.ask === ask)) {
@@ -270,7 +273,10 @@ export const prepareAsk = (ticket: number, ask: string, draft: unknown) =>
 
       const old = factsOf(timeline, "asked").find((a) => a.ask === ask);
 
-      if (existing === undefined && (old === undefined || factsOf(timeline, "answered").some((a) => a.ask === ask))) {
+      if (
+        existing === undefined &&
+        (old === undefined || factsOf(timeline, "answered").some((a) => a.ask === ask))
+      ) {
         return yield* Effect.fail(refusal("The pending question is missing"));
       }
 
@@ -315,7 +321,8 @@ export const preparePending = (number: number) =>
     const answered = new Set(factsOf(timeline, "answered").map((a) => a.ask));
     const withdrawn = new Set(factsOf(timeline, "withdrawn").map((w) => w.ask));
     const pending = factsOf(timeline, "asked").filter(
-      (a) => !("format" in a) && !answered.has(a.ask) && (!closed.has(a.ask) || !withdrawn.has(a.ask)),
+      (a) =>
+        !("format" in a) && !answered.has(a.ask) && (!closed.has(a.ask) || !withdrawn.has(a.ask)),
     );
 
     if (pending.length === 0) {
@@ -323,7 +330,9 @@ export const preparePending = (number: number) =>
     }
 
     const stored = foldLedger(yield* readFacts);
-    const tracks = [...stored.plans.values()].filter((p) => p.tickets.some((t) => t.endsWith(`#${number}`)));
+    const tracks = [...stored.plans.values()].filter((p) =>
+      p.tickets.some((t) => t.endsWith(`#${number}`)),
+    );
     const track = tracks.length === 1 ? tracks[0] : undefined;
     const version = factsOf(timeline, "planned").at(-1)?.version;
     const plan = track?.versions.findLast((p) => p.version === version);
@@ -406,11 +415,15 @@ export const saveHintsCell = (cmd: ReturnType<typeof saveHints>) =>
     const writer = writerText(hinterOf(yield* Author));
 
     for (const hint of cmd.hints) {
-      yield* ledger.send(streams(nameOf(cmd.ticket)).inbox, `maybe_duplicate/${cmd.ticket}/${hint.of}`, {
-        kind: "maybe_duplicate",
-        writer,
-        data: { type: "maybe_duplicate", of: hint.of, yes: hint.yes },
-      });
+      yield* ledger.send(
+        streams(nameOf(cmd.ticket)).inbox,
+        `maybe_duplicate/${cmd.ticket}/${hint.of}`,
+        {
+          kind: "maybe_duplicate",
+          writer,
+          data: { type: "maybe_duplicate", of: hint.of, yes: hint.yes },
+        },
+      );
     }
 
     return {};

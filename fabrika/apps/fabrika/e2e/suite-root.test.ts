@@ -6,6 +6,7 @@
 // for "is this pid running", so no pid it notes names a real process.
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+
 import type { RuntimeEvent } from "@alchemy.run/cloudflare-runtime/core/Runtime";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
@@ -27,6 +28,7 @@ import {
 } from "effect";
 import { type ChildProcess, ChildProcessSpawner } from "effect/process";
 import { TestClock } from "effect/testing";
+
 import { GRACE } from "./suite-root.sweep.ts";
 import { SuiteRoot, SuiteRootMissing } from "./suite-root.test-support.ts";
 
@@ -54,11 +56,13 @@ it.effect.prop(
   { arbitrary: { seed: SEED, runs: runsFor({ fast: 50, full: 200 }) } },
 );
 
-it.effect("scenario: under the package's config, main Vitest provides a suite root that exists", () =>
-  Effect.gen(function* () {
-    const root = yield* SuiteRoot.provided;
-    expect(existsSync(root.path), `${root.path} exists`).toBe(true);
-  }),
+it.effect(
+  "scenario: under the package's config, main Vitest provides a suite root that exists",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* SuiteRoot.provided;
+      expect(existsSync(root.path), `${root.path} exists`).toBe(true);
+    }),
 );
 
 /** How a stand-in child's stop ends: it stops, it had already exited (the kill fails), or the spawn
@@ -85,7 +89,12 @@ interface Kid extends Child {
 }
 
 const failure = (method: string, name: string) =>
-  PlatformError.systemError({ _tag: "NotFound", module: "ChildProcess", method, pathOrDescriptor: name });
+  PlatformError.systemError({
+    _tag: "NotFound",
+    module: "ChildProcess",
+    method,
+    pathOrDescriptor: name,
+  });
 
 /** A spawner that plays the kid named by the command's one argument, and records the command. Its
  *  kill records its options, waits for the gate when the kid is gated, records whether the kid's note
@@ -119,9 +128,13 @@ const standIn = (kids: ReadonlyArray<Kid>, noted: (kid: Kid) => boolean) =>
           Deferred.succeed(value.asked, options).pipe(
             Effect.andThen(value.gated ? Deferred.await(value.gate) : Effect.void),
             // Let any work the release started beside the stop run before the stop looks at its note.
-            Effect.andThen(Effect.forEach(Arr.range(1, 10), () => Effect.yieldNow, { discard: true })),
+            Effect.andThen(
+              Effect.forEach(Arr.range(1, 10), () => Effect.yieldNow, { discard: true }),
+            ),
             Effect.andThen(Effect.suspend(() => Deferred.succeed(value.notedAtStop, noted(value)))),
-            Effect.andThen(value.ends === "exited" ? Effect.fail(failure("kill", value.name)) : Effect.void),
+            Effect.andThen(
+              value.ends === "exited" ? Effect.fail(failure("kill", value.name)) : Effect.void,
+            ),
           ),
         stdin: Sink.drain,
         stdout: Stream.empty,
@@ -171,7 +184,9 @@ it.effect.prop(
 
         // A failed check leaves a gated stop waiting, and a scope's close cannot be interrupted: open
         // every gate on the way out, so a red case ends red rather than hang.
-        yield* Effect.addFinalizer(() => Effect.forEach(kids, (kid) => Deferred.succeed(kid.gate, undefined)));
+        yield* Effect.addFinalizer(() =>
+          Effect.forEach(kids, (kid) => Deferred.succeed(kid.gate, undefined)),
+        );
         const spawner = standIn(kids, noted);
         const scope = yield* Scope.make();
 
@@ -179,7 +194,10 @@ it.effect.prop(
           const started = yield* Effect.exit(
             root
               .spawn("stand-in", [kid.name], { cwd: kid.cwd, env: kid.env })
-              .pipe(Scope.provide(scope), Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+              .pipe(
+                Scope.provide(scope),
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              ),
           );
 
           const got = yield* Deferred.await(kid.got);
@@ -192,7 +210,10 @@ it.effect.prop(
             expect(Exit.isFailure(started), `${kid.name}: a failed spawn fails`).toBe(true);
             expect(noted(kid), `${kid.name}: a failed spawn writes no note`).toBe(false);
           } else {
-            expect(Exit.isSuccess(started) ? started.value.pid : undefined, `${kid.name}: the handle`).toBe(kid.pid);
+            expect(
+              Exit.isSuccess(started) ? started.value.pid : undefined,
+              `${kid.name}: the handle`,
+            ).toBe(kid.pid);
             expect(noted(kid), `${kid.name}: noted the moment spawn returns`).toBe(true);
           }
         }
@@ -216,11 +237,19 @@ it.effect.prop(
         }
 
         const closed = yield* Effect.exit(Fiber.join(closing));
-        expect(Exit.isSuccess(closed), "closing the scope does not fail, even on a child that had exited").toBe(true);
-        expect(Arr.map(kids, noted), "every note is gone after the close").toEqual(Arr.map(kids, () => false));
+        expect(
+          Exit.isSuccess(closed),
+          "closing the scope does not fail, even on a child that had exited",
+        ).toBe(true);
+        expect(Arr.map(kids, noted), "every note is gone after the close").toEqual(
+          Arr.map(kids, () => false),
+        );
 
         for (const kid of running) {
-          expect(yield* Deferred.await(kid.notedAtStop), `${kid.name}: still noted as its stop ended`).toBe(true);
+          expect(
+            yield* Deferred.await(kid.notedAtStop),
+            `${kid.name}: still noted as its stop ended`,
+          ).toBe(true);
           const options = yield* Deferred.await(kid.asked);
           const after = options?.forceKillAfter;
           expect(
@@ -235,10 +264,13 @@ it.effect.prop(
 
 /** How long a workerd lives once the scope closes, in ms of the test clock: it ends within the wait,
  *  or never (null), so it outlives the release and must stay noted. */
-const Lifetime = Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: GRACE - 200 })));
+const Lifetime = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: GRACE - 200 })),
+);
 
 /** A whole number from `minimum` to `maximum`. */
-const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const between = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 /** One Worker's workerd generations and how each ends: it exits and Alchemy restarts it, or a new
  *  start comes with no exit while it still runs (it ends only after the scope closes). The last
@@ -246,9 +278,9 @@ const between = (minimum: number, maximum: number) => Schema.Int.check(Schema.is
  *  it fails its start after it listened, so Alchemy closes it with no exit event and sends a stop
  *  (Runtime.ts, `restart_failed`: a plugin's start fails after workerd's `onStart`). */
 const Worker = Schema.Struct({
-  earlier: Schema.Array(Schema.Struct({ ends: Schema.Literals(["exits", "replaced"]), lifetime: Lifetime })).check(
-    Schema.isMaxLength(3),
-  ),
+  earlier: Schema.Array(
+    Schema.Struct({ ends: Schema.Literals(["exits", "replaced"]), lifetime: Lifetime }),
+  ).check(Schema.isMaxLength(3)),
   last: Schema.Struct({ ends: Schema.Literals(["stopped", "open", "failed"]), lifetime: Lifetime }),
 });
 
@@ -306,7 +338,10 @@ const plan = (watched: typeof Watched.Type) => {
         steps.push({ event: { type: "exit", worker, exit: EXIT }, ends: pid });
         steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "intensity" } });
       } else if (gen.ends === "failed") {
-        steps.push({ event: { type: "stop", worker, exit: EXIT, reason: "restart_failed" }, ends: pid });
+        steps.push({
+          event: { type: "stop", worker, exit: EXIT, reason: "restart_failed" },
+          ends: pid,
+        });
       }
     }
 
@@ -329,10 +364,16 @@ const plan = (watched: typeof Watched.Type) => {
 
   for (const bad of watched.bad) {
     const worker = `worker-${bad.worker % watched.workers.length}`;
-    steps.splice(bad.at % (steps.length + 1), 0, { event: { type: "start", worker, pid: badPid(bad) } });
+    steps.splice(bad.at % (steps.length + 1), 0, {
+      event: { type: "start", worker, pid: badPid(bad) },
+    });
   }
 
-  return { steps, lives, removeAt: watched.removeAt === null ? null : watched.removeAt % (steps.length + 1) };
+  return {
+    steps,
+    lives,
+    removeAt: watched.removeAt === null ? null : watched.removeAt % (steps.length + 1),
+  };
 };
 
 it.effect.prop(
@@ -351,7 +392,9 @@ it.effect.prop(
         const { steps, lives, removeAt } = plan(watched);
 
         const noted = () =>
-          existsSync(join(path, "pids")) ? Arr.sort(readdirSync(join(path, "pids")), Order.String) : [];
+          existsSync(join(path, "pids"))
+            ? Arr.sort(readdirSync(join(path, "pids")), Order.String)
+            : [];
 
         // The stand-in for "is this pid running": until the scope closes, a pid runs until its exit;
         // once it closes, each pid left ends when its lifetime on the test clock has passed.
@@ -392,8 +435,12 @@ it.effect.prop(
 
           expect(() => listener(event), `step ${n}: the listener never throws`).not.toThrow();
           const label = `after step ${n} (${event.type} ${event.worker}${event.type === "start" ? ` ${event.pid}` : ""})`;
-          expect(noted(), `${label}: the notes`).toEqual(removed ? [] : Arr.sort(Arr.map(heard, String), Order.String));
-          expect(Arr.sort(workerd(), Order.Number), `${label}: workerd`).toEqual(Arr.sort(heard, Order.Number));
+          expect(noted(), `${label}: the notes`).toEqual(
+            removed ? [] : Arr.sort(Arr.map(heard, String), Order.String),
+          );
+          expect(Arr.sort(workerd(), Order.Number), `${label}: workerd`).toEqual(
+            Arr.sort(heard, Order.Number),
+          );
         }
 
         // Close the scope, and walk the test clock through the sweep's GRACE and past it.

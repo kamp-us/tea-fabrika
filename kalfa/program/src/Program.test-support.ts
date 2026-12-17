@@ -8,6 +8,7 @@
 // to it. A step that fails typed drops its writes and the model goes on, as the process does; a defect, a step that interrupts itself among them,
 // ends the fold.
 import { isDeepStrictEqual } from "node:util";
+
 import type { Duration } from "effect";
 import {
   Arbitrary,
@@ -22,7 +23,9 @@ import {
   Result,
   Schema,
   Stream,
+  Layer,
 } from "effect";
+
 import { Journal, Program, State } from "./index.ts";
 import { between, pick } from "./laws/support.test-support.ts";
 import { recording } from "./Recording.test-support.ts";
@@ -98,7 +101,11 @@ export const Go = Schema.TaggedStruct("go", {
 export type Go = typeof Go.Type;
 
 /** What the outputs show: the three states a step may write. */
-export const Totals = Schema.Struct({ plain: Schema.Finite, text: Schema.Finite, whole: Schema.Finite });
+export const Totals = Schema.Struct({
+  plain: Schema.Finite,
+  text: Schema.Finite,
+  whole: Schema.Finite,
+});
 
 type Totals = typeof Totals.Type;
 
@@ -129,7 +136,10 @@ interface Hold {
 }
 
 /** A new hold, nothing entered and nothing cut. */
-export const holding: Effect.Effect<Hold> = Effect.map(Deferred.make<void>(), (entered) => ({ entered, cut: [] }));
+export const holding: Effect.Effect<Hold> = Effect.map(Deferred.make<void>(), (entered) => ({
+  entered,
+  cut: [],
+}));
 
 /** How a step ends once its operations are done, as its message's `ending` says. */
 const end = (message: Go, hold: Hold | undefined): Effect.Effect<void, Refused> => {
@@ -148,13 +158,19 @@ const end = (message: Go, hold: Hold | undefined): Effect.Effect<void, Refused> 
     case "failFailAndDie":
       return Effect.failCause(
         Cause.combine(
-          Cause.combine(Cause.fail(refused), Cause.fail(new Refused({ id: secondFor(message.id) }))),
+          Cause.combine(
+            Cause.fail(refused),
+            Cause.fail(new Refused({ id: secondFor(message.id) })),
+          ),
           Cause.die(defectFor(message.id)),
         ),
       );
     case "failInterruptAndDie":
       return Effect.failCause(
-        Cause.combine(Cause.combine(Cause.fail(refused), Cause.interrupt()), Cause.die(defectFor(message.id))),
+        Cause.combine(
+          Cause.combine(Cause.fail(refused), Cause.interrupt()),
+          Cause.die(defectFor(message.id)),
+        ),
       );
     case "die":
       return Effect.die(defectFor(message.id));
@@ -292,7 +308,10 @@ export const handedAnything = (combinator: "inputs" | "outputs", something: obje
 };
 
 /** What a state does outside any step or outputs run: its Effect is run with nothing around it, past the types. */
-export const usedAlone = (target: Target, kind: Operation["kind"]): Effect.Effect<Exit.Exit<unknown, unknown>> => {
+export const usedAlone = (
+  target: Target,
+  kind: Operation["kind"],
+): Effect.Effect<Exit.Exit<unknown, unknown>> => {
   const state = states[target];
   const effects = { read: state, set: state.set(1), update: state.update((value) => value) };
 
@@ -375,7 +394,9 @@ type Written = { plain?: number; text?: number; whole?: number };
 
 const encode = (written: Written): Encoded =>
   Object.fromEntries(
-    Object.entries(written).map(([name, value]) => [name, name === "text" ? String(value) : value] as const),
+    Object.entries(written).map(
+      ([name, value]) => [name, name === "text" ? String(value) : value] as const,
+    ),
   );
 
 /** What the program `program` does with `messages`, folded by plain code. */
@@ -460,7 +481,10 @@ export const expected = (program: string, messages: ReadonlyArray<Go>): Expected
     }
 
     if (message.ending === "interrupt" || message.ending === "childInterrupted") {
-      return finish({ kind: "interrupted", message: `program ${program}: a step interrupted itself` });
+      return finish({
+        kind: "interrupted",
+        message: `program ${program}: a step interrupted itself`,
+      });
     }
 
     if (message.ending === "wait") {
@@ -521,10 +545,14 @@ export const reasons = (cause: Cause.Cause<unknown>): ReadonlyArray<string> =>
     }
 
     if (Cause.isFailReason(reason)) {
-      return Schema.is(Refused)(reason.error) ? refusal(reason.error.id) : `fail ${String(reason.error)}`;
+      return Schema.is(Refused)(reason.error)
+        ? refusal(reason.error.id)
+        : `fail ${String(reason.error)}`;
     }
 
-    return Schema.is(Refused)(reason.defect) ? `die refused ${reason.defect.id}` : `die ${String(reason.defect)}`;
+    return Schema.is(Refused)(reason.defect)
+      ? `die refused ${reason.defect.id}`
+      : `die ${String(reason.defect)}`;
   });
 
 /** A reporter in `ErrorReporter.layer`, and every Cause it heard, one entry per report call, in order. */
@@ -584,8 +612,7 @@ export const execute = (make: (reads: Array<Array<number>>) => Run, messages: Re
         }),
       ),
       Stream.runDrain,
-      Effect.provide(world.layer),
-      Effect.provide(ear.layer),
+      Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
       Effect.exit,
     );
 
@@ -626,8 +653,7 @@ export const launch = (hold: Hold, messages: ReadonlyArray<Go>, limit?: Duration
     );
 
     const fiber = yield* (limit === undefined ? drained : drained.pipe(Effect.timeout(limit))).pipe(
-      Effect.provide(world.layer),
-      Effect.provide(ear.layer),
+      Effect.provide(world.layer.pipe(Layer.provideMerge(ear.layer))),
       Effect.forkScoped,
     );
 
@@ -690,7 +716,9 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
       return (
         !found.fails &&
         refused.length === end.refused.length &&
-        refused.every((defect, at) => Schema.is(Refused)(defect) && defect.id === end.refused[at]) &&
+        refused.every(
+          (defect, at) => Schema.is(Refused)(defect) && defect.id === end.refused[at],
+        ) &&
         found.defects.at(-1) === end.defect
       );
     }
@@ -726,14 +754,22 @@ export const endedAs = (exit: Exit.Exit<unknown, unknown>, end: End): boolean =>
 // ---- the generators
 
 /** The operations one step may draw on `targets`. */
-const operations = (targets: ReadonlyArray<Target>): Arbitrary.Arbitrary<ReadonlyArray<Operation>> =>
+const operations = (
+  targets: ReadonlyArray<Target>,
+): Arbitrary.Arbitrary<ReadonlyArray<Operation>> =>
   Arbitrary.array(
-    Arbitrary.all({ target: pick(targets), kind: pick(["read", "set", "update"] as const), value: between(-9, 9) }),
+    Arbitrary.all({
+      target: pick(targets),
+      kind: pick(["read", "set", "update"] as const),
+      value: between(-9, 9),
+    }),
     { maxLength: 4 },
   );
 
 /** The operations of up to three steps on `targets`. */
-const noise = (targets: ReadonlyArray<Target>): Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<Operation>>> =>
+const noise = (
+  targets: ReadonlyArray<Target>,
+): Arbitrary.Arbitrary<ReadonlyArray<ReadonlyArray<Operation>>> =>
   Arbitrary.array(operations(targets), { maxLength: 3 });
 
 /** A random step on all three states that ends well or with a typed error, alone or beside an interrupt. */
@@ -770,13 +806,19 @@ export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
   quiet: pick([true, false]),
 });
 
-const op = (target: Target, kind: Operation["kind"], value = 0): Operation => ({ target, kind, value });
+const op = (target: Target, kind: Operation["kind"], value = 0): Operation => ({
+  target,
+  kind,
+  value,
+});
 
 /** The number a plan's own step uses: a thousand apart, so none meets what the random steps hold. */
-const number = (draw: Draw, index: number): number => 1000 * (index + 1) + (draw.spread[index] ?? 0);
+const number = (draw: Draw, index: number): number =>
+  1000 * (index + 1) + (draw.spread[index] ?? 0);
 
 /** A message, with the id its place in the list gives it. */
-const messageAt = (ops: ReadonlyArray<Operation>, id: number, ending: Ending = "ok") => Go.make({ id, ops, ending });
+const messageAt = (ops: ReadonlyArray<Operation>, id: number, ending: Ending = "ok") =>
+  Go.make({ id, ops, ending });
 
 /**
  * The operations of a run whose steps all end well: random steps, then one that reads a state no step wrote (g), one that writes then reads (b),
@@ -796,8 +838,10 @@ const okOps = (draw: Draw): ReadonlyArray<ReadonlyArray<Operation>> => [
 ];
 
 /** A list of operations as messages, numbered from `from`. */
-const messagesFrom = (lists: ReadonlyArray<ReadonlyArray<Operation>>, from = 0): ReadonlyArray<Go> =>
-  lists.map((ops, index) => messageAt(ops, from + index));
+const messagesFrom = (
+  lists: ReadonlyArray<ReadonlyArray<Operation>>,
+  from = 0,
+): ReadonlyArray<Go> => lists.map((ops, index) => messageAt(ops, from + index));
 
 /** The steps of a run that all end well. */
 export const okSteps = (draw: Draw): ReadonlyArray<Go> => messagesFrom(okOps(draw));
@@ -813,7 +857,10 @@ export const typedSteps = (draw: Draw): ReadonlyArray<Go> => {
 
   const shaped: ReadonlyArray<Mixed> = [
     ...ok,
-    { ops: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))], ending: "fail" },
+    {
+      ops: [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))],
+      ending: "fail",
+    },
     { ops: [op("plain", "read"), op("text", "read")], ending: "ok" },
     { ops: [op("plain", "set", number(draw, 9)), op("plain", "read")], ending: "failAndInterrupt" },
     { ops: [op("whole", "set", number(draw, 10)), op("whole", "read")], ending: "fail" },
@@ -827,11 +874,18 @@ export const typedSteps = (draw: Draw): ReadonlyArray<Go> => {
 
 /** A step that ends well, numbered `id`, which moves one state, so its output differs from the one before it, and reads every state. */
 export const lastStep = (id: number): Go =>
-  messageAt([op("whole", "update", 1), op("plain", "read"), op("text", "read"), op("whole", "read")], id);
+  messageAt(
+    [op("whole", "update", 1), op("plain", "read"), op("text", "read"), op("whole", "read")],
+    id,
+  );
 
 /** A step that writes two states, then waits for a stop from outside. */
 export const waitingStep = (draw: Draw, id: number): Go =>
-  messageAt([op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))], id, "wait");
+  messageAt(
+    [op("plain", "set", number(draw, 7)), op("text", "update", number(draw, 8))],
+    id,
+    "wait",
+  );
 
 /** The steps of one of several processes that run side by side: a first write nobody else makes, then a run whose steps all end well. */
 export const processSteps = (draw: Draw, process: number): ReadonlyArray<Go> => [
@@ -845,11 +899,17 @@ export const endingWith = (
   ops: ReadonlyArray<Operation>,
   ending: Ending,
   from: number,
-): ReadonlyArray<Go> => [messageAt(ops, from, ending), messageAt([op("plain", "set", number(draw, 11))], from + 1)];
+): ReadonlyArray<Go> => [
+  messageAt(ops, from, ending),
+  messageAt([op("plain", "set", number(draw, 11))], from + 1),
+];
 
 /** The steps a run starts with before its last one: some random steps and one that writes. */
 export const beforeEnd = (draw: Draw): ReadonlyArray<Go> =>
-  messagesFrom([...draw.early, [op("plain", "set", number(draw, 5)), op("text", "set", number(draw, 6))]]);
+  messagesFrom([
+    ...draw.early,
+    [op("plain", "set", number(draw, 5)), op("text", "set", number(draw, 6))],
+  ]);
 
 /** The writes of a step that fails typed, dies, throws before its Effect, or cannot be encoded. */
 export const endings = (draw: Draw) => ({

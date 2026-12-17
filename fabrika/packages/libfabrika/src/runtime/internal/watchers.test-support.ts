@@ -4,6 +4,7 @@
 import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Schema } from "effect";
+
 import { nth } from "../RepliesTest.ts";
 import { Model, watchers } from "./watchers.ts";
 
@@ -31,7 +32,11 @@ export const clients = (model: typeof Model.Type) => (model._tag === "empty" ? [
 
 // Only the fixed fill is shared. Each run keeps the original generated walk, including colliding fresh ids; the churn law checks every step
 // and the drain law drains that walked state through every size.
-export const opened = Array.from({ length: 1026 }, (_, i) => ({ client: `client-${i}`, at: i, position: i }));
+export const opened = Array.from({ length: 1026 }, (_, i) => ({
+  client: `client-${i}`,
+  at: i,
+  position: i,
+}));
 let filled: typeof Model.Type | undefined;
 
 /** 1,026 clients opened in turn: the state at the bound of 1,024, made once per test file. */
@@ -70,7 +75,10 @@ export const drain = (part: Part): void => {
         [state] =
           pick % 3 === 2
             ? applyCell(watchers, state, { ...Tag.cases.end.make({}), client })
-            : applyCell(watchers, state, { ...Tag.cases.open.make({}), watch: { ...fresh, client } });
+            : applyCell(watchers, state, {
+                ...Tag.cases.open.make({}),
+                watch: { ...fresh, client },
+              });
       }
 
       for (const c of Array.from(clients(state))) {

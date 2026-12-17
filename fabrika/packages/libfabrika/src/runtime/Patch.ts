@@ -3,7 +3,6 @@
  * whole view once, then a patch per step. Pure, and it never changes its inputs.
  */
 import * as Arr from "effect/Array";
-
 import * as Function from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -40,7 +39,8 @@ const token = (key: string | number): string =>
  *
  * @category guards
  */
-export const isJsonObject = (json: Schema.Json): json is Schema.JsonObject => Predicate.isObject(json);
+export const isJsonObject = (json: Schema.Json): json is Schema.JsonObject =>
+  Predicate.isObject(json);
 
 /** The value an object holds under `key` as its own, never one from its prototype. */
 const own = (object: Schema.JsonObject, key: string): Schema.Json | undefined =>
@@ -163,13 +163,16 @@ export const apply = (before: unknown, ops: unknown): Result.Result<Schema.Json,
       return invalid();
     }
 
-    const encoded: ReadonlyArray<string> = op.path === "" ? [] : Str.split(Str.slice(1)(op.path), "/");
+    const encoded: ReadonlyArray<string> =
+      op.path === "" ? [] : Str.split(Str.slice(1)(op.path), "/");
 
     if (Arr.some(encoded, (p) => /~(?![01])/.test(p))) {
       return invalid();
     }
 
-    const path = Arr.map(encoded, (p) => Function.pipe(p, Str.replaceAll("~1", "/"), Str.replaceAll("~0", "~")));
+    const path = Arr.map(encoded, (p) =>
+      Function.pipe(p, Str.replaceAll("~1", "/"), Str.replaceAll("~0", "~")),
+    );
 
     if (Arr.some(path, (p) => unsafe.has(p))) {
       return invalid();
@@ -199,7 +202,12 @@ export const apply = (before: unknown, ops: unknown): Result.Result<Schema.Json,
     const key = path.at(-1) ?? "";
 
     if (Arr.isArray(parent)) {
-      const index = key === "-" && op.op === "add" ? parent.length : /^(0|[1-9][0-9]*)$/.test(key) ? Number(key) : -1;
+      const index =
+        key === "-" && op.op === "add"
+          ? parent.length
+          : /^(0|[1-9][0-9]*)$/.test(key)
+            ? Number(key)
+            : -1;
 
       if (index < 0 || index >= parent.length + (op.op === "add" ? 1 : 0)) {
         return invalid();

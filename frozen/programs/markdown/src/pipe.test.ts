@@ -6,6 +6,7 @@ import { experiment } from "@tea-fabrika/experiment";
 import { experiments } from "@tea-fabrika/experiments";
 import { Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { markdown } from "./index.ts";
 
 // `experiment --n 170 | markdown`, as tsh checks a line: each experiments program has one output
@@ -46,10 +47,11 @@ const wires = (line: string) => {
 };
 
 describe("a pipe into markdown", () => {
-  it.each(["experiments | markdown", "experiment --n 170 | markdown", "compare --n 170 | markdown"])(
-    "%s wires the markdown output into its text input",
-    (line) => {
-      expect(wires(line)).toEqual([{ output: "markdown", input: "text" }, null]);
-    },
-  );
+  it.each([
+    "experiments | markdown",
+    "experiment --n 170 | markdown",
+    "compare --n 170 | markdown",
+  ])("%s wires the markdown output into its text input", (line) => {
+    expect(wires(line)).toEqual([{ output: "markdown", input: "text" }, null]);
+  });
 });

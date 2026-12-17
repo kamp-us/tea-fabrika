@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { explore, follow, law, pathText, type Update, type World, watched } from "./explore.ts";
 
 // The runner on a toy: a machine that asks for one tick at a time and counts
@@ -60,13 +61,23 @@ describe("explore", () => {
   it("says when the bound cut the search short", () => {
     const r = explore({ init, update: toy, world: world(), laws: [], depth: 2 });
     expect(r.complete).toBe(false);
-    expect(explore({ init, update: toy, world: world(), laws: [], depth: 20, most: 5 }).capped).toBe(true);
+    expect(
+      explore({ init, update: toy, world: world(), laws: [], depth: 20, most: 5 }).capped,
+    ).toBe(true);
   });
 
   it("tries an answer twice only with echoes on", () => {
     const plain = explore({ init, update: sloppy, world: world(), laws: [belowTwo], depth: 6 });
-    const echoed = explore({ init, update: sloppy, world: world(true), laws: [belowTwo], depth: 6 });
-    expect(plain.broken.map((b) => pathText(b.path, show))).toEqual(["1. go\n2. tock\n3. go\n4. tock"]);
+    const echoed = explore({
+      init,
+      update: sloppy,
+      world: world(true),
+      laws: [belowTwo],
+      depth: 6,
+    });
+    expect(plain.broken.map((b) => pathText(b.path, show))).toEqual([
+      "1. go\n2. tock\n3. go\n4. tock",
+    ]);
     expect(echoed.broken.map((b) => pathText(b.path, show))).toEqual(["1. go\n2. tock\n3. tock"]);
   });
 
@@ -75,8 +86,12 @@ describe("explore", () => {
     const kept = { ...world(), restart: () => false };
     const twice = explore({ init, update: sloppy, world: kept, laws: [belowTwo], depth: 6 });
     const dropped = explore({ init, update: sloppy, world: world(), laws: [belowTwo], depth: 6 });
-    expect(twice.broken.map((b) => pathText(b.path, show))).toEqual(["1. go\n2. resume\n3. tock\n4. tock"]);
-    expect(dropped.broken.map((b) => pathText(b.path, show))).toEqual(["1. go\n2. tock\n3. go\n4. tock"]);
+    expect(twice.broken.map((b) => pathText(b.path, show))).toEqual([
+      "1. go\n2. resume\n3. tock\n4. tock",
+    ]);
+    expect(dropped.broken.map((b) => pathText(b.path, show))).toEqual([
+      "1. go\n2. tock\n3. go\n4. tock",
+    ]);
   });
 
   it("keeps two paths apart when a law remembers different things on them", () => {
@@ -95,7 +110,10 @@ describe("explore", () => {
     const r = explore({ init, update: toy, world: world(), laws: [], depth: 20 });
     expect(r.sent).toEqual(["go", "resume", "tock"]);
     const quiet = { ...world(), outside: () => [{ type: "go" } as const] };
-    expect(explore({ init, update: toy, world: quiet, laws: [], depth: 20 }).sent).toEqual(["go", "tock"]);
+    expect(explore({ init, update: toy, world: quiet, laws: [], depth: 20 }).sent).toEqual([
+      "go",
+      "tock",
+    ]);
   });
 
   it("follows one printed path, and says what broke on it", () => {

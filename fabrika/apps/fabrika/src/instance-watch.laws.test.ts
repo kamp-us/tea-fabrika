@@ -10,9 +10,9 @@ import { describe, expect, it } from "vitest";
 
 /** A text's SHA-256 in hex, through Effect's Digest on the platform's WebCrypto. */
 const sha = (text: string) =>
-  Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text))).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-  );
+  Digest.Digest.use((digest) =>
+    digest.digestHex(Digest.sha256, new TextEncoder().encode(text)),
+  ).pipe(Effect.provide(Digest.layerWebCrypto));
 
 describe("T421 the dev instance's watch on the build folder", () => {
   it("scenario: a file event that changes no byte restarts nothing; changed bytes restart once", () =>

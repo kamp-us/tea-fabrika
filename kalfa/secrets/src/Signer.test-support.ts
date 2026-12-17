@@ -2,8 +2,20 @@
 // stand-in `Signer` that needs no crypto, the bytes a law signs, and a WebCrypto that keeps what the import was given. Everything a law
 // draws is made from one drawn texture for every class the plan names, so every class is reached in every run.
 import { generateKeyPairSync } from "node:crypto";
-import { Arbitrary, Array as Arr, Effect, Equal, Layer, Match, Predicate, Redacted, Result } from "effect";
+
+import {
+  Arbitrary,
+  Array as Arr,
+  Effect,
+  Equal,
+  Layer,
+  Match,
+  Predicate,
+  Redacted,
+  Result,
+} from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
 import { between, marker } from "./Secrets.test-support.ts";
@@ -31,7 +43,8 @@ export const armor = (form: Form, lines: ReadonlyArray<string>): string =>
 
 const encodeText = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-const unbase64 = (lines: ReadonlyArray<string>): Uint8Array => Result.getOrThrow(Base64.decode(lines.join("")));
+const unbase64 = (lines: ReadonlyArray<string>): Uint8Array =>
+  Result.getOrThrow(Base64.decode(lines.join("")));
 
 // ---- the known answer: one RSA 2048 key made for these laws, its signature over a payload made by `node:crypto`, and its SPKI
 
@@ -272,7 +285,8 @@ interface StandIn {
 export const standIn = (): StandIn => {
   const table = new Map<string, Known>();
 
-  const spkiFor = (algorithm: Signature.Algorithm, seed: string) => mix(`spki|${algorithm.name}|${seed}`, NO_BYTES);
+  const spkiFor = (algorithm: Signature.Algorithm, seed: string) =>
+    mix(`spki|${algorithm.name}|${seed}`, NO_BYTES);
 
   const key = (algorithm: Signature.Algorithm, seed: string): Signer.PrivateKey => {
     const spki = spkiFor(algorithm, seed);
@@ -316,7 +330,9 @@ export const standIn = (): StandIn => {
         const parsed = parse(held);
 
         const refused = (reason: "kind" | "algorithm") =>
-          Effect.fail(new Signer.KeyRefused({ reason, cause: Redacted.make("a stand-in refusal") }));
+          Effect.fail(
+            new Signer.KeyRefused({ reason, cause: Redacted.make("a stand-in refusal") }),
+          );
 
         if (
           parsed === undefined ||
@@ -381,7 +397,10 @@ export const bytesClasses = (texture: BytesTexture): ReadonlyArray<SignedBytes> 
 };
 
 /** The public key of a key, as a kept public key holds it, with the version a store gave it. */
-export const keptKey = (key: Signer.PrivateKey, version: string): typeof PublicKeys.PublicKey.Type => ({
+export const keptKey = (
+  key: Signer.PrivateKey,
+  version: string,
+): typeof PublicKeys.PublicKey.Type => ({
   version: Name.Version.make(version),
   algorithm: key.algorithm.name,
   spki: key.spki,
@@ -422,7 +441,10 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
   const kept: Kept = { generated: [], imports: [], exported: [], signedWith: [] };
 
   /** A method of an object that lives on its prototype, bound to the object, or nothing when the property is no method. */
-  const method = (object: object, property: string | symbol): ((...args: ReadonlyArray<never>) => void) | undefined => {
+  const method = (
+    object: object,
+    property: string | symbol,
+  ): ((...args: ReadonlyArray<never>) => void) | undefined => {
     const members: Record<string | symbol, unknown> = Object.getPrototypeOf(object);
     const found = members[property];
 
@@ -445,7 +467,10 @@ export const watchedCrypto = (real: Crypto): { readonly crypto: Crypto; readonly
     const [format, data, , extractable] = args;
 
     if (format === "pkcs8" && ArrayBuffer.isView(data)) {
-      kept.imports.push({ extractable, buffer: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+      kept.imports.push({
+        extractable,
+        buffer: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+      });
     }
 
     return real.subtle.importKey(...args);

@@ -17,7 +17,11 @@ export const ON_TIP: ShipFacts["main"] = { tested: "main0", tip: "main0" };
 type Criteria = NonNullable<ShipFacts["criteria"]>;
 type Verdict = ShipFacts["verdicts"][number];
 
-export const C1: Criteria[number] = { id: criterionId("c1"), version: 1, text: "every window opens" };
+export const C1: Criteria[number] = {
+  id: criterionId("c1"),
+  version: 1,
+  text: "every window opens",
+};
 
 /** Said again once since the plan: only a verdict on its version 2 counts. */
 export const C2: Criteria[number] = {

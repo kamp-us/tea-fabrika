@@ -12,8 +12,10 @@ const github = GitHubTest.httpClient(
   [GitHubTest.answer(GetRepo, () => ({ id: 1 })), tokenAnswer, appAnswer], // the same answers GitHubTest.layer takes
   { app: { appId: 4242, publicKey: spkiPem } }, // optional: every JWT must verify with this key and name this App
 );
-const live = GitHubLive.layer({ login: new GitHub.Login.Installation({ appId: 4242, key, installationId: 7 }), settings })
-  .pipe(Layer.provide(github.layer));
+const live = GitHubLive.layer({
+  login: new GitHub.Login.Installation({ appId: 4242, key, installationId: 7 }),
+  settings,
+}).pipe(Layer.provide(github.layer));
 // GitHub.call(GetRepo, ...) over `live`: auth-app signs a JWT, the live client sends the token ask over HTTP,
 // the stand-in reads it back into a GitHub.Request, checks the JWT, and the answer replies.
 github.sent(); // every request it was sent, in order: route, path, params, query, body, auth (a Redacted token)
@@ -167,18 +169,18 @@ New laws are `N1` to `N9` in `kalfa/github/src/TestHttpClient.test.ts` and `Test
 `Login.integration.test.ts`. The ids are free in this package (checked: A, C, F, G, H, I, L, P, R, S, T, V, W are taken; no N).
 Every runtime law draws its inputs, applies every class the generators list to each draw, and uses a fixed seed.
 
-| Law | Kind | Says | Plant (wrong rule in product code that turns it red) |
-|---|---|---|---|
-| N1 | test, generated | For every drawn route and input, `GitHub.call` and `GitHub.pages` over `GitHubLive.layer(Token)` + `httpClient([a])` give the same success or failure as over `GitHubTest.layer([a])`, and hand `a` the same params, payload and query, each query value as its text. | Read the query with `Object.fromEntries` (q2, q3); match before `decodeURIComponent` (s); drop the body when it is `null` or `{}` (b); turn a 204's empty text into `""` body (r3). |
-| N2 | test, generated | Of two answers that both match a path, the more concrete wins in either list order; a tie goes to list order. | First match in list order (o1, o2); compare whole segments only, so `{base}...{head}` ties with `{basehead}` (o2). |
-| N3 | test, generated | With an `apiUrl` that has a port and a path, requests match on the path after it; a request to another origin, or to the same origin outside the path, dies naming its origin and path, and no answer runs. | Match on `url.pathname` (p2); check only the origin (p3); check only that the path starts with the api path text, so `/api/v30/...` passes (p4). |
-| N4 | test | A request no answer covers dies with the method and the path, at a plain call and at an installation login's Layer build; nothing is replied. The message holds no token. | Reply 404 or 599 to it; put the request's headers in the message. |
-| N5 | test, generated | `auth` is `Token` with exactly the bearer text when `authorization: Bearer` was sent, and `None` when none was; `sent()` lists every matched request in order, JWT-refused ones included, and changing the array it gave does not change the next. | Always `None` (a1); log only answered requests (j1); give the live array (copy check). |
-| N6 | test, generated | With `app` given: an App login and an installation login build, and every JWT in `sent()` verifies. Each bad JWT class gets the 401 body, the answer is not run, and the login fails with `LoginFailed { cause: ClientError 401 }`. | Skip the signature check (j1, j5); check the signature but not `iss` (j2); trust the header's `alg` (j3, j4); compare `iss` as a number, so `"4242"` from a client is refused (j7). |
-| N7 | test, generated | Without `app`, every JWT reaches the answer. With `app`, a bearer with no dots (an installation token, a per-call token) reaches the answer unchecked. | Refuse every non-JWT bearer when `app` is given (a2); check JWTs even without `app`. |
-| N8 | test, generated | No die message, reply the stand-in writes, span or log line of a run holds a 16-character window of the key, a JWT or a bearer token. | Name the bearer in the uncovered-request message; echo the JWT in the 401 body. |
-| N9 | type | `httpClient` gives `Client`, whose `layer` is `Layer<HttpClient.HttpClient, never, never>`; `app.appId` takes only a number; `answers` takes only `Answer`. | Leave `Signature` as a requirement of the Layer; type `appId` as `number \| string`. |
-| W8 | integration (workerd, CI only) | In real workerd, `GitHubLive.layer` over `httpClient` with `app` logs in as an installation with a PKCS#8 key the test sent; a key of another App fails with `LoginFailed` 401. | Verify with `node:crypto` in `TestGitHub.ts` (the Worker fails to load without Node compatibility). |
+| Law | Kind                           | Says                                                                                                                                                                                                                                                                  | Plant (wrong rule in product code that turns it red)                                                                                                                                |
+| --- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N1  | test, generated                | For every drawn route and input, `GitHub.call` and `GitHub.pages` over `GitHubLive.layer(Token)` + `httpClient([a])` give the same success or failure as over `GitHubTest.layer([a])`, and hand `a` the same params, payload and query, each query value as its text. | Read the query with `Object.fromEntries` (q2, q3); match before `decodeURIComponent` (s); drop the body when it is `null` or `{}` (b); turn a 204's empty text into `""` body (r3). |
+| N2  | test, generated                | Of two answers that both match a path, the more concrete wins in either list order; a tie goes to list order.                                                                                                                                                         | First match in list order (o1, o2); compare whole segments only, so `{base}...{head}` ties with `{basehead}` (o2).                                                                  |
+| N3  | test, generated                | With an `apiUrl` that has a port and a path, requests match on the path after it; a request to another origin, or to the same origin outside the path, dies naming its origin and path, and no answer runs.                                                           | Match on `url.pathname` (p2); check only the origin (p3); check only that the path starts with the api path text, so `/api/v30/...` passes (p4).                                    |
+| N4  | test                           | A request no answer covers dies with the method and the path, at a plain call and at an installation login's Layer build; nothing is replied. The message holds no token.                                                                                             | Reply 404 or 599 to it; put the request's headers in the message.                                                                                                                   |
+| N5  | test, generated                | `auth` is `Token` with exactly the bearer text when `authorization: Bearer` was sent, and `None` when none was; `sent()` lists every matched request in order, JWT-refused ones included, and changing the array it gave does not change the next.                    | Always `None` (a1); log only answered requests (j1); give the live array (copy check).                                                                                              |
+| N6  | test, generated                | With `app` given: an App login and an installation login build, and every JWT in `sent()` verifies. Each bad JWT class gets the 401 body, the answer is not run, and the login fails with `LoginFailed { cause: ClientError 401 }`.                                   | Skip the signature check (j1, j5); check the signature but not `iss` (j2); trust the header's `alg` (j3, j4); compare `iss` as a number, so `"4242"` from a client is refused (j7). |
+| N7  | test, generated                | Without `app`, every JWT reaches the answer. With `app`, a bearer with no dots (an installation token, a per-call token) reaches the answer unchecked.                                                                                                                | Refuse every non-JWT bearer when `app` is given (a2); check JWTs even without `app`.                                                                                                |
+| N8  | test, generated                | No die message, reply the stand-in writes, span or log line of a run holds a 16-character window of the key, a JWT or a bearer token.                                                                                                                                 | Name the bearer in the uncovered-request message; echo the JWT in the 401 body.                                                                                                     |
+| N9  | type                           | `httpClient` gives `Client`, whose `layer` is `Layer<HttpClient.HttpClient, never, never>`; `app.appId` takes only a number; `answers` takes only `Answer`.                                                                                                           | Leave `Signature` as a requirement of the Layer; type `appId` as `number \| string`.                                                                                                |
+| W8  | integration (workerd, CI only) | In real workerd, `GitHubLive.layer` over `httpClient` with `app` logs in as an installation with a PKCS#8 key the test sent; a key of another App fails with `LoginFailed` 401.                                                                                       | Verify with `node:crypto` in `TestGitHub.ts` (the Worker fails to load without Node compatibility).                                                                                 |
 
 Why W8 needs a real host: the claim is "imports nothing of Node's and verifies with WebCrypto in workerd". The Node run of
 N6 cannot show that, and a stand-in for workerd would be the thing under test. It joins W1 and W2's existing Worker and
@@ -225,20 +227,20 @@ In `kalfa/github/src/TestHttpClient.test-support.ts`. It reuses `between`, `word
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/github/src/TestGitHub.ts` | `App`, `Client`, `httpClient`: address, match, request, JWT check, reply | about 150 |
-| `kalfa/github/src/internal/wire.ts` | `match`, `compareConcrete`, `readQuery`; `nextQuery` calls `readQuery` | about 60 added, 15 removed |
-| `kalfa/github/src/TestHttpClient.test.ts` | new: N1 to N8 | 0 (about 550 test lines) |
-| `kalfa/github/src/TestHttpClient.test-support.ts` | new: the generators above | 0 (about 180) |
-| `kalfa/github/src/TestGitHub.types.test.ts` | N9 | 0 (about 30) |
-| `kalfa/github/src/login-worker.test-support.ts` | a `/live` route for W8: `GitHubLive.layer` over `httpClient` | 0 (about 40) |
-| `kalfa/github/src/Login.integration.test.ts` | W8 | 0 (about 50) |
-| `kalfa/github/README.md` | "Test a caller below the login": `httpClient`, its options, what it reads, what it does not do | 0 (about 35 prose lines) |
-| `.oxlintrc.json` | a `max-lines` entry for `TestHttpClient.test.ts` only if it passes the default, as the other test files have | 0 |
-| `fabrikalfa/src/github-wire.test-support.ts` | delete `fill`, `wire` and `Seen`; keep fabrikalfa's own answers and constants | about 100 removed |
-| `fabrikalfa/src/laws.test-support.ts` | `GitHubTest.httpClient(world.answers, { app })`; map `sent()` to its own `Seen` | 0 (about 20 changed) |
-| `fabrikalfa/src/grant-worker.test-support.ts` | the same, and `/seen` writes the token with `Redacted.value`, since a `Redacted` turns to `<redacted>` in JSON | 0 (about 15 changed) |
+| File                                              | Change                                                                                                         | Product lines expected     |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `kalfa/github/src/TestGitHub.ts`                  | `App`, `Client`, `httpClient`: address, match, request, JWT check, reply                                       | about 150                  |
+| `kalfa/github/src/internal/wire.ts`               | `match`, `compareConcrete`, `readQuery`; `nextQuery` calls `readQuery`                                         | about 60 added, 15 removed |
+| `kalfa/github/src/TestHttpClient.test.ts`         | new: N1 to N8                                                                                                  | 0 (about 550 test lines)   |
+| `kalfa/github/src/TestHttpClient.test-support.ts` | new: the generators above                                                                                      | 0 (about 180)              |
+| `kalfa/github/src/TestGitHub.types.test.ts`       | N9                                                                                                             | 0 (about 30)               |
+| `kalfa/github/src/login-worker.test-support.ts`   | a `/live` route for W8: `GitHubLive.layer` over `httpClient`                                                   | 0 (about 40)               |
+| `kalfa/github/src/Login.integration.test.ts`      | W8                                                                                                             | 0 (about 50)               |
+| `kalfa/github/README.md`                          | "Test a caller below the login": `httpClient`, its options, what it reads, what it does not do                 | 0 (about 35 prose lines)   |
+| `.oxlintrc.json`                                  | a `max-lines` entry for `TestHttpClient.test.ts` only if it passes the default, as the other test files have   | 0                          |
+| `fabrikalfa/src/github-wire.test-support.ts`      | delete `fill`, `wire` and `Seen`; keep fabrikalfa's own answers and constants                                  | about 100 removed          |
+| `fabrikalfa/src/laws.test-support.ts`             | `GitHubTest.httpClient(world.answers, { app })`; map `sent()` to its own `Seen`                                | 0 (about 20 changed)       |
+| `fabrikalfa/src/grant-worker.test-support.ts`     | the same, and `/seen` writes the token with `Redacted.value`, since a `Redacted` turns to `<redacted>` in JSON | 0 (about 15 changed)       |
 
 ## Size
 

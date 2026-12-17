@@ -14,7 +14,20 @@ import { NoSuchCommit } from "@kalfa/git/Repository";
  */
 import * as GitHub from "@kalfa/github";
 import { AccessToken, type Answer, read, RevokeToken } from "@kalfa/github/AccessToken";
-import { Context, DateTime, Effect, Layer, Match, Option, Predicate, Redacted, Result, Schema, Stream } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Match,
+  Option,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  Stream,
+} from "effect";
+
 import * as AccessGrant from "../AccessGrant.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -39,7 +52,14 @@ import { RepositoryPath } from "../RepositoryPath.ts";
 import type * as Settings from "../Settings.ts";
 import * as ChangeRequestWrites from "./ChangeRequestWrites.ts";
 import * as CheckWrite from "./CheckWrite.ts";
-import { type Ask, type ClientFailure, pagesInOrder, readError, split, writeError } from "./Client.ts";
+import {
+  type Ask,
+  type ClientFailure,
+  pagesInOrder,
+  readError,
+  split,
+  writeError,
+} from "./Client.ts";
 import * as Closing from "./Closing.ts";
 import * as Commit from "./Commit.ts";
 import * as IssueComments from "./IssueComments.ts";
@@ -55,6 +75,8 @@ import {
   opened,
 } from "./Permissions.ts";
 import { changeRequest, hasBase } from "./Pull.ts";
+import * as RepositoryVariables from "./RepositoryVariables.ts";
+import * as ReviewChecks from "./ReviewChecks.ts";
 import {
   GetHostSettings,
   GetIssue,
@@ -65,9 +87,6 @@ import {
   RepoInstallation,
   User,
 } from "./Routes.ts";
-
-import * as RepositoryVariables from "./RepositoryVariables.ts";
-import * as ReviewChecks from "./ReviewChecks.ts";
 
 type Tag = ChangeRequest.ChangeRequest["_tag"];
 
@@ -100,14 +119,22 @@ const stateQuery = (filter: ChangeRequest.Filter): "open" | "closed" | "all" => 
 };
 
 /** A refusal with why, holding the client failure under it as its hidden cause when there is one. */
-const refuse = (reason: HostRefused["reason"], under?: ClientFailure): Effect.Effect<never, HostRefused> =>
-  Effect.fail(new HostRefused(under === undefined ? { reason } : { reason, cause: Redacted.make(under) }));
+const refuse = (
+  reason: HostRefused["reason"],
+  under?: ClientFailure,
+): Effect.Effect<never, HostRefused> =>
+  Effect.fail(
+    new HostRefused(under === undefined ? { reason } : { reason, cause: Redacted.make(under) }),
+  );
 
 /**
  * Why an issues-route answer is not the issue asked, or none when it is: an answer of another number (a transfer GitHub followed) is
  * `moved`, and a pull request, which the issues route answers too, with `pull_request`, is `kind`.
  */
-const notTheIssue = (number: number, answer: GitHub.Success<typeof GetIssue>): Option.Option<"moved" | "kind"> =>
+const notTheIssue = (
+  number: number,
+  answer: GitHub.Success<typeof GetIssue>,
+): Option.Option<"moved" | "kind"> =>
   answer.number !== number
     ? Option.some("moved")
     : answer.pull_request !== undefined
@@ -123,12 +150,16 @@ const notTheIssue = (number: number, answer: GitHub.Success<typeof GetIssue>): O
 const check = (on: Comment.Target): Effect.Effect<void, HostError, GitHub.GitHub> => {
   const params = split(on.id.repository);
   const issue = (number: number) =>
-    GitHub.call(GetIssue, { params: { ...params, issue_number: number } }).pipe(Effect.mapError(readError));
+    GitHub.call(GetIssue, { params: { ...params, issue_number: number } }).pipe(
+      Effect.mapError(readError),
+    );
 
   return Match.valueTags(on, {
     OnChangeRequest: ({ id }) =>
       GitHub.call(PullNumber, { params: { ...params, pull_number: id.number } }).pipe(
-        Effect.map((pull): Result.Result<GitHub.Success<typeof PullNumber>, ClientFailure> => Result.succeed(pull)),
+        Effect.map((pull): Result.Result<GitHub.Success<typeof PullNumber>, ClientFailure> =>
+          Result.succeed(pull),
+        ),
         // The 404 is kept, as the cause of the refusal the issues route decides.
         Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
           reason.status === 404 ? Effect.succeed(Result.fail(error)) : Effect.fail(error),
@@ -139,14 +170,20 @@ const check = (on: Comment.Target): Effect.Effect<void, HostError, GitHub.GitHub
             onSuccess: (pull) => (pull.number === id.number ? Effect.void : refuse("moved")),
             onFailure: (notFound) =>
               Effect.flatMap(issue(id.number), (answer) =>
-                refuse(Option.isNone(notTheIssue(id.number, answer)) ? "kind" : "missing", notFound),
+                refuse(
+                  Option.isNone(notTheIssue(id.number, answer)) ? "kind" : "missing",
+                  notFound,
+                ),
               ),
           }),
         ),
       ),
     OnIssue: ({ id }) =>
       Effect.flatMap(issue(id.number), (answer) =>
-        Option.match(notTheIssue(id.number, answer), { onNone: () => Effect.void, onSome: (why) => refuse(why) }),
+        Option.match(notTheIssue(id.number, answer), {
+          onNone: () => Effect.void,
+          onSome: (why) => refuse(why),
+        }),
       ),
   });
 };
@@ -195,7 +232,12 @@ const openLookup = ({ states, source, author }: ChangeRequest.Filter) => {
   };
 };
 
-const list = (repository: RepositoryPath, filter: ChangeRequest.Filter, most: number, head: string | undefined) => {
+const list = (
+  repository: RepositoryPath,
+  filter: ChangeRequest.Filter,
+  most: number,
+  head: string | undefined,
+) => {
   const params = split(repository);
   const query =
     head === undefined
@@ -237,7 +279,8 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
         Effect.mapError(readError),
       ),
     ),
-  reviews: (id, most) => Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
+  reviews: (id, most) =>
+    Effect.andThen(guard(id.repository, ["read"]), ask(ReviewChecks.reviews(id, most))),
   checks: (repository, commit, most) =>
     Effect.andThen(guard(repository, ["read"]), ask(ReviewChecks.checks(repository, commit, most))),
   closingIssues: (repository, filter, most) =>
@@ -248,7 +291,9 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
   changeRequest: (id) =>
     Effect.andThen(
       guard(id.repository, ["read"]),
-      ask(GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } })).pipe(
+      ask(
+        GitHub.call(GetPull, { params: { ...split(id.repository), pull_number: id.number } }),
+      ).pipe(
         Effect.asSome,
         // GitHub's 404 is "it does not have one": none, never an error.
         Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
@@ -269,7 +314,9 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
           ? Effect.as(guard(repository, ["open"]), lookup)
           : Effect.fail(error);
       }),
-      Effect.flatMap((lookup) => ask(list(repository, lookup?.filter ?? filter, most, lookup?.head))),
+      Effect.flatMap((lookup) =>
+        ask(list(repository, lookup?.filter ?? filter, most, lookup?.head)),
+      ),
     ),
   issue: (id) => Effect.andThen(guard(id.repository, ["read"]), ask(Issues.one(id))),
   issues: (repository, filter, most) =>
@@ -289,31 +336,44 @@ const reads = (ask: Ask, guard: Guard): Read.Reads => ({
  * The check before a read or a write: the grant opens every action on the repository now, or `HostRefused` with the grant's why
  * (`expired` or `grant`) and nothing is sent.
  */
-type Guard = (repository: RepositoryPath, actions: ReadonlyArray<Action>) => Effect.Effect<void, HostRefused>;
+type Guard = (
+  repository: RepositoryPath,
+  actions: ReadonlyArray<Action>,
+) => Effect.Effect<void, HostRefused>;
 
 const guarded =
   (grant: AccessGrant.AccessGrant): Guard =>
   (repository, actions) =>
     Effect.flatMap(DateTime.now, (at) =>
-      Option.match(Option.firstSomeOf(actions.map((action) => grant.refusal(repository, action, at))), {
-        onNone: () => Effect.void,
-        onSome: (why) => refuse(why),
-      }),
+      Option.match(
+        Option.firstSomeOf(actions.map((action) => grant.refusal(repository, action, at))),
+        {
+          onNone: () => Effect.void,
+          onSome: (why) => refuse(why),
+        },
+      ),
     );
 
 /**
  * The service, with every request of a login route sent with the grant's secret, on REST and on GraphQL. `pages` takes no token, so it is put on
  * here. A service with no GraphQL keeps none.
  */
-const sendWith = (grant: AccessGrant.AccessGrant, github: GitHub.GitHub["Service"]): GitHub.GitHub["Service"] => {
+const sendWith = (
+  grant: AccessGrant.AccessGrant,
+  github: GitHub.GitHub["Service"],
+): GitHub.GitHub["Service"] => {
   const withSecret = <Q extends GitHub.Request | GitHub.GraphQLRequest>(request: Q): Q =>
-    request.auth._tag === "Login" ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) } : request;
+    request.auth._tag === "Login"
+      ? { ...request, auth: GitHub.Auth.Token({ token: grant.secret }) }
+      : request;
   const { sendGraphQL } = github;
 
   return {
     poll: github.poll,
     send: (request) => github.send(withSecret(request)),
-    ...(sendGraphQL === undefined ? {} : { sendGraphQL: (request) => sendGraphQL(withSecret(request)) }),
+    ...(sendGraphQL === undefined
+      ? {}
+      : { sendGraphQL: (request) => sendGraphQL(withSecret(request)) }),
   };
 };
 
@@ -342,7 +402,9 @@ const hosting = (
         return Context.make(CodeHost.CodeHost, CodeHost.make(reads(ask, guard), settings)).pipe(
           Context.add(
             CodeHost.CommitWriter,
-            writerOf("commit", (asked) => Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked)))),
+            writerOf("commit", (asked) =>
+              Effect.andThen(guard(asked.repository, ["push"]), ask(Commit.commit(asked))),
+            ),
           ),
           Context.add(
             CodeHost.CommentWriter,
@@ -362,9 +424,13 @@ const hosting = (
           Context.add(
             CodeHost.OpenWriter,
             writerOf("open", ({ repository, ask: requested }) =>
-              Effect.andThen(guard(repository, ["open"]), ask(ChangeRequestWrites.open(repository, requested))).pipe(
+              Effect.andThen(
+                guard(repository, ["open"]),
+                ask(ChangeRequestWrites.open(repository, requested)),
+              ).pipe(
                 Effect.mapError((error) => {
-                  if (error._tag === "DuplicatePull") return new AlreadyOpen({ cause: error.cause });
+                  if (error._tag === "DuplicatePull")
+                    return new AlreadyOpen({ cause: error.cause });
                   if (error._tag === "MissingHead" || error._tag === "MissingBase")
                     return new NoSuchBranch({ cause: error.cause });
                   return error;
@@ -375,10 +441,15 @@ const hosting = (
           Context.add(
             CodeHost.CloseWriter,
             writerOf("close", ({ id, note }) =>
-              Effect.andThen(guard(id.repository, ["close"]), ask(ChangeRequestWrites.close(id, note))).pipe(
+              Effect.andThen(
+                guard(id.repository, ["close"]),
+                ask(ChangeRequestWrites.close(id, note)),
+              ).pipe(
                 Effect.mapError((error) => {
-                  if (error._tag === "MissingPull") return new NoSuchChangeRequest({ id, cause: error.cause });
-                  if (error._tag === "MergedPull") return new ChangeRequestEnded({ id, cause: error.cause });
+                  if (error._tag === "MissingPull")
+                    return new NoSuchChangeRequest({ id, cause: error.cause });
+                  if (error._tag === "MergedPull")
+                    return new ChangeRequestEnded({ id, cause: error.cause });
                   return error;
                 }),
               ),
@@ -387,11 +458,18 @@ const hosting = (
           Context.add(
             CodeHost.PostCheckWriter,
             writerOf("postCheck", ({ repository, commit, post: requested }) =>
-              Effect.andThen(guard(repository, ["postCheck"]), ask(post(repository, commit, requested))).pipe(
-                Effect.mapError((error) => (error._tag === "MissingCommit" ? new NoSuchCommit({ id: commit }) : error)),
+              Effect.andThen(
+                guard(repository, ["postCheck"]),
+                ask(post(repository, commit, requested)),
+              ).pipe(
+                Effect.mapError((error) =>
+                  error._tag === "MissingCommit" ? new NoSuchCommit({ id: commit }) : error,
+                ),
                 Effect.flatMap((run) =>
                   ReviewChecks.checkFromRun(run).pipe(
-                    Effect.mapError((cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) })),
+                    Effect.mapError(
+                      (cause) => new WriteMayHaveApplied({ cause: Redacted.make(cause) }),
+                    ),
                   ),
                 ),
               ),
@@ -475,13 +553,20 @@ const repositoriesOf = (
   answer: TokenAnswer,
 ): Effect.Effect<AccessGrant.Answer["repositories"], HostRefused | HostUnreadable> => {
   if (answer.repositories === undefined) {
-    return answer.repository_selection === "all" ? Effect.succeed("all") : Effect.fail(new HostUnreadable({}));
+    return answer.repository_selection === "all"
+      ? Effect.succeed("all")
+      : Effect.fail(new HostUnreadable({}));
   }
 
   const names = answer.repositories.map((each) => each.full_name);
   const [only, ...others] = names;
 
-  if (only !== undefined && others.length === 0 && only !== asked && only.toLowerCase() === asked.toLowerCase()) {
+  if (
+    only !== undefined &&
+    others.length === 0 &&
+    only !== asked &&
+    only.toLowerCase() === asked.toLowerCase()
+  ) {
     return refuse("letter_case");
   }
 
@@ -494,7 +579,10 @@ const repositoriesOf = (
  * Ends a token GitHub gave, sent with the token itself. GitHub's 401 says it takes the token no more, which is the goal: done too. Any
  * other failure reads as a read's does.
  */
-const revoke = (github: GitHub.GitHub["Service"], token: Redacted.Redacted<string>): AccessGrant.Answer["revoke"] =>
+const revoke = (
+  github: GitHub.GitHub["Service"],
+  token: Redacted.Redacted<string>,
+): AccessGrant.Answer["revoke"] =>
   GitHub.call(RevokeToken, {}, { token }).pipe(
     Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
       reason.status === 401 ? Effect.void : Effect.fail(error),
@@ -516,7 +604,10 @@ interface GrantOptions {
  * fails as it would; so does a token answer whose other fields do not read. Only the token request holds interrupts.
  */
 const give =
-  (github: GitHub.GitHub["Service"], { exactComment, exactPullRequests, exactPush }: GrantOptions): AccessGrant.Give =>
+  (
+    github: GitHub.GitHub["Service"],
+    { exactComment, exactPullRequests, exactPush }: GrantOptions,
+  ): AccessGrant.Give =>
   (asked, restore) =>
     Effect.gen(function* () {
       const { actions } = asked;
@@ -524,7 +615,8 @@ const give =
       if (
         (variables && actions.length !== 1) ||
         (exactComment && (actions.length !== 1 || actions[0] !== "comment")) ||
-        (exactPullRequests && (actions.length !== 2 || !actions.includes("open") || !actions.includes("close"))) ||
+        (exactPullRequests &&
+          (actions.length !== 2 || !actions.includes("open") || !actions.includes("close"))) ||
         (exactPush && (actions.length !== 1 || actions[0] !== "push"))
       ) {
         return yield* refuse("grant");
@@ -541,9 +633,9 @@ const give =
 
       const { owner, repo } = split(asked.repository);
       // No token yet: an interrupt may stop the lookup and its rate-limit waits.
-      const installation = yield* restore(GitHub.call(RepoInstallation, { params: { owner, repo } })).pipe(
-        Effect.mapError(readError),
-      );
+      const installation = yield* restore(
+        GitHub.call(RepoInstallation, { params: { owner, repo } }),
+      ).pipe(Effect.mapError(readError));
       // Held: GitHub may make the token before its reply arrives, so the reply is always read.
 
       // Remember the wire status while still reading the token so a wrong success can be revoked.
@@ -596,11 +688,19 @@ const give =
             { params: { username: `${installation.app_slug}[bot]` } },
             { token: answer.token },
           ).pipe(Effect.mapError(readError));
-          const account = yield* Schema.decodeUnknownEffect(HostAccount)({ id: bot.id, name: bot.login }).pipe(
-            Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })),
-          );
+          const account = yield* Schema.decodeUnknownEffect(HostAccount)({
+            id: bot.id,
+            name: bot.login,
+          }).pipe(Effect.mapError((cause) => new HostUnreadable({ cause: Redacted.make(cause) })));
 
-          return { account, repositories, actions, expires: answer.expires_at, secret: answer.token, revoke: end };
+          return {
+            account,
+            repositories,
+            actions,
+            expires: answer.expires_at,
+            secret: answer.token,
+            revoke: end,
+          };
         }),
         // The revoke's own outcome is on its `github.call` span; the step's error stays the one the caller gets.
       ).pipe(Effect.onError(() => Effect.ignore(end)));
@@ -635,7 +735,9 @@ export const grants = (
 ): Layer.Layer<AccessGrant.AccessGrants, never, GitHub.GitHub> =>
   Layer.effect(
     AccessGrant.AccessGrants,
-    GitHub.GitHub.use((github) => Effect.succeed(AccessGrant.make({ give: give(github, options), gives }, settings))),
+    GitHub.GitHub.use((github) =>
+      Effect.succeed(AccessGrant.make({ give: give(github, options), gives }, settings)),
+    ),
   );
 
 /**

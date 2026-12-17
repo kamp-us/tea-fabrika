@@ -4,6 +4,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Layer, Result, Schema } from "effect";
 import type { Scope } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell } from "./Ledger.ts";
 import { LedgerTransaction } from "./LedgerTransaction.ts";
@@ -65,7 +66,9 @@ const size = (entry: Entry) =>
   ).length;
 
 const rows = (sql: Sql) =>
-  Arr.map(sql.exec("SELECT * FROM entries ORDER BY rev"), (row) => Schema.decodeUnknownSync(Row)(row));
+  Arr.map(sql.exec("SELECT * FROM entries ORDER BY rev"), (row) =>
+    Schema.decodeUnknownSync(Row)(row),
+  );
 
 export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
   describe("P34c ledger admission", () => {
@@ -101,7 +104,8 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             ),
           );
 
-          const call = <A, E>(work: Effect.Effect<A, E, Referee>) => work.pipe(Effect.provide(layer));
+          const call = <A, E>(work: Effect.Effect<A, E, Referee>) =>
+            work.pipe(Effect.provide(layer));
           const history: Array<{ id: string; line: Line; answer: unknown }> = [];
 
           for (const [n, cell] of tape.entries()) {
@@ -119,16 +123,20 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             const checked = calls;
             expect(
               yield* call(
-                Referee.use((r) => r.append("facts", chosen.id, { ...chosen.line, sentAt: "1900", build: "new" })),
+                Referee.use((r) =>
+                  r.append("facts", chosen.id, { ...chosen.line, sentAt: "1900", build: "new" }),
+                ),
               ),
             ).toEqual(chosen.answer);
-            expect(yield* call(Referee.use((r) => r.append("facts", chosen.id, line(`${cell.text}changed`))))).toEqual(
-              Appended.cases.refused.make({ reason: "id_reused" }),
-            );
+            expect(
+              yield* call(
+                Referee.use((r) => r.append("facts", chosen.id, line(`${cell.text}changed`))),
+              ),
+            ).toEqual(Appended.cases.refused.make({ reason: "id_reused" }));
             expect(calls, "neither a retry nor an ID conflict reaches admission").toBe(checked);
-            expect(yield* call(Referee.use((r) => r.append("facts", `${id}:excess`, line(cell.text))))).toEqual(
-              Appended.cases.refused.make({ reason: "quota" }),
-            );
+            expect(
+              yield* call(Referee.use((r) => r.append("facts", `${id}:excess`, line(cell.text)))),
+            ).toEqual(Appended.cases.refused.make({ reason: "quota" }));
             expect(rows(sql)).toEqual(before);
             expect(sql.exec("SELECT * FROM test_charge ORDER BY id")).toEqual(charged);
           }
@@ -227,11 +235,15 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             );
             const committed = rows(sql);
             expect(committed.length).toBe(before.length + width);
-            expect(Arr.map(committed, (e) => e.rev)).toEqual(Array.from({ length: committed.length }, (_, j) => j + 1));
+            expect(Arr.map(committed, (e) => e.rev)).toEqual(
+              Array.from({ length: committed.length }, (_, j) => j + 1),
+            );
             expect(rings.length).toBe(rang + 1);
 
             for (const e of committed) {
-              expect(sql.exec("SELECT bytes FROM test_charge WHERE id = ?", e.id)).toEqual([{ bytes: size(e) }]);
+              expect(sql.exec("SELECT bytes FROM test_charge WHERE id = ?", e.id)).toEqual([
+                { bytes: size(e) },
+              ]);
             }
           }
         }),

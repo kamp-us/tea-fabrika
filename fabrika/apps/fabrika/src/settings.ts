@@ -13,4 +13,7 @@ export const Founding = Schema.Struct({
   mail: Settings.fields.mail,
 });
 
-export type Options = Omit<Settings, "start" | "build"> & { readonly start?: string; readonly home: string };
+export type Options = Omit<Settings, "start" | "build"> & {
+  readonly start?: string;
+  readonly home: string;
+};

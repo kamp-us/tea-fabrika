@@ -1,10 +1,16 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Effect, Schema } from "effect";
-import { APP_ROUTE, INSTALLATION_ROUTE, REVOKE_ROUTE, TOKEN_ROUTE, USER_ROUTE } from "./github-answers.test-support.ts";
+
+import {
+  APP_ROUTE,
+  INSTALLATION_ROUTE,
+  REVOKE_ROUTE,
+  TOKEN_ROUTE,
+  USER_ROUTE,
+} from "./github-answers.test-support.ts";
 import * as World from "./grant-world.test-support.ts";
 import * as Law from "./laws.test-support.ts";
-
 import {
   ask,
   asker,
@@ -152,7 +158,9 @@ it.effect.prop(
         world({ wire, ledgerEvents: events, ...(before === undefined ? {} : { before }) }),
       );
       const payload = old === "missing" ? { name, value } : { value };
-      expect(wire).toEqual(old === "equal" ? [] : [new TextEncoder().encode(JSON.stringify(payload))]);
+      expect(wire).toEqual(
+        old === "equal" ? [] : [new TextEncoder().encode(JSON.stringify(payload))],
+      );
       expect(run.status).toBe(200);
       const sent = routes(run);
       expect(sent.slice(0, 3)).toEqual([APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE]);
@@ -173,10 +181,12 @@ it.effect.prop(
         ...(old === "equal" ? [] : [old === "missing" ? create : update]),
         "VariableWriteFinished",
       ]);
-      expect(JSON.parse(run.seen.find(({ route }) => route === TOKEN_ROUTE)?.body ?? "{}")).toEqual({
-        repositories: ["tea-fabrika"],
-        permissions: { variables: "write" },
-      });
+      expect(JSON.parse(run.seen.find(({ route }) => route === TOKEN_ROUTE)?.body ?? "{}")).toEqual(
+        {
+          repositories: ["tea-fabrika"],
+          permissions: { variables: "write" },
+        },
+      );
       const { records } = JSON.parse(run.body);
       const [started, finished] = records.slice(-2);
       expect(started).toMatchObject({
@@ -184,7 +194,10 @@ it.effect.prop(
         asker: asker.name,
         repository,
         name,
-        old: before === undefined ? { _tag: "Missing" } : { _tag: "Present", hash: Law.sha256(before) },
+        old:
+          before === undefined
+            ? { _tag: "Missing" }
+            : { _tag: "Present", hash: Law.sha256(before) },
         next: Law.sha256(value),
       });
       expect(finished).toMatchObject({
@@ -195,8 +208,15 @@ it.effect.prop(
       expect(run.entries.map(({ type }) => type)).toEqual(
         expect.arrayContaining(["VariableWriteStarted", "VariableWriteFinished"]),
       );
-      const output = JSON.stringify([run.body, run.entries, run.spans.map(World.spanText), run.logs, run.failures]);
-      for (const secret of [token, "fast_times_retention_days", "stale", "秘密"]) expect(output).not.toContain(secret);
+      const output = JSON.stringify([
+        run.body,
+        run.entries,
+        run.spans.map(World.spanText),
+        run.logs,
+        run.failures,
+      ]);
+      for (const secret of [token, "fast_times_retention_days", "stale", "秘密"])
+        expect(output).not.toContain(secret);
     }),
   runs,
 );
@@ -225,9 +245,15 @@ it.effect.prop(
           world({ ...(before === undefined ? {} : { before }), writeStatus: status }),
         );
         expect(run.status).toBe(502);
-        expect(routes(run).slice(-3)).toEqual([get, before === undefined ? create : update, REVOKE_ROUTE]);
+        expect(routes(run).slice(-3)).toEqual([
+          get,
+          before === undefined ? create : update,
+          REVOKE_ROUTE,
+        ]);
         expect(run.body).not.toContain("private-upstream-diagnostic");
-        expect(run.entries.find(({ type }) => type === "VariableWriteFinished")?.body).toMatchObject({
+        expect(
+          run.entries.find(({ type }) => type === "VariableWriteFinished")?.body,
+        ).toMatchObject({
           result: status >= 400 && status < 500 ? "failed" : "unknown",
         });
       }
@@ -248,7 +274,9 @@ it.effect.prop(
   },
   ({ first, second, swap }) =>
     Effect.gen(function* () {
-      const inputs = [first, second].map((days) => requestOf(JSON.stringify({ fast_times_retention_days: days })));
+      const inputs = [first, second].map((days) =>
+        requestOf(JSON.stringify({ fast_times_retention_days: days })),
+      );
       const events: Array<string> = [];
       const run = yield* sendTogether(
         world({ overlap: "VariableWriteStarted", ledgerEvents: events }),
@@ -256,7 +284,9 @@ it.effect.prop(
         true,
       );
       const replies = JSON.parse(run.body);
-      expect(replies.map(({ status }: { status: number }) => status).toSorted()).toEqual([200, 409]);
+      expect(replies.map(({ status }: { status: number }) => status).toSorted()).toEqual([
+        200, 409,
+      ]);
       expect(routes(run).filter((route) => route === get)).toHaveLength(2);
       expect(routes(run).filter((route) => route === create)).toHaveLength(1);
       expect(routes(run).filter((route) => route === REVOKE_ROUTE)).toHaveLength(2);
@@ -289,7 +319,10 @@ it.effect.prop(
                 times: outcome === "retry" ? 1 : 2,
               },
             };
-      const run = yield* sendTogether(world(options), outcome === "retry" ? [request] : [request, request]);
+      const run = yield* sendTogether(
+        world(options),
+        outcome === "retry" ? [request] : [request, request],
+      );
       const replies = JSON.parse(run.body);
       expect(replies.map(({ status }: { status: number }) => status)).toEqual(
         outcome === "retry" ? [200] : [outcome === "unknown" ? 502 : 503, 409],
@@ -304,16 +337,23 @@ it.effect.prop(
   runs,
 );
 
-it.effect("V6 V8 scenario: interruption after send keeps an unknown result, revokes, and blocks another write", () =>
-  Effect.gen(function* () {
-    const interrupted = yield* interruptWrite(world(), requestOf('{"fast_times_retention_days":45}'));
-    expect(interrupted.status).toBe(409);
-    expect(routes(interrupted).filter((route) => route === create)).toHaveLength(1);
-    expect(routes(interrupted).filter((route) => route === REVOKE_ROUTE)).toHaveLength(2);
-    expect(interrupted.entries.find(({ type }) => type === "VariableWriteFinished")?.body).toMatchObject({
-      result: "unknown",
-    });
-  }),
+it.effect(
+  "V6 V8 scenario: interruption after send keeps an unknown result, revokes, and blocks another write",
+  () =>
+    Effect.gen(function* () {
+      const interrupted = yield* interruptWrite(
+        world(),
+        requestOf('{"fast_times_retention_days":45}'),
+      );
+      expect(interrupted.status).toBe(409);
+      expect(routes(interrupted).filter((route) => route === create)).toHaveLength(1);
+      expect(routes(interrupted).filter((route) => route === REVOKE_ROUTE)).toHaveLength(2);
+      expect(
+        interrupted.entries.find(({ type }) => type === "VariableWriteFinished")?.body,
+      ).toMatchObject({
+        result: "unknown",
+      });
+    }),
 );
 
 it.effect.prop(
@@ -365,7 +405,9 @@ it.effect("V5 scenario: a create reply with an unexpected body is unknown", () =
     const run = yield* post(ask("{}"), world({ writeBody: '{"upstream":"private-create-reply"}' }));
     expect(run.status).toBe(502);
     expect(routes(run).slice(-3)).toEqual([get, create, REVOKE_ROUTE]);
-    expect(run.entries.find(({ type }) => type === "VariableWriteFinished")?.body).toMatchObject({ result: "unknown" });
+    expect(run.entries.find(({ type }) => type === "VariableWriteFinished")?.body).toMatchObject({
+      result: "unknown",
+    });
     expect(JSON.stringify([run.body, run.entries, run.spans.map(World.spanText)])).not.toContain(
       "private-create-reply",
     );
@@ -384,16 +426,26 @@ it.effect.prop(
       const replacement = JSON.stringify({ fast_times_retention_days: days });
       const request = requestOf(replacement);
       const setup = world(
-        blockedBy === "pending" ? { breaks: { at: 6, times: 2, as: "Unreachable" } } : { writeStatus: 202 },
+        blockedBy === "pending"
+          ? { breaks: { at: 6, times: 2, as: "Unreachable" } }
+          : { writeStatus: 202 },
       );
-      const observed = hasValue ? { _tag: "Present", hash: Law.sha256(replacement) } : { _tag: "Missing" };
+      const observed = hasValue
+        ? { _tag: "Present", hash: Law.sha256(replacement) }
+        : { _tag: "Missing" };
       const result = yield* sequence(setup, () =>
         Effect.gen(function* () {
           const sent = yield* World.requestIn(request);
           const blocked = yield* World.requestIn(request);
           const { ask: id } = JSON.parse((yield* World.responseOf(blocked)).body);
           const different = (String(id).startsWith("0") ? "1" : "0") + String(id).slice(1);
-          const recover = { _tag: "ResolveRepositoryVariable", repository, name, blocked: id, observed };
+          const recover = {
+            _tag: "ResolveRepositoryVariable",
+            repository,
+            name,
+            blocked: id,
+            observed,
+          };
           const responses = yield* Effect.forEach(
             [
               signed(recover, asker),
@@ -420,7 +472,14 @@ it.effect.prop(
         blockedBy === "pending" ? 200 : 502,
       ]);
       const { ask: blocked } = JSON.parse(replies[1].body);
-      const record = { _tag: "VariableWriteResolved", repository, name, blocked, observed, asker: "owner" };
+      const record = {
+        _tag: "VariableWriteResolved",
+        repository,
+        name,
+        blocked,
+        observed,
+        asker: "owner",
+      };
       expect(JSON.parse(replies[5].body).records).toEqual([expect.objectContaining(record)]);
       expect(result.entries.filter(({ type }) => type === "VariableWriteResolved")).toEqual([
         expect.objectContaining({ body: expect.objectContaining(record) }),
@@ -435,7 +494,13 @@ it.effect("V8 scenario: interruption revokes before a stalled bot lookup returns
   Effect.gen(function* () {
     const { beforeRelease, result } = yield* interruptBotLookup(world(), requestOf("{}"));
     expect(beforeRelease).toBe(true);
-    expect(routes(result)).toEqual([APP_ROUTE, INSTALLATION_ROUTE, TOKEN_ROUTE, USER_ROUTE, REVOKE_ROUTE]);
+    expect(routes(result)).toEqual([
+      APP_ROUTE,
+      INSTALLATION_ROUTE,
+      TOKEN_ROUTE,
+      USER_ROUTE,
+      REVOKE_ROUTE,
+    ]);
     expect(result.seen.at(-1)?.token).toBe(token);
   }),
 );
@@ -479,16 +544,23 @@ it.effect.prop(
       const value = JSON.stringify({ fast_times_retention_days: days });
       for (const fault of ["before", "after"] as const) {
         const request = requestOf(value);
-        const run = yield* sendTogether(world({ fault, ...(before === undefined ? {} : { before }) }), [
-          request,
-          request,
-        ]);
+        const run = yield* sendTogether(
+          world({ fault, ...(before === undefined ? {} : { before }) }),
+          [request, request],
+        );
         expect(JSON.parse(run.body).map(({ status }: { status: number }) => status)).toEqual(
           fault === "before" ? [502, 502] : [502, 409],
         );
-        expect(run.entries.filter(({ type }) => type === "VariableWriteFinished").map(({ body }) => body)).toEqual(
+        expect(
+          run.entries
+            .filter(({ type }) => type === "VariableWriteFinished")
+            .map(({ body }) => body),
+        ).toEqual(
           fault === "before"
-            ? [expect.objectContaining({ result: "failed" }), expect.objectContaining({ result: "failed" })]
+            ? [
+                expect.objectContaining({ result: "failed" }),
+                expect.objectContaining({ result: "failed" }),
+              ]
             : [expect.objectContaining({ result: "unknown" })],
         );
         expect(routes(run).filter((route) => route === create || route === update)).toHaveLength(
@@ -508,16 +580,24 @@ it.effect.prop(
   ({ days }) =>
     Effect.gen(function* () {
       const replacement = JSON.stringify({ fast_times_retention_days: days });
-      const run = yield* sequence(world({ writeStatus: 202, overlap: "VariableWriteResolved" }), () =>
-        Effect.gen(function* () {
-          yield* World.requestIn(requestOf(replacement));
-          const blocked = yield* World.responseOf(yield* World.requestIn(requestOf(replacement)));
-          const { ask: id } = JSON.parse(blocked.body);
-          const requests = [{ _tag: "Missing" }, { _tag: "Present", hash: Law.sha256(replacement) }].map((observed) =>
-            signed({ _tag: "ResolveRepositoryVariable", repository, name, blocked: id, observed }, owner),
-          );
-          return yield* Effect.forEach(requests, World.requestIn, { concurrency: "unbounded" });
-        }),
+      const run = yield* sequence(
+        world({ writeStatus: 202, overlap: "VariableWriteResolved" }),
+        () =>
+          Effect.gen(function* () {
+            yield* World.requestIn(requestOf(replacement));
+            const blocked = yield* World.responseOf(yield* World.requestIn(requestOf(replacement)));
+            const { ask: id } = JSON.parse(blocked.body);
+            const requests = [
+              { _tag: "Missing" },
+              { _tag: "Present", hash: Law.sha256(replacement) },
+            ].map((observed) =>
+              signed(
+                { _tag: "ResolveRepositoryVariable", repository, name, blocked: id, observed },
+                owner,
+              ),
+            );
+            return yield* Effect.forEach(requests, World.requestIn, { concurrency: "unbounded" });
+          }),
       );
       expect(
         JSON.parse(run.body)

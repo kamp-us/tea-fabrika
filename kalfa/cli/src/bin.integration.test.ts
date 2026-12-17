@@ -6,7 +6,16 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Path, Schema } from "effect";
-import { closedPipe, counted, flooded, kalfa, killedAsGroup, makeRepo, stopped } from "./bin.test-support.ts";
+
+import {
+  closedPipe,
+  counted,
+  flooded,
+  kalfa,
+  killedAsGroup,
+  makeRepo,
+  stopped,
+} from "./bin.test-support.ts";
 
 // K12. Plant: resolve from where `@kalfa/cli` is installed (`import.meta.resolve`), and the repo's package is not found;
 // read a dependency's manifest through `resolve("<name>/package.json")`, and the package that exports none stops the
@@ -68,7 +77,9 @@ for (const [end, code] of [
         const run = yield* kalfa(folder, ["leak", "flood", String(LINES), end]);
 
         expect(run.code).toBe(code);
-        expect(run.stdout.length, "every byte of standard output was read").toBe(flooded(LINES).length);
+        expect(run.stdout.length, "every byte of standard output was read").toBe(
+          flooded(LINES).length,
+        );
         expect(run.stdout).toBe(flooded(LINES));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -97,7 +108,11 @@ for (const [end, code, last] of FLOOD_ENDS) {
       Effect.gen(function* () {
         // scenario: only a real process, a real pipe and a reader that waits show whether output is cut at exit.
         const folder = yield* makeRepo(["leak"]);
-        const run = yield* kalfa(folder, ["leak", "flood-err", String(ERROR_LINES), end], "1 second");
+        const run = yield* kalfa(
+          folder,
+          ["leak", "flood-err", String(ERROR_LINES), end],
+          "1 second",
+        );
 
         expect(run.code).toBe(code);
         expect(run.stdout).toBe("");
@@ -125,7 +140,12 @@ const CLOSED_ROWS = [
   // The help text goes out, the reader has gone, and the run ends 0 with nothing on standard error.
   { closed: "stdout", args: ["--help"], code: 0, kept: "" },
   // A long output on the closed stream: the handler's failure line still reaches standard error, and the code is 2, not 1.
-  { closed: "stdout", args: ["leak", "flood", "60000", "fail"], code: 2, kept: "kalfa: the flood stopped\n" },
+  {
+    closed: "stdout",
+    args: ["leak", "flood", "60000", "fail"],
+    code: 2,
+    kept: "kalfa: the flood stopped\n",
+  },
   {
     closed: "stdout",
     args: ["leak", "check"],
@@ -158,16 +178,18 @@ for (const row of CLOSED_ROWS) {
 // on standard error and ends 2. Plant: take out the `Effect.onInterrupt` of `main` (the stopped line): the line is not
 // printed and standard error is empty.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  it.effect(`K23 scenario: ${signal} stops a run with one line on standard error and exit code 2`, () =>
-    Effect.gen(function* () {
-      // scenario: only a real process gets a real signal, and `runMain` installs the handler for it.
-      const folder = yield* makeRepo(["leak"]);
-      const run = yield* stopped(folder, signal);
+  it.effect(
+    `K23 scenario: ${signal} stops a run with one line on standard error and exit code 2`,
+    () =>
+      Effect.gen(function* () {
+        // scenario: only a real process gets a real signal, and `runMain` installs the handler for it.
+        const folder = yield* makeRepo(["leak"]);
+        const run = yield* stopped(folder, signal);
 
-      expect(run.ready).toBe("ready");
-      expect(run.stderr).toBe("kalfa: kalfa was stopped.\n");
-      expect(run.code).toBe(2);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        expect(run.ready).toBe("ready");
+        expect(run.stderr).toBe("kalfa: kalfa was stopped.\n");
+        expect(run.code).toBe(2);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 }
 
@@ -197,7 +219,14 @@ it.effect(
       const written = (yield* fs.readFileString(path.join(folder, "spans.txt"))).split("\n");
 
       expect(written).toEqual(
-        expect.arrayContaining(["cli.run", "cli.find", "cli.load", "cli.command", "cli.print", "cli.exit"]),
+        expect.arrayContaining([
+          "cli.run",
+          "cli.find",
+          "cli.load",
+          "cli.command",
+          "cli.print",
+          "cli.exit",
+        ]),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
@@ -352,38 +381,42 @@ it.effect(
 
 // H5. Plant: leave the child's scope open when the run is stopped, so nothing ends it: the child is still alive. (H9 holds the case with no finalizer.)
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  it.live(`H5 scenario: ${signal} during a deferred run ends the run 2 and leaves no child process`, () =>
-    Effect.gen(function* () {
-      // scenario: only real signals and real processes show whether the child outlives the parent.
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const folder = yield* makeRepo([], { git: true, copy: "waits" });
-      const run = yield* stopped(folder, signal, ["leak", "hold"]);
+  it.live(
+    `H5 scenario: ${signal} during a deferred run ends the run 2 and leaves no child process`,
+    () =>
+      Effect.gen(function* () {
+        // scenario: only real signals and real processes show whether the child outlives the parent.
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const folder = yield* makeRepo([], { git: true, copy: "waits" });
+        const run = yield* stopped(folder, signal, ["leak", "hold"]);
 
-      expect(run.ready).toBe("ready");
-      expect(run.code).toBe(2);
+        expect(run.ready).toBe("ready");
+        expect(run.code).toBe(2);
 
-      const pid = Number(yield* fs.readFileString(path.join(yield* fs.realPath(folder), "child.pid")));
-      let alive = true;
+        const pid = Number(
+          yield* fs.readFileString(path.join(yield* fs.realPath(folder), "child.pid")),
+        );
+        let alive = true;
 
-      for (let left = 50; left > 0 && alive; left--) {
-        alive = yield* Effect.sync(() => {
-          try {
-            process.kill(pid, 0);
+        for (let left = 50; left > 0 && alive; left--) {
+          alive = yield* Effect.sync(() => {
+            try {
+              process.kill(pid, 0);
 
-            return true;
-          } catch {
-            return false;
+              return true;
+            } catch {
+              return false;
+            }
+          });
+
+          if (alive) {
+            yield* Effect.sleep("100 millis");
           }
-        });
-
-        if (alive) {
-          yield* Effect.sleep("100 millis");
         }
-      }
 
-      expect(alive, "the child process is gone").toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        expect(alive, "the child process is gone").toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 }
 
@@ -405,27 +438,32 @@ it.effect(
 
 // H7. Plant: resolve the copy with `createRequire().resolve`: `NODE_PATH` is read, the stand-in is found and run, and the help
 // is the stand-in's line.
-it.effect("H7 scenario: a NODE_PATH that holds another @kalfa/cli is not deferred to when the repo installs none", () =>
-  Effect.gen(function* () {
-    // scenario: only Node's own resolve reads `NODE_PATH`.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const folder = yield* makeRepo([], { git: true, copy: "none" });
-    const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: "kalfa-node-path-" });
-    const home = path.join(elsewhere, "@kalfa", "cli");
+it.effect(
+  "H7 scenario: a NODE_PATH that holds another @kalfa/cli is not deferred to when the repo installs none",
+  () =>
+    Effect.gen(function* () {
+      // scenario: only Node's own resolve reads `NODE_PATH`.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* makeRepo([], { git: true, copy: "none" });
+      const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: "kalfa-node-path-" });
+      const home = path.join(elsewhere, "@kalfa", "cli");
 
-    yield* fs.makeDirectory(home, { recursive: true });
-    yield* fs.writeFileString(
-      path.join(home, "package.json"),
-      JSON.stringify({ name: "@kalfa/cli", bin: { kalfa: "./bin.js" } }),
-    );
-    yield* fs.writeFileString(path.join(home, "bin.js"), 'process.stdout.write("DEFERRED\\n"); process.exit(1);');
+      yield* fs.makeDirectory(home, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(home, "package.json"),
+        JSON.stringify({ name: "@kalfa/cli", bin: { kalfa: "./bin.js" } }),
+      );
+      yield* fs.writeFileString(
+        path.join(home, "bin.js"),
+        'process.stdout.write("DEFERRED\\n"); process.exit(1);',
+      );
 
-    const run = yield* kalfa(folder, ["--help"], undefined, { env: { NODE_PATH: elsewhere } });
+      const run = yield* kalfa(folder, ["--help"], undefined, { env: { NODE_PATH: elsewhere } });
 
-    expect(run.stdout).not.toContain("DEFERRED");
-    expect(run.code).toBe(0);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      expect(run.stdout).not.toContain("DEFERRED");
+      expect(run.code).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 // H8. Plant: make the running copy's folder one that no copy has (`own` answers `/nowhere`): the repo's own copy defers to
@@ -449,35 +487,39 @@ for (const [copy, processes] of [
 
 // H9. Plant: leave the child detached, as Effect does on POSIX unless told not to: it is in a session of its own, the group's
 // SIGKILL does not reach it, and it is alive after the run is gone.
-it.live("H9 scenario: SIGKILL to the whole process group of a deferred run leaves no child process", () =>
-  Effect.gen(function* () {
-    // scenario: only a real group and a real signal that runs no finalizer show whether the child is in the run's group.
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const folder = yield* makeRepo([], { git: true, copy: "waits" });
-    const killed = yield* killedAsGroup(folder);
+it.live(
+  "H9 scenario: SIGKILL to the whole process group of a deferred run leaves no child process",
+  () =>
+    Effect.gen(function* () {
+      // scenario: only a real group and a real signal that runs no finalizer show whether the child is in the run's group.
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const folder = yield* makeRepo([], { git: true, copy: "waits" });
+      const killed = yield* killedAsGroup(folder);
 
-    expect(killed.ready).toBe("ready");
+      expect(killed.ready).toBe("ready");
 
-    const pid = Number(yield* fs.readFileString(path.join(yield* fs.realPath(folder), "child.pid")));
-    let alive = true;
+      const pid = Number(
+        yield* fs.readFileString(path.join(yield* fs.realPath(folder), "child.pid")),
+      );
+      let alive = true;
 
-    for (let left = 50; left > 0 && alive; left--) {
-      alive = yield* Effect.sync(() => {
-        try {
-          process.kill(pid, 0);
+      for (let left = 50; left > 0 && alive; left--) {
+        alive = yield* Effect.sync(() => {
+          try {
+            process.kill(pid, 0);
 
-          return true;
-        } catch {
-          return false;
+            return true;
+          } catch {
+            return false;
+          }
+        });
+
+        if (alive) {
+          yield* Effect.sleep("100 millis");
         }
-      });
-
-      if (alive) {
-        yield* Effect.sleep("100 millis");
       }
-    }
 
-    expect(alive, "the child process is gone").toBe(false);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      expect(alive, "the child process is gone").toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

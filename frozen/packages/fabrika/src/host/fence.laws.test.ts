@@ -1,10 +1,12 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { Clock, Duration, Effect, type Layer, Option, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { fresh, say } from "./laws.ts";
 import type { Claimed, Lease, Row } from "./ledger.ts";
 import * as realLedger from "./ledger.ts";
@@ -52,7 +54,14 @@ afterAll(() => {
 
 type File = "rules" | "memory" | "sqlite";
 
-const FILES: readonly string[] = ["ledger", "rules", "sqlite-driver", "sqlite", "sqlite-worker", "memory"];
+const FILES: readonly string[] = [
+  "ledger",
+  "rules",
+  "sqlite-driver",
+  "sqlite",
+  "sqlite-worker",
+  "memory",
+];
 
 type Edit = readonly [File, string, string];
 
@@ -174,7 +183,9 @@ interface Run {
 
 const newestOf = (s: Step) => s.fences.at(-1) ?? null;
 
-const decodeFence = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ fence: Schema.Number })));
+const decodeFence = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ fence: Schema.Number })),
+);
 
 /** The fence a row's data names, or null: it names none. */
 const fenceIn = (row: Row): number | null =>
@@ -182,7 +193,11 @@ const fenceIn = (row: Row): number | null =>
 
 /** The fence an act carries: the newest, or one of the older ones by `pick`; null: there is none. */
 const fenceFor = (by: Who, pick: number, fences: readonly number[]): number | null =>
-  by === "newest" ? (fences.at(-1) ?? null) : fences.length < 2 ? null : (fences[pick % (fences.length - 1)] ?? null);
+  by === "newest"
+    ? (fences.at(-1) ?? null)
+    : fences.length < 2
+      ? null
+      : (fences[pick % (fences.length - 1)] ?? null);
 
 const runOn = (impl: Impl, path: string, acts: readonly Act[]): Promise<Run> =>
   Effect.runPromise(
@@ -201,7 +216,9 @@ const runOn = (impl: Impl, path: string, acts: readonly Act[]): Promise<Run> =>
         yield* l.register(n, "setup");
       }
 
-      const expiries = Effect.map(l.readStream(p), (rs) => rs.filter((r) => r.kind === "lease_expired"));
+      const expiries = Effect.map(l.readStream(p), (rs) =>
+        rs.filter((r) => r.kind === "lease_expired"),
+      );
       const fences: number[] = [];
       let end: number | null = null;
       /** Every write sent so far, where it went and its id: a resend repeats one of them. */
@@ -777,7 +794,8 @@ const PLANTS: Record<string, { readonly kind: Impl["kind"]; readonly make: () =>
   },
   claimsLiveMemory: {
     kind: "memory",
-    make: () => plant(["memory", "if (live && live.expiresAt > now)", "if (live && live.expiresAt < 0)"]),
+    make: () =>
+      plant(["memory", "if (live && live.expiresAt > now)", "if (live && live.expiresAt < 0)"]),
   },
   // A claim past the end waits for the alarm: a dead host is replaced a second late.
   claimWaitsForAlarmSql: {
@@ -791,7 +809,12 @@ const PLANTS: Record<string, { readonly kind: Impl["kind"]; readonly make: () =>
   },
   claimWaitsForAlarmMemory: {
     kind: "memory",
-    make: () => plant(["memory", "if (live && live.expiresAt > now)", "if (live && live.expiresAt > now - 1000)"]),
+    make: () =>
+      plant([
+        "memory",
+        "if (live && live.expiresAt > now)",
+        "if (live && live.expiresAt > now - 1000)",
+      ]),
   },
   // A renew by an older fence moves the lease on: its check takes any fence up to the newest.
   // Lane 18 moved the renew's check to the name's newest fence. On SQL the plant also finds the
@@ -831,16 +854,27 @@ const PLANTS: Record<string, { readonly kind: Impl["kind"]; readonly make: () =>
   // The expiry grace grows to 10 minutes: the patient ledger of experiment 149's first try.
   longGraceSql: {
     kind: "sqlite",
-    make: () => plant(["sqlite", "const graceMs = o.graceMs ?? 1000;", "const graceMs = o.graceMs ?? 600_000;"]),
+    make: () =>
+      plant([
+        "sqlite",
+        "const graceMs = o.graceMs ?? 1000;",
+        "const graceMs = o.graceMs ?? 600_000;",
+      ]),
   },
   longGraceMemory: {
     kind: "memory",
-    make: () => plant(["memory", "memoryLedger(o.graceMs ?? 1000,", "memoryLedger(o.graceMs ?? 600_000,"]),
+    make: () =>
+      plant(["memory", "memoryLedger(o.graceMs ?? 1000,", "memoryLedger(o.graceMs ?? 600_000,"]),
   },
   // The alarm writes lease_expired and leaves the lease's row.
   rowKeptSql: {
     kind: "sqlite",
-    make: () => plant(["rules", 'db.all("DELETE FROM leases WHERE stream = ? AND fence = ?", stream, fence);', ""]),
+    make: () =>
+      plant([
+        "rules",
+        'db.all("DELETE FROM leases WHERE stream = ? AND fence = ?", stream, fence);',
+        "",
+      ]),
   },
   rowKeptMemory: {
     kind: "memory",
@@ -909,15 +943,18 @@ describe("the fence's laws (lane 18, rule B)", () => {
       await assertLaw(law, implOf(kind));
     });
 
-    it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))(`${kind}: known bug: %s`, async (_, law, how) => {
-      // fast-check keeps the law's own error as the cause of its own.
-      const e = await assertLaw(law, implOf(kind)).then(
-        () => null,
-        (x: unknown) => x,
-      );
-      expect(e).toBeInstanceOf(Error);
-      expect(messageOf(e)).toMatch(how);
-    });
+    it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))(
+      `${kind}: known bug: %s`,
+      async (_, law, how) => {
+        // fast-check keeps the law's own error as the cause of its own.
+        const e = await assertLaw(law, implOf(kind)).then(
+          () => null,
+          (x: unknown) => x,
+        );
+        expect(e).toBeInstanceOf(Error);
+        expect(messageOf(e)).toMatch(how);
+      },
+    );
   }
 
   // Experiment 149's first try (experiments/149-wifi-blips/patient/rules.ts): a fence is good
@@ -988,10 +1025,13 @@ describe("the fence's laws (lane 18, rule B)", () => {
   // sqlite's plants in one test took 30 s on a laptop and ran past the 60 s limit on CI.
   for (const kind of IMPLS) {
     const mine = Object.entries(PLANTS).filter(([, p]) => p.kind === kind);
-    it.each(mine)(`${kind}: the planted mistake %s fails only the laws it should`, async (name, p) => {
-      const caught = await broken(implOf(kind, await p.make()));
-      expect(caught).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
-    });
+    it.each(mine)(
+      `${kind}: the planted mistake %s fails only the laws it should`,
+      async (name, p) => {
+        const caught = await broken(implOf(kind, await p.make()));
+        expect(caught).toEqual((CAUGHT[name] ?? []).map((law) => law.name));
+      },
+    );
     // Every law is caught by at least one plant on this ledger: each plant's test above checks
     // that it breaks exactly its list, so the lists are what the plants break.
     it(`${kind}: each law is seen to fail on a planted mistake`, () => {

@@ -10,7 +10,10 @@ const METHODS = ["warn", "log", "error", "info", "debug"] as const;
 
 /** A program's console calls, in order: each a method and its parameters. */
 const Calls = fc.array(
-  fc.record({ method: fc.constantFrom(...METHODS), parameters: fc.array(fc.string(), { maxLength: 4 }) }),
+  fc.record({
+    method: fc.constantFrom(...METHODS),
+    parameters: fc.array(fc.string(), { maxLength: 4 }),
+  }),
   { maxLength: 24 },
 );
 

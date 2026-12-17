@@ -6,11 +6,14 @@
 import type * as cf from "@cloudflare/workers-types";
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Schedule, Schema } from "effect";
+
 import { Process, Program } from "../index.ts";
 import { type Calls, type LedgerOf, RunnerObject, start } from "./index.ts";
 
 /** A service a program needs beyond `Process`. */
-class Desk extends Context.Service<Desk, { readonly note: Effect.Effect<void> }>()("RunnerObject.types/Desk") {}
+class Desk extends Context.Service<Desk, { readonly note: Effect.Effect<void> }>()(
+  "RunnerObject.types/Desk",
+) {}
 
 const plain = Program.make("plain").pipe(Program.inputs(Schema.Finite, () => Effect.void));
 
@@ -35,7 +38,9 @@ const ledger = () => target;
 const desk = Layer.succeed(Desk, Desk.of({ note: Effect.void }));
 
 /** A runner object's start, never called: the start lines only build their Effects. */
-const runner: { readonly start: Calls["start"] } = { start: () => Promise.resolve({ _tag: "already_present" }) };
+const runner: { readonly start: Calls["start"] } = {
+  start: () => Promise.resolve({ _tag: "already_present" }),
+};
 
 // R17. Plant: type `programs` as any program at all (the supervised line compiles); make `services` always optional (the missing-services line
 // compiles).
@@ -47,14 +52,18 @@ it("R17 type: services are asked for exactly when the programs need more than Pr
   /** The members the platform's own base class has, but `alarm`, which the runner answers. */
   type Base = Exclude<keyof cf.CloudflareWorkersModule.DurableObject<unknown>, "alarm">;
 
-  expectTypeOf<Exclude<keyof InstanceType<typeof Plain>, Base>>().toEqualTypeOf<"start" | "woken" | "alarm">();
-  expectTypeOf<Exclude<keyof InstanceType<typeof Needing>, Base>>().toEqualTypeOf<"start" | "woken" | "alarm">();
+  expectTypeOf<Exclude<keyof InstanceType<typeof Plain>, Base>>().toEqualTypeOf<
+    "start" | "woken" | "alarm"
+  >();
+  expectTypeOf<Exclude<keyof InstanceType<typeof Needing>, Base>>().toEqualTypeOf<
+    "start" | "woken" | "alarm"
+  >();
   expectTypeOf(start(runner, { name: Process.Name.make("a"), program: plain })).toEqualTypeOf(
     start(runner, { name: Process.Name.make("b"), program: plain }),
   );
-  expectTypeOf(start(runner, { name: Process.Name.make("a"), program: withArgs, args: { label: "x" } })).toEqualTypeOf(
-    start(runner, { name: Process.Name.make("b"), program: plain }),
-  );
+  expectTypeOf(
+    start(runner, { name: Process.Name.make("a"), program: withArgs, args: { label: "x" } }),
+  ).toEqualTypeOf(start(runner, { name: Process.Name.make("b"), program: plain }));
 
   const refused = [
     // @ts-expect-error: the programs need Desk, so services are asked for

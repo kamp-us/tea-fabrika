@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Duration, Effect, Exit, Option, Predicate, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Change from "./Change.ts";
 import { contextFor, fixedScene, keysHeld } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
@@ -33,7 +34,12 @@ const start = (byte: number) =>
     const ctx = contextFor(fixedScene(byte));
     const sheet = yield* Sheet.make(LABEL);
     const created = yield* Signed.make(
-      Change.Created.make({ project: ctx.project, human: ctx.human, device: ctx.world(D).key, sheet: sheet.key }),
+      Change.Created.make({
+        project: ctx.project,
+        human: ctx.human,
+        device: ctx.world(D).key,
+        sheet: sheet.key,
+      }),
       ctx.world(D),
     );
 
@@ -41,7 +47,10 @@ const start = (byte: number) =>
 
     const grant = (signer: number, target: number, kind: "window" | "human") =>
       Effect.flatMap(
-        Signed.make(Change.Granted.make({ project: ctx.project, key: ctx.world(target).key, kind }), ctx.world(signer)),
+        Signed.make(
+          Change.Granted.make({ project: ctx.project, key: ctx.world(target).key, kind }),
+          ctx.world(signer),
+        ),
         membership.submit,
       );
 
@@ -52,7 +61,9 @@ const start = (byte: number) =>
 const typedBack = (sheet: Sheet.Sheet) => {
   const signer = Sheet.signer(sheet.words, LABEL);
 
-  return Result.isSuccess(signer) ? signer.success : expect.fail(`the words were refused: ${signer.failure.reason}`);
+  return Result.isSuccess(signer)
+    ? signer.success
+    : expect.fail(`the words were refused: ${signer.failure.reason}`);
 };
 
 const answered = (exit: Exit.Exit<Revision, unknown>): string =>
@@ -60,7 +71,8 @@ const answered = (exit: Exit.Exit<Revision, unknown>): string =>
     ? `revision ${exit.value}`
     : Option.match(Cause.findErrorOption(exit.cause), {
         onNone: () => "died",
-        onSome: (error) => (Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed"),
+        onSome: (error) =>
+          Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed",
       });
 
 // M10. Plant: append before `take` (the old words' KeyOut is kept in the log).
@@ -77,7 +89,12 @@ it.effect(
       const read = Option.getOrUndefined(yield* membership.view) ?? expect.fail("a project");
       const next = yield* Sheet.make(LABEL);
       const added = yield* Signed.make(
-        Change.Added.make({ project: ctx.project, device: ctx.world(N).key, sheet: next.key, seen: read.revision }),
+        Change.Added.make({
+          project: ctx.project,
+          device: ctx.world(N).key,
+          sheet: next.key,
+          seen: read.revision,
+        }),
         old,
       );
       const first = yield* membership.submit(added);
@@ -112,15 +129,18 @@ it.effect(
         old,
       );
 
-      expect(answered(yield* Effect.exit(membership.submit(reused))), "the old words again").toBe("refused KeyOut");
+      expect(answered(yield* Effect.exit(membership.submit(reused))), "the old words again").toBe(
+        "refused KeyOut",
+      );
       expect((yield* log.read(Revision.make(0))).length, "keep nothing").toBe(length);
 
       const fresh = yield* Membership.make;
       const again = Option.getOrUndefined(yield* fresh.view);
 
-      expect(again === undefined ? [] : keysHeld(again), "a new service views the same keys").toEqual(
-        keysHeld(project),
-      );
+      expect(
+        again === undefined ? [] : keysHeld(again),
+        "a new service views the same keys",
+      ).toEqual(keysHeld(project));
     }).pipe(Effect.provide(MemoryLog.layer)),
 );
 
@@ -137,7 +157,15 @@ it.effect(
       const old = typedBack(sheet);
       const next = yield* Sheet.make(LABEL);
       const signAt = (seen: Revision) =>
-        Signed.make(Change.Added.make({ project: ctx.project, device: ctx.world(N).key, sheet: next.key, seen }), old);
+        Signed.make(
+          Change.Added.make({
+            project: ctx.project,
+            device: ctx.world(N).key,
+            sheet: next.key,
+            seen,
+          }),
+          old,
+        );
       const read = Option.getOrUndefined(yield* membership.view) ?? expect.fail("a project");
 
       yield* grant(L, W, "window");
@@ -152,8 +180,9 @@ it.effect(
 
       const again = Option.getOrUndefined(yield* membership.view) ?? expect.fail("a project");
 
-      expect(answered(yield* Effect.exit(membership.submit(yield* signAt(again.revision)))), "read again").toBe(
-        `revision ${again.revision + 1}`,
-      );
+      expect(
+        answered(yield* Effect.exit(membership.submit(yield* signAt(again.revision)))),
+        "read again",
+      ).toBe(`revision ${again.revision + 1}`);
     }).pipe(Effect.provide(MemoryLog.layer)),
 );

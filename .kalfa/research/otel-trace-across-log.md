@@ -96,13 +96,13 @@ These are Semantic Conventions 1.45.0, page status "Development" (unstable)
 
 **Operations and span kinds** (section "Span kind"):
 
-| Operation type | Meaning | Span kind |
-|---|---|---|
-| `create` | a message is created | `PRODUCER` |
-| `send` | one or more messages are sent | `PRODUCER` if its context is used as the creation context, else `CLIENT` |
-| `receive` | a consumer pulls messages | `CLIENT` |
-| `process` | a consumer processes messages | `CONSUMER` |
-| `settle` | a message is acknowledged or rejected | `CLIENT` |
+| Operation type | Meaning                               | Span kind                                                                |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| `create`       | a message is created                  | `PRODUCER`                                                               |
+| `send`         | one or more messages are sent         | `PRODUCER` if its context is used as the creation context, else `CLIENT` |
+| `receive`      | a consumer pulls messages             | `CLIENT`                                                                 |
+| `process`      | a consumer processes messages         | `CONSUMER`                                                               |
+| `settle`       | a message is acknowledged or rejected | `CLIENT`                                                                 |
 
 **Creation context.** "A producer SHOULD attach a message creation context to each message", attached so
 intermediaries cannot change it if possible. The spec "does not specify the exact mechanisms" for attaching it, and
@@ -129,18 +129,18 @@ are handed to the caller.
 
 **Attributes** (names and levels as the page lists them):
 
-| Attribute | Level |
-|---|---|
-| `messaging.system.name` (not `messaging.system`) | Required |
-| `messaging.operation.name` | Required |
-| `messaging.operation.type` | Conditionally required |
-| `messaging.destination.name` | Conditionally required (single message, or equal for all in a batch) |
-| `messaging.message.id` | Recommended, when the span covers one message |
-| `messaging.batch.message_count` | Conditionally required on batch operations |
-| `messaging.client.id` | Recommended |
-| `messaging.message.conversation_id` | Recommended |
-| `error.type` | Conditionally required, when the operation failed |
-| `messaging.message.body.size` | Opt-in |
+| Attribute                                        | Level                                                                |
+| ------------------------------------------------ | -------------------------------------------------------------------- |
+| `messaging.system.name` (not `messaging.system`) | Required                                                             |
+| `messaging.operation.name`                       | Required                                                             |
+| `messaging.operation.type`                       | Conditionally required                                               |
+| `messaging.destination.name`                     | Conditionally required (single message, or equal for all in a batch) |
+| `messaging.message.id`                           | Recommended, when the span covers one message                        |
+| `messaging.batch.message_count`                  | Conditionally required on batch operations                           |
+| `messaging.client.id`                            | Recommended                                                          |
+| `messaging.message.conversation_id`              | Recommended                                                          |
+| `error.type`                                     | Conditionally required, when the operation failed                    |
+| `messaging.message.body.size`                    | Opt-in                                                               |
 
 If an attribute differs per message in a batch, put it "on links describing individual messages". The span name
 SHOULD be `{messaging.operation.name} {destination}`, for example `send shop.orders`.
@@ -223,6 +223,7 @@ merge of environment and option links at
 `addLinks` on a started span exists too, but the Trace API prefers links at creation.
 
 **Propagation helpers.**
+
 - `effect/http/HttpTraceContext` (`unstable/http/` in effect-smol) has `toHeaders(span)`, which writes both a B3 `b3`
   header and a W3C `traceparent` (`00-<traceId padded to 32>-<spanId>-<01 or 00>`), and `fromHeaders(headers)`, which
   reads `traceparent` first, then B3, and returns `Option<ExternalSpan>`. It accepts only version `00`. It handles
@@ -247,6 +248,7 @@ messaging attribute names are plain strings you write yourself.
 All paths below start at `next/packages/libfabrika/src/`.
 
 **The ledger line keeps a trace id and nothing else.**
+
 - `ledger/Log.ts:24-32`: `TraceId` is 32 lowercase hex characters, never all zeros. That is W3C's trace-id rule.
 - `ledger/Log.ts:53-54`: the line's `traceId` field, "The request this write belongs to. Shown and checked for
   delivery, never decides."
@@ -261,6 +263,7 @@ All paths below start at `next/packages/libfabrika/src/`.
   read returns the same `traceId` string and nothing more.
 
 **The ledger's own spans use OpenTelemetry's messaging names, but not its kinds or links.**
+
 - `ledger/internal/ledgerTrace.ts:1-8`: `messaging.destination.name` is the stream key; other tags are `fab.ledger.*`.
 - `ledger/internal/ledgerStore.ts:35-40, 338-342`: `ledger.append` tags `messaging.destination.name`,
   `messaging.message.id` and `messaging.operation.type = "send"`. `ledger.read` (`382-387`) tags
@@ -277,6 +280,7 @@ trace id at query time (my reading: a trace backend shows all spans with that id
 and the read).
 
 **But the repo already carries a full span context across its other hops, and uses both shapes.**
+
 - Parent over an RPC: `cloudflare/runtime.ts:2437-2440` defines `Delivered = { span: { traceId, spanId } }`. Lines
   `2646-2658` and `2041`, `2048` run the work under `Effect.withParentSpan(Tracer.externalSpan(...))`. The comment at
   line 2648: "The door's input span is in another object, so its trace crosses the call as data."

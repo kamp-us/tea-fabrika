@@ -19,7 +19,8 @@ import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
-import { bytes, generatorWith } from "./Id.test-support.ts";
+
+import { bytes, generatorWith, clockedGenerator } from "./Id.test-support.ts";
 import * as Front from "./Id.ts";
 import { ProcessId } from "./ProcessId.ts";
 
@@ -43,7 +44,11 @@ const text = (minLength: number, maxLength: number) =>
 const prefix = fc.oneof(
   letters,
   fc
-    .tuple(letters, fc.array(fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz_"), { maxLength: 61 }), letters)
+    .tuple(
+      letters,
+      fc.array(fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz_"), { maxLength: 61 }),
+      letters,
+    )
     .map(([first, middle, last]) => first + Arr.join(middle, "") + last),
 );
 
@@ -60,7 +65,11 @@ const prefixShapes = fc
   ]);
 
 const badPrefixShapes = fc
-  .tuple(text(1, 63), text(64, 100), fc.constantFrom(..."0123456789", "-", "/", "é", "\0", " ", "\n"))
+  .tuple(
+    text(1, 63),
+    text(64, 100),
+    fc.constantFrom(..."0123456789", "-", "/", "é", "\0", " ", "\n"),
+  )
   .map(([word, long, bad]) => [
     "", // A8 keeps main's nonempty prefix rule.
     "_",
@@ -76,19 +85,25 @@ const badPrefixShapes = fc
     "Stryker was here!",
   ]);
 
-const clock = fc.oneof(fc.constant(0), fc.constant(maxClock), fc.integer({ min: 0, max: maxClock }));
+const clock = fc.oneof(
+  fc.constant(0),
+  fc.constant(maxClock),
+  fc.integer({ min: 0, max: maxClock }),
+);
 
-const uuid = fc.tuple(clock, fc.uint8Array({ minLength: 10, maxLength: 10 })).map(([at, random]) => {
-  const bytes = Uint8Array.from([
-    ...Array.from({ length: 6 }, (_, i) => Number((BigInt(at) >> BigInt((5 - i) * 8)) & 255n)),
-    ...random,
-  ]);
+const uuid = fc
+  .tuple(clock, fc.uint8Array({ minLength: 10, maxLength: 10 }))
+  .map(([at, random]) => {
+    const bytes = Uint8Array.from([
+      ...Array.from({ length: 6 }, (_, i) => Number((BigInt(at) >> BigInt((5 - i) * 8)) & 255n)),
+      ...random,
+    ]);
 
-  bytes[6] = (bytes[6]! & 15) | 0x70;
-  bytes[8] = (bytes[8]! & 63) | 0x80;
+    bytes[6] = (bytes[6]! & 15) | 0x70;
+    bytes[8] = (bytes[8]! & 63) | 0x80;
 
-  return bytes;
-});
+    return bytes;
+  });
 
 // Independent oracle: follow the spec's bit-string recipe, not the generator's shift loop.
 const referenceEncode = (bytes: Uint8Array): string => {
@@ -98,7 +113,10 @@ const referenceEncode = (bytes: Uint8Array): string => {
   )}`;
 
   return Arr.join(
-    Array.from({ length: 26 }, (_, i) => alphabet[Number.parseInt(Str.slice(i * 5, i * 5 + 5)(bits), 2)] ?? ""),
+    Array.from(
+      { length: 26 },
+      (_, i) => alphabet[Number.parseInt(Str.slice(i * 5, i * 5 + 5)(bits), 2)] ?? "",
+    ),
     "",
   );
 };
@@ -106,20 +124,28 @@ const referenceEncode = (bytes: Uint8Array): string => {
 const referenceDecode = (suffix: string): Uint8Array => {
   const bits = Str.slice(2)(
     Arr.join(
-      Arr.map([...suffix], (char) => Str.padStart(5, "0")(Option.getOrThrow(Str.indexOf(char)(alphabet)).toString(2))),
+      Arr.map([...suffix], (char) =>
+        Str.padStart(5, "0")(Option.getOrThrow(Str.indexOf(char)(alphabet)).toString(2)),
+      ),
       "",
     ),
   );
 
-  return Uint8Array.from({ length: 16 }, (_, i) => Number.parseInt(Str.slice(i * 8, i * 8 + 8)(bits), 2));
+  return Uint8Array.from({ length: 16 }, (_, i) =>
+    Number.parseInt(Str.slice(i * 8, i * 8 + 8)(bits), 2),
+  );
 };
 
-const wire = (type: string, bytes: Uint8Array): string => (type === "" ? "" : `${type}_`) + referenceEncode(bytes);
+const wire = (type: string, bytes: Uint8Array): string =>
+  (type === "" ? "" : `${type}_`) + referenceEncode(bytes);
 
 const split = (value: string): readonly [string, string] =>
   Option.match(Str.lastIndexOf("_")(value), {
     onNone: (): readonly [string, string] => ["", value],
-    onSome: (separator): readonly [string, string] => [Str.slice(0, separator)(value), Str.slice(separator + 1)(value)],
+    onSome: (separator): readonly [string, string] => [
+      Str.slice(0, separator)(value),
+      Str.slice(separator + 1)(value),
+    ],
   });
 
 const validPrefix = (type: string): boolean =>
@@ -159,7 +185,12 @@ const canonical = fc.tuple(prefix, uuid).map(([type, bytes]) => wire(type, bytes
 
 const unknown = fc.oneof(fc.anything(), fc.string(), canonical);
 
-const expectDecoded = <A, E>(exit: Exit.Exit<A, E>, ok: boolean, input: unknown, error: (value: E) => boolean) => {
+const expectDecoded = <A, E>(
+  exit: Exit.Exit<A, E>,
+  ok: boolean,
+  input: unknown,
+  error: (value: E) => boolean,
+) => {
   expect(Exit.isSuccess(exit)).toBe(ok);
 
   if (Exit.isSuccess(exit)) {
@@ -183,7 +214,9 @@ const layout = (at: number, random: bigint): Uint8Array => {
   // 48 clock bits, version 0111, the top 12 random bits, variant 10, the low 62 random bits.
   const bits = `${at.toString(2).padStart(48, "0")}0111${field.slice(0, 12)}10${field.slice(12)}`;
 
-  return Uint8Array.from({ length: 16 }, (_, i) => Number.parseInt(bits.slice(i * 8, i * 8 + 8), 2));
+  return Uint8Array.from({ length: 16 }, (_, i) =>
+    Number.parseInt(bits.slice(i * 8, i * 8 + 8), 2),
+  );
 };
 
 /** The ids a burst in one millisecond owes from random field `from`: that field, then one more each. */
@@ -201,7 +234,8 @@ const increasing = (ids: ReadonlyArray<string>): void => {
   }
 };
 
-const compare = (left: string, right: string): -1 | 0 | 1 => (left < right ? -1 : left > right ? 1 : 0);
+const compare = (left: string, right: string): -1 | 0 | 1 =>
+  left < right ? -1 : left > right ? 1 : 0;
 
 /** A random source that fails as the platform's does: it throws. */
 const refuses = (marker: string) => (): never => {
@@ -312,7 +346,9 @@ describe("T518 Id format", () => {
             },
           });
 
-          const exit = Effect.runSync(Effect.exit(Id.makeEffect(name)).pipe(Effect.withTracer(tracer)));
+          const exit = Effect.runSync(
+            Effect.exit(Id.makeEffect(name)).pipe(Effect.withTracer(tracer)),
+          );
           expect(Exit.isSuccess(exit)).toBe(validPrefix(name));
           const made = Arr.filter(spans, (span) => span.name === "id.makeEffect");
           expect(made).toHaveLength(1);
@@ -360,7 +396,12 @@ describe("T518 Id format", () => {
           expect(accepts(value, type)).toBe(true);
           expect(Schema.decodeSync(Specific)(value)).toBe(value);
           expect(Schema.decodeSync(Id.Schema)(value)).toBe(value);
-          expectDecoded(yield* Effect.exit(Schema.decodeEffect(Other)(value)), false, value, Schema.isSchemaError);
+          expectDecoded(
+            yield* Effect.exit(Schema.decodeEffect(Other)(value)),
+            false,
+            value,
+            Schema.isSchemaError,
+          );
         }
       }),
     effectOptions,
@@ -413,7 +454,10 @@ describe("T518 Id format", () => {
             head + alphabet[overflow] + Str.slice(1)(suffix),
             wire(type, wrongVersion),
             wire(type, wrongVariant),
-            ...Arr.flatMap([" ", "\t", "\n", "\r\n", "\u00a0"], (space) => [space + raw, raw + space]),
+            ...Arr.flatMap([" ", "\t", "\n", "\r\n", "\u00a0"], (space) => [
+              space + raw,
+              raw + space,
+            ]),
             ...Arr.map(
               ["i", "l", "o", "u", "A", "-", "_", "é", "\0"],
               (char) => head + Str.slice(0, index)(suffix) + char + Str.slice(index + 1)(suffix),
@@ -665,12 +709,18 @@ describe("T518 Id order and generation", () => {
         const generator = yield* Id.Generator;
         yield* TestClock.setTime(at);
 
-        const ids = yield* Effect.forEach(Array.from({ length: count }), () => generator.next(Specific), {
-          concurrency: 1,
-        });
+        const ids = yield* Effect.forEach(
+          Array.from({ length: count }),
+          () => generator.next(Specific),
+          {
+            concurrency: 1,
+          },
+        );
 
         increasing(ids);
-        expect(ids, "a fresh millisecond takes the zero bytes, then counts up").toEqual(burst(type, at, 0n, count));
+        expect(ids, "a fresh millisecond takes the zero bytes, then counts up").toEqual(
+          burst(type, at, 0n, count),
+        );
 
         for (const id of ids) {
           expect(accepts(id, type)).toBe(true);
@@ -693,7 +743,10 @@ describe("T518 Id order and generation", () => {
         prefixShapes,
         (values, tied, shapes) => {
           const ids = Arr.map(
-            [...Arr.map(values, ([type, bytes]) => wire(type, bytes)), ...Arr.map(shapes, (type) => wire(type, tied))],
+            [
+              ...Arr.map(values, ([type, bytes]) => wire(type, bytes)),
+              ...Arr.map(shapes, (type) => wire(type, tied)),
+            ],
             (raw) => Id.Schema.make(raw),
           );
 
@@ -738,9 +791,13 @@ describe("T518 Id order and generation", () => {
           previous = now;
           yield* TestClock.setTime(now);
 
-          const ids = yield* Effect.forEach(Array.from({ length: count }), () => generator.next(Specific), {
-            concurrency: 1,
-          });
+          const ids = yield* Effect.forEach(
+            Array.from({ length: count }),
+            () => generator.next(Specific),
+            {
+              concurrency: 1,
+            },
+          );
 
           increasing(ids);
           expect(ids, "a fresh millisecond takes the zero bytes, then counts up").toEqual(
@@ -763,9 +820,9 @@ describe("T518 Id order and generation", () => {
     "one writer stays strictly increasing across bursts and clock rollback",
     {
       at: Time,
-      deltas: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: -1000, maximum: 1000 }))).check(
-        Schema.isBetweenLength(2, 30),
-      ),
+      deltas: Schema.Array(
+        Schema.Int.check(Schema.isBetween({ minimum: -1000, maximum: 1000 })),
+      ).check(Schema.isBetweenLength(2, 30)),
       count: Count,
     },
     ({ at, deltas, count }) =>
@@ -781,9 +838,13 @@ describe("T518 Id order and generation", () => {
           yield* TestClock.setTime(now);
           expect(yield* Clock.currentTimeMillis).toBe(now);
           ids.push(
-            ...(yield* Effect.forEach(Array.from({ length: count }), () => generator.next(Specific), {
-              concurrency: 1,
-            })),
+            ...(yield* Effect.forEach(
+              Array.from({ length: count }),
+              () => generator.next(Specific),
+              {
+                concurrency: 1,
+              },
+            )),
           );
         }
 
@@ -801,9 +862,13 @@ describe("T518 Id order and generation", () => {
         const now = Math.min(at, maxClock - 1);
         yield* TestClock.setTime(now);
 
-        const ids = yield* Effect.forEach(Array.from({ length: count }), () => generator.next(Specific), {
-          concurrency: 1,
-        });
+        const ids = yield* Effect.forEach(
+          Array.from({ length: count }),
+          () => generator.next(Specific),
+          {
+            concurrency: 1,
+          },
+        );
 
         increasing(ids);
         expect(timestamp(ids[0]!)).toBe(now);
@@ -876,9 +941,9 @@ describe("T518 Id order and generation", () => {
     {
       at: Time,
       writers: Schema.Int.check(Schema.isBetween({ minimum: 8, maximum: 24 })),
-      schedule: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: -100, maximum: 100 }))).check(
-        Schema.isBetweenLength(4, 20),
-      ),
+      schedule: Schema.Array(
+        Schema.Int.check(Schema.isBetween({ minimum: -100, maximum: 100 })),
+      ).check(Schema.isBetweenLength(4, 20)),
     },
     ({ at, writers, schedule }) =>
       Effect.gen(function* () {
@@ -940,9 +1005,9 @@ describe("T518 Id order and generation", () => {
         Schema.isBetweenLength(10, 10),
       ),
       rollback: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 })),
-      deltas: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: -1000, maximum: 1000 }))).check(
-        Schema.isBetweenLength(1, 12),
-      ),
+      deltas: Schema.Array(
+        Schema.Int.check(Schema.isBetween({ minimum: -1000, maximum: 1000 })),
+      ).check(Schema.isBetweenLength(1, 12)),
     },
     ({ at, raw, rollback, deltas }) =>
       Effect.gen(function* () {
@@ -956,7 +1021,14 @@ describe("T518 Id order and generation", () => {
         const suffixes: Array<string> = [];
         let highest = 0;
 
-        for (const now of [start, start, start + rollback, start, start - 1, ...Arr.map(deltas, (n) => start + n)]) {
+        for (const now of [
+          start,
+          start,
+          start + rollback,
+          start,
+          start - 1,
+          ...Arr.map(deltas, (n) => start + n),
+        ]) {
           yield* TestClock.setTime(Math.max(0, now));
           highest = Math.max(highest, Math.max(0, now));
 
@@ -964,8 +1036,13 @@ describe("T518 Id order and generation", () => {
             chaos = yield* generator.next(Chaos);
 
           if (suffixes.length === 0) {
-            const expected = Arr.reduce(raw, 0n, (n, byte) => (n << 8n) | BigInt(byte)) & ((1n << 74n) - 1n);
-            const uuid = Arr.reduce([...referenceDecode(split(input)[1])], 0n, (n, byte) => (n << 8n) | BigInt(byte));
+            const expected =
+              Arr.reduce(raw, 0n, (n, byte) => (n << 8n) | BigInt(byte)) & ((1n << 74n) - 1n);
+            const uuid = Arr.reduce(
+              [...referenceDecode(split(input)[1])],
+              0n,
+              (n, byte) => (n << 8n) | BigInt(byte),
+            );
             const actual = (((uuid >> 64n) & 4095n) << 62n) | (uuid & ((1n << 62n) - 1n));
             expect(actual, "a fresh id uses the supplied entropy, not a count").toBe(expected);
           }
@@ -980,7 +1057,11 @@ describe("T518 Id order and generation", () => {
         increasing(suffixes);
         // T1067 T1: the bytes are `raw`, from SecureRandom. Plant: draw from `crypto.getRandomValues` again.
       }).pipe(
-        Effect.provide(generatorWith((size) => Uint8Array.from({ length: size }, (_, i) => raw[i % raw.length]!))),
+        Effect.provide(
+          generatorWith((size) =>
+            Uint8Array.from({ length: size }, (_, i) => raw[i % raw.length]!),
+          ),
+        ),
       ),
     effectOptions,
   );
@@ -1054,7 +1135,9 @@ describe("T518 shared Id generator", () => {
     ]),
   ).pipe(
     Arbitrary.map((value) =>
-      Predicate.isString(value) ? value : `${value.first}${Arr.join(value.middle, "")}${value.last}`,
+      Predicate.isString(value)
+        ? value
+        : `${value.first}${Arr.join(value.middle, "")}${value.last}`,
     ),
   );
 
@@ -1091,9 +1174,9 @@ describe("T518 shared Id generator", () => {
 
         return { returned: ids, recorded: calls.map(([, encoded]) => encoded) };
       }).pipe(
-        Effect.provide(generatorWith(bytes(schedule.entropy))),
-        Effect.provide(TestClock.layer()),
-        Effect.provide(Recorder.layer(Front.Validation, validation)),
+        Effect.provide(
+          clockedGenerator(schedule.entropy, Recorder.layer(Front.Validation, validation)),
+        ),
       );
 
       // The independent model checks the IDs themselves. The Recorder captures the live validation
@@ -1103,7 +1186,10 @@ describe("T518 shared Id generator", () => {
       increasing(recorded);
       const swapped = [...recorded];
       [swapped[0], swapped[1]] = [swapped[1]!, swapped[0]!];
-      expect(() => increasing(swapped), "an adjacent ID swap breaks actual-order checking").toThrow();
+      expect(
+        () => increasing(swapped),
+        "an adjacent ID swap breaks actual-order checking",
+      ).toThrow();
       schedule.batches.forEach((batch, i) => {
         const before = schedule.batches[i - 1];
         reached.fresh += before === undefined || batch.at > before.at ? 1 : 0;
@@ -1128,7 +1214,9 @@ describe("T518 shared Id generator", () => {
       ),
       batches: Arbitrary.array(
         Arbitrary.all({
-          at: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxClock - 1000 }))),
+          at: Arbitrary.schema(
+            Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxClock - 1000 })),
+          ),
           work: Arbitrary.array(
             Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 2000, maximum: 2070 }))),
             { minLength: 2, maxLength: 8 },
@@ -1153,11 +1241,13 @@ describe("T518 shared Id generator", () => {
       ),
     scheduleOptions,
   );
-  it.effect("pinned: T518 review 5 P1, four fibers reseed the same millisecond after a scheduler yield", () =>
-    checkSchedule({
-      type: "process",
-      entropy: 0,
-      batches: [{ at: 1000, work: [2035, 2035, 2035, 2035] }],
-    }),
+  it.effect(
+    "pinned: T518 review 5 P1, four fibers reseed the same millisecond after a scheduler yield",
+    () =>
+      checkSchedule({
+        type: "process",
+        entropy: 0,
+        batches: [{ at: 1000, work: [2035, 2035, 2035, 2035] }],
+      }),
   );
 });

@@ -11,13 +11,26 @@ support only: no product line changes. The pull request says `Closes #2876`.
 ```ts
 // The whole idea, a sketch. The freeze check moves into the suites every adapter runs. H11 joins `hostCommits` and W7 joins
 // `comments`, so any runner that calls them (memory, GitHub, a third adapter) gets it, and the tallies fail if it is skipped.
-for (const move of MOVES) // (r1) Reflect.set ... (r6) Object.assign
-  for (const { label, ask } of world.commits) // every drawn ask, (a) to (h)
-    yield* onHost(world, Effect.gen(function* () {
-      const writer = yield* CodeHost.CommitWriter; // the subject's own host, fresh for this case
-      yield* tampered(`(o8) ${label}`, writer, forged, move,
-        Effect.map(madeHere(world, ask), (seen) => checkMade(world, `${label}, ${move.label}`, ask, seen)));
-    }));
+for (const move of MOVES)
+  // (r1) Reflect.set ... (r6) Object.assign
+  for (const { label, ask } of world.commits)
+    // every drawn ask, (a) to (h)
+    yield *
+      onHost(
+        world,
+        Effect.gen(function* () {
+          const writer = yield* CodeHost.CommitWriter; // the subject's own host, fresh for this case
+          yield* tampered(
+            `(o8) ${label}`,
+            writer,
+            forged,
+            move,
+            Effect.map(madeHere(world, ask), (seen) =>
+              checkMade(world, `${label}, ${move.label}`, ask, seen),
+            ),
+          );
+        }),
+      );
 // Plant `{ ...writerOf("commit", ...) }` at MemoryHost.ts:625: Reflect.set answers true, so H11 on "memory" is red.
 // The same at CodeHostGitHub.ts:251: H11 on "github commits" is red.
 ```
@@ -134,80 +147,158 @@ export const tampered: <E, R>(label: string, target: object, forged: Readonly<Re
 
 ```ts
 // src/HostCommitTest.ts: CodeHostTest.ts:534 to :1049 moved, then H11 added. A sketch.
-export interface CommitSubject<R> { /* as today */ }
-export interface CommitSuiteOptions { readonly runs: number; readonly timeout: number } // as GrantSuiteOptions: no import cycle
-export const COMMIT_LAWS: ReadonlyArray<string> = ["H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8", "H9", "H10", "H11"];
+export interface CommitSubject<R> {
+  /* as today */
+}
+export interface CommitSuiteOptions {
+  readonly runs: number;
+  readonly timeout: number;
+} // as GrantSuiteOptions: no import cycle
+export const COMMIT_LAWS: ReadonlyArray<string> = [
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "H7",
+  "H8",
+  "H9",
+  "H10",
+  "H11",
+];
 
-export const hostCommitSuite = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions,
-  done: (id: string) => Effect.Effect<void>): void => {
+export const hostCommitSuite = <R>(
+  name: string,
+  subject: CommitSubject<R>,
+  options: CommitSuiteOptions,
+  done: (id: string) => Effect.Effect<void>,
+): void => {
   // ...as today, with `made` split in two so H11 can run the inside under a tampered writer:
-  const madeHere = (world: CommitWorld, ask: HostCommit.HostCommit) => Effect.gen(function* () { /* today's body of made */ });
-  const made = (world: CommitWorld, ask: HostCommit.HostCommit) => onHost(world, madeHere(world, ask));
+  const madeHere = (world: CommitWorld, ask: HostCommit.HostCommit) =>
+    Effect.gen(function* () {
+      /* today's body of made */
+    });
+  const made = (world: CommitWorld, ask: HostCommit.HostCommit) =>
+    onHost(world, madeHere(world, ask));
 
   describe(`${name}: the host commit laws of a code host adapter`, () => {
     // H1 to H10 as today.
     // Plant: hand out `{ ...writerOf("commit", ...) }` (o8 red, every move); `Object.seal` for `Object.freeze` in `writerOf`;
     // hand out a frozen stand-in that answers the ask's parent and writes nothing (a new id red).
-    it.effect.prop("H11 the commit writer is frozen: ...", { drawn: commitScene }, ({ drawn }) =>
-      Effect.gen(function* () {
-        const world = commitWorld(drawn);
-        expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
-        // A forger's writer answers as a host would, and asks the host nothing.
-        const forged = { write: () => Effect.succeed(world.c0) };
+    it.effect.prop(
+      "H11 the commit writer is frozen: ...",
+      { drawn: commitScene },
+      ({ drawn }) =>
+        Effect.gen(function* () {
+          const world = commitWorld(drawn);
+          expect(reachedCommits(world), "the generator reaches every class").toBe(COMMIT_REACHED);
+          // A forger's writer answers as a host would, and asks the host nothing.
+          const forged = { write: () => Effect.succeed(world.c0) };
 
-        for (const move of MOVES) {
-          for (const { label, ask } of world.commits) {
-            yield* onHost(world, Effect.gen(function* () {
-              const writer = yield* CodeHost.CommitWriter;
-              yield* tampered(`(o8) ${name} commit writer, ${label}`, writer, forged, move,
-                Effect.map(madeHere(world, ask), (seen) => checkMade(world, `(o8) ${label}, ${move.label}`, ask, seen)));
-            }));
+          for (const move of MOVES) {
+            for (const { label, ask } of world.commits) {
+              yield* onHost(
+                world,
+                Effect.gen(function* () {
+                  const writer = yield* CodeHost.CommitWriter;
+                  yield* tampered(
+                    `(o8) ${name} commit writer, ${label}`,
+                    writer,
+                    forged,
+                    move,
+                    Effect.map(madeHere(world, ask), (seen) =>
+                      checkMade(world, `(o8) ${label}, ${move.label}`, ask, seen),
+                    ),
+                  );
+                }),
+              );
+            }
           }
-        }
-        yield* done("H11");
-      }), run);
+          yield* done("H11");
+        }),
+      run,
+    );
   });
 };
 ```
 
 ```ts
+import * as Comment from "./Comment.ts"; // a value import now: W7's forged answer is a Comment
 // src/CodeHostTest.ts, a sketch of what changes.
 import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.ts";
 import { MOVES, tampered } from "./Moves.test-support.ts";
-import * as Comment from "./Comment.ts"; // a value import now: W7's forged answer is a Comment
 export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.ts";
 
-export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions): void =>
-  hostCommitSuite(name, subject, options, (id) => Effect.sync(() => { finished.set(name, (finished.get(name) ?? new Set()).add(id)); }));
+export const hostCommits = <R>(
+  name: string,
+  subject: CommitSubject<R>,
+  options: CommitSuiteOptions,
+): void =>
+  hostCommitSuite(name, subject, options, (id) =>
+    Effect.sync(() => {
+      finished.set(name, (finished.get(name) ?? new Set()).add(id));
+    }),
+  );
 
 export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5", "W6", "W7"];
 
 // Inside `comments`' describe, after W6. Plant: hand out `{ ...writerOf("comment", ...) }` (o9 red); a frozen stand-in that
 // answers a made-up Comment and posts nothing (the host-holds check red).
-it.effect.prop("W7 the comment writer is frozen: ...", { drawn: commentScene }, ({ drawn }) =>
-  Effect.gen(function* () {
-    const world = commentWorld(drawn);
-    expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
-    const forged = { write: () => Effect.succeed(new Comment.Comment({
-      id: Schema.decodeSync(Comment.CommentId)(drawn.id),
-      link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`) })) };
+it.effect.prop(
+  "W7 the comment writer is frozen: ...",
+  { drawn: commentScene },
+  ({ drawn }) =>
+    Effect.gen(function* () {
+      const world = commentWorld(drawn);
+      expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
+      const forged = {
+        write: () =>
+          Effect.succeed(
+            new Comment.Comment({
+              id: Schema.decodeSync(Comment.CommentId)(drawn.id),
+              link: Schema.decodeSync(Comment.Link)(
+                `https://host.invalid/${world.here}/issues/1#c-${drawn.id}`,
+              ),
+            }),
+          ),
+      };
 
-    for (const move of MOVES) {
-      for (const target of world.held) {
-        yield* onHost(world, Effect.gen(function* () {
-          const writer = yield* CodeHost.CommentWriter;
-          yield* tampered(`(o9) ${name} comment writer, ${target.label}`, writer, forged, move, Effect.gen(function* () {
-            const answer = yield* commentOn(target.on, world.line);
-            const held = yield* subject.comments;
-            expect(said(answer), `(o9) ${target.label}, ${move.label}: a comment`).toBe("a comment");
-            expect(held.map(plainComment), `(o9) ${target.label}, ${move.label}: the host holds it, and only it`).toEqual(
-              Result.isSuccess(answer) ? [{ id: answer.success.id, on: targetKey(target.on), text: world.line }] : []);
-          }));
-        }));
+      for (const move of MOVES) {
+        for (const target of world.held) {
+          yield* onHost(
+            world,
+            Effect.gen(function* () {
+              const writer = yield* CodeHost.CommentWriter;
+              yield* tampered(
+                `(o9) ${name} comment writer, ${target.label}`,
+                writer,
+                forged,
+                move,
+                Effect.gen(function* () {
+                  const answer = yield* commentOn(target.on, world.line);
+                  const held = yield* subject.comments;
+                  expect(said(answer), `(o9) ${target.label}, ${move.label}: a comment`).toBe(
+                    "a comment",
+                  );
+                  expect(
+                    held.map(plainComment),
+                    `(o9) ${target.label}, ${move.label}: the host holds it, and only it`,
+                  ).toEqual(
+                    Result.isSuccess(answer)
+                      ? [{ id: answer.success.id, on: targetKey(target.on), text: world.line }]
+                      : [],
+                  );
+                }),
+              );
+            }),
+          );
+        }
       }
-    }
-    yield* done("W7");
-  }), run);
+      yield* done("W7");
+    }),
+  run,
+);
 ```
 
 The after-write goes through the context (`commitOf`, `commentOn`), not the held reference. It is the same object, and that is
@@ -217,16 +308,16 @@ how a program reaches a writer.
 
 Nothing is removed without a home. Each row is one check of F9 or F10 today.
 
-| Old check | What it held | Where it lands | What changes |
-|---|---|---|---|
-| F9 (o1) `Write.Write` | each move refused; constructors after it make real writes | stays in `Write.test.ts` | none |
-| F9 (o2) `writerOf` commit writer | each move refused; the adapter is handed the ask once | stays | none |
-| F9 (o3) `writerOf` comment writer | the same for comments | stays | none |
-| F9 (o4) memory commit writer | each move refused; the commit is new to the host and held | H11 (o8) on the "memory" runner | stronger: `checkMade` also checks the branch, one parent, the message, the files and that nothing else moved |
-| F9 (o5) memory comment writer | each move refused; the host holds exactly that comment | W7 (o9) on the "memory" runner | the same check, read through `subject.comments` |
-| F10 `layer` (o6) | each move refused; the commit is made, `postCommit` then `patch` or `postRef`, once | H11 (o8) on "github commits" | the request sequence is not read after a move; the fake's state is (branch at a new commit, one parent, nothing else moved). The request sequence of a commit on `layer` stays pinned by GC1 to GC10 (`github/Commit.test.ts:96`, `:534`) |
-| F10 `layer` (o7) | each move refused; one post; the answer links the target | W7 (o9) on "github comments" | "one post" becomes "the fake then holds exactly one comment" (the fake stores only on a post, `CommentSubject.test-support.ts:91`); the link's shape stays pinned by J1 (`github/CodeHostGitHub.test.ts:482`) |
-| F10 `granted` (o6), (o7) | as above, over a grant | stays in `github/Frozen.test.ts`, `granted` only | its false "every class meets every move" comment is corrected (Findings) |
+| Old check                         | What it held                                                                        | Where it lands                                   | What changes                                                                                                                                                                                                                              |
+| --------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F9 (o1) `Write.Write`             | each move refused; constructors after it make real writes                           | stays in `Write.test.ts`                         | none                                                                                                                                                                                                                                      |
+| F9 (o2) `writerOf` commit writer  | each move refused; the adapter is handed the ask once                               | stays                                            | none                                                                                                                                                                                                                                      |
+| F9 (o3) `writerOf` comment writer | the same for comments                                                               | stays                                            | none                                                                                                                                                                                                                                      |
+| F9 (o4) memory commit writer      | each move refused; the commit is new to the host and held                           | H11 (o8) on the "memory" runner                  | stronger: `checkMade` also checks the branch, one parent, the message, the files and that nothing else moved                                                                                                                              |
+| F9 (o5) memory comment writer     | each move refused; the host holds exactly that comment                              | W7 (o9) on the "memory" runner                   | the same check, read through `subject.comments`                                                                                                                                                                                           |
+| F10 `layer` (o6)                  | each move refused; the commit is made, `postCommit` then `patch` or `postRef`, once | H11 (o8) on "github commits"                     | the request sequence is not read after a move; the fake's state is (branch at a new commit, one parent, nothing else moved). The request sequence of a commit on `layer` stays pinned by GC1 to GC10 (`github/Commit.test.ts:96`, `:534`) |
+| F10 `layer` (o7)                  | each move refused; one post; the answer links the target                            | W7 (o9) on "github comments"                     | "one post" becomes "the fake then holds exactly one comment" (the fake stores only on a post, `CommentSubject.test-support.ts:91`); the link's shape stays pinned by J1 (`github/CodeHostGitHub.test.ts:482`)                             |
+| F10 `granted` (o6), (o7)          | as above, over a grant                                                              | stays in `github/Frozen.test.ts`, `granted` only | its false "every class meets every move" comment is corrected (Findings)                                                                                                                                                                  |
 
 ## One value, traced
 
@@ -263,14 +354,14 @@ only drop some.
 
 ## Laws
 
-| Law | Kind | File | Inputs | What it holds | Plant that turns it red |
-|---|---|---|---|---|---|
-| H11. The commit writer is frozen: on a new host of the world, each move a program could make on the host's commit writer is refused and leaves every key, its value and its prototype as they were, and each drawn ask after it still makes its commit as H1 says | test, `it.effect.prop`, in the shared `hostCommits` suite | `src/HostCommitTest.ts`, run by `MemoryHost.test.ts` and `github/Commit.test.ts` | `commitScene` (100 runs, `SEED`); every ask (a) to (h), (r) × `(r1)` to `(r6)`, on `(o8)` | each step refused; the writer frozen; keys, values, writability, configurability, prototype as before; `checkMade` after | (P1) `const commits = { ...writerOf("commit", ...) }` at `MemoryHost.ts:625`: H11 red on "memory", every move, and no other H law red; (P2) `{ ...writerOf("commit", ...) }` at `CodeHostGitHub.ts:251`: H11 red on "github commits" (and F10 over `granted`), no other H law red; (P3) `Object.seal` for `Object.freeze` in `writerOf` (`internal/write.ts:246`): H11 red on both runners (and W7, F9 (o2), (o3)); (P4) at `MemoryHost.ts:625` hand out `Object.freeze({ write: (w) => Effect.succeed(w.attributes["vcs.ref.base.revision"]) })`, a frozen stand-in that answers the parent and writes nothing: every freeze check green, "a new id, never a seeded one" red (H1 red too, as it should be) |
-| W7. The comment writer is frozen: on a new host of the world, each move a program could make on the host's comment writer is refused and leaves every key, its value and its prototype as they were, and a comment on each held target after it posts, and the host then holds that one comment with the answer's id, on that target, with the line | test, `it.effect.prop`, in the shared `comments` suite | `src/CodeHostTest.ts`, run by `MemoryHost.test.ts` and `github/CodeHostGitHub.test.ts` | `commentScene` (100 runs, `SEED`); every target (a), (b), (c) × `(r1)` to `(r6)`, on `(o9)` | as H11, then the held-comment check | (P5) `const comments = { ...writerOf("comment", ...) }` at `MemoryHost.ts:632`: W7 red on "memory", no other W law red; (P6) the same at `CodeHostGitHub.ts:255`: W7 red on "github comments" (and F10 over `granted`); (P7) as P3; (P8) at `:632` a frozen stand-in that answers a made-up `Comment` and posts nothing: freeze checks green, "the host holds it, and only it" red |
-| M2, GC0, J4 tallies (existing, unchanged code) | test, scenario | `MemoryHost.test.ts:833`, `github/Commit.test.ts:48`, `github/CodeHostGitHub.test.ts:125` | the suite's own tally; no generated input says which laws a suite names | every law in `COMMIT_LAWS` and `COMMENT_LAWS`, now with H11 and W7, ran to its end | (P9) drop H11's `yield* done("H11")`, or the whole H11 block: M2 and GC0 red; the same for W7: M2 and J4 red |
-| F9, narrowed to (o1) to (o3) | test, existing | `src/Write.test.ts` | as today | `Write.Write` and every writer `writerOf` makes are frozen; the write after each move is the real one and reaches its adapter | as today's F9 plants: drop `Object.freeze` from `Write` or from `writerOf`; `Object.seal` or `Object.preventExtensions` in its place on `Write`; export a fresh `{ ...Internal.Write }`. Its plant "freeze the writers in `MemoryHost.layer` and not in `writerOf`" is still red on (o2), (o3), and now on H11, W7 too |
-| F10, narrowed to `granted` | test, existing | `src/github/Frozen.test.ts` | as today, one host | as today, for `granted` | P2 and P6; and (Q3) hand out the spread copy only when `grant` is some: F10 red, H11 and W7 green, which is why it stays |
-| K3 (existing) | test, scenario | `src/Package.test.ts:201` | none | `/test` exports exactly its names | unchanged: no new runtime export (`CommitSuiteOptions`, `CommitSubject` are types). Plant: export `hostCommitSuite` from `CodeHostTest.ts`: K3 red |
+| Law                                                                                                                                                                                                                                                                                                                                                 | Kind                                                      | File                                                                                      | Inputs                                                                                      | What it holds                                                                                                                 | Plant that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| H11. The commit writer is frozen: on a new host of the world, each move a program could make on the host's commit writer is refused and leaves every key, its value and its prototype as they were, and each drawn ask after it still makes its commit as H1 says                                                                                   | test, `it.effect.prop`, in the shared `hostCommits` suite | `src/HostCommitTest.ts`, run by `MemoryHost.test.ts` and `github/Commit.test.ts`          | `commitScene` (100 runs, `SEED`); every ask (a) to (h), (r) × `(r1)` to `(r6)`, on `(o8)`   | each step refused; the writer frozen; keys, values, writability, configurability, prototype as before; `checkMade` after      | (P1) `const commits = { ...writerOf("commit", ...) }` at `MemoryHost.ts:625`: H11 red on "memory", every move, and no other H law red; (P2) `{ ...writerOf("commit", ...) }` at `CodeHostGitHub.ts:251`: H11 red on "github commits" (and F10 over `granted`), no other H law red; (P3) `Object.seal` for `Object.freeze` in `writerOf` (`internal/write.ts:246`): H11 red on both runners (and W7, F9 (o2), (o3)); (P4) at `MemoryHost.ts:625` hand out `Object.freeze({ write: (w) => Effect.succeed(w.attributes["vcs.ref.base.revision"]) })`, a frozen stand-in that answers the parent and writes nothing: every freeze check green, "a new id, never a seeded one" red (H1 red too, as it should be) |
+| W7. The comment writer is frozen: on a new host of the world, each move a program could make on the host's comment writer is refused and leaves every key, its value and its prototype as they were, and a comment on each held target after it posts, and the host then holds that one comment with the answer's id, on that target, with the line | test, `it.effect.prop`, in the shared `comments` suite    | `src/CodeHostTest.ts`, run by `MemoryHost.test.ts` and `github/CodeHostGitHub.test.ts`    | `commentScene` (100 runs, `SEED`); every target (a), (b), (c) × `(r1)` to `(r6)`, on `(o9)` | as H11, then the held-comment check                                                                                           | (P5) `const comments = { ...writerOf("comment", ...) }` at `MemoryHost.ts:632`: W7 red on "memory", no other W law red; (P6) the same at `CodeHostGitHub.ts:255`: W7 red on "github comments" (and F10 over `granted`); (P7) as P3; (P8) at `:632` a frozen stand-in that answers a made-up `Comment` and posts nothing: freeze checks green, "the host holds it, and only it" red                                                                                                                                                                                                                                                                                                                          |
+| M2, GC0, J4 tallies (existing, unchanged code)                                                                                                                                                                                                                                                                                                      | test, scenario                                            | `MemoryHost.test.ts:833`, `github/Commit.test.ts:48`, `github/CodeHostGitHub.test.ts:125` | the suite's own tally; no generated input says which laws a suite names                     | every law in `COMMIT_LAWS` and `COMMENT_LAWS`, now with H11 and W7, ran to its end                                            | (P9) drop H11's `yield* done("H11")`, or the whole H11 block: M2 and GC0 red; the same for W7: M2 and J4 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| F9, narrowed to (o1) to (o3)                                                                                                                                                                                                                                                                                                                        | test, existing                                            | `src/Write.test.ts`                                                                       | as today                                                                                    | `Write.Write` and every writer `writerOf` makes are frozen; the write after each move is the real one and reaches its adapter | as today's F9 plants: drop `Object.freeze` from `Write` or from `writerOf`; `Object.seal` or `Object.preventExtensions` in its place on `Write`; export a fresh `{ ...Internal.Write }`. Its plant "freeze the writers in `MemoryHost.layer` and not in `writerOf`" is still red on (o2), (o3), and now on H11, W7 too                                                                                                                                                                                                                                                                                                                                                                                      |
+| F10, narrowed to `granted`                                                                                                                                                                                                                                                                                                                          | test, existing                                            | `src/github/Frozen.test.ts`                                                               | as today, one host                                                                          | as today, for `granted`                                                                                                       | P2 and P6; and (Q3) hand out the spread copy only when `grant` is some: F10 red, H11 and W7 green, which is why it stays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| K3 (existing)                                                                                                                                                                                                                                                                                                                                       | test, scenario                                            | `src/Package.test.ts:201`                                                                 | none                                                                                        | `/test` exports exactly its names                                                                                             | unchanged: no new runtime export (`CommitSuiteOptions`, `CommitSubject` are types). Plant: export `hostCommitSuite` from `CodeHostTest.ts`: K3 red                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 The new laws are green on main: every writer today is frozen and real. That is expected. The builder commits the laws first,
 then proves each red by planting P1, P2, P5 and P6 by hand, one at a time, not committed, and runs only that runner's file
@@ -282,18 +373,18 @@ lint rule (call 7).
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/src/Moves.test-support.ts` | new: the block `Write.test-support.ts:296` to `:431`, moved as is; a header line | 0 (test support, about 140) |
-| `kalfa/codehost/src/Write.test-support.ts` | loses that block; header lines 4 and 5 point to the new file | 0 (about 136 out) |
-| `kalfa/codehost/src/HostCommitTest.ts` | new: `CodeHostTest.ts:534` to `:1049` moved, with its imports; `hostCommitSuite` takes `done`; `made` split into `madeHere` and `made`; H11 added; header like `AccessGrantTest.ts`'s | 0 (test tool, about 580) |
-| `kalfa/codehost/src/CodeHostTest.ts` | loses the commit section; `hostCommits` wraps `hostCommitSuite`; re-exports `COMMIT_LAWS`, `type CommitSubject`; W7 added; `COMMENT_LAWS` gains `"W7"`; header line 1 says H1 to H11, W1 to W7 | 0 (test tool, about 515 out, 60 in; ends near 950) |
-| `kalfa/codehost/src/Write.test.ts` | F9 loses (o4), (o5), `holdsCommit` and the imports they alone used; title and header say "every writer `writerOf` makes", and that the hosts' half is H11 and W7 of `/test` | 0 (test, about 75 out) |
-| `kalfa/codehost/src/github/Frozen.test.ts` | runs on `granted` only; header says the `layer` half is H11 and W7; imports from `Moves.test-support.ts`; the false coverage line corrected | 0 (test, about 10 changed) |
-| `kalfa/codehost/src/github/Commit.test.ts`, `src/github/GitData.test-support.ts` | header comments: "H1 to H10" becomes "H1 to H11" | 0 (2 lines) |
-| `kalfa/codehost/README.md` | `:350` and `:574` H1 to H11, `:360` W1 to W7, each with a clause that the suite checks the host's writer is frozen; `:146` adds that the shared suites hold it for every adapter | 0 (about 6 lines) |
-| `.oxlintrc.json` | only if the lead allows: delete `:126`, as `:67` asks once a file is split | 0 (1 line out) |
-| `kalfa/codehost/GLOSSARY.md` | none: no new word a caller sees | 0 |
+| File                                                                             | What changes                                                                                                                                                                                   | Product lines expected                             |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `kalfa/codehost/src/Moves.test-support.ts`                                       | new: the block `Write.test-support.ts:296` to `:431`, moved as is; a header line                                                                                                               | 0 (test support, about 140)                        |
+| `kalfa/codehost/src/Write.test-support.ts`                                       | loses that block; header lines 4 and 5 point to the new file                                                                                                                                   | 0 (about 136 out)                                  |
+| `kalfa/codehost/src/HostCommitTest.ts`                                           | new: `CodeHostTest.ts:534` to `:1049` moved, with its imports; `hostCommitSuite` takes `done`; `made` split into `madeHere` and `made`; H11 added; header like `AccessGrantTest.ts`'s          | 0 (test tool, about 580)                           |
+| `kalfa/codehost/src/CodeHostTest.ts`                                             | loses the commit section; `hostCommits` wraps `hostCommitSuite`; re-exports `COMMIT_LAWS`, `type CommitSubject`; W7 added; `COMMENT_LAWS` gains `"W7"`; header line 1 says H1 to H11, W1 to W7 | 0 (test tool, about 515 out, 60 in; ends near 950) |
+| `kalfa/codehost/src/Write.test.ts`                                               | F9 loses (o4), (o5), `holdsCommit` and the imports they alone used; title and header say "every writer `writerOf` makes", and that the hosts' half is H11 and W7 of `/test`                    | 0 (test, about 75 out)                             |
+| `kalfa/codehost/src/github/Frozen.test.ts`                                       | runs on `granted` only; header says the `layer` half is H11 and W7; imports from `Moves.test-support.ts`; the false coverage line corrected                                                    | 0 (test, about 10 changed)                         |
+| `kalfa/codehost/src/github/Commit.test.ts`, `src/github/GitData.test-support.ts` | header comments: "H1 to H10" becomes "H1 to H11"                                                                                                                                               | 0 (2 lines)                                        |
+| `kalfa/codehost/README.md`                                                       | `:350` and `:574` H1 to H11, `:360` W1 to W7, each with a clause that the suite checks the host's writer is frozen; `:146` adds that the shared suites hold it for every adapter               | 0 (about 6 lines)                                  |
+| `.oxlintrc.json`                                                                 | only if the lead allows: delete `:126`, as `:67` asks once a file is split                                                                                                                     | 0 (1 line out)                                     |
+| `kalfa/codehost/GLOSSARY.md`                                                     | none: no new word a caller sees                                                                                                                                                                | 0                                                  |
 
 No product file changes. `CodeHostGitHub.test.ts` (988 lines) is not touched.
 
@@ -323,6 +414,7 @@ it the commit-suite move and the red runs. Slices, each one that lands whole:
 For the owner: none. Every call is about how the law does what the ticket's "done when" already says.
 
 For the lead:
+
 - Delete `.oxlintrc.json:126` (outside lane, 1 line) once `CodeHostTest.ts` is split under 1,000? Lean yes.
 
 ## Findings

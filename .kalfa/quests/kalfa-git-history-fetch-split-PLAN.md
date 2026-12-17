@@ -77,21 +77,21 @@ Product lines: zero. No file outside `kalfa/git` but `.oxlintrc.json`.
 Cut at today's section banners. Each part keeps its blocks in today's order. Two sections are too big for one file and
 are cut at a block boundary: the diff section (2183-3162, 980 lines) and the rebase section (3714-4621, 908 lines).
 
-| New file | Today's lines | Sections | About |
-|---|---|---|---|
-| `History.values.test-support.ts` | 14-531 | Pieces, Commit ids, Ref names, Messages and signatures, Tree ids/modes/paths, Settings | 530 |
-| `History.draw.test-support.ts` | 532-1075 | The history value (`History`, `Texture`, `Draw`), Trees (`shapes`, `carrier`, `treeCarrier`, `build`) | 560 |
-| `History.reads.test-support.ts` | 1076-1443 | Reads (`readModel`, `readCarrier`, `nameCarrier`) | 385 |
-| `History.tree-edits.test-support.ts` | 1444-1983 | Edits of `editTree` (`editModel`, `treeEditCarrier`, `withCanary`, `missingId`) | 555 |
-| `History.model.test-support.ts` | 1984-2182 | The model (`walkModel`, `basesModel`, `refsModel`, `drawRanges`, `drawPairs`) | 210 |
-| `History.diffs.test-support.ts` | 2183-2522 | The diff model (`diffModel`, `ModelDiff`, `blobId`, `EditCase`, `EditCarrier`) | 350 |
-| `History.diff-carrier.test-support.ts` | 2523-2993 | `EDIT_CLASSES`, `editCarrier`, `reachedEditClasses` | 485 |
-| `History.diff-ranges.test-support.ts` | 2994-3162 | `LIMIT_CLASSES`, `limitCarrier`, `RANGE_PATCH_CLASSES`, `rangeCarrier` | 180 |
-| `History.writes.test-support.ts` | 3163-3350 | Writing a commit and moving a ref | 200 |
-| `History.merges.test-support.ts` | 3351-3713 | Merging three trees | 375 |
-| `History.rebase.test-support.ts` | 3714-4364 | Rebase model, classes, `rebaseCarrier`, `rebaseBranches` (460 lines, one function) | 665 |
-| `History.squash.test-support.ts` | 4365-4621 | Squash model and carrier, against-git cases | 270 |
-| `History.test-support.ts` | header | index: header, 12 `export { ... } from` lists | 200 |
+| New file                               | Today's lines | Sections                                                                                              | About |
+| -------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------------- | ----- |
+| `History.values.test-support.ts`       | 14-531        | Pieces, Commit ids, Ref names, Messages and signatures, Tree ids/modes/paths, Settings                | 530   |
+| `History.draw.test-support.ts`         | 532-1075      | The history value (`History`, `Texture`, `Draw`), Trees (`shapes`, `carrier`, `treeCarrier`, `build`) | 560   |
+| `History.reads.test-support.ts`        | 1076-1443     | Reads (`readModel`, `readCarrier`, `nameCarrier`)                                                     | 385   |
+| `History.tree-edits.test-support.ts`   | 1444-1983     | Edits of `editTree` (`editModel`, `treeEditCarrier`, `withCanary`, `missingId`)                       | 555   |
+| `History.model.test-support.ts`        | 1984-2182     | The model (`walkModel`, `basesModel`, `refsModel`, `drawRanges`, `drawPairs`)                         | 210   |
+| `History.diffs.test-support.ts`        | 2183-2522     | The diff model (`diffModel`, `ModelDiff`, `blobId`, `EditCase`, `EditCarrier`)                        | 350   |
+| `History.diff-carrier.test-support.ts` | 2523-2993     | `EDIT_CLASSES`, `editCarrier`, `reachedEditClasses`                                                   | 485   |
+| `History.diff-ranges.test-support.ts`  | 2994-3162     | `LIMIT_CLASSES`, `limitCarrier`, `RANGE_PATCH_CLASSES`, `rangeCarrier`                                | 180   |
+| `History.writes.test-support.ts`       | 3163-3350     | Writing a commit and moving a ref                                                                     | 200   |
+| `History.merges.test-support.ts`       | 3351-3713     | Merging three trees                                                                                   | 375   |
+| `History.rebase.test-support.ts`       | 3714-4364     | Rebase model, classes, `rebaseCarrier`, `rebaseBranches` (460 lines, one function)                    | 665   |
+| `History.squash.test-support.ts`       | 4365-4621     | Squash model and carrier, against-git cases                                                           | 270   |
+| `History.test-support.ts`              | header        | index: header, 12 `export { ... } from` lists                                                         | 200   |
 
 This follows 0098's "per module": reads is `readFile`/`readText`, tree-edits is `editTree`, diffs is `diff`, merges is
 `MergeCommit`, rebase and squash are theirs, writes is `writeCommit` and the ref moves.
@@ -150,19 +150,19 @@ export type ReadModel = /* as today */;
 
 ## The shape: Fetch
 
-| New file | Today's lines | Holds | About |
-|---|---|---|---|
-| `Fetch.subject.test-support.ts` | 60-184, minus 73-90 | What a runner gives (`Hold`, `Gate`, `holdGate`, `FetchSeeded`, `FetchSubject`), Values (`ORIGIN`, `NOWHERE`, `Recorder`, `recorder`, `remoteText`), and the new `FetchLaws` type | 150 |
-| `Fetch.carrier.test-support.ts` | 185-608 | The carrier, running an attempt, what the laws read | 470 |
-| `Fetch.answers.test-support.ts` | 617-758 | F1, F2, F9 | 160 |
-| `Fetch.holds.test-support.ts` | 73-90, 760-872 | F21, with `remoteArb`, `settle`, `ENDS_WITHIN`, `endsSoon` (only F21 uses them) | 150 |
-| `Fetch.remotes.test-support.ts` | 874-984 | F3, F4, F5 | 130 |
-| `Fetch.credentials.test-support.ts` | 986-1184 | F6, F7, F8 (the slot, secrets, the span) | 220 |
-| `Fetch.test-support.ts` | 1-11, 609-616, 1185-1187 | index: header (the case list (a) to (q)), re-exports, `suite` | 45 |
+| New file                            | Today's lines            | Holds                                                                                                                                                                             | About |
+| ----------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `Fetch.subject.test-support.ts`     | 60-184, minus 73-90      | What a runner gives (`Hold`, `Gate`, `holdGate`, `FetchSeeded`, `FetchSubject`), Values (`ORIGIN`, `NOWHERE`, `Recorder`, `recorder`, `remoteText`), and the new `FetchLaws` type | 150   |
+| `Fetch.carrier.test-support.ts`     | 185-608                  | The carrier, running an attempt, what the laws read                                                                                                                               | 470   |
+| `Fetch.answers.test-support.ts`     | 617-758                  | F1, F2, F9                                                                                                                                                                        | 160   |
+| `Fetch.holds.test-support.ts`       | 73-90, 760-872           | F21, with `remoteArb`, `settle`, `ENDS_WITHIN`, `endsSoon` (only F21 uses them)                                                                                                   | 150   |
+| `Fetch.remotes.test-support.ts`     | 874-984                  | F3, F4, F5                                                                                                                                                                        | 130   |
+| `Fetch.credentials.test-support.ts` | 986-1184                 | F6, F7, F8 (the slot, secrets, the span)                                                                                                                                          | 220   |
+| `Fetch.test-support.ts`             | 1-11, 609-616, 1185-1187 | index: header (the case list (a) to (q)), re-exports, `suite`                                                                                                                     | 45    |
 
 **How `suite` splits without changing a test.** Today `suite` is one arrow function: it builds `run`, opens
-`describe(\`${name}: the laws of fetch\`)`, and registers 10 `it.effect.prop` calls. The law bodies use two names from
-the function's scope, `subject` and `run`, and nothing else (`grep`: `options` and `name` appear only in the first two
+`describe(\`${name}: the laws of fetch\`)`, and registers 10 `it.effect.prop`calls. The law bodies use two names from
+the function's scope,`subject`and`run`, and nothing else (`grep`: `options`and`name` appear only in the first two
 lines). So each group is a function of exactly those two names, and the law text inside does not change:
 
 ```ts
@@ -190,8 +190,17 @@ export const answers: FetchLaws = (subject, run) => {
 
 ```ts
 // Fetch.test-support.ts after: the index.
-export { holdGate, NOWHERE, ORIGIN, recorder, type FetchSeeded, type FetchSubject, type Gate, type Hold, type Recorder }
-  from "./Fetch.subject.test-support.ts";
+export {
+  holdGate,
+  NOWHERE,
+  ORIGIN,
+  recorder,
+  type FetchSeeded,
+  type FetchSubject,
+  type Gate,
+  type Hold,
+  type Recorder,
+} from "./Fetch.subject.test-support.ts";
 export { fetchCarrier, readBack } from "./Fetch.carrier.test-support.ts";
 
 export const suite = (name: string, subject: FetchSubject, options: SuiteOptions): void => {
@@ -248,15 +257,15 @@ is the same `Arbitrary.all({...})` block, same text. `HistoryTest.ts`'s `export 
 No product code changes, so the laws hold the move. Inputs are fixed, not generated: they are this package's own files,
 which is the whole set to check, so there is no `## Generators` list.
 
-| Law | Kind | Inputs | Plant (turns it red) | Where |
-|---|---|---|---|---|
-| L1 every test, by file and full name, in order, before and after | one-off check | `pnpm exec vitest list --staticParse=false --json=<out>` in `kalfa/git`, on main and on the branch; `diff` of the `(file, name)` list, which must be empty (K4 gains a line, not a test, so its name stays) | call `holds` before `answers` (F21 moves up); drop `credentials(subject, run)`; change one law's title; register F3 in two groups | PR body: per-file counts (must match main), and the empty diff |
-| L2 every moved block is the same text, once | one-off check | a short Node script (no dependency, in the PR body, not committed), as PR 2784's: split the old file and the new files into top-level blocks at each column-0 declaration with its comment lines above; key by declared name; for Fetch, also split the old `suite` body into its 10 `it.effect.prop` blocks (with their plant comments), keyed by law id (F1 ...); drop a leading `export `, collapse whitespace; each old block must be found exactly once in the new files with the same text; no new name but `FetchLaws`, the four group functions and the new `suite` | change a law's message; turn a `run` into `{ ...run, arbitrary: { runs: 10, seed: 1 } }`; change one character of a helper; drop a helper; copy one helper into two parts | PR body: the script and its "N blocks, all equal (M byte for byte)" line, for each file |
-| L3 same surface | one-off check, part of L2's script | the names the old file `export`s, against the names its index re-exports (read from the `export { ... } from` lists) | add `at` to the History index; leave `rangeCarrier` out; `export *` from `Fetch.carrier` | PR body: "161 = 161", "12 = 12" |
-| K4, one more line: `FetchTest`'s names are exactly today's | test | `Object.keys(RepositoryTest.FetchTest).sort()` equals `["NOWHERE", "ORIGIN", "fetchCarrier", "holdGate", "readBack", "recorder", "suite"]` | `export *` from `Fetch.carrier.test-support.ts` in the index (`eachAttempt` leaks into `/test`); drop `readBack` from the index | `Package.test.ts`, K4, 1 line; its plant comment gains "leak a carrier helper into `FetchTest`" |
-| No override, every file under 1,000 lines | lint | `pnpm lint`; the two lines gone from `.oxlintrc.json` | leave either override; a part over 1,000 lines | oxlint |
-| Types and lint | type, lint | `turbo run typecheck --filter=@kalfa/git`; `pnpm lint` | miss an `export` a later part needs; leave an unused import | tsc, oxlint, `lint:dead` |
-| Every law still passes, at the same runs | test | `turbo run test --filter=@kalfa/git`; the process files in CI | (the move itself; a load-order cycle fails here) | CI |
+| Law                                                              | Kind                               | Inputs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Plant (turns it red)                                                                                                                                                      | Where                                                                                           |
+| ---------------------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| L1 every test, by file and full name, in order, before and after | one-off check                      | `pnpm exec vitest list --staticParse=false --json=<out>` in `kalfa/git`, on main and on the branch; `diff` of the `(file, name)` list, which must be empty (K4 gains a line, not a test, so its name stays)                                                                                                                                                                                                                                                                                                                                                                 | call `holds` before `answers` (F21 moves up); drop `credentials(subject, run)`; change one law's title; register F3 in two groups                                         | PR body: per-file counts (must match main), and the empty diff                                  |
+| L2 every moved block is the same text, once                      | one-off check                      | a short Node script (no dependency, in the PR body, not committed), as PR 2784's: split the old file and the new files into top-level blocks at each column-0 declaration with its comment lines above; key by declared name; for Fetch, also split the old `suite` body into its 10 `it.effect.prop` blocks (with their plant comments), keyed by law id (F1 ...); drop a leading `export `, collapse whitespace; each old block must be found exactly once in the new files with the same text; no new name but `FetchLaws`, the four group functions and the new `suite` | change a law's message; turn a `run` into `{ ...run, arbitrary: { runs: 10, seed: 1 } }`; change one character of a helper; drop a helper; copy one helper into two parts | PR body: the script and its "N blocks, all equal (M byte for byte)" line, for each file         |
+| L3 same surface                                                  | one-off check, part of L2's script | the names the old file `export`s, against the names its index re-exports (read from the `export { ... } from` lists)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | add `at` to the History index; leave `rangeCarrier` out; `export *` from `Fetch.carrier`                                                                                  | PR body: "161 = 161", "12 = 12"                                                                 |
+| K4, one more line: `FetchTest`'s names are exactly today's       | test                               | `Object.keys(RepositoryTest.FetchTest).sort()` equals `["NOWHERE", "ORIGIN", "fetchCarrier", "holdGate", "readBack", "recorder", "suite"]`                                                                                                                                                                                                                                                                                                                                                                                                                                  | `export *` from `Fetch.carrier.test-support.ts` in the index (`eachAttempt` leaks into `/test`); drop `readBack` from the index                                           | `Package.test.ts`, K4, 1 line; its plant comment gains "leak a carrier helper into `FetchTest`" |
+| No override, every file under 1,000 lines                        | lint                               | `pnpm lint`; the two lines gone from `.oxlintrc.json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | leave either override; a part over 1,000 lines                                                                                                                            | oxlint                                                                                          |
+| Types and lint                                                   | type, lint                         | `turbo run typecheck --filter=@kalfa/git`; `pnpm lint`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | miss an `export` a later part needs; leave an unused import                                                                                                               | tsc, oxlint, `lint:dead`                                                                        |
+| Every law still passes, at the same runs                         | test                               | `turbo run test --filter=@kalfa/git`; the process files in CI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | (the move itself; a load-order cycle fails here)                                                                                                                          | CI                                                                                              |
 
 **Why no K7-like law (75%).** K7 checks each shared-law group against `GROUPS`, a registry the tests run from. Neither
 file here has one: the History parts are plain modules, and Fetch's 4 groups are called in one 4-line function. A text
@@ -267,16 +276,16 @@ the one law this split earns: `FetchTest` is public through `/test`, nothing che
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/git/src/History.test-support.ts` | index: header, 12 named re-export lists; ~200 lines (from 4,621) | 0 |
-| `kalfa/git/src/History.<part>.test-support.ts` × 12 | new: today's blocks, moved by section; ~24 private helpers get `export`; 180 to 665 lines | 0 |
-| `kalfa/git/src/Fetch.test-support.ts` | index: header, re-exports, `suite` calling 4 groups; ~45 lines (from 1,187) | 0 |
-| `kalfa/git/src/Fetch.subject.test-support.ts` | new: runner types, values, `FetchLaws`; ~150 lines | 0 |
-| `kalfa/git/src/Fetch.carrier.test-support.ts` | new: carrier, running, reading; ~13 helpers get `export`; ~470 lines | 0 |
-| `kalfa/git/src/Fetch.{answers,holds,remotes,credentials}.test-support.ts` | new: one group function each; 130 to 220 lines | 0 |
-| `kalfa/git/src/Package.test.ts` | K4: one `expect` line and its plant comment | 0 |
-| `.oxlintrc.json` | delete lines 144-145 | 0 |
+| File                                                                      | Change                                                                                    | Product lines expected |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/git/src/History.test-support.ts`                                   | index: header, 12 named re-export lists; ~200 lines (from 4,621)                          | 0                      |
+| `kalfa/git/src/History.<part>.test-support.ts` × 12                       | new: today's blocks, moved by section; ~24 private helpers get `export`; 180 to 665 lines | 0                      |
+| `kalfa/git/src/Fetch.test-support.ts`                                     | index: header, re-exports, `suite` calling 4 groups; ~45 lines (from 1,187)               | 0                      |
+| `kalfa/git/src/Fetch.subject.test-support.ts`                             | new: runner types, values, `FetchLaws`; ~150 lines                                        | 0                      |
+| `kalfa/git/src/Fetch.carrier.test-support.ts`                             | new: carrier, running, reading; ~13 helpers get `export`; ~470 lines                      | 0                      |
+| `kalfa/git/src/Fetch.{answers,holds,remotes,credentials}.test-support.ts` | new: one group function each; 130 to 220 lines                                            | 0                      |
+| `kalfa/git/src/Package.test.ts`                                           | K4: one `expect` line and its plant comment                                               | 0                      |
+| `.oxlintrc.json`                                                          | delete lines 144-145                                                                      | 0                      |
 
 Not touched: every importer of either file (35 and 12), `HistoryTest.ts`, `RepositoryTest.ts`, both seeders, the memory
 files, `Fetch.test.ts`, `README.md`, `GLOSSARY.md`. No new dependency, no new script.

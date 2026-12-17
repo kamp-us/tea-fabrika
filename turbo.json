@@ -1,9 +1,13 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
   "futureFlags": { "affectedUsingTaskInputs": true },
-  "globalDependencies": ["tsconfig.base.json", ".oxfmtrc.json"],
   "globalEnv": ["FABRIKA_TEST_DEPTH", "KALFA_QUALITY_VITEST_DEPTH"],
-  "globalPassThroughEnv": ["CI", "VITEST_MAX_WORKERS", "PNPM_CONFIG_CONCURRENCY_GROUPS", "TURBO_SCM_BASE"],
+  "globalPassThroughEnv": [
+    "CI",
+    "VITEST_MAX_WORKERS",
+    "PNPM_CONFIG_CONCURRENCY_GROUPS",
+    "TURBO_SCM_BASE"
+  ],
   "tasks": {
     "transit": { "dependsOn": ["^transit"] },
     "typecheck": { "dependsOn": ["transit"], "outputs": [] },
@@ -36,17 +40,6 @@
         ".gitignore",
         "fabrika/apps/fabrika/src/exam/rows.test-support.ts",
         "kalfa/effect-peers/*/src/**",
-        "!frozen/**",
-        "!**/node_modules/**",
-        "!**/.turbo/**"
-      ]
-    },
-    "//#reach": {
-      "inputs": [
-        "**/*.{ts,tsx,mts,cts,mjs}",
-        "**/package.json",
-        "**/tsconfig*.json",
-        "**/turbo.json",
         "!frozen/**",
         "!**/node_modules/**",
         "!**/.turbo/**"

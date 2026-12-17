@@ -65,7 +65,10 @@ type Returns<V> = V extends {
  */
 type ReaderHere<V, Path extends string> = V extends (...args: never) => unknown
   ? Returns<V> extends [infer R1, infer R2, infer R3, infer R4]
-    ? KeyHere<R1, `${Path}()`> | KeyHere<R2, `${Path}()`> | KeyHere<R3, `${Path}()`> | KeyHere<R4, `${Path}()`>
+    ? | KeyHere<R1, `${Path}()`>
+      | KeyHere<R2, `${Path}()`>
+      | KeyHere<R3, `${Path}()`>
+      | KeyHere<R4, `${Path}()`>
     : never
   : never;
 ```
@@ -115,20 +118,20 @@ key) now reach `KeyHere` per slot and must stay out. That is what dropping the `
 
 ## Laws
 
-| Law | Kind | Generated inputs | Plant |
-| --- | --- | --- | --- |
-| **T7, the walk over fixtures**: `ProofKeyPaths<Fixtures>` is the fourteen paths of today plus (oa), (on), (ok), (ol), (os) | type | No: types have no inputs; the fixtures are the classes | None in product code. Seen red on the walk: today's `ReaderHere` drops (oa), (on), (ok), (os). The builder confirms by hand: read only the last signature (`infer R`) drops (oa), (on), (ok), (os); fold `R1 \| R2 \| R3 \| R4` into one `KeyHere` drops (oa), (ol), (os); keep only slot 1 drops (ol) |
-| **T7, the look-alikes**: `ProofKeyPaths<LookAlikes>` stays `never` | type | No, as above | None in product code. Drop `KeyHere`'s `never`-service or `any`-service guard and `.fk` or `.sa` gives a path (as today) |
-| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` stays `never` | type | No, as above | In `AccessGrant.ts`, a static on `Given` typed `{ <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any }` set to `readProof as never` gives `.Given.ra()`; the same with the sibling first and `never` gives `.Given.rn()`; an object static `{ deep: ... }` whose sibling returns `Context.Key<string, never>` gives `.Given.rk.deep()`. All three probed red |
-| **T7, the fill lines and `ProofReaders`**, and T13 | type | As today | No change: `FillHere` and `HeldHere` do not use `ReaderHere` |
+| Law                                                                                                                        | Kind | Generated inputs                                       | Plant                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **T7, the walk over fixtures**: `ProofKeyPaths<Fixtures>` is the fourteen paths of today plus (oa), (on), (ok), (ol), (os) | type | No: types have no inputs; the fixtures are the classes | None in product code. Seen red on the walk: today's `ReaderHere` drops (oa), (on), (ok), (os). The builder confirms by hand: read only the last signature (`infer R`) drops (oa), (on), (ok), (os); fold `R1 \| R2 \| R3 \| R4` into one `KeyHere` drops (oa), (ol), (os); keep only slot 1 drops (ol)                                                              |
+| **T7, the look-alikes**: `ProofKeyPaths<LookAlikes>` stays `never`                                                         | type | No, as above                                           | None in product code. Drop `KeyHere`'s `never`-service or `any`-service guard and `.fk` or `.sa` gives a path (as today)                                                                                                                                                                                                                                            |
+| **T7, the module**: `ProofKeyPaths<typeof AccessGrant>` stays `never`                                                      | type | No, as above                                           | In `AccessGrant.ts`, a static on `Given` typed `{ <I>(ask: Ask<I>): Context.Key<I, Proof>; (x: string): any }` set to `readProof as never` gives `.Given.ra()`; the same with the sibling first and `never` gives `.Given.rn()`; an object static `{ deep: ... }` whose sibling returns `Context.Key<string, never>` gives `.Given.rk.deep()`. All three probed red |
+| **T7, the fill lines and `ProofReaders`**, and T13                                                                         | type | As today                                               | No change: `FillHere` and `HeldHere` do not use `ReaderHere`                                                                                                                                                                                                                                                                                                        |
 
 T7's plant comment gains the new plants and breaks above, and the walk now catches "retype `exactly` into an overload of
 a reader and a junk signature" too (today only `ProofReaders` does). The `it` title is long enough: leave it.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
+| File                                           | Change                                                                                                                     | Product lines expected         |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | `kalfa/codehost/src/AccessGrant.types.test.ts` | `Returns` new, `ReaderHere` rewritten, `nothing` gone, five fixtures, five expected paths, T7 comment and two docs updated | 0 (about +30 / -15 test lines) |
 
 ## Size

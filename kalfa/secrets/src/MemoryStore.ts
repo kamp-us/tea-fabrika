@@ -12,6 +12,7 @@
  * none, so it is never rotated.
  */
 import { Context, Data, Effect, Layer, Redacted, Schema } from "effect";
+
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
 import * as Recorder from "./Recorder.ts";
@@ -48,13 +49,21 @@ export class Contents extends Context.Service<
       item: string,
       name: typeof Name.SecretName.Type,
       algorithm: Signature.Algorithm,
-    ) => Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken, never, Signer.Signer>;
+    ) => Effect.Effect<
+      Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Taken,
+      never,
+      Signer.Signer
+    >;
     /** Makes a new version of a key this store made with a mark of the algorithm, and gives its public key. */
     readonly rotate: (
       item: string,
       name: typeof Name.SecretName.Type,
       algorithm: Signature.Algorithm,
-    ) => Effect.Effect<Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing, never, Signer.Signer>;
+    ) => Effect.Effect<
+      Store.Found<typeof PublicKeys.PublicKey.Type> | Store.Missing,
+      never,
+      Signer.Signer
+    >;
   }
 >()("@kalfa/secrets/memory/Contents") {}
 
@@ -86,7 +95,12 @@ const contents = (seed: {
   };
 
   const put = (item: string, text: string) => {
-    shelve(item, text === "" ? undefined : Shelved.Value({ reveal: (label) => Redacted.make(text, { label }) }));
+    shelve(
+      item,
+      text === ""
+        ? undefined
+        : Shelved.Value({ reveal: (label) => Redacted.make(text, { label }) }),
+    );
   };
 
   for (const [item, text] of Object.entries(seed.values)) {
@@ -111,7 +125,9 @@ const contents = (seed: {
     }
 
     return held.key.algorithm === algorithm
-      ? new Store.Found({ value: { key: held.key, version: Name.Version.make(String(shelf.puts)) } })
+      ? new Store.Found({
+          value: { key: held.key, version: Name.Version.make(String(shelf.puts)) },
+        })
       : new Store.Missing({ reason: "algorithm" });
   };
 
@@ -134,7 +150,9 @@ const contents = (seed: {
       return new Store.Missing({ reason: "kind" });
     }
 
-    return held.mark.algorithm === algorithm.name ? undefined : new Store.Missing({ reason: "algorithm" });
+    return held.mark.algorithm === algorithm.name
+      ? undefined
+      : new Store.Missing({ reason: "algorithm" });
   };
 
   /**
@@ -190,7 +208,9 @@ const contents = (seed: {
 
         return Shelved.$is("Key")(held)
           ? new Store.Missing({ reason: "kind" })
-          : new Store.Found({ value: { value: held.reveal(name), version: Name.Version.make(String(shelf.puts)) } });
+          : new Store.Found({
+              value: { value: held.reveal(name), version: Name.Version.make(String(shelf.puts)) },
+            });
       }),
     sign: Effect.fnUntraced(function* (item, _name, algorithm, bytes) {
       const found = keyAt(item, algorithm);
@@ -202,7 +222,11 @@ const contents = (seed: {
       const { key, version } = found.value;
 
       return new Store.Found({
-        value: { signature: yield* key.sign(bytes), version, publicKey: publicKeyFor(key, version) },
+        value: {
+          signature: yield* key.sign(bytes),
+          version,
+          publicKey: publicKeyFor(key, version),
+        },
       });
     }),
     current: (item, _name, algorithm) =>
@@ -214,8 +238,11 @@ const contents = (seed: {
           : new Store.Found({ value: publicKeyFor(found.value.key, found.value.version) });
       }),
     generate: (item, _name, algorithm) =>
-      makeKey(item, algorithm, () => (shelves.get(item)?.held === undefined ? undefined : new Store.Taken())),
-    rotate: (item, _name, algorithm) => makeKey(item, algorithm, () => unrotatable(item, algorithm)),
+      makeKey(item, algorithm, () =>
+        shelves.get(item)?.held === undefined ? undefined : new Store.Taken(),
+      ),
+    rotate: (item, _name, algorithm) =>
+      makeKey(item, algorithm, () => unrotatable(item, algorithm)),
   });
 };
 
@@ -229,7 +256,9 @@ export const layer = (seed?: {
   readonly values?: Readonly<Record<string, string>>;
   readonly keys?: Readonly<Record<string, Signer.PrivateKey>>;
 }): Layer.Layer<Contents> =>
-  Layer.effectContext(Effect.sync(() => contents({ values: seed?.values ?? {}, keys: seed?.keys ?? {} })));
+  Layer.effectContext(
+    Effect.sync(() => contents({ values: seed?.values ?? {}, keys: seed?.keys ?? {} })),
+  );
 
 /**
  * The memory store: the store `memory`, in the place `memory`, whose items are any text but the empty one. It holds values, it signs with
@@ -244,12 +273,16 @@ export const store = Store.make({
   place: "memory",
   holds: { read: (item: string, name) => Contents.use((held) => held.read(item, name)) },
   signs: {
-    sign: (item: string, name, algorithm, bytes) => Contents.use((held) => held.sign(item, name, algorithm, bytes)),
-    current: (item: string, name, algorithm) => Contents.use((held) => held.current(item, name, algorithm)),
+    sign: (item: string, name, algorithm, bytes) =>
+      Contents.use((held) => held.sign(item, name, algorithm, bytes)),
+    current: (item: string, name, algorithm) =>
+      Contents.use((held) => held.current(item, name, algorithm)),
   },
   generates: {
-    generate: (item: string, name, algorithm) => Contents.use((held) => held.generate(item, name, algorithm)),
-    rotate: (item: string, name, algorithm) => Contents.use((held) => held.rotate(item, name, algorithm)),
+    generate: (item: string, name, algorithm) =>
+      Contents.use((held) => held.generate(item, name, algorithm)),
+    rotate: (item: string, name, algorithm) =>
+      Contents.use((held) => held.rotate(item, name, algorithm)),
   },
 });
 
@@ -258,21 +291,24 @@ export const store = Store.make({
  *
  * @category layers
  */
-export const publicKeys: Layer.Layer<PublicKeys.PublicKeys> = Layer.sync(PublicKeys.PublicKeys, () => {
-  const kept = new Map<string, Array<typeof PublicKeys.PublicKey.Type>>();
+export const publicKeys: Layer.Layer<PublicKeys.PublicKeys> = Layer.sync(
+  PublicKeys.PublicKeys,
+  () => {
+    const kept = new Map<string, Array<typeof PublicKeys.PublicKey.Type>>();
 
-  return {
-    keep: (name, _store, key) =>
-      Effect.sync(() => {
-        const list = kept.get(name) ?? [];
+    return {
+      keep: (name, _store, key) =>
+        Effect.sync(() => {
+          const list = kept.get(name) ?? [];
 
-        if (!list.some((each) => each.version === key.version)) {
-          kept.set(name, [...list, key]);
-        }
-      }),
-    read: (name) => Effect.sync(() => [...(kept.get(name) ?? [])]),
-  };
-});
+          if (!list.some((each) => each.version === key.version)) {
+            kept.set(name, [...list, key]);
+          }
+        }),
+      read: (name) => Effect.sync(() => [...(kept.get(name) ?? [])]),
+    };
+  },
+);
 
 /**
  * The facts the memory recorder was given, in order.

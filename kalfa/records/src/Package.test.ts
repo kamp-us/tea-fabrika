@@ -4,6 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
@@ -38,15 +39,22 @@ it("scenario: P7b the manifest names this repository and the package's own folde
 });
 
 // The package's files as git lists them, tracked or new and never ignored. A read-only call on the checkout.
-const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-  cwd: root,
-  encoding: "utf8",
-})
+const files = execFileSync(
+  "git",
+  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+  {
+    cwd: root,
+    encoding: "utf8",
+  },
+)
   .split("\0")
   .filter((path) => path !== "" && existsSync(join(root, path)))
   .sort();
 
-const docs = ["README.md", ...files.filter((path) => path.startsWith("docs/") && path.endsWith(".md"))].map((file) => ({
+const docs = [
+  "README.md",
+  ...files.filter((path) => path.startsWith("docs/") && path.endsWith(".md")),
+].map((file) => ({
   file,
   text: readFileSync(join(root, file), "utf8"),
 }));
@@ -66,8 +74,13 @@ const codeBlocks = (page: string): ReadonlyArray<string> =>
 // edit one block of a page so it no longer matches the types file, and that page is in the failure; fence a block
 // `~~~ts` or `typescript`, and that fence is in the failure.
 it("scenario: P3 every code block of the docs is in the file the compiler checks", () => {
-  const checked = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8").replace(/\s+/g, " ");
-  const blocks = docs.flatMap(({ file, text }) => codeBlocks(text).map((block) => ({ file, block })));
+  const checked = readFileSync(join(root, "src", "docs.types.test.ts"), "utf8").replace(
+    /\s+/g,
+    " ",
+  );
+  const blocks = docs.flatMap(({ file, text }) =>
+    codeBlocks(text).map((block) => ({ file, block })),
+  );
   const fences = docs.flatMap(({ file, text }) =>
     [...text.matchAll(/^[ \t]*(?:```|~~~).*$/gm)].map(([line], at) => ({ file, line, at })),
   );
@@ -75,14 +88,18 @@ it("scenario: P3 every code block of the docs is in the file the compiler checks
   expect(blocks.length).toBeGreaterThan(0);
   expect(blocks.filter(({ block }) => !checked.includes(block))).toEqual([]);
   expect(
-    fences.filter(({ line, at }) => (at % 2 === 0 ? !["```ts", "```sh", "```text"].includes(line) : line !== "```")),
+    fences.filter(({ line, at }) =>
+      at % 2 === 0 ? !["```ts", "```sh", "```text"].includes(line) : line !== "```",
+    ),
   ).toEqual([]);
 });
 
 // P11, the bar's line 11. Plant: delete docs/explanation/index.md, and its path is in the failure; delete the README's
 // link to the reference index, and that link is in the failure; drop "docs" from `files`, and P7a fails.
 it("scenario: P11 docs/ holds the four kinds, each with an index the README links", () => {
-  const indexes = ["tutorials", "how-to", "reference", "explanation"].map((kind) => `docs/${kind}/index.md`);
+  const indexes = ["tutorials", "how-to", "reference", "explanation"].map(
+    (kind) => `docs/${kind}/index.md`,
+  );
   const readme = readFileSync(join(root, "README.md"), "utf8");
 
   expect(indexes.filter((index) => !files.includes(index))).toEqual([]);

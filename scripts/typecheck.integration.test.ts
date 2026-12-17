@@ -8,6 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
@@ -58,9 +59,13 @@ appendFileSync(process.env.TEST_EVENTS, 'start '+process.env.TEST_ID+'\\n');
 setInterval(() => { if (existsSync(process.env.TEST_RELEASE)) process.exit(0); }, 10);
 `,
   );
-  writeFileSync(join(bin, "pnpm"), `#!/bin/sh\nexec '${process.execPath}' '${join(dir, "compiler.mjs")}' "$@"\n`, {
-    mode: 0o755,
-  });
+  writeFileSync(
+    join(bin, "pnpm"),
+    `#!/bin/sh\nexec '${process.execPath}' '${join(dir, "compiler.mjs")}' "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
   // A process named the rig's compiler, which pgrep -x must see under that name. Node names its main
   // thread `node-MainThread` at start (src/node.cc, through libuv's uv_thread_setname). On Linux the
   // main thread's name is the process's name, /proc/<pid>/comm, the one pgrep -x reads, so the
@@ -131,7 +136,10 @@ const named = async (r: Rig, args: readonly string[] = []) => {
   const path = join(r.bin, r.compiler),
     standIn = join(r.dir, "named.mjs");
   symlinkSync(process.execPath, path);
-  const child = spawn(path, [standIn, ...args], { detached: true, stdio: ["ignore", "pipe", "ignore"] });
+  const child = spawn(path, [standIn, ...args], {
+    detached: true,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
   children.push(child);
   await new Promise<void>((ready, failed) => {
     child.stdout!.once("data", () => ready());
@@ -140,7 +148,10 @@ const named = async (r: Rig, args: readonly string[] = []) => {
       failed(new Error(`the stand-in compiler ended before it was ready: ${code ?? signal}`)),
     );
   });
-  expect(spawnSync("pgrep", ["-x", r.compiler]).status === 0, "the stand-in compiler never started").toBe(true);
+  expect(
+    spawnSync("pgrep", ["-x", r.compiler]).status === 0,
+    "the stand-in compiler never started",
+  ).toBe(true);
 
   return { child, command: [path, standIn, ...args].join(" ") };
 };
@@ -164,7 +175,10 @@ describe("T1074 a local typecheck waits for any running compiler, today's toolin
     expect(events(r), "the typecheck ran beside a running compiler").toBe("");
 
     other.child.kill("SIGKILL");
-    await until(() => events(r) === "start a\n", "the typecheck never started after the compiler ended");
+    await until(
+      () => events(r) === "start a\n",
+      "the typecheck never started after the compiler ended",
+    );
     release(r, "a");
     await until(() => ended(a.child), "the typecheck never ended");
     expect(a.child.exitCode).toBe(0);
@@ -232,7 +246,9 @@ describe("T766 CommandsProcess runs a command in our process group and reads how
     };
     const { commandsOnNode } = await import("./typecheck/test-helper.ts");
     const ended = await commandsOnNode([exits, stops]);
-    const ours = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" }).stdout.trim();
+    const ours = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], {
+      encoding: "utf8",
+    }).stdout.trim();
     expect(ended).toEqual([
       { _tag: "exited", code: 3 },
       { _tag: "signaled", signal: "SIGTERM" },

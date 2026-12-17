@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { ProcessId } from "../../ProcessId.ts";
 
 /** @internal */
@@ -172,7 +173,10 @@ export const changes = (
       continue;
     }
 
-    growth += prior === undefined ? bytes(text) + bytes(name) + bytes(receipt.letter) : bytes(text) - bytes(prior);
+    growth +=
+      prior === undefined
+        ? bytes(text) + bytes(name) + bytes(receipt.letter)
+        : bytes(text) - bytes(prior);
     changed.push({ letter: receipt.letter, text });
   }
 

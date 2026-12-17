@@ -36,13 +36,13 @@ export type Sender = typeof Sender.Type;
  *
  * @category errors
  */
-export class SendersError extends Schema.TaggedError<SendersError, { readonly brand: unique symbol }>()(
-  "SendersError",
-  {
-    reason: Schema.Literals(["removed", "ended", "storage"]),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {}
+export class SendersError extends Schema.TaggedError<
+  SendersError,
+  { readonly brand: unique symbol }
+>()("SendersError", {
+  reason: Schema.Literals(["removed", "ended", "storage"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 /**
  * Service that answers who sent an input delivered to a process.
@@ -58,6 +58,9 @@ export class SendersError extends Schema.TaggedError<SendersError, { readonly br
 export class Senders extends Context.Service<
   Senders,
   {
-    readonly sender: (parent: string | null, process: string) => Effect.Effect<Option.Option<Sender>, SendersError>;
+    readonly sender: (
+      parent: string | null,
+      process: string,
+    ) => Effect.Effect<Option.Option<Sender>, SendersError>;
   }
 >()("@kampus/libfabrika/permissions/Senders") {}

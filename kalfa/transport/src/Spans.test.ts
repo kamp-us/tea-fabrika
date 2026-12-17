@@ -17,9 +17,19 @@ import {
 import type { Tracer } from "effect";
 import { Socket } from "effect/socket";
 import { TestClock } from "effect/testing";
+
 import { Format, FormatError, NoSharedVersion, Transport } from "./index.ts";
 import * as MemorySocket from "./MemorySocket.ts";
-import { chainOn, connectOn, isStalled, line, PING, pingDraw, PONG, ponging } from "./ping.test-support.ts";
+import {
+  chainOn,
+  connectOn,
+  isStalled,
+  line,
+  PING,
+  pingDraw,
+  PONG,
+  ponging,
+} from "./ping.test-support.ts";
 import {
   Admitted,
   attempt,
@@ -107,9 +117,14 @@ it.effect.prop(
             ? Cause.findErrorOption(status.exit.cause)
             : Option.none();
 
-        expect(Exit.isFailure(exit), `code ${code}: the chain fails for a close other than 1000`).toBe(code !== 1000);
         expect(
-          Option.flatMap(failed, (error) => (Socket.isSocketError(error) ? closeFrom(error) : Option.none())),
+          Exit.isFailure(exit),
+          `code ${code}: the chain fails for a close other than 1000`,
+        ).toBe(code !== 1000);
+        expect(
+          Option.flatMap(failed, (error) =>
+            Socket.isSocketError(error) ? closeFrom(error) : Option.none(),
+          ),
           `code ${code}: the span fails with the close, and not for 1000`,
         ).toEqual(code === 1000 ? Option.none() : Option.some({ code, reason: undefined }));
       }
@@ -129,7 +144,10 @@ it.effect.prop(
       expect(on.spans.length, "the tracer sees the spans of a chain with tracing on").toBe(2);
 
       const off = yield* watching;
-      yield* bothWays(left, right).pipe(Effect.withTracerEnabled(false), Effect.withTracer(off.tracer));
+      yield* bothWays(left, right).pipe(
+        Effect.withTracerEnabled(false),
+        Effect.withTracer(off.tracer),
+      );
       expect(off.spans, "no span with tracing off").toEqual([]);
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -141,9 +159,14 @@ const failedWith = (span: Tracer.Span) =>
     ? Cause.findErrorOption(span.status.exit.cause)
     : Option.none();
 
-const endedOk = (span: Tracer.Span) => Predicate.isTagged(span.status, "Ended") && Exit.isSuccess(span.status.exit);
+const endedOk = (span: Tracer.Span) =>
+  Predicate.isTagged(span.status, "Ended") && Exit.isSuccess(span.status.exit);
 
-const ATTRIBUTES = ["kalfa.transport.features", "kalfa.transport.version", "kalfa.transport.versions"];
+const ATTRIBUTES = [
+  "kalfa.transport.features",
+  "kalfa.transport.version",
+  "kalfa.transport.versions",
+];
 
 /** The names of a span's attributes, sorted. */
 const attributeNames = (span: Tracer.Span) => [...span.attributes.keys()].sort();
@@ -162,7 +185,11 @@ it.effect.prop(
   { draw: helloDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const tags = { format: "FormatError", noShared: "NoSharedVersion", app: "AppFailure" } as const;
+      const tags = {
+        format: "FormatError",
+        noShared: "NoSharedVersion",
+        app: "AppFailure",
+      } as const;
 
       // The connections that fail: (a) to (d) and (g) to (j).
       for (const each of handshakes(draw)) {
@@ -218,9 +245,16 @@ it.effect.prop(
         expect(
           children.map(({ name }) => name),
           `${each.name}: the three steps, in order`,
-        ).toEqual(["transport.connect.challenge", "transport.connect.hello", "transport.connect.answer"]);
+        ).toEqual([
+          "transport.connect.challenge",
+          "transport.connect.hello",
+          "transport.connect.answer",
+        ]);
         expect(children.every(endedOk), `${each.name}: each step ends ok`).toBe(true);
-        expect(connect !== undefined && endedOk(connect), `${each.name}: transport.connect ends ok`).toBe(true);
+        expect(
+          connect !== undefined && endedOk(connect),
+          `${each.name}: transport.connect ends ok`,
+        ).toBe(true);
         expect(
           connect === undefined ? [] : attributeNames(connect),
           `${each.name}: exactly the three attributes`,
@@ -228,7 +262,11 @@ it.effect.prop(
         expect(
           connect === undefined ? undefined : attributeValues(connect),
           `${each.name}: the agreed version, the client's versions and its features`,
-        ).toEqual({ version: each.picked, versions: each.client.versions, features: each.client.features });
+        ).toEqual({
+          version: each.picked,
+          versions: each.client.versions,
+          features: each.client.features,
+        });
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 200 } },
@@ -257,7 +295,9 @@ it.effect.prop(
 
       for (const each of lists) {
         const frame = notification("hello", helloValue(draw, { versions: [...each.client] }));
-        const spans = yield* only(Transport.accept({ versions: each.gateway, hello: Proof })(frame));
+        const spans = yield* only(
+          Transport.accept({ versions: each.gateway, hello: Proof })(frame),
+        );
 
         expect(
           spans.map(({ name }) => name),
@@ -266,7 +306,9 @@ it.effect.prop(
 
         if (Option.isSome(each.picked)) {
           expect(endedOk(spans[0]!), `${each.name}: ends ok`).toBe(true);
-          expect(attributeNames(spans[0]!), `${each.name}: the three attributes`).toEqual(ATTRIBUTES);
+          expect(attributeNames(spans[0]!), `${each.name}: the three attributes`).toEqual(
+            ATTRIBUTES,
+          );
           expect(
             attributeValues(spans[0]!),
             `${each.name}: the agreed version, the client's versions and its features`,
@@ -314,7 +356,9 @@ it.effect.prop(
       expect(endedOk(answered[0]!), "answer ends ok").toBe(true);
 
       const refusing = yield* only(
-        Transport.answer(SignInAnswer)(new NoSharedVersion({ client: draw.left, gateway: draw.right })),
+        Transport.answer(SignInAnswer)(
+          new NoSharedVersion({ client: draw.left, gateway: draw.right }),
+        ),
       );
 
       expect(refusing.map(({ name }) => name)).toEqual(["transport.answer"]);
@@ -333,7 +377,9 @@ it.effect.prop(
           `${name}: one span`,
         ).toEqual(["transport.answer"]);
         expect(
-          Option.map(failedWith(spans[0]!), (error) => (Schema.is(FormatError)(error) ? "FormatError" : error)),
+          Option.map(failedWith(spans[0]!), (error) =>
+            Schema.is(FormatError)(error) ? "FormatError" : error,
+          ),
           `${name}: fails`,
         ).toEqual(Option.some("FormatError"));
       }
@@ -357,7 +403,9 @@ it.effect.prop(
         Effect.gen(function* () {
           const frame = yield* Transport.challenge(Challenge)(challengeFrom(value));
           const hello = notification("hello", helloValue(draw));
-          yield* Effect.exit(Transport.accept({ versions: [draw.pool[0] ?? 1], hello: Proof })(hello));
+          yield* Effect.exit(
+            Transport.accept({ versions: [draw.pool[0] ?? 1], hello: Proof })(hello),
+          );
           yield* Transport.answer(SignInAnswer)({
             version: 1,
             ping: Duration.millis(draw.ping),
@@ -368,17 +416,16 @@ it.effect.prop(
         });
 
       const on = yield* watching;
-      yield* Effect.all([runCase(yield* dialing, each), gateway(draw.nonce)], { concurrency: 1 }).pipe(
-        Effect.withTracer(on.tracer),
-      );
+      yield* Effect.all([runCase(yield* dialing, each), gateway(draw.nonce)], {
+        concurrency: 1,
+      }).pipe(Effect.withTracer(on.tracer));
       expect(on.spans.length > 0, "the tracer sees the spans of a run with tracing on").toBe(true);
 
       const off = yield* watching;
 
-      const out = yield* Effect.all([runCase(yield* dialing, each), gateway(draw.nonce)], { concurrency: 1 }).pipe(
-        Effect.withTracerEnabled(false),
-        Effect.withTracer(off.tracer),
-      );
+      const out = yield* Effect.all([runCase(yield* dialing, each), gateway(draw.nonce)], {
+        concurrency: 1,
+      }).pipe(Effect.withTracerEnabled(false), Effect.withTracer(off.tracer));
 
       expect(off.spans, "no span with tracing off").toEqual([]);
       expect(out[0].version, "connect still succeeds").toBe(each.picked);
@@ -429,9 +476,10 @@ it.effect.prop(
       ).toBe(true);
 
       for (const shown of [...watched.spans.map(spanText), ...logs.lines]) {
-        expect(shown.includes(PING) || shown.includes(PONG), "no span or log line holds the ping or the pong").toBe(
-          false,
-        );
+        expect(
+          shown.includes(PING) || shown.includes(PONG),
+          "no span or log line holds the ping or the pong",
+        ).toBe(false);
       }
     }).pipe(Effect.scoped, Effect.provide(Format.layerJsonRpc)),
   { arbitrary: { seed: SEED, runs: 100 } },

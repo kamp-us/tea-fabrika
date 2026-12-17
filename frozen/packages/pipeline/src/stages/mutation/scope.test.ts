@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { changesOf, hashOf, isSource, spansOf, unapproved } from "./scope.ts";
 
 // The pure Checks before anything runs: which lines, and what changes the exam.
@@ -7,7 +8,13 @@ const line = (file: string, n: number, text = "x;") => ({ file, line: n, text })
 
 describe("the lines to mutate", () => {
   it("joins touching lines into one span, keeps files apart, and leaves tests out", () => {
-    const added = [line("b.ts", 3), line("a.ts", 7), line("a.ts", 5), line("a.ts", 6), line("a.test.ts", 1)];
+    const added = [
+      line("b.ts", 3),
+      line("a.ts", 7),
+      line("a.ts", 5),
+      line("a.ts", 6),
+      line("a.test.ts", 1),
+    ];
     expect(spansOf({ diff: { files: [], added }, kept: [], exam: [] })).toEqual([
       { file: "a.ts", from: 5, to: 7 },
       { file: "b.ts", from: 3, to: 3 },

@@ -2,6 +2,7 @@
 // state. Erlang's `whereis/1` and `sys:get_state/1`, read from the ledger. It writes nothing and
 // needs no lease, so it can run anywhere the ledger answers, beside the hosts or far from them.
 import { Effect, type Schema } from "effect";
+
 import { lastStateOf } from "./journal.ts";
 import { Ledger, streams } from "./ledger.ts";
 

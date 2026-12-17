@@ -5,6 +5,7 @@
  */
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { MailRefusal } from "../processes/ProgramMail.ts";
 
 /**
@@ -32,7 +33,11 @@ export const Queued = Schema.TaggedStruct("queued", { id: Schema.NonEmptyString 
  *
  * @category commands
  */
-export const send = Cmd.make("send", { input: SendInput, ok: Queued, err: [...MailRefusal.literals, "full"] });
+export const send = Cmd.make("send", {
+  input: SendInput,
+  ok: Queued,
+  err: [...MailRefusal.literals, "full"],
+});
 
 /**
  * Schema for the chunked send's operands: `to`, the registered name to mail, `as`, the reader's

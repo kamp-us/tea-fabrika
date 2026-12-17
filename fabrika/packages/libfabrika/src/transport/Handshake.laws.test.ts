@@ -28,6 +28,7 @@ import * as Arr from "effect/Array";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
+
 import { handshakeMachine } from "./Handshake.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -55,7 +56,11 @@ type State = { readonly _tag: string; readonly dial: number; readonly [key: stri
 const step = (s: State, m: Msg): readonly [State, ReadonlyArray<Cmd>] =>
   applyCell(handshakeMachine as never, s as never, m as never) as never;
 
-const ADMITTED = { version: 1, ping: 5_000, identity: { key: "SHA256:k", person: "person_x", as: "window" } };
+const ADMITTED = {
+  version: 1,
+  ping: 5_000,
+  identity: { key: "SHA256:k", person: "person_x", as: "window" },
+};
 
 /** The door's admission of a generated person: Desk S2a keeps the person on `admitted`, so a window
  *  can name that person's tezgah (the plan's "Where tezgah runs"). */
@@ -78,7 +83,10 @@ const Pick = Schema.Struct({
   // The door's reason on an error answer: one of its words, or any text a door could send.
   reason: Schema.Union([Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/)), Schema.String]),
   // The person the door admits: a person id, or any text a door could send.
-  person: Schema.Union([Schema.String.check(Schema.isPattern(/^person_[0-9a-hjkmnp-tv-z]{26}$/)), Schema.String]),
+  person: Schema.Union([
+    Schema.String.check(Schema.isPattern(/^person_[0-9a-hjkmnp-tv-z]{26}$/)),
+    Schema.String,
+  ]),
 });
 
 type Pick = typeof Pick.Type;
@@ -100,7 +108,8 @@ type Event = {
   readonly known: ReadonlyArray<{ readonly id: string; readonly dial: number }>; // ids named before this step
 };
 
-const liveId = (s: State): string | undefined => (Predicate.isString(s["id"]) ? s["id"] : undefined);
+const liveId = (s: State): string | undefined =>
+  Predicate.isString(s["id"]) ? s["id"] : undefined;
 
 /** Every move the world allows now. */
 const moves = (w: World, c: Pick): ReadonlyArray<() => Msg> => {
@@ -126,9 +135,29 @@ const moves = (w: World, c: Pick): ReadonlyArray<() => Msg> => {
       out.push(
         () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id, result: ADMITTED, at }),
         () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id, result: admission(c.person), at }),
-        () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id, result: null, reason: "not_granted", at }),
-        () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id, result: { code: c.code, until: c.until }, at }),
-        () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id, result: null, reason: c.reason, at }),
+        () => ({
+          ...Tag.cases.answer.make({}),
+          dial: s.dial,
+          id,
+          result: null,
+          reason: "not_granted",
+          at,
+        }),
+        () => ({
+          ...Tag.cases.answer.make({}),
+          dial: s.dial,
+          id,
+          result: { code: c.code, until: c.until },
+          at,
+        }),
+        () => ({
+          ...Tag.cases.answer.make({}),
+          dial: s.dial,
+          id,
+          result: null,
+          reason: c.reason,
+          at,
+        }),
       );
     }
 
@@ -144,8 +173,22 @@ const moves = (w: World, c: Pick): ReadonlyArray<() => Msg> => {
     const old = past[c.pick % past.length]!;
     out.push(
       () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id: old.id, result: ADMITTED, at }),
-      () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id: old.id, result: null, reason: "not_granted", at }),
-      () => ({ ...Tag.cases.answer.make({}), dial: s.dial, id: old.id, result: null, reason: c.reason, at }),
+      () => ({
+        ...Tag.cases.answer.make({}),
+        dial: s.dial,
+        id: old.id,
+        result: null,
+        reason: "not_granted",
+        at,
+      }),
+      () => ({
+        ...Tag.cases.answer.make({}),
+        dial: s.dial,
+        id: old.id,
+        result: null,
+        reason: c.reason,
+        at,
+      }),
       () => ({ ...Tag.cases.answer.make({}), dial: old.dial, id: old.id, result: ADMITTED, at }),
     );
   }
@@ -167,7 +210,10 @@ const moves = (w: World, c: Pick): ReadonlyArray<() => Msg> => {
 
 /** Folds a walk from the real init, opened on dial 1, and hands each step to `each`. */
 const fold = (list: ReadonlyArray<Pick>, each: (e: Event) => void): void => {
-  const [s0, cmds0]: readonly [State, ReadonlyArray<Cmd>] = handshakeMachine.init(null, {} as never);
+  const [s0, cmds0]: readonly [State, ReadonlyArray<Cmd>] = handshakeMachine.init(
+    null,
+    {} as never,
+  );
   const [s1, cmds1] = step(s0, { ...Tag.cases.opened.make({}), dial: 1, at: 0 });
   const w: World = { s: s1, waiting: [...cmds0, ...cmds1], ids: [], at: 0 };
 
@@ -204,14 +250,20 @@ describe("P18 L2: the handshake answers only its own request", () => {
         const label = `${m._tag} in ${prev._tag}`;
 
         if (m._tag === "answer" && (m["id"] !== own || dialed !== prev.dial)) {
-          expect([next, cmds], `${label}: an answer to ${String(m["id"])} on dial ${dialed} moved it`).toEqual([
+          expect(
+            [next, cmds],
+            `${label}: an answer to ${String(m["id"])} on dial ${dialed} moved it`,
+          ).toEqual([prev, []]);
+        }
+
+        if (
+          ["challenge", "granted", "waiting", "answer"].includes(m._tag) &&
+          dialed !== prev.dial
+        ) {
+          expect([next, cmds], `${label}: dial ${dialed} is not the state's ${prev.dial}`).toEqual([
             prev,
             [],
           ]);
-        }
-
-        if (["challenge", "granted", "waiting", "answer"].includes(m._tag) && dialed !== prev.dial) {
-          expect([next, cmds], `${label}: dial ${dialed} is not the state's ${prev.dial}`).toEqual([prev, []]);
         }
 
         // Each hello goes out on the dial and with the nonce of the challenge or grant just folded.
@@ -220,14 +272,22 @@ describe("P18 L2: the handshake answers only its own request", () => {
           Arr.map(hellos, (h) => [h["dial"], h["nonce"]]),
           `${label} sent a hello that is not this Msg's`,
         ).toEqual(hellos.length === 0 ? [] : [[m["dial"], m["nonce"]]]);
-        expect(hellos.length === 0 || ["challenge", "granted"].includes(m._tag), `${label} sent a hello`).toBe(true);
+        expect(
+          hellos.length === 0 || ["challenge", "granted"].includes(m._tag),
+          `${label} sent a hello`,
+        ).toBe(true);
 
         if (m._tag === "challenge" && dialed === prev.dial && prev._tag === "opened") {
-          expect(hellos, "a challenge on an opened socket is answered with one hello").toHaveLength(1);
+          expect(hellos, "a challenge on an opened socket is answered with one hello").toHaveLength(
+            1,
+          );
         }
 
         if (m._tag === "granted" && dialed === prev.dial && prev._tag === "waiting") {
-          expect(hellos, "a grant while waiting is answered with one hello, with the grant's nonce").toHaveLength(1);
+          expect(
+            hellos,
+            "a grant while waiting is answered with one hello, with the grant's nonce",
+          ).toHaveLength(1);
         }
 
         // A request id is never named twice, so an answer to an old one can never match.
@@ -254,14 +314,22 @@ describe("P18 L2: the handshake answers only its own request", () => {
         }
 
         if (next._tag === "failed" && prev._tag !== "failed") {
-          expect(m._tag === "hello_err" && Predicate.isTagged(m["error"], "key"), `${label} failed`).toBe(true);
+          expect(
+            m._tag === "hello_err" && Predicate.isTagged(m["error"], "key"),
+            `${label} failed`,
+          ).toBe(true);
         }
 
         // The door's admission, answered to the live `initialize`, admits, and keeps the person it
         // admitted (Desk S2a), whatever person that is.
         const admitted = m["result"];
 
-        if (matched && prev._tag === "initializing" && m["reason"] === undefined && isAdmission(admitted)) {
+        if (
+          matched &&
+          prev._tag === "initializing" &&
+          m["reason"] === undefined &&
+          isAdmission(admitted)
+        ) {
           expect(next, "Desk S2a: admitted keeps the door's person").toMatchObject({
             _tag: "admitted",
             dial: prev.dial,
@@ -283,7 +351,11 @@ describe("P18 L2: the handshake answers only its own request", () => {
 
         if (refusedNow && refusal !== "not_granted") {
           expect([next, cmds], `${label}: the door refused for ${refusal}`).toMatchObject([
-            { _tag: "refused", dial: prev.dial, reason: /^[a-z_]{1,40}$/.test(refusal) ? refusal : "other" },
+            {
+              _tag: "refused",
+              dial: prev.dial,
+              reason: /^[a-z_]{1,40}$/.test(refusal) ? refusal : "other",
+            },
             [],
           ]);
         }
@@ -294,7 +366,10 @@ describe("P18 L2: the handshake answers only its own request", () => {
 
         for (const field of ["ms", "since"]) {
           const n = next[field];
-          expect(n === undefined || (Predicate.isNumber(n) && n >= 0), `${field} ${String(n)}`).toBe(true);
+          expect(
+            n === undefined || (Predicate.isNumber(n) && n >= 0),
+            `${field} ${String(n)}`,
+          ).toBe(true);
         }
       });
 
@@ -307,7 +382,13 @@ describe("P18 L2: the handshake answers only its own request", () => {
     "over twenty walks the handshake admits, waits, fails, is refused and refuses a stale answer",
     { lists: Arbitrary.array(Arbitrary.schema(Picks), { minLength: 20, maxLength: 20 }) },
     ({ lists }) => {
-      const seen: Record<string, number> = { admitted: 0, waiting: 0, failed: 0, refused: 0, stale: 0 };
+      const seen: Record<string, number> = {
+        admitted: 0,
+        waiting: 0,
+        failed: 0,
+        refused: 0,
+        stale: 0,
+      };
 
       for (const list of lists) {
         fold(list, ({ prev, m, next }) => {

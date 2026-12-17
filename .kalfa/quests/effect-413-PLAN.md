@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0054, 0567, 0565, 0069; body 576f3b374bdc
 Plancheck-Version: 3
+
 # Plan: effect goes from 4.1.2 to 4.1.3, so `isAnyOf` refuses a tag the union does not have
 
 `next/` and our tooling, and today's version too, because all three share one catalog. Every path
@@ -86,20 +87,20 @@ All of this is in the repo the installed package manifest names in `repository`,
 Only rows with a real call site. Everything else in the notes (CLI completions, cluster, workflows,
 MCP protocol 2026-07-28, RPC, SQL drivers, CSV, XML, `Rational`, AG-UI) has no call site here.
 
-| Change in 4.1.3 | Where we use it | What to expect |
-|---|---|---|
-| A span that succeeds keeps status Unset, not Ok ([10440](https://github.com/Effect-TS/effect/pull/10440)) | today's version: `packages/fabrika/src/shell/trace/otel.ts` line 178 writes `ok` or `unset` into a job's span rows | New rows say `unset` where they said `ok`. No reader branches on `ok`: each one only asks "is it `error`". See Records |
-| `Schema.toEquivalence` derives from the decoded side ([10453](https://github.com/Effect-TS/effect/pull/10453)) | `next/`: `sameReason` in `processes/ExitReason.ts` | `ExitReason` has no transformed field, so the same answers. Its laws run in the narrow list |
-| `ScopedCache` interrupts a waiting `get` when the owner scope closes ([10451](https://github.com/Effect-TS/effect/pull/10451), [10317](https://github.com/Effect-TS/effect/pull/10317)) | `next/`: `cloudflare/SettingsRuntime.ts` | A fix. Its test runs in the narrow list |
-| `HttpServerRequest.stream` on a request with no body is empty, and a streamed body's scope closes later ([10506](https://github.com/Effect-TS/effect/pull/10506), [10366](https://github.com/Effect-TS/effect/pull/10366)) | `next/`: `cloudflare/platform.ts`, `cloudflare/ObjectService.ts` | A fix. Its test runs in the narrow list |
-| `Effect.race` and `timeoutOption` no longer let a loser finish after the race settled ([10367](https://github.com/Effect-TS/effect/pull/10367)) | 19 files in `next/`, 5 lead scripts, 36 files in today's version | A fix. A test that leaned on the old leak would go red; CI's run tells |
-| `TestClock` is rebuilt to start faster ([10326](https://github.com/Effect-TS/effect/pull/10326)) | 47 test files in `next/` | Same public behavior by its pull request. CI's run tells |
-| `Scheduler.MaxOpsBeforeYield` 1 or 2 no longer hangs ([10463](https://github.com/Effect-TS/effect/pull/10463)) | `next/`: three integration tests set it to 3 as a workaround | Nothing breaks. The workaround can go later; not this plan |
-| `SchemaRepresentation.fromJsonSchemaDocument` drops `contentSchema` notes that hold references ([10426](https://github.com/Effect-TS/effect/pull/10426)) | `next/`: the oracle in `settings/JsonSchema.test.ts` | Our settings schema has no `contentSchema`. Its test runs in the narrow list |
-| Tool call parameters and results go through their JSON codec, and `Toolkit.handle` stops recording arguments on the span ([10332](https://github.com/Effect-TS/effect/pull/10332), [10362](https://github.com/Effect-TS/effect/pull/10362), [10304](https://github.com/Effect-TS/effect/pull/10304)) | today's version: `packages/pipeline/src/stages/build/report.ts`, one tool that returns a string | A string is JSON already. Its test runs on the laptop |
-| `RcMap` idle time uses the clock of the context the map was made in ([10324](https://github.com/Effect-TS/effect/pull/10324)) | today's version: `apps/fabrika/src/host/agent-session.ts`, `packages/fabrika/src/program/refs.ts` | Neither sets an idle time I could find. No CI test covers today's version |
-| `Match` handler maps and exhaustiveness ([10455](https://github.com/Effect-TS/effect/pull/10455)) | nowhere: no file calls `Match.` | Nothing |
-| A struct field named like an `Object.prototype` member needs an own property ([9612](https://github.com/Effect-TS/effect/pull/9612)) | nowhere: no schema field is named `toString`, `valueOf` or `constructor` | Nothing |
+| Change in 4.1.3                                                                                                                                                                                                                                                                                      | Where we use it                                                                                                    | What to expect                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| A span that succeeds keeps status Unset, not Ok ([10440](https://github.com/Effect-TS/effect/pull/10440))                                                                                                                                                                                            | today's version: `packages/fabrika/src/shell/trace/otel.ts` line 178 writes `ok` or `unset` into a job's span rows | New rows say `unset` where they said `ok`. No reader branches on `ok`: each one only asks "is it `error`". See Records |
+| `Schema.toEquivalence` derives from the decoded side ([10453](https://github.com/Effect-TS/effect/pull/10453))                                                                                                                                                                                       | `next/`: `sameReason` in `processes/ExitReason.ts`                                                                 | `ExitReason` has no transformed field, so the same answers. Its laws run in the narrow list                            |
+| `ScopedCache` interrupts a waiting `get` when the owner scope closes ([10451](https://github.com/Effect-TS/effect/pull/10451), [10317](https://github.com/Effect-TS/effect/pull/10317))                                                                                                              | `next/`: `cloudflare/SettingsRuntime.ts`                                                                           | A fix. Its test runs in the narrow list                                                                                |
+| `HttpServerRequest.stream` on a request with no body is empty, and a streamed body's scope closes later ([10506](https://github.com/Effect-TS/effect/pull/10506), [10366](https://github.com/Effect-TS/effect/pull/10366))                                                                           | `next/`: `cloudflare/platform.ts`, `cloudflare/ObjectService.ts`                                                   | A fix. Its test runs in the narrow list                                                                                |
+| `Effect.race` and `timeoutOption` no longer let a loser finish after the race settled ([10367](https://github.com/Effect-TS/effect/pull/10367))                                                                                                                                                      | 19 files in `next/`, 5 lead scripts, 36 files in today's version                                                   | A fix. A test that leaned on the old leak would go red; CI's run tells                                                 |
+| `TestClock` is rebuilt to start faster ([10326](https://github.com/Effect-TS/effect/pull/10326))                                                                                                                                                                                                     | 47 test files in `next/`                                                                                           | Same public behavior by its pull request. CI's run tells                                                               |
+| `Scheduler.MaxOpsBeforeYield` 1 or 2 no longer hangs ([10463](https://github.com/Effect-TS/effect/pull/10463))                                                                                                                                                                                       | `next/`: three integration tests set it to 3 as a workaround                                                       | Nothing breaks. The workaround can go later; not this plan                                                             |
+| `SchemaRepresentation.fromJsonSchemaDocument` drops `contentSchema` notes that hold references ([10426](https://github.com/Effect-TS/effect/pull/10426))                                                                                                                                             | `next/`: the oracle in `settings/JsonSchema.test.ts`                                                               | Our settings schema has no `contentSchema`. Its test runs in the narrow list                                           |
+| Tool call parameters and results go through their JSON codec, and `Toolkit.handle` stops recording arguments on the span ([10332](https://github.com/Effect-TS/effect/pull/10332), [10362](https://github.com/Effect-TS/effect/pull/10362), [10304](https://github.com/Effect-TS/effect/pull/10304)) | today's version: `packages/pipeline/src/stages/build/report.ts`, one tool that returns a string                    | A string is JSON already. Its test runs on the laptop                                                                  |
+| `RcMap` idle time uses the clock of the context the map was made in ([10324](https://github.com/Effect-TS/effect/pull/10324))                                                                                                                                                                        | today's version: `apps/fabrika/src/host/agent-session.ts`, `packages/fabrika/src/program/refs.ts`                  | Neither sets an idle time I could find. No CI test covers today's version                                              |
+| `Match` handler maps and exhaustiveness ([10455](https://github.com/Effect-TS/effect/pull/10455))                                                                                                                                                                                                    | nowhere: no file calls `Match.`                                                                                    | Nothing                                                                                                                |
+| A struct field named like an `Object.prototype` member needs an own property ([9612](https://github.com/Effect-TS/effect/pull/9612))                                                                                                                                                                 | nowhere: no schema field is named `toString`, `valueOf` or `constructor`                                           | Nothing                                                                                                                |
 
 Today's version is frozen and CI runs none of its tests. It shares the catalog, so the
 bump reaches it. CI still type-checks it. Its five tests that read the changed behavior run on the
@@ -123,7 +124,7 @@ laptop, listed under "Checks to run".
   (ticket 618).
 - **Type tests for a library's types:** Effect's own pull request tests this fix in
   `packages/effect/typetest/schema/Union.tst.ts`. Ours is the same idea in the form
- decided: a `type:` law of
+  decided: a `type:` law of
   `expectTypeOf` lines in a `*.types.test.ts` file, judged by CI's typecheck.
 
 ## The shape
@@ -133,16 +134,16 @@ The pins, after. Nothing else in the workspace file changes.
 ```yaml
 # pnpm-workspace.yaml, after
 catalog:
-  '@effect/opentelemetry': 4.1.3
-  '@effect/platform-browser': 4.1.3
-  '@effect/platform-node': 4.1.3
-  '@effect/tsgo': 0.63.0          # not moved
-  '@effect/vitest': 4.1.3
+  "@effect/opentelemetry": 4.1.3
+  "@effect/platform-browser": 4.1.3
+  "@effect/platform-node": 4.1.3
+  "@effect/tsgo": 0.63.0 # not moved
+  "@effect/vitest": 4.1.3
   effect: 4.1.3
 overrides:
-  '@effect/platform-node-shared': 4.1.3
+  "@effect/platform-node-shared": 4.1.3
   # Alchemy asks for ^4.0.5. Held at effect's own version, as the line above is.
-  '@effect/sql-d1': 4.1.3
+  "@effect/sql-d1": 4.1.3
 patchedDependencies:
   # Effect-TS/effect#10539, fixed upstream after 4.1.4. Drop at the release that has it.
   effect@4.1.3: patches/effect@4.1.3.patch
@@ -156,6 +157,7 @@ The new law, as a sketch. The test writer settles the exact lines.
 ```ts
 // A sketch: next/packages/libfabrika/src/processes/ExitReason.types.test.ts
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type { ExitReason } from "./ExitReason.ts";
 
 type Tag = (typeof ExitReason.Type)["_tag"];
@@ -196,12 +198,12 @@ The call `ExitReason.isAnyOf(["typo"])`, where `ExitReason` has the cases `norma
 
 ## Laws
 
-| Law | Lint, type or test | Generator | Plant |
-|---|---|---|---|
-| L1. `isAnyOf` on a tagged union takes only that union's tags: a misspelled tag does not compile, and a right one still narrows | type | type | Run the typecheck on the law's file while effect is still 4.1.2, before the pins move: both assertions fail. The test writer keeps that red output for the review |
-| L2. The carried patch is live on 4.1.3: a passing check builds no shrink candidates (the existing L1, L1b, L2 and L4 in `scripts/effect-arbitrary.test.ts`) | test | fc.integer: the seed, 10 runs, as the file has it | Remove the `effect@4.1.3` row from `patchedDependencies` and install: the existing L1 goes red. The lead runs it outside any box, as the file says |
-| L3. The patch changes no generated case and no shrink path on 4.1.3 (the existing vector L3 in the same file) | test | vector: the 300 cases, their hash and the four shrink counts measured on stock and patched Effect | Replace the generated value with its first shrink, as the file says. If the pinned numbers move on 4.1.3 with no plant, stop and report: do not re-pin |
-| L4. Our jsdocs rule fires on Effect's own source only where it did (law 8 in `oxlint-plugins/jsdocs.test.ts`), now on 4.1.3's 439 public files | test | vector: Effect's own source at the pin, which Effect's checker passes | Leave `number_of_files` at 432: red on 4.1.3. A new file in the fired map is a real difference from Effect's checker: stop and report, do not pin it |
+| Law                                                                                                                                                         | Lint, type or test | Generator                                                                                         | Plant                                                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1. `isAnyOf` on a tagged union takes only that union's tags: a misspelled tag does not compile, and a right one still narrows                              | type               | type                                                                                              | Run the typecheck on the law's file while effect is still 4.1.2, before the pins move: both assertions fail. The test writer keeps that red output for the review |
+| L2. The carried patch is live on 4.1.3: a passing check builds no shrink candidates (the existing L1, L1b, L2 and L4 in `scripts/effect-arbitrary.test.ts`) | test               | fc.integer: the seed, 10 runs, as the file has it                                                 | Remove the `effect@4.1.3` row from `patchedDependencies` and install: the existing L1 goes red. The lead runs it outside any box, as the file says                |
+| L3. The patch changes no generated case and no shrink path on 4.1.3 (the existing vector L3 in the same file)                                               | test               | vector: the 300 cases, their hash and the four shrink counts measured on stock and patched Effect | Replace the generated value with its first shrink, as the file says. If the pinned numbers move on 4.1.3 with no plant, stop and report: do not re-pin            |
+| L4. Our jsdocs rule fires on Effect's own source only where it did (law 8 in `oxlint-plugins/jsdocs.test.ts`), now on 4.1.3's 439 public files              | test               | vector: Effect's own source at the pin, which Effect's checker passes                             | Leave `number_of_files` at 432: red on 4.1.3. A new file in the fired map is a real difference from Effect's checker: stop and report, do not pin it              |
 
 - L1 is a type, since only the compiler can see it. No lint rule is added: a wrong tag is already a
   compile error once the bump lands.
@@ -216,25 +218,25 @@ The call `ExitReason.isAnyOf(["typo"])`, where `ExitReason` has the cases `norma
 
 ## Files
 
-| File | Owner | Product lines expected | What changes |
-|---|---|---|---|
-| `pnpm-workspace.yaml` | tests | tests | Five catalog lines, one override moved, one override added, the patch key and path, one comment. About 10 lines |
-| `pnpm-lock.yaml` | tests | tests | Rewritten by `pnpm install --lockfile-only`. About 350 lines, as the last bump was. In a box, the lead writes it by the lockfile ask |
-| `patches/effect@4.1.3.patch` | tests | tests | `git mv` from the 4.1.2 name. Bytes unchanged |
-| `patches/effect` | tests | tests | Not a file: the patch's name up to its version, as the format check reads it |
-| `.github/ci/package.json` | tests | tests | Its exact `effect` line, 4.1.2 to 4.1.3 |
-| `next/packages/libfabrika/src/processes/ExitReason.types.test.ts` | tests | tests | New: law L1. About 20 lines |
-| `scripts/effect-arbitrary.test.ts` | tests | tests | Line 100's comment says 4.1.3, after L3 is measured unchanged. 1 line |
-| `oxlint-plugins/jsdocs.test.ts` | tests | tests | Law 8's title and file count. About 3 lines |
-| `oxlint-plugins/effect-jsdocs.ts` | tests | tests | None: read only. Its source upstream did not change |
-| `oxlint-plugins/exact-versions.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/processes/ExitReason.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/cloudflare/SettingsRuntime.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/cloudflare/ObjectService.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/settings/JsonSchema.test.ts` | tests | tests | None: run only |
-| `next/packages/libfabrika/src/node/settings/Command.test.ts` | tests | tests | None: run only |
-| `docs/plan/tier-1-detail.md` | lead | docs | Line 890 says the browser package is "at 4.1.2"; it becomes 4.1.3. 1 line |
+| File                                                                        | Owner | Product lines expected | What changes                                                                                                                         |
+| --------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `pnpm-workspace.yaml`                                                       | tests | tests                  | Five catalog lines, one override moved, one override added, the patch key and path, one comment. About 10 lines                      |
+| `pnpm-lock.yaml`                                                            | tests | tests                  | Rewritten by `pnpm install --lockfile-only`. About 350 lines, as the last bump was. In a box, the lead writes it by the lockfile ask |
+| `patches/effect@4.1.3.patch`                                                | tests | tests                  | `git mv` from the 4.1.2 name. Bytes unchanged                                                                                        |
+| `patches/effect`                                                            | tests | tests                  | Not a file: the patch's name up to its version, as the format check reads it                                                         |
+| `.github/ci/package.json`                                                   | tests | tests                  | Its exact `effect` line, 4.1.2 to 4.1.3                                                                                              |
+| `next/packages/libfabrika/src/processes/ExitReason.types.test.ts`           | tests | tests                  | New: law L1. About 20 lines                                                                                                          |
+| `scripts/effect-arbitrary.test.ts`                                          | tests | tests                  | Line 100's comment says 4.1.3, after L3 is measured unchanged. 1 line                                                                |
+| `oxlint-plugins/jsdocs.test.ts`                                             | tests | tests                  | Law 8's title and file count. About 3 lines                                                                                          |
+| `oxlint-plugins/effect-jsdocs.ts`                                           | tests | tests                  | None: read only. Its source upstream did not change                                                                                  |
+| `oxlint-plugins/exact-versions.test.ts`                                     | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/processes/ExitReason.test.ts`                 | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/processes/internal/processTable.laws.test.ts` | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/cloudflare/SettingsRuntime.test.ts`           | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/cloudflare/ObjectService.test.ts`             | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/settings/JsonSchema.test.ts`                  | tests | tests                  | None: run only                                                                                                                       |
+| `next/packages/libfabrika/src/node/settings/Command.test.ts`                | tests | tests                  | None: run only                                                                                                                       |
+| `docs/plan/tier-1-detail.md`                                                | lead  | docs                   | Line 890 says the browser package is "at 4.1.2"; it becomes 4.1.3. 1 line                                                            |
 
 Product lines: 0. No file under `next/`'s source, the lead scripts or today's version changes.
 
@@ -256,7 +258,7 @@ The owner is away, so each is a call with how sure I am.
    code, and the patch applies clean.
 4. **`@effect/tsgo` does not move** (90%). It is a compiled checker with no peer on `effect`. Its
    newer versions add checks, and which checks are on is
-'s work, one check at a time.
+   's work, one check at a time.
 5. **No build step** (85%). Every file here is an exam path, so the tests step owns all of it and a
    builder would have nothing to write. If CI's typecheck or a narrow test shows product code that
    4.1.3 breaks, that is build work: the lead amends this plan with the files and starts a build

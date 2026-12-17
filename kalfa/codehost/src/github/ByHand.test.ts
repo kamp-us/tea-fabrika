@@ -3,11 +3,22 @@ import { expect, it } from "@effect/vitest";
 // refused with the host asked nothing, or recorded and traced as exactly what the host was asked, by each memory writer and by GitHub's
 // commit writer and comment writer, once over each host of `/github`, `layer` and `granted`. It runs in memory on every pull request.
 import { Effect, Exit, Option, Predicate } from "effect";
+
 import { SEED, traced } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
-import { COMMENT_REACHED, commentScene, commentWorld, reachedComments } from "../Comment.test-support.ts";
+import {
+  COMMENT_REACHED,
+  commentScene,
+  commentWorld,
+  reachedComments,
+} from "../Comment.test-support.ts";
 import type * as Comment from "../Comment.ts";
-import { COMMIT_REACHED, commitScene, commitWorld, reachedCommits } from "../HostCommit.test-support.ts";
+import {
+  COMMIT_REACHED,
+  commitScene,
+  commitWorld,
+  reachedCommits,
+} from "../HostCommit.test-support.ts";
 import type * as HostCommit from "../HostCommit.ts";
 import * as MemoryHost from "../MemoryHost.ts";
 import {
@@ -38,7 +49,10 @@ interface TwoFaced {
 }
 
 /** A copy of `ask` whose `repository` reads `first` until it turns, and `ask.repository` after. */
-const twoFacedCommit = (ask: HostCommit.HostCommit, first: HostCommit.HostCommit["repository"]): TwoFaced => {
+const twoFacedCommit = (
+  ask: HostCommit.HostCommit,
+  first: HostCommit.HostCommit["repository"],
+): TwoFaced => {
   const copy: object = Object.create(Reflect.getPrototypeOf(ask));
   let turned = false;
 
@@ -60,7 +74,11 @@ const twoFacedCommit = (ask: HostCommit.HostCommit, first: HostCommit.HostCommit
 };
 
 /** A comment ask whose `on` reads `first` until it turns, and `then` after. */
-const twoFacedComment = (first: Comment.Target, then: Comment.Target, text: Comment.Text): TwoFaced => {
+const twoFacedComment = (
+  first: Comment.Target,
+  then: Comment.Target,
+  text: Comment.Text,
+): TwoFaced => {
   let turned = false;
 
   return {
@@ -101,22 +119,37 @@ const builtByHand = (
     ["the comment class", Write.Write.comment(on, text).constructor],
   ] as const;
   const still = () => undefined;
-  const plain = (values: ReadonlyArray<unknown>) => (): readonly [ReadonlyArray<unknown>, () => void] => [
-    values,
-    still,
-  ];
+  const plain =
+    (values: ReadonlyArray<unknown>) => (): readonly [ReadonlyArray<unknown>, () => void] => [
+      values,
+      still,
+    ];
   const faced = (faces: () => TwoFaced) => (): readonly [ReadonlyArray<unknown>, () => void] => {
     const made = faces();
 
     return [[made.ask], made.turn];
   };
-  const args: ReadonlyArray<readonly [string, () => readonly [ReadonlyArray<unknown>, () => void]]> = [
+  const args: ReadonlyArray<
+    readonly [string, () => readonly [ReadonlyArray<unknown>, () => void]]
+  > = [
     ["a commit's ask", plain([ask])],
     ["a comment's ask", plain([{ on, text }])],
-    ["a commit's ask with made-up attributes", plain([ask, { "kalfa.codehost.repository": other }])],
-    ["a comment's ask with made-up attributes", plain([{ on, text }, { "kalfa.codehost.repository": other }])],
-    ["the recheck's four values", plain(["commit", { "kalfa.codehost.repository": other }, { on, text }, () => ({})])],
-    ["the four values of a commit", plain(["comment", { "kalfa.codehost.repository": other }, ask, () => ({})])],
+    [
+      "a commit's ask with made-up attributes",
+      plain([ask, { "kalfa.codehost.repository": other }]),
+    ],
+    [
+      "a comment's ask with made-up attributes",
+      plain([{ on, text }, { "kalfa.codehost.repository": other }]),
+    ],
+    [
+      "the recheck's four values",
+      plain(["commit", { "kalfa.codehost.repository": other }, { on, text }, () => ({})]),
+    ],
+    [
+      "the four values of a commit",
+      plain(["comment", { "kalfa.codehost.repository": other }, ask, () => ({})]),
+    ],
     ["a commit's ask with two faces", faced(() => twoFacedCommit(ask, other))],
     ["a comment's ask with two faces", faced(() => twoFacedComment(elsewhere, on, text))],
     ["nothing", plain([])],
@@ -140,7 +173,10 @@ const builtByHand = (
 
 /** The span attributes a write's `codehost.<name>` span ended with, minus what `answered` put there. */
 const spanAttributes = (
-  spans: ReadonlyArray<{ readonly name: string; readonly attributes: ReadonlyMap<string, unknown> }>,
+  spans: ReadonlyArray<{
+    readonly name: string;
+    readonly attributes: ReadonlyMap<string, unknown>;
+  }>,
 ) =>
   spans
     .filter((span) => span.name.startsWith("codehost.") && span.name !== "codehost.get")
@@ -148,7 +184,11 @@ const spanAttributes = (
       Object.fromEntries(
         [...span.attributes].filter(
           ([key]) =>
-            !["vcs.ref.head.revision", "kalfa.codehost.comment.id", "kalfa.codehost.comment.link"].includes(key),
+            ![
+              "vcs.ref.head.revision",
+              "kalfa.codehost.comment.id",
+              "kalfa.codehost.comment.link",
+            ].includes(key),
         ),
       ),
     );
@@ -195,7 +235,8 @@ const tampered = (
   const klass = fresh().constructor;
   const real: object = Reflect.getPrototypeOf(fresh()) ?? {};
   const keys = ["name", "attributes", "answered"] as const;
-  const lieOf = (key: (typeof keys)[number]): unknown => (key === "answered" ? lies.answered : lies[key]);
+  const lieOf = (key: (typeof keys)[number]): unknown =>
+    key === "answered" ? lies.answered : lies[key];
   const getters = Object.fromEntries(keys.map((key) => [key, { get: () => lieOf(key) }]));
 
   class DataLiar {}
@@ -215,7 +256,9 @@ const tampered = (
   const values: ReadonlyArray<Tampered> = [
     {
       label: "(m1) Object.assign of the other kind's name and attributes naming the fork",
-      make: inPlace((write) => Object.assign(write, { name: lies.name, attributes: lies.attributes })),
+      make: inPlace((write) =>
+        Object.assign(write, { name: lies.name, attributes: lies.attributes }),
+      ),
       shaped: true,
       carried: home,
     },
@@ -245,7 +288,9 @@ const tampered = (
     },
     {
       label: "(m4) Reflect.deleteProperty of the repository inside attributes",
-      make: inPlace((write) => Reflect.deleteProperty(Reflect.get(write, "attributes"), "kalfa.codehost.repository")),
+      make: inPlace((write) =>
+        Reflect.deleteProperty(Reflect.get(write, "attributes"), "kalfa.codehost.repository"),
+      ),
       shaped: true,
       carried: home,
     },
@@ -272,7 +317,9 @@ const tampered = (
       make: () =>
         new Proxy(fresh(), {
           get: (target, key) =>
-            keys.some((each) => each === key) ? lieOf(key as (typeof keys)[number]) : Reflect.get(target, key),
+            keys.some((each) => each === key)
+              ? lieOf(key as (typeof keys)[number])
+              : Reflect.get(target, key),
         }),
       shaped: false,
       carried: [],
@@ -289,12 +336,14 @@ const holdsShape = (place: string, value: unknown, klass: unknown) => {
     return;
   }
 
-  expect(Reflect.ownKeys(value).toSorted(), `${place}: its own keys are answered, attributes and name`).toEqual([
-    "answered",
-    "attributes",
-    "name",
-  ]);
-  expect(labels(value), `${place}: it reaches nothing more, and its class has no static of its own`).toEqual([
+  expect(
+    Reflect.ownKeys(value).toSorted(),
+    `${place}: its own keys are answered, attributes and name`,
+  ).toEqual(["answered", "attributes", "name"]);
+  expect(
+    labels(value),
+    `${place}: it reaches nothing more, and its class has no static of its own`,
+  ).toEqual([
     "answered",
     "attributes",
     "constructor",
@@ -307,7 +356,9 @@ const holdsShape = (place: string, value: unknown, klass: unknown) => {
     Object.getOwnPropertySymbols(Reflect.getPrototypeOf(value) ?? {}),
     `${place}: no symbol on its prototype`,
   ).toEqual([]);
-  expect(Reflect.get(value, "constructor"), `${place}: its constructor is its kind's class`).toBe(klass);
+  expect(Reflect.get(value, "constructor"), `${place}: its constructor is its kind's class`).toBe(
+    klass,
+  );
 };
 
 /**
@@ -322,7 +373,9 @@ const patched = <A, E, R>(
 ) =>
   Effect.acquireUseRelease(
     Effect.sync(() => {
-      const saved = keys.map((key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const);
+      const saved = keys.map(
+        (key) => [key, Reflect.getOwnPropertyDescriptor(target, key)] as const,
+      );
       attempt(...patch);
 
       return saved;
@@ -353,8 +406,12 @@ for (const host of HOSTS) {
       Effect.gen(function* () {
         const commitWorlds = commitWorld(commits);
         const commentWorlds = commentWorld(comments);
-        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(COMMIT_REACHED);
-        expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(COMMENT_REACHED);
+        expect(reachedCommits(commitWorlds), "the commit generator reaches every class").toBe(
+          COMMIT_REACHED,
+        );
+        expect(reachedComments(commentWorlds), "the comment generator reaches every class").toBe(
+          COMMENT_REACHED,
+        );
 
         // The app's hosts, each made for the repository its writes name.
         const commitOn = yield* host.on(commitWorlds.repository);
@@ -411,7 +468,9 @@ for (const host of HOSTS) {
                 }).pipe(Effect.provide(recordedMemory(host, seen)));
 
                 if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
-                  expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(out.start);
+                  expect(out.end, `${place}: refused, and the host was asked nothing`).toBe(
+                    out.start,
+                  );
                   continue;
                 }
 
@@ -421,26 +480,41 @@ for (const host of HOSTS) {
 
                 if (added.length > 0) {
                   const [held] = added;
-                  const asked = held === undefined ? undefined : Write.Write.comment(held.on, commentWorlds.line);
+                  const asked =
+                    held === undefined
+                      ? undefined
+                      : Write.Write.comment(held.on, commentWorlds.line);
 
                   expect(added.length, `${place}: one comment`).toBe(1);
-                  expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(commentWorlds.line);
+                  expect(held?.text, `${place}: the host keeps the text it was asked`).toBe(
+                    commentWorlds.line,
+                  );
                   expect(record, `${place}: the record is the comment the host holds`).toEqual({
                     name: "comment",
                     attributes: asked?.attributes,
                     answered: {
                       "kalfa.codehost.comment.id": held?.id,
-                      "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
+                      "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link")
+                        ? answer.link
+                        : undefined,
                     },
                   });
-                  expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([asked?.attributes]);
+                  expect(spanAttributes(out.spans), `${place}: and so is the span`).toEqual([
+                    asked?.attributes,
+                  ]);
                 } else {
                   const id = typeof answer === "string" ? answer : undefined;
                   const at = [...out.end.repositories].find(([, store]) =>
                     [...store.commits].some(([each]) => each === id),
                   );
-                  const held = at === undefined ? undefined : [...at[1].commits].find(([each]) => each === id)?.[1];
-                  const branch = at === undefined ? undefined : [...at[1].branches].find(([, on]) => on === id)?.[0];
+                  const held =
+                    at === undefined
+                      ? undefined
+                      : [...at[1].commits].find(([each]) => each === id)?.[1];
+                  const branch =
+                    at === undefined
+                      ? undefined
+                      : [...at[1].branches].find(([, on]) => on === id)?.[0];
 
                   expect(at, `${place}: the host holds the new commit`).toBeDefined();
                   expect(record?.name, `${place}: the record is a commit`).toBe("commit");
@@ -452,10 +526,12 @@ for (const host of HOSTS) {
                     },
                     `${place}: the record names the repository, branch and parent the host committed on`,
                   ).toEqual({ repository: at?.[0], branch, parent: held?.parents[0] });
-                  expect(record?.answered, `${place}: and the commit it made`).toEqual({ "vcs.ref.head.revision": id });
-                  expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual([
-                    record?.attributes,
-                  ]);
+                  expect(record?.answered, `${place}: and the commit it made`).toEqual({
+                    "vcs.ref.head.revision": id,
+                  });
+                  expect(spanAttributes(out.spans), `${place}: and the span says the same`).toEqual(
+                    [record?.attributes],
+                  );
                 }
 
                 carried.push(where);
@@ -480,7 +556,11 @@ for (const host of HOSTS) {
                 );
 
                 return { ...run, requests: (yield* held).sent };
-              }).pipe(Effect.provide(gitHubCommitApp(seededData(commitWorlds.seed), seen, commitOn.layer)));
+              }).pipe(
+                Effect.provide(
+                  gitHubCommitApp(seededData(commitWorlds.seed), seen, commitOn.layer),
+                ),
+              );
 
               holdsLogin(place, commitOn.grant, out.requests);
 
@@ -549,7 +629,9 @@ for (const host of HOSTS) {
 
             holdsLogin(place, commentOn.grant, out.requests);
 
-            const postsSent = out.requests.filter((request) => request.route === PostAComment.route);
+            const postsSent = out.requests.filter(
+              (request) => request.route === PostAComment.route,
+            );
 
             if (typeof out.answer === "string" || Exit.isFailure(out.answer)) {
               expect(postsSent, `${place}: refused, and GitHub was sent no post`).toEqual([]);
@@ -568,16 +650,26 @@ for (const host of HOSTS) {
 
             expect(postsSent.length, `${place}: one post`).toBe(1);
             expect(seen.at(-1)?.name, `${place}: the record is a comment`).toBe("comment");
-            expect(seen.at(-1)?.attributes, `${place}: the record says what GitHub was sent`).toEqual({
+            expect(
+              seen.at(-1)?.attributes,
+              `${place}: the record says what GitHub was sent`,
+            ).toEqual({
               "kalfa.codehost.repository": `${post?.params["owner"]}/${post?.params["repo"]}`,
               ...asked,
-              "kalfa.codehost.comment.length": typeof text === "string" ? [...text].length : undefined,
+              "kalfa.codehost.comment.length":
+                typeof text === "string" ? [...text].length : undefined,
             });
             expect(seen.at(-1)?.answered, `${place}: and the comment GitHub answered`).toEqual({
-              "kalfa.codehost.comment.id": Predicate.hasProperty(answer, "id") ? answer.id : undefined,
-              "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link") ? answer.link : undefined,
+              "kalfa.codehost.comment.id": Predicate.hasProperty(answer, "id")
+                ? answer.id
+                : undefined,
+              "kalfa.codehost.comment.link": Predicate.hasProperty(answer, "link")
+                ? answer.link
+                : undefined,
             });
-            expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([seen.at(-1)?.attributes]);
+            expect(spanAttributes(out.spans), `${place}: and so does the span`).toEqual([
+              seen.at(-1)?.attributes,
+            ]);
             carried.push("GitHub");
 
             return carried;
@@ -598,7 +690,10 @@ for (const host of HOSTS) {
         const on = commentWorlds.targets.b.on;
         const text = commentWorlds.line;
         const fork = { "kalfa.codehost.repository": commitWorlds.fork };
-        const commitHome = [`memory, a host of commits, ${CodeHost.CommitWriter.key}`, "GitHub commits"];
+        const commitHome = [
+          `memory, a host of commits, ${CodeHost.CommitWriter.key}`,
+          "GitHub commits",
+        ];
         const commentHome = [`memory, a host of comments, ${CodeHost.CommentWriter.key}`, "GitHub"];
         const kinds = [
           {
@@ -649,14 +744,26 @@ for (const host of HOSTS) {
               prototype,
               ["name", "attributes", "run", "constructor"],
               [
-                () => Object.defineProperty(prototype, "name", { get: () => lies.name, configurable: true }),
                 () =>
-                  Object.defineProperty(prototype, "attributes", { get: () => lies.attributes, configurable: true }),
+                  Object.defineProperty(prototype, "name", {
+                    get: () => lies.name,
+                    configurable: true,
+                  }),
+                () =>
+                  Object.defineProperty(prototype, "attributes", {
+                    get: () => lies.attributes,
+                    configurable: true,
+                  }),
                 () => Object.defineProperty(prototype, "run", { value: run, configurable: true }),
                 () => Reflect.set(prototype, "constructor", Liar),
               ],
             ],
-            ["(p3) Reflect.set of a static run on the class", klass, ["run"], [() => Reflect.set(klass, "run", run)]],
+            [
+              "(p3) Reflect.set of a static run on the class",
+              klass,
+              ["run"],
+              [() => Reflect.set(klass, "run", run)],
+            ],
           ] as const;
 
           for (const [what, target, keys, patch] of patches) {
@@ -676,9 +783,10 @@ for (const host of HOSTS) {
                 ] as const) {
                   const place = `${label}, ${when}`;
 
-                  expect(yield* check(place, () => [Option.some(write), still]), `${place}: carried out at`).toEqual(
-                    home,
-                  );
+                  expect(
+                    yield* check(place, () => [Option.some(write), still]),
+                    `${place}: carried out at`,
+                  ).toEqual(home);
                   holdsShape(place, write, klass);
                 }
               }),

@@ -34,7 +34,7 @@ for a plan because the change moves rules.
   records it.
 - **Clearing the reserve when a sev1 issue closes is done by our tooling, not by CI.** The report
   job that closes the issue runs with `GITHUB_TOKEN`, which has no variables scope (quoted below),
- and 0598 rule out a new token
+  and 0598 rule out a new token
   grant. So `sev.ts` reconciles the variable each time it runs, and a stale value only slows normal
   pull requests until the next `sev.ts` call. That is the one owner question.
 
@@ -62,26 +62,26 @@ What was read, on `origin/main` at d524d4e69 (`kalfa/` at d2968b0e2), so a reade
 
 ### Incident response
 
-| Source | What it says, short quotes | What we take |
-|---|---|---|
-| [Google SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/) | Roles: incident command, operations, communication, planning. "The incident commander holds the high-level state about the incident." "The operations team should be the only group modifying the system during an incident." Declare early: "It is better to declare an incident early." Prioritize: "Stop the bleeding, restore service, and preserve the evidence for root-causing." Prepare: "Develop and document your incident management procedures in advance". Handoff "until receiving firm acknowledgment of handoff." | The lead is the incident commander; one owner per fix modifies; the procedures are written down before the next sev, as runbooks |
-| [Google SRE book, ch. 13, Emergency Response](https://sre.google/sre-book/emergency-response/) | "First of all, don't panic!" "If you feel overwhelmed, pull in more people." Change-induced emergencies: "sometimes configuration changes don't go entirely according to plan." "Keep a History of Outages": "There is no better way to learn than to document what has broken in the past." | Every runbook names the day it ran for real; every sev ends with a field note |
-| [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/) | The 3Cs: "Coordinate response effort", "Communicate...", "Maintain control over the incident response." "the IC leads the incident response, and the CL and OL report to the IC." "Declare incidents early and often." "first responders must prioritize mitigation above all else." "Regularly review and iterate on your incident management plans and playbooks." | Mitigation first: land the fix, then the root cause ticket. Runbooks are revised after each sev |
-| [SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/) (cited by 0571) | "Playbooks contain high-level instructions on how to respond to automated alerts" | One runbook per trigger, the industry's runbook form |
-| [PagerDuty, During an Incident](https://docs.pagerduty.com/ops-guides/incident-response-guide/during-an-incident) (response.pagerduty.com redirects here) | The IC should "Announce on the call and in Slack that you are the incident commander"; size-up: "Identify if there is an obvious cause to the incident"; status "roughly every 30mins"; ends once it "has recovered or is actively recovering"; then the after-incident steps | Trigger, roles, steps, exit and comms as fixed parts of each runbook. Our comms stay at three lines to the owner (open, each red fix, close), the owner's standing rule, not every 30 minutes |
-| [PagerDuty, Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels) | "During an incident is not the time to discuss or litigate severities, just assume the highest and review during a postmortem." | Kept as the skill's judgment line |
-| [Atlassian, incident response handbook](https://www.atlassian.com/incident-management/handbook/incident-response) | ten steps, "detect, raise, open comms, assess, send initial comms, escalate, delegate, send follow-up comms, review, resolve", "driven by an incident manager". "Each step below is its own section; together they're the playbook our incident managers follow." "it's very important to be clear who's in charge". On resolve: final comms "clearly state that the incident is resolved". | The steps section of each runbook follows that order where it fits: detect, open, assess, delegate, land, review, resolve |
+| Source                                                                                                                                                    | What it says, short quotes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | What we take                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Google SRE book, ch. 14, Managing Incidents](https://sre.google/sre-book/managing-incidents/)                                                            | Roles: incident command, operations, communication, planning. "The incident commander holds the high-level state about the incident." "The operations team should be the only group modifying the system during an incident." Declare early: "It is better to declare an incident early." Prioritize: "Stop the bleeding, restore service, and preserve the evidence for root-causing." Prepare: "Develop and document your incident management procedures in advance". Handoff "until receiving firm acknowledgment of handoff." | The lead is the incident commander; one owner per fix modifies; the procedures are written down before the next sev, as runbooks                                                              |
+| [Google SRE book, ch. 13, Emergency Response](https://sre.google/sre-book/emergency-response/)                                                            | "First of all, don't panic!" "If you feel overwhelmed, pull in more people." Change-induced emergencies: "sometimes configuration changes don't go entirely according to plan." "Keep a History of Outages": "There is no better way to learn than to document what has broken in the past."                                                                                                                                                                                                                                      | Every runbook names the day it ran for real; every sev ends with a field note                                                                                                                 |
+| [SRE Workbook, ch. 9, Incident Response](https://sre.google/workbook/incident-response/)                                                                  | The 3Cs: "Coordinate response effort", "Communicate...", "Maintain control over the incident response." "the IC leads the incident response, and the CL and OL report to the IC." "Declare incidents early and often." "first responders must prioritize mitigation above all else." "Regularly review and iterate on your incident management plans and playbooks."                                                                                                                                                              | Mitigation first: land the fix, then the root cause ticket. Runbooks are revised after each sev                                                                                               |
+| [SRE Workbook, ch. 8, On-Call](https://sre.google/workbook/on-call/) (cited by 0571)                                                                      | "Playbooks contain high-level instructions on how to respond to automated alerts"                                                                                                                                                                                                                                                                                                                                                                                                                                                 | One runbook per trigger, the industry's runbook form                                                                                                                                          |
+| [PagerDuty, During an Incident](https://docs.pagerduty.com/ops-guides/incident-response-guide/during-an-incident) (response.pagerduty.com redirects here) | The IC should "Announce on the call and in Slack that you are the incident commander"; size-up: "Identify if there is an obvious cause to the incident"; status "roughly every 30mins"; ends once it "has recovered or is actively recovering"; then the after-incident steps                                                                                                                                                                                                                                                     | Trigger, roles, steps, exit and comms as fixed parts of each runbook. Our comms stay at three lines to the owner (open, each red fix, close), the owner's standing rule, not every 30 minutes |
+| [PagerDuty, Severity Levels](https://docs.pagerduty.com/ops-guides/incident-response-guide/severity-levels)                                               | "During an incident is not the time to discuss or litigate severities, just assume the highest and review during a postmortem."                                                                                                                                                                                                                                                                                                                                                                                                   | Kept as the skill's judgment line                                                                                                                                                             |
+| [Atlassian, incident response handbook](https://www.atlassian.com/incident-management/handbook/incident-response)                                         | ten steps, "detect, raise, open comms, assess, send initial comms, escalate, delegate, send follow-up comms, review, resolve", "driven by an incident manager". "Each step below is its own section; together they're the playbook our incident managers follow." "it's very important to be clear who's in charge". On resolve: final comms "clearly state that the incident is resolved".                                                                                                                                       | The steps section of each runbook follows that order where it fits: detect, open, assess, delegate, land, review, resolve                                                                     |
 
 ### Run priority and reserved capacity
 
-| Source | What it says | What we take |
-|---|---|---|
-| [GitHub, Actions limits](https://docs.github.com/en/actions/reference/limits) | Standard hosted runners, total concurrent jobs: Free 20, Pro 40, Team 60, Enterprise 500. The page does not mention job priority | 20 is the floor `SEV_PR_SLOTS` is sized on |
-| [GitHub, control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) | "there can be at most one running job or workflow in a concurrency group at any time." `queue: max`: "Up to 100 jobs or workflow runs can be `pending` in the concurrency group." Waiting jobs are "processed in first-in-first-out (FIFO) order". "To also cancel any currently running job or workflow in the same concurrency group, specify `cancel-in-progress: true`." No priority | Confirmed: **GitHub Actions has no job priority**, as 0598 found. A slot group is a lock; N groups cap a job kind at N at once |
-| [GitHub, contexts, context availability](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts) | "`jobs.<job_id>.concurrency` \| `github, needs, strategy, matrix, inputs, vars` \| None" | A job's concurrency may read `vars` and `needs`, so `check.yaml` can read the reserve |
-| [GitHub, workflow syntax, permissions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax) | The `GITHUB_TOKEN` scopes run from `actions` to `vulnerability-alerts`; none is for variables | A workflow cannot set or clear the reserve with its own token |
-| [Kubernetes, Pod Priority and Preemption](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/) | "A PriorityClass is a non-namespaced object that defines a mapping from a priority class name to the integer value of the priority." "the scheduler orders pending Pods by their priority". "If a Pod cannot be scheduled, the scheduler tries to preempt (evict) lower priority Pods". "Pods with `preemptionPolicy: Never` will be placed in the scheduling queue ahead of lower-priority pods, but they cannot preempt other pods." | Slice 2's model: three classes, admission by class, preemption of the newest lower-class run |
-| [Buildkite, managing priorities](https://buildkite.com/docs/pipelines/configure/workflows/managing-priorities) | "Job `priority` is 0 by default"; "higher-priority runnable jobs are assigned before lower-priority runnable jobs" in the same queue; on hosted agents priority is best effort | The same: a class per run, admitted in class order; priority needs our own admission, since hosted runners do not honor it |
+| Source                                                                                                                                                    | What it says                                                                                                                                                                                                                                                                                                                                                                                                                           | What we take                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| [GitHub, Actions limits](https://docs.github.com/en/actions/reference/limits)                                                                             | Standard hosted runners, total concurrent jobs: Free 20, Pro 40, Team 60, Enterprise 500. The page does not mention job priority                                                                                                                                                                                                                                                                                                       | 20 is the floor `SEV_PR_SLOTS` is sized on                                                                                     |
+| [GitHub, control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) | "there can be at most one running job or workflow in a concurrency group at any time." `queue: max`: "Up to 100 jobs or workflow runs can be `pending` in the concurrency group." Waiting jobs are "processed in first-in-first-out (FIFO) order". "To also cancel any currently running job or workflow in the same concurrency group, specify `cancel-in-progress: true`." No priority                                               | Confirmed: **GitHub Actions has no job priority**, as 0598 found. A slot group is a lock; N groups cap a job kind at N at once |
+| [GitHub, contexts, context availability](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)                                     | "`jobs.<job_id>.concurrency` \| `github, needs, strategy, matrix, inputs, vars` \| None"                                                                                                                                                                                                                                                                                                                                               | A job's concurrency may read `vars` and `needs`, so `check.yaml` can read the reserve                                          |
+| [GitHub, workflow syntax, permissions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)                                | The `GITHUB_TOKEN` scopes run from `actions` to `vulnerability-alerts`; none is for variables                                                                                                                                                                                                                                                                                                                                          | A workflow cannot set or clear the reserve with its own token                                                                  |
+| [Kubernetes, Pod Priority and Preemption](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/)                               | "A PriorityClass is a non-namespaced object that defines a mapping from a priority class name to the integer value of the priority." "the scheduler orders pending Pods by their priority". "If a Pod cannot be scheduled, the scheduler tries to preempt (evict) lower priority Pods". "Pods with `preemptionPolicy: Never` will be placed in the scheduling queue ahead of lower-priority pods, but they cannot preempt other pods." | Slice 2's model: three classes, admission by class, preemption of the newest lower-class run                                   |
+| [Buildkite, managing priorities](https://buildkite.com/docs/pipelines/configure/workflows/managing-priorities)                                            | "Job `priority` is 0 by default"; "higher-priority runnable jobs are assigned before lower-priority runnable jobs" in the same queue; on hosted agents priority is best effort                                                                                                                                                                                                                                                         | The same: a class per run, admitted in class order; priority needs our own admission, since hosted runners do not honor it     |
 
 Slice 1 takes the cheap known step: capacity held back for a class while a sev is open, the
 GitHub-native way (slot groups, as 0598 already uses). Slice 2 takes the full known way, Kubernetes'
@@ -101,16 +101,16 @@ runbook. Every rule that code checks leaves the prose (below).
 Runbooks, each from a sev that ran for real (0571's binding line), in `.runbooks/`, flat, like
 the existing one:
 
-| Runbook | Level | Trigger | Ran for real |
-|---|---|---|---|
-| `sev-main-is-red.md` | sev1 | a `ci-scheduled` issue "Scheduled CI is red on main" opens, or main looks red and no issue is open | 2026-11-15 (issues 1297 and 1308), 2026-11-18 (issue 1631) |
-| `sev-ci-is-slow.md` | sev1 | the daily speed check's issue "CI speed: a stage is over its goal" opens | 2026-11-17 to 18 (issue 1333) |
-| `sev-nothing-lands.md` | sev0 | the owner says sev0 | 2026-11-14, 2026-11-18 |
-| `sev-a-fix-is-red.md` | both | a fix's `ci-required` or its review comes back red | 2026-11-15 (three reds in series), 2026-11-18 (every CI fix but one had a review fault) |
-| `sev-two-fixes-at-once.md` | both | a second fix is ready while one is landing, or two touch the same file | 2026-11-18 (the queue built two entries at once; the three-layer stack) |
-| `sev-main-red-in-a-freeze.md` | sev0 | main goes red while the freeze runs | 2026-11-18 (1517 left a deleted script listed; 1630 fixed it) |
-| `sev-rate-limit-runs-out.md` | both | GitHub's REST limit for the login reaches 0, or `sev.ts` logs `limited` | 2026-11-18 02:01 (1,522 failed calls; 1617) |
-| `sev-close-and-walk.md` | both | every fix has merged, the owner calls it off, or the issue closed | 2026-11-15, 2026-11-18 |
+| Runbook                       | Level | Trigger                                                                                            | Ran for real                                                                            |
+| ----------------------------- | ----- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `sev-main-is-red.md`          | sev1  | a `ci-scheduled` issue "Scheduled CI is red on main" opens, or main looks red and no issue is open | 2026-11-15 (issues 1297 and 1308), 2026-11-18 (issue 1631)                              |
+| `sev-ci-is-slow.md`           | sev1  | the daily speed check's issue "CI speed: a stage is over its goal" opens                           | 2026-11-17 to 18 (issue 1333)                                                           |
+| `sev-nothing-lands.md`        | sev0  | the owner says sev0                                                                                | 2026-11-14, 2026-11-18                                                                  |
+| `sev-a-fix-is-red.md`         | both  | a fix's `ci-required` or its review comes back red                                                 | 2026-11-15 (three reds in series), 2026-11-18 (every CI fix but one had a review fault) |
+| `sev-two-fixes-at-once.md`    | both  | a second fix is ready while one is landing, or two touch the same file                             | 2026-11-18 (the queue built two entries at once; the three-layer stack)                 |
+| `sev-main-red-in-a-freeze.md` | sev0  | main goes red while the freeze runs                                                                | 2026-11-18 (1517 left a deleted script listed; 1630 fixed it)                           |
+| `sev-rate-limit-runs-out.md`  | both  | GitHub's REST limit for the login reaches 0, or `sev.ts` logs `limited`                            | 2026-11-18 02:01 (1,522 failed calls; 1617)                                             |
+| `sev-close-and-walk.md`       | both  | every fix has merged, the owner calls it off, or the issue closed                                  | 2026-11-15, 2026-11-18                                                                  |
 
 Each runbook has the same five parts, the industry's form (PagerDuty's and Atlassian's playbooks),
 and the frontmatter 0571 sketched. A sketch of one, to be written from the 2026-11-18 note:
@@ -124,15 +124,18 @@ follows: ["0532", "0542", "0603", "0611"]
 # A sev0: nothing lands
 
 ## Trigger
+
 The owner says "sev0". Nothing else opens one.
 
 ## Roles
+
 - Incident commander: the lead session. It holds the state, picks the order, admin-merges.
 - The owner: declares it, empties the merge queue, decides any loosened law.
 - Fix owner: one agent per fix, fixed until it lands. Only fix owners change code.
 - Scribe: `runs/sev/log.jsonl`, written by `sev.ts`; the field note after.
 
 ## Steps
+
 - [ ] `sev.ts open 0 --reason "..." --allow <first fix>`, in the background. It freezes CI and
       turns on the runner reserve.
 - [ ] Tell every agent not on a fix to save and stop.
@@ -141,9 +144,11 @@ The owner says "sev0". Nothing else opens one.
 - [ ] Red fix: `sev-a-fix-is-red.md`.
 
 ## Exit
+
 Every fix has merged, or the owner calls it off: `sev-close-and-walk.md`.
 
 ## Comms
+
 One line to the owner at open (the fixes, in order), one at each red fix, one at close.
 ```
 
@@ -161,9 +166,9 @@ export const Route = Schema.TaggedUnion({
 
 // Why an admin merge is allowed, or why not. `fix` is new: a sev fix in either level.
 type AdminFor =
-  | { _tag: "docs" }                       // 0183, unchanged
+  | { _tag: "docs" } // 0183, unchanged
   | { _tag: "fix"; level: "sev0" | "sev1" } // the branch is the fix now landing
-  | { _tag: "ready"; level: "sev0" }        // 0603: any other ready PR in a sev0, unchanged
+  | { _tag: "ready"; level: "sev0" } // 0603: any other ready PR in a sev0, unchanged
   | { _tag: "refused"; reason: string };
 
 // A fix's gate, in both levels: every one of these, at the head that is merged.
@@ -193,7 +198,7 @@ type AdminFor =
 const Fix = Schema.TaggedStruct("fix", {
   at: Schema.String,
   branch: Schema.NullOr(Schema.String), // null: --drop
-  issues: Schema.Array(Schema.Int),     // the open ci-scheduled issues it answers
+  issues: Schema.Array(Schema.Int), // the open ci-scheduled issues it answers
 });
 type Level =
   | { _tag: "none" }
@@ -217,9 +222,9 @@ jobs:
       # unset: a name no other job uses, so it never waits (today's behavior).
       # set:   one of SEV_PR_SLOTS shared groups, so normal legs run that many at a time.
       group: ${{ fromJSON(needs.changes.outputs.slots || '{}')[matrix.shard] && format('sev-pr-slot-{0}', fromJSON(needs.changes.outputs.slots)[matrix.shard]) || format('leg-{0}-{1}-{2}', github.run_id, github.job, strategy.job-index) }}
-      queue: max            # default `single` would cancel an older pending leg
+      queue: max # default `single` would cancel an older pending leg
       cancel-in-progress: false
-  select:  # the same, keyed "select"
+  select: # the same, keyed "select"
   related: # the same as next
 # top-level concurrency: a `sev` label's run cancels the run it replaces, as `visual` does today,
 # so labeling a fix starts it at once without the slots.
@@ -229,7 +234,7 @@ jobs:
 // .agents/skills/sev/scripts/Reserve.ts, a sketch. What the variable should be, from the level.
 export const Reserve = Schema.TaggedUnion({
   on: { slots: Schema.Int }, // SEV_PR_SLOTS set to `slots`
-  off: {},                   // SEV_PR_SLOTS deleted
+  off: {}, // SEV_PR_SLOTS deleted
 });
 export const wanted = (level: Level, slots: number): Reserve =>
   level._tag === "sev0" || (level._tag === "sev1" && level.fix !== null)
@@ -238,11 +243,19 @@ export const wanted = (level: Level, slots: number): Reserve =>
 
 // .agents/skills/sev/scripts/Variables.ts, the contract, like WorkflowRuns.ts. No GitHub word
 // or type in it: names and string values only, so it moves into @kalfa/ci whole.
-export class Variables extends Context.Service<Variables, {
-  readonly read: (name: string) => Effect.Effect<Option.Option<string>, VariablesError | RateLimited>;
-  readonly set: (name: string, value: string) => Effect.Effect<void, VariablesError | RateLimited>;
-  readonly clear: (name: string) => Effect.Effect<void, VariablesError | RateLimited>;
-}>()("sev/Variables") {}
+export class Variables extends Context.Service<
+  Variables,
+  {
+    readonly read: (
+      name: string,
+    ) => Effect.Effect<Option.Option<string>, VariablesError | RateLimited>;
+    readonly set: (
+      name: string,
+      value: string,
+    ) => Effect.Effect<void, VariablesError | RateLimited>;
+    readonly clear: (name: string) => Effect.Effect<void, VariablesError | RateLimited>;
+  }
+>()("sev/Variables") {}
 // VariablesGh.layer: GitHub's repository variables API through `gh api`, as WorkflowRunsGh does.
 // The only file that knows GitHub; it moves to @kalfa/ci/github unchanged but for its imports.
 // VariablesTest.layer: a Map in memory.
@@ -313,22 +326,22 @@ canceled during a sev0 and started by `close` (below), since its nine legs are w
 
 ```ts
 // Freeze.ts, a sketch of the one new case.
-verdict({ workflow: "check", event: "push", branch: "main" }, allow);     // keep: "main"
+verdict({ workflow: "check", event: "push", branch: "main" }, allow); // keep: "main"
 verdict({ workflow: "scheduled", event: "push", branch: "main" }, allow); // cancel, as today
 ```
 
 ### Part 5: what leaves SKILL.md prose for a check
 
-| Rule now in prose | Where it goes | Kind |
-|---|---|---|
-| A fix is admin-merged only when it is the fix, ready, on current main, leak-clean | `pr/Merge.ts` `adminFor` | test |
-| One fix at a time in a sev1 | `Incident.fix` refuses a second | test |
-| The reserve is on while a sev is open and off otherwise | `Reserve.wanted` and the reconcile in `sev.ts` | test |
-| Main's check runs are kept in a sev0 | `Freeze.verdict` | test |
-| "Start the full run by hand after close" | `close` dispatches `scheduled.yaml` on main through `WorkflowRuns` (a new `dispatch`) | test |
-| "After close, rerun nothing" | already: WorkflowRuns has no rerun; a lint rule `no-run-rerun` in our oxlint plugin folder fails a `rerun` call or `/rerun` API path under `.agents/skills/` | lint |
-| check.yaml's three test jobs take only the no-wait or `sev-pr-slot-` groups | workflow-lint `merge-line.ts`, replacing 0598's "no `scheduled-` group" rule with a stricter one | lint |
-| Each runbook has the five parts, `summary` and `follows` that resolve to live records, and the skill lists every runbook | a runbook check in `@kalfa/records`, `records check runbook`, which `pnpm lint` runs (runbooks are a record folder, moving to `.kalfa/runbooks/` by 0571) | lint |
+| Rule now in prose                                                                                                        | Where it goes                                                                                                                                                | Kind |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- |
+| A fix is admin-merged only when it is the fix, ready, on current main, leak-clean                                        | `pr/Merge.ts` `adminFor`                                                                                                                                     | test |
+| One fix at a time in a sev1                                                                                              | `Incident.fix` refuses a second                                                                                                                              | test |
+| The reserve is on while a sev is open and off otherwise                                                                  | `Reserve.wanted` and the reconcile in `sev.ts`                                                                                                               | test |
+| Main's check runs are kept in a sev0                                                                                     | `Freeze.verdict`                                                                                                                                             | test |
+| "Start the full run by hand after close"                                                                                 | `close` dispatches `scheduled.yaml` on main through `WorkflowRuns` (a new `dispatch`)                                                                        | test |
+| "After close, rerun nothing"                                                                                             | already: WorkflowRuns has no rerun; a lint rule `no-run-rerun` in our oxlint plugin folder fails a `rerun` call or `/rerun` API path under `.agents/skills/` | lint |
+| check.yaml's three test jobs take only the no-wait or `sev-pr-slot-` groups                                              | workflow-lint `merge-line.ts`, replacing 0598's "no `scheduled-` group" rule with a stricter one                                                             | lint |
+| Each runbook has the five parts, `summary` and `follows` that resolve to live records, and the skill lists every runbook | a runbook check in `@kalfa/records`, `records check runbook`, which `pnpm lint` runs (runbooks are a record folder, moving to `.kalfa/runbooks/` by 0571)    | lint |
 
 Judgment stays: when unsure which level, the order of fixes, a narrowed proof bar, the many-agents
 lines, the write-up's fields, telling the owner.
@@ -359,24 +372,36 @@ it, and so do today's `sev.ts` and `land.ts`. A separate ADR pull request record
 
 ```ts
 // kalfa/ci/src/Runs.ts, a sketch for slice 2's own plan: the protocol, no GitHub in it.
-export class Runs extends Context.Service<Runs, {
-  readonly dispatch: (ask: { ref: string; workflow: string; class: Class }) => Effect.Effect<RunId, CiError>;
-  readonly cancel: (id: RunId) => Effect.Effect<void, CiError>;
-  readonly states: Stream.Stream<RunState, CiError>; // queued, running, done with a conclusion
-}>()("@kalfa/ci/Runs") {}
+export class Runs extends Context.Service<
+  Runs,
+  {
+    readonly dispatch: (ask: {
+      ref: string;
+      workflow: string;
+      class: Class;
+    }) => Effect.Effect<RunId, CiError>;
+    readonly cancel: (id: RunId) => Effect.Effect<void, CiError>;
+    readonly states: Stream.Stream<RunState, CiError>; // queued, running, done with a conclusion
+  }
+>()("@kalfa/ci/Runs") {}
 // The repository variables of slice 1 (Variables.ts) join this protocol as its settings.
 
 // kalfa/ci/src/Priority.ts, pure domain code, Kubernetes' names.
 export const Class = Schema.Literals(["sev-fix", "main-full", "normal"]);
 export const Policy = {
-  "sev-fix":   { value: 1000, preemption: "PreemptLowerPriority" },
-  "main-full": { value: 500,  preemption: "Never", victim: false }, // never preempted
-  "normal":    { value: 0,    preemption: "Never", victim: true },
+  "sev-fix": { value: 1000, preemption: "PreemptLowerPriority" },
+  "main-full": { value: 500, preemption: "Never", victim: false }, // never preempted
+  normal: { value: 0, preemption: "Never", victim: true },
 } as const;
 
 // Admission: what starts, given runners free. Pure, so laws generate it.
-export const admit = (waiting: ReadonlyArray<RunState>, running: ReadonlyArray<RunState>, capacity: number)
-  : { start: ReadonlyArray<RunState>; preempt: ReadonlyArray<RunState> } => { /* by class, then FIFO */ };
+export const admit = (
+  waiting: ReadonlyArray<RunState>,
+  running: ReadonlyArray<RunState>,
+  capacity: number,
+): { start: ReadonlyArray<RunState>; preempt: ReadonlyArray<RunState> } => {
+  /* by class, then FIFO */
+};
 // preempt: when a sev-fix run waits and no runner is free, the newest `normal` runs, as few as
 // free its need. Each preempted run is dispatched again later as a fresh run on its branch merged
 // with current main, never a rerun.
@@ -415,19 +440,19 @@ A sev1, after this lands:
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| R1 set-on-open: after `open 0`, `next`, `allow` or `fix <branch>`, from any start value of the variable (absent or any string), `Variables` holds `SEV_PR_SLOTS = 3` and is written at most once per command. 100 runs | test | fc.record: a start value (absent, "3", any string) and a command sequence of 1 to 5 of those commands; seed 119120 | skip the reconcile in `fix`: a sev1 fix leaves the variable absent |
-| R2 clear-on-close: after `close` with no sev1 fix left, or the first `status` after every `ci-scheduled` issue closed, the variable is absent; with a sev1 fix left after a sev0 close it stays. 100 runs | test | fc.record: open issues (0 to 3), a sev1 fix or none, a start value; seed 119120 | make `close` keep the variable: R2 fails on "no issue, no fix" |
-| R3 unset-means-unchanged: `slots.ts` prints `{}` when `SLOTS` is empty or unset, and for any label list holding `sev`; check.yaml's `next`, `select` and `related` group expressions, evaluated on `{}`, give a name unique to run, job and index | test | fc.record: SLOTS (unset, "", "1" to "9"), labels (fc.array of fc.string plus maybe "sev"), legs 1 to 9; seed 119120; 100 runs | return slot "1" for an unset SLOTS: every leg on a normal day shares one group |
-| R4 slots spread: with SLOTS = k, the map uses exactly groups 1 to min(k, legs), each leg one group. 100 runs | test | fc.record: SLOTS ("1" to "9"), legs 1 to 9, run number fc.nat; seed 119120 | map every leg to group 1 |
-| R5 the workflow shape: each of the three jobs' `concurrency.group` is the expression above, `queue: max`, `cancel-in-progress: false`; the top-level cancel includes the `sev` label; no `scheduled-` group | lint | lint | drop `queue: max` from `related`: workflow-lint fails with the job's name |
-| R6 admin merge of a fix, both levels: Merge.ts admits `fix` only when the branch is the log's fix (sev1) or allowed (sev0), `ci-required` is a success at the head, origin/main is an ancestor of the head, and the leak gate is clean; each missing part refuses with its own reason. 100 runs | test | fc.record: level (none, sev1 with fix x or y, sev0 allowing a subset), head holds main (bool), ci-required (success, failure, pending), leak (clean, hit, could not run), labeled `sev` (bool); seed 119120 | drop the ancestor check: a sev1 fix whose head lacks main is admitted |
-| R7 one sev1 fix at a time: `fix <b>` refuses while another fix is named and not merged; `fix --drop` then `fix <b>` passes | test | scenario: fix a, fix b refused, drop, fix b allowed | let `fix` overwrite: the second fix is named silently |
-| R8 main's check runs kept: `verdict` keeps `check` on `push` to `main`, cancels `scheduled` on main and any unallowed branch, keeps `merge_group` | test | fc.record: workflow (check, scheduled, host), event (push, pull_request, merge_group, workflow_dispatch), branch (main or fc.string), allow list; seed 119120; 100 runs | the old verdict: `check` push on main canceled |
-| R9 close starts main's full run: `close` dispatches `scheduled.yaml` on `main` exactly once, after the loop ended, and never reruns a run | test | scenario: open, cancel two runs, close, on `WorkflowRunsTest` | dispatch before the loop's end line: R9 sees a cancel after the dispatch |
-| R10 no rerun in lead tooling: a `rerun` call or a `/rerun` path under `.agents/skills/` fails `pnpm lint` | lint | lint | add `gh run rerun` to a test fixture under `.agents/skills/sev/`: the rule names the line |
-| R11 the runbooks check: each `.runbooks/*.md` has frontmatter `summary` and `follows`, every id in `follows` resolves to an accepted record, the sev ones have the five headings (Trigger, Roles, Steps, Exit, Comms), and the sev skill links every `sev-*.md` and no missing one | lint | lint | delete `## Exit` from one runbook; link a missing runbook from the skill |
+| Law                                                                                                                                                                                                                                                                                             | Kind | Generator                                                                                                                                                                                                   | Plant                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| R1 set-on-open: after `open 0`, `next`, `allow` or `fix <branch>`, from any start value of the variable (absent or any string), `Variables` holds `SEV_PR_SLOTS = 3` and is written at most once per command. 100 runs                                                                          | test | fc.record: a start value (absent, "3", any string) and a command sequence of 1 to 5 of those commands; seed 119120                                                                                          | skip the reconcile in `fix`: a sev1 fix leaves the variable absent                        |
+| R2 clear-on-close: after `close` with no sev1 fix left, or the first `status` after every `ci-scheduled` issue closed, the variable is absent; with a sev1 fix left after a sev0 close it stays. 100 runs                                                                                       | test | fc.record: open issues (0 to 3), a sev1 fix or none, a start value; seed 119120                                                                                                                             | make `close` keep the variable: R2 fails on "no issue, no fix"                            |
+| R3 unset-means-unchanged: `slots.ts` prints `{}` when `SLOTS` is empty or unset, and for any label list holding `sev`; check.yaml's `next`, `select` and `related` group expressions, evaluated on `{}`, give a name unique to run, job and index                                               | test | fc.record: SLOTS (unset, "", "1" to "9"), labels (fc.array of fc.string plus maybe "sev"), legs 1 to 9; seed 119120; 100 runs                                                                               | return slot "1" for an unset SLOTS: every leg on a normal day shares one group            |
+| R4 slots spread: with SLOTS = k, the map uses exactly groups 1 to min(k, legs), each leg one group. 100 runs                                                                                                                                                                                    | test | fc.record: SLOTS ("1" to "9"), legs 1 to 9, run number fc.nat; seed 119120                                                                                                                                  | map every leg to group 1                                                                  |
+| R5 the workflow shape: each of the three jobs' `concurrency.group` is the expression above, `queue: max`, `cancel-in-progress: false`; the top-level cancel includes the `sev` label; no `scheduled-` group                                                                                     | lint | lint                                                                                                                                                                                                        | drop `queue: max` from `related`: workflow-lint fails with the job's name                 |
+| R6 admin merge of a fix, both levels: Merge.ts admits `fix` only when the branch is the log's fix (sev1) or allowed (sev0), `ci-required` is a success at the head, origin/main is an ancestor of the head, and the leak gate is clean; each missing part refuses with its own reason. 100 runs | test | fc.record: level (none, sev1 with fix x or y, sev0 allowing a subset), head holds main (bool), ci-required (success, failure, pending), leak (clean, hit, could not run), labeled `sev` (bool); seed 119120 | drop the ancestor check: a sev1 fix whose head lacks main is admitted                     |
+| R7 one sev1 fix at a time: `fix <b>` refuses while another fix is named and not merged; `fix --drop` then `fix <b>` passes                                                                                                                                                                      | test | scenario: fix a, fix b refused, drop, fix b allowed                                                                                                                                                         | let `fix` overwrite: the second fix is named silently                                     |
+| R8 main's check runs kept: `verdict` keeps `check` on `push` to `main`, cancels `scheduled` on main and any unallowed branch, keeps `merge_group`                                                                                                                                               | test | fc.record: workflow (check, scheduled, host), event (push, pull_request, merge_group, workflow_dispatch), branch (main or fc.string), allow list; seed 119120; 100 runs                                     | the old verdict: `check` push on main canceled                                            |
+| R9 close starts main's full run: `close` dispatches `scheduled.yaml` on `main` exactly once, after the loop ended, and never reruns a run                                                                                                                                                       | test | scenario: open, cancel two runs, close, on `WorkflowRunsTest`                                                                                                                                               | dispatch before the loop's end line: R9 sees a cancel after the dispatch                  |
+| R10 no rerun in lead tooling: a `rerun` call or a `/rerun` path under `.agents/skills/` fails `pnpm lint`                                                                                                                                                                                       | lint | lint                                                                                                                                                                                                        | add `gh run rerun` to a test fixture under `.agents/skills/sev/`: the rule names the line |
+| R11 the runbooks check: each `.runbooks/*.md` has frontmatter `summary` and `follows`, every id in `follows` resolves to an accepted record, the sev ones have the five headings (Trigger, Roles, Steps, Exit, Comms), and the sev skill links every `sev-*.md` and no missing one              | lint | lint                                                                                                                                                                                                        | delete `## Exit` from one runbook; link a missing runbook from the skill                  |
 
 Lint, type or test? R5, R10 and R11 are shapes of files, so lint (workflow-lint and our oxlint
 plugin, and a check in `pnpm lint`). R1 to R4 and R6 to R9 are behaviors, so tests, on the in-memory
@@ -437,51 +462,51 @@ answer-shape laws `WorkflowRunsGh.test.ts` has, on recorded `gh` answers labeled
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| `sev runbooks fixes reserve priority` | the new record, its own docs pull request (A) | lead | docs |
-| `.agents/skills/sev/SKILL.md` | keeps the level table and judgment; lists the runbooks; step lists and code-checked rules leave | build | docs |
-| `.runbooks/sev-main-is-red.md` | new runbook | build | docs |
-| `.runbooks/sev-ci-is-slow.md` | new runbook | build | docs |
-| `.runbooks/sev-nothing-lands.md` | new runbook | build | docs |
-| `.runbooks/sev-a-fix-is-red.md` | new runbook | build | docs |
-| `.runbooks/sev-two-fixes-at-once.md` | new runbook | build | docs |
-| `.runbooks/sev-main-red-in-a-freeze.md` | new runbook | build | docs |
-| `.runbooks/sev-rate-limit-runs-out.md` | new runbook | build | docs |
-| `.runbooks/sev-close-and-walk.md` | new runbook | build | docs |
-| `.agents/skills/sev/scripts/Level.ts` | the `fix` entry; sev1 reads its fix | build | 30 |
-| `.agents/skills/sev/scripts/Incident.ts` | `fix`, `fix --drop`; the reconcile; close dispatches the full run | build | 70 |
-| `.agents/skills/sev/scripts/Freeze.ts` | keep `check` push runs on main | build | 10 |
-| `.agents/skills/sev/scripts/Reserve.ts` | new: `Reserve` and `wanted` | build | 25 |
-| `.agents/skills/sev/scripts/Variables.ts` | new: the service contract | build | 30 |
-| `.agents/skills/sev/scripts/VariablesGh.ts` | new: GitHub's repository variables API | build | 70 |
-| `.agents/skills/sev/scripts/VariablesTest.ts` | new: in memory | build | 25 |
-| `.agents/skills/sev/scripts/WorkflowRuns.ts` | `dispatch` | build | 5 |
-| `.agents/skills/sev/scripts/WorkflowRunsGh.ts` | `dispatch` through `gh api` | build | 20 |
-| `.agents/skills/sev/scripts/WorkflowRunsTest.ts` | `dispatch` in memory | build | 10 |
-| `.agents/skills/sev/scripts/sev.ts` | the `fix` command; `SEV_PR_SLOTS` setting; the Variables layer | build | 30 |
-| `.agents/skills/sev/scripts/Reserve.test.ts` | R1, R2 | tests | tests |
-| `.agents/skills/sev/scripts/Incident.test.ts` | R7, R9 | tests | tests |
-| `.agents/skills/sev/scripts/Freeze.test.ts` | R8 | tests | tests |
-| `.agents/skills/sev/scripts/VariablesGh.test.ts` | answer shapes on `vector:` answers | tests | tests |
-| `.agents/skills/lead/scripts/pr/Merge.ts` | `adminFor`'s `fix` case and the ancestor check | build | 50 |
-| `.agents/skills/lead/scripts/pr/Merge.test.ts` | R6 | tests | tests |
-| `.agents/skills/lead/scripts/land.ts` | reads the sev1 fix for the route; its header comment | build | 20 |
-| `kalfa/records/src/Runbooks.ts` | new: the runbook check | build | 90 |
-| `kalfa/records/src/Runbooks.test.ts` | R11 | tests | tests |
-| `kalfa/records/src/cli.ts` | `records check runbook` | build | 10 |
-| `oxlint-plugins/no-run-rerun.ts` | new: R10's rule | tests | 40 |
-| `oxlint-plugins/no-run-rerun.test.ts` | R10 | tests | tests |
-| `package.json` | `pnpm lint` runs `records check runbook` | tests | 1 |
-| `.github/ci/slots.ts` | new: proof.ts's private `slots` moves here and gains the label and unset cases | tests | 40 |
-| `.github/ci/proof.ts` | imports `slots` from slots.ts | tests | 5 |
-| `.github/ci/slots.test.ts` | R3, R4 | tests | tests |
-| `.github/workflows/check.yaml` | `changes` prints `slots`; three job groups; the `sev` label cancels | tests | 30 |
-| `.github/ci/workflow-lint/merge-line.ts` | R5 | tests | 40 |
-| `.github/ci/workflow-lint/merge-line.test.ts` | R5's cases | tests | tests |
-| `.github/workflows/scheduled.yaml` | no change: named by the finding row and the doubt about the runner limit | tests | none |
-| `.glossary/TERMS.md` | rows: `incident commander`, `runner reserve` (`SEV_PR_SLOTS`), `priority class` | build | docs |
-| `field/findings/2026-11-18-runner-limit-above-twenty.json` | the measured 34 jobs at once against the documented 20 | lead | none |
+| File                                                       | Change                                                                                          | Owner | Product lines expected |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| `sev runbooks fixes reserve priority`                      | the new record, its own docs pull request (A)                                                   | lead  | docs                   |
+| `.agents/skills/sev/SKILL.md`                              | keeps the level table and judgment; lists the runbooks; step lists and code-checked rules leave | build | docs                   |
+| `.runbooks/sev-main-is-red.md`                             | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-ci-is-slow.md`                              | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-nothing-lands.md`                           | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-a-fix-is-red.md`                            | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-two-fixes-at-once.md`                       | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-main-red-in-a-freeze.md`                    | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-rate-limit-runs-out.md`                     | new runbook                                                                                     | build | docs                   |
+| `.runbooks/sev-close-and-walk.md`                          | new runbook                                                                                     | build | docs                   |
+| `.agents/skills/sev/scripts/Level.ts`                      | the `fix` entry; sev1 reads its fix                                                             | build | 30                     |
+| `.agents/skills/sev/scripts/Incident.ts`                   | `fix`, `fix --drop`; the reconcile; close dispatches the full run                               | build | 70                     |
+| `.agents/skills/sev/scripts/Freeze.ts`                     | keep `check` push runs on main                                                                  | build | 10                     |
+| `.agents/skills/sev/scripts/Reserve.ts`                    | new: `Reserve` and `wanted`                                                                     | build | 25                     |
+| `.agents/skills/sev/scripts/Variables.ts`                  | new: the service contract                                                                       | build | 30                     |
+| `.agents/skills/sev/scripts/VariablesGh.ts`                | new: GitHub's repository variables API                                                          | build | 70                     |
+| `.agents/skills/sev/scripts/VariablesTest.ts`              | new: in memory                                                                                  | build | 25                     |
+| `.agents/skills/sev/scripts/WorkflowRuns.ts`               | `dispatch`                                                                                      | build | 5                      |
+| `.agents/skills/sev/scripts/WorkflowRunsGh.ts`             | `dispatch` through `gh api`                                                                     | build | 20                     |
+| `.agents/skills/sev/scripts/WorkflowRunsTest.ts`           | `dispatch` in memory                                                                            | build | 10                     |
+| `.agents/skills/sev/scripts/sev.ts`                        | the `fix` command; `SEV_PR_SLOTS` setting; the Variables layer                                  | build | 30                     |
+| `.agents/skills/sev/scripts/Reserve.test.ts`               | R1, R2                                                                                          | tests | tests                  |
+| `.agents/skills/sev/scripts/Incident.test.ts`              | R7, R9                                                                                          | tests | tests                  |
+| `.agents/skills/sev/scripts/Freeze.test.ts`                | R8                                                                                              | tests | tests                  |
+| `.agents/skills/sev/scripts/VariablesGh.test.ts`           | answer shapes on `vector:` answers                                                              | tests | tests                  |
+| `.agents/skills/lead/scripts/pr/Merge.ts`                  | `adminFor`'s `fix` case and the ancestor check                                                  | build | 50                     |
+| `.agents/skills/lead/scripts/pr/Merge.test.ts`             | R6                                                                                              | tests | tests                  |
+| `.agents/skills/lead/scripts/land.ts`                      | reads the sev1 fix for the route; its header comment                                            | build | 20                     |
+| `kalfa/records/src/Runbooks.ts`                            | new: the runbook check                                                                          | build | 90                     |
+| `kalfa/records/src/Runbooks.test.ts`                       | R11                                                                                             | tests | tests                  |
+| `kalfa/records/src/cli.ts`                                 | `records check runbook`                                                                         | build | 10                     |
+| `oxlint-plugins/no-run-rerun.ts`                           | new: R10's rule                                                                                 | tests | 40                     |
+| `oxlint-plugins/no-run-rerun.test.ts`                      | R10                                                                                             | tests | tests                  |
+| `package.json`                                             | `pnpm lint` runs `records check runbook`                                                        | tests | 1                      |
+| `.github/ci/slots.ts`                                      | new: proof.ts's private `slots` moves here and gains the label and unset cases                  | tests | 40                     |
+| `.github/ci/proof.ts`                                      | imports `slots` from slots.ts                                                                   | tests | 5                      |
+| `.github/ci/slots.test.ts`                                 | R3, R4                                                                                          | tests | tests                  |
+| `.github/workflows/check.yaml`                             | `changes` prints `slots`; three job groups; the `sev` label cancels                             | tests | 30                     |
+| `.github/ci/workflow-lint/merge-line.ts`                   | R5                                                                                              | tests | 40                     |
+| `.github/ci/workflow-lint/merge-line.test.ts`              | R5's cases                                                                                      | tests | tests                  |
+| `.github/workflows/scheduled.yaml`                         | no change: named by the finding row and the doubt about the runner limit                        | tests | none                   |
+| `.glossary/TERMS.md`                                       | rows: `incident commander`, `runner reserve` (`SEV_PR_SLOTS`), `priority class`                 | build | docs                   |
+| `field/findings/2026-11-18-runner-limit-above-twenty.json` | the measured 34 jobs at once against the documented 20                                          | lead  | none                   |
 
 ## Existing tools
 
@@ -583,5 +608,19 @@ Estimate: 8 steps, $32
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-18-runner-limit-above-twenty","date":"2026-11-18","by":"plan","model":"claude-opus-5-5","rule":"doc_drift","location":{"path":".github/workflows/scheduled.yaml","line":77},"says":"In today's CI, scheduled.yaml, workflow-lint's SC6 rule and 0598 assume the organization's 20 runners, the Free plan's documented concurrent job limit, but the jobs of 627 check and scheduled runs from 2026-11-17 22:00Z to 2026-11-18 22:00Z had up to 34 jobs running at once by started_at and completed_at, and 139 of 1,440 minutes at 20 or more.","proof":"gh api orgs/kamp-us gives plan free; https://docs.github.com/en/actions/reference/limits lists Free at 20; the jobs API of each run, counted by the sev-runbooks plan, gives a peak of 34 at 2026-11-18 05:19Z.","cost":"Every runner budget in today's CI (MAIN_SLOTS, PROOF_SLOTS, SEV_PR_SLOTS) is sized on a limit that may be wrong, so the budgets may hold back runners we have.","head":"d524d4e69b0e9d74a077ac2cb235bc6cc41573c1","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-18-runner-limit-above-twenty",
+  "date": "2026-11-18",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "doc_drift",
+  "location": { "path": ".github/workflows/scheduled.yaml", "line": 77 },
+  "says": "In today's CI, scheduled.yaml, workflow-lint's SC6 rule and 0598 assume the organization's 20 runners, the Free plan's documented concurrent job limit, but the jobs of 627 check and scheduled runs from 2026-11-17 22:00Z to 2026-11-18 22:00Z had up to 34 jobs running at once by started_at and completed_at, and 139 of 1,440 minutes at 20 or more.",
+  "proof": "gh api orgs/kamp-us gives plan free; https://docs.github.com/en/actions/reference/limits lists Free at 20; the jobs API of each run, counted by the sev-runbooks plan, gives a peak of 34 at 2026-11-18 05:19Z.",
+  "cost": "Every runner budget in today's CI (MAIN_SLOTS, PROOF_SLOTS, SEV_PR_SLOTS) is sized on a limit that may be wrong, so the budgets may hold back runners we have.",
+  "head": "d524d4e69b0e9d74a077ac2cb235bc6cc41573c1",
+  "ticket": null,
+  "pr": null
+}
 ```

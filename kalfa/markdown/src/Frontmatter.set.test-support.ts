@@ -10,6 +10,7 @@
 // cases it checked, and a law fails when a class has a form that no checked case held (`unreached`), so no class is left to chance.
 import type { Exit } from "effect";
 import { Effect, Equal, Predicate, Result, Schema } from "effect";
+
 import * as Base from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -111,7 +112,15 @@ const slotFrom = (
   const [head = "", value = "", tail = ""] = indented.split(/[«»]/u);
   const crlf = (piece: string): string => (style.crlf ? piece.replaceAll("\n", "\r\n") : piece);
 
-  return { key: made.key, form, copy, head: crlf(head), value: crlf(value), tail: crlf(tail), data: made.data };
+  return {
+    key: made.key,
+    form,
+    copy,
+    head: crlf(head),
+    value: crlf(value),
+    tail: crlf(tail),
+    data: made.data,
+  };
 };
 
 export const fenceFor = (style: Style): string => (style.crlf ? "---\r\n" : "---\n");
@@ -187,7 +196,10 @@ const OLD: ReadonlyArray<Member> = [
   member("d", "[a,\\n  b]", "§: «[a,\n  b]»\n", ["a", "b"]),
   member("e", "indented", "§:\n  «- a\n  - b\n»", ["a", "b"]),
   member("e", "indented list in list", "§:\n  «- - a\n    - b\n  - c\n»", [["a", "b"], "c"]),
-  member("e", "indented list of maps", "§:\n  «- x: 1\n    y: 2\n  - x: 3\n»", [{ x: 1, y: 2 }, { x: 3 }]),
+  member("e", "indented list of maps", "§:\n  «- x: 1\n    y: 2\n  - x: 3\n»", [
+    { x: 1, y: 2 },
+    { x: 3 },
+  ]),
   member("e", "compact", "§:\n«- a\n- b\n»", ["a", "b"]),
   member("e", "compact list in list", "§:\n«- - a\n  - b\n- c\n»", [["a", "b"], "c"]),
   member("e", "compact list of maps", "§:\n«- x: 1\n  y: 2\n- x: 3\n»", [{ x: 1, y: 2 }, { x: 3 }]),
@@ -241,7 +253,11 @@ const OLD: ReadonlyArray<Member> = [
     make: (_, copy) =>
       copy > 1
         ? undefined
-        : { text: `${copy === 0 ? "true" : "false"}: «1»\n`, key: copy === 0 ? "true" : "false", data: 1 },
+        : {
+            text: `${copy === 0 ? "true" : "false"}: «1»\n`,
+            key: copy === 0 ? "true" : "false",
+            data: 1,
+          },
   },
 ];
 
@@ -316,7 +332,13 @@ export const FORMS: Readonly<Record<string, ReadonlyArray<string>>> = {
   n: FLOW_FILES.map((file) => `n:${file}`),
   o: ["o:crlf"],
   p: NO_PAIR_FILES.map((file) => `p:${file}`),
-  q: ["q:null", "q:true", "q:false", "q:numbers", ...Base.TEXT_GROUPS.map((group) => `q:text-${group.id}`)],
+  q: [
+    "q:null",
+    "q:true",
+    "q:false",
+    "q:numbers",
+    ...Base.TEXT_GROUPS.map((group) => `q:text-${group.id}`),
+  ],
   r: ["r:empty", "r:flat", "r:three deep", "r:maps", "r:60"],
   s: ["s:empty", "s:three deep", ...KEY_GROUP_IDS.map((id) => `s:keys-${id}`)],
   t: ["t:same", "t:text of a number"],
@@ -329,7 +351,10 @@ export const FORMS: Readonly<Record<string, ReadonlyArray<string>>> = {
 };
 
 /** The classes a law must reach whose forms are not all in `seen`. */
-export const unreached = (seen: ReadonlySet<string>, classes: ReadonlyArray<string>): ReadonlyArray<string> =>
+export const unreached = (
+  seen: ReadonlySet<string>,
+  classes: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
   classes.filter((cls) => (FORMS[cls] ?? []).some((form) => !seen.has(form)));
 
 export const OLD_CLASSES = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
@@ -472,7 +497,17 @@ const COLLECTIONS = (run: Base.Run): ReadonlyArray<Json> => {
       ? []
       : Object.values(Base.jsonData(run.json, pools)).filter((v) => Predicate.isObjectOrArray(v));
 
-  return [["a", "b"], { x: 1 }, [["a"], ["b"]], [{ k: 1 }], { a: { b: { c: 1 } } }, [], {}, [1, [2, [3]]], ...random];
+  return [
+    ["a", "b"],
+    { x: 1 },
+    [["a"], ["b"]],
+    [{ k: 1 }],
+    { a: { b: { c: 1 } } },
+    [],
+    {},
+    [1, [2, [3]]],
+    ...random,
+  ];
 };
 
 const differing = (old: Json, pool: ReadonlyArray<Json>, start: number): Json => {
@@ -495,7 +530,9 @@ const valuesFor = (all: ReadonlyArray<Slot>, run: Base.Run): Readonly<Record<str
 
   return Object.fromEntries(
     all.flatMap((slot, i): ReadonlyArray<readonly [string, Json]> =>
-      slot.copy === 2 ? [] : [[slot.key, differing(slot.data, slot.copy === 0 ? scalars : collections, pick + i * 7)]],
+      slot.copy === 2
+        ? []
+        : [[slot.key, differing(slot.data, slot.copy === 0 ? scalars : collections, pick + i * 7)]],
     ),
   );
 };
@@ -559,13 +596,21 @@ const NARROW_MIX = 6;
 const mixFor = (run: Base.Run, wide: boolean): ReadonlyArray<Member> => {
   const all = MIX();
 
-  return wide ? all : Array.from({ length: NARROW_MIX }, (_, i) => at(all, (run.picks[1] ?? 0) + i));
+  return wide
+    ? all
+    : Array.from({ length: NARROW_MIX }, (_, i) => at(all, (run.picks[1] ?? 0) + i));
 };
 
 const oldClassCase = (cls: string, run: Base.Run, n: number, wide: boolean): SetCase => {
   const members = membersIn(cls, run, wide);
   const comments = cls === "j" ? COMMENTS : BLANKS;
-  const typed = typedFrom(members, LF, comments, cls === "j" ? ["j:comment lines"] : [], cls === "k" ? [ANCHOR] : []);
+  const typed = typedFrom(
+    members,
+    LF,
+    comments,
+    cls === "j" ? ["j:comment lines"] : [],
+    cls === "k" ? [ANCHOR] : [],
+  );
 
   return makeCase(`class ${cls}`, typed, valuesFor(slots(typed), run), run, n);
 };
@@ -578,16 +623,31 @@ const commentsCase = (run: Base.Run, n: number): SetCase => {
 };
 
 // Class (m): a top-level map indented two spaces. Class (o): CRLF.
-const styled = (name: string, style: Style, form: string, run: Base.Run, n: number, wide: boolean): SetCase => {
+const styled = (
+  name: string,
+  style: Style,
+  form: string,
+  run: Base.Run,
+  n: number,
+  wide: boolean,
+): SetCase => {
   const typed = typedFrom(
     mixFor(run, wide),
     style,
     BLANKS,
     [form],
-    [ANCHOR].map((slot) => slotFrom(`${slot.head}«${slot.value}»${slot.tail}`, slot, slot.form, 2, style)),
+    [ANCHOR].map((slot) =>
+      slotFrom(`${slot.head}«${slot.value}»${slot.tail}`, slot, slot.form, 2, style),
+    ),
   );
 
-  return makeCase(name, typed, { ...valuesFor(slots(typed), run), "fresh one": "x", "fresh two": [1] }, run, n);
+  return makeCase(
+    name,
+    typed,
+    { ...valuesFor(slots(typed), run), "fresh one": "x", "fresh two": [1] },
+    run,
+    n,
+  );
 };
 
 // Class (n): a flow map at the top, with a trailing comma, and an empty one.
@@ -630,7 +690,10 @@ const sideCase = (typed: Typed, name: string, run: Base.Run, n: number): SetCase
     typed,
     {
       ...Object.fromEntries(
-        all.map((slot, i) => [slot.key, differing(slot.data, SCALARS(run), (run.picks[2] ?? 0) + i)]),
+        all.map((slot, i) => [
+          slot.key,
+          differing(slot.data, SCALARS(run), (run.picks[2] ?? 0) + i),
+        ]),
       ),
       c: 3,
       d: [{ e: 1 }],
@@ -647,7 +710,9 @@ const scalarCase = (run: Base.Run, n: number, wide: boolean): SetCase => {
   const texts = Base.TEXT_GROUPS.flatMap((group) => {
     const pool = group.pool(run.seeds, true);
 
-    return [...(wide ? pool.slice(0, 8) : []), ...pool.slice(-6)].map((text) => [group.id, text] as const);
+    return [...(wide ? pool.slice(0, 8) : []), ...pool.slice(-6)].map(
+      (text) => [group.id, text] as const,
+    );
   });
 
   const list: ReadonlyArray<readonly [string, Json]> = [
@@ -756,7 +821,9 @@ const collectionCase = (run: Base.Run, n: number, wide: boolean): SetCase => {
 
   const start = run.picks[0] ?? 0;
 
-  const members = wide ? GRID_MEMBERS : Array.from({ length: NARROW }, (_, i) => at(GRID_MEMBERS, start + i));
+  const members = wide
+    ? GRID_MEMBERS
+    : Array.from({ length: NARROW }, (_, i) => at(GRID_MEMBERS, start + i));
 
   const { typed, values } = grid(
     members,
@@ -806,7 +873,10 @@ const planCases = (run: Base.Run, n: number): ReadonlyArray<SetCase> => {
   const typed = baseFile();
   const set = slots(typed).filter((slot) => slot.copy === 0);
   const pool = SCALARS(run);
-  const fresh = (name: string, i: number): readonly [string, Json] => [name, at(pool, (run.picks[3] ?? 0) + i)];
+  const fresh = (name: string, i: number): readonly [string, Json] => [
+    name,
+    at(pool, (run.picks[3] ?? 0) + i),
+  ];
 
   const change = (slot: Slot, i: number): readonly [string, Json] => [
     slot.key,
@@ -815,10 +885,16 @@ const planCases = (run: Base.Run, n: number): ReadonlyArray<SetCase> => {
 
   const many = 2 + ((run.picks[5] ?? 0) % 4);
 
-  const plans: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArray<readonly [string, Json]>]> = [
+  const plans: ReadonlyArray<
+    readonly [string, ReadonlyArray<string>, ReadonlyArray<readonly [string, Json]>]
+  > = [
     ["one key", ["v:one"], set.slice(0, 1).map(change)],
     ["two to five keys", ["v:two to five"], set.slice(0, many).map(change)],
-    ["every key", ["v:every", "u:two"], [...slots(typed).map(change), fresh("fresh one", 1), fresh("fresh two", 2)]],
+    [
+      "every key",
+      ["v:every", "u:two"],
+      [...slots(typed).map(change), fresh("fresh one", 1), fresh("fresh two", 2)],
+    ],
     ["a key the file lacks, alone", ["u:alone"], [fresh("fresh one", 3)]],
     [
       "a key the file lacks, beside replaced keys",
@@ -828,7 +904,9 @@ const planCases = (run: Base.Run, n: number): ReadonlyArray<SetCase> => {
     ["two keys the file lacks", ["u:two"], [fresh("fresh one", 5), fresh("fresh two", 6)]],
   ];
 
-  return plans.map(([name, forms, values], i) => makeCase(name, typed, Object.fromEntries(values), run, n + i, forms));
+  return plans.map(([name, forms, values], i) =>
+    makeCase(name, typed, Object.fromEntries(values), run, n + i, forms),
+  );
 };
 
 /** Class (t): values the file already holds. */
@@ -836,9 +914,14 @@ const sameCase = (run: Base.Run, n: number): SetCase => {
   const typed = baseFile();
   const some = slots(typed).filter((_, i) => i % 2 === (run.picks[0] ?? 0) % 2);
 
-  return makeCase("the same values", typed, Object.fromEntries(some.map((slot) => [slot.key, slot.data])), run, n, [
-    "t:same",
-  ]);
+  return makeCase(
+    "the same values",
+    typed,
+    Object.fromEntries(some.map((slot) => [slot.key, slot.data])),
+    run,
+    n,
+    ["t:same"],
+  );
 };
 
 export const casesFor = (run: Base.Run, wide = false): ReadonlyArray<SetCase> => [
@@ -869,14 +952,24 @@ export interface CaseGroup {
 }
 
 export const CASE_GROUPS: ReadonlyArray<CaseGroup> = [
-  { name: "the old forms, classes a to l", classes: OLD_CLASSES, from: 0, to: OLD_CLASSES.length + 1 },
+  {
+    name: "the old forms, classes a to l",
+    classes: OLD_CLASSES,
+    from: 0,
+    to: OLD_CLASSES.length + 1,
+  },
   {
     name: "the styled and the side files, classes m to p",
     classes: ["m", "n", "o", "p"],
     from: OLD_CLASSES.length + 1,
     to: 21,
   },
-  { name: "the new values, classes q to v", classes: ["q", "r", "s", "u", "v"], from: 21, to: undefined },
+  {
+    name: "the new values, classes q to v",
+    classes: ["q", "r", "s", "u", "v"],
+    from: 21,
+    to: undefined,
+  },
 ];
 
 export const groupCases = (run: Base.Run, group: CaseGroup, wide = false): ReadonlyArray<SetCase> =>
@@ -889,7 +982,9 @@ const answered = new Map<string, SetAnswer>();
 // A number JSON cannot hold, or minus zero, must keep its own key.
 const cacheKey = (text: string, values: Readonly<Record<string, Json>>): string =>
   `${text}\u0000${JSON.stringify(values, (_key, item: Json) =>
-    Predicate.isNumber(item) && (!Number.isFinite(item) || Object.is(item, -0)) ? { "#number": String(item) } : item,
+    Predicate.isNumber(item) && (!Number.isFinite(item) || Object.is(item, -0))
+      ? { "#number": String(item) }
+      : item,
   )}`;
 
 /**
@@ -919,14 +1014,22 @@ export const setOnce = (
 // What a law may ask of a call: which bytes changed, where, and what was written
 
 /** The keys a call changes: those the file has, with another value. */
-export const changedKeys = (typed: Typed, values: Readonly<Record<string, Json>>): ReadonlyArray<string> => {
+export const changedKeys = (
+  typed: Typed,
+  values: Readonly<Record<string, Json>>,
+): ReadonlyArray<string> => {
   const old = dataRead(typed);
 
-  return Object.keys(values).filter((key) => Object.hasOwn(old, key) && !Equal.equals(old[key], values[key]));
+  return Object.keys(values).filter(
+    (key) => Object.hasOwn(old, key) && !Equal.equals(old[key], values[key]),
+  );
 };
 
 /** The keys a call adds: those the file lacks. */
-export const addedKeys = (typed: Typed, values: Readonly<Record<string, Json>>): ReadonlyArray<string> =>
+export const addedKeys = (
+  typed: Typed,
+  values: Readonly<Record<string, Json>>,
+): ReadonlyArray<string> =>
   Object.keys(values).filter((key) => !Object.hasOwn(dataRead(typed), key));
 
 export interface Written {
@@ -973,17 +1076,26 @@ export const keeps = (
     const last = merged.at(-1);
 
     if (last !== undefined && last.to === cut.from) {
-      merged[merged.length - 1] = { from: last.from, to: cut.to, keys: [...last.keys, ...cut.keys] };
+      merged[merged.length - 1] = {
+        from: last.from,
+        to: cut.to,
+        keys: [...last.keys, ...cut.keys],
+      };
     } else {
       merged.push(cut);
     }
   }
 
   if (merged.length === 0) {
-    return answer === old ? Result.succeed([]) : Result.fail("the text changed, though no value did");
+    return answer === old
+      ? Result.succeed([])
+      : Result.fail("the text changed, though no value did");
   }
 
-  const segments = [old.slice(0, merged[0]?.from), ...merged.map((cut, i) => old.slice(cut.to, merged[i + 1]?.from))];
+  const segments = [
+    old.slice(0, merged[0]?.from),
+    ...merged.map((cut, i) => old.slice(cut.to, merged[i + 1]?.from)),
+  ];
 
   const first = segments[0] ?? "";
 
@@ -998,10 +1110,13 @@ export const keeps = (
 
   for (const [i, cut] of merged.entries()) {
     const next = segments[i + 1] ?? "";
-    const end = i === merged.length - 1 ? answer.length - next.length : answer.indexOf(next, cursor);
+    const end =
+      i === merged.length - 1 ? answer.length - next.length : answer.indexOf(next, cursor);
 
     if (end < cursor || (i === merged.length - 1 && !answer.endsWith(next))) {
-      return Result.fail(`the bytes after the ${i + 1}th change were not kept: ${JSON.stringify(next)}`);
+      return Result.fail(
+        `the bytes after the ${i + 1}th change were not kept: ${JSON.stringify(next)}`,
+      );
     }
 
     written.push({ keys: cut.keys, text: answer.slice(cursor, end) });
@@ -1052,7 +1167,8 @@ export const placeFor = (typed: Typed, slot: Slot): Place => {
   return { kind: "below", column, compact: column === typed.column && slot.value.startsWith("- ") };
 };
 
-export const slotOfKey = (typed: Typed, key: string): Slot | undefined => slots(typed).find((slot) => slot.key === key);
+export const slotOfKey = (typed: Typed, key: string): Slot | undefined =>
+  slots(typed).find((slot) => slot.key === key);
 
 /** A value as flow style with no padding inside: `[a, b]`, `{x: 1}`. Only for the simple values `SIMPLE` holds. */
 export const flowText = (value: Json): string => {
@@ -1120,7 +1236,12 @@ export const placedSets = (run: Base.Run): PlacedCase => {
     ...KEY_GROUP_IDS.map((id) => `s:keys-${id}`),
   ];
 
-  return { typed, values, body: bodyAt(run, 0), forms: [...forms, ...slots(typed).map((slot) => slot.form)] };
+  return {
+    typed,
+    values,
+    body: bodyAt(run, 0),
+    forms: [...forms, ...slots(typed).map((slot) => slot.form)],
+  };
 };
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1133,13 +1254,20 @@ export interface ReadBack {
   readonly text: string;
   /** Sets, then reads the answer with the same Schema: whether it reads as the old data with the set values over it, and the answer. */
   readonly check: Effect.Effect<
-    { readonly answer: string; readonly same: boolean; readonly detail: string; readonly bodyKept: boolean },
+    {
+      readonly answer: string;
+      readonly same: boolean;
+      readonly detail: string;
+      readonly bodyKept: boolean;
+    },
     Failure
   >;
   readonly forms: ReadonlyArray<string>;
 }
 
-const readBack = <S extends Schema.ConstraintCodec<{ readonly [key: string]: unknown }, unknown, never, never>>(
+const readBack = <
+  S extends Schema.ConstraintCodec<{ readonly [key: string]: unknown }, unknown, never, never>,
+>(
   name: string,
   text: string,
   values: Partial<S["Type"]>,
@@ -1164,7 +1292,10 @@ const readBack = <S extends Schema.ConstraintCodec<{ readonly [key: string]: unk
   }),
 });
 
-const schemaFile = (templates: ReadonlyArray<readonly [string, Json, string]>, fills: Fills): Typed => ({
+const schemaFile = (
+  templates: ReadonlyArray<readonly [string, Json, string]>,
+  fills: Fills,
+): Typed => ({
   fence: "---\n",
   items: assemble(
     templates.map(([key, data, text]) => slotFrom(text, { key, data }, "typed", 0, LF)),
@@ -1186,17 +1317,31 @@ const s2Case = (run: Base.Run, n: number): ReadBack => {
 
   const templates: ReadonlyArray<readonly [string, Json, string]> = [
     ["number", 87, `number: «${pick(run, 1) % 3 === 0 ? "!!int 87" : "87"}»\n`],
-    ["status", "proposed", `status: «${at(["proposed", '"proposed"', "'proposed'"], pick(run, 2))}»\n`],
-    ["decided", "x", `decided: «${at(["x", "'x'", '"x"'], pick(run, 3))}»${at(["", "  # c", " # c"], pick(run, 4))}\n`],
+    [
+      "status",
+      "proposed",
+      `status: «${at(["proposed", '"proposed"', "'proposed'"], pick(run, 2))}»\n`,
+    ],
+    [
+      "decided",
+      "x",
+      `decided: «${at(["x", "'x'", '"x"'], pick(run, 3))}»${at(["", "  # c", " # c"], pick(run, 4))}\n`,
+    ],
     [
       "supersedes",
       [1, 2],
-      at(["supersedes: «[1, 2]»\n", "supersedes:\n  «- 1\n  - 2\n»", "supersedes:\n«- 1\n- 2\n»"], pick(run, 5)),
+      at(
+        ["supersedes: «[1, 2]»\n", "supersedes:\n  «- 1\n  - 2\n»", "supersedes:\n«- 1\n- 2\n»"],
+        pick(run, 5),
+      ),
     ],
     [
       "tags",
       ["a", "b"],
-      at(["tags: «[a, b]»\n", "tags:\n  «- a\n  - b\n»", "tags: «[ a,b ]»   # c\n"], pick(run, 2) + pick(run, 3)),
+      at(
+        ["tags: «[a, b]»\n", "tags:\n  «- a\n  - b\n»", "tags: «[ a,b ]»   # c\n"],
+        pick(run, 2) + pick(run, 3),
+      ),
     ],
     ...(pick(run, 3) % 2 === 0 ? [["note", "x", "note: «x»\n"] as const] : []),
     ["draft", true, `draft: «${at(["true", "True"], pick(run, 4))}»\n`],
@@ -1245,7 +1390,13 @@ const s3Case = (run: Base.Run, n: number, same: boolean): ReadBack => {
     ? { count: old, ...(bit(run, 2) ? { label: "x" } : {}) }
     : { count: old + 1, ...(bit(run, 2) ? { label: "y" } : {}) };
 
-  return readBack(same ? "S3 same" : "S3", text, values, Base.S3, same ? ["t:text of a number"] : []);
+  return readBack(
+    same ? "S3 same" : "S3",
+    text,
+    values,
+    Base.S3,
+    same ? ["t:text of a number"] : [],
+  );
 };
 
 const NOTES = ["~", "null", "x", "'y'"];
@@ -1259,9 +1410,17 @@ const s5Case = (run: Base.Run, n: number): ReadBack => {
       ["number", 87, `number: «${at(["87", "!!int 87"], pick(run, 1))}»\n`],
       ["status", "accepted", `status: «${at(["accepted", '"accepted"'], pick(run, 2))}»\n`],
       ["decided", "2026-11-22", `decided: «${at(["2026-11-22", '"2026-11-22"'], pick(run, 4))}»\n`],
-      ["supersedes", [12, 40], at(["supersedes: «[12, 40]»\n", "supersedes:\n  «- 12\n  - 40\n»"], pick(run, 5))],
+      [
+        "supersedes",
+        [12, 40],
+        at(["supersedes: «[12, 40]»\n", "supersedes:\n  «- 12\n  - 40\n»"], pick(run, 5)),
+      ],
       ["draft", false, "draft: «false»\n"],
-      ["note", note === "~" || note === "null" ? null : note.replaceAll("'", ""), `note: «${note}»\n`],
+      [
+        "note",
+        note === "~" || note === "null" ? null : note.replaceAll("'", ""),
+        `note: «${note}»\n`,
+      ],
     ],
     BLANKS,
   );
@@ -1285,10 +1444,14 @@ export const schemaSets = (run: Base.Run): ReadonlyArray<ReadBack> => [
 ];
 
 /** Class (t) under S3: a number whose file text differs from its writing, set to the value it already holds. */
-export const sameSets = (run: Base.Run): { readonly s1: ReadonlyArray<SetCase>; readonly s3: ReadBack } => ({
+export const sameSets = (
+  run: Base.Run,
+): { readonly s1: ReadonlyArray<SetCase>; readonly s3: ReadBack } => ({
   s1: casesFor(run)
     .filter(
-      (c) => c.forms.includes("t:same") || !c.forms.some((form) => form.startsWith("q:") || form.startsWith("r:")),
+      (c) =>
+        c.forms.includes("t:same") ||
+        !c.forms.some((form) => form.startsWith("q:") || form.startsWith("r:")),
     )
     .flatMap((c) =>
       [0, 1].map((parity) => {
@@ -1339,7 +1502,8 @@ export const refusedSets = (run: Base.Run): ReadonlyArray<Refusal> => {
   const files = Base.refusedFiles(number, word);
   const body = bodyAt(run, 0);
   const file = (lines: ReadonlyArray<string>): string => `---\n${lines.join("\n")}\n---\n${body}`;
-  const s1 = (text: string, values: Readonly<Record<string, Json>>) => Frontmatter.set(text, values, Base.S1);
+  const s1 = (text: string, values: Readonly<Record<string, Json>>) =>
+    Frontmatter.set(text, values, Base.S1);
 
   // A good file for S2 with one value the Schema refuses, then the files that fail the Schema as they are.
   const valid = file(files.valid);
@@ -1358,7 +1522,12 @@ export const refusedSets = (run: Base.Run): ReadonlyArray<Refusal> => {
 
   const anchoredAs = (i: number): string =>
     at(
-      [`&${anchorName} ${i}`, `&${anchorName} [${i}]`, `&${anchorName} {a: ${i}}`, `&${anchorName}\n  - ${i}\n`],
+      [
+        `&${anchorName} ${i}`,
+        `&${anchorName} [${i}]`,
+        `&${anchorName} {a: ${i}}`,
+        `&${anchorName}\n  - ${i}\n`,
+      ],
       pick(run, 4) + i,
     );
 
@@ -1400,8 +1569,20 @@ export const refusedSets = (run: Base.Run): ReadonlyArray<Refusal> => {
   });
 
   return [
-    refusal("w:value", "number at a fraction", valid, "schema", Frontmatter.set(valid, { number: 1.5 }, Base.S2)),
-    refusal("w:value", "number at 0", valid, "schema", Frontmatter.set(valid, { number: 0 }, Base.S2)),
+    refusal(
+      "w:value",
+      "number at a fraction",
+      valid,
+      "schema",
+      Frontmatter.set(valid, { number: 1.5 }, Base.S2),
+    ),
+    refusal(
+      "w:value",
+      "number at 0",
+      valid,
+      "schema",
+      Frontmatter.set(valid, { number: 0 }, Base.S2),
+    ),
     refusal(
       "w:value",
       "status outside the three",
@@ -1418,10 +1599,22 @@ export const refusedSets = (run: Base.Run): ReadonlyArray<Refusal> => {
         Frontmatter.set(file(refused.lines), { status: "accepted" }, Base.S2),
       ),
     ),
-    refusal("x:alias", "an anchor that an alias uses", aliasText, "edit", s1(aliasText, { base: ["changed"] })),
+    refusal(
+      "x:alias",
+      "an anchor that an alias uses",
+      aliasText,
+      "edit",
+      s1(aliasText, { base: ["changed"] }),
+    ),
     ...duplicates,
     ...nesteds,
-    refusal("x:end marker", "a key added after the end marker", markerText, "edit", s1(markerText, { fresh: 1 })),
+    refusal(
+      "x:end marker",
+      "a key added after the end marker",
+      markerText,
+      "edit",
+      s1(markerText, { fresh: 1 }),
+    ),
     refusal("x:no colon", "a key with no colon", colonText, "edit", s1(colonText, { lonely: 1 })),
     ...Base.bareFiles(run.seeds).map((bare, i) =>
       refusal("y:bare", `bare file ${i}`, bare.text, "NoFrontmatter", s1(bare.text, { a: 1 })),
@@ -1453,11 +1646,19 @@ const Note = Schema.Struct({ note: Schema.String });
 export const tracedSets = (run: Base.Run): ReadonlyArray<Traced> => {
   const marker = `zq${pick(run, 0)}x${pick(run, 1)}q`;
   const body = `# ${marker}\n`;
-  const file = (...lines: ReadonlyArray<string>): string => `---\n${lines.join("\n")}\n---\n${body}`;
-  const traced = (name: string, call: Effect.Effect<string, Failure>): Traced => ({ name, marker, call });
+  const file = (...lines: ReadonlyArray<string>): string =>
+    `---\n${lines.join("\n")}\n---\n${body}`;
+  const traced = (name: string, call: Effect.Effect<string, Failure>): Traced => ({
+    name,
+    marker,
+    call,
+  });
 
   return [
-    traced("success", Frontmatter.set(file("note: old", `${marker}: ${marker}`), { note: marker }, Note)),
+    traced(
+      "success",
+      Frontmatter.set(file("note: old", `${marker}: ${marker}`), { note: marker }, Note),
+    ),
     traced(
       "success, a key added",
       Frontmatter.set(file(`${marker}: 1`), { [marker]: [marker], fresh: marker }, Base.S1),
@@ -1465,7 +1666,10 @@ export const tracedSets = (run: Base.Run): ReadonlyArray<Traced> => {
     traced("no frontmatter", Frontmatter.set(`${marker}\n`, { note: marker }, Note)),
     traced("syntax", Frontmatter.set(file(`\t${marker}: 1`), { note: marker }, Note)),
     traced("value", Frontmatter.set(file(`- ${marker}`), { note: marker }, Note)),
-    traced("schema, the file", Frontmatter.set(file("note: 5", `other: ${marker}`), { note: marker }, Note)),
+    traced(
+      "schema, the file",
+      Frontmatter.set(file("note: 5", `other: ${marker}`), { note: marker }, Note),
+    ),
     traced(
       "schema, the value",
       Frontmatter.set(
@@ -1474,7 +1678,10 @@ export const tracedSets = (run: Base.Run): ReadonlyArray<Traced> => {
         Schema.Struct({ note: Schema.String.check(Schema.isMaxLength(1)) }),
       ),
     ),
-    traced("edit", Frontmatter.set(file(`${marker}: &x 1`, "copy: *x"), { [marker]: marker }, Base.S1)),
+    traced(
+      "edit",
+      Frontmatter.set(file(`${marker}: &x 1`, "copy: *x"), { [marker]: marker }, Base.S1),
+    ),
   ];
 };
 
@@ -1485,7 +1692,8 @@ export const tracedSets = (run: Base.Run): ReadonlyArray<Traced> => {
 export const bodySets = (run: Base.Run): ReadonlyArray<SetCase> => {
   const typed = baseFile();
   const one = slots(typed).find((slot) => slot.copy === 0);
-  const values: Readonly<Record<string, Json>> = one === undefined ? {} : { [one.key]: "changed", fresh: [1] };
+  const values: Readonly<Record<string, Json>> =
+    one === undefined ? {} : { [one.key]: "changed", fresh: [1] };
 
   return Base.bodyVariants(run.seeds).map((variant, i) => ({
     name: `body group ${variant.group}`,
@@ -1502,6 +1710,8 @@ export const crlfSets = (run: Base.Run): ReadonlyArray<SetCase> => {
 
   return [
     ...cases.filter((c) => c.typed.fence === "---\r\n").map((c) => ({ ...c, body: "# Body\r\n" })),
-    ...cases.filter((c) => c.typed.fence === "---\n" && !c.forms.some((form) => form.startsWith("q:"))),
+    ...cases.filter(
+      (c) => c.typed.fence === "---\n" && !c.forms.some((form) => form.startsWith("q:")),
+    ),
   ];
 };

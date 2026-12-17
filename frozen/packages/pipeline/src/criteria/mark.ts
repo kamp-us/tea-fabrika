@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { CriterionId } from "../ids.ts";
 
 // How a criterion's id and version are written where people read it: a
@@ -38,4 +39,5 @@ export function readMark(
 }
 
 /** Words as they are compared: runs of space as one, and no full stop at the end. */
-export const wordsOf = (text: string): string => text.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+export const wordsOf = (text: string): string =>
+  text.replace(/\s+/g, " ").trim().replace(/\.$/, "");

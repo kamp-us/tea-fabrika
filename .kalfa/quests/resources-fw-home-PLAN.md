@@ -13,7 +13,7 @@ another way, these laws turn red again, and the fallback is the watchdog process
 ```ts
 // The whole idea, a sketch.
 // Today: the fixture cleans up inside the Vitest worker, on the worker's own "exit".
-process.on("exit", () => rmSync(home))   // never runs: since vitest 5.1.1 the worker is SIGKILLed
+process.on("exit", () => rmSync(home)); // never runs: since vitest 5.1.1 the worker is SIGKILLed
 // After: main Vitest owns one folder per run. Fixtures make homes inside it and note dev.ts pids there.
 // globalSetup (main Vitest):  root = mkdtempSync("/tmp/e2e.");  provide("runRoot", root)
 //                             process.on("exit", sweep);  return sweep        // teardown too, for a plain end
@@ -45,11 +45,11 @@ Proof, all on this box, unchanged main (`2981ae345`):
 
 When it last passed and what changed:
 
-| Run | Head | Visual leg | L16 pinned |
-| --- | --- | --- | --- |
-| [46167664217](https://github.com/kamp-us/tea-fabrika/actions/runs/46167664217), 2026-11-28 16:54 | `600830856` | job 141053168652 green | passed, 1.7 s |
-| [46198504400](https://github.com/kamp-us/tea-fabrika/actions/runs/46198504400), 2026-11-28 22:48 | `cb097b5d2` | job 141148705910 red | `fw.` home left |
-| [46218044428](https://github.com/kamp-us/tea-fabrika/actions/runs/46218044428), 2026-11-29 02:56 | `870dd76d8` | job 141208822265 red | `/tmp/fw.H9IyHl` left |
+| Run                                                                                              | Head        | Visual leg             | L16 pinned            |
+| ------------------------------------------------------------------------------------------------ | ----------- | ---------------------- | --------------------- |
+| [46167664217](https://github.com/kamp-us/tea-fabrika/actions/runs/46167664217), 2026-11-28 16:54 | `600830856` | job 141053168652 green | passed, 1.7 s         |
+| [46198504400](https://github.com/kamp-us/tea-fabrika/actions/runs/46198504400), 2026-11-28 22:48 | `cb097b5d2` | job 141148705910 red   | `fw.` home left       |
+| [46218044428](https://github.com/kamp-us/tea-fabrika/actions/runs/46218044428), 2026-11-29 02:56 | `870dd76d8` | job 141208822265 red   | `/tmp/fw.H9IyHl` left |
 
 Between the green and the first red run, `a57267331`
 ([pull request 2392](https://github.com/kamp-us/tea-fabrika/pull/2392)) moved vitest 5.0.5 to 5.1.2. `npm pack` of
@@ -85,10 +85,10 @@ Proof on this box, a scratch project run as L16 runs its child (`spawn` detached
 pid once the test holds). Its globalSetup logs `setup`, registers an `exit` listener that logs, and returns an
 async teardown that logs:
 
-| Signal | Runs | Child exit | Teardown ran | `exit` listener ran |
-| --- | --- | --- | --- | --- |
-| `SIGINT` | 3 | code 130, 6 to 10 ms | 0 of 3 | 3 of 3 |
-| `SIGTERM` | 3 | code 143, 8 to 11 ms | 0 of 3 | 3 of 3 |
+| Signal    | Runs | Child exit           | Teardown ran | `exit` listener ran |
+| --------- | ---- | -------------------- | ------------ | ------------------- |
+| `SIGINT`  | 3    | code 130, 6 to 10 ms | 0 of 3       | 3 of 3              |
+| `SIGTERM` | 3    | code 143, 8 to 11 ms | 0 of 3       | 3 of 3              |
 
 A second scratch run did the whole job: the test made `fw.*` inside the provided root and started a child process
 noted under `root/pids`. On the signal, the `exit` listener's sweep ended the child, removed the root, and only then
@@ -117,15 +117,15 @@ globalSetup never ran. Vitest looks for `vitest.config.*` in the root it is give
 
 ## Designs weighed
 
-| Design | What holds | How it fails |
-| --- | --- | --- |
-| **globalSetup root, swept on main's `exit` (pick)** | Vitest's own globalSetup and `inject`; no new tooling; proven on both signals | Leans on main ending through `process.exit()`; nothing if main itself is `SIGKILL`ed or crashes natively |
-| globalSetup teardown alone | A plain end | Skipped on `SIGINT` and `SIGTERM`: 0 of 6 |
-| A watchdog process linked to the worker by a stdin pipe | Any death of the worker or main | New custom tooling in `@kalfa/quality` (on hold: the owner's call); one more process per suite |
-| Synchronous `rmSync` on the worker's `disconnect` | Nothing reliably | Races Vitest's watchdog `SIGKILL`, the same race that is red now |
-| Patch Vitest to stop workers gently on a signal | Today's fixture code | Undoes a safety feature on purpose; not a bug we proved |
-| Pin vitest back to 5.0.5 | Today's code | Loses 5.1's fixes; the next bump breaks again |
-| Let the law accept a left home | Nothing | Loosens the law |
+| Design                                                  | What holds                                                                    | How it fails                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **globalSetup root, swept on main's `exit` (pick)**     | Vitest's own globalSetup and `inject`; no new tooling; proven on both signals | Leans on main ending through `process.exit()`; nothing if main itself is `SIGKILL`ed or crashes natively |
+| globalSetup teardown alone                              | A plain end                                                                   | Skipped on `SIGINT` and `SIGTERM`: 0 of 6                                                                |
+| A watchdog process linked to the worker by a stdin pipe | Any death of the worker or main                                               | New custom tooling in `@kalfa/quality` (on hold: the owner's call); one more process per suite           |
+| Synchronous `rmSync` on the worker's `disconnect`       | Nothing reliably                                                              | Races Vitest's watchdog `SIGKILL`, the same race that is red now                                         |
+| Patch Vitest to stop workers gently on a signal         | Today's fixture code                                                          | Undoes a safety feature on purpose; not a bug we proved                                                  |
+| Pin vitest back to 5.0.5                                | Today's code                                                                  | Loses 5.1's fixes; the next bump breaks again                                                            |
+| Let the law accept a left home                          | Nothing                                                                       | Loosens the law                                                                                          |
 
 ## The shape
 
@@ -133,28 +133,31 @@ A sketch.
 
 ```ts
 // next/apps/fabrika/e2e/run-root.global-setup.ts: runs in main Vitest, never in a worker.
-import type { TestProject } from "vitest/node"
+import type { TestProject } from "vitest/node";
 
 declare module "vitest" {
-  export interface ProvidedContext { readonly runRoot: string }   // typed inject, Vitest's own way
+  export interface ProvidedContext {
+    readonly runRoot: string;
+  } // typed inject, Vitest's own way
 }
 
 export default function setup(project: TestProject) {
-  const root = mkdtempSync("/tmp/e2e.")
-  mkdirSync(join(root, "pids"))
-  project.provide("runRoot", root)
-  let swept = false
-  const sweep = () => {                         // synchronous: it runs inside process.on("exit")
-    if (swept) return
-    swept = true
-    const pids = readdirSync(join(root, "pids")).map(Number)
-    signal(pids, "SIGTERM")
-    waitUntilGone(pids, 5_000)                   // Atomics.wait naps; allowed on Node's main thread
-    signal(pids.filter(alive), "SIGKILL")
-    rmSync(root, { recursive: true, force: true })
-  }
-  process.on("exit", sweep)                      // the signal path: teardown is skipped there
-  return sweep                                   // the plain path
+  const root = mkdtempSync("/tmp/e2e.");
+  mkdirSync(join(root, "pids"));
+  project.provide("runRoot", root);
+  let swept = false;
+  const sweep = () => {
+    // synchronous: it runs inside process.on("exit")
+    if (swept) return;
+    swept = true;
+    const pids = readdirSync(join(root, "pids")).map(Number);
+    signal(pids, "SIGTERM");
+    waitUntilGone(pids, 5_000); // Atomics.wait naps; allowed on Node's main thread
+    signal(pids.filter(alive), "SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  };
+  process.on("exit", sweep); // the signal path: teardown is skipped there
+  return sweep; // the plain path
 }
 ```
 
@@ -172,12 +175,12 @@ export class RunRootMissing extends Schema.TaggedError<...>()("RunRootMissing", 
 ```ts
 // next/apps/fabrika/e2e/vitest.config.ts: the child's config. L16 runs `vitest run --root e2e`, and Vitest
 // finds its config only in the root it is given. It is the package's own config, nothing more.
-export { default } from "../vitest.config.ts"
+export { default } from "../vitest.config.ts";
 ```
 
 ```ts
 // next/apps/fabrika/vitest.config.ts: the package's own config adds the globalSetup (0098: the package owns it).
-export default mergeConfig(base, { test: { globalSetup: ["./e2e/run-root.global-setup.ts"] } })
+export default mergeConfig(base, { test: { globalSetup: ["./e2e/run-root.global-setup.ts"] } });
 ```
 
 Calls I made, each from a note or the code:
@@ -221,15 +224,15 @@ With a hold at `server`: the `server` acquisition notes `dev.ts`'s pid under `pi
 
 ## Laws
 
-| # | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| R1 | A sweep ends every noted pid, then removes the root; a pid that ignores `SIGTERM` gets `SIGKILL` after 5 s; a second sweep changes nothing and does not throw | integration, `run-root.integration.test.ts` | generated (f) | the sweep removes the root before ending the pids (g) |
-| R2 | A `forget`ed pid is not signaled | integration | generated (f) | `forget` leaves the pid file in place |
-| R3 | `runFolder` with no provided root fails with `RunRootMissing` and makes nothing | test, `run-root.test.ts` | pinned | `runFolder` falls back to `/tmp` |
-| L16 port | (exists) a hold at `port`, `SIGINT`: no home left | visual | pinned | `homeWithCredential` makes its folder with `fs.makeTempDirectory` in `/tmp` again |
-| L16 server | **new**: a hold at `server`, `SIGINT`, first-window: no pid, port or home left | visual | pinned | the `server` acquisition skips `note(pid)` |
-| S1.6 home | **new**: a hold at `home`, `SIGINT`, one-file: no home left (CI's counterexample, run 46218044428) | visual | pinned | one-file's home made with `mkdtempSync("/tmp/fh.")` again |
-| walks | (exist) the generated fault walks over both suites stay green | visual | generated (e) | any of the three plants above |
+| #          | Law                                                                                                                                                           | Kind                                        | Inputs        | Plant (the wrong rule that turns it red)                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------- | --------------------------------------------------------------------------------- |
+| R1         | A sweep ends every noted pid, then removes the root; a pid that ignores `SIGTERM` gets `SIGKILL` after 5 s; a second sweep changes nothing and does not throw | integration, `run-root.integration.test.ts` | generated (f) | the sweep removes the root before ending the pids (g)                             |
+| R2         | A `forget`ed pid is not signaled                                                                                                                              | integration                                 | generated (f) | `forget` leaves the pid file in place                                             |
+| R3         | `runFolder` with no provided root fails with `RunRootMissing` and makes nothing                                                                               | test, `run-root.test.ts`                    | pinned        | `runFolder` falls back to `/tmp`                                                  |
+| L16 port   | (exists) a hold at `port`, `SIGINT`: no home left                                                                                                             | visual                                      | pinned        | `homeWithCredential` makes its folder with `fs.makeTempDirectory` in `/tmp` again |
+| L16 server | **new**: a hold at `server`, `SIGINT`, first-window: no pid, port or home left                                                                                | visual                                      | pinned        | the `server` acquisition skips `note(pid)`                                        |
+| S1.6 home  | **new**: a hold at `home`, `SIGINT`, one-file: no home left (CI's counterexample, run 46218044428)                                                            | visual                                      | pinned        | one-file's home made with `mkdtempSync("/tmp/fh.")` again                         |
+| walks      | (exist) the generated fault walks over both suites stay green                                                                                                 | visual                                      | generated (e) | any of the three plants above                                                     |
 
 R1 and R2 send real signals to real processes, so they are a `*.integration.test.ts` file and run in CI's
 integration leg, never on the laptop. They call `sweep` directly on a root they made, with child processes they
@@ -250,17 +253,17 @@ It would live in the root lint config, which this lane stays out of, so the thre
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/apps/fabrika/e2e/run-root.global-setup.ts` | new: the root, `provide`, `sweep` on `exit` and as teardown | 35 |
-| `next/apps/fabrika/e2e/run-root.test-support.ts` | new: `runFolder`, `note`, `forget`, `RunRootMissing` | 25 |
-| `next/apps/fabrika/e2e/vitest.config.ts` | new: re-exports the package config, for L16's child | 1 |
-| `next/apps/fabrika/vitest.config.ts` | add the globalSetup through `mergeConfig` | 3 |
-| `next/apps/fabrika/e2e/p14.test-support.ts` | home through `runFolder`; `server` notes and forgets its pid; drop `onExit` and `undo` | -25 / +10 |
-| `next/apps/fabrika/e2e/one-file.visual.test.ts` | same for its `owned` and its home | -15 / +5 |
-| `next/apps/fabrika/e2e/resources.laws.visual.test.ts` | two pinned laws; `interrupt`'s comment says the worker is `SIGKILL`ed and main's sweep cleans | 0 |
-| `next/apps/fabrika/e2e/run-root.test.ts` | new: R3 | 0 |
-| `next/apps/fabrika/e2e/run-root.integration.test.ts` | new: R1, R2 | 0 |
+| File                                                  | Change                                                                                        | Product lines expected |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------- |
+| `next/apps/fabrika/e2e/run-root.global-setup.ts`      | new: the root, `provide`, `sweep` on `exit` and as teardown                                   | 35                     |
+| `next/apps/fabrika/e2e/run-root.test-support.ts`      | new: `runFolder`, `note`, `forget`, `RunRootMissing`                                          | 25                     |
+| `next/apps/fabrika/e2e/vitest.config.ts`              | new: re-exports the package config, for L16's child                                           | 1                      |
+| `next/apps/fabrika/vitest.config.ts`                  | add the globalSetup through `mergeConfig`                                                     | 3                      |
+| `next/apps/fabrika/e2e/p14.test-support.ts`           | home through `runFolder`; `server` notes and forgets its pid; drop `onExit` and `undo`        | -25 / +10              |
+| `next/apps/fabrika/e2e/one-file.visual.test.ts`       | same for its `owned` and its home                                                             | -15 / +5               |
+| `next/apps/fabrika/e2e/resources.laws.visual.test.ts` | two pinned laws; `interrupt`'s comment says the worker is `SIGKILL`ed and main's sweep cleans | 0                      |
+| `next/apps/fabrika/e2e/run-root.test.ts`              | new: R3                                                                                       | 0                      |
+| `next/apps/fabrika/e2e/run-root.integration.test.ts`  | new: R1, R2                                                                                   | 0                      |
 
 ## Size
 

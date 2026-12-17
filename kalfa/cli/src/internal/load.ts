@@ -2,6 +2,7 @@
  * `cli.load`: the subcommand a package's `kalfa.cli` entry exports.
  */
 import { Effect, Schema } from "effect";
+
 import * as Subcommand from "../Subcommand.ts";
 import { Refused } from "./failure.ts";
 import type { Found } from "./find.ts";
@@ -9,8 +10,8 @@ import { specifier } from "./manifest.ts";
 import { Packages, Unloaded } from "./packages.ts";
 
 /** Loads one package's entry and takes its `subcommand` export, which must be an own key and one that `Subcommand.make` built. */
-export const load: (found: Found) => Effect.Effect<Subcommand.Subcommand, Refused, Packages> = Effect.fn("cli.load")(
-  function* (found: Found) {
+export const load: (found: Found) => Effect.Effect<Subcommand.Subcommand, Refused, Packages> =
+  Effect.fn("cli.load")(function* (found: Found) {
     yield* Effect.annotateCurrentSpan("kalfa.cli.package", found.name);
 
     const packages = yield* Packages;
@@ -27,6 +28,7 @@ export const load: (found: Found) => Effect.Effect<Subcommand.Subcommand, Refuse
 
     const exported = Object.hasOwn(exports, "subcommand") ? exports.subcommand : undefined;
 
-    return Subcommand.isSubcommand(exported) ? exported : yield* new Refused({ ...entry, reason: "no-subcommand" });
-  },
-);
+    return Subcommand.isSubcommand(exported)
+      ? exported
+      : yield* new Refused({ ...entry, reason: "no-subcommand" });
+  });

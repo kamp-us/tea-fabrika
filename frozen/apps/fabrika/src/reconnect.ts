@@ -9,6 +9,7 @@ import {
   type TimedRetryState,
 } from "@demlik/tea/retry-backoff";
 import { Schema } from "effect";
+
 import { type Attached, Found, type LinkNow } from "./messages.ts";
 
 // When the app attaches to the host again: a tea machine, pure, run by main.ts. The link
@@ -92,7 +93,10 @@ export type ReconnectMsg =
   | { readonly type: "restart" };
 
 /** What one try came to: what the app found of the host (messages.ts), or not attached, and why. */
-export const Tried = Schema.Union([Found, Schema.Struct({ kind: Schema.Literal("lost"), why: Schema.String })]);
+export const Tried = Schema.Union([
+  Found,
+  Schema.Struct({ kind: Schema.Literal("lost"), why: Schema.String }),
+]);
 export type Tried = typeof Tried.Type;
 
 /** One try: reach the host on its socket, or start one and wait for it, then the handshake. */
@@ -107,14 +111,20 @@ export const jitter = Cmd.make("jitter", {
   err: [],
 });
 
-export type ReconnectCmd = ReturnType<typeof attach> | ReturnType<typeof restart> | ReturnType<typeof jitter>;
+export type ReconnectCmd =
+  | ReturnType<typeof attach>
+  | ReturnType<typeof restart>
+  | ReturnType<typeof jitter>;
 
 /** Watch the link while it is up: its end comes back as `ended`. */
 type LinkSub = Sub<"link", { readonly up: true }>;
 
 type Step = readonly [Reconnect, readonly ReconnectCmd[]];
 
-const trying = (retry: RetryState, why: string | null): Step => [{ at: "attaching", retry, why }, [attach({})]];
+const trying = (retry: RetryState, why: string | null): Step => [
+  { at: "attaching", retry, why },
+  [attach({})],
+];
 
 /** A try failed, or the link ended: wait and try again, or stop after five minutes of it. */
 const failed = (retry: RetryState, why: string, at: number): Step => {
@@ -141,7 +151,8 @@ const answered = (retry: RetryState, tried: Tried, at: number): Step => {
 };
 
 /** May the person restart the host now? On a host of another version, or of another build. */
-const restartable = (s: Reconnect): boolean => s.at === "refused" || (s.at === "up" && s.found.kind === "build");
+const restartable = (s: Reconnect): boolean =>
+  s.at === "refused" || (s.at === "up" && s.found.kind === "build");
 
 type Waiting = Extract<Reconnect, { readonly at: "waiting" }>;
 
@@ -160,26 +171,35 @@ export const reconnectMachine = defineMachine({
   update: {
     ended: (s, m): Step => (s.at === "up" ? failed(initRetry(), m.why, m.at) : [s, []]),
     due: (s, m): Step =>
-      s.at === "waiting" && s.wait !== null && s.retry.attempt === m.attempt ? trying(s.retry, s.why) : [s, []],
+      s.at === "waiting" && s.wait !== null && s.retry.attempt === m.attempt
+        ? trying(s.retry, s.why)
+        : [s, []],
     again: (s): Step => (s.at === "stopped" ? trying(initRetry(), s.why) : [s, []]),
     restart: (s): Step => (restartable(s) ? [{ at: "restarting" }, [restart({})]] : [s, []]),
     attach_ok: (s, m): Step => (s.at === "attaching" ? answered(s.retry, m.value, m.at) : [s, []]),
     attach_err: (s, m): Step =>
       s.at === "attaching" ? failed(s.retry, "the try's answer did not read", m.at) : [s, []],
     // A restart is a fresh start: what it comes to counts from nothing.
-    restart_ok: (s, m): Step => (s.at === "restarting" ? answered(initRetry(), m.value, m.at) : [s, []]),
+    restart_ok: (s, m): Step =>
+      s.at === "restarting" ? answered(initRetry(), m.value, m.at) : [s, []],
     restart_err: (s, m): Step =>
-      s.at === "restarting" ? failed(initRetry(), "the restart's answer did not read", m.at) : [s, []],
-    jitter_ok: (s, m): Step => (picking(s, m.cmd.attempt) ? [{ ...s, wait: m.value }, []] : [s, []]),
+      s.at === "restarting"
+        ? failed(initRetry(), "the restart's answer did not read", m.at)
+        : [s, []],
+    jitter_ok: (s, m): Step =>
+      picking(s, m.cmd.attempt) ? [{ ...s, wait: m.value }, []] : [s, []],
     // A pick that did not read waits the longest, so a broken pick never makes the tries faster.
-    jitter_err: (s, m): Step => (picking(s, m.cmd.attempt) ? [{ ...s, wait: POLICY.capMs }, []] : [s, []]),
+    jitter_err: (s, m): Step =>
+      picking(s, m.cmd.attempt) ? [{ ...s, wait: POLICY.capMs }, []] : [s, []],
   },
   subs: [
     { type: "link", deps: (s) => (s.at === "up" ? { up: true } : null) },
     {
       type: "timer",
       deps: (s) =>
-        s.at === "waiting" && s.wait !== null ? { ms: s.wait, msg: { type: "due", attempt: s.retry.attempt } } : null,
+        s.at === "waiting" && s.wait !== null
+          ? { ms: s.wait, msg: { type: "due", attempt: s.retry.attempt } }
+          : null,
     },
   ],
 });

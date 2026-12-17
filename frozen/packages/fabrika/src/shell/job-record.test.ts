@@ -1,6 +1,7 @@
 import { Effect, Layer, Redacted } from "effect";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { newToken } from "../host/door.ts";
 import { layerTracesHttp, recordsHttp } from "../host/http.ts";
 import { recordInside, recordsInside } from "../host/inside.ts";
@@ -32,7 +33,9 @@ let mf: Miniflare;
 let url = "";
 
 beforeAll(async () => {
-  mf = new Miniflare(ledgerOptions({ persist: false, direct: 0, door: { kind: "local", person: "owner", secret } }));
+  mf = new Miniflare(
+    ledgerOptions({ persist: false, direct: 0, door: { kind: "local", person: "owner", secret } }),
+  );
   await mf.ready;
   url = (await mf.unsafeGetDirectURL()).origin;
 });
@@ -50,7 +53,11 @@ const runJob = (trace: string) =>
     const storage = jobStorage(calls, trace);
     const job = jobWrites(calls, trace);
     yield* job.began({ n: 1, text: LINE, host: "laptop", at: Date.now() });
-    const spans = tracing(`${url}/${LEDGER}`, {}, { authorization: `Bearer ${Redacted.value(secret)}` });
+    const spans = tracing(
+      `${url}/${LEDGER}`,
+      {},
+      { authorization: `Bearer ${Redacted.value(secret)}` },
+    );
     yield* Effect.gen(function* () {
       const counted = yield* start(tally, {}, {}, { id: TALLY, storage });
 
@@ -98,7 +105,9 @@ describe("a job's record, on the Miniflare twin", () => {
     expect(got.job?.ended?.how).toBe("done");
 
     expect(got.runs.map((r) => r.run).sort()).toEqual([SEQ, TALLY]);
-    expect(got.runs.find((r) => r.run === TALLY)?.machines).toEqual([{ machine: "count", id: "total" }]);
+    expect(got.runs.find((r) => r.run === TALLY)?.machines).toEqual([
+      { machine: "count", id: "total" },
+    ]);
     expect(got.runs.every((r) => r.status === "ended")).toBe(true);
 
     expect(got.steps.map((s) => [s.machine, s.id, s.n, s.msg, s.state, s.cmds])).toEqual([
@@ -131,7 +140,11 @@ describe("a job's record, on the Miniflare twin", () => {
     // As a host serves a hosted name: the lane's span opens and is kept at once; its stage,
     // started from another host before the lane ends, asks the record where to nest.
     const trace = runTraceId("lane:700");
-    const spans = tracing(`${url}/${LEDGER}`, {}, { authorization: `Bearer ${Redacted.value(secret)}` });
+    const spans = tracing(
+      `${url}/${LEDGER}`,
+      {},
+      { authorization: `Bearer ${Redacted.value(secret)}` },
+    );
     const seen = await Effect.runPromise(
       Effect.gen(function* () {
         const job = jobWrites(yield* recordsHttp(http()), trace);
@@ -139,7 +152,10 @@ describe("a job's record, on the Miniflare twin", () => {
           const lane = yield* Effect.makeSpanScoped("lane:700", { parent: traceOf("lane:700") });
           yield* job.opened("lane:700", lane.spanId, Date.now());
           const up = yield* job.spanOf("lane:700");
-          yield* Effect.void.pipe(Effect.withSpan("lane:700:build"), Effect.withParentSpan(up ?? traceOf("lane:700")));
+          yield* Effect.void.pipe(
+            Effect.withSpan("lane:700:build"),
+            Effect.withParentSpan(up ?? traceOf("lane:700")),
+          );
           return { lane: lane.spanId, none: yield* job.spanOf("lane:701") };
         }).pipe(Effect.scoped, Effect.provide(spans));
       }).pipe(Effect.scoped),
@@ -220,7 +236,12 @@ describe("a job's record, on the Miniflare twin", () => {
     const claims = [
       { run: "claim-own-agent", sender: person, claim: agent, kept: agent },
       { run: "claim-other-person", sender: person, claim: "user:github:8", kept: person },
-      { run: "claim-other-agent", sender: person, claim: "agent:claude for:github:8", kept: person },
+      {
+        run: "claim-other-agent",
+        sender: person,
+        claim: "agent:claude for:github:8",
+        kept: person,
+      },
       { run: "claim-its-person", sender: agent, claim: person, kept: agent },
     ];
 

@@ -13,6 +13,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as TestConsole from "effect/testing/TestConsole";
 import type { LogLevel, Plugin, RolldownLog } from "rolldown";
+
 import { bundle } from "./bundle.ts";
 
 /** L17's own shapes, as Schemas: a project folder name and a missing package's name. */
@@ -31,7 +32,11 @@ const WarningCase = {
 const PLUGIN = "l1-files";
 
 /** Every spelling of an absolute path a printed line could leak. */
-const forms = (absolute: string) => [absolute, JSON.stringify(absolute).slice(1, -1), encodeURIComponent(absolute)];
+const forms = (absolute: string) => [
+  absolute,
+  JSON.stringify(absolute).slice(1, -1),
+  encodeURIComponent(absolute),
+];
 
 describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
   // Plant 1: print `log.message` before the relative replacement: L1 red, a line holds the home.
@@ -93,7 +98,13 @@ describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
             return null;
           },
           onLog: (level: LogLevel, log: RolldownLog) => {
-            raw.push({ level, code: log.code, message: log.message, plugin: log.plugin, loc: log.loc });
+            raw.push({
+              level,
+              code: log.code,
+              message: log.message,
+              plugin: log.plugin,
+              loc: log.loc,
+            });
           },
         };
 
@@ -109,7 +120,9 @@ describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
         expect(raw.filter((log) => log.code === "PLUGIN_WARNING")).toHaveLength(1);
 
         // Once each: every warning Rolldown logged, less the directive, is one Console.warn call.
-        const kept = raw.filter((log) => log.level === "warn" && log.code !== "MODULE_LEVEL_DIRECTIVE").length;
+        const kept = raw.filter(
+          (log) => log.level === "warn" && log.code !== "MODULE_LEVEL_DIRECTIVE",
+        ).length;
         expect(warned, "one Console.warn line per kept warning").toHaveLength(kept);
         expect(logged, "nothing goes to Console.log").toEqual([]);
         expect(errored, "nothing goes to Console.error").toEqual([]);
@@ -129,7 +142,9 @@ describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
           expect(log.loc, `Rolldown gave the ${log.code} log a place`).toBeDefined();
           expect(log.loc?.file, `the ${log.code} log's place names its importer`).toBe(importer);
           // Coverage, loud: a case whose line equals its column could not catch a swap.
-          expect(log.loc?.line, `the ${log.code} log's line differs from its column`).not.toBe(log.loc?.column);
+          expect(log.loc?.line, `the ${log.code} log's line differs from its column`).not.toBe(
+            log.loc?.column,
+          );
           const plugin = log.plugin === undefined ? "" : `(${log.plugin} plugin) `;
 
           return `${plugin}${path.relative(root, importer)} (${log.loc?.line}:${log.loc?.column}) `;
@@ -141,12 +156,17 @@ describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
         ] as const) {
           const named = lines.filter((line) => line.includes(specifier));
           expect(named, `one line names ${specifier}`).toHaveLength(1);
-          const logs = raw.filter((log) => log.code === "UNRESOLVED_IMPORT" && log.message.includes(specifier));
+          const logs = raw.filter(
+            (log) => log.code === "UNRESOLVED_IMPORT" && log.message.includes(specifier),
+          );
           expect(logs, `Rolldown logged ${specifier} once`).toHaveLength(1);
           const [log] = logs;
 
           if (log !== undefined) {
-            expect(named[0]?.startsWith(place(log, importer)), "the line starts with Rolldown's own place").toBe(true);
+            expect(
+              named[0]?.startsWith(place(log, importer)),
+              "the line starts with Rolldown's own place",
+            ).toBe(true);
           }
         }
 
@@ -157,7 +177,8 @@ describe("T1067 L1: bundle prints Rolldown's warnings through Console", () => {
           expect(
             lines.filter(
               (line) =>
-                line.startsWith(place(warning, imported)) && line.includes(`served ${path.relative(root, imported)}`),
+                line.startsWith(place(warning, imported)) &&
+                line.includes(`served ${path.relative(root, imported)}`),
             ),
             "a plugin's warning starts with its name, then Rolldown's own place",
           ).toHaveLength(1);

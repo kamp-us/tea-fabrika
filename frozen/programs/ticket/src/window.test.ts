@@ -1,5 +1,6 @@
 import { SEVEN_BODY } from "@tea-fabrika/tracker/seven";
 import { describe, expect, it } from "vitest";
+
 import { paragraphsOf } from "./window.tsx";
 
 // A body's paragraphs, keyed by where each starts, so two alike still get keys of their own.

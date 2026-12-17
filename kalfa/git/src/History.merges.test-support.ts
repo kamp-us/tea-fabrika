@@ -142,7 +142,11 @@ export interface MergeCarrier {
   /** Two commits that share no history. */
   readonly unrelated: { readonly ours: number; readonly theirs: number };
   /** Two commits with two best common ancestors, `bases` by index. */
-  readonly criss: { readonly ours: number; readonly theirs: number; readonly bases: readonly [number, number] };
+  readonly criss: {
+    readonly ours: number;
+    readonly theirs: number;
+    readonly bases: readonly [number, number];
+  };
 }
 
 export interface Sides {
@@ -151,7 +155,8 @@ export interface Sides {
   readonly theirs: ReadonlyArray<FileSpec>;
 }
 
-export const bump = (content: Uint8Array, by: number): Uint8Array => Uint8Array.from([...content, by]);
+export const bump = (content: Uint8Array, by: number): Uint8Array =>
+  Uint8Array.from([...content, by]);
 
 export const join = (a: Sides, b: Sides): Sides => ({
   base: [...a.base, ...b.base],
@@ -194,7 +199,11 @@ export const focus = (label: (typeof MERGE_CLASSES)[number], draw: Draw, tag: st
         theirs: [file(x, v0), file(`g${draw.part()}/h${draw.part()}/${y}`, v1)],
       };
     case "both delete one path":
-      return { base: [file(x, v0), file(y, other)], ours: [file(y, other)], theirs: [file(y, other)] };
+      return {
+        base: [file(x, v0), file(y, other)],
+        ours: [file(y, other)],
+        theirs: [file(y, other)],
+      };
     case "ours is the merge base":
       return { base: [file(x, v0)], ours: [file(x, v0)], theirs: [file(x, v1), file(y, other)] };
     case "every file deleted": {
@@ -206,7 +215,11 @@ export const focus = (label: (typeof MERGE_CLASSES)[number], draw: Draw, tag: st
     case "binary content changed on one side": {
       const binary = Uint8Array.of(0x00, 0xff, 0xfe, 0x00, ...v0);
 
-      return { base: [file(x, binary)], ours: [file(x, bump(binary, 0))], theirs: [file(x, binary)] };
+      return {
+        base: [file(x, binary)],
+        ours: [file(x, bump(binary, 0))],
+        theirs: [file(x, binary)],
+      };
     }
 
     case "a mode made executable on one side":
@@ -229,7 +242,11 @@ export const focus = (label: (typeof MERGE_CLASSES)[number], draw: Draw, tag: st
     }
 
     case "both change a one-line file to different lines":
-      return { base: [file(x, line("b"))], ours: [file(x, line("o"))], theirs: [file(x, line("t"))] };
+      return {
+        base: [file(x, line("b"))],
+        ours: [file(x, line("o"))],
+        theirs: [file(x, line("t"))],
+      };
     case "ours deletes what theirs changes":
       return { base: [file(x, line("b"))], ours: [], theirs: [file(x, line("t"))] };
     case "theirs deletes what ours changes":
@@ -237,7 +254,9 @@ export const focus = (label: (typeof MERGE_CLASSES)[number], draw: Draw, tag: st
     case "both add one path with different one-line contents":
       return { base: [], ours: [file(x, line("o"))], theirs: [file(x, line("t"))] };
     case "conflicts at names with a space, a line break, a leading quote and characters past U+024F": {
-      const names = ["a b", "l\nb", '"q', "ｚ", "\u{1F600}", "设", "-d"].map((name) => `${name}${draw.part()}`);
+      const names = ["a b", "l\nb", '"q', "ｚ", "\u{1F600}", "设", "-d"].map(
+        (name) => `${name}${draw.part()}`,
+      );
 
       return {
         base: names.map((name) => file(name, line("b"))),
@@ -274,7 +293,11 @@ const folderSides = (label: (typeof FOLDER_MERGE_CLASSES)[number], draw: Draw): 
     case "a file against a file two folders below it":
       return { base: [], ours: [file(name, v0)], theirs: [file(`${name}/${b}/${c}`, v1)] };
     case "a file in a folder against a file below it":
-      return { base: [], ours: [file(`${name}/${b}`, v0)], theirs: [file(`${name}/${b}/${c}`, v1)] };
+      return {
+        base: [],
+        ours: [file(`${name}/${b}`, v0)],
+        theirs: [file(`${name}/${b}/${c}`, v1)],
+      };
   }
 };
 
@@ -311,7 +334,9 @@ export const mergeCarrier = (texture: Texture, tag = "", answers = true): MergeC
   const made = MERGE_CLASSES.map((label) => {
     // Nothing is beside the files of a merge that deletes every one of them: its answer is git's empty tree.
     const sides =
-      label === "every file deleted" ? focus(label, draw, tag) : join(focus(label, draw, tag), beside(draw, tag));
+      label === "every file deleted"
+        ? focus(label, draw, tag)
+        : join(focus(label, draw, tag), beside(draw, tag));
 
     const base = commit([], sides.base);
 
@@ -339,10 +364,15 @@ export const mergeCarrier = (texture: Texture, tag = "", answers = true): MergeC
   const theirs = commit([root], kept.theirs);
   const ours = commit([theirs], [...kept.theirs, file(`${tag}z${draw.part()}`, draw.blob())]);
 
-  const crissFiles = (i: number): ReadonlyArray<FileSpec> => [textFile(`${tag}c${draw.part()}`, `${i}\n`)];
+  const crissFiles = (i: number): ReadonlyArray<FileSpec> => [
+    textFile(`${tag}c${draw.part()}`, `${i}\n`),
+  ];
   const crissRoot = commit([], crissFiles(0));
   const [left, right] = [commit([crissRoot], crissFiles(1)), commit([crissRoot], crissFiles(2))];
-  const [first, second] = [commit([left, right], crissFiles(3)), commit([right, left], crissFiles(4))];
+  const [first, second] = [
+    commit([left, right], crissFiles(3)),
+    commit([right, left], crissFiles(4)),
+  ];
 
   return {
     history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] },

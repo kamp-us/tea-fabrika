@@ -1,6 +1,7 @@
 // fabrika/, 0140. The real sink on SQLite, through SpanSink's public calls.
 // node:sqlite is the edge: Effect has no synchronous in-memory SQLite handle.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Layer, Schema, Stream } from "effect";
@@ -8,6 +9,7 @@ import { Result } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+
 import { nodeSql } from "../../ledger/NodeSqlite.ts";
 import { Archive } from "../Archive.ts";
 import { RecordManager } from "../Records.ts";
@@ -33,7 +35,11 @@ const world = (db: DatabaseSync) =>
     Archive.memory,
   );
 
-const failingTransactions = (real: ReturnType<typeof nodeSql>, broken: () => boolean, full: Error) => ({
+const failingTransactions = (
+  real: ReturnType<typeof nodeSql>,
+  broken: () => boolean,
+  full: Error,
+) => ({
   ...real,
   transaction: <A>(step: () => A): A => {
     if (broken()) {
@@ -58,12 +64,16 @@ describe("0140 sums", () => {
         yield* Effect.gen(function* () {
           yield* TestClock.setTime(H + 18_000);
           const sink = yield* SpanSink;
-          yield* Effect.void.pipe(Effect.withSpan(PIECE, { attributes: { [TAG]: "rate_limited" } }));
+          yield* Effect.void.pipe(
+            Effect.withSpan(PIECE, { attributes: { [TAG]: "rate_limited" } }),
+          );
           yield* sink.check;
           broken = true;
 
           for (let n = 0; n < count; n++) {
-            yield* Effect.void.pipe(Effect.withSpan(PIECE, { attributes: { [TAG]: "rate_limited" } }));
+            yield* Effect.void.pipe(
+              Effect.withSpan(PIECE, { attributes: { [TAG]: "rate_limited" } }),
+            );
             const result = yield* Effect.result(sink.check);
             expect(Result.isFailure(result)).toBe(true);
 
@@ -98,7 +108,11 @@ describe("0140 sums", () => {
     "tagged spans count in place, off-list values become other, and untagged spans still save",
     {
       values: Schema.Array(
-        Schema.Union([Schema.Literals(["reserved", "rate_limited"]), Schema.Json, Schema.Undefined]),
+        Schema.Union([
+          Schema.Literals(["reserved", "rate_limited"]),
+          Schema.Json,
+          Schema.Undefined,
+        ]),
       ).check(Schema.isMinLength(1), Schema.isMaxLength(40)),
     },
     ({ values }) =>
@@ -107,7 +121,9 @@ describe("0140 sums", () => {
         yield* Effect.gen(function* () {
           yield* TestClock.setTime(H - 1);
           // Ending, rather than starting, in H assigns the count to H.
-          yield* TestClock.adjust(2).pipe(Effect.withSpan(PIECE, { attributes: { [TAG]: "reserved" } }));
+          yield* TestClock.adjust(2).pipe(
+            Effect.withSpan(PIECE, { attributes: { [TAG]: "reserved" } }),
+          );
           const expected = new Map<string, number>([["reserved", 1]]);
 
           for (const value of values) {
@@ -118,7 +134,9 @@ describe("0140 sums", () => {
 
           expect(db.prepare("SELECT * FROM unsent").all()).toEqual([]);
           expect(db.prepare("SELECT * FROM measurements").all()).toEqual([]);
-          const rows = db.prepare("SELECT piece,hour,refused,count FROM sums ORDER BY refused").all();
+          const rows = db
+            .prepare("SELECT piece,hour,refused,count FROM sums ORDER BY refused")
+            .all();
           expect(Arr.map(rows, (row) => ({ ...row }))).toEqual(
             Arr.map(
               [...expected].sort(([a], [b]) => Str.localeCompare(b)(a)),
@@ -128,12 +146,18 @@ describe("0140 sums", () => {
           const sink = yield* SpanSink;
           expect(yield* sink.sums(PIECE, H - HOUR, H + HOUR)).toEqual([]);
           expect(yield* sink.flush).toEqual({ sent: 0 });
-          expect(yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })))).toEqual([]);
+          expect(
+            yield* RecordManager.use((records) =>
+              Stream.runCollect(records.read({ _tag: "spans" })),
+            ),
+          ).toEqual([]);
           yield* Effect.void.pipe(Effect.withSpan(PIECE));
           expect(db.prepare("SELECT * FROM unsent").all()).toHaveLength(1);
           expect(db.prepare("SELECT * FROM measurements WHERE piece=?").all(PIECE)).toHaveLength(1);
           yield* sink.flush;
-          const kept = yield* RecordManager.use((records) => Stream.runCollect(records.read({ _tag: "spans" })));
+          const kept = yield* RecordManager.use((records) =>
+            Stream.runCollect(records.read({ _tag: "spans" })),
+          );
           expect(Arr.map(kept, (row) => row.name)).toEqual([PIECE]);
           yield* TestClock.setTime(H + HOUR);
           expect(yield* sink.sums(PIECE, H, H + HOUR)).toEqual(

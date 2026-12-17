@@ -3,6 +3,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Failure } from "@kalfa/ledger";
 import { Effect } from "effect";
+
 import type { Denied, PermissionsUnavailable } from "./index.ts";
 
 // U3. Plant: type the reason as `unknown`: the reason line fails, red; type it as a plain tag text: the `catchReason` line fails, red; add a `reason` field to

@@ -23,17 +23,28 @@ import { Digest } from "effect/crypto";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { ChildProcess } from "effect/process";
 
-export class HostError extends Schema.TaggedError<HostError, { readonly brand: unique symbol }>()("HostError", {
-  reason: Schema.String,
-  cause: Schema.optionalKey(Schema.Defect()),
-}) {}
+export class HostError extends Schema.TaggedError<HostError, { readonly brand: unique symbol }>()(
+  "HostError",
+  {
+    reason: Schema.String,
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {}
 
-export const checked = (ok: boolean, reason: string) => (ok ? Effect.void : Effect.fail(HostError.make({ reason })));
+export const checked = (ok: boolean, reason: string) =>
+  ok ? Effect.void : Effect.fail(HostError.make({ reason }));
 
-export const command = Effect.fn("P19Host.command")(function* (executable: string, args: ReadonlyArray<string>) {
+export const command = Effect.fn("P19Host.command")(function* (
+  executable: string,
+  args: ReadonlyArray<string>,
+) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      const handle = yield* ChildProcess.make(executable, args, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const handle = yield* ChildProcess.make(executable, args, {
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
 
       const [code, stdout, stderr] = yield* Effect.all(
         [
@@ -66,7 +77,11 @@ export const alive = (pid: number) =>
 
     return (
       Result.isSuccess(result) ||
-      !(result.failure instanceof Error && "code" in result.failure && result.failure.code === "ESRCH")
+      !(
+        result.failure instanceof Error &&
+        "code" in result.failure &&
+        result.failure.code === "ESRCH"
+      )
     );
   });
 
@@ -89,7 +104,9 @@ export const processes = Effect.fn("P19Host.processes")(function* () {
  */
 export const signal = Effect.fn("P19Host.signal")(function* (name: "TERM" | "KILL", group: number) {
   const owned = yield* Schema.decodeEffect(ProcessGroups.Owned)(group).pipe(
-    Effect.mapError((cause) => HostError.make({ reason: "refused-group", cause: Redacted.make(cause) })),
+    Effect.mapError((cause) =>
+      HostError.make({ reason: "refused-group", cause: Redacted.make(cause) }),
+    ),
   );
 
   yield* command("kill", [`-${name}`, `-${owned}`]);
@@ -153,7 +170,10 @@ const guard = Effect.fn("P19Host.guard")(function* (file: string) {
   const cleanup = Effect.gen(function* () {
     // An exact service target, then only groups observed as that service's descendants.
     yield* command("launchctl", ["bootout", config.target]);
-    yield* wait(status(config.target).pipe(Effect.map((value) => value._tag === "absent")), config.stopTimeout);
+    yield* wait(
+      status(config.target).pipe(Effect.map((value) => value._tag === "absent")),
+      config.stopTimeout,
+    );
 
     for (const group of groups) {
       if (yield* alive(-group)) {
@@ -184,14 +204,19 @@ const guard = Effect.fn("P19Host.guard")(function* (file: string) {
     );
     yield* wait(gone, config.stopTimeout);
     yield* fs.remove(`${config.home}/brain.plist`, { force: true });
-    yield* fs.writeFileString(`${config.home}/guard.result`, Formatter.formatJson({ leftovers: [] }));
+    yield* fs.writeFileString(
+      `${config.home}/guard.result`,
+      Formatter.formatJson({ leftovers: [] }),
+    );
   });
 
   yield* Effect.acquireRelease(Effect.void, () =>
     cleanup.pipe(
       Effect.onExit((exit) =>
         Effect.gen(function* () {
-          const result = Formatter.formatJson({ leftovers: Exit.isSuccess(exit) ? [] : ["cleanup-unconfirmed"] });
+          const result = Formatter.formatJson({
+            leftovers: Exit.isSuccess(exit) ? [] : ["cleanup-unconfirmed"],
+          });
           yield* fs.writeFileString(`${config.home}/guard.result`, result);
 
           if (!(yield* alive(config.owner))) {
@@ -213,7 +238,9 @@ const guard = Effect.fn("P19Host.guard")(function* (file: string) {
     yield* acquireGroups;
 
     return !(yield* alive(config.owner)) || (yield* fs.exists(`${config.home}/guard.stop`));
-  }).pipe(Effect.repeat({ schedule: Schedule.spaced(`${config.poll} millis`), until: (done) => done }));
+  }).pipe(
+    Effect.repeat({ schedule: Schedule.spaced(`${config.poll} millis`), until: (done) => done }),
+  );
 });
 
 /**
@@ -229,12 +256,16 @@ export const ready = Effect.fn("P19Host.guardReady")(function* <E>(
 
   yield* Effect.raceFirst(
     wait(fs.exists(file), timeout),
-    exit.pipe(Effect.flatMap((code) => Effect.fail(HostError.make({ reason: `guard-exited-${code}` })))),
+    exit.pipe(
+      Effect.flatMap((code) => Effect.fail(HostError.make({ reason: `guard-exited-${code}` }))),
+    ),
   );
 });
 
 if (process.argv[2] === "p19:guard") {
   NodeRuntime.runMain(
-    Effect.scoped(guard(process.argv[3] ?? "")).pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
+    Effect.scoped(guard(process.argv[3] ?? "")).pipe(
+      Effect.provide([NodeServices.layer, Digest.layerWebCrypto]),
+    ),
   );
 }

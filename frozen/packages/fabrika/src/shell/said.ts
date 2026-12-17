@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import { writerOf } from "../host/writer.ts";
 import type { Said } from "./builtins.ts";
 import type { Line } from "./check.ts";
@@ -50,10 +51,14 @@ export const runSaid = (shell: Shell, st: SaidStatement): Effect.Effect<Said> =>
     const known = (yield* shell.summons.list).map((s) => s.name);
 
     if (entry === undefined || known.length === 0) {
-      return refuse(mention.at.start - 1, "no agent is summoned here: summon <agent> as <name> starts one");
+      return refuse(
+        mention.at.start - 1,
+        "no agent is summoned here: summon <agent> as <name> starts one",
+      );
     }
 
-    const name = mention.name === "" ? (known.length === 1 ? (known[0] ?? "") : null) : mention.name;
+    const name =
+      mention.name === "" ? (known.length === 1 ? (known[0] ?? "") : null) : mention.name;
 
     if (name === null) {
       return refuse(

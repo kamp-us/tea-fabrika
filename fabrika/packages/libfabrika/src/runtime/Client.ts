@@ -17,6 +17,7 @@
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { Option, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import { ExitReason } from "../processes/ExitReason.ts";
 import { apply } from "./Patch.ts";
 import { Sent } from "./Runner.ts";
@@ -123,7 +124,11 @@ export type ClientMsg = typeof ClientMsg.Type;
 
 /** Ask for a whole view of `pid`: the last good one stays shown until it comes. The window turns
  *  it into its own move. */
-const ask = Cmd.make("ask", { input: Schema.Struct({ pid: Schema.String }), ok: Schema.Null, err: [] });
+const ask = Cmd.make("ask", {
+  input: Schema.Struct({ pid: Schema.String }),
+  ok: Schema.Null,
+  err: [],
+});
 
 /**
  * What a client checks a view with: each program's own decoder, by pid. The factory captures it, so
@@ -198,7 +203,11 @@ const reply = (c: Client, letter: string, answer: Pick<typeof Reply.Type, "_tag"
 /** Raises what this client has read to ledger revision `rev`. */
 const read = (c: Client, rev: number): Client => (rev > c.seen ? { ...c, seen: rev } : c);
 
-const Whole = Schema.Struct({ type: Schema.Literal("whole"), rev: Schema.Int, view: Schema.Unknown });
+const Whole = Schema.Struct({
+  type: Schema.Literal("whole"),
+  rev: Schema.Int,
+  view: Schema.Unknown,
+});
 
 const Patched = Schema.Struct({
   type: Schema.Literal("patch"),
@@ -211,8 +220,9 @@ const decodeNote = Schema.decodeUnknownResult(Schema.Union([Whole, Patched]));
 
 /** Runs the program's own decoder on a candidate, so a throw is a refusal and never escapes. */
 const check = (decode: (u: unknown) => unknown, candidate: unknown) =>
-  Result.flatMap(Result.try({ try: () => decode(candidate), catch: () => "refused" as const }), (checked) =>
-    Schema.decodeUnknownResult(Schema.Json)(checked),
+  Result.flatMap(
+    Result.try({ try: () => decode(candidate), catch: () => "refused" as const }),
+    (checked) => Schema.decodeUnknownResult(Schema.Json)(checked),
   );
 
 const install = (c: Client, pid: string, shown: Shown): Client => ({
@@ -240,7 +250,9 @@ const noticed = (c: Client, pid: string, note: unknown, decode: (u: unknown) => 
   if (n.type === "whole") {
     const view = check(decode, n.view);
 
-    return Result.isSuccess(view) ? [install(c, pid, { rev: n.rev, view: view.success }), []] : asked;
+    return Result.isSuccess(view)
+      ? [install(c, pid, { rev: n.rev, view: view.success }), []]
+      : asked;
   }
 
   const shown = c.views[pid];
@@ -323,7 +335,9 @@ export const sendable = (c: Client): ReadonlyArray<Ready> => {
  *  an entry of any other case is not one of these, and is skipped. */
 const Life = { by: Schema.String, body: Schema.Unknown };
 
-const decodeEntry = Schema.decodeUnknownOption(Schema.TaggedUnion({ started: Life, restarted: Life, exited: Life }));
+const decodeEntry = Schema.decodeUnknownOption(
+  Schema.TaggedUnion({ started: Life, restarted: Life, exited: Life }),
+);
 
 const decodeLife = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -358,8 +372,16 @@ export type NameFold = typeof NameFold.Type;
 export const emptyFold: NameFold = { after: 0, live: null, ended: null };
 
 /** One entry folded in. Only the brain's own `started`, `restarted` and `exited` count. */
-const foldEntry = (fold: NameFold, raw: unknown, name: string, by: (writer: string) => boolean): NameFold => {
-  const after = Option.match(decodeRev(raw), { onNone: () => fold.after, onSome: ({ rev }) => rev });
+const foldEntry = (
+  fold: NameFold,
+  raw: unknown,
+  name: string,
+  by: (writer: string) => boolean,
+): NameFold => {
+  const after = Option.match(decodeRev(raw), {
+    onNone: () => fold.after,
+    onSome: ({ rev }) => rev,
+  });
   const entry = Option.getOrNull(decodeEntry(raw));
   const life = entry === null || !by(entry.by) ? null : Option.getOrNull(decodeLife(entry.body));
 
@@ -378,7 +400,10 @@ const foldEntry = (fold: NameFold, raw: unknown, name: string, by: (writer: stri
   return {
     after,
     live: life.process === fold.live ? null : fold.live,
-    ended: Option.match(reason, { onNone: () => fold.ended, onSome: (r) => ({ pid: life.process, reason: r }) }),
+    ended: Option.match(reason, {
+      onNone: () => fold.ended,
+      onSome: (r) => ({ pid: life.process, reason: r }),
+    }),
   };
 };
 

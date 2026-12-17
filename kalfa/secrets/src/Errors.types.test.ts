@@ -4,6 +4,7 @@
 // by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Redacted } from "effect";
+
 import * as Errors from "./Errors.ts";
 
 // D8. Plant: type the cause field as `Schema.Defect()`, and every raw-cause line compiles; type it as `Schema.Unknown`, and the same; type it as

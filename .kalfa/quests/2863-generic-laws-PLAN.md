@@ -74,22 +74,22 @@ against `FetchSubject.seed`, as it does today through `FetchLaws`. In `SharedLaw
 
 No new laws: the claim of every law is unchanged, and the change is to a type name. What holds the line:
 
-| Id | Kind | Claim | Generated inputs | Plant (turns it red) |
-| --- | --- | --- | --- | --- |
-| T1 | type (`tsc --noEmit`, kalfa/git typecheck) | Each fetch group's `subject` is a `FetchSubject`; each shared group's is a `Subject`. | No: a type check, not a run. | Write `Laws<S = Subject> = (subject: Subject, run: Run) => void` (ignore `S`): `subject.seed(remote, local, settings)` in the fetch groups no longer type-checks. |
-| K7 | test, existing, `Package.test.ts:296` | Each group file defines its own group as `export const <g>: Laws = (`. | No change. | Drop the default (`Laws<S>`): the 11 group files fail typecheck (missing type argument). |
-| Run | test, existing | Every law of fetch and every shared law still passes. | Their own generators, unchanged. | None new; same laws, same seeds. |
+| Id  | Kind                                       | Claim                                                                                 | Generated inputs                 | Plant (turns it red)                                                                                                                                              |
+| --- | ------------------------------------------ | ------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | type (`tsc --noEmit`, kalfa/git typecheck) | Each fetch group's `subject` is a `FetchSubject`; each shared group's is a `Subject`. | No: a type check, not a run.     | Write `Laws<S = Subject> = (subject: Subject, run: Run) => void` (ignore `S`): `subject.seed(remote, local, settings)` in the fetch groups no longer type-checks. |
+| K7  | test, existing, `Package.test.ts:296`      | Each group file defines its own group as `export const <g>: Laws = (`.                | No change.                       | Drop the default (`Laws<S>`): the 11 group files fail typecheck (missing type argument).                                                                          |
+| Run | test, existing                             | Every law of fetch and every shared law still passes.                                 | Their own generators, unchanged. | None new; same laws, same seeds.                                                                                                                                  |
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/src/SharedChecks.test-support.ts` | `Laws` gets `<S = Subject>`; header comment gains the fetch clause. | 0 (about 3 test-support lines) |
-| `kalfa/git/src/Fetch.subject.test-support.ts` | Delete `FetchLaws` and its doc line (85-86). | 0 (minus 2) |
-| `kalfa/git/src/Fetch.holds.test-support.ts` | Import `type Laws`, `type FetchSubject`; type `holds` as `Laws<FetchSubject>`. | 0 (about 3) |
-| `kalfa/git/src/Fetch.answers.test-support.ts` | Same for `answers`. | 0 (about 3) |
-| `kalfa/git/src/Fetch.remotes.test-support.ts` | Same for `remotes`. | 0 (about 3) |
-| `kalfa/git/src/Fetch.credentials.test-support.ts` | Same for `credentials`. | 0 (about 3) |
+| File                                              | Change                                                                         | Product lines expected         |
+| ------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------ |
+| `kalfa/git/src/SharedChecks.test-support.ts`      | `Laws` gets `<S = Subject>`; header comment gains the fetch clause.            | 0 (about 3 test-support lines) |
+| `kalfa/git/src/Fetch.subject.test-support.ts`     | Delete `FetchLaws` and its doc line (85-86).                                   | 0 (minus 2)                    |
+| `kalfa/git/src/Fetch.holds.test-support.ts`       | Import `type Laws`, `type FetchSubject`; type `holds` as `Laws<FetchSubject>`. | 0 (about 3)                    |
+| `kalfa/git/src/Fetch.answers.test-support.ts`     | Same for `answers`.                                                            | 0 (about 3)                    |
+| `kalfa/git/src/Fetch.remotes.test-support.ts`     | Same for `remotes`.                                                            | 0 (about 3)                    |
+| `kalfa/git/src/Fetch.credentials.test-support.ts` | Same for `credentials`.                                                        | 0 (about 3)                    |
 
 ## Size
 

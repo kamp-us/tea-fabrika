@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   type Ran,
@@ -59,7 +60,9 @@ describe("the exam's pull request", () => {
     const [pr] = pullOfExam(ran);
     expect(pr, said).toEqual(expect.any(String));
     const reviewed = ran.facts.findIndex((f) => f.type === "reviewed" && f.pr === pr);
-    const asked = ran.facts.findIndex((f) => f.type === "asked" && String(f.ask).startsWith("a-exam_merge-"));
+    const asked = ran.facts.findIndex(
+      (f) => f.type === "asked" && String(f.ask).startsWith("a-exam_merge-"),
+    );
     expect(reviewed, said).toBeGreaterThan(-1);
     expect(asked).toBeGreaterThan(reviewed);
     expect(ran.facts[reviewed]).toMatchObject({ met: 1, of: 1 });
@@ -86,7 +89,9 @@ describe("the exam's pull request", () => {
     expect(merged, said).toBeGreaterThan(-1);
     expect(endOf(ran, "test_writer")).toBeGreaterThan(merged);
     expect(endOf(ran, "build")).toBeGreaterThan(merged);
-    expect(ran.facts.slice(0, merged).filter((f) => f.type === "started" && f.stage === "build")).toEqual([]);
+    expect(
+      ran.facts.slice(0, merged).filter((f) => f.type === "started" && f.stage === "build"),
+    ).toEqual([]);
   });
 
   it("a review that keeps failing runs the exam step 3 times, then asks rounds_spent, and its stop folds as it was saved", async () => {
@@ -132,7 +137,9 @@ describe("the exam's pull request", () => {
       title: RULES,
       picks: YES,
       formatter: true,
-      fake: { answers: { exam: [{ with: { files: [{ path: RULE, text: '{\n  "rules": {}\n}\n' }] } }] } },
+      fake: {
+        answers: { exam: [{ with: { files: [{ path: RULE, text: '{\n  "rules": {}\n}\n' }] } }] },
+      },
     });
     const said = ran.lines.join("\n");
     expect(ran.lines.at(-1), said).toContain("ended: done");
@@ -143,13 +150,16 @@ describe("the exam's pull request", () => {
     const ran = await lane({
       title: RULES,
       picks: YES,
-      fake: { answers: { exam: [{ with: { files: [{ path: RULE, text: '{\n  "rules": {}\n}\n' }] } }] } },
+      fake: {
+        answers: { exam: [{ with: { files: [{ path: RULE, text: '{\n  "rules": {}\n}\n' }] } }] },
+      },
     });
     const said = ran.lines.join("\n");
     expect(ran.lines.at(-1), said).toContain("ended: done");
     expect(onMain(ran.remote, RULE)).toBe('{\n  "rules": {}\n}\n');
     const lines = ran.facts.filter(
-      (f) => f.type === "commented" && String(f.body).startsWith("This repository names no formatter"),
+      (f) =>
+        f.type === "commented" && String(f.body).startsWith("This repository names no formatter"),
     );
     expect(lines).toHaveLength(1);
   });
@@ -202,7 +212,8 @@ describe("the exam's pull request", () => {
       why: "conflicts",
     });
     const redo = ends.slice(refused).find((f) => f.stage === "exam");
-    const head = (redo?.carry as { readonly examPull?: { readonly head: string } } | undefined)?.examPull?.head;
+    const head = (redo?.carry as { readonly examPull?: { readonly head: string } } | undefined)
+      ?.examPull?.head;
     expect(head, said).toMatch(/^[0-9a-f]{40}$/);
     expect(descends(ran.remote, head ?? "", head ?? ""), "the redo's head is pushed").toBe(true);
     expect(descends(ran.remote, moved, head ?? ""), "the redo's head takes main").toBe(true);

@@ -8,6 +8,7 @@
  * codec a view's `data` holds; `decodeEntry` reads it back to the program's own type.
  */
 import { Result, Schema } from "effect";
+
 import { OutputEntry, type Refused } from "./internal/view.ts";
 import type { DeliveryId } from "./Step.ts";
 import type { OutputOf, View } from "./ViewDefine.ts";
@@ -40,12 +41,14 @@ const readEntry = Schema.decodeUnknownResult(Schema.toCodecJson(OutputEntry));
 export const decodeEntry =
   <P, Node>(view: View<P, Node>) =>
   (body: unknown): Result.Result<Heard<OutputOf<P>>, Schema.SchemaError> =>
-    Result.flatMap(readEntry(body), (entry): Result.Result<Heard<OutputOf<P>>, Schema.SchemaError> =>
-      entry._tag === "refused"
-        ? Result.succeed(entry)
-        : Result.map(Schema.decodeUnknownResult(view.data)(entry.value), (value) => ({
-            _tag: "shown",
-            answers: entry.answers,
-            value,
-          })),
+    Result.flatMap(
+      readEntry(body),
+      (entry): Result.Result<Heard<OutputOf<P>>, Schema.SchemaError> =>
+        entry._tag === "refused"
+          ? Result.succeed(entry)
+          : Result.map(Schema.decodeUnknownResult(view.data)(entry.value), (value) => ({
+              _tag: "shown",
+              answers: entry.answers,
+              value,
+            })),
     );

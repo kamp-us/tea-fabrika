@@ -5,6 +5,7 @@
  */
 import { Machine, Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { ProgramName } from "../packs/ProgramName.ts";
 import { Hash } from "./Built.ts";
 import { Swapped } from "./Runner.ts";
@@ -74,7 +75,10 @@ export type Installed = typeof Installed.Type;
  *
  * @category schemas
  */
-export const Selected = Schema.Record(ProgramName, Schema.Struct({ hash: Hash, load: Schema.String }));
+export const Selected = Schema.Record(
+  ProgramName,
+  Schema.Struct({ hash: Hash, load: Schema.String }),
+);
 
 const append = Cmd.make("append", {
   input: Schema.Struct({ id: Schema.String, event: CodeEvent.cases["code.loaded"] }),

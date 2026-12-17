@@ -7,6 +7,7 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
+
 import { Connection } from "../presence/Connections.ts";
 import { ExitReason } from "../processes/ExitReason.ts";
 import { From } from "../processes/Mailbox.ts";
@@ -61,7 +62,12 @@ export const Payloads = {
     clientConnect: None,
     challenge: Schema.Tuple([ConnectionId]),
     initialize: Schema.Tuple([ConnectionId, Schema.Json, Trusted]),
-    route: Schema.Tuple([ConnectionId, Schema.String, Schema.Json, Schema.optionalKey(Schema.String)]),
+    route: Schema.Tuple([
+      ConnectionId,
+      Schema.String,
+      Schema.Json,
+      Schema.optionalKey(Schema.String),
+    ]),
     grant: Schema.Tuple([Schema.Json]),
     read: Schema.Tuple([Schema.String, Num, Schema.String]),
     append: Schema.Tuple([Schema.String, Schema.String, Schema.Json]),

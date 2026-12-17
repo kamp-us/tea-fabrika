@@ -3,10 +3,19 @@
 // brain serves every embedded window file from the one copied brain.mjs.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { BuildError } from "@kampus/libfabrika/runtime/Built";
@@ -28,10 +37,10 @@ import {
 } from "effect";
 import type { PlatformError } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import * as fc from "fast-check";
 import { chromium } from "playwright";
 import { describe, expect } from "vitest";
+
 import type { Built } from "../src/build.ts";
 import { heldPort } from "../src/port.test-support.ts";
 import * as RecordWireTest from "../src/record-wire.test-support.ts";
@@ -82,7 +91,9 @@ describe("P16 real browser from a copied one-file build", () => {
           })
           .map((v) => Arr.join(v, "")),
         async (text) => {
-          const home = await Effect.runPromise(SuiteRoot.provided.pipe(Effect.flatMap((root) => root.folder("fh.")))),
+          const home = await Effect.runPromise(
+              SuiteRoot.provided.pipe(Effect.flatMap((root) => root.folder("fh."))),
+            ),
             oldHome = process.env.FABRIKA_HOME;
 
           process.env.FABRIKA_HOME = home;
@@ -110,7 +121,10 @@ describe("P16 real browser from a copied one-file build", () => {
                 exports: { ".": "./program.ts", "./window": "./window.tsx" },
               }),
             );
-            writeFileSync(join(pkg, "program.ts"), 'export {counter as program} from "@kampus/counter";');
+            writeFileSync(
+              join(pkg, "program.ts"),
+              'export {counter as program} from "@kampus/counter";',
+            );
             writeFileSync(
               join(pkg, "window.tsx"),
               'import "./window.css"; globalThis.__p16Ready = import("./secondary.ts").then(({text})=>{const out=document.createElement("output");out.id="p16";out.textContent=text;document.body.append(out);return text;});',
@@ -136,7 +150,9 @@ describe("P16 real browser from a copied one-file build", () => {
                   // app's whole table. Only `fabrika/counter` comes from this fixture's package, which
                   // re-exports the real counter and keeps its name.
                   programs: Arr.map(programs, (p) =>
-                    p.name === "fabrika/counter" ? { ...p, package: "@p16/browser", export: "program" } : p,
+                    p.name === "fabrika/counter"
+                      ? { ...p, package: "@p16/browser", export: "program" }
+                      : p,
                   ),
                   chaos: false,
                   files: [],
@@ -154,7 +170,9 @@ describe("P16 real browser from a copied one-file build", () => {
             // Held in the instance's own scope, opened before the instance, so it is given back after the
             // instance closes (finalizers run in reverse).
             const { port } = await Effect.runPromise(
-              Effect.acquireRelease(heldPort(), (held) => held.release).pipe(Effect.provideService(Scope.Scope, scope)),
+              Effect.acquireRelease(heldPort(), (held) => held.release).pipe(
+                Effect.provideService(Scope.Scope, scope),
+              ),
             );
 
             const raw = generateKeyPairSync("ed25519").publicKey.export({ format: "jwk" }).x!;
@@ -172,7 +190,9 @@ describe("P16 real browser from a copied one-file build", () => {
                 window: null,
                 port,
               }).pipe(
-                Effect.flatMap((fixture) => root.instance({ ...built, brain: join(alone, "brain.mjs") }, fixture)),
+                Effect.flatMap((fixture) =>
+                  root.instance({ ...built, brain: join(alone, "brain.mjs") }, fixture),
+                ),
                 Effect.provideService(Scope.Scope, scope),
                 Effect.provide(
                   localState().pipe(
@@ -186,7 +206,9 @@ describe("P16 real browser from a copied one-file build", () => {
             const entry = Option.getOrUndefined(
               Arr.findFirst(
                 Rec.toEntries(built.assets),
-                ([, a]) => pipe(a.type, Str.startsWith("text/javascript")) && pipe(a.body, Str.includes("__p16Ready")),
+                ([, a]) =>
+                  pipe(a.type, Str.startsWith("text/javascript")) &&
+                  pipe(a.body, Str.includes("__p16Ready")),
               ),
             );
 
@@ -217,11 +239,15 @@ describe("P16 real browser from a copied one-file build", () => {
             await page.addScriptTag({ url: instance.url + entry[0], type: "module" });
             await page.waitForSelector("#p16");
             expect(await page.locator("#p16").textContent()).toBe(text);
-            expect(await page.locator("#p16").evaluate((e) => getComputedStyle(e).color)).toBe("rgb(12, 34, 56)");
+            expect(await page.locator("#p16").evaluate((e) => getComputedStyle(e).color)).toBe(
+              "rgb(12, 34, 56)",
+            );
             expect((await page.request.get(`${instance.url}/missing.js`)).status()).toBe(404);
             const planted = await browser.newPage();
             await planted.route("**/*.js", (route) =>
-              new URL(route.request().url()).pathname === entry[0] ? route.continue() : route.abort(),
+              new URL(route.request().url()).pathname === entry[0]
+                ? route.continue()
+                : route.abort(),
             );
             await planted.goto(instance.url);
             await planted.addScriptTag({ url: instance.url + entry[0], type: "module" });
@@ -255,7 +281,9 @@ describe("P16 real browser from a copied one-file build", () => {
 // be interrupted (`hold`). Without them the fixture runs plainly.
 declare global {
   // What the tab entry below puts on the page: the Msgs its view pressed, and a render for a view.
-  var __p14: { readonly pressed: Array<unknown>; readonly render: (data: unknown) => void } | undefined;
+  var __p14:
+    | { readonly pressed: Array<unknown>; readonly render: (data: unknown) => void }
+    | undefined;
 }
 
 const RESOURCES = ["home", "server", "browser", "context", "page"] as const;
@@ -280,9 +308,12 @@ const fault = Option.getOrUndefined(planted.fault);
 
 const trace = Option.getOrUndefined(planted.trace);
 
-class SetupFault extends Schema.TaggedError<SetupFault, { readonly brand: unique symbol }>()("SetupFault", {
-  at: Schema.String,
-}) {}
+class SetupFault extends Schema.TaggedError<SetupFault, { readonly brand: unique symbol }>()(
+  "SetupFault",
+  {
+    at: Schema.String,
+  },
+) {}
 
 class Stopped extends Schema.TaggedError<Stopped, { readonly brand: unique symbol }>()("Stopped", {
   reason: Schema.String,
@@ -326,7 +357,11 @@ const owned = <A, E, R>(
   facts: (a: A) => Readonly<Record<string, unknown>> = () => ({}),
 ) =>
   Effect.acquireRelease(acquire.pipe(Effect.tap((a) => note({ acquired: at, ...facts(a) }))), (a) =>
-    release(a).pipe(Effect.timeout("10 seconds"), Effect.ignore, Effect.andThen(note({ released: at }))),
+    release(a).pipe(
+      Effect.timeout("10 seconds"),
+      Effect.ignore,
+      Effect.andThen(note({ released: at })),
+    ),
   ).pipe(
     Effect.tap(() =>
       fault?.at !== at
@@ -342,7 +377,8 @@ const owned = <A, E, R>(
 // The counter's own package provides React and React DOM for its window; the tab links the same copies.
 const COUNTER = resolve(ROOT, "fabrika/programs/counter/package.json");
 
-const counterDependency = (name: string) => dirname(createRequire(COUNTER).resolve(`${name}/package.json`));
+const counterDependency = (name: string) =>
+  dirname(createRequire(COUNTER).resolve(`${name}/package.json`));
 
 const TAB_ENTRY = `import { counterWindow } from "@kampus/counter/window";
 import { Schema } from "effect";
@@ -390,14 +426,20 @@ const servedCounter = Effect.gen(function* () {
   mkdirSync(tab);
   writeFileSync(join(tab, "entry.tsx"), TAB_ENTRY);
   writeFileSync(join(tab, "tab.css"), "output { color: rgb(12, 34, 56); }\n");
-  cpSync(join(APP, "src"), join(home, "src"), { recursive: true, filter: (p) => !pipe(p, Str.endsWith(".test.ts")) });
+  cpSync(join(APP, "src"), join(home, "src"), {
+    recursive: true,
+    filter: (p) => !pipe(p, Str.endsWith(".test.ts")),
+  });
 
   // SAFETY: build.ts exports `build`, whose Options mirror Build's above and add the optional `tab`, an entry and its stylesheets.
   const api = (yield* Effect.promise(
-    () => import(pathToFileURL(join(ROOT, "fabrika/packages/libfabrika/src/node/build/build.ts")).href),
+    () =>
+      import(pathToFileURL(join(ROOT, "fabrika/packages/libfabrika/src/node/build/build.ts")).href),
   )) as {
     readonly build: (
-      options: Parameters<Build["build"]>[0] & { readonly tab: { readonly entry: string; readonly styles: string[] } },
+      options: Parameters<Build["build"]>[0] & {
+        readonly tab: { readonly entry: string; readonly styles: string[] };
+      },
     ) => ReturnType<Build["build"]>;
   };
 
@@ -433,7 +475,10 @@ const servedCounter = Effect.gen(function* () {
     }).pipe(
       Effect.flatMap((fixture) => root.instance(built, fixture)),
       Effect.provide(
-        localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
+        localState().pipe(
+          Layer.provideMerge(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
       ),
     ),
     // The instance registers its own release on this scope; its port and its workerd are what must end.
@@ -492,73 +537,92 @@ describe("P14 slice 1: the typed counter view in a real tab", () => {
               const root = await page.goto(`${instance.url}/`);
               expect(root?.status()).toBe(200);
               expect(root?.headers()["content-type"]).toBe("text/html; charset=utf-8");
-              expect(await root?.text(), "/ is the carried page").toBe(built.assets["/index.html"]?.body);
+              expect(await root?.text(), "/ is the carried page").toBe(
+                built.assets["/index.html"]?.body,
+              );
               const script = await page.request.get(`${instance.url}/window.js`);
-              expect(await script.text(), "/window.js is the carried script").toBe(built.assets["/window.js"]?.body);
+              expect(await script.text(), "/window.js is the carried script").toBe(
+                built.assets["/window.js"]?.body,
+              );
               await page.waitForFunction(() => "__p14" in globalThis);
               const count = page.getByRole("status");
 
               const button = (input: string) =>
                 page.getByRole("button", {
-                  name: Option.getOrThrow(Arr.findFirst(Rec.toEntries(counter.inputs), ([name]) => name === input))[1]
-                    .description,
+                  name: Option.getOrThrow(
+                    Arr.findFirst(Rec.toEntries(counter.inputs), ([name]) => name === input),
+                  )[1].description,
                 });
 
               const pressed = () => page.evaluate(() => globalThis.__p14?.pressed ?? []);
-              const render = (view: unknown) => page.evaluate((data) => globalThis.__p14?.render(data), view);
+              const render = (view: unknown) =>
+                page.evaluate((data) => globalThis.__p14?.render(data), view);
 
               // Each walk starts at the program's real init; each step reads the folded model, picks an
               // input the program accepts from it, presses its button, then installs the stepped view.
               await fc.assert(
-                fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 10 }), async (picks) => {
-                  let step = program.init(null);
-                  assert(step._tag === "stepped");
-                  await render(step.view);
-                  const start = (await pressed()).length;
-                  // SAFETY: the counter program's view is its model, `{ count }`, as `fabrika/counter` declares it.
-                  expect(await count.textContent()).toBe(String((step.view as { count: number }).count));
-                  expect(await count.evaluate((e) => getComputedStyle(e).color), "the page's styles apply").toBe(
-                    "rgb(12, 34, 56)",
-                  );
-
-                  for (const [n, pick] of picks.entries()) {
-                    const model = step.model;
-
-                    const available = Arr.filter(
-                      inputs,
-                      (type) => program.step(model, CounterMsg.cases[type].make({}))._tag === "stepped",
-                    );
-
-                    const type = available[pick % available.length]!;
-                    pressedTypes.add(type);
-                    await button(type).click();
-                    const sent = (await pressed()).slice(start);
-                    expect(sent, "each press emits one Msg, the program's own").toEqual([
-                      ...sent.slice(0, n),
-                      CounterMsg.cases[type].make({}),
-                    ]);
-                    expect(Arr.every(sent, (m) => Exit.isSuccess(Schema.decodeUnknownExit(counter.msg)(m)))).toBe(true);
-                    // The view never steps the program: until the next view arrives, the count stays.
-                    expect(await count.textContent(), "a press alone changes nothing shown").toBe(
-                      // SAFETY: this step came from the same counter program, whose view is always `{ count }`.
-                      String((step.view as { count: number }).count),
-                    );
-                    step = program.step(model, CounterMsg.cases[type].make({}));
+                fc.asyncProperty(
+                  fc.array(fc.nat(), { minLength: 1, maxLength: 10 }),
+                  async (picks) => {
+                    let step = program.init(null);
                     assert(step._tag === "stepped");
                     await render(step.view);
-                    expect(await count.textContent(), "the shown count is the program's").toBe(
-                      // SAFETY: the view installed here is the counter's, which carries a numeric `count`.
+                    const start = (await pressed()).length;
+                    // SAFETY: the counter program's view is its model, `{ count }`, as `fabrika/counter` declares it.
+                    expect(await count.textContent()).toBe(
                       String((step.view as { count: number }).count),
                     );
-                  }
-                }),
+                    expect(
+                      await count.evaluate((e) => getComputedStyle(e).color),
+                      "the page's styles apply",
+                    ).toBe("rgb(12, 34, 56)");
+
+                    for (const [n, pick] of picks.entries()) {
+                      const model = step.model;
+
+                      const available = Arr.filter(
+                        inputs,
+                        (type) =>
+                          program.step(model, CounterMsg.cases[type].make({}))._tag === "stepped",
+                      );
+
+                      const type = available[pick % available.length]!;
+                      pressedTypes.add(type);
+                      await button(type).click();
+                      const sent = (await pressed()).slice(start);
+                      expect(sent, "each press emits one Msg, the program's own").toEqual([
+                        ...sent.slice(0, n),
+                        CounterMsg.cases[type].make({}),
+                      ]);
+                      expect(
+                        Arr.every(sent, (m) =>
+                          Exit.isSuccess(Schema.decodeUnknownExit(counter.msg)(m)),
+                        ),
+                      ).toBe(true);
+                      // The view never steps the program: until the next view arrives, the count stays.
+                      expect(await count.textContent(), "a press alone changes nothing shown").toBe(
+                        // SAFETY: this step came from the same counter program, whose view is always `{ count }`.
+                        String((step.view as { count: number }).count),
+                      );
+                      step = program.step(model, CounterMsg.cases[type].make({}));
+                      assert(step._tag === "stepped");
+                      await render(step.view);
+                      expect(await count.textContent(), "the shown count is the program's").toBe(
+                        // SAFETY: the view installed here is the counter's, which carries a numeric `count`.
+                        String((step.view as { count: number }).count),
+                      );
+                    }
+                  },
+                ),
                 // Each step is a real click and render round trip in Chromium: 20 walks of up to 10 steps.
                 { seed: 119120, numRuns: runsFor({ fast: 3, full: 20 }) },
               );
             });
           }),
         ).pipe(Effect.raceFirst(stopped));
-        expect([...pressedTypes].sort(), "the walks pressed every input").toEqual([...inputs].sort());
+        expect([...pressedTypes].sort(), "the walks pressed every input").toEqual(
+          [...inputs].sort(),
+        );
       }),
   );
 });

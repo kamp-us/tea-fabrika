@@ -7,6 +7,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { apply, diff } from "./Patch.ts";
 
 /** A value the walk built, checked as the JSON the diff takes: the check hands back the same value. */
@@ -101,7 +102,13 @@ describe("p22 whole view plus patches", () => {
 // malformed, a pointer is not RFC 6901, a key is `__proto__`, `constructor` or `prototype`, or a target
 // is not there. It never changes `before` or `ops`.
 
-type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
+type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
 
 /** The paths `value` holds now, as pointer tokens, the root included. */
 const paths = (value: unknown, at: ReadonlyArray<string> = []): Array<ReadonlyArray<string>> => {
@@ -121,7 +128,9 @@ const paths = (value: unknown, at: ReadonlyArray<string> = []): Array<ReadonlyAr
 };
 
 const read = (value: unknown, at: ReadonlyArray<string>): unknown =>
-  Arr.reduce<string, unknown>(at, value, (v, key) => (Predicate.hasProperty(v, key) ? v[key] : undefined));
+  Arr.reduce<string, unknown>(at, value, (v, key) =>
+    Predicate.hasProperty(v, key) ? v[key] : undefined,
+  );
 
 /** `value` with `f` done to the container at `at`, copied on the way down. */
 const change = (value: unknown, at: ReadonlyArray<string>, f: (v: unknown) => unknown): unknown => {
@@ -179,7 +188,9 @@ const edited = (before: unknown, edits: ReadonlyArray<EditChoice>): unknown =>
     }
 
     return Predicate.isObjectOrArray(here)
-      ? change(value, at, (p) => (Arr.isArray(p) ? [...p, e.value] : { ...Object(p), [e.key]: e.value }))
+      ? change(value, at, (p) =>
+          Arr.isArray(p) ? [...p, e.value] : { ...Object(p), [e.key]: e.value },
+        )
       : change(value, at, () => e.value);
   });
 
@@ -253,7 +264,9 @@ describe("L6: apply undoes diff and never changes its inputs", () => {
           const got = apply(before, [op === "remove" ? { op, path } : { op, path, value }]);
           expect(Result.isFailure(got), `${op} ${path}`).toBe(true);
           expect(before).toEqual(copy);
-          expect(Object.hasOwn(Object.prototype, "polluted"), "Object.prototype was written").toBe(false);
+          expect(Object.hasOwn(Object.prototype, "polluted"), "Object.prototype was written").toBe(
+            false,
+          );
         },
       ),
       { seed: 119120, numRuns: 500 },
@@ -299,7 +312,9 @@ describe("L7: pointers and operations as the RFCs give them", () => {
 
     expect(Result.getOrThrow(apply(RFC6901, [{ op: "replace", path: "", value: "X" }]))).toBe("X");
     // `~01` is the key `~1`: decoding `~0` first would turn it into `/`.
-    expect(Result.getOrThrow(apply({ "~1": 0, "/": 0 }, [{ op: "replace", path: "/~01", value: 1 }]))).toEqual({
+    expect(
+      Result.getOrThrow(apply({ "~1": 0, "/": 0 }, [{ op: "replace", path: "/~01", value: 1 }])),
+    ).toEqual({
       "~1": 1,
       "/": 0,
     });
@@ -307,9 +322,10 @@ describe("L7: pointers and operations as the RFCs give them", () => {
       Result.isFailure(apply(RFC6901, [{ op: "replace", path: "foo", value: 1 }])),
       "a pointer starts with /",
     ).toBe(true);
-    expect(Result.isFailure(apply(RFC6901, [{ op: "replace", path: "/m~2n", value: 1 }])), "~ is ~0 or ~1 only").toBe(
-      true,
-    );
+    expect(
+      Result.isFailure(apply(RFC6901, [{ op: "replace", path: "/m~2n", value: 1 }])),
+      "~ is ~0 or ~1 only",
+    ).toBe(true);
   });
 
   it("vector: RFC 6902 appendix A, the add, remove and replace examples and their errors", () => {
@@ -326,7 +342,12 @@ describe("L7: pointers and operations as the RFCs give them", () => {
         [{ op: "add", path: "/foo/1", value: "qux" }],
         { foo: ["bar", "qux", "baz"] },
       ],
-      ["A.3 removing an object member", { baz: "qux", foo: "bar" }, [{ op: "remove", path: "/baz" }], { foo: "bar" }],
+      [
+        "A.3 removing an object member",
+        { baz: "qux", foo: "bar" },
+        [{ op: "remove", path: "/baz" }],
+        { foo: "bar" },
+      ],
       [
         "A.4 removing an array element",
         { foo: ["bar", "qux", "baz"] },
@@ -366,14 +387,18 @@ describe("L7: pointers and operations as the RFCs give them", () => {
     }
 
     // A.12: adding to a nonexistent target is an error, and so is any operation the client does not take.
-    expect(Result.isFailure(apply({ foo: "bar" }, [{ op: "add", path: "/baz/bat", value: "qux" }])), "A.12").toBe(true);
+    expect(
+      Result.isFailure(apply({ foo: "bar" }, [{ op: "add", path: "/baz/bat", value: "qux" }])),
+      "A.12",
+    ).toBe(true);
     expect(
       Result.isFailure(apply({ foo: "bar" }, [{ op: "move", from: "/foo", path: "/bar" }])),
       "move is not taken",
     ).toBe(true);
-    expect(Result.isFailure(apply({ foo: "bar" }, [{ op: "remove", path: "/nothere" }])), "remove needs a target").toBe(
-      true,
-    );
+    expect(
+      Result.isFailure(apply({ foo: "bar" }, [{ op: "remove", path: "/nothere" }])),
+      "remove needs a target",
+    ).toBe(true);
     expect(
       Result.isFailure(apply({ foo: [1] }, [{ op: "replace", path: "/foo/01", value: 2 }])),
       "an index has no leading zero",

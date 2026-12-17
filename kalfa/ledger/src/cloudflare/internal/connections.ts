@@ -23,6 +23,7 @@ import {
   Target,
 } from "@kalfa/transport/cloudflare";
 import { Effect, Exit, Layer, Option, Result, Schema, Stream } from "effect";
+
 import type { Revision } from "../../Entry.ts";
 import { RemoteLedger } from "../../Ledger.ts";
 import { answer } from "../../transport/internal/answer.ts";
@@ -38,11 +39,18 @@ import { readerOf } from "./readers.ts";
  * Pushes one answer, a `Wake` or a follow's `Line`, to the connection of this id, as a value frame: a connection that is gone gets nothing, and the push still
  * succeeds. It goes by the connection's id, never by a tag: a page follows more streams than the tags a connection may carry.
  */
-export const pushAnswer = (gateway: Gateway["Service"], id: string, answer: Answer): Effect.Effect<void, FormatError> =>
+export const pushAnswer = (
+  gateway: Gateway["Service"],
+  id: string,
+  answer: Answer,
+): Effect.Effect<void, FormatError> =>
   gateway.push(Target.cases.connection.make({ id: ConnectionId.make(id) }), Answer, answer);
 
 /** A schema that needs no service to read or write: what the note and the hello's values are. */
-export type Plain = Schema.Top & { readonly DecodingServices: never; readonly EncodingServices: never };
+export type Plain = Schema.Top & {
+  readonly DecodingServices: never;
+  readonly EncodingServices: never;
+};
 
 /** The logs the class serves: the app's own. The span log has no home on Cloudflare yet, so an `Open` for it ends the connection. */
 const SERVED: ReadonlySet<Log> = new Set(["app"]);
@@ -87,7 +95,10 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
 
       /** One answer of the wire, written as a value frame and sent. */
       const reply = (connection: Held) => (value: Answer) =>
-        Transport.encode(Answer)(Stream.succeed(value)).pipe(Stream.runForEach(connection.send), Effect.orDie);
+        Transport.encode(Answer)(Stream.succeed(value)).pipe(
+          Stream.runForEach(connection.send),
+          Effect.orDie,
+        );
 
       /** A call against the object's Ledger, its answers sent inside this frame. A wait that is not ready parks the connection's reader and sends nothing. */
       const run = (connection: Held, call: Call) =>
@@ -97,11 +108,20 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
             const follows = yield* Follows;
             const followed = yield* Effect.exit(
               // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the follow's own check
-              follows.follow(readerOf(connection.id), call.ref, call.stream, call.after as Revision),
+              follows.follow(
+                readerOf(connection.id),
+                call.ref,
+                call.stream,
+                call.after as Revision,
+              ),
             );
 
             if (Exit.isFailure(followed)) {
-              return yield* reply(connection)({ _tag: "Ended", ref: call.ref, exit: Exit.failCause(followed.cause) });
+              return yield* reply(connection)({
+                _tag: "Ended",
+                ref: call.ref,
+                exit: Exit.failCause(followed.cause),
+              });
             }
 
             return;
@@ -113,14 +133,24 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
 
           const parked = yield* ParkedWaits;
           // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a wire's number handed on unbranded, for the parked wait's own check
-          const waited = yield* Effect.exit(parked.wait(readerOf(connection.id), call.stream, call.after as Revision));
+          const waited = yield* Effect.exit(
+            parked.wait(readerOf(connection.id), call.stream, call.after as Revision),
+          );
 
           if (Exit.isFailure(waited)) {
-            return yield* reply(connection)({ _tag: "Waited", ref: call.ref, exit: Exit.failCause(waited.cause) });
+            return yield* reply(connection)({
+              _tag: "Waited",
+              ref: call.ref,
+              exit: Exit.failCause(waited.cause),
+            });
           }
 
           if (waited.value._tag === "Ready") {
-            yield* reply(connection)({ _tag: "Waited", ref: call.ref, exit: Exit.succeed(waited.value.revision) });
+            yield* reply(connection)({
+              _tag: "Waited",
+              ref: call.ref,
+              exit: Exit.succeed(waited.value.revision),
+            });
           }
         });
 
@@ -129,7 +159,9 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
         Effect.gen(function* () {
           // The challenge was written by this schema in `open`: one that does not read back is no note this gateway saved.
           const challenge = yield* Effect.orDie(readChallenge(saved));
-          const greeted = yield* Effect.result(Transport.accept({ versions: VERSIONS, hello: signIn.proof })(frame));
+          const greeted = yield* Effect.result(
+            Transport.accept({ versions: VERSIONS, hello: signIn.proof })(frame),
+          );
 
           if (Result.isFailure(greeted)) {
             const refusal = greeted.failure;
@@ -190,21 +222,28 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
             // follow's row is the follow's own, so it is taken out; an Interrupt for no follow takes nothing, and a failure to take one is dropped, as the
             // stopped call has no answer.
             case "Stop":
-              return yield* Effect.flatMap(Follows, (follows) => follows.stop(readerOf(connection.id), step.ref)).pipe(
-                Effect.ignore,
-              );
+              return yield* Effect.flatMap(Follows, (follows) =>
+                follows.stop(readerOf(connection.id), step.ref),
+              ).pipe(Effect.ignore);
             case "Nothing":
               return;
           }
         });
 
-      return serve<typeof Note, NoteError | FormatError, Format | RemoteLedger | ParkedWaits | Follows | Leaving>({
+      return serve<
+        typeof Note,
+        NoteError | FormatError,
+        Format | RemoteLedger | ParkedWaits | Follows | Leaving
+      >({
         note: Note,
         open: (connection) =>
           Effect.gen(function* () {
             const challenge = yield* signIn.issue;
 
-            yield* connection.save({ _tag: "Challenged", challenge: yield* Effect.orDie(writeChallenge(challenge)) });
+            yield* connection.save({
+              _tag: "Challenged",
+              challenge: yield* Effect.orDie(writeChallenge(challenge)),
+            });
             yield* connection.send(yield* Transport.challenge(signIn.challenge)(challenge));
           }),
         frame: (connection, frame) =>
@@ -228,7 +267,9 @@ export const gateway = <C extends Plain, P extends Plain, A extends Plain>(
         // A failure is dropped. A parked row left behind wakes once, finds no connection, and is gone. A follow row left behind stays, read and pushed to
         // no one after each write to its stream, until https://github.com/kamp-us/tea-fabrika/issues/3354 takes it out.
         closed: (connection) =>
-          Effect.flatMap(Leaving, (leaving) => leaving.leave(readerOf(connection.id))).pipe(Effect.ignore),
+          Effect.flatMap(Leaving, (leaving) => leaving.leave(readerOf(connection.id))).pipe(
+            Effect.ignore,
+          ),
       });
     }),
   ).pipe(Layer.provide(Format.layerJsonRpc));

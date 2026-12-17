@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { output } from "./shape.ts";
 
 // A table view a terminal cannot draw is refused when its output is declared, not when it prints.
@@ -25,7 +26,11 @@ describe("an output's table view", () => {
 
   it.each([
     ["no title", { title: " ", columns: [n, title], cut: "Title" }, "a table needs a title"],
-    ["a header that is empty", { title: "Rows", columns: [n, { ...title, header: "" }], cut: "#" }, "needs a header"],
+    [
+      "a header that is empty",
+      { title: "Rows", columns: [n, { ...title, header: "" }], cut: "#" },
+      "needs a header",
+    ],
     ["a header twice", { title: "Rows", columns: [title, title], cut: "Title" }, "each its own"],
   ] as const)("is refused with %s", (_, table, why) => {
     expect(() => output(Row, "A row.", { person: { table } })).toThrow(why);

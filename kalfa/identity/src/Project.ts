@@ -12,10 +12,19 @@
  * verify, which is synchronous.
  */
 import { Array as Arr, Equal, HashMap, Option, Result } from "effect";
+
 import type { OutsideAccount } from "./Accounts.ts";
 import * as Change from "./Change.ts";
 import { ChangeRefused, type Reason } from "./Errors.ts";
-import { type AgentId, type AgentName, type HumanId, type KeyId, type ProjectId, publicKey, Revision } from "./Ids.ts";
+import {
+  type AgentId,
+  type AgentName,
+  type HumanId,
+  type KeyId,
+  type ProjectId,
+  publicKey,
+  Revision,
+} from "./Ids.ts";
 import { text as acceptText } from "./internal/accept.ts";
 import { verifies } from "./internal/ed25519.ts";
 import type { Kept } from "./Kept.ts";
@@ -39,7 +48,8 @@ const encoder = new TextEncoder();
 /** How long an invite may be accepted after it was kept: one day, in milliseconds (decision 0053). */
 const DAY = 86_400_000;
 
-const refuse = (reason: Reason): Result.Result<never, ChangeRefused> => Result.fail(new ChangeRefused({ reason }));
+const refuse = (reason: Reason): Result.Result<never, ChangeRefused> =>
+  Result.fail(new ChangeRefused({ reason }));
 
 const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
 
@@ -57,7 +67,10 @@ const frozen = (key: Key): Key =>
 const frozenHuman = (human: Human): Human =>
   Object.isFrozen(human)
     ? human
-    : Object.freeze({ ...human, joins: Object.freeze(Arr.map(human.joins, (join) => Object.freeze(join))) });
+    : Object.freeze({
+        ...human,
+        joins: Object.freeze(Arr.map(human.joins, (join) => Object.freeze(join))),
+      });
 
 /** An invite, frozen with what it brings, its state and the sheet its state names. */
 const frozenInvite = (invite: Invite): Invite => {
@@ -69,7 +82,11 @@ const frozenInvite = (invite: Invite): Invite => {
     ? invite.state
     : { ...invite.state, sheet: Object.freeze(invite.state.sheet) };
 
-  return Object.freeze({ ...invite, brings: Object.freeze(invite.brings), state: Object.freeze(state) });
+  return Object.freeze({
+    ...invite,
+    brings: Object.freeze(invite.brings),
+    state: Object.freeze(state),
+  });
 };
 
 /** An Option frozen when it is some. A none is Effect's one shared value, not the project's, so it is left as it is. */
@@ -89,7 +106,9 @@ const frozenAgent = (agent: Agent): Agent => {
 
 /** A link, frozen with its own copy of its account, so no change's value is shared with the project. */
 const frozenLink = (link: Link): Link =>
-  Object.isFrozen(link) ? link : Object.freeze({ ...link, account: Object.freeze({ ...link.account }) });
+  Object.isFrozen(link)
+    ? link
+    : Object.freeze({ ...link, account: Object.freeze({ ...link.account }) });
 
 /** A list, frozen with each value frozen. A list already frozen came from a project and holds frozen values, so it is kept as the very same list. */
 const frozenList = <A>(list: ReadonlyArray<A>, freeze: (each: A) => A): ReadonlyArray<A> =>
@@ -317,7 +336,12 @@ export class Project {
             return Option.some(Sender.cases[key.kind].make({ key: key.id, actsFor: key.human }));
           case "agent":
             return Option.map(this.#agentOf(key.id), (agent) =>
-              Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human, key: key.id }),
+              Sender.cases.agent.make({
+                id: agent.id,
+                name: agent.name,
+                actsFor: agent.human,
+                key: key.id,
+              }),
             );
           case "human":
           case "passkey":
@@ -338,8 +362,10 @@ export class Project {
     return Option.fromNullishOr(this.agentsFor(human).find((agent) => agent.name === name)).pipe(
       Option.map((agent) =>
         Option.match(agent.key, {
-          onNone: () => Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human }),
-          onSome: (key) => Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human, key }),
+          onNone: () =>
+            Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human }),
+          onSome: (key) =>
+            Sender.cases.agent.make({ id: agent.id, name: agent.name, actsFor: agent.human, key }),
         }),
       ),
     );
@@ -354,7 +380,9 @@ export class Project {
 
   /** The accounts this human linked that are here, at most one per site, in the order they came; empty if none. */
   accounts(human: HumanId): ReadonlyArray<OutsideAccount> {
-    return this.links.filter((link) => link.human === human && this.#linkHere(link)).map((link) => link.account);
+    return this.links
+      .filter((link) => link.human === human && this.#linkHere(link))
+      .map((link) => link.account);
   }
 
   /** Whether a link is here: while the key that signed its `linked` is in, so every way that key goes out takes the link away. */
@@ -386,7 +414,9 @@ export class Project {
       return "AgentKnown";
     }
 
-    return this.agents.some((agent) => agent.human === human && agent.name === named.name && this.#present(agent))
+    return this.agents.some(
+      (agent) => agent.human === human && agent.name === named.name && this.#present(agent),
+    )
       ? "NameTaken"
       : undefined;
   }
@@ -401,7 +431,8 @@ export class Project {
       this.invites.some(
         (invite) =>
           invite.id === id ||
-          (isTaken(invite.state) && (invite.state.key === id || Option.contains(invite.state.sheet, id))),
+          (isTaken(invite.state) &&
+            (invite.state.key === id || Option.contains(invite.state.sheet, id))),
       )
     );
   }
@@ -423,7 +454,8 @@ export class Project {
   }): Result.Result<Project, never> {
     const next = this.#next();
     const keysAt = (lists.keys ?? []).reduce(
-      (stamped, key, index) => (this.keys[index] === key ? stamped : HashMap.set(stamped, key.human, next)),
+      (stamped, key, index) =>
+        this.keys[index] === key ? stamped : HashMap.set(stamped, key.human, next),
       this.#keysAt,
     );
 
@@ -528,7 +560,10 @@ export class Project {
 
     const old = this.keys.find((key) => key.id === change.key);
 
-    if (old === undefined || !Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp))) {
+    if (
+      old === undefined ||
+      !Option.exists(this.sender(old.id), (now) => Equal.equals(now, stamp))
+    ) {
       return refuse("OtherSender");
     }
 
@@ -633,7 +668,13 @@ export class Project {
         ? this.agents
         : [
             ...this.agents,
-            { _tag: "keyed", id: named.id, name: named.name, human, key: Option.some(change.key) } as const,
+            {
+              _tag: "keyed",
+              id: named.id,
+              name: named.name,
+              human,
+              key: Option.some(change.key),
+            } as const,
           ];
 
     return this.#with({ keys: [...this.keys, key], agents });
@@ -679,7 +720,12 @@ export class Project {
     const key: Key = { id: taken.key, kind: taken.kind, human: invite.human, origin, state };
     const invites = this.#invitesWith(
       invite,
-      InviteState.cases.granted.make({ key: taken.key, kind: taken.kind, sheet: taken.sheet, grantedBy: signer.id }),
+      InviteState.cases.granted.make({
+        key: taken.key,
+        kind: taken.kind,
+        sheet: taken.sheet,
+        grantedBy: signer.id,
+      }),
     );
 
     if (brings._tag === "ownKey") {
@@ -690,7 +736,11 @@ export class Project {
       onNone: () => [],
       onSome: (sheet) => [{ id: sheet, kind: "recovery", human: invite.human, origin, state }],
     });
-    const join = Join.cases.invited.make({ invite: invite.id, invitedBy: invite.invitedBy, grantedBy: signer.id });
+    const join = Join.cases.invited.make({
+      invite: invite.id,
+      invitedBy: invite.invitedBy,
+      grantedBy: signer.id,
+    });
 
     if (brings._tag === "newHuman") {
       return this.#with({
@@ -701,7 +751,10 @@ export class Project {
     }
 
     // The same human starts over: every key of theirs that is in, of every kind, the sheet included, goes out; a key already out keeps its first state.
-    const startedOver = State.cases.startedOver.make({ startedOverBy: signer.id, invite: invite.id });
+    const startedOver = State.cases.startedOver.make({
+      startedOverBy: signer.id,
+      invite: invite.id,
+    });
     const keys = this.keys.map((each) =>
       each.human === invite.human && isIn(each) ? { ...each, state: startedOver } : each,
     );
@@ -721,7 +774,9 @@ export class Project {
       return "SeenAhead";
     }
 
-    const changed = Option.getOrElse(HashMap.get(this.#keysAt, signer.human), () => Revision.make(0));
+    const changed = Option.getOrElse(HashMap.get(this.#keysAt, signer.human), () =>
+      Revision.make(0),
+    );
 
     return changed > seen ? "KeysChanged" : undefined;
   }
@@ -757,7 +812,9 @@ export class Project {
       return key.human === signer.human && isIn(key) ? { ...key, state: recovered } : key;
     });
 
-    return this.#with({ keys: [...keys, ...this.#brought(signer, [device, "human"], [change.sheet, "recovery"])] });
+    return this.#with({
+      keys: [...keys, ...this.#brought(signer, [device, "human"], [change.sheet, "recovery"])],
+    });
   }
 
   /** A key of kind `human` brings a new sheet: the human's live sheet is replaced by it. A device comes in by a grant or an invite, never here. */
@@ -778,7 +835,9 @@ export class Project {
 
     const replaced = State.cases.replaced.make({ replacedBy: signer.id, sheet: change.sheet });
     const keys = this.keys.map((key) =>
-      key.human === signer.human && key.kind === "recovery" && isIn(key) ? { ...key, state: replaced } : key,
+      key.human === signer.human && key.kind === "recovery" && isIn(key)
+        ? { ...key, state: replaced }
+        : key,
     );
 
     return this.#with({ keys: [...keys, ...this.#brought(signer, [change.sheet, "recovery"])] });
@@ -856,7 +915,9 @@ export class Project {
       return refuse("SiteLinked");
     }
 
-    return this.#with({ links: [...this.links, { account, human: signer.human, linkedBy: signer.id }] });
+    return this.#with({
+      links: [...this.links, { account, human: signer.human, linkedBy: signer.id }],
+    });
   }
 
   #revoke(signer: Key, named: KeyId): Result.Result<Project, ChangeRefused> {

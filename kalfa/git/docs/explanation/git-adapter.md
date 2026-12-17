@@ -19,11 +19,11 @@ listed name by its bytes. No path ever reaches git's command line or stdin, so n
 reads the file `foo`), quoting or path config can act. It asks `cat-file --batch-check` for the file's size, then runs
 `cat-file blob <id>`, whose bytes must be exactly that many.
 
-| Command | Could change what it prints | Pinned on the call |
-|---|---|---|
-| `ls-tree -z <tree-ish>` | `core.quotePath`, `core.precomposeUnicode`, `core.ignoreCase`, pathspec magic and `GIT_*_PATHSPECS`: each acts only on quoting or on path arguments | `-z`, and no path argument is ever given |
-| `cat-file --batch-check` | none: it prints the stored object's type and size | nothing more |
-| `cat-file blob <id>` | `core.autocrlf`, `core.eol`, `core.safecrlf`, `filter.<driver>.smudge`, `core.attributesFile`, `info/attributes`, `core.bigFileThreshold`: each acts only with `--filters`, `--textconv` or `--path` | none of those flags is given |
+| Command                  | Could change what it prints                                                                                                                                                                          | Pinned on the call                       |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `ls-tree -z <tree-ish>`  | `core.quotePath`, `core.precomposeUnicode`, `core.ignoreCase`, pathspec magic and `GIT_*_PATHSPECS`: each acts only on quoting or on path arguments                                                  | `-z`, and no path argument is ever given |
+| `cat-file --batch-check` | none: it prints the stored object's type and size                                                                                                                                                    | nothing more                             |
+| `cat-file blob <id>`     | `core.autocrlf`, `core.eol`, `core.safecrlf`, `filter.<driver>.smudge`, `core.attributesFile`, `info/attributes`, `core.bigFileThreshold`: each acts only with `--filters`, `--textconv` or `--path` | none of those flags is given             |
 
 ## Making a tree from an edit
 
@@ -38,10 +38,10 @@ and reads index config (`core.ignoreCase`, `index.*`, `core.splitIndex`). `hash-
 2.40.1, so `fsck.*` config can change what it accepts, and it would need every name as text. `mktree` reads no config
 for the tree it writes, sorts as git does, keeps each name's bytes, and checks that every object it names exists.
 
-| Command | Could change what it prints | Pinned on the call |
-|---|---|---|
-| `hash-object -t blob -w --stdin` | `core.autocrlf`, `core.eol`, `core.safecrlf`, `filter.<driver>.clean`, `core.attributesFile`, `info/attributes`, `core.bigFileThreshold`: each acts through `--path` or a file read from disk | `--no-filters`, and no `--path` |
-| `mktree -z` | none: it reads no config for the tree it writes | `-z`, and no `--missing`, so every object it names must exist |
+| Command                          | Could change what it prints                                                                                                                                                                   | Pinned on the call                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `hash-object -t blob -w --stdin` | `core.autocrlf`, `core.eol`, `core.safecrlf`, `filter.<driver>.clean`, `core.attributesFile`, `info/attributes`, `core.bigFileThreshold`: each acts through `--path` or a file read from disk | `--no-filters`, and no `--path`                               |
+| `mktree -z`                      | none: it reads no config for the tree it writes                                                                                                                                               | `-z`, and no `--missing`, so every object it names must exist |
 
 ## Merging
 

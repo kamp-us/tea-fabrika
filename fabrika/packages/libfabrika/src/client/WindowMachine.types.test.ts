@@ -4,6 +4,7 @@
 // lead and CI run it with `pnpm typecheck`.
 // Plant: make `ref` optional on `opening` or `open`, or type `ended`'s `reason` as a string.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import type { ExitReason } from "../processes/ExitReason.ts";
 import type { WindowModel } from "./WindowMachine.ts";
 

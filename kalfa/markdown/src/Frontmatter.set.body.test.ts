@@ -9,6 +9,7 @@
 import { expect, it } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Effect, Exit, Result, Tracer } from "effect";
+
 import { labeled, PARTS, runs, short, tagOrReason } from "./Frontmatter.set.checks.test-support.ts";
 import * as Support from "./Frontmatter.set.test-support.ts";
 import * as Base from "./Frontmatter.test-support.ts";
@@ -26,18 +27,33 @@ for (const part of PARTS) {
         const seen = new Set<string>();
 
         for (const c of cases) {
-          const answer = yield* labeled(c.name, Frontmatter.set(Support.fileText(c.typed, c.body), c.values, Base.S1));
+          const answer = yield* labeled(
+            c.name,
+            Frontmatter.set(Support.fileText(c.typed, c.body), c.values, Base.S1),
+          );
 
           strictEqual(answer.startsWith(c.typed.fence), true, `${c.name}: the opening fence`);
-          strictEqual(answer.endsWith(`${c.typed.fence}${c.body}`), true, `${c.name}: the closing fence and the body`);
-          strictEqual(Frontmatter.split(answer).body, c.body, `${c.name}: the body by the next fence`);
+          strictEqual(
+            answer.endsWith(`${c.typed.fence}${c.body}`),
+            true,
+            `${c.name}: the closing fence and the body`,
+          );
+          strictEqual(
+            Frontmatter.split(answer).body,
+            c.body,
+            `${c.name}: the body by the next fence`,
+          );
 
           for (const form of c.forms) {
             seen.add(form);
           }
         }
 
-        deepStrictEqual(Support.unreached(seen, ["z"]), [], "body groups never checked in this run");
+        deepStrictEqual(
+          Support.unreached(seen, ["z"]),
+          [],
+          "body groups never checked in this run",
+        );
       }),
     runs(100),
   );
@@ -58,19 +74,27 @@ it.effect.prop(
         const outcome = yield* Effect.result(r.call);
 
         if (Result.isSuccess(outcome)) {
-          return expect.unreachable(`${r.form} ${r.name}: gave the text ${short(outcome.success.slice(0, 80))}`);
+          return expect.unreachable(
+            `${r.form} ${r.name}: gave the text ${short(outcome.success.slice(0, 80))}`,
+          );
         }
 
         const error = outcome.failure;
 
         const wanted =
-          r.expect === "read" ? tagOrReason(yield* Effect.flip(Frontmatter.read(r.text, Base.S1))) : r.expect;
+          r.expect === "read"
+            ? tagOrReason(yield* Effect.flip(Frontmatter.read(r.text, Base.S1)))
+            : r.expect;
 
         strictEqual(tagOrReason(error), wanted, `${r.form} ${r.name}`);
         seen.add(r.form);
       }
 
-      deepStrictEqual(Support.unreached(seen, ["w", "x", "y"]), [], "classes never checked in this run");
+      deepStrictEqual(
+        Support.unreached(seen, ["w", "x", "y"]),
+        [],
+        "classes never checked in this run",
+      );
     }),
   runs(200),
 );
@@ -98,8 +122,16 @@ it.effect.prop(
 
         const exit = yield* Effect.exit(t.call).pipe(Effect.withTracer(tracer));
 
-        strictEqual(Exit.isSuccess(exit), t.name.startsWith("success"), `${t.name}: the call's outcome`);
-        strictEqual(spans.length, 1, `${t.name}: spans made: ${spans.map((span) => span.name).join(", ")}`);
+        strictEqual(
+          Exit.isSuccess(exit),
+          t.name.startsWith("success"),
+          `${t.name}: the call's outcome`,
+        );
+        strictEqual(
+          spans.length,
+          1,
+          `${t.name}: spans made: ${spans.map((span) => span.name).join(", ")}`,
+        );
 
         const span = spans[0] ?? expect.unreachable("a span");
 

@@ -18,6 +18,7 @@ import {
 import { Command } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 import * as fc from "fast-check";
+
 import * as Subcommand from "./Subcommand.ts";
 
 /** The shared seed: a fixed seed makes a red run repeat. */
@@ -65,7 +66,9 @@ export const isRootName = (name: string): boolean =>
   name
     .split("-")
     .every(
-      (word) => word !== "" && [...word].every((character) => LOWER.includes(character) || DIGITS.includes(character)),
+      (word) =>
+        word !== "" &&
+        [...word].every((character) => LOWER.includes(character) || DIGITS.includes(character)),
     );
 
 /** A break: a name, and what it makes of a good root name. */
@@ -96,10 +99,14 @@ export const NAME_BREAKS: ReadonlyArray<Break> = [
 // ---- a service, and the platform a command runs on
 
 /** A service a subcommand's Layer gives and its handler reads, so a handler that ran without the Layer is seen. */
-export class Probe extends Context.Service<Probe, { readonly value: string }>()("@kalfa/cli/Subcommand.test/Probe") {}
+export class Probe extends Context.Service<Probe, { readonly value: string }>()(
+  "@kalfa/cli/Subcommand.test/Probe",
+) {}
 
 /** A service a Layer does not give: a command or a Layer that needs it is refused. */
-export class Other extends Context.Service<Other, { readonly value: string }>()("@kalfa/cli/Subcommand.test/Other") {}
+export class Other extends Context.Service<Other, { readonly value: string }>()(
+  "@kalfa/cli/Subcommand.test/Other",
+) {}
 
 /**
  * The stand-in for what `kalfa` gives a subcommand: a file system that does nothing, Effect's own Path, silent standard
@@ -130,13 +137,17 @@ export const platform = Layer.mergeAll(
 
 /** A command named `name` whose handler records the value of the `Probe` it reads, each time it runs. */
 export const probing = (name: string, seen: Ref.Ref<ReadonlyArray<string>>) =>
-  Command.make(name, {}, () => Effect.flatMap(Probe, (probe) => Ref.update(seen, Arr.append(probe.value))));
+  Command.make(name, {}, () =>
+    Effect.flatMap(Probe, (probe) => Ref.update(seen, Arr.append(probe.value))),
+  );
 
 // ---- declared codes
 
 /** A code by the rule of Diagnostics: a root, a slash and a name. These are made only to fill a list. */
 export const goodCodes: Arbitrary.Arbitrary<ReadonlyArray<string>> = Arbitrary.schema(
-  Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z]{1,4}\/[a-z]{1,4}$/))).check(Schema.isMaxLength(3)),
+  Schema.Array(Schema.String.check(Schema.isPattern(/^[a-z]{1,4}\/[a-z]{1,4}$/))).check(
+    Schema.isMaxLength(3),
+  ),
 );
 
 // ---- what looks like a subcommand and is not one
@@ -169,7 +180,12 @@ export const candidates = (made: Subcommand.Subcommand): ReadonlyArray<Candidate
     holds: false,
   },
   { id: "bare-command", name: "an effect/cli command", value: made.command, holds: false },
-  { id: "no-command", name: "the mark and no command", value: { ...made, command: undefined }, holds: false },
+  {
+    id: "no-command",
+    name: "the mark and no command",
+    value: { ...made, command: undefined },
+    holds: false,
+  },
   {
     id: "not-a-command",
     name: "the mark and a command that is no command, with the right name",

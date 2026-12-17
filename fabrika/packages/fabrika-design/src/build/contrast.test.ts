@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { fabrika, fabrikaLight } from "../themes.ts";
 import { over, ratio } from "./contrast.ts";
 
@@ -172,7 +173,9 @@ describe("it agrees with the second implementation", () => {
       return Object.values(colors).flatMap((fg) => backdrops.map((bg) => [fg, bg] as const));
     });
     expect(pairs.length).toBeGreaterThan(100);
-    const apart = pairs.filter(([fg, bg]) => Math.abs(ratio(fg, bg) - referenceRatio(fg, bg)) > 1e-9);
+    const apart = pairs.filter(
+      ([fg, bg]) => Math.abs(ratio(fg, bg) - referenceRatio(fg, bg)) > 1e-9,
+    );
     expect(apart).toEqual([]);
   });
 });

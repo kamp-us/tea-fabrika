@@ -12,6 +12,7 @@
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
+
 import { configDefaults, type Plugin } from "vitest/config";
 
 /** This package's folder. */
@@ -79,13 +80,18 @@ export const project = (name: string) => {
 };
 
 /** The manifest of this folder. */
-export const manifest = (): Manifest => JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
+export const manifest = (): Manifest =>
+  JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
 
 /** The run's projects: this folder's own tests, then one project per listed package. */
 const projects = (packages: ReadonlyArray<string>) => [
   {
     extends: true as const,
-    test: { name: `@kalfa/effect-peers-${lowEnd}`, include: ["src/**/*.test.ts"], exclude: UNIT_ONLY },
+    test: {
+      name: `@kalfa/effect-peers-${lowEnd}`,
+      include: ["src/**/*.test.ts"],
+      exclude: UNIT_ONLY,
+    },
   },
   ...packages.map(project),
 ];
@@ -132,7 +138,10 @@ export const tasks = (
       task: `low-end:${short}`,
       script: `vitest run --project '${name} on effect ${low}' --outputFile.json=${report}`,
       dependsOn: [name, ...testTools].map((each) => `${each}#transit`),
-      inputs: ["$TURBO_DEFAULT$", ...rootReads(name).filter((entry) => entry.startsWith(ROOT_READ))],
+      inputs: [
+        "$TURBO_DEFAULT$",
+        ...rootReads(name).filter((entry) => entry.startsWith(ROOT_READ)),
+      ],
       report,
     };
   });

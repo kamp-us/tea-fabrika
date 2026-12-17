@@ -3,6 +3,7 @@
 // holds the law's lines and takes its values as parameters, and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
+
 import * as Change from "./Change.ts";
 import type { ChangeRefused, IdentityUnavailable } from "./Errors.ts";
 import type * as Ids from "./Ids.ts";
@@ -14,10 +15,15 @@ import type { Signed } from "./Signed.ts";
 // Y7. Plant: add a new error class to `submit` (the submit line fails); make `sentBy` required (the kept-without-a-stamp line fails to compile).
 const rotateTypes = (project: Ids.ProjectId, key: Ids.KeyId, signed: Signed) => {
   expectTypeOf<Membership["Service"]["submit"]>().toEqualTypeOf<
-    (signed: Signed, sentBy?: Sender) => Effect.Effect<Ids.Revision, ChangeRefused | IdentityUnavailable>
+    (
+      signed: Signed,
+      sentBy?: Sender,
+    ) => Effect.Effect<Ids.Revision, ChangeRefused | IdentityUnavailable>
   >();
   expectTypeOf<Kept["sentBy"]>().toEqualTypeOf<Sender | undefined>();
-  expectTypeOf<keyof typeof Change.Rotated.Type>().toEqualTypeOf<"_tag" | "project" | "key" | "next">();
+  expectTypeOf<keyof typeof Change.Rotated.Type>().toEqualTypeOf<
+    "_tag" | "project" | "key" | "next"
+  >();
 
   // A kept change with no stamp is still a kept change.
   const unstamped = new Kept({ signed, keptAt: 0 });

@@ -4,6 +4,7 @@
 // that passes these laws answers as every other one does.
 import { describe } from "@effect/vitest";
 import type { Effect, Scope } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import type { History } from "./History.test-support.ts";
 import { settings } from "./Repository.test-support.ts";
@@ -39,7 +40,10 @@ export interface Seeded {
 }
 
 export interface Subject {
-  readonly seed: (history: History, settings: Settings.Settings) => Effect.Effect<Seeded, never, Scope.Scope>;
+  readonly seed: (
+    history: History,
+    settings: Settings.Settings,
+  ) => Effect.Effect<Seeded, never, Scope.Scope>;
 }
 
 export interface SuiteOptions {

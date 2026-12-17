@@ -2,6 +2,7 @@ import type { Writer } from "@kampus/fabrika-old";
 import { listUsdOf } from "@kampus/pipeline/stages/pipeline/agents";
 import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
+
 import type { Price } from "./ticket.ts";
 
 // Made-up ticket timelines for the ticket view's laws (ticket 141), with what is true of each one
@@ -28,7 +29,17 @@ const PEOPLE = ["owner", "teammate"] as const;
 /** A lane's trace id: 32 hex characters, one per lane. */
 const traceOfLane = (i: number): string => (i + 1).toString(16).padStart(2, "0").repeat(16);
 
-const STAGES = ["triage", "plan", "exam", "test_writer", "build", "mutation", "review", "push", "merge"] as const;
+const STAGES = [
+  "triage",
+  "plan",
+  "exam",
+  "test_writer",
+  "build",
+  "mutation",
+  "review",
+  "push",
+  "merge",
+] as const;
 
 /**
  * Who runs a step. `code`: no model. `astra` and `sol` are in the pipeline's list prices (astra once
@@ -166,7 +177,9 @@ const priceFrom = (
 };
 
 const who = (runner: (typeof RUNNER)[Runner]) =>
-  runner === null ? { model: null, harness: null } : { model: runner.model, harness: runner.harness };
+  runner === null
+    ? { model: null, harness: null }
+    : { model: runner.model, harness: runner.harness };
 
 type Shape = typeof storyShape extends fc.Arbitrary<infer T> ? T : never;
 
@@ -182,7 +195,11 @@ const storyOf = (shape: Shape): Story => {
   const person = (id: string): Writer => ({ kind: "user", id });
   // Filed days before the first run: the 19 h sliver bug's cause.
   at -= shape.filedDaysBefore * 86_400_000 + 1;
-  put(person("owner"), { type: "filed", title: "The map should take a ticket on a pipe", body: "" });
+  put(person("owner"), {
+    type: "filed",
+    title: "The map should take a ticket on a pipe",
+    body: "",
+  });
   at = shape.start;
   let runs = 0;
   let asks = 0;
@@ -311,7 +328,11 @@ const storyOf = (shape: Shape): Story => {
       // answered: so an older lane is never left open, and no ask without a trace falls in the
       // time an older lane's late answer stretches over.
       const named =
-        shapeOfAsk.trace !== "earlier" ? shapeOfAsk.trace : i > 0 && j === 0 && !unanswered ? "earlier" : "own";
+        shapeOfAsk.trace !== "earlier"
+          ? shapeOfAsk.trace
+          : i > 0 && j === 0 && !unanswered
+            ? "earlier"
+            : "own";
       const lane = named === "earlier" ? i - 1 : i;
       const ask = `a-approve-${++asks}`;
       const picks = ["approve", "no"] as const;
@@ -381,4 +402,10 @@ export const stories: fc.Arbitrary<Story> = storyShape.map(storyOf);
 export const SOME_STORIES: readonly Story[] = fc.sample(stories, { numRuns: 8, seed: 141 });
 
 /** The kinds of fact a replay stops at. */
-export const STOPS: ReadonlySet<Fact["type"]> = new Set(["started", "ended", "asked", "answered", "restarted"]);
+export const STOPS: ReadonlySet<Fact["type"]> = new Set([
+  "started",
+  "ended",
+  "asked",
+  "answered",
+  "restarted",
+]);

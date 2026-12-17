@@ -4,10 +4,26 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Duration, Effect, Exit, Option, Predicate } from "effect";
 import { TestClock } from "effect/testing";
+
 import { ConnectWait, Format, Transport } from "./index.ts";
-import { connectOn, connectWait, failedWith, helloFar, isStalled, line, reaches } from "./ping.test-support.ts";
+import {
+  connectOn,
+  connectWait,
+  failedWith,
+  helloFar,
+  isStalled,
+  line,
+  reaches,
+} from "./ping.test-support.ts";
 import type { FarProgram } from "./ping.test-support.ts";
-import { between, Challenge, challengeFrom, SEED, watching, word } from "./Transport.test-support.ts";
+import {
+  between,
+  Challenge,
+  challengeFrom,
+  SEED,
+  watching,
+  word,
+} from "./Transport.test-support.ts";
 
 const after = (millis: number) => TestClock.adjust(Duration.millis(millis));
 
@@ -31,7 +47,10 @@ const noAnswer =
     });
 
 /** How a span ended, when it failed: its typed failure. */
-const spanFailure = (spans: ReadonlyArray<{ readonly name: string; readonly status: unknown }>, name: string) => {
+const spanFailure = (
+  spans: ReadonlyArray<{ readonly name: string; readonly status: unknown }>,
+  name: string,
+) => {
   const span = spans.find((each) => each.name === name);
   const status = span?.status;
 
@@ -66,8 +85,13 @@ it.effect.prop(
       yield* after(1);
       const error = failedWith(fiber, "Q1");
 
-      expect(isStalled(error, "challenge"), `Stalled waiting for the challenge: ${String(error)}`).toBe(true);
-      expect(seen.close, "closed with 4000 Stalled").toEqual(Option.some({ code: 4000, reason: "Stalled" }));
+      expect(
+        isStalled(error, "challenge"),
+        `Stalled waiting for the challenge: ${String(error)}`,
+      ).toBe(true);
+      expect(seen.close, "closed with 4000 Stalled").toEqual(
+        Option.some({ code: 4000, reason: "Stalled" }),
+      );
       expect(dials(), "one dial").toBe(1);
 
       for (const name of ["transport.connect", "transport.connect.challenge"]) {
@@ -105,7 +129,10 @@ it.effect.prop(
           const fiber = yield* connectOn(client).pipe(Effect.provide(wait), Effect.forkChild);
 
           yield* after(draw.wait - 1);
-          expect(fiber.pollUnsafe(), `${ANSWER_CLASSES[0]}: still waiting 1 ms before the wait`).toBeUndefined();
+          expect(
+            fiber.pollUnsafe(),
+            `${ANSWER_CLASSES[0]}: still waiting 1 ms before the wait`,
+          ).toBeUndefined();
           expect(seen.read.length, `${ANSWER_CLASSES[0]}: the hello was written`).toBe(1);
 
           yield* after(1);
@@ -126,24 +153,35 @@ it.effect.prop(
       yield* Effect.scoped(
         Effect.gen(function* () {
           const { client } = yield* line((far) => helloFar(draw.ping, draw.nonce, far));
-          const fiber = yield* connectOn(client, Duration.millis(slow)).pipe(Effect.provide(wait), Effect.forkChild);
+          const fiber = yield* connectOn(client, Duration.millis(slow)).pipe(
+            Effect.provide(wait),
+            Effect.forkChild,
+          );
 
           yield* after(slow);
           const exit = fiber.pollUnsafe();
-          expect(exit !== undefined && Exit.isSuccess(exit), `${ANSWER_CLASSES[1]}: connect succeeds`).toBe(true);
+          expect(
+            exit !== undefined && Exit.isSuccess(exit),
+            `${ANSWER_CLASSES[1]}: connect succeeds`,
+          ).toBe(true);
         }),
       );
 
       // c4: the challenge and the answer each come 1 ms before their wait ends.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const { client } = yield* line((far) => helloFar(draw.ping, draw.nonce, far, draw.wait - 1));
+          const { client } = yield* line((far) =>
+            helloFar(draw.ping, draw.nonce, far, draw.wait - 1),
+          );
           const fiber = yield* connectOn(client).pipe(Effect.provide(wait), Effect.forkChild);
 
           yield* after(draw.wait - 1);
           yield* after(draw.wait - 1);
           const exit = fiber.pollUnsafe();
-          expect(exit !== undefined && Exit.isSuccess(exit), `${ANSWER_CLASSES[2]}: connect succeeds`).toBe(true);
+          expect(
+            exit !== undefined && Exit.isSuccess(exit),
+            `${ANSWER_CLASSES[2]}: connect succeeds`,
+          ).toBe(true);
         }),
       );
     }).pipe(Effect.provide(Format.layerJsonRpc)),
@@ -166,7 +204,10 @@ it.effect.prop(
           expect(fiber.pollUnsafe(), "the default: still waiting at 9,999 ms").toBeUndefined();
 
           yield* after(1);
-          expect(isStalled(failedWith(fiber, "the default"), "challenge"), "the default: Stalled at 10 s").toBe(true);
+          expect(
+            isStalled(failedWith(fiber, "the default"), "challenge"),
+            "the default: Stalled at 10 s",
+          ).toBe(true);
         }),
       );
 
@@ -179,9 +220,10 @@ it.effect.prop(
           );
 
           yield* after(draw.wait);
-          expect(isStalled(failedWith(fiber, "the layer"), "challenge"), "the layer: Stalled at the drawn wait").toBe(
-            true,
-          );
+          expect(
+            isStalled(failedWith(fiber, "the layer"), "challenge"),
+            "the layer: Stalled at the drawn wait",
+          ).toBe(true);
         }),
       );
     }).pipe(Effect.provide(Format.layerJsonRpc)),

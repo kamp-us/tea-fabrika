@@ -1,5 +1,6 @@
 import { defineProgram, flag, input, output } from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import { PlanId, planOf, readTicketId, TaskId, TicketId, ticketOf } from "../ids.ts";
 import { Revision, revisionOfDraft } from "../stages/plan/plan.ts";
 import { Planned } from "../stages/plan/program.ts";
@@ -136,12 +137,18 @@ export const asksProgram = defineProgram({
     ),
   },
   inputs: {
-    planned: input(Planned, "A plan the plan stage wrote: its owner approves it before it is built."),
+    planned: input(
+      Planned,
+      "A plan the plan stage wrote: its owner approves it before it is built.",
+    ),
     revised: input(
       Revised,
       "A next version of a plan, by code that holds the last one: a criterion it keeps names its id.",
     ),
-    reviewed: input(Reviewed, "A review round of one task ended, with how many criteria it left open."),
+    reviewed: input(
+      Reviewed,
+      "A review round of one task ended, with how many criteria it left open.",
+    ),
     ruling: input(Ruling, "A ticket sort sent to the owner to rule on."),
     answer: input(Answer, "The owner's answer to an open ask, under the ask's id."),
     build: input(Build, "A build of one task finished, with the files it changed."),
@@ -149,10 +156,16 @@ export const asksProgram = defineProgram({
     raise: input(Raise, "A listener that holds builds asks the owner to check one, yes or no."),
   },
   outputs: {
-    ask: output(AskShape, "Each ask as it starts to wait on the owner; at a start, every open one again."),
+    ask: output(
+      AskShape,
+      "Each ask as it starts to wait on the owner; at a start, every open one again.",
+    ),
     settled: output(Settled, "An answer the core took, with what it does next."),
     refused: output(Refused, "An answer the core did not take, and why. Nothing was kept."),
-    waiting: output(Waiting, "Every open ask, oldest first: at the start and whenever the list changes."),
+    waiting: output(
+      Waiting,
+      "Every open ask, oldest first: at the start and whenever the list changes.",
+    ),
     built: output(Built, "Each build as it finishes, for whoever holds builds to look at."),
     ship: output(BuildRef, "A build nothing holds: it ships."),
   },
@@ -206,7 +219,9 @@ export const asksProgram = defineProgram({
           const after = yield* folded;
 
           if (fact.type === "built") {
-            const build = [...after.builds.values()].filter((b) => b.plan === fact.plan && b.task === fact.task).at(-1);
+            const build = [...after.builds.values()]
+              .filter((b) => b.plan === fact.plan && b.task === fact.task)
+              .at(-1);
 
             if (build !== undefined) {
               yield* send("built", {

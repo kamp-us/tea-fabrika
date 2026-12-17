@@ -25,10 +25,10 @@ app's [admissions](./LedgerAdmission.md) in their order.
 
 What the ledger reaches:
 
-| Member | Type | Does |
-| --- | --- | --- |
-| `run(query, params)` | `(string, ReadonlyArray<Value>) => ReadonlyArray<Record<string, unknown>>` | Runs one statement and answers its rows, at once. |
-| `transaction(body)` | `<A>(body: () => A) => A` | Runs `body` as one SQLite transaction: commits when it returns, rolls back when it throws, then throws again. |
+| Member               | Type                                                                       | Does                                                                                                          |
+| -------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `run(query, params)` | `(string, ReadonlyArray<Value>) => ReadonlyArray<Record<string, unknown>>` | Runs one statement and answers its rows, at once.                                                             |
+| `transaction(body)`  | `<A>(body: () => A) => A`                                                  | Runs `body` as one SQLite transaction: commits when it returns, rolls back when it throws, then throws again. |
 
 An async SQLite such as D1 does not fit: its `run` answers a Promise. Any other synchronous SQLite fits in a few lines
 of the caller's.

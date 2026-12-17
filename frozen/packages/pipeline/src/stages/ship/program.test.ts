@@ -17,6 +17,7 @@ import {
 } from "@kampus/fabrika-old";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { CriteriaRecord } from "../../criteria/record.ts";
 import { verdictId } from "../../ids.ts";
 import { CodeHost, CodeHostWrites } from "../../services.ts";
@@ -142,8 +143,9 @@ function fake(worlds: ReadonlyMap<string, World>) {
   });
   // Every ticket's criteria are proven at the one head these worlds read, until a late fail stands beside them.
   const lateFor = (ticket: string): number | undefined =>
-    [...worlds.values()].find((w) => w.facts !== "fails" && w.facts.ticket !== "none" && w.facts.ticket.id === ticket)
-      ?.failsFrom;
+    [...worlds.values()].find(
+      (w) => w.facts !== "fails" && w.facts.ticket !== "none" && w.facts.ticket.id === ticket,
+    )?.failsFrom;
   const record = Layer.succeed(CriteriaRecord, {
     read: (ticket) =>
       Effect.sync(() => {
@@ -198,7 +200,12 @@ const writing = <A, E>(
   Effect.runPromise(
     Effect.gen(function* () {
       const outcomes = ear<Shipped>();
-      const started = yield* start(shipProgram, { mode: "write" }, { outcome: outcomes.hear }, kept());
+      const started = yield* start(
+        shipProgram,
+        { mode: "write" },
+        { outcome: outcomes.hear },
+        kept(),
+      );
 
       if (started.kind !== "running") {
         return yield* Effect.die(`did not start: ${started.why}`);
@@ -235,7 +242,12 @@ describe("review | ship: the user's job", () => {
       return Effect.runPromise(
         Effect.gen(function* () {
           const outcomes = ear<Shipped>();
-          const ship = yield* start(shipProgram, { mode: "write" }, { outcome: outcomes.hear }, kept());
+          const ship = yield* start(
+            shipProgram,
+            { mode: "write" },
+            { outcome: outcomes.hear },
+            kept(),
+          );
 
           if (ship.kind !== "running") {
             return yield* Effect.die("ship did not start");
@@ -247,9 +259,13 @@ describe("review | ship: the user's job", () => {
             return yield* Effect.die("review did not start");
           }
 
-          const told = yield* Effect.forEach([1, 2, 3, 4, 7], (n) => tell(reviewing.run, "pr", url(n)), {
-            concurrency: 1,
-          });
+          const told = yield* Effect.forEach(
+            [1, 2, 3, 4, 7],
+            (n) => tell(reviewing.run, "pr", url(n)),
+            {
+              concurrency: 1,
+            },
+          );
           reviewing.close("pr");
           const reviewEnded = yield* reviewing.run.ended;
           const heardWhenReviewEnded = outcomes.values.length;
@@ -300,7 +316,12 @@ describe("review | ship: the user's job", () => {
     const seen = await Effect.runPromise(
       Effect.gen(function* () {
         const outcomes = ear<Shipped>();
-        const ship = yield* start(shipProgram, { mode: "write" }, { outcome: outcomes.hear }, kept());
+        const ship = yield* start(
+          shipProgram,
+          { mode: "write" },
+          { outcome: outcomes.hear },
+          kept(),
+        );
 
         if (ship.kind !== "running") {
           return yield* Effect.die("ship did not start");
@@ -360,14 +381,22 @@ describe("a parent starts the ship program and feeds it pull requests", () => {
     const world = fake(WORLDS);
     const seen = await writing(world, (run, outcomes, stop) =>
       Effect.gen(function* () {
-        const firstWords = yield* Effect.forEach([url(1), url(2), url(3)], (pr) => tell(run, "pr", pr), {
-          concurrency: 1,
-        });
+        const firstWords = yield* Effect.forEach(
+          [url(1), url(2), url(3)],
+          (pr) => tell(run, "pr", pr),
+          {
+            concurrency: 1,
+          },
+        );
         yield* outcomes.upTo(3);
         const writesBetween = [...world.writes];
-        const laterWords = yield* Effect.forEach([url(4), url(5), url(6)], (pr) => tell(run, "pr", pr), {
-          concurrency: 1,
-        });
+        const laterWords = yield* Effect.forEach(
+          [url(4), url(5), url(6)],
+          (pr) => tell(run, "pr", pr),
+          {
+            concurrency: 1,
+          },
+        );
         const all = yield* outcomes.upTo(6);
         const last = run.machines.ship.state();
         const ended = yield* stop;
@@ -451,9 +480,12 @@ describe("a parent starts the ship program and feeds it pull requests", () => {
   it("tell answers bad_shape for a url that is not a pull request's, at once, and nothing is read", async () => {
     const world = fake(WORLDS);
     const words = await writing(world, (run) =>
-      Effect.all([tell(run, "pr", "https://github.com/example/repo/issues/9"), run.tell("prs", [url(1)])], {
-        concurrency: 1,
-      }),
+      Effect.all(
+        [tell(run, "pr", "https://github.com/example/repo/issues/9"), run.tell("prs", [url(1)])],
+        {
+          concurrency: 1,
+        },
+      ),
     );
     expect(words).toEqual(["bad_shape", "no_cell"]);
     expect(world.reads).toEqual([]);
@@ -605,7 +637,10 @@ describe("nothing lands on a main it was not tested with: with no queue, only a 
     // No queue, on the tip: merged.
     [url(2), { facts: on("m0", "m0"), enqueue: "no_queue" }],
     // No queue, on the tip until main moves between the enqueue and the merge (the third read).
-    [url(3), { facts: on("m0", "m0"), enqueue: "no_queue", later: { from: 3, facts: on("m0", "m1") } }],
+    [
+      url(3),
+      { facts: on("m0", "m0"), enqueue: "no_queue", later: { from: 3, facts: on("m0", "m1") } },
+    ],
     // A queue, behind main: queued, since the queue tests it on main as it is.
     [url(4), { facts: on("m0", "m2") }],
     // No queue, on a later tip: merged.
@@ -695,7 +730,11 @@ describe("the launcher, the way run.ts uses it", () => {
       },
     };
     const launched = await Effect.runPromise(
-      launch({ prs: [url(1), "https://github.com/example/repo/issues/9"], mode: "write", ...who }, parts, {}),
+      launch(
+        { prs: [url(1), "https://github.com/example/repo/issues/9"], mode: "write", ...who },
+        parts,
+        {},
+      ),
     );
 
     expect(launched).toMatchObject({ kind: "bad_shape", name: "pr" });
@@ -881,7 +920,9 @@ describe("kept across a restart: the same id and the same storage", () => {
 
     // Nothing is kept under that id now: an ask under it is a new ask, read and queued again.
     const world = fake(WORLDS);
-    await once(world, storage, ({ run }, { answers }) => tell(run, "ask", ask).pipe(Effect.andThen(answers.upTo(1))));
+    await once(world, storage, ({ run }, { answers }) =>
+      tell(run, "ask", ask).pipe(Effect.andThen(answers.upTo(1))),
+    );
     expect(world.writes).toEqual([`enqueue ${url(1)} abc1234`]);
   });
 
@@ -1066,7 +1107,12 @@ describe("kept across a restart: the same id and the same storage", () => {
     });
     const other = await Effect.runPromise(
       Effect.gen(function* () {
-        const started = yield* start(shipProgram, { mode: "write" }, {}, { id: "ship:other", storage });
+        const started = yield* start(
+          shipProgram,
+          { mode: "write" },
+          {},
+          { id: "ship:other", storage },
+        );
         return started.kind === "running" ? yield* tell(started.run, "pr", url(1)) : null;
       }).pipe(Effect.scoped, Effect.provide(fake(WORLDS).both)),
     );
@@ -1082,7 +1128,12 @@ describe("kept across a restart: the same id and the same storage", () => {
         const outcomes = ear<Shipped>();
         const keeping = { id: "ship:twice", storage };
         const older = yield* start(shipProgram, { mode: "write" }, {}, keeping);
-        const newer = yield* start(shipProgram, { mode: "write" }, { outcome: outcomes.hear }, keeping);
+        const newer = yield* start(
+          shipProgram,
+          { mode: "write" },
+          { outcome: outcomes.hear },
+          keeping,
+        );
 
         if (older.kind !== "running" || newer.kind !== "running") {
           return yield* Effect.die("did not start");
@@ -1139,14 +1190,20 @@ describe("killed (kill -9) and started again: each start goes on from the kept p
 
   it("killed twice while it waits on checks it ran again, then let run: the checks are run again once, read once after (and at the door), and queued once", async () => {
     const disk = mortalDisk();
-    const red = fake(new Map([[url(8), { facts: { ...clear, checks: "red" }, settle: Effect.never }]]));
+    const red = fake(
+      new Map([[url(8), { facts: { ...clear, checks: "red" }, settle: Effect.never }]]),
+    );
     const first = disk.life();
-    await lifeOn(red, first, (run) => tell(run, "pr", url(8)).pipe(Effect.andThen(killIn(first, "waiting")(run))));
+    await lifeOn(red, first, (run) =>
+      tell(run, "pr", url(8)).pipe(Effect.andThen(killIn(first, "waiting")(run))),
+    );
     expect(red.writes).toEqual([`rerun ${url(8)} abc1234`]);
 
     // Started again and killed again while the checks still run: the kept phase is `waiting`, and its
     // Listen is all that goes on. Nothing is read, nothing written.
-    const still = fake(new Map([[url(8), { facts: { ...clear, checks: "red" }, settle: Effect.never }]]));
+    const still = fake(
+      new Map([[url(8), { facts: { ...clear, checks: "red" }, settle: Effect.never }]]),
+    );
     const second = disk.life();
     await lifeOn(still, second, killIn(second, "waiting"));
     expect({ reads: still.reads, writes: still.writes }).toEqual({ reads: [], writes: [] });
@@ -1167,7 +1224,9 @@ describe("killed (kill -9) and started again: each start goes on from the kept p
     const disk = mortalDisk();
     const before = fake(new Map([[url(9), { facts: clear, hold: Effect.never }]]));
     const first = disk.life();
-    await lifeOn(before, first, (run) => tell(run, "pr", url(9)).pipe(Effect.andThen(killIn(first, "queued")(run))));
+    await lifeOn(before, first, (run) =>
+      tell(run, "pr", url(9)).pipe(Effect.andThen(killIn(first, "queued")(run))),
+    );
     expect(before.writes).toEqual([`enqueue ${url(9)} abc1234`]);
 
     const after = fake(new Map([[url(9), { facts: clear }]]));

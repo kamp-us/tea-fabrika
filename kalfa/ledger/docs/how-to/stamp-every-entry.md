@@ -9,15 +9,18 @@ asked into the slot `asker`.
 Name its slot, and the service its layer needs:
 
 ```ts
-import { Console, Context, Effect, Layer, Option, Stream } from "effect";
 import { EntryId, Ledger, LedgerMiddleware, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
+import { Console, Context, Effect, Layer, Option, Stream } from "effect";
 
 class Asker extends Context.Service<Asker, { readonly name: string }>()("app/Asker") {}
 
-class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()("app/AskerStamp", {
-  slot: "asker",
-}) {}
+class AskerStamp extends LedgerMiddleware.Service<AskerStamp, { requires: Asker }>()(
+  "app/AskerStamp",
+  {
+    slot: "asker",
+  },
+) {}
 ```
 
 ## Give its layer
@@ -50,7 +53,10 @@ const ledger = LedgerMiddleware.wrap(AskerStamp).pipe(
 const program = Effect.gen(function* () {
   const ledger = yield* Ledger;
 
-  yield* ledger.append("bot/actions", EntryId.make("comment-1"), { type: "CommentPosted", body: { issue: 2411 } });
+  yield* ledger.append("bot/actions", EntryId.make("comment-1"), {
+    type: "CommentPosted",
+    body: { issue: 2411 },
+  });
 
   // A route says who asked around its handler; the caller's context wins over what the layer holds.
   yield* ledger
@@ -61,7 +67,9 @@ const program = Effect.gen(function* () {
     })
     .pipe(Effect.provideService(Asker, Asker.of({ name: "board-token" })));
 
-  yield* ledger.read("bot/actions", Revision.make(0)).pipe(Stream.runForEach((entry) => Console.log(entry.id, entry.metadata)));
+  yield* ledger
+    .read("bot/actions", Revision.make(0))
+    .pipe(Stream.runForEach((entry) => Console.log(entry.id, entry.metadata)));
 }).pipe(Effect.provide(ledger));
 
 Effect.runPromise(program);

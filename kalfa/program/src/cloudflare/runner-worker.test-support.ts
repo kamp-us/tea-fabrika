@@ -23,6 +23,7 @@ import { defaults as ledgerDefaults, RemoteLedger } from "@kalfa/ledger";
 import { type Calls, LedgerObject, Reader, serve, stub, Waker } from "@kalfa/ledger/cloudflare";
 import { DurableObject } from "cloudflare:workers";
 import { Context, Effect, Layer, Schema, Scope } from "effect";
+
 import { Process, Program, State } from "../index.ts";
 import { storeFor } from "../internal/journal.ts";
 import { openLedgerJournal } from "../internal/ledger.ts";
@@ -47,7 +48,11 @@ const realClearInterval = globalThis.clearInterval;
 // The platform's timer calls, wrapped at module load so each handle is counted while it is alive: a timeout until it fires or is cleared, an
 // interval until it is cleared.
 // oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
-globalThis.setTimeout = ((handler: (...args: Array<unknown>) => void, delay?: number, ...args: Array<unknown>) => {
+globalThis.setTimeout = ((
+  handler: (...args: Array<unknown>) => void,
+  delay?: number,
+  ...args: Array<unknown>
+) => {
   const handle: unknown = realSetTimeout(() => {
     alive.delete(handle);
     handler(...args);
@@ -65,7 +70,11 @@ globalThis.clearTimeout = ((handle: Parameters<typeof clearTimeout>[0]) => {
 }) as typeof clearTimeout;
 
 // oxlint-disable-next-line fabrika/no-type-assertions -- test: the wrapper keeps the platform's own signature
-globalThis.setInterval = ((handler: (...args: Array<unknown>) => void, delay?: number, ...args: Array<unknown>) => {
+globalThis.setInterval = ((
+  handler: (...args: Array<unknown>) => void,
+  delay?: number,
+  ...args: Array<unknown>
+) => {
   const handle: unknown = realSetInterval(handler, delay, ...args);
 
   alive.add(handle);
@@ -118,7 +127,10 @@ const counter = Program.make("counter").pipe(
 );
 
 /** A typed error of the shower: the step folds nothing, and the runner writes a `refused` entry. */
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 const Fail = Schema.TaggedStruct("fail", {});
 
@@ -155,7 +167,9 @@ const partsOfPlace = (place: string) => {
 
 /** The runner object of a place: a ThrowingRunner for a `throw` label, else a TestRunner. */
 const runnerOf = (env: Env, place: string) =>
-  partsOfPlace(place).label.startsWith("throw") ? env.THROWING.getByName(place) : env.RUNNERS.getByName(place);
+  partsOfPlace(place).label.startsWith("throw")
+    ? env.THROWING.getByName(place)
+    : env.RUNNERS.getByName(place);
 
 /** The app's Waker: a reader is a runner, reached by its place; a `drop` place is never woken. */
 const wakerOf = (env: Env): Layer.Layer<Waker.Waker> =>
@@ -304,15 +318,18 @@ export class Callers extends DurableObject<Env> {
 
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: the platform's constructor is synchronous, and the reader builds at once
     this.#reader = Effect.runSync(
-      Effect.map(Layer.buildWithScope(Reader.layer(`node-${ctx.id.name ?? "caller"}`), Scope.makeUnsafe()), (built) =>
-        Context.get(built, Reader.Reader),
+      Effect.map(
+        Layer.buildWithScope(Reader.layer(`node-${ctx.id.name ?? "caller"}`), Scope.makeUnsafe()),
+        (built) => Context.get(built, Reader.Reader),
       ),
     );
   }
 
   /** One wire call to the Ledger object `object`, with its place on `line`, when it came on one. */
   async call(object: string, method: string, body: unknown, line: string | null): Promise<Placed> {
-    const remote = stub(this.env.LEDGERS, object).pipe(Layer.provide(Layer.succeed(Reader.Reader, this.#reader)));
+    const remote = stub(this.env.LEDGERS, object).pipe(
+      Layer.provide(Layer.succeed(Reader.Reader, this.#reader)),
+    );
     // oxlint-disable-next-line fabrika/no-effect-run-outside-edge -- edge: a plain class's call; `serve` over a stub is built at once
     const calls: Calls = Effect.runSync(serve.pipe(Effect.provide(remote)));
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: the wire's call as the Node side sent it; serve decodes it
@@ -362,7 +379,9 @@ const LINE = "x-line";
 // oxlint-disable-next-line import/no-default-export -- edge: workerd loads a module Worker by its default export (0058)
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const [, route, first, second, third, fourth] = new URL(request.url).pathname.split("/").map(decodeURIComponent);
+    const [, route, first, second, third, fourth] = new URL(request.url).pathname
+      .split("/")
+      .map(decodeURIComponent);
 
     try {
       switch (route) {
@@ -378,7 +397,9 @@ export default {
             request.headers.get(LINE),
           );
           const response =
-            "gave" in placed.answer ? respond(placed.answer.gave) : new Response(placed.answer.threw, { status: 500 });
+            "gave" in placed.answer
+              ? respond(placed.answer.gave)
+              : new Response(placed.answer.threw, { status: 500 });
 
           if (placed.at !== null) {
             response.headers.set(AT, String(placed.at));

@@ -6,6 +6,7 @@
  */
 import { Cmd } from "@demlik/tea/effect";
 import { Predicate, Schema } from "effect";
+
 import { Started } from "../processes/Children.ts";
 
 /**
@@ -39,8 +40,8 @@ export const StartRefusal = Schema.Literals([
 
 /** What a step's own check takes: any object, typed as the operands. The host decodes it strictly,
  *  so a malformed start is answered `bad_cmd` and never fails the step that asked for it. */
-const Asked = Schema.declare<typeof StartChildInput.Type>((value): value is typeof StartChildInput.Type =>
-  Predicate.isObjectOrArray(value),
+const Asked = Schema.declare<typeof StartChildInput.Type>(
+  (value): value is typeof StartChildInput.Type => Predicate.isObjectOrArray(value),
 );
 
 /**
@@ -48,7 +49,11 @@ const Asked = Schema.declare<typeof StartChildInput.Type>((value): value is type
  *
  * @category commands
  */
-export const startChild = Cmd.make("start_child", { input: Asked, ok: Started, err: StartRefusal.literals });
+export const startChild = Cmd.make("start_child", {
+  input: Asked,
+  ok: Started,
+  err: StartRefusal.literals,
+});
 
 /**
  * Schema for the exit operands. It takes no field: a program names no other process and no reason.
@@ -76,8 +81,8 @@ export const StopChildInput = Schema.Struct({ name: Schema.String });
 const StopRefusal = Schema.Literals(["not_child", "noproc"]);
 
 /** What a step's own check takes for a stop: any object, as for a start; the host decodes it strictly. */
-const AskedStop = Schema.declare<typeof StopChildInput.Type>((value): value is typeof StopChildInput.Type =>
-  Predicate.isObjectOrArray(value),
+const AskedStop = Schema.declare<typeof StopChildInput.Type>(
+  (value): value is typeof StopChildInput.Type => Predicate.isObjectOrArray(value),
 );
 
 /**
@@ -87,4 +92,8 @@ const AskedStop = Schema.declare<typeof StopChildInput.Type>((value): value is t
  *
  * @category commands
  */
-export const stopChild = Cmd.make("stop_child", { input: AskedStop, ok: Schema.Null, err: StopRefusal.literals });
+export const stopChild = Cmd.make("stop_child", {
+  input: AskedStop,
+  ok: Schema.Null,
+  err: StopRefusal.literals,
+});

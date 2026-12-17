@@ -5,6 +5,7 @@
 // directive. Every refusal is one line, so the directive sits on the line the compiler blames. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { type DateTime, type Duration, Effect, Schema, Stream } from "effect";
+
 import { Journal, Process, Program, State } from "./index.ts";
 
 type Ref = typeof Process.Ref.Type;
@@ -39,7 +40,9 @@ const callTypes = () => {
   const start = Process.startTimer("5 minutes");
   const cancel = Process.cancelTimer(Process.Ref.make("a-ref"));
 
-  expectTypeOf(Process.startTimer).parameters.toEqualTypeOf<[when: DateTime.DateTime | Duration.Input]>();
+  expectTypeOf(Process.startTimer).parameters.toEqualTypeOf<
+    [when: DateTime.DateTime | Duration.Input]
+  >();
   expectTypeOf(Process.cancelTimer).parameters.toEqualTypeOf<[ref: Ref]>();
   expectTypeOf<Effect.Success<typeof start>>().toEqualTypeOf<Ref>();
   expectTypeOf<Effect.Error<typeof start>>().toEqualTypeOf<never>();
@@ -58,7 +61,9 @@ const callTypes = () => {
 };
 
 const listedTypes = () => {
-  const listed = Program.make("listed").pipe(Program.inputs(Schema.Union([Nudge, Process.Timeout]), nudge));
+  const listed = Program.make("listed").pipe(
+    Program.inputs(Schema.Union([Nudge, Process.Timeout]), nudge),
+  );
   const initFirst = Program.make("init-first").pipe(
     Program.init(() => Effect.asVoid(Process.startTimer("1 hour"))),
     Program.inputs(Schema.Union([Nudge, Process.Timeout]), nudge),
@@ -68,7 +73,9 @@ const listedTypes = () => {
     Program.init(() => Effect.asVoid(Process.startTimer("1 hour"))),
   );
   const other = Program.make("other").pipe(
-    Program.inputs(Schema.Union([Nudge, Process.Timeout]), (message) => Effect.andThen(nudge(message), monitor)),
+    Program.inputs(Schema.Union([Nudge, Process.Timeout]), (message) =>
+      Effect.andThen(nudge(message), monitor),
+    ),
   );
   const unlisted = Program.make("unlisted").pipe(
     Program.inputs(Nudge, (message) => Effect.asVoid(Process.startTimer(message.after))),
@@ -86,8 +93,12 @@ const listedTypes = () => {
   expectTypeOf<Stream.Services<typeof runs.listed>>().toEqualTypeOf<Journal>();
   expectTypeOf<Stream.Services<typeof runs.initFirst>>().toEqualTypeOf<Journal>();
   expectTypeOf<Stream.Services<typeof runs.initAfter>>().toEqualTypeOf<Journal>();
-  expectTypeOf<Stream.Services<typeof runs.other>>().toEqualTypeOf<Program.Listed<Down> | Journal>();
-  expectTypeOf<Stream.Services<typeof runs.unlisted>>().toEqualTypeOf<Program.Listed<Timeout> | Journal>();
+  expectTypeOf<Stream.Services<typeof runs.other>>().toEqualTypeOf<
+    Program.Listed<Down> | Journal
+  >();
+  expectTypeOf<Stream.Services<typeof runs.unlisted>>().toEqualTypeOf<
+    Program.Listed<Timeout> | Journal
+  >();
 
   const drained = runs.unlisted.pipe(Stream.runDrain, Effect.provide(Journal.layerMemory));
 

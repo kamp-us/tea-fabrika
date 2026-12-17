@@ -32,6 +32,7 @@ import {
   Tracer,
 } from "effect";
 import { HttpTraceContext } from "effect/http";
+
 import type { Entry, Revision } from "../Entry.ts";
 import { BadRow, EmptyTypes, type Failure, Unreachable } from "../Errors.ts";
 import * as Checks from "../internal/checks.ts";
@@ -56,7 +57,9 @@ const NO_LIMIT: Settings = { limits: { bytes: Number.POSITIVE_INFINITY } };
  * What the stub reaches of one Ledger object: the four calls, each taking the record and answering a promise of anything, since the stub decodes every
  * answer. The platform's own stub of an app's `LedgerObject` class fits it as it is.
  */
-type Reached = { readonly [K in keyof Calls]: (call: Parameters<Calls[K]>[0]) => PromiseLike<unknown> };
+type Reached = {
+  readonly [K in keyof Calls]: (call: Parameters<Calls[K]>[0]) => PromiseLike<unknown>;
+};
 
 /** A call whose promise rejected: it did not get through, or the object refused to start. */
 const unreachable = (error: unknown) => new Unreachable({ cause: Redacted.make(error) });
@@ -74,7 +77,9 @@ const traceContext: Effect.Effect<{ readonly traceparent?: string }> = Effect.ma
 const bodyOf = (answer: Effect.Effect<unknown, Unreachable>): Stream.Stream<unknown, Failure> =>
   Stream.unwrap(
     Effect.map(answer, (body) =>
-      body instanceof ReadableStream ? valuesOf(body) : Stream.fail(new BadRow({ cause: Redacted.make(body) })),
+      body instanceof ReadableStream
+        ? valuesOf(body)
+        : Stream.fail(new BadRow({ cause: Redacted.make(body) })),
     ),
   );
 
@@ -82,14 +87,19 @@ const bodyOf = (answer: Effect.Effect<unknown, Unreachable>): Stream.Stream<unkn
  * A decoded answer as a call of the Ledger object can give it: a success, or a failure of exactly one error of the call's union or one defect. A cause that
  * decodes but is none of these (empty, only an interrupt, two errors, an error and a defect) is no answer any call gives, so it is `BadRow` too.
  */
-const possible = <A, E>(exit: Exit.Exit<A, E>, answer: unknown): Effect.Effect<Exit.Exit<A, E>, BadRow> => {
+const possible = <A, E>(
+  exit: Exit.Exit<A, E>,
+  answer: unknown,
+): Effect.Effect<Exit.Exit<A, E>, BadRow> => {
   if (Exit.isSuccess(exit)) {
     return Effect.succeed(exit);
   }
 
   const [reason, ...more] = exit.cause.reasons;
 
-  return reason !== undefined && more.length === 0 && (Cause.isFailReason(reason) || Cause.isDieReason(reason))
+  return reason !== undefined &&
+    more.length === 0 &&
+    (Cause.isFailReason(reason) || Cause.isDieReason(reason))
     ? Effect.succeed(exit)
     : Effect.fail(new BadRow({ cause: Redacted.make(answer) }));
 };
@@ -121,13 +131,19 @@ const spanOf = (call: string, name: string) => ({
 const traced =
   (call: string, name: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.tapCause(Spans.markFailed), Effect.withSpan(`ledger.${call}`, spanOf(call, name)));
+    effect.pipe(
+      Effect.tapCause(Spans.markFailed),
+      Effect.withSpan(`ledger.${call}`, spanOf(call, name)),
+    );
 
 /** One read or list as one span, for the stream's whole life, marked when it failed. */
 const tracedStream =
   (call: string, name: string) =>
   <A, E, R>(stream: Stream.Stream<A, E, R>) =>
-    stream.pipe(Stream.tapCause(Spans.markFailed), Stream.withSpan(`ledger.${call}`, spanOf(call, name)));
+    stream.pipe(
+      Stream.tapCause(Spans.markFailed),
+      Stream.withSpan(`ledger.${call}`, spanOf(call, name)),
+    );
 
 /** What a read gives, as each way a read can end types it. */
 type Read = Stream.Stream<Entry, EmptyTypes | Failure>;
@@ -143,7 +159,9 @@ const linesOf = <A, E>(
   lines: Stream.Stream<unknown, Failure>,
   decode: (line: unknown) => Effect.Effect<Exit.Exit<A, E>, BadRow>,
 ): Stream.Stream<A, E | Failure> =>
-  Stream.mapEffect(lines, (line) => Effect.flatMap(decode(line), (exit): Effect.Effect<A, E> => exit));
+  Stream.mapEffect(lines, (line) =>
+    Effect.flatMap(decode(line), (exit): Effect.Effect<A, E> => exit),
+  );
 
 export {
   /**
@@ -252,9 +270,12 @@ export const stub = (
                   bodyOf(
                     Effect.tryPromise({
                       try: () =>
-                        namespace
-                          .getByName(name)
-                          .read({ stream, after, ...(types === undefined ? {} : { types: [...types] }), ...trace }),
+                        namespace.getByName(name).read({
+                          stream,
+                          after,
+                          ...(types === undefined ? {} : { types: [...types] }),
+                          ...trace,
+                        }),
                       catch: unreachable,
                     }),
                   ),

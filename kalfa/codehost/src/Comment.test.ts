@@ -3,6 +3,7 @@
 // writes by the rule, over drawn worlds.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, DateTime, Effect, Option } from "effect";
+
 import { between, SEED } from "./CodeHost.test-support.ts";
 import * as Comment from "./Comment.ts";
 import {
@@ -34,7 +35,10 @@ const draws = {
 /** The start points of a world, and one drawn: its given ids are of any second and any target, as a caller may hand anything. */
 const pointsOf = (world: IssueCommentWorld, offset: number, picks: ReadonlyArray<number>) => {
   const given = world.held.comments.filter((_, index) => picks[index] === 1).map((each) => each.id);
-  const drawn = new Comment.Since({ at: second(world.start + offset), given: given.toSorted((a, b) => a - b) });
+  const drawn = new Comment.Since({
+    at: second(world.start + offset),
+    given: given.toSorted((a, b) => a - b),
+  });
 
   return [...startsOf(world), ["a drawn point", drawn] as const];
 };
@@ -45,13 +49,16 @@ it.effect.prop(
   draws,
   ({ world, offset, picks }) =>
     Effect.sync(() => {
-      expect(reachedIssueComments(world), "the generator reaches every class").toBe(ISSUE_COMMENT_REACHED);
+      expect(reachedIssueComments(world), "the generator reaches every class").toBe(
+        ISSUE_COMMENT_REACHED,
+      );
 
       for (const [label, since] of pointsOf(world, offset, picks)) {
         for (const each of world.held.comments) {
-          expect(since.admits(each), `${label}: ${where(each)} at ${secondsOf(each.updatedAt)}`).toBe(
-            admittedComment(since, each),
-          );
+          expect(
+            since.admits(each),
+            `${label}: ${where(each)} at ${secondsOf(each.updatedAt)}`,
+          ).toBe(admittedComment(since, each));
         }
       }
     }),
@@ -82,9 +89,10 @@ it.effect.prop(
           expect(page.comments.map(plainRead), `${label}, page ${step}: the first most`).toEqual(
             left.slice(0, world.most).map(plainRead),
           );
-          expect(Option.isNone(page.next), `${label}, page ${step}: next is none only at the end`).toBe(
-            left.length <= world.most,
-          );
+          expect(
+            Option.isNone(page.next),
+            `${label}, page ${step}: next is none only at the end`,
+          ).toBe(left.length <= world.most);
           given = [...given, ...page.comments];
           if (Option.isNone(page.next)) break;
 
@@ -96,7 +104,9 @@ it.effect.prop(
           from = next;
         }
 
-        expect(given.map(plainRead), `${label}: each comment once, in order`).toEqual(whole.map(plainRead));
+        expect(given.map(plainRead), `${label}: each comment once, in order`).toEqual(
+          whole.map(plainRead),
+        );
       }
     }),
   run,

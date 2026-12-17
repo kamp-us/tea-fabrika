@@ -8,10 +8,13 @@ import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { Input, Program } from "../runtime/Program.ts";
 import * as Tools from "./Tools.ts";
 
-export const options = (runs: number, part = 0) => ({ arbitrary: { seed: 119120 + part, runs, size: 4096 } });
+export const options = (runs: number, part = 0) => ({
+  arbitrary: { seed: 119120 + part, runs, size: 4096 },
+});
 
 // T2, P3 and P4 run as PARTS laws of a third of their 300 runs each, so no one law is the whole cost: 300 runs took 13.6 to 16.6 s of CI's 60 s limit for each. The parts together run the full count.
 export const PARTS = [1, 2, 3] as const;
@@ -37,11 +40,16 @@ export const Port = Schema.Struct({
 
 export type Port = typeof Port.Type;
 
-export const Declarations = Arbitrary.array(Arbitrary.array(Arbitrary.schema(Port), { maxLength: 16 }), {
-  maxLength: 4,
-});
+export const Declarations = Arbitrary.array(
+  Arbitrary.array(Arbitrary.schema(Port), { maxLength: 16 }),
+  {
+    maxLength: 4,
+  },
+);
 
-const fields = (shape: Port["shape"]): Readonly<Record<string, Schema.Top & Schema.Codec<unknown, unknown>>> => {
+const fields = (
+  shape: Port["shape"],
+): Readonly<Record<string, Schema.Top & Schema.Codec<unknown, unknown>>> => {
   const shared = Schema.Struct({ label: text, count: Schema.Int });
 
   return shape === "text"
@@ -51,7 +59,11 @@ const fields = (shape: Port["shape"]): Readonly<Record<string, Schema.Top & Sche
       : { first: shared, second: shared };
 };
 
-export const declaration = (name: string, ports: ReadonlyArray<Port>, keys?: ReadonlyArray<string>) => {
+export const declaration = (
+  name: string,
+  ports: ReadonlyArray<Port>,
+  keys?: ReadonlyArray<string>,
+) => {
   let write = 0;
 
   const entries = ports.map((p, i) => {
@@ -83,7 +95,10 @@ export const declaration = (name: string, ports: ReadonlyArray<Port>, keys?: Rea
     msg,
     cmds: [],
     init: () => [null, []],
-    update: Object.fromEntries([...writes.map((e) => [e.key, (m: null) => [m, []]]), ["timer", (m: null) => [m, []]]]),
+    update: Object.fromEntries([
+      ...writes.map((e) => [e.key, (m: null) => [m, []]]),
+      ["timer", (m: null) => [m, []]],
+    ]),
   });
 
   const program = Program.make({
@@ -117,7 +132,9 @@ export const richDeclaration = (fallback: string, reverse: boolean) => {
 
   const left = { side: Schema.Literal("left"), n: Schema.Int };
   const right = { side: Schema.Literal("right"), text: Schema.String };
-  const defaulted = { note: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(fallback))) };
+  const defaulted = {
+    note: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(fallback))),
+  };
   const alternatives = [Schema.TaggedStruct("choose", left), Schema.TaggedStruct("choose", right)];
   const shared = Schema.Struct({ label: Schema.String }).annotate({ identifier: "ToolShared" });
   const sharedPair = Schema.Struct({ first: shared, second: shared });
@@ -126,7 +143,11 @@ export const richDeclaration = (fallback: string, reverse: boolean) => {
     Schema.TaggedStruct("bounds", bounds).check(ordered),
     ...(reverse ? alternatives.toReversed() : alternatives),
     Schema.TaggedStruct("defaulted", defaulted),
-  ]).check(Schema.makeFilter((value) => !Predicate.isTagged(value, "choose") || value.side !== "left" || value.n >= 0));
+  ]).check(
+    Schema.makeFilter(
+      (value) => !Predicate.isTagged(value, "choose") || value.side !== "left" || value.n >= 0,
+    ),
+  );
 
   const machine = Machine.make({
     model: Schema.Null,
@@ -146,8 +167,16 @@ export const richDeclaration = (fallback: string, reverse: boolean) => {
       bounds: "Ordered bounds",
       choose: "Either alternative",
       defaulted: "Decode JSON",
-      read: Input.cases.read.make({ schema: Schema.Struct(defaulted), description: "Read JSON", answer: () => null }),
-      shared: Input.cases.read.make({ schema: sharedPair, description: "Shared parts", answer: () => null }),
+      read: Input.cases.read.make({
+        schema: Schema.Struct(defaulted),
+        description: "Read JSON",
+        answer: () => null,
+      }),
+      shared: Input.cases.read.make({
+        schema: sharedPair,
+        description: "Shared parts",
+        answer: () => null,
+      }),
     },
     outputs: {},
     writes: {},
@@ -159,7 +188,9 @@ export const richDeclaration = (fallback: string, reverse: boolean) => {
     schemas: {
       bounds: Schema.Struct(bounds).check(ordered),
       choose: Schema.Union(
-        reverse ? [Schema.Struct(right), Schema.Struct(left)] : [Schema.Struct(left), Schema.Struct(right)],
+        reverse
+          ? [Schema.Struct(right), Schema.Struct(left)]
+          : [Schema.Struct(left), Schema.Struct(right)],
       ).check(Schema.makeFilter((value) => value.side !== "left" || value.n >= 0)),
       defaulted: Schema.Struct(defaulted),
       read: Schema.Struct(defaulted),
@@ -184,7 +215,9 @@ export const schemaDeclaration = (form: SchemaForm, reverse: boolean, encodedKey
   const leftMessage = Schema.TaggedStruct("choose", left.fields);
   const rightMessage = Schema.TaggedStruct("choose", right.fields);
   const timer = Schema.TaggedStruct("timer", { at: Schema.Int });
-  const alternatives = Schema.Union(reverse ? [rightMessage, leftMessage] : [leftMessage, rightMessage]);
+  const alternatives = Schema.Union(
+    reverse ? [rightMessage, leftMessage] : [leftMessage, rightMessage],
+  );
   const plain = Schema.Union([alternatives, timer]);
   const encodedLeft = left.pipe(Schema.encodeKeys({ n: encodedKey }));
   const encodedRight = right.pipe(Schema.encodeKeys({ text: encodedKey }));
@@ -225,7 +258,8 @@ export const schemaDeclaration = (form: SchemaForm, reverse: boolean, encodedKey
       ? Schema.Union([encodedLeft, encodedRight])
       : Schema.Union(reverse && form !== "multiple tags" ? [right, left] : [left, right]);
 
-  const inputs = form === "multiple tags" ? { choose: "Choose", other: "Other" } : { choose: "Choose" };
+  const inputs =
+    form === "multiple tags" ? { choose: "Choose", other: "Other" } : { choose: "Choose" };
 
   const program = Program.make({
     name: "pack/forms",
@@ -283,7 +317,10 @@ export const Supported = Schema.Struct({
   whole: Schema.Literals(["plain", "suspend", "filter"]),
 });
 
-export const Declaration = Schema.Struct({ ...Supported.fields, outside: Schema.optionalKey(OutsideForm) });
+export const Declaration = Schema.Struct({
+  ...Supported.fields,
+  outside: Schema.optionalKey(OutsideForm),
+});
 
 export type Declaration = typeof Declaration.Type;
 
@@ -368,7 +405,9 @@ export const openLeaf = (leaf: typeof OpenLeaf.Type): Part => {
     case "set":
       return Schema.instanceOf(Set);
     case "declared":
-      return Schema.declare((u): u is () => unknown => Predicate.isFunction(u), { expected: "a function" });
+      return Schema.declare((u): u is () => unknown => Predicate.isFunction(u), {
+        expected: "a function",
+      });
     case "unknown":
       return Schema.Unknown;
     case "json":
@@ -381,7 +420,9 @@ export const openLeaf = (leaf: typeof OpenLeaf.Type): Part => {
 };
 
 /** A closed leaf: its schema, a value it takes, and a value of the wrong type that is never null. */
-export const closedLeaf = (leaf: typeof ClosedLeaf.Type): readonly [schema: Part, right: unknown, wrong: unknown] => {
+export const closedLeaf = (
+  leaf: typeof ClosedLeaf.Type,
+): readonly [schema: Part, right: unknown, wrong: unknown] => {
   switch (leaf) {
     case "string":
       return [Schema.String, "s", 7];
@@ -416,11 +457,16 @@ const wrap = (wrapper: typeof Wrapper.Type, inner: Part, beside: Part, at: strin
     case "tuple_rest":
       return Schema.TupleWithRest(Schema.Tuple([Schema.String]), [inner]);
     case "struct_rest":
-      return Schema.StructWithRest(Schema.Struct({ a: beside }), [Schema.Record(Schema.String, inner)]);
+      return Schema.StructWithRest(Schema.Struct({ a: beside }), [
+        Schema.Record(Schema.String, inner),
+      ]);
     case "set":
       return Schema.ReadonlySet(inner);
     case "union":
-      return Schema.Union([Schema.TaggedStruct("none", {}), Schema.TaggedStruct("some", { held: inner })]);
+      return Schema.Union([
+        Schema.TaggedStruct("none", {}),
+        Schema.TaggedStruct("some", { held: inner }),
+      ]);
     case "nullable":
       return Schema.NullOr(inner);
     case "suspend": {
@@ -463,7 +509,10 @@ export const embed = (wrapper: typeof Wrapper.Type, value: unknown, good: unknow
 
 /** `leaf` inside `wrappers`, the first one innermost. A struct-with-rest's own field is `beside`, or what it wraps. */
 export const nest = (leaf: Part, wrappers: ReadonlyArray<typeof Wrapper.Type>, beside?: Part) =>
-  wrappers.reduce((inner, wrapper, depth) => wrap(wrapper, inner, beside ?? inner, `odd_tree_${depth}`), leaf);
+  wrappers.reduce(
+    (inner, wrapper, depth) => wrap(wrapper, inner, beside ?? inner, `odd_tree_${depth}`),
+    leaf,
+  );
 
 type OddPart = { readonly schema: Part; readonly port: typeof OddPort.Type };
 
@@ -479,7 +528,8 @@ export const makeForm = (form: Declaration & { readonly odd?: OddPart }) => {
 
     const plain = Schema.Struct({ _tag: Schema.Literals(member.tags), ...fields });
     const first = Object.keys(fields)[0];
-    const encoded = first === undefined ? plain : plain.pipe(Schema.encodeKeys({ [first]: `wire_${first}` }));
+    const encoded =
+      first === undefined ? plain : plain.pipe(Schema.encodeKeys({ [first]: `wire_${first}` }));
 
     const schema =
       member.wrap === "suspend"
@@ -489,7 +539,11 @@ export const makeForm = (form: Declaration & { readonly odd?: OddPart }) => {
           : member.wrap === "suspend_encodeKeys"
             ? Schema.suspend(() => encoded)
             : member.wrap === "filter"
-              ? plain.check(Schema.makeFilter((value) => !Object.values<unknown>(value).some((v) => v === "blocked")))
+              ? plain.check(
+                  Schema.makeFilter(
+                    (value) => !Object.values<unknown>(value).some((v) => v === "blocked"),
+                  ),
+                )
               : plain;
 
     return { tags: member.tags, fields: Object.keys(fields), schema };
@@ -499,14 +553,22 @@ export const makeForm = (form: Declaration & { readonly odd?: OddPart }) => {
   const outside = form.outside;
 
   if (outside === "tag_renamed" || outside === "tag_renamed_beside_plain") {
-    const renamed = taggedMessage("a", { renamed: Schema.String }).pipe(Schema.encodeKeys({ _tag: "kind" }));
+    const renamed = taggedMessage("a", { renamed: Schema.String }).pipe(
+      Schema.encodeKeys({ _tag: "kind" }),
+    );
     parts = outside === "tag_renamed" ? [renamed] : [...parts, renamed];
   } else if (outside === "not_an_object") {
     parts.push(Schema.String);
   } else if (outside === "min_properties") {
-    parts.push(taggedMessage("a", { limited: Schema.optionalKey(Schema.String) }).check(Schema.isMinProperties(2)));
+    parts.push(
+      taggedMessage("a", { limited: Schema.optionalKey(Schema.String) }).check(
+        Schema.isMinProperties(2),
+      ),
+    );
   } else if (outside === "index_signature") {
-    parts.push(Schema.StructWithRest(taggedMessage("a"), [Schema.Record(Schema.String, Schema.Json)]));
+    parts.push(
+      Schema.StructWithRest(taggedMessage("a"), [Schema.Record(Schema.String, Schema.Json)]),
+    );
   }
 
   const odd = form.odd;
@@ -530,13 +592,18 @@ export const makeForm = (form: Declaration & { readonly odd?: OddPart }) => {
       ? Schema.suspend(() => plain)
       : form.whole === "filter"
         ? plain.check(
-            Schema.makeFilter((m) => !Predicate.isObject(m) || !Object.values(m).some((v) => v === "blocked_whole")),
+            Schema.makeFilter(
+              (m) => !Predicate.isObject(m) || !Object.values(m).some((v) => v === "blocked_whole"),
+            ),
           )
         : plain;
   // The negative forms deliberately contain wire values outside tea's Msg type.
 
   const msg = schema as Schema.Codec<Message, unknown>;
-  const hidden: ReadonlyArray<string> = [...form.personOnly, ...(odd?.port === "person_only" ? ["odd"] : [])];
+  const hidden: ReadonlyArray<string> = [
+    ...form.personOnly,
+    ...(odd?.port === "person_only" ? ["odd"] : []),
+  ];
 
   const writes = [
     ...new Set([...form.members.flatMap((m) => m.tags), ...(outside === undefined ? [] : ["a"])]),
@@ -565,7 +632,10 @@ export const makeForm = (form: Declaration & { readonly odd?: OddPart }) => {
     refuse: () => null,
     inputs: {
       ...Object.fromEntries(
-        writes.map((key) => [key, hidden.includes(key) ? { description: key, personOnly: true as const } : key]),
+        writes.map((key) => [
+          key,
+          hidden.includes(key) ? { description: key, personOnly: true as const } : key,
+        ]),
       ),
       ...Object.fromEntries(
         Object.entries(asked).map(([key, schema]) => [
@@ -606,7 +676,8 @@ export const withoutTag = (value: unknown) => {
   return fields;
 };
 
-export const encoded = (form: Form, msg: Message) => jsonTrip(Schema.encodeUnknownSync(form.msg)(msg));
+export const encoded = (form: Form, msg: Message) =>
+  jsonTrip(Schema.encodeUnknownSync(form.msg)(msg));
 
 export const expectedMessage = (form: Form, wire: unknown) =>
   Schema.decodeUnknownResult(Schema.toCodecJson(form.msg), closed)(wire);
@@ -644,7 +715,9 @@ export const Forms = {
           const other =
             form.visible.length === 1
               ? Arbitrary.Constant(sample)
-              : sent(description).pipe(Arbitrary.filter((next) => next.msg._tag !== sample.msg._tag));
+              : sent(description).pipe(
+                  Arbitrary.filter((next) => next.msg._tag !== sample.msg._tag),
+                );
 
           return Arbitrary.all({
             other,

@@ -26,47 +26,42 @@ packages:
   - fabrikalfa/*
 
 catalog:
-  # The kalfa command and its records plugin the root installs for people and agents, from npm (ADR-0119): a released
-  # copy, so the root depends on no workspace package and stays out of turbo's global hash. The branch's own copies run
-  # where fabrikalfa/app names them `workspace:*`, which is where CI's records check runs.
-  '@kalfa/cli': 0.1.0
-  '@kalfa/records': 0.1.0
   # The Cloudflare deploy tool, held exact: a beta, as experiments 144 and 147 ran it.
-  '@alchemy.run/cloudflare': 2.0.0-beta.85
+  "@alchemy.run/cloudflare": 2.0.0-beta.85
   alchemy: 2.0.0-beta.85
   # The tests' JSON Schema validator (P25 slice 1), the version the lockfile already holds through the MCP SDK.
   ajv: 8.20.0
-  '@demlik/code-graph': 0.15.0
-  '@demlik/structure-sweep': 0.4.1
+  "@demlik/code-graph": 0.15.0
+  "@demlik/structure-sweep": 0.4.1
   # fabrika/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
   # (demlik#1060).
-  '@demlik/tea': 0.40.1
+  "@demlik/tea": 0.40.1
   # The platform's types: the Cloudflare half of @kalfa/transport and the tests that type its workers.
-  '@cloudflare/workers-types': 5.20261027.1
+  "@cloudflare/workers-types": 5.20261027.1
   # Held at effect's own version: the browser runner for the page (fabrika/apps/fabrika/src/entry/browser.tsx).
-  '@effect/platform-browser': 4.2.1
-  '@effect/platform-node': 4.2.1
-  '@effect/tsgo': 0.74.2
-  '@effect/vitest': 4.2.1
+  "@effect/platform-browser": 4.2.1
+  "@effect/platform-node": 4.2.1
+  "@effect/tsgo": 0.74.2
+  "@effect/vitest": 4.2.1
   # GitHub's REST types for API version 2022-11-28, made by Octokit from GitHub's own description (kalfa/github). Held exact:
   # a bump moves what the package's type laws check, and its date law holds GitHub.apiVersion to these types.
-  '@octokit/openapi-types': 29.0.1
+  "@octokit/openapi-types": 29.0.1
   # GitHub's own login for an App and its installations (kalfa/github, decision 0103). Held exact: the client hands it
   # its own `request`, and the adapter's cast names what this version calls.
-  '@octokit/auth-app': 8.3.1
+  "@octokit/auth-app": 8.3.1
   # The app's UI (fabrika/apps/fabrika, fabrika/programs/*/window): Manti UI, Zag.js state machines and a token
   # contract of CSS custom properties, set from our own values.
   # MIT. Held exact: 0.x, a minor can break.
-  '@manti-ui/react': 0.13.0
-  '@manti-ui/styles': 0.13.0
+  "@manti-ui/react": 0.13.0
+  "@manti-ui/styles": 0.13.0
   # Lint and format. Held exact: oxlint's JS plugins are alpha,
   # oxfmt is 0.x, and a new version can change what fires or how a file prints.
   oxfmt: 0.81.0
   oxlint: 1.96.0
   stylelint: 18.2.0
   postcss-value-parser: 4.2.0
-  '@oxlint/plugins': 1.96.0
+  "@oxlint/plugins": 1.96.0
   # The React Compiler without Babel, for fabrika/'s compile step (fabrika/apps/fabrika/src/exam/compiler.ts). oxc's Rust port and its parser, from oxlint's own repository.
   # Held exact: 0.x and weekly, and the port is "experimental".
   oxc-parser: 0.161.0
@@ -76,39 +71,39 @@ catalog:
   lightningcss: 1.33.0
   # Radix Colors, MIT: the steps the token build reads (fabrika/packages/fabrika-design/src/build/tokens.ts).
   # Only that build imports it (.oxlintrc.json). Held exact: a new version changes the steps.
-  '@radix-ui/colors': 3.0.0
+  "@radix-ui/colors": 3.0.0
   # The SQLite driver kalfa/ledger's laws run `/sqlite` on, and its types. Dev only: an app brings its own driver.
-  '@types/better-sqlite3': 9.6.0
+  "@types/better-sqlite3": 9.6.0
   better-sqlite3: 13.2.0
   # kalfa/ledger's stamp hash, shipped as an exact dependency.
   fast-sha256: 1.3.0
-  '@rslib/core': 1.0.5
+  "@rslib/core": 1.0.5
   # The library build for published kalfa packages (readiness bar, line 4): tsdown, with publint and attw run on the
   # tarball pnpm packs. Held exact: 0.x, and a minor can change what the checks pass. tsdown 0.24 drops TypeScript 7.0
   # (its build warns now): bump typescript to 7.1 before it.
-  '@arethetypeswrong/core': 0.18.5
+  "@arethetypeswrong/core": 0.18.5
   publint: 0.3.25
   tsdown: 0.23.8
   # The release tool for published kalfa packages: notes in .changeset/, `changeset version`, `changeset publish`.
-  '@changesets/cli': 3.1.0
+  "@changesets/cli": 3.1.0
   # Each pull request's test release of the published kalfa packages (check.yaml, the release job).
   pkg-pr-new: 0.0.95
   # The mutation step (.github/workflows/mutation.yaml), held exact: experiment 124 ran 10.1.1.
-  '@stryker-mutator/core': 10.1.1
-  '@stryker-mutator/instrumenter': 10.1.1
-  '@stryker-mutator/vitest-runner': 10.1.1
+  "@stryker-mutator/core": 10.1.1
+  "@stryker-mutator/instrumenter": 10.1.1
+  "@stryker-mutator/vitest-runner": 10.1.1
   # Follows the major of the Node we run (`volta` in package.json, 26), not npm's latest. Electron's main
   # process runs its own Node, older than that.
-  '@types/node': 26.6.6
-  '@types/react': 19.3.0
-  '@types/react-dom': 19.3.0
+  "@types/node": 26.6.6
+  "@types/react": 19.3.0
+  "@types/react-dom": 19.3.0
   # wterm, Apache-2.0, a Vercel Labs experiment: rows in the DOM, libghostty's core opt-in.
-  '@wterm/dom': 0.5.7
-  '@wterm/ghostty': 0.5.7
+  "@wterm/dom": 0.5.7
+  "@wterm/ghostty": 0.5.7
   # xterm.js, MIT, VS Code's terminal, with its fit and WebGL addons.
-  '@xterm/addon-fit': 0.11.0
-  '@xterm/addon-webgl': 0.19.0
-  '@xterm/xterm': 6.0.0
+  "@xterm/addon-fit": 0.11.0
+  "@xterm/addon-webgl": 0.19.0
+  "@xterm/xterm": 6.0.0
   # The build pin: the exact effect the repo installs and builds with, and the top end of the range kalfa publishes.
   # A minor bump moves this, every @effect/* above and in `overrides`, `catalogs.peers`, the `effect-X.Y.0` catalog
   # and kalfa/effect-peers/X.Y.0 in one pull request; that package's check fails if one is left behind.
@@ -118,7 +113,7 @@ catalog:
   pure-rand: 8.4.2
   # The markdown reader (kalfa/markdown): micromark, the CommonMark parser remark
   # uses, with GitHub's tables, into mdast. MIT. No HTML is made: the window draws the tree itself.
-  '@types/mdast': 4.0.4
+  "@types/mdast": 4.0.4
   mdast-util-from-markdown: 2.1.0
   mdast-util-gfm: 3.1.0
   # A heading's text from its parts, the unified collective's own (kalfa/records' summaries). MIT.
@@ -143,21 +138,21 @@ catalogs:
   # effect, `^` on the `.0` of the build pin's minor, as Effect's own packages ask for effect; vitest is the range
   # @effect/vitest at that `.0` accepts. For any other peer, `^` on the version the package builds against.
   peers:
-    '@effect/platform-node': ^4.2.0
-    '@effect/vitest': ^4.2.0
+    "@effect/platform-node": ^4.2.0
+    "@effect/vitest": ^4.2.0
     effect: ^4.2.0
     vitest: ^5.0.0
     # The platform's types are a peer of a package whose published `.d.ts` names them: every 5.x, the major its types
     # are checked on.
-    '@cloudflare/workers-types': ^5.20260703.1
+    "@cloudflare/workers-types": ^5.20260703.1
   # The low end of `peers`, installed only by kalfa/effect-peers/4.2.0.
   effect-4.2.0:
-    '@effect/platform-node': 4.2.0
-    '@effect/vitest': 4.2.0
+    "@effect/platform-node": 4.2.0
+    "@effect/vitest": 4.2.0
     effect: 4.2.0
 
 # `pnpm add` writes the exact version, not a range.
-savePrefix: ''
+savePrefix: ""
 
 # `pnpm exec` and `pnpm run` warn when node_modules is behind the lockfile, and never install.
 # pnpm's default, `install`, starts one, and in a step's box (no network) it deletes node_modules,
@@ -179,13 +174,13 @@ allowBuilds:
 
 overrides:
   # Alchemy asks for a range. Held at the build pin.
-  '@effect/sql-d1': 4.2.1
+  "@effect/sql-d1": 4.2.1
 
 peerDependencyRules:
   allowedVersions:
     # @demlik/structure-sweep 0.4.1 depends on tea 0.23.0, which asks effect ~4.1.1. tea imports only stable effect
     # modules, which keep semver across a minor. Goes when structure-sweep moves to a tea from 0.40.0 on.
-    '@demlik/tea@0.23.0>effect': ^4.2.0
+    "@demlik/tea@0.23.0>effect": ^4.2.0
 
 patchedDependencies:
   # P12 observes workerd PIDs, exits, replacement delays and recovery stopping.
@@ -195,13 +190,13 @@ patchedDependencies:
   # (https://github.com/alchemy-run/alchemy/issues/3188). Alchemy merged both
   # (https://github.com/alchemy-run/alchemy/pull/3203) after 2.0.0-beta.85. Drop this at the
   # release that carries it.
-  '@alchemy.run/cloudflare-runtime@2.0.0-beta.85': patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch
+  "@alchemy.run/cloudflare-runtime@2.0.0-beta.85": patches/@alchemy.run__cloudflare-runtime@2.0.0-beta.85.patch
   # Manti's type files name each relative import without its `.js`, which only a bundler's
   # resolution finds; under our NodeNext none of its parts is seen. The patch adds the `.js`
   # (`./components` becomes `./components/index.js`) and changes no code. Drop it when Manti
   # ships full paths.
-  '@manti-ui/react@0.13.0': patches/@manti-ui__react@0.13.0.patch
-  '@manti-ui/styles@0.13.0': patches/@manti-ui__styles@0.13.0.patch
+  "@manti-ui/react@0.13.0": patches/@manti-ui__react@0.13.0.patch
+  "@manti-ui/styles@0.13.0": patches/@manti-ui__styles@0.13.0.patch
   # demlik#905: a non-exported const beside an exported type of its name is not an unused export.
   # demlik#913 and #915: a row's `layer`, and a package import read by its subpath. demlik#947 and
   # #948: `--layers` fails a file under a `roots` folder that no layer claims, and `testFiles` are
@@ -212,7 +207,7 @@ patchedDependencies:
   # belong to another file.
   # tea-fabrika#3502: a folder below the scan root with its own pnpm-workspace.yaml (frozen/) is another workspace, so
   # its files are not scanned (https://github.com/kamp-us/demlik/issues/1074).
-  '@demlik/code-graph@0.15.0': patches/@demlik__code-graph@0.15.0.patch
+  "@demlik/code-graph@0.15.0": patches/@demlik__code-graph@0.15.0.patch
   # Alchemy's prebuilt-bundle watcher serves again on every watch event, changed or not. macOS
   # reports a late event for a folder made just before the watch began, so a Mac replaced the
   # brain's workerd soon after a start, and after the three-replacement brake too. The patch
@@ -222,7 +217,7 @@ patchedDependencies:
   # Alchemy merged both (https://github.com/alchemy-run/alchemy/pull/3246,
   # https://github.com/alchemy-run/alchemy/pull/3240) after 2.0.0-beta.85. Drop this at the
   # release that carries them.
-  '@alchemy.run/cloudflare@2.0.0-beta.85': patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
+  "@alchemy.run/cloudflare@2.0.0-beta.85": patches/@alchemy.run__cloudflare@2.0.0-beta.85.patch
   # rolldown/tsdown#1161: `deps.onlyImport` lets a `.d.ts` import `x` when `@types/x` is listed, the same
   # mapping tsdown's external check already uses; a `.js` import of `x` still fails
   # (https://github.com/rolldown/tsdown/issues/1161). Drop it at the release that carries it.

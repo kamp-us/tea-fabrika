@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Clock, Effect, Schema, Stream } from "effect";
+
 import { defineProgram, end, fork, kind } from "../../program/program.ts";
 import { flag, input, output } from "../../program/shape.ts";
 import { SummonManager, type SummonRefused } from "../../shell/summon.ts";
@@ -30,7 +31,9 @@ const Active = Schema.Struct({
 const Turn = Schema.Struct({ active: Schema.NullOr(Active) });
 type Turn = typeof Turn.Type;
 
-type TurnMsg = { readonly type: "told"; readonly active: typeof Active.Type } | { readonly type: "ended" };
+type TurnMsg =
+  | { readonly type: "told"; readonly active: typeof Active.Type }
+  | { readonly type: "ended" };
 
 const turnState = defineMachine({
   types: { model: {} as Turn, msg: {} as TurnMsg, ctx: undefined },
@@ -84,7 +87,9 @@ export const turnProgram = defineProgram({
     to: flag(Schema.String, "The summoned agent's name."),
   },
   inputs: {
-    prompt: input(Schema.String, "What to tell the agent, as typed: one turn.", { personOnly: true }),
+    prompt: input(Schema.String, "What to tell the agent, as typed: one turn.", {
+      personOnly: true,
+    }),
     allow: input(
       Schema.Struct({ ask: Schema.String, allow: Schema.Boolean, by: Schema.String }),
       "The person's answer to an ask the agent waits on: allow it once, or refuse it. A person only.",
@@ -92,9 +97,13 @@ export const turnProgram = defineProgram({
     ),
   },
   outputs: {
-    told: output(Schema.Struct({ name: Schema.String, turn: Count }), "The number the agent gave the prompt.", {
-      person: "none",
-    }),
+    told: output(
+      Schema.Struct({ name: Schema.String, turn: Count }),
+      "The number the agent gave the prompt.",
+      {
+        person: "none",
+      },
+    ),
     status: output(Status, "Where the turn is: shown in place while it works.", {
       person: { status: (s) => `✦ ${s.name}  ${s.text}` },
     }),
@@ -132,7 +141,10 @@ export const turnProgram = defineProgram({
       /** Each ask's title, for its answer's line. */
       const titles = new Map<string, string>();
 
-      const one = (prompt: string, resume?: typeof Active.Type): Effect.Effect<void, SummonRefused> =>
+      const one = (
+        prompt: string,
+        resume?: typeof Active.Type,
+      ): Effect.Effect<void, SummonRefused> =>
         Effect.gen(function* () {
           const began = resume?.began ?? (yield* Clock.currentTimeMillis);
           let turn: number | null = resume?.turn ?? null;
@@ -191,7 +203,9 @@ export const turnProgram = defineProgram({
                     : manager.cancel(name, { turn, ...(run === undefined ? {} : { run }) })
                   ).pipe(
                     Effect.andThen(since),
-                    Effect.flatMap((ms) => send("result", { name, turn, stop: "cancelled", ms, cost: null })),
+                    Effect.flatMap((ms) =>
+                      send("result", { name, turn, stop: "cancelled", ms, cost: null }),
+                    ),
                   ),
             ),
           );

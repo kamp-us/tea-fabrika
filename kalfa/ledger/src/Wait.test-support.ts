@@ -3,6 +3,7 @@
 // the plan names, so every class is reached in every run. No law here waits on real time, and none passes or fails on a count of yields: a wait that must
 // not have answered is looked at after the other fibers had their turn, and a wait that must answer is joined.
 import { Arbitrary, Array as Arr, Effect, Exit, type Fiber, Stream } from "effect";
+
 import type * as Entry from "./Entry.ts";
 import type * as Errors from "./Errors.ts";
 import { between, type SentEntry, shapeTexture } from "./Ledger.test-support.ts";
@@ -46,7 +47,8 @@ export const put = (
   id: string,
   entry: SentEntry,
   options?: { readonly expectedRevision: number },
-): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> => appendRaw(ledger, { stream, id, entry, options });
+): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
+  appendRaw(ledger, { stream, id, entry, options });
 
 /** A read run to its end, after a revision given as a plain number: the revisions it gave, oldest first. */
 export const revisionsAfter = (
@@ -63,7 +65,11 @@ export const revisionsAfter = (
   ).pipe(Effect.map((entries) => entries.map((entry) => entry.revision)));
 
 /** A wait sent as written, past the types: any stream and any `after`. A throw before the Effect exists is a defect of the Effect. */
-export const waitRaw = (ledger: Remote, stream: unknown, after: unknown): Effect.Effect<number, Errors.Failure> =>
+export const waitRaw = (
+  ledger: Remote,
+  stream: unknown,
+  after: unknown,
+): Effect.Effect<number, Errors.Failure> =>
   Effect.suspend((): Effect.Effect<Entry.Revision, Errors.Failure> =>
     Reflect.apply(ledger.wait, ledger, [stream, after]),
   );
@@ -91,9 +97,13 @@ export const waitAndRead = (
  * Gives every other fiber its turns before a law looks at a wait that must not have answered. A wait that answers wrongly is seen here; a right one is never
  * waited on this way, since a wait that must answer is joined.
  */
-export const letOthersRun: Effect.Effect<void> = Effect.forEach(Arr.range(1, 20), () => Effect.yieldNow, {
-  discard: true,
-});
+export const letOthersRun: Effect.Effect<void> = Effect.forEach(
+  Arr.range(1, 20),
+  () => Effect.yieldNow,
+  {
+    discard: true,
+  },
+);
 
 /** What a fiber has ended with so far, as a failure prints it: `running` while it runs. */
 export const ended = <A, E>(fiber: Fiber.Fiber<A, E>): string => {
@@ -101,7 +111,10 @@ export const ended = <A, E>(fiber: Fiber.Fiber<A, E>): string => {
 
   return exit === undefined
     ? "running"
-    : Exit.match(exit, { onSuccess: (value) => `answered ${JSON.stringify(value)}`, onFailure: () => "failed" });
+    : Exit.match(exit, {
+        onSuccess: (value) => `answered ${JSON.stringify(value)}`,
+        onFailure: () => "failed",
+      });
 };
 
 // ---- the streams and the history
@@ -110,7 +123,13 @@ export const ended = <A, E>(fiber: Fiber.Fiber<A, E>): string => {
 export const WAITED = "ci/results";
 
 /** The names near the waited one, for (c): one it starts with, two that start with it, and the same name in other letter case. */
-export const NEAR: ReadonlyArray<string> = ["ci", "ci/results2", "ci/results/7", "CI/RESULTS", "ci/Results"];
+export const NEAR: ReadonlyArray<string> = [
+  "ci",
+  "ci/results2",
+  "ci/results/7",
+  "CI/RESULTS",
+  "ci/Results",
+];
 
 /** The other streams a history writes to, among them names that a path or a script would split or break. */
 export const ELSEWHERE: ReadonlyArray<string> = ["ci/requests", "a", "log/é设😀", "z with space"];
@@ -139,7 +158,10 @@ export const waitTexture = Arbitrary.all({
 type WaitTexture = Drawn<typeof waitTexture>;
 
 /** The entry a law sends under an id: its body is made from the id and the leaf, so a resend of the id sends the same entry. */
-export const entryFor = (id: string, leaf: number): SentEntry => ({ type: "T", body: { id, leaf } });
+export const entryFor = (id: string, leaf: number): SentEntry => ({
+  type: "T",
+  body: { id, leaf },
+});
 
 /** One append of a history. */
 interface Move {
@@ -148,7 +170,8 @@ interface Move {
 }
 
 /** The streams of a run: the first `streams` of the written ones. */
-export const inPlay = (texture: WaitTexture): ReadonlyArray<string> => WRITTEN.slice(0, texture.streams);
+export const inPlay = (texture: WaitTexture): ReadonlyArray<string> =>
+  WRITTEN.slice(0, texture.streams);
 
 /** The stream a drawn number names among those in play. */
 export const streamOf = (texture: WaitTexture, drawn: number): string => {
@@ -188,7 +211,12 @@ export class Heads {
 }
 
 /** Appends moves in order, and answers the heads they left. */
-export const playMoves = (ledger: Remote, moves: ReadonlyArray<Move>, leaf: number, heads: Heads = new Heads()) =>
+export const playMoves = (
+  ledger: Remote,
+  moves: ReadonlyArray<Move>,
+  leaf: number,
+  heads: Heads = new Heads(),
+) =>
   Effect.gen(function* () {
     for (const move of moves) {
       yield* put(ledger, move.stream, move.id, entryFor(move.id, leaf));
@@ -237,12 +265,16 @@ export const unkept = (
     {
       id: "a RevisionConflict",
       answer: said.conflict(head + 5, head),
-      send: (ledger) => put(ledger, WAITED, "d-conflict", entryFor("d-conflict", leaf), { expectedRevision: head + 5 }),
+      send: (ledger) =>
+        put(ledger, WAITED, "d-conflict", entryFor("d-conflict", leaf), {
+          expectedRevision: head + 5,
+        }),
     },
     {
       id: "a BadEntry for the body",
       answer: said.badEntry("body"),
-      send: (ledger) => appendRaw(ledger, { stream: WAITED, id: "d-body", entry: { type: "T", body: undefined } }),
+      send: (ledger) =>
+        appendRaw(ledger, { stream: WAITED, id: "d-body", entry: { type: "T", body: undefined } }),
     },
     {
       id: "a TooBig",

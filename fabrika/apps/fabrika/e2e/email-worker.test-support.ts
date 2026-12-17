@@ -10,6 +10,7 @@ import { deploy } from "alchemy/Deploy";
 import * as Interaction from "alchemy/Interaction";
 import { localState } from "alchemy/State/LocalState";
 import { Effect, FileSystem, Layer, Path } from "effect";
+
 import { build } from "../src/build.ts";
 import { heldPort } from "../src/port.test-support.ts";
 
@@ -107,7 +108,10 @@ export const startWorker = Effect.fn("emailExam.startWorker")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // Missing P36 code is checked before opening a socket in the box.
-  const email = path.resolve(import.meta.dirname, "../../../packages/libfabrika/src/email/EmailRecovery.ts");
+  const email = path.resolve(
+    import.meta.dirname,
+    "../../../packages/libfabrika/src/email/EmailRecovery.ts",
+  );
   yield* fs.access(email);
   yield* environment("DO_NOT_TRACK", "1");
   yield* environment("ALCHEMY_HOME", path.join(home, "alchemy-home"));
@@ -162,13 +166,20 @@ export const startWorker = Effect.fn("emailExam.startWorker")(function* (
   );
 
   yield* deploy({ stack, stage: "local", dev: true, scope: yield* Effect.scope }).pipe(
-    Effect.provide(localState()),
     Effect.provide(
-      Layer.mergeAll(
-        Layer.succeed(AlchemyContext, { dotAlchemy: path.join(home, ".alchemy"), dev: true, adopt: false }),
-        Layer.succeed(ArtifactStore, createArtifactStore()),
-        Interaction.layerNonInteractive(),
-        AuthProvidersLive,
+      localState().pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            Layer.succeed(AlchemyContext, {
+              dotAlchemy: path.join(home, ".alchemy"),
+              dev: true,
+              adopt: false,
+            }),
+            Layer.succeed(ArtifactStore, createArtifactStore()),
+            Interaction.layerNonInteractive(),
+            AuthProvidersLive,
+          ),
+        ),
       ),
     ),
   );

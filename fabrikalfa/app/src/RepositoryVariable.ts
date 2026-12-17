@@ -3,6 +3,7 @@ import { RemoteLedger, Revision } from "@kalfa/ledger";
 import { DateTime, Effect, Option, Redacted, Result, Schema, Stream } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
+
 import type * as ConfigVariable from "./ConfigVariable.ts";
 import {
   type AskId,
@@ -23,7 +24,9 @@ const decode = Schema.decodeUnknownEffect(RecordJson);
 const encoder = new TextEncoder();
 const sha256 = (value: string) =>
   Digest.Digest.use((digest) =>
-    Effect.map(digest.digest(Digest.sha256, encoder.encode(value)), (bytes) => hash(Hex.encode(bytes))),
+    Effect.map(digest.digest(Digest.sha256, encoder.encode(value)), (bytes) =>
+      hash(Hex.encode(bytes)),
+    ),
   );
 
 const head = RemoteLedger.use((ledger) =>
@@ -34,7 +37,9 @@ const head = RemoteLedger.use((ledger) =>
         onNone: () => Effect.succeedNone,
         onSome: (entry) =>
           decode(entry.body).pipe(
-            Effect.map((record) => Option.some({ revision: entry.revision, record, type: entry.type })),
+            Effect.map((record) =>
+              Option.some({ revision: entry.revision, record, type: entry.type }),
+            ),
           ),
       }),
     ),
@@ -42,7 +47,8 @@ const head = RemoteLedger.use((ledger) =>
 );
 
 const blocks = (record: Record): boolean =>
-  record._tag === "VariableWriteStarted" || (record._tag === "VariableWriteFinished" && record.result === "unknown");
+  record._tag === "VariableWriteStarted" ||
+  (record._tag === "VariableWriteFinished" && record.result === "unknown");
 
 export type Response =
   | { readonly code: 200 | 403 | 502; readonly records: ReadonlyArray<Record> }
@@ -50,7 +56,11 @@ export type Response =
 
 export const set = (
   request: typeof ConfigVariable.Set.Type,
-  context: { readonly asker: AskerName; readonly ask: AskId; readonly repository: RepositoryPath.RepositoryPath },
+  context: {
+    readonly asker: AskerName;
+    readonly ask: AskId;
+    readonly repository: RepositoryPath.RepositoryPath;
+  },
   records: ReadonlyArray<Record>,
 ) => {
   const { name, value } = request;
@@ -64,7 +74,8 @@ export const set = (
     if (Option.isSome(latest)) {
       const { record, type } = latest.value;
       const clear =
-        record._tag === "VariableWriteResolved" || (record._tag === "VariableWriteFinished" && !blocks(record));
+        record._tag === "VariableWriteResolved" ||
+        (record._tag === "VariableWriteFinished" && !blocks(record));
       if (type !== record._tag || !clear) {
         return { code: 409, ask: record.ask, records } satisfies Response;
       }
@@ -81,7 +92,9 @@ export const set = (
     const started = new VariableWriteStarted({
       ...fields,
       at: yield* DateTime.now,
-      old: Option.isNone(prior) ? { _tag: "Missing" } : { _tag: "Present", hash: yield* sha256(prior.value) },
+      old: Option.isNone(prior)
+        ? { _tag: "Missing" }
+        : { _tag: "Present", hash: yield* sha256(prior.value) },
       next: yield* sha256(replacement),
     });
     const placed = yield* keepVariable(started, revision).pipe(Effect.result);
@@ -95,7 +108,11 @@ export const set = (
         const finished = new VariableWriteFinished({ ...fields, at: yield* DateTime.now, result });
         const keep = keepVariable(finished, placed.success.revision);
         return yield* keep.pipe(
-          Effect.catchTags({ Unreachable: () => keep, BadRow: () => keep, StorageFailed: () => keep }),
+          Effect.catchTags({
+            Unreachable: () => keep,
+            BadRow: () => keep,
+            StorageFailed: () => keep,
+          }),
           Effect.as(finished),
         );
       });
@@ -163,4 +180,8 @@ export const resolve = (asker: AskerName, request: typeof ResolveVariable.Type) 
         Effect.succeed({ code: 409, ask: blocked, records: [] } satisfies Response),
       ),
     );
-  }).pipe(Effect.catch(() => Effect.succeed({ code: 503, ask: request.blocked, records: [] } satisfies Response)));
+  }).pipe(
+    Effect.catch(() =>
+      Effect.succeed({ code: 503, ask: request.blocked, records: [] } satisfies Response),
+    ),
+  );

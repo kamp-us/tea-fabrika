@@ -184,7 +184,9 @@ export const headOf = (timeline: readonly Entry[], now: number): Head => {
 
   const run = openRuns(timeline).at(-1);
   const stop = timeline.findLast((e) => e.fact.type === "stopped");
-  const restart = timeline.findLast((e) => e.fact.type === "restarted" || e.fact.type === "started");
+  const restart = timeline.findLast(
+    (e) => e.fact.type === "restarted" || e.fact.type === "started",
+  );
 
   if (stop?.fact.type === "stopped" && stop.pos > (restart?.pos ?? 0)) {
     return { _tag: "stuck", stage: stop.fact.resume, why: stop.fact.why };
@@ -231,15 +233,21 @@ export const words = (word: string): string => word.replaceAll("_", " ");
 export const lineOf = (head: Head, when: (at: number) => string): string => {
   switch (head._tag) {
     case "done":
-      return head.pr === null ? "done: closed after your answer" : `done: PR ${prRefOf(head.pr)} merged`;
+      return head.pr === null
+        ? "done: closed after your answer"
+        : `done: PR ${prRefOf(head.pr)} merged`;
     case "closed":
       return head.by.kind === "user" ? `closed by ${head.by.id}` : `closed by agent ${head.by.id}`;
     case "asks": {
       const [only, ...more] = head.asks;
-      return more.length === 0 ? `waits on you: ${only.what}` : `waits on you: ${head.asks.length} asks`;
+      return more.length === 0
+        ? `waits on you: ${only.what}`
+        : `waits on you: ${head.asks.length} asks`;
     }
     case "running":
-      return head.task === null ? `${head.stage} running` : `${head.stage} running, task ${head.task}`;
+      return head.task === null
+        ? `${head.stage} running`
+        : `${head.stage} running, task ${head.task}`;
     case "stuck":
       return `stuck: ${words(head.why)}`;
     case "idle":

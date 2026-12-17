@@ -1,4 +1,5 @@
 import { inspect } from "node:util";
+
 /**
  * What the laws of the `config` command (ticket 1846, slice 2) share: the draw, the scenes (groups of settings with the
  * files and the environment that set them), the command run on a disk in memory, and the text a run must print, written
@@ -35,6 +36,7 @@ import { Command } from "effect/cli";
 import { ChildProcessSpawner } from "effect/process";
 import * as Rec from "effect/Record";
 import { TestConsole } from "effect/testing";
+
 import { config } from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import { debounce } from "./internal/window.ts";
@@ -57,9 +59,18 @@ const APP_HOME = "/moved/one";
 
 const clean = Schema.makeFilter(
   (text: string) =>
-    !["person", "instance", "config", "watch", "debounce", "home", "version", "constructor", "string", "proto"].some(
-      (word) => text.includes(word),
-    ),
+    ![
+      "person",
+      "instance",
+      "config",
+      "watch",
+      "debounce",
+      "home",
+      "version",
+      "constructor",
+      "string",
+      "proto",
+    ].some((word) => text.includes(word)),
 );
 
 const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
@@ -80,17 +91,24 @@ const Line = Schema.String.check(
 );
 
 /** A secret-looking word, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 /** A folder the repo is held in: one or two words below `/work`. */
 const Folder = Schema.String.check(Schema.isPattern(/^\/work\/[a-z]{3,6}(\/[a-z]{3,6})?$/u));
 
 /** The environment variable that sets a setting: `DEMO_INSTANCE_PORT`. */
 export const variable = (app: string, name: string) =>
-  [app.toUpperCase(), ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase())].join("_");
+  [
+    app.toUpperCase(),
+    ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase()),
+  ].join("_");
 
 const field = (name: string) =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 export const CliDraw = Schema.Struct({
   app: Word,
@@ -126,13 +144,22 @@ const count = (draw: CliDraw, n: number): number => draw.numbers[n % draw.number
 const small = (draw: CliDraw, n: number): string => draw.words[n % draw.words.length] ?? "w";
 
 /** The n-th name of a draw: its own table, its own key. */
-export const settingName = (draw: CliDraw, n: number): string => `${draw.tables[n]}.${draw.keys[n]}`;
+export const settingName = (draw: CliDraw, n: number): string =>
+  `${draw.tables[n]}.${draw.keys[n]}`;
 
 // ---------------------------------------------------------------------------------------------
 // Settings: one kind each, as the file writes it and as a variable's text reads
 // ---------------------------------------------------------------------------------------------
 
-export type Kind = "int" | "literal" | "pattern" | "branded" | "text" | "required" | "array" | "record";
+export type Kind =
+  | "int"
+  | "literal"
+  | "pattern"
+  | "branded"
+  | "text"
+  | "required"
+  | "array"
+  | "record";
 
 /** The kinds a variable's text can set: the scalars. */
 const SCALARS: ReadonlyArray<Kind> = ["int", "literal", "pattern", "branded", "text", "required"];
@@ -140,7 +167,13 @@ const SCALARS: ReadonlyArray<Kind> = ["int", "literal", "pattern", "branded", "t
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 
 /** The texts a text setting holds: the slice's texts that push a code span, and a text with each kind of break and a tab. */
-const TEXT_VALUES: ReadonlyArray<string> = [...TEXTS, "line one\nline two", "a\r\nb", "x\ry", "tab\tand 雪\n"];
+const TEXT_VALUES: ReadonlyArray<string> = [
+  ...TEXTS,
+  "line one\nline two",
+  "a\r\nb",
+  "x\ry",
+  "tab\tand 雪\n",
+];
 
 const Rule = Schema.Literals(["people", "robots", "owner"]);
 
@@ -177,25 +210,42 @@ export const declare = (spec: Spec): Setting.Any => {
     case "int":
       return marked(spec, Setting.make(spec.name, Port).pipe(Setting.withDefault(18787), ...rest));
     case "literal":
-      return marked(spec, Setting.make(spec.name, Rule).pipe(Setting.withDefault("people"), ...rest));
+      return marked(
+        spec,
+        Setting.make(spec.name, Rule).pipe(Setting.withDefault("people"), ...rest),
+      );
     case "pattern":
-      return marked(spec, Setting.make(spec.name, Letters).pipe(Setting.withDefault("abc"), ...rest));
+      return marked(
+        spec,
+        Setting.make(spec.name, Letters).pipe(Setting.withDefault("abc"), ...rest),
+      );
     case "branded":
-      return marked(spec, Setting.make(spec.name, Slug).pipe(Setting.withDefault(Slug.make("slug")), ...rest));
+      return marked(
+        spec,
+        Setting.make(spec.name, Slug).pipe(Setting.withDefault(Slug.make("slug")), ...rest),
+      );
     case "text":
       return marked(
         spec,
         Setting.make(spec.name, Schema.String).pipe(
-          Setting.withDefault(Option.getOrElse(Option.filter(spec.default, Schema.is(Schema.String)), () => "x")),
+          Setting.withDefault(
+            Option.getOrElse(Option.filter(spec.default, Schema.is(Schema.String)), () => "x"),
+          ),
           ...rest,
         ),
       );
     case "required":
       return marked(spec, Setting.make(spec.name, Port).pipe(...rest));
     case "array":
-      return marked(spec, Setting.make(spec.name, Schema.Array(Schema.Int)).pipe(Setting.withDefault([70]), ...rest));
+      return marked(
+        spec,
+        Setting.make(spec.name, Schema.Array(Schema.Int)).pipe(Setting.withDefault([70]), ...rest),
+      );
     case "record":
-      return marked(spec, Setting.make(spec.name, Pairing).pipe(Setting.withDefault({ a: 90 }), ...rest));
+      return marked(
+        spec,
+        Setting.make(spec.name, Pairing).pipe(Setting.withDefault({ a: 90 }), ...rest),
+      );
   }
 };
 
@@ -242,7 +292,11 @@ const fileValue = (draw: CliDraw, kind: Kind, n: number): Json => {
 };
 
 /** The text of a variable that sets a scalar setting, and what it reads as. A variable's text is never empty. */
-const variableText = (draw: CliDraw, kind: Kind, n: number): { readonly text: string; readonly value: Json } => {
+const variableText = (
+  draw: CliDraw,
+  kind: Kind,
+  n: number,
+): { readonly text: string; readonly value: Json } => {
   const texts = TEXT_VALUES.filter((text) => text !== "");
 
   switch (kind) {
@@ -300,7 +354,10 @@ const written = (note: string, top: ReadonlyArray<string>, pairs: ReadonlyArray<
     tables.set(header, [...(tables.get(header) ?? []), pair]);
   }
 
-  const order = [...(tables.has("") ? [""] : []), ...[...tables.keys()].filter((header) => header !== "")];
+  const order = [
+    ...(tables.has("") ? [""] : []),
+    ...[...tables.keys()].filter((header) => header !== ""),
+  ];
 
   for (const header of order) {
     if (header !== "") {
@@ -421,7 +478,10 @@ export const scene = (
     files: row.files ?? ["repo", "user"],
     live: row.live ?? false,
     fileOnly: row.fileOnly ?? false,
-    description: describe(draw, n, { final: row.final ?? false, ...(row.br === undefined ? {} : { br: row.br }) }),
+    description: describe(draw, n, {
+      final: row.final ?? false,
+      ...(row.br === undefined ? {} : { br: row.br }),
+    }),
     default: row.text === undefined ? initial(row.kind, draw, n) : Option.some(row.text),
   }));
 
@@ -449,9 +509,18 @@ export const scene = (
 
     switch (row.source) {
       case "default":
-        return { spec, setting, source: "default", json: Option.getOrThrow(spec.default), text: undefined };
+        return {
+          spec,
+          setting,
+          source: "default",
+          json: Option.getOrThrow(spec.default),
+          text: undefined,
+        };
       case "env": {
-        const read = row.text === undefined ? variableText(draw, row.kind, n) : { text: row.text, value: row.text };
+        const read =
+          row.text === undefined
+            ? variableText(draw, row.kind, n)
+            : { text: row.text, value: row.text };
         env[variable(app, spec.name)] = read.text;
 
         // A weaker source holds another value: the variable wins.
@@ -526,13 +595,18 @@ export const scene = (
   const user = written(`the user configuration of ${app}`, [], userPairs);
 
   // Only a value a file sets has a line.
-  const lines: Readonly<Record<string, ReadonlyMap<string, number>>> = { repo: repo.found, user: user.found };
+  const lines: Readonly<Record<string, ReadonlyMap<string, number>>> = {
+    repo: repo.found,
+    user: user.found,
+  };
 
   const entries = [...made, ...windowing]
     .map((one): Entry => ({
       ...one,
       line: Option.getOrUndefined(
-        Option.flatMap(Rec.get(lines, one.source), (found) => Option.fromNullishOr(found.get(one.spec.name))),
+        Option.flatMap(Rec.get(lines, one.source), (found) =>
+          Option.fromNullishOr(found.get(one.spec.name)),
+        ),
       ),
     }))
     .sort((a, b) => (a.spec.name < b.spec.name ? -1 : 1));
@@ -672,10 +746,12 @@ export const run = (world: World, args: ReadonlyArray<string>) => {
       spans,
       logs,
       files: yield* disk.files,
-      calls: calls.map(({ method, args }): { readonly method: string; readonly args: ReadonlyArray<unknown> } => ({
-        method,
-        args,
-      })),
+      calls: calls.map(
+        ({ method, args }): { readonly method: string; readonly args: ReadonlyArray<unknown> } => ({
+          method,
+          args,
+        }),
+      ),
     } satisfies Ran;
   }).pipe(
     Effect.provide(
@@ -684,7 +760,9 @@ export const run = (world: World, args: ReadonlyArray<string>) => {
         Path.layer,
         ConfigProvider.layer(
           world.unreadable === true
-            ? ConfigProvider.make(() => Effect.fail(new ConfigProvider.SourceError({ message: "refused" })))
+            ? ConfigProvider.make(() =>
+                Effect.fail(new ConfigProvider.SourceError({ message: "refused" })),
+              )
             : ConfigProvider.fromEnv({ env: { ...world.env } }),
         ),
         Stdio.layerTest({}),
@@ -693,9 +771,8 @@ export const run = (world: World, args: ReadonlyArray<string>) => {
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make(() => Effect.die("unused")),
         ),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );
@@ -724,7 +801,8 @@ export const readFaults = (s: Scene, repo: string): ReadonlyArray<MemoryFiles.Fa
     method: ["exists", "readFile", "readFileString"],
   }));
 
-export const configSpans = (ran: Ran) => ran.spans.filter((span) => span.name.startsWith("config."));
+export const configSpans = (ran: Ran) =>
+  ran.spans.filter((span) => span.name.startsWith("config."));
 
 /** What a failed run can print: the cause as pretty-printed, and each error's message, cause and every property. */
 const failureTexts = (exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
@@ -773,7 +851,10 @@ const distance = (a: string, b: string): number => {
   for (let i = 1; i <= a.length; i++) {
     for (let j = 1; j <= b.length; j++) {
       const same = a[i - 1] === b[j - 1] ? 0 : 1;
-      const swap = i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? cell(i - 2, j - 2) + 1 : Infinity;
+      const swap =
+        i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]
+          ? cell(i - 2, j - 2) + 1
+          : Infinity;
       const row = rows[i];
 
       if (row !== undefined) {
@@ -793,7 +874,10 @@ export const nearest = (names: ReadonlyArray<string>, typed: string): ReadonlyAr
 };
 
 /** The messages an unknown name may end in: `there is no setting <typed>.`, and the suggestion when a name is near. */
-export const unknownTexts = (names: ReadonlyArray<string>, typed: string): ReadonlyArray<string> => {
+export const unknownTexts = (
+  names: ReadonlyArray<string>,
+  typed: string,
+): ReadonlyArray<string> => {
   const near = nearest(names, typed);
 
   return near.length === 0
@@ -802,7 +886,8 @@ export const unknownTexts = (names: ReadonlyArray<string>, typed: string): Reado
 };
 
 /** A name one edit from `name`: its last letter swapped for another. */
-export const oneEdit = (name: string): string => `${name.slice(0, -1)}${name.endsWith("q") ? "z" : "q"}`;
+export const oneEdit = (name: string): string =>
+  `${name.slice(0, -1)}${name.endsWith("q") ? "z" : "q"}`;
 
 /** A name two edits from `name`: two letters deleted. */
 export const twoEdits = (name: string): string => `${name.slice(0, 1)}${name.slice(3)}`;
@@ -819,7 +904,11 @@ export const OBJECT_NAMES: ReadonlyArray<string> = [
   "valueOf",
 ];
 
-export const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+export const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 // ---------------------------------------------------------------------------------------------
 // The classes the laws list
@@ -870,7 +959,11 @@ export const facts = (s: Scene): ReadonlyArray<Fact> =>
     const inner = e.spec.description.replace(/(\r\n|\r|\n)$/u, "");
 
     return [
-      e.source === "user" ? (s.userAt === "home" ? "source:user-home" : "source:user-app-home") : `source:${e.source}`,
+      e.source === "user"
+        ? s.userAt === "home"
+          ? "source:user-home"
+          : "source:user-app-home"
+        : `source:${e.source}`,
       ...(inner.includes("\r\n") ? (["break:crlf"] as const) : []),
       ...(/\r(?!\n)/u.test(inner) ? (["break:cr"] as const) : []),
       ...(/(?<!\r)\n/u.test(inner) ? (["break:lf"] as const) : []),
@@ -922,7 +1015,9 @@ const PLAIN: ReadonlyArray<Row> = [
 ];
 
 /** Scenes for `list`: one for each class of the plan's (k), (l), (s), (c), (t) and (y) a listing shows. A lone `\r` never ends a description: the blank line after a block would turn it into `\r\n`. */
-export const listed = (draw: CliDraw): ReadonlyArray<{ readonly id: ListId; readonly scene: Scene }> => [
+export const listed = (
+  draw: CliDraw,
+): ReadonlyArray<{ readonly id: ListId; readonly scene: Scene }> => [
   {
     id: "plain",
     scene: scene(draw, PLAIN, [

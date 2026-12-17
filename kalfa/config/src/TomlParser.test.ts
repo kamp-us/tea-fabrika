@@ -13,6 +13,7 @@ import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { Toml, TomlError } from "./Toml.ts";
 import * as TomlParser from "./TomlParser.ts";
 
@@ -51,7 +52,8 @@ it.effect.prop(
       const toml = yield* Toml;
       const eol = crlf ? "\r\n" : "\n";
       const broken = ['bad = "never closed', "bad = ]", "bad = 1 2"][Math.abs(variant) % 3]!;
-      const text = Array.from({ length: padding }, (_, i) => `# prefix-${i}`).join(eol) + eol + broken + eol;
+      const text =
+        Array.from({ length: padding }, (_, i) => `# prefix-${i}`).join(eol) + eol + broken + eol;
 
       const operations: ReadonlyArray<Effect.Effect<unknown, TomlError>> = [
         toml.parse(text),
@@ -91,10 +93,13 @@ const doc = fc.record({
   // A key whose one segment holds a dot, beside the table it reads like.
   literal: fc.option(fc.integer({ min: 0, max: 99999 }), { nil: undefined }),
   // Before each line: blank lines or comment lines, and a trailing comment on the line itself.
-  padding: fc.array(fc.record({ blank: fc.nat(2), comment: fc.boolean(), trailing: fc.boolean() }), {
-    minLength: 16,
-    maxLength: 16,
-  }),
+  padding: fc.array(
+    fc.record({ blank: fc.nat(2), comment: fc.boolean(), trailing: fc.boolean() }),
+    {
+      minLength: 16,
+      maxLength: 16,
+    },
+  ),
   crlf: fc.boolean(),
 });
 
@@ -140,7 +145,9 @@ const write = (d: Doc) => {
     value[t.name] = inner;
 
     if (t.spelling === "inline") {
-      const line = put(`${t.name} = { ${t.keys.map((k, n) => `${k} = ${t.values[n]}`).join(", ")} }`);
+      const line = put(
+        `${t.name} = { ${t.keys.map((k, n) => `${k} = ${t.values[n]}`).join(", ")} }`,
+      );
       t.keys.forEach((k, n) => {
         inner[k] = t.values[n];
         leaves.push({ path: [t.name, k], line });
@@ -157,14 +164,22 @@ const write = (d: Doc) => {
   for (const t of headed) {
     const inner: Record<string, unknown> = {};
     value[t.name] = inner;
-    headers.push({ path: [t.name], line: put(t.spelling === "table" ? `[${t.name}]` : `[ "${t.name}" ]`) });
+    headers.push({
+      path: [t.name],
+      line: put(t.spelling === "table" ? `[${t.name}]` : `[ "${t.name}" ]`),
+    });
     t.keys.forEach((k, n) => {
       inner[k] = t.values[n];
       leaves.push({ path: [t.name, k], line: put(`${k} = ${t.values[n]}`) });
     });
   }
 
-  return { text: lines.join(d.crlf ? "\r\n" : "\n") + (d.crlf ? "\r\n" : "\n"), value, leaves, headers };
+  return {
+    text: lines.join(d.crlf ? "\r\n" : "\n") + (d.crlf ? "\r\n" : "\n"),
+    value,
+    leaves,
+    headers,
+  };
 };
 
 const same = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
@@ -228,18 +243,27 @@ describe("L9, TOML paths and lines stay right for every spelling", () => {
 const Name = Schema.Literals(["__proto__", "constructor", "toString", "starts", "rows"]);
 
 const Leaves = Schema.Array(
-  Schema.Struct({ key: Name, value: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99999 })) }),
+  Schema.Struct({
+    key: Name,
+    value: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 99999 })),
+  }),
 ).check(Schema.isMaxLength(3));
 
 const Element = Schema.Struct({
   leaves: Leaves,
   sub: Schema.optional(Schema.Struct({ name: Name, leaves: Leaves })),
   items: Schema.optional(
-    Schema.Struct({ name: Name, elements: Schema.Array(Leaves).check(Schema.isBetweenLength(1, 3)) }),
+    Schema.Struct({
+      name: Name,
+      elements: Schema.Array(Leaves).check(Schema.isBetweenLength(1, 3)),
+    }),
   ),
 });
 
-const Group = Schema.Struct({ name: Name, elements: Schema.Array(Element).check(Schema.isBetweenLength(1, 3)) });
+const Group = Schema.Struct({
+  name: Name,
+  elements: Schema.Array(Element).check(Schema.isBetweenLength(1, 3)),
+});
 
 // Every run holds these as array names, each with a table and an array inside its last element.
 const hostile = ["__proto__", "constructor", "toString"] as const;
@@ -248,7 +272,12 @@ const prototype = Object.getOwnPropertyNames(Object.prototype).sort();
 
 // The model keeps every key as an own key, as a parsed document must.
 const own = <A>(table: object, key: string, value: A): A => {
-  Object.defineProperty(table, key, { value, enumerable: true, writable: true, configurable: true });
+  Object.defineProperty(table, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 
   return value;
 };
@@ -292,7 +321,11 @@ const arrays = (groups: ReadonlyArray<typeof Group.Type>) => {
 
       if (element.sub !== undefined && !taken.has(element.sub.name)) {
         taken.add(element.sub.name);
-        fill(own(table, element.sub.name, {}), `[${group.name}.${element.sub.name}]`, element.sub.leaves);
+        fill(
+          own(table, element.sub.name, {}),
+          `[${group.name}.${element.sub.name}]`,
+          element.sub.leaves,
+        );
         seen.subs++;
       }
 
@@ -327,16 +360,28 @@ it.effect.prop(
       } as const;
 
       // The hostile arrays come first, so a drawn group of the same name is the one left out.
-      const w = arrays([...hostile.map((name) => ({ name, elements: [{ leaves }, nested] })), ...groups]);
+      const w = arrays([
+        ...hostile.map((name) => ({ name, elements: [{ leaves }, nested] })),
+        ...groups,
+      ]);
       const parsed = yield* toml.parse(w.text);
 
       expect(parsed.value, w.text).toEqual(w.value);
-      expect([...w.names], "every run holds each hostile array name").toEqual(expect.arrayContaining([...hostile]));
-      expect(w.seen.subs, "a table inside an element in every hostile array").toBeGreaterThanOrEqual(hostile.length);
-      expect(w.seen.items, "an array inside an element in every hostile array").toBeGreaterThanOrEqual(hostile.length);
-      expect(Object.getOwnPropertyNames(Object.prototype).sort(), "Object.prototype keeps its members").toEqual(
-        prototype,
+      expect([...w.names], "every run holds each hostile array name").toEqual(
+        expect.arrayContaining([...hostile]),
       );
+      expect(
+        w.seen.subs,
+        "a table inside an element in every hostile array",
+      ).toBeGreaterThanOrEqual(hostile.length);
+      expect(
+        w.seen.items,
+        "an array inside an element in every hostile array",
+      ).toBeGreaterThanOrEqual(hostile.length);
+      expect(
+        Object.getOwnPropertyNames(Object.prototype).sort(),
+        "Object.prototype keeps its members",
+      ).toEqual(prototype);
     }).pipe(Effect.provide(TomlParser.layer)),
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 200, full: 1000 }) } },
 );

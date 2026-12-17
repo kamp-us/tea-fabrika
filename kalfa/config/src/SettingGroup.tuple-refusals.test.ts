@@ -2,6 +2,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import { filePlace, Reach, startOn } from "./SettingGroup.edit.test-support.ts";
 
@@ -21,11 +22,13 @@ type TupleDraw = typeof TupleDraw.Type;
 const tupleSetting = <C extends Schema.Codec<any, unknown>>(
   draw: TupleDraw,
   schema: Setting.PlainSchema<C>,
-): Setting.Any => Setting.make(`${draw.table}.${draw.key}`, schema).pipe(Setting.withDescription("A setting."));
+): Setting.Any =>
+  Setting.make(`${draw.table}.${draw.key}`, schema).pipe(Setting.withDescription("A setting."));
 
 const numbers = (count: number) => `[${Array.from({ length: count }, (_, n) => n + 1).join(", ")}]`;
 
-const atLeast = (count: number) => `a valid value. Expected a value with a length of at least ${count}.`;
+const atLeast = (count: number) =>
+  `a valid value. Expected a value with a length of at least ${count}.`;
 
 // ---------------------------------------------------------------------------------------------
 // RF12 and RF13, tuple length refusals name the bound declared by the tuple
@@ -90,7 +93,8 @@ const checkTupleCases = Effect.fnUntraced(function* <Id extends string>(
   reach.done();
 });
 
-const atMost = (count: number) => `a valid value. Expected a value with a length of at most ${count}.`;
+const atMost = (count: number) =>
+  `a valid value. Expected a value with a length of at most ${count}.`;
 
 // Ticket 3044 (.kalfa/quests/tuple-refusals-PLAN.md). Count every fixed position, including optional ones, but keep
 // the first issue's own sentence if it is about an item rather than the tuple length.
@@ -112,7 +116,10 @@ it.effect.prop(
         { id: "x0", setting: tupleSetting(draw, Schema.Tuple([])), raw: "[1]", tail: atMost(0) },
         {
           id: "x1",
-          setting: tupleSetting(draw, Schema.Tuple(Array.from({ length: max }, () => Schema.Finite))),
+          setting: tupleSetting(
+            draw,
+            Schema.Tuple(Array.from({ length: max }, () => Schema.Finite)),
+          ),
           raw: JSON.stringify([
             ...Array.from({ length: max }, (_, n) => n + 1),
             ...Array.from({ length: extra }, () => "sample"),
@@ -140,7 +147,10 @@ it.effect.prop(
         },
         {
           id: "x5",
-          setting: tupleSetting(draw, Schema.Array(Schema.Tuple(Array.from({ length: inner }, () => Schema.Finite)))),
+          setting: tupleSetting(
+            draw,
+            Schema.Array(Schema.Tuple(Array.from({ length: inner }, () => Schema.Finite))),
+          ),
           raw: `[${numbers(inner + 1)}]`,
           tail: atMost(inner),
         },
@@ -166,7 +176,10 @@ it.effect.prop(
       [
         {
           id: "t1",
-          setting: tupleSetting(draw, Schema.TupleWithRest(Schema.Tuple([]), [Schema.String, Schema.Finite])),
+          setting: tupleSetting(
+            draw,
+            Schema.TupleWithRest(Schema.Tuple([]), [Schema.String, Schema.Finite]),
+          ),
           raw: "[]",
           tail: atLeast(1),
         },

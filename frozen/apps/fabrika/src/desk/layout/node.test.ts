@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { isKeptTree, isLayoutTree } from "./node.ts";
 
 // The guards a saved layout is read with (node.ts): a tree comes back from disk, or from a host,
@@ -33,7 +34,9 @@ const windowOf = (line: unknown, over: Record<string, unknown> = {}) => ({
 });
 
 const line = (letter?: unknown): Record<string, unknown> =>
-  letter === undefined ? { id: "tracker:1", from: "t1", tint: 0 } : { id: "tracker:1", from: "t1", tint: 0, letter };
+  letter === undefined
+    ? { id: "tracker:1", from: "t1", tint: 0 }
+    : { id: "tracker:1", from: "t1", tint: 0, letter };
 
 describe("a pipe's letter, as a saved tree is read", () => {
   it("is one or more capitals: A, then AA past Z", () => {
@@ -98,8 +101,12 @@ describe("a saved tree's shape", () => {
     const good = treeWith({ kind: "tsh", run: null }) as { root: Record<string, unknown> };
     expect(isLayoutTree(good)).toBe(true);
     expect(isLayoutTree({ ...good, root: { ...good.root, children: [7] } })).toBe(false);
-    expect(isLayoutTree({ ...good, root: { ...good.root, children: [{ tag: "tile" }] } })).toBe(false);
-    expect(isLayoutTree({ ...good, root: { ...good.root, sizes: { t1: "50", t2: 50 } } })).toBe(false);
+    expect(isLayoutTree({ ...good, root: { ...good.root, children: [{ tag: "tile" }] } })).toBe(
+      false,
+    );
+    expect(isLayoutTree({ ...good, root: { ...good.root, sizes: { t1: "50", t2: 50 } } })).toBe(
+      false,
+    );
     expect(isLayoutTree(treeWith({ kind: "tsh", run: null }, { zoomed: 3 }))).toBe(false);
     expect(isLayoutTree(treeWith({ kind: "tsh", run: null }, { zoomed: "t2" }))).toBe(true);
   });

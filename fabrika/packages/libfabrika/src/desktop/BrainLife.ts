@@ -7,6 +7,7 @@ import type * as Snapshot from "@kalfa/config/Snapshot";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
+
 import * as Id from "../Id.ts";
 import { Status } from "./BrainControl.ts";
 import { Children, Readiness } from "./BrainProbe.ts";
@@ -110,10 +111,16 @@ const Observation = { at: Schema.Finite, next: Schema.optionalKey(Id.Cmd) };
  *
  * @category schemas
  */
-export const Observed = Schema.TaggedUnion({ up: Observation, stop: Observation, tick: Observation });
+export const Observed = Schema.TaggedUnion({
+  up: Observation,
+  stop: Observation,
+  tick: Observation,
+});
 
 /** tea's settled reply to each command, with the id of the command to issue after it. */
-type Replies = Settled<(typeof commands)[keyof typeof commands]> & { readonly next?: typeof Id.Cmd.Type };
+type Replies = Settled<(typeof commands)[keyof typeof commands]> & {
+  readonly next?: typeof Id.Cmd.Type;
+};
 
 /**
  * Requests, clock observations and settled replies accepted by the lifecycle.
@@ -162,16 +169,23 @@ const fail = (m: Active, reason: typeof Failure.reason.Type, command?: Command["
 // Pure walks omit the host's allocation and reproduce command identities across saved cuts.
 const issue = (m: Active, type: Command["_tag"], allocated?: typeof Id.Cmd.Type): Cell => {
   const sequence = m.sequence + 1;
-  const id = allocated ?? Id.Cmd.make(`cmd_0000000000e008${Str.padStart(12, "0")(sequence.toString(16))}`);
+  const id =
+    allocated ?? Id.Cmd.make(`cmd_0000000000e008${Str.padStart(12, "0")(sequence.toString(16))}`);
   const pending = commands[type]({ id });
 
-  return [{ ...m, sequence, pending: Command.cases[pending._tag].make({ id: pending.id }) }, [pending]];
+  return [
+    { ...m, sequence, pending: Command.cases[pending._tag].make({ id: pending.id }) },
+    [pending],
+  ];
 };
 
 type Reply = Extract<Msg, { cmd: unknown }>;
 
 const reply =
-  <T extends Reply["_tag"]>(type: T, handle: (m: Active, msg: Types.ExtractTag<Reply, T>) => Cell) =>
+  <T extends Reply["_tag"]>(
+    type: T,
+    handle: (m: Active, msg: Types.ExtractTag<Reply, T>) => Cell,
+  ) =>
   (m: Model, msg: Types.ExtractTag<Reply, T>): Cell => {
     if (msg._tag !== type || !matches(m, msg.cmd)) {
       return [m, []];
@@ -188,10 +202,21 @@ const error = (m: Active, msg: Extract<Msg, { error: unknown }>): Cell =>
  *
  * @category machines
  */
-export const machine = ({ spec, settings }: { readonly spec: BrainSpec; readonly settings: Snapshot.Snapshot }) => {
+export const machine = ({
+  spec,
+  settings,
+}: {
+  readonly spec: BrainSpec;
+  readonly settings: Snapshot.Snapshot;
+}) => {
   const poll = Number(settings.values["desktop.brain-poll"]);
 
-  const begin = (m: Model, action: typeof Action.Type, at: number, next?: typeof Id.Cmd.Type): Cell =>
+  const begin = (
+    m: Model,
+    action: typeof Action.Type,
+    at: number,
+    next?: typeof Id.Cmd.Type,
+  ): Cell =>
     active(m)
       ? [m, []]
       : issue(
@@ -200,7 +225,11 @@ export const machine = ({ spec, settings }: { readonly spec: BrainSpec; readonly
             action,
             deadline:
               at +
-              Number(settings.values[action === "up" ? "desktop.brain-start-timeout" : "desktop.brain-stop-timeout"]),
+              Number(
+                settings.values[
+                  action === "up" ? "desktop.brain-start-timeout" : "desktop.brain-stop-timeout"
+                ],
+              ),
             pending: null,
             wake: at,
             purpose: "initial",
@@ -258,7 +287,11 @@ export const machine = ({ spec, settings }: { readonly spec: BrainSpec; readonly
         }
 
         if (msg.value._tag === "loaded") {
-          return issue(Model.cases.waiting_ready.make({ ...up(m), result: "reused" }), "ready", msg.next);
+          return issue(
+            Model.cases.waiting_ready.make({ ...up(m), result: "reused" }),
+            "ready",
+            msg.next,
+          );
         }
 
         return m.purpose === "bootstrap"
@@ -271,11 +304,17 @@ export const machine = ({ spec, settings }: { readonly spec: BrainSpec; readonly
           : [m, []],
       ),
       start_ok: reply("start_ok", (m, msg) =>
-        m._tag === "starting" ? issue(Model.cases.waiting_ready.make(up(m)), "ready", msg.next) : [m, []],
+        m._tag === "starting"
+          ? issue(Model.cases.waiting_ready.make(up(m)), "ready", msg.next)
+          : [m, []],
       ),
       start_err: reply("start_err", (m, msg) =>
         m._tag === "starting"
-          ? issue(Model.cases.inspecting.make({ ...flow(m), purpose: "bootstrap" }), "inspect", msg.next)
+          ? issue(
+              Model.cases.inspecting.make({ ...flow(m), purpose: "bootstrap" }),
+              "inspect",
+              msg.next,
+            )
           : [m, []],
       ),
       ready_ok: reply("ready_ok", (m, msg) =>
@@ -286,7 +325,9 @@ export const machine = ({ spec, settings }: { readonly spec: BrainSpec; readonly
             : again(m, msg.at),
       ),
       stop_ok: reply("stop_ok", (m, msg) =>
-        m._tag === "stopping" ? issue(Model.cases.confirming_absence.make(down(m)), "inspect", msg.next) : [m, []],
+        m._tag === "stopping"
+          ? issue(Model.cases.confirming_absence.make(down(m)), "inspect", msg.next)
+          : [m, []],
       ),
       cleanup_ok: reply("cleanup_ok", (m, msg) =>
         m._tag !== "checking_children"

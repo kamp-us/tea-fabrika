@@ -1,6 +1,7 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import type { DraftRun, Spend } from "@kampus/fabrika-old/agents/claude";
 import { Schema } from "effect";
+
 import { createRefineLoop, refiningOf } from "../../combos.ts";
 import { gather, keptCmd, listen } from "../../primitives.ts";
 import { planProblems } from "./check.ts";
@@ -178,7 +179,10 @@ const draft = (s: Read, facts: Facts | null, restarts = 0, spend = nothing): Ste
 };
 
 /** A planner Msg, folded into the refine combo, and what it ends in. */
-function drafted(s: PlanState, m: Extract<PlanMsg, { type: "plan_finished" | "plan_failed" }>): Step {
+function drafted(
+  s: PlanState,
+  m: Extract<PlanMsg, { type: "plan_finished" | "plan_failed" }>,
+): Step {
   if (s.phase !== "drafting" || refine.runOf(s.refining)?.id !== m.id) {
     return stay(s);
   }
@@ -195,13 +199,20 @@ function drafted(s: PlanState, m: Extract<PlanMsg, { type: "plan_finished" | "pl
         ? end(s, { kind: "done", part: false }, { ...base, plan: next.output })
         : end(s, { kind: "ask", who: "owner", for: "questions" }, { ...base, plan: next.output });
     case "out_of_tries":
-      return end(s, { kind: "stuck", why: "unchecked" }, { ...base, plan: next.output, problems: next.problems });
+      return end(
+        s,
+        { kind: "stuck", why: "unchecked" },
+        { ...base, plan: next.output, problems: next.problems },
+      );
     case "failed":
       return next.error.startsWith(OVER_BUDGET)
         ? end(
             s,
             { kind: "stuck", why: "over_budget" },
-            { ...base, problems: [`the planner reached its limit of ${s.settings.budget} dollars`] },
+            {
+              ...base,
+              problems: [`the planner reached its limit of ${s.settings.budget} dollars`],
+            },
           )
         : end(s, { kind: "stuck", why: "draft_failed" }, { ...base, problems: [next.error] });
   }
@@ -281,7 +292,8 @@ export const plan = defineMachine({
       const asked = readFacts({ ticket });
       return [{ ...held(s), ticket, phase: "gathering", asked }, [asked]];
     },
-    plan_ticket_err: (s): Step => (s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+    plan_ticket_err: (s): Step =>
+      s.phase === "reading" ? end(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
     plan_facts_ok: (s, m): Step => (s.phase === "gathering" ? draft(s, m.value) : stay(s)),
     // No facts only means the planner reads the code itself.

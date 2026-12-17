@@ -63,7 +63,10 @@ export interface Law<S, M, C> {
 }
 
 /** A law that looks at one step at a time and remembers nothing. `null`: it holds. */
-export function law<S, M, C>(name: string, check: (step: Step<S, M, C>) => string | null): Law<S, M, C> {
+export function law<S, M, C>(
+  name: string,
+  check: (step: Step<S, M, C>) => string | null,
+): Law<S, M, C> {
   const watch: Watch<S, M, C> = {
     key: "",
     step: (step) => {
@@ -147,14 +150,17 @@ export interface World<S, M, C> {
 }
 
 /** Every Msg a machine takes: its own, and the answer to each of its Cmds. */
-export type MsgOf<T> = T extends Machine<infer _S, infer M, infer _C, infer _U, infer _X> ? M : never;
+export type MsgOf<T> =
+  T extends Machine<infer _S, infer M, infer _C, infer _U, infer _X> ? M : never;
 
 /** One reducer step: `applyCell` on the real machine, or a planted mistake around it. */
 export type Update<S, M, C> = (state: S, msg: M) => readonly [S, readonly C[]];
 
 /** The real machine's own step: the same dispatch `run` and `replay` use. */
 export const stepOf =
-  <S, M extends { readonly type: string }, C extends Cmd>(machine: { readonly update: object }): Update<S, M, C> =>
+  <S, M extends { readonly type: string }, C extends Cmd>(machine: {
+    readonly update: object;
+  }): Update<S, M, C> =>
   (state, msg) =>
     applyCell<S, M, C>(machine, state, msg);
 
@@ -318,7 +324,8 @@ function take<S, M, C>(
     return null;
   });
   const flight = addFlight(move.flight, cmds);
-  const echoes = search.world.echoes === true && move.echo ? [...move.echoes, move.msg] : move.echoes;
+  const echoes =
+    search.world.echoes === true && move.echo ? [...move.echoes, move.msg] : move.echoes;
   return {
     node: { state, flight, echoes, watches, key: keyOf(state, flight, echoes, watches) },
     broke,
@@ -389,7 +396,9 @@ export function follow<S, M, C>(
 }
 
 /** Walk every Msg sequence up to the bound, breadth first. Pure apart from the clock it reads for `ms`. */
-export function explore<S, M extends { readonly type: string }, C>(search: Search<S, M, C>): Report<M> {
+export function explore<S, M extends { readonly type: string }, C>(
+  search: Search<S, M, C>,
+): Report<M> {
   const started = performance.now();
   const most = search.most ?? Number.POSITIVE_INFINITY;
   const first = startOf(search);

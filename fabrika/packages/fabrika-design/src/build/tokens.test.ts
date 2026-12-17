@@ -1,7 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -93,14 +103,23 @@ const EXTENDS: Record<string, string> = {
 /** The type of each token with values of its own: surface and fill are background, line is border. */
 const TYPES: Record<string, string> = {
   ...Object.fromEntries(
-    ["surface-sunken", "surface", "surface-raised", "surface-card", "surface-hover", "surface-selected"].map((t) => [
-      t,
-      "background",
-    ]),
+    [
+      "surface-sunken",
+      "surface",
+      "surface-raised",
+      "surface-card",
+      "surface-hover",
+      "surface-selected",
+    ].map((t) => [t, "background"]),
   ),
-  ...Object.fromEntries(["border-faint", "border", "border-strong", "wire", "focus"].map((t) => [t, "border"])),
   ...Object.fromEntries(
-    ["text-primary", "text-faint", "turn-text", "turn-fg", "done", "running", "stuck"].map((t) => [t, "text"]),
+    ["border-faint", "border", "border-strong", "wire", "focus"].map((t) => [t, "border"]),
+  ),
+  ...Object.fromEntries(
+    ["text-primary", "text-faint", "turn-text", "turn-fg", "done", "running", "stuck"].map((t) => [
+      t,
+      "text",
+    ]),
   ),
   "turn-fill": "background",
   "turn-fill-hover": "background",
@@ -110,7 +129,8 @@ const TYPES: Record<string, string> = {
 
 type Table = Record<string, unknown>;
 
-const isTable = (x: unknown): x is Table => typeof x === "object" && x !== null && !Array.isArray(x);
+const isTable = (x: unknown): x is Table =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
 
 const tableIn = (t: Table, key: string): Table => {
   const inner = t[key];
@@ -191,13 +211,19 @@ describe("one TOML file per color token, flat in tokens/color/", () => {
   });
 
   it("puts manti.toml and parts.toml beside the color folder, and nothing else", () => {
-    expect(readdirSync(join(PACKAGE, "tokens")).sort()).toEqual(["color", "manti.toml", "parts.toml"]);
+    expect(readdirSync(join(PACKAGE, "tokens")).sort()).toEqual([
+      "color",
+      "manti.toml",
+      "parts.toml",
+    ]);
   });
 
   it("names the tile's stylesheet as the one place the tile's tokens may appear", async () => {
     const { parse } = await toml();
     const parts = parse(readFileSync(join(PACKAGE, "tokens", "parts.toml"), "utf8"));
-    expect(tableIn(parts, "tile")["stylesheets"]).toEqual(["fabrika/packages/tuval/src/window/style.css"]);
+    expect(tableIn(parts, "tile")["stylesheets"]).toEqual([
+      "fabrika/packages/tuval/src/window/style.css",
+    ]);
   });
 
   it("names the design's own tokens as readable anywhere", async () => {
@@ -223,15 +249,18 @@ describe("each file says the owner's decided keys", () => {
     }).toEqual({ tier: true, owner: true, old: [] });
   });
 
-  it.each(Object.entries(TYPES))("%s is a %s, says what it is for, and has both looks", async (token, type) => {
-    const colors = tableIn(await readToken(PACKAGE, token), "colors");
-    const t = await readToken(PACKAGE, token);
-    expect({
-      type: t["type"],
-      description: typeof t["description"] === "string" && t["description"] !== "",
-      looks: ["dark", "light"].filter((look) => look in colors),
-    }).toEqual({ type, description: true, looks: ["dark", "light"] });
-  });
+  it.each(Object.entries(TYPES))(
+    "%s is a %s, says what it is for, and has both looks",
+    async (token, type) => {
+      const colors = tableIn(await readToken(PACKAGE, token), "colors");
+      const t = await readToken(PACKAGE, token);
+      expect({
+        type: t["type"],
+        description: typeof t["description"] === "string" && t["description"] !== "",
+        looks: ["dark", "light"].filter((look) => look in colors),
+      }).toEqual({ type, description: true, looks: ["dark", "light"] });
+    },
+  );
 
   it.each(Object.entries(EXTENDS))("%s extends %s", async (token, target) => {
     const colors = tableIn(await readToken(PACKAGE, token), "colors");
@@ -244,7 +273,9 @@ describe("each file says the owner's decided keys", () => {
 
   it("gives every other token to the design", async () => {
     const others = await Promise.all(
-      TOKENS.filter((t) => !t.startsWith("tile-")).map(async (t) => [t, await readToken(PACKAGE, t)] as const),
+      TOKENS.filter((t) => !t.startsWith("tile-")).map(
+        async (t) => [t, await readToken(PACKAGE, t)] as const,
+      ),
     );
     expect(others.filter(([, t]) => t["owner"] !== "design").map(([name]) => name)).toEqual([]);
   });
@@ -335,7 +366,9 @@ describe("tokens.css keeps one :root, with two marked regions the build writes",
   it("format: writes the 30 color tokens in the colors region, and no color outside it", () => {
     const css = TOKENS_CSS();
     const colors = declarationsIn(regionOf(css, "colors"));
-    const rest = rootOf(css).replace(regionOf(css, "colors"), "").replace(regionOf(css, "manti"), "");
+    const rest = rootOf(css)
+      .replace(regionOf(css, "colors"), "")
+      .replace(regionOf(css, "manti"), "");
     expect({
       names: colors.map(([name]) => name).sort(),
       colorsLeft: declarationsIn(rest)
@@ -394,7 +427,9 @@ describe("theme-colors.ts is generated, and themes.ts reads it", () => {
 
 describe("token-names.json lists what the stylelint rules read", () => {
   const names = () => {
-    const json: unknown = JSON.parse(readFileSync(join(PACKAGE, "src", "token-names.json"), "utf8"));
+    const json: unknown = JSON.parse(
+      readFileSync(join(PACKAGE, "src", "token-names.json"), "utf8"),
+    );
 
     if (!isTable(json)) {
       throw new Error("token-names.json is no object");
@@ -440,7 +475,9 @@ describe("token-names.json lists what the stylelint rules read", () => {
     const steps = names()["steps"];
     const listed = new Set(Array.isArray(steps) ? steps : []);
     expect({
-      scales: ["slate", "indigo", "grass", "amber", "red", "black", "white"].filter((s) => !scales.includes(s)),
+      scales: ["slate", "indigo", "grass", "amber", "red", "black", "white"].filter(
+        (s) => !scales.includes(s),
+      ),
       missing: want.filter((step) => !listed.has(step)),
     }).toEqual({ scales: [], missing: [] });
   });
@@ -500,13 +537,25 @@ const BAD: readonly (readonly [string, string, (t: Table) => void, RegExp])[] = 
   ["an on that names no token", "text-faint", with_("on", ["surface", "srface"]), /\bon\b/],
   ["an owner parts.toml does not name", "tile-edge-on", with_("owner", "tlie"), /owner/],
   ["focus with no floor", "focus", without("floor"), /floor|carries/],
-  ["a border with no floor and no carries", "border-strong", without("floor", "carries"), /floor|carries/],
+  [
+    "a border with no floor and no carries",
+    "border-strong",
+    without("floor", "carries"),
+    /floor|carries/,
+  ],
   ["a translucent value with no backdrop", "surface-hover", without("on"), /\bon\b/],
-  ["text-faint dark at slate a10, under its floor", "text-faint", look("dark", "slate.a10"), /floor/],
+  [
+    "text-faint dark at slate a10, under its floor",
+    "text-faint",
+    look("dark", "slate.a10"),
+    /floor/,
+  ],
   [
     "an exception at a ratio it does not have",
     "turn-fg",
-    with_("except", [{ on: "turn-fill-hover", look: "dark", ratio: 4.27, ticket: 153, why: "kept" }]),
+    with_("except", [
+      { on: "turn-fill-hover", look: "dark", ratio: 4.27, ticket: 153, why: "kept" },
+    ]),
     /ratio/,
   ],
   [
@@ -516,7 +565,12 @@ const BAD: readonly (readonly [string, string, (t: Table) => void, RegExp])[] = 
     /ticket/,
   ],
   ["the 4.28 pair with no exception", "turn-fg", without("except"), /floor/],
-  ["a background that says it carries nothing", "turn-fill", with_("carries", "nothing"), /carries/],
+  [
+    "a background that says it carries nothing",
+    "turn-fill",
+    with_("carries", "nothing"),
+    /carries/,
+  ],
 ];
 
 // The build is run in write mode here, so a drift between the copy's generated files and its TOML
@@ -711,7 +765,11 @@ describe("the generated files equal what the TOML gives", () => {
     await edit(dir, "surface-raised", look("light", "slate.2"));
     const before = check(dir).code;
     const written = run("--root", dir).code;
-    expect({ before, written, after: check(dir).code }).toEqual({ before: 1, written: 0, after: 0 });
+    expect({ before, written, after: check(dir).code }).toEqual({
+      before: 1,
+      written: 0,
+      after: 0,
+    });
   });
 
   it("writes back a hand edit, leaving the hand-written part as it was", () => {
@@ -741,7 +799,9 @@ describe("the build's edges", () => {
       .find((l) => l.startsWith("  --scrim:"));
     expect({ code, line }).toEqual({
       code: 0,
-      line: expect.stringMatching(/^ {2}--scrim: light-dark\(#000000[0-9a-f]{2}, #ffffff[0-9a-f]{2}\);/),
+      line: expect.stringMatching(
+        /^ {2}--scrim: light-dark\(#000000[0-9a-f]{2}, #ffffff[0-9a-f]{2}\);/,
+      ),
     });
   });
 
@@ -760,17 +820,23 @@ describe("the build's edges", () => {
     const dir = copy();
     writeFileSync(join(dir, "tokens", "color", "notes.txt"), 'type = "text"\n');
     const { code, said } = check(dir);
-    expect({ code, named: said.includes("notes.txt: name: a token file is <token>.toml") }).toEqual({
-      code: 1,
-      named: true,
-    });
+    expect({ code, named: said.includes("notes.txt: name: a token file is <token>.toml") }).toEqual(
+      {
+        code: 1,
+        named: true,
+      },
+    );
   });
 
   it("stops clean on a parts.toml that does not decode, with no stack trace", () => {
     const dir = copy();
     writeFileSync(join(dir, "tokens", "parts.toml"), '[tile]\ndescription = ""\n');
     const { code, said } = check(dir);
-    expect({ code, file: said.includes("parts.toml"), trace: /\n\s+at |Error:/.test(said) }).toEqual({
+    expect({
+      code,
+      file: said.includes("parts.toml"),
+      trace: /\n\s+at |Error:/.test(said),
+    }).toEqual({
       code: 1,
       file: true,
       trace: false,
@@ -778,7 +844,8 @@ describe("the build's edges", () => {
   });
 
   const cssOf = (dir: string) => join(dir, "src", "tokens.css");
-  const OPEN = "/* @generated colors from tokens/color by pnpm tokens: edit the TOML, never this */";
+  const OPEN =
+    "/* @generated colors from tokens/color by pnpm tokens: edit the TOML, never this */";
   const CLOSE = "/* @end generated colors */";
 
   it("fails --check on a region whose closing comment comes before its opening one", () => {
@@ -789,7 +856,10 @@ describe("the build's edges", () => {
       throw new Error("no colors region");
     }
 
-    writeFileSync(cssOf(dir), css.replace(OPEN, "@@open@@").replace(CLOSE, OPEN).replace("@@open@@", CLOSE));
+    writeFileSync(
+      cssOf(dir),
+      css.replace(OPEN, "@@open@@").replace(CLOSE, OPEN).replace("@@open@@", CLOSE),
+    );
     const { code, said } = check(dir);
     expect({ code, said: said.includes("@generated colors: closes before it opens") }).toEqual({
       code: 1,
@@ -813,7 +883,11 @@ describe("the build's edges", () => {
     };
     const [colors, manti] = [block("colors"), block("manti")];
     const swapped =
-      css.slice(0, colors.from) + manti.text + css.slice(colors.to, manti.from) + colors.text + css.slice(manti.to);
+      css.slice(0, colors.from) +
+      manti.text +
+      css.slice(colors.to, manti.from) +
+      colors.text +
+      css.slice(manti.to);
     writeFileSync(cssOf(dir), swapped);
     expect(check(dir)).toEqual({ code: 0, said: expect.any(String) });
   });

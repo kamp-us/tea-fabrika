@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, Layer, Predicate, Queue, Schema } from "effect";
 import type { Socket } from "effect/socket";
+
 import { Format } from "../index.ts";
 import { between, SEED } from "../Transport.test-support.ts";
 import { fixtureGateway, REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
@@ -54,7 +55,10 @@ const client = (socket: Socket.Socket, name: string) =>
   }));
 
 /** Lets every event the stand-in started run: it runs them as fibers in this process. */
-const settle = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, { concurrency: 1, discard: true });
+const settle = Effect.forEach(Array.from({ length: 200 }), () => Effect.yieldNow, {
+  concurrency: 1,
+  discard: true,
+});
 
 // G19. Plant: deliver the ping as an event the gateway ignores (the Layer is built after the sleep: red); keep the pair inside the wake, in
 // the gateway's Layer (after the sleep no pong: red).
@@ -91,7 +95,10 @@ it.live.prop(
       yield* Effect.orDie(reader.send("after the pings"));
       const reply = decodeReport(yield* reader.next);
 
-      expect(Predicate.isTagged(reply, "Called") && reply.text, "the next frame reaches frame").toBe("after the pings");
+      expect(
+        Predicate.isTagged(reply, "Called") && reply.text,
+        "the next frame reaches frame",
+      ).toBe("after the pings");
       expect(builds(), "and builds the Layer once").toBe(asleep + 1);
 
       const stranger = yield* client(yield* object.stranger, "g19 stranger");

@@ -54,9 +54,11 @@ it.effect.prop(
         const d = declaration(path);
         expect(d.scope).toEqual(["person"]);
         expect(d.reload).toBe("restart");
-        expect(yield* d.parse(ConfigProvider.fromUnknown({ desktop: { [Str.split(path, ".")[1]!]: values[i] } }))).toBe(
-          values[i],
-        );
+        expect(
+          yield* d.parse(
+            ConfigProvider.fromUnknown({ desktop: { [Str.split(path, ".")[1]!]: values[i] } }),
+          ),
+        ).toBe(values[i]);
         expect(yield* d.parse(ConfigProvider.fromUnknown({}))).toBe(d.default);
         expect(saved.values[path]).toBe(values[i]);
         expect(checked.snapshot.values[path]).toBe(values[i]);
@@ -98,12 +100,18 @@ it.effect.prop(
 );
 
 // The group's own name for a declared path, so a law reads the decoded value it resolved.
-const named = (path: string) => Rec.toEntries(Declarations.all.settings).find(([, d]) => d.path === path)?.[0];
+const named = (path: string) =>
+  Rec.toEntries(Declarations.all.settings).find(([, d]) => d.path === path)?.[0];
 
 // L9. Plant: default the limit to 50 MB, or leave the grace out of `all`: L9 fails.
 it.effect.prop(
   "L9 the brain's memory limit and grace are declared person settings that read a provider, keep their defaults and survive snapshots",
-  [Schema.Tuple([Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000_000 })), Positive])],
+  [
+    Schema.Tuple([
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000_000 })),
+      Positive,
+    ]),
+  ],
   ([[bytes, grace]]) =>
     Effect.gen(function* () {
       const memory = declaration("desktop.brain-memory");
@@ -123,13 +131,19 @@ it.effect.prop(
       }
 
       expect(
-        yield* memory.parse(ConfigProvider.fromUnknown({ desktop: { "brain-memory": `${bytes} B` } })),
+        yield* memory.parse(
+          ConfigProvider.fromUnknown({ desktop: { "brain-memory": `${bytes} B` } }),
+        ),
       ).toStrictEqual(ByteSize.bytes(bytes));
-      expect(yield* wait.parse(ConfigProvider.fromUnknown({ desktop: { "brain-grace": grace } }))).toBe(grace);
+      expect(
+        yield* wait.parse(ConfigProvider.fromUnknown({ desktop: { "brain-grace": grace } })),
+      ).toBe(grace);
       expect(values[named(memory.path)!]).toStrictEqual(ByteSize.bytes(bytes));
       expect(values[named(wait.path)!]).toBe(grace);
       // The mark 0292 and experiment 93 set, and OTP's worker default for a stop's grace.
-      expect(yield* memory.parse(ConfigProvider.fromUnknown({}))).toStrictEqual(ByteSize.bytes(500_000_000));
+      expect(yield* memory.parse(ConfigProvider.fromUnknown({}))).toStrictEqual(
+        ByteSize.bytes(500_000_000),
+      );
       expect(yield* wait.parse(ConfigProvider.fromUnknown({}))).toBe(5000);
     }).pipe(Effect.provide(Digest.layerWebCrypto)),
   { arbitrary: { seed: 119120, runs: 50 } },
@@ -145,7 +159,9 @@ it.effect.prop(
       const memory = declaration("desktop.brain-memory");
       expect(
         Exit.isFailure(
-          yield* memory.parse(ConfigProvider.fromUnknown({ desktop: { "brain-memory": zero } })).pipe(Effect.exit),
+          yield* memory
+            .parse(ConfigProvider.fromUnknown({ desktop: { "brain-memory": zero } }))
+            .pipe(Effect.exit),
         ),
       ).toBe(true);
       const toml = yield* Toml;

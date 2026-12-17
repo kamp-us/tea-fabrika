@@ -5,6 +5,7 @@ import * as Arr from "effect/Array";
 // nothing.
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+
 import type { Tuples } from "../Relation.ts";
 import { holds, tupleKey } from "./relationsTable.ts";
 
@@ -24,7 +25,10 @@ export interface Declared {
  * @internal
  */
 export const objectType = (ref: string): string =>
-  Option.match(Str.indexOf(":")(ref), { onNone: () => "", onSome: (colon) => Str.slice(0, colon)(ref) });
+  Option.match(Str.indexOf(":")(ref), {
+    onNone: () => "",
+    onSome: (colon) => Str.slice(0, colon)(ref),
+  });
 
 /**
  * Whether `subject` holds `permission` on `object` in these tuples, by the declared types.

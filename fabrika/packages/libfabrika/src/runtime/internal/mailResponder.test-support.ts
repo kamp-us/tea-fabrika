@@ -4,6 +4,7 @@
 // person-only port, so program mail can never enter it. Command outcomes are messages here too.
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import { Program } from "../Program.ts";
 import { send } from "../Send.ts";
 

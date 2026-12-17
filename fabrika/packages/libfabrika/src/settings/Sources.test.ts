@@ -18,8 +18,8 @@ import * as Exit from "effect/Exit";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Setting from "./Fabrika.ts";
 import * as Sources from "./Fabrika.ts";
 
@@ -159,11 +159,17 @@ describe("L5, the highest present source wins per key, and so does its origin", 
             const c = choices[n]!;
             const winner = ORDER.find((slot) => c[slot] !== undefined);
             const dotted = key.path.join(".");
-            expect(resolved.values[key.name]).toBe(winner === undefined ? DEFAULT : Number(c[winner]));
+            expect(resolved.values[key.name]).toBe(
+              winner === undefined ? DEFAULT : Number(c[winner]),
+            );
 
             const want =
               winner === "repo" || winner === "person"
-                ? { _tag: "file", file: winner === "repo" ? REPO : PERSON, line: lines[winner][dotted] }
+                ? {
+                    _tag: "file",
+                    file: winner === "repo" ? REPO : PERSON,
+                    line: lines[winner][dotted],
+                  }
                 : winner === "env"
                   ? { _tag: "env", name: key.env }
                   : { _tag: winner ?? "default" };
@@ -227,7 +233,11 @@ describe("L6, a failed source or an invalid winner never falls through", () => {
 
         // A flag or the environment holds text; a file holds TOML.
         const text =
-          winning === "flag" || winning === "env" ? (Str.startsWith('"')(raw) ? Str.slice(1, -1)(raw) : raw) : raw;
+          winning === "flag" || winning === "env"
+            ? Str.startsWith('"')(raw)
+              ? Str.slice(1, -1)(raw)
+              : raw
+            : raw;
 
         const choices: Array<Choice> = [
           { [winning]: text, ...Rec.fromEntries(lower.map((slot) => [slot, String(below)])) },

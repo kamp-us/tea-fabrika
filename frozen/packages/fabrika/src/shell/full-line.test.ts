@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Duration, Effect, Layer, Schema } from "effect";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -23,7 +24,10 @@ const lazyOf = (go: Deferred.Deferred<void>, hold: Deferred.Deferred<void>) =>
     inputs: { n: input(Schema.Int, "A number.") },
     outputs: {},
     main: ({ serve }) =>
-      Deferred.await(go).pipe(Effect.andThen(serve({ n: () => Effect.void })), Effect.andThen(Deferred.await(hold))),
+      Deferred.await(go).pipe(
+        Effect.andThen(serve({ n: () => Effect.void })),
+        Effect.andThen(Deferred.await(hold)),
+      ),
   });
 
 const session = (go: Deferred.Deferred<void>, hold: Deferred.Deferred<void>) =>
@@ -51,7 +55,10 @@ const session = (go: Deferred.Deferred<void>, hold: Deferred.Deferred<void>) =>
         expect(yield* tell(started.run, "line", text)).toBe("queued");
         told += 1;
         const all = yield* ready.upTo(told);
-        return { status: all[told - 1]?.status, out: printed.values.slice(from).map((p) => p.text) };
+        return {
+          status: all[told - 1]?.status,
+          out: printed.values.slice(from).map((p) => p.text),
+        };
       });
     /** `jobs`, again and again, until its rows pass `until`. */
     const jobsUntil = (until: (rows: readonly string[]) => boolean) => {
@@ -68,7 +75,9 @@ const session = (go: Deferred.Deferred<void>, hold: Deferred.Deferred<void>) =>
         }
       }).pipe(
         // Stopped mid-wait (the test's time limit, or a cancel): say what it waited for and saw last.
-        Effect.onInterrupt(() => Effect.logError(`jobs never got there; it showed:\n${last.join("\n")}`)),
+        Effect.onInterrupt(() =>
+          Effect.logError(`jobs never got there; it showed:\n${last.join("\n")}`),
+        ),
       );
     };
     return { started, line, jobsUntil };
@@ -84,10 +93,14 @@ describe("jobs shows a full line", () => {
           const hold = yield* Deferred.make<void>();
           const { started, line, jobsUntil } = yield* session(go, hold);
           expect((yield* line("seq --to 3000 | lazy &")).status).toBe(0);
-          const stuck = yield* jobsUntil((rows) => rows.some((r) => r.includes("waiting for room")));
+          const stuck = yield* jobsUntil((rows) =>
+            rows.some((r) => r.includes("waiting for room")),
+          );
           yield* Deferred.succeed(go, undefined);
           // Read when the reader has drained the line: seq has ended and lazy holds on, so the job is still in the table.
-          const moving = yield* jobsUntil((rows) => rows.length === 1 && rows[0]?.startsWith("[1] running") === true);
+          const moving = yield* jobsUntil(
+            (rows) => rows.length === 1 && rows[0]?.startsWith("[1] running") === true,
+          );
           yield* Deferred.succeed(hold, undefined);
           started.close("line");
           yield* started.run.ended;

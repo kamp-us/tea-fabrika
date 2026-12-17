@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import type * as SchemaIssue from "effect/SchemaIssue";
+
 import type * as Front from "./Id.ts";
 import type { ProcessIdGenerator } from "./processes/ProcessIdGenerator.ts";
 import type { ProcessId as TraceProcessId } from "./ProcessId.ts";
@@ -73,8 +74,12 @@ const checkTypes = (raw: string) => {
     const letter = generator.next(LetterId);
     expectTypeOf(process).toEqualTypeOf<Effect.Effect<typeof ProcessId.Type, IdError>>();
     expectTypeOf(letter).toEqualTypeOf<Effect.Effect<typeof LetterId.Type, IdError>>();
-    expectTypeOf(generator.next(InputId)).toEqualTypeOf<Effect.Effect<typeof InputId.Type, IdError>>();
-    expectTypeOf(generator.next(ChaosId)).toEqualTypeOf<Effect.Effect<typeof ChaosId.Type, IdError>>();
+    expectTypeOf(generator.next(InputId)).toEqualTypeOf<
+      Effect.Effect<typeof InputId.Type, IdError>
+    >();
+    expectTypeOf(generator.next(ChaosId)).toEqualTypeOf<
+      Effect.Effect<typeof ChaosId.Type, IdError>
+    >();
     const value = yield* process;
     takeProcess(value);
     // @ts-expect-error next(ProcessId) preserves the process brand.

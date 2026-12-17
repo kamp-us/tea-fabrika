@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import type { Tracer } from "effect";
 import { Effect, Option, Predicate, Result } from "effect";
+
 import * as Commit from "./Commit.ts";
 import type * as CommitId from "./CommitId.ts";
 import * as Diff from "./Diff.ts";
@@ -60,7 +61,8 @@ const counted = (files: ReadonlyArray<typeof Diff.FileChange.Type>): Extra => ({
   present: {
     "kalfa.git.files": files.length,
     "kalfa.git.lines": files.reduce(
-      (total, each) => total + (Predicate.isTagged(each.content, "Text") ? each.content.lines.length : 0),
+      (total, each) =>
+        total + (Predicate.isTagged(each.content, "Text") ? each.content.lines.length : 0),
       0,
     ),
   },
@@ -99,7 +101,12 @@ const expectSpan = (
 };
 
 /** The span of `editTree` for an edit that makes a tree and for one that fails, each on a history whose paths and bytes hold the canary. */
-const editSpans = (seeded: Seeded, history: History, tip: CommitId.CommitId, missing: CommitId.CommitId) => {
+const editSpans = (
+  seeded: Seeded,
+  history: History,
+  tip: CommitId.CommitId,
+  missing: CommitId.CommitId,
+) => {
   const last = history.nodes[history.nodes.length - 1]?.files[0];
 
   const changes = new Map<Tree.Path, Uint8Array | "absent">([
@@ -163,7 +170,10 @@ const reading = (seeded: Seeded, history: History, tip: CommitId.CommitId) => {
     {
       call,
       note: "no file",
-      run: Effect.map(run(gone), (): Extra => ({ present: { "kalfa.git.found": false }, absent: ["kalfa.git.bytes"] })),
+      run: Effect.map(run(gone), (): Extra => ({
+        present: { "kalfa.git.found": false },
+        absent: ["kalfa.git.bytes"],
+      })),
       expected: { "vcs.ref.head.revision": tip },
     },
   ]);
@@ -212,7 +222,10 @@ export const spans: Laws = (subject, run) => {
               },
               {
                 call: "readRefs",
-                run: Effect.as(seeded.repository.readRefs(refNameFrom("refs/heads/main")), NO_EXTRA),
+                run: Effect.as(
+                  seeded.repository.readRefs(refNameFrom("refs/heads/main")),
+                  NO_EXTRA,
+                ),
                 expected: { "kalfa.git.under": "refs/heads/main", "kalfa.git.refs": 1 },
               },
               {
@@ -269,19 +282,25 @@ export const spans: Laws = (subject, run) => {
               {
                 call: "rangePatchId",
                 note: `${merged.length} merge bases`,
-                run: Effect.map(Effect.result(seeded.repository.rangePatchId({ upstream: a, commit: b })), (result) => {
-                  expect(
-                    Result.isSuccess(result),
-                    `${shape.label}: a range with one merge base answers, any other fails`,
-                  ).toBe(merged.length === 1);
+                run: Effect.map(
+                  Effect.result(seeded.repository.rangePatchId({ upstream: a, commit: b })),
+                  (result) => {
+                    expect(
+                      Result.isSuccess(result),
+                      `${shape.label}: a range with one merge base answers, any other fails`,
+                    ).toBe(merged.length === 1);
 
-                  return Result.isSuccess(result)
-                    ? {
-                        present: { ...patched(result.success).present, "kalfa.git.base": merged[0] },
-                        absent: patched(result.success).absent,
-                      }
-                    : { present: {}, absent: ["kalfa.git.base", "kalfa.git.patch"] };
-                }),
+                    return Result.isSuccess(result)
+                      ? {
+                          present: {
+                            ...patched(result.success).present,
+                            "kalfa.git.base": merged[0],
+                          },
+                          absent: patched(result.success).absent,
+                        }
+                      : { present: {}, absent: ["kalfa.git.base", "kalfa.git.patch"] };
+                  },
+                ),
                 expected: { "vcs.ref.base.revision": a, "vcs.ref.head.revision": b },
               },
               ...reading(seeded, shape.history, b),
@@ -293,7 +312,13 @@ export const spans: Laws = (subject, run) => {
             for (const { call, note, run: effect, expected } of calls) {
               const { answer: extra, spans } = yield* traced(effect);
               const place = `${shape.label}, ${call}${note === undefined ? "" : ` (${note})`}`;
-              const attributes = expectSpan(place, spans, call, { ...expected, ...extra.present }, secrets);
+              const attributes = expectSpan(
+                place,
+                spans,
+                call,
+                { ...expected, ...extra.present },
+                secrets,
+              );
 
               for (const key of extra.absent) {
                 expect(Object.keys(attributes), `${place}: no ${key} attribute`).not.toContain(key);
@@ -310,14 +335,23 @@ export const spans: Laws = (subject, run) => {
             });
 
             const wrote = yield* traced(
-              seeded.repository.writeCommit({ tree, parents: [a], author, message: `${CANARY}-new\n` }),
+              seeded.repository.writeCommit({
+                tree,
+                parents: [a],
+                author,
+                message: `${CANARY}-new\n`,
+              }),
             );
 
             expectSpan(
               `${shape.label}, writeCommit`,
               wrote.spans,
               "writeCommit",
-              { "kalfa.git.tree": tree, "kalfa.git.parents": [a], "kalfa.git.commit": wrote.answer.id },
+              {
+                "kalfa.git.tree": tree,
+                "kalfa.git.parents": [a],
+                "kalfa.git.commit": wrote.answer.id,
+              },
               secrets,
             );
 
@@ -347,7 +381,9 @@ export const spans: Laws = (subject, run) => {
             );
 
             const ref = refNameFrom("refs/remotes/origin/s9");
-            const made = yield* traced(seeded.repository.moveRef({ ref, from: Option.none(), to: b }));
+            const made = yield* traced(
+              seeded.repository.moveRef({ ref, from: Option.none(), to: b }),
+            );
 
             const madeAttributes = expectSpan(
               `${shape.label}, moveRef making a ref`,
@@ -357,11 +393,14 @@ export const spans: Laws = (subject, run) => {
               secrets,
             );
 
-            expect(Object.keys(madeAttributes), `${shape.label}: a move from none has no expected id`).not.toContain(
-              "kalfa.git.from",
-            );
+            expect(
+              Object.keys(madeAttributes),
+              `${shape.label}: a move from none has no expected id`,
+            ).not.toContain("kalfa.git.from");
 
-            const moved = yield* traced(seeded.repository.moveRef({ ref, from: Option.some(b), to: a }));
+            const moved = yield* traced(
+              seeded.repository.moveRef({ ref, from: Option.some(b), to: a }),
+            );
 
             expectSpan(
               `${shape.label}, moveRef moving a ref`,
@@ -377,119 +416,143 @@ export const spans: Laws = (subject, run) => {
         const marked = { ...texture, parts: texture.parts.map((part) => `${CANARY}${part}`) };
         const editing = editCarrier(marked);
 
-        yield* seedEach(subject, [{ label: "edits", history: editing.history }], config, (seeded, shape) =>
-          Effect.gen(function* () {
-            const secrets = [CANARY, ...seeded.hidden];
-            let counts = 0;
+        yield* seedEach(
+          subject,
+          [{ label: "edits", history: editing.history }],
+          config,
+          (seeded, shape) =>
+            Effect.gen(function* () {
+              const secrets = [CANARY, ...seeded.hidden];
+              let counts = 0;
 
-            for (const each of editing.cases) {
-              const model = diffModel(each.before, each.after);
+              for (const each of editing.cases) {
+                const model = diffModel(each.before, each.after);
 
-              if (model.kind === "files") {
-                counts += 1;
-                const from = idAt(seeded.ids, each.from);
-                const to = idAt(seeded.ids, each.to);
-                const made = yield* traced(seeded.repository.diff(from, to));
+                if (model.kind === "files") {
+                  counts += 1;
+                  const from = idAt(seeded.ids, each.from);
+                  const to = idAt(seeded.ids, each.to);
+                  const made = yield* traced(seeded.repository.diff(from, to));
 
-                expectSpan(
-                  `${shape.label}, diff of ${each.label}`,
-                  made.spans,
-                  "diff",
-                  {
-                    "vcs.ref.base.revision": from,
-                    "vcs.ref.head.revision": to,
-                    "kalfa.git.files": model.files.length,
-                    "kalfa.git.lines": diffLines(model.files),
-                  },
-                  secrets,
-                );
-              }
-            }
-
-            expect(counts, "the generator reaches diffs that answer").toBeGreaterThan(20);
-
-            // A range is one span: the patch id it ends with and the merge base it measured from, and no path or line.
-            const ranged = rangeCarrier(marked);
-
-            yield* Effect.scoped(
-              Effect.gen(function* () {
-                const range = yield* subject.seed(ranged.history, config);
-
-                for (const each of ranged.cases) {
-                  const args = { upstream: idAt(range.ids, each.upstream), commit: idAt(range.ids, each.commit) };
-                  const answer = yield* range.repository.patchId(idAt(range.ids, each.base), args.commit);
-                  const made = yield* traced(range.repository.rangePatchId(args));
-
-                  expect(made.answer, `${each.label}: the range's id is the one from its merge base`).toEqual(answer);
-
-                  const attributes = expectSpan(
-                    `${shape.label}, rangePatchId of ${each.label}`,
+                  expectSpan(
+                    `${shape.label}, diff of ${each.label}`,
                     made.spans,
-                    "rangePatchId",
+                    "diff",
                     {
-                      "vcs.ref.base.revision": args.upstream,
-                      "vcs.ref.head.revision": args.commit,
-                      "kalfa.git.base": idAt(range.ids, each.base),
-                      ...patched(answer).present,
+                      "vcs.ref.base.revision": from,
+                      "vcs.ref.head.revision": to,
+                      "kalfa.git.files": model.files.length,
+                      "kalfa.git.lines": diffLines(model.files),
                     },
-                    [CANARY, ...range.hidden],
+                    secrets,
                   );
-
-                  for (const key of patched(answer).absent) {
-                    expect(Object.keys(attributes), `${each.label}: no ${key} attribute`).not.toContain(key);
-                  }
                 }
-              }),
-            );
-          }),
+              }
+
+              expect(counts, "the generator reaches diffs that answer").toBeGreaterThan(20);
+
+              // A range is one span: the patch id it ends with and the merge base it measured from, and no path or line.
+              const ranged = rangeCarrier(marked);
+
+              yield* Effect.scoped(
+                Effect.gen(function* () {
+                  const range = yield* subject.seed(ranged.history, config);
+
+                  for (const each of ranged.cases) {
+                    const args = {
+                      upstream: idAt(range.ids, each.upstream),
+                      commit: idAt(range.ids, each.commit),
+                    };
+                    const answer = yield* range.repository.patchId(
+                      idAt(range.ids, each.base),
+                      args.commit,
+                    );
+                    const made = yield* traced(range.repository.rangePatchId(args));
+
+                    expect(
+                      made.answer,
+                      `${each.label}: the range's id is the one from its merge base`,
+                    ).toEqual(answer);
+
+                    const attributes = expectSpan(
+                      `${shape.label}, rangePatchId of ${each.label}`,
+                      made.spans,
+                      "rangePatchId",
+                      {
+                        "vcs.ref.base.revision": args.upstream,
+                        "vcs.ref.head.revision": args.commit,
+                        "kalfa.git.base": idAt(range.ids, each.base),
+                        ...patched(answer).present,
+                      },
+                      [CANARY, ...range.hidden],
+                    );
+
+                    for (const key of patched(answer).absent) {
+                      expect(
+                        Object.keys(attributes),
+                        `${each.label}: no ${key} attribute`,
+                      ).not.toContain(key);
+                    }
+                  }
+                }),
+              );
+            }),
         );
 
         // The merge calls, on a history whose every path, message and name holds the canary: a merge that is clean ends with
         // the tree it made, one that conflicts with how many paths, and no span names a path.
         const merging = mergeCarrier(texture, CANARY);
 
-        yield* seedEach(subject, [{ label: "merges", history: withCanary(merging.history) }], config, (seeded, shape) =>
-          Effect.gen(function* () {
-            const secrets = [CANARY, ...seeded.hidden];
-            const clean = merging.cases.find((each) => each.expected.kind === "clean");
-            // The class with the most paths, so a count that is always one is seen.
-            const conflicting = merging.cases.find((each) => each.label === MERGE_CLASSES.at(-1));
+        yield* seedEach(
+          subject,
+          [{ label: "merges", history: withCanary(merging.history) }],
+          config,
+          (seeded, shape) =>
+            Effect.gen(function* () {
+              const secrets = [CANARY, ...seeded.hidden];
+              const clean = merging.cases.find((each) => each.expected.kind === "clean");
+              // The class with the most paths, so a count that is always one is seen.
+              const conflicting = merging.cases.find((each) => each.label === MERGE_CLASSES.at(-1));
 
-            if (clean === undefined || conflicting === undefined) {
-              return yield* Effect.die("the carrier holds no clean merge or no conflict");
-            }
+              if (clean === undefined || conflicting === undefined) {
+                return yield* Effect.die("the carrier holds no clean merge or no conflict");
+              }
 
-            const args = (merge: MergeCase) => mergeArgs(seeded, merge, false);
-            const merged = yield* traced(Effect.result(seeded.repository.mergeTrees(args(clean))));
-            expectNamedSpan(
-              `${shape.label}, a clean mergeTrees`,
-              merged.spans,
-              "git.mergeTrees",
-              {
-                "vcs.ref.base.revision": args(clean).ours,
-                "vcs.ref.head.revision": args(clean).theirs,
-                "kalfa.git.merge_base": args(clean).mergeBase,
-                "kalfa.git.tree": mergedTree(seeded, clean),
-              },
-              ["kalfa.git.conflicts"],
-              secrets,
-            );
+              const args = (merge: MergeCase) => mergeArgs(seeded, merge, false);
+              const merged = yield* traced(
+                Effect.result(seeded.repository.mergeTrees(args(clean))),
+              );
+              expectNamedSpan(
+                `${shape.label}, a clean mergeTrees`,
+                merged.spans,
+                "git.mergeTrees",
+                {
+                  "vcs.ref.base.revision": args(clean).ours,
+                  "vcs.ref.head.revision": args(clean).theirs,
+                  "kalfa.git.merge_base": args(clean).mergeBase,
+                  "kalfa.git.tree": mergedTree(seeded, clean),
+                },
+                ["kalfa.git.conflicts"],
+                secrets,
+              );
 
-            const refused = yield* traced(Effect.result(seeded.repository.mergeTrees(args(conflicting))));
-            expectNamedSpan(
-              `${shape.label}, a conflicting mergeTrees`,
-              refused.spans,
-              "git.mergeTrees",
-              {
-                "vcs.ref.base.revision": args(conflicting).ours,
-                "vcs.ref.head.revision": args(conflicting).theirs,
-                "kalfa.git.merge_base": args(conflicting).mergeBase,
-                "kalfa.git.conflicts": conflictPaths(conflicting).length,
-              },
-              ["kalfa.git.tree"],
-              secrets,
-            );
-          }),
+              const refused = yield* traced(
+                Effect.result(seeded.repository.mergeTrees(args(conflicting))),
+              );
+              expectNamedSpan(
+                `${shape.label}, a conflicting mergeTrees`,
+                refused.spans,
+                "git.mergeTrees",
+                {
+                  "vcs.ref.base.revision": args(conflicting).ours,
+                  "vcs.ref.head.revision": args(conflicting).theirs,
+                  "kalfa.git.merge_base": args(conflicting).mergeBase,
+                  "kalfa.git.conflicts": conflictPaths(conflicting).length,
+                },
+                ["kalfa.git.tree"],
+                secrets,
+              );
+            }),
         );
       }),
     run,

@@ -6,6 +6,7 @@
  * A key `kalfa` does not read is left alone, in the manifest and in its `kalfa` field, so an older `kalfa` does not refuse a newer package.
  */
 import { Array as Arr, Effect, Option, Order, Predicate, Schema } from "effect";
+
 import { Refused } from "./failure.ts";
 
 /** `.`, or `./` and parts that are not empty, `.` or `..`: a path that stays inside the package. */
@@ -33,7 +34,9 @@ const Spans = Schema.Struct({ spans: Schema.optionalKey(Subpath) });
 /** A manifest read from its text. `name` is the package it belongs to, and none for the repo's own. */
 export const read = (text: string, name?: string): Effect.Effect<Manifest, Refused> =>
   Schema.decodeUnknownEffect(Manifest)(text).pipe(
-    Effect.mapError(() => new Refused({ reason: "bad-manifest", packages: name === undefined ? [] : [name] })),
+    Effect.mapError(
+      () => new Refused({ reason: "bad-manifest", packages: name === undefined ? [] : [name] }),
+    ),
   );
 
 /**
@@ -42,7 +45,10 @@ export const read = (text: string, name?: string): Effect.Effect<Manifest, Refus
 export const fields = (
   manifest: Manifest,
   name: string,
-): Effect.Effect<{ readonly cli: Option.Option<string>; readonly spans: Option.Option<string> }, Refused> => {
+): Effect.Effect<
+  { readonly cli: Option.Option<string>; readonly spans: Option.Option<string> },
+  Refused
+> => {
   const none = { cli: Option.none<string>(), spans: Option.none<string>() };
 
   if (manifest.kalfa === undefined) {
@@ -55,12 +61,16 @@ export const fields = (
     ? Effect.gen(function* () {
         const cli = yield* Schema.decodeUnknownEffect(Cli)(kalfa).pipe(
           Effect.map((part) => Option.fromUndefinedOr(part.cli)),
-          Effect.mapError(() => new Refused({ reason: "bad-field", packages: [name], field: "cli" })),
+          Effect.mapError(
+            () => new Refused({ reason: "bad-field", packages: [name], field: "cli" }),
+          ),
         );
 
         const spans = yield* Schema.decodeUnknownEffect(Spans)(kalfa).pipe(
           Effect.map((part) => Option.fromUndefinedOr(part.spans)),
-          Effect.mapError(() => new Refused({ reason: "bad-field", packages: [name], field: "spans" })),
+          Effect.mapError(
+            () => new Refused({ reason: "bad-field", packages: [name], field: "spans" }),
+          ),
         );
 
         return { cli, spans };
@@ -69,7 +79,9 @@ export const fields = (
 };
 
 /** The direct dependencies of a manifest: each name once, sorted, and whether every list that holds it is `optionalDependencies`. */
-export const direct = (manifest: Manifest): ReadonlyArray<{ readonly name: string; readonly optional: boolean }> => {
+export const direct = (
+  manifest: Manifest,
+): ReadonlyArray<{ readonly name: string; readonly optional: boolean }> => {
   const required = new Set([
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.devDependencies ?? {}),

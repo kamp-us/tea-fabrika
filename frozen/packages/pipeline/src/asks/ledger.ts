@@ -1,6 +1,14 @@
-import { type Appended, type Fenced, Ledger, type Row, streams, type Writes } from "@kampus/fabrika-old";
+import {
+  type Appended,
+  type Fenced,
+  Ledger,
+  type Row,
+  streams,
+  type Writes,
+} from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Duration, Effect, Layer, Schema } from "effect";
+
 import { Row as BookRow } from "../criteria/book.ts";
 import { LaneId, Owner, PlanId, TaskId, TicketId } from "../ids.ts";
 import { Revision } from "../stages/plan/plan.ts";
@@ -242,7 +250,8 @@ const askAgain = (what: string, tries: number) =>
 type Heard<W> = Exclude<W, "unreachable" | { readonly how: "unreachable" }>;
 
 const heard = <W>(w: W): w is Heard<W> =>
-  w !== "unreachable" && !(typeof w === "object" && w !== null && "how" in w && w.how === "unreachable");
+  w !== "unreachable" &&
+  !(typeof w === "object" && w !== null && "how" in w && w.how === "unreachable");
 
 /**
  * `steady` for the calls a program makes on `Self` (`trapExit`, `startChild`, `monitor`): those
@@ -267,7 +276,9 @@ export const steadyCall = <W>(what: string, call: Effect.Effect<W>): Effect.Effe
 
 const homeOrDie = (fact: Fact): Effect.Effect<string> => {
   const home = homeOf(fact);
-  return home === null ? Effect.die(`a ${fact.type} fact with no home: ${JSON.stringify(fact)}`) : Effect.succeed(home);
+  return home === null
+    ? Effect.die(`a ${fact.type} fact with no home: ${JSON.stringify(fact)}`)
+    : Effect.succeed(home);
 };
 
 /** Register `name`. Registered already, it is answered, and nothing is written. */
@@ -315,7 +326,11 @@ export const sendFact = (
  * holder writes; elsewhere in the fact's home inbox, fenced on the lease. Either way a lost lease
  * writes nothing: `Fenced`.
  */
-export const appendFact = (fact: Fact, hold: Hold, o: WriteOptions = {}): Effect.Effect<Appended, Fenced, Ledger> =>
+export const appendFact = (
+  fact: Fact,
+  hold: Hold,
+  o: WriteOptions = {},
+): Effect.Effect<Appended, Fenced, Ledger> =>
   Effect.gen(function* () {
     const home = yield* homeOrDie(fact);
 
@@ -330,7 +345,10 @@ export const appendFact = (fact: Fact, hold: Hold, o: WriteOptions = {}): Effect
       data: encode(fact),
       id: o.id ?? crypto.randomUUID(),
     };
-    return yield* steady(`append ${fact.type}`, ledger.append(factsOf(home), "any", event, hold.fence)).pipe(
+    return yield* steady(
+      `append ${fact.type}`,
+      ledger.append(factsOf(home), "any", event, hold.fence),
+    ).pipe(
       Effect.catchTags({
         Stale: () => Effect.die("an append at the end answered stale"),
         Denied: () => Effect.die(`${factsOf(home)} refused its own lease`),

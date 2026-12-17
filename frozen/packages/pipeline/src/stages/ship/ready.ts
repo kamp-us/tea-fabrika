@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { Stated, Verdict } from "../../criteria/book.ts";
 import type { CriterionId } from "../../ids.ts";
 
@@ -81,7 +82,9 @@ export type Refusal =
   | { readonly why: "old_version"; readonly id: CriterionId; readonly version: number }
   | { readonly why: "checks"; readonly state: Checks["state"]; readonly head: string };
 
-export type Readiness = { readonly ready: ReadyToMerge } | { readonly refused: readonly [Refusal, ...Refusal[]] };
+export type Readiness =
+  | { readonly ready: ReadyToMerge }
+  | { readonly refused: readonly [Refusal, ...Refusal[]] };
 
 /** The passing row for one criterion at the head, judged there or carried there, or why there is none. */
 function rowFor(c: Criterion, p: Proof): Met | Refusal {
@@ -97,7 +100,9 @@ function rowFor(c: Criterion, p: Proof): Met | Refusal {
     }
 
     const other = mine.at(-1);
-    return other === undefined ? { why: "no_verdict", id: c.id } : { why: "other_head", id: c.id, head: other.head };
+    return other === undefined
+      ? { why: "no_verdict", id: c.id }
+      : { why: "other_head", id: c.id, head: other.head };
   }
 
   return last.grade === "pass" ? { ...last, grade: "pass" } : { why: "not_met", id: c.id };

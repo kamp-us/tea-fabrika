@@ -17,7 +17,10 @@ const Entry = Schema.Struct({
   count: Schema.Int,
 });
 
-const text = Frontmatter.write({ data: { id: "0146", status: "yes", count: 3 }, body: "# Entry\n" }, Entry);
+const text = Frontmatter.write(
+  { data: { id: "0146", status: "yes", count: 3 }, body: "# Entry\n" },
+  Entry,
+);
 // Result.succeed('---\nid: "0146"\nstatus: yes\ncount: 3\n---\n# Entry\n')
 ```
 
@@ -31,7 +34,10 @@ const text = Frontmatter.write({ data: { id: "0146", status: "yes", count: 3 }, 
 A refused value gives no text. Match on the `Result`:
 
 ```ts
-const refused = Frontmatter.write({ data: { id: "0147", status: "no", count: 1.5 }, body: "" }, Entry);
+const refused = Frontmatter.write(
+  { data: { id: "0147", status: "no", count: 1.5 }, body: "" },
+  Entry,
+);
 
 const message = Result.match(refused, {
   onSuccess: () => "written",

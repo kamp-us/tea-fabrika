@@ -108,7 +108,9 @@ export const SpanRow = Schema.Struct({
   startTimeUnixNano: Schema.String,
   endTimeUnixNano: Schema.String,
   attributes: Tags,
-  events: Schema.Array(Schema.Struct({ name: Schema.String, timeUnixNano: Schema.String, attributes: Tags })),
+  events: Schema.Array(
+    Schema.Struct({ name: Schema.String, timeUnixNano: Schema.String, attributes: Tags }),
+  ),
   links: Schema.Array(Link),
   resource: Resource,
   /** The exit. A failure's class is `attributes["error.type"]`; its message is content. */
@@ -287,15 +289,18 @@ export const Archived = Schema.TaggedStruct("archived", {
  *
  * @category errors
  */
-export class SinkError extends Schema.TaggedError<SinkError, { readonly brand: unique symbol }>()("SinkError", {
-  /** `unreachable`: a record or archive call that never answered. `bad_row`: an answer or a row
-   *  that does not decode. `storage`: SQLite threw, for example `SQLITE_FULL`. */
-  reason: Schema.Literals(["unreachable", "bad_row", "storage"]),
-  /** Spans in memory that met a full disk; 0 otherwise. */
-  held: Schema.Int,
-  message: Schema.optionalKey(Schema.String),
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+export class SinkError extends Schema.TaggedError<SinkError, { readonly brand: unique symbol }>()(
+  "SinkError",
+  {
+    /** `unreachable`: a record or archive call that never answered. `bad_row`: an answer or a row
+     *  that does not decode. `storage`: SQLite threw, for example `SQLITE_FULL`. */
+    reason: Schema.Literals(["unreachable", "bad_row", "storage"]),
+    /** Spans in memory that met a full disk; 0 otherwise. */
+    held: Schema.Int,
+    message: Schema.optionalKey(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 /**
  * Converts a thrown value into a `SinkError`: a row that does not decode is `bad_row`, anything
@@ -304,7 +309,11 @@ export class SinkError extends Schema.TaggedError<SinkError, { readonly brand: u
  * @category constructors
  */
 export const sinkError = (error: unknown): SinkError =>
-  new SinkError({ reason: Schema.isSchemaError(error) ? "bad_row" : "storage", held: 0, cause: error });
+  new SinkError({
+    reason: Schema.isSchemaError(error) ? "bad_row" : "storage",
+    held: 0,
+    cause: error,
+  });
 
 /**
  * Returns the class of a thrown or failed value, for the `error.type` tag: an `Error`'s name, else
@@ -312,7 +321,8 @@ export const sinkError = (error: unknown): SinkError =>
  *
  * @category getters
  */
-export const errorClass = (error: unknown): string => (error instanceof Error ? error.name : typeof error);
+export const errorClass = (error: unknown): string =>
+  error instanceof Error ? error.name : typeof error;
 
 /** The class of whatever ended a failed span, for `error.type`: its first typed failure, or else the
  *  first value that was thrown. The one place a cause is squashed, since a thrown value counts too. */
@@ -323,7 +333,10 @@ const MOST_CHARS = 128;
 
 /** The first `MOST_CHARS` characters, one fewer when the cut would split a surrogate pair. */
 const cut = (text: string): string => {
-  const highSurrogate = Option.exists(Str.charCodeAt(text, MOST_CHARS - 1), (code) => code >= 0xd800 && code <= 0xdbff);
+  const highSurrogate = Option.exists(
+    Str.charCodeAt(text, MOST_CHARS - 1),
+    (code) => code >= 0xd800 && code <= 0xdbff,
+  );
 
   return Str.slice(0, highSurrogate ? MOST_CHARS - 1 : MOST_CHARS)(text);
 };

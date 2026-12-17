@@ -16,6 +16,7 @@ import {
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Arbitrary, Context, Effect, Exit, Layer, Option, Predicate, Result, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import * as Errors from "./Errors.ts";
 import { fetchAs, proofFor, settings } from "./Fetch.test-support.ts";
 import {
@@ -65,8 +66,9 @@ import { bytesClasses, bytesTexture } from "./Signer.test-support.ts";
 import * as Signer from "./Signer.ts";
 
 /** The name a run draws: its segments joined, as every name law makes it. */
-const nameOf = (texture: typeof nameTexture extends Arbitrary.Arbitrary<infer A> ? A : never): string =>
-  texture.segments.join("/");
+const nameOf = (
+  texture: typeof nameTexture extends Arbitrary.Arbitrary<infer A> ? A : never,
+): string => texture.segments.join("/");
 
 /** The fetch and the sign of an app, with proofs for the right objects, and either one by its kind with its answer dropped. */
 const uses = (app: ReturnType<typeof declared>, bytes: Uint8Array = new Uint8Array([1])) => {
@@ -76,14 +78,21 @@ const uses = (app: ReturnType<typeof declared>, bytes: Uint8Array = new Uint8Arr
   return {
     fetch,
     sign,
-    run: (kind: "fetch" | "sign") => (kind === "fetch" ? Effect.asVoid(fetch) : Effect.asVoid(sign)),
+    run: (kind: "fetch" | "sign") =>
+      kind === "fetch" ? Effect.asVoid(fetch) : Effect.asVoid(sign),
   };
 };
 
 /** Catches a refusal by its reason, as a caller does, with the literal tag `catchReason` takes. */
 const catchRefused =
   (reason: "AdmissionRefused" | "TooBig" | "IdReused") =>
-  <R>(use: Effect.Effect<void, Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused, R>) => {
+  <R>(
+    use: Effect.Effect<
+      void,
+      Errors.SecretMissing | Errors.SecretsUnavailable | Errors.SecretsRefused,
+      R
+    >,
+  ) => {
     const caught = () => Effect.succeed("caught" as const);
 
     switch (reason) {
@@ -103,7 +112,11 @@ const isRefused = Schema.is(Errors.SecretsRefused);
 const isLedgerRefusal = Schema.is(Schema.Union([AdmissionRefused, TooBig, IdReused]));
 
 /** The body of a fact entry, as the plan says: exactly its tag, name, store and version. */
-const factBody = (tag: "Fetched" | "Signed" | "Rotated", name: string, version: number | string) => ({
+const factBody = (
+  tag: "Fetched" | "Signed" | "Rotated",
+  name: string,
+  version: number | string,
+) => ({
   _tag: tag,
   name,
   store: "memory",
@@ -146,10 +159,18 @@ const expected = (app: ReturnType<typeof declared>, ops: ReadonlyArray<Op>, ring
     if (op === "sign") {
       if (!kept.includes(current)) {
         if (kept.length > 0) {
-          keys.push({ id: `rotated:v:${current}`, type: "Rotated", body: factBody("Rotated", app.keyName, current) });
+          keys.push({
+            id: `rotated:v:${current}`,
+            type: "Rotated",
+            body: factBody("Rotated", app.keyName, current),
+          });
         }
 
-        keys.push({ id: `public-key:v:${current}`, type: "PublicKey", body: keyBody(app.keyName, current, ring) });
+        keys.push({
+          id: `public-key:v:${current}`,
+          type: "PublicKey",
+          body: keyBody(app.keyName, current, ring),
+        });
         kept.push(current);
       }
 
@@ -161,7 +182,12 @@ const expected = (app: ReturnType<typeof declared>, ops: ReadonlyArray<Op>, ring
 };
 
 /** Runs the ops in one process whose slots reach the ledger through `rules`, and reads what each stream holds after. */
-const runOps = (app: ReturnType<typeof declared>, ops: ReadonlyArray<Op>, ring: KeyRing, rules: Rules) =>
+const runOps = (
+  app: ReturnType<typeof declared>,
+  ops: ReadonlyArray<Op>,
+  ring: KeyRing,
+  rules: Rules,
+) =>
   Effect.gen(function* () {
     const inner = yield* RemoteLedger;
     const contents = yield* MemoryStore.Contents;
@@ -273,7 +299,13 @@ it.effect.prop(
 // ---- L2
 
 /** Where a Ledger failure is met: the plan's class (w). Each passes every step before it and reaches only its own. */
-const WHERE = ["Fetched append", "keys read", "Rotated append", "PublicKey append", "Signed append"] as const;
+const WHERE = [
+  "Fetched append",
+  "keys read",
+  "Rotated append",
+  "PublicKey append",
+  "Signed append",
+] as const;
 
 type Where = (typeof WHERE)[number];
 
@@ -319,11 +351,15 @@ it.effect.prop(
 
             const use = uses(app).run(where === "Fetched append" ? "fetch" : "sign");
             const ledger = wrapped(inner, failAt(where, keysOf(app.keyName), failure));
-            const exit = yield* Effect.exit(use.pipe(Effect.provide(startOn(ledger, contents, app))));
+            const exit = yield* Effect.exit(
+              use.pipe(Effect.provide(startOn(ledger, contents, app))),
+            );
 
             const caught = yield* Effect.exit(
               use.pipe(
-                Effect.catchReason("SecretsUnavailable", "BadRow", () => Effect.succeed("caught" as const)),
+                Effect.catchReason("SecretsUnavailable", "BadRow", () =>
+                  Effect.succeed("caught" as const),
+                ),
                 Effect.provide(startOn(ledger, contents, app)),
               ),
             );
@@ -340,9 +376,10 @@ it.effect.prop(
           const error = failureIn(ran.exit);
 
           expect(Exit.isFailure(ran.exit), `${label}: no value or signature`).toBe(true);
-          expect(Option.map(error, shapeOf), `${label}: SecretsUnavailable, for the Ledger's failure`).toEqual(
-            Option.some({ tag: "SecretsUnavailable", reason: kind }),
-          );
+          expect(
+            Option.map(error, shapeOf),
+            `${label}: SecretsUnavailable, for the Ledger's failure`,
+          ).toEqual(Option.some({ tag: "SecretsUnavailable", reason: kind }));
 
           const found = Option.getOrUndefined(error);
 
@@ -354,18 +391,23 @@ it.effect.prop(
           }
 
           if (kind === "BadRow") {
-            expect(Exit.isSuccess(ran.caught) && ran.caught.value, `${label}: caught by its reason`).toBe("caught");
+            expect(
+              Exit.isSuccess(ran.caught) && ran.caught.value,
+              `${label}: caught by its reason`,
+            ).toBe("caught");
           } else {
-            expect(Option.map(failureIn(ran.caught), shapeOf), `${label}: not caught as BadRow`).toEqual(
-              Option.some({ tag: "SecretsUnavailable", reason: kind }),
-            );
+            expect(
+              Option.map(failureIn(ran.caught), shapeOf),
+              `${label}: not caught as BadRow`,
+            ).toEqual(Option.some({ tag: "SecretsUnavailable", reason: kind }));
           }
 
           expect(ran.fetched, `${label}: no Fetched`).toEqual([]);
           expect(typesOf(ran.signed), `${label}: only the first sign's Signed`).toEqual(["Signed"]);
-          expect(typesOf(ran.keys), `${label}: the steps before the failure, and none after`).toEqual(
-            KEYS_AFTER[where],
-          );
+          expect(
+            typesOf(ran.keys),
+            `${label}: the steps before the failure, and none after`,
+          ).toEqual(KEYS_AFTER[where]);
         }
       }
     }),
@@ -382,7 +424,8 @@ class RefuseSecrets extends Context.Service<RefuseSecrets, LedgerAdmission.Ledge
 const refusing = MemoryLedger.layer(defaults, [RefuseSecrets]).pipe(
   Layer.provide(
     Layer.succeed(RefuseSecrets, {
-      admit: (entry) => (entry.stream.startsWith("secrets/") ? Result.fail("no secrets here") : Result.void),
+      admit: (entry) =>
+        entry.stream.startsWith("secrets/") ? Result.fail("no secrets here") : Result.void,
     }),
   ),
 );
@@ -395,7 +438,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const app = declared(nameOf(names));
       const ring = keyRing(seed);
-      const contentsOf = MemoryStore.layer({ values: { value: "a value" }, keys: { key: ring.key(1) } });
+      const contentsOf = MemoryStore.layer({
+        values: { value: "a value" },
+        keys: { key: ring.key(1) },
+      });
 
       const cases = [
         { id: "admission, fetch", ledger: refusing, use: "fetch", reason: "AdmissionRefused" },
@@ -428,7 +474,10 @@ it.effect.prop(
         }).pipe(Effect.provide(Layer.mergeAll(each.ledger, contentsOf)));
 
         refusedBy(each.id, ran.exit, each.reason);
-        expect(Exit.isSuccess(ran.caught) && ran.caught.value, `${each.id}: caught by its reason`).toBe("caught");
+        expect(
+          Exit.isSuccess(ran.caught) && ran.caught.value,
+          `${each.id}: caught by its reason`,
+        ).toBe("caught");
       }
 
       // A Rotated for version 2 is already kept under its id with another store: the sign's own Rotated is refused as IdReused.
@@ -443,7 +492,9 @@ it.effect.prop(
         });
         yield* contents.putKey("key", ring.key(2));
 
-        return yield* Effect.exit(uses(app).sign.pipe(Effect.provide(startOn(inner, contents, app))));
+        return yield* Effect.exit(
+          uses(app).sign.pipe(Effect.provide(startOn(inner, contents, app))),
+        );
       }).pipe(Effect.provide(world("a value", ring.key(1))));
 
       refusedBy("id reused", reused, "IdReused");
@@ -515,10 +566,17 @@ it.effect.prop(
           const contents = yield* MemoryStore.Contents;
           const row = rows[bad];
 
-          yield* inner.append(keysOf(app.keyName), EntryId.make(row.id), { type: "PublicKey", body: row.body });
+          yield* inner.append(keysOf(app.keyName), EntryId.make(row.id), {
+            type: "PublicKey",
+            body: row.body,
+          });
 
-          const sign = yield* Effect.exit(uses(app).sign.pipe(Effect.provide(startOn(inner, contents, app))));
-          const read = yield* Effect.exit(app.key.publicKeys.pipe(Effect.provide(startOn(inner, contents, app))));
+          const sign = yield* Effect.exit(
+            uses(app).sign.pipe(Effect.provide(startOn(inner, contents, app))),
+          );
+          const read = yield* Effect.exit(
+            app.key.publicKeys.pipe(Effect.provide(startOn(inner, contents, app))),
+          );
 
           return { sign, read };
         }).pipe(Effect.provide(world("a value", ring.key(1))));
@@ -540,7 +598,10 @@ it.effect.prop(
         const inner = yield* RemoteLedger;
         const contents = yield* MemoryStore.Contents;
 
-        yield* inner.append(keysOf(app.keyName), EntryId.make("note:1"), { type: "Note", body: "not a key" });
+        yield* inner.append(keysOf(app.keyName), EntryId.make("note:1"), {
+          type: "Note",
+          body: "not a key",
+        });
         yield* uses(app).sign.pipe(Effect.provide(startOn(inner, contents, app)));
 
         return yield* app.key.publicKeys.pipe(Effect.provide(startOn(inner, contents, app)));
@@ -569,13 +630,17 @@ it.effect.prop(
       const ran = yield* Effect.gen(function* () {
         const inner = yield* RemoteLedger;
         const contents = yield* MemoryStore.Contents;
-        const first = yield* uses(app, signed).sign.pipe(Effect.provide(startOn(inner, contents, app)));
+        const first = yield* uses(app, signed).sign.pipe(
+          Effect.provide(startOn(inner, contents, app)),
+        );
 
         yield* contents.putKey("key", ring.key(2));
         yield* uses(app, signed).sign.pipe(Effect.provide(startOn(inner, contents, app)));
 
         // A store that holds nothing now: the keys can only come from the ledger.
-        const empty = yield* Effect.service(MemoryStore.Contents).pipe(Effect.provide(MemoryStore.layer()));
+        const empty = yield* Effect.service(MemoryStore.Contents).pipe(
+          Effect.provide(MemoryStore.layer()),
+        );
         const keys = yield* app.key.publicKeys.pipe(Effect.provide(startOn(inner, empty, app)));
 
         return { first, keys };
@@ -595,9 +660,9 @@ it.effect.prop(
         return expect.fail("version 1 is read");
       }
 
-      const checks = yield* Signer.Signer.use((signer) => signer.verify(old, ran.first.signature, signed)).pipe(
-        Effect.provide(ring.signer),
-      );
+      const checks = yield* Signer.Signer.use((signer) =>
+        signer.verify(old, ran.first.signature, signed),
+      ).pipe(Effect.provide(ring.signer));
 
       expect(checks, "the first signature checks with it").toBe(true);
     }),
@@ -633,7 +698,8 @@ it.effect.prop(
       const parentOf = (span: (typeof spans)[number]) =>
         Option.match(span.parent, {
           onNone: () => "none",
-          onSome: (parent) => spans.find((each) => each.spanId === parent.spanId)?.name ?? "outside",
+          onSome: (parent) =>
+            spans.find((each) => each.spanId === parent.spanId)?.name ?? "outside",
         });
 
       const appends = spans.filter((span) => span.name === "ledger.append").map(parentOf);
@@ -642,7 +708,14 @@ it.effect.prop(
       expect(
         appends,
         "the appends: Fetched, then the first sign's key and Signed, then Rotated, key and Signed",
-      ).toEqual(["secrets.fetch", "secrets.sign", "secrets.sign", "secrets.sign", "secrets.sign", "secrets.sign"]);
+      ).toEqual([
+        "secrets.fetch",
+        "secrets.sign",
+        "secrets.sign",
+        "secrets.sign",
+        "secrets.sign",
+        "secrets.sign",
+      ]);
       expect(reads, "the reads: each first sign, then publicKeys").toEqual([
         "secrets.sign",
         "secrets.sign",
@@ -655,9 +728,12 @@ it.effect.prop(
 // ---- L8
 
 /** A stand-in for Identity's stamp: it fills its slot with the text it was given. */
-class SenderStamp extends LedgerMiddleware.Service<SenderStamp>()("@kalfa/secrets/test/SenderStamp", {
-  slot: "sender",
-}) {}
+class SenderStamp extends LedgerMiddleware.Service<SenderStamp>()(
+  "@kalfa/secrets/test/SenderStamp",
+  {
+    slot: "sender",
+  },
+) {}
 
 // L8. Plant: add `at` to a body; send `metadata: { sender }`.
 it.effect.prop(
@@ -746,7 +822,9 @@ const versionTexture = Arbitrary.all({
 const fitsAnId = (version: string): boolean => /^[A-Za-z0-9_.:-]{1,253}$/u.test(version);
 
 /** The versions of every class, each different from the others. */
-const versionClasses = (texture: typeof versionTexture extends Arbitrary.Arbitrary<infer A> ? A : never) => {
+const versionClasses = (
+  texture: typeof versionTexture extends Arbitrary.Arbitrary<infer A> ? A : never,
+) => {
   const plain = texture.plain.join("");
   const odd = `${plain.slice(0, texture.at)}${texture.odd}`;
 
@@ -756,7 +834,10 @@ const versionClasses = (texture: typeof versionTexture extends Arbitrary.Arbitra
     { id: "the same, with _ in its place", version: odd.replace(texture.odd, "_") },
     { id: "the longest encoding", version: "😀".repeat(64) },
     { id: "another's encoding, marked", version: `b:${Base64Url.encode(odd)}` },
-    { id: "one character apart", version: `${plain.slice(0, -1)}${plain.endsWith("a") ? "b" : "a"}` },
+    {
+      id: "one character apart",
+      version: `${plain.slice(0, -1)}${plain.endsWith("a") ? "b" : "a"}`,
+    },
   ].map((each) => ({ ...each, plain: fitsAnId(each.version) }));
 };
 
@@ -787,7 +868,11 @@ it.effect.prop(
               stores: [drawn.store],
               declared: [app.key],
               settings: settings([{ name: app.keyName, store: "drawn", item: "key" }]),
-            }).pipe(Layer.provide(SecretsLedger.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, inner))))),
+            }).pipe(
+              Layer.provide(
+                SecretsLedger.layer.pipe(Layer.provide(Layer.succeed(RemoteLedger, inner))),
+              ),
+            ),
           ),
         );
 
@@ -806,7 +891,9 @@ it.effect.prop(
       const keys = ran.keys.filter((each) => each.type === "PublicKey");
       const rotated = ran.keys.filter((each) => each.type === "Rotated");
 
-      expect(keys.map(versionOf), "one key for each version, in order").toEqual(classes.map((each) => each.version));
+      expect(keys.map(versionOf), "one key for each version, in order").toEqual(
+        classes.map((each) => each.version),
+      );
       expect(rotated.length, "a Rotated for each version after the first").toBe(classes.length - 1);
 
       for (const [at, each] of classes.entries()) {
@@ -864,9 +951,13 @@ it.effect.prop(
         return { entries, signatures };
       }).pipe(Effect.provide(world("a value", ring.key(1))));
 
-      expect(ran.entries.length, "every use left its entry").toBe(held.length + signedClasses.length + 1);
+      expect(ran.entries.length, "every use left its entry").toBe(
+        held.length + signedClasses.length + 1,
+      );
 
-      const texts = ran.entries.map((entry) => JSON.stringify({ body: entry.body, metadata: entry.metadata }));
+      const texts = ran.entries.map((entry) =>
+        JSON.stringify({ body: entry.body, metadata: entry.metadata }),
+      );
       const signatureNeedles = ran.signatures.flatMap((signature) => [
         Base64.encode(signature),
         Base64Url.encode(signature),
@@ -877,7 +968,9 @@ it.effect.prop(
       expect(
         showsAny(
           texts,
-          signedClasses.filter((each) => each.core !== "").flatMap((each) => [each.core, Base64.encode(each.core)]),
+          signedClasses
+            .filter((each) => each.core !== "")
+            .flatMap((each) => [each.core, Base64.encode(each.core)]),
         ),
         "no signed bytes",
       ).toEqual([]);

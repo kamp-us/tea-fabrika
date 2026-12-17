@@ -3,6 +3,7 @@
  * schemas that carry a refusal across the RPC as data.
  */
 import { type Brand, type Effect, Schema } from "effect";
+
 import { Session, SigningRefused, type Writer } from "../access/SessionManager.ts";
 import type { LedgerCalls } from "../ledger/Ledger.ts";
 import { Appended, Line } from "../ledger/Log.ts";
@@ -165,7 +166,12 @@ export interface GatewayCalls {
   readonly initialize: (
     client: ConnectionId,
     input: Schema.Json | undefined,
-    trusted: { readonly url: string; readonly tab: string; readonly name: string; readonly session?: string },
+    trusted: {
+      readonly url: string;
+      readonly tab: string;
+      readonly name: string;
+      readonly session?: string;
+    },
   ) => Effect.Effect<Effect.Success<ReturnType<typeof checkHello>>, unknown>;
   readonly target: (
     name: string,
@@ -188,11 +194,20 @@ export interface GatewayCalls {
   ) => Effect.Effect<typeof Answer.Type, unknown>;
   readonly knock: (
     client: ConnectionId,
-    input: { readonly label: string; readonly pass?: string | null; readonly as?: "window" | "agent" | "hands" },
+    input: {
+      readonly label: string;
+      readonly pass?: string | null;
+      readonly as?: "window" | "agent" | "hands";
+    },
   ) => Effect.Effect<typeof Answer.Type, unknown>;
   readonly grant: (input: unknown) => Effect.Effect<typeof GrantReply.Type, unknown>;
   readonly disconnect: (client: ConnectionId) => Effect.Effect<void, unknown>;
-  readonly sign: (process: string, id: string, parent: string, kind: string) => Effect.Effect<Session, unknown>;
+  readonly sign: (
+    process: string,
+    id: string,
+    parent: string,
+    kind: string,
+  ) => Effect.Effect<Session, unknown>;
   /** Who sent `parent`, an input delivered to `process`; the brain asks it before a start (0170). */
   readonly sender: (process: string, parent: string) => Effect.Effect<Writer, unknown>;
   readonly append: (input: {
@@ -227,11 +242,20 @@ type ProcessCall<F> = F extends (...args: infer A) => Effect.Effect<infer B, unk
  */
 export type ProjectBinding = Rpc.DurableObjectBranded &
   LedgerCalls &
-  Remote<Pick<DoorService, "target" | "challenge" | "initialize" | "route" | "knock" | "grant" | "disconnect">> & {
+  Remote<
+    Pick<
+      DoorService,
+      "target" | "challenge" | "initialize" | "route" | "knock" | "grant" | "disconnect"
+    >
+  > & {
     code: RemoteCall<(hash: string) => Effect.Effect<BuiltProgram | null>>;
     codeInstall: RemoteCall<(input: Install) => Effect.Effect<Installed>>;
-    codeFailed: RemoteCall<(input: (typeof CodeEvent.cases)["code.failed"]["Type"]) => Effect.Effect<void>>;
-    settingsStart: RemoteCall<(input: SettingsStart.Input) => Effect.Effect<typeof SettingsStart.Reply.Type>>;
+    codeFailed: RemoteCall<
+      (input: (typeof CodeEvent.cases)["code.failed"]["Type"]) => Effect.Effect<void>
+    >;
+    settingsStart: RemoteCall<
+      (input: SettingsStart.Input) => Effect.Effect<typeof SettingsStart.Reply.Type>
+    >;
     settingsRead: RemoteCall<(start: string) => Effect.Effect<typeof SettingsStart.Reply.Type>>;
     clientConnect: RemoteCall<DoorService["connect"]>;
     register: RemoteCall<(client: string, gateway: string, session: string) => Effect.Effect<void>>;
@@ -242,7 +266,12 @@ export type ProjectBinding = Rpc.DurableObjectBranded &
     start: RemoteCall<(request: Start, from: From) => ReturnType<Processes["start"]>>;
     exit: RemoteCall<Processes["exit"]>;
     sign: RemoteCall<
-      (process: string, id: string, parent: string, kind: string) => Effect.Effect<typeof SigningReply.Type>
+      (
+        process: string,
+        id: string,
+        parent: string,
+        kind: string,
+      ) => Effect.Effect<typeof SigningReply.Type>
     >;
     commit: RemoteCall<
       (
@@ -250,7 +279,9 @@ export type ProjectBinding = Rpc.DurableObjectBranded &
         input: Omit<Parameters<DoorService["append"]>[0], "process">,
       ) => Effect.Effect<typeof CommitReply.Type>
     >;
-    mail: RemoteCall<(delivery: Delivery, trace?: { traceId: string; spanId: string }) => Effect.Effect<MailReply>>;
+    mail: RemoteCall<
+      (delivery: Delivery, trace?: { traceId: string; spanId: string }) => Effect.Effect<MailReply>
+    >;
     /** One hands Cmd's ask: its task saved or read back, and collected once finished. A failure that
      *  answered nothing rejects the call, and the Process side reads it as `unavailable`. */
     hands: RemoteCall<
@@ -270,7 +301,9 @@ export type ProjectBinding = Rpc.DurableObjectBranded &
         trace?: { traceId: string; spanId: string },
       ) => Effect.Effect<Appended>
     >;
-    publish: RemoteCall<(client: string, update: Published) => Effect.Effect<typeof Publication.Type>>;
+    publish: RemoteCall<
+      (client: string, update: Published) => Effect.Effect<typeof Publication.Type>
+    >;
     brain: RemoteCall<(event: typeof BrainEvent.Type) => Effect.Effect<Appended>>;
     /** The registered name whose Process object holds this process ID's storage. */
     processObject: RemoteCall<(pid: string) => Effect.Effect<string>>;
@@ -284,10 +317,18 @@ export type ProjectBinding = Rpc.DurableObjectBranded &
     processMonitor: ProcessCall<Processes["monitor"]>;
     processDemonitor: ProcessCall<Processes["demonitor"]>;
     processDown: ProcessCall<Processes["down"]>;
-    processReceive: ProcessCall<(process: string, after: number) => Effect.Effect<ReadonlyArray<Letter>, ProcessError>>;
-    processChild: RemoteCall<(child: Child, from: From) => Effect.Effect<typeof ChildReplies.Encoded>>;
-    processStop: RemoteCall<(stop: ChildStop, from: From) => Effect.Effect<typeof StopReplies.Encoded>>;
-    programMonitor: RemoteCall<(watch: Watch, from: From) => Effect.Effect<typeof MonitorReplies.Encoded>>;
+    processReceive: ProcessCall<
+      (process: string, after: number) => Effect.Effect<ReadonlyArray<Letter>, ProcessError>
+    >;
+    processChild: RemoteCall<
+      (child: Child, from: From) => Effect.Effect<typeof ChildReplies.Encoded>
+    >;
+    processStop: RemoteCall<
+      (stop: ChildStop, from: From) => Effect.Effect<typeof StopReplies.Encoded>
+    >;
+    programMonitor: RemoteCall<
+      (watch: Watch, from: From) => Effect.Effect<typeof MonitorReplies.Encoded>
+    >;
     programDemonitor: RemoteCall<(unwatch: Unwatch, from: From) => Effect.Effect<void>>;
   };
 

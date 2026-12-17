@@ -7,7 +7,9 @@ in one list and some in two, so a number alone does not say which.
 import { ChangeRequest, CodeHost, Comment, Issue, Read, Write } from "@kalfa/codehost";
 import { Effect, Schema } from "effect";
 
-const onIssue = new Comment.OnIssue({ id: new Issue.IssueId({ repository, number: Issue.IssueNumber.make(3) }) });
+const onIssue = new Comment.OnIssue({
+  id: new Issue.IssueId({ repository, number: Issue.IssueNumber.make(3) }),
+});
 const onChange = new Comment.OnChangeRequest({
   id: new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(7) }),
 });
@@ -27,13 +29,13 @@ const post = (target: Comment.Target, asked: string) =>
 
 ## Handle a refused comment
 
-| Failure | Means |
-|---|---|
-| `HostRefused`, reason `kind` | The target is there, as the other kind: an issue's number asked as a change request, or the other way. |
-| `HostRefused`, reason `missing` | The target is not there. |
-| `HostRefused`, reason `moved` | The host answered about another number (on GitHub, an issue transferred away). |
-| `HostUnreadable` | The host's answer about the target could not be read. Nothing was posted. |
-| `WriteMayHaveApplied` | The comment may be up. |
+| Failure                         | Means                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `HostRefused`, reason `kind`    | The target is there, as the other kind: an issue's number asked as a change request, or the other way. |
+| `HostRefused`, reason `missing` | The target is not there.                                                                               |
+| `HostRefused`, reason `moved`   | The host answered about another number (on GitHub, an issue transferred away).                         |
+| `HostUnreadable`                | The host's answer about the target could not be read. Nothing was posted.                              |
+| `WriteMayHaveApplied`           | The comment may be up.                                                                                 |
 
 ## Do not retry blindly
 

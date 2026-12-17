@@ -48,26 +48,30 @@ union of words, empty, or holds `#`, `:` or a space do not compile.
 
 A value that got past the types with a cast throws at the `.type` call, so a bad model never loads. Each message names the model:
 
-| Mistake | Message |
-|---|---|
+| Mistake                                                    | Message                                                                                                          |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | a name that is empty or holds a character outside the rule | `model library: "<name>" is no name: a name starts with a lowercase letter and holds only letters, digits and _` |
-| a type declared twice | `model library: type <type> is declared twice` |
-| a permission named as a relation | `model library: <type>.<name> is both a relation and a permission` |
-| an empty subject list or an empty union | `model library: <type>.<name> names nothing` |
-| a subject type that is not declared yet | `model library: <type>.<relation> names <subject>, which is no declared type` |
-| a `change` that is no permission of the type | `model library: <type>.<relation> changes by <change>, which is no permission of <type>` |
+| a type declared twice                                      | `model library: type <type> is declared twice`                                                                   |
+| a permission named as a relation                           | `model library: <type>.<name> is both a relation and a permission`                                               |
+| an empty subject list or an empty union                    | `model library: <type>.<name> names nothing`                                                                     |
+| a subject type that is not declared yet                    | `model library: <type>.<relation> names <subject>, which is no declared type`                                    |
+| a `change` that is no permission of the type               | `model library: <type>.<relation> changes by <change>, which is no permission of <type>`                         |
 
 The name rule is `^[a-z][A-Za-z0-9_]*$`.
 
 ## Make a permission, check it and guard a step
 
 ```ts
-import { Effect } from "effect";
 import { Permission } from "@kalfa/permissions";
 import * as PermissionsMemory from "@kalfa/permissions/memory";
+import { Effect } from "effect";
 
 // The class is the key of its proof: a slot in an Effect's needs whose value is the proof.
-class MayEdit extends Permission<MayEdit>()("library/MayEdit", { model, on: "book", permission: "edit" }) {}
+class MayEdit extends Permission<MayEdit>()("library/MayEdit", {
+  model,
+  on: "book",
+  permission: "edit",
+}) {}
 
 MayEdit.check("reader:ann", "book:dune");
 // Effect<Proof<MayEdit>, Denied | PermissionsUnavailable, RelationshipStore>
@@ -80,7 +84,9 @@ const rename = Effect.gen(function* () {
 rename.pipe(MayEdit.guard("reader:ann", "book:dune"));
 // Effect<string, Denied | PermissionsUnavailable, RelationshipStore>: MayEdit left the needs
 
-PermissionsMemory.layer(model, [{ subject: "reader:ann", relation: "editor", object: "book:dune" }]);
+PermissionsMemory.layer(model, [
+  { subject: "reader:ann", relation: "editor", object: "book:dune" },
+]);
 // Layer<RelationshipStore>
 ```
 
@@ -110,12 +116,18 @@ The package records nothing (map https://github.com/kamp-us/tea-fabrika/issues/2
 fields, so the app writes one record per decision with check, record, `provide`:
 
 ```ts
-const recorded = (subject: `reader:${string}`, object: `book:${string}`) => <A, E, R>(step: Effect.Effect<A, E, R>) =>
-  MayEdit.check(subject, object).pipe(
-    Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
-    Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
-    Effect.flatMap((proof) => step.pipe(MayEdit.provide(proof))),
-  );
+const recorded =
+  (subject: `reader:${string}`, object: `book:${string}`) =>
+  <A, E, R>(step: Effect.Effect<A, E, R>) =>
+    MayEdit.check(subject, object).pipe(
+      Effect.tap(({ subject, permission, object }) =>
+        record({ subject, permission, object, result: "allowed" }),
+      ),
+      Effect.tapErrorTag("Denied", ({ subject, permission, object }) =>
+        record({ subject, permission, object, result: "refused" }),
+      ),
+      Effect.flatMap((proof) => step.pipe(MayEdit.provide(proof))),
+    );
 ```
 
 A store that cannot answer is no decision: it writes no record.
@@ -126,13 +138,13 @@ A store that cannot answer is no decision: it writes no record.
 `@kalfa/permissions/memory` has `layer(model, relationships)`, which keeps the list it is handed in the process and never fails a read. It checks
 the list when `layer` is called and throws there, so a bad seed never loads, on what a real store's admission would refuse:
 
-| Mistake | Message |
-|---|---|
-| a text that is no reference | `memory store: "<text>" is no reference of model library` |
-| a relation the object's type does not declare | `memory store: <type> has no relation <relation>` |
+| Mistake                                        | Message                                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| a text that is no reference                    | `memory store: "<text>" is no reference of model library`                    |
+| a relation the object's type does not declare  | `memory store: <type> has no relation <relation>`                            |
 | a subject of a type the relation does not list | `memory store: <relation> of <type> takes no subject of type <subject type>` |
-| two holders of a one-relation on one object | `memory store: <object> has two holders of <relation>, <first> and <second>` |
-| a model no `Model.make` made | `memory store: the model is no model Model.make made` |
+| two holders of a one-relation on one object    | `memory store: <object> has two holders of <relation>, <first> and <second>` |
+| a model no `Model.make` made                   | `memory store: the model is no model Model.make made`                        |
 
 The same fact twice is kept once. A seed written inline is checked by the types too.
 

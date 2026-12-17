@@ -13,6 +13,7 @@
  * fails when one is missing.
  */
 import { Predicate, Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import { Reach } from "./SettingGroup.edit.test-support.ts";
 
@@ -39,7 +40,10 @@ const entries = (value: Rec): ReadonlyArray<readonly [string, Node]> => Object.e
 
 /** The value at `path`, or none; an own key only. */
 const read = (value: unknown, path: Path): unknown =>
-  path.reduce<unknown>((parent, key) => (isRec(parent) && Object.hasOwn(parent, key) ? parent[key] : undefined), value);
+  path.reduce<unknown>(
+    (parent, key) => (isRec(parent) && Object.hasOwn(parent, key) ? parent[key] : undefined),
+    value,
+  );
 
 /** The same data, whatever the key order. */
 const canon = (value: unknown): unknown =>
@@ -61,7 +65,9 @@ const Small = Schema.Int.check(Schema.isBetween({ minimum: -50, maximum: 50 }));
 const Word = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
 /** A secret-looking word, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 const Leaf = Schema.Union([Small, Word]);
 
@@ -206,13 +212,21 @@ const assignment = (c: Cx, spelled: string, path: Path, value: Node): ReadonlyAr
       ...value.map((item, i): Line => {
         const comment = i === 0 ? `   ${text}` : "";
 
-        return { text: `  ${item},${comment}`, own: { t: "more", ...(i === 0 ? { note: text } : {}) } };
+        return {
+          text: `  ${item},${comment}`,
+          own: { t: "more", ...(i === 0 ? { note: text } : {}) },
+        };
       }),
       { text: "]", own: { t: "more" } },
     ];
   }
 
-  return [{ text: `${lead}${lit(value, c.odd)}${c.style.tail}`, own: { t: "key", path, lead, tail: c.style.tail } }];
+  return [
+    {
+      text: `${lead}${lit(value, c.odd)}${c.style.tail}`,
+      own: { t: "key", path, lead, tail: c.style.tail },
+    },
+  ];
 };
 
 /** The dotted lines of a table: every key that holds no table is a line, every table is dotted deeper. */
@@ -272,7 +286,9 @@ const blocks = (c: Cx, path: Path, value: Rec): ReadonlyArray<Unit> => {
 
   return [
     { lines, below: block(path), above: block(path) },
-    ...entries(value).flatMap(([key, child]) => (nonEmpty(child) ? blocks(c, [...path, key], child) : [])),
+    ...entries(value).flatMap(([key, child]) =>
+      nonEmpty(child) ? blocks(c, [...path, key], child) : [],
+    ),
   ];
 };
 
@@ -336,26 +352,45 @@ const written = (c: Cx, form: Form, old: Rec): ReadonlyArray<ReadonlyArray<Unit>
       return [
         [
           {
-            lines: [{ text: `[${bare(c.table)}]`, own: STAY, head: [c.table] }, ...run(c, `${bare(c.name)}.`, old)],
+            lines: [
+              { text: `[${bare(c.table)}]`, own: STAY, head: [c.table] },
+              ...run(c, `${bare(c.name)}.`, old),
+            ],
             below: STAY,
             above: STAY,
           },
         ],
       ];
     case "e":
-      return [[{ lines: run(c, `${bare(c.table)}.${bare(c.name)}.`, old), below: STAY, above: undefined }]];
+      return [
+        [
+          {
+            lines: run(c, `${bare(c.table)}.${bare(c.name)}.`, old),
+            below: STAY,
+            above: undefined,
+          },
+        ],
+      ];
     case "f":
       return items.map(([key, item], i) =>
         i === 0
           ? [
               headed(
                 c,
-                nonEmpty(item) ? dotted(c, `${bare(key)}.`, [key], item) : assignment(c, bare(key), [key], item),
+                nonEmpty(item)
+                  ? dotted(c, `${bare(key)}.`, [key], item)
+                  : assignment(c, bare(key), [key], item),
               ),
             ]
           : nonEmpty(item)
             ? blocks(c, [key], item)
-            : [{ lines: assignment(c, bare(key), [key], item), below: block([]), above: undefined }],
+            : [
+                {
+                  lines: assignment(c, bare(key), [key], item),
+                  below: block([]),
+                  above: undefined,
+                },
+              ],
       );
     case "g":
       return [
@@ -396,7 +431,8 @@ const other = (c: Cx, which: Other): Unit => ({
 
 type Gap = ReadonlyArray<"b" | "c">;
 
-const gapLines = (pattern: string): Gap => [...pattern].flatMap((char) => (char === "b" || char === "c" ? [char] : []));
+const gapLines = (pattern: string): Gap =>
+  [...pattern].flatMap((char) => (char === "b" || char === "c" ? [char] : []));
 
 const joined = (
   c: Cx,
@@ -454,7 +490,8 @@ const exact = (text: string, brk?: string): Slot => ({
 
 const like = (lead: string, tail: string, brk?: string): Slot => ({
   label: `${JSON.stringify(lead)} ... ${JSON.stringify(tail)}`,
-  test: (line) => line.startsWith(lead) && line.endsWith(tail) && line.length > lead.length + tail.length,
+  test: (line) =>
+    line.startsWith(lead) && line.endsWith(tail) && line.length > lead.length + tail.length,
   ...(brk === undefined || brk === "" ? {} : { brk }),
 });
 
@@ -529,10 +566,10 @@ export type Id =
   | "y"
   | "z";
 
-const APPROVER = Setting.make("delivery.approver", Schema.Literals(["people", "robots", "owner"])).pipe(
-  Setting.withDefault("people"),
-  Setting.withDescription("Who may approve a change request."),
-);
+const APPROVER = Setting.make(
+  "delivery.approver",
+  Schema.Literals(["people", "robots", "owner"]),
+).pipe(Setting.withDefault("people"), Setting.withDescription("Who may approve a change request."));
 
 const PORT = Setting.make("instance.port", Schema.Int).pipe(
   Setting.withDefault(18787),
@@ -558,12 +595,18 @@ const steps = (name: string) =>
     Setting.files(["repo"]),
   );
 
-const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(app, ...settings);
+const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) =>
+  SettingGroup.make(app, ...settings);
 
 export const fileName = (app: string) => `.${app}/${app}.toml`;
 
 /** The breaks of a file: its own line break after each line, the other kind after every second one when the file mixes them. */
-const breaksFor = (count: number, eol: string, mixed: boolean, final: boolean): ReadonlyArray<string> =>
+const breaksFor = (
+  count: number,
+  eol: string,
+  mixed: boolean,
+  final: boolean,
+): ReadonlyArray<string> =>
   Array.from({ length: count }, (_, i) => {
     if (i === count - 1 && !final) {
       return "";
@@ -597,14 +640,23 @@ const sectionEnd = (lines: ReadonlyArray<Line>, header: number): number => {
 /** The texts of a new block under its own header, as the format writes them: the header, a line per key, a block per table. */
 const blockTexts = (root: Path, path: Path, value: Rec): ReadonlyArray<string> => [
   `[${dots([...root, ...path])}]`,
-  ...entries(value).flatMap(([key, child]) => (nonEmpty(child) ? [] : [`${bare(key)} = ${lit(child)}`])),
-  ...entries(value).flatMap(([key, child]) => (nonEmpty(child) ? blockTexts(root, [...path, key], child) : [])),
+  ...entries(value).flatMap(([key, child]) =>
+    nonEmpty(child) ? [] : [`${bare(key)} = ${lit(child)}`],
+  ),
+  ...entries(value).flatMap(([key, child]) =>
+    nonEmpty(child) ? blockTexts(root, [...path, key], child) : [],
+  ),
 ];
 
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Where and how a new item is written: its own header after the last block when the items sit under headers, else one inline line at the end of the record's section. */
-const arrivalFor = (c: Cx, form: Form, lines: ReadonlyArray<Line>, item: readonly [string, Rec]): Arrival => {
+const arrivalFor = (
+  c: Cx,
+  form: Form,
+  lines: ReadonlyArray<Line>,
+  item: readonly [string, Rec],
+): Arrival => {
   const [name, value] = item;
   const root = settingPath(c);
 
@@ -624,7 +676,9 @@ const arrivalFor = (c: Cx, form: Form, lines: ReadonlyArray<Line>, item: readonl
     form === "e"
       ? -1
       : lines.findIndex(
-          (line) => line.head !== undefined && line.head.join(".") === (form === "d" ? c.table : root.join(".")),
+          (line) =>
+            line.head !== undefined &&
+            line.head.join(".") === (form === "d" ? c.table : root.join(".")),
         );
 
   const spelled: Readonly<Record<Form, string>> = {
@@ -643,7 +697,10 @@ const arrivalFor = (c: Cx, form: Form, lines: ReadonlyArray<Line>, item: readonl
   return {
     before: sectionEnd(lines, header),
     slots: [
-      { label: `a line that writes ${prefix}${bare(name)} as an inline table`, test: (line) => pattern.test(line) },
+      {
+        label: `a line that writes ${prefix}${bare(name)} as an inline table`,
+        test: (line) => pattern.test(line),
+      },
     ],
     blanks: 0,
     spare: true,
@@ -670,7 +727,10 @@ export const oldRecord = (draw: Draw, lists = false): Rec =>
   Object.fromEntries(draw.items.map((seed, i) => [`${seed.word}${i}`, itemData(seed, lists)]));
 
 /** The item that arrives. */
-const freshItem = (draw: Draw): readonly [string, Rec] => [`${draw.fresh.word}z`, itemData(draw.fresh)];
+const freshItem = (draw: Draw): readonly [string, Rec] => [
+  `${draw.fresh.word}z`,
+  itemData(draw.fresh),
+];
 
 const names = (old: Rec): ReadonlyArray<string> => Object.keys(old);
 
@@ -808,7 +868,12 @@ export const buildScene = (given: Draw, spec: Spec): Scene => {
   for (const [i, group] of groups.entries()) {
     all.push(group);
 
-    if (settleBetween.includes("between") && groups.length > 1 && i === leaveAt && i < groups.length - 1) {
+    if (
+      settleBetween.includes("between") &&
+      groups.length > 1 &&
+      i === leaveAt &&
+      i < groups.length - 1
+    ) {
       all.push([other(c, "instance")]);
     }
   }
@@ -864,7 +929,10 @@ export const buildScene = (given: Draw, spec: Spec): Scene => {
     others: OTHER_KEYS.filter((which) => lines.some((line) => line.head?.join(".") === which)),
     keeps: spec.keeps ?? [],
     alone: spec.alone === true,
-    free: (spec.free ?? []).map((pattern): Slot => ({ label: String(pattern), test: (line) => pattern.test(line) })),
+    free: (spec.free ?? []).map((pattern): Slot => ({
+      label: String(pattern),
+      test: (line) => pattern.test(line),
+    })),
   };
 };
 
@@ -879,14 +947,22 @@ const present = (next: unknown, path: Path): boolean =>
 /** The lines an answer must hold, in order, and the blank lines it may add besides. */
 const expected = (
   scene: Scene,
-): { readonly slots: ReadonlyArray<Slot>; readonly blanks: number; readonly spare: ReadonlyArray<string> } => {
+): {
+  readonly slots: ReadonlyArray<Slot>;
+  readonly blanks: number;
+  readonly spare: ReadonlyArray<string>;
+} => {
   const { lines, next, old, arrival } = scene;
   const target = scene.remove ? undefined : next;
   const slots: Array<Slot> = [];
 
   // The value the file already holds, in any spelling or key order: no line changes.
   if (!scene.remove && same(old, next)) {
-    return { slots: lines.map((line, i) => exact(line.text, scene.breaks[i])), blanks: 0, spare: [] };
+    return {
+      slots: lines.map((line, i) => exact(line.text, scene.breaks[i])),
+      blanks: 0,
+      spare: [],
+    };
   }
 
   const spare: Array<string> = [];
@@ -908,7 +984,11 @@ const expected = (
   };
 
   const arrive = () => {
-    slots.push(...(arrival?.slots ?? []).map((slot): Slot => (scene.mixed ? slot : { ...slot, brk: scene.eol })));
+    slots.push(
+      ...(arrival?.slots ?? []).map((slot): Slot =>
+        scene.mixed ? slot : { ...slot, brk: scene.eol },
+      ),
+    );
     blanks += arrival?.blanks ?? 0;
     keep();
   };
@@ -1031,7 +1111,9 @@ export const judge = (scene: Scene, answer: string): ReadonlyArray<string> => {
   if (scene.alone) {
     return answer === ""
       ? []
-      : [`the file held only the record, so the answer is empty text, not ${JSON.stringify(answer)}`];
+      : [
+          `the file held only the record, so the answer is empty text, not ${JSON.stringify(answer)}`,
+        ];
   }
 
   const pairs = withBreaks(answer);
@@ -1126,7 +1208,9 @@ export const judge = (scene: Scene, answer: string): ReadonlyArray<string> => {
     const allowed = blanks + spare.filter((line) => line === "").length;
 
     if (extra.length > allowed) {
-      problems.push(`${extra.length - allowed} more blank lines than a new block or a removed key leaves`);
+      problems.push(
+        `${extra.length - allowed} more blank lines than a new block or a removed key leaves`,
+      );
     }
   }
 
@@ -1227,8 +1311,12 @@ const othersIn = (lines: ReadonlyArray<Line>): ReadonlyArray<Other> =>
 /** The texts of one element as a `[[name]]` block: its header, a line per key, a block per table inside it. */
 const elementTexts = (root: Path, element: Rec): ReadonlyArray<string> => [
   `[[${dots(root)}]]`,
-  ...entries(element).flatMap(([key, child]) => (nonEmpty(child) ? [] : [`${bare(key)} = ${lit(child)}`])),
-  ...entries(element).flatMap(([key, child]) => (nonEmpty(child) ? blockTexts(root, [key], child) : [])),
+  ...entries(element).flatMap(([key, child]) =>
+    nonEmpty(child) ? [] : [`${bare(key)} = ${lit(child)}`],
+  ),
+  ...entries(element).flatMap(([key, child]) =>
+    nonEmpty(child) ? blockTexts(root, [key], child) : [],
+  ),
 ];
 
 export const arrayScene = (draw: Draw, spec: ArraySpec): Scene => {
@@ -1286,7 +1374,12 @@ export const arrayScene = (draw: Draw, spec: ArraySpec): Scene => {
 
       for (const [key, child] of entries(element)) {
         if (!nonEmpty(child)) {
-          lines.push(...assignment(c, bare(key), [], child).map((line): Line => ({ ...line, own: block([]) })));
+          lines.push(
+            ...assignment(c, bare(key), [], child).map((line): Line => ({
+              ...line,
+              own: block([]),
+            })),
+          );
         }
       }
 
@@ -1328,7 +1421,10 @@ export const arrayScene = (draw: Draw, spec: ArraySpec): Scene => {
               elements.length +
               elements.reduce(
                 (count, element) =>
-                  count + (isRec(element) ? entries(element).filter(([, child]) => nonEmpty(child)).length : 0),
+                  count +
+                  (isRec(element)
+                    ? entries(element).filter(([, child]) => nonEmpty(child)).length
+                    : 0),
                 0,
               ),
             spare: false,
@@ -1341,7 +1437,8 @@ export const arrayScene = (draw: Draw, spec: ArraySpec): Scene => {
                 exact(`[${bare(c.table)}]`),
                 {
                   label: "the array on one line",
-                  test: (line) => new RegExp(`^${escape(bare(c.name))} = \\[.*\\]$`, "u").test(line),
+                  test: (line) =>
+                    new RegExp(`^${escape(bare(c.name))} = \\[.*\\]$`, "u").test(line),
                 },
               ],
               blanks: 1,
@@ -1364,7 +1461,8 @@ export const arrayScene = (draw: Draw, spec: ArraySpec): Scene => {
             }
       : undefined;
 
-  const setting = spec.rules === true ? rules(`${draw.table}.${draw.name}`) : steps(`${draw.table}.${draw.name}`);
+  const setting =
+    spec.rules === true ? rules(`${draw.table}.${draw.name}`) : steps(`${draw.table}.${draw.name}`);
   const breaks = breaksFor(lines.length, spec.eol, spec.mixed === true, spec.final);
 
   return {

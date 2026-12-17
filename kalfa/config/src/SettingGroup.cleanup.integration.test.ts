@@ -18,6 +18,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, FileSystem } from "effect";
+
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
   type Arrival,
@@ -72,11 +73,19 @@ const turned = (draw: CleanupDraw, fault: Fault, turn: Turn) =>
       yield* holdsRace(onDisk, alone.answer, scene, turn, `${label}, the temp folder`);
       yield* holdsRace(inMemory, alone.answer, stand, turn, `${label}, in memory`);
 
-      expect(shown(onDisk.a), `${label}: A's answer, memory against the disk`).toEqual(shown(inMemory.a));
-      expect(shown(onDisk.b), `${label}: B's answer, memory against the disk`).toEqual(shown(inMemory.b));
+      expect(shown(onDisk.a), `${label}: A's answer, memory against the disk`).toEqual(
+        shown(inMemory.a),
+      );
+      expect(shown(onDisk.b), `${label}: B's answer, memory against the disk`).toEqual(
+        shown(inMemory.b),
+      );
       expect(onDisk.order, `${label}: the calls, memory against the disk`).toEqual(inMemory.order);
-      expect(onDisk.between, `${label}: between the writers, memory against the disk`).toEqual(inMemory.between);
-      expect(onDisk.after, `${label}: the disk after, memory against the disk`).toEqual(inMemory.after);
+      expect(onDisk.between, `${label}: between the writers, memory against the disk`).toEqual(
+        inMemory.between,
+      );
+      expect(onDisk.after, `${label}: the disk after, memory against the disk`).toEqual(
+        inMemory.after,
+      );
     }),
   );
 
@@ -93,9 +102,13 @@ const arrived = (draw: CleanupDraw, fault: Fault, arrival: Arrival) =>
       holdsCleanup(onDisk, alone.answer, scene, arrival, `${label}, the temp folder`);
       holdsCleanup(inMemory, alone.answer, stand, arrival, `${label}, in memory`);
 
-      expect(shown(onDisk.answer), `${label}: the answer, memory against the disk`).toEqual(shown(inMemory.answer));
+      expect(shown(onDisk.answer), `${label}: the answer, memory against the disk`).toEqual(
+        shown(inMemory.answer),
+      );
       expect(onDisk.order, `${label}: the calls, memory against the disk`).toEqual(inMemory.order);
-      expect(onDisk.after, `${label}: the disk after, memory against the disk`).toEqual(inMemory.after);
+      expect(onDisk.after, `${label}: the disk after, memory against the disk`).toEqual(
+        inMemory.after,
+      );
     }),
   );
 

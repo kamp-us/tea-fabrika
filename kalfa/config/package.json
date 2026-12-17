@@ -1,39 +1,12 @@
 {
   "name": "@kalfa/config",
   "version": "0.2.1",
-  "type": "module",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/config#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/config"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/config#readme",
-  "sideEffects": false,
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p ."
-  },
-  "devDependencies": {
-    "@arethetypeswrong/core": "catalog:",
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@kalfa/quality": "workspace:*",
-    "@kampus/vitest": "workspace:*",
-    "@types/node": "catalog:",
-    "effect": "catalog:",
-    "esbuild": "catalog:",
-    "fast-check": "catalog:",
-    "mdast-util-from-markdown": "catalog:",
-    "mdast-util-gfm": "catalog:",
-    "micromark-extension-gfm": "catalog:",
-    "publint": "catalog:",
-    "tsdown": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "files": [
     "dist",
@@ -42,6 +15,8 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./App": "./src/App.ts",
@@ -79,11 +54,36 @@
     },
     "access": "public"
   },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
   "dependencies": {
     "@decimalturn/toml-patch": "3.3.2",
     "@kalfa/diagnostics": "workspace:^",
     "ajv": "catalog:",
     "toml-eslint-parser": "catalog:"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "catalog:",
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@kampus/vitest": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "esbuild": "catalog:",
+    "fast-check": "catalog:",
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm": "catalog:",
+    "micromark-extension-gfm": "catalog:",
+    "publint": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "effect": "catalog:peers"

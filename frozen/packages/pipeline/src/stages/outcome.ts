@@ -131,7 +131,8 @@ export const wentWrong = (name: string): boolean => {
   return verb === "stuck" || verb === "ask" || (verb === "send" && who === "builder");
 };
 
-const literals = (words: readonly string[]) => Schema.Literals(words as readonly [string, ...string[]]);
+const literals = (words: readonly string[]) =>
+  Schema.Literals(words as readonly [string, ...string[]]);
 
 /**
  * A stage's outcomes, made from its words: the schema, every name it can

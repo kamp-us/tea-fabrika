@@ -49,8 +49,12 @@ export const Input = Schema.Struct({
   name: Schema.NonEmptyString,
   /** The entry's writer fields. When absent, the layer that writes the entry makes them. */
   origin: Schema.optionalKey(Origin),
-  limits: Schema.optionalKey(Schema.Struct({ recordBytes: Schema.Int.check(Schema.isGreaterThan(0)) })),
-  mail: Schema.optionalKey(Schema.Struct({ grants: Schema.Record(Schema.String, Schema.Array(Schema.String)) })),
+  limits: Schema.optionalKey(
+    Schema.Struct({ recordBytes: Schema.Int.check(Schema.isGreaterThan(0)) }),
+  ),
+  mail: Schema.optionalKey(
+    Schema.Struct({ grants: Schema.Record(Schema.String, Schema.Array(Schema.String)) }),
+  ),
   /** Which program may start which: a right the host hands in, never a declared setting or a recorded fact. */
   starts: Schema.optionalKey(Schema.Array(Schema.Struct({ source: Text, to: Text }))),
 });
@@ -131,5 +135,11 @@ export const Reply = Schema.TaggedUnion({
  * @category schemas
  */
 export const Failure = Schema.TaggedStruct("StartsError", {
-  reason: Schema.TaggedUnion({ Decode: {}, Missing: {}, Refused: {}, Storage: {}, Unreachable: {} }),
+  reason: Schema.TaggedUnion({
+    Decode: {},
+    Missing: {},
+    Refused: {},
+    Storage: {},
+    Unreachable: {},
+  }),
 });

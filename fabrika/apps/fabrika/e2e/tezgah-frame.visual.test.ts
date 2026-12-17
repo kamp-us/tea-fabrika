@@ -17,10 +17,29 @@
 //
 // The shots (plan, "Show it running"; AGENTS.md, "Shoot more than one layout") go to the folder
 // `SHOTS` names, only when it is set, named `tezgah-<state>-<layout>.png`.
-import { String as Str, pipe, Array as Arr, Effect, Formatter, Option, Predicate, Schema } from "effect";
-
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Effect,
+  Formatter,
+  Option,
+  Predicate,
+  Schema,
+} from "effect";
 import { describe, expect, it } from "vitest";
-import { browser, devServer, grant, home, profile, reader, suite, tab, waiting } from "./p14.test-support.ts";
+
+import {
+  browser,
+  devServer,
+  grant,
+  home,
+  profile,
+  reader,
+  suite,
+  tab,
+  waiting,
+} from "./p14.test-support.ts";
 import {
   differences,
   drawn,
@@ -66,18 +85,26 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
           const b = yield* browser;
           const { page } = yield* tab(yield* profile(b), dev.url);
           yield* promised(() => page.setViewportSize({ width: 1440, height: 900 }));
-          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(true);
+          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(
+            true,
+          );
           const r = yield* reader(h, dev);
           const pid = yield* tezgahPid(r);
           const ask = (n: number) => page.getByText(`close t${n}? (y/n)`, { exact: false });
 
           /** Waits until the tab draws tezgah's workspace and `shape` holds of it. */
-          const drawnAs = (shape: (tiles: number, view: Parameters<typeof differences>[0]) => boolean, label: string) =>
+          const drawnAs = (
+            shape: (tiles: number, view: Parameters<typeof differences>[0]) => boolean,
+            label: string,
+          ) =>
             settle(
               page,
               r,
               pid,
-              (view, d) => [...(shape(shown(view).length, view) ? [] : [`not yet ${label}`]), ...differences(view, d)],
+              (view, d) => [
+                ...(shape(shown(view).length, view) ? [] : [`not yet ${label}`]),
+                ...differences(view, d),
+              ],
               label,
             );
 
@@ -97,12 +124,19 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
 
                 if (pipe(bar.text, Str.includes("Esc cancel")) || tries >= 120) {
                   expect(bar.text, `the prefix line is up (${layout})`).toContain("Esc cancel");
-                  expect(bar.tiles, `arming the prefix moves, resizes or folds no tile (${layout})`).toEqual(
-                    idle.tiles,
-                  );
-                  expect(bar.height, `the armed bar keeps its idle height, one line (${layout})`).toBe(idle.height);
+                  expect(
+                    bar.tiles,
+                    `arming the prefix moves, resizes or folds no tile (${layout})`,
+                  ).toEqual(idle.tiles);
+                  expect(
+                    bar.height,
+                    `the armed bar keeps its idle height, one line (${layout})`,
+                  ).toBe(idle.height);
                   expect(bar.over, `the prefix line covers no tile (${layout})`).toEqual([]);
-                  expect(bar.ends, `prefix and Esc cancel are drawn whole at the two ends (${layout})`).toEqual([
+                  expect(
+                    bar.ends,
+                    `prefix and Esc cancel are drawn whole at the two ends (${layout})`,
+                  ).toEqual([
                     { text: "prefix", whole: true },
                     { text: "Esc cancel", whole: true },
                   ]);
@@ -121,9 +155,10 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
               yield* shoot(page, "prefix-armed", layout);
               yield* keys(page, "Escape");
               yield* Effect.sleep(QUIET);
-              expect(shown(yield* tezgahView(r, pid)), `L21: the prefix and Escape send nothing (${layout})`).toEqual(
-                shown(before),
-              );
+              expect(
+                shown(yield* tezgahView(r, pid)),
+                `L21: the prefix and Escape send nothing (${layout})`,
+              ).toEqual(shown(before));
             });
 
           /** C-b x on the focused tile asks; the ask is shot; n keeps the tile and sends nothing. */
@@ -137,10 +172,14 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
               yield* promised(() => ask(focus.n).first().waitFor({ timeout: 30_000 }));
               yield* shoot(page, "close-ask", layout);
               yield* keys(page, "n");
-              yield* promised(() => ask(focus.n).first().waitFor({ state: "detached", timeout: 30_000 }));
+              yield* promised(() =>
+                ask(focus.n).first().waitFor({ state: "detached", timeout: 30_000 }),
+              );
               yield* Effect.sleep(QUIET);
               const after = yield* tezgahView(r, pid);
-              expect(shown(after), `L21: n after the ask keeps every tile (${layout})`).toEqual(shown(before));
+              expect(shown(after), `L21: n after the ask keeps every tile (${layout})`).toEqual(
+                shown(before),
+              );
               expect(
                 differences(after, yield* drawn(page)),
                 `L21: the tab still draws tezgah's view (${layout})`,
@@ -157,7 +196,10 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
           yield* keys(page, "Control+b", "%");
 
           const side = yield* drawnAs(
-            (n, v) => n === 2 && !Predicate.isString(v.workspaces[0]!.layout) && v.workspaces[0]!.layout.dir === "row",
+            (n, v) =>
+              n === 2 &&
+              !Predicate.isString(v.workspaces[0]!.layout) &&
+              v.workspaces[0]!.layout.dir === "row",
             "two side by side",
           );
 
@@ -182,7 +224,9 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
           yield* keys(page, "Control+b", '"');
           yield* drawnAs(
             (n, v) =>
-              n === 2 && !Predicate.isString(v.workspaces[0]!.layout) && v.workspaces[0]!.layout.dir === "column",
+              n === 2 &&
+              !Predicate.isString(v.workspaces[0]!.layout) &&
+              v.workspaces[0]!.layout.dir === "column",
             "two stacked",
           );
           yield* shoot(page, "split-down", "stacked");
@@ -215,7 +259,10 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
               l.dir === "column" &&
               Arr.every(
                 l.parts,
-                (p) => !Predicate.isString(p.inner) && p.inner.dir === "row" && p.inner.parts.length === 2,
+                (p) =>
+                  !Predicate.isString(p.inner) &&
+                  p.inner.dir === "row" &&
+                  p.inner.parts.length === 2,
               )
             );
           }, "a 2x2");
@@ -248,18 +295,23 @@ describe("L21: the tab draws tezgah's workspace, and splits and closes by keys",
           expect(narrow.id, "L21: the quarter's new tile takes focus").not.toBe(quarter.id);
 
           const box = Option.getOrUndefined(
-            Arr.findFirst((yield* drawn(page)).regions, (x) => pipe(x.name, Str.endsWith(`, t${narrow.n}`))),
+            Arr.findFirst((yield* drawn(page)).regions, (x) =>
+              pipe(x.name, Str.endsWith(`, t${narrow.n}`)),
+            ),
           )?.box;
 
-          expect(box?.width ?? 0, "the narrow tile is too narrow to split again").toBeLessThan(2 * 220);
+          expect(box?.width ?? 0, "the narrow tile is too narrow to split again").toBeLessThan(
+            2 * 220,
+          );
           yield* keys(page, "Control+b", "%");
           yield* Effect.sleep(QUIET);
           const refused = yield* tezgahView(r, pid);
           expect(shown(refused), "L21: a split with no room sends nothing").toEqual(shown(five));
           const said = yield* drawn(page);
-          expect(said.polite, "L21: the refused split is said in the polite region, naming its tile").toContain(
-            `t${narrow.n}`,
-          );
+          expect(
+            said.polite,
+            "L21: the refused split is said in the polite region, naming its tile",
+          ).toContain(`t${narrow.n}`);
           expect(differences(refused, said), "L21: the tab still draws tezgah's view").toEqual([]);
           yield* shoot(page, "refused-split", "small-1024x700");
         }),
@@ -304,7 +356,9 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
               const server = ws.connectToServer();
               const read: Array<string> = [];
               wire.reads.push(read);
-              wire.sockets.push({ close: () => ws.close({ code: 4000, reason: "the law drops the socket" }) });
+              wire.sockets.push({
+                close: () => ws.close({ code: 4000, reason: "the law drops the socket" }),
+              });
               ws.onMessage((message) => {
                 const found = Predicate.isString(message) ? TEZGAH_READ.exec(message) : null;
 
@@ -315,13 +369,19 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
                 }
 
                 read.push(found[0]);
-                server.send(wire.hide ? pipe(message, Str.replace(TEZGAH_READ, `"stream":"${NOBODY}"`)) : message);
+                server.send(
+                  wire.hide
+                    ? pipe(message, Str.replace(TEZGAH_READ, `"stream":"${NOBODY}"`))
+                    : message,
+                );
               });
             }),
           );
           const { page } = yield* tab(profiled, dev.url);
           yield* promised(() => page.setViewportSize({ width: 1440, height: 900 }));
-          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(true);
+          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(
+            true,
+          );
           const r = yield* reader(h, dev);
           const pid = yield* tezgahPid(r);
           const words = /tezgah is not running for you yet/i;
@@ -333,7 +393,9 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
               page.evaluate(() => document.querySelector(".statusbar")?.textContent ?? ""),
             );
 
-            const opening = yield* promised(() => page.getByText("Opening", { exact: true }).count());
+            const opening = yield* promised(() =>
+              page.getByText("Opening", { exact: true }).count(),
+            );
 
             return { status, polite: (yield* drawn(page)).polite, opening };
           });
@@ -344,9 +406,10 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
 
             if ((words.test(now.status) && words.test(now.polite)) || tries >= 120) {
               const seen = `the page says ${Formatter.format(now)}, the tab read ${Formatter.format(wire.reads)}`;
-              expect(now.status, `R2: the status bar says tezgah is not running for this person; ${seen}`).toMatch(
-                words,
-              );
+              expect(
+                now.status,
+                `R2: the status bar says tezgah is not running for this person; ${seen}`,
+              ).toMatch(words);
               expect(now.polite, `R2: the polite region says it too; ${seen}`).toMatch(words);
               break;
             }
@@ -357,7 +420,9 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
           for (let k = 0; k < QUIET / 250; k++) {
             const now = yield* says;
             expect(now.opening, "R2: a tab with no tezgah never says Opening").toBe(0);
-            expect(now.status, "R2: the status bar keeps saying tezgah is not running").toMatch(words);
+            expect(now.status, "R2: the status bar keeps saying tezgah is not running").toMatch(
+              words,
+            );
             yield* Effect.sleep("250 millis");
           }
 
@@ -373,19 +438,29 @@ describe("Desk R: a tab whose person has no tezgah says so, and follows tezgah o
             page,
             r,
             pid,
-            (view, d) => [...(shown(view).length === 1 ? [] : ["not yet one tile"]), ...differences(view, d)],
+            (view, d) => [
+              ...(shown(view).length === 1 ? [] : ["not yet one tile"]),
+              ...differences(view, d),
+            ],
             "R2: after a redial, the tab follows its tezgah and draws workspace 1",
           );
 
           expect(shown(one), "R2: the tab draws tezgah's one tile").toHaveLength(1);
-          expect((yield* says).status, "R2: once tezgah is there, the status bar no longer says it is not").not.toMatch(
-            words,
-          );
+          expect(
+            (yield* says).status,
+            "R2: once tezgah is there, the status bar no longer says it is not",
+          ).not.toMatch(words);
           const read = Arr.filter(wire.reads, (x) => x.length > 0);
-          expect(read.length, "R2: the redial read the tab's tezgah again, on a new socket").toBeGreaterThan(before);
+          expect(
+            read.length,
+            "R2: the redial read the tab's tezgah again, on a new socket",
+          ).toBeGreaterThan(before);
 
           for (const streams of read) {
-            expect(streams, "R2: each dial reads the tab's own processes/tezgah:<person> once").toHaveLength(1);
+            expect(
+              streams,
+              "R2: each dial reads the tab's own processes/tezgah:<person> once",
+            ).toHaveLength(1);
           }
         }),
         context,

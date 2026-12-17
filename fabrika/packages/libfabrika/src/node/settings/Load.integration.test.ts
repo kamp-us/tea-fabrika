@@ -31,8 +31,8 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "../../settings/Declarations.ts";
 import * as Load from "./Load.ts";
 
@@ -120,7 +120,9 @@ const reason = (exit: Exit.Exit<unknown, unknown>) => {
 
   const fail = Option.getOrUndefined(Arr.findFirst(exit.cause.reasons, (r) => r._tag === "Fail"));
 
-  return fail?._tag === "Fail" && Schema.is(SettingsError)(fail.error) ? fail.error.reason : "not a SettingsError";
+  return fail?._tag === "Fail" && Schema.is(SettingsError)(fail.error)
+    ? fail.error.reason
+    : "not a SettingsError";
 };
 
 const text = (t: string): File => ({ _tag: "text", text: t });
@@ -137,7 +139,9 @@ const failures = fc.oneof(
   fc.record({
     kind: fc.constant("version" as const),
     in: fc.constant("repo"),
-    body: fc.integer({ min: 1, max: 40 }).map((major) => `fabrika-version = "${major}.0.0"\n[nope]\n`),
+    body: fc
+      .integer({ min: 1, max: 40 })
+      .map((major) => `fabrika-version = "${major}.0.0"\n[nope]\n`),
   }),
   fc.record({
     kind: fc.constant("scope" as const),
@@ -147,7 +151,12 @@ const failures = fc.oneof(
   fc.record({
     kind: fc.constant("unknown" as const),
     in: fc.constantFrom("repo", "person"),
-    body: fc.constantFrom("[nope]\n", "[instance]\nprot = 18800\n", "telemetry = false\n", '[pack.x]\nfrom = "./x"\n'),
+    body: fc.constantFrom(
+      "[nope]\n",
+      "[instance]\nprot = 18800\n",
+      "telemetry = false\n",
+      '[pack.x]\nfrom = "./x"\n',
+    ),
   }),
   fc.record({
     kind: fc.constant("invalid" as const),
@@ -157,33 +166,42 @@ const failures = fc.oneof(
       .map((p) => `[instance]\nport = ${p}\n`),
   }),
   // T878 L2 in RepositoriesGit.test.ts replaces the repo disk-read refusal: Load receives bytes.
-  fc.record({ kind: fc.constant("read" as const), in: fc.constant("person"), body: fc.constant("") }),
+  fc.record({
+    kind: fc.constant("read" as const),
+    in: fc.constant("person"),
+    body: fc.constant(""),
+  }),
 );
 
 describe("L11, no failed load reaches build, Alchemy startup or the settings-start write", () => {
   it("each failure stops the start with its reason, even when a flag or env sets the same key", () =>
     fc.assert(
-      fc.asyncProperty(failures, fc.option(port, { nil: undefined }), fc.boolean(), async (failure, over, viaEnv) => {
-        const bad: File = failure.kind === "read" ? { _tag: "folder" } : text(failure.body);
-        const good = text("");
+      fc.asyncProperty(
+        failures,
+        fc.option(port, { nil: undefined }),
+        fc.boolean(),
+        async (failure, over, viaEnv) => {
+          const bad: File = failure.kind === "read" ? { _tag: "folder" } : text(failure.body);
+          const good = text("");
 
-        // L7: a flag or env value for the port does not excuse the file's own value.
-        const override =
-          over === undefined
-            ? {}
-            : viaEnv
-              ? { env: { FABRIKA_INSTANCE_PORT: String(over) } }
-              : { flags: { "instance.port": String(over) } };
+          // L7: a flag or env value for the port does not excuse the file's own value.
+          const override =
+            over === undefined
+              ? {}
+              : viaEnv
+                ? { env: { FABRIKA_INSTANCE_PORT: String(over) } }
+                : { flags: { "instance.port": String(over) } };
 
-        const { exit, counts } = await start(
-          failure.in === "repo" ? bad : good,
-          failure.in === "person" ? bad : good,
-          override,
-        );
+          const { exit, counts } = await start(
+            failure.in === "repo" ? bad : good,
+            failure.in === "person" ? bad : good,
+            override,
+          );
 
-        expect(reason(exit), `${failure.in}: ${failure.body}`).toBe(failure.kind);
-        expect(counts).toEqual({ build: 0, alchemy: 0, write: 0 });
-      }),
+          expect(reason(exit), `${failure.in}: ${failure.body}`).toBe(failure.kind);
+          expect(counts).toEqual({ build: 0, alchemy: 0, write: 0 });
+        },
+      ),
       check,
     ));
 
@@ -197,7 +215,11 @@ describe("L11, no failed load reaches build, Alchemy startup or the settings-sta
     return fc.assert(
       fc.asyncProperty(
         file,
-        fc.constantFrom({ _tag: "missing" as const }, text(""), text('fabrika-version = "0.0.0"\n')),
+        fc.constantFrom(
+          { _tag: "missing" as const },
+          text(""),
+          text('fabrika-version = "0.0.0"\n'),
+        ),
         fc.option(port, { nil: undefined }),
         fc.option(port, { nil: undefined }),
         async (person, repo, flag, env) => {
@@ -210,14 +232,21 @@ describe("L11, no failed load reaches build, Alchemy startup or the settings-sta
           expect(Exit.isSuccess(exit)).toBe(true);
 
           if (Exit.isSuccess(exit)) {
-            const fromFile = person._tag === "text" ? /port = (\d+)/.exec(person.text)?.[1] : undefined;
+            const fromFile =
+              person._tag === "text" ? /port = (\d+)/.exec(person.text)?.[1] : undefined;
             const want = flag ?? env ?? (fromFile === undefined ? DEFAULT : Number(fromFile));
             expect(exit.value.values.port).toBe(want);
             expect(exit.value.snapshot.values["instance.port"]).toBe(want);
             const origin = exit.value.snapshot.origins["instance.port"];
 
             const tag =
-              flag !== undefined ? "flag" : env !== undefined ? "env" : fromFile !== undefined ? "file" : "default";
+              flag !== undefined
+                ? "flag"
+                : env !== undefined
+                  ? "env"
+                  : fromFile !== undefined
+                    ? "file"
+                    : "default";
 
             expect(origin?._tag).toBe(tag);
 
@@ -265,12 +294,20 @@ it("T753 L8 one load reads each source once, checks the repo first and reports s
           Load.load({
             person: { path: PERSON, name: PERSON },
             ...(v.selected
-              ? { repo: { text: `fabrika-version = "${v.newer ? "1.0.0" : "0.0.0"}"\n`, name: REPO } }
+              ? {
+                  repo: {
+                    text: `fabrika-version = "${v.newer ? "1.0.0" : "0.0.0"}"\n`,
+                    name: REPO,
+                  },
+                }
               : {}),
             version: "0.0.0",
             flags: v.override ? { "instance.port": String(fileValue) } : {},
             env: {},
-          }).pipe(Effect.exit, Effect.provide(Layer.mergeAll(fs, TomlParser.layer, Digest.layerWebCrypto))),
+          }).pipe(
+            Effect.exit,
+            Effect.provide(Layer.mergeAll(fs, TomlParser.layer, Digest.layerWebCrypto)),
+          ),
         );
 
         expect(Exit.isSuccess(exit)).toBe(!(v.selected && v.newer));
@@ -287,11 +324,17 @@ it("T753 L8 one load reads each source once, checks the repo first and reports s
             expect(exit.value.values.port).toBe(wanted);
             expect(exit.value.snapshot.values["instance.port"]).toBe(wanted);
             const rows = Reference.rows(Declarations.all, exit.value.snapshot);
-            const row = Option.getOrThrow(Arr.findFirst(rows, (r) => r.path === Declarations.port.path));
+            const row = Option.getOrThrow(
+              Arr.findFirst(rows, (r) => r.path === Declarations.port.path),
+            );
             expect(row.value).toBe(wanted);
-            expect(row.origin._tag).toBe(v.override ? "flag" : v.personPresent ? "file" : "default");
+            expect(row.origin._tag).toBe(
+              v.override ? "flag" : v.personPresent ? "file" : "default",
+            );
             const report = Print.report(rows, { all: v.all });
-            expect(Function.pipe(report, Str.includes(`${row.path} =`))).toBe(v.all || row.origin._tag !== "default");
+            expect(Function.pipe(report, Str.includes(`${row.path} =`))).toBe(
+              v.all || row.origin._tag !== "default",
+            );
             expect(touched).toEqual([PERSON]);
           }
         }
@@ -415,7 +458,9 @@ it.effect.prop(
   ({ bad, value }) =>
     Effect.gen(function* () {
       let started = false;
-      const fs = FileSystem.layerNoop({ readFileString: () => Effect.succeed(`[desktop]\nlink-ttl = ${bad}\n`) });
+      const fs = FileSystem.layerNoop({
+        readFileString: () => Effect.succeed(`[desktop]\nlink-ttl = ${bad}\n`),
+      });
 
       const exit = yield* Load.load({
         person: { path: "person.toml", name: "person.toml" },

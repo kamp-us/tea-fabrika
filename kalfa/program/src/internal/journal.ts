@@ -3,6 +3,7 @@ import { memoryJournal } from "@demlik/tea/mem";
 import { eventSourcedStore, type FencedJournal } from "@demlik/tea/persistence";
 import { Effect, type Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import type { Opened, OpenedTypeId } from "../Journal.ts";
 import { logged, type Model } from "./machine.ts";
 import { claim, type Open, owned } from "./owned.ts";
@@ -64,11 +65,13 @@ export const openOn = (
   guard: Guard,
   id?: string,
 ): Effect.Effect<Opened> =>
-  Effect.flatMap(id === undefined ? Effect.sync(() => SecureRandom.uuidV4Unsafe()) : Effect.succeed(id), (chosen) =>
-    Effect.map(
-      Effect.promise(() => claim(journal, stream, chosen, guard)),
-      (open) => new Log({ journal, key: stream, name, guard, open }),
-    ),
+  Effect.flatMap(
+    id === undefined ? Effect.sync(() => SecureRandom.uuidV4Unsafe()) : Effect.succeed(id),
+    (chosen) =>
+      Effect.map(
+        Effect.promise(() => claim(journal, stream, chosen, guard)),
+        (open) => new Log({ journal, key: stream, name, guard, open }),
+      ),
   );
 
 /** The text journal and the key an opened place holds. A place made by anything else is a defect. */
@@ -128,7 +131,9 @@ const guarded = (store: FencedLog, guard: Guard, check: () => void): FencedLog =
  * on a log that held records is work run again. Boot is every read before the life's first write: the engine reads the log again later, and
  * then finds the life's own records. The life sees the log through its open (`owned`), so a write after a newer open is refused.
  */
-export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly found: () => boolean } => {
+export const lifeOn = (
+  opened: Opened,
+): { readonly store: Store<Model>; readonly found: () => boolean } => {
   const log = logOf(opened);
   const journal = owned(log.journal, log.key, log.name, log.open);
   let found = false;
@@ -150,7 +155,8 @@ export const lifeOn = (opened: Opened): { readonly store: Store<Model>; readonly
         return answer;
       },
       append: (stream, records) => writing(() => journal.append(stream, records)),
-      appendFenced: (stream, records, expected) => writing(() => journal.appendFenced(stream, records, expected)),
+      appendFenced: (stream, records, expected) =>
+        writing(() => journal.appendFenced(stream, records, expected)),
       close: () => journal.close(),
     },
     log.key,
@@ -178,7 +184,9 @@ export const onceMore =
       return await call();
     } catch (error) {
       if (error instanceof StoreConflictError) {
-        throw new Error(`the journal ${stream} conflicted twice in a row with no newer open`, { cause: error });
+        throw new Error(`the journal ${stream} conflicted twice in a row with no newer open`, {
+          cause: error,
+        });
       }
 
       throw error;

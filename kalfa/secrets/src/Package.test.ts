@@ -6,9 +6,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import { parseSync } from "oxc-parser";
+
 import * as Errors from "./Errors.ts";
 import * as Secrets from "./index.ts";
 import * as MemoryStore from "./MemoryStore.ts";
@@ -28,7 +30,9 @@ const PERMISSIONS = ["@kal", "fa/permissions"].join("");
 
 /** The dev dependencies but the shared test settings and Permissions. */
 const devOnly = (deps: Readonly<Record<string, string>>) =>
-  Object.fromEntries(Object.entries(deps).filter(([name]) => name !== QUALITY && name !== PERMISSIONS));
+  Object.fromEntries(
+    Object.entries(deps).filter(([name]) => name !== QUALITY && name !== PERMISSIONS),
+  );
 
 const root = join(import.meta.dirname, "..");
 
@@ -38,13 +42,18 @@ const Manifest = Schema.Struct({
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.Record(Schema.String, Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) })),
+  peerDependenciesMeta: Schema.Record(
+    Schema.String,
+    Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) }),
+  ),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
 });
 
 const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
@@ -83,9 +92,16 @@ it("P1 scenario: the manifest is a private package with three dependencies, the 
     [part("@kal", "fa/diagnostics")]: "workspace:*",
     [part("@kal", "fa/ledger")]: "workspace:*",
   });
-  expect(found.devDependencies["oxc-parser"], "the parser L13 reads imports with is a dev dependency").toBe("catalog:");
   expect(
-    [devOnly(found.devDependencies), found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
+    found.devDependencies["oxc-parser"],
+    "the parser L13 reads imports with is a dev dependency",
+  ).toBe("catalog:");
+  expect(
+    [
+      devOnly(found.devDependencies),
+      found.peerDependencies,
+      found.optionalDependencies ?? {},
+    ].flatMap((each) =>
       Object.keys(each).filter(
         (name) =>
           name === part("@kal", "fa/config") ||
@@ -95,21 +111,23 @@ it("P1 scenario: the manifest is a private package with three dependencies, the 
     ),
     "and only a dependency",
   ).toEqual([]);
-  expect(found.devDependencies[PERMISSIONS], "Permissions is a dev dependency, from this workspace").toBe(
-    "workspace:*",
-  );
   expect(
-    [found.dependencies ?? {}, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
-      Object.keys(each).filter((name) => name === PERMISSIONS),
+    found.devDependencies[PERMISSIONS],
+    "Permissions is a dev dependency, from this workspace",
+  ).toBe("workspace:*");
+  expect(
+    [found.dependencies ?? {}, found.peerDependencies, found.optionalDependencies ?? {}].flatMap(
+      (each) => Object.keys(each).filter((name) => name === PERMISSIONS),
     ),
     "and in no other list",
   ).toEqual([]);
-  expect(Object.keys(found.peerDependencies).toSorted(), "effect and the two test tools are the peers").toEqual([
-    "@effect/vitest",
-    "effect",
-    "vitest",
-  ]);
-  expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({ optional: true });
+  expect(
+    Object.keys(found.peerDependencies).toSorted(),
+    "effect and the two test tools are the peers",
+  ).toEqual(["@effect/vitest", "effect", "vitest"]);
+  expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({
+    optional: true,
+  });
   expect(found.peerDependenciesMeta["vitest"], "and so is vitest").toEqual({ optional: true });
   expect(found.peerDependenciesMeta["effect"]?.optional, "effect is not").not.toBe(true);
   expect(found.exports, "the entry points, each to its source file").toEqual({
@@ -136,7 +154,9 @@ it("E1 scenario: the root entry point gives the Store and Recorder modules, the 
   expect(Secrets.RecordFailed, "a recorder that cannot write").toBe(Errors.RecordFailed);
   expect(Errors.SecretsRefused, "the refusal is a class its file makes").toBeTypeOf("function");
   expect(Secrets.SecretsRefused, "a use the ledger refused").toBe(Errors.SecretsRefused);
-  expect(Errors.NameTaken, "the name's item is taken: a class its file makes").toBeTypeOf("function");
+  expect(Errors.NameTaken, "the name's item is taken: a class its file makes").toBeTypeOf(
+    "function",
+  );
   expect(Secrets.NameTaken, "a generate on an item that holds something").toBe(Errors.NameTaken);
   expect(Errors.StoreCannot, "the store will not: a class its file makes").toBeTypeOf("function");
   expect(Secrets.StoreCannot, "a store that will not make the key").toBe(Errors.StoreCannot);
@@ -153,7 +173,14 @@ it("E4 scenario: the root entry point gives the Signature, Signer, SigningKey an
 });
 
 /** The names the core may import from the Ledger: its error classes, and nothing else (decision 0105). */
-const LEDGER_NAMES = ["AdmissionRefused", "BadRow", "IdReused", "StorageFailed", "TooBig", "Unreachable"];
+const LEDGER_NAMES = [
+  "AdmissionRefused",
+  "BadRow",
+  "IdReused",
+  "StorageFailed",
+  "TooBig",
+  "Unreachable",
+];
 
 /** One import or re-export of a source file: where from, and how. */
 interface Import {
@@ -166,12 +193,17 @@ interface Import {
 
 /** What an import entry takes: its name, `*` for a namespace or a whole re-export, or `default`. */
 const taken = (name: { readonly kind: string; readonly name: string | null }): string =>
-  name.kind === "Name" && name.name !== null ? name.name : name.kind === "Default" ? "default" : "*";
+  name.kind === "Name" && name.name !== null
+    ? name.name
+    : name.kind === "Default"
+      ? "default"
+      : "*";
 
 /** The package's source files: every `.ts` under `src` that is no test and no test support. */
 const sources = (): ReadonlyArray<string> =>
   readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).filter(
-    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+    (file) =>
+      file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
   );
 
 /** Every import and re-export declaration of one file, read by a real TypeScript parser (oxc's: TypeScript 7 ships none callable in process). */
@@ -195,7 +227,9 @@ const importsOf = (file: string): ReadonlyArray<Import> => {
     }),
     ...module.staticExports.flatMap((each) =>
       each.entries.flatMap((entry) =>
-        entry.moduleRequest === null ? [] : [{ from: entry.moduleRequest.value, names: [taken(entry.importName)] }],
+        entry.moduleRequest === null
+          ? []
+          : [{ from: entry.moduleRequest.value, names: [taken(entry.importName)] }],
       ),
     ),
   ];
@@ -218,7 +252,9 @@ it("L13 scenario: the core imports only the Ledger's six error classes, by name,
   const CORE_PACKAGES = [part("@kal", "fa/config"), part("@kal", "fa/diagnostics")];
   const files = sources();
 
-  expect(files, "the files the law reads").toEqual(expect.arrayContaining(["Errors.ts", SLOTS, ...STORES]));
+  expect(files, "the files the law reads").toEqual(
+    expect.arrayContaining(["Errors.ts", SLOTS, ...STORES]),
+  );
 
   for (const file of files) {
     for (const { from, names, dynamic = false } of importsOf(file)) {
@@ -235,9 +271,10 @@ it("L13 scenario: the core imports only the Ledger's six error classes, by name,
       const ledger = from === LEDGER || from.startsWith(`${LEDGER}/`);
 
       if (!ledger) {
-        expect(file, `${where}: the ledger entry point takes the Ledger and nothing else of this repository`).not.toBe(
-          SLOTS,
-        );
+        expect(
+          file,
+          `${where}: the ledger entry point takes the Ledger and nothing else of this repository`,
+        ).not.toBe(SLOTS);
         expect(
           CORE_PACKAGES.some((each) => from === each || from.startsWith(`${each}/`)),
           `${where}: only the settings engine and the diagnostics package besides the Ledger`,

@@ -3,6 +3,7 @@
 // format replaces JSON-RPC with no change to the stream functions.
 import { assert, expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Predicate, Schema, Stream } from "effect";
+
 import { Format, FormatError, Transport } from "./index.ts";
 import {
   between,
@@ -47,11 +48,10 @@ it.effect.prop(
 
         frames.forEach((frame, index) => {
           const each = parsed(frame);
-          expect(Object.keys(each).sort(), `${name}: the notification has these keys and no other`).toEqual([
-            "jsonrpc",
-            "method",
-            "params",
-          ]);
+          expect(
+            Object.keys(each).sort(),
+            `${name}: the notification has these keys and no other`,
+          ).toEqual(["jsonrpc", "method", "params"]);
           expect(each.jsonrpc, name).toBe("2.0");
           expect(each.method, name).toBe("value");
 
@@ -74,7 +74,11 @@ it.effect.prop(
           ).toEqual([]);
 
           const written: unknown = Schema.encodeSync(Schema.toCodecJson(schema))(values[index]);
-          assert.deepStrictEqual(params.value, written, `${name}: the value is the codec's writing`);
+          assert.deepStrictEqual(
+            params.value,
+            written,
+            `${name}: the value is the codec's writing`,
+          );
         });
       }
     }).pipe(Effect.provide(Format.layerJsonRpc)),
@@ -110,9 +114,10 @@ it.effect.prop(
   (drawn) =>
     Effect.gen(function* () {
       const refused = refusedFrames(drawn);
-      expect(Arr.dedupe(refused.map(({ klass }) => klass)), "every class (f) to (k) is reached").toEqual([
-        ...FRAME_CLASSES,
-      ]);
+      expect(
+        Arr.dedupe(refused.map(({ klass }) => klass)),
+        "every class (f) to (k) is reached",
+      ).toEqual([...FRAME_CLASSES]);
 
       for (const { name, frame, reason } of refused) {
         const seen: Array<unknown> = [];
@@ -197,26 +202,27 @@ it.effect.prop(
 );
 
 /** A value no JSON holds: a BigInt, alone or inside a struct or an array, or a structure that holds itself. */
-const unwritable: Arbitrary.Arbitrary<ReadonlyArray<{ readonly name: string; readonly value: unknown }>> =
-  Arbitrary.all({
-    n: Arbitrary.schema(Schema.BigInt),
-    key: word,
-  }).pipe(
-    Arbitrary.map(({ n, key }) => {
-      const cycle: Record<string, unknown> = { [key]: 1 };
-      cycle.self = cycle;
-      const loop: Array<unknown> = [key];
-      loop.push(loop);
+const unwritable: Arbitrary.Arbitrary<
+  ReadonlyArray<{ readonly name: string; readonly value: unknown }>
+> = Arbitrary.all({
+  n: Arbitrary.schema(Schema.BigInt),
+  key: word,
+}).pipe(
+  Arbitrary.map(({ n, key }) => {
+    const cycle: Record<string, unknown> = { [key]: 1 };
+    cycle.self = cycle;
+    const loop: Array<unknown> = [key];
+    loop.push(loop);
 
-      return [
-        { name: "a BigInt", value: n },
-        { name: "a BigInt in a struct", value: { [key]: n } },
-        { name: "a BigInt in an array", value: [key, n] },
-        { name: "an object that holds itself", value: cycle },
-        { name: "an array that holds itself", value: loop },
-      ];
-    }),
-  );
+    return [
+      { name: "a BigInt", value: n },
+      { name: "a BigInt in a struct", value: { [key]: n } },
+      { name: "a BigInt in an array", value: [key, n] },
+      { name: "an object that holds itself", value: cycle },
+      { name: "an array that holds itself", value: loop },
+    ];
+  }),
+);
 
 // F6. Plant: write a value no JSON holds as `null` or as its text; let the throw of the JSON writer escape as a defect; give the
 // failure another reason than `value`.

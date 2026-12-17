@@ -26,6 +26,7 @@ import { RateLimiter } from "effect/persistence/RateLimiter";
 import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
+
 import { type Access, admitted, MemberEvent, Saw } from "../access/Access.ts";
 import { foldAccess } from "../access/AccessFold.ts";
 import { ClientManager, type Written } from "../access/ClientManager.ts";
@@ -70,7 +71,14 @@ import { AdmissionError, Admissions } from "../transport/Admissions.ts";
 import { type CheckedHello, checkHello, type WebCryptoError } from "../transport/Hello.ts";
 import { type Checked, KeyLine, verifySshsig } from "../transport/Sshsig.ts";
 import { PasskeyLine, passkeyRp } from "../transport/Webauthn.ts";
-import { Admission, Answer, Attached, Hello, RateCountFailure, RateRefusal } from "../transport/Wire.ts";
+import {
+  Admission,
+  Answer,
+  Attached,
+  Hello,
+  RateCountFailure,
+  RateRefusal,
+} from "../transport/Wire.ts";
 import { GatewayError, Storage } from "./GatewayError.ts";
 import { gatewayNonce } from "./GatewayNonce.ts";
 import { gatewayStore } from "./GatewayStore.ts";
@@ -275,7 +283,12 @@ const ClientRecipient = Recipient.cases.client;
  * What the door trusts about a connection, from the object that holds its socket, never from the
  * client: the url, the tab and the key's fingerprint, and the socket's session when there is one.
  */
-type Trusted = { readonly url: string; readonly tab: string; readonly name: string; readonly session?: string };
+type Trusted = {
+  readonly url: string;
+  readonly tab: string;
+  readonly name: string;
+  readonly session?: string;
+};
 
 const SpanRead = Schema.Struct({
   chain: Chain,
@@ -317,9 +330,15 @@ type Options<A, RNext, RDeliver, RNotify> = {
   readonly write?: <B, E, R>(work: Effect.Effect<B, E, R>) => Effect.Effect<B, E, R>;
   readonly policy?: (
     process: string,
-  ) => Effect.Effect<{ readonly inputs: ReadonlyArray<string>; readonly events: ReadonlyArray<string> }, LedgerError>;
+  ) => Effect.Effect<
+    { readonly inputs: ReadonlyArray<string>; readonly events: ReadonlyArray<string> },
+    LedgerError
+  >;
   readonly isLive?: (process: string) => Effect.Effect<boolean, LedgerError>;
-  readonly open?: (process: string, client: string) => Effect.Effect<Schema.Json, LedgerError, RDeliver>;
+  readonly open?: (
+    process: string,
+    client: string,
+  ) => Effect.Effect<Schema.Json, LedgerError, RDeliver>;
   /**
    * Watches `pid` under the caller's `ref` for `to`, the recipient the door built from the checked
    * connection. The door never builds `to` from params.
@@ -330,7 +349,11 @@ type Options<A, RNext, RDeliver, RNotify> = {
     to: typeof ClientRecipient.Type,
     from: From,
   ) => Effect.Effect<void, ProcessError | LedgerError, RDeliver>;
-  readonly wait?: (stream: string, after: number, reader: string) => Effect.Effect<unknown, LedgerError>;
+  readonly wait?: (
+    stream: string,
+    after: number,
+    reader: string,
+  ) => Effect.Effect<unknown, LedgerError>;
   readonly nextProcess: () => Effect.Effect<string, never, RNext>;
   /**
    * Whether the program behind `process` has room for this input's message and its step, placed
@@ -365,7 +388,10 @@ type Options<A, RNext, RDeliver, RNotify> = {
     RDeliver
   >;
   readonly notify: (client: string, news: News) => Effect.Effect<void, LedgerError, RNotify>;
-  readonly audit?: (process: string, message: A) => Effect.Effect<Schema.Json, Audit.AuditError, RDeliver>;
+  readonly audit?: (
+    process: string,
+    message: A,
+  ) => Effect.Effect<Schema.Json, Audit.AuditError, RDeliver>;
   readonly inputs: {
     readonly schema: Schema.Codec<A, unknown>;
     readonly personOnly: ReadonlyArray<string>;
@@ -375,7 +401,9 @@ type Options<A, RNext, RDeliver, RNotify> = {
   readonly events: { readonly personOnly: ReadonlyArray<string> };
 };
 
-const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: Options<A, RNext, RDeliver, RNotify>) {
+const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(
+  options: Options<A, RNext, RDeliver, RNotify>,
+) {
   const [initialWaiting] = Waiting.machine.init(null, options.waiting);
   const context = yield* Effect.context<RNext | RDeliver | RNotify>();
   const ledger = yield* Ledger;
@@ -406,11 +434,16 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
   const checking = new Map<ConnectionId, Set<{ current: boolean }>>();
   const turn = options.turn ?? (yield* Semaphore.make(1));
   const write = options.write ?? turn.withPermit;
-  const flush = sink.flush.pipe(Effect.provideService(RecordManager, records), Effect.provideService(Archive, archive));
+  const flush = sink.flush.pipe(
+    Effect.provideService(RecordManager, records),
+    Effect.provideService(Archive, archive),
+  );
   const clock = Effect.clockWith((c) => c.currentTimeMillis);
 
   const notify = Effect.fn("gateway.notify")(function* (client: string, news: News) {
-    const result = yield* Effect.exit(options.notify(client, news).pipe(Effect.provideContext(context)));
+    const result = yield* Effect.exit(
+      options.notify(client, news).pipe(Effect.provideContext(context)),
+    );
     yield* Effect.annotateCurrentSpan("fab.gateway.notified", Exit.isSuccess(result));
   });
 
@@ -445,7 +478,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
     const key = checkedKey ?? (yield* fingerprint(raw, false));
 
-    return Writer.cases[identity.as === "agent" ? "agent" : "person"].make({ key, for: identity.person });
+    return Writer.cases[identity.as === "agent" ? "agent" : "person"].make({
+      key,
+      for: identity.person,
+    });
   });
 
   const sessions = yield* Effect.service(SessionManager).pipe(
@@ -528,7 +564,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     }
 
     // initialize saved this fingerprint only after checking the signed hello against the raw key.
-    return { attached: { ...attached, identity: { ...identity, key: attached.identity.key } }, raw };
+    return {
+      attached: { ...attached, identity: { ...identity, key: attached.identity.key } },
+      raw,
+    };
   });
 
   const online = Effect.fnUntraced(function* (client: ConnectionId) {
@@ -584,7 +623,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       Effect.fnUntraced(function* (attempt: { current: boolean }) {
         const until = yield* silent(nonces.check(client, hello.nonce));
 
-        return until === null ? no("bad_nonce") : yield* initializeChecked(client, hello, trusted, until, attempt);
+        return until === null
+          ? no("bad_nonce")
+          : yield* initializeChecked(client, hello, trusted, until, attempt);
       }),
       (attempt) =>
         Effect.sync(() => {
@@ -788,7 +829,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     const taken = yield* store.atomic(() => {
       const live = waiting(at);
       const accepted = live.rows.filter((r) => !("reason" in admitted(members, r.key)));
-      saveWaiting(stepWaiting(live, Waiting.Msg.cases.accepted.make({ keys: accepted.map((r) => r.key) })));
+      saveWaiting(
+        stepWaiting(live, Waiting.Msg.cases.accepted.make({ keys: accepted.map((r) => r.key) })),
+      );
 
       return accepted;
     });
@@ -803,7 +846,11 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
   const knock = Effect.fnUntraced(function* (
     client: ConnectionId,
-    params: { readonly label: string; readonly pass?: string | null; readonly as?: "window" | "agent" | "hands" },
+    params: {
+      readonly label: string;
+      readonly pass?: string | null;
+      readonly as?: "window" | "agent" | "hands";
+    },
   ) {
     const attached = yield* attachment(client);
 
@@ -823,7 +870,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           location: options.location,
           has: attached.hello.has,
           as: params.as ?? "window",
-          code: Str.padStart(6, "0")(Str.slice(-6)(String(crypto.getRandomValues(new Uint32Array(1))[0] ?? 0))),
+          code: Str.padStart(
+            6,
+            "0",
+          )(Str.slice(-6)(String(crypto.getRandomValues(new Uint32Array(1))[0] ?? 0))),
           pass: params.pass ?? null,
           at,
         }),
@@ -835,7 +885,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     });
 
     // The positive cap keeps the row this knock just wrote.
-    const row = Option.getOrThrow(Option.fromUndefinedOr(state.rows.find((r) => r.key === attached.key)));
+    const row = Option.getOrThrow(
+      Option.fromUndefinedOr(state.rows.find((r) => r.key === attached.key)),
+    );
 
     // Register first, then check: a grant that drained before this row existed is seen here.
     // An empty project has no members and nobody to admit, and reading it here must not found one.
@@ -888,7 +940,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       const attached = store.get(`client/${client}`, Attached);
 
       if (attached?._tag === "waiting") {
-        saveWaiting(stepWaiting(waiting(at), Waiting.Msg.cases.leave.make({ key: attached.key, client })));
+        saveWaiting(
+          stepWaiting(waiting(at), Waiting.Msg.cases.leave.make({ key: attached.key, client })),
+        );
       }
 
       forget(client);
@@ -898,7 +952,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
   const enrollment = Effect.fnUntraced(function* (binding: typeof Enrollment.Type) {
     const nonce = random();
-    yield* store.atomic(() => store.set(`enrollment/${binding.id}`, Enrolled, { binding, nonce, used: false }));
+    yield* store.atomic(() =>
+      store.set(`enrollment/${binding.id}`, Enrolled, { binding, nonce, used: false }),
+    );
 
     return nonce;
   });
@@ -964,7 +1020,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
   });
 
   const grant = Effect.fnUntraced(function* (input: unknown) {
-    const decoded = Schema.decodeUnknownResult(Schema.Struct({ text: Schema.String, armored: Schema.String }))(input);
+    const decoded = Schema.decodeUnknownResult(
+      Schema.Struct({ text: Schema.String, armored: Schema.String }),
+    )(input);
 
     if (Result.isFailure(decoded)) {
       return GrantReply.cases.refused.make({ reason: "bad_signature" });
@@ -1000,7 +1058,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
         }),
       ]);
 
-    const signers = [...members.keys.keys()].filter((key) => Schema.is(KeyLine)(key) || Schema.is(PasskeyLine)(key));
+    const signers = [...members.keys.keys()].filter(
+      (key) => Schema.is(KeyLine)(key) || Schema.is(PasskeyLine)(key),
+    );
     let verified: typeof Checked.Type | null = null;
 
     for (const signer of signers) {
@@ -1083,7 +1143,12 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           }),
         );
 
-        if (proof._tag !== "passkey" || proof.origin !== pass.origin || proof.be !== pass.be || proof.bs !== pass.bs) {
+        if (
+          proof._tag !== "passkey" ||
+          proof.origin !== pass.origin ||
+          proof.be !== pass.be ||
+          proof.bs !== pass.bs
+        ) {
           return GrantReply.cases.refused.make({ reason: "bad_enrollment" });
         }
 
@@ -1169,7 +1234,11 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       yield* store.atomic(() => {
         store.set(`change/${value.id}`, Receipt, { text, armored, reply });
 
-        if (c._tag === "added" && c.add.adds._tag === "person" && c.add.adds.passkey !== undefined) {
+        if (
+          c._tag === "added" &&
+          c.add.adds._tag === "person" &&
+          c.add.adds.passkey !== undefined
+        ) {
           const old = store.get(`enrollment/${value.id}`, Enrolled);
 
           if (old !== null) {
@@ -1234,7 +1303,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       return GrantReply.cases.refused.make({ reason: "person_only" });
     }
 
-    const params = Schema.decodeUnknownResult(Schema.Struct({ key: Schema.String, saw: Saw }))(input);
+    const params = Schema.decodeUnknownResult(Schema.Struct({ key: Schema.String, saw: Saw }))(
+      input,
+    );
 
     if (Result.isFailure(params) || (Predicate.isReadonlyObject(input) && reserved(input))) {
       return GrantReply.cases.refused.make({ reason: "bad_input" });
@@ -1255,11 +1326,17 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       options.wait === undefined
         ? yield* ledger.wait(stream, after)
         : yield* options.wait(stream, after, reader).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Schema.TaggedUnion({ ready: { rev: Schema.Int }, parked: {} }))),
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.TaggedUnion({ ready: { rev: Schema.Int }, parked: {} }),
+              ),
+            ),
             Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
           );
 
-    return waited._tag === "parked" ? Answer.cases.parked.make({ stream, after }) : ok({ rev: waited.rev });
+    return waited._tag === "parked"
+      ? Answer.cases.parked.make({ stream, after })
+      : ok({ rev: waited.rev });
   });
 
   /**
@@ -1304,7 +1381,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     }).pipe(
       Effect.withSpan("gateway.quota"),
       // A storage failure fails the call; a writer who is not granted is answered by the door below.
-      Effect.catch((error) => (error instanceof LedgerError ? Effect.fail(error) : Effect.succeed(true))),
+      Effect.catch((error) =>
+        error instanceof LedgerError ? Effect.fail(error) : Effect.succeed(true),
+      ),
     );
 
     return yield* silent(trial).pipe(Effect.provideContext(context));
@@ -1357,7 +1436,8 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
     if (
       Predicate.isReadonlyObject(params) &&
-      (reserved(params) || (method === "process.send" && Predicate.isReadonlyObject(params.m) && reserved(params.m)))
+      (reserved(params) ||
+        (method === "process.send" && Predicate.isReadonlyObject(params.m) && reserved(params.m)))
     ) {
       return yield* refuse("reserved");
     }
@@ -1390,7 +1470,8 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           // A taken finish answers only once its requester is scheduled, outside the write turn. A
           // wake that failed answers `unavailable`: the result is saved, and the same finish sent
           // again repeats and wakes again, as MailDelivery's `queued` comes only after both.
-          const woke = wake === null ? Result.succeed(undefined) : yield* Effect.result(wakeups.wake(wake));
+          const woke =
+            wake === null ? Result.succeed(undefined) : yield* Effect.result(wakeups.wake(wake));
 
           return Result.isSuccess(woke) ? answer : no("unavailable");
         },
@@ -1400,7 +1481,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       const routed = yield* Effect.exit(routeTasks());
       yield* flush;
 
-      return yield* Exit.isSuccess(routed) ? Effect.succeed(routed.value) : Effect.failCause(routed.cause);
+      return yield* Exit.isSuccess(routed)
+        ? Effect.succeed(routed.value)
+        : Effect.failCause(routed.cause);
     }
 
     if (attached.identity.as === "hands") {
@@ -1437,7 +1520,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       refusal ??= "bad_input";
     }
 
-    if (method === "spans.deleteContent" && (by._tag !== "person" || !Schema.is(DeleteContent)(params))) {
+    if (
+      method === "spans.deleteContent" &&
+      (by._tag !== "person" || !Schema.is(DeleteContent)(params))
+    ) {
       refusal ??= "not_allowed";
     }
 
@@ -1453,7 +1539,8 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     const name =
       message === null
         ? undefined
-        : (options.inputs.name?.(message) ?? (Predicate.isReadonlyObject(message) ? message._tag : undefined));
+        : (options.inputs.name?.(message) ??
+          (Predicate.isReadonlyObject(message) ? message._tag : undefined));
 
     if (
       method === "process.send" &&
@@ -1473,7 +1560,12 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
         ? yield* options.policy(target)
         : { inputs: options.inputs.personOnly, events: options.events.personOnly };
 
-    if (request !== null && Result.isSuccess(request) && request.success.traceId !== undefined && by._tag === "agent") {
+    if (
+      request !== null &&
+      Result.isSuccess(request) &&
+      request.success.traceId !== undefined &&
+      by._tag === "agent"
+    ) {
       const traceId = request.success.traceId;
 
       const delivered = yield* store.atomic(
@@ -1501,11 +1593,14 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     const at = yield* clock;
 
     const letter =
-      refusal === null && request !== null && Result.isSuccess(request) ? `${target}/${request.success.letter}` : null;
+      refusal === null && request !== null && Result.isSuccess(request)
+        ? `${target}/${request.success.letter}`
+        : null;
 
     const recordInput = Effect.fn("gateway.input")(function* () {
       const span = yield* Effect.currentSpan;
-      const destination = letter !== null && Option.isSome(processes) ? yield* processes.value.resolve(target) : null;
+      const destination =
+        letter !== null && Option.isSome(processes) ? yield* processes.value.resolve(target) : null;
 
       // The letter's inbox row, if an earlier delivery landed it: its placing is the letter's answer.
       const held =
@@ -1516,7 +1611,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
             );
 
       const allocation = yield* store.atomic(() => {
-        const [prior] = letter === null ? [] : sql.exec("SELECT value FROM gateway_bindings WHERE letter=?", letter);
+        const [prior] =
+          letter === null
+            ? []
+            : sql.exec("SELECT value FROM gateway_bindings WHERE letter=?", letter);
         let processId = destination?.state._tag === "live" ? destination.state.process : target;
 
         if (prior !== undefined) {
@@ -1548,8 +1646,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
         if (
           (letter !== null &&
-            Number(sql.exec("SELECT count(*) n FROM gateway_bindings WHERE letter IS NOT NULL")[0]?.n ?? 0) >=
-              options.inputCap) ||
+            Number(
+              sql.exec("SELECT count(*) n FROM gateway_bindings WHERE letter IS NOT NULL")[0]?.n ??
+                0,
+            ) >= options.inputCap) ||
           !Number.isSafeInteger(count + 1)
         ) {
           return Result.fail(new LedgerError({ reason: "storage" }));
@@ -1608,13 +1708,17 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
         binding.id === inputId
           ? Option.none()
           : yield* Stream.runHead(
-              ledger.read("gateway/inputs", 0).pipe(Stream.filter((entry) => entry.id === binding.id)),
+              ledger
+                .read("gateway/inputs", 0)
+                .pipe(Stream.filter((entry) => entry.id === binding.id)),
             );
 
       if (Option.isSome(priorRecord)) {
-        yield* Schema.decodeUnknownEffect(Schema.is(InputId)(binding.id) ? InputEvent : LegacyInputEvent)(
-          valueFor(priorRecord.value),
-        ).pipe(Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })));
+        yield* Schema.decodeUnknownEffect(
+          Schema.is(InputId)(binding.id) ? InputEvent : LegacyInputEvent,
+        )(valueFor(priorRecord.value)).pipe(
+          Effect.mapError((cause) => new LedgerError({ reason: "bad_row", cause })),
+        );
       }
 
       const recorded = Option.isSome(priorRecord);
@@ -1625,7 +1729,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
       if (recorded) {
         const kept =
-          binding.state._tag === "allocated" ? { ...binding, state: EnvelopeState.cases.recorded.make({}) } : binding;
+          binding.state._tag === "allocated"
+            ? { ...binding, state: EnvelopeState.cases.recorded.make({}) }
+            : binding;
 
         if (letter !== null && kept !== binding) {
           yield* store.atomic(() => saveBinding(kept));
@@ -1636,10 +1742,17 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
       let safe: typeof Schema.Json.Type | undefined;
 
-      if (refusal === null && message !== null && Predicate.isString(name) && !options.inputs.raw.includes(name)) {
+      if (
+        refusal === null &&
+        message !== null &&
+        Predicate.isString(name) &&
+        !options.inputs.raw.includes(name)
+      ) {
         const audit = options.audit;
         // Audit decodes the same trusted parent that the runner stamps before checking the message.
-        const stamped = Predicate.isObjectOrArray(message) ? { ...message, parent: binding.id } : message;
+        const stamped = Predicate.isObjectOrArray(message)
+          ? { ...message, parent: binding.id }
+          : message;
 
         const selected =
           audit === undefined
@@ -1653,7 +1766,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
                   return Effect.fail(
                     Result.isSuccess(error) && Schema.is(Audit.AuditError)(error.success)
                       ? error.success
-                      : new Audit.AuditError({ reason: new Audit.Selection({ cause: Redacted.make(cause) }) }),
+                      : new Audit.AuditError({
+                          reason: new Audit.Selection({ cause: Redacted.make(cause) }),
+                        }),
                   );
                 }),
               );
@@ -1662,7 +1777,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           Effect.flatMap((value) =>
             Schema.decodeUnknownEffect(Schema.Json)(value).pipe(
               Effect.mapError(
-                (cause) => new Audit.AuditError({ reason: new Audit.Output({ cause: Redacted.make(cause) }) }),
+                (cause) =>
+                  new Audit.AuditError({
+                    reason: new Audit.Output({ cause: Redacted.make(cause) }),
+                  }),
               ),
             ),
           ),
@@ -1746,7 +1864,12 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           return answer._tag === "refused" ? no(answer.reason) : ok(answer);
         }
 
-        if (method === "process.send" && message !== null && request !== null && Result.isSuccess(request)) {
+        if (
+          method === "process.send" &&
+          message !== null &&
+          request !== null &&
+          Result.isSuccess(request)
+        ) {
           yield* membership(binding.client);
 
           if (binding.state._tag === "settled") {
@@ -1758,7 +1881,10 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
             // It is never delivered again, so it needs no session, and the binding keeps its pid (p69).
             const answer = Sent.cases.accepted.make({ rev: held.rev, pos: held.pos });
             yield* store.atomic(() =>
-              saveBinding({ ...binding, state: EnvelopeState.cases.settled.make({ result: answer }) }),
+              saveBinding({
+                ...binding,
+                state: EnvelopeState.cases.settled.make({ result: answer }),
+              }),
             );
 
             return deliveryAnswer(answer);
@@ -1807,14 +1933,19 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           );
 
           if (Exit.isFailure(result)) {
-            yield* store.atomic(() => saveBinding({ ...binding, state: EnvelopeState.cases.retryable.make({}) }));
+            yield* store.atomic(() =>
+              saveBinding({ ...binding, state: EnvelopeState.cases.retryable.make({}) }),
+            );
 
             return yield* Effect.failCause(result.cause);
           }
 
           const answer = result.value ?? null;
           yield* store.atomic(() =>
-            saveBinding({ ...binding, state: EnvelopeState.cases.settled.make({ result: answer }) }),
+            saveBinding({
+              ...binding,
+              state: EnvelopeState.cases.settled.make({ result: answer }),
+            }),
           );
 
           return deliveryAnswer(answer);
@@ -1827,7 +1958,11 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
             return no("bad_input");
           }
 
-          return ok(yield* options.open(opened.success.pid, String(client)).pipe(Effect.provideContext(context)));
+          return ok(
+            yield* options
+              .open(opened.success.pid, String(client))
+              .pipe(Effect.provideContext(context)),
+          );
         }
 
         if (method === "process.monitor" && options.monitor !== undefined) {
@@ -1862,7 +1997,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 
           if (method === "ledger.read") {
             return ok({
-              entries: yield* Stream.runCollect(ledger.read(p.success.stream, p.success.after).pipe(Stream.take(PAGE))),
+              entries: yield* Stream.runCollect(
+                ledger.read(p.success.stream, p.success.after).pipe(Stream.take(PAGE)),
+              ),
             });
           }
 
@@ -1922,7 +2059,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     const routed = yield* Effect.exit(routeInput());
     yield* flush;
 
-    return yield* Exit.isSuccess(routed) ? Effect.succeed(routed.value) : Effect.failCause(routed.cause);
+    return yield* Exit.isSuccess(routed)
+      ? Effect.succeed(routed.value)
+      : Effect.failCause(routed.cause);
   });
 
   /** The runner may save only the exact input whose checked binding the door delivered. */
@@ -1967,11 +2106,15 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
       return yield* new NotGranted({});
     }
 
-    const destination = Option.isSome(processes) ? yield* processes.value.resolve(binding.process) : null;
+    const destination = Option.isSome(processes)
+      ? yield* processes.value.resolve(binding.process)
+      : null;
 
     if (
       Option.isSome(processes) &&
-      (destination === null || destination.state._tag !== "live" || destination.state.process !== binding.process)
+      (destination === null ||
+        destination.state._tag !== "live" ||
+        destination.state.process !== binding.process)
     ) {
       return yield* new NotGranted({});
     }
@@ -2052,7 +2195,11 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
           return prior.digest === digest && prior.stream === a.stream ? prior : null;
         }
 
-        const next = { sentAt: DateTime.formatIso(DateTime.makeUnsafe(at)), digest, stream: a.stream };
+        const next = {
+          sentAt: DateTime.formatIso(DateTime.makeUnsafe(at)),
+          digest,
+          stream: a.stream,
+        };
         store.set(`append/${a.id}`, AppendMeta, next);
 
         return next;
@@ -2113,7 +2260,12 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
     signer: Effect.fn("gateway.signer")(function* (parent: string, process: string, kind: string) {
       return yield* (yield* sessionsFor(process)).signer(parent, process, kind);
     }),
-    sign: Effect.fn("gateway.sign")(function* (process: string, id: string, parent: string, kind: string) {
+    sign: Effect.fn("gateway.sign")(function* (
+      process: string,
+      id: string,
+      parent: string,
+      kind: string,
+    ) {
       if (options.isLive !== undefined && !(yield* options.isLive(process))) {
         return yield* new SigningRefused({ reason: "not_delivered" });
       }
@@ -2157,7 +2309,9 @@ const make = Effect.fnUntraced(function* <A, RNext, RDeliver, RNotify>(options: 
 });
 
 /** What the ledger's `append` answers, read from its service: gateway/ imports no more of ledger/ (0043, rule 11). */
-type Appended = Ledger["Service"]["append"] extends (...args: Array<never>) => Effect.Effect<infer A, unknown>
+type Appended = Ledger["Service"]["append"] extends (
+  ...args: Array<never>
+) => Effect.Effect<infer A, unknown>
   ? A
   : never;
 
@@ -2202,12 +2356,21 @@ export class Gateway extends Context.Service<
       trusted: Trusted,
     ) => Effect.Effect<
       typeof Answer.cases.refused.Type | typeof CheckedHello.Type,
-      GatewayError | LedgerError | NotGranted | SinkError | Cause.NoSuchElementError | WebCryptoError | AdmissionError
+      | GatewayError
+      | LedgerError
+      | NotGranted
+      | SinkError
+      | Cause.NoSuchElementError
+      | WebCryptoError
+      | AdmissionError
     >;
     readonly knock: (
       client: ConnectionId,
       params: { readonly label: string; readonly pass?: string | null },
-    ) => Effect.Effect<typeof Answer.cases.ok.Type | typeof Answer.cases.refused.Type, GatewayError>;
+    ) => Effect.Effect<
+      typeof Answer.cases.ok.Type | typeof Answer.cases.refused.Type,
+      GatewayError
+    >;
     readonly watch: (client: ConnectionId) => Effect.Effect<typeof WatchReply.Type, GatewayError>;
     readonly disconnect: (client: ConnectionId) => Effect.Effect<void, GatewayError>;
     /** Saves a passkey enrollment and answers its nonce. */
@@ -2221,7 +2384,10 @@ export class Gateway extends Context.Service<
     readonly deny: (
       client: ConnectionId,
       input: Schema.Json | undefined,
-    ) => Effect.Effect<typeof GrantReply.cases.refused.Type | Written, LedgerError | Cause.NoSuchElementError>;
+    ) => Effect.Effect<
+      typeof GrantReply.cases.refused.Type | Written,
+      LedgerError | Cause.NoSuchElementError
+    >;
     readonly route: (
       client: ConnectionId,
       method: string,
@@ -2249,7 +2415,11 @@ export class Gateway extends Context.Service<
       parent: string,
       process: string,
       kind: string,
-    ) => Effect.Effect<Session, SigningRefused | NotGranted | LedgerError | SessionManagerError, SignRequest>;
+    ) => Effect.Effect<
+      Session,
+      SigningRefused | NotGranted | LedgerError | SessionManagerError,
+      SignRequest
+    >;
     readonly sign: (
       process: string,
       id: string,
@@ -2273,14 +2443,18 @@ export class Gateway extends Context.Service<
       readonly kind: string;
       readonly stream: string;
       readonly event: unknown;
-    }) => Effect.Effect<Appended, GatewayError | LedgerError | SessionManagerError | SigningRefused | NotGranted>;
+    }) => Effect.Effect<
+      Appended,
+      GatewayError | LedgerError | SessionManagerError | SigningRefused | NotGranted
+    >;
     readonly accept: (
       input: Incoming,
     ) => Effect.Effect<Appended, GatewayError | LedgerError | NotGranted | ProcessError>;
   }
 >()("@kampus/libfabrika/gateway/Gateway") {
-  static readonly layer = <A, RNext, RDeliver, RNotify>(options: Options<A, RNext, RDeliver, RNotify>) =>
-    Layer.effect(Gateway, make(options));
+  static readonly layer = <A, RNext, RDeliver, RNotify>(
+    options: Options<A, RNext, RDeliver, RNotify>,
+  ) => Layer.effect(Gateway, make(options));
 }
 
 const HelloEvent = Schema.TaggedStruct("initialized", {
@@ -2315,7 +2489,10 @@ const hash = Effect.fnUntraced(function* (text: string) {
   const bytes = new TextEncoder().encode(text);
   const fail = (cause: unknown) => new LedgerError({ reason: "crypto", cause });
   const crypto = yield* WebCrypto.WebCrypto;
-  const work = Effect.tryPromise({ try: () => crypto.subtle.digest("SHA-256", bytes), catch: fail });
+  const work = Effect.tryPromise({
+    try: () => crypto.subtle.digest("SHA-256", bytes),
+    catch: fail,
+  });
   const digest = yield* work;
 
   return Base64Url.encode(new Uint8Array(digest));

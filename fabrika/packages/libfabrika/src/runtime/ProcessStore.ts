@@ -6,6 +6,7 @@
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
+
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { lineFor } from "../ledger/Log.ts";
 import { INPUT_BYTES } from "../processes/Children.ts";
@@ -62,7 +63,11 @@ export type Placed = typeof Placed.Type;
  * @category schemas
  */
 export const RuntimeRecord = Schema.TaggedUnion({
-  "code.swapped": { program: Schema.NonEmptyString, hash: Schema.NonEmptyString, was: Schema.NonEmptyString },
+  "code.swapped": {
+    program: Schema.NonEmptyString,
+    hash: Schema.NonEmptyString,
+    was: Schema.NonEmptyString,
+  },
   "code.refused": {
     program: Schema.NonEmptyString,
     hash: Schema.NonEmptyString,
@@ -120,7 +125,10 @@ const decodeSize = Schema.decodeUnknownSync(Schema.Struct({ size: Schema.Int }))
 
 /** The old checkpoint's UTF-8 size. `octet_length` reads a row's size without its text. */
 const measure = (sql: Sql, process: string): typeof Stored.Type => {
-  const [head] = sql.exec("SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?", process);
+  const [head] = sql.exec(
+    "SELECT octet_length(checkpoint) AS size FROM process_state WHERE process=?",
+    process,
+  );
 
   if (head === undefined) {
     return Stored.cases.none.make({});
@@ -149,7 +157,8 @@ const WRITE_HEAD =
 const WRITE_PART =
   "INSERT INTO process_checkpoint_parts (process, part, checkpoint) VALUES (?, ?, ?) ON CONFLICT (process, part) DO UPDATE SET checkpoint = excluded.checkpoint WHERE checkpoint IS NOT excluded.checkpoint RETURNING 1 AS written";
 
-const DROP_PARTS = "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
+const DROP_PARTS =
+  "DELETE FROM process_checkpoint_parts WHERE process=? AND part>=? RETURNING 1 AS written";
 
 type ProcessStorage = {
   /** The same store for another process id, over the same SQL and ledger. */
@@ -157,7 +166,9 @@ type ProcessStorage = {
   /** The saved activity marker, or undefined when none was written. */
   readonly readActivity: Effect.Effect<typeof Activity.Type | undefined, LedgerError>;
   /** Makes the activity marker durable before the runner starts or finishes a step. */
-  readonly activity: (value: typeof Activity.Type) => Effect.Effect<void, LedgerError | QuotasError>;
+  readonly activity: (
+    value: typeof Activity.Type,
+  ) => Effect.Effect<void, LedgerError | QuotasError>;
   /** The saved checkpoint, or null before the first save. */
   readonly load: Effect.Effect<Checkpoint | null, LedgerError>;
   /** Whether the process has a saved checkpoint, read by key: no checkpoint text leaves SQLite. */
@@ -207,7 +218,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
       /** The object's storage calls, wrapped in Effect by its platform edge. Node uses SQL. */
       readonly storage?:
         | {
-            readonly put: (key: string, value: unknown) => Effect.Effect<void, LedgerError | QuotasError>;
+            readonly put: (
+              key: string,
+              value: unknown,
+            ) => Effect.Effect<void, LedgerError | QuotasError>;
             readonly sync: () => Effect.Effect<void, LedgerError | QuotasError>;
             readonly get?: (key: string) => Effect.Effect<unknown, LedgerError>;
           }
@@ -272,7 +286,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
         const readActivity =
           get === undefined
             ? read(() => {
-                const [row] = sql.exec("SELECT activity FROM process_activity WHERE process=?", options.process);
+                const [row] = sql.exec(
+                  "SELECT activity FROM process_activity WHERE process=?",
+                  options.process,
+                );
 
                 return row === undefined
                   ? undefined
@@ -293,7 +310,9 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
           options.accounting?.change(
             "activity",
             1,
-            bytes(text) - (old === undefined ? 0 : bytes(old)) + (old === undefined ? bytes(key) : 0),
+            bytes(text) -
+              (old === undefined ? 0 : bytes(old)) +
+              (old === undefined ? bytes(key) : 0),
             at,
             recovering(sql),
           );
@@ -305,7 +324,9 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
               Effect.provideService(Ledger, ledger),
             );
 
-            return yield* quotas === undefined ? selected : selected.pipe(Effect.provideService(Quotas, quotas));
+            return yield* quotas === undefined
+              ? selected
+              : selected.pipe(Effect.provideService(Quotas, quotas));
           }),
           readActivity,
           activity: Effect.fn("process.activity")(function* (value: typeof Activity.Type) {
@@ -316,13 +337,21 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
             if (storage === undefined) {
               return yield* stored((at) =>
                 sql.transaction(() => {
-                  const [old] = sql.exec("SELECT activity FROM process_activity WHERE process=?", options.process);
+                  const [old] = sql.exec(
+                    "SELECT activity FROM process_activity WHERE process=?",
+                    options.process,
+                  );
 
                   if (old?.activity === text) {
                     return;
                   }
 
-                  chargeActivity(options.process, text, old === undefined ? undefined : String(old.activity), at);
+                  chargeActivity(
+                    options.process,
+                    text,
+                    old === undefined ? undefined : String(old.activity),
+                    at,
+                  );
                   sql.exec(
                     "INSERT INTO process_activity (process,activity) VALUES (?,?) ON CONFLICT(process) DO UPDATE SET activity=excluded.activity",
                     options.process,
@@ -339,7 +368,9 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
               const oldText = old === undefined ? undefined : encodeActivity(old);
 
               if (oldText !== text) {
-                yield* stored((at) => sql.transaction(() => chargeActivity("activity", text, oldText, at)));
+                yield* stored((at) =>
+                  sql.transaction(() => chargeActivity("activity", text, oldText, at)),
+                );
               }
             }
 
@@ -347,7 +378,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
             yield* storage.sync();
           }),
           load: read(() => {
-            const [row] = sql.exec("SELECT checkpoint FROM process_state WHERE process=?", options.process);
+            const [row] = sql.exec(
+              "SELECT checkpoint FROM process_state WHERE process=?",
+              options.process,
+            );
 
             if (row === undefined) {
               return null;
@@ -372,14 +406,18 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
           }),
           // A split checkpoint keeps an empty head row, so the head alone answers, whole or split.
           exists: read(
-            () => sql.exec("SELECT 1 AS found FROM process_state WHERE process=?", options.process).length === 1,
+            () =>
+              sql.exec("SELECT 1 AS found FROM process_state WHERE process=?", options.process)
+                .length === 1,
           ),
           save: (value, placed = []) =>
             stored((at) => {
               const text = encodeCheckpoint(value);
               // UTF-8 takes at most three bytes per UTF-16 unit. Leave room for the row's keys,
               // and keep surrogate pairs together when a checkpoint crosses a row boundary.
-              const width = Math.floor((INPUT_BYTES - new TextEncoder().encode(options.process).length - 8) / 3);
+              const width = Math.floor(
+                (INPUT_BYTES - new TextEncoder().encode(options.process).length - 8) / 3,
+              );
               const parts: Array<string> = [];
 
               for (let offset = 0; offset < text.length;) {
@@ -400,7 +438,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
 
                 // Only an account reads anything, and then sizes, not text: without one, a save only writes.
                 // The byte charge needs the old size, so it is read before the rows change.
-                const charged = account === undefined ? undefined : { account, stored: measure(sql, options.process) };
+                const charged =
+                  account === undefined
+                    ? undefined
+                    : { account, stored: measure(sql, options.process) };
                 const split = parts.length > 1;
                 const written =
                   sql.exec(WRITE_HEAD, options.process, split ? "" : text).length +
@@ -430,8 +471,11 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
                   // The lookup feeds only the charge, so it runs only with an account.
                   if (
                     account !== undefined &&
-                    sql.exec("SELECT id FROM process_letters WHERE process=? AND id=?", options.process, id).length ===
-                      0
+                    sql.exec(
+                      "SELECT id FROM process_letters WHERE process=? AND id=?",
+                      options.process,
+                      id,
+                    ).length === 0
                   ) {
                     account.change(
                       "checkpoint",
@@ -464,7 +508,10 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
             }),
           placedByAny: (id) =>
             read(() => {
-              const [row] = sql.exec("SELECT id, rev, pos FROM process_letters WHERE id=? ORDER BY rev LIMIT 1", id);
+              const [row] = sql.exec(
+                "SELECT id, rev, pos FROM process_letters WHERE id=? ORDER BY rev LIMIT 1",
+                id,
+              );
 
               return row === undefined ? null : decodePlaced(row);
             }),
@@ -475,8 +522,14 @@ export class ProcessStore extends Context.Service<ProcessStore, ProcessStorage>(
               return yield* new LedgerError({ reason: "refused" });
             }
 
-            const append = ledger.append(options.process, id, lineFor(from, encodeRecord(decoded.success)));
-            const answer = yield* quotas === undefined ? append : quotas.runtime(options.process, append);
+            const append = ledger.append(
+              options.process,
+              id,
+              lineFor(from, encodeRecord(decoded.success)),
+            );
+            const answer = yield* quotas === undefined
+              ? append
+              : quotas.runtime(options.process, append);
 
             if (answer._tag === "refused") {
               return yield* new LedgerError({ reason: "refused", message: answer.reason });

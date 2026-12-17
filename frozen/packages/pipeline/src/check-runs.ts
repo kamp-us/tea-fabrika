@@ -1,5 +1,6 @@
 import { defineMachine } from "@demlik/tea";
 import { Schema } from "effect";
+
 import type { Checks } from "./stages/review/pack.ts";
 
 // The checks a local review counts: commands run at one exact commit, in a
@@ -60,7 +61,8 @@ export const checkRuns = defineMachine({
 });
 
 /** The last run whose copy stood at `head` the whole time. `null`: none did. */
-export const lastAt = (r: Runs, head: string): Ran | null => r.runs.findLast((run) => run.at === head) ?? null;
+export const lastAt = (r: Runs, head: string): Ran | null =>
+  r.runs.findLast((run) => run.at === head) ?? null;
 
 /**
  * The checks of `head`, as a review reads them: the last run that stood at
@@ -71,7 +73,10 @@ export function checksAt(r: Runs, head: string, names: readonly string[]): Check
   const run = lastAt(r, head);
 
   if (run === null) {
-    return { state: "pending", required: names.map((name) => ({ name, state: "pending" as const })) };
+    return {
+      state: "pending",
+      required: names.map((name) => ({ name, state: "pending" as const })),
+    };
   }
 
   return {

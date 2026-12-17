@@ -1,6 +1,7 @@
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { defineProgram, type Entry, listed } from "@kampus/fabrika-old";
 import { Effect, FileSystem, Layer } from "effect";
+
 import { criterionId } from "../ids.ts";
 import { buildProgram } from "../stages/build/program.ts";
 import { built, builtBy, scriptedBuilder } from "../stages/build/scripted.ts";
@@ -44,18 +45,31 @@ export function scriptedBuildEntry(folder: string): Entry {
         title: `scripted ${number}`,
         body: "- [ ] it is built",
         plan: "approved" as const,
-        criteria: [{ id: criterionId("c1"), version: 1, text: "it is built", checked: false, evidence: null }],
+        criteria: [
+          {
+            id: criterionId("c1"),
+            version: 1,
+            text: "it is built",
+            checked: false,
+            evidence: null,
+          },
+        ],
         prs: [],
         rules: [],
       }),
   });
   const writes = Layer.succeed(BuildWrites, {
     copy: (_, n) =>
-      note(`copy ${n}`).pipe(Effect.as({ tree: `/nowhere/${n}`, branch: `build/${n}`, base: "b".repeat(40) })),
-    push: (ticket) => note(`push ${numberIn(ticket)}`).pipe(Effect.as({ head: "h".repeat(40), changed: true })),
+      note(`copy ${n}`).pipe(
+        Effect.as({ tree: `/nowhere/${n}`, branch: `build/${n}`, base: "b".repeat(40) }),
+      ),
+    push: (ticket) =>
+      note(`push ${numberIn(ticket)}`).pipe(Effect.as({ head: "h".repeat(40), changed: true })),
     open: (ticket) =>
       note(`open ${numberIn(ticket)}`).pipe(
-        Effect.as(`${ticket.slice(0, ticket.lastIndexOf("/issues/"))}/pull/${numberIn(ticket) + 1000}`),
+        Effect.as(
+          `${ticket.slice(0, ticket.lastIndexOf("/issues/"))}/pull/${numberIn(ticket) + 1000}`,
+        ),
       ),
   });
   const builder = () =>

@@ -26,7 +26,10 @@ const Id = Schema.Struct({ id: Schema.String });
 const readTicket = Cmd.make("ticket_read", { input: Id, ok: Ticket, err: ["unknown"] });
 type ReadTicket = ReturnType<typeof readTicket>;
 
-const Model = Schema.Struct({ selected: Schema.NullOr(Schema.String), open: Schema.NullOr(Ticket) });
+const Model = Schema.Struct({
+  selected: Schema.NullOr(Schema.String),
+  open: Schema.NullOr(Ticket),
+});
 type Model = typeof Model.Type;
 
 const Msg = Schema.Union([
@@ -187,9 +190,14 @@ describe("the types come from the two schemas, with no annotation", () => {
       });
 
     expect(
-      [misspelled, missing, noSuchField, undeclaredCmd, wrongStateFromCell, wrongStateFromInit].every(
-        (f) => typeof f === "function",
-      ),
+      [
+        misspelled,
+        missing,
+        noSuchField,
+        undeclaredCmd,
+        wrongStateFromCell,
+        wrongStateFromInit,
+      ].every((f) => typeof f === "function"),
     ).toBe(true);
   });
 
@@ -323,7 +331,9 @@ describe("what comes back is tea's own Machine", () => {
   it("folds any list of Msgs to the same State and Cmds as its `defineMachine` twin", () => {
     fc.assert(
       fc.property(lists, (msgs) => {
-        expect(replay(picker, { msgs, ctx: undefined })).toEqual(replay(twin, { msgs, ctx: undefined }));
+        expect(replay(picker, { msgs, ctx: undefined })).toEqual(
+          replay(twin, { msgs, ctx: undefined }),
+        );
       }),
       OPTS,
     );
@@ -408,7 +418,8 @@ describe("what comes back is tea's own Machine", () => {
 
   it("is held and stepped by a parent, whose own schema holds the child's", () => {
     const step = (s: Model, m: Every) => applyCell<Model, Every, ReadTicket>(picker, s, m);
-    const Side = <const T extends "left" | "right">(side: T) => Schema.Struct({ type: Schema.Literal(side), msg: Msg });
+    const Side = <const T extends "left" | "right">(side: T) =>
+      Schema.Struct({ type: Schema.Literal(side), msg: Msg });
     const pair = Machine.make({
       model: Schema.Struct({ left: Model, right: Model }),
       msg: Schema.Union([Side("left"), Side("right")]),
@@ -457,7 +468,9 @@ describe("on the Effect engine, a `Cmd.make` Cmd's answer reaches `update`", () 
   const driven = (id: string) =>
     Effect.runPromise(drive(picker, empty, { type: "open", id }, interpret, { clock: () => 0 }));
   const settled = (trace: Awaited<ReturnType<typeof driven>>["trace"]) =>
-    trace.flatMap((entry) => (entry.kind === "msg" && entry.msg.type.startsWith("ticket_read_") ? [entry.msg] : []));
+    trace.flatMap((entry) =>
+      entry.kind === "msg" && entry.msg.type.startsWith("ticket_read_") ? [entry.msg] : [],
+    );
 
   it("runs under `run`: the Cmd goes out, its answer settles, and the cell shows the ticket", async () => {
     const program = Effect.gen(function* () {
@@ -481,7 +494,9 @@ describe("on the Effect engine, a `Cmd.make` Cmd's answer reaches `update`", () 
     const { state, trace } = await driven("T-1");
 
     expect(state).toEqual({ selected: "T-1", open: ticket });
-    expect(settled(trace)).toEqual([{ type: "ticket_read_ok", cmd: readTicket({ id: "T-1" }), value: ticket, at: 0 }]);
+    expect(settled(trace)).toEqual([
+      { type: "ticket_read_ok", cmd: readTicket({ id: "T-1" }), value: ticket, at: 0 },
+    ]);
   });
 
   it("settles `ticket_read_err` with the declared tag, and with `malformed_result` when the answer misses the `ok` schema", async () => {
@@ -489,7 +504,9 @@ describe("on the Effect engine, a `Cmd.make` Cmd's answer reaches `update`", () 
     const wrong = await driven("T-500");
 
     expect(gone.state).toEqual(empty);
-    expect(settled(gone.trace)).toMatchObject([{ type: "ticket_read_err", error: { _tag: "unknown" } }]);
+    expect(settled(gone.trace)).toMatchObject([
+      { type: "ticket_read_err", error: { _tag: "unknown" } },
+    ]);
     expect(wrong.state).toEqual(empty);
     expect(settled(wrong.trace)).toMatchObject([
       { type: "ticket_read_err", error: { _tag: "malformed_result", issues: [{ path: "title" }] } },

@@ -5,6 +5,7 @@
 // for a squash), to the tree ids of the nodes the carrier made for it, and to what `rebase` answers for the same commits.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import type * as Commit from "./Commit.ts";
 import type * as CommitId from "./CommitId.ts";
 import {
@@ -75,9 +76,14 @@ const asked = (seeded: Seeded, each: SquashCase) => ({
 const calling = (each: SquashCase): Caller => ({ author: each.author, message: each.message });
 
 const squashing = (seeded: Seeded, each: SquashCase, caller: Caller = calling(each)) =>
-  seeded.repository.squash({ ...asked(seeded, each), author: toSignature(caller.author), message: caller.message });
+  seeded.repository.squash({
+    ...asked(seeded, each),
+    author: toSignature(caller.author),
+    message: caller.message,
+  });
 
-const rebasing = (seeded: Seeded, each: SquashCase) => seeded.repository.rebase(asked(seeded, each));
+const rebasing = (seeded: Seeded, each: SquashCase) =>
+  seeded.repository.rebase(asked(seeded, each));
 
 const everyClass = (made: SquashCarrier): void =>
   expect(
@@ -118,7 +124,9 @@ const expectSquashed = (
     }
 
     if (Option.isNone(answer)) {
-      return yield* Effect.die(new Error(`${place}: the call answered none and the model makes a commit`));
+      return yield* Effect.die(
+        new Error(`${place}: the call answered none and the model makes a commit`),
+      );
     }
 
     const written = expectedWrite(
@@ -180,8 +188,12 @@ export const clean = (subject: Subject, run: Run): void => {
         const made = squashCarrier(texture);
         everyClass(made);
         const committer = committerFrom(flatAt(texture, 4));
-        const cases = made.cases.filter((each) => each.squashed.kind === "commit" && !each.label.startsWith("(f)"));
-        expect(cases.length, "the generator reaches clean cases of every group").toBeGreaterThan(17);
+        const cases = made.cases.filter(
+          (each) => each.squashed.kind === "commit" && !each.label.startsWith("(f)"),
+        );
+        expect(cases.length, "the generator reaches clean cases of every group").toBeGreaterThan(
+          17,
+        );
 
         yield* seeding(subject, "squashes", made.history, settings({}, committer), (seeded) =>
           Effect.gen(function* () {
@@ -191,7 +203,15 @@ export const clean = (subject: Subject, run: Run): void => {
               const start = startAt(texture, k);
               const seconds = Math.floor(start / 1000);
               const answer = yield* underTicking(squashing(seeded, each), start);
-              yield* expectSquashed(seeded, each, calling(each), committer, seconds, each.label, answer);
+              yield* expectSquashed(
+                seeded,
+                each,
+                calling(each),
+                committer,
+                seconds,
+                each.label,
+                answer,
+              );
               yield* expectOwn(seeded, made.history, each);
 
               // The files are the rebase's: the same tree as the last commit a rebase of the same commits makes.
@@ -204,8 +224,15 @@ export const clean = (subject: Subject, run: Run): void => {
 
             // Every class of the caller's message and of the caller's author, on one branch: the call keeps both as given.
             const one = findCase(made, "(a) one commit");
-            const messages = squashMessages(cycle(texture.words, 3), nodeAtIndex(made.history, one.commit).message);
-            const authors = squashAuthors(flatAt(texture, 5), committer, firstOwnAuthor(made.history, one));
+            const messages = squashMessages(
+              cycle(texture.words, 3),
+              nodeAtIndex(made.history, one.commit).message,
+            );
+            const authors = squashAuthors(
+              flatAt(texture, 5),
+              committer,
+              firstOwnAuthor(made.history, one),
+            );
             expect(
               messages.map(([label]) => label),
               "the generator reaches every class of message",
@@ -240,7 +267,10 @@ export const clean = (subject: Subject, run: Run): void => {
               );
             }
 
-            expect(yield* everyCommit(seeded, made.history), "the old commits read back as before").toEqual(before);
+            expect(
+              yield* everyCommit(seeded, made.history),
+              "the old commits read back as before",
+            ).toEqual(before);
             yield* readRefsBack(seeded, made.history, "after every squash");
           }),
         );
@@ -266,40 +296,48 @@ export const empty = (subject: Subject, run: Run): void => {
         expect(nothing.length, "the generator reaches every branch with no own commit").toBe(3);
         expect(empty.length, "the generator reaches every empty branch").toBe(3);
 
-        yield* seeding(subject, "nothing and empty", made.history, settings({}, committer), (seeded) =>
-          Effect.gen(function* () {
-            const nul = nulMessageFor(texture);
+        yield* seeding(
+          subject,
+          "nothing and empty",
+          made.history,
+          settings({}, committer),
+          (seeded) =>
+            Effect.gen(function* () {
+              const nul = nulMessageFor(texture);
 
-            for (const each of nothing) {
-              for (const [label, caller] of [
-                ["the drawn caller", calling(each)],
-                ["a NUL in the message", { ...calling(each), message: nul }],
-              ] as const) {
-                const quiet = yield* seeded.fingerprint;
-                const answer = yield* squashing(seeded, each, caller);
-                expect(Option.isNone(answer), `${each.label}, ${label}: none`).toBe(true);
-                expect(yield* seeded.fingerprint, `${each.label}, ${label}: nothing was written`).toEqual(quiet);
+              for (const each of nothing) {
+                for (const [label, caller] of [
+                  ["the drawn caller", calling(each)],
+                  ["a NUL in the message", { ...calling(each), message: nul }],
+                ] as const) {
+                  const quiet = yield* seeded.fingerprint;
+                  const answer = yield* squashing(seeded, each, caller);
+                  expect(Option.isNone(answer), `${each.label}, ${label}: none`).toBe(true);
+                  expect(
+                    yield* seeded.fingerprint,
+                    `${each.label}, ${label}: nothing was written`,
+                  ).toEqual(quiet);
+                }
               }
-            }
 
-            for (const [k, each] of empty.entries()) {
-              const start = startAt(texture, 20 + k);
-              const answer = yield* underTicking(squashing(seeded, each), start);
-              yield* expectSquashed(
-                seeded,
-                each,
-                calling(each),
-                committer,
-                Math.floor(start / 1000),
-                each.label,
-                answer,
-              );
-              expect(
-                Option.map(answer, (commit) => commit.tree),
-                `${each.label}: the files of onto`,
-              ).toEqual(Option.some(treeAt(seeded.trees, each.onto)));
-            }
-          }),
+              for (const [k, each] of empty.entries()) {
+                const start = startAt(texture, 20 + k);
+                const answer = yield* underTicking(squashing(seeded, each), start);
+                yield* expectSquashed(
+                  seeded,
+                  each,
+                  calling(each),
+                  committer,
+                  Math.floor(start / 1000),
+                  each.label,
+                  answer,
+                );
+                expect(
+                  Option.map(answer, (commit) => commit.tree),
+                  `${each.label}: the files of onto`,
+                ).toEqual(Option.some(treeAt(seeded.trees, each.onto)));
+              }
+            }),
         );
       }),
     run,
@@ -317,71 +355,89 @@ export const empty = (subject: Subject, run: Run): void => {
         everyClass(made);
         const committer = committerFrom(flatAt(texture, 4));
         const conflicts = made.cases.filter((each) => each.squashed.kind === "conflict");
-        const refused = made.cases.filter((each) => each.squashed.kind === "merge" || each.squashed.kind === "root");
-        expect(conflicts.length, "the generator reaches every conflict class, and the commit-by-commit one").toBe(8);
+        const refused = made.cases.filter(
+          (each) => each.squashed.kind === "merge" || each.squashed.kind === "root",
+        );
+        expect(
+          conflicts.length,
+          "the generator reaches every conflict class, and the commit-by-commit one",
+        ).toBe(8);
         expect(refused.length, "the generator reaches every refusal").toBe(5);
 
-        yield* seeding(subject, "conflicts and refusals", made.history, settings({}, committer), (seeded) =>
-          Effect.gen(function* () {
-            const before = yield* everyCommit(seeded, made.history);
+        yield* seeding(
+          subject,
+          "conflicts and refusals",
+          made.history,
+          settings({}, committer),
+          (seeded) =>
+            Effect.gen(function* () {
+              const before = yield* everyCommit(seeded, made.history);
 
-            for (const each of conflicts) {
-              const model = each.squashed;
+              for (const each of conflicts) {
+                const model = each.squashed;
 
-              if (model.kind !== "conflict") {
-                return yield* Effect.die(new Error("the cases are conflicts"));
+                if (model.kind !== "conflict") {
+                  return yield* Effect.die(new Error("the cases are conflicts"));
+                }
+
+                expectFailure(
+                  yield* failed(squashing(seeded, each), each.label),
+                  Repository.Conflict,
+                  { paths: model.paths },
+                  each.label,
+                );
+                expectFailure(
+                  yield* failed(rebasing(seeded, each), each.label),
+                  Repository.Conflict,
+                  { paths: model.paths },
+                  `${each.label}: rebase names the same paths`,
+                );
               }
 
-              expectFailure(
-                yield* failed(squashing(seeded, each), each.label),
-                Repository.Conflict,
-                { paths: model.paths },
-                each.label,
-              );
-              expectFailure(
-                yield* failed(rebasing(seeded, each), each.label),
-                Repository.Conflict,
-                { paths: model.paths },
-                `${each.label}: rebase names the same paths`,
-              );
-            }
+              for (const each of refused) {
+                const model = each.squashed;
 
-            for (const each of refused) {
-              const model = each.squashed;
+                if (model.kind !== "merge" && model.kind !== "root") {
+                  return yield* Effect.die(new Error("the cases are refusals"));
+                }
 
-              if (model.kind !== "merge" && model.kind !== "root") {
-                return yield* Effect.die(new Error("the cases are refusals"));
+                const quiet = yield* seeded.fingerprint;
+
+                expectFailure(
+                  yield* failed(squashing(seeded, each), each.label),
+                  Repository.CannotRebase,
+                  {
+                    reason: model.kind,
+                    commits: model.commits.map((i) => idAt(seeded.ids, i)).toSorted(),
+                  },
+                  each.label,
+                );
+
+                expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(
+                  quiet,
+                );
               }
 
-              const quiet = yield* seeded.fingerprint;
-
-              expectFailure(
-                yield* failed(squashing(seeded, each), each.label),
-                Repository.CannotRebase,
-                { reason: model.kind, commits: model.commits.map((i) => idAt(seeded.ids, i)).toSorted() },
-                each.label,
+              // A merge commit that the upstream reaches is no own commit: the squash goes on from it.
+              const below = findCase(made, "(f) a merge commit below the upstream");
+              const start = startAt(texture, 90);
+              const answer = yield* underTicking(squashing(seeded, below), start);
+              yield* expectSquashed(
+                seeded,
+                below,
+                calling(below),
+                committer,
+                Math.floor(start / 1000),
+                below.label,
+                answer,
               );
 
-              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(quiet);
-            }
-
-            // A merge commit that the upstream reaches is no own commit: the squash goes on from it.
-            const below = findCase(made, "(f) a merge commit below the upstream");
-            const start = startAt(texture, 90);
-            const answer = yield* underTicking(squashing(seeded, below), start);
-            yield* expectSquashed(
-              seeded,
-              below,
-              calling(below),
-              committer,
-              Math.floor(start / 1000),
-              below.label,
-              answer,
-            );
-
-            expect(yield* everyCommit(seeded, made.history), "the old commits read back as before").toEqual(before);
-            yield* readRefsBack(seeded, made.history, "after every conflict and refusal");
-          }),
+              expect(
+                yield* everyCommit(seeded, made.history),
+                "the old commits read back as before",
+              ).toEqual(before);
+              yield* readRefsBack(seeded, made.history, "after every conflict and refusal");
+            }),
         );
       }),
     run,
@@ -413,7 +469,11 @@ export const checks = (subject: Subject, run: Run): void => {
         yield* seeding(subject, "unknown ids", made.history, base, (seeded) =>
           Effect.gen(function* () {
             const quiet = yield* seeded.fingerprint;
-            const given = { ...asked(seeded, one), author: toSignature(one.author), message: one.message };
+            const given = {
+              ...asked(seeded, one),
+              author: toSignature(one.author),
+              message: one.message,
+            };
             const [a, b, c] = [0, 1, 2].map((k) => commitIdFrom(missingId(texture, k, seeded.ids)));
 
             if (a === undefined || b === undefined || c === undefined) {
@@ -421,7 +481,11 @@ export const checks = (subject: Subject, run: Run): void => {
             }
 
             const tree = commitIdFrom(treeAt(seeded.trees, one.commit));
-            const known = { ...asked(seeded, merging), author: given.author, message: given.message };
+            const known = {
+              ...asked(seeded, merging),
+              author: given.author,
+              message: given.message,
+            };
 
             const asks: ReadonlyArray<
               readonly [string, Parameters<typeof seeded.repository.squash>[0], CommitId.CommitId]
@@ -434,7 +498,11 @@ export const checks = (subject: Subject, run: Run): void => {
               ["all three", { ...given, commit: a, upstream: b, onto: c }, a],
               ["a tree's id as onto", { ...given, onto: tree }, tree],
               ["onto, with a merge commit among the own commits", { ...known, onto: a }, a],
-              ["onto, with a NUL in the caller's message", { ...given, onto: a, message: nulMessage }, a],
+              [
+                "onto, with a NUL in the caller's message",
+                { ...given, onto: a, message: nulMessage },
+                a,
+              ],
             ];
 
             for (const [label, ask, named] of asks) {
@@ -463,10 +531,17 @@ export const checks = (subject: Subject, run: Run): void => {
             for (const [label, each, caller] of [
               [one.label, one, calling(one)],
               [merging.label, merging, calling(merging)],
-              [`${one.label}, a NUL in the caller's message`, one, { ...calling(one), message: nulMessage }],
+              [
+                `${one.label}, a NUL in the caller's message`,
+                one,
+                { ...calling(one), message: nulMessage },
+              ],
             ] as const) {
               expect(
-                yield* Effect.map(failed(squashing(seeded, each, caller), label), (error) => error._tag),
+                yield* Effect.map(
+                  failed(squashing(seeded, each, caller), label),
+                  (error) => error._tag,
+                ),
                 `${label}: a shallow store`,
               ).toBe("HistoryTooShort");
             }
@@ -487,7 +562,9 @@ export const checks = (subject: Subject, run: Run): void => {
               { id: gone },
               "an unknown id comes before the shallow check",
             );
-            expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(quiet);
+            expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(
+              quiet,
+            );
           }),
         );
 
@@ -539,7 +616,10 @@ export const checks = (subject: Subject, run: Run): void => {
         }
 
         // (l) and (v) A NUL in an own commit's message or in the caller's is found before any commit is made, even on a branch that conflicts.
-        expect(nul.length, "the generator reaches both NUL cases of the own commits and both of the caller").toBe(4);
+        expect(
+          nul.length,
+          "the generator reaches both NUL cases of the own commits and both of the caller",
+        ).toBe(4);
 
         yield* seeding(subject, "a NUL", made.history, base, (seeded) =>
           Effect.gen(function* () {
@@ -551,7 +631,9 @@ export const checks = (subject: Subject, run: Run): void => {
                 {},
                 each.label,
               );
-              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(quiet);
+              expect(yield* seeded.fingerprint, `${each.label}: nothing was written`).toEqual(
+                quiet,
+              );
             }
           }),
         );
@@ -559,16 +641,25 @@ export const checks = (subject: Subject, run: Run): void => {
         // (k) The bytes limit, with a committer longer than the old one: a new commit of the rebase of exactly the limit is written, one
         // byte more is not, and the commits before it are not written either. The squash commit, with the last own commit's author and
         // no message, is smaller than every commit of the rebase.
-        const longer: Committer = { name: `b${"b".repeat(30)}`, email: `${"b".repeat(30)}@example.test` };
+        const longer: Committer = {
+          name: `b${"b".repeat(30)}`,
+          email: `${"b".repeat(30)}@example.test`,
+        };
         const start = startAt(texture, 92);
         const seconds = Math.floor(start / 1000);
         const edge = findCase(made, "(k)");
         const ownEdge = ownCommits(made.history, edge);
         const sizes = ownEdge.map((i) => newSize(made.history, i, longer, seconds));
         const most = Math.max(...sizes);
-        expect(sizes.at(-1), "the last commit is the largest, so the others are written first").toBe(most);
+        expect(
+          sizes.at(-1),
+          "the last commit is the largest, so the others are written first",
+        ).toBe(most);
 
-        const small: Caller = { author: nodeAtIndex(made.history, ownEdge.at(-1) ?? edge.commit).author, message: "" };
+        const small: Caller = {
+          author: nodeAtIndex(made.history, ownEdge.at(-1) ?? edge.commit).author,
+          message: "",
+        };
 
         for (const limit of [most, most - 1]) {
           yield* seeding(
@@ -609,10 +700,13 @@ export const checks = (subject: Subject, run: Run): void => {
           message: large.message,
         });
 
-        const rebaseSizes = ownCommits(made.history, large).map((i) => newSize(made.history, i, committer, seconds));
-        expect(Math.max(...rebaseSizes), "every commit of the rebase is well within the limit").toBeLessThan(
-          squashSize - 1,
+        const rebaseSizes = ownCommits(made.history, large).map((i) =>
+          newSize(made.history, i, committer, seconds),
         );
+        expect(
+          Math.max(...rebaseSizes),
+          "every commit of the rebase is well within the limit",
+        ).toBeLessThan(squashSize - 1);
 
         for (const limit of [squashSize, squashSize - 1]) {
           yield* seeding(
@@ -627,7 +721,15 @@ export const checks = (subject: Subject, run: Run): void => {
 
                 if (limit === squashSize) {
                   const answer = yield* underTicking(squashing(seeded, large), start);
-                  yield* expectSquashed(seeded, large, calling(large), committer, seconds, place, answer);
+                  yield* expectSquashed(
+                    seeded,
+                    large,
+                    calling(large),
+                    committer,
+                    seconds,
+                    place,
+                    answer,
+                  );
                 } else {
                   expectFailure(
                     yield* failed(underTicking(squashing(seeded, large), start), place),
@@ -672,14 +774,19 @@ export const span = (subject: Subject, run: Run): void => {
             const secrets = [CANARY, ...seeded.hidden];
             const clean = findCase(made, "(a) three commits");
             const nothing = findCase(made, "(b) the commit is reached by the upstream");
-            const conflicting = findCase(made, "(e) both change a one-line file to different lines");
+            const conflicting = findCase(
+              made,
+              "(e) both change a one-line file to different lines",
+            );
 
             for (const each of [clean, nothing, conflicting]) {
               const ran = yield* traced(Effect.result(squashing(seeded, each, caller)));
               const place = each.label;
               const args = asked(seeded, each);
 
-              const named = ran.spans.filter((span) => span.name.startsWith("git.")).map((span) => span.name);
+              const named = ran.spans
+                .filter((span) => span.name.startsWith("git."))
+                .map((span) => span.name);
               expect(named, `${place}: no span of a raw call`).toEqual(["git.squash"]);
 
               const expected: Record<string, unknown> = {

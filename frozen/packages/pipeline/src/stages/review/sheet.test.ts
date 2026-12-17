@@ -1,6 +1,7 @@
 import { jsonSchema, reader } from "@kampus/fabrika-old/agents/claude";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { briefOf, WHOLE } from "./scripted.ts";
 import { Form, type Found, formProblems, idOf, type Row, readForm } from "./sheet.ts";
@@ -23,7 +24,11 @@ const PASS = {
 } as const;
 
 const FAIL = { id: C2, grade: "fail", where: [], says: "no page says it" } as const;
-const UNSEEN = { id: C2, grade: "unseen", says: "its proof is in the pull request's text" } as const;
+const UNSEEN = {
+  id: C2,
+  grade: "unseen",
+  says: "its proof is in the pull request's text",
+} as const;
 
 const FOUND: Found = {
   kind: "review-doc",
@@ -65,22 +70,40 @@ describe("what the form's schema refuses", () => {
   it.each<[string, unknown]>([
     ["a grade that is not one of the three", withRow({ ...PASS, grade: "partial" })],
     ["a verdict word for a grade", withRow({ ...PASS, grade: "PASS" })],
-    ["a passed row that says nothing about its limit", withRow({ id: "c1", grade: "pass", where: [], says: "ok" })],
-    ["a failed row with no place to list its lines", withRow({ id: "c2", grade: "fail", says: "no" })],
+    [
+      "a passed row that says nothing about its limit",
+      withRow({ id: "c1", grade: "pass", where: [], says: "ok" }),
+    ],
+    [
+      "a failed row with no place to list its lines",
+      withRow({ id: "c2", grade: "fail", says: "no" }),
+    ],
     ["a row with no id", withRow({ grade: "unseen", says: "x" })],
     ["a row that names its criterion by its place", withRow({ grade: "unseen", says: "x", n: 2 })],
     ["a row whose id is a number", withRow({ ...UNSEEN, id: 2 })],
     ["a row whose id is a place in the plan", withRow({ ...UNSEEN, id: "t1.c2" })],
     ["a row whose id no book gives", withRow({ ...UNSEEN, id: "c0" })],
     ["a row that says nothing", withRow({ id: "c2", grade: "unseen" })],
-    ["a place whose lines are text", withRow({ ...PASS, where: [{ file: "a.ts", first: "3", last: "9" }] })],
+    [
+      "a place whose lines are text",
+      withRow({ ...PASS, where: [{ file: "a.ts", first: "3", last: "9" }] }),
+    ],
     ["a place with no file", withRow({ ...PASS, where: [{ first: 3, last: 9 }] })],
     ["a finding of a kind this stage does not do", withFinding({ ...FOUND, kind: "governance" })],
     ["a finding of no kind", withFinding({ ...FOUND, kind: undefined })],
     ["a finding that came from nowhere", withFinding({ ...FOUND, from: { source: "hunch" } })],
-    ["a finding from a criterion it does not name", withFinding({ ...FOUND, from: { source: "criterion" } })],
-    ["a finding from a criterion by its place", withFinding({ ...FOUND, from: { source: "criterion", n: 2 } })],
-    ["a finding with its fault and proof in one field", withFinding({ ...FOUND, proof: undefined })],
+    [
+      "a finding from a criterion it does not name",
+      withFinding({ ...FOUND, from: { source: "criterion" } }),
+    ],
+    [
+      "a finding from a criterion by its place",
+      withFinding({ ...FOUND, from: { source: "criterion", n: 2 } }),
+    ],
+    [
+      "a finding with its fault and proof in one field",
+      withFinding({ ...FOUND, proof: undefined }),
+    ],
     ["a finding that wants nothing", withFinding({ ...FOUND, wants: undefined })],
     ["a form with no list of what was skipped", { rows: [], findings: [] }],
     ["a verdict in place of a form", { verdict: "PASS" }],
@@ -118,7 +141,9 @@ describe("a finding's id", () => {
     expect(idOf(FOUND)).toMatch(/^doc-[0-9a-f]{8}$/);
     expect(idOf(STANDING)).toMatch(/^code-[0-9a-f]{8}$/);
     // Pinned: the same on any machine, in any run.
-    expect(idOf(FOUND)).toBe(idOf({ ...FOUND, from: { source: "criterion", id: criterionId("c2") } }));
+    expect(idOf(FOUND)).toBe(
+      idOf({ ...FOUND, from: { source: "criterion", id: criterionId("c2") } }),
+    );
     expect(idOf(FOUND)).toBe("doc-d2fa8437");
     // The order an agent wrote an object's keys in does not reach the id.
     expect(idOf({ ...FOUND, from: { id: C2, source: "criterion" } })).toBe(idOf(FOUND));
@@ -146,12 +171,18 @@ describe("a finding's id", () => {
 describe("the check on a form", () => {
   it("finds nothing wrong with a form that holds together", () => {
     expect(formProblems(GOOD, BRIEF)).toEqual([]);
-    expect(formProblems({ rows: [PASS, UNSEEN], findings: [STANDING], skipped: [] }, BRIEF)).toEqual([]);
+    expect(
+      formProblems({ rows: [PASS, UNSEEN], findings: [STANDING], skipped: [] }, BRIEF),
+    ).toEqual([]);
   });
 
   it.each<[string, Form, string]>([
     ["a criterion has no row", { ...GOOD, rows: [PASS], findings: [] }, "criterion c2 has no row"],
-    ["a criterion has two rows", { ...GOOD, rows: [PASS, FAIL, UNSEEN] }, "criterion c2 has 2 rows"],
+    [
+      "a criterion has two rows",
+      { ...GOOD, rows: [PASS, FAIL, UNSEEN] },
+      "criterion c2 has 2 rows",
+    ],
     [
       "a row is for a criterion the ticket does not have",
       { ...GOOD, rows: [PASS, FAIL, { ...UNSEEN, id: C9 }] },

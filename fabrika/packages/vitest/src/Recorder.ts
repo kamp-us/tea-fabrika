@@ -40,7 +40,10 @@ type Watched =
  *
  * @category models
  */
-export type Method<S> = { [K in keyof S]-?: NonNullable<S[K]> extends Watched ? K : never }[keyof S] & string;
+export type Method<S> = {
+  [K in keyof S]-?: NonNullable<S[K]> extends Watched ? K : never;
+}[keyof S] &
+  string;
 
 /**
  * What one call of a method was handed: its own parameter list, made readonly, and `[]` for an
@@ -77,7 +80,9 @@ export type Failure<S, M extends Method<S>> = M extends unknown ? Raised<NonNull
  *
  * @category models
  */
-export type Call<S> = { [M in Method<S>]: { readonly method: M; readonly args: Args<S, M> } }[Method<S>];
+export type Call<S> = {
+  [M in Method<S>]: { readonly method: M; readonly args: Args<S, M> };
+}[Method<S>];
 
 /**
  * The methods that fail, each with an error value of its own error type. A method that cannot fail
@@ -142,7 +147,9 @@ interface Entry {
 
 /** The store of one service's calls, found by that service's key. */
 const store = <I, S>(service: Context.Key<I, S>) =>
-  Context.Service<Recorded<I>, Ref.Ref<ReadonlyArray<Entry>>>(`@kampus/vitest/Recorder/${service.key}`);
+  Context.Service<Recorded<I>, Ref.Ref<ReadonlyArray<Entry>>>(
+    `@kampus/vitest/Recorder/${service.key}`,
+  );
 
 /**
  * `impl`, with each effectful member wrapped so that its run is written to `kept` first. A member in
@@ -164,9 +171,13 @@ const watch = <S extends object>(
       }
 
       const failure = Predicate.hasProperty(fails, prop) ? Option.some(fails[prop]) : Option.none();
-      const write = (args: ReadonlyArray<unknown>) => Ref.update(kept, (list) => [...list, { method: prop, args }]);
+      const write = (args: ReadonlyArray<unknown>) =>
+        Ref.update(kept, (list) => [...list, { method: prop, args }]);
 
-      const effect = (out: Effect.Effect<unknown, unknown, unknown>, args: ReadonlyArray<unknown>) =>
+      const effect = (
+        out: Effect.Effect<unknown, unknown, unknown>,
+        args: ReadonlyArray<unknown>,
+      ) =>
         Effect.andThen(
           write(args),
           Option.match(failure, { onNone: () => out, onSome: (error) => Effect.fail(error) }),
@@ -188,7 +199,12 @@ const watch = <S extends object>(
         }
 
         return Stream.isStream(out)
-          ? Stream.unwrap(Effect.as(write(args), Option.match(failure, { onNone: () => out, onSome: Stream.fail })))
+          ? Stream.unwrap(
+              Effect.as(
+                write(args),
+                Option.match(failure, { onNone: () => out, onSome: Stream.fail }),
+              ),
+            )
           : out;
       };
     },
@@ -211,7 +227,10 @@ export const layer = <I, S extends object, K extends keyof S = keyof S>(
 ): Layer.Layer<I | Recorded<I>> =>
   Layer.unwrap(
     Effect.map(Ref.make<ReadonlyArray<Entry>>([]), (kept) =>
-      Layer.merge(Layer.mock(service, watch<S>(impl, kept, options?.fails ?? {})), Layer.succeed(store(service), kept)),
+      Layer.merge(
+        Layer.mock(service, watch<S>(impl, kept, options?.fails ?? {})),
+        Layer.succeed(store(service), kept),
+      ),
     ),
   );
 
@@ -222,7 +241,9 @@ export const layer = <I, S extends object, K extends keyof S = keyof S>(
  *
  * @category getters
  */
-export function calls<I, S>(service: Context.Key<I, S>): Effect.Effect<ReadonlyArray<Call<S>>, never, Recorded<I>>;
+export function calls<I, S>(
+  service: Context.Key<I, S>,
+): Effect.Effect<ReadonlyArray<Call<S>>, never, Recorded<I>>;
 export function calls<I, S, M extends Method<S>>(
   service: Context.Key<I, S>,
   method: M,
@@ -234,6 +255,8 @@ export function calls<I, S>(
   method?: string,
 ): Effect.Effect<ReadonlyArray<Entry> | ReadonlyArray<ReadonlyArray<unknown>>, never, Recorded<I>> {
   return Effect.map(Effect.flatMap(store(service), Ref.get), (list) =>
-    method === undefined ? list : list.flatMap((entry) => (entry.method === method ? [entry.args] : [])),
+    method === undefined
+      ? list
+      : list.flatMap((entry) => (entry.method === method ? [entry.args] : [])),
   );
 }

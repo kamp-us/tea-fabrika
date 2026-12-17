@@ -11,6 +11,7 @@ import { Context, Effect, Predicate, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import * as IsolateUsage from "../runtime/IsolateUsage.ts";
 import type { ConnectionBinding, ProcessBinding, ProjectBinding } from "./bindings.ts";
@@ -55,15 +56,19 @@ type Client<S> = {
 const thrown = (cause: unknown) =>
   cause instanceof Error ? `${cause.name}: ${cause.message}` : `${typeof cause}: ${String(cause)}`;
 
-const unreachable = (cause: unknown) => new LedgerError({ reason: "unreachable", message: thrown(cause), cause });
+const unreachable = (cause: unknown) =>
+  new LedgerError({ reason: "unreachable", message: thrown(cause), cause });
 
 /** A call the typed stub could not make. Its RpcCallError is the cause, and the message names what
  *  the platform threw inside it, in the form `unreachable` writes. */
-const lost = (cause: RpcCallError) => new LedgerError({ reason: "unreachable", message: thrown(cause.cause), cause });
+const lost = (cause: RpcCallError) =>
+  new LedgerError({ reason: "unreachable", message: thrown(cause.cause), cause });
 
 /** An object's contract as its callers see it: each call needs nothing, and fails with `LedgerError`. */
 type Calls<S> = {
-  readonly [K in keyof S]: S[K] extends (...args: infer A) => Effect.Effect<infer B, infer _E, infer _R>
+  readonly [K in keyof S]: S[K] extends (
+    ...args: infer A
+  ) => Effect.Effect<infer B, infer _E, infer _R>
     ? (...args: A) => Effect.Effect<B, LedgerError>
     : never;
 };
@@ -80,7 +85,11 @@ type Calls<S> = {
  * @category error handling
  */
 export const rejected = <E>(error: E): E | Error => {
-  if (!(error instanceof LedgerError) || error.reason !== "unreachable" || error.message === undefined) {
+  if (
+    !(error instanceof LedgerError) ||
+    error.reason !== "unreachable" ||
+    error.message === undefined
+  ) {
     return error;
   }
 
@@ -88,7 +97,8 @@ export const rejected = <E>(error: E): E | Error => {
 
   return Option.match(Str.indexOf(": ")(message), {
     onNone: () => error,
-    onSome: (at) => Object.assign(new Error(Str.slice(at + 2)(message)), { name: Str.slice(0, at)(message) }),
+    onSome: (at) =>
+      Object.assign(new Error(Str.slice(at + 2)(message)), { name: Str.slice(0, at)(message) }),
   });
 };
 
@@ -109,52 +119,80 @@ export class ProjectClient extends Context.Service<
   static make(stub: ProjectBinding): ProjectClient["Service"] {
     return {
       code: (...args) => Effect.tryPromise({ try: () => stub.code(...args), catch: unreachable }),
-      codeInstall: (...args) => Effect.tryPromise({ try: () => stub.codeInstall(...args), catch: unreachable }),
-      codeFailed: (...args) => Effect.tryPromise({ try: () => stub.codeFailed(...args), catch: unreachable }),
-      settingsStart: (...args) => Effect.tryPromise({ try: () => stub.settingsStart(...args), catch: unreachable }),
-      settingsRead: (...args) => Effect.tryPromise({ try: () => stub.settingsRead(...args), catch: unreachable }),
-      clientConnect: () => Effect.tryPromise({ try: () => stub.clientConnect(), catch: unreachable }),
-      target: (...args) => Effect.tryPromise({ try: () => stub.target(...args), catch: unreachable }),
-      challenge: (...args) => Effect.tryPromise({ try: () => stub.challenge(...args), catch: unreachable }),
-      initialize: (...args) => Effect.tryPromise({ try: () => stub.initialize(...args), catch: unreachable }),
+      codeInstall: (...args) =>
+        Effect.tryPromise({ try: () => stub.codeInstall(...args), catch: unreachable }),
+      codeFailed: (...args) =>
+        Effect.tryPromise({ try: () => stub.codeFailed(...args), catch: unreachable }),
+      settingsStart: (...args) =>
+        Effect.tryPromise({ try: () => stub.settingsStart(...args), catch: unreachable }),
+      settingsRead: (...args) =>
+        Effect.tryPromise({ try: () => stub.settingsRead(...args), catch: unreachable }),
+      clientConnect: () =>
+        Effect.tryPromise({ try: () => stub.clientConnect(), catch: unreachable }),
+      target: (...args) =>
+        Effect.tryPromise({ try: () => stub.target(...args), catch: unreachable }),
+      challenge: (...args) =>
+        Effect.tryPromise({ try: () => stub.challenge(...args), catch: unreachable }),
+      initialize: (...args) =>
+        Effect.tryPromise({ try: () => stub.initialize(...args), catch: unreachable }),
       route: (...args) => Effect.tryPromise({ try: () => stub.route(...args), catch: unreachable }),
       knock: (...args) => Effect.tryPromise({ try: () => stub.knock(...args), catch: unreachable }),
       grant: (...args) => Effect.tryPromise({ try: () => stub.grant(...args), catch: unreachable }),
-      disconnect: (...args) => Effect.tryPromise({ try: () => stub.disconnect(...args), catch: unreachable }),
-      register: (...args) => Effect.tryPromise({ try: () => stub.register(...args), catch: unreachable }),
+      disconnect: (...args) =>
+        Effect.tryPromise({ try: () => stub.disconnect(...args), catch: unreachable }),
+      register: (...args) =>
+        Effect.tryPromise({ try: () => stub.register(...args), catch: unreachable }),
       join: (...args) => Effect.tryPromise({ try: () => stub.join(...args), catch: unreachable }),
       leave: (...args) => Effect.tryPromise({ try: () => stub.leave(...args), catch: unreachable }),
-      online: (...args) => Effect.tryPromise({ try: () => stub.online(...args), catch: unreachable }),
+      online: (...args) =>
+        Effect.tryPromise({ try: () => stub.online(...args), catch: unreachable }),
       info: () => Effect.tryPromise({ try: () => stub.info(), catch: unreachable }),
       start: (...args) => Effect.tryPromise({ try: () => stub.start(...args), catch: unreachable }),
       exit: (...args) => Effect.tryPromise({ try: () => stub.exit(...args), catch: unreachable }),
       sign: (...args) => Effect.tryPromise({ try: () => stub.sign(...args), catch: unreachable }),
-      commit: (...args) => Effect.tryPromise({ try: () => stub.commit(...args), catch: unreachable }),
+      commit: (...args) =>
+        Effect.tryPromise({ try: () => stub.commit(...args), catch: unreachable }),
       mail: (...args) => Effect.tryPromise({ try: () => stub.mail(...args), catch: unreachable }),
       hands: (...args) => Effect.tryPromise({ try: () => stub.hands(...args), catch: unreachable }),
       inbox: (...args) => Effect.tryPromise({ try: () => stub.inbox(...args), catch: unreachable }),
       own: (...args) => Effect.tryPromise({ try: () => stub.own(...args), catch: unreachable }),
-      publish: (...args) => Effect.tryPromise({ try: () => stub.publish(...args), catch: unreachable }),
+      publish: (...args) =>
+        Effect.tryPromise({ try: () => stub.publish(...args), catch: unreachable }),
       brain: (...args) => Effect.tryPromise({ try: () => stub.brain(...args), catch: unreachable }),
-      append: (...args) => Effect.tryPromise({ try: () => stub.append(...args), catch: unreachable }),
+      append: (...args) =>
+        Effect.tryPromise({ try: () => stub.append(...args), catch: unreachable }),
       read: (...args) => Effect.tryPromise({ try: () => stub.read(...args), catch: unreachable }),
       wait: (...args) => Effect.tryPromise({ try: () => stub.wait(...args), catch: unreachable }),
-      processObject: (...args) => Effect.tryPromise({ try: () => stub.processObject(...args), catch: unreachable }),
-      processStart: (...args) => Effect.tryPromise({ try: () => stub.processStart(...args), catch: unreachable }),
-      processExit: (...args) => Effect.tryPromise({ try: () => stub.processExit(...args), catch: unreachable }),
-      processStatus: (...args) => Effect.tryPromise({ try: () => stub.processStatus(...args), catch: unreachable }),
-      processResolve: (...args) => Effect.tryPromise({ try: () => stub.processResolve(...args), catch: unreachable }),
-      processDead: (...args) => Effect.tryPromise({ try: () => stub.processDead(...args), catch: unreachable }),
-      processIsLive: (...args) => Effect.tryPromise({ try: () => stub.processIsLive(...args), catch: unreachable }),
-      processAck: (...args) => Effect.tryPromise({ try: () => stub.processAck(...args), catch: unreachable }),
-      processMonitor: (...args) => Effect.tryPromise({ try: () => stub.processMonitor(...args), catch: unreachable }),
+      processObject: (...args) =>
+        Effect.tryPromise({ try: () => stub.processObject(...args), catch: unreachable }),
+      processStart: (...args) =>
+        Effect.tryPromise({ try: () => stub.processStart(...args), catch: unreachable }),
+      processExit: (...args) =>
+        Effect.tryPromise({ try: () => stub.processExit(...args), catch: unreachable }),
+      processStatus: (...args) =>
+        Effect.tryPromise({ try: () => stub.processStatus(...args), catch: unreachable }),
+      processResolve: (...args) =>
+        Effect.tryPromise({ try: () => stub.processResolve(...args), catch: unreachable }),
+      processDead: (...args) =>
+        Effect.tryPromise({ try: () => stub.processDead(...args), catch: unreachable }),
+      processIsLive: (...args) =>
+        Effect.tryPromise({ try: () => stub.processIsLive(...args), catch: unreachable }),
+      processAck: (...args) =>
+        Effect.tryPromise({ try: () => stub.processAck(...args), catch: unreachable }),
+      processMonitor: (...args) =>
+        Effect.tryPromise({ try: () => stub.processMonitor(...args), catch: unreachable }),
       processDemonitor: (...args) =>
         Effect.tryPromise({ try: () => stub.processDemonitor(...args), catch: unreachable }),
-      processDown: (...args) => Effect.tryPromise({ try: () => stub.processDown(...args), catch: unreachable }),
-      processReceive: (...args) => Effect.tryPromise({ try: () => stub.processReceive(...args), catch: unreachable }),
-      processChild: (...args) => Effect.tryPromise({ try: () => stub.processChild(...args), catch: unreachable }),
-      processStop: (...args) => Effect.tryPromise({ try: () => stub.processStop(...args), catch: unreachable }),
-      programMonitor: (...args) => Effect.tryPromise({ try: () => stub.programMonitor(...args), catch: unreachable }),
+      processDown: (...args) =>
+        Effect.tryPromise({ try: () => stub.processDown(...args), catch: unreachable }),
+      processReceive: (...args) =>
+        Effect.tryPromise({ try: () => stub.processReceive(...args), catch: unreachable }),
+      processChild: (...args) =>
+        Effect.tryPromise({ try: () => stub.processChild(...args), catch: unreachable }),
+      processStop: (...args) =>
+        Effect.tryPromise({ try: () => stub.processStop(...args), catch: unreachable }),
+      programMonitor: (...args) =>
+        Effect.tryPromise({ try: () => stub.programMonitor(...args), catch: unreachable }),
       programDemonitor: (...args) =>
         Effect.tryPromise({ try: () => stub.programDemonitor(...args), catch: unreachable }),
     };
@@ -171,9 +209,10 @@ export class ProjectClient extends Context.Service<
  *
  * @category services
  */
-export class ProcessClient extends Context.Service<ProcessClient, Calls<Omit<ProcessShape, "alarm">>>()(
-  "@kampus/libfabrika/cloudflare/platform.ProcessClient",
-) {
+export class ProcessClient extends Context.Service<
+  ProcessClient,
+  Calls<Omit<ProcessShape, "alarm">>
+>()("@kampus/libfabrika/cloudflare/platform.ProcessClient") {
   static make(stub: ProcessBinding): ProcessClient["Service"] {
     // The object's own LedgerError crosses as itself; a call that got no answer is `unreachable`.
     const process = makeRpcStub<ProcessClient["Service"]>(stub, { errors: [LedgerError] });
@@ -213,7 +252,9 @@ export class GatewayClient extends Context.Service<
   static make(stub: ConnectionBinding): GatewayClient["Service"] {
     // The object's own contract: a LedgerError it fails with crosses as itself. Its `fetch` is
     // Alchemy's fetcher, which keeps a socket upgrade's own Response (a 101 is a raw body).
-    const calls = makeRpcStub<Pick<ConnectionShape, "ring" | "notify" | "probe"> & Pick<Fetcher, "fetch">>(stub, {
+    const calls = makeRpcStub<
+      Pick<ConnectionShape, "ring" | "notify" | "probe"> & Pick<Fetcher, "fetch">
+    >(stub, {
       errors: [LedgerError],
     });
 
@@ -224,7 +265,9 @@ export class GatewayClient extends Context.Service<
       fetch: (request) =>
         calls.fetch(HttpServerRequest.fromWeb(request)).pipe(
           Effect.flatMap((response) =>
-            Effect.map(Effect.context<never>(), (context) => HttpServerResponse.toWeb(response, { context })),
+            Effect.map(Effect.context<never>(), (context) =>
+              HttpServerResponse.toWeb(response, { context }),
+            ),
           ),
           Effect.mapError((error) => unreachable(error.cause)),
         ),
@@ -271,8 +314,10 @@ export class StorageClient extends Context.Service<
 >()("@kampus/libfabrika/cloudflare/platform.StorageClient") {
   static make(storage: DurableObjectStorage): StorageClient["Service"] {
     return {
-      get: <A>(key: string) => Effect.tryPromise({ try: () => storage.get<A>(key), catch: unreachable }),
-      put: (key, value) => Effect.tryPromise({ try: () => storage.put(key, value), catch: unreachable }),
+      get: <A>(key: string) =>
+        Effect.tryPromise({ try: () => storage.get<A>(key), catch: unreachable }),
+      put: (key, value) =>
+        Effect.tryPromise({ try: () => storage.put(key, value), catch: unreachable }),
       delete: (key) => Effect.tryPromise({ try: () => storage.delete(key), catch: unreachable }),
       // A value, not a call: tryPromise runs its `try` afresh each time the Effect runs.
       sync: Effect.tryPromise({ try: () => storage.sync(), catch: unreachable }),
@@ -295,7 +340,11 @@ export class StorageClient extends Context.Service<
 export class BucketClient extends Context.Service<
   BucketClient,
   {
-    readonly put: (key: string, body: Uint8Array, sha256: string) => Effect.Effect<unknown, LedgerError>;
+    readonly put: (
+      key: string,
+      body: Uint8Array,
+      sha256: string,
+    ) => Effect.Effect<unknown, LedgerError>;
     readonly head: (key: string) => Effect.Effect<R2Object | null, LedgerError>;
   }
 >()("@kampus/libfabrika/cloudflare/platform.BucketClient") {

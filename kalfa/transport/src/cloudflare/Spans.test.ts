@@ -4,16 +4,27 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Match, Predicate, Queue } from "effect";
 import type { Tracer } from "effect";
+
 import { SEED } from "../Transport.test-support.ts";
 import { REAL_SCRIPT } from "./gateway-fixture.test-support.ts";
 import { Command } from "./gateway-wire.test-support.ts";
-import { ask, calls, connected, echo, sleepPlaces, sleeps, tell } from "./GatewayLaws.test-support.ts";
+import {
+  ask,
+  calls,
+  connected,
+  echo,
+  sleepPlaces,
+  sleeps,
+  tell,
+} from "./GatewayLaws.test-support.ts";
 import { memoryWorld } from "./GatewayWorld.test-support.ts";
 
 /** The names of the events a span holds. */
 const spanEvents = (span: Tracer.Span): ReadonlyArray<string> =>
   Predicate.hasProperty(span, "events") && Array.isArray(span.events)
-    ? span.events.flatMap((each) => (Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : []))
+    ? span.events.flatMap((each) =>
+        Array.isArray(each) && Predicate.isString(each[0]) ? [each[0]] : [],
+      )
     : [];
 
 const spanAttributes = (span: Tracer.Span) => Object.fromEntries(span.attributes);
@@ -106,11 +117,20 @@ it.live.prop(
       const counted = (event: string) =>
         serving.filter((span) => spanAttributes(span)["kalfa.transport.event"] === event).length;
 
-      expect(counted("open"), "one open span for each open call").toBe(calls(reports, "open").length);
-      expect(counted("frame"), "one frame span for each frame call").toBe(calls(reports, "frame").length);
-      expect(counted("closed"), "one closed span for each closed call").toBe(calls(reports, "closed").length);
+      expect(counted("open"), "one open span for each open call").toBe(
+        calls(reports, "open").length,
+      );
+      expect(counted("frame"), "one frame span for each frame call").toBe(
+        calls(reports, "frame").length,
+      );
+      expect(counted("closed"), "one closed span for each closed call").toBe(
+        calls(reports, "closed").length,
+      );
       // The stranger's message, and the close event the platform gives for the close the gateway sent it.
-      expect(counted("refused"), "one refused span for each event of a socket the gateway did not accept").toBe(2);
+      expect(
+        counted("refused"),
+        "one refused span for each event of a socket the gateway did not accept",
+      ).toBe(2);
 
       for (const closed of calls(reports, "closed")) {
         const span = serving.find(
@@ -126,7 +146,9 @@ it.live.prop(
       }
 
       // The closed span says how the connection ended and who started it: the app, the client, a handler that failed, and the platform's error event.
-      const [appOpened, clientOpened, failingOpened, brokenOpened] = calls(reports, "open").map(({ id }) => id);
+      const [appOpened, clientOpened, failingOpened, brokenOpened] = calls(reports, "open").map(
+        ({ id }) => id,
+      );
 
       for (const [id, code, origin] of [
         [appOpened, 4000, "app"],

@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -54,7 +55,8 @@ it.effect.prop(
       const sql: Sql = {
         ...actual,
         exec: (query, ...params) => {
-          if (query.includes("sum(rev > ?)") || query.includes("SELECT rev, pos FROM entries")) metadata.push(query);
+          if (query.includes("sum(rev > ?)") || query.includes("SELECT rev, pos FROM entries"))
+            metadata.push(query);
           return actual.exec(query, ...params);
         },
       };
@@ -63,19 +65,25 @@ it.effect.prop(
         Effect.provide(RefereeSql.layer(sql).pipe(Layer.provide(doorbell))),
       );
       const count = PAGE + extra;
-      const readAt = Effect.fnUntraced(function* (stream: string, after: number, top: number, lag: number) {
+      const readAt = Effect.fnUntraced(function* (
+        stream: string,
+        after: number,
+        top: number,
+        lag: number,
+      ) {
         const rows = yield* ledger.read(stream, after, "test-reader");
         const span = reads.at(-1)?.attributes;
         expect(rows.map(({ rev }) => rev)).toEqual(
-          Array.from({ length: Math.min(lag, PAGE) }, (_, i) => 2 * (Math.floor(after / 2) + i + 1)),
+          Array.from(
+            { length: Math.min(lag, PAGE) },
+            (_, i) => 2 * (Math.floor(after / 2) + i + 1),
+          ),
         );
-        expect(["after", "head", "lag", "rows", "visible_ms"].map((key) => span?.get(`fab.ledger.${key}`))).toEqual([
-          after,
-          top,
-          lag,
-          Math.min(lag, PAGE),
-          lag === 0 ? undefined : 37,
-        ]);
+        expect(
+          ["after", "head", "lag", "rows", "visible_ms"].map((key) =>
+            span?.get(`fab.ledger.${key}`),
+          ),
+        ).toEqual([after, top, lag, Math.min(lag, PAGE), lag === 0 ? undefined : 37]);
       });
       let size = 0;
       const grow = Effect.fnUntraced(function* (target: number) {
@@ -112,7 +120,9 @@ it.effect.prop(
       }
       expect(suffixes).toEqual(depths);
       expect(metadata.splice(0)).toEqual(
-        Array(2 * depths.length + 7).fill("SELECT rev, pos FROM entries WHERE stream = ? ORDER BY rev DESC LIMIT 1"),
+        Array(2 * depths.length + 7).fill(
+          "SELECT rev, pos FROM entries WHERE stream = ? ORDER BY rev DESC LIMIT 1",
+        ),
       );
     }).pipe(Effect.withTracer(tracer));
   },

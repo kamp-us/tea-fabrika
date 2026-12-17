@@ -171,7 +171,7 @@ const node = GitHub.call(ReadNode, { id: "MDQ6VXNlcjU4MzIzMQ==" });
 ## `apiVersion`
 
 ```ts
-apiVersion: "2022-11-28"
+apiVersion: "2022-11-28";
 ```
 
 The date of the REST API the types describe, sent by the live Layer as `X-GitHub-Api-Version`. It does not compile when
@@ -212,22 +212,22 @@ it.
 
 ## Types and models
 
-| Name             | What it is                                                                                                                  |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Route`          | A declared REST operation, made only by `route`: the route text, its method and path template, and the declared parts.      |
-| `RouteName`      | A route text GitHub's description has.                                                                                      |
-| `AnyRoute`       | Any declared operation: what `call` takes and what a fake is declared over.                                                 |
-| `Method`         | A Schema of the five methods the description uses: `GET`, `PUT`, `POST`, `PATCH`, `DELETE`.                                 |
-| `Input<Op>`      | What `call` takes for an operation: `params`, `query` and `payload`, each there exactly when the route declared it.          |
-| `Success<Op>`    | What `call` gives: `void`, the decoded success, or an `Option` of it.                                                       |
-| `Services<Op>`   | The services an operation's Schemas need.                                                                                   |
-| `CallOptions<Op>`| `{ token? }`, or `{ token?: never }` on a route that may be `auth: "none"` or `auth: "app"`.                                |
-| `Pageable<Op>`   | What `pages` takes beside the route: nothing for a pageable route, and a readable refusal for any other.                    |
-| `Request`        | What `call` hands the service: the route text, method, filled path, `params`, `query`, `body`, `auth` and `accept`.          |
-| `GraphQLRequest` | What `call` hands `sendGraphQL`: the operation's name and kind, the POST body, and `auth`.                                   |
-| `Reply`          | What the service answers: `status`, `headers` with lowercase names, and `body` as GitHub sent its text.                      |
-| `Auth`           | Who a request goes as: `Login` (the service's login), `App` (the App's JWT), `None`, or `Token` (a call's own token). Its constructors are `GitHub.Auth`. |
-| `QueryValue`     | What a query can carry: a text, a number, a boolean, or a list of them.                                                     |
+| Name              | What it is                                                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Route`           | A declared REST operation, made only by `route`: the route text, its method and path template, and the declared parts.                                    |
+| `RouteName`       | A route text GitHub's description has.                                                                                                                    |
+| `AnyRoute`        | Any declared operation: what `call` takes and what a fake is declared over.                                                                               |
+| `Method`          | A Schema of the five methods the description uses: `GET`, `PUT`, `POST`, `PATCH`, `DELETE`.                                                               |
+| `Input<Op>`       | What `call` takes for an operation: `params`, `query` and `payload`, each there exactly when the route declared it.                                       |
+| `Success<Op>`     | What `call` gives: `void`, the decoded success, or an `Option` of it.                                                                                     |
+| `Services<Op>`    | The services an operation's Schemas need.                                                                                                                 |
+| `CallOptions<Op>` | `{ token? }`, or `{ token?: never }` on a route that may be `auth: "none"` or `auth: "app"`.                                                              |
+| `Pageable<Op>`    | What `pages` takes beside the route: nothing for a pageable route, and a readable refusal for any other.                                                  |
+| `Request`         | What `call` hands the service: the route text, method, filled path, `params`, `query`, `body`, `auth` and `accept`.                                       |
+| `GraphQLRequest`  | What `call` hands `sendGraphQL`: the operation's name and kind, the POST body, and `auth`.                                                                |
+| `Reply`           | What the service answers: `status`, `headers` with lowercase names, and `body` as GitHub sent its text.                                                   |
+| `Auth`            | Who a request goes as: `Login` (the service's login), `App` (the App's JWT), `None`, or `Token` (a call's own token). Its constructors are `GitHub.Auth`. |
+| `QueryValue`      | What a query can carry: a text, a number, a boolean, or a list of them.                                                                                   |
 
 A query list is sent as its key with `[]` after it, once per item (`exclude[]=a&exclude[]=b`), as GitHub's description
 writes it; an empty list sends nothing.
@@ -236,16 +236,16 @@ writes it; an empty list sends nothing.
 
 Each call runs in one span, `github.call`. No path, query, header or value is put in it. It has:
 
-| Attribute                   | When                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------- |
-| `http.request.method`       | Always.                                                                                           |
-| `kalfa.github.operation`    | Always: the route text, or the GraphQL operation's name.                                          |
-| `http.response.status_code` | Once a reply came.                                                                                |
-| `graphql.operation.name`, `graphql.operation.type` | On a GraphQL call.                                                         |
-| `kalfa.github.skew`         | A request sent again with a JWT signed on GitHub's clock: the whole seconds GitHub's clock is ahead. |
-| `kalfa.github.retries`      | A request sent again after a new token's 401: how many times.                                    |
+| Attribute                                                           | When                                                                                                                                |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `http.request.method`                                               | Always.                                                                                                                             |
+| `kalfa.github.operation`                                            | Always: the route text, or the GraphQL operation's name.                                                                            |
+| `http.response.status_code`                                         | Once a reply came.                                                                                                                  |
+| `graphql.operation.name`, `graphql.operation.type`                  | On a GraphQL call.                                                                                                                  |
+| `kalfa.github.skew`                                                 | A request sent again with a JWT signed on GitHub's clock: the whole seconds GitHub's clock is ahead.                                |
+| `kalfa.github.retries`                                              | A request sent again after a new token's 401: how many times.                                                                       |
 | `kalfa.github.limit`, `kalfa.github.until`, `kalfa.github.resource` | A call that gave up on a rate limit: the last limit's kind, its time as ISO text, and its resource when it is one GitHub documents. |
-| `kalfa.github.waits`, `kalfa.github.waited` | A request that waited out a rate limit: how many times, and the ms from its first limit to its last resend. |
+| `kalfa.github.waits`, `kalfa.github.waited`                         | A request that waited out a rate limit: how many times, and the ms from its first limit to its last resend.                         |
 
 `pages` runs in the span `github.pages`, with `http.request.method` and `kalfa.github.operation`. Each page sent is a
 child span `github.call` with the attributes of a call and `kalfa.github.page`, its place in the list from 1.

@@ -14,12 +14,12 @@ Documentation often fails due to architectural issues that extend beyond mere st
 
 Clear organization provides two critical benefits: reader expectations and author guidance. The framework defines four documentation types:
 
-| Type | Purpose | Answers | Orientation | Form |
-|------|---------|---------|-------------|------|
-| **Tutorials** | Introduce, educate, lead | "Can you teach me to...?" | Learning | A lesson |
-| **How-to guides** | Guide | "How do I...?" | Goals | Series of steps |
-| **Reference** | State, describe, inform | "What is...?" | Information | Dry description |
-| **Explanation** | Explain, clarify, discuss | "Why...?" | Understanding | Discursive explanation |
+| Type              | Purpose                   | Answers                   | Orientation   | Form                   |
+| ----------------- | ------------------------- | ------------------------- | ------------- | ---------------------- |
+| **Tutorials**     | Introduce, educate, lead  | "Can you teach me to...?" | Learning      | A lesson               |
+| **How-to guides** | Guide                     | "How do I...?"            | Goals         | Series of steps        |
+| **Reference**     | State, describe, inform   | "What is...?"             | Information   | Dry description        |
+| **Explanation**   | Explain, clarify, discuss | "Why...?"                 | Understanding | Discursive explanation |
 
 ## Blur and Boundary Erosion
 

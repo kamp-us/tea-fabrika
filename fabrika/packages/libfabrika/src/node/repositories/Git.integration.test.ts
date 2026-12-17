@@ -12,8 +12,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as RepositoryOpenTest from "../settings/RepositoryOpenTest.ts";
 import * as GitLaws from "./GitLaws.test-support.ts";
 
@@ -43,7 +43,9 @@ const session = (
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "git-contract-" }));
+      const root = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "git-contract-" }),
+      );
       yield* RepositoryOpenTest.isolateGit(root);
 
       const origin = path.join(root, "origin.git"),
@@ -81,7 +83,11 @@ const session = (
             );
 
             const [out, , code] = yield* Effect.all(
-              [Stream.mkString(Stream.decodeText(child.stdout)), Stream.runDrain(child.stderr), child.exitCode],
+              [
+                Stream.mkString(Stream.decodeText(child.stdout)),
+                Stream.runDrain(child.stderr),
+                child.exitCode,
+              ],
               { concurrency: "unbounded" },
             );
 
@@ -108,17 +114,36 @@ const session = (
       const step = (cwd: string, args: ReadonlyArray<string>, data?: "commits" | "objects") =>
         Effect.map(record(cwd, args, data), ({ out }) => out);
 
-      const setup = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>, expected?: string) {
-        const { command, code, out } = yield* record(cwd, args, expected === undefined ? undefined : "objects");
+      const setup = Effect.fnUntraced(function* (
+        cwd: string,
+        args: ReadonlyArray<string>,
+        expected?: string,
+      ) {
+        const { command, code, out } = yield* record(
+          cwd,
+          args,
+          expected === undefined ? undefined : "objects",
+        );
         const at = Function.pipe(cwd, Str.replaceAll(root, "<root>"));
         expect(code, `setup in ${at}: ${command} exited ${code}`).toBe(0);
         if (expected !== undefined) expect(out, `setup in ${at}: ${command}`).toBe(expected);
       });
 
-      yield* setup(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
+      yield* setup(root, [
+        "init",
+        "--bare",
+        `--object-format=${format}`,
+        `--initial-branch=${branch}`,
+        origin,
+      ]);
       yield* setup(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, repo]);
       yield* setup(repo, ["config", "--local", "remote.origin.url", origin]);
-      yield* setup(repo, ["config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+      yield* setup(repo, [
+        "config",
+        "--local",
+        "remote.origin.fetch",
+        "+refs/heads/*:refs/remotes/origin/*",
+      ]);
       for (const cwd of [origin, repo]) {
         yield* setup(cwd, ["rev-parse", "--show-object-format"], `${format}\n`);
       }
@@ -142,7 +167,12 @@ const session = (
         } else if (op === 4) {
           yield* step(repo, ["add", ["-A", ".", "-u"][pick % 3]!]);
         } else if (op === 5) {
-          yield* step(repo, flag ? ["commit", "-q", "-m", `c${n}`] : ["commit", "-q", "--allow-empty", "-m", `c${n}`]);
+          yield* step(
+            repo,
+            flag
+              ? ["commit", "-q", "-m", `c${n}`]
+              : ["commit", "-q", "--allow-empty", "-m", `c${n}`],
+          );
           yield* step(repo, ["rev-parse", "HEAD"], "commits");
         } else if (op >= 19 && file !== "link") {
           yield* fs.makeDirectory(path.dirname(at), { recursive: true });
@@ -155,7 +185,9 @@ const session = (
         } else if (op === 6) {
           yield* step(
             repo,
-            pick % 2 === 0 ? ["push", "-q", "origin", branch] : ["push", "-q", "--force", "origin", branch],
+            pick % 2 === 0
+              ? ["push", "-q", "origin", branch]
+              : ["push", "-q", "--force", "origin", branch],
           );
         } else if (op === 7) {
           yield* step(
@@ -174,21 +206,35 @@ const session = (
         } else if (op === 10) {
           yield* step(
             repo,
-            ["rev-parse", ...[["HEAD"], ["HEAD^"], ["HEAD~2"], ["--verify", "HEAD^{commit}"]][pick % 4]!],
+            [
+              "rev-parse",
+              ...[["HEAD"], ["HEAD^"], ["HEAD~2"], ["--verify", "HEAD^{commit}"]][pick % 4]!,
+            ],
             "commits",
           );
         } else if (op === 11) {
           yield* step(
             repo,
-            pick % 3 === 0 ? ["ls-tree", "HEAD"] : ["ls-tree", "-z", "HEAD", "--", pick % 3 === 1 ? file : "dir"],
+            pick % 3 === 0
+              ? ["ls-tree", "HEAD"]
+              : ["ls-tree", "-z", "HEAD", "--", pick % 3 === 1 ? file : "dir"],
             "objects",
           );
         } else if (op === 12) {
           yield* step(repo, ["ls-remote", "--symref", "--", "origin", "HEAD"], "commits");
         } else if (op === 13) {
-          yield* step(repo, ["config", "--local", "--no-includes", "--get", "remote.origin.url"], "objects");
+          yield* step(
+            repo,
+            ["config", "--local", "--no-includes", "--get", "remote.origin.url"],
+            "objects",
+          );
         } else if (op === 14) {
-          yield* step(repo, pick % 4 === 0 ? ["remote", "remove", "origin"] : ["remote", "set-url", "origin", origin]);
+          yield* step(
+            repo,
+            pick % 4 === 0
+              ? ["remote", "remove", "origin"]
+              : ["remote", "set-url", "origin", origin],
+          );
         } else if (op === 15) {
           const linked = path.join(root, `linked-${n}`);
           yield* step(repo, ["worktree", "add", "--detach", linked, "HEAD"]);
@@ -267,7 +313,11 @@ describe("0535 memory git contract", () => {
           { op: 13, pick: 0, flag: false },
         );
         const commitAt = cells.length;
-        cells.push({ op: 19, pick: 0, flag: false }, { op: 6, pick: 0, flag: false }, { op: 16, pick: 0, flag: false });
+        cells.push(
+          { op: 19, pick: 0, flag: false },
+          { op: 6, pick: 0, flag: false },
+          { op: 16, pick: 0, flag: false },
+        );
         const text = `text ${commitAt}`;
 
         for (const { name, services } of GitLaws.gits) {
@@ -289,7 +339,9 @@ describe("0535 memory git contract", () => {
           expect(id, `${name} blob ID`).toHaveLength(width);
           expect(blob, name).toBe(`git cat-file blob ${id} => 0 ${text}`);
           expect(transcript, name).toContain(`disk a.txt: file 644 ${text}`);
-          expect(transcript, name).toContain(`git ls-tree -z HEAD -- a.txt => 0 100644 blob ${id}\ta.txt\0`);
+          expect(transcript, name).toContain(
+            `git ls-tree -z HEAD -- a.txt => 0 100644 blob ${id}\ta.txt\0`,
+          );
           expect(transcript.slice(-2), name).toEqual([
             "git rev-parse HEAD => 0 C1\n",
             `git ls-remote --symref -- <root>/origin.git HEAD => 0 ref: refs/heads/${branch}\tHEAD\nC1\tHEAD\n`,

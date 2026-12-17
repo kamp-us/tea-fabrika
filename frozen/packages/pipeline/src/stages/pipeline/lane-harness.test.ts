@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
-import * as Layer from "./layer.ts";
 
 import { lane, YES, TIMED_OUT, stoppedLine } from "./lane-harness.ts";
+import * as Layer from "./layer.ts";
 
 vi.mock("node:os", async (original) => ({
   ...(await original<typeof import("node:os")>()),
@@ -21,9 +21,10 @@ it("L6: stopped line preserves the limit, quiet time, load and CPUs", () => {
         cpus: fc.integer({ min: 1, max: 1024 }),
       }),
       (stopped) => {
-        const match = /^stopped after (\d+) s; last line (\d+\.\d) s before; load (\d+\.\d) on (\d+) CPUs$/.exec(
-          stoppedLine(stopped),
-        );
+        const match =
+          /^stopped after (\d+) s; last line (\d+\.\d) s before; load (\d+\.\d) on (\d+) CPUs$/.exec(
+            stoppedLine(stopped),
+          );
         expect(match).not.toBeNull();
         expect(match!.slice(1).map(Number)).toEqual([
           stopped.within,
@@ -42,7 +43,9 @@ it("scenario: L7 a real lane's timeout ends with the stopped line then TIMED_OUT
   // Plant: append only TIMED_OUT, as the old harness does.
   const ran = await lane({ picks: YES, within: 1 });
   expect(ran.lines.at(-1)).toBe(TIMED_OUT);
-  expect(ran.lines.at(-2)).toMatch(/^stopped after 1 s; last line \d+\.\d s before; load \d+\.\d on \d+ CPUs$/);
+  expect(ran.lines.at(-2)).toMatch(
+    /^stopped after 1 s; last line \d+\.\d s before; load \d+\.\d on \d+ CPUs$/,
+  );
 });
 
 it("scenario: scripted lane lines determine the stopped quiet time and load", async () => {
@@ -61,7 +64,9 @@ it("scenario: scripted lane lines determine the stopped quiet time and load", as
   try {
     const ran = await lane({ picks: YES, within: 1 });
     expect(ran.lines).toContain("scripted lane line");
-    expect(ran.lines.at(-2)).toMatch(/^stopped after 1 s; last line 5\.0 s before; load 7\.3 on \d+ CPUs$/);
+    expect(ran.lines.at(-2)).toMatch(
+      /^stopped after 1 s; last line 5\.0 s before; load 7\.3 on \d+ CPUs$/,
+    );
     expect(ran.lines.at(-1)).toBe(TIMED_OUT);
   } finally {
     runner.mockRestore();

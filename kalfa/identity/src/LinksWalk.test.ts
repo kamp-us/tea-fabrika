@@ -4,6 +4,7 @@
 // request.
 import { expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import { answer, humanId, kept, sceneTexture } from "./History.test-support.ts";
 import { SEED } from "./Keys.test-support.ts";
 import {
@@ -53,7 +54,9 @@ it.effect.prop(
         expect(linksWhole(project), `${label}: the links`).toEqual(linksExpected(ctx, state));
 
         for (const h of HUMANS) {
-          expect(accountsHeld(project, humanId(ctx, h)), `${label}: accounts ${h}`).toEqual(accountsExpected(state, h));
+          expect(accountsHeld(project, humanId(ctx, h)), `${label}: accounts ${h}`).toEqual(
+            accountsExpected(state, h),
+          );
         }
 
         for (const account of accounts) {

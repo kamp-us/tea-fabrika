@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import { promptOf } from "./builder.ts";
 import type { BuildBrief } from "./form.ts";

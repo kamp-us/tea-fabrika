@@ -2,11 +2,8 @@
   "name": "@kampus/ledger-server",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "One project's ledger server: the ledger's Worker and its Durable Object, declared with Alchemy for Cloudflare, and its local twin in Miniflare from the same entry and the same bindings.",
-  "engines": {
-    "node": ">=26"
-  },
+  "type": "module",
   "exports": {
     "./*": "./src/*.ts",
     "./package.json": "./package.json"
@@ -27,6 +24,9 @@
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "engines": {
+    "node": ">=26"
   },
   "volta": {
     "extends": "../../package.json"

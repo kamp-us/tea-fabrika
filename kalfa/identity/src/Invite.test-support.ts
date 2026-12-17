@@ -2,6 +2,7 @@
 // from the plan's check order and not from the product, what a project must hold for a model, the fixture the class laws probe, and the classes of the plan
 // on it. The walker is `InviteWalk.test-support.ts`. The accept text is written here by hand, so no law leans on the product's own.
 import { Arbitrary, Option, Result } from "effect";
+
 import * as Change from "./Change.ts";
 import type { Reason } from "./Errors.ts";
 import {
@@ -106,7 +107,12 @@ export type AnyMove = Move | InviteMove;
 const isInviteMove = (move: AnyMove): move is InviteMove =>
   move._ === "invite" || move._ === "accept" || move._ === "inviteGrant";
 
-export const invite = (signer: number, inviteKey: number, human: number, brings: BringsRow): InviteMove => ({
+export const invite = (
+  signer: number,
+  inviteKey: number,
+  human: number,
+  brings: BringsRow,
+): InviteMove => ({
   _: "invite",
   signer,
   invite: inviteKey,
@@ -164,7 +170,8 @@ const acceptedChange = (ctx: Ctx, move: Extract<InviteMove, { _: "accept" }>): C
         return acceptText(project, inviteKey, device);
     }
   })();
-  const inviteSigner = move.bent === "invite signature by another key" ? ctx.world(OTHER) : ctx.world(move.invite);
+  const inviteSigner =
+    move.bent === "invite signature by another key" ? ctx.world(OTHER) : ctx.world(move.invite);
 
   return Change.Accepted.make({
     project,
@@ -218,7 +225,11 @@ export const signedAny = (ctx: Ctx, move: AnyMove): Signed.Signed => {
       }
     }
     case "inviteGrant": {
-      const fields = { project: ctx.project, key: pair(move.target).key, invite: pair(move.invite).key };
+      const fields = {
+        project: ctx.project,
+        key: pair(move.target).key,
+        invite: pair(move.invite).key,
+      };
       const change =
         move.kind === "agent"
           ? Change.Granted.make({ ...fields, kind: "agent", agent: agentFor(move.target) })
@@ -231,7 +242,9 @@ export const signedAny = (ctx: Ctx, move: AnyMove): Signed.Signed => {
 
 // ---- the model
 
-type Verdict = { readonly _: "ok"; readonly model: Model } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly model: Model }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -241,7 +254,11 @@ const withInvite = (model: Model, n: number, state: InviteRow["state"]): Model =
 });
 
 /** What a project must answer to an accept move at a time, and the model it is then: the plan's accept path, in its order. */
-const judgeAccept = (model: Model, move: Extract<InviteMove, { _: "accept" }>, at: number): Verdict => {
+const judgeAccept = (
+  model: Model,
+  move: Extract<InviteMove, { _: "accept" }>,
+  at: number,
+): Verdict => {
   const envelope = move.bent === "envelope names another key" ? OTHER : move.device;
   const signer = model.rows.find((row) => row.n === envelope);
 
@@ -308,7 +325,12 @@ const judgeAccept = (model: Model, move: Extract<InviteMove, { _: "accept" }>, a
 
   return {
     _: "ok",
-    model: withInvite(model, move.invite, { _: "accepted", key: move.device, kind: move.kind, sheet: move.sheet }),
+    model: withInvite(model, move.invite, {
+      _: "accepted",
+      key: move.device,
+      kind: move.kind,
+      sheet: move.sheet,
+    }),
   };
 };
 
@@ -327,7 +349,11 @@ const humanSigner = (model: Model, n: number): Row | Reason => {
   return signer.kind === "human" ? signer : "NotHuman";
 };
 
-const judgeInvite = (model: Model, move: Extract<InviteMove, { _: "invite" }>, at: number): Verdict => {
+const judgeInvite = (
+  model: Model,
+  move: Extract<InviteMove, { _: "invite" }>,
+  at: number,
+): Verdict => {
   const signer = humanSigner(model, move.signer);
 
   if (typeof signer === "string") {
@@ -364,7 +390,10 @@ const judgeInvite = (model: Model, move: Extract<InviteMove, { _: "invite" }>, a
   return { _: "ok", model: { ...model, invites: [...model.invites, row] } };
 };
 
-const judgeInviteGrant = (model: Model, move: Extract<InviteMove, { _: "inviteGrant" }>): Verdict => {
+const judgeInviteGrant = (
+  model: Model,
+  move: Extract<InviteMove, { _: "inviteGrant" }>,
+): Verdict => {
   const signer = humanSigner(model, move.signer);
 
   if (typeof signer === "string") {
@@ -406,7 +435,13 @@ const judgeInviteGrant = (model: Model, move: Extract<InviteMove, { _: "inviteGr
     sheet: state.sheet,
     grantedBy: signer.n,
   });
-  const key: Row = { n: state.key, kind: state.kind, human: found.human, grantedBy: signer.n, out: undefined };
+  const key: Row = {
+    n: state.key,
+    kind: state.kind,
+    human: found.human,
+    grantedBy: signer.n,
+    out: undefined,
+  };
 
   if (found.brings._ === "ownKey") {
     return { _: "ok", model: { ...granted, rows: [...granted.rows, key] } };
@@ -415,8 +450,21 @@ const judgeInviteGrant = (model: Model, move: Extract<InviteMove, { _: "inviteGr
   const sheets: ReadonlyArray<Row> =
     state.sheet === undefined
       ? []
-      : [{ n: state.sheet, kind: "recovery", human: found.human, grantedBy: signer.n, out: undefined }];
-  const join = { _: "invited", invite: found.n, invitedBy: found.invitedBy, grantedBy: signer.n } as const;
+      : [
+          {
+            n: state.sheet,
+            kind: "recovery",
+            human: found.human,
+            grantedBy: signer.n,
+            out: undefined,
+          },
+        ];
+  const join = {
+    _: "invited",
+    invite: found.n,
+    invitedBy: found.invitedBy,
+    grantedBy: signer.n,
+  } as const;
 
   if (found.brings._ === "newHuman") {
     return {
@@ -436,7 +484,9 @@ const judgeInviteGrant = (model: Model, move: Extract<InviteMove, { _: "inviteGr
     model: {
       ...granted,
       rows: [
-        ...granted.rows.map((row) => (row.human === found.human && row.out === undefined ? { ...row, out } : row)),
+        ...granted.rows.map((row) =>
+          row.human === found.human && row.out === undefined ? { ...row, out } : row,
+        ),
         key,
         ...sheets,
       ],
@@ -486,7 +536,8 @@ export const humansFor = (ctx: Ctx, model: Model): ReadonlyArray<Human> =>
 export const invitesFor = (ctx: Ctx, model: Model): ReadonlyArray<Invite> =>
   model.invites.map((invite): Invite => {
     const key = (n: number) => ctx.world(n).key;
-    const sheet = (n: number | undefined) => (n === undefined ? Option.none() : Option.some(key(n)));
+    const sheet = (n: number | undefined) =>
+      n === undefined ? Option.none() : Option.some(key(n));
     const state = invite.state;
 
     return {
@@ -504,7 +555,11 @@ export const invitesFor = (ctx: Ctx, model: Model): ReadonlyArray<Invite> =>
         state._ === "open"
           ? InviteState.cases.open.make({})
           : state._ === "accepted"
-            ? InviteState.cases.accepted.make({ key: key(state.key), kind: state.kind, sheet: sheet(state.sheet) })
+            ? InviteState.cases.accepted.make({
+                key: key(state.key),
+                kind: state.kind,
+                sheet: sheet(state.sheet),
+              })
             : InviteState.cases.granted.make({
                 key: key(state.key),
                 kind: state.kind,
@@ -550,7 +605,12 @@ export const foldAny = (from: Fixture, steps: ReadonlyArray<Timed>): Fixture =>
       );
     }
 
-    return { ...fixture, project: applied.success, model: verdict.model, signed: [...fixture.signed, signed] };
+    return {
+      ...fixture,
+      project: applied.success,
+      model: verdict.model,
+      signed: [...fixture.signed, signed],
+    };
   }, from);
 
 /** The answer a project gives to any move at a time, or `ok`. */
@@ -608,7 +668,8 @@ export const inviteFixture = (scene: Scene, t0: number): Fixture & { readonly t0
 };
 
 /** The answer a verdict names. */
-export const verdictAnswer = (verdict: Verdict): string => (verdict._ === "ok" ? "ok" : verdict.reason);
+export const verdictAnswer = (verdict: Verdict): string =>
+  verdict._ === "ok" ? "ok" : verdict.reason;
 
 // ---- the classes of the plan, on the invite fixture: each value with the project it goes to, its time and the one answer it must get
 
@@ -635,7 +696,10 @@ export const SAME_INVITE = F + 50;
 export const NEVER = F + 60;
 
 /** (i1): one valid invite of each `brings`, and one own invite of kind human by h1. */
-export const validInvites = (): ReadonlyArray<{ readonly note: string; readonly move: InviteMove }> => [
+export const validInvites = (): ReadonlyArray<{
+  readonly note: string;
+  readonly move: InviteMove;
+}> => [
   { note: "a new human", move: invite(N.D, F, 4, NEW) },
   { note: "the same human", move: invite(N.D, F, H.h2, SAME) },
   { note: "a key of h2's own, by h2's device", move: invite(V.L2, F, H.h2, own("command")) },
@@ -657,16 +721,33 @@ export const inviteProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArr
   return [
     probe("(i2)", "a new human already in", invite(N.D, F, H.h2, NEW), "HumanKnown"),
     probe("(i2)", "the same human not in", invite(N.D, F, 9, SAME), "UnknownHuman"),
-    probe("(i2)", "h2's own key, signed by h1's device", invite(N.D, F, H.h2, own("window")), "OtherHuman"),
-    probe("(i2)", "an invite key that is a key of the project", invite(N.D, N.W, 4, NEW), "KeyKnown"),
+    probe(
+      "(i2)",
+      "h2's own key, signed by h1's device",
+      invite(N.D, F, H.h2, own("window")),
+      "OtherHuman",
+    ),
+    probe(
+      "(i2)",
+      "an invite key that is a key of the project",
+      invite(N.D, N.W, 4, NEW),
+      "KeyKnown",
+    ),
     probe("(i2)", "an invite key of an earlier invite", invite(N.D, V.J, 4, NEW), "KeyKnown"),
-    probe("(i2)", "an invite key that waits as an accepted key", invite(N.D, V.K1, 4, NEW), "KeyKnown"),
+    probe(
+      "(i2)",
+      "an invite key that waits as an accepted key",
+      invite(N.D, V.K1, 4, NEW),
+      "KeyKnown",
+    ),
     probe("(i2)", "an invite key that waits as a sheet", invite(N.D, V.KS, 4, NEW), "KeyKnown"),
   ];
 };
 
 /** The fixture with the open same-human invite S added, kept at J's time. */
-export const withSameInvite = (fx: Fixture & { readonly t0: number }): Fixture & { readonly t0: number } => ({
+export const withSameInvite = (
+  fx: Fixture & { readonly t0: number },
+): Fixture & { readonly t0: number } => ({
   ...foldAny(fx, [{ move: invite(N.D, SAME_INVITE, H.h2, SAME), at: timesOf(fx.t0).j }]),
   t0: fx.t0,
 });
@@ -681,10 +762,18 @@ export const validAccepts = (
   const { j, o } = timesOf(fx.t0);
 
   return [
-    { note: "a new human, exactly one day after the invite", move: accept(F, V.J, "human", F + 1), at: j + DAY },
+    {
+      note: "a new human, exactly one day after the invite",
+      move: accept(F, V.J, "human", F + 1),
+      at: j + DAY,
+    },
     { note: "the same human", move: accept(F, SAME_INVITE, "human", F + 1), at: j + 1 },
     { note: "a key of one's own", move: accept(F, V.O, "command", undefined), at: o },
-    { note: "a new human, kept at 0, behind its invite's time", move: accept(F, V.J, "human", F + 1), at: 0 },
+    {
+      note: "a new human, kept at 0, behind its invite's time",
+      move: accept(F, V.J, "human", F + 1),
+      at: 0,
+    },
     {
       note: "the same human, kept a millisecond before its invite's time",
       move: accept(F, SAME_INVITE, "human", F + 1),
@@ -699,7 +788,13 @@ export const acceptProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArr
   const { j, o } = timesOf(fx.t0);
   const now = j + 1000;
   const late = j + DAY + 1;
-  const probe = (cls: string, note: string, move: AnyMove, reason: string, at = now): InviteProbe => ({
+  const probe = (
+    cls: string,
+    note: string,
+    move: AnyMove,
+    reason: string,
+    at = now,
+  ): InviteProbe => ({
     cls,
     note,
     base,
@@ -717,12 +812,33 @@ export const acceptProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArr
         bent === "another project" ? "OtherProject" : "BadSignature",
       ),
     ),
-    probe("(a2)", "an invite the project never had", accept(F, NEVER, "human", F + 1), "UnknownInvite"),
-    probe("(a2)", "one millisecond past the day", accept(F, V.J, "human", F + 1), "InviteExpired", late),
+    probe(
+      "(a2)",
+      "an invite the project never had",
+      accept(F, NEVER, "human", F + 1),
+      "UnknownInvite",
+    ),
+    probe(
+      "(a2)",
+      "one millisecond past the day",
+      accept(F, V.J, "human", F + 1),
+      "InviteExpired",
+      late,
+    ),
     probe("(a2)", "an invite another key accepted", accept(F, V.K, "human", F + 1), "InviteTaken"),
-    probe("(a2)", "the same key again with another sheet", accept(V.K1, V.K, "human", F + 1), "InviteTaken"),
+    probe(
+      "(a2)",
+      "the same key again with another sheet",
+      accept(V.K1, V.K, "human", F + 1),
+      "InviteTaken",
+    ),
     probe("(a2)", "a new human with kind window", accept(F, V.J, "window", F + 1), "WrongKind"),
-    probe("(a2)", "the same human with kind window", accept(F, SAME_INVITE, "window", F + 1), "WrongKind"),
+    probe(
+      "(a2)",
+      "the same human with kind window",
+      accept(F, SAME_INVITE, "window", F + 1),
+      "WrongKind",
+    ),
     probe("(a2)", "a new human with no sheet", accept(F, V.J, "human", undefined), "NoSheet"),
     probe("(a2)", "an own key of another kind", accept(F, V.O, "hands", undefined), "WrongKind", o),
     probe("(a2)", "an own key with a sheet", accept(F, V.O, "command", F + 1), "SheetCarried", o),
@@ -750,15 +866,31 @@ export const acceptProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArr
       accept(F, NEVER, "human", F + 1, "invite signature over another key"),
       "BadSignature",
     ),
-    probe("(a3)", "signed by a key of the project that is in", accept(N.W, V.J, "human", F + 1), "KeyKnown"),
-    probe("(a3)", "signed by a key of the project that is out", accept(N.Q, V.J, "human", F + 1), "KeyOut"),
+    probe(
+      "(a3)",
+      "signed by a key of the project that is in",
+      accept(N.W, V.J, "human", F + 1),
+      "KeyKnown",
+    ),
+    probe(
+      "(a3)",
+      "signed by a key of the project that is out",
+      accept(N.Q, V.J, "human", F + 1),
+      "KeyOut",
+    ),
   ];
 };
 
 /** (g2) and (g3): an invite grant that passes NotHuman and fails one later check, and a grant with no invite of a key that waits. */
 export const grantProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArray<InviteProbe> => {
   const now = fx.t0 + 10_000;
-  const probe = (cls: string, note: string, base: Fixture, move: AnyMove, reason: string): InviteProbe => ({
+  const probe = (
+    cls: string,
+    note: string,
+    base: Fixture,
+    move: AnyMove,
+    reason: string,
+  ): InviteProbe => ({
     cls,
     note,
     base,
@@ -776,12 +908,30 @@ export const grantProbes = (fx: Fixture & { readonly t0: number }): ReadonlyArra
   const ownAccepted = foldAny(fx, [{ move: accept(F + 80, V.O, "command", undefined), at: now }]);
 
   return [
-    probe("(g2)", "an invite the project never had", fx, inviteGrant(N.D, F, NEVER), "UnknownInvite"),
+    probe(
+      "(g2)",
+      "an invite the project never had",
+      fx,
+      inviteGrant(N.D, F, NEVER),
+      "UnknownInvite",
+    ),
     probe("(g2)", "an open invite", fx, inviteGrant(N.D, F, V.J), "NotAccepted"),
     probe("(g2)", "a key that did not accept it", fx, inviteGrant(N.D, F, V.K), "NotAccepted"),
     probe("(g2)", "a second grant", fx, inviteGrant(N.D, V.L2, V.I), "KeyKnown"),
-    probe("(g2)", "a kind that is not the accepted kind", fx, inviteGrant(N.D, V.K1, V.K, "window"), "WrongKind"),
-    probe("(g2)", "a new human made since by another invite", twice, inviteGrant(N.D, F + 71, F + 70), "HumanKnown"),
+    probe(
+      "(g2)",
+      "a kind that is not the accepted kind",
+      fx,
+      inviteGrant(N.D, V.K1, V.K, "window"),
+      "WrongKind",
+    ),
+    probe(
+      "(g2)",
+      "a new human made since by another invite",
+      twice,
+      inviteGrant(N.D, F + 71, F + 70),
+      "HumanKnown",
+    ),
     probe(
       "(g2)",
       "h2's own key granted by h1's device",
@@ -854,9 +1004,24 @@ export const inviteChangesFor = (ctx: Ctx): ReadonlyArray<Change.Change> => {
   const signature = ctx.world(V.J).signBytes(utf8(acceptText(ctx.project, key(V.J), key(V.FRESH))));
 
   return [
-    Change.Invited.make({ project: ctx.project, invite: key(V.J), human, brings: { _tag: "newHuman" } }),
-    Change.Invited.make({ project: ctx.project, invite: key(V.J), human, brings: { _tag: "sameHuman" } }),
-    Change.Invited.make({ project: ctx.project, invite: key(V.J), human, brings: { _tag: "ownKey", kind: "command" } }),
+    Change.Invited.make({
+      project: ctx.project,
+      invite: key(V.J),
+      human,
+      brings: { _tag: "newHuman" },
+    }),
+    Change.Invited.make({
+      project: ctx.project,
+      invite: key(V.J),
+      human,
+      brings: { _tag: "sameHuman" },
+    }),
+    Change.Invited.make({
+      project: ctx.project,
+      invite: key(V.J),
+      human,
+      brings: { _tag: "ownKey", kind: "command" },
+    }),
     Change.Accepted.make({
       project: ctx.project,
       invite: key(V.J),
@@ -872,6 +1037,11 @@ export const inviteChangesFor = (ctx: Ctx): ReadonlyArray<Change.Change> => {
       kind: "command",
       inviteSignature: signature,
     }),
-    Change.Granted.make({ project: ctx.project, key: key(V.FRESH), kind: "human", invite: key(V.J) }),
+    Change.Granted.make({
+      project: ctx.project,
+      key: key(V.FRESH),
+      kind: "human",
+      invite: key(V.J),
+    }),
   ];
 };

@@ -1,4 +1,5 @@
 import { Context, Effect, type Tracer } from "effect";
+
 import type { Defect, Pid } from "./schemas.ts";
 
 /** The process a step belongs to: its process name, or its program's name in a raw run call, and this life's pid. */
@@ -11,12 +12,15 @@ export interface Self {
 export class SelfKey extends Context.Service<SelfKey, Self>()("@kalfa/program/Self") {}
 
 /** The `Self` of the step a context belongs to, or none outside a step. */
-export const selfIn = (context: Context.Context<never>): Self | undefined => Context.getOrUndefined(context, SelfKey);
+export const selfIn = (context: Context.Context<never>): Self | undefined =>
+  Context.getOrUndefined(context, SelfKey);
 
 /**
  * Set while a process call runs as a step's tool: the tool's span is the call's span, so the service it reaches adds none of its own.
  */
-export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", { defaultValue: () => false });
+export const InTool = Context.Reference<boolean>("@kalfa/program/InTool", {
+  defaultValue: () => false,
+});
 
 /**
  * What a run is told about the process it runs as, by whoever started it: its process name, the key its journal is opened under, the span to

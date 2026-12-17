@@ -3,6 +3,7 @@ import { Cmd } from "@demlik/tea/effect";
 import { decodeJevReply, jevCallThrew, jevQuestions } from "@demlik/tea/jev";
 import { Effect, Schema } from "effect";
 import { z } from "zod";
+
 import { isEffectSpec, type Plain, type Spec, zodCmd } from "./schema.ts";
 import { Jev } from "./services.ts";
 
@@ -31,7 +32,12 @@ import { Jev } from "./services.ts";
  * Gather: code reads the world and answers with typed data. It changes
  * nothing, so a restart that finds one in flight simply asks it again.
  */
-export const gather = <const N extends string, I extends CmdInput, O, const T extends readonly string[]>(
+export const gather = <
+  const N extends string,
+  I extends CmdInput,
+  O,
+  const T extends readonly string[],
+>(
   name: N,
   spec: Spec<I, O, T>,
 ) =>
@@ -58,7 +64,12 @@ const intended = <I>(input: Struct & Plain<I>) =>
   Schema.fieldsAssign({ intent: Schema.String })(input) as unknown as Plain<Intended<I>>;
 
 /** zod: Act over a zod object, as it was. */
-const actZod = <const N extends string, S extends z.ZodRawShape, O, const T extends readonly string[]>(
+const actZod = <
+  const N extends string,
+  S extends z.ZodRawShape,
+  O,
+  const T extends readonly string[],
+>(
   name: N,
   spec: ActSpec<z.ZodObject<S>, O, T>,
 ) => zodCmd(name, { input: spec.input.extend({ intent: z.string() }), ok: spec.ok, err: spec.err });
@@ -73,16 +84,26 @@ const actZod = <const N extends string, S extends z.ZodRawShape, O, const T exte
  *
  * `input` is a struct, so the `intent` field has somewhere to go.
  */
-export function act<const N extends string, I extends CmdInput, O, const T extends readonly string[]>(
+export function act<
+  const N extends string,
+  I extends CmdInput,
+  O,
+  const T extends readonly string[],
+>(
   name: N,
   spec: ActSpec<Struct & Plain<I>, O, T>,
 ): CmdDef<N, Intended<I>, O, TaggedError<T[number]>>;
 // zod: this signature, and the second branch below.
-export function act<const N extends string, S extends z.ZodRawShape, O, const T extends readonly string[]>(
-  name: N,
-  spec: ActSpec<z.ZodObject<S>, O, T>,
-): ReturnType<typeof actZod<N, S, O, T>>;
-export function act(name: string, spec: ActSpec<(Struct & Plain<CmdInput>) | z.ZodObject, unknown, readonly string[]>) {
+export function act<
+  const N extends string,
+  S extends z.ZodRawShape,
+  O,
+  const T extends readonly string[],
+>(name: N, spec: ActSpec<z.ZodObject<S>, O, T>): ReturnType<typeof actZod<N, S, O, T>>;
+export function act(
+  name: string,
+  spec: ActSpec<(Struct & Plain<CmdInput>) | z.ZodObject, unknown, readonly string[]>,
+) {
   const { input, ok, err } = spec;
 
   if (!Schema.isSchema(input)) {
@@ -126,8 +147,10 @@ export const keptAct = <const N extends string, F extends Schema.Struct.Fields>(
  * as `deps` is not null; leaving the phase stops it. The runner turns what
  * arrives into typed Msgs, and the model never reads raw text.
  */
-export const listen = <S, T extends string, D>(type: T, deps: (state: S) => D | null): DepKeyedSub<S, Sub<T, D>> =>
-  ({ type, deps }) as DepKeyedSub<S, Sub<T, D>>;
+export const listen = <S, T extends string, D>(
+  type: T,
+  deps: (state: S) => D | null,
+): DepKeyedSub<S, Sub<T, D>> => ({ type, deps }) as DepKeyedSub<S, Sub<T, D>>;
 
 /**
  * Check, the pure form: what is wrong with an output, as sentences the
@@ -174,7 +197,10 @@ export function createJudge<const N extends string, const C extends string>(conf
   });
   const ask = Cmd.make(`${config.name}_judge`, {
     /** The texts Jev reads, by name; the instructions refer to them in backticks. */
-    input: Schema.Struct({ key: Schema.String, texts: Schema.Record(Schema.String, Schema.String) }),
+    input: Schema.Struct({
+      key: Schema.String,
+      texts: Schema.Record(Schema.String, Schema.String),
+    }),
     /** `Finite`, as zod's `number` was: a confidence is never NaN or infinite. */
     ok: Schema.Struct({ choice: Schema.Literals(choices), confidence: Schema.Finite }),
     err: ["judge_failed"],
@@ -227,7 +253,10 @@ export function createYesNoJudge<const N extends string>(config: {
   });
   const ask = Cmd.make(`${config.name}_judge`, {
     /** The texts Jev reads, by name; the instructions refer to them in backticks. */
-    input: Schema.Struct({ key: Schema.String, texts: Schema.Record(Schema.String, Schema.String) }),
+    input: Schema.Struct({
+      key: Schema.String,
+      texts: Schema.Record(Schema.String, Schema.String),
+    }),
     ok: Schema.Struct({ yes: Schema.Finite }),
     err: ["judge_failed"],
   });

@@ -6,8 +6,8 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Layout from "../tezgah/Layout.ts";
 import { type TezgahView, type Tile, type TileId, Workspace } from "../tezgah/Workspace.ts";
 import { ClientRecord } from "../transport/ClientRows.ts";
@@ -49,78 +49,100 @@ describe("Desk S2a L10: a window with a desk takes its tiles from tezgah", () =>
     let online = 0;
     let redials = 0;
     fc.assert(
-      fc.property(arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }), (picks) => {
-        deskFold(picks, deskWindow, true, ({ prev, m, next, cmds, w }) => {
-          online += m._tag === "frame" && next.link._tag === "online" && prev.link._tag !== "online" ? 1 : 0;
-          redials +=
-            m._tag === "frame" && next.link._tag === "online" && prev.link._tag !== "online" && next.link.dial > 1
-              ? 1
-              : 0;
-          const want = w.shown ?? [];
-          const got = Arr.map(next.tiles, (t) => ({ id: t.id, name: t.name }));
-          expect(
-            [...got].sort((a, b) => (a.id < b.id ? -1 : 1)),
-            `L10: after ${m._tag} the window's tiles are workspace 1's in tezgah's latest view`,
-          ).toEqual([...want].sort((a, b) => (a.id < b.id ? -1 : 1)));
-
-          for (const name of Arr.map(GIVEN, (t) => t.name)) {
-            expect(reads(cmds), `L10: a desk window never reads the given tile ${name}`).not.toContain(
-              `processes/${name}`,
-            );
-          }
-
-          if (next.link._tag === "online" && prev.link._tag !== "online") {
+      fc.property(
+        arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }),
+        (picks) => {
+          deskFold(picks, deskWindow, true, ({ prev, m, next, cmds, w }) => {
+            online +=
+              m._tag === "frame" && next.link._tag === "online" && prev.link._tag !== "online"
+                ? 1
+                : 0;
+            redials +=
+              m._tag === "frame" &&
+              next.link._tag === "online" &&
+              prev.link._tag !== "online" &&
+              next.link.dial > 1
+                ? 1
+                : 0;
+            const want = w.shown ?? [];
+            const got = Arr.map(next.tiles, (t) => ({ id: t.id, name: t.name }));
             expect(
-              Arr.filter(reads(cmds), (r) => Function.pipe(r, Str.startsWith("processes/tezgah:"))),
-              "L10: going online, the first time or after a redial, reads the admitted person's tezgah once",
-            ).toHaveLength(1);
-          }
+              [...got].sort((a, b) => (a.id < b.id ? -1 : 1)),
+              `L10: after ${m._tag} the window's tiles are workspace 1's in tezgah's latest view`,
+            ).toEqual([...want].sort((a, b) => (a.id < b.id ? -1 : 1)));
 
-          if (next.link._tag === "online") {
-            for (const t of Arr.filter(next.tiles, (t) => !Arr.some(prev.tiles, (p) => p.id === t.id))) {
-              expect(reads(cmds), `L10: a new tile ${t.id} reads processes/${t.name} in the same step`).toContain(
-                `processes/${t.name}`,
-              );
-            }
-          }
-
-          if (m._tag === "read_ok" && m.value.length > 0) {
-            const name = String(loose(loose(m.value[0]).body).name);
-
-            if (Arr.some(next.tiles, (t) => t.name === name)) {
+            for (const name of Arr.map(GIVEN, (t) => t.name)) {
               expect(
-                Arr.map(writes(cmds, "open"), (c) => c.call["pid"]),
-                `L10: ${name}'s read opens its process view`,
-              ).toContain(`process_of_${name}`);
+                reads(cmds),
+                `L10: a desk window never reads the given tile ${name}`,
+              ).not.toContain(`processes/${name}`);
             }
-          }
-        });
-      }),
+
+            if (next.link._tag === "online" && prev.link._tag !== "online") {
+              expect(
+                Arr.filter(reads(cmds), (r) =>
+                  Function.pipe(r, Str.startsWith("processes/tezgah:")),
+                ),
+                "L10: going online, the first time or after a redial, reads the admitted person's tezgah once",
+              ).toHaveLength(1);
+            }
+
+            if (next.link._tag === "online") {
+              for (const t of Arr.filter(
+                next.tiles,
+                (t) => !Arr.some(prev.tiles, (p) => p.id === t.id),
+              )) {
+                expect(
+                  reads(cmds),
+                  `L10: a new tile ${t.id} reads processes/${t.name} in the same step`,
+                ).toContain(`processes/${t.name}`);
+              }
+            }
+
+            if (m._tag === "read_ok" && m.value.length > 0) {
+              const name = String(loose(loose(m.value[0]).body).name);
+
+              if (Arr.some(next.tiles, (t) => t.name === name)) {
+                expect(
+                  Arr.map(writes(cmds, "open"), (c) => c.call["pid"]),
+                  `L10: ${name}'s read opens its process view`,
+                ).toContain(`process_of_${name}`);
+              }
+            }
+          });
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(online, "L10: the walks go online").toBeGreaterThan(0);
-    expect(redials, "L10: the walks drop the link and go online again on a later dial").toBeGreaterThan(0);
+    expect(
+      redials,
+      "L10: the walks drop the link and go online again on a later dial",
+    ).toBeGreaterThan(0);
   });
 
   it("L10: with no tezgah option the given tiles stay, and the window never reads a tezgah stream", () => {
     let opened = 0;
     fc.assert(
-      fc.property(arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }), (picks) => {
-        deskFold(picks, deskWindow, false, ({ prev, next, cmds }) => {
-          opened += Arr.filter(
-            next.tiles,
-            (t, i) => t.reach._tag === "open" && prev.tiles[i]?.reach._tag !== "open",
-          ).length;
-          expect(
-            Arr.map(next.tiles, (t) => [t.id, t.name]),
-            "L10: the given tiles stay",
-          ).toEqual(Arr.map(GIVEN, (t) => [t.id, t.name]));
-          expect(
-            Arr.filter(reads(cmds), (r) => Function.pipe(r, Str.startsWith("processes/tezgah:"))),
-            "L10: no desk, no tezgah read",
-          ).toEqual([]);
-        });
-      }),
+      fc.property(
+        arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }),
+        (picks) => {
+          deskFold(picks, deskWindow, false, ({ prev, next, cmds }) => {
+            opened += Arr.filter(
+              next.tiles,
+              (t, i) => t.reach._tag === "open" && prev.tiles[i]?.reach._tag !== "open",
+            ).length;
+            expect(
+              Arr.map(next.tiles, (t) => [t.id, t.name]),
+              "L10: the given tiles stay",
+            ).toEqual(Arr.map(GIVEN, (t) => [t.id, t.name]));
+            expect(
+              Arr.filter(reads(cmds), (r) => Function.pipe(r, Str.startsWith("processes/tezgah:"))),
+              "L10: no desk, no tezgah read",
+            ).toEqual([]);
+          });
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(opened, "L10: the walks go online and open the given tiles").toBeGreaterThan(0);
@@ -135,51 +157,67 @@ describe("Desk R: a window whose person has no tezgah says so, and follows tezga
     const stream = `processes/tezgah:${Function.pipe(DESK_PERSON, Str.slice("person_".length))}`;
     const seen = { missing: 0, redialed: 0, followed: 0 };
     fc.assert(
-      fc.property(arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }), (picks) => {
-        let wasMissing = false;
-        let counted = false;
-        deskFold(
-          picks,
-          deskWindow,
-          true,
-          ({ prev, m, next, cmds, w }) => {
-            const reach = next.tezgah?.reach._tag;
+      fc.property(
+        arbMsgSequence(DeskPick, { minLength: 10, maxLength: 120, size: "max" }),
+        (picks) => {
+          let wasMissing = false;
+          let counted = false;
+          deskFold(
+            picks,
+            deskWindow,
+            true,
+            ({ prev, m, next, cmds, w }) => {
+              const reach = next.tezgah?.reach._tag;
 
-            const tezgahRead = (x: WindowModel) =>
-              Arr.some(x.flight, (f) => f.call._tag === "read" && f.call.stream === stream);
+              const tezgahRead = (x: WindowModel) =>
+                Arr.some(x.flight, (f) => f.call._tag === "read" && f.call.stream === stream);
 
-            const emptied = m._tag === "read_ok" && m.value.length === 0 && tezgahRead(prev) && !tezgahRead(next);
-            const opened = Arr.map(writes(cmds, "open"), (c) => c.call["pid"]);
-            seen.missing += emptied ? 1 : 0;
-            wasMissing ||= emptied;
-            expect(emptied ? reach : "missing", "R2: a read that finds no tezgah takes the link to missing").toBe(
-              "missing",
-            );
-            expect(emptied ? opened : [], "R2: no tezgah, nothing opened").toEqual([]);
-            expect(reach === "missing" ? next.tiles : [], "R2: a window with no tezgah shows no tile").toEqual([]);
-            expect(reach === "missing" && opened.includes(TEZGAH_PID), "R2: a missing tezgah is never opened").toBe(
-              false,
-            );
+              const emptied =
+                m._tag === "read_ok" &&
+                m.value.length === 0 &&
+                tezgahRead(prev) &&
+                !tezgahRead(next);
+              const opened = Arr.map(writes(cmds, "open"), (c) => c.call["pid"]);
+              seen.missing += emptied ? 1 : 0;
+              wasMissing ||= emptied;
+              expect(
+                emptied ? reach : "missing",
+                "R2: a read that finds no tezgah takes the link to missing",
+              ).toBe("missing");
+              expect(emptied ? opened : [], "R2: no tezgah, nothing opened").toEqual([]);
+              expect(
+                reach === "missing" ? next.tiles : [],
+                "R2: a window with no tezgah shows no tile",
+              ).toEqual([]);
+              expect(
+                reach === "missing" && opened.includes(TEZGAH_PID),
+                "R2: a missing tezgah is never opened",
+              ).toBe(false);
 
-            const online = next.link._tag === "online" && prev.link._tag !== "online";
-            seen.redialed += online && wasMissing ? 1 : 0;
-            expect(
-              online ? Arr.filter(reads(cmds), (r) => Function.pipe(r, Str.startsWith("processes/tezgah:"))) : [stream],
-              "R2: each time the window goes online it reads its own person's tezgah once",
-            ).toEqual([stream]);
+              const online = next.link._tag === "online" && prev.link._tag !== "online";
+              seen.redialed += online && wasMissing ? 1 : 0;
+              expect(
+                online
+                  ? Arr.filter(reads(cmds), (r) =>
+                      Function.pipe(r, Str.startsWith("processes/tezgah:")),
+                    )
+                  : [stream],
+                "R2: each time the window goes online it reads its own person's tezgah once",
+              ).toEqual([stream]);
 
-            const follows = wasMissing && w.up && reach === "open" && !counted;
-            counted ||= follows;
-            seen.followed += follows ? 1 : 0;
-            const want = Arr.map(deskTiles(w.desk), (t) => t.name).sort();
-            expect(
-              follows ? Arr.map([...next.tiles], (t) => t.name).sort() : want,
-              "R2: once tezgah exists, the window takes workspace 1's tiles from its view",
-            ).toEqual(want);
-          },
-          false,
-        );
-      }),
+              const follows = wasMissing && w.up && reach === "open" && !counted;
+              counted ||= follows;
+              seen.followed += follows ? 1 : 0;
+              const want = Arr.map(deskTiles(w.desk), (t) => t.name).sort();
+              expect(
+                follows ? Arr.map([...next.tiles], (t) => t.name).sort() : want,
+                "R2: once tezgah exists, the window takes workspace 1's tiles from its view",
+              ).toEqual(want);
+            },
+            false,
+          );
+        },
+      ),
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.missing, "R2: the walks reach a window with no tezgah").toBeGreaterThan(0);
@@ -200,7 +238,11 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
           const view = focusDesk(cuts, focus);
           // SAFETY: this is the window's WindowCtx (no tiles, its tab, tezgah's
           // workspace 1), a type WindowMachine.ts does not export.
-          const [s0, cmds0] = focusWindow.init(null, { tiles: [], tab: TAB, tezgah: { workspace: 1 } } as never);
+          const [s0, cmds0] = focusWindow.init(null, {
+            tiles: [],
+            tab: TAB,
+            tezgah: { workspace: 1 },
+          } as never);
 
           const w: FocusWorld = {
             s: s0,
@@ -240,7 +282,9 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
             const to = did.to as TileId;
             w.view = {
               ...w.view,
-              workspaces: [{ ...space, focus: to, recent: [to, ...Arr.filter(space.recent, (t) => t !== to)] }],
+              workspaces: [
+                { ...space, focus: to, recent: [to, ...Arr.filter(space.recent, (t) => t !== to)] },
+              ],
             };
 
             if (w.subscribed) {
@@ -257,7 +301,9 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
                 const letter = String(c.call["letter"]);
                 take(letter, c.call["m"]);
                 named.set(letter, loose(c.call["m"]).to);
-                const move = Option.getOrUndefined(Arr.findFirst(w.moves, (x) => x.letter === null));
+                const move = Option.getOrUndefined(
+                  Arr.findFirst(w.moves, (x) => x.letter === null),
+                );
 
                 if (move !== undefined && !Arr.some(w.moves, (x) => x.letter === letter)) {
                   move.letter = letter;
@@ -265,7 +311,8 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
               }
             }
 
-            seen.offline += (m._tag === "key" || m._tag === "focus") && next.link._tag !== "online" ? 1 : 0;
+            seen.offline +=
+              (m._tag === "key" || m._tag === "focus") && next.link._tag !== "online" ? 1 : 0;
           };
 
           goOnline(w, focusWindow, each);
@@ -290,7 +337,9 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
 
             // A key or a click that made a move draws it at once.
             if (w.moves.length > before) {
-              expect(drawnHere(w.s)?.focus, "L26: the window draws the move it made").toBe(w.moves.at(-1)!.to);
+              expect(drawnHere(w.s)?.focus, "L26: the window draws the move it made").toBe(
+                w.moves.at(-1)!.to,
+              );
             }
           }
 
@@ -309,23 +358,35 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
               continue;
             }
 
-            const options = focusMoves(w, { ...Tag.cases.pick.make({}), move: 0, pick: 0, ms: 1 }, each);
+            const options = focusMoves(
+              w,
+              { ...Tag.cases.pick.make({}), move: 0, pick: 0, ms: 1 },
+              each,
+            );
 
             const quiet =
               s.link._tag === "online" &&
               unanswered.length === 0 &&
               w.notices.length === 0 &&
-              !Arr.some(w.waiting, (x) => ["now", "record", "persist", "write", "ping"].includes(x._tag)) &&
+              !Arr.some(w.waiting, (x) =>
+                ["now", "record", "persist", "write", "ping"].includes(x._tag),
+              ) &&
               Arr.every(w.moves, (x) => x.letter !== null && w.took.includes(x.letter));
 
             // The first options are the answers; a timer when retrying; never a socket drop or a key.
             const answers =
               answerable.length +
-              Arr.filter(w.waiting, (x) => ["now", "record", "persist", "write", "ping"].includes(x._tag)).length;
+              Arr.filter(w.waiting, (x) =>
+                ["now", "record", "persist", "write", "ping"].includes(x._tag),
+              ).length;
 
             // Online with nothing left to answer or deliver, and only a call the door holds: no move
             // of this world will ever settle it.
-            const stuck = s.link._tag === "online" && answers === 0 && w.notices.length === 0 && unanswered.length > 0;
+            const stuck =
+              s.link._tag === "online" &&
+              answers === 0 &&
+              w.notices.length === 0 &&
+              unanswered.length > 0;
 
             if (quiet || stuck) {
               break;
@@ -384,9 +445,10 @@ describe("Desk S3: the window's focus moves, walked through the link's life", ()
           expect(w.took, "L26: tezgah took each move once, in the order they were made").toEqual(
             Arr.map(w.moves, (x) => x.letter),
           );
-          expect(drawnHere(w.s)?.focus, "L26: once all is answered the window draws tezgah's focus").toBe(
-            w.view.workspaces[0]!.focus,
-          );
+          expect(
+            drawnHere(w.s)?.focus,
+            "L26: once all is answered the window draws tezgah's focus",
+          ).toBe(w.view.workspaces[0]!.focus);
           expect(w.s.tezgah?.client.pendingMutations, "L26: nothing is left pending").toEqual([]);
         },
       ),
@@ -415,7 +477,11 @@ describe("S9: an ended tile's end is said only when the tile has no focus", () =
         (cuts, focus, picks) => {
           // SAFETY: this is the window's WindowCtx (no tiles, its tab, tezgah's
           // workspace 1), a type WindowMachine.ts does not export.
-          const [s0, cmds0] = focusWindow.init(null, { tiles: [], tab: TAB, tezgah: { workspace: 1 } } as never);
+          const [s0, cmds0] = focusWindow.init(null, {
+            tiles: [],
+            tab: TAB,
+            tezgah: { workspace: 1 },
+          } as never);
 
           const w: FocusWorld = {
             s: s0,
@@ -436,14 +502,20 @@ describe("S9: an ended tile's end is said only when the tile has no focus", () =
 
           const each = ({ prev, m, next }: DeskEvent) => {
             const here = drawnHere(next)?.focus ?? null;
-            const appended = next.said.messages.slice(next.said.messages.length - (next.said.id - prev.said.id));
+            const appended = next.said.messages.slice(
+              next.said.messages.length - (next.said.id - prev.said.id),
+            );
 
             for (const x of Arr.filter(appended, (x) => x._tag === "ended")) {
-              expect(x.tile, `S9: after ${m._tag}, an end was said for the drawn focus`).not.toBe(here);
+              expect(x.tile, `S9: after ${m._tag}, an end was said for the drawn focus`).not.toBe(
+                here,
+              );
             }
 
             for (const t of next.tiles) {
-              const before = Option.getOrUndefined(Arr.findFirst(prev.tiles, (p) => p.id === t.id))?.reach;
+              const before = Option.getOrUndefined(
+                Arr.findFirst(prev.tiles, (p) => p.id === t.id),
+              )?.reach;
               const r = t.reach;
 
               if (r._tag !== "ended" || (before?._tag === "ended" && before.pid === r.pid)) {
@@ -451,14 +523,18 @@ describe("S9: an ended tile's end is said only when the tile has no focus", () =
               }
 
               const key = `${t.id} ${r.pid}`;
-              const said = Arr.filter(appended, (x) => x._tag === "ended" && x.tile === t.id).length;
+              const said = Arr.filter(
+                appended,
+                (x) => x._tag === "ended" && x.tile === t.id,
+              ).length;
               seen.again += told.has(key) ? 1 : 0;
               const want = told.has(key) || t.id === here ? 0 : 1;
               seen.focused += !told.has(key) && t.id === here ? 1 : 0;
               seen.unfocused += !told.has(key) && t.id !== here ? 1 : 0;
-              expect(said, `S9: ${t.name}'s end after ${m._tag}, ${t.id === here ? "focused" : "unfocused"}`).toBe(
-                want,
-              );
+              expect(
+                said,
+                `S9: ${t.name}'s end after ${m._tag}, ${t.id === here ? "focused" : "unfocused"}`,
+              ).toBe(want);
               told.add(key);
             }
           };
@@ -499,12 +575,14 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
       ClientRecord.cases.reply.fields.ms.ast,
     );
     expect(msgCase("size"), "the window takes a size Msg").toBeDefined();
-    expect(fieldIn(msgCase("size"), "width"), "the size Msg's width is not the duration schema").not.toBe(
-      fieldIn(msgCase("socket_opened"), "at"),
-    );
-    expect(fieldIn(msgCase("size"), "height"), "the size Msg's height is not the duration schema").not.toBe(
-      fieldIn(msgCase("socket_opened"), "at"),
-    );
+    expect(
+      fieldIn(msgCase("size"), "width"),
+      "the size Msg's width is not the duration schema",
+    ).not.toBe(fieldIn(msgCase("socket_opened"), "at"));
+    expect(
+      fieldIn(msgCase("size"), "height"),
+      "the size Msg's height is not the duration schema",
+    ).not.toBe(fieldIn(msgCase("socket_opened"), "at"));
     const seen = { rows: 0, bySize: 0, byOther: 0, quiet: 0 };
     fc.assert(
       fc.property(
@@ -526,7 +604,8 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
               return;
             }
 
-            const changed = JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort());
+            const changed =
+              JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort());
             expect(
               rows,
               changed
@@ -534,7 +613,14 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
                 : `fold row: after ${m._tag} no strip changed, no fold row`,
             ).toEqual(
               changed
-                ? [{ _tag: "fold", strips: after.length, width: next.size!.width, height: next.size!.height }]
+                ? [
+                    {
+                      _tag: "fold",
+                      strips: after.length,
+                      width: next.size!.width,
+                      height: next.size!.height,
+                    },
+                  ]
                 : [],
             );
             seen.rows += rows.length;
@@ -547,7 +633,10 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
       { seed: SEED, numRuns: 200 },
     );
     expect(seen.bySize, "fold row: the walks fold and unfold by a new size").toBeGreaterThan(0);
-    expect(seen.byOther, "fold row: the walks fold and unfold by a view or a focus move").toBeGreaterThan(0);
+    expect(
+      seen.byOther,
+      "fold row: the walks fold and unfold by a view or a focus move",
+    ).toBeGreaterThan(0);
     expect(seen.quiet, "fold row: the walks say sizes that change no strip").toBeGreaterThan(0);
   });
 
@@ -556,7 +645,9 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
     // fold or a strip on the window's model, its tezgah link, its tezgah child or tezgah's wire shapes
     // fails typecheck. The walk checks the same at run time, on every state.
     expectTypeOf<Extract<keyof WindowModel, Folded>>().toEqualTypeOf<never>();
-    expectTypeOf<Extract<keyof NonNullable<WindowModel["tezgah"]>, Folded>>().toEqualTypeOf<never>();
+    expectTypeOf<
+      Extract<keyof NonNullable<WindowModel["tezgah"]>, Folded>
+    >().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof TezgahClient, Folded>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof TezgahView, Folded>>().toEqualTypeOf<never>();
     expectTypeOf<Extract<keyof Workspace, Folded>>().toEqualTypeOf<never>();
@@ -577,7 +668,10 @@ describe("Desk S4: a window folds at its own size, records each change of its fo
             if (m._tag === "size") {
               seen.sizes++;
               seen.folded += (stripsNow(next) ?? []).length > 0 ? 1 : 0;
-              expect({ ...next, size: null }, "L32: a size Msg changes the model in its size alone").toEqual({
+              expect(
+                { ...next, size: null },
+                "L32: a size Msg changes the model in its size alone",
+              ).toEqual({
                 ...prev,
                 size: null,
               });

@@ -1,9 +1,11 @@
 // P11 adds history without changing P9 Letter. One reader must keep entry timing and build.
 import { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Layer, Schema, Stream, Tracer } from "effect";
 import * as fc from "fast-check";
+
 import { processId } from "../Id.test-support.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -48,7 +50,11 @@ const world = () =>
     ),
   );
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: A[], law: (a: A) => Effect.Effect<void, E, R>) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: A[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -87,8 +93,12 @@ describe("P11 richer mailbox history", () => {
           yield* mailbox.send("counter:1", `letter:${i}`, m, from);
         }
 
-        expect(yield* Stream.runCollect(mailbox.read("counter:1", 0))).toHaveLength(messages.length);
-        expect(spans.filter((s) => s.name === "mailbox.read" && s.status._tag === "Ended")).toHaveLength(1);
+        expect(yield* Stream.runCollect(mailbox.read("counter:1", 0))).toHaveLength(
+          messages.length,
+        );
+        expect(
+          spans.filter((s) => s.name === "mailbox.read" && s.status._tag === "Ended"),
+        ).toHaveLength(1);
       }).pipe(Effect.provide(world()), Effect.withTracer(tracer));
     }),
   );
@@ -125,7 +135,9 @@ describe("P11 richer mailbox history", () => {
             arrivedAt: row.arrivedAt,
           })),
         );
-        expect(rich.map(({ build: _build, seen: _seen, arrivedAt: _arrivedAt, ...letter }) => letter)).toEqual(plain);
+        expect(
+          rich.map(({ build: _build, seen: _seen, arrivedAt: _arrivedAt, ...letter }) => letter),
+        ).toEqual(plain);
         expect(rich.map((row) => row.pos)).toEqual([1, 2]);
         expect(rich.map((row) => row.rev)).toEqual([1, 3]);
         expect(yield* Stream.runCollect(mailbox.read("counter:1", 1))).toEqual(rich.slice(1));
@@ -136,10 +148,20 @@ describe("P11 richer mailbox history", () => {
     check(metadata, [{ build: "retry-build", sentAt: "later" }], (retry) =>
       Effect.gen(function* () {
         const mailbox = yield* Mailbox;
-        const first = yield* mailbox.send("counter:1", "a", { ...Tag.cases.add.make({}), n: 1 }, from);
+        const first = yield* mailbox.send(
+          "counter:1",
+          "a",
+          { ...Tag.cases.add.make({}), n: 1 },
+          from,
+        );
         const before = yield* Stream.runCollect(mailbox.read("counter:1", 0));
         expect(
-          yield* mailbox.send("counter:1", "a", { ...Tag.cases.add.make({}), n: 1 }, { ...from, ...retry, seen: 1 }),
+          yield* mailbox.send(
+            "counter:1",
+            "a",
+            { ...Tag.cases.add.make({}), n: 1 },
+            { ...from, ...retry, seen: 1 },
+          ),
         ).toEqual(first);
         expect(yield* Stream.runCollect(mailbox.read("counter:1", 0))).toEqual(before);
       }).pipe(Effect.provide(world())),

@@ -8,6 +8,7 @@
  * not list, a malformed reference, and two holders of a one-relation on one object. The same fact twice is kept once. Its reads never fail.
  */
 import { Effect, Layer } from "effect";
+
 import { recall } from "./internal/declare.ts";
 import { Relationships } from "./internal/walk.ts";
 import type { Model, Types } from "./Model.ts";

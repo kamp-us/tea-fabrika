@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { run as runMachine } from "@demlik/tea/effect";
 import { Effect, Schema } from "effect";
+
 import type { Storage } from "../../program/storage.ts";
 
 // The names a person summoned agents under, kept: a tea machine on the host's storage, so a
@@ -32,14 +33,17 @@ export type Name = typeof Name.Type;
 const Names = Schema.Struct({ names: Schema.Array(Name) });
 type Names = typeof Names.Type;
 
-type NamesMsg = { readonly type: "taken"; readonly name: Name } | { readonly type: "freed"; readonly name: string };
+type NamesMsg =
+  | { readonly type: "taken"; readonly name: Name }
+  | { readonly type: "freed"; readonly name: string };
 
 const names = defineMachine({
   types: { model: {} as Names, msg: {} as NamesMsg, ctx: undefined },
   cmds: [],
   init: (loaded) => [loaded ?? { names: [] }, []],
   update: {
-    taken: (s, m) => (s.names.some((n) => n.name === m.name.name) ? [s, []] : [{ names: [...s.names, m.name] }, []]),
+    taken: (s, m) =>
+      s.names.some((n) => n.name === m.name.name) ? [s, []] : [{ names: [...s.names, m.name] }, []],
     freed: (s, m) => [{ names: s.names.filter((n) => n.name !== m.name) }, []],
   },
 });
@@ -63,7 +67,9 @@ export const openNames = (storage: Storage) =>
       take: (name: Name) =>
         runtime.dispatch({ type: "taken", name }).pipe(
           Effect.orDie,
-          Effect.map(() => runtime.getState().names.some((n) => n.name === name.name && n.run === name.run)),
+          Effect.map(() =>
+            runtime.getState().names.some((n) => n.name === name.name && n.run === name.run),
+          ),
         ),
       free: (name: string) => runtime.dispatch({ type: "freed", name }).pipe(Effect.orDie),
     };

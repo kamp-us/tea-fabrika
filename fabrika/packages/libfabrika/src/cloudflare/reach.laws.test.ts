@@ -2,12 +2,14 @@ import { it, expect } from "@effect/vitest";
 // T502 PR 2, fabrika/. Plants: return the failed call unchanged; map all failures to unreachable.
 import { encodeRpcError, ErrorTag, RpcCallError } from "alchemy/Rpc";
 import { Effect, Result, Schema, Stream } from "effect";
+
 import { RecordManager } from "../telemetry/Records.ts";
 import { Chain, SinkError } from "../telemetry/Trace.ts";
 import { reach } from "./reach.ts";
 import { recordStub, type Env } from "./runtime.ts";
 
-const unreachable = (cause: RpcCallError) => new SinkError({ reason: "unreachable", held: 0, cause });
+const unreachable = (cause: RpcCallError) =>
+  new SinkError({ reason: "unreachable", held: 0, cause });
 
 const Method = Schema.Literals(["write", "read", "content", "deleteContent"]);
 
@@ -22,8 +24,13 @@ it.effect.prop(
       const result = yield* Effect.result(translated);
       expect(Result.isFailure(result)).toBe(true);
       const error = Result.getFailure(result);
-      expect(error).toMatchObject({ _tag: "Some", value: { _tag: "SinkError", reason: "unreachable", held: 0 } });
-      expect(Result.match(result, { onSuccess: () => undefined, onFailure: (e) => e.cause })).toBe(cause);
+      expect(error).toMatchObject({
+        _tag: "Some",
+        value: { _tag: "SinkError", reason: "unreachable", held: 0 },
+      });
+      expect(Result.match(result, { onSuccess: () => undefined, onFailure: (e) => e.cause })).toBe(
+        cause,
+      );
     }),
   { arbitrary: { seed: 119120, runs: 100 } },
 );
@@ -36,7 +43,9 @@ it.effect.prop(
       const failure = new SinkError({ reason, held });
       const translated: Effect.Effect<never, SinkError> = reach(Effect.fail(failure), unreachable);
       const result = yield* Effect.result(translated);
-      expect(Result.match(result, { onSuccess: () => undefined, onFailure: (e) => e })).toBe(failure);
+      expect(Result.match(result, { onSuccess: () => undefined, onFailure: (e) => e })).toBe(
+        failure,
+      );
     }),
   { arbitrary: { seed: 119120, runs: 100 } },
 );
@@ -57,7 +66,10 @@ it.effect.prop(
 
           // Platform RPC boundary: resolve the bridge envelope or reject the transport call.
           return typed
-            ? Promise.resolve({ _tag: ErrorTag, error: encodeRpcError(new SinkError({ reason, held })) })
+            ? Promise.resolve({
+                _tag: ErrorTag,
+                error: encodeRpcError(new SinkError({ reason, held })),
+              })
             : Promise.reject(thrown);
         };
 

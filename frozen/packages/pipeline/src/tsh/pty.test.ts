@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
 import { describe, expect, it } from "vitest";
 
 // tsh as a person and a script meet it: the real launcher (bin/tsh), on a
@@ -15,7 +16,9 @@ const run = promisify(execFile);
 const TSH = fileURLToPath(new URL("../../bin/tsh", import.meta.url));
 const PTY = fileURLToPath(new URL("./pty/", import.meta.url));
 
-const EXPECT = ["/usr/bin/expect", "/usr/local/bin/expect", "/opt/homebrew/bin/expect"].find(existsSync);
+const EXPECT = ["/usr/bin/expect", "/usr/local/bin/expect", "/opt/homebrew/bin/expect"].find(
+  existsSync,
+);
 
 const ZSH = ["/bin/zsh", "/usr/bin/zsh"].find(existsSync);
 
@@ -28,7 +31,10 @@ const shell = async (sh: string, line: string, env: Record<string, string> = {})
     timeout: 30_000,
   }).then(
     (ok) => ({ ...ok, status: 0 }),
-    (failed: { stdout: string; stderr: string; code: number }) => ({ ...failed, status: failed.code }),
+    (failed: { stdout: string; stderr: string; code: number }) => ({
+      ...failed,
+      status: failed.code,
+    }),
   );
   return { out: result.stdout, err: result.stderr, status: result.status };
 };
@@ -58,11 +64,15 @@ describe.skipIf(EXPECT === undefined)("tsh on a terminal", () => {
 
 describe("tsh from a script", () => {
   it("runs -c, a script file and piped stdin, each line in order", async () => {
-    expect((await shell("sh", `"$TSH" -c 'seq --to 3 | double'`)).out).toBe("double 2\ndouble 4\ndouble 6\n");
+    expect((await shell("sh", `"$TSH" -c 'seq --to 3 | double'`)).out).toBe(
+      "double 2\ndouble 4\ndouble 6\n",
+    );
     const file = join(home(), "run.tsh");
     writeFileSync(file, "#!/usr/bin/env tsh\nsay --text one\n\nsay --text two # a comment\n");
     expect((await shell("sh", `"$TSH" ${file}`)).out).toBe("one\ntwo\n");
-    expect((await shell("sh", `printf 'say --text a\\nseq --to 2\\n' | "$TSH"`)).out).toBe("a\n1\n2\n");
+    expect((await shell("sh", `printf 'say --text a\\nseq --to 2\\n' | "$TSH"`)).out).toBe(
+      "a\n1\n2\n",
+    );
   });
 
   it.each([

@@ -8,7 +8,7 @@ nine steps sit as spots. Dashed means one thing only: nothing does that step yet
 lives outside operate is solid, with a tag naming where it lives, like `in plan`.
 
 ```ts
-import {PROGRAMS, WIRES, SPOTS} from "@tea-fabrika/map";
+import { PROGRAMS, WIRES, SPOTS } from "@tea-fabrika/map";
 
 WIRES.map((w) => `${w.from.join(".")} -> ${w.into.join(".")}`);
 // ["plan.planned -> asks.planned", "build.opened -> review.pr", "review.passed -> ship.pr"]
@@ -21,11 +21,11 @@ SPOTS.push;
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/map` | `src/index.ts` | `map`, the program: flag `ticket`, input `quit` (`null`). Its view is the ticket's facts and the clock (`One`). |
-| | `src/map.ts` | `PROGRAMS`, `WIRES`, `LEDGER_CALLS`, `SPOTS`, `familyOf`: the map as data. |
-| `@tea-fabrika/map/window` | `src/window.tsx` | `MapWindow`: the React Flow canvas, its boxes, wires and legend. |
+| Import                    | File             | What it gives                                                                                                   |
+| ------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `@tea-fabrika/map`        | `src/index.ts`   | `map`, the program: flag `ticket`, input `quit` (`null`). Its view is the ticket's facts and the clock (`One`). |
+|                           | `src/map.ts`     | `PROGRAMS`, `WIRES`, `LEDGER_CALLS`, `SPOTS`, `familyOf`: the map as data.                                      |
+| `@tea-fabrika/map/window` | `src/window.tsx` | `MapWindow`: the React Flow canvas, its boxes, wires and legend.                                                |
 
 - `src/map.test.ts` holds the map to the code. It imports each real program and checks every
   name, every port name, and that each port's type fits the real schema (`fit` from

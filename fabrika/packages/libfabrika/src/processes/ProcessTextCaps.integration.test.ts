@@ -10,6 +10,7 @@ import * as Match from "effect/Match";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import {
   A,
   B,
@@ -65,11 +66,16 @@ const seed = (store: Storage) =>
   Effect.gen(function* () {
     const processes = yield* ProcessManager;
     yield* processes.start(first(), from());
-    yield* processes.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from());
+    yield* processes.start(
+      first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+      from(),
+    );
   }).pipe(Effect.provide(manager(store, brain(), ids(A, W).next)));
 
 const monitor = (store: Storage, ref: string) =>
-  ProcessManager.use((p) => p.monitor(ref, A, from())).pipe(Effect.provide(manager(store, watcher(W))));
+  ProcessManager.use((p) => p.monitor(ref, A, from())).pipe(
+    Effect.provide(manager(store, watcher(W))),
+  );
 
 const exit = (store: Storage, reason: ExitReason = CRASHED) =>
   ProcessManager.use((p) => p.exit(A, reason, from())).pipe(Effect.provide(manager(store)));
@@ -168,7 +174,11 @@ describe("P33 rule 1, the text caps live in the schema", () => {
     {
       name: "an exited event's error class",
       schema: ProcessEvent,
-      value: (t) => ({ _tag: "exited", process: A, reason: { _tag: "crashed", phase: "step", error: t } }),
+      value: (t) => ({
+        _tag: "exited",
+        process: A,
+        reason: { _tag: "crashed", phase: "step", error: t },
+      }),
     },
     {
       name: "a down event's reason",
@@ -256,10 +266,16 @@ describe("P33 rule 1, the text caps live in the schema", () => {
   for (const key of ["program", "name"] as const) {
     it(`T319 plant, omit the ${key} cap: a dead letter accepts ${CAP} characters and refuses longer text`, () => {
       fc.assert(
-        fc.property(fc.stringMatching(/^[a-z0-9]{256}$/), fc.integer({ min: 1, max: CAP }), (text, extra) => {
-          expect(Schema.is(Dead)({ ...dead(classes(1)), [key]: text })).toBe(true);
-          expect(Schema.is(Dead)({ ...dead(classes(1)), [key]: text + Str.repeat(extra)("a") })).toBe(false);
-        }),
+        fc.property(
+          fc.stringMatching(/^[a-z0-9]{256}$/),
+          fc.integer({ min: 1, max: CAP }),
+          (text, extra) => {
+            expect(Schema.is(Dead)({ ...dead(classes(1)), [key]: text })).toBe(true);
+            expect(
+              Schema.is(Dead)({ ...dead(classes(1)), [key]: text + Str.repeat(extra)("a") }),
+            ).toBe(false);
+          },
+        ),
         { seed: 119120 },
       );
     });
@@ -312,7 +328,9 @@ describe("P33 rule 1, an over-cap text is refused as a typed error and writes no
 
         yield* refusedWritingNothing(
           store,
-          ProcessManager.use((p) => p.monitor("watch:1", A, from())).pipe(Effect.provide(manager(store, client))),
+          ProcessManager.use((p) => p.monitor("watch:1", A, from())).pipe(
+            Effect.provide(manager(store, client)),
+          ),
         );
       });
     }),
@@ -328,7 +346,10 @@ describe("P33 rule 1, an over-cap text is refused as a typed error and writes no
         yield* seed(store);
         yield* monitor(store, "watch:1");
         // A raw client value: refused at the boundary, never truncated to fit.
-        yield* refusedWritingNothing(store, exit(store, { _tag: "crashed", phase: "step", error: over }));
+        yield* refusedWritingNothing(
+          store,
+          exit(store, { _tag: "crashed", phase: "step", error: over }),
+        );
       });
     }),
     options,
@@ -356,8 +377,14 @@ describe("P33 rule 1, an over-cap text is refused as a typed error and writes no
   const starts: ReadonlyArray<readonly [string, Start]> = [
     ["id", raw({ _tag: "first", id: over, name: "counter:2", code: CODE })],
     ["name", raw({ _tag: "first", id: "start:long", name: over, code: CODE })],
-    ["program", raw({ _tag: "first", id: "start:long", name: "counter:2", code: { ...CODE, program: over } })],
-    ["hash", raw({ _tag: "first", id: "start:long", name: "counter:2", code: { ...CODE, hash: over } })],
+    [
+      "program",
+      raw({ _tag: "first", id: "start:long", name: "counter:2", code: { ...CODE, program: over } }),
+    ],
+    [
+      "hash",
+      raw({ _tag: "first", id: "start:long", name: "counter:2", code: { ...CODE, hash: over } }),
+    ],
   ];
 
   for (const [field, original] of starts) {
@@ -474,9 +501,15 @@ describe("P33 rule 1, any accepted monitor still gets its DOWN", () => {
     Schema.Int.check(Schema.isBetween({ minimum: -2_147_483_648, maximum: 2_147_483_647 })),
   );
 
-  const graphemes = (unit: "grapheme" | "grapheme-composite", minLength: number, maxLength: number) =>
+  const graphemes = (
+    unit: "grapheme" | "grapheme-composite",
+    minLength: number,
+    maxLength: number,
+  ) =>
     generatorSeed.pipe(
-      Arbitrary.map((seed) => fc.sample(fc.string({ unit, minLength, maxLength }), { seed, numRuns: 1 })[0]!),
+      Arbitrary.map(
+        (seed) => fc.sample(fc.string({ unit, minLength, maxLength }), { seed, numRuns: 1 })[0]!,
+      ),
     );
 
   const repeated = Arbitrary.schema(
@@ -512,7 +545,9 @@ describe("P33 rule 1, any accepted monitor still gets its DOWN", () => {
 
         yield* monitor(store, text);
         yield* exit(store);
-        expect(downs(yield* fresh(store))).toEqual([Down.make({ ref: text, process: A, reason: CRASHED, to: toW })]);
+        expect(downs(yield* fresh(store))).toEqual([
+          Down.make({ ref: text, process: A, reason: CRASHED, to: toW }),
+        ]);
       }),
     { arbitrary: { seed: 119120, runs: 25 } },
   );

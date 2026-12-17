@@ -16,6 +16,7 @@ import * as FiberHandle from "effect/FiberHandle";
 import * as FiberMap from "effect/FiberMap";
 import * as FiberSet from "effect/FiberSet";
 import * as fc from "fast-check";
+
 import { noEffectRunOutsideEdge } from "./no-effect-run-outside-edge.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 
@@ -52,7 +53,10 @@ const PASSES: ReadonlyArray<string> = [
 it("O5 no-effect-run-outside-edge: refuses every run name the installed Effect exports, in every call form, and passes runMain", () => {
   fc.assert(
     fc.property(
-      fc.array(fc.nat({ max: FORMS.length - 1 }), { minLength: NAMES.length, maxLength: NAMES.length }),
+      fc.array(fc.nat({ max: FORMS.length - 1 }), {
+        minLength: NAMES.length,
+        maxLength: NAMES.length,
+      }),
       (forms) => {
         const lines: ReadonlyArray<Line> = [
           ...Arr.map(NAMES, (name, i): Line => [FORMS[forms[i]!]!(name), 1]),

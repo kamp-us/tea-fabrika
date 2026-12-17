@@ -11,6 +11,7 @@
  * the Ledger and the `RemoteLedger`, as one ledger.
  */
 import { Effect, HashMap, Layer, Option, Result, SubscriptionRef } from "effect";
+
 import { Position, Revision } from "./Entry.ts";
 import type { Entry } from "./Entry.ts";
 import type { EntryId } from "./EntryId.ts";
@@ -59,13 +60,19 @@ const onPage = (name: string, held: Held, page: Provider.NamesAsked): boolean =>
  * One page of names, in JavaScript's string order: one pass over every stream, keeping the `count` least names that belong, so a page copies at most `count`
  * names. A pass for each page costs time on a big log, which a test ledger can spend.
  */
-const pageOfNames = (streams: HashMap.HashMap<string, Held>, page: Provider.NamesAsked): ReadonlyArray<string> => {
+const pageOfNames = (
+  streams: HashMap.HashMap<string, Held>,
+  page: Provider.NamesAsked,
+): ReadonlyArray<string> => {
   const kept: Array<string> = [];
 
   for (const [name, held] of streams) {
     const greatest = kept.at(-1);
 
-    if (onPage(name, held, page) && (kept.length < page.count || greatest === undefined || name < greatest)) {
+    if (
+      onPage(name, held, page) &&
+      (kept.length < page.count || greatest === undefined || name < greatest)
+    ) {
       const at = kept.findIndex((each) => name < each);
 
       kept.splice(at === -1 ? kept.length : at, 0, name);
@@ -83,20 +90,26 @@ const pageOfNames = (streams: HashMap.HashMap<string, Held>, page: Provider.Name
 const drafted = (start: State): { readonly draft: Provider.Draft; readonly state: () => State } => {
   let state = start;
 
-  const heldBy = (stream: string): Held => Option.getOrElse(HashMap.get(state.streams, stream), () => NONE);
+  const heldBy = (stream: string): Held =>
+    Option.getOrElse(HashMap.get(state.streams, stream), () => NONE);
 
   const draft: Provider.Draft = {
     get: (stream, id) => {
       const held = heldBy(stream);
 
       return Option.getOrUndefined(
-        Option.flatMapNullishOr(HashMap.get(held.ids, id), (at) => held.entries[at]).pipe(Option.map(toEntry)),
+        Option.flatMapNullishOr(HashMap.get(held.ids, id), (at) => held.entries[at]).pipe(
+          Option.map(toEntry),
+        ),
       );
     },
     head: (stream) => {
       const { entries } = heldBy(stream);
 
-      return { revision: Revision.make(entries.length), position: entries.at(-1)?.position ?? Position.make(0) };
+      return {
+        revision: Revision.make(entries.length),
+        position: entries.at(-1)?.position ?? Position.make(0),
+      };
     },
     entries: (stream, after, count) =>
       heldBy(stream)

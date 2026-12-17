@@ -7,9 +7,9 @@ draws.
 ## Define the view
 
 ```ts
-import { Effect, Option, Result, Schema } from "effect";
 import { Program, State } from "@kalfa/program";
 import * as ProgramView from "@kalfa/program/view";
+import { Effect, Option, Result, Schema } from "effect";
 
 const Refresh = Schema.TaggedStruct("refresh", {});
 const Open = Schema.TaggedStruct("open", { id: Schema.String });
@@ -27,7 +27,8 @@ export const board = Program.make("board").pipe(
 
 export const boardView = ProgramView.define(board, {
   keys: { refresh: ["r", "F5"] }, // `open` carries a field, so `keys: { open: ["o"] }` does not compile
-  refused: (_press, error) => (error === "HostUnavailable" ? "The host did not answer." : `Refused: ${error}`),
+  refused: (_press, error) =>
+    error === "HostUnavailable" ? "The host did not answer." : `Refused: ${error}`,
   render: ({ data, hint, waiting, refusal }) =>
     [
       `seen ${data.seen}`,
@@ -69,7 +70,10 @@ const notOurs = ProgramView.keyed(boardView, "q"); // Option.none()
 goes in, so `render` can send:
 
 ```ts
-type BoardPage = ProgramView.Page<ProgramView.Pressable<typeof board>, ProgramView.OutputOf<typeof board>>;
+type BoardPage = ProgramView.Page<
+  ProgramView.Pressable<typeof board>,
+  ProgramView.OutputOf<typeof board>
+>;
 
 const program = Effect.gen(function* () {
   const pressed = yield* ProgramView.press(boardView, Refresh.make({}));

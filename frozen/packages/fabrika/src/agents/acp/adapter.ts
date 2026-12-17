@@ -1,11 +1,26 @@
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { Cause, Effect, Exit, type FileSystem, Queue, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import { type Adapter, type AdapterTurn, type AgentFailed, failed, type Raw, type Stop } from "../agent/turn.ts";
+
+import {
+  type Adapter,
+  type AdapterTurn,
+  type AgentFailed,
+  failed,
+  type Raw,
+  type Stop,
+} from "../agent/turn.ts";
 import type { Env } from "../claude/env.ts";
 import { TOOLS } from "../claude/sandbox.ts";
 import { connect, type Heard } from "./client.ts";
-import { claudeOptions, claudeSystem, harnessOf, type Row, rowName, withSystem } from "./harness.ts";
+import {
+  claudeOptions,
+  claudeSystem,
+  harnessOf,
+  type Row,
+  rowName,
+  withSystem,
+} from "./harness.ts";
 import { refusal } from "./refusal.ts";
 
 // Any harness that speaks ACP, as an adapter of the interface
@@ -43,7 +58,10 @@ export const claudeResultOf = (params: unknown) => {
   const u = m.usage;
   return {
     tokens: {
-      input: num(u, "input_tokens") + num(u, "cache_read_input_tokens") + num(u, "cache_creation_input_tokens"),
+      input:
+        num(u, "input_tokens") +
+        num(u, "cache_read_input_tokens") +
+        num(u, "cache_creation_input_tokens"),
       cached: num(u, "cache_read_input_tokens"),
       output: num(u, "output_tokens"),
     },
@@ -91,7 +109,9 @@ export const acpAdapter = (
 ): Effect.Effect<Adapter, never, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const name = rowName(row);
-    const context = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem>();
+    const context = yield* Effect.context<
+      ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+    >();
     return {
       name: `acp-${name}`,
       // Claude's row holds a dollar cap (`maxBudgetUsd` in its options); ACP has no schema field.
@@ -99,7 +119,12 @@ export const acpAdapter = (
       start: (turn) =>
         Effect.gen(function* () {
           // ACP has no system prompt field: each row is told the turn's in its own way (`withSystem`).
-          const harness = withSystem(harnessOf(row, turn.folder, turn.usd, parent), turn.system, turn.folder, parent);
+          const harness = withSystem(
+            harnessOf(row, turn.folder, turn.usd, parent),
+            turn.system,
+            turn.folder,
+            parent,
+          );
 
           if (harness.prepare !== undefined) {
             yield* harness.prepare.pipe(Effect.mapError((why) => failed("contain", why)));
@@ -125,7 +150,11 @@ export const acpAdapter = (
               const r = refusal(h.ask.request.options, harness.cancels);
               const call = h.ask.request.toolCall;
               const title = call.title ?? call.kind ?? call.toolCallId;
-              const asked = { _tag: "asked", id: call.toolCallId, title: call.title ?? "" } as const;
+              const asked = {
+                _tag: "asked",
+                id: call.toolCallId,
+                title: call.title ?? "",
+              } as const;
 
               switch (r._tag) {
                 case "refuse":
@@ -139,7 +168,10 @@ export const acpAdapter = (
                   Queue.failCauseUnsafe(
                     queue,
                     Cause.fail(
-                      failed("cannot_refuse", `${title}: every no offered ends the turn (offered: ${offered})`),
+                      failed(
+                        "cannot_refuse",
+                        `${title}: every no offered ends the turn (offered: ${offered})`,
+                      ),
                     ),
                   );
                   return;
@@ -187,7 +219,9 @@ export const acpAdapter = (
           const set = (category: string, value: string | null, optional = false) =>
             value === null || (optional && !opened.config.some((o) => o.category === category))
               ? Effect.succeed(opened)
-              : c.configure(opened, category, value).pipe(Effect.mapError((e) => failed("start", e.message)));
+              : c
+                  .configure(opened, category, value)
+                  .pipe(Effect.mapError((e) => failed("start", e.message)));
           opened = yield* set("model", turn.model);
           opened = yield* set("thought_level", turn.effort, true);
 
@@ -213,7 +247,9 @@ export const acpAdapter = (
                       output: r.usage.outputTokens,
                     };
               return [
-                ...(r2 === null ? [] : [{ _tag: "tokens", tokens: r2.tokens, whole: true } as const]),
+                ...(r2 === null
+                  ? []
+                  : [{ _tag: "tokens", tokens: r2.tokens, whole: true } as const]),
                 {
                   _tag: "ended",
                   stop: r2?.over === true ? "over_budget" : STOPS[r.stopReason],
@@ -242,7 +278,11 @@ export const acpAdapter = (
                       const r2 = claude.result;
 
                       if (r2 !== null) {
-                        Queue.offerUnsafe(queue, { _tag: "tokens", tokens: r2.tokens, whole: true });
+                        Queue.offerUnsafe(queue, {
+                          _tag: "tokens",
+                          tokens: r2.tokens,
+                          whole: true,
+                        });
                       }
 
                       Queue.offerUnsafe(queue, {

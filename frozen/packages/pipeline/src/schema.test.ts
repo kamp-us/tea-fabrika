@@ -5,6 +5,7 @@ import { createDraft, jsonSchema, reader } from "@kampus/fabrika-old/agents/clau
 import { Context, Effect, Exit, Layer, Option, Schema, SchemaGetter } from "effect";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
+
 import { act, checkRun, createJudge, gather, intentOf } from "./primitives.ts";
 import { Jev } from "./services.ts";
 
@@ -89,15 +90,23 @@ const empty: Desk = {
 
 type DeskMsg = { readonly type: "start"; readonly id: string };
 
-const cmds = [readTicket, sizeOf, addLabel, runTests, urgency.ask, readComments, readOwner] as const;
+const cmds = [
+  readTicket,
+  sizeOf,
+  addLabel,
+  runTests,
+  urgency.ask,
+  readComments,
+  readOwner,
+] as const;
 
 type DeskCmd = ReturnType<(typeof cmds)[number]>;
 type Step = readonly [Desk, readonly DeskCmd[]];
 
-const failed = (s: Desk, m: { readonly type: string; readonly error: { readonly _tag: string } }): Step => [
-  { ...s, errors: [...s.errors, `${m.type}: ${m.error._tag}`] },
-  [],
-];
+const failed = (
+  s: Desk,
+  m: { readonly type: string; readonly error: { readonly _tag: string } },
+): Step => [{ ...s, errors: [...s.errors, `${m.type}: ${m.error._tag}`] }, []];
 
 /** One ticket, read and worked through every Cmd in turn. A Cmd that fails ends the chain there. */
 const desk = defineMachine({
@@ -117,13 +126,19 @@ const desk = defineMachine({
         }),
       ],
     ],
-    ticket_label_ok: (s, m): Step => [{ ...s, labelled: m.cmd.intent }, [runTests({ id: m.cmd.id })]],
+    ticket_label_ok: (s, m): Step => [
+      { ...s, labelled: m.cmd.intent },
+      [runTests({ id: m.cmd.id })],
+    ],
     ticket_test_ok: (s, m): Step => [
       { ...s, failed: m.value.failed },
       [urgency.ask({ key: m.cmd.id, texts: { title: s.ticket?.title ?? "" } })],
     ],
     urgent_judge_ok: (s, m): Step => [{ ...s, urgent: m.value }, [readComments({ id: m.cmd.key })]],
-    ticket_comments_ok: (s, m): Step => [{ ...s, comments: m.value }, [readOwner({ id: m.cmd.id })]],
+    ticket_comments_ok: (s, m): Step => [
+      { ...s, comments: m.value },
+      [readOwner({ id: m.cmd.id })],
+    ],
     ticket_owner_ok: (s, m): Step => [{ ...s, owner: m.value.owner }, []],
     ticket_read_err: failed,
     ticket_size_err: failed,
@@ -162,7 +177,8 @@ const interpret = (w: World = world) => ({
   ticket_test: (_arg: ReturnType<typeof runTests>) =>
     Effect.succeed(w.verdict as { passed: boolean; failed: string[] }),
   urgent_judge: urgency.handle("jev-test"),
-  ticket_comments: (_arg: ReturnType<typeof readComments>) => Effect.succeed(w.comments as string[]),
+  ticket_comments: (_arg: ReturnType<typeof readComments>) =>
+    Effect.succeed(w.comments as string[]),
   ticket_owner: (_arg: ReturnType<typeof readOwner>) => Effect.succeed({ owner: "docs" }),
 });
 
@@ -193,7 +209,9 @@ const jev = () =>
 /** A still clock, so two drives stamp their Msgs the same. */
 const driveDesk = (id: string, w: World = world) =>
   Effect.runPromise(
-    drive(desk, empty, { type: "start", id }, interpret(w), { clock: () => 0 }).pipe(Effect.provide(jev())),
+    drive(desk, empty, { type: "start", id }, interpret(w), { clock: () => 0 }).pipe(
+      Effect.provide(jev()),
+    ),
   );
 
 const typesOf = (trace: Awaited<ReturnType<typeof driveDesk>>["trace"]) =>
@@ -251,13 +269,17 @@ describe("a machine whose Cmds are defined from Effect schemas and from zod, sid
       entry.kind === "cmd" && entry.cmd.type === "ticket_label" ? [entry.cmd] : [],
     );
 
-    expect(sent).toEqual([{ type: "ticket_label", id: "7", label: "size:small", intent: "desk/7/label" }]);
+    expect(sent).toEqual([
+      { type: "ticket_label", id: "7", label: "size:small", intent: "desk/7/label" },
+    ]);
     expect(state.labelled).toBe("desk/7/label");
     // The field is in the schema too, not only in the type.
     expect(addLabel.schema.input["~standard"].validate({ id: "7", label: "x" })).toMatchObject({
       issues: [{ path: ["intent"] }],
     });
-    expect(addLabel.schema.input["~standard"].validate({ id: "7", label: "x", intent: "i" })).toEqual({
+    expect(
+      addLabel.schema.input["~standard"].validate({ id: "7", label: "x", intent: "i" }),
+    ).toEqual({
       value: { id: "7", label: "x", intent: "i" },
     });
   });
@@ -273,7 +295,9 @@ describe("a value the `ok` schema rejects is tea's `malformed_result`, as with z
   const errorOf = async (w: World, type: string) => {
     const { trace } = await driveDesk("7", w);
     return trace.flatMap((entry) =>
-      entry.kind === "msg" && entry.msg.type === type ? [(entry.msg as { error: unknown }).error] : [],
+      entry.kind === "msg" && entry.msg.type === type
+        ? [(entry.msg as { error: unknown }).error]
+        : [],
     );
   };
 
@@ -297,7 +321,10 @@ describe("a value the `ok` schema rejects is tea's `malformed_result`, as with z
 
   it("in the same shape a zod Cmd's has: a path and a message, where only the wording is the library's", async () => {
     const [fromZod] = await errorOf({ ...world, comments: ["me too", 7] }, "ticket_comments_err");
-    const [fromEffect] = await errorOf({ ...world, ticket: { ...ticket, labels: ["text", 7] } }, "ticket_read_err");
+    const [fromEffect] = await errorOf(
+      { ...world, ticket: { ...ticket, labels: ["text", 7] } },
+      "ticket_read_err",
+    );
 
     expect(fromZod).toEqual({
       _tag: "malformed_result",
@@ -329,7 +356,9 @@ describe("a value the `ok` schema rejects is tea's `malformed_result`, as with z
     expect(check({ choice: "now", confidence: 0.9 })).toEqual({
       value: { choice: "now", confidence: 0.9 },
     });
-    expect(check({ choice: "never", confidence: 0.9 })).toMatchObject({ issues: [{ path: ["choice"] }] });
+    expect(check({ choice: "never", confidence: 0.9 })).toMatchObject({
+      issues: [{ path: ["choice"] }],
+    });
     expect(check({ choice: "now", confidence: Number.NaN })).toMatchObject({
       issues: [{ path: ["confidence"] }],
     });
@@ -400,7 +429,9 @@ describe("the types flow from the Effect schemas, with no cast and no wrapper at
       return choice;
     };
 
-    expect([ok, err, size, verdict, notRun, judged].every((f) => typeof f === "function")).toBe(true);
+    expect([ok, err, size, verdict, notRun, judged].every((f) => typeof f === "function")).toBe(
+      true,
+    );
   });
 
   it("refuses, at the call, a schema whose two sides differ, and takes its type side", () => {
@@ -451,7 +482,9 @@ describe("the Effect entry's `Cmd`", () => {
 
     expect(define).toBeUndefined();
     expect("define" in Cmd).toBe(false);
-    expectTypeOf<keyof typeof Cmd>().toEqualTypeOf<"make" | "none" | "batch" | "when" | "whenDefined">();
+    expectTypeOf<keyof typeof Cmd>().toEqualTypeOf<
+      "make" | "none" | "batch" | "when" | "whenDefined"
+    >();
     expect([Cmd.none, Cmd.batch, Cmd.when, Cmd.whenDefined]).toEqual([
       CoreCmd.none,
       CoreCmd.batch,
@@ -497,7 +530,9 @@ describe("tea checks a schema synchronously", () => {
     class Clock extends Context.Service<Clock, { readonly now: number }>()("Clock") {}
     const Needy = Schema.String.pipe(
       Schema.decode({
-        decode: SchemaGetter.transformEffect((s: string) => Effect.map(Effect.service(Clock), () => s)),
+        decode: SchemaGetter.transformEffect((s: string) =>
+          Effect.map(Effect.service(Clock), () => s),
+        ),
         encode: SchemaGetter.passthrough(),
       }),
     );
@@ -543,13 +578,19 @@ describe("a Draft from an Effect schema", () => {
   it("hands the agent a JSON Schema the Agent SDK takes: one closed object, no `$schema` line", () => {
     expect(draft.schema).toEqual({
       type: "object",
-      properties: { token: { type: "string" }, pr: { anyOf: [{ type: "string" }, { type: "null" }] } },
+      properties: {
+        token: { type: "string" },
+        pr: { anyOf: [{ type: "string" }, { type: "null" }] },
+      },
       required: ["token", "pr"],
       additionalProperties: false,
     });
     // The zod form of the same shape, for the code not yet moved: the same, but for how "or null" is spelled.
     expect(
-      createDraft({ name: "shell", output: z.object({ token: z.string(), pr: z.string().nullable() }) }).schema,
+      createDraft({
+        name: "shell",
+        output: z.object({ token: z.string(), pr: z.string().nullable() }),
+      }).schema,
     ).toEqual({
       type: "object",
       properties: { token: { type: "string" }, pr: { type: ["string", "null"] } },
@@ -569,7 +610,9 @@ describe("a Draft from an Effect schema", () => {
         worst: { $ref: "#/$defs/Finding" },
         all: { type: "array", items: { $ref: "#/$defs/Finding" } },
       },
-      $defs: { Finding: { type: "object", required: ["file", "line"], additionalProperties: false } },
+      $defs: {
+        Finding: { type: "object", required: ["file", "line"], additionalProperties: false },
+      },
     });
     expect(Object.keys(schema)).not.toContain("$schema");
   });
@@ -583,7 +626,9 @@ describe("a Draft from an Effect schema", () => {
       type: "shell_finished",
       output: null,
     });
-    expect(result({ result: 'All done. {"note": 1} {"token": "PASS", "pr": "p/7"}' })).toMatchObject({
+    expect(
+      result({ result: 'All done. {"note": 1} {"token": "PASS", "pr": "p/7"}' }),
+    ).toMatchObject({
       output: { token: "PASS", pr: "p/7" },
     });
     expect(result({ result: "No object at all." })).toMatchObject({ output: null });
@@ -629,10 +674,14 @@ describe("a Draft from an Effect schema", () => {
     });
     expect(jsonSchema(Schema.Struct({ n: Schema.Number }))).toMatchObject({
       properties: {
-        n: { anyOf: [{ type: "number" }, { type: "string", enum: ["Infinity", "-Infinity", "NaN"] }] },
+        n: {
+          anyOf: [{ type: "number" }, { type: "string", enum: ["Infinity", "-Infinity", "NaN"] }],
+        },
       },
     });
-    expect(Option.getOrNull(reader(Schema.Struct({ n: Schema.Finite }))({ n: 1 }))).toEqual({ n: 1 });
+    expect(Option.getOrNull(reader(Schema.Struct({ n: Schema.Finite }))({ n: 1 }))).toEqual({
+      n: 1,
+    });
     expect(Option.isNone(reader(Schema.Struct({ n: Schema.Finite }))({ n: "NaN" }))).toBe(true);
   });
 });

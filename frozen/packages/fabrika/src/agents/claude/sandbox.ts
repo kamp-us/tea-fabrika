@@ -58,7 +58,14 @@ export const LOGIN_FILES = [
 ];
 
 /** Folders under home that many programs keep things in: opening one opens them all. */
-const SHARED = [".local", ".local/share", ".config", ".cache", "Library", "Library/Application Support"];
+const SHARED = [
+  ".local",
+  ".local/share",
+  ".config",
+  ".cache",
+  "Library",
+  "Library/Application Support",
+];
 
 /** What a tool's own folder calls a login: `.gem` has `credentials`, a `.pulumi` has `credentials.json`. */
 const LOGIN_NAMES = [
@@ -88,7 +95,10 @@ export const toolRoot = (program: string, home: string): string => {
 };
 
 /** Where the system would find `name` on this PATH. A relative entry means no fixed place, so it never counts. */
-export const onPath = (name: string, env: Readonly<Record<string, string | undefined>>): string | undefined =>
+export const onPath = (
+  name: string,
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined =>
   (env.PATH ?? "")
     .split(delimiter)
     .filter((dir) => isAbsolute(dir))
@@ -161,7 +171,8 @@ export const gitOf = (tree: string): readonly string[] => {
     const own = resolve(tree, line[1].trim());
     const common = resolve(own, readFileSync(join(own, "commondir"), "utf8").trim());
     const back = resolve(own, readFileSync(join(own, "gitdir"), "utf8").trim());
-    const isOurs = dirname(own) === join(common, "worktrees") && realOf(back) === realOf(join(tree, ".git"));
+    const isOurs =
+      dirname(own) === join(common, "worktrees") && realOf(back) === realOf(join(tree, ".git"));
     return isOurs ? [common] : [];
   } catch {
     // A plain clone, or no git at all: nothing outside the copy to open.
@@ -177,7 +188,11 @@ export const gitOf = (tree: string): readonly string[] => {
  * stay readable. A folder that would open home or a login file is left out,
  * so a wrong toolchain fails a build instead of opening it.
  */
-export const filesOf = (tree: string, temp: readonly string[] = temps(), tools: readonly string[] = toolchain()) => {
+export const filesOf = (
+  tree: string,
+  temp: readonly string[] = temps(),
+  tools: readonly string[] = toolchain(),
+) => {
   return {
     allowWrite: [tree, ...temp],
     denyRead: [homedir()],
@@ -187,7 +202,8 @@ export const filesOf = (tree: string, temp: readonly string[] = temps(), tools: 
 
 /** Would reading this folder open `home`, or one of `logins` under it? */
 export const opens = (path: string, home: string, logins: readonly string[]) =>
-  inside(path, home) || logins.some((login) => inside(path, join(home, login)) || inside(join(home, login), path));
+  inside(path, home) ||
+  logins.some((login) => inside(path, join(home, login)) || inside(join(home, login), path));
 
 /** Would reading this folder open the home folder, or a file a login lives in? */
 export const opensHome = (path: string) => opens(path, homedir(), LOGIN_FILES);

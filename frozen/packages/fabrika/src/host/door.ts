@@ -45,6 +45,7 @@
 // workerd runs this file in the ledger's Worker, bundled with the rest of it (worker-options.ts).
 // Node runs the same file in the tests, on node:sqlite.
 import { Effect, type ManagedRuntime, Option, Redacted, Schema } from "effect";
+
 import { Keys, type KeysUnreachable, type Signers } from "./keys.ts";
 import type { Db, Event, SqlRow, Written } from "./rules.ts";
 import { readStream, writeUnguarded } from "./rules.ts";
@@ -64,7 +65,8 @@ export type Stamp =
 type Person = Extract<Stamp, { kind: "user" }>;
 
 /** A writer's text in a row: `user:<id>`, or `agent:<id> for:<person>` (writer.ts reads it). */
-export const stampText = (s: Stamp): string => (s.kind === "user" ? `user:${s.id}` : `agent:${s.id} for:${s.for}`);
+export const stampText = (s: Stamp): string =>
+  s.kind === "user" ? `user:${s.id}` : `agent:${s.id} for:${s.for}`;
 
 /**
  * A claim's holder: the host's own tag, then the stamp. `h1@user:owner` reads as no writer
@@ -117,11 +119,18 @@ export const isDoorStream = (s: string): boolean => s === DOOR || s.startsWith(`
  * The one list. A program says who writes each of its facts in a `Writes` table, and the type holds
  * that table to this list: a fact marked `person` does not compile until its kind is here.
  */
-export const PERSON_KINDS = ["answered", "duplicate_rated", "area_made", "area_renamed", "area_merged"] as const;
+export const PERSON_KINDS = [
+  "answered",
+  "duplicate_rated",
+  "area_made",
+  "area_renamed",
+  "area_merged",
+] as const;
 
 export type PersonKind = (typeof PERSON_KINDS)[number];
 
-export const isPersonKind = (kind: string): kind is PersonKind => (PERSON_KINDS as readonly string[]).includes(kind);
+export const isPersonKind = (kind: string): kind is PersonKind =>
+  (PERSON_KINDS as readonly string[]).includes(kind);
 
 /**
  * Who may write each of a program's facts, by kind: `person` for a kind in `PERSON_KINDS`, `anyone`
@@ -187,9 +196,17 @@ export const configOf = (env: Record<string, unknown>): DoorConfig => {
   const s = (k: string) => (typeof env[k] === "string" ? (env[k] as string) : "");
   /** A length of time in ms: the default when left out, null when it does not read. */
   const ms = (k: string, fallback: number, min: number): number | null =>
-    s(k) === "" ? fallback : /^[0-9]{1,12}$/.test(s(k)) && Number(s(k)) >= min ? Number(s(k)) : null;
+    s(k) === ""
+      ? fallback
+      : /^[0-9]{1,12}$/.test(s(k)) && Number(s(k)) >= min
+        ? Number(s(k))
+        : null;
 
-  if (s("DOOR") === "local" && isPersonId(s("LOCAL_PERSON")) && /^[0-9a-f]{64}$/.test(s("LOCAL_SECRET_HASH"))) {
+  if (
+    s("DOOR") === "local" &&
+    isPersonId(s("LOCAL_PERSON")) &&
+    /^[0-9a-f]{64}$/.test(s("LOCAL_SECRET_HASH"))
+  ) {
     return { kind: "local", person: s("LOCAL_PERSON"), secretHash: s("LOCAL_SECRET_HASH") };
   }
 
@@ -233,10 +250,14 @@ const PersonId = Schema.String.check(Schema.isPattern(PERSON_ID));
 
 /** A member fact's data: `{id, name}`, and `{id}` for `removed`. */
 const readCame = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ id: PersonId, name: Schema.String.check(Schema.isPattern(NAME)) })),
+  Schema.fromJsonString(
+    Schema.Struct({ id: PersonId, name: Schema.String.check(Schema.isPattern(NAME)) }),
+  ),
 );
 
-const readRemoved = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: PersonId })));
+const readRemoved = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id: PersonId })),
+);
 
 const factOf = (kind: string, data: string): MemberFact | null => {
   if (kind === "removed") {
@@ -353,7 +374,8 @@ export const grantText = (g: Grant): string =>
   `fabrika agent grant\nledger: ${g.address}\nagent: ${g.agent}\nkey: ${g.key}\nfor: ${g.for}\nexpires: ${g.expires}\n`;
 
 /** An agent's name: lower-case letters, digits, dots, dashes and underscores. */
-export const isAgentName = (s: unknown): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(s);
+export const isAgentName = (s: unknown): s is string =>
+  typeof s === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(s);
 
 /** A grant's text, read back; null unless it is exactly what `grantText` writes. */
 export const grantOf = (text: string): Grant | null => {
@@ -379,7 +401,8 @@ export const grantOf = (text: string): Grant | null => {
 
 // ---------------------------------------------------------------- tokens
 
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const hex = (b: ArrayBuffer) =>
+  [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
 
 /**
  * SHA-256 of a token, as hex: what the ledger keeps. A token itself is never stored. The one place
@@ -401,7 +424,8 @@ const randomText = (prefix: string): string => {
 };
 
 /** A new token: random text after a prefix a person can read (and a secret scanner can find). */
-export const newToken = (prefix: string): Redacted.Redacted<string> => Redacted.make(randomText(prefix));
+export const newToken = (prefix: string): Redacted.Redacted<string> =>
+  Redacted.make(randomText(prefix));
 
 const MIGRATION = [
   // `kind` says what the session opens, and only `person` sessions have no agent: an agent's
@@ -551,7 +575,10 @@ export class Door {
     const nonce = /\nnonce: (\S+)\n/.exec(text)?.[1] ?? "";
     const now = this.#now();
     const row = this.#db.tx(() => {
-      const r = this.#db.all("SELECT text, expires_at FROM door_challenges WHERE nonce = ?", nonce)[0];
+      const r = this.#db.all(
+        "SELECT text, expires_at FROM door_challenges WHERE nonce = ?",
+        nonce,
+      )[0];
       this.#db.all("DELETE FROM door_challenges WHERE nonce = ?", nonce);
       return r;
     });
@@ -579,11 +606,19 @@ export class Door {
     }
   }
 
-  #session(kind: "person" | "agent", person: string, agent: string | null, until: number): LoginAnswer {
+  #session(
+    kind: "person" | "agent",
+    person: string,
+    agent: string | null,
+    until: number,
+  ): LoginAnswer {
     const token = newToken(kind === "person" ? "fabrika_p_" : "fabrika_a_");
     return {
       token,
-      who: kind === "person" ? { kind: "user", id: person } : { kind: "agent", id: agent ?? "", for: person },
+      who:
+        kind === "person"
+          ? { kind: "user", id: person }
+          : { kind: "agent", id: agent ?? "", for: person },
       expires: until,
     };
   }
@@ -683,7 +718,11 @@ export class Door {
   }
 
   /** A person's login: a challenge, signed with a key the keys service lists for them. */
-  async login(body: { name?: unknown; challenge?: unknown; signature?: unknown }): Promise<Let<LoginAnswer>> {
+  async login(body: {
+    name?: unknown;
+    challenge?: unknown;
+    signature?: unknown;
+  }): Promise<Let<LoginAnswer>> {
     if (this.#config.kind !== "shared") {
       return refuse(404, "this ledger's door takes no login");
     }

@@ -1,6 +1,7 @@
 import { ASK_COMMANDS, type AskCommand } from "@kampus/pipeline/tickets/ask";
 import { Result, Schema } from "effect";
 import { parse, TomlError } from "smol-toml";
+
 import { type Does as Action, BINDINGS, type Binding, keyName, THE_MACS, wordOf } from "./keys.ts";
 
 // The keys file: ~/.fabrika/keybindings.toml, read and laid over the defaults that ship with the
@@ -86,7 +87,12 @@ export const Does = Schema.Literals([
 ]);
 export type Does = typeof Does.Type;
 
-const ProgramDoes = Schema.Literals(["program.ask.rec", "program.ask.not", "program.ask.picks", "program.ask.later"]);
+const ProgramDoes = Schema.Literals([
+  "program.ask.rec",
+  "program.ask.not",
+  "program.ask.picks",
+  "program.ask.later",
+]);
 type Command = Does | typeof ProgramDoes.Type;
 
 /** One command and its keys. `source` is where its keys come from, as VS Code's Source column (K3). */
@@ -129,7 +135,8 @@ const after = (key: string): Key => Key.cases.after_prefix.make({ key });
 const alone = (key: string): Key => Key.cases.alone.make({ key });
 
 /** The default binding a command runs, or none: `palette.open` is the page's, and acts on no desk. */
-export const bindingFor = (does: Does): Binding | undefined => BINDINGS.find((b) => b.command === does);
+export const bindingFor = (does: Does): Binding | undefined =>
+  BINDINGS.find((b) => b.command === does);
 
 /**
  * The command a desk action is, by its tsh word: `{kind: "zoom"}` is `tezgah.zoom`. None for an
@@ -233,7 +240,11 @@ const readPress = (spelled: string, mac: boolean): Result.Result<Pressed, string
 
   // `+` is a key too: `+`, or `ctrl++`.
   const parts =
-    spelled === "+" ? ["+"] : spelled.endsWith("++") ? [...spelled.slice(0, -2).split("+"), "+"] : spelled.split("+");
+    spelled === "+"
+      ? ["+"]
+      : spelled.endsWith("++")
+        ? [...spelled.slice(0, -2).split("+"), "+"]
+        : spelled.split("+");
   const base = parts.at(-1) ?? "";
   const mods = new Set<string>();
   let shift = false;
@@ -259,8 +270,15 @@ const readPress = (spelled: string, mac: boolean): Result.Result<Pressed, string
     return Result.fail(`${base} is not a key`);
   }
 
-  const key = shift && char !== null && /^[a-z]$/.test(char) ? char.toUpperCase() : (char ?? named ?? "");
-  const name = keyName({ key, ctrl: mods.has("c"), alt: mods.has("a"), meta: mods.has("m"), shift });
+  const key =
+    shift && char !== null && /^[a-z]$/.test(char) ? char.toUpperCase() : (char ?? named ?? "");
+  const name = keyName({
+    key,
+    ctrl: mods.has("c"),
+    alt: mods.has("a"),
+    meta: mods.has("m"),
+    shift,
+  });
   return name === null
     ? Result.fail(`${spelled} is not a key`)
     : Result.succeed({ name, printable: char !== null && mods.size === 0 });
@@ -319,7 +337,9 @@ const readKey = (spelled: string, mac: boolean, scoped = false): Result.Result<K
 
       // On a Mac the menu takes a Cmd key before the app sees it, prefix or not (keyOwner).
       if (mac && /^<(?:[ca]-)*m-/.test(p.name)) {
-        return Result.fail(`${rest} after the prefix goes to the Mac's menu first, so it never reaches the app`);
+        return Result.fail(
+          `${rest} after the prefix goes to the Mac's menu first, so it never reaches the app`,
+        );
       }
 
       return Result.succeed(after(p.name));
@@ -366,7 +386,8 @@ const spellings = (path: string, value: unknown): Result.Result<readonly string[
 // ---------------------------------------------------------------- the file, as TOML
 
 /** A dotted key's part, as TOML writes it: bare when it can be, quoted when not. */
-const partWord = (part: string): string => (/^[A-Za-z0-9_-]+$/.test(part) ? part : JSON.stringify(part));
+const partWord = (part: string): string =>
+  /^[A-Za-z0-9_-]+$/.test(part) ? part : JSON.stringify(part);
 
 /** A plain table, as the parser gives one: not an array, a date or a value. */
 const isTable = (value: unknown): value is Readonly<Record<string, unknown>> =>
@@ -667,7 +688,9 @@ export const patchKeys = (text: string, values: ReadonlyMap<string, Assigned | n
       }
     } else if (holder !== undefined) {
       const read = readToml(`x = ${text.slice(holder.value, holder.until)}`);
-      const before = inlines.get(holder) ?? (Result.isSuccess(read) && isTable(read.success.x) ? read.success.x : {});
+      const before =
+        inlines.get(holder) ??
+        (Result.isSuccess(read) && isTable(read.success.x) ? read.success.x : {});
       inlines.set(holder, setIn(before, path.slice(holder.path.length), value));
     } else if (value !== null) {
       const section = source.sections
@@ -705,7 +728,8 @@ export const writtenKeys = (text: string): ReadonlyMap<string, string | readonly
     Result.isFailure(read)
       ? []
       : leaves(read.success).flatMap(({ path, value }) =>
-          typeof value === "string" || (Array.isArray(value) && value.every((one) => typeof one === "string"))
+          typeof value === "string" ||
+          (Array.isArray(value) && value.every((one) => typeof one === "string"))
             ? [[pathWord(path), value] as const]
             : [],
         ),
@@ -775,7 +799,8 @@ const linesOf = (text: string): ReadonlyMap<string, number> => {
   return at;
 };
 
-const isCommand = (word: string): word is Command => Schema.is(Does)(word) || Schema.is(ProgramDoes)(word);
+const isCommand = (word: string): word is Command =>
+  Schema.is(Does)(word) || Schema.is(ProgramDoes)(word);
 
 /** One of your rows: its command, its keys as read and as spelled, and its line. */
 interface Yours {
@@ -786,13 +811,20 @@ interface Yours {
 
 /** What the file sets, each with its line, before the rows are checked against each other. */
 interface Written {
-  readonly prefix: { readonly name: string; readonly spelled: string; readonly line: number } | null;
+  readonly prefix: {
+    readonly name: string;
+    readonly spelled: string;
+    readonly line: number;
+  } | null;
   readonly ignore: { readonly names: readonly string[]; readonly line: number } | null;
   readonly rows: readonly Yours[];
 }
 
 /** The prefix as the file sets it: one key, pressed alone, with a modifier or named. */
-const readPrefix = (value: unknown, mac: boolean): Result.Result<{ name: string; spelled: string }, string> => {
+const readPrefix = (
+  value: unknown,
+  mac: boolean,
+): Result.Result<{ name: string; spelled: string }, string> => {
   if (typeof value !== "string") {
     return Result.fail('the prefix is one key, such as "ctrl+a"');
   }
@@ -852,7 +884,9 @@ const readWritten = (
     const spelled = spellings(word, value);
 
     if (Result.isFailure(spelled)) {
-      return no(isCommand(word) || word === "ignore" ? spelled.failure : `${word} is not a command`);
+      return no(
+        isCommand(word) || word === "ignore" ? spelled.failure : `${word} is not a command`,
+      );
     }
 
     if (word === "ignore") {
@@ -903,7 +937,8 @@ const readWritten = (
 };
 
 const sameKey = (a: Key, b: Key): boolean => a._tag === b._tag && a.key === b.key;
-const scopeOf = (does: Command) => (does.startsWith("program.") ? does.split(".").slice(0, 2).join(".") : "global");
+const scopeOf = (does: Command) =>
+  does.startsWith("program.") ? does.split(".").slice(0, 2).join(".") : "global";
 
 /** Your rows checked against each other and the prefix: one key does one thing in each place. */
 const clash = (set: Written, prefix: string): Refused | null => {
@@ -980,14 +1015,18 @@ export const decodeKeys = (text: string, mac: boolean): Result.Result<Keys, Refu
     return Result.fail(within(no));
   }
 
-  const taken = set.rows.filter((r) => scopeOf(r.does) === "global").flatMap((row) => row.keys.map((k) => k.key));
+  const taken = set.rows
+    .filter((r) => scopeOf(r.does) === "global")
+    .flatMap((row) => row.keys.map((k) => k.key));
   const ignore = (set.ignore?.names ?? defaults.ignore).filter(
     (name) => name !== prefix && !taken.some((k) => k._tag === "alone" && k.key === name),
   );
   // A default loses a key you took, the prefix pressed alone (it arms), the prefix after itself
   // (that sends the prefix on, so the row could never run), and an ignored key.
   const lost = (key: Key) =>
-    taken.some((k) => sameKey(k, key)) || key.key === prefix || (key._tag === "alone" && ignore.includes(key.key));
+    taken.some((k) => sameKey(k, key)) ||
+    key.key === prefix ||
+    (key._tag === "alone" && ignore.includes(key.key));
   const rows = defaults.rows.map((row) => {
     const yours = set.rows.find((r) => r.does === row.does);
     return yours === undefined
@@ -1008,7 +1047,8 @@ export const decodeKeys = (text: string, mac: boolean): Result.Result<Keys, Refu
       ? {
           ...row,
           keys: row.keys.filter(
-            (k) => !takenHere.some((t) => sameKey(t, k)) && k.key !== prefix && !ignore.includes(k.key),
+            (k) =>
+              !takenHere.some((t) => sameKey(t, k)) && k.key !== prefix && !ignore.includes(k.key),
           ),
         }
       : ProgramRow.make({ does: row.does, keys: yours.keys.map((k) => k.key), source: "yours" });
@@ -1027,14 +1067,24 @@ export const programCommandOn = (
     platform: boolean;
   },
 ) => {
-  if (!state.focused || state.typing || state.prefix || state.platform || scope !== "ask" || !Schema.is(Keys)(raw)) {
+  if (
+    !state.focused ||
+    state.typing ||
+    state.prefix ||
+    state.platform ||
+    scope !== "ask" ||
+    !Schema.is(Keys)(raw)
+  ) {
     return undefined;
   }
 
   const row = (raw.programs ?? defaults.programs ?? []).find(
-    (r) => r.does.startsWith("program.ask.") && r.keys.some((k) => k._tag === "alone" && k.key === key),
+    (r) =>
+      r.does.startsWith("program.ask.") && r.keys.some((k) => k._tag === "alone" && k.key === key),
   );
-  return row === undefined ? undefined : ASK_COMMANDS[row.does.slice(12) as AskCommand["_tag"]].send;
+  return row === undefined
+    ? undefined
+    : ASK_COMMANDS[row.does.slice(12) as AskCommand["_tag"]].send;
 };
 
 // ---------------------------------------------------------------- a key, as the file spells it

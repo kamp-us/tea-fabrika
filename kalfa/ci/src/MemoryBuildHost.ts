@@ -25,6 +25,7 @@ import {
   Stream,
   type Take,
 } from "effect";
+
 import type { BuildId, JobName, Report } from "./Build.ts";
 import { BuildHost, HostCanceled, HostEnded, type HostBuild, HostRunning } from "./BuildHost.ts";
 import type { HostError } from "./Errors.ts";
@@ -42,7 +43,11 @@ export type Call = "holds" | "start" | "cancel" | "list" | "changes";
  * @category models
  */
 export type Asked =
-  | { readonly call: "start"; readonly about: string; readonly jobs: Arr.NonEmptyReadonlyArray<JobName> }
+  | {
+      readonly call: "start";
+      readonly about: string;
+      readonly jobs: Arr.NonEmptyReadonlyArray<JobName>;
+    }
   | { readonly call: Exclude<Call, "start">; readonly about: string };
 
 /**
@@ -120,7 +125,8 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
           PubSub.publish(changed, [build]),
         );
 
-      const current = (build: BuildId) => Effect.map(Ref.get(state), (now) => HashMap.get(now.builds, build));
+      const current = (build: BuildId) =>
+        Effect.map(Ref.get(state), (now) => HashMap.get(now.builds, build));
 
       const host = BuildHost.of({
         holds: (commit) =>
@@ -143,7 +149,10 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
               }
 
               if (Option.isNone(yield* current(build))) {
-                yield* Ref.update(state, (now) => ({ ...now, commits: HashMap.set(now.commits, build, commit) }));
+                yield* Ref.update(state, (now) => ({
+                  ...now,
+                  commits: HashMap.set(now.commits, build, commit),
+                }));
                 yield* put(new HostRunning({ build, at: yield* DateTime.now }));
               }
             }),
@@ -166,7 +175,8 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
               now.order.flatMap((id) =>
                 Option.match(HashMap.get(now.builds, id), {
                   onNone: () => [],
-                  onSome: (build) => (DateTime.isGreaterThanOrEqualTo(build.at, since) ? [build] : []),
+                  onSome: (build) =>
+                    DateTime.isGreaterThanOrEqualTo(build.at, since) ? [build] : [],
                 }),
               ),
             ),
@@ -179,7 +189,8 @@ export const layer = (held: ReadonlyArray<CommitId>): Layer.Layer<BuildHost | Me
       });
 
       const controls = MemoryBuildHost.of({
-        hold: (commit) => Ref.update(state, (now) => ({ ...now, held: HashSet.add(now.held, commit) })),
+        hold: (commit) =>
+          Ref.update(state, (now) => ({ ...now, held: HashSet.add(now.held, commit) })),
         end: (build, jobs) =>
           lock.withPermit(
             Effect.gen(function* () {

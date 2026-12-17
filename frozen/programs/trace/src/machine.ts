@@ -2,6 +2,7 @@ import { type DepKeyedSub, defineMachine, type Sub } from "@demlik/tea";
 import { JobTrace, TraceId } from "@kampus/fabrika-old";
 import { Entry, TicketNumber } from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
+
 import { lanesOf, stopsOf } from "./ticket.ts";
 import { findOf, groupsOf, JOB, treeOf } from "./tree.ts";
 
@@ -68,7 +69,10 @@ type Kept = typeof Kept.Type;
  * follows one (`id`); the ticket view one per lane (`ids`), in one Sub, since tea's `subs` is a
  * fixed list and a ticket's lanes are not.
  */
-export type FollowSub = Sub<"follow", { readonly id: string } | { readonly ids: readonly string[] }>;
+export type FollowSub = Sub<
+  "follow",
+  { readonly id: string } | { readonly ids: readonly string[] }
+>;
 
 /**
  * The time, as Elm's `Time.every`: while the job of the record shown runs (`id`), or while a lane
@@ -96,7 +100,11 @@ export type Read = typeof Read.Type;
 /** A ticket's facts, as the `facts` Sub last read them. */
 export const Facts = Schema.Union([
   Schema.Struct({ at: Schema.Literal("reading"), number: TicketNumber }),
-  Schema.Struct({ at: Schema.Literal("read"), number: TicketNumber, timeline: Schema.Array(Entry) }),
+  Schema.Struct({
+    at: Schema.Literal("read"),
+    number: TicketNumber,
+    timeline: Schema.Array(Entry),
+  }),
   Schema.Struct({ at: Schema.Literal("unread"), number: TicketNumber, why: Schema.String }),
 ]);
 export type Facts = typeof Facts.Type;
@@ -174,7 +182,11 @@ export const followed = (s: Model): { readonly id: string } | null => {
   }
 
   const read = s.shows.read;
-  return read.at === "reading" ? { id: read.id } : read.at === "read" ? { id: read.trace.trace } : null;
+  return read.at === "reading"
+    ? { id: read.id }
+    : read.at === "read"
+      ? { id: read.trace.trace }
+      : null;
 };
 
 /** Its job has not ended, as the record says it. A record with no job says nothing of the kind. */
@@ -201,7 +213,8 @@ export const lanesIn = (timeline: readonly Entry[]): readonly string[] =>
     .filter((t) => t !== "");
 
 /** Some lane of the ticket is open: a step not ended, or an ask not answered. */
-const anyOpen = (timeline: readonly Entry[]): boolean => lanesOf(timeline, Infinity, Infinity).some((l) => l.open);
+const anyOpen = (timeline: readonly Entry[]): boolean =>
+  lanesOf(timeline, Infinity, Infinity).some((l) => l.open);
 
 /** The ticket view's records to follow: one per lane its facts name. */
 export const lanesFollowed = (s: Model): { readonly ids: readonly string[] } | null => {
@@ -228,7 +241,8 @@ export const ticketTicking = (s: Model): { readonly number: number } | null => {
 };
 
 /** The rows a record first shows open: the job's, when anything is under it. */
-export const firstOpen = (trace: Kept): readonly string[] => (groupsOf(treeOf(trace)).has(JOB) ? [JOB] : []);
+export const firstOpen = (trace: Kept): readonly string[] =>
+  groupsOf(treeOf(trace)).has(JOB) ? [JOB] : [];
 
 /**
  * A newer read of the record shown, with the end the record shown already says. The host writes an
@@ -265,7 +279,9 @@ const inTicket = (s: Model, shows: TicketShows): Model => ({ ...s, shows });
 
 /** The span ids in the ticket view's records read: the rows a step's spans may open. */
 const spanIn = (shows: TicketShows, id: string): boolean =>
-  shows.records.some((r) => r.read.at === "read" && r.read.trace.spans.some((sp) => sp.span === id));
+  shows.records.some(
+    (r) => r.read.at === "read" && r.read.trace.spans.some((sp) => sp.span === id),
+  );
 
 /**
  * A row the ticket view holds: a lane, a step's run, an ask, a span of a lane's record, or a
@@ -328,7 +344,10 @@ export const trace = defineMachine({
         }
       }
 
-      return [{ shows: { kind: "job", read: { at: "reading", id: m.id } }, open: [], chosen: null }, []];
+      return [
+        { shows: { kind: "job", read: { at: "reading", id: m.id } }, open: [], chosen: null },
+        [],
+      ];
     },
     got: (s, m): Step => {
       if (s.shows.kind === "ticket") {
@@ -453,7 +472,8 @@ export const trace = defineMachine({
       const before = lanesIn(timelineOf(s) ?? []).at(-1);
       const newest = lanesIn(m.timeline).at(-1);
       const key = newest === undefined ? null : `lane:${newest}`;
-      const open = key === null || newest === before || s.open.includes(key) ? s.open : [...s.open, key];
+      const open =
+        key === null || newest === before || s.open.includes(key) ? s.open : [...s.open, key];
       return [
         {
           ...s,

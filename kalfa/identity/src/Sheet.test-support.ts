@@ -5,15 +5,18 @@
 // Ed25519 (`Keys.test-support.ts`), so no law leans on the product's own noble and scure path. The English list is data, taken from `@scure/bip39`; the vectors
 // pin it.
 import { createHash, hkdfSync } from "node:crypto";
+
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import { Arbitrary, Redacted } from "effect";
+
 import type * as Ids from "./Ids.ts";
 import { between, bytes, makePair, type Pair, utf8 } from "./Keys.test-support.ts";
 
 /** The 2,048 words of BIP39's English list. */
 const WORDS: ReadonlyArray<string> = wordlist;
 
-const sha256 = (data: Uint8Array): Uint8Array => new Uint8Array(createHash("sha256").update(data).digest());
+const sha256 = (data: Uint8Array): Uint8Array =>
+  new Uint8Array(createHash("sha256").update(data).digest());
 
 /** The words of some bytes of entropy, by BIP39's rule: the bytes, then the first length/4 bits of their SHA-256, cut into 11-bit numbers. */
 export const wordsOf = (entropy: Uint8Array): string => {
@@ -24,7 +27,10 @@ export const wordsOf = (entropy: Uint8Array): string => {
   ].join("");
   const count = bits.length / 11;
 
-  return Array.from({ length: count }, (_, index) => WORDS[Number.parseInt(bits.slice(index * 11, index * 11 + 11), 2)])
+  return Array.from(
+    { length: count },
+    (_, index) => WORDS[Number.parseInt(bits.slice(index * 11, index * 11 + 11), 2)],
+  )
     .filter((word) => word !== undefined)
     .join(" ");
 };
@@ -36,7 +42,9 @@ export const entropyOf = (words: string): Uint8Array => {
     .map((word) => WORDS.indexOf(word).toString(2).padStart(11, "0"))
     .join("");
 
-  return Uint8Array.from({ length: 16 }, (_, index) => Number.parseInt(bits.slice(index * 8, index * 8 + 8), 2));
+  return Uint8Array.from({ length: 16 }, (_, index) =>
+    Number.parseInt(bits.slice(index * 8, index * 8 + 8), 2),
+  );
 };
 
 // ---- (v): Trezor's published 12-word English vectors (python-mnemonic's vectors.json), written by hand
@@ -45,7 +53,8 @@ export const entropyOf = (words: string): Uint8Array => {
 export const VECTORS: ReadonlyArray<{ readonly entropy: string; readonly words: string }> = [
   {
     entropy: "00000000000000000000000000000000",
-    words: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+    words:
+      "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
   },
   {
     entropy: "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
@@ -55,7 +64,10 @@ export const VECTORS: ReadonlyArray<{ readonly entropy: string; readonly words: 
     entropy: "80808080808080808080808080808080",
     words: "letter advice cage absurd amount doctor acoustic avoid letter advice cage above",
   },
-  { entropy: "ffffffffffffffffffffffffffffffff", words: "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong" },
+  {
+    entropy: "ffffffffffffffffffffffffffffffff",
+    words: "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+  },
   {
     entropy: "9e885d952ad362caeb4efe34a8e91bd2",
     words: "ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic",
@@ -79,7 +91,9 @@ export const fromHex = (hex: string): Uint8Array => Uint8Array.from(Buffer.from(
 // ---- (w1) and (w2): typed words
 
 /** (w1): the words of drawn bytes, as typed: the same words with spaces at the ends, runs of spaces, tabs and capital letters. */
-export const typedForms = (words: string): ReadonlyArray<{ readonly form: string; readonly typed: string }> => {
+export const typedForms = (
+  words: string,
+): ReadonlyArray<{ readonly form: string; readonly typed: string }> => {
   const list = words.split(" ");
 
   return [
@@ -103,7 +117,11 @@ interface Refusal {
 }
 
 /** (w2): each refusal, with every check before it passed. `entropy32` gives 24 valid words; `at` picks the word that is changed. */
-export const refusals = (entropy: Uint8Array, entropy32: Uint8Array, at: number): ReadonlyArray<Refusal> => {
+export const refusals = (
+  entropy: Uint8Array,
+  entropy32: Uint8Array,
+  at: number,
+): ReadonlyArray<Refusal> => {
   const words = wordsOf(entropy).split(" ");
   const index = at % 12;
   const word = words[index] ?? "abandon";
@@ -141,11 +159,20 @@ const labelTexts: Arbitrary.Arbitrary<string> = Arbitrary.all({
   first: between(0, FIRST.length - 1),
   rest: Arbitrary.array(between(0, REST.length - 1), { minLength: 0, maxLength: 63 }),
 }).pipe(
-  Arbitrary.map(({ first, rest }) => `${FIRST[first] ?? "a"}${rest.map((index) => REST[index] ?? "a").join("")}`),
+  Arbitrary.map(
+    ({ first, rest }) =>
+      `${FIRST[first] ?? "a"}${rest.map((index) => REST[index] ?? "a").join("")}`,
+  ),
 );
 
 /** (d): labels the schema refuses: empty, upper case, 65 characters, and a leading `-`. */
-export const REFUSED_LABELS: ReadonlyArray<string> = ["", "Fabrika-recovery-v1", "a".repeat(65), "-recovery", "a b"];
+export const REFUSED_LABELS: ReadonlyArray<string> = [
+  "",
+  "Fabrika-recovery-v1",
+  "a".repeat(65),
+  "-recovery",
+  "a b",
+];
 
 /** What a derivation law draws: 16 bytes, two labels and a message. */
 export const derivations = Arbitrary.all({
@@ -166,7 +193,8 @@ export const nodeSeed = (entropy: Uint8Array, label: string): Uint8Array =>
   new Uint8Array(hkdfSync("sha256", entropy, new Uint8Array(0), utf8(label), 32));
 
 /** The key some entropy makes under a label, by Node's HKDF and Node's Ed25519 from a PKCS#8 seed. */
-export const nodePair = (entropy: Uint8Array, label: string): Pair => makePair(nodeSeed(entropy, label));
+export const nodePair = (entropy: Uint8Array, label: string): Pair =>
+  makePair(nodeSeed(entropy, label));
 
 /** Words as the app hands them over: redacted. */
 export const typed = (words: string): Redacted.Redacted<string> => Redacted.make(words);
@@ -192,10 +220,12 @@ const base64 = (raw: Uint8Array): string => Buffer.from(raw).toString("base64");
 const rows = (text: string): string => (text.match(/.{1,70}/gu) ?? []).join("\n");
 
 /** The public key blob of an Ed25519 key: `ssh-ed25519`, then its 32 bytes. */
-const keyBlob = (publicKey: Uint8Array): Uint8Array => Buffer.concat([str("ssh-ed25519"), str(publicKey)]);
+const keyBlob = (publicKey: Uint8Array): Uint8Array =>
+  Buffer.concat([str("ssh-ed25519"), str(publicKey)]);
 
 /** The `ssh-ed25519 <base64>` line of a public key. */
-export const publicLine = (publicKey: Uint8Array): string => `ssh-ed25519 ${base64(keyBlob(publicKey))}`;
+export const publicLine = (publicKey: Uint8Array): string =>
+  `ssh-ed25519 ${base64(keyBlob(publicKey))}`;
 
 /** An unencrypted `openssh-key-v1` private key file: the seed and the public key side by side, as OpenSSH writes one. */
 export const opensshPrivate = (seed: Uint8Array, publicKey: Uint8Array): string => {
@@ -263,11 +293,22 @@ export const readSshsig = (armored: string): Sshsig => {
   const signature = field();
 
   // Each blob is `string(ssh-ed25519)` (4 + 11 bytes), then `string(bytes)`: the bytes start at 19.
-  return { magic, version, publicKey: publicKey.slice(19), namespace, hash, signature: signature.slice(19) };
+  return {
+    magic,
+    version,
+    publicKey: publicKey.slice(19),
+    namespace,
+    hash,
+    signature: signature.slice(19),
+  };
 };
 
 /** What an SSHSIG signature covers: "SSHSIG", then the namespace, the empty reserved field, the hash's name and the hash of the message. */
-export const sshsigData = (namespace: string, hash: "sha512" | "sha256", message: Uint8Array): Uint8Array =>
+export const sshsigData = (
+  namespace: string,
+  hash: "sha512" | "sha256",
+  message: Uint8Array,
+): Uint8Array =>
   Buffer.concat([
     utf8("SSHSIG"),
     str(namespace),

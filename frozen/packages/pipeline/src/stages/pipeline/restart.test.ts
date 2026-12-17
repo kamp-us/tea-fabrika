@@ -2,6 +2,7 @@ import { foldUpdates } from "@demlik/tea";
 import type { MsgOf } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { make } from "../../entity.ts";
 import { LaneId } from "../../ids.ts";
 import { Entry } from "../../tickets/ticket.ts";
@@ -50,12 +51,23 @@ const TIMELINE = (() => {
       facts.push([LANE, fact as Readonly<Record<string, unknown>>]);
     }
 
-    facts.push([LANE, { type: "ended", run, stage, outcome, usd: 0, input: 0, output: 0, turns: 1 }]);
+    facts.push([
+      LANE,
+      { type: "ended", run, stage, outcome, usd: 0, input: 0, output: 0, turns: 1 },
+    ]);
   };
   facts.push([OWNER, { type: "filed", title: "Read names in one form", body: "Lower case." }]);
   ran("triage", "r1", { kind: "send", to: "plan", why: "yes" });
   ran("plan", "r2", DONE, [{ type: "planned", version: 1, tasks: [] }]);
-  facts.push([LANE, { type: "asked", ask: "a-approve-3", what: "Do you approve plan v1?", picks: ["approve", "no"] }]);
+  facts.push([
+    LANE,
+    {
+      type: "asked",
+      ask: "a-approve-3",
+      what: "Do you approve plan v1?",
+      picks: ["approve", "no"],
+    },
+  ]);
   facts.push([OWNER, { type: "answered", ask: "a-approve-3", pick: "approve", note: "" }]);
   ran("exam", "r3", { kind: "skip", why: "no_rules_change" });
   ran("test_writer", "r4", DONE);
@@ -87,7 +99,10 @@ describe("what may restart", () => {
   it("FINAL is the closed list: merged_elsewhere and not_yours, each a reason this lane stops on", () => {
     const stuck: readonly string[] = LANE_NAMES.filter((name) => name.startsWith("stuck:"));
     const named = [...FINAL].map((why) => `stuck:${why}`);
-    expect(named.filter((name) => stuck.includes(name)).sort()).toEqual(["stuck:merged_elsewhere", "stuck:not_yours"]);
+    expect(named.filter((name) => stuck.includes(name)).sort()).toEqual([
+      "stuck:merged_elsewhere",
+      "stuck:not_yours",
+    ]);
     expect(named.length).toBe(2);
   });
 });
@@ -150,7 +165,9 @@ describe("the fold of a lane's facts", () => {
 
   it("a `go_on` the person gave lets through what the step could not test, as the lane did", () => {
     const ROW = { when: "a name has no letters", why: "no test can build such a name" };
-    const writer = SEEN.timeline.findIndex((e) => e.fact.type === "started" && e.fact.stage === "test_writer");
+    const writer = SEEN.timeline.findIndex(
+      (e) => e.fact.type === "started" && e.fact.stage === "test_writer",
+    );
     const more: readonly (readonly [unknown, Readonly<Record<string, unknown>>])[] = [
       [LANE, { type: "started", run: "r4", stage: "test_writer", task: null, log: null }],
       [
@@ -200,7 +217,9 @@ describe("the fold of a lane's facts", () => {
   it("a restart that started the branch over from main drops the test writer's commit, what it touched and what it could not test", () => {
     const ONTO = "3".repeat(40);
     const ROW = { when: "a name has no letters", why: "no test can build such a name" };
-    const writer = SEEN.timeline.findIndex((e) => e.fact.type === "started" && e.fact.stage === "test_writer");
+    const writer = SEEN.timeline.findIndex(
+      (e) => e.fact.type === "started" && e.fact.stage === "test_writer",
+    );
     const more: readonly (readonly [unknown, Readonly<Record<string, unknown>>])[] = [
       [LANE, { type: "started", run: "r4", stage: "test_writer", task: null, log: null }],
       [
@@ -327,7 +346,12 @@ describe("a lane saved before its stop kept a Held, sent `restart` with its fold
 
   it("with `exam` missing, it runs the test writer first: no triage, no plan, no yes", () => {
     const { first } = goesOn({
-      held: { count: 3, round: 1, carry: { ...EMPTY, plan: PLAN, version: 1, base: BASE }, trail: [] },
+      held: {
+        count: 3,
+        round: 1,
+        carry: { ...EMPTY, plan: PLAN, version: 1, base: BASE },
+        trail: [],
+      },
       missing: ["exam"],
       at: { _tag: "run", step: "test_writer" },
     });
@@ -356,12 +380,21 @@ describe("the fold, with the exam's pull request", () => {
   const EXAM_PR = "local:example/lane/pull/1";
   const EXAM_HEAD = "3".repeat(40);
   const RULE = ".oxlintrc.json";
-  const REVIEWED = { head: EXAM_HEAD, onto: "main", base: BASE, diff: "d".repeat(40), met: 1, of: 1 };
+  const REVIEWED = {
+    head: EXAM_HEAD,
+    onto: "main",
+    base: BASE,
+    diff: "d".repeat(40),
+    met: 1,
+    of: 1,
+  };
   const EXAM_GREEN = { ...GREEN, head: EXAM_HEAD, pr: EXAM_PR };
   const ASK_MERGE = "a-exam_merge-6";
 
   /** Ticket 7's facts up to the plan's yes, then `more`, each by the lane unless it says. */
-  const timelineWith = (more: readonly (readonly [unknown, Readonly<Record<string, unknown>>])[]) => {
+  const timelineWith = (
+    more: readonly (readonly [unknown, Readonly<Record<string, unknown>>])[],
+  ) => {
     const yes = TIMELINE.findIndex((e) => (e.fact as { type: string }).type === "answered");
     const head = TIMELINE.slice(0, yes + 1);
     return [
@@ -392,9 +425,13 @@ describe("the fold, with the exam's pull request", () => {
     { kind: "ask", who: "owner", for: "check_change" },
     { rules: [RULE], examPr: EXAM_PR, examPull: { head: EXAM_HEAD } },
   );
-  const REVIEW_END = ran("exam_review", "r4", DONE, { examPull: { head: EXAM_HEAD, reviewed: REVIEWED } }, [
-    { type: "checked", ...EXAM_GREEN },
-  ]);
+  const REVIEW_END = ran(
+    "exam_review",
+    "r4",
+    DONE,
+    { examPull: { head: EXAM_HEAD, reviewed: REVIEWED } },
+    [{ type: "checked", ...EXAM_GREEN }],
+  );
   const ASKED = [
     LANE,
     {
@@ -410,7 +447,10 @@ describe("the fold, with the exam's pull request", () => {
 
   it("stopped at exam_review, goes on there, with the exam's pull request in its carry", () => {
     const folded = fold(
-      seenWith([...EXAM_END, ...ran("exam_review", "r4", { kind: "stuck", why: "run_failed" }, undefined)]),
+      seenWith([
+        ...EXAM_END,
+        ...ran("exam_review", "r4", { kind: "stuck", why: "run_failed" }, undefined),
+      ]),
     );
     expect(folded.at).toEqual({ _tag: "run", step: "exam_review" });
     expect(folded.held.carry).toMatchObject({ examPr: EXAM_PR, examPull: { head: EXAM_HEAD } });
@@ -427,7 +467,9 @@ describe("the fold, with the exam's pull request", () => {
   });
 
   it("an exam head's checks, with its pull request, are never the lane's own", () => {
-    const folded = fold(seenWith([...EXAM_END, ...REVIEW_END, [LANE, { type: "checked", ...EXAM_GREEN }]]));
+    const folded = fold(
+      seenWith([...EXAM_END, ...REVIEW_END, [LANE, { type: "checked", ...EXAM_GREEN }]]),
+    );
     expect(folded.held.carry.head).not.toBe(EXAM_HEAD);
     expect(folded.held.carry.checked).toBeUndefined();
   });
@@ -454,6 +496,8 @@ describe("the fold, with the exam's pull request", () => {
       ]),
     );
     expect(folded.at).toEqual({ _tag: "run", step: "exam_merge" });
-    expect(folded.held.carry).toMatchObject({ examPull: { head: EXAM_HEAD, yes: { head: EXAM_HEAD } } });
+    expect(folded.held.carry).toMatchObject({
+      examPull: { head: EXAM_HEAD, yes: { head: EXAM_HEAD } },
+    });
   });
 });

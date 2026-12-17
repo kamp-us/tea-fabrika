@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.history.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   basesModel,
   isAncestorModel,
@@ -17,7 +18,15 @@ import {
 import { idAt, isTooShort, readRefsBack, refNameFrom, seedEach } from "./Laws.test-support.ts";
 import { expectFailure, settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { nodeAt, nonEmpty, everyShape, DEFAULT, readBack, failure, type Laws } from "./SharedChecks.test-support.ts";
+import {
+  nodeAt,
+  nonEmpty,
+  everyShape,
+  DEFAULT,
+  readBack,
+  failure,
+  type Laws,
+} from "./SharedChecks.test-support.ts";
 
 /** S5 to S8: merge bases, ancestors, limits and shallow stores. */
 export const history: Laws = (subject, run) => {
@@ -43,8 +52,14 @@ export const history: Laws = (subject, run) => {
                       .map((i) => idAt(seeded.ids, i))
                       .sort();
 
-                    const forward = yield* seeded.repository.mergeBases(idAt(seeded.ids, a), idAt(seeded.ids, b));
-                    const backward = yield* seeded.repository.mergeBases(idAt(seeded.ids, b), idAt(seeded.ids, a));
+                    const forward = yield* seeded.repository.mergeBases(
+                      idAt(seeded.ids, a),
+                      idAt(seeded.ids, b),
+                    );
+                    const backward = yield* seeded.repository.mergeBases(
+                      idAt(seeded.ids, b),
+                      idAt(seeded.ids, a),
+                    );
                     expect(forward, `${place}: the model`).toEqual(expected);
                     expect(backward, `${place}: the other way round`).toEqual(expected);
 
@@ -53,7 +68,9 @@ export const history: Laws = (subject, run) => {
                     }
 
                     if (kind === "ancestor") {
-                      expect(forward, `${place}: an ancestor is its own best base`).toEqual([idAt(seeded.ids, a)]);
+                      expect(forward, `${place}: an ancestor is its own best base`).toEqual([
+                        idAt(seeded.ids, a),
+                      ]);
                     }
 
                     if (kind === "criss-cross") {
@@ -67,7 +84,9 @@ export const history: Laws = (subject, run) => {
             { concurrency: 1 },
           ),
         );
-        expect([...kinds].sort(), "the generator reaches every pair class").toEqual([...PAIR_KINDS].sort());
+        expect([...kinds].sort(), "the generator reaches every pair class").toEqual(
+          [...PAIR_KINDS].sort(),
+        );
       }),
     run,
   );
@@ -86,15 +105,24 @@ export const history: Laws = (subject, run) => {
               ({ kind, a, b }) =>
                 Effect.gen(function* () {
                   const place = `${shape.label}, ${kind} pair ${a} ${b}`;
-                  const forward = yield* seeded.repository.isAncestor(idAt(seeded.ids, a), idAt(seeded.ids, b));
-                  const backward = yield* seeded.repository.isAncestor(idAt(seeded.ids, b), idAt(seeded.ids, a));
+                  const forward = yield* seeded.repository.isAncestor(
+                    idAt(seeded.ids, a),
+                    idAt(seeded.ids, b),
+                  );
+                  const backward = yield* seeded.repository.isAncestor(
+                    idAt(seeded.ids, b),
+                    idAt(seeded.ids, a),
+                  );
                   expect(forward, `${place}: the model`).toBe(isAncestorModel(shape.history, a, b));
-                  expect(backward, `${place}: the other way round`).toBe(isAncestorModel(shape.history, b, a));
+                  expect(backward, `${place}: the other way round`).toBe(
+                    isAncestorModel(shape.history, b, a),
+                  );
 
                   if (a !== b) {
-                    expect(forward && backward, `${place}: two different commits are never each other's ancestor`).toBe(
-                      false,
-                    );
+                    expect(
+                      forward && backward,
+                      `${place}: two different commits are never each other's ancestor`,
+                    ).toBe(false);
                   } else {
                     expect(forward, `${place}: a commit is its own ancestor`).toBe(true);
                   }
@@ -127,7 +155,9 @@ export const history: Laws = (subject, run) => {
 
         const history = line.history;
         const last = history.nodes.length - 1;
-        const first = yield* Effect.scoped(Effect.map(subject.seed(history, DEFAULT), (seeded) => seeded.ids));
+        const first = yield* Effect.scoped(
+          Effect.map(subject.seed(history, DEFAULT), (seeded) => seeded.ids),
+        );
 
         const objectBytes = (i: number): number =>
           objectSize(
@@ -158,7 +188,9 @@ export const history: Laws = (subject, run) => {
                   `readCommit at ${limit} bytes`,
                 );
               } else {
-                expect((yield* read).id, `readCommit at ${limit} bytes answers`).toBe(idAt(seeded.ids, one));
+                expect((yield* read).id, `readCommit at ${limit} bytes answers`).toBe(
+                  idAt(seeded.ids, one),
+                );
               }
             }),
           );
@@ -174,9 +206,16 @@ export const history: Laws = (subject, run) => {
               const walk = seeded.repository.walk({ include, exclude: [] });
 
               if (fails) {
-                expectFailure(yield* failure(walk), Repository.TooLarge, { most: limit }, `walk at ${limit} bytes`);
+                expectFailure(
+                  yield* failure(walk),
+                  Repository.TooLarge,
+                  { most: limit },
+                  `walk at ${limit} bytes`,
+                );
               } else {
-                expect((yield* walk).length, `walk at ${limit} bytes answers`).toBe(history.nodes.length);
+                expect((yield* walk).length, `walk at ${limit} bytes answers`).toBe(
+                  history.nodes.length,
+                );
               }
             }),
           );
@@ -215,7 +254,10 @@ export const history: Laws = (subject, run) => {
             Effect.gen(function* () {
               const seeded = yield* subject.seed(criss.history, settings({ commits: limit }));
 
-              const bases = seeded.repository.mergeBases(idAt(seeded.ids, CRISS.first), idAt(seeded.ids, CRISS.second));
+              const bases = seeded.repository.mergeBases(
+                idAt(seeded.ids, CRISS.first),
+                idAt(seeded.ids, CRISS.second),
+              );
 
               if (fails) {
                 expectFailure(
@@ -286,7 +328,10 @@ export const history: Laws = (subject, run) => {
             ];
 
             for (const call of calls) {
-              expect(isTooShort(yield* failure(call)), `${shape.label}: a call that reads history`).toBe(true);
+              expect(
+                isTooShort(yield* failure(call)),
+                `${shape.label}: a call that reads history`,
+              ).toBe(true);
             }
 
             yield* readBack(seeded, shape.history, shape.label);

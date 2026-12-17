@@ -7,6 +7,7 @@
 
 import * as Arr from "effect/Array";
 import { describe, expect, it } from "vitest";
+
 import { check, type Row } from "./compiler.ts";
 
 const at = (file: string, text: string, ledger: readonly Row[] = []) =>

@@ -1,8 +1,20 @@
 import { expect, it } from "@effect/vitest";
-import { Cause, Clock, Duration, Effect, Exit, Layer, Redacted, Schema, SchemaGetter, SchemaIssue } from "effect";
+import {
+  Cause,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Redacted,
+  Schema,
+  SchemaGetter,
+  SchemaIssue,
+} from "effect";
 import { GraphQL, GraphQLMiddleware } from "effect/graphql";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import {
   failure,
   checkCallCompletion,
@@ -48,7 +60,10 @@ const live = <A, E>(
       // If a bad implementation follows a redirect, stop the script at that hop.
       if (sent.length > 1) return new Response(good);
       if (options.lost !== undefined) throw new Error(options.lost);
-      return new Response(options.body ?? good, { status: options.status ?? 200, headers: options.headers ?? {} });
+      return new Response(options.body ?? good, {
+        status: options.status ?? 200,
+        headers: options.headers ?? {},
+      });
     };
     const service = GitHubLive.layer({
       login: new GitHub.Login.Token({ token: Redacted.make(options.token ?? "synthetic-login") }),
@@ -71,7 +86,9 @@ const endpoints = [
 const Id = Schema.String.pipe(
   Schema.decodeTo(Schema.String, {
     decode: SchemaGetter.passthrough(),
-    encode: SchemaGetter.transformEffect((id: string) => Effect.yieldNow.pipe(Effect.as(`encoded-${id}`))),
+    encode: SchemaGetter.transformEffect((id: string) =>
+      Effect.yieldNow.pipe(Effect.as(`encoded-${id}`)),
+    ),
   }),
 );
 const Variables = GraphQL.query("Variables", {
@@ -79,7 +96,10 @@ const Variables = GraphQL.query("Variables", {
   variables: { id: Schema.NullOr(Id), optional: Schema.optional(Schema.String) },
   result: Schema.Unknown,
 });
-const Empty = GraphQL.query("Empty", { document: "query Empty { viewer { login } }", result: Schema.Unknown });
+const Empty = GraphQL.query("Empty", {
+  document: "query Empty { viewer { login } }",
+  result: Schema.Unknown,
+});
 const refusedCodec = Schema.Struct({}).pipe(
   Schema.decodeTo(Schema.Struct({}), {
     decode: SchemaGetter.passthrough(),
@@ -88,7 +108,9 @@ const refusedCodec = Schema.Struct({}).pipe(
 );
 const unchecked = <S extends Schema.Top>(variables: S) =>
   GraphQL.query("Unchecked", { document: Empty.document, variables, result: Schema.Unknown });
-class Middleware extends GraphQLMiddleware.Service<Middleware>()("test/GraphQLTelemetryMiddleware") {}
+class Middleware extends GraphQLMiddleware.Service<Middleware>()(
+  "test/GraphQLTelemetryMiddleware",
+) {}
 
 it.effect.prop(
   "GQ2: POST sends encoded JSON and refuses invalid input without sending",
@@ -97,7 +119,11 @@ it.effect.prop(
     Effect.gen(function* () {
       for (const [apiUrl, endpoint] of endpoints) {
         const run = yield* live(
-          GitHub.call(Variables, { id, optional: undefined }, { token: Redacted.make("synthetic-override") }),
+          GitHub.call(
+            Variables,
+            { id, optional: undefined },
+            { token: Redacted.make("synthetic-override") },
+          ),
           { apiUrl },
         );
         expect(run.exit).toEqual(Exit.succeed(data));
@@ -152,12 +178,14 @@ it.effect.prop(
   { arbitrary: { seed: SEED, runs: 20 } },
 );
 
-it.effect("GQ2 scenario: a host named api does not turn a /v3 prefix into the Enterprise endpoint", () =>
-  Effect.gen(function* () {
-    const run = yield* live(GitHub.call(Empty, {}), { apiUrl: "https://api/v3" });
-    expect(run.exit).toEqual(Exit.succeed(data));
-    expect(run.sent.map(({ url }) => url)).toEqual(["https://api/v3/graphql"]);
-  }),
+it.effect(
+  "GQ2 scenario: a host named api does not turn a /v3 prefix into the Enterprise endpoint",
+  () =>
+    Effect.gen(function* () {
+      const run = yield* live(GitHub.call(Empty, {}), { apiUrl: "https://api/v3" });
+      expect(run.exit).toEqual(Exit.succeed(data));
+      expect(run.sent.map(({ url }) => url)).toEqual(["https://api/v3/graphql"]);
+    }),
 );
 
 it.effect.prop(
@@ -176,8 +204,16 @@ it.effect.prop(
           arbitraryVariables.name,
         ],
         ["extra key with no variables", GitHub.call(Empty, { extra: id }), Empty.name],
-        ["non-plain root", GitHub.call(arbitraryVariables, new Map([["id", id]])), arbitraryVariables.name],
-        ["non-plain child", GitHub.call(arbitraryVariables, { parts: [new Date(0), id] }), arbitraryVariables.name],
+        [
+          "non-plain root",
+          GitHub.call(arbitraryVariables, new Map([["id", id]])),
+          arbitraryVariables.name,
+        ],
+        [
+          "non-plain child",
+          GitHub.call(arbitraryVariables, { parts: [new Date(0), id] }),
+          arbitraryVariables.name,
+        ],
       ] as const;
       const sent = yield* Effect.forEach(inputs, ([label, program, name]) =>
         Effect.map(live(program, {}), (run) => ({
@@ -196,14 +232,22 @@ it.effect.prop(
   { message: word, alias: word },
   ({ message, alias }) =>
     Effect.gen(function* () {
-      const errors = [{ message, type: "NOT_FOUND", path: [alias, 1, "id"] }, { message: `${message}!` }];
+      const errors = [
+        { message, type: "NOT_FOUND", path: [alias, 1, "id"] },
+        { message: `${message}!` },
+      ];
       const ok = yield* live(GitHub.call(ReadNode, { id: alias }), {
         body: JSON.stringify({ data: { ...data, unrelated: alias }, extensions: {} }),
       });
       expect(ok.exit).toEqual(Exit.succeed({ node: { id: 42 } }));
       for (const envelope of [{ errors }, { data, errors }]) {
-        const run = yield* live(GitHub.call(ReadNode, { id: alias }), { body: JSON.stringify(envelope) });
-        expect(reasonHeld(run.exit)).toMatchObject({ operation: "ReadNode", reason: { _tag: "GraphQLErrors" } });
+        const run = yield* live(GitHub.call(ReadNode, { id: alias }), {
+          body: JSON.stringify(envelope),
+        });
+        expect(reasonHeld(run.exit)).toMatchObject({
+          operation: "ReadNode",
+          reason: { _tag: "GraphQLErrors" },
+        });
         expect(reasonHeld(run.exit)?.reason).toHaveProperty("errors", errors);
       }
       for (const body of [
@@ -214,17 +258,28 @@ it.effect.prop(
         '{"data":null}',
         '{"data":[]}',
         '{"data":0}',
-        ...[[], null, {}, [{ message: 1 }], [{ message, type: false }], [{ message, path: [1.5] }]].map((errors) =>
-          JSON.stringify({ data, errors }),
-        ),
+        ...[
+          [],
+          null,
+          {},
+          [{ message: 1 }],
+          [{ message, type: false }],
+          [{ message, path: [1.5] }],
+        ].map((errors) => JSON.stringify({ data, errors })),
       ]) {
         const run = yield* live(GitHub.call(Empty, {}), { body });
-        expect(reasonHeld(run.exit)?.reason, body).toMatchObject({ _tag: "Undecodable", side: "answer" });
+        expect(reasonHeld(run.exit)?.reason, body).toMatchObject({
+          _tag: "Undecodable",
+          side: "answer",
+        });
       }
       const refused = yield* live(GitHub.call(ReadNode, { id: alias }), {
         body: JSON.stringify({ data: { node: { id: "not-a-number" } } }),
       });
-      expect(reasonHeld(refused.exit)?.reason).toMatchObject({ _tag: "Undecodable", side: "answer" });
+      expect(reasonHeld(refused.exit)?.reason).toMatchObject({
+        _tag: "Undecodable",
+        side: "answer",
+      });
     }),
   { arbitrary: { seed: SEED, runs: 20 } },
 );
@@ -245,7 +300,8 @@ it.effect("GQ4 scenario: status, rate limits and uncertainty survive without uns
           expect(failure(run.exit)).toMatchObject({ _tag: "RateLimited" });
         } else {
           const reason = reasonHeld(run.exit)?.reason;
-          if (status === 200 || status === 422) expect(reason).toMatchObject({ _tag: "GraphQLErrors", errors });
+          if (status === 200 || status === 422)
+            expect(reason).toMatchObject({ _tag: "GraphQLErrors", errors });
           else if (status === 503)
             expect(reason).toMatchObject({
               _tag: "ServerError",
@@ -267,39 +323,47 @@ it.effect("GQ4 scenario: status, rate limits and uncertainty survive without uns
   }),
 );
 
-it.effect("GQ4 scenario: an App mutation is not replayed after a 5xx with JWT clock-skew text", () =>
-  Effect.gen(function* () {
-    yield* TestClock.setTime(START);
-    const methods: Array<string> = [];
-    const fetch: typeof globalThis.fetch = async (input, init) => {
-      const request = new Request(input, init);
-      methods.push(request.method);
-      return request.method === "GET" || methods.length > 2
-        ? new Response('{"data":{"addStar":null}}')
-        : new Response(JSON.stringify({ message: SKEW_TEXTS.iat }), {
-            status: 503,
-            headers: { date: new Date(START + 60_000).toUTCString() },
-          });
-    };
-    const service = GitHubLive.layer({
-      login: GitHub.Login.App.make({ appId: 1, key: Redacted.make(keyAt(0).privatePem) }),
-      settings: liveSettings({}),
-    }).pipe(Layer.provide(FetchHttpClient.layer));
-    const exit = yield* GitHub.call(AddStar, { id: "fixture" }).pipe(
-      Effect.provide(service),
-      Effect.provideService(FetchHttpClient.Fetch, fetch),
-      Effect.exit,
-    );
-    expect(methods).toEqual(["GET", "POST"]);
-    expect(reasonHeld(exit)?.reason).toMatchObject({ _tag: "ServerError", status: 503, mayHaveApplied: true });
-  }),
+it.effect(
+  "GQ4 scenario: an App mutation is not replayed after a 5xx with JWT clock-skew text",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const methods: Array<string> = [];
+      const fetch: typeof globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        methods.push(request.method);
+        return request.method === "GET" || methods.length > 2
+          ? new Response('{"data":{"addStar":null}}')
+          : new Response(JSON.stringify({ message: SKEW_TEXTS.iat }), {
+              status: 503,
+              headers: { date: new Date(START + 60_000).toUTCString() },
+            });
+      };
+      const service = GitHubLive.layer({
+        login: GitHub.Login.App.make({ appId: 1, key: Redacted.make(keyAt(0).privatePem) }),
+        settings: liveSettings({}),
+      }).pipe(Layer.provide(FetchHttpClient.layer));
+      const exit = yield* GitHub.call(AddStar, { id: "fixture" }).pipe(
+        Effect.provide(service),
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.exit,
+      );
+      expect(methods).toEqual(["GET", "POST"]);
+      expect(reasonHeld(exit)?.reason).toMatchObject({
+        _tag: "ServerError",
+        status: 503,
+        mayHaveApplied: true,
+      });
+    }),
 );
 
 // Move the test clock when the sender sleeps, including the pre-fix login replay.
 const advanceOnSleep = <A, E, R>(program: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
-    return yield* program.pipe(Effect.provideService(Clock.Clock, { ...clock, sleep: TestClock.adjust }));
+    return yield* program.pipe(
+      Effect.provideService(Clock.Clock, { ...clock, sleep: TestClock.adjust }),
+    );
   });
 
 it.effect("GQ4 scenario: HTTP limits still retry a GraphQL POST within a positive budget", () =>
@@ -327,12 +391,16 @@ for (const status of [401, 422] as const) {
         const fetch: typeof globalThis.fetch = async (input, init) => {
           const path = new URL(new Request(input, init).url).pathname;
           paths.push(path);
-          if (path.endsWith("/access_tokens")) return new Response(tokenOk(1, 0).body, { status: 201 });
+          if (path.endsWith("/access_tokens"))
+            return new Response(tokenOk(1, 0).body, { status: 201 });
           if (path === "/app" || paths.length > 2) return new Response('{"data":{"addStar":null}}');
-          return new Response(JSON.stringify({ data: { addStar: null }, message: SKEW_TEXTS.iat, errors }), {
-            status,
-            headers: { date: new Date(START + 60_000).toUTCString() },
-          });
+          return new Response(
+            JSON.stringify({ data: { addStar: null }, message: SKEW_TEXTS.iat, errors }),
+            {
+              status,
+              headers: { date: new Date(START + 60_000).toUTCString() },
+            },
+          );
         };
         const credentials = { appId: 1, key: Redacted.make(keyAt(0).privatePem) };
         const login =
@@ -349,8 +417,14 @@ for (const status of [401, 422] as const) {
             Effect.exit,
           ),
         );
-        expect(paths).toEqual([status === 422 ? "/app" : "/app/installations/1/access_tokens", "/graphql"]);
-        expect(reasonHeld(exit)).toMatchObject({ operation: AddStar.name, reason: { _tag: "GraphQLErrors", errors } });
+        expect(paths).toEqual([
+          status === 422 ? "/app" : "/app/installations/1/access_tokens",
+          "/graphql",
+        ]);
+        expect(reasonHeld(exit)).toMatchObject({
+          operation: AddStar.name,
+          reason: { _tag: "GraphQLErrors", errors },
+        });
       }),
     ),
   );
@@ -390,10 +464,17 @@ it.effect.prop(
         GitHubTest.answer(Variables, () => ({ data, errors })),
         GitHubTest.answer(Zen, () => "zen"),
       ]);
-      expect(yield* GitHub.call(ReadNode, { id }).pipe(Effect.provide(answers))).toEqual({ node: { id: 42 } });
-      expect(yield* GitHub.call(AddStar, { id }).pipe(Effect.provide(answers))).toEqual({ addStar: null });
+      expect(yield* GitHub.call(ReadNode, { id }).pipe(Effect.provide(answers))).toEqual({
+        node: { id: 42 },
+      });
+      expect(yield* GitHub.call(AddStar, { id }).pipe(Effect.provide(answers))).toEqual({
+        addStar: null,
+      });
       expect(yield* GitHub.call(Zen, {}).pipe(Effect.provide(answers))).toBe("zen");
-      const partial = yield* GitHub.call(Variables, { id }).pipe(Effect.provide(answers), Effect.exit);
+      const partial = yield* GitHub.call(Variables, { id }).pipe(
+        Effect.provide(answers),
+        Effect.exit,
+      );
       expect(reasonHeld(partial)?.reason).toMatchObject({ _tag: "GraphQLErrors", errors });
       const uncovered = yield* GitHub.call(ReadNode, { id: `private-${id}` }).pipe(
         Effect.provide(GitHubTest.layer([GitHubTest.answer(differentDocument, () => ({ data }))])),
@@ -408,7 +489,10 @@ it.effect.prop(
         poll: Duration.seconds(1),
         send: () => Effect.die("not a REST request"),
       });
-      const absent = yield* GitHub.call(ReadNode, { id }).pipe(Effect.provide(restOnly), Effect.exit);
+      const absent = yield* GitHub.call(ReadNode, { id }).pipe(
+        Effect.provide(restOnly),
+        Effect.exit,
+      );
       expect(refusedInput(absent, ReadNode.name)).toBe(true);
     }),
   { arbitrary: { seed: SEED, runs: 20 } },
@@ -432,9 +516,16 @@ it.effect.prop(
         variables: { id: Id },
         result: Schema.Unknown,
       });
-      const invalid = GraphQL.query(malformed, { document: Empty.document, result: Schema.Unknown });
+      const invalid = GraphQL.query(malformed, {
+        document: Empty.document,
+        result: Schema.Unknown,
+      });
       for (const [program, reply, reason, badName] of [
-        [GitHub.call(operation, { id: variables }), { body: JSON.stringify({ data: { id: result } }) }, undefined],
+        [
+          GitHub.call(operation, { id: variables }),
+          { body: JSON.stringify({ data: { id: result } }) },
+          undefined,
+        ],
         [
           GitHub.call(operation, { id: variables }),
           { body: JSON.stringify({ errors: [{ message, path: [result] }] }) },
@@ -444,7 +535,11 @@ it.effect.prop(
         [GitHub.call(operation, untyped({ id: [variables] })), {}, "Undecodable"],
         [GitHub.call(invalid, {}), {}, "Undecodable", true],
       ] as const) {
-        const run = yield* live(program, { apiUrl: `https://${host}/prefix`, token: bearer, ...reply });
+        const run = yield* live(program, {
+          apiUrl: `https://${host}/prefix`,
+          token: bearer,
+          ...reply,
+        });
         expect(run.spans.map(({ name }) => name)).toEqual(["github.call"]);
         const [span] = run.spans;
         expect(reasonHeld(run.exit)?.reason._tag).toBe(reason);
@@ -472,7 +567,9 @@ it.effect.prop(
         expect(run.sent[0]?.headers.has("traceparent")).not.toBe(true);
         const rendered = [spanText(span), ...run.logs];
         if (span.status._tag === "Ended" && Exit.isFailure(span.status.exit)) {
-          for (const error of Cause.prettyErrors(span.status.exit.cause, { includeCauseInStack: true })) {
+          for (const error of Cause.prettyErrors(span.status.exit.cause, {
+            includeCauseInStack: true,
+          })) {
             rendered.push(error.message, error.stack ?? "");
           }
         }

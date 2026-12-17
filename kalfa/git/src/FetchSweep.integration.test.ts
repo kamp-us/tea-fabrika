@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as FileSystem from "effect/FileSystem";
+
 import * as Credentials from "./Credentials.ts";
 import { bareRepository, openRepository } from "./ProcessSeed.test-support.ts";
 import * as Ref from "./Ref.ts";
@@ -73,7 +74,9 @@ it.live(
         ),
         "the young folder, the other name, the file and the link stay",
       ).toEqual(KEPT.map(() => true));
-      expect(yield* fs.exists(`${outside}/old-target`), "the folder a link points at stays").toBe(true);
+      expect(yield* fs.exists(`${outside}/old-target`), "the folder a link points at stays").toBe(
+        true,
+      );
 
       // The same through a gitfile: the layer is asked to open a file, and the sweep reads the folder git resolved it to.
       yield* fs.writeFileString(`${holder}/.git`, `gitdir: ${bare}\n`);
@@ -81,7 +84,10 @@ it.live(
       expect(yield* fs.exists(`${bare}/${LEFTOVER}`), "the old folder is back").toBe(true);
       yield* openRepository(`${holder}/.git`, config);
 
-      expect(yield* fs.exists(`${bare}/${LEFTOVER}`), "through a gitfile, the old folder is gone").toBe(false);
+      expect(
+        yield* fs.exists(`${bare}/${LEFTOVER}`),
+        "through a gitfile, the old folder is gone",
+      ).toBe(false);
       expect(
         yield* present(
           fs,
@@ -89,9 +95,10 @@ it.live(
         ),
         "through a gitfile, the rest stay",
       ).toEqual(KEPT.map(() => true));
-      expect(yield* fs.exists(`${outside}/old-target`), "through a gitfile, the folder a link points at stays").toBe(
-        true,
-      );
+      expect(
+        yield* fs.exists(`${outside}/old-target`),
+        "through a gitfile, the folder a link points at stays",
+      ).toBe(true);
 
       const answered = yield* first
         .fetch({
@@ -100,6 +107,8 @@ it.live(
         })
         .pipe(Effect.provide(Credentials.none));
 
-      expect(answered, "a fetch after the open answers, from a remote that holds no ref").toEqual([]);
+      expect(answered, "a fetch after the open answers, from a remote that holds no ref").toEqual(
+        [],
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
 );

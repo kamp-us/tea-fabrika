@@ -8,8 +8,8 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import * as IsolateUsage from "../runtime/IsolateUsage.ts";
 import { workerLoader } from "./index.ts";
 import type { Env } from "./runtime.ts";
@@ -30,10 +30,10 @@ const outcomes = ["ok", "exception", "exceededCpu", "exceededMemory", "canceled"
 
 const word = fc.string();
 
-class TailImportError extends Schema.TaggedError<TailImportError, { readonly brand: unique symbol }>()(
-  "TailImportError",
-  { cause: Schema.Defect() },
-) {}
+class TailImportError extends Schema.TaggedError<
+  TailImportError,
+  { readonly brand: unique symbol }
+>()("TailImportError", { cause: Schema.Defect() }) {}
 
 const event = fc.record({
   method: fc.option(fc.oneof(fc.constantFrom(...methods), word), { nil: null }),
@@ -84,19 +84,21 @@ it("U4 U5 U6 tail closes words and never reads trace content or sends it to a Pr
                 },
               } as unknown as Env;
 
-              const items = events.map(({ method, outcome, cpuTime, wallTime, content, emptyEvent }) => ({
-                event: method === null ? (emptyEvent ? {} : null) : { rpcMethod: method },
-                outcome,
-                cpuTime,
-                wallTime,
-                // Accessors fail even if the implementation reads content and drops it before sending.
-                get logs() {
-                  throw new Error(content);
-                },
-                get exceptions() {
-                  throw new Error(content);
-                },
-              }));
+              const items = events.map(
+                ({ method, outcome, cpuTime, wallTime, content, emptyEvent }) => ({
+                  event: method === null ? (emptyEvent ? {} : null) : { rpcMethod: method },
+                  outcome,
+                  cpuTime,
+                  wallTime,
+                  // Accessors fail even if the implementation reads content and drops it before sending.
+                  get logs() {
+                    throw new Error(content);
+                  },
+                  get exceptions() {
+                    throw new Error(content);
+                  },
+                }),
+              );
 
               yield* tail(
                 env,
@@ -133,9 +135,9 @@ it("U4 U5 U6 tail closes words and never reads trace content or sends it to a Pr
 
               for (const { content } of events) {
                 expect(Formatter.formatJson(calls)).not.toContain(content);
-                expect(Formatter.formatJson(spans.map((span) => Rec.fromEntries(span.attributes)))).not.toContain(
-                  content,
-                );
+                expect(
+                  Formatter.formatJson(spans.map((span) => Rec.fromEntries(span.attributes))),
+                ).not.toContain(content);
               }
             }),
           ),
@@ -148,7 +150,10 @@ it("U8 each load, reload and successor carries exactly its own tail; bootstrap l
   fc.assert(
     fc.asyncProperty(
       fc.record({
-        tape: fc.array(fc.record({ pick: fc.nat(), replace: fc.boolean() }), { minLength: 2, maxLength: 32 }),
+        tape: fc.array(fc.record({ pick: fc.nat(), replace: fc.boolean() }), {
+          minLength: 2,
+          maxLength: 32,
+        }),
       }),
       ({ tape }) =>
         // edge: fast-check awaits each scoped Effect property
@@ -163,7 +168,9 @@ it("U8 each load, reload and successor carries exactly its own tail; bootstrap l
                 get: (key: string, code: () => { tails?: ReadonlyArray<unknown> }) => {
                   seen.push({ key, tails: code().tails });
 
-                  return { getEntrypoint: () => ({ describe: () => Promise.resolve(declaration) }) };
+                  return {
+                    getEntrypoint: () => ({ describe: () => Promise.resolve(declaration) }),
+                  };
                 },
               } as unknown as Parameters<typeof workerLoader>[0];
 
@@ -195,7 +202,10 @@ it("U8 each load, reload and successor carries exactly its own tail; bootstrap l
               }
 
               yield* load("checklist", "project:bootstrap/checklist:1");
-              expect(seen.at(-1)).toEqual({ key: `${CODE.hash}/project:bootstrap/checklist:1`, tails: undefined });
+              expect(seen.at(-1)).toEqual({
+                key: `${CODE.hash}/project:bootstrap/checklist:1`,
+                tails: undefined,
+              });
             }),
           ),
         ),

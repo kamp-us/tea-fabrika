@@ -6,10 +6,9 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+
 import { Program } from "../runtime/Program.ts";
 import * as Programs from "../runtime/Program.ts";
-import * as Tools from "./Tools.ts";
-
 import {
   closed,
   closedLeaf,
@@ -34,6 +33,7 @@ import {
   toolFor,
   validator,
 } from "./Tools.test-support.ts";
+import * as Tools from "./Tools.ts";
 
 it.prop(
   "T1: ps first, then visible ports in program and declaration order, with their own schemas and read hints",
@@ -72,7 +72,9 @@ it.prop(
 // vector: review 1's plain structs must still match Effect's own closed schema.
 it("vector: T1 plain text, union and shared schemas", () => {
   for (const shape of ["text", "union", "shared"] as const) {
-    const { program, entries } = declaration("pack/plain", [{ read: false, hidden: false, shape, description: shape }]);
+    const { program, entries } = declaration("pack/plain", [
+      { read: false, hidden: false, shape, description: shape },
+    ]);
     const result = Tools.list([program]);
     expect(Result.isSuccess(result)).toBe(true);
 
@@ -93,16 +95,23 @@ it.prop(
     if (Result.isFailure(result)) {
       expect(result.failure).toBeInstanceOf(Tools.ToolsError);
       expect(form.visible.map((key) => `drawn_${key}`)).toContain(result.failure.tool);
-      expect(["name_clash", "name_too_long", "no_port_schema", "not_tagged", "unsupported_schema"]).toContain(
-        result.failure.reason,
-      );
+      expect([
+        "name_clash",
+        "name_too_long",
+        "no_port_schema",
+        "not_tagged",
+        "unsupported_schema",
+      ]).toContain(result.failure.reason);
     }
 
     if (description.outside === undefined || form.visible.length === 0) {
       expect(Result.isSuccess(result)).toBe(true);
 
       if (Result.isSuccess(result)) {
-        expect(result.success.map((t) => t.name)).toEqual(["ps", ...form.visible.map((key) => `drawn_${key}`)]);
+        expect(result.success.map((t) => t.name)).toEqual([
+          "ps",
+          ...form.visible.map((key) => `drawn_${key}`),
+        ]);
       }
     } else {
       expect(Result.isFailure(result)).toBe(true);
@@ -163,11 +172,15 @@ it.prop(
         expect(json).not.toContain(`"${other}"`);
       }
 
-      const root = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(tool.inputSchema);
+      const root = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))(
+        tool.inputSchema,
+      );
       const { $defs, ...body } = root;
 
       const defs =
-        $defs === undefined ? {} : Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))($defs);
+        $defs === undefined
+          ? {}
+          : Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Unknown))($defs);
 
       const reached = new Set<string>();
       const pending = [...references(body)];
@@ -231,12 +244,19 @@ it("vector: V1 ordered bounds, alternatives in both orders, default and shared d
           expect(validate({ value })).toBe(true);
 
           if (key === "read" || key === "shared") {
-            expect(call).toEqual({ _tag: "query", program: program.name, name: key, query: decoded.success });
+            expect(call).toEqual({
+              _tag: "query",
+              program: program.name,
+              name: key,
+              query: decoded.success,
+            });
           } else {
             expect(call._tag).toBe("write");
 
             if (Tools.Call.isAnyOf(["write"])(call)) {
-              expect(Schema.decodeUnknownSync(Schema.toCodecJson(program.msg), closed)(jsonTrip(call.m))).toEqual({
+              expect(
+                Schema.decodeUnknownSync(Schema.toCodecJson(program.msg), closed)(jsonTrip(call.m)),
+              ).toEqual({
                 ...decoded.success,
                 _tag: key,
               });
@@ -261,7 +281,9 @@ for (const form of schemaForms) {
       }
 
       for (const [key, schema] of Object.entries(schemas)) {
-        const validate = validator(result.success.find((t) => t.name === `forms_${key}`)!.inputSchema);
+        const validate = validator(
+          result.success.find((t) => t.name === `forms_${key}`)!.inputSchema,
+        );
 
         for (const value of [
           { side: "left", [form === "encoded keys" ? "wire_value" : "n"]: 7 },
@@ -289,7 +311,9 @@ for (const form of schemaForms) {
 // vector: review 4's suspended codec must leave the encoded fields in the letter.
 it("vector: V1 suspended wire_name codec", () => {
   const msg = Schema.suspend(() =>
-    Schema.TaggedStruct("check", { name: Schema.String }).pipe(Schema.encodeKeys({ name: "wire_name" })),
+    Schema.TaggedStruct("check", { name: Schema.String }).pipe(
+      Schema.encodeKeys({ name: "wire_name" }),
+    ),
   );
 
   const machine = Machine.make({
@@ -361,7 +385,11 @@ for (const outside of ["tag_renamed", "tag_renamed_beside_plain", "min_propertie
   });
 }
 
-const Name = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256), Schema.isPattern(/^[a-zA-Z0-9_-]+$/));
+const Name = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+  Schema.isPattern(/^[a-zA-Z0-9_-]+$/),
+);
 
 const publicWrite: Port = { read: false, hidden: false, shape: "text", description: "Write" };
 
@@ -436,7 +464,10 @@ it.prop(
       expect(Result.isSuccess(result), "the same field on a person-only port lists").toBe(true);
 
       if (Result.isSuccess(result)) {
-        expect(result.success.map((t) => t.name)).toEqual(["ps", ...form.visible.map((key) => `drawn_${key}`)]);
+        expect(result.success.map((t) => t.name)).toEqual([
+          "ps",
+          ...form.visible.map((key) => `drawn_${key}`),
+        ]);
         expect(form.visible).not.toContain("odd");
       }
 
@@ -447,7 +478,10 @@ it.prop(
 
     for (const name of ["ps", ...form.keys.map((key) => `drawn_${key}`), stranger]) {
       for (const args of [{}, { value: {} }, { value: { held: {} } }]) {
-        expect(Tools.read([form.program], name, args)).toEqual({ _tag: "refused", reason: "unknown_tool" });
+        expect(Tools.read([form.program], name, args)).toEqual({
+          _tag: "refused",
+          reason: "unknown_tool",
+        });
       }
     }
   },
@@ -475,7 +509,9 @@ it.prop(
     const value = (nested: unknown) => (held.read ? nested : { held: nested });
     expect(validate({ value: value(good) }), "the listed schema takes a good value").toBe(true);
     expect(validate({ value: value(bad) }), "the listed schema refuses the wrong type").toBe(false);
-    expect(Tools.read([form.program], "drawn_odd", { value: value(good) })._tag).toBe(held.read ? "query" : "write");
+    expect(Tools.read([form.program], "drawn_odd", { value: value(good) })._tag).toBe(
+      held.read ? "query" : "write",
+    );
     expect(Tools.read([form.program], "drawn_odd", { value: value(bad) })).toEqual({
       _tag: "refused",
       reason: "bad_input",
@@ -498,11 +534,20 @@ for (const leaf of ["map", "set", "declared", "unknown", "json"] as const) {
     const schema = openLeaf(leaf);
 
     for (const port of ["write", "read"] as const) {
-      failure(Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]), "unsupported_schema", "drawn_odd");
+      failure(
+        Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]),
+        "unsupported_schema",
+        "drawn_odd",
+      );
     }
 
-    const hidden = Tools.list([makeForm({ ...plain, odd: { schema, port: "person_only" } }).program]);
-    expect(Result.isSuccess(hidden) && hidden.success.map((t) => t.name)).toEqual(["ps", "drawn_a"]);
+    const hidden = Tools.list([
+      makeForm({ ...plain, odd: { schema, port: "person_only" } }).program,
+    ]);
+    expect(Result.isSuccess(hidden) && hidden.success.map((t) => t.name)).toEqual([
+      "ps",
+      "drawn_a",
+    ]);
   });
 }
 
@@ -513,12 +558,20 @@ const review6: ReadonlyArray<readonly [name: string, schema: Part]> = [
   ["Record(String, Unknown)", Schema.Record(Schema.String, Schema.Unknown)],
   ["ObjectKeyword", Schema.ObjectKeyword],
   ["ReadonlySet(Unknown)", Schema.ReadonlySet(Schema.Unknown)],
-  ["Array(Unknown) with a minimum length", Schema.Array(Schema.Unknown).check(Schema.isMinLength(1))],
-  ["TupleWithRest(Tuple([String]), [Unknown])", Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Unknown])],
+  [
+    "Array(Unknown) with a minimum length",
+    Schema.Array(Schema.Unknown).check(Schema.isMinLength(1)),
+  ],
+  [
+    "TupleWithRest(Tuple([String]), [Unknown])",
+    Schema.TupleWithRest(Schema.Tuple([Schema.String]), [Schema.Unknown]),
+  ],
   ["Struct({ g: Array(Unknown) })", Schema.Struct({ g: Schema.Array(Schema.Unknown) })],
   [
     "StructWithRest(Struct({ a }), [Record(String, Unknown)])",
-    Schema.StructWithRest(Schema.Struct({ a: Schema.String }), [Schema.Record(Schema.String, Schema.Unknown)]),
+    Schema.StructWithRest(Schema.Struct({ a: Schema.String }), [
+      Schema.Record(Schema.String, Schema.Unknown),
+    ]),
   ],
 ];
 
@@ -526,7 +579,11 @@ for (const [name, schema] of review6) {
   // pinned: review 6's holes. Each listed as a tool and took any JSON one level down.
   it(`pinned: W4 review 6's ${name} field fails the list by name`, () => {
     for (const port of ["write", "read"] as const) {
-      failure(Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]), "unsupported_schema", "drawn_odd");
+      failure(
+        Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]),
+        "unsupported_schema",
+        "drawn_odd",
+      );
     }
   });
 }
@@ -542,7 +599,11 @@ for (const [name, schema] of empties) {
   // no fields, are refused like an open one. Neither can be drawn as an open leaf, so each is fixed.
   it(`vector: W4 ${name} fails the list by name`, () => {
     for (const port of ["write", "read"] as const) {
-      failure(Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]), "unsupported_schema", "drawn_odd");
+      failure(
+        Tools.list([makeForm({ ...plain, odd: { schema, port } }).program]),
+        "unsupported_schema",
+        "drawn_odd",
+      );
     }
   });
 }
@@ -597,7 +658,10 @@ it.prop(
     }
 
     for (const name of ["ps", ...odd.keys.map((key) => `drawn_${key}`)]) {
-      expect(Tools.read([odd.program], name, { value: {} })).toEqual({ _tag: "refused", reason: "unknown_tool" });
+      expect(Tools.read([odd.program], name, { value: {} })).toEqual({
+        _tag: "refused",
+        reason: "unknown_tool",
+      });
     }
   },
   options(100),
@@ -612,13 +676,20 @@ it.prop(
     // Every member port is person-only, so `odd` is the one visible port.
     const only = { ...description, personOnly: ["a", "b", "c", "d"] as const };
     const open = makeForm({ ...only, odd: { schema: openLeaf("map"), port: "write" } }).program;
-    const good = makeForm({ ...only, odd: { schema: closedLeaf("string")[0], port: "write" } }).program;
+    const good = makeForm({
+      ...only,
+      odd: { schema: closedLeaf("string")[0], port: "write" },
+    }).program;
     const long = `${"x".repeat(60)}_odd`;
     failure(Tools.list([open]), "unsupported_schema", "drawn_odd");
     failure(Tools.list([{ ...open, name: `pack/${"x".repeat(60)}` }]), "name_too_long", long);
     failure(Tools.list([good, { ...open, name: "other/drawn" }]), "name_clash", "drawn_odd");
     failure(Tools.list([{ ...good, name: `pack/${"x".repeat(60)}` }, open]), "name_too_long", long);
-    failure(Tools.list([open, { ...good, name: `pack/${"x".repeat(60)}` }]), "unsupported_schema", "drawn_odd");
+    failure(
+      Tools.list([open, { ...good, name: `pack/${"x".repeat(60)}` }]),
+      "unsupported_schema",
+      "drawn_odd",
+    );
   },
   options(100),
 );

@@ -12,6 +12,7 @@
 // p44, which runs the real `ssh-keygen`, is in Sshsig.integration.test.ts: it drives a process, so
 // it runs on the schedule (0536). These laws run on the saved vectors and WebCrypto keys alone.
 import { describe, expect, it } from "@effect/vitest";
+import * as Arr from "effect/Array";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
@@ -21,9 +22,8 @@ import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
-import * as Arr from "effect/Array";
 import * as fc from "fast-check";
+
 import * as PublicKey from "./PublicKey.ts";
 import * as SshsigTest from "./Sshsig.test-support.ts";
 import {
@@ -63,9 +63,12 @@ import { checkSshsig } from "./Sshsig.ts";
 import type { writeSshsig } from "./Sshsig.ts";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -176,7 +179,11 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
     ["a cut blob", armor(unarmor(goodSig).slice(0, -10)), [signer]],
     ["another magic", armor(build({ ...good, magic: utf8("SSHSIH") })), [signer]],
     ["an unknown hash name", armor(build({ ...good, hash: utf8("sha384") })), [signer]],
-    ["a key blob of 31 bytes", armor(build({ ...good, key: shortKey })), [signer, lineFor(shortKey)]],
+    [
+      "a key blob of 31 bytes",
+      armor(build({ ...good, key: shortKey })),
+      [signer, lineFor(shortKey)],
+    ],
     [
       "a signature of 63 bytes",
       armor(build({ ...good, signature: join8(str("ssh-ed25519"), str(goodRaw.slice(0, 63))) })),
@@ -197,8 +204,16 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
       armor(build({ ...good, signature: join8(str("ssh-rsa"), str(goodRaw)) })),
       [signer],
     ],
-    ["armor with its END line cut", Str.replace("-----END SSH SIGNATURE-----\n", "")(goodSig), [signer]],
-    ["armor with its BEGIN line cut", Str.replace("-----BEGIN SSH SIGNATURE-----\n", "")(goodSig), [signer]],
+    [
+      "armor with its END line cut",
+      Str.replace("-----END SSH SIGNATURE-----\n", "")(goodSig),
+      [signer],
+    ],
+    [
+      "armor with its BEGIN line cut",
+      Str.replace("-----BEGIN SSH SIGNATURE-----\n", "")(goodSig),
+      [signer],
+    ],
     ["a body that is not base64", Str.replace("U1NIU0lH", "U1NIU0l!")(goodSig), [signer]],
     ["an empty text", "", [signer]],
   ];
@@ -212,7 +227,9 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
           .filter((n) => n !== 1)
           .map((version) => build({ ...good, version })),
         fc.uint8Array({ minLength: 1 }).map((tail) => build(good, tail)),
-        fc.integer({ min: 1, max: unarmor(goodSig).length }).map((n) => unarmor(goodSig).slice(0, -n)),
+        fc
+          .integer({ min: 1, max: unarmor(goodSig).length })
+          .map((n) => unarmor(goodSig).slice(0, -n)),
         fc
           .uint8Array({ minLength: 6, maxLength: 6 })
           .filter((magic) => base64(magic) !== base64(utf8("SSHSIG")))
@@ -253,7 +270,10 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
           }),
         ),
       ),
-      { ...runs, examples: Arr.map(cases, ([, armored, signers]) => [{ armored, signers: [...signers] }]) },
+      {
+        ...runs,
+        examples: Arr.map(cases, ([, armored, signers]) => [{ armored, signers: [...signers] }]),
+      },
     );
   });
 
@@ -265,9 +285,24 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
           Effect.gen(function* () {
             const key = yield* freshKey(comment);
             const bytes = utf8(body);
-            const sha512 = yield* signedByHand(key.publicKey, signWith(key), "sha512", yield* digest("SHA-512", bytes));
-            const sha256 = yield* signedByHand(key.publicKey, signWith(key), "sha256", yield* digest("SHA-256", bytes));
-            const sha384 = yield* signedByHand(key.publicKey, signWith(key), "sha384", yield* digest("SHA-384", bytes));
+            const sha512 = yield* signedByHand(
+              key.publicKey,
+              signWith(key),
+              "sha512",
+              yield* digest("SHA-512", bytes),
+            );
+            const sha256 = yield* signedByHand(
+              key.publicKey,
+              signWith(key),
+              "sha256",
+              yield* digest("SHA-256", bytes),
+            );
+            const sha384 = yield* signedByHand(
+              key.publicKey,
+              signWith(key),
+              "sha384",
+              yield* digest("SHA-384", bytes),
+            );
             expect(yield* check(sha512, [key.line], body)).toStrictEqual({ signer: key.line });
             expect(yield* check(sha256, [key.line], body)).toStrictEqual({ signer: key.line });
             expect(yield* check(sha384, [key.line], body)).toStrictEqual(refused);
@@ -288,7 +323,9 @@ describe("p27, blobs built by hand from good.sig's bytes", () => {
             Effect.gen(function* () {
               // Signed as "fabrika-other" but labelled "fabrika-client": the space is in the signed bytes.
               const key = yield* freshKey();
-              const raw = yield* signWith(key)(toSign(space, "sha512", yield* digest("SHA-512", utf8(body))));
+              const raw = yield* signWith(key)(
+                toSign(space, "sha512", yield* digest("SHA-512", utf8(body))),
+              );
 
               const armored = armor(
                 build({
@@ -314,15 +351,18 @@ describe("KeyLine", () => {
   it("decodes an ssh-ed25519 line, with or without its comment, and keeps it as given", () =>
     // Plant: use Schema.Trim for KeyLine. Exact decoded-line equality must fail.
     fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 32, maxLength: 32 }), fc.string(), (bytes, comment) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const blob = keyBlob(bytes);
-            const line = lineFor(blob, comment);
-            expect(yield* decodeLine(line)).toBe(line);
-            expect(yield* decodeLine(lineFor(blob))).toBe(lineFor(blob));
-          }),
-        ),
+      fc.asyncProperty(
+        fc.uint8Array({ minLength: 32, maxLength: 32 }),
+        fc.string(),
+        (bytes, comment) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const blob = keyBlob(bytes);
+              const line = lineFor(blob, comment);
+              expect(yield* decodeLine(line)).toBe(line);
+              expect(yield* decodeLine(lineFor(blob))).toBe(lineFor(blob));
+            }),
+          ),
       ),
       { ...runs, examples: [[goodKey, "signer@fabrika.test"]] },
     ));
@@ -393,7 +433,9 @@ describe("p27, each field exactly, never a prefix of it", () => {
   /** A good signature by `key` over `text` under SPACE, then some of its blob's fields swapped. */
   const signedThenSwapped = (key: Key, swap: (raw: Uint8Array) => Partial<Blob>, body = text) =>
     Effect.gen(function* () {
-      const raw = yield* signWith(key)(toSign(SPACE, "sha512", yield* digest("SHA-512", utf8(body))));
+      const raw = yield* signWith(key)(
+        toSign(SPACE, "sha512", yield* digest("SHA-512", utf8(body))),
+      );
 
       return armor(
         build({
@@ -416,7 +458,9 @@ describe("p27, each field exactly, never a prefix of it", () => {
         Effect.runPromise(
           Effect.gen(function* () {
             const key = yield* freshKey();
-            expect(yield* check(yield* signedThenSwapped(key, () => ({}), body), [key.line], body)).toStrictEqual({
+            expect(
+              yield* check(yield* signedThenSwapped(key, () => ({}), body), [key.line], body),
+            ).toStrictEqual({
               signer: key.line,
             });
           }),
@@ -528,9 +572,15 @@ describe("p27, the armor's own words", () => {
 
   // Each the same length as the line it stands in for, so only its words differ.
   const cases: ReadonlyArray<readonly [string, string]> = [
-    ["a bad BEGIN line and a good END line", Str.replace(BEGIN, "-----BEGIN SSH SIGNATURX-----")(goodSig)],
+    [
+      "a bad BEGIN line and a good END line",
+      Str.replace(BEGIN, "-----BEGIN SSH SIGNATURX-----")(goodSig),
+    ],
     ["another kind's BEGIN line", Str.replace(BEGIN, "-----BEGIN PGP SIGNATURE-----")(goodSig)],
-    ["a good BEGIN line and a bad END line", Str.replace(END, "-----END SSH SIGNATURX-----")(goodSig)],
+    [
+      "a good BEGIN line and a bad END line",
+      Str.replace(END, "-----END SSH SIGNATURX-----")(goodSig),
+    ],
     ["another kind's END line", Str.replace(END, "-----END PGP SIGNATURE-----")(goodSig)],
     [
       "both lines bad",
@@ -544,13 +594,20 @@ describe("p27, the armor's own words", () => {
 
   it("refuses changed armor words of the same length", () => {
     // Plant: check marker lengths alone. The changed-marker refusal must fail.
-    const changed = fc.tuple(fc.nat(), fc.integer({ min: 1, max: 127 }), fc.boolean()).map(([place, delta, begin]) => {
-      const word = begin ? BEGIN : END;
-      const at = place % word.length;
-      const swap = String.fromCharCode((Option.getOrThrow(Str.charCodeAt(word, at)) + delta) % 128);
+    const changed = fc
+      .tuple(fc.nat(), fc.integer({ min: 1, max: 127 }), fc.boolean())
+      .map(([place, delta, begin]) => {
+        const word = begin ? BEGIN : END;
+        const at = place % word.length;
+        const swap = String.fromCharCode(
+          (Option.getOrThrow(Str.charCodeAt(word, at)) + delta) % 128,
+        );
 
-      return Str.replace(word, `${Str.slice(0, at)(word)}${swap}${Str.slice(at + 1)(word)}`)(goodSig);
-    });
+        return Str.replace(
+          word,
+          `${Str.slice(0, at)(word)}${swap}${Str.slice(at + 1)(word)}`,
+        )(goodSig);
+      });
 
     return fc.assert(
       fc.asyncProperty(changed, (armored) =>
@@ -573,7 +630,9 @@ describe("a key line's parts and its type", () => {
   const [type = "", key = "", comment = ""] = Str.split(signer, " ");
   it("KeyLine takes runs of spaces and tabs and matches the same key", () => {
     // Plant: normalize the returned signer to two space-separated words. Exact equality fails.
-    const gap = fc.array(fc.constantFrom(" ", "\t"), { minLength: 1 }).map((chars) => Arr.join(chars, ""));
+    const gap = fc
+      .array(fc.constantFrom(" ", "\t"), { minLength: 1 })
+      .map((chars) => Arr.join(chars, ""));
 
     return fc.assert(
       fc.asyncProperty(gap, gap, (before, after) =>
@@ -604,7 +663,9 @@ describe("a key line's parts and its type", () => {
 
   it("KeyLine refuses a different type word and never matches it as a signer", () => {
     // Plant: ignore the outer key type word. Exit.isFailure must become false.
-    const invalid = wrongType.filter((type) => !/\s/.test(type)).map((type) => `${type} ${key} ${comment}`);
+    const invalid = wrongType
+      .filter((type) => !/\s/.test(type))
+      .map((type) => `${type} ${key} ${comment}`);
 
     return fc.assert(
       fc.asyncProperty(invalid, (line) =>
@@ -688,7 +749,11 @@ describe("properties", () => {
         const line = body[r] ?? "";
         const c = col % line.length;
         const changedRow = `${Str.slice(0, c)(line)}${swap}${Str.slice(c + 1)(line)}`;
-        const changed = [lines[0] ?? "", ...Arr.map(body, (x, i) => (i === r ? changedRow : x)), ...lines.slice(-2)];
+        const changed = [
+          lines[0] ?? "",
+          ...Arr.map(body, (x, i) => (i === r ? changedRow : x)),
+          ...lines.slice(-2),
+        ];
         const armored = Arr.join(changed, "\n");
         fc.pre(Buffer.compare(Buffer.from(unarmor(armored)), Buffer.from(unarmor(goodSig))) !== 0);
 
@@ -713,7 +778,10 @@ describe("properties", () => {
           fc.uint8Array({ maxLength: 80 }).map((bytes) => str(bytes)),
           fc.constantFrom("ssh-ed25519", "sha512", "sha256", SPACE, "").map((s) => str(s)),
           fc
-            .tuple(fc.constantFrom(0, 31, 32, 64, 0x7fffffff, 0xffffffff), fc.uint8Array({ maxLength: 8 }))
+            .tuple(
+              fc.constantFrom(0, 31, 32, 64, 0x7fffffff, 0xffffffff),
+              fc.uint8Array({ maxLength: 8 }),
+            )
             .map(([n, bytes]) => join8(u32(n), bytes)),
           fc.constant(good.key).map((k) => str(k)),
         ),
@@ -759,52 +827,66 @@ describe("properties", () => {
 // Plants: changed text, blob fingerprint, namespace, version and signature wrapper.
 it("a proof passes the door's SSHSIG check for its text and key only, and the fingerprint is the door's", async () => {
   await fc.assert(
-    fc.asyncProperty(fc.string(), fc.string(), fc.uint8Array({ minLength: 32, maxLength: 32 }), (text, other, seed) =>
-      Effect.runPromise(
-        Effect.gen(function* () {
-          const key = yield* SshsigTest.identity;
-          const stranger = yield* SshsigTest.identity;
-          const armored = yield* key.proof(text);
+    fc.asyncProperty(
+      fc.string(),
+      fc.string(),
+      fc.uint8Array({ minLength: 32, maxLength: 32 }),
+      (text, other, seed) =>
+        Effect.runPromise(
+          Effect.gen(function* () {
+            const key = yield* SshsigTest.identity;
+            const stranger = yield* SshsigTest.identity;
+            const armored = yield* key.proof(text);
 
-          expect(yield* checkSshsig({ text, armored, space: SPACE, signers: [key.line] })).toEqual({
-            signer: key.line,
-          });
-          expect(yield* checkSshsig({ text, armored, space: SPACE, signers: [stranger.line] })).toEqual({
-            reason: "bad_signature",
-          });
-
-          if (other !== text) {
-            expect(yield* checkSshsig({ text: other, armored, space: SPACE, signers: [key.line] })).toEqual({
+            expect(
+              yield* checkSshsig({ text, armored, space: SPACE, signers: [key.line] }),
+            ).toEqual({
+              signer: key.line,
+            });
+            expect(
+              yield* checkSshsig({ text, armored, space: SPACE, signers: [stranger.line] }),
+            ).toEqual({
               reason: "bad_signature",
             });
-          }
 
-          const raw = Base64Url.decode(key.raw);
-          expect(raw._tag).toBe("Success");
+            if (other !== text) {
+              expect(
+                yield* checkSshsig({ text: other, armored, space: SPACE, signers: [key.line] }),
+              ).toEqual({
+                reason: "bad_signature",
+              });
+            }
 
-          if (raw._tag === "Success") {
-            expect(key.fingerprint).toBe(yield* PublicKey.fingerprint(raw.success));
-            expect(key.line).toBe(yield* PublicKey.line(raw.success));
-          }
+            const raw = Base64Url.decode(key.raw);
+            expect(raw._tag).toBe("Success");
 
-          // ssh-keygen's fingerprint is over the whole blob the key line carries, not the 32 raw bytes.
-          const blob = yield* Effect.fromResult(Base64.decode(Str.slice("ssh-ed25519 ".length)(key.line)));
-          const hashed = yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, blob));
-          expect(key.sshFingerprint).toBe(`SHA256:${Str.replace(/=+$/, "")(Base64.encode(hashed))}`);
-          expect(key.sshFingerprint).not.toBe(key.fingerprint);
+            if (raw._tag === "Success") {
+              expect(key.fingerprint).toBe(yield* PublicKey.fingerprint(raw.success));
+              expect(key.line).toBe(yield* PublicKey.line(raw.success));
+            }
 
-          // A known seed gives the same identity each time, so a saved key keeps its name.
-          const bytes = seed;
-          const once = yield* SshsigTest.identityFrom(bytes);
-          const again = yield* SshsigTest.identityFrom(bytes);
-          expect([again.raw, again.line, again.fingerprint, again.sshFingerprint]).toEqual([
-            once.raw,
-            once.line,
-            once.fingerprint,
-            once.sshFingerprint,
-          ]);
-        }).pipe(Effect.provide(Digest.layerWebCrypto)),
-      ),
+            // ssh-keygen's fingerprint is over the whole blob the key line carries, not the 32 raw bytes.
+            const blob = yield* Effect.fromResult(
+              Base64.decode(Str.slice("ssh-ed25519 ".length)(key.line)),
+            );
+            const hashed = yield* Digest.Digest.use((digest) => digest.digest(Digest.sha256, blob));
+            expect(key.sshFingerprint).toBe(
+              `SHA256:${Str.replace(/=+$/, "")(Base64.encode(hashed))}`,
+            );
+            expect(key.sshFingerprint).not.toBe(key.fingerprint);
+
+            // A known seed gives the same identity each time, so a saved key keeps its name.
+            const bytes = seed;
+            const once = yield* SshsigTest.identityFrom(bytes);
+            const again = yield* SshsigTest.identityFrom(bytes);
+            expect([again.raw, again.line, again.fingerprint, again.sshFingerprint]).toEqual([
+              once.raw,
+              once.line,
+              once.fingerprint,
+              once.sshFingerprint,
+            ]);
+          }).pipe(Effect.provide(Digest.layerWebCrypto)),
+        ),
     ),
     { seed: SEED, numRuns: 100 },
   );

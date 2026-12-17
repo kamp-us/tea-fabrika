@@ -31,8 +31,8 @@ import * as Match from "effect/Match";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Declarations from "./Declarations.ts";
 import * as Setting from "./Fabrika.ts";
 import * as Sources from "./Fabrika.ts";
@@ -69,13 +69,17 @@ const failure = (exit: Exit.Exit<unknown, unknown>) => {
 
   const reason = exit.cause.reasons.find((r) => r._tag === "Fail");
 
-  return reason?._tag === "Fail" && Schema.is(Files.SettingsError)(reason.error) ? reason.error : "not a SettingsError";
+  return reason?._tag === "Fail" && Schema.is(Files.SettingsError)(reason.error)
+    ? reason.error
+    : "not a SettingsError";
 };
 
 // A word no setting uses, for unknown keys and tables.
 const unknown = fc
   .stringMatching(/^[a-z][a-z0-9]{1,6}$/)
-  .filter((w) => !["instance", "port", "fabrika", "pack", "ledger", "limits", "review"].includes(w));
+  .filter(
+    (w) => !["instance", "port", "fabrika", "pack", "ledger", "limits", "review"].includes(w),
+  );
 
 const entry = fc.oneof(
   fc.record({ _tag: fc.constant("port" as const), port: fc.integer({ min: 1, max: 65535 }) }),
@@ -88,7 +92,11 @@ const entry = fc.oneof(
     ),
   }),
   fc.record({ _tag: fc.constant("version" as const) }),
-  fc.record({ _tag: fc.constant("sibling" as const), key: unknown, raw: fc.constantFrom("1", '"x"', "true") }),
+  fc.record({
+    _tag: fc.constant("sibling" as const),
+    key: unknown,
+    raw: fc.constantFrom("1", '"x"', "true"),
+  }),
   fc.record({ _tag: fc.constant("table" as const), name: unknown, empty: fc.boolean() }),
 );
 
@@ -137,7 +145,8 @@ const allowed = (entries: ReadonlyArray<Entry>, file: "repo" | "person") => {
 };
 
 const scopeOnly = (entries: ReadonlyArray<Entry>, file: "repo" | "person") =>
-  entries.length > 0 && entries.every((e) => (file === "repo" ? e._tag === "port" : e._tag === "version"));
+  entries.length > 0 &&
+  entries.every((e) => (file === "repo" ? e._tag === "port" : e._tag === "version"));
 
 describe("L7, every file is strict and whole, and a key outside its file's scope fails", () => {
   it("both files pass only when every key in each is declared, valid and in scope", () => {
@@ -148,7 +157,10 @@ describe("L7, every file is strict and whole, and a key outside its file's scope
         const exit = await validate(text(repo), text(person), "1.2.3");
         const ok = allowed(repo, "repo") && allowed(person, "person");
         const error = failure(exit);
-        expect(Schema.is(Files.SettingsError)(error), `repo:\n${text(repo)}\nperson:\n${text(person)}`).toBe(!ok);
+        expect(
+          Schema.is(Files.SettingsError)(error),
+          `repo:\n${text(repo)}\nperson:\n${text(person)}`,
+        ).toBe(!ok);
         expect(Exit.isSuccess(exit)).toBe(ok);
 
         // A file whose only fault is a key the other file owns says so.
@@ -156,7 +168,9 @@ describe("L7, every file is strict and whole, and a key outside its file's scope
           (allowed(repo, "repo") && scopeOnly(person, "person")) ||
           (allowed(person, "person") && scopeOnly(repo, "repo"));
 
-        expect(!scope || (Schema.is(Files.SettingsError)(error) && error.reason === "scope")).toBe(true);
+        expect(!scope || (Schema.is(Files.SettingsError)(error) && error.reason === "scope")).toBe(
+          true,
+        );
       }),
       check,
     );
@@ -187,27 +201,47 @@ it("T753 L3 file bytes keep exact values and origins through checked snapshots a
         const expected = BigInt(v.count) * v.unit.scale + (v.half ? v.unit.scale / 2n : 0n);
         const spelling = `${v.count}${v.half ? ".5" : ""} ${v.unit.name}`;
         const tree = { limits: { record: spelling } };
-        const decoded = Schema.decodeUnknownExit(Files.schema(group, v.file))(tree, { onExcessProperty: "error" });
+        const decoded = Schema.decodeUnknownExit(Files.schema(group, v.file))(tree, {
+          onExcessProperty: "error",
+        });
         expect(Exit.isSuccess(decoded)).toBe(true);
 
         if (Exit.isSuccess(decoded)) {
           expect(decoded.value).toEqual({ limits: { record: ByteSize.bytes(expected) } });
         }
 
-        for (const invalid of [Number(expected), String(expected), "0.1 KiB", `${v.count} KB`, `1e3 ${v.unit.name}`]) {
+        for (const invalid of [
+          Number(expected),
+          String(expected),
+          "0.1 KiB",
+          `${v.count} KB`,
+          `1e3 ${v.unit.name}`,
+        ]) {
           expect(
-            Exit.isFailure(Schema.decodeUnknownExit(Files.schema(group, v.file))({ limits: { record: invalid } })),
+            Exit.isFailure(
+              Schema.decodeUnknownExit(Files.schema(group, v.file))({
+                limits: { record: invalid },
+              }),
+            ),
           ).toBe(true);
         }
 
         const exit = await Effect.runPromiseExit(
           Effect.gen(function* () {
             const toml = yield* Toml;
-            const document = yield* toml.parse(`[limits]\nrecord = ${Formatter.formatJson(spelling)}\n`);
+            const document = yield* toml.parse(
+              `[limits]\nrecord = ${Formatter.formatJson(spelling)}\n`,
+            );
 
             const files = {
-              repo: { file: REPO, document: v.file === "repo" ? document : { value: {}, spans: [] } },
-              person: { file: PERSON, document: v.file === "person" ? document : { value: {}, spans: [] } },
+              repo: {
+                file: REPO,
+                document: v.file === "repo" ? document : { value: {}, spans: [] },
+              },
+              person: {
+                file: PERSON,
+                document: v.file === "person" ? document : { value: {}, spans: [] },
+              },
             };
 
             yield* Files.validate(group, files, { version: "1.2.3" });
@@ -293,7 +327,12 @@ describe("L8, the version refusal comes first, and a supported version goes on",
           const exit = await validate(repo, COMPANION[other]!.person, running.join("."));
 
           const error = failure(exit);
-          const got = error === undefined ? "started" : Schema.is(Files.SettingsError)(error) ? error.reason : error;
+          const got =
+            error === undefined
+              ? "started"
+              : Schema.is(Files.SettingsError)(error)
+                ? error.reason
+                : error;
           // Newer: the refusal. Otherwise the companion's own error, or a clean pass with none.
           expect(
             newer
@@ -313,19 +352,28 @@ describe("L10, the three S5 messages, word for word", () => {
   // The person's file of settings.md "The design", cut to the keys slice 1 declares, so line 5 is
   // the port's line.
   const person = (line: string) =>
-    ["# ~/.fabrika/fabrika.toml, the person's", "#:schema ./person.json", "", "[instance]", line, ""].join("\n");
+    [
+      "# ~/.fabrika/fabrika.toml, the person's",
+      "#:schema ./person.json",
+      "",
+      "[instance]",
+      line,
+      "",
+    ].join("\n");
 
-  it.live("format: a port out of range names the file, line, key, value and the rule, and stops", () =>
-    Effect.gen(function* () {
-      // format: settings.md S5 gives these words, and a person reads them at start.
-      const exit = yield* Effect.exit(validation("", person("port = 70000"), "0.0.0"));
-      expect(failure(exit)).toMatchObject({
-        reason: "invalid",
-        message:
-          "~/.fabrika/fabrika.toml, line 5: instance.port = 70000 is not a port.\n" +
-          "  A port is a whole number from 1 to 65535. The instance did not start.",
-      });
-    }),
+  it.live(
+    "format: a port out of range names the file, line, key, value and the rule, and stops",
+    () =>
+      Effect.gen(function* () {
+        // format: settings.md S5 gives these words, and a person reads them at start.
+        const exit = yield* Effect.exit(validation("", person("port = 70000"), "0.0.0"));
+        expect(failure(exit)).toMatchObject({
+          reason: "invalid",
+          message:
+            "~/.fabrika/fabrika.toml, line 5: instance.port = 70000 is not a port.\n" +
+            "  A port is a whole number from 1 to 65535. The instance did not start.",
+        });
+      }),
   );
 
   it.live("format: a typo names the key and offers the key it meant, and stops", () =>
@@ -357,7 +405,11 @@ describe("L10, the three S5 messages, word for word", () => {
   it("a typo in the repo's file is never offered a person-only key", () => {
     // One edit away from `port`: each is a typo of a key the repo's file may not set.
     const typo = fc
-      .tuple(fc.nat(3), fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz"), fc.constantFrom("swap", "add", "drop"))
+      .tuple(
+        fc.nat(3),
+        fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz"),
+        fc.constantFrom("swap", "add", "drop"),
+      )
       .map(([at, letter, edit]) => {
         const word = "port";
 
@@ -375,8 +427,12 @@ describe("L10, the three S5 messages, word for word", () => {
         const error = failure(exit);
         expect(error).toMatchObject({ reason: "unknown" });
         // The whole key, so the typo `instance.portt` itself is not counted as the offer.
-        expect(Schema.is(Files.SettingsError)(error) ? error.message : "").not.toMatch(/instance\.port(?![a-z0-9-])/);
-        expect(Schema.is(Files.SettingsError)(error) ? error.message : "").toContain(`instance.${key}`);
+        expect(Schema.is(Files.SettingsError)(error) ? error.message : "").not.toMatch(
+          /instance\.port(?![a-z0-9-])/,
+        );
+        expect(Schema.is(Files.SettingsError)(error) ? error.message : "").toContain(
+          `instance.${key}`,
+        );
       }),
       check,
     );
@@ -412,7 +468,12 @@ const segment = fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/);
 const scopes = fc.constantFrom<Setting.Scope>(["person"], ["repo"], ["person", "repo"]);
 
 const declared = fc.uniqueArray(
-  fc.record({ table: segment, key: segment, kind: fc.constantFrom<Kind>("port", "word", "flag"), scope: scopes }),
+  fc.record({
+    table: segment,
+    key: segment,
+    kind: fc.constantFrom<Kind>("port", "word", "flag"),
+    scope: scopes,
+  }),
   { minLength: 1, maxLength: 4, selector: (d) => `${d.table}.${d.key}` },
 );
 
@@ -443,7 +504,10 @@ const document = (ds: Declared) =>
       ...ds.map((d) =>
         fc.oneof(
           fc.constant({ _tag: "absent" as const }),
-          KINDS[d.kind].valid.map((value: number | string | boolean) => ({ _tag: "valid" as const, value })),
+          KINDS[d.kind].valid.map((value: number | string | boolean) => ({
+            _tag: "valid" as const,
+            value,
+          })),
           KINDS[d.kind].invalid.map((value) => ({ _tag: "invalid" as const, value })),
         ),
       ),
@@ -451,7 +515,10 @@ const document = (ds: Declared) =>
     // Write an empty table for each of the file's tables that holds no value.
     empty: fc.boolean(),
     stray: fc.option(
-      fc.record({ table: fc.option(fc.constantFrom(...ds.map((d) => d.table)), { nil: undefined }), key: segment }),
+      fc.record({
+        table: fc.option(fc.constantFrom(...ds.map((d) => d.table)), { nil: undefined }),
+        key: segment,
+      }),
       { nil: undefined },
     ),
   });
@@ -526,7 +593,10 @@ describe("T730 L2, a file's schema keeps omitted tables and empty files valid, a
     fc.assert(
       fc.property(declared, fc.constantFrom<Setting.File>("person", "repo"), (ds, file) => {
         for (const group of [grouped(ds), Declarations.all]) {
-          const exit = Schema.decodeUnknownExit(Files.schema(group, file))({}, { onExcessProperty: "error" });
+          const exit = Schema.decodeUnknownExit(Files.schema(group, file))(
+            {},
+            { onExcessProperty: "error" },
+          );
           expect(exit).toEqual(Exit.succeed({}));
         }
       }),

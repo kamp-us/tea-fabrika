@@ -12,9 +12,9 @@ Effect's `ErrorReporter`, and the process keeps going; a defect ends it). It bui
 `.kalfa/quests/kalfa-program-2126-PLAN.md`. It lands as one pull request.
 
 ```ts
+import { Journal, Program, State } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Effect, ErrorReporter, Schema, Stream } from "effect";
-import { Journal, Program, State } from "@kalfa/program";
 
 class Busy extends Schema.TaggedError<Busy>()("Busy", { id: Schema.Finite }) {}
 const Seen = State.make("seen", { schema: Schema.Finite, defaultValue: () => 0 });
@@ -23,8 +23,8 @@ const tally = Program.make("tally").pipe(
   Program.inputs(Schema.Finite, function* (n) {
     yield* Seen.update((s) => s + n);
     if (n === 5) return yield* new Busy({ id: n }); // a typed error: this step's write is dropped, the error is reported
-    if (n === 9) return yield* Effect.die("bad");    // a defect: the process ends with this Cause
-    if (n === 0) return yield* Effect.interrupt;     // interrupts itself: a defect too (D1)
+    if (n === 9) return yield* Effect.die("bad"); // a defect: the process ends with this Cause
+    if (n === 0) return yield* Effect.interrupt; // interrupts itself: a defect too (D1)
   }),
   Program.outputs(Schema.Finite, function* () {
     return yield* Seen;
@@ -35,10 +35,10 @@ const tally = Program.make("tally").pipe(
 
 Stream.make(1, 5, 1).pipe(
   tally(),
-  Stream.runCollect,                                  // [1, 2]: one output per step that ended well
-  Effect.timeout("1 minute"),                         // the time limit is plain Effect
+  Stream.runCollect, // [1, 2]: one output per step that ended well
+  Effect.timeout("1 minute"), // the time limit is plain Effect
   Effect.provide(Journal.layerMemory),
-  Effect.provide(ErrorReporter.layer([myReporter])),  // the app's reporters hear Busy({ id: 5 }) once
+  Effect.provide(ErrorReporter.layer([myReporter])), // the app's reporters hear Busy({ id: 5 }) once
 );
 ```
 
@@ -51,7 +51,7 @@ No doubt here needs the owner. Each is a call this plan takes and builds on.
   `kalfa/program/src/internal/step.ts:192` turns an interrupt-only Cause back into an interrupt, tea drops an
   interrupt-only cell without a word, and the run then shows outputs as if the step had ended well. The settled
   records decide it, so it is not an owner question:
-  - Program's glossary has two kinds of failure. An **Error** is a *typed* failure, and only it keeps the process
+  - Program's glossary has two kinds of failure. An **Error** is a _typed_ failure, and only it keeps the process
     going. A **Defect** is "a failure no type expects. It stops the process." A self-interrupt is in no step's error
     type, so it is a defect.
   - Decision 0005 says "only a defect stops it", and the glossary's **Step** keeps writes "when it ends well". A
@@ -69,6 +69,7 @@ No doubt here needs the owner. Each is a call this plan takes and builds on.
   stream's end: a Die, so that it reaches others as the exit reason `defect` and a supervisor restarts it
   (decision 0007), rather than the interrupt Cause as it was, which a supervisor would read as a deliberate stop.
   What would settle it: the lead's read. Changing it later is one line and one law row (E3).
+
 - **D2. A Cause is sorted in one order: a defect anywhere first, then a typed error, then the rest (90%).** A Cause
   with a Die is a defect, even beside a typed error. A Cause with a Fail and no Die is a typed error, even with an
   interrupt beside it. Anything else is D1's defect. This is Effect's own rule for recovering from a failure: "If the
@@ -145,7 +146,7 @@ input.pipe(
     Effect.gen(function* () {
       yield* live.dispatch(arrival(message)).pipe(Effect.orDie);
       const cause = failure;
-      failure = undefined;                 // one step's failure is read once
+      failure = undefined; // one step's failure is read once
       return cause === undefined ? yield* outputs() : yield* classify(parts.name, cause);
     }),
   ),
@@ -153,11 +154,14 @@ input.pipe(
 );
 
 /** What a failed step does to its process (D2's order). */
-const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<ReadonlyArray<never>, unknown> =>
+const classify = (
+  program: string,
+  cause: Cause.Cause<unknown>,
+): Effect.Effect<ReadonlyArray<never>, unknown> =>
   Cause.hasDies(cause)
-    ? Effect.failCause(cause)                                   // a defect: the stream ends with the step's Cause
+    ? Effect.failCause(cause) // a defect: the stream ends with the step's Cause
     : Cause.hasFails(cause)
-      ? ErrorReporter.report(cause).pipe(Effect.as([]))        // a typed error: reported, nothing shown, go on
+      ? ErrorReporter.report(cause).pipe(Effect.as([])) // a typed error: reported, nothing shown, go on
       : Effect.die(new Error(`program ${program}: a step interrupted itself`, { cause })); // D1
 ```
 
@@ -165,7 +169,7 @@ const classify = (program: string, cause: Cause.Cause<unknown>): Effect.Effect<R
 
 ```ts
 // The guard goes: every failure of the body, an interrupt-only one too, leaves as StepFailed with its whole Cause.
-Effect.catchCause((cause) => Effect.die(new StepFailed({ cause })))
+Effect.catchCause((cause) => Effect.die(new StepFailed({ cause })));
 ```
 
 - A step's `program.step` span stays inside the catch, so Effect ends it with the step's own exit: the typed error, the
@@ -191,11 +195,11 @@ Effect.catchCause((cause) => Effect.die(new StepFailed({ cause })))
 
 ### How a process stops, inside one place
 
-| Stop | How the app writes it | What the process does |
-|---|---|---|
-| gentle | the input stream ends | the last step runs to its end, its output is shown, then the run and its span end well |
-| hard | the stream's fiber is interrupted | the step in flight is interrupted at once, its writes are dropped, nothing is shown or reported |
-| time limit | `Effect.timeout` around the run | as the hard stop, and the run fails with `Cause.TimeoutError` |
+| Stop       | How the app writes it             | What the process does                                                                           |
+| ---------- | --------------------------------- | ----------------------------------------------------------------------------------------------- |
+| gentle     | the input stream ends             | the last step runs to its end, its output is shown, then the run and its span end well          |
+| hard       | the stream's fiber is interrupted | the step in flight is interrupted at once, its writes are dropped, nothing is shown or reported |
+| time limit | `Effect.timeout` around the run   | as the hard stop, and the run fails with `Cause.TimeoutError`                                   |
 
 ## One value traced
 
@@ -236,31 +240,31 @@ journal is memory and every stop is plain Effect. A reporter is Effect's `ErrorR
 `ErrorReporter.layer`, kept in test support, which records each Cause it hears. "Nothing saved" is read from 2126's
 recording journal.
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| E1, a typed error is reported and the process goes on: for every generated run whose steps end well or with a typed error, the stream ends well; it emits one output after each step that ended well and none after a failed one; each output equals `expected`, which skips the failed steps' writes, so a step after a failed one reads the values from before it; no save ever holds a failed step's writes; the reporter hears each failed step's error exactly once, in order, and nothing else. 200 runs | test | Effect Arbitrary: draws | emit outputs after a failed step: (t) red; fold a failed step's writes: (w) red; never clear the kept failure after reading it: (r) red, the good step after two failed ones is taken as failed; sort `Cause.hasInterrupts` before `Cause.hasFails`: (i) red; fail the stream at its end when a step failed: (g) red | kalfa/program/src/Program.test.ts |
-| E2, a defect ends the process: a step whose Cause holds a defect, alone or beside a typed error, ends the stream with that step's Cause, untouched; no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing. 100 runs | test | Effect Arbitrary: draws | sort `Cause.hasFails` before `Cause.hasDies`: (m) red, it is reported and the run goes on; report every failure the engine's sink hears: (d) red | kalfa/program/src/Program.test.ts |
-| E3, a step that interrupts itself is a defect (D1): a step whose Cause is interrupt-only ends the stream with a defect whose message is `program <program>: a step interrupted itself` and whose `cause` is the step's Cause; no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing. 100 runs | test | Effect Arbitrary: draws | keep 2126's guard, which turns an interrupt-only Cause back into an interrupt: (s) red, an output follows; tell a self-interrupt by the step fiber's own id in `Cause.interruptors`: (c) red | kalfa/program/src/Program.test.ts |
-| S2, a step's span records how it ended: for every generated run, each `program.step` span ends with a success exit when the step ended well, with a failure holding the same typed error for (t), with the same defect for (d), and with an interrupt for (s); the `program.run` span ends well when only typed errors happened. 100 runs | test | Effect Arbitrary: draws | wrap the `program.step` span around the catch, so it ends with `StepFailed`: (t) red | kalfa/program/src/Spans.test.ts |
-| G1, the gentle stop: for every generated run, when the input stream ends the process ends after its last step: that step's output is the last element, every message was a step, and the run span has ended. 100 runs | test | Effect Arbitrary: draws | end the run when the input ends without waiting for the last `dispatch`: red, the last output is missing | kalfa/program/src/Stop.test.ts |
-| G2, the hard stop: a run forked in a scope, whose step writes and then waits on a `Deferred` that never completes, is interrupted with `Fiber.interrupt`: the interrupt returns with the step's own `Effect.onInterrupt` already run, the fiber's exit is interrupt-only and holds no defect, nothing of that step is saved, nothing more is emitted, and the reporter hears nothing. 100 runs | test | Effect Arbitrary: draws | turn the run's interrupt into a defect: (x) red; report every failure the engine's sink hears: (x) red; save the step's buffer in an `Effect.onInterrupt` finalizer: (x) red; make the step cell uninterruptible: (x) red, the interrupt never returns | kalfa/program/src/Stop.test.ts |
-| G3, the time limit: the same run under `Effect.timeout(limit)` on Effect's `TestClock`, after earlier steps ended well: moving the clock past the limit fails the run with `Cause.TimeoutError`; the earlier steps' outputs and saves are kept, nothing of the waiting step is saved, and the reporter hears nothing. 100 runs | test | Effect Arbitrary: draws | save the step's buffer in an `Effect.onInterrupt` finalizer: (l) red; make the step cell uninterruptible: (l) red, the limit waits on the step | kalfa/program/src/Stop.test.ts |
-| T10, the stream's error is the input's alone: the hacker's stream has error `never`; a program whose step fails with `"no"`, run on an input of error `"in"`, gives a stream of error exactly `"in"` | type | type | return `E \| E2` from the run call: both lines red | kalfa/program/src/Program.types.test.ts |
-| T1 and T8, changed: T1's stream error line reads `never`; T8 compares the two programs' error type parameter `E`, since the stream no longer carries it, and both are `"no"` | type | type | keep only the generator overload: the Effect line fails, red (2126's plant) | kalfa/program/src/Program.types.test.ts |
-| R1, changed: its typed-failure ending moves to E1; the rest of R1 stands as 2126 wrote it | test | Effect Arbitrary: draws | keep a failed step's writes: red (2126's plant) | kalfa/program/src/Program.test.ts |
-| P2, unchanged: the root exports exactly `Program`, `State` and `Journal`, and `Program`'s keys are exactly `make`, `inputs` and `outputs` | scenario: the package's source at head | scenario: the source files at head | add an `errors` key to `Program`: red; export an `Errors` service from the root: red | kalfa/program/src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind                                   | Generator                          | Plant                                                                                                                                                                                                                                                                                                                | Where                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| E1, a typed error is reported and the process goes on: for every generated run whose steps end well or with a typed error, the stream ends well; it emits one output after each step that ended well and none after a failed one; each output equals `expected`, which skips the failed steps' writes, so a step after a failed one reads the values from before it; no save ever holds a failed step's writes; the reporter hears each failed step's error exactly once, in order, and nothing else. 200 runs | test                                   | Effect Arbitrary: draws            | emit outputs after a failed step: (t) red; fold a failed step's writes: (w) red; never clear the kept failure after reading it: (r) red, the good step after two failed ones is taken as failed; sort `Cause.hasInterrupts` before `Cause.hasFails`: (i) red; fail the stream at its end when a step failed: (g) red | kalfa/program/src/Program.test.ts       |
+| E2, a defect ends the process: a step whose Cause holds a defect, alone or beside a typed error, ends the stream with that step's Cause, untouched; no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing. 100 runs                                                                                                                                                                                                                                                 | test                                   | Effect Arbitrary: draws            | sort `Cause.hasFails` before `Cause.hasDies`: (m) red, it is reported and the run goes on; report every failure the engine's sink hears: (d) red                                                                                                                                                                     | kalfa/program/src/Program.test.ts       |
+| E3, a step that interrupts itself is a defect (D1): a step whose Cause is interrupt-only ends the stream with a defect whose message is `program <program>: a step interrupted itself` and whose `cause` is the step's Cause; no output follows it, no later step runs, nothing of it is saved, and the reporter hears nothing. 100 runs                                                                                                                                                                       | test                                   | Effect Arbitrary: draws            | keep 2126's guard, which turns an interrupt-only Cause back into an interrupt: (s) red, an output follows; tell a self-interrupt by the step fiber's own id in `Cause.interruptors`: (c) red                                                                                                                         | kalfa/program/src/Program.test.ts       |
+| S2, a step's span records how it ended: for every generated run, each `program.step` span ends with a success exit when the step ended well, with a failure holding the same typed error for (t), with the same defect for (d), and with an interrupt for (s); the `program.run` span ends well when only typed errors happened. 100 runs                                                                                                                                                                      | test                                   | Effect Arbitrary: draws            | wrap the `program.step` span around the catch, so it ends with `StepFailed`: (t) red                                                                                                                                                                                                                                 | kalfa/program/src/Spans.test.ts         |
+| G1, the gentle stop: for every generated run, when the input stream ends the process ends after its last step: that step's output is the last element, every message was a step, and the run span has ended. 100 runs                                                                                                                                                                                                                                                                                          | test                                   | Effect Arbitrary: draws            | end the run when the input ends without waiting for the last `dispatch`: red, the last output is missing                                                                                                                                                                                                             | kalfa/program/src/Stop.test.ts          |
+| G2, the hard stop: a run forked in a scope, whose step writes and then waits on a `Deferred` that never completes, is interrupted with `Fiber.interrupt`: the interrupt returns with the step's own `Effect.onInterrupt` already run, the fiber's exit is interrupt-only and holds no defect, nothing of that step is saved, nothing more is emitted, and the reporter hears nothing. 100 runs                                                                                                                 | test                                   | Effect Arbitrary: draws            | turn the run's interrupt into a defect: (x) red; report every failure the engine's sink hears: (x) red; save the step's buffer in an `Effect.onInterrupt` finalizer: (x) red; make the step cell uninterruptible: (x) red, the interrupt never returns                                                               | kalfa/program/src/Stop.test.ts          |
+| G3, the time limit: the same run under `Effect.timeout(limit)` on Effect's `TestClock`, after earlier steps ended well: moving the clock past the limit fails the run with `Cause.TimeoutError`; the earlier steps' outputs and saves are kept, nothing of the waiting step is saved, and the reporter hears nothing. 100 runs                                                                                                                                                                                 | test                                   | Effect Arbitrary: draws            | save the step's buffer in an `Effect.onInterrupt` finalizer: (l) red; make the step cell uninterruptible: (l) red, the limit waits on the step                                                                                                                                                                       | kalfa/program/src/Stop.test.ts          |
+| T10, the stream's error is the input's alone: the hacker's stream has error `never`; a program whose step fails with `"no"`, run on an input of error `"in"`, gives a stream of error exactly `"in"`                                                                                                                                                                                                                                                                                                           | type                                   | type                               | return `E \| E2` from the run call: both lines red                                                                                                                                                                                                                                                                   | kalfa/program/src/Program.types.test.ts |
+| T1 and T8, changed: T1's stream error line reads `never`; T8 compares the two programs' error type parameter `E`, since the stream no longer carries it, and both are `"no"`                                                                                                                                                                                                                                                                                                                                   | type                                   | type                               | keep only the generator overload: the Effect line fails, red (2126's plant)                                                                                                                                                                                                                                          | kalfa/program/src/Program.types.test.ts |
+| R1, changed: its typed-failure ending moves to E1; the rest of R1 stands as 2126 wrote it                                                                                                                                                                                                                                                                                                                                                                                                                      | test                                   | Effect Arbitrary: draws            | keep a failed step's writes: red (2126's plant)                                                                                                                                                                                                                                                                      | kalfa/program/src/Program.test.ts       |
+| P2, unchanged: the root exports exactly `Program`, `State` and `Journal`, and `Program`'s keys are exactly `make`, `inputs` and `outputs`                                                                                                                                                                                                                                                                                                                                                                      | scenario: the package's source at head | scenario: the source files at head | add an `errors` key to `Program`: red; export an `Errors` service from the root: red                                                                                                                                                                                                                                 | kalfa/program/src/Package.test.ts       |
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-|---|---|
-| No `Program.errors` pipe is exported: a program has `init`, `inputs` and `outputs` only | P2 (`init` is 2127's) |
-| A typed error from a step drops that step's writes; the next message is handled from the values before it | E1 |
-| A typed error is reported through Effect's `ErrorReporter`; no `Errors` service of our own exists, and no stream of one process's typed errors is exported | E1, T10, P2 |
-| A defect ends the process and fails the stream with the defect's cause | E2, E3 |
-| Ending the input stream ends the process after its last step; interrupting the fiber ends it at once; `Effect.timeout` around the run is the time limit; no stop call is exported | G1, G2, G3, P2 |
-| A step's span records its typed error or defect | S2 |
-| The ticket's comment: what a self-interrupted step means, with a law | E3, D1 |
+| Criterion                                                                                                                                                                         | Laws                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| No `Program.errors` pipe is exported: a program has `init`, `inputs` and `outputs` only                                                                                           | P2 (`init` is 2127's) |
+| A typed error from a step drops that step's writes; the next message is handled from the values before it                                                                         | E1                    |
+| A typed error is reported through Effect's `ErrorReporter`; no `Errors` service of our own exists, and no stream of one process's typed errors is exported                        | E1, T10, P2           |
+| A defect ends the process and fails the stream with the defect's cause                                                                                                            | E2, E3                |
+| Ending the input stream ends the process after its last step; interrupting the fiber ends it at once; `Effect.timeout` around the run is the time limit; no stop call is exported | G1, G2, G3, P2        |
+| A step's span records its typed error or defect                                                                                                                                   | S2                    |
+| The ticket's comment: what a self-interrupted step means, with a law                                                                                                              | E3, D1                |
 
 ## What later tickets need from this
 
@@ -274,21 +278,21 @@ recording journal.
 
 ## Files
 
-| File | Owner | Product lines expected | What |
-|---|---|---|---|
-| kalfa/program/src/internal/process.ts | build | 25 | the run loop reads and clears the kept failure, and `classify` sorts it (D2): report, end with the Cause, or D1's defect; its doc comment |
-| kalfa/program/src/internal/step.ts | build | 3 | the interrupt guard goes; `runStep`'s doc comment says every failure leaves as `StepFailed` |
-| kalfa/program/src/Program.ts | build | 4 | the run call's stream error is `E2`; the module comment says what a failed step does now |
-| kalfa/program/src/index.ts | build | 2 | the module comment: typed errors that keep a process going are in this slice |
-| kalfa/program/README.md | build | docs | "What a failed step does" rewritten (typed error, defect, self-interrupt, the reporter and its one-report-per-object rule); a new "How a process stops" section with the three stops |
-| kalfa/program/GLOSSARY.md | build | docs | the Defect line: "A failure no type expects, a step that interrupts itself among them. It stops the process." |
-| .kalfa/decisions/0005-program-is-program-make.md | build | docs | reword only the `Program.errors` clause and "A typed error goes to `errors`", each with a pointer to decision 0068 and the answer on #1900 |
-| kalfa/program/src/Program.test.ts | tests | tests | E1, E2, E3; R1's typed-failure ending moved to E1 |
-| kalfa/program/src/Stop.test.ts | tests | tests | G1, G2, G3, new |
-| kalfa/program/src/Spans.test.ts | tests | tests | S2 |
-| kalfa/program/src/Program.types.test.ts | tests | tests | T10; T1's and T8's error lines |
-| kalfa/program/src/Program.test-support.ts | tests | tests | the new endings and run shapes in `draws`, `expected` going on after a failed step, the recording reporter, the waiting step |
-| kalfa/program/src/Package.test.ts | tests | tests | P2, unchanged; read for the criteria |
+| File                                             | Owner | Product lines expected | What                                                                                                                                                                                 |
+| ------------------------------------------------ | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| kalfa/program/src/internal/process.ts            | build | 25                     | the run loop reads and clears the kept failure, and `classify` sorts it (D2): report, end with the Cause, or D1's defect; its doc comment                                            |
+| kalfa/program/src/internal/step.ts               | build | 3                      | the interrupt guard goes; `runStep`'s doc comment says every failure leaves as `StepFailed`                                                                                          |
+| kalfa/program/src/Program.ts                     | build | 4                      | the run call's stream error is `E2`; the module comment says what a failed step does now                                                                                             |
+| kalfa/program/src/index.ts                       | build | 2                      | the module comment: typed errors that keep a process going are in this slice                                                                                                         |
+| kalfa/program/README.md                          | build | docs                   | "What a failed step does" rewritten (typed error, defect, self-interrupt, the reporter and its one-report-per-object rule); a new "How a process stops" section with the three stops |
+| kalfa/program/GLOSSARY.md                        | build | docs                   | the Defect line: "A failure no type expects, a step that interrupts itself among them. It stops the process."                                                                        |
+| .kalfa/decisions/0005-program-is-program-make.md | build | docs                   | reword only the `Program.errors` clause and "A typed error goes to `errors`", each with a pointer to decision 0068 and the answer on #1900                                           |
+| kalfa/program/src/Program.test.ts                | tests | tests                  | E1, E2, E3; R1's typed-failure ending moved to E1                                                                                                                                    |
+| kalfa/program/src/Stop.test.ts                   | tests | tests                  | G1, G2, G3, new                                                                                                                                                                      |
+| kalfa/program/src/Spans.test.ts                  | tests | tests                  | S2                                                                                                                                                                                   |
+| kalfa/program/src/Program.types.test.ts          | tests | tests                  | T10; T1's and T8's error lines                                                                                                                                                       |
+| kalfa/program/src/Program.test-support.ts        | tests | tests                  | the new endings and run shapes in `draws`, `expected` going on after a failed step, the recording reporter, the waiting step                                                         |
+| kalfa/program/src/Package.test.ts                | tests | tests                  | P2, unchanged; read for the criteria                                                                                                                                                 |
 
 ## Existing tools
 

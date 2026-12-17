@@ -6,6 +6,7 @@ import * as Ref from "@kalfa/git/Ref";
  */
 import * as GitHub from "@kalfa/github";
 import { Schema } from "effect";
+
 import { CommentId, Link as CommentLink } from "../Comment.ts";
 
 const Account = Schema.Struct({ id: Schema.Int, login: Schema.String });
@@ -57,7 +58,9 @@ export type Pull = typeof Pull.Type;
  *
  * @category routes
  */
-export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", { success: Pull });
+export const GetPull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+  success: Pull,
+});
 
 /** Reads the current state that close uses to select its next step. */
 export const GetClosePull = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
@@ -113,7 +116,13 @@ export const ListReviews = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_n
   ),
 });
 
-export const UnfinishedRunStatus = Schema.Literals(["queued", "in_progress", "requested", "waiting", "pending"]);
+export const UnfinishedRunStatus = Schema.Literals([
+  "queued",
+  "in_progress",
+  "requested",
+  "waiting",
+  "pending",
+]);
 
 // Check the date as written before DateTime can roll an impossible day forward or apply an offset.
 const CheckTime = Schema.String.check(
@@ -185,7 +194,10 @@ export const PullNumber = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_nu
  * @category routes
  */
 export const GetIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
-  success: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Struct({})) }),
+  success: Schema.Struct({
+    number: Schema.Int,
+    pull_request: Schema.optionalKey(Schema.Struct({})),
+  }),
 });
 
 /**
@@ -205,7 +217,9 @@ export const IssueRow = Schema.Struct({
   state: Schema.Literals(["open", "closed"]),
   // GitHub's description lists four words; the adapter closes them, so a word GitHub adds later is its to refuse.
   state_reason: Schema.optionalKey(Schema.Unknown),
-  labels: Schema.Array(Schema.Union([Schema.String, Schema.Struct({ name: Schema.optionalKey(Schema.String) })])),
+  labels: Schema.Array(
+    Schema.Union([Schema.String, Schema.Struct({ name: Schema.optionalKey(Schema.String) })]),
+  ),
   milestone: Schema.NullOr(Schema.Struct({ number: Schema.Int, title: Schema.String })),
   assignees: Schema.optionalKey(Schema.NullOr(Schema.Array(Account))),
   created_at: Schema.DateTimeUtcFromString,
@@ -244,7 +258,9 @@ export const ListIssues = GitHub.route("GET /repos/{owner}/{repo}/issues", {
  *
  * @category routes
  */
-export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", { success: IssueRow });
+export const ReadIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+  success: IssueRow,
+});
 
 /**
  * A comment as both comment lists answer it, only the fields Code hosting reads. GitHub lists pull request conversation comments here
@@ -292,15 +308,18 @@ export const ListRepoComments = GitHub.route("GET /repos/{owner}/{repo}/issues/c
  *
  * @category routes
  */
-export const ListIssueComments = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-  successStatus: 200,
-  query: {
-    per_page: Schema.Int,
-    page: Schema.optionalKey(Schema.Int),
-    since: Schema.optionalKey(Schema.String),
+export const ListIssueComments = GitHub.route(
+  "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  {
+    successStatus: 200,
+    query: {
+      per_page: Schema.Int,
+      page: Schema.optionalKey(Schema.Int),
+      since: Schema.optionalKey(Schema.String),
+    },
+    success: Schema.Array(CommentRow),
   },
-  success: Schema.Array(CommentRow),
-});
+);
 
 const Comment = {
   payload: Schema.Struct({ body: Schema.String }),
@@ -308,14 +327,20 @@ const Comment = {
 };
 
 /** Posts a comment on an issue or a pull request. */
-export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", Comment);
+export const PostComment = GitHub.route(
+  "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  Comment,
+);
 
 /** A close note must be confirmed by GitHub's documented 201 reply. */
-export const PostCloseNote = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-  ...Comment,
-  successStatus: 201,
-  success: Schema.Struct({ id: CommentId, html_url: CommentLink }),
-});
+export const PostCloseNote = GitHub.route(
+  "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  {
+    ...Comment,
+    successStatus: 201,
+    success: Schema.Struct({ id: CommentId, html_url: CommentLink }),
+  },
+);
 
 /**
  * The App's installation on one repository: its id, which the token ask names, and the App's slug, which names the App's own user.
@@ -370,8 +395,18 @@ export const TreeEntry = Schema.Union([
     type: Schema.Literal("blob"),
     sha: ObjectId,
   }),
-  Schema.Struct({ path: Name, mode: Schema.Literal("040000"), type: Schema.Literal("tree"), sha: ObjectId }),
-  Schema.Struct({ path: Name, mode: Schema.Literal("160000"), type: Schema.Literal("commit"), sha: ObjectId }),
+  Schema.Struct({
+    path: Name,
+    mode: Schema.Literal("040000"),
+    type: Schema.Literal("tree"),
+    sha: ObjectId,
+  }),
+  Schema.Struct({
+    path: Name,
+    mode: Schema.Literal("160000"),
+    type: Schema.Literal("commit"),
+    sha: ObjectId,
+  }),
 ]);
 
 export type TreeEntry = typeof TreeEntry.Type;
@@ -382,7 +417,11 @@ export type TreeEntry = typeof TreeEntry.Type;
  * @category routes
  */
 export const GetTree = GitHub.route("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
-  success: Schema.Struct({ sha: ObjectId, truncated: Schema.Boolean, tree: Schema.Array(TreeEntry) }),
+  success: Schema.Struct({
+    sha: ObjectId,
+    truncated: Schema.Boolean,
+    tree: Schema.Array(TreeEntry),
+  }),
 });
 
 /**
@@ -411,7 +450,11 @@ export const PostTree = GitHub.route("POST /repos/{owner}/{repo}/git/trees", {
  * @category routes
  */
 export const PostCommit = GitHub.route("POST /repos/{owner}/{repo}/git/commits", {
-  payload: Schema.Struct({ message: Schema.String, tree: ObjectId, parents: Schema.Tuple([CommitId]) }),
+  payload: Schema.Struct({
+    message: Schema.String,
+    tree: ObjectId,
+    parents: Schema.Tuple([CommitId]),
+  }),
   success: Schema.Struct({ sha: CommitId }),
 });
 
@@ -454,25 +497,34 @@ export const CreateRef = GitHub.route("POST /repos/{owner}/{repo}/git/refs", {
 });
 
 /** Reads the named repository variable. */
-export const GetRepositoryVariable = GitHub.route("GET /repos/{owner}/{repo}/actions/variables/{name}", {
-  successStatus: 200,
-  success: Schema.Struct({
-    name: Schema.String,
-    value: Schema.RedactedFromValue(Schema.String),
-  }),
-});
+export const GetRepositoryVariable = GitHub.route(
+  "GET /repos/{owner}/{repo}/actions/variables/{name}",
+  {
+    successStatus: 200,
+    success: Schema.Struct({
+      name: Schema.String,
+      value: Schema.RedactedFromValue(Schema.String),
+    }),
+  },
+);
 
 /** Creates a repository variable after a read returned 404. */
-export const CreateRepositoryVariable = GitHub.route("POST /repos/{owner}/{repo}/actions/variables", {
-  successStatus: 201,
-  payload: Schema.Struct({ name: Schema.String, value: Schema.RedactedFromValue(Schema.String) }),
-});
+export const CreateRepositoryVariable = GitHub.route(
+  "POST /repos/{owner}/{repo}/actions/variables",
+  {
+    successStatus: 201,
+    payload: Schema.Struct({ name: Schema.String, value: Schema.RedactedFromValue(Schema.String) }),
+  },
+);
 
 /** Replaces a repository variable that was present when read. */
-export const UpdateRepositoryVariable = GitHub.route("PATCH /repos/{owner}/{repo}/actions/variables/{name}", {
-  successStatus: 204,
-  payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
-});
+export const UpdateRepositoryVariable = GitHub.route(
+  "PATCH /repos/{owner}/{repo}/actions/variables/{name}",
+  {
+    successStatus: 204,
+    payload: Schema.Struct({ value: Schema.RedactedFromValue(Schema.String) }),
+  },
+);
 
 const CheckKey = Schema.Struct({
   id: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -512,28 +564,38 @@ const CheckState = Schema.Union([
 ]);
 
 /** The check IDs and keys on one page of an exact name lookup. */
-export const ListNamedCheckRuns = GitHub.route("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
-  successStatus: 200,
-  query: { check_name: Schema.String, filter: Schema.Literal("all"), per_page: Schema.Int },
-  success: Schema.Struct({
-    total_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    check_runs: Schema.Array(CheckKey),
-  }),
-});
+export const ListNamedCheckRuns = GitHub.route(
+  "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+  {
+    successStatus: 200,
+    query: { check_name: Schema.String, filter: Schema.Literal("all"), per_page: Schema.Int },
+    success: Schema.Struct({
+      total_count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      check_runs: Schema.Array(CheckKey),
+    }),
+  },
+);
 
 /** Makes a run for the named check on the exact commit. */
 export const CreateCheckRun = GitHub.route("POST /repos/{owner}/{repo}/check-runs", {
   successStatus: 201,
   payload: Schema.Union([
-    CheckState.members[0].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
-    CheckState.members[1].pipe(Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha })),
+    CheckState.members[0].pipe(
+      Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha }),
+    ),
+    CheckState.members[1].pipe(
+      Schema.fieldsAssign({ name: CheckKey.fields.name, head_sha: CheckKey.fields.head_sha }),
+    ),
   ]),
   success: CheckRun,
 });
 
 /** Changes an existing check run's state without creating another run. */
-export const UpdateCheckRun = GitHub.route("PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}", {
-  successStatus: 200,
-  payload: CheckState,
-  success: CheckRun,
-});
+export const UpdateCheckRun = GitHub.route(
+  "PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}",
+  {
+    successStatus: 200,
+    payload: CheckState,
+    success: CheckRun,
+  },
+);

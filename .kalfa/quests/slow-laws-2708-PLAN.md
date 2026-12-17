@@ -180,7 +180,10 @@ for (const each of classes) {
   const looked = Arr.dedupe(everything.flatMap(needles));
   // ...
   for (const { place, texts: found } of places) {
-    expect(showsAny(found, looked), `${each.id}: ${flow.id}: no key, byte or held value in ${place}`).toEqual([]);
+    expect(
+      showsAny(found, looked),
+      `${each.id}: ${flow.id}: no key, byte or held value in ${place}`,
+    ).toEqual([]);
     // the signature line stays as it is
   }
 }
@@ -211,7 +214,9 @@ Calls, mine to make:
 
       for (const [at, change] of changes(texture).entries()) {
         const stream = `c${at}`;
-        const answer = answered(yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })));
+        const answer = answered(
+          yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })),
+        );
         const kept = answer === said.placed(1, log.position + 1);
 
         if (!kept && answer !== refusal[change.part]) {
@@ -222,9 +227,12 @@ Calls, mine to make:
         const read = yield* Effect.exit(take(ledger, stream, asRevision(0)));
         const held = Exit.isSuccess(read) ? read.value : [];
 
-        if (answerKind(read) !== "ok") wrong.push(`${change.id}: a read of the stream answered ${answerKind(read)}`);
-        if (held.length !== (kept ? 1 : 0)) wrong.push(`${change.id}: the stream holds ${held.length}`);
-        if (!held.every((entry) => holdsRecord(entry.metadata))) wrong.push(`${change.id}: metadata read is no record`);
+        if (answerKind(read) !== "ok")
+          wrong.push(`${change.id}: a read of the stream answered ${answerKind(read)}`);
+        if (held.length !== (kept ? 1 : 0))
+          wrong.push(`${change.id}: the stream holds ${held.length}`);
+        if (!held.every((entry) => holdsRecord(entry.metadata)))
+          wrong.push(`${change.id}: metadata read is no record`);
 
         const next = answered(yield* Effect.exit(send(ledger, stream, "e2", PLAIN)));
 
@@ -235,7 +243,10 @@ Calls, mine to make:
         log.position += 1;
       }
 
-      expect(wrong, "each change is kept or refused for its part, never a defect, and its stream still reads").toEqual([]);
+      expect(
+        wrong,
+        "each change is kept or refused for its part, never a defect, and its stream still reads",
+      ).toEqual([]);
       // the two tally expects per part stay as they are
     }),
   );
@@ -296,7 +307,7 @@ export const runHello = (harness: Harness, each: HelloCase): Effect.Effect<Hello
 ```ts
 // In Connect.test.ts, H1: the same reaches(...) over helloCases(draw), then
 for (const each of helloCases(draw)) {
-  checkWhole(each, yield* runHello(yield* dialing, each));
+  checkWhole(each, yield * runHello(yield * dialing, each));
 }
 // H4: the same loop over helloCases(draw) with runHello; its expects read out.seen.frames[0] as today.
 ```
@@ -388,15 +399,15 @@ with the id each plant below uses.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant, and how it turns red | File |
-| --- | --- | --- | --- | --- |
-| X13 stand-in and real: no key text, DER body, signed bytes or held value in any form, in any place, for every flow and class; the signature only in the result. 50 and 5 runs, unchanged | test | Effect Arbitrary `signTexture`; (n1) | the plants in the comment above `leakLaws`, unchanged. Each puts a needle of (n1) into a place, and `showsAny(found, looked)` names it: red. Drop the dedupe and the law is still green, only slower: dedupe never removes a needle | kalfa/secrets/src/SignLeak.test.ts |
-| B4: each change of (z) is kept or BadEntry for its part, never a defect; its stream reads, metadata is a record, and the next append takes the next place. 200, 100 and 100 runs, unchanged | test | Effect Arbitrary `changeTexture`; (z) | keep the metadata's `JSON.stringify` text with no read back: a turning `toJSON` is kept as `5` and its read dies, so `wrong` names the case: red. M2's plant (skip the one read and spread the caller's entry): a getter entry dies, so `wrong` names it: red. A refused change that bumps its stream's revision: `e2` answers revision 2, so `wrong` names it: red | kalfa/ledger/src/LedgerTest.ts |
-| H1: over the dialing stand-in, each hello of (r) succeeds with the highest shared version, the gateway's ping, the app's answer whole, and `make` called once with the challenge sent. 300 runs, unchanged | test | Effect Arbitrary `helloDraw`; (r) | a fixed `admitted` answer: the Waiting and Refused cases are red; pick the lowest shared version in `accept`: the cases with several shared versions are red; write the challenge with `JSON.stringify`: the BigInt class's gateway fails, `seen.errors` is not empty: red | kalfa/transport/src/Connect.test.ts |
-| H4: unwritable versions and proofs fail with FormatError `value` and no hello; each hello of (r) is one notification `hello` whose value holds exactly versions, features and proof, as given. 300 runs, unchanged | test | Effect Arbitrary `helloDraw`; (e), (f) and (r) | write the features under `has`: the keys expect is red; write the versions with no `Int` check: an (e) case connects, red; write the proof with `JSON.stringify`: a (d) class's proof differs from the codec's writing, red | kalfa/transport/src/Connect.test.ts |
-| D30: the drawn list and one value of each class (a) to (f) are collected exactly, in order, as errors. 100 runs, unchanged | test | Effect Arbitrary `carriedRun` | (j) widen the carried severity: a smuggled `warning` is collected as a warning, red; (h) drop a home place's column in `carry`: the collected place differs, red | kalfa/diagnostics/src/Diagnostics.test.ts |
-| D30, bad fields: each case of (b1), carried alone, dies with a SchemaError and reports nothing. 100 runs | test | Effect Arbitrary `carriedRun` | (i) answer none from `fromError` when the fields would not decode: the run succeeds, `diedOfSchemaError` is false, red | kalfa/diagnostics/src/Diagnostics.test.ts |
-| D30, the reports before: under (c1), the run dies with a SchemaError and the reports before the spot stay, in order. 100 runs | test | Effect Arbitrary `carriedRun` plus `which` | a D2, D3, D18, D19 or D20 plant that refuses a kind of odd good value: its report dies first and `reported` is short, red; clear the Layer's list when a report dies: `reported` is `[]`, red | kalfa/diagnostics/src/Diagnostics.test.ts |
+| Law                                                                                                                                                                                                                | Kind | Inputs                                         | Plant, and how it turns red                                                                                                                                                                                                                                                                                                                                         | File                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| X13 stand-in and real: no key text, DER body, signed bytes or held value in any form, in any place, for every flow and class; the signature only in the result. 50 and 5 runs, unchanged                           | test | Effect Arbitrary `signTexture`; (n1)           | the plants in the comment above `leakLaws`, unchanged. Each puts a needle of (n1) into a place, and `showsAny(found, looked)` names it: red. Drop the dedupe and the law is still green, only slower: dedupe never removes a needle                                                                                                                                 | kalfa/secrets/src/SignLeak.test.ts        |
+| B4: each change of (z) is kept or BadEntry for its part, never a defect; its stream reads, metadata is a record, and the next append takes the next place. 200, 100 and 100 runs, unchanged                        | test | Effect Arbitrary `changeTexture`; (z)          | keep the metadata's `JSON.stringify` text with no read back: a turning `toJSON` is kept as `5` and its read dies, so `wrong` names the case: red. M2's plant (skip the one read and spread the caller's entry): a getter entry dies, so `wrong` names it: red. A refused change that bumps its stream's revision: `e2` answers revision 2, so `wrong` names it: red | kalfa/ledger/src/LedgerTest.ts            |
+| H1: over the dialing stand-in, each hello of (r) succeeds with the highest shared version, the gateway's ping, the app's answer whole, and `make` called once with the challenge sent. 300 runs, unchanged         | test | Effect Arbitrary `helloDraw`; (r)              | a fixed `admitted` answer: the Waiting and Refused cases are red; pick the lowest shared version in `accept`: the cases with several shared versions are red; write the challenge with `JSON.stringify`: the BigInt class's gateway fails, `seen.errors` is not empty: red                                                                                          | kalfa/transport/src/Connect.test.ts       |
+| H4: unwritable versions and proofs fail with FormatError `value` and no hello; each hello of (r) is one notification `hello` whose value holds exactly versions, features and proof, as given. 300 runs, unchanged | test | Effect Arbitrary `helloDraw`; (e), (f) and (r) | write the features under `has`: the keys expect is red; write the versions with no `Int` check: an (e) case connects, red; write the proof with `JSON.stringify`: a (d) class's proof differs from the codec's writing, red                                                                                                                                         | kalfa/transport/src/Connect.test.ts       |
+| D30: the drawn list and one value of each class (a) to (f) are collected exactly, in order, as errors. 100 runs, unchanged                                                                                         | test | Effect Arbitrary `carriedRun`                  | (j) widen the carried severity: a smuggled `warning` is collected as a warning, red; (h) drop a home place's column in `carry`: the collected place differs, red                                                                                                                                                                                                    | kalfa/diagnostics/src/Diagnostics.test.ts |
+| D30, bad fields: each case of (b1), carried alone, dies with a SchemaError and reports nothing. 100 runs                                                                                                           | test | Effect Arbitrary `carriedRun`                  | (i) answer none from `fromError` when the fields would not decode: the run succeeds, `diedOfSchemaError` is false, red                                                                                                                                                                                                                                              | kalfa/diagnostics/src/Diagnostics.test.ts |
+| D30, the reports before: under (c1), the run dies with a SchemaError and the reports before the spot stay, in order. 100 runs                                                                                      | test | Effect Arbitrary `carriedRun` plus `which`     | a D2, D3, D18, D19 or D20 plant that refuses a kind of odd good value: its report dies first and `reported` is short, red; clear the Layer's list when a report dies: `reported` is `[]`, red                                                                                                                                                                       | kalfa/diagnostics/src/Diagnostics.test.ts |
 
 Lint, type or test: each is a test, as today. Each checks what code does at run time, which no lint rule or type
 reads. No law is host-only: all run in memory over stand-ins, as today. No plant is committed.
@@ -411,13 +422,13 @@ What the builder measures, as each law's speed check (none is a law: a time is n
 
 ## Files
 
-| File | Kind | Product lines expected | What changes |
-| --- | --- | --- | --- |
-| kalfa/secrets/src/SignLeak.test.ts | tests | 0 | `looked`, built once per class and deduped; the place expect reads it; `Array as Arr` import. About 6 lines |
-| kalfa/ledger/src/LedgerTest.ts | test support (the shared suite) | 0 | B4's body: refusals once per run, `wrong` and one assertion. About 30 lines. Only if the lead says yes (Open questions, 1) |
-| kalfa/transport/src/Transport.test-support.ts | test support | 0 | `HelloCase`, `helloCases`, `HelloOutcome`, `runHello`; `checkWhole` takes a `HelloCase` and a `HelloOutcome`. About 45 lines |
-| kalfa/transport/src/Connect.test.ts | tests | 0 | H1 and H4 loop over `helloCases` with `runHello`. About 6 lines |
-| kalfa/diagnostics/src/Diagnostics.test.ts | tests | 0 | D30 becomes three props under one describe; `carriedRun` gains `which`; the plant comments split with them. About 35 lines |
+| File                                          | Kind                            | Product lines expected | What changes                                                                                                                 |
+| --------------------------------------------- | ------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/secrets/src/SignLeak.test.ts            | tests                           | 0                      | `looked`, built once per class and deduped; the place expect reads it; `Array as Arr` import. About 6 lines                  |
+| kalfa/ledger/src/LedgerTest.ts                | test support (the shared suite) | 0                      | B4's body: refusals once per run, `wrong` and one assertion. About 30 lines. Only if the lead says yes (Open questions, 1)   |
+| kalfa/transport/src/Transport.test-support.ts | test support                    | 0                      | `HelloCase`, `helloCases`, `HelloOutcome`, `runHello`; `checkWhole` takes a `HelloCase` and a `HelloOutcome`. About 45 lines |
+| kalfa/transport/src/Connect.test.ts           | tests                           | 0                      | H1 and H4 loop over `helloCases` with `runHello`. About 6 lines                                                              |
+| kalfa/diagnostics/src/Diagnostics.test.ts     | tests                           | 0                      | D30 becomes three props under one describe; `carriedRun` gains `which`; the plant comments split with them. About 35 lines   |
 
 No product file, script, config, dependency, `runs` or timeout changes. `MemoryLedger.test.ts` does not change: its
 only knobs are `runs` and `timeout`.

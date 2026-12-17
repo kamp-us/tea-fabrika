@@ -3,6 +3,7 @@
 // classes (decision 0091). A cause is a drawn text that is never shown.
 import { BadRow, StorageFailed, Unreachable } from "@kalfa/ledger";
 import { Cause, Effect, Exit, Redacted, Result, Schema } from "effect";
+
 import { IdentityUnavailable } from "./Errors.ts";
 import { Revision } from "./Ids.ts";
 import { Kept } from "./Kept.ts";
@@ -17,7 +18,9 @@ type Failure = Unreachable | StorageFailed | BadRow;
 export const FAILURE_TAGS = ["Unreachable", "StorageFailed", "BadRow"] as const;
 
 /** (u): one failure of each class, each with a cause made from a drawn text. */
-export const failures = (text: string): ReadonlyArray<{ readonly tag: string; readonly failure: Failure }> => [
+export const failures = (
+  text: string,
+): ReadonlyArray<{ readonly tag: string; readonly failure: Failure }> => [
   { tag: "Unreachable", failure: new Unreachable({ cause: Redacted.make(new Error(text)) }) },
   { tag: "StorageFailed", failure: new StorageFailed({ cause: Redacted.make(new Error(text)) }) },
   { tag: "BadRow", failure: new BadRow({ cause: Redacted.make(new Error(text)) }) },
@@ -52,7 +55,9 @@ export const failingLog = (
     return which === call && failing(counted[which]);
   };
 
-  const unavailable = Effect.suspend(() => Effect.fail(new IdentityUnavailable({ reason: failure })));
+  const unavailable = Effect.suspend(() =>
+    Effect.fail(new IdentityUnavailable({ reason: failure })),
+  );
 
   return MembershipLog.of({
     read: (after) =>
@@ -61,7 +66,8 @@ export const failingLog = (
 
         return fails("read") ? unavailable : inner.read(after);
       }),
-    append: (kept, expected) => Effect.suspend(() => (fails("append") ? unavailable : inner.append(kept, expected))),
+    append: (kept, expected) =>
+      Effect.suspend(() => (fails("append") ? unavailable : inner.append(kept, expected))),
     wait: (after) => Effect.suspend(() => (fails("wait") ? unavailable : inner.wait(after))),
   });
 };
@@ -70,7 +76,9 @@ export const failingLog = (
 export const serviceOver = (wrap: (inner: MembershipLog["Service"]) => MembershipLog["Service"]) =>
   Effect.gen(function* () {
     const inner = yield* MemoryLog.make;
-    const membership = yield* Membership.make.pipe(Effect.provideService(MembershipLog, wrap(inner)));
+    const membership = yield* Membership.make.pipe(
+      Effect.provideService(MembershipLog, wrap(inner)),
+    );
 
     return { inner, membership };
   });
@@ -88,11 +96,16 @@ export const brokenLog = (good: ReadonlyArray<Signed>, bad: Signed) =>
   });
 
 /** (b2): a log whose append keeps the change and answers a revision `off` away from the right one. */
-export const wrongRevisionLog = (inner: MembershipLog["Service"], off: number): MembershipLog["Service"] =>
+export const wrongRevisionLog = (
+  inner: MembershipLog["Service"],
+  off: number,
+): MembershipLog["Service"] =>
   MembershipLog.of({
     ...inner,
     append: (kept, expected) =>
-      inner.append(kept, expected).pipe(Effect.map((revision) => Revision.make(Math.max(0, revision + off)))),
+      inner
+        .append(kept, expected)
+        .pipe(Effect.map((revision) => Revision.make(Math.max(0, revision + off)))),
   });
 
 /** (b8): a log whose append answers `RevisionConflict` for its first `times` calls, keeping nothing, then appends. */
@@ -134,5 +147,7 @@ export const defectMessage = <A, E>(exit: Exit.Exit<A, E>): string | undefined =
 
   const found = Cause.findDefect(exit.cause);
 
-  return Result.isSuccess(found) && found.success instanceof Error ? found.success.message : undefined;
+  return Result.isSuccess(found) && found.success instanceof Error
+    ? found.success.message
+    : undefined;
 };

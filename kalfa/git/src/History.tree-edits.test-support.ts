@@ -2,6 +2,7 @@
 // re-exports what the laws use.
 
 import { Schema } from "effect";
+
 import {
   type FileSpec,
   type History,
@@ -40,7 +41,11 @@ export type EditModel =
  * first changed path by bytes that `readFile` refuses, removal included; then the result, in which the first new path by bytes
  * with a file at one of its folders names the shortest such folder. A replaced file keeps its mode, a new file is `100644`.
  */
-export const editModel = (files: ReadonlyArray<FileSpec>, changes: ChangeList, limit: number): EditModel => {
+export const editModel = (
+  files: ReadonlyArray<FileSpec>,
+  changes: ChangeList,
+  limit: number,
+): EditModel => {
   const sorted = changes.toSorted(([a], [b]) => byBytes(a, b));
   const large = sorted.find(([, change]) => change !== "absent" && change.length > limit);
 
@@ -245,20 +250,32 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
     return node;
   };
 
-  const [mix, link, empty, one, deepBase] = [index.mixed, index.link, index.empty, index.one, index.deep];
+  const [mix, link, empty, one, deepBase] = [
+    index.mixed,
+    index.link,
+    index.empty,
+    index.one,
+    index.deep,
+  ];
   const [a, b, c, d] = [fresh(0), fresh(1), fresh(2), fresh(3)];
-  const copy = (name: string): Uint8Array => Uint8Array.from(mixed.find((each) => each.path === name)?.content ?? []);
+  const copy = (name: string): Uint8Array =>
+    Uint8Array.from(mixed.find((each) => each.path === name)?.content ?? []);
 
   // (k) edits that change.
   make("one file replaced", ["(k) one file replaced"], mix, [[`${top}-b`, a]]);
   make("a top file replaced", ["(k) one file replaced"], mix, [[`e${p}`, b]]);
 
-  make("several files in several folders", ["(k) several files in several folders in one call"], mix, [
-    [`m${p}/one`, a],
-    [`e${p}`, b],
-    [`d1${p}/d2${q}/d3${r}/z`, c],
-    [`${top}/c`, d],
-  ]);
+  make(
+    "several files in several folders",
+    ["(k) several files in several folders in one call"],
+    mix,
+    [
+      [`m${p}/one`, a],
+      [`e${p}`, b],
+      [`d1${p}/d2${q}/d3${r}/z`, c],
+      [`${top}/c`, d],
+    ],
+  );
 
   make("a new file three folders deep", ["(k) a new file in a new folder three deep"], mix, [
     [`n1${p}/n2${q}/n3${r}/new`, a],
@@ -273,10 +290,15 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   make("a top file removed", ["(k) a file removed"], mix, [[`e${p}`, "absent"]]);
   make("an executable file removed", ["(k) a file removed"], mix, [[`x${p}`, "absent"]]);
 
-  make("every file of a folder removed", ["(k) the last files of a folder removed, so the folder goes"], mix, [
-    [`m${p}/two`, "absent"],
-    [`m${p}/one`, "absent"],
-  ]);
+  make(
+    "every file of a folder removed",
+    ["(k) the last files of a folder removed, so the folder goes"],
+    mix,
+    [
+      [`m${p}/two`, "absent"],
+      [`m${p}/one`, "absent"],
+    ],
+  );
 
   make(
     "the one file of three nested folders removed",
@@ -285,7 +307,9 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
     [[`d1${p}/d2${q}/d3${r}/z`, "absent"]],
   );
 
-  make("the one file removed", ["(k) every file removed, the empty tree"], one, [[`o${p}`, "absent"]]);
+  make("the one file removed", ["(k) every file removed, the empty tree"], one, [
+    [`o${p}`, "absent"],
+  ]);
   make("the one file of a folder removed", ["(k) every file removed, the empty tree"], deepBase, [
     [`f${q}/only${p}`, "absent"],
   ]);
@@ -303,16 +327,23 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   ]);
 
   if (made !== undefined) {
-    const gone = make("the folder emptied", ["(k) a folder emptied, then a file at its path"], made, [
-      [`e${p}/inner`, "absent"],
-    ]);
+    const gone = make(
+      "the folder emptied",
+      ["(k) a folder emptied, then a file at its path"],
+      made,
+      [[`e${p}/inner`, "absent"]],
+    );
 
     if (gone !== undefined) {
-      make("a file where the folder was", ["(k) a folder emptied, then a file at its path"], gone, [[`e${p}`, b]]);
+      make("a file where the folder was", ["(k) a folder emptied, then a file at its path"], gone, [
+        [`e${p}`, b],
+      ]);
     }
   }
 
-  make("a file added to the empty tree", ["(k) a file added to the empty tree"], empty, [[`a${p}`, a]]);
+  make("a file added to the empty tree", ["(k) a file added to the empty tree"], empty, [
+    [`a${p}`, a],
+  ]);
   make("files added to the empty tree, deep", ["(k) a file added to the empty tree"], empty, [
     [`a${p}/b${q}/c${r}`, b],
     [`z${p}`, c],
@@ -336,26 +367,42 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   make("a file replaced with its own bytes", ["(l) a file replaced with its own bytes"], mix, [
     [`${top}-b`, copy(`${top}-b`)],
   ]);
-  make("an empty file replaced with its own bytes", ["(l) a file replaced with its own bytes"], mix, [
-    [`e${p}`, new Uint8Array()],
-  ]);
-  make("an executable file replaced with its own bytes", ["(l) an executable file replaced with its own bytes"], mix, [
-    [`x${p}`, copy(`x${p}`)],
-    [`ex${p}/go`, copy(`ex${p}/go`)],
-  ]);
+  make(
+    "an empty file replaced with its own bytes",
+    ["(l) a file replaced with its own bytes"],
+    mix,
+    [[`e${p}`, new Uint8Array()]],
+  );
+  make(
+    "an executable file replaced with its own bytes",
+    ["(l) an executable file replaced with its own bytes"],
+    mix,
+    [
+      [`x${p}`, copy(`x${p}`)],
+      [`ex${p}/go`, copy(`ex${p}/go`)],
+    ],
+  );
   make("absent on a path that holds nothing", ["(l) absent on a path that holds nothing"], mix, [
     [`nothing${p}`, "absent"],
   ]);
   make("absent below a file", ["(l) absent below a file"], mix, [[`e${p}/z`, "absent"]]);
-  make("absent in a folder that does not exist", ["(l) absent in a folder that does not exist"], mix, [
-    [`nof${p}/a/b`, "absent"],
-  ]);
+  make(
+    "absent in a folder that does not exist",
+    ["(l) absent in a folder that does not exist"],
+    mix,
+    [[`nof${p}/a/b`, "absent"]],
+  );
   make("several that change nothing", ["(l) a file replaced with its own bytes"], mix, [
     [`nothing${p}`, "absent"],
     [`m${p}/two`, copy(`m${p}/two`)],
     [`nof${p}/a`, "absent"],
   ]);
-  make("an empty edit on the empty tree", ["(l) an edit on the empty tree that changes nothing"], empty, []);
+  make(
+    "an empty edit on the empty tree",
+    ["(l) an edit on the empty tree that changes nothing"],
+    empty,
+    [],
+  );
   make("absent on the empty tree", ["(l) an edit on the empty tree that changes nothing"], empty, [
     [`x${p}/y`, "absent"],
   ]);
@@ -365,26 +412,43 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
     [`x${p}`, a],
     [`ex${p}/go`, b],
   ]);
-  make("new files beside an executable one", ["(m) a new file is 100644 beside an executable one"], mix, [
-    [`a${p}`, a],
-    [`z${p}`, b],
-    [`xn${p}`, c],
-  ]);
-  make("a new file among executable files", ["(m) a new file is 100644 in a folder of executable files"], mix, [
-    [`ex${p}/a`, a],
-    [`ex${p}/n`, b],
-    [`ex${p}/z`, c],
-  ]);
+  make(
+    "new files beside an executable one",
+    ["(m) a new file is 100644 beside an executable one"],
+    mix,
+    [
+      [`a${p}`, a],
+      [`z${p}`, b],
+      [`xn${p}`, c],
+    ],
+  );
+  make(
+    "a new file among executable files",
+    ["(m) a new file is 100644 in a folder of executable files"],
+    mix,
+    [
+      [`ex${p}/a`, a],
+      [`ex${p}/n`, b],
+      [`ex${p}/z`, c],
+    ],
+  );
 
   // (n) refused.
   make("a folder replaced by a file", ["(n) a changed path that is a folder"], mix, [[`m${p}`, a]]);
-  make("a deep folder replaced by a file", ["(n) a changed path that is a folder"], mix, [[`d1${p}/d2${q}`, a]]);
-  make("a folder made absent", ["(n) absent at a folder"], mix, [[`m${p}`, "absent"]]);
-  make("a folder emptied and given a file", ["(n) a folder's files removed and a file added at its path"], mix, [
-    [`m${p}/one`, "absent"],
-    [`m${p}/two`, "absent"],
-    [`m${p}`, a],
+  make("a deep folder replaced by a file", ["(n) a changed path that is a folder"], mix, [
+    [`d1${p}/d2${q}`, a],
   ]);
+  make("a folder made absent", ["(n) absent at a folder"], mix, [[`m${p}`, "absent"]]);
+  make(
+    "a folder emptied and given a file",
+    ["(n) a folder's files removed and a file added at its path"],
+    mix,
+    [
+      [`m${p}/one`, "absent"],
+      [`m${p}/two`, "absent"],
+      [`m${p}`, a],
+    ],
+  );
   make("a link replaced", ["(n) a link replaced"], link, [[`k${p}`, a]]);
   make("a link removed", ["(n) a link removed"], link, [[`k${p}`, "absent"]]);
   make("a link beside a change that works", ["(n) a link removed"], link, [
@@ -394,14 +458,24 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   make("a file below a link", ["(n) a change below a link"], link, [[`k${p}/z`, a]]);
   make("a file deep below a link", ["(n) a change below a link"], link, [[`k${p}/z/y`, a]]);
   make("absent below a link", ["(n) absent below a link"], link, [[`k${p}/z`, "absent"]]);
-  make("a file below a file the edit keeps", ["(n) a new file below a file the edit keeps"], mix, [[`x${p}/below`, a]]);
-  make("a file deep below a file the edit keeps", ["(n) a new file below a file the edit keeps"], mix, [
-    [`x${p}/a/b`, a],
+  make("a file below a file the edit keeps", ["(n) a new file below a file the edit keeps"], mix, [
+    [`x${p}/below`, a],
   ]);
-  make("a file below a file the edit replaces", ["(n) a new file below a file the edit keeps"], mix, [
-    [`x${p}`, a],
-    [`x${p}/below`, b],
-  ]);
+  make(
+    "a file deep below a file the edit keeps",
+    ["(n) a new file below a file the edit keeps"],
+    mix,
+    [[`x${p}/a/b`, a]],
+  );
+  make(
+    "a file below a file the edit replaces",
+    ["(n) a new file below a file the edit keeps"],
+    mix,
+    [
+      [`x${p}`, a],
+      [`x${p}/below`, b],
+    ],
+  );
   make("two new files, one below the other", ["(n) two new files, one below the other"], mix, [
     [`nw${p}/below`, b],
     [`nw${p}`, a],
@@ -416,10 +490,15 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
     [[`m${p}`, big]],
     big.length - 1,
   );
-  make("a folder changed beside a file in the way", ["(p) a change at a folder beside a new file in the way"], mix, [
-    [`x${p}/below`, a],
-    [`m${p}`, b],
-  ]);
+  make(
+    "a folder changed beside a file in the way",
+    ["(p) a change at a folder beside a new file in the way"],
+    mix,
+    [
+      [`x${p}/below`, a],
+      [`m${p}`, b],
+    ],
+  );
   make("two folders changed", ["(p) two folders changed"], mix, [
     [`${top}`, a],
     [`m${p}`, b],
@@ -430,27 +509,39 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   ]);
 
   // (q) the sort traps and the object prototype among the changed names of one folder.
-  make("every sort trap replaced", ["(q) the sort traps among the changed names of one folder"], mix, [
-    [`${top}0`, a],
-    [`${top}.b`, b],
-    [`${top}/c`, c],
-    [`${top}-b`, d],
-  ]);
-  make("sort traps added and removed", ["(q) the sort traps added and removed in one folder"], mix, [
-    [`${top}-bb`, a],
-    [`${top}.bb`, b],
-    [`${top}0b`, c],
-    [`${top}/c2`, d],
-    [`${top}.b`, "absent"],
-    [`${top}/c`, "absent"],
-  ]);
+  make(
+    "every sort trap replaced",
+    ["(q) the sort traps among the changed names of one folder"],
+    mix,
+    [
+      [`${top}0`, a],
+      [`${top}.b`, b],
+      [`${top}/c`, c],
+      [`${top}-b`, d],
+    ],
+  );
+  make(
+    "sort traps added and removed",
+    ["(q) the sort traps added and removed in one folder"],
+    mix,
+    [
+      [`${top}-bb`, a],
+      [`${top}.bb`, b],
+      [`${top}0b`, c],
+      [`${top}/c2`, d],
+      [`${top}.b`, "absent"],
+      [`${top}/c`, "absent"],
+    ],
+  );
   make("names on the object prototype", ["(q) names on the object prototype"], mix, [
     ["__proto__", a],
     [`constructor/${p}`, b],
     ["toString", c],
     [`hasOwnProperty/${p}`, d],
   ]);
-  make("a name on the object prototype removed", ["(q) names on the object prototype"], mix, [["__proto__", "absent"]]);
+  make("a name on the object prototype removed", ["(q) names on the object prototype"], mix, [
+    ["__proto__", "absent"],
+  ]);
 
   // Edits drawn at random over the five trees, then over trees an edit made.
   const randomEdit = (files: ReadonlyArray<FileSpec>, tag: string): ChangeList => {
@@ -496,11 +587,18 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
   };
 
   for (const [k, start] of [mix, mix, mix, mix, mix, mix, link, empty, one, deepBase].entries()) {
-    make(`a random edit, ${k}`, ["(k) a random edit"], start, randomEdit(nodes[start]?.files ?? [], `r${k}`));
+    make(
+      `a random edit, ${k}`,
+      ["(k) a random edit"],
+      start,
+      randomEdit(nodes[start]?.files ?? [], `r${k}`),
+    );
   }
 
   const edited = cases.flatMap((each) =>
-    each.intent === "tree" && each.node !== undefined && each.node >= starts.length ? [each.node] : [],
+    each.intent === "tree" && each.node !== undefined && each.node >= starts.length
+      ? [each.node]
+      : [],
   );
 
   for (const [k, start] of [...new Set(edited)].slice(0, 4).entries()) {
@@ -512,7 +610,11 @@ export const treeEditCarrier = (texture: Texture): TreeEditCarrier => {
     );
   }
 
-  return { history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] }, cases, bases: index };
+  return {
+    history: { nodes, refs: refsFor(draw, nodes.length), shallow: [] },
+    cases,
+    bases: index,
+  };
 };
 
 /** The classes of `TREE_EDIT_CLASSES` that the cases of a carrier reach, in the list's order. */
@@ -538,8 +640,16 @@ export const withCanary = (history: History, canaryFiles = false): History => ({
     // other files, so two different commits always differ in a changed file.
     files: canaryFiles ? [textFile(`${CANARY}-path-${i}`, `${CANARY}-line-${i}\n`)] : node.files,
     message: `${CANARY}-message-${i}`,
-    author: { ...node.author, name: `${CANARY}-author-${i}`, email: `${CANARY}-author-${i}@example.test` },
-    committer: { ...node.committer, name: `${CANARY}-committer-${i}`, email: `${CANARY}-committer-${i}@example.test` },
+    author: {
+      ...node.author,
+      name: `${CANARY}-author-${i}`,
+      email: `${CANARY}-author-${i}@example.test`,
+    },
+    committer: {
+      ...node.committer,
+      name: `${CANARY}-committer-${i}`,
+      email: `${CANARY}-committer-${i}@example.test`,
+    },
   })),
 });
 

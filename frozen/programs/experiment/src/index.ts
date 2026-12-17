@@ -28,14 +28,21 @@ export const experiment = defineProgram({
       person: { line: (page) => ExperimentPage.toLine(page, dayOf(Date.now())) },
     }),
     // For a pipe or a window: tsh prints it only into one.
-    markdown: output(Schema.String, "The page as markdown: the answer first, the sections, the runs.", {
-      person: "none",
-    }),
+    markdown: output(
+      Schema.String,
+      "The page as markdown: the answer first, the sections, the runs.",
+      {
+        person: "none",
+      },
+    ),
   },
   main: ({ flags, send }) =>
     Effect.gen(function* () {
       const page = yield* (yield* Experiments).open(flags.n);
       yield* send("page", page);
-      yield* send("markdown", ExperimentPage.toMarkdown(page, dayOf(yield* Clock.currentTimeMillis)));
+      yield* send(
+        "markdown",
+        ExperimentPage.toMarkdown(page, dayOf(yield* Clock.currentTimeMillis)),
+      );
     }),
 });

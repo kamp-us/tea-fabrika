@@ -2,6 +2,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Inspectable, Option, Predicate, Schema } from "effect";
 import { TestClock } from "effect/testing";
+
 import { draw } from "../Draw.test-support.ts";
 import { EmptyTypes } from "../Errors.ts";
 import {
@@ -121,7 +122,8 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               type: "T",
               body: sample.value,
               // None is sent for every fifth entry, and the empty record for the next, so both ways of sending nothing are met.
-              metadata: at % 5 === 0 ? undefined : Arr.getUnsafe(slotted, at % slotted.length).value,
+              metadata:
+                at % 5 === 0 ? undefined : Arr.getUnsafe(slotted, at % slotted.length).value,
               clock: 0,
             }));
 
@@ -136,13 +138,19 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             for (const stream of streamsWritten(moves)) {
               const entries = yield* take(ledger, stream, asRevision(0));
 
-              expect(entries.map(unclocked), `${stream}: each entry is read back as it was sent`).toEqual(
-                inStream(expected, stream),
-              );
+              expect(
+                entries.map(unclocked),
+                `${stream}: each entry is read back as it was sent`,
+              ).toEqual(inStream(expected, stream));
 
               for (const entry of entries) {
-                expect(Object.keys(entry).toSorted(), `${stream}: exactly the eight keys`).toEqual([...ENTRY_KEYS]);
-                expect(Number.isInteger(entry.arrivedAt), `${stream}: arrivedAt is a whole number`).toBe(true);
+                expect(Object.keys(entry).toSorted(), `${stream}: exactly the eight keys`).toEqual([
+                  ...ENTRY_KEYS,
+                ]);
+                expect(
+                  Number.isInteger(entry.arrivedAt),
+                  `${stream}: arrivedAt is a whole number`,
+                ).toBe(true);
               }
             }
           }),
@@ -171,16 +179,25 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               const head = inStream(expected, stream).length;
 
               // Before the head, at it, past it, and far past it; the middle one is told apart from a position by the other streams' entries before it.
-              for (const after of new Set([0, 1, Math.floor(head / 2), head - 1, head, head + 1, head + 40])) {
+              for (const after of new Set([
+                0,
+                1,
+                Math.floor(head / 2),
+                head - 1,
+                head,
+                head + 1,
+                head + 40,
+              ])) {
                 if (after < 0) {
                   continue;
                 }
 
                 const entries = yield* take(ledger, stream, asRevision(after));
 
-                expect(revisionList(entries), `${stream} after ${after}: the revisions above it, oldest first`).toEqual(
-                  revisionList(wanted(expected, stream, after, undefined)),
-                );
+                expect(
+                  revisionList(entries),
+                  `${stream} after ${after}: the revisions above it, oldest first`,
+                ).toEqual(revisionList(wanted(expected, stream, after, undefined)));
               }
             }
           }),
@@ -251,30 +268,49 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             // (v) A read that asks for types and names none.
             const empty = yield* Effect.exit(take(ledger, stream, asRevision(0), { types: [] }));
-            const emptyError = Exit.isFailure(empty) ? Cause.findErrorOption(empty.cause) : Option.none();
+            const emptyError = Exit.isFailure(empty)
+              ? Cause.findErrorOption(empty.cause)
+              : Option.none();
 
-            expect(answerKind(empty), "an empty list of types fails as EmptyTypes").toBe("EmptyTypes");
+            expect(answerKind(empty), "an empty list of types fails as EmptyTypes").toBe(
+              "EmptyTypes",
+            );
             expect(
-              Option.map(emptyError, (error) => (Schema.is(EmptyTypes)(error) ? error.message : "another error")),
+              Option.map(emptyError, (error) =>
+                Schema.is(EmptyTypes)(error) ? error.message : "another error",
+              ),
               "with the error's own message",
             ).toEqual(Option.some(new EmptyTypes({}).message));
 
             // (v) Types that are no list of names: a defect that names them, never an answer.
             // A bad list is named by its place: one of them throws on every look, so the law never shows the value itself.
             for (const [at, types] of BAD_TYPES.entries()) {
-              const exit = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: { types } }));
+              const exit = yield* Effect.exit(
+                takeRaw(ledger, { stream, after: 0, options: { types } }),
+              );
 
-              expect(answerKind(exit), `bad types ${at}: a defect, no answer and no typed error`).toBe("defect");
-              expect(defectText(exit), `bad types ${at}: the defect names types`).toContain("types");
+              expect(
+                answerKind(exit),
+                `bad types ${at}: a defect, no answer and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `bad types ${at}: the defect names types`).toContain(
+                "types",
+              );
             }
 
             // (v) Options whose every read throws, as the append's own: a defect that names options, never the throw itself.
-            const sprungOptions = yield* Effect.exit(takeRaw(ledger, { stream, after: 0, options: sprung }));
-
-            expect(answerKind(sprungOptions), "options whose every read throws: a defect, no answer").toBe("defect");
-            expect(defectText(sprungOptions), "options whose every read throws: the defect names options").toContain(
-              "options",
+            const sprungOptions = yield* Effect.exit(
+              takeRaw(ledger, { stream, after: 0, options: sprung }),
             );
+
+            expect(
+              answerKind(sprungOptions),
+              "options whose every read throws: a defect, no answer",
+            ).toBe("defect");
+            expect(
+              defectText(sprungOptions),
+              "options whose every read throws: the defect names options",
+            ).toContain("options");
 
             // (t) An after that is no revision: a defect that names it, never an answer.
             for (const after of BAD_AFTERS) {
@@ -282,7 +318,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
               const shown = Inspectable.toStringUnknown(after);
 
-              expect(answerKind(exit), `after ${shown}: a defect, no answer and no typed error`).toBe("defect");
+              expect(
+                answerKind(exit),
+                `after ${shown}: a defect, no answer and no typed error`,
+              ).toBe("defect");
               expect(defectText(exit), `after ${shown}: the defect names after`).toContain("after");
             }
 
@@ -291,7 +330,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               const exit = yield* Effect.exit(takeRaw(ledger, { stream: refused.value, after: 0 }));
 
               expect(answerKind(exit), `${refused.id}: reads nothing, with no error`).toBe("ok");
-              expect(Exit.isSuccess(exit) ? exit.value : "no answer", `${refused.id}: no entry`).toEqual([]);
+              expect(
+                Exit.isSuccess(exit) ? exit.value : "no answer",
+                `${refused.id}: no entry`,
+              ).toEqual([]);
             }
 
             // (u) A stream name that is no text at all, sent past the types: nothing to read, and no error. The read never hands it to storage.
@@ -299,12 +341,16 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               const exit = yield* Effect.exit(takeRaw(ledger, { stream: name, after: 0 }));
 
               expect(answerKind(exit), `no text ${at}: reads nothing, with no error`).toBe("ok");
-              expect(Exit.isSuccess(exit) ? exit.value : "no answer", `no text ${at}: no entry`).toEqual([]);
+              expect(
+                Exit.isSuccess(exit) ? exit.value : "no answer",
+                `no text ${at}: no entry`,
+              ).toEqual([]);
             }
 
-            expect(yield* everything(ledger, streamsWritten(moves)), "none of them changed what a read gives").toEqual(
-              before,
-            );
+            expect(
+              yield* everything(ledger, streamsWritten(moves)),
+              "none of them changed what a read gives",
+            ).toEqual(before);
           }),
         ),
       run,
@@ -331,7 +377,9 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             ).toEqual(Arr.range(1, moves.length));
 
             expect(
-              entries.every((entry, at) => at === 0 || entry.arrivedAt >= (entries[at - 1]?.arrivedAt ?? 0)),
+              entries.every(
+                (entry, at) => at === 0 || entry.arrivedAt >= (entries[at - 1]?.arrivedAt ?? 0),
+              ),
               `arrivedAt never goes down: ${JSON.stringify(entries.map((entry) => entry.arrivedAt))}`,
             ).toBe(true);
           }),
@@ -349,7 +397,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             const ledger = yield* RemoteLedger;
 
             // Each sample is its own copy, so one sample's change reaches no other.
-            const drawn = bodies(texture).map((sample: Sample<Json>) => ({ ...sample, value: viaText(sample.value) }));
+            const drawn = bodies(texture).map((sample: Sample<Json>) => ({
+              ...sample,
+              value: viaText(sample.value),
+            }));
             const slotted = slots(texture).map((sample) => viaRecord(sample.value));
 
             const moves = drawn.map((sample, at) => ({
@@ -374,7 +425,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             const first = yield* take(ledger, REQUESTS, asRevision(0));
 
-            expect(differing(first, expected, drawn), "a change to what was sent changes nothing kept").toEqual([]);
+            expect(
+              differing(first, expected, drawn),
+              "a change to what was sent changes nothing kept",
+            ).toEqual([]);
 
             // The caller changes what it read.
             for (const entry of first) {
@@ -384,7 +438,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             const second = yield* take(ledger, REQUESTS, asRevision(0));
 
-            expect(differing(second, expected, drawn), "a change to what was read changes nothing kept").toEqual([]);
+            expect(
+              differing(second, expected, drawn),
+              "a change to what was read changes nothing kept",
+            ).toEqual([]);
           }),
         ),
       run,
@@ -404,7 +461,9 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             expect(
               new Set(drawn.map((shape) => shape.part)),
               "the generator reaches every part the check order names",
-            ).toEqual(new Set(["stream", "id", "entry", "type", "body", "metadata", "expectedRevision"]));
+            ).toEqual(
+              new Set(["stream", "id", "entry", "type", "body", "metadata", "expectedRevision"]),
+            );
 
             yield* send(ledger, "s", "first", PLAIN);
 
@@ -458,11 +517,15 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
             for (const [at, change] of changes(texture).entries()) {
               const stream = `c${at}`;
-              const answer = answered(yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })));
+              const answer = answered(
+                yield* Effect.exit(sendRaw(ledger, { stream, id: "e1", entry: change.entry })),
+              );
               const kept = answer !== refusal[change.part];
 
               if (kept && answer !== said.placed(1, log.position + 1)) {
-                wrong.push(`${change.id}: answered ${answer}, not kept and not BadEntry for its part`);
+                wrong.push(
+                  `${change.id}: answered ${answer}, not kept and not BadEntry for its part`,
+                );
               }
 
               const counted = tally[change.part];
@@ -508,8 +571,13 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             ).toEqual([]);
 
             for (const part of ["body", "metadata"] as const) {
-              expect(tally[part].kept, `${part}: a change that is kept is reached`).toBeGreaterThan(0);
-              expect(tally[part].refused, `${part}: a change that is refused is reached`).toBeGreaterThan(0);
+              expect(tally[part].kept, `${part}: a change that is kept is reached`).toBeGreaterThan(
+                0,
+              );
+              expect(
+                tally[part].refused,
+                `${part}: a change that is refused is reached`,
+              ).toBeGreaterThan(0);
             }
           }),
         ),
@@ -533,17 +601,22 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             const answer = yield* fresh(
               Effect.gen(function* () {
                 const ledger = yield* RemoteLedger;
-                const exit = yield* Effect.exit(send(ledger, each.stream, each.entryId, each.entry));
+                const exit = yield* Effect.exit(
+                  send(ledger, each.stream, each.entryId, each.entry),
+                );
 
                 return { exit, held: yield* take(ledger, each.stream, asRevision(0)) };
               }),
               texture.limit,
             );
 
-            expect(answered(answer.exit), `${each.id}: ${each.bytes} bytes under a limit of ${each.limit}`).toBe(
-              each.kept ? said.placed(1, 1) : said.tooBig(each.bytes, each.limit),
+            expect(
+              answered(answer.exit),
+              `${each.id}: ${each.bytes} bytes under a limit of ${each.limit}`,
+            ).toBe(each.kept ? said.placed(1, 1) : said.tooBig(each.bytes, each.limit));
+            expect(answer.held.length, `${each.id}: ${each.kept ? "kept" : "nothing kept"}`).toBe(
+              each.kept ? 1 : 0,
             );
-            expect(answer.held.length, `${each.id}: ${each.kept ? "kept" : "nothing kept"}`).toBe(each.kept ? 1 : 0);
           }
         }),
       run,
@@ -560,15 +633,25 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             const body = reusable(texture.json, texture.leaf);
             const noise = noiseMoves(texture, REQUESTS, OTHER);
 
-            yield* send(ledger, REQUESTS, "r1", { type: "Requested", body, metadata: { first: true } });
+            yield* send(ledger, REQUESTS, "r1", {
+              type: "Requested",
+              body,
+              metadata: { first: true },
+            });
             yield* play(ledger, noise, clock);
 
             const before = yield* everything(ledger, [REQUESTS, OTHER]);
             const head = before.filter((entry) => entry.stream === REQUESTS).length;
-            const resends: ReadonlyArray<Sample<Json>> = [{ id: "the same body", value: body }, ...equalVariants(body)];
+            const resends: ReadonlyArray<Sample<Json>> = [
+              { id: "the same body", value: body },
+              ...equalVariants(body),
+            ];
 
             const options: ReadonlyArray<
-              readonly [string, { readonly expectedRevision: ReturnType<typeof asRevision> } | undefined]
+              readonly [
+                string,
+                { readonly expectedRevision: ReturnType<typeof asRevision> } | undefined,
+              ]
             > = [
               ["no option", undefined],
               ["the right expectedRevision", { expectedRevision: asRevision(head) }],
@@ -588,7 +671,9 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
                   ),
                 );
 
-                expect(answered(exit), `${resend.id} with ${label}: the first Placed`).toBe(said.placed(1, 1));
+                expect(answered(exit), `${resend.id} with ${label}: the first Placed`).toBe(
+                  said.placed(1, 1),
+                );
               }
             }
 
@@ -650,7 +735,9 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               }
             }
 
-            expect(yield* everything(ledger, [REQUESTS, OTHER]), "nothing was kept").toEqual(before);
+            expect(yield* everything(ledger, [REQUESTS, OTHER]), "nothing was kept").toEqual(
+              before,
+            );
           }),
         ),
       run,
@@ -686,7 +773,10 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
               here.filter((entry) => entry.id === "r1").length,
               "the first stream still holds its entry once",
             ).toBe(1);
-            expect(elsewhere.filter((entry) => entry.id === "r1").length, "the other stream holds its own").toBe(1);
+            expect(
+              elsewhere.filter((entry) => entry.id === "r1").length,
+              "the other stream holds its own",
+            ).toBe(1);
           }),
         ),
       run,
@@ -730,13 +820,16 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
                 }
 
                 const exit = yield* Effect.exit(
-                  send(ledger, REQUESTS, `k${next}`, PLAIN, { expectedRevision: asRevision(expected) }),
+                  send(ledger, REQUESTS, `k${next}`, PLAIN, {
+                    expectedRevision: asRevision(expected),
+                  }),
                 );
 
                 next += 1;
-                expect(answered(exit), `round ${round}, ${label} (${expected}), the head is ${head}`).toBe(
-                  said.conflict(expected, head),
-                );
+                expect(
+                  answered(exit),
+                  `round ${round}, ${label} (${expected}), the head is ${head}`,
+                ).toBe(said.conflict(expected, head));
                 expect(
                   (yield* take(ledger, REQUESTS, asRevision(0))).length,
                   `round ${round}, ${label}: nothing was kept`,
@@ -832,14 +925,20 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
             }
 
             const before = yield* everything(ledger, [REQUESTS]);
-            const exit = yield* Effect.exit(send(ledger, REQUESTS, "late", PLAIN, { expectedRevision: asRevision(0) }));
+            const exit = yield* Effect.exit(
+              send(ledger, REQUESTS, "late", PLAIN, { expectedRevision: asRevision(0) }),
+            );
 
             expect(answered(exit), "the head moved on").toBe(said.conflict(0, before.length));
-            expect(yield* everything(ledger, [REQUESTS]), "nothing was kept at once").toEqual(before);
+            expect(yield* everything(ledger, [REQUESTS]), "nothing was kept at once").toEqual(
+              before,
+            );
 
             yield* TestClock.adjust("1 hour");
 
-            expect(yield* everything(ledger, [REQUESTS]), "nothing was kept an hour later").toEqual(before);
+            expect(yield* everything(ledger, [REQUESTS]), "nothing was kept an hour later").toEqual(
+              before,
+            );
           }),
         ),
       run,
@@ -915,14 +1014,19 @@ export const suite = <E>(name: string, subject: RemoteSubject<E>, options: Suite
 
               const texts = [
                 Cause.pretty(exit.cause),
-                ...Cause.prettyErrors(exit.cause).map((each) => `${each.message}\n${each.stack ?? ""}`),
+                ...Cause.prettyErrors(exit.cause).map(
+                  (each) => `${each.message}\n${each.stack ?? ""}`,
+                ),
                 String(error),
                 JSON.stringify(error),
                 Inspectable.toStringUnknown(error),
                 ...(error !== undefined && Predicate.isObject(error) ? reachable(error) : []),
               ];
 
-              expect(showsAny(texts, needles(texture)), `${flow.id}: no secret in any form`).toEqual([]);
+              expect(
+                showsAny(texts, needles(texture)),
+                `${flow.id}: no secret in any form`,
+              ).toEqual([]);
             }
           }
         }),

@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+
 import { noRun } from "../review/reviewer.ts";
 import { type BuildBrief, type BuildDrafted, Builder, type Built } from "./form.ts";
 
@@ -10,7 +11,9 @@ import { type BuildBrief, type BuildDrafted, Builder, type Built } from "./form.
 /** A form that says it did the work and ran nothing. */
 export const builtBy = (summary: string): Built => ({ summary, deviations: [], ran: [], left: [] });
 
-export function scriptedBuilder(script: (brief: BuildBrief, at: number) => BuildDrafted | Effect.Effect<BuildDrafted>) {
+export function scriptedBuilder(
+  script: (brief: BuildBrief, at: number) => BuildDrafted | Effect.Effect<BuildDrafted>,
+) {
   const briefs: BuildBrief[] = [];
   const layer = Layer.succeed(Builder, {
     build: (brief) =>

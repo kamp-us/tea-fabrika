@@ -1,6 +1,7 @@
 import { defineMachine, noop } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Schema } from "effect";
+
 import type { Keys } from "./desk/keymap.ts";
 
 // The app's projects: which folder each window shows, and how a person got there. Today's app,
@@ -145,7 +146,9 @@ const acceleratorOf = (name: string, mac: boolean): string | undefined => {
  * table binds `projects.open`; Open Folder… has no key, so the two never share one.
  */
 export const projectMenu = (keys: Keys, mac: boolean): readonly MenuItem[] => {
-  const key = keys.rows.find((row) => row.does === "projects.open")?.keys.find((k) => k._tag === "alone")?.key;
+  const key = keys.rows
+    .find((row) => row.does === "projects.open")
+    ?.keys.find((k) => k._tag === "alone")?.key;
   return [
     {
       label: "Open Project…",
@@ -394,7 +397,9 @@ const opening = (
 
 /** Is the window `key` open: the recent list says `open` while it is. */
 const marked = (recent: readonly Recent[], key: string, open: boolean, at?: number) =>
-  recent.map((r) => (r.project.key === key ? { ...r, open, ...(at === undefined ? {} : { at }) } : r));
+  recent.map((r) =>
+    r.project.key === key ? { ...r, open, ...(at === undefined ? {} : { at }) } : r,
+  );
 
 /** The project to the front of the recent list, added when it is new. */
 const toFront = (s: Projects, project: Project, at: number): readonly Recent[] => {
@@ -444,9 +449,15 @@ const openProject = (s: Projects, m: Extract<ProjectsMsg, { type: "open" }>): St
     closing: null,
     asks: found?.asks ?? 0,
   };
-  const reserved = { ...withEntry(counted, key, entry), recent: toFront(counted, m.project, m.said) };
+  const reserved = {
+    ...withEntry(counted, key, entry),
+    recent: toFront(counted, m.project, m.said),
+  };
   const [next, kept] = opening(reserved, entry, asked, "started", null);
-  return [next, [start_host({ project: m.project }), open_window({ key, project: m.project }), kept]];
+  return [
+    next,
+    [start_host({ project: m.project }), open_window({ key, project: m.project }), kept],
+  ];
 };
 
 const opened = (s: Projects, m: Extract<ProjectsMsg, { type: "opened" }>): Step => {
@@ -459,7 +470,10 @@ const opened = (s: Projects, m: Extract<ProjectsMsg, { type: "opened" }>): Step 
   const shown: Entry = { ...entry, window: m.window, opening: null };
   const placed: Projects = {
     ...withEntry(s, m.key, shown),
-    look: Look.cases.project.make({ project: entry.project, name: nameOf(entry.project, s.recent) }),
+    look: Look.cases.project.make({
+      project: entry.project,
+      name: nameOf(entry.project, s.recent),
+    }),
     recent: marked(s.recent, m.key, true),
     restore: s.restore.includes(m.key) ? s.restore : [...s.restore, m.key],
   };
@@ -592,7 +606,8 @@ export const projectsMachine = defineMachine({
     open: openProject,
     opened,
     open_failed: failed,
-    focus: (s, m): Step => (s.projects[m.key]?.window != null ? [s, [focus_window({ key: m.key })]] : [s, []]),
+    focus: (s, m): Step =>
+      s.projects[m.key]?.window != null ? [s, [focus_window({ key: m.key })]] : [s, []],
     close: (s, m): Step => {
       const entry = s.projects[m.key];
 
@@ -608,12 +623,16 @@ export const projectsMachine = defineMachine({
     choose_folder: (s): Step => (s.quitting ? [s, []] : [s, [choose_folder({})]]),
     cancel: (s): Step => [s, []],
     projects: (s): Step =>
-      s.look._tag === "welcome" ? [s, [focus_row({ id: s.recent[0]?.project.key ?? "folder" })]] : [s, []],
+      s.look._tag === "welcome"
+        ? [s, [focus_row({ id: s.recent[0]?.project.key ?? "folder" })]]
+        : [s, []],
     asks,
     notification: (s, m): Step => noticed(s, m.key),
     page: (s, m): Step => {
       const entry = s.projects[m.key];
-      return entry?.window != null && entry.window === m.sender ? [s, [to_host({ key: m.key, m: m.m })]] : [s, []];
+      return entry?.window != null && entry.window === m.sender
+        ? [s, [to_host({ key: m.key, m: m.m })]]
+        : [s, []];
     },
     // Each Cmd's answer: what it did is already in the model, so none changes it.
     start_host_ok: noop,

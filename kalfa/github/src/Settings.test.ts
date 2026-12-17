@@ -20,6 +20,7 @@ import {
 } from "effect";
 import * as EffectJsonSchema from "effect/JsonSchema";
 import * as SchemaRepresentation from "effect/SchemaRepresentation";
+
 import { between, SEED, word } from "./GitHub.test-support.ts";
 import {
   addresses,
@@ -37,7 +38,8 @@ import {
 import * as GitHubSettings from "./Settings.ts";
 
 /** The text a schema's refusal shows, whole. */
-const refusal = (exit: Exit.Exit<unknown, unknown>): string => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "");
+const refusal = (exit: Exit.Exit<unknown, unknown>): string =>
+  Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "";
 
 const decode = <A, I>(schema: Schema.Codec<A, I>, input: string | number) =>
   Schema.decodeUnknownEffect(schema)(input).pipe(Effect.exit);
@@ -96,11 +98,22 @@ describe("S1, the settings", () => {
         expect(Exit.isSuccess(yield* decode(pollInterval.schema, length)), length).toBe(true);
 
         // (ticket 2733) a length of time above zero: zero, a negative length and Infinity are refused.
-        for (const bad of ["ten", marker, "", `${drawn.amount} parsecs`, "0 seconds", `-${length}`, "Infinity"]) {
+        for (const bad of [
+          "ten",
+          marker,
+          "",
+          `${drawn.amount} parsecs`,
+          "0 seconds",
+          `-${length}`,
+          "Infinity",
+        ]) {
           const exit = yield* decode(pollInterval.schema, bad);
 
           expect(Exit.isFailure(exit), `refuses ${bad}`).toBe(true);
-          expect(showsAny([refusal(exit)], [marker]), "the message holds no part of the text").toEqual([]);
+          expect(
+            showsAny([refusal(exit)], [marker]),
+            "the message holds no part of the text",
+          ).toEqual([]);
         }
 
         expect(redirects.name).toBe("github.redirects");
@@ -112,7 +125,10 @@ describe("S1, the settings", () => {
         }
 
         for (const bad of [-1, 21, drawn.beyond, drawn.redirects + 0.5, "20", Number.NaN]) {
-          expect(Exit.isFailure(yield* decode(redirects.schema, bad)), `refuses ${String(bad)}`).toBe(true);
+          expect(
+            Exit.isFailure(yield* decode(redirects.schema, bad)),
+            `refuses ${String(bad)}`,
+          ).toBe(true);
         }
 
         expect(longestWait.name).toBe("github.longest-wait");
@@ -120,8 +136,17 @@ describe("S1, the settings", () => {
         expect(longestWait.description?.length ?? 0, "a description").toBeGreaterThan(0);
 
         // (ag) the texts a longest wait takes: the default, never waiting, whole and part amounts, and a drawn length.
-        for (const good of ["15 minutes", "0 seconds", "90 seconds", "1.5 minutes", "1 hour", length]) {
-          expect(Exit.isSuccess(yield* decode(longestWait.schema, good)), `takes ${good}`).toBe(true);
+        for (const good of [
+          "15 minutes",
+          "0 seconds",
+          "90 seconds",
+          "1.5 minutes",
+          "1 hour",
+          length,
+        ]) {
+          expect(Exit.isSuccess(yield* decode(longestWait.schema, good)), `takes ${good}`).toBe(
+            true,
+          );
         }
 
         // (ag) the texts it refuses: a negative length, Infinity either way, no length, a bare number, words, and the marker.
@@ -145,7 +170,10 @@ describe("S1, the settings", () => {
           const exit = yield* decode(longestWait.schema, bad);
 
           expect(Exit.isFailure(exit), `refuses ${bad}`).toBe(true);
-          expect(showsAny([refusal(exit)], [marker]), "the message holds no part of the text").toEqual([]);
+          expect(
+            showsAny([refusal(exit)], [marker]),
+            "the message holds no part of the text",
+          ).toEqual([]);
         }
       }),
     { arbitrary: { seed: SEED, runs: 200 } },
@@ -157,7 +185,10 @@ const ROOT = "/work";
 const group = SettingGroup.make("demo", ...GitHubSettings.all);
 
 /** The group's start on files and an environment held in memory. */
-const started = (files: Readonly<Record<string, string>>, env: Readonly<Record<string, string>>) => {
+const started = (
+  files: Readonly<Record<string, string>>,
+  env: Readonly<Record<string, string>>,
+) => {
   const text = (path: string) => files[path];
 
   const disk = FileSystem.makeNoop({
@@ -165,7 +196,9 @@ const started = (files: Readonly<Record<string, string>>, env: Readonly<Record<s
     readFileString: (path) => {
       const found = text(path);
 
-      return found === undefined ? FileSystem.makeNoop({}).readFileString(path) : Effect.succeed(found);
+      return found === undefined
+        ? FileSystem.makeNoop({}).readFileString(path)
+        : Effect.succeed(found);
     },
     readFile: (path) => {
       const found = text(path);
@@ -177,9 +210,12 @@ const started = (files: Readonly<Record<string, string>>, env: Readonly<Record<s
   });
 
   return group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: ROOT })),
-    Effect.provide(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
+    Effect.provide(
+      SettingGroup.layer(group, { version: "1.0.0", repo: ROOT }).pipe(
+        Layer.provideMerge(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...env } }))),
+      ),
+    ),
     Effect.exit,
   );
 };
@@ -201,7 +237,8 @@ describe("S2, the start", () => {
     ({ drawn }) =>
       Effect.gen(function* () {
         const comments = Array.from({ length: drawn.pad }, (_, n) => `# note ${n}`);
-        const fileText = (value: string) => `${[...comments, "[github]", `api-url = "${value}"`].join("\n")}\n`;
+        const fileText = (value: string) =>
+          `${[...comments, "[github]", `api-url = "${value}"`].join("\n")}\n`;
 
         const defaults = yield* started({}, {});
 
@@ -219,13 +256,23 @@ describe("S2, the start", () => {
 
         const filed = yield* started({ [REPO_FILE]: fileText(fromFile) }, {});
 
-        expect(Exit.isSuccess(filed) ? filed.value.apiUrl : undefined, "the repo file").toBe(fromFile);
+        expect(Exit.isSuccess(filed) ? filed.value.apiUrl : undefined, "the repo file").toBe(
+          fromFile,
+        );
 
-        const both = yield* started({ [REPO_FILE]: fileText(fromFile) }, { DEMO_GITHUB_API_URL: fromEnv });
+        const both = yield* started(
+          { [REPO_FILE]: fileText(fromFile) },
+          { DEMO_GITHUB_API_URL: fromEnv },
+        );
 
-        expect(Exit.isSuccess(both) ? both.value.apiUrl : undefined, "the variable wins").toBe(fromEnv);
+        expect(Exit.isSuccess(both) ? both.value.apiUrl : undefined, "the variable wins").toBe(
+          fromEnv,
+        );
 
-        const unsafe = yield* started({ [REPO_FILE]: fileText(`http://${drawn.address.host}`) }, {});
+        const unsafe = yield* started(
+          { [REPO_FILE]: fileText(`http://${drawn.address.host}`) },
+          {},
+        );
 
         expect(Exit.isFailure(unsafe), "an http address stops the start").toBe(true);
 
@@ -357,7 +404,10 @@ it.effect.prop(
       }
 
       for (const file of ["repo", "user"] as const) {
-        expect(() => SettingGroup.jsonSchema(pollGroup, file), `the ${file} file's schema`).not.toThrow();
+        expect(
+          () => SettingGroup.jsonSchema(pollGroup, file),
+          `the ${file} file's schema`,
+        ).not.toThrow();
       }
     }),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -391,12 +441,21 @@ it.effect.prop(
 
       expect(reached.size, "every class").toBe(10);
 
-      for (const bad of ["0.4 nanos", "-0 seconds", `-${drawn.amount} minutes`, "Infinity", "-Infinity"]) {
+      for (const bad of [
+        "0.4 nanos",
+        "-0 seconds",
+        `-${drawn.amount} minutes`,
+        "Infinity",
+        "-Infinity",
+      ]) {
         expect(wait(bad), `refuses ${bad}`).toBe(false);
       }
 
       for (const file of ["repo", "user"] as const) {
-        expect(() => SettingGroup.jsonSchema(waitGroup, file), `the ${file} file's schema`).not.toThrow();
+        expect(
+          () => SettingGroup.jsonSchema(waitGroup, file),
+          `the ${file} file's schema`,
+        ).not.toThrow();
       }
     }),
   { arbitrary: { seed: SEED, runs: 100 } },
@@ -411,14 +470,21 @@ it.effect(
 
       expect(Exit.isFailure(exit), "0.4 nanos stops the start").toBe(true);
 
-      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+      const error = Exit.isFailure(exit)
+        ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+        : undefined;
 
       assert.isTrue(Schema.is(SettingGroup.SettingsError)(error));
 
       if (Schema.is(SettingGroup.SettingsError)(error)) {
         expect(error.reason).toBe("invalid");
-        expect(error.place, "at the line of the key").toMatchObject({ path: ".demo/demo.toml", line: 2 });
-        expect(error.message, "names the rule").toContain("github.longest-wait is not a length of time from 0 up.");
+        expect(error.place, "at the line of the key").toMatchObject({
+          path: ".demo/demo.toml",
+          line: 2,
+        });
+        expect(error.message, "names the rule").toContain(
+          "github.longest-wait is not a length of time from 0 up.",
+        );
         expect(error.message, "says how to write one").toContain("0 seconds to never wait");
       }
     }),
@@ -516,22 +582,28 @@ it.effect.prop(
         const exit = yield* decode(GitHubSettings.apiUrl.schema, each.value);
 
         expect(Exit.isFailure(exit), `${label}: refused`).toBe(true);
-        expect(showsAny([refusal(exit)], [marker, each.value]), `${label}: the message holds no part of it`).toEqual(
-          [],
-        );
+        expect(
+          showsAny([refusal(exit)], [marker, each.value]),
+          `${label}: the message holds no part of it`,
+        ).toEqual([]);
       }
     }),
   { arbitrary: { seed: SEED, runs: 100 } },
 );
 
-const readJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)));
+const readJson = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
+);
 
 /** The schema text read back by Effect's own JSON Schema reader, with the patterns applied, as config's laws read it. */
 const editorFor = (text: string): Schema.Codec<unknown, unknown> =>
   // SAFETY: a schema read back from JSON Schema decodes JSON values to JSON values and needs no service.
-  SchemaRepresentation.fromJsonSchemaDocument(EffectJsonSchema.fromSchemaDraft2020_12(readJson(text)), {
-    patterns: "apply",
-  }) as Schema.Codec<unknown, unknown>;
+  SchemaRepresentation.fromJsonSchemaDocument(
+    EffectJsonSchema.fromSchemaDraft2020_12(readJson(text)),
+    {
+      patterns: "apply",
+    },
+  ) as Schema.Codec<unknown, unknown>;
 
 const editorAccepts = (editor: Schema.Codec<unknown, unknown>, value: unknown): boolean =>
   Result.isSuccess(Schema.decodeUnknownResult(editor)(value, { onExcessProperty: "error" }));
@@ -584,16 +656,28 @@ it.effect.prop(
 
       expect(Exit.isFailure(exit), "an http address stops the start").toBe(true);
 
-      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+      const error = Exit.isFailure(exit)
+        ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+        : undefined;
 
       assert.isTrue(Schema.is(SettingGroup.SettingsError)(error));
 
       if (Schema.is(SettingGroup.SettingsError)(error)) {
         expect(error.reason).toBe("invalid");
-        expect(error.place, "at the line of the key").toMatchObject({ path: ".demo/demo.toml", line: 2 });
-        expect(error.message, "names the rule").toContain("github.api-url is not an https address.");
-        expect(error.message, "says how to write one").toContain("no user, password, query or fragment");
-        expect(showsAny([error.message], [marker]), "the message holds no part of the text").toEqual([]);
+        expect(error.place, "at the line of the key").toMatchObject({
+          path: ".demo/demo.toml",
+          line: 2,
+        });
+        expect(error.message, "names the rule").toContain(
+          "github.api-url is not an https address.",
+        );
+        expect(error.message, "says how to write one").toContain(
+          "no user, password, query or fragment",
+        );
+        expect(
+          showsAny([error.message], [marker]),
+          "the message holds no part of the text",
+        ).toEqual([]);
       }
     }),
   { arbitrary: { seed: SEED, runs: 20 } },

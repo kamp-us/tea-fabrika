@@ -25,10 +25,11 @@ import {
   DateTime,
   Option,
   Record as Rec,
+  Layer,
 } from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { expect, it } from "vitest";
+
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
@@ -135,7 +136,11 @@ const pause = (ms = 50) => Effect.runPromise(Effect.sleep(Duration.millis(ms)));
 const now = () => DateTime.toEpochMillis(DateTime.nowUnsafe());
 
 /** Polls an observable fact. A timeout fails with the last observed state. */
-const until = async <A>(message: string, look: () => Promise<A>, done: (value: A) => boolean): Promise<A> => {
+const until = async <A>(
+  message: string,
+  look: () => Promise<A>,
+  done: (value: A) => boolean,
+): Promise<A> => {
   const end = now() + WAIT;
   let last: { value: A } | { error: string } | null = null;
 
@@ -216,7 +221,9 @@ const wire = async (instance: Instance, key: Key, tab: string, socket: WebSocket
         platform: "headless",
         os: "linux",
         sentAt: SENT,
-        signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+        signed: await Effect.runPromise(
+          key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+        ),
       })
     ).error,
   ).toBeUndefined();
@@ -244,7 +251,10 @@ const world = async (test: (instance: Instance, fixture: Fixture) => Promise<voi
 
       const key = yield* SshsigTest.identity;
       yield* scopedEnv({ FABRIKA_HOME: home });
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const selections: Record<string, string> = {};
 
       for (const [role, source] of [
@@ -315,24 +325,37 @@ const world = async (test: (instance: Instance, fixture: Fixture) => Promise<voi
 
               const started = await instance
                 .project(PROJECT)
-                .start({ _tag: "first", id: `start-${name}`, name, code: { program, hash: code!.hash } }, from);
+                .start(
+                  { _tag: "first", id: `start-${name}`, name, code: { program, hash: code!.hash } },
+                  from,
+                );
 
-              return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
+              return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started)
+                .process;
             },
           }),
         );
       }).pipe(
         Effect.scoped,
-        Effect.provide(localState()),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(NodeServices.layer),
+        Effect.provide(
+          localState().pipe(
+            Layer.provideMerge(SecureRandom.layerWebCrypto),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 };
 
 /** One letter from the door's client to a process. */
-const letter = (pid: string, id: string, m: Schema.Json) => ({ pid, letter: id, m, sentAt: SENT, seen: 0 });
+const letter = (pid: string, id: string, m: Schema.Json) => ({
+  pid,
+  letter: id,
+  m,
+  sentAt: SENT,
+  seen: 0,
+});
 
 /** Whether a pushed view update carries a log row of this type, however the update is cut. */
 const carries = (value: unknown, type: string): boolean =>
@@ -358,10 +381,13 @@ it("scenario: M13, a program in one Process object is refused a watch on a name 
     const writer = await fixture.start("writer:1");
     const client = await fixture.connect("watch");
     // SAFETY: the reader program's Model above holds `log` as an array, and `[]` stands in until a view arrives.
-    const log = async () => ((await client.call("view.open", { pid: reader })).result?.view?.log ?? []) as any[];
+    const log = async () =>
+      ((await client.call("view.open", { pid: reader })).result?.view?.log ?? []) as any[];
 
     const send = async (pid: string, id: string, m: Schema.Json) =>
-      expect(await client.call("process.send", letter(pid, id, m))).toMatchObject({ result: { _tag: "accepted" } });
+      expect(await client.call("process.send", letter(pid, id, m))).toMatchObject({
+        result: { _tag: "accepted" },
+      });
 
     // The refusal is reply data across the Project's RPC, and the reader folds it as the Cmd's error.
     await send(reader, "watch-0", { ...Tag.cases.watch.make({}), name: "absent:1" });
@@ -372,8 +398,17 @@ it("scenario: M13, a program in one Process object is refused a watch on a name 
 
     await send(reader, "watch-1", { ...Tag.cases.watch.make({}), name: "writer:1" });
     await send(reader, "watch-2", { ...Tag.cases.watch.make({}), name: "writer:1" });
-    const answered = await until("the reader folds both monitor answers", log, (rows) => rows.length > 2);
-    const watched = (ref: string) => ({ type: "monitor_ok", ref, process: writer, name: "writer:1" });
+    const answered = await until(
+      "the reader folds both monitor answers",
+      log,
+      (rows) => rows.length > 2,
+    );
+    const watched = (ref: string) => ({
+      type: "monitor_ok",
+      ref,
+      process: writer,
+      name: "writer:1",
+    });
     expect(answered, "M13: each watch is answered monitor_ok, bound to the writer's life").toEqual([
       ...refused,
       watched(expect.stringMatching(new RegExp(`^${reader}/`))),
@@ -384,8 +419,15 @@ it("scenario: M13, a program in one Process object is refused a watch on a name 
 
     // The demonitor crosses the same RPC: the first watch ends before the writer does.
     await send(reader, "forget-1", { ...Tag.cases.forget.make({}), ref: dropped });
-    const forgotten = await until("the reader folds its demonitor answer", log, (rows) => rows.length > 3);
-    expect(forgotten, "M13: the demonitor is answered").toEqual([...answered, { type: "demonitor_ok" }]);
+    const forgotten = await until(
+      "the reader folds its demonitor answer",
+      log,
+      (rows) => rows.length > 3,
+    );
+    expect(forgotten, "M13: the demonitor is answered").toEqual([
+      ...answered,
+      { type: "demonitor_ok" },
+    ]);
 
     // The writer's own step ends it with the built-in exit; the law reads only what the reader folds.
     // The exit's turn writes each live watch's DOWN in the order the watches were made, so a DOWN
@@ -413,12 +455,18 @@ it("scenario: M16, a watcher that only waits folds the DOWN with no call into it
     const writer = await fixture.start("writer:1");
     const client = await fixture.connect("asleep");
     // The one open: from here the brain pushes the reader's view, and the law only listens.
-    expect((await client.call("view.open", { pid: reader })).result?.view, "M16: the reader starts empty").toEqual({
+    expect(
+      (await client.call("view.open", { pid: reader })).result?.view,
+      "M16: the reader starts empty",
+    ).toEqual({
       log: [],
     });
 
     expect(
-      await client.call("process.send", letter(reader, "watch-1", { ...Tag.cases.watch.make({}), name: "writer:1" })),
+      await client.call(
+        "process.send",
+        letter(reader, "watch-1", { ...Tag.cases.watch.make({}), name: "writer:1" }),
+      ),
     ).toMatchObject({ result: { _tag: "accepted" } });
     await pushed(client, reader, "monitor_ok");
 
@@ -459,13 +507,25 @@ it("scenario: M16, a watcher that only waits folds one DOWN with shutdown when t
 
     const send = async (pid: string, id: string, m: Schema.Json) => {
       const answer = await client.call("process.send", letter(pid, id, m));
-      expect(Sent.guards.accepted(answer.result), `M16: ${id} is accepted, got ${JSON.stringify(answer)}`).toBe(true);
+      expect(
+        Sent.guards.accepted(answer.result),
+        `M16: ${id} is accepted, got ${JSON.stringify(answer)}`,
+      ).toBe(true);
     };
 
     // The parent starts the writer as its child; reading the parent's view never calls the reader.
-    await send(parent, "start-1", { ...Tag.cases.start.make({}), program: "m13/writer", name: "writer:2" });
-    const parentLog = async () => (await client.call("view.open", { pid: parent })).result?.view?.log ?? [];
-    const [started] = await until("the parent folds its child's start", parentLog, (rows) => rows.length > 0);
+    await send(parent, "start-1", {
+      ...Tag.cases.start.make({}),
+      program: "m13/writer",
+      name: "writer:2",
+    });
+    const parentLog = async () =>
+      (await client.call("view.open", { pid: parent })).result?.view?.log ?? [];
+    const [started] = await until(
+      "the parent folds its child's start",
+      parentLog,
+      (rows) => rows.length > 0,
+    );
     expect(started, "M16: the parent started the writer as its child").toEqual({
       type: "started",
       process: expect.any(String),
@@ -474,7 +534,10 @@ it("scenario: M16, a watcher that only waits folds one DOWN with shutdown when t
     const child = String(started.process);
 
     // The one open of the reader: from here the brain pushes its view, and the law only listens.
-    expect((await client.call("view.open", { pid: reader })).result?.view, "M16: the reader starts empty").toEqual({
+    expect(
+      (await client.call("view.open", { pid: reader })).result?.view,
+      "M16: the reader starts empty",
+    ).toEqual({
       log: [],
     });
     await send(reader, "watch-1", { ...Tag.cases.watch.make({}), name: "writer:2" });
@@ -485,7 +548,11 @@ it("scenario: M16, a watcher that only waits folds one DOWN with shutdown when t
     await send(parent, "stop-1", { ...Tag.cases.stop.make({}), name: "writer:2" });
     await pushed(client, reader, "DOWN");
 
-    const watched = { ref: expect.stringMatching(new RegExp(`^${reader}/`)), process: child, name: "writer:2" };
+    const watched = {
+      ref: expect.stringMatching(new RegExp(`^${reader}/`)),
+      process: child,
+      name: "writer:2",
+    };
     expect(
       (await client.call("view.open", { pid: reader })).result?.view?.log,
       "M16: monitor_ok, then exactly one DOWN for the child's life, its name and shutdown",

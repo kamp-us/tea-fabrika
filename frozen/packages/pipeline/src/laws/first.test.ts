@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import * as runs from "./check-runs.ts";
 import * as criteria from "./criteria.ts";
 import { explore, follow, type Law, pathText, type Update, type World } from "./explore.ts";
@@ -24,10 +25,9 @@ const caught = <S, M extends { readonly type: string }, C>(
   depth: number,
 ): Record<string, string> =>
   Object.fromEntries(
-    explore({ init: parts.init, update, world: parts.world, laws: parts.laws(), depth }).broken.map((b) => [
-      b.law,
-      pathText(b.path, parts.show),
-    ]),
+    explore({ init: parts.init, update, world: parts.world, laws: parts.laws(), depth }).broken.map(
+      (b) => [b.law, pathText(b.path, parts.show)],
+    ),
   );
 
 describe("queue", () => {
@@ -74,7 +74,8 @@ describe("acp session", () => {
 
   it("catches a planted mistake in a few messages", () => {
     expect(caught(parts, session.endsTheLast, 4)).toMatchObject({
-      "a turn ends only for the prompt whose turn is running": "1. told a prompt\n2. told a prompt\n3. ended 2",
+      "a turn ends only for the prompt whose turn is running":
+        "1. told a prompt\n2. told a prompt\n3. ended 2",
     });
   });
 });
@@ -88,7 +89,12 @@ describe("acp transcript", () => {
   };
   const walk = (lines: readonly string[]) =>
     follow(
-      { init: parts.init, update: transcript.transcriptStep, world: parts.world, laws: parts.laws() },
+      {
+        init: parts.init,
+        update: transcript.transcriptStep,
+        world: parts.world,
+        laws: parts.laws(),
+      },
       parts.show,
       lines,
     );
@@ -97,7 +103,11 @@ describe("acp transcript", () => {
     const late = walk(["tool_update t1 completed", "tool t1 pending"]);
     expect(late.broken).toEqual([]);
     expect(late.state.tools).toMatchObject([{ id: "t1", status: "completed" }]);
-    const stale = walk(["tool t1 pending", "tool_update t1 completed", "tool_update t1 in_progress"]);
+    const stale = walk([
+      "tool t1 pending",
+      "tool_update t1 completed",
+      "tool_update t1 in_progress",
+    ]);
     expect(stale.broken).toEqual([]);
     expect(stale.state.tools).toMatchObject([{ id: "t1", status: "completed" }]);
   });
@@ -176,7 +186,11 @@ describe("plan", () => {
         .join("\n"),
     });
     expect(caught(parts, plan.takesAnyRun, 6)).toMatchObject({
-      "a planner Msg counts only for the run asked for": [...read, "restart, then resume", 'run k/1: plan "good"']
+      "a planner Msg counts only for the run asked for": [
+        ...read,
+        "restart, then resume",
+        'run k/1: plan "good"',
+      ]
         .map((line, i) => `${i + 1}. ${line}`)
         .join("\n"),
     });
@@ -195,7 +209,8 @@ describe("criteria book", () => {
     laws: criteria.criteriaLaws,
     show: criteria.showCriteriaMsg,
   };
-  const lines = (...said: readonly string[]) => said.map((line, i) => `${i + 1}. ${line}`).join("\n");
+  const lines = (...said: readonly string[]) =>
+    said.map((line, i) => `${i + 1}. ${line}`).join("\n");
 
   it("catches each planted mistake in a few messages", () => {
     expect(caught(parts, criteria.reusesIds, 4)).toMatchObject({
@@ -224,7 +239,11 @@ describe("criteria book", () => {
       ),
     });
     expect(caught(parts, criteria.rewordRevives, 4)).toMatchObject({
-      "a removed id never comes back": lines('added "a" by plan', "removed c1", 'reworded c1 to "a"'),
+      "a removed id never comes back": lines(
+        'added "a" by plan',
+        "removed c1",
+        'reworded c1 to "a"',
+      ),
     });
   });
 });
@@ -236,14 +255,18 @@ describe("local check runs", () => {
     laws: runs.runsLaws,
     show: runs.showRunsMsg,
   };
-  const lines = (...said: readonly string[]) => said.map((line, i) => `${i + 1}. ${line}`).join("\n");
+  const lines = (...said: readonly string[]) =>
+    said.map((line, i) => `${i + 1}. ${line}`).join("\n");
 
   it("catches each planted mistake in a few messages", () => {
     expect(caught(parts, runs.filesUnderTheAskedHead, 3)).toMatchObject({
       "checks count only from a run at this exact head": lines("ran for A, at B: green"),
     });
     expect(caught(parts, runs.firstRunWins, 3)).toMatchObject({
-      "checks count only from a run at this exact head": lines("ran for A, at A: green", "ran for A, at A: red"),
+      "checks count only from a run at this exact head": lines(
+        "ran for A, at A: green",
+        "ran for A, at A: red",
+      ),
     });
   });
 });

@@ -3,6 +3,7 @@
 // names the classes it needs, so a class dropped from a generator fails here loudly.
 import { expect, it } from "@effect/vitest";
 import { Duration, Option, Result, Schema, SchemaIssue } from "effect";
+
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import * as Diff from "./Diff.ts";
@@ -116,8 +117,10 @@ const NOT_BRANCHES = [
   "two parts",
 ];
 
-const classLabels = (rows: ReadonlyArray<readonly [string, string]>, suffix = /\s\(on .*\)$/): ReadonlyArray<string> =>
-  [...new Set(rows.map(([label]) => label.replace(suffix, "")))].sort();
+const classLabels = (
+  rows: ReadonlyArray<readonly [string, string]>,
+  suffix = /\s\(on .*\)$/,
+): ReadonlyArray<string> => [...new Set(rows.map(([label]) => label.replace(suffix, "")))].sort();
 
 // Plant: allow `{40}|{64}` in the pattern; add the `i` flag; trim the text before checking it.
 it.prop(
@@ -137,7 +140,12 @@ it.prop(
       expect(Result.isFailure(result), `${label} is refused`).toBe(true);
 
       if (Result.isFailure(result)) {
-        expectFailure(result.failure, CommitId.BadCommitId, { text }, `${label} says what it refused`);
+        expectFailure(
+          result.failure,
+          CommitId.BadCommitId,
+          { text },
+          `${label} says what it refused`,
+        );
       }
     }
   },
@@ -174,7 +182,12 @@ it.prop(
       expect(Result.isFailure(result), `${label} is refused: ${JSON.stringify(name)}`).toBe(true);
 
       if (Result.isFailure(result)) {
-        expectFailure(result.failure, Ref.BadRefName, { text: name }, `${label} says what it refused`);
+        expectFailure(
+          result.failure,
+          Ref.BadRefName,
+          { text: name },
+          `${label} says what it refused`,
+        );
       }
     }
   },
@@ -227,7 +240,9 @@ it.prop(
       expect(Result.isSuccess(result), `${label} is accepted: ${text}`).toBe(true);
       const name = branchName(text);
       expect(Ref.toRef(name), `${label}: its ref`).toBe(`refs/heads/${text}`);
-      expect(Ref.fromRef(Ref.toRef(name)), `${label}: back to the branch`).toEqual(Option.some(name));
+      expect(Ref.fromRef(Ref.toRef(name)), `${label}: back to the branch`).toEqual(
+        Option.some(name),
+      );
     }
 
     for (const [label, text] of refused) {
@@ -239,8 +254,15 @@ it.prop(
       }
     }
 
-    for (const name of [`refs/tags/${part}`, `refs/kalfa/candidates/${part}`, `refs/remotes/origin/${part}`]) {
-      expect(Ref.fromRef(Schema.decodeUnknownSync(Ref.RefName)(name)), `${name} is no branch`).toEqual(Option.none());
+    for (const name of [
+      `refs/tags/${part}`,
+      `refs/kalfa/candidates/${part}`,
+      `refs/remotes/origin/${part}`,
+    ]) {
+      expect(
+        Ref.fromRef(Schema.decodeUnknownSync(Ref.RefName)(name)),
+        `${name} is no branch`,
+      ).toEqual(Option.none());
     }
 
     expect(
@@ -255,7 +277,13 @@ it.prop(
 // empty name or email; refuse a space at either end of a name; leave `tree` out of the value, so it does not come back.
 it.prop(
   "G4 a commit's values: Commit and Signature round-trip every class and refuse what git's format cannot hold",
-  { base: flatSignatureArb, word: wordArb, id: commitIdArb, parent: commitIdArb, tree: commitIdArb },
+  {
+    base: flatSignatureArb,
+    word: wordArb,
+    id: commitIdArb,
+    parent: commitIdArb,
+    tree: commitIdArb,
+  },
   ({ base, word, id, parent, tree }) => {
     const messages = messageVariants(word);
     const signatures = signatureVariants(base);
@@ -268,7 +296,9 @@ it.prop(
       "the generator reaches every signature class",
     ).toEqual(SIGNATURE_CLASSES);
 
-    const plainCommit = (over: Partial<typeof Commit.Commit.Encoded>): typeof Commit.Commit.Encoded => ({
+    const plainCommit = (
+      over: Partial<typeof Commit.Commit.Encoded>,
+    ): typeof Commit.Commit.Encoded => ({
       id,
       tree,
       parents: [parent, id],
@@ -283,9 +313,10 @@ it.prop(
       expect(Result.isSuccess(decoded), `${label} decodes`).toBe(true);
 
       if (Result.isSuccess(decoded)) {
-        expect(Schema.encodeSync(Commit.Commit)(decoded.success), `${label} encodes back to what was read`).toEqual(
-          plain,
-        );
+        expect(
+          Schema.encodeSync(Commit.Commit)(decoded.success),
+          `${label} encodes back to what was read`,
+        ).toEqual(plain);
       }
     };
 
@@ -297,11 +328,16 @@ it.prop(
       roundTrips(`author ${label}`, plainCommit({ author: toPlain(flat) }));
       roundTrips(`committer ${label}`, plainCommit({ committer: toPlain(flat) }));
       const alone = Schema.decodeUnknownSync(Commit.Signature)(toPlain(flat));
-      expect(Schema.encodeSync(Commit.Signature)(alone), `${label} as a signature`).toEqual(toPlain(flat));
+      expect(Schema.encodeSync(Commit.Signature)(alone), `${label} as a signature`).toEqual(
+        toPlain(flat),
+      );
     }
 
     for (const [label, plain] of signatureRefusals(base)) {
-      expect(Result.isFailure(Schema.decodeUnknownResult(Commit.Signature)(plain)), `${label} is refused`).toBe(true);
+      expect(
+        Result.isFailure(Schema.decodeUnknownResult(Commit.Signature)(plain)),
+        `${label} is refused`,
+      ).toBe(true);
       expect(
         Result.isFailure(Schema.decodeUnknownResult(Commit.Commit)(plainCommit({ author: plain }))),
         `${label} is refused in a commit's author`,
@@ -313,7 +349,18 @@ it.prop(
 
 const decoded = Schema.decodeUnknownResult(Settings.Settings);
 
-const KEYS = ["commits", "refs", "bytes", "files", "diff", "blob", "time", "remote", "kill", "stale"] as const;
+const KEYS = [
+  "commits",
+  "refs",
+  "bytes",
+  "files",
+  "diff",
+  "blob",
+  "time",
+  "remote",
+  "kill",
+  "stale",
+] as const;
 
 const NOT_A_TIME = [
   ["zero seconds", "0 seconds"],
@@ -360,7 +407,9 @@ it.prop(
 
     if (Result.isSuccess(accepted)) {
       expect(accepted.success.limits.kill, "the kill wait is kept as given").toBe(limits.kill);
-      expect(accepted.success.limits.remote, "the remote limit is kept as given").toBe(limits.remote);
+      expect(accepted.success.limits.remote, "the remote limit is kept as given").toBe(
+        limits.remote,
+      );
       expect(accepted.success.limits.stale, "the stale age is kept as given").toBe(limits.stale);
       expect(
         Duration.toMillis(Settings.staleAge(accepted.success)),
@@ -370,9 +419,10 @@ it.prop(
 
     for (const key of KEYS) {
       const { [key]: _gone, ...without } = good;
-      expect(Result.isFailure(decoded({ limits: without, committer: COMMITTER })), `${key} missing is refused`).toBe(
-        true,
-      );
+      expect(
+        Result.isFailure(decoded({ limits: without, committer: COMMITTER })),
+        `${key} missing is refused`,
+      ).toBe(true);
 
       if (key !== "time" && key !== "remote" && key !== "kill" && key !== "stale") {
         for (const bad of [0, -limits.commits, limits.commits + 0.5]) {
@@ -393,7 +443,9 @@ it.prop(
       }
 
       expect(
-        Result.isFailure(decoded({ limits: { ...good, [key]: `-${limits[key]}` }, committer: COMMITTER })),
+        Result.isFailure(
+          decoded({ limits: { ...good, [key]: `-${limits[key]}` }, committer: COMMITTER }),
+        ),
         `the negative of a good ${key}`,
       ).toBe(true);
     }
@@ -405,9 +457,15 @@ it.prop(
       ["the longest a fetch holds its folder", longest],
       ["one millisecond below the longest a fetch holds its folder", longest - 1],
       ["one millisecond", 1],
-      ["the remote limit alone", Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(limits.remote))],
+      [
+        "the remote limit alone",
+        Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(limits.remote)),
+      ],
     ] as const) {
-      const tooLow = decoded({ limits: { ...good, stale: `${millis} millis` }, committer: COMMITTER });
+      const tooLow = decoded({
+        limits: { ...good, stale: `${millis} millis` },
+        committer: COMMITTER,
+      });
       expect(Result.isFailure(tooLow), `a stale age of ${label} is refused`).toBe(true);
 
       if (Result.isFailure(tooLow)) {
@@ -422,7 +480,10 @@ it.prop(
 
     const just = `${longest + 1} millis`;
     const justAccepted = decoded({ limits: { ...good, stale: just }, committer: COMMITTER });
-    expect(Result.isSuccess(justAccepted), "a stale age one millisecond above the longest is accepted").toBe(true);
+    expect(
+      Result.isSuccess(justAccepted),
+      "a stale age one millisecond above the longest is accepted",
+    ).toBe(true);
 
     if (Result.isSuccess(justAccepted)) {
       expect(justAccepted.success.limits.stale, "and kept as given").toBe(just);
@@ -432,12 +493,18 @@ it.prop(
     const { stale: _gone, ...others } = good;
     // @ts-expect-error limits with no stale key is not `Settings`.
     const noStale: Settings.Settings = { limits: others, committer: COMMITTER };
-    expect(() => Settings.staleAge(noStale), "staleAge of a value with no stale names limits.stale").toThrow(
-      /limits\W+stale/,
-    );
+    expect(
+      () => Settings.staleAge(noStale),
+      "staleAge of a value with no stale names limits.stale",
+    ).toThrow(/limits\W+stale/);
 
-    expect(Result.isFailure(decoded({ committer: COMMITTER })), "no limits has no default").toBe(true);
-    expect(Result.isFailure(decoded({ limits: {}, committer: COMMITTER })), "{ limits: {} } has no default").toBe(true);
+    expect(Result.isFailure(decoded({ committer: COMMITTER })), "no limits has no default").toBe(
+      true,
+    );
+    expect(
+      Result.isFailure(decoded({ limits: {}, committer: COMMITTER })),
+      "{ limits: {} } has no default",
+    ).toBe(true);
   },
   { arbitrary: { runs: 100, seed: 119120 } },
 );
@@ -463,13 +530,17 @@ it.prop(
     expect(Result.isSuccess(read), "drawn settings with a committer are accepted").toBe(true);
 
     if (Result.isSuccess(read)) {
-      expect(Schema.encodeSync(Settings.Settings)(read.success).committer, "the committer is plain data").toEqual(
-        settings.committer,
-      );
+      expect(
+        Schema.encodeSync(Settings.Settings)(read.success).committer,
+        "the committer is plain data",
+      ).toEqual(settings.committer);
     }
 
     const signed = (person: { readonly name: string; readonly email: string }) =>
-      Schema.decodeUnknownResult(Commit.Signature)({ ...person, at: { seconds: 1, offset: "+0000" } });
+      Schema.decodeUnknownResult(Commit.Signature)({
+        ...person,
+        at: { seconds: 1, offset: "+0000" },
+      });
 
     for (const [label, person] of accepted) {
       const result = decoded({ limits: settings.limits, committer: person });
@@ -477,9 +548,10 @@ it.prop(
       expect(Result.isSuccess(signed(person)), `${label} is accepted in a signature`).toBe(true);
 
       if (Result.isSuccess(result)) {
-        expect(Schema.encodeSync(Settings.Settings)(result.success).committer, `${label} comes back whole`).toEqual(
-          person,
-        );
+        expect(
+          Schema.encodeSync(Settings.Settings)(result.success).committer,
+          `${label} comes back whole`,
+        ).toEqual(person);
       }
     }
 
@@ -498,7 +570,10 @@ it.prop(
       ["a committer of text", { limits: settings.limits, committer: name }],
       ["a committer with no name", { limits: settings.limits, committer: { email } }],
       ["a committer with no email", { limits: settings.limits, committer: { name } }],
-      ["a committer with a name that is no text", { limits: settings.limits, committer: { name: 5, email } }],
+      [
+        "a committer with a name that is no text",
+        { limits: settings.limits, committer: { name: 5, email } },
+      ],
     ] as const) {
       expect(Result.isFailure(decoded(bad)), `${label} is refused`).toBe(true);
     }
@@ -656,7 +731,10 @@ it.prop(
     }
 
     for (const [label, text] of refused) {
-      expect(Result.isFailure(decodePath(text)), `${label} is refused: ${JSON.stringify(text)}`).toBe(true);
+      expect(
+        Result.isFailure(decodePath(text)),
+        `${label} is refused: ${JSON.stringify(text)}`,
+      ).toBe(true);
     }
   },
   RUNS,
@@ -674,10 +752,11 @@ it.prop(
       "the generator reaches every refused form",
     ).toEqual(ID_REFUSE_CLASSES);
 
-    const ids: ReadonlyArray<readonly [string, (text: string) => Result.Result<unknown, unknown>]> = [
-      ["TreeId", Schema.decodeUnknownResult(Tree.TreeId)],
-      ["BlobId", Schema.decodeUnknownResult(Tree.BlobId)],
-    ];
+    const ids: ReadonlyArray<readonly [string, (text: string) => Result.Result<unknown, unknown>]> =
+      [
+        ["TreeId", Schema.decodeUnknownResult(Tree.TreeId)],
+        ["BlobId", Schema.decodeUnknownResult(Tree.BlobId)],
+      ];
 
     for (const [name, decode] of ids) {
       const good = decode(id);
@@ -705,14 +784,21 @@ it.prop(
     for (const mode of MODE_ACCEPT) {
       expect(Schema.decodeUnknownSync(Tree.Mode)(mode), `${mode} is a mode`).toBe(mode);
       const entry = Schema.decodeUnknownSync(Tree.Entry)({ mode, blob: id });
-      expect(Schema.encodeSync(Tree.Entry)(entry), `${mode} with its blob comes back`).toEqual({ mode, blob: id });
+      expect(Schema.encodeSync(Tree.Entry)(entry), `${mode} with its blob comes back`).toEqual({
+        mode,
+        blob: id,
+      });
     }
 
     for (const [label, mode] of MODE_REFUSALS) {
-      expect(Result.isFailure(Schema.decodeUnknownResult(Tree.Mode)(mode)), `${label} is no mode`).toBe(true);
-      expect(Result.isFailure(Schema.decodeUnknownResult(Tree.Entry)({ mode, blob: id })), `${label} is no entry`).toBe(
-        true,
-      );
+      expect(
+        Result.isFailure(Schema.decodeUnknownResult(Tree.Mode)(mode)),
+        `${label} is no mode`,
+      ).toBe(true);
+      expect(
+        Result.isFailure(Schema.decodeUnknownResult(Tree.Entry)({ mode, blob: id })),
+        `${label} is no entry`,
+      ).toBe(true);
     }
 
     for (const [label, text] of refusals) {

@@ -29,10 +29,28 @@
 // new. It only narrows them: their writes say `agent`, and the door refuses a person's answer
 // from an agent's session (door.ts, `PERSON_KINDS`).
 
-import { grant, isAgentName, keyFileText, type Ledger, layerSignerFile, Signer } from "@kampus/fabrika-old";
+import {
+  grant,
+  isAgentName,
+  keyFileText,
+  type Ledger,
+  layerSignerFile,
+  Signer,
+} from "@kampus/fabrika-old";
 import { DoorRefused, doorOf, layerHttp, renewing } from "@kampus/fabrika-old/http";
 import { Author } from "@tea-fabrika/tracker";
-import { Clock, type Context, Effect, FileSystem, Layer, Option, Path, RcMap, type Scope } from "effect";
+import {
+  Clock,
+  type Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  RcMap,
+  type Scope,
+} from "effect";
+
 import { ConnectFailed, connectionOf, loginWith } from "./connection.ts";
 
 /** The agent's key file, in the home: one key for every agent of the home's person. */
@@ -53,7 +71,10 @@ const agentKeyOf = (home: string) =>
 
     const text = yield* Effect.tryPromise({
       try: async () => {
-        const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+        const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+          "sign",
+          "verify",
+        ])) as CryptoKeyPair;
         return keyFileText(pair, "fabrika agent");
       },
       catch: (cause) => new ConnectFailed({ why: `the agent's key could not be made: ${cause}` }),
@@ -116,13 +137,19 @@ export const agentLedger = (
             () => loginWith(c).pipe(Effect.andThen(once(g))),
           ),
         );
-        yield* Effect.logInfo("agent_session").pipe(Effect.annotateLogs({ agent: name, expires: session.expires }));
+        yield* Effect.logInfo("agent_session").pipe(
+          Effect.annotateLogs({ agent: name, expires: session.expires }),
+        );
         return session;
       }).pipe(Effect.provideService(FileSystem.FileSystem, fs));
       const first = yield* login.pipe(
-        Effect.catchTag("KeyUnreadable", (e) => Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` }))),
+        Effect.catchTag("KeyUnreadable", (e) =>
+          Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` })),
+        ),
         Effect.catchTag("DoorRefused", (e) =>
-          Effect.fail(new ConnectFailed({ why: `the ledger's door refused agent ${name}: ${e.why}` })),
+          Effect.fail(
+            new ConnectFailed({ why: `the ledger's door refused agent ${name}: ${e.why}` }),
+          ),
         ),
       );
       // Later logins: a key file that cannot be read for a moment is tried again, as the network.
@@ -132,9 +159,14 @@ export const agentLedger = (
         ),
       );
       const session = yield* renewing(first, again);
-      return Layer.merge(layerHttp({ url: c.url, ledger: c.ledger, token: session }), Layer.succeed(Author, first.who));
+      return Layer.merge(
+        layerHttp({ url: c.url, ledger: c.ledger, token: session }),
+        Layer.succeed(Author, first.who),
+      );
     }).pipe(
-      Effect.catchTag("KeyUnreadable", (e) => Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` }))),
+      Effect.catchTag("KeyUnreadable", (e) =>
+        Effect.fail(new ConnectFailed({ why: `the key ${e.path}: ${e.why}` })),
+      ),
     ),
   );
 

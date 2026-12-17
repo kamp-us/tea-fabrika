@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import {
   type Entry,
@@ -21,13 +22,26 @@ import { Author, PullRequests, tracker } from "@tea-fabrika/tracker";
 import { LANE, SEVEN, SEVEN_BODY, SEVEN_TITLE, SEVEN_TRACE } from "@tea-fabrika/tracker/seven";
 import { Clock, Deferred, Effect, FileSystem, Layer, Logger, Schema } from "effect";
 import { describe, expect, it, vi } from "vitest";
+
 import { BINDINGS, type Does, wordOf } from "./desk/keys.ts";
 import { deskWords } from "./desk/words.ts";
 import { gridOf } from "./editor/grid.ts";
-import { type History, memoryHistory, type SharedHistory, sharedHistory } from "./editor/history.ts";
+import {
+  type History,
+  memoryHistory,
+  type SharedHistory,
+  sharedHistory,
+} from "./editor/history.ts";
 import { jobLines } from "./job-lines.ts";
 import type { TileJobs } from "./tile-jobs.ts";
-import { appPrograms, type Placed, type Runs, startTsh, tshList, type WindowScreen } from "./tsh.ts";
+import {
+  appPrograms,
+  type Placed,
+  type Runs,
+  startTsh,
+  tshList,
+  type WindowScreen,
+} from "./tsh.ts";
 
 // One tile's tsh, with a fake terminal page and a fake tile and no Electron: what a person would see
 // in the terminal, read off its grid (editor/grid.ts), and what each program's view is shown.
@@ -65,7 +79,12 @@ vi.mock("@kampus/fabrika-old", async (importOriginal) => {
 
 /** What the fake tile saw, in order. */
 type Seen =
-  | { readonly kind: "open"; readonly run: string; readonly program: string; readonly placed: Placed }
+  | {
+      readonly kind: "open";
+      readonly run: string;
+      readonly program: string;
+      readonly placed: Placed;
+    }
   | { readonly kind: "forward"; readonly run: string }
   | { readonly kind: "line"; readonly runs: readonly string[] }
   | { readonly kind: "view"; readonly run: string; readonly data: unknown }
@@ -166,15 +185,22 @@ const session = (
     const prompts = (n: number) =>
       until(`prompt ${n}`, () => {
         const all = rows();
-        return all.filter((r) => r.startsWith("tsh$")).length >= n && all.at(-1) === "tsh$" ? all : undefined;
+        return all.filter((r) => r.startsWith("tsh$")).length >= n && all.at(-1) === "tsh$"
+          ? all
+          : undefined;
       });
     const type = (data: string) => host.terminal.heard({ type: "keys", data });
-    const opened = (n = 1) => until(`window ${n}`, () => seen.filter((s) => s.kind === "open").at(n - 1));
+    const opened = (n = 1) =>
+      until(`window ${n}`, () => seen.filter((s) => s.kind === "open").at(n - 1));
     const viewed = (run: string, data: unknown) =>
       until(`${run} at ${JSON.stringify(data)}`, () =>
-        seen.find((s) => s.kind === "view" && s.run === run && JSON.stringify(s.data) === JSON.stringify(data)),
+        seen.find(
+          (s) =>
+            s.kind === "view" && s.run === run && JSON.stringify(s.data) === JSON.stringify(data),
+        ),
       );
-    const closed = (run: string) => until(`${run} closed`, () => seen.find((s) => s.kind === "close" && s.run === run));
+    const closed = (run: string) =>
+      until(`${run} closed`, () => seen.find((s) => s.kind === "close" && s.run === run));
     /** The run's window, or one that refuses all it hears: a test pressing on no window fails on what it is told. */
     const window = (run: string): WindowScreen =>
       screens.get(run) ?? {
@@ -183,7 +209,8 @@ const session = (
         closed: () => {},
         kill: Effect.void,
       };
-    const press = (run: string, value: unknown) => window(run).heard({ type: "msg", msg: { type: "press", value } });
+    const press = (run: string, value: unknown) =>
+      window(run).heard({ type: "msg", msg: { type: "press", value } });
     return {
       host,
       jobs,
@@ -335,7 +362,9 @@ describe("the terminal", () => {
       Effect.gen(function* () {
         const s = yield* session();
         s.type("cou\t");
-        return yield* s.until("counter on the line", () => (s.rows()[0] === "tsh$ counter" ? s.rows() : undefined));
+        return yield* s.until("counter on the line", () =>
+          s.rows()[0] === "tsh$ counter" ? s.rows() : undefined,
+        );
       }).pipe(Effect.scoped),
     );
     expect(rows).toEqual(["tsh$ counter"]);
@@ -501,7 +530,9 @@ describe("a program's window", () => {
         s.press(open.run, "done");
         yield* s.closed(open.run);
         const rows = yield* s.until("counter's count", () =>
-          s.rows().some((r) => r.includes("1")) && s.rows().at(-1) === "tsh$" ? s.rows() : undefined,
+          s.rows().some((r) => r.includes("1")) && s.rows().at(-1) === "tsh$"
+            ? s.rows()
+            : undefined,
         );
         const none = yield* s.until("no running job", () =>
           s.seen.findLast((x) => x.kind === "running" && x.count === 0),
@@ -540,7 +571,9 @@ describe("a program's window", () => {
         yield* s.prompts(2);
         const before = s.seen.some((x) => x.kind === "forward");
         s.type("attach %1\r");
-        const forward = yield* s.until("counter forward", () => s.seen.find((x) => x.kind === "forward"));
+        const forward = yield* s.until("counter forward", () =>
+          s.seen.find((x) => x.kind === "forward"),
+        );
         s.press(open.run, "plus");
         s.press(open.run, "done");
         yield* s.closed(open.run);
@@ -571,7 +604,9 @@ describe("a program's window", () => {
         yield* s.host.ended;
         // The terminal draws what tsh said last a moment after tsh ended.
         return yield* s.until("both ends", () =>
-          s.rows().includes("[1] ended  tally") && s.rows().includes("[2] ended  counter") ? s.rows() : undefined,
+          s.rows().includes("[1] ended  tally") && s.rows().includes("[2] ended  counter")
+            ? s.rows()
+            : undefined,
         );
       }).pipe(Effect.scoped),
     );
@@ -586,7 +621,9 @@ describe("a program's window", () => {
       Effect.gen(function* () {
         const s = yield* session();
         s.type("sleep --ms 600000 &\r");
-        yield* s.until("one running job", () => s.seen.find((x) => x.kind === "running" && x.count === 1));
+        yield* s.until("one running job", () =>
+          s.seen.find((x) => x.kind === "running" && x.count === 1),
+        );
         yield* s.host.close;
         const ended = yield* s.host.ended.pipe(Effect.timeoutOption("300 millis"));
         return ended._tag;
@@ -659,11 +696,17 @@ describe("a program's window", () => {
             const one = s.seen.find((x) => x.kind === "open" && x.program === program);
             return one?.kind === "open" ? one : undefined;
           });
-        const [picker, page, view] = [yield* of("tracker"), yield* of("ticket"), yield* of("trace")];
+        const [picker, page, view] = [
+          yield* of("tracker"),
+          yield* of("ticket"),
+          yield* of("trace"),
+        ];
         const pick = (ticket: number) =>
           s.window(picker.run).heard({ type: "msg", msg: { type: "query", value: { ticket } } });
         pick(7);
-        yield* s.until("trace shows ticket 7's lane", () => mentions(s.seen, view.run, SEVEN_TRACE));
+        yield* s.until("trace shows ticket 7's lane", () =>
+          mentions(s.seen, view.run, SEVEN_TRACE),
+        );
         // The ticket's window closes: that one process gets the end of its inputs, and ends.
         s.window(page.run).closed();
         yield* s.closed(page.run);
@@ -711,7 +754,9 @@ describe("a program's window", () => {
         const s = yield* session({ ledger });
         s.type("trace --ticket 7\r");
         const open = yield* s.opened(1);
-        yield* s.until("trace shows ticket 7's lane", () => mentions(s.seen, open.run, SEVEN_TRACE));
+        yield* s.until("trace shows ticket 7's lane", () =>
+          mentions(s.seen, open.run, SEVEN_TRACE),
+        );
         s.window(open.run).closed();
         yield* s.prompts(2);
         return { open };
@@ -734,7 +779,9 @@ describe("a program's window", () => {
           return yield* Effect.die("trace did not open");
         }
 
-        yield* s.until("trace shows ticket 7's lane", () => mentions(s.seen, view.run, SEVEN_TRACE));
+        yield* s.until("trace shows ticket 7's lane", () =>
+          mentions(s.seen, view.run, SEVEN_TRACE),
+        );
 
         for (const o of s.seen) {
           if (o.kind === "open") {
@@ -759,8 +806,13 @@ describe("a program's window", () => {
           const one = s.seen.find((x) => x.kind === "open" && x.program === program);
           return one?.kind === "open" ? one.run : "";
         };
-        s.window(find("tracker")).heard({ type: "msg", msg: { type: "query", value: { ticket: 7 } } });
-        yield* s.until("trace shows ticket 7's lane", () => mentions(s.seen, find("trace"), SEVEN_TRACE));
+        s.window(find("tracker")).heard({
+          type: "msg",
+          msg: { type: "query", value: { ticket: 7 } },
+        });
+        yield* s.until("trace shows ticket 7's lane", () =>
+          mentions(s.seen, find("trace"), SEVEN_TRACE),
+        );
 
         for (const o of s.seen) {
           if (o.kind === "open") {
@@ -785,7 +837,12 @@ describe("a program's window", () => {
         }
 
         const read = yield* s.until("trace read its job's record", () =>
-          s.seen.find((x) => x.kind === "view" && x.run === open.run && (x.data as { read?: string }).read === "read"),
+          s.seen.find(
+            (x) =>
+              x.kind === "view" &&
+              x.run === open.run &&
+              (x.data as { read?: string }).read === "read",
+          ),
         );
         const job = s.jobs.table.getState().jobs[0];
         s.window(open.run).closed();
@@ -803,7 +860,12 @@ describe("a program's window", () => {
 });
 
 describe("what a pipe can feed", () => {
-  const apps = appPrograms(memoryService(), { kind: "user", id: "owner" }, { open: Effect.succeed([]) }, noTraces);
+  const apps = appPrograms(
+    memoryService(),
+    { kind: "user", id: "owner" },
+    { open: Effect.succeed([]) },
+    noTraces,
+  );
   const list = tshList(apps);
   const takes = (name: string) => {
     const entry = apps.find((e) => e.program.name === name);
@@ -892,7 +954,9 @@ describe("what is kept for the next start", () => {
         }).pipe(Effect.scoped);
         const s = yield* session({ history });
         s.type("\x1b[A");
-        return yield* s.until("the last line", () => (s.rows()[0] === "tsh$ seq --to 2" ? s.rows() : undefined));
+        return yield* s.until("the last line", () =>
+          s.rows()[0] === "tsh$ seq --to 2" ? s.rows() : undefined,
+        );
       }).pipe(Effect.scoped),
     );
     expect(history.kept()).toEqual(["say --text one", "seq --to 2"]);
@@ -933,7 +997,9 @@ describe("what is kept for the next start", () => {
 
         // The next host, on the same folder: a new tsh, which finds the table the first one left.
         const s = yield* session({ jobs: fileStorage(dir) });
-        const found = yield* s.until("the earlier job", () => s.rows().find((r) => r.startsWith("tsh: 1 job")));
+        const found = yield* s.until("the earlier job", () =>
+          s.rows().find((r) => r.startsWith("tsh: 1 job")),
+        );
         s.type("attach %1\r");
         const open = yield* s.opened();
         yield* s.viewed(open.run, { n: 1 });
@@ -991,7 +1057,11 @@ describe("the desk's words", () => {
     const own = new Set(["jobs", "agents"]);
     const toDesk = BINDINGS.filter((b) => !own.has(wordOf(b.does)));
     expect(toDesk).toHaveLength(BINDINGS.length - 2);
-    expect(said).toEqual([...toDesk.map((b) => b.does), { kind: "go", tile: "t3" }, { kind: "pick", at: 12 }]);
+    expect(said).toEqual([
+      ...toDesk.map((b) => b.does),
+      { kind: "go", tile: "t3" },
+      { kind: "pick", at: 12 },
+    ]);
   });
 
   it("prints why the desk did nothing, and tells it nothing of a word it cannot read", async () => {
@@ -1038,7 +1108,9 @@ describe("an agent's tsh", () => {
         yield* s.prompts(1);
         // made up: `Tsh.line`, answering the tool's `LineAnswer`.
         const job = yield* s.host.line("tally &");
-        const shown = yield* s.until("the line as typed", () => s.rows().find((r) => r.includes("$ tally &")));
+        const shown = yield* s.until("the line as typed", () =>
+          s.rows().find((r) => r.includes("$ tally &")),
+        );
         const said = yield* s.host.line("jobs");
         return {
           job,
@@ -1093,7 +1165,9 @@ describe("an agent's tsh", () => {
         const s = yield* session({ author: CLAUDE, history });
         yield* s.prompts(1);
         s.type("tally &\r");
-        const note = yield* s.until("the note", () => s.rows().find((r) => r.includes("lines here run as claude")));
+        const note = yield* s.until("the note", () =>
+          s.rows().find((r) => r.includes("lines here run as claude")),
+        );
         return { note, jobs: s.jobs.table.getState().jobs.length };
       }).pipe(Effect.scoped),
     );
@@ -1112,7 +1186,10 @@ describe("an agent's tsh", () => {
     );
     expect(said._tag).toBe("said");
     expect(said._tag === "said" ? said.status : 0).not.toBe(0);
-    expect(said._tag === "said" && said.lines.some((l) => l.includes("tracker has no input named answer"))).toBe(true);
+    expect(
+      said._tag === "said" &&
+        said.lines.some((l) => l.includes("tracker has no input named answer")),
+    ).toBe(true);
   });
 });
 
@@ -1182,7 +1259,9 @@ describe("an agent's tsh: what the mutation step found untested", () => {
         yield* s.opened();
         const before = signals.told;
         s.type("\x03");
-        const stopped = yield* s.until("counter stopped", () => s.rows().find((r) => r === "[stopped] counter"));
+        const stopped = yield* s.until("counter stopped", () =>
+          s.rows().find((r) => r === "[stopped] counter"),
+        );
         yield* Effect.sleep("50 millis");
         return { resized, stopped, interrupts: signals.told - before };
       }).pipe(Effect.scoped),
@@ -1200,7 +1279,9 @@ describe("an agent's tsh: what the mutation step found untested", () => {
         yield* s.opened();
         const before = signals.told;
         s.type("\x03");
-        const stopped = yield* s.until("counter stopped", () => s.rows().find((r) => r === "[stopped] counter"));
+        const stopped = yield* s.until("counter stopped", () =>
+          s.rows().find((r) => r === "[stopped] counter"),
+        );
         yield* Effect.sleep("50 millis");
         return { stopped, interrupts: signals.told - before };
       }).pipe(Effect.scoped),
@@ -1218,7 +1299,9 @@ describe("an agent's tsh: what the mutation step found untested", () => {
         yield* s.opened();
         return yield* s.host
           .line("nosuch &")
-          .pipe(Effect.timeoutOrElse({ duration: "3 seconds", orElse: () => Effect.die("it hung") }));
+          .pipe(
+            Effect.timeoutOrElse({ duration: "3 seconds", orElse: () => Effect.die("it hung") }),
+          );
       }).pipe(Effect.scoped),
     );
     expect(seen).toMatchObject({ _tag: "said", status: 127 });
@@ -1231,7 +1314,9 @@ describe("an agent's tsh: what the mutation step found untested", () => {
         const s = yield* session({ author: CLAUDE });
         yield* s.prompts(1);
         yield* s.host.line("experiments");
-        return yield* s.until("the table on the screen", () => s.rows().find((r) => r.includes("Experiments")));
+        return yield* s.until("the table on the screen", () =>
+          s.rows().find((r) => r.includes("Experiments")),
+        );
       }).pipe(Effect.scoped),
     );
     expect(shown).toContain("Experiments");

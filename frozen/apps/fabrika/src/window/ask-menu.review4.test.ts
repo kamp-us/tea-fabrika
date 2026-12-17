@@ -11,6 +11,7 @@ import fc from "fast-check";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
+
 import { AGENT, DRAFT, FILED, NOW, OWNER } from "../../../../fixtures/ask-desk/cases.ts";
 import { property, ticketNumber } from "../../../../fixtures/ask-desk/property.ts";
 import type { Ask } from "../asks.ts";
@@ -24,7 +25,8 @@ import { Over, type FrameProps } from "./frame.tsx";
 // This small DOM host follows ask-status.ask-desk.test.ts; it does not claim browser or speech QA.
 vi.mock("@manti-ui/react", async (original) => ({
   ...(await original<typeof import("@manti-ui/react")>()),
-  Button: ({ size: _size, variant: _variant, ...props }: Record<string, unknown>) => createElement("button", props),
+  Button: ({ size: _size, variant: _variant, ...props }: Record<string, unknown>) =>
+    createElement("button", props),
   Kbd: ({ size: _size, ...props }: Record<string, unknown>) => createElement("kbd", props),
   Textarea: ({
     label,
@@ -33,7 +35,8 @@ vi.mock("@manti-ui/react", async (original) => ({
     resize: _resize,
     fullWidth: _full,
     ...props
-  }: Record<string, unknown>) => createElement("textarea", { ...props, "aria-label": String(label ?? "") }),
+  }: Record<string, unknown>) =>
+    createElement("textarea", { ...props, "aria-label": String(label ?? "") }),
 }));
 
 type Press = Event & { key?: string; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean };
@@ -61,7 +64,10 @@ class DomElement {
   }
 
   addEventListener(type: string, fn: EventListener, options?: boolean) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), { fn, capture: options === true }]);
+    this.listeners.set(type, [
+      ...(this.listeners.get(type) ?? []),
+      { fn, capture: options === true },
+    ]);
   }
 
   removeEventListener(type: string, fn: EventListener) {
@@ -305,7 +311,9 @@ const mount = async (node: ReactNode) => {
       return;
     }
 
-    previous.dispatchEvent(Object.assign(new Event("focusout", { bubbles: true }), { relatedTarget: element }));
+    previous.dispatchEvent(
+      Object.assign(new Event("focusout", { bubbles: true }), { relatedTarget: element }),
+    );
     element.focus();
   };
   return {
@@ -331,14 +339,17 @@ const mount = async (node: ReactNode) => {
     },
     press: async (key: string) => {
       await act(async () => {
-        const event: Press = Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), {
-          key,
-          ctrlKey: false,
-          altKey: false,
-          metaKey: false,
-          shiftKey: false,
-          repeat: false,
-        });
+        const event: Press = Object.assign(
+          new Event("keydown", { bubbles: true, cancelable: true }),
+          {
+            key,
+            ctrlKey: false,
+            altKey: false,
+            metaKey: false,
+            shiftKey: false,
+            repeat: false,
+          },
+        );
         document.activeElement.dispatchEvent(event);
         document.defaultView.dispatchEvent(Object.assign(new Event("keyup"), { key }));
         await settle();
@@ -350,7 +361,10 @@ const mount = async (node: ReactNode) => {
         // dispatchEvent alone does not, and would leave this host's grid falsely focused.
         let target: DomElement | null = element;
 
-        while (target !== null && !["button", "input", "textarea", "[tabindex]"].some((s) => target!.matches(s))) {
+        while (
+          target !== null &&
+          !["button", "input", "textarea", "[tabindex]"].some((s) => target!.matches(s))
+        ) {
           target = target.parentNode;
         }
 
@@ -395,7 +409,9 @@ const row = (ticket: number, kind: Ask["kind"] = "ask", ask = sealed): Ask => ({
 
 const menu = (ticket: number, keys = defaults, kind: Ask["kind"] = "ask", ask = sealed) => {
   const toHost = vi.fn<FrameProps["toHost"]>();
-  const answer = vi.fn<AskActions["answer"]>(() => Effect.fail({ why: "The host is disconnected" }));
+  const answer = vi.fn<AskActions["answer"]>(() =>
+    Effect.fail({ why: "The host is disconnected" }),
+  );
   const open = desk();
   const keyFor = (name: keyof AskActions["keys"]) =>
     keys.programs?.find((r) => r.does === `program.ask.${name}`)?.keys.map((k) => k.key) ?? [];
@@ -413,7 +429,12 @@ const menu = (ticket: number, keys = defaults, kind: Ask["kind"] = "ask", ask = 
       });
       return command === undefined ? undefined : { key: press.key, value: command.value };
     },
-    keys: { rec: keyFor("rec"), not: keyFor("not"), picks: keyFor("picks"), later: keyFor("later") },
+    keys: {
+      rec: keyFor("rec"),
+      not: keyFor("not"),
+      picks: keyFor("picks"),
+      later: keyFor("later"),
+    },
   };
   const props: FrameProps = {
     desk: open,
@@ -460,7 +481,12 @@ property(
   "after a click anywhere in a menu row, each mapped answer key acts once on the selected ask",
   {
     asks: Schema.Array(
-      Schema.Struct({ ticket: ticketNumber, title: clickWord, what: clickWord, rec: Schema.Boolean }),
+      Schema.Struct({
+        ticket: ticketNumber,
+        title: clickWord,
+        what: clickWord,
+        rec: Schema.Boolean,
+      }),
     ).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
     selected: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(99)),
     click: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(999)),
@@ -517,7 +543,9 @@ property(
             );
 
             try {
-              const title = test.document.body.querySelectorAll('[role="row"]')[at]!.querySelector(".asks-title")!;
+              const title = test.document.body
+                .querySelectorAll('[role="row"]')
+                [at]!.querySelector(".asks-title")!;
               await test.click(title);
               const selectedRow = test.find('[role="row"][aria-selected="true"]');
               expect(selectedRow.id).toBe(`ask-row-${at}`);
@@ -536,11 +564,13 @@ property(
               openings.mockClear();
               const key = name === "evidence" ? " " : bindings[name];
               await test.press(key);
-              const calls = (name === "evidence" ? openings.mock.calls : commands.mock.calls).map(([model, msg]) => ({
-                ticket: model.ticket,
-                ask: model.ask.ask,
-                action: msg.type === "do" ? msg.value._tag : msg.name,
-              }));
+              const calls = (name === "evidence" ? openings.mock.calls : commands.mock.calls).map(
+                ([model, msg]) => ({
+                  ticket: model.ticket,
+                  ask: model.ask.ask,
+                  action: msg.type === "do" ? msg.value._tag : msg.name,
+                }),
+              );
               const expected = [{ ticket: chosen.ticket, ask: chosen.sealed!.ask, action: name }];
               const view = test.find(".ask-view");
               const acted =
@@ -591,7 +621,9 @@ const marked = (value: unknown, path = "plan"): unknown =>
     : Array.isArray(value)
       ? value.map((child, i) => marked(child, `${path}.${i}`))
       : value !== null && typeof value === "object"
-        ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, marked(child, `${path}.${key}`)]))
+        ? Object.fromEntries(
+            Object.entries(value).map(([key, child]) => [key, marked(child, `${path}.${key}`)]),
+          )
         : value;
 
 const claim = fc.record({
@@ -605,10 +637,13 @@ const claim = fc.record({
 const plan = fc
   .record({
     summary: words,
-    stories: fc.array(fc.record({ id: fc.constant("s1"), who: words, want: words, why: words, from: number }), {
-      minLength: 1,
-      maxLength: 2,
-    }),
+    stories: fc.array(
+      fc.record({ id: fc.constant("s1"), who: words, want: words, why: words, from: number }),
+      {
+        minLength: 1,
+        maxLength: 2,
+      },
+    ),
     tasks: fc.array(
       fc.record({
         id: fc.constant("t1"),
@@ -691,12 +726,17 @@ it("focused reading time reaches the answer from both the menu and the tile", as
         );
 
         try {
-          expect(test.document.activeElement).toBe(test.find(place === "menu" ? '[role="grid"]' : ".ask-view"));
+          expect(test.document.activeElement).toBe(
+            test.find(place === "menu" ? '[role="grid"]' : ".ask-view"),
+          );
           now += ms;
           await test.press("y");
           expect(subject.answer).toHaveBeenCalledTimes(1);
           const answer = subject.answer.mock.calls[0]![0];
-          results.push({ place, ms: answer.via._tag === "window" ? answer.via.took.ms : undefined });
+          results.push({
+            place,
+            ms: answer.via._tag === "window" ? answer.via.took.ms : undefined,
+          });
         } finally {
           await test.close();
         }
@@ -714,7 +754,10 @@ it("focused reading time reaches the answer from both the menu and the tile", as
 // Today's version, plan law 16. Review 6's plant is present: each mounted AskView starts at
 // zero. Mount the real menu, ticket and tracker, sharing only their ask and host actions.
 // The old single-model law cannot catch an attention count lost when that model unmounts.
-const focusedMs = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(120_000));
+const focusedMs = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(1),
+  Schema.isLessThanOrEqualTo(120_000),
+);
 
 const visits = Schema.Array(
   Schema.Struct({
@@ -735,7 +778,9 @@ property(
     // Each generated history ends in each real view, so an early failure cannot hide an
     // untested ticket or tracker mount. Earlier visits can repeat or return in any order.
     for (const place of ["menu", "ticket", "tracker"] as const) {
-      const sequence = visits.map((visit, i) => (i === visits.length - 1 ? { ...visit, place } : visit));
+      const sequence = visits.map((visit, i) =>
+        i === visits.length - 1 ? { ...visit, place } : visit,
+      );
       // A fresh ask per evaluation keeps a future shared count independent during shrinking.
       const asked = await Effect.runPromise(sealAsk({ ...DRAFT, ask: `a-${crypto.randomUUID()}` }));
       const ask = askShownOf(asked);
@@ -765,7 +810,8 @@ property(
           send: () => {},
         }),
       };
-      const within = (node: ReactNode) => createElement(AskActions.Provider, { value: subject.actions }, node);
+      const within = (node: ReactNode) =>
+        createElement(AskActions.Provider, { value: subject.actions }, node);
       let now = NOW;
       const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
       const test = await mount(within(null));
@@ -860,7 +906,9 @@ it("from the menu's first focus, actions use the current key map and unbound act
       async (ticket, remapped) => {
         const names = ["rec", "not", "picks", "later"] as const;
         const ordinary = ["y", "n", "o", "h"];
-        const changed = table(names.map((name, i) => `program.ask.${name} = "${remapped[i]}"`).join("\n"));
+        const changed = table(
+          names.map((name, i) => `program.ask.${name} = "${remapped[i]}"`).join("\n"),
+        );
         const unbound = table(names.map((name) => `program.ask.${name} = []`).join("\n"));
         const results: { mode: string; key: string; actual: string; expected: string }[] = [];
 
@@ -892,7 +940,11 @@ it("from the menu's first focus, actions use the current key map and unbound act
                           ? "none"
                           : "evidence";
               const expected =
-                key === " " ? "evidence" : mode === "unbound" || mode === "old keys" ? "none" : names[i]!;
+                key === " "
+                  ? "evidence"
+                  : mode === "unbound" || mode === "old keys"
+                    ? "none"
+                    : names[i]!;
               results.push({ mode, key, actual, expected });
 
               if (actual === "rec") {
@@ -923,8 +975,14 @@ it("the ask shows domain refusals verbatim and hides store and transport details
       const results: { why: string; actual: string; expected: string }[] = [];
 
       for (const [why, expected] of [
-        ["SQLITE_BUSY: database is locked", "The ledger was busy, so nothing was saved. Your answer is kept."],
-        ["The host is disconnected", "fabrika's host is not connected, so nothing was saved. Your answer is kept."],
+        [
+          "SQLITE_BUSY: database is locked",
+          "The ledger was busy, so nothing was saved. Your answer is kept.",
+        ],
+        [
+          "The host is disconnected",
+          "fabrika's host is not connected, so nothing was saved. Your answer is kept.",
+        ],
         ["The plan changed", "The plan changed"],
         [`Already answered: ${ticket}`, `Already answered: ${ticket}`],
         ["The ask was withdrawn", "The ask was withdrawn"],
@@ -937,18 +995,26 @@ it("the ask shows domain refusals verbatim and hides store and transport details
         const subject = menu(ticket);
         const actions = { ...subject.actions, answer: () => Effect.fail({ why }) };
         const test = await mount(
-          createElement(AskActions.Provider, { value: actions }, createElement(AskView, { ticket, ask: sealed })),
+          createElement(
+            AskActions.Provider,
+            { value: actions },
+            createElement(AskView, { ticket, ask: sealed }),
+          ),
         );
 
         try {
-          const take = test.document.body.querySelectorAll("button").find((b) => b.textContent.startsWith("Take rec"));
+          const take = test.document.body
+            .querySelectorAll("button")
+            .find((b) => b.textContent.startsWith("Take rec"));
 
           if (take === undefined) {
             throw new Error("No Take rec button");
           }
 
           await test.click(take);
-          await vi.waitFor(() => expect(test.find('[role="alert"]').textContent).toContain("Not saved."));
+          await vi.waitFor(() =>
+            expect(test.find('[role="alert"]').textContent).toContain("Not saved."),
+          );
           const actual = test.find('[role="alert"]').textContent;
           results.push({ why, actual, expected });
 
@@ -976,7 +1042,9 @@ it("Open lane sends open_lane for the stopped ticket, and Open ticket opens its 
 
         try {
           const label = kind === "stuck" ? "Open lane" : "Open ticket";
-          const button = test.document.body.querySelectorAll("button").find((b) => b.textContent.startsWith(label));
+          const button = test.document.body
+            .querySelectorAll("button")
+            .find((b) => b.textContent.startsWith(label));
 
           if (button === undefined) {
             throw new Error(`No ${label} button`);
@@ -1015,7 +1083,9 @@ property(
     const asks = await Promise.all(
       numbers.map(async (ticket) => ({
         ticket,
-        ask: await Effect.runPromise(sealAsk({ ...DRAFT, ask: id, what: `Ticket ${ticket}: ${word}?` })),
+        ask: await Effect.runPromise(
+          sealAsk({ ...DRAFT, ask: id, what: `Ticket ${ticket}: ${word}?` }),
+        ),
       })),
     );
     const entries = asks.flatMap(({ ticket, ask }, n) =>
@@ -1167,9 +1237,9 @@ property(
           .find((button) => button.textContent.startsWith("Take rec"));
         expect(take).toBeDefined();
         await test.click(take!);
-        expect(subject.answer.mock.calls.map(([answer]) => ({ ticket: answer.ticket, ask: answer.ask }))).toEqual([
-          { ticket: chosen, ask: id },
-        ]);
+        expect(
+          subject.answer.mock.calls.map(([answer]) => ({ ticket: answer.ticket, ask: answer.ask })),
+        ).toEqual([{ ticket: chosen, ask: id }]);
         expect(test.find('[role="status"]').textContent).toBe("");
 
         if (place === "tracker switch") {

@@ -5,10 +5,16 @@
 import type { Command } from "./typecheck/Commands.ts";
 
 /** This worktree's own install, from the warm store, with no network; it replaces a linked node_modules. */
-export const INSTALL: Command = { cmd: "pnpm", args: ["install", "--offline", "--frozen-lockfile"] };
+export const INSTALL: Command = {
+  cmd: "pnpm",
+  args: ["install", "--offline", "--frozen-lockfile"],
+};
 
 /** Effect's language service patch of the TypeScript compiler, so the check runs Effect's own checks. */
-export const PATCH: Command = { cmd: "pnpm", args: ["exec", "effect-tsgo", "patch", "--typescript"] };
+export const PATCH: Command = {
+  cmd: "pnpm",
+  args: ["exec", "effect-tsgo", "patch", "--typescript"],
+};
 
 // Each package keeps what its last check found in this file, relative to the package, and checks
 // again only the files whose text changed and the files that reach them. tsc keys each file by a
@@ -19,7 +25,13 @@ export const PATCH: Command = { cmd: "pnpm", args: ["exec", "effect-tsgo", "patc
 /** The check of every workspace package. */
 export const CHECK: Command = {
   cmd: "pnpm",
-  args: ["-r", "typecheck", "--incremental", "--tsBuildInfoFile", "node_modules/.cache/tsc/typecheck.tsbuildinfo"],
+  args: [
+    "-r",
+    "typecheck",
+    "--incremental",
+    "--tsBuildInfoFile",
+    "node_modules/.cache/tsc/typecheck.tsbuildinfo",
+  ],
 };
 
 const CANNOT_LOAD =

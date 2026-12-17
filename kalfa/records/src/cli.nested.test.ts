@@ -8,10 +8,18 @@ import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Layer } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
+
 import { fields, listLayers } from "./cli.list.test-support.ts";
 import { records } from "./cli.ts";
 import type { Disk } from "./Records.files.test-support.ts";
-import { diskOf, expectedKinds, hereAt, kindsOf, Nest, ROOT } from "./Records.nested.test-support.ts";
+import {
+  diskOf,
+  expectedKinds,
+  hereAt,
+  kindsOf,
+  Nest,
+  ROOT,
+} from "./Records.nested.test-support.ts";
 
 const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 } };
 

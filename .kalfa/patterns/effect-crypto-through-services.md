@@ -49,13 +49,13 @@ How a failure comes back differs by service:
 
 What `effect/crypto` ships in 4.1.3, read from `node_modules/effect/src/crypto/`:
 
-| Need | Service and call | Layer |
-|---|---|---|
-| A hash | `Digest.Digest`, `digest(algorithm, data)` or `digestHex(...)` with `Digest.sha256` (`Digest.ts:139-143`, `:85`) | `Digest.layerWebCrypto` (`Digest.ts:159`) |
-| A hash whose failure must stay typed | the `WebCrypto.WebCrypto` reference's `subtle.digest`, under `Effect.tryPromise` (`WebCrypto.ts:37`) | none needed; `WebCrypto.layer(crypto)` to swap it (`WebCrypto.ts:68`) |
-| An HMAC | `Mac.Mac`, `sign(key, data)` and `verify(key, tag, data)` (`Mac.ts:161`, `:166`); a key from bytes with `Mac.key(Mac.hmacSha256, bytes)` (`Mac.ts:295`, `:67`) | `Mac.layerWebCrypto`, which needs `SecureRandom` (`Mac.ts:279`) |
-| Random bytes, ints, ids | `SecureRandom.SecureRandom`: `randomBytes`, `intBetween`, `shuffle`, `uuidV4`, `uuidV7`, `ulid` (`SecureRandom.ts:61-122`) | `SecureRandom.layerWebCrypto` (`SecureRandom.ts:282`) |
-| A signature | `Signature` (`crypto/Signature.ts`) | its own `layerWebCrypto` |
+| Need                                 | Service and call                                                                                                                                               | Layer                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| A hash                               | `Digest.Digest`, `digest(algorithm, data)` or `digestHex(...)` with `Digest.sha256` (`Digest.ts:139-143`, `:85`)                                               | `Digest.layerWebCrypto` (`Digest.ts:159`)                             |
+| A hash whose failure must stay typed | the `WebCrypto.WebCrypto` reference's `subtle.digest`, under `Effect.tryPromise` (`WebCrypto.ts:37`)                                                           | none needed; `WebCrypto.layer(crypto)` to swap it (`WebCrypto.ts:68`) |
+| An HMAC                              | `Mac.Mac`, `sign(key, data)` and `verify(key, tag, data)` (`Mac.ts:161`, `:166`); a key from bytes with `Mac.key(Mac.hmacSha256, bytes)` (`Mac.ts:295`, `:67`) | `Mac.layerWebCrypto`, which needs `SecureRandom` (`Mac.ts:279`)       |
+| Random bytes, ints, ids              | `SecureRandom.SecureRandom`: `randomBytes`, `intBetween`, `shuffle`, `uuidV4`, `uuidV7`, `ulid` (`SecureRandom.ts:61-122`)                                     | `SecureRandom.layerWebCrypto` (`SecureRandom.ts:282`)                 |
+| A signature                          | `Signature` (`crypto/Signature.ts`)                                                                                                                            | its own `layerWebCrypto`                                              |
 
 Every one of these modules is marked `@stability unstable` in 4.1.3: it may change in a minor
 release. We use them anyway, and a bump re-reads them.
@@ -124,10 +124,9 @@ test, so a law patches the global with `vi.spyOn`. The opposite mistake is to mo
 
 ## Holds it
 
-- Effect's checker, on at `error`: `globalRandomInEffect` (`tsconfig.base.json:47`), which refuses
-  `Math.random` inside an Effect, and, for `fabrika/` alone, `cryptoRandomUUID` and
-  `cryptoRandomUUIDInEffect` (`tsconfig.base.json:78-79`), the checks for the global
-  `crypto.randomUUID`.
+- Not Effect's checker any more: it runs at Effect's own defaults (`kalfa/quality/tsconfig.base.json`, spec 3649), and
+  `globalRandomInEffect` (`Math.random` inside an Effect), `cryptoRandomUUID` and `cryptoRandomUUIDInEffect` (the
+  global `crypto.randomUUID`) are off there, so `tsc` no longer refuses them. Review asks.
 - The mock lock in `.oxlintrc.json`, a pair of oxlint's own rules over libfabrika's top files
   (`src/*`) and `gateway/**`, `processes/**` and `telemetry/**`, refuses `vi.fn`, `vi.mock`,
   `vi.doMock`, `vi.spyOn` and `vi.stubEnv`, so a law there cannot patch `crypto.subtle` or

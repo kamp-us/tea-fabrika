@@ -6,6 +6,7 @@
 import { Effect, Option, Schema } from "effect";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
+
 import type * as Setting from "../Declaration.ts";
 import { check, places, type Reader, unfit, version } from "./check.ts";
 import { at, drop, type Path, put, same } from "./document.ts";
@@ -40,7 +41,11 @@ const expected = (before: Document, after: Document, path: Path, written: Option
         const parent = path.slice(0, n);
         const table = at(value, parent);
 
-        if (!Predicate.isObject(table) || !Rec.isEmptyRecord(table) || spans.some((span) => same(span.path, parent))) {
+        if (
+          !Predicate.isObject(table) ||
+          !Rec.isEmptyRecord(table) ||
+          spans.some((span) => same(span.path, parent))
+        ) {
           break;
         }
 
@@ -77,7 +82,10 @@ const change = Effect.fnUntraced(function* (
   }
 
   if (!own.files.includes(place.file)) {
-    return yield* refuse("scope", `${own.name} may be set only in ${places(app, own, place.names)}.`);
+    return yield* refuse(
+      "scope",
+      `${own.name} may be set only in ${places(app, own, place.names)}.`,
+    );
   }
 
   // The value, as the file writes it: checked against the schema first, then encoded as a start decodes it.
@@ -102,7 +110,9 @@ const change = Effect.fnUntraced(function* (
   });
 
   const path = segments(own.name);
-  const before = yield* Effect.fromResult(parse(app, format, { name: file, file: place.file }, text, closing));
+  const before = yield* Effect.fromResult(
+    parse(app, format, { name: file, file: place.file }, text, closing),
+  );
 
   // The old value of this setting is left out: an edit is how a bad one is fixed or taken out.
   yield* whole(before.document, path);
@@ -115,7 +125,8 @@ const change = Effect.fnUntraced(function* (
   ).pipe(
     Effect.mapError((fault) =>
       Fault.match(fault, {
-        Syntax: () => refuse("edit", `changing ${own.name} would leave ${file} not valid ${format.name}.`),
+        Syntax: () =>
+          refuse("edit", `changing ${own.name} would leave ${file} not valid ${format.name}.`),
         Value: () => refuse("invalid", `${own.name} holds a value ${format.name} cannot write.`),
         Conflict: ({ line, cause }) =>
           refuse(
@@ -128,8 +139,12 @@ const change = Effect.fnUntraced(function* (
     ),
   );
 
-  const after = yield* Effect.fromResult(parse(app, format, { name: file, file: place.file }, next, closing)).pipe(
-    Effect.mapError(() => refuse("edit", `changing ${own.name} would leave ${file} not valid ${format.name}.`)),
+  const after = yield* Effect.fromResult(
+    parse(app, format, { name: file, file: place.file }, next, closing),
+  ).pipe(
+    Effect.mapError(() =>
+      refuse("edit", `changing ${own.name} would leave ${file} not valid ${format.name}.`),
+    ),
   );
 
   if (!equal(after.document.value, expected(before.document, after.document, path, written))) {
@@ -142,9 +157,20 @@ const change = Effect.fnUntraced(function* (
 });
 
 /** Sets one setting's value in `text`: the new text, with every other byte as it was. */
-export const set = (group: Reader, format: Format, place: Place, text: string, setting: Setting.Any, value: unknown) =>
-  change(group, format, place, text, setting, Option.some(value));
+export const set = (
+  group: Reader,
+  format: Format,
+  place: Place,
+  text: string,
+  setting: Setting.Any,
+  value: unknown,
+) => change(group, format, place, text, setting, Option.some(value));
 
 /** Takes one setting out of `text`: the new text, or the same text when the key is not there. */
-export const remove = (group: Reader, format: Format, place: Place, text: string, setting: Setting.Any) =>
-  change(group, format, place, text, setting, Option.none());
+export const remove = (
+  group: Reader,
+  format: Format,
+  place: Place,
+  text: string,
+  setting: Setting.Any,
+) => change(group, format, place, text, setting, Option.none());

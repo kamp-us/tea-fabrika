@@ -9,6 +9,7 @@
  * A schema's title and description are the words a refused value is explained with. Every setting here is `since` release 0.0.0 and reloads on restart.
  */
 import { ByteSize, Schema } from "effect";
+
 import * as Setting from "./Fabrika.ts";
 
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })).annotate({
@@ -45,7 +46,9 @@ export const port = Setting.make("instance.port", {
  */
 export const version = Setting.Fabrika.version;
 
-const Positive = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }));
+const Positive = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+);
 
 /**
  * Setting for the most attempts one checked sender may route in a gateway window.
@@ -150,7 +153,9 @@ export const brainStopTimeout = Setting.make("desktop.brain-stop-timeout", {
 });
 
 // A limit of zero would replace every runtime at its first sample, so the floor is one byte.
-const Memory = Schema.ByteSize.check(Schema.makeFilter((size: ByteSize.ByteSize) => !ByteSize.isZero(size))).annotate({
+const Memory = Schema.ByteSize.check(
+  Schema.makeFilter((size: ByteSize.ByteSize) => !ByteSize.isZero(size)),
+).annotate({
   title: "a memory limit",
   description: 'A memory limit is a byte size above zero, written with its unit, as "500 MB".',
 });
@@ -334,8 +339,16 @@ export const storage = Setting.make("limits.storage", {
 export const recovery = Setting.make("limits.recovery", {
   schema: Schema.Struct({ project: RecoveryAllowance, process: RecoveryAllowance }),
   default: {
-    project: { writes: 160, bytes: ByteSize.bytes(74_080), message: { writes: 10, bytes: ByteSize.bytes(5_469) } },
-    process: { writes: 290, bytes: ByteSize.bytes(207_410), message: { writes: 50, bytes: ByteSize.bytes(18_790) } },
+    project: {
+      writes: 160,
+      bytes: ByteSize.bytes(74_080),
+      message: { writes: 10, bytes: ByteSize.bytes(5_469) },
+    },
+    process: {
+      writes: 290,
+      bytes: ByteSize.bytes(207_410),
+      message: { writes: 50, bytes: ByteSize.bytes(18_790) },
+    },
   },
   doc: "Recovery writes and bytes per rolling minute, plus each accepted message's replay room.",
   scope: ["person"],

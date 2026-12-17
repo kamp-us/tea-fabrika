@@ -4,6 +4,7 @@ import { runIdOf } from "@kampus/pipeline/experiments/experiment";
 import { Experiments, experimentsOnLedger } from "@kampus/pipeline/experiments/experiments";
 import { Cause, Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { compare } from "./index.ts";
 
 // compare on a ledger in memory: experiment 170 with three runs, its cases scored by `agreed`.
@@ -38,7 +39,9 @@ const onLedger = <A, E>(use: Effect.Effect<A, E, Experiments>) =>
       return yield* use;
     }).pipe(
       Effect.provide(
-        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(Layer.provide(Layer.succeed(Ledger, memoryService()))),
+        experimentsOnLedger({ kind: "agent", id: "test" }).pipe(
+          Layer.provide(Layer.succeed(Ledger, memoryService())),
+        ),
       ),
     ),
   );
@@ -72,7 +75,10 @@ describe("compare", () => {
     }
 
     const comparison = called.heard.find((h) => h.name === "comparison");
-    expect(comparison?.name === "comparison" && comparison.value.cases.map((c) => c.item)).toEqual(["t-1", "t-2"]);
+    expect(comparison?.name === "comparison" && comparison.value.cases.map((c) => c.item)).toEqual([
+      "t-1",
+      "t-2",
+    ]);
   });
 
   it("fails when the experiment has fewer than two runs", async () => {

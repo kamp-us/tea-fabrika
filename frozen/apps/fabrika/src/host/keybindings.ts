@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+
 import {
   Deferred,
   Effect,
@@ -11,7 +12,16 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { decodeKeys, defaults, File, type Key, patchKeys, spell, writtenKeys } from "../desk/keymap.ts";
+
+import {
+  decodeKeys,
+  defaults,
+  File,
+  type Key,
+  patchKeys,
+  spell,
+  writtenKeys,
+} from "../desk/keymap.ts";
 import {
   Edit,
   type KeybindingManager as Manager,
@@ -76,7 +86,9 @@ export const KeybindingManager = Object.assign(ManagerService, {
       let undo: { version: string; rows: ReadonlyMap<string, Value> } | null = null;
       const ready = yield* Deferred.make<void>();
       const read = Effect.suspend(() => fs.readFileString(file)).pipe(
-        Effect.catch((error) => (error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(failed(error)))),
+        Effect.catch((error) =>
+          error.reason._tag === "NotFound" ? Effect.succeed(null) : Effect.fail(failed(error)),
+        ),
       );
       const modified = fs.stat(file).pipe(
         Effect.map((stat) => (stat.mtime._tag === "Some" ? stat.mtime.value.getTime() : null)),
@@ -140,7 +152,9 @@ export const KeybindingManager = Object.assign(ManagerService, {
           };
 
           if (!initial) {
-            yield* Effect.logInfo("keybindings_changed").pipe(Effect.annotateLogs({ change: record }));
+            yield* Effect.logInfo("keybindings_changed").pipe(
+              Effect.annotateLogs({ change: record }),
+            );
           }
 
           initial = false;
@@ -177,14 +191,17 @@ export const KeybindingManager = Object.assign(ManagerService, {
       const shared = fs.makeDirectory(locks, { recursive: true, mode: 0o700 }).pipe(
         Effect.andThen(holdLock(path.join(locks, "lock"), locks)),
         Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.mapError(() => new Refused({ why: "another window is saving keybindings.toml: try again" })),
+        Effect.mapError(
+          () => new Refused({ why: "another window is saving keybindings.toml: try again" }),
+        ),
       );
       const edit = (request: typeof Edit.Type, from: Source) =>
         one(
           Effect.gen(function* () {
             yield* shared;
             const latest = yield* read;
-            const checked = latest === null ? Result.succeed(defaults) : decodeKeys(latest, options.mac);
+            const checked =
+              latest === null ? Result.succeed(defaults) : decodeKeys(latest, options.mac);
 
             if (Result.isFailure(checked)) {
               return yield* new Refused({
@@ -200,7 +217,8 @@ export const KeybindingManager = Object.assign(ManagerService, {
             const text = latest ?? "";
             const values = writtenKeys(text);
             const changes = new Map<string, Value>();
-            const displaced: { does: (typeof checked.success.rows)[number]["does"]; key: Key }[] = [];
+            const displaced: { does: (typeof checked.success.rows)[number]["does"]; key: Key }[] =
+              [];
 
             switch (request._tag) {
               case "prefix":
@@ -213,7 +231,11 @@ export const KeybindingManager = Object.assign(ManagerService, {
                 changes.set(request.does, null);
                 break;
               case "undo":
-                if (undo === null || request.version !== undo.version || request.version !== before.version) {
+                if (
+                  undo === null ||
+                  request.version !== undo.version ||
+                  request.version !== before.version
+                ) {
                   return yield* new Refused({
                     why: "The file changed to a newer version. Undo is no longer available.",
                   });
@@ -226,13 +248,17 @@ export const KeybindingManager = Object.assign(ManagerService, {
                 break;
               case "bind": {
                 // Decode the requested row apart so existing user claims can be removed before checking the result.
-                const candidate = decodeKeys(`${request.does} = ${JSON.stringify(request.keys)}`, options.mac);
+                const candidate = decodeKeys(
+                  `${request.does} = ${JSON.stringify(request.keys)}`,
+                  options.mac,
+                );
 
                 if (Result.isFailure(candidate)) {
                   return yield* new Refused({ why: candidate.failure.why });
                 }
 
-                const claimed = candidate.success.rows.find((row) => row.does === request.does)?.keys ?? [];
+                const claimed =
+                  candidate.success.rows.find((row) => row.does === request.does)?.keys ?? [];
 
                 for (const row of checked.success.rows) {
                   if (row.does === request.does) {
@@ -267,7 +293,9 @@ export const KeybindingManager = Object.assign(ManagerService, {
               });
             }
 
-            const restore = new Map<string, Value>([...changes.keys()].map((word) => [word, values.get(word) ?? null]));
+            const restore = new Map<string, Value>(
+              [...changes.keys()].map((word) => [word, values.get(word) ?? null]),
+            );
             // Write beside the real file, so a symlinked keybindings.toml stays a link and the
             // rename stays on one disk, and keep the mode it already has.
             const real = yield* fs.realPath(file).pipe(Effect.orElseSucceed(() => file));
@@ -275,7 +303,10 @@ export const KeybindingManager = Object.assign(ManagerService, {
               Effect.map((stat) => stat.mode & 0o7777),
               Effect.orElseSucceed(() => 0o600),
             );
-            const temporary = path.join(path.dirname(real), `.keybindings-${crypto.randomUUID()}.tmp`);
+            const temporary = path.join(
+              path.dirname(real),
+              `.keybindings-${crypto.randomUUID()}.tmp`,
+            );
             yield* fs
               .writeFileString(temporary, saved, { mode })
               .pipe(

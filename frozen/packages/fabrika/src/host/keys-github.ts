@@ -32,8 +32,20 @@
 // https://docs.github.com/en/rest/users/users#get-a-user
 // https://docs.github.com/en/rest/users/keys#list-public-keys-for-a-user
 // https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
-import { Cache, Clock, Duration, Effect, Exit, Layer, Option, type Redacted, Ref, Schema } from "effect";
+import {
+  Cache,
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  type Redacted,
+  Ref,
+  Schema,
+} from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+
 import { Keys, KeysUnreachable, type Signers } from "./keys.ts";
 
 /** How long an answer from GitHub is kept, by default: 5 minutes. */
@@ -47,7 +59,9 @@ const MONTH = "(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)";
 const TIME = "([0-9]{2}):([0-9]{2}):([0-9]{2})";
 
 /** `Sun, 06 Nov 1994 08:49:37 GMT`: the form to send. Day, month, year, then the time. */
-const IMF = new RegExp(`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ${MONTH} ([0-9]{4}) ${TIME} GMT$`);
+const IMF = new RegExp(
+  `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ([0-9]{2}) ${MONTH} ([0-9]{4}) ${TIME} GMT$`,
+);
 
 /** `Sunday, 06-Nov-94 08:49:37 GMT`: obsolete, with a two-digit year. */
 const RFC850 = new RegExp(
@@ -55,7 +69,9 @@ const RFC850 = new RegExp(
 );
 
 /** `Sun Nov  6 08:49:37 1994`: obsolete, C's asctime. */
-const ASCTIME = new RegExp(`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ${MONTH} ( [1-9]|[0-9]{2}) ${TIME} ([0-9]{4})$`);
+const ASCTIME = new RegExp(
+  `^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) ${MONTH} ( [1-9]|[0-9]{2}) ${TIME} ([0-9]{4})$`,
+);
 
 /** The time a real date and time names, in ms since 1970; null when there is no such time. */
 const utc = (year: number, month: string, day: number, h: number, m: number, s: number) => {
@@ -131,7 +147,9 @@ export const limitWait = (
   const at = /^[0-9]+$/.test(after)
     ? now + Number(after) * 1000
     : (httpDate(after, now) ??
-      (headers["x-ratelimit-remaining"]?.trim() === "0" && /^[0-9]+$/.test(reset) ? Number(reset) * 1000 : null));
+      (headers["x-ratelimit-remaining"]?.trim() === "0" && /^[0-9]+$/.test(reset)
+        ? Number(reset) * 1000
+        : null));
   return at === null ? null : Math.min(Math.max(at - now, 0), LIMIT_WAIT_MS);
 };
 
@@ -173,7 +191,9 @@ class Spent extends Schema.TaggedError<Spent>()("Spent", {
 }) {}
 
 /** A question's answer as `Keys` gives it: the wait's refusal reads as unreachable. */
-const outward = <A>(ask: Effect.Effect<A, KeysUnreachable | Spent>): Effect.Effect<A, KeysUnreachable> =>
+const outward = <A>(
+  ask: Effect.Effect<A, KeysUnreachable | Spent>,
+): Effect.Effect<A, KeysUnreachable> =>
   Effect.catchTag(ask, "Spent", ({ until, path }) =>
     Effect.fail(
       new KeysUnreachable({
@@ -185,7 +205,9 @@ const outward = <A>(ask: Effect.Effect<A, KeysUnreachable | Spent>): Effect.Effe
 const User = Schema.Struct({ id: Schema.Int, login: Schema.String });
 const KeyList = Schema.Array(Schema.Struct({ key: Schema.String }));
 
-export const layerGitHub = (o: GitHubOptions = {}): Layer.Layer<Keys, never, HttpClient.HttpClient> =>
+export const layerGitHub = (
+  o: GitHubOptions = {},
+): Layer.Layer<Keys, never, HttpClient.HttpClient> =>
   Layer.effect(
     Keys,
     Effect.gen(function* () {
@@ -267,7 +289,9 @@ export const layerGitHub = (o: GitHubOptions = {}): Layer.Layer<Keys, never, Htt
           concurrency: 2,
         }).pipe(
           Effect.map(([user, keys]) =>
-            user === null ? null : { id: githubId(user.id), name: user.login, keys: (keys ?? []).map((k) => k.key) },
+            user === null
+              ? null
+              : { id: githubId(user.id), name: user.login, keys: (keys ?? []).map((k) => k.key) },
           ),
         );
       };
@@ -287,12 +311,16 @@ export const layerGitHub = (o: GitHubOptions = {}): Layer.Layer<Keys, never, Htt
             }
 
             if (user.id !== n || !isLogin(user.login)) {
-              return Effect.fail(new KeysUnreachable({ why: `GitHub gave another user for ${id}` }));
+              return Effect.fail(
+                new KeysUnreachable({ why: `GitHub gave another user for ${id}` }),
+              );
             }
 
             // Renamed between the two calls: nobody by that login now. The next ask finds them.
             return keysOf(user.login).pipe(
-              Effect.map((keys) => (keys === null ? null : { id, name: user.login, keys: keys.map((k) => k.key) })),
+              Effect.map((keys) =>
+                keys === null ? null : { id, name: user.login, keys: keys.map((k) => k.key) },
+              ),
             );
           }),
         );

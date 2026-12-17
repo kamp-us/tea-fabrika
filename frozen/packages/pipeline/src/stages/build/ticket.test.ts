@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import type { Gh } from "../../code-host-github.ts";
 import { criterionId } from "../../ids.ts";
 import { buildGate, openOf, readTicket, type Ticket, ticketOf } from "./ticket.ts";
@@ -64,7 +65,9 @@ const ticket: Ticket = {
   title: "t",
   body: "b",
   plan: "approved",
-  criteria: [{ id: criterionId("c1"), version: 1, text: "it works", checked: false, evidence: null }],
+  criteria: [
+    { id: criterionId("c1"), version: 1, text: "it works", checked: false, evidence: null },
+  ],
   prs: [],
   rules: [],
 };
@@ -76,10 +79,18 @@ describe("the build gate", () => {
 
   it.each([
     ["closed", { state: "closed" as const }, { kind: "skip", why: "closed" }],
-    ["merged already", { prs: [{ url: "u", state: "merged" as const, head: "h" }] }, { kind: "skip", why: "merged" }],
+    [
+      "merged already",
+      { prs: [{ url: "u", state: "merged" as const, head: "h" }] },
+      { kind: "skip", why: "merged" },
+    ],
     ["with no criteria", { criteria: [] }, { kind: "stuck", why: "no_criteria" }],
     // Some boxes carry an id and some do not, or one id is there twice: no id is sure.
-    ["whose criteria cannot be told apart", { criteria: null }, { kind: "stuck", why: "criteria_unknown" }],
+    [
+      "whose criteria cannot be told apart",
+      { criteria: null },
+      { kind: "stuck", why: "criteria_unknown" },
+    ],
   ])("a ticket %s stops", (_, change, outcome) => {
     expect(buildGate({ ...ticket, ...change })).toEqual({ answer: "stop", outcome });
   });
@@ -105,7 +116,9 @@ describe("the build gate", () => {
 
   it("the open pull request from the branch is found; a closed one is not", () => {
     const open = { url: "u2", state: "open" as const, head: "h2" };
-    expect(openOf({ ...ticket, prs: [{ url: "u1", state: "closed", head: "h1" }, open] })).toEqual(open);
+    expect(openOf({ ...ticket, prs: [{ url: "u1", state: "closed", head: "h1" }, open] })).toEqual(
+      open,
+    );
     expect(openOf({ ...ticket, prs: [{ url: "u1", state: "closed", head: "h1" }] })).toBeNull();
   });
 });

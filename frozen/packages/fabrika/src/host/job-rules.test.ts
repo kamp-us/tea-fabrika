@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { callJob, type Heads, KEYFRAME, keepSpans, migrateJob, TABLES } from "./job-rules.ts";
 import type { SpanRow } from "./otlp.ts";
 import { connect } from "./sqlite-driver.ts";
@@ -106,7 +107,9 @@ describe("a job's record keeps an agent run's content", () => {
     keepSpans(db, [{ ...tool, tags: inputOnly }], "agent:otel");
     const read = call({ op: "read" });
     close();
-    expect(read.content).toEqual([{ span: TOOL, input: '{"file_path":".env.example"}', output: null }]);
+    expect(read.content).toEqual([
+      { span: TOOL, input: '{"file_path":".env.example"}', output: null },
+    ]);
   });
 
   it("refuses an agent that asks to delete content, and keeps it", () => {
@@ -116,7 +119,9 @@ describe("a job's record keeps an agent run's content", () => {
     const read = call({ op: "read" });
     close();
     expect(refused).toEqual({ error: "only a person deletes content, and agent:build is not one" });
-    expect(read.content).toEqual([{ span: TOOL, input: '{"file_path":".env.example"}', output: '"A=1\\nB=2"' }]);
+    expect(read.content).toEqual([
+      { span: TOOL, input: '{"file_path":".env.example"}', output: '"A=1\\nB=2"' },
+    ]);
   });
 });
 
@@ -158,7 +163,10 @@ describe("a job's record keeps only a writer its sender may name", () => {
     it(`ended's stop: ${what}, and the record keeps ${kept}`, () => {
       const { db, close, call } = record();
       call({ op: "began", n: 1, text: "counter", host: "laptop", at: 10 }, sender);
-      call({ op: "ended", how: "stopped", at: 20, stop: { by: claim, why: "wrong ticket" } }, sender);
+      call(
+        { op: "ended", how: "stopped", at: 20, stop: { by: claim, why: "wrong ticket" } },
+        sender,
+      );
       const row = db.all(`SELECT by, ended_by, why FROM job`)[0];
       close();
       expect(row).toEqual({ by: sender, ended_by: kept, why: "wrong ticket" });

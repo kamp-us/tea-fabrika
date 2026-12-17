@@ -1,16 +1,26 @@
 // T877: L9's public contract is checked by the lead's typecheck.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Context, Effect } from "effect";
+
 import type * as TomlFront from "./Toml.ts";
 import type { Toml, TomlDocument, TomlError } from "./Toml.ts";
 
 const contract = () => {
   expectTypeOf<Context.Service.Shape<typeof Toml>>().toEqualTypeOf<{
     readonly parse: (text: string) => Effect.Effect<TomlDocument, TomlError>;
-    readonly set: (text: string, path: ReadonlyArray<string>, value: unknown) => Effect.Effect<string, TomlError>;
-    readonly remove: (text: string, path: ReadonlyArray<string>) => Effect.Effect<string, TomlError>;
+    readonly set: (
+      text: string,
+      path: ReadonlyArray<string>,
+      value: unknown,
+    ) => Effect.Effect<string, TomlError>;
+    readonly remove: (
+      text: string,
+      path: ReadonlyArray<string>,
+    ) => Effect.Effect<string, TomlError>;
   }>();
-  expectTypeOf<TomlError["reason"]>().toEqualTypeOf<TomlFront.Syntax | TomlFront.Value | TomlFront.Conflict>();
+  expectTypeOf<TomlError["reason"]>().toEqualTypeOf<
+    TomlFront.Syntax | TomlFront.Value | TomlFront.Conflict
+  >();
   expectTypeOf<TomlError["reason"]["_tag"]>().toEqualTypeOf<"Syntax" | "Value" | "Conflict">();
   expectTypeOf<TomlError["reason"]["cause"]>().toEqualTypeOf<unknown>();
   expectTypeOf<TomlFront.Conflict["path"]>().toExtend<ReadonlyArray<string>>();

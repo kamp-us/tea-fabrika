@@ -44,7 +44,8 @@ const isFolder = (path: string): boolean => {
 /** A folder written from the folder of the file that names it, ending in `/`, as `.kalfa/runbooks/`. */
 const Folder = Schema.String.check(
   Schema.makeFilter(isFolder, {
-    message: "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+    message:
+      "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
   }),
 );
 
@@ -86,7 +87,10 @@ const apart = Schema.makeFilter(
  *
  * @category settings
  */
-export const kinds = Setting.make("records.kinds", Schema.Array(KindSetting).check(distinctNames, apart)).pipe(
+export const kinds = Setting.make(
+  "records.kinds",
+  Schema.Array(KindSetting).check(distinctNames, apart),
+).pipe(
   Setting.withDescription(
     "The repo's record kinds: each one's name, folder, prompt and the frontmatter value its summary comes from.",
   ),
@@ -94,7 +98,9 @@ export const kinds = Setting.make("records.kinds", Schema.Array(KindSetting).che
   Setting.fileOnly,
   Setting.joined,
   // A nested file writes a kind's folder from its own folder: `fabrikalfa/app/` plus `.kalfa/notes/`.
-  Setting.relative((list, folder) => list.map((kind) => ({ ...kind, path: `${folder}${kind.path}` }))),
+  Setting.relative((list, folder) =>
+    list.map((kind) => ({ ...kind, path: `${folder}${kind.path}` })),
+  ),
 );
 
 /**

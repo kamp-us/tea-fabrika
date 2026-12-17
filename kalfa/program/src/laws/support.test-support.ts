@@ -21,6 +21,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
+
 import { openOn, type Saved, storeFor } from "../internal/journal.ts";
 import { Journal, type Opened } from "../Journal.ts";
 import * as Program from "../Program.ts";
@@ -81,7 +82,16 @@ type Op = typeof Op.Type;
  * well (`wait`) or with a typed error (`waitFail`); or, on its first run, by telling the law it waits and waiting until the law lets it go,
  * then well, and well at once on any later run (`hold`).
  */
-const Ending = Schema.Literals(["ok", "fail", "failOnce", "die", "dieOnce", "wait", "waitFail", "hold"]);
+const Ending = Schema.Literals([
+  "ok",
+  "fail",
+  "failOnce",
+  "die",
+  "dieOnce",
+  "wait",
+  "waitFail",
+  "hold",
+]);
 
 type Ending = typeof Ending.Type;
 
@@ -102,9 +112,12 @@ const Totals = Schema.Struct({ count: Schema.Finite, text: Schema.Finite, when: 
 const Rest = Schema.Struct({ text: Schema.Finite, when: Schema.Finite });
 
 /** The typed error a step ends with. */
-export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {
-  id: Schema.Int,
-}) {}
+export class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {
+    id: Schema.Int,
+  },
+) {}
 
 /** The defect a step dies with, as text, so a law compares it by value. */
 export const defectFor = (id: number): string => `defect ${id}`;
@@ -137,7 +150,8 @@ export const makeWorld: Effect.Effect<World> = Effect.map(
 const keyOf = (program: string, id: number): string => `${program}/${id}`;
 
 /** How often a step's body ran. */
-export const runsOf = (world: World, program: string, id: number): number => world.runs.get(keyOf(program, id)) ?? 0;
+export const runsOf = (world: World, program: string, id: number): number =>
+  world.runs.get(keyOf(program, id)) ?? 0;
 
 /** Where in the order of all body runs the given run of a step's body came, or -1 when it never ran. */
 export const placeOf = (world: World, program: string, id: number, run: number): number =>
@@ -157,14 +171,18 @@ const end = (world: World, message: Move, run: number): Effect.Effect<void, Refu
     case "dieOnce":
       return run === 1 ? Effect.die(defectFor(message.id)) : Effect.void;
     case "wait":
-      return run === 1 ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never)) : Effect.void;
+      return run === 1
+        ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never))
+        : Effect.void;
     case "waitFail":
       return run === 1
         ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Effect.never))
         : Effect.fail(new Refused({ id: message.id }));
     case "hold":
       return run === 1
-        ? Deferred.succeed(world.entered, undefined).pipe(Effect.andThen(Deferred.await(world.release)))
+        ? Deferred.succeed(world.entered, undefined).pipe(
+            Effect.andThen(Deferred.await(world.release)),
+          )
         : Effect.void;
   }
 };
@@ -255,7 +273,11 @@ export const delivering = (world: World, reads: Array<Read>, name = "counting") 
       Effect.gen(function* () {
         const delivery = yield* Step;
 
-        reads.push({ id: message.id, run: (world.runs.get(keyOf(name, message.id)) ?? 0) + 1, delivery });
+        reads.push({
+          id: message.id,
+          run: (world.runs.get(keyOf(name, message.id)) ?? 0) + 1,
+          delivery,
+        });
         yield* act(world, name, message, plainCount);
       }),
     ),
@@ -344,7 +366,11 @@ export const rest = (values: Values) => ({ text: values.text, when: values.when 
 // ---- the generators
 
 const operation = (targets: ReadonlyArray<Op["target"]>): Arbitrary.Arbitrary<Op> =>
-  Arbitrary.all({ target: pick(targets), kind: pick(["read", "add"] as const), value: between(-9, 9) });
+  Arbitrary.all({
+    target: pick(targets),
+    kind: pick(["read", "add"] as const),
+    value: between(-9, 9),
+  });
 
 const operations = (targets: ReadonlyArray<Op["target"]>): Arbitrary.Arbitrary<ReadonlyArray<Op>> =>
   Arbitrary.array(operation(targets), { maxLength: 4 });
@@ -354,7 +380,10 @@ const ALL = ["count", "text", "when"] as const;
 /** One drawn run. */
 interface Draw {
   /** The steps before the one the law is about: random operations, each ending well or with a typed error. */
-  readonly before: ReadonlyArray<{ readonly ops: ReadonlyArray<Op>; readonly ending: "ok" | "fail" }>;
+  readonly before: ReadonlyArray<{
+    readonly ops: ReadonlyArray<Op>;
+    readonly ending: "ok" | "fail";
+  }>;
   /** The drawn operations of the step the law is about, beside the ones every law adds. */
   readonly middle: ReadonlyArray<Op>;
   /** The operations of the new steps of the second life, at least one. */
@@ -372,9 +401,12 @@ interface Draw {
 }
 
 export const draws: Arbitrary.Arbitrary<Draw> = Arbitrary.all({
-  before: Arbitrary.array(Arbitrary.all({ ops: operations(ALL), ending: pick(["ok", "fail"] as const) }), {
-    maxLength: 4,
-  }),
+  before: Arbitrary.array(
+    Arbitrary.all({ ops: operations(ALL), ending: pick(["ok", "fail"] as const) }),
+    {
+      maxLength: 4,
+    },
+  ),
   middle: operations(ALL),
   later: Arbitrary.array(operations(ALL), { minLength: 1, maxLength: 3 }),
   base: between(0, 1_000_000_000),
@@ -404,13 +436,18 @@ export const sendings: Arbitrary.Arbitrary<Sending> = Arbitrary.all({
   refused: pick([true, false]),
 }).pipe(
   Arbitrary.map(({ delivered, id, drawn, proto, refused }) => {
-    const slots: ReadonlyArray<readonly [string, Schema.Json]> = [...Object.entries(drawn), ["__proto__", proto]];
+    const slots: ReadonlyArray<readonly [string, Schema.Json]> = [
+      ...Object.entries(drawn),
+      ["__proto__", proto],
+    ];
 
     return {
       delivered,
       id: Schema.decodeUnknownSync(DeliveryId)(id.join("")),
       metadata: Schema.decodeUnknownSync(Metadata)(
-        JSON.parse(`{${slots.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`),
+        JSON.parse(
+          `{${slots.map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")}}`,
+        ),
       ),
       refused,
     };
@@ -454,7 +491,11 @@ export const subject = (draw: Draw, id: number, ending: Ending): Move =>
 
 /** A step that writes every state and ends well, then one that writes two and ends with a typed error (c). */
 export const typed = (draw: Draw, id: number): ReadonlyArray<Move> => [
-  move(draw, id, [op("count", "add", draw.value), op("text", "add", draw.value), op("when", "add", draw.value)]),
+  move(draw, id, [
+    op("count", "add", draw.value),
+    op("text", "add", draw.value),
+    op("when", "add", draw.value),
+  ]),
   move(draw, id + 1, [op("count", "add", draw.value), op("text", "add", draw.value)], "fail"),
 ];
 
@@ -469,7 +510,9 @@ export const untouched = (draw: Draw, from: number): ReadonlyArray<Move> =>
   [
     [op("when", "read"), op("text", "read")],
     ...draw.later.map((ops) =>
-      ops.map((found) => (found.target === "count" ? { ...found, target: "text" as const } : found)),
+      ops.map((found) =>
+        found.target === "count" ? { ...found, target: "text" as const } : found,
+      ),
     ),
   ].map((ops, index) => move(draw, from + index, ops));
 
@@ -581,7 +624,12 @@ const observed = <A, E, R>(
 };
 
 /** One life of a process on a place, or on a journal, to its end: the input ends, or a step ends the process. */
-export const live = <M = Sent>(run: Run<M>, where: Where, messages: ReadonlyArray<M>, traced?: Tracing) =>
+export const live = <M = Sent>(
+  run: Run<M>,
+  where: Where,
+  messages: ReadonlyArray<M>,
+  traced?: Tracing,
+) =>
   Effect.gen(function* () {
     const outputs: Array<unknown> = [];
     const heard: Array<Cause.Cause<unknown>> = [];
@@ -671,7 +719,9 @@ export const kept = (opened: Opened) =>
 
     const decode = <A>(name: string, schema: Schema.Codec<A, unknown, never, never>) =>
       name in saved
-        ? Effect.asSome(Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(saved[name]).pipe(Effect.orDie))
+        ? Effect.asSome(
+            Schema.decodeUnknownEffect(Schema.toCodecJson(schema))(saved[name]).pipe(Effect.orDie),
+          )
         : Effect.succeed(Option.none<A>());
 
     const count = yield* decode("count", Count.schema);
@@ -687,12 +737,19 @@ export const kept = (opened: Opened) =>
 
 /** The ids of the steps whose typed errors a reporter heard, in the order it heard them. */
 export const refusals = (heard: ReadonlyArray<Cause.Cause<unknown>>): ReadonlyArray<number> =>
-  heard.map((cause) => Cause.squash(cause)).flatMap((error) => (Schema.is(Refused)(error) ? [error.id] : []));
+  heard
+    .map((cause) => Cause.squash(cause))
+    .flatMap((error) => (Schema.is(Refused)(error) ? [error.id] : []));
 
 /** The first defect a life ended with, when it ended with one. */
 export const defectOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
-  Exit.isFailure(exit) ? Option.getOrUndefined(Option.fromNullishOr(Cause.squash(exit.cause))) : undefined;
+  Exit.isFailure(exit)
+    ? Option.getOrUndefined(Option.fromNullishOr(Cause.squash(exit.cause)))
+    : undefined;
 
 /** Whether a life ended with a defect, and no typed error. */
 export const diedWith = (exit: Exit.Exit<unknown, unknown>, defect: unknown): boolean =>
-  Exit.isFailure(exit) && !Cause.hasFails(exit.cause) && Cause.hasDies(exit.cause) && defectOf(exit) === defect;
+  Exit.isFailure(exit) &&
+  !Cause.hasFails(exit.cause) &&
+  Cause.hasDies(exit.cause) &&
+  defectOf(exit) === defect;

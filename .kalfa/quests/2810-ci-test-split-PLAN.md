@@ -18,31 +18,31 @@ as CI's numbers, and the contended run below as the closer guess, since turbo ru
 
 Per law, the file run alone, in seconds (sum 106.4):
 
-| Law | s | Law | s | Law | s |
+| Law |    s | Law |    s | Law |    s |
 | --- | ---: | --- | ---: | --- | ---: |
-| C9 | 16.9 | W3 | 6.9 | C7 | 1.7 |
-| C1 | 15.4 | S2 | 5.6 | C5 | 0.85 |
-| W1 | 10.6 | N3 | 4.7 | C2 | 0.84 |
-| N1 | 9.5 | W2 | 4.6 | V3 | 0.81 |
-| V1 | 7.6 | S1 | 3.6 | C8 | 0.63 |
-| C10 | 7.5 | C4 | 2.6 | C11 | 0.59 |
-|  |  | C6 | 2.5 | V2 | 0.58 |
-|  |  | N2 | 1.75 | C3 | 0.45 |
+| C9  | 16.9 | W3  |  6.9 | C7  |  1.7 |
+| C1  | 15.4 | S2  |  5.6 | C5  | 0.85 |
+| W1  | 10.6 | N3  |  4.7 | C2  | 0.84 |
+| N1  |  9.5 | W2  |  4.6 | V3  | 0.81 |
+| V1  |  7.6 | S1  |  3.6 | C8  | 0.63 |
+| C10 |  7.5 | C4  |  2.6 | C11 | 0.59 |
+|     |      | C6  |  2.5 | V2  | 0.58 |
+|     |      | N2  | 1.75 | C3  | 0.45 |
 
 Then each proposed group ran as its own `vitest run src/CI.test.ts -t '<group regex>'`, four processes at a time on the
 same 4 cores (two batches of four). That stands in for the eight files without writing them:
 
-| Group file | Laws | Count | s, 4 at once | s, alone (sum of the table above) |
-| --- | --- | ---: | ---: | ---: |
-| `CI.ask.test.ts` | C1, C2, C3, C8 | 4 | 22.2 | 17.3 |
-| `CI.ledger.test.ts` | C4, C5, C6, C7, C10, C11 | 6 | 20.5 | 15.8 |
-| `CI.restart.test.ts` | C9 | 1 | 22.1 | 16.9 |
-| `CI.watch.test.ts` | W1, W3 | 2 | 23.3 | 17.5 |
-| `CI.stream-errors.test.ts` | W2, N3 | 2 | 11.8 | 9.3 |
-| `CI.endings.test.ts` | N1, N2 | 2 | 16.3 | 11.3 |
-| `CI.verdict.test.ts` | V1, V2, V3 | 3 | 13.1 | 9.0 |
-| `CI.spans.test.ts` | S1, S2 | 2 | 13.3 | 9.3 |
-| **total** |  | **22** |  |  |
+| Group file                 | Laws                     |  Count | s, 4 at once | s, alone (sum of the table above) |
+| -------------------------- | ------------------------ | -----: | -----------: | --------------------------------: |
+| `CI.ask.test.ts`           | C1, C2, C3, C8           |      4 |         22.2 |                              17.3 |
+| `CI.ledger.test.ts`        | C4, C5, C6, C7, C10, C11 |      6 |         20.5 |                              15.8 |
+| `CI.restart.test.ts`       | C9                       |      1 |         22.1 |                              16.9 |
+| `CI.watch.test.ts`         | W1, W3                   |      2 |         23.3 |                              17.5 |
+| `CI.stream-errors.test.ts` | W2, N3                   |      2 |         11.8 |                               9.3 |
+| `CI.endings.test.ts`       | N1, N2                   |      2 |         16.3 |                              11.3 |
+| `CI.verdict.test.ts`       | V1, V2, V3               |      3 |         13.1 |                               9.0 |
+| `CI.spans.test.ts`         | S1, S2                   |      2 |         13.3 |                               9.3 |
+| **total**                  |                          | **22** |              |                                   |
 
 Before: 1 file, 22 laws. After: 8 files, 4 + 6 + 1 + 2 + 2 + 2 + 3 + 2 = 22 laws. All 22 passed in the grouped runs.
 
@@ -113,13 +113,13 @@ export const heldOf = /* as today */;
 
 Helpers one group uses stay in that group's file, not exported:
 
-| Helper | Its group file |
-| --- | --- |
-| `seatsSeen`, `seed` | `CI.ledger.test.ts` |
-| `dropRepeats` | `CI.watch.test.ts` |
-| `endingBuilds` | `CI.endings.test.ts` |
-| `troubles`, `troubled`, `endedWith` | `CI.stream-errors.test.ts` |
-| `isScalar`, `SPAN_KEYS`, `errorOf`, `STREAM_SPAN_KEYS` | `CI.spans.test.ts` |
+| Helper                                                 | Its group file             |
+| ------------------------------------------------------ | -------------------------- |
+| `seatsSeen`, `seed`                                    | `CI.ledger.test.ts`        |
+| `dropRepeats`                                          | `CI.watch.test.ts`         |
+| `endingBuilds`                                         | `CI.endings.test.ts`       |
+| `troubles`, `troubled`, `endedWith`                    | `CI.stream-errors.test.ts` |
+| `isScalar`, `SPAN_KEYS`, `errorOf`, `STREAM_SPAN_KEYS` | `CI.spans.test.ts`         |
 
 This map came from a script that reads each law's text for each helper name, plus the helpers each helper calls. It is a
 guide, not proof: `tsc` and `lint:dead` decide (laws T1 and T2). If a helper turns out shared, it moves to the support
@@ -201,13 +201,13 @@ C9, from the old file to the new:
 This change adds no product code and no new law about CI. Its laws are the checks that the move lost nothing and that
 the time goal is met.
 
-| Id | Kind | Law | Generated inputs | Plant (what turns it red) |
-| --- | --- | --- | --- | --- |
-| T1 | type | `pnpm exec turbo run typecheck --filter=@kalfa/ci` is green: every group file and the support file import what they use. | No: a compile has no input. | Leave `play` out of `CI.ask.test.ts`'s imports: red. |
-| T2 | lint | `pnpm lint` is green, `lint:dead`, `lint:layers` and `lint:boundaries` included. `lint:dead` (`code-graph --unreachable`) fails on an export no other file imports; a test file's import counts as a use, and `node-kinds.json` marks `*.test-support.ts` as test support. So every export of `CI.world.test-support.ts` must be imported by a group file. `lint:layers` puts every new file in the `kalfa-ci` row (`layer-rules.json`, `paths: ["kalfa/ci/src"]`), which allows `@kalfa/git`, `@kalfa/ledger` and `@kalfa/config`, the same imports `CI.test.ts` has today. `lint:boundaries` checks package to package, and nothing new crosses a package. | No: the input is the repo. | Move `seatsSeen` into the support file as an export and keep a local copy in `CI.ledger.test.ts`, so no file imports the export: `lint:dead` red with `unused-export`. Put a group file in a folder outside `kalfa/ci/src`'s row that may not import `@kalfa/ledger`: `lint:layers` red. |
-| T3 | test, build step, not committed | Exactly the 22 names, each once. Run the package's tests (`nice -n 15 pnpm exec turbo run test --filter=@kalfa/ci --force`), read `kalfa/ci/.turbo/test-report.json`, keep the tests whose name starts with one of the 22 ids followed by a space, and check: 22 names, each exactly once, all `passed`, the set equal to the 22 names on main bb2a952 listed below, all from the eight `CI.<group>.test.ts` files, and per file the counts 4, 6, 1, 2, 2, 2, 3, 2 of the table above. Once also: `src/CI.test.ts` does not exist. | No: a one-time comparison with main. | Leave V3 out of `CI.verdict.test.ts`: 21 names, red. Keep `src/CI.test.ts` beside the new files: each name twice, red. |
-| T4 | review, build step | Nothing in a law changed but where it sits. `git diff -w --color-moved=dimmed-zebra bb2a952 -- kalfa/ci/src` shows every law body and every helper as moved, not changed, except an added `export`. And the option lines are the same set: the 22 lines that close each law (18 `RUNS,` and four explicit `{ arbitrary: { runs: N, seed: SEED }, timeout: 120_000 },` lines: N = 20 for W1, 40 for W3, 30 for V1, 50 for N1) match, line for line, sorted, between `CI.test.ts` on main and the eight new files. The textures (`historyTexture`, `ledgerTexture`, `repeatTexture`, `endingTexture`, `askTexture`, `placeTexture`, and the inline ones) are imported or moved unchanged. | No: a diff of two fixed trees. | Change C1's `RUNS` to `{ arbitrary: { runs: 50, seed: SEED }, timeout: 60_000 }`: the sorted option lines differ, red. |
-| T5 | measure, after merge | The ticket's done-when: each of the eight files under 30 s by median on the fast-times table, over at least 5 CI runs where `@kalfa/ci`'s `test` task ran (not replayed from cache). Before merge, the pull request's own `check.yaml` run gives one turbo Vitest output to read per file. | No: CI's own runs. | Put all 22 laws back in one file: one file near 80 to 107 s, red. |
+| Id  | Kind                            | Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Generated inputs                     | Plant (what turns it red)                                                                                                                                                                                                                                                                |
+| --- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | type                            | `pnpm exec turbo run typecheck --filter=@kalfa/ci` is green: every group file and the support file import what they use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | No: a compile has no input.          | Leave `play` out of `CI.ask.test.ts`'s imports: red.                                                                                                                                                                                                                                     |
+| T2  | lint                            | `pnpm lint` is green, `lint:dead`, `lint:layers` and `lint:boundaries` included. `lint:dead` (`code-graph --unreachable`) fails on an export no other file imports; a test file's import counts as a use, and `node-kinds.json` marks `*.test-support.ts` as test support. So every export of `CI.world.test-support.ts` must be imported by a group file. `lint:layers` puts every new file in the `kalfa-ci` row (`layer-rules.json`, `paths: ["kalfa/ci/src"]`), which allows `@kalfa/git`, `@kalfa/ledger` and `@kalfa/config`, the same imports `CI.test.ts` has today. `lint:boundaries` checks package to package, and nothing new crosses a package.                            | No: the input is the repo.           | Move `seatsSeen` into the support file as an export and keep a local copy in `CI.ledger.test.ts`, so no file imports the export: `lint:dead` red with `unused-export`. Put a group file in a folder outside `kalfa/ci/src`'s row that may not import `@kalfa/ledger`: `lint:layers` red. |
+| T3  | test, build step, not committed | Exactly the 22 names, each once. Run the package's tests (`nice -n 15 pnpm exec turbo run test --filter=@kalfa/ci --force`), read `kalfa/ci/.turbo/test-report.json`, keep the tests whose name starts with one of the 22 ids followed by a space, and check: 22 names, each exactly once, all `passed`, the set equal to the 22 names on main bb2a952 listed below, all from the eight `CI.<group>.test.ts` files, and per file the counts 4, 6, 1, 2, 2, 2, 3, 2 of the table above. Once also: `src/CI.test.ts` does not exist.                                                                                                                                                      | No: a one-time comparison with main. | Leave V3 out of `CI.verdict.test.ts`: 21 names, red. Keep `src/CI.test.ts` beside the new files: each name twice, red.                                                                                                                                                                   |
+| T4  | review, build step              | Nothing in a law changed but where it sits. `git diff -w --color-moved=dimmed-zebra bb2a952 -- kalfa/ci/src` shows every law body and every helper as moved, not changed, except an added `export`. And the option lines are the same set: the 22 lines that close each law (18 `RUNS,` and four explicit `{ arbitrary: { runs: N, seed: SEED }, timeout: 120_000 },` lines: N = 20 for W1, 40 for W3, 30 for V1, 50 for N1) match, line for line, sorted, between `CI.test.ts` on main and the eight new files. The textures (`historyTexture`, `ledgerTexture`, `repeatTexture`, `endingTexture`, `askTexture`, `placeTexture`, and the inline ones) are imported or moved unchanged. | No: a diff of two fixed trees.       | Change C1's `RUNS` to `{ arbitrary: { runs: 50, seed: SEED }, timeout: 60_000 }`: the sorted option lines differ, red.                                                                                                                                                                   |
+| T5  | measure, after merge            | The ticket's done-when: each of the eight files under 30 s by median on the fast-times table, over at least 5 CI runs where `@kalfa/ci`'s `test` task ran (not replayed from cache). Before merge, the pull request's own `check.yaml` run gives one turbo Vitest output to read per file.                                                                                                                                                                                                                                                                                                                                                                                              | No: CI's own runs.                   | Put all 22 laws back in one file: one file near 80 to 107 s, red.                                                                                                                                                                                                                        |
 
 T3's plant list and T4 together cover the two ways a move loses a law: it is left out, or it changes.
 
@@ -220,18 +220,18 @@ No `## Generators` section: no law in this plan draws inputs, and the 22 CI laws
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ci/src/CI.test.ts` → `CI.ask.test.ts` | `git mv`, then keep C1, C2, C3, C8 and their imports | 0; about 430 lines |
-| `kalfa/ci/src/CI.ledger.test.ts` | new: C4, C5, C6, C7, C10, C11, `seatsSeen`, `seed` | 0; about 750 |
-| `kalfa/ci/src/CI.restart.test.ts` | new: C9 | 0; about 90 |
-| `kalfa/ci/src/CI.watch.test.ts` | new: W1, W3, `dropRepeats` | 0; about 150 |
-| `kalfa/ci/src/CI.stream-errors.test.ts` | new: W2, N3, `troubles`, `troubled`, `endedWith` | 0; about 160 |
-| `kalfa/ci/src/CI.endings.test.ts` | new: N1, N2, `endingBuilds` | 0; about 260 |
-| `kalfa/ci/src/CI.verdict.test.ts` | new: V1, V2, V3 | 0; about 260 |
-| `kalfa/ci/src/CI.spans.test.ts` | new: S1, S2, `isScalar`, `SPAN_KEYS`, `errorOf`, `STREAM_SPAN_KEYS` | 0; about 340 |
-| `kalfa/ci/src/CI.world.test-support.ts` | new: the shared helpers above, exported | 0; about 220 |
-| `kalfa/ci/src/CI.test-support.ts` | line 1: name the group files instead of `CI.test.ts` | 0; 1 line |
+| File                                         | Change                                                              | Product lines expected |
+| -------------------------------------------- | ------------------------------------------------------------------- | ---------------------- |
+| `kalfa/ci/src/CI.test.ts` → `CI.ask.test.ts` | `git mv`, then keep C1, C2, C3, C8 and their imports                | 0; about 430 lines     |
+| `kalfa/ci/src/CI.ledger.test.ts`             | new: C4, C5, C6, C7, C10, C11, `seatsSeen`, `seed`                  | 0; about 750           |
+| `kalfa/ci/src/CI.restart.test.ts`            | new: C9                                                             | 0; about 90            |
+| `kalfa/ci/src/CI.watch.test.ts`              | new: W1, W3, `dropRepeats`                                          | 0; about 150           |
+| `kalfa/ci/src/CI.stream-errors.test.ts`      | new: W2, N3, `troubles`, `troubled`, `endedWith`                    | 0; about 160           |
+| `kalfa/ci/src/CI.endings.test.ts`            | new: N1, N2, `endingBuilds`                                         | 0; about 260           |
+| `kalfa/ci/src/CI.verdict.test.ts`            | new: V1, V2, V3                                                     | 0; about 260           |
+| `kalfa/ci/src/CI.spans.test.ts`              | new: S1, S2, `isScalar`, `SPAN_KEYS`, `errorOf`, `STREAM_SPAN_KEYS` | 0; about 340           |
+| `kalfa/ci/src/CI.world.test-support.ts`      | new: the shared helpers above, exported                             | 0; about 220           |
+| `kalfa/ci/src/CI.test-support.ts`            | line 1: name the group files instead of `CI.test.ts`                | 0; 1 line              |
 
 No product code changes. No change to `layer-rules.json`, `boundary-rules.json`, `node-kinds.json`,
 `unreachable-ledger.json`, `vitest.config.ts` or `package.json`. The three whole-repo lint passes were green on this

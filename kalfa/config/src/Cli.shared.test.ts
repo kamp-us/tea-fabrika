@@ -10,6 +10,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit } from "effect";
+
 import { failure, printed, run, unknownTexts } from "./Cli.test-support.ts";
 import { filePlace } from "./SettingGroup.edit.test-support.ts";
 import {
@@ -86,13 +87,20 @@ it.effect.prop(
         const clean = shared(draw);
         const fine = yield* run(worldFor(draw, { [file]: clean.text.text }), ["list"]);
 
-        expect(Exit.isSuccess(fine.exit), `the text with no stray key: the command succeeds`).toBe(true);
+        expect(Exit.isSuccess(fine.exit), `the text with no stray key: the command succeeds`).toBe(
+          true,
+        );
 
         for (const id of TYPED) {
-          const stray = id === "q" ? { key: FAR, name: `${layout(draw).t0}.${FAR}` } : typo(draw, id === "p1" ? 1 : 2);
+          const stray =
+            id === "q"
+              ? { key: FAR, name: `${layout(draw).t0}.${FAR}` }
+              : typo(draw, id === "p1" ? 1 : 2);
 
           const label = `${id} in the ${file} file`;
-          const doc = shared(draw, { strays: [{ key: stray.key, text: `${stray.key} = ${number(draw, 14)}` }] });
+          const doc = shared(draw, {
+            strays: [{ key: stray.key, text: `${stray.key} = ${number(draw, 14)}` }],
+          });
           const on = { [file]: doc.text.text };
 
           // Both layers read the text as they read it without the key.
@@ -100,12 +108,19 @@ it.effect.prop(
             ["A", a],
             ["B", b],
           ] as const) {
-            const got = yield* startOn(group, { texts: on, ...(side === "A" ? { env: needed(draw) } : {}) });
+            const got = yield* startOn(group, {
+              texts: on,
+              ...(side === "A" ? { env: needed(draw) } : {}),
+            });
 
             expect(got.started, `${label}, ${side} starts: ${got.message}`).toBe(true);
 
             expect(got.values, `${label}, ${side}'s values`).toEqual(
-              expectedValues(side === "A" ? aSpecs : bSpecs, doc.wrote, side === "A" ? NEEDED(draw) : {}),
+              expectedValues(
+                side === "A" ? aSpecs : bSpecs,
+                doc.wrote,
+                side === "A" ? NEEDED(draw) : {},
+              ),
             );
 
             expect(got.logs.filter(loud), `${label}, ${side} logs no warning`).toEqual([]);
@@ -170,7 +185,9 @@ it.effect.prop(
           const out = failure(ran);
 
           expect(out.reason, `${label}: the reason`).toBe("unknown");
-          expect(out.place, `${label}: the place`).toEqual(filePlace(file, names[file].name, scene.line));
+          expect(out.place, `${label}: the place`).toEqual(
+            filePlace(file, names[file].name, scene.line),
+          );
 
           expect(out.message, `${label}: the message`).toBe(
             `${names[file].name}, line ${scene.line}: there is no setting ${scene.typed}.${scene.hint === undefined ? "" : ` Did you mean ${scene.hint}?`}\n  ${draw.app} would not start with these settings.`,
@@ -253,7 +270,9 @@ it.effect.prop(
       for (const file of FILES) {
         for (const move of STRICT) {
           const args =
-            move === "set" ? ["set", name, String(number(draw, 20)), "--file", file] : ["remove", name, "--file", file];
+            move === "set"
+              ? ["set", name, String(number(draw, 20)), "--file", file]
+              : ["remove", name, "--file", file];
 
           const fine = shared(draw, { only: ["b"] });
           const control = yield* run(worldFor(draw, { [file]: fine.text.text }), args);
@@ -265,7 +284,9 @@ it.effect.prop(
 
           for (const id of ["p1", "p2", "q"] as const) {
             const stray =
-              id === "q" ? { key: FAR, name: `${layout(draw).t0}.${FAR}` } : typo(draw, id === "p1" ? 1 : 2);
+              id === "q"
+                ? { key: FAR, name: `${layout(draw).t0}.${FAR}` }
+                : typo(draw, id === "p1" ? 1 : 2);
 
             const label = `${move} with ${id} in the ${file} file`;
 
@@ -281,8 +302,12 @@ it.effect.prop(
             expect(out.place, `${label}: the place`).toEqual(
               filePlace(file, names[file].name, doc.text.lineAt(stray.key)),
             );
-            expect(out.message, `${label}: the message names the key`).toContain(`there is no setting ${stray.name}`);
-            expect(ran.files[names[file].path], `${label}: the file is as it was`).toBe(doc.text.text);
+            expect(out.message, `${label}: the message names the key`).toContain(
+              `there is no setting ${stray.name}`,
+            );
+            expect(ran.files[names[file].path], `${label}: the file is as it was`).toBe(
+              doc.text.text,
+            );
             expect(ran.stdout, `${label}: nothing is printed`).toBe("");
           }
 
@@ -320,8 +345,12 @@ it.effect.prop(
           const out = failure(ran);
 
           expect(out.reason, `${label}: the reason`).toBe("invalid");
-          expect(out.place, `${label}: the place`).toEqual(filePlace(file, names[file].name, doc?.text.lineAt("#g")));
-          expect(out.message, `${label}: a table, not a value`).toContain("is a table of settings, not a value.");
+          expect(out.place, `${label}: the place`).toEqual(
+            filePlace(file, names[file].name, doc?.text.lineAt("#g")),
+          );
+          expect(out.message, `${label}: a table, not a value`).toContain(
+            "is a table of settings, not a value.",
+          );
           expect(ran.stdout, `${label}: nothing is printed`).toBe("");
         }
       }

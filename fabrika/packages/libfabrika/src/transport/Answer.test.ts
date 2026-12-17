@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import { answerFrame } from "./Answer.ts";
 import { RouteError, Routes } from "./Routes.ts";
 import { Answer, Attached } from "./Wire.ts";
@@ -99,12 +100,15 @@ const unauthenticatedEffect = Arbitrary.schema(Unauthenticated).pipe(
   Arbitrary.map(
     Unauthenticated.match({
       new: ({ client, nonce }) => Attached.cases.new.make({ client, nonce }),
-      waiting: ({ client, key, nonce, hello }) => Attached.cases.waiting.make({ client, key, nonce, hello }),
+      waiting: ({ client, key, nonce, hello }) =>
+        Attached.cases.waiting.make({ client, key, nonce, hello }),
     }),
   ),
 );
 
-const method = Arbitrary.schema(Schema.Union([Schema.Literals(["gateway.knock", ...METHODS]), Schema.String]));
+const method = Arbitrary.schema(
+  Schema.Union([Schema.Literals(["gateway.knock", ...METHODS]), Schema.String]),
+);
 
 const jsonRpcId = Schema.Union([
   Schema.String,
@@ -114,7 +118,8 @@ const jsonRpcId = Schema.Union([
 const nonnegativeInteger = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 0x7fffffff }));
 
 /** A route that answers `answer` to every request, for a law that reads only the reply. */
-const answering = (answer: typeof Answer.Type) => Layer.mock(Routes, { route: () => Effect.succeed(answer) });
+const answering = (answer: typeof Answer.Type) =>
+  Layer.mock(Routes, { route: () => Effect.succeed(answer) });
 
 const PARAMS = { stream: "x", after: 0 };
 
@@ -157,10 +162,16 @@ describe("P10 JSON-RPC", () => {
         expect(yield* readJson(reply.send!)).toEqual({
           jsonrpc: "2.0",
           id: id === 0 ? 0 : id, // JSON encodes negative zero as zero.
-          error: { code: -32000, message: "rate_limited", data: { reason: "rate_limited", retryAfter } },
+          error: {
+            code: -32000,
+            message: "rate_limited",
+            data: { reason: "rate_limited", retryAfter },
+          },
         });
         expect(reply.attached).toEqual(attached);
-        const span = Option.getOrThrow(Arr.findFirst(spans, (s) => s.name === "transport.answerFrame"));
+        const span = Option.getOrThrow(
+          Arr.findFirst(spans, (s) => s.name === "transport.answerFrame"),
+        );
         expect(span.status._tag).toBe("Ended");
         expect(span.attributes.get("fab.gateway.refused")).toBe("rate_limited");
       }),
@@ -176,9 +187,19 @@ describe("P10 JSON-RPC", () => {
           fc.constantFrom(Number.NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1),
         ),
         (bad) => {
-          expect(Schema.is(Wire.RateRefusal)({ _tag: "refused", reason: "rate_limited" })).toBe(false);
-          expect(Schema.is(Wire.RateRefusal)({ _tag: "refused", reason: "rate_limited", retryAfter: bad })).toBe(false);
-          expect(Schema.is(Wire.RateRefusal)({ _tag: "refused", reason: "rate_limited", retryAfter: 1 })).toBe(true);
+          expect(Schema.is(Wire.RateRefusal)({ _tag: "refused", reason: "rate_limited" })).toBe(
+            false,
+          );
+          expect(
+            Schema.is(Wire.RateRefusal)({
+              _tag: "refused",
+              reason: "rate_limited",
+              retryAfter: bad,
+            }),
+          ).toBe(false);
+          expect(
+            Schema.is(Wire.RateRefusal)({ _tag: "refused", reason: "rate_limited", retryAfter: 1 }),
+          ).toBe(true);
           expect(Schema.is(Answer)({ _tag: "refused", reason: "ordinary" })).toBe(true);
         },
       ),
@@ -217,14 +238,19 @@ describe("P10 JSON-RPC", () => {
               expect(mode === "ok" ? reply.result : reply.error?.data).toEqual(
                 mode === "ok"
                   ? { rows: [1] }
-                  : { reason: value.reason, ...("retryAfter" in value ? { retryAfter: value.retryAfter } : {}) },
+                  : {
+                      reason: value.reason,
+                      ...("retryAfter" in value ? { retryAfter: value.retryAfter } : {}),
+                    },
               );
               expect(yield* Recorder.calls(Routes)).toEqual([
                 { method: "route", args: ["ledger.read", PARAMS, attached.identity] },
               ]);
               assert(result.attached._tag === "online");
               expect(result.attached.waits).toEqual([]);
-            }).pipe(Effect.provide(Recorder.layer(Routes, { route: () => Effect.succeed(answer) })));
+            }).pipe(
+              Effect.provide(Recorder.layer(Routes, { route: () => Effect.succeed(answer) })),
+            );
           },
           { concurrency: 1, discard: true },
         ),
@@ -242,7 +268,9 @@ describe("P10 JSON-RPC", () => {
       let runs = 0;
 
       const first =
-        mode === "failure" ? Effect.fail(RouteError.make({ cause: "offline" })) : Effect.die("route crashed");
+        mode === "failure"
+          ? Effect.fail(RouteError.make({ cause: "offline" }))
+          : Effect.die("route crashed");
 
       const route = () =>
         Effect.suspend(() => {
@@ -275,7 +303,11 @@ describe("P10 JSON-RPC", () => {
         expect((yield* answerFrame(text, online())).send).toBeNull();
         expect(yield* Recorder.calls(Routes)).toEqual([]);
       }).pipe(
-        Effect.provide(Recorder.layer(Routes, { route: () => Effect.succeed(Answer.cases.ok.make({ result: null })) })),
+        Effect.provide(
+          Recorder.layer(Routes, {
+            route: () => Effect.succeed(Answer.cases.ok.make({ result: null })),
+          }),
+        ),
       ),
     );
   }
@@ -288,7 +320,13 @@ describe("P10 JSON-RPC", () => {
   // route.
   it.effect.prop(
     "d2: for any unauthenticated state, method and id, only a waiting gateway.knock is routed",
-    { attached: unauthenticatedEffect, method, id: jsonRpcId, params: Schema.Json, answer: Schema.Json },
+    {
+      attached: unauthenticatedEffect,
+      method,
+      id: jsonRpcId,
+      params: Schema.Json,
+      answer: Schema.Json,
+    },
     ({ attached, method, id, params, answer }) =>
       Effect.gen(function* () {
         const result = yield* answerFrame(frame({ id, method, params }), attached);
@@ -314,7 +352,9 @@ describe("P10 JSON-RPC", () => {
         }
       }).pipe(
         Effect.provide(
-          Recorder.layer(Routes, { route: () => Effect.succeed(Answer.cases.ok.make({ result: answer })) }),
+          Recorder.layer(Routes, {
+            route: () => Effect.succeed(Answer.cases.ok.make({ result: answer })),
+          }),
         ),
       ),
     { arbitrary: { runs: 300, maxShrinks: 0 } },
@@ -348,7 +388,9 @@ describe("P10 JSON-RPC", () => {
         expect(result.send).toBeNull();
         assert(result.attached._tag === "online");
         expect(result.attached.waits).toEqual([{ id, stream: "x", after: 8 }]);
-        expect(yield* readJson(yield* Schema.encodeEffect(Json)(result.attached))).toEqual(result.attached);
+        expect(yield* readJson(yield* Schema.encodeEffect(Json)(result.attached))).toEqual(
+          result.attached,
+        );
       }),
     );
   }
@@ -363,7 +405,11 @@ describe("P10 JSON-RPC", () => {
       expect(yield* readJson(result.send!)).toMatchObject({ id: "r1", result: null });
       expect((yield* Recorder.calls(Routes, "route"))[0]?.[2]).toEqual(attached.identity);
     }).pipe(
-      Effect.provide(Recorder.layer(Routes, { route: () => Effect.succeed(Answer.cases.ok.make({ result: null })) })),
+      Effect.provide(
+        Recorder.layer(Routes, {
+          route: () => Effect.succeed(Answer.cases.ok.make({ result: null })),
+        }),
+      ),
     );
   });
 

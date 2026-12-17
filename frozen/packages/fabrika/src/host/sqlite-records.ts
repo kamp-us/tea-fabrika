@@ -1,4 +1,5 @@
 import { Clock, Effect, FileSystem, Path, PubSub, Stream } from "effect";
+
 import { StorageBroken } from "../program/storage.ts";
 import { callJob, type Heads, KEYFRAME, keepSpans, migrateJob } from "./job-rules.ts";
 import type { Records } from "./records.ts";
@@ -34,7 +35,11 @@ const TRACE = /^[0-9a-f]{32}$/;
 
 /** Calls that only read a record: one of a trace no job began reads as empty. */
 const reads = (call: JobCall): boolean =>
-  call.op === "get" || call.op === "size" || call.op === "keys" || call.op === "read" || call.op === "spanOf";
+  call.op === "get" ||
+  call.op === "size" ||
+  call.op === "keys" ||
+  call.op === "read" ||
+  call.op === "spanOf";
 
 type Opened = { readonly db: L.Db; readonly close: () => void; readonly heads: Heads };
 
@@ -87,7 +92,9 @@ export const sqliteRecords = (o: { readonly dir: string; readonly by: string }) 
     };
     /** A job began `trace`: its record is open, or its file is there. */
     const began = (trace: string) =>
-      open.has(trace) ? Effect.succeed(true) : fs.exists(fileFor(trace)).pipe(Effect.orElseSucceed(() => false));
+      open.has(trace)
+        ? Effect.succeed(true)
+        : fs.exists(fileFor(trace)).pipe(Effect.orElseSucceed(() => false));
     /**
      * Run `run` on the record of `trace`. `makes`: the call that makes it (a job's start).
      * Otherwise a record no job began is not made: a read reads the empty one, a write is let go.
@@ -126,7 +133,9 @@ export const sqliteRecords = (o: { readonly dir: string; readonly by: string }) 
           callJob(r.db, r.heads, call, o.by, now, KEYFRAME),
         ),
       keep: (trace, spans) =>
-        spans.length === 0 ? Effect.void : on(trace, "writes", (r) => keepSpans(r.db, spans, o.by)).pipe(Effect.asVoid),
+        spans.length === 0
+          ? Effect.void
+          : on(trace, "writes", (r) => keepSpans(r.db, spans, o.by)).pipe(Effect.asVoid),
       changes: (trace) =>
         Stream.unwrap(
           Effect.map(PubSub.subscribe(written), (heard) =>

@@ -5,6 +5,7 @@
 // pull request's `merge_commit_sha`), and these laws build `paths` shapes with each change made or not.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { paths } from "@octokit/openapi-types";
+
 import * as GitHub from "./GitHub.ts";
 import type * as Check from "./internal/Check.ts";
 import type { RUN_TIME_ONLY } from "./Octokit.test-support.ts";
@@ -26,10 +27,14 @@ type Dispatch<Details extends boolean, Empty extends boolean> = {
   readonly parameters: RealDispatch["parameters"];
   readonly requestBody: {
     readonly content: {
-      readonly "application/json": Details extends true ? DispatchBody : Omit<DispatchBody, "return_run_details">;
+      readonly "application/json": Details extends true
+        ? DispatchBody
+        : Omit<DispatchBody, "return_run_details">;
     };
   };
-  readonly responses: Empty extends true ? RealDispatch["responses"] : Omit<RealDispatch["responses"], 204>;
+  readonly responses: Empty extends true
+    ? RealDispatch["responses"]
+    : Omit<RealDispatch["responses"], 204>;
 };
 
 /** The pull request route with `merge_commit_sha` kept (`true`) or removed (`false`). */
@@ -38,7 +43,9 @@ type Pull<Merge extends boolean> = {
   readonly responses: {
     readonly 200: {
       readonly content: {
-        readonly "application/json": Merge extends true ? PullAnswer : Omit<PullAnswer, "merge_commit_sha">;
+        readonly "application/json": Merge extends true
+          ? PullAnswer
+          : Omit<PullAnswer, "merge_commit_sha">;
       };
     };
   };
@@ -71,10 +78,18 @@ const apiDate = () => {
   // A `paths` that lacks one of the two routes cannot say which date it describes, whatever the other holds. Plant: read
   // a route that is not there as a change that was kept, and `{}` reads as 2022-11-28.
   expectTypeOf<Check.DescribedVersion<Record<never, never>>>().toEqualTypeOf<never>();
-  expectTypeOf<Check.DescribedVersion<Pick<Shape<true, true, true>, PullPath>>>().toEqualTypeOf<never>();
-  expectTypeOf<Check.DescribedVersion<Pick<Shape<false, false, false>, PullPath>>>().toEqualTypeOf<never>();
-  expectTypeOf<Check.DescribedVersion<Pick<Shape<true, true, true>, DispatchPath>>>().toEqualTypeOf<never>();
-  expectTypeOf<Check.DescribedVersion<Pick<Shape<false, false, false>, DispatchPath>>>().toEqualTypeOf<never>();
+  expectTypeOf<
+    Check.DescribedVersion<Pick<Shape<true, true, true>, PullPath>>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Check.DescribedVersion<Pick<Shape<false, false, false>, PullPath>>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Check.DescribedVersion<Pick<Shape<true, true, true>, DispatchPath>>
+  >().toEqualTypeOf<never>();
+  expectTypeOf<
+    Check.DescribedVersion<Pick<Shape<false, false, false>, DispatchPath>>
+  >().toEqualTypeOf<never>();
 
   // The date is the types' alone: the compiler refuses another value for it.
   // @ts-expect-error the types describe 2022-11-28

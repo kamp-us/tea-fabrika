@@ -3,6 +3,7 @@
 // stay a compile error. The helper holds the law's lines and takes its values as parameters, and its `it` only names it.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect, Redacted, Result } from "effect";
+
 import * as Change from "./Change.ts";
 import type { WordsRefused } from "./Errors.ts";
 import type * as Ids from "./Ids.ts";
@@ -26,7 +27,9 @@ const recoveryTypes = (
   // @ts-expect-error typed words are redacted, never a plain text
   const plain = Sheet.signer("abandon", label);
 
-  expectTypeOf(Sheet.signer(words, label)).toEqualTypeOf<Result.Result<Signer<never, never>, WordsRefused>>();
+  expectTypeOf(Sheet.signer(words, label)).toEqualTypeOf<
+    Result.Result<Signer<never, never>, WordsRefused>
+  >();
   expectTypeOf(Sheet.make(label)).toEqualTypeOf<Effect.Effect<Sheet.Sheet>>();
   expectTypeOf<Sheet.Sheet["words"]>().toEqualTypeOf<Redacted.Redacted<string>>();
   expectTypeOf<Sheet.Sheet["key"]>().toEqualTypeOf<Ids.KeyId>();

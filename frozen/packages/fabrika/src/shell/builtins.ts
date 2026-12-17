@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import { type Job, jobNamed } from "../host/jobs.ts";
 import { writerOf } from "../host/writer.ts";
 import type { TableView } from "../program/person.ts";
@@ -103,7 +104,9 @@ function named(shell: Shell, word: Named | undefined, verb: string): Job | strin
   const job = jobNamed(shell.table.getState(), word.name);
 
   if (job === undefined) {
-    const known = shell.table.getState().jobs.flatMap((j) => [`%${j.n}`, ...j.stages.map((s) => s.run)]);
+    const known = shell.table
+      .getState()
+      .jobs.flatMap((j) => [`%${j.n}`, ...j.stages.map((s) => s.run)]);
     const guess = didYouMean(word.name, known);
     return `no job ${word.name}${guess === undefined ? "" : `. Did you mean ${guess}?`}`;
   }
@@ -115,7 +118,11 @@ function named(shell: Shell, word: Named | undefined, verb: string): Job | strin
 const runIn = (job: Job, word: string) => job.stages.find((st) => st.run === word) ?? job.stages[0];
 
 /** Run one built-in. `typed`: the whole line it is on, as typed. */
-export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): Effect.Effect<Said> =>
+export const runBuiltin = (
+  shell: Shell,
+  st: BuiltinStatement,
+  typed: string,
+): Effect.Effect<Said> =>
   Effect.gen(function* () {
     const [first, second, ...rest] = st.args;
     const refuse = (why: string, status = 2): Said => {
@@ -136,7 +143,9 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
         const name = st.args[as + 1]?.name;
 
         if (agent === undefined || as < 1 || name === undefined) {
-          return refuse("summon takes an agent and a name: summon <agent> [model] [effort] as <name>");
+          return refuse(
+            "summon takes an agent and a name: summon <agent> [model] [effort] as <name>",
+          );
         }
 
         const settings = st.args.slice(1, as).map((a) => a.name);
@@ -153,16 +162,23 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
         }
 
         if (settings.length > 2) {
-          return refuse(`summon takes at most two settings, a model then an effort, not ${settings.join(" ")}`);
+          return refuse(
+            `summon takes at most two settings, a model then an effort, not ${settings.join(" ")}`,
+          );
         }
 
-        const made = yield* shell.summons.summon({ agent, settings, name, by: shell.by ?? "" }).pipe(Effect.result);
+        const made = yield* shell.summons
+          .summon({ agent, settings, name, by: shell.by ?? "" })
+          .pipe(Effect.result);
 
         if (made._tag === "Failure") {
           return refuse(made.failure.why, 1);
         }
 
-        shell.print("out", `  ${made.success.name} · ${settingsOf(made.success)} · in this repo, on this Mac · ready`);
+        shell.print(
+          "out",
+          `  ${made.success.name} · ${settingsOf(made.success)} · in this repo, on this Mac · ready`,
+        );
         return ok;
       }
       case "dismiss": {
@@ -181,7 +197,10 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
         }
 
         const { cut } = gone.success;
-        shell.print("out", `  ${first.name} dismissed${cut === null ? "" : `: its turn ${cut} was cancelled first`}`);
+        shell.print(
+          "out",
+          `  ${first.name} dismissed${cut === null ? "" : `: its turn ${cut} was cancelled first`}`,
+        );
         return ok;
       }
       case "agents": {
@@ -209,14 +228,19 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
         }
 
         if (second !== undefined) {
-          return refuse(`help takes one program. For one of its parts: ${first.name} --help ${second.name}`);
+          return refuse(
+            `help takes one program. For one of its parts: ${first.name} --help ${second.name}`,
+          );
         }
 
         const entry = shell.list.get(first.name);
 
         if (entry === undefined) {
           const guess = didYouMean(first.name, [...shell.list.keys()]);
-          return refuse(`no program named ${first.name}${guess === undefined ? "" : `. Did you mean ${guess}?`}`, 127);
+          return refuse(
+            `no program named ${first.name}${guess === undefined ? "" : `. Did you mean ${guess}?`}`,
+            127,
+          );
         }
 
         for (const line of helpOf(entry, shell.list)) {
@@ -288,7 +312,10 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
         const running = shell.live.get(stage.run);
 
         if (job.state === "detached" || running === undefined) {
-          return refuse(`%${job.n} is detached: it ran in an earlier tsh. Start it again with attach %${job.n} &`, 1);
+          return refuse(
+            `%${job.n} is detached: it ran in an earlier tsh. Start it again with attach %${job.n} &`,
+            1,
+          );
         }
 
         const inputs = Object.keys(running.run.program.inputs);
@@ -336,7 +363,9 @@ export const runBuiltin = (shell: Shell, st: BuiltinStatement, typed: string): E
           const word = yield* running.run
             .tell(second.name, value)
             .pipe(
-              Effect.catchTag("MailboxFull", (full) => Effect.succeed(`full: ${full.capacity} values it has not read`)),
+              Effect.catchTag("MailboxFull", (full) =>
+                Effect.succeed(`full: ${full.capacity} values it has not read`),
+              ),
             );
 
           if (word !== "queued") {

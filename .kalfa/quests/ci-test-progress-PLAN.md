@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0250, 0587, 0594, 0036; body 77c62ae30bd3
 Plancheck-Version: 3
+
 # Keep CI progress when a test run is cut short
 
 Today's CI tooling, serving both versions. Tracker ticket 1144, filed and read back through the app CLI.
@@ -53,8 +54,11 @@ type Event = {
 } & (
   | { readonly _tag: "module"; readonly phase: "queued" | "collected" | "started" | "ended" }
   | { readonly _tag: "test"; readonly phase: "started" | "ended" }
-  | { readonly _tag: "hook"; readonly phase: "started" | "ended";
-      readonly hook: "beforeAll" | "afterAll" | "beforeEach" | "afterEach" }
+  | {
+      readonly _tag: "hook";
+      readonly phase: "started" | "ended";
+      readonly hook: "beforeAll" | "afterAll" | "beforeEach" | "afterEach";
+    }
 );
 ```
 
@@ -77,20 +81,20 @@ The per-event time, exact run identity and unfinished-operation ID are facts los
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-| --- | --- | ---: | --- |
-| `.github/ci/progress.ts` | tests | 150 | Schemas, strict safe projection, journal reader and derived unmatched observations |
-| `.github/ci/progress-reporter.ts` | tests | 110 | Installed Vitest callbacks and awaited Effect append adapter |
-| `.github/ci/progress.test.ts` | tests | tests | Generated interleaving, damaged-input and privacy laws |
-| `.github/ci/progress-reporter.integration.test.ts` | tests | tests | Actual installed child reporter and interruption proof, independent of plant fixture |
-| `.github/ci/time-table.ts` | tests | 45 | Add progress collection and summary beside unchanged steps and final files |
-| `.github/ci/time-table.test.ts` | tests | tests | Preserve existing laws and add incomplete-run progress behavior |
-| `.github/workflows/scheduled.yaml` | tests | 5 | Add the custom reporter argument to the four existing Vitest commands and expose the existing changed matrix leg |
-| `.github/ci/workflow-lint/scheduled.ts` | tests | 2 | Require that exact reporter argument while preserving all prior command constraints |
-| `.github/ci/workflow-lint/scheduled.test.ts` | tests | tests | Missing or substituted progress reporter is rejected without weakening other rules |
-| `docs/plan/README.md` | lead | docs | Record actual diagnostic capability after its protected proof exists |
-| `.github/ci/plant-reporter.ts` | tests | 0 | Read-only pattern; no edit, belongs to the existing fault-runner owner |
-| `next/packages/libfabrika/src/node/QuotaRunner.test.ts` | tests | 0 | Read-only diagnostic lead; no product, test or classification edit in this patch |
+| File                                                    | Owner | Product lines expected | Change                                                                                                           |
+| ------------------------------------------------------- | ----- | ---------------------: | ---------------------------------------------------------------------------------------------------------------- |
+| `.github/ci/progress.ts`                                | tests |                    150 | Schemas, strict safe projection, journal reader and derived unmatched observations                               |
+| `.github/ci/progress-reporter.ts`                       | tests |                    110 | Installed Vitest callbacks and awaited Effect append adapter                                                     |
+| `.github/ci/progress.test.ts`                           | tests |                  tests | Generated interleaving, damaged-input and privacy laws                                                           |
+| `.github/ci/progress-reporter.integration.test.ts`      | tests |                  tests | Actual installed child reporter and interruption proof, independent of plant fixture                             |
+| `.github/ci/time-table.ts`                              | tests |                     45 | Add progress collection and summary beside unchanged steps and final files                                       |
+| `.github/ci/time-table.test.ts`                         | tests |                  tests | Preserve existing laws and add incomplete-run progress behavior                                                  |
+| `.github/workflows/scheduled.yaml`                      | tests |                      5 | Add the custom reporter argument to the four existing Vitest commands and expose the existing changed matrix leg |
+| `.github/ci/workflow-lint/scheduled.ts`                 | tests |                      2 | Require that exact reporter argument while preserving all prior command constraints                              |
+| `.github/ci/workflow-lint/scheduled.test.ts`            | tests |                  tests | Missing or substituted progress reporter is rejected without weakening other rules                               |
+| `docs/plan/README.md`                                   | lead  |                   docs | Record actual diagnostic capability after its protected proof exists                                             |
+| `.github/ci/plant-reporter.ts`                          | tests |                      0 | Read-only pattern; no edit, belongs to the existing fault-runner owner                                           |
+| `next/packages/libfabrika/src/node/QuotaRunner.test.ts` | tests |                      0 | Read-only diagnostic lead; no product, test or classification edit in this patch                                 |
 
 ## Existing tools
 
@@ -106,18 +110,18 @@ The per-event time, exact run identity and unfinished-operation ID are facts los
 
 New generated laws use the existing installed @effect/vitest it.prop runner with Effect Schema inputs and shared package seed, 100 runs per generated law. CallbackEvents is a Schema.Array of closed safe events. Interleavings draws bounded matching start/end keys. InterruptedReports adds missing/broken final reports. DamagedJournals draws valid prefixes plus arbitrary corruption and closed identity mutations. PrivateCallbacks draws Schema.String canaries into excluded fields. WriteAnswers draws append success/failure sequences. QueueJobs draws a job's status, conclusion, runner and two times, each from a weighted table of real and broken forms. Do not migrate unrelated existing time-table properties as part of this patch. Run counts below remain explicit. Each planned temporary fault is run once, followed by exact restoration and a green law.
 
-| Law | Kind | Generator or reason | Check | Plant |
-| --- | --- | --- | --- | --- |
-| P1 every observed callback appends before returning, without relying on run end | test | Effect Arbitrary: CallbackEvents | Append-call sequence equals input order and count even when no run-end callback is supplied | Buffer all records until run end |
-| P2 independent starts survive every legal concurrent interleaving | test | Effect Arbitrary: Interleavings | An independent test oracle retains exactly unmatched project/file/ID/hook keys after every prefix | Keep only the last started test, or clear another worker on any end |
-| P3 missing final results never erase recorded progress or invent final file results | test | Effect Arbitrary: InterruptedReports | collect keeps steps and progress independent, files unavailable and safe Markdown honest | Require valid final JSON before reading progress |
-| P4 stale identity, malformed lines, write gaps and truncated tails remain explicitly partial or unavailable | test | Effect Arbitrary: DamagedJournals | Earlier valid records survive damage, no later corrupt record is trusted, stale headers supply no current events | Accept the stale header or silently call a truncated file complete |
-| P5 [secrets] recorded output contains no titles, generated values or machine paths | test | Effect Arbitrary: PrivateCallbacks | Inspect raw journal, timing JSON and Markdown, including JSON and percent encodings, while retaining safe path/ID/positions | Copy title, fullName, metadata or raw module path into each named output, one temporary fault per output |
-| P6 reporter failure cannot replace Vitest's actual verdict | test | Effect Arbitrary: WriteAnswers | Failed append records no fabricated event, later success exposes sequence gap, fixed diagnostics contain no thrown input | Let a write error escape its callback or serialize raw filesystem error |
-| P7 scheduled commands keep the progress reporter beside every existing reporter and exact selection/depth | lint | lint | Existing scheduled rule rejects removed/substituted reporter while preserving prior source/queue/verdict constraints | Drop custom argument from one of the four commands |
-| P8 installed callback ordering survives a real child cutoff before final JSON | test | scenario: a real Vitest child and process termination are needed to prove kernel-visible records survive without the final callback | See remote proof below | Write only in onTestRunEnd, then terminate after ready |
-| P9 metadata writes cost one append per accepted callback, with no replay per callback | test | Effect Arbitrary: CallbackEvents | Recorder observes one append each and no extra read, scan or growing serialization of old records | Serialize the whole accumulated journal after every event |
-| TT8 a queue wait exists exactly for a started, non-skipped job with a runner and valid ordered times | test | Effect Arbitrary: QueueJobs | An oracle built from the draw agrees with readQueueWait, the artifact and the Markdown on every draw; real jobs stay as a vector | Narrow the status gate, drop the runner check, drop the calendar check, or accept a time with no zone |
+| Law                                                                                                         | Kind | Generator or reason                                                                                                                 | Check                                                                                                                            | Plant                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| P1 every observed callback appends before returning, without relying on run end                             | test | Effect Arbitrary: CallbackEvents                                                                                                    | Append-call sequence equals input order and count even when no run-end callback is supplied                                      | Buffer all records until run end                                                                         |
+| P2 independent starts survive every legal concurrent interleaving                                           | test | Effect Arbitrary: Interleavings                                                                                                     | An independent test oracle retains exactly unmatched project/file/ID/hook keys after every prefix                                | Keep only the last started test, or clear another worker on any end                                      |
+| P3 missing final results never erase recorded progress or invent final file results                         | test | Effect Arbitrary: InterruptedReports                                                                                                | collect keeps steps and progress independent, files unavailable and safe Markdown honest                                         | Require valid final JSON before reading progress                                                         |
+| P4 stale identity, malformed lines, write gaps and truncated tails remain explicitly partial or unavailable | test | Effect Arbitrary: DamagedJournals                                                                                                   | Earlier valid records survive damage, no later corrupt record is trusted, stale headers supply no current events                 | Accept the stale header or silently call a truncated file complete                                       |
+| P5 [secrets] recorded output contains no titles, generated values or machine paths                          | test | Effect Arbitrary: PrivateCallbacks                                                                                                  | Inspect raw journal, timing JSON and Markdown, including JSON and percent encodings, while retaining safe path/ID/positions      | Copy title, fullName, metadata or raw module path into each named output, one temporary fault per output |
+| P6 reporter failure cannot replace Vitest's actual verdict                                                  | test | Effect Arbitrary: WriteAnswers                                                                                                      | Failed append records no fabricated event, later success exposes sequence gap, fixed diagnostics contain no thrown input         | Let a write error escape its callback or serialize raw filesystem error                                  |
+| P7 scheduled commands keep the progress reporter beside every existing reporter and exact selection/depth   | lint | lint                                                                                                                                | Existing scheduled rule rejects removed/substituted reporter while preserving prior source/queue/verdict constraints             | Drop custom argument from one of the four commands                                                       |
+| P8 installed callback ordering survives a real child cutoff before final JSON                               | test | scenario: a real Vitest child and process termination are needed to prove kernel-visible records survive without the final callback | See remote proof below                                                                                                           | Write only in onTestRunEnd, then terminate after ready                                                   |
+| P9 metadata writes cost one append per accepted callback, with no replay per callback                       | test | Effect Arbitrary: CallbackEvents                                                                                                    | Recorder observes one append each and no extra read, scan or growing serialization of old records                                | Serialize the whole accumulated journal after every event                                                |
+| TT8 a queue wait exists exactly for a started, non-skipped job with a runner and valid ordered times        | test | Effect Arbitrary: QueueJobs                                                                                                         | An oracle built from the draw agrees with readQueueWait, the artifact and the Markdown on every draw; real jobs stay as a vector | Narrow the status gate, drop the runner check, drop the calendar check, or accept a time with no zone    |
 
 ## Validation and proof
 

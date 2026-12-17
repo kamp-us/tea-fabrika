@@ -4,7 +4,9 @@
 import { Schema } from "effect";
 
 /** A tag the note schema refuses unless it is `ok`, and says which tag it refused: the one place a schema's own message quotes a value. */
-const Tag = Schema.String.check(Schema.makeFilter((tag: string) => tag === "ok" || `the tag ${tag} is refused`));
+const Tag = Schema.String.check(
+  Schema.makeFilter((tag: string) => tag === "ok" || `the tag ${tag} is refused`),
+);
 
 /** The note the fixture app keeps with a connection: text, a whole number, a `BigInt`, a list and, only when a law asks, a value of any shape or a refused tag. */
 export const Note = Schema.Struct({
@@ -102,7 +104,10 @@ export const OpenScript = Schema.Struct({
   ending: Schema.Union([
     Schema.Literals(["ok", "fail", "die"]),
     Schema.Struct({
-      close: Schema.Struct({ code: Schema.optionalKey(Schema.Int), reason: Schema.optionalKey(Schema.String) }),
+      close: Schema.Struct({
+        code: Schema.optionalKey(Schema.Int),
+        reason: Schema.optionalKey(Schema.String),
+      }),
       afterClose: Schema.optionalKey(Schema.Literals(["fail", "die"])),
     }),
   ]),

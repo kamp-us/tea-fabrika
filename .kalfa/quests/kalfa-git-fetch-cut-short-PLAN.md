@@ -12,13 +12,15 @@ pull request says `Closes #2385` and `Refs #1938`, and carries no `fabrika close
 //   const refs = yield* limited(Effect.gen(function* () { ...; return yield* raw.fetch(...) })); // renames run in here
 // After: the adapter's fetch reads and checks, and hands back the one step that adds the objects. `make` runs that step
 // outside the time limit, and nothing can cut it.
-const refs = yield* Effect.scoped(
-  Effect.gen(function* () {
-    const fetched = yield* limited(read); // url, slot, transfer, checks: TimedOut can only happen here
-    yield* Effect.uninterruptible(fetched.stow); // .pack, .rev, .idx renamed in; never cut
-    return fetched.refs;
-  }),
-);
+const refs =
+  yield *
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fetched = yield* limited(read); // url, slot, transfer, checks: TimedOut can only happen here
+      yield* Effect.uninterruptible(fetched.stow); // .pack, .rev, .idx renamed in; never cut
+      return fetched.refs;
+    }),
+  );
 // So a fetch either answers its refs with every answered commit readable, or fails with nothing added.
 ```
 
@@ -107,14 +109,21 @@ export interface Fetched {
   readonly stow: Effect.Effect<void, GitUnavailable>;
 }
 
-export type Raw = Omit<Repository["Service"], "writeCommit" | "rangePatchId" | "readText" | "rebase" | "fetch"> & {
+export type Raw = Omit<
+  Repository["Service"],
+  "writeCommit" | "rangePatchId" | "readText" | "rebase" | "fetch"
+> & {
   // ...writeCommit and remoteUrl as today...
   /** Reads the remote and checks what came. Anything it holds open (the git adapter's folder) lives in the scope `make` gives, so it is released after `stow`. */
   readonly fetch: (request: {
     readonly url: Remote.Url;
     readonly under: Ref.RefName;
     readonly credential: Option.Option<Credentials.Credential>;
-  }) => Effect.Effect<Fetched, Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails, Scope.Scope>;
+  }) => Effect.Effect<
+    Fetched,
+    Remote.FetchFailed | HistoryTooShort | TooMany | RefNotCommit | Fails,
+    Scope.Scope
+  >;
 };
 ```
 
@@ -232,14 +241,14 @@ k-th operation runs, then waits on a `Deferred`. The law waits until the gate is
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| F18 `make` stows once and never cuts it: on a stand-in `Raw` whose `fetch` and `stow` hold at a gate, the limit firing in `fetch` answers `TimedOut` and `stow` never runs; the limit firing in `stow` lets it end and the call answers the refs; a caller interrupt in `stow` lets it end; `stow` runs once, only after `fetch` answered; the scope `fetch` was given closes after `stow` ends, and on every failure (new file `kalfa/git/src/FetchStow.test.ts`) | test, 50 runs | Effect Arbitrary: Schema.Int | Keep `stow` inside `limited`, wrapped in `Effect.uninterruptible`, (e) red: it answers `TimedOut` after `stow` ran; run `stow` interruptibly outside the limit, (f) red; run `stow` in a finalizer after every ending, (a) red; run it with `Effect.ignore`, so its failure answers the refs, red |
-| F19 on the stand-in spawner and the recording file system, the limit firing at each hold: at (a) the call fails `TimedOut` and no rename was made; at (b) to (e) the call answers the refs, the renames are `.pack`, `.rev`, `.idx` in that order, all three before the folder's removal, which happens once; with a listing of no `.rev`, the renames are `.pack`, `.idx`; at (f) the interrupted call made all its renames before it ended (`ProcessFetch.test.ts`) | test, 20 runs | Effect Arbitrary: Schema.Int | Today's code (`stow` inside the limit), (b), (c), (d) and (e) red; `Effect.uninterruptible` around each rename alone, (c) and (d) red; remove the folder in a finalizer that runs before `stow`, (c) red; rename the `.rev` whether or not it was listed, (h) red |
-| F20 a refused rename: when the disk refuses the k-th rename of the stow, the call fails `GitUnavailable`, the renames made are a prefix of `.pack`, `.rev`, `.idx`, so no `.idx` is renamed without its `.pack` and `.rev`, and the folder is removed once (`ProcessFetch.test.ts`) | test, 20 runs | Effect Arbitrary: Schema.Int | Ignore each rename's failure and go on, so the `.idx` lands without its `.rev`, (g) red; map the stow's failure to the refs answer, (g) red |
-| F21 cut short at every hold the subject has, in both adapters: before the read answers (a), the call fails `TimedOut`, each remote commit the repository lacked still reads `NoSuchCommit`, and no pack file was added; at any hold inside or after the stow, (b) to (e) on real git, the call answers the refs and every answered commit reads back; every pack the fetch added has its `.pack`, `.rev` and `.idx`, and `git count-objects -v` says `garbage: 0`; the carrier reached every hold its subject names (`Fetch.test-support.ts`, run by `Fetch.test.ts` on memory and the integration file on real git) | test, default runs | Effect Arbitrary: textureArb | Today's code on real git, (c) red (a `.pack` with no `.idx`, garbage 1) and (e) red (`TimedOut` with the tip readable); rename `.idx` before `.rev`, (d) red on every git, since the pin writes a `.rev`; copy the commits in memory before the limit ends, as a finalizer, (a) red |
-| F10 (changed) the transfer's pins hold `-c pack.writeReverseIndex=true` beside the four it has (`ProcessFetch.test.ts`) | test, default runs | scenario: one fetch by name on the stand-in | Drop the pin, red; on git older than 2.41 F21's `.rev` check then turns red too |
-| F17 (changed) `Raw["fetch"]` answers `Fetched` and needs `Scope`; `Fetched["stow"]` is `Effect<void, GitUnavailable>`, with no `TimedOut`; the service's `fetch` type is as it was (`Fetch.types.test.ts`) | type | type | Type `stow`'s error as `GitUnavailable \| TimedOut`, red; leave `Raw["fetch"]` answering the refs, red; add `Scope` to the service's `fetch`, red |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | Kind               | Generator                                   | Plant                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F18 `make` stows once and never cuts it: on a stand-in `Raw` whose `fetch` and `stow` hold at a gate, the limit firing in `fetch` answers `TimedOut` and `stow` never runs; the limit firing in `stow` lets it end and the call answers the refs; a caller interrupt in `stow` lets it end; `stow` runs once, only after `fetch` answered; the scope `fetch` was given closes after `stow` ends, and on every failure (new file `kalfa/git/src/FetchStow.test.ts`)                                                                                                                                                   | test, 50 runs      | Effect Arbitrary: Schema.Int                | Keep `stow` inside `limited`, wrapped in `Effect.uninterruptible`, (e) red: it answers `TimedOut` after `stow` ran; run `stow` interruptibly outside the limit, (f) red; run `stow` in a finalizer after every ending, (a) red; run it with `Effect.ignore`, so its failure answers the refs, red |
+| F19 on the stand-in spawner and the recording file system, the limit firing at each hold: at (a) the call fails `TimedOut` and no rename was made; at (b) to (e) the call answers the refs, the renames are `.pack`, `.rev`, `.idx` in that order, all three before the folder's removal, which happens once; with a listing of no `.rev`, the renames are `.pack`, `.idx`; at (f) the interrupted call made all its renames before it ended (`ProcessFetch.test.ts`)                                                                                                                                                | test, 20 runs      | Effect Arbitrary: Schema.Int                | Today's code (`stow` inside the limit), (b), (c), (d) and (e) red; `Effect.uninterruptible` around each rename alone, (c) and (d) red; remove the folder in a finalizer that runs before `stow`, (c) red; rename the `.rev` whether or not it was listed, (h) red                                 |
+| F20 a refused rename: when the disk refuses the k-th rename of the stow, the call fails `GitUnavailable`, the renames made are a prefix of `.pack`, `.rev`, `.idx`, so no `.idx` is renamed without its `.pack` and `.rev`, and the folder is removed once (`ProcessFetch.test.ts`)                                                                                                                                                                                                                                                                                                                                  | test, 20 runs      | Effect Arbitrary: Schema.Int                | Ignore each rename's failure and go on, so the `.idx` lands without its `.rev`, (g) red; map the stow's failure to the refs answer, (g) red                                                                                                                                                       |
+| F21 cut short at every hold the subject has, in both adapters: before the read answers (a), the call fails `TimedOut`, each remote commit the repository lacked still reads `NoSuchCommit`, and no pack file was added; at any hold inside or after the stow, (b) to (e) on real git, the call answers the refs and every answered commit reads back; every pack the fetch added has its `.pack`, `.rev` and `.idx`, and `git count-objects -v` says `garbage: 0`; the carrier reached every hold its subject names (`Fetch.test-support.ts`, run by `Fetch.test.ts` on memory and the integration file on real git) | test, default runs | Effect Arbitrary: textureArb                | Today's code on real git, (c) red (a `.pack` with no `.idx`, garbage 1) and (e) red (`TimedOut` with the tip readable); rename `.idx` before `.rev`, (d) red on every git, since the pin writes a `.rev`; copy the commits in memory before the limit ends, as a finalizer, (a) red               |
+| F10 (changed) the transfer's pins hold `-c pack.writeReverseIndex=true` beside the four it has (`ProcessFetch.test.ts`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | test, default runs | scenario: one fetch by name on the stand-in | Drop the pin, red; on git older than 2.41 F21's `.rev` check then turns red too                                                                                                                                                                                                                   |
+| F17 (changed) `Raw["fetch"]` answers `Fetched` and needs `Scope`; `Fetched["stow"]` is `Effect<void, GitUnavailable>`, with no `TimedOut`; the service's `fetch` type is as it was (`Fetch.types.test.ts`)                                                                                                                                                                                                                                                                                                                                                                                                           | type               | type                                        | Type `stow`'s error as `GitUnavailable \| TimedOut`, red; leave `Raw["fetch"]` answering the refs, red; add `Scope` to the service's `fetch`, red                                                                                                                                                 |
 
 F14 stays as it is: its `TimedOut` cases hang in the transfer, which is class (a), and its bound holds because the stand-in's
 stow takes no time. Its title gains "plus the stow" to match the README.
@@ -261,21 +270,21 @@ clock.
 
 ## Files
 
-| File | Owner | Product lines expected | What changes |
-|---|---|---|---|
-| `kalfa/git/src/Repository.ts` | build | 35 | `Fetched`; `Raw["fetch"]` answers it and needs `Scope`; `make`'s `fetch` runs `stow` outside the limit, uninterruptible; the `fetch` contract line and `make`'s doc |
-| `kalfa/git/src/ProcessRepository.ts` | build | 12 | `fetch` returns `{ refs, stow }` and takes its folder from `make`'s scope; the `.rev` pin; comments |
-| `kalfa/git/src/MemoryRepository.ts` | build | 6 | `fetch` returns `{ refs, stow }`; the comment |
-| `kalfa/git/src/Settings.ts` | build | 1 | the `time` doc line |
-| `kalfa/git/README.md` | build | docs | the Fetch section's Git and Failures bullets |
-| `kalfa/git/GLOSSARY.md` | build | docs | the word Stow |
-| `kalfa/git/src/FetchStow.test.ts` | tests | tests | new: F18 |
-| `kalfa/git/src/ProcessFetch.test.ts` | tests | tests | F19, F20, F10's pin, F14's title, the recording file system's holds and refused renames |
-| `kalfa/git/src/Fetch.test-support.ts` | tests | tests | F21; `FetchSeeded` gains `holds`, `hold` and `packs` |
-| `kalfa/git/src/Fetch.types.test.ts` | tests | tests | F17 |
-| `kalfa/git/src/MemorySeed.test-support.ts` | tests | tests | the memory subject's hold in the remote read |
-| `kalfa/git/src/ProcessSeed.test-support.ts` | tests | tests | the git subject's file system wrapper, `holds` and `packs` |
-| `kalfa/git/src/ProcessRepository.integration.test.ts` | tests | tests | the comment listing F21's plants beside the suite's run |
+| File                                                  | Owner | Product lines expected | What changes                                                                                                                                                        |
+| ----------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kalfa/git/src/Repository.ts`                         | build | 35                     | `Fetched`; `Raw["fetch"]` answers it and needs `Scope`; `make`'s `fetch` runs `stow` outside the limit, uninterruptible; the `fetch` contract line and `make`'s doc |
+| `kalfa/git/src/ProcessRepository.ts`                  | build | 12                     | `fetch` returns `{ refs, stow }` and takes its folder from `make`'s scope; the `.rev` pin; comments                                                                 |
+| `kalfa/git/src/MemoryRepository.ts`                   | build | 6                      | `fetch` returns `{ refs, stow }`; the comment                                                                                                                       |
+| `kalfa/git/src/Settings.ts`                           | build | 1                      | the `time` doc line                                                                                                                                                 |
+| `kalfa/git/README.md`                                 | build | docs                   | the Fetch section's Git and Failures bullets                                                                                                                        |
+| `kalfa/git/GLOSSARY.md`                               | build | docs                   | the word Stow                                                                                                                                                       |
+| `kalfa/git/src/FetchStow.test.ts`                     | tests | tests                  | new: F18                                                                                                                                                            |
+| `kalfa/git/src/ProcessFetch.test.ts`                  | tests | tests                  | F19, F20, F10's pin, F14's title, the recording file system's holds and refused renames                                                                             |
+| `kalfa/git/src/Fetch.test-support.ts`                 | tests | tests                  | F21; `FetchSeeded` gains `holds`, `hold` and `packs`                                                                                                                |
+| `kalfa/git/src/Fetch.types.test.ts`                   | tests | tests                  | F17                                                                                                                                                                 |
+| `kalfa/git/src/MemorySeed.test-support.ts`            | tests | tests                  | the memory subject's hold in the remote read                                                                                                                        |
+| `kalfa/git/src/ProcessSeed.test-support.ts`           | tests | tests                  | the git subject's file system wrapper, `holds` and `packs`                                                                                                          |
+| `kalfa/git/src/ProcessRepository.integration.test.ts` | tests | tests                  | the comment listing F21's plants beside the suite's run                                                                                                             |
 
 ## Existing tools
 

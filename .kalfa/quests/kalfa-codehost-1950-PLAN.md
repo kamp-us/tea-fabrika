@@ -17,17 +17,17 @@ import * as MemoryHost from "@kalfa/codehost/memory";
 
 const program = Effect.gen(function* () {
   const host = yield* CodeHost.CodeHost;
-  const one = yield* host.get(Read.changeRequest(id));                // Option<ChangeRequest>
+  const one = yield* host.get(Read.changeRequest(id)); // Option<ChangeRequest>
   const open = yield* host.get(
     Read.changeRequests(repo, new ChangeRequest.Filter({ states: ["Draft", "Open"] })),
-  );                                                                   // ReadonlyArray<ChangeRequest>, by number
+  ); // ReadonlyArray<ChangeRequest>, by number
   return { one, open };
 }); // Effect<..., HostUnavailable | HostRefused | HostUnreadable | TooMany, CodeHost>
 
 // The adapter fills one typed function per kind of read: no cast, no switch.
-CodeHost.make(reads, settings)              // CodeHost["Service"], with the span, the limit and the guards
-MemoryHost.layer(MemoryHost.empty, settings) // Layer<CodeHost | MemoryHost>
-CodeHostTest.suite("memory", subject, { runs: 100 }) // the laws every adapter passes, run on /memory here
+CodeHost.make(reads, settings); // CodeHost["Service"], with the span, the limit and the guards
+MemoryHost.layer(MemoryHost.empty, settings); // Layer<CodeHost | MemoryHost>
+CodeHostTest.suite("memory", subject, { runs: 100 }); // the laws every adapter passes, run on /memory here
 ```
 
 ## Doubts, read first
@@ -122,21 +122,28 @@ package's `tsconfig.json`. No file uses a constructor parameter property: `erasa
 // kalfa/codehost/src/RepositoryPath.ts
 // Two parts or more split by "/", none empty, "." or ".."; no space, control character or lone surrogate;
 // the text is never trimmed and keeps its letter case.
-export const RepositoryPath = Schema.String.check(Schema.makeFilter(isPath, { title: "a repository path" }))
-  .pipe(Schema.brand("@kalfa/codehost/RepositoryPath"));
+export const RepositoryPath = Schema.String.check(
+  Schema.makeFilter(isPath, { title: "a repository path" }),
+).pipe(Schema.brand("@kalfa/codehost/RepositoryPath"));
 export type RepositoryPath = typeof RepositoryPath.Type;
 ```
 
 ```ts
 // kalfa/codehost/src/HostAccount.ts
-export const AccountId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/AccountId"));
+export const AccountId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/AccountId"),
+);
 
 /** A name the host knows. Two are the same when their ids are; `name` is only shown. */
 export class HostAccount extends Schema.Class<HostAccount, { readonly brand: unique symbol }>(
   "@kalfa/codehost/HostAccount",
 )({ id: AccountId, name: Schema.String }) {
-  [Equal.symbol](that: unknown): boolean { return Schema.is(HostAccount)(that) && that.id === this.id; }
-  [Hash.symbol](): number { return Hash.number(this.id); }
+  [Equal.symbol](that: unknown): boolean {
+    return Schema.is(HostAccount)(that) && that.id === this.id;
+  }
+  [Hash.symbol](): number {
+    return Hash.number(this.id);
+  }
 }
 ```
 
@@ -145,18 +152,23 @@ export class HostAccount extends Schema.Class<HostAccount, { readonly brand: uni
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
 
-export const ChangeNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/ChangeNumber"));
+export const ChangeNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/ChangeNumber"),
+);
 
 /** This package's own id of a change request: Delivery and Incidents import it. Equal by its fields. */
-export class ChangeRequestId extends Schema.Class<ChangeRequestId, { readonly brand: unique symbol }>(
-  "@kalfa/codehost/ChangeRequestId",
-)({ repository: RepositoryPath, number: ChangeNumber }) {}
+export class ChangeRequestId extends Schema.Class<
+  ChangeRequestId,
+  { readonly brand: unique symbol }
+>("@kalfa/codehost/ChangeRequestId")({ repository: RepositoryPath, number: ChangeNumber }) {}
 
 /** A source branch says which repository it is in: a fork's is another than the target's. */
 export class SourceBranch extends Schema.Class<SourceBranch, { readonly brand: unique symbol }>(
   "@kalfa/codehost/SourceBranch",
 )({ repository: RepositoryPath, name: Ref.BranchName }) {
-  get ref(): Ref.RefName { return Ref.toRef(this.name); } // git's full ref, refs/heads/<name>
+  get ref(): Ref.RefName {
+    return Ref.toRef(this.name);
+  } // git's full ref, refs/heads/<name>
 }
 
 // The fields every class has. The target branch sits in the id's repository.
@@ -166,17 +178,29 @@ const fields = {
   target: Ref.BranchName,
   newest: CommitId,
   title: Schema.String,
-  description: Schema.String,  // "" when the host has none
-  author: HostAccount,         // the host account that opened it
+  description: Schema.String, // "" when the host has none
+  author: HostAccount, // the host account that opened it
 };
 
-export class Draft extends Schema.TaggedClass<Draft, { readonly brand: unique symbol }>()("Draft", fields) {}
-export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>()("Open", fields) {}
-export class Merged extends Schema.TaggedClass<Merged, { readonly brand: unique symbol }>()("Merged", {
-  ...fields,
-  mergedAs: CommitId,
-}) {}
-export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>()("Closed", fields) {}
+export class Draft extends Schema.TaggedClass<Draft, { readonly brand: unique symbol }>()(
+  "Draft",
+  fields,
+) {}
+export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>()(
+  "Open",
+  fields,
+) {}
+export class Merged extends Schema.TaggedClass<Merged, { readonly brand: unique symbol }>()(
+  "Merged",
+  {
+    ...fields,
+    mergedAs: CommitId,
+  },
+) {}
+export class Closed extends Schema.TaggedClass<Closed, { readonly brand: unique symbol }>()(
+  "Closed",
+  fields,
+) {}
 
 export const ChangeRequest = Schema.Union([Draft, Open, Merged, Closed]);
 export type ChangeRequest = typeof ChangeRequest.Type;
@@ -184,7 +208,9 @@ export type ChangeRequest = typeof ChangeRequest.Type;
 export const State = Schema.Literals(["Draft", "Open", "Merged", "Closed"]);
 
 /** Which change requests of one repository a list read gives. No key: all of them. */
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/Filter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Filter",
+)({
   states: Schema.optionalKey(Schema.NonEmptyArray(State)),
   source: Schema.optionalKey(SourceBranch),
 }) {
@@ -205,10 +231,14 @@ export type ReadError = HostUnavailable | HostRefused | HostUnreadable | TooMany
 
 ```ts
 // kalfa/codehost/src/Settings.ts
-export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(Schema.brand("@kalfa/codehost/Most"));
+export const Most = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)).pipe(
+  Schema.brand("@kalfa/codehost/Most"),
+);
 export const listMost = Setting.make("codehost.list.most", Most).pipe(
   Setting.withDefault(Most.make(500)),
-  Setting.withDescription("The most change requests one list read gives. A longer list fails with TooMany; it is never cut."),
+  Setting.withDescription(
+    "The most change requests one list read gives. A longer list fails with TooMany; it is never cut.",
+  ),
 );
 export const all = [listMost] as const;
 export type Values = Pick<SettingGroup.Values<typeof all>, "most">; // { readonly most: Most }
@@ -220,7 +250,9 @@ export type Name = "changeRequest" | "changeRequests";
 
 /** What an adapter fills: one typed function per kind of read. `most` lets it stop paging past most + 1. */
 export interface Reads {
-  readonly changeRequest: (id: ChangeRequestId) => Effect.Effect<Option.Option<ChangeRequest>, ReadError>;
+  readonly changeRequest: (
+    id: ChangeRequestId,
+  ) => Effect.Effect<Option.Option<ChangeRequest>, ReadError>;
   readonly changeRequests: (
     repository: RepositoryPath,
     filter: Filter,
@@ -233,14 +265,21 @@ export class Read<out A> {
   readonly name: Name;
   readonly attributes: Readonly<Record<string, string>>; // the span's attributes before the answer
   readonly from: (reads: Reads, most: Most) => Effect.Effect<A, ReadError>;
-  private constructor(name: Name, attributes: Readonly<Record<string, string>>, from: Read<A>["from"]);
+  private constructor(
+    name: Name,
+    attributes: Readonly<Record<string, string>>,
+    from: Read<A>["from"],
+  );
 
   // One read of one change request: none when the host has none. An answer for another id is HostUnreadable.
   static changeRequest(id: ChangeRequestId): Read<Option.Option<ChangeRequest>>;
 
   // A repository's change requests that pass the filter, ordered by number. Past `most`: TooMany. An item
   // of another repository, or one the filter does not pass: HostUnreadable.
-  static changeRequests(repository: RepositoryPath, filter: Filter): Read<ReadonlyArray<ChangeRequest>>;
+  static changeRequests(
+    repository: RepositoryPath,
+    filter: Filter,
+  ): Read<ReadonlyArray<ChangeRequest>>;
 }
 ```
 
@@ -259,7 +298,9 @@ export class CodeHost extends Context.Service<
 export const make = (reads: Reads, settings: Settings.Values): CodeHost["Service"] => ({
   get: (read) =>
     read.from(reads, settings.most).pipe(
-      Effect.withSpan("codehost.get", { attributes: { "kalfa.codehost.read": read.name, ...read.attributes } }),
+      Effect.withSpan("codehost.get", {
+        attributes: { "kalfa.codehost.read": read.name, ...read.attributes },
+      }),
     ),
 });
 ```
@@ -334,14 +375,14 @@ The package's entry points: `.` (`src/index.ts`: the modules `CodeHost`, `Read`,
 
 ## Every caller's need, traced
 
-| Caller | What it needs from this ticket |
-|---|---|
-| Delivery, 2248 and 2264 | `ChangeRequestId` as a type in its entries; a change request's class, target branch and newest commit; `HostAccount` equal by id for self-approval; `/memory` with controls for its own tests |
-| Incidents, 2283 | `ChangeRequestId` imported as a type only |
-| Watch, 1957 | `Read` values `watch` can take as `get` does; answers that compare with `Equal.equals` (every value is a `Schema.Class`, lists ordered by number so the same answer is equal) |
-| Reviews and checks, 1955 | `HostAccount` for a reviewer; the `TooMany` limit and the `Reads` shape to add two functions to |
-| Open and close, 1963 | the change request classes and `ChangeRequestId`; a `Filter` by states and source for `openOrFind`; `MemoryHost` to add `markMerged` and an unclear-write control to |
-| GitHub, 1969 | `Reads` to fill, `make`, the four errors to map into, and `CodeHostTest.suite` to run on `@kalfa/github/test` |
+| Caller                   | What it needs from this ticket                                                                                                                                                                |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delivery, 2248 and 2264  | `ChangeRequestId` as a type in its entries; a change request's class, target branch and newest commit; `HostAccount` equal by id for self-approval; `/memory` with controls for its own tests |
+| Incidents, 2283          | `ChangeRequestId` imported as a type only                                                                                                                                                     |
+| Watch, 1957              | `Read` values `watch` can take as `get` does; answers that compare with `Equal.equals` (every value is a `Schema.Class`, lists ordered by number so the same answer is equal)                 |
+| Reviews and checks, 1955 | `HostAccount` for a reviewer; the `TooMany` limit and the `Reads` shape to add two functions to                                                                                               |
+| Open and close, 1963     | the change request classes and `ChangeRequestId`; a `Filter` by states and source for `openOrFind`; `MemoryHost` to add `markMerged` and an unclear-write control to                          |
+| GitHub, 1969             | `Reads` to fill, `make`, the four errors to map into, and `CodeHostTest.suite` to run on `@kalfa/github/test`                                                                                 |
 
 ## What the next Code hosting tickets need from it
 
@@ -395,81 +436,81 @@ class fails loudly, as `kalfa/git` and `kalfa/secrets` do.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| V1, repository paths: `RepositoryPath` accepts each accept class and refuses each refuse class, and never trims or folds case. 200 runs | test | Effect Arbitrary: repositoryPaths | allow an empty part, (t) red; trim before checking, (t) red; lower-case the text, (t) red | kalfa/codehost/src/Values.test.ts |
-| V2, ids: `ChangeNumber` and `AccountId` take whole numbers above 0 and refuse 0, negatives and fractions; two `ChangeRequestId`s with the same fields are `Equal` and one `HashMap` key, and differ when either field does. 200 runs | test | Effect Arbitrary: changeRequestIds | drop `isGreaterThan(0)`: red; compare the number only, (f) red | kalfa/codehost/src/Values.test.ts |
-| V3, host accounts: two accounts with one id are `Equal` with one `Hash`, whatever their names; two with different ids are not, even with one name. 200 runs | test | Effect Arbitrary: hostAccounts | delete the `Equal.symbol` method, (l) red; hash by name, (l) red; compare by name, (l) red | kalfa/codehost/src/Values.test.ts |
-| V4, change requests: every class decodes what it encodes, keeps its tag, and `source.ref` is `refs/heads/<name>`; a fork's source keeps its own repository. 200 runs | test | Effect Arbitrary: changeRequests | tag `Closed` as `Merged`, (d) red; give `ref` the bare name, (s) red; fill the source's repository from the id's, (e) red; drop `mergedAs` from the encoding, (c) red | kalfa/codehost/src/Values.test.ts |
-| V5, filters: `Filter.matches` passes a change request exactly when its tag is listed (or no list) and its source equals the filter's (or none). 200 runs | test | Effect Arbitrary: filters | ignore `states`, (p) red; compare the source branch's name only, (q) red | kalfa/codehost/src/Values.test.ts |
-| V6, no bare `by`: no field of any exported Schema in the core, at any depth, is named `by` | test | scenario: the core's exported schemas at head, walked field by field | rename `author` to `by`: red | kalfa/codehost/src/Values.test.ts |
-| S1, the setting: `codehost.list.most` defaults to 500, has a description, takes every whole number from 1 and refuses each value of (u); a group joined with `all` gives it as `most`. 200 runs | test | Effect Arbitrary: mostValues | default 100: red; allow 0, (u) red; name it `codehost.most`: red | kalfa/codehost/src/Settings.test.ts |
-| T1, each read its own type: `get(Read.changeRequest(id))` is `Effect<Option<ChangeRequest>, ReadError>`; `get(Read.changeRequests(repo, filter))` is `Effect<ReadonlyArray<ChangeRequest>, ReadError>`; a read typed as the union of both gives the union; `get<string>(Read.changeRequest(id))`, an object literal shaped like a `Read`, `Read.changeRequest(repo)`, `Read.changeRequests(id, filter)` and `Read.changeRequests(repo)` do not compile | type | type | make the constructor public, the literal compiles: red; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`: red; make `filter` optional: red | kalfa/codehost/src/CodeHost.types.test.ts |
-| T2, the errors: `ReadError` is exactly the four classes, each with its own tag | type | type | add a fifth error to `ReadError`: red; give `TooMany` the tag `HostRefused`: red | kalfa/codehost/src/CodeHost.types.test.ts |
-| T3, the adapter and its inputs: an object of the two typed functions is `Reads` with no cast; a `changeRequest` that answers a list, or a `changeRequests` that answers an `Option`, is not; `make(reads, { most: 500 })` does not compile and `make(reads, values)` does; `new Filter({ source: undefined })` does not compile (`exactOptionalPropertyTypes`); a `Merged` with no `mergedAs` and a `Draft` with one do not compile | type | type | type `most` in `Values` as `number`: red; make `mergedAs` optional: red; make `source` `Schema.optional`: red | kalfa/codehost/src/CodeHost.types.test.ts |
-| T4, the service: `CodeHost`'s shape is exactly `{ get }`, and `MemoryHost.layer` is `Layer<CodeHost \| MemoryHost>` with no error and no requirement | type | type | put `update` on `CodeHost`: red; give the layer a requirement: red | kalfa/codehost/src/CodeHost.types.test.ts |
-| C1, one read: each held change request of every class is read back `Equal` to what was held; an id not held gives none, never an error. 100 runs | test | Effect Arbitrary: hosts | answer by number alone, (f) red; answer by repository alone, (g) red; lose `mergedAs` in the held value, (c) red; give a fork's source the target's repository, (e) red; read a `Draft` as `Open`, (a) red; read an `Open` as `Draft`, (b) red | kalfa/codehost/src/CodeHostTest.ts |
-| C2, a list: the held change requests of the repository asked and no other, ordered by number; a repository with none gives `[]`. 100 runs | test | Effect Arbitrary: hosts | give other repositories' too, (f) red; fail `HostUnavailable` on an empty repository, (k) red; drop the sort in `Read.changeRequests`: red | kalfa/codehost/src/CodeHostTest.ts |
-| C3, the limit: a list of exactly `most` is given whole; one longer fails with `TooMany` holding `most`, and is never cut. 100 runs | test | Effect Arbitrary: hosts | cut the list to `most`, (i) red; check `>=` in place of `>`, (h) red; give `most` from the default and not the settings, (j) red | kalfa/codehost/src/CodeHostTest.ts |
-| C4, filters: a list read gives exactly the held change requests the filter passes, ordered by number. 100 runs | test | Effect Arbitrary: hosts | `/memory` ignores `states`, (p) red; it compares the source's name only, (q) red | kalfa/codehost/src/CodeHostTest.ts |
-| C5, failures: each of `HostUnavailable`, `HostRefused` and `HostUnreadable`, set on one kind of read, fails that read with that error and never an empty answer; the other kind still answers; after `fail(name, none)` it answers again. 100 runs | test | Effect Arbitrary: hosts | answer `[]` or none while failing: red; fail both kinds: red; keep failing after `none`: red | kalfa/codehost/src/CodeHostTest.ts |
-| C6, change: after the subject changes a held change request (another class, title or newest commit), the next read of either kind gives the new one. 100 runs | test | Effect Arbitrary: hosts | keep the first answer of each id: red | kalfa/codehost/src/CodeHostTest.ts |
-| C7, the span: each `get` ends one span `codehost.get` with `kalfa.codehost.read`, `kalfa.codehost.repository`, and for one read `vcs.change.id`, `kalfa.codehost.found` and, when found, `vcs.change.state` (`wip`, `open`, `merged`, `closed`); for a list `kalfa.codehost.count`; no span, attribute or event holds a title, description, account name or account id. 100 runs | test | Effect Arbitrary: hosts | annotate the title, (r) red; annotate the author's name, (r) red; write `draft` for a `Draft`, (a) red; name the span `codehost.read`: red | kalfa/codehost/src/CodeHostTest.ts |
-| G1, the answer is about the ask: on a stand-in adapter, an answer for another id fails `HostUnreadable`, and so does a list item of another repository or one the filter does not pass. 100 runs | test | Effect Arbitrary: lyingReads | delete the id check, (m) red; delete the repository check, (n) red; delete the filter check, (o) red | kalfa/codehost/src/CodeHost.test.ts |
-| G2, the core counts: a stand-in adapter that answers `most + 1` items or more fails `TooMany` though it never counts; the adapter is handed the settings' `most`. 100 runs | test | Effect Arbitrary: lyingReads | delete the length check in `Read.changeRequests`, (i) red; hand the adapter the default 500, (j) red | kalfa/codehost/src/CodeHost.test.ts |
-| M1, the memory host: `add` of a held id and `change` of an unheld id fail `BadHost` with their reason and change nothing; a host value read before an `update` is unchanged after it. 100 runs | test | Effect Arbitrary: hosts | let `add` replace a held one: red; change the map in place: red | kalfa/codehost/src/MemoryHost.test.ts |
-| M2, `/memory` passes the shared suite: `CodeHostTest.suite("memory", subject, { runs: 100, timeout: 60_000 })` | test | scenario: the suite's own generated laws, C1 to C7, run on `/memory` | leave the suite call out of the file: no C law runs, so L6's count of named laws fails red | kalfa/codehost/src/MemoryHost.test.ts |
-| K1, the manifest: a private package whose only kalfa dependencies are `@kalfa/git` and `@kalfa/config`, with `effect` as a peer and `vitest` and `@effect/vitest` as optional peers, and the exports `.`, `./memory`, `./test`, `./package.json`, each to a file that exists | test | scenario: the package's own manifest at head | add `@kalfa/github`: red; drop `./test`: red; make `vitest` required: red | kalfa/codehost/src/Package.test.ts |
-| K2, the root entry: it gives the modules, the very ones their files make | test | scenario: the root entry point at head | leave `Errors` out: red; export a copy of `Read`: red | kalfa/codehost/src/Package.test.ts |
-| L1, no cast: no file of the package asserts a type | lint | lint | write the protocol sketch's `as unknown as` in `Read.ts`: `fabrika/no-type-assertions` red | .oxlintrc.json |
-| L2, the core's imports: product files import only `effect`, `@kalfa/git/CommitId`, `@kalfa/git/Ref`, `@kalfa/config`'s root and their own folder; never `@kalfa/github`, a Telemetry package, a Node module or test tools | lint | lint | import `@kalfa/github` in `CodeHost.ts`: red; import `node:fs` in `Read.ts`: red; import `vitest` in `Read.ts`: red | .oxlintrc.json |
-| L3, `/memory` and `/test` import only the core: `MemoryHost.ts` and `CodeHostTest.ts` import `effect`, their own folder and, in `CodeHostTest.ts` alone, `@effect/vitest`; no other package | lint | lint | import `@kalfa/git/CommitId` in `MemoryHost.ts`: red; import `@kalfa/config` in `CodeHostTest.ts`: red | .oxlintrc.json |
-| L4, the rank: the `kalfa-codehost` row is on layer 2 and imports `kalfa-git` and `kalfa-config`; `boundary-rules.json` gives the same two | lint | lint | add `kalfa-github` to the row's imports, then import it: `lint:layers` red; put the row on layer 1: `oxlint-plugins/layers.test.ts`'s pin red | layer-rules.json |
-| L5, the pinned layers: `oxlint-plugins/layers.test.ts` pins `"kalfa-codehost": 2` | test | pinned: main's layer table plus the new row | put the row on layer 3: red | oxlint-plugins/layers.test.ts |
-| L6, the law ids: each law above is named once in the test files | lint | lint | name C3 twice: `node oxlint-plugins/law-ids.ts` red | kalfa/codehost/src/CodeHostTest.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Kind (lint, type or test?) | Generator                                                            | Plant                                                                                                                                                                                                                                          | Where                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| V1, repository paths: `RepositoryPath` accepts each accept class and refuses each refuse class, and never trims or folds case. 200 runs                                                                                                                                                                                                                                                                                                                | test                       | Effect Arbitrary: repositoryPaths                                    | allow an empty part, (t) red; trim before checking, (t) red; lower-case the text, (t) red                                                                                                                                                      | kalfa/codehost/src/Values.test.ts         |
+| V2, ids: `ChangeNumber` and `AccountId` take whole numbers above 0 and refuse 0, negatives and fractions; two `ChangeRequestId`s with the same fields are `Equal` and one `HashMap` key, and differ when either field does. 200 runs                                                                                                                                                                                                                   | test                       | Effect Arbitrary: changeRequestIds                                   | drop `isGreaterThan(0)`: red; compare the number only, (f) red                                                                                                                                                                                 | kalfa/codehost/src/Values.test.ts         |
+| V3, host accounts: two accounts with one id are `Equal` with one `Hash`, whatever their names; two with different ids are not, even with one name. 200 runs                                                                                                                                                                                                                                                                                            | test                       | Effect Arbitrary: hostAccounts                                       | delete the `Equal.symbol` method, (l) red; hash by name, (l) red; compare by name, (l) red                                                                                                                                                     | kalfa/codehost/src/Values.test.ts         |
+| V4, change requests: every class decodes what it encodes, keeps its tag, and `source.ref` is `refs/heads/<name>`; a fork's source keeps its own repository. 200 runs                                                                                                                                                                                                                                                                                   | test                       | Effect Arbitrary: changeRequests                                     | tag `Closed` as `Merged`, (d) red; give `ref` the bare name, (s) red; fill the source's repository from the id's, (e) red; drop `mergedAs` from the encoding, (c) red                                                                          | kalfa/codehost/src/Values.test.ts         |
+| V5, filters: `Filter.matches` passes a change request exactly when its tag is listed (or no list) and its source equals the filter's (or none). 200 runs                                                                                                                                                                                                                                                                                               | test                       | Effect Arbitrary: filters                                            | ignore `states`, (p) red; compare the source branch's name only, (q) red                                                                                                                                                                       | kalfa/codehost/src/Values.test.ts         |
+| V6, no bare `by`: no field of any exported Schema in the core, at any depth, is named `by`                                                                                                                                                                                                                                                                                                                                                             | test                       | scenario: the core's exported schemas at head, walked field by field | rename `author` to `by`: red                                                                                                                                                                                                                   | kalfa/codehost/src/Values.test.ts         |
+| S1, the setting: `codehost.list.most` defaults to 500, has a description, takes every whole number from 1 and refuses each value of (u); a group joined with `all` gives it as `most`. 200 runs                                                                                                                                                                                                                                                        | test                       | Effect Arbitrary: mostValues                                         | default 100: red; allow 0, (u) red; name it `codehost.most`: red                                                                                                                                                                               | kalfa/codehost/src/Settings.test.ts       |
+| T1, each read its own type: `get(Read.changeRequest(id))` is `Effect<Option<ChangeRequest>, ReadError>`; `get(Read.changeRequests(repo, filter))` is `Effect<ReadonlyArray<ChangeRequest>, ReadError>`; a read typed as the union of both gives the union; `get<string>(Read.changeRequest(id))`, an object literal shaped like a `Read`, `Read.changeRequest(repo)`, `Read.changeRequests(id, filter)` and `Read.changeRequests(repo)` do not compile | type                       | type                                                                 | make the constructor public, the literal compiles: red; type `get` as `(read: Read<unknown>) => Effect<unknown, ReadError>`: red; make `filter` optional: red                                                                                  | kalfa/codehost/src/CodeHost.types.test.ts |
+| T2, the errors: `ReadError` is exactly the four classes, each with its own tag                                                                                                                                                                                                                                                                                                                                                                         | type                       | type                                                                 | add a fifth error to `ReadError`: red; give `TooMany` the tag `HostRefused`: red                                                                                                                                                               | kalfa/codehost/src/CodeHost.types.test.ts |
+| T3, the adapter and its inputs: an object of the two typed functions is `Reads` with no cast; a `changeRequest` that answers a list, or a `changeRequests` that answers an `Option`, is not; `make(reads, { most: 500 })` does not compile and `make(reads, values)` does; `new Filter({ source: undefined })` does not compile (`exactOptionalPropertyTypes`); a `Merged` with no `mergedAs` and a `Draft` with one do not compile                    | type                       | type                                                                 | type `most` in `Values` as `number`: red; make `mergedAs` optional: red; make `source` `Schema.optional`: red                                                                                                                                  | kalfa/codehost/src/CodeHost.types.test.ts |
+| T4, the service: `CodeHost`'s shape is exactly `{ get }`, and `MemoryHost.layer` is `Layer<CodeHost \| MemoryHost>` with no error and no requirement                                                                                                                                                                                                                                                                                                   | type                       | type                                                                 | put `update` on `CodeHost`: red; give the layer a requirement: red                                                                                                                                                                             | kalfa/codehost/src/CodeHost.types.test.ts |
+| C1, one read: each held change request of every class is read back `Equal` to what was held; an id not held gives none, never an error. 100 runs                                                                                                                                                                                                                                                                                                       | test                       | Effect Arbitrary: hosts                                              | answer by number alone, (f) red; answer by repository alone, (g) red; lose `mergedAs` in the held value, (c) red; give a fork's source the target's repository, (e) red; read a `Draft` as `Open`, (a) red; read an `Open` as `Draft`, (b) red | kalfa/codehost/src/CodeHostTest.ts        |
+| C2, a list: the held change requests of the repository asked and no other, ordered by number; a repository with none gives `[]`. 100 runs                                                                                                                                                                                                                                                                                                              | test                       | Effect Arbitrary: hosts                                              | give other repositories' too, (f) red; fail `HostUnavailable` on an empty repository, (k) red; drop the sort in `Read.changeRequests`: red                                                                                                     | kalfa/codehost/src/CodeHostTest.ts        |
+| C3, the limit: a list of exactly `most` is given whole; one longer fails with `TooMany` holding `most`, and is never cut. 100 runs                                                                                                                                                                                                                                                                                                                     | test                       | Effect Arbitrary: hosts                                              | cut the list to `most`, (i) red; check `>=` in place of `>`, (h) red; give `most` from the default and not the settings, (j) red                                                                                                               | kalfa/codehost/src/CodeHostTest.ts        |
+| C4, filters: a list read gives exactly the held change requests the filter passes, ordered by number. 100 runs                                                                                                                                                                                                                                                                                                                                         | test                       | Effect Arbitrary: hosts                                              | `/memory` ignores `states`, (p) red; it compares the source's name only, (q) red                                                                                                                                                               | kalfa/codehost/src/CodeHostTest.ts        |
+| C5, failures: each of `HostUnavailable`, `HostRefused` and `HostUnreadable`, set on one kind of read, fails that read with that error and never an empty answer; the other kind still answers; after `fail(name, none)` it answers again. 100 runs                                                                                                                                                                                                     | test                       | Effect Arbitrary: hosts                                              | answer `[]` or none while failing: red; fail both kinds: red; keep failing after `none`: red                                                                                                                                                   | kalfa/codehost/src/CodeHostTest.ts        |
+| C6, change: after the subject changes a held change request (another class, title or newest commit), the next read of either kind gives the new one. 100 runs                                                                                                                                                                                                                                                                                          | test                       | Effect Arbitrary: hosts                                              | keep the first answer of each id: red                                                                                                                                                                                                          | kalfa/codehost/src/CodeHostTest.ts        |
+| C7, the span: each `get` ends one span `codehost.get` with `kalfa.codehost.read`, `kalfa.codehost.repository`, and for one read `vcs.change.id`, `kalfa.codehost.found` and, when found, `vcs.change.state` (`wip`, `open`, `merged`, `closed`); for a list `kalfa.codehost.count`; no span, attribute or event holds a title, description, account name or account id. 100 runs                                                                       | test                       | Effect Arbitrary: hosts                                              | annotate the title, (r) red; annotate the author's name, (r) red; write `draft` for a `Draft`, (a) red; name the span `codehost.read`: red                                                                                                     | kalfa/codehost/src/CodeHostTest.ts        |
+| G1, the answer is about the ask: on a stand-in adapter, an answer for another id fails `HostUnreadable`, and so does a list item of another repository or one the filter does not pass. 100 runs                                                                                                                                                                                                                                                       | test                       | Effect Arbitrary: lyingReads                                         | delete the id check, (m) red; delete the repository check, (n) red; delete the filter check, (o) red                                                                                                                                           | kalfa/codehost/src/CodeHost.test.ts       |
+| G2, the core counts: a stand-in adapter that answers `most + 1` items or more fails `TooMany` though it never counts; the adapter is handed the settings' `most`. 100 runs                                                                                                                                                                                                                                                                             | test                       | Effect Arbitrary: lyingReads                                         | delete the length check in `Read.changeRequests`, (i) red; hand the adapter the default 500, (j) red                                                                                                                                           | kalfa/codehost/src/CodeHost.test.ts       |
+| M1, the memory host: `add` of a held id and `change` of an unheld id fail `BadHost` with their reason and change nothing; a host value read before an `update` is unchanged after it. 100 runs                                                                                                                                                                                                                                                         | test                       | Effect Arbitrary: hosts                                              | let `add` replace a held one: red; change the map in place: red                                                                                                                                                                                | kalfa/codehost/src/MemoryHost.test.ts     |
+| M2, `/memory` passes the shared suite: `CodeHostTest.suite("memory", subject, { runs: 100, timeout: 60_000 })`                                                                                                                                                                                                                                                                                                                                         | test                       | scenario: the suite's own generated laws, C1 to C7, run on `/memory` | leave the suite call out of the file: no C law runs, so L6's count of named laws fails red                                                                                                                                                     | kalfa/codehost/src/MemoryHost.test.ts     |
+| K1, the manifest: a private package whose only kalfa dependencies are `@kalfa/git` and `@kalfa/config`, with `effect` as a peer and `vitest` and `@effect/vitest` as optional peers, and the exports `.`, `./memory`, `./test`, `./package.json`, each to a file that exists                                                                                                                                                                           | test                       | scenario: the package's own manifest at head                         | add `@kalfa/github`: red; drop `./test`: red; make `vitest` required: red                                                                                                                                                                      | kalfa/codehost/src/Package.test.ts        |
+| K2, the root entry: it gives the modules, the very ones their files make                                                                                                                                                                                                                                                                                                                                                                               | test                       | scenario: the root entry point at head                               | leave `Errors` out: red; export a copy of `Read`: red                                                                                                                                                                                          | kalfa/codehost/src/Package.test.ts        |
+| L1, no cast: no file of the package asserts a type                                                                                                                                                                                                                                                                                                                                                                                                     | lint                       | lint                                                                 | write the protocol sketch's `as unknown as` in `Read.ts`: `fabrika/no-type-assertions` red                                                                                                                                                     | .oxlintrc.json                            |
+| L2, the core's imports: product files import only `effect`, `@kalfa/git/CommitId`, `@kalfa/git/Ref`, `@kalfa/config`'s root and their own folder; never `@kalfa/github`, a Telemetry package, a Node module or test tools                                                                                                                                                                                                                              | lint                       | lint                                                                 | import `@kalfa/github` in `CodeHost.ts`: red; import `node:fs` in `Read.ts`: red; import `vitest` in `Read.ts`: red                                                                                                                            | .oxlintrc.json                            |
+| L3, `/memory` and `/test` import only the core: `MemoryHost.ts` and `CodeHostTest.ts` import `effect`, their own folder and, in `CodeHostTest.ts` alone, `@effect/vitest`; no other package                                                                                                                                                                                                                                                            | lint                       | lint                                                                 | import `@kalfa/git/CommitId` in `MemoryHost.ts`: red; import `@kalfa/config` in `CodeHostTest.ts`: red                                                                                                                                         | .oxlintrc.json                            |
+| L4, the rank: the `kalfa-codehost` row is on layer 2 and imports `kalfa-git` and `kalfa-config`; `boundary-rules.json` gives the same two                                                                                                                                                                                                                                                                                                              | lint                       | lint                                                                 | add `kalfa-github` to the row's imports, then import it: `lint:layers` red; put the row on layer 1: `oxlint-plugins/layers.test.ts`'s pin red                                                                                                  | layer-rules.json                          |
+| L5, the pinned layers: `oxlint-plugins/layers.test.ts` pins `"kalfa-codehost": 2`                                                                                                                                                                                                                                                                                                                                                                      | test                       | pinned: main's layer table plus the new row                          | put the row on layer 3: red                                                                                                                                                                                                                    | oxlint-plugins/layers.test.ts             |
+| L6, the law ids: each law above is named once in the test files                                                                                                                                                                                                                                                                                                                                                                                        | lint                       | lint                                                                 | name C3 twice: `node oxlint-plugins/law-ids.ts` red                                                                                                                                                                                            | kalfa/codehost/src/CodeHostTest.ts        |
 
 No law is host-only: nothing here touches a real machine resource, and there is no `.integration.` file.
 Every law runs in memory on every pull request.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/codehost/package.json | tests | tests | new: name, `private`, `typecheck`, exports, the two workspace dependencies, peers, dev dependencies; the tests step owns it with the lockfile so its laws install and run red |
-| kalfa/codehost/tsconfig.json | tests | tests | new: as `kalfa/secrets/tsconfig.json`, with the Effect checks |
-| kalfa/codehost/src/RepositoryPath.ts | build | 30 | new: `RepositoryPath` |
-| kalfa/codehost/src/HostAccount.ts | build | 40 | new: `AccountId`, `HostAccount` with its `Equal` and `Hash` |
-| kalfa/codehost/src/ChangeRequest.ts | build | 120 | new: `ChangeNumber`, `ChangeRequestId`, `SourceBranch`, the four classes, `ChangeRequest`, `State`, `Filter` |
-| kalfa/codehost/src/Errors.ts | build | 45 | new: the four errors, `ReadError` |
-| kalfa/codehost/src/Settings.ts | build | 30 | new: `Most`, `listMost`, `all`, `Values` |
-| kalfa/codehost/src/Read.ts | build | 100 | new: `Name`, `Reads`, `Read` with its two constructors, the guards, the sort and the limit |
-| kalfa/codehost/src/CodeHost.ts | build | 35 | new: `CodeHost`, `make` |
-| kalfa/codehost/src/index.ts | build | 20 | new: the root entry point |
-| kalfa/codehost/src/MemoryHost.ts | build | 110 | new: `Host`, `empty`, `add`, `change`, `fail`, `answer`, `BadHost`, `MemoryHost`, `layer` |
-| kalfa/codehost/README.md | build | docs | new: the service and its two reads, the adapter's `Reads` and `make`, `/memory` and its controls, running `/test` on another adapter, the setting, the spans, what it never does (cast, import GitHub, record anything) |
-| kalfa/codehost/GLOSSARY.md | build | docs | the terms under Records |
-| kalfa/AGENTS.md | build | docs | the rank sentence in "No import cycles": Code hosting imports Source control and Configuration and ranks above both |
-| kalfa/codehost/src/CodeHost.test-support.ts | tests | tests | new: every generator under Generators, the lying stand-in adapter, and a span recorder |
-| kalfa/codehost/src/CodeHostTest.ts | tests | tests | new: `Subject`, `suite`, C1 to C7 |
-| kalfa/codehost/src/Values.test.ts | tests | tests | V1 to V6 |
-| kalfa/codehost/src/Settings.test.ts | tests | tests | S1 |
-| kalfa/codehost/src/CodeHost.types.test.ts | tests | tests | T1 to T4 |
-| kalfa/codehost/src/CodeHost.test.ts | tests | tests | G1, G2 |
-| kalfa/codehost/src/MemoryHost.test.ts | tests | tests | M1, M2 |
-| kalfa/codehost/src/Package.test.ts | tests | tests | K1, K2 |
-| .oxlintrc.json | tests | tests | L1 to L3: a `kalfa/codehost/src/**` override like `kalfa/secrets`', and one for `MemoryHost.ts` and `CodeHostTest.ts` |
-| layer-rules.json | tests | tests | L4: the `kalfa-codehost` row, layer 2, imports `kalfa-git` and `kalfa-config`, and `kalfa/codehost/src` in `roots` |
-| boundary-rules.json | tests | tests | L4: the `kalfa-codehost` library and its `libraries` entry |
-| oxlint-plugins/layers.test.ts | tests | tests | L5: the pin, with its reason comment |
-| package.json | tests | tests | `@kalfa/codehost` as a root dev dependency, so `pnpm lint:reach` finds it |
-| pnpm-lock.yaml | tests | tests | the new importer and the root's link, from one `pnpm install --offline` |
-| vitest.config.ts | tests | tests | no change: `kalfa/*/src/**/*.test.{ts,tsx}` already finds the laws |
-| kalfa/git/src/HistoryTest.ts | tests | tests | no change: its branch-name generators feed class (s) |
-| kalfa/secrets/tsconfig.json | tests | tests | no change: the model for the new tsconfig |
-| oxlint-plugins/no-type-assertions.ts | tests | tests | no change: the rule L1 rests on |
-| oxlint-plugins/no-static-layer.ts | tests | tests | no change: read to learn it holds service classes only, so `Read`'s static constructors pass |
-| oxlint-plugins/law-ids.ts | tests | tests | no change: the check L6 rests on |
-| pnpm-workspace.yaml | tests | tests | no change: read for the installed versions |
+| File                                        | Owner | Product lines expected | Change                                                                                                                                                                                                                  |
+| ------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/codehost/package.json                 | tests | tests                  | new: name, `private`, `typecheck`, exports, the two workspace dependencies, peers, dev dependencies; the tests step owns it with the lockfile so its laws install and run red                                           |
+| kalfa/codehost/tsconfig.json                | tests | tests                  | new: as `kalfa/secrets/tsconfig.json`, with the Effect checks                                                                                                                                                           |
+| kalfa/codehost/src/RepositoryPath.ts        | build | 30                     | new: `RepositoryPath`                                                                                                                                                                                                   |
+| kalfa/codehost/src/HostAccount.ts           | build | 40                     | new: `AccountId`, `HostAccount` with its `Equal` and `Hash`                                                                                                                                                             |
+| kalfa/codehost/src/ChangeRequest.ts         | build | 120                    | new: `ChangeNumber`, `ChangeRequestId`, `SourceBranch`, the four classes, `ChangeRequest`, `State`, `Filter`                                                                                                            |
+| kalfa/codehost/src/Errors.ts                | build | 45                     | new: the four errors, `ReadError`                                                                                                                                                                                       |
+| kalfa/codehost/src/Settings.ts              | build | 30                     | new: `Most`, `listMost`, `all`, `Values`                                                                                                                                                                                |
+| kalfa/codehost/src/Read.ts                  | build | 100                    | new: `Name`, `Reads`, `Read` with its two constructors, the guards, the sort and the limit                                                                                                                              |
+| kalfa/codehost/src/CodeHost.ts              | build | 35                     | new: `CodeHost`, `make`                                                                                                                                                                                                 |
+| kalfa/codehost/src/index.ts                 | build | 20                     | new: the root entry point                                                                                                                                                                                               |
+| kalfa/codehost/src/MemoryHost.ts            | build | 110                    | new: `Host`, `empty`, `add`, `change`, `fail`, `answer`, `BadHost`, `MemoryHost`, `layer`                                                                                                                               |
+| kalfa/codehost/README.md                    | build | docs                   | new: the service and its two reads, the adapter's `Reads` and `make`, `/memory` and its controls, running `/test` on another adapter, the setting, the spans, what it never does (cast, import GitHub, record anything) |
+| kalfa/codehost/GLOSSARY.md                  | build | docs                   | the terms under Records                                                                                                                                                                                                 |
+| kalfa/AGENTS.md                             | build | docs                   | the rank sentence in "No import cycles": Code hosting imports Source control and Configuration and ranks above both                                                                                                     |
+| kalfa/codehost/src/CodeHost.test-support.ts | tests | tests                  | new: every generator under Generators, the lying stand-in adapter, and a span recorder                                                                                                                                  |
+| kalfa/codehost/src/CodeHostTest.ts          | tests | tests                  | new: `Subject`, `suite`, C1 to C7                                                                                                                                                                                       |
+| kalfa/codehost/src/Values.test.ts           | tests | tests                  | V1 to V6                                                                                                                                                                                                                |
+| kalfa/codehost/src/Settings.test.ts         | tests | tests                  | S1                                                                                                                                                                                                                      |
+| kalfa/codehost/src/CodeHost.types.test.ts   | tests | tests                  | T1 to T4                                                                                                                                                                                                                |
+| kalfa/codehost/src/CodeHost.test.ts         | tests | tests                  | G1, G2                                                                                                                                                                                                                  |
+| kalfa/codehost/src/MemoryHost.test.ts       | tests | tests                  | M1, M2                                                                                                                                                                                                                  |
+| kalfa/codehost/src/Package.test.ts          | tests | tests                  | K1, K2                                                                                                                                                                                                                  |
+| .oxlintrc.json                              | tests | tests                  | L1 to L3: a `kalfa/codehost/src/**` override like `kalfa/secrets`', and one for `MemoryHost.ts` and `CodeHostTest.ts`                                                                                                   |
+| layer-rules.json                            | tests | tests                  | L4: the `kalfa-codehost` row, layer 2, imports `kalfa-git` and `kalfa-config`, and `kalfa/codehost/src` in `roots`                                                                                                      |
+| boundary-rules.json                         | tests | tests                  | L4: the `kalfa-codehost` library and its `libraries` entry                                                                                                                                                              |
+| oxlint-plugins/layers.test.ts               | tests | tests                  | L5: the pin, with its reason comment                                                                                                                                                                                    |
+| package.json                                | tests | tests                  | `@kalfa/codehost` as a root dev dependency, so `pnpm lint:reach` finds it                                                                                                                                               |
+| pnpm-lock.yaml                              | tests | tests                  | the new importer and the root's link, from one `pnpm install --offline`                                                                                                                                                 |
+| vitest.config.ts                            | tests | tests                  | no change: `kalfa/*/src/**/*.test.{ts,tsx}` already finds the laws                                                                                                                                                      |
+| kalfa/git/src/HistoryTest.ts                | tests | tests                  | no change: its branch-name generators feed class (s)                                                                                                                                                                    |
+| kalfa/secrets/tsconfig.json                 | tests | tests                  | no change: the model for the new tsconfig                                                                                                                                                                               |
+| oxlint-plugins/no-type-assertions.ts        | tests | tests                  | no change: the rule L1 rests on                                                                                                                                                                                         |
+| oxlint-plugins/no-static-layer.ts           | tests | tests                  | no change: read to learn it holds service classes only, so `Read`'s static constructors pass                                                                                                                            |
+| oxlint-plugins/law-ids.ts                   | tests | tests                  | no change: the check L6 rests on                                                                                                                                                                                        |
+| pnpm-workspace.yaml                         | tests | tests                  | no change: read for the installed versions                                                                                                                                                                              |
 
 ## Existing tools
 
@@ -589,6 +630,7 @@ Estimate: 5 steps, $55
   And "Host account" is reworded: "A name the host knows, a person's or the bot's, by the host's own
   numeric id. Its name is only shown; two are the same when their ids are. Identity says which human or
   agent is behind it." Its _Avoid_ line stays.
+
 - `kalfa/AGENTS.md`'s rank sentence, as in the files table.
 - No new decision: the owner's answers on 1755 hold the design, and each call above is cheap to change
   before the first release. No pattern doc yet; a second host-shaped package would earn one.
@@ -621,4 +663,3 @@ The owner is away, so the two calls under 80% are taken and listed at the top as
    `next-codehost`) is `next/`'s own, with other words (`Change`, `Commit`). Moving `next/` onto
    `@kalfa/codehost` is a later cut (https://github.com/kamp-us/tea-fabrika/issues/1866), so both live side
    by side until then; a search finds both, as `AGENTS.md` warns.
-

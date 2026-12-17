@@ -24,6 +24,7 @@ import {
 import type { Tracer } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { Socket } from "effect/socket";
+
 import { Format, Transport } from "../index.ts";
 import type { Frame, FormatError } from "../index.ts";
 import * as Message from "../internal/message.ts";
@@ -56,7 +57,10 @@ export class Gateway extends Context.Service<
       schema: S,
       value: S["Type"],
     ) => Effect.Effect<void, FormatError, S["EncodingServices"]>;
-    readonly webSocketMessage: (socket: HeldSocket, message: string | ArrayBuffer) => Effect.Effect<void>;
+    readonly webSocketMessage: (
+      socket: HeldSocket,
+      message: string | ArrayBuffer,
+    ) => Effect.Effect<void>;
     readonly webSocketClose: (
       socket: HeldSocket,
       code: number,
@@ -74,7 +78,9 @@ const MOST_TAGS = 9;
 const Options = Schema.Struct({
   traceFrames: Schema.optionalKey(Schema.Boolean),
   tags: Schema.optionalKey(
-    Schema.Array(Tag).check(Schema.makeFilter((tags: ReadonlyArray<Tag>) => new Set(tags).size <= MOST_TAGS)),
+    Schema.Array(Tag).check(
+      Schema.makeFilter((tags: ReadonlyArray<Tag>) => new Set(tags).size <= MOST_TAGS),
+    ),
   ),
 });
 
@@ -113,7 +119,10 @@ type CloseOrigin = "app" | "failure" | "client" | "error";
 const closesSocket = (origin: CloseOrigin): boolean => origin === "app" || origin === "failure";
 
 /** What a refused event fails its span with. It names nothing of the socket. */
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 /** A frame as the text it carries: bytes are read as text, a decoder for each frame, so a character cut at the end of one is no part of the next. */
 const frameText = (message: string | ArrayBuffer): Frame =>
@@ -158,7 +167,10 @@ export interface ServeOptions<S extends Schema.Top, E, R> {
   /** Runs once for each frame, one at a time and in order. */
   readonly frame: (connection: Connection<S["Type"]>, frame: Frame) => Effect.Effect<void, E, R>;
   /** Runs once when the connection ends, whoever ends it. */
-  readonly closed?: (connection: Connection<S["Type"]>, event: Socket.CloseEvent) => Effect.Effect<void, E, R>;
+  readonly closed?: (
+    connection: Connection<S["Type"]>,
+    event: Socket.CloseEvent,
+  ) => Effect.Effect<void, E, R>;
 }
 
 /**
@@ -172,7 +184,11 @@ export interface ServeOptions<S extends Schema.Top, E, R> {
  */
 export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R = never>(
   options: ServeOptions<S, E, R>,
-): Layer.Layer<Gateway, never, Hibernation | Format | R | S["EncodingServices"] | S["DecodingServices"]> =>
+): Layer.Layer<
+  Gateway,
+  never,
+  Hibernation | Format | R | S["EncodingServices"] | S["DecodingServices"]
+> =>
   Layer.effect(
     Gateway,
     Effect.gen(function* () {
@@ -186,8 +202,12 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       const context = yield* Effect.context<R | S["EncodingServices"] | S["DecodingServices"]>();
 
-      const schema: Schema.Codec<S["Type"], S["Encoded"], S["DecodingServices"], S["EncodingServices"]> =
-        options.note ?? Schema.Never;
+      const schema: Schema.Codec<
+        S["Type"],
+        S["Encoded"],
+        S["DecodingServices"],
+        S["EncodingServices"]
+      > = options.note ?? Schema.Never;
 
       const locks = new Map<string, Semaphore.Semaphore>();
 
@@ -195,7 +215,8 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
       // this wake's own memory must say so. A sleep drops it, and only a failed write puts an id here, so it stays small.
       const unmarked = new Set<string>();
 
-      const isClosing = (state: typeof Held.State.Type): boolean => state.closing || unmarked.has(state.id);
+      const isClosing = (state: typeof Held.State.Type): boolean =>
+        state.closing || unmarked.has(state.id);
 
       const lockFor = (id: string): Semaphore.Semaphore => {
         const held = locks.get(id);
@@ -232,8 +253,10 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
 
       const connectionFor = (socket: Attached, id: string): Connection<S["Type"]> => ({
         id: ConnectionId.make(id),
-        send: (frame) => socket.send(frame).pipe(Effect.catchDefect(() => event("transport.send.dropped"))),
-        close: (code, reason) => closeBy(socket, code ?? CloseCode.make(1000), reason ?? CloseReason.make("")),
+        send: (frame) =>
+          socket.send(frame).pipe(Effect.catchDefect(() => event("transport.send.dropped"))),
+        close: (code, reason) =>
+          closeBy(socket, code ?? CloseCode.make(1000), reason ?? CloseReason.make("")),
         // Each call reads the attachment when it runs, and not when the handler is given the Connection: the note a handler saves is the note it reads next.
         note: Effect.suspend(() =>
           Held.readNote(socket, schema).pipe(
@@ -245,7 +268,9 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         save: (value) =>
           Effect.suspend(() =>
             Held.read(socket).pipe(
-              Effect.flatMap(({ note: _kept, ...state }) => Held.writeNote(socket, schema, state, value)),
+              Effect.flatMap(({ note: _kept, ...state }) =>
+                Held.writeNote(socket, schema, state, value),
+              ),
               Effect.mapError(noteError),
               Effect.provideContext(context),
             ),
@@ -293,13 +318,19 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
       const closeBy = (socket: Attached, code: number, reason: string) =>
         Effect.suspend(() =>
           Held.read(socket).pipe(
-            Effect.flatMap((state) => (isClosing(state) ? Effect.void : finish(socket, state, code, reason, "app"))),
+            Effect.flatMap((state) =>
+              isClosing(state) ? Effect.void : finish(socket, state, code, reason, "app"),
+            ),
             Effect.catchCause(() => Effect.void),
           ),
         );
 
       /** A handler's exit: a failure or a defect closes the connection with 1011 and no reason, and `closed` runs once. */
-      const afterHandler = (socket: Attached, state: typeof Held.State.Type, exit: Exit.Exit<unknown, unknown>) =>
+      const afterHandler = (
+        socket: Attached,
+        state: typeof Held.State.Type,
+        exit: Exit.Exit<unknown, unknown>,
+      ) =>
         Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)
           ? Effect.flatMap(Held.read(socket), (now) =>
               isClosing(now) ? Effect.void : finish(socket, now, INTERNAL_ERROR, "", "failure"),
@@ -323,7 +354,9 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
             ? refuse(socket, false)
             : lockFor(found.success.id).withPermits(1)(
                 Effect.flatMap(Held.read(socket), (state) =>
-                  isClosing(state) ? event("transport.close.after") : finish(socket, state, code, reason, origin),
+                  isClosing(state)
+                    ? event("transport.close.after")
+                    : finish(socket, state, code, reason, origin),
                 ),
               ),
         ).pipe(Effect.catchCause(() => Effect.void));
@@ -347,14 +380,19 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
       };
 
       return Gateway.of({
-        push: Effect.fn("transport.push")(function* <S extends Schema.Top>(to: Target, schema: S, value: S["Type"]) {
+        push: Effect.fn("transport.push")(function* <S extends Schema.Top>(
+          to: Target,
+          schema: S,
+          value: S["Type"],
+        ) {
           const target = yield* Effect.orDie(checkTarget(to));
 
           yield* Effect.annotateCurrentSpan("kalfa.transport.push.to", target._tag);
 
-          const frame = yield* Message.send("value")(schema)({ value, trace: yield* Message.currentTrace }).pipe(
-            Effect.provideService(Format, format),
-          );
+          const frame = yield* Message.send("value")(schema)({
+            value,
+            trace: yield* Message.currentTrace,
+          }).pipe(Effect.provideService(Format, format));
 
           const sockets = yield* hibernation.find(platformTag(target));
           const counts: Record<Delivery, number> = { sent: 0, skipped: 0, dropped: 0 };
@@ -374,7 +412,9 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
         }),
         upgrade: (given) =>
           Effect.gen(function* () {
-            const checked = yield* Effect.orDie(checkOptions(given ?? {}, { onExcessProperty: "error" }));
+            const checked = yield* Effect.orDie(
+              checkOptions(given ?? {}, { onExcessProperty: "error" }),
+            );
 
             const id = yield* SecureRandom.SecureRandom.use((random) => random.uuidV4()).pipe(
               Effect.provide(SecureRandom.layerWebCrypto),
@@ -387,14 +427,23 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
             ]);
             const socket = attach(held);
 
-            const state = { id, traceFrames: checked.traceFrames ?? true, closing: false, frames: 0 };
+            const state = {
+              id,
+              traceFrames: checked.traceFrames ?? true,
+              closing: false,
+              frames: 0,
+            };
 
             yield* Effect.orDie(Held.write(socket, state));
 
             if (options.open !== undefined) {
               const open = options.open;
 
-              yield* spanned("open", { "kalfa.transport.connection": id }, open(connectionFor(socket, id))).pipe(
+              yield* spanned(
+                "open",
+                { "kalfa.transport.connection": id },
+                open(connectionFor(socket, id)),
+              ).pipe(
                 Effect.flatMap((exit) => afterHandler(socket, state, exit)),
                 Effect.catchCause(() => Effect.void),
               );
@@ -430,7 +479,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
                     const written = yield* Effect.result(Held.write(socket, counted));
 
                     if (Result.isFailure(written)) {
-                      yield* afterHandler(socket, state, yield* spanned("refused", {}, Effect.fail(new Refused())));
+                      yield* afterHandler(
+                        socket,
+                        state,
+                        yield* spanned("refused", {}, Effect.fail(new Refused())),
+                      );
 
                       return;
                     }
@@ -446,7 +499,11 @@ export const serve = <S extends Schema.Top = typeof Schema.Never, E = never, R =
                         )
                       : yield* options
                           .frame(handled, frame)
-                          .pipe(Effect.withTracerEnabled(false), Effect.provideContext(context), Effect.exit);
+                          .pipe(
+                            Effect.withTracerEnabled(false),
+                            Effect.provideContext(context),
+                            Effect.exit,
+                          );
 
                     yield* afterHandler(socket, counted, exit);
                   }),

@@ -10,14 +10,14 @@ Published and read, not installed: effect 4.2.0 and its siblings at 4.2.0 (2026-
 ```yaml
 # The whole idea, as a sketch (pnpm-workspace.yaml).
 catalog:
-  effect: 4.2.0              # the build pin: the top end of the range we publish
+  effect: 4.2.0 # the build pin: the top end of the range we publish
 catalogs:
   peers:
-    effect: ^4.2.0           # what a published kalfa package asks for
+    effect: ^4.2.0 # what a published kalfa package asks for
   effect-4.2.0:
-    effect: 4.2.0            # the low end, installed only by kalfa/effect-peers/4.2.0
+    effect: 4.2.0 # the low end, installed only by kalfa/effect-peers/4.2.0
   old:
-    effect: 4.1.3            # today's frozen version stays where it is
+    effect: 4.1.3 # today's frozen version stays where it is
 # kalfa/effect-peers/4.2.0 runs the publish-bound packages' tests with `effect` pointed at its own 4.2.0.
 # The next minor moves the pin, `peers`, the catalog and the folder in one pull request, and a check fails if one is left.
 ```
@@ -139,10 +139,10 @@ Each of these is my call, under 80%. The lead can flip any one without touching 
 
 The ticket asks this outright. One catalog, three groups:
 
-| Group | Moves to 4.2.0? | Why |
-| --- | --- | --- |
-| `kalfa/*`, root, `scripts/`, `.github/ci` | Yes | The point of the ticket. The root and these two folders import kalfa packages. |
-| `next/*`, `fabrikalfa` | Yes, with kalfa | They import kalfa packages by `workspace:*`. Two effect copies in one import graph are two runtimes: a `Context` key, a `Schema` class or an `instanceof` from one copy does not match the other. One copy, so one pin. |
+| Group                                            | Moves to 4.2.0?                     | Why                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kalfa/*`, root, `scripts/`, `.github/ci`        | Yes                                 | The point of the ticket. The root and these two folders import kalfa packages.                                                                                                                                                                                                                                                                  |
+| `next/*`, `fabrikalfa`                           | Yes, with kalfa                     | They import kalfa packages by `workspace:*`. Two effect copies in one import graph are two runtimes: a `Context` key, a `Schema` class or an `instanceof` from one copy does not match the other. One copy, so one pin.                                                                                                                         |
 | Today's frozen `packages/`, `programs/`, `apps/` | No, held at 4.1.3 by `catalogs.old` | It imports nothing outside itself, so it can keep its own copy safely. CI never runs it (check.yaml), yet it is used every day. Moving it means moving `@effect/opentelemetry` to OpenTelemetry 3 in code nothing checks. `catalogs.old` already exists to hold this version still (it holds tea at 0.25.0); it goes when today's version goes. |
 
 The cost of holding: the lockfile carries effect 4.1.3 and 4.2.0, and the two 4.1.3 patch files stay for the frozen
@@ -164,9 +164,9 @@ catalog:
   # Held at effect's own version, the build pin. The published range's top end. A minor bump moves this, the `peers`
   # catalog, the `effect-<X.Y.0>` catalog and kalfa/effect-peers/<X.Y.0> in one pull request; kalfa/effect-peers's
   # check fails if one is left behind.
-  '@effect/platform-browser': 4.2.0
-  '@effect/platform-node': 4.2.0
-  '@effect/vitest': 4.2.0
+  "@effect/platform-browser": 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/vitest": 4.2.0
   effect: 4.2.0
   # '@effect/opentelemetry' leaves this catalog for `old`: only today's version uses it.
 
@@ -175,40 +175,40 @@ catalogs:
   # `.0` of the minor we build with, as Effect's own packages ask for effect (readiness bar, line 1). vitest is what
   # @effect/vitest at that `.0` accepts (line 2).
   peers:
-    '@effect/vitest': ^4.2.0
+    "@effect/vitest": ^4.2.0
     effect: ^4.2.0
     vitest: ^5.0.0
   # The low end of `peers`, installed only by kalfa/effect-peers/4.2.0.
   effect-4.2.0:
-    '@effect/platform-node': 4.2.0
-    '@effect/vitest': 4.2.0
+    "@effect/platform-node": 4.2.0
+    "@effect/vitest": 4.2.0
     effect: 4.2.0
   # Today's version (packages/, programs/, apps/), held at the tea it runs on, with its patch, and at effect 4.1.3 with
   # its two patches: it imports no kalfa or next/ package, CI does not run it, and @effect/opentelemetry 4.2 needs
   # OpenTelemetry 3. Goes when today's version goes.
   old:
-    '@demlik/tea': 0.25.0
-    '@effect/opentelemetry': 4.1.3
-    '@effect/platform-node': 4.1.3
-    '@effect/vitest': 4.1.3
+    "@demlik/tea": 0.25.0
+    "@effect/opentelemetry": 4.1.3
+    "@effect/platform-node": 4.1.3
+    "@effect/vitest": 4.1.3
     effect: 4.1.3
 
 overrides:
   # Alchemy asks for ^4.1.0. Held at effect's own version.
-  '@effect/sql-d1': 4.2.0
+  "@effect/sql-d1": 4.2.0
   # '@effect/platform-node-shared' goes: each platform-node names its own exactly.
 
 peerDependencyRules:
   allowedVersions:
     # Every tea release asks for effect ~4.1.1; tea imports only stable effect modules, which keep semver across a
     # minor. Goes when tea ships demlik#1059.
-    '@demlik/tea>effect': ^4.2.0
+    "@demlik/tea>effect": ^4.2.0
 
 patchedDependencies:
   # The two effect patches name 4.1.3 and now serve only today's version: 4.2.0 ships all three fixes
   # (Effect 10539, Effect 10665, Effect PR 10566). They go when today's version goes.
   effect@4.1.3: patches/effect@4.1.3.patch
-  '@effect/platform-node@4.1.3': patches/@effect__platform-node@4.1.3.patch
+  "@effect/platform-node@4.1.3": patches/@effect__platform-node@4.1.3.patch
 ```
 
 The frozen manifests switch `effect`, `@effect/vitest`, `@effect/platform-node` and `@effect/opentelemetry` from
@@ -238,6 +238,7 @@ The name is `@kalfa/effect-peers-4.2.0`, as demlik names `@demlik/tea-react-peer
 // Sketch: kalfa/effect-peers/4.2.0/vitest.config.ts
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
+
 import { base } from "@kalfa/quality/vitest";
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 
@@ -246,14 +247,19 @@ const lowEnd = basename(here); // "4.2.0"
 const own = (name: string) => realpathSync(join(here, "node_modules", name));
 
 /** The kalfa packages this folder tests: its own @kalfa/* dev dependencies, but the test tools. */
-export const listed = (manifest: { devDependencies: Record<string, string> }): ReadonlyArray<string> =>
-  Object.keys(manifest.devDependencies).filter((name) => name.startsWith("@kalfa/") && name !== "@kalfa/quality");
+export const listed = (manifest: {
+  devDependencies: Record<string, string>;
+}): ReadonlyArray<string> =>
+  Object.keys(manifest.devDependencies).filter(
+    (name) => name.startsWith("@kalfa/") && name !== "@kalfa/quality",
+  );
 
 /** effect and the two siblings a test loads itself, pointed at this folder's copies. */
 export const LOW_END = /^(effect|@effect\/(?:vitest|platform-node))(\/.*)?$/;
 
 /** No projects while the low end is the pin's own copy: that run would repeat the pin's on the same bytes. */
-export const projectsFor = (same: boolean, packages: ReadonlyArray<string>) => (same ? [] : packages);
+export const projectsFor = (same: boolean, packages: ReadonlyArray<string>) =>
+  same ? [] : packages;
 
 /** One listed package's tests, as its own `test` script runs them, with the three names pointed at this folder. */
 export const project = (name: string) => ({
@@ -270,9 +276,12 @@ const manifest = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
 const packages = listed(manifest);
 const same = own("effect") === realpathSync(join(own(packages[0]!), "node_modules/effect"));
 
-export default mergeConfig(base, defineConfig({
-  test: { passWithNoTests: same, projects: projectsFor(same, packages).map(project) },
-}));
+export default mergeConfig(
+  base,
+  defineConfig({
+    test: { passWithNoTests: same, projects: projectsFor(same, packages).map(project) },
+  }),
+);
 ```
 
 How the alias reaches every copy: a package's own sources and its workspace dependencies are not under
@@ -303,24 +312,48 @@ export const Inputs = Schema.Struct({
   folders: Schema.Array(Schema.String), // kalfa/effect-peers/* names
   listed: Schema.Array(Schema.String), // the low-end run's packages
   declaredVitest: Schema.String, // @effect/vitest's own vitest range at the low end, ">=5.0.0 <6.0.0"
-  manifests: Schema.Array(Schema.Struct({
-    name: Schema.String,
-    folder: Schema.String,
-    specs: Schema.Array(Schema.Struct({ list: Schema.Literals(["dependencies", "devDependencies", "peerDependencies"]), dependency: Schema.String, spec: Schema.String })),
-  })),
+  manifests: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      folder: Schema.String,
+      specs: Schema.Array(
+        Schema.Struct({
+          list: Schema.Literals(["dependencies", "devDependencies", "peerDependencies"]),
+          dependency: Schema.String,
+          spec: Schema.String,
+        }),
+      ),
+    }),
+  ),
 });
 
 /** One way the pin, the ranges, the low end and the folder disagree. */
 export const Drift = Schema.Union([
   Schema.TaggedStruct("NotOneLowEnd", { folders: Schema.Array(Schema.String) }),
   Schema.TaggedStruct("PinOffLowEnd", { pin: Schema.String, lowEnd: Schema.String }), // pin's X.Y is not the folder's
-  Schema.TaggedStruct("RangeOffLowEnd", { dependency: Schema.String, range: Schema.String, lowEnd: Schema.String }),
-  Schema.TaggedStruct("LowEndCatalogOff", { dependency: Schema.String, version: Schema.String, lowEnd: Schema.String }),
-  Schema.TaggedStruct("SiblingOffPin", { dependency: Schema.String, version: Schema.String, pin: Schema.String }),
+  Schema.TaggedStruct("RangeOffLowEnd", {
+    dependency: Schema.String,
+    range: Schema.String,
+    lowEnd: Schema.String,
+  }),
+  Schema.TaggedStruct("LowEndCatalogOff", {
+    dependency: Schema.String,
+    version: Schema.String,
+    lowEnd: Schema.String,
+  }),
+  Schema.TaggedStruct("SiblingOffPin", {
+    dependency: Schema.String,
+    version: Schema.String,
+    pin: Schema.String,
+  }),
   Schema.TaggedStruct("VitestRangeOff", { range: Schema.String, declared: Schema.String }),
   Schema.TaggedStruct("LowEndPatched", { key: Schema.String }),
   Schema.TaggedStruct("PeerNotRunAtLowEnd", { name: Schema.String }),
-  Schema.TaggedStruct("PinnedOutsideCatalog", { name: Schema.String, dependency: Schema.String, spec: Schema.String }),
+  Schema.TaggedStruct("PinnedOutsideCatalog", {
+    name: Schema.String,
+    dependency: Schema.String,
+    spec: Schema.String,
+  }),
 ]);
 export type Drift = typeof Drift.Type;
 
@@ -363,27 +396,27 @@ The next minor, as a sketch. A builder bumps `catalog.effect` to 4.3.0 and nothi
 
 ## Laws
 
-| Law | Kind | Inputs | What it says | Plant (wrong product rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| LE1 | test | (a) | An agreeing workspace has no drift, whatever the pin's patch number and whatever else the catalogs hold. | Compare the full pin to the folder, not its `X.Y`: (a) with pin `X.Y.3` is red. |
-| LE2 | test | (b) | A pin on another minor or major than the folder is `PinOffLowEnd`. | Compare majors only. |
-| LE3 | test | (c), (e) | A `peers` range for effect or `@effect/vitest` that is not exactly `^X.Y.0` is `RangeOffLowEnd`, naming the dependency. | Accept any range that starts with `^`; or check effect's range only. |
-| LE4 | test | (d) | A low-end catalog entry off the folder's version is `LowEndCatalogOff`, for each of the three names. | Skip `@effect/platform-node` in that comparison. |
-| LE5 | test | (f) | An `@effect/*` sibling off the pin, in `catalog` or `overrides`, is `SiblingOffPin`; `@effect/tsgo` at any version is not. | Read `catalog` only, not `overrides`; or drop the `@effect/tsgo` exception. |
-| LE6 | test | (g) | Zero or two-plus low-end folders is `NotOneLowEnd`. | Take the first folder. |
-| LE7 | test | (h) | A `peers.vitest` whose lower bound is not `@effect/vitest`'s declared one is `VitestRangeOff`. | Compare majors only. |
-| LE8 | test | (i) | A patch on an effect-family package at the low-end version is `LowEndPatched`; a patch at another version is not. | Check `effect@` keys only. |
-| LE9 | test | (j) | A package peering `effect` from `catalog:peers` and absent from the run is `PeerNotRunAtLowEnd`. | Read the run's list from `dependencies` in place of `devDependencies`. |
-| LE10 | test | (k) | An effect-family spec not starting with `catalog:`, in any of the three lists, is `PinnedOutsideCatalog`. | Read `dependencies` only. |
-| LE11 | test (repo) | the real repo | `check` on this repository answers `[]`. | Leave `.github/ci`'s `effect: "4.1.3"`; or bump `catalog.effect` to 4.3.0 alone. |
-| LE12 | test | the real config | The config has one project per listed package, rooted at its folder, excluding integration, visual and repo tests, with the alias pointing the three names into the folder's `node_modules`, and the version setup file. Read from the exported `listed`, `project` and `LOW_END`. | Drop `platform-node` from `LOW_END`; or drop the exclude. |
-| LE13 | test (setup) | each project | Every project of the run loads `effect`, `@effect/vitest` and `@effect/platform-node` at the folder's version. | Not red today without an install: low end and pin are one copy. Its plant is the stand-in proof in slice 2: point `effect-4.2.0` at 4.1.7 in a throwaway install, run one project, and see the setup report 4.1.7; remove the alias and see it report the pin. Recorded in the pull request, never kept. |
-| LE14 | test | `same` true and false, generated package lists | `projectsFor(true, ps)` is empty and `projectsFor(false, ps)` is `ps`, in order. | Invert the condition. |
-| B1 | type | every package but the frozen ones | `turbo run typecheck --affected` is green on 4.2.0. | Remove one `exitStatus` line from a `makeHandle` call. |
-| B2 | test | existing suites | `turbo run test --affected` (every non-frozen package) and `pnpm check` are green on 4.2.0. | Undo one fix this slice makes to a test's meaning, such as dropping `dot: true` from `input-recording`'s new filter: that test misses its dot-named files and goes red. |
-| B3 | test | (p), (q), (r) | The compiler's file filter selects every `.tsx` under `next/` that sits under no dot-named folder and no `node_modules`, and nothing else. Pure, on `PathFilter.excludes`, with the filter exported as a named value from `compiler.ts`. | Drop the `!**/node_modules/**` rule; or pass `dot: true`. |
-| B4 | test | (s) | The in-memory git's handle answers `exitStatus` `Exited` with the same code as `exitCode`. | Answer `Exited` with code 0 always. |
-| P1 | test (existing) | as written | `scripts/effect-testconsole.test.ts` (L3) and `scripts/effect-arbitrary.test.ts` pass on unpatched 4.2.0: they now guard upstream's fix on the pin. The arbitrary file's vector says "re-pin only when dropping the patch": this is that time. Re-measure; if the hash moves, re-pin it and say so in the pull request. | (existing plants, in their files) |
+| Law  | Kind            | Inputs                                         | What it says                                                                                                                                                                                                                                                                                                            | Plant (wrong product rule that turns it red)                                                                                                                                                                                                                                                             |
+| ---- | --------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LE1  | test            | (a)                                            | An agreeing workspace has no drift, whatever the pin's patch number and whatever else the catalogs hold.                                                                                                                                                                                                                | Compare the full pin to the folder, not its `X.Y`: (a) with pin `X.Y.3` is red.                                                                                                                                                                                                                          |
+| LE2  | test            | (b)                                            | A pin on another minor or major than the folder is `PinOffLowEnd`.                                                                                                                                                                                                                                                      | Compare majors only.                                                                                                                                                                                                                                                                                     |
+| LE3  | test            | (c), (e)                                       | A `peers` range for effect or `@effect/vitest` that is not exactly `^X.Y.0` is `RangeOffLowEnd`, naming the dependency.                                                                                                                                                                                                 | Accept any range that starts with `^`; or check effect's range only.                                                                                                                                                                                                                                     |
+| LE4  | test            | (d)                                            | A low-end catalog entry off the folder's version is `LowEndCatalogOff`, for each of the three names.                                                                                                                                                                                                                    | Skip `@effect/platform-node` in that comparison.                                                                                                                                                                                                                                                         |
+| LE5  | test            | (f)                                            | An `@effect/*` sibling off the pin, in `catalog` or `overrides`, is `SiblingOffPin`; `@effect/tsgo` at any version is not.                                                                                                                                                                                              | Read `catalog` only, not `overrides`; or drop the `@effect/tsgo` exception.                                                                                                                                                                                                                              |
+| LE6  | test            | (g)                                            | Zero or two-plus low-end folders is `NotOneLowEnd`.                                                                                                                                                                                                                                                                     | Take the first folder.                                                                                                                                                                                                                                                                                   |
+| LE7  | test            | (h)                                            | A `peers.vitest` whose lower bound is not `@effect/vitest`'s declared one is `VitestRangeOff`.                                                                                                                                                                                                                          | Compare majors only.                                                                                                                                                                                                                                                                                     |
+| LE8  | test            | (i)                                            | A patch on an effect-family package at the low-end version is `LowEndPatched`; a patch at another version is not.                                                                                                                                                                                                       | Check `effect@` keys only.                                                                                                                                                                                                                                                                               |
+| LE9  | test            | (j)                                            | A package peering `effect` from `catalog:peers` and absent from the run is `PeerNotRunAtLowEnd`.                                                                                                                                                                                                                        | Read the run's list from `dependencies` in place of `devDependencies`.                                                                                                                                                                                                                                   |
+| LE10 | test            | (k)                                            | An effect-family spec not starting with `catalog:`, in any of the three lists, is `PinnedOutsideCatalog`.                                                                                                                                                                                                               | Read `dependencies` only.                                                                                                                                                                                                                                                                                |
+| LE11 | test (repo)     | the real repo                                  | `check` on this repository answers `[]`.                                                                                                                                                                                                                                                                                | Leave `.github/ci`'s `effect: "4.1.3"`; or bump `catalog.effect` to 4.3.0 alone.                                                                                                                                                                                                                         |
+| LE12 | test            | the real config                                | The config has one project per listed package, rooted at its folder, excluding integration, visual and repo tests, with the alias pointing the three names into the folder's `node_modules`, and the version setup file. Read from the exported `listed`, `project` and `LOW_END`.                                      | Drop `platform-node` from `LOW_END`; or drop the exclude.                                                                                                                                                                                                                                                |
+| LE13 | test (setup)    | each project                                   | Every project of the run loads `effect`, `@effect/vitest` and `@effect/platform-node` at the folder's version.                                                                                                                                                                                                          | Not red today without an install: low end and pin are one copy. Its plant is the stand-in proof in slice 2: point `effect-4.2.0` at 4.1.7 in a throwaway install, run one project, and see the setup report 4.1.7; remove the alias and see it report the pin. Recorded in the pull request, never kept. |
+| LE14 | test            | `same` true and false, generated package lists | `projectsFor(true, ps)` is empty and `projectsFor(false, ps)` is `ps`, in order.                                                                                                                                                                                                                                        | Invert the condition.                                                                                                                                                                                                                                                                                    |
+| B1   | type            | every package but the frozen ones              | `turbo run typecheck --affected` is green on 4.2.0.                                                                                                                                                                                                                                                                     | Remove one `exitStatus` line from a `makeHandle` call.                                                                                                                                                                                                                                                   |
+| B2   | test            | existing suites                                | `turbo run test --affected` (every non-frozen package) and `pnpm check` are green on 4.2.0.                                                                                                                                                                                                                             | Undo one fix this slice makes to a test's meaning, such as dropping `dot: true` from `input-recording`'s new filter: that test misses its dot-named files and goes red.                                                                                                                                  |
+| B3   | test            | (p), (q), (r)                                  | The compiler's file filter selects every `.tsx` under `next/` that sits under no dot-named folder and no `node_modules`, and nothing else. Pure, on `PathFilter.excludes`, with the filter exported as a named value from `compiler.ts`.                                                                                | Drop the `!**/node_modules/**` rule; or pass `dot: true`.                                                                                                                                                                                                                                                |
+| B4   | test            | (s)                                            | The in-memory git's handle answers `exitStatus` `Exited` with the same code as `exitCode`.                                                                                                                                                                                                                              | Answer `Exited` with code 0 always.                                                                                                                                                                                                                                                                      |
+| P1   | test (existing) | as written                                     | `scripts/effect-testconsole.test.ts` (L3) and `scripts/effect-arbitrary.test.ts` pass on unpatched 4.2.0: they now guard upstream's fix on the pin. The arbitrary file's vector says "re-pin only when dropping the patch": this is that time. Re-measure; if the hash moves, re-pin it and say so in the pull request. | (existing plants, in their files)                                                                                                                                                                                                                                                                        |
 
 Why generated inputs: LE1 to LE10 and LE14 use generated workspaces, so every version shape reaches every rule; B3 and
 B4 use generated paths and codes. LE11, LE12 and LE13 read the one real repo, config and install, so there is nothing
@@ -419,25 +452,25 @@ reaches the one it is for.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `pnpm-workspace.yaml` | Pins to 4.2.0; `peers`, `effect-4.2.0`, `old` entries; overrides; `peerDependencyRules`; patch comments; `kalfa/effect-peers/*` glob | 0 (about 40 config lines) |
-| `pnpm-lock.yaml` | Regenerated by `pnpm install` | 0 |
-| 15 frozen manifests under `packages/`, `programs/`, `apps/` | effect family to `catalog:old` | 0 (about 30 lines) |
-| `.github/ci/package.json` | `effect` to `catalog:` | 0 (1 line) |
-| `kalfa/effect-peers/4.2.0/package.json`, `tsconfig.json`, `vitest.config.ts` | New | about 50 |
-| `kalfa/effect-peers/4.2.0/src/LowEnd.ts` | New: the check | about 90 |
-| `kalfa/effect-peers/4.2.0/src/version.setup.ts` | New | about 15 |
-| `kalfa/effect-peers/4.2.0/src/{LowEnd,config}.test.ts`, `LowEnd.repo.test.ts` | New laws | 0 |
-| `next/apps/fabrika/src/exam/compiler.ts` | Glob through a named `PathFilter` value | about 4 |
-| `next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts` | `exitStatus` on its handle | about 2 |
-| `kalfa/git/src/StandIn.test-support.ts`, `internal/command.test.ts`, 14 more `makeHandle` files in `next/` (13) and `scripts/` (1) | `exitStatus` | 0 (about 1 each) |
-| `next/apps/fabrika/e2e/reload.test-support.ts`, `.integration.test.ts`, `src/input-recording.integration.test.ts`, the `glob:` stand-ins | New `glob` signature, same meaning | 0 |
-| Whatever else `typecheck` and the tests find on 4.2.0 | Smallest fix that keeps each file's meaning, listed in the pull request | unknown; expect under 30 |
-| `scripts/effect-testconsole.test.ts`, `scripts/effect-arbitrary.test.ts` | Header comments: upstream's fix now, not our patch; vector re-pinned if it moved | 0 |
-| `kalfa/config/src/Package.integration.test.ts` | `effect@4.1.3` to `effect@4.2.0` (already red, https://github.com/kamp-us/tea-fabrika/issues/3126; goes in 3200) | 0 |
-| `.kalfa/patterns/effect-reach-for-what-ships.md`, `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md` | glob row; `warnLines` is Effect's own from 4.2.0 | 0 |
-| `boundary-rules.json`, `layer-rules.json`, `node-kinds.json` | A row for the new package only if `pnpm lint` asks | 0 |
+| File                                                                                                                                     | Change                                                                                                                               | Product lines expected    |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `pnpm-workspace.yaml`                                                                                                                    | Pins to 4.2.0; `peers`, `effect-4.2.0`, `old` entries; overrides; `peerDependencyRules`; patch comments; `kalfa/effect-peers/*` glob | 0 (about 40 config lines) |
+| `pnpm-lock.yaml`                                                                                                                         | Regenerated by `pnpm install`                                                                                                        | 0                         |
+| 15 frozen manifests under `packages/`, `programs/`, `apps/`                                                                              | effect family to `catalog:old`                                                                                                       | 0 (about 30 lines)        |
+| `.github/ci/package.json`                                                                                                                | `effect` to `catalog:`                                                                                                               | 0 (1 line)                |
+| `kalfa/effect-peers/4.2.0/package.json`, `tsconfig.json`, `vitest.config.ts`                                                             | New                                                                                                                                  | about 50                  |
+| `kalfa/effect-peers/4.2.0/src/LowEnd.ts`                                                                                                 | New: the check                                                                                                                       | about 90                  |
+| `kalfa/effect-peers/4.2.0/src/version.setup.ts`                                                                                          | New                                                                                                                                  | about 15                  |
+| `kalfa/effect-peers/4.2.0/src/{LowEnd,config}.test.ts`, `LowEnd.repo.test.ts`                                                            | New laws                                                                                                                             | 0                         |
+| `next/apps/fabrika/src/exam/compiler.ts`                                                                                                 | Glob through a named `PathFilter` value                                                                                              | about 4                   |
+| `next/packages/libfabrika/src/node/repositories/internal/gitMemory.ts`                                                                   | `exitStatus` on its handle                                                                                                           | about 2                   |
+| `kalfa/git/src/StandIn.test-support.ts`, `internal/command.test.ts`, 14 more `makeHandle` files in `next/` (13) and `scripts/` (1)       | `exitStatus`                                                                                                                         | 0 (about 1 each)          |
+| `next/apps/fabrika/e2e/reload.test-support.ts`, `.integration.test.ts`, `src/input-recording.integration.test.ts`, the `glob:` stand-ins | New `glob` signature, same meaning                                                                                                   | 0                         |
+| Whatever else `typecheck` and the tests find on 4.2.0                                                                                    | Smallest fix that keeps each file's meaning, listed in the pull request                                                              | unknown; expect under 30  |
+| `scripts/effect-testconsole.test.ts`, `scripts/effect-arbitrary.test.ts`                                                                 | Header comments: upstream's fix now, not our patch; vector re-pinned if it moved                                                     | 0                         |
+| `kalfa/config/src/Package.integration.test.ts`                                                                                           | `effect@4.1.3` to `effect@4.2.0` (already red, https://github.com/kamp-us/tea-fabrika/issues/3126; goes in 3200)                     | 0                         |
+| `.kalfa/patterns/effect-reach-for-what-ships.md`, `.kalfa/patterns/a-law-watches-calls-with-a-recorder.md`                               | glob row; `warnLines` is Effect's own from 4.2.0                                                                                     | 0                         |
+| `boundary-rules.json`, `layer-rules.json`, `node-kinds.json`                                                                             | A row for the new package only if `pnpm lint` asks                                                                                   | 0                         |
 
 ## Size
 

@@ -19,9 +19,13 @@ const release = Effect.fnUntraced(function* (members: Members, at: number) {
     saveWaiting(stepWaiting(live, { type: "accepted", keys: accepted.map((r) => r.key) }));
     return accepted;
   });
-  for (const row of taken) for (const client of row.clients) {
-    yield* notify(client, News.cases.granted.make({ nonce: yield* challenge(ConnectionId.make(client)) }));
-  }
+  for (const row of taken)
+    for (const client of row.clients) {
+      yield* notify(
+        client,
+        News.cases.granted.make({ nonce: yield* challenge(ConnectionId.make(client)) }),
+      );
+    }
 });
 // grant path: applyGrant, then release(yield* clients.members, at), as today.
 // knock: write the row as today, THEN read the members and release(...).
@@ -29,11 +33,11 @@ const release = Effect.fnUntraced(function* (members: Members, at: number) {
 
 ## Doubts, read these first
 
-| Claim | How sure | What would settle it |
-|---|---|---|
-| The race exists in today's `Gateway.ts` | 90% | W1 goes red on today's code |
-| This race is what hit run 44216670632 | 60% | the next L15 red names the tab and whether it still shows a code (W3) |
-| W1 and W2 can run on an in-memory gateway | 70% | the test writer builds the world on `":memory:"`; if not, they go in the integration file and the PR says why |
+| Claim                                     | How sure | What would settle it                                                                                          |
+| ----------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------- |
+| The race exists in today's `Gateway.ts`   | 90%      | W1 goes red on today's code                                                                                   |
+| This race is what hit run 44216670632     | 60%      | the next L15 red names the tab and whether it still shows a code (W3)                                         |
+| W1 and W2 can run on an in-memory gateway | 70%      | the test writer builds the world on `":memory:"`; if not, they go in the integration file and the PR says why |
 
 ## The bug
 
@@ -67,7 +71,7 @@ knock may send `granted` news before its own reply, and no client change is need
 What was read, so a reader can check each claim.
 
 - Decisions:,,
- and.
+  and.
 - The approved two-flakes plan, `0001-two-flakes-plan.md` at commit 7937a668 on the mail branch,
   its Flake 3 section, laws W1 to W3 and the Size section's slice C.
 - Code on main at 84f51f80: libfabrika's `gateway/Gateway.ts` (`initializeChecked`, `knock`, the
@@ -108,11 +112,11 @@ Is this a setting? No. It is the order of two writes and two reads, with no valu
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
+| Law                                                                                                                                                                               | Kind                                                                               | Generator                                                                                                                                | Plant                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | W1: for every order of hello, knock and grant across two clients of one key, every client that knocked ends with `granted` news, and no waiting row holds a granted key. 100 runs | test (a real gateway on an in-memory SQLite, the stand-in, so it runs on every PR) | fc.shuffledSubarray: the steps hello(A), knock(A), hello(B), knock(B), grant, repaired so each hello comes before its knock; seed 119120 | drop the knock's call to `release`: the order hello(B), grant, knock(B) leaves B with no news |
-| W2: each client is woken once when knock and grant race. 100 runs | test, same stand-in | fc.shuffledSubarray: the same steps, both paths run concurrently; seed 119120 | let both paths notify without taking the row: B gets two `granted` news |
-| W3: L15's failure names the tab and what it shows | test, visual | pinned: the message format | none: diagnostic |
+| W2: each client is woken once when knock and grant race. 100 runs                                                                                                                 | test, same stand-in                                                                | fc.shuffledSubarray: the same steps, both paths run concurrently; seed 119120                                                            | let both paths notify without taking the row: B gets two `granted` news                       |
+| W3: L15's failure names the tab and what it shows                                                                                                                                 | test, visual                                                                       | pinned: the message format                                                                                                               | none: diagnostic                                                                              |
 
 Lint, type or test? Each of these is a behavior, so a test. W1 and W2 run on a stand-in. If the
 gateway world cannot be built on `":memory:"`, they go in `GatewayRevocation.integration.test.ts`
@@ -121,17 +125,17 @@ only on eligible CI, never here.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| next/packages/libfabrika/src/gateway/Gateway.ts | `release` shared by grant and knock; knock releases after its write | build | 40 |
-| next/packages/libfabrika/src/gateway/GatewayWaiting.laws.test.ts | new: W1, W2 (or a describe in the integration file below) | tests | tests |
-| next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts | only if the stand-in cannot build the gateway | tests | tests |
-| next/apps/fabrika/e2e/first-window.visual.test.ts | W3: L15's field waits name the tab and the tab's text on failure | tests | tests |
-| docs/plan/quests/l15-gateway-wake-PLAN.md | this plan | lead | 0 |
-| field/runs/2026-11-18-l15-gateway-wake-tests1.json | the tests step's run row | lead | 0 |
-| field/runs/2026-11-18-l15-gateway-wake-build1.json | the build step's run row | lead | 0 |
-| field/runs/2026-11-18-l15-gateway-wake-review1.json | the review's run row | lead | 0 |
-| field/findings/2026-11-18-l15-two-tabs-checklist-field-times-out.json | the finding row, with ticket 1163 | lead | 0 |
+| File                                                                       | Change                                                              | Owner | Product lines expected |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----- | ---------------------- |
+| next/packages/libfabrika/src/gateway/Gateway.ts                            | `release` shared by grant and knock; knock releases after its write | build | 40                     |
+| next/packages/libfabrika/src/gateway/GatewayWaiting.laws.test.ts           | new: W1, W2 (or a describe in the integration file below)           | tests | tests                  |
+| next/packages/libfabrika/src/gateway/GatewayRevocation.integration.test.ts | only if the stand-in cannot build the gateway                       | tests | tests                  |
+| next/apps/fabrika/e2e/first-window.visual.test.ts                          | W3: L15's field waits name the tab and the tab's text on failure    | tests | tests                  |
+| docs/plan/quests/l15-gateway-wake-PLAN.md                                  | this plan                                                           | lead  | 0                      |
+| field/runs/2026-11-18-l15-gateway-wake-tests1.json                         | the tests step's run row                                            | lead  | 0                      |
+| field/runs/2026-11-18-l15-gateway-wake-build1.json                         | the build step's run row                                            | lead  | 0                      |
+| field/runs/2026-11-18-l15-gateway-wake-review1.json                        | the review's run row                                                | lead  | 0                      |
+| field/findings/2026-11-18-l15-two-tabs-checklist-field-times-out.json      | the finding row, with ticket 1163                                   | lead  | 0                      |
 
 ## Existing tools
 
@@ -186,5 +190,16 @@ None.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-18-l15-two-tabs-checklist-field-times-out","date":"2026-11-18","rule":"flaky_test","location":{"path":"next/apps/fabrika/e2e/first-window.visual.test.ts","line":441},"says":"In next/, L15 (use in two tabs, W2) waited 30 s for tab t1's checklist 'Add an item' textbox on its first property case (seed 119120, path 0), with no code change behind it. The likely cause is a lost wakeup in next/packages/libfabrika/src/gateway/Gateway.ts: a knock that lands after a grant's drain is never woken; L15 grants as soon as tab 0 waits, while tab 1 may not have knocked yet.","proof":"Run https://github.com/kamp-us/tea-fabrika/actions/runs/44216670632 job 134508456856, PR 1588 at 0d5efd6d: 'locator.waitFor: Timeout 30000ms exceeded ... checklist, t1 ... Add an item' at first-window.visual.test.ts:441:72. Gateway.ts on main: knock adds a waiting row without checking membership; the grant path drains waiting rows once, after the grant applies.","cost":"Any pull request whose e2e legs run first-window can go red at random, and a person who opens a second tab while granting the first can see it stuck waiting.","ticket":1163,"pr":"kamp-us/tea-fabrika#1588"}
+{
+  "_tag": "finding",
+  "id": "2026-11-18-l15-two-tabs-checklist-field-times-out",
+  "date": "2026-11-18",
+  "rule": "flaky_test",
+  "location": { "path": "next/apps/fabrika/e2e/first-window.visual.test.ts", "line": 441 },
+  "says": "In next/, L15 (use in two tabs, W2) waited 30 s for tab t1's checklist 'Add an item' textbox on its first property case (seed 119120, path 0), with no code change behind it. The likely cause is a lost wakeup in next/packages/libfabrika/src/gateway/Gateway.ts: a knock that lands after a grant's drain is never woken; L15 grants as soon as tab 0 waits, while tab 1 may not have knocked yet.",
+  "proof": "Run https://github.com/kamp-us/tea-fabrika/actions/runs/44216670632 job 134508456856, PR 1588 at 0d5efd6d: 'locator.waitFor: Timeout 30000ms exceeded ... checklist, t1 ... Add an item' at first-window.visual.test.ts:441:72. Gateway.ts on main: knock adds a waiting row without checking membership; the grant path drains waiting rows once, after the grant applies.",
+  "cost": "Any pull request whose e2e legs run first-window can go red at random, and a person who opens a second tab while granting the first can see it stuck waiting.",
+  "ticket": 1163,
+  "pr": "kamp-us/tea-fabrika#1588"
+}
 ```

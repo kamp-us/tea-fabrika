@@ -5,6 +5,7 @@
 // Plant: make `internal/binary.ts:86` optional again; the `@ts-expect-error` goes unused and the
 // typecheck fails.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import { WebCryptoError } from "./internal/binary.ts";
 
 /** A WebCryptoError made without a cause, and one made with it. Never called. */

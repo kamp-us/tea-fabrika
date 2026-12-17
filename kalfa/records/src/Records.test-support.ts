@@ -15,6 +15,7 @@
 import * as Subcommand from "@kalfa/cli/Subcommand";
 import { Effect, FileSystem, Layer, Path, PlatformError, Schema, Stdio, Terminal } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { Tracked } from "./Tracked.ts";
 
 export const ROOT = "/repo";
@@ -27,12 +28,19 @@ const entryText = (entry: Entry) => (typeof entry === "string" ? entry : entry.t
 
 const missing = (method: string, path: string) =>
   // oxlint-disable-next-line fabrika/no-hand-tag -- edge: Effect's PlatformError takes its system error tag as `_tag`
-  PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method, pathOrDescriptor: path });
+  PlatformError.systemError({
+    _tag: "NotFound",
+    module: "FileSystem",
+    method,
+    pathOrDescriptor: path,
+  });
 
 export const world = (root: string, files: Files) => {
   const held = new Map(Object.entries(files));
-  const relative = (path: string) => (path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path);
-  const folder = (path: string) => [...held.keys()].some((file) => file.startsWith(`${relative(path)}/`));
+  const relative = (path: string) =>
+    path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+  const folder = (path: string) =>
+    [...held.keys()].some((file) => file.startsWith(`${relative(path)}/`));
 
   const tracked = [...held.entries()]
     .map(([path, entry]) => ({ path, symlink: typeof entry !== "string" }))
@@ -43,7 +51,9 @@ export const world = (root: string, files: Files) => {
       readFileString: (path) => {
         const entry = held.get(relative(path));
 
-        return entry === undefined ? Effect.fail(missing("readFileString", path)) : Effect.succeed(entryText(entry));
+        return entry === undefined
+          ? Effect.fail(missing("readFileString", path))
+          : Effect.succeed(entryText(entry));
       },
       readFile: (path) => {
         const entry = held.get(relative(path));
@@ -129,7 +139,9 @@ export const runbook = (fault: string, headings: ReadonlyArray<string>, heading:
     "",
     "# A runbook",
     "",
-    ...headings.flatMap((h) => (fault === "heading" && h === heading ? [] : [`## ${h}`, "", "- [ ] a step", ""])),
+    ...headings.flatMap((h) =>
+      fault === "heading" && h === heading ? [] : [`## ${h}`, "", "- [ ] a step", ""],
+    ),
   ].join("\n")}\n`;
 
 /** A file of `count` lines of `width` characters, each ending in a newline: `wc -l` counts `count` of them. */

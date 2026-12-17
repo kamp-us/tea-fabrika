@@ -5,23 +5,32 @@ import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Arbitrary, Effect, Equal, Layer, Option, Result, Schema } from "effect";
+
 import * as Author from "../Author.ts";
 import * as ChangeRequest from "../ChangeRequest.ts";
 import { between, plain, SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
 import * as HostAccount from "../HostAccount.ts";
 import * as Read from "../Read.ts";
-import { casesOf, onePull, type PullJson, pullPages, worlds } from "./CodeHostGitHub.test-support.ts";
+import {
+  casesOf,
+  onePull,
+  type PullJson,
+  pullPages,
+  worlds,
+} from "./CodeHostGitHub.test-support.ts";
 import * as CodeHostGitHub from "./CodeHostGitHub.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
 const everything = new ChangeRequest.Filter({});
 
-const ask = <A>(read: Read.Read<A>) => Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
+const ask = <A>(read: Read.Read<A>) =>
+  Effect.result(CodeHost.CodeHost.use((host) => host.get(read)));
 
 /** The layer under test over this `GitHub` service, with a limit far above any list here. */
-const over = (github: Layer.Layer<GitHub.GitHub>) => CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provide(github));
+const over = (github: Layer.Layer<GitHub.GitHub>) =>
+  CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provide(github));
 
 /**
  * The ghost's id and a lookalike's are drawn far from GitHub's own ghost id (10137 on github.com, from memory), so a rule that reads the id and not
@@ -57,7 +66,11 @@ const variantsOf = (
   expected: ChangeRequest.ChangeRequest,
   drawn: { readonly ghostId: number; readonly lookalikeId: number; readonly n: number },
   number: number,
-): ReadonlyArray<{ readonly kind: Kind; readonly pull: PullJson; readonly expected: ChangeRequest.ChangeRequest }> => {
+): ReadonlyArray<{
+  readonly kind: Kind;
+  readonly pull: PullJson;
+  readonly expected: ChangeRequest.ChangeRequest;
+}> => {
   const lookalike = (login: string) => ({
     kind: "K3" as const,
     pull: { ...pull, number, user: { id: drawn.lookalikeId, login } },
@@ -74,7 +87,11 @@ const variantsOf = (
   });
 
   return [
-    { kind: "K1", pull: { ...pull, number, user: null }, expected: rewritten(expected, number, Author.ghost) },
+    {
+      kind: "K1",
+      pull: { ...pull, number, user: null },
+      expected: rewritten(expected, number, Author.ghost),
+    },
     {
       kind: "K2",
       pull: { ...pull, number, user: { id: drawn.ghostId, login: "ghost" } },
@@ -92,7 +109,12 @@ const reachedKinds = (pulls: ReadonlyArray<PullJson>): string =>
     [
       ["K1", pulls.some((p) => p.user === null)],
       ["K2", pulls.some((p) => p.user?.login === "ghost")],
-      ["K3", pulls.some((p) => p.user !== null && p.user.login !== "ghost" && p.user.login.includes("ghost"))],
+      [
+        "K3",
+        pulls.some(
+          (p) => p.user !== null && p.user.login !== "ghost" && p.user.login.includes("ghost"),
+        ),
+      ],
     ] as const
   )
     .flatMap(([id, yes]) => (yes ? [id] : []))
@@ -117,20 +139,36 @@ it.effect.prop(
       );
 
       expect(bases.length, "one pull of each of the seven classes of (A)").toBe(7);
-      expect(new Set(bases.map((each) => each.expected._tag)).size, "every class of change request").toBe(4);
+      expect(
+        new Set(bases.map((each) => each.expected._tag)).size,
+        "every class of change request",
+      ).toBe(4);
 
-      const ones = bases.map((each) => variantsOf(each.pull, each.expected, drawn, each.pull.number));
+      const ones = bases.map((each) =>
+        variantsOf(each.pull, each.expected, drawn, each.pull.number),
+      );
       const listed = bases.flatMap((each, index) =>
-        variantsOf(each.pull, each.expected, drawn, world.scene.number + 1000 + index * 4).map((variant, at) => ({
-          ...variant,
-          pull: { ...variant.pull, number: variant.pull.number + at, node_id: `PR_${variant.pull.number + at}` },
-          expected: rewritten(variant.expected, variant.pull.number + at, variant.expected.author),
-        })),
+        variantsOf(each.pull, each.expected, drawn, world.scene.number + 1000 + index * 4).map(
+          (variant, at) => ({
+            ...variant,
+            pull: {
+              ...variant.pull,
+              number: variant.pull.number + at,
+              node_id: `PR_${variant.pull.number + at}`,
+            },
+            expected: rewritten(
+              variant.expected,
+              variant.pull.number + at,
+              variant.expected.author,
+            ),
+          }),
+        ),
       );
 
-      expect(reachedKinds(listed.map((each) => each.pull)), "the generator reaches every kind of author").toBe(
-        "K1 K2 K3",
-      );
+      expect(
+        reachedKinds(listed.map((each) => each.pull)),
+        "the generator reaches every kind of author",
+      ).toBe("K1 K2 K3");
 
       const answers = yield* Effect.gen(function* () {
         const read = [];
@@ -143,7 +181,10 @@ it.effect.prop(
               Effect.provide(over(GitHubTest.layer([onePull(variant.pull)]))),
             );
 
-            each.push({ variant, found: Result.isSuccess(one) ? Option.getOrUndefined(one.success) : undefined });
+            each.push({
+              variant,
+              found: Result.isSuccess(one) ? Option.getOrUndefined(one.success) : undefined,
+            });
           }
 
           read.push(each);
@@ -153,7 +194,10 @@ it.effect.prop(
           Effect.provide(
             over(
               GitHubTest.layer([
-                pullPages([listed.slice(0, 10).map((each) => each.pull), listed.slice(10).map((each) => each.pull)]),
+                pullPages([
+                  listed.slice(0, 10).map((each) => each.pull),
+                  listed.slice(10).map((each) => each.pull),
+                ]),
               ]),
             ),
           ),
@@ -176,9 +220,17 @@ it.effect.prop(
             `${label}: the ghost login and user null give one change request, whole`,
           ).toEqual(plain(byNull.found));
           expect(Equal.equals(byLogin.found, byNull.found), `${label}: and by Equal`).toBe(true);
-          expect(plain(byNull.found), `${label}: by the ghost, whole`).toEqual(plain(byNull.variant.expected));
-          expect(Equal.equals(byNull.found.author, Author.ghost), `${label}: user null is the ghost`).toBe(true);
-          expect(Equal.equals(byLogin.found.author, Author.ghost), `${label}: the ghost login is the ghost`).toBe(true);
+          expect(plain(byNull.found), `${label}: by the ghost, whole`).toEqual(
+            plain(byNull.variant.expected),
+          );
+          expect(
+            Equal.equals(byNull.found.author, Author.ghost),
+            `${label}: user null is the ghost`,
+          ).toBe(true);
+          expect(
+            Equal.equals(byLogin.found.author, Author.ghost),
+            `${label}: the ghost login is the ghost`,
+          ).toBe(true);
         }
 
         for (const lookalike of lookalikes) {

@@ -12,6 +12,7 @@ import type { TomlDocument } from "@kalfa/config/Toml";
 import { ByteSize, Effect, Exit, Result, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { property } from "../Testing.test-support.ts";
 import * as Declarations from "./Declarations.ts";
 import * as Sources from "./Fabrika.ts";
@@ -29,7 +30,10 @@ const CHUNK = { least: KIB, most: MIB };
 /** `catchUp` holds every unread letter at once: a full inbox of full chunks fits one eighth of 128 MB. */
 const HELD = 16 * MIB;
 
-const document = (value: TomlDocument["value"] | undefined, path: ReadonlyArray<string>): TomlDocument => ({
+const document = (
+  value: TomlDocument["value"] | undefined,
+  path: ReadonlyArray<string>,
+): TomlDocument => ({
   value: value ?? {},
   spans: value === undefined ? [] : [{ path: [...path], line: 3 }],
 });
@@ -39,14 +43,24 @@ type Source = "default" | "flag" | "env" | "repo" | "person";
 /** The four sources the common order reads, each holding `text` for the setting only when `source` is it. */
 const slots = (
   source: Source,
-  setting: { readonly path: string; readonly env: string; readonly segments: ReadonlyArray<string> },
+  setting: {
+    readonly path: string;
+    readonly env: string;
+    readonly segments: ReadonlyArray<string>;
+  },
   file: TomlDocument["value"],
   text: string,
 ) => ({
   flags: Sources.flags(source === "flag" ? { [setting.path]: text } : {}),
   env: Sources.env(source === "env" ? { [setting.env]: text } : {}),
-  repo: Sources.file(".fabrika/fabrika.toml", document(source === "repo" ? file : undefined, setting.segments)),
-  person: Sources.file("~/.fabrika/fabrika.toml", document(source === "person" ? file : undefined, setting.segments)),
+  repo: Sources.file(
+    ".fabrika/fabrika.toml",
+    document(source === "repo" ? file : undefined, setting.segments),
+  ),
+  person: Sources.file(
+    "~/.fabrika/fabrika.toml",
+    document(source === "person" ? file : undefined, setting.segments),
+  ),
 });
 
 /** A value around a bound: just inside, on it, or just past it. */
@@ -66,29 +80,46 @@ describe("T1041: the inbox cap and the chunk size are repo settings", () => {
       Effect.gen(function* () {
         const reached = new Set<string>();
 
-        const check = Effect.fnUntraced(function* (unread: number, chunk: number, source: Source, unit: boolean) {
-          const unreadOk = Number.isInteger(unread) && unread >= UNREAD.least && unread <= UNREAD.most;
+        const check = Effect.fnUntraced(function* (
+          unread: number,
+          chunk: number,
+          source: Source,
+          unit: boolean,
+        ) {
+          const unreadOk =
+            Number.isInteger(unread) && unread >= UNREAD.least && unread <= UNREAD.most;
           const chunkOk = chunk >= CHUNK.least && chunk <= CHUNK.most;
           // A byte size in a file is text: whole KiB as "N KiB", any other count as "N B".
           const chunkText = unit && chunk % KIB === 0 ? `${chunk / KIB} KiB` : `${chunk} B`;
 
           for (const [setting, value, text, ok, key] of [
             [Declarations.mailUnread, { mail: { unread } }, String(unread), unreadOk, "mailUnread"],
-            [Declarations.mailChunk, { mail: { chunk: chunkText } }, chunkText, chunkOk, "mailChunk"],
+            [
+              Declarations.mailChunk,
+              { mail: { chunk: chunkText } },
+              chunkText,
+              chunkOk,
+              "mailChunk",
+            ],
           ] as const) {
-            const answer = yield* Sources.resolve(Declarations.all, slots(source, setting, value, text)).pipe(
-              Effect.exit,
-            );
+            const answer = yield* Sources.resolve(
+              Declarations.all,
+              slots(source, setting, value, text),
+            ).pipe(Effect.exit);
 
             const read = key === "mailUnread" ? unread : chunk;
 
             if (source === "default") {
-              expect(Exit.isSuccess(answer), `no source holds ${setting.path}: it reads its default`).toBe(true);
+              expect(
+                Exit.isSuccess(answer),
+                `no source holds ${setting.path}: it reads its default`,
+              ).toBe(true);
 
               if (Exit.isSuccess(answer)) {
-                expect(answer.value.values[key], `${setting.path} with no source is its declared default`).toEqual(
-                  setting.default,
-                );
+                expect(
+                  answer.value.values[key],
+                  `${setting.path} with no source is its declared default`,
+                ).toEqual(setting.default);
                 expect(answer.value.origins[setting.path]?._tag).toBe("default");
               }
 
@@ -97,23 +128,34 @@ describe("T1041: the inbox cap and the chunk size are repo settings", () => {
             }
 
             if (!ok) {
-              expect(Exit.isFailure(answer), `${setting.path} = ${text} from ${source} is out of range`).toBe(true);
+              expect(
+                Exit.isFailure(answer),
+                `${setting.path} = ${text} from ${source} is out of range`,
+              ).toBe(true);
 
               if (Exit.isFailure(answer)) {
                 const failure = answer.cause.reasons.find((r) => r._tag === "Fail");
-                expect(failure?._tag === "Fail" && failure.error, "the refusal is a settings error").toBeInstanceOf(
-                  Files.SettingsError,
-                );
-                expect(failure?._tag === "Fail" ? failure.error : null).toMatchObject({ reason: "invalid" });
+                expect(
+                  failure?._tag === "Fail" && failure.error,
+                  "the refusal is a settings error",
+                ).toBeInstanceOf(Files.SettingsError);
+                expect(failure?._tag === "Fail" ? failure.error : null).toMatchObject({
+                  reason: "invalid",
+                });
                 const message = failure?._tag === "Fail" ? String(failure.error.message) : "";
-                expect(Str.includes(setting.path)(message), `the refusal names ${setting.path}`).toBe(true);
+                expect(
+                  Str.includes(setting.path)(message),
+                  `the refusal names ${setting.path}`,
+                ).toBe(true);
               }
 
               reached.add(`${key}_refused`);
               continue;
             }
 
-            expect(Exit.isSuccess(answer), `${setting.path} = ${text} from ${source} is read`).toBe(true);
+            expect(Exit.isSuccess(answer), `${setting.path} = ${text} from ${source} is read`).toBe(
+              true,
+            );
 
             if (Exit.isSuccess(answer)) {
               const got = answer.value.values[key];
@@ -136,18 +178,27 @@ describe("T1041: the inbox cap and the chunk size are repo settings", () => {
           ] as const) {
             const strict = { onExcessProperty: "error" } as const;
             expect(
-              Result.isSuccess(Schema.decodeUnknownResult(Files.schema(Declarations.all, "repo"), strict)(value)),
+              Result.isSuccess(
+                Schema.decodeUnknownResult(Files.schema(Declarations.all, "repo"), strict)(value),
+              ),
               `${path} may be set in the repo's file`,
             ).toBe(true);
             expect(
-              Result.isFailure(Schema.decodeUnknownResult(Files.schema(Declarations.all, "person"), strict)(value)),
+              Result.isFailure(
+                Schema.decodeUnknownResult(Files.schema(Declarations.all, "person"), strict)(value),
+              ),
               `${path} may not be set in a person's file`,
             ).toBe(true);
           }
         });
 
         yield* property(
-          fc.tuple(around(UNREAD.least, UNREAD.most), around(CHUNK.least, CHUNK.most), Source, fc.boolean()),
+          fc.tuple(
+            around(UNREAD.least, UNREAD.most),
+            around(CHUNK.least, CHUNK.most),
+            Source,
+            fc.boolean(),
+          ),
           ([unread, chunk, source, unit]) => check(unread, chunk, source, unit),
           { numRuns: 100, endOnFailure: true },
         );

@@ -1,9 +1,13 @@
 import { readFileSync } from "node:fs";
+
 import { it } from "@effect/vitest";
 import { Schema } from "effect";
 import { describe, expect } from "vitest";
+
 import { trustedArgs } from "./door.ts";
-const { TOOK } = JSON.parse(readFileSync(new URL("../../../../fixtures/ask-desk/cases.json", import.meta.url), "utf8"));
+const { TOOK } = JSON.parse(
+  readFileSync(new URL("../../../../fixtures/ask-desk/cases.json", import.meta.url), "utf8"),
+);
 
 describe("ask desk P6: the door cannot stamp an agent's answer as a person", () => {
   it.prop(

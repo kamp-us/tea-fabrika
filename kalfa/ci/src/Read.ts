@@ -7,6 +7,7 @@
  * constructors make one.
  */
 import { Option, Result } from "effect";
+
 import type { Build, BuildId } from "./Build.ts";
 import { NoSuchBuild } from "./Errors.ts";
 import type { Slots } from "./Slots.ts";
@@ -23,7 +24,10 @@ export class Read<out A, out E> {
   /** What a span of a watch of this read says of it: which read, and the build it is about when it is about one. */
   readonly attributes: Readonly<Record<string, string>>;
 
-  private constructor(answer: (slots: Slots) => Result.Result<A, E>, attributes: Readonly<Record<string, string>>) {
+  private constructor(
+    answer: (slots: Slots) => Result.Result<A, E>,
+    attributes: Readonly<Record<string, string>>,
+  ) {
     this.#answer = answer;
     this.attributes = attributes;
   }
@@ -46,5 +50,7 @@ export class Read<out A, out E> {
   }
 
   /** The fold itself: every build of the repository, and its endings in order. */
-  static readonly slots: Read<Slots, never> = new Read(Result.succeed, { "kalfa.ci.read": "slots" });
+  static readonly slots: Read<Slots, never> = new Read(Result.succeed, {
+    "kalfa.ci.read": "slots",
+  });
 }

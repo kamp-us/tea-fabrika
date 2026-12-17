@@ -12,7 +12,20 @@
 // - A batch belongs to its sink, and a span that ends after its batch closed lands at once.
 // - A batch that meets a full disk is held whole and lands at the next commit.
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, type Scope, Stream, Tracer } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schema,
+  type Scope,
+  Stream,
+  Tracer,
+} from "effect";
+
 import type { Sql } from "../Sql.ts";
 import { Archive } from "./Archive.ts";
 import { RecordManager } from "./Records.ts";
@@ -39,7 +52,12 @@ const REQUIRED: Record<string, ReadonlyArray<string>> = {
   A1: ["outside", "inside", "ok", "fail", "interrupt", "failed span", "interrupted span"],
   A2: ["spans before the flush", "spans after the flush"],
   A3: ["tags"],
-  A4: ["other sink", "other sink's tracer running", "late span started inside", "late span started after"],
+  A4: [
+    "other sink",
+    "other sink's tracer running",
+    "late span started inside",
+    "late span started after",
+  ],
   A5: ["disk filled", "disk held"],
 };
 
@@ -72,14 +90,21 @@ const open = Effect.fnUntraced(function* (memory: Memory, object: string) {
   };
 
   const context = yield* Layer.build(
-    SpanSink.layer(sql, { object }).pipe(Layer.provideMerge(Layer.merge(RecordManager.memory(BIG), Archive.memory))),
+    SpanSink.layer(sql, { object }).pipe(
+      Layer.provideMerge(Layer.merge(RecordManager.memory(BIG), Archive.memory)),
+    ),
   );
 
-  const count = (table: string): number => Number(raw.exec(`SELECT count(*) AS n FROM ${table}`)[0]?.["n"]);
+  const count = (table: string): number =>
+    Number(raw.exec(`SELECT count(*) AS n FROM ${table}`)[0]?.["n"]);
   const pragma = (text: string) => raw.exec(`PRAGMA ${text}`)[0] ?? {};
 
   const tables = (): ReadonlySet<string> =>
-    new Set(raw.exec(`SELECT name FROM sqlite_master WHERE type='table'`).map((row) => String(row["name"])));
+    new Set(
+      raw
+        .exec(`SELECT name FROM sqlite_master WHERE type='table'`)
+        .map((row) => String(row["name"])),
+    );
 
   return {
     sql,
@@ -95,7 +120,9 @@ const open = Effect.fnUntraced(function* (memory: Memory, object: string) {
         ? raw
             .exec(`SELECT row FROM unsent ORDER BY rowid`)
             .map((row) =>
-              Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ attributes: Schema.Any })))(row["row"]),
+              Schema.decodeUnknownSync(
+                Schema.fromJsonString(Schema.Struct({ attributes: Schema.Any })),
+              )(row["row"]),
             )
         : [],
     /** The number of spans each transaction landed, oldest first. */
@@ -134,7 +161,10 @@ const ENDINGS: Record<typeof Ending.Type, Effect.Effect<void, string>> = {
 };
 
 /** The tree as work: every span in it ends, and the tree's own exit never leaves it. */
-const tree = ({ name, depth, ending }: Tree, attributes: Record<string, string | number> = {}): Effect.Effect<void> => {
+const tree = (
+  { name, depth, ending }: Tree,
+  attributes: Record<string, string | number> = {},
+): Effect.Effect<void> => {
   const core: Effect.Effect<void, string> = ENDINGS[ending];
   let work = core;
 
@@ -200,7 +230,9 @@ export const suite = (memory: Memory, runs: number) =>
                   landed += one.depth;
                   expect(w.rows("unsent")).toBe(landed);
                   expect(w.rows("measurements")).toBe(landed);
-                  expect(w.landings, "one transaction for each span outside a batch").toHaveLength(landed);
+                  expect(w.landings, "one transaction for each span outside a batch").toHaveLength(
+                    landed,
+                  );
                 }
 
                 const before = {
@@ -244,17 +276,23 @@ export const suite = (memory: Memory, runs: number) =>
                   expect(Exit.isSuccess(yield* Effect.exit(call))).toBe(end === "success");
                 }
 
-                expect(during, "no span or measurement of the batch is stored before it ends").toEqual({
+                expect(
+                  during,
+                  "no span or measurement of the batch is stored before it ends",
+                ).toEqual({
                   unsent: before.unsent,
                   measurements: before.measurements,
                   landings: before.landings,
                 });
                 const total = spansIn(inside);
                 expect(w.rows("unsent")).toBe(before.unsent + total);
-                expect(w.rows("measurements"), "one measurement for each span").toBe(before.measurements + total);
-                expect(w.landings.slice(before.landings), "the batch lands in one transaction").toEqual(
-                  total === 0 ? [] : [total],
+                expect(w.rows("measurements"), "one measurement for each span").toBe(
+                  before.measurements + total,
                 );
+                expect(
+                  w.landings.slice(before.landings),
+                  "the batch lands in one transaction",
+                ).toEqual(total === 0 ? [] : [total]);
               }),
             ),
           { concurrency: 1, discard: true },
@@ -291,7 +329,9 @@ export const suite = (memory: Memory, runs: number) =>
                     yield* tree(one);
                   }
 
-                  shippedInside = (yield* SpanSink.use((s) => s.flush).pipe(Effect.provideContext(w.context))).sent;
+                  shippedInside = (yield* SpanSink.use((s) => s.flush).pipe(
+                    Effect.provideContext(w.context),
+                  )).sent;
                   during.push(w.rows("unsent"));
 
                   for (const one of after) {
@@ -303,10 +343,14 @@ export const suite = (memory: Memory, runs: number) =>
               )
               .pipe(Effect.provideContext(w.context));
 
-            expect(shippedInside, "the flush inside the batch shipped what the batch had ended").toBe(spansIn(before));
-            expect(during, "the flush left nothing the batch had ended, and later spans wait for its end").toEqual([
-              0, 0,
-            ]);
+            expect(
+              shippedInside,
+              "the flush inside the batch shipped what the batch had ended",
+            ).toBe(spansIn(before));
+            expect(
+              during,
+              "the flush left nothing the batch had ended, and later spans wait for its end",
+            ).toEqual([0, 0]);
             expect((yield* w.recorded).length).toBe(spansIn(before));
             expect(w.rows("unsent"), "later spans landed at the batch's end").toBe(spansIn(after));
             expect((yield* w.flush).sent).toBe(spansIn(after));
@@ -384,9 +428,9 @@ export const suite = (memory: Memory, runs: number) =>
       {
         mine: Schema.Array(Tree).check(Schema.isMaxLength(3)),
         other: Schema.Array(Tree).check(Schema.isMaxLength(3)),
-        lateSpans: Schema.Array(Schema.Struct({ name: Piece, started: Schema.Literals(["inside", "after"]) })).check(
-          Schema.isMaxLength(3),
-        ),
+        lateSpans: Schema.Array(
+          Schema.Struct({ name: Piece, started: Schema.Literals(["inside", "after"]) }),
+        ).check(Schema.isMaxLength(3)),
         crossed: Schema.Array(Tree).check(Schema.isMaxLength(3)),
       },
       ({ mine, other, lateSpans, crossed }) =>
@@ -400,7 +444,12 @@ export const suite = (memory: Memory, runs: number) =>
             }
 
             for (const one of lateSpans) {
-              reach("A4", { inside: "late span started inside", after: "late span started after" }[one.started]);
+              reach(
+                "A4",
+                { inside: "late span started inside", after: "late span started after" }[
+                  one.started
+                ],
+              );
             }
 
             const close = yield* Deferred.make<void>();
@@ -440,7 +489,10 @@ export const suite = (memory: Memory, runs: number) =>
             });
 
             yield* a.sink.batch(work).pipe(Effect.provideContext(a.context));
-            expect(during, "the batch held its own sink's spans only, and another sink's span landed at once").toEqual({
+            expect(
+              during,
+              "the batch held its own sink's spans only, and another sink's span landed at once",
+            ).toEqual({
               mine: 0,
               other: spansIn(other),
             });
@@ -456,7 +508,9 @@ export const suite = (memory: Memory, runs: number) =>
             expect(a.rows("unsent"), "a span that ends after its batch closed lands at once").toBe(
               spansIn(mine) + lateSpans.length,
             );
-            expect(a.landings.length - landed, "each late span in its own transaction").toBe(lateSpans.length);
+            expect(a.landings.length - landed, "each late span in its own transaction").toBe(
+              lateSpans.length,
+            );
             expect(b.rows("unsent")).toBe(spansIn(other));
 
             // The other direction: b's batch runs while a's tracer is the running one. Each span lands in the
@@ -476,7 +530,9 @@ export const suite = (memory: Memory, runs: number) =>
             expect(b.rows("unsent"), "each span landed in the sink whose batch ran").toBe(
               spansIn(other) + spansIn(crossed),
             );
-            expect(b.landings.length - heldByB, "in one transaction").toBe(crossed.length > 0 ? 1 : 0);
+            expect(b.landings.length - heldByB, "in one transaction").toBe(
+              crossed.length > 0 ? 1 : 0,
+            );
           }),
         ),
       options,
@@ -486,10 +542,9 @@ export const suite = (memory: Memory, runs: number) =>
     it.effect.prop(
       "A5 a batch that meets a full disk is held whole, the next flush fails storage, and no span is dropped",
       {
-        batches: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 }))).check(
-          Schema.isMinLength(1),
-          Schema.isMaxLength(4),
-        ),
+        batches: Schema.Array(
+          Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 24 })),
+        ).check(Schema.isMinLength(1), Schema.isMaxLength(4)),
         extra: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8 })),
       },
       ({ batches, extra }) =>
@@ -509,7 +564,10 @@ export const suite = (memory: Memory, runs: number) =>
                 .batch(
                   Effect.gen(function* () {
                     for (let n = 0; n < size; n++) {
-                      yield* tree({ name: "process.msg", depth: 1, ending: "success" }, { i: made++ });
+                      yield* tree(
+                        { name: "process.msg", depth: 1, ending: "success" },
+                        { i: made++ },
+                      );
                     }
                   }),
                 )
@@ -521,10 +579,14 @@ export const suite = (memory: Memory, runs: number) =>
 
             if (held === 0) {
               reach("A5", "disk held");
-              expect(first, "every commit landed, so the flush ships").toEqual(Exit.succeed({ sent: made + 1 }));
+              expect(first, "every commit landed, so the flush ships").toEqual(
+                Exit.succeed({ sent: made + 1 }),
+              );
             } else {
               reach("A5", "disk filled");
-              expect(Exit.isFailure(first), "a commit that did not land fails the next flush").toBe(true);
+              expect(Exit.isFailure(first), "a commit that did not land fails the next flush").toBe(
+                true,
+              );
               expect(Exit.findErrorOption(first).pipe(Option.getOrThrow)).toEqual(
                 new SinkError({ reason: "storage", held }),
               );
@@ -537,7 +599,9 @@ export const suite = (memory: Memory, runs: number) =>
               .batch(tree({ name: "process.msg", depth: 1, ending: "success" }, { i: made++ }))
               .pipe(Effect.provideContext(w.context));
             yield* w.flush;
-            const shipped = (yield* w.recorded).map((row) => Number(row.attributes["i"])).sort((x, y) => x - y);
+            const shipped = (yield* w.recorded)
+              .map((row) => Number(row.attributes["i"]))
+              .sort((x, y) => x - y);
             expect(shipped).toEqual(Array.from({ length: made + 1 }, (_, n) => n - 1));
             expect(w.rows("unsent")).toBe(0);
           }),
@@ -546,7 +610,9 @@ export const suite = (memory: Memory, runs: number) =>
     );
     it("scenario: every case the laws name was reached by their generated inputs", () => {
       const missing = Object.entries(REQUIRED).flatMap(([law, kinds]) =>
-        kinds.filter((kind) => !(reached.get(law)?.has(kind) ?? false)).map((kind) => `${law}: ${kind}`),
+        kinds
+          .filter((kind) => !(reached.get(law)?.has(kind) ?? false))
+          .map((kind) => `${law}: ${kind}`),
       );
 
       expect(missing, "cases a law's generator never reached").toEqual([]);

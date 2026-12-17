@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Schema, type SchemaIssue } from "effect";
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import { ProgramLoader } from "./Entry.ts";
 import { type Admission, type Prepared, type Stepper, Input, Program, Write } from "./Program.ts";
 
@@ -44,7 +45,9 @@ const fields = {
   refuse: () => null,
   inputs: { add: "Add", reset: "Reset" },
   outputs: { count: Schema.Int },
-  writes: { saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: false } },
+  writes: {
+    saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: false },
+  },
   wake: () => null,
 };
 
@@ -64,14 +67,22 @@ it("a from-scratch libfabrika program compiles and loads with a real Cmd and no 
         readonly _tag: "saved";
         readonly count: number;
       }>();
-      const ok = p.machine.update.save_ok({ count: 1 }, save.ok(save({ count: 1 }), { stored: 1 }, 1));
-      const err = p.machine.update.save_err({ count: 1 }, save.err(save({ count: 1 }), { _tag: "disk" }, 1));
+      const ok = p.machine.update.save_ok(
+        { count: 1 },
+        save.ok(save({ count: 1 }), { stored: 1 }, 1),
+      );
+      const err = p.machine.update.save_err(
+        { count: 1 },
+        save.err(save({ count: 1 }), { _tag: "disk" }, 1),
+      );
       expectTypeOf(ok[0]).toEqualTypeOf<typeof Model.Type>();
       expectTypeOf(err[1][0]!).toEqualTypeOf<ReturnType<typeof save>>();
       expectTypeOf(Program.makeEffect({ ...fields, view: (m) => ({ total: m.count }) })).toExtend<
         Effect.Effect<unknown, SchemaIssue.Issue>
       >();
-      expectTypeOf<Effect.Error<ReturnType<typeof Program.makeEffect>>>().toEqualTypeOf<SchemaIssue.Issue>();
+      expectTypeOf<
+        Effect.Error<ReturnType<typeof Program.makeEffect>>
+      >().toEqualTypeOf<SchemaIssue.Issue>();
 
       const loaded = Effect.runSync(
         Effect.gen(function* () {
@@ -132,7 +143,9 @@ function authoringTypeErrors() {
     ...fields,
     view: (m) => m,
     refuse: (m, msg) =>
-      msg._tag === "add" && m.count + msg.n > 10 ? { reason: "limit", now: m.count, most: 10 } : null,
+      msg._tag === "add" && m.count + msg.n > 10
+        ? { reason: "limit", now: m.count, most: 10 }
+        : null,
   });
   // @ts-expect-error Refusal parameters cannot replace the machine's fresh Msg.
   Program.make({ ...fields, view: (m) => m, refuse: (_m, _msg: { _tag: "other" }) => null });
@@ -211,7 +224,9 @@ function authoringTypeErrors() {
   Program.make({
     ...fields,
     view: (m) => m,
-    writes: { saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: true } },
+    writes: {
+      saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: true },
+    },
   });
   const wrongTag = { schema: Schema.TaggedStruct("answered", {}), personOnly: false };
   // @ts-expect-error An event's tag must match its policy key.
@@ -227,7 +242,9 @@ function authoringTypeErrors() {
   Program.make({ ...fields, view: (m) => m, outputs: { count: 3 } });
   Write.cases.own.make({ event: { _tag: "saved" } });
   Write.cases.caused.make({
-    parent: Schema.decodeUnknownSync(Write.cases.caused.fields.parent)("in-process_01jc9q4w7z3m8n5r2t6v0xkb4d-1"),
+    parent: Schema.decodeUnknownSync(Write.cases.caused.fields.parent)(
+      "in-process_01jc9q4w7z3m8n5r2t6v0xkb4d-1",
+    ),
     event: { _tag: "saved" },
   });
   // @ts-expect-error A caused write must name its parent.

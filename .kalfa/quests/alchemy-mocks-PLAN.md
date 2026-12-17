@@ -10,9 +10,9 @@ builds (no `vi.mock` or `vi.doMock`: a
 stand-in comes from the code's own design) and
 [0018](../../../.kalfa/decisions/0018-cloudflare-only-through-alchemy.md) (the platform only through
 Alchemy, amended by 0050 and 0054), follows
- (no list lets broken code pass,
+(no list lets broken code pass,
 so each folder's lock lands whole) and
- (Alchemy's installed version
+(Alchemy's installed version
 was read before any change to it is proposed). It resolves the finding
 `2026-11-15-cloudflare-workers-mocks-have-no-slice` (in the cloudflare plan's "Findings" on
 `fabrikalfa/mock-plans`).
@@ -126,28 +126,27 @@ Counted on `origin/main` at `b510ed2` with `git grep -n -E 'vi\.(mock|doMock)\('
 folders, then the import lines of each file read by hand. The sweep plans counted at `0683861`; the
 only change since is PR 1366's new `runtime-quotas.laws.test.ts`.
 
-| Folder | Hit | Stands in for | What reaches it | Replaced by |
-|---|---|---|---|---|
-| cloudflare | `connection.test.ts:35` | the platform module, `{ WorkerEntrypoint }` | nothing | deleted, nothing reaches the module |
-| cloudflare | `error-cause.test.ts:26` | the platform module, `{ WorkerEntrypoint }` | `./box.ts` (`:18`) | `programBox(Stub.Base, ...)` |
-| cloudflare | `leave.laws.test.ts:29` | the platform module, `{ WorkerEntrypoint, DurableObject }` | nothing | deleted |
-| cloudflare | `reload.laws.test.ts:55` | the platform module, `{ WorkerEntrypoint, DurableObject }` | nothing | deleted |
-| cloudflare | `runner-reply.laws.test.ts:23` | the platform module, `{ WorkerEntrypoint }` | `./box.ts` (`:19`) | `programBox(Stub.Base, ...)` |
-| cloudflare | `supervision.laws.integration.test.ts:21` | the platform module, `{ WorkerEntrypoint }` | `./box.ts` (`:18`) | `programBox(Stub.Base, ...)` |
-| cloudflare | `ProjectAuditTest.ts:22` | the platform module, `{ WorkerEntrypoint }` | `./box.ts` (`:18`) | `programBox(Stub.Base, ...)` |
-| node/dev | `supervision-spans.integration.test.ts:34` | the platform module, `{ WorkerEntrypoint }` | `../../cloudflare/box.ts` (`:9`) | `programBox(Stub.Base, ...)` |
-| app src | `checklist-instance.laws.integration.test.ts:56` | the platform module, `{ WorkerEntrypoint }` | `@kampus/libfabrika/box` (`:23`) | `programBox(Stub.Base, ...)` |
-| app src | `door.integration.test.ts:256` | the platform module, `{ WorkerEntrypoint }` | nothing | deleted |
-| app src | `runtime-quotas.laws.test.ts:47` | the platform module, `{ WorkerEntrypoint }` | `@kampus/libfabrika/box` (`:14`) | `programBox(Stub.Base, ...)` |
-| app src | `runtime-recovery.laws.integration.test.ts:47` | the platform module, `{ WorkerEntrypoint }` | `@kampus/libfabrika/box` (`:13`) | `programBox(Stub.Base, ...)` |
-| app src | `local-instance.integration.test.ts:23` | our `stack`, made to hand back the `local` context | `./instance.ts` | the real `stack`, given `StackLayers.test(...)` |
-| app src | `local-instance.integration.test.ts:27` | Alchemy's `deploy`: reports pid 27001 and starts the control plugin on 27002 | `./instance.ts:7` | the real `deploy`; the test Worker provider reports the pid and starts the plugin |
-| app src | `instance-one-file.integration.test.ts:328` | `@alchemy.run/cloudflare`: `providers`, `R2.Bucket`, `DurableObject`, `WorkerLoader`, `Workers.Worker` (records its props) | `../alchemy.run.ts`, imported after `vi.resetModules()` | the real constructors; the test Worker provider records the props it is asked to create |
-| app src | `instance-one-file.integration.test.ts:340` | `alchemy`: `localState` and `Stack` (made to run its body) | `../alchemy.run.ts` | the real `Stack` over `inMemoryState()` |
-| app src | `instance-one-file.integration.test.ts:441` (amendment 2026-11-16) | `vi.spyOn`, not a mock: the Worker Loader isolate stub's generic `getEntrypoint`, in law A5 | `workerLoader`'s raw platform `WorkerLoader` (`cloudflare/index.ts:89`) | slice 4: a test layer of `Isolates`, recorded with `Recorder` |
+| Folder     | Hit                                                                | Stands in for                                                                                                              | What reaches it                                                         | Replaced by                                                                             |
+| ---------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| cloudflare | `connection.test.ts:35`                                            | the platform module, `{ WorkerEntrypoint }`                                                                                | nothing                                                                 | deleted, nothing reaches the module                                                     |
+| cloudflare | `error-cause.test.ts:26`                                           | the platform module, `{ WorkerEntrypoint }`                                                                                | `./box.ts` (`:18`)                                                      | `programBox(Stub.Base, ...)`                                                            |
+| cloudflare | `leave.laws.test.ts:29`                                            | the platform module, `{ WorkerEntrypoint, DurableObject }`                                                                 | nothing                                                                 | deleted                                                                                 |
+| cloudflare | `reload.laws.test.ts:55`                                           | the platform module, `{ WorkerEntrypoint, DurableObject }`                                                                 | nothing                                                                 | deleted                                                                                 |
+| cloudflare | `runner-reply.laws.test.ts:23`                                     | the platform module, `{ WorkerEntrypoint }`                                                                                | `./box.ts` (`:19`)                                                      | `programBox(Stub.Base, ...)`                                                            |
+| cloudflare | `supervision.laws.integration.test.ts:21`                          | the platform module, `{ WorkerEntrypoint }`                                                                                | `./box.ts` (`:18`)                                                      | `programBox(Stub.Base, ...)`                                                            |
+| cloudflare | `ProjectAuditTest.ts:22`                                           | the platform module, `{ WorkerEntrypoint }`                                                                                | `./box.ts` (`:18`)                                                      | `programBox(Stub.Base, ...)`                                                            |
+| node/dev   | `supervision-spans.integration.test.ts:34`                         | the platform module, `{ WorkerEntrypoint }`                                                                                | `../../cloudflare/box.ts` (`:9`)                                        | `programBox(Stub.Base, ...)`                                                            |
+| app src    | `checklist-instance.laws.integration.test.ts:56`                   | the platform module, `{ WorkerEntrypoint }`                                                                                | `@kampus/libfabrika/box` (`:23`)                                        | `programBox(Stub.Base, ...)`                                                            |
+| app src    | `door.integration.test.ts:256`                                     | the platform module, `{ WorkerEntrypoint }`                                                                                | nothing                                                                 | deleted                                                                                 |
+| app src    | `runtime-quotas.laws.test.ts:47`                                   | the platform module, `{ WorkerEntrypoint }`                                                                                | `@kampus/libfabrika/box` (`:14`)                                        | `programBox(Stub.Base, ...)`                                                            |
+| app src    | `runtime-recovery.laws.integration.test.ts:47`                     | the platform module, `{ WorkerEntrypoint }`                                                                                | `@kampus/libfabrika/box` (`:13`)                                        | `programBox(Stub.Base, ...)`                                                            |
+| app src    | `local-instance.integration.test.ts:23`                            | our `stack`, made to hand back the `local` context                                                                         | `./instance.ts`                                                         | the real `stack`, given `StackLayers.test(...)`                                         |
+| app src    | `local-instance.integration.test.ts:27`                            | Alchemy's `deploy`: reports pid 27001 and starts the control plugin on 27002                                               | `./instance.ts:7`                                                       | the real `deploy`; the test Worker provider reports the pid and starts the plugin       |
+| app src    | `instance-one-file.integration.test.ts:328`                        | `@alchemy.run/cloudflare`: `providers`, `R2.Bucket`, `DurableObject`, `WorkerLoader`, `Workers.Worker` (records its props) | `../alchemy.run.ts`, imported after `vi.resetModules()`                 | the real constructors; the test Worker provider records the props it is asked to create |
+| app src    | `instance-one-file.integration.test.ts:340`                        | `alchemy`: `localState` and `Stack` (made to run its body)                                                                 | `../alchemy.run.ts`                                                     | the real `Stack` over `inMemoryState()`                                                 |
+| app src    | `instance-one-file.integration.test.ts:441` (amendment 2026-11-16) | `vi.spyOn`, not a mock: the Worker Loader isolate stub's generic `getEntrypoint`, in law A5                                | `workerLoader`'s raw platform `WorkerLoader` (`cloudflare/index.ts:89`) | slice 4: a test layer of `Isolates`, recorded with `Recorder`                           |
 
-Twelve `cloudflare:workers` mocks (7, 1 and 4 by folder; the brief's 3 for the app is 4 since PR
-1366) and four Alchemy mocks: sixteen hits, plus A5's one spy, moved here on 2026-11-16 (slice 4). Every `cloudflare:workers` mock goes by one product
+Twelve `cloudflare:workers` mocks (7, 1 and 4 by folder; the brief's 3 for the app is 4 since PR 1366) and four Alchemy mocks: sixteen hits, plus A5's one spy, moved here on 2026-11-16 (slice 4). Every `cloudflare:workers` mock goes by one product
 change, since after slice 1 no Node law in the three folders loads a module that imports the
 platform. The four that reach nothing go in the same slice.
 
@@ -211,15 +210,28 @@ export const StackLayers = Context.Reference<{
   defaultValue: () => ({ providers: Cloudflare.providers(), state: Alchemy.localState() }),
 });
 
-export const stack = (built, checked, local = Context.empty(), layers = StackLayers.defaultValue()) =>
-  Alchemy.Stack("fabrika", {
-    providers: layers.providers.pipe(Layer.provide(Layer.succeedContext(local))),
-    state: layers.state,
-  }, /* the body, unchanged */);
+export const stack = (
+  built,
+  checked,
+  local = Context.empty(),
+  layers = StackLayers.defaultValue(),
+) =>
+  Alchemy.Stack(
+    "fabrika",
+    {
+      providers: layers.providers.pipe(Layer.provide(Layer.succeedContext(local))),
+      state: layers.state,
+    } /* the body, unchanged */,
+  );
 
 // next/apps/fabrika/src/instance.ts, startDev: the one live caller reads the reference.
-const layers = yield* StackLayers;
-return deploy({ stack: stack(built, checked, local, layers), stage: "local", dev: true, scope }).pipe(
+const layers = yield * StackLayers;
+return deploy({
+  stack: stack(built, checked, local, layers),
+  stage: "local",
+  dev: true,
+  scope,
+}).pipe(
   Effect.provide(layers.state), // in place of Effect.provide(localState())
   Effect.provide(engine),
 );
@@ -230,20 +242,30 @@ return deploy({ stack: stack(built, checked, local, layers), stage: "local", dev
 // The Worker provider does what the deploy mock did: report the pid through RuntimeLifecycle and
 // start the control plugin it finds in the context the stack hands its providers.
 export const worker = (seen: Recorded) =>
-  Provider.effect(Cloudflare.Workers.Worker, Effect.gen(function* () {
-    const observe = yield* RuntimeLifecycle;
-    return {
-      reconcile: ({ props }) => Effect.gen(function* () {
-        yield* seen.add(props);
-        observe({ type: "start", worker: props.name, pid: 27001 });
-        yield* startControl({ "fabrika-control": 27002 }); // the plugin, read from the context
-        return { url: "http://test.invalid" };
-      }),
-      delete: () => Effect.void,
-    };
-  }));
-export const bucket = Provider.succeed(Cloudflare.R2.Bucket, { reconcile: () => Effect.succeed({ name: "test" }), delete: () => Effect.void });
-export const layers = (seen: Recorded) => ({ providers: Layer.mergeAll(worker(seen), bucket), state: inMemoryState() });
+  Provider.effect(
+    Cloudflare.Workers.Worker,
+    Effect.gen(function* () {
+      const observe = yield* RuntimeLifecycle;
+      return {
+        reconcile: ({ props }) =>
+          Effect.gen(function* () {
+            yield* seen.add(props);
+            observe({ type: "start", worker: props.name, pid: 27001 });
+            yield* startControl({ "fabrika-control": 27002 }); // the plugin, read from the context
+            return { url: "http://test.invalid" };
+          }),
+        delete: () => Effect.void,
+      };
+    }),
+  );
+export const bucket = Provider.succeed(Cloudflare.R2.Bucket, {
+  reconcile: () => Effect.succeed({ name: "test" }),
+  delete: () => Effect.void,
+});
+export const layers = (seen: Recorded) => ({
+  providers: Layer.mergeAll(worker(seen), bucket),
+  state: inMemoryState(),
+});
 ```
 
 The member names (`reconcile`, `delete`) and how the plugin is read from the context are as read
@@ -289,15 +311,23 @@ in the live layer and out of the law.
 ```ts
 // next/packages/libfabrika/src/cloudflare/Isolates.ts, a sketch: the contract only.
 /** One program isolate's RPC, the calls a brain makes on it. Monomorphic: no type parameter. */
-export class Isolates extends Context.Service<Isolates, {
-  readonly open: (key: string, code: () => IsolateCode) => Effect.Effect<IsolateCalls, ProgramDown>;
-}>()("libfabrika/Isolates") {}
+export class Isolates extends Context.Service<
+  Isolates,
+  {
+    readonly open: (
+      key: string,
+      code: () => IsolateCode,
+    ) => Effect.Effect<IsolateCalls, ProgramDown>;
+  }
+>()("libfabrika/Isolates") {}
 
 // next/packages/libfabrika/src/cloudflare/IsolatesAlchemy.ts: the live layer, the one place the
 // generic is named, on Alchemy's service. Here the Shape is ours, so it needs no cast.
-export const layer = (loader: Cloudflare.WorkerLoader) => Layer.succeed(Isolates, {
-  open: (key, code) => loader.get(key, code).pipe(Effect.map((stub) => stub.getEntrypoint<IsolateCalls>())),
-});
+export const layer = (loader: Cloudflare.WorkerLoader) =>
+  Layer.succeed(Isolates, {
+    open: (key, code) =>
+      loader.get(key, code).pipe(Effect.map((stub) => stub.getEntrypoint<IsolateCalls>())),
+  });
 
 // the law: a test layer of the monomorphic contract, recorded with Recorder. No spy, no cast.
 const isolates = Recorder.layer(Isolates, { open: (_key, _code) => Effect.succeed(rpc) });
@@ -333,16 +363,16 @@ plan counts them. With them moved, `index.ts` names no raw platform type.
 
 ## Laws
 
-| Law | Kind | Generator | What it holds | Plant | Where |
-|---|---|---|---|---|---|
-| C1. A program box extends the base it is handed and answers `describe`, `init` and `step` the same as before, for any program the generator makes; 6 runs fast, 20 full | test | Effect Arbitrary: ProgramBoxInput | `Object.getPrototypeOf(Box.prototype)` is the handed base's prototype, and the three answers equal the ones the law computes from the program | (a) `box.ts` goes back to `import { WorkerEntrypoint } from "cloudflare:workers"` and extends it: the file fails to load in Node, red; (b) `programBox` extends a fresh `class {}` of its own: the prototype check is red | next/packages/libfabrika/src/cloudflare/box.test.ts |
-| C2. The generated program entry hands the platform's own `WorkerEntrypoint` to `programBox` | test | scenario: the one counter program build-one-file already bundles, its linked `cloudflare:workers` class as the platform's | the default export's prototype chain reaches the linked class; the existing checks of the run are kept | the generated line hands `class {}` in place of `WorkerEntrypoint`: red | next/packages/libfabrika/src/node/build/build-one-file.integration.test.ts |
-| C3. On the real runtime, a copied file loads programs and they answer over Worker Loader RPC, as today | test | scenario: the existing "p33 complete output and T10 recovery" law, unchanged | the default export of each program isolate is a real `WorkerEntrypoint`: a box that is not one fails every RPC call | the generated line hands `class {}`: the law's first program call fails, red | next/apps/fabrika/src/instance-one-file.integration.test.ts |
-| C4. Every law of the twelve files keeps its checks with the `vi.mock("cloudflare:workers")` line gone; the eight that call `programBox` hand it `Stub.Base` | test | scenario: each file's own laws, unchanged, at their own run counts | each file loads and passes as it did with the mock | none of its own: C1's plant (a) is what reddens all eight at once | next/packages/libfabrika/src/cloudflare/runner-reply.laws.test.ts |
-| S1. The stack hands Alchemy the completed brain file, no second bundle, and an env with no code that is under 5 KB per setting; a setting at or over 5 KB is refused before any deploy, on the real `Stack` over `inMemoryState()` and the test providers | test | Effect Arbitrary: StackSettingInput | the props the test Worker provider was asked to create: `main` is the built brain, `bundle` is false, each env value is a binding or a text under the limit and holds no program source | (a) `bundle: true` in `alchemy.run.ts`: red; (b) the program source added to `env`: red; (c) `stack` reads `Cloudflare.providers()` past `layers`: the law reaches a real provider and fails | next/apps/fabrika/src/instance-one-file.integration.test.ts |
-| S2. `startDev` deploys through Alchemy's real `deploy`, and its laws (the quota start, the outbox link, the two runs on one home) hold as today, with the pid and the control port coming from the test Worker provider | test | scenario: the three existing laws of the file, unchanged, at their own run counts | the start event with pid 27001 reaches `startDev`'s lifecycle queue, and the control plugin starts on 27002 | `startDev` reads `StackLayers.defaultValue()` past the reference: the law reaches the real local runtime and fails on `unused.mjs`, red | next/apps/fabrika/src/local-instance.integration.test.ts |
-| W1 (slice 4). Law A5 keeps every check with no spy: the loader is asked for `<hash>/<process>` by the whole qualified name, with the recorded bytes and hash, an empty env and a null outbound, and an unknown name fails typed `no_program`; `Isolates.open` is recorded through `Recorder`, and no cast or spy is in the file | test | Effect Arbitrary: LoaderInput | the recorded `open` calls and the typed failure, with the law typed by the monomorphic `Isolates` contract, so no generic reaches the law | (a) `workerLoader` answers the bare short name: the `no_program` check is red; (b) `workerLoader` loads with `env: { CODE: source }`: the recorded config check is red; (c) `workerLoader` calls `open` twice for one load: `Recorder.calls` has two entries, red | next/apps/fabrika/src/instance-one-file.integration.test.ts |
-| M11 (cloudflare), M1 (node/dev), A6 and A8 (app src). Each folder's `vi` lock, as its own plan writes it, lands whole the day the folder is at zero | lint | lint | the five-method block of `vitest/no-restricted-vi-methods` for the folder's glob, with node's `VI_METHODS` plants run in its paths (node's M1, ruling 2 of 2026-11-15); A8: `pnpm lint` passes with the lock an error and no disable line names it | each plan's own plant: drop `mock` from the block and the planted `vi.mock("x")` line in the folder is taken, red; put back one `vi.mock("cloudflare:workers")` and `pnpm lint` exits 1 | oxlint-plugins/plants.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                             | Kind | Generator                                                                                                                 | What it holds                                                                                                                                                                                                                                      | Plant                                                                                                                                                                                                                                                             | Where                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| C1. A program box extends the base it is handed and answers `describe`, `init` and `step` the same as before, for any program the generator makes; 6 runs fast, 20 full                                                                                                                                                         | test | Effect Arbitrary: ProgramBoxInput                                                                                         | `Object.getPrototypeOf(Box.prototype)` is the handed base's prototype, and the three answers equal the ones the law computes from the program                                                                                                      | (a) `box.ts` goes back to `import { WorkerEntrypoint } from "cloudflare:workers"` and extends it: the file fails to load in Node, red; (b) `programBox` extends a fresh `class {}` of its own: the prototype check is red                                         | next/packages/libfabrika/src/cloudflare/box.test.ts                        |
+| C2. The generated program entry hands the platform's own `WorkerEntrypoint` to `programBox`                                                                                                                                                                                                                                     | test | scenario: the one counter program build-one-file already bundles, its linked `cloudflare:workers` class as the platform's | the default export's prototype chain reaches the linked class; the existing checks of the run are kept                                                                                                                                             | the generated line hands `class {}` in place of `WorkerEntrypoint`: red                                                                                                                                                                                           | next/packages/libfabrika/src/node/build/build-one-file.integration.test.ts |
+| C3. On the real runtime, a copied file loads programs and they answer over Worker Loader RPC, as today                                                                                                                                                                                                                          | test | scenario: the existing "p33 complete output and T10 recovery" law, unchanged                                              | the default export of each program isolate is a real `WorkerEntrypoint`: a box that is not one fails every RPC call                                                                                                                                | the generated line hands `class {}`: the law's first program call fails, red                                                                                                                                                                                      | next/apps/fabrika/src/instance-one-file.integration.test.ts                |
+| C4. Every law of the twelve files keeps its checks with the `vi.mock("cloudflare:workers")` line gone; the eight that call `programBox` hand it `Stub.Base`                                                                                                                                                                     | test | scenario: each file's own laws, unchanged, at their own run counts                                                        | each file loads and passes as it did with the mock                                                                                                                                                                                                 | none of its own: C1's plant (a) is what reddens all eight at once                                                                                                                                                                                                 | next/packages/libfabrika/src/cloudflare/runner-reply.laws.test.ts          |
+| S1. The stack hands Alchemy the completed brain file, no second bundle, and an env with no code that is under 5 KB per setting; a setting at or over 5 KB is refused before any deploy, on the real `Stack` over `inMemoryState()` and the test providers                                                                       | test | Effect Arbitrary: StackSettingInput                                                                                       | the props the test Worker provider was asked to create: `main` is the built brain, `bundle` is false, each env value is a binding or a text under the limit and holds no program source                                                            | (a) `bundle: true` in `alchemy.run.ts`: red; (b) the program source added to `env`: red; (c) `stack` reads `Cloudflare.providers()` past `layers`: the law reaches a real provider and fails                                                                      | next/apps/fabrika/src/instance-one-file.integration.test.ts                |
+| S2. `startDev` deploys through Alchemy's real `deploy`, and its laws (the quota start, the outbox link, the two runs on one home) hold as today, with the pid and the control port coming from the test Worker provider                                                                                                         | test | scenario: the three existing laws of the file, unchanged, at their own run counts                                         | the start event with pid 27001 reaches `startDev`'s lifecycle queue, and the control plugin starts on 27002                                                                                                                                        | `startDev` reads `StackLayers.defaultValue()` past the reference: the law reaches the real local runtime and fails on `unused.mjs`, red                                                                                                                           | next/apps/fabrika/src/local-instance.integration.test.ts                   |
+| W1 (slice 4). Law A5 keeps every check with no spy: the loader is asked for `<hash>/<process>` by the whole qualified name, with the recorded bytes and hash, an empty env and a null outbound, and an unknown name fails typed `no_program`; `Isolates.open` is recorded through `Recorder`, and no cast or spy is in the file | test | Effect Arbitrary: LoaderInput                                                                                             | the recorded `open` calls and the typed failure, with the law typed by the monomorphic `Isolates` contract, so no generic reaches the law                                                                                                          | (a) `workerLoader` answers the bare short name: the `no_program` check is red; (b) `workerLoader` loads with `env: { CODE: source }`: the recorded config check is red; (c) `workerLoader` calls `open` twice for one load: `Recorder.calls` has two entries, red | next/apps/fabrika/src/instance-one-file.integration.test.ts                |
+| M11 (cloudflare), M1 (node/dev), A6 and A8 (app src). Each folder's `vi` lock, as its own plan writes it, lands whole the day the folder is at zero                                                                                                                                                                             | lint | lint                                                                                                                      | the five-method block of `vitest/no-restricted-vi-methods` for the folder's glob, with node's `VI_METHODS` plants run in its paths (node's M1, ruling 2 of 2026-11-15); A8: `pnpm lint` passes with the lock an error and no disable line names it | each plan's own plant: drop `mock` from the block and the planted `vi.mock("x")` line in the folder is taken, red; put back one `vi.mock("cloudflare:workers")` and `pnpm lint` exits 1                                                                           | oxlint-plugins/plants.test.ts                                              |
 
 - **Generated inputs.** C1, S1 and W1 use `it.effect.prop` from the test package,
   with Schemas as inputs. `ProgramBoxInput` is the law's Schema for a program name, state version
@@ -369,41 +399,41 @@ plan counts them. With them moved, `index.ts` names no raw platform type.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/cloudflare/box.ts | build | 6 | slice 1: the platform import goes; `programBox` takes `Base`; `EntrypointBase` |
-| next/packages/libfabrika/src/node/build/bundle.ts | build | 3 | slice 1: the generated entry imports `WorkerEntrypoint` and hands it in, under its edge line |
-| next/packages/vitest/src/Stub.ts | build | 10 | slice 1: `Base`, with its doc block |
-| next/packages/libfabrika/src/cloudflare/box.test.ts | tests | tests | slice 1: new, C1 |
-| next/packages/libfabrika/src/node/build/build-one-file.integration.test.ts | tests | tests | slice 1: C2 |
-| next/packages/libfabrika/src/cloudflare/connection.test.ts | tests | tests | slice 1: the mock line goes (C4) |
-| next/packages/libfabrika/src/cloudflare/error-cause.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)`; slice 4: its two `workerLoader` calls (`:143`, `:162`) get a test layer of `Isolates` |
-| next/packages/libfabrika/src/cloudflare/leave.laws.test.ts | tests | tests | slice 1: the mock line goes |
-| next/packages/libfabrika/src/cloudflare/reload.laws.test.ts | tests | tests | slice 1: the mock line goes |
-| next/packages/libfabrika/src/cloudflare/runner-reply.laws.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/packages/libfabrika/src/cloudflare/supervision.laws.integration.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/packages/libfabrika/src/node/dev/supervision-spans.integration.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/apps/fabrika/src/door.integration.test.ts | tests | tests | slice 1: the mock line goes |
-| next/apps/fabrika/src/runtime-quotas.laws.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts | tests | tests | slice 1: the mock line goes; `programBox(Stub.Base, ...)` |
-| next/apps/fabrika/alchemy.run.ts | build | 14 | slice 2: `StackLayers`; `stack` takes `layers` |
-| next/apps/fabrika/src/instance.ts | build | 3 | slice 2: `startDev` reads `StackLayers` and provides its state |
-| next/apps/fabrika/src/stack.test-support.ts | tests | tests | slice 2: new, the test Worker and bucket providers and `layers` |
-| next/apps/fabrika/src/instance-one-file.integration.test.ts | tests | tests | slice 2: the two `vi.doMock` calls and `vi.resetModules()` go; S1 on the real `Stack`; C3 read, not changed; slice 4: A5's spy goes, W1 |
-| next/apps/fabrika/src/local-instance.integration.test.ts | tests | tests | slice 2: the two `vi.mock` calls go; S2 provides `StackLayers` |
-| next/packages/libfabrika/src/cloudflare/Isolates.ts | build | 12 | slice 4: new, the `Isolates` contract, `IsolateCode` and `IsolateCalls` |
-| next/packages/libfabrika/src/cloudflare/IsolatesAlchemy.ts | build | 10 | slice 4: new, the live layer over Alchemy's `Cloudflare.WorkerLoader` |
-| next/packages/libfabrika/src/cloudflare/index.ts | build | 12 | slice 4: `workerLoader` asks for `Isolates`; the raw `Loader` and `Code` types go |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | 6 | slice 4: the two loaders get `IsolatesAlchemy.layer` |
-| next/packages/libfabrika/src/cloudflare/control.ts | build | 3 | slice 4: the same |
-| next/packages/libfabrika/src/cloudflare/index.test.ts | tests | tests | slice 4: a test layer of `Isolates` |
-| next/packages/libfabrika/src/cloudflare/tail.test.ts | tests | tests | slice 4: the same |
-| next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts | tests | tests | slice 4: the same |
-| .oxlintrc.json | tests | tests | slice 3: each folder's five-method block, as its plan writes it, once the folder is at zero |
-| oxlint-plugins/plants.test.ts | tests | tests | slice 3: each block's paths join node's `VI_METHODS` scenario |
-| oxlint-plugins/builtin-plants.ts | tests | tests | slice 3: only if a block adds a plant line node's set lacks |
+| File                                                                         | Owner | Product lines expected | Change                                                                                                                                           |
+| ---------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| next/packages/libfabrika/src/cloudflare/box.ts                               | build | 6                      | slice 1: the platform import goes; `programBox` takes `Base`; `EntrypointBase`                                                                   |
+| next/packages/libfabrika/src/node/build/bundle.ts                            | build | 3                      | slice 1: the generated entry imports `WorkerEntrypoint` and hands it in, under its edge line                                                     |
+| next/packages/vitest/src/Stub.ts                                             | build | 10                     | slice 1: `Base`, with its doc block                                                                                                              |
+| next/packages/libfabrika/src/cloudflare/box.test.ts                          | tests | tests                  | slice 1: new, C1                                                                                                                                 |
+| next/packages/libfabrika/src/node/build/build-one-file.integration.test.ts   | tests | tests                  | slice 1: C2                                                                                                                                      |
+| next/packages/libfabrika/src/cloudflare/connection.test.ts                   | tests | tests                  | slice 1: the mock line goes (C4)                                                                                                                 |
+| next/packages/libfabrika/src/cloudflare/error-cause.test.ts                  | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`; slice 4: its two `workerLoader` calls (`:143`, `:162`) get a test layer of `Isolates` |
+| next/packages/libfabrika/src/cloudflare/leave.laws.test.ts                   | tests | tests                  | slice 1: the mock line goes                                                                                                                      |
+| next/packages/libfabrika/src/cloudflare/reload.laws.test.ts                  | tests | tests                  | slice 1: the mock line goes                                                                                                                      |
+| next/packages/libfabrika/src/cloudflare/runner-reply.laws.test.ts            | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/packages/libfabrika/src/cloudflare/supervision.laws.integration.test.ts | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/packages/libfabrika/src/cloudflare/ProjectAuditTest.ts                  | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/packages/libfabrika/src/node/dev/supervision-spans.integration.test.ts  | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts            | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/apps/fabrika/src/door.integration.test.ts                               | tests | tests                  | slice 1: the mock line goes                                                                                                                      |
+| next/apps/fabrika/src/runtime-quotas.laws.test.ts                            | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts              | tests | tests                  | slice 1: the mock line goes; `programBox(Stub.Base, ...)`                                                                                        |
+| next/apps/fabrika/alchemy.run.ts                                             | build | 14                     | slice 2: `StackLayers`; `stack` takes `layers`                                                                                                   |
+| next/apps/fabrika/src/instance.ts                                            | build | 3                      | slice 2: `startDev` reads `StackLayers` and provides its state                                                                                   |
+| next/apps/fabrika/src/stack.test-support.ts                                  | tests | tests                  | slice 2: new, the test Worker and bucket providers and `layers`                                                                                  |
+| next/apps/fabrika/src/instance-one-file.integration.test.ts                  | tests | tests                  | slice 2: the two `vi.doMock` calls and `vi.resetModules()` go; S1 on the real `Stack`; C3 read, not changed; slice 4: A5's spy goes, W1          |
+| next/apps/fabrika/src/local-instance.integration.test.ts                     | tests | tests                  | slice 2: the two `vi.mock` calls go; S2 provides `StackLayers`                                                                                   |
+| next/packages/libfabrika/src/cloudflare/Isolates.ts                          | build | 12                     | slice 4: new, the `Isolates` contract, `IsolateCode` and `IsolateCalls`                                                                          |
+| next/packages/libfabrika/src/cloudflare/IsolatesAlchemy.ts                   | build | 10                     | slice 4: new, the live layer over Alchemy's `Cloudflare.WorkerLoader`                                                                            |
+| next/packages/libfabrika/src/cloudflare/index.ts                             | build | 12                     | slice 4: `workerLoader` asks for `Isolates`; the raw `Loader` and `Code` types go                                                                |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                           | build | 6                      | slice 4: the two loaders get `IsolatesAlchemy.layer`                                                                                             |
+| next/packages/libfabrika/src/cloudflare/control.ts                           | build | 3                      | slice 4: the same                                                                                                                                |
+| next/packages/libfabrika/src/cloudflare/index.test.ts                        | tests | tests                  | slice 4: a test layer of `Isolates`                                                                                                              |
+| next/packages/libfabrika/src/cloudflare/tail.test.ts                         | tests | tests                  | slice 4: the same                                                                                                                                |
+| next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts           | tests | tests                  | slice 4: the same                                                                                                                                |
+| .oxlintrc.json                                                               | tests | tests                  | slice 3: each folder's five-method block, as its plan writes it, once the folder is at zero                                                      |
+| oxlint-plugins/plants.test.ts                                                | tests | tests                  | slice 3: each block's paths join node's `VI_METHODS` scenario                                                                                    |
+| oxlint-plugins/builtin-plants.ts                                             | tests | tests                  | slice 3: only if a block adds a plant line node's set lacks                                                                                      |
 
 ## Existing tools
 
@@ -532,5 +562,19 @@ Its original count, commit, wording and evidence remain below unchanged. This re
 ownership, not a claim that the mocks are gone or that A6 and A8 may land yet.
 
 ```json
-{"_tag": "finding", "id": "2026-11-16-runtime-quotas-mocks-not-in-app-sweep", "date": "2026-11-16", "by": "plan", "model": null, "rule": "rule_break", "location": {"path": "next/apps/fabrika/src/runtime-quotas.laws.test.ts", "line": 45}, "says": "In next/, runtime-quotas.laws.test.ts, added by PR 1366 after the app-src mock plan counted the folder, calls vi.mock(\"./table.ts\") at :45 and vi.mock(\"virtual:fabrika-built\") at :48, which 0555 bans; the app-src plan's slice 5 fixes that kind of hit but does not list these two, so the app folder cannot reach zero and its lock (A6, A8) cannot land.", "proof": "git grep -o -E 'vi\\.mock\\(' over next/apps/fabrika/src: 25 at 0683861, 28 at origin/main b510ed2; the three new ones are runtime-quotas.laws.test.ts:45, :47 and :48, and :47 is the cloudflare:workers mock the alchemy-mocks plan takes.", "cost": "The app folder keeps no vi lock after the sweep until these two go, so a new vi.fn or vi.spyOn can land there.", "head": "b510ed2", "ticket": null, "pr": null}
+{
+  "_tag": "finding",
+  "id": "2026-11-16-runtime-quotas-mocks-not-in-app-sweep",
+  "date": "2026-11-16",
+  "by": "plan",
+  "model": null,
+  "rule": "rule_break",
+  "location": { "path": "next/apps/fabrika/src/runtime-quotas.laws.test.ts", "line": 45 },
+  "says": "In next/, runtime-quotas.laws.test.ts, added by PR 1366 after the app-src mock plan counted the folder, calls vi.mock(\"./table.ts\") at :45 and vi.mock(\"virtual:fabrika-built\") at :48, which 0555 bans; the app-src plan's slice 5 fixes that kind of hit but does not list these two, so the app folder cannot reach zero and its lock (A6, A8) cannot land.",
+  "proof": "git grep -o -E 'vi\\.mock\\(' over next/apps/fabrika/src: 25 at 0683861, 28 at origin/main b510ed2; the three new ones are runtime-quotas.laws.test.ts:45, :47 and :48, and :47 is the cloudflare:workers mock the alchemy-mocks plan takes.",
+  "cost": "The app folder keeps no vi lock after the sweep until these two go, so a new vi.fn or vi.spyOn can land there.",
+  "head": "b510ed2",
+  "ticket": null,
+  "pr": null
+}
 ```

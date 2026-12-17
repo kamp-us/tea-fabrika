@@ -1,5 +1,6 @@
 import type { Machine } from "@demlik/tea";
 import { ATTR, type Drawing, type Tags } from "@kampus/fabrika-old";
+
 import type { build } from "./build/machine.ts";
 import type { loop } from "./operate/machine.ts";
 import { nameOf } from "./outcome.ts";
@@ -20,7 +21,8 @@ import type { ship } from "./ship/machine.ts";
 // on the span.
 
 /** The drawing of one machine, from its type. */
-type DrawingOf<T> = T extends Machine<infer S, infer _M, infer C, infer U, infer _Ctx> ? Drawing<S, C, U> : never;
+type DrawingOf<T> =
+  T extends Machine<infer S, infer _M, infer C, infer U, infer _Ctx> ? Drawing<S, C, U> : never;
 
 export { refOf };
 
@@ -132,7 +134,9 @@ export const buildDrawing = (ticket: string, round: number): DrawingOf<typeof bu
           ...(s.report.pr === null ? {} : { [ATTR.pr]: s.report.pr }),
           ...short(s.report.head),
           ...cost(s.report.ran?.spend.costUsd),
-          ...(s.report.problems.length === 0 ? {} : { [ATTR.problems]: s.report.problems.join("\n") }),
+          ...(s.report.problems.length === 0
+            ? {}
+            : { [ATTR.problems]: s.report.problems.join("\n") }),
         },
 });
 
@@ -225,7 +229,11 @@ export const loopDrawing = (ticket: string): DrawingOf<typeof loop> => ({
     const ended = s.phase === "over" || s.phase === "releasing";
     const pr = ended ? s.rounds.at(-1)?.pr : "pr" in s ? s.pr : undefined;
     return {
-      ...(ended ? { [ATTR.outcome]: nameOf(s.outcome) } : "round" in s ? { [ATTR.round]: s.round } : {}),
+      ...(ended
+        ? { [ATTR.outcome]: nameOf(s.outcome) }
+        : "round" in s
+          ? { [ATTR.round]: s.round }
+          : {}),
       ...(pr === undefined || pr === null ? {} : { [ATTR.pr]: pr }),
       ...cost(spent),
     };

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Option, Result, Schema, Tracer } from "effect";
+
 import type { Entry, NewEntry } from "./Entry.ts";
 import { asId, send, spanText, take, watching } from "./Ledger.test-support.ts";
 import { Ledger } from "./Ledger.ts";
@@ -12,9 +13,12 @@ const FixtureBuild = Schema.Struct({
 });
 type FixtureBuild = typeof FixtureBuild.Type;
 
-class FixtureBuildStamp extends LedgerMiddleware.Service<FixtureBuildStamp>()("test/FixtureBuildStamp", {
-  slot: "build",
-}) {}
+class FixtureBuildStamp extends LedgerMiddleware.Service<FixtureBuildStamp>()(
+  "test/FixtureBuildStamp",
+  {
+    slot: "build",
+  },
+) {}
 
 const startFixtureWriter = (compute: () => FixtureBuild) => {
   const build = Option.some(compute());
@@ -23,9 +27,18 @@ const startFixtureWriter = (compute: () => FixtureBuild) => {
   return LedgerMiddleware.layer(FixtureBuildStamp, Effect.succeed(fill));
 };
 
-const firstBuild = { commit: "1111111111111111111111111111111111111111", version: "1.2.3-fixture+one" };
-const secondBuild = { commit: "2222222222222222222222222222222222222222", version: "2.3.4-fixture+two" };
-const decoy = { commit: "3333333333333333333333333333333333333333", version: "3.4.5-fixture+decoy" };
+const firstBuild = {
+  commit: "1111111111111111111111111111111111111111",
+  version: "1.2.3-fixture+one",
+};
+const secondBuild = {
+  commit: "2222222222222222222222222222222222222222",
+  version: "2.3.4-fixture+two",
+};
+const decoy = {
+  commit: "3333333333333333333333333333333333333333",
+  version: "3.4.5-fixture+decoy",
+};
 const decodeBuild = Schema.decodeUnknownSync(FixtureBuild);
 
 const source = (initial: FixtureBuild) => {
@@ -64,7 +77,9 @@ it.effect(
           const type = at < 2 ? "Plain" : "InStep";
           const body = { at };
           const entry: NewEntry =
-            at % 2 === 0 ? { type, body } : { type, body, metadata: { build: "caller-build", ...other } };
+            at % 2 === 0
+              ? { type, body }
+              : { type, body, metadata: { build: "caller-build", ...other } };
           const expected = {
             id: asId(`${label}-${id}`),
             type,
@@ -75,7 +90,8 @@ it.effect(
 
           return { entry, expected };
         });
-        const read = (ledger: Ledger["Service"]) => take(ledger, stream, 0).pipe(Effect.withTracer(originalTracer));
+        const read = (ledger: Ledger["Service"]) =>
+          take(ledger, stream, 0).pipe(Effect.withTracer(originalTracer));
 
         yield* Effect.gen(function* () {
           const ledger = yield* Ledger;
@@ -110,7 +126,9 @@ it.effect(
           ).toEqual(moves.map(({ expected }) => expected));
         }).pipe(
           Effect.provide(
-            LedgerMiddleware.wrap(FixtureBuildStamp).pipe(Layer.provide(Layer.merge(MemoryLedger.layer(), stamp))),
+            LedgerMiddleware.wrap(FixtureBuildStamp).pipe(
+              Layer.provide(Layer.merge(MemoryLedger.layer(), stamp)),
+            ),
             { local: true },
           ),
         );
@@ -132,7 +150,9 @@ it.effect(
 
       const a = source(firstBuild);
       const first = yield* watching;
-      const stampA = yield* Effect.sync(() => startFixtureWriter(a.compute)).pipe(Effect.withTracer(first.tracer));
+      const stampA = yield* Effect.sync(() => startFixtureWriter(a.compute)).pipe(
+        Effect.withTracer(first.tracer),
+      );
       expect(a.reads(), "BS1 A: source read before any Layer build").toBe(1);
       a.useDecoy();
       yield* schedule("a1", firstBuild, stampA, first).pipe(Effect.withTracer(first.tracer));
@@ -143,10 +163,14 @@ it.effect(
 
       const b = source(secondBuild);
       const last = yield* watching;
-      const stampB = yield* Effect.sync(() => startFixtureWriter(b.compute)).pipe(Effect.withTracer(last.tracer));
+      const stampB = yield* Effect.sync(() => startFixtureWriter(b.compute)).pipe(
+        Effect.withTracer(last.tracer),
+      );
       expect(b.reads(), "BS1 B: independently read its source before any Layer build").toBe(1);
       b.useDecoy();
       yield* schedule("b1", secondBuild, stampB, last).pipe(Effect.withTracer(last.tracer));
-      expect([a.reads(), b.reads()], "BS1 A and B: one source read each after all writes").toEqual([1, 1]);
+      expect([a.reads(), b.reads()], "BS1 A and B: one source read each after all writes").toEqual([
+        1, 1,
+      ]);
     }),
 );

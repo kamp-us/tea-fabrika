@@ -4,6 +4,7 @@ import { LANE } from "@kampus/pipeline/stages/traced";
 import type { Entry, Fact } from "@kampus/pipeline/tickets/ticket";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { MIN, T0 } from "./t117.ts";
 import { shownOf, type TicketRow } from "./view.ts";
@@ -152,9 +153,10 @@ describe("the ticket view's spans under its steps", () => {
     const oneRow = readsDrawing(one.s, one.reads, 1);
     const manyRows = readsDrawing(many.s, many.reads, ROWS);
     // Each row past the first may look up a span or two, never walk the record's 3,216.
-    expect(manyRows, `${ROWS} rows read ${manyRows} spans; 1 row read ${oneRow}`).toBeLessThanOrEqual(
-      oneRow + 2 * (ROWS - 1),
-    );
+    expect(
+      manyRows,
+      `${ROWS} rows read ${manyRows} spans; 1 row read ${oneRow}`,
+    ).toBeLessThanOrEqual(oneRow + 2 * (ROWS - 1));
   });
 
   it("reads none of the record again on a second redraw of the same state", () => {
@@ -178,7 +180,13 @@ const GONE = "f".repeat(16);
 const hexId = (n: number): string => n.toString(16).padStart(16, "0");
 
 /** A span of the lane's record, a millisecond long. */
-const spanAt = (id: string, parent: string | null, name: string, start: number, tags: Span["tags"] = {}): Span => ({
+const spanAt = (
+  id: string,
+  parent: string | null,
+  name: string,
+  start: number,
+  tags: Span["tags"] = {},
+): Span => ({
   ...BASE,
   span: id,
   parent,
@@ -193,7 +201,10 @@ const recordWith = (others: readonly Span[]): JobTrace => ({
   trace: LANE_A,
   job: null,
   runs: [],
-  spans: [{ ...spanAt(STEP_ID, null, "run a step", T0, { [LANE.run]: runOf(0) }), end: T0 + MIN }, ...others],
+  spans: [
+    { ...spanAt(STEP_ID, null, "run a step", T0, { [LANE.run]: runOf(0) }), end: T0 + MIN },
+    ...others,
+  ],
   steps: [],
   opened: [],
 });
@@ -207,7 +218,11 @@ const callsUnder = (n: number): readonly Span[] =>
   );
 
 /** A ticket of one step, its lane's record read, then these Msgs. */
-const readThen = (record: JobTrace, more: readonly TraceMsg[] = [], timeline: readonly Entry[] = ticketOf(1)): Model =>
+const readThen = (
+  record: JobTrace,
+  more: readonly TraceMsg[] = [],
+  timeline: readonly Entry[] = ticketOf(1),
+): Model =>
   foldEvents(trace, ctx, null, [
     { type: "ticket", number: NUMBER },
     { type: "facts", number: NUMBER, timeline },
@@ -220,14 +235,17 @@ const rowsOf = (s: Model): readonly TicketRow[] => shownOf(s).ticket?.lanes.at(-
 
 describe("a lane's record read again", () => {
   it("with spans under a step that had none, the step row opens: a second got is indexed anew", () => {
-    const five = Array.from({ length: 5 }, (_, i) => spanAt(hexId(16 + i), STEP_ID, "turn", T0 + i));
+    const five = Array.from({ length: 5 }, (_, i) =>
+      spanAt(hexId(16 + i), STEP_ID, "turn", T0 + i),
+    );
     const { steps } = foldEvents(trace, ctx, null, [
       { type: "ticket", number: NUMBER },
       { type: "facts", number: NUMBER, timeline: ticketOf(1) },
       { type: "got", trace: recordWith([]) },
       { type: "got", trace: recordWith(five) },
     ]);
-    const stepOf = (s: Model | undefined) => (s === undefined ? undefined : rowsOf(s).find((r) => r.kind === "step"));
+    const stepOf = (s: Model | undefined) =>
+      s === undefined ? undefined : rowsOf(s).find((r) => r.kind === "step");
     expect(stepOf(steps[2]?.next)).toMatchObject({ run: runOf(0), opens: false });
     expect(stepOf(steps[3]?.next)).toMatchObject({ run: runOf(0), opens: true });
   });
@@ -282,7 +300,9 @@ describe("a step's calls row, open", () => {
           [1, 2, 3, 4].map(() => callsOpen(n)),
           cap,
         );
-        expect(once, `${4 * n} once: ${once} units; ${n} four times: ${four} units`).toBeLessThan(2 * four);
+        expect(once, `${4 * n} once: ${once} units; ${n} four times: ${four} units`).toBeLessThan(
+          2 * four,
+        );
       }),
       { seed: 119120, numRuns: 6 },
     );
@@ -331,8 +351,9 @@ describe("ticket 117's record: 76,185 spans, almost all under a parent that is g
     }, PER_SPAN * record.spans.length);
     // Not a vacuous pass: the step opens, and its 20 spans are drawn, none of the orphans.
     expect(rows.filter((r) => r.kind === "span").length).toBe(20);
-    expect(work, `a read and two redraws: ${work} units for ${record.spans.length} spans`).toBeLessThanOrEqual(
-      PER_SPAN * record.spans.length,
-    );
+    expect(
+      work,
+      `a read and two redraws: ${work} units for ${record.spans.length} spans`,
+    ).toBeLessThanOrEqual(PER_SPAN * record.spans.length);
   }, 120_000);
 });

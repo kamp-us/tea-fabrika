@@ -1,5 +1,6 @@
 import { Clock, Context, DateTime, Duration, Effect, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
+
 import type { Listed } from "../Program.ts";
 import * as Tool from "../Tool.ts";
 import { Ref } from "./schemas.ts";
@@ -23,12 +24,19 @@ export type Link = typeof Link.Type;
 export const KeptRef = Schema.declare(Schema.is(Ref));
 
 /** A timer as its process keeps it: its ref, its point in epoch millis by the app's `Clock`, and the span it was started in. */
-export const Timer = Schema.Struct({ ref: KeptRef, at: Schema.Finite, link: Schema.optionalKey(Link) });
+export const Timer = Schema.Struct({
+  ref: KeptRef,
+  at: Schema.Finite,
+  link: Schema.optionalKey(Link),
+});
 
 export type Timer = typeof Timer.Type;
 
 /** What a step or an init did to the timers, net of itself: the timers it started and kept, and the refs it canceled. */
-export const Changes = Schema.Struct({ started: Schema.Array(Timer), canceled: Schema.Array(KeptRef) });
+export const Changes = Schema.Struct({
+  started: Schema.Array(Timer),
+  canceled: Schema.Array(KeptRef),
+});
 
 export type Changes = typeof Changes.Type;
 
@@ -74,7 +82,11 @@ const mintTimer = (when: When): Effect.Effect<Started> =>
   }));
 
 /** A start inside a step: a tool the core declares, so its ref and its point are kept on the journal, and a step run again gets both back. */
-const startTool = Tool.make("program.startTimer", { parameters: When, success: Started, execute: mintTimer });
+const startTool = Tool.make("program.startTimer", {
+  parameters: When,
+  success: Started,
+  execute: mintTimer,
+});
 
 /** The buffer of the step or init a call runs in, or a defect: outputs and plain code have no timers. */
 const bufferOf = (context: Context.Context<never>): Effect.Effect<StepBuffer> => {
@@ -89,7 +101,9 @@ const bufferOf = (context: Context.Context<never>): Effect.Effect<StepBuffer> =>
  * Sets a timer on the step's own process. In a step it is a use, whose answer is kept at once; in an init, which has no uses, it is minted at
  * the call and kept only with the init's writes. Either way the timer joins the process's timers when the body ends well.
  */
-export const startTimer = (when: DateTime.DateTime | Duration.Input): Effect.Effect<Ref, never, Listed<Timeout>> =>
+export const startTimer = (
+  when: DateTime.DateTime | Duration.Input,
+): Effect.Effect<Ref, never, Listed<Timeout>> =>
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.gen(function* () {
       const buffer = yield* bufferOf(context);
@@ -97,7 +111,9 @@ export const startTimer = (when: DateTime.DateTime | Duration.Input): Effect.Eff
       const started =
         Context.getOrUndefined(context, UsesKey) === undefined
           ? yield* mintTimer(asked).pipe(
-              Effect.withSpan("program.startTimer", { attributes: { "kalfa.program.name": buffer.program } }),
+              Effect.withSpan("program.startTimer", {
+                attributes: { "kalfa.program.name": buffer.program },
+              }),
             )
           : yield* startTool(asked);
 
@@ -112,13 +128,16 @@ export const cancelTimer = (ref: Ref): Effect.Effect<void, never, Listed<Timeout
   Effect.contextWith((context: Context.Context<never>) =>
     Effect.flatMap(bufferOf(context), (buffer) =>
       Effect.sync(() => buffer.cancel(ref)).pipe(
-        Effect.withSpan("program.cancelTimer", { attributes: { "kalfa.program.name": buffer.program } }),
+        Effect.withSpan("program.cancelTimer", {
+          attributes: { "kalfa.program.name": buffer.program },
+        }),
       ),
     ),
   );
 
 /** A process's timers, earliest first, ties in start order: the Model keeps them in start order, and the sort is stable. */
-const byPoint = (timers: ReadonlyArray<Timer>): ReadonlyArray<Timer> => timers.toSorted((a, b) => a.at - b.at);
+const byPoint = (timers: ReadonlyArray<Timer>): ReadonlyArray<Timer> =>
+  timers.toSorted((a, b) => a.at - b.at);
 
 /** The timers due at `now`, earliest first, ties in start order. */
 export const due = (timers: ReadonlyArray<Timer>, now: number): ReadonlyArray<Timer> =>
@@ -135,4 +154,5 @@ export const applied = (timers: ReadonlyArray<Timer>, changes: Changes): Readonl
 ];
 
 /** The message a due timer sends, made from what the Model keeps. */
-export const timeoutOf = (timer: Timer): Timeout => Timeout.make({ ref: timer.ref, at: DateTime.makeUnsafe(timer.at) });
+export const timeoutOf = (timer: Timer): Timeout =>
+  Timeout.make({ ref: timer.ref, at: DateTime.makeUnsafe(timer.at) });

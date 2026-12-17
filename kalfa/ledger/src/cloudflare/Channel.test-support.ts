@@ -10,6 +10,7 @@
 // The wakes go the other way (ticket 2089): `readers` is the app's Waker of the stand-in, which reaches each reader that joined it by its name, its call
 // through `structuredClone`, as another object's `woken` method gets it.
 import { Effect, Layer, Schema } from "effect";
+
 import type { Calls } from "./LedgerObject.ts";
 import * as Reader from "./Reader.ts";
 import * as Waker from "./Waker.ts";
@@ -63,7 +64,10 @@ interface Held {
 const encoder = new TextEncoder();
 
 /** A byte stream (`type: "bytes"`) that gives one chunk a pull, then closes, or errors when `breaks`. Each chunk is copied, since a byte stream takes it. */
-const byteBody = (chunks: ReadonlyArray<Uint8Array>, breaks = false): ReadableStream<Uint8Array> => {
+const byteBody = (
+  chunks: ReadonlyArray<Uint8Array>,
+  breaks = false,
+): ReadableStream<Uint8Array> => {
   let at = 0;
 
   return new ReadableStream({
@@ -116,7 +120,9 @@ export const channel = (calls: Calls, world: Readers = readers()): Effect.Effect
     const names: Array<string> = [];
     const sent: Array<{ readonly method: Method; readonly record: unknown }> = [];
     const overrides: Partial<Record<Method, Array<Override>>> = {};
-    const holds: Partial<Record<Method, Array<{ readonly gate: Promise<void>; readonly answered: () => void }>>> = {};
+    const holds: Partial<
+      Record<Method, Array<{ readonly gate: Promise<void>; readonly answered: () => void }>>
+    > = {};
     let running = 0;
 
     /** The object's side of one call: a stand-in answer, or the method run on a clone of the record, its answer carried back. */
@@ -229,7 +235,9 @@ export const readers = (options?: { readonly drop?: boolean }): Readers => {
 
       const reader = joined.get(name);
 
-      return reader === undefined || options?.drop === true ? Effect.void : reader.woken(structuredClone(call));
+      return reader === undefined || options?.drop === true
+        ? Effect.void
+        : reader.woken(structuredClone(call));
     }),
     reader: (name) =>
       Layer.effect(

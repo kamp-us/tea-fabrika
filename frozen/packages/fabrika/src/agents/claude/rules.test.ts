@@ -3,9 +3,11 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import type { Sub } from "@demlik/tea";
 import { Effect, Schema, Stream } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { createDraft, type DraftRun, NotStarted, openLive, sdkRunner } from "./draft.ts";
 import {
   AGENTS_MD,
@@ -24,7 +26,9 @@ describe("a run that reads the folder's own rules", () => {
       settings: {
         disableClaudeAiConnectors: true,
         pluginConfigs: {
-          "cc-plugin-agents-md@builtin": { options: { instructionFiles: "claude-md-and-agents-md" } },
+          "cc-plugin-agents-md@builtin": {
+            options: { instructionFiles: "claude-md-and-agents-md" },
+          },
         },
       },
     });
@@ -47,14 +51,18 @@ describe("options that would load more than the rule files are refused", () => {
   });
 
   it("refuses the project's settings without the empty folder, or with another folder", () => {
-    expect(settingsRefusal({ settingSources: ["project"] })).toContain("projectConfigRoot is not set");
-    expect(settingsRefusal({ settingSources: ["project"], projectConfigRoot: "/srv/repo" })).toContain(
-      "/srv/repo, not /var/empty",
+    expect(settingsRefusal({ settingSources: ["project"] })).toContain(
+      "projectConfigRoot is not set",
     );
+    expect(
+      settingsRefusal({ settingSources: ["project"], projectConfigRoot: "/srv/repo" }),
+    ).toContain("/srv/repo, not /var/empty");
   });
 
   it("refuses the user's and the local settings, beside the rules or alone", () => {
-    expect(settingsRefusal({ ...ownRules({}), settingSources: ["project", "local"] })).toContain("names local");
+    expect(settingsRefusal({ ...ownRules({}), settingSources: ["project", "local"] })).toContain(
+      "names local",
+    );
     expect(settingsRefusal({ settingSources: ["user"] })).toContain("names user");
   });
 
@@ -86,7 +94,10 @@ describe("a live run whose options are refused starts nothing", () => {
       agent: null,
       folder: null,
     };
-    const msgs = sdkRunner(draft, () => bad)({ id: "probe", type: "probe", deps: run } as Sub<"probe", DraftRun>);
+    const msgs = sdkRunner(
+      draft,
+      () => bad,
+    )({ id: "probe", type: "probe", deps: run } as Sub<"probe", DraftRun>);
     const [first] = await Effect.runPromise(Stream.runCollect(Stream.take(msgs, 1)));
     expect(first).toMatchObject({ type: "probe_failed" });
     expect(first?.type === "probe_failed" ? first.error : "").toBe(settingsRefusal(bad));
@@ -118,11 +129,14 @@ describe("the empty folder a run reads settings from", () => {
   });
 
   // Root writes in any folder, so on root a read-only folder is refused too.
-  it.skipIf(process.getuid?.() === 0)("is let through when it is there, empty and read-only", () => {
-    mkdirSync(ready);
-    chmodSync(ready, 0o555);
-    expect(emptyFolderRefusal(ready)).toBeNull();
-  });
+  it.skipIf(process.getuid?.() === 0)(
+    "is let through when it is there, empty and read-only",
+    () => {
+      mkdirSync(ready);
+      chmodSync(ready, 0o555);
+      expect(emptyFolderRefusal(ready)).toBeNull();
+    },
+  );
 });
 
 // ---------------------------------------------------------------- the lint rule
@@ -182,8 +196,13 @@ describe("pnpm lint refuses the combination anywhere but rules.ts", () => {
   afterAll(() => rmSync(plant, { recursive: true, force: true }));
 
   it("refuses each way of loading the project's settings, and lets the safe ones through", () => {
-    writeFileSync(join(plant, "planted.ts"), [...PRELUDE, ...PLANTED.map(([line]) => line)].join("\n"));
-    const want = PLANTED.flatMap(([, refused], i) => (refused ? [`planted.ts:${PRELUDE.length + i + 1}`] : [])).sort();
+    writeFileSync(
+      join(plant, "planted.ts"),
+      [...PRELUDE, ...PLANTED.map(([line]) => line)].join("\n"),
+    );
+    const want = PLANTED.flatMap(([, refused], i) =>
+      refused ? [`planted.ts:${PRELUDE.length + i + 1}`] : [],
+    ).sort();
     expect(fires([join(plant, "planted.ts")])).toEqual(want);
   });
 

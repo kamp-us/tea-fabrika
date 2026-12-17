@@ -6,6 +6,7 @@ import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { InputId } from "../../Id.ts";
 import { from, W, X } from "../../processes/Process.test-support.ts";
@@ -48,7 +49,8 @@ type Busy = (typeof BUSY)[number];
 
 type Begin = typeof SupervisorMsg.cases.begin.Type;
 
-const apply = (model: Supervision, msg: SupervisorMsg): Supervision => applyCell(supervisor, model, msg)[0];
+const apply = (model: Supervision, msg: SupervisorMsg): Supervision =>
+  applyCell(supervisor, model, msg)[0];
 
 const boot = (process: string): Supervision =>
   supervisor.init(null, { policy: POLICY, process, name: NAME, build: BUILD, at: 0 })[0];
@@ -67,7 +69,13 @@ const idleAfter = (process: string, cycles: number): Supervision => {
   for (let i = 0; i < cycles; i++) {
     model = apply(
       model,
-      SupervisorMsg.cases.begin.make({ process, letter: `${process}/cycle${i}`, build: BUILD, phase: "saved", at: i }),
+      SupervisorMsg.cases.begin.make({
+        process,
+        letter: `${process}/cycle${i}`,
+        build: BUILD,
+        phase: "saved",
+        at: i,
+      }),
     );
     model = apply(model, SupervisorMsg.cases.finished.make({ seq: openSeq(model) }));
   }
@@ -85,9 +93,18 @@ const receiptFor = (letter: string, process: string) => ({
   process,
 });
 
-const crashed = (phase: "step" | "saved_letter") => ({ _tag: "crashed" as const, phase, error: "TypeError" });
+const crashed = (phase: "step" | "saved_letter") => ({
+  _tag: "crashed" as const,
+  phase,
+  error: "TypeError",
+});
 
-const opened = (model: Supervision, process: string, letter: string, phase: "fresh" | "saved"): Supervision =>
+const opened = (
+  model: Supervision,
+  process: string,
+  letter: string,
+  phase: "fresh" | "saved",
+): Supervision =>
   apply(model, SupervisorMsg.cases.begin.make({ process, letter, build: BUILD, phase, at: 0 }));
 
 /** A saved attempt that threw: the exit is being written. */
@@ -133,7 +150,11 @@ const busy = (model: Supervision, tag: Busy, process: string, letter: string): S
             load: "load-1",
             program: PROGRAM,
             was: model.build,
-            checkpoint: { saved: { v: 1, build: "build-b", model: null, after: 0 }, turn: null, cmds: [] },
+            checkpoint: {
+              saved: { v: 1, build: "build-b", model: null, after: 0 },
+              turn: null,
+              cmds: [],
+            },
             from: 1,
             ran: [],
             origin: from({ build: "build-b" }),
@@ -170,7 +191,10 @@ const busy = (model: Supervision, tag: Busy, process: string, letter: string): S
     }
     case "writing_dead": {
       const limited = apply(model, SupervisorMsg.cases.limited.make({ maxDeliveries: 1 }));
-      const received = apply(limited, SupervisorMsg.cases.received.make({ receipt: receiptFor(letter, process) }));
+      const received = apply(
+        limited,
+        SupervisorMsg.cases.received.make({ receipt: receiptFor(letter, process) }),
+      );
       const checking = opened(received, process, letter, "fresh");
 
       return apply(
@@ -189,7 +213,10 @@ const busy = (model: Supervision, tag: Busy, process: string, letter: string): S
     case "writing_down":
       return exited(model, process, letter, true);
     case "waiting_recovery":
-      return apply(exited(model, process, letter, true), SupervisorMsg.cases.down_written.make({ process }));
+      return apply(
+        exited(model, process, letter, true),
+        SupervisorMsg.cases.down_written.make({ process }),
+      );
     case "waiting_start":
       return exited(model, process, letter, false);
     case "checkpointing": {
@@ -198,7 +225,10 @@ const busy = (model: Supervision, tag: Busy, process: string, letter: string): S
       const id = j._tag === "waiting_start" ? j.request.id : "";
       const at = j._tag === "waiting_start" && j.timing._tag === "scheduled" ? j.timing.until : 0;
 
-      return apply(waiting, SupervisorMsg.cases.started.make({ id, process: process === X ? W : X, at }));
+      return apply(
+        waiting,
+        SupervisorMsg.cases.started.make({ id, process: process === X ? W : X, at }),
+      );
     }
   }
 };
@@ -216,7 +246,13 @@ const begins = fc
   })
   .map(({ process, cycles, init, text, build, phase, at }) => ({
     cycles,
-    msg: SupervisorMsg.cases.begin.make({ process, letter: init ? `${process}/init` : text, build, phase, at }),
+    msg: SupervisorMsg.cases.begin.make({
+      process,
+      letter: init ? `${process}/init` : text,
+      build,
+      phase,
+      at,
+    }),
   }));
 
 /** Where the earlier journal sits: on the begin's own process, or on another. */
@@ -235,7 +271,11 @@ const taken = begins.map(({ cycles, msg }): Case => ({
 const idleOther = fc
   .tuple(begins, fcProcessIds)
   .filter(([{ msg }, other]) => other !== msg.process)
-  .map(([{ cycles, msg }, other]): Case => ({ name: "idle/other", model: idleAfter(other, cycles), msg }));
+  .map(([{ cycles, msg }, other]): Case => ({
+    name: "idle/other",
+    model: idleAfter(other, cycles),
+    msg,
+  }));
 
 /** Every busy journal, its work on the begin's process or another and on a letter other than the begin's. */
 const refused = fc

@@ -1,4 +1,16 @@
-import { Cause, Clock, DateTime, Duration, Effect, Option, Pull, Schedule, Stream, type Tracer } from "effect";
+import {
+  Cause,
+  Clock,
+  DateTime,
+  Duration,
+  Effect,
+  Option,
+  Pull,
+  Schedule,
+  Stream,
+  type Tracer,
+} from "effect";
+
 import { Journal } from "../Journal.ts";
 import { Restart, Stop, Supervisor, TakenOver } from "../Supervisor.ts";
 import { isTakenOver } from "./exit.ts";
@@ -49,7 +61,8 @@ class Watch {
 }
 
 /** A defect's class, never its message. */
-const defectClass = (cause: Cause.Cause<unknown>): string => classOf(cause.reasons.find(Cause.isDieReason)?.defect);
+const defectClass = (cause: Cause.Cause<unknown>): string =>
+  classOf(cause.reasons.find(Cause.isDieReason)?.defect);
 
 /**
  * One supervised process, as a stream: it opens one journal under its journal key and pumps its input into one feed, then lives one life
@@ -98,7 +111,9 @@ export const runSupervised = (
 
                 const reason: Defect = { _tag: "defect", class: defectClass(cause) };
 
-                return Stream.unwrap(Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)));
+                return Stream.unwrap(
+                  Effect.andThen(hooks.down(pid, reason), restartAfter(cause, pid, reason)),
+                );
               }),
             );
           }),
@@ -109,7 +124,9 @@ export const runSupervised = (
         Stream.unwrap(
           DateTime.now.pipe(
             Effect.flatMap((at) =>
-              supervisor.record(TakenOver.make({ program: parts.name, process: hooks.name, pid, at })),
+              supervisor.record(
+                TakenOver.make({ program: parts.name, process: hooks.name, pid, at }),
+              ),
             ),
             Effect.as(Stream.failCause(cause)),
           ),
@@ -155,20 +172,28 @@ export const runSupervised = (
                     Effect.as(life()),
                   );
 
-                return hooks.decided(pid, true).pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(record));
+                return hooks
+                  .decided(pid, true)
+                  .pipe(Effect.andThen(Effect.sleep(wait)), Effect.andThen(record));
               },
-              onFailure: (failed) => Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
+              onFailure: (failed) =>
+                Effect.andThen(hooks.decided(pid, false), Effect.failCause(failed)),
               onDone: () =>
-                hooks
-                  .decided(pid, false)
-                  .pipe(
-                    Effect.andThen(
-                      supervisor.record(
-                        Stop.make({ program: parts.name, process: hooks.name, pid, restarts, reason, at }),
-                      ),
+                hooks.decided(pid, false).pipe(
+                  Effect.andThen(
+                    supervisor.record(
+                      Stop.make({
+                        program: parts.name,
+                        process: hooks.name,
+                        pid,
+                        restarts,
+                        reason,
+                        at,
+                      }),
                     ),
-                    Effect.as(Stream.failCause(cause)),
                   ),
+                  Effect.as(Stream.failCause(cause)),
+                ),
             }),
           );
         });

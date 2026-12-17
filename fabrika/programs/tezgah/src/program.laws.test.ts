@@ -57,9 +57,12 @@ import {
 import * as fc from "fast-check";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -96,7 +99,9 @@ const typeId = (prefix: string, n: number): string => {
   return `${prefix}_${suffix}`;
 };
 
-type Node = string | { readonly dir: string; readonly parts: ReadonlyArray<{ percent: number; inner: Node }> };
+type Node =
+  | string
+  | { readonly dir: string; readonly parts: ReadonlyArray<{ percent: number; inner: Node }> };
 
 const isNode = (u: unknown): u is Node =>
   Predicate.isString(u) ||
@@ -186,7 +191,12 @@ const near = (a: Rect | undefined, b: Rect, label: string) => {
 type Cmd = { readonly _tag: string; readonly [key: string]: unknown };
 
 type Waiting =
-  | { readonly _tag: "attach"; readonly workspace: number; readonly tile: string; readonly cmd: Cmd }
+  | {
+      readonly _tag: "attach";
+      readonly workspace: number;
+      readonly tile: string;
+      readonly cmd: Cmd;
+    }
   | {
       readonly _tag: "split";
       readonly from: string;
@@ -263,7 +273,12 @@ const take = (p: Stepper, w: World, msg: unknown, saved: boolean) => {
   }
 
   // SAFETY: an empty array holds no Cmd, so it is a list of any type.
-  return { before, after: w.view, result: { _tag: s._tag, reason: s.reason }, cmds: [] as ReadonlyArray<Cmd> };
+  return {
+    before,
+    after: w.view,
+    result: { _tag: s._tag, reason: s.reason },
+    cmds: [] as ReadonlyArray<Cmd>,
+  };
 };
 
 const via = { _tag: "key", keys: "ctrl+b %" };
@@ -347,7 +362,12 @@ const move = (p: Stepper, w: World, kind: Kind, pick: number): Event | null => {
         w.waiting.push(waiting);
       }
 
-      return { move: `split ${dir} ${from} -> ${tile}`, ...e, from, ...(waiting === undefined ? {} : { waiting }) };
+      return {
+        move: `split ${dir} ${from} -> ${tile}`,
+        ...e,
+        from,
+        ...(waiting === undefined ? {} : { waiting }),
+      };
     }
 
     case "reattach": {
@@ -359,7 +379,12 @@ const move = (p: Stepper, w: World, kind: Kind, pick: number): Event | null => {
 
       return {
         move: `reattach ${n}`,
-        ...take(p, w, { ...Tag.cases.attach.make({}), workspace: n, tile: typeId("tile", w.next++) }, false),
+        ...take(
+          p,
+          w,
+          { ...Tag.cases.attach.make({}), workspace: n, tile: typeId("tile", w.next++) },
+          false,
+        ),
       };
     }
 
@@ -394,7 +419,12 @@ const move = (p: Stepper, w: World, kind: Kind, pick: number): Event | null => {
 
         return {
           move: `refuse ${waiting.tile}`,
-          ...take(p, w, { ...Tag.cases.start_child_err.make({}), cmd: waiting.cmd, error, at: w.at }, true),
+          ...take(
+            p,
+            w,
+            { ...Tag.cases.start_child_err.make({}), cmd: waiting.cmd, error, at: w.at },
+            true,
+          ),
           waiting,
           answer: "refused",
         };
@@ -405,7 +435,12 @@ const move = (p: Stepper, w: World, kind: Kind, pick: number): Event | null => {
 
       return {
         move: `${answer} ${waiting.tile}`,
-        ...take(p, w, { ...Tag.cases.start_child_ok.make({}), cmd: waiting.cmd, value, at: w.at }, true),
+        ...take(
+          p,
+          w,
+          { ...Tag.cases.start_child_ok.make({}), cmd: waiting.cmd, value, at: w.at },
+          true,
+        ),
         waiting,
         answer,
       };
@@ -506,7 +541,10 @@ const tape = (kinds: ReadonlyArray<Kind>, most: number) =>
   );
 
 /** Runs one tape from the real init, with workspace 1 attached first, and hands every event to `each`. */
-const walk = (p: Stepper, cmds: Iterable<fc.Command<{ events: Array<Event> }, { p: Stepper; w: World }>>) => {
+const walk = (
+  p: Stepper,
+  cmds: Iterable<fc.Command<{ events: Array<Event> }, { p: Stepper; w: World }>>,
+) => {
   const w = begin(p);
   const events: Array<Event> = [];
   const first = move(p, w, "attach", 0);
@@ -535,13 +573,26 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
         fc.assert(
           fc.property(
             tape(
-              ["split_right", "split_down", "answer", "refuse", "attach", "close", "close_waiting", "close_waiting"],
+              [
+                "split_right",
+                "split_down",
+                "answer",
+                "refuse",
+                "attach",
+                "close",
+                "close_waiting",
+                "close_waiting",
+              ],
               40,
             ),
             (cmds) => {
               const events = walk(p, cmds);
               expect(
-                Arr.map(events.slice(0, 2), (e) => [e.result._tag, starts(e.cmds).length, live(e.after).length]),
+                Arr.map(events.slice(0, 2), (e) => [
+                  e.result._tag,
+                  starts(e.cmds).length,
+                  live(e.after).length,
+                ]),
                 "L6: each walk's attach asks for one start and shows nothing, and its answer makes workspace 1's one tile",
               ).toEqual([
                 ["stepped", 1, 0],
@@ -552,22 +603,29 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                 if (Str.startsWith("split")(e.move) && e.waiting !== undefined) {
                   seen.asked++;
                   expect(e.result._tag, `L6: ${e.move} is taken`).toBe("stepped");
-                  expect(e.after, `L6: ${e.move} changes no view before its start answers`).toEqual(e.before);
-                  expect(starts(e.cmds), `L6: ${e.move} asks for one start`).toHaveLength(1);
-                  expect(live(e.after), `L6: ${e.move}'s tile is not on any workspace yet`).not.toContain(
-                    e.waiting.tile,
+                  expect(e.after, `L6: ${e.move} changes no view before its start answers`).toEqual(
+                    e.before,
                   );
+                  expect(starts(e.cmds), `L6: ${e.move} asks for one start`).toHaveLength(1);
+                  expect(
+                    live(e.after),
+                    `L6: ${e.move}'s tile is not on any workspace yet`,
+                  ).not.toContain(e.waiting.tile);
                 }
 
                 if (e.waiting?._tag === "split" && e.answer === "refused") {
                   seen.dropped++;
-                  expect(e.after, `L6: ${e.move} drops the split and changes nothing`).toEqual(e.before);
+                  expect(e.after, `L6: ${e.move} drops the split and changes nothing`).toEqual(
+                    e.before,
+                  );
                 }
 
                 if (e.waiting?._tag === "split" && e.answer === "started") {
                   seen.placed++;
                   const { tile, dir, cmd, space: home } = e.waiting;
-                  const was = Option.getOrUndefined(Arr.findFirst(e.before.workspaces, (s) => s.id === home));
+                  const was = Option.getOrUndefined(
+                    Arr.findFirst(e.before.workspaces, (s) => s.id === home),
+                  );
                   // Plan amendment (a): a split whose tile was closed while its start waited is placed
                   // after the workspace's focused tile instead.
                   const gone = !live(e.before).includes(e.waiting.from);
@@ -575,7 +633,9 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                   const from = gone ? was!.focus : e.waiting.from;
                   const now = spaceWith(e.after, tile);
                   expect(was, `L6: ${e.waiting.from}'s workspace is still there`).toBeDefined();
-                  expect(now?.id, `L6: ${tile} joins the split's workspace, never lost`).toBe(was?.id);
+                  expect(now?.id, `L6: ${tile} joins the split's workspace, never lost`).toBe(
+                    was?.id,
+                  );
                   const old = rects(was!.layout);
                   const fresh = rects(now!.layout);
                   const r = old.get(from)!;
@@ -583,10 +643,21 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                   const half =
                     dir === "right"
                       ? { kept: { ...r, w: r.w / 2 }, made: { ...r, x: r.x + r.w / 2, w: r.w / 2 } }
-                      : { kept: { ...r, h: r.h / 2 }, made: { ...r, y: r.y + r.h / 2, h: r.h / 2 } };
+                      : {
+                          kept: { ...r, h: r.h / 2 },
+                          made: { ...r, y: r.y + r.h / 2, h: r.h / 2 },
+                        };
 
-                  near(fresh.get(from), half.kept, `L6: ${from} keeps the first half after a split ${dir}`);
-                  near(fresh.get(tile), half.made, `L6: ${tile} takes the second half, after ${from}`);
+                  near(
+                    fresh.get(from),
+                    half.kept,
+                    `L6: ${from} keeps the first half after a split ${dir}`,
+                  );
+                  near(
+                    fresh.get(tile),
+                    half.made,
+                    `L6: ${tile} takes the second half, after ${from}`,
+                  );
 
                   for (const [other, rect] of old) {
                     if (other !== from) {
@@ -600,7 +671,9 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                   );
                   expect(now?.focus, "L6: focus moves to the new tile").toBe(tile);
                   expect(now?.recent[0], "L6: the new tile is the newest in recent").toBe(tile);
-                  const made = Option.getOrUndefined(Arr.findFirst(e.after.tiles, (t) => t.id === tile));
+                  const made = Option.getOrUndefined(
+                    Arr.findFirst(e.after.tiles, (t) => t.id === tile),
+                  );
                   expect(
                     made,
                     "L6: the new tile shows the started process, as tezgah's child, with no cursor",
@@ -610,24 +683,36 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                     child: true,
                     cursor: null,
                   });
-                  expect(new Set(Arr.map(e.after.tiles, (t) => t.n)).size, "L6: each tile has its own t<n>").toBe(
-                    e.after.tiles.length,
-                  );
+                  expect(
+                    new Set(Arr.map(e.after.tiles, (t) => t.n)).size,
+                    "L6: each tile has its own t<n>",
+                  ).toBe(e.after.tiles.length);
 
                   for (const space of e.after.workspaces) {
                     if (space.id !== now?.id) {
                       expect(space, "L6: another workspace is untouched").toEqual(
-                        Option.getOrUndefined(Arr.findFirst(e.before.workspaces, (s) => s.id === space.id)),
+                        Option.getOrUndefined(
+                          Arr.findFirst(e.before.workspaces, (s) => s.id === space.id),
+                        ),
                       );
                     }
                   }
                 }
 
-                if (e.waiting?._tag === "attach" && e.answer !== undefined && e.answer !== "refused") {
+                if (
+                  e.waiting?._tag === "attach" &&
+                  e.answer !== undefined &&
+                  e.answer !== "refused"
+                ) {
                   seen.attached++;
                   const { workspace, tile } = e.waiting;
-                  const space = Option.getOrUndefined(Arr.findFirst(e.after.workspaces, (s) => s.n === workspace));
-                  expect(space, "L6: an attach's answer makes its workspace with its one tile, focused").toMatchObject({
+                  const space = Option.getOrUndefined(
+                    Arr.findFirst(e.after.workspaces, (s) => s.n === workspace),
+                  );
+                  expect(
+                    space,
+                    "L6: an attach's answer makes its workspace with its one tile, focused",
+                  ).toMatchObject({
                     layout: e.waiting.tile,
                     focus: e.waiting.tile,
                     recent: [e.waiting.tile],
@@ -669,7 +754,19 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
         const seen = { last: 0, heir: 0, kept: 0 };
         fc.assert(
           fc.property(
-            tape(["close", "close", "close_waiting", "split_right", "split_down", "answer", "answer", "attach"], 40),
+            tape(
+              [
+                "close",
+                "close",
+                "close_waiting",
+                "split_right",
+                "split_down",
+                "answer",
+                "answer",
+                "attach",
+              ],
+              40,
+            ),
             (cmds) => {
               for (const e of walk(p, cmds)) {
                 if (!Str.startsWith("close")(e.move) || e.from === undefined) {
@@ -690,16 +787,20 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
                 }
 
                 expect(e.result._tag, `L7: ${e.move} is taken`).toBe("stepped");
-                const now = Option.getOrThrow(Arr.findFirst(e.after.workspaces, (s) => s.id === space.id));
-                expect(order(now.layout), `L7: ${e.from} leaves and the rest keep their order`).toEqual(
-                  Arr.filter(was, (t) => t !== e.from),
+                const now = Option.getOrThrow(
+                  Arr.findFirst(e.after.workspaces, (s) => s.id === space.id),
                 );
+                expect(
+                  order(now.layout),
+                  `L7: ${e.from} leaves and the rest keep their order`,
+                ).toEqual(Arr.filter(was, (t) => t !== e.from));
                 const i = was.indexOf(e.from);
                 const heir = was[i + 1] ?? was[i - 1];
                 seen[space.focus === e.from ? "heir" : "kept"]++;
-                expect(now.focus, "L7: focus goes to the next open tile in reading order, else the one before").toBe(
-                  space.focus === e.from ? heir : space.focus,
-                );
+                expect(
+                  now.focus,
+                  "L7: focus goes to the next open tile in reading order, else the one before",
+                ).toBe(space.focus === e.from ? heir : space.focus);
                 expect(now.recent, "L7: recent drops the closed tile").not.toContain(e.from);
                 expect(
                   Arr.map(e.after.tiles, (t) => t.id),
@@ -725,17 +826,26 @@ describe("Desk S2a: tezgah's layout changes, at the program", () => {
         const seen = { child: 0, other: 0 };
         fc.assert(
           fc.property(
-            tape(["attach", "answer", "split_right", "split_down", "answer", "close", "close", "stop"], 30),
+            tape(
+              ["attach", "answer", "split_right", "split_down", "answer", "close", "close", "stop"],
+              30,
+            ),
             (cmds) => {
               for (const e of walk(p, cmds)) {
                 const stops = Arr.filter(e.cmds, (c) => c._tag === "stop_child");
 
-                if (!Str.startsWith("close")(e.move) || e.from === undefined || e.result._tag !== "stepped") {
+                if (
+                  !Str.startsWith("close")(e.move) ||
+                  e.from === undefined ||
+                  e.result._tag !== "stepped"
+                ) {
                   expect(stops, `L8: ${e.move} stops nothing`).toEqual([]);
                   continue;
                 }
 
-                const tile: Tile = Option.getOrThrow(Arr.findFirst(e.before.tiles, (t) => t.id === e.from));
+                const tile: Tile = Option.getOrThrow(
+                  Arr.findFirst(e.before.tiles, (t) => t.id === e.from),
+                );
                 seen[tile.child ? "child" : "other"]++;
                 expect(
                   Arr.map(stops, (c) => c["name"]),
@@ -815,7 +925,9 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
                 if (e !== null && kind === "reattach") {
                   // Plan amendment (b): an attach of a workspace that exists is taken and changes nothing.
                   seen["reattach"] = (seen["reattach"] ?? 0) + 1;
-                  expect(e.result, `L9: ${e.move} is taken, not refused`).toEqual({ _tag: "stepped" });
+                  expect(e.result, `L9: ${e.move} is taken, not refused`).toEqual({
+                    _tag: "stepped",
+                  });
                   expect(e.after, `L9: ${e.move} changes no view`).toEqual(e.before);
                   expect(JSON.stringify(w.model), `L9: ${e.move} changes no model`).toBe(model);
                   expect(e.cmds, `L9: ${e.move} starts nothing`).toEqual([]);
@@ -823,11 +935,19 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
                 }
 
                 if (e !== null && kind === "attach_reused") {
-                  const which = Str.includes("reusing live")(e.move) ? "attach_live" : "attach_waiting";
+                  const which = Str.includes("reusing live")(e.move)
+                    ? "attach_live"
+                    : "attach_waiting";
                   seen[which] = (seen[which] ?? 0) + 1;
-                  expect(e.result, `L9: ${e.move}`).toEqual({ _tag: "refused", reason: "id_reused" });
+                  expect(e.result, `L9: ${e.move}`).toEqual({
+                    _tag: "refused",
+                    reason: "id_reused",
+                  });
                   expect(e.after, "L9: a refused attach changes no view").toEqual(e.before);
-                  expect(JSON.stringify(w.model), "L9: a refused attach writes nothing to the model").toBe(model);
+                  expect(
+                    JSON.stringify(w.model),
+                    "L9: a refused attach writes nothing to the model",
+                  ).toBe(model);
                   expect(e.cmds, "L9: a refused attach starts nothing").toEqual([]);
                   continue;
                 }
@@ -837,12 +957,18 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
                 }
 
                 const want =
-                  w.view.workspaces.length === 0 ? "no_workspace" : kind === "reused" ? "id_reused" : "missing";
+                  w.view.workspaces.length === 0
+                    ? "no_workspace"
+                    : kind === "reused"
+                      ? "id_reused"
+                      : "missing";
 
                 seen[want] = (seen[want] ?? 0) + 1;
                 expect(e.result, `L9: ${e.move}`).toEqual({ _tag: "refused", reason: want });
                 expect(e.after, "L9: a refusal changes no view").toEqual(e.before);
-                expect(JSON.stringify(w.model), "L9: a refusal writes nothing to the model").toBe(model);
+                expect(JSON.stringify(w.model), "L9: a refusal writes nothing to the model").toBe(
+                  model,
+                );
                 expect(e.cmds, "L9: a refusal asks for nothing").toEqual([]);
               }
             },
@@ -865,7 +991,10 @@ describe("Desk S2a L9: tezgah refuses what names nothing", () => {
 
           for (const { pick } of picks) {
             const e = move(p, w, "unknown", pick)!;
-            expect(e.result, `L9: ${e.move} before any attach`).toEqual({ _tag: "refused", reason: "no_workspace" });
+            expect(e.result, `L9: ${e.move} before any attach`).toEqual({
+              _tag: "refused",
+              reason: "no_workspace",
+            });
           }
         }),
         { seed: SEED, numRuns: 50 },
@@ -915,7 +1044,11 @@ const Cursor = fc.oneof(
   fc.string({ minLength: 81, maxLength: 256 }),
 );
 
-const VIAS = [{ _tag: "key", keys: "ctrl+b o" }, { _tag: "click" }, { _tag: "key", keys: "f6" }] as const;
+const VIAS = [
+  { _tag: "key", keys: "ctrl+b o" },
+  { _tag: "click" },
+  { _tag: "key", keys: "f6" },
+] as const;
 
 const FocusPick = fc
   .record({
@@ -951,7 +1084,9 @@ const focusMove = (
   w: World,
   does: ReadonlyArray<string>,
   c: FocusPick,
-): (Event & { readonly to: string; readonly cursor: string | null; readonly far: boolean }) | null => {
+):
+  | (Event & { readonly to: string; readonly cursor: string | null; readonly far: boolean })
+  | null => {
   const tiles = live(w.view);
   const from = tiles[c.pick % Math.max(tiles.length, 1)];
   const space = from === undefined ? undefined : spaceWith(w.view, from);
@@ -984,7 +1119,14 @@ const focusMove = (
 
   w.at++;
 
-  return { move: `${name} ${from} -> ${to}`, ...take(p, w, msg, false), from, to, cursor: c.cursor, far };
+  return {
+    move: `${name} ${from} -> ${to}`,
+    ...take(p, w, msg, false),
+    from,
+    to,
+    cursor: c.cursor,
+    far,
+  };
 };
 
 /** A split that carries the cursor it leaves on `from` (plan amendment 9, point 3), picked in `w`. */
@@ -1000,14 +1142,24 @@ const splitMove = (p: Stepper, w: World, c: FocusPick) => {
   const tile = typeId("tile", w.next++);
   const space = spaceWith(w.view, from)?.id ?? "";
   w.at++;
-  const e = take(p, w, { ...Tag.cases.did.make({}), does: DOES[dir], from, via, tile, cursor: c.cursor }, false);
+  const e = take(
+    p,
+    w,
+    { ...Tag.cases.did.make({}), does: DOES[dir], from, via, tile, cursor: c.cursor },
+    false,
+  );
   const cmd = starts(e.cmds)[0];
 
   if (cmd !== undefined) {
     w.waiting.push({ _tag: "split", from, tile, dir, cmd, space });
   }
 
-  return { move: `split ${dir} ${from} -> ${tile} leaving ${String(c.cursor)}`, ...e, from, split: c.cursor };
+  return {
+    move: `split ${dir} ${from} -> ${tile} leaving ${String(c.cursor)}`,
+    ...e,
+    from,
+    split: c.cursor,
+  };
 };
 
 /** tezgah's focus commands, from its one commands table, and the click's move. */
@@ -1053,7 +1205,10 @@ describe("Desk S3: focus moves at the program", () => {
         fc.assert(
           fc.property(
             fc.constantFrom(...Rec.keys(want), CLICK),
-            fc.array(fc.record({ down: fc.boolean(), at: fc.nat() }), { minLength: 1, maxLength: 4 }),
+            fc.array(fc.record({ down: fc.boolean(), at: fc.nat() }), {
+              minLength: 1,
+              maxLength: 4,
+            }),
             fc.nat(),
             fc.nat(),
             (does, cuts, from, to) => {
@@ -1089,12 +1244,16 @@ describe("Desk S3: focus moves at the program", () => {
                 false,
               );
 
-              expect(e.result, `S3: tezgah takes ${does} from ${a} to ${b}`).toEqual({ _tag: "stepped" });
+              expect(e.result, `S3: tezgah takes ${does} from ${a} to ${b}`).toEqual({
+                _tag: "stepped",
+              });
             },
           ),
           { seed: SEED, numRuns: 100 },
         );
-        expect(seen.size, "S3: the walk tries every focus move and the click").toBe(Rec.keys(want).length + 1);
+        expect(seen.size, "S3: the walk tries every focus move and the click").toBe(
+          Rec.keys(want).length + 1,
+        );
       }),
   );
 
@@ -1106,82 +1265,96 @@ describe("Desk S3: focus moves at the program", () => {
         const does = yield* focusCommands();
         const seen = { moved: 0, far: 0, cursor: 0, kept: 0, stale: 0, split: 0, long: 0 };
         fc.assert(
-          fc.property(arbMsgSequence(FocusPick, { minLength: 8, maxLength: 60, size: "max" }), (picks) => {
-            const w = begin(p);
-            move(p, w, "attach", 0);
-            move(p, w, "answer", 0);
-            /** Each tile's cursor as the moves that left it set it; a tile never left has none. */
-            const cursors = new Map<string, string | null>();
+          fc.property(
+            arbMsgSequence(FocusPick, { minLength: 8, maxLength: 60, size: "max" }),
+            (picks) => {
+              const w = begin(p);
+              move(p, w, "attach", 0);
+              move(p, w, "answer", 0);
+              /** Each tile's cursor as the moves that left it set it; a tile never left has none. */
+              const cursors = new Map<string, string | null>();
 
-            for (const c of picks) {
-              const model = JSON.stringify(w.model);
-              // The focus move keeps its own type: TypeScript folds `Event | (Event & {to, cursor, far})`
-              // into `Event`, so `"to" in e` could not narrow a union of the three.
-              const focus = c.kind === "focus" || c.kind === "focus_far" ? focusMove(p, w, does, c) : null;
+              for (const c of picks) {
+                const model = JSON.stringify(w.model);
+                // The focus move keeps its own type: TypeScript folds `Event | (Event & {to, cursor, far})`
+                // into `Event`, so `"to" in e` could not narrow a union of the three.
+                const focus =
+                  c.kind === "focus" || c.kind === "focus_far" ? focusMove(p, w, does, c) : null;
 
-              // SAFETY: the branches below take `focus`, `focus_far` and `split_cursor`, and every other
-              // FocusPick kind (split_right, split_down, answer, attach, close) is a Kind.
-              const e =
-                focus ??
-                (c.kind === "focus" || c.kind === "focus_far"
-                  ? null
-                  : c.kind === "split_cursor"
-                    ? splitMove(p, w, c)
-                    : move(p, w, c.kind as Kind, c.pick));
+                // SAFETY: the branches below take `focus`, `focus_far` and `split_cursor`, and every other
+                // FocusPick kind (split_right, split_down, answer, attach, close) is a Kind.
+                const e =
+                  focus ??
+                  (c.kind === "focus" || c.kind === "focus_far"
+                    ? null
+                    : c.kind === "split_cursor"
+                      ? splitMove(p, w, c)
+                      : move(p, w, c.kind as Kind, c.pick));
 
-              if (e !== null && "split" in e) {
-                expect(e.result, `S3: ${e.move} is taken`).toEqual({ _tag: "stepped" });
-                expect(starts(e.cmds), `S3: ${e.move} asks for its start as before`).toHaveLength(1);
-                cursors.set(e.from, e.split);
-                seen.split += e.split === null ? 0 : 1;
-              }
-
-              if (focus !== null) {
-                const e = focus;
-                const before = spaceWith(e.before, e.from!)!;
-
-                if (e.far) {
-                  seen.far++;
-                  expect(e.result, `S3: ${e.move} names a tile not on its workspace`).toEqual({
-                    _tag: "refused",
-                    reason: "missing",
-                  });
-                  expect(e.after, "S3: a refused move changes no view").toEqual(e.before);
-                  expect(JSON.stringify(w.model), "S3: a refused move writes nothing").toBe(model);
-                  continue;
+                if (e !== null && "split" in e) {
+                  expect(e.result, `S3: ${e.move} is taken`).toEqual({ _tag: "stepped" });
+                  expect(starts(e.cmds), `S3: ${e.move} asks for its start as before`).toHaveLength(
+                    1,
+                  );
+                  cursors.set(e.from, e.split);
+                  seen.split += e.split === null ? 0 : 1;
                 }
 
-                seen.moved++;
-                seen.stale += before.focus === e.from ? 0 : 1;
-                expect(e.result, `S3: ${e.move} is taken`).toEqual({ _tag: "stepped" });
-                expect(e.cmds, `S3: ${e.move} asks for no Cmd`).toEqual([]);
-                const now = Option.getOrThrow(Arr.findFirst(e.after.workspaces, (s) => s.id === before.id));
-                expect(now.focus, `S3: ${e.move} focuses its to`).toBe(e.to);
-                expect(now.recent, `S3: ${e.move} puts its to first in recent, the rest in their order`).toEqual([
-                  e.to,
-                  ...Arr.filter(before.recent, (t) => t !== e.to),
-                ]);
-                expect(now.layout, `S3: ${e.move} changes no layout`).toEqual(before.layout);
+                if (focus !== null) {
+                  const e = focus;
+                  const before = spaceWith(e.before, e.from!)!;
 
-                for (const space of Arr.filter(e.after.workspaces, (s) => s.id !== before.id)) {
-                  expect(space, "S3: another workspace is untouched").toEqual(
-                    Option.getOrUndefined(Arr.findFirst(e.before.workspaces, (s) => s.id === space.id)),
+                  if (e.far) {
+                    seen.far++;
+                    expect(e.result, `S3: ${e.move} names a tile not on its workspace`).toEqual({
+                      _tag: "refused",
+                      reason: "missing",
+                    });
+                    expect(e.after, "S3: a refused move changes no view").toEqual(e.before);
+                    expect(JSON.stringify(w.model), "S3: a refused move writes nothing").toBe(
+                      model,
+                    );
+                    continue;
+                  }
+
+                  seen.moved++;
+                  seen.stale += before.focus === e.from ? 0 : 1;
+                  expect(e.result, `S3: ${e.move} is taken`).toEqual({ _tag: "stepped" });
+                  expect(e.cmds, `S3: ${e.move} asks for no Cmd`).toEqual([]);
+                  const now = Option.getOrThrow(
+                    Arr.findFirst(e.after.workspaces, (s) => s.id === before.id),
+                  );
+                  expect(now.focus, `S3: ${e.move} focuses its to`).toBe(e.to);
+                  expect(
+                    now.recent,
+                    `S3: ${e.move} puts its to first in recent, the rest in their order`,
+                  ).toEqual([e.to, ...Arr.filter(before.recent, (t) => t !== e.to)]);
+                  expect(now.layout, `S3: ${e.move} changes no layout`).toEqual(before.layout);
+
+                  for (const space of Arr.filter(e.after.workspaces, (s) => s.id !== before.id)) {
+                    expect(space, "S3: another workspace is untouched").toEqual(
+                      Option.getOrUndefined(
+                        Arr.findFirst(e.before.workspaces, (s) => s.id === space.id),
+                      ),
+                    );
+                  }
+
+                  cursors.set(e.from!, e.cursor);
+                  seen.cursor += e.cursor === null ? 0 : 1;
+                  seen.long += (e.cursor?.length ?? 0) > 80 ? 1 : 0;
+                }
+
+                // Every tile's cursor is the one the last move that left it carried, through splits,
+                // closes and other moves alike; a tile no move left has none (0165).
+                for (const t of w.view.tiles) {
+                  seen.kept += cursors.has(t.id) && cursors.get(t.id) !== null ? 1 : 0;
+                  expect(t.cursor, `S3: ${t.id}'s cursor after ${e?.move ?? c.kind}`).toBe(
+                    cursors.get(t.id) ?? null,
                   );
                 }
-
-                cursors.set(e.from!, e.cursor);
-                seen.cursor += e.cursor === null ? 0 : 1;
-                seen.long += (e.cursor?.length ?? 0) > 80 ? 1 : 0;
               }
-
-              // Every tile's cursor is the one the last move that left it carried, through splits,
-              // closes and other moves alike; a tile no move left has none (0165).
-              for (const t of w.view.tiles) {
-                seen.kept += cursors.has(t.id) && cursors.get(t.id) !== null ? 1 : 0;
-                expect(t.cursor, `S3: ${t.id}'s cursor after ${e?.move ?? c.kind}`).toBe(cursors.get(t.id) ?? null);
-              }
-            }
-          }),
+            },
+          ),
           { seed: SEED, numRuns: 200 },
         );
         expect(
@@ -1252,15 +1425,19 @@ describe("Desk S3: focus moves at the program", () => {
             const descending = run((i) => (moves.length - i) * 1_000);
 
             for (const [i, view] of shuffled.views.entries()) {
-              expect(view.workspaces[0]!.focus, `L27: after move ${i} the focus is that move's to`).toBe(
-                shuffled.tos[i],
-              );
+              expect(
+                view.workspaces[0]!.focus,
+                `L27: after move ${i} the focus is that move's to`,
+              ).toBe(shuffled.tos[i]);
             }
 
-            expect(shuffled.views, "L27: the clocks a letter carries change no view").toEqual(ascending.views);
-            expect(descending.views, "L27: moves whose clocks run backward are still taken in arrival order").toEqual(
+            expect(shuffled.views, "L27: the clocks a letter carries change no view").toEqual(
               ascending.views,
             );
+            expect(
+              descending.views,
+              "L27: moves whose clocks run backward are still taken in arrival order",
+            ).toEqual(ascending.views);
           },
         ),
         { seed: SEED, numRuns: 200 },

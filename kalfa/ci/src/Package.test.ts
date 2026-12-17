@@ -4,6 +4,7 @@
 // P1 looks for are written in pieces, so this file does not hold them whole.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
@@ -15,13 +16,18 @@ const Manifest = Schema.Struct({
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.Record(Schema.String, Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) })),
+  peerDependenciesMeta: Schema.Record(
+    Schema.String,
+    Schema.Struct({ optional: Schema.optionalKey(Schema.Boolean) }),
+  ),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
 });
 
 const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
@@ -51,8 +57,12 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     named.filter((name) => name.startsWith(part("@kal", "fa/")) && !allowed.includes(name)),
     "no other package of this repository's kalfa packages, but GitHub's client as a peer",
   ).toEqual([github]);
-  expect(Object.keys(found.dependencies ?? {}), "GitHub's client is no dependency").not.toContain(github);
-  expect(found.peerDependencies[github], "GitHub's client is a peer, from this workspace").toBe("workspace:*");
+  expect(Object.keys(found.dependencies ?? {}), "GitHub's client is no dependency").not.toContain(
+    github,
+  );
+  expect(found.peerDependencies[github], "GitHub's client is a peer, from this workspace").toBe(
+    "workspace:*",
+  );
   expect(found.peerDependenciesMeta[github], "and an optional one").toEqual({ optional: true });
   expect(
     Object.keys(found.devDependencies)
@@ -60,14 +70,17 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
       .toSorted(),
     "of the kalfa packages, only GitHub's client and the shared test settings as dev dependencies",
   ).toEqual([github, testSettings]);
-  expect(found.dependencies, "source control, the settings engine and the Ledger are the dependencies").toEqual({
+  expect(
+    found.dependencies,
+    "source control, the settings engine and the Ledger are the dependencies",
+  ).toEqual({
     [part("@kal", "fa/config")]: "workspace:*",
     [part("@kal", "fa/git")]: "workspace:*",
     [part("@kal", "fa/ledger")]: "workspace:*",
   });
   expect(
-    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap((each) =>
-      Object.keys(each).filter((name) => allowed.includes(name)),
+    [found.devDependencies, found.peerDependencies, found.optionalDependencies ?? {}].flatMap(
+      (each) => Object.keys(each).filter((name) => allowed.includes(name)),
     ),
     "and only a dependency",
   ).toEqual([]);
@@ -75,7 +88,9 @@ it("P1 scenario: the manifest is a private package whose only kalfa dependencies
     Object.keys(found.peerDependencies).toSorted(),
     "effect, GitHub's client and the two test tools are the peers",
   ).toEqual(["@effect/vitest", github, "effect", "vitest"]);
-  expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({ optional: true });
+  expect(found.peerDependenciesMeta["@effect/vitest"], "the test runner is optional").toEqual({
+    optional: true,
+  });
   expect(found.peerDependenciesMeta["vitest"], "and so is vitest").toEqual({ optional: true });
   expect(found.peerDependenciesMeta["effect"]?.optional, "effect is not").not.toBe(true);
   expect(found.exports, "the entry points, each to its source file").toEqual({

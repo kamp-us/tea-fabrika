@@ -6,6 +6,7 @@
 import { Result, Schema } from "effect";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+
 import { Rev } from "../coordination/index.ts";
 import { ProgramDown, type State } from "./Program.ts";
 

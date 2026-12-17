@@ -7,6 +7,7 @@
  * and writes nothing, so a retried Cmd is one watch.
  */
 import { Clock, Data, Effect, Layer, Option, Result, Schema } from "effect";
+
 import type { LedgerError } from "../ledger/Ledger.ts";
 import { LedgerTransaction, type LedgerTurn } from "../ledger/LedgerTransaction.ts";
 import { WatchProcess } from "../permissions/Model.ts";
@@ -26,7 +27,8 @@ const isName = Schema.is(ProcessName);
 
 const encodeWatched = Schema.encodeSync(Watched);
 
-const refuse = (reason: Exclude<MonitorsError["reason"], "storage">) => new MonitorsError({ reason });
+const refuse = (reason: Exclude<MonitorsError["reason"], "storage">) =>
+  new MonitorsError({ reason });
 
 const storage = (cause: LedgerError | ProcessError | RelationsError | SendersError) =>
   new MonitorsError({ reason: "storage", cause });
@@ -65,7 +67,11 @@ const look = (
   const saved = Option.getOrUndefined(table.watch(watch.id, watch.watcher));
 
   if (saved !== undefined) {
-    const watched = Watched.make({ ref: watch.id, process: saved.process, name: saved.name ?? watch.name });
+    const watched = Watched.make({
+      ref: watch.id,
+      process: saved.process,
+      name: saved.name ?? watch.name,
+    });
 
     return Result.succeed(Found.saved({ watched }));
   }
@@ -83,7 +89,9 @@ const look = (
     const { reason } = picked.failure;
 
     return Result.fail(
-      reason === "storage" ? storage(picked.failure) : refuse(reason === "ended" ? "stale_sender" : "forbidden"),
+      reason === "storage"
+        ? storage(picked.failure)
+        : refuse(reason === "ended" ? "stale_sender" : "forbidden"),
     );
   }
 
@@ -106,7 +114,10 @@ const look = (
     onNone: () => Result.fail(refuse("no_name")),
     onSome: ({ state }) =>
       Result.succeed(
-        Found.fresh({ watched: Watched.make({ ref: watch.id, process: state.process, name: watch.name }), member }),
+        Found.fresh({
+          watched: Watched.make({ ref: watch.id, process: state.process, name: watch.name }),
+          member,
+        }),
       ),
   });
 };
@@ -171,7 +182,10 @@ export const layer = (config: {
           .monitor(watch.id, watched.process, from, {
             to: watch.watcher,
             name: watch.name,
-            ...Option.match(member, { onNone: () => ({}), onSome: (checked) => ({ member: checked }) }),
+            ...Option.match(member, {
+              onNone: () => ({}),
+              onSome: (checked) => ({ member: checked }),
+            }),
             answer: answered(watch, watched, yield* Clock.currentTimeMillis),
           })
           .pipe(
@@ -187,14 +201,18 @@ export const layer = (config: {
 
       const monitor = Effect.fn("monitors.monitor")(
         function* (watch: Watch, from: From) {
-          yield* Effect.annotateCurrentSpan(short({ [tag("name")]: watch.name, [tag("ref")]: watch.id }));
+          yield* Effect.annotateCurrentSpan(
+            short({ [tag("name")]: watch.name, [tag("ref")]: watch.id }),
+          );
 
           if (!isName(watch.name)) {
             return yield* refuse("bad_name");
           }
 
           // Outside any turn, and kept as it came: it decides nothing before the saved-ref check.
-          const sender = yield* senders.sender(from.parent, watch.watcher.process).pipe(Effect.result);
+          const sender = yield* senders
+            .sender(from.parent, watch.watcher.process)
+            .pipe(Effect.result);
 
           const found = yield* tx
             .transact((turn) => look(manager.table(turn), turn, watch, sender, may))
@@ -207,7 +225,10 @@ export const layer = (config: {
           return found.watched;
         },
         Effect.tap((watched) =>
-          Effect.annotateCurrentSpan({ [tag("answer")]: "monitored", "fab.process": watched.process }),
+          Effect.annotateCurrentSpan({
+            [tag("answer")]: "monitored",
+            "fab.process": watched.process,
+          }),
         ),
         Effect.tapError((error) =>
           Effect.annotateCurrentSpan({ [tag("answer")]: "refused", [tag("reason")]: error.reason }),
@@ -217,7 +238,9 @@ export const layer = (config: {
       const demonitor = Effect.fn("monitors.demonitor")(
         function* (unwatch: Unwatch, from: From) {
           yield* Effect.annotateCurrentSpan(short({ [tag("ref")]: unwatch.ref }));
-          yield* manager.demonitor(unwatch.ref, from, { to: unwatch.watcher }).pipe(Effect.mapError(storage));
+          yield* manager
+            .demonitor(unwatch.ref, from, { to: unwatch.watcher })
+            .pipe(Effect.mapError(storage));
         },
         Effect.tapError((error) => Effect.annotateCurrentSpan({ [tag("reason")]: error.reason })),
       );

@@ -3,6 +3,7 @@
  * reaches them. This file holds the contract only (0095); `WatchersSql.layer` keeps the membership.
  */
 import { Context, type Effect, Schema } from "effect";
+
 import type { Update } from "./Entry.ts";
 
 /**
@@ -46,7 +47,10 @@ export class Watchers extends Context.Service<
      * Saves the client as a watcher at the whole view's rev, then sends it that whole view. At most
      * 1,024 clients are held: one more drops the client that opened longest ago.
      */
-    readonly open: (client: string, whole: Extract<Update, { type: "whole" }>) => Effect.Effect<void, WatchersError>;
+    readonly open: (
+      client: string,
+      whole: Extract<Update, { type: "whole" }>,
+    ) => Effect.Effect<void, WatchersError>;
     /** Sends one update to every saved watcher, one after another: a step's patch, or the whole view after a swap. */
     readonly publish: (update: Update) => Effect.Effect<void, WatchersError>;
   }

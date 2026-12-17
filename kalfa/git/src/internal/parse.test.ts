@@ -2,6 +2,7 @@
 // real git runs (each names the git version and the command), one row per case with the value its note gives.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Option, Predicate, Result, Schema } from "effect";
+
 import * as Commit from "../Commit.ts";
 import * as CommitId from "../CommitId.ts";
 import * as Diff from "../Diff.ts";
@@ -47,25 +48,41 @@ const Expected = Schema.Union([
     committer: Side,
     message: Schema.String,
   }),
-  Schema.Struct({ failure: Schema.Literal("UnreadableCommit"), id: Schema.String, reason: Schema.String }),
+  Schema.Struct({
+    failure: Schema.Literal("UnreadableCommit"),
+    id: Schema.String,
+    reason: Schema.String,
+  }),
   Schema.Struct({ failure: Schema.Literal("NoSuchCommit"), id: Schema.String }),
 ]);
 
 const CatFile = Schema.Struct({
   git: Schema.String,
   command: Schema.String,
-  rows: Schema.Array(Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(Expected) })),
+  rows: Schema.Array(
+    Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(Expected) }),
+  ),
 });
 
 const ExpectedRef = Schema.Union([
   Schema.Struct({ name: Schema.String, commit: Schema.String }),
-  Schema.Struct({ failure: Schema.Literal("RefNotCommit"), ref: Schema.String, points: Schema.String }),
+  Schema.Struct({
+    failure: Schema.Literal("RefNotCommit"),
+    ref: Schema.String,
+    points: Schema.String,
+  }),
 ]);
 
 const ForEachRef = Schema.Struct({
   git: Schema.String,
   command: Schema.String,
-  rows: Schema.Array(Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(ExpectedRef) })),
+  rows: Schema.Array(
+    Schema.Struct({
+      note: Schema.String,
+      output: Schema.String,
+      expect: Schema.Array(ExpectedRef),
+    }),
+  ),
 });
 
 // The commits of the last four rows are well formed but for their tree line (a real `hash-object --literally` run):
@@ -80,16 +97,22 @@ it("P1 vector: parse.commits reads every object of each cat-file --batch output 
   expect(recorded.rows.length).toBeGreaterThan(15);
 
   const trees = new Set(
-    recorded.rows.flatMap((row) => row.expect.flatMap((each) => ("tree" in each ? [each.tree] : []))),
+    recorded.rows.flatMap((row) =>
+      row.expect.flatMap((each) => ("tree" in each ? [each.tree] : [])),
+    ),
   );
 
   expect(trees.size, "the rows hold trees besides git's empty tree").toBeGreaterThan(3);
 
   const header = recorded.rows.filter(
-    (row) => row.expect[0] !== undefined && "reason" in row.expect[0] && row.expect[0].reason === "header",
+    (row) =>
+      row.expect[0] !== undefined && "reason" in row.expect[0] && row.expect[0].reason === "header",
   );
 
-  expect(header.length, "the rows hold the objects whose tree line is wrong").toBeGreaterThanOrEqual(4);
+  expect(
+    header.length,
+    "the rows hold the objects whose tree line is wrong",
+  ).toBeGreaterThanOrEqual(4);
 
   for (const row of recorded.rows) {
     const result = Parse.commits(new Uint8Array(Buffer.from(row.output, "base64")));
@@ -129,7 +152,12 @@ it("P1 vector: parse.refs reads every line of each for-each-ref output recorded 
       expect(Result.isFailure(result), `${row.note} fails`).toBe(true);
 
       if (Result.isFailure(result)) {
-        expectFailure(result.failure, FAILURES[first.failure], { ref: first.ref, points: first.points }, row.note);
+        expectFailure(
+          result.failure,
+          FAILURES[first.failure],
+          { ref: first.ref, points: first.points },
+          row.note,
+        );
       }
     } else {
       expect(Result.isSuccess(result), `${row.note} reads`).toBe(true);
@@ -158,7 +186,11 @@ const DiffTreeRaw = Schema.Struct({
   git: Schema.String,
   command: Schema.String,
   rows: Schema.Array(
-    Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(ExpectedChange) }),
+    Schema.Struct({
+      note: Schema.String,
+      output: Schema.String,
+      expect: Schema.Array(ExpectedChange),
+    }),
   ),
 });
 
@@ -189,8 +221,13 @@ it("P15 vector: parse.changes reads every entry of each diff-tree -r -z output r
     everything.some((each) => each.path.includes("\u00e9")),
     "a path with an accent",
   ).toBe(true);
-  expect(everything.filter((each) => each.gitlink).length, "the rows hold submodules").toBeGreaterThanOrEqual(4);
-  expect(everything.filter((each) => !each.gitlink).length, "the rows hold files").toBeGreaterThan(10);
+  expect(
+    everything.filter((each) => each.gitlink).length,
+    "the rows hold submodules",
+  ).toBeGreaterThanOrEqual(4);
+  expect(everything.filter((each) => !each.gitlink).length, "the rows hold files").toBeGreaterThan(
+    10,
+  );
 
   for (const row of recorded.rows) {
     const result = Parse.changes(fromBase64(row.output));
@@ -215,7 +252,9 @@ it("P15 vector: parse.changes reads every entry of each diff-tree -r -z output r
       expect(Result.isFailure(cut), `${row.note}: a list cut short fails`).toBe(true);
 
       if (Result.isFailure(cut)) {
-        expect(cut.failure, `${row.note}: and it is GitUnavailable`).toBeInstanceOf(Repository.GitUnavailable);
+        expect(cut.failure, `${row.note}: and it is GitUnavailable`).toBeInstanceOf(
+          Repository.GitUnavailable,
+        );
         expect(cut.failure.reason, `${row.note}: because git's text is unreadable`).toBeInstanceOf(
           Repository.Unreadable,
         );
@@ -263,18 +302,24 @@ const isUnavailable = Schema.is(Repository.GitUnavailable);
 const isUnreadableReason = Schema.is(Repository.Unreadable);
 
 /** The reader failed with GitUnavailable for the reason Unreadable: git printed what no call reads. */
-const unreadable = (result: Result.Result<unknown, Repository.GitUnavailable | Repository.NotUtf8>): boolean =>
-  Result.isFailure(result) && isUnavailable(result.failure) && isUnreadableReason(result.failure.reason);
+const unreadable = (
+  result: Result.Result<unknown, Repository.GitUnavailable | Repository.NotUtf8>,
+): boolean =>
+  Result.isFailure(result) &&
+  isUnavailable(result.failure) &&
+  isUnreadableReason(result.failure.reason);
 
 // Bytes the way git prints them: one byte for each character below U+0100.
-const latin1 = (text: string): Uint8Array => Uint8Array.from(text, (character) => character.charCodeAt(0));
+const latin1 = (text: string): Uint8Array =>
+  Uint8Array.from(text, (character) => character.charCodeAt(0));
 
 // The one-line row of the recording, to cut or bend by hand: the ids, a raw entry for a path, and the header of its section.
 const before = "de980441c3ab03a8c07dda1ad27b8a11f39deb1e";
 
 const after = "7be73ce3c1b1cdaea86e8168dfee8575175953bf";
 
-const rawEntry = (path: string): Uint8Array => latin1(`:100644 100644 ${before} ${after} M\0${path}\0`);
+const rawEntry = (path: string): Uint8Array =>
+  latin1(`:100644 100644 ${before} ${after} M\0${path}\0`);
 
 const header = (path: string): string =>
   `diff --git a/${path} b/${path}\nindex ${before}..${after} 100644\n--- a/${path}\n+++ b/${path}\n`;
@@ -302,12 +347,18 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
   ).toBeGreaterThan(3);
 
   expect(
-    contents.some((each) => Predicate.isTagged(each, "Text") && each.lines.some((line) => line.text.endsWith("\r\n"))),
+    contents.some(
+      (each) =>
+        Predicate.isTagged(each, "Text") && each.lines.some((line) => line.text.endsWith("\r\n")),
+    ),
     "the rows hold CRLF lines",
   ).toBe(true);
 
   expect(
-    contents.some((each) => Predicate.isTagged(each, "Text") && each.lines.some((line) => !line.text.endsWith("\n"))),
+    contents.some(
+      (each) =>
+        Predicate.isTagged(each, "Text") && each.lines.some((line) => !line.text.endsWith("\n")),
+    ),
     "the rows hold a line with no end",
   ).toBe(true);
 
@@ -369,7 +420,10 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
     const lastLine = lines.at(-1) ?? "";
 
     if (lastLine.startsWith("+") || lastLine.startsWith("-")) {
-      const cut = Parse.patch(listed.success, patch.subarray(0, patch.length - lastLine.length - 1));
+      const cut = Parse.patch(
+        listed.success,
+        patch.subarray(0, patch.length - lastLine.length - 1),
+      );
       expect(unreadable(cut), `${row.note}: a patch cut short is unreadable`).toBe(true);
     }
   }
@@ -381,7 +435,9 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
 
   if (Result.isSuccess(gitPath)) {
     expect(
-      unreadable(Parse.patch(gitPath.success, latin1(`${header(".git")}@@ -1 +1 @@\n-\u00ff\n+B\n`))),
+      unreadable(
+        Parse.patch(gitPath.success, latin1(`${header(".git")}@@ -1 +1 @@\n-\u00ff\n+B\n`)),
+      ),
       "hand-made: a line that is not UTF-8 in a file whose raw path is no path of a tree is unreadable",
     ).toBe(true);
   }
@@ -390,14 +446,18 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
   const marked = Parse.changes(rawEntry("a"));
   const bom = new TextEncoder().encode(`${header("a")}@@ -1 +1 @@\n-\uFEFFb\n+\uFEFFB\n`);
   const readBom = Result.isSuccess(marked) ? Parse.patch(marked.success, bom) : undefined;
-  expect(readBom !== undefined && Result.isSuccess(readBom), "hand-made: a line that starts with a BOM reads").toBe(
-    true,
-  );
+  expect(
+    readBom !== undefined && Result.isSuccess(readBom),
+    "hand-made: a line that starts with a BOM reads",
+  ).toBe(true);
 
   if (readBom !== undefined && Result.isSuccess(readBom)) {
     expect(readBom.success, "hand-made: the BOM is part of each line").toEqual([
       Diff.Text.make({
-        lines: [Diff.Removed.make({ at: 1, text: "\uFEFFb\n" }), Diff.Added.make({ at: 1, text: "\uFEFFB\n" })],
+        lines: [
+          Diff.Removed.make({ at: 1, text: "\uFEFFb\n" }),
+          Diff.Added.make({ at: 1, text: "\uFEFFB\n" }),
+        ],
       }),
     ]);
   }
@@ -412,12 +472,21 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
     gitlink: false,
   });
 
-  expect(unreadable(Parse.files([[entryWith("040000"), empty]])), "hand-made: a tree's mode is no file").toBe(true);
-  expect(Result.isSuccess(Parse.files([[entryWith("100644"), empty]])), "hand-made: a file's mode reads").toBe(true);
+  expect(
+    unreadable(Parse.files([[entryWith("040000"), empty]])),
+    "hand-made: a tree's mode is no file",
+  ).toBe(true);
+  expect(
+    Result.isSuccess(Parse.files([[entryWith("100644"), empty]])),
+    "hand-made: a file's mode reads",
+  ).toBe(true);
 
   // An entry that lacks a side its status needs is unreadable, and never a throw: a new file with no new side, a deleted file with
   // no old side, a changed file with no old side, and a type change with no new side.
-  const bare = (status: Parse.Change["status"], side: "before" | "after" | "both"): Parse.Change => ({
+  const bare = (
+    status: Parse.Change["status"],
+    side: "before" | "after" | "both",
+  ): Parse.Change => ({
     status,
     path: "a",
     ...(side === "after" || side === "both" ? { after: { mode: "100644", id: after } } : {}),
@@ -432,7 +501,10 @@ it("P17 vector: parse.patch reads every section of each diff-tree -p -U0 output 
     ["a changed file with no new side", "M", "before"],
     ["a type change with no old side", "T", "after"],
   ] as const) {
-    expect(unreadable(Parse.files([[bare(lacking, kept), empty]])), `hand-made: ${note} is unreadable`).toBe(true);
+    expect(
+      unreadable(Parse.files([[bare(lacking, kept), empty]])),
+      `hand-made: ${note} is unreadable`,
+    ).toBe(true);
   }
 
   expect(
@@ -485,13 +557,14 @@ const quietHeaders = (lines: ReadonlyArray<string>): ReadonlyArray<number> => {
 const hunkHeaders = (lines: ReadonlyArray<string>): ReadonlyArray<number> =>
   lines.flatMap((line, at) => (/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(line) ? [at] : []));
 
-const without = (lines: ReadonlyArray<string>, at: number): ReadonlyArray<string> => lines.filter((_, i) => i !== at);
+const without = (lines: ReadonlyArray<string>, at: number): ReadonlyArray<string> =>
+  lines.filter((_, i) => i !== at);
 
-const inserted = (lines: ReadonlyArray<string>, at: number, line: string): ReadonlyArray<string> => [
-  ...lines.slice(0, at),
-  line,
-  ...lines.slice(at),
-];
+const inserted = (
+  lines: ReadonlyArray<string>,
+  at: number,
+  line: string,
+): ReadonlyArray<string> => [...lines.slice(0, at), line, ...lines.slice(at)];
 
 // The last line may lose or gain its end where the marker is cut off, so it is compared without its end.
 const bare = (line: string): string => line.replace(/\r?\n$/, "");
@@ -545,7 +618,13 @@ const counted = (kind: string): void => {
 // line of the other side reads as one of this side. Every one is read as a valid but wrong reading, or it throws.
 it.prop(
   "P18 parse.patch: a patch cut at any byte or bent in one place is unreadable, or a shorter reading of the whole, and never throws",
-  { row: int(0, 1_000_000), kind: int(0, 6), pick: int(0, 1_000_000), flip: int(0, 1), junk: int(0, 3) },
+  {
+    row: int(0, 1_000_000),
+    kind: int(0, 6),
+    pick: int(0, 1_000_000),
+    flip: int(0, 1),
+    junk: int(0, 3),
+  },
   ({ row, kind, pick, flip, junk }) => {
     counted("case");
     const chosen = readable[row % readable.length];
@@ -558,13 +637,15 @@ it.prop(
     const { note, changed, output, expect: whole } = chosen;
     const lines = splitPatch(output);
     const starts = sectionStarts(lines);
-    const here = (items: ReadonlyArray<number>): number => items[pick % Math.max(1, items.length)] ?? -1;
+    const here = (items: ReadonlyArray<number>): number =>
+      items[pick % Math.max(1, items.length)] ?? -1;
 
     const ask = (patch: Uint8Array) => {
       const read = Parse.patch(changed, patch);
-      expect(Result.isSuccess(read) || unreadable(read), `${note}: a success, or Unreadable and no other failure`).toBe(
-        true,
-      );
+      expect(
+        Result.isSuccess(read) || unreadable(read),
+        `${note}: a success, or Unreadable and no other failure`,
+      ).toBe(true);
 
       return read;
     };
@@ -575,13 +656,23 @@ it.prop(
     // is no patch of the raw list.
     if (kind === 0) {
       counted("cut");
-      const ends = lines.map((_, at) => lines.slice(0, at).reduce((total, line) => total + line.length + 1, 0));
-      const read = ask(output.subarray(0, flip === 0 ? (ends[pick % ends.length] ?? 0) : pick % (output.length + 1)));
+      const ends = lines.map((_, at) =>
+        lines.slice(0, at).reduce((total, line) => total + line.length + 1, 0),
+      );
+      const read = ask(
+        output.subarray(
+          0,
+          flip === 0 ? (ends[pick % ends.length] ?? 0) : pick % (output.length + 1),
+        ),
+      );
 
       if (Result.isSuccess(read)) {
         counted("cut: a shorter reading");
         expect(
-          isShorterReading(Schema.encodeSync(Schema.Array(ModelDiff.Content))(whole), encodeContents(read.success)),
+          isShorterReading(
+            Schema.encodeSync(Schema.Array(ModelDiff.Content))(whole),
+            encodeContents(read.success),
+          ),
           `${note}: a shorter reading`,
         ).toBe(true);
       }
@@ -594,7 +685,9 @@ it.prop(
       const at = here(starts);
       counted(kind === 1 ? "drop a section line" : "double a section line");
       expect(
-        unreadable(ask(joinLines(kind === 1 ? without(lines, at) : inserted(lines, at, lines[at] ?? "")))),
+        unreadable(
+          ask(joinLines(kind === 1 ? without(lines, at) : inserted(lines, at, lines[at] ?? ""))),
+        ),
         `${note}: unreadable`,
       ).toBe(true);
 
@@ -608,7 +701,9 @@ it.prop(
 
       if (at !== -1) {
         counted("a quiet header line");
-        const read = ask(joinLines(flip === 0 ? without(lines, at) : inserted(lines, at, lines[at] ?? "")));
+        const read = ask(
+          joinLines(flip === 0 ? without(lines, at) : inserted(lines, at, lines[at] ?? "")),
+        );
 
         if (Result.isSuccess(read)) {
           expect(encodeContents(read.success), `${note}: the same reading`).toEqual(whole);
@@ -629,12 +724,17 @@ it.prop(
         const bend = (count: string | undefined): number =>
           (count === undefined ? 1 : Number(count)) + (flip === 0 || count === "0" ? 1 : -1);
 
-        const [oldNext, newNext] = pick % 2 === 0 ? [bend(oldCount), newCount] : [oldCount, bend(newCount)];
+        const [oldNext, newNext] =
+          pick % 2 === 0 ? [bend(oldCount), newCount] : [oldCount, bend(newCount)];
 
         // A header whose numbers are no numbers: it is no header, so the lines after it are no hunk.
         if (junk === 0) {
           counted("a hunk header that is none");
-          const bent = joinLines([...lines.slice(0, at), `@@ -x +y @@${rest}`, ...lines.slice(at + 1)]);
+          const bent = joinLines([
+            ...lines.slice(0, at),
+            `@@ -x +y @@${rest}`,
+            ...lines.slice(at + 1),
+          ]);
           expect(unreadable(ask(bent)), `${note}: unreadable`).toBe(true);
 
           return;
@@ -663,7 +763,9 @@ it.prop(
     if (kind === 6) {
       counted("a partial row at the end");
       expect(
-        unreadable(ask(latin1(`${text(output)}${["x", "+x", "@@ -1", "diff --git"][junk] ?? "x"}`))),
+        unreadable(
+          ask(latin1(`${text(output)}${["x", "+x", "@@ -1", "diff --git"][junk] ?? "x"}`)),
+        ),
         `${note}: unreadable`,
       ).toBe(true);
 
@@ -673,7 +775,9 @@ it.prop(
     // A line of junk before a section: the reader ignores it between a section with no hunk and the next, and fails anywhere else.
     const at = here(starts);
     counted("junk before a section");
-    const read = ask(joinLines(inserted(lines, at, ["junk", "@@ junk", "+junk", "-junk"][junk] ?? "junk")));
+    const read = ask(
+      joinLines(inserted(lines, at, ["junk", "@@ junk", "+junk", "-junk"][junk] ?? "junk")),
+    );
 
     if (Result.isSuccess(read)) {
       expect(encodeContents(read.success), `${note}: the same reading`).toEqual(whole);
@@ -697,9 +801,18 @@ it("pinned: P18 a patch with a partial row after its last section, a marker with
       "a section that does not start with `diff --git`, its header lines replaced by one line of text",
       "garbage\n@@ -2 +2 @@ a\n-b\n+B\n",
     ],
-    ["a hunk header that is no header, a line of text that starts with `@@ `", `${header("a")}@@ -x +y @@\n-b\n+B\n`],
-    ["the new side of a hunk holds a line that is not an added line", `${header("a")}@@ -2,0 +2 @@ a\n-b\n`],
-    ["the old side of a hunk holds a line that is not a removed line", `${header("a")}@@ -2 +2,0 @@ a\n+B\n`],
+    [
+      "a hunk header that is no header, a line of text that starts with `@@ `",
+      `${header("a")}@@ -x +y @@\n-b\n+B\n`,
+    ],
+    [
+      "the new side of a hunk holds a line that is not an added line",
+      `${header("a")}@@ -2,0 +2 @@ a\n-b\n`,
+    ],
+    [
+      "the old side of a hunk holds a line that is not a removed line",
+      `${header("a")}@@ -2 +2,0 @@ a\n+B\n`,
+    ],
   ];
 
   const listed = Parse.changes(rawEntry("a"));
@@ -707,7 +820,9 @@ it("pinned: P18 a patch with a partial row after its last section, a marker with
 
   for (const [note, patch] of rows) {
     if (Result.isSuccess(listed)) {
-      expect(unreadable(Parse.patch(listed.success, latin1(patch))), `${note}: is unreadable`).toBe(true);
+      expect(unreadable(Parse.patch(listed.success, latin1(patch))), `${note}: is unreadable`).toBe(
+        true,
+      );
     }
   }
 
@@ -748,12 +863,19 @@ it("pinned: P18 a patch with a partial row after its last section, a marker with
 // entry's bytes without its closing NUL.
 // ---------------------------------------------------------------------------------------------------------------------
 
-const ListedRow = Schema.Struct({ mode: Schema.String, type: Schema.String, id: Schema.String, name: Schema.String });
+const ListedRow = Schema.Struct({
+  mode: Schema.String,
+  type: Schema.String,
+  id: Schema.String,
+  name: Schema.String,
+});
 
 const LsTree = Schema.Struct({
   git: Schema.String,
   command: Schema.String,
-  rows: Schema.Array(Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(ListedRow) })),
+  rows: Schema.Array(
+    Schema.Struct({ note: Schema.String, output: Schema.String, expect: Schema.Array(ListedRow) }),
+  ),
 });
 
 const toBase64 = (octets: Uint8Array): string => Buffer.from(octets).toString("base64");
@@ -762,7 +884,11 @@ const toBase64 = (octets: Uint8Array): string => Buffer.from(octets).toString("b
 const entryBytes = (output: Uint8Array): ReadonlyArray<Uint8Array> => {
   const found: Array<Uint8Array> = [];
 
-  for (let start = 0, end = output.indexOf(0); end !== -1; start = end + 1, end = output.indexOf(0, start)) {
+  for (
+    let start = 0, end = output.indexOf(0);
+    end !== -1;
+    start = end + 1, end = output.indexOf(0, start)
+  ) {
     found.push(output.subarray(start, end));
   }
 
@@ -804,7 +930,12 @@ it("P21 vector: parse.listing reads every ls-tree -z output recorded from git to
 
     if (Result.isSuccess(result)) {
       expect(
-        result.success.map((each) => ({ mode: each.mode, type: each.type, id: each.id, name: toBase64(each.name) })),
+        result.success.map((each) => ({
+          mode: each.mode,
+          type: each.type,
+          id: each.id,
+          name: toBase64(each.name),
+        })),
         row.note,
       ).toEqual(row.expect);
       expect(
@@ -841,10 +972,13 @@ const ATOMS: ReadonlyArray<ReadonlyArray<number>> = [
   [0xf0, 0x9f, 0x98, 0x80],
 ];
 
-const nameArb: Arbitrary.Arbitrary<ReadonlyArray<number>> = Arbitrary.array(int(0, ATOMS.length - 1), {
-  minLength: 1,
-  maxLength: 6,
-}).pipe(Arbitrary.map((picks) => picks.flatMap((pick) => ATOMS[pick] ?? [])));
+const nameArb: Arbitrary.Arbitrary<ReadonlyArray<number>> = Arbitrary.array(
+  int(0, ATOMS.length - 1),
+  {
+    minLength: 1,
+    maxLength: 6,
+  },
+).pipe(Arbitrary.map((picks) => picks.flatMap((pick) => ATOMS[pick] ?? [])));
 
 interface Drawn {
   readonly mode: string;
@@ -868,7 +1002,11 @@ const drawnArb: Arbitrary.Arbitrary<Drawn> = Arbitrary.all({
 
 // One entry as git prints it, with its closing NUL or not.
 const printedEntry = (each: Drawn, closed = true): Uint8Array =>
-  Uint8Array.from([...latin1(`${each.mode} ${each.type} ${each.id}\t`), ...each.name, ...(closed ? [0] : [])]);
+  Uint8Array.from([
+    ...latin1(`${each.mode} ${each.type} ${each.id}\t`),
+    ...each.name,
+    ...(closed ? [0] : []),
+  ]);
 
 const joinedBytes = (parts: ReadonlyArray<Uint8Array>): Uint8Array =>
   Uint8Array.from(parts.flatMap((part) => [...part]));
@@ -937,29 +1075,41 @@ it.prop(
     const target = rows[at];
 
     if (target !== undefined) {
-      const around = (entry: Uint8Array) => joinedBytes(printed.map((each, i) => (i === at ? entry : each)));
+      const around = (entry: Uint8Array) =>
+        joinedBytes(printed.map((each, i) => (i === at ? entry : each)));
 
       const shortId = joinedBytes([
         latin1(`${target.mode} ${target.type} ${target.id.slice(1)}\t`),
         Uint8Array.from([...target.name, 0]),
       ]);
 
-      expect(unreadable(Parse.listing(around(shortId))), "an id one digit short is unreadable").toBe(true);
+      expect(
+        unreadable(Parse.listing(around(shortId))),
+        "an id one digit short is unreadable",
+      ).toBe(true);
 
       const noTab = joinedBytes([
         latin1(`${target.mode} ${target.type} ${target.id} `),
         Uint8Array.from([...target.name, 0]),
       ]);
 
-      expect(unreadable(Parse.listing(around(noTab))), "a tab replaced by a space is unreadable").toBe(true);
+      expect(
+        unreadable(Parse.listing(around(noTab))),
+        "a tab replaced by a space is unreadable",
+      ).toBe(true);
 
       const next = printed[at + 1];
 
       if (next !== undefined) {
-        const joined = joinedBytes(printed.flatMap((each, i) => (i === at ? [each.subarray(0, -1)] : [each])));
+        const joined = joinedBytes(
+          printed.flatMap((each, i) => (i === at ? [each.subarray(0, -1)] : [each])),
+        );
 
         const lost = Parse.listing(joined);
-        expect(Result.isSuccess(lost), "a lost NUL reads, as one entry whose name holds the next").toBe(true);
+        expect(
+          Result.isSuccess(lost),
+          "a lost NUL reads, as one entry whose name holds the next",
+        ).toBe(true);
 
         if (Result.isSuccess(lost)) {
           expect(lost.success.length, "one entry fewer").toBe(rows.length - 1);
@@ -982,7 +1132,12 @@ const REBASE_REFS = "refs/kalfa/rebase/";
 const refFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
 
 // What a replay line is drawn from: the call's scratch ref, another scratch ref, and two ids.
-const replayLineArb = Arbitrary.all({ one: commitIdArb, two: commitIdArb, fresh: commitIdArb, old: commitIdArb });
+const replayLineArb = Arbitrary.all({
+  one: commitIdArb,
+  two: commitIdArb,
+  fresh: commitIdArb,
+  old: commitIdArb,
+});
 
 // Plant: split the line on any whitespace, so a tab and a doubled space read, (d) red; allow a missing line end, (d) red; read the
 // ref from the line and not from the call, so another ref's name reads, (d) red; take the first line of two, (d) red; accept an id of
@@ -1051,7 +1206,11 @@ const batchArb = Arbitrary.all({
 });
 
 const batchSignature = (flat: FlatSignature): Commit.Signature =>
-  new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
+  new Commit.Signature({
+    name: flat.name,
+    email: flat.email,
+    at: { seconds: flat.seconds, offset: flat.offset },
+  });
 
 const NEWLINE_BYTE = new TextEncoder().encode("\n");
 
@@ -1082,7 +1241,8 @@ it.prop(
 
         const body = objectBytes({
           tree,
-          parents: i === 0 ? [] : [Schema.decodeUnknownSync(CommitId.CommitId)(drawn.ids[i - 1] ?? "")],
+          parents:
+            i === 0 ? [] : [Schema.decodeUnknownSync(CommitId.CommitId)(drawn.ids[i - 1] ?? "")],
           author: batchSignature(drawn.author),
           committer: batchSignature(drawn.committer),
           message,
@@ -1092,7 +1252,11 @@ it.prop(
       });
 
       const output = joined(
-        made.flatMap(({ id, body }) => [new TextEncoder().encode(`${id} commit ${body.length}\n`), body, NEWLINE_BYTE]),
+        made.flatMap(({ id, body }) => [
+          new TextEncoder().encode(`${id} commit ${body.length}\n`),
+          body,
+          NEWLINE_BYTE,
+        ]),
       );
 
       const read = Parse.batch(output);

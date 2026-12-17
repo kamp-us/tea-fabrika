@@ -8,6 +8,7 @@
 // unchanged: nothing is sent raw now.
 import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Schema } from "effect";
+
 import { News, Published } from "../runtime/News.ts";
 import { nth } from "../runtime/RepliesTest.ts";
 import { Publication, WatcherManager, WatcherManagerError } from "../runtime/WatcherManager.ts";
@@ -59,17 +60,19 @@ describe("watcher delivery evidence, fabrika/", () => {
           let failSend = false;
 
           // Typed synchronous route port. No platform or Connection implementation is replaced here.
-          const { publish } = Publish.make(routed(routes), (connection: string, client: string, news: News) =>
-            Effect.suspend(() => {
-              if (failSend) {
-                return Effect.fail(Fault.make({ message: "unknown send failure" }));
-              }
+          const { publish } = Publish.make(
+            routed(routes),
+            (connection: string, client: string, news: News) =>
+              Effect.suspend(() => {
+                if (failSend) {
+                  return Effect.fail(Fault.make({ message: "unknown send failure" }));
+                }
 
-              delivered.push({ connection, client, news });
+                delivered.push({ connection, client, news });
 
-              // Deliberately no socket: Connection.notify's unchanged normal return is still sent.
-              return Effect.void;
-            }),
+                // Deliberately no socket: Connection.notify's unchanged normal return is still sent.
+                return Effect.void;
+              }),
           );
 
           let rpc: "ok" | "throw" | "malformed" = "ok";
@@ -115,7 +118,8 @@ describe("watcher delivery evidence, fabrika/", () => {
 
           for (const step of steps) {
             const held = [...routes.keys()];
-            const client = held.length > 0 && step.pick % 2 !== 0 ? nth(held, step.pick) : step.client;
+            const client =
+              held.length > 0 && step.pick % 2 !== 0 ? nth(held, step.pick) : step.client;
             routes.delete(client);
             expect(yield* publish(client, published)).toEqual(Publication.cases.gone.make({}));
             expect(yield* reason(client)).toBe("Gone");
@@ -123,7 +127,11 @@ describe("watcher delivery evidence, fabrika/", () => {
             delivered.length = 0;
             expect(yield* publish(client, published)).toEqual(Publication.cases.sent.make({}));
             expect(delivered).toEqual([
-              { connection: routes.get(client), client, news: News.cases.view.make({ update: published }) },
+              {
+                connection: routes.get(client),
+                client,
+                news: News.cases.view.make({ update: published }),
+              },
             ]);
             yield* remote.publish(client, patch);
             failSend = true;
@@ -163,10 +171,12 @@ describe("watcher delivery evidence, fabrika/", () => {
         const routes = new Map<string, string>();
         const delivered: Array<{ connection: string; client: string; news: News }> = [];
 
-        const told = Publish.make(routed(routes), (connection: string, client: string, news: News) =>
-          Effect.sync(() => {
-            delivered.push({ connection, client, news });
-          }),
+        const told = Publish.make(
+          routed(routes),
+          (connection: string, client: string, news: News) =>
+            Effect.sync(() => {
+              delivered.push({ connection, client, news });
+            }),
         );
 
         const updates = [whole, patch];
@@ -197,17 +207,22 @@ describe("watcher delivery evidence, fabrika/", () => {
 
         for (const update of updates) {
           delivered.length = 0;
-          expect(yield* told.publish(client, update), "a route answers sent").toEqual(Publication.cases.sent.make({}));
-          expect(delivered, "one view news holding the update, to the client's own Connection object").toEqual([
-            { connection, client, news: News.cases.view.make({ update }) },
-          ]);
+          expect(yield* told.publish(client, update), "a route answers sent").toEqual(
+            Publication.cases.sent.make({}),
+          );
+          expect(
+            delivered,
+            "one view news holding the update, to the client's own Connection object",
+          ).toEqual([{ connection, client, news: News.cases.view.make({ update }) }]);
           expect(News.guards.view(delivered[0]?.news), "what publish sends is a view").toBe(true);
         }
 
         for (const news of all) {
           delivered.length = 0;
           expect(yield* told.notify(client, news), "notify answers nothing").toBeUndefined();
-          expect(delivered, "the news as it was given, once").toEqual([{ connection, client, news }]);
+          expect(delivered, "the news as it was given, once").toEqual([
+            { connection, client, news },
+          ]);
           expect(delivered[0]?.news, "the very value, not a copy with a new shape").toBe(news);
         }
       }),

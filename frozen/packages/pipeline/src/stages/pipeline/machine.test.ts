@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { make } from "../../entity.ts";
 import { LaneId } from "../../ids.ts";
 import { Title } from "../../tickets/ticket.ts";
@@ -44,9 +45,15 @@ const RUN = runStep({
 const questionFor = (rules: readonly string[]) => {
   const ended = (s: Lane, end: StepEnd) => lane.update.lane_step_ok(s, runStep.ok(RUN, end, 0));
   const [read] = lane.update.start({ phase: "idle" }, { type: "start", number: 7, lane: ID });
-  const [claiming] = lane.update.lane_read_ok(read, readFiled.ok(READ, { state: "open", mine: true }, 0));
+  const [claiming] = lane.update.lane_read_ok(
+    read,
+    readFiled.ok(READ, { state: "open", mine: true }, 0),
+  );
   const [triaged] = lane.update.lane_claim_ok(claiming, claimLane.ok(CLAIM, ID, 0));
-  const [planning] = ended(triaged, { outcome: { kind: "send", to: "plan", why: "yes" }, carry: {} });
+  const [planning] = ended(triaged, {
+    outcome: { kind: "send", to: "plan", why: "yes" },
+    carry: {},
+  });
   const [approving, approveCmds] = ended(planning, {
     outcome: { kind: "done", part: false },
     carry: { rules },
@@ -120,7 +127,8 @@ const DONE: StepEnd = { outcome: { kind: "done", part: false }, carry: {} };
 const HEAD = "4".repeat(40);
 const OTHER_HEAD = "5".repeat(40);
 const CHECKS = [{ command: "node_modules/.bin/vitest run", code: 0, ms: 4_210 }];
-const GREEN_AT = (head: string) => ({ head, commands: CHECKS, result: "green", failed: [] }) as const;
+const GREEN_AT = (head: string) =>
+  ({ head, commands: CHECKS, result: "green", failed: [] }) as const;
 
 /** A build that ended well, with code's checks green at its own head: the only build a later step runs on. */
 const BUILT: StepEnd = {
@@ -142,10 +150,19 @@ const asking = (s: Lane) => {
 
 /** The lane as it runs its test writer, a person's yes on the plan behind it. `more`: more on its start. */
 const atWriter = (more: { readonly sendBack?: boolean } = {}) => {
-  const [opened] = lane.update.start({ phase: "idle" }, { type: "start", number: 7, lane: ID, ...more });
-  const [claiming] = lane.update.lane_read_ok(opened, readFiled.ok(READ, { state: "open", mine: true }, 0));
+  const [opened] = lane.update.start(
+    { phase: "idle" },
+    { type: "start", number: 7, lane: ID, ...more },
+  );
+  const [claiming] = lane.update.lane_read_ok(
+    opened,
+    readFiled.ok(READ, { state: "open", mine: true }, 0),
+  );
   const [triaged] = lane.update.lane_claim_ok(claiming, claimLane.ok(CLAIM, ID, 0));
-  const [planning] = ended(triaged, { outcome: { kind: "send", to: "plan", why: "yes" }, carry: {} });
+  const [planning] = ended(triaged, {
+    outcome: { kind: "send", to: "plan", why: "yes" },
+    carry: {},
+  });
   const [approving] = ended(planning, DONE);
   const [exam] = lane.update.lane_answered(asking(approving), {
     type: "lane_answered",
@@ -286,7 +303,11 @@ describe("a lane saved while asking", () => {
     expect(same).toEqual(s);
     expect(cmds).toEqual([s.asked]);
     // By its number, id and picks. The deps may carry what the ask is for too (review B1).
-    expect(answerSub.deps(s)).toMatchObject({ number: 7, ask: "a-step-5", picks: ["go_on", "stop"] });
+    expect(answerSub.deps(s)).toMatchObject({
+      number: 7,
+      ask: "a-step-5",
+      picks: ["go_on", "stop"],
+    });
   });
 
   it("takes an answer to that id", () => {
@@ -319,7 +340,8 @@ describe("a lane saved while asking", () => {
     step: "build",
     call: { about: "no_change", after: { kind: "done", part: false } },
   };
-  const goOn = (s: Lane) => lane.update.lane_answered(s, { type: "lane_answered", ask: "a-step-5", pick: "go_on" });
+  const goOn = (s: Lane) =>
+    lane.update.lane_answered(s, { type: "lane_answered", ask: "a-step-5", pick: "go_on" });
 
   // P27: the pick is gone from a new question, and a lane already holding it ends the way it did.
   it("offering go_on on an unseen review goes to the push with no verdict to post, as it did", () => {
@@ -419,7 +441,9 @@ describe("a review that could not see", () => {
       ask: question.ask,
       pick: "stop",
     });
-    expect(releasing.phase === "releasing" && nameOf(releasing.outcome)).not.toBe("stuck:rounds_spent");
+    expect(releasing.phase === "releasing" && nameOf(releasing.outcome)).not.toBe(
+      "stuck:rounds_spent",
+    );
     const [over] = lane.update.lane_release_ok(
       releasing,
       releaseLane.ok(releaseLane({ number: 7, lane: ID, intent: "r" }), "released", 0),
@@ -451,7 +475,8 @@ describe("a head whose tests fail goes back to the builder", () => {
 
     return s;
   };
-  const stepsIn = (cmds: readonly LaneCmd[]) => cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
+  const stepsIn = (cmds: readonly LaneCmd[]) =>
+    cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
 
   /** From the first mutation step: the head is red `times` times, and each build between ends well. */
   const redRounds = (times: number, more: { readonly sendBack?: boolean } = {}) => {
@@ -477,7 +502,11 @@ describe("a head whose tests fail goes back to the builder", () => {
     for (let i = 0; i < 4 * MAX_ROUNDS && s.phase === "running"; i++) {
       [s, cmds] = ended(
         s,
-        s.step === "review" ? { outcome: REVIEW_BACK, carry: {} } : s.step === "build" ? BUILT : DONE,
+        s.step === "review"
+          ? { outcome: REVIEW_BACK, carry: {} }
+          : s.step === "build"
+            ? BUILT
+            : DONE,
       );
     }
 
@@ -496,7 +525,10 @@ describe("a head whose tests fail goes back to the builder", () => {
   };
 
   it("start reads the ticket first, and keeps `send_back` as it was given", () => {
-    const [s, cmds] = lane.update.start({ phase: "idle" }, { type: "start", number: 7, lane: ID, sendBack: false });
+    const [s, cmds] = lane.update.start(
+      { phase: "idle" },
+      { type: "start", number: 7, lane: ID, sendBack: false },
+    );
     expect(cmds).toEqual([READ]);
     expect(s).toEqual({ phase: "reading", number: 7, lane: ID, sendBack: false, asked: READ });
   });
@@ -680,8 +712,10 @@ describe("code's checks after the build", () => {
     where: ["src/red.test.ts"],
     wants: [],
   };
-  const RED_AT = (head: string) => ({ head, commands: CHECKS, result: "red", failed: [NAME] }) as const;
-  const NOT_RUN_AT = (head: string) => ({ head, commands: CHECKS, result: "not_run", failed: [] }) as const;
+  const RED_AT = (head: string) =>
+    ({ head, commands: CHECKS, result: "red", failed: [NAME] }) as const;
+  const NOT_RUN_AT = (head: string) =>
+    ({ head, commands: CHECKS, result: "not_run", failed: [] }) as const;
   /** Red checks at the build's head, as the build step ends on them. */
   const RED_BUILD: StepEnd = {
     outcome: CHECKS_RED,
@@ -697,8 +731,10 @@ describe("code's checks after the build", () => {
 
     return s;
   };
-  const stepsIn = (cmds: readonly LaneCmd[]) => cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
-  const afterBuildIn = (cmds: readonly LaneCmd[]) => stepsIn(cmds).filter((c) => AFTER_BUILD.includes(c.step));
+  const stepsIn = (cmds: readonly LaneCmd[]) =>
+    cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
+  const afterBuildIn = (cmds: readonly LaneCmd[]) =>
+    stepsIn(cmds).filter((c) => AFTER_BUILD.includes(c.step));
   /** The lane as its first build ends on `end`. */
   const firstBuildEnds = (end: StepEnd, more: { readonly sendBack?: boolean } = {}) => {
     const [build] = ended(atWriter(more), DONE);
@@ -777,7 +813,10 @@ describe("code's checks after the build", () => {
   });
 
   it("a build that says done with no checks code ran: nothing after build runs, and the lane ends `stuck:checks_not_run`", () => {
-    const [s, cmds] = firstBuildEnds({ outcome: { kind: "done", part: false }, carry: { head: HEAD } });
+    const [s, cmds] = firstBuildEnds({
+      outcome: { kind: "done", part: false },
+      carry: { head: HEAD },
+    });
     expect(afterBuildIn(cmds)).toEqual([]);
     expect(s.phase === "releasing" && nameOf(s.outcome)).toBe("stuck:checks_not_run");
   });
@@ -786,11 +825,14 @@ describe("code's checks after the build", () => {
     ["green at another head", { head: HEAD, checked: GREEN_AT(OTHER_HEAD) }],
     ["red at its head", { head: HEAD, checked: RED_AT(HEAD) }],
     ["not run at its head", { head: HEAD, checked: NOT_RUN_AT(HEAD) }],
-  ])("a build that says done with checks %s: nothing after build runs, and the lane is never done", (_, carry) => {
-    const [s, cmds] = firstBuildEnds({ outcome: { kind: "done", part: false }, carry });
-    expect(afterBuildIn(cmds)).toEqual([]);
-    expect(s.phase === "releasing" && s.outcome.kind).not.toBe("done");
-  });
+  ])(
+    "a build that says done with checks %s: nothing after build runs, and the lane is never done",
+    (_, carry) => {
+      const [s, cmds] = firstBuildEnds({ outcome: { kind: "done", part: false }, carry });
+      expect(afterBuildIn(cmds)).toEqual([]);
+      expect(s.phase === "releasing" && s.outcome.kind).not.toBe("done");
+    },
+  );
 
   it("a later commit with no checks of its own: review does not run on it; with green checks there, it does", () => {
     const [mutation] = firstBuildEnds(BUILT);
@@ -833,7 +875,11 @@ describe("code's checks after the build", () => {
   it.each([
     ["red at its head", { head: HEAD, checked: RED_AT(HEAD) }, "stuck:checks_red"],
     ["not run at its head", { head: HEAD, checked: NOT_RUN_AT(HEAD) }, "stuck:checks_not_run"],
-    ["green at another head", { head: HEAD, checked: GREEN_AT(OTHER_HEAD) }, "stuck:checks_not_run"],
+    [
+      "green at another head",
+      { head: HEAD, checked: GREEN_AT(OTHER_HEAD) },
+      "stuck:checks_not_run",
+    ],
     ["red at another head", { head: HEAD, checked: RED_AT(OTHER_HEAD) }, "stuck:checks_not_run"],
     ["none", { head: HEAD }, "stuck:checks_not_run"],
   ])("a build that says done with checks %s ends the lane %s", (_, carry, name) => {

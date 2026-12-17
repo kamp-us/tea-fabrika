@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import * as GitHubTest from "@kalfa/github/test";
 import { DateTime, Effect, Layer, Option, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import { between, failureWord, path, SEED, withMost } from "../CodeHost.test-support.ts";
 import { CodeHost, Issue, Read, type RepositoryPath } from "../index.ts";
 import {
@@ -58,8 +59,16 @@ const readAll = (repository: RepositoryPath.RepositoryPath, filter: Issue.Filter
   });
 
 /** The layer under test over a fake holding these issues and pull requests. */
-const over = (issues: ReadonlyArray<Issue.Issue>, pulls: ReadonlyArray<Pull>, mode: SinceMode, most: number) =>
-  CodeHostGitHub.layer(withMost(most)).pipe(Layer.provide(fromCell), Layer.provideMerge(cell(issues, pulls, mode)));
+const over = (
+  issues: ReadonlyArray<Issue.Issue>,
+  pulls: ReadonlyArray<Pull>,
+  mode: SinceMode,
+  most: number,
+) =>
+  CodeHostGitHub.layer(withMost(most)).pipe(
+    Layer.provide(fromCell),
+    Layer.provideMerge(cell(issues, pulls, mode)),
+  );
 
 const word = <A>(result: Result.Result<A, { readonly _tag: string }>) =>
   Result.isFailure(result) ? failureWord(result.failure) : "answered";
@@ -90,11 +99,15 @@ it.effect.prop(
         yield* Effect.gen(function* () {
           const read = yield* readAll(world.repository, new Issue.Filter({}));
           expect(read.ended, `${mode}: the read ends`).toBe(true);
-          expect(plainSet(read.last.values()), `${mode}: the issues, and no pull request`).toEqual(plainSet(here));
+          expect(plainSet(read.last.values()), `${mode}: the issues, and no pull request`).toEqual(
+            plainSet(here),
+          );
           for (const pull of [pulls[0], pulls[150]]) {
             if (pull === undefined) continue;
             const found = yield* ask(Read.Read.issue(issueIdOf(world.repository, pull.number)));
-            expect(Option.isNone(found), `${mode}: pull request #${pull.number} is no issue`).toBe(true);
+            expect(Option.isNone(found), `${mode}: pull request #${pull.number} is no issue`).toBe(
+              true,
+            );
           }
         }).pipe(Effect.provide(over(world.held, pulls, mode, world.most)));
       }
@@ -119,18 +132,36 @@ const formsOf = (open: Issue.Issue, closed: Issue.Closed, marker: string) => {
     ["closed as not planned", { ...closedRow, state_reason: "not_planned" }, "Closed NotPlanned"],
     ["closed as a duplicate", { ...closedRow, state_reason: "duplicate" }, "Closed Duplicate"],
     ["closed, reopened", { ...closedRow, state_reason: "reopened" }, "HostUnreadable"],
-    ["closed, a word GitHub may add", { ...closedRow, state_reason: `${marker}later` }, "HostUnreadable"],
-    ["closed, no close time", { ...closedRow, state_reason: "completed", closed_at: null }, "HostUnreadable"],
+    [
+      "closed, a word GitHub may add",
+      { ...closedRow, state_reason: `${marker}later` },
+      "HostUnreadable",
+    ],
+    [
+      "closed, no close time",
+      { ...closedRow, state_reason: "completed", closed_at: null },
+      "HostUnreadable",
+    ],
     ["labels as text", { ...openRow, labels: [...open.labels] }, "Open"],
-    ["labels as objects", { ...openRow, labels: open.labels.map((name) => ({ id: 1, name })) }, "Open"],
-    ["a label with no name", { ...openRow, labels: [{ id: 1, color: "ededed" }] }, "HostUnreadable"],
+    [
+      "labels as objects",
+      { ...openRow, labels: open.labels.map((name) => ({ id: 1, name })) },
+      "Open",
+    ],
+    [
+      "a label with no name",
+      { ...openRow, labels: [{ id: 1, color: "ededed" }] },
+      "HostUnreadable",
+    ],
     ["no assignees", noAssignees, "Open"],
     ["assignees null", { ...openRow, assignees: null }, "Open"],
     ["no milestone", { ...openRow, milestone: null }, "Open"],
   ] as const;
 };
 
-const outcome = (result: Result.Result<Option.Option<Issue.Issue>, { readonly _tag: string }>): string =>
+const outcome = (
+  result: Result.Result<Option.Option<Issue.Issue>, { readonly _tag: string }>,
+): string =>
   Result.isFailure(result)
     ? failureWord(result.failure)
     : Option.match(result.success, {
@@ -147,14 +178,18 @@ it.effect.prop(
       const here = hereOf(world);
       const open = here.find((each) => each._tag === "Open" && each.labels.length > 0);
       const closed = here.find((each): each is Issue.Closed => each._tag === "Closed");
-      if (open === undefined || closed === undefined) return yield* Effect.die("a world holds both");
+      if (open === undefined || closed === undefined)
+        return yield* Effect.die("a world holds both");
       const id = open.id;
 
       for (const [label, row, expected] of formsOf(open, closed, world.marker)) {
         const body = { ...row, number: id.number };
         const layer = CodeHostGitHub.layer(withMost(10)).pipe(
           Layer.provide(
-            GitHubTest.layer([raw(ONE, 200, JSON.stringify(body)), raw(LIST, 200, JSON.stringify([body]))], NEVER_WAIT),
+            GitHubTest.layer(
+              [raw(ONE, 200, JSON.stringify(body)), raw(LIST, 200, JSON.stringify([body]))],
+              NEVER_WAIT,
+            ),
           ),
         );
         const [one, page] = yield* Effect.all([
@@ -167,10 +202,13 @@ it.effect.prop(
           outcome(Result.map(page, (each) => Option.fromNullishOr(each.issues[0]))),
           `${label}: the list read`,
         ).toBe(expected);
-        if (expected === "HostUnreadable" || Result.isFailure(one) || Option.isNone(one.success)) continue;
+        if (expected === "HostUnreadable" || Result.isFailure(one) || Option.isNone(one.success))
+          continue;
         const read = one.success.value;
-        if (label === "labels as text" || label === "labels as objects") expect(read.labels).toEqual(open.labels);
-        if (label === "no assignees" || label === "assignees null") expect(read.assignees).toEqual([]);
+        if (label === "labels as text" || label === "labels as objects")
+          expect(read.labels).toEqual(open.labels);
+        if (label === "no assignees" || label === "assignees null")
+          expect(read.assignees).toEqual([]);
         if (label === "no milestone") expect(Option.isNone(read.milestone)).toBe(true);
         if (label === "open, no reason") expect(plainIssue(read)).toEqual(plainIssue(open));
       }
@@ -196,11 +234,17 @@ it.effect.prop(
           raw(
             ONE,
             200,
-            JSON.stringify(pullRow({ repository: world.repository, number: issue.id.number, at: world.start })),
+            JSON.stringify(
+              pullRow({ repository: world.repository, number: issue.id.number, at: world.start }),
+            ),
           ),
           "none",
         ],
-        ["another number", raw(ONE, 200, JSON.stringify({ ...row, number: issue.id.number + 1 })), "none"],
+        [
+          "another number",
+          raw(ONE, 200, JSON.stringify({ ...row, number: issue.id.number + 1 })),
+          "none",
+        ],
         [
           "another repository",
           raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(world.other) })),
@@ -208,12 +252,20 @@ it.effect.prop(
         ],
         [
           "another repository, on GitHub Enterprise",
-          raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(world.other, "enterprise") })),
+          raw(
+            ONE,
+            200,
+            JSON.stringify({ ...row, repository_url: repositoryUrl(world.other, "enterprise") }),
+          ),
           "none",
         ],
         [
           "an owner that only ends in the asked one",
-          raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(`x${issue.id.repository}`) })),
+          raw(
+            ONE,
+            200,
+            JSON.stringify({ ...row, repository_url: repositoryUrl(`x${issue.id.repository}`) }),
+          ),
           "none",
         ],
         ["the repository in another letter case", raw(ONE, 200, JSON.stringify(row)), "found"],
@@ -221,7 +273,14 @@ it.effect.prop(
           (form) =>
             [
               `the repository's address on ${form}`,
-              raw(ONE, 200, JSON.stringify({ ...row, repository_url: repositoryUrl(issue.id.repository, form) })),
+              raw(
+                ONE,
+                200,
+                JSON.stringify({
+                  ...row,
+                  repository_url: repositoryUrl(issue.id.repository, form),
+                }),
+              ),
               "found",
             ] as const,
         ),
@@ -231,7 +290,9 @@ it.effect.prop(
       for (const [label, answer, expected] of answers) {
         const result = yield* Effect.result(ask(Read.Read.issue(issue.id))).pipe(
           Effect.provide(
-            CodeHostGitHub.layer(withMost(10)).pipe(Layer.provide(GitHubTest.layer([answer], NEVER_WAIT))),
+            CodeHostGitHub.layer(withMost(10)).pipe(
+              Layer.provide(GitHubTest.layer([answer], NEVER_WAIT)),
+            ),
           ),
         );
         const seen = Result.isFailure(result)
@@ -277,15 +338,18 @@ it.effect.prop(
 
       for (const mode of MODES) {
         const read = yield* Effect.gen(function* () {
-          yield* Hosted.use((held) => Effect.sync(() => held.edits.push({ after: 1, issue: after })));
+          yield* Hosted.use((held) =>
+            Effect.sync(() => held.edits.push({ after: 1, issue: after })),
+          );
           return yield* readAll(repository, new Issue.Filter({}));
         }).pipe(Effect.provide(over(issues, [], mode, 1000)));
 
         const now = issues.map((each) => (each === target ? after : each));
         expect(read.ended, `${mode}: the read ends`).toBe(true);
-        expect(plainSet(read.last.values()), `${mode}: every issue, the edited one as it is now`).toEqual(
-          plainSet(now),
-        );
+        expect(
+          plainSet(read.last.values()),
+          `${mode}: every issue, the edited one as it is now`,
+        ).toEqual(plainSet(now));
       }
     }),
   property,
@@ -305,7 +369,9 @@ it.effect.prop(
     Effect.gen(function* () {
       const reads = world.filters.flatMap(([label, filter]) => [
         [`${label}, from the start`, filter] as const,
-        ...startsOf(world).map(([point, since]) => [`${label}, ${point}`, fromSince(filter, since)] as const),
+        ...startsOf(world).map(
+          ([point, since]) => [`${label}, ${point}`, fromSince(filter, since)] as const,
+        ),
       ]);
 
       for (const [label, filter] of reads) {
@@ -315,13 +381,17 @@ it.effect.prop(
         }).pipe(
           Effect.provide(
             CodeHostGitHub.layer(withMost(world.most)).pipe(
-              Layer.provideMerge(recorded(fromCell.pipe(Layer.provide(cell(world.held, [], "after"))))),
+              Layer.provideMerge(
+                recorded(fromCell.pipe(Layer.provide(cell(world.held, [], "after")))),
+              ),
             ),
           ),
         );
         const [request] = requests;
         if (request === undefined) return yield* Effect.die("a read sends a request");
-        const query = Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, String(value)]));
+        const query = Object.fromEntries(
+          Object.entries(request.query).map(([key, value]) => [key, String(value)]),
+        );
         const labels = filter.labels;
         const since = filter.updatedSince;
 
@@ -332,17 +402,22 @@ it.effect.prop(
           sort: "updated",
           direction: "asc",
           per_page: "100",
-          ...(labels !== undefined && !labels.some((each) => each.includes(",")) ? { labels: labels.join(",") } : {}),
+          ...(labels !== undefined && !labels.some((each) => each.includes(","))
+            ? { labels: labels.join(",") }
+            : {}),
           ...(filter.milestone === undefined ? {} : { milestone: String(filter.milestone) }),
           ...(since === undefined ? {} : { since: query["since"] }),
         });
         if (since !== undefined) {
-          expect(secondsOf(DateTime.makeUnsafe(query["since"] ?? "")), `${label}: one second early`).toBe(
-            secondsOf(since.at) - 1,
-          );
+          expect(
+            secondsOf(DateTime.makeUnsafe(query["since"] ?? "")),
+            `${label}: one second early`,
+          ).toBe(secondsOf(since.at) - 1);
         }
       }
-      expect(modelIssues(world.held, world.repository, new Issue.Filter({})).length).toBeGreaterThan(0);
+      expect(
+        modelIssues(world.held, world.repository, new Issue.Filter({})).length,
+      ).toBeGreaterThan(0);
     }),
   property,
 );
@@ -366,7 +441,8 @@ it.effect.prop(
         [commentOnly, "HostRefused grant"],
         [reading, "HostRefused expired"],
       ] as const) {
-        if (expected === "HostRefused expired") yield* TestClock.setTime(DateTime.toEpochMillis(expires));
+        if (expected === "HostRefused expired")
+          yield* TestClock.setTime(DateTime.toEpochMillis(expires));
         for (const [label, read] of reads) {
           const seen = yield* Effect.gen(function* () {
             const result = yield* Effect.result(read);

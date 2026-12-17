@@ -12,7 +12,9 @@ import { Equal, Hash, Schema } from "effect";
  *
  * @category models
  */
-export const AccountId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/AccountId"));
+export const AccountId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/AccountId"),
+);
 
 export type AccountId = typeof AccountId.Type;
 

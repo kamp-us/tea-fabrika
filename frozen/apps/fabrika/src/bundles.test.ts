@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+
 import { build, type Metafile } from "esbuild";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { bundlesOf, common } from "../bundles.ts";
 
 // The app's bundles build, as build.ts builds them, and Node can read the ones it runs.
@@ -68,7 +70,9 @@ describe("the app's bundles", () => {
       for (const output of done.outputFiles ?? []) {
         const file = join(out, basename(output.path));
         writeFileSync(file, output.text);
-        expect(() => execFileSync(process.execPath, ["--check", file], { stdio: "pipe" })).not.toThrow();
+        expect(() =>
+          execFileSync(process.execPath, ["--check", file], { stdio: "pipe" }),
+        ).not.toThrow();
       }
     },
   );

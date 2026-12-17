@@ -1,7 +1,24 @@
 import { Writer } from "@kampus/fabrika-old";
 import { textOf } from "@kampus/pipeline/tickets/approval";
-import { Body, type From, factsOf, Id, PrState, type Ticket, TicketNumber } from "@kampus/pipeline/tickets/ticket";
-import { checksLine, Failed, Opened, openedOf, StepNow, stepsOf, type Tracker, Write } from "@tea-fabrika/tracker";
+import {
+  Body,
+  type From,
+  factsOf,
+  Id,
+  PrState,
+  type Ticket,
+  TicketNumber,
+} from "@kampus/pipeline/tickets/ticket";
+import {
+  checksLine,
+  Failed,
+  Opened,
+  openedOf,
+  StepNow,
+  stepsOf,
+  type Tracker,
+  Write,
+} from "@tea-fabrika/tracker";
 import { Schema } from "effect";
 
 // What the ticket program's window is shown: one ticket, as its page reads, with the properties
@@ -37,12 +54,18 @@ export const fromOf = (from: From): FromRow => {
   switch (from._tag) {
     case "pr":
       return {
-        text: [`PR ${pullOf(from.url)}`, ...(from.step === undefined ? [] : [from.step])].join(" · "),
+        text: [`PR ${pullOf(from.url)}`, ...(from.step === undefined ? [] : [from.step])].join(
+          " · ",
+        ),
         url: from.url,
       };
     case "run":
       return {
-        text: [`#${from.ticket}`, from.run, ...(from.head === undefined ? [] : [from.head.slice(0, 8)])].join(" · "),
+        text: [
+          `#${from.ticket}`,
+          from.run,
+          ...(from.head === undefined ? [] : [from.head.slice(0, 8)]),
+        ].join(" · "),
         url: null,
       };
     case "walk": {

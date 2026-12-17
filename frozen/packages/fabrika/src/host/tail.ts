@@ -14,6 +14,7 @@
 // checks each event is the one after its cursor and dies if not: a skip or a repeat would be a
 // ledger bug, and it must not pass quietly.
 import { Duration, Effect, Queue, Schedule, Stream } from "effect";
+
 import type { Ledger, Row } from "./ledger.ts";
 
 /** What a tail did: how much it read to follow its one stream. */
@@ -54,7 +55,9 @@ export const tail = (ledger: Ledger["Service"], o: TailOptions): Stream.Stream<R
       let cursor = o.fromRev;
       // A ledger that does not answer (restarting) is waited for: the cursor is kept.
       const readFrom = (rev: number) =>
-        ledger.readStream(o.stream, rev, page).pipe(Effect.retry(Schedule.spaced(Duration.millis(100))), Effect.orDie);
+        ledger
+          .readStream(o.stream, rev, page)
+          .pipe(Effect.retry(Schedule.spaced(Duration.millis(100))), Effect.orDie);
 
       for (;;) {
         const rows = yield* readFrom(cursor);

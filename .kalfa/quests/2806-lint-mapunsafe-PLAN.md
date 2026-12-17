@@ -21,7 +21,10 @@ in `pnpm-lock.yaml` (read from `node_modules`).
     // ... every max-lines entry, unchanged ...
     // Not a max-lines entry. Tests walk a whole context with no key, to prove a forger finds nothing; Effect 4.1.3
     // has no public way to list a context's entries. Product code never needs that walk.
-    { "files": ["**/*.test.ts", "**/*.test-support.ts"], "rules": { "no-restricted-properties": "off" } },
+    {
+      "files": ["**/*.test.ts", "**/*.test-support.ts"],
+      "rules": { "no-restricted-properties": "off" },
+    },
   ],
 }
 ```
@@ -79,14 +82,14 @@ the throw stay.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (turns it red) |
-| --- | --- | --- | --- |
-| L1. A product file that names `mapUnsafe` fails lint | lint, planted by hand | (a) to (d) below, one line each in `kalfa/program/src/internal/step.ts` | Delete the `no-restricted-properties` entry: the planted line passes. Seen red, then removed before commit |
-| L2. A test file may walk a context | lint | (e) | Remove the test-glob override: the 9 test hits go red |
-| L3. A test layer in product code stays under the rule | lint, planted by hand | (f) | Widen the override to `**/*Test.ts` or `**/*.ts`: the plant passes |
-| L4. `max-lines` caps are untouched | lint | the existing list | Drop or reorder a max-lines entry: `git diff` shows it; the existing caps still pass |
-| L5. A state used outside a step still dies with "a state was used outside a step or an outputs run" | test, existing | generated, `check(100)` in `kalfa/program/src/Program.test.ts` near line 505 | Make `bufferIn` read a wrong key: R-law red |
-| L6. Every step and outputs read still finds its buffer | test, existing | `kalfa/program` suite | Swap `getOrUndefined` for one that always answers `undefined`: the suite goes red |
+| Law                                                                                                 | Kind                  | Inputs                                                                       | Plant (turns it red)                                                                                       |
+| --------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| L1. A product file that names `mapUnsafe` fails lint                                                | lint, planted by hand | (a) to (d) below, one line each in `kalfa/program/src/internal/step.ts`      | Delete the `no-restricted-properties` entry: the planted line passes. Seen red, then removed before commit |
+| L2. A test file may walk a context                                                                  | lint                  | (e)                                                                          | Remove the test-glob override: the 9 test hits go red                                                      |
+| L3. A test layer in product code stays under the rule                                               | lint, planted by hand | (f)                                                                          | Widen the override to `**/*Test.ts` or `**/*.ts`: the plant passes                                         |
+| L4. `max-lines` caps are untouched                                                                  | lint                  | the existing list                                                            | Drop or reorder a max-lines entry: `git diff` shows it; the existing caps still pass                       |
+| L5. A state used outside a step still dies with "a state was used outside a step or an outputs run" | test, existing        | generated, `check(100)` in `kalfa/program/src/Program.test.ts` near line 505 | Make `bufferIn` read a wrong key: R-law red                                                                |
+| L6. Every step and outputs read still finds its buffer                                              | test, existing        | `kalfa/program` suite                                                        | Swap `getOrUndefined` for one that always answers `undefined`: the suite goes red                          |
 
 No generated inputs for L1 to L4: oxlint takes source text, and the four syntax forms below are the whole class the
 rule matches by name.
@@ -102,10 +105,10 @@ rule matches by name.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.oxlintrc.json` | one rule, one override with its comment | about 12 |
-| `kalfa/program/src/internal/step.ts` | line 114 on `Context.getOrUndefined` | 1 |
+| File                                 | Change                                  | Product lines expected |
+| ------------------------------------ | --------------------------------------- | ---------------------- |
+| `.oxlintrc.json`                     | one rule, one override with its comment | about 12               |
+| `kalfa/program/src/internal/step.ts` | line 114 on `Context.getOrUndefined`    | 1                      |
 
 ## Size
 

@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { BUILTINS, parse, type Statement } from "./grammar.ts";
 
 // The summon tryout, PR 1 (ticket 237), today's version: a said line in tsh's grammar. A line
@@ -61,22 +62,27 @@ const NAMES = ["scout", "researcher", "r2", "a.b", "x_y-z"];
 describe("S-1: the prose of a said line is the line after the mention and its one space, exactly", () => {
   it("holds for any prose, # ' \" \\ & | ; $( included, after any leading spaces", () => {
     fc.assert(
-      fc.property(fc.constantFrom(...NAMES), prose, fc.constantFrom("", " ", "  "), (name, text, lead) => {
-        const line = `${lead}@${name} ${text}`;
-        const st = said(line);
-        const from = lead.length + 1 + name.length + 1;
-        expect(st.prose.text).toBe(text);
-        expect(st.prose.text).toBe(line.slice(from));
-        expect(st.prose.at).toEqual({ start: from, end: line.length });
-        expect(st.mentions.map((m) => m.name)).toEqual([name]);
-        expect(st.mentions[0]?.at).toEqual({
-          start: lead.length + 1,
-          end: lead.length + 1 + name.length,
-        });
-        expect(st.room).toBeNull();
-        expect(st.background).toBe(false);
-        expect(st.text).toBe(line);
-      }),
+      fc.property(
+        fc.constantFrom(...NAMES),
+        prose,
+        fc.constantFrom("", " ", "  "),
+        (name, text, lead) => {
+          const line = `${lead}@${name} ${text}`;
+          const st = said(line);
+          const from = lead.length + 1 + name.length + 1;
+          expect(st.prose.text).toBe(text);
+          expect(st.prose.text).toBe(line.slice(from));
+          expect(st.prose.at).toEqual({ start: from, end: line.length });
+          expect(st.mentions.map((m) => m.name)).toEqual([name]);
+          expect(st.mentions[0]?.at).toEqual({
+            start: lead.length + 1,
+            end: lead.length + 1 + name.length,
+          });
+          expect(st.room).toBeNull();
+          expect(st.background).toBe(false);
+          expect(st.text).toBe(line);
+        },
+      ),
       OPTS,
     );
   });

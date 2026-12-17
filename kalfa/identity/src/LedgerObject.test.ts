@@ -6,6 +6,7 @@
 import { expect, it } from "@effect/vitest";
 import { EntryId, Revision } from "@kalfa/ledger";
 import { Effect, Exit, Option, Stream } from "effect";
+
 import { connected, signedInWith } from "../../ledger/src/cloudflare/Connections.test-support.ts";
 import { standInScoped } from "../../ledger/src/cloudflare/Storage.test-support.ts";
 import { finalFixture, kept, N, sceneTexture } from "./History.test-support.ts";
@@ -57,20 +58,27 @@ it.live.prop(
               ledger.append(STREAM, EntryId.make(id), { type: "T", body: {} }),
             ).pipe(Effect.timeoutOption("2 seconds")),
           );
-          const ids = (yield* Effect.orDie(Stream.runCollect(remote.read(STREAM, Revision.make(0))))).map(
-            (entry) => entry.id,
-          );
+          const ids = (yield* Effect.orDie(
+            Stream.runCollect(remote.read(STREAM, Revision.make(0))),
+          )).map((entry) => entry.id);
 
-          expect(ids.includes(EntryId.make(id)), `key ${n}: its append is kept exactly when it was let in`).toBe(letIn);
+          expect(
+            ids.includes(EntryId.make(id)),
+            `key ${n}: its append is kept exactly when it was let in`,
+          ).toBe(letIn);
 
           if (letIn) {
-            expect(Exit.isSuccess(appended) && Option.isSome(appended.value), `key ${n}: its append answers`).toBe(
-              true,
-            );
+            expect(
+              Exit.isSuccess(appended) && Option.isSome(appended.value),
+              `key ${n}: its append answers`,
+            ).toBe(true);
           }
         }
 
-        expect(seen.has("window") && seen.has("hands"), "a window key and a hands key were both tried").toBe(true);
+        expect(
+          seen.has("window") && seen.has("hands"),
+          "a window key and a hands key were both tried",
+        ).toBe(true);
       }),
     ),
   { arbitrary: { runs: 15, seed: SEED }, timeout: 120_000 },

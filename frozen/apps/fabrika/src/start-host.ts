@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+
 import { Deferred, Effect, Schema } from "effect";
+
 import type { HostPaths } from "./host/socket.ts";
 import type { Project } from "./project.ts";
 

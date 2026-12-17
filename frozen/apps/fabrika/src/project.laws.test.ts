@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+
 import { Effect, FileSystem, PlatformError, Result } from "effect";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { defaults } from "./desk/keymap.ts";
 import { MAX_SOCKET_PATH } from "./host/socket.ts";
 import { git, go, home, options, plant, repo, word } from "./project.test-support.ts";
@@ -72,9 +74,13 @@ const selectsRoot = async (
       });
       const disk = FileSystem.FileSystem.of({
         ...fs,
-        stat: (path) => (path === invalid && failure === "unreadable" ? Effect.fail(denied) : fs.stat(path)),
+        stat: (path) =>
+          path === invalid && failure === "unreadable" ? Effect.fail(denied) : fs.stat(path),
       });
-      return yield* Project.check(invalid).pipe(Effect.provideService(FileSystem.FileSystem, disk), Effect.result);
+      return yield* Project.check(invalid).pipe(
+        Effect.provideService(FileSystem.FileSystem, disk),
+        Effect.result,
+      );
     }),
   );
   expect(Result.isFailure(answer)).toBe(true);
@@ -123,7 +129,10 @@ const longPaths = fc.record({
   home: word,
 });
 
-const socketCheck = (paths: { sock: string; mcp: string; log: string; dir: string }, durable: string) => {
+const socketCheck = (
+  paths: { sock: string; mcp: string; log: string; dir: string },
+  durable: string,
+) => {
   for (const socket of [paths.sock, paths.mcp]) {
     expect(Buffer.byteLength(socket, "utf8")).toBeLessThanOrEqual(MAX_SOCKET_PATH);
   }
@@ -170,11 +179,15 @@ plant("P9 hash only the root", longPaths, async (input) => {
   const shared = home();
   await shortSockets(
     (appHome, project) =>
-      Effect.zipWith(Project.paths(appHome, project), Project.paths(shared, project), (own, rootOnly) => ({
-        ...own,
-        sock: rootOnly.sock,
-        mcp: rootOnly.mcp,
-      })),
+      Effect.zipWith(
+        Project.paths(appHome, project),
+        Project.paths(shared, project),
+        (own, rootOnly) => ({
+          ...own,
+          sock: rootOnly.sock,
+          mcp: rootOnly.mcp,
+        }),
+      ),
     input,
   );
 });
@@ -263,7 +276,11 @@ const decidedMenu = async (menuOf: (typeof import("./projects.ts"))["projectMenu
   const { rows } = await import("./projects.ts");
   const menu = menuOf(defaults, true);
   expect(menu).toContainEqual(
-    expect.objectContaining({ label: "Open Project…", accelerator: "Command+O", action: "projects" }),
+    expect.objectContaining({
+      label: "Open Project…",
+      accelerator: "Command+O",
+      action: "projects",
+    }),
   );
   expect(menu).toContainEqual(
     expect.objectContaining({ label: "Open Folder…", accelerator: undefined, action: "folder" }),
@@ -281,6 +298,8 @@ it("vector: P26 the decided File menu assigns Cmd-O only to Open Project…", as
 plant("P26 put Cmd-O on Open Folder", fc.constant("Command+O"), async (accelerator) => {
   const { projectMenu } = await import("./projects.ts");
   await decidedMenu((keys, mac) =>
-    projectMenu(keys, mac).map((item) => (item.label === "Open Folder…" ? { ...item, accelerator } : item)),
+    projectMenu(keys, mac).map((item) =>
+      item.label === "Open Folder…" ? { ...item, accelerator } : item,
+    ),
   );
 });

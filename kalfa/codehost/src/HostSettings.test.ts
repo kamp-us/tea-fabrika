@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Result, Schema } from "effect";
+
 import { SEED } from "./CodeHost.test-support.ts";
 import { hostSettingsDraw, hostSettingsWorld } from "./HostSettings.test-support.ts";
 import { HostSettings, Patch } from "./HostSettings.ts";
@@ -33,8 +34,12 @@ it.effect.prop(
         expect(encode(decoded)).toEqual(value);
         const inherited = { autoMerge: value.autoMerge };
         Reflect.setPrototypeOf(inherited, { ...value, autoMerge: !value.autoMerge });
-        expect(readPatch(inherited), "only own keys decode").toStrictEqual({ autoMerge: value.autoMerge });
-        expect(writePatch(inherited), "only own keys encode").toStrictEqual({ autoMerge: value.autoMerge });
+        expect(readPatch(inherited), "only own keys decode").toStrictEqual({
+          autoMerge: value.autoMerge,
+        });
+        expect(writePatch(inherited), "only own keys encode").toStrictEqual({
+          autoMerge: value.autoMerge,
+        });
         expect(readPatch(raw)).toEqual(value);
         expect(writePatch(raw)).toEqual(value);
       }
@@ -49,17 +54,32 @@ it.effect.prop(
         const { [field]: omitted, ...rest } = current;
         expect(omitted).not.toBeUndefined();
         expect(Result.isFailure(invalidValue(rest)), `required: ${field}`).toBe(true);
-        expect(Result.isFailure(encodePatch({ [field]: undefined })), `encode own undefined: ${field}`).toBe(true);
-        expect(Result.isFailure(decodePatch({ [field]: undefined })), `decode own undefined: ${field}`).toBe(true);
-        const wrong = field === "defaultBranch" ? [false, 1, null] : [String(current[field]), 0, 1, null];
+        expect(
+          Result.isFailure(encodePatch({ [field]: undefined })),
+          `encode own undefined: ${field}`,
+        ).toBe(true);
+        expect(
+          Result.isFailure(decodePatch({ [field]: undefined })),
+          `decode own undefined: ${field}`,
+        ).toBe(true);
+        const wrong =
+          field === "defaultBranch" ? [false, 1, null] : [String(current[field]), 0, 1, null];
         for (const value of wrong) {
-          expect(Result.isFailure(invalidValue({ ...current, [field]: value })), `value: ${field}`).toBe(true);
+          expect(
+            Result.isFailure(invalidValue({ ...current, [field]: value })),
+            `value: ${field}`,
+          ).toBe(true);
           expect(Result.isFailure(decodePatch({ [field]: value })), `patch: ${field}`).toBe(true);
         }
       }
       for (const defaultBranch of ["", "HEAD", "x..y"]) {
-        expect(Result.isFailure(invalidValue({ ...current, defaultBranch })), "invalid branch on value").toBe(true);
-        expect(Result.isFailure(decodePatch({ defaultBranch })), "invalid branch on patch").toBe(true);
+        expect(
+          Result.isFailure(invalidValue({ ...current, defaultBranch })),
+          "invalid branch on value",
+        ).toBe(true);
+        expect(Result.isFailure(decodePatch({ defaultBranch })), "invalid branch on patch").toBe(
+          true,
+        );
       }
     }),
   run,

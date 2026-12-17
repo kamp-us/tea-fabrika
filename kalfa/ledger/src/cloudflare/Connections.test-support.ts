@@ -22,6 +22,7 @@ import {
   Stream,
 } from "effect";
 import { Socket } from "effect/socket";
+
 import * as Errors from "../Errors.ts";
 import { Ledger, RemoteLedger } from "../Ledger.ts";
 import type { AnyAdmission } from "../LedgerAdmission.ts";
@@ -41,7 +42,10 @@ import type { StandIn } from "./Storage.test-support.ts";
 const Proof = Schema.Struct({ name: Schema.String, echo: Schema.String });
 
 /** What a test client reads after its hello: in, under its name, or out. */
-const Said = Schema.Union([Schema.TaggedStruct("In", { name: Schema.String }), Schema.TaggedStruct("Out", {})]);
+const Said = Schema.Union([
+  Schema.TaggedStruct("In", { name: Schema.String }),
+  Schema.TaggedStruct("Out", {}),
+]);
 
 /** A name the test sign-in refuses: one that starts with this. */
 export const REFUSED = "refused";
@@ -138,10 +142,16 @@ export const connected = <
       Pushes.of({
         push: (id, answer) =>
           options.pushFails?.() === true
-            ? Effect.fail(new Errors.Unreachable({ cause: Redacted.make("a push the stand-in could not send") }))
+            ? Effect.fail(
+                new Errors.Unreachable({
+                  cause: Redacted.make("a push the stand-in could not send"),
+                }),
+              )
             : options.pushDrops?.() === true
               ? Effect.void
-              : Effect.flatMap(Deferred.await(held), (object) => object.call((built) => pushAnswer(built, id, answer))),
+              : Effect.flatMap(Deferred.await(held), (object) =>
+                  object.call((built) => pushAnswer(built, id, answer)),
+                ),
       }),
     );
     const services = Layer.merge(world.waker, pushes);
@@ -186,7 +196,10 @@ export const helloAs = (name: string) =>
     versions: [1],
     features: [],
     challenge: Schema.String,
-    hello: { schema: Proof, make: (challenge: string) => Effect.succeed({ name, echo: challenge }) },
+    hello: {
+      schema: Proof,
+      make: (challenge: string) => Effect.succeed({ name, echo: challenge }),
+    },
     answer: Said,
   });
 
@@ -215,7 +228,9 @@ export const signedIn = (
       Effect.orDie,
     );
     const ledger = Context.get(
-      yield* Layer.build(commandLayer("app", { recheck }).pipe(Layer.provide(wired(hello.socket)))).pipe(Effect.orDie),
+      yield* Layer.build(
+        commandLayer("app", { recheck }).pipe(Layer.provide(wired(hello.socket))),
+      ).pipe(Effect.orDie),
       RemoteLedger,
     );
     const writer = yield* socket.writer;
@@ -251,11 +266,20 @@ export const signedInWith = <C extends Plain, P extends Plain, A extends Plain>(
       versions: [1],
       features: [],
       challenge: signIn.challenge,
-      hello: { schema: signIn.proof, make: (challenge: C["Type"]) => Effect.succeed(prove(challenge)) },
+      hello: {
+        schema: signIn.proof,
+        make: (challenge: C["Type"]) => Effect.succeed(prove(challenge)),
+      },
       answer: signIn.answer,
-    }).pipe(Effect.provideService(Socket.Socket, socket), Effect.provide(Format.layerJsonRpc), Effect.orDie);
+    }).pipe(
+      Effect.provideService(Socket.Socket, socket),
+      Effect.provide(Format.layerJsonRpc),
+      Effect.orDie,
+    );
     const open = Effect.map(
-      Layer.build(commandLayer("app", { recheck: "1 hour" }).pipe(Layer.provide(wired(hello.socket)))),
+      Layer.build(
+        commandLayer("app", { recheck: "1 hour" }).pipe(Layer.provide(wired(hello.socket))),
+      ),
       (built) => Context.get(built, RemoteLedger),
     );
 
@@ -273,7 +297,10 @@ interface Ended {
 /** One client end run by hand: every frame it reads, as the format reads it, and how the connection ended. */
 export interface RawClient {
   /** The next frame read, as its method and value: fails once the connection ended. */
-  readonly next: Effect.Effect<{ readonly method: string; readonly value: unknown }, Errors.Unreachable>;
+  readonly next: Effect.Effect<
+    { readonly method: string; readonly value: unknown },
+    Errors.Unreachable
+  >;
   /** Every frame read so far, as its method and value. */
   readonly frames: Array<{ readonly method: string; readonly value: unknown }>;
   /** Sends text as one frame. */
@@ -291,7 +318,10 @@ export const rawClient = (object: MemoryGateway): Effect.Effect<RawClient, never
   Effect.gen(function* () {
     const socket = yield* object.connect();
     const format = yield* Format;
-    const incoming = yield* Queue.unbounded<{ readonly method: string; readonly value: unknown }, Errors.Unreachable>();
+    const incoming = yield* Queue.unbounded<
+      { readonly method: string; readonly value: unknown },
+      Errors.Unreachable
+    >();
     const frames: Array<{ readonly method: string; readonly value: unknown }> = [];
     let ended = Option.none<Ended>();
 
@@ -308,7 +338,8 @@ export const rawClient = (object: MemoryGateway): Effect.Effect<RawClient, never
       Effect.exit,
       Effect.flatMap((exit) =>
         Effect.suspend(() => {
-          const closed = exit._tag === "Failure" ? Cause.findErrorOption(exit.cause) : Option.none();
+          const closed =
+            exit._tag === "Failure" ? Cause.findErrorOption(exit.cause) : Option.none();
 
           ended = Option.some(
             Option.match(closed, {
@@ -317,7 +348,10 @@ export const rawClient = (object: MemoryGateway): Effect.Effect<RawClient, never
                 Predicate.isTagged(error, "SocketError") &&
                 Predicate.isTagged(error.reason, "SocketCloseError") &&
                 Predicate.hasProperty(error.reason, "code")
-                  ? { code: Number(error.reason.code), reason: String(error.reason.closeReason ?? "") }
+                  ? {
+                      code: Number(error.reason.code),
+                      reason: String(error.reason.closeReason ?? ""),
+                    }
                   : { code: -1, reason: String(error) },
             }),
           );
@@ -368,7 +402,9 @@ export const helloValue = (name: string, echo: string, versions: ReadonlyArray<n
 
 /** Whether a value is the test answer `In`, read as Transport writes an answer. */
 export const answerOf = (value: unknown): Result.Result<typeof Said.Type, unknown> =>
-  Predicate.hasProperty(value, "answer") ? Schema.decodeUnknownResult(Said)(value.answer) : Result.fail(value);
+  Predicate.hasProperty(value, "answer")
+    ? Schema.decodeUnknownResult(Said)(value.answer)
+    : Result.fail(value);
 
 /** A raw client end signed in as `name` by hand: it read the challenge, sent its hello, and read the answer. */
 export const rawSignedIn = (object: MemoryGateway, name: string) =>

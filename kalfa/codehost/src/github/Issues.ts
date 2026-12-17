@@ -9,6 +9,7 @@
  */
 import * as GitHub from "@kalfa/github";
 import { Effect, Option, Redacted, Schema } from "effect";
+
 import { HostUnreadable, type ReadError } from "../Errors.ts";
 import * as Issue from "../Issue.ts";
 import type { RepositoryPath } from "../RepositoryPath.ts";
@@ -37,12 +38,18 @@ const unreadable = (row: IssueRow) => new HostUnreadable({ cause: Redacted.make(
  * the core's words runs. The id is the asked path, never GitHub's spelling. A closed row with a reason this side does not know (such
  * as `reopened`), or with no close time, and a label with no name, are `HostUnreadable`.
  */
-export const issue = (asked: RepositoryPath, row: IssueRow): Effect.Effect<Issue.Issue, HostUnreadable> => {
+export const issue = (
+  asked: RepositoryPath,
+  row: IssueRow,
+): Effect.Effect<Issue.Issue, HostUnreadable> => {
   const labels = row.labels.map((label) => (typeof label === "string" ? label : label.name));
   const closedAs = closedAsOf(row.state_reason);
   const closed = row.state === "closed";
 
-  if (labels.includes(undefined) || (closed && (Option.isNone(closedAs) || row.closed_at === null))) {
+  if (
+    labels.includes(undefined) ||
+    (closed && (Option.isNone(closedAs) || row.closed_at === null))
+  ) {
     return Effect.fail(unreadable(row));
   }
 
@@ -69,8 +76,14 @@ export const query = ({ states, labels, milestone }: Issue.Filter) => {
 
   return {
     state:
-      only === "Open" && others.length === 0 ? "open" : only === "Closed" && others.length === 0 ? "closed" : "all",
-    ...(labels !== undefined && !labels.some((label) => label.includes(",")) ? { labels: labels.join(",") } : {}),
+      only === "Open" && others.length === 0
+        ? "open"
+        : only === "Closed" && others.length === 0
+          ? "closed"
+          : "all",
+    ...(labels !== undefined && !labels.some((label) => label.includes(","))
+      ? { labels: labels.join(",") }
+      : {}),
     ...(milestone !== undefined ? { milestone: String(milestone) } : {}),
   } as const;
 };
@@ -95,7 +108,9 @@ const isTheIssue = (id: Issue.IssueId, row: IssueRow): Effect.Effect<boolean, Ho
  * One issue: none for GitHub's 404 or 410, for a pull request's number, and for an issue GitHub followed to another number or
  * another repository.
  */
-export const one = (id: Issue.IssueId): Effect.Effect<Option.Option<Issue.Issue>, ReadError, GitHub.GitHub> =>
+export const one = (
+  id: Issue.IssueId,
+): Effect.Effect<Option.Option<Issue.Issue>, ReadError, GitHub.GitHub> =>
   GitHub.call(ReadIssue, { params: { ...split(id.repository), issue_number: id.number } }).pipe(
     Effect.asSome,
     Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
@@ -127,11 +142,18 @@ export const scan = (
       request: (ask) =>
         GitHub.call(ListIssues, {
           params: split(repository),
-          query: { ...query(filter), sort: "updated", direction: "asc", per_page: Keyset.PAGE, ...ask },
+          query: {
+            ...query(filter),
+            sort: "updated",
+            direction: "asc",
+            per_page: Keyset.PAGE,
+            ...ask,
+          },
         }).pipe(Effect.mapError(readError)),
       row: (row) => ({ at: row.updated_at, key: row.number }),
       isKey: Schema.is(Issue.IssueNumber),
-      read: (row) => (row.pull_request === undefined ? Effect.asSome(issue(repository, row)) : Effect.succeedNone),
+      read: (row) =>
+        row.pull_request === undefined ? Effect.asSome(issue(repository, row)) : Effect.succeedNone,
       stamp: (each) => ({ at: each.updatedAt, key: each.id.number }),
       keeps: (each) => filter.matches(each),
     },

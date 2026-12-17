@@ -6,6 +6,7 @@ import { codexAdapter, codexHomeOf } from "@kampus/fabrika-old/agents/codex";
 import { heardTrace } from "@kampus/fabrika-old/agents/trace";
 import { Context, Effect, FileSystem, Layer, Option, Result, Stream } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import type { AgentStep, Settings } from "../../settings.ts";
 import type { FactOf } from "../../tickets/ticket.ts";
 import { Tickets, type TicketsFailed } from "../../tickets/tickets.ts";
@@ -79,7 +80,8 @@ export const priceOf = (
   picked: Picked | null,
   spent: Spent,
 ): { readonly usd: number; readonly listUsd: number | null } => {
-  const listUsd = picked === null ? (spent.input + spent.output > 0 ? null : 0) : listUsdOf(picked.model, spent);
+  const listUsd =
+    picked === null ? (spent.input + spent.output > 0 ? null : 0) : listUsdOf(picked.model, spent);
   return { usd: picked?.harness === "claude" ? (spent.usd ?? 0) : (listUsd ?? 0), listUsd };
 };
 
@@ -115,7 +117,9 @@ export class LaneNow extends Context.Service<
   {
     readonly set: (now: StepNow) => Effect.Effect<void>;
     readonly get: Effect.Effect<StepNow>;
-    readonly spend: (spent: Omit<Spent, "usd" | "misfits"> & { readonly usd: number }) => Effect.Effect<void>;
+    readonly spend: (
+      spent: Omit<Spent, "usd" | "misfits"> & { readonly usd: number },
+    ) => Effect.Effect<void>;
     /** A last message did not fit. */
     readonly misfit: Effect.Effect<void>;
     /** What was spent since the last call. */
@@ -161,7 +165,9 @@ export const stepStarted = (n: number, started: FactOf<"started">) =>
     const now = yield* LaneNow;
     const { run } = started;
     yield* tickets.write(n, `${run}/started`, started);
-    yield* now.session.set((id) => tickets.write(n, `${run}/session`, { type: "session", run, id }));
+    yield* now.session.set((id) =>
+      tickets.write(n, `${run}/session`, { type: "session", run, id }),
+    );
   });
 
 export const laneNow = Layer.sync(LaneNow, () => {
@@ -198,7 +204,9 @@ export const laneNow = Layer.sync(LaneNow, () => {
       Effect.sync(() => {
         now = next;
       }),
-    get: Effect.suspend(() => (now === null ? Effect.die("an agent ran with no step on") : Effect.succeed(now))),
+    get: Effect.suspend(() =>
+      now === null ? Effect.die("an agent ran with no step on") : Effect.succeed(now),
+    ),
     spend: (s) =>
       Effect.sync(() => {
         spent = {
@@ -245,7 +253,10 @@ export type Held = typeof Agent.Agents.Service & {
 };
 
 /** The adapters a lane's agents run through. */
-export class LaneAgents extends Context.Service<LaneAgents, { readonly agents: Effect.Effect<Held> }>()("LaneAgents") {}
+export class LaneAgents extends Context.Service<
+  LaneAgents,
+  { readonly agents: Effect.Effect<Held> }
+>()("LaneAgents") {}
 
 const READ_ONLY_CLAUDE = {
   disallowedTools: ["Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"],
@@ -281,7 +292,8 @@ export const laneAgents: Layer.Layer<LaneAgents, never, LaneHome | LaneWork> = L
                   .pipe(Effect.ignore, Effect.as(made.run(turn))),
               )
             : made.run(turn);
-        const own = (session: string) => Effect.map(sessions.get(session), (known) => known?.own ?? null);
+        const own = (session: string) =>
+          Effect.map(sessions.get(session), (known) => known?.own ?? null);
         return { ...made, run, own } satisfies Held;
       }).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -398,7 +410,12 @@ const tried = <A>(
           heard._tag === "ended" && heard.stop === "end_turn" && heard.answer === null
             ? Stream.unwrap(
                 lane.misfit.pipe(
-                  Effect.as(metered(opened(name, agents, lane, { ...turn, prompt: misfitPrompt(last) }), lane.spend)),
+                  Effect.as(
+                    metered(
+                      opened(name, agents, lane, { ...turn, prompt: misfitPrompt(last) }),
+                      lane.spend,
+                    ),
+                  ),
                 ),
               )
             : Stream.succeed(heard),
@@ -441,7 +458,9 @@ type WholeEnd<A> =
   | { readonly kind: "broke"; readonly error: string };
 
 /** How a whole run ended, in the words a Builder and a Reviewer answer in. Pure. */
-const endOf = <A>(heard: Result.Result<Option.Option<Agent.Heard<A>>, Agent.AgentFailed>): WholeEnd<A> => {
+const endOf = <A>(
+  heard: Result.Result<Option.Option<Agent.Heard<A>>, Agent.AgentFailed>,
+): WholeEnd<A> => {
   if (Result.isFailure(heard)) {
     return { kind: "broke", error: heard.failure.message };
   }
@@ -476,7 +495,9 @@ export const lanePlanner = Layer.effect(
           draftRunner("plan", PlanDraft).pipe(
             Effect.provideService(LaneNow, lane),
             Effect.provideService(LaneAgents, home),
-            Effect.map((runner) => runner({ id: "plan", type: "plan", deps: run } as Sub<"plan", DraftRun>)),
+            Effect.map((runner) =>
+              runner({ id: "plan", type: "plan", deps: run } as Sub<"plan", DraftRun>),
+            ),
           ),
         ),
     };
@@ -494,7 +515,9 @@ export const laneSorter = Layer.effect(
           draftRunner("sort", SortReply, "brief").pipe(
             Effect.provideService(LaneNow, lane),
             Effect.provideService(LaneAgents, home),
-            Effect.map((runner) => runner({ id: "sort", type: "sort", deps: run } as Sub<"sort", DraftRun>)),
+            Effect.map((runner) =>
+              runner({ id: "sort", type: "sort", deps: run } as Sub<"sort", DraftRun>),
+            ),
           ),
         ),
     };
@@ -571,7 +594,8 @@ export const laneReviewer = Layer.effect(
                     ticket: brief.ticket.id,
                     criteria: criteriaText(brief.criteria),
                     files: listed(brief.files.map((f) => `${f.path} (${f.kind})`)),
-                    deviations: brief.deviations === null ? "None." : JSON.stringify(brief.deviations),
+                    deviations:
+                      brief.deviations === null ? "None." : JSON.stringify(brief.deviations),
                     checks: brief.checks.state,
                     rules: brief.rules.map((r) => `## ${r.file}\n\n${r.text}`).join("\n\n"),
                     rubrics: brief.rubrics.map((r) => `## ${r.kind}\n\n${r.text}`).join("\n\n"),

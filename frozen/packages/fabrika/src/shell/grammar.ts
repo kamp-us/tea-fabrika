@@ -188,7 +188,9 @@ export interface Refused {
   readonly didYouMean?: string;
 }
 
-export type Parsed = { readonly kind: "parsed"; readonly statements: readonly Statement[] } | Refused;
+export type Parsed =
+  | { readonly kind: "parsed"; readonly statements: readonly Statement[] }
+  | Refused;
 
 /** A refusal as a shell shows it: why, the guess, and a caret under where. */
 export function refusalLines(line: string, refused: Refused): readonly string[] {
@@ -223,7 +225,9 @@ export function parse(line: string): Parsed {
   const said = saidLine(line);
 
   if (said !== null) {
-    return said.kind === "refused" ? said : { kind: "parsed", statements: [{ ...said, after: null }] };
+    return said.kind === "refused"
+      ? said
+      : { kind: "parsed", statements: [{ ...said, after: null }] };
   }
 
   const { tokens, open } = words(line);
@@ -469,7 +473,10 @@ export function parse(line: string): Parsed {
       const next = peek();
 
       if (next !== undefined && (isOp(next, "|") || isOp(next, "$(") || isOp(next, ")"))) {
-        stopAt(next.start, `${first.text} is built in: it takes plain words, not ${next.kind === "op" ? next.op : ""}`);
+        stopAt(
+          next.start,
+          `${first.text} is built in: it takes plain words, not ${next.kind === "op" ? next.op : ""}`,
+        );
       }
 
       const background = isOp(peek(), "&");

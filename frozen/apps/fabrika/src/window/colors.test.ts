@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { Palette } from "./pop.tsx";
 
 // Today's app's colors, read against the design package. The package holds the built-in themes, the tokens and the Manti mapping,
@@ -21,7 +23,10 @@ import { Palette } from "./pop.tsx";
 const SRC = join(import.meta.dirname, "..");
 
 /** The package's stylesheet, found by its name as the build finds it, never by a path. */
-const TOKENS = readFileSync(fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")), "utf8");
+const TOKENS = readFileSync(
+  fileURLToPath(import.meta.resolve("@kampus/fabrika-design/tokens.css")),
+  "utf8",
+);
 
 const RESET = readFileSync(join(import.meta.dirname, "manti-reset.css"), "utf8");
 const CSS = readFileSync(join(import.meta.dirname, "window.css"), "utf8");
@@ -122,7 +127,9 @@ const argsOf = (inner: string) => {
 /** `#abc` and `#ABCDEF80` as the note writes them: lowercase, two digits a channel. */
 const hexOf = (value: string) => {
   const digits = value.slice(1).toLowerCase();
-  return digits.length === 3 || digits.length === 4 ? `#${[...digits].map((d) => d + d).join("")}` : `#${digits}`;
+  return digits.length === 3 || digits.length === 4
+    ? `#${[...digits].map((d) => d + d).join("")}`
+    : `#${digits}`;
 };
 
 /** A value in a look: var() followed, light-dark() picked. Anything else comes back as written. */
@@ -294,7 +301,8 @@ const under = (pairs: readonly (readonly [string, string, string, number])[]) =>
   });
 
 /** Code with its comments gone: `/* *\/` blocks, and `//` to the line's end but not in a URL. */
-const codeOf = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+const codeOf = (code: string) =>
+  code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 // ---- A1: no second copy ------------------------------------------------------------------------
 
@@ -320,7 +328,9 @@ describe("A1: the app keeps no second copy of the design", () => {
   });
 
   it("manti-reset.css sets no token: it is the reset kept to Manti's parts, and only that", () => {
-    const tokens = rulesOf(RESET).flatMap((r) => [...r.says.keys()].filter((name) => name.startsWith("--")));
+    const tokens = rulesOf(RESET).flatMap((r) =>
+      [...r.says.keys()].filter((name) => name.startsWith("--")),
+    );
     expect(tokens).toEqual([]);
   });
 });
@@ -328,7 +338,8 @@ describe("A1: the app keeps no second copy of the design", () => {
 // ---- A2: the app reads the package -------------------------------------------------------------
 
 /** A color written straight into code: `#` and 3, 4, 6 or 8 hex digits, comments gone. */
-const literalsIn = (ts: string) => [...codeOf(ts).matchAll(/["'`]#[0-9a-f]{3,8}["'`]/gi)].map(([m]) => m);
+const literalsIn = (ts: string) =>
+  [...codeOf(ts).matchAll(/["'`]#[0-9a-f]{3,8}["'`]/gi)].map(([m]) => m);
 
 describe("A2: the terminal, the window's frame and the build read the package", () => {
   it("terminal.ts writes no color of its own and reads @kampus/fabrika-design", () => {
@@ -363,7 +374,9 @@ describe("A2: the terminal, the window's frame and the build read the package", 
       }
 
       const constant = /\(([A-Z_]+)\)/.exec(read)?.[1] ?? "";
-      return new RegExp(`const ${constant}\\s*=\\s*"([^"]+)"`).exec(code)?.[1] ?? `(${id}: ${read})`;
+      return (
+        new RegExp(`const ${constant}\\s*=\\s*"([^"]+)"`).exec(code)?.[1] ?? `(${id}: ${read})`
+      );
     };
     const template = /at\("dist\/window\.css"\),\s*`([^`]*)`/.exec(code)?.[1] ?? "";
     expect([...template.matchAll(/\$\{(\w+)\}/g)].map(([, id = ""]) => fileOf(id))).toEqual([
@@ -448,35 +461,50 @@ describe("A3: every text the app draws reads on what it sits on, in both looks",
   ];
 
   it("finds the tokens the window uses as text, and no line or fill token among them", () => {
-    expect(USED_AS_TEXT).toEqual(expect.arrayContaining(["--text-primary", "--text-faint", "--turn-text"]));
+    expect(USED_AS_TEXT).toEqual(
+      expect.arrayContaining(["--text-primary", "--text-faint", "--turn-text"]),
+    );
     expect(USED_AS_TEXT.filter((name) => LINES_AND_FILLS.includes(name))).toEqual([]);
   });
 
-  it.each(LOOKS)("the names the app keeps for text read 4.5:1 on the desk, ground and raised, %s", (look) => {
-    const pairs = ["--text-secondary", "--text-muted"].flatMap((fg) =>
-      PAGES.map((bg) => [`${fg} on ${bg}`, tokenIn(fg, look), tokenIn(bg, look), 4.5] as const),
-    );
-    expect(under(pairs)).toEqual([]);
-  });
+  it.each(LOOKS)(
+    "the names the app keeps for text read 4.5:1 on the desk, ground and raised, %s",
+    (look) => {
+      const pairs = ["--text-secondary", "--text-muted"].flatMap((fg) =>
+        PAGES.map((bg) => [`${fg} on ${bg}`, tokenIn(fg, look), tokenIn(bg, look), 4.5] as const),
+      );
+      expect(under(pairs)).toEqual([]);
+    },
+  );
 
-  it.each(LOOKS)("every token used as text reads 4.5:1 on the desk, ground and raised, %s", (look) => {
-    const pairs = USED_AS_TEXT.flatMap((fg) =>
-      PAGES.map((bg) => [`${fg} on ${bg}`, tokenIn(fg, look), tokenIn(bg, look), 4.5] as const),
-    );
-    expect(under(pairs)).toEqual([]);
-  });
+  it.each(LOOKS)(
+    "every token used as text reads 4.5:1 on the desk, ground and raised, %s",
+    (look) => {
+      const pairs = USED_AS_TEXT.flatMap((fg) =>
+        PAGES.map((bg) => [`${fg} on ${bg}`, tokenIn(fg, look), tokenIn(bg, look), 4.5] as const),
+      );
+      expect(under(pairs)).toEqual([]);
+    },
+  );
 
-  it.each(LOOKS)("every token used as text reads 4.5:1 on hovered and selected rows, %s", (look) => {
-    const rows = ["--surface-hover", "--surface-selected"].flatMap((row) =>
-      ["--surface", "--surface-raised"].map(
-        (page) => [`${row} over ${page}`, hexFrom(over(tokenIn(row, look), tokenIn(page, look)))] as const,
-      ),
-    );
-    const pairs = USED_AS_TEXT.flatMap((fg) =>
-      rows.map(([where, bg]) => [`${fg} on ${where}`, tokenIn(fg, look), bg, 4.5] as const),
-    );
-    expect(under(pairs)).toEqual([]);
-  });
+  it.each(LOOKS)(
+    "every token used as text reads 4.5:1 on hovered and selected rows, %s",
+    (look) => {
+      const rows = ["--surface-hover", "--surface-selected"].flatMap((row) =>
+        ["--surface", "--surface-raised"].map(
+          (page) =>
+            [
+              `${row} over ${page}`,
+              hexFrom(over(tokenIn(row, look), tokenIn(page, look))),
+            ] as const,
+        ),
+      );
+      const pairs = USED_AS_TEXT.flatMap((fg) =>
+        rows.map(([where, bg]) => [`${fg} on ${where}`, tokenIn(fg, look), bg, 4.5] as const),
+      );
+      expect(under(pairs)).toEqual([]);
+    },
+  );
 
   // A rule that sets its own background, such as a button on the indigo fill, draws its text on
   // that instead, so each rule that sets both a `color` and a one-color `background` is held to
@@ -529,7 +557,12 @@ describe("A3: every text the app draws reads on what it sits on, in both looks",
 
       return ["--surface", "--surface-raised"].map(
         (page) =>
-          [`${selector}: ${fg} on ${bg} over ${page}`, ink, hexFrom(over(fill, tokenIn(page, look))), 4.5] as const,
+          [
+            `${selector}: ${fg} on ${bg} over ${page}`,
+            ink,
+            hexFrom(over(fill, tokenIn(page, look))),
+            4.5,
+          ] as const,
       );
     });
     expect(under(pairs)).toEqual([]);
@@ -572,7 +605,9 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
    */
   const colorOf = (chain: readonly string[], look: Look) => {
     for (const selector of chain) {
-      const sets = RULES.filter((r) => r.selector.split(",").some((s) => s.trim() === selector) && r.says.has("color"));
+      const sets = RULES.filter(
+        (r) => r.selector.split(",").some((s) => s.trim() === selector) && r.says.has("color"),
+      );
       const last = sets[sets.length - 1];
 
       if (last !== undefined) {
@@ -587,7 +622,10 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
   // the app's window components and programs/*/src/window.tsx).
   const TITLES: Record<string, readonly string[]> = {
     "a tracker ticket row's title": [".tracker-title", ".tracker .tracker-list button"],
-    "a tracker pull request row's title": [".tracker-title", ".tracker-list a.tracker-pull-request"],
+    "a tracker pull request row's title": [
+      ".tracker-title",
+      ".tracker-list a.tracker-pull-request",
+    ],
     "an asks or jobs row's title": [".pop-row .t"],
     "a palette command's name": [".pop-cmd .name", ".pop-cmd"],
     "a selected palette command's name": [".pop-cmd.on .name", ".pop-cmd .name", ".pop-cmd.on"],
@@ -602,7 +640,9 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
   };
 
   it.each(LOOKS)("every title and main line is slate 12, %s", (look) => {
-    const got = Object.fromEntries(Object.entries(TITLES).map(([what, chain]) => [what, colorOf(chain, look)]));
+    const got = Object.fromEntries(
+      Object.entries(TITLES).map(([what, chain]) => [what, colorOf(chain, look)]),
+    );
     const want = Object.fromEntries(Object.keys(TITLES).map((what) => [what, SLATE[look].high]));
     expect(got).toEqual(want);
   });
@@ -611,18 +651,23 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
   // ("later") is a state, not a rank, so its title stays at the low step; its dashed ring is the
   // second cue (pop.test.ts), so color is never alone.
   it.each(LOOKS)("a set-aside row's title stays at the low step, %s", (look) => {
-    expect(SLATE[look].low).toContain(colorOf(['.pop-row[data-icon="later"] .t', ".pop-row .t"], look));
+    expect(SLATE[look].low).toContain(
+      colorOf(['.pop-row[data-icon="later"] .t', ".pop-row .t"], look),
+    );
   });
 
   // The same table's name row, on a tile: the title bar's name is step 11 at rest and step 12 when
   // its tile is focused, so the focused tile reads apart from the others by more than its edge.
-  it.each(LOOKS)("a tile's title bar is the low step at rest and slate 12 when focused, %s", (look) => {
-    const rest = colorOf([".titlebar"], look);
-    expect({
-      restIsLow: SLATE[look].low.includes(rest),
-      focused: colorOf([".tile.focused .titlebar", ".titlebar"], look),
-    }).toEqual({ restIsLow: true, focused: SLATE[look].high });
-  });
+  it.each(LOOKS)(
+    "a tile's title bar is the low step at rest and slate 12 when focused, %s",
+    (look) => {
+      const rest = colorOf([".titlebar"], look);
+      expect({
+        restIsLow: SLATE[look].low.includes(rest),
+        focused: colorOf([".tile.focused .titlebar", ".titlebar"], look),
+      }).toEqual({ restIsLow: true, focused: SLATE[look].high });
+    },
+  );
 
   // Radix's TextField draws typed text at step 12 and its placeholder at the low step, and its
   // SegmentedControl draws the pressed segment at 12.
@@ -634,11 +679,16 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
       '.tracker .tracker-shows button[aria-pressed="true"]',
       ".tracker .tracker-shows button",
     ],
-    "a pressed hint button": ['.tracker .tracker-hint button[aria-pressed="true"]', ".tracker .tracker-hint button"],
+    "a pressed hint button": [
+      '.tracker .tracker-hint button[aria-pressed="true"]',
+      ".tracker .tracker-hint button",
+    ],
   };
 
   it.each(LOOKS)("typed text and a pressed segment are slate 12, %s", (look) => {
-    const got = Object.fromEntries(Object.entries(CONTROLS).map(([what, chain]) => [what, colorOf(chain, look)]));
+    const got = Object.fromEntries(
+      Object.entries(CONTROLS).map(([what, chain]) => [what, colorOf(chain, look)]),
+    );
     const want = Object.fromEntries(Object.keys(CONTROLS).map((what) => [what, SLATE[look].high]));
     expect(got).toEqual(want);
   });
@@ -675,7 +725,9 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
 
   it("no rule dims text with an opacity under 1, past the named fades", () => {
     const keyframe = /^(from|to|[\d.]+%)$/;
-    const dims = RULES.filter((r) => !keyframe.test(r.selector) && !Object.hasOwn(FADES, r.selector)).flatMap((r) => {
+    const dims = RULES.filter(
+      (r) => !keyframe.test(r.selector) && !Object.hasOwn(FADES, r.selector),
+    ).flatMap((r) => {
       const value = Number(r.says.get("opacity"));
       return value > 0 && value < 1 ? [`${r.selector} { opacity: ${String(value)} }`] : [];
     });
@@ -683,24 +735,25 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
   });
 
   // A row: its title, and the quieter text beside it.
-  const ROWS: Record<string, { title: readonly string[]; beside: readonly (readonly string[])[] }> = {
-    "a tracker ticket row": {
-      title: TITLES["a tracker ticket row's title"] ?? [],
-      beside: [[".tracker-number"], [".tracker-sub"]],
-    },
-    "an asks or jobs row": {
-      title: TITLES["an asks or jobs row's title"] ?? [],
-      beside: [[".pop-row .s"], [".pop-row .side"]],
-    },
-    "a palette command": {
-      title: TITLES["a palette command's name"] ?? [],
-      beside: [[".pop-cmd .word"]],
-    },
-    "a trace row": {
-      title: TITLES["a trace row's name"] ?? [],
-      beside: [[".view .faint"]],
-    },
-  };
+  const ROWS: Record<string, { title: readonly string[]; beside: readonly (readonly string[])[] }> =
+    {
+      "a tracker ticket row": {
+        title: TITLES["a tracker ticket row's title"] ?? [],
+        beside: [[".tracker-number"], [".tracker-sub"]],
+      },
+      "an asks or jobs row": {
+        title: TITLES["an asks or jobs row's title"] ?? [],
+        beside: [[".pop-row .s"], [".pop-row .side"]],
+      },
+      "a palette command": {
+        title: TITLES["a palette command's name"] ?? [],
+        beside: [[".pop-cmd .word"]],
+      },
+      "a trace row": {
+        title: TITLES["a trace row's name"] ?? [],
+        beside: [[".view .faint"]],
+      },
+    };
 
   it.each(LOOKS)(
     "a row's title reads at least as strong as the text beside it, at rest, hovered and selected, %s",
@@ -708,7 +761,11 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
       const states = ["--surface", "--surface-raised"].flatMap((page) => [
         [`rest on ${page}`, tokenIn(page, look)] as const,
         ...["--surface-hover", "--surface-selected"].map(
-          (row) => [`${row} over ${page}`, hexFrom(over(tokenIn(row, look), tokenIn(page, look)))] as const,
+          (row) =>
+            [
+              `${row} over ${page}`,
+              hexFrom(over(tokenIn(row, look), tokenIn(page, look))),
+            ] as const,
         ),
       ]);
       const beaten = Object.entries(ROWS).flatMap(([row, { title, beside }]) =>
@@ -717,7 +774,9 @@ describe("A3: text takes Radix's two text steps, and a title is step 12, in both
           return beside.flatMap((chain) => {
             const quiet = ratio(colorOf(chain, look), bg);
             return quiet > strong
-              ? [`${row}, ${state}: ${chain.join(" in ")} ${quiet.toFixed(2)} > title ${strong.toFixed(2)}`]
+              ? [
+                  `${row}, ${state}: ${chain.join(" in ")} ${quiet.toFixed(2)} > title ${strong.toFixed(2)}`,
+                ]
               : [];
           });
         }),
@@ -762,7 +821,8 @@ describe("A3: the accent fill says your turn and nothing else", () => {
     ".ticket-view .turnc.you": "the turn card when the turn is yours",
     ".ticket-view .meter i.you": "your share of the turn meter",
     ".map-view .spot.you": "the map's spot that waits on you",
-    ".trace-view .tv-bar.waiting": "a lane's wait on a person, not yet answered: a bar that waits on you",
+    ".trace-view .tv-bar.waiting":
+      "a lane's wait on a person, not yet answered: a bar that waits on you",
     ".udot": "the top bar's dot for an ask you have not seen: it waits on you",
     ".view .dot.you": "the map's ring on the spot that waits on you",
   };
@@ -786,7 +846,9 @@ describe("A3: the accent fill says your turn and nothing else", () => {
   const OFF = PAGE.filter((r) => r.selector !== ":root")
     .flatMap((r) =>
       [...r.says]
-        .filter(([, value]) => [...value.matchAll(/var\((--[\w-]+)\)/g)].some(([, name = ""]) => ACCENT.has(name)))
+        .filter(([, value]) =>
+          [...value.matchAll(/var\((--[\w-]+)\)/g)].some(([, name = ""]) => ACCENT.has(name)),
+        )
         .flatMap(([property]) =>
           r.selector
             .split(",")
@@ -857,7 +919,8 @@ describe("every focus indicator draws in the one focus token", () => {
   /** A value that draws nothing, so it names no color. Anything else must name the token. */
   const PLAIN = /^(none|0|auto|inherit|initial|unset|revert)$/;
 
-  const focusRules = (css: string) => rulesOf(css).filter((r) => r.selector.split(",").some((s) => FOCUS.test(s)));
+  const focusRules = (css: string) =>
+    rulesOf(css).filter((r) => r.selector.split(",").some((s) => FOCUS.test(s)));
 
   const drawn = (rules: ReturnType<typeof rulesOf>) =>
     rules.flatMap((r) =>
@@ -962,7 +1025,9 @@ describe("the turn's text token is only ever text", () => {
 
   const uses = PAGE.filter((r) => r.selector !== ":root").flatMap((r) =>
     [...r.says]
-      .filter(([, value]) => [...value.matchAll(/var\((--[\w-]+)\)/g)].some(([, name = ""]) => TEXT.has(name)))
+      .filter(([, value]) =>
+        [...value.matchAll(/var\((--[\w-]+)\)/g)].some(([, name = ""]) => TEXT.has(name)),
+      )
       .map(([property]) => `${r.selector} { ${property} }`),
   );
 
@@ -1001,10 +1066,12 @@ describe("the palette opens with no dim behind it", () => {
   /** What the palette draws before its dialog box: the classes of each element behind it. */
   const behind = (() => {
     const box = html.lastIndexOf("<", html.indexOf('role="dialog"'));
-    return [...html.slice(0, Math.max(box, 0)).matchAll(/<(\w+)([^>]*)>/g)].map(([, , attrs = ""]) => ({
-      classes: (/class="([^"]*)"/.exec(attrs)?.[1] ?? "").split(/\s+/).filter((c) => c !== ""),
-      hidden: /aria-hidden="true"/.test(attrs),
-    }));
+    return [...html.slice(0, Math.max(box, 0)).matchAll(/<(\w+)([^>]*)>/g)].map(
+      ([, , attrs = ""]) => ({
+        classes: (/class="([^"]*)"/.exec(attrs)?.[1] ?? "").split(/\s+/).filter((c) => c !== ""),
+        hidden: /aria-hidden="true"/.test(attrs),
+      }),
+    );
   })();
   /** The app's rules whose last compound selector names one of these classes. */
   const rulesFor = (classes: readonly string[]) =>
@@ -1025,7 +1092,8 @@ describe("the palette opens with no dim behind it", () => {
       (el) =>
         el.hidden &&
         rulesFor(el.classes).some(
-          (r) => /^(absolute|fixed)$/.test(r.says.get("position") ?? "") && r.says.get("inset") === "0",
+          (r) =>
+            /^(absolute|fixed)$/.test(r.says.get("position") ?? "") && r.says.get("inset") === "0",
         ),
     );
     expect(covers.length).toBe(1);
@@ -1037,7 +1105,8 @@ describe("the palette opens with no dim behind it", () => {
         [...r.says]
           .filter(
             ([name, value]) =>
-              ((name === "background" || name === "background-color") && !["transparent", "none"].includes(value)) ||
+              ((name === "background" || name === "background-color") &&
+                !["transparent", "none"].includes(value)) ||
               name === "box-shadow" ||
               name === "backdrop-filter",
           )

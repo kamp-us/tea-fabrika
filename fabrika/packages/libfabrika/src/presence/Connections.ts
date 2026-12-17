@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+
 import { LedgerError } from "../ledger/Ledger.ts";
 import { ProcessId } from "../ProcessId.ts";
 import type { Sql } from "../Sql.ts";
@@ -34,7 +35,10 @@ const Online = Schema.Struct({
 type Online = typeof Online.Type;
 
 type Adapter<P, A> = {
-  readonly probe: (gateway: string, session: string) => Effect.Effect<number | null, LedgerError, P>;
+  readonly probe: (
+    gateway: string,
+    session: string,
+  ) => Effect.Effect<number | null, LedgerError, P>;
   readonly admitted: (key: string) => Effect.Effect<boolean, LedgerError, A>;
 };
 
@@ -64,7 +68,10 @@ export class Connections extends Context.Service<
     readonly online: (key: string) => Effect.Effect<ReadonlyArray<Online>, LedgerError>;
   }
 >()("@kampus/libfabrika/presence/Connections") {
-  static readonly layer = <P, A>(sql: Sql, adapter: Adapter<P, A>): Layer.Layer<Connections, never, P | A> =>
+  static readonly layer = <P, A>(
+    sql: Sql,
+    adapter: Adapter<P, A>,
+  ): Layer.Layer<Connections, never, P | A> =>
     Layer.effect(
       Connections,
       Effect.gen(function* () {
@@ -82,18 +89,24 @@ export class Connections extends Context.Service<
                 return step();
               }),
             catch: (error) =>
-              LedgerError.make({ reason: Schema.isSchemaError(error) ? "bad_row" : "storage", cause: error }),
+              LedgerError.make({
+                reason: Schema.isSchemaError(error) ? "bad_row" : "storage",
+                cause: error,
+              }),
           });
         });
 
         const probe = Effect.fn("connections.probe")(function* (connection: Connection) {
           yield* Effect.annotateCurrentSpan(
-            short({ "fab.connection": connection.gateway, "fab.connection.session": connection.session }),
+            short({
+              "fab.connection": connection.gateway,
+              "fab.connection.session": connection.session,
+            }),
           );
 
-          return yield* Effect.suspend(() => adapter.probe(connection.gateway, connection.session)).pipe(
-            Effect.provideContext(context),
-          );
+          return yield* Effect.suspend(() =>
+            adapter.probe(connection.gateway, connection.session),
+          ).pipe(Effect.provideContext(context));
         });
 
         return {
@@ -123,19 +136,28 @@ export class Connections extends Context.Service<
               short({ "fab.connection.client": client, "fab.connection.session": session }),
             );
             yield* stored(() => {
-              sql.exec(`DELETE FROM process_connections WHERE client = ? AND session = ?`, client, session);
+              sql.exec(
+                `DELETE FROM process_connections WHERE client = ? AND session = ?`,
+                client,
+                session,
+              );
             });
           }),
           online: Effect.fn("connections.online")(function* (key: string) {
             yield* Effect.annotateCurrentSpan(short({ "fab.connection.key": key }));
 
-            if (!(yield* Effect.suspend(() => adapter.admitted(key)).pipe(Effect.provideContext(context)))) {
+            if (
+              !(yield* Effect.suspend(() => adapter.admitted(key)).pipe(
+                Effect.provideContext(context),
+              ))
+            ) {
               return [];
             }
 
             const connections = yield* stored(() =>
-              Arr.map(sql.exec(`SELECT * FROM process_connections WHERE "key" = ? ORDER BY client`, key), (row) =>
-                decodeConnection({ ...row, gateway: row.connection }),
+              Arr.map(
+                sql.exec(`SELECT * FROM process_connections WHERE "key" = ? ORDER BY client`, key),
+                (row) => decodeConnection({ ...row, gateway: row.connection }),
               ),
             );
 

@@ -8,8 +8,8 @@ ties two pids both ways, so each ends with the other, unless it traps exits and 
 List `Process.Down` among the watcher's inputs, then call `Process.monitor` in a step:
 
 ```ts
-import { Effect, Layer, Schema } from "effect";
 import { Journal, Process, Program } from "@kalfa/program";
+import { Effect, Layer, Schema } from "effect";
 
 const Watch = Schema.TaggedStruct("watch", { name: Process.Name });
 

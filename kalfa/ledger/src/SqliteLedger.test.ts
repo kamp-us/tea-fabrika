@@ -3,8 +3,19 @@
 // `SqliteLedger.failures.test.ts`; Q1 and Q2, every suite of `LedgerTest.test-support.ts` on each driver, are `SqliteLedger.node.test.ts` and `SqliteLedger.better.test.ts`, so the
 // files run side by side. Only Q8 writes to disk, inside a temporary folder its scope removes; every other law runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Context, Effect, Exit, Fiber, Layer, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Schema,
+  Stream,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import { draw } from "./Draw.test-support.ts";
 import { type Entry, Placed } from "./Entry.ts";
 import { EntryId } from "./EntryId.ts";
@@ -64,18 +75,27 @@ import { walked } from "./Walk.test-support.ts";
 // ---- Q4: a port past its types
 
 /** A port bent past its types in each way (d) names, over a real one. */
-const pastTypes = (inner: SqliteLedger.Database): ReadonlyArray<{ readonly id: string; readonly port: unknown }> => [
+const pastTypes = (
+  inner: SqliteLedger.Database,
+): ReadonlyArray<{ readonly id: string; readonly port: unknown }> => [
   {
     id: "run answers a Promise",
     port: {
-      run: (query: string, params: ReadonlyArray<SqliteLedger.Value>) => Promise.resolve(inner.run(query, params)),
+      run: (query: string, params: ReadonlyArray<SqliteLedger.Value>) =>
+        Promise.resolve(inner.run(query, params)),
       transaction: inner.transaction,
     },
   },
-  { id: "run answers an object that is no list", port: { run: () => ({ rows: [] }), transaction: inner.transaction } },
+  {
+    id: "run answers an object that is no list",
+    port: { run: () => ({ rows: [] }), transaction: inner.transaction },
+  },
   {
     id: "transaction answers a Promise",
-    port: { run: inner.run, transaction: <A>(body: () => A) => Promise.resolve(inner.transaction(body)) },
+    port: {
+      run: inner.run,
+      transaction: <A>(body: () => A) => Promise.resolve(inner.transaction(body)),
+    },
   },
   {
     id: "transaction runs its body twice",
@@ -91,7 +111,8 @@ const pastTypes = (inner: SqliteLedger.Database): ReadonlyArray<{ readonly id: s
 ];
 
 /** The SQLite ledger's layer on a port as written, past the types. */
-const layerOn = (port: unknown): Layer.Layer<Ledger, unknown> => Reflect.apply(SqliteLedger.layer, undefined, [port]);
+const layerOn = (port: unknown): Layer.Layer<Ledger, unknown> =>
+  Reflect.apply(SqliteLedger.layer, undefined, [port]);
 
 // Q4. Plant: no check of what `run` and `transaction` answer, so the build succeeds; no check that a run after the build answered a list, so a call dies.
 it.effect.prop(
@@ -104,14 +125,19 @@ it.effect.prop(
       for (const bent of pastTypes(db.port)) {
         const exit = yield* Effect.exit(Effect.scoped(Layer.build(layerOn(bent.port))));
 
-        expect(answerKind(exit), `${bent.id}: the build dies, and no ledger is given`).toBe("defect");
-        expect(defectText(exit), `${bent.id}: the defect says the database is synchronous`).toMatch(/synchronous/u);
+        expect(answerKind(exit), `${bent.id}: the build dies, and no ledger is given`).toBe(
+          "defect",
+        );
+        expect(defectText(exit), `${bent.id}: the defect says the database is synchronous`).toMatch(
+          /synchronous/u,
+        );
       }
 
       // The same database through its own port builds, so a death above is the bend's.
-      expect(answerKind(yield* Effect.exit(Effect.scoped(Layer.build(layerOn(db.port))))), "the port builds").toBe(
-        "ok",
-      );
+      expect(
+        answerKind(yield* Effect.exit(Effect.scoped(Layer.build(layerOn(db.port))))),
+        "the port builds",
+      ).toBe("ok");
 
       // A port that answered lists at the build and then answers no list: every call fails as the storage's failure, and none dies.
       let bent = false;
@@ -130,9 +156,17 @@ it.effect.prop(
             answerKind(yield* Effect.exit(send(ledger, "turn/s", "after", { type: "T", body: 1 }))),
             "an append",
           ).toBe("StorageFailed");
-          expect(answerKind(yield* Effect.exit(take(ledger, "turn/s", 0))), "a read").toBe("StorageFailed");
-          expect(answerKind(yield* Effect.exit(ledger.wait("turn/s", asRevision(0)))), "a wait").toBe("StorageFailed");
-          expect(answerKind(yield* Effect.exit(Stream.runCollect(ledger.streams("")))), "a list").toBe("StorageFailed");
+          expect(answerKind(yield* Effect.exit(take(ledger, "turn/s", 0))), "a read").toBe(
+            "StorageFailed",
+          );
+          expect(
+            answerKind(yield* Effect.exit(ledger.wait("turn/s", asRevision(0)))),
+            "a wait",
+          ).toBe("StorageFailed");
+          expect(
+            answerKind(yield* Effect.exit(Stream.runCollect(ledger.streams("")))),
+            "a list",
+          ).toBe("StorageFailed");
         }),
       );
     }),
@@ -142,7 +176,10 @@ it.effect.prop(
 // Q13. Plant: no check of the database's text encoding, so a UTF-16 database builds and lists no stream.
 it.effect.prop(
   "Q13 a database in UTF-16: building on a database whose text encoding is UTF-16 dies with a defect that names UTF-8, since a list compares UTF-8 bytes, and a database set to UTF-8 builds",
-  { driver: driverTexture, encoding: Arbitrary.schema(Schema.Literals(["UTF-16", "UTF-16le", "UTF-16be"])) },
+  {
+    driver: driverTexture,
+    encoding: Arbitrary.schema(Schema.Literals(["UTF-16", "UTF-16le", "UTF-16be"])),
+  },
   ({ driver, encoding }) =>
     Effect.gen(function* () {
       const utf16 = yield* opened(driver);
@@ -176,13 +213,19 @@ const everythingIn = (ledger: Service, streams: ReadonlyArray<string>) =>
   );
 
 /** One move of a history, played: what it answered is not looked at here, only what it leaves. */
-const playMove = (ledger: Service, move: Move, streams: number): Effect.Effect<Exit.Exit<unknown, unknown>, unknown> =>
+const playMove = (
+  ledger: Service,
+  move: Move,
+  streams: number,
+): Effect.Effect<Exit.Exit<unknown, unknown>, unknown> =>
   Effect.gen(function* () {
     const stream = historyStream(move.stream % streams);
 
     switch (move.kind) {
       case "append":
-        return yield* Effect.exit(send(ledger, stream, `e-${move.id}`, { type: "T", body: move.body }));
+        return yield* Effect.exit(
+          send(ledger, stream, `e-${move.id}`, { type: "T", body: move.body }),
+        );
       case "refused":
         return yield* Effect.exit(send(ledger, stream, `e-${move.id}`, { type: "", body: 0 }));
       case "expected": {
@@ -201,7 +244,9 @@ const playMove = (ledger: Service, move: Move, streams: number): Effect.Effect<E
       case "transaction":
         return yield* Effect.exit(
           ledger.transaction((tx) =>
-            move.ids.map((id) => tx.append(stream, EntryId.make(`t-${id}`), { type: "T", body: id })),
+            move.ids.map((id) =>
+              tx.append(stream, EntryId.make(`t-${id}`), { type: "T", body: id }),
+            ),
           ),
         );
     }
@@ -213,8 +258,11 @@ const isPlaced = (value: unknown): Placed | undefined => (isPlacement(value) ? v
 const isPlacement = Schema.is(Placed);
 
 /** The ledger on a database file, with the charging admission, for the body. */
-const onFile = <A, E>(driver: Driver, path: string, body: (ledger: Service) => Effect.Effect<A, E>) =>
-  Effect.scoped(Effect.flatMap(opened(driver, path), (db) => on(charged(db.port), body)));
+const onFile = <A, E>(
+  driver: Driver,
+  path: string,
+  body: (ledger: Service) => Effect.Effect<A, E>,
+) => Effect.scoped(Effect.flatMap(opened(driver, path), (db) => on(charged(db.port), body)));
 
 // Q8. Plant: `CREATE TABLE` without `IF NOT EXISTS`, so the reopen fails; keep the log's last position and arrival beside the database object and not in the
 // table, so each open starts at 0 and a position is reused (`StorageFailed` on the primary key).
@@ -249,12 +297,17 @@ it.effect.prop(
 
       yield* onFile(driver, path, (ledger) =>
         Effect.gen(function* () {
-          expect(yield* everythingIn(ledger, watched), "every read gives what it gave before the close").toEqual(first);
+          expect(
+            yield* everythingIn(ledger, watched),
+            "every read gives what it gave before the close",
+          ).toEqual(first);
 
           for (const entry of first) {
             expect(
               answered(
-                yield* Effect.exit(send(ledger, entry.stream, entry.id, { type: entry.type, body: entry.body })),
+                yield* Effect.exit(
+                  send(ledger, entry.stream, entry.id, { type: entry.type, body: entry.body }),
+                ),
               ),
               `a resend of ${entry.id} in ${entry.stream} gets its first answer`,
             ).toBe(`placed ${entry.revision} ${entry.position}`);
@@ -269,7 +322,9 @@ it.effect.prop(
             const reached = position;
             const exit = yield* playMove(ledger, move, texture.streams);
 
-            expect(answerKind(exit), "no move after the reopen fails for want of storage").not.toBe("StorageFailed");
+            expect(answerKind(exit), "no move after the reopen fails for want of storage").not.toBe(
+              "StorageFailed",
+            );
 
             const now = yield* everythingIn(ledger, watched);
             const newest = now.filter((entry) => entry.position > position);
@@ -293,7 +348,10 @@ it.effect.prop(
             const placed = Exit.isSuccess(exit) ? isPlaced(exit.value) : undefined;
 
             if (placed !== undefined && placed.position > reached) {
-              expect(placed.revision, `a new entry in ${stream} takes the revision after its head`).toBe(head + 1);
+              expect(
+                placed.revision,
+                `a new entry in ${stream} takes the revision after its head`,
+              ).toBe(head + 1);
             }
           }
         }),
@@ -335,7 +393,8 @@ it.effect.prop(
 
         yield* letOthersRun;
 
-        const kept: Array<{ readonly side: 0 | 1; readonly stream: string; readonly id: string }> = [];
+        const kept: Array<{ readonly side: 0 | 1; readonly stream: string; readonly id: string }> =
+          [];
 
         for (const [at, move] of texture.moves.entries()) {
           const side: 0 | 1 = move.side === 0 ? 0 : 1;
@@ -351,13 +410,21 @@ it.effect.prop(
 
                 // An Exit is an Effect, which no step may answer: the step answers whether the other ledger placed it.
                 return Exit.isSuccess(
-                  Effect.runSync(Effect.exit(send(services[other], stream, `${id}-x`, { type: "T", body: at }))),
+                  Effect.runSync(
+                    Effect.exit(send(services[other], stream, `${id}-x`, { type: "T", body: at })),
+                  ),
                 );
               }),
             );
 
-            expect(Exit.isSuccess(crossed), `move ${at}: the step's call to the other ledger runs`).toBe(true);
-            expect(Exit.isSuccess(crossed) && crossed.value, `move ${at}: and its append is placed`).toBe(true);
+            expect(
+              Exit.isSuccess(crossed),
+              `move ${at}: the step's call to the other ledger runs`,
+            ).toBe(true);
+            expect(
+              Exit.isSuccess(crossed) && crossed.value,
+              `move ${at}: and its append is placed`,
+            ).toBe(true);
             kept.push({ side, stream, id }, { side: other, stream, id: `${id}-x` });
           } else {
             yield* send(services[side], stream, id, { type: "T", body: at });
@@ -406,7 +473,10 @@ it.effect.prop(
 // ---- Q10: odd text, on the memory ledger and both drivers
 
 /** Every ledger Q10 runs on: the memory ledger and the SQLite ledger on each driver. */
-const ODD_SUBJECTS: ReadonlyArray<{ readonly id: string; readonly subject: LedgerTest.Subject<unknown> }> = [
+const ODD_SUBJECTS: ReadonlyArray<{
+  readonly id: string;
+  readonly subject: LedgerTest.Subject<unknown>;
+}> = [
   { id: "memory", subject: { ledger: (settings) => MemoryLedger.layer(settings) } },
   ...DRIVERS.map((driver) => ({ id: driver, subject: subject(driver) })),
 ];
@@ -419,7 +489,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const names = Arr.dedupe(texture.names.map((pieces) => pieces.join("")));
       const types = Arr.dedupe(texture.types.map((pieces) => pieces.join("")));
-      const prefixes = Arr.dedupe([...names.flatMap(prefixesOf), ...texture.extra.map((pieces) => pieces.join(""))]);
+      const prefixes = Arr.dedupe([
+        ...names.flatMap(prefixesOf),
+        ...texture.extra.map((pieces) => pieces.join("")),
+      ]);
 
       for (const odd of ODD_SUBJECTS) {
         yield* Effect.gen(function* () {
@@ -439,12 +512,16 @@ it.effect.prop(
               `${odd.id}: ${JSON.stringify(name)} reads back as sent`,
             ).toEqual(types.map((type) => [name, type]));
 
-            const wanted = Arr.dedupe(texture.kept.map((at) => Arr.getUnsafe(types, at % types.length)));
+            const wanted = Arr.dedupe(
+              texture.kept.map((at) => Arr.getUnsafe(types, at % types.length)),
+            );
             const [head, ...rest] = wanted;
 
             if (head !== undefined) {
               expect(
-                (yield* take(ledger, name, 0, { types: [head, ...rest] })).map((entry) => entry.type),
+                (yield* take(ledger, name, 0, { types: [head, ...rest] })).map(
+                  (entry) => entry.type,
+                ),
                 `${odd.id}: a read of ${JSON.stringify(name)} by types keeps exactly those`,
               ).toEqual(types.filter((type) => wanted.includes(type)));
             }
@@ -473,9 +550,11 @@ it.effect.prop(
       Effect.gen(function* () {
         const db = yield* opened(driver);
         const watch = recorded(db.port);
-        const layer = SqliteLedger.layer(watch.port, defaults, CHARGES.slice(0, texture.admissions)).pipe(
-          Layer.provide(chargesLayer),
-        );
+        const layer = SqliteLedger.layer(
+          watch.port,
+          defaults,
+          CHARGES.slice(0, texture.admissions),
+        ).pipe(Layer.provide(chargesLayer));
 
         yield* on(layer, (ledger) =>
           Effect.gen(function* () {
@@ -502,10 +581,14 @@ it.effect.prop(
                   yield* Effect.exit(
                     ledger.transaction((tx) =>
                       Arr.range(1, call.size).map((n) =>
-                        tx.append(n % 2 === 0 ? stream : `g/${(call.stream + 1) % 3}`, EntryId.make(`t-${at}-${n}`), {
-                          type: "T",
-                          body: n,
-                        }),
+                        tx.append(
+                          n % 2 === 0 ? stream : `g/${(call.stream + 1) % 3}`,
+                          EntryId.make(`t-${at}-${n}`),
+                          {
+                            type: "T",
+                            body: n,
+                          },
+                        ),
                       ),
                     ),
                   );
@@ -529,7 +612,11 @@ it.effect.prop(
 
               if (call.kind === "refused by the checks") {
                 expect(watch.seen, `${name}: no call of the database at all`).toEqual([]);
-              } else if (call.kind === "read" || call.kind === "wait that is past" || call.kind === "streams") {
+              } else if (
+                call.kind === "read" ||
+                call.kind === "wait that is past" ||
+                call.kind === "streams"
+              ) {
                 expect(transactions, `${name}: no transaction`).toBe(0);
                 expect(inside, `${name}: no run inside one`).toBe(0);
                 expect(outside, `${name}: it runs`).toBeGreaterThan(0);
@@ -553,10 +640,14 @@ const PAGE_LIMITS = [2_000_000, 500_000] as const;
 
 /** Writes `length` entries to `stream`, revisions 1 to `length`. */
 const writeAll = (ledger: Service, stream: string, length: number) =>
-  Effect.forEach(upTo(length), (revision) => send(ledger, stream, `e${revision}`, { type: "T", body: { revision } }), {
-    concurrency: 1,
-    discard: true,
-  });
+  Effect.forEach(
+    upTo(length),
+    (revision) => send(ledger, stream, `e${revision}`, { type: "T", body: { revision } }),
+    {
+      concurrency: 1,
+      discard: true,
+    },
+  );
 
 // Q14. Plant: ENTRIES with no LIMIT, sliced to `count` in the draft. No law that reads answers can see this: only the port sees the rows.
 it.effect.prop(
@@ -596,7 +687,9 @@ it.effect.prop(
                   const given = yield* take(ledger, stream, 0);
                   counting.reading = false;
 
-                  expect(given.length, `a page of ${p}, ${each.id}: the whole stream`).toBe(each.length);
+                  expect(given.length, `a page of ${p}, ${each.id}: the whole stream`).toBe(
+                    each.length,
+                  );
                   expect(
                     counting.most,
                     `a page of ${p}, ${each.id}: at most one page from the database`,
@@ -651,7 +744,10 @@ it.effect.prop(
 
                   const remove = Effect.sync(() => {
                     for (const revision of upTo(each.length).filter(each.gone)) {
-                      db.port.run("DELETE FROM ledger_entries WHERE stream = ? AND revision = ?", [stream, revision]);
+                      db.port.run("DELETE FROM ledger_entries WHERE stream = ? AND revision = ?", [
+                        stream,
+                        revision,
+                      ]);
                     }
                   });
 
@@ -665,7 +761,9 @@ it.effect.prop(
                   expect(
                     given.map((entry) => entry.revision),
                     `a page of ${p}, ${each.id}, ${each.removed} removed`,
-                  ).toEqual(upTo(each.length).filter((revision) => revision <= p || !each.gone(revision)));
+                  ).toEqual(
+                    upTo(each.length).filter((revision) => revision <= p || !each.gone(revision)),
+                  );
                 }
               }),
             );
@@ -719,7 +817,12 @@ it.effect.prop(
                       counting.reading = true;
 
                       try {
-                        return walked(tx, stream, asRevision(0), limit === undefined ? undefined : { limit });
+                        return walked(
+                          tx,
+                          stream,
+                          asRevision(0),
+                          limit === undefined ? undefined : { limit },
+                        );
                       } finally {
                         counting.reading = false;
                       }
@@ -787,9 +890,10 @@ it.effect.prop(
                   const given = yield* Stream.runCollect(ledger.streams(each.prefix));
                   counting.listing = false;
 
-                  expect(Array.from(given).toSorted(), `a page of ${p}, ${each.id}: every name`).toEqual(
-                    each.names.map((named) => named.name).toSorted(),
-                  );
+                  expect(
+                    Array.from(given).toSorted(),
+                    `a page of ${p}, ${each.id}: every name`,
+                  ).toEqual(each.names.map((named) => named.name).toSorted());
                   expect(
                     counting.most,
                     `a page of ${p}, ${each.id}: at most one page from the database`,

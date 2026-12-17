@@ -3,6 +3,7 @@
 // closes, and how the read is made to fail. Each law draws a world (`Closing.test-support.ts`), puts it in a new host and asks the service.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, Result } from "effect";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
 import {
   closingScene,
@@ -42,20 +43,28 @@ export interface ClosingSeed {
   /** Every issue the host holds, each once. */
   readonly issues: ReadonlyArray<Issue.IssueId>;
   /** What each change request closes, as the seed writes it: out of order, an issue named twice. One left out closes none. */
-  readonly closes: ReadonlyArray<readonly [ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>]>;
+  readonly closes: ReadonlyArray<
+    readonly [ChangeRequest.ChangeRequestId, ReadonlyArray<Issue.IssueId>]
+  >;
 }
 
 /** A kind of code host adapter, as the closing laws reach it. */
 export interface ClosingSubject<R> {
   /** A new host holding the seed, with these settings: one for each run of each law. */
-  readonly host: (seed: ClosingSeed, settings: Settings.Values) => Layer.Layer<CodeHost.CodeHost | R>;
+  readonly host: (
+    seed: ClosingSeed,
+    settings: Settings.Values,
+  ) => Layer.Layer<CodeHost.CodeHost | R>;
   /** A person edits a description or a link: the change request now closes exactly these held issues. */
   readonly close: (
     id: ChangeRequest.ChangeRequestId,
     issues: ReadonlyArray<Issue.IssueId>,
   ) => Effect.Effect<void, never, R>;
   /** The closing read fails from now on with this error, or answers again with none. */
-  readonly fail: (name: "closingIssues", error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: "closingIssues",
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 /** The ids of the closing laws. */
@@ -94,9 +103,9 @@ export const closingIssues = <R>(
         Effect.gen(function* () {
           const world = closingWorld(drawn);
           const filters = filtersFor(world.world);
-          const answers = yield* Effect.forEach(filters, ([, filter]) => ask(world.repository, filter)).pipe(
-            Effect.provide(hostOf(world)),
-          );
+          const answers = yield* Effect.forEach(filters, ([, filter]) =>
+            ask(world.repository, filter),
+          ).pipe(Effect.provide(hostOf(world)));
 
           filters.forEach(([label, filter], index) => {
             expect(plainAnswer(answers[index] ?? []), label).toEqual(
@@ -107,7 +116,10 @@ export const closingIssues = <R>(
           expect(whole.length, "every held change request of the repository").toBe(
             world.world.held.filter((each) => each.id.repository === world.repository).length,
           );
-          expect(whole.find(([number]) => number === world.roles.none.number)?.[1], "one that closes none").toEqual([]);
+          expect(
+            whole.find(([number]) => number === world.roles.none.number)?.[1],
+            "one that closes none",
+          ).toEqual([]);
           yield* done("CI1");
         }),
       run,
@@ -120,7 +132,9 @@ export const closingIssues = <R>(
       ({ drawn }) =>
         Effect.gen(function* () {
           const world = closingWorld(drawn);
-          const answer = yield* ask(world.repository, everything).pipe(Effect.provide(hostOf(world)));
+          const answer = yield* ask(world.repository, everything).pipe(
+            Effect.provide(hostOf(world)),
+          );
           const several = answer.find((each) => each.id.number === world.roles.several.number);
           const { here, there } = world.named;
 
@@ -128,7 +142,10 @@ export const closingIssues = <R>(
           expect(several?.issues.map(issueText), "both, each with its own repository").toEqual(
             expect.arrayContaining([issueText(here), issueText(there)]),
           );
-          expect(several?.issues.filter((each) => each.number === here.number).length, "never merged").toBe(2);
+          expect(
+            several?.issues.filter((each) => each.number === here.number).length,
+            "never merged",
+          ).toBe(2);
           yield* done("CI2");
         }),
       run,
@@ -152,7 +169,12 @@ export const closingIssues = <R>(
             expectedAnswer(world.world.held, world.closes, world.repository, everything),
           );
           expect(plainAnswer(after), "after the edits").toEqual(
-            expectedAnswer(world.world.held, edited(world.closes, world.edits), world.repository, everything),
+            expectedAnswer(
+              world.world.held,
+              edited(world.closes, world.edits),
+              world.repository,
+              everything,
+            ),
           );
           yield* done("CI3");
         }),
@@ -170,7 +192,9 @@ export const closingIssues = <R>(
           const outcome = (held: typeof changeRequests, closing: typeof issues) =>
             ask(world.repository, everything).pipe(
               Effect.result,
-              Effect.map(Result.match({ onSuccess: (each) => `${each.length}`, onFailure: failureWord })),
+              Effect.map(
+                Result.match({ onSuccess: (each) => `${each.length}`, onFailure: failureWord }),
+              ),
               Effect.provide(
                 subject.host(
                   {
@@ -184,9 +208,15 @@ export const closingIssues = <R>(
               ),
             );
 
-          expect(yield* outcome(changeRequests.slice(0, most), issues.slice(0, most)), "most of each").toBe(`${most}`);
+          expect(
+            yield* outcome(changeRequests.slice(0, most), issues.slice(0, most)),
+            "most of each",
+          ).toBe(`${most}`);
           expect(yield* outcome(changeRequests, []), "most + 1 change requests").toBe("TooMany");
-          expect(yield* outcome(changeRequests.slice(0, 1), issues), "one closing most + 1 issues").toBe("TooMany");
+          expect(
+            yield* outcome(changeRequests.slice(0, 1), issues),
+            "one closing most + 1 issues",
+          ).toBe("TooMany");
           yield* done("CI4");
         }),
       run,
@@ -212,10 +242,14 @@ export const closingIssues = <R>(
           }).pipe(Effect.provide(hostOf(world)));
 
           expect(
-            seen.failures.map((each) => (Result.isFailure(each) ? failureWord(each.failure) : "answered")),
+            seen.failures.map((each) =>
+              Result.isFailure(each) ? failureWord(each.failure) : "answered",
+            ),
           ).toEqual(hostErrors.map(failureWord));
           expect(Result.map(seen.after, plainAnswer), "answers again").toEqual(
-            Result.succeed(expectedAnswer(world.world.held, world.closes, world.repository, everything)),
+            Result.succeed(
+              expectedAnswer(world.world.held, world.closes, world.repository, everything),
+            ),
           );
           yield* done("CI5");
         }),
@@ -241,7 +275,9 @@ export const closingIssues = <R>(
             "kalfa.codehost.read": "closingIssues",
             "kalfa.codehost.repository": world.repository,
             "kalfa.codehost.count": String(answer.length),
-            "kalfa.codehost.issue.count": String(answer.reduce((sum, each) => sum + each.issues.length, 0)),
+            "kalfa.codehost.issue.count": String(
+              answer.reduce((sum, each) => sum + each.issues.length, 0),
+            ),
           });
           const needles = [
             ...world.world.held.flatMap((each) => [

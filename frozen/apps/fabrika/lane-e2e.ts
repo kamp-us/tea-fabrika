@@ -2,8 +2,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { fakeEnv, makeLaneHome } from "@kampus/pipeline/stages/pipeline/lane-fixture";
 import type { Page } from "playwright";
+
 import * as TestWindow from "./test-window.ts";
 
 // One tracker ticket through the whole lane, in the real built app, on a temp home. Today's version.
@@ -37,7 +39,10 @@ const { home, remote, seed } = makeLaneHome({
 const env: Record<string, string> = {};
 
 for (const [name, value] of Object.entries(process.env)) {
-  if (value !== undefined && !["TYPESAFE_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"].includes(name)) {
+  if (
+    value !== undefined &&
+    !["TYPESAFE_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"].includes(name)
+  ) {
     env[name] = value;
   }
 }
@@ -54,7 +59,12 @@ const check = (what: string, ok: boolean, seen?: unknown) => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const until = async <T>(what: string, look: () => Promise<T>, ok: (seen: T) => boolean, ms = 180_000) => {
+const until = async <T>(
+  what: string,
+  look: () => Promise<T>,
+  ok: (seen: T) => boolean,
+  ms = 180_000,
+) => {
   const from = Date.now();
   let seen = await look();
 
@@ -81,7 +91,9 @@ const screen = async (page: Page, id: string) =>
 const lastRow = (text: string) => text.split("\n").at(-1) ?? "";
 
 const tiles = (page: Page) =>
-  page.locator("[data-tile]").evaluateAll((all) => all.map((t) => t.getAttribute("data-tile") ?? ""));
+  page
+    .locator("[data-tile]")
+    .evaluateAll((all) => all.map((t) => t.getAttribute("data-tile") ?? ""));
 
 const typed = async (page: Page, id: string, line: string) => {
   await until(
@@ -222,7 +234,11 @@ try {
   const approve = page.getByRole("button", { name: /^Approve plan/ });
   await approve.waitFor({ timeout: 180_000 });
   check("the lane ran triage and the plan, then asked in the ticket window", true);
-  check("no agent has built anything before the person's yes", !codexSteps().includes("build"), codexSteps());
+  check(
+    "no agent has built anything before the person's yes",
+    !codexSteps().includes("build"),
+    codexSteps(),
+  );
   await page
     .getByLabel(/^trace of ticket/)
     .first()
@@ -297,9 +313,19 @@ try {
   const merge = page.getByRole("button", { name: /^Merge/ });
   await merge.waitFor({ timeout: 60_000 });
   const steps = codexSteps();
-  check("typed again, it went on: plan ran once", steps.filter((s) => s === "plan").length === 1, steps);
-  check("typed again: the test writer ran once", steps.filter((s) => s === "tests").length === 1, steps);
-  console.log(`    builder runs: ${steps.filter((s) => s === "build").length}, at the stop: ${atStop.join(" ")}`);
+  check(
+    "typed again, it went on: plan ran once",
+    steps.filter((s) => s === "plan").length === 1,
+    steps,
+  );
+  check(
+    "typed again: the test writer ran once",
+    steps.filter((s) => s === "tests").length === 1,
+    steps,
+  );
+  console.log(
+    `    builder runs: ${steps.filter((s) => s === "build").length}, at the stop: ${atStop.join(" ")}`,
+  );
   check("nothing is on main before the person's yes", onMain("src/lower.ts") === null);
   await shot(page, "merge-asked-three-tiles");
 
@@ -315,7 +341,9 @@ try {
     (n) => n >= 4,
     20_000,
   );
-  const labels = await stepRows.evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? ""));
+  const labels = await stepRows.evaluateAll((all) =>
+    all.map((b) => b.getAttribute("aria-label") ?? ""),
+  );
   console.log(`    steps:\n      ${labels.join("\n      ")}`);
   await stepRows.nth(1).click();
   await until(
@@ -346,7 +374,10 @@ try {
   );
   console.log(lines);
   check("the lane ends on done", /#1 ended: done/.test(lines));
-  check("the change is on main of the bare remote", (onMain("src/lower.ts") ?? "").includes("toLowerCase"));
+  check(
+    "the change is on main of the bare remote",
+    (onMain("src/lower.ts") ?? "").includes("toLowerCase"),
+  );
   const closedView = await until(
     "the ticket window to say done",
     () => tile(page, first).innerText(),

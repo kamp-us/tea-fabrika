@@ -9,10 +9,18 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../../Id.test-support.ts";
 import { A, fcErrorClass, from } from "../../processes/Process.test-support.ts";
 import { crashWord, fromFailure } from "./exitReason.ts";
-import { capture, deliveryLimit, type Policy, type Supervision, SupervisorMsg, supervisor } from "./supervisor.ts";
+import {
+  capture,
+  deliveryLimit,
+  type Policy,
+  type Supervision,
+  SupervisorMsg,
+  supervisor,
+} from "./supervisor.ts";
 import { longTapes, policies, walk } from "./supervisor.walk.test-support.ts";
 
 const SEED = 119120;
@@ -35,7 +43,8 @@ const policyWith = (maxDeliveries: number): Policy => ({
   backoff: { minMs: 1, maxMs: 1, resetAfterMs: 1 },
 });
 
-const apply = (model: Supervision, msg: SupervisorMsg): Supervision => applyCell(supervisor, model, msg)[0];
+const apply = (model: Supervision, msg: SupervisorMsg): Supervision =>
+  applyCell(supervisor, model, msg)[0];
 
 const boot = (policy: Policy, process = A): Supervision =>
   supervisor.init(null, { policy, process, name: NAME, build: BUILD, at: 0 })[0];
@@ -85,7 +94,12 @@ const restart = (model: Supervision, process: string, next: string): Supervision
 
   return apply(
     started,
-    SupervisorMsg.cases.checkpointed.make({ after: process, process: next, restarts: [], at: j.timing.until }),
+    SupervisorMsg.cases.checkpointed.make({
+      after: process,
+      process: next,
+      restarts: [],
+      at: j.timing.until,
+    }),
   );
 };
 
@@ -103,7 +117,13 @@ it("T2853 L1: the limit is the program's, else the policy's; a new letter turns 
       for (let tries = 1; tries <= limit; tries++) {
         model = apply(
           model,
-          SupervisorMsg.cases.begin.make({ process, letter: LETTER, build: BUILD, phase: "fresh", at: tries }),
+          SupervisorMsg.cases.begin.make({
+            process,
+            letter: LETTER,
+            build: BUILD,
+            phase: "fresh",
+            at: tries,
+          }),
         );
         const j = model.journal;
         expect(j._tag, `try ${tries} begins a check`).toBe("checking");
@@ -118,7 +138,9 @@ it("T2853 L1: the limit is the program's, else the policy's; a new letter turns 
             from: from(),
           }),
         );
-        const receipt = Option.getOrUndefined(Arr.findFirst(model.receipts, (r) => r.letter === LETTER));
+        const receipt = Option.getOrUndefined(
+          Arr.findFirst(model.receipts, (r) => r.letter === LETTER),
+        );
         expect(receipt?.tries, `try ${tries} is charged`).toBe(tries);
 
         if (tries < limit) {
@@ -132,7 +154,10 @@ it("T2853 L1: the limit is the program's, else the policy's; a new letter turns 
         }
 
         expect(receipt?.result).toEqual({ _tag: "refused", reason: "dead" });
-        expect(model.journal).toMatchObject({ _tag: "writing_dead", failure: { _tag: "fresh", letter: LETTER } });
+        expect(model.journal).toMatchObject({
+          _tag: "writing_dead",
+          failure: { _tag: "fresh", letter: LETTER },
+        });
       }
     }),
     { seed: SEED, numRuns: RUNS },
@@ -158,10 +183,19 @@ it("T2853 L3: a saved attempt that throws charges no receipt, records phase save
       const { phase, letter, process } = attempt;
       const word = crashWord(phase);
       let model = boot(policyWith(3), process);
-      model = apply(model, SupervisorMsg.cases.received.make({ receipt: receiptFor(letter, process) }));
       model = apply(
         model,
-        SupervisorMsg.cases.begin.make({ process, letter, build: attempt.build, phase, at: attempt.at }),
+        SupervisorMsg.cases.received.make({ receipt: receiptFor(letter, process) }),
+      );
+      model = apply(
+        model,
+        SupervisorMsg.cases.begin.make({
+          process,
+          letter,
+          build: attempt.build,
+          phase,
+          at: attempt.at,
+        }),
       );
       const j = model.journal;
       expect(j._tag, "a new letter is checked first; a saved one steps at once").toBe(
@@ -181,14 +215,24 @@ it("T2853 L3: a saved attempt that throws charges no receipt, records phase save
             })
           : SupervisorMsg.cases.threw.make({ seq, error, reason, from: from() }),
       );
-      const receipt = Option.getOrUndefined(Arr.findFirst(model.receipts, (r) => r.letter === letter));
+      const receipt = Option.getOrUndefined(
+        Arr.findFirst(model.receipts, (r) => r.letter === letter),
+      );
       expect(receipt?.tries, "only a new letter is charged").toBe(phase === "fresh" ? 1 : 0);
       expect(model.observations.at(-1)).toMatchObject({ phase, letter, error });
-      expect(model.journal).toMatchObject({ _tag: "writing_exit", origin: { failure: { _tag: phase } } });
+      expect(model.journal).toMatchObject({
+        _tag: "writing_exit",
+        origin: { failure: { _tag: phase } },
+      });
 
       const exited = apply(
         model,
-        SupervisorMsg.cases.exit_written.make({ process, restarts: [], at: attempt.at, program: "counter" }),
+        SupervisorMsg.cases.exit_written.make({
+          process,
+          restarts: [],
+          at: attempt.at,
+          program: "counter",
+        }),
       );
       expect(exited.journal).toMatchObject({ _tag: "waiting_start", request: { reason: word } });
     }),
@@ -198,13 +242,18 @@ it("T2853 L3: a saved attempt that throws charges no receipt, records phase save
 
 /** Generator (f): a late program limit, none or 1 to 32, that differs from the program limit and from the limit in force. */
 const lateFor = ({ policy, program }: { policy: number; program: number | null }) =>
-  fc.option(fc.integer({ min: 1, max: 32 }), { nil: null }).filter((m) => m !== program && m !== (program ?? policy));
+  fc
+    .option(fc.integer({ min: 1, max: 32 }), { nil: null })
+    .filter((m) => m !== program && m !== (program ?? policy));
 
 /** Generators (d) and (f) together: the limits a model boots with, and a late limit that differs. */
 const lateLimits = limits.chain((l) => fc.tuple(fc.constant(l), lateFor(l)));
 
 /** The model after one letter went dead at its limit, and the process it went dead on. */
-const deadAt = (policy: number, program: number | null): { model: Supervision; process: string } => {
+const deadAt = (
+  policy: number,
+  program: number | null,
+): { model: Supervision; process: string } => {
   let model = boot(policyWith(policy));
   model = apply(model, SupervisorMsg.cases.limited.make({ maxDeliveries: program }));
   model = apply(model, SupervisorMsg.cases.received.make({ receipt: receiptFor(LETTER, A) }));
@@ -214,7 +263,13 @@ const deadAt = (policy: number, program: number | null): { model: Supervision; p
   for (let tries = 1; tries <= limit; tries++) {
     model = apply(
       model,
-      SupervisorMsg.cases.begin.make({ process, letter: LETTER, build: BUILD, phase: "fresh", at: tries }),
+      SupervisorMsg.cases.begin.make({
+        process,
+        letter: LETTER,
+        build: BUILD,
+        phase: "fresh",
+        at: tries,
+      }),
     );
     const j = model.journal;
     const seq = j._tag === "checking" ? j.attempt.seq : 0;
@@ -312,7 +367,9 @@ it("T2927 L2: the limit in force is always the one the last idle limited set, el
         tape,
         (before, move, after, w) => {
           const account = w.limit ?? p.maxDeliveries;
-          expect(deliveryLimit(after), `after ${move.name} from ${before.journal._tag}`).toBe(account);
+          expect(deliveryLimit(after), `after ${move.name} from ${before.journal._tag}`).toBe(
+            account,
+          );
 
           const j = before.journal;
 
@@ -323,7 +380,9 @@ it("T2927 L2: the limit in force is always the one the last idle limited set, el
             j.attempt.phase === "fresh"
           ) {
             const letter = j.attempt.letter;
-            const receipt = Option.getOrUndefined(Arr.findFirst(after.receipts, (r) => r.letter === letter));
+            const receipt = Option.getOrUndefined(
+              Arr.findFirst(after.receipts, (r) => r.letter === letter),
+            );
             const tries = receipt?.tries ?? 0;
             expect(receipt?.result ?? null, `try ${tries} of ${account}`).toEqual(
               tries >= account ? { _tag: "refused", reason: "dead" } : null,
@@ -347,17 +406,23 @@ it("T2927 L3: a letter dead at limit n keeps n: a late limited changes nothing i
       const { model: dead, process } = deadAt(policy, program);
       expect(dead.journal._tag).toBe("writing_dead");
 
-      expect(apply(dead, SupervisorMsg.cases.limited.make({ maxDeliveries: late })), "in writing_dead").toBe(dead);
+      expect(
+        apply(dead, SupervisorMsg.cases.limited.make({ maxDeliveries: late })),
+        "in writing_dead",
+      ).toBe(dead);
       expect(deliveryLimit(dead)).toBe(limit);
-      const receipt = Option.getOrUndefined(Arr.findFirst(dead.receipts, (r) => r.letter === LETTER));
+      const receipt = Option.getOrUndefined(
+        Arr.findFirst(dead.receipts, (r) => r.letter === LETTER),
+      );
       expect(receipt).toMatchObject({ tries: limit, result: { _tag: "refused", reason: "dead" } });
 
       const seq = dead.journal._tag === "writing_dead" ? dead.journal.failure.seq : 0;
       const exiting = apply(dead, SupervisorMsg.cases.dead_written.make({ seq }));
       expect(exiting.journal._tag).toBe("writing_exit");
-      expect(apply(exiting, SupervisorMsg.cases.limited.make({ maxDeliveries: late })), "in writing_exit").toBe(
-        exiting,
-      );
+      expect(
+        apply(exiting, SupervisorMsg.cases.limited.make({ maxDeliveries: late })),
+        "in writing_exit",
+      ).toBe(exiting);
 
       const idle = restart(exiting, process, pid(99));
       expect(idle.journal).toEqual({ _tag: "idle", process: pid(99) });
@@ -396,7 +461,10 @@ it("T2927 L4: in swapping, a late limited changes nothing, and swap_completed in
       const swapping = apply(model, swapOf(A, swap.program));
       expect(swapping.journal._tag).toBe("swapping");
 
-      expect(apply(swapping, SupervisorMsg.cases.limited.make({ maxDeliveries: late })), "in swapping").toBe(swapping);
+      expect(
+        apply(swapping, SupervisorMsg.cases.limited.make({ maxDeliveries: late })),
+        "in swapping",
+      ).toBe(swapping);
 
       const done = apply(swapping, SupervisorMsg.cases.swap_completed.make({ load: "load-1" }));
       expect(done.journal).toEqual({ _tag: "idle", process: A });

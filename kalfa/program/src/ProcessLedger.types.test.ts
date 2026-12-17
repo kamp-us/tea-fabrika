@@ -4,6 +4,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { LedgerAdmission, LedgerMiddleware, RemoteLedger } from "@kalfa/ledger";
 import { Duration, type Effect, type Layer } from "effect";
+
 import { Process, type Supervisor } from "./index.ts";
 import { InboxLedger, type JournalLedger, ProcessLedger, SupervisorLedger } from "./ledger.ts";
 
@@ -12,9 +13,15 @@ const asks = () => {
   const layer = ProcessLedger.layer({ place: Process.Place.make("tab-1") });
 
   expectTypeOf(layer).toEqualTypeOf<Layer.Layer<Process, never, RemoteLedger>>();
-  expectTypeOf(SupervisorLedger.layer).toEqualTypeOf<Layer.Layer<Supervisor, never, RemoteLedger>>();
+  expectTypeOf(SupervisorLedger.layer).toEqualTypeOf<
+    Layer.Layer<Supervisor, never, RemoteLedger>
+  >();
   expectTypeOf(ProcessLedger.readRegistry).toEqualTypeOf<
-    Effect.Effect<ReadonlyArray<ProcessLedger.Registered>, JournalLedger.ProgramUnavailable, RemoteLedger>
+    Effect.Effect<
+      ReadonlyArray<ProcessLedger.Registered>,
+      JournalLedger.ProgramUnavailable,
+      RemoteLedger
+    >
   >();
 
   return () => {
@@ -35,16 +42,25 @@ it("F13 type: `ProcessLedger.layer` needs `{ place }` and gives `Process` over t
 
 // T5. Plant: make the layer need `Ledger`, and the requirement line is red; type `recheck` as a `Duration`, and the refusal compiles.
 const inbox = () => {
-  expectTypeOf<InboxLedger.LiveNameAdmission["Service"]>().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
+  expectTypeOf<
+    InboxLedger.LiveNameAdmission["Service"]
+  >().toEqualTypeOf<LedgerAdmission.LedgerAdmission>();
   expectTypeOf(InboxLedger.Stamp.slot).toEqualTypeOf<"program">();
   expectTypeOf<InboxLedger.Stamp["Service"]>().toEqualTypeOf<LedgerMiddleware.LedgerMiddleware>();
   expectTypeOf(
-    ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: "50 millis", answer: "1 second" }),
+    ProcessLedger.layer({
+      place: Process.Place.make("tab-1"),
+      recheck: "50 millis",
+      answer: "1 second",
+    }),
   ).toEqualTypeOf<Layer.Layer<Process, never, RemoteLedger>>();
 
   return () => {
-    // @ts-expect-error -- a setting is duration text, not a Duration
-    const typed = ProcessLedger.layer({ place: Process.Place.make("tab-1"), recheck: Duration.seconds(1) });
+    const typed = ProcessLedger.layer({
+      place: Process.Place.make("tab-1"),
+      // @ts-expect-error -- a setting is duration text, not a Duration
+      recheck: Duration.seconds(1),
+    });
 
     return [typed];
   };

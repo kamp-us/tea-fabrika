@@ -3,6 +3,7 @@
  * what the client is told as `News`.
  */
 import { Effect } from "effect";
+
 import { News, type Published } from "../runtime/News.ts";
 import { Publication } from "../runtime/WatcherManager.ts";
 import type { Sql } from "../Sql.ts";
@@ -18,9 +19,14 @@ import type { Sql } from "../Sql.ts";
  *
  * @category constructors
  */
-export const make = <E>(sql: Sql, send: (connection: string, client: string, news: News) => Effect.Effect<void, E>) => {
+export const make = <E>(
+  sql: Sql,
+  send: (connection: string, client: string, news: News) => Effect.Effect<void, E>,
+) => {
   const deliver = Effect.fn("project.publish")(function* (client: string, news: News) {
-    const row = yield* Effect.sync(() => sql.exec("SELECT connection FROM dev_clients WHERE client=?", client)[0]);
+    const row = yield* Effect.sync(
+      () => sql.exec("SELECT connection FROM dev_clients WHERE client=?", client)[0],
+    );
 
     if (row === undefined) {
       return Publication.cases.gone.make({});
@@ -32,7 +38,8 @@ export const make = <E>(sql: Sql, send: (connection: string, client: string, new
   });
 
   return {
-    publish: (client: string, update: Published) => deliver(client, News.cases.view.make({ update })),
+    publish: (client: string, update: Published) =>
+      deliver(client, News.cases.view.make({ update })),
     notify: (client: string, news: News) => deliver(client, news).pipe(Effect.asVoid),
   };
 };

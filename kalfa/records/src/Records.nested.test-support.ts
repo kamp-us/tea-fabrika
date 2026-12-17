@@ -8,6 +8,7 @@
 // written from the draw: the folder each kind has from the root is its file's folder and its written path.
 import type { SettingGroup } from "@kalfa/config";
 import { ConfigProvider, Effect, Exit, FileSystem, Layer, Path, Schema } from "effect";
+
 import {
   blocks,
   type Disk,
@@ -24,9 +25,12 @@ export { ROOT };
 
 const Folder = Schema.String.check(Schema.isPattern(/^[a-z]{3,6}$/u));
 
-const distinct = Schema.makeFilter((folders: ReadonlyArray<string>) => new Set(folders).size === folders.length);
+const distinct = Schema.makeFilter(
+  (folders: ReadonlyArray<string>) => new Set(folders).size === folders.length,
+);
 
-const Count = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }));
+const Count = (minimum: number, maximum: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 /** The chain: folders, how many kinds each file names, how many records each kind holds, and how deep `here` is. */
 export const Nest = Schema.Struct({
@@ -56,7 +60,8 @@ export const folderAt = (folders: ReadonlyArray<string>, rank: number): string =
   rank === 0 ? "" : `${folders.slice(0, rank).join("/")}/`;
 
 /** The settings file at `rank`, from the root. */
-export const fileAt = (folders: ReadonlyArray<string>, rank: number): string => `${folderAt(folders, rank)}${SETTINGS}`;
+export const fileAt = (folders: ReadonlyArray<string>, rank: number): string =>
+  `${folderAt(folders, rank)}${SETTINGS}`;
 
 /** The kinds each file of a draw names, root first. */
 export const kindsOf = (nest: Nest): ReadonlyArray<ReadonlyArray<Placed>> => {
@@ -147,7 +152,9 @@ export const started = (disk: Disk, here: string) =>
   Effect.exit(Effect.asVoid(Records).pipe(Effect.provide(layerAt(disk, here))));
 
 /** The one error a failed start holds. */
-export const failure = (exit: Exit.Exit<unknown, SettingGroup.SettingsError>): SettingGroup.SettingsError | undefined =>
+export const failure = (
+  exit: Exit.Exit<unknown, SettingGroup.SettingsError>,
+): SettingGroup.SettingsError | undefined =>
   Exit.isFailure(exit)
     ? exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []))[0]
     : undefined;

@@ -9,9 +9,16 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as fc from "fast-check";
+
 import { Repositories } from "../../repositories/Repositories.ts";
 import * as GitLaws from "./GitLaws.test-support.ts";
-import { fixture, git, gitCommandBudget, runs, withReader } from "./RepositoriesGit.test-support.ts";
+import {
+  fixture,
+  git,
+  gitCommandBudget,
+  runs,
+  withReader,
+} from "./RepositoriesGit.test-support.ts";
 
 const identityRuns = { ...runs, numRuns: runsFor({ fast: 30, full: 300 }) };
 
@@ -42,7 +49,10 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
 
                   const key = (location: string, destination: string) => {
                     const spawner = ChildProcessSpawner.make((command) => {
-                      if (command._tag !== "StandardCommand" || !command.args.includes("--get-url")) {
+                      if (
+                        command._tag !== "StandardCommand" ||
+                        !command.args.includes("--get-url")
+                      ) {
                         return real.spawn(command);
                       }
 
@@ -53,7 +63,10 @@ describe.each(GitLaws.gits)("T878 pinned repository reads, $name git", (layer) =
                         ChildProcessSpawner.makeHandle({
                           pid: ChildProcessSpawner.ProcessId(1),
                           exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-                          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+                          exitStatus: Effect.succeed({
+                            _tag: "Exited",
+                            code: ChildProcessSpawner.ExitCode(0),
+                          }),
                           isRunning: Effect.succeed(false),
                           kill: () => Effect.void,
                           stdin: Sink.drain,

@@ -24,9 +24,12 @@ export interface TomlDocument {
  *
  * @category errors
  */
-export class Syntax extends Schema.TaggedError<Syntax, { readonly brand: unique symbol }>()("Syntax", {
-  cause: Schema.Defect(),
-}) {}
+export class Syntax extends Schema.TaggedError<Syntax, { readonly brand: unique symbol }>()(
+  "Syntax",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * A value cannot be written as TOML.
@@ -42,10 +45,13 @@ export class Value extends Schema.TaggedError<Value, { readonly brand: unique sy
  *
  * @category errors
  */
-export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: unique symbol }>()("Conflict", {
-  path: Schema.Array(Schema.String),
-  cause: Schema.Defect(),
-}) {}
+export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: unique symbol }>()(
+  "Conflict",
+  {
+    path: Schema.Array(Schema.String),
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Error for a failed TOML operation, with the line it concerns.
@@ -56,12 +62,15 @@ export class Conflict extends Schema.TaggedError<Conflict, { readonly brand: uni
  *
  * @category errors
  */
-export class TomlError extends Schema.TaggedError<TomlError, { readonly brand: unique symbol }>()("TomlError", {
-  reason: Schema.Union([Syntax, Value, Conflict]),
-  message: Schema.String,
-  line: Schema.Int,
-  cause: Schema.Defect(),
-}) {}
+export class TomlError extends Schema.TaggedError<TomlError, { readonly brand: unique symbol }>()(
+  "TomlError",
+  {
+    reason: Schema.Union([Syntax, Value, Conflict]),
+    message: Schema.String,
+    line: Schema.Int,
+    cause: Schema.Defect(),
+  },
+) {}
 
 /**
  * Service for reading and editing TOML text.
@@ -76,7 +85,14 @@ export class Toml extends Context.Service<
   Toml,
   {
     readonly parse: (text: string) => Effect.Effect<TomlDocument, TomlError>;
-    readonly set: (text: string, path: ReadonlyArray<string>, value: unknown) => Effect.Effect<string, TomlError>;
-    readonly remove: (text: string, path: ReadonlyArray<string>) => Effect.Effect<string, TomlError>;
+    readonly set: (
+      text: string,
+      path: ReadonlyArray<string>,
+      value: unknown,
+    ) => Effect.Effect<string, TomlError>;
+    readonly remove: (
+      text: string,
+      path: ReadonlyArray<string>,
+    ) => Effect.Effect<string, TomlError>;
   }
 >()("@kalfa/config/Toml") {}

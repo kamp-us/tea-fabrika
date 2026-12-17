@@ -45,7 +45,9 @@ if (missing.length > 0) {
   const install = missing.some((name) => peers[name] === "catalog:")
     ? "pnpm install"
     : `npm install ${missing.map((name) => `"${name}@${peers[name]}"`).join(" ")}`;
-  process.stderr.write(`tsh: tsh needs ${missing.join(", ")}, not installed. Install: ${install}\n`);
+  process.stderr.write(
+    `tsh: tsh needs ${missing.join(", ")}, not installed. Install: ${install}\n`,
+  );
   process.exitCode = 1;
 } else {
   const [{ Effect }, { runTsh }, { Programs, programList }, { SMALL }] = await Promise.all([
@@ -54,5 +56,7 @@ if (missing.length > 0) {
     import("./programs.ts"),
     import("./small.ts"),
   ]);
-  process.exitCode = await Effect.runPromise(runTsh().pipe(Effect.provideService(Programs, programList(SMALL))));
+  process.exitCode = await Effect.runPromise(
+    runTsh().pipe(Effect.provideService(Programs, programList(SMALL))),
+  );
 }

@@ -6,6 +6,7 @@
  * One call each: `get` takes a `Read` and `write` takes a `Write` of its writer's kind, and each gives its own type back. A caller yields the service it needs, so a program that only reads cannot write, and one that only comments cannot commit. An adapter is an entry point of this package: it hands `make` its `Reads`, and provides one writer for each kind of write it offers, made by `writerOf` over its own adapter function.
  */
 import { Context, Deferred, Effect, type Option, type Redacted } from "effect";
+
 import type { ReadError, WriteError } from "./Errors.ts";
 import type * as Read from "./Read.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -79,10 +80,14 @@ export class CommentWriter extends Context.Service<CommentWriter, Write.Writer<"
 ) {}
 
 /** Opens change requests through this host. */
-export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()("@kalfa/codehost/OpenWriter") {}
+export class OpenWriter extends Context.Service<OpenWriter, Write.Writer<"open">>()(
+  "@kalfa/codehost/OpenWriter",
+) {}
 
 /** Closes change requests and posts any note through this host. */
-export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()("@kalfa/codehost/CloseWriter") {}
+export class CloseWriter extends Context.Service<CloseWriter, Write.Writer<"close">>()(
+  "@kalfa/codehost/CloseWriter",
+) {}
 
 /** Posts checks through this host. */
 export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writer<"postCheck">>()(
@@ -93,9 +98,17 @@ export class PostCheckWriter extends Context.Service<PostCheckWriter, Write.Writ
 export class RepositoryVariables extends Context.Service<
   RepositoryVariables,
   {
-    readonly read: (target: VariableTarget) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, ReadError>;
-    readonly create: (target: VariableTarget, value: Redacted.Redacted<string>) => Effect.Effect<void, WriteError>;
-    readonly update: (target: VariableTarget, value: Redacted.Redacted<string>) => Effect.Effect<void, WriteError>;
+    readonly read: (
+      target: VariableTarget,
+    ) => Effect.Effect<Option.Option<Redacted.Redacted<string>>, ReadError>;
+    readonly create: (
+      target: VariableTarget,
+      value: Redacted.Redacted<string>,
+    ) => Effect.Effect<void, WriteError>;
+    readonly update: (
+      target: VariableTarget,
+      value: Redacted.Redacted<string>,
+    ) => Effect.Effect<void, WriteError>;
   }
 >()("@kalfa/codehost/RepositoryVariables") {}
 

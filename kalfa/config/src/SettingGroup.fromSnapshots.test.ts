@@ -17,6 +17,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Option } from "effect";
+
 import { field } from "./internal/names.ts";
 import type { Settled } from "./internal/read.ts";
 import {
@@ -70,7 +71,8 @@ const check = { arbitrary: { runs: runsFor({ fast: 25, full: 100 }), size: 100 }
 
 const closes = (app: string) => `${app} keeps the last good values.`;
 
-const ended = (app: string) => `the snapshot stream ended. A change applies when ${app} starts again.`;
+const ended = (app: string) =>
+  `the snapshot stream ended. A change applies when ${app} starts again.`;
 
 const WINDOW = "config.watch.debounce";
 
@@ -82,7 +84,9 @@ const distinct = (values: ReadonlyArray<unknown>): ReadonlyArray<unknown> =>
 const expected = (start: ReadonlyArray<Settled>, last: ReadonlyArray<Settled>) => ({
   values: Object.fromEntries(
     last.flatMap(({ setting, value }, i) =>
-      setting.name === WINDOW ? [] : [[field(setting.name), setting.live ? value : start[i]?.value] as const],
+      setting.name === WINDOW
+        ? []
+        : [[field(setting.name), setting.live ? value : start[i]?.value] as const],
     ),
   ),
   origins: Object.fromEntries(
@@ -93,7 +97,9 @@ const expected = (start: ReadonlyArray<Settled>, last: ReadonlyArray<Settled>) =
 /** The restart lines a change from `before` to `after` is owed, in the group's order. */
 const owed = (app: string, before: ReadonlyArray<Settled>, after: ReadonlyArray<Settled>) =>
   after.flatMap(({ setting, value }, i) =>
-    !setting.live && JSON.stringify(before[i]?.value) !== JSON.stringify(value) ? [restartLine(app, setting.name)] : [],
+    !setting.live && JSON.stringify(before[i]?.value) !== JSON.stringify(value)
+      ? [restartLine(app, setting.name)]
+      : [],
   );
 
 // ---------------------------------------------------------------------------------------------
@@ -117,7 +123,9 @@ it.effect.prop(
       const inbox = yield* openInbox(group, [yield* snapshotFrom(draw, group, first)]);
       const seen = yield* watchLive(inbox);
 
-      expect(yield* running(inbox), "the layer builds on the first item").toEqual(expected(start, start));
+      expect(yield* running(inbox), "the layer builds on the first item").toEqual(
+        expected(start, start),
+      );
       expect(infos(inbox.capture), "no line at the start").toEqual([]);
 
       let frame = first;
@@ -130,7 +138,10 @@ it.effect.prop(
             ? yield* refusedFrom(draw, yield* snapshotFrom(draw, group, frame))
             : yield* snapshotFrom(draw, group, later.frame);
 
-        const marks = { infos: infos(inbox.capture).length, warnings: warnings(inbox.capture).length };
+        const marks = {
+          infos: infos(inbox.capture).length,
+          warnings: warnings(inbox.capture).length,
+        };
         yield* feed(inbox, input);
 
         const nextFrame = later.frame ?? frame;
@@ -146,7 +157,10 @@ it.effect.prop(
 
         if (later.frame === undefined) {
           expect(warned, `${label}: one warning`).toHaveLength(1);
-          expect(warned[0]?.endsWith(closes(draw.app)), `${label}: the warning ends with the closing`).toBe(true);
+          expect(
+            warned[0]?.endsWith(closes(draw.app)),
+            `${label}: the warning ends with the closing`,
+          ).toBe(true);
         } else {
           expect(warned, `${label}: no warning`).toEqual([]);
           takens.push(next);
@@ -235,10 +249,14 @@ it.effect.prop(
 
       yield* endInbox(inbox);
 
-      expect(yield* running(inbox), "the last values hold").toEqual(expected(settledFrom(draw, group, first), target));
+      expect(yield* running(inbox), "the last values hold").toEqual(
+        expected(settledFrom(draw, group, first), target),
+      );
       expect(infos(inbox.capture), "one line").toEqual([ended(draw.app)]);
       expect(warnings(inbox.capture), "no warning").toEqual([]);
-      expect(yield* heldNow(inbox), "snapshots holds the last").toEqual(yield* snapshotFrom(draw, group, frame));
+      expect(yield* heldNow(inbox), "snapshots holds the last").toEqual(
+        yield* snapshotFrom(draw, group, frame),
+      );
       yield* closeInbox(inbox);
       reach.mark("ended");
 
@@ -347,7 +365,9 @@ it.effect.prop(
 
         yield* feed(inbox, input);
 
-        const made = inbox.capture.spans.filter((span) => span.name === "config.update").slice(marks);
+        const made = inbox.capture.spans
+          .filter((span) => span.name === "config.update")
+          .slice(marks);
 
         expect(made, `the ${later.id} item: one span`).toHaveLength(1);
 
@@ -358,7 +378,9 @@ it.effect.prop(
         expect(span?.attributes.get("kalfa.config.app")).toBe(draw.app);
         expect(span?.attributes.has("kalfa.config.file"), "no file was read").toBe(false);
         expect(span?.attributes.get("kalfa.config.refused")).toBe(later.frame === undefined);
-        expect(span?.attributes.get("kalfa.config.reason")).toBe(later.frame === undefined ? "snapshot" : undefined);
+        expect(span?.attributes.get("kalfa.config.reason")).toBe(
+          later.frame === undefined ? "snapshot" : undefined,
+        );
 
         frame = later.frame ?? frame;
         reach.mark(later.id);
@@ -419,7 +441,10 @@ it.effect.prop(
 
         expect(theirs.values, `${label}: the values`).toEqual(file.values);
         expect(theirs.origins, `${label}: the origins`).toEqual(file.origins);
-        expect(own(infos(inbox.capture)).slice(mine), `${label}: the restart lines, the file's name left out`).toEqual(
+        expect(
+          own(infos(inbox.capture)).slice(mine),
+          `${label}: the restart lines, the file's name left out`,
+        ).toEqual(
           own(infos(capture))
             .slice(marks)
             .map((line) => line.replace(/^[^:]*: /u, "")),

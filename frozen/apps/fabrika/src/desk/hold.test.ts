@@ -1,5 +1,6 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import { type Hold, type HoldCmd, type HoldMsg, holdMachine, type Key } from "./hold.ts";
 
 // The page's keys while the host decides, folded by hand: a key the desk takes is sent and the

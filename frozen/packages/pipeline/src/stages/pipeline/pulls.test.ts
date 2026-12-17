@@ -1,15 +1,26 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, Layer, Option } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { Ledger } from "../../asks/ledger.ts";
 import { CriteriaRecord, heldOf } from "../../criteria/record.ts";
 import type { TicketId } from "../../ids.ts";
 import { Tickets } from "../../tickets/tickets.ts";
 import type { Given, Now } from "./carry.ts";
 import { examBook } from "./exam-pull.ts";
-import { carriedOf, examTicket, judgedAt, LanePulls, lanePulls, laneRecord, type Pull, yesOf } from "./pulls.ts";
+import {
+  carriedOf,
+  examTicket,
+  judgedAt,
+  LanePulls,
+  lanePulls,
+  laneRecord,
+  type Pull,
+  yesOf,
+} from "./pulls.ts";
 import { LaneWork } from "./work.ts";
 
 // Today's version. Reads of the lane's pull requests that need no git: what a person's `merge`
@@ -51,7 +62,10 @@ describe("what a person's merge binds to", () => {
   });
 
   it("an answer's own head comes before the ask's", () => {
-    expect(yesOf({ timeline: [asked("H"), merge("K")] }, PULL)).toEqual({ _tag: "asked", head: "K" });
+    expect(yesOf({ timeline: [asked("H"), merge("K")] }, PULL)).toEqual({
+      _tag: "asked",
+      head: "K",
+    });
   });
 
   it("with no head on either, it is unbound: said before self-fix PR 10", () => {
@@ -62,7 +76,8 @@ describe("what a person's merge binds to", () => {
 // No git read may run here: every Gather and write dies when called.
 const nothingRead = Layer.mergeAll(Layer.mock(LaneWork, { at: () => "" }), Layer.mock(Tickets, {}));
 
-const judged = (pull: Pull, head: string) => Effect.runSync(judgedAt(pull, head).pipe(Effect.provide(nothingRead)));
+const judged = (pull: Pull, head: string) =>
+  Effect.runSync(judgedAt(pull, head).pipe(Effect.provide(nothingRead)));
 
 describe("how the posted verdicts stand at a head", () => {
   const posted: Given = { head: "A", onto: "main", base: "M", diff: "d" };
@@ -83,7 +98,9 @@ describe("how the posted verdicts stand at a head", () => {
     const now: Now = { head: "B", tree: "T", replayed: "T", formatted: null, diff: "d", range: "" };
     const work = Layer.mock(LaneWork, { at: () => "", now: () => Effect.succeed(now) });
     const tickets = Layer.mock(Tickets, { write: () => Effect.void });
-    const at = Effect.runSync(judgedAt({ ...PULL, posted }, "B").pipe(Effect.provide(Layer.mergeAll(work, tickets))));
+    const at = Effect.runSync(
+      judgedAt({ ...PULL, posted }, "B").pipe(Effect.provide(Layer.mergeAll(work, tickets))),
+    );
     expect(at).toEqual(Option.some([{ from: "A", to: "B" }]));
     expect(carriedOf(at)).toEqual({ carried: [{ from: "A", to: "B" }] });
   });
@@ -139,7 +156,9 @@ describe("verdicts posted again at a head their diff was carried to", () => {
 });
 
 describe("the record ship reads for an exam's ticket", () => {
-  const BOOK = examBook([{ path: ".oxlintrc.json", change: "add a rule", why: "the plan needs it" }]);
+  const BOOK = examBook([
+    { path: ".oxlintrc.json", change: "add a rule", why: "the plan needs it" },
+  ]);
   const LANDED: Pull = { ...PULL, state: "merged" };
   const EXAM: Pull = {
     ...PULL,

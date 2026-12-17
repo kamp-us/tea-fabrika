@@ -20,9 +20,9 @@ const program = Effect.gen(function* () {
   const files = new Map([
     [path("a.b"), { mode: "100644", content: utf8("x\n") }],
     [path("a/c"), { mode: "100644", content: utf8("y\n") }],
-    [path("a0"), { mode: "120000", content: utf8("a.b") }],        // a link: its content is the target
+    [path("a0"), { mode: "120000", content: utf8("a.b") }], // a link: its content is the target
   ]);
-  const { store, id: tree } = yield* MemoryRepository.tree(MemoryRepository.empty, files);  // git's tree id
+  const { store, id: tree } = yield* MemoryRepository.tree(MemoryRepository.empty, files); // git's tree id
   const commit = yield* MemoryRepository.commit({ tree, parents: [], author, committer, message });
   // commit.id is the id git gives the same commit. /process's readCommit answers the same `tree`.
 });
@@ -97,20 +97,27 @@ ref (1934), read a file and edit a tree (1935).
 ```ts
 // kalfa/git/src/Tree.ts, a sketch. Doc blocks left out.
 // The id form lives in internal/object.ts with FORMATS, still one place for an id's length (see Calls taken).
-export const TreeId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/TreeId"));
-export const BlobId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/BlobId"));
+export const TreeId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/TreeId"),
+);
+export const BlobId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/BlobId"),
+);
 
 // Where a file sits in a tree: parts joined by "/"; no part empty, "." or ".."; no part ".git" in any letter case;
 // no NUL; well-formed UTF-16, so it has UTF-8 bytes. Everything else git allows is allowed: a space, a line break,
 // a leading "-" or '"', a part "__proto__".
-export const Path = Schema.String.check(Schema.makeFilter(isPath, { title: "a path in a git tree" }))
-  .pipe(Schema.brand("@kalfa/git/Path"));
+export const Path = Schema.String.check(
+  Schema.makeFilter(isPath, { title: "a path in a git tree" }),
+).pipe(Schema.brand("@kalfa/git/Path"));
 
 // A file's kind as git writes it in a tree: a file, an executable file, a link. A submodule (160000) is not a file.
 export const Mode = Schema.Literals(["100644", "100755", "120000"]);
 
 // What a tree holds at one path: the file's kind and its blob.
-export class Entry extends Schema.Class<Entry, { readonly brand: unique symbol }>("@kalfa/git/Entry")({
+export class Entry extends Schema.Class<Entry, { readonly brand: unique symbol }>(
+  "@kalfa/git/Entry",
+)({
   mode: Mode,
   blob: BlobId,
 }) {}
@@ -118,8 +125,15 @@ export class Entry extends Schema.Class<Entry, { readonly brand: unique symbol }
 
 ```ts
 // kalfa/git/src/Commit.ts gains one field, in git's order.
-export class Commit extends Schema.Class<Commit, { readonly brand: unique symbol }>("@kalfa/git/Commit")({
-  id: CommitId, tree: TreeId, parents: Schema.Array(CommitId), author: Signature, committer: Signature, message: Schema.String,
+export class Commit extends Schema.Class<Commit, { readonly brand: unique symbol }>(
+  "@kalfa/git/Commit",
+)({
+  id: CommitId,
+  tree: TreeId,
+  parents: Schema.Array(CommitId),
+  author: Signature,
+  committer: Signature,
+  message: Schema.String,
 }) {}
 ```
 
@@ -159,11 +173,11 @@ export class BadStore ... { reason: Schema.Literals(["missing-parent", "missing-
 
 ### What the three tickets build on
 
-| Ticket | Uses, unchanged | Adds of its own |
-|---|---|---|
-| 1933 diff | `Entry` (a file's mode and blob, before and after), `Store.trees` flat by path, `Store.blobs`, `Mode` with links (a type change), `Path`, the seeder's files | `Diff.ts`, `patchId`, `diff`, its limits |
-| 1934 merge commit | `TreeId`, `MemoryRepository.tree` for a merged tree, `Entry` equality for the whole-file merge, `Commit.tree` | `writeCommit`, `moveRef`, `mergeTrees`, the committer setting |
-| 1935 a file at a commit | `Store.trees` and `Store.blobs` to read a file, `Mode` to tell a link, `MemoryRepository.tree` for an edited tree, `Path` | `readFile`, `editTree`, `commitEdit` |
+| Ticket                  | Uses, unchanged                                                                                                                                              | Adds of its own                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| 1933 diff               | `Entry` (a file's mode and blob, before and after), `Store.trees` flat by path, `Store.blobs`, `Mode` with links (a type change), `Path`, the seeder's files | `Diff.ts`, `patchId`, `diff`, its limits                      |
+| 1934 merge commit       | `TreeId`, `MemoryRepository.tree` for a merged tree, `Entry` equality for the whole-file merge, `Commit.tree`                                                | `writeCommit`, `moveRef`, `mergeTrees`, the committer setting |
+| 1935 a file at a commit | `Store.trees` and `Store.blobs` to read a file, `Mode` to tell a link, `MemoryRepository.tree` for an edited tree, `Path`                                    | `readFile`, `editTree`, `commitEdit`                          |
 
 The history value is the other piece they share: `Node.files` and `Seeded.trees` (below) are fixed here, so later
 laws draw edits over them without changing their shape.
@@ -259,21 +273,21 @@ Laws use `it.prop` and `it.effect.prop` from `@effect/vitest` 4.1.3 with Effect'
 The S laws are in `RepositoryTest.suite`, so they run on `/memory` in `MemoryRepository.test.ts` (100 runs) and on
 `/process` in `ProcessRepository.integration.test.ts` (10 runs, law I1).
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| G6, paths: `Path` accepts every path (f) and (g) draw and refuses each of (a) to (e). 200 runs | test | Effect Arbitrary: pathArb | delete the empty-part rule, (a) red; delete the dot-part rule, (b) red; delete the `.git` rule, (c) red, and compare it case by case so `.GIT` passes, (c) red; delete the NUL rule, (d) red; delete the surrogate check, (e) red; refuse characters past U+024F, (f) red; refuse a part that starts with `.`, so `.gitx` is refused, (f) red; refuse a part that starts with `_`, (g) red | kalfa/git/src/Values.test.ts |
-| G7, ids, modes and a commit's tree: `TreeId` and `BlobId` accept 40 lowercase hex and refuse each class of (h); `Mode` accepts and refuses as (i) says; G4's commits now carry a tree and round-trip, and a commit whose `tree` is no `TreeId` does not decode. 200 runs | test | Effect Arbitrary: commitIdArb | drop the pattern from `BlobId` and keep its brand, (h) red; drop it from `TreeId`, (h) red; accept `644`, (i) red; accept `160000`, (i) red; type `Commit.tree` as `Schema.String`: red | kalfa/git/src/Values.test.ts |
-| T5, the brands: a `TreeId`, a `BlobId` and a `CommitId` are not each other; a plain string is none of them and no `Path` | type | type | give `BlobId` the brand `@kalfa/git/TreeId`: an `@ts-expect-error` is unused, red | kalfa/git/src/Values.types.test.ts |
-| M3, memory's ids are git's: for each row of a list recorded from a real `git fast-import` run with files (its files, and the tree id and commit id git gave), `MemoryRepository.tree` and `commit` give those ids; the row with no files gives git's empty tree | test | vector: git 2.40.1 fast-import with files, its tree and commit ids | sort a tree's entries as plain strings, (j) red; write every path into one flat tree, (j) red; write a link as `100644`, (l) red; hash a file's content after decoding it as text, the `0xff` row (k) red; keep a tree's files in a plain object, the `__proto__` row (g) red; write the empty tree in a commit's bytes whatever `tree` says: red | kalfa/git/src/MemoryRepository.test.ts |
-| M4, the store refuses what git cannot hold: `tree` of (m) fails `BadStore` `path-conflict` and leaves the store as it was; `add` of (n) fails `missing-tree`; every tree the generators draw builds. 100 runs | test | Effect Arbitrary: treeArb | delete the path-conflict check, (m) red; check only a file beside its direct child, so `x/y/z` passes, (m) red; delete the missing-tree check in `add`, (n) red | kalfa/git/src/MemoryRepository.test.ts |
-| M5, a tree reads back: after `tree(store, files)`, `store.trees.get(id)` names exactly the paths given, each with its mode, and `store.blobs` gives each path's bytes back byte for byte; the same bytes at two paths are one blob. 100 runs | test | Effect Arbitrary: treeArb | leave out an empty file, (k) red; keep the first mode seen for one blob, so the second path takes it, (k) red; key `blobs` by path, so two paths with one content give two blobs, (k) red | kalfa/git/src/MemoryRepository.test.ts |
-| S1, read back, now with trees: beside S1's checks, `readCommit` of each commit gives the tree id `Seeded.trees` has for it. memory 100 runs, process 10 | test | Effect Arbitrary: history | `commit` leaves `tree` out of the value it returns, so it reads back as the empty tree, (o) red; in the parser, read the tree from the second header line: red | kalfa/git/src/RepositoryTest.ts |
-| S11, same files, same tree: two commits of a seeded history have one tree id exactly when their files are equal (paths, modes and bytes); a commit with no files has git's empty tree. memory 100 runs, process 10 | test | Effect Arbitrary: history | mix the parents into a tree's id, (o) red; leave the mode out of a tree's bytes, (o) red; give every commit the empty tree, (o) red | kalfa/git/src/RepositoryTest.ts |
-| S2, unknown and wrong-type ids, grown: a seeded commit's real tree id, given to each call that takes a commit, fails `NoSuchCommit` naming it. memory 100 runs, process 10 | test | Effect Arbitrary: history | in `/process`'s `known`, accept an object of any type, (q) red | kalfa/git/src/RepositoryTest.ts |
-| P1, the tree header: beside P1's checks, every recorded object reads with its `tree`; each object of (p) is `UnreadableCommit` reason `header` | test | vector: git 2.40.1 cat-file output, with the objects of (p) from a real run | keep the first of two `tree` lines, (p) red; take a `tree` line anywhere in the header, (p) red; skip the `TreeId` decode, (p) red | kalfa/git/src/internal/parse.test.ts |
-| K1, the manifest: the exports gain exactly `./Tree`, and there are still no `dependencies` | test | scenario: the package's own manifest at head | export `./internal/object`, red | kalfa/git/src/Package.test.ts |
-| I5, memory and git agree on generated histories: for every shape and the tree carrier of a drawn texture, the memory seeder and the fast-import seeder give each commit the same commit id and the same tree id. 10 runs | test | Effect Arbitrary: history | each M3 plant, run once | kalfa/git/src/ProcessRepository.integration.test.ts |
-| I1, the shared laws on real git: S1, S2 and S11 run on `/process` over bare repositories the seeder fills, now with files | test | Effect Arbitrary: history | each S law's plant, run once on `/process` | kalfa/git/src/ProcessRepository.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                      | Kind (lint, type or test?) | Generator                                                                   | Plant                                                                                                                                                                                                                                                                                                                                                                                      | Where                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
+| G6, paths: `Path` accepts every path (f) and (g) draw and refuses each of (a) to (e). 200 runs                                                                                                                                                                           | test                       | Effect Arbitrary: pathArb                                                   | delete the empty-part rule, (a) red; delete the dot-part rule, (b) red; delete the `.git` rule, (c) red, and compare it case by case so `.GIT` passes, (c) red; delete the NUL rule, (d) red; delete the surrogate check, (e) red; refuse characters past U+024F, (f) red; refuse a part that starts with `.`, so `.gitx` is refused, (f) red; refuse a part that starts with `_`, (g) red | kalfa/git/src/Values.test.ts                        |
+| G7, ids, modes and a commit's tree: `TreeId` and `BlobId` accept 40 lowercase hex and refuse each class of (h); `Mode` accepts and refuses as (i) says; G4's commits now carry a tree and round-trip, and a commit whose `tree` is no `TreeId` does not decode. 200 runs | test                       | Effect Arbitrary: commitIdArb                                               | drop the pattern from `BlobId` and keep its brand, (h) red; drop it from `TreeId`, (h) red; accept `644`, (i) red; accept `160000`, (i) red; type `Commit.tree` as `Schema.String`: red                                                                                                                                                                                                    | kalfa/git/src/Values.test.ts                        |
+| T5, the brands: a `TreeId`, a `BlobId` and a `CommitId` are not each other; a plain string is none of them and no `Path`                                                                                                                                                 | type                       | type                                                                        | give `BlobId` the brand `@kalfa/git/TreeId`: an `@ts-expect-error` is unused, red                                                                                                                                                                                                                                                                                                          | kalfa/git/src/Values.types.test.ts                  |
+| M3, memory's ids are git's: for each row of a list recorded from a real `git fast-import` run with files (its files, and the tree id and commit id git gave), `MemoryRepository.tree` and `commit` give those ids; the row with no files gives git's empty tree          | test                       | vector: git 2.40.1 fast-import with files, its tree and commit ids          | sort a tree's entries as plain strings, (j) red; write every path into one flat tree, (j) red; write a link as `100644`, (l) red; hash a file's content after decoding it as text, the `0xff` row (k) red; keep a tree's files in a plain object, the `__proto__` row (g) red; write the empty tree in a commit's bytes whatever `tree` says: red                                          | kalfa/git/src/MemoryRepository.test.ts              |
+| M4, the store refuses what git cannot hold: `tree` of (m) fails `BadStore` `path-conflict` and leaves the store as it was; `add` of (n) fails `missing-tree`; every tree the generators draw builds. 100 runs                                                            | test                       | Effect Arbitrary: treeArb                                                   | delete the path-conflict check, (m) red; check only a file beside its direct child, so `x/y/z` passes, (m) red; delete the missing-tree check in `add`, (n) red                                                                                                                                                                                                                            | kalfa/git/src/MemoryRepository.test.ts              |
+| M5, a tree reads back: after `tree(store, files)`, `store.trees.get(id)` names exactly the paths given, each with its mode, and `store.blobs` gives each path's bytes back byte for byte; the same bytes at two paths are one blob. 100 runs                             | test                       | Effect Arbitrary: treeArb                                                   | leave out an empty file, (k) red; keep the first mode seen for one blob, so the second path takes it, (k) red; key `blobs` by path, so two paths with one content give two blobs, (k) red                                                                                                                                                                                                  | kalfa/git/src/MemoryRepository.test.ts              |
+| S1, read back, now with trees: beside S1's checks, `readCommit` of each commit gives the tree id `Seeded.trees` has for it. memory 100 runs, process 10                                                                                                                  | test                       | Effect Arbitrary: history                                                   | `commit` leaves `tree` out of the value it returns, so it reads back as the empty tree, (o) red; in the parser, read the tree from the second header line: red                                                                                                                                                                                                                             | kalfa/git/src/RepositoryTest.ts                     |
+| S11, same files, same tree: two commits of a seeded history have one tree id exactly when their files are equal (paths, modes and bytes); a commit with no files has git's empty tree. memory 100 runs, process 10                                                       | test                       | Effect Arbitrary: history                                                   | mix the parents into a tree's id, (o) red; leave the mode out of a tree's bytes, (o) red; give every commit the empty tree, (o) red                                                                                                                                                                                                                                                        | kalfa/git/src/RepositoryTest.ts                     |
+| S2, unknown and wrong-type ids, grown: a seeded commit's real tree id, given to each call that takes a commit, fails `NoSuchCommit` naming it. memory 100 runs, process 10                                                                                               | test                       | Effect Arbitrary: history                                                   | in `/process`'s `known`, accept an object of any type, (q) red                                                                                                                                                                                                                                                                                                                             | kalfa/git/src/RepositoryTest.ts                     |
+| P1, the tree header: beside P1's checks, every recorded object reads with its `tree`; each object of (p) is `UnreadableCommit` reason `header`                                                                                                                           | test                       | vector: git 2.40.1 cat-file output, with the objects of (p) from a real run | keep the first of two `tree` lines, (p) red; take a `tree` line anywhere in the header, (p) red; skip the `TreeId` decode, (p) red                                                                                                                                                                                                                                                         | kalfa/git/src/internal/parse.test.ts                |
+| K1, the manifest: the exports gain exactly `./Tree`, and there are still no `dependencies`                                                                                                                                                                               | test                       | scenario: the package's own manifest at head                                | export `./internal/object`, red                                                                                                                                                                                                                                                                                                                                                            | kalfa/git/src/Package.test.ts                       |
+| I5, memory and git agree on generated histories: for every shape and the tree carrier of a drawn texture, the memory seeder and the fast-import seeder give each commit the same commit id and the same tree id. 10 runs                                                 | test                       | Effect Arbitrary: history                                                   | each M3 plant, run once                                                                                                                                                                                                                                                                                                                                                                    | kalfa/git/src/ProcessRepository.integration.test.ts |
+| I1, the shared laws on real git: S1, S2 and S11 run on `/process` over bare repositories the seeder fills, now with files                                                                                                                                                | test                       | Effect Arbitrary: history                                                   | each S law's plant, run once on `/process`                                                                                                                                                                                                                                                                                                                                                 | kalfa/git/src/ProcessRepository.integration.test.ts |
 
 **Every check that guards data has its class and its plant.** In `Path`: each rule, (a) to (e), with (f) and (g)
 passing all of them. In `TreeId`, `BlobId` and `Mode`: (h) and (i). In `tree`: the path-conflict check, (m), whose
@@ -297,28 +311,28 @@ weakens that check.
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/git/src/Tree.ts | build | 60 | new: `TreeId`, `BlobId`, `Path` and its rule, `Mode`, `Entry` |
-| kalfa/git/src/CommitId.ts | build | 5 | the id form moves to `internal/object.ts`; `CommitId` imports it |
-| kalfa/git/src/Commit.ts | build | 4 | `tree: TreeId`; the module doc drops "A commit has no tree yet" |
-| kalfa/git/src/internal/object.ts | build | 50 | `FORMATS` and `OBJECT_ID`; blob and tree bytes in git's order; `hashed` takes the type; the commit's own `tree` line |
-| kalfa/git/src/internal/parse.ts | build | 15 | the one `tree` header, first, as a `TreeId` |
-| kalfa/git/src/MemoryRepository.ts | build | 70 | `File`, `Store.trees` and `Store.blobs`, `empty` with git's empty tree, `tree`, `commit` with its tree, `add`'s missing-tree check, the two `BadStore` reasons |
-| kalfa/git/README.md | build | docs | commits hold trees; the memory store's trees and blobs and `MemoryRepository.tree`; `Node.files` and `Seeded.trees` for a new adapter's runner; the last line on what comes later |
-| kalfa/git/GLOSSARY.md | build | docs | **Tree id**, **Blob**, **Mode**, **Path**, under Records |
-| kalfa/git/package.json | tests | tests | export `./Tree` |
-| kalfa/git/src/History.test-support.ts | tests | tests | `Node.files`; the path, mode and content arbitraries; classes (a) to (q); the tree carrier; files on every shape; the model's equal-files relation |
-| kalfa/git/src/RepositoryTest.ts | tests | tests | `Seeded.trees`; `expectedCommit` with its tree; S1, S2 and S11 |
-| kalfa/git/src/ProcessSeed.test-support.ts | tests | tests | `deleteall` and one `M <mode> inline <path>` per file, quoted as fast-import needs; the tree ids read back |
-| kalfa/git/src/MemoryRepository.test.ts | tests | tests | the memory seeder builds trees and fills `Seeded.trees`; M1 gives each row git's empty tree; M3, M4, M5 |
-| kalfa/git/src/Values.test.ts | tests | tests | G6, G7; G4's commits carry a tree |
-| kalfa/git/src/Values.types.test.ts | tests | tests | T5 |
-| kalfa/git/src/internal/parse.test.ts | tests | tests | P1's expected values carry `tree`; the (p) rows |
-| kalfa/git/src/Package.test.ts | tests | tests | K1's export list |
-| kalfa/git/src/ProcessRepository.integration.test.ts | tests | tests | I5; I1 runs the grown suite |
-| kalfa/git/src/fixtures/tree-ids-2.40.1.json | tests | tests | new: `vector:` files, with paths as a list (never object keys), and the tree and commit ids git gave, from a real fast-import run |
-| kalfa/git/src/fixtures/cat-file-2.40.1.json | tests | tests | each row's expected value gains its tree (its recorded output already holds it); new rows for (p) from a real run |
+| File                                                | Owner | Product lines expected | Change                                                                                                                                                                            |
+| --------------------------------------------------- | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/git/src/Tree.ts                               | build | 60                     | new: `TreeId`, `BlobId`, `Path` and its rule, `Mode`, `Entry`                                                                                                                     |
+| kalfa/git/src/CommitId.ts                           | build | 5                      | the id form moves to `internal/object.ts`; `CommitId` imports it                                                                                                                  |
+| kalfa/git/src/Commit.ts                             | build | 4                      | `tree: TreeId`; the module doc drops "A commit has no tree yet"                                                                                                                   |
+| kalfa/git/src/internal/object.ts                    | build | 50                     | `FORMATS` and `OBJECT_ID`; blob and tree bytes in git's order; `hashed` takes the type; the commit's own `tree` line                                                              |
+| kalfa/git/src/internal/parse.ts                     | build | 15                     | the one `tree` header, first, as a `TreeId`                                                                                                                                       |
+| kalfa/git/src/MemoryRepository.ts                   | build | 70                     | `File`, `Store.trees` and `Store.blobs`, `empty` with git's empty tree, `tree`, `commit` with its tree, `add`'s missing-tree check, the two `BadStore` reasons                    |
+| kalfa/git/README.md                                 | build | docs                   | commits hold trees; the memory store's trees and blobs and `MemoryRepository.tree`; `Node.files` and `Seeded.trees` for a new adapter's runner; the last line on what comes later |
+| kalfa/git/GLOSSARY.md                               | build | docs                   | **Tree id**, **Blob**, **Mode**, **Path**, under Records                                                                                                                          |
+| kalfa/git/package.json                              | tests | tests                  | export `./Tree`                                                                                                                                                                   |
+| kalfa/git/src/History.test-support.ts               | tests | tests                  | `Node.files`; the path, mode and content arbitraries; classes (a) to (q); the tree carrier; files on every shape; the model's equal-files relation                                |
+| kalfa/git/src/RepositoryTest.ts                     | tests | tests                  | `Seeded.trees`; `expectedCommit` with its tree; S1, S2 and S11                                                                                                                    |
+| kalfa/git/src/ProcessSeed.test-support.ts           | tests | tests                  | `deleteall` and one `M <mode> inline <path>` per file, quoted as fast-import needs; the tree ids read back                                                                        |
+| kalfa/git/src/MemoryRepository.test.ts              | tests | tests                  | the memory seeder builds trees and fills `Seeded.trees`; M1 gives each row git's empty tree; M3, M4, M5                                                                           |
+| kalfa/git/src/Values.test.ts                        | tests | tests                  | G6, G7; G4's commits carry a tree                                                                                                                                                 |
+| kalfa/git/src/Values.types.test.ts                  | tests | tests                  | T5                                                                                                                                                                                |
+| kalfa/git/src/internal/parse.test.ts                | tests | tests                  | P1's expected values carry `tree`; the (p) rows                                                                                                                                   |
+| kalfa/git/src/Package.test.ts                       | tests | tests                  | K1's export list                                                                                                                                                                  |
+| kalfa/git/src/ProcessRepository.integration.test.ts | tests | tests                  | I5; I1 runs the grown suite                                                                                                                                                       |
+| kalfa/git/src/fixtures/tree-ids-2.40.1.json         | tests | tests                  | new: `vector:` files, with paths as a list (never object keys), and the tree and commit ids git gave, from a real fast-import run                                                 |
+| kalfa/git/src/fixtures/cat-file-2.40.1.json         | tests | tests                  | each row's expected value gains its tree (its recorded output already holds it); new rows for (p) from a real run                                                                 |
 
 `kalfa/git/src/fixtures/fast-import-2.40.1.json` does not change: its rows were recorded with git's empty tree, and
 M1 supplies that id. No root file changes: no new package, no lockfile, no lint row (`kalfa/git/src/**` is already
@@ -374,18 +388,18 @@ stand-in tests do not change; if a stand-in's recorded commit body lacks a `tree
 
 ## Where the two drafts differed
 
-| Point | 1933's draft | 1934's draft | Taken |
-|---|---|---|---|
-| What the store holds | blobs and modes (`Entry`) | contents only, regular files only | 1933's: the later tickets need modes and blob ids |
-| Building a tree | `tree(store, files)` | `tree(files)`, then `addTree` | 1933's: no tree without its blobs |
-| The conflict reason | `path-conflict` | `path-clash` | 1933's, by `ref-conflict` and the glossary |
-| Path classes | grouped refusals in one class | one class per rule | 1934's, so each rule has its own plant; plus 1933's wide characters |
-| M1's fixture | unchanged | rows gain `tree` | 1933's: a recorded vector stays as recorded |
-| The tree vector | tree and commit ids | tree ids only | 1933's: it pins a commit with files too |
-| Parser law | new P9 | P1 grown | 1934's: one law for the cat-file vector; this plan adds the "first" rule and the bad id |
-| The id form | exported from `CommitId.ts` | exported from `CommitId.ts`, marked internal | neither: moved to `internal/object.ts` |
-| Tree read-back | S1 against the seeder's tree ids | S1 with "same files, same tree" | both: S1 and S11; plus I5 and M5, which neither had |
-| Glossary | Blob, Mode, Path | Tree id, Path | all four |
+| Point                | 1933's draft                     | 1934's draft                                 | Taken                                                                                   |
+| -------------------- | -------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| What the store holds | blobs and modes (`Entry`)        | contents only, regular files only            | 1933's: the later tickets need modes and blob ids                                       |
+| Building a tree      | `tree(store, files)`             | `tree(files)`, then `addTree`                | 1933's: no tree without its blobs                                                       |
+| The conflict reason  | `path-conflict`                  | `path-clash`                                 | 1933's, by `ref-conflict` and the glossary                                              |
+| Path classes         | grouped refusals in one class    | one class per rule                           | 1934's, so each rule has its own plant; plus 1933's wide characters                     |
+| M1's fixture         | unchanged                        | rows gain `tree`                             | 1933's: a recorded vector stays as recorded                                             |
+| The tree vector      | tree and commit ids              | tree ids only                                | 1933's: it pins a commit with files too                                                 |
+| Parser law           | new P9                           | P1 grown                                     | 1934's: one law for the cat-file vector; this plan adds the "first" rule and the bad id |
+| The id form          | exported from `CommitId.ts`      | exported from `CommitId.ts`, marked internal | neither: moved to `internal/object.ts`                                                  |
+| Tree read-back       | S1 against the seeder's tree ids | S1 with "same files, same tree"              | both: S1 and S11; plus I5 and M5, which neither had                                     |
+| Glossary             | Blob, Mode, Path                 | Tree id, Path                                | all four                                                                                |
 
 ## Validation
 

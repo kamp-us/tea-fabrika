@@ -20,9 +20,16 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as fc from "fast-check";
+
 import type * as Id from "../Id.ts";
 import type { Sql } from "../Sql.ts";
-import { NotGranted, SessionManager, SigningRefused, SignRequest, Writer } from "./SessionManager.ts";
+import {
+  NotGranted,
+  SessionManager,
+  SigningRefused,
+  SignRequest,
+  Writer,
+} from "./SessionManager.ts";
 
 /** What the module that owns the driver gives: one database file. */
 export type Store = { readonly sql: Sql };
@@ -34,7 +41,10 @@ const SEED = 119120;
 
 const PERSON = "person_01m6v5270hf3c8x2q7w9z4k5mn";
 
-const PROCESSES = ["process_0000000000e008000000000000", "process_0000000000e008000000000001"] as const;
+const PROCESSES = [
+  "process_0000000000e008000000000000",
+  "process_0000000000e008000000000001",
+] as const;
 
 const START = "process_0000000000e008000000000002";
 
@@ -51,7 +61,10 @@ const inputId = Brand.nominal<Id.InputId>(); // The test plays the trusted door,
 const PARENTS = Arr.map([1, 2, 3], (n) => inputId(`in-${START}-${n}`));
 
 const writer = (client: Client) =>
-  Writer.cases[client].make({ key: client === "person" ? "SHA256:person-window" : "SHA256:agent", for: PERSON });
+  Writer.cases[client].make({
+    key: client === "person" ? "SHA256:person-window" : "SHA256:agent",
+    for: PERSON,
+  });
 
 const record = (parent: string, client: Client, process: string) => ({
   id: inputId(parent),
@@ -73,7 +86,12 @@ const snapshot = (sql: Sql) =>
       Arr.map(
         sql.exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"),
         ({ name }) =>
-          [name, Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) => JSON.stringify(row)).sort()] as const,
+          [
+            name,
+            Arr.map(sql.exec(`SELECT * FROM "${String(name)}"`), (row) =>
+              JSON.stringify(row),
+            ).sort(),
+          ] as const,
       ),
       ([, rows]) => rows.length > 0,
     ),
@@ -90,7 +108,16 @@ const choose = <A>(items: ReadonlyArray<A>, pick: number): A => {
 };
 
 const Cell = fc.record({
-  move: fc.constantFrom("record", "delivered", "end", "remove", "restore", "sender", "sender", "signer"),
+  move: fc.constantFrom(
+    "record",
+    "delivered",
+    "end",
+    "remove",
+    "restore",
+    "sender",
+    "sender",
+    "signer",
+  ),
   parent: fc.nat(),
   process: fc.nat(),
   client: fc.nat(),
@@ -100,7 +127,10 @@ type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 
 /** What the walk did, from its own moves only. */
 type World = {
-  readonly inputs: Map<string, { readonly client: Client; readonly process: string; delivered: boolean }>;
+  readonly inputs: Map<
+    string,
+    { readonly client: Client; readonly process: string; delivered: boolean }
+  >;
   readonly ended: Set<string>;
   readonly live: Set<Client>;
 };
@@ -117,7 +147,12 @@ const shown = (exit: Exit.Exit<unknown, unknown>): Shown => {
     const value = exit.value;
 
     // `signer` answers a session, whose `by` is the writer; `sender` answers the writer itself.
-    return { writer: Predicate.hasProperty(value, "parent") && Predicate.hasProperty(value, "by") ? value.by : value };
+    return {
+      writer:
+        Predicate.hasProperty(value, "parent") && Predicate.hasProperty(value, "by")
+          ? value.by
+          : value,
+    };
   }
 
   const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause));
@@ -174,7 +209,11 @@ const walk = (open: Open) =>
         if (cell.move === "record" && input === undefined && !world.ended.has(process)) {
           yield* sessions.record(record(parent, client, process));
           world.inputs.set(parent, { client, process, delivered: false });
-        } else if (cell.move === "delivered" && input !== undefined && !world.ended.has(input.process)) {
+        } else if (
+          cell.move === "delivered" &&
+          input !== undefined &&
+          !world.ended.has(input.process)
+        ) {
           yield* sessions.delivered(parent, input.process);
           input.delivered = true;
         } else if (cell.move === "end") {
@@ -188,7 +227,10 @@ const walk = (open: Open) =>
           // A signer with its own stable id, after any number of sender calls, answers as the model says.
           const signed = yield* sessions
             .signer(parent, process, "saved")
-            .pipe(Effect.provideService(SignRequest, { id: `sign-${parent}-${process}` }), Effect.exit);
+            .pipe(
+              Effect.provideService(SignRequest, { id: `sign-${parent}-${process}` }),
+              Effect.exit,
+            );
 
           expect(shown(signed), "L9: a signer after sender calls still answers").toEqual(
             expected(world, parent, process),
@@ -197,10 +239,13 @@ const walk = (open: Open) =>
           const before = snapshot(sql);
           const answer = yield* sessions.sender(parent, process).pipe(Effect.exit);
           expect(snapshot(sql), "L9: sender writes nothing, no receipt included").toBe(before);
-          expect(shown(answer), "L9: sender answers as the model says").toEqual(expected(world, parent, process));
-          expect(shown(answer), "L9: sender answers what signer would sign, or refuses alike").toEqual(
-            shown(yield* signs(parent, process)),
+          expect(shown(answer), "L9: sender answers as the model says").toEqual(
+            expected(world, parent, process),
           );
+          expect(
+            shown(answer),
+            "L9: sender answers what signer would sign, or refuses alike",
+          ).toEqual(shown(yield* signs(parent, process)));
         }
       }
     }).pipe(
@@ -220,13 +265,19 @@ const walk = (open: Open) =>
 export const suite = (open: Open) =>
   describe("T953 the gateway answers who sent an input", () => {
     // Plant: implement `sender` by calling `signer` with a fixed kind (SessionManager.ts).
-    it.effect("L9: sender answers the writer signer would sign for, refuses alike, and writes no receipt", () =>
-      Effect.gen(function* () {
-        const context = yield* Effect.context<never>();
-        const law = walk(open);
-        const tapes = fc.array(Cell, { minLength: 1, maxLength: 30 });
-        const property = fc.asyncProperty(tapes, (cells) => Effect.runPromiseWith(context)(Effect.scoped(law(cells))));
-        yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: 100, endOnFailure: true }));
-      }),
+    it.effect(
+      "L9: sender answers the writer signer would sign for, refuses alike, and writes no receipt",
+      () =>
+        Effect.gen(function* () {
+          const context = yield* Effect.context<never>();
+          const law = walk(open);
+          const tapes = fc.array(Cell, { minLength: 1, maxLength: 30 });
+          const property = fc.asyncProperty(tapes, (cells) =>
+            Effect.runPromiseWith(context)(Effect.scoped(law(cells))),
+          );
+          yield* Effect.promise(() =>
+            fc.assert(property, { seed: SEED, numRuns: 100, endOnFailure: true }),
+          );
+        }),
     );
   });

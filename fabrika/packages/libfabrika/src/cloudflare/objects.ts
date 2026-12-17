@@ -1,8 +1,12 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare";
-import { DurableObject, type DurableObjectShape } from "@alchemy.run/cloudflare/Workers/DurableObject";
+import {
+  DurableObject,
+  type DurableObjectShape,
+} from "@alchemy.run/cloudflare/Workers/DurableObject";
 import { Worker } from "@alchemy.run/cloudflare/Workers/Worker";
 import type { RuntimeContext } from "alchemy/RuntimeContext";
 import type { Effect } from "effect";
+
 import type { LedgerError } from "../ledger/Ledger.ts";
 import type { Activity } from "../processes/Process.ts";
 import type { News } from "../runtime/News.ts";
@@ -17,7 +21,10 @@ type Call<K extends keyof Part> = (
   chain: Parameters<typeof recordWrite>[2],
   at: number,
   ...args: Parameters<Part[K]>
-) => Effect.Effect<Effect.Success<ReturnType<Part[K]>>, Effect.Error<ReturnType<Part[K]>> | typeof Failure.Type>;
+) => Effect.Effect<
+  Effect.Success<ReturnType<Part[K]>>,
+  Effect.Error<ReturnType<Part[K]>> | typeof Failure.Type
+>;
 
 export type RecordShape = {
   write: Call<"write">;
@@ -45,9 +52,15 @@ export type ProcessShape = {
     readonly program: string;
     readonly hash: string;
   }) => Effect.Effect<Swapped, LedgerError>;
-  readonly mailed: (trace?: { readonly traceId: string; readonly spanId: string }) => Effect.Effect<void, LedgerError>;
+  readonly mailed: (trace?: {
+    readonly traceId: string;
+    readonly spanId: string;
+  }) => Effect.Effect<void, LedgerError>;
   readonly due: (at: number) => Effect.Effect<void, LedgerError>;
-  readonly restart: (request: { readonly id: string; readonly build: string }) => Effect.Effect<void, LedgerError>;
+  readonly restart: (request: {
+    readonly id: string;
+    readonly build: string;
+  }) => Effect.Effect<void, LedgerError>;
   readonly activity: (value: typeof Activity.Type) => Effect.Effect<void, LedgerError>;
   readonly recover: () => Effect.Effect<unknown, LedgerError>;
   readonly savedAlarm: () => Effect.Effect<number | undefined, LedgerError>;
@@ -61,7 +74,10 @@ export type ProcessShape = {
  */
 export type ConnectionShape = {
   readonly fetch: NonNullable<DurableObjectShape["fetch"]>;
-  readonly webSocketMessage: (socket: Cloudflare.WebSocket, text: string | ArrayBuffer) => Effect.Effect<void>;
+  readonly webSocketMessage: (
+    socket: Cloudflare.WebSocket,
+    text: string | ArrayBuffer,
+  ) => Effect.Effect<void>;
   readonly webSocketClose: (socket: Cloudflare.WebSocket, code: number) => Effect.Effect<void>;
   readonly webSocketError: (socket: Cloudflare.WebSocket) => Effect.Effect<void>;
   readonly ring: (stream: string, rev: number) => Effect.Effect<void, LedgerError>;
@@ -77,4 +93,6 @@ export class Connection extends DurableObject<Connection, ConnectionShape>()("Co
 
 export class RecordPart extends DurableObject<RecordPart, RecordShape>()("RecordPart") {}
 
-export class Brain extends Worker<Brain, Record<never, never>, RecordPart | Connection | Process>()("Brain") {}
+export class Brain extends Worker<Brain, Record<never, never>, RecordPart | Connection | Process>()(
+  "Brain",
+) {}

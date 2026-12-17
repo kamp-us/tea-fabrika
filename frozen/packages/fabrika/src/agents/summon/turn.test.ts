@@ -1,5 +1,6 @@
 import { type Cause, Duration, Effect, Layer, Queue, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, type JobTable, openJobs } from "../../host/host-jobs.ts";
 import { ear } from "../../program/ear.ts";
 import { listed } from "../../program/listed.ts";
@@ -218,7 +219,9 @@ describe("summon, dismiss and agents, in tsh", () => {
     );
     expect(seen).toMatchObject({
       status: 2,
-      err: ["tsh: summon takes at most two settings, a model then an effort, not fake-large high low"],
+      err: [
+        "tsh: summon takes at most two settings, a model then an effort, not fake-large high low",
+      ],
     });
     expect(d.calls.summons).toEqual([]);
   });
@@ -267,7 +270,9 @@ describe("summon, dismiss and agents, in tsh", () => {
       }).pipe(Effect.scoped),
     );
     expect(seen.status).toBe(0);
-    expect(d.calls.summons).toEqual([{ agent: "fake", settings: ["fake-large", "high"], name: "scout", by: PERSON }]);
+    expect(d.calls.summons).toEqual([
+      { agent: "fake", settings: ["fake-large", "high"], name: "scout", by: PERSON },
+    ]);
     // S5: say where it runs.
     expect([...seen.out, ...seen.err].join("\n")).toContain("on this Mac");
   });
@@ -371,7 +376,9 @@ describe("S-2: a said line is one job in the foreground", () => {
     expect(job).toMatchObject({ text: line, background: false, by: PERSON, owner: "t1" });
     expect(job?.stages).toHaveLength(1);
     expect(job?.stages[0]).toMatchObject({ program: "turn", flags: { to: "scout" } });
-    expect(d.calls.turns.map((t) => [t.name, t.prompt, t.room])).toEqual([["scout", "a | b &", null]]);
+    expect(d.calls.turns.map((t) => [t.name, t.prompt, t.room])).toEqual([
+      ["scout", "a | b &", null],
+    ]);
   });
 });
 
@@ -522,9 +529,10 @@ describe("the ask: allow? [y/N] holds the prompt", () => {
         const before = t.asked.values.length;
         yield* tell(t.run, "answer", { n: job.n, allow: true });
         yield* until("the answer shown", () => t.asked.values.length > before);
-        yield* until("the other ask shown", () => t.asked.values.at(-1)?.text?.includes(title) === true).pipe(
-          Effect.timeoutOption("250 millis"),
-        );
+        yield* until(
+          "the other ask shown",
+          () => t.asked.values.at(-1)?.text?.includes(title) === true,
+        ).pipe(Effect.timeoutOption("250 millis"));
         expect(t.asked.values.at(-1)?.text ?? "").toContain(title);
         expect(t.ready.values).toEqual([]);
         yield* tell(t.run, "answer", { n: job.n, allow: false });
@@ -544,62 +552,71 @@ describe("the ask: allow? [y/N] holds the prompt", () => {
     { by: "agent", allow: true, asked: true },
     { by: "agent", allow: false, asked: true },
     { by: "agent", allow: false, asked: false },
-  ])("keeps the ask id and title when $by answers allow=$allow after asked=$asked", async ({ by, allow, asked }) => {
-    const d = double();
-    const asks = await Effect.runPromise(
-      Effect.gen(function* () {
-        const seen = ear<unknown>();
-        const started = yield* start(
-          turnProgram,
-          { to: "scout" },
-          { ask: seen.hear },
-          {
-            id: "turn:answer-title",
-            storage: memoryStorage(),
-          },
-        ).pipe(Effect.provideService(SummonManager, d.service));
+  ])(
+    "keeps the ask id and title when $by answers allow=$allow after asked=$asked",
+    async ({ by, allow, asked }) => {
+      const d = double();
+      const asks = await Effect.runPromise(
+        Effect.gen(function* () {
+          const seen = ear<unknown>();
+          const started = yield* start(
+            turnProgram,
+            { to: "scout" },
+            { ask: seen.hear },
+            {
+              id: "turn:answer-title",
+              storage: memoryStorage(),
+            },
+          ).pipe(Effect.provideService(SummonManager, d.service));
 
-        if (started.kind !== "running") {
-          return yield* Effect.die("turn did not start");
-        }
+          if (started.kind !== "running") {
+            return yield* Effect.die("turn did not start");
+          }
 
-        yield* tell(started.run, "prompt", "write it");
-        yield* until("the turn", () => d.calls.turns.length === 1);
-        const turn = d.calls.turns[0];
+          yield* tell(started.run, "prompt", "write it");
+          yield* until("the turn", () => d.calls.turns.length === 1);
+          const turn = d.calls.turns[0];
 
-        if (turn === undefined) {
-          return yield* Effect.die("no turn");
-        }
+          if (turn === undefined) {
+            return yield* Effect.die("no turn");
+          }
 
-        Queue.offerUnsafe(turn.news, { _tag: "told", turn: 1 });
+          Queue.offerUnsafe(turn.news, { _tag: "told", turn: 1 });
 
-        if (asked) {
-          Queue.offerUnsafe(turn.news, { _tag: "ask", ask: "edit-1", title: "Write written.txt" });
-          yield* seen.upTo(1);
-        }
+          if (asked) {
+            Queue.offerUnsafe(turn.news, {
+              _tag: "ask",
+              ask: "edit-1",
+              title: "Write written.txt",
+            });
+            yield* seen.upTo(1);
+          }
 
-        if (by === "person") {
-          yield* tell(started.run, "allow", { ask: "edit-1", allow, by: PERSON });
-        } else {
-          Queue.offerUnsafe(turn.news, { _tag: "answered", ask: "edit-1", allow });
-        }
+          if (by === "person") {
+            yield* tell(started.run, "allow", { ask: "edit-1", allow, by: PERSON });
+          } else {
+            Queue.offerUnsafe(turn.news, { _tag: "answered", ask: "edit-1", allow });
+          }
 
-        yield* seen.upTo(asked ? 2 : 1);
-        Queue.offerUnsafe(turn.news, RESULT);
-        yield* started.run.ended;
-        return seen.values;
-      }).pipe(Effect.scoped),
-    );
-    expect(asks).toEqual([
-      ...(asked ? [{ name: "scout", ask: "edit-1", title: "Write written.txt", answer: "waiting" }] : []),
-      {
-        name: "scout",
-        ask: "edit-1",
-        title: asked ? "Write written.txt" : "",
-        answer: allow ? "allowed" : "refused",
-      },
-    ]);
-  });
+          yield* seen.upTo(asked ? 2 : 1);
+          Queue.offerUnsafe(turn.news, RESULT);
+          yield* started.run.ended;
+          return seen.values;
+        }).pipe(Effect.scoped),
+      );
+      expect(asks).toEqual([
+        ...(asked
+          ? [{ name: "scout", ask: "edit-1", title: "Write written.txt", answer: "waiting" }]
+          : []),
+        {
+          name: "scout",
+          ask: "edit-1",
+          title: asked ? "Write written.txt" : "",
+          answer: allow ? "allowed" : "refused",
+        },
+      ]);
+    },
+  );
 
   it("shows the agent's ask with its name and title, and the turn ends once it is over", async () => {
     const d = double(["scout"]);
@@ -712,7 +729,9 @@ describe("S-7, tsh's side: a reply of several lines hangs under its name", () =>
       }).pipe(Effect.scoped),
     );
     const head = "✦ scout  ";
-    expect(seen).toContain(`${head}The river is Kura.\n${" ".repeat(head.length)}The bridge has 7 arches.`);
+    expect(seen).toContain(
+      `${head}The river is Kura.\n${" ".repeat(head.length)}The bridge has 7 arches.`,
+    );
   });
 });
 
@@ -839,7 +858,9 @@ describe("T237-4, the turn's side: a told turn is kept with its run", () => {
   it("says its status line as waiting, or the name and turn it runs", () => {
     const status = turnProgram.machines.turn.status;
     expect(status({ active: null })).toBe("waiting");
-    expect(status({ active: { name: "scout", run: "run-7", turn: 3, began: 0 } })).toBe("scout · turn 3");
+    expect(status({ active: { name: "scout", run: "run-7", turn: 3, began: 0 } })).toBe(
+      "scout · turn 3",
+    );
   });
 });
 

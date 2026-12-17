@@ -3,6 +3,7 @@
  */
 import { Schema } from "effect";
 import * as Rec from "effect/Record";
+
 import type * as Setting from "../Declaration.ts";
 import * as JsonSchema from "../JsonSchema.ts";
 import { fields, type Group } from "./check.ts";
@@ -13,7 +14,9 @@ const upTo = (limit: string): string => {
     const first = at === 0 ? 1 : 0;
     const last = Number(digit) - 1;
 
-    return last < first ? [] : [`${limit.slice(0, at)}[${first}-${last}]\\d{${limit.length - at - 1}}`];
+    return last < first
+      ? []
+      : [`${limit.slice(0, at)}[${first}-${last}]\\d{${limit.length - at - 1}}`];
   });
 
   return `(?:0|[1-9]\\d{0,${limit.length - 2}}|${[...same, limit].join("|")})`;
@@ -44,11 +47,15 @@ export const text = (group: Group, file: Setting.File): string => {
       group.settings.filter((s) => s.files.includes(file)),
       0,
     ),
-    ...(file === "repo" ? { [`${group.app}-version`]: Schema.optionalKey(Version(group.app)) } : {}),
+    ...(file === "repo"
+      ? { [`${group.app}-version`]: Schema.optionalKey(Version(group.app)) }
+      : {}),
   };
 
   // A file no key may be set in refuses every key, where an empty Struct would take any object.
   return JsonSchema.format(
-    JsonSchema.make(Rec.isEmptyRecord(own) ? Schema.Record(Schema.String, Schema.Never) : Schema.Struct(own)),
+    JsonSchema.make(
+      Rec.isEmptyRecord(own) ? Schema.Record(Schema.String, Schema.Never) : Schema.Struct(own),
+    ),
   );
 };

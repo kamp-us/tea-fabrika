@@ -2,6 +2,7 @@
 // `kalfa records <kind>` on this repo, read from the real files on Node. It reads the whole `.kalfa/` folder, so it is
 // a repo test, and `pnpm check` runs it: a record with no summary, or a kind with no folder, fails it.
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import * as Subcommand from "@kalfa/cli/Subcommand";
@@ -9,6 +10,7 @@ import * as TestDiagnostics from "@kalfa/diagnostics/TestDiagnostics";
 import { ConfigProvider, Effect, Exit, Layer, Path } from "effect";
 import { Command } from "effect/cli";
 import { TestConsole } from "effect/testing";
+
 import { records } from "./cli.ts";
 import { Tracked } from "./Tracked.ts";
 
@@ -17,7 +19,9 @@ const repo = join(import.meta.dirname, "../../..");
 /** `Path` with relative paths from the repo root, as `kalfa` roots a subcommand's. */
 const rooted = Layer.effect(
   Path.Path,
-  Effect.map(Path.Path, (path) => Path.make({ ...path, resolve: (...segments) => path.resolve(repo, ...segments) })),
+  Effect.map(Path.Path, (path) =>
+    Path.make({ ...path, resolve: (...segments) => path.resolve(repo, ...segments) }),
+  ),
 );
 
 // Each verb lists one kind, so the quests, some 12 MB of Markdown, are read once a run. A busy laptop reads them in

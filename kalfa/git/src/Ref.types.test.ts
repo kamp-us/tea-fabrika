@@ -2,6 +2,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Option } from "effect";
 import type * as Ordering from "effect/Order";
+
 import type * as Ref from "./Ref.ts";
 
 // Plant: widen `Order` to `Order<string>`, or `inTheWay`'s parameters to `string`, so a `@ts-expect-error` line goes unused.

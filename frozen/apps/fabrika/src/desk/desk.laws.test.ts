@@ -12,6 +12,7 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   activeOf,
   close,
@@ -61,15 +62,17 @@ const run = fc.constantFrom(
 );
 
 /** A line's runs with a view: mostly one, sometimes two or three, each run once. */
-const line = fc.uniqueArray(run, { minLength: 1, maxLength: 3, selector: (r) => r.id }).map((runs) => {
-  const [first, ...rest] = runs;
+const line = fc
+  .uniqueArray(run, { minLength: 1, maxLength: 3, selector: (r) => r.id })
+  .map((runs) => {
+    const [first, ...rest] = runs;
 
-  if (first === undefined) {
-    throw new Error("a line has a run");
-  }
+    if (first === undefined) {
+      throw new Error("a line has a run");
+    }
 
-  return [first, ...rest] as const;
-});
+    return [first, ...rest] as const;
+  });
 
 /** Half the keys are the prefix, so most lists split, zoom, close and walk a good deal. */
 const after = ["|", "-", "h", "j", "k", "l", "<arrowup>", "z", "x", "N", "<c-h>", "<c-l>"];
@@ -204,9 +207,16 @@ const asked: readonly Msg[] = [
 
 const yes: Msg = { type: "key", key: "y", at: 0 };
 
-const windowFirst = fc.constantFrom<readonly Msg[]>([], [], [...asked, yes], [...asked, yes, ...asked.slice(1), yes]);
+const windowFirst = fc.constantFrom<readonly Msg[]>(
+  [],
+  [],
+  [...asked, yes],
+  [...asked, yes, ...asked.slice(1), yes],
+);
 
-const lists = fc.tuple(windowFirst, random).map(([first, rest]): readonly Msg[] => [...first, ...rest]);
+const lists = fc
+  .tuple(windowFirst, random)
+  .map(([first, rest]): readonly Msg[] => [...first, ...rest]);
 
 /**
  * Lists with agents' tiles in them: the same Msgs, and now and then the host asks for claude's or
@@ -256,7 +266,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const tileIds = (s: Desk): ReadonlySet<string> =>
   new Set(s.at === "over" ? [] : s.workspaces.flatMap((ws) => tilesOf(ws).map((t) => t.id)));
 
-const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x) => b.includes(x));
 
 const tilesIn = (cmds: readonly DeskCmd[], type: "open" | "stop" | "close") =>
   cmds.flatMap((c) => (c.type === type ? [c.tile] : []));
@@ -334,7 +345,9 @@ const whole = everyStep(
 
 const focusOpen = everyStep(
   "the focused tile is always open, never folded into a strip",
-  ({ next: s }) => s.at === "over" || s.workspaces.every((ws) => findTile(ws.layout, ws.focused)?.folded === false),
+  ({ next: s }) =>
+    s.at === "over" ||
+    s.workspaces.every((ws) => findTile(ws.layout, ws.focused)?.folded === false),
 );
 
 const booksTidy = everyStep(
@@ -354,7 +367,9 @@ const opensAndStops = everyStep(
     const now = tileIds(next);
     const windows = new Set(
       next.at === "open"
-        ? next.workspaces.flatMap((ws) => tilesOf(ws).flatMap((t) => (t.shows.kind === "window" ? [t.id] : [])))
+        ? next.workspaces.flatMap((ws) =>
+            tilesOf(ws).flatMap((t) => (t.shows.kind === "window" ? [t.id] : [])),
+          )
         : [],
     );
     const made = [...now].filter((t) => !before.has(t) && !windows.has(t));
@@ -383,7 +398,10 @@ const freshIds = everyStep(
       return false;
     }
 
-    const numbers = next.workspaces.flatMap((ws) => [ws.id, ...[...tiles(ws.layout.root)].map((t) => t.id)]);
+    const numbers = next.workspaces.flatMap((ws) => [
+      ws.id,
+      ...[...tiles(ws.layout.root)].map((t) => t.id),
+    ]);
     return numbers.every((id) => Number(id.slice(1)) < next.next);
   },
 );
@@ -421,7 +439,8 @@ const overStays = everyStep(
 
 const emptiesAtTheEnd = everyStep(
   "the window is asked to close exactly when the last tile goes",
-  ({ prev, next, cmds }) => cmds.some((c) => c.type === "empty") === (prev.at === "open" && next.at === "over"),
+  ({ prev, next, cmds }) =>
+    cmds.some((c) => c.type === "empty") === (prev.at === "open" && next.at === "over"),
 );
 
 // ---------------------------------------------------------------- something good
@@ -555,7 +574,9 @@ const plant = (update: Partial<Machine["update"]>): Machine => ({
 
 /** The desk with focus put on this tile, in the active workspace. */
 const focusOn = (s: Open, focused: string): Open => {
-  const [first, ...rest] = s.workspaces.map((ws) => (ws.id === activeOf(s).id ? { ...ws, focused } : ws));
+  const [first, ...rest] = s.workspaces.map((ws) =>
+    ws.id === activeOf(s).id ? { ...ws, focused } : ws,
+  );
   return first === undefined ? s : { ...s, workspaces: [first, ...rest] };
 };
 
@@ -596,14 +617,18 @@ const PLANTS = {
   closesTwice: plant({
     jobs: (s, m) => {
       const [next, cmds] = real.jobs(s, m);
-      return s.at === "open" && s.closing.includes(m.tile) ? [next, [...cmds, close({ tile: m.tile })]] : [next, cmds];
+      return s.at === "open" && s.closing.includes(m.tile)
+        ? [next, [...cmds, close({ tile: m.tile })]]
+        : [next, cmds];
     },
   }),
   /** A split does not move the next number on. */
   mintsTwice: plant({
     key: (s, m) => {
       const [next, cmds] = real.key(s, m);
-      return s.at === "open" && next.at === "open" ? [{ ...next, next: s.next }, cmds] : [next, cmds];
+      return s.at === "open" && next.at === "open"
+        ? [{ ...next, next: s.next }, cmds]
+        : [next, cmds];
     },
   }),
   /** A dragged border is not saved. */
@@ -633,7 +658,10 @@ const PLANTS = {
   }),
   /** y is taken for no. */
   yesIsNo: plant({
-    key: (s, m) => (s.at === "open" && s.ask !== null && m.key === "y" ? [{ ...s, ask: null }, []] : real.key(s, m)),
+    key: (s, m) =>
+      s.at === "open" && s.ask !== null && m.key === "y"
+        ? [{ ...s, ask: null }, []]
+        : real.key(s, m),
   }),
   /** y to one window of a line closes the whole line: the tile it was typed in too. */
   closesTheLine: plant({
@@ -708,18 +736,33 @@ describe("the desk's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       // Focus left on a gone tile breaks the layout, and so the saves, the split and the restore.
       // A tile that is gone is open nowhere, either.
-      focusOnTheGone: [whole.name, focusOpen.name, savesChanges.name, splitOpens.name, comesBack.name],
+      focusOnTheGone: [
+        whole.name,
+        focusOpen.name,
+        savesChanges.name,
+        splitOpens.name,
+        comesBack.name,
+      ],
       countsTheGone: [booksTidy.name],
       forgetsToOpen: [opensAndStops.name, splitOpens.name],
       closesTwice: [closesOnce.name],
       // An id given twice makes a split that does not split, and a kept desk that does not read.
       // The ended-tile law caught it too, by chance, until the keys Msgs (run, keys) changed which
       // lists seed 1 makes; deafToEnded catches that law on any list.
-      mintsTwice: [whole.name, opensAndStops.name, freshIds.name, savesChanges.name, splitOpens.name, comesBack.name],
+      mintsTwice: [
+        whole.name,
+        opensAndStops.name,
+        freshIds.name,
+        savesChanges.name,
+        splitOpens.name,
+        comesBack.name,
+      ],
       quietResize: [savesChanges.name],
       grabsA: [takesWhatItSays.name],
       wakesUp: [takesWhatItSays.name, overStays.name],
@@ -837,7 +880,8 @@ const agentTilesThere = everyStep(
       tiles.every((t) => whereIs(next, t) !== undefined) &&
       new Set(tiles).size === tiles.length &&
       Object.entries(next.agents).every(
-        ([name, tile]) => was[name] === tile || (msg.type === "launch" && msg.agent === name && !(name in was)),
+        ([name, tile]) =>
+          was[name] === tile || (msg.type === "launch" && msg.agent === name && !(name in was)),
       )
     );
   },
@@ -865,7 +909,12 @@ const freshAfterGone = atTheEnd(
 
       const [s, cmds] = launched(machine, gone, agent);
       const id = `t${gone.next}`;
-      return s.at === "open" && s.agents[agent] === id && id !== tile && same(opensIn(cmds), [[id, agent]]);
+      return (
+        s.at === "open" &&
+        s.agents[agent] === id &&
+        id !== tile &&
+        same(opensIn(cmds), [[id, agent]])
+      );
     });
   },
   agentLists,
@@ -906,7 +955,9 @@ const comesBackAsAgents = atTheEnd(
     }
 
     const whose = agentOfTile(last);
-    const all = back.workspaces.flatMap((ws) => tilesOf(ws).map((t) => [t.id, whose.get(t.id) ?? null] as const));
+    const all = back.workspaces.flatMap((ws) =>
+      tilesOf(ws).map((t) => [t.id, whose.get(t.id) ?? null] as const),
+    );
     return same(s.agents, last.agents) && same(savedOf(s), kept(last)) && same(opensIn(cmds), all);
   },
   agentLists,
@@ -991,9 +1042,12 @@ describe("an agent's tile on the desk (tracker 185b, PR 3)", () => {
     law.check(deskMachine);
   });
 
-  it.each(KEPT_ON_AGENTS.map((law) => [law.name, law] as const))("with agents' tiles too: %s", (_, law) => {
-    law.check(deskMachine);
-  });
+  it.each(KEPT_ON_AGENTS.map((law) => [law.name, law] as const))(
+    "with agents' tiles too: %s",
+    (_, law) => {
+      law.check(deskMachine);
+    },
+  );
 
   it("each agent's law is seen to fail on a planted mistake", () => {
     const caught = Object.fromEntries(
@@ -1005,7 +1059,9 @@ describe("an agent's tile on the desk (tracker 185b, PR 3)", () => {
       opensAsThePerson: expect.arrayContaining([launchFolds.name, opensAsAgent.name]),
       forgetsTheAgents: expect.arrayContaining([comesBackAsAgents.name]),
     });
-    expect(AGENT_LAWS.filter((law) => !Object.values(caught).flat().includes(law.name))).toEqual([]);
+    expect(AGENT_LAWS.filter((law) => !Object.values(caught).flat().includes(law.name))).toEqual(
+      [],
+    );
   });
 
   it("begins a fresh desk with no agent's tile", () => {
@@ -1024,7 +1080,9 @@ describe("an agent's tile on the desk (tracker 185b, PR 3)", () => {
   it("keeps a kept agent whose tile is on the desk, and drops one whose tile is not: the person's desk is never lost for it", () => {
     const { workspaces, active, next } = fresh();
     const back = restore(
-      JSON.parse(JSON.stringify({ workspaces, active, next, agents: { claude: "t1", lead: "t9" } })),
+      JSON.parse(
+        JSON.stringify({ workspaces, active, next, agents: { claude: "t1", lead: "t9" } }),
+      ),
     );
     expect(back?.agents).toEqual({ claude: "t1" });
     expect(back?.workspaces).toEqual(workspaces);
@@ -1033,7 +1091,9 @@ describe("an agent's tile on the desk (tracker 185b, PR 3)", () => {
   it("keeps one name for a tile two kept names point at", () => {
     const { workspaces, active, next } = fresh();
     const back = restore(
-      JSON.parse(JSON.stringify({ workspaces, active, next, agents: { claude: "t1", lead: "t1" } })),
+      JSON.parse(
+        JSON.stringify({ workspaces, active, next, agents: { claude: "t1", lead: "t1" } }),
+      ),
     );
     expect(back?.agents).toEqual({ claude: "t1" });
     expect(back?.workspaces).toEqual(workspaces);

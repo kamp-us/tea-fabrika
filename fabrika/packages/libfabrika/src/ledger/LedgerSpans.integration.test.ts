@@ -16,6 +16,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -34,6 +35,7 @@ import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import type { Sql } from "../Sql.ts";
 import { Doorbell, Ledger, LedgerError, type LedgerCalls } from "./Ledger.ts";
 import * as LedgerRemote from "./LedgerRemote.ts";
@@ -63,14 +65,17 @@ const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 /** A doorbell whose delivery to `fails` fails, as a gateway that went away would. */
 const failing = (fails: string) =>
   Layer.succeed(Doorbell, {
-    ring: (to) => (to === fails ? Effect.fail(new LedgerError({ reason: "unreachable" })) : Effect.void),
+    ring: (to) =>
+      to === fails ? Effect.fail(new LedgerError({ reason: "unreachable" })) : Effect.void,
   });
 
 // Each takes the store as a scoped Effect, so the layer's own scope holds the open file.
 type Store = Effect.Effect<Sql, never, Scope.Scope>;
 
 const onSql = (sql: Store, doorbell: Layer.Layer<Doorbell> = quiet, reader = READER) =>
-  Layer.unwrap(sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader }).pipe(Layer.provide(doorbell)))));
+  Layer.unwrap(
+    sql.pipe(Effect.map((sql) => LedgerSql.layer(sql, { reader }).pipe(Layer.provide(doorbell)))),
+  );
 
 const onReferee = (sql: Store, doorbell: Layer.Layer<Doorbell> = quiet) =>
   Layer.unwrap(sql.pipe(Effect.map((sql) => RefereeSql.layer(sql).pipe(Layer.provide(doorbell)))));
@@ -105,13 +110,17 @@ const capture = () => {
     },
   });
 
-  const ended = (name: string) => Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended");
+  const ended = (name: string) =>
+    Arr.filter(spans, (span) => span.name === name && span.status._tag === "Ended");
 
   const tags = (name: string): ReadonlyArray<Record<string, unknown>> =>
     Arr.map(ended(name), (span) => Rec.fromEntries(span.attributes));
 
   const failed = (name: string): ReadonlyArray<boolean> =>
-    Arr.map(ended(name), (span) => span.status._tag === "Ended" && Exit.isFailure(span.status.exit));
+    Arr.map(
+      ended(name),
+      (span) => span.status._tag === "Ended" && Exit.isFailure(span.status.exit),
+    );
 
   const all = () => Arr.flatMap(spans, (span) => [...span.attributes.values()]);
 
@@ -256,7 +265,9 @@ describe("p95, every call is one span, names and numbers only", () => {
             yield* ledger.append("a", "w-2", line({ seen: 50 }));
             yield* referee.append("a", "w-3", { ...line(), arrivedAt: 1 });
             yield* referee.append("a", "w-4", line({ parent: "not an input id" }));
-            expect(Arr.map(tags("ledger.append"), (t) => [t[ID], t[tag("answer")], t[tag("reason")]])).toEqual([
+            expect(
+              Arr.map(tags("ledger.append"), (t) => [t[ID], t[tag("answer")], t[tag("reason")]]),
+            ).toEqual([
               ["w-1", "placed", undefined],
               ["w-1", "resent", undefined],
               ["w-1", "refused", "id_reused"],
@@ -264,7 +275,10 @@ describe("p95, every call is one span, names and numbers only", () => {
               ["w-3", "refused", "bad_line"],
               ["w-4", "refused", "bad_parent"],
             ]);
-          }).pipe(Effect.provide(Layer.merge(onSql(fresh()), onReferee(fresh()))), Effect.withTracer(tracer));
+          }).pipe(
+            Effect.provide(Layer.merge(onSql(fresh()), onReferee(fresh()))),
+            Effect.withTracer(tracer),
+          );
         },
         { concurrency: 1, discard: true },
       ),
@@ -285,26 +299,33 @@ describe("p95, every call is one span, names and numbers only", () => {
       // a holds revs 1, 3 and 5. Past rev 1 sit two of them; the log's head is five past it.
       yield* Stream.runCollect(ledger.read("a", 1));
       yield* ledger.wait("a", 1);
-      expect(Arr.map(tags("ledger.read"), (t) => [t[tag("lag")], t[tag("rows")]])).toEqual([[2, 2]]);
-      expect(Arr.map(tags("ledger.wait"), (t) => [t[tag("lag")], t[tag("head")]])).toEqual([[2, 5]]);
+      expect(Arr.map(tags("ledger.read"), (t) => [t[tag("lag")], t[tag("rows")]])).toEqual([
+        [2, 2],
+      ]);
+      expect(Arr.map(tags("ledger.wait"), (t) => [t[tag("lag")], t[tag("head")]])).toEqual([
+        [2, 5],
+      ]);
     }).pipe(Effect.provide(onSql(fresh())), Effect.withTracer(tracer));
   });
 
-  it.effect("visible_ms is the clock at the answer minus the oldest returned entry's arrivedAt", () => {
-    const { tracer, tags } = capture();
+  it.effect(
+    "visible_ms is the clock at the answer minus the oldest returned entry's arrivedAt",
+    () => {
+      const { tracer, tags } = capture();
 
-    return Effect.gen(function* () {
-      const ledger = yield* Ledger;
-      yield* TestClock.setTime(1_000_000);
-      yield* ledger.append("a", "w-1", line({ sentAt: "2026-11-07T21:10:01.204Z" }));
-      yield* TestClock.adjust(Duration.millis(10));
-      yield* ledger.append("a", "w-2", line({ sentAt: "1970-01-01T00:00:00.000Z" }));
-      yield* TestClock.adjust(Duration.millis(27));
-      yield* Stream.runCollect(ledger.read("a", 0));
-      yield* Stream.runCollect(ledger.read("a", 1));
-      expect(Arr.map(tags("ledger.read"), (t) => t[tag("visible_ms")])).toEqual([37, 27]);
-    }).pipe(Effect.provide(onSql(fresh())), Effect.withTracer(tracer));
-  });
+      return Effect.gen(function* () {
+        const ledger = yield* Ledger;
+        yield* TestClock.setTime(1_000_000);
+        yield* ledger.append("a", "w-1", line({ sentAt: "2026-11-07T21:10:01.204Z" }));
+        yield* TestClock.adjust(Duration.millis(10));
+        yield* ledger.append("a", "w-2", line({ sentAt: "1970-01-01T00:00:00.000Z" }));
+        yield* TestClock.adjust(Duration.millis(27));
+        yield* Stream.runCollect(ledger.read("a", 0));
+        yield* Stream.runCollect(ledger.read("a", 1));
+        expect(Arr.map(tags("ledger.read"), (t) => t[tag("visible_ms")])).toEqual([37, 27]);
+      }).pipe(Effect.provide(onSql(fresh())), Effect.withTracer(tracer));
+    },
+  );
 
   it.effect("a read makes one span per page: fewer than 256 entries are one, 300 are two", () => {
     const { tracer, tags } = capture();
@@ -356,10 +377,15 @@ describe("p95, every call is one span, names and numbers only", () => {
           );
 
           expect(texts.length).toBeGreaterThan(0);
-          expect(Arr.filter(texts, (text) => Str.includes(BODY)(text) || Str.includes("sent-marker")(text))).toEqual(
-            [],
-          );
-          expect(Arr.filter(texts, (text) => /\b(select|insert|update|delete|create)\b/i.test(text))).toEqual([]);
+          expect(
+            Arr.filter(
+              texts,
+              (text) => Str.includes(BODY)(text) || Str.includes("sent-marker")(text),
+            ),
+          ).toEqual([]);
+          expect(
+            Arr.filter(texts, (text) => /\b(select|insert|update|delete|create)\b/i.test(text)),
+          ).toEqual([]);
           expect(
             Arr.map(
               Arr.filter(texts, (text) => text.length > MOST),
@@ -374,7 +400,9 @@ describe("p95, every call is one span, names and numbers only", () => {
       seed: SEED,
       numRuns: runsFor({ fast: 3, full: 30 }),
       // The case this test held before it took generated names.
-      examples: [[{ stream: "a", id: "w-1", kind: "saved", by: "SHA256:writer-a", reader: READER }]],
+      examples: [
+        [{ stream: "a", id: "w-1", kind: "saved", by: "SHA256:writer-a", reader: READER }],
+      ],
     });
   });
 
@@ -429,7 +457,9 @@ describe("p95, every call is one span, names and numbers only", () => {
           rev: 1,
           pos: 1,
         });
-        expect(Arr.map(yield* Stream.runCollect(ledger.read(stream, 0)), (e) => e.id)).toEqual([id]);
+        expect(Arr.map(yield* Stream.runCollect(ledger.read(stream, 0)), (e) => e.id)).toEqual([
+          id,
+        ]);
         const append = one("ledger.append");
         heldShort(append, STREAM, stream);
         heldShort(append, ID, id);
@@ -472,7 +502,10 @@ describe("p95, every call is one span, names and numbers only", () => {
       return Effect.runPromise(Effect.andThen(referee, remote));
     };
 
-    return fc.assert(fc.asyncProperty(names, run), { seed: SEED, numRuns: runsFor({ fast: 3, full: 30 }) });
+    return fc.assert(fc.asyncProperty(names, run), {
+      seed: SEED,
+      numRuns: runsFor({ fast: 3, full: 30 }),
+    });
   });
 
   it.effect.prop(
@@ -483,7 +516,10 @@ describe("p95, every call is one span, names and numbers only", () => {
         ["database or disk is full: message-marker", generated],
         (value) => {
           const { tracer, tags, failed, all } = capture();
-          const message = value === "database or disk is full: message-marker" ? value : `message-marker:${value}`;
+          const message =
+            value === "database or disk is full: message-marker"
+              ? value
+              : `message-marker:${value}`;
 
           const full = Object.assign(new Error(message), {
             code: "ERR_SQLITE_ERROR",
@@ -509,8 +545,12 @@ describe("p95, every call is one span, names and numbers only", () => {
             expect(error.reason).toBe("storage");
             expect(failed("ledger.append")).toEqual([true]);
             const values = Rec.values(tags("ledger.append")[0] ?? {});
-            expect(Arr.some(values, (value) => value === full.code || value === full.errcode)).toBe(true);
-            expect(Arr.filter(all(), (value) => Str.includes("message-marker")(String(value)))).toEqual([]);
+            expect(Arr.some(values, (value) => value === full.code || value === full.errcode)).toBe(
+              true,
+            );
+            expect(
+              Arr.filter(all(), (value) => Str.includes("message-marker")(String(value))),
+            ).toEqual([]);
           }).pipe(Effect.provide(onSql(Effect.succeed(broken))), Effect.withTracer(tracer));
         },
         { concurrency: 1, discard: true },
@@ -583,7 +623,9 @@ describe("p95, every call is one span, names and numbers only", () => {
             const error = yield* Effect.flip(ledger.append("a", "w-1", line()));
             expect(error.reason).toBe("storage");
             const [span = {}] = tags("ledger.append");
-            expect(span).toEqual(expect.objectContaining({ [tag("reason")]: "storage", [ERROR]: "TypeError" }));
+            expect(span).toEqual(
+              expect.objectContaining({ [tag("reason")]: "storage", [ERROR]: "TypeError" }),
+            );
             expect(Rec.keys(span)).not.toContain(tag("code"));
           }).pipe(Effect.provide(onSql(Effect.succeed(odd))), Effect.withTracer(tracer));
         },
@@ -622,7 +664,9 @@ describe("p95, every call is one span, names and numbers only", () => {
               expect(error.reason).toBe("storage");
               expect(failed("ledger.append")).toEqual([false, true]);
               expect(tags("ledger.append")[1]?.[tag("code")]).toBe(13);
-              expect(tags("ledger.append")[1]).toEqual(expect.objectContaining({ [tag("reason")]: "storage" }));
+              expect(tags("ledger.append")[1]).toEqual(
+                expect.objectContaining({ [tag("reason")]: "storage" }),
+              );
               expect(error.message ?? "").not.toMatch(/no transaction is active/);
               // With room again, the failed step left nothing behind and the next append is placed.
               db.exec("PRAGMA max_page_count = 1073741823");
@@ -681,8 +725,12 @@ describe("p95, every call is one span, names and numbers only", () => {
           expect(rang).toEqual([READER]);
           const rings = ended("ledger.ring");
           expect(rings).toHaveLength(2);
-          const died = Option.getOrUndefined(Arr.findFirst(rings, (span) => span.attributes.get(tag("to")) === DIES));
-          const rung = Option.getOrUndefined(Arr.findFirst(rings, (span) => span.attributes.get(tag("to")) === READER));
+          const died = Option.getOrUndefined(
+            Arr.findFirst(rings, (span) => span.attributes.get(tag("to")) === DIES),
+          );
+          const rung = Option.getOrUndefined(
+            Arr.findFirst(rings, (span) => span.attributes.get(tag("to")) === READER),
+          );
           expect(died?.status._tag === "Ended" && Exit.isFailure(died.status.exit)).toBe(true);
           expect(Rec.fromEntries(died?.attributes ?? [])).toEqual(
             expect.objectContaining({ [tag("ok")]: false, [ERROR]: "BellBroke" }),
@@ -691,8 +739,13 @@ describe("p95, every call is one span, names and numbers only", () => {
           expect(tags("ledger.append")).toEqual([
             expect.objectContaining({ [tag("answer")]: "placed", [tag("rings")]: 2 }),
           ]);
-          expect(Arr.filter(all(), (value) => Str.includes("message-marker")(String(value)))).toEqual([]);
-        }).pipe(Effect.provide(onReferee(fresh(), dying(location, rang))), Effect.withTracer(tracer));
+          expect(
+            Arr.filter(all(), (value) => Str.includes("message-marker")(String(value))),
+          ).toEqual([]);
+        }).pipe(
+          Effect.provide(onReferee(fresh(), dying(location, rang))),
+          Effect.withTracer(tracer),
+        );
       },
     );
   }
@@ -705,10 +758,16 @@ describe("p95, every call is one span, names and numbers only", () => {
       return Effect.gen(function* () {
         const ledger = yield* Ledger;
         yield* ledger.wait("a", 0);
-        expect(yield* ledger.append("a", "w-1", line())).toEqual({ _tag: "placed", rev: 1, pos: 1 });
+        expect(yield* ledger.append("a", "w-1", line())).toEqual({
+          _tag: "placed",
+          rev: 1,
+          pos: 1,
+        });
         const rings = tags("ledger.ring");
         expect(rings).toHaveLength(1);
-        expect(rings[0]).toEqual(expect.objectContaining({ [tag("to")]: READER, [tag("ok")]: false }));
+        expect(rings[0]).toEqual(
+          expect.objectContaining({ [tag("to")]: READER, [tag("ok")]: false }),
+        );
         expect(Rec.values(rings[0] ?? {})).toContain("LedgerError");
         expect(rings[0]).toEqual(expect.objectContaining({ [ERROR]: "LedgerError" }));
         expect(tags("ledger.append")[0]).toEqual(
@@ -743,13 +802,20 @@ describe("p95, every call is one span, names and numbers only", () => {
             expect(calls).toHaveLength(3);
             expect(failed("ledger.call")).toEqual([false, true, true]);
             expect(Arr.map(calls, (t) => t[tag("reader")])).toEqual([READER, READER, READER]);
-            expect(Arr.map(calls, (t) => t[tag("reason")])).toEqual([undefined, "unreachable", "bad_row"]);
+            expect(Arr.map(calls, (t) => t[tag("reason")])).toEqual([
+              undefined,
+              "unreachable",
+              "bad_row",
+            ]);
             expect(Arr.map(calls, (t) => Rec.values(t))).toEqual([
               expect.arrayContaining(["append"]),
               expect.arrayContaining(["read"]),
               expect.arrayContaining(["wait"]),
             ]);
-          }).pipe(Effect.provide(LedgerRemote.layer(stub, { reader: READER })), Effect.withTracer(tracer));
+          }).pipe(
+            Effect.provide(LedgerRemote.layer(stub, { reader: READER })),
+            Effect.withTracer(tracer),
+          );
         },
         { concurrency: 1, discard: true },
       ),

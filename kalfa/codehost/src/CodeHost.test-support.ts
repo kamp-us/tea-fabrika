@@ -5,6 +5,7 @@
 // A generator's reach is part of its law: `reached` names the classes the plan's Generators section lists, each one read off the drawn value itself, so a
 // class dropped from a generator fails the law that names it, loudly.
 import { Arbitrary, Effect, Option, Predicate, Schema, type Tracer, Tracer as Trace } from "effect";
+
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import * as Errors from "./Errors.ts";
@@ -30,7 +31,9 @@ const alphabetText = (
   minLength: number,
   maxLength: number,
 ): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(Arbitrary.map((characters) => characters.join("")));
+  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(
+    Arbitrary.map((characters) => characters.join("")),
+  );
 
 const LOWER = [..."abcdefghijklmnopqrstuvwxyz"];
 
@@ -76,7 +79,10 @@ const most = (value: number): Settings.Most => Schema.decodeUnknownSync(Settings
 
 export const withMost = (value: number): Settings.Values => ({ most: most(value) });
 
-export const changeId = (repository: RepositoryPath.RepositoryPath, value: number): ChangeRequest.ChangeRequestId =>
+export const changeId = (
+  repository: RepositoryPath.RepositoryPath,
+  value: number,
+): ChangeRequest.ChangeRequestId =>
   new ChangeRequest.ChangeRequestId({ repository, number: number(value) });
 
 // ---------------------------------------------------------------------------------------------------------
@@ -107,10 +113,16 @@ const branchPart: Arbitrary.Arbitrary<string> = alphabetText(
 const hexText = alphabetText(HEX, 39, 39);
 
 /** A line of text: letters, spaces and wide characters, no line break. */
-const wordText: Arbitrary.Arbitrary<string> = alphabetText([...LOWER, ...UPPER, " ", ...WIDE], 0, 16);
+const wordText: Arbitrary.Arbitrary<string> = alphabetText(
+  [...LOWER, ...UPPER, " ", ...WIDE],
+  0,
+  16,
+);
 
 /** The marker word: it holds the marks, so no repository path, number or state word holds it by chance. */
-const markerText = alphabetText(LOWER, 1, 6).pipe(Arbitrary.map((word) => `${MARKS[0]}${word}${MARKS[1]}`));
+const markerText = alphabetText(LOWER, 1, 6).pipe(
+  Arbitrary.map((word) => `${MARKS[0]}${word}${MARKS[1]}`),
+);
 
 interface Scene {
   readonly parts: readonly [string, string];
@@ -190,7 +202,9 @@ const specFrom = (changeRequest: ChangeRequest.ChangeRequest): Spec => ({
   source: changeRequest.source,
   target: changeRequest.target,
   newest: changeRequest.newest,
-  mergedAs: Predicate.isTagged(changeRequest, "Merged") ? changeRequest.mergedAs : changeRequest.newest,
+  mergedAs: Predicate.isTagged(changeRequest, "Merged")
+    ? changeRequest.mergedAs
+    : changeRequest.newest,
   title: changeRequest.title,
   description: changeRequest.description,
   author: changeRequest.author,
@@ -201,7 +215,8 @@ export const byNumber = (a: ChangeRequest.ChangeRequest, b: ChangeRequest.Change
 
 /** Order by number, and by repository text where two hold the same number: a total order over everything a host holds. */
 export const byId = (a: ChangeRequest.ChangeRequest, b: ChangeRequest.ChangeRequest): number =>
-  a.id.number - b.id.number || (a.id.repository < b.id.repository ? -1 : a.id.repository > b.id.repository ? 1 : 0);
+  a.id.number - b.id.number ||
+  (a.id.repository < b.id.repository ? -1 : a.id.repository > b.id.repository ? 1 : 0);
 
 /** The same change request, or none: ids are the same when the repository text and the number are. */
 const sameId = (a: ChangeRequest.ChangeRequestId, b: ChangeRequest.ChangeRequestId): boolean =>
@@ -219,7 +234,10 @@ const isGhost = Author.Author.isAnyOf(["Ghost"]);
 const sameAuthor = (a: Author.Author, b: Author.Author): boolean =>
   Author.Author.match(a, {
     Account: ({ account }) =>
-      Author.Author.match(b, { Account: (other) => other.account.id === account.id, Ghost: () => false }),
+      Author.Author.match(b, {
+        Account: (other) => other.account.id === account.id,
+        Ghost: () => false,
+      }),
     Ghost: () => isGhost(b),
   });
 
@@ -227,7 +245,10 @@ const sameAuthor = (a: Author.Author, b: Author.Author): boolean =>
  * What the filter must give, written here by its rule and not by `Filter.matches`: the state is listed (or no list), the source is the filter's (or
  * none) and the author is the filter's (or none).
  */
-export const passes = (filter: ChangeRequest.Filter, changeRequest: ChangeRequest.ChangeRequest): boolean =>
+export const passes = (
+  filter: ChangeRequest.Filter,
+  changeRequest: ChangeRequest.ChangeRequest,
+): boolean =>
   (filter.states === undefined || filter.states.includes(changeRequest._tag)) &&
   (filter.source === undefined ||
     (sameRepository(filter.source.repository, changeRequest.source.repository) &&
@@ -240,7 +261,9 @@ export const modelList = (
   repository: RepositoryPath.RepositoryPath,
   filter: ChangeRequest.Filter,
 ): ReadonlyArray<ChangeRequest.ChangeRequest> =>
-  held.filter((each) => each.id.repository === repository && passes(filter, each)).toSorted(byNumber);
+  held
+    .filter((each) => each.id.repository === repository && passes(filter, each))
+    .toSorted(byNumber);
 
 /** A change request as plain data, whole: `Equal` on an account looks at its id only, so a law that must see a name too compares this. */
 export const plain = (changeRequest: ChangeRequest.ChangeRequest) =>
@@ -265,7 +288,10 @@ export interface World {
   /** The branch three change requests share by name: one is in `repository`, one, a fork's, is in `other`, and one's repository is gone. */
   readonly shared: BranchName;
   /** Ids the host holds nothing for: a held number in a repository that has none (f), and a number the repository does not hold (g). */
-  readonly unheld: { readonly f: ChangeRequest.ChangeRequestId; readonly g: ChangeRequest.ChangeRequestId };
+  readonly unheld: {
+    readonly f: ChangeRequest.ChangeRequestId;
+    readonly g: ChangeRequest.ChangeRequestId;
+  };
   /** Two accounts with one id and two names, and two with one name and two ids (l). */
   readonly accounts: {
     readonly sameId: readonly [HostAccount.HostAccount, HostAccount.HostAccount];
@@ -279,7 +305,10 @@ export interface World {
 const hostAccount = (id: number, name: string): HostAccount.HostAccount =>
   new HostAccount.HostAccount({ id: accountId(id), name });
 
-const sourceBranch = (repository: RepositoryPath.RepositoryPath, name: string): ChangeRequest.SourceBranch =>
+const sourceBranch = (
+  repository: RepositoryPath.RepositoryPath,
+  name: string,
+): ChangeRequest.SourceBranch =>
   new ChangeRequest.SourceBranch({ repository: Option.some(repository), name: branch(name) });
 
 /** A source branch whose repository is gone: the host still names the branch. */
@@ -323,7 +352,10 @@ export const worldFrom = (drawn: Scene): World => {
 
   const text = (n: number) => ({
     title: `${drawn.marker} ${drawn.words[n % 3]} 设 \u{1F600}`,
-    description: n === 4 ? "" : `${drawn.marker} ${drawn.words[(n + 1) % 3]}\n\n${drawn.words[(n + 2) % 3]} \u{1F600}`,
+    description:
+      n === 4
+        ? ""
+        : `${drawn.marker} ${drawn.words[(n + 1) % 3]}\n\n${drawn.words[(n + 2) % 3]} \u{1F600}`,
   });
 
   const n = drawn.number;
@@ -338,7 +370,13 @@ export const worldFrom = (drawn: Scene): World => {
       source: sourceBranch(repository, `${two}-1`),
       author: by(b),
     },
-    { ...base, ...text(2), tag: "Merged", number: n + 2, source: sourceBranch(repository, `${three}-2`) },
+    {
+      ...base,
+      ...text(2),
+      tag: "Merged",
+      number: n + 2,
+      source: sourceBranch(repository, `${three}-2`),
+    },
     {
       ...base,
       ...text(3),
@@ -349,7 +387,13 @@ export const worldFrom = (drawn: Scene): World => {
     },
     // A fork's: its source branch is in another repository than its target, and it has the name of another one's.
     { ...base, ...text(4), tag: "Open", number: n + 4, source: sourceBranch(other, shared) },
-    { ...base, ...text(5), tag: "Draft", number: n + 5, source: sourceBranch(repository, `${three}-5`) },
+    {
+      ...base,
+      ...text(5),
+      tag: "Draft",
+      number: n + 5,
+      source: sourceBranch(repository, `${three}-5`),
+    },
     // (e2) and (q2): a source whose repository is gone, with the name the one here and the fork's share.
     { ...base, ...text(6), tag: "Closed", number: n + 6, source: goneSource(shared) },
     // (l2): an author the host no longer has, the ghost.
@@ -373,7 +417,14 @@ export const worldFrom = (drawn: Scene): World => {
       source: sourceBranch(other, shared),
       author: by(b),
     },
-    { ...base, ...text(7), repository: other, tag: "Draft", number: n + 7, source: sourceBranch(other, `${one}-7`) },
+    {
+      ...base,
+      ...text(7),
+      repository: other,
+      tag: "Draft",
+      number: n + 7,
+      source: sourceBranch(other, `${one}-7`),
+    },
   ];
 
   return {
@@ -416,7 +467,10 @@ export const listing = (
   );
 
 /** A change request that is not the one it was, as a person would change it: it ends up another class, with another title and another newest commit. */
-export const revised = (changeRequest: ChangeRequest.ChangeRequest, world: World): ChangeRequest.ChangeRequest => {
+export const revised = (
+  changeRequest: ChangeRequest.ChangeRequest,
+  world: World,
+): ChangeRequest.ChangeRequest => {
   const spec = specFrom(changeRequest);
 
   return build({
@@ -429,7 +483,9 @@ export const revised = (changeRequest: ChangeRequest.ChangeRequest, world: World
 };
 
 /** The filters of C4 for a world: each one cuts the repository's list another way. */
-export const filtersFor = (world: World): ReadonlyArray<readonly [label: string, filter: ChangeRequest.Filter]> => {
+export const filtersFor = (
+  world: World,
+): ReadonlyArray<readonly [label: string, filter: ChangeRequest.Filter]> => {
   const here = sourceBranch(world.repository, world.shared);
   const fork = sourceBranch(world.other, world.shared);
   const nothing = sourceBranch(world.repository, "zz-no-such-branch");
@@ -443,7 +499,10 @@ export const filtersFor = (world: World): ReadonlyArray<readonly [label: string,
     ["the source here", new ChangeRequest.Filter({ source: here })],
     ["the fork's source with the same name", new ChangeRequest.Filter({ source: fork })],
     ["a source no one has", new ChangeRequest.Filter({ source: nothing })],
-    ["the gone source with the same name", new ChangeRequest.Filter({ source: goneSource(world.shared) })],
+    [
+      "the gone source with the same name",
+      new ChangeRequest.Filter({ source: goneSource(world.shared) }),
+    ],
     ["open from the fork", new ChangeRequest.Filter({ states: ["Open"], source: fork })],
     ["merged from here", new ChangeRequest.Filter({ states: ["Merged"], source: here })],
     // (u): `a`'s id under another name, so only an account compared by id passes `a`'s change requests.
@@ -479,7 +538,12 @@ export const reached = (world: World): string => {
     ["b", held.some(Predicate.isTagged("Open"))],
     ["c", held.some((each) => Predicate.isTagged(each, "Merged") && each.mergedAs !== each.newest)],
     ["d", held.some(Predicate.isTagged("Closed"))],
-    ["e", held.some((each) => Option.exists(each.source.repository, (path) => path !== each.id.repository))],
+    [
+      "e",
+      held.some((each) =>
+        Option.exists(each.source.repository, (path) => path !== each.id.repository),
+      ),
+    ],
     ["e2", held.some((each) => Option.isNone(each.source.repository))],
     [
       "f",
@@ -519,8 +583,10 @@ export const reached = (world: World): string => {
       held.some(
         (each) =>
           Option.isNone(each.source.repository) &&
-          held.filter((that) => Option.isSome(that.source.repository) && that.source.name === each.source.name)
-            .length >= 2,
+          held.filter(
+            (that) =>
+              Option.isSome(that.source.repository) && that.source.name === each.source.name,
+          ).length >= 2,
       ),
     ],
     [
@@ -530,7 +596,10 @@ export const reached = (world: World): string => {
         held.some((each) => each.description.includes("\n")) &&
         held.some((each) => each.description === "") &&
         held.every((each) =>
-          Author.Author.match(each.author, { Account: ({ account }) => account.name.length > 0, Ghost: () => true }),
+          Author.Author.match(each.author, {
+            Account: ({ account }) => account.name.length > 0,
+            Ghost: () => true,
+          }),
         ),
     ],
     ["s", names.some((name) => name.includes("/") && /\P{ASCII}/u.test(name))],
@@ -543,7 +612,8 @@ export const reached = (world: World): string => {
             Account: ({ account }) =>
               inRepository.some((each) =>
                 Author.Author.match(each.author, {
-                  Account: (one) => one.account.id === account.id && one.account.name !== account.name,
+                  Account: (one) =>
+                    one.account.id === account.id && one.account.name !== account.name,
                   Ghost: () => false,
                 }),
               ),
@@ -651,9 +721,15 @@ export const WHOLE_CLASSES = [
 ] as const;
 
 /** Where in a path a character of a whole class stands. */
-export const placement: Arbitrary.Arbitrary<"inside" | "start" | "end"> = pick(["inside", "start", "end"]);
+export const placement: Arbitrary.Arbitrary<"inside" | "start" | "end"> = pick([
+  "inside",
+  "start",
+  "end",
+]);
 
-const PLACED: Readonly<Record<"inside" | "start" | "end", (word: string, character: string) => string>> = {
+const PLACED: Readonly<
+  Record<"inside" | "start" | "end", (word: string, character: string) => string>
+> = {
   inside: (word, character) => `a${word}${character}x/b`,
   start: (word, character) => `${character}a${word}/b`,
   end: (word, character) => `a${word}/b${character}`,
@@ -690,7 +766,9 @@ export const wordPart: Arbitrary.Arbitrary<string> = alphabetText([...LOWER, ...
 // ---------------------------------------------------------------------------------------------------------
 
 /** Values the setting refuses, each by one fault. */
-export const refusedMost = (base: number): ReadonlyArray<readonly [label: string, value: number | string]> => [
+export const refusedMost = (
+  base: number,
+): ReadonlyArray<readonly [label: string, value: number | string]> => [
   ["zero", 0],
   ["a negative number", -base],
   ["a fraction", base + 0.5],
@@ -710,7 +788,8 @@ export interface Handed {
 
 /** An honest adapter over a plain list: every answer is about what was asked. */
 export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>): Read.Reads => ({
-  changeRequest: (id) => Effect.succeed(Option.fromNullishOr(held.find((each) => sameId(each.id, id)))),
+  changeRequest: (id) =>
+    Effect.succeed(Option.fromNullishOr(held.find((each) => sameId(each.id, id)))),
   hostSettings: () => Effect.die("settings read not set up"),
   reviews: () => Effect.die("review read not set up"),
   checks: () => Effect.die("check read not set up"),
@@ -722,13 +801,19 @@ export const truthfulReads = (held: ReadonlyArray<ChangeRequest.ChangeRequest>):
 });
 
 /** A stand-in that is honest except where the caller replaces a function: the replacement is the lie. */
-export const lying = (held: ReadonlyArray<ChangeRequest.ChangeRequest>, lie: Partial<Read.Reads>): Read.Reads => ({
+export const lying = (
+  held: ReadonlyArray<ChangeRequest.ChangeRequest>,
+  lie: Partial<Read.Reads>,
+): Read.Reads => ({
   ...truthfulReads(held),
   ...lie,
 });
 
 /** An adapter that answers a list of the given items whatever it was asked, and keeps what `most` it was handed. */
-export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, handed: Handed): Read.Reads => ({
+export const longReads = (
+  items: ReadonlyArray<ChangeRequest.ChangeRequest>,
+  handed: Handed,
+): Read.Reads => ({
   ...truthfulReads([]),
   changeRequests: (_repository, _filter, limit) =>
     Effect.sync(() => {
@@ -743,7 +828,9 @@ export const longReads = (items: ReadonlyArray<ChangeRequest.ChangeRequest>, han
 // ---------------------------------------------------------------------------------------------------------
 
 /** The three failures a host sets on a read, each made new. */
-export const hostErrors: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable> = [
+export const hostErrors: ReadonlyArray<
+  Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
+> = [
   new Errors.HostUnavailable({}),
   new Errors.HostRefused({ reason: "denied" }),
   new Errors.HostUnreadable({}),

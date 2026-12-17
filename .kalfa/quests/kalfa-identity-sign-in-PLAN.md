@@ -14,7 +14,7 @@ the settled protocol, https://github.com/kamp-us/tea-fabrika/issues/1766, with t
 import { SignIn } from "@kalfa/identity";
 
 // The client, on a connection: sign the gateway's challenge inside Identity's own sign-in text.
-const proof = yield* SignIn.prove(projectId, challenge, signer); // Effect<Proof, E, R>, one span, identity.prove
+const proof = yield * SignIn.prove(projectId, challenge, signer); // Effect<Proof, E, R>, one span, identity.prove
 // signs exactly: "kalfa-identity-sign-in\n" + projectId + "\n" + challenge + "\n"
 
 // The gateway, in the app: a pure check, no Effect.
@@ -136,17 +136,26 @@ const text = (project: ProjectId, challenge: Challenge): string => `${PREFIX}${p
 // SignIn.ts, a sketch
 /** The client's half: signs the sign-in text once with the signer, and answers the proof. */
 export const prove = Effect.fn("identity.prove")(function* <E, R>(
-  project: ProjectId, challenge: Challenge, signer: Signer<E, R>,
+  project: ProjectId,
+  challenge: Challenge,
+  signer: Signer<E, R>,
 ) {
-  yield* Effect.annotateCurrentSpan({ "kalfa.identity.project": project, "kalfa.identity.key": signer.key });
+  yield* Effect.annotateCurrentSpan({
+    "kalfa.identity.project": project,
+    "kalfa.identity.key": signer.key,
+  });
   const signature = yield* signer.sign(encoder.encode(text(project, challenge)));
   return Proof.make({ key: signer.key, signature });
 }); // Effect<Proof, E, R>: the signer's own error and needs, as Signed.make
 
 /** The gateway's half: pure, no span. */
 export const check = (
-  project: Project, proof: Proof, challenge: Challenge,
-): Result.Result<Sender, UnknownKey | SignInRefused> => { /* the four steps below */ };
+  project: Project,
+  proof: Proof,
+  challenge: Challenge,
+): Result.Result<Sender, UnknownKey | SignInRefused> => {
+  /* the four steps below */
+};
 ```
 
 `check` runs four steps, in this order:
@@ -170,15 +179,19 @@ connection, and spending it once is the gateway's, in the app (the ticket's crit
 ```ts
 // Errors.ts, a sketch
 /** A sign-in refused: one answer for every reason, so it never tells who is in. No fields. */
-export class SignInRefused extends Schema.TaggedError<SignInRefused, { readonly brand: unique symbol }>()(
-  "SignInRefused", {},
-) {
-  override get message(): string { return "sign-in refused"; }
+export class SignInRefused extends Schema.TaggedError<
+  SignInRefused,
+  { readonly brand: unique symbol }
+>()("SignInRefused", {}) {
+  override get message(): string {
+    return "sign-in refused";
+  }
 }
 
 /** A key that proved itself and that the project never had. The gateway keeps its connection waiting. */
 export class UnknownKey extends Schema.TaggedError<UnknownKey, { readonly brand: unique symbol }>()(
-  "UnknownKey", { key: KeyId },
+  "UnknownKey",
+  { key: KeyId },
 ) {}
 ```
 
@@ -237,8 +250,11 @@ export const Granted = Schema.TaggedStruct("granted", {
   kind: Schema.Literals(["human", "window", "agent", "hands", "command"]),
   agent: Schema.optionalKey(Schema.Struct({ id: AgentId, name: AgentName })),
 }).check(
-  Schema.makeFilter((granted) =>
-    (granted.kind === "agent") === (granted.agent !== undefined) || "an agent's grant names the agent, and only an agent's"),
+  Schema.makeFilter(
+    (granted) =>
+      (granted.kind === "agent") === (granted.agent !== undefined) ||
+      "an agent's grant names the agent, and only an agent's",
+  ),
 );
 
 // Key.ts, a sketch
@@ -276,12 +292,12 @@ class Project {
 
 2110's table stands. Sign-in adds:
 
-| Value | May go | Never goes |
-|---|---|---|
-| A client's private key | the Signer's closure | any value Identity makes, a span, an error |
-| The proof's signature | `Proof.signature`, from the client to the gateway | `Sender`, `UnknownKey`, `SignInRefused`, a span |
-| The sign-in text (with the challenge) | the bytes handed to the signer, and the check's verify | a span, an error |
-| The proof's key (a `KeyId`) | `Proof.key`, `UnknownKey.key`, `Sender.key`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
+| Value                                 | May go                                                                       | Never goes                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- |
+| A client's private key                | the Signer's closure                                                         | any value Identity makes, a span, an error      |
+| The proof's signature                 | `Proof.signature`, from the client to the gateway                            | `Sender`, `UnknownKey`, `SignInRefused`, a span |
+| The sign-in text (with the challenge) | the bytes handed to the signer, and the check's verify                       | a span, an error                                |
+| The proof's key (a `KeyId`)           | `Proof.key`, `UnknownKey.key`, `Sender.key`, the span's `kalfa.identity.key` | nowhere it is secret: it is public              |
 
 ## One value traced: a command, an agent and a new laptop sign in
 
@@ -337,29 +353,29 @@ Every law runs in memory on every pull request. None is host-only and none is an
 pure JavaScript, and the test support signs with Node's own Ed25519, as 2110's does. Run counts are fixed numbers in
 each law, as 2110's and 2111's are.
 
-| Law | Kind | Generator | Plant | Where |
-|---|---|---|---|---|
-| Q1, the check and the model: for every history and a drawn proof of (q1) to (q7), `check` answers a sender exactly when the model says the key is in and of a client kind and the signature is over this project's text with this challenge; `UnknownKey` with that key exactly when the signature checks and the model never had the key; `SignInRefused` otherwise. Expected senders are written from the model, not from `sender`. 200 runs | test | (q1) to (q7) over `historyFor` | answer `UnknownKey` for any key the project lacks: (q4) passes, (q5) red; give a sender to a key that is out: (q3) red; let kind `human` in: (q2) red | src/SignIn.test.ts |
-| Q2, the signature first: (q5) is `SignInRefused`, never `UnknownKey`; (q6) and (q7) are `SignInRefused` | test | (q5), (q6), (q7) | look the key up before the verify: (q5) red; verify against the first key of the project: (q7) red | src/SignIn.test.ts |
-| Q3, the exact bytes: `prove` calls the signer once, with exactly the UTF-8 bytes of `kalfa-identity-sign-in\n<project>\n<challenge>\n`, written by hand in the test; `Proof.key` is the signer's key and `Proof.signature` what the signer answered. 200 runs | test | (q0), drawn project ids | drop the last line feed: red; put the challenge before the project: red; sign the challenge alone: red; call the signer twice: red | src/SignIn.test.ts |
-| Q4, a sign-in and a change never meet: for every project and every text the `Challenge` schema takes, the sign-in text starts with the fixed first line and is `NotAChange` to `Change.read`; (q9) given to `apply` is refused (`NotAChange`) and to `submit` is `ChangeRefused` with nothing kept; (q6)'s proof signed over a change text is `SignInRefused`. 200 runs | test | (q0), (q6), (q9), and change texts offered as challenges | widen `Challenge` to any text and sign the challenge alone: a change text offered as a challenge passes the schema and the signed proof lands in `apply`, red | src/SignIn.test.ts |
-| Q5, bound to its challenge and project: a proof for challenge c is refused under any other challenge; (q10)'s proof is refused at the other project. 200 runs | test | (q0), (q6), (q10) | leave the project out of the text: (q10) red; check against the proof's own copy of the challenge: red | src/SignIn.test.ts |
-| Q6, the kinds: (q1)'s `window`, `hands` and `command` keys get that case with `key` and `actsFor` the key's human; an `agent` key gets the agent case with its grant's id and name, its key and its human; (q2) is refused; a `command` key granted by a device key acts for that device's human. 200 runs | test | (q1), (q2) | answer the `window` case for every client kind: the `hands` and `command` lines red; drop the agent's name: red; answer an agent sender with no `key` for a keyed agent: red | src/SignIn.test.ts |
-| Q7, every key above is live: after every history, no key of a client kind that is in has a granter that is out, and `sender` gives none for every key that is out. 300 runs | test | `historyFor`, with (n1) to (n3) mixed in | stop the revoke's cascade for `command` keys: red; skip the in check in `sender`: (q3) red | src/SignIn.test.ts |
-| Q8, one answer outside: every `SignInRefused` that any class makes is equal to every other in `Equal`, in `Schema.encode` to JSON, in `message` and in `String`; it has no own field but `_tag` | test | (q2), (q3), (q5) to (q8) | add a `reason` field: red; write the kind into the message: red | src/SignIn.test.ts |
-| Q9, the same sender twice: for every history and every key, `project.sender(key)` is `Option.some(s)` exactly when a valid proof by that key checks to `s`, and none when it checks to `UnknownKey` or `SignInRefused`. 200 runs | test | `historyFor`, (q1) to (q4) | make `sender` answer some for a known key that is out while `check` refuses it: (q3) red; let `check` build its own sender that names `hands` keys `window`: red | src/SignIn.test.ts |
-| Q10, Sender on a wire: every case encodes to JSON and decodes back to an equal value, an agent with no key included; the set of field names across all four cases is exactly `key`, `actsFor`, `id` and `name`, never `for` or `by`. 200 runs | test | drawn senders of each case | rename `actsFor` to `for`: red; make an agent's `key` required: the no-key line red | src/Sender.test.ts |
-| A8, a wrong-length signature is refused, never thrown: (q8) given to `check` is `SignInRefused` | test | (q8) | drop the catch in `internal/ed25519.ts`: red with noble's `RangeError` | src/SignIn.test.ts |
-| G2, agent grants: an agent grant brings its key in and the agent onto `agents` with its id, name, the signer's human and the key; (n1) is `AgentKnown` with the old key in and out; (n2) is `NameTaken`; (n3) lands; (n4) is `NotAChange`. 200 runs | test | `historyFor`, (n1) to (n4) | check only ids of agents whose key is in: (n1)'s out case red; count an out agent's name as taken: (n3) red; drop the name check: (n2) red; drop the struct check: (n4) red | src/Project.test.ts |
-| C1 (changed), the exact bytes: the pinned texts of 2110 stay byte for byte, and one more is pinned: an agent grant, `agent` written after `kind`, `id` before `name` | test | format: three changes and their texts, written by hand | write `agent` before `kind`: red; write `"agent":null` on a window grant: the old pin red | src/Change.test.ts |
-| C2 (changed), one text per change: agent grants round-trip, and (n4) is refused with `NotAChange`. 300 runs | test | changes with agent grants, (n4) | read with `onExcessProperty: "ignore"`: red | src/Change.test.ts |
-| A3 (changed), the model: the model tracks agents, and each step's answer, every key and every agent after it equal the model's. 300 runs | test | `historyFor` with agent grants | check `NameTaken` before `AgentKnown`: a drawn grant that hits both gets the other reason, red; add the agent before the `KeyKnown` check: red | src/Project.test.ts |
-| A5 (changed), frozen: `agents` and every `Agent` are frozen as `keys` are | test | `historyFor` | drop the freeze of `agents`: red | src/Project.test.ts |
-| Y2 (changed), the project's types: `reason` is exactly the fourteen reasons; `sender` answers `Option<Sender>` | type | type | widen `reason` to `string`: red | src/Project.types.test.ts |
-| Y4, sign-in's types: `check` answers `Result.Result<Sender, UnknownKey \| SignInRefused>` and holds no Effect or Promise; `prove` gives `Effect<Proof, E, R>` with the signer's `E` and `R`; `Sender["_tag"]` is exactly the four kinds; an agent sender compiles with and without `key`, a `window` sender without `key` does not; `Challenge` and `KeyId` do not stand in for each other | type | type | make `check` answer an Effect: red; type the failure `unknown`: red; make `window`'s key optional: red | src/SignIn.types.test.ts |
-| T4, the spans: `prove` makes one span, `identity.prove`, with `kalfa.identity.project` and `kalfa.identity.key`, the parent of the signer's span; `check` and `sender` make none. 100 runs | test | (q0) | name it `identity.sign-in`: red; open a span in `check`: red | src/Spans.test.ts |
-| X3, no leak: for every flow of (l2), no span name, attribute, event or end, no `SignInRefused` or `UnknownKey` as `String`, `JSON.stringify`, `Cause.pretty` and inspect, and no field of a `Sender`, holds the private key bytes, the signature or the sign-in text, as is, base64, base64url and hex. 200 runs | test | (l2) | annotate the span with the signature: red; put the challenge in the span: red; keep the proof on `UnknownKey`: red | src/Leak.test.ts |
-| P2 (changed), the root: exactly 2111's names plus `AgentId`, `AgentName`, `Sender`, `SignIn`, `SignInRefused` and `UnknownKey`, each the value its file makes, type `Agent` beside them, nothing from `internal/` | test | scenario: the root entry point | export `SignIn`'s `text`: red | src/Package.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind | Generator                                                | Plant                                                                                                                                                                        | Where                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Q1, the check and the model: for every history and a drawn proof of (q1) to (q7), `check` answers a sender exactly when the model says the key is in and of a client kind and the signature is over this project's text with this challenge; `UnknownKey` with that key exactly when the signature checks and the model never had the key; `SignInRefused` otherwise. Expected senders are written from the model, not from `sender`. 200 runs | test | (q1) to (q7) over `historyFor`                           | answer `UnknownKey` for any key the project lacks: (q4) passes, (q5) red; give a sender to a key that is out: (q3) red; let kind `human` in: (q2) red                        | src/SignIn.test.ts        |
+| Q2, the signature first: (q5) is `SignInRefused`, never `UnknownKey`; (q6) and (q7) are `SignInRefused`                                                                                                                                                                                                                                                                                                                                        | test | (q5), (q6), (q7)                                         | look the key up before the verify: (q5) red; verify against the first key of the project: (q7) red                                                                           | src/SignIn.test.ts        |
+| Q3, the exact bytes: `prove` calls the signer once, with exactly the UTF-8 bytes of `kalfa-identity-sign-in\n<project>\n<challenge>\n`, written by hand in the test; `Proof.key` is the signer's key and `Proof.signature` what the signer answered. 200 runs                                                                                                                                                                                  | test | (q0), drawn project ids                                  | drop the last line feed: red; put the challenge before the project: red; sign the challenge alone: red; call the signer twice: red                                           | src/SignIn.test.ts        |
+| Q4, a sign-in and a change never meet: for every project and every text the `Challenge` schema takes, the sign-in text starts with the fixed first line and is `NotAChange` to `Change.read`; (q9) given to `apply` is refused (`NotAChange`) and to `submit` is `ChangeRefused` with nothing kept; (q6)'s proof signed over a change text is `SignInRefused`. 200 runs                                                                        | test | (q0), (q6), (q9), and change texts offered as challenges | widen `Challenge` to any text and sign the challenge alone: a change text offered as a challenge passes the schema and the signed proof lands in `apply`, red                | src/SignIn.test.ts        |
+| Q5, bound to its challenge and project: a proof for challenge c is refused under any other challenge; (q10)'s proof is refused at the other project. 200 runs                                                                                                                                                                                                                                                                                  | test | (q0), (q6), (q10)                                        | leave the project out of the text: (q10) red; check against the proof's own copy of the challenge: red                                                                       | src/SignIn.test.ts        |
+| Q6, the kinds: (q1)'s `window`, `hands` and `command` keys get that case with `key` and `actsFor` the key's human; an `agent` key gets the agent case with its grant's id and name, its key and its human; (q2) is refused; a `command` key granted by a device key acts for that device's human. 200 runs                                                                                                                                     | test | (q1), (q2)                                               | answer the `window` case for every client kind: the `hands` and `command` lines red; drop the agent's name: red; answer an agent sender with no `key` for a keyed agent: red | src/SignIn.test.ts        |
+| Q7, every key above is live: after every history, no key of a client kind that is in has a granter that is out, and `sender` gives none for every key that is out. 300 runs                                                                                                                                                                                                                                                                    | test | `historyFor`, with (n1) to (n3) mixed in                 | stop the revoke's cascade for `command` keys: red; skip the in check in `sender`: (q3) red                                                                                   | src/SignIn.test.ts        |
+| Q8, one answer outside: every `SignInRefused` that any class makes is equal to every other in `Equal`, in `Schema.encode` to JSON, in `message` and in `String`; it has no own field but `_tag`                                                                                                                                                                                                                                                | test | (q2), (q3), (q5) to (q8)                                 | add a `reason` field: red; write the kind into the message: red                                                                                                              | src/SignIn.test.ts        |
+| Q9, the same sender twice: for every history and every key, `project.sender(key)` is `Option.some(s)` exactly when a valid proof by that key checks to `s`, and none when it checks to `UnknownKey` or `SignInRefused`. 200 runs                                                                                                                                                                                                               | test | `historyFor`, (q1) to (q4)                               | make `sender` answer some for a known key that is out while `check` refuses it: (q3) red; let `check` build its own sender that names `hands` keys `window`: red             | src/SignIn.test.ts        |
+| Q10, Sender on a wire: every case encodes to JSON and decodes back to an equal value, an agent with no key included; the set of field names across all four cases is exactly `key`, `actsFor`, `id` and `name`, never `for` or `by`. 200 runs                                                                                                                                                                                                  | test | drawn senders of each case                               | rename `actsFor` to `for`: red; make an agent's `key` required: the no-key line red                                                                                          | src/Sender.test.ts        |
+| A8, a wrong-length signature is refused, never thrown: (q8) given to `check` is `SignInRefused`                                                                                                                                                                                                                                                                                                                                                | test | (q8)                                                     | drop the catch in `internal/ed25519.ts`: red with noble's `RangeError`                                                                                                       | src/SignIn.test.ts        |
+| G2, agent grants: an agent grant brings its key in and the agent onto `agents` with its id, name, the signer's human and the key; (n1) is `AgentKnown` with the old key in and out; (n2) is `NameTaken`; (n3) lands; (n4) is `NotAChange`. 200 runs                                                                                                                                                                                            | test | `historyFor`, (n1) to (n4)                               | check only ids of agents whose key is in: (n1)'s out case red; count an out agent's name as taken: (n3) red; drop the name check: (n2) red; drop the struct check: (n4) red  | src/Project.test.ts       |
+| C1 (changed), the exact bytes: the pinned texts of 2110 stay byte for byte, and one more is pinned: an agent grant, `agent` written after `kind`, `id` before `name`                                                                                                                                                                                                                                                                           | test | format: three changes and their texts, written by hand   | write `agent` before `kind`: red; write `"agent":null` on a window grant: the old pin red                                                                                    | src/Change.test.ts        |
+| C2 (changed), one text per change: agent grants round-trip, and (n4) is refused with `NotAChange`. 300 runs                                                                                                                                                                                                                                                                                                                                    | test | changes with agent grants, (n4)                          | read with `onExcessProperty: "ignore"`: red                                                                                                                                  | src/Change.test.ts        |
+| A3 (changed), the model: the model tracks agents, and each step's answer, every key and every agent after it equal the model's. 300 runs                                                                                                                                                                                                                                                                                                       | test | `historyFor` with agent grants                           | check `NameTaken` before `AgentKnown`: a drawn grant that hits both gets the other reason, red; add the agent before the `KeyKnown` check: red                               | src/Project.test.ts       |
+| A5 (changed), frozen: `agents` and every `Agent` are frozen as `keys` are                                                                                                                                                                                                                                                                                                                                                                      | test | `historyFor`                                             | drop the freeze of `agents`: red                                                                                                                                             | src/Project.test.ts       |
+| Y2 (changed), the project's types: `reason` is exactly the fourteen reasons; `sender` answers `Option<Sender>`                                                                                                                                                                                                                                                                                                                                 | type | type                                                     | widen `reason` to `string`: red                                                                                                                                              | src/Project.types.test.ts |
+| Y4, sign-in's types: `check` answers `Result.Result<Sender, UnknownKey \| SignInRefused>` and holds no Effect or Promise; `prove` gives `Effect<Proof, E, R>` with the signer's `E` and `R`; `Sender["_tag"]` is exactly the four kinds; an agent sender compiles with and without `key`, a `window` sender without `key` does not; `Challenge` and `KeyId` do not stand in for each other                                                     | type | type                                                     | make `check` answer an Effect: red; type the failure `unknown`: red; make `window`'s key optional: red                                                                       | src/SignIn.types.test.ts  |
+| T4, the spans: `prove` makes one span, `identity.prove`, with `kalfa.identity.project` and `kalfa.identity.key`, the parent of the signer's span; `check` and `sender` make none. 100 runs                                                                                                                                                                                                                                                     | test | (q0)                                                     | name it `identity.sign-in`: red; open a span in `check`: red                                                                                                                 | src/Spans.test.ts         |
+| X3, no leak: for every flow of (l2), no span name, attribute, event or end, no `SignInRefused` or `UnknownKey` as `String`, `JSON.stringify`, `Cause.pretty` and inspect, and no field of a `Sender`, holds the private key bytes, the signature or the sign-in text, as is, base64, base64url and hex. 200 runs                                                                                                                               | test | (l2)                                                     | annotate the span with the signature: red; put the challenge in the span: red; keep the proof on `UnknownKey`: red                                                           | src/Leak.test.ts          |
+| P2 (changed), the root: exactly 2111's names plus `AgentId`, `AgentName`, `Sender`, `SignIn`, `SignInRefused` and `UnknownKey`, each the value its file makes, type `Agent` beside them, nothing from `internal/`                                                                                                                                                                                                                              | test | scenario: the root entry point                           | export `SignIn`'s `text`: red                                                                                                                                                | src/Package.test.ts       |
 
 L1, L2 and L3 stand unchanged: `SignIn.ts` and `Sender.ts` import only `effect` and Identity's own files, and
 `SignIn.test-support.ts` is not reached by `/test`. P1 stands: no new dependency.
@@ -405,29 +421,29 @@ cannot turn red.
 
 ## Files
 
-| File | Product lines expected | What |
-|---|---|---|
-| kalfa/identity/src/SignIn.ts | 75 | `Challenge`, `fromBytes`, `Proof`, the sign-in text, `prove`, `check` |
-| kalfa/identity/src/Sender.ts | 30 | `Sender`, its four cases |
-| kalfa/identity/src/Errors.ts | 25 | `SignInRefused`, `UnknownKey`, the reasons `AgentKnown` and `NameTaken` |
-| kalfa/identity/src/Ids.ts | 15 | `AgentId`, `AgentName` |
-| kalfa/identity/src/Change.ts | 12 | `granted`'s optional `agent` field and its check |
-| kalfa/identity/src/Key.ts | 12 | `Agent` |
-| kalfa/identity/src/Project.ts | 60 | `agents`, the two agent rules in the grant, `sender`, the freeze of `agents` |
-| kalfa/identity/src/index.ts | 30 | the new names and their doc lines |
-| kalfa/identity/src/SignIn.test-support.ts | tests | challenges, proofs, classes (q0) to (q10), (l2) |
-| kalfa/identity/src/History.test-support.ts | tests | agent grants with drawn ids and names in moves and in the model; (n1) to (n4) |
-| kalfa/identity/src/SignIn.test.ts | tests | Q1 to Q9, A8 |
-| kalfa/identity/src/SignIn.types.test.ts | tests | Y4 |
-| kalfa/identity/src/Sender.test.ts | tests | Q10 |
-| kalfa/identity/src/Change.test.ts | tests | C1, C2 changed |
-| kalfa/identity/src/Project.test.ts | tests | G2 added; A3, A5 changed |
-| kalfa/identity/src/Project.types.test.ts | tests | Y2 changed |
-| kalfa/identity/src/Spans.test.ts | tests | T4 added |
-| kalfa/identity/src/Leak.test.ts | tests | X3 added |
-| kalfa/identity/src/Package.test.ts | tests | P2 changed |
-| kalfa/identity/README.md | docs | Sign-in (the text, the check's order, the answers), Sender, agent grants, the new reasons, the key table rows |
-| kalfa/identity/GLOSSARY.md | docs | the words below |
+| File                                       | Product lines expected | What                                                                                                          |
+| ------------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------- |
+| kalfa/identity/src/SignIn.ts               | 75                     | `Challenge`, `fromBytes`, `Proof`, the sign-in text, `prove`, `check`                                         |
+| kalfa/identity/src/Sender.ts               | 30                     | `Sender`, its four cases                                                                                      |
+| kalfa/identity/src/Errors.ts               | 25                     | `SignInRefused`, `UnknownKey`, the reasons `AgentKnown` and `NameTaken`                                       |
+| kalfa/identity/src/Ids.ts                  | 15                     | `AgentId`, `AgentName`                                                                                        |
+| kalfa/identity/src/Change.ts               | 12                     | `granted`'s optional `agent` field and its check                                                              |
+| kalfa/identity/src/Key.ts                  | 12                     | `Agent`                                                                                                       |
+| kalfa/identity/src/Project.ts              | 60                     | `agents`, the two agent rules in the grant, `sender`, the freeze of `agents`                                  |
+| kalfa/identity/src/index.ts                | 30                     | the new names and their doc lines                                                                             |
+| kalfa/identity/src/SignIn.test-support.ts  | tests                  | challenges, proofs, classes (q0) to (q10), (l2)                                                               |
+| kalfa/identity/src/History.test-support.ts | tests                  | agent grants with drawn ids and names in moves and in the model; (n1) to (n4)                                 |
+| kalfa/identity/src/SignIn.test.ts          | tests                  | Q1 to Q9, A8                                                                                                  |
+| kalfa/identity/src/SignIn.types.test.ts    | tests                  | Y4                                                                                                            |
+| kalfa/identity/src/Sender.test.ts          | tests                  | Q10                                                                                                           |
+| kalfa/identity/src/Change.test.ts          | tests                  | C1, C2 changed                                                                                                |
+| kalfa/identity/src/Project.test.ts         | tests                  | G2 added; A3, A5 changed                                                                                      |
+| kalfa/identity/src/Project.types.test.ts   | tests                  | Y2 changed                                                                                                    |
+| kalfa/identity/src/Spans.test.ts           | tests                  | T4 added                                                                                                      |
+| kalfa/identity/src/Leak.test.ts            | tests                  | X3 added                                                                                                      |
+| kalfa/identity/src/Package.test.ts         | tests                  | P2 changed                                                                                                    |
+| kalfa/identity/README.md                   | docs                   | Sign-in (the text, the check's order, the answers), Sender, agent grants, the new reasons, the key table rows |
+| kalfa/identity/GLOSSARY.md                 | docs                   | the words below                                                                                               |
 
 No root file changes: no new import, no new dependency, no new entry point. `pnpm-lock.yaml` does not move.
 

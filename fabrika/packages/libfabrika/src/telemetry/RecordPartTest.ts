@@ -9,24 +9,36 @@ import type * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import type { Sql } from "../Sql.ts";
 import type { SpanRow } from "./Trace.ts";
 
 /** One test store. Each `use` holds one handle open for its body and closes it before it returns. */
 export interface Store {
-  readonly use: <A, E, R>(body: (sql: Sql) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, Exclude<R, Scope.Scope>>;
+  readonly use: <A, E, R>(
+    body: (sql: Sql) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, Exclude<R, Scope.Scope>>;
 }
 
 /** `file`: every use reopens the same file in a folder the scope removes. `memory`: its own database. */
-export type Open = (mode: "file" | "memory") => Effect.Effect<Store, PlatformError.PlatformError, Scope.Scope>;
+export type Open = (
+  mode: "file" | "memory",
+) => Effect.Effect<Store, PlatformError.PlatformError, Scope.Scope>;
 
 type Lookup = { _tag: "found"; content: unknown } | { _tag: "absent"; rolled: boolean };
 
 type Part = {
-  write: (rows: ReadonlyArray<{ span: SpanRow; content: string | null }>) => Effect.Effect<unknown, unknown>;
-  read: (after: number) => Effect.Effect<{ spans: ReadonlyArray<SpanRow>; after: number; rolled: boolean }, unknown>;
+  write: (
+    rows: ReadonlyArray<{ span: SpanRow; content: string | null }>,
+  ) => Effect.Effect<unknown, unknown>;
+  read: (
+    after: number,
+  ) => Effect.Effect<{ spans: ReadonlyArray<SpanRow>; after: number; rolled: boolean }, unknown>;
   content: (span: string) => Effect.Effect<Lookup, unknown>;
-  deleteContent: (span: string, by: { by: string; at: number; reason: string }) => Effect.Effect<Lookup, unknown>;
+  deleteContent: (
+    span: string,
+    by: { by: string; at: number; reason: string },
+  ) => Effect.Effect<Lookup, unknown>;
 };
 
 const SEED = 119120;
@@ -151,15 +163,23 @@ export const suite = (open: Open) =>
     it.effect("P37 wiring plant: reopen, page past 500, and retry without duplicating a span", () =>
       Effect.gen(function* () {
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-        const property = fc.asyncProperty(...Page, (...input) => runPromise(reopen(open, ...input)));
-        yield* Effect.promise(() => fc.assert(property, { seed: SEED, numRuns: 20, examples: [pageBoundary] }));
+        const property = fc.asyncProperty(...Page, (...input) =>
+          runPromise(reopen(open, ...input)),
+        );
+        yield* Effect.promise(() =>
+          fc.assert(property, { seed: SEED, numRuns: 20, examples: [pageBoundary] }),
+        );
       }),
     );
-    it.effect("P37 wiring plant: check held IDs before cap, return had, keep each part separate", () =>
-      Effect.gen(function* () {
-        const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
-        const property = fc.asyncProperty(...Roll, (...input) => runPromise(separate(open, ...input)));
-        yield* Effect.promise(() => fc.assert(property, { seed: SEED, examples: [rollAtCap] }));
-      }),
+    it.effect(
+      "P37 wiring plant: check held IDs before cap, return had, keep each part separate",
+      () =>
+        Effect.gen(function* () {
+          const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+          const property = fc.asyncProperty(...Roll, (...input) =>
+            runPromise(separate(open, ...input)),
+          );
+          yield* Effect.promise(() => fc.assert(property, { seed: SEED, examples: [rollAtCap] }));
+        }),
     );
   });

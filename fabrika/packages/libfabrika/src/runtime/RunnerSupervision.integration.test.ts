@@ -4,7 +4,16 @@
 // left unnamed, not a second runner. All stepping, counts and replacement are product code.
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Cause, type Context, Effect, Exit, type Layer as LayerType, Layer, Schema, Stream } from "effect";
+import {
+  Cause,
+  type Context,
+  Effect,
+  Exit,
+  type Layer as LayerType,
+  Layer,
+  Schema,
+  Stream,
+} from "effect";
 import * as Arr from "effect/Array";
 import * as Formatter from "effect/Formatter";
 import * as Match from "effect/Match";
@@ -13,6 +22,7 @@ import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
 import * as Tracer from "effect/Tracer";
 import * as fc from "fast-check";
+
 import { Archive, Mailbox, ProcessStore, RecordManager } from "../coordination/index.ts";
 import { processIds } from "../Id.test-support.ts";
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
@@ -46,7 +56,15 @@ import { Journal, Supervision } from "./internal/supervisor.ts";
 import { Refusal } from "./Program.ts";
 import { RecoveryStore, recoveryStore } from "./RecoveryStore.ts";
 import { ProgramRunner } from "./Runner.ts";
-import { BUILD, NAME, policy, Tag, type WiringPolicy, work, world } from "./RunnerSupervision.test-support.ts";
+import {
+  BUILD,
+  NAME,
+  policy,
+  Tag,
+  type WiringPolicy,
+  work,
+  world,
+} from "./RunnerSupervision.test-support.ts";
 
 /** A saved letter's fold that throws RangeError, as `crashAdd` and `savedThrows` do. */
 const SAVED_RANGE = ExitReason.cases.crashed.make({ phase: "saved_letter", error: "RangeError" });
@@ -55,7 +73,9 @@ const lives = read(`processes/${NAME}`);
 
 const inbox = read(`${NAME}/inbox`);
 
-const dead = Effect.forEach(PIDS, (p) => read(`${p}/dead`), { concurrency: 1 }).pipe(Effect.map((rows) => rows.flat()));
+const dead = Effect.forEach(PIDS, (p) => read(`${p}/dead`), { concurrency: 1 }).pipe(
+  Effect.map((rows) => rows.flat()),
+);
 
 const failed = <A, E, R>(e: Effect.Effect<A, E, R>) =>
   e.pipe(
@@ -112,7 +132,9 @@ const traced = () => {
   return {
     layer: Recording.layer.pipe(Layer.provideMerge(store)),
     rows: (process: string) =>
-      RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process }))).pipe(Effect.provide(records)),
+      RecordManager.use((r) => Stream.runCollect(r.read({ _tag: "job", process }))).pipe(
+        Effect.provide(records),
+      ),
   };
 };
 
@@ -141,10 +163,14 @@ describe("T337 down event identity, fabrika/", () => {
             ).pipe(Effect.provide(w.manager()));
             const first = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
             expect(first).toHaveLength(1);
-            yield* ProcessManager.use((p) => p.down(process, policy, from())).pipe(Effect.provide(w.manager()));
+            yield* ProcessManager.use((p) => p.down(process, policy, from())).pipe(
+              Effect.provide(w.manager()),
+            );
             expect(Arr.filter(w.ledger.rows(), (row) => row._tag === "down")).toEqual(first);
             w.reopen();
-            yield* ProcessManager.use((p) => p.down(process, policy, from())).pipe(Effect.provide(w.manager()));
+            yield* ProcessManager.use((p) => p.down(process, policy, from())).pipe(
+              Effect.provide(w.manager()),
+            );
             const rows = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
             expect(rows).toEqual(first);
 
@@ -170,9 +196,12 @@ describe("T337 down event identity, fabrika/", () => {
 
         const w = world(false, false, null, {}, "bad_msg", process);
         yield* w.boot;
-        yield* ProcessManager.use((p) => p.exit(process, CRASHED, from())).pipe(Effect.provide(w.manager()));
+        yield* ProcessManager.use((p) => p.exit(process, CRASHED, from())).pipe(
+          Effect.provide(w.manager()),
+        );
 
-        const recovery = () => recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
+        const recovery = () =>
+          recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
 
         const original = { process, ...down };
         const origin = {
@@ -206,7 +235,9 @@ describe("T337 down event identity, fabrika/", () => {
         expect(yield* recovery().load).toEqual(saved);
         // Lose the runner's answer after the real down append, then resume its saved action.
         w.controls.cut = "after_down";
-        yield* ProgramRunner.use((r) => Effect.exit(r.open("first"))).pipe(Effect.provide(w.layer()));
+        yield* ProgramRunner.use((r) => Effect.exit(r.open("first"))).pipe(
+          Effect.provide(w.layer()),
+        );
         expect(w.controls.hits).toEqual(["after_down"]);
         const first = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
         expect(first.map(({ id, body }) => ({ id, body }))).toEqual([
@@ -217,7 +248,9 @@ describe("T337 down event identity, fabrika/", () => {
         ]);
         w.reopen();
         expect(yield* recovery().load).toEqual(saved);
-        yield* ProgramRunner.use((r) => Effect.exit(r.open("retry"))).pipe(Effect.provide(w.layer()));
+        yield* ProgramRunner.use((r) => Effect.exit(r.open("retry"))).pipe(
+          Effect.provide(w.layer()),
+        );
         expect(Arr.filter(w.ledger.rows(), (row) => row._tag === "down")).toEqual(first);
         w.reopen();
         expect((yield* recovery().load)?.journal).toEqual({
@@ -225,7 +258,9 @@ describe("T337 down event identity, fabrika/", () => {
           recovery: original,
           origin,
         });
-        yield* ProgramRunner.use((r) => Effect.exit(r.open("reopen"))).pipe(Effect.provide(w.layer()));
+        yield* ProgramRunner.use((r) => Effect.exit(r.open("reopen"))).pipe(
+          Effect.provide(w.layer()),
+        );
         const retried = Arr.filter(w.ledger.rows(), (row) => row._tag === "down");
         expect(retried).toEqual(first);
       }),
@@ -234,146 +269,174 @@ describe("T337 down event identity, fabrika/", () => {
 });
 
 describe("R5 saved restart reasons", () => {
-  it.effect("waiting_start and waiting_recovery finish old work without choosing another reason", () =>
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>();
-      const law = (reason: string) =>
-        Effect.gen(function* () {
-          for (const stage of ["manual", "scheduled", "recovery"] as const) {
-            yield* TestClock.setTime(0);
-            const w = world();
-            const journalStore = () =>
-              recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
-            yield* w.boot;
-            const until = 100;
-            const recovery = { process: A, reason, crashes: 1, until };
-            yield* ProcessManager.use((p) =>
-              Effect.gen(function* () {
-                yield* p.exit(A, CRASHED, from());
-                if (stage === "recovery") {
-                  yield* p.down(A, recovery, from());
-                }
-              }),
-            ).pipe(Effect.provide(w.manager()));
+  it.effect(
+    "waiting_start and waiting_recovery finish old work without choosing another reason",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* Effect.context<never>();
+        const law = (reason: string) =>
+          Effect.gen(function* () {
+            for (const stage of ["manual", "scheduled", "recovery"] as const) {
+              yield* TestClock.setTime(0);
+              const w = world();
+              const journalStore = () =>
+                recoveryStore(w.state.sql, {
+                  name: NAME,
+                  capacity: 1024 ** 3,
+                  schema: Supervision,
+                });
+              yield* w.boot;
+              const until = 100;
+              const recovery = { process: A, reason, crashes: 1, until };
+              yield* ProcessManager.use((p) =>
+                Effect.gen(function* () {
+                  yield* p.exit(A, CRASHED, from());
+                  if (stage === "recovery") {
+                    yield* p.down(A, recovery, from());
+                  }
+                }),
+              ).pipe(Effect.provide(w.manager()));
 
-            const request = { ...again(A, stage === "manual" ? "old-request" : `recover:${A}:1`), reason };
-            const origin =
-              stage === "manual"
-                ? { _tag: "manual" as const, request: { id: request.id, build: BUILD } }
-                : {
-                    _tag: "crash" as const,
-                    failure: { _tag: "interrupted" as const, process: A, letter: "cut", build: BUILD, seq: 1 },
-                    reason: CRASHED,
-                  };
-            const timing = stage === "manual" ? { _tag: "immediate" as const } : { _tag: "scheduled" as const, until };
-            const savedFrom = from();
-            // The alarm starts on the runner owner's behalf, with no parent input.
-            const alarmSpan = Tracer.externalSpan({
-              traceId: "b2f92f3577b34da6a3ce929d0e0e4736",
-              spanId: "00f067aa0ba902b7",
-            });
-            const expectedFrom =
-              stage === "recovery"
-                ? from({
-                    by: "SHA256:person",
-                    parent: null,
-                    sentAt: new Date(until).toISOString(),
-                    traceId: alarmSpan.traceId,
-                    build: BUILD,
-                  })
-                : savedFrom;
-            // These partial journals carry old text verbatim; the runner resumes, not chooses, the reason.
-            const journal =
-              stage === "recovery"
-                ? Journal.cases.waiting_recovery.make({ recovery, origin })
-                : Journal.cases.waiting_start.make({ request, origin, timing, from: savedFrom });
-            const saved: Supervision = {
-              v: 2,
-              name: NAME,
-              policy,
-              seq: 1,
-              build: BUILD,
-              journal,
-              restarts: [],
-              observations: [],
-              receipts: [],
-              crashes: 1,
-              healthyAt: 0,
-              requests: [],
-            };
-            yield* journalStore().save(saved);
-            const before = w.ledger.rows();
-            w.reopen();
-            expect(yield* journalStore().load).toEqual(saved);
-
-            yield* ProgramRunner.use((r) =>
-              Effect.gen(function* () {
-                if (stage !== "manual") {
-                  yield* TestClock.setTime(until - 1);
-                  yield* r.due(until - 1);
-                  expect(w.ledger.rows()).toEqual(before);
-                  expect(yield* journalStore().load).toEqual(saved);
-                  expect(w.alarm()).toBe(until);
-                  yield* TestClock.setTime(until);
-                  w.consumeAlarm();
-                }
-                w.controls.cut = "after_start";
-                yield* failed(stage === "manual" ? r.open("cut") : r.due(until).pipe(Effect.withParentSpan(alarmSpan)));
-              }),
-            ).pipe(Effect.provide(w.layer()));
-            expect(w.controls.hits).toEqual(["after_start"]);
-            const committed = w.ledger.rows();
-            const [placed, restarted] = committed.slice(before.length);
-            expect(committed.slice(before.length)).toMatchObject([
-              { _tag: "started", id: request.id, body: { process: B } },
-              {
-                _tag: "restarted",
-                id: JSON.stringify(["restarted", B]),
-                body: { process: B, after: A, name: NAME, reason, build: BUILD },
-              },
-            ]);
-
-            w.reopen();
-            const pending = (yield* journalStore().load)?.journal;
-            expect(pending).toMatchObject({ _tag: "waiting_start", request, origin, timing });
-            if (pending === undefined || !Journal.isAnyOf(["waiting_start"])(pending)) {
-              throw new Error("the lost answer left no pending start");
-            }
-            expect(pending.from).toEqual(expectedFrom);
-            for (const row of [placed, restarted]) {
-              expect(row).toMatchObject({
-                for: expectedFrom.for,
-                parent: expectedFrom.parent,
-                body: { asked: expectedFrom.by },
+              const request = {
+                ...again(A, stage === "manual" ? "old-request" : `recover:${A}:1`),
+                reason,
+              };
+              const origin =
+                stage === "manual"
+                  ? { _tag: "manual" as const, request: { id: request.id, build: BUILD } }
+                  : {
+                      _tag: "crash" as const,
+                      failure: {
+                        _tag: "interrupted" as const,
+                        process: A,
+                        letter: "cut",
+                        build: BUILD,
+                        seq: 1,
+                      },
+                      reason: CRASHED,
+                    };
+              const timing =
+                stage === "manual"
+                  ? { _tag: "immediate" as const }
+                  : { _tag: "scheduled" as const, until };
+              const savedFrom = from();
+              // The alarm starts on the runner owner's behalf, with no parent input.
+              const alarmSpan = Tracer.externalSpan({
+                traceId: "b2f92f3577b34da6a3ce929d0e0e4736",
+                spanId: "00f067aa0ba902b7",
               });
+              const expectedFrom =
+                stage === "recovery"
+                  ? from({
+                      by: "SHA256:person",
+                      parent: null,
+                      sentAt: new Date(until).toISOString(),
+                      traceId: alarmSpan.traceId,
+                      build: BUILD,
+                    })
+                  : savedFrom;
+              // These partial journals carry old text verbatim; the runner resumes, not chooses, the reason.
+              const journal =
+                stage === "recovery"
+                  ? Journal.cases.waiting_recovery.make({ recovery, origin })
+                  : Journal.cases.waiting_start.make({ request, origin, timing, from: savedFrom });
+              const saved: Supervision = {
+                v: 2,
+                name: NAME,
+                policy,
+                seq: 1,
+                build: BUILD,
+                journal,
+                restarts: [],
+                observations: [],
+                receipts: [],
+                crashes: 1,
+                healthyAt: 0,
+                requests: [],
+              };
+              yield* journalStore().save(saved);
+              const before = w.ledger.rows();
+              w.reopen();
+              expect(yield* journalStore().load).toEqual(saved);
+
+              yield* ProgramRunner.use((r) =>
+                Effect.gen(function* () {
+                  if (stage !== "manual") {
+                    yield* TestClock.setTime(until - 1);
+                    yield* r.due(until - 1);
+                    expect(w.ledger.rows()).toEqual(before);
+                    expect(yield* journalStore().load).toEqual(saved);
+                    expect(w.alarm()).toBe(until);
+                    yield* TestClock.setTime(until);
+                    w.consumeAlarm();
+                  }
+                  w.controls.cut = "after_start";
+                  yield* failed(
+                    stage === "manual"
+                      ? r.open("cut")
+                      : r.due(until).pipe(Effect.withParentSpan(alarmSpan)),
+                  );
+                }),
+              ).pipe(Effect.provide(w.layer()));
+              expect(w.controls.hits).toEqual(["after_start"]);
+              const committed = w.ledger.rows();
+              const [placed, restarted] = committed.slice(before.length);
+              expect(committed.slice(before.length)).toMatchObject([
+                { _tag: "started", id: request.id, body: { process: B } },
+                {
+                  _tag: "restarted",
+                  id: JSON.stringify(["restarted", B]),
+                  body: { process: B, after: A, name: NAME, reason, build: BUILD },
+                },
+              ]);
+
+              w.reopen();
+              const pending = (yield* journalStore().load)?.journal;
+              expect(pending).toMatchObject({ _tag: "waiting_start", request, origin, timing });
+              if (pending === undefined || !Journal.isAnyOf(["waiting_start"])(pending)) {
+                throw new Error("the lost answer left no pending start");
+              }
+              expect(pending.from).toEqual(expectedFrom);
+              for (const row of [placed, restarted]) {
+                expect(row).toMatchObject({
+                  for: expectedFrom.for,
+                  parent: expectedFrom.parent,
+                  body: { asked: expectedFrom.by },
+                });
+              }
+              if (stage !== "recovery") {
+                expect(pending).toEqual(journal);
+              }
+              yield* ProgramRunner.use((r) => r.open("retry")).pipe(Effect.provide(w.layer()));
+              yield* ProcessManager.use((p) =>
+                Effect.gen(function* () {
+                  expect(yield* p.start(request, expectedFrom)).toEqual({
+                    process: B,
+                    rev: placed!.rev,
+                  });
+                  expect(
+                    (yield* Effect.flip(p.start({ ...request, reason: "restart" }, expectedFrom)))
+                      .reason,
+                  ).toBe("id_reused");
+                  expect((yield* p.status(NAME)).restarts).toEqual([restarted!.arrivedAt]);
+                }),
+              ).pipe(Effect.provide(w.manager()));
+              expect(w.ledger.rows()).toEqual(committed);
             }
-            if (stage !== "recovery") {
-              expect(pending).toEqual(journal);
-            }
-            yield* ProgramRunner.use((r) => r.open("retry")).pipe(Effect.provide(w.layer()));
-            yield* ProcessManager.use((p) =>
-              Effect.gen(function* () {
-                expect(yield* p.start(request, expectedFrom)).toEqual({ process: B, rev: placed!.rev });
-                expect((yield* Effect.flip(p.start({ ...request, reason: "restart" }, expectedFrom))).reason).toBe(
-                  "id_reused",
-                );
-                expect((yield* p.status(NAME)).restarts).toEqual([restarted!.arrivedAt]);
-              }),
-            ).pipe(Effect.provide(w.manager()));
-            expect(w.ledger.rows()).toEqual(committed);
-          }
-        });
-      yield* Effect.promise(() =>
-        fc.assert(
-          fc.asyncProperty(legacyReasons, (reason) => Effect.runPromiseWith(context)(law(reason))),
-          {
-            seed: 119120,
-            numRuns: runsFor({ fast: 3, full: 12 }),
-            examples: legacyReasonExamples.map((reason) => [reason]),
-          },
-        ),
-      );
-    }),
+          });
+        yield* Effect.promise(() =>
+          fc.assert(
+            fc.asyncProperty(legacyReasons, (reason) =>
+              Effect.runPromiseWith(context)(law(reason)),
+            ),
+            {
+              seed: 119120,
+              numRuns: runsFor({ fast: 3, full: 12 }),
+              examples: legacyReasonExamples.map((reason) => [reason]),
+            },
+          ),
+        );
+      }),
   );
 });
 
@@ -401,7 +464,13 @@ describe("P34 runner supervision", () => {
                 }, 1024 ** 3);
 
                 const recording = Recording.layer.pipe(
-                  Layer.provideMerge(Layer.mergeAll(SpanSink.layer(sink.sql, { object: A }), records, Archive.memory)),
+                  Layer.provideMerge(
+                    Layer.mergeAll(
+                      SpanSink.layer(sink.sql, { object: A }),
+                      records,
+                      Archive.memory,
+                    ),
+                  ),
                 );
 
                 const held = () => sink.sql.exec("SELECT spanId, row FROM unsent ORDER BY spanId");
@@ -471,24 +540,40 @@ describe("P34 runner supervision", () => {
 
                   expect(w.controls.flushFailures).toBe(1);
                   expect(w.controls.flushOnce).toBe(false);
-                  expect(w.controls.flushes, "one flush after the call, even when it fails").toHaveLength(flushes + 1);
+                  expect(
+                    w.controls.flushes,
+                    "one flush after the call, even when it fails",
+                  ).toHaveLength(flushes + 1);
                   const job = w.controls.writes[before.length];
-                  expect(job, "the call dispatches its fresh or saved write before flushing").toBeTypeOf("string");
+                  expect(
+                    job,
+                    "the call dispatches its fresh or saved write before flushing",
+                  ).toBeTypeOf("string");
 
                   if (pending === "saved retry") {
                     expect(job).toBe(before[0]);
                   }
 
-                  expect(w.controls.writes, "the call dispatches each pending write once").toEqual([...before, job]);
-                  expect(w.controls.flushes.at(-1), "flush follows dispatch").toEqual([...before, job]);
-                  expect(Arr.filter(yield* inbox, (row) => row.id === `${job}/answer`)).toMatchObject([
-                    { body: { m: Tag.cases.write_ok.make({}) } },
+                  expect(w.controls.writes, "the call dispatches each pending write once").toEqual([
+                    ...before,
+                    job,
                   ]);
+                  expect(w.controls.flushes.at(-1), "flush follows dispatch").toEqual([
+                    ...before,
+                    job,
+                  ]);
+                  expect(
+                    Arr.filter(yield* inbox, (row) => row.id === `${job}/answer`),
+                  ).toMatchObject([{ body: { m: Tag.cases.write_ok.make({}) } }]);
                   expect(yield* checkpoint).toMatchObject({ cmds: [] });
                   const spans = held();
 
                   const call =
-                    pending === "fresh" || path === "msg" ? "step" : path === "restart" ? "restart.request" : path;
+                    pending === "fresh" || path === "msg"
+                      ? "step"
+                      : path === "restart"
+                        ? "restart.request"
+                        : path;
 
                   expect(Arr.map(spans, (row) => JSON.parse(String(row.row)))).toEqual(
                     expect.arrayContaining([
@@ -500,7 +585,10 @@ describe("P34 runner supervision", () => {
                   const sent = shipped();
                   expect(Arr.map(spans, (row) => row.spanId)).toEqual(
                     Arr.filter(
-                      Arr.map(sink.sql.exec("SELECT spanId FROM measurements ORDER BY spanId"), (row) => row.spanId),
+                      Arr.map(
+                        sink.sql.exec("SELECT spanId FROM measurements ORDER BY spanId"),
+                        (row) => row.spanId,
+                      ),
                       (id) => !sent.includes(id),
                     ),
                   );
@@ -508,11 +596,20 @@ describe("P34 runner supervision", () => {
                   yield* wake;
                   expect(w.controls.flushes).toHaveLength(flushes + 2);
                   expect(held(), "the next call ships every retained span").toEqual([]);
-                  expect(shipped()).toEqual(expect.arrayContaining(Arr.map(spans, (row) => row.spanId)));
+                  expect(shipped()).toEqual(
+                    expect.arrayContaining(Arr.map(spans, (row) => row.spanId)),
+                  );
                   yield* wake;
-                  expect(w.controls.writes, "an answered write must not dispatch again").toEqual([...before, job]);
-                  expect(yield* read("facts")).toMatchObject([{ _tag: "saved", body: { token: id } }]);
-                  expect(Arr.filter(yield* inbox, (row) => row.id === `${job}/answer`)).toHaveLength(1);
+                  expect(w.controls.writes, "an answered write must not dispatch again").toEqual([
+                    ...before,
+                    job,
+                  ]);
+                  expect(yield* read("facts")).toMatchObject([
+                    { _tag: "saved", body: { token: id } },
+                  ]);
+                  expect(
+                    Arr.filter(yield* inbox, (row) => row.id === `${job}/answer`),
+                  ).toHaveLength(1);
                   expect(yield* lives).toEqual(lifecycle);
                   expect(w.controls.flushFailures).toBe(1);
                 }).pipe(Effect.provide(w.layer(recording)));
@@ -568,7 +665,9 @@ describe("P34 runner supervision", () => {
                   yield* failed(r.msg(w.input(id, { ...Tag.cases.save.make({}), token: id })));
                   expect(w.controls.loseWriteReply).toBe(false);
                   expect(w.controls.writes).toHaveLength(1);
-                  expect(yield* read("facts")).toMatchObject([{ _tag: "saved", body: { token: id } }]);
+                  expect(yield* read("facts")).toMatchObject([
+                    { _tag: "saved", body: { token: id } },
+                  ]);
                   expect(yield* inbox).toHaveLength(1);
                   expect(yield* checkpoint).toMatchObject({
                     cmds: [{ id: w.controls.writes[0], state: "dispatched" }],
@@ -594,17 +693,22 @@ describe("P34 runner supervision", () => {
                   });
 
                   yield* wake;
-                  expect(w.controls.writes, "the wake must retry the original write ID").toEqual([writeId, writeId]);
+                  expect(w.controls.writes, "the wake must retry the original write ID").toEqual([
+                    writeId,
+                    writeId,
+                  ]);
                   const answers = Arr.filter(yield* inbox, (row) => row.id === `${writeId}/answer`);
                   expect(answers).toMatchObject([{ body: { m: Tag.cases.write_ok.make({}) } }]);
                   expect(yield* checkpoint).toMatchObject({ cmds: [] });
                   yield* wake;
-                  expect(w.controls.writes, "a second wake must not retry an answered write").toEqual([
-                    writeId,
-                    writeId,
-                  ]);
+                  expect(
+                    w.controls.writes,
+                    "a second wake must not retry an answered write",
+                  ).toEqual([writeId, writeId]);
                   expect(yield* read("facts")).toHaveLength(1);
-                  expect(Arr.filter(yield* inbox, (row) => row.id === `${writeId}/answer`)).toHaveLength(1);
+                  expect(
+                    Arr.filter(yield* inbox, (row) => row.id === `${writeId}/answer`),
+                  ).toHaveLength(1);
                   expect(yield* lives).toEqual(before);
                   expect(yield* ProcessManager.use((p) => p.isLive(process))).toBe(true);
                 }).pipe(Effect.provide(w.layer()));
@@ -645,7 +749,8 @@ describe("P34 runner supervision", () => {
             (id, time, n) =>
               Effect.runPromise(
                 Effect.gen(function* () {
-                  const restarting = path === "Restart live" || path === "Restart stopped within budget";
+                  const restarting =
+                    path === "Restart live" || path === "Restart stopped within budget";
                   // A selected Restart build gets a timer even if the old build had none.
                   // P34 amendment: after_down crashes until the brake trips, past 2300 ms, so its
                   // program wake sits beyond every recovery deadline.
@@ -654,9 +759,9 @@ describe("P34 runner supervision", () => {
                   yield* w.boot;
 
                   if (history) {
-                    yield* ProgramRunner.use((r) => r.msg(w.input(id, { ...Tag.cases.add.make({}), n }))).pipe(
-                      Effect.provide(w.layer()),
-                    );
+                    yield* ProgramRunner.use((r) =>
+                      r.msg(w.input(id, { ...Tag.cases.add.make({}), n })),
+                    ).pipe(Effect.provide(w.layer()));
                   }
 
                   const before = yield* inbox.pipe(Effect.provide(w.manager()));
@@ -676,9 +781,9 @@ describe("P34 runner supervision", () => {
                     w.controls.build = `build-${id}`;
                     w.controls.wakeAt = time;
                     const trace = traced();
-                    yield* ProgramRunner.use((r) => r.restart({ id: `restart-${id}`, build: w.controls.build })).pipe(
-                      Effect.provide(w.layer(trace.layer)),
-                    );
+                    yield* ProgramRunner.use((r) =>
+                      r.restart({ id: `restart-${id}`, build: w.controls.build }),
+                    ).pipe(Effect.provide(w.layer(trace.layer)));
                     // The restart span names the build being started, not the replaced process's build.
                     expect(
                       Arr.map(
@@ -687,7 +792,9 @@ describe("P34 runner supervision", () => {
                       ),
                     ).toMatchObject([{ "fab.process": A, "fab.runner.build": w.controls.build }]);
                   } else {
-                    const earlyCut = ["after_observation", "after_exit", "after_down"].includes(path);
+                    const earlyCut = ["after_observation", "after_exit", "after_down"].includes(
+                      path,
+                    );
 
                     if (earlyCut) {
                       w.controls.cut = path;
@@ -700,14 +807,16 @@ describe("P34 runner supervision", () => {
                     // P34 amendment: down is written only when the brake trips, so after_down
                     // crashes a fresh letter after each recovery until the cut is reached.
                     for (let n = 0; path === "after_down" && w.controls.hits.length === 0; n++) {
-                      expect(n, "the brake trips within the restart intensity").toBeLessThan(policy.intensity);
+                      expect(n, "the brake trips within the restart intensity").toBeLessThan(
+                        policy.intensity,
+                      );
                       const at = w.alarm()!;
                       w.reopen();
                       yield* TestClock.setTime(at);
                       yield* ProgramRunner.use((r) => fire(r, at)).pipe(Effect.provide(w.layer()));
-                      yield* ProgramRunner.use((r) => failed(r.msg(w.input(`crash-${n}-${id}`)))).pipe(
-                        Effect.provide(w.layer()),
-                      );
+                      yield* ProgramRunner.use((r) =>
+                        failed(r.msg(w.input(`crash-${n}-${id}`))),
+                      ).pipe(Effect.provide(w.layer()));
                     }
 
                     // The tripped brake's deadline is the down event's own `until`.
@@ -728,7 +837,9 @@ describe("P34 runner supervision", () => {
                     w.reopen();
 
                     if (earlyCut) {
-                      yield* ProgramRunner.use((r) => failed(r.open("resume-down"))).pipe(Effect.provide(w.layer()));
+                      yield* ProgramRunner.use((r) => failed(r.open("resume-down"))).pipe(
+                        Effect.provide(w.layer()),
+                      );
                     }
 
                     expect(w.alarm(), "only recovery is eligible while down").toBe(deadline);
@@ -741,9 +852,9 @@ describe("P34 runner supervision", () => {
                       w.controls.build = `build-${id}`;
                       w.controls.wakeAt = time;
                       const trace = traced();
-                      yield* ProgramRunner.use((r) => r.restart({ id: `restart-${id}`, build: w.controls.build })).pipe(
-                        Effect.provide(w.layer(trace.layer)),
-                      );
+                      yield* ProgramRunner.use((r) =>
+                        r.restart({ id: `restart-${id}`, build: w.controls.build }),
+                      ).pipe(Effect.provide(w.layer(trace.layer)));
                       // The restart span names the build being started, not the replaced process's build.
                       expect(
                         Arr.map(
@@ -752,11 +863,13 @@ describe("P34 runner supervision", () => {
                         ),
                       ).toMatchObject([{ "fab.process": A, "fab.runner.build": w.controls.build }]);
                     } else if (path === "external adoption") {
-                      yield* ProcessManager.use((p) => p.start(again(A, `external-${id}`), from())).pipe(
-                        Effect.provide(w.manager()),
-                      );
+                      yield* ProcessManager.use((p) =>
+                        p.start(again(A, `external-${id}`), from()),
+                      ).pipe(Effect.provide(w.manager()));
                       w.reopen();
-                      yield* ProgramRunner.use((r) => r.open("adopt")).pipe(Effect.provide(w.layer()));
+                      yield* ProgramRunner.use((r) => r.open("adopt")).pipe(
+                        Effect.provide(w.layer()),
+                      );
                     } else {
                       yield* TestClock.setTime(deadline!);
                       const lateCut = path === "after_start" || path === "after_checkpoint";
@@ -765,14 +878,16 @@ describe("P34 runner supervision", () => {
                         w.controls.cut = path;
                       }
 
-                      yield* ProgramRunner.use((r) => (lateCut ? failed(fire(r, deadline!)) : fire(r, deadline!))).pipe(
-                        Effect.provide(w.layer()),
-                      );
+                      yield* ProgramRunner.use((r) =>
+                        lateCut ? failed(fire(r, deadline!)) : fire(r, deadline!),
+                      ).pipe(Effect.provide(w.layer()));
 
                       if (lateCut) {
                         expect(w.controls.hits).toEqual([path]);
                         w.reopen();
-                        yield* ProgramRunner.use((r) => r.open("resume-live")).pipe(Effect.provide(w.layer()));
+                        yield* ProgramRunner.use((r) => r.open("resume-live")).pipe(
+                          Effect.provide(w.layer()),
+                        );
                       }
                     }
                   }
@@ -790,9 +905,9 @@ describe("P34 runner supervision", () => {
                   // P34c slice 2: a live program with no deadline is an idle journal.
                   expect(recovery?.journal._tag ?? "idle").toBe("idle");
                   expect(
-                    yield* ProcessManager.use((p) => p.isLive(path === "wake" ? A : PIDS[crashes]!)).pipe(
-                      Effect.provide(w.manager()),
-                    ),
+                    yield* ProcessManager.use((p) =>
+                      p.isLive(path === "wake" ? A : PIDS[crashes]!),
+                    ).pipe(Effect.provide(w.manager())),
                   ).toBe(true);
                   expect(yield* inbox.pipe(Effect.provide(w.manager()))).toEqual(before);
                   expect(w.controls.timers).toEqual([]);
@@ -814,7 +929,9 @@ describe("P34 runner supervision", () => {
                     expect(w.alarm()).toBeNull();
                     const rows = yield* inbox;
                     expect(rows).toHaveLength(before.length + 1);
-                    expect(rows.at(-1)?.id).toBe(`${path === "wake" ? A : PIDS[crashes]!}/due/${wakeAt}/${timerRev}`);
+                    expect(rows.at(-1)?.id).toBe(
+                      `${path === "wake" ? A : PIDS[crashes]!}/due/${wakeAt}/${timerRev}`,
+                    );
                   }).pipe(Effect.provide(w.layer()));
                 }).pipe(Effect.provide(TestClock.layer())),
               ),
@@ -854,23 +971,30 @@ describe("P34 runner supervision", () => {
       ).pipe(Effect.provide(w.layer()));
 
       w.reopen();
-      const [before, stopped] = yield* Effect.all([lives, ProcessManager.use((p) => p.status(NAME))]).pipe(
-        Effect.provide(w.manager()),
-      );
+      const [before, stopped] = yield* Effect.all([
+        lives,
+        ProcessManager.use((p) => p.status(NAME)),
+      ]).pipe(Effect.provide(w.manager()));
       const history = Arr.filter(before, (row) =>
         Match.value(row).pipe(
           Match.tag("restarted", "down", () => true),
           Match.orElse(() => false),
         ),
       );
-      const { until } = yield* Schema.decodeUnknownEffect(Schema.Struct({ until: Schema.Int }))(history.at(-1)?.body);
+      const { until } = yield* Schema.decodeUnknownEffect(Schema.Struct({ until: Schema.Int }))(
+        history.at(-1)?.body,
+      );
       const recovery = { process: B, reason: "step", crashes: 2, until };
       expect(history).toMatchObject([
         { _tag: "restarted", body: { process: B, after: A } },
         { _tag: "down", by: brain().by, body: recovery },
       ]);
       expect(stopped.state).toMatchObject({ _tag: "down", ...recovery });
-      const load = recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }).load;
+      const load = recoveryStore(w.state.sql, {
+        name: NAME,
+        capacity: 1024 ** 3,
+        schema: Supervision,
+      }).load;
       const pending = (yield* load)?.journal;
       if (pending === undefined || !Journal.isAnyOf(["waiting_recovery"])(pending)) {
         throw new Error("the brake must save an acknowledged recovery wait");
@@ -894,7 +1018,10 @@ describe("P34 runner supervision", () => {
         expect(after.slice(0, before.length)).toEqual(before);
         expect(after.slice(before.length)).toMatchObject([
           { _tag: "started", id: request.id, body: { process: W, hash: request.build } },
-          { _tag: "restarted", body: { process: W, after: B, reason: "restart", build: request.build } },
+          {
+            _tag: "restarted",
+            body: { process: W, after: B, reason: "restart", build: request.build },
+          },
         ]);
         expect((yield* load)?.journal).toEqual(Journal.cases.idle.make({ process: W }));
 
@@ -911,37 +1038,56 @@ describe("P34 runner supervision", () => {
 
   it("T2996 L3: on resume after a cut at after_checkpoint, the replayed checkpointing step reads no checkpoint text for either process", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.uuid(), fc.integer({ min: 1, max: 1000 }), fc.boolean(), (id, n, history) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const w = world();
-            yield* w.boot;
+      fc.asyncProperty(
+        fc.uuid(),
+        fc.integer({ min: 1, max: 1000 }),
+        fc.boolean(),
+        (id, n, history) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const w = world();
+              yield* w.boot;
 
-            if (history) {
-              yield* ProgramRunner.use((r) => r.msg(w.input(id, { ...Tag.cases.add.make({}), n }))).pipe(
+              if (history) {
+                yield* ProgramRunner.use((r) =>
+                  r.msg(w.input(id, { ...Tag.cases.add.make({}), n })),
+                ).pipe(Effect.provide(w.layer()));
+              }
+
+              yield* ProgramRunner.use((r) => failed(r.msg(w.input(`crash-${id}`)))).pipe(
                 Effect.provide(w.layer()),
               );
-            }
+              w.reopen();
+              const deadline = w.alarm()!;
+              yield* TestClock.setTime(deadline);
+              w.controls.cut = "after_checkpoint";
+              w.consumeAlarm();
+              yield* ProgramRunner.use((r) => failed(r.due(deadline))).pipe(
+                Effect.provide(w.layer()),
+              );
+              expect(w.controls.hits).toEqual(["after_checkpoint"]);
 
-            yield* ProgramRunner.use((r) => failed(r.msg(w.input(`crash-${id}`)))).pipe(Effect.provide(w.layer()));
-            w.reopen();
-            const deadline = w.alarm()!;
-            yield* TestClock.setTime(deadline);
-            w.controls.cut = "after_checkpoint";
-            w.consumeAlarm();
-            yield* ProgramRunner.use((r) => failed(r.due(deadline))).pipe(Effect.provide(w.layer()));
-            expect(w.controls.hits).toEqual(["after_checkpoint"]);
-
-            // The successor already holds its checkpoint; the replay only asks whether it does.
-            w.reopen();
-            w.controls.trail.length = 0;
-            yield* ProgramRunner.use((r) => r.open("resume-live")).pipe(Effect.provide(w.layer()));
-            const window = w.controls.trail.slice(0, w.controls.trail.indexOf("after_checkpoint") + 1);
-            expect(window.at(-1), "the replay reached the after_checkpoint seam").toBe("after_checkpoint");
-            expect(Arr.filter(window, (entry) => entry === "checkpoint")).toEqual([]);
-            expect(yield* ProcessManager.use((p) => p.isLive(PIDS[1]!)).pipe(Effect.provide(w.manager()))).toBe(true);
-          }).pipe(Effect.provide(TestClock.layer())),
-        ),
+              // The successor already holds its checkpoint; the replay only asks whether it does.
+              w.reopen();
+              w.controls.trail.length = 0;
+              yield* ProgramRunner.use((r) => r.open("resume-live")).pipe(
+                Effect.provide(w.layer()),
+              );
+              const window = w.controls.trail.slice(
+                0,
+                w.controls.trail.indexOf("after_checkpoint") + 1,
+              );
+              expect(window.at(-1), "the replay reached the after_checkpoint seam").toBe(
+                "after_checkpoint",
+              );
+              expect(Arr.filter(window, (entry) => entry === "checkpoint")).toEqual([]);
+              expect(
+                yield* ProcessManager.use((p) => p.isLive(PIDS[1]!)).pipe(
+                  Effect.provide(w.manager()),
+                ),
+              ).toBe(true);
+            }).pipe(Effect.provide(TestClock.layer())),
+          ),
       ),
       { seed: 2996, numRuns: runsFor({ fast: 3, full: 12 }) },
     );
@@ -982,7 +1128,9 @@ describe("P34 runner supervision", () => {
               Effect.provide(w.manager()),
             );
             w.reopen();
-            const adopted = yield* ProgramRunner.use((r) => r.open("adopt")).pipe(Effect.provide(w.layer()));
+            const adopted = yield* ProgramRunner.use((r) => r.open("adopt")).pipe(
+              Effect.provide(w.layer()),
+            );
             w.reopen();
             yield* Effect.gen(function* () {
               const runner = yield* ProgramRunner;
@@ -1142,7 +1290,9 @@ describe("P34 runner supervision", () => {
             const w = world(false, true);
             yield* w.boot;
             w.controls.cut = "after_observation";
-            yield* ProgramRunner.use((r) => failed(r.msg(w.input(id)))).pipe(Effect.provide(w.layer()));
+            yield* ProgramRunner.use((r) => failed(r.msg(w.input(id)))).pipe(
+              Effect.provide(w.layer()),
+            );
             expect(w.controls.hits).toEqual(["after_observation"]);
             w.reopen();
             yield* Effect.gen(function* () {
@@ -1191,7 +1341,9 @@ describe("P34 runner supervision", () => {
           Effect.gen(function* () {
             const w = world();
             yield* w.boot;
-            yield* ProgramRunner.use((r) => failed(r.msg(w.input()))).pipe(Effect.provide(w.layer()));
+            yield* ProgramRunner.use((r) => failed(r.msg(w.input()))).pipe(
+              Effect.provide(w.layer()),
+            );
             const build = `build-${id}`;
             yield* ProcessManager.use((p) =>
               p.start(again(A, `external-${id}`, { program: "counter", hash: build }), from()),
@@ -1201,7 +1353,9 @@ describe("P34 runner supervision", () => {
 
             const records = yield* Effect.gen(function* () {
               const runner = yield* ProgramRunner;
-              expect(yield* runner.msg(w.input(id, { ...Tag.cases.add.make({}), n }))).toMatchObject({
+              expect(
+                yield* runner.msg(w.input(id, { ...Tag.cases.add.make({}), n })),
+              ).toMatchObject({
                 _tag: "accepted",
               });
               const records = yield* read(B);
@@ -1213,10 +1367,15 @@ describe("P34 runner supervision", () => {
 
             w.reopen();
             yield* recover(w);
-            const status = yield* ProcessManager.use((p) => p.status(NAME)).pipe(Effect.provide(w.manager()));
+            const status = yield* ProcessManager.use((p) => p.status(NAME)).pipe(
+              Effect.provide(w.manager()),
+            );
 
-            const saved = yield* recoveryStore(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision })
-              .load;
+            const saved = yield* recoveryStore(w.state.sql, {
+              name: NAME,
+              capacity: 1024 ** 3,
+              schema: Supervision,
+            }).load;
 
             expect({ records, saved, state: status.state }).toMatchObject({
               records: [{ build, body: { build, input: id } }],
@@ -1242,7 +1401,9 @@ describe("P34 runner supervision", () => {
           Effect.gen(function* () {
             const w = world(true);
             yield* w.boot;
-            yield* ProgramRunner.use((r) => failed(r.msg(w.input()))).pipe(Effect.provide(w.layer()));
+            yield* ProgramRunner.use((r) => failed(r.msg(w.input()))).pipe(
+              Effect.provide(w.layer()),
+            );
             yield* recover(w);
             // B is A's successor. Preparation succeeds; B's first accepted fold throws.
             w.controls.crashAdd = 2;
@@ -1302,55 +1463,62 @@ describe("P34 runner supervision", () => {
 
   it("P34 p79 plant, skip untyped mail: the watcher program steps on real monitor DOWN signals", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.uniqueArray(fc.uuid(), { minLength: 1, maxLength: 3 }), fcExitReason, (refs, reason) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const w = world();
-            yield* w.boot;
-            yield* ProcessManager.use((p) => p.start(first("child:start", "child:1"), from())).pipe(
-              Effect.provide(w.manager()),
-            );
+      fc.asyncProperty(
+        fc.uniqueArray(fc.uuid(), { minLength: 1, maxLength: 3 }),
+        fcExitReason,
+        (refs, reason) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const w = world();
+              yield* w.boot;
+              yield* ProcessManager.use((p) =>
+                p.start(first("child:start", "child:1"), from()),
+              ).pipe(Effect.provide(w.manager()));
 
-            const watching = ProcessManager.layer({ ...brain(), ...watcher(A) }, ids().next).pipe(
-              Layer.provideMerge(w.base()),
-            );
+              const watching = ProcessManager.layer({ ...brain(), ...watcher(A) }, ids().next).pipe(
+                Layer.provideMerge(w.base()),
+              );
 
-            for (const ref of refs) {
-              yield* ProcessManager.use((p) => p.monitor(ref, B, from())).pipe(Effect.provide(watching));
-            }
+              for (const ref of refs) {
+                yield* ProcessManager.use((p) => p.monitor(ref, B, from())).pipe(
+                  Effect.provide(watching),
+                );
+              }
 
-            yield* ProcessManager.use((p) => p.exit(B, reason, from())).pipe(Effect.provide(w.manager()));
+              yield* ProcessManager.use((p) => p.exit(B, reason, from())).pipe(
+                Effect.provide(w.manager()),
+              );
 
-            const expected = Arr.map(refs, (ref) =>
-              Down.make({
-                ref,
-                process: B,
-                reason,
-                to: Recipient.cases.process.make({ process: A }),
-              }),
-            );
+              const expected = Arr.map(refs, (ref) =>
+                Down.make({
+                  ref,
+                  process: B,
+                  reason,
+                  to: Recipient.cases.process.make({ process: A }),
+                }),
+              );
 
-            // Inspect the manager's actual untyped letters. The test does no translation.
-            const before = yield* inbox.pipe(Effect.provide(w.manager()));
-            expect(Arr.map(before, (row) => row.body)).toEqual(
-              Arr.map(expected, (m) => expect.objectContaining({ m })),
-            );
-            w.reopen();
-
-            for (let wake = 0; wake < 2; wake++) {
-              yield* Effect.gen(function* () {
-                const runner = yield* ProgramRunner;
-                expect((yield* runner.open("watcher")).view).toMatchObject({
-                  count: 0,
-                  replies: refs.length,
-                });
-                expect(w.controls.downs).toEqual(expected);
-                expect(yield* inbox).toEqual(before);
-              }).pipe(Effect.provide(w.layer()));
+              // Inspect the manager's actual untyped letters. The test does no translation.
+              const before = yield* inbox.pipe(Effect.provide(w.manager()));
+              expect(Arr.map(before, (row) => row.body)).toEqual(
+                Arr.map(expected, (m) => expect.objectContaining({ m })),
+              );
               w.reopen();
-            }
-          }),
-        ),
+
+              for (let wake = 0; wake < 2; wake++) {
+                yield* Effect.gen(function* () {
+                  const runner = yield* ProgramRunner;
+                  expect((yield* runner.open("watcher")).view).toMatchObject({
+                    count: 0,
+                    replies: refs.length,
+                  });
+                  expect(w.controls.downs).toEqual(expected);
+                  expect(yield* inbox).toEqual(before);
+                }).pipe(Effect.provide(w.layer()));
+                w.reopen();
+              }
+            }),
+          ),
       ),
       {
         seed: 119120,
@@ -1376,7 +1544,9 @@ describe("P34 runner supervision", () => {
             yield* ProcessStore.use((s) => s.load).pipe(Effect.provide(w.layer()));
 
             const tables = () =>
-              w.state.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'");
+              w.state.sql.exec(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+              );
 
             const processTables = new Set(Arr.map(tables(), (row) => String(row.name)));
             const poison = w.input(value);
@@ -1386,14 +1556,24 @@ describe("P34 runner supervision", () => {
             const goodId = (n: number) => `good-${Str.padStart(3, "0")(String(n))}`;
 
             const good = (n: number) =>
-              ProgramRunner.use((r) => r.msg(w.input(goodId(n), { ...Tag.cases.add.make({}), n: 1 }))).pipe(
-                Effect.tap((answer) => Effect.sync(() => expect(answer).toMatchObject({ _tag: "accepted", pos: n }))),
+              ProgramRunner.use((r) =>
+                r.msg(w.input(goodId(n), { ...Tag.cases.add.make({}), n: 1 })),
+              ).pipe(
+                Effect.tap((answer) =>
+                  Effect.sync(() => expect(answer).toMatchObject({ _tag: "accepted", pos: n })),
+                ),
                 Effect.provide(w.layer()),
               );
 
             yield* good(1);
-            const recoveryTables = Arr.filter(tables(), (row) => !processTables.has(String(row.name)));
-            expect(recoveryTables.length, "audit must cover real supervision storage").toBeGreaterThan(0);
+            const recoveryTables = Arr.filter(
+              tables(),
+              (row) => !processTables.has(String(row.name)),
+            );
+            expect(
+              recoveryTables.length,
+              "audit must cover real supervision storage",
+            ).toBeGreaterThan(0);
             const quote = (name: string) => `"${Str.replaceAll('"', '""')(name)}"`;
             w.state.sql.exec("CREATE TEMP TABLE p34_supervision_writes (bytes INTEGER NOT NULL)");
 
@@ -1405,7 +1585,11 @@ describe("P34 runner supervision", () => {
                 const record = event === "DELETE" ? "OLD" : "NEW";
 
                 const bytes = Arr.join(
-                  Arr.map(columns, ({ name }) => `coalesce(length(CAST(${record}.${quote(String(name))} AS BLOB)),0)`),
+                  Arr.map(
+                    columns,
+                    ({ name }) =>
+                      `coalesce(length(CAST(${record}.${quote(String(name))} AS BLOB)),0)`,
+                  ),
                   " + ",
                 );
 
@@ -1420,7 +1604,9 @@ describe("P34 runner supervision", () => {
               Effect.gen(function* () {
                 w.state.sql.exec("DELETE FROM p34_supervision_writes");
                 yield* good(n);
-                const [row] = w.state.sql.exec("SELECT coalesce(sum(bytes),0) AS bytes FROM p34_supervision_writes");
+                const [row] = w.state.sql.exec(
+                  "SELECT coalesce(sum(bytes),0) AS bytes FROM p34_supervision_writes",
+                );
 
                 return Number(row?.bytes);
               });
@@ -1436,39 +1622,55 @@ describe("P34 runner supervision", () => {
             const afterFifty = yield* measure(51);
 
             const recovery = () =>
-              RecoveryStore.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
+              RecoveryStore.layer(w.state.sql, {
+                name: NAME,
+                capacity: 1024 ** 3,
+                schema: Supervision,
+              });
 
             w.reopen();
             yield* Effect.gen(function* () {
               const r = yield* ProgramRunner;
-              expect(yield* r.msg(w.input(goodId(1), { ...Tag.cases.add.make({}), n: 2 }))).toMatchObject({
+              expect(
+                yield* r.msg(w.input(goodId(1), { ...Tag.cases.add.make({}), n: 2 })),
+              ).toMatchObject({
                 _tag: "refused",
                 reason: "id_reused",
               });
-              expect(yield* r.msg(w.input(goodId(1), { ...Tag.cases.add.make({}), n: 1 }))).toMatchObject({
+              expect(
+                yield* r.msg(w.input(goodId(1), { ...Tag.cases.add.make({}), n: 1 })),
+              ).toMatchObject({
                 _tag: "accepted",
                 pos: 1,
               });
             }).pipe(Effect.provide(w.layer()));
             expect(
-              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(Effect.provide(recovery())),
+              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(
+                Effect.provide(recovery()),
+              ),
             ).toMatchObject({ tries: 1, errors: ["TypeError"], result: null });
             yield* ProgramRunner.use((r) => failed(r.msg(poison))).pipe(Effect.provide(w.layer()));
             w.reopen();
             expect(
-              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(Effect.provide(recovery())),
+              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(
+                Effect.provide(recovery()),
+              ),
             ).toMatchObject({ tries: 2, errors: ["TypeError", "RangeError"], result: null });
             yield* recover(w);
-            expect(yield* ProgramRunner.use((r) => r.msg(poison)).pipe(Effect.provide(w.layer()))).toMatchObject({
+            expect(
+              yield* ProgramRunner.use((r) => r.msg(poison)).pipe(Effect.provide(w.layer())),
+            ).toMatchObject({
               _tag: "refused",
               reason: "dead",
             });
             w.reopen();
-            expect(yield* RecoveryStore.use((s) => s.input(poison.id)).pipe(Effect.provide(recovery()))).toEqual(
-              poison,
-            );
             expect(
-              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(Effect.provide(recovery())),
+              yield* RecoveryStore.use((s) => s.input(poison.id)).pipe(Effect.provide(recovery())),
+            ).toEqual(poison);
+            expect(
+              yield* RecoveryStore.use((s) => s.receipt(poison.id)).pipe(
+                Effect.provide(recovery()),
+              ),
             ).toMatchObject({
               tries: 3,
               errors: ["TypeError", "RangeError", "TypeError"],
@@ -1480,14 +1682,19 @@ describe("P34 runner supervision", () => {
               expect(
                 yield* r.msg({
                   ...poison,
-                  envelope: { ...poison.envelope, input: { ...Tag.cases.poison.make({}), key: "changed" } },
+                  envelope: {
+                    ...poison.envelope,
+                    input: { ...Tag.cases.poison.make({}), key: "changed" },
+                  },
                 }),
               ).toMatchObject({ _tag: "refused", reason: "id_reused" });
               expect(w.controls.steps).toEqual([value, value, value]);
               expect(Arr.map(yield* inbox, (row) => row.id)).toEqual(
                 Array.from({ length: 51 }, (_, n) => goodId(n + 1)),
               );
-              expect(Arr.map(yield* dead, (row) => row.body)).toMatchObject([{ m: poison.id, tries: 3 }]);
+              expect(Arr.map(yield* dead, (row) => row.body)).toMatchObject([
+                { m: poison.id, tries: 3 },
+              ]);
             }).pipe(Effect.provide(w.layer()));
             // Fixed-width IDs and identical good bodies. Allow 256 bytes for decimal
             // metadata gaining digits across all writes; never an allowance per old letter.
@@ -1534,24 +1741,26 @@ describe("P34 runner supervision", () => {
         }).pipe(Effect.provide(w.layer()));
       }),
   );
-  it.effect("p25 p80 plant, append before preparation or return refusal: first two throws stay unaccepted", () =>
-    Effect.gen(function* () {
-      const w = world();
-      yield* w.boot;
+  it.effect(
+    "p25 p80 plant, append before preparation or return refusal: first two throws stay unaccepted",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* w.boot;
 
-      for (let n = 0; n < 2; n++) {
-        yield* Effect.gen(function* () {
-          const r = yield* ProgramRunner;
-          yield* failed(r.msg(w.input()));
-          expect(yield* inbox).toEqual([]);
-          expect(yield* ProcessStore.use((s) => s.load)).toBeNull();
-          expect(w.controls.cmds).toBe(0);
-          expect(Arr.filter(yield* lives, (row) => row._tag === "exited")).toHaveLength(n + 1);
-        }).pipe(Effect.provide(w.layer()));
-        w.reopen();
-        yield* recover(w);
-      }
-    }),
+        for (let n = 0; n < 2; n++) {
+          yield* Effect.gen(function* () {
+            const r = yield* ProgramRunner;
+            yield* failed(r.msg(w.input()));
+            expect(yield* inbox).toEqual([]);
+            expect(yield* ProcessStore.use((s) => s.load)).toBeNull();
+            expect(w.controls.cmds).toBe(0);
+            expect(Arr.filter(yield* lives, (row) => row._tag === "exited")).toHaveLength(n + 1);
+          }).pipe(Effect.provide(w.layer()));
+          w.reopen();
+          yield* recover(w);
+        }
+      }),
   );
 
   it.effect.prop(
@@ -1624,8 +1833,15 @@ describe("P34 runner supervision", () => {
               expect(
                 yield* Effect.gen(function* () {
                   return yield* (yield* S).input(value);
-                }).pipe(Effect.provide(S.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }))),
-              ).toMatchObject({ id: value, envelope: { input: { ...Tag.cases.poison.make({}), key: value } } });
+                }).pipe(
+                  Effect.provide(
+                    S.layer(w.state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision }),
+                  ),
+                ),
+              ).toMatchObject({
+                id: value,
+                envelope: { input: { ...Tag.cases.poison.make({}), key: value } },
+              });
             }).pipe(Effect.provide(w.layer()));
           }),
         { concurrency: 1, discard: true },
@@ -1650,11 +1866,18 @@ describe("P34 runner supervision", () => {
             yield* w.boot;
 
             for (const id of [value, "b", value]) {
-              yield* ProgramRunner.use((r) => failed(r.msg(w.input(id)))).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => failed(r.msg(w.input(id)))).pipe(
+                Effect.provide(w.layer()),
+              );
               w.reopen();
               yield* recover(w);
               yield* ProgramRunner.use((r) =>
-                r.msg(w.input(`good-${id}-${w.controls.steps.length}`, { ...Tag.cases.add.make({}), n: 1 })),
+                r.msg(
+                  w.input(`good-${id}-${w.controls.steps.length}`, {
+                    ...Tag.cases.add.make({}),
+                    n: 1,
+                  }),
+                ),
               ).pipe(Effect.provide(w.layer()));
             }
 
@@ -1664,7 +1887,9 @@ describe("P34 runner supervision", () => {
                 _tag: "refused",
                 reason: "dead",
               });
-              expect(Arr.map(yield* dead, (row) => row.body)).toMatchObject([{ m: value, tries: 3 }]);
+              expect(Arr.map(yield* dead, (row) => row.body)).toMatchObject([
+                { m: value, tries: 3 },
+              ]);
               expect(Arr.filter(w.controls.steps, (id) => id === "b")).toHaveLength(1);
             }).pipe(Effect.provide(w.layer()));
           }),
@@ -1673,27 +1898,29 @@ describe("P34 runner supervision", () => {
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
 
-  it.effect("p80 plant, early or duplicate alarm: exactly one successor starts when the saved deadline arrives", () =>
-    Effect.gen(function* () {
-      const w = world();
-      yield* w.boot;
-      yield* Effect.gen(function* () {
-        const r = yield* ProgramRunner;
-        yield* failed(r.msg(w.input()));
-        expect(w.alarms.at(-1)).toBe(100);
-        const loads = w.controls.loads;
-        yield* TestClock.setTime(99);
-        yield* r.due(99);
-        expect(w.controls.loads).toBe(loads);
-        expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toEqual([]);
-        yield* TestClock.setTime(100);
-        yield* r.due(100);
-        yield* r.due(100);
-        expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toMatchObject([
-          { body: { after: A, process: B } },
-        ]);
-      }).pipe(Effect.provide(w.layer()));
-    }),
+  it.effect(
+    "p80 plant, early or duplicate alarm: exactly one successor starts when the saved deadline arrives",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* w.boot;
+        yield* Effect.gen(function* () {
+          const r = yield* ProgramRunner;
+          yield* failed(r.msg(w.input()));
+          expect(w.alarms.at(-1)).toBe(100);
+          const loads = w.controls.loads;
+          yield* TestClock.setTime(99);
+          yield* r.due(99);
+          expect(w.controls.loads).toBe(loads);
+          expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toEqual([]);
+          yield* TestClock.setTime(100);
+          yield* r.due(100);
+          yield* r.due(100);
+          expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toMatchObject([
+            { body: { after: A, process: B } },
+          ]);
+        }).pipe(Effect.provide(w.layer()));
+      }),
   );
 
   it.effect.prop(
@@ -1776,9 +2003,9 @@ describe("P34 runner supervision", () => {
           Effect.gen(function* () {
             const w = world();
             yield* w.boot;
-            yield* ProgramRunner.use((r) => r.msg(w.input("good", { ...Tag.cases.add.make({}), n: 7 }))).pipe(
-              Effect.provide(w.layer()),
-            );
+            yield* ProgramRunner.use((r) =>
+              r.msg(w.input("good", { ...Tag.cases.add.make({}), n: 7 })),
+            ).pipe(Effect.provide(w.layer()));
             let before: unknown;
             yield* Effect.gen(function* () {
               const saved = yield* ProcessStore.use((s) => s.load);
@@ -1805,73 +2032,81 @@ describe("P34 runner supervision", () => {
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 3, full: 12 }) } },
   );
 
-  it.effect("p80 plant, resend wakes down or moves until: no load, step or start before saved deadline", () =>
-    Effect.gen(function* () {
-      const w = world();
-      yield* w.boot;
-      yield* ProcessStore.use((s) => s.load).pipe(
-        Effect.flatMap((saved) => accepted("saved", { ...Tag.cases.add.make({}), n: 1 }, saved)),
-        Effect.provide(w.layer()),
-      );
-      w.controls.savedThrows = true;
-      yield* ProgramRunner.use((r) => failed(r.open("wake"))).pipe(Effect.provide(w.layer()));
-      const loads = w.controls.loads;
-      const rows = yield* lives.pipe(Effect.provide(w.manager()));
-      // P34 amendment: one saved failure is inside the restart budget, so it writes no down;
-      // the saved wait is the backoff's.
-      expect(Arr.filter(rows, (row) => row._tag === "down")).toEqual([]);
-      const until = w.alarms.at(-1);
-      expect(until).toBe(policy.backoff.minMs);
-      w.reopen();
-      yield* Effect.gen(function* () {
-        const r = yield* ProgramRunner;
-
-        for (let n = 0; n < 3; n++) {
-          yield* Effect.exit(r.msg(w.input()));
-        }
-
-        expect(w.controls.loads).toBe(loads);
-        expect(w.controls.steps).toEqual([]);
-        expect(yield* lives).toEqual(rows);
-        expect(w.alarms.at(-1)).toBe(until);
-      }).pipe(Effect.provide(w.layer()));
-    }),
-  );
-
-  it.effect("wake probe plant, constructor means crash: idle or absent marker keeps the live ID", () =>
-    Effect.gen(function* () {
-      const w = world();
-      yield* w.boot;
-
-      for (const mark of [false, true]) {
-        if (mark) {
-          yield* ProcessStore.use((s) => s.activity(Activity.cases.idle.make({ process: A }))).pipe(
-            Effect.provide(w.layer()),
-          );
-        }
-
+  it.effect(
+    "p80 plant, resend wakes down or moves until: no load, step or start before saved deadline",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* w.boot;
+        yield* ProcessStore.use((s) => s.load).pipe(
+          Effect.flatMap((saved) => accepted("saved", { ...Tag.cases.add.make({}), n: 1 }, saved)),
+          Effect.provide(w.layer()),
+        );
+        w.controls.savedThrows = true;
+        yield* ProgramRunner.use((r) => failed(r.open("wake"))).pipe(Effect.provide(w.layer()));
+        const loads = w.controls.loads;
+        const rows = yield* lives.pipe(Effect.provide(w.manager()));
+        // P34 amendment: one saved failure is inside the restart budget, so it writes no down;
+        // the saved wait is the backoff's.
+        expect(Arr.filter(rows, (row) => row._tag === "down")).toEqual([]);
+        const until = w.alarms.at(-1);
+        expect(until).toBe(policy.backoff.minMs);
         w.reopen();
         yield* Effect.gen(function* () {
-          yield* ProgramRunner.use((r) => r.open("wake"));
-          expect(yield* ProcessManager.use((p) => p.info)).toMatchObject([{ process: A }]);
-          expect(Arr.filter(yield* lives, (row) => ["exited", "restarted"].includes(row._tag))).toEqual([]);
+          const r = yield* ProgramRunner;
+
+          for (let n = 0; n < 3; n++) {
+            yield* Effect.exit(r.msg(w.input()));
+          }
+
+          expect(w.controls.loads).toBe(loads);
+          expect(w.controls.steps).toEqual([]);
+          expect(yield* lives).toEqual(rows);
+          expect(w.alarms.at(-1)).toBe(until);
         }).pipe(Effect.provide(w.layer()));
-      }
-    }),
+      }),
   );
 
-  it.effect("wake probe plant, startup-only handler: caught throw exits before runner reconstruction", () =>
-    Effect.gen(function* () {
-      const w = world();
-      yield* w.boot;
-      yield* Effect.gen(function* () {
-        const r = yield* ProgramRunner;
-        yield* failed(r.msg(w.input()));
-        expect(yield* ProcessManager.use((p) => p.isLive(A))).toBe(false);
-        expect(Arr.filter(yield* lives, (row) => row._tag === "exited")).toHaveLength(1);
-        expect(w.alarms.at(-1)).toBe(100);
-      }).pipe(Effect.provide(w.layer()));
-    }),
+  it.effect(
+    "wake probe plant, constructor means crash: idle or absent marker keeps the live ID",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* w.boot;
+
+        for (const mark of [false, true]) {
+          if (mark) {
+            yield* ProcessStore.use((s) =>
+              s.activity(Activity.cases.idle.make({ process: A })),
+            ).pipe(Effect.provide(w.layer()));
+          }
+
+          w.reopen();
+          yield* Effect.gen(function* () {
+            yield* ProgramRunner.use((r) => r.open("wake"));
+            expect(yield* ProcessManager.use((p) => p.info)).toMatchObject([{ process: A }]);
+            expect(
+              Arr.filter(yield* lives, (row) => ["exited", "restarted"].includes(row._tag)),
+            ).toEqual([]);
+          }).pipe(Effect.provide(w.layer()));
+        }
+      }),
+  );
+
+  it.effect(
+    "wake probe plant, startup-only handler: caught throw exits before runner reconstruction",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* w.boot;
+        yield* Effect.gen(function* () {
+          const r = yield* ProgramRunner;
+          yield* failed(r.msg(w.input()));
+          expect(yield* ProcessManager.use((p) => p.isLive(A))).toBe(false);
+          expect(Arr.filter(yield* lives, (row) => row._tag === "exited")).toHaveLength(1);
+          expect(w.alarms.at(-1)).toBe(100);
+        }).pipe(Effect.provide(w.layer()));
+      }),
   );
 
   it.effect(
@@ -1880,9 +2115,9 @@ describe("P34 runner supervision", () => {
       Effect.gen(function* () {
         const w = world();
         yield* w.boot;
-        yield* ProgramRunner.use((r) => r.msg(w.input("accepted", { ...Tag.cases.add.make({}), n: 7 }))).pipe(
-          Effect.provide(w.layer()),
-        );
+        yield* ProgramRunner.use((r) =>
+          r.msg(w.input("accepted", { ...Tag.cases.add.make({}), n: 7 })),
+        ).pipe(Effect.provide(w.layer()));
         yield* ProcessStore.use((s) =>
           s.save({
             saved: { v: 999, build: BUILD, after: 0, model: { rejected: true } },
@@ -1919,59 +2154,74 @@ describe("P34 runner supervision", () => {
 
 describe("P34 amendment, 2026-11-08: down only at the brake; a program's own maxDeliveries", () => {
   const decodeUntil = Schema.decodeUnknownSync(Schema.Struct({ until: Schema.Int }));
-  const restartedRows = lives.pipe(Effect.map((rows) => Arr.filter(rows, (row) => row._tag === "restarted").length));
+  const restartedRows = lives.pipe(
+    Effect.map((rows) => Arr.filter(rows, (row) => row._tag === "restarted").length),
+  );
 
   it("p80 plant, down after one crash: the runner writes down only on the crash that trips the brake, and no successor starts before its wait", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: policy.intensity + 1 }), fc.uuid(), (crashes, id) =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const w = world();
-            yield* w.boot;
-            let now = 0;
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: policy.intensity + 1 }),
+        fc.uuid(),
+        (crashes, id) =>
+          Effect.runPromise(
+            Effect.gen(function* () {
+              const w = world();
+              yield* w.boot;
+              let now = 0;
 
-            for (let n = 1; n <= crashes; n++) {
-              // A different letter each time: each crash is one fresh throw, never a dead letter.
-              yield* ProgramRunner.use((r) => failed(r.msg(w.input(`poison-${n}-${id}`)))).pipe(
-                Effect.provide(w.layer()),
-              );
-              const rows = yield* lives.pipe(Effect.provide(w.manager()));
-              const downs = Arr.filter(rows, (row) => row._tag === "down");
-              const deadline = w.alarms.at(-1);
-              expect(deadline, `crash ${n} schedules its successor`).toBeTypeOf("number");
+              for (let n = 1; n <= crashes; n++) {
+                // A different letter each time: each crash is one fresh throw, never a dead letter.
+                yield* ProgramRunner.use((r) => failed(r.msg(w.input(`poison-${n}-${id}`)))).pipe(
+                  Effect.provide(w.layer()),
+                );
+                const rows = yield* lives.pipe(Effect.provide(w.manager()));
+                const downs = Arr.filter(rows, (row) => row._tag === "down");
+                const deadline = w.alarms.at(-1);
+                expect(deadline, `crash ${n} schedules its successor`).toBeTypeOf("number");
 
-              if (n <= policy.intensity) {
-                expect(downs, `crash ${n} is inside the restart budget`).toEqual([]);
-                const wait = Math.min(policy.backoff.minMs * 2 ** (n - 1), policy.backoff.maxMs);
-                expect(deadline, "the saved wait is the backoff").toBe(now + wait);
-              } else {
-                expect(downs, `crash ${n} trips the brake`).toHaveLength(1);
-                expect(deadline).toBe(decodeUntil(downs[0]!.body).until);
-                const process = PIDS[n - 1]!;
-                const before = { process, reason: "step", crashes: n, until: deadline };
-                expect(downs[0]).toMatchObject({ id: JSON.stringify(["down", process, before]), body: before });
+                if (n <= policy.intensity) {
+                  expect(downs, `crash ${n} is inside the restart budget`).toEqual([]);
+                  const wait = Math.min(policy.backoff.minMs * 2 ** (n - 1), policy.backoff.maxMs);
+                  expect(deadline, "the saved wait is the backoff").toBe(now + wait);
+                } else {
+                  expect(downs, `crash ${n} trips the brake`).toHaveLength(1);
+                  expect(deadline).toBe(decodeUntil(downs[0]!.body).until);
+                  const process = PIDS[n - 1]!;
+                  const before = { process, reason: "step", crashes: n, until: deadline };
+                  expect(downs[0]).toMatchObject({
+                    id: JSON.stringify(["down", process, before]),
+                    body: before,
+                  });
+                }
+
+                const before = yield* restartedRows.pipe(Effect.provide(w.manager()));
+                w.reopen();
+                yield* TestClock.setTime(deadline! - 1);
+                yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline! - 1))).pipe(
+                  Effect.provide(w.layer()),
+                );
+                expect(
+                  yield* restartedRows.pipe(Effect.provide(w.manager())),
+                  "no successor before the wait",
+                ).toBe(before);
+                w.reopen();
+                yield* TestClock.setTime(deadline!);
+                yield* ProgramRunner.use((r) => r.due(deadline!)).pipe(Effect.provide(w.layer()));
+                expect(
+                  yield* restartedRows.pipe(Effect.provide(w.manager())),
+                  "one successor when the wait is due",
+                ).toBe(before + 1);
+                now = deadline!;
               }
 
-              const before = yield* restartedRows.pipe(Effect.provide(w.manager()));
-              w.reopen();
-              yield* TestClock.setTime(deadline! - 1);
-              yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline! - 1))).pipe(Effect.provide(w.layer()));
-              expect(yield* restartedRows.pipe(Effect.provide(w.manager())), "no successor before the wait").toBe(
-                before,
+              const downs = Arr.filter(
+                yield* lives.pipe(Effect.provide(w.manager())),
+                (row) => row._tag === "down",
               );
-              w.reopen();
-              yield* TestClock.setTime(deadline!);
-              yield* ProgramRunner.use((r) => r.due(deadline!)).pipe(Effect.provide(w.layer()));
-              expect(yield* restartedRows.pipe(Effect.provide(w.manager())), "one successor when the wait is due").toBe(
-                before + 1,
-              );
-              now = deadline!;
-            }
-
-            const downs = Arr.filter(yield* lives.pipe(Effect.provide(w.manager())), (row) => row._tag === "down");
-            expect(downs).toHaveLength(crashes > policy.intensity ? 1 : 0);
-          }).pipe(Effect.provide(TestClock.layer())),
-        ),
+              expect(downs).toHaveLength(crashes > policy.intensity ? 1 : 0);
+            }).pipe(Effect.provide(TestClock.layer())),
+          ),
       ),
       {
         seed: 119120,
@@ -2006,7 +2256,9 @@ describe("P34 amendment, 2026-11-08: down only at the brake; a program's own max
             const letter = w.input(id);
 
             for (let n = 1; n < expected; n++) {
-              yield* ProgramRunner.use((r) => failed(r.msg(letter))).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => failed(r.msg(letter))).pipe(
+                Effect.provide(w.layer()),
+              );
               w.reopen();
               yield* recover(w);
             }
@@ -2019,7 +2271,9 @@ describe("P34 amendment, 2026-11-08: down only at the brake; a program's own max
               });
               expect(yield* r.msg(letter)).toMatchObject({ _tag: "refused", reason: "dead" });
               expect(w.controls.steps).toEqual(Array.from({ length: expected }, () => id));
-              const errors = Array.from({ length: expected }, (_, n) => (n === 1 ? "RangeError" : "TypeError"));
+              const errors = Array.from({ length: expected }, (_, n) =>
+                n === 1 ? "RangeError" : "TypeError",
+              );
               const rows = yield* dead;
               expect(Arr.map(rows, (row) => row.body)).toMatchObject([
                 { m: id, tries: expected, limit: expected, errors },
@@ -2029,7 +2283,10 @@ describe("P34 amendment, 2026-11-08: down only at the brake; a program's own max
               const started = Option.getOrUndefined(
                 Arr.findFirst(
                   Arr.map(
-                    Arr.filter(yield* lives, (row) => row._tag === "started" && row.by === brain().by),
+                    Arr.filter(
+                      yield* lives,
+                      (row) => row._tag === "started" && row.by === brain().by,
+                    ),
                     (row) => Schema.decodeUnknownSync(ProcessEvent.cases.started)(valueFor(row)),
                   ),
                   (event) => event.process === process,
@@ -2064,7 +2321,11 @@ describe("P34 amendment, 2026-11-08: down only at the brake; a program's own max
 
 describe("P34c slice 1: the runner records each exit's structured reason", () => {
   /** A wide restart budget, so a walk measures reasons and never trips the brake. */
-  const roomy = { intensity: 32, periodMs: 1_000_000, backoff: { minMs: 1, maxMs: 1, resetAfterMs: 1_000_000 } };
+  const roomy = {
+    intensity: 32,
+    periodMs: 1_000_000,
+    backoff: { minMs: 1, maxMs: 1, resetAfterMs: 1_000_000 },
+  };
   const SENTINEL = "~private-message~";
 
   type RunnerMove = "fresh" | "saved" | "interrupt" | "restart" | "restart_again" | "reopen";
@@ -2078,7 +2339,10 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
   const Tape = fc.array(Cell, { minLength: 3, maxLength: 8 });
 
   /** The exits and restarts the fold expects, from its own moves alone. */
-  type Expected = { exits: Array<{ process: string; reason: ExitReason }>; restarts: Array<string> };
+  type Expected = {
+    exits: Array<{ process: string; reason: ExitReason }>;
+    restarts: Array<string>;
+  };
 
   const walk =
     (moves: ReadonlyArray<RunnerMove>, done: Set<RunnerMove>) =>
@@ -2098,13 +2362,17 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
         yield* good;
 
         const watch = (target: string) =>
-          ProcessManager.use((p) => p.monitor(`watch:${target}`, target, from())).pipe(Effect.provide(w.manager()));
+          ProcessManager.use((p) => p.monitor(`watch:${target}`, target, from())).pipe(
+            Effect.provide(w.manager()),
+          );
 
         yield* watch(process);
 
         /** The successor the runner's recovery starts, read from the ledger the runner wrote. */
         const successor = Effect.gen(function* () {
-          const status = yield* ProcessManager.use((p) => p.status(NAME)).pipe(Effect.provide(w.manager()));
+          const status = yield* ProcessManager.use((p) => p.status(NAME)).pipe(
+            Effect.provide(w.manager()),
+          );
           expect(status.state._tag, "recovery leaves a live successor").toBe("live");
           expect(status.state.process, "a successor has a new process ID").not.toBe(process);
           process = status.state.process;
@@ -2121,12 +2389,15 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
           const options = Arr.filter(
             moves,
             (move) =>
-              (move !== "restart_again" || expected.restarts.length > 0) && (move !== "saved" || checkpoint !== null),
+              (move !== "restart_again" || expected.restarts.length > 0) &&
+              (move !== "saved" || checkpoint !== null),
           );
 
           const move = options[cell.move % options.length]!;
 
-          const crashed = (phase: ExitReason extends infer R ? (R extends { phase: infer P } ? P : never) : never) =>
+          const crashed = (
+            phase: ExitReason extends infer R ? (R extends { phase: infer P } ? P : never) : never,
+          ) =>
             phase === "interrupted"
               ? ExitReason.cases.crashed.make({ phase })
               : ExitReason.cases.crashed.make({ phase, error: cell.error });
@@ -2156,9 +2427,10 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
                   box.send(NAME, id, { ...Tag.cases.add.make({}), n: 1 }, from()),
                 );
 
-                expect(saved !== null && sent._tag === "placed", "the saved letter is placed behind a checkpoint").toBe(
-                  true,
-                );
+                expect(
+                  saved !== null && sent._tag === "placed",
+                  "the saved letter is placed behind a checkpoint",
+                ).toBe(true);
 
                 if (saved !== null && sent._tag === "placed") {
                   yield* own.save(saved, [{ id, rev: sent.rev, pos: sent.pos }]);
@@ -2167,7 +2439,9 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
               w.controls.savedThrows = true;
               w.controls.error = { name: cell.error, message: cell.message };
               w.reopen();
-              yield* ProgramRunner.use((r) => Effect.exit(r.open("saved"))).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => Effect.exit(r.open("saved"))).pipe(
+                Effect.provide(w.layer()),
+              );
               w.controls.savedThrows = false;
               expected.exits.push({ process, reason: crashed("saved_letter") });
               yield* recover(w);
@@ -2177,12 +2451,18 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
 
             case "interrupt": {
               // The object ended mid-step: its stepping marker is all that survives the reopen.
-              const marker = Activity.cases.stepping.make({ process, letter: `cut-${++letters}`, build: BUILD });
+              const marker = Activity.cases.stepping.make({
+                process,
+                letter: `cut-${++letters}`,
+                build: BUILD,
+              });
               yield* ProcessStore.use((store) =>
                 Effect.flatMap(store.select(process), (own) => own.activity(marker)),
               ).pipe(Effect.provide(w.layer()));
               w.reopen();
-              yield* ProgramRunner.use((r) => Effect.exit(r.open("interrupted"))).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => Effect.exit(r.open("interrupted"))).pipe(
+                Effect.provide(w.layer()),
+              );
               expected.exits.push({ process, reason: crashed("interrupted") });
               yield* recover(w);
               yield* successor;
@@ -2191,7 +2471,9 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
 
             case "restart": {
               const id = `restart-${++letters}`;
-              yield* ProgramRunner.use((r) => r.restart({ id, build: BUILD })).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => r.restart({ id, build: BUILD })).pipe(
+                Effect.provide(w.layer()),
+              );
               expected.exits.push({ process, reason: SHUTDOWN });
               expected.restarts.push(id);
               yield* successor;
@@ -2201,7 +2483,9 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
             case "restart_again": {
               // A retried request answers from saved work: no second exit, no second successor.
               const id = expected.restarts[cell.move % expected.restarts.length]!;
-              yield* ProgramRunner.use((r) => r.restart({ id, build: BUILD })).pipe(Effect.provide(w.layer()));
+              yield* ProgramRunner.use((r) => r.restart({ id, build: BUILD })).pipe(
+                Effect.provide(w.layer()),
+              );
               break;
             }
 
@@ -2223,20 +2507,28 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
             ({ process, reason }) => ({ process, reason }),
           );
 
-          expect(exits, "each exit holds its producer's phase and captured class").toEqual(expected.exits);
+          expect(exits, "each exit holds its producer's phase and captured class").toEqual(
+            expected.exits,
+          );
 
           const restarted = Arr.map(
             Arr.filter(rows, (row) => row._tag === "restarted"),
             (row) => valueFor(row),
           );
 
-          expect(restarted, "a person's restart keeps its request's reason for starting again").toHaveLength(
-            expected.restarts.length + Arr.filter(expected.exits, (e) => e.reason._tag === "crashed").length,
+          expect(
+            restarted,
+            "a person's restart keeps its request's reason for starting again",
+          ).toHaveLength(
+            expected.restarts.length +
+              Arr.filter(expected.exits, (e) => e.reason._tag === "crashed").length,
           );
 
           const signals = Arr.map(
             Arr.map(
-              yield* read(`client:${brain().recipient.client}/inbox`).pipe(Effect.provide(w.manager())),
+              yield* read(`client:${brain().recipient.client}/inbox`).pipe(
+                Effect.provide(w.manager()),
+              ),
               // SAFETY: each row of a client's inbox here is a DOWN letter, its value `{ m }`.
               (row) => valueFor(row) as { m: typeof Down.Type },
             ),
@@ -2254,13 +2546,18 @@ describe("P34c slice 1: the runner records each exit's structured reason", () =>
             Arr.filter(w.ledger.rows(), (row) => row._tag === "send"),
           ]);
 
-          expect(Str.includes(SENTINEL)(serialized), "no exception message in exit facts or monitor payloads").toBe(
-            false,
-          );
+          expect(
+            Str.includes(SENTINEL)(serialized),
+            "no exception message in exit facts or monitor payloads",
+          ).toBe(false);
         }
       }).pipe(Effect.provide(TestClock.layer()));
 
-  const law = (name: string, moves: ReadonlyArray<RunnerMove>, required: ReadonlyArray<RunnerMove>) =>
+  const law = (
+    name: string,
+    moves: ReadonlyArray<RunnerMove>,
+    required: ReadonlyArray<RunnerMove>,
+  ) =>
     it(
       name,
       async () => {

@@ -5,6 +5,7 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Clock, Deferred, Effect, Exit, Fiber, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Process, Program } from "./index.ts";
 import { between, tracing } from "./laws/support.test-support.ts";
 import {
@@ -74,7 +75,11 @@ it.effect.prop(
       const first = yield* life(timers(lab)(), opened);
 
       yield* first.send(
-        Act.make({ id: 0, calls: [{ _tag: "pause" }, { _tag: "start", label: 0, when }], end: "waitOnce" }),
+        Act.make({
+          id: 0,
+          calls: [{ _tag: "pause" }, { _tag: "start", label: 0, when }],
+          end: "waitOnce",
+        }),
       );
       yield* Deferred.await(lab.paused);
       // (the clock moves inside the step, before the call)
@@ -127,7 +132,10 @@ it.effect.prop(
       expect(lab.fired, "nothing has come one millisecond early").toEqual([]);
 
       yield* TestClock.adjust(1);
-      yield* until(() => lab.fired.length > 0, "the timeout came at its point, with no message sent");
+      yield* until(
+        () => lab.fired.length > 0,
+        "the timeout came at its point, with no message sent",
+      );
 
       expect(
         lab.fired.map((fired) => [fired.ref, fired.at]),
@@ -153,7 +161,9 @@ it.effect.prop(
       const opened = yield* memoryPlace;
       const zero = yield* now;
       const steps = plan(script, zero);
-      const labels = steps.flatMap((step) => step.calls).filter((call) => call._tag === "start").length;
+      const labels = steps
+        .flatMap((step) => step.calls)
+        .filter((call) => call._tag === "start").length;
       const tied = tieSteps(tie, zero + steps.reduce((sum, step) => sum + step.move, 0), labels);
       const all: ReadonlyArray<Planned> = [...steps, ...tied];
       const want = model(all, zero);
@@ -162,7 +172,9 @@ it.effect.prop(
       yield* runPlanned(all, one, adjust);
 
       expect(firedLabels(lab), "the timeouts, in the model's order").toEqual(want.fired);
-      expect(new Set(lab.fired.map((fired) => fired.ref)).size, "each ref at most once").toBe(lab.fired.length);
+      expect(new Set(lab.fired.map((fired) => fired.ref)).size, "each ref at most once").toBe(
+        lab.fired.length,
+      );
       const tiedLabels = new Set(startOrder(tied));
 
       expect(
@@ -181,7 +193,9 @@ it.effect.prop(
 
 /** The labels of tied starts, in the order they were started. */
 const startOrder = (steps: ReadonlyArray<Planned>): ReadonlyArray<number> =>
-  steps.flatMap((step) => step.calls.flatMap((call) => (call._tag === "start" ? [call.label] : [])));
+  steps.flatMap((step) =>
+    step.calls.flatMap((call) => (call._tag === "start" ? [call.label] : [])),
+  );
 
 /**
  * The steps every T5 and T8 run adds after its drawn script, so each class is in every run: A and B far off, D at once; then a step that cancels
@@ -226,7 +240,9 @@ const withEpilogue = (script: Script) =>
     const opened = yield* memoryPlace;
     const zero = yield* now;
     const steps = plan(script, zero);
-    const labels = steps.flatMap((step) => step.calls).filter((call) => call._tag === "start").length;
+    const labels = steps
+      .flatMap((step) => step.calls)
+      .filter((call) => call._tag === "start").length;
     const moved = steps.reduce((sum, step) => sum + step.move, 0);
     const all = [...steps, ...epilogue(zero + moved, labels)];
     const one = yield* life(timers(lab)(), opened);
@@ -281,7 +297,9 @@ it.effect.prop(
       const [b, e] = [labels + 1, labels + 4];
 
       expect(firedLabels(lab), "the timeouts follow the model").toEqual(want.fired);
-      expect(firedLabels(lab).includes(e), "E, started in a step that failed, never fires").toBe(false);
+      expect(firedLabels(lab).includes(e), "E, started in a step that failed, never fires").toBe(
+        false,
+      );
       expect(firedLabels(lab).includes(b), "B, canceled in a step that failed, fires").toBe(true);
       expect(
         (yield* keptOn(opened)).timers.some((timer) => timer.ref === lab.refs.get(e)),
@@ -348,7 +366,10 @@ it.effect.prop(
       yield* two.shows(1);
 
       expect(runsOf(again, "init"), "the init ran again").toBe(2);
-      expect((yield* keptOn(place)).timers.length + again.fired.length, "one timer, kept or fired, not two").toBe(1);
+      expect(
+        (yield* keptOn(place)).timers.length + again.fired.length,
+        "one timer, kept or fired, not two",
+      ).toBe(1);
 
       yield* adjust(Math.max(0, pointOf(when, restartAt) - restartAt));
       yield* two.probe(2);
@@ -372,7 +393,9 @@ it.effect.prop(
 
       expect(seen.endedFired, "a name started again gets no timeout").toEqual([]);
       expect(seen.early, "the restarted child's timeout is not early").toEqual([]);
-      expect(seen.restarted, "the restarted child's timeout comes, with its ref and point").toEqual(seen.want);
+      expect(seen.restarted, "the restarted child's timeout comes, with its ref and point").toEqual(
+        seen.want,
+      );
     }).pipe(Effect.scoped),
   check(30),
 );
@@ -400,7 +423,11 @@ it.effect.prop(
       });
 
       yield* one.send(
-        Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }], end: "ok" }),
+        Act.make({
+          id: 0,
+          calls: [{ _tag: "start", label: 0, when: { _tag: "millis", n: length } }],
+          end: "ok",
+        }),
       );
       yield* one.probe(1);
       yield* TestClock.adjust(length);
@@ -452,18 +479,28 @@ it.effect.prop(
       const opened = yield* memoryPlace;
       const one = yield* life(timers(lab)(), opened);
 
-      yield* one.send(Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: bad }], end: "ok" }));
+      yield* one.send(
+        Act.make({ id: 0, calls: [{ _tag: "start", label: 0, when: bad }], end: "ok" }),
+      );
 
       const exit = yield* Fiber.await(one.fiber);
       const kept = yield* keptOn(opened);
 
-      expect(defectOf(exit), "(b) the call is a defect").toBe("a timer's length must be finite and not negative");
-      expect([kept.timers, kept.answered], "nothing is kept: no timer, no answer").toEqual([[], []]);
+      expect(defectOf(exit), "(b) the call is a defect").toBe(
+        "a timer's length must be finite and not negative",
+      );
+      expect([kept.timers, kept.answered], "nothing is kept: no timer, no answer").toEqual([
+        [],
+        [],
+      ]);
 
       // outside a step or an init
       // The calls as a caller from JavaScript reaches them, past the requirement the types hold.
       const start: (when: number) => Effect.Effect<unknown> = fromJavaScript(Process, "startTimer");
-      const cancel: (ref: string) => Effect.Effect<unknown> = fromJavaScript(Process, "cancelTimer");
+      const cancel: (ref: string) => Effect.Effect<unknown> = fromJavaScript(
+        Process,
+        "cancelTimer",
+      );
 
       for (const call of [start(1), cancel("a-ref")]) {
         expect(defectOf(yield* Effect.exit(call)), "a call outside a step or an init").toBe(
@@ -472,8 +509,10 @@ it.effect.prop(
       }
 
       // in outputs, past the types
-      const outputs: (schema: Schema.Top, output: () => Generator<unknown, number>) => (program: object) => Runnable =
-        fromJavaScript(Program, "outputs");
+      const outputs: (
+        schema: Schema.Top,
+        output: () => Generator<unknown, number>,
+      ) => (program: object) => Runnable = fromJavaScript(Program, "outputs");
       const inOutputs = outputs(Schema.Int, function* () {
         yield* start(1);
 
@@ -486,11 +525,15 @@ it.effect.prop(
         Effect.exit,
       );
 
-      expect(defectOf(shown), "a call in outputs").toBe("a timer was set outside a step or an init");
+      expect(defectOf(shown), "a call in outputs").toBe(
+        "a timer was set outside a step or an init",
+      );
 
       // a program built from JavaScript that does not take a Timeout
-      const inputs: (schema: Schema.Top, step: () => Effect.Effect<unknown>) => (program: object) => Runnable =
-        fromJavaScript(Program, "inputs");
+      const inputs: (
+        schema: Schema.Top,
+        step: () => Effect.Effect<unknown>,
+      ) => (program: object) => Runnable = fromJavaScript(Program, "inputs");
       const plain = inputs(Schema.Int, () => start(0))(Program.make("js-timers"))();
       const fired = yield* Stream.make(1).pipe(
         plain,
@@ -531,14 +574,17 @@ it.effect.prop(
       const first = yield* life(program(), opened, { traced });
 
       yield* first.send(
-        Program.deliver(Act.make({ id: 0, calls, end: "ok" }), { id: Program.DeliveryId.make("act-0") }),
+        Program.deliver(Act.make({ id: 0, calls, end: "ok" }), {
+          id: Program.DeliveryId.make("act-0"),
+        }),
       );
       yield* first.probe(1);
       yield* first.end;
 
       const spans = () => traced.spans();
       const step = spans().find(
-        (span) => span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "act-0",
+        (span) =>
+          span.name === "program.step" && span.attributes.get("kalfa.program.delivery") === "act-0",
       );
       const init = spans().find((span) => span.name === "program.init");
 
@@ -563,15 +609,22 @@ it.effect.prop(
 
       const timeoutSpans = spans().filter(
         (span) =>
-          span.name === "program.step" && String(span.attributes.get("kalfa.program.delivery")).startsWith("timer:"),
+          span.name === "program.step" &&
+          String(span.attributes.get("kalfa.program.delivery")).startsWith("timer:"),
       );
       const linkOf = (ref: string | undefined) =>
-        timeoutSpans.find((span) => span.attributes.get("kalfa.program.delivery") === `timer:${ref}`)?.links;
+        timeoutSpans.find(
+          (span) => span.attributes.get("kalfa.program.delivery") === `timer:${ref}`,
+        )?.links;
 
-      expect(linkOf(lab.refs.get(100)), "the init's timer links to the init's span").toEqual([init?.spanId]);
+      expect(linkOf(lab.refs.get(100)), "the init's timer links to the init's span").toEqual([
+        init?.spanId,
+      ]);
 
       for (let label = 1; label < starts; label += 1) {
-        expect(linkOf(lab.refs.get(label)), `timer ${label} links to its step's span`).toEqual([step?.spanId]);
+        expect(linkOf(lab.refs.get(label)), `timer ${label} links to its step's span`).toEqual([
+          step?.spanId,
+        ]);
       }
 
       expect(timeoutSpans.length, "one timeout step per timer not canceled").toBe(starts);

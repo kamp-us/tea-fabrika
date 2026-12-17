@@ -25,11 +25,11 @@ The lead's times, the three files run together with `--reporter=verbose`, in s. 
 once on this box (61.4 s) and got the same per-law times within 15%, so the numbers below take mine for the set file,
 where they give each E3 law alone.
 
-| File | Local sum s | CI median s | CI max s | CI median / local |
-| --- | ---: | ---: | ---: | ---: |
-| `Frontmatter.test.ts` | 66.4 | 96.5 | 144.3 | 1.45 |
-| `Frontmatter.set.test.ts` | 61.1 | 87.2 | 128.9 | 1.43 |
-| `Markdown.test.ts` | 41.6 | 50.8 | 74.8 | 1.22 |
+| File                      | Local sum s | CI median s | CI max s | CI median / local |
+| ------------------------- | ----------: | ----------: | -------: | ----------------: |
+| `Frontmatter.test.ts`     |        66.4 |        96.5 |    144.3 |              1.45 |
+| `Frontmatter.set.test.ts` |        61.1 |        87.2 |    128.9 |              1.43 |
+| `Markdown.test.ts`        |        41.6 |        50.8 |     74.8 |              1.22 |
 
 CI's max is about 1.5 times its median in all three. So a file stays under 30 s at CI's max when it is under about 14 s
 local, and under 30 s median when it is under about 20 s local. The plan aims at 15 s local or less for every file.
@@ -46,20 +46,19 @@ Per law, local s:
 ## Repeated work
 
 I looked at every slow law before planning a split. I measured with a scratch script outside the repo (not kept),
-which imports the test support files and runs the same calls the laws make, over the first 20 or 30 runs of seed
-119120.
+which imports the test support files and runs the same calls the laws make, over the first 20 or 30 runs of seed 119120.
 
-| Law | Where its time goes | Repeated work? |
-| --- | --- | --- |
-| F2 | Per 20 runs: `write` 0.45 s, the `anchored` check 0.90 s (yaml's `parseDocument`), everything else under 0.05 s. | Yes: the check composes a whole YAML document to look for one kind of token. Cut, see below. |
-| F1 | A `write` then a `read` per variant: the round trip is the claim. | No. |
-| F6 | Per 20 runs: the 122 `read` calls 1.03 s (the alias bomb 0.15 s of it), building the cases 0.16 s. | No. |
-| F11 | Per 20 runs: `write` 0.45 s, the CRLF `read` 1.06 s. Both are the claim. | No. |
-| M3 | Per 30 runs, four classes: `Markdown.parse` 2.77 s, `withoutPosition` 0.37 s, of which 0.22 s is building `Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))` again on each call. | Yes, small. Cut, see below. |
-| M6 | Per 30 runs: `Markdown.parse` 1.11 s, `locate` 0.05 s. | No. A line table for `locate` would save nothing worth a change. |
-| E5 | Its `set` calls, two per case; the cases differ in values, so `setOnce`'s answers from E2 do not apply. | No. |
-| E9 | One `set` on a fixed grid file per run. | Not in the test code. See `## Findings`, 2. |
-| E2, E3 | `setOnce` already shares each `set` answer between E2 and E3 within a file. | Already cut. The split must keep it working: see "The set file". |
+| Law    | Where its time goes                                                                                                                                                                                | Repeated work?                                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| F2     | Per 20 runs: `write` 0.45 s, the `anchored` check 0.90 s (yaml's `parseDocument`), everything else under 0.05 s.                                                                                   | Yes: the check composes a whole YAML document to look for one kind of token. Cut, see below. |
+| F1     | A `write` then a `read` per variant: the round trip is the claim.                                                                                                                                  | No.                                                                                          |
+| F6     | Per 20 runs: the 122 `read` calls 1.03 s (the alias bomb 0.15 s of it), building the cases 0.16 s.                                                                                                 | No.                                                                                          |
+| F11    | Per 20 runs: `write` 0.45 s, the CRLF `read` 1.06 s. Both are the claim.                                                                                                                           | No.                                                                                          |
+| M3     | Per 30 runs, four classes: `Markdown.parse` 2.77 s, `withoutPosition` 0.37 s, of which 0.22 s is building `Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))` again on each call. | Yes, small. Cut, see below.                                                                  |
+| M6     | Per 30 runs: `Markdown.parse` 1.11 s, `locate` 0.05 s.                                                                                                                                             | No. A line table for `locate` would save nothing worth a change.                             |
+| E5     | Its `set` calls, two per case; the cases differ in values, so `setOnce`'s answers from E2 do not apply.                                                                                            | No.                                                                                          |
+| E9     | One `set` on a fixed grid file per run.                                                                                                                                                            | Not in the test code. See `## Findings`, 2.                                                  |
+| E2, E3 | `setOnce` already shares each `set` answer between E2 and E3 within a file.                                                                                                                        | Already cut. The split must keep it working: see "The set file".                             |
 
 The long fixed pieces (`wide`) cost 20% to 25% of F2's and F11's work (`dataVariants(run.seeds, false)` against the
 default `true`). That is not cut here, since it changes which data a run draws. See `## Findings`, 1.
@@ -93,7 +92,8 @@ const anchored = (yaml: string): boolean => {
   let found = false;
   visit(parseDocument(yaml, { version: "1.2", schema: "core" }), {
     Node(_key, node) {
-      if (isAlias(node) || ((isScalar(node) || isCollection(node)) && node.anchor !== undefined)) found = true;
+      if (isAlias(node) || ((isScalar(node) || isCollection(node)) && node.anchor !== undefined))
+        found = true;
     },
   });
   return found;
@@ -159,13 +159,13 @@ How sure: 97%. The doubt is a yaml version whose lexer splits anchors differentl
 
 Each law body moves byte for byte, but for `anchored`.
 
-| File | Laws | What they claim | Local s |
-| --- | --- | --- | ---: |
-| `Frontmatter.test.ts` (stays) | F1 under S1 over the data variants, F1 pinned over the wide pieces, F9, F10 | write then read gives the data back under S1, and the readings this change states | 10.6 |
-| `Frontmatter.split.test.ts` | F1 under S1 over the bodies, F3, F4 | the body comes back byte for byte, the one split, and a file with no frontmatter | 10.1 |
-| `Frontmatter.shapes.test.ts` | F1 under S2, S3 and S3 date, S4, S5 | write then read gives the data back under each other shape | 13.3 |
-| `Frontmatter.form.test.ts` | F2, F11, F12, T4 (new) | the file's form, line ends that do not change data, and the span | 14.3 |
-| `Frontmatter.refused.test.ts` | F5, F6, F7, F8, F13 | what read and write refuse, and that refusing prints nothing | 12.3 |
+| File                          | Laws                                                                        | What they claim                                                                   | Local s |
+| ----------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------: |
+| `Frontmatter.test.ts` (stays) | F1 under S1 over the data variants, F1 pinned over the wide pieces, F9, F10 | write then read gives the data back under S1, and the readings this change states |    10.6 |
+| `Frontmatter.split.test.ts`   | F1 under S1 over the bodies, F3, F4                                         | the body comes back byte for byte, the one split, and a file with no frontmatter  |    10.1 |
+| `Frontmatter.shapes.test.ts`  | F1 under S2, S3 and S3 date, S4, S5                                         | write then read gives the data back under each other shape                        |    13.3 |
+| `Frontmatter.form.test.ts`    | F2, F11, F12, T4 (new)                                                      | the file's form, line ends that do not change data, and the span                  |    14.3 |
+| `Frontmatter.refused.test.ts` | F5, F6, F7, F8, F13                                                         | what read and write refuse, and that refusing prints nothing                      |    12.3 |
 
 F1 is six laws and 31.9 s, so it cannot sit in one file. It splits by shape, and each file's head names which F1 laws
 it holds. F2 at about 7 s is my estimate: 12.6 less the old check's 7.5 (the lead's profile) plus the lexer's quarter.
@@ -178,13 +178,13 @@ holds the generators.
 
 ### `Frontmatter.set.test.ts` into five files
 
-| File | Laws | What they claim | Local s |
-| --- | --- | --- | ---: |
-| `Frontmatter.set.test.ts` (stays) | E1, E2 and E3 over classes a to l (six laws), E2 and E3 pinned over the wide cases | the ticket's file, and every other byte kept and reading back, for the old forms | 11.4 |
-| `Frontmatter.set.values.test.ts` | E2 and E3 over classes m to p and q to v (twelve laws), E3 under S2, S3 and S5 | the same two claims for the styled and side files and the new values, and under typed Schemas | 11.9 |
-| `Frontmatter.set.body.test.ts` | E4 (three parts), E7, E8 | the body byte for byte, a refusal gives no text, and the span | 14.0 |
-| `Frontmatter.set.lines.test.ts` | E6 (three parts) | line breaks | 11.3 |
-| `Frontmatter.set.written.test.ts` | E5, E9 | values that change nothing give the same text, and how a new value is written | 12.5 |
+| File                              | Laws                                                                               | What they claim                                                                               | Local s |
+| --------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ------: |
+| `Frontmatter.set.test.ts` (stays) | E1, E2 and E3 over classes a to l (six laws), E2 and E3 pinned over the wide cases | the ticket's file, and every other byte kept and reading back, for the old forms              |    11.4 |
+| `Frontmatter.set.values.test.ts`  | E2 and E3 over classes m to p and q to v (twelve laws), E3 under S2, S3 and S5     | the same two claims for the styled and side files and the new values, and under typed Schemas |    11.9 |
+| `Frontmatter.set.body.test.ts`    | E4 (three parts), E7, E8                                                           | the body byte for byte, a refusal gives no text, and the span                                 |    14.0 |
+| `Frontmatter.set.lines.test.ts`   | E6 (three parts)                                                                   | line breaks                                                                                   |    11.3 |
+| `Frontmatter.set.written.test.ts` | E5, E9                                                                             | values that change nothing give the same text, and how a new value is written                 |    12.5 |
 
 **E2 and E3 of one class group stay in one file, E2 first.** `setOnce` in `Frontmatter.set.test-support.ts` keeps each
 `set` answer in a module-level map, and Vitest gives each file its own module (`isolate` is on by default). Today E3
@@ -199,11 +199,11 @@ lines. What one file reads stays in it: `OLD_AND_VALUES` (main), `hasLoneLineFee
 
 ### `Markdown.test.ts` into three files
 
-| File | Laws | What they claim | Local s |
-| --- | --- | --- | ---: |
-| `Markdown.test.ts` (stays) | M1, M2, M3 e, M3 f, M7 | any text is a document, a body not a file, strong and emphasis and lists typed two ways, GitHub's parts | 14.5 |
-| `Markdown.blocks.test.ts` | M3 g, M3 h, M4, M5 | headings and code typed two ways, code is code, and the first title | 13.0 |
-| `Markdown.places.test.ts` | M6 | a part's place in the file | 11.8 |
+| File                       | Laws                   | What they claim                                                                                         | Local s |
+| -------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------- | ------: |
+| `Markdown.test.ts` (stays) | M1, M2, M3 e, M3 f, M7 | any text is a document, a body not a file, strong and emphasis and lists typed two ways, GitHub's parts |    14.5 |
+| `Markdown.blocks.test.ts`  | M3 g, M3 h, M4, M5     | headings and code typed two ways, code is code, and the first title                                     |    13.0 |
+| `Markdown.places.test.ts`  | M6                     | a part's place in the file                                                                              |    11.8 |
 
 M3 is already one law per class ("Each class is a law of its own"), so its four laws can sit in two files; each file
 loops over its own classes, `["e", "f"] as const` and `["g", "h"] as const`, typed as `Support.PairClass`. The M3 times
@@ -218,7 +218,9 @@ The decoder fix, in `Markdown.test-support.ts`:
 const fromJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject));
 
 export const withoutPosition = (document: Root): typeof Schema.JsonObject.Type =>
-  fromJson(JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)));
+  fromJson(
+    JSON.stringify(document, (key, value: Base.Json) => (key === "position" ? undefined : value)),
+  );
 ```
 
 The scratch run compared the old function with this one on every M3 document of 30 runs: no difference.
@@ -253,15 +255,15 @@ E3 over classes q to v, part 2 of 3:
 
 No product code changes, so no new behavior needs a plant. These laws hold the move and the two check swaps.
 
-| Id | Kind | Law | Generated inputs | Plant (what turns it red) |
-| --- | --- | --- | --- | --- |
-| T1 | test, one-time, not committed | The 60 titles of today's three files on main (19 + 31 + 10) equal the titles across the 13 new files less T4, each once, all passing. `vitest run --reporter=json` on main's three files and on the new ones; sorted lists equal. | No: two fixed lists. | Leave F1 under S4 out of the shapes file: 59, red. Loop M3 over `["e"]` in the main file: 59, red. Put E3 for m to p in both set files: a title twice, red. |
-| T2 | lint, `max-lines` (oxlint, 1,000) | Every new or changed file is under 1,000 lines, with no new exception, and `Frontmatter.set.test-support.ts` has no changed line. | No: lint reads the files. | Move the set checks into `Frontmatter.set.test-support.ts`: over 1,507, `pnpm lint` red. |
-| T3 | review, by eye | Every law body, plant comment, helper, `runs(...)` count and `PARTS` moves unchanged. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved. The only changed lines: imports, `export`, file heads, the group lists in the E2, E3 and M3 loops, `anchored`'s body, `withoutPosition`'s decoder, and T4. | No: a diff check. | Change F6's `runs(200)` to `runs(150)` while moving it: shows as changed, review red. |
-| T4 | test, committed, pinned, in `Frontmatter.form.test.ts` | "pinned: F2's anchor check finds every anchor and alias yaml's reading makes, and none in text": for each planted text, `anchored` equals whether `parseDocument`'s nodes hold an anchor or alias (today's check, kept here as the reference). | No: fixed texts, one per place an anchor, an alias or a look-alike can sit, since each is a kind of token, not a range of values. F2's own 200 runs drive the check over generated data. | Look only for `alias`: `a: &x 1` red. Drop the skip after a scalar mark: `\|\n&x\n` red. Use `yaml.includes("&")`: `a: '&x'` red. |
-| T5 | test, plants rerun once | F2 still goes red under its own plant: leave `aliasDuplicateObjects` at yaml's default, so class (s) writes `&a1` and `*a1`. M3 g still goes red under its plant: an exit handler on headings that keeps the typed mark. | The laws' own generators. | Each named plant is the plant. |
-| T6 | test, plants rerun once | One plant per new file, from the plant comments already written, each run once, seen red, undone: split, F3's `line.trim()`; shapes, F1's "write under failsafe"; refused, F5's `logLevel: "silent"`; set values, E3's "put new keys at column 0" (m); set body, E4's "last fence"; set lines, E6's "write `\n`"; set written, E5's "edit every key"; blocks, M4's `codeFenced` off; places, M6's "turn `\r\n` into `\n`". | The laws' own generators. | Each named plant is the plant. |
-| T7 | measure, in the done-when | Each file's time, local, all package files run together (`nice -n 15 pnpm exec vitest run --reporter=verbose` in `kalfa/markdown`, the `test` script's excludes). Each is under 17 s; the PR body has before and after per file. | No: a time. | Keep E2 and E3 for q to v in different files: E3 for q to v grows by about 3 s, and so does its file. |
+| Id  | Kind                                                   | Law                                                                                                                                                                                                                                                                                                                                                                                                                        | Generated inputs                                                                                                                                                                         | Plant (what turns it red)                                                                                                                                   |
+| --- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1  | test, one-time, not committed                          | The 60 titles of today's three files on main (19 + 31 + 10) equal the titles across the 13 new files less T4, each once, all passing. `vitest run --reporter=json` on main's three files and on the new ones; sorted lists equal.                                                                                                                                                                                          | No: two fixed lists.                                                                                                                                                                     | Leave F1 under S4 out of the shapes file: 59, red. Loop M3 over `["e"]` in the main file: 59, red. Put E3 for m to p in both set files: a title twice, red. |
+| T2  | lint, `max-lines` (oxlint, 1,000)                      | Every new or changed file is under 1,000 lines, with no new exception, and `Frontmatter.set.test-support.ts` has no changed line.                                                                                                                                                                                                                                                                                          | No: lint reads the files.                                                                                                                                                                | Move the set checks into `Frontmatter.set.test-support.ts`: over 1,507, `pnpm lint` red.                                                                    |
+| T3  | review, by eye                                         | Every law body, plant comment, helper, `runs(...)` count and `PARTS` moves unchanged. `git diff -w --color-moved=dimmed-zebra origin/main` shows each as moved. The only changed lines: imports, `export`, file heads, the group lists in the E2, E3 and M3 loops, `anchored`'s body, `withoutPosition`'s decoder, and T4.                                                                                                 | No: a diff check.                                                                                                                                                                        | Change F6's `runs(200)` to `runs(150)` while moving it: shows as changed, review red.                                                                       |
+| T4  | test, committed, pinned, in `Frontmatter.form.test.ts` | "pinned: F2's anchor check finds every anchor and alias yaml's reading makes, and none in text": for each planted text, `anchored` equals whether `parseDocument`'s nodes hold an anchor or alias (today's check, kept here as the reference).                                                                                                                                                                             | No: fixed texts, one per place an anchor, an alias or a look-alike can sit, since each is a kind of token, not a range of values. F2's own 200 runs drive the check over generated data. | Look only for `alias`: `a: &x 1` red. Drop the skip after a scalar mark: `\|\n&x\n` red. Use `yaml.includes("&")`: `a: '&x'` red.                           |
+| T5  | test, plants rerun once                                | F2 still goes red under its own plant: leave `aliasDuplicateObjects` at yaml's default, so class (s) writes `&a1` and `*a1`. M3 g still goes red under its plant: an exit handler on headings that keeps the typed mark.                                                                                                                                                                                                   | The laws' own generators.                                                                                                                                                                | Each named plant is the plant.                                                                                                                              |
+| T6  | test, plants rerun once                                | One plant per new file, from the plant comments already written, each run once, seen red, undone: split, F3's `line.trim()`; shapes, F1's "write under failsafe"; refused, F5's `logLevel: "silent"`; set values, E3's "put new keys at column 0" (m); set body, E4's "last fence"; set lines, E6's "write `\n`"; set written, E5's "edit every key"; blocks, M4's `codeFenced` off; places, M6's "turn `\r\n` into `\n`". | The laws' own generators.                                                                                                                                                                | Each named plant is the plant.                                                                                                                              |
+| T7  | measure, in the done-when                              | Each file's time, local, all package files run together (`nice -n 15 pnpm exec vitest run --reporter=verbose` in `kalfa/markdown`, the `test` script's excludes). Each is under 17 s; the PR body has before and after per file.                                                                                                                                                                                           | No: a time.                                                                                                                                                                              | Keep E2 and E3 for q to v in different files: E3 for q to v grows by about 3 s, and so does its file.                                                       |
 
 T4's planted texts, sketch: with an anchor or alias, `a: &x 1\nb: *x\n`, `a: &x\n`, `&k key: 1\n`,
 `? &k [a]\n: 1\n`, `a: [&x 1, *x]\n`, `a: {&k b: 1}\n`, `a: !!str &x b\n`, `a: &x !!str b\n`, `- &x a\n- *x\n`,
@@ -276,25 +278,25 @@ No `## Generators` section: no law draws new inputs.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/markdown/src/Frontmatter.test.ts` | keep F1 under S1 over data, F1 pinned, F9, F10, `dataS1`; new head; imports from the checks file | 0; about 140 lines |
-| `kalfa/markdown/src/Frontmatter.split.test.ts` | new: F1 under S1 over bodies, F3, F4, `bodiesS1` | 0; about 110 |
-| `kalfa/markdown/src/Frontmatter.shapes.test.ts` | new: the F1 loop over `SHAPES` | 0; about 30 |
-| `kalfa/markdown/src/Frontmatter.form.test.ts` | new: F2, F11, F12, `FENCES`, the new `anchored`, T4 | 0; about 190 |
-| `kalfa/markdown/src/Frontmatter.refused.test.ts` | new: F5, F6, F7, F8, F13, `failed` | 0; about 250 |
-| `kalfa/markdown/src/Frontmatter.checks.test-support.ts` | new: the shared helpers, moved | 0; about 120 |
-| `kalfa/markdown/src/Frontmatter.set.test.ts` | keep E1, E2 and E3 for a to l, the pinned law, `OLD_AND_VALUES`; new head | 0; about 110 |
-| `kalfa/markdown/src/Frontmatter.set.values.test.ts` | new: E2 and E3 for m to v, E3 under typed Schemas | 0; about 60 |
-| `kalfa/markdown/src/Frontmatter.set.body.test.ts` | new: E4, E7, E8 | 0; about 130 |
-| `kalfa/markdown/src/Frontmatter.set.lines.test.ts` | new: E6, `hasLoneLineFeed` | 0; about 50 |
-| `kalfa/markdown/src/Frontmatter.set.written.test.ts` | new: E5, E9, `nonEmptyCollection`, `leading` | 0; about 120 |
-| `kalfa/markdown/src/Frontmatter.set.checks.test-support.ts` | new: the shared helpers, moved | 0; about 110 |
-| `kalfa/markdown/src/Markdown.test.ts` | keep M1, M2, M3 e and f, M7, `partTypes`; new head | 0; about 130 |
-| `kalfa/markdown/src/Markdown.blocks.test.ts` | new: M3 g and h, M4, M5 | 0; about 100 |
-| `kalfa/markdown/src/Markdown.places.test.ts` | new: M6 | 0; about 60 |
-| `kalfa/markdown/src/Markdown.test-support.ts` | the decoder built once; `short`, `firstTitle`, `runs` moved in | 0; +about 12, to about 968 |
-| `.kalfa/quests/kalfa-markdown-test-speed-PLAN.md` | this plan | 0 |
+| File                                                        | Change                                                                                           | Product lines expected     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------- |
+| `kalfa/markdown/src/Frontmatter.test.ts`                    | keep F1 under S1 over data, F1 pinned, F9, F10, `dataS1`; new head; imports from the checks file | 0; about 140 lines         |
+| `kalfa/markdown/src/Frontmatter.split.test.ts`              | new: F1 under S1 over bodies, F3, F4, `bodiesS1`                                                 | 0; about 110               |
+| `kalfa/markdown/src/Frontmatter.shapes.test.ts`             | new: the F1 loop over `SHAPES`                                                                   | 0; about 30                |
+| `kalfa/markdown/src/Frontmatter.form.test.ts`               | new: F2, F11, F12, `FENCES`, the new `anchored`, T4                                              | 0; about 190               |
+| `kalfa/markdown/src/Frontmatter.refused.test.ts`            | new: F5, F6, F7, F8, F13, `failed`                                                               | 0; about 250               |
+| `kalfa/markdown/src/Frontmatter.checks.test-support.ts`     | new: the shared helpers, moved                                                                   | 0; about 120               |
+| `kalfa/markdown/src/Frontmatter.set.test.ts`                | keep E1, E2 and E3 for a to l, the pinned law, `OLD_AND_VALUES`; new head                        | 0; about 110               |
+| `kalfa/markdown/src/Frontmatter.set.values.test.ts`         | new: E2 and E3 for m to v, E3 under typed Schemas                                                | 0; about 60                |
+| `kalfa/markdown/src/Frontmatter.set.body.test.ts`           | new: E4, E7, E8                                                                                  | 0; about 130               |
+| `kalfa/markdown/src/Frontmatter.set.lines.test.ts`          | new: E6, `hasLoneLineFeed`                                                                       | 0; about 50                |
+| `kalfa/markdown/src/Frontmatter.set.written.test.ts`        | new: E5, E9, `nonEmptyCollection`, `leading`                                                     | 0; about 120               |
+| `kalfa/markdown/src/Frontmatter.set.checks.test-support.ts` | new: the shared helpers, moved                                                                   | 0; about 110               |
+| `kalfa/markdown/src/Markdown.test.ts`                       | keep M1, M2, M3 e and f, M7, `partTypes`; new head                                               | 0; about 130               |
+| `kalfa/markdown/src/Markdown.blocks.test.ts`                | new: M3 g and h, M4, M5                                                                          | 0; about 100               |
+| `kalfa/markdown/src/Markdown.places.test.ts`                | new: M6                                                                                          | 0; about 60                |
+| `kalfa/markdown/src/Markdown.test-support.ts`               | the decoder built once; `short`, `firstTitle`, `runs` moved in                                   | 0; +about 12, to about 968 |
+| `.kalfa/quests/kalfa-markdown-test-speed-PLAN.md`           | this plan                                                                                        | 0                          |
 
 No change to `Frontmatter.set.test-support.ts`, `Frontmatter.test-support.ts`, `.oxlintrc.json` or
 `layer-rules.json`: every new file is in `kalfa/markdown/src`, which the layer rules already cover. No `git mv`: each
@@ -302,21 +304,21 @@ old file keeps its name and its first law group.
 
 ## Expected times
 
-| File | Before, local s | After, local s | After, CI median s (by the file's ratio) |
-| --- | ---: | ---: | ---: |
-| `Frontmatter.test.ts` | 66.4 | 10.6 | 15 |
-| `Frontmatter.split.test.ts` | | 10.1 | 15 |
-| `Frontmatter.shapes.test.ts` | | 13.3 | 19 |
-| `Frontmatter.form.test.ts` | | 14.3 | 21 |
-| `Frontmatter.refused.test.ts` | | 12.3 | 18 |
-| `Frontmatter.set.test.ts` | 61.1 | 11.4 | 16 |
-| `Frontmatter.set.values.test.ts` | | 11.9 | 17 |
-| `Frontmatter.set.body.test.ts` | | 14.0 | 20 |
-| `Frontmatter.set.lines.test.ts` | | 11.3 | 16 |
-| `Frontmatter.set.written.test.ts` | | 12.5 | 18 |
-| `Markdown.test.ts` | 41.6 | 14.5 | 18 |
-| `Markdown.blocks.test.ts` | | 13.0 | 16 |
-| `Markdown.places.test.ts` | | 11.8 | 14 |
+| File                              | Before, local s | After, local s | After, CI median s (by the file's ratio) |
+| --------------------------------- | --------------: | -------------: | ---------------------------------------: |
+| `Frontmatter.test.ts`             |            66.4 |           10.6 |                                       15 |
+| `Frontmatter.split.test.ts`       |                 |           10.1 |                                       15 |
+| `Frontmatter.shapes.test.ts`      |                 |           13.3 |                                       19 |
+| `Frontmatter.form.test.ts`        |                 |           14.3 |                                       21 |
+| `Frontmatter.refused.test.ts`     |                 |           12.3 |                                       18 |
+| `Frontmatter.set.test.ts`         |            61.1 |           11.4 |                                       16 |
+| `Frontmatter.set.values.test.ts`  |                 |           11.9 |                                       17 |
+| `Frontmatter.set.body.test.ts`    |                 |           14.0 |                                       20 |
+| `Frontmatter.set.lines.test.ts`   |                 |           11.3 |                                       16 |
+| `Frontmatter.set.written.test.ts` |                 |           12.5 |                                       18 |
+| `Markdown.test.ts`                |            41.6 |           14.5 |                                       18 |
+| `Markdown.blocks.test.ts`         |                 |           13.0 |                                       16 |
+| `Markdown.places.test.ts`         |                 |           11.8 |                                       14 |
 
 The package's test work falls from about 169 s to about 161 s; the rest of the gain is the files running side by side.
 Fewer files would put one near 18 to 19 s local, about 27 s median and 40 s max on CI. Call: these cuts, 75% sure; a

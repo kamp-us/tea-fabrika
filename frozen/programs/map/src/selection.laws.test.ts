@@ -2,6 +2,7 @@ import { arbConstantMsg, arbRecordMsg, propertyTrace, stubCtxThrowingProxy } fro
 import type { TrackerMsg } from "@tea-fabrika/tracker";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { map } from "./index.ts";
 
 // Today's map reuses the tracker reducer. Check its selection from the real init.

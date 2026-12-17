@@ -3,6 +3,7 @@
 // describes, puts it in a new host for each case and asks the comment writer.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, type Layer, Option, Result, Schema } from "effect";
+
 import { failureWord, forms, SEED, shown, traced } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { SuiteOptions } from "./CodeHostTest.test-support.ts";
@@ -41,12 +42,15 @@ export interface CommentSubject<R> {
 export const COMMENT_LAWS: ReadonlyArray<string> = ["W1", "W2", "W3", "W4", "W5", "W6", "W7"];
 
 const commentOn = (on: Comment.Target, text: Comment.Text) =>
-  Effect.result(CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))));
+  Effect.result(
+    CodeHost.CommentWriter.use((writer) => writer.write(Write.Write.comment(on, text))),
+  );
 
 type CommentAnswer = Result.Result<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>;
 
 /** What a comment gave, as a law compares it: the word for a comment, or its failure's tag and a refusal's reason. */
-const said = (answer: CommentAnswer): string => (Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure));
+const said = (answer: CommentAnswer): string =>
+  Result.isSuccess(answer) ? "a comment" : failureWord(answer.failure);
 
 export const commentSuite = <R>(
   name: string,
@@ -57,11 +61,14 @@ export const commentSuite = <R>(
   const run = { arbitrary: { runs: options.runs, seed: SEED }, timeout: options.timeout };
 
   /** Each case runs on a new host of the world's seed. */
-  const onHost = <A, E>(world: CommentWorld, effect: Effect.Effect<A, E, CodeHost.CommentWriter | R>) =>
-    effect.pipe(Effect.provide(subject.host(world.seed)));
+  const onHost = <A, E>(
+    world: CommentWorld,
+    effect: Effect.Effect<A, E, CodeHost.CommentWriter | R>,
+  ) => effect.pipe(Effect.provide(subject.host(world.seed)));
 
   /** The held comments as plain data, with no id: what a law can know of a comment whose answer it never saw. */
-  const asked = (held: ReadonlyArray<HeldComment>) => held.map((each) => ({ on: targetKey(each.on), text: each.text }));
+  const asked = (held: ReadonlyArray<HeldComment>) =>
+    held.map((each) => ({ on: targetKey(each.on), text: each.text }));
 
   describe(`${name}: the comment laws of a code host adapter`, () => {
     // Plant: trim the text in `/github`'s payload (t4); post on Y's target (c); give every comment id 1.
@@ -74,7 +81,11 @@ export const commentSuite = <R>(
           expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
 
           const asks = world.held.flatMap((target) =>
-            world.texts.map((each) => ({ label: `${target.label}, ${each.label}`, on: target.on, text: each.text })),
+            world.texts.map((each) => ({
+              label: `${target.label}, ${each.label}`,
+              on: target.on,
+              text: each.text,
+            })),
           );
 
           const seen = yield* onHost(
@@ -141,14 +152,21 @@ export const commentSuite = <R>(
             }),
           );
 
-          expect([said(seen.one), said(seen.two)], "(b) twice: two comments").toEqual(["a comment", "a comment"]);
+          expect([said(seen.one), said(seen.two)], "(b) twice: two comments").toEqual([
+            "a comment",
+            "a comment",
+          ]);
           expect(
-            Result.isSuccess(seen.one) && Result.isSuccess(seen.two) && seen.one.success.id !== seen.two.success.id,
+            Result.isSuccess(seen.one) &&
+              Result.isSuccess(seen.two) &&
+              seen.one.success.id !== seen.two.success.id,
             "with two ids",
           ).toBe(true);
           expect(seen.held.map(plainComment), "the host holds both").toEqual(
             [seen.one, seen.two].flatMap((each) =>
-              Result.isSuccess(each) ? [{ id: each.success.id, on: targetKey(on), text: first.text }] : [],
+              Result.isSuccess(each)
+                ? [{ id: each.success.id, on: targetKey(on), text: first.text }]
+                : [],
             ),
           );
 
@@ -167,7 +185,10 @@ export const commentSuite = <R>(
           const world = commentWorld(drawn);
           expect(reachedComments(world), "the generator reaches every class").toBe(COMMENT_REACHED);
 
-          for (const trouble of [Option.none<Trouble>(), Option.some<Trouble>({ _tag: "Unclear", applies: true })]) {
+          for (const trouble of [
+            Option.none<Trouble>(),
+            Option.some<Trouble>({ _tag: "Unclear", applies: true }),
+          ]) {
             const seen = yield* onHost(
               world,
               Effect.gen(function* () {
@@ -185,7 +206,9 @@ export const commentSuite = <R>(
             const under = Option.isSome(trouble) ? "under an unclear trouble" : "under no trouble";
 
             for (const { target, answer } of seen.answers) {
-              expect(said(answer), `${target.label}, ${under}: refused`).toBe(`HostRefused ${target.refused}`);
+              expect(said(answer), `${target.label}, ${under}: refused`).toBe(
+                `HostRefused ${target.refused}`,
+              );
             }
 
             expect(asked(seen.held), `${under}: nothing posted anywhere`).toEqual([]);
@@ -228,9 +251,13 @@ export const commentSuite = <R>(
                 }),
               );
 
-              expect(said(seen.failing), `${label}: fails with it`).toBe(said(Result.fail(trouble)));
+              expect(said(seen.failing), `${label}: fails with it`).toBe(
+                said(Result.fail(trouble)),
+              );
               expect(asked(seen.between), `${label}: nothing posted`).toEqual([]);
-              expect(said(seen.again), `${label}: after none, the same comment posts`).toBe("a comment");
+              expect(said(seen.again), `${label}: after none, the same comment posts`).toBe(
+                "a comment",
+              );
               expect(asked(seen.held), `${label}: and the host holds it`).toEqual([
                 { on: targetKey(target.on), text: text.text },
               ]);
@@ -308,16 +335,21 @@ export const commentSuite = <R>(
                 trouble: Option.none<Trouble>(),
               })),
             ),
-            ...world.unheld.map((target) => ({ ...target, text: text.text, trouble: Option.none<Trouble>() })),
+            ...world.unheld.map((target) => ({
+              ...target,
+              text: text.text,
+              trouble: Option.none<Trouble>(),
+            })),
             ...[...world.targets.a, world.targets.b].flatMap((target) =>
-              [...world.troubles, ...world.unclear.map((applies) => ({ _tag: "Unclear" as const, applies }))].map(
-                (trouble) => ({
-                  label: `${target.label}, ${trouble._tag}`,
-                  on: target.on,
-                  text: text.text,
-                  trouble: Option.some<Trouble>(trouble),
-                }),
-              ),
+              [
+                ...world.troubles,
+                ...world.unclear.map((applies) => ({ _tag: "Unclear" as const, applies })),
+              ].map((trouble) => ({
+                label: `${target.label}, ${trouble._tag}`,
+                on: target.on,
+                text: text.text,
+                trouble: Option.some<Trouble>(trouble),
+              })),
             ),
           ];
 
@@ -338,7 +370,9 @@ export const commentSuite = <R>(
             const issue = on._tag === "OnIssue";
             const comment = Result.getOrUndefined(answer);
 
-            expect(attributes["kalfa.codehost.repository"], `${label}: the repository`).toBe(on.id.repository);
+            expect(attributes["kalfa.codehost.repository"], `${label}: the repository`).toBe(
+              on.id.repository,
+            );
             expect(attributes["kalfa.codehost.target"], `${label}: the target's kind`).toBe(
               issue ? "issue" : "change_request",
             );
@@ -348,24 +382,32 @@ export const commentSuite = <R>(
             expect(attributes["vcs.change.id"], `${label}: the change request's number`).toBe(
               issue ? undefined : String(on.id.number),
             );
-            expect(attributes["kalfa.codehost.comment.length"], `${label}: the length in code points`).toBe(
-              String([...asked].length),
-            );
-            expect(attributes["kalfa.codehost.comment.id"], `${label}: the comment's id, only on success`).toBe(
-              comment === undefined ? undefined : String(comment.id),
-            );
-            expect(attributes["kalfa.codehost.comment.link"], `${label}: the comment's link, only on success`).toBe(
-              comment?.link,
-            );
+            expect(
+              attributes["kalfa.codehost.comment.length"],
+              `${label}: the length in code points`,
+            ).toBe(String([...asked].length));
+            expect(
+              attributes["kalfa.codehost.comment.id"],
+              `${label}: the comment's id, only on success`,
+            ).toBe(comment === undefined ? undefined : String(comment.id));
+            expect(
+              attributes["kalfa.codehost.comment.link"],
+              `${label}: the comment's link, only on success`,
+            ).toBe(comment?.link);
 
             // The span holds these attributes and no other, so nothing else can ride on it in any form.
-            expect(Object.keys(attributes).toSorted(), `${label}: exactly the attributes the rule names`).toEqual(
+            expect(
+              Object.keys(attributes).toSorted(),
+              `${label}: exactly the attributes the rule names`,
+            ).toEqual(
               [
                 "kalfa.codehost.repository",
                 "kalfa.codehost.target",
                 issue ? "kalfa.codehost.issue.id" : "vcs.change.id",
                 "kalfa.codehost.comment.length",
-                ...(comment === undefined ? [] : ["kalfa.codehost.comment.id", "kalfa.codehost.comment.link"]),
+                ...(comment === undefined
+                  ? []
+                  : ["kalfa.codehost.comment.id", "kalfa.codehost.comment.link"]),
               ].toSorted(),
             );
 
@@ -400,7 +442,9 @@ export const commentSuite = <R>(
               Effect.succeed(
                 new Comment.Posted({
                   id: Schema.decodeSync(Comment.CommentId)(drawn.id),
-                  link: Schema.decodeSync(Comment.Link)(`https://host.invalid/${world.here}/issues/1#c-${drawn.id}`),
+                  link: Schema.decodeSync(Comment.Link)(
+                    `https://host.invalid/${world.here}/issues/1#c-${drawn.id}`,
+                  ),
                 }),
               ),
           };
@@ -424,7 +468,10 @@ export const commentSuite = <R>(
                       const held = yield* subject.comments;
 
                       expect(said(answer), `${label}: a comment`).toBe("a comment");
-                      expect(held.map(plainComment), `${label}: the host holds it, and only it`).toEqual(
+                      expect(
+                        held.map(plainComment),
+                        `${label}: the host holds it, and only it`,
+                      ).toEqual(
                         Result.isSuccess(answer)
                           ? [{ id: answer.success.id, on: targetKey(target.on), text: world.line }]
                           : [],

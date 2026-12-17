@@ -8,6 +8,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, DateTime, Effect, Layer, Match, Option, Ref } from "effect";
+
 import type * as ChangeRequest from "../ChangeRequest.ts";
 import type { ClosingSubject } from "../ClosingTest.test-support.ts";
 import type * as Errors from "../Errors.ts";
@@ -40,10 +41,13 @@ class Closings extends Context.Service<
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
 const otherCase = (text: string): string =>
-  [...text].map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase())).join("");
+  [...text]
+    .map((each) => (each === each.toUpperCase() ? each.toLowerCase() : each.toUpperCase()))
+    .join("");
 
 /** GitHub's node id of a pull request. */
-export const nodeId = (id: ChangeRequest.ChangeRequestId): string => `PR_${id.repository.toLowerCase()}#${id.number}`;
+export const nodeId = (id: ChangeRequest.ChangeRequestId): string =>
+  `PR_${id.repository.toLowerCase()}#${id.number}`;
 
 /** GitHub's id of a repository: one id for every letter case of its path. */
 const repositoryNodeId = (path: string): string => `R_${path.toLowerCase()}`;
@@ -85,7 +89,12 @@ const pullNode = (now: Hosting, changeRequest: ChangeRequest.ChangeRequest, firs
   id: nodeId(changeRequest.id),
   number: changeRequest.id.number,
   repository: { id: repositoryNodeId(changeRequest.id.repository) },
-  closingIssuesReferences: references(changeRequest, linksOf(now, changeRequest.id), undefined, first),
+  closingIssuesReferences: references(
+    changeRequest,
+    linksOf(now, changeRequest.id),
+    undefined,
+    first,
+  ),
 });
 
 /** The honest GraphQL envelope for a request, from what the cell holds now. */
@@ -120,7 +129,12 @@ const answerOf = (now: Hosting, request: GitHub.GraphQLRequest): Record<string, 
           : {
               __typename: "PullRequest",
               id: nodeId(found.id),
-              closingIssuesReferences: references(found, linksOf(now, found.id), String(variables["after"]), first),
+              closingIssuesReferences: references(
+                found,
+                linksOf(now, found.id),
+                String(variables["after"]),
+                first,
+              ),
             },
     },
   };
@@ -150,7 +164,10 @@ const asJson = (envelope: Record<string, unknown>): GitHub.Reply => ({
 });
 
 /** In pages of `size`, at least one. */
-const chunked = <A>(items: ReadonlyArray<A>, size: number): readonly [ReadonlyArray<A>, ...Array<ReadonlyArray<A>>] => {
+const chunked = <A>(
+  items: ReadonlyArray<A>,
+  size: number,
+): readonly [ReadonlyArray<A>, ...Array<ReadonlyArray<A>>] => {
   const [first = [], ...rest] = Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );
@@ -158,7 +175,10 @@ const chunked = <A>(items: ReadonlyArray<A>, size: number): readonly [ReadonlyAr
   return [first, ...rest];
 };
 
-const inState = (state: GitHub.QueryValue | undefined, changeRequest: ChangeRequest.ChangeRequest): boolean =>
+const inState = (
+  state: GitHub.QueryValue | undefined,
+  changeRequest: ChangeRequest.ChangeRequest,
+): boolean =>
   state === "open"
     ? changeRequest._tag === "Draft" || changeRequest._tag === "Open"
     : state === "closed"
@@ -166,7 +186,9 @@ const inState = (state: GitHub.QueryValue | undefined, changeRequest: ChangeRequ
       : true;
 
 /** A `GitHub` service over the cell: REST pages of pulls with their node ids, and the two GraphQL reads. */
-export const fake = (tamper: Tamper = (_name, honest) => asJson(honest)): Layer.Layer<GitHub.GitHub, never, Closings> =>
+export const fake = (
+  tamper: Tamper = (_name, honest) => asJson(honest),
+): Layer.Layer<GitHub.GitHub, never, Closings> =>
   Layer.effect(
     GitHub.GitHub,
     Closings.use(({ cell, sent }) =>
@@ -178,12 +200,19 @@ export const fake = (tamper: Tamper = (_name, honest) => asJson(honest)): Layer.
               yield* Ref.update(sent, (all) => ({ ...all, rest: [...all.rest, request] }));
               const now = yield* Ref.get(cell);
               const listed = now.held
-                .filter((each) => each.id.repository === asked(request) && inState(request.query["state"], each))
+                .filter(
+                  (each) =>
+                    each.id.repository === asked(request) && inState(request.query["state"], each),
+                )
                 .toSorted((a, b) => b.id.number - a.id.number)
                 .map((each) => ({ ...toPull(each), node_id: nodeId(each.id) }));
 
               return yield* GitHub.GitHub.use((rest) => rest.send(request)).pipe(
-                Effect.provide(GitHubTest.layer([pullPages(chunked(listed, Number(request.query["per_page"] ?? 30)))])),
+                Effect.provide(
+                  GitHubTest.layer([
+                    pullPages(chunked(listed, Number(request.query["per_page"] ?? 30))),
+                  ]),
+                ),
               );
             }),
           sendGraphQL: (request) =>
@@ -202,7 +231,10 @@ export const fake = (tamper: Tamper = (_name, honest) => asJson(honest)): Layer.
   );
 
 /** A cell holding these change requests and links, with nothing sent yet. */
-export const closings = (held: ReadonlyArray<ChangeRequest.ChangeRequest>, links: Links): Layer.Layer<Closings> =>
+export const closings = (
+  held: ReadonlyArray<ChangeRequest.ChangeRequest>,
+  links: Links,
+): Layer.Layer<Closings> =>
   Layer.effect(
     Closings,
     Effect.all({
@@ -212,10 +244,16 @@ export const closings = (held: ReadonlyArray<ChangeRequest.ChangeRequest>, links
   );
 
 /** What the fake was sent so far. */
-export const sentSoFar: Effect.Effect<Recorded, never, Closings> = Closings.use(({ sent }) => Ref.get(sent));
+export const sentSoFar: Effect.Effect<Recorded, never, Closings> = Closings.use(({ sent }) =>
+  Ref.get(sent),
+);
 
 /** A reply GitHub gives as raw text, for a status the honest envelope cannot say. */
-export const rawReply = (status: number, body: string): GitHub.Reply => ({ status, headers: JSON_HEADERS, body });
+export const rawReply = (status: number, body: string): GitHub.Reply => ({
+  status,
+  headers: JSON_HEADERS,
+  body,
+});
 
 /** The layer under test, with no grant or with a `read` grant on `repository`, over the fake. */
 export const hostOver = (
@@ -241,8 +279,13 @@ export const hostOver = (
 /** The closing laws' subject on GitHub, under `layer` or under `granted` with a `read` grant on the seed's repository. */
 export const closingSubject = (mode: "layer" | "granted"): ClosingSubject<Closings> => ({
   host: (seed, settings) =>
-    hostOver(mode, seed.repository, settings).pipe(Layer.provideMerge(closings(seed.changeRequests, seed.closes))),
+    hostOver(mode, seed.repository, settings).pipe(
+      Layer.provideMerge(closings(seed.changeRequests, seed.closes)),
+    ),
   close: (id, issues) =>
-    Closings.use(({ cell }) => Ref.update(cell, (now) => ({ ...now, links: [...now.links, [id, issues] as const] }))),
-  fail: (_name, error) => Closings.use(({ cell }) => Ref.update(cell, (now) => ({ ...now, failing: error }))),
+    Closings.use(({ cell }) =>
+      Ref.update(cell, (now) => ({ ...now, links: [...now.links, [id, issues] as const] })),
+    ),
+  fail: (_name, error) =>
+    Closings.use(({ cell }) => Ref.update(cell, (now) => ({ ...now, failing: error }))),
 });

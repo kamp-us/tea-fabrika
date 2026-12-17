@@ -1,6 +1,7 @@
 import { expectTypeOf, it } from "@effect/vitest";
 import type { CommitId } from "@kalfa/git/CommitId";
 import { type DateTime, Effect, type Option } from "effect";
+
 import type * as ChangeRequest from "./ChangeRequest.ts";
 import type * as Check from "./Check.ts";
 import type * as CodeHost from "./CodeHost.ts";
@@ -22,7 +23,9 @@ const reviewCheckTypes = (
   check: Check.Check,
   reads: Read.Reads,
 ) => {
-  expectTypeOf(host.get(Read.Read.reviews(id))).toEqualTypeOf<Effect.Effect<Review.ReviewList, Errors.ReadError>>();
+  expectTypeOf(host.get(Read.Read.reviews(id))).toEqualTypeOf<
+    Effect.Effect<Review.ReviewList, Errors.ReadError>
+  >();
   expectTypeOf(host.get(Read.Read.checks(repository, commit))).toEqualTypeOf<
     Effect.Effect<Check.CheckSet, Errors.ReadError>
   >();
@@ -39,8 +42,11 @@ const reviewCheckTypes = (
     { ...reads, reviews: () => Effect.succeed([check]) } satisfies Read.Reads,
     // @ts-expect-error reviews are not checks
     { ...reads, checks: () => Effect.succeed([review]) } satisfies Read.Reads,
-    // @ts-expect-error new adapter slots are required
-    { changeRequest: reads.changeRequest, changeRequests: reads.changeRequests } satisfies Read.Reads,
+    {
+      changeRequest: reads.changeRequest,
+      changeRequests: reads.changeRequests,
+      // @ts-expect-error new adapter slots are required
+    } satisfies Read.Reads,
   ];
 };
 
@@ -54,8 +60,12 @@ const hostSettingsTypes = (
   most: Parameters<Read.Read<HostSettings>["from"]>[1],
 ) => {
   const read = Read.Read.hostSettings(repository);
-  expectTypeOf(reads.hostSettings(repository)).toEqualTypeOf<Effect.Effect<HostSettings, Errors.ReadError>>();
-  expectTypeOf(read.from(reads, most)).toEqualTypeOf<Effect.Effect<HostSettings, Errors.ReadError>>();
+  expectTypeOf(reads.hostSettings(repository)).toEqualTypeOf<
+    Effect.Effect<HostSettings, Errors.ReadError>
+  >();
+  expectTypeOf(read.from(reads, most)).toEqualTypeOf<
+    Effect.Effect<HostSettings, Errors.ReadError>
+  >();
   const { hostSettings, ...legacy } = reads;
   return [
     hostSettings,
@@ -63,8 +73,12 @@ const hostSettingsTypes = (
     legacy satisfies Read.Reads,
     // @ts-expect-error settings never use a paged/list slot
     { ...reads, hostSettings: () => Effect.succeed([]) } satisfies Read.Reads,
-    // @ts-expect-error the settings read cannot be made by hand
-    { name: read.name, attributes: read.attributes, from: read.from } satisfies Read.Read<HostSettings>,
+    {
+      name: read.name,
+      attributes: read.attributes,
+      from: read.from,
+      // @ts-expect-error the settings read cannot be made by hand
+    } satisfies Read.Read<HostSettings>,
   ];
 };
 
@@ -120,7 +134,9 @@ const issueTypes = (
   expectTypeOf(host.get(Read.Read.issue(id))).toEqualTypeOf<
     Effect.Effect<Option.Option<Issue.Issue>, Errors.ReadError>
   >();
-  expectTypeOf(Read.Read.issues(repository, filter)).not.toExtend<Read.Read<ReadonlyArray<Issue.Issue>>>();
+  expectTypeOf(Read.Read.issues(repository, filter)).not.toExtend<
+    Read.Read<ReadonlyArray<Issue.Issue>>
+  >();
   return [
     // @ts-expect-error a page read is no list read
     Read.Read.issues(repository, filter) satisfies Read.Read<ReadonlyArray<Issue.Issue>>,
@@ -154,7 +170,9 @@ const issueCommentTypes = (
   expectTypeOf(host.get(Read.Read.issueComments(repository, filter))).toEqualTypeOf<
     Effect.Effect<Comment.Page, Errors.ReadError>
   >();
-  expectTypeOf(Read.Read.issueComments(repository, filter)).not.toExtend<Read.Read<ReadonlyArray<Comment.Comment>>>();
+  expectTypeOf(Read.Read.issueComments(repository, filter)).not.toExtend<
+    Read.Read<ReadonlyArray<Comment.Comment>>
+  >();
   expectTypeOf(writer.write(Write.Write.comment(on, text))).toEqualTypeOf<
     Effect.Effect<Comment.Posted, Errors.HostUnreadable | Errors.WriteError>
   >();

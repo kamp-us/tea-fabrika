@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { fencedEnv, filesOf, toolchain } from "@kampus/fabrika-old/agents/sandbox";
 import { afterAll, describe, expect, it } from "vitest";
+
 import { builderRefusal } from "./check.ts";
 
 // What the builder may read: its check on Read, Grep and Glob, and the folders
@@ -10,15 +12,20 @@ import { builderRefusal } from "./check.ts";
 
 const TREE = "/work/trees/1";
 
-const refused = (tool: string, input: Record<string, unknown>) => builderRefusal(TREE, [], tool, input);
+const refused = (tool: string, input: Record<string, unknown>) =>
+  builderRefusal(TREE, [], tool, input);
 
 describe("a Glob's pattern stays in the copy", () => {
-  it.each(["/srv/elsewhere/**/.env", "/work/trees/2/*.ts", "~/code/**", "../2/**", "src/../../2/*", "**/.."])(
-    "a pattern that leaves it is refused: %s",
-    (pattern) => {
-      expect(refused("Glob", { pattern })).not.toBeNull();
-    },
-  );
+  it.each([
+    "/srv/elsewhere/**/.env",
+    "/work/trees/2/*.ts",
+    "~/code/**",
+    "../2/**",
+    "src/../../2/*",
+    "**/..",
+  ])("a pattern that leaves it is refused: %s", (pattern) => {
+    expect(refused("Glob", { pattern })).not.toBeNull();
+  });
 
   it.each(["**/*.ts", "src/**/*.test.ts", `${TREE}/src/*.ts`, "{a,b}/*.md"])(
     "a pattern inside it is not: %s",
@@ -39,7 +46,8 @@ describe("a link in the copy is followed", () => {
   symlinkSync(join(away, ".env"), join(tree, "env"));
   symlinkSync(away, join(tree, "out"));
   afterAll(() => rmSync(root, { recursive: true, force: true }));
-  const check = (tool: string, input: Record<string, unknown>) => builderRefusal(tree, [], tool, input);
+  const check = (tool: string, input: Record<string, unknown>) =>
+    builderRefusal(tree, [], tool, input);
 
   it("a read through a link that points out of the copy is refused", () => {
     expect(check("Read", { file_path: join(tree, "env") })).toContain("outside your working copy");
@@ -102,7 +110,9 @@ describe("the toolchain", () => {
   });
 
   it("is only the holding folder where the one above is shared by many programs", () => {
-    expect(toolchain(env, join(home, ".local", "bin", "node"))).toEqual([join(home, ".local", "bin")]);
+    expect(toolchain(env, join(home, ".local", "bin", "node"))).toEqual([
+      join(home, ".local", "bin"),
+    ]);
   });
 
   it("is nothing for a node outside home: the system's folders stay readable anyway", () => {

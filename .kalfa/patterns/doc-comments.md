@@ -44,7 +44,8 @@ flowchart TD
  * @category constructors
  * @since 2.0.0
  */
-export const make = <A, E = never>(): Effect<Deferred<A, E>> => internalEffect.sync(() => makeUnsafe())
+export const make = <A, E = never>(): Effect<Deferred<A, E>> =>
+  internalEffect.sync(() => makeUnsafe());
 ````
 
 Every public export in a `fabrika/` library gets this block, in this order. No lint rule asks for it

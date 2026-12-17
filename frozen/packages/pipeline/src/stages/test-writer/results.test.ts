@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { failuresOf, type Report, resultsOf } from "./results.ts";
 
 const TEST = { property: "p1", file: "a.test.ts", name: "says hi" };

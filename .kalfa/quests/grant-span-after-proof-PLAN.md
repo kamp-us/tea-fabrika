@@ -6,19 +6,19 @@ Ticket: https://github.com/kamp-us/tea-fabrika/issues/2925. Today's tooling, `ka
 // The whole idea. kalfa/codehost/src/AccessGrant.ts, `make`, the order inside `grant`.
 // Before (main): gives check, then the span names the ask, then the proof is read and checked.
 const gives = host.gives(ask.actions);
-if (!givenFor(ask.actions, gives)) return yield* Effect.die(/* ... */);
-yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives }); // too early
-const proof = yield* readProof(ask);
-if (proof.object !== ask.object) return yield* Effect.die(/* ... */);
-if (unchecked.length > 0) return yield* Effect.die(/* ... */);
-const asked = yield* DateTime.now;
+if (!givenFor(ask.actions, gives)) return yield * Effect.die(/* ... */);
+yield * Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives }); // too early
+const proof = yield * readProof(ask);
+if (proof.object !== ask.object) return yield * Effect.die(/* ... */);
+if (unchecked.length > 0) return yield * Effect.die(/* ... */);
+const asked = yield * DateTime.now;
 
 // After: the same line moves down, below the last proof check and above the clock read and `give`.
-const proof = yield* readProof(ask);
-if (proof.object !== ask.object) return yield* Effect.die(/* ... */);
-if (unchecked.length > 0) return yield* Effect.die(/* ... */);
-yield* Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives }); // checked
-const asked = yield* DateTime.now;
+const proof = yield * readProof(ask);
+if (proof.object !== ask.object) return yield * Effect.die(/* ... */);
+if (unchecked.length > 0) return yield * Effect.die(/* ... */);
+yield * Effect.annotateCurrentSpan({ ...ask.attributes, "kalfa.codehost.grant.gives": gives }); // checked
+const asked = yield * DateTime.now;
 ```
 
 One line moves. Every grant that gets past the proof still ends with the same span attributes as today, so N7
@@ -108,12 +108,12 @@ World: repository `ab/cd`, sibling `ab/ce`, an ask `ask("ab/cd", ["comment"], { 
 
 ## Laws
 
-| Law | Kind | Generated inputs? | Plant (the wrong product rule that turns it red) |
-| --- | --- | --- | --- |
-| **G5, extended**: the name gains "and the span names the repository, the asked actions and what the host gives only once the proof passes: a grant that dies on its proof's object, its proof's actions, or because its ask is a look-alike, (x), ends `codehost.grant` with no `kalfa.codehost.*` attribute, while (p1) and a give that fails, (f), end it with all three". Each `grantOnStandIn` call runs under `traced`; the law reads the one span named `codehost.grant` | test | Yes: `grantScene` draws the world; (a) and (b) asks, every (p2) to (p5) object from `wrongObjects`, both (p6) shapes, (x) over each ask, (f) over each of `grantTroubles()` | Annotate before `readProof`, as on main ((p2) to (p6) and (x) red). Annotate between the object check and the actions check ((p6) red only). Annotate after `give` ((f) red). Annotate inside `check`'s success path only ((f) red). Annotate `ask.attributes` before `readProof` and only `gives` after ((x), (p2) red) |
-| **G8, unchanged name, one more line**: a `gives` that is no host's dies with no `kalfa.codehost.*` attribute on the span | test | Yes, as G8 draws today | Annotate before the `givenFor` check (red). Cheap to add since the plant above moves the line near it |
-| **N7, unchanged** (`AccessGrantTest.ts`): every proven grant on every host ends one span with the three base keys | test, on each host | Yes, as today | Already red if the line moves below `give` or into `check`. Stays green after this change: that is the check that no proven grant lost its attributes |
-| G5's existing lines (both objects named in the defect, `give` never called, no typed error) | test | Yes | Unchanged; (x) adds "give is never called" and "a defect, no typed error" for the look-alike |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Kind               | Generated inputs?                                                                                                                                                           | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **G5, extended**: the name gains "and the span names the repository, the asked actions and what the host gives only once the proof passes: a grant that dies on its proof's object, its proof's actions, or because its ask is a look-alike, (x), ends `codehost.grant` with no `kalfa.codehost.*` attribute, while (p1) and a give that fails, (f), end it with all three". Each `grantOnStandIn` call runs under `traced`; the law reads the one span named `codehost.grant` | test               | Yes: `grantScene` draws the world; (a) and (b) asks, every (p2) to (p5) object from `wrongObjects`, both (p6) shapes, (x) over each ask, (f) over each of `grantTroubles()` | Annotate before `readProof`, as on main ((p2) to (p6) and (x) red). Annotate between the object check and the actions check ((p6) red only). Annotate after `give` ((f) red). Annotate inside `check`'s success path only ((f) red). Annotate `ask.attributes` before `readProof` and only `gives` after ((x), (p2) red) |
+| **G8, unchanged name, one more line**: a `gives` that is no host's dies with no `kalfa.codehost.*` attribute on the span                                                                                                                                                                                                                                                                                                                                                       | test               | Yes, as G8 draws today                                                                                                                                                      | Annotate before the `givenFor` check (red). Cheap to add since the plant above moves the line near it                                                                                                                                                                                                                    |
+| **N7, unchanged** (`AccessGrantTest.ts`): every proven grant on every host ends one span with the three base keys                                                                                                                                                                                                                                                                                                                                                              | test, on each host | Yes, as today                                                                                                                                                               | Already red if the line moves below `give` or into `check`. Stays green after this change: that is the check that no proven grant lost its attributes                                                                                                                                                                    |
+| G5's existing lines (both objects named in the defect, `give` never called, no typed error)                                                                                                                                                                                                                                                                                                                                                                                    | test               | Yes                                                                                                                                                                         | Unchanged; (x) adds "give is never called" and "a defect, no typed error" for the look-alike                                                                                                                                                                                                                             |
 
 Assert on keys, not on text: "no attribute key starts with `kalfa.codehost.`". A text search for the repository in
 every attribute could hit a stack frame or a path by chance; the key check cannot.
@@ -140,10 +140,10 @@ Every plant above names at least one of these ids.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/codehost/src/AccessGrant.ts` | In `make`, move the `annotateCurrentSpan` line below the actions check and above `// Before the host is asked`. `make`'s doc: "The span holds ..." becomes "Once the proof passes, the span holds ...; a grant that dies before that leaves them off." The header's span sentence, if it has one: it does not today, so no header change | 1 moved, about 2 doc lines changed |
-| `kalfa/codehost/src/AccessGrant.test.ts` | `grantOnStandIn` runs under `traced` and returns the `codehost.grant` span; a small `codehostKeys(span)` helper; G5 extended with (x) and (f) and the span lines, name and plant comment updated; G8 gets its one span line; header line 1 to 2 says G5 also holds when the span names the ask | 0 (tests, about +60) |
+| File                                     | What changes                                                                                                                                                                                                                                                                                                                             | Product lines expected             |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `kalfa/codehost/src/AccessGrant.ts`      | In `make`, move the `annotateCurrentSpan` line below the actions check and above `// Before the host is asked`. `make`'s doc: "The span holds ..." becomes "Once the proof passes, the span holds ...; a grant that dies before that leaves them off." The header's span sentence, if it has one: it does not today, so no header change | 1 moved, about 2 doc lines changed |
+| `kalfa/codehost/src/AccessGrant.test.ts` | `grantOnStandIn` runs under `traced` and returns the `codehost.grant` span; a small `codehostKeys(span)` helper; G5 extended with (x) and (f) and the span lines, name and plant comment updated; G8 gets its one span line; header line 1 to 2 says G5 also holds when the span names the ask                                           | 0 (tests, about +60)               |
 
 No glossary word: "look-alike" lives only in a test. No decision: the order follows 0057 and the `kalfa/secrets`
 neighbor.

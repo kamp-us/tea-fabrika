@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Duration, Effect, type Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
 import { layerInside } from "./inside.ts";
 import {
   type LawResult,
@@ -49,12 +51,18 @@ const owned = TestClock.layer({ warningDelay: Duration.minutes(1) });
 
 /** The suite on `layer`, on the ledger's own clock. */
 const lawsOn = (layer: Layer.Layer<Ledger, unknown>) =>
-  Effect.runPromise(runLaws({ alarm: true, graceMs: 1000 }).pipe(Effect.provide(layer), Effect.scoped));
+  Effect.runPromise(
+    runLaws({ alarm: true, graceMs: 1000 }).pipe(Effect.provide(layer), Effect.scoped),
+  );
 
 /** The suite on `layer` built under the test's clock, so the ledger and the laws share it. */
 const lawsOnOwnedClock = (layer: Layer.Layer<Ledger, unknown>) =>
   Effect.runPromise(
-    runLaws({ alarm: true, graceMs: 1000 }).pipe(Effect.provide(layer), Effect.scoped, Effect.provide(owned)),
+    runLaws({ alarm: true, graceMs: 1000 }).pipe(
+      Effect.provide(layer),
+      Effect.scoped,
+      Effect.provide(owned),
+    ),
   );
 
 /**
@@ -117,9 +125,12 @@ describe("a test machine whose clock is off from the Durable Object's", () => {
             const l = yield* Ledger;
             const ledgerNow = yield* (yield* timeOf(l)).now;
             const off = Date.now() - ledgerNow;
-            const rs = yield* Effect.all([law3Fencing(l, 1000), law12PrefixFence(l, 1000), law18Reply(l, 1000)], {
-              concurrency: "unbounded",
-            });
+            const rs = yield* Effect.all(
+              [law3Fencing(l, 1000), law12PrefixFence(l, 1000), law18Reply(l, 1000)],
+              {
+                concurrency: "unbounded",
+              },
+            );
             return { off, rs };
           }).pipe(Effect.provide(layerInside(mf, `laws-skew${skew}`)), Effect.scoped),
         );
@@ -172,7 +183,9 @@ describe("every planted mistake", () => {
     expect(caught.filter((c) => c.by.length === 0)).toEqual([]);
     // 102's plants are caught by 102's laws, not by chance elsewhere.
     const limits = ["26", "27", "28", "29", "30"];
-    expect(caught.filter((c) => c.name.endsWith("(102)") && !c.by.some((b) => limits.includes(b ?? "")))).toEqual([]);
+    expect(
+      caught.filter((c) => c.name.endsWith("(102)") && !c.by.some((b) => limits.includes(b ?? ""))),
+    ).toEqual([]);
     expect(caught.length).toBe(34);
   });
 });

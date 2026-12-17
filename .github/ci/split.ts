@@ -9,6 +9,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+
 import { Result, Schema } from "effect";
 
 /** The tasks of `turbo run test --dry=json` the split reads. A task with no script is listed with this command. */
@@ -38,10 +39,18 @@ const Times = Schema.Struct({
 });
 
 /** What one run may be told: the most test jobs, the seconds a job aims for, and whether a cache hit weighs full. */
-export type Settings = { readonly most: number; readonly aim: number; readonly ignoreCache: boolean };
+export type Settings = {
+  readonly most: number;
+  readonly aim: number;
+  readonly ignoreCache: boolean;
+};
 
 /** One test job's work: the ids it passes to `turbo run`, and the seconds the split expects it to take. */
-export type TestJob = { readonly job: number; readonly tasks: readonly string[]; readonly seconds: number };
+export type TestJob = {
+  readonly job: number;
+  readonly tasks: readonly string[];
+  readonly seconds: number;
+};
 
 /** The split, or why it was refused. `guessed` and `notes` are for the job summary. */
 export type Split =
@@ -83,7 +92,10 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
   const odd = tasks.find((task) => !ID.test(task.taskId));
 
   if (odd !== undefined) {
-    return { _tag: "refused", error: `the task id ${JSON.stringify(odd.taskId)} is not <package>#<task> in lowercase` };
+    return {
+      _tag: "refused",
+      error: `the task id ${JSON.stringify(odd.taskId)} is not <package>#<task> in lowercase`,
+    };
   }
 
   const byId = new Map(tasks.map((task) => [task.taskId, task]));
@@ -101,7 +113,9 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
       }
     }
 
-    return [...seen].filter((dep) => byId.get(dep)?.command !== undefined && byId.get(dep)?.command !== NONE);
+    return [...seen].filter(
+      (dep) => byId.get(dep)?.command !== undefined && byId.get(dep)?.command !== NONE,
+    );
   };
 
   // Units: tasks that share a script task, or reach each other, run in one job.
@@ -125,7 +139,9 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
   }
 
   const read = Schema.decodeUnknownResult(Times)(times);
-  const known = Result.isSuccess(read) ? new Map(Object.entries(read.success.seconds)) : new Map<string, number>();
+  const known = Result.isSuccess(read)
+    ? new Map(Object.entries(read.success.seconds))
+    : new Map<string, number>();
   const notes =
     times === undefined || Result.isSuccess(read)
       ? []
@@ -149,18 +165,29 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
       tasks: ids.toSorted(),
       seconds: ids.reduce((sum, id) => sum + (weight.get(id) ?? 0), 0),
     }))
-    .toSorted((a, b) => b.seconds - a.seconds || (a.tasks[0] ?? "").localeCompare(b.tasks[0] ?? ""));
+    .toSorted(
+      (a, b) => b.seconds - a.seconds || (a.tasks[0] ?? "").localeCompare(b.tasks[0] ?? ""),
+    );
 
   const total = units.reduce((sum, unit) => sum + unit.seconds, 0);
   const count =
-    units.length === 0 ? 1 : Math.min(Math.max(Math.ceil(total / settings.aim), 1), settings.most, units.length);
-  const jobs = Array.from({ length: count }, (_, at) => ({ job: at + 1, tasks: [] as string[], seconds: 0 }));
+    units.length === 0
+      ? 1
+      : Math.min(Math.max(Math.ceil(total / settings.aim), 1), settings.most, units.length);
+  const jobs = Array.from({ length: count }, (_, at) => ({
+    job: at + 1,
+    tasks: [] as string[],
+    seconds: 0,
+  }));
 
   // Longest first, each to the job with the fewest seconds; a tie goes to the one with fewest tasks, then the lowest
   // number, so units of no weight spread out and no job is left empty.
   for (const unit of units) {
     const least = jobs.reduce((best, job) =>
-      job.seconds < best.seconds || (job.seconds === best.seconds && job.tasks.length < best.tasks.length) ? job : best,
+      job.seconds < best.seconds ||
+      (job.seconds === best.seconds && job.tasks.length < best.tasks.length)
+        ? job
+        : best,
     );
     least.tasks.push(...unit.tasks);
     least.seconds += unit.seconds;
@@ -177,7 +204,11 @@ export const split = (dry: unknown, times: unknown, settings: Settings): Split =
 /** The workflow's matrix, as the text a job output holds: one entry per test job, its ids as one word list. */
 export const matrix = (jobs: readonly TestJob[]): string =>
   JSON.stringify({
-    include: jobs.map((job) => ({ job: job.job, tasks: job.tasks.join(" "), seconds: Math.round(job.seconds) })),
+    include: jobs.map((job) => ({
+      job: job.job,
+      tasks: job.tasks.join(" "),
+      seconds: Math.round(job.seconds),
+    })),
   });
 
 /** A file's JSON, its text when it is not JSON, or `undefined` when there is no such file. */
@@ -219,8 +250,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       "",
       "| job | expected seconds | tasks |",
       "| --- | --- | --- |",
-      ...result.jobs.map((job) => `| ${job.job} | ${Math.round(job.seconds)} | ${job.tasks.join(" ")} |`),
-      ...(result.guessed.length === 0 ? [] : ["", `Weighed by a guess, no time known: ${result.guessed.join(" ")}`]),
+      ...result.jobs.map(
+        (job) => `| ${job.job} | ${Math.round(job.seconds)} | ${job.tasks.join(" ")} |`,
+      ),
+      ...(result.guessed.length === 0
+        ? []
+        : ["", `Weighed by a guess, no time known: ${result.guessed.join(" ")}`]),
       ...result.notes.map((note) => `\n${note}`),
       "",
     ].join("\n");

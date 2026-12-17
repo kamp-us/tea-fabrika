@@ -36,11 +36,15 @@ export interface Tree {
   readonly holds: ReadonlyArray<Holds>;
 }
 
-const set = (holds: ReadonlyArray<Holds>, index: number, change: Partial<Holds>): ReadonlyArray<Holds> =>
-  holds.map((each, n) => (n === index ? { ...each, ...change } : each));
+const set = (
+  holds: ReadonlyArray<Holds>,
+  index: number,
+  change: Partial<Holds>,
+): ReadonlyArray<Holds> => holds.map((each, n) => (n === index ? { ...each, ...change } : each));
 
 /** The folder at `index`, as the path from `/top`. */
-const folderAt = (names: ReadonlyArray<string>, index: number): string => `/top/${names.slice(0, index + 1).join("/")}`;
+const folderAt = (names: ReadonlyArray<string>, index: number): string =>
+  `/top/${names.slice(0, index + 1).join("/")}`;
 
 /** Every class of tree a drawn path makes: as drawn (a), two `.git` (b), a package at the root and between (c), a package only above the nearest `.git` (d), no `.git` at all (e), and `here` holding both (f). */
 export const classes = (draw: Drawn): ReadonlyArray<Tree> => {
@@ -51,11 +55,19 @@ export const classes = (draw: Drawn): ReadonlyArray<Tree> => {
 
   return [
     { id: "a", folders: names, holds: base },
-    { id: "b", folders: names, holds: set(set(none, 0, { git: true, pkg: true }), last, { git: true, pkg: true }) },
+    {
+      id: "b",
+      folders: names,
+      holds: set(set(none, 0, { git: true, pkg: true }), last, { git: true, pkg: true }),
+    },
     {
       id: "c",
       folders: names,
-      holds: set(set(set(none, 0, { git: true, pkg: true }), last, { pkg: true }), Math.floor(last / 2), { pkg: true }),
+      holds: set(
+        set(set(none, 0, { git: true, pkg: true }), last, { pkg: true }),
+        Math.floor(last / 2),
+        { pkg: true },
+      ),
     },
     { id: "d", folders: names, holds: set(set(none, 0, { pkg: last > 0 }), last, { git: true }) },
     { id: "e", folders: names, holds: base.map((each) => ({ ...each, git: false })) },
@@ -78,7 +90,10 @@ export const layer = (tree: Tree): Layer.Layer<FileSystem.FileSystem | Path.Path
     ]),
   );
 
-  return Layer.merge(FileSystem.layerNoop({ exists: (path) => Effect.succeed(present.has(path)) }), Path.layer);
+  return Layer.merge(
+    FileSystem.layerNoop({ exists: (path) => Effect.succeed(present.has(path)) }),
+    Path.layer,
+  );
 };
 
 /** What `find` must answer, by the plan's rule: the root is the nearest folder with `.git`, else the nearest package's; the package is the nearest folder at or above `here`, never above the root, with `package.json`. `undefined` is the refusal. */

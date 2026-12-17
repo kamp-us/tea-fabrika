@@ -24,8 +24,8 @@ import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Setting from "./Fabrika.ts";
 import * as Sources from "./Fabrika.ts";
 
@@ -45,7 +45,12 @@ const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 })).
 it("T753 L7–L8 byte references distinguish file input from recorded values and keep explicit defaults visible", () =>
   fc.assert(
     fc.asyncProperty(
-      fc.record({ count: fc.bigInt({ min: 1n, max: 2n ** 80n }), doc, explicit: fc.boolean(), all: fc.boolean() }),
+      fc.record({
+        count: fc.bigInt({ min: 1n, max: 2n ** 80n }),
+        doc,
+        explicit: fc.boolean(),
+        all: fc.boolean(),
+      }),
       async (v) => {
         const d = Setting.make("limits.record", {
           schema: Schema.ByteSize,
@@ -66,7 +71,9 @@ it("T753 L7–L8 byte references distinguish file input from recorded values and
         };
 
         const snapshot = await Effect.runPromise(
-          Snapshot.make(group, { values: { record: d.default }, origins }).pipe(Effect.provide(Digest.layerWebCrypto)),
+          Snapshot.make(group, { values: { record: d.default }, origins }).pipe(
+            Effect.provide(Digest.layerWebCrypto),
+          ),
         );
 
         const rows = Reference.rows(group, snapshot);
@@ -98,7 +105,12 @@ const release = fc.tuple(part, part, part).map((t) => t.join("."));
 
 const segment = fc.stringMatching(/^[a-z][a-z0-9]{0,5}$/);
 
-const scopes = fc.constantFrom<Setting.Scope>(["person"], ["repo"], ["person", "repo"], ["repo", "person"]);
+const scopes = fc.constantFrom<Setting.Scope>(
+  ["person"],
+  ["repo"],
+  ["person", "repo"],
+  ["repo", "person"],
+);
 
 // Words with Markdown punctuation and line breaks.
 const doc = fc
@@ -196,37 +208,43 @@ const newer = (a: string, b: string) => {
 describe("L5, rows carry the snapshot's values and origins, and only declared keys", () => {
   it("one row per declaration, by path, with the snapshot's value and origin and the declaration's metadata", () =>
     fc.assert(
-      fc.asyncProperty(declared, fc.dictionary(segment, port, { maxKeys: 2 }), async (ds, stray) => {
-        const { group, snapshot } = await Effect.runPromise(loaded(ds));
-        // Keys no declaration names, such as a field a later release dropped, stay out of the rows.
-        const extra = Rec.fromEntries(Rec.toEntries(stray).map(([k, v]) => [`zz-${k}.stray`, v]));
+      fc.asyncProperty(
+        declared,
+        fc.dictionary(segment, port, { maxKeys: 2 }),
+        async (ds, stray) => {
+          const { group, snapshot } = await Effect.runPromise(loaded(ds));
+          // Keys no declaration names, such as a field a later release dropped, stay out of the rows.
+          const extra = Rec.fromEntries(Rec.toEntries(stray).map(([k, v]) => [`zz-${k}.stray`, v]));
 
-        const widened: Snapshot.Snapshot = {
-          ...snapshot,
-          values: { ...snapshot.values, ...extra },
-          origins: {
-            ...snapshot.origins,
-            ...Rec.fromEntries(Rec.keys(extra).map((k) => [k, { _tag: "flag" as const, name: `--${k}` }])),
-          },
-        };
+          const widened: Snapshot.Snapshot = {
+            ...snapshot,
+            values: { ...snapshot.values, ...extra },
+            origins: {
+              ...snapshot.origins,
+              ...Rec.fromEntries(
+                Rec.keys(extra).map((k) => [k, { _tag: "flag" as const, name: `--${k}` }]),
+              ),
+            },
+          };
 
-        const rows = Reference.rows(group, widened);
-        const paths = group.declarations.map((d) => d.path).sort();
-        expect(rows.map((r) => r.path)).toEqual(paths);
+          const rows = Reference.rows(group, widened);
+          const paths = group.declarations.map((d) => d.path).sort();
+          expect(rows.map((r) => r.path)).toEqual(paths);
 
-        for (const row of rows) {
-          expect(Schema.is(Reference.Row)(row)).toBe(true);
-          const d = group.declarations.find((d) => d.path === row.path)!;
-          expect(row.value).toEqual(snapshot.values[d.path]);
-          expect(row.origin).toEqual(snapshot.origins[d.path]);
-          expect(row.default).toEqual(Schema.encodeSync(Schema.toCodecJson(d.schema))(d.default));
-          expect(row.doc).toBe(d.doc);
-          expect(row.scope).toEqual(d.scope);
-          expect(row.reload).toBe(d.reload);
-          // L10: the release metadata reaches the rows as declared.
-          expect(row.since).toBe(d.since);
-        }
-      }),
+          for (const row of rows) {
+            expect(Schema.is(Reference.Row)(row)).toBe(true);
+            const d = group.declarations.find((d) => d.path === row.path)!;
+            expect(row.value).toEqual(snapshot.values[d.path]);
+            expect(row.origin).toEqual(snapshot.origins[d.path]);
+            expect(row.default).toEqual(Schema.encodeSync(Schema.toCodecJson(d.schema))(d.default));
+            expect(row.doc).toBe(d.doc);
+            expect(row.scope).toEqual(d.scope);
+            expect(row.reload).toBe(d.reload);
+            // L10: the release metadata reaches the rows as declared.
+            expect(row.since).toBe(d.since);
+          }
+        },
+      ),
       check,
     ));
 });
@@ -304,7 +322,12 @@ const plain = (text: string) =>
               Str.replace(
                 /&lt;/g,
                 "<",
-              )(Str.replace(/\\([\\`*_{}[\]()#+\-.!|<>~&])/g, "$1")(Str.replace(/<br\s*\/?>/g, " ")(text))),
+              )(
+                Str.replace(
+                  /\\([\\`*_{}[\]()#+\-.!|<>~&])/g,
+                  "$1",
+                )(Str.replace(/<br\s*\/?>/g, " ")(text)),
+              ),
             ),
           ),
         ),
@@ -326,7 +349,9 @@ describe("L3, the reference keeps each declaration's words, default, scope and r
             expect(text, shown).toContain(shown);
           }
 
-          expect(text).toContain(JSON.stringify(Schema.encodeSync(Schema.toCodecJson(d.schema))(d.default)));
+          expect(text).toContain(
+            JSON.stringify(Schema.encodeSync(Schema.toCodecJson(d.schema))(d.default)),
+          );
           expect(text, d.doc).toContain(collapse(d.doc));
         }
       }),

@@ -1,5 +1,7 @@
 import { rmSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   made,
@@ -71,7 +73,9 @@ describe("a lane, whole, on GitHub", () => {
     // It waited: the stand-in said a check was running, and nothing was written until it ended.
     const firstWrite = ran.kinds.findIndex((kind) => WRITES.includes(kind));
     expect(firstWrite).toBeGreaterThan(-1);
-    const seenRunning = ran.calls.findIndex((call) => call.kind === "checks_now" && call.rollup === "PENDING");
+    const seenRunning = ran.calls.findIndex(
+      (call) => call.kind === "checks_now" && call.rollup === "PENDING",
+    );
     expect(seenRunning).toBeGreaterThan(-1);
     expect(seenRunning).toBeLessThan(firstWrite);
 
@@ -92,7 +96,9 @@ describe("a lane, whole, on GitHub", () => {
     expect(ran.pulls).toMatchObject([{ state: "MERGED", mergedHead: head }]);
 
     // A verdict the lane posted counted. The stand-in has no approval and no reviewers to give.
-    expect(ran.pulls[0]?.comments.map((c) => c.body).join("\n")).toContain(`review-code: PASS @ ${head}`);
+    expect(ran.pulls[0]?.comments.map((c) => c.body).join("\n")).toContain(
+      `review-code: PASS @ ${head}`,
+    );
 
     // The file names no rubrics, so the ones fabrika ships judged it, on this host too.
     expect(reviewRubrics(ran.dir)).toContain(SHIPPED_RUBRIC);
@@ -102,7 +108,9 @@ describe("a lane, whole, on GitHub", () => {
   it("does not merge when the person says no", async () => {
     const ran = await onGitHub({ picks: { approve: "approve", merge: "no" } });
     // It asked: a lane that stopped before the question would pass this for the wrong reason.
-    expect(ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-merge-"))).toHaveLength(1);
+    expect(
+      ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-merge-")),
+    ).toHaveLength(1);
     expect(ran.wrote).toEqual([]);
     expect(onMain(ran.remote, "src/lower.ts")).toBeNull();
     expect(ran.pulls).toMatchObject([{ state: "OPEN" }]);

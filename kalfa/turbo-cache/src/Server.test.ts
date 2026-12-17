@@ -2,10 +2,17 @@
 // `serve` over an in-memory stand-in for the three R2 calls it makes. Each case goes in and out as web requests and responses, the shape the Worker
 // hands `serve`, so they run on Node with no workerd. Every generator is an Effect Arbitrary.
 import { createHash } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
-import { HttpClientRequest, HttpClientResponse, HttpServerRequest, HttpServerResponse } from "effect/http";
+import {
+  HttpClientRequest,
+  HttpClientResponse,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+
 import type { Bucket } from "./Server.ts";
 import { serve } from "./Server.ts";
 
@@ -18,7 +25,10 @@ const ORIGIN = "https://cache.invalid";
 
 /** A fresh, empty bucket that keeps a copy of what it is given and answers `null` for a key it does not hold, as R2 does. */
 const memoryBucket = () => {
-  const objects = new Map<string, { readonly bytes: Uint8Array; readonly customMetadata: Record<string, string> }>();
+  const objects = new Map<
+    string,
+    { readonly bytes: Uint8Array; readonly customMetadata: Record<string, string> }
+  >();
 
   const bucket: Bucket<never> = {
     put: (key, value, options) =>
@@ -31,7 +41,10 @@ const memoryBucket = () => {
 
         return held === undefined
           ? null
-          : { customMetadata: { ...held.customMetadata }, bytes: () => Effect.succeed(held.bytes.slice()) };
+          : {
+              customMetadata: { ...held.customMetadata },
+              bytes: () => Effect.succeed(held.bytes.slice()),
+            };
       }),
     head: (key) =>
       Effect.sync(() => {
@@ -47,7 +60,9 @@ const memoryBucket = () => {
 // ---- generators
 
 const between = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
-  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(Arbitrary.map((n) => n + 0));
+  Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum }))).pipe(
+    Arbitrary.map((n) => n + 0),
+  );
 
 const pick = <const A>(choices: ReadonlyArray<A>): Arbitrary.Arbitrary<A> =>
   between(0, choices.length - 1).pipe(Arbitrary.map((index) => Arr.getUnsafe(choices, index)));
@@ -76,10 +91,17 @@ const team = (lead: string) =>
     form: pick(["teamId", "slug"] as const),
     rest: text("abcdefghijklmnopqrstuvwxyz0123456789-", 0, 23),
   }).pipe(
-    Arbitrary.map(({ form, rest }) => (form === "teamId" ? `teamId=team_${lead}${rest}` : `slug=${lead}${rest}`)),
+    Arbitrary.map(({ form, rest }) =>
+      form === "teamId" ? `teamId=team_${lead}${rest}` : `slug=${lead}${rest}`,
+    ),
   );
 
-const HEADERS = ["x-artifact-duration", "x-artifact-tag", "x-artifact-sha", "x-artifact-dirty-hash"] as const;
+const HEADERS = [
+  "x-artifact-duration",
+  "x-artifact-tag",
+  "x-artifact-sha",
+  "x-artifact-dirty-hash",
+] as const;
 
 const maybe = <A>(value: Arbitrary.Arbitrary<A>) =>
   Arbitrary.all({ present: pick([true, false]), value }).pipe(
@@ -94,7 +116,9 @@ const meta: Arbitrary.Arbitrary<Record<string, string>> = Arbitrary.all({
   "x-artifact-dirty-hash": maybe(text(HEX, 16, 16)),
 }).pipe(
   Arbitrary.map((all) =>
-    Object.fromEntries(Object.entries(all).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))),
+    Object.fromEntries(
+      Object.entries(all).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]])),
+    ),
   ),
 );
 
@@ -135,7 +159,10 @@ const client = (secret: string, stored: string = sha256(secret)) => {
 
     const request = new Request(`${ORIGIN}${path}`, { method, headers, body: init.body ?? null });
     const response = yield* handler.pipe(
-      Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(request),
+      ),
       Effect.provide(Digest.layerWebCrypto),
     );
     const web = HttpServerResponse.toWeb(response, { withoutBody: method === "HEAD" });
@@ -195,16 +222,27 @@ it.effect.prop(
       }
 
       expect(keys(), "a refused PUT kept nothing").toEqual([]);
-      expect((yield* send("GET", `/v8/artifacts/status?${at}`)).status, "the token itself is let in").toBe(200);
+      expect(
+        (yield* send("GET", `/v8/artifacts/status?${at}`)).status,
+        "the token itself is let in",
+      ).toBe(200);
 
       // A stored hash cut short (an empty or half-pasted secret) lets no token in.
       const full = sha256(secret);
 
-      for (const cut of [full.slice(0, 0), full.slice(0, 1), full.slice(0, 32), full.slice(0, 63)]) {
+      for (const cut of [
+        full.slice(0, 0),
+        full.slice(0, 1),
+        full.slice(0, 32),
+        full.slice(0, 63),
+      ]) {
         for (const shown of [secret, cut, full]) {
           const broken = client(shown, cut);
 
-          expect((yield* broken.send("GET", `/v8/artifacts/status?${at}`)).status, `stored ${cut.length}`).toBe(401);
+          expect(
+            (yield* broken.send("GET", `/v8/artifacts/status?${at}`)).status,
+            `stored ${cut.length}`,
+          ).toBe(401);
         }
       }
     }),
@@ -214,12 +252,22 @@ it.effect.prop(
 // Plants: key by hash alone (two teams share an artifact); read the team from `slug` only; drop a header on PUT; answer HEAD with no headers.
 it.effect.prop(
   "a PUT then a GET under the same team and hash gives back the same bytes and each artifact header exactly when it was sent; HEAD gives the same headers and no body; another team sees nothing",
-  { secret: token, at: team("a"), elsewhere: team("e"), task: hash, bytes: body, sent: meta, laterBytes: body },
+  {
+    secret: token,
+    at: team("a"),
+    elsewhere: team("e"),
+    task: hash,
+    bytes: body,
+    sent: meta,
+    laterBytes: body,
+  },
   ({ secret, at, elsewhere, task, bytes, sent, laterBytes }) =>
     Effect.gen(function* () {
       const { send } = client(secret);
 
-      expect(taken(yield* send("PUT", artifact(at, task), { headers: sent, body: bytes }))).toBe(true);
+      expect(taken(yield* send("PUT", artifact(at, task), { headers: sent, body: bytes }))).toBe(
+        true,
+      );
       // A second artifact under the same team, so a GET that answers with the last PUT is seen.
       yield* send("PUT", artifact(at, `${task}0`), { body: laterBytes });
 
@@ -236,8 +284,14 @@ it.effect.prop(
         expect(head.headers.get(name), `HEAD ${name}`).toBe(sent[name] ?? null);
       }
 
-      expect((yield* send("GET", artifact(elsewhere, task))).status, "another team does not see it").toBe(404);
-      expect((yield* send("HEAD", artifact(elsewhere, task))).status, "another team does not see it").toBe(404);
+      expect(
+        (yield* send("GET", artifact(elsewhere, task))).status,
+        "another team does not see it",
+      ).toBe(404);
+      expect(
+        (yield* send("HEAD", artifact(elsewhere, task))).status,
+        "another team does not see it",
+      ).toBe(404);
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -280,7 +334,9 @@ it.effect.prop(
             {
               taskDurationMs: Number(sent["x-artifact-duration"] ?? "0"),
               ...(sent["x-artifact-sha"] === undefined ? {} : { sha: sent["x-artifact-sha"] }),
-              ...(sent["x-artifact-dirty-hash"] === undefined ? {} : { dirtyHash: sent["x-artifact-dirty-hash"] }),
+              ...(sent["x-artifact-dirty-hash"] === undefined
+                ? {}
+                : { dirtyHash: sent["x-artifact-dirty-hash"] }),
             },
           ]),
           ...missing.map((one) => [one, null]),
@@ -336,7 +392,10 @@ it.effect.prop(
               `/v8/artifacts/${task}?teamId=team_${encodeURIComponent(named(mark))}`,
               ...(MOVES_IN_QUERY.has(mark)
                 ? []
-                : [`/v8/artifacts/${task}?slug=${named(mark)}`, `/v8/artifacts/${task}?teamId=team_${named(mark)}`]),
+                : [
+                    `/v8/artifacts/${task}?slug=${named(mark)}`,
+                    `/v8/artifacts/${task}?teamId=team_${named(mark)}`,
+                  ]),
             ]),
       ]);
 
@@ -349,10 +408,21 @@ it.effect.prop(
         expect((yield* send("PUT", path, { body: "x" })).status, `PUT ${path}`).toBe(400);
       }
 
-      expect((yield* send("POST", "/v8/artifacts", { body: '{"hashes":[]}' })).status, "batch with no team").toBe(400);
+      expect(
+        (yield* send("POST", "/v8/artifacts", { body: '{"hashes":[]}' })).status,
+        "batch with no team",
+      ).toBe(400);
 
-      for (const bad of [`{"hashes":"${word}"}`, `{"hashes":[null,"${word}"]}`, `{"hash":["${word}"]}`, `{${word}`]) {
-        expect((yield* send("POST", `/v8/artifacts?${at}`, { body: bad })).status, `batch ${bad}`).toBe(400);
+      for (const bad of [
+        `{"hashes":"${word}"}`,
+        `{"hashes":[null,"${word}"]}`,
+        `{"hash":["${word}"]}`,
+        `{${word}`,
+      ]) {
+        expect(
+          (yield* send("POST", `/v8/artifacts?${at}`, { body: bad })).status,
+          `batch ${bad}`,
+        ).toBe(400);
       }
 
       for (const duration of ["-1", "1.5", "abc", "1e3", ""]) {
@@ -365,7 +435,10 @@ it.effect.prop(
       }
 
       expect(keys(), "nothing was kept").toEqual([]);
-      expect(taken(yield* send("PUT", artifact(at, task), { body: "x" })), "a good PUT is taken").toBe(true);
+      expect(
+        taken(yield* send("PUT", artifact(at, task), { body: "x" })),
+        "a good PUT is taken",
+      ).toBe(true);
     }),
   { arbitrary: { runs: 20, seed: SEED } },
 );
@@ -373,16 +446,29 @@ it.effect.prop(
 // Plants: answer status with `disabled`; answer events with 404; answer a path outside the routes as a bad hash (400).
 it.effect.prop(
   "status answers `enabled`, events are taken and change nothing, and a path or method that is no route is 404",
-  { secret: token, at: team("a"), task: hash, bytes: body, word: text("abcdefghijklmnopqrstuvwxyz", 1, 12) },
+  {
+    secret: token,
+    at: team("a"),
+    task: hash,
+    bytes: body,
+    word: text("abcdefghijklmnopqrstuvwxyz", 1, 12),
+  },
   ({ secret, at, task, bytes, word }) =>
     Effect.gen(function* () {
       const { send, keys } = client(secret);
 
       expect(json(yield* send("GET", `/v8/artifacts/status?${at}`))).toEqual({ status: "enabled" });
-      expect(taken(yield* send("POST", `/v8/artifacts/events?${at}`, { body: `[{"hash":"${task}"}]` }))).toBe(true);
+      expect(
+        taken(yield* send("POST", `/v8/artifacts/events?${at}`, { body: `[{"hash":"${task}"}]` })),
+      ).toBe(true);
       expect(keys(), "events kept nothing").toEqual([]);
 
-      for (const path of [`/${word}`, `/v8/${word}`, `/v8/artifacts${word}`, `/v9/artifacts/${task}`]) {
+      for (const path of [
+        `/${word}`,
+        `/v8/${word}`,
+        `/v8/artifacts${word}`,
+        `/v9/artifacts/${task}`,
+      ]) {
         expect((yield* send("PUT", `${path}?${at}`, { body: bytes })).status, path).toBe(404);
       }
 
@@ -390,7 +476,9 @@ it.effect.prop(
         expect((yield* send(method, artifact(at, task), { body: "x" })).status, method).toBe(404);
       }
 
-      expect((yield* send("GET", `/v8/artifacts?${at}`)).status, "GET of the batch route").toBe(404);
+      expect((yield* send("GET", `/v8/artifacts?${at}`)).status, "GET of the batch route").toBe(
+        404,
+      );
     }),
   { arbitrary: { runs: 30, seed: SEED } },
 );

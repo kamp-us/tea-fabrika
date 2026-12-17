@@ -157,7 +157,8 @@ const isShown = (value: unknown): value is Shown =>
   Predicate.isObject(value) && typeof value.id === "string" && typeof value.program === "string";
 
 /** A pipe's letter: `A` to `Z`, then `AA`, as a spreadsheet names its columns (layout/line.ts). */
-const isLetter = (value: unknown): value is string => typeof value === "string" && /^[A-Z]+$/.test(value);
+const isLetter = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Z]+$/.test(value);
 
 const isKeptLine = (value: unknown): value is KeptLine =>
   Predicate.isObject(value) &&
@@ -184,7 +185,11 @@ const guardsOf = <L extends KeptLine>(isLineOf: (value: unknown) => value is L) 
       return value.run === null || isShown(value.run);
     }
 
-    return (value.kind === "line" || value.kind === "window") && isShown(value.run) && isLineOf(value.line);
+    return (
+      (value.kind === "line" || value.kind === "window") &&
+      isShown(value.run) &&
+      isLineOf(value.line)
+    );
   };
   const isTileNode = (value: unknown): value is TileNode<L> =>
     Predicate.isObject(value) &&
@@ -201,7 +206,8 @@ const guardsOf = <L extends KeptLine>(isLineOf: (value: unknown) => value is L) 
     value.children.every(isLayoutNode) &&
     Predicate.isObject(value.sizes) &&
     Object.values(value.sizes).every((size) => typeof size === "number");
-  const isLayoutNode = (value: unknown): value is LayoutNode<L> => isTileNode(value) || isContainerNode(value);
+  const isLayoutNode = (value: unknown): value is LayoutNode<L> =>
+    isTileNode(value) || isContainerNode(value);
   const isLayoutTree = (value: unknown): value is LayoutTree<L> =>
     Predicate.isObject(value) &&
     isContainerNode(value.root) &&
@@ -209,7 +215,8 @@ const guardsOf = <L extends KeptLine>(isLineOf: (value: unknown) => value is L) 
   return { isShows, isTileNode, isContainerNode, isLayoutNode, isLayoutTree };
 };
 
-export const { isShows, isTileNode, isContainerNode, isLayoutNode, isLayoutTree } = guardsOf(isLine);
+export const { isShows, isTileNode, isContainerNode, isLayoutNode, isLayoutTree } =
+  guardsOf(isLine);
 
 /**
  * A tree as a desk kept it, where a line kept before pipes had letters has none. Read a kept tree
@@ -263,10 +270,16 @@ export function resolveSizes(
 
 /** The tiles of `container`, its own children, that show a window of this line. */
 const membersOf = (container: ContainerNode, line: string): readonly TileNode[] =>
-  container.children.flatMap((child) => (child.tag === "tile" && lineOf(child)?.id === line ? [child] : []));
+  container.children.flatMap((child) =>
+    child.tag === "tile" && lineOf(child)?.id === line ? [child] : [],
+  );
 
 /** `sizes` with these tiles' shares scaled to add up to `total`: by their own shares, or evenly if they have none. */
-const scaled = (sizes: Record<NodeId, number>, tiles: readonly TileNode[], total: number): Record<NodeId, number> => {
+const scaled = (
+  sizes: Record<NodeId, number>,
+  tiles: readonly TileNode[],
+  total: number,
+): Record<NodeId, number> => {
   const now = tiles.reduce((sum, tile) => sum + (sizes[tile.id] ?? 0), 0);
 
   for (const tile of tiles) {
@@ -340,7 +353,9 @@ export function freeShare(container: ContainerNode, id: TileId): ContainerNode {
     return container;
   }
 
-  const total = heirs.reduce((sum, heir) => sum + (container.sizes[heir.id] ?? 0), 0) + (container.sizes[id] ?? 0);
+  const total =
+    heirs.reduce((sum, heir) => sum + (container.sizes[heir.id] ?? 0), 0) +
+    (container.sizes[id] ?? 0);
   return { ...container, sizes: scaled({ ...container.sizes, [id]: 0 }, heirs, total) };
 }
 

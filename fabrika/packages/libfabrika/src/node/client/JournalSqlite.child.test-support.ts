@@ -26,7 +26,10 @@ const loop = Effect.gen(function* () {
   for (let n = 0; ; n++) {
     const task = TASKS[n % TASKS.length] ?? "P/0/0";
     // About 64 KiB a value, so a write is many pages and a kill can land inside one.
-    const version = Function.pipe(`${n}:`, Str.padEnd(64 * 1024, String.fromCharCode(97 + (n % 26))));
+    const version = Function.pipe(
+      `${n}:`,
+      Str.padEnd(64 * 1024, String.fromCharCode(97 + (n % 26))),
+    );
     yield* journal.write(
       task,
       Entry.cases.result.make({
@@ -43,4 +46,6 @@ const loop = Effect.gen(function* () {
   }
 });
 
-NodeRuntime.runMain(loop.pipe(Effect.provide(JournalStore.layer.pipe(Layer.provide(JournalSqlite.layer({ file }))))));
+NodeRuntime.runMain(
+  loop.pipe(Effect.provide(JournalStore.layer.pipe(Layer.provide(JournalSqlite.layer({ file }))))),
+);

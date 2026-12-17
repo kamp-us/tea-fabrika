@@ -4,13 +4,22 @@ import * as fc from "fast-check";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+
 import { deskMachine, type Open } from "../desk/desk.ts";
 import { defaults } from "../desk/keymap.ts";
 import { readToApp } from "../messages.ts";
 import { go, home, options, plant, repo, word } from "../project.test-support.ts";
 import { projectsMachine, type Recent, restored, rows } from "../projects.ts";
 import * as Frames from "./frame.ts";
-import { FRAME, type Frame, type FrameMsg, frameUpdate, keyGoesTo, middleFree, projectRowsFor } from "./frame.ts";
+import {
+  FRAME,
+  type Frame,
+  type FrameMsg,
+  frameUpdate,
+  keyGoesTo,
+  middleFree,
+  projectRowsFor,
+} from "./frame.ts";
 import { type FrameProps, TopBar } from "./frame.tsx";
 
 // The views, loaded as the other laws here load them.
@@ -172,7 +181,11 @@ const NOW = 2_000_000;
 type RecentFacts = readonly Recent[];
 
 /** P21's check: welcome and the box, each drawn by its real view, show the same row facts in order. */
-const sameRows = (welcomeFacts: RecentFacts, boxFacts: RecentFacts, current: string | undefined) => {
+const sameRows = (
+  welcomeFacts: RecentFacts,
+  boxFacts: RecentFacts,
+  current: string | undefined,
+) => {
   const welcome = drawnRows(
     renderToStaticMarkup(
       createElement(Welcome, {
@@ -258,17 +271,31 @@ const opener = fc.constantFrom("tile:t1", "tile:t3", "input:filter", "button:pro
  * on a row, and every way the palette closes.
  */
 const frameMsg: fc.Arbitrary<FrameMsg> = fc.oneof(
-  fc.record({ type: fc.constant("projects" as const), rows: fc.constant(twoRows), focus: opener, press }),
+  fc.record({
+    type: fc.constant("projects" as const),
+    rows: fc.constant(twoRows),
+    focus: opener,
+    press,
+  }),
   fc.record({
     type: fc.constant("show" as const),
     what: fc.constantFrom("projects", "keys", "palette", "asks", "jobs", "bars"),
   }),
   fc.constant({ type: "palette" as const }),
-  fc.record({ type: fc.constant("query" as const), query: fc.constantFrom("", "left", "right", "no-match") }),
+  fc.record({
+    type: fc.constant("query" as const),
+    query: fc.constantFrom("", "left", "right", "no-match"),
+  }),
   fc.record({ type: fc.constant("move" as const), by: fc.constantFrom(-1, 1), of: fc.constant(3) }),
-  fc.record({ type: fc.constant("project_rows" as const), rows: fc.constantFrom(twoRows, lateRows) }),
+  fc.record({
+    type: fc.constant("project_rows" as const),
+    rows: fc.constantFrom(twoRows, lateRows),
+  }),
   fc.record(
-    { type: fc.constant("project_enter" as const), id: fc.constantFrom("key-left", "key-right", "folder") },
+    {
+      type: fc.constant("project_enter" as const),
+      id: fc.constantFrom("key-left", "key-right", "folder"),
+    },
     { requiredKeys: ["type"] },
   ),
   fc.constant({ type: "close" as const }),
@@ -307,18 +334,30 @@ const opensWithPress = (update: Update, flow: readonly FrameMsg[]) => {
       before.over.kind === "palette" &&
       before.over.source._tag === "projects" &&
       frame.over.kind === "none";
-    const shown = before.over.kind === "palette" ? projectRowsFor(before.over.rows, before.over.query) : [];
+    const shown =
+      before.over.kind === "palette" ? projectRowsFor(before.over.rows, before.over.query) : [];
     const picked = before.over.kind === "palette" ? before.over.selected : "";
-    const id = m.type === "project_enter" && m.id !== undefined && shown.some((r) => r.id === m.id) ? m.id : picked;
+    const id =
+      m.type === "project_enter" && m.id !== undefined && shown.some((r) => r.id === m.id)
+        ? m.id
+        : picked;
     // An Enter that opens names its row (when one was picked) and the press that showed the box.
-    expect(entered ? factsOf(frame.opening, id) : null).toEqual(entered ? { id, source: shownBy } : null);
+    expect(entered ? factsOf(frame.opening, id) : null).toEqual(
+      entered ? { id, source: shownBy } : null,
+    );
   }
 };
 
 /** The id and source an opening names, read as data: `id` stays the pick's when none was picked. */
 const factsOf = (opening: unknown, id: string) => ({
-  id: id === "" ? "" : typeof opening === "object" && opening !== null && "id" in opening ? opening.id : opening,
-  source: typeof opening === "object" && opening !== null && "source" in opening ? opening.source : null,
+  id:
+    id === ""
+      ? ""
+      : typeof opening === "object" && opening !== null && "id" in opening
+        ? opening.id
+        : opening,
+  source:
+    typeof opening === "object" && opening !== null && "source" in opening ? opening.source : null,
 });
 
 it("P17: every Enter in the projects box records the press that showed it, through the frame's real Msgs", () => {
@@ -353,7 +392,9 @@ plant("P17 the box sends box for every pick", frameFlows, (flow) =>
     (f, m) => {
       const next = frameUpdate(f, m);
       return m.type === "project_enter" && next.opening !== f.opening
-        ? Object.assign({}, next, { opening: { id: f.over.kind === "palette" ? f.over.selected : "", source: "box" } })
+        ? Object.assign({}, next, {
+            opening: { id: f.over.kind === "palette" ? f.over.selected : "", source: "box" },
+          })
         : next;
     },
     [
@@ -375,8 +416,12 @@ const rowOps = fc.array(
 );
 
 /** P22's check: a query, a move or a late list keeps the pick by id, and Enter opens that id. */
-const keepsPick = (update: Update, flow: typeof rowOps extends fc.Arbitrary<infer A> ? A : never) => {
-  const open = (p: string): FrameMsg => ({ type: "projects", rows: twoRows, focus: "tile:t1", press: p }) as FrameMsg;
+const keepsPick = (
+  update: Update,
+  flow: typeof rowOps extends fc.Arbitrary<infer A> ? A : never,
+) => {
+  const open = (p: string): FrameMsg =>
+    ({ type: "projects", rows: twoRows, focus: "tile:t1", press: p }) as FrameMsg;
   let frame = step(update)(FRAME, open("box"));
 
   for (const op of flow) {
@@ -519,8 +564,16 @@ const expectedSource = (before: Frame, m: FrameMsg): string | null => {
 
 const paletteMessages = arbMsgSequence(
   fc.oneof(
-    fc.record({ type: fc.constant("projects" as const), rows: fc.constant(twoRows), focus: opener, press }),
-    fc.record({ type: fc.constant("show" as const), what: fc.constantFrom("projects", "keys", "palette") }),
+    fc.record({
+      type: fc.constant("projects" as const),
+      rows: fc.constant(twoRows),
+      focus: opener,
+      press,
+    }),
+    fc.record({
+      type: fc.constant("show" as const),
+      what: fc.constantFrom("projects", "keys", "palette"),
+    }),
     fc.constant({ type: "palette" as const }),
     fc.constant({ type: "close" as const }),
     fc.record({
@@ -539,7 +592,9 @@ const oneSlot = (update: Update, messages: readonly FrameMsg[]) => {
     const source = expectedSource(frame, message);
     frame = step(update)(frame, message);
 
-    expect(frame.over.kind === "palette" ? frame.over.source._tag : frame.over.kind).toBe(source ?? "none");
+    expect(frame.over.kind === "palette" ? frame.over.source._tag : frame.over.kind).toBe(
+      source ?? "none",
+    );
 
     for (const key of ["a", "<c-b>", "<m-o>", "<arrowdown>"]) {
       const to = keyGoesTo(frame.over, key, "<c-b>", { armed: true, asking: false });
@@ -571,7 +626,12 @@ it("P25: the project button has a full accessible name, chevron, title and dialo
       const app = home();
       const project = await go(Project.check(repo(app, name)));
       const frame = open
-        ? frameUpdate(FRAME, { type: "projects", rows: [], focus: "button:project", press: "button" } as FrameMsg)
+        ? frameUpdate(FRAME, {
+            type: "projects",
+            rows: [],
+            focus: "button:project",
+            press: "button",
+          } as FrameMsg)
         : FRAME;
       const html = renderToStaticMarkup(createElement(TopBar, props({ project, name, frame })));
       expect(html).toContain(`aria-label="Project ${name}, switch project"`);
@@ -589,7 +649,9 @@ it("P25: the project button has a full accessible name, chevron, title and dialo
 // button. The tests report gives the hand edit to frame.tsx and its red.
 
 type Projects = ReturnType<typeof restored>;
-type Press = (model: Projects) => readonly [Projects, readonly { readonly type: string; readonly id?: string }[]];
+type Press = (
+  model: Projects,
+) => readonly [Projects, readonly { readonly type: string; readonly id?: string }[]];
 
 /** Cmd-O on the real machine: its `projects` Msg. */
 const cmdO: Press = (model) => applyCell(projectsMachine, model, { type: "projects" });
@@ -678,7 +740,13 @@ const barInput = fc.record({
 /** P30's check: the brand keeps the middle only while the project button and workspaces leave it room. */
 const givesWay = (
   free: typeof middleFree,
-  { name, workspaces, width, start, wide }: typeof barInput extends fc.Arbitrary<infer A> ? A : never,
+  {
+    name,
+    workspaces,
+    width,
+    start,
+    wide,
+  }: typeof barInput extends fc.Arbitrary<infer A> ? A : never,
 ) => {
   const brand = { left: width / 2 - 50, right: width / 2 + 50 };
   const html = renderToStaticMarkup(
@@ -687,7 +755,9 @@ const givesWay = (
   expect(html).toContain(`aria-label="Project ${name}, switch project"`);
   const project = { left: start, right: start + wide };
   const work = { left: project.right, right: project.right + workspaces * 32 };
-  const expected = [project, work].every((item) => item.right + 24 <= brand.left || brand.right + 24 <= item.left);
+  const expected = [project, work].every(
+    (item) => item.right + 24 <= brand.left || brand.right + 24 <= item.left,
+  );
   expect(free(brand, [project, work])).toBe(expected);
   // E2 measures the actual button rectangle, brand visibility and draggable-region styles.
 };

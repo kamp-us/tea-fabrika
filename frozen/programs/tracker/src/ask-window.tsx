@@ -25,6 +25,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+
 import { AskAnswer } from "./ticket.ts";
 
 const Editor = Schema.TaggedUnion({
@@ -94,7 +95,11 @@ const reading = () => Editor.cases.reading.make({});
 const timed = (model: Model, now: number): Model & { clock: NonNullable<Model["clock"]> } => {
   const clock = model.clock ?? { focused: false, active: true, visible: true, at: now };
   const ms = clock.focused && clock.active && clock.visible ? Math.max(0, now - clock.at) : 0;
-  return { ...model, took: { ...model.took, ms: model.took.ms + ms }, clock: { ...clock, at: now } };
+  return {
+    ...model,
+    took: { ...model.took, ms: model.took.ms + ms },
+    clock: { ...clock, at: now },
+  };
 };
 
 const write = (model: Model, answer: Answer, key: string, now: number): Step => {
@@ -122,7 +127,12 @@ const write = (model: Model, answer: Answer, key: string, now: number): Step => 
     ...(current.needed === undefined ? {} : { needed: current.needed }),
   });
   return [
-    { ...current, draft: current.editor, editor: Editor.cases.saving.make({ answer }), failure: null },
+    {
+      ...current,
+      draft: current.editor,
+      editor: Editor.cases.saving.make({ answer }),
+      failure: null,
+    },
     [save(value)],
   ];
 };
@@ -138,7 +148,10 @@ const pick = (model: Model, chosen: string, key: string, now: number): Step => {
     return write(model, Answer.cases.rec.make({}), key, now);
   }
 
-  return [{ ...model, editor: Editor.cases.note.make({ pick: chosen, text: "" }), failure: null }, []];
+  return [
+    { ...model, editor: Editor.cases.note.make({ pick: chosen, text: "" }), failure: null },
+    [],
+  ];
 };
 
 /** Why a save was refused, in words. */
@@ -172,8 +185,14 @@ const savedWords = (shows: Shows, answer: Answer | null): string => {
 
 /** The save landed: the editor reads again, and says what was saved. */
 const saved = (model: Model): Step => {
-  const status = savedWords(model.ask.shows, model.editor._tag === "saving" ? model.editor.answer : null);
-  return [{ ...model, editor: reading(), status }, [answered({ ticket: model.ticket, said: status })]];
+  const status = savedWords(
+    model.ask.shows,
+    model.editor._tag === "saving" ? model.editor.answer : null,
+  );
+  return [
+    { ...model, editor: reading(), status },
+    [answered({ ticket: model.ticket, said: status })],
+  ];
 };
 
 const update = (model: Model, msg: Msg): Step => {
@@ -188,7 +207,9 @@ const update = (model: Model, msg: Msg): Step => {
 
       switch (msg.value._tag) {
         case "rec":
-          return rec._tag === "pick" ? write(model, Answer.cases.rec.make({}), msg.key ?? "click", now) : [model, []];
+          return rec._tag === "pick"
+            ? write(model, Answer.cases.rec.make({}), msg.key ?? "click", now)
+            : [model, []];
         case "not": {
           if (rec._tag !== "pick") {
             return [model, []];
@@ -202,7 +223,10 @@ const update = (model: Model, msg: Msg): Step => {
         case "picks":
           return [{ ...model, editor: Editor.cases.picks.make({}) }, []];
         case "later":
-          return [model, [later({ key: new AskIdentity({ ticket: model.ticket, ask: model.ask.ask }).key })]];
+          return [
+            model,
+            [later({ key: new AskIdentity({ ticket: model.ticket, ask: model.ask.ask }).key })],
+          ];
       }
 
       return [model, []];
@@ -356,7 +380,8 @@ const recLineOf = (rec: Shows["rec"]): RecLine =>
       ? { lead: "Your pick first: the rec shows once you answer" }
       : { lead: rec.why };
 
-const lineWords = (line: RecLine) => [line.lead, line.pick, line.rest].filter((w) => w !== undefined).join(" ");
+const lineWords = (line: RecLine) =>
+  [line.lead, line.pick, line.rest].filter((w) => w !== undefined).join(" ");
 
 /** Every pick's row: what it is and what it does, in the ask's order. */
 type PickRow = { pick: string; does: string };
@@ -397,7 +422,9 @@ export const askView = (input: {
   const ask = Schema.decodeUnknownSync(AskShown)(input.ask);
   const editor = Schema.decodeUnknownSync(Editor)(input.editor);
   const draft =
-    editor._tag === "saving" && input.draft !== undefined ? Schema.decodeUnknownSync(Editor)(input.draft) : editor;
+    editor._tag === "saving" && input.draft !== undefined
+      ? Schema.decodeUnknownSync(Editor)(input.draft)
+      : editor;
   return {
     key: `${input.ticket}/${ask.ask}`,
     ticket: input.ticket,
@@ -409,8 +436,12 @@ export const askView = (input: {
     marks: true,
     line: lineWords(recLineOf(ask.shows.rec)),
     ...(input.needed === undefined ? {} : { needed: input.needed }),
-    ...(editor._tag === "picks" ? { rows: ask.shows.picks.map((p) => ({ pick: p.pick, does: p.does })) } : {}),
-    ...(draft._tag === "note" ? { note: noteWords(draft.pick, ask.shows.rec._tag === "pick") } : {}),
+    ...(editor._tag === "picks"
+      ? { rows: ask.shows.picks.map((p) => ({ pick: p.pick, does: p.does })) }
+      : {}),
+    ...(draft._tag === "note"
+      ? { note: noteWords(draft.pick, ask.shows.rec._tag === "pick") }
+      : {}),
   };
 };
 
@@ -531,12 +562,19 @@ const attentionMachine = defineMachine({
   types: { model: {} as AttentionModel, msg: {} as AttentionMsg, ctx: undefined },
   cmds: [],
   init: (): [AttentionModel, never[]] => [new Map(), []],
-  update: { change: attentionStep, leave: attentionStep, read: attentionStep, saved: attentionStep },
+  update: {
+    change: attentionStep,
+    leave: attentionStep,
+    read: attentionStep,
+    saved: attentionStep,
+  },
 });
 
 const startAttention = () =>
   runtime.runSync(
-    runEffect(attentionMachine, { ctx: undefined }).pipe(Effect.provideService(Scope.Scope, runtime.scope)),
+    runEffect(attentionMachine, { ctx: undefined }).pipe(
+      Effect.provideService(Scope.Scope, runtime.scope),
+    ),
   );
 
 // The window's host actions own the record's lifetime, independently of any mounted view.
@@ -573,18 +611,26 @@ type Said = {
   readonly said: { readonly text: string; readonly count: number; readonly left: number } | null;
 };
 
-type StatusMsg = { type: "say"; text: string; ask?: AskIdentity } | { type: "count"; waiting: Waiting };
+type StatusMsg =
+  | { type: "say"; text: string; ask?: AskIdentity }
+  | { type: "count"; waiting: Waiting };
 
 const statusMachine = defineMachine({
   types: { model: {} as Said, msg: {} as StatusMsg, ctx: {} as Waiting },
   cmds: [],
-  init: (_loaded, waiting = 0): [Said, readonly never[]] => [{ waiting, saved: HashSet.empty(), said: null }, []],
+  init: (_loaded, waiting = 0): [Said, readonly never[]] => [
+    { waiting, saved: HashSet.empty(), said: null },
+    [],
+  ],
   update: {
     count: (model, { waiting }): [Said, readonly never[]] => [
       {
         ...model,
         waiting,
-        saved: typeof waiting === "number" ? HashSet.empty() : HashSet.intersection(model.saved, waiting),
+        saved:
+          typeof waiting === "number"
+            ? HashSet.empty()
+            : HashSet.intersection(model.saved, waiting),
       },
       [],
     ],
@@ -601,7 +647,10 @@ const statusMachine = defineMachine({
           said: {
             text: msg.text,
             count: (model.said?.count ?? 0) + 1,
-            left: typeof waiting === "number" ? waiting : HashSet.size(HashSet.difference(waiting, saved)),
+            left:
+              typeof waiting === "number"
+                ? waiting
+                : HashSet.size(HashSet.difference(waiting, saved)),
           },
         },
         [],
@@ -610,8 +659,13 @@ const statusMachine = defineMachine({
   },
 });
 
-const waitingAsks = (asks: readonly (typeof AskIdentity.Encoded)[] | undefined, left: number): Waiting =>
-  asks === undefined ? left : HashSet.fromIterable(asks.map(({ ticket, ask }) => new AskIdentity({ ticket, ask })));
+const waitingAsks = (
+  asks: readonly (typeof AskIdentity.Encoded)[] | undefined,
+  left: number,
+): Waiting =>
+  asks === undefined
+    ? left
+    : HashSet.fromIterable(asks.map(({ ticket, ask }) => new AskIdentity({ ticket, ask })));
 
 /**
  * The window's one polite status region, always drawn and visually hidden, outside any ask view,
@@ -633,10 +687,14 @@ export function AskStatus({
 }) {
   const ctx = useRef(waitingAsks(asks, left)).current;
   const [{ said }, send] = useMachine(statusMachine, { run, ctx });
-  useLayoutEffect(() => send({ type: "count", waiting: waitingAsks(asks, left) }), [asks, left, send]);
+  useLayoutEffect(
+    () => send({ type: "count", waiting: waitingAsks(asks, left) }),
+    [asks, left, send],
+  );
   // A save may outlive its view. Its ticket and id travel with the reply; tea holds the list.
   const say = useCallback(
-    (text: string, ask?: AskIdentity) => send({ type: "say", text, ...(ask === undefined ? {} : { ask }) }),
+    (text: string, ask?: AskIdentity) =>
+      send({ type: "say", text, ...(ask === undefined ? {} : { ask }) }),
     [send],
   );
   return (
@@ -686,7 +744,9 @@ const wordsOf = (value: unknown): string => {
   }
 
   if (typeof o.title === "string") {
-    return typeof o.met === "number" && typeof o.of === "number" ? `${o.title}, ${o.met} of ${o.of} met` : o.title;
+    return typeof o.met === "number" && typeof o.of === "number"
+      ? `${o.title}, ${o.met} of ${o.of} met`
+      : o.title;
   }
 
   return Object.entries(o)
@@ -795,7 +855,9 @@ function EvidenceText({ shows }: { readonly shows: Shows }) {
                     <p>
                       <span className="ask-quiet mono">{q.id}</span> {q.ask}
                     </p>
-                    {q.options.length > 0 && <p className="ask-quiet">Options: {q.options.join("; ")}</p>}
+                    {q.options.length > 0 && (
+                      <p className="ask-quiet">Options: {q.options.join("; ")}</p>
+                    )}
                     <p className="ask-quiet">
                       Lean: {q.lean}. {q.why}
                       {q.cost === undefined ? "" : ` Cost: ${q.cost}.`}
@@ -811,7 +873,9 @@ function EvidenceText({ shows }: { readonly shows: Shows }) {
           {Object.entries(rest).map(([key, value]) => (
             <Section key={key} label={said(key)} value={value} />
           ))}
-          {evidence.text !== undefined && evidence.text !== "" && <p className="ask-said">{evidence.text}</p>}
+          {evidence.text !== undefined && evidence.text !== "" && (
+            <p className="ask-said">{evidence.text}</p>
+          )}
         </>
       );
     }
@@ -819,7 +883,9 @@ function EvidenceText({ shows }: { readonly shows: Shows }) {
       return (
         <>
           <p className="ask-evidence-label">The change at {evidence.head.slice(0, 7)}</p>
-          {evidence.text !== undefined && evidence.text !== "" && <p className="ask-said">{evidence.text}</p>}
+          {evidence.text !== undefined && evidence.text !== "" && (
+            <p className="ask-said">{evidence.text}</p>
+          )}
           <Listed label="Checks" items={evidence.checks} />
           {evidence.review !== null && (
             <>
@@ -876,7 +942,14 @@ const failureWords = (why: string): string =>
 /** One key press, as a view reads it: a React event, its own or one a place passes on. */
 type KeyPress = Pick<
   KeyboardEvent,
-  "key" | "ctrlKey" | "altKey" | "metaKey" | "repeat" | "target" | "preventDefault" | "stopPropagation"
+  | "key"
+  | "ctrlKey"
+  | "altKey"
+  | "metaKey"
+  | "repeat"
+  | "target"
+  | "preventDefault"
+  | "stopPropagation"
 >;
 
 /**
@@ -963,7 +1036,10 @@ export function AskView({
     (msg: Msg) => {
       if (
         actions !== null &&
-        (msg.type === "focus" || msg.type === "active" || msg.type === "visible" || msg.type === "open")
+        (msg.type === "focus" ||
+          msg.type === "active" ||
+          msg.type === "visible" ||
+          msg.type === "open")
       ) {
         Effect.runFork(attend(actions, { ...attention, type: "change", event: msg, now: msg.now }));
       }
@@ -1072,7 +1148,10 @@ export function AskView({
       return false;
     }
 
-    const binding = actions?.command({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey }, typing);
+    const binding = actions?.command(
+      { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey },
+      typing,
+    );
     const name =
       actions === null
         ? (Object.keys(ASK_COMMANDS) as AskCommand["_tag"][]).find(
@@ -1115,7 +1194,10 @@ export function AskView({
 
     // Space opens the evidence from the view's own surface, the toolbar's gap included (a click
     // there focuses it); on a button, Space presses that button.
-    if (e.key === " " && (passed || (e.target instanceof HTMLElement && e.target.closest("button") === null))) {
+    if (
+      e.key === " " &&
+      (passed || (e.target instanceof HTMLElement && e.target.closest("button") === null))
+    ) {
       e.preventDefault();
       send({ type: "open", name: "evidence", now: Date.now() });
       return true;
@@ -1137,12 +1219,16 @@ export function AskView({
   const line = recLineOf(rec);
   const noting = view.note !== undefined;
   const tools = (Object.keys(ASK_COMMANDS) as AskCommand["_tag"][]).filter(
-    (name) => (rec._tag === "pick" || name === "picks" || name === "later") && !(place === "menu" && name === "later"),
+    (name) =>
+      (rec._tag === "pick" || name === "picks" || name === "later") &&
+      !(place === "menu" && name === "later"),
   );
   const evidenceId = `ask-evidence-${view.key.replace("/", "-")}`;
   const keysOf = (name: AskCommand["_tag"]) => actions?.keys[name] ?? [ASK_COMMANDS[name].keys];
   const retry = () =>
-    model.editor._tag === "note" ? send({ type: "submit", key: "click", now: Date.now() }) : command("rec");
+    model.editor._tag === "note"
+      ? send({ type: "submit", key: "click", now: Date.now() })
+      : command("rec");
   const cancel = () => {
     send({ type: "escape" });
     root.current?.focus();
@@ -1314,7 +1400,8 @@ export function AskView({
               aria-keyshortcuts={String(i + 1)}
               onClick={() => send({ type: "pick", pick: p.pick, now: Date.now() })}
             >
-              <Kbd size="sm">{i + 1}</Kbd> <strong>{said(p.pick)}</strong> <span className="ask-quiet">{p.does}</span>
+              <Kbd size="sm">{i + 1}</Kbd> <strong>{said(p.pick)}</strong>{" "}
+              <span className="ask-quiet">{p.does}</span>
             </Button>
           ))}
         </div>
@@ -1333,7 +1420,9 @@ export function AskView({
             aria-required={rec._tag === "pick"}
             requiredIndicator={null}
             hint={
-              rec._tag === "pick" ? "Needed: one line the next step reads." : "Optional: one line the next step reads."
+              rec._tag === "pick"
+                ? "Needed: one line the next step reads."
+                : "Optional: one line the next step reads."
             }
             maxLength={120}
             // The note is one line by its schema: the field rests at one line and grows as its words
@@ -1343,7 +1432,11 @@ export function AskView({
             fullWidth
             disabled={view.busy}
             value={
-              model.editor._tag === "note" ? model.editor.text : model.draft?._tag === "note" ? model.draft.text : ""
+              model.editor._tag === "note"
+                ? model.editor.text
+                : model.draft?._tag === "note"
+                  ? model.draft.text
+                  : ""
             }
             onChange={(e) => send({ type: "note", text: e.target.value })}
             onKeyDown={(e) => {
@@ -1358,11 +1451,23 @@ export function AskView({
             }}
           />
           <div className="ask-row">
-            <Button type="submit" size="sm" variant="primary" disabled={view.busy} aria-keyshortcuts="Enter">
+            <Button
+              type="submit"
+              size="sm"
+              variant="primary"
+              disabled={view.busy}
+              aria-keyshortcuts="Enter"
+            >
               {view.note.send}
               <Kbd size="sm">↵</Kbd>
             </Button>
-            <Button size="sm" variant="outline" disabled={view.busy} aria-keyshortcuts="Escape" onClick={cancel}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={view.busy}
+              aria-keyshortcuts="Escape"
+              onClick={cancel}
+            >
               Cancel
               <Kbd size="sm">Esc</Kbd>
             </Button>

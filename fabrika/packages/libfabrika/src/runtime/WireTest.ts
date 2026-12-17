@@ -5,6 +5,7 @@
 import { Machine } from "@demlik/tea/effect";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
+
 import { Input, Program } from "./Program.ts";
 
 const One = Schema.Union([
@@ -51,10 +52,12 @@ const jsonTrip = (value: unknown): unknown =>
   Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown))(JSON.stringify(value));
 
 /** The letter for `x`: its JSON codec's Encoded side, after one trip through JSON text. */
-export const letter = (x: Msg): unknown => jsonTrip(Schema.encodeUnknownSync(Schema.toCodecJson(Msg))(x));
+export const letter = (x: Msg): unknown =>
+  jsonTrip(Schema.encodeUnknownSync(Schema.toCodecJson(Msg))(x));
 
 /** A read port's `query` for `q`, the same way. */
-export const asked = (q: Query): unknown => jsonTrip(Schema.encodeUnknownSync(Schema.toCodecJson(Query))(q));
+export const asked = (q: Query): unknown =>
+  jsonTrip(Schema.encodeUnknownSync(Schema.toCodecJson(Query))(q));
 
 /** A Plain Msg as main stores it today: the raw Msg's Encoded side, after one trip through JSON text. */
 export const old = (x: PlainMsg): unknown => jsonTrip(Schema.encodeUnknownSync(PlainMsg)(x));

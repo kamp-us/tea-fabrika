@@ -1,6 +1,7 @@
 import { call, defineProgram, input, memoryStorage } from "@kampus/fabrika-old";
 import { Cause, Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { queueKind, workQueue } from "./queue.ts";
 
 // The kept queue (./queue.ts), the mechanism: once its input has ended and
@@ -87,7 +88,8 @@ describe("the kept queue", () => {
     const called = await Effect.runPromise(
       call(program, {}, { keeping: { id: "queued:2", storage: memoryStorage() } }),
     );
-    const ended = called.kind === "called" ? (called.ended as { kind: string; cause?: unknown }) : null;
+    const ended =
+      called.kind === "called" ? (called.ended as { kind: string; cause?: unknown }) : null;
     expect(ended?.kind).toBe("failed");
     expect(Cause.pretty(ended?.cause as Cause.Cause<unknown>)).toContain(
       "queued cleared its queue run queue while it runs: its next save would keep it again",

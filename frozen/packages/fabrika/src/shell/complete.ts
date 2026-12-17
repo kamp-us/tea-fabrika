@@ -43,7 +43,12 @@ const matching = (typed: string, all: Iterable<string>): readonly string[] => [
 ];
 
 /** Complete the line, as typed up to the cursor. */
-export function complete(line: string, list: ProgramList, jobs: Jobs, talk: Talk = NO_TALK): Completed {
+export function complete(
+  line: string,
+  list: ProgramList,
+  jobs: Jobs,
+  talk: Talk = NO_TALK,
+): Completed {
   // A said line (S2): only its `@name` is a word. What is said after it is the agent's, as typed,
   // so no program, built-in or operator is offered in it.
   const lead = line.trimStart();
@@ -70,7 +75,8 @@ export function complete(line: string, list: ProgramList, jobs: Jobs, talk: Talk
   }
 
   const last = tokens.at(-1);
-  const current: Extract<Token, { kind: "word" }> | undefined = !trailing && last?.kind === "word" ? last : undefined;
+  const current: Extract<Token, { kind: "word" }> | undefined =
+    !trailing && last?.kind === "word" ? last : undefined;
   const typed = current?.text ?? "";
   const raw = current === undefined ? "" : line.slice(current.start);
 
@@ -91,7 +97,9 @@ export function complete(line: string, list: ProgramList, jobs: Jobs, talk: Talk
     // and after `|` only a program the stage before can feed.
     const op = opener?.kind === "op" ? opener.op : null;
     const feeds = op === "|" ? feeding(line, before, cut, list) : null;
-    const programs = [...list.values()].filter((b) => feeds === null || canWire(feeds, b)).map((b) => b.program.name);
+    const programs = [...list.values()]
+      .filter((b) => feeds === null || canWire(feeds, b))
+      .map((b) => b.program.name);
     const inPipe = op === "|" || op === "$(";
     return { candidates: matching(typed, [...programs, ...(inPipe ? [] : BUILTINS)]), word: raw };
   }
@@ -135,7 +143,9 @@ export function complete(line: string, list: ProgramList, jobs: Jobs, talk: Talk
     return { candidates: matching(typed, valuesOf(flag?.shape.json)), word: raw };
   }
 
-  const given = new Set(rest.filter((w) => w.startsWith("--")).map((w) => w.slice(2).split("=")[0]));
+  const given = new Set(
+    rest.filter((w) => w.startsWith("--")).map((w) => w.slice(2).split("=")[0]),
+  );
 
   if (typed.startsWith("--") && typed.includes("=")) {
     const name = typed.slice(2, typed.indexOf("="));
@@ -196,7 +206,12 @@ interface Feeds {
  *   seq --to 3 >n |                  seq, n
  *   upper text=$(say --text hi) |    upper: the `$( )` is part of the stage
  */
-function feeding(line: string, tokens: readonly Token[], bar: number, list: ProgramList): Feeds | null {
+function feeding(
+  line: string,
+  tokens: readonly Token[],
+  bar: number,
+  list: ProgramList,
+): Feeds | null {
   // Where the stage starts: back from the bar to the operator before it, a `$( )` inside the
   // stage passed over whole.
   let start = tokens[bar]?.start ?? 0;
@@ -228,7 +243,9 @@ function feeding(line: string, tokens: readonly Token[], bar: number, list: Prog
 
 /** Whether `b` can follow the `|`: `wire` wires it as typed, or once its `<in` is named. */
 const canWire = ({ entry, out }: Feeds, b: Entry): boolean =>
-  [null, ...Object.keys(b.program.inputs)].some((into) => wire(entry, out, b, into).kind === "wired");
+  [null, ...Object.keys(b.program.inputs)].some(
+    (into) => wire(entry, out, b, into).kind === "wired",
+  );
 
 /**
  * `summon`'s words: an agent first, then up to two of the settings its harness offered, and `as`
@@ -260,9 +277,17 @@ function summonWord(rest: readonly string[], typed: string, talk: Talk): Complet
 }
 
 /** A built-in's words: a job first, then (for tell and close) one of its program's inputs, then (for tell) values. */
-function builtinWord(name: string, rest: readonly string[], typed: string, list: ProgramList, jobs: Jobs): Completed {
+function builtinWord(
+  name: string,
+  rest: readonly string[],
+  typed: string,
+  list: ProgramList,
+  jobs: Jobs,
+): Completed {
   if (name === "help") {
-    return rest.length === 0 ? { candidates: matching(typed, list.keys()), word: typed } : none(typed);
+    return rest.length === 0
+      ? { candidates: matching(typed, list.keys()), word: typed }
+      : none(typed);
   }
 
   const onJob = name === "tell" || name === "close" || name === "stop" || name === "attach";

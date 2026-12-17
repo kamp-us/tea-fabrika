@@ -1,9 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Record as Rec, Config, Effect } from "effect";
 
+import { Record as Rec, Config, Effect } from "effect";
 import { expect, it, onTestFinished } from "vitest";
 
 // Today's CI. Covers apt.sh, the apt step of the visual leg's chromium step. No root
@@ -71,7 +79,9 @@ shift 2
 exec "$@"
 `;
 
-type Files = Partial<Record<"apt-mirrors.txt" | "sources.list.d/ubuntu.sources" | "sources.list", string>>;
+type Files = Partial<
+  Record<"apt-mirrors.txt" | "sources.list.d/ubuntu.sources" | "sources.list", string>
+>;
 
 // `release` is os-release's VERSION_CODENAME; empty leaves the line out.
 const box = (files: Files, release = "noble") => {
@@ -86,7 +96,10 @@ const box = (files: Files, release = "noble") => {
   mkdirSync(join(etc, "sources.list.d"), { recursive: true });
   mkdirSync(bin);
   mkdirSync(lists);
-  writeFileSync(osRelease, `NAME="Ubuntu"\n${release === "" ? "" : `VERSION_CODENAME=${release}\n`}ID=ubuntu\n`);
+  writeFileSync(
+    osRelease,
+    `NAME="Ubuntu"\n${release === "" ? "" : `VERSION_CODENAME=${release}\n`}ID=ubuntu\n`,
+  );
 
   for (const [name, text] of Rec.toEntries<string, string>(files)) {
     writeFileSync(join(etc, name), text);
@@ -139,7 +152,10 @@ const chain =
   "http://ftp.osuosl.org/pub/ubuntu/\tpriority:6\n";
 
 // The image points its main stanza at the mirror list and leaves security as it is.
-const imageSources = deb822.replace("http://azure.archive.ubuntu.com/ubuntu/", "mirror+file:/etc/apt/apt-mirrors.txt");
+const imageSources = deb822.replace(
+  "http://azure.archive.ubuntu.com/ubuntu/",
+  "mirror+file:/etc/apt/apt-mirrors.txt",
+);
 
 const image = { "apt-mirrors.txt": mirrors, "sources.list.d/ubuntu.sources": imageSources };
 
@@ -166,7 +182,9 @@ it("scenario: Azure dead on update, it leaves the list, security reads the list,
   expect(apt.read("sources.list.d/ubuntu.sources")).toBe(
     imageSources.replace("http://security.ubuntu.com/ubuntu/", apt.list),
   );
-  expect(result.stdout).toContain("::warning::apt-get install failed or passed its limit, try 1 of 6");
+  expect(result.stdout).toContain(
+    "::warning::apt-get install failed or passed its limit, try 1 of 6",
+  );
   expect(result.stdout).toContain("::warning::dropping http://azure.archive.ubuntu.com/ubuntu/");
 });
 
@@ -189,7 +207,9 @@ it("scenario: every Canonical host dead, try 4 passes on the first outside mirro
   const result = apt.run(install, ["update"], canonical);
   expect(result.status).toBe(0);
   expect(apt.calls()).toEqual(["update", "update", "update", "update", installCall]);
-  expect(apt.read("apt-mirrors.txt").split("\n")[0]).toBe("http://mirrors.edge.kernel.org/ubuntu/\tpriority:4");
+  expect(apt.read("apt-mirrors.txt").split("\n")[0]).toBe(
+    "http://mirrors.edge.kernel.org/ubuntu/\tpriority:4",
+  );
 });
 
 it("scenario: every mirror dead, six tries, an error line and exit 1", () => {
@@ -224,7 +244,9 @@ it("scenario: no mirror list, one-line sources.list reads a list written from th
       `deb ${apt.list} jammy-updates main restricted\n` +
       `deb ${apt.list} jammy-security main restricted\n`,
   );
-  expect(apt.read("apt-mirrors.txt").split("\n")[0]).toBe("https://archive.ubuntu.com/ubuntu/\tpriority:2");
+  expect(apt.read("apt-mirrors.txt").split("\n")[0]).toBe(
+    "https://archive.ubuntu.com/ubuntu/\tpriority:2",
+  );
 });
 
 // The deb822 file the fallback writes when no source names Ubuntu's archive.
@@ -246,9 +268,12 @@ it("scenario: no Ubuntu source, update passes on Microsoft's lists alone, so try
   expect(apt.read("sources.list.d/ubuntu.sources")).toBe(written(apt.list));
   // The image's chain, whole: no mirror failed, so none left it.
   expect(apt.read("apt-mirrors.txt")).toBe(
-    "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n" + "https://archive.ubuntu.com/ubuntu/\tpriority:2\n",
+    "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n" +
+      "https://archive.ubuntu.com/ubuntu/\tpriority:2\n",
   );
-  expect(result.stdout).toContain("::warning::apt-get update fetched no list of Ubuntu's resolute archive");
+  expect(result.stdout).toContain(
+    "::warning::apt-get update fetched no list of Ubuntu's resolute archive",
+  );
   expect(result.stdout).toContain("::warning::no apt source names Ubuntu's archive, wrote");
   expect(result.stdout).not.toContain("dropping");
 });
@@ -306,8 +331,11 @@ it("scenario: fallback many times drops one mirror each, adds the outside ones o
   expect(sources).toContain("Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg");
 });
 
-it.each([[[]], [["update", "zsh"]], [["install"]], [["upgrade"]]])("format: bad arguments exit 2: %j", (args) => {
-  const apt = box(image);
-  expect(apt.run(args).status).toBe(2);
-  expect(apt.calls()).toEqual([]);
-});
+it.each([[[]], [["update", "zsh"]], [["install"]], [["upgrade"]]])(
+  "format: bad arguments exit 2: %j",
+  (args) => {
+    const apt = box(image);
+    expect(apt.run(args).status).toBe(2);
+    expect(apt.calls()).toEqual([]);
+  },
+);

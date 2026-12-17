@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, matchesGlob } from "node:path";
+
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { memoryStorage } from "../../program/storage.ts";
 import { SummonManager } from "../../shell/summon.ts";
 import type { Harness } from "../acp/harness.ts";
@@ -59,36 +61,41 @@ afterEach(() => {
 });
 
 describe("T237-1: summon keeps the harness's hidden-file defaults", () => {
-  it.each(["claude", "codex"])("passes env denies to %s when opening its repo session", async (agent) => {
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), "summon-env-")));
-    made.push(folder);
-    execFileSync("git", ["init", "-q"], { cwd: folder });
-    writeFileSync(join(folder, ".env"), "made-up text\n");
-    writeFileSync(join(folder, "README.md"), "ordinary text\n");
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const manager = yield* SummonManager;
-        yield* manager.summon({ agent, settings: [], name: "scout", by: "user:owner" });
-      }).pipe(Effect.scoped, Effect.provide(summonManager({ folder, storage: memoryStorage() }))),
-    );
-    expect(seen.opened).toHaveLength(1);
-    const opened = seen.opened[0]!;
-    expect(opened.folder).toBe(folder);
+  it.each(["claude", "codex"])(
+    "passes env denies to %s when opening its repo session",
+    async (agent) => {
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), "summon-env-")));
+      made.push(folder);
+      execFileSync("git", ["init", "-q"], { cwd: folder });
+      writeFileSync(join(folder, ".env"), "made-up text\n");
+      writeFileSync(join(folder, "README.md"), "ordinary text\n");
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const manager = yield* SummonManager;
+          yield* manager.summon({ agent, settings: [], name: "scout", by: "user:owner" });
+        }).pipe(Effect.scoped, Effect.provide(summonManager({ folder, storage: memoryStorage() }))),
+      );
+      expect(seen.opened).toHaveLength(1);
+      const opened = seen.opened[0]!;
+      expect(opened.folder).toBe(folder);
 
-    if (agent === "claude") {
-      const { options } = (opened.meta as { claudeCode: { options: Options } }).claudeCode;
-      expect(options.sandbox?.filesystem?.allowRead).toContain(folder);
-      expect(options.sandbox?.filesystem?.denyRead).toEqual(expect.arrayContaining(["**/.env", "**/.env.*"]));
-      expect(options.settings).toMatchObject({
-        permissions: { deny: expect.arrayContaining(["Read(**/.env)", "Read(**/.env.*)"]) },
-      });
-    } else {
-      const config = JSON.parse(opened.env.CODEX_CONFIG ?? "{}");
-      const files = config.permissions.fenced.filesystem as Record<string, string>;
-      expect(files[folder]).toBe("read");
-      const denies = Object.entries(files).filter(([, rule]) => rule === "deny");
-      expect(denies.some(([glob]) => matchesGlob(join(folder, "README.md"), glob))).toBe(false);
-      expect(denies.some(([glob]) => matchesGlob(join(folder, ".env"), glob))).toBe(true);
-    }
-  });
+      if (agent === "claude") {
+        const { options } = (opened.meta as { claudeCode: { options: Options } }).claudeCode;
+        expect(options.sandbox?.filesystem?.allowRead).toContain(folder);
+        expect(options.sandbox?.filesystem?.denyRead).toEqual(
+          expect.arrayContaining(["**/.env", "**/.env.*"]),
+        );
+        expect(options.settings).toMatchObject({
+          permissions: { deny: expect.arrayContaining(["Read(**/.env)", "Read(**/.env.*)"]) },
+        });
+      } else {
+        const config = JSON.parse(opened.env.CODEX_CONFIG ?? "{}");
+        const files = config.permissions.fenced.filesystem as Record<string, string>;
+        expect(files[folder]).toBe("read");
+        const denies = Object.entries(files).filter(([, rule]) => rule === "deny");
+        expect(denies.some(([glob]) => matchesGlob(join(folder, "README.md"), glob))).toBe(false);
+        expect(denies.some(([glob]) => matchesGlob(join(folder, ".env"), glob))).toBe(true);
+      }
+    },
+  );
 });

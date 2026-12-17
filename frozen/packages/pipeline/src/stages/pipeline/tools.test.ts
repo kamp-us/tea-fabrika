@@ -2,9 +2,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { Effect, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import type { Settings } from "../../settings.ts";
 import { factsOf, nameOf } from "../../tickets/ticket.ts";
@@ -174,7 +176,9 @@ describe("code's checks, as the repository's settings name them", () => {
 
   it("are not_run when the settings name no `[build] checks`", async () => {
     // The fixture's own settings, with `[build] checks` left out.
-    const checked = await checkedOver(workWith(buildWith(({ checks: _checks, ...build }) => build)));
+    const checked = await checkedOver(
+      workWith(buildWith(({ checks: _checks, ...build }) => build)),
+    );
     expect(checked).toMatchObject({ commands: [], result: "not_run", failed: [] });
   });
 
@@ -202,7 +206,10 @@ describe("code's checks, as the repository's settings name them", () => {
     const failed = { _tag: "unknown", says } as const;
 
     it.each([
-      ["the settings could not be read", (work: LaneWork["Service"]) => ({ ...work, settings: Effect.fail(failed) })],
+      [
+        "the settings could not be read",
+        (work: LaneWork["Service"]) => ({ ...work, settings: Effect.fail(failed) }),
+      ],
       [
         "the copy of the head could not be made",
         (work: LaneWork["Service"]) => ({ ...work, worktree: () => Effect.fail(failed) }),
@@ -253,7 +260,8 @@ describe("the test writer's run on the base, when it fails", () => {
       })),
     });
   /** `[test_writer] run` as one shell line. */
-  const runs = (line: string) => writerWith((writer) => ({ ...writer, run: ["/bin/sh", "-c", line] }));
+  const runs = (line: string) =>
+    writerWith((writer) => ({ ...writer, run: ["/bin/sh", "-c", line] }));
   /** The error the run on ticket 1's base fails with, over `work`. */
   const failureOver = (work: Layer.Layer<LaneWork>) =>
     Effect.runPromise(
@@ -262,7 +270,11 @@ describe("the test writer's run on the base, when it fails", () => {
         return yield* (yield* TestsWork)
           .onBase(base, [{ property: "p1", file: "src/slug.test.ts", name: "cuts on spaces" }])
           .pipe(Effect.flip);
-      }).pipe(Effect.provide(Layer.provideMerge(laneTestsWork, Layer.merge(work, Layer.mock(MutationRunner, {}))))),
+      }).pipe(
+        Effect.provide(
+          Layer.provideMerge(laneTestsWork, Layer.merge(work, Layer.mock(MutationRunner, {}))),
+        ),
+      ),
     );
 
   // The control: the same box, with a report, answers. So a failure below is the run's, not this box's.
@@ -275,7 +287,10 @@ describe("the test writer's run on the base, when it fails", () => {
         Effect.provide(
           Layer.provideMerge(
             laneTestsWork,
-            Layer.merge(workWith(runs(`echo '{"testResults": []}' > {out}`)), Layer.mock(MutationRunner, {})),
+            Layer.merge(
+              workWith(runs(`echo '{"testResults": []}' > {out}`)),
+              Layer.mock(MutationRunner, {}),
+            ),
           ),
         ),
       ),
@@ -317,15 +332,19 @@ describe("the test writer's run on the base, when it fails", () => {
     expect(failure).toMatchObject({ _tag: "could_not_run", why: "no_command" });
   });
 
-  it("a copy of the commit that could not be made says `copy_failed`", { timeout: 60_000 }, async () => {
-    const failure = await failureOver(
-      workWith((work) => ({
-        ...work,
-        copy: () => Effect.fail({ _tag: "unknown", says: "no room left" } as const),
-      })),
-    );
-    expect(failure).toMatchObject({ _tag: "could_not_run", why: "copy_failed" });
-  });
+  it(
+    "a copy of the commit that could not be made says `copy_failed`",
+    { timeout: 60_000 },
+    async () => {
+      const failure = await failureOver(
+        workWith((work) => ({
+          ...work,
+          copy: () => Effect.fail({ _tag: "unknown", says: "no room left" } as const),
+        })),
+      );
+      expect(failure).toMatchObject({ _tag: "could_not_run", why: "copy_failed" });
+    },
+  );
 
   // The tail goes on a public ticket, as a check's does (the checks' test above).
   it("says no home path and no key in stderr's tail", { timeout: 60_000 }, async () => {
@@ -356,16 +375,26 @@ describe("the test writer's run on the base, when it fails", () => {
   it("past its limit, keeps only stderr's last lines, in order", { timeout: 60_000 }, async () => {
     const many = TAIL_LINES + 5;
     const failure = await failureOver(
-      workWith(runs(`i=1; while [ $i -le ${many} ]; do echo "line $i" >&2; i=$((i+1)); done; exit 1`)),
+      workWith(
+        runs(`i=1; while [ $i -le ${many} ]; do echo "line $i" >&2; i=$((i+1)); done; exit 1`),
+      ),
     );
-    expect(tailOf(failure)).toEqual(Array.from({ length: TAIL_LINES }, (_, i) => `line ${many - TAIL_LINES + 1 + i}`));
+    expect(tailOf(failure)).toEqual(
+      Array.from({ length: TAIL_LINES }, (_, i) => `line ${many - TAIL_LINES + 1 + i}`),
+    );
   });
 
   // The box refuses to start when what it may read opens the home.
-  it("a box that cannot start says `box_failed`, with no exit code", { timeout: 60_000 }, async () => {
-    const failure = await failureOver(workWith(writerWith((writer) => ({ ...writer, reads: [homedir()] }))));
-    expect(failure).toMatchObject({ _tag: "could_not_run", why: "box_failed", code: null });
-  });
+  it(
+    "a box that cannot start says `box_failed`, with no exit code",
+    { timeout: 60_000 },
+    async () => {
+      const failure = await failureOver(
+        workWith(writerWith((writer) => ({ ...writer, reads: [homedir()] }))),
+      );
+      expect(failure).toMatchObject({ _tag: "could_not_run", why: "box_failed", code: null });
+    },
+  );
 
   it("cuts the copy's own folder out of stderr's tail", { timeout: 60_000 }, async () => {
     const copies: string[] = [];
@@ -373,7 +402,8 @@ describe("the test writer's run on the base, when it fails", () => {
       workWith((work) =>
         runs(`echo "fatal: could not read $PWD/src/slug.ts" >&2; exit 1`)({
           ...work,
-          copy: (commit) => Effect.tap(work.copy(commit), (folder) => Effect.sync(() => copies.push(folder))),
+          copy: (commit) =>
+            Effect.tap(work.copy(commit), (folder) => Effect.sync(() => copies.push(folder))),
         }),
       ),
     );
@@ -407,10 +437,14 @@ describe("the test writer's run on the base, when it fails", () => {
       }),
       "no room left",
     ],
-  ])("when %s, the tail says the cause's own words", { timeout: 60_000 }, async (_, change, words) => {
-    const failure = await failureOver(workWith(change));
-    expect(String((failure as { readonly tail?: unknown }).tail)).toContain(words);
-  });
+  ])(
+    "when %s, the tail says the cause's own words",
+    { timeout: 60_000 },
+    async (_, change, words) => {
+      const failure = await failureOver(workWith(change));
+      expect(String((failure as { readonly tail?: unknown }).tail)).toContain(words);
+    },
+  );
 
   it(
     "a copy with no room for the run's own folder says `copy_failed`, and its tail does not name the copy",
@@ -419,7 +453,9 @@ describe("the test writer's run on the base, when it fails", () => {
       // A file where the copy's folder should be: no folder can be made inside it.
       const file = join(dir, "not-a-folder");
       writeFileSync(file, "a file\n");
-      const failure = await failureOver(workWith((work) => ({ ...work, copy: () => Effect.succeed(file) })));
+      const failure = await failureOver(
+        workWith((work) => ({ ...work, copy: () => Effect.succeed(file) })),
+      );
       expect(failure).toMatchObject({ _tag: "could_not_run", why: "copy_failed", code: null });
       expect(String((failure as { readonly tail?: unknown }).tail)).not.toContain(file);
     },

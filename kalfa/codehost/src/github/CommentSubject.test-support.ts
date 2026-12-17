@@ -3,6 +3,7 @@
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Context, Effect, Layer, Match, Option, Ref, Schema } from "effect";
+
 import { withMost } from "../CodeHost.test-support.ts";
 import type * as CodeHostTest from "../CodeHostTest.test-support.ts";
 import { onChangeRequest, onIssue } from "../Comment.test-support.ts";
@@ -37,7 +38,9 @@ interface Commented {
 }
 
 /** The cell the comment subject's fake GitHub answers from and posts into. */
-class Commenting extends Context.Service<Commenting, Ref.Ref<Commented>>()("@kalfa/codehost/github/test/Commenting") {}
+class Commenting extends Context.Service<Commenting, Ref.Ref<Commented>>()(
+  "@kalfa/codehost/github/test/Commenting",
+) {}
 
 /** The answer GitHub gives one request, from what the cell holds now, and the cell after it: only a post that lands changes it. */
 type Response = readonly [ReadonlyArray<GitHubTest.Answer>, Commented];
@@ -45,9 +48,15 @@ type Response = readonly [ReadonlyArray<GitHubTest.Answer>, Commented];
 const respond = (now: Commented, request: GitHub.Request): Response => {
   const repository = asked(request);
   const number = Number(request.params["pull_number"] ?? request.params["issue_number"]);
-  const pull = now.seed.changeRequests.find((each) => each.id.repository === repository && each.id.number === number);
-  const issue = now.seed.issues.find((each) => each.repository === repository && each.number === number);
-  const notFound = (op: GitHub.AnyRoute) => [GitHubTest.refuse(op, { status: 404, message: "Not Found" })];
+  const pull = now.seed.changeRequests.find(
+    (each) => each.id.repository === repository && each.id.number === number,
+  );
+  const issue = now.seed.issues.find(
+    (each) => each.repository === repository && each.number === number,
+  );
+  const notFound = (op: GitHub.AnyRoute) => [
+    GitHubTest.refuse(op, { status: 404, message: "Not Found" }),
+  ];
   // The target check under a `HostUnreadable` trouble: a 200 whose body is no JSON, so the post is never sent.
   const unreadable = Option.isSome(now.trouble) && now.trouble.value._tag === "HostUnreadable";
 
@@ -105,13 +114,24 @@ const respond = (now: Commented, request: GitHub.Request): Response => {
               now,
             ],
             HostRefused: (): Response => [
-              [GitHubTest.refuse(PostAComment, { status: 403, message: "Resource not accessible by integration" })],
+              [
+                GitHubTest.refuse(PostAComment, {
+                  status: 403,
+                  message: "Resource not accessible by integration",
+                }),
+              ],
               now,
             ],
             // The target check answered what cannot be read, so the post is never sent; an arm only so every trouble has one.
-            HostUnreadable: (): Response => [[GitHubTest.answer(PostAComment, posted, { status: 201 })], held],
+            HostUnreadable: (): Response => [
+              [GitHubTest.answer(PostAComment, posted, { status: 201 })],
+              held,
+            ],
             // GitHub answers 502 though the comment may be up: it is, exactly when the trouble says it applies.
-            Unclear: ({ applies }): Response => [[raw(PostAComment.route, 502, "")], applies ? held : now],
+            Unclear: ({ applies }): Response => [
+              [raw(PostAComment.route, 502, "")],
+              applies ? held : now,
+            ],
           }),
       });
     }
@@ -145,7 +165,12 @@ export const commentSubject: CodeHostTest.CommentSubject<Commenting> = {
   host: (seed) =>
     CodeHostGitHub.layer(withMost(1000)).pipe(
       Layer.provide(fromComments),
-      Layer.provideMerge(Layer.effect(Commenting, Ref.make<Commented>({ seed, comments: [], trouble: Option.none() }))),
+      Layer.provideMerge(
+        Layer.effect(
+          Commenting,
+          Ref.make<Commented>({ seed, comments: [], trouble: Option.none() }),
+        ),
+      ),
     ),
   comments: Commenting.use((cell) => Effect.map(Ref.get(cell), (now) => now.comments)),
   trouble: (trouble) => Commenting.use((cell) => Ref.update(cell, (now) => ({ ...now, trouble }))),

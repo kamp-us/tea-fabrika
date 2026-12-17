@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
@@ -44,7 +45,9 @@ const scripts = (): Record<string, string> =>
  */
 const selection = (script: string) => {
   const patterns = [...script.matchAll(/"\/(.*?)\/"/g)].map((found) => new RegExp(found[1] ?? ""));
-  const named = [...script.matchAll(/\b(?:pnpm|turbo) run ([a-z][\w:-]*)/g)].map((found) => found[1] ?? "");
+  const named = [...script.matchAll(/\b(?:pnpm|turbo) run ([a-z][\w:-]*)/g)].map(
+    (found) => found[1] ?? "",
+  );
 
   return (name: string) => patterns.some((pattern) => pattern.test(name)) || named.includes(name);
 };
@@ -57,7 +60,9 @@ const OTHER_IF = "github.event_name != 'pull_request'";
 const namesLint = (step: Step) => /\bpnpm\s+(?:run\s+)?lint\b/.test(step.run ?? "");
 
 /** A job's steps in scheduled.yaml, in order. */
-const scheduledJob = (name: string): { readonly needs?: string[]; readonly steps?: Step[] } | undefined =>
+const scheduledJob = (
+  name: string,
+): { readonly needs?: string[]; readonly steps?: Step[] } | undefined =>
   parse(readFileSync(join(repo, ".github/workflows/scheduled.yaml"), "utf8"))?.jobs?.[name];
 
 const LEDGER = "git diff --exit-code -- unreachable-ledger.json";
@@ -71,11 +76,17 @@ it("LS1: in the checks job, one step runs `pnpm run lint-pr` on a pull request o
   expect(pr, "one step runs pnpm run lint-pr").toHaveLength(1);
   expect(condition(pr[0]), "the pull request's lint runs on a pull request only").toBe(PR_IF);
   expect(queue, "one step runs pnpm run lint-queue").toHaveLength(1);
-  expect(condition(queue[0]), "the queue's lint runs on every event but a pull request").toBe(OTHER_IF);
+  expect(condition(queue[0]), "the queue's lint runs on every event but a pull request").toBe(
+    OTHER_IF,
+  );
   expect(
-    steps.filter((step) => namesLint(step) || /\blint:dead\b/.test(step.run ?? "")).map((step) => step.run?.trim()),
+    steps
+      .filter((step) => namesLint(step) || /\blint:dead\b/.test(step.run ?? ""))
+      .map((step) => step.run?.trim()),
     "no other step runs a lint script or lint:dead",
-  ).toEqual(steps.filter((step) => step === pr[0] || step === queue[0]).map((step) => step.run?.trim()));
+  ).toEqual(
+    steps.filter((step) => step === pr[0] || step === queue[0]).map((step) => step.run?.trim()),
+  );
   expect(
     steps.filter((step) => step.run?.trim() === LEDGER),
     "the ledger check runs after merge, not here",
@@ -85,16 +96,22 @@ it("LS1: in the checks job, one step runs `pnpm run lint-pr` on a pull request o
 it("LS2: scheduled.yaml's `dead-exports` job runs `lint:dead` through turbo, then the ledger check, and the report waits on it", () => {
   // Plant: drop the `dead-exports` job; move its ledger step above `lint:dead`; take it out of the report's `needs`.
   const steps = scheduledJob("dead-exports")?.steps ?? [];
-  const dead = steps.findIndex((step) => step.run?.trim() === "pnpm exec turbo run lint:dead --filter=//");
+  const dead = steps.findIndex(
+    (step) => step.run?.trim() === "pnpm exec turbo run lint:dead --filter=//",
+  );
   const ledger = steps.findIndex((step) => step.run?.trim() === LEDGER);
 
   expect(dead, "a step runs lint:dead through turbo").toBeGreaterThanOrEqual(0);
-  expect(ledger, "the ledger step comes after lint:dead, which prunes the ledger").toBeGreaterThan(dead);
+  expect(ledger, "the ledger step comes after lint:dead, which prunes the ledger").toBeGreaterThan(
+    dead,
+  );
   expect(
     steps.slice(dead).map((step) => step.if),
     "neither step is skipped on its own",
   ).toEqual(steps.slice(dead).map(() => undefined));
-  expect(scheduledJob("report")?.needs ?? [], "a red dead-exports job makes the run red").toContain("dead-exports");
+  expect(scheduledJob("report")?.needs ?? [], "a red dead-exports job makes the run red").toContain(
+    "dead-exports",
+  );
 });
 
 /** The file types code-graph reads to find dead exports; turbo must hash every one. */
@@ -117,7 +134,9 @@ it("LS5: `lint` runs `lint:dead` through turbo's cache, which hashes every code 
     inputs.filter((glob) => glob.startsWith("!") && CODE.some((ext) => glob.endsWith(`.${ext}`))),
     "no input drops a code file",
   ).toEqual([]);
-  expect(task?.outputs, "a cache hit restores the pruned ledger").toContain("unreachable-ledger.json");
+  expect(task?.outputs, "a cache hit restores the pruned ledger").toContain(
+    "unreachable-ledger.json",
+  );
 });
 
 it("LS3: the lists-only-shrink step runs on every event", () => {
@@ -125,13 +144,18 @@ it("LS3: the lists-only-shrink step runs on every event", () => {
   const ratchet = turboSteps().filter((step) => (step.run ?? "").includes("ratchet.ts"));
 
   expect(ratchet, "one step runs ratchet.ts").toHaveLength(1);
-  expect(condition(ratchet[0]) ?? "", "the ratchet reads no event").not.toContain("github.event_name");
+  expect(condition(ratchet[0]) ?? "", "the ratchet reads no event").not.toContain(
+    "github.event_name",
+  );
 });
 
 type Kind = "pass" | "graph" | "dead" | "suffixed" | "not a pass";
 
 /** Whether `lint-pr`, `lint-queue` and `lint` run a name of each kind. */
-const EXPECTED: Record<Kind, { readonly pr: boolean; readonly queue: boolean; readonly all: boolean }> = {
+const EXPECTED: Record<
+  Kind,
+  { readonly pr: boolean; readonly queue: boolean; readonly all: boolean }
+> = {
   pass: { pr: true, queue: true, all: true },
   graph: { pr: false, queue: true, all: true },
   dead: { pr: false, queue: false, all: true },
@@ -152,7 +176,9 @@ const drawn: fc.Arbitrary<Draw> = fc.oneof(
     .filter((name) => !(WHOLE_REPO as readonly string[]).includes(name))
     .map((name) => ({ kind: "pass" as const, name })),
   // (b) the two whole-repo passes the queue keeps
-  fc.constantFrom("lint:layers", "lint:boundaries").map((name) => ({ kind: "graph" as const, name })),
+  fc
+    .constantFrom("lint:layers", "lint:boundaries")
+    .map((name) => ({ kind: "graph" as const, name })),
   // (c) the dead exports pass, which runs after merge
   fc.constant("lint:dead").map((name) => ({ kind: "dead" as const, name })),
   // (d) one of the three with a suffix: reaches the `$` anchor
@@ -209,6 +235,8 @@ it("LS4: property: `lint-pr` runs every `lint:` pass but the three whole-repo on
   expect(Object.keys(all).filter(pr).toSorted()).toEqual(
     passes.filter((name) => !(WHOLE_REPO as readonly string[]).includes(name)).toSorted(),
   );
-  expect(Object.keys(all).filter(queue).toSorted()).toEqual(passes.filter((name) => name !== "lint:dead").toSorted());
+  expect(Object.keys(all).filter(queue).toSorted()).toEqual(
+    passes.filter((name) => name !== "lint:dead").toSorted(),
+  );
   expect(Object.keys(all).filter(every).toSorted()).toEqual(passes.toSorted());
 });

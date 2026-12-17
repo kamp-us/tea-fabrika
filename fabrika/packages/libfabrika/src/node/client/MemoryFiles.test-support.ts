@@ -38,7 +38,9 @@ const S_IFREG = 0o100000;
 const S_IFDIR = 0o040000;
 
 const fail = (tag: PlatformError.SystemErrorTag, method: string, path: string) =>
-  Effect.fail(PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path }));
+  Effect.fail(
+    PlatformError.systemError({ _tag: tag, module: "FileSystem", method, pathOrDescriptor: path }),
+  );
 
 /** A path as the disk keys it: no doubled or trailing slash, and `.` segments dropped. */
 export const normal = (path: string): string => {
@@ -66,7 +68,9 @@ const parent = (path: string): string =>
 
 /** A new empty disk with the root and the folders given, each mode 0755. */
 export const disk = (folders: ReadonlyArray<string> = []): Disk => {
-  const entries = new Map<string, Entry>([["/", { type: "Directory", mode: 0o755, mtime: dateAt(0) }]]);
+  const entries = new Map<string, Entry>([
+    ["/", { type: "Directory", mode: 0o755, mtime: dateAt(0) }],
+  ]);
 
   for (const folder of folders) {
     let at = "";
@@ -85,11 +89,19 @@ export const disk = (folders: ReadonlyArray<string> = []): Disk => {
 
 /** Puts a file on the disk as a person or another program would, with its mode. */
 export const put = (d: Disk, path: string, bytes: Uint8Array, mode: number): void => {
-  d.entries.set(normal(path), { type: "File", bytes: new Uint8Array(bytes), mode: mode & 0o7777, mtime: dateAt(0) });
+  d.entries.set(normal(path), {
+    type: "File",
+    bytes: new Uint8Array(bytes),
+    mode: mode & 0o7777,
+    mtime: dateAt(0),
+  });
 };
 
 /** A file's bytes and permission bits, or null when the path holds no file. */
-export const read = (d: Disk, path: string): { readonly bytes: Uint8Array; readonly mode: number } | null => {
+export const read = (
+  d: Disk,
+  path: string,
+): { readonly bytes: Uint8Array; readonly mode: number } | null => {
   const entry = d.entries.get(normal(path));
 
   return entry?.type === "File" ? { bytes: new Uint8Array(entry.bytes), mode: entry.mode } : null;
@@ -144,7 +156,12 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
     });
 
   /** Makes or opens a file for writing, as `open(2)` with O_CREAT does: the mode counts only when it is made. */
-  const create = (method: string, path: string, flag: FileSystem.OpenFlag, mode: number | undefined) =>
+  const create = (
+    method: string,
+    path: string,
+    flag: FileSystem.OpenFlag,
+    mode: number | undefined,
+  ) =>
     Effect.suspend((): Effect.Effect<FileNode, PlatformError.PlatformError> => {
       const known = d.entries.get(path);
 
@@ -165,7 +182,12 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
           return fail("NotFound", method, path);
         }
 
-        const made: FileNode = { type: "File", bytes: new Uint8Array(), mode: (mode ?? 0o666) & 0o7777, mtime: tick() };
+        const made: FileNode = {
+          type: "File",
+          bytes: new Uint8Array(),
+          mode: (mode ?? 0o666) & 0o7777,
+          mtime: tick(),
+        };
         d.entries.set(path, made);
 
         return Effect.succeed(made);
@@ -183,14 +205,19 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
     (
       raw: string,
       data: Uint8Array,
-      options?: { readonly flag?: FileSystem.OpenFlag | undefined; readonly mode?: number | undefined },
+      options?: {
+        readonly flag?: FileSystem.OpenFlag | undefined;
+        readonly mode?: number | undefined;
+      },
     ) =>
       Effect.gen(function* () {
         const path = normal(raw);
         seen(method, path);
         const flag = options?.flag ?? "w";
         const file = yield* create(method, path, flag, options?.mode);
-        file.bytes = Function.pipe(flag, Str.startsWith("a")) ? concat(file.bytes, data) : new Uint8Array(data);
+        file.bytes = Function.pipe(flag, Str.startsWith("a"))
+          ? concat(file.bytes, data)
+          : new Uint8Array(data);
         file.mtime = tick();
       });
 
@@ -227,10 +254,16 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
           return fail("NotFound", "makeDirectory", path);
         }
 
-        return makeDirectory(parent(path), options).pipe(Effect.andThen(makeDirectory(path, options)));
+        return makeDirectory(parent(path), options).pipe(
+          Effect.andThen(makeDirectory(path, options)),
+        );
       }
 
-      d.entries.set(path, { type: "Directory", mode: (options?.mode ?? 0o777) & 0o7777, mtime: tick() });
+      d.entries.set(path, {
+        type: "Directory",
+        mode: (options?.mode ?? 0o777) & 0o7777,
+        mtime: tick(),
+      });
 
       return Effect.void;
     });
@@ -248,7 +281,9 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
         return options?.force === true ? Effect.void : fail("NotFound", "remove", path);
       }
 
-      const below = Arr.filter([...d.entries.keys()], (k) => Function.pipe(k, Str.startsWith(`${path}/`)));
+      const below = Arr.filter([...d.entries.keys()], (k) =>
+        Function.pipe(k, Str.startsWith(`${path}/`)),
+      );
 
       if (known.type === "Directory" && below.length > 0 && options?.recursive !== true) {
         return fail("Busy", "remove", path);
@@ -346,7 +381,8 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
     readFileString: (raw) =>
       readFile("readFileString")(raw).pipe(Effect.map((bytes) => new TextDecoder().decode(bytes))),
     writeFile: writeFile("writeFile"),
-    writeFileString: (raw, data, options) => writeFile("writeFileString")(raw, new TextEncoder().encode(data), options),
+    writeFileString: (raw, data, options) =>
+      writeFile("writeFileString")(raw, new TextEncoder().encode(data), options),
     makeDirectory,
     remove,
     open,
@@ -402,7 +438,9 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
         return Effect.void;
       }),
     copyFile: (rawFrom, rawTo) =>
-      readFile("copyFile")(rawFrom).pipe(Effect.flatMap((bytes) => writeFile("copyFile")(rawTo, bytes))),
+      readFile("copyFile")(rawFrom).pipe(
+        Effect.flatMap((bytes) => writeFile("copyFile")(rawTo, bytes)),
+      ),
     readDirectory: (raw) =>
       Effect.suspend(() => {
         const path = normal(raw);
@@ -451,7 +489,9 @@ export const layer = (d: Disk): Layer.Layer<FileSystem.FileSystem> => {
 
         return path;
       }),
-    makeTempDirectoryScoped: (options): Effect.Effect<string, PlatformError.PlatformError, Scope.Scope> =>
+    makeTempDirectoryScoped: (
+      options,
+    ): Effect.Effect<string, PlatformError.PlatformError, Scope.Scope> =>
       Effect.acquireRelease(
         Effect.gen(function* () {
           const path = tempName(options?.directory, options?.prefix);

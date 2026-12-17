@@ -2,8 +2,8 @@
   "name": "@tea-fabrika/map",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "A program with a window: the map of today's programs, with their real inputs, outputs and wires, and where one ticket stands on the plan's nine steps.",
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./window": "./src/window.tsx"
@@ -16,10 +16,6 @@
     "@xyflow/react": "catalog:",
     "effect": "catalog:old"
   },
-  "peerDependencies": {
-    "react": "catalog:",
-    "react-dom": "catalog:"
-  },
   "devDependencies": {
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -28,6 +24,10 @@
     "react-dom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "volta": {
     "extends": "../../package.json"

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { type BriefOf, defineBrief } from "../../brief.ts";
 import { Id } from "../../entity.ts";
 import { Survived } from "../mutation/mutant.ts";
@@ -129,7 +130,9 @@ export const mutantsWriter = defineBrief({
       "Never put a mutant into the code, even to try it.",
       "",
       "## Mutants",
-      ...b.survived.map((m) => `- ${m.mutant} (${m.mutator}): \`${m.original}\` made \`${m.replacement}\``),
+      ...b.survived.map(
+        (m) => `- ${m.mutant} (${m.mutator}): \`${m.original}\` made \`${m.replacement}\``,
+      ),
       "",
       "## What you may write",
       "Only new files, and only where one of these patterns matches:",

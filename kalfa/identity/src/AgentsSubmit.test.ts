@@ -2,6 +2,7 @@
 // answer the revision each was first kept at and are kept once, while a fresh `left` of the same agent is AgentLeft. It runs in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate } from "effect";
+
 import { fresh, fromInvite, join, leave, signedW } from "./Agents.test-support.ts";
 import { N, sceneTexture } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
@@ -16,7 +17,8 @@ const answered = (exit: Exit.Exit<Revision, unknown>): string =>
     ? `revision ${exit.value}`
     : Option.match(Cause.findErrorOption(exit.cause), {
         onNone: () => "died",
-        onSome: (error) => (Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed"),
+        onSome: (error) =>
+          Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed",
       });
 
 // M14. Plant: in `submit`, decide before the resend lookup (the second left answers AgentLeft, the second joined AgentKnown).
@@ -46,7 +48,9 @@ it.effect.prop(
         const first = yield* membership.submit(signed);
 
         expect(first, `${note}: kept at the next revision`).toBe(before + 1);
-        expect(answered(yield* Effect.exit(membership.submit(signed))), `${note} again`).toBe(`revision ${first}`);
+        expect(answered(yield* Effect.exit(membership.submit(signed))), `${note} again`).toBe(
+          `revision ${first}`,
+        );
         expect(yield* length(), `${note}: the log is one longer`).toBe(before + 1);
       }
 

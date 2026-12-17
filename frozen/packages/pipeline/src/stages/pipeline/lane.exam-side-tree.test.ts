@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { YES, keptAsLegacy, lane } from "./lane-harness.ts";
 
 // The exam's side tree, after a plan restarts to a new version. The shared setup is in
@@ -73,6 +75,8 @@ describe("the exam's side tree, after a plan restarts to a new version", () => {
     const first = heads[0] ?? "";
     const last = heads.at(-1) ?? "";
     expect(last).not.toBe(first);
-    expect(isAncestor(ran.remote, first, last), "version 2's exam stands on version 1's").toBe(false);
+    expect(isAncestor(ran.remote, first, last), "version 2's exam stands on version 1's").toBe(
+      false,
+    );
   });
 });

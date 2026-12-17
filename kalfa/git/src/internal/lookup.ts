@@ -1,6 +1,7 @@
 // What a path holds in a tree, and the one rule both adapters use to say what `readFile` answers for it. Each adapter says what
 // the tree holds at a path; this file says what that makes of a path, so the two refuse the same paths in the same way.
 import { Result, Schema } from "effect";
+
 import * as Repository from "../Repository.ts";
 import { Path } from "../Tree.ts";
 import * as Folder from "./folder.ts";
@@ -77,7 +78,9 @@ export const check = (
       });
 
       if (changes.get(path) !== "absent" && other !== undefined) {
-        return yield* Result.fail(new Repository.PathInTheWay({ path, other: Schema.decodeSync(Path)(other) }));
+        return yield* Result.fail(
+          new Repository.PathInTheWay({ path, other: Schema.decodeSync(Path)(other) }),
+        );
       }
     }
   });

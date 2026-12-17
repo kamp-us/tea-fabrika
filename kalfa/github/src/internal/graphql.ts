@@ -1,10 +1,17 @@
 import { Array as Arr, Effect, Option, Predicate, type Redacted, Schema, SchemaAST } from "effect";
 import type { GraphQL } from "effect/graphql";
+
 import * as GitHub from "../GitHub.ts";
 import { inCallSpan } from "./span.ts";
 import * as wire from "./wire.ts";
 
-export type Operation = GraphQL.Operation<"query" | "mutation", string, Schema.Top, Schema.Top, never>;
+export type Operation = GraphQL.Operation<
+  "query" | "mutation",
+  string,
+  Schema.Top,
+  Schema.Top,
+  never
+>;
 
 const namePattern = /^[_A-Za-z][_0-9A-Za-z]*$/u;
 const readEnvelope = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject));
@@ -35,7 +42,9 @@ const holdsPlainObjects = (value: unknown, ancestors = new WeakSet<object>()): b
     const field = Object.getOwnPropertyDescriptor(value, key);
     return (
       field?.enumerable !== true ||
-      (Predicate.isString(key) && Object.hasOwn(field, "value") && holdsPlainObjects(field.value, ancestors))
+      (Predicate.isString(key) &&
+        Object.hasOwn(field, "value") &&
+        holdsPlainObjects(field.value, ancestors))
     );
   });
   ancestors.delete(value);
@@ -65,7 +74,9 @@ const closeEmptyObjects = (ast: SchemaAST.AST): SchemaAST.AST => {
   if (SchemaAST.isObjects(ast)) {
     const empty = ast.propertySignatures.length === 0 && ast.indexSignatures.length === 0;
     closed = new SchemaAST.Objects(
-      ast.propertySignatures.map(({ name, type }) => new SchemaAST.PropertySignature(name, closeEmptyObjects(type))),
+      ast.propertySignatures.map(
+        ({ name, type }) => new SchemaAST.PropertySignature(name, closeEmptyObjects(type)),
+      ),
       ast.indexSignatures.map(
         ({ parameter, type }) => new SchemaAST.IndexSignature(parameter, closeEmptyObjects(type)),
       ),
@@ -97,7 +108,13 @@ const closeEmptyObjects = (ast: SchemaAST.AST): SchemaAST.AST => {
       ast.encodingChecks,
     );
   } else if (SchemaAST.isSuspend(ast)) {
-    closed = new SchemaAST.Suspend(() => closeEmptyObjects(ast.thunk()), annotations, checks, encoding, context);
+    closed = new SchemaAST.Suspend(
+      () => closeEmptyObjects(ast.thunk()),
+      annotations,
+      checks,
+      encoding,
+      context,
+    );
   } else if (SchemaAST.isDeclaration(ast)) {
     closed = new SchemaAST.Declaration(
       ast.typeParameters.map(closeEmptyObjects),
@@ -161,13 +178,16 @@ const read = Effect.fnUntraced(function* (op: GraphQL.Any, reply: GitHub.Reply) 
       reason: new GitHub.ClientError({
         status,
         ...(said.message === undefined ? {} : { message: said.message }),
-        ...(said.documentation_url === undefined ? {} : { documentationUrl: said.documentation_url }),
+        ...(said.documentation_url === undefined
+          ? {}
+          : { documentationUrl: said.documentation_url }),
         ...(said.errors === undefined ? {} : { errors: said.errors }),
       }),
     });
   }
 
-  const data = fields !== undefined && Object.hasOwn(fields, "data") ? readData(fields.data) : Option.none();
+  const data =
+    fields !== undefined && Object.hasOwn(fields, "data") ? readData(fields.data) : Option.none();
   if (hasErrors || Option.isNone(data)) {
     return yield* refuse(name, "answer", "invalid GraphQL response envelope");
   }
@@ -186,7 +206,11 @@ const work = Effect.fnUntraced(function* (
     return yield* refuse("graphql", "input", "the GraphQL operation name is not valid");
   }
   if (kind === "subscription" || op.middlewares.length > 0) {
-    return yield* refuse(name, "input", "only GraphQL queries and mutations without middleware can be called");
+    return yield* refuse(
+      name,
+      "input",
+      "only GraphQL queries and mutations without middleware can be called",
+    );
   }
   yield* Effect.annotateCurrentSpan({
     "graphql.operation.name": name,
@@ -201,13 +225,17 @@ const work = Effect.fnUntraced(function* (
 
   const badVariables = (cause?: unknown) =>
     refuse(name, "input", "the GraphQL variables did not encode to a JSON object", cause);
-  const encoding = Schema.make<Schema.Decoder<unknown, unknown>>(closeEmptyObjects(SchemaAST.flip(op.variables.ast)));
-  const encoded = yield* Schema.decodeUnknownEffect(encoding, { onExcessProperty: "error" })(input).pipe(
-    Effect.mapError(badVariables),
+  const encoding = Schema.make<Schema.Decoder<unknown, unknown>>(
+    closeEmptyObjects(SchemaAST.flip(op.variables.ast)),
   );
+  const encoded = yield* Schema.decodeUnknownEffect(encoding, { onExcessProperty: "error" })(
+    input,
+  ).pipe(Effect.mapError(badVariables));
   if (!holdsPlainObjects(encoded)) return yield* badVariables();
 
-  const tree = yield* Schema.decodeUnknownEffect(wire.TreeRecord)(encoded).pipe(Effect.mapError(badVariables));
+  const tree = yield* Schema.decodeUnknownEffect(wire.TreeRecord)(encoded).pipe(
+    Effect.mapError(badVariables),
+  );
   const variables = yield* Effect.fromResult(wire.pruneObject(tree)).pipe(
     Effect.mapError((message) => refuse(name, "input", message)),
   );
@@ -215,11 +243,17 @@ const work = Effect.fnUntraced(function* (
     name,
     kind,
     body: { query: op.document, operationName: name, variables },
-    auth: options?.token === undefined ? GitHub.Auth.Login() : GitHub.Auth.Token({ token: options.token }),
+    auth:
+      options?.token === undefined
+        ? GitHub.Auth.Login()
+        : GitHub.Auth.Token({ token: options.token }),
   });
   return yield* read(op, reply);
 });
 
 /** Calls a native GraphQL operation in the shared `github.call` span, which keeps no value or failure cause. */
-export const run = (op: GraphQL.Any, input: unknown, options?: { readonly token?: Redacted.Redacted<string> }) =>
-  inCallSpan(work(op, input, options));
+export const run = (
+  op: GraphQL.Any,
+  input: unknown,
+  options?: { readonly token?: Redacted.Redacted<string> },
+) => inCallSpan(work(op, input, options));

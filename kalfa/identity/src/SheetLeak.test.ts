@@ -2,9 +2,21 @@
 // and no field of a project, as they are, as JSON writes them, base64, base64url, hex or a byte string's numbers. Sheets are made, typed back, refused, used
 // for a recovery that is applied and submitted, and each class of refused recovery and new sheet is applied. It runs in memory on every pull request.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
-import { Arbitrary, Cause, Effect, Exit, Predicate, Redacted, Result, Schema, type Tracer } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Effect,
+  Exit,
+  Predicate,
+  Redacted,
+  Result,
+  Schema,
+  type Tracer,
+} from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import * as Change from "./Change.ts";
 import { kept, sceneTexture } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
@@ -15,13 +27,30 @@ import { MembershipLog } from "./MembershipLog.ts";
 import * as MemoryLog from "./MemoryLog.ts";
 import { Project } from "./Project.ts";
 import { newSheetProbes, R, recoveryProbes, recoveryScene, tryR } from "./Recovery.test-support.ts";
-import { derivations, entropyOf, nodeSeed, refusals, typed, typedForms, wordsOf } from "./Sheet.test-support.ts";
+import {
+  derivations,
+  entropyOf,
+  nodeSeed,
+  refusals,
+  typed,
+  typedForms,
+  wordsOf,
+} from "./Sheet.test-support.ts";
 import * as Sheet from "./Sheet.ts";
 import * as Signed from "./Signed.ts";
 
-const texture = Arbitrary.all({ scene: sceneTexture, t0: between(0, 1_000_000_000), drawn: derivations });
+const texture = Arbitrary.all({
+  scene: sceneTexture,
+  t0: between(0, 1_000_000_000),
+  drawn: derivations,
+});
 
-const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
+const WHOLE = {
+  depth: null,
+  showHidden: true,
+  breakLength: Infinity,
+  maxArrayLength: null,
+} as const;
 
 /** The forms of a byte string: JSON's object of its numbers, base64, base64url, hex, and its numbers as an array prints them. */
 const byteForms = (found: Uint8Array): ReadonlyArray<string> => [
@@ -58,7 +87,9 @@ const ending = (span: Tracer.Span): string => {
 
   const exit = status.exit;
 
-  return Exit.isFailure(exit) ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}` : "ended";
+  return Exit.isFailure(exit)
+    ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}`
+    : "ended";
 };
 
 /** The text a span holds: its name, its attributes, its events and how it ended. */
@@ -73,7 +104,10 @@ const spanText = (span: Tracer.Span): string =>
   ].join("\n");
 
 /** The needles that some text holds, cut short so a report never prints a secret in full. */
-const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<string>): ReadonlyArray<string> => {
+const showsAny = (
+  texts: ReadonlyArray<string>,
+  needles: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const squeeze = (text: string): string => text.replaceAll(/\s+/gu, "");
   const all = squeeze(texts.join("\u0000"));
 
@@ -119,8 +153,8 @@ it.effect.prop(
       const typedBack = yield* watched(
         Effect.sync(() => [
           ...typedForms(drawnWords).map(({ typed: text }) => Sheet.signer(typed(text), label)),
-          ...refusals(drawn.drawn.entropy, drawn.drawn.entropy32, drawn.drawn.at).map(({ typed: text }) =>
-            Sheet.signer(typed(text), label),
+          ...refusals(drawn.drawn.entropy, drawn.drawn.entropy32, drawn.drawn.at).map(
+            ({ typed: text }) => Sheet.signer(typed(text), label),
           ),
           Sheet.signer(first.words, label),
         ]),
@@ -136,7 +170,11 @@ it.effect.prop(
       for (const answer of typedBack.exit.value) {
         if (Result.isFailure(answer)) {
           refused += 1;
-          printed.push(...displays(answer.failure), answer.failure.message, Cause.pretty(Cause.fail(answer.failure)));
+          printed.push(
+            ...displays(answer.failure),
+            answer.failure.message,
+            Cause.pretty(Cause.fail(answer.failure)),
+          );
         } else {
           printed.push(...displays(answer.success));
         }
@@ -154,7 +192,12 @@ it.effect.prop(
       const r = recoveryScene(drawn.scene, drawn.t0);
       const { ctx } = r;
       const createdSigned = yield* Signed.make(
-        Change.Created.make({ project: ctx.project, human: ctx.human, device: ctx.world(R.D).key, sheet: first.key }),
+        Change.Created.make({
+          project: ctx.project,
+          human: ctx.human,
+          device: ctx.world(R.D).key,
+          sheet: first.key,
+        }),
         ctx.world(R.D),
       );
       const recovery = yield* watched(
@@ -177,7 +220,9 @@ it.effect.prop(
       const recoverySigned = recovery.exit.value;
       const applied = yield* watched(
         Effect.sync(() =>
-          Result.flatMap(Project.created(createdSigned), (project) => project.apply(kept(recoverySigned))),
+          Result.flatMap(Project.created(createdSigned), (project) =>
+            project.apply(kept(recoverySigned)),
+          ),
         ),
       );
       record(applied);
@@ -210,7 +255,9 @@ it.effect.prop(
 
       // Each class of (e2) and (j2), applied to the scene.
       for (const probe of [...recoveryProbes(r), ...newSheetProbes(r)]) {
-        const { exit, spans, logs } = yield* watched(Effect.sync(() => tryR(probe.base, probe.move)));
+        const { exit, spans, logs } = yield* watched(
+          Effect.sync(() => tryR(probe.base, probe.move)),
+        );
         record({ spans, logs });
 
         if (Exit.isSuccess(exit) && Result.isFailure(exit.value)) {

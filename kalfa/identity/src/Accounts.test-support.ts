@@ -4,11 +4,18 @@
 // A leak law looks for a secret in every form a careless line could write it: as it is, in base64, base64url and hex of its UTF-8 bytes, and any 12
 // characters of it in a row, so a token cut short, as a log line that keeps its first characters, still shows.
 import { inspect } from "node:util";
+
 import { Arbitrary, Cause, Exit, Predicate, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import { between } from "./Keys.test-support.ts";
 
-const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
+const WHOLE = {
+  depth: null,
+  showHidden: true,
+  breakLength: Infinity,
+  maxArrayLength: null,
+} as const;
 
 /** Every way a program shows a thing as text. */
 export const displays = (thing: unknown): ReadonlyArray<string> => [
@@ -28,7 +35,9 @@ const ending = (span: Tracer.Span): string => {
 
   const exit = status.exit;
 
-  return Exit.isFailure(exit) ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}` : "ended";
+  return Exit.isFailure(exit)
+    ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}`
+    : "ended";
 };
 
 /** The text a span holds: its name, its attributes, its events and how it ended. */
@@ -60,7 +69,9 @@ const RUN = 12;
 /** The forms of a secret text: as it is, its UTF-8 bytes in base64, base64url and hex, and each run of 12 of its characters. */
 export const secretForms = (secret: string): ReadonlyArray<string> => {
   const bytes = encoder.encode(secret);
-  const runs = Array.from({ length: Math.max(0, secret.length - RUN + 1) }, (_, at) => secret.slice(at, at + RUN));
+  const runs = Array.from({ length: Math.max(0, secret.length - RUN + 1) }, (_, at) =>
+    secret.slice(at, at + RUN),
+  );
 
   return [
     secret,
@@ -72,7 +83,10 @@ export const secretForms = (secret: string): ReadonlyArray<string> => {
 };
 
 /** The needles that some text holds, cut short so a report never prints one in full. Spaces are squeezed out of both, so a reflowed print still shows. */
-export const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<string>): ReadonlyArray<string> => {
+export const showsAny = (
+  texts: ReadonlyArray<string>,
+  needles: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   const squeeze = (text: string): string => text.replaceAll(/\s+/gu, "");
   const all = squeeze(texts.join("\u0000"));
 
@@ -86,10 +100,13 @@ export const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<st
 const TOKEN_LETTERS = [..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
 
 /** A token a site hands out: 32 to 64 letters and digits. */
-export const tokenText: Arbitrary.Arbitrary<string> = Arbitrary.array(between(0, TOKEN_LETTERS.length - 1), {
-  minLength: 32,
-  maxLength: 64,
-}).pipe(Arbitrary.map((drawn) => drawn.map((index) => TOKEN_LETTERS[index]).join("")));
+export const tokenText: Arbitrary.Arbitrary<string> = Arbitrary.array(
+  between(0, TOKEN_LETTERS.length - 1),
+  {
+    minLength: 32,
+    maxLength: 64,
+  },
+).pipe(Arbitrary.map((drawn) => drawn.map((index) => TOKEN_LETTERS[index]).join("")));
 
 /** An account id: 1, 2^53 - 1, or one between, by `pick`. */
 export const accountNumber: Arbitrary.Arbitrary<number> = Arbitrary.all({

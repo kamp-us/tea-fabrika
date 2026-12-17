@@ -15,38 +15,39 @@ six programs, no shell (`fabsh` is not built), and no pipes: its programs declar
 
 Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-288`):
 
-| Program | Version | Job | In | Out | Pipeable | Actions (a person can DO) |
-|---|---|---|---|---|---|---|
-| `tracker` | today | tickets on the ledger, list/file/comment/close | flags: none; inputs: one per command (`file`, `comment`, `close`, `reopen`, `answer`*, `rate_duplicate`*, `make_area`*, `rename_area`*, `merge_area`*, `skip_onboarding`, `query`, `quit`) | `ticket`: the number of the ticket the person opens, once per change | out: yes (ticket number). In: no real upstream; nothing outputs its command structs | file, comment, close, reopen, answer an ask, accept/dismiss duplicate hint, make areas, search, filter |
-| `ticket` | today | one ticket laid out like a Linear issue, answers its open ask | flag `ticket` (optional, waits); input `ticket` (number) plus commands `comment`, `answer`*, `close`, `reopen`, `quit` | `ticket`: the ticket it shows, once per change | in: ticket number; out: ticket number | answer the ask (pick + note), comment (can request changes), close, reopen |
-| `trace` | today | one job's span waterfall, or one ticket's lanes on a timeline | flags `id` or `ticket`; inputs `id` (trace id), `ticket` (number), `any` (anything, read as nothing) plus `toggle`, `choose`, `seek`, `step`, `quit` | none | in: yes (ticket, trace id, or anything); out: no, always the end of a line | open/close rows, pick a row's detail, replay facts with ‹ › Live |
-| `map` | today | React Flow map of today's pipeline programs, lit by one ticket | flag `ticket`; input `quit` | none | no (takes no piped ticket) | read only (quit) |
-| `markdown` | today | draws any markdown it is told, like `glow`/`less` | flag `text`; input `text` (string), `quit` | none | in: string; out: no | scroll and quit only (`less` keys) |
-| `counter` | today | smallest program with a window: counts presses | input `press` (`plus`/`done`) | `n`: the count, once done | out: integer (`counter \| double`) | press +1, done |
-| `pipeline` | today | runs one tracker ticket through every step (one lane) | flag `ticket`; no inputs | `ticket` once at start; `line` one per step and per question | out: ticket number (to `trace`) | none in itself: no window; questions are answered in `ticket`/`tracker` |
-| `experiments` | today | every experiment on the ledger, one row each | none | `row` per experiment, `markdown` the list | out: string via `markdown` | none (no window) |
-| `experiment` | today | one experiment's write-up and runs | flag `n` | `page`, `markdown` | out: string via `markdown` | none (no window) |
-| `compare` | today | two runs of one experiment, metric by metric | flags `n`, `a`, `b` | `comparison`, `markdown` | out: string via `markdown` | none (no window) |
-| `turn` | today | one turn of a summoned agent (`@scout ...`) | flag `to`; inputs `prompt`*, `allow`* | `told`, `status`, `ask`, `said`, `result` | not seen in any pipe | type a prompt; answer the agent's permission ask `allow? [y/N]` |
-| small: `say` `seq` `double` `upper` `sleep` `true` `false` `tally` | today | tsh's tiny Unix-style programs | `double` n, `upper` text, `tally` add | `say` said, `seq` n, `double` n, `upper` text, `tally` total/refused | yes, typed | none (no windows) |
-| desk words: `split` `focus` `workspace` `turn` `fold` `zoom` `close` `asks` `keys` ... | today | tile layout commands, as programs | flags only | none | no | they are the actions |
+| Program                                                                                | Version | Job                                                            | In                                                                                                                                                                                         | Out                                                                  | Pipeable                                                                            | Actions (a person can DO)                                                                              |
+| -------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `tracker`                                                                              | today   | tickets on the ledger, list/file/comment/close                 | flags: none; inputs: one per command (`file`, `comment`, `close`, `reopen`, `answer`_, `rate_duplicate`_, `make_area`_, `rename_area`_, `merge_area`*, `skip_onboarding`, `query`, `quit`) | `ticket`: the number of the ticket the person opens, once per change | out: yes (ticket number). In: no real upstream; nothing outputs its command structs | file, comment, close, reopen, answer an ask, accept/dismiss duplicate hint, make areas, search, filter |
+| `ticket`                                                                               | today   | one ticket laid out like a Linear issue, answers its open ask  | flag `ticket` (optional, waits); input `ticket` (number) plus commands `comment`, `answer`*, `close`, `reopen`, `quit`                                                                     | `ticket`: the ticket it shows, once per change                       | in: ticket number; out: ticket number                                               | answer the ask (pick + note), comment (can request changes), close, reopen                             |
+| `trace`                                                                                | today   | one job's span waterfall, or one ticket's lanes on a timeline  | flags `id` or `ticket`; inputs `id` (trace id), `ticket` (number), `any` (anything, read as nothing) plus `toggle`, `choose`, `seek`, `step`, `quit`                                       | none                                                                 | in: yes (ticket, trace id, or anything); out: no, always the end of a line          | open/close rows, pick a row's detail, replay facts with ‹ › Live                                       |
+| `map`                                                                                  | today   | React Flow map of today's pipeline programs, lit by one ticket | flag `ticket`; input `quit`                                                                                                                                                                | none                                                                 | no (takes no piped ticket)                                                          | read only (quit)                                                                                       |
+| `markdown`                                                                             | today   | draws any markdown it is told, like `glow`/`less`              | flag `text`; input `text` (string), `quit`                                                                                                                                                 | none                                                                 | in: string; out: no                                                                 | scroll and quit only (`less` keys)                                                                     |
+| `counter`                                                                              | today   | smallest program with a window: counts presses                 | input `press` (`plus`/`done`)                                                                                                                                                              | `n`: the count, once done                                            | out: integer (`counter \| double`)                                                  | press +1, done                                                                                         |
+| `pipeline`                                                                             | today   | runs one tracker ticket through every step (one lane)          | flag `ticket`; no inputs                                                                                                                                                                   | `ticket` once at start; `line` one per step and per question         | out: ticket number (to `trace`)                                                     | none in itself: no window; questions are answered in `ticket`/`tracker`                                |
+| `experiments`                                                                          | today   | every experiment on the ledger, one row each                   | none                                                                                                                                                                                       | `row` per experiment, `markdown` the list                            | out: string via `markdown`                                                          | none (no window)                                                                                       |
+| `experiment`                                                                           | today   | one experiment's write-up and runs                             | flag `n`                                                                                                                                                                                   | `page`, `markdown`                                                   | out: string via `markdown`                                                          | none (no window)                                                                                       |
+| `compare`                                                                              | today   | two runs of one experiment, metric by metric                   | flags `n`, `a`, `b`                                                                                                                                                                        | `comparison`, `markdown`                                             | out: string via `markdown`                                                          | none (no window)                                                                                       |
+| `turn`                                                                                 | today   | one turn of a summoned agent (`@scout ...`)                    | flag `to`; inputs `prompt`_, `allow`_                                                                                                                                                      | `told`, `status`, `ask`, `said`, `result`                            | not seen in any pipe                                                                | type a prompt; answer the agent's permission ask `allow? [y/N]`                                        |
+| small: `say` `seq` `double` `upper` `sleep` `true` `false` `tally`                     | today   | tsh's tiny Unix-style programs                                 | `double` n, `upper` text, `tally` add                                                                                                                                                      | `say` said, `seq` n, `double` n, `upper` text, `tally` total/refused | yes, typed                                                                          | none (no windows)                                                                                      |
+| desk words: `split` `focus` `workspace` `turn` `fold` `zoom` `close` `asks` `keys` ... | today   | tile layout commands, as programs                              | flags only                                                                                                                                                                                 | none                                                                 | no                                                                                  | they are the actions                                                                                   |
 
 `*` = `personOnly`: no agent tool exists for it.
 
 `next/` programs (shipped list in `next/apps/fabrika/src/table.ts:6-10`):
 
-| Program | Version | Job | In | Out | Pipeable | Actions |
-|---|---|---|---|---|---|---|
-| `fabrika/checklist` | next | example program: a list of items to check | `add`*, `rename`*, `remove`*, `check`, `uncheck`; queries `left`, `items` | output `done` declared, not sent yet | no (no pipes in next) | add, remove, check/uncheck in its window |
-| `fabrika/counter` | next | counter, the first real next program | `inc`, `dec`, `reset` | none | no | +, -, reset |
-| `fabrika/tezgah` | next | the window manager, as a program | `attach`, `did` (split_right, split_down, close) | none | no | split, close (keys) |
-| `fabrika/inbox` | next | notices from the brain as rows; no screen yet | no ports; the brain writes letters directly | none | no | none yet |
-| `fabrika/chaos` | next | bounded fault experiment | `start`*, `stop`* | none | no | start, stop |
-| `pipeline/queue`, `pipeline/merger` | next | merge queue and one landing | mail (`Enqueue`, `Land`, ...), `resume`* | none | no | resume after a stop |
+| Program                             | Version | Job                                           | In                                                                        | Out                                  | Pipeable              | Actions                                  |
+| ----------------------------------- | ------- | --------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------ | --------------------- | ---------------------------------------- |
+| `fabrika/checklist`                 | next    | example program: a list of items to check     | `add`_, `rename`_, `remove`*, `check`, `uncheck`; queries `left`, `items` | output `done` declared, not sent yet | no (no pipes in next) | add, remove, check/uncheck in its window |
+| `fabrika/counter`                   | next    | counter, the first real next program          | `inc`, `dec`, `reset`                                                     | none                                 | no                    | +, -, reset                              |
+| `fabrika/tezgah`                    | next    | the window manager, as a program              | `attach`, `did` (split_right, split_down, close)                          | none                                 | no                    | split, close (keys)                      |
+| `fabrika/inbox`                     | next    | notices from the brain as rows; no screen yet | no ports; the brain writes letters directly                               | none                                 | no                    | none yet                                 |
+| `fabrika/chaos`                     | next    | bounded fault experiment                      | `start`_, `stop`_                                                         | none                                 | no                    | start, stop                              |
+| `pipeline/queue`, `pipeline/merger` | next    | merge queue and one landing                   | mail (`Enqueue`, `Land`, ...), `resume`*                                  | none                                 | no                    | resume after a stop                      |
 
 ## Today's programs, one by one
 
 ### tracker
+
 - Entry: `programs/tracker/src/index.ts:216` (`name: "tracker"`), window `programs/tracker/src/window.tsx`.
 - Job: "Tickets on the ledger, and a window to work them, with the open pull requests of the connected repositories
   beside them." (`programs/tracker/README.md:3-4`)
@@ -60,6 +61,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
 - Real pipes: `tracker | trace`, `tracker | ticket | trace` (see "Real pipes found").
 
 ### ticket
+
 - Entry: `programs/ticket/src/index.ts:60`, window `programs/ticket/src/window.tsx`.
 - Job: "One ticket in a tile of its own, laid out like a Linear issue: the title, one "your turn" card, the body, a row
   per fact that opens in place, a comment box, and a properties panel on the right." (`programs/ticket/README.md:3-4`)
@@ -72,6 +74,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
   to type instead (`programs/ticket/README.md:41-42`).
 
 ### trace
+
 - Entry: `programs/trace/src/index.ts:210`, window `programs/trace/src/window.tsx`.
 - Job: "One job's trace, or one ticket's lanes, in a tile of its own." Job view: a waterfall, "one bar per span, nested
   by parent", modeled on "Elm's debugger, Redux DevTools, and Jaeger's span detail" (`programs/trace/README.md:3-9`).
@@ -86,6 +89,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
   (`programs/trace/README.md:24-35`, `:197-204`). Reading, not editing: nothing it does writes a fact.
 
 ### map
+
 - Entry: `programs/map/src/index.ts:17`; data `programs/map/src/map.ts`; window `programs/map/src/window.tsx`.
 - Job: "A map of today's programs in a tile of its own, drawn with React Flow." (`programs/map/README.md:3`)
 - In: flag `ticket` only; input `quit` (`programs/map/src/index.ts:20-24`). **No piped input.**
@@ -95,6 +99,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
   (`fixtures/ask-desk/cases.json:48`), and `apps/fabrika/README.md:757` says "The map takes no ticket from a pipe yet."
 
 ### markdown
+
 - Entry: `programs/markdown/src/index.ts:33`, window `programs/markdown/src/window.tsx`.
 - Job: "Draws any markdown it is told, as `glow` or `less` draws it in a terminal: in a window of its own."
   (`programs/markdown/README.md:3-4`)
@@ -103,6 +108,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
 - Actions: read only. Keys like `less`: q, j/k, space/b, g/G (`programs/markdown/README.md:36`).
 
 ### counter
+
 - Entry: `programs/counter/src/index.ts:30`, window `programs/counter/src/window.tsx`.
 - Job: "The smallest program with a window. It counts presses of +1 until done, and says the count."
   (`programs/counter/README.md:3`)
@@ -110,6 +116,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
 - Actions: press +1, done.
 
 ### pipeline
+
 - Entry: `programs/pipeline/src/index.ts:24`; lane logic `packages/pipeline/src/stages/pipeline/`.
 - Job: "One line in an app tile runs one tracker ticket through every step." (`programs/pipeline/README.md:3`)
 - In: flag `ticket`; no inputs (`programs/pipeline/src/index.ts:27-30`).
@@ -120,6 +127,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
   (`programs/pipeline/README.md:147-152`).
 
 ### experiments, experiment, compare
+
 - Entries: `programs/experiments/src/index.ts:43`, `programs/experiment/src/index.ts:19`,
   `programs/compare/src/index.ts:23`.
 - Jobs: "Every experiment on the ledger, newest first" (`programs/experiments/README.md:3`); "One experiment: its page
@@ -129,6 +137,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
 - Actions: none. "No machine and no window" (`programs/experiments/README.md:45`).
 
 ### turn (summoned agent)
+
 - Entry: `packages/fabrika/src/agents/summon/turn.ts:79`; listed only when the host keeps summoned agents
   (`apps/fabrika/src/tsh.ts:287`).
 - Job: "One turn of a summoned agent: tells it a prompt, shows where it is, asks the person what it asks, and prints its
@@ -139,6 +148,7 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
 - No real pipe found.
 
 ### small programs and desk words
+
 - `say`, `seq`, `double`, `upper`, `sleep`, `true`, `false`, `tally` in `packages/fabrika/src/shell/small.ts:24-140`.
   `tally`: "Keeps a running total of the numbers it is told" (`small.ts:130`).
 - Desk words `split`, `focus`, `workspace`, `turn`, `fold`, `zoom`, `close`, and `show` words (`asks`, `info`, `bars`,
@@ -147,12 +157,14 @@ Today's app programs (listed for a tile's tsh in `apps/fabrika/src/tsh.ts:270-28
   (`words.ts:2`).
 
 ### Terminal tsh only (not in the app's tiles)
+
 `bin/tsh` lists `acp`, `ship`, `review-scripted`, `review`, `plan`, `deliver`, `build`, `operate`, and the desk's
 `desk`, `desk-demo`, `answer` (`packages/pipeline/src/tsh/fabrika-list.ts:20-34`, `packages/pipeline/src/tsh/fabrika.ts`,
 `packages/pipeline/src/tsh/desk.ts:436`). Their ports are listed in `programs/map/src/map.ts:35-118`, for example
 `review` in `pr`, out `verdict`/`passed`/`note`; `ship` in `pr`/`ask`/`forget`. No windows.
 
 ### The MCP tools, cross-checked
+
 The fabrika MCP's program tools are made one per input, `<program>_<input>`, and none for a person-only input
 (`packages/fabrika/src/mcp/tools.ts:1-35`). `job`, `line`, `runs`, `stop`, `restart` are the host's own tools, not
 programs (`tools.ts:3-4`). So `runs` is not a program. The tool list (counter_press, map_quit, markdown_text,
@@ -183,7 +195,7 @@ tools.
 1. **One line, one tsh.** A pipe is typed as one tsh line in one tile (`a | b | c`). tsh parses it
    (`packages/fabrika/src/shell/grammar.ts`) and checks it before anything starts: each output must fit the next
    program's input by its schema (`packages/fabrika/src/shell/check.ts:9-22`). A typed fit wins; only when none fits
-   does an `any` input take the upstream's *first* output, "as a Unix pipe carries stdout and not stderr"
+   does an `any` input take the upstream's _first_ output, "as a Unix pipe carries stdout and not stderr"
    (`check.ts:17-21`, `programs/trace/README.md:152-154`). `seq --to 3 | upper` is refused at the `|`
    (`packages/fabrika/src/shell/README.md:16-19`). `>name` picks a named output (`packages/pipeline/src/tsh/check.test.ts:84`).
 2. **Start last first, then wire.** tsh starts the stages last first, so each downstream runs before its upstream

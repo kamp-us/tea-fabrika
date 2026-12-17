@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+
 import { Option, Schema } from "effect";
 import { GraphQL } from "effect/graphql";
 import { buildSchema, getOperationAST, getVariableValues, Kind, parse, validate } from "graphql";
 import { expect, it } from "vitest";
+
 import * as declarations from "./GitHubGraphQL.test-support.ts";
 
-const readSdl = () => readFileSync(new URL("../fixtures/github.schema.graphql", import.meta.url), "utf8");
+const readSdl = () =>
+  readFileSync(new URL("../fixtures/github.schema.graphql", import.meta.url), "utf8");
 
 it("GQ7 vector: every checked declaration matches GitHub's pinned SDL and its own operation name and kind", () => {
   const operations = Object.values(declarations).filter(GraphQL.isOperation);
@@ -67,6 +70,8 @@ it("#2824 vector: updateRefs keeps the expected OID and absence sentinel distinc
     expect(encode(input)).toEqual(Option.none());
   }
   for (const beforeOid of [7, "", "g".repeat(40), "a".repeat(39)]) {
-    expect(encode(variables({ ...ref, beforeOid })), JSON.stringify(beforeOid)).toEqual(Option.none());
+    expect(encode(variables({ ...ref, beforeOid })), JSON.stringify(beforeOid)).toEqual(
+      Option.none(),
+    );
   }
 });

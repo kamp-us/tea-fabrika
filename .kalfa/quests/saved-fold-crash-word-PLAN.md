@@ -74,10 +74,7 @@ it.effect.prop(
         w.seed(delivery(letterId(i + 1), i + 1, b, OWNER)),
       );
       const down = yield* Effect.flip(w.open(placed));
-      expect(
-        Schema.is(ProgramDown)(down),
-        "the open fails with ProgramDown",
-      ).toBe(true);
+      expect(Schema.is(ProgramDown)(down), "the open fails with ProgramDown").toBe(true);
       expect(down).toMatchObject({ reason: "saved_letter" });
     }),
   options,

@@ -1,5 +1,21 @@
-import { EMPTY, type Seen, type ToolStatus, type Transcript, transcript } from "@kampus/fabrika-old/agents/acp";
-import { broke, type Law, law, type MsgOf, stepOf, type Update, type World, watched } from "./explore.ts";
+import {
+  EMPTY,
+  type Seen,
+  type ToolStatus,
+  type Transcript,
+  transcript,
+} from "@kampus/fabrika-old/agents/acp";
+
+import {
+  broke,
+  type Law,
+  law,
+  type MsgOf,
+  stepOf,
+  type Update,
+  type World,
+  watched,
+} from "./explore.ts";
 
 // What one ACP session shows a person, under every order of messages: its
 // world and its laws.
@@ -17,7 +33,8 @@ const transcriptUpdate = stepOf<Transcript, Msg, Cmd>(transcript);
 
 const seen = (event: Seen): Msg => ({ type: "seen", events: [event] });
 
-const update = (status: ToolStatus): Msg => seen({ kind: "tool_update", id: "t1", name: null, title: null, status });
+const update = (status: ToolStatus): Msg =>
+  seen({ kind: "tool_update", id: "t1", name: null, title: null, status });
 
 const ASKS = ["q1", "q2"] as const;
 
@@ -51,7 +68,8 @@ export function transcriptWorld(): World<Transcript, Msg, Cmd> {
 
 const running = (status: ToolStatus) => status === "pending" || status === "in_progress";
 
-const answeredIn = (s: Transcript) => s.answered.allowed + s.answered.refused + s.answered.cancelled;
+const answeredIn = (s: Transcript) =>
+  s.answered.allowed + s.answered.refused + s.answered.cancelled;
 
 export function transcriptLaws<S extends Transcript>(): readonly Law<S, Msg, Cmd>[] {
   return [
@@ -74,10 +92,13 @@ export function transcriptLaws<S extends Transcript>(): readonly Law<S, Msg, Cmd
       "every ask is answered once: open, or counted once by how it was answered",
       0,
       (raised, { prev, msg, next }) => {
-        const now = msg.type === "asked" && !prev.asks.some((a) => a.id === msg.ask.id) ? raised + 1 : raised;
+        const now =
+          msg.type === "asked" && !prev.asks.some((a) => a.id === msg.ask.id) ? raised + 1 : raised;
         return now === next.asks.length + answeredIn(next)
           ? now
-          : broke(`${now} asked, ${next.asks.length} open and ${answeredIn(next)} counted as answered`);
+          : broke(
+              `${now} asked, ${next.asks.length} open and ${answeredIn(next)} counted as answered`,
+            );
       },
     ),
     law<S, Msg, Cmd>("what a person was shown is never taken back", ({ prev, next }) => {

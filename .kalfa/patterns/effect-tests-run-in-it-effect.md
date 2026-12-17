@@ -20,20 +20,20 @@ sequenceDiagram
 
 ```ts
 // fabrika/packages/libfabrika/src/coordination/gateway-manager.test.ts:6-8 and :81-91
-import {describe, expect, it} from "@effect/vitest";
-import {TestClock} from "effect/testing";
+import { describe, expect, it } from "@effect/vitest";
+import { TestClock } from "effect/testing";
 
 return Effect.gen(function* () {
-	yield* TestClock.setTime(NOW);
-	const gateway = yield* GatewayManager;
-	for (let i = 0; i < count; i++) yield* gateway.join(world.connection(`tab-${i}`));
-	const pending = yield* Effect.forkChild(gateway.online("key-a"));
-	yield* Effect.gen(function* () {
-		yield* TestClock.adjust(1);
-		expect(started, "all gateways are probed before any reply").toHaveLength(count);
-		yield* TestClock.adjust(delay);
-		expect(yield* Fiber.join(pending)).toHaveLength(count);
-	}).pipe(Effect.ensuring(Fiber.interrupt(pending)));
+  yield* TestClock.setTime(NOW);
+  const gateway = yield* GatewayManager;
+  for (let i = 0; i < count; i++) yield* gateway.join(world.connection(`tab-${i}`));
+  const pending = yield* Effect.forkChild(gateway.online("key-a"));
+  yield* Effect.gen(function* () {
+    yield* TestClock.adjust(1);
+    expect(started, "all gateways are probed before any reply").toHaveLength(count);
+    yield* TestClock.adjust(delay);
+    expect(yield* Fiber.join(pending)).toHaveLength(count);
+  }).pipe(Effect.ensuring(Fiber.interrupt(pending)));
 }).pipe(Effect.provide(layer));
 ```
 
@@ -45,10 +45,13 @@ scoped temp folder is cleaned up even when the test fails. A law over many input
 ```ts
 // fabrika/packages/libfabrika/src/data/trace-id.test.ts:36-54
 it.effect.prop(
-	"Effect Arbitrary generates 200 decodable trace ids and their all-zero form is refused",
-	{sampleSeed: Schema.Int},
-	({sampleSeed}) => Effect.gen(function* () { /* ... */ }),
-	{arbitrary: {seed: 119120, runs: 40}},
+  "Effect Arbitrary generates 200 decodable trace ids and their all-zero form is refused",
+  { sampleSeed: Schema.Int },
+  ({ sampleSeed }) =>
+    Effect.gen(function* () {
+      /* ... */
+    }),
+  { arbitrary: { seed: 119120, runs: 40 } },
 );
 ```
 

@@ -1,4 +1,5 @@
 import type { Ghostty, GhosttyTerminal } from "ghostty-web";
+
 import { type Cell, type Class, type Facts, type Pen, pack, print } from "./cells.ts";
 
 // What ghostty-web's wasm knows of each code point, found by writing it in a few places and
@@ -93,7 +94,8 @@ const textOf = (name: Name, cp: number, width: number): string => {
 const readsX = (name: Name): boolean => name === "width" || name === "vs";
 
 /** Whether a probe can say anything of `cp`: one up to U+00FF never joins a cell before it. */
-const asks = (name: Name, cp: number): boolean => cp > 0xff || !(name.startsWith("after") || name === "between");
+const asks = (name: Name, cp: number): boolean =>
+  cp > 0xff || !(name.startsWith("after") || name === "between");
 
 /** A control, which a terminal does not print: none is probed. */
 const isControl = (cp: number) => cp < 0x20 || (cp >= 0x7f && cp <= 0x9f);

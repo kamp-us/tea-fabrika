@@ -5,6 +5,7 @@
 // ids, the names and the times.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import {
   type AFixture,
   agentScene,
@@ -51,7 +52,9 @@ const landed = (a: AFixture, move: WMove, note: string): AFixture => {
   const verdict = judgeW(a.state, move, a.at);
 
   if (Result.isFailure(applied) || verdict._ !== "ok") {
-    return expect.fail(`${note}: the project gave ${answer(applied)} and the model ${verdictOf(verdict)}`);
+    return expect.fail(
+      `${note}: the project gave ${answer(applied)} and the model ${verdictOf(verdict)}`,
+    );
   }
 
   return { ...a, project: applied.success, state: verdict.state };
@@ -77,12 +80,17 @@ const sameKeysHumansInvites = (before: Project, after: Project, note: string): v
 };
 
 /** A refused move leaves the project it was tried on as it was, and the model agrees with the answer. */
-const checkProbe = (a: AFixture, probe: { cls: string; note: string; move: WMove; reason: string }): void => {
+const checkProbe = (
+  a: AFixture,
+  probe: { cls: string; note: string; move: WMove; reason: string },
+): void => {
   const label = `${probe.cls} ${probe.note}`;
   const before = agentsWhole(a.project);
 
   expect(tryW(a, probe.move), label).toBe(probe.reason);
-  expect(verdictOf(judgeW(a.state, probe.move, a.at)), `${label}: the model agrees`).toBe(probe.reason);
+  expect(verdictOf(judgeW(a.state, probe.move, a.at)), `${label}: the model agrees`).toBe(
+    probe.reason,
+  );
   expect(agentsWhole(a.project), `${label}: the project tried on is as it was`).toEqual(before);
 };
 
@@ -115,11 +123,15 @@ it.effect.prop(
 
         expect(project.revision, `${note}: the next revision`).toBe(a.project.revision + 1);
         expect(agentsWhole(project).at(-1), `${note}: the agent is last, summoned`).toEqual(agent);
-        expect(agentsWhole(project), `${note}: the agents are the model's`).toEqual(agentsExpected(ctx, after.state));
+        expect(agentsWhole(project), `${note}: the agents are the model's`).toEqual(
+          agentsExpected(ctx, after.state),
+        );
         expect(project.agents.length, `${note}: one agent more`).toBe(a.project.agents.length + 1);
 
         for (const [index, each] of a.project.agents.entries()) {
-          expect(project.agents[index], `${note}: agent ${index} is the very value it was`).toBe(each);
+          expect(project.agents[index], `${note}: agent ${index} is the very value it was`).toBe(
+            each,
+          );
         }
 
         sameKeysHumansInvites(a.project, project, note);
@@ -133,7 +145,9 @@ it.effect.prop(
           Option.exists(sender, (found) => "key" in found),
           `${note}: the sender holds no key`,
         ).toBe(false);
-        expect(agentsForHeld(project, human).at(-1), `${note}: agentsFor holds it last`).toEqual(agent);
+        expect(agentsForHeld(project, human).at(-1), `${note}: agentsFor holds it last`).toEqual(
+          agent,
+        );
       }
     }),
   runs(10),
@@ -150,7 +164,9 @@ it.effect.prop(
       const a = agentScene(scene, time.t0);
       const probes = joinProbes(a);
 
-      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(new Set(["(j2)", "(j3)", "(j4)"]));
+      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(
+        new Set(["(j2)", "(j3)", "(j4)"]),
+      );
 
       for (const probe of probes) {
         checkProbe(a, probe);
@@ -179,7 +195,9 @@ it.effect.prop(
 const nameFreeIdKept = (a: AFixture, s: Summons, note: string): void => {
   const other = fresh(a.ctx, "af", 1);
 
-  expect(tryW(a, join(N.D, other.id, s.here.name)), `${note}: the name lands on a new joined`).toBe("ok");
+  expect(tryW(a, join(N.D, other.id, s.here.name)), `${note}: the name lands on a new joined`).toBe(
+    "ok",
+  );
   expect(
     tryW(a, {
       _: "grant",
@@ -190,7 +208,9 @@ const nameFreeIdKept = (a: AFixture, s: Summons, note: string): void => {
     }),
     `${note}: the name lands on a grant`,
   ).toBe("ok");
-  expect(tryW(a, join(N.D, s.here.id, other.name)), `${note}: the id is never used again`).toBe("AgentKnown");
+  expect(tryW(a, join(N.D, s.here.id, other.name)), `${note}: the id is never used again`).toBe(
+    "AgentKnown",
+  );
 };
 
 // AG4. Plant: free the id on a leave (the id line lands); accept a `left` only from `summonedBy` (L's line is refused); remove the agent from `agents` (the
@@ -211,11 +231,16 @@ it.effect.prop(
         const was = a.project.agents[index] ?? expect.fail("the agent here");
 
         expect(project.revision, `${note}: the next revision`).toBe(a.project.revision + 1);
-        expect({ ...project.agents[index] }, `${note}: leftBy is the signer, nothing else changes`).toEqual({
+        expect(
+          { ...project.agents[index] },
+          `${note}: leftBy is the signer, nothing else changes`,
+        ).toEqual({
           ...was,
           leftBy: Option.some(ctx.world(signer).key),
         });
-        expect(agentsWhole(project), `${note}: the agents are the model's`).toEqual(agentsExpected(ctx, after.state));
+        expect(agentsWhole(project), `${note}: the agents are the model's`).toEqual(
+          agentsExpected(ctx, after.state),
+        );
 
         for (const [at, each] of a.project.agents.entries()) {
           if (at !== index) {
@@ -246,7 +271,9 @@ it.effect.prop(
       const a = agentScene(scene, time.t0);
       const probes = leaveProbes(a);
 
-      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(new Set(["(l2)", "(l3)", "(l4)"]));
+      expect(new Set(probes.map((probe) => probe.cls)), "every class").toEqual(
+        new Set(["(l2)", "(l3)", "(l4)"]),
+      );
 
       for (const probe of probes) {
         checkProbe(a, probe);
@@ -254,9 +281,10 @@ it.effect.prop(
 
       const over = startedOver(a);
 
-      expect(tryOn(over.project, a.ctx, join(over.key, a.s.h2.id, a.s.h2.name), a.at), "(l4) start-over: the id").toBe(
-        "AgentKnown",
-      );
+      expect(
+        tryOn(over.project, a.ctx, join(over.key, a.s.h2.id, a.s.h2.name), a.at),
+        "(l4) start-over: the id",
+      ).toBe("AgentKnown");
       expect(
         tryOn(over.project, a.ctx, { _: "leave", signer: over.key, agent: a.s.h2.id }, a.at),
         "(l4) h2 started over: its summoned agent has left",
@@ -265,7 +293,12 @@ it.effect.prop(
       const back = recovered(scene, time.t0);
 
       expect(
-        tryOn(back.project, back.ctx, { _: "leave", signer: back.device, agent: back.agent.id }, time.t0),
+        tryOn(
+          back.project,
+          back.ctx,
+          { _: "leave", signer: back.device, agent: back.agent.id },
+          time.t0,
+        ),
         "(l4) h1 recovered with the sheet: its summoned agent has left",
       ).toBe("AgentLeft");
     }),
@@ -286,7 +319,9 @@ it.effect.prop(
 
       for (const agent of keyed) {
         const here = Option.exists(agent.key, (id) => Option.isSome(project.sender(id)));
-        const expected = here ? Option.flatMap(agent.key, (id) => project.sender(id)) : Option.none();
+        const expected = here
+          ? Option.flatMap(agent.key, (id) => project.sender(id))
+          : Option.none();
 
         expect(project.agent(agent.human, agent.name), `keyed ${agent.id}`).toEqual(expected);
       }
@@ -298,11 +333,15 @@ it.effect.prop(
         const other = h === H.h1 ? KEYED.A2.name : KEYED.A.name;
 
         expect(project.agent(human, never), `${h}: a name never used`).toEqual(Option.none());
-        expect(project.agent(human, other), `${h}: another human's agent's name`).toEqual(Option.none());
+        expect(project.agent(human, other), `${h}: another human's agent's name`).toEqual(
+          Option.none(),
+        );
         expect(project.agent(human, a.s.here.name), `${h}: h1's summoned name`).toEqual(
           senderExpected(ctx, a.state, h, a.s.here.name),
         );
-        expect(agentsForHeld(project, human), `${h}: agentsFor`).toEqual(agentsForExpected(ctx, a.state, h));
+        expect(agentsForHeld(project, human), `${h}: agentsFor`).toEqual(
+          agentsForExpected(ctx, a.state, h),
+        );
       }
 
       const [first] = validJoins(a);

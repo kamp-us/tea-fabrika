@@ -20,21 +20,21 @@ Look E: the ask is one quiet bar under the ticket title, with only a hairline un
 
 ## What each state shows
 
-| State | What it shows |
-|---|---|
-| `blind` | A blind ask: "Your pick first", only Every pick and Later, no Recommended. |
-| `asks-menu` | The asks menu from the top bar. A closed row is two tight lines, the question and its ticket. The open row holds the ask: all its actions in one row (Every pick, Open ticket, Later, and Take rec and Not the rec when there is a rec), then the rec line with the marks, then Evidence. |
-| `asks-menu-rec` | The asks menu with a shown-rec ask open: its five actions on one row (Take rec, Not the rec, Every pick, Open ticket, Later), "Recommended Approve · 95% sure", the marks on the next line, then the reason with Evidence after it. Four lines. |
-| `no-rec` | An ask with no rec. |
-| `shown` | A shown rec: "Recommended Approve · 95% sure", once. |
-| `every-pick` | Every pick opened as a list under the bar. |
-| `required-note` | Not the rec, with its required note ("Why no?") open and focused: one 2px ring, no second edge. The field rests at one line and grows as its words wrap. |
-| `needed-true`, `needed-false` | A mark pressed: the selected fill, its words in the primary text and underlined. A press never changes the marks' width, so the piece stays on the line it had. |
-| `evidence-open` | The evidence opened under the bar, as words: the ticket, then every field of the plan (stories, tasks, pointers, each open question with its options, lean, cost, sureness and doubt, and any field a later plan writer added). Each item's fields sit under one bullet. |
-| `running`, `stuck`, `done` | Not your turn: the turn card says what runs, what stopped or what ended. |
-| `saving` | The answer is being saved. |
-| `failed-save` | A save that did not land, with Try again. Its line scrolls into the tile's view when it appears, with the question still in view above it. |
-| `focus` | One layout only: the bar holding keyboard focus, its hairline turned into the 2px focus line. |
+| State                         | What it shows                                                                                                                                                                                                                                                                             |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blind`                       | A blind ask: "Your pick first", only Every pick and Later, no Recommended.                                                                                                                                                                                                                |
+| `asks-menu`                   | The asks menu from the top bar. A closed row is two tight lines, the question and its ticket. The open row holds the ask: all its actions in one row (Every pick, Open ticket, Later, and Take rec and Not the rec when there is a rec), then the rec line with the marks, then Evidence. |
+| `asks-menu-rec`               | The asks menu with a shown-rec ask open: its five actions on one row (Take rec, Not the rec, Every pick, Open ticket, Later), "Recommended Approve · 95% sure", the marks on the next line, then the reason with Evidence after it. Four lines.                                           |
+| `no-rec`                      | An ask with no rec.                                                                                                                                                                                                                                                                       |
+| `shown`                       | A shown rec: "Recommended Approve · 95% sure", once.                                                                                                                                                                                                                                      |
+| `every-pick`                  | Every pick opened as a list under the bar.                                                                                                                                                                                                                                                |
+| `required-note`               | Not the rec, with its required note ("Why no?") open and focused: one 2px ring, no second edge. The field rests at one line and grows as its words wrap.                                                                                                                                  |
+| `needed-true`, `needed-false` | A mark pressed: the selected fill, its words in the primary text and underlined. A press never changes the marks' width, so the piece stays on the line it had.                                                                                                                           |
+| `evidence-open`               | The evidence opened under the bar, as words: the ticket, then every field of the plan (stories, tasks, pointers, each open question with its options, lean, cost, sureness and doubt, and any field a later plan writer added). Each item's fields sit under one bullet.                  |
+| `running`, `stuck`, `done`    | Not your turn: the turn card says what runs, what stopped or what ended.                                                                                                                                                                                                                  |
+| `saving`                      | The answer is being saved.                                                                                                                                                                                                                                                                |
+| `failed-save`                 | A save that did not land, with Try again. Its line scrolls into the tile's view when it appears, with the question still in view above it.                                                                                                                                                |
+| `focus`                       | One layout only: the bar holding keyboard focus, its hairline turned into the 2px focus line.                                                                                                                                                                                             |
 
 The open ask's own "asks you" row is gone from Activity while the bar holds that ask. It comes back
 once the ask is answered or withdrawn. An answered ask on the same ticket keeps its row, as in

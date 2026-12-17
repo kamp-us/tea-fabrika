@@ -5,6 +5,7 @@
 import { Model, Permission, Relation, type Relationship } from "@kalfa/permissions";
 import * as PermissionsMemory from "@kalfa/permissions/memory";
 import { Arbitrary, Effect, Layer } from "effect";
+
 import { nameAt, settings, spyStore } from "./Fetch.test-support.ts";
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Recorder from "./Recorder.ts";
@@ -23,18 +24,24 @@ const vault = Model.make("vault")
   });
 
 /** The permission to fetch a secret: the proof key a secret of this app is declared with. */
-export class MayFetchSecret extends Permission<MayFetchSecret>()("@kalfa/secrets/test/MayFetchSecret", {
-  model: vault,
-  on: "secret",
-  permission: "fetch",
-}) {}
+export class MayFetchSecret extends Permission<MayFetchSecret>()(
+  "@kalfa/secrets/test/MayFetchSecret",
+  {
+    model: vault,
+    on: "secret",
+    permission: "fetch",
+  },
+) {}
 
 /** The permission to list a secret: another class on the same type, whose proof fits no fetch. */
-export class MayListSecret extends Permission<MayListSecret>()("@kalfa/secrets/test/MayListSecret", {
-  model: vault,
-  on: "secret",
-  permission: "list",
-}) {}
+export class MayListSecret extends Permission<MayListSecret>()(
+  "@kalfa/secrets/test/MayListSecret",
+  {
+    model: vault,
+    on: "secret",
+    permission: "list",
+  },
+) {}
 
 type Vault = typeof vault extends Model.Model<infer T> ? T : never;
 
@@ -67,7 +74,9 @@ export const factsOf = (log: ReadonlyArray<Line>): ReadonlyArray<Recorder.Fact> 
 
 /** A recorder that writes each fact into `log`. */
 const recorderInto = (log: Array<Line>): Layer.Layer<Recorder.Recorder> =>
-  Layer.succeed(Recorder.Recorder, { record: (fact) => Effect.sync(() => void log.push({ _tag: "fact", fact })) });
+  Layer.succeed(Recorder.Recorder, {
+    record: (fact) => Effect.sync(() => void log.push({ _tag: "fact", fact })),
+  });
 
 // ---- the app's two doors
 
@@ -96,8 +105,14 @@ export const recordedFetch =
 export const DOORS = {
   guard: (secret: Declared, subject: `person:${string}`, object: `secret:${string}`) =>
     secret.pipe(MayFetchSecret.guard(subject, object)),
-  "check, then provide": (secret: Declared, subject: `person:${string}`, object: `secret:${string}`) =>
-    MayFetchSecret.check(subject, object).pipe(Effect.flatMap((proof) => secret.pipe(MayFetchSecret.provide(proof)))),
+  "check, then provide": (
+    secret: Declared,
+    subject: `person:${string}`,
+    object: `secret:${string}`,
+  ) =>
+    MayFetchSecret.check(subject, object).pipe(
+      Effect.flatMap((proof) => secret.pipe(MayFetchSecret.provide(proof))),
+    ),
 } as const;
 
 // ---- the world a fetch runs in
@@ -109,28 +124,45 @@ export const SPY = "spy";
  * Secrets over a spy store, with each declared secret routed to the item of its own name, a recorder that writes into `log`, and the memory
  * relationship store over `relationships`. `asked` is every item the store was asked to read.
  */
-export const world = (log: Array<Line>, declared: ReadonlyArray<Declared>, relationships: ReadonlyArray<Held>) => {
+export const world = (
+  log: Array<Line>,
+  declared: ReadonlyArray<Declared>,
+  relationships: ReadonlyArray<Held>,
+) => {
   const spy = spyStore(SPY);
 
   const secrets = Secrets.layer({
     stores: [spy.store],
     declared,
-    settings: settings(declared.map((secret) => ({ name: secret.name, store: SPY, item: secret.name }))),
+    settings: settings(
+      declared.map((secret) => ({ name: secret.name, store: SPY, item: secret.name })),
+    ),
   }).pipe(Layer.provide(Layer.mergeAll(recorderInto(log), MemoryStore.publicKeys)), Layer.orDie);
 
-  return { layer: Layer.mergeAll(secrets, PermissionsMemory.layer(vault, relationships)), asked: spy.asked };
+  return {
+    layer: Layer.mergeAll(secrets, PermissionsMemory.layer(vault, relationships)),
+    asked: spy.asked,
+  };
 };
 
 // ---- the classes of input
 
 /** One draw: the secret names, and the words two people's ids are made from. */
-export const guardDrawn = Arbitrary.all({ texture: nameTexture, asker: nameTexture, other: nameTexture });
+export const guardDrawn = Arbitrary.all({
+  texture: nameTexture,
+  asker: nameTexture,
+  other: nameTexture,
+});
 
 type Drawn = typeof guardDrawn extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** A refused class: what the store holds, for an ask by `asker` to fetch `target`. */
 interface Refused {
-  readonly id: "b: nothing held" | "c: another secret" | "d: another subject" | "e: another relation";
+  readonly id:
+    | "b: nothing held"
+    | "c: another secret"
+    | "d: another subject"
+    | "e: another relation";
   readonly relationships: ReadonlyArray<Held>;
 }
 
@@ -165,13 +197,31 @@ export const classes = (drawn: Drawn) => {
     { id: "b: nothing held", relationships: [] },
     { id: "c: another secret", relationships: [reads(asker, another)] },
     { id: "d: another subject", relationships: [reads(other, target)] },
-    { id: "e: another relation", relationships: [{ subject: asker, relation: "lister", object: target.object }] },
+    {
+      id: "e: another relation",
+      relationships: [{ subject: asker, relation: "lister", object: target.object }],
+    },
   ];
 
   const elsewhere: ReadonlyArray<Elsewhere> = [
-    { id: "f: another secret's proof", target, held: another, relationships: [reads(asker, another)] },
-    { id: "g: a proof for a longer name", target: short, held: long, relationships: [reads(asker, long)] },
-    { id: "g: a proof for a shorter name", target: long, held: short, relationships: [reads(asker, short)] },
+    {
+      id: "f: another secret's proof",
+      target,
+      held: another,
+      relationships: [reads(asker, another)],
+    },
+    {
+      id: "g: a proof for a longer name",
+      target: short,
+      held: long,
+      relationships: [reads(asker, long)],
+    },
+    {
+      id: "g: a proof for a shorter name",
+      target: long,
+      held: short,
+      relationships: [reads(asker, short)],
+    },
   ];
 
   return {

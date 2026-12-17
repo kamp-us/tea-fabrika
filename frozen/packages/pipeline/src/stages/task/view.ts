@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { criteriaOf, type Folded } from "../../asks/rules.ts";
 import { PLAN, type PlanId, type TaskId, ticketOf } from "../../ids.ts";
 import { storyText } from "../plan/plan.ts";
@@ -57,7 +58,9 @@ export function taskViewOf(state: Folded, plan: PlanId, task: TaskId, heads: Hea
   const approved = track?.approved?.data ?? null;
   const found = approved?.tasks.find((t) => t.id === task) ?? null;
   const lines =
-    approved === null ? [] : [approved.summary.trim(), "", ...approved.stories.map((s) => `- ${storyText(s)}.`)];
+    approved === null
+      ? []
+      : [approved.summary.trim(), "", ...approved.stories.map((s) => `- ${storyText(s)}.`)];
   return {
     ticket: issueOf(plan),
     number: planNumberOf(plan),

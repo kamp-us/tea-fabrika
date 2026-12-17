@@ -210,7 +210,12 @@ export function turn(tree: LayoutTree, id: TileId): LayoutTree {
  * taken, leave the tree as it is: `checkTree` is what proves a tree's ids unique. The new tile
  * shows a fresh tsh, open.
  */
-export function split(tree: LayoutTree, id: TileId, orientation: Orientation, ids: SplitIds): LayoutTree {
+export function split(
+  tree: LayoutTree,
+  id: TileId,
+  orientation: Orientation,
+  ids: SplitIds,
+): LayoutTree {
   const target = findTile(tree, id);
 
   if (target === null) {
@@ -266,7 +271,11 @@ function spreadIn(
 
   if (index >= 0) {
     if (container.orientation === orientation || container.children.length === 1) {
-      const children = [...container.children.slice(0, index), ...tiles, ...container.children.slice(index + 1)];
+      const children = [
+        ...container.children.slice(0, index),
+        ...tiles,
+        ...container.children.slice(index + 1),
+      ];
       const share = (container.sizes[id] ?? 100 / container.children.length) / tiles.length;
       const sizes: Record<NodeId, number> = { ...container.sizes };
       delete sizes[id];
@@ -434,8 +443,14 @@ function replaceChild(container: ContainerNode, childId: NodeId, node: LayoutNod
  * Record a resize of one container. `sizes` is percent of that container's extent, as a dragged
  * border reports it, and is made back into a total map summing to 100.
  */
-export function resize(tree: LayoutTree, id: ContainerId, sizes: Readonly<Record<NodeId, number>>): LayoutTree {
-  const root = withContainer(tree.root, id, (container) => remade(container, container.children, sizes));
+export function resize(
+  tree: LayoutTree,
+  id: ContainerId,
+  sizes: Readonly<Record<NodeId, number>>,
+): LayoutTree {
+  const root = withContainer(tree.root, id, (container) =>
+    remade(container, container.children, sizes),
+  );
   return root ? { ...tree, root } : tree;
 }
 
@@ -562,7 +577,11 @@ function withContainer(
   return null;
 }
 
-function mapTile(container: ContainerNode, id: TileId, f: (tile: TileNode) => TileNode): ContainerNode | null {
+function mapTile(
+  container: ContainerNode,
+  id: TileId,
+  f: (tile: TileNode) => TileNode,
+): ContainerNode | null {
   for (const child of container.children) {
     if (child.tag === "tile") {
       if (child.id !== id) {

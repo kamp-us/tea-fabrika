@@ -1,10 +1,21 @@
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, FileSystem, Layer, type Path, PlatformError, Result, type Scope, Stream } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  type Path,
+  PlatformError,
+  Result,
+  type Scope,
+  Stream,
+} from "effect";
 import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
+
 import { decodeKeys, defaults, type Does, type Keys } from "../desk/keymap.ts";
 import { Edit, KeybindingManager, type Snapshot } from "./keybindings.ts";
 
@@ -44,11 +55,15 @@ const opened = (text = "") =>
       });
     const disk = FileSystem.FileSystem.of({
       ...fs,
-      readFileString: (...args) => (faults.read ? Effect.fail(denied("readFileString")) : fs.readFileString(...args)),
+      readFileString: (...args) =>
+        faults.read ? Effect.fail(denied("readFileString")) : fs.readFileString(...args),
       rename: (...args) => (faults.write ? Effect.fail(denied("rename")) : fs.rename(...args)),
     });
-    const create: Effect.Effect<KeybindingManager, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> =
-      KeybindingManager.make({ folder: dir, mac: true, by: "owner" });
+    const create: Effect.Effect<
+      KeybindingManager,
+      unknown,
+      FileSystem.FileSystem | Path.Path | Scope.Scope
+    > = KeybindingManager.make({ folder: dir, mac: true, by: "owner" });
     const manager = yield* create.pipe(Effect.provideService(FileSystem.FileSystem, disk));
     const current: Effect.Effect<Snapshot> = manager.current;
     const changes: Stream.Stream<Snapshot> = manager.changes;
@@ -73,7 +88,9 @@ describe("today's KeybindingManager", () => {
       Effect.gen(function* () {
         const h = yield* opened();
         const changed = yield* h.edit(bind("tezgah.zoom", ["<prefix>m"]));
-        expect(row(changed.keys, "tezgah.zoom")?.keys).toEqual([{ _tag: "after_prefix", key: "m" }]);
+        expect(row(changed.keys, "tezgah.zoom")?.keys).toEqual([
+          { _tag: "after_prefix", key: "m" },
+        ]);
         const added = yield* h.edit(bind("tezgah.zoom", ["<prefix>m", "<prefix>enter"]));
         expect(row(added.keys, "tezgah.zoom")?.keys).toHaveLength(2);
         const unbound = yield* h.edit(bind("tezgah.zoom", []));
@@ -100,7 +117,10 @@ describe("today's KeybindingManager", () => {
         ]);
         expect(applied.changes.at(-1)?.displaced).toEqual(
           expect.arrayContaining([
-            expect.objectContaining({ does: "tezgah.fold", key: { _tag: "after_prefix", key: "m" } }),
+            expect.objectContaining({
+              does: "tezgah.fold",
+              key: { _tag: "after_prefix", key: "m" },
+            }),
             expect.objectContaining({
               does: 'tezgah."focus --to left"',
               key: { _tag: "after_prefix", key: "h" },
@@ -113,7 +133,10 @@ describe("today's KeybindingManager", () => {
   });
 
   it("K10: single-line, multiline and table-relative edits preserve every unrelated byte and dotted words", async () => {
-    const original = readFileSync(new URL("../../../../fixtures/keybindings/source.toml", import.meta.url), "utf8");
+    const original = readFileSync(
+      new URL("../../../../fixtures/keybindings/source.toml", import.meta.url),
+      "utf8",
+    );
     await go(
       Effect.gen(function* () {
         const h = yield* opened(original);
@@ -178,7 +201,9 @@ describe("today's KeybindingManager", () => {
           expect(yield* h.fs.readFileString(h.file)).toBe(bytes);
           expect((yield* h.current).keys.rows).toEqual(good.keys.rows);
           expect((yield* h.current).version).toBe(good.version);
-          expect(h.seen.every((snapshot: Snapshot) => snapshot.version === good.version)).toBe(true);
+          expect(h.seen.every((snapshot: Snapshot) => snapshot.version === good.version)).toBe(
+            true,
+          );
         }
       }),
     );
@@ -202,7 +227,11 @@ describe("today's KeybindingManager", () => {
         expect(row(last.keys, "tezgah.zoom")?.keys[0]?.key).toBe("v");
         expect(row(last.keys, "tezgah.fold")?.keys).toEqual([]);
         expect(yield* h.fs.readFileString(h.file)).toContain("# hand note");
-        expect(last.changes.map((change: { how: string }) => change.how)).toEqual(["pressed", "file", "pressed"]);
+        expect(last.changes.map((change: { how: string }) => change.how)).toEqual([
+          "pressed",
+          "file",
+          "pressed",
+        ]);
         expect(last.changes[0]?.version).toBe(first.version);
       }),
     );
@@ -226,7 +255,9 @@ describe("today's KeybindingManager", () => {
         const applied = yield* h.edit(bind("tezgah.zoom", ["<prefix>m"]));
         yield* until(
           "both subscribers applied",
-          () => h.seen.at(-1)?.version === applied.version && second.at(-1)?.version === applied.version,
+          () =>
+            h.seen.at(-1)?.version === applied.version &&
+            second.at(-1)?.version === applied.version,
         );
         yield* pause;
         expect(h.seen.filter((s: Snapshot) => s.version === applied.version)).toEqual([applied]);
@@ -240,7 +271,10 @@ describe("today's KeybindingManager", () => {
     await go(
       Effect.gen(function* () {
         const h = yield* opened('tezgah.zoom = "<prefix>m"\n');
-        yield* h.fs.writeFileString(h.file, 'tezgah.zoom = "<prefix>m"\ntezgah.fold = [] # just saved\n');
+        yield* h.fs.writeFileString(
+          h.file,
+          'tezgah.zoom = "<prefix>m"\ntezgah.fold = [] # just saved\n',
+        );
         const applied = yield* h.edit(bind("tezgah.zoom", ["<prefix>v"]));
         expect(row(applied.keys, "tezgah.fold")?.keys).toEqual([]);
         expect(yield* h.fs.readFileString(h.file)).toContain("# just saved");
@@ -262,7 +296,9 @@ describe("today's KeybindingManager", () => {
         const another = yield* h.edit(bind("tezgah.zoom", ["<prefix>u"]));
         const newer = `${yield* h.fs.readFileString(h.file)}\ntezgah.close = [] # newer\n`;
         yield* h.fs.writeFileString(h.file, newer);
-        const stale = yield* h.edit(Edit.cases.undo.make({ version: another.version })).pipe(Effect.result);
+        const stale = yield* h
+          .edit(Edit.cases.undo.make({ version: another.version }))
+          .pipe(Effect.result);
         expect(Result.isFailure(stale)).toBe(true);
 
         if (Result.isFailure(stale)) {
@@ -318,7 +354,9 @@ describe("today's KeybindingManager", () => {
   it("K10: a new row goes into its own table, as a [tezgah] header or an inline table holds it", async () => {
     await go(
       Effect.gen(function* () {
-        const header = yield* opened('# mine\n[tezgah]\nzoom = "<prefix>m" # keep\n\n[palette]\nopen = "cmd+p"\n');
+        const header = yield* opened(
+          '# mine\n[tezgah]\nzoom = "<prefix>m" # keep\n\n[palette]\nopen = "cmd+p"\n',
+        );
         yield* header.edit(bind("tezgah.close", ["<prefix>c"]));
         yield* header.edit(bind('tezgah."split --to down"', ["<prefix>v"]));
         const tabled = yield* header.fs.readFileString(header.file);

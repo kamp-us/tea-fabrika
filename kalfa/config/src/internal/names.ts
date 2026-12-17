@@ -1,4 +1,5 @@
 import * as Str from "effect/String";
+
 import type * as Setting from "../Declaration.ts";
 import { debounce } from "./window.ts";
 
@@ -6,14 +7,18 @@ const App = /^[a-z][a-z0-9]*$/u;
 
 /** Why an app's name is refused, or undefined when it is one lowercase word. */
 export const refusedApp = (app: string) =>
-  App.test(app) ? undefined : `${JSON.stringify(app)} is not an app name: it must be one lowercase word, as demo`;
+  App.test(app)
+    ? undefined
+    : `${JSON.stringify(app)} is not an app name: it must be one lowercase word, as demo`;
 
 /** The words of a dotted name: `delivery.carry-rule` is `["delivery", "carry-rule"]`. */
 export const segments = (name: string): ReadonlyArray<string> => Str.split(name, ".");
 
 /** The field a value has: the last word of the name, hyphens joined, so `delivery.carry-rule` is `carryRule`. */
 export const field = (name: string): string =>
-  (segments(name).at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (segments(name).at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 /** The environment variable that sets a setting: the app and the name in capitals, as `DEMO_INSTANCE_PORT`. */
 export const variable = (app: string, name: string): string =>
@@ -34,5 +39,7 @@ export const clashes = (app: string, a: Setting.Any, b: Setting.Any, fields = tr
     return `are read as one field, ${field(a.name)}`;
   }
 
-  return variable(app, a.name) === variable(app, b.name) ? `share ${variable(app, a.name)}` : undefined;
+  return variable(app, a.name) === variable(app, b.name)
+    ? `share ${variable(app, a.name)}`
+    : undefined;
 };

@@ -5,6 +5,7 @@
 // Plant: put `unknown` back on `diff`'s `before`.
 import { expectTypeOf, it } from "@effect/vitest";
 import type { Schema } from "effect";
+
 import type { Update as EntryUpdate, View } from "./Entry.ts";
 import type { Update } from "./News.ts";
 import type { diff, Patch } from "./Patch.ts";
@@ -24,5 +25,7 @@ it("type: L3 a view is Schema.Json where the runner names it, in View, in Opened
   expectTypeOf<ReturnType<typeof diff>>().toEqualTypeOf<ReadonlyArray<Patch>>();
   // The name the nine files import from Entry.ts is the Schema's own type, not a second one.
   expectTypeOf<EntryUpdate>().toEqualTypeOf<Update>();
-  expectTypeOf<Extract<EntryUpdate, { readonly type: "whole" }>["view"]>().toEqualTypeOf<Schema.Json>();
+  expectTypeOf<
+    Extract<EntryUpdate, { readonly type: "whole" }>["view"]
+  >().toEqualTypeOf<Schema.Json>();
 });

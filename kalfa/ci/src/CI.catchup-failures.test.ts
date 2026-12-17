@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { RemoteLedger, StorageFailed } from "@kalfa/ledger";
 import { Array as Arr, Context, DateTime, Effect, Option, Redacted, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { asBuildId, buildText, commitsFrom, toCommit } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
 import {
@@ -23,7 +24,14 @@ import {
   reportOf,
   sharedWorld,
 } from "./CI.catchup.test-support.ts";
-import { answered, hold, startupScene, storageFailure, STUCK, stuckRun } from "./CI.startup.test-support.ts";
+import {
+  answered,
+  hold,
+  startupScene,
+  storageFailure,
+  STUCK,
+  stuckRun,
+} from "./CI.startup.test-support.ts";
 import { entriesIn, foldEntries, recording, Watched } from "./CI.test-support.ts";
 import { ask, get, request, RUNS, STREAM, withMicrotasks } from "./CI.world.test-support.ts";
 import { HostError } from "./Errors.ts";
@@ -53,14 +61,21 @@ it.effect.prop(
           const slots = foldEntries(seen.after, values);
 
           if (seen.missing.length !== scene.failed) {
-            problems.push(`the scene holds ${seen.missing.length} seats with no host build, not ${scene.failed}`);
+            problems.push(
+              `the scene holds ${seen.missing.length} seats with no host build, not ${scene.failed}`,
+            );
           }
 
           for (const build of seen.missing) {
             const asked = startsOf(build);
-            const onHost = seen.hostAfter.filter((each) => each.build === build).map((each) => each._tag);
+            const onHost = seen.hostAfter
+              .filter((each) => each.build === build)
+              .map((each) => each._tag);
 
-            if (asked.length !== 1 || asked.some((each) => "jobs" in each && JSON.stringify(each.jobs) !== jobs)) {
+            if (
+              asked.length !== 1 ||
+              asked.some((each) => "jobs" in each && JSON.stringify(each.jobs) !== jobs)
+            ) {
               problems.push(`${build}: asked start ${asked.length} times, not once with its jobs`);
             }
 
@@ -85,7 +100,9 @@ it.effect.prop(
             const now = slots.build(asBuildId(each.about));
 
             if (Option.isNone(now) || now.value._tag === "Waiting") {
-              problems.push(`${each.about}: started while CI holds it ${Option.isNone(now) ? "nowhere" : "waiting"}`);
+              problems.push(
+                `${each.about}: started while CI holds it ${Option.isNone(now) ? "nowhere" : "waiting"}`,
+              );
             }
           }
 
@@ -115,7 +132,8 @@ it.effect.prop(
           const seen = yield* failRun(scene, values, commit);
           const problems: Array<string> = [];
           const ended = endingsIn(seen.after);
-          const keptOf = (build: string) => ended.filter((each) => each.build === build).map((each) => each.said);
+          const keptOf = (build: string) =>
+            ended.filter((each) => each.build === build).map((each) => each.said);
 
           if (seen.firstWarnings !== 1 || seen.firstChanges !== 1) {
             problems.push(
@@ -132,7 +150,10 @@ it.effect.prop(
           }
 
           for (const build of [...seen.gapEnded, seen.lastEnded]) {
-            if (JSON.stringify(keptOf(build)) !== JSON.stringify([JSON.stringify(reportOf(scene.raw, build))])) {
+            if (
+              JSON.stringify(keptOf(build)) !==
+              JSON.stringify([JSON.stringify(reportOf(scene.raw, build))])
+            ) {
               problems.push(`${build}: kept ${JSON.stringify(keptOf(build))}, not its report once`);
             }
           }
@@ -142,11 +163,18 @@ it.effect.prop(
           }
 
           if (!seen.lastKept) {
-            problems.push(`${seen.lastEnded}: the ending after the host answered again is not kept from changes`);
+            problems.push(
+              `${seen.lastEnded}: the ending after the host answered again is not kept from changes`,
+            );
           }
 
-          if (seen.askedMeanwhile !== "answered" || !["Running", "Waiting"].includes(seen.readMeanwhile)) {
-            problems.push(`while it failed: request ${seen.askedMeanwhile}, get ${seen.readMeanwhile}`);
+          if (
+            seen.askedMeanwhile !== "answered" ||
+            !["Running", "Waiting"].includes(seen.readMeanwhile)
+          ) {
+            problems.push(
+              `while it failed: request ${seen.askedMeanwhile}, get ${seen.readMeanwhile}`,
+            );
           }
 
           expect(problems.join("\n"), scene.label).toBe("");
@@ -170,13 +198,29 @@ it.effect.prop(
         const problems: Array<string> = [];
 
         for (const [index, stuck] of STUCK.entries()) {
-          const seen = yield* stuckRun(stuck, raw, values, commit, `${drawn.pool.slice(0, 12)}.stuck${index}`);
+          const seen = yield* stuckRun(
+            stuck,
+            raw,
+            values,
+            commit,
+            `${drawn.pool.slice(0, 12)}.stuck${index}`,
+          );
 
-          if (!seen.built || seen.requested !== seen.asked || !["Running", "Waiting"].includes(seen.read)) {
-            problems.push(`${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`);
+          if (
+            !seen.built ||
+            seen.requested !== seen.asked ||
+            !["Running", "Waiting"].includes(seen.read)
+          ) {
+            problems.push(
+              `${stuck}: built ${seen.built}, request answered ${seen.requested}, get ${seen.read}`,
+            );
           }
 
-          if (!seen.reached || seen.warned !== (stuck === "list hangs" ? 0 : 1) || seen.passes !== 1) {
+          if (
+            !seen.reached ||
+            seen.warned !== (stuck === "list hangs" ? 0 : 1) ||
+            seen.passes !== 1
+          ) {
             problems.push(
               `${stuck}: reached ${seen.reached}, ${seen.warned} warnings, ${seen.passes} passes before retry`,
             );
@@ -199,152 +243,187 @@ const startupSettings: RawSettings = {
   conflicts: 1,
 };
 const startupCommit = toCommit("a".repeat(40));
-const waitingFact = (id: string) => requestFact(id, startupCommit, "ordinary", startupSettings.jobs);
+const waitingFact = (id: string) =>
+  requestFact(id, startupCommit, "ordinary", startupSettings.jobs);
 const seed = (watched: Watched["Service"], id: string) => {
   const kept = toEntry(waitingFact(id));
 
   return Effect.orDie(watched.inner.append(STREAM, kept.id, kept.entry));
 };
 
-it.effect("C16 scenario: a kept startup seat opens reads, but requests wait for all startup rounds", () =>
-  startupScene((drain) =>
-    Effect.gen(function* () {
-      const values = yield* startedValues(startupSettings);
-      const shared = yield* sharedWorld(values, [startupCommit]);
-      const watched = Context.get(shared, Watched);
-      const controls = Context.get(shared, MemoryBuildHost);
-      const ledger = Context.get(shared, RemoteLedger);
-      const host = Context.get(shared, BuildHost);
-      const first = asBuildId(buildText("first"));
-      const second = asBuildId(buildText("second"));
-      const late = buildText("late");
-      const firstSeat = Seated.make({ build: first });
-      const secondSeat = Seated.make({ build: second });
-      const appendHold = yield* hold;
-      const startFirst = yield* hold;
-      const startSecond = yield* hold;
-      const idleRead = yield* hold;
-      const readsWhileHeld = yield* Ref.make<number | undefined>(undefined);
-      const starts = yield* Ref.make<ReadonlyArray<Parameters<BuildHost["Service"]["start"]>>>([]);
-      const facts = entriesIn(watched.inner, STREAM).pipe(Effect.map((rows) => factsIn(rows).map(({ fact }) => fact)));
-      const withoutReader = Effect.map(controls.calls, (calls) => calls.filter((each) => each.call !== "changes"));
+it.effect(
+  "C16 scenario: a kept startup seat opens reads, but requests wait for all startup rounds",
+  () =>
+    startupScene((drain) =>
+      Effect.gen(function* () {
+        const values = yield* startedValues(startupSettings);
+        const shared = yield* sharedWorld(values, [startupCommit]);
+        const watched = Context.get(shared, Watched);
+        const controls = Context.get(shared, MemoryBuildHost);
+        const ledger = Context.get(shared, RemoteLedger);
+        const host = Context.get(shared, BuildHost);
+        const first = asBuildId(buildText("first"));
+        const second = asBuildId(buildText("second"));
+        const late = buildText("late");
+        const firstSeat = Seated.make({ build: first });
+        const secondSeat = Seated.make({ build: second });
+        const appendHold = yield* hold;
+        const startFirst = yield* hold;
+        const startSecond = yield* hold;
+        const idleRead = yield* hold;
+        const readsWhileHeld = yield* Ref.make<number | undefined>(undefined);
+        const starts = yield* Ref.make<ReadonlyArray<Parameters<BuildHost["Service"]["start"]>>>(
+          [],
+        );
+        const facts = entriesIn(watched.inner, STREAM).pipe(
+          Effect.map((rows) => factsIn(rows).map(({ fact }) => fact)),
+        );
+        const withoutReader = Effect.map(controls.calls, (calls) =>
+          calls.filter((each) => each.call !== "changes"),
+        );
 
-      yield* seed(watched, "first");
-      yield* seed(watched, "second");
+        yield* seed(watched, "first");
+        yield* seed(watched, "second");
 
-      const scene = shared.pipe(
-        Context.add(
-          RemoteLedger,
-          RemoteLedger.of({
-            ...ledger,
-            append: (...args) =>
-              (args[1] === toEntry(firstSeat).id ? appendHold.wait : Effect.void).pipe(
-                Effect.andThen(ledger.append(...args)),
-              ),
-            read: (...args) =>
-              Stream.unwrap(
-                Effect.gen(function* () {
-                  const count = yield* Ref.getAndUpdate(readsWhileHeld, (count) =>
-                    count === undefined ? undefined : count + 1,
-                  );
-                  if (count !== undefined) {
-                    yield* idleRead.wait;
-                  }
-
-                  return ledger.read(...args);
-                }),
-              ),
-          }),
-        ),
-        Context.add(
-          BuildHost,
-          BuildHost.of({
-            ...host,
-            start: (...args) =>
-              Ref.update(starts, (seen) => [...seen, args]).pipe(
-                Effect.andThen(
-                  args[0] === first ? startFirst.wait : args[0] === second ? startSecond.wait : Effect.void,
+        const scene = shared.pipe(
+          Context.add(
+            RemoteLedger,
+            RemoteLedger.of({
+              ...ledger,
+              append: (...args) =>
+                (args[1] === toEntry(firstSeat).id ? appendHold.wait : Effect.void).pipe(
+                  Effect.andThen(ledger.append(...args)),
                 ),
-                Effect.andThen(host.start(...args)),
-              ),
-          }),
-        ),
-      );
-      const building = yield* Effect.forkScoped(copyOf(values, scene));
-      yield* drain;
-      const requested = [waitingFact("first"), waitingFact("second")];
-      const jobs = jobsOf(startupSettings);
-      expect(yield* appendHold.entered).toBe(true);
-      expect(building.pollUnsafe(), "layer before append success").toBeUndefined();
-      expect(yield* facts).toEqual(requested);
-      expect(yield* Ref.get(starts)).toEqual([]);
-      expect(yield* withoutReader).toEqual([]);
+              read: (...args) =>
+                Stream.unwrap(
+                  Effect.gen(function* () {
+                    const count = yield* Ref.getAndUpdate(readsWhileHeld, (count) =>
+                      count === undefined ? undefined : count + 1,
+                    );
+                    if (count !== undefined) {
+                      yield* idleRead.wait;
+                    }
 
-      yield* appendHold.release;
-      yield* drain;
-      expect(yield* startFirst.entered).toBe(true);
-      const ci = yield* answered(building, "layer while first start is held");
-      const beforeRequest = yield* watched.log;
-      const asking = yield* Effect.forkScoped(request(ask(startupCommit, "urgent"), "late").pipe(Effect.provide(ci)));
-      yield* drain;
-      expect(asking.pollUnsafe(), "request while first start is held").toBeUndefined();
-      expect(yield* watched.log, "request has not touched the Ledger").toEqual(beforeRequest);
-      expect(yield* facts, "only the first seat is kept while its start is held").toEqual([...requested, firstSeat]);
-      expect(yield* Ref.get(starts)).toEqual([[first, startupCommit, jobs]]);
-      expect(yield* withoutReader, "no host calls before the first start answers").toEqual([]);
-      const reading = yield* Effect.forkScoped(Effect.all([get(first), get(second)]).pipe(Effect.provide(ci)));
-      yield* drain;
-      expect(yield* answered(reading, "reads while first start is held")).toMatchObject([
-        { _tag: "Running", build: first, commit: startupCommit },
-        { _tag: "Waiting", build: second, commit: startupCommit },
-      ]);
+                    return ledger.read(...args);
+                  }),
+                ),
+            }),
+          ),
+          Context.add(
+            BuildHost,
+            BuildHost.of({
+              ...host,
+              start: (...args) =>
+                Ref.update(starts, (seen) => [...seen, args]).pipe(
+                  Effect.andThen(
+                    args[0] === first
+                      ? startFirst.wait
+                      : args[0] === second
+                        ? startSecond.wait
+                        : Effect.void,
+                  ),
+                  Effect.andThen(host.start(...args)),
+                ),
+            }),
+          ),
+        );
+        const building = yield* Effect.forkScoped(copyOf(values, scene));
+        yield* drain;
+        const requested = [waitingFact("first"), waitingFact("second")];
+        const jobs = jobsOf(startupSettings);
+        expect(yield* appendHold.entered).toBe(true);
+        expect(building.pollUnsafe(), "layer before append success").toBeUndefined();
+        expect(yield* facts).toEqual(requested);
+        expect(yield* Ref.get(starts)).toEqual([]);
+        expect(yield* withoutReader).toEqual([]);
 
-      yield* startFirst.release;
-      yield* drain;
-      expect(yield* startSecond.entered).toBe(true);
-      expect(asking.pollUnsafe(), "request while second start is held").toBeUndefined();
-      expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
-      expect(yield* Ref.get(starts)).toEqual([
-        [first, startupCommit, jobs],
-        [second, startupCommit, jobs],
-      ]);
-      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start"]);
+        yield* appendHold.release;
+        yield* drain;
+        expect(yield* startFirst.entered).toBe(true);
+        const ci = yield* answered(building, "layer while first start is held");
+        const beforeRequest = yield* watched.log;
+        const asking = yield* Effect.forkScoped(
+          request(ask(startupCommit, "urgent"), "late").pipe(Effect.provide(ci)),
+        );
+        yield* drain;
+        expect(asking.pollUnsafe(), "request while first start is held").toBeUndefined();
+        expect(yield* watched.log, "request has not touched the Ledger").toEqual(beforeRequest);
+        expect(yield* facts, "only the first seat is kept while its start is held").toEqual([
+          ...requested,
+          firstSeat,
+        ]);
+        expect(yield* Ref.get(starts)).toEqual([[first, startupCommit, jobs]]);
+        expect(yield* withoutReader, "no host calls before the first start answers").toEqual([]);
+        const reading = yield* Effect.forkScoped(
+          Effect.all([get(first), get(second)]).pipe(Effect.provide(ci)),
+        );
+        yield* drain;
+        expect(yield* answered(reading, "reads while first start is held")).toMatchObject([
+          { _tag: "Running", build: first, commit: startupCommit },
+          { _tag: "Waiting", build: second, commit: startupCommit },
+        ]);
 
-      const beforeIdleRound = yield* watched.log;
-      yield* Ref.set(readsWhileHeld, 0);
-      yield* startSecond.release;
-      yield* drain;
-      expect(yield* idleRead.entered).toBe(true);
-      expect(asking.pollUnsafe(), "request while the trailing startup fold is held").toBeUndefined();
-      expect(yield* Ref.get(readsWhileHeld), "only the trailing startup fold entered the Ledger").toBe(1);
-      expect(yield* watched.log).toEqual(beforeIdleRound);
-      expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
-      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start"]);
+        yield* startFirst.release;
+        yield* drain;
+        expect(yield* startSecond.entered).toBe(true);
+        expect(asking.pollUnsafe(), "request while second start is held").toBeUndefined();
+        expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
+        expect(yield* Ref.get(starts)).toEqual([
+          [first, startupCommit, jobs],
+          [second, startupCommit, jobs],
+        ]);
+        expect((yield* withoutReader).map((each) => each.call)).toEqual(["start"]);
 
-      yield* Ref.set(readsWhileHeld, undefined);
-      yield* idleRead.release;
-      yield* drain;
-      expect(yield* answered(asking, "request after the startup rounds")).toBe(late);
-      const readingLate = yield* Effect.forkScoped(get(late).pipe(Effect.provide(ci)));
-      yield* drain;
-      expect(yield* answered(readingLate, "late build read")).toMatchObject({ _tag: "Waiting", build: late });
-      expect(yield* facts).toEqual([
-        ...requested,
-        firstSeat,
-        secondSeat,
-        requestFact("late", startupCommit, "urgent", startupSettings.jobs),
-      ]);
-      expect((yield* watched.log).filter((call) => call.kind === "append" && call.type === "Seated")).toMatchObject([
-        { id: toEntry(firstSeat).id, head: 2, expected: 2, outcome: "kept" },
-        { id: toEntry(secondSeat).id, head: 3, expected: 3, outcome: "kept" },
-      ]);
-      expect(yield* Ref.get(starts)).toEqual([
-        [first, startupCommit, jobs],
-        [second, startupCommit, jobs],
-      ]);
-      expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start", "holds"]);
-    }),
-  ),
+        const beforeIdleRound = yield* watched.log;
+        yield* Ref.set(readsWhileHeld, 0);
+        yield* startSecond.release;
+        yield* drain;
+        expect(yield* idleRead.entered).toBe(true);
+        expect(
+          asking.pollUnsafe(),
+          "request while the trailing startup fold is held",
+        ).toBeUndefined();
+        expect(
+          yield* Ref.get(readsWhileHeld),
+          "only the trailing startup fold entered the Ledger",
+        ).toBe(1);
+        expect(yield* watched.log).toEqual(beforeIdleRound);
+        expect(yield* facts).toEqual([...requested, firstSeat, secondSeat]);
+        expect((yield* withoutReader).map((each) => each.call)).toEqual(["start", "start"]);
+
+        yield* Ref.set(readsWhileHeld, undefined);
+        yield* idleRead.release;
+        yield* drain;
+        expect(yield* answered(asking, "request after the startup rounds")).toBe(late);
+        const readingLate = yield* Effect.forkScoped(get(late).pipe(Effect.provide(ci)));
+        yield* drain;
+        expect(yield* answered(readingLate, "late build read")).toMatchObject({
+          _tag: "Waiting",
+          build: late,
+        });
+        expect(yield* facts).toEqual([
+          ...requested,
+          firstSeat,
+          secondSeat,
+          requestFact("late", startupCommit, "urgent", startupSettings.jobs),
+        ]);
+        expect(
+          (yield* watched.log).filter((call) => call.kind === "append" && call.type === "Seated"),
+        ).toMatchObject([
+          { id: toEntry(firstSeat).id, head: 2, expected: 2, outcome: "kept" },
+          { id: toEntry(secondSeat).id, head: 3, expected: 3, outcome: "kept" },
+        ]);
+        expect(yield* Ref.get(starts)).toEqual([
+          [first, startupCommit, jobs],
+          [second, startupCommit, jobs],
+        ]);
+        expect((yield* withoutReader).map((each) => each.call)).toEqual([
+          "start",
+          "start",
+          "holds",
+        ]);
+      }),
+    ),
 );
 
 it.effect("C16 scenario: typed seating failure opens both gates without a pass retry", () =>
@@ -358,7 +437,9 @@ it.effect("C16 scenario: typed seating failure opens both gates without a pass r
       yield* seed(watched, "unseated");
       yield* watched.trouble({ append: { type: "Seated", error: storageFailure() } });
 
-      const building = yield* Effect.forkScoped(copyOf(values, shared).pipe(Effect.provide(logs.layer)));
+      const building = yield* Effect.forkScoped(
+        copyOf(values, shared).pipe(Effect.provide(logs.layer)),
+      );
       yield* drain;
       expect((yield* watched.log).filter((call) => call.kind === "append")).toMatchObject([
         { type: "Seated", outcome: "StorageFailed" },
@@ -455,11 +536,17 @@ it.effect.prop(
           const since = DateTime.formatIso(DateTime.makeUnsafe(drawn.second * 1000));
           yield* TestClock.setTime(now);
           const ci = yield* copyOf(values, shared).pipe(Effect.provide(logs.layer));
-          const build = yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id).pipe(Effect.provide(ci));
+          const build = yield* request(ask(commit, Arr.getUnsafe(raw.classes, 0)), id).pipe(
+            Effect.provide(ci),
+          );
           const read = get(build).pipe(Effect.provide(ci));
-          const calls = Effect.map(controls.calls, (all) => all.filter(({ call }) => call !== "holds"));
+          const calls = Effect.map(controls.calls, (all) =>
+            all.filter(({ call }) => call !== "holds"),
+          );
           const attempts = Effect.map(watched.log, (all) =>
-            all.filter((each) => each.kind === "append" && each.id === `ended:${build}`).map((each) => each.outcome),
+            all
+              .filter((each) => each.kind === "append" && each.id === `ended:${build}`)
+              .map((each) => each.outcome),
           );
           const warnings = () => logs.lines.filter(({ level }) => level === "Warn").length;
 
@@ -468,7 +555,10 @@ it.effect.prop(
           yield* controls.end(build, reportOf(raw, build));
           yield* controls.fail("changes", Option.none());
           yield* watched.trouble({
-            append: { type: "Ended", error: new StorageFailed({ cause: Redacted.make("test fault") }) },
+            append: {
+              type: "Ended",
+              error: new StorageFailed({ cause: Redacted.make("test fault") }),
+            },
           });
           yield* TestClock.adjust("1201 millis");
           yield* quiet(Effect.sync(() => warnings() >= 2));

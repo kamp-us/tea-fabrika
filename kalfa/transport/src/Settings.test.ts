@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { ConfigProvider, Duration, Effect, Exit, FileSystem, Layer, Option, Path } from "effect";
+
 import { ConnectWait } from "./index.ts";
 import * as Settings from "./Settings.ts";
 
@@ -22,7 +23,9 @@ const started = (files: Readonly<Record<string, string>>) => {
     readFileString: (path) => {
       const found = text(path);
 
-      return found === undefined ? FileSystem.makeNoop({}).readFileString(path) : Effect.succeed(found);
+      return found === undefined
+        ? FileSystem.makeNoop({}).readFileString(path)
+        : Effect.succeed(found);
     },
     readFile: (path) => {
       const found = text(path);
@@ -34,9 +37,12 @@ const started = (files: Readonly<Record<string, string>>) => {
   });
 
   return group.pipe(
-    Effect.provide(SettingGroup.layer(group, { version: "1.0.0", repo: ROOT })),
-    Effect.provide(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+    Effect.provide(
+      SettingGroup.layer(group, { version: "1.0.0", repo: ROOT }).pipe(
+        Layer.provideMerge(Layer.merge(Layer.succeed(FileSystem.FileSystem)(disk), Path.layer)),
+        Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+      ),
+    ),
     Effect.exit,
   );
 };
@@ -61,13 +67,16 @@ it.effect(
 
         const durations = Settings.durations(defaults.value);
         expect(Duration.toMillis(durations.ping), "the ping interval").toBe(30_000);
-        expect(Duration.toMillis(durations.connectWait), "the wait is ConnectWait's own default").toBe(
-          Duration.toMillis(yield* ConnectWait),
-        );
+        expect(
+          Duration.toMillis(durations.connectWait),
+          "the wait is ConnectWait's own default",
+        ).toBe(Duration.toMillis(yield* ConnectWait));
       }
 
       for (const written of ['"0 seconds"', '"30"']) {
-        const refused = yield* started({ [REPO_FILE]: `[transport]\nping-interval = ${written}\n` });
+        const refused = yield* started({
+          [REPO_FILE]: `[transport]\nping-interval = ${written}\n`,
+        });
         expect(Exit.isFailure(refused), `ping-interval = ${written} stops the start`).toBe(true);
       }
     }),

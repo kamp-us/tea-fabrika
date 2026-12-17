@@ -14,12 +14,15 @@
  */
 import type { CreateRule } from "@oxlint/plugins";
 import { Array as Arr } from "effect";
+
 import type { Node } from "./internal/Syntax.ts";
 
 const isEffect = (text: string): boolean => text === "effect" || text.startsWith("effect/");
 
 const named = (specifier: Node): boolean =>
-  specifier.type === "ImportSpecifier" && specifier.imported.type === "Literal" && isEffect(specifier.imported.value);
+  specifier.type === "ImportSpecifier" &&
+  specifier.imported.type === "Literal" &&
+  isEffect(specifier.imported.value);
 
 /**
  * Refuses a `try/catch` in a file that imports Effect.
@@ -35,7 +38,8 @@ export const noRawTryCatch: CreateRule = {
         imports = Arr.some(
           program.body,
           (item) =>
-            item.type === "ImportDeclaration" && (isEffect(item.source.value) || Arr.some(item.specifiers, named)),
+            item.type === "ImportDeclaration" &&
+            (isEffect(item.source.value) || Arr.some(item.specifiers, named)),
         );
       },
       TryStatement(node) {

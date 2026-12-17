@@ -1,4 +1,5 @@
 import { Arbitrary, Schema } from "effect";
+
 import { accountId, changeId, listing, scene, worldFrom } from "./CodeHost.test-support.ts";
 import { ChangeRequest, Check, CodeHost, HostAccount, Read, Review } from "./index.ts";
 import type { ReviewCheckSeed } from "./ReviewCheckTest.test-support.ts";
@@ -9,7 +10,10 @@ export const reviewCheckScene = scene.pipe(
   Arbitrary.map((drawn) => {
     const world = worldFrom(drawn);
     const { repository, other, empty, marker } = world;
-    const changeRequests = [...listing(world, repository, 3, drawn.number), ...listing(world, other, 1, drawn.number)];
+    const changeRequests = [
+      ...listing(world, repository, 3, drawn.number),
+      ...listing(world, other, 1, drawn.number),
+    ];
     const id = changeId(repository, drawn.number);
     const beside = changeId(repository, drawn.number + 1);
     const across = changeId(other, drawn.number);
@@ -66,7 +70,8 @@ export const check = (name: string, state: Check.CheckState): Check.Check =>
 export const plainReviews = (rows: ReadonlyArray<Review.Review>) =>
   rows.map((row) => Schema.encodeSync(Review.Review)(row));
 
-export const plainChecks = (rows: ReadonlyArray<Check.Check>) => rows.map((row) => Schema.encodeSync(Check.Check)(row));
+export const plainChecks = (rows: ReadonlyArray<Check.Check>) =>
+  rows.map((row) => Schema.encodeSync(Check.Check)(row));
 
 export const reviewsOf = (id: ReviewCheckSeed["changeRequests"][number]["id"]) =>
   CodeHost.CodeHost.use((host) => host.get(Read.Read.reviews(id)));

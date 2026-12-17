@@ -1,6 +1,7 @@
 import { JEV_ENDPOINT, type JevRequest } from "@demlik/tea/jev";
 import { Clock, Config, Context, Effect, Layer, Option, type Redacted, Ref, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
+
 import { Jev, type JevCallFailed } from "./services.ts";
 
 // The live `Jev`: one HTTP call to TypeSafe's Jev, with a spend cap and a receipt per call. The
@@ -150,7 +151,9 @@ export const liveJev = (
         }).pipe(Effect.withSpan("jev.call"));
 
       const spent = Effect.map(Ref.get(receipts), (rs) => spentOf(rs));
-      return Context.make(Jev, { call }).pipe(Context.add(JevReceipts, { receipts: Ref.get(receipts), spent }));
+      return Context.make(Jev, { call }).pipe(
+        Context.add(JevReceipts, { receipts: Ref.get(receipts), spent }),
+      );
     }),
   );
 
@@ -158,7 +161,9 @@ export const liveJev = (
  * The live `Jev` on the key in `TYPESAFE_API_KEY`. With it unset the Layer fails to
  * build, loudly, and nothing is sent.
  */
-export const jevFromConfig = (cap: Cap): Layer.Layer<Jev | JevReceipts, Config.ConfigError, HttpClient.HttpClient> =>
+export const jevFromConfig = (
+  cap: Cap,
+): Layer.Layer<Jev | JevReceipts, Config.ConfigError, HttpClient.HttpClient> =>
   Layer.unwrap(
     Effect.gen(function* () {
       return liveJev(yield* Config.Redacted(KEY), cap);

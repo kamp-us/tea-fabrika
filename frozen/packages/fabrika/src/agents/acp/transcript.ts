@@ -111,7 +111,13 @@ export const Usage = Schema.Struct({
 });
 export type Usage = typeof Usage.Type;
 
-export const Stop = Schema.Literals(["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled"]);
+export const Stop = Schema.Literals([
+  "end_turn",
+  "max_tokens",
+  "max_turn_requests",
+  "refusal",
+  "cancelled",
+]);
 export type Stop = typeof Stop.Type;
 
 export const Ended = Schema.Struct({ n: Schema.Finite, stop: Stop, usage: Schema.NullOr(Usage) });
@@ -199,7 +205,9 @@ export type TranscriptMsg =
 // ---------------------------------------------------------------- ACP in our words
 
 const statusOf = (status: string | null | undefined): ToolStatus | null =>
-  status === "pending" || status === "in_progress" || status === "completed" || status === "failed" ? status : null;
+  status === "pending" || status === "in_progress" || status === "completed" || status === "failed"
+    ? status
+    : null;
 
 const textOf = (content: { readonly type: string; readonly text?: string }): string | null =>
   content.type === "text" && typeof content.text === "string" ? content.text : null;
@@ -305,7 +313,10 @@ function said(s: Transcript, e: Extract<Seen, { kind: "said" }>): Transcript {
   if (same) {
     return {
       ...s,
-      messages: [...s.messages.slice(0, -1), { ...last, text: last.text + e.text, id: last.id ?? e.id }],
+      messages: [
+        ...s.messages.slice(0, -1),
+        { ...last, text: last.text + e.text, id: last.id ?? e.id },
+      ],
     };
   }
 
@@ -363,7 +374,10 @@ function fold(s: Transcript, e: Seen): Transcript {
         notices: [...s.notices, { severity: e.severity, title: e.title, turn: turnOf(s) }],
       };
     case "context":
-      return { ...s, context: { used: e.used, size: e.size, cost: e.cost ?? s.context?.cost ?? null } };
+      return {
+        ...s,
+        context: { used: e.used, size: e.size, cost: e.cost ?? s.context?.cost ?? null },
+      };
     case "other":
       return { ...s, other: count(s.other, e.what) };
   }
@@ -382,7 +396,10 @@ export const transcript = defineMachine({
   cmds: [],
   init: () => [EMPTY, []],
   update: {
-    opening: (s, m) => [{ ...s, phase: m.how === "load" ? "loading" : "starting", how: m.how, earlier: m.earlier }, []],
+    opening: (s, m) => [
+      { ...s, phase: m.how === "load" ? "loading" : "starting", how: m.how, earlier: m.earlier },
+      [],
+    ],
     opened: (s, m) => [{ ...s, phase: "idle", mode: m.mode ?? s.mode }, []],
     seen: (s, m) => [m.events.reduce(fold, s), []],
     turn: (s, m) => [
@@ -403,7 +420,10 @@ export const transcript = defineMachine({
         tools: settle(s.tools, m.ended.n, m.ended.stop),
         // A turn that ended answers every ask it left open: the harness no longer waits on one.
         asks: [],
-        answered: s.asks.length === 0 ? s.answered : { ...s.answered, cancelled: s.answered.cancelled + s.asks.length },
+        answered:
+          s.asks.length === 0
+            ? s.answered
+            : { ...s.answered, cancelled: s.answered.cancelled + s.asks.length },
       },
       [],
     ],
@@ -471,7 +491,9 @@ export function statusLine(s: Transcript): string {
     ...(running.length === 0 ? [] : [`${running.length} tools running`]),
     ...(s.asks.length === 0 ? [] : [`${s.asks.length} asks open`]),
     ...(s.mode === null ? [] : [`mode ${s.mode}`]),
-    ...(s.context === null ? [] : [`context ${Math.round((100 * s.context.used) / s.context.size)}%`]),
+    ...(s.context === null
+      ? []
+      : [`context ${Math.round((100 * s.context.used) / s.context.size)}%`]),
   ];
   return parts.join(" · ");
 }

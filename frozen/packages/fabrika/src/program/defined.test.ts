@@ -1,5 +1,6 @@
 import { Cause, Effect, Exit, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { call, defineProgram, listing, pipe, start } from "./program.ts";
 import { input, output } from "./shape.ts";
 
@@ -30,7 +31,8 @@ const handBuilt = {
   main: () => Effect.void,
 };
 
-const why = (exit: Exit.Exit<unknown, unknown>) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it ran");
+const why = (exit: Exit.Exit<unknown, unknown>) =>
+  Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it ran";
 
 describe("a program not made by defineProgram", () => {
   it("is refused by the types", () => {

@@ -2,9 +2,18 @@
 // `shown` listing some of the waiting presses, other pages' ids and a timer's id, hear a `refused` of a waiting press, a settled one or another
 // page's, hear the last entry again), and a plain model of what the page then knows, read from the whole history, with no fold of its own.
 import { Arbitrary, DateTime, Option, Schema } from "effect";
+
 import { DeliveryId } from "./Step.ts";
 import type * as ProgramView from "./view.ts";
-import { between, type Board, BoardInputs, boards, board, pick, Toggle } from "./ViewPrograms.test-support.ts";
+import {
+  between,
+  type Board,
+  BoardInputs,
+  boards,
+  board,
+  pick,
+  Toggle,
+} from "./ViewPrograms.test-support.ts";
 
 /** What the board's page presses. */
 type Input = ProgramView.Pressable<typeof board>;
@@ -62,7 +71,13 @@ const drawnMove: Arbitrary.Arbitrary<Drawn> = Arbitrary.all({
       case "send":
         return { kind: "send", input: drawn.input };
       case "shown":
-        return { kind: "shown", mask: drawn.mask, others: drawn.others, timer: drawn.timer, value: drawn.value };
+        return {
+          kind: "shown",
+          mask: drawn.mask,
+          others: drawn.others,
+          timer: drawn.timer,
+          value: drawn.value,
+        };
       case "refused":
         return { kind: "refused", target: drawn.target, index: drawn.index, error: drawn.error };
       case "again":
@@ -75,7 +90,9 @@ const drawnMove: Arbitrary.Arbitrary<Drawn> = Arbitrary.all({
 export const lives = Arbitrary.array(drawnMove, { minLength: 1, maxLength: 30 });
 
 /** One move as the page meets it: a press it sends, or an entry it hears. */
-export type Move = { readonly kind: "sent"; readonly press: Press } | { readonly kind: "heard"; readonly entry: Heard };
+export type Move =
+  | { readonly kind: "sent"; readonly press: Press }
+  | { readonly kind: "heard"; readonly entry: Heard };
 
 const id = (text: string): DeliveryId => DeliveryId.make(text);
 
@@ -83,11 +100,17 @@ const id = (text: string): DeliveryId => DeliveryId.make(text);
 export const modelWaiting = (moves: ReadonlyArray<Move>): ReadonlyArray<Press> => {
   const answered = new Set<string>(
     moves.flatMap((move) =>
-      move.kind === "heard" ? (move.entry._tag === "shown" ? move.entry.answers : [move.entry.answers]) : [],
+      move.kind === "heard"
+        ? move.entry._tag === "shown"
+          ? move.entry.answers
+          : [move.entry.answers]
+        : [],
     ),
   );
 
-  return moves.flatMap((move) => (move.kind === "sent" && !answered.has(move.press.id) ? [move.press] : []));
+  return moves.flatMap((move) =>
+    move.kind === "sent" && !answered.has(move.press.id) ? [move.press] : [],
+  );
 };
 
 /**
@@ -97,7 +120,8 @@ export const modelWaiting = (moves: ReadonlyArray<Move>): ReadonlyArray<Press> =
 export const modelRefusal = (
   moves: ReadonlyArray<Move>,
 ): Option.Option<{ readonly press: Press; readonly error: string }> => {
-  const waitingAt = (n: number) => new Set(modelWaiting(moves.slice(0, n)).map((press) => press.id));
+  const waitingAt = (n: number) =>
+    new Set(modelWaiting(moves.slice(0, n)).map((press) => press.id));
   let newest: { readonly at: number; readonly press: Press; readonly error: string } | undefined;
 
   moves.forEach((move, at) => {
@@ -190,7 +214,11 @@ export const movesOf = (drawn: ReadonlyArray<Drawn>): ReadonlyArray<Move> => {
         one.kind === "sent" && !waiting.includes(one.press) ? [one.press.id] : [],
       );
       const pool =
-        move.target === "waiting" ? waiting.map((press) => press.id) : move.target === "settled" ? settled : [];
+        move.target === "waiting"
+          ? waiting.map((press) => press.id)
+          : move.target === "settled"
+            ? settled
+            : [];
       const named = pool[move.index % Math.max(pool.length, 1)] ?? id(`o-${move.index}`);
 
       hear({ _tag: "refused", answers: named, error: move.error });

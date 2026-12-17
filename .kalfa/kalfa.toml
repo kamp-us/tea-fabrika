@@ -1,5 +1,5 @@
-# Where each kind of record lives, and what goes in it. Agents find records with `kalfa records` and
-# `kalfa records <kind>`.
+# Where each kind of record lives, and what goes in it. Agents find records with `pnpm kalfa records` and
+# `pnpm kalfa records <kind>`.
 [records]
 
 [[records.kinds]]
@@ -22,7 +22,7 @@ prompt = "Our long design document: how fabrika and the family look, behave and 
 name = "patterns"
 path = ".kalfa/patterns/"
 summary = "where"
-prompt = "How the code is shaped now, one doc per pattern. `kalfa records patterns` lists each doc by its `where`; read the doc for your change. Write or re-ground one with the write-pattern skill. Add a doc only when all three hold. It is a shape: real source and tests here show a reusable shape and where it stops, or an accepted decision names a shape about to be used and the dependency's own source or docs ground it. It is not obvious: a reader new to the code would write a different, worse version. Every rule points at the `path:line`, type or test that holds it. Obvious code, general framework advice, guessed conventions and rules from feel stay out. A doc that already covers the shape is extended, never doubled. Every doc opens with frontmatter: `where`, the code it covers, and `when`, the moment to read it, each one line in double quotes. Then come its `# ` heading, a Mermaid diagram of the mechanism, one small real code block, and the words. A doc says how and links the decision for why. A fact about how the code is shaped now, such as a service's name, lives here or in the code. When a doc and the source disagree, the source wins and the doc gets fixed."
+prompt = "How the code is shaped now, one doc per pattern. `pnpm kalfa records patterns` lists each doc by its `where`; read the doc for your change. Write or re-ground one with the write-pattern skill. Add a doc only when all three hold. It is a shape: real source and tests here show a reusable shape and where it stops, or an accepted decision names a shape about to be used and the dependency's own source or docs ground it. It is not obvious: a reader new to the code would write a different, worse version. Every rule points at the `path:line`, type or test that holds it. Obvious code, general framework advice, guessed conventions and rules from feel stay out. A doc that already covers the shape is extended, never doubled. Every doc opens with frontmatter: `where`, the code it covers, and `when`, the moment to read it, each one line in double quotes. Then come its `# ` heading, a Mermaid diagram of the mechanism, one small real code block, and the words. A doc says how and links the decision for why. A fact about how the code is shaped now, such as a service's name, lives here or in the code. When a doc and the source disagree, the source wins and the doc gets fixed."
 
 [[records.kinds]]
 name = "runbooks"

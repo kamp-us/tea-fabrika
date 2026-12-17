@@ -1,6 +1,7 @@
 // The generator and the routes C10 and T9 run over: slice 3 of ticket 1944. It reuses `GitHub.test-support.ts`'s texts and
 // routes; each class of the plan's `fakeCalls` is a value the law reads and checks in every run, so none is left to chance.
 import { Arbitrary, Schema } from "effect";
+
 import { between, textVariants, word } from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { CREATE_ISSUE } from "./Octokit.test-support.ts";
@@ -70,6 +71,11 @@ export const fakeCalls: Arbitrary.Arbitrary<FakeCall> = Arbitrary.all({
   Arbitrary.map(({ poll, status, parts, ...rest }) => ({
     ...rest,
     pollMillis: poll * 2 + 1,
-    refusal: { status, message: (parts & 1) !== 0, url: (parts & 2) !== 0, errors: (parts & 4) !== 0 },
+    refusal: {
+      status,
+      message: (parts & 1) !== 0,
+      url: (parts & 2) !== 0,
+      errors: (parts & 4) !== 0,
+    },
   })),
 );

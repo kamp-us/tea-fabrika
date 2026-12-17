@@ -9,6 +9,7 @@
  */
 import { CommitId } from "@kalfa/git/CommitId";
 import { Array as Arr, Data, Match, Option, Predicate, Result, Schema } from "effect";
+
 import {
   type Build,
   BuildId,
@@ -27,7 +28,14 @@ import {
   Waiting,
 } from "./Build.ts";
 import { NoSuchBuild, UnknownClass } from "./Errors.ts";
-import { Seated, type Canceled as CanceledFact, type Ended, type Fact, type Job, type Requested } from "./Fact.ts";
+import {
+  Seated,
+  type Canceled as CanceledFact,
+  type Ended,
+  type Fact,
+  type Job,
+  type Requested,
+} from "./Fact.ts";
 import type * as Settings from "./Settings.ts";
 
 /**
@@ -88,11 +96,13 @@ const passed = (asked: Asked, report: Report): boolean =>
 const answer = Match.type<Tracked>().pipe(
   Match.tag(
     "Waiting",
-    ({ asked }): Build => new Waiting({ build: asked.build, commit: asked.commit, class: asked.class }),
+    ({ asked }): Build =>
+      new Waiting({ build: asked.build, commit: asked.commit, class: asked.class }),
   ),
   Match.tag(
     "Running",
-    ({ asked }): Build => new Running({ build: asked.build, commit: asked.commit, class: asked.class }),
+    ({ asked }): Build =>
+      new Running({ build: asked.build, commit: asked.commit, class: asked.class }),
   ),
   Match.tag("Ended", ({ asked, report }): Build => {
     const fields = { build: asked.build, commit: asked.commit, class: asked.class, jobs: report };
@@ -169,7 +179,8 @@ export class Slots extends Data.Class<{
     }
 
     const next = this.builds.reduce<Asked | undefined>(
-      (best, each) => (isWaiting(each) && (best === undefined || each.asked.rank < best.rank) ? each.asked : best),
+      (best, each) =>
+        isWaiting(each) && (best === undefined || each.asked.rank < best.rank) ? each.asked : best,
       undefined,
     );
 
@@ -178,7 +189,10 @@ export class Slots extends Data.Class<{
 
   /** Where a build stands, or none when it is not on record. */
   build(id: BuildId): Option.Option<Build> {
-    return Option.map(Option.fromUndefinedOr(this.builds.find((each) => each.asked.build === id)), answer);
+    return Option.map(
+      Option.fromUndefinedOr(this.builds.find((each) => each.asked.build === id)),
+      answer,
+    );
   }
 
   private request(requested: typeof Requested.Type): Result.Result<Applied, UnknownClass> {
@@ -194,9 +208,18 @@ export class Slots extends Data.Class<{
       return Result.succeed({ slots: this, work: [] });
     }
 
-    const asked = { build, commit: requested.commit, class: requested.class, rank, jobs: requested.jobs };
+    const asked = {
+      build,
+      commit: requested.commit,
+      class: requested.class,
+      rank,
+      jobs: requested.jobs,
+    };
 
-    return Result.succeed({ slots: this.with([...this.builds, Tracked.Waiting({ asked })]), work: [] });
+    return Result.succeed({
+      slots: this.with([...this.builds, Tracked.Waiting({ asked })]),
+      work: [],
+    });
   }
 
   private start(seated: typeof Seated.Type): Result.Result<Applied, NoSuchBuild> {
@@ -204,7 +227,13 @@ export class Slots extends Data.Class<{
       this.moved(seated.build, isWaiting, (asked) => Tracked.Running({ asked })),
       ([slots, asked]) => ({
         slots,
-        work: [new Start({ build: asked.build, commit: asked.commit, jobs: Arr.map(asked.jobs, (job) => job.name) })],
+        work: [
+          new Start({
+            build: asked.build,
+            commit: asked.commit,
+            jobs: Arr.map(asked.jobs, (job) => job.name),
+          }),
+        ],
       }),
     );
   }
@@ -218,7 +247,9 @@ export class Slots extends Data.Class<{
 
   private cancel(canceled: typeof CanceledFact.Type): Result.Result<Applied, NoSuchBuild> {
     return Result.map(
-      this.moved(canceled.build, isRunning, (asked) => Tracked.Canceled({ asked, canceler: canceled.canceler })),
+      this.moved(canceled.build, isRunning, (asked) =>
+        Tracked.Canceled({ asked, canceler: canceled.canceler }),
+      ),
       ([slots]) => ({ slots: slots.withEnding(canceled.build), work: [] }),
     );
   }
@@ -238,7 +269,12 @@ export class Slots extends Data.Class<{
   }
 
   private with(builds: ReadonlyArray<Tracked>): Slots {
-    return new Slots({ classes: this.classes, slots: this.slots, builds, endingOrder: this.endingOrder });
+    return new Slots({
+      classes: this.classes,
+      slots: this.slots,
+      builds,
+      endingOrder: this.endingOrder,
+    });
   }
 
   private withEnding(build: BuildId): Slots {

@@ -61,6 +61,7 @@ Sketch of the additions to `kalfa/git/src/Ref.ts`. Doc comments follow the file'
 ```ts
 import { Option, Result, Schema } from "effect";
 import * as Ordering from "effect/Order";
+
 import { byBytes } from "./internal/object.ts";
 
 /**
@@ -80,7 +81,8 @@ export const Order: Ordering.Order<RefName> = Ordering.make((a, b) => {
 });
 
 // git cannot hold both: one is a folder of the other. A name is never in its own way.
-const isInTheWay = (other: RefName, ref: RefName): boolean => other.startsWith(`${ref}/`) || ref.startsWith(`${other}/`);
+const isInTheWay = (other: RefName, ref: RefName): boolean =>
+  other.startsWith(`${ref}/`) || ref.startsWith(`${other}/`);
 
 /**
  * The first ref of `among` that git cannot hold beside `ref`, by `Order`, or none.
@@ -164,13 +166,13 @@ MemoryHost, `NewBranch` with branch `a`. The store holds branches `a/\u{1F600}`,
 
 ## Laws
 
-| id | Kind | Law | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| G10 | test, `kalfa/git/src/Ref.test.ts` | `Ref.Order` answers the sign of `Buffer.compare` on the two names' UTF-8 bytes, for every pair drawn; it is 0 only for the same name | generated, classes (a) to (d) | `(a, b) => (a < b ? -1 : 1)`: red by (a) and (d). `a.localeCompare(b)`: red by (b). Compare part by part, split on `/`: red by (b). Compare lengths first: red by (c) |
-| G11 | test, `kalfa/git/src/Ref.test.ts` | `Ref.inTheWay(ref, among)` answers the smallest by `Buffer.compare` of the names in `among` whose `/`-split parts are a strict leading run of `ref`'s, or have `ref`'s parts as one; none when there is none; whatever order `among` is drawn in | generated, classes (e) to (j) | `a.startsWith(b) \|\| b.startsWith(a)` (no `/`): red by (h). Count `ref` itself (`a === b \|\| ...`): red by (e). (Dropping `a !== b` changes nothing: `` startsWith(`${b}/`) `` already leaves the same name out.) Only refs below `ref`: red by (f). Only one folder down: red by (g). First in `among`'s order, unsorted: red by (g). Sort with `<`: red by (g) with (a)'s characters |
-| G12 | type, `kalfa/git/src/Ref.types.test.ts` | `Ref.Order` is `Order<RefName>` and `Ref.inTheWay` takes `RefName`: a plain `string` does not compile (`// @ts-expect-error`) | none needed, a type | Widen either to `string` |
-| GC6 | test, existing in `kalfa/codehost/src/github/Commit.test.ts:394` | gains class (k): a matching-refs page that holds a name git refuses that is **not** in the new branch's way gives `HostUnreadable` and sends no ref write | the existing `gitDataScene` generator | Keep `MatchingRefs`'s `ref` as `Schema.String` and decode only the ref in the way: (k) makes a commit |
-| H3, GC8, GC4, shared moveRef law, P9, `MemoryRepository.test.ts:162` | test, existing | unchanged, stay green; GC8 gains the `HEAD/x` case of behavior change 2 | as today | They check that each caller is wired to `Ref`, not the rule itself: G10 and G11 are what turn red on a wrong `Order` or `inTheWay`. Not every wrong rule reaches them: the shared moveRef law (S13) stays green with `<` order, and H3 on MemoryHost stays green with the `/` dropped (both seen by the review). GC8's `HEAD/x` case turns red on the old `BranchName` decode |
+| id                                                                   | Kind                                                             | Law                                                                                                                                                                                                                                              | Inputs                                | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G10                                                                  | test, `kalfa/git/src/Ref.test.ts`                                | `Ref.Order` answers the sign of `Buffer.compare` on the two names' UTF-8 bytes, for every pair drawn; it is 0 only for the same name                                                                                                             | generated, classes (a) to (d)         | `(a, b) => (a < b ? -1 : 1)`: red by (a) and (d). `a.localeCompare(b)`: red by (b). Compare part by part, split on `/`: red by (b). Compare lengths first: red by (c)                                                                                                                                                                                                                  |
+| G11                                                                  | test, `kalfa/git/src/Ref.test.ts`                                | `Ref.inTheWay(ref, among)` answers the smallest by `Buffer.compare` of the names in `among` whose `/`-split parts are a strict leading run of `ref`'s, or have `ref`'s parts as one; none when there is none; whatever order `among` is drawn in | generated, classes (e) to (j)         | `a.startsWith(b) \|\| b.startsWith(a)` (no `/`): red by (h). Count `ref` itself (`a === b \|\| ...`): red by (e). (Dropping `a !== b` changes nothing: ``startsWith(`${b}/`)`` already leaves the same name out.) Only refs below `ref`: red by (f). Only one folder down: red by (g). First in `among`'s order, unsorted: red by (g). Sort with `<`: red by (g) with (a)'s characters |
+| G12                                                                  | type, `kalfa/git/src/Ref.types.test.ts`                          | `Ref.Order` is `Order<RefName>` and `Ref.inTheWay` takes `RefName`: a plain `string` does not compile (`// @ts-expect-error`)                                                                                                                    | none needed, a type                   | Widen either to `string`                                                                                                                                                                                                                                                                                                                                                               |
+| GC6                                                                  | test, existing in `kalfa/codehost/src/github/Commit.test.ts:394` | gains class (k): a matching-refs page that holds a name git refuses that is **not** in the new branch's way gives `HostUnreadable` and sends no ref write                                                                                        | the existing `gitDataScene` generator | Keep `MatchingRefs`'s `ref` as `Schema.String` and decode only the ref in the way: (k) makes a commit                                                                                                                                                                                                                                                                                  |
+| H3, GC8, GC4, shared moveRef law, P9, `MemoryRepository.test.ts:162` | test, existing                                                   | unchanged, stay green; GC8 gains the `HEAD/x` case of behavior change 2                                                                                                                                                                          | as today                              | They check that each caller is wired to `Ref`, not the rule itself: G10 and G11 are what turn red on a wrong `Order` or `inTheWay`. Not every wrong rule reaches them: the shared moveRef law (S13) stays green with `<` order, and H3 on MemoryHost stays green with the `/` dropped (both seen by the review). GC8's `HEAD/x` case turns red on the old `BranchName` decode          |
 
 Why no lint law for "one definition": a copy can come back under any name, so a rule that bans the names
 `isBeside` or `byCodePoints` only catches a retype of these words, and no other oxlint rule finds a copied
@@ -210,20 +212,20 @@ astral character in one, plain letters in the other), so a "compare `.length` fi
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/git/src/Ref.ts` | add `Order`, private `isInTheWay`, `inTheWay`, two imports | +30 |
-| `kalfa/git/src/MemoryRepository.ts` | drop `isBeside` (:201-202); `point`, `moveRef`, `refsAt` call `Ref` | -3 net |
-| `kalfa/git/src/Ref.test.ts` | new: G10, G11 and their generators | 0 (test, about 120) |
-| `kalfa/git/src/Ref.types.test.ts` | new: G12 | 0 (test, about 15) |
-| `kalfa/git/README.md` | one line beside the `readRefs` line: `Ref.Order` and `Ref.inTheWay` | 0 (prose, 2) |
-| `kalfa/git/GLOSSARY.md` | the word "Ref in the way", below **Branch** | 0 (prose, 4) |
-| `kalfa/codehost/src/MemoryHost.ts` | drop `byCodePoints` and `isBeside` (:373-390); `lease` calls `Ref.inTheWay` | -18 net |
-| `kalfa/codehost/src/github/Routes.ts` | `MatchingRefs` reads `ref` as `Ref.RefName`; one import | +1 |
-| `kalfa/codehost/src/github/Commit.ts` | drop both copies (:312-322); `inTheWay` works on `RefName`, no `BranchName` decode of `other`; its doc comment says "by bytes" | -15 net |
-| `kalfa/codehost/src/github/GitData.test-support.ts` | drop `isBeside` (:353-354); `postRef` calls `Ref.inTheWay` | 0 (test support, -2) |
-| `kalfa/codehost/src/github/GitDataWorld.test-support.ts` | class (k), count 10 to 11 | 0 (test support, +10) |
-| `kalfa/codehost/src/github/Commit.test.ts` | GC6's title names (k); plant comment gains its plant | 0 (test, 2) |
+| File                                                     | Change                                                                                                                         | Product lines expected |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/git/src/Ref.ts`                                   | add `Order`, private `isInTheWay`, `inTheWay`, two imports                                                                     | +30                    |
+| `kalfa/git/src/MemoryRepository.ts`                      | drop `isBeside` (:201-202); `point`, `moveRef`, `refsAt` call `Ref`                                                            | -3 net                 |
+| `kalfa/git/src/Ref.test.ts`                              | new: G10, G11 and their generators                                                                                             | 0 (test, about 120)    |
+| `kalfa/git/src/Ref.types.test.ts`                        | new: G12                                                                                                                       | 0 (test, about 15)     |
+| `kalfa/git/README.md`                                    | one line beside the `readRefs` line: `Ref.Order` and `Ref.inTheWay`                                                            | 0 (prose, 2)           |
+| `kalfa/git/GLOSSARY.md`                                  | the word "Ref in the way", below **Branch**                                                                                    | 0 (prose, 4)           |
+| `kalfa/codehost/src/MemoryHost.ts`                       | drop `byCodePoints` and `isBeside` (:373-390); `lease` calls `Ref.inTheWay`                                                    | -18 net                |
+| `kalfa/codehost/src/github/Routes.ts`                    | `MatchingRefs` reads `ref` as `Ref.RefName`; one import                                                                        | +1                     |
+| `kalfa/codehost/src/github/Commit.ts`                    | drop both copies (:312-322); `inTheWay` works on `RefName`, no `BranchName` decode of `other`; its doc comment says "by bytes" | -15 net                |
+| `kalfa/codehost/src/github/GitData.test-support.ts`      | drop `isBeside` (:353-354); `postRef` calls `Ref.inTheWay`                                                                     | 0 (test support, -2)   |
+| `kalfa/codehost/src/github/GitDataWorld.test-support.ts` | class (k), count 10 to 11                                                                                                      | 0 (test support, +10)  |
+| `kalfa/codehost/src/github/Commit.test.ts`               | GC6's title names (k); plant comment gains its plant                                                                           | 0 (test, 2)            |
 
 Kept on purpose: `kalfa/git/src/History.values.test-support.ts:39` has its own `byBytes`. It is the shared laws'
 oracle, run against real git too, so it must not share the product's rule. Not touched.

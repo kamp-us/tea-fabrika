@@ -6,6 +6,7 @@
  * Nothing here reads a file. The files are `MemoryFiles.live`'s, and time is Effect's `TestClock`.
  */
 import { createHash } from "node:crypto";
+
 import { expect } from "@effect/vitest";
 import type * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import type { FileSystem, Path } from "effect";
@@ -33,6 +34,7 @@ import {
 import * as Digest from "effect/crypto/Digest";
 import * as QueueModule from "effect/Queue";
 import { TestClock } from "effect/testing";
+
 import * as AppModule from "./App.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import type { Settled } from "./internal/read.ts";
@@ -58,7 +60,10 @@ const DEFAULT = 18787;
 
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }));
 
-const Pairing = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
+const Pairing = Schema.Struct({
+  a: Schema.optionalKey(Schema.Int),
+  b: Schema.optionalKey(Schema.Int),
+});
 
 type Json = typeof Schema.Json.Type;
 
@@ -67,7 +72,10 @@ type Json = typeof Schema.Json.Type;
 // ---------------------------------------------------------------------------------------------
 
 const clean = Schema.makeFilter(
-  (text: string) => !["person", "instance", "config", "watch", "debounce", "home"].some((word) => text.includes(word)),
+  (text: string) =>
+    !["person", "instance", "config", "watch", "debounce", "home"].some((word) =>
+      text.includes(word),
+    ),
 );
 
 const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
@@ -84,10 +92,15 @@ export const named = (slot: Slot) => `${slot.table}.${slot.key}`;
 
 /** The environment variable that sets a setting: `DEMO_INSTANCE_PORT`. */
 export const variable = (app: string, name: string) =>
-  [app.toUpperCase(), ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase())].join("_");
+  [
+    app.toUpperCase(),
+    ...name.split(".").map((word) => word.replace(/-/gu, "_").toUpperCase()),
+  ].join("_");
 
 const field = (name: string) =>
-  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+  (name.split(".").at(-1) ?? name).replace(/-([a-z0-9])/gu, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 
 /** Whether a group of these names can be read together: no two share a table, a field or a variable. */
 const apart = (slots: ReadonlyArray<Slot>) =>
@@ -115,7 +128,9 @@ export const Draw = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (draw) =>
-      apart([draw.a, draw.b, draw.c, draw.d]) && !draw.app.includes(draw.other) && !draw.other.includes(draw.app),
+      apart([draw.a, draw.b, draw.c, draw.d]) &&
+      !draw.app.includes(draw.other) &&
+      !draw.other.includes(draw.app),
   ),
 );
 
@@ -123,7 +138,8 @@ export type Draw = typeof Draw.Type;
 
 export const pick = (draw: Draw, n: number): number => draw.picks[n % draw.picks.length] ?? 0;
 
-export const number = (draw: Draw, n: number): number => draw.numbers[n % draw.numbers.length] ?? 4100;
+export const number = (draw: Draw, n: number): number =>
+  draw.numbers[n % draw.numbers.length] ?? 4100;
 
 const word = (draw: Draw, n: number): string => draw.words[n % draw.words.length] ?? "w";
 
@@ -146,7 +162,11 @@ interface Decl {
   readonly wide?: boolean;
 }
 
-const marked = (live: boolean, fileOnly: boolean, made: Setting.Setting<string, any>): Setting.Any => {
+const marked = (
+  live: boolean,
+  fileOnly: boolean,
+  made: Setting.Setting<string, any>,
+): Setting.Any => {
   if (!fileOnly) {
     return live ? Setting.live(made) : made;
   }
@@ -167,28 +187,43 @@ const declare = (decl: Decl): Setting.Any => {
     return marked(
       live,
       fileOnly,
-      decl.required === true ? made : made.pipe(Setting.withDefault(decl.wide === true ? 70000 : DEFAULT)),
+      decl.required === true
+        ? made
+        : made.pipe(Setting.withDefault(decl.wide === true ? 70000 : DEFAULT)),
     );
   }
 
   if (decl.kind === "table") {
     const made = Setting.make(decl.name, Pairing).pipe(described, scoped);
 
-    return marked(live, fileOnly, decl.required === true ? made : made.pipe(Setting.withDefault({ a: 90 })));
+    return marked(
+      live,
+      fileOnly,
+      decl.required === true ? made : made.pipe(Setting.withDefault({ a: 90 })),
+    );
   }
 
   if (decl.kind === "array") {
     const made = Setting.make(decl.name, Schema.Array(Schema.Int)).pipe(described, scoped);
 
-    return marked(live, fileOnly, decl.required === true ? made : made.pipe(Setting.withDefault([70])));
+    return marked(
+      live,
+      fileOnly,
+      decl.required === true ? made : made.pipe(Setting.withDefault([70])),
+    );
   }
 
   const made = Setting.make(decl.name, Schema.String).pipe(described, scoped);
 
-  return marked(live, fileOnly, decl.required === true ? made : made.pipe(Setting.withDefault("fallback")));
+  return marked(
+    live,
+    fileOnly,
+    decl.required === true ? made : made.pipe(Setting.withDefault("fallback")),
+  );
 };
 
-const groupFrom = (app: string, settings: Array<Setting.Any>) => SettingGroup.make(app, ...settings);
+const groupFrom = (app: string, settings: Array<Setting.Any>) =>
+  SettingGroup.make(app, ...settings);
 
 export const makeGroup = (app: string, decls: ReadonlyArray<Decl>) =>
   groupFrom(
@@ -230,22 +265,33 @@ const lines = (decl: Decl, value: unknown): ReadonlyArray<string> => {
   if (decl.kind === "table") {
     return [
       `[${decl.name}]`,
-      ...(Predicate.isObject(value) ? Object.entries(value) : []).map(([name, entry]) => `${name} = ${String(entry)}`),
+      ...(Predicate.isObject(value) ? Object.entries(value) : []).map(
+        ([name, entry]) => `${name} = ${String(entry)}`,
+      ),
     ];
   }
 
   if (decl.kind === "array") {
-    return [`[${table}]`, `${key} = [${(Array.isArray(value) ? value : []).map(String).join(", ")}]`];
+    return [
+      `[${table}]`,
+      `${key} = [${(Array.isArray(value) ? value : []).map(String).join(", ")}]`,
+    ];
   }
 
   return [`[${table}]`, `${key} = ${decl.kind === "text" ? JSON.stringify(value) : String(value)}`];
 };
 
 /** The text a flag or a variable gives: a number as its digits, a text as it is. */
-const given = (decl: Decl, value: unknown): string => (decl.kind === "text" ? String(value) : String(value));
+const given = (decl: Decl, value: unknown): string =>
+  decl.kind === "text" ? String(value) : String(value);
 
 /** A scene from the settings and where each value comes from. A setting no put names takes its default. */
-const sceneFrom = (app: string, decls: ReadonlyArray<Decl>, puts: ReadonlyArray<Put>, moved = false): Scene => {
+const sceneFrom = (
+  app: string,
+  decls: ReadonlyArray<Decl>,
+  puts: ReadonlyArray<Put>,
+  moved = false,
+): Scene => {
   const from = (source: Source) => puts.filter((put) => put.source === source);
 
   const text = (source: Source) =>
@@ -261,18 +307,30 @@ const sceneFrom = (app: string, decls: ReadonlyArray<Decl>, puts: ReadonlyArray<
     user: text("user"),
     env: {
       ...(moved ? { [`${app.toUpperCase()}_HOME`]: MOVED } : {}),
-      ...Object.fromEntries(from("env").map((put) => [variable(app, put.decl.name), given(put.decl, put.value)])),
+      ...Object.fromEntries(
+        from("env").map((put) => [variable(app, put.decl.name), given(put.decl, put.value)]),
+      ),
     },
-    flags: Object.fromEntries(from("flag").map((put) => [put.decl.name, Option.some(given(put.decl, put.value))])),
+    flags: Object.fromEntries(
+      from("flag").map((put) => [put.decl.name, Option.some(given(put.decl, put.value))]),
+    ),
     moved,
   };
 };
 
 export const siteFor = (app: string, moved: boolean) => ({
-  repo: { dir: `${ROOT}/.${app}`, path: `${ROOT}/.${app}/${app}.toml`, name: `.${app}/${app}.toml` },
+  repo: {
+    dir: `${ROOT}/.${app}`,
+    path: `${ROOT}/.${app}/${app}.toml`,
+    name: `.${app}/${app}.toml`,
+  },
   user: moved
     ? { dir: MOVED, path: `${MOVED}/${app}.toml`, name: `$${app.toUpperCase()}_HOME/${app}.toml` }
-    : { dir: `${HOME}/.${app}`, path: `${HOME}/.${app}/${app}.toml`, name: `~/.${app}/${app}.toml` },
+    : {
+        dir: `${HOME}/.${app}`,
+        path: `${HOME}/.${app}/${app}.toml`,
+        name: `~/.${app}/${app}.toml`,
+      },
 });
 
 /** A started group on a live disk, and the scope that ends it. */
@@ -282,7 +340,10 @@ interface Rig {
   readonly disk: MemoryFiles.LiveDisk;
   readonly scope: Scope.Closeable;
   readonly context: Context.Context<
-    SettingGroup.Identifier<string, Array<Setting.Any>> | FileSystem.FileSystem | Path.Path | Digest.Digest
+    | SettingGroup.Identifier<string, Array<Setting.Any>>
+    | FileSystem.FileSystem
+    | Path.Path
+    | Digest.Digest
   >;
   readonly window: number;
 }
@@ -337,7 +398,13 @@ const recorded =
     );
   };
 
-const started = (group: Group, scene: Scene, disk: MemoryFiles.LiveDisk, scope: Scope.Scope, capture?: Capture) =>
+const started = (
+  group: Group,
+  scene: Scene,
+  disk: MemoryFiles.LiveDisk,
+  scope: Scope.Scope,
+  capture?: Capture,
+) =>
   Layer.buildWithScope(
     SettingGroup.layer(group, { version: VERSION, repo: ROOT, flags: scene.flags }).pipe(
       Layer.provideMerge(disk.layer),
@@ -355,10 +422,14 @@ const started = (group: Group, scene: Scene, disk: MemoryFiles.LiveDisk, scope: 
 const digestLayer = Layer.succeed(Digest.Digest)({
   digest: (algorithm, data) =>
     Effect.sync(() =>
-      algorithm.name === "SHA-256" ? new Uint8Array(createHash("sha256").update(data).digest()) : data,
+      algorithm.name === "SHA-256"
+        ? new Uint8Array(createHash("sha256").update(data).digest())
+        : data,
     ),
   digestHex: (algorithm, data) =>
-    Effect.sync(() => (algorithm.name === "SHA-256" ? createHash("sha256").update(data).digest("hex") : "")),
+    Effect.sync(() =>
+      algorithm.name === "SHA-256" ? createHash("sha256").update(data).digest("hex") : "",
+    ),
 });
 
 /** Starts the scene's group and keeps it running until the rig's scope closes. */
@@ -420,10 +491,9 @@ export const firstItem = (rig: Rig) =>
 export const collect = Effect.fnUntraced(function* (rig: Rig) {
   const items: Array<SettingGroup.Snapshot> = [];
 
-  yield* Stream.runForEach(SettingGroup.snapshots(rig.group), (item) => Effect.sync(() => void items.push(item))).pipe(
-    Effect.provideContext(rig.context),
-    Effect.forkIn(rig.scope),
-  );
+  yield* Stream.runForEach(SettingGroup.snapshots(rig.group), (item) =>
+    Effect.sync(() => void items.push(item)),
+  ).pipe(Effect.provideContext(rig.context), Effect.forkIn(rig.scope));
 
   for (let left = 1000; left > 0 && items.length === 0; left--) {
     yield* Effect.yieldNow;
@@ -524,7 +594,9 @@ interface Loaded {
   /** The setting name and the exact text it must read back as. */
   readonly texts: ReadonlyArray<readonly [string, string]>;
   /** The origin a setting must have, by name, as far as its source says: the tag, and the file name for a file. */
-  readonly origins: Readonly<Record<string, { readonly tag: Origin["_tag"]; readonly file?: string }>>;
+  readonly origins: Readonly<
+    Record<string, { readonly tag: Origin["_tag"]; readonly file?: string }>
+  >;
 }
 
 const TEXTS: ReadonlyArray<{
@@ -542,7 +614,10 @@ const TEXTS: ReadonlyArray<{
 ];
 
 /** The name of the file a source reads, when it reads one. */
-const sourceFile = (source: Source, site: ReturnType<typeof siteFor>): { readonly file?: string } => {
+const sourceFile = (
+  source: Source,
+  site: ReturnType<typeof siteFor>,
+): { readonly file?: string } => {
   if (source === "repo") {
     return { file: site.repo.name };
   }
@@ -550,7 +625,13 @@ const sourceFile = (source: Source, site: ReturnType<typeof siteFor>): { readonl
   return source === "user" ? { file: site.user.name } : {};
 };
 
-const FILE_TAGS = { repo: "file", user: "file", env: "env", flag: "flag", default: "default" } as const;
+const FILE_TAGS = {
+  repo: "file",
+  user: "file",
+  env: "env",
+  flag: "flag",
+  default: "default",
+} as const;
 
 export const loaded = (draw: Draw): ReadonlyArray<Loaded> => {
   const { app } = draw;
@@ -604,7 +685,13 @@ export const loaded = (draw: Draw): ReadonlyArray<Loaded> => {
     ),
     decls(
       [{ name: a, kind: "text", fileOnly: true, files: ["user"] }],
-      [{ decl: { name: a, kind: "text", fileOnly: true, files: ["user"] }, source: "user", value: first }],
+      [
+        {
+          decl: { name: a, kind: "text", fileOnly: true, files: ["user"] },
+          source: "user",
+          value: first,
+        },
+      ],
       "fileonly",
     ),
     decls(
@@ -691,7 +778,9 @@ export const initial = (draw: Draw): Layouts => ({
 });
 
 export const render = (draw: Draw, file: "repo" | "user", layout: Layout): string => {
-  const held = scriptDecls(draw).filter((decl) => decl.file === file && (layout.choices[decl.name] ?? 0) > 0);
+  const held = scriptDecls(draw).filter(
+    (decl) => decl.file === file && (layout.choices[decl.name] ?? 0) > 0,
+  );
 
   return `${[
     ...Array.from({ length: layout.pad }, (_, n) => `# note ${n}`),
@@ -705,7 +794,8 @@ export const render = (draw: Draw, file: "repo" | "user", layout: Layout): strin
 };
 
 /** A text with the value of its first key replaced by one a number's schema refuses. */
-const refusing = (text: string): string => text.replace(/^([a-z][a-z0-9-]* = )\d+$/mu, '$1"refused"');
+const refusing = (text: string): string =>
+  text.replace(/^([a-z][a-z0-9-]* = )\d+$/mu, '$1"refused"');
 
 /** The layouts after one change, and the text the file is written with: a refused change writes a value a setting's schema refuses. */
 export const apply = (
@@ -730,7 +820,10 @@ export const apply = (
     target !== undefined
       ? {
           ...layout,
-          choices: { ...layout.choices, [target.name]: ((layout.choices[target.name] ?? 0) % 3) + 1 },
+          choices: {
+            ...layout.choices,
+            [target.name]: ((layout.choices[target.name] ?? 0) % 3) + 1,
+          },
         }
       : step.change === "f"
         ? { ...layout, pad: layout.pad + 1 }
@@ -758,7 +851,10 @@ export const sceneFor = (draw: Draw, layouts: Layouts): Scene => ({
 });
 
 /** A scene with the files as these texts, for the oracle's fresh start. */
-export const sceneOn = (draw: Draw, texts: { readonly repo: string; readonly user: string }): Scene => ({
+export const sceneOn = (
+  draw: Draw,
+  texts: { readonly repo: string; readonly user: string },
+): Scene => ({
   group: scriptGroup(draw),
   repo: texts.repo,
   user: texts.user,
@@ -789,7 +885,9 @@ export const effect = (
     return JSON.stringify(after.origins) === JSON.stringify(before.origins) ? "nothing" : "origin";
   }
 
-  return moved.some((name) => scriptDecls(draw).some((decl) => decl.name === name && decl.live === true))
+  return moved.some((name) =>
+    scriptDecls(draw).some((decl) => decl.name === name && decl.live === true),
+  )
     ? "live"
     : "restart";
 };
@@ -894,7 +992,11 @@ export const builds = (draw: Draw): Effect.Effect<Builds> =>
     const fewer = [b, c];
     const wide = [a, { ...b, wide: true }, c];
 
-    const take = (decls: ReadonlyArray<Decl>, app = draw.app, without: ReadonlyArray<string> = []) =>
+    const take = (
+      decls: ReadonlyArray<Decl>,
+      app = draw.app,
+      without: ReadonlyArray<string> = [],
+    ) =>
       Effect.map(
         Effect.orDie(
           takeFirst(
@@ -919,7 +1021,11 @@ export const builds = (draw: Draw): Effect.Effect<Builds> =>
 const surplus = (draw: Draw) => `Extra.${word(draw, 2)}`;
 
 /** The misfits of the draw: one case for each class from the seeds, and the same with a wrong hash where a later step would also fail. */
-export const misfits = (draw: Draw, item: SettingGroup.Snapshot, built: Builds): Effect.Effect<ReadonlyArray<Case>> =>
+export const misfits = (
+  draw: Draw,
+  item: SettingGroup.Snapshot,
+  built: Builds,
+): Effect.Effect<ReadonlyArray<Case>> =>
   Effect.gen(function* () {
     const { app } = draw;
     const [a, b, c] = [named(draw.a), named(draw.b), named(draw.c)];
@@ -970,7 +1076,12 @@ export const misfits = (draw: Draw, item: SettingGroup.Snapshot, built: Builds):
 
     // (o) a name missing, extra or renamed in `values` or in `origins`, the hash made over what is there.
     const renamed = <T>(record: Record<string, T>, from: string): Record<string, T> =>
-      Object.fromEntries(Object.entries(record).map(([key, value]) => [key === from ? `Renamed.${from}` : key, value]));
+      Object.fromEntries(
+        Object.entries(record).map(([key, value]) => [
+          key === from ? `Renamed.${from}` : key,
+          value,
+        ]),
+      );
 
     const dropOne = <T>(record: Record<string, T>, from: string): Record<string, T> =>
       Object.fromEntries(Object.entries(record).filter(([key]) => key !== from));
@@ -1002,7 +1113,11 @@ export const misfits = (draw: Draw, item: SettingGroup.Snapshot, built: Builds):
       ["a flag of another name", a, flag(`--${b}`)],
       ["a variable of another name", a, env(variable(app, b))],
       ["a user file for a setting only the repo may set", b, file(`~/.${app}/${app}.toml`)],
-      ["a home file for a setting only the repo may set", b, file(`$${app.toUpperCase()}_HOME/${app}.toml`)],
+      [
+        "a home file for a setting only the repo may set",
+        b,
+        file(`$${app.toUpperCase()}_HOME/${app}.toml`),
+      ],
       ["a repo file for a setting only the user file may set", c, file(`.${app}/${app}.toml`)],
       ["another app's repo file", a, file(`.${draw.other}/${draw.other}.toml`)],
       ["another app's user file", a, file(`~/.${draw.other}/${draw.other}.toml`)],
@@ -1161,12 +1276,18 @@ export const settingFor = (draw: Draw, declaration: Declaration): Setting.Any =>
 // ---------------------------------------------------------------------------------------------
 
 /** A secret-looking text, with a character that changes in JSON and in a URL. */
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 export const HiddenDraw = Schema.Struct({ draw: Draw, secret: Hidden });
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-export const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+export const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 /** One snapshot that holds the secret where a step refuses it. */
 interface Hiding {
@@ -1175,7 +1296,11 @@ interface Hiding {
   readonly input: unknown;
 }
 
-export const hiding = (draw: Draw, item: SettingGroup.Snapshot, secret: string): Effect.Effect<ReadonlyArray<Hiding>> =>
+export const hiding = (
+  draw: Draw,
+  item: SettingGroup.Snapshot,
+  secret: string,
+): Effect.Effect<ReadonlyArray<Hiding>> =>
   Effect.gen(function* () {
     const base = plain(item);
     const [a, b, c] = [named(draw.a), named(draw.b), named(draw.c)];
@@ -1189,7 +1314,11 @@ export const hiding = (draw: Draw, item: SettingGroup.Snapshot, secret: string):
     add(1, "an extra key's name", { ...base, [secret]: 1 });
     add(1, "a field of the wrong type", { ...base, hash: [secret] });
     add(2, "the app name", { ...base, app: secret });
-    add(3, "an extra name in values", yield* sealed({ ...base, values: { ...base.values, [secret]: secret } }));
+    add(
+      3,
+      "an extra name in values",
+      yield* sealed({ ...base, values: { ...base.values, [secret]: secret } }),
+    );
     add(3, "an extra name in origins", {
       ...base,
       origins: { ...base.origins, [secret]: Origin.cases.default.make({}) },
@@ -1198,19 +1327,34 @@ export const hiding = (draw: Draw, item: SettingGroup.Snapshot, secret: string):
       ...base,
       origins: { ...base.origins, [a]: Origin.cases.file.make({ file: secret, line: 1 }) },
     });
-    add(4, "a flag origin", { ...base, origins: { ...base.origins, [a]: Origin.cases.flag.make({ name: secret }) } });
+    add(4, "a flag origin", {
+      ...base,
+      origins: { ...base.origins, [a]: Origin.cases.flag.make({ name: secret }) },
+    });
     add(4, "a variable origin", {
       ...base,
       origins: { ...base.origins, [a]: Origin.cases.env.make({ name: secret }) },
     });
-    add(5, "a value a schema refuses", yield* sealed({ ...base, values: { ...base.values, [b]: secret } }));
-    add(5, "a record value a schema refuses", yield* sealed({ ...base, values: { ...base.values, [a]: secret } }));
+    add(
+      5,
+      "a value a schema refuses",
+      yield* sealed({ ...base, values: { ...base.values, [b]: secret } }),
+    );
+    add(
+      5,
+      "a record value a schema refuses",
+      yield* sealed({ ...base, values: { ...base.values, [a]: secret } }),
+    );
     add(
       5,
       "an extra key in a record value",
       yield* sealed({ ...base, values: { ...base.values, [a]: { a: 1, [secret]: secret } } }),
     );
-    add(5, "a text a schema refuses", yield* sealed({ ...base, values: { ...base.values, [c]: [secret] } }));
+    add(
+      5,
+      "a text a schema refuses",
+      yield* sealed({ ...base, values: { ...base.values, [c]: [secret] } }),
+    );
     add(6, "the hash", { ...base, hash: secret });
 
     return hidden;
@@ -1237,7 +1381,9 @@ interface Refusal {
  * fails with it and an `Exit` that dies of it. An encode that throws gives its message instead, so a refused encode is read too.
  */
 const written = (error: unknown): string => {
-  const exit = Schema.toCodecJson(Schema.Exit(Schema.Void, SettingGroup.SettingsError, Schema.Defect()));
+  const exit = Schema.toCodecJson(
+    Schema.Exit(Schema.Void, SettingGroup.SettingsError, Schema.Defect()),
+  );
 
   const attempts: ReadonlyArray<() => unknown> = [
     () => Schema.encodeUnknownSync(Schema.toCodecJson(SettingGroup.SettingsError))(error),
@@ -1267,10 +1413,19 @@ export const refusal = (exit: Exit.Exit<unknown, unknown>): Refusal => {
   expect(Exit.isFailure(exit), "the read fails").toBe(true);
 
   if (Exit.isSuccess(exit)) {
-    return { reason: "read", place: undefined, file: undefined, line: undefined, message: "", printed: "" };
+    return {
+      reason: "read",
+      place: undefined,
+      file: undefined,
+      line: undefined,
+      message: "",
+      printed: "",
+    };
   }
 
-  const errors = exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []));
+  const errors = exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  );
   const error = errors[0];
 
   expect(exit.cause.reasons).toHaveLength(1);
@@ -1291,7 +1446,14 @@ export const refusal = (exit: Exit.Exit<unknown, unknown>): Refusal => {
           written(error),
         ].join("\n"),
       }
-    : { reason: "not a SettingsError", place: undefined, file: undefined, line: undefined, message: "", printed: "" };
+    : {
+        reason: "not a SettingsError",
+        place: undefined,
+        file: undefined,
+        line: undefined,
+        message: "",
+        printed: "",
+      };
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -1339,7 +1501,9 @@ export const hashed = (values: Readonly<Record<string, Json>>) =>
 /** Values three records deep, which a setting of the older API can read by its keys. */
 export const Tree = Schema.Record(
   Key,
-  Schema.Record(Key, Schema.Record(Key, Schema.Int).check(Schema.isMaxProperties(3))).check(Schema.isMaxProperties(3)),
+  Schema.Record(Key, Schema.Record(Key, Schema.Int).check(Schema.isMaxProperties(3))).check(
+    Schema.isMaxProperties(3),
+  ),
 ).check(Schema.isMaxProperties(3));
 
 export const older = Effect.fnUntraced(function* (draw: Draw, value: typeof Tree.Type) {
@@ -1365,7 +1529,8 @@ export const older = Effect.fnUntraced(function* (draw: Draw, value: typeof Tree
   return {
     path,
     snapshot,
-    read: (input: Json) => OldSnapshot.read(group, input).pipe(Effect.provide(Digest.layerWebCrypto)),
+    read: (input: Json) =>
+      OldSnapshot.read(group, input).pipe(Effect.provide(Digest.layerWebCrypto)),
   };
 }, Effect.provide(Digest.layerWebCrypto));
 
@@ -1451,7 +1616,12 @@ export const guarded = (draw: Draw): Effect.Effect<ReadonlyArray<Guarded>> =>
         `2020-01-${String(10 + (number(draw, 0) % 18))}T00:00:00.000Z`,
         "",
       ),
-      yield* one("encode", Setting.make(name, Shortened).pipe(described), `${word(draw, 0)}xyz`.slice(0, 3), "ab"),
+      yield* one(
+        "encode",
+        Setting.make(name, Shortened).pipe(described),
+        `${word(draw, 0)}xyz`.slice(0, 3),
+        "ab",
+      ),
     ];
   }).pipe(Effect.provide(Digest.layerWebCrypto));
 
@@ -1471,7 +1641,10 @@ interface Ordered {
   readonly message: string;
 }
 
-export const ordered = (draw: Draw, item: SettingGroup.Snapshot): Effect.Effect<ReadonlyArray<Ordered>> =>
+export const ordered = (
+  draw: Draw,
+  item: SettingGroup.Snapshot,
+): Effect.Effect<ReadonlyArray<Ordered>> =>
   Effect.gen(function* () {
     const { app } = draw;
     const base = plain(item);
@@ -1559,7 +1732,10 @@ export const settledFrom = (draw: Draw, group: Group, frame: Frame): ReadonlyArr
     origin:
       setting.name === debounce.name
         ? Origin.cases.default.make({})
-        : Origin.cases.file.make({ file: `.${group.app}/${group.app}.toml`, line: frame.pad + i + 1 }),
+        : Origin.cases.file.make({
+            file: `.${group.app}/${group.app}.toml`,
+            line: frame.pad + i + 1,
+          }),
   }));
 
 /** The snapshot the loader makes for a frame. */
@@ -1568,7 +1744,14 @@ export const snapshotFrom = (draw: Draw, group: Group, frame: Frame) =>
 
 export type Move = "live" | "restart" | "origin" | "nothing" | "refused" | "back";
 
-export const MOVES: ReadonlyArray<Move> = ["live", "restart", "origin", "nothing", "refused", "back"];
+export const MOVES: ReadonlyArray<Move> = [
+  "live",
+  "restart",
+  "origin",
+  "nothing",
+  "refused",
+  "back",
+];
 
 /** One later snapshot of a stream: the frame it holds, or none for a snapshot that does not fit. */
 interface Later {
@@ -1609,7 +1792,10 @@ export const laters = (draw: Draw): ReadonlyArray<Later> => {
 export const refusedFrom = (draw: Draw, item: SettingGroup.Snapshot): Effect.Effect<unknown> =>
   sealed({
     ...plain(item),
-    origins: { ...item.origins, [named(draw.a)]: Origin.cases.flag.make({ name: `--${named(draw.b)}` }) },
+    origins: {
+      ...item.origins,
+      [named(draw.a)]: Origin.cases.flag.make({ name: `--${named(draw.b)}` }),
+    },
   });
 
 /** A receiver: the queue its snapshots come through, and what its layer built. */
@@ -1617,7 +1803,9 @@ interface Inbox {
   readonly group: Group;
   readonly queue: Queue.Queue<unknown, Cause.Done>;
   readonly scope: Scope.Closeable;
-  readonly context: Context.Context<SettingGroup.Identifier<string, Array<Setting.Any>> | Digest.Digest>;
+  readonly context: Context.Context<
+    SettingGroup.Identifier<string, Array<Setting.Any>> | Digest.Digest
+  >;
   readonly capture: Capture;
 }
 
@@ -1645,7 +1833,9 @@ export const openInbox = Effect.fnUntraced(function* (
   );
 
   const context = yield* Layer.buildWithScope(
-    SettingGroup.layerFromSnapshots(group, Stream.fromQueue(queue)).pipe(Layer.provideMerge(digestLayer)),
+    SettingGroup.layerFromSnapshots(group, Stream.fromQueue(queue)).pipe(
+      Layer.provideMerge(digestLayer),
+    ),
     scope,
   ).pipe(
     recorded(capture),
@@ -1661,7 +1851,8 @@ export const openInbox = Effect.fnUntraced(function* (
 export const closeInbox = (inbox: Inbox) => Scope.close(inbox.scope, Exit.void);
 
 /** One more snapshot into the queue, and the scheduler's turns for the receiver to take it. */
-export const feed = (inbox: Inbox, item: unknown) => QueueModule.offer(inbox.queue, item).pipe(Effect.andThen(turns));
+export const feed = (inbox: Inbox, item: unknown) =>
+  QueueModule.offer(inbox.queue, item).pipe(Effect.andThen(turns));
 
 /** The stream ends, and the receiver has its turns. */
 export const endInbox = (inbox: Inbox) => QueueModule.end(inbox.queue).pipe(Effect.andThen(turns));
@@ -1675,7 +1866,9 @@ export const watchLive = Effect.fnUntraced(function* (target: {
   readonly scope: Scope.Scope;
   readonly context: Context.Context<SettingGroup.Identifier<string, Array<Setting.Any>>>;
 }) {
-  const values: Readonly<Record<string, unknown>> = yield* target.group.pipe(Effect.provideContext(target.context));
+  const values: Readonly<Record<string, unknown>> = yield* target.group.pipe(
+    Effect.provideContext(target.context),
+  );
   const seen: Record<string, Array<unknown>> = {};
 
   for (const [name, value] of Object.entries(values)) {
@@ -1683,9 +1876,9 @@ export const watchLive = Effect.fnUntraced(function* (target: {
       const list: Array<unknown> = [];
       seen[name] = list;
 
-      yield* Stream.runForEach(value.changes, (item) => Effect.sync(() => void list.push(item))).pipe(
-        Effect.forkIn(target.scope),
-      );
+      yield* Stream.runForEach(value.changes, (item) =>
+        Effect.sync(() => void list.push(item)),
+      ).pipe(Effect.forkIn(target.scope));
 
       for (let left = 1000; left > 0 && list.length === 0; left--) {
         yield* Effect.yieldNow;
@@ -1710,4 +1903,5 @@ export const warnings = (capture: Capture): ReadonlyArray<string> =>
   capture.logs.filter((line) => line.level === "WARN").map((line) => line.message);
 
 /** The line a restart change is logged as, by the receiver. */
-export const restartLine = (app: string, name: string) => `${name} changed. It applies when ${app} starts again.`;
+export const restartLine = (app: string, name: string) =>
+  `${name} changed. It applies when ${app} starts again.`;

@@ -9,6 +9,7 @@
 import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";
 import * as fc from "fast-check";
+
 import { noCauseSquash } from "./no-cause-squash.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 
@@ -29,12 +30,24 @@ const SPELLINGS: ReadonlyArray<(alias: string) => Spelling> = [
   () => ({ header: 'import * as Cause from "effect/Cause";', module: "Cause", local: "Cause" }),
   (alias) => ({ header: `import * as ${alias} from "effect/Cause";`, module: alias, local: alias }),
   // A renamed import.
-  (alias) => ({ header: `import { Cause as ${alias} } from "effect";`, module: alias, local: alias }),
+  (alias) => ({
+    header: `import { Cause as ${alias} } from "effect";`,
+    module: alias,
+    local: alias,
+  }),
   // The barrel as a namespace.
-  (alias) => ({ header: `import * as ${alias} from "effect";`, module: `${alias}.Cause`, local: alias }),
+  (alias) => ({
+    header: `import * as ${alias} from "effect";`,
+    module: `${alias}.Cause`,
+    local: alias,
+  }),
   // `squash` by name, under its own name and under another. It fires once, at the import.
   () => ({ header: 'import { squash } from "effect/Cause";', module: null, local: "squash" }),
-  (alias) => ({ header: `import { squash as ${alias} } from "effect/Cause";`, module: null, local: alias }),
+  (alias) => ({
+    header: `import { squash as ${alias} } from "effect/Cause";`,
+    module: null,
+    local: alias,
+  }),
 ];
 
 /** A use of `squash` on the module, numbered so two on one file declare two names. All fire. */
@@ -59,9 +72,11 @@ const NEIGHBORS: ReadonlyArray<(spelling: Spelling, i: number) => string> = [
   // The object of the member is a call, or a member of something that is not `Cause`.
   (_, i) => `const n${i} = make().squash(x);`,
   (_, i) => `const n${i} = Mine.Other.squash(x);`,
-  (s, i) => `const n${i} = (${s.local}: { squash: (u: unknown) => unknown }) => ${s.local}.squash(x);`,
+  (s, i) =>
+    `const n${i} = (${s.local}: { squash: (u: unknown) => unknown }) => ${s.local}.squash(x);`,
   (s, i) => `function n${i}(${s.local}: (u: unknown) => unknown) { return ${s.local}(x); }`,
-  (s, i) => `const n${i} = () => { const ${s.local} = { squash: (u: unknown) => u }; return ${s.local}.squash(x); };`,
+  (s, i) =>
+    `const n${i} = () => { const ${s.local} = { squash: (u: unknown) => u }; return ${s.local}.squash(x); };`,
   // A comment, a string and a type position.
   (s) => `// ${s.module ?? "Cause"}.squash(x) is what the rule refuses`,
   (s, i) => `const n${i} = "${s.module ?? "Cause"}.squash(x)";`,
@@ -103,7 +118,9 @@ it("O2 no-cause-squash: reports exactly the uses of Effect's squash, through eve
             return [NEIGHBORS[form]!(at, i), 0];
           }
 
-          return module === null ? [`const u${i} = ${at.local}(x);`, 0] : [USES[form]!(module, i), 1];
+          return module === null
+            ? [`const u${i} = ${at.local}(x);`, 0]
+            : [USES[form]!(module, i), 1];
         }),
       ];
 

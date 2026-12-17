@@ -5,6 +5,7 @@
 
 import type { Ledger, Self } from "@kampus/fabrika-old";
 import { Effect, Exit, Option, Schema, Stream } from "effect";
+
 import type { CodeHost } from "../services.ts";
 import { commentOf, type Verdict } from "../stages/operate/writes.ts";
 import { nameOf } from "../stages/outcome.ts";
@@ -53,7 +54,10 @@ export const childReviewer = (child: string) =>
             Effect.map((asked) =>
               asked.how === "answered"
                 ? Stream.fromIterable<Said>(asked.answer)
-                : Stream.succeed<Said>({ kind: "ended", drafted: { answer: "over_budget", ...noRun } }),
+                : Stream.succeed<Said>({
+                    kind: "ended",
+                    drafted: { answer: "over_budget", ...noRun },
+                  }),
             ),
             Effect.provideContext(context),
           ),
@@ -73,7 +77,9 @@ export const reviewTurn =
       }
 
       const { brief, settings, note } = read.value;
-      const said = Array.from(yield* (yield* Reviewer).review(brief, settings, note).pipe(Stream.runCollect));
+      const said = Array.from(
+        yield* (yield* Reviewer).review(brief, settings, note).pipe(Stream.runCollect),
+      );
       const ended = said.find((s) => s.kind === "ended");
       const spend = ended?.kind === "ended" ? ended.drafted.spend : noRun.spend;
       return { answer: said, cost: { usd: spend.costUsd, tokens: spend.tokens }, agent };
@@ -97,7 +103,12 @@ export const verdictOf = (end: Extract<Review, { phase: "over" }>, pr: string): 
   };
 };
 
-export const hostedReview: Stage<Review, ReviewMsg, ReviewJob, CodeHost | Outside | Idempotency | Self | Ledger> = {
+export const hostedReview: Stage<
+  Review,
+  ReviewMsg,
+  ReviewJob,
+  CodeHost | Outside | Idempotency | Self | Ledger
+> = {
   kind: "review",
   job: ReviewJob,
   boot: (self) =>
@@ -144,7 +155,8 @@ export const hostedReview: Stage<Review, ReviewMsg, ReviewJob, CodeHost | Outsid
               outside
                 .hasComment(verdict.pr, key)
                 .pipe(Effect.map((there) => (there ? Option.some(null) : Option.none()))),
-            send: (key) => outside.comment(key, verdict.pr, commentOf(verdict)).pipe(Effect.as(null)),
+            send: (key) =>
+              outside.comment(key, verdict.pr, commentOf(verdict)).pipe(Effect.as(null)),
           })
           .pipe(Effect.orDie);
       }

@@ -2,6 +2,7 @@
 // whatever order their HTTP responses reach Node in. Each response here is made in the process and handed back when the law says, so nothing starts.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { between } from "../Ledger.test-support.ts";
 import { httpNamespace } from "./http-calls.test-support.ts";
@@ -10,10 +11,13 @@ import { httpNamespace } from "./http-calls.test-support.ts";
 const KINDS = ["json", "body", "threw", "unplaced"] as const;
 
 /** Each answer's kind, and the order the responses reach Node in: the answers sorted by their drawn keys. */
-const answers = Arbitrary.array(Arbitrary.all({ kind: between(0, KINDS.length - 1), key: between(0, 1000) }), {
-  minLength: 1,
-  maxLength: 8,
-});
+const answers = Arbitrary.array(
+  Arbitrary.all({ kind: between(0, KINDS.length - 1), key: between(0, 1000) }),
+  {
+    minLength: 1,
+    maxLength: 8,
+  },
+);
 
 /** A turn of the event loop: whatever the namespace can do with what it has, it has done. */
 const settle = Effect.promise(() => new Promise<void>((done) => setTimeout(done, 0)));
@@ -105,13 +109,18 @@ it.effect.prop(
     Effect.gen(function* () {
       runs += 1;
 
-      const sends: Array<{ readonly line: string | null; readonly answer: (response: Response) => void }> = [];
+      const sends: Array<{
+        readonly line: string | null;
+        readonly answer: (response: Response) => void;
+      }> = [];
       const send = ((_url: string, init?: RequestInit) =>
         new Promise<Response>((answer) =>
           sends.push({ line: new Headers(init?.headers).get("x-line"), answer }),
         )) as typeof fetch;
       const origin = `http://h2-${runs}`;
-      const objects = [0, 1].map(() => httpNamespace(origin, "caller", "ledgers", send).getByName("app"));
+      const objects = [0, 1].map(() =>
+        httpNamespace(origin, "caller", "ledgers", send).getByName("app"),
+      );
       const handed: Array<number> = [];
       // The caller object counts each line on its own: the place of each answer, in the order the calls were made.
       const counts = [0, 0];
@@ -143,14 +152,18 @@ it.effect.prop(
 
       const both = Arr.dedupe(lines);
 
-      expect(both.length, "two namespaces, two lines").toBe(Arr.dedupe(drawn.map((each) => each.line)).length);
+      expect(both.length, "two namespaces, two lines").toBe(
+        Arr.dedupe(drawn.map((each) => each.line)).length,
+      );
 
       const arriving = drawn
         .map((each, at) => ({ at, key: each.key }))
         .toSorted((a, b) => a.key - b.key || a.at - b.at);
 
       for (const { at } of arriving) {
-        Arr.getUnsafe(sends, at).answer(Response.json({ at }, { headers: { "x-answered-at": String(places[at]) } }));
+        Arr.getUnsafe(sends, at).answer(
+          Response.json({ at }, { headers: { "x-answered-at": String(places[at]) } }),
+        );
         yield* settle;
       }
 
@@ -159,9 +172,10 @@ it.effect.prop(
       for (const line of [0, 1]) {
         const ofLine = (at: number) => Arr.getUnsafe(drawn, at).line === line;
 
-        expect(handed.filter(ofLine), `namespace ${line}: its answers in the order its line was given them`).toEqual(
-          Arr.range(0, drawn.length - 1).filter(ofLine),
-        );
+        expect(
+          handed.filter(ofLine),
+          `namespace ${line}: its answers in the order its line was given them`,
+        ).toEqual(Arr.range(0, drawn.length - 1).filter(ofLine));
       }
     }),
   draw({ fast: 10, full: 200 }),

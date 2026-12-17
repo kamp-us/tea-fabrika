@@ -52,6 +52,7 @@ What the source says a run does, read in `State.ts`:
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import { Effect, Layer } from "effect";
+
 import { Worker } from "./src/worker.ts";
 
 const state = Layer.unwrap(
@@ -107,10 +108,10 @@ The same stack under the laws: `deploy({ stage: "local", dev: true })` makes `co
 
 ## Laws
 
-| Id | Kind | Law | Generated inputs | Plant (product code that turns it red) |
-|---|---|---|---|---|
-| L1 | test, in `fabrikalfa/src/worker.integration.test.ts` (H6 extended) | Deployed locally with a good `FABRIKALFA_COMMIT`, besides answering `/health` with it, the deploy kept its state in the test home: `<dotAlchemy>/state` exists. | Yes: the existing `commit` draw, one run (each draw is a workerd start). | `fabrikalfa/alchemy.run.ts` sets `state: Cloudflare.state()` for every run, dropping the dev branch. With no Cloudflare variables, init dies and H6 is red; even if it got through, no local state dir is written. |
-| L2 | test, same file | The local deploy reaches no Cloudflare account: `deployLocal`'s `withEnv` unsets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the run. | No: a fixed setting of the harness, not an input class. | Same plant as L1. With the variables unset, the planted `Cloudflare.state()` fails at `resolveAccountId` instead of writing a `local` stage into the real store from a cloud session. This makes L1's plant safe to run anywhere. |
+| Id  | Kind                                                               | Law                                                                                                                                                             | Generated inputs                                                         | Plant (product code that turns it red)                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | test, in `fabrikalfa/src/worker.integration.test.ts` (H6 extended) | Deployed locally with a good `FABRIKALFA_COMMIT`, besides answering `/health` with it, the deploy kept its state in the test home: `<dotAlchemy>/state` exists. | Yes: the existing `commit` draw, one run (each draw is a workerd start). | `fabrikalfa/alchemy.run.ts` sets `state: Cloudflare.state()` for every run, dropping the dev branch. With no Cloudflare variables, init dies and H6 is red; even if it got through, no local state dir is written.                |
+| L2  | test, same file                                                    | The local deploy reaches no Cloudflare account: `deployLocal`'s `withEnv` unsets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for the run.                | No: a fixed setting of the harness, not an input class.                  | Same plant as L1. With the variables unset, the planted `Cloudflare.state()` fails at `resolveAccountId` instead of writing a `local` stage into the real store from a cloud session. This makes L1's plant safe to run anywhere. |
 
 H7's existing check that `<dotAlchemy>/state` does not exist after a refused deploy stays. It is only meaningful once L1
 proves the dir is where state goes.
@@ -153,16 +154,16 @@ Every doc writes `<account-id>` and `<account-subdomain>`, never the real values
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `fabrikalfa/alchemy.run.ts` | dev pick of `state`, header comment | about 10 |
-| `fabrikalfa/package.json` | drop `--adopt` from `deploy` | 1 |
-| `next/apps/turbo-cache/alchemy.run.ts` | `Cloudflare.state()`, header comment | about 3 |
-| `next/apps/turbo-cache/package.json` | drop `--adopt` from `deploy` | 1 |
-| `fabrikalfa/src/worker.integration.test.ts` | L1, L2; drop the dead `localState()` provide | 0 (test, about 8) |
-| `.kalfa/runbooks/deploy-fabrikalfa.md` | steps 2 and 4, store host, adopt once | 0 (prose, about 25) |
-| `.kalfa/runbooks/rotate-cloudflare-token.md` | fourth permission | 0 (prose, about 3) |
-| `kalfa/turbo-cache/README.md` | Deploy section | 0 (prose, about 8) |
+| File                                         | Change                                       | Product lines expected |
+| -------------------------------------------- | -------------------------------------------- | ---------------------- |
+| `fabrikalfa/alchemy.run.ts`                  | dev pick of `state`, header comment          | about 10               |
+| `fabrikalfa/package.json`                    | drop `--adopt` from `deploy`                 | 1                      |
+| `next/apps/turbo-cache/alchemy.run.ts`       | `Cloudflare.state()`, header comment         | about 3                |
+| `next/apps/turbo-cache/package.json`         | drop `--adopt` from `deploy`                 | 1                      |
+| `fabrikalfa/src/worker.integration.test.ts`  | L1, L2; drop the dead `localState()` provide | 0 (test, about 8)      |
+| `.kalfa/runbooks/deploy-fabrikalfa.md`       | steps 2 and 4, store host, adopt once        | 0 (prose, about 25)    |
+| `.kalfa/runbooks/rotate-cloudflare-token.md` | fourth permission                            | 0 (prose, about 3)     |
+| `kalfa/turbo-cache/README.md`                | Deploy section                               | 0 (prose, about 8)     |
 
 Out of scope: turbo's client config (lane 2695), root typecheck and CI config (lane 2682). Nothing here touches either.
 

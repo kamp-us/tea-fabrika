@@ -10,9 +10,9 @@ unmerged branch `umut/t2133-quick-tool` (a quick Tool) with main merged in, so 2
 `Supervisor` (https://github.com/kamp-us/tea-fabrika/pull/3253) are here too. It lands as one pull request, after 2133.
 
 ```ts
+import { Journal, Process, Program, State } from "@kalfa/program";
 // The whole idea, as a sketch. Read against Effect 4.1.3 and tea 0.31.0 as installed; nothing was run.
 import { Effect, Layer, Schema, Stream } from "effect";
-import { Journal, Process, Program, State } from "@kalfa/program";
 
 const Spawn = Schema.TaggedStruct("spawn", { n: Schema.Int });
 
@@ -20,17 +20,24 @@ const boss = Program.make("boss").pipe(
   Program.inputs(Spawn, ({ n }) =>
     Effect.gen(function* () {
       // Inside a step each call is a tool the core declared once: its answer is kept, so a step run again gets it back.
-      const answer = yield* Process.startChild({ name: Process.Name.make(`tracker:${n}`), program: tracker });
+      const answer = yield* Process.startChild({
+        name: Process.Name.make(`tracker:${n}`),
+        program: tracker,
+      });
       //    ^? Process.StartAnswer: started { pid } | already_started { pid } | already_present | not_started { reason }
       const where = yield* Process.whereis(Process.Name.make(`tracker:${n}`));
       //    ^? Option<{ pid, place, program }>
-    })),
+    }),
+  ),
 );
 
 // Outside a program, the plain service takes an id from the caller.
 const app = Effect.gen(function* () {
   const process = yield* Process;
-  yield* process.startChild({ name: Process.Name.make("boss"), program: boss }, { id: "start-boss" });
+  yield* process.startChild(
+    { name: Process.Name.make("boss"), program: boss },
+    { id: "start-boss" },
+  );
 }).pipe(Effect.provide(Layer.mergeAll(Process.layerMemory(), Journal.layerMemory)));
 ```
 
@@ -160,15 +167,20 @@ name and the pid. Nothing in the core checks who may start: a guard pipes onto t
 
 /** One part of a process name, today's pattern. No length cap, as today's has none. */
 const Part = "[a-z0-9][a-z0-9._:-]*";
-export const Name = Schema.String.check(Schema.isPattern(new RegExp(`^${Part}(?:/${Part})*$`, "u")))
-  .pipe(Schema.brand("@kalfa/program/ProcessName"));
+export const Name = Schema.String.check(
+  Schema.isPattern(new RegExp(`^${Part}(?:/${Part})*$`, "u")),
+).pipe(Schema.brand("@kalfa/program/ProcessName"));
 // takes: tracker:1, ada/scout, ada/scout/helper. refuses: "", "a//b", "/a", "a/", "A", ".a", "a b", "é".
 
 /** One life's id: a random UUID, minted per life. It has a Ledger entry id's shape, so 2144 builds fact ids from it. */
-export const Pid = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(Schema.brand("@kalfa/program/Pid"));
+export const Pid = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/Pid"),
+);
 
 /** Where a process runs. The app's Layer names it; no program reads its own. */
-export const Place = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(Schema.brand("@kalfa/program/Place"));
+export const Place = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(
+  Schema.brand("@kalfa/program/Place"),
+);
 
 /** What `whereis` answers when the name has a live process. */
 export const Where = Schema.Struct({ pid: Pid, place: Place, program: Schema.String });
@@ -181,8 +193,8 @@ export const NotStarted = Schema.Union([
 
 export const StartAnswer = Schema.Union([
   Schema.TaggedStruct("started", { pid: Pid }),
-  Schema.TaggedStruct("already_started", { pid: Pid }),   // the name has a live process
-  Schema.TaggedStruct("already_present", {}),             // the name is held, with no live pid: starting, or a restart owed
+  Schema.TaggedStruct("already_started", { pid: Pid }), // the name has a live process
+  Schema.TaggedStruct("already_present", {}), // the name is held, with no live pid: starting, or a restart owed
   Schema.TaggedStruct("not_started", { reason: NotStarted }),
 ]);
 
@@ -191,29 +203,45 @@ export class NotChild extends Schema.TaggedError<NotChild>()("NotChild", { name:
 /** What a start takes. `args` only when the program declares them; `shutdown` is how long `terminateChild` waits. */
 export interface ChildSpec<P> {
   readonly name: Name;
-  readonly program: P;                      // a Program or a Supervised program
-  readonly args?: ArgsOf<P>;                // required when the program declares args, typed by them
-  readonly shutdown?: Duration.Input;       // default 5 seconds, OTP's worker default
+  readonly program: P; // a Program or a Supervised program
+  readonly args?: ArgsOf<P>; // required when the program declares args, typed by them
+  readonly shutdown?: Duration.Input; // default 5 seconds, OTP's worker default
 }
 
 /** Who calls the plain service: a process, or the app when left out. */
-interface Caller { readonly name: string; readonly pid: Pid }
+interface Caller {
+  readonly name: string;
+  readonly pid: Pid;
+}
 
-export class Process extends Context.Service<Process, {
-  readonly startChild: <P>(child: ChildSpec<P>, options: { readonly id: string; readonly caller?: Caller })
-    => Effect.Effect<StartAnswer, never, RequirementsOf<P> | Journal>;
-  readonly terminateChild: (name: Name, options: { readonly id: string; readonly caller?: Caller })
-    => Effect.Effect<void, NotChild>;
-  readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
-}>()("@kalfa/program/Process") {
-  static readonly Name = Name; static readonly Pid = Pid; static readonly Place = Place;
-  static readonly StartAnswer = StartAnswer; static readonly NotChild = NotChild; static readonly Where = Where;
+export class Process extends Context.Service<
+  Process,
+  {
+    readonly startChild: <P>(
+      child: ChildSpec<P>,
+      options: { readonly id: string; readonly caller?: Caller },
+    ) => Effect.Effect<StartAnswer, never, RequirementsOf<P> | Journal>;
+    readonly terminateChild: (
+      name: Name,
+      options: { readonly id: string; readonly caller?: Caller },
+    ) => Effect.Effect<void, NotChild>;
+    readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>>;
+  }
+>()("@kalfa/program/Process") {
+  static readonly Name = Name;
+  static readonly Pid = Pid;
+  static readonly Place = Place;
+  static readonly StartAnswer = StartAnswer;
+  static readonly NotChild = NotChild;
+  static readonly Where = Where;
 
   /** One place in memory: the registry, the children's fibers in the layer's scope, their mailboxes. */
   static readonly layerMemory: (options?: { readonly place?: Place }) => Layer.Layer<Process>;
 
   /** Inside a step: tools the core declares once. Used outside a step, each dies as a tool does. */
-  static readonly startChild: <P>(child: ChildSpec<P>) => Effect.Effect<StartAnswer, never, Process | RequirementsOf<P> | Journal>;
+  static readonly startChild: <P>(
+    child: ChildSpec<P>,
+  ) => Effect.Effect<StartAnswer, never, Process | RequirementsOf<P> | Journal>;
   static readonly terminateChild: (name: Name) => Effect.Effect<void, NotChild, Process>;
   static readonly whereis: (name: Name) => Effect.Effect<Option.Option<Where>, never, Process>;
 }
@@ -227,12 +255,15 @@ the same answer it read the first time (the ticket's "same answer" line).
 
 ```ts
 // internal/self.ts (sketch): the process a step belongs to, in the step's context beside `Program.Step` and the tool uses.
-interface Self { readonly name: string; readonly pid: Pid }        // a raw run: its program name; a child: its process name
+interface Self {
+  readonly name: string;
+  readonly pid: Pid;
+} // a raw run: its program name; a child: its process name
 
 // internal/process.ts: runLife takes what a life is told, and says when it is ready.
 interface LifeHooks {
-  readonly self: Self;                                             // a new pid each life
-  readonly ready: Effect.Effect<void>;                             // after boot's `live.idle()`, before the first message
+  readonly self: Self; // a new pid each life
+  readonly ready: Effect.Effect<void>; // after boot's `live.idle()`, before the first message
 }
 // runProcess(parts, options, input, hooks?) and runSupervised(..., hooks?) mint a pid per life; with no hooks
 // (a raw run call) the name is the program's and `ready` does nothing.
@@ -240,15 +271,15 @@ interface LifeHooks {
 
 // internal/registry.ts (sketch): the memory place.
 type Life =
-  | { readonly _tag: "starting" }                                  // forked, not ready: answers already_present
+  | { readonly _tag: "starting" } // forked, not ready: answers already_present
   | { readonly _tag: "live"; readonly pid: Pid }
-  | { readonly _tag: "restarting"; readonly last: Pid }            // a restart is owed: answers already_present
-  | { readonly _tag: "ended" };                                    // whereis none; a start takes the name again
+  | { readonly _tag: "restarting"; readonly last: Pid } // a restart is owed: answers already_present
+  | { readonly _tag: "ended" }; // whereis none; a start takes the name again
 interface Entry {
   readonly program: string;
-  readonly parent: { readonly name: string; readonly pid: Pid } | undefined;   // undefined: the app started it
+  readonly parent: { readonly name: string; readonly pid: Pid } | undefined; // undefined: the app started it
   readonly life: Life;
-  readonly mailbox: Queue.Queue<unknown>;                          // the child's input; 2137's send writes here
+  readonly mailbox: Queue.Queue<unknown>; // the child's input; 2137's send writes here
 }
 // The table: Map<Name, Entry>, changed under one Semaphore, so a check and its start are one move.
 // Answers by (caller name or "app", id): the first answer of each id, so a repeat starts nothing.
@@ -323,27 +354,27 @@ interface Entry {
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (product code made wrong, and what turns red) | File |
-| --- | --- | --- | --- | --- |
-| N1, the process name schema takes every (a) name and the three ticket names, and refuses every (b) name | test | (a), (b) | allow an empty part (`*` for the first character): (b) `a//b` red; drop the `^` or `$`: (b) leading or trailing `/` red | kalfa/program/src/Process.test.ts |
-| R1, the table follows the model: for every (c) run, each answer, `started`, `already_started`, `already_present`, `NotChild` or `whereis`'s answer, equals the model's, and the program name beside each live name is the one it was started with | test, 100 runs | (c) | answer `started` without looking for a live name: red; key the table by program name: red; a terminated name stays held, so its next start answers `already_present`: red | kalfa/program/src/Process.test.ts |
-| R2, `terminateChild` on a name the caller did not start fails `NotChild` and leaves the child as it was; by its parent it succeeds | test | (c) | skip the parent check: red; check the parent by pid: red on R6 | kalfa/program/src/Process.test.ts |
-| R3, a repeat id is the first answer: with the plain service, a second call with the same caller and id answers the first answer and starts nothing (the started count stays); a new id gets `already_started` | test | (c) | ignore the id: red; key answers by id alone, so two callers' equal ids meet: red | kalfa/program/src/Process.test.ts |
-| R4, a restart is a new pid under the same name: for every (e) supervised child whose step dies, each ready life's pid differs from every earlier one, the name never changes, `whereis` is none and a start is `already_present` while a restart is owed | test, 50 runs | (e) | reuse the first pid for every life: red; leave the name `live` during the wait: red | kalfa/program/src/Process.test.ts |
-| R5, a step run again after a stop gets the same answer and starts nothing new: for every (d) cut, the parent's rerun step reads `started { pid }` equal to the first, and the child has started once | test, 50 runs | (d) | the tool takes a fresh id each run: red at "after `execute`"; drop the service's answers by id: red at the same cut; never keep the tool's answer: red at "after kept" | kalfa/program/src/Process.test.ts |
-| R6, a child outlives its parent's restart, and the parent's new pid may end it | test | (d) | end a parent's children when its life dies: red; check `NotChild` against the pid: red | kalfa/program/src/Process.test.ts |
-| R7, a start answers once the child is ready: for every (e) kind, a plain or eventually healthy child answers `started` with the pid of the first ready life; a typed init failure answers `not_started { error { class } }`; an init that dies with no policy, or past its policy, answers `not_started { defect { class } }`; no message text in either; after `not_started` the name starts again | test, 50 runs | (e) | answer `started` at the fork: red; put the error's message in `class`: red; leave the name held after `not_started`: red | kalfa/program/src/Process.test.ts |
-| R8, `terminateChild` stops gently, then hard: a child mid-step finishes the step (its write is kept) and ends; one whose step blocks is interrupted once its shutdown time passes on the `TestClock`, and not before; the call answers only after the child ended | test | (e) | interrupt at once: red, the write is lost; never interrupt: red, the call never answers within the test's clock; answer before the end: red | kalfa/program/src/Process.test.ts |
-| R9, a kill during a restart wait ends the name: the start's fiber, interrupted while the policy waits, leaves the name `ended`, no new pid, no `restart` record | test | (e) | write the `restart` record before the wait: red; leave the name `restarting`: red | kalfa/program/src/Process.test.ts |
-| R10, two processes of one program side by side: `tracker:1` and `tracker:2` each keep their own states, and `whereis` gives each its own pid with the program name `tracker` | test | (a) | open the journal under the program name for a child: red, the states mix | kalfa/program/src/Process.test.ts |
-| R11, the place comes from the layer: for two (f) places, `whereis` answers each layer's own place; no export lets a step read its own place | test and type | (f) | write `memory` in place of the option: red | kalfa/program/src/Process.test.ts, kalfa/program/src/Process.types.test.ts |
-| R12, a guard pipes on: a stand-in guard on `Process.startChild` and on the plain `startChild` refuses with its own error, nothing starts, and `whereis` is none; its error type shows on the call | test and type | none, one guard | start the child when the call is built rather than run: red | kalfa/program/src/Process.test.ts, kalfa/program/src/Process.types.test.ts |
-| R13, the journal is opened under the process name: a recording journal sees `open("tracker:1")` for a child, `open("<program>")` for a raw run, and one open across a supervised child's restarts | test | (a) | pass `parts.name` for a child: red; open again on each restart: red | kalfa/program/src/Process.test.ts |
-| R14, types: `startChild` takes `args` only and exactly when the program declares them, typed by them; a `Supervised` program fits; the call needs `Process`, `Journal` and the child's needs; `terminateChild` fails only `NotChild`; outside a step the plain service needs an `id` | type | none: types | widen `args` to `unknown`: red; drop `Journal` from the requirements: red | kalfa/program/src/Process.types.test.ts |
-| S3, spans: each call, in a step or not, makes exactly one span named `program.startChild`, `program.terminateChild` or `program.whereis`, with the target name; a child's `program.run` span is a root linked to its `program.startChild` span | test | (c) | span in both the tool and the service: red, two spans; run the child under the caller's span: red | kalfa/program/src/Spans.test.ts |
-| V1, the Supervisor's records carry the process name and the pid of the life that died | test | (e) | leave `pid` out: red | kalfa/program/src/Supervise.test.ts |
-| P4, the root entry exports `Process` with `layerMemory`, and a program that starts a child needs only `@kalfa/program` with `Journal.layerMemory` and `Process.layerMemory` | test | none: the package's own files | move `layerMemory` to `./memory`: red | kalfa/program/src/Package.test.ts |
-| Every law of 2126 to 2135 and 2133, unchanged in meaning: `open` now takes a name, and the suite's `places` opens under names of its own | test | as before | as before | kalfa/program/src/*.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                 | Kind           | Inputs                        | Plant (product code made wrong, and what turns red)                                                                                                                       | File                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| N1, the process name schema takes every (a) name and the three ticket names, and refuses every (b) name                                                                                                                                                                                                                                                                                             | test           | (a), (b)                      | allow an empty part (`*` for the first character): (b) `a//b` red; drop the `^` or `$`: (b) leading or trailing `/` red                                                   | kalfa/program/src/Process.test.ts                                          |
+| R1, the table follows the model: for every (c) run, each answer, `started`, `already_started`, `already_present`, `NotChild` or `whereis`'s answer, equals the model's, and the program name beside each live name is the one it was started with                                                                                                                                                   | test, 100 runs | (c)                           | answer `started` without looking for a live name: red; key the table by program name: red; a terminated name stays held, so its next start answers `already_present`: red | kalfa/program/src/Process.test.ts                                          |
+| R2, `terminateChild` on a name the caller did not start fails `NotChild` and leaves the child as it was; by its parent it succeeds                                                                                                                                                                                                                                                                  | test           | (c)                           | skip the parent check: red; check the parent by pid: red on R6                                                                                                            | kalfa/program/src/Process.test.ts                                          |
+| R3, a repeat id is the first answer: with the plain service, a second call with the same caller and id answers the first answer and starts nothing (the started count stays); a new id gets `already_started`                                                                                                                                                                                       | test           | (c)                           | ignore the id: red; key answers by id alone, so two callers' equal ids meet: red                                                                                          | kalfa/program/src/Process.test.ts                                          |
+| R4, a restart is a new pid under the same name: for every (e) supervised child whose step dies, each ready life's pid differs from every earlier one, the name never changes, `whereis` is none and a start is `already_present` while a restart is owed                                                                                                                                            | test, 50 runs  | (e)                           | reuse the first pid for every life: red; leave the name `live` during the wait: red                                                                                       | kalfa/program/src/Process.test.ts                                          |
+| R5, a step run again after a stop gets the same answer and starts nothing new: for every (d) cut, the parent's rerun step reads `started { pid }` equal to the first, and the child has started once                                                                                                                                                                                                | test, 50 runs  | (d)                           | the tool takes a fresh id each run: red at "after `execute`"; drop the service's answers by id: red at the same cut; never keep the tool's answer: red at "after kept"    | kalfa/program/src/Process.test.ts                                          |
+| R6, a child outlives its parent's restart, and the parent's new pid may end it                                                                                                                                                                                                                                                                                                                      | test           | (d)                           | end a parent's children when its life dies: red; check `NotChild` against the pid: red                                                                                    | kalfa/program/src/Process.test.ts                                          |
+| R7, a start answers once the child is ready: for every (e) kind, a plain or eventually healthy child answers `started` with the pid of the first ready life; a typed init failure answers `not_started { error { class } }`; an init that dies with no policy, or past its policy, answers `not_started { defect { class } }`; no message text in either; after `not_started` the name starts again | test, 50 runs  | (e)                           | answer `started` at the fork: red; put the error's message in `class`: red; leave the name held after `not_started`: red                                                  | kalfa/program/src/Process.test.ts                                          |
+| R8, `terminateChild` stops gently, then hard: a child mid-step finishes the step (its write is kept) and ends; one whose step blocks is interrupted once its shutdown time passes on the `TestClock`, and not before; the call answers only after the child ended                                                                                                                                   | test           | (e)                           | interrupt at once: red, the write is lost; never interrupt: red, the call never answers within the test's clock; answer before the end: red                               | kalfa/program/src/Process.test.ts                                          |
+| R9, a kill during a restart wait ends the name: the start's fiber, interrupted while the policy waits, leaves the name `ended`, no new pid, no `restart` record                                                                                                                                                                                                                                     | test           | (e)                           | write the `restart` record before the wait: red; leave the name `restarting`: red                                                                                         | kalfa/program/src/Process.test.ts                                          |
+| R10, two processes of one program side by side: `tracker:1` and `tracker:2` each keep their own states, and `whereis` gives each its own pid with the program name `tracker`                                                                                                                                                                                                                        | test           | (a)                           | open the journal under the program name for a child: red, the states mix                                                                                                  | kalfa/program/src/Process.test.ts                                          |
+| R11, the place comes from the layer: for two (f) places, `whereis` answers each layer's own place; no export lets a step read its own place                                                                                                                                                                                                                                                         | test and type  | (f)                           | write `memory` in place of the option: red                                                                                                                                | kalfa/program/src/Process.test.ts, kalfa/program/src/Process.types.test.ts |
+| R12, a guard pipes on: a stand-in guard on `Process.startChild` and on the plain `startChild` refuses with its own error, nothing starts, and `whereis` is none; its error type shows on the call                                                                                                                                                                                                   | test and type  | none, one guard               | start the child when the call is built rather than run: red                                                                                                               | kalfa/program/src/Process.test.ts, kalfa/program/src/Process.types.test.ts |
+| R13, the journal is opened under the process name: a recording journal sees `open("tracker:1")` for a child, `open("<program>")` for a raw run, and one open across a supervised child's restarts                                                                                                                                                                                                   | test           | (a)                           | pass `parts.name` for a child: red; open again on each restart: red                                                                                                       | kalfa/program/src/Process.test.ts                                          |
+| R14, types: `startChild` takes `args` only and exactly when the program declares them, typed by them; a `Supervised` program fits; the call needs `Process`, `Journal` and the child's needs; `terminateChild` fails only `NotChild`; outside a step the plain service needs an `id`                                                                                                                | type           | none: types                   | widen `args` to `unknown`: red; drop `Journal` from the requirements: red                                                                                                 | kalfa/program/src/Process.types.test.ts                                    |
+| S3, spans: each call, in a step or not, makes exactly one span named `program.startChild`, `program.terminateChild` or `program.whereis`, with the target name; a child's `program.run` span is a root linked to its `program.startChild` span                                                                                                                                                      | test           | (c)                           | span in both the tool and the service: red, two spans; run the child under the caller's span: red                                                                         | kalfa/program/src/Spans.test.ts                                            |
+| V1, the Supervisor's records carry the process name and the pid of the life that died                                                                                                                                                                                                                                                                                                               | test           | (e)                           | leave `pid` out: red                                                                                                                                                      | kalfa/program/src/Supervise.test.ts                                        |
+| P4, the root entry exports `Process` with `layerMemory`, and a program that starts a child needs only `@kalfa/program` with `Journal.layerMemory` and `Process.layerMemory`                                                                                                                                                                                                                         | test           | none: the package's own files | move `layerMemory` to `./memory`: red                                                                                                                                     | kalfa/program/src/Package.test.ts                                          |
+| Every law of 2126 to 2135 and 2133, unchanged in meaning: `open` now takes a name, and the suite's `places` opens under names of its own                                                                                                                                                                                                                                                            | test           | as before                     | as before                                                                                                                                                                 | kalfa/program/src/*.test.ts                                                |
 
 R1's model is the plain `Map<Name, Entry>` the shape shows, written again in the test support, with no Effect in it.
 
@@ -353,23 +384,23 @@ lint rule.
 
 ## Acceptance criteria and their laws
 
-| Criterion | Laws |
-| --- | --- |
-| `startChild` answers `started`, `already_started` or `already_present`; `terminateChild` on a process the caller did not start fails `NotChild` | R1, R2 |
-| A restart under the same process name is a new pid; the process name stays | R4 |
-| `whereis` answers the live pid and place for a process name, or none | R1, R4, R11 |
-| `Process.layerMemory` is exported from the core, and a program that starts a child in one place needs no other entry point | P4 |
-| The process name schema takes `tracker:1`, `ada/scout` and `ada/scout/helper`, and refuses an empty part and a leading or trailing `/` | N1 |
-| Two processes of one program run side by side as `tracker:1` and `tracker:2`; the registry keeps the program name beside each | R10, R1 |
-| A process ends with an exit reason (`normal`, `shutdown`, `killed`, `defect`, `taken_over`); a defect's reason names the class | moved to 2138 (doubt 1); the class rule holds for `not_started` here (R7) |
-| Inside a step, a call that runs again after a stop gets the same answer and starts nothing new | R5, R6 |
-| Outside a program, the plain service takes an id from the caller | R3, R14 |
-| The place is a value the app's Layer supplies; no program reads it | R11 |
-| Nothing in the core checks who may start: a stand-in guard on `startChild` refuses | R12 |
-| Each call makes a span named `program.<call>` | S3 |
-| Comment: a typed init failure | R7 |
-| Comment: a kill during the restart wait | R9 |
-| Comment: the process name reaches `Journal.open` | R13 |
+| Criterion                                                                                                                                       | Laws                                                                      |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `startChild` answers `started`, `already_started` or `already_present`; `terminateChild` on a process the caller did not start fails `NotChild` | R1, R2                                                                    |
+| A restart under the same process name is a new pid; the process name stays                                                                      | R4                                                                        |
+| `whereis` answers the live pid and place for a process name, or none                                                                            | R1, R4, R11                                                               |
+| `Process.layerMemory` is exported from the core, and a program that starts a child in one place needs no other entry point                      | P4                                                                        |
+| The process name schema takes `tracker:1`, `ada/scout` and `ada/scout/helper`, and refuses an empty part and a leading or trailing `/`          | N1                                                                        |
+| Two processes of one program run side by side as `tracker:1` and `tracker:2`; the registry keeps the program name beside each                   | R10, R1                                                                   |
+| A process ends with an exit reason (`normal`, `shutdown`, `killed`, `defect`, `taken_over`); a defect's reason names the class                  | moved to 2138 (doubt 1); the class rule holds for `not_started` here (R7) |
+| Inside a step, a call that runs again after a stop gets the same answer and starts nothing new                                                  | R5, R6                                                                    |
+| Outside a program, the plain service takes an id from the caller                                                                                | R3, R14                                                                   |
+| The place is a value the app's Layer supplies; no program reads it                                                                              | R11                                                                       |
+| Nothing in the core checks who may start: a stand-in guard on `startChild` refuses                                                              | R12                                                                       |
+| Each call makes a span named `program.<call>`                                                                                                   | S3                                                                        |
+| Comment: a typed init failure                                                                                                                   | R7                                                                        |
+| Comment: a kill during the restart wait                                                                                                         | R9                                                                        |
+| Comment: the process name reaches `Journal.open`                                                                                                | R13                                                                       |
 
 ## What later tickets need from this
 
@@ -392,25 +423,25 @@ lint rule.
 
 ## Files
 
-| File | Change | Product lines expected | What |
-| --- | --- | --- | --- |
-| kalfa/program/src/Process.ts | build, new | 170 | the schemas, `NotChild`, `ChildSpec`, the service, the in-step forms, `layerMemory` |
-| kalfa/program/src/internal/registry.ts | build, new | 210 | the memory place: the table, answers by id, the fork, the mailbox, the start's wait, terminate |
-| kalfa/program/src/internal/calls.ts | build, new | 60 | the three tool declarations on 2133's `use` |
-| kalfa/program/src/internal/self.ts | build, new | 20 | `Self` in a step's context |
-| kalfa/program/src/internal/process.ts | build | 45 | `LifeHooks`, a pid per life, `ready`, `open(name)`, `Self` in the step's context, span attributes |
-| kalfa/program/src/internal/supervise.ts | build | 45 | hooks per life, `restarting` before the wait, `open(name)`, `process` and `pid` on records, `classOf` becomes a shared `nameClass` |
-| kalfa/program/src/internal/step.ts | build | 10 | `Self` in `stepContext` |
-| kalfa/program/src/Program.ts | build | 15 | a supervised program's parts and policy are kept, so a start can run it |
-| kalfa/program/src/Journal.ts | build | 8 | `open(name)`, docs |
-| kalfa/program/src/Supervisor.ts | build | 10 | `process` and `pid` on `Restart` and `Stop` |
-| kalfa/program/src/index.ts | build | 8 | export `Process` |
-| kalfa/program/src/laws/journal.ts, laws/support.ts, Recording.test-support.ts, Tool.test.ts | laws | 15 | `open` takes a name |
-| kalfa/program/src/Process.test.ts, Process.test-support.ts, Process.types.test.ts | laws, new | none | N1, R1 to R14 |
-| kalfa/program/src/Spans.test.ts, Supervise.test.ts, Package.test.ts | laws | none | S3, V1, P4 |
-| kalfa/program/README.md | docs | none | a "Processes" section: names, pids, start, terminate, whereis, the guard |
-| kalfa/program/GLOSSARY.md | docs | none | the words below |
-| .changeset/kalfa-program-processes.md | docs | none | one line |
+| File                                                                                        | Change     | Product lines expected | What                                                                                                                               |
+| ------------------------------------------------------------------------------------------- | ---------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/program/src/Process.ts                                                                | build, new | 170                    | the schemas, `NotChild`, `ChildSpec`, the service, the in-step forms, `layerMemory`                                                |
+| kalfa/program/src/internal/registry.ts                                                      | build, new | 210                    | the memory place: the table, answers by id, the fork, the mailbox, the start's wait, terminate                                     |
+| kalfa/program/src/internal/calls.ts                                                         | build, new | 60                     | the three tool declarations on 2133's `use`                                                                                        |
+| kalfa/program/src/internal/self.ts                                                          | build, new | 20                     | `Self` in a step's context                                                                                                         |
+| kalfa/program/src/internal/process.ts                                                       | build      | 45                     | `LifeHooks`, a pid per life, `ready`, `open(name)`, `Self` in the step's context, span attributes                                  |
+| kalfa/program/src/internal/supervise.ts                                                     | build      | 45                     | hooks per life, `restarting` before the wait, `open(name)`, `process` and `pid` on records, `classOf` becomes a shared `nameClass` |
+| kalfa/program/src/internal/step.ts                                                          | build      | 10                     | `Self` in `stepContext`                                                                                                            |
+| kalfa/program/src/Program.ts                                                                | build      | 15                     | a supervised program's parts and policy are kept, so a start can run it                                                            |
+| kalfa/program/src/Journal.ts                                                                | build      | 8                      | `open(name)`, docs                                                                                                                 |
+| kalfa/program/src/Supervisor.ts                                                             | build      | 10                     | `process` and `pid` on `Restart` and `Stop`                                                                                        |
+| kalfa/program/src/index.ts                                                                  | build      | 8                      | export `Process`                                                                                                                   |
+| kalfa/program/src/laws/journal.ts, laws/support.ts, Recording.test-support.ts, Tool.test.ts | laws       | 15                     | `open` takes a name                                                                                                                |
+| kalfa/program/src/Process.test.ts, Process.test-support.ts, Process.types.test.ts           | laws, new  | none                   | N1, R1 to R14                                                                                                                      |
+| kalfa/program/src/Spans.test.ts, Supervise.test.ts, Package.test.ts                         | laws       | none                   | S3, V1, P4                                                                                                                         |
+| kalfa/program/README.md                                                                     | docs       | none                   | a "Processes" section: names, pids, start, terminate, whereis, the guard                                                           |
+| kalfa/program/GLOSSARY.md                                                                   | docs       | none                   | the words below                                                                                                                    |
+| .changeset/kalfa-program-processes.md                                                       | docs       | none                   | one line                                                                                                                           |
 
 About 615 product lines.
 

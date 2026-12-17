@@ -21,6 +21,7 @@ import {
   Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { Journal, Program, State } from "./index.ts";
 import { type Delivery, DeliveryId, Step } from "./Step.ts";
 import type { Entry } from "./Supervisor.ts";
@@ -70,7 +71,12 @@ class Boom extends Schema.TaggedError<Boom, { readonly brand: unique symbol }>()
 }) {}
 
 /** How a body dies: on its first `times` runs, as `thrown`, with `text` or `code` as the message a record must never hold. */
-const Death = Schema.Struct({ times: Schema.Int, thrown: Thrown, text: Schema.String, code: Schema.Int });
+const Death = Schema.Struct({
+  times: Schema.Int,
+  thrown: Thrown,
+  text: Schema.String,
+  code: Schema.Int,
+});
 
 type Death = typeof Death.Type;
 
@@ -91,10 +97,16 @@ class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbo
 }) {}
 
 /** The typed error of an init. */
-class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()("InitRefused", {}) {}
+class InitRefused extends Schema.TaggedError<InitRefused, { readonly brand: unique symbol }>()(
+  "InitRefused",
+  {},
+) {}
 
 /** The typed error of an input. */
-export class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()("Oops", {}) {}
+export class Oops extends Schema.TaggedError<Oops, { readonly brand: unique symbol }>()(
+  "Oops",
+  {},
+) {}
 
 /** One message: its number, and how its step ends: well, with a typed error, by waiting for a stop, or by a defect. */
 export const Add = Schema.Struct({
@@ -178,7 +190,8 @@ export const makeWorld: Effect.Effect<World> = Effect.map(Deferred.make<void>(),
 }));
 
 /** How often a process's body at `site` (`init`, or `step/<id>`) ran. */
-export const runsOf = (world: World, key: string, site: string): number => world.runs.get(`${key}/${site}`) ?? 0;
+export const runsOf = (world: World, key: string, site: string): number =>
+  world.runs.get(`${key}/${site}`) ?? 0;
 
 /** Counts one more run of a body and gives its number. */
 const bump = (world: World, key: string, site: string): number => {
@@ -220,7 +233,13 @@ const step = (world: World, message: Add, args: Args) => {
   if (dies && fault.where === "throw") {
     const defect = defectFor(fault.death);
 
-    world.events.push({ _tag: "death", key: args.key, site, at: undefined, defect: Option.some(defect) });
+    world.events.push({
+      _tag: "death",
+      key: args.key,
+      site,
+      at: undefined,
+      defect: Option.some(defect),
+    });
 
     throw defect;
   }
@@ -230,7 +249,10 @@ const step = (world: World, message: Add, args: Args) => {
 
     const delivery = yield* Step;
 
-    world.ids.set(`${args.key}/${site}`, [...(world.ids.get(`${args.key}/${site}`) ?? []), delivery.id]);
+    world.ids.set(`${args.key}/${site}`, [
+      ...(world.ids.get(`${args.key}/${site}`) ?? []),
+      delivery.id,
+    ]);
 
     if (message.wait === true && run === 1) {
       yield* Deferred.succeed(world.entered, undefined);
@@ -274,7 +296,12 @@ export const flaky = (world: World, name = "flaky") =>
         return yield* Effect.never;
       }
 
-      world.events.push({ _tag: "start", key: args.key, site: "init", at: yield* Clock.currentTimeMillis });
+      world.events.push({
+        _tag: "start",
+        key: args.key,
+        site: "init",
+        at: yield* Clock.currentTimeMillis,
+      });
 
       if (args.initTyped === true) {
         return yield* new InitRefused();
@@ -354,7 +381,9 @@ export const model = (run: Run, budget: number): Model => {
   for (let lives = 0; lives < 10_000; lives += 1) {
     let bodies = 0;
 
-    const stepOne = (index: number): { readonly where: Where; readonly death: Death } | undefined => {
+    const stepOne = (
+      index: number,
+    ): { readonly where: Where; readonly death: Death } | undefined => {
       const message = messages[index];
 
       if (message === undefined) {
@@ -374,7 +403,11 @@ export const model = (run: Run, budget: number): Model => {
       pending = undefined;
       seen += message.n;
 
-      if (args.outputs !== undefined && message.id >= args.outputs.from && outputsDied < args.outputs.death.times) {
+      if (
+        args.outputs !== undefined &&
+        message.id >= args.outputs.from &&
+        outputsDied < args.outputs.death.times
+      ) {
         outputsDied += 1;
 
         return { where: "outputs", death: args.outputs.death };
@@ -462,7 +495,11 @@ const Chunking = pick(["one", "each", "drawn"] as const);
 type Chunking = typeof Chunking extends Arbitrary.Arbitrary<infer A> ? A : never;
 
 /** The input stream of a run, chunked as drawn. */
-export const inputOf = <A>(messages: ReadonlyArray<A>, chunking: Chunking, sizes: ReadonlyArray<number>) => {
+export const inputOf = <A>(
+  messages: ReadonlyArray<A>,
+  chunking: Chunking,
+  sizes: ReadonlyArray<number>,
+) => {
   if (chunking === "one") {
     return Stream.fromArray(messages);
   }
@@ -510,7 +547,11 @@ const deathOf = (draw: Draw, times: number): Death => ({
 });
 
 /** Messages numbered from 0, each adding its number, with `fault` on message `k`. */
-const messagesOf = (adds: ReadonlyArray<number>, k: number, fault?: Add["fault"]): ReadonlyArray<Add> =>
+const messagesOf = (
+  adds: ReadonlyArray<number>,
+  k: number,
+  fault?: Add["fault"],
+): ReadonlyArray<Add> =>
   adds.map((n, id) => Add.make({ id, n, ...(id === k && fault !== undefined ? { fault } : {}) }));
 
 /**
@@ -522,7 +563,13 @@ export const runOf = (draw: Draw, where: Where, times: number, key = "p"): Run =
   const k = draw.k % draw.adds.length;
   const adds =
     where === "outputs"
-      ? [...draw.adds, ...Array.from({ length: Math.max(0, k + Math.min(times, 5) + 1 - draw.adds.length) }, () => 1)]
+      ? [
+          ...draw.adds,
+          ...Array.from(
+            { length: Math.max(0, k + Math.min(times, 5) + 1 - draw.adds.length) },
+            () => 1,
+          ),
+        ]
       : draw.adds;
 
   const args = Args.make({
@@ -533,13 +580,18 @@ export const runOf = (draw: Draw, where: Where, times: number, key = "p"): Run =
   });
 
   const messages =
-    where === "init" || where === "outputs" ? messagesOf(adds, k) : messagesOf(adds, k, { where, death });
+    where === "init" || where === "outputs"
+      ? messagesOf(adds, k)
+      : messagesOf(adds, k, { where, death });
 
   return { args, messages };
 };
 
 /** The Schedule's delay (g): none, spaced by whole seconds, or exponential from a whole-second base. */
-const Delay = Arbitrary.all({ kind: pick(["none", "spaced", "exponential"] as const), seconds: between(1, 60) });
+const Delay = Arbitrary.all({
+  kind: pick(["none", "spaced", "exponential"] as const),
+  seconds: between(1, 60),
+});
 
 type Delay = typeof Delay extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -551,7 +603,10 @@ export const scheduleOf = (delay: Delay, m: number) => {
     case "spaced":
       return Schedule.max([Schedule.spaced(`${delay.seconds} seconds`), Schedule.recurs(m)]);
     case "exponential":
-      return Schedule.max([Schedule.exponential(`${Math.min(delay.seconds, 10)} seconds`), Schedule.recurs(m)]);
+      return Schedule.max([
+        Schedule.exponential(`${Math.min(delay.seconds, 10)} seconds`),
+        Schedule.recurs(m),
+      ]);
   }
 };
 
@@ -652,7 +707,10 @@ interface Observed {
 export const layers = Layer.fresh(Layer.merge(Journal.layerMemory, SupervisorMemory.layer));
 
 /** Runs `effect` with a reporter that keeps each Cause it hears. */
-export const hearing = <A, E, R>(effect: Effect.Effect<A, E, R>, heard: Array<Cause.Cause<unknown>>) =>
+export const hearing = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  heard: Array<Cause.Cause<unknown>>,
+) =>
   effect.pipe(
     Effect.provide(
       ErrorReporter.layer([
@@ -682,7 +740,9 @@ export const supervisedRun = (
     const outputs: Array<unknown> = [];
     const heard: Array<Cause.Cause<unknown>> = [];
     const supervised = Program.supervise(flaky(world), { restart });
-    const exit = yield* drive(hearing(Effect.exit(into(input.pipe(supervised(run.args)), outputs)), heard));
+    const exit = yield* drive(
+      hearing(Effect.exit(into(input.pipe(supervised(run.args)), outputs)), heard),
+    );
     const records = yield* Effect.flatMap(SupervisorMemory, (memory) => memory.records);
 
     return { outputs, exit, heard, records } satisfies Observed;
@@ -690,7 +750,9 @@ export const supervisedRun = (
 
 /** How an exit ended, with each reason as a plain value: a law compares two runs by it. */
 export const shape = (exit: Exit.Exit<unknown, unknown>) =>
-  Exit.isSuccess(exit) ? { _tag: "success" as const } : { _tag: "failure" as const, reasons: reasonsOf(exit.cause) };
+  Exit.isSuccess(exit)
+    ? { _tag: "success" as const }
+    : { _tag: "failure" as const, reasons: reasonsOf(exit.cause) };
 
 /** Each reason of a Cause as a plain value. */
 const reasonsOf = (cause: Cause.Cause<unknown>) =>
@@ -708,7 +770,9 @@ export const defectsOf = (cause: Cause.Cause<unknown>): ReadonlyArray<unknown> =
 
 /** Each message handed in with `deliver`, under an id of its own: `d-<id>`. */
 export const delivered = (messages: ReadonlyArray<Add>): ReadonlyArray<Delivery<Add>> =>
-  messages.map((message) => Program.deliver(message, { id: Schema.decodeUnknownSync(DeliveryId)(`d-${message.id}`) }));
+  messages.map((message) =>
+    Program.deliver(message, { id: Schema.decodeUnknownSync(DeliveryId)(`d-${message.id}`) }),
+  );
 
 /**
  * A restart policy that keeps every input it is handed, the last one too, and allows `m` restarts in a row with no wait: so a law sees what
@@ -719,10 +783,14 @@ export const watching = (m: number) => {
 
   const schedule = Schedule.fromStepWithMetadata(
     Effect.succeed(
-      (meta: Schedule.InputMetadata<Cause.Cause<never>>): Pull.Pull<[number, Duration.Duration], never, number> => {
+      (
+        meta: Schedule.InputMetadata<Cause.Cause<never>>,
+      ): Pull.Pull<[number, Duration.Duration], never, number> => {
         inputs.push(meta.input);
 
-        return meta.attempt <= m ? Effect.succeed([meta.attempt, Duration.zero]) : Cause.done(meta.attempt);
+        return meta.attempt <= m
+          ? Effect.succeed([meta.attempt, Duration.zero])
+          : Cause.done(meta.attempt);
       },
     ),
   );

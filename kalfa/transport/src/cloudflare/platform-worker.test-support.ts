@@ -11,6 +11,7 @@ import { RuntimeContext } from "alchemy/RuntimeContext";
 import { Cause, Effect, Exit, Layer, Option, Predicate, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+
 import { Attachment, Command, Report, ReportText, route } from "./platform-wire.test-support.ts";
 
 const CommandText = Schema.fromJsonString(Command);
@@ -23,9 +24,12 @@ interface ProbeShape {
 }
 
 /** What the platform threw when the attachment was read. */
-class ReadThrew extends Schema.TaggedError<ReadThrew, { readonly brand: unique symbol }>()("ReadThrew", {
-  thrown: Schema.String,
-}) {}
+class ReadThrew extends Schema.TaggedError<ReadThrew, { readonly brand: unique symbol }>()(
+  "ReadThrew",
+  {
+    thrown: Schema.String,
+  },
+) {}
 
 class Probe extends Cloudflare.DurableObject<Probe, ProbeShape>()("PlatformProbe") {}
 
@@ -44,31 +48,39 @@ const ProbeLive = Probe.make(
       const thrownName = (cause: Cause.Cause<never>): string => {
         const found = Cause.findDefect(cause);
 
-        return Result.isSuccess(found) && found.success instanceof Error ? found.success.name : "unknown";
+        return Result.isSuccess(found) && found.success instanceof Error
+          ? found.success.name
+          : "unknown";
       };
 
       // What the attachment of a socket holds now.
       const attachmentHeld = (socket: Cloudflare.WebSocket) =>
         Effect.try({
           try: () => socket.deserializeAttachment<typeof Schema.Json.Type>(),
-          catch: (cause) => new ReadThrew({ thrown: cause instanceof Error ? cause.name : "unknown" }),
+          catch: (cause) =>
+            new ReadThrew({ thrown: cause instanceof Error ? cause.name : "unknown" }),
         }).pipe(
           Effect.map((value) =>
             value === null || value === undefined
               ? Attachment.cases.gone.make({})
               : Attachment.cases.kept.make({ value }),
           ),
-          Effect.catch(({ thrown }) => Effect.succeed(Attachment.cases.threw.make({ name: thrown }))),
+          Effect.catch(({ thrown }) =>
+            Effect.succeed(Attachment.cases.threw.make({ name: thrown })),
+          ),
         );
 
-      const text = (made: typeof Report.Type) => Effect.orDie(Schema.encodeEffect(ReportText)(made));
+      const text = (made: typeof Report.Type) =>
+        Effect.orDie(Schema.encodeEffect(ReportText)(made));
 
       // Says it on every `log` socket the object holds, which is how a later wake reaches the client.
       const report = (made: typeof Report.Type) =>
         Effect.gen(function* () {
           const written = yield* text(made);
 
-          for (const sink of yield* state.getWebSockets("log").pipe(Effect.provideService(RuntimeContext, runtime))) {
+          for (const sink of yield* state
+            .getWebSockets("log")
+            .pipe(Effect.provideService(RuntimeContext, runtime))) {
             yield* sink.send(written);
           }
         });
@@ -103,11 +115,19 @@ const ProbeLive = Probe.make(
               return;
             }
 
-            const command = yield* Schema.decodeUnknownEffect(CommandText)(message).pipe(Effect.orDie);
+            const command = yield* Schema.decodeUnknownEffect(CommandText)(message).pipe(
+              Effect.orDie,
+            );
 
             const answer = Effect.gen(function* () {
               yield* socket.send(
-                yield* text(Report.cases.Answered.make({ wake, seq: at, attachment: yield* attachmentHeld(socket) })),
+                yield* text(
+                  Report.cases.Answered.make({
+                    wake,
+                    seq: at,
+                    attachment: yield* attachmentHeld(socket),
+                  }),
+                ),
               );
             });
 
@@ -135,7 +155,12 @@ const ProbeLive = Probe.make(
                 }),
             });
           }),
-        webSocketClose: (socket: Cloudflare.WebSocket, code: number, reason: string, wasClean: boolean) =>
+        webSocketClose: (
+          socket: Cloudflare.WebSocket,
+          code: number,
+          reason: string,
+          wasClean: boolean,
+        ) =>
           Effect.gen(function* () {
             const at = (seq += 1);
 
@@ -157,7 +182,13 @@ const ProbeLive = Probe.make(
             const at = (seq += 1);
 
             if (yield* isMain(socket)) {
-              yield* report(Report.cases.ErrorEvent.make({ wake, seq: at, attachment: yield* attachmentHeld(socket) }));
+              yield* report(
+                Report.cases.ErrorEvent.make({
+                  wake,
+                  seq: at,
+                  attachment: yield* attachmentHeld(socket),
+                }),
+              );
             }
           }),
       };
@@ -188,7 +219,9 @@ export default Host.make(
 
         return yield* probes.getByName(found.value.object).fetch(request);
       }).pipe(
-        Effect.catchCause((cause) => Effect.succeed(HttpServerResponse.text(Cause.pretty(cause), { status: 500 }))),
+        Effect.catchCause((cause) =>
+          Effect.succeed(HttpServerResponse.text(Cause.pretty(cause), { status: 500 })),
+        ),
       ),
     };
   }).pipe(Effect.provide(Layer.mergeAll(ProbeLive))),

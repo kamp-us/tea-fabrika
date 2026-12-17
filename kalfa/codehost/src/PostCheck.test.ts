@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
+
 import * as Check from "./Check.ts";
 import { changeId, SEED, traced } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
@@ -38,17 +39,29 @@ it.effect.prop(
           return writer.write(write);
         },
       };
-      const run = (post: typeof program) => post.pipe(Effect.provideService(CodeHost.PostCheckWriter, recording));
+      const run = (post: typeof program) =>
+        post.pipe(Effect.provideService(CodeHost.PostCheckWriter, recording));
       const observed = yield* traced(run(program));
       expect(observed.answer).toBe(answer);
-      expect(observed.spans.map((span) => span.attributes.get("kalfa.codehost.check.state"))).toEqual([changed]);
+      expect(
+        observed.spans.map((span) => span.attributes.get("kalfa.codehost.check.state")),
+      ).toEqual([changed]);
       expect(writes).toHaveLength(1);
       expect(calls).toEqual([{ repository, commit: head, post: original }]);
       expect(yield* writer.write(raw)).toBe(answer);
-      expect(calls).toEqual(Array.from({ length: 2 }, () => ({ repository, commit: head, post: original })));
+      expect(calls).toEqual(
+        Array.from({ length: 2 }, () => ({ repository, commit: head, post: original })),
+      );
       const prototype = Object.getPrototypeOf(raw);
       expect(Reflect.ownKeys(raw).toSorted()).toEqual(["answered", "attributes", "name"]);
-      for (const object of [raw, raw.attributes, prototype, prototype.constructor, Write.Write, writer]) {
+      for (const object of [
+        raw,
+        raw.attributes,
+        prototype,
+        prototype.constructor,
+        Write.Write,
+        writer,
+      ]) {
         expect(Object.isFrozen(object)).toBe(true);
         expect(Reflect.defineProperty(object, "injected", { value: marker })).toBe(false);
       }
@@ -57,13 +70,18 @@ it.effect.prop(
       expect(Reflect.set(Write.Write, "postCheck", () => raw)).toBe(false);
       expect(Reflect.set(writer, "write", () => Effect.succeed(answer))).toBe(false);
       expect(raw.name).toBe("postCheck");
-      expect(raw.attributes).toEqual({ "kalfa.codehost.repository": repository, "vcs.ref.head.revision": head });
+      expect(raw.attributes).toEqual({
+        "kalfa.codehost.repository": repository,
+        "vcs.ref.head.revision": head,
+      });
       expect(raw.answered(answer)).toEqual({ "kalfa.codehost.check.state": changed });
       expect(JSON.stringify([writes, raw, raw.answered(answer)])).not.toContain(marker);
 
       const wrong = Write.Write.close(changeId(repository, 1));
       for (const forged of [wrong, { ...raw }, Object.create(prototype)]) {
-        const attempt: Effect.Effect<unknown, unknown> = Reflect.apply(writer.write, writer, [forged]);
+        const attempt: Effect.Effect<unknown, unknown> = Reflect.apply(writer.write, writer, [
+          forged,
+        ]);
         expect(Exit.isFailure(yield* Effect.exit(attempt))).toBe(true);
       }
       let closes = 0;

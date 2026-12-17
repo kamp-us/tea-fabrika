@@ -13,13 +13,17 @@ import { expectTypeOf, it } from "@effect/vitest";
 import type { Effect } from "effect";
 import { type FileSystem, type Path, Schema, type Stream } from "effect";
 import type * as Layer from "effect/Layer";
+
 import { Setting, SettingGroup } from "./index.ts";
 
 const Rule = Schema.Literals(["people", "robots"]);
 
 type Rule = typeof Rule.Type;
 
-const Pair = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
+const Pair = Schema.Struct({
+  a: Schema.optionalKey(Schema.Int),
+  b: Schema.optionalKey(Schema.Int),
+});
 
 type Pair = typeof Pair.Type;
 
@@ -32,7 +36,11 @@ const group = SettingGroup.make(
   Setting.make("live.text", Schema.String).pipe(Setting.withDefault(""), described, Setting.live),
   Setting.make("live.rule", Rule).pipe(Setting.withDefault("people"), described, Setting.live),
   Setting.make("live.pair", Pair).pipe(Setting.withDefault({}), described, Setting.live),
-  Setting.make("live.tags", Schema.Array(Schema.String)).pipe(Setting.withDefault([]), described, Setting.live),
+  Setting.make("live.tags", Schema.Array(Schema.String)).pipe(
+    Setting.withDefault([]),
+    described,
+    Setting.live,
+  ),
   Setting.make("rest.count", Schema.Int).pipe(Setting.withDefault(1), described),
   Setting.make("rest.name", Schema.String).pipe(Setting.withDefault(""), described),
   Setting.make("rest.on", Schema.Boolean).pipe(Setting.withDefault(false), described),
@@ -85,12 +93,14 @@ it("TL2 type: a restart setting has no `changes`, for a number, a text, a boolea
 
 it("TL3 type: a live value holds nothing beyond an Effect and `changes`, and the layer keeps its error and requirements", () => {
   // The type id and `changes` are all a `Live` adds to an Effect, so there is no reference, no setter and no `set`.
-  expectTypeOf<Exclude<keyof SettingGroup.Live<number>, keyof Effect.Effect<number>>>().toEqualTypeOf<
-    "~@kalfa/config/SettingGroup/Live" | "changes"
-  >();
+  expectTypeOf<
+    Exclude<keyof SettingGroup.Live<number>, keyof Effect.Effect<number>>
+  >().toEqualTypeOf<"~@kalfa/config/SettingGroup/Live" | "changes">();
   expectTypeOf<SettingGroup.Live<number>>().toExtend<Effect.Effect<number>>();
   expectTypeOf<Layer.Error<typeof demoLayer>>().toEqualTypeOf<SettingGroup.SettingsError>();
-  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<FileSystem.FileSystem | Path.Path>();
+  expectTypeOf<Layer.Services<typeof demoLayer>>().toEqualTypeOf<
+    FileSystem.FileSystem | Path.Path
+  >();
   expectTypeOf<Layer.Success<typeof demoLayer>>().toEqualTypeOf<
     SettingGroup.Identifier<"demo", typeof group.settings>
   >();
@@ -110,11 +120,15 @@ const originsRead = SettingGroup.origins(group);
 const originsOfRestart = SettingGroup.origins(restart);
 
 it("TL4 type: a group with a live setting holds the window in its flags and origins, never in its values, and a restart-only group holds it nowhere", () => {
-  expectTypeOf<"config.watch.debounce">().toExtend<keyof SettingGroup.FlagValues<typeof group.settings>>();
+  expectTypeOf<"config.watch.debounce">().toExtend<
+    keyof SettingGroup.FlagValues<typeof group.settings>
+  >();
   expectTypeOf<"config.watch.debounce">().toExtend<keyof Effect.Success<typeof originsRead>>();
   expectTypeOf<"debounce">().not.toExtend<keyof Values>();
   expectTypeOf<keyof Values>().toEqualTypeOf<
     "text" | "rule" | "pair" | "tags" | "count" | "name" | "on" | "list" | "table"
   >();
-  expectTypeOf<"config.watch.debounce">().not.toExtend<keyof Effect.Success<typeof originsOfRestart>>();
+  expectTypeOf<"config.watch.debounce">().not.toExtend<
+    keyof Effect.Success<typeof originsOfRestart>
+  >();
 });

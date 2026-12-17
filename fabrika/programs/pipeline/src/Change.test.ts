@@ -5,6 +5,7 @@ import { Path } from "@kampus/libfabrika/codehost/CodeHost";
 import { Schema, Array as Arr } from "effect";
 import * as fc from "fast-check";
 import picomatch from "picomatch/posix.js";
+
 import * as Change from "./Change.ts";
 import type { merger } from "./Merger.ts";
 
@@ -35,7 +36,8 @@ const check = fc
   .record({ name: CiTest.word, source: fc.option(CiTest.word, { nil: undefined }) })
   .map(({ name, source }) => (source === undefined ? { name } : { name, source }));
 
-const normalize = (values: ReadonlyArray<unknown>) => [...new Set(Arr.map(values, (v) => JSON.stringify(v)))].sort();
+const normalize = (values: ReadonlyArray<unknown>) =>
+  [...new Set(Arr.map(values, (v) => JSON.stringify(v)))].sort();
 
 const oracle = (checks: ReadonlyArray<typeof Change.Check.Type>, runs: typeof Checks.Type) => {
   const asked = Arr.filter(checks, (c, i) => !Arr.some(checks.slice(0, i), (p) => same(p, c)));
@@ -51,7 +53,8 @@ const oracle = (checks: ReadonlyArray<typeof Change.Check.Type>, runs: typeof Ch
 
   const lost = Arr.filter(
     selected,
-    (r) => r.status._tag === "done" && ["cancelled", "startup_failure"].includes(r.status.conclusion),
+    (r) =>
+      r.status._tag === "done" && ["cancelled", "startup_failure"].includes(r.status.conclusion),
   );
 
   const pending = Arr.filter(asked, (c) => {
@@ -83,7 +86,11 @@ describe("L5: the verdict", () => {
               fc
                 .constantFrom(...runs)
                 .chain((r) =>
-                  fc.boolean().map((source) => (source ? { name: r.name, source: r.source } : { name: r.name })),
+                  fc
+                    .boolean()
+                    .map((source) =>
+                      source ? { name: r.name, source: r.source } : { name: r.name },
+                    ),
                 ),
             ),
             { minLength: 1, maxLength: 16 },
@@ -91,7 +98,12 @@ describe("L5: the verdict", () => {
           fc.shuffledSubarray(runs, { minLength: runs.length, maxLength: runs.length }),
           CiTest.run,
         )
-        .map(([checks, shuffled, extra]) => ({ runs, checks: [checks[0]!, ...checks] as const, shuffled, extra })),
+        .map(([checks, shuffled, extra]) => ({
+          runs,
+          checks: [checks[0]!, ...checks] as const,
+          shuffled,
+          extra,
+        })),
     );
 
     fc.assert(
@@ -106,7 +118,9 @@ describe("L5: the verdict", () => {
         expect(normalize(values)).toEqual(normalize(expected.values));
         const repeated = Change.verdict([...checks, ...checks], shuffled);
         expect(repeated._tag).toBe(answer._tag);
-        expect(normalize(repeated._tag === "pending" ? repeated.checks : repeated.runs)).toEqual(normalize(values));
+        expect(normalize(repeated._tag === "pending" ? repeated.checks : repeated.runs)).toEqual(
+          normalize(values),
+        );
 
         const unused = {
           ...extra,
@@ -118,7 +132,9 @@ describe("L5: the verdict", () => {
 
         const added = Change.verdict(checks, [...runs, unused]);
         expect(added._tag).toBe(answer._tag);
-        expect(normalize(added._tag === "pending" ? added.checks : added.runs)).toEqual(normalize(values));
+        expect(normalize(added._tag === "pending" ? added.checks : added.runs)).toEqual(
+          normalize(values),
+        );
 
         for (const pair of [
           { name: "a\u0000b", source: "c" },
@@ -127,7 +143,9 @@ describe("L5: the verdict", () => {
           const one = Change.verdict([pair], runs);
           const wanted = oracle([pair], runs);
           expect(one._tag).toBe(wanted.tag);
-          expect(normalize(one._tag === "pending" ? one.checks : one.runs)).toEqual(normalize(wanted.values));
+          expect(normalize(one._tag === "pending" ? one.checks : one.runs)).toEqual(
+            normalize(wanted.values),
+          );
         }
       }),
       { seed: 119120, numRuns: 500 },
@@ -147,7 +165,16 @@ const path = fc
 const glob = fc
   .oneof(
     fc.string({ unit: "binary", minLength: 1, maxLength: 80 }),
-    fc.constantFrom("**", "**/*", "*.md", "docs/**", ".dot/**", "**/[ab]*", "{docs,rows}/**", "**/a\\*"),
+    fc.constantFrom(
+      "**",
+      "**/*",
+      "*.md",
+      "docs/**",
+      ".dot/**",
+      "**/[ab]*",
+      "{docs,rows}/**",
+      "**/a\\*",
+    ),
   )
   .filter(Schema.is(Change.Glob));
 
@@ -157,7 +184,10 @@ describe("L6: kind is the heaviest", () => {
   it("takes every path and both sets of globs into account, with code for an incomplete list", () => {
     fc.assert(
       fc.property(
-        fc.record({ rows: fc.array(glob, { maxLength: 8 }), docs: fc.array(glob, { maxLength: 8 }) }),
+        fc.record({
+          rows: fc.array(glob, { maxLength: 8 }),
+          docs: fc.array(glob, { maxLength: 8 }),
+        }),
         fc.array(path, { maxLength: 18 }),
         path,
         (kinds, paths, added) => {
@@ -188,11 +218,15 @@ describe("L6: kind is the heaviest", () => {
           ).toBe(expected);
 
           if (paths.length > 0) {
-            expect(weight[Change.kind(kinds, [...paths, added])]).toBeGreaterThanOrEqual(weight[expected]);
+            expect(weight[Change.kind(kinds, [...paths, added])]).toBeGreaterThanOrEqual(
+              weight[expected],
+            );
           }
 
           const both = Schema.decodeSync(Change.Glob)("**");
-          expect(Change.kind({ rows: [both], docs: [both] }, [Schema.decodeSync(Path)("docs/a b.md")])).toBe("docs");
+          expect(
+            Change.kind({ rows: [both], docs: [both] }, [Schema.decodeSync(Path)("docs/a b.md")]),
+          ).toBe("docs");
         },
       ),
       { seed: 119120, numRuns: 500 },

@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+
 import { FILES, SETTINGS_FILE } from "../../settings.ts";
 import { saidOf } from "../../tickets/ticket.ts";
 import { Tickets } from "../../tickets/tickets.ts";
@@ -49,14 +50,17 @@ export const formatAt = (
     const tickets = yield* Tickets;
 
     if ((yield* work.settings).format === undefined) {
-      yield* tickets.talk(number, "format-none", { type: "commented", body: NO_FORMATTER }).pipe(Effect.ignore);
+      yield* tickets
+        .talk(number, "format-none", { type: "commented", body: NO_FORMATTER })
+        .pipe(Effect.ignore);
       return null;
     }
 
     const head = yield* work.head(tree);
     const files = (yield* Effect.forEach(
       exam,
-      (path) => Effect.map(work.show(head, path), (text) => (text === null ? [] : [{ path, text }])),
+      (path) =>
+        Effect.map(work.show(head, path), (text) => (text === null ? [] : [{ path, text }])),
       { concurrency: 1 },
     )).flat();
     const paths = files.map((file) => file.path);

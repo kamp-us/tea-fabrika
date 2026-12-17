@@ -17,18 +17,40 @@ import * as Repository from "@kalfa/git/Repository";
 import * as Tree from "@kalfa/git/Tree";
 import { Effect, Option, Schema } from "effect";
 
-const ada = new Commit.Signature({ name: "Ada", email: "ada@example.test", at: { seconds: 0, offset: "+0000" } });
+const ada = new Commit.Signature({
+  name: "Ada",
+  email: "ada@example.test",
+  at: { seconds: 0, offset: "+0000" },
+});
 const main = Schema.decodeSync(Ref.RefName)("refs/heads/main");
 
 const seed = Effect.gen(function* () {
   const readme = Schema.decodeSync(Tree.Path)("README.md");
-  const files = new Map([[readme, { mode: "100644" as const, content: new TextEncoder().encode("hi\n") }]]);
+  const files = new Map([
+    [readme, { mode: "100644" as const, content: new TextEncoder().encode("hi\n") }],
+  ]);
   const { store, id: tree } = yield* MemoryRepository.tree(MemoryRepository.empty, files);
-  const first = yield* MemoryRepository.commit({ tree, parents: [], author: ada, committer: ada, message: "Start\n" });
-  const second = yield* MemoryRepository.commit({ tree, parents: [first.id], author: ada, committer: ada, message: "Again\n" });
+  const first = yield* MemoryRepository.commit({
+    tree,
+    parents: [],
+    author: ada,
+    committer: ada,
+    message: "Start\n",
+  });
+  const second = yield* MemoryRepository.commit({
+    tree,
+    parents: [first.id],
+    author: ada,
+    committer: ada,
+    message: "Again\n",
+  });
   const held = yield* Effect.fromResult(MemoryRepository.add(store, first));
   const both = yield* Effect.fromResult(MemoryRepository.add(held, second));
-  return { store: yield* Effect.fromResult(MemoryRepository.point(both, main, first.id)), first, second };
+  return {
+    store: yield* Effect.fromResult(MemoryRepository.point(both, main, first.id)),
+    first,
+    second,
+  };
 });
 ```
 
@@ -52,7 +74,9 @@ const test = Effect.gen(function* () {
     const memory = yield* MemoryRepository.MemoryStore;
     const now = yield* memory.get;
     yield* memory.set(yield* Effect.fromResult(MemoryRepository.point(now, main, second.id))); // the other writer
-    return yield* Effect.flip(repo.moveRef({ ref: main, from: Option.some(first.id), to: second.id }));
+    return yield* Effect.flip(
+      repo.moveRef({ ref: main, from: Option.some(first.id), to: second.id }),
+    );
   }).pipe(Effect.provide(MemoryRepository.layer(store, settings)));
 }).pipe(Effect.provide(NodeCrypto.layerDigest));
 

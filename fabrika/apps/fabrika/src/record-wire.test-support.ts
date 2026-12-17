@@ -3,7 +3,7 @@ import { NodeServices } from "@effect/platform-node";
 import * as StartsTest from "@kampus/libfabrika/settings/StartsTest";
 import { SinkError } from "@kampus/libfabrika/telemetry/Sink";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Layer } from "effect";
 import { SecureRandom } from "effect/crypto";
 
 import { SuiteRoot } from "../e2e/suite-root.test-support.ts";
@@ -14,13 +14,22 @@ import { heldPort } from "./port.test-support.ts";
 const Failure = Schema.Struct({ reason: Schema.String });
 
 export const settingsFixture = <A extends StartsTest.Fixture>(config: A) => {
-  const { port: _port, person: _person, founder: _founder, window: _window, values: _values, ...rest } = config;
+  const {
+    port: _port,
+    person: _person,
+    founder: _founder,
+    window: _window,
+    values: _values,
+    ...rest
+  } = config;
 
   return StartsTest.fixture(config).pipe(Effect.map((input) => ({ ...rest, ...input })));
 };
 
 // Startup allocates its own identity; direct Worker fixtures still need a complete envelope.
-export const startupFixture = <A extends StartsTest.Fixture & { readonly home: string }>(config: A) =>
+export const startupFixture = <A extends StartsTest.Fixture & { readonly home: string }>(
+  config: A,
+) =>
   settingsFixture(config).pipe(
     Effect.map(({ start: _start, ...input }) => ({
       ...input,
@@ -66,6 +75,5 @@ export const recordWire = Effect.fnUntraced(
       }),
     )).instance;
   },
-  Effect.provide(SecureRandom.layerWebCrypto),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(SecureRandom.layerWebCrypto.pipe(Layer.provideMerge(NodeServices.layer))),
 );

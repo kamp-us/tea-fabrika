@@ -24,7 +24,9 @@
 // so a long body costs about its length, whatever an agent wrote in it.
 
 /** A piece of a body: text as it was written, or a URL to link. */
-export type Piece = { readonly kind: "text"; readonly text: string } | { readonly kind: "link"; readonly url: string };
+export type Piece =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "link"; readonly url: string };
 
 /** Where a URL may start: http:// or https://, in any case, with no ASCII letter just before it. */
 const START = /(?<![a-z])https?:\/\//giu;

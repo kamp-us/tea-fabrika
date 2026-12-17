@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -45,7 +46,8 @@ const win = defineProgram({
     }),
   },
   view: { machine: "idle", data: Schema.Struct({ open: Schema.Boolean }), of: (s) => s },
-  main: ({ serve, send }) => send("said", "open").pipe(Effect.andThen(serve({ n: () => Effect.void }))),
+  main: ({ serve, send }) =>
+    send("said", "open").pipe(Effect.andThen(serve({ n: () => Effect.void }))),
 });
 
 /** `win` in the foreground, `piled` lines typed behind it, then Ctrl-C. */

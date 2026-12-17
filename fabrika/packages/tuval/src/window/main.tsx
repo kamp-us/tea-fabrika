@@ -38,6 +38,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { StrictMode, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+
 import { landing, question, Layout, tileName } from "./Layout.tsx";
 import { refusalFor, spoken, type TileWindow } from "./spoken.ts";
 import { bodyWord, stateWord } from "./words.ts";
@@ -90,7 +91,9 @@ const Waiting = ({
   return (
     <main className="screen" aria-labelledby="waiting-title">
       <h1 id="waiting-title">Let this window in</h1>
-      <p>Run this on the computer that holds your person key. This window opens when it is granted.</p>
+      <p>
+        Run this on the computer that holds your person key. This window opens when it is granted.
+      </p>
       <dl className="screen-facts">
         <dt>Code</dt>
         <dd data-testid="grant-code">{code}</dd>
@@ -125,12 +128,16 @@ const TileBody = ({
   readonly tile: TezgahTile;
   readonly windowFor: PageProps["windowFor"];
 }) => {
-  const [row, send] = useRuntime(run, (m) => Option.getOrUndefined(Arr.findFirst(m.tiles, (t) => t.id === tile.id)));
+  const [row, send] = useRuntime(run, (m) =>
+    Option.getOrUndefined(Arr.findFirst(m.tiles, (t) => t.id === tile.id)),
+  );
 
   const [shown] = useRuntime(run, (m) => {
     const t = Option.getOrUndefined(Arr.findFirst(m.tiles, (t) => t.id === tile.id));
 
-    return t?.last !== undefined && t.last !== null && t.last !== "" ? m.client.views[t.last] : undefined;
+    return t?.last !== undefined && t.last !== null && t.last !== ""
+      ? m.client.views[t.last]
+      : undefined;
   });
 
   const registration = windowFor(tile.program);
@@ -167,7 +174,12 @@ const NO_TEZGAH = "tezgah is not running for you yet";
 const noRoom = (tile: Pick<TezgahTile, "n">): string => `No room to split t${tile.n}`;
 
 /** How the prefix line prints a key the table spells by name: an arrow as its arrow. */
-const PRINTED: Readonly<Record<string, string>> = { arrowleft: "←", arrowright: "→", arrowup: "↑", arrowdown: "↓" };
+const PRINTED: Readonly<Record<string, string>> = {
+  arrowleft: "←",
+  arrowright: "→",
+  arrowup: "↑",
+  arrowdown: "↓",
+};
 
 /** The prefix line's hints: each key after the prefix and what it does, from the one table. The way
  *  out, `Esc cancel`, is the line's own right end. */
@@ -206,7 +218,12 @@ const PrefixLine = ({ table }: { readonly table: Keys.Table }) => (
  *  else. The run reads its line after the press must be answered, so each press is judged by
  *  `handle`, which reads the presses still waiting in that line first (0278: one prefix, the
  *  window's). */
-const useKeys = (run: LiveWindow, machine: PageProps["machine"], table: Keys.Table, send: (msg: WindowMsg) => void) =>
+const useKeys = (
+  run: LiveWindow,
+  machine: PageProps["machine"],
+  table: Keys.Table,
+  send: (msg: WindowMsg) => void,
+) =>
   useEffect(() => {
     // The presses this listener handed the run that it may not have read yet, the listener's own.
     const line: { unread: Unread } = { unread: { from: run.getState().presses, keys: [] } };
@@ -255,7 +272,12 @@ const useSize = (send: (msg: WindowMsg) => void) => {
       if (entry !== undefined) {
         // The tiles are laid out inside the desk's padding, one gap on each side.
         const { width, height } = entry.contentRect;
-        send(WindowOwn.cases.size.make({ width: Math.max(0, width - 2 * GAP), height: Math.max(0, height - 2 * GAP) }));
+        send(
+          WindowOwn.cases.size.make({
+            width: Math.max(0, width - 2 * GAP),
+            height: Math.max(0, height - 2 * GAP),
+          }),
+        );
       }
     });
 
@@ -275,7 +297,11 @@ const isCursor = Schema.is(CursorKey);
  *  (`Layout.tsx`), so it is nothing to tell while the tile has something else to focus: telling it
  *  would wipe the note of the row focus last sat on before the region reads it. */
 const focusAt = (target: EventTarget | null) => {
-  if (target instanceof HTMLElement && target.matches("section[data-tile]") && landing(target, null) !== target) {
+  if (
+    target instanceof HTMLElement &&
+    target.matches("section[data-tile]") &&
+    landing(target, null) !== target
+  ) {
     return null;
   }
 
@@ -283,7 +309,9 @@ const focusAt = (target: EventTarget | null) => {
   const tile = element?.closest("section[data-tile]")?.getAttribute("data-tile") ?? null;
   const cursor = element?.closest("[data-cursor]")?.getAttribute("data-cursor") ?? null;
 
-  return tile === null ? null : { tile, cursor: cursor !== null && isCursor(cursor) ? cursor : null };
+  return tile === null
+    ? null
+    : { tile, cursor: cursor !== null && isCursor(cursor) ? cursor : null };
 };
 
 /** Desk focus follows DOM focus: each time DOM focus enters an element inside a tile, by a click,
@@ -315,9 +343,15 @@ type Follow = {
 /** DOM focus follows desk focus: whenever the drawn focus, its tile's state or the layout changes and
  *  DOM focus is not in the focused tile, it lands where `landing` says. A click on a tile's title bar
  *  is the region's own to follow (`Layout.tsx`). */
-const useFollow = (area: { readonly current: HTMLDivElement | null }, { focus, cursor, live, layout }: Follow) =>
+const useFollow = (
+  area: { readonly current: HTMLDivElement | null },
+  { focus, cursor, live, layout }: Follow,
+) =>
   useEffect(() => {
-    const region = focus === null ? null : area.current?.querySelector<HTMLElement>(`section[data-tile="${focus}"]`);
+    const region =
+      focus === null
+        ? null
+        : area.current?.querySelector<HTMLElement>(`section[data-tile="${focus}"]`);
 
     if (region === null || region === undefined || region.contains(document.activeElement)) {
       return;
@@ -338,7 +372,9 @@ const Desk = (props: PageProps) => {
   const view = none || client === null ? null : optimisticState(client);
 
   const space =
-    view === null ? undefined : Option.getOrUndefined(Arr.findFirst(view.workspaces, (w) => w.n === client?.workspace));
+    view === null
+      ? undefined
+      : Option.getOrUndefined(Arr.findFirst(view.workspaces, (w) => w.n === client?.workspace));
 
   const area = useSize(send);
 
@@ -348,7 +384,9 @@ const Desk = (props: PageProps) => {
       : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === polite.tile));
 
   const focused =
-    view === null ? undefined : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === space?.focus));
+    view === null
+      ? undefined
+      : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === space?.focus));
 
   /** Where DOM focus last sat in a tile: the one answer both landings read (0165). */
   const cursor = (t: TezgahTile) => lastCursor(tie, t);
@@ -356,7 +394,8 @@ const Desk = (props: PageProps) => {
   useFollow(area, {
     focus: focused?.id ?? null,
     cursor: focused === undefined ? null : cursor(focused),
-    live: tileState(link, Option.getOrUndefined(Arr.findFirst(rows, (r) => r.id === focused?.id))).live,
+    live: tileState(link, Option.getOrUndefined(Arr.findFirst(rows, (r) => r.id === focused?.id)))
+      .live,
     layout: space === undefined ? "" : JSON.stringify(space.layout),
   });
 
@@ -393,12 +432,16 @@ const Desk = (props: PageProps) => {
           <Layout
             workspace={space}
             tiles={view.tiles}
-            state={(t) => tileState(link, Option.getOrUndefined(Arr.findFirst(rows, (r) => r.id === t.id)))}
+            state={(t) =>
+              tileState(link, Option.getOrUndefined(Arr.findFirst(rows, (r) => r.id === t.id)))
+            }
             asking={asked?.id ?? null}
             cursor={cursor}
             size={size}
             strips={size === null ? new Set() : fold(space, size)}
-            open={(tile) => send(WindowOwn.cases.focus.make({ tile: tile.id, cursor: tile.cursor }))}
+            open={(tile) =>
+              send(WindowOwn.cases.focus.make({ tile: tile.id, cursor: tile.cursor }))
+            }
           >
             {(tile) => <TileBody run={props.run} tile={tile} windowFor={props.windowFor} />}
           </Layout>
@@ -423,7 +466,9 @@ const Page = (props: PageProps) => {
   const view = client === null ? null : optimisticState(client);
 
   const named = (id: string) =>
-    view === null ? undefined : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === id));
+    view === null
+      ? undefined
+      : Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === id));
 
   // The status messages of the current burst, as one line (0504): a refusal, or a tile without focus
   // whose process ended. A refusal's words are those of the program its tile shows.
@@ -455,7 +500,10 @@ const Page = (props: PageProps) => {
         <h1>Removed</h1>
         <p>This window was removed</p>
         <p>Ask again to make a new key and wait for a new grant.</p>
-        <Button variant="primary" onClick={() => send(LinkMsg.cases.ask_again.make({ dial: dials + 1 }))}>
+        <Button
+          variant="primary"
+          onClick={() => send(LinkMsg.cases.ask_again.make({ dial: dials + 1 }))}
+        >
           Ask again
         </Button>
       </main>

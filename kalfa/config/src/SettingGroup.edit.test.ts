@@ -23,6 +23,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import {
   broken,
@@ -77,7 +78,9 @@ const third = { arbitrary: { runs: runsFor({ fast: 9, full: 34 }), size: 100 } }
 
 /** The places a key sits and the values each is set to, for one draw. */
 const cases = (draw: Draws) =>
-  [...positions(draw), ...valued(draw)].flatMap((p) => valuesFor(draw, p).map((value) => ({ p, value })));
+  [...positions(draw), ...valued(draw)].flatMap((p) =>
+    valuesFor(draw, p).map((value) => ({ p, value })),
+  );
 
 // Plants, one per class (run once, never kept), in internal/toml.ts and internal/edit.ts:
 // (a) build an assignment's path from its own key only, without its header's path: the key is not found and a second
@@ -99,7 +102,9 @@ it.effect.prop(
         const label = `${p.ids.join("")} ${p.names.path.join(".")} ${p.mode} in ${p.file}`;
         const answer = yield* doSet(groupFor(p), p.located.text, p.file, targetSetting(p), value);
 
-        expect(answer._tag, `${label}: ${answer._tag === "error" ? answer.message : ""}`).toBe("text");
+        expect(answer._tag, `${label}: ${answer._tag === "error" ? answer.message : ""}`).toBe(
+          "text",
+        );
         const text = answer._tag === "text" ? answer.text : "";
         const splice = spliceFor(p, value);
 
@@ -107,12 +112,16 @@ it.effect.prop(
           expect(text, `${label}: the value the file holds is no change`).toBe(p.located.text);
         } else {
           expect(text.slice(0, splice.pre.length), `${label}: the bytes before`).toBe(splice.pre);
-          expect(text.slice(text.length - splice.post.length), `${label}: the bytes after`).toBe(splice.post);
+          expect(text.slice(text.length - splice.post.length), `${label}: the bytes after`).toBe(
+            splice.post,
+          );
           expect(text.length, label).toBeGreaterThan(splice.pre.length + splice.post.length);
 
           const added = middle(text, splice);
 
-          expect(added.startsWith(splice.lead), `${label}: the new text starts with the key`).toBe(true);
+          expect(added.startsWith(splice.lead), `${label}: the new text starts with the key`).toBe(
+            true,
+          );
           // The value's own text: not empty, and on the one line.
           expect(added.slice(splice.lead.length), label).toMatch(/^[^\r\n]+$/u);
         }
@@ -149,12 +158,18 @@ for (const part of PARTS) {
           const group = groupFor(p);
           const answer = yield* doSet(group, p.located.text, p.file, targetSetting(p), value);
 
-          expect(answer._tag, `${label}: ${answer._tag === "error" ? answer.message : ""}`).toBe("text");
+          expect(answer._tag, `${label}: ${answer._tag === "error" ? answer.message : ""}`).toBe(
+            "text",
+          );
           const text = answer._tag === "text" ? answer.text : "";
           const splice = spliceFor(p, value);
           const name = p.names.path.join(".");
 
-          const exit = yield* startOn(group, p.app, p.file === "repo" ? { repo: text } : { user: text });
+          const exit = yield* startOn(
+            group,
+            p.app,
+            p.file === "repo" ? { repo: text } : { user: text },
+          );
 
           expect(exit._tag, label).toBe("Success");
 
@@ -198,7 +213,10 @@ const approver = Setting.make("delivery.approver", Approver).pipe(
   Setting.withDescription("Who may approve a change request."),
 );
 
-const carry = Setting.make("delivery.carry", Schema.Struct({ rule: Approver, days: Schema.Int })).pipe(
+const carry = Setting.make(
+  "delivery.carry",
+  Schema.Struct({ rule: Approver, days: Schema.Int }),
+).pipe(
   Setting.withDefault({ rule: "people", days: 3 }),
   Setting.withDescription("Who carries a rule over, and for how long."),
 );
@@ -237,41 +255,51 @@ const around = (before: string, after: string) => TICKET.replace(before, after);
 
 // Scenario: the one file the ticket describes, with the exact bytes each call must give. Plant: write the answer from
 // the parsed document with the serializer, so the comments and the inline table's spacing go: red.
-it.effect("scenario: E1 the ticket's file gives exactly the expected text for a set and for a remove", () =>
-  Effect.gen(function* () {
-    const edit = SettingGroup.edit(Demo, TICKET, "repo");
+it.effect(
+  "scenario: E1 the ticket's file gives exactly the expected text for a set and for a remove",
+  () =>
+    Effect.gen(function* () {
+      const edit = SettingGroup.edit(Demo, TICKET, "repo");
 
-    // Only the value's text changes: the comment, its three spaces and every other line are the same bytes.
-    expect(yield* edit.set(approver, "owner")).toBe(around('approver = "people"', 'approver = "owner"'));
+      // Only the value's text changes: the comment, its three spaces and every other line are the same bytes.
+      expect(yield* edit.set(approver, "owner")).toBe(
+        around('approver = "people"', 'approver = "owner"'),
+      );
 
-    // A comment inside a replaced array stays, on the line above its key.
-    expect(yield* edit.set(labels, ["x"])).toBe(
-      around('labels = [\n  "a",   # first\n  "b",\n]', '# first\nlabels = [ "x" ]'),
-    );
+      // A comment inside a replaced array stays, on the line above its key.
+      expect(yield* edit.set(labels, ["x"])).toBe(
+        around('labels = [\n  "a",   # first\n  "b",\n]', '# first\nlabels = [ "x" ]'),
+      );
 
-    // The inline table is replaced by one inline table, and its comment stays.
-    expect(yield* edit.set(carry, { rule: "owner", days: 5 })).toBe(
-      around('carry = { rule = "people", days = 3 }', 'carry = { rule = "owner", days = 5 }'),
-    );
+      // The inline table is replaced by one inline table, and its comment stays.
+      expect(yield* edit.set(carry, { rule: "owner", days: 5 })).toBe(
+        around('carry = { rule = "people", days = 3 }', 'carry = { rule = "owner", days = 5 }'),
+      );
 
-    // A removed key takes only its assignment: the comment after it, the line break and the blank lines stay.
-    expect(yield* edit.remove(port)).toBe(around("port = 4100", ""));
-    expect(yield* edit.remove(labels)).toBe(around('labels = [\n  "a",   # first\n  "b",\n]', "# first\n"));
+      // A removed key takes only its assignment: the comment after it, the line break and the blank lines stay.
+      expect(yield* edit.remove(port)).toBe(around("port = 4100", ""));
+      expect(yield* edit.remove(labels)).toBe(
+        around('labels = [\n  "a",   # first\n  "b",\n]', "# first\n"),
+      );
 
-    // A key the file lacks goes on a line of its own at the end of its table, before the blank line that ends it.
-    const lacking = around('approver = "people"   # the default\n', "");
+      // A key the file lacks goes on a line of its own at the end of its table, before the blank line that ends it.
+      const lacking = around('approver = "people"   # the default\n', "");
 
-    expect(yield* SettingGroup.edit(Demo, lacking, "repo").set(approver, "robots")).toBe(
-      lacking.replace("]\n\n[instance]", ']\napprover = "robots"\n\n[instance]'),
-    );
-  }),
+      expect(yield* SettingGroup.edit(Demo, lacking, "repo").set(approver, "robots")).toBe(
+        lacking.replace("]\n\n[instance]", ']\napprover = "robots"\n\n[instance]'),
+      );
+    }),
 );
 
 // ---------------------------------------------------------------------------------------------
 // E4, remove takes out one key
 // ---------------------------------------------------------------------------------------------
 
-const started = Effect.fnUntraced(function* (position: Position, mode: Position["mode"], files: Files) {
+const started = Effect.fnUntraced(function* (
+  position: Position,
+  mode: Position["mode"],
+  files: Files,
+) {
   const exit = yield* startOn(groupFor(position, mode), position.app, files);
 
   expect(exit._tag, `${position.names.path.join(".")}: the start`).toBe("Success");
@@ -280,7 +308,11 @@ const started = Effect.fnUntraced(function* (position: Position, mode: Position[
 });
 
 /** The value a start reads for a setting, a live one yielded, and where it came from. */
-const readBack = Effect.fnUntraced(function* (position: Position, mode: Position["mode"], files: Files) {
+const readBack = Effect.fnUntraced(function* (
+  position: Position,
+  mode: Position["mode"],
+  files: Files,
+) {
   const found = yield* started(position, mode, files);
   const name = position.names.path.join(".");
   const read = found.values[field(name)];
@@ -308,12 +340,21 @@ it.effect.prop(
         // A required setting has no default to read once its key is gone.
         const mode = p.mode === "required" ? "restart" : p.mode;
         const label = `${p.ids.join("")} ${p.names.path.join(".")} ${mode} in ${p.file}`;
-        const answer = yield* doRemove(groupFor(p, mode), p.located.text, p.file, targetSetting(p, mode));
+        const answer = yield* doRemove(
+          groupFor(p, mode),
+          p.located.text,
+          p.file,
+          targetSetting(p, mode),
+        );
 
         expect(mustText(answer), label).toBe(want);
 
         // Without the key in either file the setting reads its default; with it in the other file, from there.
-        const fallback = yield* readBack(p, mode, p.file === "repo" ? { repo: want } : { user: want });
+        const fallback = yield* readBack(
+          p,
+          mode,
+          p.file === "repo" ? { repo: want } : { user: want },
+        );
 
         expect(plain(fallback.value), `${label}: the default`).toEqual(plain(FALLBACK[p.kind]));
         expect(fallback.origin, label).toEqual(Origin.cases.default.make({}));
@@ -322,7 +363,9 @@ it.effect.prop(
         const kept = yield* readBack(p, mode, { [p.file]: want, [next]: sibling(p) });
 
         expect(plain(kept.value), `${label}: the next source`).toEqual(plain(OLD[p.kind].value));
-        expect(kept.origin, label).toEqual(Origin.cases.file.make({ file: fileName(p.app, next), line: 2 }));
+        expect(kept.origin, label).toEqual(
+          Origin.cases.file.make({ file: fileName(p.app, next), line: 2 }),
+        );
 
         reach.mark(...p.ids);
       }
@@ -381,10 +424,14 @@ it.effect.prop(
               expect(names(words, scene.app, place), `${label}: names ${place}`).toBe(true);
             }
 
-            expect(names(words, scene.app, scene.file), `${label}: not the file it was refused in`).toBe(false);
-            expect(words.includes(variable(scene.app, scene.target.name)), `${label}: its variable`).toBe(
-              !scene.fileOnly,
-            );
+            expect(
+              names(words, scene.app, scene.file),
+              `${label}: not the file it was refused in`,
+            ).toBe(false);
+            expect(
+              words.includes(variable(scene.app, scene.target.name)),
+              `${label}: its variable`,
+            ).toBe(!scene.fileOnly);
           }
         }
 
@@ -505,7 +552,9 @@ it.effect.prop(
         const value = draw.values[p.kind];
         const group = groupFor(p, "restart");
         const set = spliceFor(p, value);
-        const changed = mustText(yield* doSet(group, p.located.text, p.file, targetSetting(p, "restart"), value));
+        const changed = mustText(
+          yield* doSet(group, p.located.text, p.file, targetSetting(p, "restart"), value),
+        );
 
         if (set !== "same") {
           expect(
@@ -514,17 +563,29 @@ it.effect.prop(
           ).toBe(true);
         }
 
-        const read = yield* readBack(p, "restart", p.file === "repo" ? { repo: changed } : { user: changed });
+        const read = yield* readBack(
+          p,
+          "restart",
+          p.file === "repo" ? { repo: changed } : { user: changed },
+        );
 
         expect(plain(read.value), `${label}: a start reads the new value`).toEqual(plain(value));
 
-        const gone = mustText(yield* doRemove(group, p.located.text, p.file, targetSetting(p, "restart")));
+        const gone = mustText(
+          yield* doRemove(group, p.located.text, p.file, targetSetting(p, "restart")),
+        );
 
         expect(gone, `${label}: the bad key goes`).toBe(removed(p));
 
-        const fallback = yield* readBack(p, "restart", p.file === "repo" ? { repo: gone } : { user: gone });
+        const fallback = yield* readBack(
+          p,
+          "restart",
+          p.file === "repo" ? { repo: gone } : { user: gone },
+        );
 
-        expect(plain(fallback.value), `${label}: a start reads the default`).toEqual(plain(FALLBACK[p.kind]));
+        expect(plain(fallback.value), `${label}: a start reads the default`).toEqual(
+          plain(FALLBACK[p.kind]),
+        );
       }
 
       expect(own).toHaveLength(4);
@@ -636,12 +697,16 @@ it.effect.prop(
         }
 
         // A remove may refuse as well: either way, no secret is printed.
-        for (const found of [asked, yield* doRemove(scene.group, scene.text, scene.file, scene.target)]) {
+        for (const found of [
+          asked,
+          yield* doRemove(scene.group, scene.text, scene.file, scene.target),
+        ]) {
           if (found._tag === "error") {
             for (const form of forms(draw.secret)) {
-              expect(found.printed.includes(form), `${scene.name}: ${found.reason} holds the secret as ${form}`).toBe(
-                false,
-              );
+              expect(
+                found.printed.includes(form),
+                `${scene.name}: ${found.reason} holds the secret as ${form}`,
+              ).toBe(false);
             }
           }
         }

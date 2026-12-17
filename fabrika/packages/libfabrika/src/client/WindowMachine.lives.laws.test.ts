@@ -6,6 +6,7 @@ import * as Match from "effect/Match";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { ExitReason } from "../processes/ExitReason.ts";
 import { loose, NAMES, opts } from "./WindowMachine.test-support.ts";
 import { BRAIN_BY, follow, follows } from "./WindowMachineFollow.test-support.ts";
@@ -54,7 +55,11 @@ const pairedDownPhases = (names: ReturnType<typeof follow>["names"]) => {
           expect(restartedAt, `${said} needs a trusted restart`).toBeGreaterThan(0);
           expect(restartedAt, `${said} follows a restart before the exit`).toBeLessThan(ended.rev);
           expect(downed.has(pid), `${said} must be unique`).toBe(false);
-          const phase = ExitReason.matchOrElse(ended.reason, { crashed: ({ phase }) => phase }, () => null);
+          const phase = ExitReason.matchOrElse(
+            ended.reason,
+            { crashed: ({ phase }) => phase },
+            () => null,
+          );
           expect(phase, `${said} needs a crashed exit`).not.toBeNull();
           expect(body.reason, `${said} copies its crash phase`).toBe(phase);
           downed.add(pid);
@@ -73,7 +78,15 @@ const isDownFact = Match.type<{ readonly _tag: string }>().pipe(
   Match.orElse(() => false),
 );
 
-const choice = (brain: number, aux: number, pick = 0) => ({ brain, aux, pick, move: 0, ms: 0, word: "pinned", cut: 0 });
+const choice = (brain: number, aux: number, pick = 0) => ({
+  brain,
+  aux,
+  pick,
+  move: 0,
+  ms: 0,
+  word: "pinned",
+  cut: 0,
+});
 const placeNext = choice(2, 1);
 const endNormally = choice(0, 0);
 const crashStep = choice(0, 3);
@@ -114,12 +127,19 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             } else if (f._tag === "restarted") {
               const prev = facts[i - 1];
               expect(
-                prev?.by === BRAIN_BY && prev._tag === "started" && loose(prev.body).process === body.process,
+                prev?.by === BRAIN_BY &&
+                  prev._tag === "started" &&
+                  loose(prev.body).process === body.process,
                 `${name}'s restart of ${String(body.process)} follows the brain's own started of it`,
               ).toBe(true);
-              expect(before, `${name}'s restart of ${String(body.process)} has a brain life before it`).not.toBeNull();
+              expect(
+                before,
+                `${name}'s restart of ${String(body.process)} has a brain life before it`,
+              ).not.toBeNull();
               const after = Predicate.hasProperty(f.body, "after") ? f.body.after : undefined;
-              expect(after, `${name}'s restart of ${String(body.process)} is after ${before}`).toBe(before);
+              expect(after, `${name}'s restart of ${String(body.process)} is after ${before}`).toBe(
+                before,
+              );
               seen.plain += forgedBefore ? 0 : 1;
               seen.forged += forgedBefore ? 1 : 0;
             }
@@ -130,8 +150,13 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     );
 
     expect(seen.plain, "brain restarts with no forged start behind them").toBeGreaterThan(0);
-    expect(seen.forged, "brain restarts with another writer's start since the previous life").toBeGreaterThan(0);
-    expect(seen.first, "first brain lives with another writer's start before them").toBeGreaterThan(0);
+    expect(
+      seen.forged,
+      "brain restarts with another writer's start since the previous life",
+    ).toBeGreaterThan(0);
+    expect(seen.first, "first brain lives with another writer's start before them").toBeGreaterThan(
+      0,
+    );
   });
 
   it("S10 property: the walk's brain writes each restart's reason as the supervisor does: restart when the life before it did not crash, and when it crashed either restart or that crash's phase, never any other word", () => {
@@ -153,7 +178,9 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
             if (f._tag === "exited") {
               exits.set(String(body.process), Schema.decodeUnknownSync(ExitReason)(body.reason));
             } else if (f._tag === "restarted") {
-              const after = String(Predicate.hasProperty(f.body, "after") ? f.body.after : undefined);
+              const after = String(
+                Predicate.hasProperty(f.body, "after") ? f.body.after : undefined,
+              );
               const exit = exits.get(after);
               const said = `${name}'s restart of ${String(body.process)} after ${after}`;
               expect(exit, `${said} has that life's exit before it`).toBeDefined();
@@ -165,9 +192,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
                 kill: () => null,
                 crashed: ({ phase }) => phase,
               });
-              expect(crashed === null ? ["restart"] : ["restart", crashed], `${said} gives its reason`).toContain(
-                reason,
-              );
+              expect(
+                crashed === null ? ["restart"] : ["restart", crashed],
+                `${said} gives its reason`,
+              ).toContain(reason);
 
               if (crashed === null) {
                 seen.notCrashed++;
@@ -186,8 +214,13 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     expect(seen.notCrashed, "restarts after a normal, shutdown or kill exit").toBeGreaterThan(0);
     expect(seen.askedAfterCrash, "restarts a person asked for after a crash").toBeGreaterThan(0);
     expect(seen.step, "restarts after a step crash, with its phase").toBeGreaterThan(0);
-    expect(seen.saved_letter, "restarts after a saved_letter crash, with its phase").toBeGreaterThan(0);
-    expect(seen.interrupted, "restarts after an interrupted crash, with its phase").toBeGreaterThan(0);
+    expect(
+      seen.saved_letter,
+      "restarts after a saved_letter crash, with its phase",
+    ).toBeGreaterThan(0);
+    expect(seen.interrupted, "restarts after an interrupted crash, with its phase").toBeGreaterThan(
+      0,
+    );
   });
 
   it("S11 property: each brain down uniquely follows the newest life's trusted restart and crashed exit, and copies its phase", () => {
@@ -212,7 +245,10 @@ describe("P18 slice 2: a tile monitors its process and follows the restart", () 
     { label: "a first-life crash", tape: [crashStep, tryDown] },
     { label: "a normal exit", tape: [...restartedLife, endNormally, tryDown] },
     { label: "a live successor", tape: [...endedRestartedLife, placeNext, tryDown] },
-    { label: "a normally ended successor", tape: [...endedRestartedLife, placeNext, endNormally, tryDown] },
+    {
+      label: "a normally ended successor",
+      tape: [...endedRestartedLife, placeNext, endNormally, tryDown],
+    },
   ])("scenario: S11 emits no down for $label", ({ tape }) => {
     const { names } = follow(tape, () => {});
     const downs = [...names.values()].flat().filter((f) => f.by === BRAIN_BY && isDownFact(f));

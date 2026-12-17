@@ -1,5 +1,6 @@
 // P12, fabrika/. Corrupt saved rows at each synchronous decoder in the changed record files.
 import { DatabaseSync } from "node:sqlite";
+
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -9,6 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type { Sql } from "../Sql.ts";
 import { Archive } from "./Archive.ts";
@@ -80,13 +82,17 @@ for (const reader of ["span", "seq", "state", "kept", "deleted", "rolled"] as co
           }
 
           if (reader === "deleted") {
-            db.prepare("UPDATE content SET state='deleted', at=?, \"by\"='actor', reason='requested'").run(
-              `bad-${text}`,
-            );
+            db.prepare(
+              "UPDATE content SET state='deleted', at=?, \"by\"='actor', reason='requested'",
+            ).run(`bad-${text}`);
           }
 
           if (reader === "rolled") {
-            db.prepare("INSERT INTO rolled (one,part,next,bytes) VALUES (1,?,?,?)").run(`bad-${text}`, "spans/1", 1);
+            db.prepare("INSERT INTO rolled (one,part,next,bytes) VALUES (1,?,?,?)").run(
+              `bad-${text}`,
+              "spans/1",
+              1,
+            );
           }
 
           corrupt = true;

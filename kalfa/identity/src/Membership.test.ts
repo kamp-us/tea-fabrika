@@ -2,6 +2,7 @@
 // answers the wrong revision, and U4 conflicts on every append. They run in memory on every pull request, on stand-ins over the memory log.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Stream } from "effect";
+
 import * as Change from "./Change.ts";
 import {
   bookStep,
@@ -130,11 +131,17 @@ it.effect.prop(
           const viewed = yield* Effect.exit(membership.view);
           const submitted = yield* Effect.exit(membership.submit(valid));
 
-          expect(unavailability(viewed)?.reason._tag, `${cls}: view, try ${attempt}`).toBe("BadRow");
-          expect(unavailability(submitted)?.reason._tag, `${cls}: submit, try ${attempt}`).toBe("BadRow");
+          expect(unavailability(viewed)?.reason._tag, `${cls}: view, try ${attempt}`).toBe(
+            "BadRow",
+          );
+          expect(unavailability(submitted)?.reason._tag, `${cls}: submit, try ${attempt}`).toBe(
+            "BadRow",
+          );
         }
 
-        expect((yield* log.read(MemoryLogHead)).length, `${cls}: nothing more is kept`).toBe(good.length + 1);
+        expect((yield* log.read(MemoryLogHead)).length, `${cls}: nothing more is kept`).toBe(
+          good.length + 1,
+        );
 
         // A new service, so its stream's own catch-up meets the broken change.
         const fresh = yield* Membership.make.pipe(Effect.provideService(MembershipLog, log));
@@ -148,7 +155,9 @@ it.effect.prop(
           Effect.exit,
         );
 
-        expect(unavailability(streamed)?.reason._tag, `${cls}: changes fails BadRow`).toBe("BadRow");
+        expect(unavailability(streamed)?.reason._tag, `${cls}: changes fails BadRow`).toBe(
+          "BadRow",
+        );
         expect(
           seen.map((project) => project.revision),
           `${cls}: changes gave every good project first`,
@@ -163,8 +172,13 @@ it.effect.prop(
         const right = 1;
 
         expect(message, `off by ${off}: it dies naming the right revision`).toContain(`${right}`);
-        expect(message, `off by ${off}: and the one the log answered`).toContain(`${Math.max(0, right + off)}`);
-        expect(Exit.isFailure(exit) && unavailability(exit) === undefined, `off by ${off}: a defect`).toBe(true);
+        expect(message, `off by ${off}: and the one the log answered`).toContain(
+          `${Math.max(0, right + off)}`,
+        );
+        expect(
+          Exit.isFailure(exit) && unavailability(exit) === undefined,
+          `off by ${off}: a defect`,
+        ).toBe(true);
       }
     }),
   { arbitrary: { runs: 50, seed: SEED } },
@@ -187,7 +201,9 @@ it.effect(
       const signed = items[0]?.signed ?? fail();
 
       const always = counts();
-      const { inner, membership } = yield* serviceOver((log) => conflictingLog(log, Number.POSITIVE_INFINITY, always));
+      const { inner, membership } = yield* serviceOver((log) =>
+        conflictingLog(log, Number.POSITIVE_INFINITY, always),
+      );
       const exit = yield* Effect.exit(membership.submit(signed));
 
       expect(defectMessage(exit), "it dies").toBeDefined();
@@ -198,7 +214,10 @@ it.effect(
       const cleared = yield* serviceOver((log) => conflictingLog(log, 7, seven));
       const landed = yield* Effect.exit(cleared.membership.submit(signed));
 
-      expect(Exit.isSuccess(landed) && landed.value, "a conflict that clears on the 8th try lands").toBe(1);
+      expect(
+        Exit.isSuccess(landed) && landed.value,
+        "a conflict that clears on the 8th try lands",
+      ).toBe(1);
       expect(seven.append, "on the 8th append").toBe(8);
       expect(
         (yield* cleared.inner.read(MemoryLogHead)).map((each) => bytesOf(each.signed)),

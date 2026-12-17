@@ -42,6 +42,7 @@ import {
 } from "effect";
 import * as PubSub from "effect/PubSub";
 import { TestClock } from "effect/testing";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import {
@@ -103,7 +104,9 @@ const linesFor = (spec: Spec, choice: number): ReadonlyArray<string> =>
 
 /** A TOML file: `pad` comment lines, then each setting a choice gives, with its table. A one-word name sits before every table. */
 const render = (specs: ReadonlyArray<Spec>, choices: ReadonlyArray<number>, pad: number) => {
-  const held = specs.flatMap((spec, n) => ((choices[n] ?? 0) === 0 ? [] : [{ spec, choice: choices[n] ?? 0 }]));
+  const held = specs.flatMap((spec, n) =>
+    (choices[n] ?? 0) === 0 ? [] : [{ spec, choice: choices[n] ?? 0 }],
+  );
   const lines = Array.from({ length: pad }, (_, n) => `# note ${n}`);
 
   for (const { spec, choice } of held) {
@@ -114,7 +117,10 @@ const render = (specs: ReadonlyArray<Spec>, choices: ReadonlyArray<number>, pad:
 
   for (const { spec, choice } of held) {
     if (spec.table !== undefined) {
-      lines.push(`[${spec.kind === "table" ? named(spec) : spec.table}]`, ...linesFor(spec, choice));
+      lines.push(
+        `[${spec.kind === "table" ? named(spec) : spec.table}]`,
+        ...linesFor(spec, choice),
+      );
     }
   }
 
@@ -130,8 +136,16 @@ type File = "repo" | "user";
 const FILES: ReadonlyArray<File> = ["repo", "user"];
 
 const places = (app: string) => ({
-  repo: { dir: `${ROOT}/.${app}`, path: `${ROOT}/.${app}/${app}.toml`, name: `.${app}/${app}.toml` },
-  user: { dir: `${HOME}/.${app}`, path: `${HOME}/.${app}/${app}.toml`, name: `~/.${app}/${app}.toml` },
+  repo: {
+    dir: `${ROOT}/.${app}`,
+    path: `${ROOT}/.${app}/${app}.toml`,
+    name: `.${app}/${app}.toml`,
+  },
+  user: {
+    dir: `${HOME}/.${app}`,
+    path: `${HOME}/.${app}/${app}.toml`,
+    name: `~/.${app}/${app}.toml`,
+  },
 });
 
 interface Scene {
@@ -183,7 +197,8 @@ interface Rig {
 
 const environment = (vars: Readonly<Record<string, string>> = {}) => ({ HOME, ...vars });
 
-const said = (line: Line) => (Array.isArray(line.message) ? line.message.join(" ") : String(line.message));
+const said = (line: Line) =>
+  Array.isArray(line.message) ? line.message.join(" ") : String(line.message);
 
 /** Whether a value is a live field's `changes`: a Stream that cannot fail and needs nothing. */
 const isChanges = (value: unknown): value is Stream.Stream<unknown> => Stream.isStream(value);
@@ -203,9 +218,9 @@ const isReading = (value: unknown): value is Effect.Effect<unknown> => Effect.is
 const collect = Effect.fnUntraced(function* (scope: Scope.Scope, reading: unknown) {
   const list: Array<unknown> = [];
 
-  yield* Stream.runForEach(changesFrom(reading), (value) => Effect.sync(() => void list.push(value))).pipe(
-    Effect.forkIn(scope),
-  );
+  yield* Stream.runForEach(changesFrom(reading), (value) =>
+    Effect.sync(() => void list.push(value)),
+  ).pipe(Effect.forkIn(scope));
 
   for (let left = 1000; left > 0 && list.length === 0; left--) {
     yield* Effect.yieldNow;
@@ -223,13 +238,19 @@ const boot = Effect.fnUntraced(function* (group: Group, scene: Scene = {}) {
   const logs: Array<Line> = [];
   const spans: Array<Tracer.NativeSpan> = [];
 
-  const folders = [ROOT, HOME, ...FILES.flatMap((file) => (scene.folders?.[file] === false ? [] : [site[file].dir]))];
+  const folders = [
+    ROOT,
+    HOME,
+    ...FILES.flatMap((file) => (scene.folders?.[file] === false ? [] : [site[file].dir])),
+  ];
 
   const files = Object.fromEntries(
     FILES.flatMap((file) => {
       const text = scene.texts?.[file];
 
-      return text === undefined || scene.folders?.[file] === false ? [] : [[site[file].path, text] as const];
+      return text === undefined || scene.folders?.[file] === false
+        ? []
+        : [[site[file].path, text] as const];
     }),
   );
 
@@ -265,9 +286,11 @@ const boot = Effect.fnUntraced(function* (group: Group, scene: Scene = {}) {
 
   const system = Layer.merge(Recorder.layer(FileSystem.FileSystem, disk.fileSystem), Path.layer);
 
-  const layer = SettingGroup.layer(group, { version: VERSION, repo: ROOT, flags: scene.flags ?? {} }).pipe(
-    Layer.provideMerge(system),
-  );
+  const layer = SettingGroup.layer(group, {
+    version: VERSION,
+    repo: ROOT,
+    flags: scene.flags ?? {},
+  }).pipe(Layer.provideMerge(system));
 
   const context = yield* Layer.buildWithScope(layer, scope).pipe(
     Effect.provide(Logger.layer([logger])),
@@ -288,7 +311,17 @@ const boot = Effect.fnUntraced(function* (group: Group, scene: Scene = {}) {
     }
   }
 
-  const rig: Rig = { group, app, disk, scope, context, logs, spans, seen, window: scene.window ?? WINDOW };
+  const rig: Rig = {
+    group,
+    app,
+    disk,
+    scope,
+    context,
+    logs,
+    spans,
+    seen,
+    window: scene.window ?? WINDOW,
+  };
 
   return rig;
 });
@@ -296,7 +329,10 @@ const boot = Effect.fnUntraced(function* (group: Group, scene: Scene = {}) {
 /** The scheduler turns the follower may take between an event reaching it and its timer being set. */
 const TURNS = 10;
 
-const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, { discard: true, concurrency: 1 });
+const turns = Effect.forEach(Array.from({ length: TURNS }), () => Effect.yieldNow, {
+  discard: true,
+  concurrency: 1,
+});
 
 /** Lets every event the disk has given reach the layer's fiber, which then waits out its window on the clock. */
 const settle = (rig: Rig) =>
@@ -309,7 +345,8 @@ const settle = (rig: Rig) =>
   });
 
 /** Settles, moves the clock past the window, and lets the layer read, resolve and publish. */
-const flush = (rig: Rig) => settle(rig).pipe(Effect.andThen(TestClock.adjust(rig.window)), Effect.andThen(turns));
+const flush = (rig: Rig) =>
+  settle(rig).pipe(Effect.andThen(TestClock.adjust(rig.window)), Effect.andThen(turns));
 
 /** Settles, then moves the clock less than a window: the burst goes on. */
 const pause = (rig: Rig, millis = 10) =>
@@ -318,7 +355,10 @@ const pause = (rig: Rig, millis = 10) =>
 /** The value of each field now: a live field read, a restart field as it is. */
 const reads = (rig: Rig) =>
   Effect.gen(function* () {
-    const values: Readonly<Record<string, unknown>> = yield* Effect.provideContext(rig.group, rig.context);
+    const values: Readonly<Record<string, unknown>> = yield* Effect.provideContext(
+      rig.group,
+      rig.context,
+    );
     const now: Record<string, unknown> = {};
 
     for (const [name, value] of Object.entries(values)) {
@@ -362,7 +402,9 @@ const modelFrom = (scene: Scene): Model => {
   return {
     folders,
     texts: Object.fromEntries(
-      Object.entries(scene.texts ?? {}).filter(([file]) => folders[file === "repo" ? "repo" : "user"]),
+      Object.entries(scene.texts ?? {}).filter(
+        ([file]) => folders[file === "repo" ? "repo" : "user"],
+      ),
     ),
   };
 };
@@ -386,7 +428,12 @@ type Intent = typeof Intent.Type;
  * Does one move to one file: an intent is read against the file as it is now, so each is possible where it is made. It says
  * what it came to: `edit` a file in place, `replace` it by a rename over it, `create` it, `create by rename`, or `remove` it.
  */
-const apply = (rig: Rig, specs: ReadonlyArray<Spec>, model: Model, intent: Intent): Effect.Effect<string> =>
+const apply = (
+  rig: Rig,
+  specs: ReadonlyArray<Spec>,
+  model: Model,
+  intent: Intent,
+): Effect.Effect<string> =>
   Effect.gen(function* () {
     const site = places(rig.app)[intent.file];
     const present = model.texts[intent.file] !== undefined;
@@ -420,7 +467,10 @@ const Script = Schema.Array(Intent).check(Schema.isMaxLength(6));
 const Assign = Choices;
 
 /** The moves every run makes whatever it generated, so each class of change is reached: in place, over a rename, a file made, a file removed, a comment-only change, a value moved from the user file to the repo file. */
-const tour = (first: ReadonlyArray<number>, second: ReadonlyArray<number>): ReadonlyArray<Intent> => [
+const tour = (
+  first: ReadonlyArray<number>,
+  second: ReadonlyArray<number>,
+): ReadonlyArray<Intent> => [
   ...FILES.flatMap((file) => [
     { file, move: "edit" as const, choices: first, pad: 0 },
     { file, move: "edit" as const, choices: first, pad: 1 },
@@ -468,8 +518,14 @@ const walkWith = Effect.fnUntraced(function* <S>(
 
   const model = modelFrom(scene);
   const live = group.settings.filter((s) => s.live);
-  const start = yield* fresh(group, { ...scene, texts: { ...model.texts }, folders: { ...model.folders } });
-  const expected = Object.fromEntries(live.map((s) => [fieldOfName(s.name), [start.now[fieldOfName(s.name)]]]));
+  const start = yield* fresh(group, {
+    ...scene,
+    texts: { ...model.texts },
+    folders: { ...model.folders },
+  });
+  const expected = Object.fromEntries(
+    live.map((s) => [fieldOfName(s.name), [start.now[fieldOfName(s.name)]]]),
+  );
   const reached = new Set<string>();
   let before = start.now;
 
@@ -479,7 +535,11 @@ const walkWith = Effect.fnUntraced(function* <S>(
     reached.add(done);
     yield* flush(rig);
 
-    const oracle = yield* fresh(group, { ...scene, texts: { ...model.texts }, folders: { ...model.folders } });
+    const oracle = yield* fresh(group, {
+      ...scene,
+      texts: { ...model.texts },
+      folders: { ...model.folders },
+    });
     const now = yield* reads(rig);
     const origins = yield* originsNow(rig);
 
@@ -496,7 +556,9 @@ const walkWith = Effect.fnUntraced(function* <S>(
       expect(origins[s.name], `${s.name}'s origin after ${done}`).toEqual(oracle.origins[s.name]);
     }
 
-    if (live.every((s) => Equal.equals(oracle.now[fieldOfName(s.name)], before[fieldOfName(s.name)]))) {
+    if (
+      live.every((s) => Equal.equals(oracle.now[fieldOfName(s.name)], before[fieldOfName(s.name)]))
+    ) {
       reached.add("same");
     }
 
@@ -558,7 +620,9 @@ describe("V1 a live setting follows its files", () => {
           const specs = specsFrom(shape);
           const reachedKinds = new Set<Kind>();
 
-          yield* walk(groupFrom(shape.app, specs), specs, walked, { texts: { repo: render(specs, walked.first, 0) } });
+          yield* walk(groupFrom(shape.app, specs), specs, walked, {
+            texts: { repo: render(specs, walked.first, 0) },
+          });
 
           // A number, a table and an array are each compared by what they hold, so each kind is walked alone in every run.
           for (const kind of ["number", "table", "array"] as const) {
@@ -674,7 +738,10 @@ describe("FO5 a live file-only setting", () => {
             const error = failure[0];
 
             expect(failure, `${order}: the start with its variable fails once`).toHaveLength(1);
-            expect(Schema.is(SettingGroup.SettingsError)(error), `${order}: with a SettingsError`).toBe(true);
+            expect(
+              Schema.is(SettingGroup.SettingsError)(error),
+              `${order}: with a SettingsError`,
+            ).toBe(true);
 
             if (Schema.is(SettingGroup.SettingsError)(error)) {
               expect(error.reason, error.message).toBe("scope");
@@ -692,8 +759,12 @@ describe("FO5 a live file-only setting", () => {
 
         for (const order of ["before live", "after live"]) {
           expect(reached.has(`walked ${order}`), `a run walks ${order}`).toBe(true);
-          expect(reached.has(`stopped ${order} held`), `a run stops ${order} with a file`).toBe(true);
-          expect(reached.has(`stopped ${order} empty`), `a run stops ${order} with no file`).toBe(true);
+          expect(reached.has(`stopped ${order} held`), `a run stops ${order} with a file`).toBe(
+            true,
+          );
+          expect(reached.has(`stopped ${order} empty`), `a run stops ${order} with no file`).toBe(
+            true,
+          );
         }
       }),
     check,
@@ -713,7 +784,12 @@ const Dig = Schema.Struct({
 type Dig = typeof Dig.Type;
 
 /** A folder move picked from the folder as it is now: where it is, `drop` removes it with its file, `make` changes the file in place, and `bounce` removes the folder, makes it again and writes the file in it, all before the clock moves; where it is not, any of them makes the folder with the file in it. */
-const dig = (rig: Rig, specs: ReadonlyArray<Spec>, model: Model, step: Dig): Effect.Effect<string> =>
+const dig = (
+  rig: Rig,
+  specs: ReadonlyArray<Spec>,
+  model: Model,
+  step: Dig,
+): Effect.Effect<string> =>
   Effect.gen(function* () {
     const site = places(rig.app)[step.file];
     const text = render(specs, step.choices, 0);
@@ -773,7 +849,11 @@ describe("V2 a folder that comes and goes", () => {
           const steps = [
             ...digging.script,
             ...FILES.flatMap((file) =>
-              (["drop", "make", "drop", "make"] as const).map((move) => ({ file, move, choices: digging.first })),
+              (["drop", "make", "drop", "make"] as const).map((move) => ({
+                file,
+                move,
+                choices: digging.first,
+              })),
             ),
             // A folder removed and made again inside one window, then a later write, which must still be followed. The user
             // file is tried with no repo folder, so the repo file does not hide what the user file gives.
@@ -785,7 +865,11 @@ describe("V2 a folder that comes and goes", () => {
           ];
 
           // Each run starts with both folders missing, with both there, and as generated.
-          for (const start of [{ repo: false, user: false }, { repo: true, user: true }, digging.start]) {
+          for (const start of [
+            { repo: false, user: false },
+            { repo: true, user: true },
+            digging.start,
+          ]) {
             const texts = {
               ...(start.repo ? { repo: render(specs, digging.second, 0) } : {}),
               ...(start.user ? { user: render(specs, digging.second, 0) } : {}),
@@ -919,8 +1003,16 @@ describe("V3 a burst is read once", () => {
 
 const refusing = (app: string) =>
   makeGroup(app, [
-    Setting.make("a.one", Port).pipe(Setting.withDefault(DEFAULT), Setting.withDescription("One."), Setting.live),
-    Setting.make("b.two", Port).pipe(Setting.withDefault(DEFAULT), Setting.withDescription("Two."), Setting.live),
+    Setting.make("a.one", Port).pipe(
+      Setting.withDefault(DEFAULT),
+      Setting.withDescription("One."),
+      Setting.live,
+    ),
+    Setting.make("b.two", Port).pipe(
+      Setting.withDefault(DEFAULT),
+      Setting.withDescription("Two."),
+      Setting.live,
+    ),
     // Required: nothing sets it but the repo file.
     Setting.make("c.must", Port).pipe(Setting.withDescription("Needed.")),
     Setting.make("d.only", Port).pipe(
@@ -956,9 +1048,24 @@ const REFUSALS: ReadonlyArray<Refusal> = [
     text: (_, v) => `[a]\none = ${v}\n[c]\nmust = 7000\n[d]\nonly = 1\n`,
     token: "only",
   },
-  { reason: "scope", file: "user", text: (app, v) => `${app}-version = "1.0.0"\n[b]\ntwo = ${v}\n`, token: "-version" },
-  { reason: "invalid", file: "repo", text: (_, v) => `[a]\none = ${v}\n[c]\nmust = 0\n`, token: "must = 0" },
-  { reason: "invalid", file: "user", text: (_, v) => `[b]\ntwo = ${v}\n[d]\nonly = 0\n`, token: "only = 0" },
+  {
+    reason: "scope",
+    file: "user",
+    text: (app, v) => `${app}-version = "1.0.0"\n[b]\ntwo = ${v}\n`,
+    token: "-version",
+  },
+  {
+    reason: "invalid",
+    file: "repo",
+    text: (_, v) => `[a]\none = ${v}\n[c]\nmust = 0\n`,
+    token: "must = 0",
+  },
+  {
+    reason: "invalid",
+    file: "user",
+    text: (_, v) => `[b]\ntwo = ${v}\n[d]\nonly = 0\n`,
+    token: "only = 0",
+  },
   {
     reason: "version",
     file: "repo",
@@ -978,11 +1085,15 @@ const denial = (tag: typeof Denied.Type, path: string, method = "readFileString"
 
 const Refusing = Schema.Struct({
   app: Word,
-  order: Schema.Array(Schema.Int).check(Schema.isMinLength(REFUSALS.length), Schema.isMaxLength(REFUSALS.length)),
+  order: Schema.Array(Schema.Int).check(
+    Schema.isMinLength(REFUSALS.length),
+    Schema.isMaxLength(REFUSALS.length),
+  ),
   denied: Denied,
 });
 
-const lineHolding = (text: string, token: string) => text.split("\n").findIndex((line) => line.includes(token)) + 1;
+const lineHolding = (text: string, token: string) =>
+  text.split("\n").findIndex((line) => line.includes(token)) + 1;
 
 // Plants: (i) publish before the whole-file check: a `scope` text is taken; (i) skip the minimum version on
 // an update: a repo text asking for a newer app is taken; (i) end the message with `did not start.`; (v) end the follower
@@ -1001,12 +1112,18 @@ describe("V4 a refused change holds the last good values", () => {
 
         const expected: Record<string, Array<unknown>> = { one: [5000], two: [6000] };
         const reached = new Set<string>();
-        const sorted = REFUSALS.map((refusal, n) => ({ refusal, key: order[n] ?? 0 })).sort((x, y) => x.key - y.key);
+        const sorted = REFUSALS.map((refusal, n) => ({ refusal, key: order[n] ?? 0 })).sort(
+          (x, y) => x.key - y.key,
+        );
 
         for (const [n, { refusal }] of sorted.entries()) {
           const place = site[refusal.file];
           const text = refusal.text(app, 5500 + n);
-          const before = { seen: structuredClone(rig.seen), now: yield* reads(rig), origins: yield* originsNow(rig) };
+          const before = {
+            seen: structuredClone(rig.seen),
+            now: yield* reads(rig),
+            origins: yield* originsNow(rig),
+          };
           const mark = { logs: rig.logs.length, spans: updates(rig).length };
 
           if (refusal.reason === "read") {
@@ -1029,9 +1146,10 @@ describe("V4 a refused change holds the last good values", () => {
 
           if (refusal.token !== undefined) {
             expect(message).toContain(`${place.name}, line ${lineHolding(text, refusal.token)}`);
-            expect(warned[0]?.annotations["kalfa.config.line"], `${refusal.reason}: the line is annotated`).toBe(
-              lineHolding(text, refusal.token),
-            );
+            expect(
+              warned[0]?.annotations["kalfa.config.line"],
+              `${refusal.reason}: the line is annotated`,
+            ).toBe(lineHolding(text, refusal.token));
           }
 
           const span = updates(rig).slice(mark.spans).at(-1);
@@ -1064,7 +1182,9 @@ describe("V4 a refused change holds the last good values", () => {
             }
           }
 
-          expect(rig.seen, `the good text after ${refusal.reason} in ${refusal.file}`).toEqual(expected);
+          expect(rig.seen, `the good text after ${refusal.reason} in ${refusal.file}`).toEqual(
+            expected,
+          );
           expect(yield* reads(rig)).toEqual(want);
           expect(warnings(rig), "a good text logs nothing").toHaveLength(warnedBefore);
         }
@@ -1102,15 +1222,20 @@ describe("V5 precedence holds while running", () => {
           env: { [variable(app, HELD)]: "4998" },
         };
 
-        const rig = yield* walk(group, PRECEDENCE, { script, first: [1, 1, 1], second: [2, 2, 2] }, scene, (step) =>
-          Effect.gen(function* () {
-            const origins = yield* originsNow(step.rig);
+        const rig = yield* walk(
+          group,
+          PRECEDENCE,
+          { script, first: [1, 1, 1], second: [2, 2, 2] },
+          scene,
+          (step) =>
+            Effect.gen(function* () {
+              const origins = yield* originsNow(step.rig);
 
-            expect(step.rig.seen.pin).toEqual([4999]);
-            expect(step.rig.seen.env).toEqual([4998]);
-            expect(origins["a.pin"]).toEqual({ _tag: "flag", name: "--a.pin" });
-            expect(origins["b.env"]).toEqual({ _tag: "env", name: variable(app, HELD) });
-          }),
+              expect(step.rig.seen.pin).toEqual([4999]);
+              expect(step.rig.seen.env).toEqual([4998]);
+              expect(origins["a.pin"]).toEqual({ _tag: "flag", name: "--a.pin" });
+              expect(origins["b.env"]).toEqual({ _tag: "env", name: variable(app, HELD) });
+            }),
         );
 
         // The setting nothing pins moved, so the law is not about a file that never changes anything.
@@ -1144,28 +1269,37 @@ describe("V6 a restart setting waits for a restart", () => {
         let start: Readonly<Record<string, unknown>> | undefined;
         let logged = 0;
 
-        yield* walk(group, RESTART, walked, { texts: { repo: render(RESTART, walked.first, 0) } }, (step) =>
-          Effect.gen(function* () {
-            start ??= step.before;
-            const now = yield* reads(step.rig);
+        yield* walk(
+          group,
+          RESTART,
+          walked,
+          { texts: { repo: render(RESTART, walked.first, 0) } },
+          (step) =>
+            Effect.gen(function* () {
+              start ??= step.before;
+              const now = yield* reads(step.rig);
 
-            for (const spec of restart) {
-              const name = field(spec);
-              const changed = !Equal.equals(step.want[name], step.before[name]);
-              const lines = step.logged.filter((line) => said(line).includes(named(spec)));
+              for (const spec of restart) {
+                const name = field(spec);
+                const changed = !Equal.equals(step.want[name], step.before[name]);
+                const lines = step.logged.filter((line) => said(line).includes(named(spec)));
 
-              expect(now[name], `${named(spec)} still reads its start value`).toEqual(start[name]);
-              expect(lines, `${named(spec)} changed: ${changed}`).toHaveLength(changed ? 1 : 0);
+                expect(now[name], `${named(spec)} still reads its start value`).toEqual(
+                  start[name],
+                );
+                expect(lines, `${named(spec)} changed: ${changed}`).toHaveLength(changed ? 1 : 0);
 
-              for (const line of lines) {
-                const words = said(line).replaceAll(site[step.step.file].name, "").replaceAll(app, "");
-                expect(line.level).toBe("INFO");
-                expect(said(line)).toContain(site[step.step.file].name);
-                expect(words).not.toContain(String(step.want[name]));
-                logged += 1;
+                for (const line of lines) {
+                  const words = said(line)
+                    .replaceAll(site[step.step.file].name, "")
+                    .replaceAll(app, "");
+                  expect(line.level).toBe("INFO");
+                  expect(said(line)).toContain(site[step.step.file].name);
+                  expect(words).not.toContain(String(step.want[name]));
+                  logged += 1;
+                }
               }
-            }
-          }),
+            }),
         );
 
         // Some run changes a restart value: the law is not about a script that changes none.
@@ -1225,7 +1359,9 @@ it.effect(
           const origins = yield* originsNow(rig);
 
           expect(origins["a.live"]).toEqual(oracle.origins["a.live"]);
-          expect(origins["b.rest"], "a restart setting keeps its start origin").toEqual(started["b.rest"]);
+          expect(origins["b.rest"], "a restart setting keeps its start origin").toEqual(
+            started["b.rest"],
+          );
         }
 
         yield* close(rig);
@@ -1362,7 +1498,8 @@ describe("V10 a watch that cannot be made is logged, never fatal", () => {
 // V11, no live setting, no watch
 // ---------------------------------------------------------------------------------------------
 
-const watchCalls = (rig: Rig) => Effect.provideContext(Recorder.calls(FileSystem.FileSystem, "watch"), rig.context);
+const watchCalls = (rig: Rig) =>
+  Effect.provideContext(Recorder.calls(FileSystem.FileSystem, "watch"), rig.context);
 
 // Plant (s): fork the follower for every group: a watch call is recorded.
 describe("V11 no live setting, no watch", () => {
@@ -1415,7 +1552,11 @@ describe("V12 the watch ends with the layer", () => {
         const rig = yield* boot(group, { texts: { repo: render(specs, [1, 1, 1], 0) } });
         yield* flush(rig);
 
-        const marks = { logs: rig.logs.length, updates: updates(rig).length, seen: structuredClone(rig.seen) };
+        const marks = {
+          logs: rig.logs.length,
+          updates: updates(rig).length,
+          seen: structuredClone(rig.seen),
+        };
         const now = yield* reads(rig);
 
         yield* rig.disk.write(places(shape.app).repo.path, render(specs, [2, 2, 2], 1));
@@ -1479,14 +1620,16 @@ describe("V13 nothing slips in at the start", () => {
         yield* flush(rig);
 
         const [one, three] = [render(specs, [1, 1, 1], 0), render(specs, [3, 3, 3], 0)];
-        const changed: Texts = which === "repo" ? { repo: three, user: one } : { repo: one, user: three };
+        const changed: Texts =
+          which === "repo" ? { repo: three, user: one } : { repo: one, user: three };
         const want = (yield* fresh(group, { texts: changed })).now;
         const now = yield* reads(rig);
 
         for (const spec of specs.filter((s) => s.live)) {
-          expect(now[field(spec)], `${named(spec)} has the change made while the watch was installed`).toEqual(
-            want[field(spec)],
-          );
+          expect(
+            now[field(spec)],
+            `${named(spec)} has the change made while the watch was installed`,
+          ).toEqual(want[field(spec)]);
         }
 
         yield* close(rig);
@@ -1500,10 +1643,16 @@ describe("V13 nothing slips in at the start", () => {
 // ---------------------------------------------------------------------------------------------
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 // A secret-looking word, with a character that changes in JSON and in a URL.
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 const HIDDEN = ["invalid", "syntax", "table", "scope"] as const;
 
@@ -1615,7 +1764,11 @@ const holdsSetter = (value: unknown, depth = 0): boolean => {
 
   const found: Array<unknown> = [];
 
-  for (let at: object | null = value; at !== null && at !== Object.prototype; at = Reflect.getPrototypeOf(at)) {
+  for (
+    let at: object | null = value;
+    at !== null && at !== Object.prototype;
+    at = Reflect.getPrototypeOf(at)
+  ) {
     for (const key of Reflect.ownKeys(at)) {
       found.push(Reflect.getOwnPropertyDescriptor(at, key)?.value);
     }
@@ -1628,13 +1781,20 @@ const holdsSetter = (value: unknown, depth = 0): boolean => {
 const WRITES: ReadonlyArray<(target: object, key: PropertyKey, junk: unknown) => unknown> = [
   (target, key, junk) => Object.assign(target, { [key]: junk }),
   (target, key, junk) =>
-    Object.defineProperty(target, key, { value: junk, writable: true, configurable: true, enumerable: true }),
+    Object.defineProperty(target, key, {
+      value: junk,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    }),
   (target, key) => Reflect.deleteProperty(target, key),
 ];
 
 const tamper = (write: (typeof WRITES)[number], target: unknown, key: PropertyKey, junk: unknown) =>
   Predicate.isObjectOrArray(target)
-    ? Effect.ignore(Effect.try({ try: () => write(target, key, junk), catch: () => "refused" as const }))
+    ? Effect.ignore(
+        Effect.try({ try: () => write(target, key, junk), catch: () => "refused" as const }),
+      )
     : Effect.void;
 
 // One live setting, B16's writes tried on `changes`, over a generated junk value.
@@ -1650,7 +1810,10 @@ describe("V16 [protocol] no setter", () => {
         const rig = yield* boot(group, { texts: { repo: render([spec], [1], 0) }, collect: false });
         yield* flush(rig);
 
-        const values: Readonly<Record<string, unknown>> = yield* Effect.provideContext(group, rig.context);
+        const values: Readonly<Record<string, unknown>> = yield* Effect.provideContext(
+          group,
+          rig.context,
+        );
         const reading = values.one;
         const changes = Predicate.hasProperty(reading, "changes") ? reading.changes : undefined;
 
@@ -1674,7 +1837,10 @@ describe("V16 [protocol] no setter", () => {
           }
         }
 
-        const later: Readonly<Record<string, unknown>> = yield* Effect.provideContext(group, rig.context);
+        const later: Readonly<Record<string, unknown>> = yield* Effect.provideContext(
+          group,
+          rig.context,
+        );
         const seen = yield* collect(rig.scope, later.one);
 
         expect(later.one, "the same live field").toBe(reading);
@@ -1683,7 +1849,9 @@ describe("V16 [protocol] no setter", () => {
         yield* rig.disk.write(places(app).repo.path, render([spec], [2], 0));
         yield* flush(rig);
 
-        expect(seen, "a value the layer sets reaches a reader after the writes").toEqual([4101, 4102]);
+        expect(seen, "a value the layer sets reaches a reader after the writes").toEqual([
+          4101, 4102,
+        ]);
         yield* close(rig);
       }),
     check,
@@ -1713,7 +1881,8 @@ describe("V17 the quiet window is a setting", () => {
         const given = `${millis} millis`;
         const named_ = "config.watch.debounce";
         const lines = `[config.watch]\ndebounce = "${given}"\n`;
-        const text = (choice: number) => `${render([spec], [choice], 0)}${source === "repo" ? lines : ""}`;
+        const text = (choice: number) =>
+          `${render([spec], [choice], 0)}${source === "repo" ? lines : ""}`;
 
         const rig = yield* boot(group, {
           texts: { repo: text(1), ...(source === "user" ? { user: lines } : {}) },
@@ -1728,7 +1897,10 @@ describe("V17 the quiet window is a setting", () => {
 
         const want = Match.value(source).pipe(
           Match.when("flag", () => ({ _tag: "flag", name: `--${named_}` })),
-          Match.when("env", () => ({ _tag: "env", name: `${app.toUpperCase()}_CONFIG_WATCH_DEBOUNCE` })),
+          Match.when("env", () => ({
+            _tag: "env",
+            name: `${app.toUpperCase()}_CONFIG_WATCH_DEBOUNCE`,
+          })),
           Match.orElse((file) => ({
             _tag: "file",
             file: places(app)[file].name,
@@ -1739,7 +1911,8 @@ describe("V17 the quiet window is a setting", () => {
         expect(origin).toEqual(want);
 
         const write = (choice: number) => rig.disk.write(places(app).repo.path, text(choice));
-        const wait = (ms: number) => settle(rig).pipe(Effect.andThen(TestClock.adjust(ms)), Effect.andThen(turns));
+        const wait = (ms: number) =>
+          settle(rig).pipe(Effect.andThen(TestClock.adjust(ms)), Effect.andThen(turns));
 
         // One change, read when the window has passed and not before.
         yield* write(2);
@@ -1768,7 +1941,9 @@ describe("V17 the quiet window is a setting", () => {
 // ---------------------------------------------------------------------------------------------
 
 const Apart = Schema.Struct({ shape: Shape, table: Table }).check(
-  Schema.makeFilter(({ shape, table }) => !specsFrom(shape).some((spec) => (spec.table ?? spec.key) === table)),
+  Schema.makeFilter(
+    ({ shape, table }) => !specsFrom(shape).some((spec) => (spec.table ?? spec.key) === table),
+  ),
 );
 
 // Plant: leave the window out of the names a group is checked against: a setting named `config.watch.debounce`, `config`
@@ -1824,9 +1999,10 @@ describe("V19 a setting beside the window", () => {
         ];
 
         for (const setting of taken) {
-          expect(() => makeGroup(shape.app, [...specs.map((spec) => declare(spec)), setting]), setting.name).toThrow(
-            new RegExp(setting.name.replaceAll(".", "\\.")),
-          );
+          expect(
+            () => makeGroup(shape.app, [...specs.map((spec) => declare(spec)), setting]),
+            setting.name,
+          ).toThrow(new RegExp(setting.name.replaceAll(".", "\\.")));
         }
       }),
     check,

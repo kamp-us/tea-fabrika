@@ -84,26 +84,26 @@ Searched with `rg --hidden` over the root, `.github/`, `.agents/`, `.claude/`, `
 `kalfa/` holds three entry points: `kalfa/cli/src/bin.ts`, `kalfa/records/src/bin.ts` and
 `kalfa/quality/src/boundaries/bin.ts` (`rg -l 'import\.meta\.main' kalfa`).
 
-| # | Place | What it runs | Fix |
-|---|---|---|---|
-| A1 | `package.json:15` `lint:records` | `node kalfa/records/src/bin.ts check` | Switch now: `kalfa records check` |
-| A2 | `package.json:16` `lint:runbooks` | `node kalfa/records/src/bin.ts check runbook` | Switch now: `kalfa records check runbook` |
-| A3 | `package.json:20` `lint:boundaries` | `node kalfa/quality/src/boundaries/bin.ts` | Ticket to file (T1, below): `kalfa quality boundaries`, after the cycle breaks |
-| A4 | `package.json` `dependencies`, `devDependencies` | no `@kalfa/*` | Switch now: devDependencies `@kalfa/cli` and `@kalfa/records`, both `workspace:*` |
-| A5 | `kalfa/cli/src/bin.ts:1` | no `#!` line, so pnpm's shim cannot run it | Switch now: first line `#!/usr/bin/env node` |
-| A6 | `kalfa/records/README.md:8`, `:33`, `:34` | tell people to run `node kalfa/records/src/bin.ts check` | Switch now: `kalfa records check` |
-| A7 | `kalfa/records/README.md:38`–`:39` | says the package has `"kalfa": { "cli": "./cli" }` "as `@kalfa/quality` does"; neither has it | Switch now: true once A4 lands for Records; drop the Code quality clause |
-| A8 | `kalfa/records/src/bin.ts:3` | doc comment: "`pnpm lint` runs `node kalfa/records/src/bin.ts check`" | Switch now: the file is deleted |
-| A9 | `kalfa/records/src/cli.ts:1`–`:11` | doc comment: "the root a future `kalfa` will find" | Switch now: rewritten |
-| A10 | `pnpm-workspace.yaml:14`, `:21` | comments say "as the root names none" | Switch now: "the root names only the kalfa packages its scripts run" |
-| A11 | `package.json` `lint`, `lint-pr`, `lint-queue`, `lint-prose` | run A1 to A3 by name | No change: they inherit the switch |
-| A12 | `.github/workflows/check.yaml:138`, `:141` | `pnpm run lint-pr`, `pnpm run lint-queue` | No change: CI runs the same scripts, after `pnpm install --frozen-lockfile` (`:118`), so the bin is there |
-| A13 | `AGENTS.md:41`, `:42`, `:53`, `:59` | `pnpm lint`, `pnpm lint-prose` | No change: the commands people type stay |
-| A14 | `.agents/skills/lead/SKILL.md:63`, `laws-and-build/SKILL.md:64`, `guidelines/SKILL.md:95`, `write-pattern/SKILL.md:235` | `pnpm lint`, `pnpm lint-prose` | No change |
-| A15 | `turbo.json` | no kalfa task (`//#lint:dead` runs code-graph) | No change |
-| A16 | `kalfa/quality/README.md:174`, `packages/fabrika/README.md:165`, `packages/pipeline/README.md:62` | name `pnpm lint:boundaries` | No change: the script name stays |
-| A17 | `.github/ci/lint.repo.test.ts:20`, `:155` | reads the lint script names, not their bodies | No change |
-| A18 | `.github/ci/config.mjs` | CI's own settings reader, run before install | Not around kalfa: it reads CI's settings file by decision 0109 and imports no kalfa package. A move to `kalfa config` would wait on ticket 2081 and on an install step; nothing to file |
+| #   | Place                                                                                                                   | What it runs                                                                                  | Fix                                                                                                                                                                                     |
+| --- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | `package.json:15` `lint:records`                                                                                        | `node kalfa/records/src/bin.ts check`                                                         | Switch now: `kalfa records check`                                                                                                                                                       |
+| A2  | `package.json:16` `lint:runbooks`                                                                                       | `node kalfa/records/src/bin.ts check runbook`                                                 | Switch now: `kalfa records check runbook`                                                                                                                                               |
+| A3  | `package.json:20` `lint:boundaries`                                                                                     | `node kalfa/quality/src/boundaries/bin.ts`                                                    | Ticket to file (T1, below): `kalfa quality boundaries`, after the cycle breaks                                                                                                          |
+| A4  | `package.json` `dependencies`, `devDependencies`                                                                        | no `@kalfa/*`                                                                                 | Switch now: devDependencies `@kalfa/cli` and `@kalfa/records`, both `workspace:*`                                                                                                       |
+| A5  | `kalfa/cli/src/bin.ts:1`                                                                                                | no `#!` line, so pnpm's shim cannot run it                                                    | Switch now: first line `#!/usr/bin/env node`                                                                                                                                            |
+| A6  | `kalfa/records/README.md:8`, `:33`, `:34`                                                                               | tell people to run `node kalfa/records/src/bin.ts check`                                      | Switch now: `kalfa records check`                                                                                                                                                       |
+| A7  | `kalfa/records/README.md:38`–`:39`                                                                                      | says the package has `"kalfa": { "cli": "./cli" }` "as `@kalfa/quality` does"; neither has it | Switch now: true once A4 lands for Records; drop the Code quality clause                                                                                                                |
+| A8  | `kalfa/records/src/bin.ts:3`                                                                                            | doc comment: "`pnpm lint` runs `node kalfa/records/src/bin.ts check`"                         | Switch now: the file is deleted                                                                                                                                                         |
+| A9  | `kalfa/records/src/cli.ts:1`–`:11`                                                                                      | doc comment: "the root a future `kalfa` will find"                                            | Switch now: rewritten                                                                                                                                                                   |
+| A10 | `pnpm-workspace.yaml:14`, `:21`                                                                                         | comments say "as the root names none"                                                         | Switch now: "the root names only the kalfa packages its scripts run"                                                                                                                    |
+| A11 | `package.json` `lint`, `lint-pr`, `lint-queue`, `lint-prose`                                                            | run A1 to A3 by name                                                                          | No change: they inherit the switch                                                                                                                                                      |
+| A12 | `.github/workflows/check.yaml:138`, `:141`                                                                              | `pnpm run lint-pr`, `pnpm run lint-queue`                                                     | No change: CI runs the same scripts, after `pnpm install --frozen-lockfile` (`:118`), so the bin is there                                                                               |
+| A13 | `AGENTS.md:41`, `:42`, `:53`, `:59`                                                                                     | `pnpm lint`, `pnpm lint-prose`                                                                | No change: the commands people type stay                                                                                                                                                |
+| A14 | `.agents/skills/lead/SKILL.md:63`, `laws-and-build/SKILL.md:64`, `guidelines/SKILL.md:95`, `write-pattern/SKILL.md:235` | `pnpm lint`, `pnpm lint-prose`                                                                | No change                                                                                                                                                                               |
+| A15 | `turbo.json`                                                                                                            | no kalfa task (`//#lint:dead` runs code-graph)                                                | No change                                                                                                                                                                               |
+| A16 | `kalfa/quality/README.md:174`, `packages/fabrika/README.md:165`, `packages/pipeline/README.md:62`                       | name `pnpm lint:boundaries`                                                                   | No change: the script name stays                                                                                                                                                        |
+| A17 | `.github/ci/lint.repo.test.ts:20`, `:155`                                                                               | reads the lint script names, not their bodies                                                 | No change                                                                                                                                                                               |
+| A18 | `.github/ci/config.mjs`                                                                                                 | CI's own settings reader, run before install                                                  | Not around kalfa: it reads CI's settings file by decision 0109 and imports no kalfa package. A move to `kalfa config` would wait on ticket 2081 and on an install step; nothing to file |
 
 Other root scripts (`typecheck`, `lint:layers`, `lint:dead`, `lint:browser`, `lint:compiler`, `lint:twin`,
 `tokens`, `tsh`) run code-graph, `scripts/`, frozen `packages/` or `next/`, none of them a kalfa package.
@@ -179,12 +179,12 @@ export const subcommand = Subcommand.make(records, {
 
 ### What a person sees
 
-| Run | Today | After |
-|---|---|---|
+| Run                | Today                                             | After                                                                                               |
+| ------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | map over the limit | stdout: the block, `(advice)`, `1 advice`; exit 0 | stderr: `AGENTS.md: warning records/map-too-long: The map has 231 lines, over 200. Hint: …`; exit 0 |
-| a runbook finding | stdout: the block, `1 finding`; exit 1 | stderr: `.kalfa/runbooks/sev-x.md:1: error records/missing-heading: … Hint: …`; exit 1 |
-| clean | nothing; exit 0 | nothing; exit 0 |
-| `check nope` | stderr: the error; exit 2 | stderr: help, then `kalfa: …`; exit 2 |
+| a runbook finding  | stdout: the block, `1 finding`; exit 1            | stderr: `.kalfa/runbooks/sev-x.md:1: error records/missing-heading: … Hint: …`; exit 1              |
+| clean              | nothing; exit 0                                   | nothing; exit 0                                                                                     |
+| `check nope`       | stderr: the error; exit 2                         | stderr: help, then `kalfa: …`; exit 2                                                               |
 
 The exit codes are the same in every row, so `pnpm lint`'s `s=$?` and `pnpm run --no-bail` fail exactly when they
 did. The lines move from standard output to standard error and take `kalfa`'s one format; the count line goes.
@@ -213,15 +213,15 @@ read `TestDiagnostics.reported` and `TestConsole`. Each is a property with `runs
 replace the property in today's `kalfa/records/src/cli.test.ts`. The exit code itself is `kalfa`'s law, already
 held in `kalfa/cli` (`run.test.ts`, `bin.integration.test.ts`); these laws hold the severity that picks it.
 
-| Id | Law | Kind | Inputs | Plant (product code) |
-|---|---|---|---|---|
-| R1 | Each runbook finding gives exactly one report: severity `error`, the code its rule maps to, place its path and line, a message and hint that are not blank; the command succeeds | test | (a) each rule, (b) path and line | map `unlinked` to `UnlinkedRunbook` with severity `warning`; or drop `line` from the place |
-| R2 | Each map finding over the limit gives one `warning` with `records/map-too-long` and no line; a map at or under the limit gives none; the command succeeds | test | (m) | make the map severity `error` (lint would fail on advice); or report at `lines >= max` |
-| R3 | A repo with nothing to report: no report, nothing on standard output, success | test | (c) | keep printing the count line when it is empty; or fail with `Failed` for zero |
-| R4 | `check` runs only the map check, `check map` only the map check, `check runbook` only the runbook check | test | (a), (m) together in one repo | set `ALL` to `["map", "runbook"]` |
-| R5 | Reports come in path order, then line order | test | (a) with several files and lines, shuffled | drop the `.sort(order)` |
-| R6 | A finding whose path `Diagnostic.Place` refuses is still reported, once, at `.`, with the path in its message, and the run does not die | test | (p) | pass the raw path to the place (the report dies, the run fails) |
-| R7 | No report is written to standard output | test | (a), (m) | `Console.log` the old words beside the report |
+| Id  | Law                                                                                                                                                                              | Kind | Inputs                                     | Plant (product code)                                                                       |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| R1  | Each runbook finding gives exactly one report: severity `error`, the code its rule maps to, place its path and line, a message and hint that are not blank; the command succeeds | test | (a) each rule, (b) path and line           | map `unlinked` to `UnlinkedRunbook` with severity `warning`; or drop `line` from the place |
+| R2  | Each map finding over the limit gives one `warning` with `records/map-too-long` and no line; a map at or under the limit gives none; the command succeeds                        | test | (m)                                        | make the map severity `error` (lint would fail on advice); or report at `lines >= max`     |
+| R3  | A repo with nothing to report: no report, nothing on standard output, success                                                                                                    | test | (c)                                        | keep printing the count line when it is empty; or fail with `Failed` for zero              |
+| R4  | `check` runs only the map check, `check map` only the map check, `check runbook` only the runbook check                                                                          | test | (a), (m) together in one repo              | set `ALL` to `["map", "runbook"]`                                                          |
+| R5  | Reports come in path order, then line order                                                                                                                                      | test | (a) with several files and lines, shuffled | drop the `.sort(order)`                                                                    |
+| R6  | A finding whose path `Diagnostic.Place` refuses is still reported, once, at `.`, with the path in its message, and the run does not die                                          | test | (p)                                        | pass the raw path to the place (the report dies, the run fails)                            |
+| R7  | No report is written to standard output                                                                                                                                          | test | (a), (m)                                   | `Console.log` the old words beside the report                                              |
 
 No law reads `package.json`, a script's text, the `kalfa` field or an import (the owner's rule: no wiring laws).
 What proves the wiring is `pnpm lint` itself: every pull request runs `lint:records` and `lint:runbooks` through the
@@ -242,21 +242,21 @@ real `kalfa`, with real git, on the real repo.
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `package.json` | two scripts, two devDependencies | 4 |
-| `pnpm-lock.yaml` | `pnpm install` writes it | 0 (generated) |
-| `pnpm-workspace.yaml` | the two comments (A10) | 2 |
-| `kalfa/cli/src/bin.ts` | `#!/usr/bin/env node` as line 1 | 1 |
-| `kalfa/records/package.json` | `"kalfa": { "cli": "./cli" }`; dependencies `@kalfa/cli` and `@kalfa/diagnostics`, `workspace:*`; drop `test:integration` | 6 |
-| `kalfa/records/src/cli.ts` | codes, `fields`, `at`, reports in place of words, count and `Failed`; `subcommand` | about 60 changed, net about +10 |
-| `kalfa/records/src/cli.test.ts` | R1 to R7 | 0 (laws, about 150) |
-| `kalfa/records/src/bin.ts`, `Teardown.ts` | deleted (`git rm`): `kalfa`'s own edge writes both streams whole and ignores a closed reader, held by `kalfa/cli/src/bin.integration.test.ts` | −87 |
-| `kalfa/records/src/Teardown.test.ts`, `bin.integration.test.ts`, `bin.test-support.ts`, `vitest.integration.config.ts` | deleted: they test the deleted edge | 0 |
-| `kalfa/records/tsconfig.json` | drop `vitest.integration.config.ts` from `include` | 1 |
-| `kalfa/records/boundary-rules.json` | new: `{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }`, the row moved out of the root (decision 0098) | 1 |
-| `boundary-rules.json` | drop the `kalfa/records` library and the `kalfa-records` type | −2 |
-| `kalfa/records/README.md` | A6, A7, the output example and the exit code paragraph, the edge paragraph | docs |
+| File                                                                                                                   | Change                                                                                                                                                                         | Product lines expected          |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
+| `package.json`                                                                                                         | two scripts, two devDependencies                                                                                                                                               | 4                               |
+| `pnpm-lock.yaml`                                                                                                       | `pnpm install` writes it                                                                                                                                                       | 0 (generated)                   |
+| `pnpm-workspace.yaml`                                                                                                  | the two comments (A10)                                                                                                                                                         | 2                               |
+| `kalfa/cli/src/bin.ts`                                                                                                 | `#!/usr/bin/env node` as line 1                                                                                                                                                | 1                               |
+| `kalfa/records/package.json`                                                                                           | `"kalfa": { "cli": "./cli" }`; dependencies `@kalfa/cli` and `@kalfa/diagnostics`, `workspace:*`; drop `test:integration`                                                      | 6                               |
+| `kalfa/records/src/cli.ts`                                                                                             | codes, `fields`, `at`, reports in place of words, count and `Failed`; `subcommand`                                                                                             | about 60 changed, net about +10 |
+| `kalfa/records/src/cli.test.ts`                                                                                        | R1 to R7                                                                                                                                                                       | 0 (laws, about 150)             |
+| `kalfa/records/src/bin.ts`, `Teardown.ts`                                                                              | deleted (`git rm`): `kalfa`'s own edge writes both streams whole and ignores a closed reader, held by `kalfa/cli/src/bin.integration.test.ts`                                  | −87                             |
+| `kalfa/records/src/Teardown.test.ts`, `bin.integration.test.ts`, `bin.test-support.ts`, `vitest.integration.config.ts` | deleted: they test the deleted edge                                                                                                                                            | 0                               |
+| `kalfa/records/tsconfig.json`                                                                                          | drop `vitest.integration.config.ts` from `include`                                                                                                                             | 1                               |
+| `kalfa/records/boundary-rules.json`                                                                                    | new: `{ "type": "kalfa-records", "imports": ["kalfa-cli", "kalfa-config", "kalfa-diagnostics", "next-vitest"], "pure": false }`, the row moved out of the root (decision 0098) | 1                               |
+| `boundary-rules.json`                                                                                                  | drop the `kalfa/records` library and the `kalfa-records` type                                                                                                                  | −2                              |
+| `kalfa/records/README.md`                                                                                              | A6, A7, the output example and the exit code paragraph, the edge paragraph                                                                                                     | docs                            |
 
 Records has no row in `layer-rules.json` (its `src` is not among the roots), so nothing changes there. With no
 integration file left, Records drops `test:integration`, which a run with no files would fail; the integration
@@ -277,7 +277,7 @@ split law (`.github/ci/integration-split.repo.test.ts`) checks only packages tha
       lint:records` print one warning and exit 0; `pnpm exec kalfa records check nope` exits 2. Undo the plants.
    5. `pnpm format`, `pnpm lint`, `nice -n 15 pnpm exec turbo run test typecheck --affected`, `pnpm check`. Never
       a bare `vitest run`, never an integration file.
-   About 90 product lines and 150 law lines; 2 to 3 agent hours.
+      About 90 product lines and 150 law lines; 2 to 3 agent hours.
 2. **Slice 2, ticket T1 (to file, blocked by T2): `kalfa quality boundaries`.** `@kalfa/quality` gets `./cli` and
    `"kalfa": { "cli": "./cli" }`. `runBoundaries` returns an outcome instead of printing and answering a number:
    code-graph's text is printed through `Console`; its exit 0 reports nothing; its exit 1 reports one error,

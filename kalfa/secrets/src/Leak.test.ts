@@ -9,9 +9,18 @@
 // to a log call, a span and an error as a caller could, so a carrier that does not hide itself is seen. A scenario may supplement these, never
 // replace them.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
-import { AdmissionRefused, BadRow, IdReused, StorageFailed, TooBig, Unreachable } from "@kalfa/ledger";
+import {
+  AdmissionRefused,
+  BadRow,
+  IdReused,
+  StorageFailed,
+  TooBig,
+  Unreachable,
+} from "@kalfa/ledger";
 import { Cause, Effect, Exit, Formatter, Option, Redacted, Schema } from "effect";
+
 import * as Errors from "./Errors.ts";
 import { flow, NAME, STORE_ID } from "./Leak.test-support.ts";
 import * as Name from "./Name.ts";
@@ -49,7 +58,10 @@ interface Carrier {
 /** The carriers the flow leaves: the answer, the contents, the facts, and the hidden value inside the answer. */
 const carriers = (
   value: Value,
-): Effect.Effect<ReadonlyArray<Carrier>, Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal> =>
+): Effect.Effect<
+  ReadonlyArray<Carrier>,
+  Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal
+> =>
   Effect.gen(function* () {
     const { held, contents, facts } = yield* flow(ITEM, value.text);
 
@@ -59,7 +71,9 @@ const carriers = (
       { name: "the answer", thing: held },
       { name: "the contents", thing: contents },
       { name: "the facts", thing: facts },
-      ...Option.toArray(Option.map(found(held), (each) => ({ name: "the hidden value", thing: each.value }))),
+      ...Option.toArray(
+        Option.map(found(held), (each) => ({ name: "the hidden value", thing: each.value })),
+      ),
     ];
   });
 
@@ -174,7 +188,9 @@ it.effect.prop(
             const made = yield* carriers(value);
 
             for (const { name, thing } of made) {
-              yield* Effect.annotateCurrentSpan("carried", thing).pipe(Effect.withSpan(`probe ${name}`));
+              yield* Effect.annotateCurrentSpan("carried", thing).pipe(
+                Effect.withSpan(`probe ${name}`),
+              );
               yield* Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(thing) })).pipe(
                 Effect.withSpan(`failing ${name}`),
                 Effect.exit,
@@ -225,7 +241,10 @@ it.effect.prop(
               ...written(schema, error),
             ];
 
-            expect(showsAny(texts, needles(value)), `${value.id}: ${error._tag} over ${name}`).toEqual([]);
+            expect(
+              showsAny(texts, needles(value)),
+              `${value.id}: ${error._tag} over ${name}`,
+            ).toEqual([]);
           }
         }
       }
@@ -248,9 +267,16 @@ it.effect.prop(
           expect(showsAny(reachable(thing), needles(value)), `${value.id}: ${name}`).toEqual([]);
 
           for (const error of errorsFrom(thing)) {
-            const texts = [...reachable(error), ...reachable(Cause.fail(error)), ...reachable(Cause.die(error))];
+            const texts = [
+              ...reachable(error),
+              ...reachable(Cause.fail(error)),
+              ...reachable(Cause.die(error)),
+            ];
 
-            expect(showsAny(texts, needles(value)), `${value.id}: ${error._tag} over ${name}`).toEqual([]);
+            expect(
+              showsAny(texts, needles(value)),
+              `${value.id}: ${error._tag} over ${name}`,
+            ).toEqual([]);
           }
         }
       }
@@ -275,7 +301,10 @@ it.effect.prop(
       for (const value of values) {
         const failing: ReadonlyArray<{
           readonly name: string;
-          readonly run: Effect.Effect<unknown, Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal>;
+          readonly run: Effect.Effect<
+            unknown,
+            Errors.StoreFailed | Errors.SlotFailure | Errors.SlotRefusal
+          >;
         }> = [
           { name: "the store", run: holder(failingStore(value.text)).read("app-key", NAME) },
           {
@@ -290,7 +319,9 @@ it.effect.prop(
           const { exit, spans, logs } = yield* watched(
             failed.pipe(
               Effect.tapError((error) =>
-                Effect.annotateCurrentSpan("failed", error).pipe(Effect.andThen(Effect.logError("failed", error))),
+                Effect.annotateCurrentSpan("failed", error).pipe(
+                  Effect.andThen(Effect.logError("failed", error)),
+                ),
               ),
               Effect.withSpan("failing"),
             ),
@@ -298,7 +329,9 @@ it.effect.prop(
 
           expect(Exit.isFailure(exit), `${value.id}: ${name} fails`).toBe(true);
 
-          const errors = Exit.isFailure(exit) ? Option.toArray(Cause.findErrorOption(exit.cause)) : [];
+          const errors = Exit.isFailure(exit)
+            ? Option.toArray(Cause.findErrorOption(exit.cause))
+            : [];
 
           expect(errors.length, `${value.id}: ${name} fails with an error`).toBe(1);
 

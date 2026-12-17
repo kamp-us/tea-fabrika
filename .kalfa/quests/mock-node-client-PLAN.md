@@ -15,8 +15,8 @@ vi.spyOn(process.stderr, "write").mockImplementation((chunk) => out.logs.push(St
 // After: the one writer on this path that went around Effect, tea's default error sink, is given
 // a sink by the start, which logs through Effect. The law reads Effect's Logger, as it already
 // does, and (amended 2026-11-15) Effect's own TestConsole, with app-e2e's warnLines.
-return yield* run(handsMachine, { interpret, subscribe, onError: report }); // HandsStart.ts
-yield* walk(f, out, secrets, done).pipe(Effect.provide(logger), Effect.provide(TestConsole.layer));
+return yield * run(handsMachine, { interpret, subscribe, onError: report }); // HandsStart.ts
+yield * walk(f, out, secrets, done).pipe(Effect.provide(logger), Effect.provide(TestConsole.layer));
 ```
 
 **Amendment (2026-11-15, merge session rulings).** Coverage is never lost (ruling 4): tea's own
@@ -85,11 +85,11 @@ the lint rule that refuses `vi.mock`, `vi.doMock`, `vi.spyOn` and `vi.stubEnv`.
 Counted at `f7169af` with `nice -n 19 rg -n "vi\.fn|toHaveBeenCalled|vi\.spyOn|vi\.mock|vi\.doMock|vi\.stub"`
 over `next/packages/libfabrika/src/node/client/`, one match per call.
 
-| Call | Where | What it watches | What replaces it |
-|---|---|---|---|
+| Call                                                                                       | Where                           | What it watches                                                                                                   | What replaces it                                                                                                      |
+| ------------------------------------------------------------------------------------------ | ------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `vi.spyOn(console, method)`, one call site run for `log`, `info`, `warn`, `error`, `debug` | `HandsSecrets.laws.test.ts:396` | any `console` write on the S2 walk; on this path, tea's default sink (`console.warn` of a `RuntimeDiscardNotice`) | the start gives tea a sink that logs through Effect, and the law provides an in-memory `Console.Console` and reads it |
-| `vi.spyOn(process.stdout, "write")` | `HandsSecrets.laws.test.ts:398` | raw writes to the process's output | nothing on the path writes there (read below); Effect's own loggers write through `Console`, which the law provides |
-| `vi.spyOn(process.stderr, "write")` | `HandsSecrets.laws.test.ts:399` | raw writes to the process's error output | the same |
+| `vi.spyOn(process.stdout, "write")`                                                        | `HandsSecrets.laws.test.ts:398` | raw writes to the process's output                                                                                | nothing on the path writes there (read below); Effect's own loggers write through `Console`, which the law provides   |
+| `vi.spyOn(process.stderr, "write")`                                                        | `HandsSecrets.laws.test.ts:399` | raw writes to the process's error output                                                                          | the same                                                                                                              |
 
 `vi.fn`: 0. `toHaveBeenCalled*`: 0. `vi.mock`, `vi.doMock`, `vi.stubEnv`: 0. That matches the
 Recorder plan's row (3 spies: `console` 1, `process.stdout` and `process.stderr` 2).
@@ -140,7 +140,7 @@ A sketch, not compiled. Names are effect 4.1.3's and tea 0.25.0's.
 import { RuntimeDiscardNotice } from "@demlik/tea";
 import { Context, Effect } from "effect";
 
-const context = yield* Effect.context<never>();
+const context = yield * Effect.context<never>();
 // tea calls this with no caller to answer: it must not throw (tea's docs: "should be total").
 const report = (error: unknown, at: { readonly phase: string }): void =>
   Effect.runSyncWith(context)(
@@ -150,7 +150,10 @@ const report = (error: unknown, at: { readonly phase: string }): void =>
     ).pipe(Effect.annotateLogs({ phase: at.phase })),
   );
 
-return yield* run(handsMachine, { interpret: { /* as today */ }, subscribe: { /* as today */ }, onError: report });
+return (
+  yield *
+  run(handsMachine, { interpret: {/* as today */}, subscribe: {/* as today */}, onError: report })
+);
 ```
 
 - **Levels:** a discard notice is a warning, as tea's own `console.warn` made it; anything else is
@@ -164,8 +167,8 @@ return yield* run(handsMachine, { interpret: { /* as today */ }, subscribe: { /*
 
 ```ts
 // next/apps/fabrika/hands.ts: the line printer runs until the run fails, then the process ends
-const runtime = yield* booting.ready;
-yield* Effect.raceFirst(printLines(runtime), runtime.done().pipe(Effect.andThen(Effect.never)));
+const runtime = yield * booting.ready;
+yield * Effect.raceFirst(printLines(runtime), runtime.done().pipe(Effect.andThen(Effect.never)));
 // `done()` waits while the run is alive (tea: "a stop() with no failure leaves this waiting").
 // A SubFailed, or a reducer's defect, fails the race, so runMain ends the process, failing.
 ```
@@ -173,30 +176,34 @@ yield* Effect.raceFirst(printLines(runtime), runtime.done().pipe(Effect.andThen(
 ```ts
 // HandsSecrets.laws.test.ts, S2: the console spies go, Effect's TestConsole comes in. A sketch,
 // amended 2026-11-15: no Console stand-in of the law's own.
-yield* walk(f, out, secrets, done).pipe(
-  Effect.withTracer(tracer),
-  Effect.provide(logger),
-  Effect.provide(TestConsole.layer),
-  Effect.provideService(References.MinimumLogLevel, "All"),
-  Effect.provide(TestClock.layer()),
-);
+yield *
+  walk(f, out, secrets, done).pipe(
+    Effect.withTracer(tracer),
+    Effect.provide(logger),
+    Effect.provide(TestConsole.layer),
+    Effect.provideService(References.MinimumLogLevel, "All"),
+    Effect.provide(TestClock.layer()),
+  );
 // ...and S2's scan reads every method the spies read:
 const printed = [
-  ...(yield* TestConsole.logLines),
-  ...(yield* TestConsole.errorLines),
-  ...(yield* TestConsole.warnLines), // app-e2e's patch
-  ...(yield* TestConsole.infoLines), // the same patch, added by the first slice that needs it
-  ...(yield* TestConsole.debugLines),
+  ...(yield * TestConsole.logLines),
+  ...(yield * TestConsole.errorLines),
+  ...(yield * TestConsole.warnLines), // app-e2e's patch
+  ...(yield * TestConsole.infoLines), // the same patch, added by the first slice that needs it
+  ...(yield * TestConsole.debugLines),
 ];
 ```
 
 ```ts
 // HandsStart.ts, beside `report` (amended 2026-11-15): tea's own warnings go through Effect too.
 // `setWarn` is the hook the pipeline plan's tea 0.27.0 patch adds; its name follows that patch.
-yield* Effect.acquireRelease(
-  Effect.sync(() => setWarn((message, cause) => Effect.runSyncWith(context)(Effect.logWarning(message, cause)))),
-  (restore) => Effect.sync(restore),
-);
+yield *
+  Effect.acquireRelease(
+    Effect.sync(() =>
+      setWarn((message, cause) => Effect.runSyncWith(context)(Effect.logWarning(message, cause))),
+    ),
+    (restore) => Effect.sync(restore),
+  );
 ```
 
 - The first version wrote its own `Console` in the law file, since `TestConsole` could not read
@@ -225,12 +232,12 @@ check. Keep a fast-check input only with an explicit nearby 0411 reason for unsu
 or an edge case. Set the shared seed 119120 once in package setup, never on a law, and verify
 that moving a runner keeps the same first failing case.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| S2 (rewritten). [secrets] The private half is in no frame, span, log line, `Console` call, tea warning, error, journal row or state, over the same generated flows, with the console spies gone and `TestConsole`'s five readers read beside the Logger (amended 2026-11-15); every output the old law scanned is still scanned, and the `done` coverage list is unchanged | test | fc.record: the file's `Flow`, as today, 100 runs | the three plants the file names (the hello carries `d`; a span attribute holds the JWK; an error message holds the JWK text) stay red, and more: `HandsStart.ts` writes the key's JWK with `Console.log`, then with `Console.warn`, then with `Console.debug`, each caught only by its own reader; and (amended 2026-11-15) a tea run listener that throws with the JWK in its message, caught only through the tea hook | next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts |
-| H1. A tea failure with no caller on a hands start becomes one Effect log line, at error (warning for a discard notice), annotated with its `phase`, and nothing reaches `Console` | test | scenario: one tea failure per phase this start can reach, at most three, which no generator draws (see the doubt) | drop `onError` from `run`: no log line, and tea's rethrow fails the run as an unhandled error | next/packages/libfabrika/src/client/HandsStart.laws.test.ts |
-| H2. After that failure, the run's `done()` fails with it (`SubFailed` for a Sub), which is what `hands.ts` races | test | scenario: the same trigger as H1 | the `socket` Sub ends its stream quietly on any failure (`Stream.catchCause(() => Stream.empty)`): `done()` keeps waiting, H2 red at its timeout | next/packages/libfabrika/src/client/HandsStart.laws.test.ts |
-| N1. Node's M1 for this folder (amendment 2026-11-15, ruling 2): a `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` or `vi.stubEnv` in a test under `next/packages/libfabrika/src/node/client/` fails lint with node's message, and `vi.hoisted` there does not | lint | lint | delete the folder from the rule's `files` block: N1's planted lines pass; delete `fn` from the block: the planted `vi.fn()` passes. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red | oxlint-plugins/builtin-plants.ts, `.oxlintrc.json` |
+| Law                                                                                                                                                                                                                                                                                                                                                                        | Kind (lint, type or test?) | Generator                                                                                                         | Plant                                                                                                                                                                                                                                                                                                                                                                                                                    | Where                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| S2 (rewritten). [secrets] The private half is in no frame, span, log line, `Console` call, tea warning, error, journal row or state, over the same generated flows, with the console spies gone and `TestConsole`'s five readers read beside the Logger (amended 2026-11-15); every output the old law scanned is still scanned, and the `done` coverage list is unchanged | test                       | fc.record: the file's `Flow`, as today, 100 runs                                                                  | the three plants the file names (the hello carries `d`; a span attribute holds the JWK; an error message holds the JWK text) stay red, and more: `HandsStart.ts` writes the key's JWK with `Console.log`, then with `Console.warn`, then with `Console.debug`, each caught only by its own reader; and (amended 2026-11-15) a tea run listener that throws with the JWK in its message, caught only through the tea hook | next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts |
+| H1. A tea failure with no caller on a hands start becomes one Effect log line, at error (warning for a discard notice), annotated with its `phase`, and nothing reaches `Console`                                                                                                                                                                                          | test                       | scenario: one tea failure per phase this start can reach, at most three, which no generator draws (see the doubt) | drop `onError` from `run`: no log line, and tea's rethrow fails the run as an unhandled error                                                                                                                                                                                                                                                                                                                            | next/packages/libfabrika/src/client/HandsStart.laws.test.ts        |
+| H2. After that failure, the run's `done()` fails with it (`SubFailed` for a Sub), which is what `hands.ts` races                                                                                                                                                                                                                                                           | test                       | scenario: the same trigger as H1                                                                                  | the `socket` Sub ends its stream quietly on any failure (`Stream.catchCause(() => Stream.empty)`): `done()` keeps waiting, H2 red at its timeout                                                                                                                                                                                                                                                                         | next/packages/libfabrika/src/client/HandsStart.laws.test.ts        |
+| N1. Node's M1 for this folder (amendment 2026-11-15, ruling 2): a `vi.fn`, `vi.spyOn`, `vi.mock`, `vi.doMock` or `vi.stubEnv` in a test under `next/packages/libfabrika/src/node/client/` fails lint with node's message, and `vi.hoisted` there does not                                                                                                                  | lint                       | lint                                                                                                              | delete the folder from the rule's `files` block: N1's planted lines pass; delete `fn` from the block: the planted `vi.fn()` passes. Amendment 2026-11-16 (lead ruling): the lock is the pair, and this law also runs `VI_PROPERTIES` (see the lock's amendment): drop the block's `vi` entries from `eslint/no-restricted-properties`, and its chained lines are not refused, red                                        | oxlint-plugins/builtin-plants.ts, `.oxlintrc.json`                 |
 
 - **S2 stays as strict as it is.** Every output it compared is still compared; one more (the
   `Console` calls) is added. The reviewer runs the loosening check on it.
@@ -280,7 +287,7 @@ block bans, each with the same message as that member's entry in the vitest rule
 `no-restricted-properties` matches the member access `vi.spyOn` itself, so it refuses the call
 with another call chained on; the vitest rule keeps what only it sees, such as `v.spyOn` after
 `import { vi as v }`. Both are trusted rules, as
- asks, and no rule of ours is
+asks, and no rule of ours is
 written. The upstream issue is [oxc#29656](https://github.com/oxc-project/oxc/issues/29656),
 filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 `no-restricted-properties` half stays until oxc fixes it.
@@ -291,17 +298,37 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
   "files": ["next/packages/libfabrika/src/node/client/**"],
   "rules": {
     // Kept on as it is: the same members, with the same messages as below.
-    "vitest/no-restricted-vi-methods": ["error", { /* fn, mock, doMock, spyOn, stubEnv */ }],
+    "vitest/no-restricted-vi-methods": ["error", {/* fn, mock, doMock, spyOn, stubEnv */}],
     "eslint/no-restricted-properties": [
       "warn",
       // Written out again, since an override replaces options: the `JSON.parse` entry, of the warn block that writes it out again.
-      { "object": "vi", "property": "fn", "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder." },
-      { "object": "vi", "property": "mock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "doMock", "message": "Give the code a service and provide a test layer." },
-      { "object": "vi", "property": "spyOn", "message": "Put the call behind a service and record it with a Recorder." },
-      { "object": "vi", "property": "stubEnv", "message": "Read through Config and provide a ConfigProvider layer." }
-    ]
-  }
+      {
+        "object": "vi",
+        "property": "fn",
+        "message": "A stand-in for a platform object is Stub.make; a watched call is a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "mock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "doMock",
+        "message": "Give the code a service and provide a test layer.",
+      },
+      {
+        "object": "vi",
+        "property": "spyOn",
+        "message": "Put the call behind a service and record it with a Recorder.",
+      },
+      {
+        "object": "vi",
+        "property": "stubEnv",
+        "message": "Read through Config and provide a ConfigProvider layer.",
+      },
+    ],
+  },
 }
 ```
 
@@ -329,20 +356,20 @@ filed by the lead: `vitest/no-restricted-vi-methods` misses chained calls. The
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/client/HandsStart.ts | build | 18 | the `report` sink and `onError: report`; (amended 2026-11-15) the tea warning hook set for the start's scope; the doc block says where tea's failures and warnings go |
-| patches/effect@4.1.3.patch | tests | 12 | amended 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines`, with `pnpm patch` |
-| patches/effect | tests | tests | the patch's name as pnpm writes it; the one file above |
-| patches/ | tests | none | the folder of the two patches above; no other file in it changes |
-| scripts/effect-testconsole.test.ts | tests | tests | with the readers above: their law, beside app-e2e's L3 |
-| patches/@demlik__tea@0.27.0.patch | tests | 0 | read only here (amended 2026-11-15): the pipeline plan's tea patch, whose hook `HandsStart.ts` sets; this slice waits for it |
-| next/apps/fabrika/hands.ts | build | 3 | the line printer races `runtime.done()` |
-| next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts | tests | tests | S2: the `console` spy goes, `TestConsole` is provided and its five readers read, and the two `process` spies and the `vi` import go, held by the cloudflare plan's M13 (amended 2026-11-15); the new plants noted in the header |
-| next/packages/libfabrika/src/client/HandsStart.laws.test.ts | tests | tests | H1 and H2, added beside its laws |
-| oxlint-plugins/builtin-plants.ts | tests | tests | N1: the `VI_METHODS` plant, or one more folder for it; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half |
-| oxlint-plugins/plants.test.ts | tests | tests | N1 runs the plant in the folder; changed only if the plant needs a new runner line |
-| .oxlintrc.json | tests | 12 | the `vitest/no-restricted-vi-methods` block for the folder, or the folder added to it |
+| File                                                               | Owner | Product lines expected | Change                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------ | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/client/HandsStart.ts                  | build | 18                     | the `report` sink and `onError: report`; (amended 2026-11-15) the tea warning hook set for the start's scope; the doc block says where tea's failures and warnings go                                                           |
+| patches/effect@4.1.3.patch                                         | tests | 12                     | amended 2026-11-15, only if no earlier slice of the sweep added them: `infoLines` and `debugLines` beside app-e2e's `warnLines`, with `pnpm patch`                                                                              |
+| patches/effect                                                     | tests | tests                  | the patch's name as pnpm writes it; the one file above                                                                                                                                                                          |
+| patches/                                                           | tests | none                   | the folder of the two patches above; no other file in it changes                                                                                                                                                                |
+| scripts/effect-testconsole.test.ts                                 | tests | tests                  | with the readers above: their law, beside app-e2e's L3                                                                                                                                                                          |
+| patches/@demlik__tea@0.27.0.patch                                  | tests | 0                      | read only here (amended 2026-11-15): the pipeline plan's tea patch, whose hook `HandsStart.ts` sets; this slice waits for it                                                                                                    |
+| next/apps/fabrika/hands.ts                                         | build | 3                      | the line printer races `runtime.done()`                                                                                                                                                                                         |
+| next/packages/libfabrika/src/node/client/HandsSecrets.laws.test.ts | tests | tests                  | S2: the `console` spy goes, `TestConsole` is provided and its five readers read, and the two `process` spies and the `vi` import go, held by the cloudflare plan's M13 (amended 2026-11-15); the new plants noted in the header |
+| next/packages/libfabrika/src/client/HandsStart.laws.test.ts        | tests | tests                  | H1 and H2, added beside its laws                                                                                                                                                                                                |
+| oxlint-plugins/builtin-plants.ts                                   | tests | tests                  | N1: the `VI_METHODS` plant, or one more folder for it; and (amendment 2026-11-16, lead ruling) the `VI_PROPERTIES` plant, the lock's other half                                                                                 |
+| oxlint-plugins/plants.test.ts                                      | tests | tests                  | N1 runs the plant in the folder; changed only if the plant needs a new runner line                                                                                                                                              |
+| .oxlintrc.json                                                     | tests | 12                     | the `vitest/no-restricted-vi-methods` block for the folder, or the folder added to it                                                                                                                                           |
 
 - `HandsStart.ts` stays in libfabrika's `client/`: a from-scratch client that starts hands needs
   the same sink, so it is not app code (`next/AGENTS.md`). It names no platform.

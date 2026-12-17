@@ -4,6 +4,7 @@
 import { expect } from "@effect/vitest";
 import { Effect, Result, Schema, Tracer } from "effect";
 import { TestClock } from "effect/testing";
+
 import * as Commit from "./Commit.ts";
 import * as CommitId from "./CommitId.ts";
 import {
@@ -24,9 +25,11 @@ import type { Seeded, Subject } from "./RepositoryTest.test-support.ts";
 import type * as Settings from "./Settings.ts";
 import * as Tree from "./Tree.ts";
 
-export const commitIdFrom = (text: string): CommitId.CommitId => Schema.decodeUnknownSync(CommitId.CommitId)(text);
+export const commitIdFrom = (text: string): CommitId.CommitId =>
+  Schema.decodeUnknownSync(CommitId.CommitId)(text);
 
-export const refNameFrom = (text: string): Ref.RefName => Schema.decodeUnknownSync(Ref.RefName)(text);
+export const refNameFrom = (text: string): Ref.RefName =>
+  Schema.decodeUnknownSync(Ref.RefName)(text);
 
 export const idAt = (ids: ReadonlyArray<CommitId.CommitId>, index: number): CommitId.CommitId => {
   const id = ids[index];
@@ -69,16 +72,25 @@ export const seedEach = <A, E>(
 ): Effect.Effect<ReadonlyArray<A>, E> =>
   Effect.forEach(
     histories,
-    (shape) => Effect.scoped(Effect.flatMap(subject.seed(shape.history, config), (seeded) => check(seeded, shape))),
+    (shape) =>
+      Effect.scoped(
+        Effect.flatMap(subject.seed(shape.history, config), (seeded) => check(seeded, shape)),
+      ),
     { concurrency: 1 },
   );
 
-export const readRefsBack = (seeded: Seeded, history: History, label: string): Effect.Effect<void, unknown> =>
+export const readRefsBack = (
+  seeded: Seeded,
+  history: History,
+  label: string,
+): Effect.Effect<void, unknown> =>
   Effect.forEach(
     refQueries(history),
     (under) =>
       Effect.map(seeded.repository.readRefs(refNameFrom(under)), (refs) => {
-        expect(plainRefs(refs), `${label}: refs under ${under}`).toEqual(expectedRefs(history, seeded.ids, under));
+        expect(plainRefs(refs), `${label}: refs under ${under}`).toEqual(
+          expectedRefs(history, seeded.ids, under),
+        );
       }),
     { concurrency: 1 },
   );
@@ -90,12 +102,19 @@ export const editFrom = (changes: ChangeList, reversed: boolean): Repository.Edi
   new Map(
     (reversed ? changes.toReversed() : changes).map(
       ([path, change]) =>
-        [Schema.decodeUnknownSync(Tree.Path)(path), change === "absent" ? change : change.slice()] as const,
+        [
+          Schema.decodeUnknownSync(Tree.Path)(path),
+          change === "absent" ? change : change.slice(),
+        ] as const,
     ),
   );
 
 export const toSignature = (flat: FlatSignature): Commit.Signature =>
-  new Commit.Signature({ name: flat.name, email: flat.email, at: { seconds: flat.seconds, offset: flat.offset } });
+  new Commit.Signature({
+    name: flat.name,
+    email: flat.email,
+    at: { seconds: flat.seconds, offset: flat.offset },
+  });
 
 export const flatAt = (texture: Texture, k: number): FlatSignature => {
   const flat = texture.signatures[k % texture.signatures.length];
@@ -107,7 +126,8 @@ export const flatAt = (texture: Texture, k: number): FlatSignature => {
   return flat;
 };
 
-export const numAt = (texture: Texture, k: number): number => texture.nums[k % texture.nums.length] ?? 0;
+export const numAt = (texture: Texture, k: number): number =>
+  texture.nums[k % texture.nums.length] ?? 0;
 
 /** The `k`th item of a list that is read round and round. */
 export const cycle = <A>(items: ReadonlyArray<A>, k: number): A => {
@@ -222,7 +242,9 @@ export const expectNamedSpan = (
     const text = JSON.stringify([...span.attributes.values()]);
 
     for (const secret of secrets) {
-      expect(text.includes(secret), `${place}: no attribute of ${span.name} holds ${secret}`).toBe(false);
+      expect(text.includes(secret), `${place}: no attribute of ${span.name} holds ${secret}`).toBe(
+        false,
+      );
     }
   }
 };

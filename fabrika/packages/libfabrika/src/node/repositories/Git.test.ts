@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as fc from "fast-check";
+
 import * as Git from "./Git.ts";
 
 const runs = { numRuns: runsFor({ fast: 30, full: 300 }) };
@@ -29,7 +30,9 @@ const below = Layer.succeed(
   ChildProcessSpawner.make(() => Effect.die(new Error("B4 spawns only git"))),
 );
 
-const services = Git.layerMemory.pipe(Layer.provide(Layer.mergeAll(files, Path.layer, Digest.layerWebCrypto, below)));
+const services = Git.layerMemory.pipe(
+  Layer.provide(Layer.mergeAll(files, Path.layer, Digest.layerWebCrypto, below)),
+);
 
 /** One git command in one of three folders: `init` (0), `commit` with nothing staged (1 in a repository, 128
  *  outside one) and `cat-file` of an object no store holds (128). */
@@ -52,7 +55,9 @@ describe("B4: memory git's exit status", () => {
               const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
               for (const { folder, command } of steps) {
-                const handle = yield* spawner.spawn(ChildProcess.make("git", command, { cwd: folder }));
+                const handle = yield* spawner.spawn(
+                  ChildProcess.make("git", command, { cwd: folder }),
+                );
                 const code = yield* handle.exitCode;
                 const status = yield* handle.exitStatus;
 

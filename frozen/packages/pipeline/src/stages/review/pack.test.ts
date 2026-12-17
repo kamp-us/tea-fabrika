@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { checksOf, readChange } from "../../code-host-github.ts";
 import { criterionId } from "../../ids.ts";
 import { criteriaIn, deviationsIn, readPack } from "./pack.ts";
@@ -57,7 +58,9 @@ describe("the acceptance criteria of a real ticket", () => {
       ["c5", 1],
     ]);
     expect(criteria.every((c) => !c.checked && c.evidence === null)).toBe(true);
-    expect(criteria[0]?.text).toMatch(/^A CI job can tell a crash from a miss by the exit code alone\./);
+    expect(criteria[0]?.text).toMatch(
+      /^A CI job can tell a crash from a miss by the exit code alone\./,
+    );
     expect(criteria[4]?.text).toMatch(/pass from the repo root\.$/);
     // The ticket's `<details>` block has seven headings and a list of its own. None of it is a criterion.
     expect(ticket(625)).toContain("<details>");
@@ -67,7 +70,9 @@ describe("the acceptance criteria of a real ticket", () => {
   it("keeps an evidence mark as a field of its own, out of the criterion's text", () => {
     const [first, second] = criteriaIn(ticket(623)) ?? [];
     expect(criteriaIn(ticket(623))).toHaveLength(7);
-    expect(first?.evidence).toBe('a "Fixture run" section in the PR body with the commands and their output');
+    expect(first?.evidence).toBe(
+      'a "Fixture run" section in the PR body with the commands and their output',
+    );
     expect(first?.text).not.toContain("[evidence");
     expect(first?.text).toMatch(/same output, same exit code\.$/);
     expect(second?.evidence).toBeNull();
@@ -110,7 +115,11 @@ describe("the acceptance criteria of a ticket written another way", () => {
         "  - _Serves s1. Check (test): a test_",
         "- [ ] `c3 v1` the last",
       ),
-    ).toEqual([c("c4", 1, "a claim put in first"), c("c1", 2, "the job, said again", true), c("c3", 1, "the last")]);
+    ).toEqual([
+      c("c4", 1, "a claim put in first"),
+      c("c1", 2, "the job, said again", true),
+      c("c3", 1, "the last"),
+    ]);
   });
 
   it("reads nothing it would have to guess: some boxes marked and some not, or one id twice, is no list", () => {
@@ -122,23 +131,37 @@ describe("the acceptance criteria of a ticket written another way", () => {
 
   it("takes a criterion that wraps onto more lines as one, and a nested box as one of its own", () => {
     expect(
-      under("", "- [ ] the first line", "  goes on here", "  - [ ] a nested one", "", "- [ ] the last").map(
-        (c) => c.text,
-      ),
+      under(
+        "",
+        "- [ ] the first line",
+        "  goes on here",
+        "  - [ ] a nested one",
+        "",
+        "- [ ] the last",
+      ).map((c) => c.text),
     ).toEqual(["the first line goes on here", "a nested one", "the last"]);
   });
 
   it("does not take a plain bullet, a numbered item or a quote for part of a criterion", () => {
-    expect(under("- [ ] one", "- a note, not a box", "1. a step", "> a quote", "- [ ] two").map((c) => c.text)).toEqual(
-      ["one", "two"],
-    );
+    expect(
+      under("- [ ] one", "- a note, not a box", "1. a step", "> a quote", "- [ ] two").map(
+        (c) => c.text,
+      ),
+    ).toEqual(["one", "two"]);
   });
 
   it("does not read a box inside a code fence, or a heading inside one", () => {
     expect(
-      under("", "- [ ] one", "", "```md", "### Not a heading", "- [ ] not a criterion", "```", "- [ ] two").map(
-        (c) => c.text,
-      ),
+      under(
+        "",
+        "- [ ] one",
+        "",
+        "```md",
+        "### Not a heading",
+        "- [ ] not a criterion",
+        "```",
+        "- [ ] two",
+      ).map((c) => c.text),
     ).toEqual(["one", "two"]);
   });
 
@@ -153,7 +176,9 @@ describe("the acceptance criteria of a ticket written another way", () => {
     expect(criteriaIn("## Scope\n\n- [ ] a box under another heading")).toEqual([]);
     expect(under("", "Nothing to check here.")).toEqual([]);
     // A heading in a folded block is the report as filed, never the contract.
-    expect(criteriaIn("<details>\n\n### Acceptance criteria\n\n- [ ] from the old report\n\n</details>")).toEqual([]);
+    expect(
+      criteriaIn("<details>\n\n### Acceptance criteria\n\n- [ ] from the old report\n\n</details>"),
+    ).toEqual([]);
   });
 
   it("finds the heading at any level, with a colon after it, in any case", () => {
@@ -163,7 +188,8 @@ describe("the acceptance criteria of a ticket written another way", () => {
 
 describe("the deviations section of a pull request's text", () => {
   it("reads the real one as written, without the line a tool signed the text with", () => {
-    const text = JSON.parse(recorded("change-final.json")).data.repository.pullRequest.body as string;
+    const text = JSON.parse(recorded("change-final.json")).data.repository.pullRequest
+      .body as string;
     expect(text).toMatch(/Generated with \[Claude Code\]\(https:\/\/claude\.com\/claude-code\)\n$/);
     const deviations = deviationsIn(text);
 
@@ -215,7 +241,10 @@ describe("the required checks of a commit", () => {
     state,
     isRequired: true,
   });
-  const rollup = (nodes: readonly (ReturnType<typeof run> | ReturnType<typeof status>)[], hasNextPage = false) => ({
+  const rollup = (
+    nodes: readonly (ReturnType<typeof run> | ReturnType<typeof status>)[],
+    hasNextPage = false,
+  ) => ({
     contexts: { pageInfo: { hasNextPage }, nodes },
   });
 
@@ -233,14 +262,20 @@ describe("the required checks of a commit", () => {
     ["a run timed out, was cancelled or wants a person", rollup([run("TIMED_OUT")]), "red"],
     ["a status errored", rollup([run("SUCCESS"), status("ERROR")]), "red"],
     ["a word this does not know", rollup([run("STALE")]), "pending"],
-    ["the list was not read whole, and nothing read is red", rollup([run("SUCCESS")], true), "unknown"],
+    [
+      "the list was not read whole, and nothing read is red",
+      rollup([run("SUCCESS")], true),
+      "unknown",
+    ],
     ["the list was not read whole, and one read is red", rollup([run("FAILURE")], true), "red"],
   ] as const)("%s", (_name, read, expected) => {
     expect(checksOf(read).state).toBe(expected);
   });
 
   it("lists only the required ones, each by its name", () => {
-    expect(checksOf(rollup([run("SUCCESS"), run("FAILURE", false), status("PENDING")])).required).toEqual([
+    expect(
+      checksOf(rollup([run("SUCCESS"), run("FAILURE", false), status("PENDING")])).required,
+    ).toEqual([
       { name: "build", state: "green" },
       { name: "deploy", state: "pending" },
     ]);
@@ -273,7 +308,9 @@ describe("one pull request at one commit, read from recorded answers", () => {
       ],
       kinds: ["review-code", "review-doc"],
       diff: recorded("compare-first.diff"),
-      deviations: deviationsIn(JSON.parse(recorded("change-first.json")).data.repository.pullRequest.body),
+      deviations: deviationsIn(
+        JSON.parse(recorded("change-first.json")).data.repository.pullRequest.body,
+      ),
       checks: {
         state: "red",
         required: [
@@ -490,7 +527,11 @@ describe("one pull request at one commit, read from recorded answers", () => {
     });
     const read = await change("final", { files });
     expect(read.kinds).toEqual(["review-code", "review-skill", "governance"]);
-    expect(read.files?.map((file) => file.kind)).toEqual(["review-code", "review-code", "review-skill"]);
+    expect(read.files?.map((file) => file.kind)).toEqual([
+      "review-code",
+      "review-code",
+      "review-skill",
+    ]);
   });
 });
 
@@ -511,7 +552,9 @@ describe("the whole pack", () => {
 
   it("says so when a rubric is not in the folder, and never makes one up", async () => {
     const files = JSON.stringify({ files: [{ filename: "skills/x/SKILL.md" }] });
-    expect((await packOf("final", RUBRICS, { files })).rubrics).toEqual([{ kind: "review-skill", text: null }]);
+    expect((await packOf("final", RUBRICS, { files })).rubrics).toEqual([
+      { kind: "review-skill", text: null },
+    ]);
     expect((await packOf("final", "/no/such/folder")).rubrics).toEqual([
       { kind: "review-code", text: null },
       { kind: "review-doc", text: null },

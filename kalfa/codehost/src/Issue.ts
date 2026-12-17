@@ -9,6 +9,7 @@
  * An issue is `Open` or `Closed`, one class each, told apart by `_tag`. Only a `Closed` holds why and when it was closed. An issue read gives one `Page` at a time, oldest update first, and says where the next one starts with a `Since`: a time, and the issues of that very second an earlier page already gave. `Since.admits` and `Page.cut` are the one rule the core and every host share.
  */
 import { type DateTime, Option, Schema } from "effect";
+
 import { HostAccount } from "./HostAccount.ts";
 import * as Keyset from "./internal/keyset.ts";
 import { RepositoryPath } from "./RepositoryPath.ts";
@@ -18,7 +19,9 @@ import { RepositoryPath } from "./RepositoryPath.ts";
  *
  * @category models
  */
-export const IssueNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/IssueNumber"));
+export const IssueNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/IssueNumber"),
+);
 
 export type IssueNumber = typeof IssueNumber.Type;
 
@@ -27,7 +30,9 @@ export type IssueNumber = typeof IssueNumber.Type;
  *
  * @category models
  */
-export class IssueId extends Schema.Class<IssueId, { readonly brand: unique symbol }>("@kalfa/codehost/IssueId")({
+export class IssueId extends Schema.Class<IssueId, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueId",
+)({
   repository: RepositoryPath,
   number: IssueNumber,
 }) {}
@@ -57,7 +62,9 @@ export type MilestoneNumber = typeof MilestoneNumber.Type;
  *
  * @category models
  */
-export class Milestone extends Schema.Class<Milestone, { readonly brand: unique symbol }>("@kalfa/codehost/Milestone")({
+export class Milestone extends Schema.Class<Milestone, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Milestone",
+)({
   number: MilestoneNumber,
   title: Schema.String,
 }) {}
@@ -78,10 +85,9 @@ const fields = {
  *
  * @category models
  */
-export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>("@kalfa/codehost/IssueOpen")(
-  "Open",
-  fields,
-) {}
+export class Open extends Schema.TaggedClass<Open, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueOpen",
+)("Open", fields) {}
 
 /**
  * Schema for why an issue was closed: completed, not planned, or a duplicate of another.
@@ -118,7 +124,10 @@ export type Issue = typeof Issue.Type;
 export const State = Schema.Literals(["Open", "Closed"]);
 
 // An issue's place in a read: its update time, and its number to break a tie.
-const stampOf = (issue: Issue): Keyset.Stamp<IssueNumber> => ({ at: issue.updatedAt, key: issue.id.number });
+const stampOf = (issue: Issue): Keyset.Stamp<IssueNumber> => ({
+  at: issue.updatedAt,
+  key: issue.id.number,
+});
 
 /**
  * Where an issue read starts: issues updated after `at`, and those updated exactly at `at` whose numbers are not in `given`.
@@ -130,7 +139,9 @@ const stampOf = (issue: Issue): Keyset.Stamp<IssueNumber> => ({ at: issue.update
  *
  * @category models
  */
-export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>("@kalfa/codehost/IssueSince")({
+export class Since extends Schema.Class<Since, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueSince",
+)({
   at: Schema.DateTimeUtc,
   given: Schema.UniqueArray(IssueNumber),
 }) {
@@ -150,7 +161,9 @@ export class Since extends Schema.Class<Since, { readonly brand: unique symbol }
  *
  * @category models
  */
-export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>("@kalfa/codehost/IssueFilter")({
+export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueFilter",
+)({
   states: Schema.optionalKey(Schema.NonEmptyArray(State)),
   labels: Schema.optionalKey(Schema.NonEmptyArray(Label)),
   milestone: Schema.optionalKey(MilestoneNumber),
@@ -166,7 +179,8 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
     return (
       (states === undefined || states.includes(issue._tag)) &&
       (labels === undefined || labels.every((label) => issue.labels.includes(label))) &&
-      (milestone === undefined || Option.exists(issue.milestone, (each) => each.number === milestone)) &&
+      (milestone === undefined ||
+        Option.exists(issue.milestone, (each) => each.number === milestone)) &&
       (updatedSince === undefined || updatedSince.admits(issue))
     );
   }
@@ -177,7 +191,9 @@ export class Filter extends Schema.Class<Filter, { readonly brand: unique symbol
  *
  * @category models
  */
-export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>("@kalfa/codehost/IssuePage")({
+export class Page extends Schema.Class<Page, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssuePage",
+)({
   issues: Schema.Array(Issue),
   next: Schema.OptionFromNullOr(Since),
 }) {

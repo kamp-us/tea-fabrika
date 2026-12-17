@@ -15,6 +15,7 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import type { Sql } from "../Sql.ts";
 import { property } from "../Testing.test-support.ts";
 import { Doorbell } from "./Ledger.ts";
@@ -103,7 +104,11 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
               );
 
               // Bytes one `end` call returns, by stream, for streams that hold entries.
-              const sizes: Array<{ readonly stream: string; readonly newest: number; readonly bytes: number }> = [];
+              const sizes: Array<{
+                readonly stream: string;
+                readonly newest: number;
+                readonly bytes: number;
+              }> = [];
 
               // What one turn saw, judged after the turn: a throw inside a turn is the turn's own
               // failure, which the walk would read as a refused append.
@@ -120,12 +125,17 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
 
               const judge = (seen: ReadonlyArray<ReturnType<typeof look>[number]>) => {
                 for (const { moment, stream, end, last, bytes } of seen) {
-                  expect(end, `${moment}: end(${stream}) is the pos of read's last entry, or none`).toEqual(
-                    last === undefined ? Option.none() : Option.some(last.pos),
-                  );
+                  expect(
+                    end,
+                    `${moment}: end(${stream}) is the pos of read's last entry, or none`,
+                  ).toEqual(last === undefined ? Option.none() : Option.some(last.pos));
 
                   if (last !== undefined) {
-                    sizes.push({ stream, newest: encoder.encode(JSON.stringify(last.body)).length, bytes });
+                    sizes.push({
+                      stream,
+                      newest: encoder.encode(JSON.stringify(last.body)).length,
+                      bytes,
+                    });
 
                     if (last.pos > 1) {
                       reached.add("several");
@@ -146,7 +156,11 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
 
                 const inside = yield* Effect.exit(
                   tx.transact((turn) => {
-                    turn.append(stream, id, line(append.id, append.id % 2 === 0 ? pad : append.pad));
+                    turn.append(
+                      stream,
+                      id,
+                      line(append.id, append.id % 2 === 0 ? pad : append.pad),
+                    );
 
                     return look(turn, `inside the turn that appended ${stream}/${id}`);
                   }),
@@ -180,7 +194,10 @@ export const suite = (open: Effect.Effect<Sql, never, Scope.Scope>) =>
               ).toBe(0);
             });
 
-          yield* property(Log, law, { numRuns: runsFor({ fast: 5, full: 50 }), endOnFailure: true });
+          yield* property(Log, law, {
+            numRuns: runsFor({ fast: 5, full: 50 }),
+            endOnFailure: true,
+          });
           // An empty walk cannot pass: appends landed, ids were refused, a stream held several
           // entries, and small and large newest bodies were both read past.
           expect([...reached].sort()).toEqual(["appended", "both_sizes", "refused", "several"]);

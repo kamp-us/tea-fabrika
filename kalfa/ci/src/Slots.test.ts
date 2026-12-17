@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { Ledger, Revision } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Effect, Equal, Hash, Match, Option, Result, Schema, Stream } from "effect";
+
 import { asBuildId, buildText } from "./BuildHost.test-support.ts";
 import type { NoSuchBuild, UnknownClass } from "./Errors.ts";
 import { Seated, type Fact, fromEntry, Requested, toEntry } from "./Fact.ts";
@@ -61,7 +62,9 @@ it.effect.prop(
             const built = Option.getOrUndefined(slots.build(asBuildId(row.build)));
 
             if (built === undefined || !TAGS[row.state].includes(built._tag)) {
-              problems.push(`${place}: a ${row.state} build is answered as ${built?._tag ?? "unknown"}`);
+              problems.push(
+                `${place}: a ${row.state} build is answered as ${built?._tag ?? "unknown"}`,
+              );
             }
           }
 
@@ -85,7 +88,9 @@ it.effect.prop(
           const chosen = waiting.find((row) => row.build === seated?.build);
 
           if (seated?._tag !== "Seated" || chosen === undefined) {
-            problems.push(`${place}: a free slot and a waiting build give no seat of a waiting build`);
+            problems.push(
+              `${place}: a free slot and a waiting build give no seat of a waiting build`,
+            );
 
             return;
           }
@@ -133,11 +138,15 @@ it.effect.prop(
         for (const [index, step] of history.steps.entries()) {
           const applied = slots.apply(step.fact);
 
-          expect(Result.isSuccess(applied), `${history.name}: fact ${index} answers success`).toBe(true);
+          expect(Result.isSuccess(applied), `${history.name}: fact ${index} answers success`).toBe(
+            true,
+          );
           slots = Result.isSuccess(applied) ? applied.success.slots : slots;
         }
 
-        for (const refused of history.name === "a build in each state" ? refusedFacts(history, drawn) : []) {
+        for (const refused of history.name === "a build in each state"
+          ? refusedFacts(history, drawn)
+          : []) {
           refusals += 1;
 
           const stranger = [buildText(`${drawn.pool.slice(10, 30)}.stranger`)];
@@ -153,11 +162,17 @@ it.effect.prop(
             Result.isFailure(answer) ? refusedValue(answer.failure) : undefined,
             `${refused.label} names the ${refused.field} it refused`,
           ).toBe(refused.value);
-          expect(observe(slots, history.rows, stranger), `${refused.label} leaves the value as it was`).toEqual(before);
+          expect(
+            observe(slots, history.rows, stranger),
+            `${refused.label} leaves the value as it was`,
+          ).toEqual(before);
         }
       }
 
-      expect(refusals, "the generator reaches the six refused facts and the unlisted class, in every run").toBe(7);
+      expect(
+        refusals,
+        "the generator reaches the six refused facts and the unlisted class, in every run",
+      ).toBe(7);
     }),
   { arbitrary: { runs: 200 } },
 );
@@ -184,7 +199,9 @@ it.effect.prop(
             observe(slots, step.before, strangers),
             `${history.name}: apply of fact ${index} leaves the value it was called on as it was`,
           ).toEqual(before);
-          expect(Result.isSuccess(applied), `${history.name}: fact ${index} answers success`).toBe(true);
+          expect(Result.isSuccess(applied), `${history.name}: fact ${index} answers success`).toBe(
+            true,
+          );
 
           if (!Result.isSuccess(applied)) {
             return;
@@ -200,7 +217,12 @@ it.effect.prop(
             : [];
 
           expect(
-            applied.success.work.map((work) => [work._tag, work.build, work.commit, [...work.jobs]]),
+            applied.success.work.map((work) => [
+              work._tag,
+              work.build,
+              work.commit,
+              [...work.jobs],
+            ]),
             `${history.name}: the work of fact ${index} (${fact._tag})`,
           ).toEqual(wanted);
           slots = applied.success.slots;
@@ -221,7 +243,9 @@ const replayed = (facts: ReadonlyArray<Fact>) =>
       yield* ledger.append("ci/replay", id, entry);
     }
 
-    const entries = yield* Stream.runCollect(ledger.read("ci/replay", Schema.decodeUnknownSync(Revision)(0)));
+    const entries = yield* Stream.runCollect(
+      ledger.read("ci/replay", Schema.decodeUnknownSync(Revision)(0)),
+    );
 
     return [...entries].map((entry) => fromEntry(entry));
   }).pipe(Effect.provide(MemoryLedger.layer()), Effect.orDie);
@@ -259,10 +283,13 @@ it.effect.prop(
         ).toBe(true);
 
         if (Result.isSuccess(once) && Result.isSuccess(twice) && Result.isSuccess(back)) {
-          expect(Equal.equals(once.success, twice.success), `${history.name}: folds of the same facts are Equal`).toBe(
-            true,
+          expect(
+            Equal.equals(once.success, twice.success),
+            `${history.name}: folds of the same facts are Equal`,
+          ).toBe(true);
+          expect(Hash.hash(once.success), `${history.name}: and have one hash`).toBe(
+            Hash.hash(twice.success),
           );
-          expect(Hash.hash(once.success), `${history.name}: and have one hash`).toBe(Hash.hash(twice.success));
           expect(
             Equal.equals(once.success, back.success),
             `${history.name}: a fold of the facts read back is Equal to the direct fold`,

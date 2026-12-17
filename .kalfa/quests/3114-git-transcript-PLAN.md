@@ -6,10 +6,18 @@ Ticket: [#3114](https://github.com/kamp-us/tea-fabrika/issues/3114). `next/` onl
 // Sketch: same setup for real and memory Git, no commit before the tape.
 type Format = "sha1" | "sha256";
 
-yield* setup(root, ["init", "--bare", `--object-format=${format}`, `--initial-branch=${branch}`, origin]);
-yield* setup(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, repo]);
-yield* setup(repo, ["config", "--local", "remote.origin.url", origin]);
-yield* setup(repo, ["config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+yield *
+  setup(root, [
+    "init",
+    "--bare",
+    `--object-format=${format}`,
+    `--initial-branch=${branch}`,
+    origin,
+  ]);
+yield * setup(root, ["init", `--object-format=${format}`, `--initial-branch=${branch}`, repo]);
+yield * setup(repo, ["config", "--local", "remote.origin.url", origin]);
+yield *
+  setup(repo, ["config", "--local", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
 // Verify the two formats; then run the unchanged tape and compare the whole transcript.
 ```
 
@@ -34,11 +42,11 @@ Neither [Elm's update loop](https://guide.elm-lang.org/architecture/) nor [OTP s
 
 ## Laws
 
-| Law | Kind and inputs | Plant that turns it red |
-| --- | --- | --- |
-| Both legs start in the requested format with an unborn worktree on the requested branch and an empty local origin. A first generated write, commit and push succeeds on each format; the blob is readable with its native-width ID, the disk file and tree agree, and the origin advertises the branch and same commit. Assert those facts, not just equality between legs. | Test in `Git.integration.test.ts`, fixed rows (a), (b) through the same `session` as the property. Fixed rows guarantee both formats, early failures and a successful first push without depending on the random tape. | (a) Hard-code SHA-256 or `a`: SHA-1 or its first push fails. (b) Restore empty clone: real Git 2.40.1 fails at format or op 18. Seed a commit: the unborn HEAD/empty advertisement fails. Use an incorrect origin path or branch: origin lookup, first push or advertisement fails. Stop reading blobs: op 16 row is missing. |
-| Setup failure is not a passing tape, even when both legs could produce the same exit or the command prints stdout. Setup checks do not reject deliberate failures in the tape. | Test setup and tape with (a), (b); verify the refused-setup plant (c) in a disposable diagnostic run. No injected process, extra cases, or alterations to the stock acceptance run. | (c) Make one setup command return nonzero with the preceding setup valid; the failure identifies the command and no cell runs. Move the check to all tape commands: the fixed unborn `rev-parse` refusal fails the positive rows. |
-| The existing generated command transcript contract still agrees on real and memory Git. | Existing generated test (d); use real Git to judge the command behavior. | (d) For a scratch sensitivity check, perturb the code, format stdout, blob stdout/ID, tree record, or disk record on one leg without changing the actual operation; the ordered comparison must go red. Review the diff to verify the comparison and all generators remain intact, since a weaker oracle can otherwise be green. |
+| Law                                                                                                                                                                                                                                                                                                                                                                         | Kind and inputs                                                                                                                                                                                                        | Plant that turns it red                                                                                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Both legs start in the requested format with an unborn worktree on the requested branch and an empty local origin. A first generated write, commit and push succeeds on each format; the blob is readable with its native-width ID, the disk file and tree agree, and the origin advertises the branch and same commit. Assert those facts, not just equality between legs. | Test in `Git.integration.test.ts`, fixed rows (a), (b) through the same `session` as the property. Fixed rows guarantee both formats, early failures and a successful first push without depending on the random tape. | (a) Hard-code SHA-256 or `a`: SHA-1 or its first push fails. (b) Restore empty clone: real Git 2.40.1 fails at format or op 18. Seed a commit: the unborn HEAD/empty advertisement fails. Use an incorrect origin path or branch: origin lookup, first push or advertisement fails. Stop reading blobs: op 16 row is missing.    |
+| Setup failure is not a passing tape, even when both legs could produce the same exit or the command prints stdout. Setup checks do not reject deliberate failures in the tape.                                                                                                                                                                                              | Test setup and tape with (a), (b); verify the refused-setup plant (c) in a disposable diagnostic run. No injected process, extra cases, or alterations to the stock acceptance run.                                    | (c) Make one setup command return nonzero with the preceding setup valid; the failure identifies the command and no cell runs. Move the check to all tape commands: the fixed unborn `rev-parse` refusal fails the positive rows.                                                                                                |
+| The existing generated command transcript contract still agrees on real and memory Git.                                                                                                                                                                                                                                                                                     | Existing generated test (d); use real Git to judge the command behavior.                                                                                                                                               | (d) For a scratch sensitivity check, perturb the code, format stdout, blob stdout/ID, tree record, or disk record on one leg without changing the actual operation; the ordered comparison must go red. Review the diff to verify the comparison and all generators remain intact, since a weaker oracle can otherwise be green. |
 
 These are runtime tests, not type or lint rules. The memory leg is the stand-in that can show the setup and expected transcript without Git. It cannot prove Git 2.40.1 reads the explicit format or pushes a first SHA-256 commit. Only the existing integration seam with the actual binary proves that. This test exercises a naturally exiting Git process, not interruption, release signals, launchd or Electron.
 
@@ -51,8 +59,8 @@ These are runtime tests, not type or lint rules. The memory leg is the stand-in 
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
+| File                                                                     | Change                                                                                           |    Product lines expected |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ------------------------: |
 | `next/packages/libfabrika/src/node/repositories/Git.integration.test.ts` | Explicit unborn setup, command/format checks and fixed two-format regression sharing the session | 0; about 45–70 test lines |
 
 ## Size
@@ -74,6 +82,7 @@ These are runtime tests, not type or lint rules. The memory leg is the stand-in 
   ```
 
   Name the fixed rows to match that selector. Verify the reporter actually ran the named cases, not zero or skipped. The pinned stock Node spawner attempts SIGTERM on a detached child's nonzero exit, including deliberate Git refusals (`@effect/platform-node-shared` 4.1.3, `NodeChildProcessSpawner.ts`, `releaseProcess` and exit handler). Use the offline Linux container for **all subsequent contract invocations**, including baseline repeats and plant checks. Do not run the contract directly on the laptop, even under the baseline's sandbox. No real signals on the laptop, launchctl or Electron, and no host signal delivery from the container.
+
 - **Scratch diagnostics, not acceptance:** a bare Git command probe, reduced tape, mutation, event/command trace, alternate spawner, modified watchdog or test/config edit can isolate a Git mismatch from runner cleanup or a timeout. Run any such contract invocation in the same offline container. Report which source and changes were used, what completed, and what did not. No such change belongs in the diff. A timeout, skip, or non-exiting worker is not a pass, even when a projection completes all 100 cases. If stock fails after setup, capture the first new disagreement or runner failure; do not expand this patch into a different adapter bug, runtime workaround or timeout change without review.
 - Queue success does not run this integration contract. A natural schedule is evidence only for the exact tested commit and logged binary, and only when the relevant tests actually ran; do not dispatch or rerun CI for timing. No result here establishes #3104 or #3011's gates.
 

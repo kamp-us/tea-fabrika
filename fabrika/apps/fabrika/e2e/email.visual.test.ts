@@ -12,6 +12,7 @@ import {
   testKey,
 } from "@kampus/libfabrika/email/Email.test-support";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
+
 import {
   EPOCH,
   INTEGRATION,
@@ -104,13 +105,17 @@ it.effect.prop(
             });
           }
 
-          const issued = yield* Effect.exit(instance.call<{ id: string }>("/email/recovery", { device: newcomer }));
+          const issued = yield* Effect.exit(
+            instance.call<{ id: string }>("/email/recovery", { device: newcomer }),
+          );
 
           if (Exit.isSuccess(issued)) {
             challenge = issued.value;
           }
         } else {
-          challenge ??= yield* instance.call<{ id: string }>("/email/recovery", { device: newcomer });
+          challenge ??= yield* instance.call<{ id: string }>("/email/recovery", {
+            device: newcomer,
+          });
           yield* Effect.exit(
             instance.call("/email/redeem", {
               device: newcomer,
@@ -157,10 +162,13 @@ it.effect.prop(
         const removed = index === 0 && flow.old === "lost";
 
         for (let n = 0; n <= flow.reopen; n++) {
-          const answer = yield* instance.call<{ notices: Notice[]; closed: number | null }>("/email/notices", {
-            device: old,
-            reconnect: old === offline || n > 0,
-          });
+          const answer = yield* instance.call<{ notices: Notice[]; closed: number | null }>(
+            "/email/notices",
+            {
+              device: old,
+              reconnect: old === offline || n > 0,
+            },
+          );
 
           expect(answer.closed).toBe(removed ? 4003 : null);
           const notices = answer.notices.filter((notice) => notice.added === receipt.added);
@@ -196,11 +204,16 @@ it.effect.prop(
       const before = yield* snapshot(instance);
       const newcomer = yield* device(instance, flow.label);
       const receipt = yield* redeem(instance, newcomer, flow.old);
-      expect((yield* instance.call<{ admitted: boolean }>("/initialize", { device: newcomer })).admitted).toBe(true);
+      expect(
+        (yield* instance.call<{ admitted: boolean }>("/initialize", { device: newcomer })).admitted,
+      ).toBe(true);
 
-      const removed = yield* instance.call<{ closed: number | null; admitted: boolean }>("/initialize", {
-        device: old,
-      });
+      const removed = yield* instance.call<{ closed: number | null; admitted: boolean }>(
+        "/initialize",
+        {
+          device: old,
+        },
+      );
 
       expect(removed.admitted).toBe(flow.old === "kept");
       expect(removed.closed).toBe(flow.old === "lost" ? 4003 : null);
@@ -219,65 +232,75 @@ it.effect.prop(
 // A person's flow across homes is not generated. The other home must survive the selected drops.
 // Plants after build: Cancel button; success before added; missing notice; Remove fails to revoke.
 // The label stays first in the title, where the law-shape rule reads it.
-it.effect("scenario: not built: P36 / P36.26 setup, immediate recovery, another home's notice and list Remove", (ctx) =>
-  Effect.gen(function* () {
-    started(ctx);
-    const instance = yield* openInstance();
-    const a = yield* launch(instance, "Device A");
-    yield* play(() => a.page.getByRole("button", { name: "Cloudflare" }).click());
-    yield* play(() => a.page.getByRole("textbox", { name: "Name" }).fill("test home"));
-    yield* play(() => a.page.getByRole("button", { name: "Create" }).click());
-    yield* play(() => a.page.getByRole("textbox", { name: "Note" }).fill("same note after recovery"));
-    yield* play(() => a.page.getByRole("button", { name: "Save" }).click());
-    yield* play(() => a.page.getByRole("button", { name: "Email recovery" }).click());
-    yield* play(() => a.page.getByRole("textbox", { name: "Email address" }).fill("p36@example.test"));
-    yield* play(() => a.page.getByRole("button", { name: "Send code" }).click());
-    yield* shots(a, "setup");
-    yield* play(() => a.page.getByRole("textbox", { name: "Code" }).fill("not-code"));
-    yield* play(() => a.page.getByRole("button", { name: "Check code" }).click());
-    yield* visible(a.page, "Check the code");
-    yield* shots(a, "code-error");
-    const setupCode = yield* mailCode(instance);
-    yield* play(() => a.page.getByRole("textbox", { name: "Code" }).fill(setupCode));
-    yield* play(() => a.page.getByRole("button", { name: "Check code" }).click());
-    yield* visible(a.page, "Email checked");
-    // P21/P28's real device linking flow, so the observer has its own live person key.
-    const observer = yield* launch(instance, "Device D");
-    yield* play(() => observer.page.getByRole("button", { name: "Link a device" }).click());
-    const linkCode = yield* play(() => observer.page.getByTestId("device-code").textContent());
-    yield* play(() => a.page.getByRole("button", { name: "Let a device in" }).click());
-    yield* play(() => a.page.getByRole("textbox", { name: "Device code" }).fill(linkCode!));
-    yield* play(() => a.page.getByRole("button", { name: "Let in" }).click());
-    yield* visible(observer.page, "same note after recovery");
-    const before = yield* snapshot(instance);
-    const b = yield* launch(instance, "Device B");
-    yield* play(() => b.page.getByRole("button", { name: "Email me a code" }).click());
-    const recoveryCode = yield* mailCode(instance);
-    yield* play(() => b.page.getByRole("textbox", { name: "Code" }).fill(recoveryCode));
-    yield* play(() => b.page.getByRole("button", { name: "Continue" }).click());
-    yield* visible(b.page, "Is your old device lost or stolen?");
-    expect(yield* play(() => b.page.getByRole("radio", { name: "Lost or stolen" }).isChecked())).toBe(true);
-    yield* play(() => b.page.getByRole("button", { name: "Continue" }).click());
-    yield* visible(b.page, "same note after recovery");
-    yield* shots(b, "in");
-    const after = yield* snapshot(instance);
-    const added = after.added.filter((row) => !before.added.some((old) => old.id === row.id));
-    expect(added).toHaveLength(1);
-    expect(added[0]!.arrivedAt).toBe(EPOCH);
-    yield* visible(a.page, "removed");
-    yield* visible(observer.page, "A device came back by email");
-    yield* visible(observer.page, added[0]!.label);
-    yield* visible(observer.page, added[0]!.location);
-    expect(yield* play(() => observer.page.getByRole("button", { name: /Cancel|Not me/i }).count())).toBe(0);
-    expect(yield* play(() => b.page.getByText(/24 hours|Waiting/).count())).toBe(0);
-    yield* shots(observer, "notice");
-    yield* play(() => observer.page.getByRole("button", { name: "Devices" }).click());
-    const row = observer.page.getByRole("row").filter({ hasText: "Device B" });
-    yield* play(() => row.getByRole("button", { name: "Remove" }).click());
-    yield* visible(b.page, "removed");
-    expect(after.founding).toEqual(before.founding);
-    expect(after.person).toBe(before.person);
-    expect(after.name).toBe(before.name);
-    expect(after.notes).toEqual(before.notes);
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.effect(
+  "scenario: not built: P36 / P36.26 setup, immediate recovery, another home's notice and list Remove",
+  (ctx) =>
+    Effect.gen(function* () {
+      started(ctx);
+      const instance = yield* openInstance();
+      const a = yield* launch(instance, "Device A");
+      yield* play(() => a.page.getByRole("button", { name: "Cloudflare" }).click());
+      yield* play(() => a.page.getByRole("textbox", { name: "Name" }).fill("test home"));
+      yield* play(() => a.page.getByRole("button", { name: "Create" }).click());
+      yield* play(() =>
+        a.page.getByRole("textbox", { name: "Note" }).fill("same note after recovery"),
+      );
+      yield* play(() => a.page.getByRole("button", { name: "Save" }).click());
+      yield* play(() => a.page.getByRole("button", { name: "Email recovery" }).click());
+      yield* play(() =>
+        a.page.getByRole("textbox", { name: "Email address" }).fill("p36@example.test"),
+      );
+      yield* play(() => a.page.getByRole("button", { name: "Send code" }).click());
+      yield* shots(a, "setup");
+      yield* play(() => a.page.getByRole("textbox", { name: "Code" }).fill("not-code"));
+      yield* play(() => a.page.getByRole("button", { name: "Check code" }).click());
+      yield* visible(a.page, "Check the code");
+      yield* shots(a, "code-error");
+      const setupCode = yield* mailCode(instance);
+      yield* play(() => a.page.getByRole("textbox", { name: "Code" }).fill(setupCode));
+      yield* play(() => a.page.getByRole("button", { name: "Check code" }).click());
+      yield* visible(a.page, "Email checked");
+      // P21/P28's real device linking flow, so the observer has its own live person key.
+      const observer = yield* launch(instance, "Device D");
+      yield* play(() => observer.page.getByRole("button", { name: "Link a device" }).click());
+      const linkCode = yield* play(() => observer.page.getByTestId("device-code").textContent());
+      yield* play(() => a.page.getByRole("button", { name: "Let a device in" }).click());
+      yield* play(() => a.page.getByRole("textbox", { name: "Device code" }).fill(linkCode!));
+      yield* play(() => a.page.getByRole("button", { name: "Let in" }).click());
+      yield* visible(observer.page, "same note after recovery");
+      const before = yield* snapshot(instance);
+      const b = yield* launch(instance, "Device B");
+      yield* play(() => b.page.getByRole("button", { name: "Email me a code" }).click());
+      const recoveryCode = yield* mailCode(instance);
+      yield* play(() => b.page.getByRole("textbox", { name: "Code" }).fill(recoveryCode));
+      yield* play(() => b.page.getByRole("button", { name: "Continue" }).click());
+      yield* visible(b.page, "Is your old device lost or stolen?");
+      expect(
+        yield* play(() => b.page.getByRole("radio", { name: "Lost or stolen" }).isChecked()),
+      ).toBe(true);
+      yield* play(() => b.page.getByRole("button", { name: "Continue" }).click());
+      yield* visible(b.page, "same note after recovery");
+      yield* shots(b, "in");
+      const after = yield* snapshot(instance);
+      const added = after.added.filter((row) => !before.added.some((old) => old.id === row.id));
+      expect(added).toHaveLength(1);
+      expect(added[0]!.arrivedAt).toBe(EPOCH);
+      yield* visible(a.page, "removed");
+      yield* visible(observer.page, "A device came back by email");
+      yield* visible(observer.page, added[0]!.label);
+      yield* visible(observer.page, added[0]!.location);
+      expect(
+        yield* play(() => observer.page.getByRole("button", { name: /Cancel|Not me/i }).count()),
+      ).toBe(0);
+      expect(yield* play(() => b.page.getByText(/24 hours|Waiting/).count())).toBe(0);
+      yield* shots(observer, "notice");
+      yield* play(() => observer.page.getByRole("button", { name: "Devices" }).click());
+      const row = observer.page.getByRole("row").filter({ hasText: "Device B" });
+      yield* play(() => row.getByRole("button", { name: "Remove" }).click());
+      yield* visible(b.page, "removed");
+      expect(after.founding).toEqual(before.founding);
+      expect(after.person).toBe(before.person);
+      expect(after.name).toBe(before.name);
+      expect(after.notes).toEqual(before.notes);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

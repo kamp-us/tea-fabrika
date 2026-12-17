@@ -29,10 +29,31 @@ import {
 } from "../coordination/index.ts";
 import { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { InputId, lineFor } from "../ledger/Log.ts";
-import { A, B, W, X, brain, data, first, from, ids, PIDS, read, storage } from "../processes/Process.test-support.ts";
+import {
+  A,
+  B,
+  W,
+  X,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  PIDS,
+  read,
+  storage,
+} from "../processes/Process.test-support.ts";
 import { mailChunk } from "../settings/Declarations.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Event, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Event,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { type Descriptor, ProgramRunner } from "./Runner.ts";
 
 /** The key of each Msg, Cmd and answer these laws write or expect, made by a schema.
@@ -63,7 +84,12 @@ const Model = Schema.Struct({
 
 type Model = typeof Model.Type;
 
-const Msg = Schema.TaggedUnion({ poison: {}, add: { n: Schema.Int }, wait: {}, queue: { parent: Schema.String } });
+const Msg = Schema.TaggedUnion({
+  poison: {},
+  add: { n: Schema.Int },
+  wait: {},
+  queue: { parent: Schema.String },
+});
 
 const wait = Cmd.make("wait", { input: Schema.Struct({}), ok: Schema.Null, err: [] });
 
@@ -80,7 +106,8 @@ type Wiring = {
   fault: (cut: string) => Effect.Effect<void, LedgerError>;
 };
 
-const runnerLayer: (p: Descriptor, options: Wiring) => ReturnType<typeof ProgramRunner.layer> = ProgramRunner.layer;
+const runnerLayer: (p: Descriptor, options: Wiring) => ReturnType<typeof ProgramRunner.layer> =
+  ProgramRunner.layer;
 
 const world = Effect.fnUntraced(function* () {
   const ledger = storage(),
@@ -159,7 +186,9 @@ const world = Effect.fnUntraced(function* () {
       queue: { _tag: "write", schema: Msg, description: "Queue", personOnly: false },
     },
     outputs: {},
-    writes: { saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: false } },
+    writes: {
+      saved: { schema: Schema.TaggedStruct("saved", { count: Schema.Int }), personOnly: false },
+    },
     wake: () => null,
   };
 
@@ -243,7 +272,8 @@ const world = Effect.fnUntraced(function* () {
               const p = yield* ProcessManager;
 
               return {
-                append: (i: Incoming) => m.send(NAME, i.id, i.envelope.input, from({ parent: i.envelope.id })),
+                append: (i: Incoming) =>
+                  m.send(NAME, i.id, i.envelope.input, from({ parent: i.envelope.id })),
                 commit: (id: string, session: Session, stream: string, event: Event) =>
                   Effect.gen(function* () {
                     controls.commits++;
@@ -259,10 +289,16 @@ const world = Effect.fnUntraced(function* () {
                 own: (id: string, stream: string, event: Event) =>
                   Effect.sync(() => {
                     controls.owns++;
-                  }).pipe(Effect.andThen(ledger.append(stream, id, lineFor(from({ by: owner.key }), event)))),
+                  }).pipe(
+                    Effect.andThen(
+                      ledger.append(stream, id, lineFor(from({ by: owner.key }), event)),
+                    ),
+                  ),
               };
             }),
-          ).pipe(Layer.provide(Layer.mergeAll(Mailbox.layer, ProcessManager.layer(brain(), next.next)))),
+          ).pipe(
+            Layer.provide(Layer.mergeAll(Mailbox.layer, ProcessManager.layer(brain(), next.next))),
+          ),
           Layer.succeed(WatcherManager, { publish: () => Effect.void }),
           Layer.succeed(Alarm, {
             set: (at) =>
@@ -364,7 +400,9 @@ describe("P34 interrupted recovery", () => {
                     );
                   }
                 }).pipe(Effect.provide(w.layer()));
-                yield* ProgramRunner.use((r) => Effect.exit(r.open("wake"))).pipe(Effect.provide(w.layer()));
+                yield* ProgramRunner.use((r) => Effect.exit(r.open("wake"))).pipe(
+                  Effect.provide(w.layer()),
+                );
 
                 // P34 amendment: down is written only when the brake trips, so each successor
                 // folds the same saved letter and crashes again until the restart budget is spent.
@@ -376,7 +414,9 @@ describe("P34 interrupted recovery", () => {
                   }
 
                   yield* TestClock.setTime(deadline);
-                  yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline))).pipe(Effect.provide(w.layer()));
+                  yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline))).pipe(
+                    Effect.provide(w.layer()),
+                  );
                 }
               } else if (cut === "after_checkpoint") {
                 yield* Effect.gen(function* () {
@@ -393,12 +433,16 @@ describe("P34 interrupted recovery", () => {
 
                   if (Predicate.isNumber(deadline)) {
                     yield* TestClock.setTime(deadline);
-                    yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline))).pipe(Effect.provide(w.layer()));
+                    yield* ProgramRunner.use((r) => Effect.exit(r.due(deadline))).pipe(
+                      Effect.provide(w.layer()),
+                    );
                   }
                 }
               }
 
-              expect(w.controls.hits, "the real recovery path must reach the injected cut").toEqual([cut]);
+              expect(w.controls.hits, "the real recovery path must reach the injected cut").toEqual(
+                [cut],
+              );
               w.reopen();
               yield* Effect.gen(function* () {
                 const r = yield* ProgramRunner;
@@ -416,9 +460,13 @@ describe("P34 interrupted recovery", () => {
 
                 const rows = yield* lives;
                 const exits = Arr.filter(rows, (row) => row._tag === "exited");
-                expect(new Set(Arr.map(exits, (row) => exitBody(row.body).process)).size).toBe(exits.length);
+                expect(new Set(Arr.map(exits, (row) => exitBody(row.body).process)).size).toBe(
+                  exits.length,
+                );
                 const restarts = Arr.filter(rows, (row) => row._tag === "restarted");
-                expect(new Set(Arr.map(restarts, (row) => restartBody(row.body).after)).size).toBe(restarts.length);
+                expect(new Set(Arr.map(restarts, (row) => restartBody(row.body).after)).size).toBe(
+                  restarts.length,
+                );
 
                 if (cut === "after_start") {
                   expect(restarts).toHaveLength(1);
@@ -458,7 +506,9 @@ describe("P34 interrupted recovery", () => {
         const w = yield* world();
         yield* w.boot;
         yield* ProcessStore.use((s) =>
-          s.activity(Activity.cases.stepping.make({ process: A, letter: "interrupted", build: "build-a" })),
+          s.activity(
+            Activity.cases.stepping.make({ process: A, letter: "interrupted", build: "build-a" }),
+          ),
         ).pipe(Effect.provide(w.layer()));
         w.reopen();
 
@@ -474,50 +524,59 @@ describe("P34 interrupted recovery", () => {
       }),
   );
 
-  it.effect("wake probe plant, corrupt marker means idle: runner fails closed before loading or stepping", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* w.boot;
-      yield* ProcessStore.use((s) => s.activity(Activity.cases.idle.make({ process: A }))).pipe(
-        Effect.provide(w.layer()),
-      );
-      w.state.sql.exec("UPDATE process_activity SET activity=?", '{"_tag":"stepping","process":"bad"}');
-      w.reopen();
-      yield* Effect.gen(function* () {
-        const answer = yield* Effect.exit(
-          ProgramRunner.use((r) => r.msg(w.input("good", { ...Tag.cases.add.make({}), n: 1 }))),
+  it.effect(
+    "wake probe plant, corrupt marker means idle: runner fails closed before loading or stepping",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* w.boot;
+        yield* ProcessStore.use((s) => s.activity(Activity.cases.idle.make({ process: A }))).pipe(
+          Effect.provide(w.layer()),
         );
+        w.state.sql.exec(
+          "UPDATE process_activity SET activity=?",
+          '{"_tag":"stepping","process":"bad"}',
+        );
+        w.reopen();
+        yield* Effect.gen(function* () {
+          const answer = yield* Effect.exit(
+            ProgramRunner.use((r) => r.msg(w.input("good", { ...Tag.cases.add.make({}), n: 1 }))),
+          );
 
-        expect(Exit.isFailure(answer)).toBe(true);
-        expect(yield* inbox).toEqual([]);
-        expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toEqual([]);
-      }).pipe(Effect.provide(w.layer()));
-    }),
+          expect(Exit.isFailure(answer)).toBe(true);
+          expect(yield* inbox).toEqual([]);
+          expect(Arr.filter(yield* lives, (row) => row._tag === "restarted")).toEqual([]);
+        }).pipe(Effect.provide(w.layer()));
+      }),
   );
 
-  it.effect("p35 plant, late old answer drives successor: record the old result without changing the new model", () =>
-    Effect.gen(function* () {
-      const w = yield* world();
-      yield* w.boot;
-      yield* Effect.gen(function* () {
-        const r = yield* ProgramRunner;
-        const pending = yield* r.msg(w.input("wait", Tag.cases.wait.make({}))).pipe(Effect.forkChild);
-        yield* Deferred.await(w.entered);
-        expect(r.restart, "P34 replacement operation is missing").toBeTypeOf("function");
-        yield* r.restart({ id: "replace-wait", build: "build-b" });
-        yield* Deferred.succeed(w.gate, undefined);
-        yield* Fiber.join(pending);
-        expect((yield* r.open("new")).view).toMatchObject({ replies: 0 });
-        expect(w.controls.commands).toBe(1);
+  it.effect(
+    "p35 plant, late old answer drives successor: record the old result without changing the new model",
+    () =>
+      Effect.gen(function* () {
+        const w = yield* world();
+        yield* w.boot;
+        yield* Effect.gen(function* () {
+          const r = yield* ProgramRunner;
+          const pending = yield* r
+            .msg(w.input("wait", Tag.cases.wait.make({})))
+            .pipe(Effect.forkChild);
+          yield* Deferred.await(w.entered);
+          expect(r.restart, "P34 replacement operation is missing").toBeTypeOf("function");
+          yield* r.restart({ id: "replace-wait", build: "build-b" });
+          yield* Deferred.succeed(w.gate, undefined);
+          yield* Fiber.join(pending);
+          expect((yield* r.open("new")).view).toMatchObject({ replies: 0 });
+          expect(w.controls.commands).toBe(1);
 
-        const answers = Arr.filter([...(yield* read(A)), ...(yield* inbox)], (row) =>
-          Str.includes('"_tag":"wait_ok"')(JSON.stringify(row.body)),
-        );
+          const answers = Arr.filter([...(yield* read(A)), ...(yield* inbox)], (row) =>
+            Str.includes('"_tag":"wait_ok"')(JSON.stringify(row.body)),
+          );
 
-        expect(answers).toHaveLength(1);
-        expect(answers[0]!.id).toBe(`${A}/1/0/answer`);
-      }).pipe(Effect.provide(w.layer()));
-    }),
+          expect(answers).toHaveLength(1);
+          expect(answers[0]!.id).toBe(`${A}/1/0/answer`);
+        }).pipe(Effect.provide(w.layer()));
+      }),
   );
 
   it.effect.prop(
@@ -549,14 +608,18 @@ describe("P34 interrupted recovery", () => {
               yield* sessions.delivered(input.envelope.id, A);
               yield* r.msg(input);
               yield* restart(r, "queued-replacement", "build-b");
-              expect(yield* r.msg(w.input("release", { ...Tag.cases.add.make({}), n: value }))).toMatchObject({
+              expect(
+                yield* r.msg(w.input("release", { ...Tag.cases.add.make({}), n: value })),
+              ).toMatchObject({
                 _tag: "accepted",
               });
               expect(yield* read("facts")).toEqual([]);
               expect(w.controls.owns).toBe(0);
               expect(w.controls.commits).toBe(0);
               expect(
-                Arr.filter(yield* inbox, (row) => Str.includes('"_tag":"write_err"')(JSON.stringify(row.body))),
+                Arr.filter(yield* inbox, (row) =>
+                  Str.includes('"_tag":"write_err"')(JSON.stringify(row.body)),
+                ),
               ).toMatchObject([{ body: { m: { reason: "not_delivered" } } }]);
             }).pipe(Effect.provide(w.layer()));
           }),
@@ -566,22 +629,24 @@ describe("P34 interrupted recovery", () => {
   );
 
   for (const part of ["save", "flush"] as const) {
-    it.effect(`storage plant, success before required ${part}: no terminal answer or further work`, () =>
-      Effect.gen(function* () {
-        const w = yield* world();
-        yield* w.boot;
-        w.controls[part] = true;
-        yield* Effect.gen(function* () {
-          const r = yield* ProgramRunner;
-          const answer = yield* Effect.exit(r.msg(w.input("poison")));
-          expect(Exit.isFailure(answer)).toBe(true);
-          const steps = w.controls.steps;
-          yield* Effect.exit(r.msg(w.input("another", { ...Tag.cases.add.make({}), n: 1 })));
-          expect(yield* inbox).toEqual([]);
-          expect(w.controls.commands).toBe(0);
-          expect(w.controls.steps).toBe(steps);
-        }).pipe(Effect.provide(w.layer()));
-      }),
+    it.effect(
+      `storage plant, success before required ${part}: no terminal answer or further work`,
+      () =>
+        Effect.gen(function* () {
+          const w = yield* world();
+          yield* w.boot;
+          w.controls[part] = true;
+          yield* Effect.gen(function* () {
+            const r = yield* ProgramRunner;
+            const answer = yield* Effect.exit(r.msg(w.input("poison")));
+            expect(Exit.isFailure(answer)).toBe(true);
+            const steps = w.controls.steps;
+            yield* Effect.exit(r.msg(w.input("another", { ...Tag.cases.add.make({}), n: 1 })));
+            expect(yield* inbox).toEqual([]);
+            expect(w.controls.commands).toBe(0);
+            expect(w.controls.steps).toBe(steps);
+          }).pipe(Effect.provide(w.layer()));
+        }),
     );
   }
 
@@ -612,9 +677,8 @@ describe("P34 interrupted recovery", () => {
 
       const modulePath = Option.getOrThrow(instanceDriver);
 
-      const driver: { open: (errors: ReadonlyArray<string>) => Effect.Effect<Instance, unknown> } = await import(
-        modulePath
-      );
+      const driver: { open: (errors: ReadonlyArray<string>) => Effect.Effect<Instance, unknown> } =
+        await import(modulePath);
 
       await Effect.runPromise(
         Effect.acquireUseRelease(
@@ -626,7 +690,9 @@ describe("P34 interrupted recovery", () => {
               for (let n = 1; n <= 3; n++) {
                 const answer = yield* Effect.exit(s.send("poison", original));
                 expect(answer).toMatchObject(
-                  n < 3 ? { _tag: "Failure" } : { _tag: "Success", value: { _tag: "refused", reason: "dead" } },
+                  n < 3
+                    ? { _tag: "Failure" }
+                    : { _tag: "Success", value: { _tag: "refused", reason: "dead" } },
                 );
                 const down = yield* s.status;
                 // P34 amendment: three crashes stay inside the restart budget, so no down event.
@@ -649,10 +715,17 @@ describe("P34 interrupted recovery", () => {
               });
               expect(yield* s.executions).toBe(3);
               expect(yield* s.dead).toMatchObject([
-                { tries: 3, limit: 3, m: "poison", errors: ["TypeError", "RangeError", "TypeError"] },
+                {
+                  tries: 3,
+                  limit: 3,
+                  m: "poison",
+                  errors: ["TypeError", "RangeError", "TypeError"],
+                },
               ]);
               expect(yield* s.input("poison")).toMatchObject({ envelope: { input: original } });
-              expect(yield* s.send("good", { ...Tag.cases.add.make({}), n: 1 })).toMatchObject({ _tag: "accepted" });
+              expect(yield* s.send("good", { ...Tag.cases.add.make({}), n: 1 })).toMatchObject({
+                _tag: "accepted",
+              });
             }),
           (s) => s.close,
         ),

@@ -3,9 +3,19 @@
 // `serveAsset(assets, request)`; `node/build.ts`'s `bundle` records its phase and tool versions.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -26,18 +36,21 @@ import * as Rec from "effect/Record";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { type Rule, transform } from "lightningcss";
 import type { RolldownOutput, RolldownOptions, OutputOptions } from "rolldown";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import type { BuildError } from "../../runtime/Built.ts";
 import { check } from "./compiler.ts";
 
 type Asset = { readonly hash: string; readonly type: string; readonly body: string };
 
 type Serve = {
-  readonly serveAsset?: (assets: Readonly<Record<string, Asset>>, request: Request) => Effect.Effect<Response>;
+  readonly serveAsset?: (
+    assets: Readonly<Record<string, Asset>>,
+    request: Request,
+  ) => Effect.Effect<Response>;
 };
 
 const serving = async () => {
@@ -54,7 +67,12 @@ const serving = async () => {
 const installed = (name: string) =>
   // SAFETY: every installed package.json names its `version` as a string.
   (
-    JSON.parse(readFileSync(join(import.meta.dirname, "../../../node_modules", name, "package.json"), "utf8")) as {
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dirname, "../../../node_modules", name, "package.json"),
+        "utf8",
+      ),
+    ) as {
       version: string;
     }
   ).version;
@@ -100,7 +118,14 @@ const cssForms = ["double string", "single string", "url", "single url", "double
 type CssForm = (typeof cssForms)[number];
 
 const cssImports = fc.record({
-  name: fc.constantFrom("theme", "theme colors", "theme'\"colors", "theme\\colors", "theme(colors)", "theme雪"),
+  name: fc.constantFrom(
+    "theme",
+    "theme colors",
+    "theme'\"colors",
+    "theme\\colors",
+    "theme(colors)",
+    "theme雪",
+  ),
   escape: fc.constantFrom("literal", "simple", "hex"),
   media: fc.constantFrom("", "print", "screen, print", "screen and (min-width: 40em), print"),
   keyword: fc.constantFrom("import", "im\\70ort", "\\69mport", "\\000069mport"),
@@ -152,20 +177,30 @@ type Options = {
     readonly export: string;
   }[];
   readonly files: readonly string[];
-  readonly ledger?: readonly { readonly file: string; readonly fn: string; readonly reason: string }[];
+  readonly ledger?: readonly {
+    readonly file: string;
+    readonly fn: string;
+    readonly reason: string;
+  }[];
   readonly chaos: boolean;
 };
 
 type Build = {
   readonly build: (
     o: Options,
-  ) => Effect.Effect<{ readonly brain: string; readonly assets: Readonly<Record<string, Asset>> }, BuildFailure>;
+  ) => Effect.Effect<
+    { readonly brain: string; readonly assets: Readonly<Record<string, Asset>> },
+    BuildFailure
+  >;
 };
 
 // The build fails with what `build.ts` names: a refusal or a disk failure.
 type BuildFailure = BuildError | PlatformError.PlatformError;
 
-type Handle = { generate: (o: OutputOptions) => Promise<RolldownOutput>; close: () => Promise<void> };
+type Handle = {
+  generate: (o: OutputOptions) => Promise<RolldownOutput>;
+  close: () => Promise<void>;
+};
 
 type Roll = { readonly rolldown: (o: RolldownOptions) => Promise<Handle> };
 
@@ -175,10 +210,17 @@ const fixture = (name: string, value: string) => {
   mkdirSync(join(home, "node_modules/@p16"), { recursive: true });
 
   for (const pkg of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    symlinkSync(join(ROOT, "fabrika/apps/fabrika/node_modules", pkg), join(home, "node_modules", pkg), "dir");
+    symlinkSync(
+      join(ROOT, "fabrika/apps/fabrika/node_modules", pkg),
+      join(home, "node_modules", pkg),
+      "dir",
+    );
   }
 
-  symlinkSync(join(import.meta.dirname, "../../../node_modules/react"), join(home, "node_modules/react"));
+  symlinkSync(
+    join(import.meta.dirname, "../../../node_modules/react"),
+    join(home, "node_modules/react"),
+  );
 
   const pkg = join(home, "programs/compiler"),
     file = join(pkg, "window.tsx");
@@ -189,7 +231,10 @@ const fixture = (name: string, value: string) => {
   writeFileSync(join(home, "package.json"), '{"type":"module"}');
   writeFileSync(
     join(pkg, "package.json"),
-    JSON.stringify({ type: "module", exports: { ".": "./program.ts", "./window": "./window.tsx" } }),
+    JSON.stringify({
+      type: "module",
+      exports: { ".": "./program.ts", "./window": "./window.tsx" },
+    }),
   );
   writeFileSync(join(pkg, "program.ts"), 'export {counter as program} from "@kampus/counter";');
   writeFileSync(
@@ -255,7 +300,9 @@ describe("P16 assets and Compiler", () => {
           writeFileSync(join(f.home, "compiler-ledger.json"), "[]");
 
           const file =
-            kind === "manifest" ? join(f.home, "programs/compiler/package.json") : join(f.home, "compiler-ledger.json");
+            kind === "manifest"
+              ? join(f.home, "programs/compiler/package.json")
+              : join(f.home, "compiler-ledger.json");
 
           writeFileSync(file, `{${JSON.stringify(value)}`);
           const { ledger: _ledger, ...options } = f.options;
@@ -284,9 +331,12 @@ describe("P16 assets and Compiler", () => {
 
           const worker = { serveAsset: await serving() };
           expect(
-            Arr.filter(Rec.values(built.assets), (a) => a.type === "text/javascript; charset=utf-8").length,
+            Arr.filter(Rec.values(built.assets), (a) => a.type === "text/javascript; charset=utf-8")
+              .length,
           ).toBeGreaterThanOrEqual(2);
-          expect(Arr.some(Rec.values(built.assets), (a) => a.type === "text/css; charset=utf-8")).toBe(true);
+          expect(
+            Arr.some(Rec.values(built.assets), (a) => a.type === "text/css; charset=utf-8"),
+          ).toBe(true);
 
           for (const [route, asset] of Rec.toEntries(built.assets)) {
             expect(Function.pipe(route, Str.startsWith("/"))).toBe(true);
@@ -301,70 +351,85 @@ describe("P16 assets and Compiler", () => {
             expect(await response.text()).toBe(asset.body);
             const { [route]: _removed, ...planted } = built.assets;
             expect(
-              (await Effect.runPromise(worker.serveAsset(planted, new Request(`https://test.invalid${route}`)))).status,
+              (
+                await Effect.runPromise(
+                  worker.serveAsset(planted, new Request(`https://test.invalid${route}`)),
+                )
+              ).status,
             ).toBe(404);
           }
 
           expect(
-            (await Effect.runPromise(worker.serveAsset(built.assets, new Request("https://test.invalid/missing.js"))))
-              .status,
+            (
+              await Effect.runPromise(
+                worker.serveAsset(built.assets, new Request("https://test.invalid/missing.js")),
+              )
+            ).status,
           ).toBe(404);
         }),
         runs,
       ),
   );
-  it("asset byte buffers decode as UTF-8 and keep their body and hash", { timeout: buildTimeout() }, () =>
-    fc.assert(
-      fc.asyncProperty(graphs, async ({ name, value }) => {
-        const f = fixture(name, value),
-          native = await vi.importActual<Roll>("rolldown"),
-          expected = new Map<string, string>();
+  it(
+    "asset byte buffers decode as UTF-8 and keep their body and hash",
+    { timeout: buildTimeout() },
+    () =>
+      fc.assert(
+        fc.asyncProperty(graphs, async ({ name, value }) => {
+          const f = fixture(name, value),
+            native = await vi.importActual<Roll>("rolldown"),
+            expected = new Map<string, string>();
 
-        writeFileSync(join(dirname(f.file), "window.css"), `b { --value: ${JSON.stringify(`${value}雪🫖`)}; }`);
-        vi.doMock("rolldown", () => ({
-          ...native,
-          rolldown: async (options: RolldownOptions) => {
-            const handle = await native.rolldown(options);
+          writeFileSync(
+            join(dirname(f.file), "window.css"),
+            `b { --value: ${JSON.stringify(`${value}雪🫖`)}; }`,
+          );
+          vi.doMock("rolldown", () => ({
+            ...native,
+            rolldown: async (options: RolldownOptions) => {
+              const handle = await native.rolldown(options);
 
-            return {
-              ...handle,
-              generate: async (options: OutputOptions) => {
-                const output = await handle.generate(options);
+              return {
+                ...handle,
+                generate: async (options: OutputOptions) => {
+                  const output = await handle.generate(options);
 
-                return {
-                  ...output,
-                  output: Arr.map(output.output, (item) => {
-                    if (item.type !== "asset" || !Predicate.isString(item.source)) {
-                      return item;
-                    }
+                  return {
+                    ...output,
+                    output: Arr.map(output.output, (item) => {
+                      if (item.type !== "asset" || !Predicate.isString(item.source)) {
+                        return item;
+                      }
 
-                    expected.set(`/${item.fileName}`, item.source);
+                      expected.set(`/${item.fileName}`, item.source);
 
-                    return { ...item, source: new TextEncoder().encode(item.source) };
-                  }),
-                };
-              },
-              close: () => handle.close(),
-            };
-          },
-        }));
-        vi.resetModules();
-
-        try {
-          const built = await run(f.options);
-          expect(expected.size).toBeGreaterThan(0);
-
-          for (const [route, body] of expected) {
-            expect(built.assets[route]?.body).toBe(body);
-            expect(built.assets[route]?.hash).toBe(createHash("sha256").update(body).digest("hex"));
-          }
-        } finally {
-          vi.doUnmock("rolldown");
+                      return { ...item, source: new TextEncoder().encode(item.source) };
+                    }),
+                  };
+                },
+                close: () => handle.close(),
+              };
+            },
+          }));
           vi.resetModules();
-        }
-      }),
-      runs,
-    ),
+
+          try {
+            const built = await run(f.options);
+            expect(expected.size).toBeGreaterThan(0);
+
+            for (const [route, body] of expected) {
+              expect(built.assets[route]?.body).toBe(body);
+              expect(built.assets[route]?.hash).toBe(
+                createHash("sha256").update(body).digest("hex"),
+              );
+            }
+          } finally {
+            vi.doUnmock("rolldown");
+            vi.resetModules();
+          }
+        }),
+        runs,
+      ),
   );
 
   for (const form of cssForms) {
@@ -404,7 +469,12 @@ describe("P16 assets and Compiler", () => {
                 }
 
                 const refs = Arr.map(
-                  [...Function.pipe(asset.body, Str.matchAll(/(?:from\s*|import\s*\(?\s*)["']([^"']+)["']/g))],
+                  [
+                    ...Function.pipe(
+                      asset.body,
+                      Str.matchAll(/(?:from\s*|import\s*\(?\s*)["']([^"']+)["']/g),
+                    ),
+                  ],
                   (m) => m[1]!,
                 );
 
@@ -422,7 +492,9 @@ describe("P16 assets and Compiler", () => {
 
             // Plant the exact old behavior in real output: retain a CSS import to an absent route.
             const stylesheet = Option.getOrUndefined(
-              Arr.findFirst(Rec.toEntries(built.assets), ([, a]) => Function.pipe(a.type, Str.startsWith("text/css"))),
+              Arr.findFirst(Rec.toEntries(built.assets), ([, a]) =>
+                Function.pipe(a.type, Str.startsWith("text/css")),
+              ),
             );
 
             assert(stylesheet, "window stylesheet must be emitted");
@@ -436,7 +508,9 @@ describe("P16 assets and Compiler", () => {
 
             const styles = Arr.join(
               Arr.map(
-                Arr.filter(Rec.values(built.assets), (a) => Function.pipe(a.type, Str.startsWith("text/css"))),
+                Arr.filter(Rec.values(built.assets), (a) =>
+                  Function.pipe(a.type, Str.startsWith("text/css")),
+                ),
                 (a) => a.body,
               ),
               "\n",
@@ -488,7 +562,10 @@ describe("P16 assets and Compiler", () => {
               last = ".root { color: red; }";
 
             writeFileSync(join(pkg, `local${id}.css`), body);
-            writeFileSync(join(pkg, "window.css"), `${remote}\n@import "./local${id}.css" ${condition};\n${last}`);
+            writeFileSync(
+              join(pkg, "window.css"),
+              `${remote}\n@import "./local${id}.css" ${condition};\n${last}`,
+            );
             const built = await run(f.options);
             const local = condition === "" ? body : `@media ${condition} {\n${body}\n}`;
 
@@ -501,9 +578,10 @@ describe("P16 assets and Compiler", () => {
             const rules = cssRules(stylesheets[0]!.body);
 
             const verify = (actual: readonly Rule[]) =>
-              expect(meaning(actual), "remote and local rules keep their order and conditions").toEqual(
-                meaning(cssRules(`${remote}\n${local}\n${last}`)),
-              );
+              expect(
+                meaning(actual),
+                "remote and local rules keep their order and conditions",
+              ).toEqual(meaning(cssRules(`${remote}\n${local}\n${last}`)));
 
             verify(rules);
             const child = rules[1]!;
@@ -537,51 +615,58 @@ describe("P16 assets and Compiler", () => {
         },
       ),
   );
-  it("Compiler: reachable refused TSX fails before replacing the last good brain", { timeout: buildTimeout(8) }, () =>
-    fc.assert(
-      fc.asyncProperty(
-        names,
-        values,
-        fc.constantFrom("ref", "clock", "directive", "stale"),
-        async (name, value, kind) => {
-          const f = fixture(name, value),
-            good = `last-good-${value}`;
+  it(
+    "Compiler: reachable refused TSX fails before replacing the last good brain",
+    { timeout: buildTimeout(8) },
+    () =>
+      fc.assert(
+        fc.asyncProperty(
+          names,
+          values,
+          fc.constantFrom("ref", "clock", "directive", "stale"),
+          async (name, value, kind) => {
+            const f = fixture(name, value),
+              good = `last-good-${value}`;
 
-          previous(f, good);
+            previous(f, good);
 
-          const source = Match.value(kind).pipe(
-            Match.when(
-              "ref",
-              () =>
-                `import {useRef} from 'react'; export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
-            ),
-            Match.when("clock", () => `export const ${name}=()=> <b>{Date.now()}</b>`),
-            Match.when(
-              "directive",
-              () => `export const ${name}=()=>{'use no memo';return <b>{${JSON.stringify(value)}}</b>}`,
-            ),
-            Match.orElse(() => `export const ${name}=()=> <b>{${JSON.stringify(value)}}</b>`),
-          );
+            const source = Match.value(kind).pipe(
+              Match.when(
+                "ref",
+                () =>
+                  `import {useRef} from 'react'; export const ${name}=()=>{const r=useRef(1);return <b>{r.current}</b>}`,
+              ),
+              Match.when("clock", () => `export const ${name}=()=> <b>{Date.now()}</b>`),
+              Match.when(
+                "directive",
+                () =>
+                  `export const ${name}=()=>{'use no memo';return <b>{${JSON.stringify(value)}}</b>}`,
+              ),
+              Match.orElse(() => `export const ${name}=()=> <b>{${JSON.stringify(value)}}</b>`),
+            );
 
-          const path = "programs/compiler/window.tsx",
-            ledger = kind === "stale" ? [{ file: path, fn: name, reason: "planted stale row" }] : [];
+            const path = "programs/compiler/window.tsx",
+              ledger =
+                kind === "stale" ? [{ file: path, fn: name, reason: "planted stale row" }] : [];
 
-          expect(check(new Map([[path, source]]), ledger).length).toBeGreaterThan(0);
-          writeFileSync(f.file, source);
+            expect(check(new Map([[path, source]]), ledger).length).toBeGreaterThan(0);
+            writeFileSync(f.file, source);
 
-          const result = await Effect.runPromise(
-            Effect.result((await load()).build({ ...f.options, ledger })).pipe(Effect.provide(NodeServices.layer)),
-          );
+            const result = await Effect.runPromise(
+              Effect.result((await load()).build({ ...f.options, ledger })).pipe(
+                Effect.provide(NodeServices.layer),
+              ),
+            );
 
-          expect(result).toMatchObject({
-            _tag: "Failure",
-            failure: { _tag: "BuildError", reason: "compiler" },
-          });
-          expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(good);
-        },
+            expect(result).toMatchObject({
+              _tag: "Failure",
+              failure: { _tag: "BuildError", reason: "compiler" },
+            });
+            expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(good);
+          },
+        ),
+        { ...runs, numRuns: runsFor({ fast: 3, full: 8 }) },
       ),
-      { ...runs, numRuns: runsFor({ fast: 3, full: 8 }) },
-    ),
   );
   it("Compiler plants run independently against the moved real check for every refusal", () => {
     fc.assert(
@@ -599,7 +684,9 @@ describe("P16 assets and Compiler", () => {
           expect(check(new Map([[file, source]]), []).length).toBeGreaterThan(0);
         }
 
-        expect(check(new Map([[file, clean]]), [{ file, fn: name, reason: "plant" }]).length).toBeGreaterThan(0);
+        expect(
+          check(new Map([[file, clean]]), [{ file, fn: name, reason: "plant" }]).length,
+        ).toBeGreaterThan(0);
       }),
       { ...runs, numRuns: 12 },
     );
@@ -633,9 +720,9 @@ describe("P16 cleanup and recording", () => {
           const output = await Effect.runPromise(bundle(entry, []).pipe(Effect.withTracer(tracer)));
           expect(Arr.filter(output.output, (item) => item.type === "chunk")).toHaveLength(1);
           expect(
-            Option.getOrUndefined(Arr.findFirst(spans, (span) => span.name === "build.bundle"))?.attributes.get(
-              "phase",
-            ),
+            Option.getOrUndefined(
+              Arr.findFirst(spans, (span) => span.name === "build.bundle"),
+            )?.attributes.get("phase"),
           ).toBe("bundle");
           const native = await vi.importActual<Roll>("rolldown");
           vi.doMock("rolldown", () => ({
@@ -648,10 +735,12 @@ describe("P16 cleanup and recording", () => {
 
           try {
             const failing = await import("./bundle.ts");
-            expect(await Effect.runPromise(Effect.result(failing.bundle(entry, [])))).toMatchObject({
-              _tag: "Failure",
-              failure: { _tag: "BuildError", reason: "bundle" },
-            });
+            expect(await Effect.runPromise(Effect.result(failing.bundle(entry, [])))).toMatchObject(
+              {
+                _tag: "Failure",
+                failure: { _tag: "BuildError", reason: "bundle" },
+              },
+            );
           } finally {
             vi.doUnmock("rolldown");
             vi.resetModules();
@@ -699,8 +788,10 @@ describe("P16 cleanup and recording", () => {
 
                 const rename: typeof fs.rename = (from, to) =>
                   Effect.gen(function* () {
-                    const backup = from === f.options.out && Function.pipe(to, Str.endsWith(".old"));
-                    const final = to === f.options.out && !Function.pipe(from, Str.endsWith(".old"));
+                    const backup =
+                      from === f.options.out && Function.pipe(to, Str.endsWith(".old"));
+                    const final =
+                      to === f.options.out && !Function.pipe(from, Str.endsWith(".old"));
 
                     if (!fired && point === "before final" && final) {
                       yield* stop;
@@ -708,7 +799,10 @@ describe("P16 cleanup and recording", () => {
 
                     yield* fs.rename(from, to);
 
-                    if (!fired && ((point === "after backup" && backup) || (point === "after final" && final))) {
+                    if (
+                      !fired &&
+                      ((point === "after backup" && backup) || (point === "after final" && final))
+                    ) {
                       yield* stop;
                     }
                   });
@@ -739,7 +833,10 @@ describe("P16 cleanup and recording", () => {
               }
 
               expect(fired, "plant reached the real publication rename").toBe(true);
-              expect(existsSync(join(f.options.out, "brain.mjs")), "last good brain must remain published").toBe(true);
+              expect(
+                existsSync(join(f.options.out, "brain.mjs")),
+                "last good brain must remain published",
+              ).toBe(true);
               expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(value);
             }),
             { ...runs, numRuns: runsFor({ fast: 2, full: 2 }), endOnFailure: true },
@@ -799,7 +896,8 @@ describe("P16 cleanup and recording", () => {
 
                 const rename: typeof fs.rename = (from, to) =>
                   Effect.suspend(() => {
-                    const backup = from === f.options.out && Function.pipe(to, Str.endsWith(".old")),
+                    const backup =
+                        from === f.options.out && Function.pipe(to, Str.endsWith(".old")),
                       final = to === f.options.out && !Function.pipe(from, Str.endsWith(".old")),
                       selected = !fired && (point === "backup" ? backup : final);
 
@@ -836,9 +934,14 @@ describe("P16 cleanup and recording", () => {
                 await Effect.runPromise(Fiber.awaitAll(pending));
               }
 
-              expect(fired, "plant interrupted a real publication rename already in flight").toBe(true);
+              expect(fired, "plant interrupted a real publication rename already in flight").toBe(
+                true,
+              );
               const published = join(f.options.out, "brain.mjs");
-              expect(existsSync(published), "settled build must keep a complete published brain").toBe(true);
+              expect(
+                existsSync(published),
+                "settled build must keep a complete published brain",
+              ).toBe(true);
               expect([good, complete]).toContain(readFileSync(published, "utf8"));
             },
           ),
@@ -920,67 +1023,72 @@ describe("P16 cleanup and recording", () => {
     { timeout: buildTimeout(6) },
     () =>
       fc.assert(
-        fc.asyncProperty(values, fc.integer({ min: 0, max: 2 }), fc.boolean(), async (value, phase, interrupt) => {
-          const f = fixture("View", value);
-          previous(f, value);
+        fc.asyncProperty(
+          values,
+          fc.integer({ min: 0, max: 2 }),
+          fc.boolean(),
+          async (value, phase, interrupt) => {
+            const f = fixture("View", value);
+            previous(f, value);
 
-          const native = await vi.importActual<Roll>("rolldown"),
-            closed: boolean[] = [];
+            const native = await vi.importActual<Roll>("rolldown"),
+              closed: boolean[] = [];
 
-          const entered = Deferred.makeUnsafe<void>();
-          let fired = false;
-          vi.doMock("rolldown", () => ({
-            ...native,
-            rolldown: async (options: RolldownOptions) => {
-              const handle = await native.rolldown(options),
-                index = closed.push(false) - 1;
+            const entered = Deferred.makeUnsafe<void>();
+            let fired = false;
+            vi.doMock("rolldown", () => ({
+              ...native,
+              rolldown: async (options: RolldownOptions) => {
+                const handle = await native.rolldown(options),
+                  index = closed.push(false) - 1;
 
-              return {
-                ...handle,
-                generate: (o: OutputOptions) => {
-                  if (index !== phase) {
-                    return handle.generate(o);
-                  }
+                return {
+                  ...handle,
+                  generate: (o: OutputOptions) => {
+                    if (index !== phase) {
+                      return handle.generate(o);
+                    }
 
-                  fired = true;
-                  Effect.runSync(Deferred.succeed(entered, undefined));
+                    fired = true;
+                    Effect.runSync(Deferred.succeed(entered, undefined));
 
-                  return interrupt
-                    ? Effect.runPromise(Effect.never)
-                    : Promise.reject(new Error("planted private failure"));
-                },
-                close: async () => {
-                  await handle.close();
-                  closed[index] = true;
-                },
-              };
-            },
-          }));
-          vi.resetModules();
-          const task = (await load()).build(f.options).pipe(Effect.provide(NodeServices.layer));
+                    return interrupt
+                      ? Effect.runPromise(Effect.never)
+                      : Promise.reject(new Error("planted private failure"));
+                  },
+                  close: async () => {
+                    await handle.close();
+                    closed[index] = true;
+                  },
+                };
+              },
+            }));
+            vi.resetModules();
+            const task = (await load()).build(f.options).pipe(Effect.provide(NodeServices.layer));
 
-          if (interrupt) {
-            const fiber = Effect.runFork(task);
+            if (interrupt) {
+              const fiber = Effect.runFork(task);
 
-            try {
-              await Effect.runPromise(Effect.race(Deferred.await(entered), Fiber.join(fiber)));
-            } finally {
-              await Effect.runPromise(Fiber.interrupt(fiber));
+              try {
+                await Effect.runPromise(Effect.race(Deferred.await(entered), Fiber.join(fiber)));
+              } finally {
+                await Effect.runPromise(Fiber.interrupt(fiber));
+              }
+            } else {
+              expect(await Effect.runPromise(Effect.result(task))).toMatchObject({
+                _tag: "Failure",
+                failure: { _tag: "BuildError" },
+              });
             }
-          } else {
-            expect(await Effect.runPromise(Effect.result(task))).toMatchObject({
-              _tag: "Failure",
-              failure: { _tag: "BuildError" },
-            });
-          }
 
-          expect(fired, "plant must reach selected real build phase").toBe(true);
-          expect(closed.length).toBeGreaterThan(0);
-          expect(Arr.every(closed, Boolean)).toBe(true);
-          expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(value);
-          vi.doUnmock("rolldown");
-          vi.resetModules();
-        }),
+            expect(fired, "plant must reach selected real build phase").toBe(true);
+            expect(closed.length).toBeGreaterThan(0);
+            expect(Arr.every(closed, Boolean)).toBe(true);
+            expect(readFileSync(join(f.options.out, "brain.mjs"), "utf8")).toBe(value);
+            vi.doUnmock("rolldown");
+            vi.resetModules();
+          },
+        ),
         {
           ...runs,
           numRuns: runsFor({ fast: 3, full: 6 }),
@@ -1008,7 +1116,9 @@ describe("P16 cleanup and recording", () => {
                   const out = await handle.generate(o);
 
                   const css = Option.getOrUndefined(
-                    Arr.findFirst(out.output, (f) => Function.pipe(f.fileName, Str.endsWith(".css"))),
+                    Arr.findFirst(out.output, (f) =>
+                      Function.pipe(f.fileName, Str.endsWith(".css")),
+                    ),
                   );
 
                   if (css === undefined) {
@@ -1080,7 +1190,9 @@ describe("P16 cleanup and recording", () => {
             );
 
             expect(result._tag).toBe(fail ? "Failure" : "Success");
-            const phases = Arr.filter(spans, (s) => ["build.bundle", "build.emit"].includes(s.name));
+            const phases = Arr.filter(spans, (s) =>
+              ["build.bundle", "build.emit"].includes(s.name),
+            );
             expect(Arr.some(phases, (s) => s.name === "build.bundle")).toBe(true);
 
             const data = Arr.map(phases, (s) => ({
@@ -1099,9 +1211,15 @@ describe("P16 cleanup and recording", () => {
               ).toEqual(expected);
 
               for (const row of bundles) {
-                expect(row.attributes.outcome).toBe(fail && row.attributes.phase === phase ? "failure" : "success");
-                expect(row.attributes["rolldown.version"], "recorded Rolldown is installed").toBe(versions.rolldown);
-                expect(row.attributes["effect.version"], "recorded Effect is installed").toBe(versions.effect);
+                expect(row.attributes.outcome).toBe(
+                  fail && row.attributes.phase === phase ? "failure" : "success",
+                );
+                expect(row.attributes["rolldown.version"], "recorded Rolldown is installed").toBe(
+                  versions.rolldown,
+                );
+                expect(row.attributes["effect.version"], "recorded Effect is installed").toBe(
+                  versions.effect,
+                );
               }
 
               if (fail) {
@@ -1134,18 +1252,22 @@ describe("P16 cleanup and recording", () => {
                 attributes: Rec.fromEntries(
                   Arr.filter(
                     Rec.toEntries(row.attributes),
-                    ([key]) => key !== "phase" || (omit === "failed" && row.attributes.outcome !== "failure"),
+                    ([key]) =>
+                      key !== "phase" ||
+                      (omit === "failed" && row.attributes.outcome !== "failure"),
                   ),
                 ),
               }));
 
-              expect(() => verifyPhases(planted), `omit ${omit} phase attributes`).toThrow("keeps its phase");
+              expect(() => verifyPhases(planted), `omit ${omit} phase attributes`).toThrow(
+                "keeps its phase",
+              );
             }
 
             if (fail) {
-              expect(() => verifyPhases(Arr.filter(data, (row) => row.attributes.outcome !== "failure"))).toThrow(
-                "keeps its phase",
-              );
+              expect(() =>
+                verifyPhases(Arr.filter(data, (row) => row.attributes.outcome !== "failure")),
+              ).toThrow("keeps its phase");
             }
 
             for (const row of data) {
@@ -1155,17 +1277,25 @@ describe("P16 cleanup and recording", () => {
                 expect(row.status.endTime >= row.status.startTime).toBe(true);
               }
 
-              expect(Arr.some(Rec.values(row.attributes), (v) => v === "failure" || v === "success")).toBe(true);
+              expect(
+                Arr.some(Rec.values(row.attributes), (v) => v === "failure" || v === "success"),
+              ).toBe(true);
             }
 
-            expect(Arr.some(data, (row) => Rec.values(row.attributes).includes(fail ? "failure" : "success"))).toBe(
-              true,
+            expect(
+              Arr.some(data, (row) =>
+                Rec.values(row.attributes).includes(fail ? "failure" : "success"),
+              ),
+            ).toBe(true);
+            const recorded = JSON.stringify(
+              Arr.map(data, ({ name, attributes }) => ({ name, attributes })),
             );
-            const recorded = JSON.stringify(Arr.map(data, ({ name, attributes }) => ({ name, attributes })));
 
             for (const marker of [ROOT, f.home, readFileSync(f.file, "utf8")]) {
               expect(recorded).not.toContain(marker);
-              expect(recorded).not.toContain(Function.pipe(JSON.stringify(marker), Str.slice(1, -1)));
+              expect(recorded).not.toContain(
+                Function.pipe(JSON.stringify(marker), Str.slice(1, -1)),
+              );
             }
 
             expect(recorded).toContain(JSON.stringify(versions.rolldown));
@@ -1179,7 +1309,8 @@ describe("P16 cleanup and recording", () => {
               expect(
                 Arr.some(
                   Arr.flatMap(data, (row) => Rec.toEntries(row.attributes)),
-                  ([key, value]) => /bytes|size/.test(key) && Predicate.isNumber(value) && value > 0,
+                  ([key, value]) =>
+                    /bytes|size/.test(key) && Predicate.isNumber(value) && value > 0,
                 ),
               ).toBe(true);
             }
@@ -1209,7 +1340,10 @@ const windowHome = Effect.fn("p40.windowHome")(function* () {
   yield* fs.makeDirectory(path.join(home, "programs"));
 
   for (const pkg of ["effect", "@demlik", "@kampus", "@alchemy.run", "alchemy"]) {
-    yield* fs.symlink(path.join(ROOT, "fabrika/apps/fabrika/node_modules", pkg), path.join(home, "node_modules", pkg));
+    yield* fs.symlink(
+      path.join(ROOT, "fabrika/apps/fabrika/node_modules", pkg),
+      path.join(home, "node_modules", pkg),
+    );
   }
 
   yield* fs.symlink(
@@ -1222,7 +1356,11 @@ const windowHome = Effect.fn("p40.windowHome")(function* () {
 });
 
 // One window-bearing package: its window script names its marker, and imports a chunk of its own.
-const windowModule = Effect.fn("p40.windowModule")(function* (home: string, id: string, marker: string) {
+const windowModule = Effect.fn("p40.windowModule")(function* (
+  home: string,
+  id: string,
+  marker: string,
+) {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
@@ -1231,9 +1369,15 @@ const windowModule = Effect.fn("p40.windowModule")(function* (home: string, id: 
   yield* fs.symlink(pkg, path.join(home, "node_modules/@p40", id));
   yield* fs.writeFileString(
     path.join(pkg, "package.json"),
-    Formatter.formatJson({ type: "module", exports: { ".": "./program.ts", "./window": "./window.ts" } }),
+    Formatter.formatJson({
+      type: "module",
+      exports: { ".": "./program.ts", "./window": "./window.ts" },
+    }),
   );
-  yield* fs.writeFileString(path.join(pkg, "program.ts"), 'export {counter as program} from "@kampus/counter";');
+  yield* fs.writeFileString(
+    path.join(pkg, "program.ts"),
+    'export {counter as program} from "@kampus/counter";',
+  );
   yield* fs.writeFileString(
     path.join(pkg, "window.ts"),
     `export const view = () => ${Formatter.formatJson(marker)}; export const more = import("./chunk.ts");`,
@@ -1277,17 +1421,26 @@ const windowWalk = Effect.fn("p40.windowWalk")(function* (tape: ReadonlyArray<nu
   const check = Effect.fnUntraced(function* () {
     const built = yield* build({
       ...options,
-      programs: Arr.map(selected, (p) => ({ name: p.name, package: `@p40/${p.module}`, export: "program" })),
+      programs: Arr.map(selected, (p) => ({
+        name: p.name,
+        package: `@p40/${p.module}`,
+        export: "program",
+      })),
     });
 
     builds++;
-    const scripts = Arr.filter(Rec.toEntries(built.assets), ([, a]) => a.type === "text/javascript; charset=utf-8");
+    const scripts = Arr.filter(
+      Rec.toEntries(built.assets),
+      ([, a]) => a.type === "text/javascript; charset=utf-8",
+    );
     const entries = new Map<string, string>();
 
     for (const p of selected) {
       const marker = markers.get(p.module)!;
       // A window's entry is the one script that names its view; its chunk names `-chunk` instead.
-      const own = Arr.filter(scripts, ([, a]) => Function.pipe(a.body, Str.includes(`${JSON.stringify(marker)}`)));
+      const own = Arr.filter(scripts, ([, a]) =>
+        Function.pipe(a.body, Str.includes(`${JSON.stringify(marker)}`)),
+      );
       expect(own, `${p.name} has one window entry`).toHaveLength(1);
       const [route] = own[0]!;
       // Its route keeps the whole qualified name, so equal short names never meet on one route.
@@ -1309,19 +1462,27 @@ const windowWalk = Effect.fn("p40.windowWalk")(function* (tape: ReadonlyArray<nu
 
   const steps: ReadonlyArray<{
     readonly possible: () => boolean;
-    readonly run: (n: number) => Effect.Effect<void, BuildFailure, FileSystem.FileSystem | Path.Path>;
+    readonly run: (
+      n: number,
+    ) => Effect.Effect<void, BuildFailure, FileSystem.FileSystem | Path.Path>;
   }> = [
     {
       possible: () => true,
       run: Effect.fnUntraced(function* (n) {
-        selected = [...selected, { name: `pack${n % 3}/view${selected.length}`, module: yield* add(n) }];
+        selected = [
+          ...selected,
+          { name: `pack${n % 3}/view${selected.length}`, module: yield* add(n) },
+        ];
       }),
     },
     {
       possible: () => selected.length > 0,
       run: Effect.fnUntraced(function* (n) {
         const short = Str.split(selected[n % selected.length]!.name, "/")[1]!;
-        selected = [...selected, { name: `fork${selected.length}/${short}`, module: yield* add(n) }];
+        selected = [
+          ...selected,
+          { name: `fork${selected.length}/${short}`, module: yield* add(n) },
+        ];
       }),
     },
     { possible: () => selected.length > 0, run: () => check() },
@@ -1347,7 +1508,9 @@ describe("P40 qualified window routes", () => {
     () =>
       fc.assert(
         fc.asyncProperty(fc.array(fc.nat(), { minLength: 1, maxLength: 6 }), async (tape) => {
-          await Effect.runPromise(Effect.scoped(windowWalk(tape)).pipe(Effect.provide(NodeServices.layer)));
+          await Effect.runPromise(
+            Effect.scoped(windowWalk(tape)).pipe(Effect.provide(NodeServices.layer)),
+          );
         }),
         windowRuns,
       ),

@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.reads.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   CARRIER_CLASSES,
   carrier,
@@ -18,10 +19,26 @@ import {
   walkModel,
   type Shape,
 } from "./History.test-support.ts";
-import { commitIdFrom, encodeCommit, idAt, readRefsBack, refNameFrom, seedEach } from "./Laws.test-support.ts";
-import { nonEmpty, everyShape, DEFAULT, readBack, isMissing, failure, type Laws } from "./SharedChecks.test-support.ts";
+import {
+  commitIdFrom,
+  encodeCommit,
+  idAt,
+  readRefsBack,
+  refNameFrom,
+  seedEach,
+} from "./Laws.test-support.ts";
+import {
+  nonEmpty,
+  everyShape,
+  DEFAULT,
+  readBack,
+  isMissing,
+  failure,
+  type Laws,
+} from "./SharedChecks.test-support.ts";
 
-const sorted = (numbers: ReadonlyArray<number>): ReadonlyArray<number> => [...numbers].sort((a, b) => a - b);
+const sorted = (numbers: ReadonlyArray<number>): ReadonlyArray<number> =>
+  [...numbers].sort((a, b) => a - b);
 
 /** S1 to S4: read back, unknown ids, refs and walk. */
 export const reads: Laws = (subject, run) => {
@@ -35,9 +52,13 @@ export const reads: Laws = (subject, run) => {
     ({ texture }) =>
       Effect.gen(function* () {
         const made = carrier(texture);
-        expect(made.classes, "the generator reaches every message and signature class").toEqual(CARRIER_CLASSES);
+        expect(made.classes, "the generator reaches every message and signature class").toEqual(
+          CARRIER_CLASSES,
+        );
         const trees = treeCarrier(texture);
-        expect(trees.classes, "the generator reaches every tree class").toEqual(TREE_CARRIER_CLASSES);
+        expect(trees.classes, "the generator reaches every tree class").toEqual(
+          TREE_CARRIER_CLASSES,
+        );
 
         const histories: ReadonlyArray<Shape> = [
           ...everyShape(texture),
@@ -45,7 +66,9 @@ export const reads: Laws = (subject, run) => {
           { label: "tree carrier", history: trees.history },
         ];
 
-        yield* seedEach(subject, histories, DEFAULT, (seeded, shape) => readBack(seeded, shape.history, shape.label));
+        yield* seedEach(subject, histories, DEFAULT, (seeded, shape) =>
+          readBack(seeded, shape.history, shape.label),
+        );
       }),
     run,
   );
@@ -70,7 +93,12 @@ export const reads: Laws = (subject, run) => {
             expect(real, `${shape.label}: a seeded history has a tree with files`).toBeDefined();
           }
 
-          const missing = [first, second, tree, ...(real === undefined ? [] : [commitIdFrom(real)])];
+          const missing = [
+            first,
+            second,
+            tree,
+            ...(real === undefined ? [] : [commitIdFrom(real)]),
+          ];
           const repo = seeded.repository;
           const gone = seeded.ids.length === 0 ? missing : undefined;
 
@@ -87,10 +115,16 @@ export const reads: Laws = (subject, run) => {
 
             for (const [k, call] of calls.entries()) {
               const error = yield* failure(call);
-              expect(isMissing(error), `${shape.label}: call ${k} on ${absent} fails with NoSuchCommit`).toBe(true);
+              expect(
+                isMissing(error),
+                `${shape.label}: call ${k} on ${absent} fails with NoSuchCommit`,
+              ).toBe(true);
 
               if (isMissing(error)) {
-                expect(gone ?? [absent], `${shape.label}: call ${k} names an id it was asked for`).toContain(error.id);
+                expect(
+                  gone ?? [absent],
+                  `${shape.label}: call ${k} names an id it was asked for`,
+                ).toContain(error.id);
               }
             }
           }
@@ -113,14 +147,17 @@ export const reads: Laws = (subject, run) => {
             const heads = yield* seeded.repository.readRefs(refNameFrom("refs/heads"));
             const names: ReadonlyArray<string> = heads.map((ref) => ref.name);
 
-            const positions = ["refs/heads/z-\u8BBE", "refs/heads/z-\uFF5A", "refs/heads/z-\u{1F600}"].map((n) =>
-              names.indexOf(n),
-            );
+            const positions = [
+              "refs/heads/z-\u8BBE",
+              "refs/heads/z-\uFF5A",
+              "refs/heads/z-\u{1F600}",
+            ].map((n) => names.indexOf(n));
 
             expect(positions, `${shape.label}: the three trap refs are there`).not.toContain(-1);
-            expect(positions, `${shape.label}: byte order puts U+8BBE, then U+FF5A, then U+1F600`).toEqual(
-              [...positions].sort((x, y) => x - y),
-            );
+            expect(
+              positions,
+              `${shape.label}: byte order puts U+8BBE, then U+FF5A, then U+1F600`,
+            ).toEqual([...positions].sort((x, y) => x - y));
             const main = yield* seeded.repository.readRefs(refNameFrom("refs/heads/main"));
             expect(
               main.map((ref) => ref.name),
@@ -162,9 +199,10 @@ export const reads: Laws = (subject, run) => {
                       const got = answer.map((commit) => seeded.ids.indexOf(commit.id));
                       const model = walkModel(shape.history, range.include, range.exclude);
                       expect(sorted(got), `${place}: the set`).toEqual(model);
-                      expect(parentsFirst(shape.history, got), `${place}: each commit comes after its parents`).toBe(
-                        true,
-                      );
+                      expect(
+                        parentsFirst(shape.history, got),
+                        `${place}: each commit comes after its parents`,
+                      ).toBe(true);
                       const line = lineOrder(shape.history, model);
 
                       if (line !== undefined) {
@@ -177,9 +215,10 @@ export const reads: Laws = (subject, run) => {
 
                       for (const commit of answer) {
                         const again = yield* seeded.repository.readCommit(commit.id);
-                        expect(encodeCommit(commit), `${place}: ${commit.id} as readCommit gives it`).toEqual(
-                          encodeCommit(again),
-                        );
+                        expect(
+                          encodeCommit(commit),
+                          `${place}: ${commit.id} as readCommit gives it`,
+                        ).toEqual(encodeCommit(again));
                       }
                     }),
                   { concurrency: 1 },
@@ -187,7 +226,9 @@ export const reads: Laws = (subject, run) => {
               { concurrency: 1 },
             ),
         );
-        expect([...reached].sort(), "the generator reaches every range class").toEqual([...RANGE_CLASSES].sort());
+        expect([...reached].sort(), "the generator reaches every range class").toEqual(
+          [...RANGE_CLASSES].sort(),
+        );
       }),
     run,
   );

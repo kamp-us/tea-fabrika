@@ -1,10 +1,12 @@
 // S1 to S4, what `make` signs and what it answers: the exact bytes, the checks a project makes of a signature from Secrets' kind of signer, the signer's own error, and
 // a signature of the wrong length. They run in memory on every pull request: WebCrypto, which S2 uses, is part of Node.
 import { createPublicKey, verify } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Layer, Predicate, Result } from "effect";
 import { Signature, SecureRandom } from "effect/crypto";
 import type { CryptoError } from "effect/crypto";
+
 import * as Change from "./Change.ts";
 import {
   answer,
@@ -18,12 +20,22 @@ import {
   startProject,
 } from "./History.test-support.ts";
 import * as Ids from "./Ids.ts";
-import { type Pair, pastPointCheck, Refused, SEED, SMALL_ORDER, utf8, watched } from "./Keys.test-support.ts";
+import {
+  type Pair,
+  pastPointCheck,
+  Refused,
+  SEED,
+  SMALL_ORDER,
+  utf8,
+  watched,
+} from "./Keys.test-support.ts";
 import { Project } from "./Project.ts";
 import * as Signed from "./Signed.ts";
 
 /** The DER prefix of an Ed25519 public key in SPKI: the 32 bytes of the key follow it. */
-const SPKI = Uint8Array.from([0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00]);
+const SPKI = Uint8Array.from([
+  0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+]);
 
 /** Node's public key object of a key id, so a law checks a signature with a second implementation. */
 const publicKeyOf = (key: Ids.KeyId) =>
@@ -63,10 +75,14 @@ it.effect.prop(
         const signed = yield* Signed.make(change, signer);
 
         expect(signed.body, `${change._tag}: the exact text`).toBe(Change.text(change));
-        expect(signed.key, `${change._tag}: the signer's key, not a key the change names`).toBe(pair.key);
+        expect(signed.key, `${change._tag}: the signer's key, not a key the change names`).toBe(
+          pair.key,
+        );
         expect(calls.length, `${change._tag}: the signer is called once`).toBe(1);
         expect(calls[0], `${change._tag}: with the bytes of the body`).toEqual(utf8(signed.body));
-        expect(signed.signature, `${change._tag}: the signature is the signer's answer`).toEqual(answers[0]);
+        expect(signed.signature, `${change._tag}: the signature is the signer's answer`).toEqual(
+          answers[0],
+        );
         expect(
           verify(null, utf8(signed.body), publicKeyOf(pair.key), signed.signature),
           `${change._tag}: and it checks, by Node's own verify`,
@@ -100,7 +116,12 @@ it.effect.prop(
       };
 
       const created = yield* Signed.make(
-        Change.Created.make({ project: ctx.project, human: ctx.human, device, sheet: ctx.world(1).key }),
+        Change.Created.make({
+          project: ctx.project,
+          human: ctx.human,
+          device,
+          sheet: ctx.world(1).key,
+        }),
         signer,
       );
 
@@ -128,10 +149,14 @@ it.effect.prop(
         });
       };
 
-      expect(answer(Project.created(changed(created))), "a created change with one byte changed").toBe("BadSignature");
-      expect(answer(project.apply(kept(changed(grantSigned)))), "a granted change with one byte changed").toBe(
-        "BadSignature",
-      );
+      expect(
+        answer(Project.created(changed(created))),
+        "a created change with one byte changed",
+      ).toBe("BadSignature");
+      expect(
+        answer(project.apply(kept(changed(grantSigned)))),
+        "a granted change with one byte changed",
+      ).toBe("BadSignature");
 
       // A small-order public key checks every message under a signature of the neutral point and zero, when the check is the loose one (ZIP 215). No key id
       // holds one, so a created change that names one as its device is no change, and a value past the types that names one as its key is no key of the project.
@@ -149,7 +174,11 @@ it.effect.prop(
         ).replace(ctx.world(0).key, small);
 
         expect(
-          answer(Project.created(new Signed.Signed({ key: small, body, signature: allPass }, { disableChecks: true }))),
+          answer(
+            Project.created(
+              new Signed.Signed({ key: small, body, signature: allPass }, { disableChecks: true }),
+            ),
+          ),
           "a created change by a small-order key",
         ).toBe("NotAChange");
         expect(
@@ -167,9 +196,10 @@ it.effect.prop(
         ).toBe("UnknownKey");
       }
 
-      expect(answer(startProject(ctx).apply(kept(createdSigned(ctx)))), "a created change is no change for apply").toBe(
-        "AlreadyCreated",
-      );
+      expect(
+        answer(startProject(ctx).apply(kept(createdSigned(ctx)))),
+        "a created change is no change for apply",
+      ).toBe("AlreadyCreated");
     }).pipe(Effect.provide(webCrypto)),
   { arbitrary: { runs: 20, seed: SEED } },
 );
@@ -185,14 +215,21 @@ it.effect.prop(
 
       for (const change of changesFor(scene)) {
         const error = new Refused({ reason: "locked" });
-        const signer: Signed.Signer<Refused, never> = { key: pair.key, sign: () => Effect.fail(error) };
+        const signer: Signed.Signer<Refused, never> = {
+          key: pair.key,
+          sign: () => Effect.fail(error),
+        };
         const { exit, spans } = yield* watched(Signed.make(change, signer));
 
         const failures = Exit.isFailure(exit)
-          ? exit.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? [reason.error] : []))
+          ? exit.cause.reasons.flatMap((reason) =>
+              Cause.isFailReason(reason) ? [reason.error] : [],
+            )
           : [];
 
-        const others = Exit.isFailure(exit) ? exit.cause.reasons.filter((reason) => !Cause.isFailReason(reason)) : [];
+        const others = Exit.isFailure(exit)
+          ? exit.cause.reasons.filter((reason) => !Cause.isFailReason(reason))
+          : [];
 
         expect(Exit.isFailure(exit), `${change._tag}: no Signed is made`).toBe(true);
         expect(failures.length, `${change._tag}: one failure`).toBe(1);
@@ -200,11 +237,16 @@ it.effect.prop(
         expect(others, `${change._tag}: no defect and no interrupt beside it`).toEqual([]);
 
         const span = spans.find((each) => each.name === "identity.sign");
-        const ended = span !== undefined && Predicate.hasProperty(span.status, "exit") ? span.status.exit : undefined;
+        const ended =
+          span !== undefined && Predicate.hasProperty(span.status, "exit")
+            ? span.status.exit
+            : undefined;
 
         const ending =
           ended !== undefined && Exit.isFailure(ended)
-            ? ended.cause.reasons.flatMap((reason) => (Cause.isFailReason(reason) ? [reason.error] : []))
+            ? ended.cause.reasons.flatMap((reason) =>
+                Cause.isFailReason(reason) ? [reason.error] : [],
+              )
             : [];
 
         expect(ending[0], `${change._tag}: the span ends with that error`).toBe(error);

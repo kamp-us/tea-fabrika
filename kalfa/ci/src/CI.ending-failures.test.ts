@@ -13,8 +13,16 @@ import {
 } from "@kalfa/ledger";
 import { Effect, Stream } from "effect";
 import { TestClock } from "effect/testing";
+
 import { quiet } from "./CI.catchup.test-support.ts";
-import { type Append, broken, disk, ending, offline, scene } from "./CI.ending-recovery.test-support.ts";
+import {
+  type Append,
+  broken,
+  disk,
+  ending,
+  offline,
+  scene,
+} from "./CI.ending-recovery.test-support.ts";
 import { RUNS, STREAM, get, withMicrotasks } from "./CI.world.test-support.ts";
 import { endingTexture } from "./Slots.test-support.ts";
 
@@ -25,13 +33,23 @@ it.effect.prop(
   ({ drawn }) =>
     withMicrotasks(
       Effect.gen(function* () {
-        for (const second of ["failure", "rival report", "rival cancel", "never", "late", "close"] as const) {
+        for (const second of [
+          "failure",
+          "rival report",
+          "rival cancel",
+          "never",
+          "late",
+          "close",
+        ] as const) {
           yield* Effect.scoped(
             Effect.gen(function* () {
               const test = yield* scene(drawn, 2);
               const target = ending(test.target, test.pass.report);
               const later = ending(test.later, test.pass.report);
-              const rival = ending(test.target, second === "rival cancel" ? "cancel" : test.fail.report);
+              const rival = ending(
+                test.target,
+                second === "rival cancel" ? "cancel" : test.fail.report,
+              );
               const order: Array<string> = [];
               let attempts = 0;
               let stalled = false;
@@ -128,10 +146,11 @@ it.effect.prop(
                       expect(reads, "no round runs for a late reply").toBe(beforeLateReply);
                       expect(order).toEqual([target.id, target.id, later.id, "seat"]);
                     }
-                    const first = second === "rival report" || second === "rival cancel" ? rival : target;
-                    expect((yield* test.rows(target.id)).map(({ type, body }) => ({ type, body }))).toEqual([
-                      first.entry,
-                    ]);
+                    const first =
+                      second === "rival report" || second === "rival cancel" ? rival : target;
+                    expect(
+                      (yield* test.rows(target.id)).map(({ type, body }) => ({ type, body })),
+                    ).toEqual([first.entry]);
                     expect(test.warnings(), second).toHaveLength(1);
                     expect(yield* test.hostWork).toEqual([
                       ["changes"],
@@ -149,7 +168,9 @@ it.effect.prop(
                 yield* TestClock.adjust("2 seconds");
                 expect(order).toEqual([target.id, target.id]);
                 expect(test.warnings()).toHaveLength(1);
-                const entries = yield* test.inner.read(STREAM, Revision.make(0)).pipe(Stream.runCollect);
+                const entries = yield* test.inner
+                  .read(STREAM, Revision.make(0))
+                  .pipe(Stream.runCollect);
                 expect(entries.map(({ type }) => type)).toEqual([
                   "Requested",
                   "Seated",
@@ -218,7 +239,9 @@ it.effect.prop(
                 armed = false;
                 expect(affected).toBe(1);
                 expect(targetWrites).toBe(fault === "fold" ? 0 : 1);
-                expect((yield* get(test.target))._tag).toBe(fault === "round" ? "Passed" : "Running");
+                expect((yield* get(test.target))._tag).toBe(
+                  fault === "round" ? "Passed" : "Running",
+                );
                 expect((yield* get(test.queued))._tag).toBe("Waiting");
                 yield* test.send(test.later, test.pass.report);
                 yield* test.waitRunning(test.queued);

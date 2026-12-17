@@ -10,7 +10,7 @@ branch is cut from it. Words: `kalfa/ci/GLOSSARY.md`.
 // The whole idea, a sketch against Effect 4.1.3; not type-checked.
 // Translate.hostBuild, the one place that dates a running build (2164's plan, "The follow-ups, 2541 and 2542"):
 if (run.status === "in_progress") {
-  return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at })) // was `?? run.updated_at`
+  return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at })); // was `?? run.updated_at`
 }
 // GitHubBuildHost.inWords, what `changes` compares: a running build's time is compared again, like every other tag's.
 ```
@@ -25,7 +25,7 @@ the owner: the seam already says what the time means, and this only picks which 
   build, at: yield* DateTime.now }))`), and never again while the build runs.
 - `updated_at` moves every time GitHub touches the run, so it is not "from `at`". `created_at` never moves, and GitHub
   always sends it (it is required in GitHub's OpenAPI schema, `@octokit/openapi-types` 29.0.1, `workflow-run`).
-- On real runs, GitHub's own `run_started_at` *is* `created_at` on a first attempt (see "What GitHub sends" below). So
+- On real runs, GitHub's own `run_started_at` _is_ `created_at` on a first attempt (see "What GitHub sends" below). So
   the fallback gives the same time GitHub would have sent.
 - Could the owner say no without walking back a note? The two other answers each break one: answer nothing for such a
   run (it breaks `list`'s "each build whose last change is at or after `since`", since a running build would vanish), or
@@ -118,7 +118,7 @@ export const Run = Schema.Struct({
   updated_at: Schema.DateTimeUtcFromString,
   run_started_at: Schema.optionalKey(Schema.DateTimeUtcFromString),
   run_attempt: Schema.optionalKey(Schema.Int),
-})
+});
 ```
 
 ```ts
@@ -127,7 +127,7 @@ export const Run = Schema.Struct({
 // no start: on a first attempt GitHub's start is its creation. Neither moves while the run runs, so every read of one
 // running build gives one time.
 if (run.status === "in_progress") {
-  return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at }))
+  return Option.some(new HostRunning({ build, at: run.run_started_at ?? run.created_at }));
 }
 // Endings and cancels keep `at = run.updated_at`: a completed run's `updated_at` is when it ended.
 ```
@@ -140,9 +140,11 @@ const inWords = (build: HostBuild): string =>
     build._tag,
     DateTime.formatIso(build.at),
     ...(Predicate.isTagged(build, "HostEnded")
-      ? Object.entries(build.jobs).toSorted(([a], [b]) => (a < b ? -1 : 1)).flat()
+      ? Object.entries(build.jobs)
+          .toSorted(([a], [b]) => (a < b ? -1 : 1))
+          .flat()
       : []),
-  ].join(" ")
+  ].join(" ");
 ```
 
 Why `inWords` changes too (80%): the law says `list` and `changes` give one time. If the translated time of a running
@@ -220,12 +222,12 @@ No law waits on real time: polls run on `TestClock`, and the stand-in writes eve
 Every property law runs 100 runs under `it.effect.prop` with `BuildHost.test-support.ts`'s `SEED`, as 2164's do. Each
 plant is first seen red by hand.
 
-| Law | Kind | Generator | Plant: the wrong product rule that turns it red | Where |
-|---|---|---|---|---|
-| R1 amended: as today, and a running run answers `HostRunning` at `run_started_at` when GitHub sends it, else at `created_at`; never at `updated_at` | test | runs (e), (e2) | date by `updated_at` when there is no `run_started_at` (today's code): (e) red; read `created_at` even when `run_started_at` is sent: (e2) attempt 2 red; read `run_started_at ?? created_at` for an ending too: (e) red | `kalfa/ci/src/github/Translate.test.ts` |
-| G3 amended: as today, with each `HostRunning` expected at its build's start time, with and without `run_started_at` | test | polls (m), (n) | as today, but "compare a running build's time" is now the rule, not a plant; new plant: date by `updated_at` when there is no `run_started_at`: (m) `touch` red, since the time now counts | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
+| Law                                                                                                                                                                                                                                                                                                                                             | Kind | Generator                | Plant: the wrong product rule that turns it red                                                                                                                                                                                                                                                          | Where                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| R1 amended: as today, and a running run answers `HostRunning` at `run_started_at` when GitHub sends it, else at `created_at`; never at `updated_at`                                                                                                                                                                                             | test | runs (e), (e2)           | date by `updated_at` when there is no `run_started_at` (today's code): (e) red; read `created_at` even when `run_started_at` is sent: (e2) attempt 2 red; read `run_started_at ?? created_at` for an ending too: (e) red                                                                                 | `kalfa/ci/src/github/Translate.test.ts`               |
+| G3 amended: as today, with each `HostRunning` expected at its build's start time, with and without `run_started_at`                                                                                                                                                                                                                             | test | polls (m), (n)           | as today, but "compare a running build's time" is now the rule, not a plant; new plant: date by `updated_at` when there is no `run_started_at`: (m) `touch` red, since the time now counts                                                                                                               | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
 | G14 **new**, one time for one running build: after every poll, and after the last `touch`, for each build whose newest report on `changes` is `HostRunning`, `list(join)` holds that build as `HostRunning` with the same `at`; for a first attempt that `at` is the run's `created_at`, whether GitHub sends `run_started_at` or not. 100 runs | test | running (aa), (ab), (ac) | date by `updated_at` when there is no `run_started_at`: (ac) the touch before `list` red; leave a running build's time out of `inWords` (today's code): (ab) red; answer none for a running run with no `run_started_at`, as for a queued one: (aa) with no start red, since `list` then lacks the build | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
-| G4, G6, G7, G9, G12 and R2, R3 unchanged and green | test | as today | as today | as today |
+| G4, G6, G7, G9, G12 and R2, R3 unchanged and green                                                                                                                                                                                                                                                                                              | test | as today                 | as today                                                                                                                                                                                                                                                                                                 | as today                                              |
 
 Lint, type or test: all three laws are tests. The rule is about values GitHub sends, so no lint rule or type can see it.
 A type can hold one part: `created_at` is required in `Routes.Run`, so `Translate` cannot read a missing one; T1 needs no
@@ -252,16 +254,16 @@ Nothing written before this fix carries the wrong time.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/ci/src/github/Routes.ts` | `Run` gains `created_at`, required | 1 |
-| `kalfa/ci/src/github/Translate.ts` | a running run is dated `run_started_at ?? created_at`; the function's doc says why | 2 to 4 |
-| `kalfa/ci/src/github/GitHubBuildHost.ts` | `inWords` compares every tag's time; its doc comment rewritten | 3 to 5 |
-| `kalfa/ci/README.md` | the GitHub host's list gains a **Running.** bullet: running from GitHub's start, or the run's creation when it sends none; the time never moves while it runs, so `list` and `changes` give the same | 0 (2 to 3 prose lines) |
-| `kalfa/ci/src/github/Translate.test-support.ts` | `WireRun.created_at`; (e2) in `runTexture`; R1's expected time | 0 (about 15 test lines) |
-| `kalfa/ci/src/github/Translate.test.ts` | R1's title and plant comment | 0 (about 5 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | the stand-in's `started` as GitHub sets it, `rerun` resets it, `startTimes` control, `runningTexture` (aa) to (ac) | 0 (about 40 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G3's expected time and plant comment; G14 | 0 (about 110 test lines) |
+| File                                                  | What changes                                                                                                                                                                                         | Product lines expected   |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `kalfa/ci/src/github/Routes.ts`                       | `Run` gains `created_at`, required                                                                                                                                                                   | 1                        |
+| `kalfa/ci/src/github/Translate.ts`                    | a running run is dated `run_started_at ?? created_at`; the function's doc says why                                                                                                                   | 2 to 4                   |
+| `kalfa/ci/src/github/GitHubBuildHost.ts`              | `inWords` compares every tag's time; its doc comment rewritten                                                                                                                                       | 3 to 5                   |
+| `kalfa/ci/README.md`                                  | the GitHub host's list gains a **Running.** bullet: running from GitHub's start, or the run's creation when it sends none; the time never moves while it runs, so `list` and `changes` give the same | 0 (2 to 3 prose lines)   |
+| `kalfa/ci/src/github/Translate.test-support.ts`       | `WireRun.created_at`; (e2) in `runTexture`; R1's expected time                                                                                                                                       | 0 (about 15 test lines)  |
+| `kalfa/ci/src/github/Translate.test.ts`               | R1's title and plant comment                                                                                                                                                                         | 0 (about 5 test lines)   |
+| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | the stand-in's `started` as GitHub sets it, `rerun` resets it, `startTimes` control, `runningTexture` (aa) to (ac)                                                                                   | 0 (about 40 test lines)  |
+| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G3's expected time and plant comment; G14                                                                                                                                                            | 0 (about 110 test lines) |
 
 Not touched: `kalfa/ci/src/BuildHost.ts`, `BuildHostTest.ts`, `MemoryBuildHost.ts`, `CI.ts`, `Branch.ts`,
 `Settings.ts`, `kalfa/ci/GLOSSARY.md`, the vectors (they already hold `created_at`).

@@ -59,8 +59,8 @@ No random inputs: the paths differ only in whether Runner memory survives, and b
 
 ## Laws
 
-| Law | Kind and inputs | What turns it red |
-| --- | --- | --- |
+| Law                                                                                              | Kind and inputs                                              | What turns it red                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A committed init crash survives restart as the exact original observation, on both Runner paths. | Test, (a) and (b), with the save and lifecycle checks above. | Scratch only: drop just the saved init observation for the original process, letter and sequence in `runtime/internal/supervisor.ts` at `checkpointed`. Keep exit, start and checkpoint completion intact. Both cases must pass reopen, lifecycle and `idle(B)` before failing the settled observation equality. |
 
 The law is already on the branch. The [independent review](https://github.com/kamp-us/tea-fabrika/pull/3136#issuecomment-7330645948)
@@ -69,10 +69,10 @@ The scratch mutation is not part of the PR.
 
 ## Files
 
-| File | PR scope | Product lines expected |
-| --- | --- | ---: |
-| `next/packages/libfabrika/src/runtime/RunnerInitTest.ts` | Existing law and local fixture wiring. Match ordered lifecycle entries as `read` returns them (`_tag` and `body`), without decoding them again or importing from the ledger layer. | 0 |
-| `.kalfa/quests/runner-crash-evidence-PLAN.md` | Standalone law plan with pointers to the original evidence. | 0 |
+| File                                                     | PR scope                                                                                                                                                                           | Product lines expected |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `next/packages/libfabrika/src/runtime/RunnerInitTest.ts` | Existing law and local fixture wiring. Match ordered lifecycle entries as `read` returns them (`_tag` and `body`), without decoding them again or importing from the ledger layer. |                      0 |
+| `.kalfa/quests/runner-crash-evidence-PLAN.md`            | Standalone law plan with pointers to the original evidence.                                                                                                                        |                      0 |
 
 ## Size
 

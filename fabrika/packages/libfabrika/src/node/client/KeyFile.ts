@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+
 import { ClientKey, ClientKeyError, type Identity } from "../../transport/ClientKey.ts";
 import { ErrorClass } from "../../transport/ClientRows.ts";
 import * as PublicKey from "../../transport/PublicKey.ts";
@@ -59,7 +60,8 @@ const errorClass = (cause: unknown): ErrorClass => {
   return cause instanceof Error && isErrorClass(cause.name) ? cause.name : "other";
 };
 
-const failure = (op: Op) => (cause: unknown) => ClientKeyError.make({ op, error: errorClass(cause) });
+const failure = (op: Op) => (cause: unknown) =>
+  ClientKeyError.make({ op, error: errorClass(cause) });
 
 const damaged = (op: Op) => () => ClientKeyError.make({ op, error: "DataError" });
 
@@ -72,9 +74,14 @@ const load = Effect.fnUntraced(function* (stored: Stored, op: Op) {
   }
 
   const line = yield* PublicKey.line(bytes.success).pipe(Effect.mapError(damaged(op)));
-  const fingerprint = yield* PublicKey.fingerprint(bytes.success).pipe(Effect.mapError(failure(op)));
+  const fingerprint = yield* PublicKey.fingerprint(bytes.success).pipe(
+    Effect.mapError(failure(op)),
+  );
   const [s, jwk, bad] = [crypto.subtle, { ...stored.jwk }, damaged(op)];
-  const signer = yield* Effect.tryPromise({ try: () => s.importKey("jwk", jwk, ED, false, ["sign"]), catch: bad });
+  const signer = yield* Effect.tryPromise({
+    try: () => s.importKey("jwk", jwk, ED, false, ["sign"]),
+    catch: bad,
+  });
 
   return { fingerprint, raw: Base64Url.encode(bytes.success), line, signer } satisfies Loaded;
 });
@@ -82,7 +89,10 @@ const load = Effect.fnUntraced(function* (stored: Stored, op: Op) {
 /** A fresh pair: its private half as the file will hold it, and the key loaded from that. */
 const make = Effect.gen(function* () {
   const [s, bad] = [crypto.subtle, failure("make")];
-  const pair = yield* Effect.tryPromise({ try: () => s.generateKey(ED, true, ["sign", "verify"]), catch: bad });
+  const pair = yield* Effect.tryPromise({
+    try: () => s.generateKey(ED, true, ["sign", "verify"]),
+    catch: bad,
+  });
 
   if (!("privateKey" in pair)) {
     return yield* ClientKeyError.make({ op: "make", error: "TypeError" });
@@ -104,7 +114,12 @@ const identity = (key: Loaded, found: Identity["found"]): Identity => ({
   line: key.line,
   found,
   sign: (bytes) => {
-    const [s, signer, data, bad] = [crypto.subtle, key.signer, new Uint8Array(bytes), failure("sign")];
+    const [s, signer, data, bad] = [
+      crypto.subtle,
+      key.signer,
+      new Uint8Array(bytes),
+      failure("sign"),
+    ];
     const signed = Effect.tryPromise({ try: () => s.sign(ED, signer, data), catch: bad });
 
     return Effect.map(signed, (signature) => new Uint8Array(signature));
@@ -112,7 +127,8 @@ const identity = (key: Loaded, found: Identity["found"]): Identity => ({
 });
 
 /** A name no other start picks: the file's own name and random letters. */
-const tempName = (file: string) => `${file}.${Base64Url.encode(crypto.getRandomValues(new Uint8Array(9)))}`;
+const tempName = (file: string) =>
+  `${file}.${Base64Url.encode(crypto.getRandomValues(new Uint8Array(9)))}`;
 
 /**
  * Layer that supplies `ClientKey` from one key file, through Effect's `FileSystem` and `Path`.
@@ -143,7 +159,9 @@ export const layer = (options: { readonly file: string }) =>
         const info = yield* fs.stat(file).pipe(
           Effect.asSome,
           Effect.catchTag("PlatformError", (cause) =>
-            cause.reason._tag === "NotFound" ? Effect.succeedNone : Effect.fail(failure("read")(cause)),
+            cause.reason._tag === "NotFound"
+              ? Effect.succeedNone
+              : Effect.fail(failure("read")(cause)),
           ),
         );
 
@@ -157,7 +175,9 @@ export const layer = (options: { readonly file: string }) =>
         }
 
         const text = yield* fs.readFileString(file).pipe(Effect.mapError(failure("read")));
-        const stored = yield* Schema.decodeEffect(StoredJson)(text).pipe(Effect.mapError(damaged("read")));
+        const stored = yield* Schema.decodeEffect(StoredJson)(text).pipe(
+          Effect.mapError(damaged("read")),
+        );
 
         return Option.some(yield* load(stored, "read"));
       });
@@ -168,7 +188,9 @@ export const layer = (options: { readonly file: string }) =>
           Effect.sync(() => tempName(file)),
           (temp) =>
             Effect.gen(function* () {
-              const text = yield* Schema.encodeEffect(StoredJson)(stored).pipe(Effect.mapError(damaged("write")));
+              const text = yield* Schema.encodeEffect(StoredJson)(stored).pipe(
+                Effect.mapError(damaged("write")),
+              );
               yield* Effect.scoped(
                 Effect.gen(function* () {
                   const handle = yield* fs.open(temp, { flag: "wx", mode: 0o600 });
@@ -197,7 +219,9 @@ export const layer = (options: { readonly file: string }) =>
 
         if (Option.isSome(known)) {
           // The door removed this key: a new one takes its place whole.
-          yield* written(made.stored, (temp) => fs.rename(temp, file).pipe(Effect.mapError(failure("write"))));
+          yield* written(made.stored, (temp) =>
+            fs.rename(temp, file).pipe(Effect.mapError(failure("write"))),
+          );
 
           return identity(made.key, "replaced");
         }
@@ -207,7 +231,9 @@ export const layer = (options: { readonly file: string }) =>
           fs.link(temp, file).pipe(
             Effect.as(true),
             Effect.catchTag("PlatformError", (cause) =>
-              cause.reason._tag === "AlreadyExists" ? Effect.succeed(false) : Effect.fail(failure("write")(cause)),
+              cause.reason._tag === "AlreadyExists"
+                ? Effect.succeed(false)
+                : Effect.fail(failure("write")(cause)),
             ),
           ),
         );

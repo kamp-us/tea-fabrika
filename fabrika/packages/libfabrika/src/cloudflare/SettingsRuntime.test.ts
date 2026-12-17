@@ -2,6 +2,7 @@
 import { describe, expect } from "@effect/vitest";
 import { Context, Deferred, Effect, Exit, Fiber, Layer, Scope, ScopedCache } from "effect";
 import * as fc from "fast-check";
+
 import * as StartsTest from "../settings/StartsTest.ts";
 import * as SettingsRuntime from "./SettingsRuntime.ts";
 
@@ -45,7 +46,9 @@ describe("L16 shared settings context, fabrika/", () => {
 
         const open = Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
         let owner = yield* open;
-        let holder = yield* SettingsRuntime.make(ready).pipe(Effect.provideService(Scope.Scope, owner));
+        let holder = yield* SettingsRuntime.make(ready).pipe(
+          Effect.provideService(Scope.Scope, owner),
+        );
         let saved: Context.Context<Consumer> | undefined;
         let expectedAttempts = 0;
         let expectedConsumers = 0;
@@ -63,7 +66,9 @@ describe("L16 shared settings context, fabrika/", () => {
             yield* Scope.close(owner, Exit.void);
             expect(released).toBe(acquired);
             owner = yield* open;
-            holder = yield* SettingsRuntime.make(ready).pipe(Effect.provideService(Scope.Scope, owner));
+            holder = yield* SettingsRuntime.make(ready).pipe(
+              Effect.provideService(Scope.Scope, owner),
+            );
             saved = undefined;
             continue;
           }
@@ -97,12 +102,16 @@ describe("L16 shared settings context, fabrika/", () => {
               if (Exit.isSuccess(result)) {
                 saved ??= result.value;
                 expect(result.value).toBe(saved);
-                expect(Context.get(result.value, Consumer).build).toBe(before + (attempts > before ? 1 : 0));
+                expect(Context.get(result.value, Consumer).build).toBe(
+                  before + (attempts > before ? 1 : 0),
+                );
               }
             }
 
             if (move === "work-fails") {
-              yield* Effect.exit(Effect.fail("later operation failed").pipe(Effect.provideContext(saved!)));
+              yield* Effect.exit(
+                Effect.fail("later operation failed").pipe(Effect.provideContext(saved!)),
+              );
               expect(yield* ScopedCache.get(holder, undefined)).toBe(saved);
             }
           }
@@ -125,7 +134,9 @@ describe("L16 shared settings context, fabrika/", () => {
         const entered = yield* Deferred.make<void>();
         let builds = 0;
         let released = 0;
-        const owner = yield* Effect.acquireRelease(Scope.make(), (scope) => Scope.close(scope, Exit.void));
+        const owner = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
 
         const ready = Layer.effect(
           Consumer,
@@ -143,7 +154,9 @@ describe("L16 shared settings context, fabrika/", () => {
           }),
         );
 
-        const holder = yield* SettingsRuntime.make(ready).pipe(Effect.provideService(Scope.Scope, owner));
+        const holder = yield* SettingsRuntime.make(ready).pipe(
+          Effect.provideService(Scope.Scope, owner),
+        );
 
         const fibers = yield* Effect.forEach(
           Array.from({ length: total }),

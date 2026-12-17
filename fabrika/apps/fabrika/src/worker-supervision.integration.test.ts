@@ -5,10 +5,21 @@ import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import type { From } from "@kampus/libfabrika/processes/Mailbox";
 import * as SshsigTest from "@kampus/libfabrika/transport/Sshsig.test-support";
-import { Effect, FileSystem, Layer, Path, Schema, Array as Arr, Duration, DateTime, Formatter, Option } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Schema,
+  Array as Arr,
+  Duration,
+  DateTime,
+  Formatter,
+  Option,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
-
 import { describe, expect } from "vitest";
+
 import { noTracking, scopedEnv } from "./env.test-support.ts";
 import { heldPort } from "./port.test-support.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
@@ -76,7 +87,10 @@ const world = async (test: (instance: Instance, key: Key, fixture: Fixture) => P
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "p34w-" });
       const key = yield* SshsigTest.identity;
       yield* scopedEnv({ FABRIKA_HOME: home });
-      yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+      yield* fs.symlink(
+        path.resolve(import.meta.dirname, "../node_modules"),
+        path.join(home, "node_modules"),
+      );
       const poison = path.join(home, "poison.ts");
       yield* fs.writeFileString(poison, poisonSource);
       const built = yield* build({ out: path.join(home, "dist"), programs: { [PROGRAM]: poison } });
@@ -122,15 +136,19 @@ const world = async (test: (instance: Instance, key: Key, fixture: Fixture) => P
               from,
             );
 
-            return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
+            return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started)
+              .process;
           },
         }),
       );
     }).pipe(
       Effect.scoped,
-      Effect.provide(localState()),
-      Effect.provide(SecureRandom.layerWebCrypto),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(
+        localState().pipe(
+          Layer.provideMerge(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
     ),
   );
 };
@@ -230,7 +248,9 @@ const wire = async (instance: Instance, key: Key, tab: string) => {
           platform: "headless",
           os: "linux",
           sentAt: SENT,
-          signed: await Effect.runPromise(key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`)),
+          signed: await Effect.runPromise(
+            key.proof(`fabrika-hello\n${instance.url}\n${tab}\n${nonce}`),
+          ),
         })
       ).error,
     ).toBeUndefined();
@@ -258,7 +278,10 @@ const restarts = async (instance: Instance, name: string) =>
 const livePid = async (instance: Instance, name: string): Promise<string | undefined> =>
   // SAFETY: info answers the project's process rows as an array.
   Option.getOrUndefined(
-    Arr.findFirst((await instance.project(PROJECT).info()) as Array<any>, (row) => row.name === name),
+    Arr.findFirst(
+      (await instance.project(PROJECT).info()) as Array<any>,
+      (row) => row.name === name,
+    ),
   )?.process;
 
 const send = (pid: string, letter: string, type: "throw" | "inc") => ({
@@ -287,7 +310,10 @@ const worldScoped = Effect.gen(function* () {
   const key = yield* SshsigTest.identity;
   // Held until the scope closes, after the instance that binds it (finalizers run in reverse).
   const at = yield* Effect.acquireRelease(heldPort(), (held) => held.release);
-  yield* fs.symlink(path.resolve(import.meta.dirname, "../node_modules"), path.join(home, "node_modules"));
+  yield* fs.symlink(
+    path.resolve(import.meta.dirname, "../node_modules"),
+    path.join(home, "node_modules"),
+  );
   const poison = path.join(home, "poison.ts");
   yield* fs.writeFileString(poison, poisonSource);
 
@@ -297,7 +323,10 @@ const worldScoped = Effect.gen(function* () {
   expect(code, "the fixture program must be built").toBeDefined();
 
   const context = yield* Layer.build(
-    localState().pipe(Layer.provideMerge(SecureRandom.layerWebCrypto), Layer.provideMerge(NodeServices.layer)),
+    localState().pipe(
+      Layer.provideMerge(SecureRandom.layerWebCrypto),
+      Layer.provideMerge(NodeServices.layer),
+    ),
   );
 
   const { instance }: { readonly instance: Instance } = yield* SuiteRoot.instance(
@@ -326,9 +355,15 @@ const worldScoped = Effect.gen(function* () {
     from,
     hash: code!.hash,
     start: async (name) => {
-      const started = await instance
-        .project(PROJECT)
-        .start({ _tag: "first", id: `start-${name}`, name, code: { program: PROGRAM, hash: code!.hash } }, from);
+      const started = await instance.project(PROJECT).start(
+        {
+          _tag: "first",
+          id: `start-${name}`,
+          name,
+          code: { program: PROGRAM, hash: code!.hash },
+        },
+        from,
+      );
 
       return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
     },
@@ -361,7 +396,11 @@ const reconnected = (instance: Instance, key: Key, tab: string) =>
 /** The raw rows of a stream, as the audit reader gives them: id, tag and body. */
 const rows = async (instance: Instance, stream: string) =>
   // SAFETY: the audit read answers each row with its id, tag and body.
-  (await instance.project(PROJECT).read(stream, 0, "audit")) as Array<{ id: string; _tag: string; body: any }>;
+  (await instance.project(PROJECT).read(stream, 0, "audit")) as Array<{
+    id: string;
+    _tag: string;
+    body: any;
+  }>;
 
 /** Waits with `ledger.wait` after the last rev seen for `restarted {after}` on a process name. No such
  *  fact in WAIT fails the test with the rows it saw, so a missing restart is a failure, never a hang. */
@@ -386,18 +425,26 @@ const restartedAfter = (c: Awaited<ReturnType<typeof wire>>, name: string, after
 
       if (found !== undefined) {
         // SAFETY: found is a row of processes/<name>, a ledger row with a tag, a rev and the process body.
-        return found as { _tag: string; rev: number; body: { process: string; after: string; name: string } };
+        return found as {
+          _tag: string;
+          rev: number;
+          body: { process: string; after: string; name: string };
+        };
       }
 
       if (read.result.entries.length > 0) {
         seenRows.push(...read.result.entries.map((entry: any) => entry._tag));
         seen = read.result.entries.at(-1).rev;
       } else {
-        expect((await c.call("ledger.wait", { stream: `processes/${name}`, after: seen })).error).toBeUndefined();
+        expect(
+          (await c.call("ledger.wait", { stream: `processes/${name}`, after: seen })).error,
+        ).toBeUndefined();
       }
     }
 
-    throw new Error(`no restarted after ${after} on ${name} in ${WAIT} ms; saw ${Formatter.format(seenRows)}`);
+    throw new Error(
+      `no restarted after ${after} on ${name} in ${WAIT} ms; saw ${Formatter.format(seenRows)}`,
+    );
   });
 
 /** Live means it also accepts a healthy input: an info row alone is not enough. */
@@ -409,7 +456,9 @@ const healthy = async (
   const before = await c.call("view.open", { pid });
   expect(before.error, `view.open on ${pid}`).toBeUndefined();
   const sent = await c.call("process.send", send(pid, letter, "inc"));
-  expect(sent, `healthy letter ${letter} on ${pid}`).toMatchObject({ result: { _tag: "accepted" } });
+  expect(sent, `healthy letter ${letter} on ${pid}`).toMatchObject({
+    result: { _tag: "accepted" },
+  });
   const after = await c.call("view.open", { pid });
   expect(after).toMatchObject({ result: { view: { count: before.result.view.count + 1 } } });
 
@@ -654,7 +703,9 @@ describe("ticket 402: P34 supervision on the real Worker path", () => {
         }
 
         yield* Effect.promise(() =>
-          instance.process(first).activity({ _tag: "stepping", process: first, letter: "k-10", build: fixture.hash }),
+          instance
+            .process(first)
+            .activity({ _tag: "stepping", process: first, letter: "k-10", build: fixture.hash }),
         );
         // recover reads storage and wakes nothing, so the marker is on disk before the kill.
         expect(yield* Effect.promise(() => instance.process(first).recover())).toMatchObject({
@@ -696,9 +747,11 @@ describe("ticket 402: P34 supervision on the real Worker path", () => {
         expect(new Set(Arr.map(inbox, (row) => row.id)).size).toBe(20);
         expect(yield* Effect.promise(() => restarts(instance, name))).toHaveLength(1);
         expect(yield* Effect.promise(() => livePid(instance, name))).toBe(second);
-        expect(yield* Effect.promise(() => after.call("view.open", { pid: second }))).toMatchObject({
-          result: { view: { count: 20 } },
-        });
+        expect(yield* Effect.promise(() => after.call("view.open", { pid: second }))).toMatchObject(
+          {
+            result: { view: { count: 20 } },
+          },
+        );
         expect(yield* Effect.promise(() => facts(instance, `${first}/dead`))).toEqual([]);
         expect(yield* Effect.promise(() => facts(instance, `${second}/dead`))).toEqual([]);
       }),

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { keyFileText, keyLineOf, memoryStorage, offer, start, viewOf } from "@kampus/fabrika-old";
@@ -10,6 +11,7 @@ import { startTwin } from "@kampus/ledger-server/twin";
 import { pullRequestsOf, type Shown, tracker } from "@tea-fabrika/tracker";
 import { Effect, Exit, type FileSystem, Layer, Option, type Path, Scope, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
 import { connect, hostLedger, invite } from "./connection.ts";
 import { AGENT_KEY, type Post, post } from "./post.ts";
 
@@ -54,7 +56,10 @@ const twinScope = Effect.runSync(Scope.make());
 const person = (name: string) => ({ home: join(root, name, "home"), key: join(root, name, "key") });
 
 const keyFor = async (login: string, id: number) => {
-  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, [
+    "sign",
+    "verify",
+  ])) as CryptoKeyPair;
   writeFileSync(person(login).key, await keyFileText(pair, `${login}@laptop`), { mode: 0o600 });
   const line = keyLineOf(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)));
   users.set(login, { id, keys: [line] });
@@ -229,7 +234,8 @@ const cliOn = (home: string, args: readonly string[]) =>
       process.execPath,
       [cli, ...args],
       { env: { ...process.env, FABRIKA_HOME: home } },
-      (error, stdout, stderr) => resolve({ code: error === null ? 0 : Number(error.code ?? 1), said: stdout + stderr }),
+      (error, stdout, stderr) =>
+        resolve({ code: error === null ? 0 : Number(error.code ?? 1), said: stdout + stderr }),
     );
   });
 
@@ -247,11 +253,23 @@ describe("`fabrika post file` on the command line", () => {
     writeFileSync(file, "\n  It links node_modules.  \n\n");
     return file;
   };
-  const fileArgs = (title: string) => ["post", "file", title, "--as", "triage", "--body-file", bodyFile()];
+  const fileArgs = (title: string) => [
+    "post",
+    "file",
+    title,
+    "--as",
+    "triage",
+    "--body-file",
+    bodyFile(),
+  ];
 
   // p3, the good side
   it("files with `--from` read as JSON, and the body file's text trimmed", async () => {
-    const done = await cliOn(person("bob").home, [...fileArgs("Mutation runner"), "--from", JSON.stringify(from)]);
+    const done = await cliOn(person("bob").home, [
+      ...fileArgs("Mutation runner"),
+      "--from",
+      JSON.stringify(from),
+    ]);
     expect(done).toMatchObject({
       code: 0,
       said: expect.stringContaining("#3 open c0 Mutation runner"),
@@ -282,7 +300,11 @@ describe("`fabrika post file` on the command line", () => {
     expect(notJson.code).not.toBe(0);
     expect(notJson.said).toMatch(/Invalid value for flag --from/);
     const issue = { _tag: "pr", url: "https://github.com/usirin/tea-fabrika/issues/352" };
-    const misfit = await cliOn(person("bob").home, [...fileArgs("An issue"), "--from", JSON.stringify(issue)]);
+    const misfit = await cliOn(person("bob").home, [
+      ...fileArgs("An issue"),
+      "--from",
+      JSON.stringify(issue),
+    ]);
     expect(misfit.code).not.toBe(0);
     expect(misfit.said).toMatch(/Invalid value for flag --from[\s\S]*\["url"\]/);
     const after = await run(post(person("bob").home, "triage", []));

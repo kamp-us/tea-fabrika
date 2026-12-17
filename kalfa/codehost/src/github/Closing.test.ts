@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Layer, Redacted, Result } from "effect";
 import { TestClock } from "effect/testing";
+
 import {
   closingScene,
   closingWorld,
@@ -42,10 +43,13 @@ it("scenario: the GitHub adapter runs every closing law, with no grant and under
 });
 
 const read = (repository: RepositoryPath) =>
-  CodeHost.CodeHost.use((host) => host.get(Read.closingIssues(repository, everything))).pipe(Effect.result);
+  CodeHost.CodeHost.use((host) => host.get(Read.closingIssues(repository, everything))).pipe(
+    Effect.result,
+  );
 
-const outcome = <A extends ReadonlyArray<unknown>>(result: Result.Result<A, { readonly _tag: string }>) =>
-  Result.match(result, { onSuccess: (each) => `${each.length}`, onFailure: failureWord });
+const outcome = <A extends ReadonlyArray<unknown>>(
+  result: Result.Result<A, { readonly _tag: string }>,
+) => Result.match(result, { onSuccess: (each) => `${each.length}`, onFailure: failureWord });
 
 const afterCalls = (requests: ReadonlyArray<GitHub.GraphQLRequest>) =>
   requests.filter((each) => each.name === "ClosingIssuesAfter").map((each) => each.body.variables);
@@ -75,7 +79,9 @@ it.effect.prop(
           ),
         );
         const answer = Result.getOrThrow(seen.answer);
-        expect(answer[0]?.issues.map(issueText), `${count}: every reference once`).toEqual(expectedList(issues));
+        expect(answer[0]?.issues.map(issueText), `${count}: every reference once`).toEqual(
+          expectedList(issues),
+        );
         expect(
           afterCalls(seen.sent.graphql),
           `${count}: each follow-up sends the last cursor of the page before`,
@@ -88,7 +94,9 @@ it.effect.prop(
         );
       }
 
-      const many = Array.from({ length: 126 }, (_, index) => issueId(world.world.other, base + index));
+      const many = Array.from({ length: 126 }, (_, index) =>
+        issueId(world.world.other, base + index),
+      );
       const stopped = yield* Effect.gen(function* () {
         return { answer: yield* read(world.repository), sent: yield* sentSoFar };
       }).pipe(
@@ -99,7 +107,10 @@ it.effect.prop(
         ),
       );
       expect(outcome(stopped.answer), "past the limit").toBe("TooMany");
-      expect(afterCalls(stopped.sent.graphql).length, "one follow-up reads past 30, and no more is asked").toBe(1);
+      expect(
+        afterCalls(stopped.sent.graphql).length,
+        "one follow-up reads past 30, and no more is asked",
+      ).toBe(1);
     }),
   RUNS,
 );
@@ -119,7 +130,9 @@ it.effect.prop(
             return { answer: yield* read(world.repository), sent: yield* sentSoFar };
           }).pipe(
             Effect.provide(
-              hostOver("layer", world.repository, withMost(most)).pipe(Layer.provideMerge(closings(held, []))),
+              hostOver("layer", world.repository, withMost(most)).pipe(
+                Layer.provideMerge(closings(held, [])),
+              ),
             ),
           );
           const batches = seen.sent.graphql.filter((each) => each.name === "ClosingIssues");
@@ -246,14 +259,17 @@ it.effect.prop(
         ],
         [
           "the honest answer and a node of an id not asked",
-          onNode(target, (node, nodes) => nodes.push({ ...structuredClone(node), id: "PR_not_asked" })),
+          onNode(target, (node, nodes) =>
+            nodes.push({ ...structuredClone(node), id: "PR_not_asked" }),
+          ),
           "HostUnreadable",
         ],
         [
           "a nameWithOwner that is no repository path",
           onNode(target, (node) => {
             for (const each of node.closingIssuesReferences?.nodes ?? []) {
-              if (each !== null && each.repository.id !== node.repository.id) each.repository.nameWithOwner = "no-path";
+              if (each !== null && each.repository.id !== node.repository.id)
+                each.repository.nameWithOwner = "no-path";
             }
           }),
           "HostUnreadable",
@@ -261,11 +277,18 @@ it.effect.prop(
         [
           "an errors envelope with data",
           (_name, honest) =>
-            rawReply(200, JSON.stringify({ ...honest, errors: [{ message: "Something went wrong" }] })),
+            rawReply(
+              200,
+              JSON.stringify({ ...honest, errors: [{ message: "Something went wrong" }] }),
+            ),
           "HostUnreadable",
         ],
         ["a 502", () => rawReply(502, ""), "HostUnavailable"],
-        ["a 401", () => rawReply(401, JSON.stringify({ message: "Bad credentials" })), "HostRefused login"],
+        [
+          "a 401",
+          () => rawReply(401, JSON.stringify({ message: "Bad credentials" })),
+          "HostRefused login",
+        ],
       ];
 
       for (const [label, tamper, expected] of forms) {
@@ -281,7 +304,8 @@ it.effect.prop(
 
       // A pull request with more than 25 references, so the follow-up page is asked; each bad follow-up answer fails the read.
       const pull = world.world.held.find(
-        (each) => each.id.number === world.roles.several.number && each.id.repository === world.repository,
+        (each) =>
+          each.id.number === world.roles.several.number && each.id.repository === world.repository,
       );
       if (pull === undefined) return expect.unreachable("the world holds the change request");
       const many = Array.from({ length: 30 }, (_, index) =>
@@ -314,7 +338,8 @@ it.effect.prop(
         [
           "a follow-up with a next page and no cursor",
           onFollowUp((data) => {
-            if (data.node !== null) data.node.closingIssuesReferences.pageInfo = { hasNextPage: true, endCursor: null };
+            if (data.node !== null)
+              data.node.closingIssuesReferences.pageInfo = { hasNextPage: true, endCursor: null };
           }),
           "HostUnreadable",
         ],
@@ -329,7 +354,10 @@ it.effect.prop(
             ),
           ),
         );
-        expect(afterCalls(seen.sent.graphql).length, `${label}: the follow-up was asked`).toBeGreaterThan(0);
+        expect(
+          afterCalls(seen.sent.graphql).length,
+          `${label}: the follow-up was asked`,
+        ).toBeGreaterThan(0);
         expect(outcome(seen.answer), label).toBe(expected);
       }
     }),
@@ -356,10 +384,13 @@ it.effect.prop(
       const several = answer.find((each) => each.id.number === world.roles.several.number);
       const one = answer.find((each) => each.id.number === world.roles.one.number);
 
-      expect(several?.issues.map(issueText), "the asked path for its own, the exact path for the others").toEqual(
-        expectedList([lower, there, here, third]),
+      expect(
+        several?.issues.map(issueText),
+        "the asked path for its own, the exact path for the others",
+      ).toEqual(expectedList([lower, there, here, third]));
+      expect(one?.issues.map(issueText), "matched by id: the right list for each").toEqual(
+        expectedList([here]),
       );
-      expect(one?.issues.map(issueText), "matched by id: the right list for each").toEqual(expectedList([here]));
       expect(answer.map((each) => each.id.number)).toEqual(
         answer.map((each) => each.id.number).toSorted((a, b) => a - b),
       );
@@ -371,7 +402,9 @@ const tokens = (sent: {
   readonly rest: ReadonlyArray<GitHub.Request>;
   readonly graphql: ReadonlyArray<GitHub.GraphQLRequest>;
 }) =>
-  [...sent.rest, ...sent.graphql].map(({ auth }) => (auth._tag === "Token" ? Redacted.value(auth.token) : auth._tag));
+  [...sent.rest, ...sent.graphql].map(({ auth }) =>
+    auth._tag === "Token" ? Redacted.value(auth.token) : auth._tag,
+  );
 
 // Plant: today's `sendWith` (no `sendGraphQL`: the read fails `HostRefused login`); `sendGraphQL` forwarded with the service's own login.
 it.effect.prop(
@@ -403,7 +436,9 @@ it.effect.prop(
         `${world.world.held.filter((each) => each.id.repository === world.repository).length}`,
       );
       expect(granted.sent.graphql.length, "GraphQL was asked").toBeGreaterThan(0);
-      expect(new Set(tokens(granted.sent)), "every request with the grant's secret").toEqual(new Set([GRANT_SECRET]));
+      expect(new Set(tokens(granted.sent)), "every request with the grant's secret").toEqual(
+        new Set([GRANT_SECRET]),
+      );
 
       for (const [label, seen, why] of [
         ["a grant without read", yield* over(["comment"], 3600, 0), "HostRefused grant"],

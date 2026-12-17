@@ -1,13 +1,23 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Layer } from "effect";
 import type { BaseWindow, MessageBoxOptions, OpenDialogOptions } from "electron";
 import * as fc from "fast-check";
 import type { ElectronApplication, Locator, Page } from "playwright";
+
 import { deskMachine, savedOf } from "./src/desk/desk.ts";
 import * as TestWindow from "./test-window.ts";
 
@@ -23,7 +33,9 @@ const prepareProject = async (home: string, root = join(home, "fixture-project")
   execFileSync("git", ["init", "-q"], { cwd: root });
   const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
   const project = await Effect.runPromise(Project.check(root).pipe(Effect.provide(platform)));
-  const paths = await Effect.runPromise(Project.paths(home, project).pipe(Effect.provide(platform)));
+  const paths = await Effect.runPromise(
+    Project.paths(home, project).pipe(Effect.provide(platform)),
+  );
   return { project, paths, home: join(home, "projects", project.key) };
 };
 
@@ -108,7 +120,11 @@ const fixture = () => {
   const env: Record<string, string> = {};
 
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && !name.endsWith("API_KEY") && !["FABRIKA_FOREGROUND", "FABRIKA_REPO"].includes(name)) {
+    if (
+      value !== undefined &&
+      !name.endsWith("API_KEY") &&
+      !["FABRIKA_FOREGROUND", "FABRIKA_REPO"].includes(name)
+    ) {
       env[name] = value;
     }
   }
@@ -141,7 +157,8 @@ const openedIn = (app: ElectronApplication) => {
 const button = (page: Page) => page.getByRole("button", { name: /^Project .+, switch project$/ });
 const box = (page: Page) => page.getByRole("dialog", { name: "Open a project…", exact: true });
 const tile = (page: Page) => page.locator('[data-tile][aria-current="true"]');
-const screen = async (page: Page) => (await page.locator("[data-tile] .screen-text").allTextContents()).join("\n");
+const screen = async (page: Page) =>
+  (await page.locator("[data-tile] .screen-text").allTextContents()).join("\n");
 
 /**
  * The current tile shows its prompt, and has shown the same screen for 400 ms. A prompt read once
@@ -221,7 +238,9 @@ export const openFixtureProject = async (
 ) => {
   // A fresh window has not drawn yet: wait for the welcome's option or the project button.
   await until(
-    async () => (await from.getByRole("option", { name: /Open Folder…/ }).count()) + (await button(from).count()),
+    async () =>
+      (await from.getByRole("option", { name: /Open Folder…/ }).count()) +
+      (await button(from).count()),
     (n) => n > 0,
   );
   const wasWelcome = (await button(from).count()) === 0;
@@ -240,7 +259,9 @@ export const openFixtureProject = async (
         }
 
         const settled = await box(from)
-          .evaluate((el) => el.getAnimations({ subtree: true }).every((a) => a.playState === "finished"))
+          .evaluate((el) =>
+            el.getAnimations({ subtree: true }).every((a) => a.playState === "finished"),
+          )
           .catch(() => false);
         const now = JSON.stringify(await option.boundingBox().catch(() => null));
         const same = now === lastBox && now !== "null";
@@ -258,7 +279,9 @@ export const openFixtureProject = async (
   const known = openedIn(app);
   await app.evaluate(({ dialog, BrowserWindow }, folder) => {
     // The sheet takes its window first, or only its options: the test's answer is for the first.
-    dialog.showOpenDialog = async (...args: [BaseWindow, OpenDialogOptions] | [OpenDialogOptions]) => {
+    dialog.showOpenDialog = async (
+      ...args: [BaseWindow, OpenDialogOptions] | [OpenDialogOptions]
+    ) => {
       const [parent, options] = args.length === 2 ? args : [undefined, args[0]];
       // A refusal thrown here reaches no one: the product's ask fails inside the app and no
       // window ever opens, which the test would see only as a timeout. The reason is kept where
@@ -306,15 +329,20 @@ export const openFixtureProject = async (
   if (!wasWelcome) {
     await until(
       async () => ({
-        asked: await app.evaluate(() => Reflect.get(globalThis, "projectSheetRefusal") !== undefined),
+        asked: await app.evaluate(
+          () => Reflect.get(globalThis, "projectSheetRefusal") !== undefined,
+        ),
         open: await box(from).count(),
       }),
       (seen) => seen.asked || seen.open === 0,
       5_000,
     ).catch(async (error: unknown) => {
-      throw new Error(`the click on Open Folder… did not ask for the folder sheet; ${await boxState(from)}`, {
-        cause: error,
-      });
+      throw new Error(
+        `the click on Open Folder… did not ask for the folder sheet; ${await boxState(from)}`,
+        {
+          cause: error,
+        },
+      );
     });
   }
 
@@ -480,7 +508,8 @@ const e1 = async () => {
         await from.keyboard.press("Meta+o");
       }
 
-      const chosen = process.env.PROJECT_PLANT === "shared-host" && index === 1 ? f.projects[0] : root;
+      const chosen =
+        process.env.PROJECT_PLANT === "shared-host" && index === 1 ? f.projects[0] : root;
       const page = await openFixtureProject(app, from, chosen);
       pages.push(page);
       await command(page, "counter");
@@ -497,7 +526,10 @@ const e1 = async () => {
         () => screen(page),
         (text) => text.includes(`project-${index}`),
       );
-      check(!(await screen(page)).includes(`project-${1 - index}`), "E1: harness read sibling work");
+      check(
+        !(await screen(page)).includes(`project-${1 - index}`),
+        "E1: harness read sibling work",
+      );
     }
 
     await switchTo(required(pages[1]), "left");
@@ -534,7 +566,10 @@ const e1 = async () => {
       );
       check(page !== null, "E1: recent did not open project");
       await page.getByRole("button", { name: "+1", exact: true }).waitFor();
-      check((await page.locator(".counter-n").textContent()) === String(index + 1), "E1: counter work was lost");
+      check(
+        (await page.locator(".counter-n").textContent()) === String(index + 1),
+        "E1: counter work was lost",
+      );
       await command(page, "agents");
       await until(
         () => screen(page),
@@ -548,7 +583,9 @@ const e1 = async () => {
       await recent.getByRole("heading", { name: "Open a folder to start" }).waitFor();
     }
 
-    console.log("ok E1: open, switch, cancel, close, and reopen from recents kept independent work");
+    console.log(
+      "ok E1: open, switch, cancel, close, and reopen from recents kept independent work",
+    );
   } finally {
     await dispose(win, f);
   }
@@ -579,7 +616,9 @@ const recordText = (folder: string): string[] => {
       const db = new DatabaseSync(path, { readOnly: true });
 
       try {
-        for (const table of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+        for (const table of db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()) {
           const name = String(table.name).replaceAll('"', '""');
 
           for (const row of db.prepare(`SELECT * FROM "${name}"`).all()) {
@@ -658,7 +697,9 @@ const observeProjectFlow = async (flow: RecordedProjectFlow) => {
       shell.openExternal = async (url) => {
         outputs.urls.push(url);
       };
-      dialog.showMessageBox = async (...args: [BaseWindow, MessageBoxOptions] | [MessageBoxOptions]) => {
+      dialog.showMessageBox = async (
+        ...args: [BaseWindow, MessageBoxOptions] | [MessageBoxOptions]
+      ) => {
         const options = args.length === 2 ? args[1] : args[0];
         outputs.errors.push(options.message ?? "", options.detail ?? "");
         return { response: options.cancelId ?? 0, checkboxChecked: false };
@@ -733,7 +774,10 @@ const observeProjectFlow = async (flow: RecordedProjectFlow) => {
     }
 
     if (flow.failure === "migration") {
-      writeFileSync(join(f.home, "desk.json"), `{"unknownSavedShape":${JSON.stringify(flow.credential)}}`);
+      writeFileSync(
+        join(f.home, "desk.json"),
+        `{"unknownSavedShape":${JSON.stringify(flow.credential)}}`,
+      );
       await page.keyboard.press("Meta+o");
       await openFixtureProject(app, page, f.projects[1]);
     }
@@ -819,7 +863,11 @@ const windowOf = async (app: ElectronApplication, parent: "left" | "right"): Pro
     await until(
       async () => {
         for (const page of app.windows()) {
-          if (!page.isClosed() && (await button(page).count()) && (await page.title()).includes(parent)) {
+          if (
+            !page.isClosed() &&
+            (await button(page).count()) &&
+            (await page.title()).includes(parent)
+          ) {
             return page;
           }
         }
@@ -840,7 +888,9 @@ const windowOf = async (app: ElectronApplication, parent: "left" | "right"): Pro
  */
 const observePresses = async (
   presses: readonly ProjectPress[],
-): Promise<readonly { readonly press: ProjectPress; readonly records: readonly Record<string, unknown>[] }[]> => {
+): Promise<
+  readonly { readonly press: ProjectPress; readonly records: readonly Record<string, unknown>[] }[]
+> => {
   const f = fixture();
   const parents = ["left", "right"] as const;
   const steps: { press: ProjectPress; records: Record<string, unknown>[] }[] = [];
@@ -885,7 +935,8 @@ const observePresses = async (
 
     let current: 0 | 1 = 0;
     const rest = presses.filter((p) => !p.startsWith("welcome"));
-    const ordered: ProjectPress[] = rest[0]?.endsWith("row") === true ? ["cmd-o folder", ...rest] : [...rest];
+    const ordered: ProjectPress[] =
+      rest[0]?.endsWith("row") === true ? ["cmd-o folder", ...rest] : [...rest];
 
     for (const press of ordered) {
       const other: 0 | 1 = current === 0 ? 1 : 0;
@@ -945,7 +996,19 @@ const BUILT = { seed: 119120, numRuns: 3 };
 
 /** The fields each kind of record keeps (P17). */
 export const RECORD_FIELDS = {
-  opening: ["id", "project", "root", "window", "source", "picked", "by", "said", "at", "result", "why"],
+  opening: [
+    "id",
+    "project",
+    "root",
+    "window",
+    "source",
+    "picked",
+    "by",
+    "said",
+    "at",
+    "result",
+    "why",
+  ],
   migration: ["format", "project", "rule", "files", "digests", "phase", "at", "result"],
   host: ["project", "root", "build", "pid", "settings", "reason"],
   summon: ["project", "name", "folder", "run", "model", "effort", "by", "input", "output", "cost"],
@@ -1072,8 +1135,13 @@ export const builtLaws = async () => {
         .tuple(
           fc.constantFrom("welcome row", "welcome folder"),
           fc.shuffledSubarray(
-            (Object.keys(PRESS_RECORDS) as ProjectPress[]).filter((press) => !press.startsWith("welcome")),
-            { minLength: Object.keys(PRESS_RECORDS).filter((press) => !press.startsWith("welcome")).length },
+            (Object.keys(PRESS_RECORDS) as ProjectPress[]).filter(
+              (press) => !press.startsWith("welcome"),
+            ),
+            {
+              minLength: Object.keys(PRESS_RECORDS).filter((press) => !press.startsWith("welcome"))
+                .length,
+            },
           ),
         )
         .map(([welcome, rest]): ProjectPress[] => [welcome, ...rest]),
@@ -1090,7 +1158,10 @@ export const builtLaws = async () => {
           for (const record of step.records) {
             const fields: readonly string[] = RECORD_FIELDS.opening;
             const missing = fields.filter((field) => !(field in record));
-            check(missing.length === 0, `P17: ${step.press}'s opening record lacks ${missing.join(", ")}`);
+            check(
+              missing.length === 0,
+              `P17: ${step.press}'s opening record lacks ${missing.join(", ")}`,
+            );
             const wanted = PRESS_RECORDS[step.press];
             check(
               record.source === wanted.source && record.picked === wanted.picked,
@@ -1102,20 +1173,29 @@ export const builtLaws = async () => {
     ),
     BUILT,
   );
-  console.log("ok P17: the built app's records keep each host, summon, turn and close, and each press's pair");
+  console.log(
+    "ok P17: the built app's records keep each host, summon, turn and close, and each press's pair",
+  );
   // P29: generated refusals, failures and operation orders keep every named output clean.
   await fc.assert(
     fc.asyncProperty(CREDENTIALS, async (flow) => {
       const observed = await observeProjectFlow(flow);
       secretsCheck(flow.credential, observed);
 
-      for (const output of ["app records", "host logs", "spans", "public capture labels"] as const) {
+      for (const output of [
+        "app records",
+        "host logs",
+        "spans",
+        "public capture labels",
+      ] as const) {
         check(observed[output].length > 0, `P29: ${output} is empty`);
       }
     }),
     BUILT,
   );
-  console.log("ok P29: [secrets] generated refusals, failures and orders keep every named output clean");
+  console.log(
+    "ok P29: [secrets] generated refusals, failures and orders keep every named output clean",
+  );
 };
 
 const setLook = async (app: ElectronApplication, page: Page, look: Look) => {
@@ -1157,7 +1237,13 @@ const tileBounds = (page: Page) =>
   );
 
 const geometry = async (page: Page, layout: Layout | "normal", hostless: boolean) => {
-  const expected = hostless ? 0 : layout === "2x2" ? 4 : layout === "side" || layout === "stacked" ? 2 : 1;
+  const expected = hostless
+    ? 0
+    : layout === "2x2"
+      ? 4
+      : layout === "side" || layout === "stacked"
+        ? 2
+        : 1;
   // A split shows its tile 10 to 40 ms after the key, so the count is read until it equals the
   // expected one, or has stood still for 300 ms (a wrong count that stays is the law's red), or
   // 5 s have passed. The law (the count and the places) is checked on what the page settled on.
@@ -1199,7 +1285,8 @@ const geometry = async (page: Page, layout: Layout | "normal", hostless: boolean
 
   if (layout === "2x2") {
     check(
-      new Set(bounds.map((r) => Math.round(r.x))).size === 2 && new Set(bounds.map((r) => Math.round(r.y))).size === 2,
+      new Set(bounds.map((r) => Math.round(r.x))).size === 2 &&
+        new Set(bounds.map((r) => Math.round(r.y))).size === 2,
       "E2: not a 2x2 grid",
     );
   }
@@ -1219,7 +1306,10 @@ const shot = async (
   await setLook(win.app, page, look);
   await geometry(page, layout, hostless);
   await verify();
-  check(await page.evaluate((look) => matchMedia(`(prefers-color-scheme: ${look})`).matches, look), "E2: wrong look");
+  check(
+    await page.evaluate((look) => matchMedia(`(prefers-color-scheme: ${look})`).matches, look),
+    "E2: wrong look",
+  );
   await page.screenshot({ path: join(shots, `${state}-${layout}-${look}.png`) });
 };
 
@@ -1246,7 +1336,9 @@ const orientation = async (page: Page) => {
   const buttonBox = await project.boundingBox();
   check(buttonBox !== null && buttonBox.width > 20, "P30: project button collapsed");
   check(
-    (await project.evaluate((node) => getComputedStyle(node).getPropertyValue("-webkit-app-region"))) === "no-drag",
+    (await project.evaluate((node) =>
+      getComputedStyle(node).getPropertyValue("-webkit-app-region"),
+    )) === "no-drag",
     "P30: button is a drag region",
   );
   const brand = page.locator(".topbar .brand");
@@ -1263,7 +1355,10 @@ const orientation = async (page: Page) => {
 const boxChecks = async (page: Page) => {
   await box(page).waitFor();
   const input = box(page).getByRole("combobox");
-  check(await input.evaluate((node) => node === document.activeElement), "P28: combobox lost focus");
+  check(
+    await input.evaluate((node) => node === document.activeElement),
+    "P28: combobox lost focus",
+  );
   const active = await input.getAttribute("aria-activedescendant");
   check(
     active !== null && (await page.locator(`[id="${active}"][role="option"]`).count()) === 1,
@@ -1271,7 +1366,9 @@ const boxChecks = async (page: Page) => {
   );
   check(await box(page).getByRole("status").isVisible(), "P28: count is hidden");
   check(
-    await page.locator("[data-tile]").evaluateAll((nodes) => nodes.every((node) => node.closest("[inert]") !== null)),
+    await page
+      .locator("[data-tile]")
+      .evaluateAll((nodes) => nodes.every((node) => node.closest("[inert]") !== null)),
     "P24: covered tiles are not inert",
   );
 };
@@ -1302,7 +1399,9 @@ const openingKeys = async (app: ElectronApplication, page: Page) => {
         .getByRole("dialog", { name: "The agents", exact: true })
         .waitFor({ timeout: 5_000 })
         .catch(async () => {
-          throw new Error(`P18: C-b A did not open the agents popover; screen ${JSON.stringify(await screen(page))}`);
+          throw new Error(
+            `P18: C-b A did not open the agents popover; screen ${JSON.stringify(await screen(page))}`,
+          );
         });
     }
 
@@ -1331,7 +1430,10 @@ const openingKeys = async (app: ElectronApplication, page: Page) => {
       await page.keyboard.press("Escape");
     }
 
-    check(await original.evaluate((node) => node === document.activeElement), "P23: original terminal focus was lost");
+    check(
+      await original.evaluate((node) => node === document.activeElement),
+      "P23: original terminal focus was lost",
+    );
     await original.dispose();
 
     if (target === "popover") {
@@ -1344,7 +1446,9 @@ const openingKeys = async (app: ElectronApplication, page: Page) => {
   }
 
   check(
-    await app.evaluate(() => (Reflect.get(globalThis, "projectFocusCalls") as string[]).length === 0),
+    await app.evaluate(
+      () => (Reflect.get(globalThis, "projectFocusCalls") as string[]).length === 0,
+    ),
     "P18: quiet opening took OS focus",
   );
 };
@@ -1393,7 +1497,9 @@ const migrationCaptures = async (shots: string) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
         }, f.projects[0]);
         await welcome.getByRole("option", { name: /Open Folder…/ }).click();
-        await welcome.getByText(/saved work.*(?:read|move|unknown)|(?:read|move).*saved work/i).waitFor();
+        await welcome
+          .getByText(/saved work.*(?:read|move|unknown)|(?:read|move).*saved work/i)
+          .waitFor();
 
         for (const size of ["normal", "small"] as const) {
           for (const look of ["dark", "light"] as const) {
@@ -1443,7 +1549,9 @@ const migrationCaptures = async (shots: string) => {
               try {
                 await until(read, (text) => text.includes("fixture-migration-history"));
               } catch {
-                throw new Error(`migration history did not reach the real desk; screen=${JSON.stringify(seen)}`);
+                throw new Error(
+                  `migration history did not reach the real desk; screen=${JSON.stringify(seen)}`,
+                );
               }
 
               // Down walks back to the typed (empty) line and ends the recall, as a person
@@ -1471,7 +1579,9 @@ const captures = async (shots: string) => {
       let page = await app.firstWindow();
       await page.getByRole("heading", { name: "Open a folder to start" }).waitFor();
       check(
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((window) => !window.isFocused())),
+        await app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().every((window) => !window.isFocused()),
+        ),
         "P18: quiet launch took OS focus",
       );
 
@@ -1486,12 +1596,19 @@ const captures = async (shots: string) => {
           });
           await page.keyboard.press("Meta+o");
           await shot(win, page, shots, "welcome-selection", size, look, true, async () => {
-            check((await page.getByRole("dialog").count()) === 0, "P27: Cmd-O stacked a welcome dialog");
+            check(
+              (await page.getByRole("dialog").count()) === 0,
+              "P27: Cmd-O stacked a welcome dialog",
+            );
             const selected = () =>
               page
                 .getByRole("option")
                 .first()
-                .evaluate((node) => node === document.activeElement || node.getAttribute("aria-selected") === "true");
+                .evaluate(
+                  (node) =>
+                    node === document.activeElement ||
+                    node.getAttribute("aria-selected") === "true",
+                );
             // The row is marked after the key lands: wait for it, then name the miss.
             await until(selected, Boolean, 5_000).catch(() => {
               throw new Error("welcome first row not selected");
@@ -1516,7 +1633,9 @@ const captures = async (shots: string) => {
             true,
             async () => {
               check(
-                await page.getByText("Choose a folder in a git repository", { exact: true }).isVisible(),
+                await page
+                  .getByText("Choose a folder in a git repository", { exact: true })
+                  .isVisible(),
                 "rejection missing",
               );
             },
@@ -1573,7 +1692,10 @@ const captures = async (shots: string) => {
               maximize: window.isMaximizable(),
             }));
             check(
-              chrome.title === (await page.title()) && chrome.close && chrome.minimize && chrome.maximize,
+              chrome.title === (await page.title()) &&
+                chrome.close &&
+                chrome.minimize &&
+                chrome.maximize,
               "native title or window buttons missing",
             );
             check((await page.title()).includes(f.name), "E2: document title lacks project");
@@ -1627,11 +1749,13 @@ const captures = async (shots: string) => {
             await boxChecks(page);
           });
           await page.keyboard.press("Escape");
-          await until(() => button(page).evaluate((node) => node === document.activeElement), Boolean, 5_000).catch(
-            () => {
-              throw new Error("P23: Esc did not return to project button");
-            },
-          );
+          await until(
+            () => button(page).evaluate((node) => node === document.activeElement),
+            Boolean,
+            5_000,
+          ).catch(() => {
+            throw new Error("P23: Esc did not return to project button");
+          });
         }
       }
 
@@ -1642,11 +1766,16 @@ const captures = async (shots: string) => {
           ?.submenu?.items.map((item) => ({ label: item.label, accelerator: item.accelerator })),
       );
       check(
-        menu?.some((item) => item.label === "Open Project…" && /Command|Cmd|Meta/.test(String(item.accelerator))) ===
-          true,
+        menu?.some(
+          (item) =>
+            item.label === "Open Project…" && /Command|Cmd|Meta/.test(String(item.accelerator)),
+        ) === true,
         "P26: native menu shortcut absent",
       );
-      check(menu?.some((item) => item.label === "Open Folder…" && !item.accelerator) === true, "P26: folder has Cmd-O");
+      check(
+        menu?.some((item) => item.label === "Open Folder…" && !item.accelerator) === true,
+        "P26: folder has Cmd-O",
+      );
       await win.close();
       win = await launch(f);
       ({ app } = win);
@@ -1706,7 +1835,10 @@ export const runProjectChecks = async (only?: "flow" | "captures") => {
     const presses = Object.keys(PRESS_RECORDS) as ProjectPress[];
 
     for (const welcome of ["welcome row", "welcome folder"] as const) {
-      for (const step of await observePresses([welcome, ...presses.filter((p) => !p.startsWith("welcome"))])) {
+      for (const step of await observePresses([
+        welcome,
+        ...presses.filter((p) => !p.startsWith("welcome")),
+      ])) {
         const wanted = PRESS_RECORDS[step.press];
         check(step.records.length > 0, `scenario: P17 ${step.press} wrote no opening record`);
 

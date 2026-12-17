@@ -24,6 +24,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as ScopedRef from "effect/ScopedRef";
 import * as Tracer from "effect/Tracer";
+
 import { runsFor } from "./Depth.ts";
 import * as TestDatabase from "./TestDatabase.ts";
 
@@ -95,7 +96,9 @@ it.effect.prop(
           const current = () => ScopedRef.getUnsafe(held);
           const rows = () => current().prepare("SELECT n, text FROM t ORDER BY seq").all();
           handed.push(current());
-          current().exec("CREATE TABLE t (seq INTEGER PRIMARY KEY, n INTEGER NOT NULL, text TEXT NOT NULL)");
+          current().exec(
+            "CREATE TABLE t (seq INTEGER PRIMARY KEY, n INTEGER NOT NULL, text TEXT NOT NULL)",
+          );
 
           for (const step of steps) {
             const db = current();
@@ -161,7 +164,9 @@ it.effect.prop(
           expect(db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: wait });
 
           const write = yield* Effect.exit(
-            Effect.try(() => db.prepare("INSERT INTO t (n, text) VALUES (?, ?)").run(row.n, row.text)),
+            Effect.try(() =>
+              db.prepare("INSERT INTO t (n, text) VALUES (?, ?)").run(row.n, row.text),
+            ),
           );
 
           expect(Exit.isFailure(write)).toBe(readOnly);
@@ -189,7 +194,9 @@ it.effect.prop(
       );
 
       const missing = path.join(dir, `missing-${name}`);
-      const error = yield* Effect.flip(Effect.scoped(TestDatabase.open(missing, { readOnly: true })));
+      const error = yield* Effect.flip(
+        Effect.scoped(TestDatabase.open(missing, { readOnly: true })),
+      );
       expect(error).toBeInstanceOf(TestDatabase.TestDatabaseError);
       expect(error.file).toBe(missing);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -200,32 +207,34 @@ it.effect.prop(
 // every span it is asked to start. The connections are checked too, so the law reads the paths it means to.
 // Plants: wrap `make`'s acquire in Effect.withSpan, which starts one span; make `open` an Effect.fn("TestDatabase.open"),
 // which starts one.
-it.effect("V6 scenario: make and open on a file, then the scope closing, ask the tracer for no span", () =>
-  Effect.gen(function* () {
-    const delegate = yield* Tracer.Tracer;
-    const spans: Array<Tracer.Span> = [];
+it.effect(
+  "V6 scenario: make and open on a file, then the scope closing, ask the tracer for no span",
+  () =>
+    Effect.gen(function* () {
+      const delegate = yield* Tracer.Tracer;
+      const spans: Array<Tracer.Span> = [];
 
-    const tracer = Tracer.make({
-      span(options) {
-        const span = delegate.span(options);
-        spans.push(span);
+      const tracer = Tracer.make({
+        span(options) {
+          const span = delegate.span(options);
+          spans.push(span);
 
-        return span;
-      },
-    });
+          return span;
+        },
+      });
 
-    const { file } = yield* inFolder("v6.sqlite");
+      const { file } = yield* inFolder("v6.sqlite");
 
-    const connections = yield* Effect.scoped(
-      Effect.gen(function* () {
-        const owned = yield* TestDatabase.make(file);
-        const shared = yield* TestDatabase.open(file);
+      const connections = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const owned = yield* TestDatabase.make(file);
+          const shared = yield* TestDatabase.open(file);
 
-        return [owned, shared];
-      }),
-    ).pipe(Effect.withTracer(tracer));
+          return [owned, shared];
+        }),
+      ).pipe(Effect.withTracer(tracer));
 
-    expect(connections.map((db) => db.isOpen)).toEqual([false, false]);
-    expect(spans.map((span) => span.name)).toEqual([]);
-  }).pipe(Effect.provide(NodeServices.layer)),
+      expect(connections.map((db) => db.isOpen)).toEqual([false, false]);
+      expect(spans.map((span) => span.name)).toEqual([]);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

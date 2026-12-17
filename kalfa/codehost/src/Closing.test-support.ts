@@ -12,8 +12,18 @@
 // (k) every seed list is out of order, so a host that keeps host order shows.
 // Issue numbers have seven digits: no path, change number or count of a world holds seven digits in a row, so a span law can look for them.
 import { Arbitrary, Schema } from "effect";
+
 import * as ChangeRequest from "./ChangeRequest.ts";
-import { between, changeId, listing, passes, path, scene, type World, worldFrom } from "./CodeHost.test-support.ts";
+import {
+  between,
+  changeId,
+  listing,
+  passes,
+  path,
+  scene,
+  type World,
+  worldFrom,
+} from "./CodeHost.test-support.ts";
 import * as Issue from "./Issue.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
 
@@ -38,7 +48,10 @@ export const expectedList = (issues: ReadonlyArray<Issue.IssueId>): ReadonlyArra
 export const closingScene = Arbitrary.all({
   drawn: scene,
   base: between(1_000_000, 9_999_000),
-  picks: Arbitrary.array(Arbitrary.array(between(0, 5), { maxLength: 4 }), { minLength: 10, maxLength: 10 }),
+  picks: Arbitrary.array(Arbitrary.array(between(0, 5), { maxLength: 4 }), {
+    minLength: 10,
+    maxLength: 10,
+  }),
 });
 
 type ClosingDraw = typeof closingScene extends Arbitrary.Arbitrary<infer A> ? A : never;
@@ -100,7 +113,10 @@ export const closingWorld = ({ drawn, base, picks }: ClosingDraw): ClosingWorld 
   ];
   const rest = world.held
     .map((each) => each.id)
-    .filter((id) => ![roles.none, roles.one, roles.several, roles.inOther].some((role) => sameChange(role, id)));
+    .filter(
+      (id) =>
+        ![roles.none, roles.one, roles.several, roles.inOther].some((role) => sameChange(role, id)),
+    );
   const drawnLinks: Links = rest.map((id, index) => [
     id,
     (picks[index] ?? []).map((at) => pool[at] ?? here).toReversed(),
@@ -121,8 +137,10 @@ export const closingWorld = ({ drawn, base, picks }: ClosingDraw): ClosingWorld 
   };
 };
 
-export const sameChange = (a: ChangeRequest.ChangeRequestId, b: ChangeRequest.ChangeRequestId): boolean =>
-  a.repository === b.repository && a.number === b.number;
+export const sameChange = (
+  a: ChangeRequest.ChangeRequestId,
+  b: ChangeRequest.ChangeRequestId,
+): boolean => a.repository === b.repository && a.number === b.number;
 
 /** What a read of `repository` with `filter` must give, from the held change requests and the links, written by the rule. */
 export const expectedAnswer = (
@@ -134,7 +152,10 @@ export const expectedAnswer = (
   held
     .filter((each) => each.id.repository === repository && passes(filter, each))
     .toSorted((a, b) => a.id.number - b.id.number)
-    .map((each) => [each.id.number, expectedList(links.findLast(([id]) => sameChange(id, each.id))?.[1] ?? [])]);
+    .map((each) => [
+      each.id.number,
+      expectedList(links.findLast(([id]) => sameChange(id, each.id))?.[1] ?? []),
+    ]);
 
 /** Links after edits: an edit replaces the whole list of its change request. */
 export const edited = (links: Links, edits: Links): Links => [
@@ -143,7 +164,11 @@ export const edited = (links: Links, edits: Links): Links => [
 ];
 
 /** (d): `most` from 1 to 4, and a scene. */
-export const limitScene = Arbitrary.all({ drawn: scene, most: between(1, 4), base: between(1_000_000, 9_999_000) });
+export const limitScene = Arbitrary.all({
+  drawn: scene,
+  most: between(1, 4),
+  base: between(1_000_000, 9_999_000),
+});
 
 type LimitDraw = typeof limitScene extends Arbitrary.Arbitrary<infer A> ? A : never;
 
@@ -151,7 +176,9 @@ type LimitDraw = typeof limitScene extends Arbitrary.Arbitrary<infer A> ? A : ne
 export const limitWorld = ({ drawn, most, base }: LimitDraw) => {
   const world = worldFrom(drawn);
   const changeRequests = listing(world, world.repository, most + 1, drawn.number);
-  const issues = Array.from({ length: most + 1 }, (_, index) => issueId(world.repository, base + index));
+  const issues = Array.from({ length: most + 1 }, (_, index) =>
+    issueId(world.repository, base + index),
+  );
 
   return { world, most, changeRequests, issues };
 };

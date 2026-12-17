@@ -6,10 +6,12 @@
  * A remote is named in this repository's config, such as `origin`, or it is a URL. A URL is one this package takes: it holds no user name or password, so no credential can ride in it, and its host is the one the parser reads from its text, so no character the parser drops, maps or decodes can hide a host.
  */
 import { Schema } from "effect";
+
 import * as Ref from "./Ref.ts";
 
 // A name is a ref name below `refs/remotes/`, since git keeps a remote's refs there, and it never starts with `-`, so git never reads it as an option.
-const isName = (text: string): boolean => Schema.is(Ref.RefName)(`refs/remotes/${text}/x`) && !text.startsWith("-");
+const isName = (text: string): boolean =>
+  Schema.is(Ref.RefName)(`refs/remotes/${text}/x`) && !text.startsWith("-");
 
 /**
  * Schema for a remote's name in this repository's config, such as `origin`.
@@ -20,9 +22,9 @@ const isName = (text: string): boolean => Schema.is(Ref.RefName)(`refs/remotes/$
  *
  * @category models
  */
-export const Name = Schema.String.check(Schema.makeFilter(isName, { title: "a git remote name" })).pipe(
-  Schema.brand("@kalfa/git/RemoteName"),
-);
+export const Name = Schema.String.check(
+  Schema.makeFilter(isName, { title: "a git remote name" }),
+).pipe(Schema.brand("@kalfa/git/RemoteName"));
 
 export type Name = typeof Name.Type;
 
@@ -78,9 +80,9 @@ const isUrl = (text: string): boolean => !HIDDEN.test(text) && (isPath(text) || 
  *
  * @category models
  */
-export const Url = Schema.String.check(Schema.makeFilter(isUrl, { title: "a git remote URL" })).pipe(
-  Schema.brand("@kalfa/git/RemoteUrl"),
-);
+export const Url = Schema.String.check(
+  Schema.makeFilter(isUrl, { title: "a git remote URL" }),
+).pipe(Schema.brand("@kalfa/git/RemoteUrl"));
 
 export type Url = typeof Url.Type;
 
@@ -116,10 +118,10 @@ export const url = (url: Url): Remote => ByUrl.make({ url });
  *
  * @category errors
  */
-export class NoSuchRemote extends Schema.TaggedError<NoSuchRemote, { readonly brand: unique symbol }>()(
-  "NoSuchRemote",
-  { remote: Name },
-) {}
+export class NoSuchRemote extends Schema.TaggedError<
+  NoSuchRemote,
+  { readonly brand: unique symbol }
+>()("NoSuchRemote", { remote: Name }) {}
 
 /**
  * A named remote's config holds no one URL this package takes.
@@ -130,10 +132,10 @@ export class NoSuchRemote extends Schema.TaggedError<NoSuchRemote, { readonly br
  *
  * @category errors
  */
-export class BadRemoteUrl extends Schema.TaggedError<BadRemoteUrl, { readonly brand: unique symbol }>()(
-  "BadRemoteUrl",
-  { remote: Name, reason: Schema.Literals(["several", "refused"]) },
-) {}
+export class BadRemoteUrl extends Schema.TaggedError<
+  BadRemoteUrl,
+  { readonly brand: unique symbol }
+>()("BadRemoteUrl", { remote: Name, reason: Schema.Literals(["several", "refused"]) }) {}
 
 /**
  * Git could not fetch from the URL: there is no repository there, no way to reach it, or the credential was refused.
@@ -144,7 +146,10 @@ export class BadRemoteUrl extends Schema.TaggedError<BadRemoteUrl, { readonly br
  *
  * @category errors
  */
-export class FetchFailed extends Schema.TaggedError<FetchFailed, { readonly brand: unique symbol }>()("FetchFailed", {
+export class FetchFailed extends Schema.TaggedError<
+  FetchFailed,
+  { readonly brand: unique symbol }
+>()("FetchFailed", {
   url: Url,
   code: Schema.Int,
   stderr: Schema.String,

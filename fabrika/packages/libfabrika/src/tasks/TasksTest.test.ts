@@ -5,8 +5,8 @@
 // with one slot.
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { fcTypeId } from "./TasksTest.ts";
 

@@ -1,4 +1,5 @@
 import { Effect, Stream } from "effect";
+
 import type { Adapter, AdapterTurn, Raw } from "./turn.ts";
 
 // The fake adapter: no model, no process. Each turn plays a script of what a
@@ -41,7 +42,10 @@ export const fakeAdapter = (
         const { raws, hang = false } = script(turn, n);
         const opened: Raw = { _tag: "opened", own: turn.resume ?? `fake-own-${n}` };
         return {
-          updates: Stream.concat(Stream.fromIterable([opened, ...raws]), hang ? Stream.never : Stream.empty),
+          updates: Stream.concat(
+            Stream.fromIterable([opened, ...raws]),
+            hang ? Stream.never : Stream.empty,
+          ),
           pid: null,
           stop: Effect.sync(() => {
             seen.stopped += 1;

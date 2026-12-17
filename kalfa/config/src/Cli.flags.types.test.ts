@@ -14,6 +14,7 @@ import { expectTypeOf, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
 import * as Command from "effect/cli/Command";
 import type * as Flag from "effect/cli/Flag";
+
 import * as Cli from "./Cli.ts";
 import { Setting, SettingGroup } from "./index.ts";
 
@@ -90,8 +91,11 @@ const wideCommand = Command.make(
 const bare = SettingGroup.layer(group, { version: "1.2.3" });
 
 const refusals = () => [
-  // @ts-expect-error F1: a key that names no setting
-  SettingGroup.layer(group, { version: "1.2.3", flags: { "instance.prot": Option.none<string>() } }),
+  SettingGroup.layer(group, {
+    version: "1.2.3",
+    // @ts-expect-error F1: a key that names no setting
+    flags: { "instance.prot": Option.none<string>() },
+  }),
 
   // @ts-expect-error F1: a flag's text is text, not a number
   SettingGroup.layer(group, { version: "1.2.3", flags: { "instance.port": 4200 } }),
@@ -119,7 +123,9 @@ it("F1 type: the flags fit a command's config and shared flags with no cast, the
   expectTypeOf<SettingGroup.FlagValues<Settings>>().toEqualTypeOf<{
     readonly [K in Names]?: Option.Option<string>;
   }>();
-  expectTypeOf<Input>().toExtend<NonNullable<Parameters<typeof SettingGroup.layer<"demo", Settings>>[1]["flags"]>>();
+  expectTypeOf<Input>().toExtend<
+    NonNullable<Parameters<typeof SettingGroup.layer<"demo", Settings>>[1]["flags"]>
+  >();
 
   // A command and shared flags made from them are commands.
   expectTypeOf(command).toExtend<Command.Command.Any>();
@@ -127,7 +133,9 @@ it("F1 type: the flags fit a command's config and shared flags with no cast, the
   expectTypeOf(written).toEqualTypeOf<SettingGroup.FlagValues<Settings>>();
 
   // A group of any settings has a plain record of flags, and its command takes them as they are.
-  expectTypeOf(wideFlags).toEqualTypeOf<Readonly<Record<string, Flag.Flag<Option.Option<string>>>>>();
+  expectTypeOf(wideFlags).toEqualTypeOf<
+    Readonly<Record<string, Flag.Flag<Option.Option<string>>>>
+  >();
   expectTypeOf(wideCommand).toExtend<Command.Command.Any>();
 
   // The layer's type does not move when flags are given or left out.
@@ -138,7 +146,10 @@ it("F1 type: the flags fit a command's config and shared flags with no cast, the
 // TL4 (ticket 1841), the flags half: the window `config.watch.debounce` is a flag of a group with a live setting, and of
 // no restart-only group. The rest of TL4 is in SettingGroup.live.types.test.ts. Plant: give `Flags` the window for every
 // group, so the restart-only line is red.
-const Pair = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
+const Pair = Schema.Struct({
+  a: Schema.optionalKey(Schema.Int),
+  b: Schema.optionalKey(Schema.Int),
+});
 
 const described = Setting.withDescription("A setting.");
 
@@ -149,7 +160,11 @@ const liveGroup = SettingGroup.make(
   Setting.make("live.text", Schema.String).pipe(Setting.withDefault(""), described, Setting.live),
   Setting.make("live.rule", Rule).pipe(Setting.withDefault("people"), described, Setting.live),
   Setting.make("live.pair", Pair).pipe(Setting.withDefault({}), described, Setting.live),
-  Setting.make("live.tags", Schema.Array(Schema.String)).pipe(Setting.withDefault([]), described, Setting.live),
+  Setting.make("live.tags", Schema.Array(Schema.String)).pipe(
+    Setting.withDefault([]),
+    described,
+    Setting.live,
+  ),
   Setting.make("rest.count", Schema.Int).pipe(Setting.withDefault(1), described),
   Setting.make("rest.name", Schema.String).pipe(Setting.withDefault(""), described),
   Setting.make("rest.on", Schema.Boolean).pipe(Setting.withDefault(false), described),

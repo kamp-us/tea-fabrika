@@ -6,9 +6,9 @@ import * as Exit from "effect/Exit";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import * as IsolateUsage from "./IsolateUsage.ts";
 
 const PROCESS = "process_0000000000e008000000000001";
@@ -81,7 +81,10 @@ it("U2 a usage span lasts its CPU time and keeps wall time separately, including
                 return yield* Effect.die("the usage span never ended");
               }
 
-              expect(Number(span.status.endTime - span.status.startTime) / 1_000_000).toBeCloseTo(cpuMs, 5);
+              expect(Number(span.status.endTime - span.status.startTime) / 1_000_000).toBeCloseTo(
+                cpuMs,
+                5,
+              );
               expect(Exit.isSuccess(span.status.exit)).toBe(true);
               expect(Rec.fromEntries(span.attributes)).toEqual({
                 "fab.process": PROCESS,
@@ -103,7 +106,9 @@ it("U10 schemas reject unknown words, negative and nonfinite times", () =>
         word: fc
           .string()
           .filter(
-            (word) => !Arr.some(methods, (known) => known === word) && !Arr.some(outcomes, (known) => known === word),
+            (word) =>
+              !Arr.some(methods, (known) => known === word) &&
+              !Arr.some(outcomes, (known) => known === word),
           ),
         invalid: fc.oneof(
           fc.double({ max: -Number.MIN_VALUE, noNaN: true }),

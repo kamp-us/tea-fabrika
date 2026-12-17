@@ -7,13 +7,22 @@
 // `expected` lines compile, so their directives are unused, red.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { SchemaAST } from "effect";
+
 import * as JsonSchema from "./JsonSchema.ts";
 
 const misuses = () => [
-  // @ts-expect-error X10: a rule's form is its own, so no other form can be given
-  JsonSchema.rule<string>("string", { maxLength: 2 }, { expected: "a short text", toJsonSchema: () => ({}) }),
-  // @ts-expect-error X10: nor a representation, which would let a hand form pass for Effect's own
-  JsonSchema.rule<string>("string", { maxLength: 2 }, { expected: "a short text", representation: undefined }),
+  JsonSchema.rule<string>(
+    "string",
+    { maxLength: 2 },
+    // @ts-expect-error X10: a rule's form is its own, so no other form can be given
+    { expected: "a short text", toJsonSchema: () => ({}) },
+  ),
+  JsonSchema.rule<string>(
+    "string",
+    { maxLength: 2 },
+    // @ts-expect-error X10: nor a representation, which would let a hand form pass for Effect's own
+    { expected: "a short text", representation: undefined },
+  ),
   // @ts-expect-error X10: a rule says what it wants, so a refusal can name it
   JsonSchema.rule<string>("string", { maxLength: 2 }, {}),
   // @ts-expect-error X10: an integer is a number node with a check, never a rule's type

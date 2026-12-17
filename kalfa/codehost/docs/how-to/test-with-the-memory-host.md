@@ -9,7 +9,14 @@ back afterwards.
 A host is built with pure functions that each answer a `Result`: a new host, or `BadHost` when the step makes no sense.
 
 ```ts
-import { Author, ChangeRequest, HostAccount, Issue, RepositoryPath, Settings } from "@kalfa/codehost";
+import {
+  Author,
+  ChangeRequest,
+  HostAccount,
+  Issue,
+  RepositoryPath,
+  Settings,
+} from "@kalfa/codehost";
 import * as MemoryHost from "@kalfa/codehost/memory";
 import { CommitId } from "@kalfa/git/CommitId";
 import * as Ref from "@kalfa/git/Ref";
@@ -50,17 +57,17 @@ const settings: Settings.Values = { most: Settings.Most.make(500) };
 
 The steps for each part of a host:
 
-| To seed | Use |
-|---|---|
-| A change request | `add`, then `change` to edit it as a person would |
-| Reviews | `addReview`, `dismissReview` |
-| An issue | `file`, then `changeIssue` to edit it |
-| A comment by someone else | `addComment`, then `changeComment` to edit it |
-| What a change request closes | `closes` |
-| Commits and branches | `hold` (parents first), then `point` to move a branch |
-| A check on a commit | `setCheck` |
-| Host settings | `setHostSettings` |
-| Access grants | `install`, `grantAs` |
+| To seed                      | Use                                                   |
+| ---------------------------- | ----------------------------------------------------- |
+| A change request             | `add`, then `change` to edit it as a person would     |
+| Reviews                      | `addReview`, `dismissReview`                          |
+| An issue                     | `file`, then `changeIssue` to edit it                 |
+| A comment by someone else    | `addComment`, then `changeComment` to edit it         |
+| What a change request closes | `closes`                                              |
+| Commits and branches         | `hold` (parents first), then `point` to move a branch |
+| A check on a commit          | `setCheck`                                            |
+| Host settings                | `setHostSettings`                                     |
+| Access grants                | `install`, `grantAs`                                  |
 
 [The memory host reference](../reference/memory.md) gives each one's rule.
 
@@ -70,15 +77,17 @@ The steps for each part of a host:
 `MemoryHost.get` reads the host as it is now.
 
 ```ts
-import { CodeHost, Comment, Read, Write } from "@kalfa/codehost";
 import { describe, expect, it } from "@effect/vitest";
+import { CodeHost, Comment, Read, Write } from "@kalfa/codehost";
 import { Effect } from "effect";
 
 // The code under test: comments on every open issue.
 const remindAll = Effect.gen(function* () {
   const host = yield* CodeHost.CodeHost;
   const writer = yield* CodeHost.CommentWriter;
-  const page = yield* host.get(Read.Read.issues(repository, new Issue.Filter({ states: ["Open"] })));
+  const page = yield* host.get(
+    Read.Read.issues(repository, new Issue.Filter({ states: ["Open"] })),
+  );
   for (const each of page.issues) {
     const text = Schema.decodeSync(Comment.Text)("Still open: any news?");
     yield* writer.write(Write.Write.comment(new Comment.OnIssue({ id: each.id }), text));
@@ -105,8 +114,8 @@ of your calls. A step that fails changes nothing.
 
 ```ts
 const closed = new Issue.Closed({ ...issue, _tag: "Closed", closedAs: "Completed", closedAt: at });
-yield* MemoryHost.update((host) => MemoryHost.changeIssue(host, closed));
-yield* MemoryHost.markMerged(pull.id, Schema.decodeSync(CommitId)("b".repeat(40)));
+yield * MemoryHost.update((host) => MemoryHost.changeIssue(host, closed));
+yield * MemoryHost.markMerged(pull.id, Schema.decodeSync(CommitId)("b".repeat(40)));
 ```
 
 ## Make a read or a write fail
@@ -115,10 +124,10 @@ yield* MemoryHost.markMerged(pull.id, Schema.decodeSync(CommitId)("b".repeat(40)
 import { Errors } from "@kalfa/codehost";
 
 const down = new Errors.HostUnavailable({});
-yield* MemoryHost.update((host) => Result.succeed(MemoryHost.fail(host, "issues", down)));
+yield * MemoryHost.update((host) => Result.succeed(MemoryHost.fail(host, "issues", down)));
 
 const unclear = new MemoryHost.Unclear({ applies: true });
-yield* MemoryHost.update((host) => Result.succeed(MemoryHost.trouble(host, "comment", unclear)));
+yield * MemoryHost.update((host) => Result.succeed(MemoryHost.trouble(host, "comment", unclear)));
 ```
 
 - `fail(host, name, error)` makes every read of that kind fail with the error, until `answer(host, name)`.

@@ -1,5 +1,6 @@
 import { type Row, TraceId, Writer, type Writes, writerOf } from "@kampus/fabrika-old";
 import { Option, Schema } from "effect";
+
 import { Asked, Answered, answerOf } from "./ask.ts";
 
 // A ticket: one stream of facts on the ledger, and nothing else.
@@ -139,7 +140,16 @@ export const Check = Schema.Struct({
   status: Schema.Literals(["queued", "in_progress", "completed"]),
   /** Set once it is `completed`. */
   conclusion: Schema.NullOr(
-    Schema.Literals(["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "stale"]),
+    Schema.Literals([
+      "success",
+      "failure",
+      "neutral",
+      "cancelled",
+      "skipped",
+      "timed_out",
+      "action_required",
+      "stale",
+    ]),
   ),
 });
 export type Check = typeof Check.Type;
@@ -451,7 +461,10 @@ export const LaneFact = Schema.Union([...CodeFact.members, PrFact, ...PersonFact
 export type LaneFact = typeof LaneFact.Type;
 
 /** How sure Jev is of a yes: 0 (no) to 1 (yes). */
-export const Yes = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1));
+export const Yes = Schema.Finite.check(
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(1),
+);
 
 /** What a person says to a duplicate hint, in Linear's and GitHub's words. */
 export const Says = Schema.Literals(["accept", "dismiss"]);
@@ -612,7 +625,10 @@ const after = (state: State, fact: Fact): State => {
 };
 
 /** The facts of one kind on a timeline, oldest first. */
-export const factsOf = <T extends Fact["type"]>(timeline: readonly Entry[], type: T): readonly FactOf<T>[] =>
+export const factsOf = <T extends Fact["type"]>(
+  timeline: readonly Entry[],
+  type: T,
+): readonly FactOf<T>[] =>
   timeline.flatMap((e) => (e.fact.type === type ? [e.fact as FactOf<T>] : []));
 
 /**
@@ -622,7 +638,9 @@ export const factsOf = <T extends Fact["type"]>(timeline: readonly Entry[], type
  */
 export const closedAsks = (timeline: readonly Entry[]): ReadonlySet<string> => {
   const replaced = new Set(
-    factsOf(timeline, "asked").flatMap((a) => ("format" in a && a.replaces !== undefined ? [a.replaces] : [])),
+    factsOf(timeline, "asked").flatMap((a) =>
+      "format" in a && a.replaces !== undefined ? [a.replaces] : [],
+    ),
   );
   return new Set([
     ...factsOf(timeline, "answered").map((a) => a.ask),
@@ -661,7 +679,11 @@ export const isAnswerRefusal = (why: string): boolean =>
   why.startsWith(alreadyAnswered("")) || (ANSWER_REFUSALS as readonly string[]).includes(why);
 
 /** The current subject still matches the sealed display. Writer clocks never decide expiry. */
-export const answerRefused = (timeline: readonly Entry[], fact: Answered, at: number): AnswerRefusal | null => {
+export const answerRefused = (
+  timeline: readonly Entry[],
+  fact: Answered,
+  at: number,
+): AnswerRefusal | null => {
   const ask = factsOf(timeline, "asked").find((a) => a.ask === fact.ask);
 
   if (ask === undefined || !("format" in ask)) {
@@ -703,7 +725,10 @@ export const answerRefused = (timeline: readonly Entry[], fact: Answered, at: nu
 };
 
 /** One answer reader for current and historical facts, including replacement waits. */
-export const readAnswer = (timeline: readonly { readonly fact: Fact }[], fact: FactOf<"answered">) => {
+export const readAnswer = (
+  timeline: readonly { readonly fact: Fact }[],
+  fact: FactOf<"answered">,
+) => {
   if (!("format" in fact)) {
     return { ask: fact.ask, pick: fact.pick, note: fact.note, head: fact.head };
   }
@@ -724,7 +749,8 @@ export const readAnswer = (timeline: readonly { readonly fact: Fact }[], fact: F
       };
 };
 
-export const questionOf = (ask: FactOf<"asked">): string => ("format" in ask ? ask.shows.what : ask.what);
+export const questionOf = (ask: FactOf<"asked">): string =>
+  "format" in ask ? ask.shows.what : ask.what;
 
 export const picksOf = (ask: FactOf<"asked">): readonly string[] =>
   "format" in ask ? ask.shows.picks.map((p) => p.pick) : ask.picks;
@@ -754,7 +780,10 @@ export type Comment = Omit<FactOf<"commented">, "during">;
  * A comment as it is written onto `timeline`: with `during` set to the {@link liveRun}, or
  * missing when none is live. Built key by key, so a `during` cast past the type is dropped. Pure.
  */
-export const writtenDuring = (comment: Comment, timeline: readonly Entry[]): FactOf<"commented"> => {
+export const writtenDuring = (
+  comment: Comment,
+  timeline: readonly Entry[],
+): FactOf<"commented"> => {
   const during = liveRun(timeline);
   return {
     type: "commented",
@@ -790,10 +819,14 @@ const misfit = (timeline: readonly Entry[], fact: Fact, at: number): string | nu
         return `run ${fact.run} started as ${started.stage} and ended as ${fact.stage}`;
       }
 
-      return factsOf(timeline, "ended").some((e) => e.run === fact.run) ? `run ${fact.run} ended a second time` : null;
+      return factsOf(timeline, "ended").some((e) => e.run === fact.run)
+        ? `run ${fact.run} ended a second time`
+        : null;
     }
     case "asked":
-      return factsOf(timeline, "asked").some((a) => a.ask === fact.ask) ? `ask ${fact.ask} asked a second time` : null;
+      return factsOf(timeline, "asked").some((a) => a.ask === fact.ask)
+        ? `ask ${fact.ask} asked a second time`
+        : null;
     case "answered": {
       // A comment is never an answer, and neither is an answer that does not fit its ask.
       const asked = factsOf(timeline, "asked").find((a) => a.ask === fact.ask);
@@ -814,7 +847,9 @@ const misfit = (timeline: readonly Entry[], fact: Fact, at: number): string | nu
         return "A sealed ask needs an exact display answer";
       }
 
-      return asked.picks.includes(fact.pick) ? null : `"${fact.pick}" is not one of ask ${fact.ask}'s picks`;
+      return asked.picks.includes(fact.pick)
+        ? null
+        : `"${fact.pick}" is not one of ask ${fact.ask}'s picks`;
     }
     case "maybe_duplicate":
       if (timeline[0]?.ticket === fact.of) {

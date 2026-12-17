@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import { SettingGroup } from "@kalfa/config";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Cause, Effect, Exit, Option, Schema } from "effect";
+
 import {
   blockLines,
   blocks,
@@ -20,7 +21,9 @@ import {
 } from "./Records.files.test-support.ts";
 import { Records } from "./Records.ts";
 
-const check = (fast: number, full: number) => ({ arbitrary: { seed: 2268, runs: runsFor({ fast, full }) } });
+const check = (fast: number, full: number) => ({
+  arbitrary: { seed: 2268, runs: runsFor({ fast, full }) },
+});
 
 /** The kinds a start gives, as plain data, or the error it stopped with. */
 const started = (files: Readonly<Record<string, string>>, env?: Readonly<Record<string, string>>) =>
@@ -36,13 +39,19 @@ const started = (files: Readonly<Record<string, string>>, env?: Readonly<Record<
     }));
   }).pipe(Effect.provide(recordsLayer({ files }, env)));
 
-const stopped = (why: string, files: Readonly<Record<string, string>>, env?: Readonly<Record<string, string>>) =>
+const stopped = (
+  why: string,
+  files: Readonly<Record<string, string>>,
+  env?: Readonly<Record<string, string>>,
+) =>
   Effect.gen(function* () {
     const exit = yield* Effect.exit(started(files, env));
 
     expect(Exit.isFailure(exit), `${why}: the start stops`).toBe(true);
 
-    const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+    const error = Exit.isFailure(exit)
+      ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+      : undefined;
 
     if (!Schema.is(SettingGroup.SettingsError)(error)) {
       return yield* Effect.die(new Error(`${why}: expected a SettingsError, got ${String(error)}`));
@@ -51,7 +60,12 @@ const stopped = (why: string, files: Readonly<Record<string, string>>, env?: Rea
     return error;
   });
 
-const plain = (kind: KindText) => ({ name: kind.name, path: kind.path, prompt: kind.prompt, summary: kind.summary });
+const plain = (kind: KindText) => ({
+  name: kind.name,
+  path: kind.path,
+  prompt: kind.prompt,
+  summary: kind.summary,
+});
 
 // Plants: sort the kinds by name; give a kind named `patterns` `summary: "where"` when its text names none.
 it.effect.prop(
@@ -144,18 +158,27 @@ const broken = (fault: Fault, kind: KindText, other: KindText): KindText => {
 
 /** What each fault of one kind must say after `records.kinds is not a valid value.`: the rule the schema declares, written here and never read from the code. A fault with no entry only says some rule. */
 const TAILS: Partial<Record<Fault, string>> = {
-  "name of another kind": "Expected record kinds of different names here and in the files above it.",
+  "name of another kind":
+    "Expected record kinds of different names here and in the files above it.",
   "name check": "Expected a kind name other than `check`, the verb of `kalfa records check`.",
   "name with a capital": "Expected a lowercase word with single hyphens, such as `runbooks`.",
   "name with a space": "Expected a lowercase word with single hyphens, such as `runbooks`.",
-  "path ./notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path /notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path notes": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path a/../b/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path a\\b/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path ~/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path $HOME/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
-  "path c:/notes/": "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path ./notes/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path /notes/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path notes":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path a/../b/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path a\\b/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path ~/notes/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path $HOME/notes/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
+  "path c:/notes/":
+    "Expected a folder from this file's folder that ends in `/`, such as `.kalfa/runbooks/`.",
   "path inside another kind's": "Expected record kinds in different folders, none inside another.",
 };
 
@@ -216,13 +239,22 @@ it.effect.prop(
     Effect.gen(function* () {
       const good = blocks(drawn);
 
-      const user = yield* stopped("in the user file", { [SETTINGS]: good, [USER_SETTINGS]: inline(drawn) });
+      const user = yield* stopped("in the user file", {
+        [SETTINGS]: good,
+        [USER_SETTINGS]: inline(drawn),
+      });
       expect(user.reason, "in the user file").toBe("scope");
 
-      const variable = yield* stopped("in the environment", { [SETTINGS]: good }, { KALFA_RECORDS_KINDS: "[]" });
+      const variable = yield* stopped(
+        "in the environment",
+        { [SETTINGS]: good },
+        { KALFA_RECORDS_KINDS: "[]" },
+      );
       expect(variable.reason, "in the environment").toBe("scope");
 
-      const none = yield* stopped("no kinds anywhere", { [SETTINGS]: "# No records here.\n[other]\nkey = 1\n" });
+      const none = yield* stopped("no kinds anywhere", {
+        [SETTINGS]: "# No records here.\n[other]\nkey = 1\n",
+      });
       expect(none.reason, "no kinds anywhere").toBe("missing");
 
       const misspelled = yield* stopped("a misspelled header", {

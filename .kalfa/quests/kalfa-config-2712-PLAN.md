@@ -28,13 +28,16 @@ export const grantLasts = Setting.make("codehost.grant.lasts", Setting.DurationT
 );
 
 // git's limits, a plain Struct (git declares no `Setting`):
-const Limits = Schema.Struct({ /* counts */ time: Setting.DurationText, remote: Setting.DurationText, /* ... */ });
+const Limits = Schema.Struct({
+  /* counts */ time: Setting.DurationText,
+  remote: Setting.DurationText /* ... */,
+});
 
-Schema.is(Setting.DurationText)("1.5 hours");   // true
-Schema.is(Setting.DurationText)("0 seconds");   // false: not above zero
-Schema.is(Setting.DurationText)("Infinity");    // false: not finite
-Schema.is(Setting.DurationText)("0.4 nanos");   // false: Effect reads it as zero (today's copies refuse it too)
-Schema.is(Setting.DurationText)("1.5 nanos");   // false: nanos take a whole number (today's copies take it)
+Schema.is(Setting.DurationText)("1.5 hours"); // true
+Schema.is(Setting.DurationText)("0 seconds"); // false: not above zero
+Schema.is(Setting.DurationText)("Infinity"); // false: not finite
+Schema.is(Setting.DurationText)("0.4 nanos"); // false: Effect reads it as zero (today's copies refuse it too)
+Schema.is(Setting.DurationText)("1.5 nanos"); // false: nanos take a whole number (today's copies take it)
 ```
 
 ## Doubts, read first
@@ -61,6 +64,7 @@ Two calls are under 80%. Each lean is taken, so the build can start.
   library. If the lead would rather keep git standalone, slice 3 drops out whole: git keeps its copy, now held equal to
   config's by a law in codehost (which imports both). The cost of that path: two copies stay, which is what the ticket
   set out to end.
+
 - **The rule is a pattern, a little narrower than what Effect reads, 75%.** Today's copies run
   `Schema.DurationFromString` and test the result. That check has no JSON Schema form, so
   `SettingGroup.jsonSchema` throws for any group with such a setting (see Findings 1). The repo's way is an exact
@@ -85,8 +89,7 @@ The config README's example, which teaches the bare `makeFilter` that `jsonSchem
 - `rg -il "duration|length of time|DurationFromString"` over `.kalfa/decisions`, `.kalfa/glossary`, `.kalfa/patterns`,
   `.kalfa/runbooks` and each `GLOSSARY.md`: decision 0089 (a duration is text, checked with
   `Schema.DurationFromString` when read and decoded where used); patterns `effect-reach-for-what-ships`,
-  `effect-state-and-time` (neither rules on setting text). `rg -i "usable alone|alone"` in decisions: 0047, 0049,
-  0057. `kalfa/AGENTS.md` (import order). No glossary has "duration text".
+  `effect-state-and-time` (neither rules on setting text). `rg -i "usable alone|alone"` in decisions: 0047, 0049, 0057. `kalfa/AGENTS.md` (import order). No glossary has "duration text".
 - Earlier plans: `kalfa-config-command-PLAN.md` (W1: the quiet window is one pattern "so `jsonSchema` never throws"),
   `kalfa-git-kill-wait-PLAN.md` (git stays off `Setting.make` because of K1), `kalfa-git-read-PLAN.md` (L4).
 - Installed versions from `pnpm-lock.yaml`: `effect` 4.1.3 (patched). Read in its source:
@@ -229,17 +232,17 @@ beside W1's `durations`, which it reuses for (e).
 
 ## Laws
 
-| Law | Kind | Inputs | Holds | Plant (the wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| D1 every accepted text is a length above zero | test, `DurationText.test.ts` | generated: (u) (d) (z) (n) (r) (p) (o) (e) | when `Schema.is(Setting.DurationText)(t)`, `Schema.DurationFromString` decodes `t` to a finite length above zero | (z) write `WHOLE` as `\d{1,15}`: `0 seconds` passes; (n) let nanos take `\.\d{1,3}`: `0.4 nanos` passes, Effect reads zero; (r) widen `PART` to `0+\.\d+`: `0.0004 micros` passes; (o) drop the 15-digit bound (`\d*`): 310 digits of millis pass as `Infinity`; drop the `^` anchor: `x1 seconds` passes |
-| D2 the schema takes exactly its classes | test, same file | generated: all classes but (t) | accepted exactly for (u) and (d), refused for the rest; for (n), (p) and the 16-digit (o) the law also checks Effect reads them above zero, so each narrowing is named, not a slip | drop `weeks?` from `UNITS`: `2 weeks` refused, (u) red; drop the `PART` branch: `0.5 seconds` refused, (d) red; write `\s` for `\s+`: three spaces refused, (u) red; add `\|Infinity`: (e) red |
-| D3 its JSON Schema form is exact | test, same file | generated: every class | `JsonSchema.make(Schema.toCodecJson(Setting.DurationText))` does not throw, and the editor read back with `editorFor` accepts `t` exactly when `Schema.is` does | (m) write the check as a bare `Schema.makeFilter` over `DurationFromString`, as today: `make` throws; drop the `u` flag: Effect writes no pattern, `make` throws |
-| D4 a refusal names the rule in words | test, same file | one case per refused class (z) (n) (p) (o) (e), not drawn: the message's form does not change with the input | a group with one `Setting.DurationText` setting, given the text in its repo file, fails with an `invalid` refusal whose message holds the title and not the pattern's source | drop `.annotate(...)` and the `message`: the message holds the pattern |
-| D5 it is a setting's plain data | type, `DurationText.types.test.ts` | none: a type has no inputs | `Setting.make("a.b", Setting.DurationText)` compiles, and its `Setting.Type` is `string` | decode to `Schema.Duration` in the schema: `Setting.make` does not compile (`NotPlainData`) |
-| C1 codehost's lasts is config's duration text | test, `kalfa/codehost/src/Settings.test.ts` (S2 grows) | generated: (n) (p) (o) and S2's own lists | `grantLasts.schema` accepts `t` exactly when `Setting.DurationText` does; `SettingGroup.jsonSchema` of (c) does not throw for `repo` or `user` | keep codehost's own `Lasts`: `1.5 nanos` accepted by codehost only, and `jsonSchema` throws |
-| G9 git's limits take config's duration text | test, `kalfa/git/src/Values.test.ts` | generated: (g) | for each of `time`, `remote`, `kill`, `stale`, `Settings` accepts the limits exactly when `Setting.DurationText` accepts the text in that field | keep git's own `TimeText`: `1.5 nanos` as `kill` accepted by git only |
-| K1 git's one dependency | test, `kalfa/git/src/Package.test.ts` (K1 changes) | none: one manifest | `dependencies` is exactly `{ "@kalfa/config": "workspace:*" }`, and no other package of the repo is named in any dependency list | add `@kalfa/diagnostics` to `dependencies`: red; (the old plants stay) |
-| L1 git's place in the import order | lint, `pnpm lint:layers` and `pnpm lint:boundaries` | none: the import graph | `kalfa/git/src` imports only `kalfa-config` of the repo's packages, and ranks above it | import `@kalfa/diagnostics/Hidden` in `kalfa/git/src/Settings.ts`: both red |
+| Law                                           | Kind                                                   | Inputs                                                                                                       | Holds                                                                                                                                                                              | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                  |
+| --------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1 every accepted text is a length above zero | test, `DurationText.test.ts`                           | generated: (u) (d) (z) (n) (r) (p) (o) (e)                                                                   | when `Schema.is(Setting.DurationText)(t)`, `Schema.DurationFromString` decodes `t` to a finite length above zero                                                                   | (z) write `WHOLE` as `\d{1,15}`: `0 seconds` passes; (n) let nanos take `\.\d{1,3}`: `0.4 nanos` passes, Effect reads zero; (r) widen `PART` to `0+\.\d+`: `0.0004 micros` passes; (o) drop the 15-digit bound (`\d*`): 310 digits of millis pass as `Infinity`; drop the `^` anchor: `x1 seconds` passes |
+| D2 the schema takes exactly its classes       | test, same file                                        | generated: all classes but (t)                                                                               | accepted exactly for (u) and (d), refused for the rest; for (n), (p) and the 16-digit (o) the law also checks Effect reads them above zero, so each narrowing is named, not a slip | drop `weeks?` from `UNITS`: `2 weeks` refused, (u) red; drop the `PART` branch: `0.5 seconds` refused, (d) red; write `\s` for `\s+`: three spaces refused, (u) red; add `\|Infinity`: (e) red                                                                                                            |
+| D3 its JSON Schema form is exact              | test, same file                                        | generated: every class                                                                                       | `JsonSchema.make(Schema.toCodecJson(Setting.DurationText))` does not throw, and the editor read back with `editorFor` accepts `t` exactly when `Schema.is` does                    | (m) write the check as a bare `Schema.makeFilter` over `DurationFromString`, as today: `make` throws; drop the `u` flag: Effect writes no pattern, `make` throws                                                                                                                                          |
+| D4 a refusal names the rule in words          | test, same file                                        | one case per refused class (z) (n) (p) (o) (e), not drawn: the message's form does not change with the input | a group with one `Setting.DurationText` setting, given the text in its repo file, fails with an `invalid` refusal whose message holds the title and not the pattern's source       | drop `.annotate(...)` and the `message`: the message holds the pattern                                                                                                                                                                                                                                    |
+| D5 it is a setting's plain data               | type, `DurationText.types.test.ts`                     | none: a type has no inputs                                                                                   | `Setting.make("a.b", Setting.DurationText)` compiles, and its `Setting.Type` is `string`                                                                                           | decode to `Schema.Duration` in the schema: `Setting.make` does not compile (`NotPlainData`)                                                                                                                                                                                                               |
+| C1 codehost's lasts is config's duration text | test, `kalfa/codehost/src/Settings.test.ts` (S2 grows) | generated: (n) (p) (o) and S2's own lists                                                                    | `grantLasts.schema` accepts `t` exactly when `Setting.DurationText` does; `SettingGroup.jsonSchema` of (c) does not throw for `repo` or `user`                                     | keep codehost's own `Lasts`: `1.5 nanos` accepted by codehost only, and `jsonSchema` throws                                                                                                                                                                                                               |
+| G9 git's limits take config's duration text   | test, `kalfa/git/src/Values.test.ts`                   | generated: (g)                                                                                               | for each of `time`, `remote`, `kill`, `stale`, `Settings` accepts the limits exactly when `Setting.DurationText` accepts the text in that field                                    | keep git's own `TimeText`: `1.5 nanos` as `kill` accepted by git only                                                                                                                                                                                                                                     |
+| K1 git's one dependency                       | test, `kalfa/git/src/Package.test.ts` (K1 changes)     | none: one manifest                                                                                           | `dependencies` is exactly `{ "@kalfa/config": "workspace:*" }`, and no other package of the repo is named in any dependency list                                                   | add `@kalfa/diagnostics` to `dependencies`: red; (the old plants stay)                                                                                                                                                                                                                                    |
+| L1 git's place in the import order            | lint, `pnpm lint:layers` and `pnpm lint:boundaries`    | none: the import graph                                                                                       | `kalfa/git/src` imports only `kalfa-config` of the repo's packages, and ranks above it                                                                                             | import `@kalfa/diagnostics/Hidden` in `kalfa/git/src/Settings.ts`: both red                                                                                                                                                                                                                               |
 
 G5, S2's present lines and W1 stay as they are and must stay green. G5's `NOT_A_TIME` list and S2's `REFUSED_LASTS`
 are all refused by the new pattern; `durationTextArb`, `limitsArb`'s `stale` (at most about 12 digits) and
@@ -247,23 +250,23 @@ are all refused by the new pattern; `durationTextArb`, `limitsArb`'s `stale` (at
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/config/src/internal/duration.ts` | new: the pattern and `DurationText` | about 30 |
-| `kalfa/config/src/Declaration.ts` | re-export `DurationText` with its doc comment | about 8 |
-| `kalfa/config/src/DurationText.test.ts`, `DurationText.test-support.ts`, `DurationText.types.test.ts` | new: D1 to D5 and the generators | 0 (tests) |
-| `kalfa/config/README.md` | the plain-data example uses `Setting.DurationText`; a line on why a bare `makeFilter` cannot be written as JSON Schema | about 15, prose |
-| `kalfa/config/GLOSSARY.md` | the new word | 4, prose |
-| `kalfa/codehost/src/Settings.ts` | `Lasts` is `Setting.DurationText`; the copy and two imports go | about -15 |
-| `kalfa/codehost/src/Settings.test.ts` | C1 in S2 | 0 (tests) |
-| `kalfa/git/src/Settings.ts` | the four time fields use `Setting.DurationText`; the copy goes; the module doc names the rule | about -12 |
-| `kalfa/git/package.json`, `pnpm-lock.yaml` | the dependency (`pnpm install` writes the lock) | 3, plus the lock |
-| `kalfa/git/src/Values.test.ts` | G9 | 0 (tests) |
-| `kalfa/git/src/Package.test.ts` | K1 and its header comment (overlaps PR 2702's K2 file) | 0 (tests), about 6 |
-| `kalfa/git/README.md` | lines 8 and 543: imports `@kalfa/config` only; the settings paragraph names the rule | about 4, prose |
-| `layer-rules.json` | `kalfa-git` layer 2, imports `kalfa-config`; `kalfa-codehost` 3; `kalfa-codehost-github` 4 | 4 |
-| `boundary-rules.json` | `kalfa-git` imports `kalfa-config` | 1 |
-| `kalfa/AGENTS.md` | Source control imports Configuration and ranks above it | 2, prose |
+| File                                                                                                  | Change                                                                                                                 | Product lines expected |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `kalfa/config/src/internal/duration.ts`                                                               | new: the pattern and `DurationText`                                                                                    | about 30               |
+| `kalfa/config/src/Declaration.ts`                                                                     | re-export `DurationText` with its doc comment                                                                          | about 8                |
+| `kalfa/config/src/DurationText.test.ts`, `DurationText.test-support.ts`, `DurationText.types.test.ts` | new: D1 to D5 and the generators                                                                                       | 0 (tests)              |
+| `kalfa/config/README.md`                                                                              | the plain-data example uses `Setting.DurationText`; a line on why a bare `makeFilter` cannot be written as JSON Schema | about 15, prose        |
+| `kalfa/config/GLOSSARY.md`                                                                            | the new word                                                                                                           | 4, prose               |
+| `kalfa/codehost/src/Settings.ts`                                                                      | `Lasts` is `Setting.DurationText`; the copy and two imports go                                                         | about -15              |
+| `kalfa/codehost/src/Settings.test.ts`                                                                 | C1 in S2                                                                                                               | 0 (tests)              |
+| `kalfa/git/src/Settings.ts`                                                                           | the four time fields use `Setting.DurationText`; the copy goes; the module doc names the rule                          | about -12              |
+| `kalfa/git/package.json`, `pnpm-lock.yaml`                                                            | the dependency (`pnpm install` writes the lock)                                                                        | 3, plus the lock       |
+| `kalfa/git/src/Values.test.ts`                                                                        | G9                                                                                                                     | 0 (tests)              |
+| `kalfa/git/src/Package.test.ts`                                                                       | K1 and its header comment (overlaps PR 2702's K2 file)                                                                 | 0 (tests), about 6     |
+| `kalfa/git/README.md`                                                                                 | lines 8 and 543: imports `@kalfa/config` only; the settings paragraph names the rule                                   | about 4, prose         |
+| `layer-rules.json`                                                                                    | `kalfa-git` layer 2, imports `kalfa-config`; `kalfa-codehost` 3; `kalfa-codehost-github` 4                             | 4                      |
+| `boundary-rules.json`                                                                                 | `kalfa-git` imports `kalfa-config`                                                                                     | 1                      |
+| `kalfa/AGENTS.md`                                                                                     | Source control imports Configuration and ranks above it                                                                | 2, prose               |
 
 ## Size
 

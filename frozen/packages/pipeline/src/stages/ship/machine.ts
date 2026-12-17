@@ -1,5 +1,6 @@
 import { defineMachine, type Sub, type TimerSub } from "@demlik/tea";
 import { Schema } from "effect";
+
 import { act, gather, intentOf, keptAct, keptCmd, listen } from "../../primitives.ts";
 import { nameOf } from "../outcome.ts";
 import { Merged, Rerun, ShipFacts } from "./facts.ts";
@@ -66,7 +67,10 @@ export const enqueue = act("ship_enqueue", {
  * facts read again no longer go through the gate. `behind`: main moved on
  * since the head left it, so the head was never tested with what is on main.
  */
-export const MergeAnswer = Schema.Union([Merged, Schema.Struct({ reading: Schema.Literals(["stale", "behind"]) })]);
+export const MergeAnswer = Schema.Union([
+  Merged,
+  Schema.Struct({ reading: Schema.Literals(["stale", "behind"]) }),
+]);
 export type MergeAnswer = typeof MergeAnswer.Type;
 
 /** Merge the proven head, for a repository with no merge queue. It refuses when the head is no longer this one. */
@@ -232,7 +236,10 @@ type Step = readonly [Ship, readonly ShipCmd[]];
 
 const stay = (s: Ship): Step => [s, []];
 
-const over = (s: Held, outcome: ShipOutcome): Step => [{ phase: "over", pr: s.pr, waits: s.waits, outcome }, []];
+const over = (s: Held, outcome: ShipOutcome): Step => [
+  { phase: "over", pr: s.pr, waits: s.waits, outcome },
+  [],
+];
 
 const sofar = (s: Sofar): Sofar => ({
   pr: s.pr,
@@ -242,7 +249,8 @@ const sofar = (s: Sofar): Sofar => ({
   waited: s.waited,
 });
 
-const isHere = (s: Held & { readonly head: string }, m: AtHead): boolean => m.pr === s.pr && m.head === s.head;
+const isHere = (s: Held & { readonly head: string }, m: AtHead): boolean =>
+  m.pr === s.pr && m.head === s.head;
 
 /** The head a run that went on from the gate is landing: the one its proof names. */
 const landingHead = (s: Going): string => s.ready.head;
@@ -274,12 +282,17 @@ function read(s: Sofar): Step {
  * does not spin the machine forever.
  */
 const moved = (s: Sofar): Step =>
-  s.moves >= MAX_MOVES ? over(s, { kind: "stuck", why: "head_moving" }) : read({ ...s, moves: s.moves + 1 });
+  s.moves >= MAX_MOVES
+    ? over(s, { kind: "stuck", why: "head_moving" })
+    : read({ ...s, moves: s.moves + 1 });
 
 /** Merged as `commit` on the base branch, by the queue or straight in: tidy up. */
 function landedAs(s: Held & Going, commit: string): Step {
   const asked = finish({ pr: s.pr, intent: intentOf("ship", s.pr, "finish", landingHead(s)) });
-  return [{ phase: "finishing", pr: s.pr, waits: s.waits, commit, landing: s.landing, asked }, [asked]];
+  return [
+    { phase: "finishing", pr: s.pr, waits: s.waits, commit, landing: s.landing, asked },
+    [asked],
+  ];
 }
 
 /** Wait on the checks of `head`, with a clock of its own, unless it has waited `MAX_WAITS` times. */
@@ -335,7 +348,9 @@ export function createShip(config: ShipConfig = {}) {
     init: (loaded) => [loaded == null ? { phase: "idle" } : revived(loaded), []],
     update: {
       start: (s, m): Step =>
-        s.phase === "idle" ? read({ pr: m.pr, waits, moves: 0, rerunFor: null, waited: 0 }) : stay(s),
+        s.phase === "idle"
+          ? read({ pr: m.pr, waits, moves: 0, rerunFor: null, waited: 0 })
+          : stay(s),
       resume: (s): Step => ("asked" in s ? [s, [s.asked]] : stay(s)),
 
       ship_facts_ok: (s, m): Step => {
@@ -372,10 +387,13 @@ export function createShip(config: ShipConfig = {}) {
           }
         }
       },
-      ship_facts_err: (s): Step => (s.phase === "reading" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s)),
+      ship_facts_err: (s): Step =>
+        s.phase === "reading" ? over(s, { kind: "stuck", why: "read_failed" }) : stay(s),
 
       ship_rerun_checks_ok: (s, m): Step =>
-        s.phase === "rerunning" && m.cmd.intent === s.asked.intent ? wait(s, s.head, m.value) : stay(s),
+        s.phase === "rerunning" && m.cmd.intent === s.asked.intent
+          ? wait(s, s.head, m.value)
+          : stay(s),
       // The re-run was only a courtesy. Without it the answer is the one the gate gave: the checks are red.
       ship_rerun_checks_err: (s, m): Step =>
         s.phase === "rerunning" && m.cmd.intent === s.asked.intent
@@ -397,7 +415,10 @@ export function createShip(config: ShipConfig = {}) {
 
         switch (m.value) {
           case "queued":
-            return [{ phase: "queued", pr: s.pr, waits: s.waits, ready: s.ready, landing: s.landing }, []];
+            return [
+              { phase: "queued", pr: s.pr, waits: s.waits, ready: s.ready, landing: s.landing },
+              [],
+            ];
           case "conflicts":
             return over(s, { kind: "send", to: "builder", why: "conflicts" });
           case "head_moved":
@@ -461,7 +482,8 @@ export function createShip(config: ShipConfig = {}) {
           ? over(s, { kind: "stuck", why: "queue_silent" })
           : stay(s),
 
-      ship_finish_ok: (s): Step => (s.phase === "finishing" ? over(s, landed(s.landing, s.commit, "done")) : stay(s)),
+      ship_finish_ok: (s): Step =>
+        s.phase === "finishing" ? over(s, landed(s.landing, s.commit, "done")) : stay(s),
       // It merged all the same. The landing is the answer, and it says the tidy-up broke.
       ship_finish_err: (s): Step =>
         s.phase === "finishing" ? over(s, landed(s.landing, s.commit, "failed")) : stay(s),

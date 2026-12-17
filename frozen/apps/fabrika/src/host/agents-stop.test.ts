@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
@@ -12,6 +13,7 @@ import { memoryTraces } from "@tea-fabrika/trace/memory";
 import { pullRequestsOf } from "@tea-fabrika/tracker";
 import { Effect, Exit, FileSystem, Layer, Logger, Path, Schedule, Scope } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { gridOf } from "../editor/grid.ts";
 import type { Down } from "../link.ts";
 import { appPrograms } from "../tsh.ts";
@@ -78,7 +80,8 @@ const fieldsOf = (line: string): Record<string, string> => {
 };
 
 /** The lines whose message is `message`, read as fields. */
-const said = (lines: readonly string[], message: string) => lines.map(fieldsOf).filter((f) => f.message === message);
+const said = (lines: readonly string[], message: string) =>
+  lines.map(fieldsOf).filter((f) => f.message === message);
 
 /** A host on `home`, its log caught in `lines`, and the app attached with its page loaded. */
 const hostOn = (home: string, lines: string[]) =>
@@ -98,15 +101,21 @@ const hostOn = (home: string, lines: string[]) =>
     );
     yield* reach(paths.mcp).pipe(
       Effect.repeat({ until: (r) => r === "live", schedule: Schedule.spaced("5 millis") }),
-      Effect.timeoutOrElse({ duration: "5 seconds", orElse: () => Effect.die("no agents' socket") }),
+      Effect.timeoutOrElse({
+        duration: "5 seconds",
+        orElse: () => Effect.die("no agents' socket"),
+      }),
     );
     const got: Down[] = [];
-    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) => got.push(m));
+    const wire = yield* appWire(yield* NodeSocket.makeNet({ path: paths.sock }), (m) =>
+      got.push(m),
+    );
     yield* wire.up;
     wire.send({ type: "page" });
     yield* until("tile t1", () => got.find((m) => m.type === "port" && m.port === "tile:t1"));
     /** Keys typed in tile t1's terminal. */
-    const type = (data: string) => wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
+    const type = (data: string) =>
+      wire.send({ type: "on", port: "tile:t1", m: { type: "keys", data } });
     /** Tile t1's terminal says its new size, as window/terminal.ts does on a resize. */
     const resize = (cols: number, rows: number) =>
       wire.send({ type: "on", port: "tile:t1", m: { type: "size", cols, rows } });
@@ -238,7 +247,9 @@ describe("the stop tool", () => {
         yield* until("the stopper's line in t1", () =>
           host.rows().some((row) => row.includes(note)) ? true : undefined,
         );
-        yield* until("the job's end in the log", () => (said(lines, "job_ended").length > 0 ? true : undefined));
+        yield* until("the job's end in the log", () =>
+          said(lines, "job_ended").length > 0 ? true : undefined,
+        );
         let rows: readonly Record<string, unknown>[] = [];
 
         for (let i = 0; i < 400; i += 1) {
@@ -332,7 +343,9 @@ describe("the stop tool", () => {
         yield* agent.jobWhen(1, (d) => tagOf(d) === "running");
         yield* Effect.sleep(`${away} millis`);
         yield* agent.call("stop", { n: 1, why: "wrong ticket" });
-        yield* until("the stop in the log", () => (said(lines, "job_stopped").length > 0 ? true : undefined));
+        yield* until("the stop in the log", () =>
+          said(lines, "job_stopped").length > 0 ? true : undefined,
+        );
       }),
     );
     const idle = Number(said(lines, "job_stopped")[0]?.idle_ms);
@@ -356,7 +369,9 @@ describe("the stop tool", () => {
         host.resize(120, 40);
         yield* Effect.sleep("100 millis");
         yield* agent.call("stop", { n: 1, why: "wrong ticket" });
-        yield* until("the stop in the log", () => (said(lines, "job_stopped").length > 0 ? true : undefined));
+        yield* until("the stop in the log", () =>
+          said(lines, "job_stopped").length > 0 ? true : undefined,
+        );
       }),
     );
     // The last key was before the wait: the resizes after it changed nothing.
@@ -403,7 +418,9 @@ describe("the stop tool", () => {
         for (const [i, answer] of answers.entries()) {
           if (!answer.error) {
             yield* until(`the stopper's line for ${i + 1}`, () =>
-              host.rows().some((row) => row.includes(`[${i + 1}] stopped by`) || row.includes("fake row"))
+              host
+                .rows()
+                .some((row) => row.includes(`[${i + 1}] stopped by`) || row.includes("fake row"))
                 ? true
                 : undefined,
             );
@@ -458,7 +475,12 @@ describe("the read-only door has no stop", () => {
     }).pipe(Effect.provide(memoryTraces([]))),
   );
   const list = Shell.programList(
-    appPrograms(memoryService(), { kind: "agent", id: "claude", for: "owner" }, { open: Effect.succeed([]) }, traces),
+    appPrograms(
+      memoryService(),
+      { kind: "agent", id: "claude", for: "owner" },
+      { open: Effect.succeed([]) },
+      traces,
+    ),
   );
 
   it("lists stop on the open door, never on the read-only one, and refuses a call there before the host is asked", async () => {

@@ -6,6 +6,7 @@
  * The length lives in one place, `FORMATS` in `internal/object.ts`. A sha-256 repository adds its length there and nothing else changes.
  */
 import { Result, Schema } from "effect";
+
 import { OBJECT_ID } from "./internal/object.ts";
 
 /**
@@ -17,7 +18,9 @@ import { OBJECT_ID } from "./internal/object.ts";
  *
  * @category models
  */
-export const CommitId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(Schema.brand("@kalfa/git/CommitId"));
+export const CommitId = Schema.String.check(Schema.isPattern(OBJECT_ID)).pipe(
+  Schema.brand("@kalfa/git/CommitId"),
+);
 
 export type CommitId = typeof CommitId.Type;
 
@@ -26,7 +29,10 @@ export type CommitId = typeof CommitId.Type;
  *
  * @category errors
  */
-export class BadCommitId extends Schema.TaggedError<BadCommitId, { readonly brand: unique symbol }>()("BadCommitId", {
+export class BadCommitId extends Schema.TaggedError<
+  BadCommitId,
+  { readonly brand: unique symbol }
+>()("BadCommitId", {
   text: Schema.String,
 }) {}
 

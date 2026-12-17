@@ -1,5 +1,14 @@
-import { defineProgram, flag, input, kind, output, type RefsOf, type Send } from "@kampus/fabrika-old";
+import {
+  defineProgram,
+  flag,
+  input,
+  kind,
+  output,
+  type RefsOf,
+  type Send,
+} from "@kampus/fabrika-old";
 import { Effect, Schema } from "effect";
+
 import { CriteriaRecord, type Judgement } from "../../criteria/record.ts";
 import { readTicketId } from "../../ids.ts";
 import { nameOf } from "../outcome.ts";
@@ -45,10 +54,13 @@ import { Place } from "./sheet.ts";
  * replay: a merged pull request can only be reviewed that way.
  */
 export const ReviewTarget = Schema.String.check(
-  Schema.isPattern(/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(\/commits\/[0-9a-f]{40})?$/, {
-    message:
-      "not a pull request url: it looks like https://github.com/<owner>/<repo>/pull/<number>, or that with /commits/<the whole commit>",
-  }),
+  Schema.isPattern(
+    /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(\/commits\/[0-9a-f]{40})?$/,
+    {
+      message:
+        "not a pull request url: it looks like https://github.com/<owner>/<repo>/pull/<number>, or that with /commits/<the whole commit>",
+    },
+  ),
 ).annotate({
   description:
     "https://github.com/<owner>/<repo>/pull/<number>, or .../pull/<number>/commits/<40-character commit> to review that commit again",
@@ -103,7 +115,12 @@ const reviewKind = (machine = review) =>
     }),
     recovered: (s) => (s.phase === "idle" ? null : { type: "resume" }),
     drawing: ({ id, kept, start }) => {
-      const pr = kept !== null && kept.phase !== "idle" ? kept.ask.pr : start?.type === "start" ? start.ask.pr : id;
+      const pr =
+        kept !== null && kept.phase !== "idle"
+          ? kept.ask.pr
+          : start?.type === "start"
+            ? start.ask.pr
+            : id;
       return reviewDrawing(prName(pr), pr);
     },
     // One line per pull request: `#597: waiting on checks`, `#596: done, passed`.
@@ -111,7 +128,12 @@ const reviewKind = (machine = review) =>
   });
 
 /** The machine to its end, under `id`, shown on the handle while it runs. */
-const toTheEnd = (reviews: RefsOf<ReturnType<typeof reviewKind>>, id: string, ask: Ask, settings: Settings) =>
+const toTheEnd = (
+  reviews: RefsOf<ReturnType<typeof reviewKind>>,
+  id: string,
+  ask: Ask,
+  settings: Settings,
+) =>
   Effect.gen(function* () {
     const runtime = yield* reviews.get(id).start({ type: "start", ask, settings });
     const end = yield* runtime.done();
@@ -214,7 +236,10 @@ export const createReviewProgram = (machine = review) =>
     description:
       "Reviews pull requests, one after another, as it is told them: reads each one, stops where code can, and otherwise has one agent grade it against its ticket. It only reads, and posts nothing.",
     flags: {
-      rubrics: flag(Schema.String, "The folder the rubric texts are read from: code.md, doc.md, skill.md."),
+      rubrics: flag(
+        Schema.String,
+        "The folder the rubric texts are read from: code.md, doc.md, skill.md.",
+      ),
       model: flag(Schema.String, "The model the reviewer runs on."),
       effort: flag(Schema.Literals(EFFORTS), "How hard the reviewer thinks."),
       budget: flag(

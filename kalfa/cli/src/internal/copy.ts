@@ -7,6 +7,7 @@
  */
 import { Console, Effect, FileSystem, Option, Path, Predicate, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import type { Found } from "./folders.ts";
 import * as Print from "./print.ts";
 
@@ -61,7 +62,9 @@ export const own = (manifest: string | undefined, fallback: string) =>
     // With no manifest found, the folder above the file it runs from is the copy's.
     const written = manifest === undefined ? path.dirname(fallback) : path.dirname(manifest);
 
-    return yield* folderOf(path.join(written, "package.json")).pipe(Effect.orElseSucceed(() => written));
+    return yield* folderOf(path.join(written, "package.json")).pipe(
+      Effect.orElseSucceed(() => written),
+    );
   });
 
 /** The file an installed copy's manifest names for the `kalfa` command, as the manifest writes it; none when it names none. */
@@ -80,7 +83,11 @@ export const defer = (
   bin: string,
   args: ReadonlyArray<string>,
   found: Found,
-): Effect.Effect<0 | 1 | 2, never, ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem> =>
+): Effect.Effect<
+  0 | 1 | 2,
+  never,
+  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
+> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -123,14 +130,20 @@ export const defer = (
 /** What `kalfa` does with the copy `decide` chose: runs `here` for this copy, with a warning first when the nearest copy names no `kalfa` bin, or hands the run to the nearest copy. */
 export const route = <A, E, R>(
   copy: Copy,
-  run: { readonly args: ReadonlyArray<string>; readonly found: Found; readonly here: Effect.Effect<A, E, R> },
+  run: {
+    readonly args: ReadonlyArray<string>;
+    readonly found: Found;
+    readonly here: Effect.Effect<A, E, R>;
+  },
 ) =>
   Copy.match(copy, {
     here: () => run.here,
     defer: ({ bin }) => defer(bin, run.args, run.found),
     broken: () =>
       Effect.andThen(
-        Console.error(Print.warning("the nearest installed @kalfa/cli names no kalfa bin, so this copy runs.")),
+        Console.error(
+          Print.warning("the nearest installed @kalfa/cli names no kalfa bin, so this copy runs."),
+        ),
         run.here,
       ),
   });

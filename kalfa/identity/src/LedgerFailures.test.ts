@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Context, Effect, Exit, Layer, Schema, Stream } from "effect";
+
 import { createdSigned, sceneTexture, submittedFor } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
 import { Kept } from "./Kept.ts";
@@ -61,7 +62,9 @@ it.effect.prop(
             const found = unavailability(exit);
 
             expect(found?.reason, `${label}, through ${where}: the very failure`).toBe(failure);
-            expect(found?.cause, `${label}, through ${where}: its cause is the reason`).toBe(failure);
+            expect(found?.cause, `${label}, through ${where}: its cause is the reason`).toBe(
+              failure,
+            );
           }
         }
       }

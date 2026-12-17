@@ -5,6 +5,7 @@
 // The model keeps every agent in the order it came: a keyed agent names the number of its key, a summoned agent the number of the key that summoned it and of
 // the key that signed its `left`, if any. Whether an agent is here is worked out from the key rows each time, never stored.
 import { Option, Result } from "effect";
+
 import type { Reason } from "./Errors.ts";
 import {
   agentFor,
@@ -63,7 +64,12 @@ type AgentMove =
       readonly name: AgentName;
       readonly bent?: AgentBent;
     }
-  | { readonly _: "leave"; readonly signer: number; readonly agent: AgentId; readonly bent?: AgentBent };
+  | {
+      readonly _: "leave";
+      readonly signer: number;
+      readonly agent: AgentId;
+      readonly bent?: AgentBent;
+    };
 
 /** Any move of an agent history: one of the invite file's, or a `joined` or a `left`. */
 export type WMove = AnyMove | AgentMove;
@@ -80,7 +86,9 @@ export const leave = (signer: number, agent: AgentId, bent?: AgentBent): AgentMo
 const agentText = (ctx: Ctx, move: AgentMove): string => {
   const project = move.bent === "other project" ? ctx.other : ctx.project;
 
-  return move._ === "join" ? joinedText(project, move.id, move.name) : leftText(project, move.agent);
+  return move._ === "join"
+    ? joinedText(project, move.id, move.name)
+    : leftText(project, move.agent);
 };
 
 /** The signed value of any move. A move bent to other bytes is signed over its text with a space added, under its own text. */
@@ -93,7 +101,11 @@ export const signedW = (ctx: Ctx, move: WMove): Signed.Signed => {
   const signer = ctx.world(move.signer);
 
   if (move.bent === "other bytes") {
-    return new Signed.Signed({ key: signer.key, body, signature: signText(`${body} `, signer).signature });
+    return new Signed.Signed({
+      key: signer.key,
+      body,
+      signature: signText(`${body} `, signer).signature,
+    });
   }
 
   return signText(body, signer);
@@ -135,7 +147,8 @@ const stateOf = (model: Model): AState => ({
   ),
 });
 
-const isInRow = (model: Model, n: number): boolean => model.rows.some((row) => row.n === n && row.out === undefined);
+const isInRow = (model: Model, n: number): boolean =>
+  model.rows.some((row) => row.n === n && row.out === undefined);
 
 /** Whether an agent of the model is here: a keyed agent while its key is in, a summoned one while no `left` named it and the key that summoned it is in. */
 const hereIn = (state: AState, agent: AgentRow): boolean =>
@@ -143,7 +156,9 @@ const hereIn = (state: AState, agent: AgentRow): boolean =>
     ? isInRow(state.model, agent.key)
     : agent.leftBy === undefined && isInRow(state.model, agent.summonedBy);
 
-type Verdict = { readonly _: "ok"; readonly state: AState } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly state: AState }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -185,7 +200,9 @@ const judgeAgentMove = (state: AState, move: AgentMove): Verdict => {
     }
 
     if (
-      state.agents.some((agent) => agent.human === signer.human && agent.name === move.name && hereIn(state, agent))
+      state.agents.some(
+        (agent) => agent.human === signer.human && agent.name === move.name && hereIn(state, agent),
+      )
     ) {
       return refused("NameTaken");
     }
@@ -224,7 +241,9 @@ const judgeAgentMove = (state: AState, move: AgentMove): Verdict => {
     _: "ok",
     state: {
       ...state,
-      agents: state.agents.map((each) => (each.id === agent.id ? { ...agent, leftBy: signer.n } : each)),
+      agents: state.agents.map((each) =>
+        each.id === agent.id ? { ...agent, leftBy: signer.n } : each,
+      ),
     },
   };
 };
@@ -261,12 +280,20 @@ export const judgeW = (state: AState, move: WMove, at: number): Verdict => {
   const signer = state.model.rows.find((row) => row.n === move.signer);
 
   if (
-    state.agents.some((agent) => agent.human === signer?.human && agent.name === named.name && hereIn(state, agent))
+    state.agents.some(
+      (agent) => agent.human === signer?.human && agent.name === named.name && hereIn(state, agent),
+    )
   ) {
     return refused("NameTaken");
   }
 
-  const keyed: AgentRow = { _: "keyed", id: named.id, name: named.name, human: signer?.human ?? 0, key: move.target };
+  const keyed: AgentRow = {
+    _: "keyed",
+    id: named.id,
+    name: named.name,
+    human: signer?.human ?? 0,
+    key: move.target,
+  };
 
   return { _: "ok", state: { model: verdict.model, agents: [...state.agents, keyed] } };
 };
@@ -290,7 +317,8 @@ const agentFrom = (ctx: Ctx, agent: AgentRow): Agent =>
         human: humanId(ctx, agent.human),
         key: Option.none(),
         summonedBy: ctx.world(agent.summonedBy).key,
-        leftBy: agent.leftBy === undefined ? Option.none() : Option.some(ctx.world(agent.leftBy).key),
+        leftBy:
+          agent.leftBy === undefined ? Option.none() : Option.some(ctx.world(agent.leftBy).key),
       };
 
 /** Every agent a project must hold for a state, in the order they came. */
@@ -298,15 +326,25 @@ export const agentsExpected = (ctx: Ctx, state: AState): ReadonlyArray<Agent> =>
   state.agents.map((agent) => agentFrom(ctx, agent));
 
 /** The agents a project holds, as plain data with every field: what a law compares with `agentsExpected`. */
-export const agentsWhole = (project: Project): ReadonlyArray<Agent> => project.agents.map((agent) => ({ ...agent }));
+export const agentsWhole = (project: Project): ReadonlyArray<Agent> =>
+  project.agents.map((agent) => ({ ...agent }));
 
 /** The agents of a human that are here, in the order they came: what `agentsFor` must answer. */
 export const agentsForExpected = (ctx: Ctx, state: AState, human: number): ReadonlyArray<Agent> =>
-  state.agents.filter((agent) => agent.human === human && hereIn(state, agent)).map((agent) => agentFrom(ctx, agent));
+  state.agents
+    .filter((agent) => agent.human === human && hereIn(state, agent))
+    .map((agent) => agentFrom(ctx, agent));
 
 /** The sender of a human's agent of a name that is here, or none: what `agent` must answer. A keyed agent's holds its key; a summoned agent's holds none. */
-export const senderExpected = (ctx: Ctx, state: AState, human: number, name: AgentName): Option.Option<Sender> => {
-  const found = state.agents.find((agent) => agent.human === human && agent.name === name && hereIn(state, agent));
+export const senderExpected = (
+  ctx: Ctx,
+  state: AState,
+  human: number,
+  name: AgentName,
+): Option.Option<Sender> => {
+  const found = state.agents.find(
+    (agent) => agent.human === human && agent.name === name && hereIn(state, agent),
+  );
 
   if (found === undefined) {
     return Option.none();
@@ -349,7 +387,12 @@ export const foldW = (from: AFixture, moves: ReadonlyArray<WMove>): AFixture =>
       );
     }
 
-    return { ...fixture, project: applied.success, state: verdict.state, signed: [...fixture.signed, signed] };
+    return {
+      ...fixture,
+      project: applied.success,
+      state: verdict.state,
+      signed: [...fixture.signed, signed],
+    };
   }, from);
 
 /** The answer a project gives to a move at the fixture's time. */
@@ -448,10 +491,17 @@ interface AProbe {
   readonly reason: string;
 }
 
-const probe = (cls: string, note: string, move: WMove, reason: string): AProbe => ({ cls, note, move, reason });
+const probe = (cls: string, note: string, move: WMove, reason: string): AProbe => ({
+  cls,
+  note,
+  move,
+  reason,
+});
 
 /** (j1): joins that land: a fresh id and name, signed by D, by L and by h2's device L2. */
-export const validJoins = (a: AFixture): ReadonlyArray<{ readonly note: string; readonly move: AgentMove }> => {
+export const validJoins = (
+  a: AFixture,
+): ReadonlyArray<{ readonly note: string; readonly move: AgentMove }> => {
   const signers: ReadonlyArray<readonly [string, number]> = [
     ["by D", N.D],
     ["by L", N.L],
@@ -484,28 +534,73 @@ export const joinProbes = (a: AFixture & { readonly s: Summons }): ReadonlyArray
     probe("(j2)", "the id of keyed R2, out", join(N.D, KEYED.R2.id, name), "AgentKnown"),
     probe("(j2)", "the id of a summoned agent here", join(N.D, s.here.id, name), "AgentKnown"),
     probe("(j2)", "the id of a summoned agent that left", join(N.D, s.left.id, name), "AgentKnown"),
-    probe("(j2)", "the id of a summoned agent whose key is out", join(N.D, s.keyOut.id, name), "AgentKnown"),
-    probe("(j2)", "the id and the name of a summoned agent here", join(N.D, s.here.id, s.here.name), "AgentKnown"),
+    probe(
+      "(j2)",
+      "the id of a summoned agent whose key is out",
+      join(N.D, s.keyOut.id, name),
+      "AgentKnown",
+    ),
+    probe(
+      "(j2)",
+      "the id and the name of a summoned agent here",
+      join(N.D, s.here.id, s.here.name),
+      "AgentKnown",
+    ),
     probe("(j2)", "the id of h2's summoned agent, by h1", join(N.D, s.h2.id, name), "AgentKnown"),
     probe("(j3)", "the name of keyed A, here, of h1", join(N.D, id, KEYED.A.name), "NameTaken"),
-    probe("(j3)", "the name of a summoned agent here, of h1", join(N.L, id, s.here.name), "NameTaken"),
+    probe(
+      "(j3)",
+      "the name of a summoned agent here, of h1",
+      join(N.L, id, s.here.name),
+      "NameTaken",
+    ),
     probe("(j3)", "the name of keyed A2, of h2", join(N.D, id, KEYED.A2.name), "ok"),
     probe("(j3)", "the name of h2's summoned agent", join(N.D, id, s.h2.name), "ok"),
     probe("(j3)", "the name of keyed R2, whose key is out", join(N.D, id, KEYED.R2.name), "ok"),
     probe("(j3)", "the name of a summoned agent that left", join(N.D, id, s.left.name), "ok"),
-    probe("(j3)", "the name of a summoned agent whose key is out", join(N.D, id, s.keyOut.name), "ok"),
-    probe("(j3)", "the name of a summoned agent whose key h2 revoked", join(N.D, id, s.otherOut.name), "ok"),
+    probe(
+      "(j3)",
+      "the name of a summoned agent whose key is out",
+      join(N.D, id, s.keyOut.name),
+      "ok",
+    ),
+    probe(
+      "(j3)",
+      "the name of a summoned agent whose key h2 revoked",
+      join(N.D, id, s.otherOut.name),
+      "ok",
+    ),
     probe("(j3)", "h2's own summoned name, by h2", join(V.L2, id, s.h2.name), "NameTaken"),
-    probe("(j4)", "a grant of the id of a summoned agent here", grant({ id: s.here.id, name }, T), "AgentKnown"),
-    probe("(j4)", "a grant of the id of a summoned agent that left", grant({ id: s.left.id, name }, T), "AgentKnown"),
+    probe(
+      "(j4)",
+      "a grant of the id of a summoned agent here",
+      grant({ id: s.here.id, name }, T),
+      "AgentKnown",
+    ),
+    probe(
+      "(j4)",
+      "a grant of the id of a summoned agent that left",
+      grant({ id: s.left.id, name }, T),
+      "AgentKnown",
+    ),
     probe(
       "(j4)",
       "a grant of the id of a summoned agent whose key is out",
       grant({ id: s.keyOut.id, name }, T),
       "AgentKnown",
     ),
-    probe("(j4)", "a grant of the name of a summoned agent here", grant({ id, name: s.here.name }, T), "NameTaken"),
-    probe("(j4)", "a grant of the name of a summoned agent that left", grant({ id, name: s.left.name }, T), "ok"),
+    probe(
+      "(j4)",
+      "a grant of the name of a summoned agent here",
+      grant({ id, name: s.here.name }, T),
+      "NameTaken",
+    ),
+    probe(
+      "(j4)",
+      "a grant of the name of a summoned agent that left",
+      grant({ id, name: s.left.name }, T),
+      "ok",
+    ),
     probe(
       "(j4)",
       "a grant of the name of a summoned agent whose key is out",
@@ -533,10 +628,14 @@ export const gateProbes = (a: AFixture & { readonly s: Summons }): ReadonlyArray
 
   return [
     ...kinds.flatMap(([kind, n]) =>
-      moves(n).map(([tag, move]) => probe("(g)", `${tag} signed by a key of kind ${kind}`, move, "NotHuman")),
+      moves(n).map(([tag, move]) =>
+        probe("(g)", `${tag} signed by a key of kind ${kind}`, move, "NotHuman"),
+      ),
     ),
     ...moves(N.P).map(([tag, move]) => probe("(g)", `${tag} signed by P, out`, move, "KeyOut")),
-    ...moves(N.Z).map(([tag, move]) => probe("(g)", `${tag} signed by Z, never had`, move, "UnknownKey")),
+    ...moves(N.Z).map(([tag, move]) =>
+      probe("(g)", `${tag} signed by Z, never had`, move, "UnknownKey"),
+    ),
     ...moves(N.D, "other project").map(([tag, move]) =>
       probe("(g)", `${tag} for the other project`, move, "OtherProject"),
     ),
@@ -566,7 +665,12 @@ export const leaveProbes = (a: AFixture & { readonly s: Summons }): ReadonlyArra
     probe("(l3)", "h1's agent here, by h2's device", leave(V.L2, s.here.id), "OtherHuman"),
     probe("(l3)", "h1's agent that left, by h2's device", leave(V.L2, s.left.id), "OtherHuman"),
     probe("(l3)", "h2's agent here, by h1's device", leave(N.D, s.h2.id), "OtherHuman"),
-    probe("(l4)", "an agent that left by a left, by its summoner", leave(N.D, s.left.id), "AgentLeft"),
+    probe(
+      "(l4)",
+      "an agent that left by a left, by its summoner",
+      leave(N.D, s.left.id),
+      "AgentLeft",
+    ),
     probe("(l4)", "an agent whose key h1 revoked", leave(N.D, s.keyOut.id), "AgentLeft"),
     probe("(l4)", "an agent whose key h2 revoked", leave(N.L, s.otherOut.id), "AgentLeft"),
   ];
@@ -591,20 +695,38 @@ export const badBodies = (
       note: "a joined's agent with an extra key field",
       body: line({ _tag: "joined", project, agent: { id, name, key: "x" } }),
     },
-    { note: "a joined with a parent", body: line({ _tag: "joined", project, agent: { id, name }, parent: id }) },
+    {
+      note: "a joined with a parent",
+      body: line({ _tag: "joined", project, agent: { id, name }, parent: id }),
+    },
     {
       note: "a joined with spaces",
       body: `${JSON.stringify({ _tag: "joined", project, agent: { id, name } }, null, 1)}\n`,
     },
-    { note: "a joined with the name before the id", body: line({ _tag: "joined", project, agent: { name, id } }) },
+    {
+      note: "a joined with the name before the id",
+      body: line({ _tag: "joined", project, agent: { name, id } }),
+    },
     {
       note: "a joined with the agent before the project",
       body: line({ _tag: "joined", agent: { id, name }, project }),
     },
-    { note: "a joined with no line feed", body: JSON.stringify({ _tag: "joined", project, agent: { id, name } }) },
-    { note: "a left whose agent is a struct", body: line({ _tag: "left", project, agent: { id, name } }) },
-    { note: "a left with the agent before the project", body: line({ _tag: "left", agent: id, project }) },
-    { note: "a left with an extra key", body: line({ _tag: "left", project, agent: id, extra: "x" }) },
+    {
+      note: "a joined with no line feed",
+      body: JSON.stringify({ _tag: "joined", project, agent: { id, name } }),
+    },
+    {
+      note: "a left whose agent is a struct",
+      body: line({ _tag: "left", project, agent: { id, name } }),
+    },
+    {
+      note: "a left with the agent before the project",
+      body: line({ _tag: "left", agent: id, project }),
+    },
+    {
+      note: "a left with an extra key",
+      body: line({ _tag: "left", project, agent: id, extra: "x" }),
+    },
   ];
 };
 
@@ -619,12 +741,19 @@ interface WStep {
 }
 
 /** The next move at a state: a `joined`, a `left`, a grant of kind agent or human, or a revoke, each drawn so ids, names and signers meet. */
-const nextWMove = (ctx: Ctx, state: AState, freshKey: number, next: (limit: number) => number): WMove => {
+const nextWMove = (
+  ctx: Ctx,
+  state: AState,
+  freshKey: number,
+  next: (limit: number) => number,
+): WMove => {
   const live = state.model.rows.filter((row) => row.out === undefined);
   const humans = live.filter((row) => row.kind === "human");
-  const signer = next(8) === 0 ? (nth(state.model.rows, next)?.n ?? N.D) : (nth(humans, next)?.n ?? N.D);
+  const signer =
+    next(8) === 0 ? (nth(state.model.rows, next)?.n ?? N.D) : (nth(humans, next)?.n ?? N.D);
   const id = nth(state.agents, next)?.id;
-  const drawnId = next(3) === 0 && id !== undefined ? id : (nth(ctx.agentIds, next) ?? AgentId.make("w"));
+  const drawnId =
+    next(3) === 0 && id !== undefined ? id : (nth(ctx.agentIds, next) ?? AgentId.make("w"));
   const drawnName = nth(ctx.agentNames, next) ?? AgentName.make("w");
   const roll = next(11);
 
@@ -652,7 +781,13 @@ const nextWMove = (ctx: Ctx, state: AState, freshKey: number, next: (limit: numb
   }
 
   if (roll === 7) {
-    return { _: "grant", signer, target: freshKey, kind: "agent", agent: { id: drawnId, name: drawnName } };
+    return {
+      _: "grant",
+      signer,
+      target: freshKey,
+      kind: "agent",
+      agent: { id: drawnId, name: drawnName },
+    };
   }
 
   if (roll === 8) {
@@ -662,7 +797,9 @@ const nextWMove = (ctx: Ctx, state: AState, freshKey: number, next: (limit: numb
   // Most revokes take out a key that summoned an agent here, so a summoned agent often leaves with its key.
   const summoner = nth(
     state.agents.flatMap((agent) =>
-      agent._ === "summoned" && hereIn(state, agent) && agent.summonedBy !== signer ? [agent.summonedBy] : [],
+      agent._ === "summoned" && hereIn(state, agent) && agent.summonedBy !== signer
+        ? [agent.summonedBy]
+        : [],
     ),
     next,
   );
@@ -680,7 +817,12 @@ const nextWMove = (ctx: Ctx, state: AState, freshKey: number, next: (limit: numb
  * `left` of a summoned agent that is here, by a key of kind human of its own human; at 7 a revoke of the key that summoned the newest agent here; at 9 a
  * `joined` of a fresh id with the name of an agent here, by a key of kind human of that agent's own human. None when nothing fits.
  */
-const keyMove = (ctx: Ctx, state: AState, index: number, next: (limit: number) => number): WMove | undefined => {
+const keyMove = (
+  ctx: Ctx,
+  state: AState,
+  index: number,
+  next: (limit: number) => number,
+): WMove | undefined => {
   const humans = state.model.rows.filter((row) => row.out === undefined && row.kind === "human");
   const here = state.agents.filter((agent) => agent._ === "summoned" && hereIn(state, agent));
 
@@ -712,7 +854,9 @@ const keyMove = (ctx: Ctx, state: AState, index: number, next: (limit: number) =
         next,
       )?.n;
 
-      return target === undefined || signer === undefined ? undefined : { _: "revoke", signer, target };
+      return target === undefined || signer === undefined
+        ? undefined
+        : { _: "revoke", signer, target };
     }
     case 9: {
       // A fresh id with the name of an agent here, keyed or summoned, signed by a key of kind human of that agent's own human: the names meet.
@@ -748,14 +892,17 @@ export const walkFor = (
   let state = a.state;
 
   for (let index = 0; index < length; index++) {
-    const move = keyMove(a.ctx, state, index, next) ?? nextWMove(a.ctx, state, G.FRESH + index, next);
+    const move =
+      keyMove(a.ctx, state, index, next) ?? nextWMove(a.ctx, state, G.FRESH + index, next);
     const verdict = judgeW(state, move, a.at);
     const after = verdict._ === "ok" ? verdict.state : state;
     const takesOut =
       move._ === "revoke" &&
       state.agents.some(
         (agent, index) =>
-          agent._ === "summoned" && hereIn(state, agent) && !hereIn(after, after.agents[index] ?? agent),
+          agent._ === "summoned" &&
+          hereIn(state, agent) &&
+          !hereIn(after, after.agents[index] ?? agent),
       );
     steps.push({ move, verdict, takesOut });
     state = verdict._ === "ok" ? verdict.state : state;
@@ -784,7 +931,9 @@ export const startedOver = (
     signed: a.signed,
     t0: a.at - 10_000,
   });
-  const granted = before.project.apply(kept(signedAny(a.ctx, inviteGrant(N.D, S.key, S.invite)), at));
+  const granted = before.project.apply(
+    kept(signedAny(a.ctx, inviteGrant(N.D, S.key, S.invite)), at),
+  );
 
   if (Result.isFailure(granted)) {
     throw new Error(`the start-over was refused: ${granted.failure.reason}`);
@@ -797,7 +946,12 @@ export const startedOver = (
 export const recovered = (
   scene: Scene,
   at: number,
-): { readonly ctx: Ctx; readonly project: Project; readonly agent: Named; readonly device: number } => {
+): {
+  readonly ctx: Ctx;
+  readonly project: Project;
+  readonly agent: Named;
+  readonly device: number;
+} => {
   const r = recoveryScene(scene, at);
   const agent = fresh(r.ctx, "rc", 0);
   const joined = r.project.apply(kept(signedW(r.ctx, join(R.D, agent.id, agent.name)), at));
@@ -807,7 +961,9 @@ export const recovered = (
   }
 
   const device = R.FRESH;
-  const back = joined.success.apply(kept(signedR(r.ctx, added(R.S, device, device + 1, joined.success.revision)), at));
+  const back = joined.success.apply(
+    kept(signedR(r.ctx, added(R.S, device, device + 1, joined.success.revision)), at),
+  );
 
   if (Result.isFailure(back)) {
     throw new Error(`the recovery was refused: ${back.failure.reason}`);

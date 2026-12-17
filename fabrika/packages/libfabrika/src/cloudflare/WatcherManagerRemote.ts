@@ -1,6 +1,13 @@
 import { Effect, Layer, Schema } from "effect";
+
 import type { Update } from "../runtime/Entry.ts";
-import { Gone, Publication, Unreachable, WatcherManager, WatcherManagerError } from "../runtime/WatcherManager.ts";
+import {
+  Gone,
+  Publication,
+  Unreachable,
+  WatcherManager,
+  WatcherManagerError,
+} from "../runtime/WatcherManager.ts";
 
 /** Decode the boundary before interpreting absence. Unknown replies never end a watch. */
 export const layer = <E>(

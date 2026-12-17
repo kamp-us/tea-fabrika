@@ -5,6 +5,7 @@
 // directive. Every refusal is one line, so the directive sits on the line the compiler blames. The programs are made up.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, type Option, Schedule, Schema } from "effect";
+
 import { type Journal, Process, Program, type Supervisor } from "./index.ts";
 
 /** A service only the child's step uses. */
@@ -13,11 +14,16 @@ class Desk extends Context.Service<Desk, { readonly note: Effect.Effect<void> }>
 /** A service only a restart policy uses. */
 class Pace extends Context.Service<Pace, { readonly tick: Effect.Effect<void> }>()("Pace") {}
 
-class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()("Refused", {}) {}
+class Refused extends Schema.TaggedError<Refused, { readonly brand: unique symbol }>()(
+  "Refused",
+  {},
+) {}
 
 const Tick = Schema.TaggedStruct("tick", {});
 
-const plain = Program.make("plain").pipe(Program.inputs(Tick, () => Effect.flatMap(Desk, (desk) => desk.note)));
+const plain = Program.make("plain").pipe(
+  Program.inputs(Tick, () => Effect.flatMap(Desk, (desk) => desk.note)),
+);
 
 const withArgs = Program.make("with-args", { args: Schema.Struct({ start: Schema.Finite }) }).pipe(
   Program.inputs(Tick, () => Effect.void),
@@ -68,8 +74,9 @@ const startTypes = Effect.gen(function* () {
   const extra = () => process.startChild({ name, program: plain, args: { start: 1 } }, { id: "e" });
   // @ts-expect-error no args for a program that declares them
   const missing = () => process.startChild({ name, program: withArgs }, { id: "f" });
-  // @ts-expect-error args of the wrong type
-  const wrong = () => process.startChild({ name, program: withArgs, args: { start: "1" } }, { id: "g" });
+  const wrong = () =>
+    // @ts-expect-error args of the wrong type
+    process.startChild({ name, program: withArgs, args: { start: "1" } }, { id: "g" });
   // @ts-expect-error outside a step, the plain service needs an id
   const noId = () => process.startChild({ name, program: plain }, {});
   // @ts-expect-error outside a step, ending needs an id
@@ -94,7 +101,8 @@ const placeTypes = Effect.gen(function* () {
 
 // R12. Plant: type the in-step start's error as `unknown`, and the guard's error line is red.
 const guardTypes = () => {
-  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Effect.fail(new Refused()), call);
   const guarded = guard(Process.startChild({ name, program: withArgs, args: { start: 1 } }));
 
   expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<Refused>();
@@ -104,7 +112,8 @@ const guardTypes = () => {
 
 // K12. Plant: type the in-step link's or exit's error as `unknown`, and the guard's error lines are red.
 const linkGuardTypes = () => {
-  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Effect.fail(new Refused()), call);
   const linked = guard(Process.link(name));
   const sent = guard(Process.exit(Process.Pid.make("pid-1"), "kill"));
 
@@ -180,10 +189,13 @@ const sendTypes = Effect.gen(function* () {
 
 // D9. Plant: type the in-step send's error as `unknown`, and the guard's error line is red.
 const sendGuardTypes = () => {
-  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) => Effect.andThen(Effect.fail(new Refused()), call);
+  const guard = <A, E, R>(call: Effect.Effect<A, E, R>) =>
+    Effect.andThen(Effect.fail(new Refused()), call);
   const guarded = guard(Process.send(name, Tick.make({})));
 
-  expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<Refused | typeof Process.NoProcess.Type>();
+  expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<
+    Refused | typeof Process.NoProcess.Type
+  >();
 
   return guarded;
 };

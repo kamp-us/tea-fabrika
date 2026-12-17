@@ -36,7 +36,18 @@ export const REPEAT_MS = 500;
  * bar's agents, sync or host. The desk only says so; the page draws it, as tmux's server runs
  * `list-keys` and the client that pressed shows it.
  */
-export const SHOWS = ["asks", "jobs", "keys", "info", "bars", "agents", "sync", "host", "palette", "projects"] as const;
+export const SHOWS = [
+  "asks",
+  "jobs",
+  "keys",
+  "info",
+  "bars",
+  "agents",
+  "sync",
+  "host",
+  "palette",
+  "projects",
+] as const;
 export type Show = (typeof SHOWS)[number];
 
 /** What a key after the prefix does, or a tsh word does in the tile it was typed in. */
@@ -107,7 +118,10 @@ export const BINDINGS: readonly Binding[] = [
   once("<arrowup>", 'tezgah."focus --to up"', "focus up", { kind: "focus", to: "up" }),
   once("<arrowright>", 'tezgah."focus --to right"', "focus right", { kind: "focus", to: "right" }),
   once("<f6>", 'tezgah."focus --to next"', "focus next", { kind: "cycle", to: "next" }),
-  once("<s-f6>", 'tezgah."focus --to previous"', "focus previous", { kind: "cycle", to: "previous" }),
+  once("<s-f6>", 'tezgah."focus --to previous"', "focus previous", {
+    kind: "cycle",
+    to: "previous",
+  }),
   // Space turns the container, as AeroSpace's `layout horizontal vertical`. `f` folds the tile.
   once(" ", "tezgah.turn", "turn", { kind: "turn" }),
   once("f", "tezgah.fold", "fold", { kind: "fold" }),
@@ -128,7 +142,9 @@ export const BINDINGS: readonly Binding[] = [
     repeats: true,
     name: "next workspace",
   },
-  ...PICKS.map((command, i) => once(String(i + 1), command, `workspace ${i + 1}`, { kind: "pick", at: i + 1 })),
+  ...PICKS.map((command, i) =>
+    once(String(i + 1), command, `workspace ${i + 1}`, { kind: "pick", at: i + 1 }),
+  ),
   // The frame's own: not a bare `?` or `i`, which would go into tsh.
   once("a", "tezgah.asks", "asks", { kind: "show", what: "asks" }),
   // `J`, as `N` and `B`: the bare `j` is focus down.
@@ -297,7 +313,13 @@ type KeyOwner = "system" | "app" | "nobody";
  * are the system's, and Option-Cmd-Esc force quits. The keys file refuses them (keymap.ts); `keyOwner` checks
  * them first all the same, so no table can give one to the app.
  */
-export const THE_MACS: ReadonlySet<string> = new Set(["<m-q>", "<m-h>", "<m-tab>", "<m- >", "<a-m-escape>"]);
+export const THE_MACS: ReadonlySet<string> = new Set([
+  "<m-q>",
+  "<m-h>",
+  "<m-tab>",
+  "<m- >",
+  "<a-m-escape>",
+]);
 
 /**
  * Who a key belongs to. On a Mac, Command is the system's and the menu's, as in Terminal: Cmd-Q
@@ -326,7 +348,10 @@ export const keyOwner = (press: Press, mac: boolean, keys: Keys): KeyOwner => {
   const bound =
     matchPress(
       press,
-      [{ _tag: "alone", key: keys.prefix }, ...keys.rows.flatMap((row) => row.keys.filter((k) => k._tag === "alone"))],
+      [
+        { _tag: "alone", key: keys.prefix },
+        ...keys.rows.flatMap((row) => row.keys.filter((k) => k._tag === "alone")),
+      ],
       mac,
     ) !== null;
 

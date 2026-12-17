@@ -13,6 +13,7 @@ import * as Formatter from "effect/Formatter";
 import * as Schema from "effect/Schema";
 import * as Socket from "effect/socket/Socket";
 import type * as Stream from "effect/Stream";
+
 import * as Id from "../Id.ts";
 import { TileId } from "../tezgah/Workspace.ts";
 import { ClientKey, type Identity } from "../transport/ClientKey.ts";
@@ -137,10 +138,16 @@ export const start = Effect.fn("WindowStart.start")(function* (options: StartOpt
     dial(n, Deferred.await(identityFor(rejected)), tries);
 
   return yield* run(options.window, {
-    ctx: { tiles: options.tiles, tab, ...(options.tezgah === undefined ? {} : { tezgah: options.tezgah }) },
+    ctx: {
+      tiles: options.tiles,
+      tab,
+      ...(options.tezgah === undefined ? {} : { tezgah: options.tezgah }),
+    },
     interpret: {
       key: Effect.fn("ClientKey.current")(function* (cmd) {
-        const key = yield* keys.current(cmd.rejected).pipe(Effect.mapError((error) => ({ ...error })));
+        const key = yield* keys
+          .current(cmd.rejected)
+          .pipe(Effect.mapError((error) => ({ ...error })));
         yield* Deferred.succeed(identityFor(cmd.rejected), key);
 
         return { found: key.found, fingerprint: key.fingerprint };
@@ -159,7 +166,10 @@ export const start = Effect.fn("WindowStart.start")(function* (options: StartOpt
         const message = wire(cmd.call, options.client.label);
         const written = handles.get(cmd.dial)?.written;
         written?.set(cmd.id, yield* Clock.currentTimeMillis);
-        yield* send(cmd.dial, Formatter.formatJson({ jsonrpc: "2.0", id: cmd.id, ...message })).pipe(
+        yield* send(
+          cmd.dial,
+          Formatter.formatJson({ jsonrpc: "2.0", id: cmd.id, ...message }),
+        ).pipe(
           Effect.mapError(() => {
             written?.delete(cmd.id);
 
@@ -201,15 +211,23 @@ export const start = Effect.fn("WindowStart.start")(function* (options: StartOpt
           signed,
         };
 
-        yield* send(cmd.dial, Formatter.formatJson({ jsonrpc: "2.0", id: cmd.id, method: "initialize", params })).pipe(
-          Effect.mapError(() => F.closed.make({})),
-        );
+        yield* send(
+          cmd.dial,
+          Formatter.formatJson({ jsonrpc: "2.0", id: cmd.id, method: "initialize", params }),
+        ).pipe(Effect.mapError(() => F.closed.make({})));
 
         return null;
       }),
       enroll: Effect.fn("Client.enroll")(function* (cmd) {
-        const knock = { jsonrpc: "2.0", id: cmd.id, method: "gateway.knock", params: { label: options.client.label } };
-        yield* send(cmd.dial, Formatter.formatJson(knock)).pipe(Effect.mapError(() => F.closed.make({})));
+        const knock = {
+          jsonrpc: "2.0",
+          id: cmd.id,
+          method: "gateway.knock",
+          params: { label: options.client.label },
+        };
+        yield* send(cmd.dial, Formatter.formatJson(knock)).pipe(
+          Effect.mapError(() => F.closed.make({})),
+        );
 
         return null;
       }),
@@ -221,13 +239,23 @@ export const start = Effect.fn("WindowStart.start")(function* (options: StartOpt
         }
 
         return yield* keys.persist.pipe(
-          Effect.mapError((error) => (error === "unsupported" ? F.unsupported.make({}) : F.failed.make({}))),
+          Effect.mapError((error) =>
+            error === "unsupported" ? F.unsupported.make({}) : F.failed.make({}),
+          ),
         );
       }),
       record: Effect.fn("ClientRows.record")(function* (cmd) {
         const id = yield* ids.next(Id.Entry).pipe(Effect.mapError(() => F.failed.make({})));
         yield* rows
-          .put(ClientRow.make({ id, tab, build: options.build, sentAt: yield* sentAt, record: cmd.record }))
+          .put(
+            ClientRow.make({
+              id,
+              tab,
+              build: options.build,
+              sentAt: yield* sentAt,
+              record: cmd.record,
+            }),
+          )
           .pipe(Effect.mapError((error) => ({ ...error })));
 
         return null;

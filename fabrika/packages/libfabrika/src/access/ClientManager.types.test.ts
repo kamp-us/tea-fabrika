@@ -5,6 +5,7 @@ import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import type { Ledger, LedgerError } from "../ledger/Ledger.ts";
 import type { From } from "../processes/Mailbox.ts";
 import type { Access, MemberEvent } from "./Access.ts";
@@ -25,7 +26,9 @@ const checkTypes = (founder: Input, members: ClientManager["Service"]["members"]
   expectTypeOf<ReturnType<typeof ClientManagerLedger.layer>>().toEqualTypeOf<
     Layer.Layer<ClientManager, never, Ledger>
   >();
-  expectTypeOf<"layer" extends keyof typeof Contract.ClientManager ? true : false>().toEqualTypeOf<false>();
+  expectTypeOf<
+    "layer" extends keyof typeof Contract.ClientManager ? true : false
+  >().toEqualTypeOf<false>();
   expectTypeOf<"layer" extends keyof typeof Contract ? true : false>().toEqualTypeOf<false>();
 
   const checkRefusals = () => {

@@ -4,8 +4,16 @@
 // kept.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Result } from "effect";
+
 import * as Change from "./Change.ts";
-import { contextFor, createdSigned, fixedScene, keysHeld, sceneTexture, signedMove } from "./History.test-support.ts";
+import {
+  contextFor,
+  createdSigned,
+  fixedScene,
+  keysHeld,
+  sceneTexture,
+  signedMove,
+} from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
 import { SEED } from "./Keys.test-support.ts";
 import { Membership } from "./Membership.ts";
@@ -22,7 +30,8 @@ const answered = (exit: Exit.Exit<Revision, unknown>): string =>
     ? `revision ${exit.value}`
     : Option.match(Cause.findErrorOption(exit.cause), {
         onNone: () => "died",
-        onSome: (error) => (Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed"),
+        onSome: (error) =>
+          Predicate.hasProperty(error, "reason") ? `refused ${String(error.reason)}` : "failed",
       });
 
 // M12. Plant: build `Kept` without `sentBy` in `submit` (the right stamp is NoSender); have the memory log drop `sentBy` (the new service fails BadRow).
@@ -50,7 +59,9 @@ it.effect(
         );
       const w = yield* signIn(read, T.W);
       const sender = Result.isSuccess(w) ? w.success : expect.fail("W signs in");
-      const other = Option.getOrUndefined(read.sender(ctx.world(T.W2h).key)) ?? expect.fail("h2's window sender");
+      const other =
+        Option.getOrUndefined(read.sender(ctx.world(T.W2h).key)) ??
+        expect.fail("h2's window sender");
       const next = ctx.world(T.FRESH);
       const rotated = yield* Signed.make(
         Change.Rotated.make({ project: read.id, key: ctx.world(T.W).key, next: next.key }),
@@ -58,11 +69,14 @@ it.effect(
       );
       const before = yield* length();
 
-      expect(answered(yield* Effect.exit(membership.submit(rotated))), "with no stamp").toBe("refused NoSender");
-      expect(yield* length(), "keeps nothing").toBe(before);
-      expect(answered(yield* Effect.exit(membership.submit(rotated, other))), "with h2's window stamp").toBe(
-        "refused OtherSender",
+      expect(answered(yield* Effect.exit(membership.submit(rotated))), "with no stamp").toBe(
+        "refused NoSender",
       );
+      expect(yield* length(), "keeps nothing").toBe(before);
+      expect(
+        answered(yield* Effect.exit(membership.submit(rotated, other))),
+        "with h2's window stamp",
+      ).toBe("refused OtherSender");
       expect(yield* length(), "keeps nothing").toBe(before);
 
       const first = yield* membership.submit(rotated, sender);
@@ -74,18 +88,27 @@ it.effect(
       const viewed = yield* Effect.exit(fresh.view);
       const again = Exit.isSuccess(viewed) ? Option.getOrUndefined(viewed.value) : undefined;
 
-      expect(again === undefined ? viewed : keysHeld(again), "a new service views the same keys").toEqual(
-        keysHeld(project),
-      );
+      expect(
+        again === undefined ? viewed : keysHeld(again),
+        "a new service views the same keys",
+      ).toEqual(keysHeld(project));
 
       const signedIn = yield* signIn(project, T.FRESH);
-      const nextSender = Result.isSuccess(signedIn) ? signedIn.success : expect.fail("the next key signs in");
+      const nextSender = Result.isSuccess(signedIn)
+        ? signedIn.success
+        : expect.fail("the next key signs in");
 
-      expect(nextSender, "the next key signs in as W's sender, with its own key").toEqual({ ...sender, key: next.key });
+      expect(nextSender, "the next key signs in as W's sender, with its own key").toEqual({
+        ...sender,
+        key: next.key,
+      });
 
       const length2 = yield* length();
 
-      expect(yield* membership.submit(rotated, nextSender), "sent again with the next key's sender").toBe(first);
+      expect(
+        yield* membership.submit(rotated, nextSender),
+        "sent again with the next key's sender",
+      ).toBe(first);
       expect(yield* membership.submit(rotated), "sent again with none").toBe(first);
       expect(yield* length(), "the log does not grow").toBe(length2);
 
@@ -123,7 +146,10 @@ it.effect.prop(
         ),
         signedMove(ctx, { _: "revoke", signer: 0, target: 11 }),
       ];
-      const handed = signed.map((each, index) => ({ signed: each, sentBy: stamps[index % stamps.length] }));
+      const handed = signed.map((each, index) => ({
+        signed: each,
+        sentBy: stamps[index % stamps.length],
+      }));
 
       for (const each of handed) {
         yield* membership.submit(each.signed, each.sentBy);

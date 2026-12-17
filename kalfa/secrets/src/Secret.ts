@@ -8,6 +8,7 @@
  * must be the one `secret:<name>` names, so an allowance for another secret gets nothing.
  */
 import { type Context, Effect, Effectable, type Redacted, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import * as Secrets from "./Secrets.ts";
@@ -64,7 +65,10 @@ export const make = <const N extends string, I>(
       }),
   });
 
-  const secret: Secret<N, string, I> = Object.assign(Object.create(declaration), { name, object: Name.object(name) });
+  const secret: Secret<N, string, I> = Object.assign(Object.create(declaration), {
+    name,
+    object: Name.object(name),
+  });
 
   return secret;
 };

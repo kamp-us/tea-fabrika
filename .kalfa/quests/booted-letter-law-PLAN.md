@@ -80,23 +80,17 @@ it("T2928 J14: a begin the journal takes opens exactly its own attempt; one it r
     fc.property(cases, ({ name, model, msg }) => {
       reached.add(name);
       const [next] = applyCell(supervisor, model, msg);
-      const takes =
-        model.journal._tag === "idle" && model.journal.process === msg.process;
+      const takes = model.journal._tag === "idle" && model.journal.process === msg.process;
 
       if (!takes) {
-        expect(
-          next,
-          `${name}: a refused begin is the same object, so complete fails`,
-        ).toBe(model);
+        expect(next, `${name}: a refused begin is the same object, so complete fails`).toBe(model);
         return;
       }
 
       const { _tag: _t, ...fields } = msg;
       const attempt = { ...fields, seq: model.seq + 1 };
       expect(next.journal).toEqual(
-        msg.phase === "fresh"
-          ? { _tag: "checking", attempt }
-          : { _tag: "stepping", attempt },
+        msg.phase === "fresh" ? { _tag: "checking", attempt } : { _tag: "stepping", attempt },
       );
       expect(next.seq).toBe(model.seq + 1);
     }),

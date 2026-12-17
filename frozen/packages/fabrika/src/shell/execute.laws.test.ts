@@ -1,6 +1,7 @@
 import { Duration, Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs, TABLE } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { start, tell } from "../program/program.ts";
@@ -154,7 +155,9 @@ describe("tsh over jobs saved by older code", () => {
         );
         expect(listed).toEqual(
           jobs.flatMap((job, i) =>
-            job.older ? [`[${i + 1}] detached  tally`] : [`[${i + 1}] running   tally`, `      total ${job.add + 1}`],
+            job.older
+              ? [`[${i + 1}] detached  tally`]
+              : [`[${i + 1}] running   tally`, `      total ${job.add + 1}`],
           ),
         );
 
@@ -179,7 +182,14 @@ describe("tsh over jobs saved by older code", () => {
 
   it("a job table saved by older code is never written over, whatever lines tsh runs on it", async () => {
     const lines = fc.array(
-      fc.constantFrom("tally &", "tell %1 add 2", "jobs", "say --text still", "stop %1", "attach %1 &"),
+      fc.constantFrom(
+        "tally &",
+        "tell %1 add 2",
+        "jobs",
+        "say --text still",
+        "stop %1",
+        "attach %1 &",
+      ),
       { minLength: 1, maxLength: 6 },
     );
     await fc.assert(

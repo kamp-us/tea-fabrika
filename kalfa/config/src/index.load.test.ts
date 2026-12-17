@@ -8,6 +8,7 @@
 // sample. Its plants are the ways a load can come back: through a root file, through an inline `import { type ... }`
 // that keeps a module at run time, and through the root entry re-exporting `Cli`.
 import { execFileSync } from "node:child_process";
+
 import { describe, expect, it } from "@effect/vitest";
 
 /** Records each module a fresh Node loads while it imports the file named by its first argument. */

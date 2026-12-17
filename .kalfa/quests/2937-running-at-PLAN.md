@@ -174,11 +174,11 @@ between reads; that is shared texture, not a class.
 
 ## Laws
 
-| Law | Kind | Inputs | Says | Plant: the wrong rule in product code that turns it red |
-|---|---|---|---|---|
+| Law                             | Kind                                                     | Inputs                                         | Says                                                                                                                                                                                                                                                               | Plant: the wrong rule in product code that turns it red                                                                                                                                                                                                                                                                              |
+| ------------------------------- | -------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | H5 one time for a running build | test, `kalfa/ci/src/BuildHostTest.ts`, run on both hosts | generated, `runningHostTexture`, 100 runs each | At every read, each build the reader last saw as `HostRunning` was reported running once, `list(epoch)` and `list(at)` hold it at that same `at`, the `at` never moves, and it lies in the second its first start was called in, no later than that start returned | (al) GitHub: `Translate.hostBuild` dates a running run by `updated_at`: red on G7. (am) memory: `list` answers a running build as `HostRunning` at `DateTime.now`: red. (an) memory: `start` of a running build writes `HostRunning` at `DateTime.now` into state without publishing it: red (H1 stays green, it compares tags only) |
-| H4 tally | test, existing, `MemoryBuildHost.test.ts` | scenario, as today | Every law of `LAWS` ran on the memory host | Leave the `suite` call out: red (unchanged) |
-| G7 tally | test, existing, `GitHubBuildHost.ci.test.ts` | scenario, as today | Every law of `LAWS` ran on the GitHub host | Unchanged |
+| H4 tally                        | test, existing, `MemoryBuildHost.test.ts`                | scenario, as today                             | Every law of `LAWS` ran on the memory host                                                                                                                                                                                                                         | Leave the `suite` call out: red (unchanged)                                                                                                                                                                                                                                                                                          |
+| G7 tally                        | test, existing, `GitHubBuildHost.ci.test.ts`             | scenario, as today                             | Every law of `LAWS` ran on the GitHub host                                                                                                                                                                                                                         | Unchanged                                                                                                                                                                                                                                                                                                                            |
 
 `progress` is a required member, so a runner that leaves it out does not compile; that is the type doing its job, not a law with a plant.
 
@@ -190,15 +190,15 @@ is tried once by the builder, by hand, and reverted.
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/ci/src/BuildHost.ts` | `HostRunning`'s doc: the words in "The shape" | 0 (doc, about 8 lines) |
-| `kalfa/ci/src/BuildHostTest.ts` | header comment names H5 and (al) to (an); `Subject.progress`; `LAWS`; H5 | 0 (test, about 120 lines) |
-| `kalfa/ci/src/BuildHost.test-support.ts` | `runningHostTexture`, `RunningScene`, `runningHostScene` | 0 (test, about 80 lines) |
-| `kalfa/ci/src/MemoryBuildHost.test.ts` | `progress: () => Effect.void`, with why | 0 (test, 2 lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | `progress`: `standIn.touch(ciBranch(build))`, then one `SUITE_POLL`; G7's plant comment names H5 (al) | 0 (test, about 6 lines) |
-| `kalfa/ci/README.md` | line 107: a running build's `at` is its start and does not move; line 115: a `Subject` also says how the host notes progress | 0 (prose, 3 lines) |
-| `kalfa/ci/GLOSSARY.md` | "Host build": one sentence, see "New words" | 0 (prose, 1 line) |
+| File                                             | What changes                                                                                                                 | Product lines expected    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `kalfa/ci/src/BuildHost.ts`                      | `HostRunning`'s doc: the words in "The shape"                                                                                | 0 (doc, about 8 lines)    |
+| `kalfa/ci/src/BuildHostTest.ts`                  | header comment names H5 and (al) to (an); `Subject.progress`; `LAWS`; H5                                                     | 0 (test, about 120 lines) |
+| `kalfa/ci/src/BuildHost.test-support.ts`         | `runningHostTexture`, `RunningScene`, `runningHostScene`                                                                     | 0 (test, about 80 lines)  |
+| `kalfa/ci/src/MemoryBuildHost.test.ts`           | `progress: () => Effect.void`, with why                                                                                      | 0 (test, 2 lines)         |
+| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | `progress`: `standIn.touch(ciBranch(build))`, then one `SUITE_POLL`; G7's plant comment names H5 (al)                        | 0 (test, about 6 lines)   |
+| `kalfa/ci/README.md`                             | line 107: a running build's `at` is its start and does not move; line 115: a `Subject` also says how the host notes progress | 0 (prose, 3 lines)        |
+| `kalfa/ci/GLOSSARY.md`                           | "Host build": one sentence, see "New words"                                                                                  | 0 (prose, 1 line)         |
 
 No product logic is expected to change: both hosts should pass H5 as built (the memory host stamps once in `start`;
 the GitHub host passed G14 after 2542). If H5 is red on a host as built, that is a real bug: the builder fixes it in

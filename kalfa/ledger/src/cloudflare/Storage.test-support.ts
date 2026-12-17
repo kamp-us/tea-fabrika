@@ -8,8 +8,10 @@
 // begins, or at its commit, with a value a law hands it. It records the work the Ledger object hands `waitUntil`, reads the parked waits' and the follows'
 // tables past the platform, and gives the object a Waker that records each wake (ticket 2089), unless a law hands it another.
 import { DatabaseSync } from "node:sqlite";
+
 import type * as cf from "@cloudflare/workers-types";
 import { Effect, Layer } from "effect";
+
 import { type Wake, Waker } from "./Waker.ts";
 
 /** What the platform says to a transaction statement sent through `exec` (R2). */
@@ -49,7 +51,11 @@ export interface StandIn {
   /** Every row of the follows' table, by reader and ref, read past the platform. */
   readonly follows: () => ReadonlyArray<Readonly<Record<string, unknown>>>;
   /** Writes one row of the parked waits' table past the platform, keeping the lower `after`, as a broken build could have left it. */
-  readonly plant: (row: { readonly reader: string; readonly stream: string; readonly after: number }) => void;
+  readonly plant: (row: {
+    readonly reader: string;
+    readonly stream: string;
+    readonly after: number;
+  }) => void;
   /** Writes one row of the follows' table past the platform, as another reader's follow would have left it. */
   readonly plantFollow: (row: {
     readonly reader: string;
@@ -88,7 +94,9 @@ const platformValue = (value: unknown): cf.SqlStorageValue => {
     return value.slice().buffer;
   }
 
-  return typeof value === "string" || typeof value === "number" || value === null ? value : String(value);
+  return typeof value === "string" || typeof value === "number" || value === null
+    ? value
+    : String(value);
 };
 
 const platformRow = (row: Readonly<Record<string, unknown>>): Record<string, cf.SqlStorageValue> =>
@@ -123,7 +131,9 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
     execs += 1;
     queries.push(query);
     fireAt(
-      (point) => (point.at === "exec" && point.n === execs) || (point.at === "query" && point.matching.test(query)),
+      (point) =>
+        (point.at === "exec" && point.n === execs) ||
+        (point.at === "query" && point.matching.test(query)),
     );
 
     if (TRANSACTION_WORDS.test(query)) {
@@ -138,7 +148,10 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
       .prepare(query)
       .all(...bindings)
       .map(platformRow);
-    const cursor: Pick<cf.SqlStorageCursor<Record<string, cf.SqlStorageValue>>, "toArray" | "one" | "columnNames"> = {
+    const cursor: Pick<
+      cf.SqlStorageCursor<Record<string, cf.SqlStorageValue>>,
+      "toArray" | "one" | "columnNames"
+    > = {
       toArray: () => [...rows],
       one: () => {
         const [first] = rows;
@@ -196,7 +209,11 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
   const raw: Pick<cf.DurableObjectState, "storage" | "id" | "waitUntil"> = {
     storage: platform,
     // oxlint-disable-next-line fabrika/no-type-assertions -- edge: a stand-in for the platform's object id, which the Ledger never reads
-    id: { name: "stand-in", toString: () => "stand-in", equals: () => false } as unknown as cf.DurableObjectId,
+    id: {
+      name: "stand-in",
+      toString: () => "stand-in",
+      equals: () => false,
+    } as unknown as cf.DurableObjectId,
     waitUntil: (promise) => {
       handed.push(promise);
     },
@@ -212,8 +229,12 @@ const makeStandIn = (encoding: Encoding = "UTF-8"): StandIn => {
           "SELECT position, stream, revision, id, arrived_at, type, body, metadata FROM ledger_entries ORDER BY position",
         )
         .all(),
-    parked: () => db.prepare("SELECT reader, stream, after FROM ledger_parked ORDER BY reader, stream").all(),
-    follows: () => db.prepare("SELECT reader, ref, stream, after FROM ledger_follows ORDER BY reader, ref").all(),
+    parked: () =>
+      db.prepare("SELECT reader, stream, after FROM ledger_parked ORDER BY reader, stream").all(),
+    follows: () =>
+      db
+        .prepare("SELECT reader, ref, stream, after FROM ledger_follows ORDER BY reader, ref")
+        .all(),
     plant: (row) => {
       db.prepare(
         "INSERT INTO ledger_parked (reader, stream, after) VALUES (?, ?, ?) ON CONFLICT (reader, stream) DO UPDATE SET after = min(after, excluded.after)",

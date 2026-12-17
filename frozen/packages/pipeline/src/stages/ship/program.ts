@@ -1,5 +1,14 @@
-import { defineProgram, flag, input, kind, output, type RefsOf, type Send } from "@kampus/fabrika-old";
+import {
+  defineProgram,
+  flag,
+  input,
+  kind,
+  output,
+  type RefsOf,
+  type Send,
+} from "@kampus/fabrika-old";
 import { Effect, Exit, Schema } from "effect";
+
 import { nameOf } from "../outcome.ts";
 import { drop, queueKind, workQueue } from "../queue.ts";
 import { shipLine } from "../status.ts";
@@ -71,7 +80,8 @@ import { SHIP_NAMES, ShipOutcome } from "./outcome.ts";
 /** A pull request's address. The same pattern the command line took before it was a program. */
 export const PullRequestUrl = Schema.String.check(
   Schema.isPattern(/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/, {
-    message: "not a pull request url: it looks like https://github.com/<owner>/<repo>/pull/<number>",
+    message:
+      "not a pull request url: it looks like https://github.com/<owner>/<repo>/pull/<number>",
   }),
 ).annotate({ description: "https://github.com/<owner>/<repo>/pull/<number>" });
 
@@ -194,11 +204,18 @@ const OUTPUTS = {
     Answer,
     "Write mode, once per ask, and again for each ask again: how its pull request ended, under the ask's id.",
   ),
-  forgot: output(Forget, "Write mode, once per forget: what was kept under that id is gone, and the drop is kept."),
+  forgot: output(
+    Forget,
+    "Write mode, once per forget: what was kept under that id is gone, and the drop is kept.",
+  ),
 };
 
 /** One machine run to its end, and both words about it. */
-const shipped = (ships: RefsOf<ReturnType<typeof shipKind>>, item: Item, send: Send<typeof OUTPUTS>) =>
+const shipped = (
+  ships: RefsOf<ReturnType<typeof shipKind>>,
+  item: Item,
+  send: Send<typeof OUTPUTS>,
+) =>
   toTheEnd(ships, item.id, item.pr).pipe(
     Effect.flatMap(({ outcome }) => {
       const said = { pr: item.pr, outcome, name: nameOf(outcome) };
@@ -275,7 +292,9 @@ export const createShipProgram = (machine = ship) =>
           (text) =>
             itemOf(text).pipe(
               Effect.orDie,
-              Effect.flatMap((item) => (item.kept ? Effect.void : machines.ship.get(item.id).clear)),
+              Effect.flatMap((item) =>
+                item.kept ? Effect.void : machines.ship.get(item.id).clear,
+              ),
             ),
         );
         yield* queue.drained(
@@ -283,7 +302,8 @@ export const createShipProgram = (machine = ship) =>
             {
               pr: ({ value, ack }) => queue.told({ value: textOf(toItem(value)), ack }),
               // An ask is told by its asker, who asks again under its id: it waits on no ack.
-              ask: ({ id, pr }) => queue.told({ value: textOf({ id, pr, kept: true }), ack: Effect.void }),
+              ask: ({ id, pr }) =>
+                queue.told({ value: textOf({ id, pr, kept: true }), ack: Effect.void }),
               // A forget is handled in its turn, after an ask told before it, never before it, and
               // it is not forked: its handler waits only on the queue's saves, never on another
               // asker's pull request in the merge queue. Only an answered ask is forgotten, so no
@@ -293,7 +313,10 @@ export const createShipProgram = (machine = ship) =>
                 drop(machines.queue, (text) => {
                   const item = readItem(text);
                   return Exit.isSuccess(item) && item.value.kept && item.value.id === id;
-                }).pipe(Effect.andThen(machines.ship.get(id).clear), Effect.andThen(send("forgot", { id }))),
+                }).pipe(
+                  Effect.andThen(machines.ship.get(id).clear),
+                  Effect.andThen(send("forgot", { id })),
+                ),
             },
             { until: ["pr"] },
           ),

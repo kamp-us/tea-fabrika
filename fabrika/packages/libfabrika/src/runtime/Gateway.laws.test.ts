@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+
 // P12, fabrika/. The callbacks are real platform duties, not replacement gateway logic.
 // The connection must save attachments and release its turn before calling the Project.
 import { describe, expect, it } from "@effect/vitest";
@@ -8,6 +9,7 @@ import * as Formatter from "effect/Formatter";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import { lineFor } from "../ledger/Log.ts";
@@ -56,7 +58,11 @@ const law = (
       {
         seed: SEED,
         numRuns: 20,
-        examples: [[chosen], [{ ...chosen, id: "failed", after: 0, rev: 7 }], [{ ...chosen, id: "reused", rev: 8 }]],
+        examples: [
+          [chosen],
+          [{ ...chosen, id: "failed", after: 0, rev: 7 }],
+          [{ ...chosen, id: "reused", rev: 8 }],
+        ],
       },
     );
   });
@@ -139,7 +145,9 @@ describe("P12 Connection attachment laws", () => {
         yield* Effect.exit(f.c.frame(request(id)));
         expect
           .soft(f.frames)
-          .toEqual([{ jsonrpc: "2.0", id, error: { code: -32000, message: reason, data: { reason } } }]);
+          .toEqual([
+            { jsonrpc: "2.0", id, error: { code: -32000, message: reason, data: { reason } } },
+          ]);
         expect(f.saved()).toMatchObject({ waits: [] });
         yield* f.c.ring("counter:1/inbox", 1);
         expect(f.frames).toHaveLength(1);
@@ -156,12 +164,15 @@ describe("P12 Connection attachment laws", () => {
 
         const bell = Layer.succeed(Doorbell, {
           ring: (_reader, stream, rev) =>
-            ring(stream, rev).pipe(Effect.mapError((cause) => new LedgerError({ reason: "storage", cause }))),
+            ring(stream, rev).pipe(
+              Effect.mapError((cause) => new LedgerError({ reason: "storage", cause })),
+            ),
         });
 
-        const layer = Layer.mergeAll(RefereeSql.layer(sql), LedgerSql.layer(sql, { reader: "writer" })).pipe(
-          Layer.provide(bell),
-        );
+        const layer = Layer.mergeAll(
+          RefereeSql.layer(sql),
+          LedgerSql.layer(sql, { reader: "writer" }),
+        ).pipe(Layer.provide(bell));
 
         yield* Effect.gen(function* () {
           const referee = yield* Referee;
@@ -201,14 +212,21 @@ describe("P12 Connection attachment laws", () => {
       }
     }),
   );
-  law("p79 plant: a probe must read the runtime timestamp of its exact live session", ({ session, ping }) =>
-    Effect.gen(function* () {
-      const f = yield* setup(() => Effect.succeed({ _tag: "parked" } as const), undefined, session, ping);
-      expect(yield* f.c.probe(session)).toBe(ping);
-      expect(yield* f.c.probe("old-session")).toBeNull();
-      f.save(Attached.cases.new.make({ client: "gateway/session-1", nonce: "fresh" }));
-      expect(yield* f.c.probe(session)).toBeNull();
-    }),
+  law(
+    "p79 plant: a probe must read the runtime timestamp of its exact live session",
+    ({ session, ping }) =>
+      Effect.gen(function* () {
+        const f = yield* setup(
+          () => Effect.succeed({ _tag: "parked" } as const),
+          undefined,
+          session,
+          ping,
+        );
+        expect(yield* f.c.probe(session)).toBe(ping);
+        expect(yield* f.c.probe("old-session")).toBeNull();
+        f.save(Attached.cases.new.make({ client: "gateway/session-1", nonce: "fresh" }));
+        expect(yield* f.c.probe(session)).toBeNull();
+      }),
   );
   law("a ready wait reply cannot answer a new wait that reused its request id", ({ id }) =>
     Effect.gen(function* () {
@@ -263,32 +281,34 @@ describe("P12 Connection attachment laws", () => {
       expect(f.frames).toEqual([]);
     }),
   );
-  law("wait race plant: save after registration loses a ring; holding the turn deadlocks", ({ id, after }) =>
-    Effect.gen(function* () {
-      let ring: Connection["ring"] = () => Effect.void;
-      let read: () => typeof Attached.Type = () => online();
+  law(
+    "wait race plant: save after registration loses a ring; holding the turn deadlocks",
+    ({ id, after }) =>
+      Effect.gen(function* () {
+        let ring: Connection["ring"] = () => Effect.void;
+        let read: () => typeof Attached.Type = () => online();
 
-      const f = yield* setup((stream, after, reader) =>
-        Effect.gen(function* () {
-          expect(reader).toBe("gateway/session-1");
-          expect(read()).toMatchObject({ waits: [{ id, stream, after }] });
-          // Reentrant RPC, before registration returns.
-          yield* ring(stream, after + 1).pipe(
-            Effect.mapError((cause) => new LedgerError({ reason: "storage", cause })),
-          );
+        const f = yield* setup((stream, after, reader) =>
+          Effect.gen(function* () {
+            expect(reader).toBe("gateway/session-1");
+            expect(read()).toMatchObject({ waits: [{ id, stream, after }] });
+            // Reentrant RPC, before registration returns.
+            yield* ring(stream, after + 1).pipe(
+              Effect.mapError((cause) => new LedgerError({ reason: "storage", cause })),
+            );
 
-          return { _tag: "parked" } as const;
-        }),
-      );
+            return { _tag: "parked" } as const;
+          }),
+        );
 
-      ring = f.c.ring;
-      read = f.saved;
-      yield* f.c.frame(request(id, "counter:1/inbox", after));
-      expect(f.frames).toEqual([{ jsonrpc: "2.0", id, result: { rev: after + 1 } }]);
-      expect(f.saved()).toMatchObject({ waits: [] });
-      yield* f.c.ring("counter:1/inbox", 2);
-      expect(f.frames).toHaveLength(1);
-    }),
+        ring = f.c.ring;
+        read = f.saved;
+        yield* f.c.frame(request(id, "counter:1/inbox", after));
+        expect(f.frames).toEqual([{ jsonrpc: "2.0", id, result: { rev: after + 1 } }]);
+        expect(f.saved()).toMatchObject({ waits: [] });
+        yield* f.c.ring("counter:1/inbox", 2);
+        expect(f.frames).toHaveLength(1);
+      }),
   );
   law("p12/p94 plant: a late ready reply must not restore an already answered wait", ({ rev }) =>
     Effect.gen(function* () {
@@ -314,21 +334,23 @@ describe("P12 Connection attachment laws", () => {
       expect(f.saved()).toMatchObject({ waits: [] });
     }),
   );
-  law("p12 plant: ready waits answer now; parked waits survive a reconstructed connection", ({ rev }) =>
-    Effect.gen(function* () {
-      const ready = yield* setup(() => Effect.succeed({ _tag: "ready", rev } as const));
-      yield* ready.c.frame(request(1));
-      expect(ready.frames).toEqual([{ jsonrpc: "2.0", id: 1, result: { rev } }]);
-      expect(ready.saved()).toMatchObject({ waits: [] });
-      const parked = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
-      yield* parked.c.frame(request(2));
-      const fresh = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
-      fresh.save(yield* reread(parked.saved()));
-      yield* fresh.c.wake();
-      yield* fresh.c.ring("counter:1/inbox", rev + 1);
-      expect(fresh.frames).toEqual([{ jsonrpc: "2.0", id: 2, result: { rev: rev + 1 } }]);
-      expect(fresh.saved()).toMatchObject({ waits: [] });
-    }),
+  law(
+    "p12 plant: ready waits answer now; parked waits survive a reconstructed connection",
+    ({ rev }) =>
+      Effect.gen(function* () {
+        const ready = yield* setup(() => Effect.succeed({ _tag: "ready", rev } as const));
+        yield* ready.c.frame(request(1));
+        expect(ready.frames).toEqual([{ jsonrpc: "2.0", id: 1, result: { rev } }]);
+        expect(ready.saved()).toMatchObject({ waits: [] });
+        const parked = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
+        yield* parked.c.frame(request(2));
+        const fresh = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
+        fresh.save(yield* reread(parked.saved()));
+        yield* fresh.c.wake();
+        yield* fresh.c.ring("counter:1/inbox", rev + 1);
+        expect(fresh.frames).toEqual([{ jsonrpc: "2.0", id: 2, result: { rev: rev + 1 } }]);
+        expect(fresh.saved()).toMatchObject({ waits: [] });
+      }),
   );
   law("attachment plant: enforce 64 waits and the encoded 16384-byte cap", ({ ids: longIds }) =>
     Effect.gen(function* () {
@@ -337,10 +359,14 @@ describe("P12 Connection attachment laws", () => {
 
         for (const id of ids) {
           yield* f.c.frame(request(id));
-          expect(new TextEncoder().encode(Formatter.formatJson(f.saved())).length).toBeLessThanOrEqual(16384);
+          expect(
+            new TextEncoder().encode(Formatter.formatJson(f.saved())).length,
+          ).toBeLessThanOrEqual(16384);
         }
 
-        expect(Arr.some(f.frames, (frame) => Str.includes("too_many_waits")(JSON.stringify(frame)))).toBe(true);
+        expect(
+          Arr.some(f.frames, (frame) => Str.includes("too_many_waits")(JSON.stringify(frame))),
+        ).toBe(true);
 
         if (ids.length === 65) {
           expect(f.frames).toHaveLength(1);
@@ -351,46 +377,48 @@ describe("P12 Connection attachment laws", () => {
       }
     }),
   );
-  law("p15 busy plant: save busy before RPC, keep it until installed, close 1012 on wake", ({ id }) =>
-    Effect.gen(function* () {
-      const entered = yield* Deferred.make<void>();
-      const release = yield* Deferred.make<void>();
-      let busyRead: () => typeof Attached.Type = () => online();
+  law(
+    "p15 busy plant: save busy before RPC, keep it until installed, close 1012 on wake",
+    ({ id }) =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let busyRead: () => typeof Attached.Type = () => online();
 
-      const f = yield* setup(
-        () => Effect.succeed({ _tag: "parked" } as const),
-        () =>
-          Effect.gen(function* () {
-            expect(busyRead()).toMatchObject({ busy: true });
-            yield* Deferred.succeed(entered, undefined);
-            yield* Deferred.await(release);
+        const f = yield* setup(
+          () => Effect.succeed({ _tag: "parked" } as const),
+          () =>
+            Effect.gen(function* () {
+              expect(busyRead()).toMatchObject({ busy: true });
+              yield* Deferred.succeed(entered, undefined);
+              yield* Deferred.await(release);
 
-            return Answer.cases.ok.make({ result: { _tag: "accepted", rev: 1, pos: 1 } });
-          }),
-      );
+              return Answer.cases.ok.make({ result: { _tag: "accepted", rev: 1, pos: 1 } });
+            }),
+        );
 
-      busyRead = f.saved;
+        busyRead = f.saved;
 
-      const pending = yield* Effect.forkChild(
-        f.c.frame(
-          Formatter.formatJson({
-            jsonrpc: "2.0",
-            id,
-            method: "process.send",
-            params: {},
-          }),
-        ),
-      );
+        const pending = yield* Effect.forkChild(
+          f.c.frame(
+            Formatter.formatJson({
+              jsonrpc: "2.0",
+              id,
+              method: "process.send",
+              params: {},
+            }),
+          ),
+        );
 
-      yield* Deferred.await(entered);
-      const wake = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
-      wake.save(yield* reread(f.saved()));
-      yield* wake.c.wake();
-      expect(wake.closes).toEqual([1012]);
-      yield* Deferred.succeed(release, undefined);
-      yield* Fiber.join(pending);
-      expect(f.saved()).toMatchObject({ busy: false });
-      expect(f.frames).toHaveLength(1);
-    }),
+        yield* Deferred.await(entered);
+        const wake = yield* setup(() => Effect.succeed({ _tag: "parked" } as const));
+        wake.save(yield* reread(f.saved()));
+        yield* wake.c.wake();
+        expect(wake.closes).toEqual([1012]);
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(pending);
+        expect(f.saved()).toMatchObject({ busy: false });
+        expect(f.frames).toHaveLength(1);
+      }),
   );
 });

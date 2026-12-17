@@ -57,7 +57,8 @@ export interface Facts {
 }
 
 /** Facts in one small number, as the table holds them: width, class, then `vs`. */
-export const pack = (f: Facts): number => f.width | (CLASSES.indexOf(f.class) << 2) | (f.vs ? 1 << 6 : 0);
+export const pack = (f: Facts): number =>
+  f.width | (CLASSES.indexOf(f.class) << 2) | (f.vs ? 1 << 6 : 0);
 
 const unpack = (n: number): Facts => ({
   width: n & 3,
@@ -70,7 +71,9 @@ const unpack = (n: number): Facts => ({
 // U+10FFFF, in order.
 
 /** The runs of a table's text: where each starts, and its facts. */
-const runsOf = (text: string): { readonly starts: readonly number[]; readonly facts: readonly Facts[] } => {
+const runsOf = (
+  text: string,
+): { readonly starts: readonly number[]; readonly facts: readonly Facts[] } => {
   const starts: number[] = [];
   const facts: Facts[] = [];
   let at = 0;

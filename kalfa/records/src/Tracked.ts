@@ -2,7 +2,16 @@
  * The files git tracks, read through a service, so a check never starts git itself and a law hands in
  * a list. `layer` answers `git ls-files -s` run in the working folder.
  */
-import { Context, Effect, FileSystem, Layer, Path, type PlatformError, Schema, Stream } from "effect";
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  type PlatformError,
+  Schema,
+  Stream,
+} from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 /**
@@ -20,10 +29,13 @@ interface Entry {
  *
  * @category errors
  */
-class GitError extends Schema.TaggedError<GitError, { readonly brand: unique symbol }>()("GitError", {
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+class GitError extends Schema.TaggedError<GitError, { readonly brand: unique symbol }>()(
+  "GitError",
+  {
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 /**
  * The tracked files, sorted by path.
@@ -44,7 +56,10 @@ export class Tracked extends Context.Service<
         const handle = yield* spawner.spawn(ChildProcess.make("git", ["ls-files", "-s", "-z"]));
 
         const [out, code] = yield* Effect.all(
-          [Stream.mkString(Stream.decodeText(Stream.drainFork(handle.stdout, handle.stderr))), handle.exitCode],
+          [
+            Stream.mkString(Stream.decodeText(Stream.drainFork(handle.stdout, handle.stderr))),
+            handle.exitCode,
+          ],
           { concurrency: 2 },
         );
 
@@ -60,7 +75,9 @@ export class Tracked extends Context.Service<
             const mode = entry.slice(0, entry.indexOf(" "));
 
             // 160000 is a submodule: a folder, not a file to read.
-            return mode === "160000" ? [] : [{ path: entry.slice(tab + 1), symlink: mode === "120000" }];
+            return mode === "160000"
+              ? []
+              : [{ path: entry.slice(tab + 1), symlink: mode === "120000" }];
           })
           .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       }).pipe(

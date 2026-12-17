@@ -6,10 +6,12 @@
 // Ticket 2997: a save writes only the checkpoint rows whose text differs. Temp triggers log each row the
 // database writes, and a row oracle from the old and new text says which rows those must be.
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Order, Result, Schema } from "effect";
 import * as Arr from "effect/Array";
+
 import { processId } from "../Id.test-support.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -27,7 +29,15 @@ const NAME = "counter:1";
 const small = (maximum: number) => Schema.Int.check(Schema.isBetween({ minimum: 0, maximum }));
 
 /** The journal row: none, in a state where the runner does the program's work, in recovery, or text that is not JSON. */
-const JournalRow = Schema.Literals(["none", "idle", "checking", "stepping", "restarting", "writing_dead", "not_json"]);
+const JournalRow = Schema.Literals([
+  "none",
+  "idle",
+  "checking",
+  "stepping",
+  "restarting",
+  "writing_dead",
+  "not_json",
+]);
 
 /** Generator (h): one checkpoint save, with or without an account, over a journal row. */
 const Save = Schema.Struct({
@@ -64,7 +74,9 @@ const account = (flags: Array<boolean | undefined>): Accounting => ({
 
 /** Writes the journal row as a recovery store saves it, or removes it. */
 const writeJournal = (sql: Sql, state: typeof JournalRow.Type) => {
-  sql.exec("CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  );
   sql.exec("DELETE FROM process_recovery");
 
   if (state === "not_json") {
@@ -86,15 +98,19 @@ const memory = Effect.acquireRelease(
 const storeOver = Effect.fnUntraced(function* (sql: Sql, accounting: Accounting | undefined) {
   const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
   const context = yield* Layer.build(
-    ProcessStore.layer(sql, accounting === undefined ? { process: PID } : { process: PID, accounting }).pipe(
-      Layer.provide(LedgerSql.layer(sql, { reader: PID }).pipe(Layer.provide(quiet))),
-    ),
+    ProcessStore.layer(
+      sql,
+      accounting === undefined ? { process: PID } : { process: PID, accounting },
+    ).pipe(Layer.provide(LedgerSql.layer(sql, { reader: PID }).pipe(Layer.provide(quiet)))),
   );
 
   return Context.get(context, ProcessStore);
 });
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) }, timeout: 120_000 };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) },
+  timeout: 120_000,
+};
 
 /** Makes each save on a charged and a free store over the same rows, and checks what it read and answered. */
 const checkSaves = Effect.fnUntraced(function* (saves: ReadonlyArray<typeof Save.Type>) {
@@ -113,13 +129,24 @@ const checkSaves = Effect.fnUntraced(function* (saves: ReadonlyArray<typeof Save
 
     const exit = yield* Effect.exit(
       (save.account ? charged : free).save(
-        { saved: { v: 1, build: "test", model: { count: save.count }, after: 0 }, turn: null, cmds: [] },
-        Arr.map(Arr.dedupe(save.placed), (n) => ({ id: `letter_${i}_${n}`, rev: n + 1, pos: n + 1 })),
+        {
+          saved: { v: 1, build: "test", model: { count: save.count }, after: 0 },
+          turn: null,
+          cmds: [],
+        },
+        Arr.map(Arr.dedupe(save.placed), (n) => ({
+          id: `letter_${i}_${n}`,
+          rev: n + 1,
+          pos: n + 1,
+        })),
       ),
     );
 
     if (save.account && Result.isFailure(expected)) {
-      expect(Exit.isFailure(exit), `save ${i + 1} with an account over a journal that is not JSON fails`).toBe(true);
+      expect(
+        Exit.isFailure(exit),
+        `save ${i + 1} with an account over a journal that is not JSON fails`,
+      ).toBe(true);
 
       if (Exit.isFailure(exit)) {
         expect(Cause.squash(exit.cause)).toMatchObject({ _tag: "LedgerError", reason: "bad_row" });
@@ -128,7 +155,10 @@ const checkSaves = Effect.fnUntraced(function* (saves: ReadonlyArray<typeof Save
       continue;
     }
 
-    expect(Exit.isSuccess(exit), `save ${i + 1} (journal ${save.journal}) answers: ${String(exit)}`).toBe(true);
+    expect(
+      Exit.isSuccess(exit),
+      `save ${i + 1} (journal ${save.journal}) answers: ${String(exit)}`,
+    ).toBe(true);
 
     if (save.account) {
       expect(flags.length, `save ${i + 1} was charged`).toBeGreaterThan(0);
@@ -248,14 +278,17 @@ const smallWhole = (pick: number) =>
   );
 
 /** A split pad with multibyte text up front and an ASCII tail well inside the last part. */
-const longSplit = (width: number, pick: number) => "é€😀" + "x".repeat(width + 64 + pick - OVERHEAD - 4);
+const longSplit = (width: number, pick: number) =>
+  "é€😀" + "x".repeat(width + 64 + pick - OVERHEAD - 4);
 
 /** `longSplit`, one part longer: three parts. */
-const threeSplit = (width: number, pick: number) => "é€😀" + "x".repeat(2 * width + 64 + pick - OVERHEAD - 4);
+const threeSplit = (width: number, pick: number) =>
+  "é€😀" + "x".repeat(2 * width + 64 + pick - OVERHEAD - 4);
 
 const isWhole = (pad: string, width: number) => OVERHEAD + pad.length <= width;
 
-const isLongSplit = (pad: string, width: number) => OVERHEAD + pad.length >= width + 64 && /[xy]{16}$/.test(pad);
+const isLongSplit = (pad: string, width: number) =>
+  OVERHEAD + pad.length >= width + 64 && /[xy]{16}$/.test(pad);
 
 const flip = (char: string) => (char === "x" ? "y" : "x");
 
@@ -263,11 +296,22 @@ const flip = (char: string) => (char === "x" ? "y" : "x");
 type Aim = { readonly prep: string | undefined; readonly target: string };
 
 /** What a step saves to reach its class from the pad saved before it, and the pad the process before it holds. */
-const aim = (step: typeof Step2997.Type, old: string | undefined, previous: string | undefined, width: number): Aim => {
+const aim = (
+  step: typeof Step2997.Type,
+  old: string | undefined,
+  previous: string | undefined,
+  width: number,
+): Aim => {
   const pick = step.pick;
   // Keeps the old pad when it fits the class; otherwise a first save writes one that does.
-  const over = (fits: (pad: string) => boolean, make: () => string, next: (base: string) => string): Aim =>
-    old !== undefined && fits(old) ? { prep: undefined, target: next(old) } : { prep: make(), target: next(make()) };
+  const over = (
+    fits: (pad: string) => boolean,
+    make: () => string,
+    next: (base: string) => string,
+  ): Aim =>
+    old !== undefined && fits(old)
+      ? { prep: undefined, target: next(old) }
+      : { prep: make(), target: next(make()) };
   const whole = (pad: string) => isWhole(pad, width);
   const split = (pad: string) => isLongSplit(pad, width);
   const made = () => smallWhole(pick);
@@ -280,7 +324,11 @@ const aim = (step: typeof Step2997.Type, old: string | undefined, previous: stri
     case "same_whole":
       return over(whole, made, (base) => base);
     case "split_resized":
-      return over(split, long, (base) => [base + "x".repeat(by), base.slice(0, -by), made()][pick % 3] ?? base);
+      return over(
+        split,
+        long,
+        (base) => [base + "x".repeat(by), base.slice(0, -by), made()][pick % 3] ?? base,
+      );
     case "same_split":
       return over(split, long, (base) => base);
     case "split_last_changed":
@@ -311,7 +359,8 @@ const aim = (step: typeof Step2997.Type, old: string | undefined, previous: stri
     }
     case "three_parts": {
       // Two parts grown to three (even pick), or three shrunk to two (odd pick).
-      const [start, end] = pick % 2 === 0 ? [long(), threeSplit(width, pick)] : [threeSplit(width, pick), long()];
+      const [start, end] =
+        pick % 2 === 0 ? [long(), threeSplit(width, pick)] : [threeSplit(width, pick), long()];
       const count = (pad: string) => partsOf(encodeText(checkpointOf(pad)), width).length;
 
       return {
@@ -323,7 +372,12 @@ const aim = (step: typeof Step2997.Type, old: string | undefined, previous: stri
 };
 
 /** Whether a target save landed in the class it aimed at, read from its old and new text. */
-const reached = (step: typeof Step2997.Type, old: string | undefined, next: string, width: number): boolean => {
+const reached = (
+  step: typeof Step2997.Type,
+  old: string | undefined,
+  next: string,
+  width: number,
+): boolean => {
   const oldParts = old === undefined ? [] : partsOf(old, width);
   const nextParts = partsOf(next, width);
   const sameBytes = old !== undefined && utf8(old) === utf8(next);
@@ -352,7 +406,12 @@ const reached = (step: typeof Step2997.Type, old: string | undefined, next: stri
     case "multibyte_boundary":
       return nextParts.length > 1 && nextParts[0] === width - 1 + (step.pick % 2);
     case "three_parts":
-      return Arr.join(Arr.map(Arr.sort([oldParts.length, nextParts.length], Order.Number), String), ",") === "2,3";
+      return (
+        Arr.join(
+          Arr.map(Arr.sort([oldParts.length, nextParts.length], Order.Number), String),
+          ",",
+        ) === "2,3"
+      );
   }
 };
 
@@ -393,12 +452,19 @@ const checkpointTextRead = (answers: ReadonlyArray<Answer>) =>
     0,
     (total, { rows }) =>
       Arr.reduce(rows, total, (sum, row) =>
-        Arr.reduce(Object.values(row), sum, (inner, value) => inner + (typeof value === "string" ? utf8(value) : 0)),
+        Arr.reduce(
+          Object.values(row),
+          sum,
+          (inner, value) => inner + (typeof value === "string" ? utf8(value) : 0),
+        ),
       ),
   );
 
 /** The rows a checkpoint text leaves: the head's value, and the parts' texts when it splits. */
-const rowsOf = (text: string, width: number): { readonly head: string; readonly parts: ReadonlyArray<string> } => {
+const rowsOf = (
+  text: string,
+  width: number,
+): { readonly head: string; readonly parts: ReadonlyArray<string> } => {
   const lengths = partsOf(text, width);
 
   if (lengths.length <= 1) {
@@ -407,7 +473,10 @@ const rowsOf = (text: string, width: number): { readonly head: string; readonly 
 
   const ends = Arr.scan(lengths, 0, (end, length) => end + length);
 
-  return { head: "", parts: Arr.map(lengths, (length, i) => text.slice(ends[i] ?? 0, (ends[i] ?? 0) + length)) };
+  return {
+    head: "",
+    parts: Arr.map(lengths, (length, i) => text.slice(ends[i] ?? 0, (ends[i] ?? 0) + length)),
+  };
 };
 
 /** One row the database wrote, as the temp triggers log it. */
@@ -415,7 +484,12 @@ const rowKey = (table: string, op: string, process: string, part: number | undef
   `${table} ${op} ${process} ${part === undefined ? "head" : String(part)}`;
 
 /** The row oracle: the rows one save must write, from the old and new text, sorted. */
-const rowsWritten = (process: string, old: string | undefined, next: string, width: number): ReadonlyArray<string> => {
+const rowsWritten = (
+  process: string,
+  old: string | undefined,
+  next: string,
+  width: number,
+): ReadonlyArray<string> => {
   const before = old === undefined ? undefined : rowsOf(old, width);
   const after = rowsOf(next, width);
   const head =
@@ -457,7 +531,12 @@ const LOG = [
 /** The rows the log holds, sorted, and an empty log after. */
 const takeWritten = (raw: Sql): ReadonlyArray<string> => {
   const rows = Arr.map(raw.exec("SELECT tbl, op, process, part FROM written"), (row) =>
-    rowKey(String(row.tbl), String(row.op), String(row.process), row.part === null ? undefined : Number(row.part)),
+    rowKey(
+      String(row.tbl),
+      String(row.op),
+      String(row.process),
+      row.part === null ? undefined : Number(row.part),
+    ),
   );
   raw.exec("DELETE FROM written");
 
@@ -469,7 +548,10 @@ type Law = "L1" | "L2" | "L3" | "T2997 L1" | "T2997 L2" | "T2997 L3" | "T2996 L2
 const logsRows = (law: Law) => law.startsWith("T2997");
 
 /** Runs each step's saves on a charged and a free store over the same rows, and checks one law on every save. */
-const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step2997.Type>, law: Law) {
+const checkSteps = Effect.fnUntraced(function* (
+  steps: ReadonlyArray<typeof Step2997.Type>,
+  law: Law,
+) {
   const raw = nodeSql(yield* memory);
   const answers: Array<Answer> = [];
   const charges: Array<Charge> = [];
@@ -526,7 +608,10 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
         expect(charges[0], `the checkpoint charge at ${label}`).toEqual({
           operation: "checkpoint",
           writes: oldText === text ? 0 : 1,
-          bytes: utf8(text) - (oldText === undefined ? 0 : utf8(oldText)) + (oldText === undefined ? utf8(process) : 0),
+          bytes:
+            utf8(text) -
+            (oldText === undefined ? 0 : utf8(oldText)) +
+            (oldText === undefined ? utf8(process) : 0),
         });
       }
 
@@ -556,7 +641,9 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
       }
 
       if (law === "T2997 L2") {
-        expect(written, `rows written at ${label}`).toEqual(rowsWritten(process, oldText, text, width));
+        expect(written, `rows written at ${label}`).toEqual(
+          rowsWritten(process, oldText, text, width),
+        );
 
         const [head] = raw.exec("SELECT checkpoint FROM process_state WHERE process=?", process);
         const parts = raw.exec(
@@ -570,9 +657,10 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
       }
 
       if (law === "T2997 L3" && step.account) {
-        expect(charges[0]?.writes, `the checkpoint charge's writes at ${label}, after rows ${written.join("; ")}`).toBe(
-          written.length > 0 ? 1 : 0,
-        );
+        expect(
+          charges[0]?.writes,
+          `the checkpoint charge's writes at ${label}, after rows ${written.join("; ")}`,
+        ).toBe(written.length > 0 ? 1 : 0);
       }
     }
 
@@ -580,20 +668,33 @@ const checkSteps = Effect.fnUntraced(function* (steps: ReadonlyArray<typeof Step
   });
 
   /** A step's saves in the current process, with the checks that it reached its class and split as the rule says. */
-  const play = Effect.fnUntraced(function* (step: typeof Step2997.Type, index: number, aimed: Aim, width: number) {
+  const play = Effect.fnUntraced(function* (
+    step: typeof Step2997.Type,
+    index: number,
+    aimed: Aim,
+    width: number,
+  ) {
     if (aimed.prep !== undefined) {
       yield* saveOne(step, index, aimed.prep, 0);
     }
 
     const { oldText, text } = yield* saveOne(step, index, aimed.target, step.letters);
-    expect(reached(step, oldText, text, width), `class ${step.reach} reached at step ${index + 1}`).toBe(true);
+    expect(
+      reached(step, oldText, text, width),
+      `class ${step.reach} reached at step ${index + 1}`,
+    ).toBe(true);
 
     // The rows hold the split the test expects, so a drift in the width rule fails here, not silently.
     const [head] = raw.exec("SELECT checkpoint FROM process_state WHERE process=?", process);
-    const rows = raw.exec("SELECT checkpoint FROM process_checkpoint_parts WHERE process=? ORDER BY part", process);
+    const rows = raw.exec(
+      "SELECT checkpoint FROM process_checkpoint_parts WHERE process=? ORDER BY part",
+      process,
+    );
     const expected = partsOf(text, width);
     expect(
-      expected.length > 1 ? Arr.map(rows, (row) => String(row.checkpoint).length) : [String(head?.checkpoint).length],
+      expected.length > 1
+        ? Arr.map(rows, (row) => String(row.checkpoint).length)
+        : [String(head?.checkpoint).length],
       `the store's parts at step ${index + 1}`,
     ).toEqual(expected);
   });
@@ -687,7 +788,12 @@ const charged = (reach: typeof Reach.Type, pick: number): typeof Step.Type => ({
 // Review of PR 2995: two processes holding the same text. A compare or a size read that forgets
 // its process meets the other process's rows; drawn runs rarely gave two processes one text.
 const sharedWhole = [charged("first", 5), charged("first", 5), charged("same_whole", 5)];
-const sharedSplit = [charged("first", 5), charged("same_split", 5), charged("first", 5), charged("same_split", 5)];
+const sharedSplit = [
+  charged("first", 5),
+  charged("same_split", 5),
+  charged("first", 5),
+  charged("same_split", 5),
+];
 
 it.effect("scenario: T2906 L2 and L3, two processes with the same whole text", () =>
   Effect.gen(function* () {

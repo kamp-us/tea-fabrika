@@ -1,50 +1,7 @@
 {
   // The lead tooling's shared type-check settings. Each skill's `scripts/` is a package that owns its typecheck
-  // (monorepo M7): its own tsconfig.json extends this one and narrows `include` to its own files, and inherits the Effect
-  // checks below and the `exclude` list. Nothing type-checks this file's own `include` any more; the glob stays because
-  // the ratchet reads the list only beside it.
-  //
-  // The files that do not pass yet are in `exclude`, and that list only shrinks:
-  // `fabrika/apps/fabrika/src/exam/ratchet.ts` fails CI on a line added to it (ticket 2358). When you fix a file, delete
-  // its line. To pass a new file, fix the file; do not add it to the list.
-  // The ratchet reads this file after stripping whole-line `//` comments and nothing else, so keep every comment on
-  // its own line, never after a value. It also refuses a file whose `include` lacks `skills/**/*.ts` or whose `extends`
-  // is not `../tsconfig.base.json`, since the list would then be somewhere it does not read.
-  "extends": "../tsconfig.base.json",
-  "compilerOptions": {
-    "plugins": [
-      {
-        "name": "@effect/language-service",
-        // Tooling scripts are programs, so they import Effect from the barrel, as 0577 has programs do
-        // (call 2 of .kalfa/quests/effect-sweep-PLAN.md).
-        "barrelImportPackages": ["effect"],
-        "diagnosticSeverity": { "preferBarrelImport": "error" },
-        // Effect checks locked at error where they reached zero (ticket 1075, slices E4 to E25).
-        // The globs read from this folder. One entry per set of folders; its comment names its checks.
-        "overrides": [
-          // Whole package: schemaNumber (E4), preferTypedSchemaDecoder (E5),
-          // schemaClassMissingBrand (E6), unnecessaryArrowBlock (E8), catchToOrElseSucceed (E9),
-          // instanceOfSchema (E10), unnecessaryFailYieldableError (E19), multipleCatchTag (E21),
-          // runOfExitToRunExit (E25).
-          {
-            "include": ["**/*.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "schemaNumber": "error",
-                "preferTypedSchemaDecoder": "error",
-                "schemaClassMissingBrand": "error",
-                "unnecessaryArrowBlock": "error",
-                "catchToOrElseSucceed": "error",
-                "instanceOfSchema": "error",
-                "unnecessaryFailYieldableError": "error",
-                "multipleCatchTag": "error",
-                "runOfExitToRunExit": "error"
-              }
-            }
-          }
-        ]
-      }
-    ]
-  },
+  // (monorepo M7): its own tsconfig.json extends this one and narrows `include` to its own files. Nothing type-checks
+  // this file's own `include` any more.
+  "extends": "@kalfa/quality/tsconfig",
   "include": ["raw.d.ts", "skills/**/*.ts"]
 }

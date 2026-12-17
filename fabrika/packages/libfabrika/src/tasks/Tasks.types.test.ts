@@ -11,6 +11,7 @@ import type * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Layer from "effect/Layer";
 import type * as Stream from "effect/Stream";
+
 import type { ProcessId } from "../ProcessId.ts";
 import type { Rev } from "../Rev.ts";
 import type { Collection, Executor, Task, Recorded, Request, Result } from "./Task.ts";
@@ -26,9 +27,18 @@ it("type: L9 the contract speaks only the tasks module's types and errors, and t
   // The five calls, as the contract writes them. A ledger type or error in any of them fails here.
   expectTypeOf<Context.Service.Shape<typeof Tasks>>().toEqualTypeOf<{
     readonly forProcess: (process: typeof ProcessId.Type) => Stream.Stream<Task, TasksError>;
-    readonly forTarget: (key: string) => Effect.Effect<{ tasks: ReadonlyArray<Task>; rev: Rev }, TasksError>;
-    readonly request: (request: Request, recorded: Recorded) => Effect.Effect<TasksFront.Receipt, TasksError>;
-    readonly take: (id: string, executor: Executor, recorded: Recorded) => Effect.Effect<TasksFront.Taken, TasksError>;
+    readonly forTarget: (
+      key: string,
+    ) => Effect.Effect<{ tasks: ReadonlyArray<Task>; rev: Rev }, TasksError>;
+    readonly request: (
+      request: Request,
+      recorded: Recorded,
+    ) => Effect.Effect<TasksFront.Receipt, TasksError>;
+    readonly take: (
+      id: string,
+      executor: Executor,
+      recorded: Recorded,
+    ) => Effect.Effect<TasksFront.Taken, TasksError>;
     readonly started: (
       id: string,
       execution: string,

@@ -4,8 +4,20 @@
 // `GitHubBuildHost.changes.test.ts`, and the laws that run it under CI's shared suite or CI itself (G7, R3, G8, G10) in `GitHubBuildHost.ci.test.ts`. In memory, on every pull request.
 import { expect, it } from "@effect/vitest";
 import { GitHub } from "@kalfa/github";
-import { Array as Arr, DateTime, Effect, Exit, Fiber, Layer, Option, Predicate, Schema, type Tracer } from "effect";
+import {
+  Array as Arr,
+  DateTime,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Schema,
+  type Tracer,
+} from "effect";
 import { TestClock } from "effect/testing";
+
 import type { BuildId } from "../Build.ts";
 import { asBuildId, buildText, toCommit } from "../BuildHost.test-support.ts";
 import { BuildHost, HostCanceled, HostEnded, HostRunning } from "../BuildHost.ts";
@@ -65,9 +77,13 @@ it.effect.prop(
         yield* standIn.hold(onBranch, `refs/heads/${drawn.word}`);
         yield* standIn.hold(onCandidate, "refs/kalfa/candidates/7");
 
-        const plain = yield* Effect.forEach([onBranch, onCandidate, onNone], (commit) => host.holds(commit), {
-          concurrency: 1,
-        });
+        const plain = yield* Effect.forEach(
+          [onBranch, onCandidate, onNone],
+          (commit) => host.holds(commit),
+          {
+            concurrency: 1,
+          },
+        );
 
         const troubled = [];
 
@@ -88,7 +104,9 @@ it.effect.prop(
 
       for (const [index, { each, exit }] of seen.troubled.entries()) {
         if (each.answer === false) {
-          expect(Exit.isSuccess(exit) ? exit.value : "failed", `(i) ${each.label} is false`).toBe(false);
+          expect(Exit.isSuccess(exit) ? exit.value : "failed", `(i) ${each.label} is false`).toBe(
+            false,
+          );
         } else {
           expect(
             Exit.isFailure(exit) ? failedTag(Arr.getUnsafe(spans, index)) : "answered",
@@ -183,7 +201,8 @@ it.effect.prop(
       );
 
       const runsOn = (build: BuildId) =>
-        seen.runs.filter((run) => run.head_branch === ciBranch(build) && run.event === "push").length;
+        seen.runs.filter((run) => run.head_branch === ciBranch(build) && run.event === "push")
+          .length;
 
       const refFor = (build: BuildId) => seen.refs.get(`refs/heads/${ciBranch(build)}`);
 
@@ -192,25 +211,40 @@ it.effect.prop(
         expect(runsOn(build), `(j) and one run`).toBe(1);
       }
 
-      expect(Exit.isSuccess(seen.exits.sameExit), "(k) a branch of CI's at the same commit is found").toBe(true);
+      expect(
+        Exit.isSuccess(seen.exits.sameExit),
+        "(k) a branch of CI's at the same commit is found",
+      ).toBe(true);
       expect(runsOn(same), "(k) and no run is started for it").toBe(0);
-      expect(Exit.isFailure(seen.exits.movedExit), "(k) a branch of CI's at another commit fails").toBe(true);
+      expect(
+        Exit.isFailure(seen.exits.movedExit),
+        "(k) a branch of CI's at another commit fails",
+      ).toBe(true);
       expect(refFor(moved), "(k) and stays where it was").toBe(other);
-      expect(Exit.isSuccess(seen.exits.deletedExit), "(k) a deleted branch whose run is kept is found").toBe(true);
+      expect(
+        Exit.isSuccess(seen.exits.deletedExit),
+        "(k) a deleted branch whose run is kept is found",
+      ).toBe(true);
       expect(
         seen.made.filter((ref) => ref === `refs/heads/${ciBranch(deleted)}`).length,
         "(k) and is not made again",
       ).toBe(1);
       expect(refFor(deleted), "(k) so it stays deleted").toBe(undefined);
-      expect(refFor(pushOnly), "(k) a run of another event on CI's branch is not the build: its branch is made").toBe(
-        commit,
-      );
+      expect(
+        refFor(pushOnly),
+        "(k) a run of another event on CI's branch is not the build: its branch is made",
+      ).toBe(commit);
       expect(runsOn(pushOnly), "(k) and its push run started").toBe(1);
-      expect(Exit.isFailure(seen.exits.refusedExit), "(l) a push GitHub refuses for another reason fails").toBe(true);
+      expect(
+        Exit.isFailure(seen.exits.refusedExit),
+        "(l) a push GitHub refuses for another reason fails",
+      ).toBe(true);
       expect(refFor(refused), "(l) and makes no branch").toBe(undefined);
 
       // The span of each start says whether the build was found, and the run's id exactly when it was: the one place the link is kept before 2165.
-      const starts = watch.spans.filter((span) => span.name === "ci.github.start").map(ciAttributes);
+      const starts = watch.spans
+        .filter((span) => span.name === "ci.github.start")
+        .map(ciAttributes);
 
       for (const span of starts) {
         const branch = String(span["vcs.ref.head.name"]);
@@ -246,12 +280,42 @@ it.effect.prop(
 
       // The plan's class (p), by kind: where each run was created and when it last changed, and whether list gives it.
       const kinds = [
-        { created: sinceMillis - lookback - offset(0), updated: sinceMillis + offset(1), ours: true, given: false },
-        { created: sinceMillis - lookback + offset(2), updated: sinceMillis - offset(3), ours: true, given: false },
-        { created: sinceMillis - lookback + offset(4), updated: sinceMillis, ours: true, given: true },
-        { created: sinceMillis - lookback + offset(5), updated: sinceMillis + offset(0), ours: true, given: true },
-        { created: sinceMillis + offset(1), updated: sinceMillis + offset(1) + offset(2), ours: true, given: true },
-        { created: sinceMillis - offset(3), updated: sinceMillis + offset(4), ours: false, given: false },
+        {
+          created: sinceMillis - lookback - offset(0),
+          updated: sinceMillis + offset(1),
+          ours: true,
+          given: false,
+        },
+        {
+          created: sinceMillis - lookback + offset(2),
+          updated: sinceMillis - offset(3),
+          ours: true,
+          given: false,
+        },
+        {
+          created: sinceMillis - lookback + offset(4),
+          updated: sinceMillis,
+          ours: true,
+          given: true,
+        },
+        {
+          created: sinceMillis - lookback + offset(5),
+          updated: sinceMillis + offset(0),
+          ours: true,
+          given: true,
+        },
+        {
+          created: sinceMillis + offset(1),
+          updated: sinceMillis + offset(1) + offset(2),
+          ours: true,
+          given: true,
+        },
+        {
+          created: sinceMillis - offset(3),
+          updated: sinceMillis + offset(4),
+          ours: false,
+          given: false,
+        },
         // A run of another event on CI's branch, in the window: never the build.
         {
           created: sinceMillis - offset(5),
@@ -299,9 +363,13 @@ it.effect.prop(
         return {
           wanted,
           listed,
-          asked: (yield* sentTo(Routes.ListRuns.route)).filter((each) => each.query["created"] !== undefined),
+          asked: (yield* sentTo(Routes.ListRuns.route)).filter(
+            (each) => each.query["created"] !== undefined,
+          ),
         };
-      }).pipe(Effect.provide(world({ pageSize: drawn.pageSize, lookback: `${drawn.hours} hours` })));
+      }).pipe(
+        Effect.provide(world({ pageSize: drawn.pageSize, lookback: `${drawn.hours} hours` })),
+      );
 
       expect(
         seen.listed.map((each) => each.build).toSorted(),
@@ -314,10 +382,13 @@ it.effect.prop(
       expect(seen.asked.length, "(p) more than one page was read").toBeGreaterThan(1);
 
       for (const each of seen.asked) {
-        expect(each.query["created"], "the query asks for runs created since since minus the look-back").toBe(
-          `>=${new Date(sinceMillis - lookback).toISOString().replace(".000Z", "Z")}`,
+        expect(
+          each.query["created"],
+          "the query asks for runs created since since minus the look-back",
+        ).toBe(`>=${new Date(sinceMillis - lookback).toISOString().replace(".000Z", "Z")}`);
+        expect(Number(each.query["per_page"]), "with the page size of the settings").toBe(
+          drawn.pageSize,
         );
-        expect(Number(each.query["per_page"]), "with the page size of the settings").toBe(drawn.pageSize);
       }
     }),
   RUNS,
@@ -433,7 +504,9 @@ it.effect.prop(
         const standIn = yield* StandIn;
         yield* host.start(started, commit, JOBS);
         const before = (yield* standIn.sent).length;
-        const exits = yield* Effect.forEach(asked, (build) => Effect.exit(host.cancel(build)), { concurrency: 1 });
+        const exits = yield* Effect.forEach(asked, (build) => Effect.exit(host.cancel(build)), {
+          concurrency: 1,
+        });
 
         return { exits, sent: (yield* standIn.sent).slice(before) };
       }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })));
@@ -442,7 +515,9 @@ it.effect.prop(
         const build = Arr.getUnsafe(asked, index);
 
         expect(
-          Exit.isFailure(exit) ? Option.getOrUndefined(Exit.findErrorOption(exit))?._tag : "answered",
+          Exit.isFailure(exit)
+            ? Option.getOrUndefined(Exit.findErrorOption(exit))?._tag
+            : "answered",
           `(r) a cancel of ${build._tag} ${build.build === started ? "started" : "never started"} fails HostError`,
         ).toBe("HostError");
       }
@@ -458,7 +533,12 @@ it.effect.prop(
 /** The attribute keys each span of the host has, by its name (the plan's Spans table). */
 const SPAN_KEYS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "ci.github.holds": ["vcs.ref.head.revision"],
-  "ci.github.start": ["cicd.pipeline.run.id", "kalfa.ci.github.found", "vcs.ref.head.name", "vcs.ref.head.revision"],
+  "ci.github.start": [
+    "cicd.pipeline.run.id",
+    "kalfa.ci.github.found",
+    "vcs.ref.head.name",
+    "vcs.ref.head.revision",
+  ],
   "ci.github.list": ["kalfa.ci.github.reported", "kalfa.ci.github.runs"],
   "ci.github.delete": ["cicd.pipeline.run.id", "vcs.ref.head.name"],
 };
@@ -514,7 +594,10 @@ it.effect.prop(
         yield* tick;
         yield* host.list(DateTime.makeUnsafe(0));
         yield* Fiber.interrupt(watcher.fiber);
-      }).pipe(Effect.provide(world({ startAs: "in_progress", held: [commit] })), Effect.withTracer(watch.tracer));
+      }).pipe(
+        Effect.provide(world({ startAs: "in_progress", held: [commit] })),
+        Effect.withTracer(watch.tracer),
+      );
 
       const ours = watch.spans.filter((span) => span.name.startsWith("ci.github"));
 
@@ -522,9 +605,10 @@ it.effect.prop(
         ours.every((span) => Object.hasOwn(SPAN_KEYS, span.name)),
         "each host span has a name of the table",
       ).toBe(true);
-      expect([...new Set(ours.map((span) => span.name))].toSorted(), "and every step made one").toEqual(
-        Object.keys(SPAN_KEYS).toSorted(),
-      );
+      expect(
+        [...new Set(ours.map((span) => span.name))].toSorted(),
+        "and every step made one",
+      ).toEqual(Object.keys(SPAN_KEYS).toSorted());
 
       for (const span of ours) {
         const keys = Object.keys(ciAttributes(span));
@@ -532,7 +616,10 @@ it.effect.prop(
 
         expect(
           keys.filter(
-            (key) => !table.includes(key) && key !== "error.type" && !(MAY_ADD[span.name] ?? []).includes(key),
+            (key) =>
+              !table.includes(key) &&
+              key !== "error.type" &&
+              !(MAY_ADD[span.name] ?? []).includes(key),
           ),
           `${span.name} has no key outside its table`,
         ).toEqual([]);
@@ -561,19 +648,25 @@ it.effect.prop(
       ).toEqual(["ServerError"]);
       expect(
         ours
-          .filter((span) => span.name === "ci.github.list" && ciAttributes(span)["error.type"] !== undefined)
+          .filter(
+            (span) =>
+              span.name === "ci.github.list" && ciAttributes(span)["error.type"] !== undefined,
+          )
           .map((span) => span.attributes.get("http.response.status_code")),
         "(o) and GitHub's status, on the host's own span",
       ).toEqual([500]);
       expect(
-        ours.filter((span) => span.name === "ci.github.start" && ciAttributes(span)["kalfa.ci.github.found"] === true)
-          .length,
+        ours.filter(
+          (span) =>
+            span.name === "ci.github.start" && ciAttributes(span)["kalfa.ci.github.found"] === true,
+        ).length,
         "a start found its build",
       ).toBeGreaterThan(0);
 
       const host = (span: Tracer.AnySpan): boolean =>
         Predicate.isTagged(span, "Span") &&
-        (span.name.startsWith("ci.github") || Option.match(span.parent, { onNone: () => false, onSome: host }));
+        (span.name.startsWith("ci.github") ||
+          Option.match(span.parent, { onNone: () => false, onSome: host }));
 
       const calls = watch.spans.filter((span) => span.name === "github.call");
       expect(calls.length, "the host called GitHub").toBeGreaterThan(0);

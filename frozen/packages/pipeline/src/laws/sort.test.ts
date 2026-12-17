@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { SortCmd, SortState } from "../stages/sort/machine.ts";
 import { explore, pathText, type Update } from "./explore.ts";
 import * as sort from "./sort.ts";
@@ -25,7 +26,10 @@ const read = ["start", "ticket read: open", "sort_context_ok"];
 describe("sort", () => {
   it("catches each planted mistake in a few messages", () => {
     expect(caught(sort.writesBeforeTheDoor, 6)).toMatchObject({
-      "nothing is written before the ticket is read again, open and unchanged": lines(...read, 'run k/1: "duplicate"'),
+      "nothing is written before the ticket is read again, open and unchanged": lines(
+        ...read,
+        'run k/1: "duplicate"',
+      ),
     });
     expect(caught(sort.takesAnyRun, 6)).toMatchObject({
       "a sorter Msg counts only for the run asked for": lines(

@@ -15,7 +15,11 @@ const SpanRef = Schema.Struct({
   sampled: Schema.Boolean,
 });
 const Link = Schema.Struct({ ...SpanRef.fields, attributes: Attributes });
-const Event = Schema.Struct({ name: Schema.String, timeUnixNano: Schema.BigInt, attributes: Attributes });
+const Event = Schema.Struct({
+  name: Schema.String,
+  timeUnixNano: Schema.BigInt,
+  attributes: Attributes,
+});
 export const FailureDetail = Schema.Struct({
   reason: Schema.NonEmptyString,
   explanation: Schema.optionalKey(Schema.NonEmptyString),

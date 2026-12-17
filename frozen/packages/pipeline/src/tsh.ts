@@ -38,13 +38,17 @@ if (missing.length > 0) {
   // package's latest, which can differ. `src/` and `dist/` both sit one level down. In this repo the
   // manifest says `catalog:`, which npm cannot read, and `pnpm install` is the fix; a pack holds the
   // versions.
-  const { peerDependencies: peers } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  const { peerDependencies: peers } = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as {
     peerDependencies: Record<string, string>;
   };
   const install = missing.some((name) => peers[name] === "catalog:")
     ? "pnpm install"
     : `npm install ${missing.map((name) => `"${name}@${peers[name]}"`).join(" ")}`;
-  process.stderr.write(`tsh: fabrika's programs need ${missing.join(", ")}, not installed. Install: ${install}\n`);
+  process.stderr.write(
+    `tsh: fabrika's programs need ${missing.join(", ")}, not installed. Install: ${install}\n`,
+  );
   process.exitCode = 1;
 } else {
   await import("./tsh/fabrika-main.ts");

@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
+
 import { TABLE } from "./DocsOnly.test-support.ts";
 import { docsOnly, kind } from "./DocsOnly.ts";
 
@@ -22,7 +23,9 @@ const readMarkdown = fc
   .map(([tree, dirs, name]) => [tree, ...dirs, `${name}.md`].join("/"));
 
 // A skill's script, with any extension, Markdown included: code.
-const skillScript = fc.tuple(word, word, ext).map(([skill, name, e]) => `.agents/skills/${skill}/scripts/${name}.${e}`);
+const skillScript = fc
+  .tuple(word, word, ext)
+  .map(([skill, name, e]) => `.agents/skills/${skill}/scripts/${name}.${e}`);
 
 // AGENTS.md and CLAUDE.md, capitalized, which the lowercase generators above never draw.
 const instructionMapName = fc.constantFrom("AGENTS.md", "CLAUDE.md");
@@ -94,7 +97,9 @@ it("property: Markdown under a read tree is code, and so is a skill's script wit
 
 // Plant: `isInstructionMap` lets fixtures/ through, so a fixture's AGENTS.md reads as instruction text, not code.
 it("property: an AGENTS.md or CLAUDE.md under the root, fabrika/, kalfa/ or docs/ is instructions, and under a root fixtures/, a brief or prompt folder or a skill's folder it is code", () => {
-  const plain = word.filter((dir) => !["fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir));
+  const plain = word.filter(
+    (dir) => !["fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir),
+  );
 
   const name = fc.constantFrom("AGENTS.md", "CLAUDE.md");
 
@@ -107,7 +112,9 @@ it("property: an AGENTS.md or CLAUDE.md under the root, fabrika/, kalfa/ or docs
     .map(([root, dirs, file]) => [...root, ...dirs, file].join("/"));
 
   const within = fc.oneof(
-    fc.tuple(fc.array(plain, { maxLength: 2 }), name).map(([dirs, file]) => ["fixtures", ...dirs, file].join("/")),
+    fc
+      .tuple(fc.array(plain, { maxLength: 2 }), name)
+      .map(([dirs, file]) => ["fixtures", ...dirs, file].join("/")),
     fc
       .tuple(
         fc.array(plain, { maxLength: 2 }),
@@ -132,12 +139,24 @@ it("property: an AGENTS.md or CLAUDE.md under the root, fabrika/, kalfa/ or docs
 
 // A folder name that is no read tree and no input, fixtures or skill folder, so nothing reads what is in it.
 const unread = word.filter(
-  (dir) => !["fabrika", "programs", "packages", "fixtures", "brief", "briefs", "prompt", "prompts"].includes(dir),
+  (dir) =>
+    ![
+      "fabrika",
+      "programs",
+      "packages",
+      "fixtures",
+      "brief",
+      "briefs",
+      "prompt",
+      "prompts",
+    ].includes(dir),
 );
 
 // Plant: `reads` answers true for every GLOSSARY.md again, as it did before.
 it("property: a GLOSSARY.md outside the read trees is docs in any folder, since no program reads it", () => {
-  const dirs = fc.array(unread, { maxLength: 4 }).map((below) => below.map((dir) => `${dir}/`).join(""));
+  const dirs = fc
+    .array(unread, { maxLength: 4 })
+    .map((below) => below.map((dir) => `${dir}/`).join(""));
 
   fc.assert(
     fc.property(dirs, (dir) => {

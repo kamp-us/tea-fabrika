@@ -3,6 +3,7 @@
  * sign-in says only whether a connection is in, and what the client reads after its hello.
  */
 import { Duration, type Effect, type Schema } from "effect";
+
 import type { RemoteLedger } from "../Ledger.ts";
 
 /**
@@ -25,7 +26,10 @@ export interface SignIn<C extends Schema.Top, P extends Schema.Top, A extends Sc
   readonly proof: P;
   readonly answer: A;
   readonly issue: Effect.Effect<C["Type"]>;
-  readonly check: (proof: P["Type"], challenge: C["Type"]) => Effect.Effect<Signed<A["Type"]>, never, RemoteLedger>;
+  readonly check: (
+    proof: P["Type"],
+    challenge: C["Type"],
+  ) => Effect.Effect<Signed<A["Type"]>, never, RemoteLedger>;
 }
 
 /**

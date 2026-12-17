@@ -23,6 +23,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+
 import { describe, expect, it } from "@effect/vitest";
 import { Stub } from "@kampus/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
@@ -62,7 +63,8 @@ const folder = Effect.gen(function* () {
     (path) => Effect.sync(() => rmSync(path, { recursive: true, force: true })),
   );
 
-  const connect = (file: string): DatabaseSync => Effect.runSync(Scope.provide(scope)(TestDatabase.make(file)));
+  const connect = (file: string): DatabaseSync =>
+    Effect.runSync(Scope.provide(scope)(TestDatabase.make(file)));
 
   return { dir, dbs: new Map<string, DatabaseSync>(), connect };
 });
@@ -102,7 +104,9 @@ const home = folder.pipe(
     };
 
     const rows = (name: string, table: string): Array<Record<string, unknown>> =>
-      dbs.has(name) ? (db(name).prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>) : [];
+      dbs.has(name)
+        ? (db(name).prepare(`SELECT * FROM ${table}`).all() as Array<Record<string, unknown>>)
+        : [];
 
     return { open, asked, rows, names: () => [...dbs.keys()] };
   }),
@@ -142,10 +146,15 @@ const CAP = 64 * 1024;
 
 const FILL = 2000;
 
-const read = (chain: ChainValue) => RecordManager.use((records) => Stream.runCollect(records.read(chain)));
+const read = (chain: ChainValue) =>
+  RecordManager.use((records) => Stream.runCollect(records.read(chain)));
 
 /** Sends rows as the sink would: to `from`, then on to each `rolled.next` with what is left. */
-const send = (chain: ChainValue, from: number, rows: ReadonlyArray<{ span: Row; content: string | null }>) =>
+const send = (
+  chain: ChainValue,
+  from: number,
+  rows: ReadonlyArray<{ span: Row; content: string | null }>,
+) =>
   Effect.gen(function* () {
     const records = yield* RecordManager;
     let at = from;
@@ -185,153 +194,179 @@ const backends: ReadonlyArray<Backend> = [
   { name: "memory", make: (cap) => Effect.succeed({ layer: RecordManager.memory(cap) }) },
   {
     name: "sql",
-    make: (cap) => home.pipe(Effect.map((parts) => ({ layer: RecordManager.sql(parts.open, cap), parts }))),
+    make: (cap) =>
+      home.pipe(Effect.map((parts) => ({ layer: RecordManager.sql(parts.open, cap), parts }))),
   },
 ];
 
-describe.each(backends)("p102, a record rolls and never fills, on RecordManager.$name", (backend) => {
-  it.effect("rows past the cap go to the next part; read walks every part, each span once, in write order", () =>
-    Effect.gen(function* () {
-      const { layer, parts } = yield* backend.make(CAP);
-      yield* Effect.gen(function* () {
-        let at = 0;
-        const used = new Set<number>();
+describe.each(backends)(
+  "p102, a record rolls and never fills, on RecordManager.$name",
+  (backend) => {
+    it.effect(
+      "rows past the cap go to the next part; read walks every part, each span once, in write order",
+      () =>
+        Effect.gen(function* () {
+          const { layer, parts } = yield* backend.make(CAP);
+          yield* Effect.gen(function* () {
+            let at = 0;
+            const used = new Set<number>();
 
-        for (let n = 0; n < 80; n++) {
-          at = yield* send(job, at, [kept(row(id(n), FILL))]);
-          used.add(at);
-        }
+            for (let n = 0; n < 80; n++) {
+              at = yield* send(job, at, [kept(row(id(n), FILL))]);
+              used.add(at);
+            }
 
-        expect(used.size, "80 rows of about 2 KB under a 64 KB cap need more than one part").toBeGreaterThan(1);
-        const all = yield* read(job);
-        expect(Arr.map(all, (r) => r.spanId)).toEqual(Array.from({ length: 80 }, (_, n) => id(n)));
-
-        if (parts !== undefined) {
-          for (const p of [...used].sort((x, y) => x - y).slice(0, -1)) {
-            const rolled = parts.rows(part(p), "rolled");
-            expect(rolled, `${part(p)} keeps one rolled row`).toHaveLength(1);
-            const values = Rec.values(rolled[0] ?? {});
-            expect(values, "rolled names the next part").toContain(part(p + 1));
             expect(
-              Arr.some(values, (v) => Predicate.isNumber(v) && v >= CAP),
-              "rolled keeps the part's size then, at or past the cap",
-            ).toBe(true);
-          }
-        }
-      }).pipe(Effect.provide(layer));
-    }),
-  );
+              used.size,
+              "80 rows of about 2 KB under a 64 KB cap need more than one part",
+            ).toBeGreaterThan(1);
+            const all = yield* read(job);
+            expect(Arr.map(all, (r) => r.spanId)).toEqual(
+              Array.from({ length: 80 }, (_, n) => id(n)),
+            );
 
-  it.effect("a rolled part accepts no new span, and keeps one rolled row however often it is asked", () =>
-    Effect.gen(function* () {
-      const { layer, parts } = yield* backend.make(CAP);
-      yield* Effect.gen(function* () {
-        const records = yield* RecordManager;
-        let n = 0;
-        let answer = yield* records.write(job, 0, [kept(row(id(n++), FILL))]);
+            if (parts !== undefined) {
+              for (const p of [...used].sort((x, y) => x - y).slice(0, -1)) {
+                const rolled = parts.rows(part(p), "rolled");
+                expect(rolled, `${part(p)} keeps one rolled row`).toHaveLength(1);
+                const values = Rec.values(rolled[0] ?? {});
+                expect(values, "rolled names the next part").toContain(part(p + 1));
+                expect(
+                  Arr.some(values, (v) => Predicate.isNumber(v) && v >= CAP),
+                  "rolled keeps the part's size then, at or past the cap",
+                ).toBe(true);
+              }
+            }
+          }).pipe(Effect.provide(layer));
+        }),
+    );
 
-        while (answer._tag === "written" && n < 200) {
-          answer = yield* records.write(job, 0, [kept(row(id(n++), FILL))]);
-        }
+    it.effect(
+      "a rolled part accepts no new span, and keeps one rolled row however often it is asked",
+      () =>
+        Effect.gen(function* () {
+          const { layer, parts } = yield* backend.make(CAP);
+          yield* Effect.gen(function* () {
+            const records = yield* RecordManager;
+            let n = 0;
+            let answer = yield* records.write(job, 0, [kept(row(id(n++), FILL))]);
 
-        expect(answer).toEqual({ _tag: "rolled", next: part(1), had: [] });
-        const held = n - 1;
+            while (answer._tag === "written" && n < 200) {
+              answer = yield* records.write(job, 0, [kept(row(id(n++), FILL))]);
+            }
 
-        for (let again = 0; again < 3; again++) {
-          expect(yield* records.write(job, 0, [kept(row(id(1000 + again)))])).toEqual({
-            _tag: "rolled",
-            next: part(1),
-            had: [],
-          });
-        }
+            expect(answer).toEqual({ _tag: "rolled", next: part(1), had: [] });
+            const held = n - 1;
 
-        if (parts !== undefined) {
-          expect(parts.rows(part(0), "spans")).toHaveLength(held);
-          expect(parts.rows(part(0), "rolled")).toHaveLength(1);
-        }
+            for (let again = 0; again < 3; again++) {
+              expect(yield* records.write(job, 0, [kept(row(id(1000 + again)))])).toEqual({
+                _tag: "rolled",
+                next: part(1),
+                had: [],
+              });
+            }
 
-        yield* send(job, 1, [kept(row(id(n - 1))), kept(row(id(1000))), kept(row(id(1001))), kept(row(id(1002)))]);
-        const all = Arr.map(yield* read(job), (r) => r.spanId);
-        expect(all).toHaveLength(held + 4);
-        expect(new Set(all).size).toBe(all.length);
-      }).pipe(Effect.provide(layer));
-    }),
-  );
+            if (parts !== undefined) {
+              expect(parts.rows(part(0), "spans")).toHaveLength(held);
+              expect(parts.rows(part(0), "rolled")).toHaveLength(1);
+            }
 
-  it.effect(
-    "a resend after the roll lands nowhere twice: held rows answer written, a mixed batch names them in had",
-    () =>
+            yield* send(job, 1, [
+              kept(row(id(n - 1))),
+              kept(row(id(1000))),
+              kept(row(id(1001))),
+              kept(row(id(1002))),
+            ]);
+            const all = Arr.map(yield* read(job), (r) => r.spanId);
+            expect(all).toHaveLength(held + 4);
+            expect(new Set(all).size).toBe(all.length);
+          }).pipe(Effect.provide(layer));
+        }),
+    );
+
+    it.effect(
+      "a resend after the roll lands nowhere twice: held rows answer written, a mixed batch names them in had",
+      () =>
+        Effect.gen(function* () {
+          const { layer } = yield* backend.make(CAP);
+          yield* Effect.gen(function* () {
+            const records = yield* RecordManager;
+            const first = Array.from({ length: 40 }, (_, n) => kept(row(id(n), FILL)));
+            // One batch may take a part past its cap: the check is before the write, so it lands whole.
+            expect(yield* records.write(job, 0, first)).toEqual({ _tag: "written" });
+            // A full resend: every row is held, so nothing is left and nothing is written.
+            expect(yield* records.write(job, 0, first)).toEqual({ _tag: "written" });
+            // A lost answer: the batch comes again with one new row. Part 0 is past its cap.
+            const again = [...first.slice(30), kept(row(id(40)))];
+            const answer = yield* records.write(job, 0, again);
+            expect(answer._tag).toBe("rolled");
+
+            if (answer._tag === "rolled") {
+              expect([...answer.had].sort()).toEqual(
+                Arr.map(first.slice(30), (r) => r.span.spanId).sort(),
+              );
+            }
+
+            yield* send(job, 0, again);
+            const all = Arr.map(yield* read(job), (r) => r.spanId);
+            expect(all).toEqual(Array.from({ length: 41 }, (_, n) => id(n)));
+          }).pipe(Effect.provide(layer));
+        }),
+    );
+
+    it.effect("read pages past 500 spans in one part, each span once, in write order", () =>
       Effect.gen(function* () {
-        const { layer } = yield* backend.make(CAP);
+        const { layer } = yield* backend.make(1024 * 1024 * 1024);
         yield* Effect.gen(function* () {
           const records = yield* RecordManager;
-          const first = Array.from({ length: 40 }, (_, n) => kept(row(id(n), FILL)));
-          // One batch may take a part past its cap: the check is before the write, so it lands whole.
-          expect(yield* records.write(job, 0, first)).toEqual({ _tag: "written" });
-          // A full resend: every row is held, so nothing is left and nothing is written.
-          expect(yield* records.write(job, 0, first)).toEqual({ _tag: "written" });
-          // A lost answer: the batch comes again with one new row. Part 0 is past its cap.
-          const again = [...first.slice(30), kept(row(id(40)))];
-          const answer = yield* records.write(job, 0, again);
-          expect(answer._tag).toBe("rolled");
+          const made = 1201;
 
-          if (answer._tag === "rolled") {
-            expect([...answer.had].sort()).toEqual(Arr.map(first.slice(30), (r) => r.span.spanId).sort());
+          for (let from = 0; from < made; from += 100) {
+            const batch = Array.from({ length: Math.min(100, made - from) }, (_, n) =>
+              kept(row(id(from + n))),
+            );
+            expect(yield* records.write(job, 0, batch)).toEqual({ _tag: "written" });
           }
 
-          yield* send(job, 0, again);
-          const all = Arr.map(yield* read(job), (r) => r.spanId);
-          expect(all).toEqual(Array.from({ length: 41 }, (_, n) => id(n)));
+          expect(Arr.map(yield* read(job), (r) => r.spanId)).toEqual(
+            Array.from({ length: made }, (_, n) => id(n)),
+          );
         }).pipe(Effect.provide(layer));
       }),
-  );
+    );
 
-  it.effect("read pages past 500 spans in one part, each span once, in write order", () =>
-    Effect.gen(function* () {
-      const { layer } = yield* backend.make(1024 * 1024 * 1024);
-      yield* Effect.gen(function* () {
-        const records = yield* RecordManager;
-        const made = 1201;
+    it.effect("spans/<part> rolls by the same code, and a chain with no write reads empty", () =>
+      Effect.gen(function* () {
+        const { layer, parts } = yield* backend.make(CAP);
+        yield* Effect.gen(function* () {
+          expect(yield* read(spans)).toEqual([]);
+          let at = 0;
 
-        for (let from = 0; from < made; from += 100) {
-          const batch = Array.from({ length: Math.min(100, made - from) }, (_, n) => kept(row(id(from + n))));
-          expect(yield* records.write(job, 0, batch)).toEqual({ _tag: "written" });
-        }
+          for (let n = 0; n < 60; n++) {
+            at = yield* send(spans, at, [kept(row(id(n), FILL))]);
+          }
 
-        expect(Arr.map(yield* read(job), (r) => r.spanId)).toEqual(Array.from({ length: made }, (_, n) => id(n)));
-      }).pipe(Effect.provide(layer));
-    }),
-  );
+          expect(at).toBeGreaterThan(0);
+          expect(Arr.map(yield* read(spans), (r) => r.spanId)).toEqual(
+            Array.from({ length: 60 }, (_, n) => id(n)),
+          );
+          expect(yield* read(job)).toEqual([]);
 
-  it.effect("spans/<part> rolls by the same code, and a chain with no write reads empty", () =>
-    Effect.gen(function* () {
-      const { layer, parts } = yield* backend.make(CAP);
-      yield* Effect.gen(function* () {
-        expect(yield* read(spans)).toEqual([]);
-        let at = 0;
-
-        for (let n = 0; n < 60; n++) {
-          at = yield* send(spans, at, [kept(row(id(n), FILL))]);
-        }
-
-        expect(at).toBeGreaterThan(0);
-        expect(Arr.map(yield* read(spans), (r) => r.spanId)).toEqual(Array.from({ length: 60 }, (_, n) => id(n)));
-        expect(yield* read(job)).toEqual([]);
-
-        if (parts !== undefined) {
-          expect(
-            Arr.every(
-              Arr.filter(parts.asked, (name) => Str.startsWith("spans/")(name)),
-              (name) => /^spans\/\d+$/.test(name),
-            ),
-          ).toBe(true);
-          expect(parts.names()).toContain("spans/0");
-          expect(parts.names()).toContain("spans/1");
-        }
-      }).pipe(Effect.provide(layer));
-    }),
-  );
-});
+          if (parts !== undefined) {
+            expect(
+              Arr.every(
+                Arr.filter(parts.asked, (name) => Str.startsWith("spans/")(name)),
+                (name) => /^spans\/\d+$/.test(name),
+              ),
+            ).toBe(true);
+            expect(parts.names()).toContain("spans/0");
+            expect(parts.names()).toContain("spans/1");
+          }
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+  },
+);
 
 describe("p102, the cap is checked before the write (RecordManager.sql)", () => {
   it.effect("a part already at its cap writes rolled and none of the batch", () =>
@@ -346,9 +381,9 @@ describe("p102, the cap is checked before the write (RecordManager.sql)", () => 
       ).pipe(Effect.provide(RecordManager.sql(parts.open, 1024 * 1024 * 1024)));
 
       // The same files under a cap the part is already past.
-      const answer = yield* RecordManager.use((records) => records.write(job, 0, [kept(row(id(5)))])).pipe(
-        Effect.provide(RecordManager.sql(parts.open, 1)),
-      );
+      const answer = yield* RecordManager.use((records) =>
+        records.write(job, 0, [kept(row(id(5)))]),
+      ).pipe(Effect.provide(RecordManager.sql(parts.open, 1)));
 
       expect(answer).toEqual({ _tag: "rolled", next: part(1), had: [] });
       expect(parts.rows(part(0), "spans")).toHaveLength(5);
@@ -374,7 +409,9 @@ describe("p102, the cap is checked before the write (RecordManager.sql)", () => 
           };
 
           return Effect.gen(function* () {
-            const error = yield* Effect.flip(RecordManager.use((records) => records.write(job, 0, [kept(row(id(0)))])));
+            const error = yield* Effect.flip(
+              RecordManager.use((records) => records.write(job, 0, [kept(row(id(0)))])),
+            );
             expect(error).toBeInstanceOf(SinkError);
             expect(error.reason).toBe("storage");
           }).pipe(Effect.provide(RecordManager.sql(() => throwing, CAP)));
@@ -389,133 +426,148 @@ const T = Date.UTC(2026, 10, 7, 22, 0, 0, 20);
 
 const MESSAGE = "TypeError: note-body-p100 was not a function\n    at step (counter.ts:12:3)";
 
-describe.each(backends)("p100, content is the one deletable part, on RecordManager.$name", (backend) => {
-  it.effect.prop(
-    "deleteContent keeps who, when and reason; the span row stays as it was; a second delete changes nothing",
-    { generated: Schema.String },
-    ({ generated }) =>
-      Effect.forEach(
-        ["a note's text was in the message", generated],
-        (value) =>
-          Effect.gen(function* () {
-            const { layer, parts } = yield* backend.make(CAP);
-            yield* Effect.gen(function* () {
-              const records = yield* RecordManager;
+describe.each(backends)(
+  "p100, content is the one deletable part, on RecordManager.$name",
+  (backend) => {
+    it.effect.prop(
+      "deleteContent keeps who, when and reason; the span row stays as it was; a second delete changes nothing",
+      { generated: Schema.String },
+      ({ generated }) =>
+        Effect.forEach(
+          ["a note's text was in the message", generated],
+          (value) =>
+            Effect.gen(function* () {
+              const { layer, parts } = yield* backend.make(CAP);
+              yield* Effect.gen(function* () {
+                const records = yield* RecordManager;
 
-              const failed = {
-                ...row(id(0)),
-                ok: false,
-                attributes: { ...row(id(0)).attributes, "error.type": "TypeError" },
-              };
+                const failed = {
+                  ...row(id(0)),
+                  ok: false,
+                  attributes: { ...row(id(0)).attributes, "error.type": "TypeError" },
+                };
 
-              yield* records.write(job, 0, [kept(failed, MESSAGE), kept(row(id(1)))]);
-              expect(yield* records.content(job, id(0))).toEqual(
-                Option.some({ _tag: "kept", spanId: id(0), message: MESSAGE }),
-              );
-              expect(yield* records.content(job, id(1))).toEqual(Option.none());
-              const before = yield* read(job);
-              const rawBefore = parts?.rows(part(0), "spans");
+                yield* records.write(job, 0, [kept(failed, MESSAGE), kept(row(id(1)))]);
+                expect(yield* records.content(job, id(0))).toEqual(
+                  Option.some({ _tag: "kept", spanId: id(0), message: MESSAGE }),
+                );
+                expect(yield* records.content(job, id(1))).toEqual(Option.none());
+                const before = yield* read(job);
+                const rawBefore = parts?.rows(part(0), "spans");
 
-              yield* TestClock.setTime(T);
-              yield* records.deleteContent(job, id(0), {
-                by: "owner",
-                reason: value,
-              });
+                yield* TestClock.setTime(T);
+                yield* records.deleteContent(job, id(0), {
+                  by: "owner",
+                  reason: value,
+                });
 
-              const deleted = {
-                _tag: "deleted",
-                spanId: id(0),
-                by: "owner",
-                at: T,
-                reason: value,
-              };
+                const deleted = {
+                  _tag: "deleted",
+                  spanId: id(0),
+                  by: "owner",
+                  at: T,
+                  reason: value,
+                };
 
-              expect(yield* records.content(job, id(0))).toEqual(Option.some(deleted));
+                expect(yield* records.content(job, id(0))).toEqual(Option.some(deleted));
 
-              yield* TestClock.setTime(T + 60_000);
-              yield* records.deleteContent(job, id(0), { by: "someone-else", reason: "again" });
-              expect(yield* records.content(job, id(0))).toEqual(Option.some(deleted));
+                yield* TestClock.setTime(T + 60_000);
+                yield* records.deleteContent(job, id(0), { by: "someone-else", reason: "again" });
+                expect(yield* records.content(job, id(0))).toEqual(Option.some(deleted));
 
-              expect(yield* read(job)).toEqual(before);
+                expect(yield* read(job)).toEqual(before);
 
-              if (parts !== undefined) {
-                expect(parts.rows(part(0), "spans")).toEqual(rawBefore);
-                const content = Formatter.formatJson(parts.rows(part(0), "content"));
-                expect(content).not.toContain("note-body-p100");
-                expect(content).toContain("owner");
-              }
-            }).pipe(Effect.provide(layer));
-          }),
-        { concurrency: 1, discard: true },
-      ),
-    { arbitrary: { seed: 119120, runs: 12 } },
-  );
+                if (parts !== undefined) {
+                  expect(parts.rows(part(0), "spans")).toEqual(rawBefore);
+                  const content = Formatter.formatJson(parts.rows(part(0), "content"));
+                  expect(content).not.toContain("note-body-p100");
+                  expect(content).toContain("owner");
+                }
+              }).pipe(Effect.provide(layer));
+            }),
+          { concurrency: 1, discard: true },
+        ),
+      { arbitrary: { seed: 119120, runs: 12 } },
+    );
 
-  it.effect.prop(
-    "write of a known span id changes nothing: not its row, not its content, not a deletion",
-    { generated: Schema.String },
-    ({ generated }) =>
-      Effect.forEach(
-        ["private", generated],
-        (value) =>
-          Effect.gen(function* () {
-            const { layer } = yield* backend.make(CAP);
-            yield* Effect.gen(function* () {
-              const records = yield* RecordManager;
-              const first = { ...row(id(0)), ok: false };
-              yield* records.write(job, 0, [kept(first, MESSAGE)]);
-              const other = { ...row(id(0)), name: "overwritten", attributes: { "fab.other": 1 } };
-              expect(yield* records.write(job, 0, [kept(other, "another message")])).toEqual({
-                _tag: "written",
-              });
-              expect(yield* read(job)).toEqual([first]);
-              expect(yield* records.content(job, id(0))).toEqual(
-                Option.some({ _tag: "kept", spanId: id(0), message: MESSAGE }),
-              );
-              yield* records.deleteContent(job, id(0), { by: "owner", reason: value });
-              yield* records.write(job, 0, [kept(first, MESSAGE)]);
-              const after = yield* records.content(job, id(0));
-              expect(Option.map(after, (c) => c._tag)).toEqual(Option.some("deleted"));
-              expect(yield* read(job)).toEqual([first]);
-            }).pipe(Effect.provide(layer));
-          }),
-        { concurrency: 1, discard: true },
-      ),
-    { arbitrary: { seed: 119120, runs: 12 } },
-  );
+    it.effect.prop(
+      "write of a known span id changes nothing: not its row, not its content, not a deletion",
+      { generated: Schema.String },
+      ({ generated }) =>
+        Effect.forEach(
+          ["private", generated],
+          (value) =>
+            Effect.gen(function* () {
+              const { layer } = yield* backend.make(CAP);
+              yield* Effect.gen(function* () {
+                const records = yield* RecordManager;
+                const first = { ...row(id(0)), ok: false };
+                yield* records.write(job, 0, [kept(first, MESSAGE)]);
+                const other = {
+                  ...row(id(0)),
+                  name: "overwritten",
+                  attributes: { "fab.other": 1 },
+                };
+                expect(yield* records.write(job, 0, [kept(other, "another message")])).toEqual({
+                  _tag: "written",
+                });
+                expect(yield* read(job)).toEqual([first]);
+                expect(yield* records.content(job, id(0))).toEqual(
+                  Option.some({ _tag: "kept", spanId: id(0), message: MESSAGE }),
+                );
+                yield* records.deleteContent(job, id(0), { by: "owner", reason: value });
+                yield* records.write(job, 0, [kept(first, MESSAGE)]);
+                const after = yield* records.content(job, id(0));
+                expect(Option.map(after, (c) => c._tag)).toEqual(Option.some("deleted"));
+                expect(yield* read(job)).toEqual([first]);
+              }).pipe(Effect.provide(layer));
+            }),
+          { concurrency: 1, discard: true },
+        ),
+      { arbitrary: { seed: 119120, runs: 12 } },
+    );
 
-  it.effect.prop(
-    "a delete finds its span in an older part, after the chain rolled",
-    { generated: Schema.String },
-    ({ generated }) =>
-      Effect.forEach(
-        ["private", generated],
-        (value) =>
-          Effect.gen(function* () {
-            const { layer } = yield* backend.make(CAP);
-            yield* Effect.gen(function* () {
-              const records = yield* RecordManager;
-              yield* records.write(job, 0, [kept({ ...row(id(0)), ok: false }, MESSAGE)]);
-              let at = 0;
+    it.effect.prop(
+      "a delete finds its span in an older part, after the chain rolled",
+      { generated: Schema.String },
+      ({ generated }) =>
+        Effect.forEach(
+          ["private", generated],
+          (value) =>
+            Effect.gen(function* () {
+              const { layer } = yield* backend.make(CAP);
+              yield* Effect.gen(function* () {
+                const records = yield* RecordManager;
+                yield* records.write(job, 0, [kept({ ...row(id(0)), ok: false }, MESSAGE)]);
+                let at = 0;
 
-              for (let n = 1; n < 60; n++) {
-                at = yield* send(job, at, [kept(row(id(n), FILL))]);
-              }
+                for (let n = 1; n < 60; n++) {
+                  at = yield* send(job, at, [kept(row(id(n), FILL))]);
+                }
 
-              expect(at, "the chain rolled past part 0").toBeGreaterThan(0);
-              yield* TestClock.setTime(T);
-              yield* records.deleteContent(job, id(0), { by: "owner", reason: value });
-              expect(yield* records.content(job, id(0))).toEqual(
-                Option.some({ _tag: "deleted", spanId: id(0), by: "owner", at: T, reason: value }),
-              );
-              expect(Arr.map(yield* read(job), (r) => r.spanId)).toEqual(Array.from({ length: 60 }, (_, n) => id(n)));
-            }).pipe(Effect.provide(layer));
-          }),
-        { concurrency: 1, discard: true },
-      ),
-    { arbitrary: { seed: 119120, runs: 12 } },
-  );
-});
+                expect(at, "the chain rolled past part 0").toBeGreaterThan(0);
+                yield* TestClock.setTime(T);
+                yield* records.deleteContent(job, id(0), { by: "owner", reason: value });
+                expect(yield* records.content(job, id(0))).toEqual(
+                  Option.some({
+                    _tag: "deleted",
+                    spanId: id(0),
+                    by: "owner",
+                    at: T,
+                    reason: value,
+                  }),
+                );
+                expect(Arr.map(yield* read(job), (r) => r.spanId)).toEqual(
+                  Array.from({ length: 60 }, (_, n) => id(n)),
+                );
+              }).pipe(Effect.provide(layer));
+            }),
+          { concurrency: 1, discard: true },
+        ),
+      { arbitrary: { seed: 119120, runs: 12 } },
+    );
+  },
+);
 
 describe("RecordManager.remote, the record object's stub", () => {
   /** A stub that answers any method the builder names; `then` stays undefined so it is no thenable. */
@@ -570,7 +622,9 @@ describe("RecordManager.remote, the record object's stub", () => {
             );
 
             expect(bad.reason).toBe("bad_row");
-            const readFailed = yield* Effect.flip(read(job).pipe(Effect.provide(RecordManager.remote(gone.make))));
+            const readFailed = yield* Effect.flip(
+              read(job).pipe(Effect.provide(RecordManager.remote(gone.make))),
+            );
             expect(readFailed.reason).toBe("unreachable");
           }),
         { concurrency: 1, discard: true },
@@ -592,7 +646,9 @@ describe("RecordManager.remote, the record object's stub", () => {
           RecordManager.use((records) => records.write(job, 0, [kept(row(id(0)))])),
           read(job),
           RecordManager.use((records) => records.content(job, id(0))),
-          RecordManager.use((records) => records.deleteContent(job, id(0), { by: "owner", reason: "erase" })),
+          RecordManager.use((records) =>
+            records.deleteContent(job, id(0), { by: "owner", reason: "erase" }),
+          ),
         ];
 
         for (const operation of calls) {
@@ -604,7 +660,10 @@ describe("RecordManager.remote, the record object's stub", () => {
 
           expect(same).toBe(typed);
 
-          for (const cause of [generated, new RpcCallError({ method: "record", cause: generated })]) {
+          for (const cause of [
+            generated,
+            new RpcCallError({ method: "record", cause: generated }),
+          ]) {
             const failed = yield* Effect.flip(
               call.pipe(Effect.provide(RecordManager.remote(stub(() => Effect.fail(cause)).make))),
             );
@@ -644,13 +703,23 @@ describe("RecordManager.remote, the record object's stub", () => {
             const event = value;
 
             const page = (events: ReadonlyArray<unknown>) =>
-              stub(() => Effect.succeed({ spans: [{ ...row(id(0)), events }], after: 1, rolled: false }));
+              stub(() =>
+                Effect.succeed({ spans: [{ ...row(id(0)), events }], after: 1, rolled: false }),
+              );
 
-            const good = yield* read(job).pipe(Effect.provide(RecordManager.remote(page([event]).make)));
+            const good = yield* read(job).pipe(
+              Effect.provide(RecordManager.remote(page([event]).make)),
+            );
             expect(Arr.map(good, (r) => r.events)).toEqual([[event]]);
 
-            for (const broken of [{}, { ...event, name: 7 }, { ...event, attributes: { "fab.n": {} } }]) {
-              const bad = yield* Effect.flip(read(job).pipe(Effect.provide(RecordManager.remote(page([broken]).make))));
+            for (const broken of [
+              {},
+              { ...event, name: 7 },
+              { ...event, attributes: { "fab.n": {} } },
+            ]) {
+              const bad = yield* Effect.flip(
+                read(job).pipe(Effect.provide(RecordManager.remote(page([broken]).make))),
+              );
               expect(bad.reason, Formatter.format(broken)).toBe("bad_row");
             }
           }),

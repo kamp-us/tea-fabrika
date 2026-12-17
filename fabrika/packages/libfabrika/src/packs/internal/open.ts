@@ -1,6 +1,7 @@
 import { Machine } from "@demlik/tea/effect";
 import { Snapshot } from "@kalfa/config/Snapshot";
 import * as Schema from "effect/Schema";
+
 import * as Id from "../../Id.ts";
 import { Branch, Hash, ObjectId } from "../../repositories/Repositories.ts";
 import { Event, Receipt, RepositoryId, TrustDecision } from "../RepositoryTrust.ts";
@@ -25,7 +26,13 @@ export const CheckedSelection = Schema.Struct({
 export type CheckedSelection = typeof CheckedSelection.Type;
 
 /** @internal */
-export const Refusal = Schema.Literals(["denied", "storage", "invalid_document", "read_failed", "invalid_history"]);
+export const Refusal = Schema.Literals([
+  "denied",
+  "storage",
+  "invalid_document",
+  "read_failed",
+  "invalid_history",
+]);
 
 const checking = { selection: Id.InputId, snapshot: Schema.NullOr(CheckedSelection) };
 
@@ -82,7 +89,10 @@ export const machine = Machine.make({
 
       for (const event of m.events) {
         if (event.key !== snapshot.key || event.repository !== snapshot.repository) {
-          return [State.cases.refused.make({ selection: s.selection, reason: "invalid_history" }), []];
+          return [
+            State.cases.refused.make({ selection: s.selection, reason: "invalid_history" }),
+            [],
+          ];
         }
 
         if (event._tag === "selected") {
@@ -96,7 +106,10 @@ export const machine = Machine.make({
             selected.hash !== event.hash ||
             (event._tag === "decision" && event.actor !== snapshot.person)
           ) {
-            return [State.cases.refused.make({ selection: s.selection, reason: "invalid_history" }), []];
+            return [
+              State.cases.refused.make({ selection: s.selection, reason: "invalid_history" }),
+              [],
+            ];
           }
 
           if (event._tag === "decision") {
@@ -106,7 +119,15 @@ export const machine = Machine.make({
       }
 
       if (decision?._tag === "accepted") {
-        return [State.cases.saving.make({ selection: s.selection, snapshot, request: s.selection, decision }), []];
+        return [
+          State.cases.saving.make({
+            selection: s.selection,
+            snapshot,
+            request: s.selection,
+            decision,
+          }),
+          [],
+        ];
       }
 
       if (decision?._tag === "denied") {
@@ -134,7 +155,11 @@ export const machine = Machine.make({
 
       return [
         s.decision._tag === "accepted"
-          ? State.cases.ready.make({ selection: s.selection, snapshot: s.snapshot, receipt: m.receipt })
+          ? State.cases.ready.make({
+              selection: s.selection,
+              snapshot: s.snapshot,
+              receipt: m.receipt,
+            })
           : State.cases.refused.make({ selection: s.selection, reason: "denied" }),
         [],
       ];

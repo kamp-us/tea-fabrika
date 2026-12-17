@@ -3,6 +3,7 @@
 // file of a lower layer may. The words R5b and P2 look for are written in pieces, so this file does not hold them whole.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
@@ -12,7 +13,9 @@ const Manifest = Schema.Struct({
   dependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   devDependencies: Schema.Record(Schema.String, Schema.String),
   peerDependencies: Schema.Record(Schema.String, Schema.String),
-  peerDependenciesMeta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean }))),
+  peerDependenciesMeta: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Struct({ optional: Schema.Boolean })),
+  ),
   optionalDependencies: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   exports: Schema.Record(Schema.String, Schema.String),
   publishConfig: Schema.Struct({ exports: Schema.Record(Schema.String, Schema.String) }),
@@ -20,7 +23,9 @@ const Manifest = Schema.Struct({
 });
 
 const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
 
 const part = (...pieces: ReadonlyArray<string>): string => pieces.join("");
 
@@ -36,7 +41,10 @@ const importsOf = (text: string): ReadonlyArray<string> =>
 /** Every product file under `src/cloudflare/`, by its path from `src/`: no test, no test support. */
 const cloudflareFiles = (): ReadonlyArray<string> =>
   readdirSync(join(root, "src", "cloudflare"), { encoding: "utf8", recursive: true })
-    .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"))
+    .filter(
+      (file) =>
+        file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+    )
     .map((file) => join("cloudflare", file))
     .toSorted();
 
@@ -62,14 +70,24 @@ it.effect(
       const runtime = [found.dependencies ?? {}, found.optionalDependencies ?? {}];
 
       expect(found.exports["./cloudflare"], "the entry").toBe("./src/cloudflare/index.ts");
-      expect(found.publishConfig.exports["./cloudflare"], "the published entry").toBe("./dist/cloudflare.js");
-      expect(config?.entry?.["cloudflare"], "built from the entry's file").toBe("src/cloudflare/index.ts");
-      expect(config?.inputOptions?.external, "the platform's module stays an import").toContain(PLATFORM_MODULE);
+      expect(found.publishConfig.exports["./cloudflare"], "the published entry").toBe(
+        "./dist/cloudflare.js",
+      );
+      expect(config?.entry?.["cloudflare"], "built from the entry's file").toBe(
+        "src/cloudflare/index.ts",
+      );
+      expect(config?.inputOptions?.external, "the platform's module stays an import").toContain(
+        PLATFORM_MODULE,
+      );
       expect(found.scripts["test:integration"], "the integration script").toBeDefined();
 
-      expect(found.devDependencies[PLATFORM_TYPES], "the platform's types, a dev dependency").toBe("catalog:");
+      expect(found.devDependencies[PLATFORM_TYPES], "the platform's types, a dev dependency").toBe(
+        "catalog:",
+      );
       expect(found.peerDependencies[PLATFORM_TYPES], "and a peer").toBe("catalog:peers");
-      expect(found.peerDependenciesMeta?.[PLATFORM_TYPES], "an optional one").toEqual({ optional: true });
+      expect(found.peerDependenciesMeta?.[PLATFORM_TYPES], "an optional one").toEqual({
+        optional: true,
+      });
       expect(
         runtime.some((list) => PLATFORM_TYPES in list),
         "the platform's types in no runtime list",
@@ -83,7 +101,12 @@ it.effect(
         ).toBe(false);
       }
 
-      expect(Object.keys(entry).toSorted(), "its values").toEqual(["RunnerObject", "Settings", "defaults", "start"]);
+      expect(Object.keys(entry).toSorted(), "its values").toEqual([
+        "RunnerObject",
+        "Settings",
+        "defaults",
+        "start",
+      ]);
     }),
 );
 
@@ -93,7 +116,11 @@ it("P2 scenario: the cloudflare files import only effect, this package's files, 
   const files = cloudflareFiles();
 
   expect(files, "the product files").toEqual(
-    expect.arrayContaining(["cloudflare/RunnerObject.ts", "cloudflare/index.ts", "cloudflare/internal/object.ts"]),
+    expect.arrayContaining([
+      "cloudflare/RunnerObject.ts",
+      "cloudflare/index.ts",
+      "cloudflare/internal/object.ts",
+    ]),
   );
 
   for (const file of files) {
@@ -138,7 +165,9 @@ it("R5b scenario: no product file of the runner names a timer, a sleep, a fiber 
   // scenario: the sources at head; no generated input says what a file names.
   const files = cloudflareFiles();
 
-  expect(files, "the runner's own files are read").toContain(join("cloudflare", "internal", "runner.ts"));
+  expect(files, "the runner's own files are read").toContain(
+    join("cloudflare", "internal", "runner.ts"),
+  );
 
   for (const file of files) {
     const text = readFileSync(join(root, "src", file), "utf8");

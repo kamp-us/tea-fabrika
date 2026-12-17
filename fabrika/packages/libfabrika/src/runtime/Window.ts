@@ -7,6 +7,7 @@ import { type Schema } from "effect";
 import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+
 import type { Program } from "./Program.ts";
 
 // --- A program's window -------------------------------------------------------------------------

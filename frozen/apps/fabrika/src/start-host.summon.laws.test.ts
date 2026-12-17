@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
+
 import { go, home, options, repo, word } from "./project.test-support.ts";
 import { startHost } from "./start-host.ts";
 
@@ -48,12 +50,16 @@ const result = await Effect.runPromise(Effect.gen(function* () {
 process.stderr.write(JSON.stringify(result));
 `,
       );
-      const exited = await go(startHost({ binary: process.execPath, entry, home: durable, paths, project }));
+      const exited = await go(
+        startHost({ binary: process.execPath, entry, home: durable, paths, project }),
+      );
       expect(await go(exited)).toBe(0);
       const seen = JSON.parse(readFileSync(paths.log, "utf8"));
       rootCheck(seen.root, root);
       rootCheck(seen.folder, root);
-      expect(seen.news.some((news: { text?: string }) => news.text?.includes(`chosen-${name}`))).toBe(true);
+      expect(
+        seen.news.some((news: { text?: string }) => news.text?.includes(`chosen-${name}`)),
+      ).toBe(true);
       expect(readFileSync(join(root, ".fake-acp", "log"), "utf8")).toContain("prompt ");
     }),
     { ...options, numRuns: 5 },

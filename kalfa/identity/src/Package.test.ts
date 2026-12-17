@@ -5,9 +5,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join } from "node:path";
+
 import { expect, it } from "@effect/vitest";
 import { Predicate, Schema } from "effect";
 import { parseSync } from "oxc-parser";
+
 import * as AccountsFile from "./Accounts.ts";
 import * as AccountsTest from "./AccountsTest.ts";
 import * as Change from "./Change.ts";
@@ -62,9 +64,16 @@ const Manifest = Schema.Struct({
 });
 
 const manifest = () =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(readFileSync(join(root, "package.json"), "utf8"));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+    readFileSync(join(root, "package.json"), "utf8"),
+  );
 
-const OURS = [part("@kal", "fa/"), part("@kam", "pus/"), part("@tea-", "fabrika/"), part("@dem", "lik/")];
+const OURS = [
+  part("@kal", "fa/"),
+  part("@kam", "pus/"),
+  part("@tea-", "fabrika/"),
+  part("@dem", "lik/"),
+];
 
 // P1. Plant: add `@kalfa/diagnostics`; point `./test` at another file; make `vitest` a required peer; take `@scure/bip39` at `^2.4.0`; point `./memory` back
 // at `MemoryLog.ts`; drop `./ledger`; point `./ledger` at another file.
@@ -85,16 +94,29 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
     named.filter((name) => OURS.some((scope) => name.startsWith(scope))),
     "no other package of this repository, in any list",
   ).toEqual([]);
-  expect(found.dependencies, "the signature, hash and word-list libraries at exactly 2.4.0, and the Ledger").toEqual({
+  expect(
+    found.dependencies,
+    "the signature, hash and word-list libraries at exactly 2.4.0, and the Ledger",
+  ).toEqual({
     [LEDGER]: "workspace:*",
     [NOBLE_CURVES]: "2.4.0",
     [NOBLE_HASHES]: "2.4.0",
     [SCURE_BIP39]: "2.4.0",
   });
-  expect(Object.keys(found.devDependencies), "the signature library is no dev dependency").not.toContain(NOBLE_CURVES);
-  expect(Object.keys(found.peerDependencies).toSorted(), "the peers").toEqual(["@effect/vitest", "effect", "vitest"]);
+  expect(
+    Object.keys(found.devDependencies),
+    "the signature library is no dev dependency",
+  ).not.toContain(NOBLE_CURVES);
+  expect(Object.keys(found.peerDependencies).toSorted(), "the peers").toEqual([
+    "@effect/vitest",
+    "effect",
+    "vitest",
+  ]);
   expect(found.peerDependenciesMeta?.["effect"]?.optional, "effect is not optional").not.toBe(true);
-  expect(found.peerDependenciesMeta?.["@effect/vitest"]?.optional, "@effect/vitest is optional").toBe(true);
+  expect(
+    found.peerDependenciesMeta?.["@effect/vitest"]?.optional,
+    "@effect/vitest is optional",
+  ).toBe(true);
   expect(found.peerDependenciesMeta?.["vitest"]?.optional, "vitest is optional").toBe(true);
   expect(Object.keys(found.optionalDependencies ?? {}), "no optional dependency").toEqual([]);
   expect(found.exports, "the entry points, each to its source file").toEqual({
@@ -114,7 +136,10 @@ it("P1 scenario: the manifest is a private package whose dependencies are @noble
 // `text`; export `internal/words.ts`'s `seed` from `Sheet.ts`; leave `MemorySite` out of `/memory`.
 it("P2 scenario: the root entry point exports exactly AccountId, Accounts, AccountsUnavailable, AgentId, AgentName, Authorizing, Change, ChangeRefused, HumanId, IdentityUnavailable, KeyId, Kept, Kind, Membership, MembershipLog, NotAuthorized, OutsideAccount, Project, ProjectId, Revision, RevisionConflict, Sender, Sheet, Signed, SignIn, SignInRefused, Site, UnknownKey and WordsRefused, the very ones their files make, Kept with only Kept and Json, Signed with accept, SignIn with only Challenge, Proof, check, fromBytes and prove, Sheet with only Label, make and signer, the types Agent, Invite, Key, Human, Link and Signer, and nothing from internal/; /memory exports exactly accounts, layer, make and MemorySite, and /test exactly accounts and suite, each the very one its file makes", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Object.keys(Root).toSorted(), "the root exports its twenty-nine names and no other").toEqual([
+  expect(
+    Object.keys(Root).toSorted(),
+    "the root exports its twenty-nine names and no other",
+  ).toEqual([
     "AccountId",
     "Accounts",
     "AccountsUnavailable",
@@ -165,7 +190,11 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
   expect(Object.keys(TestEntry).toSorted(), "/test's two names").toEqual(["accounts", "suite"]);
   expect(TestEntry.suite, "/test's suite").toBe(MembershipTest.suite);
   expect(TestEntry.accounts, "/test's accounts").toBe(AccountsTest.accounts);
-  expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual(["Label", "make", "signer"]);
+  expect(Object.keys(Root.Sheet).toSorted(), "Sheet's three names").toEqual([
+    "Label",
+    "make",
+    "signer",
+  ]);
   expect(Root.Sheet.Label, "Sheet.Label").toBe(SheetFile.Label);
   expect(Root.Sheet.make, "Sheet.make").toBe(SheetFile.make);
   expect(Root.Sheet.signer, "Sheet.signer").toBe(SheetFile.signer);
@@ -221,7 +250,10 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     Root.Sender?,
     Root.Link?,
   ] = [];
-  expect(types, "the types Agent, Key, Human, Invite, Signer, Sender and Link are the root's").toEqual([]);
+  expect(
+    types,
+    "the types Agent, Key, Human, Invite, Signer, Sender and Link are the root's",
+  ).toEqual([]);
 
   // Nothing of internal/: none of its functions, at the root or one level into any of its names.
   const reached = Object.values(Root).flatMap((each) =>
@@ -235,7 +267,10 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
     ["words.ts", Words],
   ] as const) {
     for (const [name, inner] of Object.entries(internal)) {
-      expect(reached.includes(inner), `internal/${file}'s ${name} is not reachable from the root`).toBe(false);
+      expect(
+        reached.includes(inner),
+        `internal/${file}'s ${name} is not reachable from the root`,
+      ).toBe(false);
     }
   }
 });
@@ -243,7 +278,8 @@ it("P2 scenario: the root entry point exports exactly AccountId, Accounts, Accou
 /** The package's product files: the source files that are not tests or test support, as paths from the source folder. */
 const sources = (): ReadonlyArray<string> =>
   readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).filter(
-    (file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
+    (file) =>
+      file.endsWith(".ts") && !file.endsWith(".test.ts") && !file.endsWith(".test-support.ts"),
   );
 
 /** One import or re-export of a file: where from, the names it takes (`*` for a namespace or a whole re-export, or `default`), and whether it is a dynamic
@@ -256,7 +292,11 @@ interface Import {
 
 /** What an import entry takes: its name, `*` for a namespace or a whole re-export, or `default`. */
 const taken = (name: { readonly kind: string; readonly name: string | null }): string =>
-  name.kind === "Name" && name.name !== null ? name.name : name.kind === "Default" ? "default" : "*";
+  name.kind === "Name" && name.name !== null
+    ? name.name
+    : name.kind === "Default"
+      ? "default"
+      : "*";
 
 /** A parsed product file: its imports and re-exports, and every name its code reads as a variable. */
 interface Parsed {
@@ -298,10 +338,14 @@ const globalRead = (node: object): string | undefined => {
     property.type === "Identifier" &&
     Predicate.hasProperty(property, "name")
   ) {
-    return Predicate.hasProperty(node, "computed") && node.computed === true ? undefined : String(property.name);
+    return Predicate.hasProperty(node, "computed") && node.computed === true
+      ? undefined
+      : String(property.name);
   }
 
-  return Predicate.hasProperty(property, "value") && Predicate.isString(property.value) ? property.value : undefined;
+  return Predicate.hasProperty(property, "value") && Predicate.isString(property.value)
+    ? property.value
+    : undefined;
 };
 
 /**
@@ -315,7 +359,11 @@ const referencesIn = (node: unknown, found: Array<string>): Array<string> => {
       referencesIn(each, found);
     }
   } else if (Predicate.isObject(node)) {
-    if (Predicate.hasProperty(node, "type") && node.type === "Identifier" && Predicate.hasProperty(node, "name")) {
+    if (
+      Predicate.hasProperty(node, "type") &&
+      node.type === "Identifier" &&
+      Predicate.hasProperty(node, "name")
+    ) {
       found.push(String(node.name));
     }
 
@@ -442,7 +490,10 @@ it("L1 scenario: the product files import no package of this repository but the 
       expect(dynamic, `${where}: a dynamic import names its module as a quoted string`).toBe(false);
       expect(isNode(from), `${where}: no Node module`).toBe(false);
       expect(from.startsWith("@opentelemetry/"), `${where}: no telemetry`).toBe(false);
-      expect(from === "effect/crypto" || from.startsWith("effect/crypto/"), `${where}: no effect/crypto`).toBe(false);
+      expect(
+        from === "effect/crypto" || from.startsWith("effect/crypto/"),
+        `${where}: no effect/crypto`,
+      ).toBe(false);
 
       if (!OURS.some((scope) => from.startsWith(scope))) {
         continue;
@@ -452,10 +503,14 @@ it("L1 scenario: the product files import no package of this repository but the 
         ["Errors.ts", "MembershipLedger.ts"],
         `${where}: Errors.ts and the /ledger entry point are the files that import the Ledger`,
       ).toContain(file);
-      expect(from, `${where}: the Ledger's root is the one package of this repository a product file imports`).toBe(
-        LEDGER,
-      );
-      expect(names.includes("*") || names.includes("default"), `${where}: the Ledger's root by name`).toBe(false);
+      expect(
+        from,
+        `${where}: the Ledger's root is the one package of this repository a product file imports`,
+      ).toBe(LEDGER);
+      expect(
+        names.includes("*") || names.includes("default"),
+        `${where}: the Ledger's root by name`,
+      ).toBe(false);
 
       if (file === "Errors.ts") {
         expect(
@@ -467,7 +522,9 @@ it("L1 scenario: the product files import no package of this repository but the 
 
     if (file === "MembershipLedger.ts") {
       expect(
-        imports.map(({ from }) => from).filter((from) => from.startsWith(".") && !CORE.some((core) => from === core)),
+        imports
+          .map(({ from }) => from)
+          .filter((from) => from.startsWith(".") && !CORE.some((core) => from === core)),
         `${file} imports Identity's core files and none of /memory, /test or test support`,
       ).toEqual([]);
     }
@@ -493,7 +550,9 @@ it("L1 pinned: a property's name is no global read, as Stryker's instrumentation
     "property names and keys",
   ).toEqual([]);
   expect(
-    read("const a = process.env; crypto.subtle; console.log(1); const b = { k: Buffer }; const c = x[process];"),
+    read(
+      "const a = process.env; crypto.subtle; console.log(1); const b = { k: Buffer }; const c = x[process];",
+    ),
     "free reads",
   ).toEqual(["process", "crypto", "console", "Buffer", "process"]);
   // The review's case: `globalThis.crypto.subtle` in internal/ed25519.ts read as nothing once property names were skipped.
@@ -511,12 +570,20 @@ it("L2 scenario: @noble/curves is imported by src/internal/ed25519.ts alone, and
   // scenario: as L1. Test support may take scure's word list as data: it is no product file.
   const importers = (scope: string) =>
     sources()
-      .filter((file) => parse(file).imports.some(({ from }) => from === scope || from.startsWith(`${scope}/`)))
+      .filter((file) =>
+        parse(file).imports.some(({ from }) => from === scope || from.startsWith(`${scope}/`)),
+      )
       .toSorted();
 
-  expect(importers(NOBLE_CURVES), "the one file that holds the curve").toEqual([join("internal", "ed25519.ts")]);
-  expect(importers(NOBLE_HASHES), "the one file that holds the hashes").toEqual([join("internal", "words.ts")]);
-  expect(importers(SCURE_BIP39), "the one file that holds the word list").toEqual([join("internal", "words.ts")]);
+  expect(importers(NOBLE_CURVES), "the one file that holds the curve").toEqual([
+    join("internal", "ed25519.ts"),
+  ]);
+  expect(importers(NOBLE_HASHES), "the one file that holds the hashes").toEqual([
+    join("internal", "words.ts"),
+  ]);
+  expect(importers(SCURE_BIP39), "the one file that holds the word list").toEqual([
+    join("internal", "words.ts"),
+  ]);
 });
 
 /** A file's local imports that are test support, as paths from the source folder. */

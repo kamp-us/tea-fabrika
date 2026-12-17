@@ -1,6 +1,7 @@
 import { Effect, Exit, Schema, Stream } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type AgentsConfig, formOf, makeAgents } from "./core.ts";
 import { type FakeScript, fakeAdapter, saying } from "./fake.ts";
 import { memorySessions } from "./sessions.ts";
@@ -48,7 +49,11 @@ const quietReaper: Reaper = {
 /** One whole run: what was heard, and how it ended. */
 const runAll = (agents: typeof Agents.Service, turn: Turn<Answer>, take?: number) =>
   Effect.runPromise(
-    Effect.exit(Stream.runCollect(take === undefined ? agents.run(turn) : agents.run(turn).pipe(Stream.take(take)))),
+    Effect.exit(
+      Stream.runCollect(
+        take === undefined ? agents.run(turn) : agents.run(turn).pipe(Stream.take(take)),
+      ),
+    ),
   ).then((exit) => ({
     heard: Exit.isSuccess(exit) ? [...exit.value] : [],
     exit,
@@ -69,7 +74,9 @@ const fit = fc
 
 const misfit = fc.oneof(
   fc.constant({ text: '{"done": "maybe"}', value: null }),
-  fc.string({ maxLength: 12 }).map((s) => ({ text: `no json here ${s.replace(/[{}]/g, "")}`, value: null })),
+  fc
+    .string({ maxLength: 12 })
+    .map((s) => ({ text: `no json here ${s.replace(/[{}]/g, "")}`, value: null })),
 );
 
 const tokens: fc.Arbitrary<Tokens> = fc.record({
@@ -79,7 +86,9 @@ const tokens: fc.Arbitrary<Tokens> = fc.record({
 });
 
 const step = fc.oneof(
-  fc.oneof(fit, misfit).map((s) => ({ raw: { _tag: "said", text: s.text } as Raw, value: s.value })),
+  fc
+    .oneof(fit, misfit)
+    .map((s) => ({ raw: { _tag: "said", text: s.text } as Raw, value: s.value })),
   fc
     .record({
       id: fc.constantFrom("t1", "t2", "t3", "t4"),
@@ -102,13 +111,16 @@ type Script = typeof script extends fc.Arbitrary<infer S> ? S : never;
 const scriptOf = (s: Script): FakeScript => ({
   raws: [
     ...s.steps.map((x) => x.raw),
-    ...(s.ends ? [{ _tag: "ended", stop: "end_turn", structured: undefined, usd: null, requests: 1 } as Raw] : []),
+    ...(s.ends
+      ? [{ _tag: "ended", stop: "end_turn", structured: undefined, usd: null, requests: 1 } as Raw]
+      : []),
   ],
 });
 
 const OPTS = { numRuns: 150, seed: 1 };
 
-const endOf = (heard: readonly Heard<Answer>[]) => heard.filter((h): h is Ended<Answer> => h._tag === "ended");
+const endOf = (heard: readonly Heard<Answer>[]) =>
+  heard.filter((h): h is Ended<Answer> => h._tag === "ended");
 
 // ---------------------------------------------------------------- the laws
 
@@ -172,7 +184,9 @@ const laws: Law[] = [
             );
           const end = endOf(heard)[0];
           expect(end?.tokens).toEqual(wholes.at(-1)?.tokens ?? sum);
-          expect(end?.counted).toBe(wholes.length > 0 ? "turn" : ts.length > 0 ? "requests" : "none");
+          expect(end?.counted).toBe(
+            wholes.length > 0 ? "turn" : ts.length > 0 ? "requests" : "none",
+          );
         }),
         OPTS,
       ),
@@ -209,7 +223,10 @@ const laws: Law[] = [
       const moved = await runAll(agents, turnOf({ provider: "other" }));
       expect(Exit.isFailure(moved.exit)).toBe(true);
       expect(JSON.stringify(moved.exit)).toContain("other_provider");
-      const capped = await runAll(agents, turnOf({ session: "s-2", limits: { ...NO_LIMITS, usd: 1 } }));
+      const capped = await runAll(
+        agents,
+        turnOf({ session: "s-2", limits: { ...NO_LIMITS, usd: 1 } }),
+      );
       expect(JSON.stringify(capped.exit)).toContain("cannot_limit");
       expect(other.seen.started).toHaveLength(0);
       expect(fake.seen.started).toHaveLength(1);
@@ -319,7 +336,9 @@ const laws: Law[] = [
 
 /** The real service with its stream bent after the fact: each a mistake an adapter-side fix could make. */
 const bent =
-  (f: (heard: Stream.Stream<Heard<unknown>, unknown>) => Stream.Stream<Heard<unknown>, unknown>): Make =>
+  (
+    f: (heard: Stream.Stream<Heard<unknown>, unknown>) => Stream.Stream<Heard<unknown>, unknown>,
+  ): Make =>
   (config) => {
     const real = makeAgents(config);
     return {
@@ -330,7 +349,9 @@ const bent =
 
 const PLANTED: Readonly<Record<string, Make>> = {
   "a turn ends exactly once, last; a stream with no end fails as broken": bent((s) =>
-    Stream.flatMap(s, (h): Stream.Stream<Heard<unknown>> => (h._tag === "ended" ? Stream.make(h, h) : Stream.make(h))),
+    Stream.flatMap(s, (h): Stream.Stream<Heard<unknown>> =>
+      h._tag === "ended" ? Stream.make(h, h) : Stream.make(h),
+    ),
   ),
   "the answer is the last message read by the schema, null on a misfit": (config) => {
     // The first message read, not the last.
@@ -367,19 +388,25 @@ const PLANTED: Readonly<Record<string, Make>> = {
             start: (t) =>
               Effect.map(a.start(t), (r) => ({
                 ...r,
-                updates: Stream.map(r.updates, (raw) => (raw._tag === "tokens" ? { ...raw, whole: false } : raw)),
+                updates: Stream.map(r.updates, (raw) =>
+                  raw._tag === "tokens" ? { ...raw, whole: false } : raw,
+                ),
               })),
           },
         ]),
       ),
     }),
-  "the session is ours: the maker's id never shows, and the next turn carries the maker's on": (config) =>
+  "the session is ours: the maker's id never shows, and the next turn carries the maker's on": (
+    config,
+  ) =>
     // A map that forgets: every turn opens a new session.
     makeAgents({
       ...config,
       sessions: { get: () => Effect.succeed(null), put: () => Effect.void },
     }),
-  "a session stays on its provider; a cap the adapter cannot hold fails before it starts": (config) => {
+  "a session stays on its provider; a cap the adapter cannot hold fails before it starts": (
+    config,
+  ) => {
     // The provider check skipped: the map is asked as if empty when the provider differs.
     const real = config.sessions;
     return makeAgents({
@@ -387,10 +414,15 @@ const PLANTED: Readonly<Record<string, Make>> = {
       sessions: { ...real, get: (s) => real.get(s).pipe(Effect.map(() => null)) },
     });
   },
-  "a tool limit of k lets at most k tool calls through, then ends as max_turn_requests": (config) => {
+  "a tool limit of k lets at most k tool calls through, then ends as max_turn_requests": (
+    config,
+  ) => {
     const real = makeAgents(config);
     // The limit dropped on the way in.
-    return { ...real, run: (turn) => real.run({ ...turn, limits: { ...turn.limits, tools: null } }) };
+    return {
+      ...real,
+      run: (turn) => real.run({ ...turn, limits: { ...turn.limits, tools: null } }),
+    };
   },
   "leaving at any point stops the maker once and closes it once": (config) =>
     // Adapters whose gentle stop is never asked for.
@@ -419,7 +451,10 @@ const PLANTED: Readonly<Record<string, Make>> = {
     makeAgents({
       ...config,
       adapters: Object.fromEntries(
-        Object.entries(config.adapters).map(([k, a]) => [k, { ...a, holds: { ...a.holds, schema: true } }]),
+        Object.entries(config.adapters).map(([k, a]) => [
+          k,
+          { ...a, holds: { ...a.holds, schema: true } },
+        ]),
       ),
     }),
   "what outlives the maker's own stop is killed; what it ended is left alone": (config) =>

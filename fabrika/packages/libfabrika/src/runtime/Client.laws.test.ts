@@ -32,8 +32,8 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import type { DownBody, RestartedBody } from "../processes/RestartReason.test-support.ts";
 import { ProcessId } from "../ProcessId.ts";
 import type { Client, ClientMsg, NameFold, Pending } from "./Client.ts";
@@ -127,7 +127,13 @@ const START: { readonly [K in Kind]: (typeof SHAPES)[K]["Type"] } = {
 };
 
 /** One generated edit of a value of `kind`, chosen from what the value holds now. */
-const edit = (kind: Kind, value: unknown, e: number, at: number, word: string): ListView | TagsView | RecordView => {
+const edit = (
+  kind: Kind,
+  value: unknown,
+  e: number,
+  at: number,
+  word: string,
+): ListView | TagsView | RecordView => {
   if (kind === "list") {
     // SAFETY: edit is called with a value the walk made for this kind, so a list value has the list shape.
     const v = value as ListView;
@@ -181,18 +187,22 @@ const checksWith = (kinds: ReadonlyMap<string, Kind>, log: Array<string>) => ({
   },
 });
 
-const machineWith = (kinds: ReadonlyMap<string, Kind>, log: Array<string>) => clientMachineFor(checksWith(kinds, log));
+const machineWith = (kinds: ReadonlyMap<string, Kind>, log: Array<string>) =>
+  clientMachineFor(checksWith(kinds, log));
 
 type Machine = ReturnType<typeof machineWith>;
 
-const step = (machine: Machine, c: Model, m: Msg): readonly [Model, Out] => applyCell(machine, c, m);
+const step = (machine: Machine, c: Model, m: Msg): readonly [Model, Out] =>
+  applyCell(machine, c, m);
 
 // --- L4: letters ----------------------------------------------------------------------------------
 
 /** L4's pids: each shows a bare list of words, so a press can capture the rev it shows. */
 const LETTER_PIDS = ["pid_a", "pid_b"] as const;
 
-const LETTER_KINDS: ReadonlyMap<string, Kind> = new Map(Arr.map(LETTER_PIDS, (pid) => [pid, "tags"]));
+const LETTER_KINDS: ReadonlyMap<string, Kind> = new Map(
+  Arr.map(LETTER_PIDS, (pid) => [pid, "tags"]),
+);
 
 const letterChoice = fc.record({
   move: fc.nat(),
@@ -248,12 +258,21 @@ const letterMoves = (w: LetterWalk, c: LetterChoice): ReadonlyArray<Msg> => {
   if (ready.length > 0) {
     const r = ready[c.pick % ready.length]!;
     // A second date for a slot already ready, and the reply for one of the walk's own letters.
-    out.push({ ...Tag.cases.dated.make({}), n: r.n, letter: `letter_again_${c.word}`, sentAt: "2026-11-11T01:00:00Z" });
+    out.push({
+      ...Tag.cases.dated.make({}),
+      n: r.n,
+      letter: `letter_again_${c.word}`,
+      sentAt: "2026-11-11T01:00:00Z",
+    });
     out.push({ ...Tag.cases.reply.make({}), letter: r.letter, answer: answerFor(c) });
   }
 
   if (w.settled.length > 0) {
-    out.push({ ...Tag.cases.reply.make({}), letter: w.settled[c.pick % w.settled.length]!, answer: answerFor(c) });
+    out.push({
+      ...Tag.cases.reply.make({}),
+      letter: w.settled[c.pick % w.settled.length]!,
+      answer: answerFor(c),
+    });
   }
 
   out.push({ ...Tag.cases.reply.make({}), letter: `letter_never_${c.word}`, answer: answerFor(c) });
@@ -281,7 +300,10 @@ const letterWalk = (
     }
 
     for (const r of w.c.pending) {
-      if (r._tag === "ready" && !Arr.some(next.pending, (p) => p._tag === "ready" && p.letter === r.letter)) {
+      if (
+        r._tag === "ready" &&
+        !Arr.some(next.pending, (p) => p._tag === "ready" && p.letter === r.letter)
+      ) {
         w.settled.push(r.letter);
       }
     }
@@ -300,8 +322,13 @@ describe("L4: client letters (p1)", () => {
     fc.assert(
       fc.property(letterWalks, (list) => {
         letterWalk(list, (prev, m, next) => {
-          const dated = Arr.filter(next.pending, (p) => p._tag === "ready" && prev.letters.has(p.n));
-          expect(dated, "a slot changed after its first date").toEqual(Arr.map(dated, (p) => prev.letters.get(p.n)));
+          const dated = Arr.filter(
+            next.pending,
+            (p) => p._tag === "ready" && prev.letters.has(p.n),
+          );
+          expect(dated, "a slot changed after its first date").toEqual(
+            Arr.map(dated, (p) => prev.letters.get(p.n)),
+          );
 
           if (m._tag === "dated" && prev.letters.has(m.n)) {
             redated++;
@@ -332,9 +359,14 @@ describe("L4: client letters (p1)", () => {
 
           expect(out).toEqual(expected);
           expect(Arr.map(out, (p) => p.n)).toEqual(Arr.map(out, (p) => p.n).sort((a, b) => a - b));
-          expect(Arr.map(next.pending, (p) => p.n)).toEqual(Arr.map(next.pending, (p) => p.n).sort((a, b) => a - b));
+          expect(Arr.map(next.pending, (p) => p.n)).toEqual(
+            Arr.map(next.pending, (p) => p.n).sort((a, b) => a - b),
+          );
 
-          if (firstDating >= 0 && Arr.some(next.pending.slice(firstDating), (p) => p._tag === "ready")) {
+          if (
+            firstDating >= 0 &&
+            Arr.some(next.pending.slice(firstDating), (p) => p._tag === "ready")
+          ) {
             blocked++;
           }
         });
@@ -349,8 +381,12 @@ describe("L4: client letters (p1)", () => {
     fc.assert(
       fc.property(letterWalks, (list) => {
         letterWalk(list, (prev, m, next) => {
-          const gone = Arr.filter(prev.c.pending, (p) => !Arr.some(next.pending, (q) => q.n === p.n));
-          const terminal = m._tag === "reply" && (m.answer._tag === "accepted" || m.answer._tag === "refused");
+          const gone = Arr.filter(
+            prev.c.pending,
+            (p) => !Arr.some(next.pending, (q) => q.n === p.n),
+          );
+          const terminal =
+            m._tag === "reply" && (m.answer._tag === "accepted" || m.answer._tag === "refused");
 
           const own = Arr.filter(
             prev.c.pending,
@@ -359,7 +395,9 @@ describe("L4: client letters (p1)", () => {
 
           seen.removed += terminal && own.length > 0 ? 1 : 0;
           seen.kept += !terminal && m._tag === "reply" && own.length > 0 ? 1 : 0;
-          expect(gone, `${m._tag} removed the wrong letters`).toEqual(terminal && own.length > 0 ? own : []);
+          expect(gone, `${m._tag} removed the wrong letters`).toEqual(
+            terminal && own.length > 0 ? own : [],
+          );
         });
       }),
       opts,
@@ -458,7 +496,9 @@ const corrupt = (b: Brain, c: ViewChoice): object | undefined => {
     Match.orElse(() => "/rows/99"),
   );
 
-  const other = Option.getOrThrow(Arr.findFirst(KINDS, (k) => k !== b.kind && !Schema.is(SHAPES[b.kind])(START[k])));
+  const other = Option.getOrThrow(
+    Arr.findFirst(KINDS, (k) => k !== b.kind && !Schema.is(SHAPES[b.kind])(START[k])),
+  );
 
   return [
     next([{ op: "move", from: "/x", path: "/y" }]),
@@ -538,7 +578,9 @@ const viewWalk = (
   const w: ViewWalk = {
     c: machine.init(null, {})[0],
     accepted: {},
-    brains: new Map(Arr.map([...pids], ([pid, kind]) => [pid, { kind, rev: 0, views: [START[kind]], made: [] }])),
+    brains: new Map(
+      Arr.map([...pids], ([pid, kind]) => [pid, { kind, rev: 0, views: [START[kind]], made: [] }]),
+    ),
     log,
     delivered: [],
   };
@@ -551,7 +593,11 @@ const viewWalk = (
     const prev: ViewWalk = { ...w, c: w.c, log: [...log] };
     log.length = 0;
     w.accepted = acceptNotice(w.accepted, notice);
-    const [next, out] = step(machine, w.c, { ...Tag.cases.notice.make({}), pid: notice.pid, note: notice.note });
+    const [next, out] = step(machine, w.c, {
+      ...Tag.cases.notice.make({}),
+      pid: notice.pid,
+      note: notice.note,
+    });
     expect(notice.note, "a notice was changed").toEqual(snapshot);
     expect(w.c, "the old Model was changed").toEqual(before);
     each(prev, notice, next, out, w);
@@ -605,7 +651,9 @@ const acceptNotice = (views: Model["views"], { pid, note }: Notice): Model["view
   }
 
   // SAFETY: decodes just checked the view against its kind's schema, and each of those is JSON.
-  return decodes(pid, view) ? { ...views, [pid]: { rev: body.rev, view: view as Schema.Json } } : views;
+  return decodes(pid, view)
+    ? { ...views, [pid]: { rev: body.rev, view: view as Schema.Json } }
+    : views;
 };
 
 describe("L5: client views (p3)", () => {
@@ -635,7 +683,9 @@ describe("L5: client views (p3)", () => {
           }
 
           for (const [pid, shown] of Rec.toEntries(next.views)) {
-            expect(decodes(pid, shown.view), `${pid} shows ${JSON.stringify(shown.view)}`).toBe(true);
+            expect(decodes(pid, shown.view), `${pid} shows ${JSON.stringify(shown.view)}`).toBe(
+              true,
+            );
             arrays += Str.includes("[")(JSON.stringify(shown.view)) && shown.rev > 0 ? 1 : 0;
           }
         });
@@ -644,7 +694,10 @@ describe("L5: client views (p3)", () => {
     );
     expect(arrays, "the walks installed views holding arrays").toBeGreaterThan(0);
     expect(foreign.accepted, "equal schemas accepted a foreign whole").toBeGreaterThan(0);
-    expect(foreign.different, "a foreign whole differed from the target brain's history").toBeGreaterThan(0);
+    expect(
+      foreign.different,
+      "a foreign whole differed from the target brain's history",
+    ).toBeGreaterThan(0);
     expect(foreign.refused, "malformed foreign wholes were refused").toBeGreaterThan(0);
   });
 
@@ -661,7 +714,9 @@ describe("L5: client views (p3)", () => {
           const ok = decodes(notice.pid, view);
           seen[ok ? "installed" : "refused"]++;
           expect(next.views).toEqual(
-            ok ? { ...prev.c.views, [notice.pid]: { rev: noteRev(notice.note), view } } : prev.c.views,
+            ok
+              ? { ...prev.c.views, [notice.pid]: { rev: noteRev(notice.note), view } }
+              : prev.c.views,
           );
           expect(out).toEqual(ok ? [] : [{ ...Tag.cases.ask.make({}), pid: notice.pid }]);
         });
@@ -702,7 +757,10 @@ describe("L5: client views (p3)", () => {
           if (changed) {
             seen.installed++;
             seen.removed +=
-              Arr.isArray(note.patch) && note.patch.some((op: { op?: unknown }) => op.op === "remove") === true ? 1 : 0;
+              Arr.isArray(note.patch) &&
+              note.patch.some((op: { op?: unknown }) => op.op === "remove") === true
+                ? 1
+                : 0;
             expect(shown).toBeDefined();
             expect(note.base).toBe(shown!.rev);
             expect(note.rev).toBe(shown!.rev + 1);
@@ -763,7 +821,10 @@ describe("L5: client views (p3)", () => {
 // the whole list.
 
 /** Process ids the fold can confuse: few enough that starts, exits and restarts name the same ones. */
-const F1_PIDS = Array.from({ length: 5 }, (_, n) => `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`);
+const F1_PIDS = Array.from(
+  { length: 5 },
+  (_, n) => `process_0000000000e00800${Str.padStart(10, "0")(String(n))}`,
+);
 
 const F1_NAME = "checklist:1";
 
@@ -798,13 +859,27 @@ const stream = (facts: ReadonlyArray<typeof fact extends fc.Arbitrary<infer F> ?
     rev += f.gap;
 
     const body = Match.value(f.tag).pipe(
-      Match.when("started", () => ({ process: f.pid, name: f.name, program: "fabrika/checklist", hash: "h" })),
+      Match.when("started", () => ({
+        process: f.pid,
+        name: f.name,
+        program: "fabrika/checklist",
+        hash: "h",
+      })),
       Match.when(
         "restarted",
-        () => ({ process: f.pid, after: f.after, name: f.name, reason: "restart", build: "h" }) satisfies RestartedBody,
+        () =>
+          ({
+            process: f.pid,
+            after: f.after,
+            name: f.name,
+            reason: "restart",
+            build: "h",
+          }) satisfies RestartedBody,
       ),
       Match.when("exited", () => ({ process: f.pid, reason: f.reason })),
-      Match.orElse(() => ({ process: f.pid, reason: "step", crashes: 1, until: 0 }) satisfies DownBody),
+      Match.orElse(
+        () => ({ process: f.pid, reason: "step", crashes: 1, until: 0 }) satisfies DownBody,
+      ),
     );
 
     return { _tag: f.tag, by: f.writer, id: `${f.tag}:${rev}`, rev, arrivedAt: rev, body };
@@ -824,7 +899,9 @@ describe("P18 F1: a name's fold over pages", () => {
         fc.array(fc.nat(), { maxLength: 6 }),
         (facts, cuts) => {
           const entries = stream(facts);
-          const at = [...new Set(Arr.map(cuts, (n) => n % (entries.length + 1)))].sort((a, b) => a - b);
+          const at = [...new Set(Arr.map(cuts, (n) => n % (entries.length + 1)))].sort(
+            (a, b) => a - b,
+          );
           const bounds = [0, ...at, entries.length];
 
           const pages = Arr.flatMap(bounds, (start, i) =>
@@ -832,13 +909,19 @@ describe("P18 F1: a name's fold over pages", () => {
           );
 
           const whole = foldName(FROM_EMPTY, entries, F1_NAME, trusted);
-          const paged = Arr.reduce(pages, FROM_EMPTY, (acc, page) => foldName(acc, page, F1_NAME, trusted));
+          const paged = Arr.reduce(pages, FROM_EMPTY, (acc, page) =>
+            foldName(acc, page, F1_NAME, trusted),
+          );
           seen.split += pages.length > 1 ? 1 : 0;
           seen.live += whole.live === null ? 0 : 1;
           seen.ended += whole.ended === null ? 0 : 1;
           seen.forged += Arr.some(facts, (f) => !trusted(f.writer) && f.tag !== "down") ? 1 : 0;
-          expect(paged, "a fold over pages differs from the fold over the whole list").toEqual(whole);
-          expect(whole.live, "live is not resolveName's").toBe(resolveName(entries, F1_NAME, trusted));
+          expect(paged, "a fold over pages differs from the fold over the whole list").toEqual(
+            whole,
+          );
+          expect(whole.live, "live is not resolveName's").toBe(
+            resolveName(entries, F1_NAME, trusted),
+          );
 
           const own = foldName(
             FROM_EMPTY,
@@ -847,7 +930,10 @@ describe("P18 F1: a name's fold over pages", () => {
             trusted,
           );
 
-          expect({ live: whole.live, ended: whole.ended }, "another writer's entry counted").toEqual({
+          expect(
+            { live: whole.live, ended: whole.ended },
+            "another writer's entry counted",
+          ).toEqual({
             live: own.live,
             ended: own.ended,
           });

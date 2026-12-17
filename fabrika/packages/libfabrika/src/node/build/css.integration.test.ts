@@ -3,9 +3,18 @@
 // with its local imports inlined, needing FileSystem and Path. A refusal is BuildError with
 // `reason: "bundle"` and a message that names what is broken, never a raw parser exception.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
 import * as Arr from "effect/Array";
@@ -19,13 +28,15 @@ import type * as PlatformError from "effect/PlatformError";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
 import { bundle, bundleAsync, type Rule, transform } from "lightningcss";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import type { BuildError } from "../../runtime/Built.ts";
 
-type Inline = (file: string) => Effect.Effect<string, BuildError, FileSystem.FileSystem | Path.Path>;
+type Inline = (
+  file: string,
+) => Effect.Effect<string, BuildError, FileSystem.FileSystem | Path.Path>;
 
 // The build fails with what `build.ts` names: a refusal or a disk failure.
 type BuildFailure = BuildError | PlatformError.PlatformError;
@@ -62,7 +73,9 @@ const inlineStylesheet = (file: string) =>
   );
 
 const build: Build["build"] = (options) =>
-  Effect.promise(() => product<Build>("./build.ts", "libfabrika/build")).pipe(Effect.flatMap((m) => m.build(options)));
+  Effect.promise(() => product<Build>("./build.ts", "libfabrika/build")).pipe(
+    Effect.flatMap((m) => m.build(options)),
+  );
 
 const runs = { seed: 119120, numRuns: runsFor({ fast: 3, full: 30 }) };
 
@@ -136,11 +149,13 @@ const graphFixture = (graph: CssGraph, mixed: boolean) => {
     order = mixed ? graph.order : Arr.filter(graph.order, (n) => n < 2),
     statement = "@layer a, b;",
     body = (n: number) => {
-      const rule = (layer: string) => `.same.source${n}${layer} { --winner: source${n}-${graph.id}; }`;
+      const rule = (layer: string) =>
+        `.same.source${n}${layer} { --winner: source${n}-${graph.id}; }`;
 
       return mixed ? rule("") : `@layer b {${rule("b")}} @layer a {${rule("a")}}`;
     },
-    wrapped = (n: number) => (graph.named ? `@layer ${n % 2 === 0 ? "a" : "b"} {${body(n)}}` : body(n)),
+    wrapped = (n: number) =>
+      graph.named ? `@layer ${n % 2 === 0 ? "a" : "b"} {${body(n)}}` : body(n),
     remote = new Map<string, string>();
 
   for (const n of order) {
@@ -230,7 +245,10 @@ const refusedBuild = async (home: string) => {
 
   try {
     writeFileSync(file, ".baseline { color: red; }");
-    expect(await Effect.runPromise(attempt), "the same build succeeds with supported CSS").toMatchObject({
+    expect(
+      await Effect.runPromise(attempt),
+      "the same build succeeds with supported CSS",
+    ).toMatchObject({
       _tag: "Success",
     });
   } finally {
@@ -271,12 +289,15 @@ describe("P16 CSS tokens", () => {
               Match.when("file", () => `.root${id} { background: url(./image${id}.png); }`),
               Match.when("missing", () => `@import "./stylesheet ${id}:missing.css";`),
               Match.orElse(
-                () => `@import "child${id}.css" ${kind === "layer" ? "layer(theme)" : "supports(display: grid)"};`,
+                () =>
+                  `@import "child${id}.css" ${kind === "layer" ? "layer(theme)" : "supports(display: grid)"};`,
               ),
             ),
             reason = Match.value(kind).pipe(
               Match.when("file", () => "stylesheet references a file"),
-              Match.when("missing", () => expect.stringMatching(/^stylesheet has a broken @import:/)),
+              Match.when("missing", () =>
+                expect.stringMatching(/^stylesheet has a broken @import:/),
+              ),
               Match.orElse(() => "unsupported @import condition"),
             );
 
@@ -290,9 +311,10 @@ describe("P16 CSS tokens", () => {
             message: reason,
           });
           expect(Arr.map(spans, (span) => span.name)).toContain("build.css");
-          expect(Option.getOrUndefined(Arr.findFirst(spans, (span) => span.name === "build.css"))?.status._tag).toBe(
-            "Ended",
-          );
+          expect(
+            Option.getOrUndefined(Arr.findFirst(spans, (span) => span.name === "build.css"))?.status
+              ._tag,
+          ).toBe("Ended");
         },
       ),
       runs,
@@ -324,29 +346,44 @@ describe("P16 CSS tokens", () => {
             );
 
           // Plants: lose a source; reverse rules that compete in the same layer; move declarations.
-          expect(() => verify(f.expanded(f.render(true, f.order.slice(0, -1))))).toThrow("cascade layer priority");
+          expect(() => verify(f.expanded(f.render(true, f.order.slice(0, -1))))).toThrow(
+            "cascade layer priority",
+          );
 
           if (!graph.named) {
-            expect(() => verify(f.expanded(f.render(true, [...f.order].reverse())))).toThrow("cascade layer priority");
+            expect(() => verify(f.expanded(f.render(true, [...f.order].reverse())))).toThrow(
+              "cascade layer priority",
+            );
           }
 
           const remoteAfterLocal =
             kind === "mixed" &&
-            Arr.some(f.order, (n, i) => n >= 2 && Arr.some(f.order.slice(0, i), (previous) => previous < 2));
+            Arr.some(
+              f.order,
+              (n, i) => n >= 2 && Arr.some(f.order.slice(0, i), (previous) => previous < 2),
+            );
 
           if (remoteAfterLocal) {
-            const hoisted = [...Arr.filter(f.order, (n) => n >= 2), ...Arr.filter(f.order, (n) => n < 2)];
+            const hoisted = [
+              ...Arr.filter(f.order, (n) => n >= 2),
+              ...Arr.filter(f.order, (n) => n < 2),
+            ];
             expect(() => verify(f.expanded(f.render(true, hoisted)))).toThrow("source rule order");
           }
 
           if (kind === "before") {
-            expect(() => verify(f.expanded(f.render(true, f.order, true)))).toThrow("cascade layer priority");
+            expect(() => verify(f.expanded(f.render(true, f.order, true)))).toThrow(
+              "cascade layer priority",
+            );
           }
 
           const output = await Effect.runPromise(Effect.result(inlineStylesheet(f.file)));
 
           if (output._tag === "Failure") {
-            expect(graph.named || graph.between || remoteAfterLocal, "a supported graph must bundle").toBe(true);
+            expect(
+              graph.named || graph.between || remoteAfterLocal,
+              "a supported graph must bundle",
+            ).toBe(true);
             expect(output.failure).toMatchObject({ _tag: "BuildError", reason: "bundle" });
             expect(await refusedBuild(f.home)).toMatchObject({
               _tag: "Failure",
@@ -363,7 +400,17 @@ describe("P16 CSS tokens", () => {
         {
           seed: runs.seed,
           numRuns: runsFor({ fast: 3, full: 8 }),
-          examples: [[{ id: 0, order: [0, 2, 1, 3], before: kind === "before", between: false, named: false }]],
+          examples: [
+            [
+              {
+                id: 0,
+                order: [0, 2, 1, 3],
+                before: kind === "before",
+                between: false,
+                named: false,
+              },
+            ],
+          ],
           // Pinned round-4 bugs: parent layer priority and a later remote import overtaking a local.
           endOnFailure: true,
         },
@@ -372,9 +419,10 @@ describe("P16 CSS tokens", () => {
 
   // The expected rule comes from the file, never from decoding the generated import spelling.
   const verifyImport = (css: string, id: number) => {
-    expect(meaning(cssRules(css)), "the imported rule must appear once, with its declarations").toEqual(
-      meaning(cssRules(`.child${id} { color: red; }`)),
-    );
+    expect(
+      meaning(cssRules(css)),
+      "the imported rule must appear once, with its declarations",
+    ).toEqual(meaning(cssRules(`.child${id} { color: red; }`)));
   };
 
   const imported = (css: string, id: number) => {
@@ -453,13 +501,17 @@ describe("P16 CSS tokens", () => {
           // https://www.w3.org/TR/css-syntax-3/#consume-ident-like-token
           const space = Function.pipe(gap, Str.includes("/*")) ? " " : gap;
           imported(
-            await Effect.runPromise(f.read(`@import${gap}url(${space}${quote}./child${id}.css${quote}${gap});`)),
+            await Effect.runPromise(
+              f.read(`@import${gap}url(${space}${quote}./child${id}.css${quote}${gap});`),
+            ),
             id,
           );
 
           if (Function.pipe(gap, Str.includes("/*"))) {
             expect(
-              await failure(f.read(`@import${gap}url(${gap}${quote}./child${id}.css${quote}${gap});`)),
+              await failure(
+                f.read(`@import${gap}url(${gap}${quote}./child${id}.css${quote}${gap});`),
+              ),
             ).toMatchObject({ message: expect.stringContaining("stylesheet has a broken url()") });
           }
         },
@@ -469,10 +521,14 @@ describe("P16 CSS tokens", () => {
 
   it("hex escapes consume only their digits and optional whitespace, including CRLF", () =>
     fc.assert(
-      fc.asyncProperty(ids, fc.constantFrom("", " ", "\t", "\n", "\r", "\f", "\r\n"), async (id, gap) => {
-        const f = fixture(id);
-        imported(await Effect.runPromise(f.read(`@import "\\63${gap}hild${id}.css";`)), id);
-      }),
+      fc.asyncProperty(
+        ids,
+        fc.constantFrom("", " ", "\t", "\n", "\r", "\f", "\r\n"),
+        async (id, gap) => {
+          const f = fixture(id);
+          imported(await Effect.runPromise(f.read(`@import "\\63${gap}hild${id}.css";`)), id);
+        },
+      ),
       runs,
     ));
 
@@ -481,7 +537,10 @@ describe("P16 CSS tokens", () => {
       fc.asyncProperty(ids, fc.constantFrom('"', "'"), async (id, quote) => {
         const f = fixture(id);
         writeFileSync(join(f.home, `*child${id}.css`), f.body);
-        imported(await Effect.runPromise(f.read(`@import url(${quote}*child${id}.css${quote});`)), id);
+        imported(
+          await Effect.runPromise(f.read(`@import url(${quote}*child${id}.css${quote});`)),
+          id,
+        );
       }),
       runs,
     ));
@@ -491,7 +550,9 @@ describe("P16 CSS tokens", () => {
       fc.asyncProperty(ids, fc.constantFrom(" ", "\t", "\n", "\r", "\f"), async (id, gap) => {
         const f = fixture(id);
         imported(await Effect.runPromise(f.read(`@import url(./child${id}.css${gap});`)), id);
-        expect(await failure(f.read(`a { background: url(https://test.invalid/a${gap}b); }`))).toMatchObject({
+        expect(
+          await failure(f.read(`a { background: url(https://test.invalid/a${gap}b); }`)),
+        ).toMatchObject({
           message: expect.stringContaining("stylesheet has a broken url()"),
         });
       }),
@@ -541,36 +602,42 @@ describe("P16 CSS tokens", () => {
 
   it("media comments become whitespace and do not hide the following root rule", () =>
     fc.assert(
-      fc.asyncProperty(ids, fc.constantFrom("", "note", "* longer *", "line\nnext"), async (id, note) => {
-        const f = fixture(id),
-          last = `.root${id} { color: blue; }`;
+      fc.asyncProperty(
+        ids,
+        fc.constantFrom("", "note", "* longer *", "line\nnext"),
+        async (id, note) => {
+          const f = fixture(id),
+            last = `.root${id} { color: blue; }`;
 
-        const rules = cssRules(
-          await Effect.runPromise(f.read(`@import "child${id}.css" print/*${note}*/and/*${note}*/(color);${last}`)),
-        );
-
-        const verify = (actual: readonly Rule[]) =>
-          expect(meaning(actual), "imported rules keep their order and media condition").toEqual(
-            meaning(cssRules(`@media print and (color) {${f.body}}${last}`)),
+          const rules = cssRules(
+            await Effect.runPromise(
+              f.read(`@import "child${id}.css" print/*${note}*/and/*${note}*/(color);${last}`),
+            ),
           );
 
-        verify(rules);
-        const media = rules[0]!;
-        expect(media.type).toBe("media");
+          const verify = (actual: readonly Rule[]) =>
+            expect(meaning(actual), "imported rules keep their order and media condition").toEqual(
+              meaning(cssRules(`@media print and (color) {${f.body}}${last}`)),
+            );
 
-        if (media.type !== "media") {
-          throw new Error("imported media rule missing");
-        }
+          verify(rules);
+          const media = rules[0]!;
+          expect(media.type).toBe("media");
 
-        for (const plant of [
-          rules.slice(1),
-          [media, ...rules],
-          [...rules].reverse(),
-          [...media.value.rules, ...rules.slice(1)],
-        ]) {
-          expect(() => verify(plant)).toThrow("imported rules");
-        }
-      }),
+          if (media.type !== "media") {
+            throw new Error("imported media rule missing");
+          }
+
+          for (const plant of [
+            rules.slice(1),
+            [media, ...rules],
+            [...rules].reverse(),
+            [...media.value.rules, ...rules.slice(1)],
+          ]) {
+            expect(() => verify(plant)).toThrow("imported rules");
+          }
+        },
+      ),
       runs,
     ));
 
@@ -599,7 +666,9 @@ describe("P16 CSS tokens", () => {
           last = `.root${id} { color: blue; }`;
 
         const verify = async (condition: string) =>
-          expect(await failure(f.read(`${first}@import "child${id}.css" ${condition};${gap}${last}`))).toMatchObject({
+          expect(
+            await failure(f.read(`${first}@import "child${id}.css" ${condition};${gap}${last}`)),
+          ).toMatchObject({
             message: expect.stringContaining("unsupported @import condition"),
           });
 
@@ -620,9 +689,10 @@ describe("P16 CSS tokens", () => {
         writeFileSync(join(f.home, `child${id}.css`), `${remote}\n${f.body}`);
 
         const verify = (css: string) =>
-          expect(meaning(cssRules(css)), "nested imports keep their URLs, order and conditions").toEqual(
-            meaning(cssRules(`${remote}\n${f.body}\n${last}`)),
-          );
+          expect(
+            meaning(cssRules(css)),
+            "nested imports keep their URLs, order and conditions",
+          ).toEqual(meaning(cssRules(`${remote}\n${f.body}\n${last}`)));
 
         verify(await Effect.runPromise(f.read(`@import "child${id}.css";\n${last}`)));
 
@@ -671,7 +741,9 @@ describe("P16 CSS tokens", () => {
       fc.asyncProperty(ids, async (id) => {
         const f = fixture(id);
         expect(
-          await failure(f.read(`.root { width: calc(1*${id}px); background: url(./image${id}.png); }`)),
+          await failure(
+            f.read(`.root { width: calc(1*${id}px); background: url(./image${id}.png); }`),
+          ),
         ).toMatchObject({ message: expect.stringContaining("stylesheet references a file") });
       }),
       runs,
@@ -681,7 +753,9 @@ describe("P16 CSS tokens", () => {
     fc.assert(
       fc.asyncProperty(ids, fc.constantFrom('"', "'", "("), async (id, char) => {
         const f = fixture(id);
-        expect(await failure(f.read(`a { background: url(https://test.invalid/a${char}${id}); }`))).toMatchObject({
+        expect(
+          await failure(f.read(`a { background: url(https://test.invalid/a${char}${id}); }`)),
+        ).toMatchObject({
           message: expect.stringContaining("stylesheet has a broken url()"),
         });
       }),
@@ -692,7 +766,9 @@ describe("P16 CSS tokens", () => {
     fc.assert(
       fc.asyncProperty(ids, fc.constantFrom("https", "data", "custom+3"), async (id, scheme) => {
         const f = fixture(id);
-        expect(await failure(f.read(`a { background: url(./folder/${scheme}:${id}.png); }`))).toMatchObject({
+        expect(
+          await failure(f.read(`a { background: url(./folder/${scheme}:${id}.png); }`)),
+        ).toMatchObject({
           message: expect.stringContaining("stylesheet references a file"),
         });
       }),
@@ -710,12 +786,18 @@ describe("P16 CSS tokens", () => {
         );
 
         const verify = (rules: readonly Rule[]) =>
-          expect(meaning(rules), "the escaped function and its argument must remain").toEqual(meaning(expected));
+          expect(meaning(rules), "the escaped function and its argument must remain").toEqual(
+            meaning(expected),
+          );
 
         const rules = cssRules(await Effect.runPromise(f.read(css)));
         verify(rules);
 
-        for (const plant of [[], [...rules, ...rules], cssRules(`a { --value: url(./file${id}.png); }`)]) {
+        for (const plant of [
+          [],
+          [...rules, ...rules],
+          cssRules(`a { --value: url(./file${id}.png); }`),
+        ]) {
           expect(() => verify(plant)).toThrow("escaped function");
         }
       }),

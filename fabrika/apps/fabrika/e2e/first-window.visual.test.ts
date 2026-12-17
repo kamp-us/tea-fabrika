@@ -19,10 +19,19 @@ import { MemberEvent } from "@kampus/libfabrika/access/Access";
 import { valueFor } from "@kampus/libfabrika/ledger/Log";
 import { resolveName } from "@kampus/libfabrika/runtime/Client";
 import { Chain } from "@kampus/libfabrika/telemetry/Trace";
-import { String as Str, pipe, Array as Arr, Effect, Fiber, Formatter, Predicate, Schema } from "effect";
-
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Effect,
+  Fiber,
+  Formatter,
+  Predicate,
+  Schema,
+} from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import {
   browser,
   devServer,
@@ -179,7 +188,11 @@ const loseFirstAnswers = (pid: string) => {
           this.addEventListener(
             "close",
             (end) => {
-              group.closed = { code: end.code, clean: end.wasClean, ms: performance.now() - started };
+              group.closed = {
+                code: end.code,
+                clean: end.wasClean,
+                ms: performance.now() - started,
+              };
             },
             { once: true },
           );
@@ -219,7 +232,9 @@ const loseFirstAnswers = (pid: string) => {
 /** The checklist's process id, from the `started` entry of `processes/<NAME>`. */
 const checklistPid = (r: Effect.Success<ReturnType<typeof reader>>) =>
   Effect.gen(function* () {
-    const Started = Schema.TaggedStruct("started", { body: Schema.Struct({ process: Schema.String }) });
+    const Started = Schema.TaggedStruct("started", {
+      body: Schema.Struct({ process: Schema.String }),
+    });
 
     const pids = Arr.flatMap(yield* r.read(`processes/${NAME}`), (e) => {
       const started = Schema.decodeUnknownOption(Started)(e);
@@ -250,7 +265,9 @@ const Resends = Schema.Struct({
       ),
       firstAnswer: Schema.NullOr(Sent),
       result: Schema.NullOr(Sent),
-      closed: Schema.NullOr(Schema.Struct({ code: Schema.Int, clean: Schema.Boolean, ms: Schema.Finite })),
+      closed: Schema.NullOr(
+        Schema.Struct({ code: Schema.Int, clean: Schema.Boolean, ms: Schema.Finite }),
+      ),
     }),
   ),
 });
@@ -271,7 +288,11 @@ const useChecklist = (
   Effect.gen(function* () {
     let model: Model = checklistMachine.init(null, {})[0];
     const words = Arr.map(tabs, () => "");
-    yield* settle(tile(tabs[0]!.page, REGION).shown, (r) => r.length === 0, "a fresh brain's list is empty");
+    yield* settle(
+      tile(tabs[0]!.page, REGION).shown,
+      (r) => r.length === 0,
+      "a fresh brain's list is empty",
+    );
 
     for (const p of moves) {
       const at = p.tab % tabs.length;
@@ -349,8 +370,10 @@ describe("L11: boot", () => {
           const leaves = Effect.map(
             audit.spans(),
             (spans) =>
-              Arr.filter(spans, (span) => Predicate.hasProperty(span, "name") && span.name === "connections.leave")
-                .length,
+              Arr.filter(
+                spans,
+                (span) => Predicate.hasProperty(span, "name") && span.name === "connections.leave",
+              ).length,
           );
 
           const before = yield* leaves;
@@ -415,19 +438,25 @@ describe("L14: the first window (p29)", () => {
           ).not.toContain(w1.code);
           // The person removes the key: the tab says the window was removed, and nothing dials.
           expect((yield* remove(h, dev, t)).ok).toBe(true);
-          yield* Effect.promise(() => first.page.getByText("This window was removed").waitFor({ timeout: 30_000 }));
+          yield* Effect.promise(() =>
+            first.page.getByText("This window was removed").waitFor({ timeout: 30_000 }),
+          );
           const quiet = first.seen.sockets.length;
           yield* Effect.sleep("3 seconds");
           expect(first.seen.sockets.length, "a removed window does not dial").toBe(quiet);
           // Ask again makes a new key and a new wait.
-          yield* Effect.promise(() => first.page.getByRole("button", { name: "Ask again" }).click());
+          yield* Effect.promise(() =>
+            first.page.getByRole("button", { name: "Ask again" }).click(),
+          );
           const again = yield* waiting(first.page);
           expect(again.fingerprint, "Ask again makes a new key").not.toBe(w1.fingerprint);
           // L3's store failures also reach the real blocked screen; they never become a fresh wait.
           const blockedProfile = yield* profile(b);
           yield* Effect.promise(() => blockedProfile.addInitScript(blockKeyStore));
           const blocked = yield* tab(blockedProfile, dev.url);
-          yield* Effect.promise(() => blocked.page.getByRole("heading", { name: "Blocked", exact: true }).waitFor());
+          yield* Effect.promise(() =>
+            blocked.page.getByRole("heading", { name: "Blocked", exact: true }).waitFor(),
+          );
           const blockedText = yield* Effect.promise(() => blocked.page.locator("body").innerText());
           expect(blockedText).toContain("QuotaExceededError");
           expect(blockedText).not.toContain("grant.ts client");
@@ -461,15 +490,23 @@ describe("L15: use in two tabs (W2)", () => {
                 // A red here says which tab waited and what it showed, so a tab stuck on its code
                 // (a grant that never woke it) reads differently from a field that never drew.
                 (t, index) =>
-                  Effect.promise(() => tile(t.page, REGION).field.waitFor({ timeout: 30_000 })).pipe(
+                  Effect.promise(() =>
+                    tile(t.page, REGION).field.waitFor({ timeout: 30_000 }),
+                  ).pipe(
                     Effect.catchDefect((defect) =>
-                      Effect.tryPromise({ try: () => t.page.locator("body").innerText(), catch: String }).pipe(
+                      Effect.tryPromise({
+                        try: () => t.page.locator("body").innerText(),
+                        catch: String,
+                      }).pipe(
                         Effect.orElseSucceed(() => "(its text could not be read)"),
                         Effect.flatMap((shown) =>
                           Effect.die(
-                            new Error(`tab ${index} never showed the checklist field; its page shows: ${shown}`, {
-                              cause: defect,
-                            }),
+                            new Error(
+                              `tab ${index} never showed the checklist field; its page shows: ${shown}`,
+                              {
+                                cause: defect,
+                              },
+                            ),
                           ),
                         ),
                       ),
@@ -481,40 +518,59 @@ describe("L15: use in two tabs (W2)", () => {
               const accepted: Array<string> = [];
               const refused: Array<string> = [];
 
-              const pressed = yield* useChecklist(tabs, moves, ["milk", "bread", "eggs"], Effect.void, (msg, at) =>
-                Effect.gen(function* () {
-                  const index = settled[at]!;
-                  settled[at] = index + 1;
-                  yield* settle(
-                    resends(tabs[at]!.page),
-                    (s) => s.groups[index]?.result != null,
-                    "a lost terminal answer is recovered on the next dial",
-                  );
-                  const group = (yield* resends(tabs[at]!.page)).groups[index]!;
-                  // The brain answers the page's close frame, so the page hears of its own close at once.
-                  expect(group.closed, "the page's close comes back clean, with the code it sent").toMatchObject({
-                    code: 4001,
-                    clean: true,
-                  });
-                  expect(group.closed!.ms, "an answered close is reported at once").toBeLessThan(CLOSE_WITHIN);
-                  expect(group.attempts.length, "the press was actually resent").toBeGreaterThanOrEqual(2);
-                  const first = group.attempts[0]!;
-                  expect(group.attempts.at(-1)!.dial, "the resend used a new socket").toBeGreaterThan(first.dial);
-                  expect(first.params.m).toEqual(msg);
-                  expect(group.result, "the brain returns the saved terminal answer on resend").toEqual(
-                    group.firstAnswer,
-                  );
+              const pressed = yield* useChecklist(
+                tabs,
+                moves,
+                ["milk", "bread", "eggs"],
+                Effect.void,
+                (msg, at) =>
+                  Effect.gen(function* () {
+                    const index = settled[at]!;
+                    settled[at] = index + 1;
+                    yield* settle(
+                      resends(tabs[at]!.page),
+                      (s) => s.groups[index]?.result != null,
+                      "a lost terminal answer is recovered on the next dial",
+                    );
+                    const group = (yield* resends(tabs[at]!.page)).groups[index]!;
+                    // The brain answers the page's close frame, so the page hears of its own close at once.
+                    expect(
+                      group.closed,
+                      "the page's close comes back clean, with the code it sent",
+                    ).toMatchObject({
+                      code: 4001,
+                      clean: true,
+                    });
+                    expect(group.closed!.ms, "an answered close is reported at once").toBeLessThan(
+                      CLOSE_WITHIN,
+                    );
+                    expect(
+                      group.attempts.length,
+                      "the press was actually resent",
+                    ).toBeGreaterThanOrEqual(2);
+                    const first = group.attempts[0]!;
+                    expect(
+                      group.attempts.at(-1)!.dial,
+                      "the resend used a new socket",
+                    ).toBeGreaterThan(first.dial);
+                    expect(first.params.m).toEqual(msg);
+                    expect(
+                      group.result,
+                      "the brain returns the saved terminal answer on resend",
+                    ).toEqual(group.firstAnswer);
 
-                  for (const attempt of group.attempts) {
-                    expect(attempt.params, "resends keep the whole body and letter id").toEqual(first.params);
-                  }
+                    for (const attempt of group.attempts) {
+                      expect(attempt.params, "resends keep the whole body and letter id").toEqual(
+                        first.params,
+                      );
+                    }
 
-                  if (group.result!._tag === "accepted") {
-                    accepted.push(first.params.letter);
-                  } else {
-                    refused.push(first.params.letter);
-                  }
-                }),
+                    if (group.result!._tag === "accepted") {
+                      accepted.push(first.params.letter);
+                    } else {
+                      refused.push(first.params.letter);
+                    }
+                  }),
               );
 
               // No letter id lands twice: a duplicated add could hide as a taken refusal.
@@ -522,18 +578,27 @@ describe("L15: use in two tabs (W2)", () => {
               const ids = Arr.map(inbox, (e) => e.id);
               expect(new Set(ids).size, "a letter landed twice").toBe(ids.length);
               expect(accepted.length, "the walk accepts a press").toBeGreaterThan(0);
-              expect(accepted.length + refused.length, "every press has one terminal answer").toBe(pressed);
-              const letters = new Set([...accepted, ...refused]);
-              expect(new Set(accepted).size, "each accepted press has its own letter id").toBe(accepted.length);
-              expect(Arr.filter(ids, (id) => letters.has(id)).sort(), "exactly the accepted presses land once").toEqual(
-                [...accepted].sort(),
+              expect(accepted.length + refused.length, "every press has one terminal answer").toBe(
+                pressed,
               );
+              const letters = new Set([...accepted, ...refused]);
+              expect(new Set(accepted).size, "each accepted press has its own letter id").toBe(
+                accepted.length,
+              );
+              expect(
+                Arr.filter(ids, (id) => letters.has(id)).sort(),
+                "exactly the accepted presses land once",
+              ).toEqual([...accepted].sort());
 
               for (const entry of Arr.filter(inbox, (entry) => !letters.has(entry.id))) {
                 expect(entry._tag, "inbox entries are mailbox sends").toBe("send");
-                const { m } = Schema.decodeUnknownSync(Schema.Struct({ m: checklist.msg }))(entry.body);
+                const { m } = Schema.decodeUnknownSync(Schema.Struct({ m: checklist.msg }))(
+                  entry.body,
+                );
                 expect(m._tag, "every remaining inbox entry is a runner timer").toBe("timer");
-                expect(entry.id, "the runner timer has its own revision-scoped id").toMatch(/\/due\/\d+\/\d+$/);
+                expect(entry.id, "the runner timer has its own revision-scoped id").toMatch(
+                  /\/due\/\d+\/\d+$/,
+                );
               }
             }),
             context,
@@ -576,7 +641,10 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 const snapshots: Array<readonly [string, string]> = [];
 
                 const observe = Effect.gen(function* () {
-                  snapshots.push(...(yield* look(t.page, t.seen)), ...(yield* look(second.page, second.seen)));
+                  snapshots.push(
+                    ...(yield* look(t.page, t.seen)),
+                    ...(yield* look(second.page, second.seen)),
+                  );
                 });
 
                 const w = yield* waiting(t.page);
@@ -601,7 +669,9 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 // input text, so the page may show it but no row, record, URL or console line may.
                 const field = tile(t.page, REGION).field;
                 yield* Effect.promise(() => field.waitFor({ timeout: 30_000 }));
-                yield* Effect.promise(() => tile(second.page, REGION).field.waitFor({ timeout: 30_000 }));
+                yield* Effect.promise(() =>
+                  tile(second.page, REGION).field.waitFor({ timeout: 30_000 }),
+                );
                 yield* observe;
                 yield* useChecklist([t, second], moves, ["milk", "bread", "eggs"], observe);
 
@@ -619,7 +689,11 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                     yield* settle(
                       tile(t.page, REGION).refusal,
                       (words) =>
-                        words === checklistWindow.refused!({ ...Tag.cases.add.make({}), name: `itm_${item}` }, "taken"),
+                        words ===
+                        checklistWindow.refused!(
+                          { ...Tag.cases.add.make({}), name: `itm_${item}` },
+                          "taken",
+                        ),
                       "the duplicate sentinel is refused",
                     );
                   }
@@ -628,14 +702,18 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 }
 
                 yield* Effect.promise(() => t.page.reload());
-                yield* Effect.promise(() => tile(t.page, REGION).field.waitFor({ timeout: 30_000 }));
+                yield* Effect.promise(() =>
+                  tile(t.page, REGION).field.waitFor({ timeout: 30_000 }),
+                );
                 yield* observe;
                 const r = yield* reader(h, dev);
                 const revoked = yield* remove(h, dev, tt);
                 expect(revoked.ok).toBe(true);
                 yield* Effect.promise(() => t.page.getByText("This window was removed").waitFor());
                 yield* observe;
-                yield* Effect.promise(() => t.page.getByRole("button", { name: "Ask again" }).click());
+                yield* Effect.promise(() =>
+                  t.page.getByRole("button", { name: "Ask again" }).click(),
+                );
                 yield* waiting(t.page);
                 yield* observe;
 
@@ -646,12 +724,20 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 );
 
                 expect(pid, "the checklist's live process has a span chain").not.toBeNull();
-                const spans = [...(yield* r.spans()), ...(yield* r.spans(Chain.cases.job.make({ process: pid! })))];
+                const spans = [
+                  ...(yield* r.spans()),
+                  ...(yield* r.spans(Chain.cases.job.make({ process: pid! }))),
+                ];
                 expect(
                   Arr.flatMap(h.grants, (g) => g.signatures).length,
                   "the real grant signature was observed",
                 ).toBeGreaterThan(0);
-                const credentials = [`tok_${token}`, `sec_${secret}`, h.credential, stranger.credential];
+                const credentials = [
+                  `tok_${token}`,
+                  `sec_${secret}`,
+                  h.credential,
+                  stranger.credential,
+                ];
                 const granted = Arr.flatMap([...h.grants, ...stranger.grants], (g) => g.signatures);
 
                 const signatures = [
@@ -669,7 +755,10 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 ];
 
                 const access = yield* r.read("gateway/access");
-                const retained = Arr.filter(access, (entry) => entry._tag === "granted" || entry._tag === "revoked");
+                const retained = Arr.filter(
+                  access,
+                  (entry) => entry._tag === "granted" || entry._tag === "revoked",
+                );
                 expect(
                   Arr.some(retained, (entry) => entry._tag === "granted"),
                   "the signed grant stays in its history",
@@ -694,7 +783,9 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                     "only the proof actually sent is retained",
                   ).toContain(event.signed.armored);
                   // Access.Signed keeps this proof by design. Check every other field for copies.
-                  const object = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
+                  const object = Schema.decodeUnknownSync(
+                    Schema.Record(Schema.String, Schema.Json),
+                  );
                   const body = object(entry.body);
                   const { armored: _proof, ...signed } = object(body.signed);
                   accessBodies.set(JSON.stringify(body), JSON.stringify({ ...body, signed }));
@@ -709,11 +800,16 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
 
                 // The tabs' last look comes while the instance still runs. The scan reads the home once
                 // more while it runs, then stops it and reads a home nothing writes to any more.
-                const last = [...(yield* look(t.page, t.seen)), ...(yield* look(second.page, second.seen))];
+                const last = [
+                  ...(yield* look(t.page, t.seen)),
+                  ...(yield* look(second.page, second.seen)),
+                ];
 
-                const disk = yield* stored({ dir: h.dir, stop: dev.stop }, accessBodies, proofs).pipe(
-                  Effect.provide(NodeServices.layer),
-                );
+                const disk = yield* stored(
+                  { dir: h.dir, stop: dev.stop },
+                  accessBodies,
+                  proofs,
+                ).pipe(Effect.provide(NodeServices.layer));
 
                 // The span queue's WAL holds rows deleted once delivered, and only while the instance
                 // runs, so the running pass must have read it.
@@ -724,11 +820,17 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                 const outputs: ReadonlyArray<readonly [string, string]> = [
                   ...snapshots,
                   ...last,
-                  ...Arr.map(grantErrors, (error): readonly [string, string] => ["grant error", error]),
-                  ...Arr.flatMap([...h.grants, ...stranger.grants], (g): ReadonlyArray<readonly [string, string]> => [
-                    ["grant output", g.output],
-                    ["grant urls", Arr.join(g.urls, "\n")],
+                  ...Arr.map(grantErrors, (error): readonly [string, string] => [
+                    "grant error",
+                    error,
                   ]),
+                  ...Arr.flatMap(
+                    [...h.grants, ...stranger.grants],
+                    (g): ReadonlyArray<readonly [string, string]> => [
+                      ["grant output", g.output],
+                      ["grant urls", Arr.join(g.urls, "\n")],
+                    ],
+                  ),
                   ["server console", dev.output()],
                   ["spans", Formatter.formatJson(spans)],
                   ...records,
@@ -745,10 +847,13 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
 
                 const credentialOutputs = [
                   ...checkedOutputs,
-                  ...Arr.flatMap(disk.raw, ([output, text]): ReadonlyArray<readonly [string, string]> => [
-                    [output, text],
-                    [output, percentDecoded(text)],
-                  ]),
+                  ...Arr.flatMap(
+                    disk.raw,
+                    ([output, text]): ReadonlyArray<readonly [string, string]> => [
+                      [output, text],
+                      [output, percentDecoded(text)],
+                    ],
+                  ),
                 ];
 
                 for (const [output, decoded] of credentialOutputs) {
@@ -763,7 +868,9 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
                     checkedOutputs,
                     ([o]) => o !== "page" && !pipe(o, Str.startsWith("home")),
                   )) {
-                    expect(pipe(text, Str.includes(form)), `${output} copies an item's name`).toBe(false);
+                    expect(pipe(text, Str.includes(form)), `${output} copies an item's name`).toBe(
+                      false,
+                    );
                   }
                 }
 
@@ -781,7 +888,9 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
 
                     for (const [output, text] of checked) {
                       if (pipe(text, Str.includes(form))) {
-                        copies.add(`${output} copies a ${signatures.includes(s) ? "signature" : "credential"}`);
+                        copies.add(
+                          `${output} copies a ${signatures.includes(s) ? "signature" : "credential"}`,
+                        );
                       }
                     }
                   }
@@ -801,7 +910,9 @@ describe("L17: [secrets] no output copies a key, a signature or a credential", (
 /** Decode even partial or lowercase URL escapes, including a URL embedded in another URL. */
 const percentDecoded = (text: string): string => {
   for (;;) {
-    const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(Number.parseInt(hex, 16)));
+    const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, hex) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
 
     if (decoded === text) {
       return decoded;
@@ -819,7 +930,9 @@ const look = (page: import("playwright").Page, seen: Seen) =>
     const values = yield* Effect.promise(() =>
       page
         .locator("input")
-        .evaluateAll((inputs) => inputs.map((input) => (input instanceof HTMLInputElement ? input.value : ""))),
+        .evaluateAll((inputs) =>
+          inputs.map((input) => (input instanceof HTMLInputElement ? input.value : "")),
+        ),
     );
 
     const stored = yield* rows(page);

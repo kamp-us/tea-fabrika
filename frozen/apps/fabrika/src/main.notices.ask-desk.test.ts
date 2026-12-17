@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+
 import { Ledger, memoryStorage, openJobs, streams, Traces } from "@kampus/fabrika-old";
 import { layerSqliteSync } from "@kampus/fabrika-old/sqlite";
 import { sealAsk } from "@kampus/pipeline/tickets/ask";
@@ -11,6 +12,7 @@ import { NetAddress } from "effect/net";
 import { type Socket, SocketServer } from "effect/socket";
 import fc from "fast-check";
 import { expect, it, vi } from "vitest";
+
 import { DRAFT, OWNER } from "../../../fixtures/ask-desk/cases.ts";
 import type { Ask, AsksNow } from "./asks.ts";
 import { defaults } from "./desk/keymap.ts";
@@ -111,7 +113,9 @@ vi.mock("electron", async () => {
     ipcMain: new EventEmitter(),
     nativeTheme: { shouldUseDarkColors: true },
     protocol: { registerSchemesAsPrivileged() {}, handle() {} },
-    session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+    session: {
+      defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} },
+    },
     shell: { openExternal: async () => {} },
   };
 });
@@ -202,7 +206,9 @@ const snapshot = (asks: readonly Ask[]): Down => ({
 
 const contains = (value: unknown, wanted: unknown): boolean =>
   value === wanted ||
-  (typeof value === "object" && value !== null && Object.values(value).some((child) => contains(child, wanted)));
+  (typeof value === "object" &&
+    value !== null &&
+    Object.values(value).some((child) => contains(child, wanted)));
 
 // Plant present: notice.show() sends the OS notice but neither main nor the host keeps a record.
 it("every newly sent notice has one lasting record tied to its ask and ticket", async () => {
@@ -234,7 +240,8 @@ it("every newly sent notice has one lasting record tied to its ask and ticket", 
           const socketServer = SocketServer.SocketServer.of({
             address: NetAddress.unixPathAddress("in-process"),
             // hostWire above supplies the transport. The real server owns the receive callback.
-            run: (handler) => handler({} as Socket.Socket).pipe(Effect.andThen(Effect.never), Effect.orDie),
+            run: (handler) =>
+              handler({} as Socket.Socket).pipe(Effect.andThen(Effect.never), Effect.orDie),
           });
           await Effect.runPromise(
             Effect.gen(function* () {
@@ -259,7 +266,10 @@ it("every newly sent notice has one lasting record tied to its ask and ticket", 
               Effect.provideContext(context),
               Effect.provideService(Author, OWNER),
               Effect.provide(pullRequestsOf([])),
-              Effect.provideService(Traces, { read: () => Effect.never, watch: () => Stream.never }),
+              Effect.provideService(Traces, {
+                read: () => Effect.never,
+                watch: () => Stream.never,
+              }),
               Effect.provideService(SocketServer.SocketServer, socketServer),
             ),
           );
@@ -308,15 +318,18 @@ it("every newly sent notice has one lasting record tied to its ask and ticket", 
             return (yield* ledger.read(0, 1000)).filter((row) => /notic|notif/.test(row.kind));
           });
           await vi.waitFor(async () =>
-            expect(await onLedger(readNotices), "OS notices were sent without lasting notice records").toHaveLength(
-              total,
-            ),
+            expect(
+              await onLedger(readNotices),
+              "OS notices were sent without lasting notice records",
+            ).toHaveLength(total),
           );
           // Stop both clients, close SQLite, then read with a fresh connection.
           app.emit("before-quit", { preventDefault() {} });
           await settle();
           await Effect.runPromise(Scope.close(scope, Exit.void));
-          const recorded = await Effect.runPromise(readNotices.pipe(Effect.provide(sqlite), Effect.scoped));
+          const recorded = await Effect.runPromise(
+            readNotices.pipe(Effect.provide(sqlite), Effect.scoped),
+          );
           expect(recorded).toHaveLength(total);
 
           for (const row of rows) {
@@ -328,7 +341,9 @@ it("every newly sent notice has one lasting record tied to its ask and ticket", 
             const record = matching[0]!;
             const data: unknown = JSON.parse(record.data);
             expect(Number.isFinite(record.at)).toBe(true);
-            expect(record.stream.startsWith(nameOf(row.ticket)) || contains(data, row.ticket)).toBe(true);
+            expect(record.stream.startsWith(nameOf(row.ticket)) || contains(data, row.ticket)).toBe(
+              true,
+            );
           }
         } finally {
           app?.emit("before-quit", { preventDefault() {} });

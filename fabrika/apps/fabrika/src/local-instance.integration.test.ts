@@ -6,11 +6,22 @@ import { ProcessIdGenerator } from "@kampus/libfabrika/processes/ProcessIdGenera
 import * as Declarations from "@kampus/libfabrika/settings/Declarations";
 import type { settings } from "@kampus/libfabrika/workers/runtime";
 import { runsFor } from "@kampus/vitest";
-import { Array as Arr, Context, Deferred, Effect, Fiber, FileSystem, Layer, Match, Predicate, Schema } from "effect";
+import {
+  Array as Arr,
+  Context,
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Match,
+  Predicate,
+  Schema,
+} from "effect";
 import { SecureRandom } from "effect/crypto";
 import { FetchHttpClient } from "effect/http";
-
 import { vi } from "vitest";
+
 import type { Built } from "./build.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { rssStandIn } from "./rss.fixture.ts";
@@ -34,7 +45,9 @@ vi.mock("alchemy/Deploy", () => ({
       // SAFETY: Context's `mapUnsafe` types its values as `any`; `unknown` only drops that, and the
       // find below checks each entry with `typeof` and `in` before it reads one.
       const entries = [...stack.mapUnsafe.values()] as Array<unknown>;
-      const plugin = entries.find((entry) => Predicate.isObjectOrArray(entry) && "sockets" in entry);
+      const plugin = entries.find(
+        (entry) => Predicate.isObjectOrArray(entry) && "sockets" in entry,
+      );
 
       if (!Predicate.isObjectOrArray(plugin) || !("start" in plugin)) {
         return yield* Effect.die("test deployment has no control plugin");
@@ -77,10 +90,9 @@ const filesWithoutSync = Layer.effect(
 
 // A test's folder, its stubbed home and its fetch spy all go back through the test's scope (0061).
 const sandbox = Effect.gen(function* () {
-  const folder = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "p12-m-" })).pipe(
-    Effect.provide(NodeServices.layer),
-    Effect.orDie,
-  );
+  const folder = yield* FileSystem.FileSystem.use((fs) =>
+    fs.makeTempDirectoryScoped({ prefix: "p12-m-" }),
+  ).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
   yield* Effect.acquireRelease(
     Effect.sync(() => vi.stubEnv("FABRIKA_HOME", folder)),
@@ -123,7 +135,9 @@ const fetchClient = (fetched: typeof fetch) =>
 // SAFETY: dev.ts sends each control call with HttpClientRequest.bodyText, an HttpBody Uint8Array,
 // and Effect's FetchHttpClient hands `fetch` that body's bytes, so a body that is not a string is one.
 const bodyText = (options: RequestInit | undefined): string =>
-  Predicate.isString(options?.body) ? options.body : new TextDecoder().decode(options?.body as Uint8Array);
+  Predicate.isString(options?.body)
+    ? options.body
+    : new TextDecoder().decode(options?.body as Uint8Array);
 
 // The installed runner takes runs and a seed, so the old example runs first from this callback.
 const buildsPair = Schema.Tuple([Schema.NonEmptyString, Schema.NonEmptyString]);
@@ -161,9 +175,9 @@ it.live.prop(
       // The quota values ride in the settings snapshot, each as its declared schema encodes it.
       const values: Record<string, Schema.Json> = { ...fixture.settings.values };
 
-      const recovery = yield* Schema.decodeUnknownEffect(Schema.toEncoded(Declarations.recovery.schema))(
-        values[Declarations.recovery.path],
-      );
+      const recovery = yield* Schema.decodeUnknownEffect(
+        Schema.toEncoded(Declarations.recovery.schema),
+      )(values[Declarations.recovery.path]);
 
       const invalid = `invalid:${suffix}`;
       const { project, process } = recovery;
@@ -193,16 +207,21 @@ it.live.prop(
 
       // The snapshot's envelope accepts any JSON; each declared byte-size codec must still reject it.
       const declaration = field === "storage" ? Declarations.storage : Declarations.recovery;
-      expect(Schema.decodeUnknownResult(declaration.schema)(values[declaration.path])._tag).toBe("Failure");
+      expect(Schema.decodeUnknownResult(declaration.schema)(values[declaration.path])._tag).toBe(
+        "Failure",
+      );
       const config = { ...fixture, settings: { ...fixture.settings, values } };
 
       const result = yield* Effect.scoped(
         startDev({ build: "quota-start", brain: "unused.mjs", programs: {} }, config),
       ).pipe(
-        Effect.provide(fetchClient(fetched)),
-        Effect.provide(ProcessIdGenerator.layer),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(filesWithoutSync),
+        Effect.provide(
+          fetchClient(fetched).pipe(
+            Layer.provideMerge(ProcessIdGenerator.layer),
+            Layer.provideMerge(SecureRandom.layerWebCrypto),
+            Layer.provideMerge(filesWithoutSync),
+          ),
+        ),
         Effect.result,
       );
 
@@ -254,12 +273,17 @@ it.live.prop(
           for (const build of builds) {
             const fixture = yield* RecordWireTest.startupFixture(config);
 
-            yield* Effect.scoped(startDev({ build, brain: "unused.mjs", programs: {} }, fixture)).pipe(
-              Effect.provide(fetchClient(fetched)),
-              Effect.provide(ProcessIdGenerator.layer),
-              Effect.provide(SecureRandom.layerWebCrypto),
-              Effect.provide(quietMemory),
-              Effect.provide(filesWithoutSync),
+            yield* Effect.scoped(
+              startDev({ build, brain: "unused.mjs", programs: {} }, fixture),
+            ).pipe(
+              Effect.provide(
+                fetchClient(fetched).pipe(
+                  Layer.provideMerge(ProcessIdGenerator.layer),
+                  Layer.provideMerge(SecureRandom.layerWebCrypto),
+                  Layer.provideMerge(quietMemory),
+                  Layer.provideMerge(filesWithoutSync),
+                ),
+              ),
             );
           }
 
@@ -315,7 +339,9 @@ it.live.prop(
           port: 18787,
         });
 
-        const starting = yield* Effect.forkChild(startDev({ build, brain: "unused.mjs", programs: {} }, fixture));
+        const starting = yield* Effect.forkChild(
+          startDev({ build, brain: "unused.mjs", programs: {} }, fixture),
+        );
         yield* Deferred.await(reached);
         yield* Effect.yieldNow;
         expect(starting.pollUnsafe()).toBeUndefined();
@@ -325,11 +351,14 @@ it.live.prop(
       }).pipe(
         Effect.ensuring(Deferred.succeed(release, undefined)),
         Effect.scoped,
-        Effect.provide(fetchClient(fetched)),
-        Effect.provide(ProcessIdGenerator.layer),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(quietMemory),
-        Effect.provide(NodeServices.layer),
+        Effect.provide(
+          fetchClient(fetched).pipe(
+            Layer.provideMerge(ProcessIdGenerator.layer),
+            Layer.provideMerge(SecureRandom.layerWebCrypto),
+            Layer.provideMerge(quietMemory),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
       );
       expect(kill).not.toHaveBeenCalled();
     }),
@@ -357,7 +386,10 @@ it.live.prop(
       const fetched = yield* spyOnFetch(async (_url, options) => {
         // SAFETY: as in the laws above, each control body is the JSON dev.ts's dial writes, and a "brain"
         // call carries the flushed BrainEvent as `args[0]`.
-        const call = JSON.parse(bodyText(options)) as { method: string; args: Array<typeof BrainEvent.Type> };
+        const call = JSON.parse(bodyText(options)) as {
+          method: string;
+          args: Array<typeof BrainEvent.Type>;
+        };
 
         if (call.method === "brain") {
           events.push(call.args[0]!);
@@ -390,10 +422,15 @@ it.live.prop(
         // libfabrika's start waits for its own listener's event: a listener put in its place hangs here.
         Effect.timeout("30 seconds"),
         Effect.scoped,
-        Effect.provide(FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetched)))),
-        Effect.provide(SecureRandom.layerWebCrypto),
-        Effect.provide(quietMemory),
-        Effect.provide(filesWithoutSync),
+        Effect.provide(
+          FetchHttpClient.layer
+            .pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetched)))
+            .pipe(
+              Layer.provideMerge(SecureRandom.layerWebCrypto),
+              Layer.provideMerge(quietMemory),
+              Layer.provideMerge(filesWithoutSync),
+            ),
+        ),
       );
 
       expect(heard, "the caller's listener heard the start").toEqual([

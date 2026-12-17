@@ -52,8 +52,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Str from "effect/String";
 import type * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { InputId, NotGranted, SessionManager, SignRequest, Writer } from "../coordination/index.ts";
 import * as Id from "../Id.ts";
 import { Model as FabrikaModel } from "../permissions/Model.ts";
@@ -66,7 +66,14 @@ import { Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import { type Grants, ProgramMail } from "../processes/ProgramMail.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { childStarter, Model, Msg as ChildMsg } from "./internal/childStarter.test-support.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { ProcessStore } from "./ProcessStore.ts";
@@ -90,7 +97,10 @@ export type Store = {
   readonly shared: (
     sql: Sql,
     next: Effect.Effect<string>,
-    world: { readonly rows: ReadonlyArray<Relation.Change>; readonly sessions: SessionManager["Service"] },
+    world: {
+      readonly rows: ReadonlyArray<Relation.Change>;
+      readonly sessions: SessionManager["Service"];
+    },
   ) => Layer.Layer<
     | Children
     | ProgramMail
@@ -193,7 +203,8 @@ const OUTSIDER_PERSON = "person_01m6v5270hf3c8x2q7w9z4k5zz";
 const outsider = Writer.cases.person.make({ key: OUTSIDER_KEY, for: OUTSIDER_PERSON });
 
 /** Desk S1, L1: a member's own writer, keyed by the person. */
-const memberWriter = (member: string) => Writer.cases.person.make({ key: `SHA256:${member}`, for: member });
+const memberWriter = (member: string) =>
+  Writer.cases.person.make({ key: `SHA256:${member}`, for: member });
 
 /** Programs a letter may ask a starter for; no grant names `starter` or `plain` as a start's target. */
 const ANY_PROGRAM = ["starter", "plain", "merger"] as const;
@@ -219,7 +230,9 @@ const FOUNDER_ROW = related("owner", PERSON, "owner");
 /** The world's rows: the founder's, and one `related` row for each drawn person who holds a role. */
 const rows = (people: ReadonlyArray<Drawn>): ReadonlyArray<Relation.Change> => [
   FOUNDER_ROW,
-  ...Arr.flatMap(people, ({ person, role }, n) => (role === null ? [] : [related(`role-${n}`, person, role)])),
+  ...Arr.flatMap(people, ({ person, role }, n) =>
+    role === null ? [] : [related(`role-${n}`, person, role)],
+  ),
 ];
 
 /** The started line's `member`, as the store keeps it. */
@@ -279,7 +292,10 @@ let withStoppers: Record<string, unknown> | undefined;
 
 /** The loader's programs for a stopper's runner: every program, plus the three stoppers. */
 const stopperPrograms = (): Record<string, unknown> => {
-  withStoppers ??= { ...PROGRAMS, ...Rec.fromEntries(Arr.map([...STOPPER_PROGRAMS], (p) => [p, stopper(p)])) };
+  withStoppers ??= {
+    ...PROGRAMS,
+    ...Rec.fromEntries(Arr.map([...STOPPER_PROGRAMS], (p) => [p, stopper(p)])),
+  };
 
   return withStoppers;
 };
@@ -358,16 +374,25 @@ const faulting = (
       if (
         fault.exited &&
         /^\s*INSERT\b/i.test(query) &&
-        Arr.some(params, (p) => p === "exited" || (Predicate.isString(p) && Str.includes('"exited"')(p)))
+        Arr.some(
+          params,
+          (p) => p === "exited" || (Predicate.isString(p) && Str.includes('"exited"')(p)),
+        )
       ) {
         fault.exited = false;
         throw Object.assign(
           new Error(fault.message),
-          fault.marker === undefined ? {} : { name: fault.marker, code: fault.marker, errcode: fault.marker },
+          fault.marker === undefined
+            ? {}
+            : { name: fault.marker, code: fault.marker, errcode: fault.marker },
         );
       }
 
-      if (fault.checkpoint === true && fault.landed === true && /INSERT INTO process_state/.test(query)) {
+      if (
+        fault.checkpoint === true &&
+        fault.landed === true &&
+        /INSERT INTO process_state/.test(query)
+      ) {
         fault.checkpoint = false;
         throw new Error(fault.message);
       }
@@ -378,7 +403,8 @@ const faulting = (
         Arr.some(
           params,
           (value) =>
-            Predicate.isString(value) && Str.includes(Str.slice(1, -1)(JSON.stringify(fault.inputCheckpoint)))(value),
+            Predicate.isString(value) &&
+            Str.includes(Str.slice(1, -1)(JSON.stringify(fault.inputCheckpoint)))(value),
         )
       ) {
         fault.inputCheckpoint = undefined;
@@ -386,7 +412,9 @@ const faulting = (
         // Driver failures can echo bound values. The runner must keep this out of every output.
         throw Object.assign(
           new Error(`SQLITE_FULL checkpoint ${JSON.stringify(params)}`),
-          fault.marker === undefined ? {} : { name: fault.marker, code: fault.marker, errcode: fault.marker },
+          fault.marker === undefined
+            ? {}
+            : { name: fault.marker, code: fault.marker, errcode: fault.marker },
         );
       }
 
@@ -394,7 +422,10 @@ const faulting = (
 
       if (
         /^\s*INSERT\b/i.test(query) &&
-        Arr.some(params, (p) => p === "exited" || (Predicate.isString(p) && Str.includes('"exited"')(p)))
+        Arr.some(
+          params,
+          (p) => p === "exited" || (Predicate.isString(p) && Str.includes('"exited"')(p)),
+        )
       ) {
         fault.landed = true;
       }
@@ -441,7 +472,11 @@ type World = {
   /** Each child's first requester's name. */
   readonly parents: Map<string, string>;
   /** Live watches: who watches whom, under which ref. */
-  readonly watches: Array<{ readonly watcher: string; readonly target: string; readonly ref: string }>;
+  readonly watches: Array<{
+    readonly watcher: string;
+    readonly target: string;
+    readonly ref: string;
+  }>;
   readonly fault: {
     exited: boolean;
     message: string;
@@ -460,14 +495,20 @@ type World = {
  * One life of the whole host in `scope`: the shared ledger, process table, program mail and start
  * piece, and one runner per process that a runner steps, built when first asked for.
  */
-const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effect.Effect<string>, scope: Scope.Scope) {
+const host = Effect.fnUntraced(function* (
+  store: Store,
+  world: World,
+  next: Effect.Effect<string>,
+  scope: Scope.Scope,
+) {
   // Desk S1: the door's SessionManager, on its own store, built before the shared services that ask
   // it who sent a start's parent. Every key is admitted but the outsider's, which was removed.
   const sessions = Context.get(
     yield* Layer.buildWithScope(
       SessionManager.layer(
         store.sql("sessions"),
-        (key) => (key === OUTSIDER_KEY ? Effect.fail(new NotGranted()) : Effect.succeed(memberWriter(key))),
+        (key) =>
+          key === OUTSIDER_KEY ? Effect.fail(new NotGranted()) : Effect.succeed(memberWriter(key)),
         { input: () => false, event: () => false },
       ),
       scope,
@@ -499,7 +540,8 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
     // Every member of the real service passes through; only `start` may be held for a race.
     Children.of({
       ...children,
-      start: (...args: Parameters<typeof children.start>) => Effect.andThen(hold, children.start(...args)),
+      start: (...args: Parameters<typeof children.start>) =>
+        Effect.andThen(hold, children.start(...args)),
     }),
   );
 
@@ -558,7 +600,9 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
             }),
           // The real door backs `sign` with its SessionManager's signer, as this does.
           sign: (id: string, parent: string, kind: string) =>
-            sessions.signer(parent, held.pid, kind).pipe(Effect.provideService(SignRequest, { id })),
+            sessions
+              .signer(parent, held.pid, kind)
+              .pipe(Effect.provideService(SignRequest, { id })),
           commit: () => Effect.die("no write declared"),
           own: () => Effect.die("no write declared"),
         };
@@ -567,7 +611,9 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
 
     const own = Layer.mergeAll(
       ProgramLoader.layer(STOPPER_PROGRAMS.has(held.program) ? stopperPrograms() : PROGRAMS, {}),
-      ProcessStore.layer(faulting(store.sql(`process-${name}`), world.fault), { process: held.pid }),
+      ProcessStore.layer(faulting(store.sql(`process-${name}`), world.fault), {
+        process: held.pid,
+      }),
       Layer.succeed(Alarm, { set: () => Effect.void }),
       Layer.succeed(WatcherManager, { publish: () => Effect.void }),
       Layer.succeed(Recording, { flush: Effect.void }),
@@ -589,7 +635,10 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
                 descriptor,
                 {
                   load: (name, build) =>
-                    Effect.map(loader.load(name, build), ({ stepper: _stepper, ...loaded }) => loaded),
+                    Effect.map(
+                      loader.load(name, build),
+                      ({ stepper: _stepper, ...loaded }) => loaded,
+                    ),
                 },
                 options,
               ),
@@ -626,7 +675,9 @@ const savedModel = Effect.fnUntraced(function* (store: Store, name: string, pid:
 // draws one value from the schema's own Arbitrary.
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
   fc.nat().map((seed) => {
-    const [value] = Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }));
+    const [value] = Effect.runSync(
+      Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }),
+    );
 
     // SAFETY: sampleEffect was asked for one value, so the first element is there.
     return value as S["Type"];
@@ -653,7 +704,9 @@ const Cell = fc.record({
   alt: fc.nat(),
   shape: fc.nat(),
   m: fc.jsonValue({ maxDepth: 2 }),
-  extra: fc.subarray(["requester", "owner", "process", "hash", "reason", "source"], { minLength: 1 }),
+  extra: fc.subarray(["requester", "owner", "process", "hash", "reason", "source"], {
+    minLength: 1,
+  }),
 });
 
 type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
@@ -706,7 +759,10 @@ type Move =
 const STOPS: ReadonlySet<Move> = new Set(["stopper_start", "stop_own", "stop_other", "stop_ended"]);
 
 /** A forged operand for each extra field a program might add beside its Cmd. */
-const forged = (field: string, world: World): typeof Recipient.Type | typeof Owner.Type | string => {
+const forged = (
+  field: string,
+  world: World,
+): typeof Recipient.Type | typeof Owner.Type | string => {
   const sender = world.names.get("sender:1")?.pid ?? DOOR;
 
   return field === "requester"
@@ -753,10 +809,12 @@ const walk = (
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
     const life = yield* host(store, world, next.next, scope);
 
-    const inContext = <A, E>(effect: Effect.Effect<A, E, Layer.Success<ReturnType<Store["shared"]>>>) =>
-      effect.pipe(Effect.provide(life.context));
+    const inContext = <A, E>(
+      effect: Effect.Effect<A, E, Layer.Success<ReturnType<Store["shared"]>>>,
+    ) => effect.pipe(Effect.provide(life.context));
 
-    const all = (extra: Iterable<string> = []) => inContext(store.entries([...world.names.keys(), ...extra]));
+    const all = (extra: Iterable<string> = []) =>
+      inContext(store.entries([...world.names.keys(), ...extra]));
 
     const letter = (input: unknown, by: Writer = person): Incoming => {
       const n = ++world.n;
@@ -805,12 +863,20 @@ const walk = (
 
     /** Adds every start the store holds that the world has not seen; each must be one it asked for. */
     const sync = Effect.fnUntraced(function* (
-      asked: ReadonlyArray<{ readonly name: string; readonly requester: string; readonly input?: unknown }>,
+      asked: ReadonlyArray<{
+        readonly name: string;
+        readonly requester: string;
+        readonly input?: unknown;
+      }>,
     ) {
       const rows = yield* all(Arr.map(asked, (a) => a.name));
 
       for (const row of rows) {
-        if (row._tag !== "started" || !Str.startsWith("processes/")(row.stream) || world.starts.has(row.id)) {
+        if (
+          row._tag !== "started" ||
+          !Str.startsWith("processes/")(row.stream) ||
+          world.starts.has(row.id)
+        ) {
           continue;
         }
 
@@ -826,16 +892,22 @@ const walk = (
         const ask = Option.getOrUndefined(Arr.findFirst(asked, (a) => a.name === name));
         expect(ask, `L5: ${name} was started only by a Cmd the walk dispatched`).toBeDefined();
         expect(requester, "L5: the requester is the life that ran the step").toBe(ask?.requester);
-        expect(Str.startsWith(`${ask?.requester}/`)(row.id), "L5: the start's id is the dispatched Cmd's id").toBe(
-          true,
-        );
+        expect(
+          Str.startsWith(`${ask?.requester}/`)(row.id),
+          "L5: the start's id is the dispatched Cmd's id",
+        ).toBe(true);
         expect(b["hash"], "L5: the hash is the loader's, never the program's").toBe(BUILD);
 
         const registered = Option.getOrUndefined(
-          Arr.findFirst(rows, (e) => e.stream === "processes" && e._tag === "registered" && body(e)["name"] === name),
+          Arr.findFirst(
+            rows,
+            (e) => e.stream === "processes" && e._tag === "registered" && body(e)["name"] === name,
+          ),
         );
 
-        expect(body(registered)["owner"], "L5: the brain owns a started child").toEqual(Owner.cases.brain.make({}));
+        expect(body(registered)["owner"], "L5: the brain owns a started child").toEqual(
+          Owner.cases.brain.make({}),
+        );
         world.starts.set(row.id, {
           name,
           program: String(b["program"]),
@@ -844,8 +916,14 @@ const walk = (
           rev: row.rev,
           process: String(b["process"]),
         });
-        world.names.set(name, { program: String(b["program"]), pid: String(b["process"]), live: true });
-        const parent = Option.getOrUndefined(Arr.findFirst([...world.names], ([, h]) => h.pid === requester))?.[0];
+        world.names.set(name, {
+          program: String(b["program"]),
+          pid: String(b["process"]),
+          live: true,
+        });
+        const parent = Option.getOrUndefined(
+          Arr.findFirst([...world.names], ([, h]) => h.pid === requester),
+        )?.[0];
 
         if (parent !== undefined) {
           world.parents.set(name, parent);
@@ -855,28 +933,41 @@ const walk = (
 
     const registered = (name: string) =>
       Effect.map(all(), (rows) =>
-        Arr.some(rows, (e) => e.stream === "processes" && e._tag === "registered" && body(e)["name"] === name),
+        Arr.some(
+          rows,
+          (e) => e.stream === "processes" && e._tag === "registered" && body(e)["name"] === name,
+        ),
       );
 
     /** Desk S1: the `started` line a start wrote for `name`, read from the store's raw rows. */
     const startedLine = (name: string) =>
       Effect.map(all([name]), (rows) =>
-        Option.getOrUndefined(Arr.findFirst(rows, (e) => e._tag === "started" && body(e)["name"] === name)),
+        Option.getOrUndefined(
+          Arr.findFirst(rows, (e) => e._tag === "started" && body(e)["name"] === name),
+        ),
       );
 
     /** Desk S1: the drawn people, by whether they hold a role. */
-    const drawn = (holds: boolean) => Arr.filter(world.people, ({ role }) => (role !== null) === holds);
+    const drawn = (holds: boolean) =>
+      Arr.filter(world.people, ({ role }) => (role !== null) === holds);
 
     const exitedRows = (pid: string) =>
-      Effect.map(all(), (rows) => Arr.filter(rows, (e) => e._tag === "exited" && body(e)["process"] === pid));
+      Effect.map(all(), (rows) =>
+        Arr.filter(rows, (e) => e._tag === "exited" && body(e)["process"] === pid),
+      );
 
     // Built on each read: `all()` lists the streams of the names known at the time it is called.
-    const head = Effect.suspend(() => Effect.map(all(), (rows) => Math.max(0, ...Arr.map(rows, (e) => e.rev))));
+    const head = Effect.suspend(() =>
+      Effect.map(all(), (rows) => Math.max(0, ...Arr.map(rows, (e) => e.rev))),
+    );
     const fresh = (prefix = "merger") => `${prefix}:${1000 + ++world.n}`;
 
     const runnable = () =>
       Arr.map(
-        Arr.filter([...world.names], ([, h]) => h.live && RUNS.has(h.program) && h.program !== "plain"),
+        Arr.filter(
+          [...world.names],
+          ([, h]) => h.live && RUNS.has(h.program) && h.program !== "plain",
+        ),
         ([n]) => n,
       );
 
@@ -886,7 +977,9 @@ const walk = (
     const requester = (cell: Cell) => {
       const children = Arr.filter(starters(), (n) => world.members.has(n));
 
-      return children.length > 0 && cell.shape % 2 === 0 ? choose(children, cell.pick) : choose(starters(), cell.pick);
+      return children.length > 0 && cell.shape % 2 === 0
+        ? choose(children, cell.pick)
+        : choose(starters(), cell.pick);
     };
 
     const ended = () =>
@@ -907,12 +1000,17 @@ const walk = (
         [...world.names],
         ([n, h]) =>
           h.live === live &&
-          Arr.some(STOPPERS, ([s]) => s === world.parents.get(n) && world.names.get(s)?.live === true),
+          Arr.some(
+            STOPPERS,
+            ([s]) => s === world.parents.get(n) && world.names.get(s)?.live === true,
+          ),
       );
 
     /** Every process row written after `rev`, outside the inboxes. */
     const processRows = (rev: number) =>
-      Effect.map(all(), (rows) => Arr.filter(rows, (e) => e.rev > rev && Str.startsWith("processes")(e.stream)));
+      Effect.map(all(), (rows) =>
+        Arr.filter(rows, (e) => e.rev > rev && Str.startsWith("processes")(e.stream)),
+      );
 
     /** What each known name's process state is now, read from the process table. */
     const states = Effect.fnUntraced(function* () {
@@ -925,10 +1023,16 @@ const walk = (
       return out;
     });
 
-    for (const [name, program] of [...BOOT, ...(Arr.some(moves, (m) => STOPS.has(m)) ? STOPPERS : [])]) {
+    for (const [name, program] of [
+      ...BOOT,
+      ...(Arr.some(moves, (m) => STOPS.has(m)) ? STOPPERS : []),
+    ]) {
       const started = yield* inContext(
         ProcessManager.use((p) =>
-          p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }), brainFrom()),
+          p.start(
+            Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }),
+            brainFrom(),
+          ),
         ),
       ).pipe(Effect.orDie);
 
@@ -957,7 +1061,8 @@ const walk = (
         worker_after_exit: runnable().length > 0 && next.calls() < PIDS.length - 6,
         cut_exit: runnable().length > 0 && next.calls() < PIDS.length - 6,
         checkpoint_starts: starters().length > 0 && next.calls() < PIDS.length - 6,
-        related_start: starters().length > 0 && drawn(true).length > 0 && next.calls() < PIDS.length - 6,
+        related_start:
+          starters().length > 0 && drawn(true).length > 0 && next.calls() < PIDS.length - 6,
         unrelated_start: starters().length > 0 && drawn(false).length > 0,
         removed_start: starters().length > 0,
         stopper_start: stoppers().length > 0 && next.calls() < PIDS.length - 6,
@@ -988,8 +1093,12 @@ const walk = (
 
           // SAFETY: the name was chosen from world.names: a live starter or a live mail starter.
           const held = world.names.get(name) as Name;
-          const existing = Arr.filter([...world.names], ([n, h]) => h.program === "merger" && n !== name);
-          const target = cell.alt % 3 === 0 && existing.length > 0 ? choose(existing, cell.alt)[0] : fresh();
+          const existing = Arr.filter(
+            [...world.names],
+            ([n, h]) => h.program === "merger" && n !== name,
+          );
+          const target =
+            cell.alt % 3 === 0 && existing.length > 0 ? choose(existing, cell.alt)[0] : fresh();
           const was = world.names.get(target);
 
           const ask: Ask = {
@@ -1025,7 +1134,11 @@ const walk = (
           }
 
           yield* sync([
-            { name: target, requester: held.pid, ...(ask.input === undefined ? {} : { input: ask.input }) },
+            {
+              name: target,
+              requester: held.pid,
+              ...(ask.input === undefined ? {} : { input: ask.input }),
+            },
           ]);
           const told = yield* lastAnswer(name, before);
 
@@ -1036,7 +1149,8 @@ const walk = (
             });
             expect(tagged(told.outcome), "L5: a fresh start answers started").toBe("started");
             expect(
-              world.starts.size > 0 && Arr.some([...world.starts.values()], (s) => s.name === target),
+              world.starts.size > 0 &&
+                Arr.some([...world.starts.values()], (s) => s.name === target),
               "the child is recorded",
             ).toBe(true);
             seen.add(move === "mail_start" ? "mailed_start" : "started");
@@ -1057,10 +1171,18 @@ const walk = (
         case "forged": {
           const name = choose(starters(), cell.pick);
           const target = fresh();
-          const extra = Rec.fromEntries(Arr.map(cell.extra, (field) => [field, forged(field, world)]));
+          const extra = Rec.fromEntries(
+            Arr.map(cell.extra, (field) => [field, forged(field, world)]),
+          );
           const before = (yield* answers(name)).length;
-          yield* door(name, { ...Tag.cases.start.make({}), ask: { program: "merger", name: target, extra } });
-          expect(yield* lastAnswer(name, before), "L5, L8: a Cmd with fields beyond its operands").toEqual({
+          yield* door(name, {
+            ...Tag.cases.start.make({}),
+            ask: { program: "merger", name: target, extra },
+          });
+          expect(
+            yield* lastAnswer(name, before),
+            "L5, L8: a Cmd with fields beyond its operands",
+          ).toEqual({
             type: "start_child_err",
             outcome: "bad_cmd",
           });
@@ -1085,8 +1207,16 @@ const walk = (
               reason: "bad_cmd",
               tag: "missing",
             })),
-            Match.when(2, () => ({ ask: { program: 5, name: target }, reason: "bad_cmd", tag: "typed" })),
-            Match.when(3, () => ({ ask: { program: "merger", name: ["x"] }, reason: "bad_cmd", tag: "typed" })),
+            Match.when(2, () => ({
+              ask: { program: 5, name: target },
+              reason: "bad_cmd",
+              tag: "typed",
+            })),
+            Match.when(3, () => ({
+              ask: { program: "merger", name: ["x"] },
+              reason: "bad_cmd",
+              tag: "typed",
+            })),
             Match.when(4, () => ({
               ask: { program: `nope${cell.alt % 9}`, name: target },
               reason: "no_program",
@@ -1101,7 +1231,10 @@ const walk = (
             Match.when(6, () => ({
               ask: {
                 program: "merger",
-                name: choose(["", "processes", "Merger:1", "merger/1", "client:x", Str.repeat(257)("m")], cell.alt),
+                name: choose(
+                  ["", "processes", "Merger:1", "merger/1", "client:x", Str.repeat(257)("m")],
+                  cell.alt,
+                ),
               },
               reason: "bad_name",
               tag: "bad_name",
@@ -1133,8 +1266,14 @@ const walk = (
 
         case "undeclared": {
           const target = fresh();
-          yield* door("plain:1", { ...Tag.cases.start.make({}), ask: { program: "merger", name: target } });
-          expect(yield* registered(target), "L6, L8: a Cmd the program never declared writes nothing").toBe(false);
+          yield* door("plain:1", {
+            ...Tag.cases.start.make({}),
+            ask: { program: "merger", name: target },
+          });
+          expect(
+            yield* registered(target),
+            "L6, L8: a Cmd the program never declared writes nothing",
+          ).toBe(false);
           seen.add("undeclared");
           break;
         }
@@ -1143,15 +1282,29 @@ const walk = (
           // SAFETY: plain:1 is one of the processes every world starts with.
           const held = world.names.get("plain:1") as Name;
           const before = yield* head;
-          yield* door("plain:1", { ...Tag.cases.end.make({}), before: [], after: [], twice: false });
+          yield* door("plain:1", {
+            ...Tag.cases.end.make({}),
+            before: [],
+            after: [],
+            twice: false,
+          });
           const rows = yield* all();
           expect(
             Arr.filter(rows, (row) => row.rev > before && Str.startsWith("processes")(row.stream)),
             "L8: an undeclared exit writes no process rows",
           ).toEqual([]);
-          expect(yield* exitedRows(held.pid), "L8: an undeclared exit leaves its life live").toEqual([]);
-          const replies = Arr.filter(rows, (row) => Str.endsWith("/answer")(row.id) && row.stream === "plain:1/inbox");
-          expect(body(replies.at(-1))["m"]).toMatchObject({ ...Tag.cases.exit_err.make({}), reason: "bad_cmd" });
+          expect(
+            yield* exitedRows(held.pid),
+            "L8: an undeclared exit leaves its life live",
+          ).toEqual([]);
+          const replies = Arr.filter(
+            rows,
+            (row) => Str.endsWith("/answer")(row.id) && row.stream === "plain:1/inbox",
+          );
+          expect(body(replies.at(-1))["m"]).toMatchObject({
+            ...Tag.cases.exit_err.make({}),
+            reason: "bad_cmd",
+          });
           seen.add("undeclared_exit");
           break;
         }
@@ -1163,8 +1316,14 @@ const walk = (
           const name = choose(runnable(), cell.pick);
           // SAFETY: runnable() lists only names in world.names.
           const held = world.names.get(name) as Name;
-          const before = Array.from({ length: 1 + (cell.shape % 3) }, () => ({ program: "merger", name: fresh() }));
-          const after = Array.from({ length: 1 + (cell.alt % 3) }, () => ({ program: "merger", name: fresh() }));
+          const before = Array.from({ length: 1 + (cell.shape % 3) }, () => ({
+            program: "merger",
+            name: fresh(),
+          }));
+          const after = Array.from({ length: 1 + (cell.alt % 3) }, () => ({
+            program: "merger",
+            name: fresh(),
+          }));
           const ending = { ...Tag.cases.end.make({}), before, after, twice: true };
           const late = { ...Tag.cases.start.make({}), ask: { program: "merger", name: fresh() } };
           const pid = held.pid;
@@ -1177,26 +1336,35 @@ const walk = (
 
           if (move === "queued_exit") {
             // Ordinary mail already waiting when the alarm drains it. End comes before the late ask.
-            yield* inContext(Mailbox.use((m) => m.send(name, `end-${++world.n}`, ending, brainFrom())));
-            yield* inContext(Mailbox.use((m) => m.send(name, `late-${++world.n}`, late, brainFrom())));
+            yield* inContext(
+              Mailbox.use((m) => m.send(name, `end-${++world.n}`, ending, brainFrom())),
+            );
+            yield* inContext(
+              Mailbox.use((m) => m.send(name, `late-${++world.n}`, late, brainFrom())),
+            );
             yield* call(runner.due((yield* Clock.currentTimeMillis) + 1_000), "queued exit");
           } else if (move === "interleaved_exit") {
             const entered = yield* Deferred.make<void>();
             const release = yield* Deferred.make<void>();
             world.hold = { entered, release };
-            const endingCall = yield* Effect.forkChild(runner.msg(letter(ending)).pipe(Effect.result));
+            const endingCall = yield* Effect.forkChild(
+              runner.msg(letter(ending)).pipe(Effect.result),
+            );
             yield* Deferred.await(entered).pipe(Effect.timeout("10 seconds"));
             // A different letter arrives while the Cmd before exit is still in flight.
             const alarm = cell.alt % 2 === 0;
 
             if (alarm) {
-              yield* inContext(Mailbox.use((m) => m.send(name, `late-${++world.n}`, late, brainFrom())));
+              yield* inContext(
+                Mailbox.use((m) => m.send(name, `late-${++world.n}`, late, brainFrom())),
+              );
             }
 
             const laterCall = yield* Effect.forkChild(
-              (alarm ? runner.due((yield* Clock.currentTimeMillis) + 1_000) : runner.msg(letter(late))).pipe(
-                Effect.result,
-              ),
+              (alarm
+                ? runner.due((yield* Clock.currentTimeMillis) + 1_000)
+                : runner.msg(letter(late))
+              ).pipe(Effect.result),
             );
 
             // Let the competing call run up to a wait, without requiring it to finish before release.
@@ -1223,7 +1391,10 @@ const walk = (
             runner = yield* current.runner(name);
 
             for (let retry = 0; retry < 4; retry++) {
-              yield* call(runner.due((yield* Clock.currentTimeMillis) + 60_000 * (retry + 1)), "recovered alarm");
+              yield* call(
+                runner.due((yield* Clock.currentTimeMillis) + 60_000 * (retry + 1)),
+                "recovered alarm",
+              );
             }
           }
 
@@ -1234,8 +1405,14 @@ const walk = (
             late.ask.name,
           ]);
 
-          const exits = Arr.filter(rows, (row) => row._tag === "exited" && body(row)["process"] === pid);
-          expect(exits, "L7: one normal exit survives a queued turn or a Worker recovery cut").toHaveLength(1);
+          const exits = Arr.filter(
+            rows,
+            (row) => row._tag === "exited" && body(row)["process"] === pid,
+          );
+          expect(
+            exits,
+            "L7: one normal exit survives a queued turn or a Worker recovery cut",
+          ).toHaveLength(1);
           expect(body(exits[0])["reason"]).toEqual(NORMAL);
 
           for (const ask of before) {
@@ -1253,14 +1430,20 @@ const walk = (
           }
 
           const stepped = (yield* inContext(savedModel(store, name, pid)))?.stepped;
-          expect(stepped, "L7: exit is the last letter stepped, including mail already waiting").toBe(initialSteps + 1);
+          expect(
+            stepped,
+            "L7: exit is the last letter stepped, including mail already waiting",
+          ).toBe(initialSteps + 1);
           yield* call(runner.msg(letter(ping)), "late letter after recovery");
           expect(
             (yield* inContext(savedModel(store, name, pid)))?.stepped,
             "L7: ended life steps no later letter",
           ).toBe(stepped);
           expect(
-            Arr.filter(yield* store.entries([name]), (row) => row._tag === "restarted" && body(row)["after"] === pid),
+            Arr.filter(
+              yield* store.entries([name]),
+              (row) => row._tag === "restarted" && body(row)["after"] === pid,
+            ),
             "L7: normal exit never restarts",
           ).toEqual([]);
           held.live = false;
@@ -1277,14 +1460,22 @@ const walk = (
           const encoder = new TextEncoder();
           expect(
             encoder.encode(
-              Formatter.formatJson({ ...Tag.cases.start_child.make({}), program: ask.program, name: target, input }),
+              Formatter.formatJson({
+                ...Tag.cases.start_child.make({}),
+                program: ask.program,
+                name: target,
+                input,
+              }),
             ).length,
             "L6: this full Cmd exceeds the row limit",
           ).toBeGreaterThan(ROW_LIMIT);
           const before = (yield* answers(name)).length;
           yield* door(name, { ...Tag.cases.start.make({}), ask });
           const rows = yield* store.entries([target]);
-          const starts = Arr.filter(rows, (row) => row._tag === "started" && body(row)["name"] === target);
+          const starts = Arr.filter(
+            rows,
+            (row) => row._tag === "started" && body(row)["name"] === target,
+          );
           const letters = Arr.filter(rows, (row) => row.stream === `${target}/inbox`);
           expect(starts, "L6: a valid first letter survives an oversized full Cmd").toHaveLength(1);
           expect(letters, "L6: the boundary input is written once").toHaveLength(1);
@@ -1304,8 +1495,14 @@ const walk = (
             Formatter.formatJson(first.body),
           ];
 
-          const size = Arr.reduce(texts, 0, (total, text) => total + (text === null ? 0 : encoder.encode(text).length));
-          expect(size, "L6: the complete first-letter row fits the limit").toBeLessThanOrEqual(ROW_LIMIT);
+          const size = Arr.reduce(
+            texts,
+            0,
+            (total, text) => total + (text === null ? 0 : encoder.encode(text).length),
+          );
+          expect(size, "L6: the complete first-letter row fits the limit").toBeLessThanOrEqual(
+            ROW_LIMIT,
+          );
           expect(body(first)["m"]).toBe(input);
           expect(first.rev, "L6: the first letter follows the start with no intervening row").toBe(
             (starts[0]?.rev ?? 0) + 1,
@@ -1318,7 +1515,11 @@ const walk = (
               rev: starts[0]?.rev ?? 0,
             }),
           });
-          world.names.set(target, { program: ask.program, pid: String(body(starts[0])["process"]), live: true });
+          world.names.set(target, {
+            program: ask.program,
+            pid: String(body(starts[0])["process"]),
+            live: true,
+          });
           seen.add("boundary_start");
           break;
         }
@@ -1339,19 +1540,26 @@ const walk = (
           // crosses the platform's row limit before any of them can be performed.
           yield* door(name, { ...Tag.cases.end.make({}), before: asks, after: [], twice: false });
           const rows = yield* all(Arr.map(asks, (ask) => ask.name));
-          expect((yield* answers(name)).length, "L6: every valid start answers across a large checkpoint").toBe(
-            before + asks.length,
-          );
+          expect(
+            (yield* answers(name)).length,
+            "L6: every valid start answers across a large checkpoint",
+          ).toBe(before + asks.length);
 
           for (const ask of asks) {
-            const starts = Arr.filter(rows, (row) => row._tag === "started" && body(row)["name"] === ask.name);
+            const starts = Arr.filter(
+              rows,
+              (row) => row._tag === "started" && body(row)["name"] === ask.name,
+            );
             const letters = Arr.filter(rows, (row) => row.stream === `${ask.name}/inbox`);
             expect(starts, "L6: checkpoint size loses no valid start").toHaveLength(1);
             expect(letters, "L6: each input was written once").toHaveLength(1);
             expect(body(letters[0])["m"]).toBe(Str.repeat(ask.inputBytes)("x"));
           }
 
-          expect(yield* exitedRows(held.pid), "L7: exit still follows every valid start").toHaveLength(1);
+          expect(
+            yield* exitedRows(held.pid),
+            "L7: exit still follows every valid start",
+          ).toHaveLength(1);
           held.live = false;
           seen.add("checkpoint_starts");
           break;
@@ -1362,8 +1570,14 @@ const walk = (
           const name = choose(runnable(), cell.pick);
           // SAFETY: runnable() lists only names in world.names.
           const held = world.names.get(name) as Name;
-          const before = Array.from({ length: cell.alt % 3 }, () => ({ program: "merger", name: fresh() }));
-          const after = Array.from({ length: cell.shape % 3 }, () => ({ program: "merger", name: fresh() }));
+          const before = Array.from({ length: cell.alt % 3 }, () => ({
+            program: "merger",
+            name: fresh(),
+          }));
+          const after = Array.from({ length: cell.shape % 3 }, () => ({
+            program: "merger",
+            name: fresh(),
+          }));
           const twice = cell.shape % 2 === 0;
 
           const children = Arr.map(
@@ -1391,24 +1605,33 @@ const walk = (
                 break;
               }
 
-              yield* call(runner.due((yield* Clock.currentTimeMillis) + 1_000 * (round + 1)), `${name}'s retry`);
+              yield* call(
+                runner.due((yield* Clock.currentTimeMillis) + 1_000 * (round + 1)),
+                `${name}'s retry`,
+              );
               yield* call(runner.msg(letter(ping)), `${name}'s nudge`);
             }
 
             seen.add(hit ? "cut_exit" : "cut_missed");
           }
 
-          yield* sync(Arr.map([...before, ...after], (a) => ({ name: a.name, requester: held.pid })));
+          yield* sync(
+            Arr.map([...before, ...after], (a) => ({ name: a.name, requester: held.pid })),
+          );
           const exits = yield* exitedRows(held.pid);
           expect(exits.length, `L7: ${name}'s exit writes one exited`).toBe(1);
           expect(body(exits[0])["reason"], "L7: exit ends its life with normal").toEqual(NORMAL);
 
           for (const a of before) {
-            expect(yield* registered(a.name), "L7: a Cmd listed before exit is performed").toBe(true);
+            expect(yield* registered(a.name), "L7: a Cmd listed before exit is performed").toBe(
+              true,
+            );
           }
 
           for (const a of after) {
-            expect(yield* registered(a.name), "L7: a Cmd listed after exit is not performed").toBe(false);
+            expect(yield* registered(a.name), "L7: a Cmd listed after exit is not performed").toBe(
+              false,
+            );
           }
 
           held.live = false;
@@ -1444,7 +1667,10 @@ const walk = (
 
             expect(downs.length, "L7: each live watch gets one DOWN").toBe(1);
             // SAFETY: the filter above kept only DOWN letters, whose `m` carries its `reason`.
-            expect((body(downs[0])["m"] as { reason?: unknown }).reason, "L7: the DOWN says normal").toEqual(NORMAL);
+            expect(
+              (body(downs[0])["m"] as { reason?: unknown }).reason,
+              "L7: the DOWN says normal",
+            ).toEqual(NORMAL);
             seen.add("down");
           }
 
@@ -1456,7 +1682,10 @@ const walk = (
           const runner = yield* life.runner(name);
           yield* call(runner.due((yield* Clock.currentTimeMillis) + 60_000), `${name}'s alarm`);
           expect(
-            Arr.filter(yield* all(), (e) => e._tag === "restarted" && body(e)["after"] === held.pid),
+            Arr.filter(
+              yield* all(),
+              (e) => e._tag === "restarted" && body(e)["after"] === held.pid,
+            ),
             "L7: nothing restarts a life that exited",
           ).toEqual([]);
           seen.add(before.length > 0 && after.length > 0 ? "exit_between_cmds" : "exit");
@@ -1479,7 +1708,13 @@ const walk = (
               : { [`x${cell.shape % 4}`]: cell.m };
 
           const before = (yield* answers(name)).length;
-          yield* door(name, { ...Tag.cases.end.make({}), before: [], after: [], twice: false, extra });
+          yield* door(name, {
+            ...Tag.cases.end.make({}),
+            before: [],
+            after: [],
+            twice: false,
+            extra,
+          });
           expect(yield* lastAnswer(name, before), "L8: exit's input takes no field").toEqual({
             type: "exit_err",
             outcome: "bad_cmd",
@@ -1542,7 +1777,10 @@ const walk = (
           const was = world.names.get(target) as Name;
           const before = (yield* answers(name)).length;
           const revBefore = yield* head;
-          yield* door(name, { ...Tag.cases.start.make({}), ask: { program: was.program, name: target } });
+          yield* door(name, {
+            ...Tag.cases.start.make({}),
+            ask: { program: was.program, name: target },
+          });
           expect(
             yield* lastAnswer(name, before),
             "L7: an unsaved id for an ended child answers already_present",
@@ -1573,17 +1811,33 @@ const walk = (
           const target = fresh(program);
           const label = `${role} ${sender} asks ${name} for ${program}`;
           const before = (yield* answers(name)).length;
-          yield* door(name, { ...Tag.cases.start.make({}), ask: { program, name: target } }, memberWriter(sender));
+          yield* door(
+            name,
+            { ...Tag.cases.start.make({}), ask: { program, name: target } },
+            memberWriter(sender),
+          );
           const told = yield* lastAnswer(name, before);
-          expect(told, `L1: ${label}: the start is allowed`).toMatchObject({ type: "start_child_ok" });
-          expect(Schema.decodeUnknownOption(Started)(told.outcome)._tag, `L1: ${label}: Started's shape`).toBe("Some");
-          expect(tagged(told.outcome), `L1: ${label}: a fresh name answers started`).toBe("started");
+          expect(told, `L1: ${label}: the start is allowed`).toMatchObject({
+            type: "start_child_ok",
+          });
+          expect(
+            Schema.decodeUnknownOption(Started)(told.outcome)._tag,
+            `L1: ${label}: Started's shape`,
+          ).toBe("Some");
+          expect(tagged(told.outcome), `L1: ${label}: a fresh name answers started`).toBe(
+            "started",
+          );
           yield* sync([{ name: target, requester: held.pid }]);
-          expect(world.names.get(target)?.program, `L1: ${label}: the child runs that program`).toBe(program);
+          expect(
+            world.names.get(target)?.program,
+            `L1: ${label}: the child runs that program`,
+          ).toBe(program);
           expect(
             body(yield* startedLine(target))["member"],
             `L1, L2: ${label}: the started line names the sender as member`,
-          ).toEqual(encodeSender(Sender.cases.person.make({ key: `SHA256:${sender}`, for: sender })));
+          ).toEqual(
+            encodeSender(Sender.cases.person.make({ key: `SHA256:${sender}`, for: sender })),
+          );
           world.members.set(target, sender);
           seen.add(`related_${role}`);
           seen.add(`related_${program}`);
@@ -1601,7 +1855,10 @@ const walk = (
           // neither the program that asked, whose grant names `merger`, nor the requester's own
           // member, which holds start, lets either through.
           const kind = move === "removed_start" ? "removed" : "unrelated";
-          const by = move === "removed_start" ? outsider : memberWriter(choose(drawn(false), cell.sender).person);
+          const by =
+            move === "removed_start"
+              ? outsider
+              : memberWriter(choose(drawn(false), cell.sender).person);
           const name = requester(cell);
           const program = choose(ANY_PROGRAM, cell.program);
           const target = fresh(program);
@@ -1634,8 +1891,14 @@ const walk = (
           const held = world.names.get(name) as Name;
           const target = fresh();
           const before = (yield* answers(name)).length;
-          yield* door(name, { ...Tag.cases.start.make({}), ask: { program: "merger", name: target } });
-          expect(tagged((yield* lastAnswer(name, before)).outcome), "L3: a stopper starts its child").toBe("started");
+          yield* door(name, {
+            ...Tag.cases.start.make({}),
+            ask: { program: "merger", name: target },
+          });
+          expect(
+            tagged((yield* lastAnswer(name, before)).outcome),
+            "L3: a stopper starts its child",
+          ).toBe("started");
           yield* sync([{ name: target, requester: held.pid }]);
           seen.add("stopper_started");
           break;
@@ -1649,13 +1912,18 @@ const walk = (
           const before = (yield* answers(name)).length;
           const was = yield* states();
           yield* door(name, { ...Tag.cases.stop.make({}), name: target });
-          expect(yield* lastAnswer(name, before), "L3: a stop of its own child answers null").toEqual({
+          expect(
+            yield* lastAnswer(name, before),
+            "L3: a stop of its own child answers null",
+          ).toEqual({
             type: "stop_child_ok",
             outcome: null,
           });
           const exits = yield* exitedRows(child.pid);
           expect(exits, "L3: the child's life ends once").toHaveLength(1);
-          expect(body(exits[0])["reason"], "L3: a stopped child ends with shutdown").toEqual(SHUTDOWN);
+          expect(body(exits[0])["reason"], "L3: a stopped child ends with shutdown").toEqual(
+            SHUTDOWN,
+          );
           expect(
             (yield* inContext(ProcessManager.use((p) => p.status(target)))).state._tag,
             "L3: the stopped child is no longer live",
@@ -1685,9 +1953,10 @@ const walk = (
 
             expect(downs.length, "L3: each watcher of a stopped child gets one DOWN").toBe(1);
             // SAFETY: the filter above kept only DOWN letters, whose `m` carries its `reason`.
-            expect((body(downs[0])["m"] as { reason?: unknown }).reason, "L3: the DOWN says shutdown").toEqual(
-              SHUTDOWN,
-            );
+            expect(
+              (body(downs[0])["m"] as { reason?: unknown }).reason,
+              "L3: the DOWN says shutdown",
+            ).toEqual(SHUTDOWN);
             seen.add("down_shutdown");
           }
 
@@ -1705,7 +1974,10 @@ const walk = (
           // L3: any name but the requester's own children: another stopper's child, a boot process,
           // another stopper, or the requester itself.
           const name = choose(stoppers(), cell.pick);
-          const others = Arr.filter([...world.names], ([n, h]) => h.live && world.parents.get(n) !== name);
+          const others = Arr.filter(
+            [...world.names],
+            ([n, h]) => h.live && world.parents.get(n) !== name,
+          );
           const [target, held] = choose(others, cell.alt);
           const before = (yield* answers(name)).length;
           const revBefore = yield* head;
@@ -1714,7 +1986,9 @@ const walk = (
             type: "stop_child_err",
             outcome: "not_child",
           });
-          expect(yield* processRows(revBefore), "L3: a refused stop writes no process row").toEqual([]);
+          expect(yield* processRows(revBefore), "L3: a refused stop writes no process row").toEqual(
+            [],
+          );
           expect(yield* exitedRows(held.pid), "L3: another's process keeps its life").toEqual([]);
           seen.add("not_child");
           break;
@@ -1731,7 +2005,9 @@ const walk = (
             type: "stop_child_err",
             outcome: "noproc",
           });
-          expect(yield* processRows(revBefore), "L3: a refused stop writes no process row").toEqual([]);
+          expect(yield* processRows(revBefore), "L3: a refused stop writes no process row").toEqual(
+            [],
+          );
           seen.add("noproc");
           break;
         }
@@ -1759,7 +2035,13 @@ const walk = (
           expect(
             Result.isSuccess(answer) ? answer.success : answer.failure,
             "L7, L3: the saved id still answers started",
-          ).toEqual(Started.cases.started.make({ process: saved.process, name: saved.name, rev: saved.rev }));
+          ).toEqual(
+            Started.cases.started.make({
+              process: saved.process,
+              name: saved.name,
+              rev: saved.rev,
+            }),
+          );
           seen.add("retried");
           break;
         }
@@ -1789,8 +2071,15 @@ const prop = (
         const done = new Set<Move>();
         const seen = new Set<string>();
         const law = walk(open, moves, done, seen);
-        const property = fc.asyncProperty(fc.tuple(people, Tape), (run) => runPromise(Effect.scoped(law(run))));
-        const checks = { seed: SEED, numRuns: runsFor(runs), includeErrorInReport: true, endOnFailure: true };
+        const property = fc.asyncProperty(fc.tuple(people, Tape), (run) =>
+          runPromise(Effect.scoped(law(run))),
+        );
+        const checks = {
+          seed: SEED,
+          numRuns: runsFor(runs),
+          includeErrorInReport: true,
+          endOnFailure: true,
+        };
         yield* Effect.promise(() => fc.assert(property, checks));
         // An empty walk cannot pass: every move and every answer the law is about was reached.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
@@ -1806,7 +2095,11 @@ const capture = Effect.fnUntraced(function* (sql: Sql, makeTracer: Store["tracer
   const lines: Array<string> = [];
 
   const logger = Logger.make((options) => {
-    lines.push(Logger.formatSimple.log(options), Logger.formatLogFmt.log(options), Logger.formatJson.log(options));
+    lines.push(
+      Logger.formatSimple.log(options),
+      Logger.formatLogFmt.log(options),
+      Logger.formatJson.log(options),
+    );
   });
 
   // Inspect the real sink's saved span and failure content, including nested storage causes.
@@ -1826,7 +2119,11 @@ const Secret = fc
   .tuple(fc.stringMatching(/^sk-[A-Za-z0-9]{24}$/), fc.constantFrom("", '"', "/%? ", "\n"))
   .map(([word, suffix]) => word + suffix);
 
-const forms = (secret: string) => [secret, Str.slice(1, -1)(JSON.stringify(secret)), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  Str.slice(1, -1)(JSON.stringify(secret)),
+  encodeURIComponent(secret),
+];
 
 const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<string>) =>
   Effect.fnUntraced(function* (secret: string, tape: Iterable<fc.AsyncCommand<object, Walk>>) {
@@ -1850,7 +2147,10 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
 
     for (const [name, program] of BOOT) {
       const started = yield* ProcessManager.use((p) =>
-        p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }), brainFrom()),
+        p.start(
+          Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }),
+          brainFrom(),
+        ),
       ).pipe(Effect.provide(life.context), Effect.orDie);
 
       world.names.set(name, { program, pid: started.process, live: true });
@@ -1912,9 +2212,10 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
 
       for (const output of outputs) {
         for (const form of forms(secret)) {
-          expect(Str.includes(form)(output), `L11: a secret reached an output: ${Str.slice(0, 200)(output)}`).toBe(
-            false,
-          );
+          expect(
+            Str.includes(form)(output),
+            `L11: a secret reached an output: ${Str.slice(0, 200)(output)}`,
+          ).toBe(false);
         }
       }
     });
@@ -1923,7 +2224,10 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
       if (ask.kind === "storage") {
         const rows = yield* store.entries(world.names.keys()).pipe(Effect.provide(life.context));
         expect(
-          Arr.filter(rows, (e) => e._tag === "exited" && body(e)["process"] === world.names.get(ask.name)?.pid),
+          Arr.filter(
+            rows,
+            (e) => e._tag === "exited" && body(e)["process"] === world.names.get(ask.name)?.pid,
+          ),
           "L11: the failed exit recovers exactly once",
         ).toHaveLength(1);
         // SAFETY: this ask's start was recorded in world.names when it was asked.
@@ -1934,10 +2238,13 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
       }
 
       const told = yield* answers(ask.name);
-      expect(told.length, `L11: ${ask.kind} for ${ask.name} was folded exactly once`).toBe(ask.before + 1);
+      expect(told.length, `L11: ${ask.kind} for ${ask.name} was folded exactly once`).toBe(
+        ask.before + 1,
+      );
       const rows = yield* store.entries([ask.name]).pipe(Effect.provide(life.context));
       expect(
-        Arr.filter(rows, (e) => e.stream === `${ask.name}/inbox` && Str.endsWith("/answer")(e.id)).length,
+        Arr.filter(rows, (e) => e.stream === `${ask.name}/inbox` && Str.endsWith("/answer")(e.id))
+          .length,
         "L11: the start's whole answer row was written and inspected",
       ).toBeGreaterThan(0);
 
@@ -1947,7 +2254,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
           outcome: "no_program",
         });
       } else {
-        expect(told.at(-1), "L11: the secret rode a start that answered").toMatchObject({ type: "start_child_ok" });
+        expect(told.at(-1), "L11: the secret rode a start that answered").toMatchObject({
+          type: "start_child_ok",
+        });
         // SAFETY: the expect above matched the last answer as a start_child_ok, which holds an `outcome`.
         expect(tagged((told.at(-1) as { outcome: unknown }).outcome)).toBe("started");
       }
@@ -1955,11 +2264,17 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
 
     const step = Effect.fnUntraced(function* (cell: Cell) {
       const live = Arr.map(
-        Arr.filter([...world.names], ([name, held]) => held.live && held.program === "starter" && !pending.has(name)),
+        Arr.filter(
+          [...world.names],
+          ([name, held]) => held.live && held.program === "starter" && !pending.has(name),
+        ),
         ([name]) => name,
       );
 
-      const retries = Arr.filter(saved, (ask) => world.names.get(ask.name)?.live === true && !pending.has(ask.name));
+      const retries = Arr.filter(
+        saved,
+        (ask) => world.names.get(ask.name)?.live === true && !pending.has(ask.name),
+      );
 
       const available = [
         ...(live.length === 0
@@ -1995,9 +2310,15 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
                 envelope: { ...ask.incoming.envelope, id: inputId(world.n), input: ping },
               })
             : runner.due((yield* Clock.currentTimeMillis) + 60_000)
-        ).pipe(Effect.withTracer(seenBy.tracer), Effect.provide(Logger.layer([seenBy.logger])), Effect.exit);
+        ).pipe(
+          Effect.withTracer(seenBy.tracer),
+          Effect.provide(Logger.layer([seenBy.logger])),
+          Effect.exit,
+        );
         yield* inspect(outcome);
-        expect(Exit.isSuccess(outcome), "L11: a fresh runner recovers the failed operation").toBe(true);
+        expect(Exit.isSuccess(outcome), "L11: a fresh runner recovers the failed operation").toBe(
+          true,
+        );
         yield* checkAnswer(ask);
         pending.delete(ask.name);
 
@@ -2010,7 +2331,11 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
         const runner = yield* life.runner(ask.name);
         outcome = yield* runner
           .msg(ask.incoming)
-          .pipe(Effect.withTracer(seenBy.tracer), Effect.provide(Logger.layer([seenBy.logger])), Effect.exit);
+          .pipe(
+            Effect.withTracer(seenBy.tracer),
+            Effect.provide(Logger.layer([seenBy.logger])),
+            Effect.exit,
+          );
         yield* inspect(outcome);
         expect(Exit.isSuccess(outcome), "L11: a saved letter may be retried").toBe(true);
         expect(yield* answers(ask.name), "L11: retry adds no answer").toEqual(before);
@@ -2026,7 +2351,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
                 ask: {
                   program: move === "refusal" ? `nope-${secret}` : "merger",
                   name: `merger:${n}`,
-                  ...(move === "refusal" ? {} : { input: { ...ping, token: secret, nested: cell.m } }),
+                  ...(move === "refusal"
+                    ? {}
+                    : { input: { ...ping, token: secret, nested: cell.m } }),
                 },
               };
 
@@ -2056,17 +2383,25 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
         const runner = yield* life.runner(name);
         outcome = yield* runner
           .msg(ask.incoming)
-          .pipe(Effect.withTracer(seenBy.tracer), Effect.provide(Logger.layer([seenBy.logger])), Effect.exit);
+          .pipe(
+            Effect.withTracer(seenBy.tracer),
+            Effect.provide(Logger.layer([seenBy.logger])),
+            Effect.exit,
+          );
         yield* inspect(outcome);
 
         if (move === "storage" || move === "checkpoint") {
           if (move === "storage") {
             expect(world.fault.exited, "L11: the exit's write met the storage failure").toBe(false);
           } else {
-            expect(world.fault.checkpointHit, "L11: a checkpoint carrying the secret met the storage failure").toBe(
-              true,
-            );
-            expect(Exit.isFailure(outcome), "L11: the failed checkpoint reaches the error output").toBe(true);
+            expect(
+              world.fault.checkpointHit,
+              "L11: a checkpoint carrying the secret met the storage failure",
+            ).toBe(true);
+            expect(
+              Exit.isFailure(outcome),
+              "L11: the failed checkpoint reaches the error output",
+            ).toBe(true);
           }
 
           world.fault.exited = false;
@@ -2083,7 +2418,9 @@ const secrets = (open: Effect.Effect<Store, never, Scope.Scope>, seen: Set<strin
       seen.add(move);
     });
 
-    yield* Effect.promise(() => fc.asyncModelRun(() => ({ model: { world, saved, pending }, real: { step } }), tape));
+    yield* Effect.promise(() =>
+      fc.asyncModelRun(() => ({ model: { world, saved, pending }, real: { step } }), tape),
+    );
     expect(done.size, "L11: the operation walk was not empty").toBeGreaterThan(0);
   });
 
@@ -2096,7 +2433,9 @@ const secretsLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
         const seen = new Set<string>();
         const law = secrets(open, seen);
-        const property = fc.asyncProperty(Secret, Tape, (x, tape) => runPromise(Effect.scoped(law(x, tape))));
+        const property = fc.asyncProperty(Secret, Tape, (x, tape) =>
+          runPromise(Effect.scoped(law(x, tape))),
+        );
 
         const checks = {
           seed: SEED,
@@ -2106,7 +2445,14 @@ const secretsLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
         };
 
         yield* Effect.promise(() => fc.assert(property, checks));
-        expect([...seen].sort()).toEqual(["answer", "checkpoint", "recover", "refusal", "retry", "storage"]);
+        expect([...seen].sort()).toEqual([
+          "answer",
+          "checkpoint",
+          "recover",
+          "refusal",
+          "retry",
+          "storage",
+        ]);
       }),
     600_000,
   );
@@ -2114,68 +2460,72 @@ const secretsLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 // scenario: L13. Resource lifetime is one path, not a space to walk: one walk interrupted with
 // its runners built must still give back every database handle its scope opened.
 const lifetimeLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
-  it.effect("scenario: L13: an interrupted walk gives back every store and runner its scope acquired", () =>
-    Effect.gen(function* () {
-      let probe: Store["probe"] | undefined;
-      let opened = 0;
-      // Set once the walk holds its store and runner. A count of yields is no wait for real IO.
-      const ready = yield* Deferred.make<void>();
+  it.effect(
+    "scenario: L13: an interrupted walk gives back every store and runner its scope acquired",
+    () =>
+      Effect.gen(function* () {
+        let probe: Store["probe"] | undefined;
+        let opened = 0;
+        // Set once the walk holds its store and runner. A count of yields is no wait for real IO.
+        const ready = yield* Deferred.make<void>();
 
-      const held = Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* open;
+        const held = Effect.scoped(
+          Effect.gen(function* () {
+            const store = yield* open;
 
-          const world: World = {
-            people: [],
-            members: new Map(),
-            // SAFETY: PIDS is a fixed list of ids, never empty.
-            names: new Map([["starter:1", { program: "starter", pid: PIDS[0] as string, live: true }]]),
-            starts: new Map(),
-            parents: new Map(),
-            watches: [],
-            fault: { exited: false, message: "" },
-            n: 0,
-          };
+            const world: World = {
+              people: [],
+              members: new Map(),
+              // SAFETY: PIDS is a fixed list of ids, never empty.
+              names: new Map([
+                ["starter:1", { program: "starter", pid: PIDS[0] as string, live: true }],
+              ]),
+              starts: new Map(),
+              parents: new Map(),
+              watches: [],
+              fault: { exited: false, message: "" },
+              n: 0,
+            };
 
-          const scope = yield* Scope.make();
-          yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-          const life = yield* host(store, world, ids(...PIDS).next, scope);
-          yield* ProcessManager.use((p) =>
-            p.start(
-              Start.cases.first.make({
-                id: "boot:starter:1",
-                name: "starter:1",
-                code: { program: "starter", hash: BUILD },
-              }),
-              brainFrom(),
-            ),
-          ).pipe(Effect.provide(life.context), Effect.orDie);
-          const runner = yield* life.runner("starter:1");
-          yield* runner
-            .msg({
-              id: "letter-1",
-              envelope: { id: inputId(1), by: person, arrivedAt: 1794099600001, input: ping },
-              sentAt: "2026-11-11T01:00:00Z",
-              seen: 0,
-              span: { traceId: TRACE, spanId: "00f067aa0ba902b7" },
-            })
-            .pipe(Effect.result);
-          opened = store.probe.open();
-          probe = store.probe;
-          yield* Deferred.succeed(ready, undefined);
+            const scope = yield* Scope.make();
+            yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
+            const life = yield* host(store, world, ids(...PIDS).next, scope);
+            yield* ProcessManager.use((p) =>
+              p.start(
+                Start.cases.first.make({
+                  id: "boot:starter:1",
+                  name: "starter:1",
+                  code: { program: "starter", hash: BUILD },
+                }),
+                brainFrom(),
+              ),
+            ).pipe(Effect.provide(life.context), Effect.orDie);
+            const runner = yield* life.runner("starter:1");
+            yield* runner
+              .msg({
+                id: "letter-1",
+                envelope: { id: inputId(1), by: person, arrivedAt: 1794099600001, input: ping },
+                sentAt: "2026-11-11T01:00:00Z",
+                seen: 0,
+                span: { traceId: TRACE, spanId: "00f067aa0ba902b7" },
+              })
+              .pipe(Effect.result);
+            opened = store.probe.open();
+            probe = store.probe;
+            yield* Deferred.succeed(ready, undefined);
 
-          return yield* Effect.never;
-        }),
-      );
+            return yield* Effect.never;
+          }),
+        );
 
-      const fiber = yield* Effect.forkChild(held);
-      // The walk never ends on its own, so its join wins only when the walk fails before it is ready.
-      yield* Effect.raceFirst(Deferred.await(ready), Fiber.join(fiber));
-      yield* Fiber.interrupt(fiber);
-      expect(probe, "the walk acquired its store and a runner").toBeDefined();
-      expect(opened, "the walk had databases open when it was interrupted").toBeGreaterThan(0);
-      expect(probe?.open(), "L13: no database handle outlives its scope").toBe(0);
-    }),
+        const fiber = yield* Effect.forkChild(held);
+        // The walk never ends on its own, so its join wins only when the walk fails before it is ready.
+        yield* Effect.raceFirst(Deferred.await(ready), Fiber.join(fiber));
+        yield* Fiber.interrupt(fiber);
+        expect(probe, "the walk acquired its store and a runner").toBeDefined();
+        expect(opened, "the walk had databases open when it was interrupted").toBeGreaterThan(0);
+        expect(probe?.open(), "L13: no database handle outlives its scope").toBe(0);
+      }),
   );
 
 // The laws come in three suites, one test file each, so CI can run them on different machines. The
@@ -2257,11 +2607,25 @@ export const exitSuite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
       open,
       ["door_start", "exit", "cut_exit", "after_exit", "watch", "start_ended", "retry_saved"],
       ["door_start", "exit", "cut_exit", "after_exit", "watch", "start_ended", "retry_saved"],
-      ["exit", "exit_between_cmds", "down", "children_outlive", "already_present", "after_exit", "retried", "cut_exit"],
+      [
+        "exit",
+        "exit_between_cmds",
+        "down",
+        "children_outlive",
+        "already_present",
+        "after_exit",
+        "retried",
+        "cut_exit",
+      ],
       { fast: 10, full: 100 },
     );
 
-    for (const move of ["queued_exit", "interleaved_exit", "worker_before_exit", "worker_after_exit"] as const) {
+    for (const move of [
+      "queued_exit",
+      "interleaved_exit",
+      "worker_before_exit",
+      "worker_after_exit",
+    ] as const) {
       prop(
         `L7 ${move}: exit keeps its command order and survives a fresh runner`,
         open,

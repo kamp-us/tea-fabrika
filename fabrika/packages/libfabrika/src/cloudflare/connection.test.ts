@@ -2,8 +2,10 @@
 // node:sqlite is the edge: Effect has no synchronous in-memory SQLite handle.
 
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { expect, it } from "@effect/vitest";
+import { runsFor } from "@kampus/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -20,8 +22,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
+import * as fc from "fast-check";
 import { vi } from "vitest";
+
+import { GatewayError, Storage } from "../gateway/GatewayError.ts";
+import { LedgerError } from "../ledger/Ledger.ts";
+import { PAGE as DOOR_PAGE } from "../ledger/Log.ts";
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import { hash } from "../runtime/Built.ts";
 import { ProgramLoader } from "../runtime/Entry.ts";
@@ -31,28 +37,20 @@ import type { Descriptor } from "../runtime/Runner.ts";
 import { Publication } from "../runtime/WatcherManager.ts";
 import * as StartsTest from "../settings/StartsTest.ts";
 import { targetStream } from "../tasks/Tasks.ts";
+import { Archive } from "../telemetry/Archive.ts";
+import { RecordManager, Written } from "../telemetry/Records.ts";
+import { SpanSink } from "../telemetry/Sink.ts";
 import type { SpanRow } from "../telemetry/Trace.ts";
+import { Chain } from "../telemetry/Trace.ts";
+import { AdmissionError } from "../transport/Admissions.ts";
 import { Answer, Attached, type Wait, PAGE as WINDOW_PAGE } from "../transport/Wire.ts";
 import { ConnectionId, type GatewayCalls } from "./bindings.ts";
 import { ConnectionService, connectionLayer } from "./connection.ts";
 import type { BrainOptions, Env } from "./runtime.ts";
+import * as Runtime from "./runtime.ts";
 import * as SettingsRecorded from "./SettingsRecorded.ts";
 import * as SettingsStartsLedger from "./SettingsStartsLedger.ts";
 import * as WaitsLive from "./WaitsLive.ts";
-
-import { runsFor } from "@kampus/vitest";
-
-import * as fc from "fast-check";
-import { GatewayError, Storage } from "../gateway/GatewayError.ts";
-import { LedgerError } from "../ledger/Ledger.ts";
-import { PAGE as DOOR_PAGE } from "../ledger/Log.ts";
-import { Archive } from "../telemetry/Archive.ts";
-import { RecordManager, Written } from "../telemetry/Records.ts";
-import { SpanSink } from "../telemetry/Sink.ts";
-import { Chain } from "../telemetry/Trace.ts";
-import { AdmissionError } from "../transport/Admissions.ts";
-
-import * as Runtime from "./runtime.ts";
 
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
 
@@ -86,7 +84,10 @@ const world = (db: DatabaseSync, archiveFailure: "unreachable" | "mismatch" = "u
 
   const sql = {
     ...base,
-    exec: (query: string, ...args: Parameters<typeof base.exec> extends [string, ...infer A] ? A : never) => {
+    exec: (
+      query: string,
+      ...args: Parameters<typeof base.exec> extends [string, ...infer A] ? A : never
+    ) => {
       if (/SELECT \* FROM entries WHERE stream = \? AND rev > \?/i.test(query)) {
         settingsReads++;
       }
@@ -229,7 +230,9 @@ const world = (db: DatabaseSync, archiveFailure: "unreachable" | "mismatch" = "u
         stats.archives++;
 
         // edge: the platform bucket returns a Promise
-        return archiveFailure === "unreachable" ? Promise.reject(new Error("archive unavailable")) : Promise.resolve();
+        return archiveFailure === "unreachable"
+          ? Promise.reject(new Error("archive unavailable"))
+          : Promise.resolve();
       },
       // edge: a missing bucket object answers through a Promise
       head: () => Promise.resolve(null),
@@ -237,7 +240,9 @@ const world = (db: DatabaseSync, archiveFailure: "unreachable" | "mismatch" = "u
   });
 
   const config = fake<BrainOptions>(input);
-  const recorded = SettingsRecorded.layer(input).pipe(Layer.provide(SettingsStartsLedger.layer(sql)));
+  const recorded = SettingsRecorded.layer(input).pipe(
+    Layer.provide(SettingsStartsLedger.layer(sql)),
+  );
 
   return {
     socket,
@@ -273,7 +278,8 @@ const tableCounts = (db: DatabaseSync) =>
       .all()
       .map(({ name }) => [
         String(name),
-        db.prepare(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`).get()?.n,
+        db.prepare(`SELECT count(*) AS n FROM "${Str.replaceAll('"', '""')(String(name))}"`).get()
+          ?.n,
       ]),
   );
 
@@ -290,7 +296,9 @@ StartsTest.law(
       yield* TestClock.setTime(hour - 16 * 24 * HOUR);
 
       const open = Effect.fnUntraced(function* () {
-        const scope = yield* Effect.acquireRelease(Scope.make(), (owned) => Scope.close(owned, Exit.void));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (owned) =>
+          Scope.close(owned, Exit.void),
+        );
         const w = world(db, archiveFailure);
         const context = yield* Layer.build(w.layer).pipe(Effect.provideService(Scope.Scope, scope));
 
@@ -302,7 +310,10 @@ StartsTest.law(
 
       const accepted = () =>
         owner.service
-          .message(owner.w.socket, JSON.stringify({ jsonrpc: "2.0", id: "prime", method: "process.send", params: {} }))
+          .message(
+            owner.w.socket,
+            JSON.stringify({ jsonrpc: "2.0", id: "prime", method: "process.send", params: {} }),
+          )
           .pipe(Effect.provideContext(owner.context));
 
       yield* accepted();
@@ -361,7 +372,9 @@ StartsTest.law(
         totals.set(hour, count);
         expect(
           db
-            .prepare("SELECT piece,count FROM sums WHERE hour=? AND refused='reserved' ORDER BY piece")
+            .prepare(
+              "SELECT piece,count FROM sums WHERE hour=? AND refused='reserved' ORDER BY piece",
+            )
             .all(hour)
             .map((row) => ({ ...row })),
         ).toEqual([
@@ -400,7 +413,9 @@ it.effect.prop(
               params: parked ? { stream: "empty", after: 0 } : {},
             }),
           );
-          expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1))).toMatchObject({
+          expect(
+            yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)),
+          ).toMatchObject({
             id,
             error: { data: { reason: "rate_limited", retryAfter } },
           });
@@ -440,7 +455,10 @@ it.effect.prop(
         const service = yield* ConnectionService;
 
         const send = (id: number, params: unknown) =>
-          service.message(w.socket, JSON.stringify({ jsonrpc: "2.0", id, method: "process.send", params }));
+          service.message(
+            w.socket,
+            JSON.stringify({ jsonrpc: "2.0", id, method: "process.send", params }),
+          );
 
         w.answer(Answer.cases.ok.make({ result: { delivered: true } }));
         yield* send(0, {});
@@ -450,10 +468,13 @@ it.effect.prop(
         expect(w.stats.archives).toBeGreaterThan(0);
         expect(db.prepare("SELECT * FROM archived").all()).toEqual([]);
         expect(
-          db.prepare("SELECT count(*) AS n FROM measurements WHERE at < ?").get(H - 15 * 24 * HOUR)?.n,
+          db.prepare("SELECT count(*) AS n FROM measurements WHERE at < ?").get(H - 15 * 24 * HOUR)
+            ?.n,
         ).toBeGreaterThan(0);
         expect(
-          db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='sink.archive' AND ok=0").get()?.n,
+          db
+            .prepare("SELECT count(*) AS n FROM measurements WHERE piece='sink.archive' AND ok=0")
+            .get()?.n,
         ).toBeGreaterThan(0);
         w.answer(Answer.cases.refused.make({ reason: "reserved" }));
         let first: ReturnType<typeof tableCounts> | undefined;
@@ -462,12 +483,12 @@ it.effect.prop(
 
         for (let i = 0; i < count; i++) {
           yield* send(i + 2, { by: `t844-forged-${i}`, m: { _tag: "comment" } });
-          expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!)).toMatchObject(
-            {
-              id: i + 2,
-              error: { data: { reason: "reserved" } },
-            },
-          );
+          expect(
+            yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!),
+          ).toMatchObject({
+            id: i + 2,
+            error: { data: { reason: "reserved" } },
+          });
           const rows = tableCounts(db);
           first ??= rows;
           expect(rows).toEqual(first);
@@ -491,82 +512,102 @@ it.effect.prop(
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 5, full: 50 }) } },
 );
 
-it.effect("scenario: reserved is counted, other refusals and ok keep rpc spans, the three fixed answer shapes", () =>
-  Effect.gen(function* () {
-    const db = yield* database;
-    const w = world(db);
-    const { socket, calls, frames, saved, stats, closes } = w;
-    yield* TestClock.setTime(H + 1000);
-    yield* Effect.gen(function* () {
-      const service = yield* ConnectionService;
-      // Layer startup saves connection.wake. It is outside the three calls under test.
-      const baseline = saved.length;
-      const baselineWrites = stats.writes;
-      const beforeMeasurements = Number(db.prepare("SELECT count(*) AS n FROM measurements").get()?.n);
-      const params = { by: "t844-forged", m: { _tag: "comment" } };
-      yield* service.message(socket, Formatter.formatJson({ jsonrpc: "2.0", id: 1, method: "process.send", params }));
-      expect(calls).toEqual([{ method: "process.send", params }]);
-      expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!)).toMatchObject({
-        id: 1,
-        error: { data: { reason: "reserved" } },
-      });
-      expect(saved.slice(baseline)).toEqual([]);
-      expect(stats.writes).toBe(baselineWrites);
-      expect(Number(db.prepare("SELECT count(*) AS n FROM measurements").get()?.n)).toBe(beforeMeasurements);
-      expect(db.prepare("SELECT * FROM unsent").all()).toEqual([]);
-      expect(
-        db
-          .prepare("SELECT piece,hour,refused,count FROM sums ORDER BY piece")
-          .all()
-          .map((row) => ({ ...row })),
-      ).toEqual([
-        { piece: "connection.frame", hour: H, refused: "reserved", count: 1 },
-        { piece: "runtime.rpc", hour: H, refused: "reserved", count: 1 },
-      ]);
+it.effect(
+  "scenario: reserved is counted, other refusals and ok keep rpc spans, the three fixed answer shapes",
+  () =>
+    Effect.gen(function* () {
+      const db = yield* database;
+      const w = world(db);
+      const { socket, calls, frames, saved, stats, closes } = w;
+      yield* TestClock.setTime(H + 1000);
+      yield* Effect.gen(function* () {
+        const service = yield* ConnectionService;
+        // Layer startup saves connection.wake. It is outside the three calls under test.
+        const baseline = saved.length;
+        const baselineWrites = stats.writes;
+        const beforeMeasurements = Number(
+          db.prepare("SELECT count(*) AS n FROM measurements").get()?.n,
+        );
+        const params = { by: "t844-forged", m: { _tag: "comment" } };
+        yield* service.message(
+          socket,
+          Formatter.formatJson({ jsonrpc: "2.0", id: 1, method: "process.send", params }),
+        );
+        expect(calls).toEqual([{ method: "process.send", params }]);
+        expect(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!),
+        ).toMatchObject({
+          id: 1,
+          error: { data: { reason: "reserved" } },
+        });
+        expect(saved.slice(baseline)).toEqual([]);
+        expect(stats.writes).toBe(baselineWrites);
+        expect(Number(db.prepare("SELECT count(*) AS n FROM measurements").get()?.n)).toBe(
+          beforeMeasurements,
+        );
+        expect(db.prepare("SELECT * FROM unsent").all()).toEqual([]);
+        expect(
+          db
+            .prepare("SELECT piece,hour,refused,count FROM sums ORDER BY piece")
+            .all()
+            .map((row) => ({ ...row })),
+        ).toEqual([
+          { piece: "connection.frame", hour: H, refused: "reserved", count: 1 },
+          { piece: "runtime.rpc", hour: H, refused: "reserved", count: 1 },
+        ]);
 
-      w.answer(Answer.cases.refused.make({ reason: "bad_input" }));
-      yield* service.message(
-        socket,
-        Formatter.formatJson({ jsonrpc: "2.0", id: 2, method: "process.send", params: {} }),
-      );
-      expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!)).toMatchObject({
-        id: 2,
-        error: { data: { reason: "bad_input" } },
-      });
-      w.answer(Answer.cases.ok.make({ result: { delivered: true } }));
-      yield* service.message(
-        socket,
-        Formatter.formatJson({ jsonrpc: "2.0", id: 3, method: "process.send", params: {} }),
-      );
-      expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!)).toMatchObject({
-        id: 3,
-        result: { delivered: true },
-      });
-      expect(calls).toHaveLength(3);
-      expect(closes).toEqual([]);
-      expect(saved.slice(baseline).map((row) => row.name)).toEqual([
-        "runtime.rpc",
-        "connection.frame",
-        "runtime.rpc",
-        "connection.frame",
-      ]);
-      expect(db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='runtime.rpc'").get()?.n).toBe(2);
-      expect(db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='connection.frame'").get()?.n).toBe(2);
-      expect(
-        db
-          .prepare("SELECT count FROM sums WHERE piece='runtime.rpc'")
-          .all()
-          .map((row) => ({ ...row })),
-      ).toEqual([{ count: 1 }]);
-      expect(
-        db
-          .prepare("SELECT count FROM sums WHERE piece='connection.frame'")
-          .all()
-          .map((row) => ({ ...row })),
-      ).toEqual([{ count: 1 }]);
-      yield* TestClock.setTime(H + HOUR);
-    }).pipe(Effect.provide(w.layer));
-  }),
+        w.answer(Answer.cases.refused.make({ reason: "bad_input" }));
+        yield* service.message(
+          socket,
+          Formatter.formatJson({ jsonrpc: "2.0", id: 2, method: "process.send", params: {} }),
+        );
+        expect(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!),
+        ).toMatchObject({
+          id: 2,
+          error: { data: { reason: "bad_input" } },
+        });
+        w.answer(Answer.cases.ok.make({ result: { delivered: true } }));
+        yield* service.message(
+          socket,
+          Formatter.formatJson({ jsonrpc: "2.0", id: 3, method: "process.send", params: {} }),
+        );
+        expect(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(frames.at(-1)!),
+        ).toMatchObject({
+          id: 3,
+          result: { delivered: true },
+        });
+        expect(calls).toHaveLength(3);
+        expect(closes).toEqual([]);
+        expect(saved.slice(baseline).map((row) => row.name)).toEqual([
+          "runtime.rpc",
+          "connection.frame",
+          "runtime.rpc",
+          "connection.frame",
+        ]);
+        expect(
+          db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='runtime.rpc'").get()?.n,
+        ).toBe(2);
+        expect(
+          db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='connection.frame'").get()
+            ?.n,
+        ).toBe(2);
+        expect(
+          db
+            .prepare("SELECT count FROM sums WHERE piece='runtime.rpc'")
+            .all()
+            .map((row) => ({ ...row })),
+        ).toEqual([{ count: 1 }]);
+        expect(
+          db
+            .prepare("SELECT count FROM sums WHERE piece='connection.frame'")
+            .all()
+            .map((row) => ({ ...row })),
+        ).toEqual([{ count: 1 }]);
+        yield* TestClock.setTime(H + HOUR);
+      }).pipe(Effect.provide(w.layer));
+    }),
 );
 
 const T864_DAY = 24 * HOUR;
@@ -578,7 +619,9 @@ const T864Draw = Schema.Struct({
 
 const t864Draws = Arbitrary.array(Arbitrary.schema(T864Draw), { minLength: 4, maxLength: 12 });
 
-const T864Due = Schema.Array(Schema.Struct({ day: Schema.String, rows: Schema.Int, part: Schema.Int }));
+const T864Due = Schema.Array(
+  Schema.Struct({ day: Schema.String, rows: Schema.Int, part: Schema.Int }),
+);
 
 const t864Pending = (db: DatabaseSync) =>
   db
@@ -603,7 +646,9 @@ const t864Tables = (db: DatabaseSync) =>
       .all()
       .map(({ name }) => [
         String(name),
-        db.prepare(`SELECT * FROM "${Str.replaceAll('"', '""')(String(name))}" ORDER BY rowid`).all(),
+        db
+          .prepare(`SELECT * FROM "${Str.replaceAll('"', '""')(String(name))}" ORDER BY rowid`)
+          .all(),
       ]),
   );
 
@@ -624,7 +669,9 @@ const t864Prepare = Effect.fnUntraced(function* (db: DatabaseSync, draw: typeof 
   ) {
     for (let i = 0; i <= draw.pick % 3; i++) {
       yield* Effect.void.pipe(
-        Effect.withSpan("t864.pending", { attributes: { value: Formatter.formatJson(draw.value) } }),
+        Effect.withSpan("t864.pending", {
+          attributes: { value: Formatter.formatJson(draw.value) },
+        }),
       );
     }
 
@@ -696,7 +743,9 @@ it.effect.prop(
 
         for (const draw of draws) {
           const { pending, due } = yield* t864Prepare(db, draw);
-          const unvisited = (["success", "failure"] as const).filter((outcome) => counts[outcome] === 0);
+          const unvisited = (["success", "failure"] as const).filter(
+            (outcome) => counts[outcome] === 0,
+          );
           const choices = unvisited.length > 0 ? unvisited : (["success", "failure"] as const);
           const outcome = choices[draw.pick % choices.length]!;
           const answer = Answer.cases.ok.make({ result: draw.value });
@@ -714,21 +763,27 @@ it.effect.prop(
           }
 
           for (const day of due) {
-            expect(db.prepare("SELECT * FROM archived WHERE day=? AND part=?").get(day.day, day.part)).toMatchObject({
+            expect(
+              db.prepare("SELECT * FROM archived WHERE day=? AND part=?").get(day.day, day.part),
+            ).toMatchObject({
               ...day,
               key: expect.stringContaining(`measurements/t864/${day.day}`),
               sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
             });
             expect(
               db
-                .prepare("SELECT count(*) AS n FROM measurements WHERE strftime('%Y-%m-%d', at / 1000, 'unixepoch')=?")
+                .prepare(
+                  "SELECT count(*) AS n FROM measurements WHERE strftime('%Y-%m-%d', at / 1000, 'unixepoch')=?",
+                )
                 .get(day.day)?.n,
             ).toBe(0);
           }
 
           expect(t864Due(db, yield* Clock.currentTimeMillis)).toEqual([]);
           expect(
-            db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='sink.archive' AND ok=1").get()?.n,
+            db
+              .prepare("SELECT count(*) AS n FROM measurements WHERE piece='sink.archive' AND ok=1")
+              .get()?.n,
           ).toBeGreaterThan(0);
 
           if (outcome === "success") {
@@ -773,8 +828,14 @@ const answerCases = {
   ok: Answer.cases.ok,
   parked: Answer.cases.parked,
   parked_full: Answer.cases.parked,
-  reserved: Answer.cases.refused.mapFields((fields) => ({ ...fields, reason: Schema.Literal("reserved") })),
-  bad_input: Answer.cases.refused.mapFields((fields) => ({ ...fields, reason: Schema.Literal("bad_input") })),
+  reserved: Answer.cases.refused.mapFields((fields) => ({
+    ...fields,
+    reason: Schema.Literal("reserved"),
+  })),
+  bad_input: Answer.cases.refused.mapFields((fields) => ({
+    ...fields,
+    reason: Schema.Literal("bad_input"),
+  })),
 };
 
 const answerCategories = ["ok", "parked", "parked_full", "reserved", "bad_input"] as const;
@@ -797,7 +858,11 @@ const sample = Effect.fnUntraced(function* <S extends Schema.Constraint>(schema:
 const readAttachment = (w: ReturnType<typeof world>) =>
   Schema.decodeUnknownSync(Attached)(w.socket.deserializeAttachment());
 
-const ordinaryFrame = Effect.fnUntraced(function* (state: typeof Attached.Type, seed: number, index: number) {
+const ordinaryFrame = Effect.fnUntraced(function* (
+  state: typeof Attached.Type,
+  seed: number,
+  index: number,
+) {
   const input = yield* sample(Schema.Struct({ id: Schema.String, params: Schema.Json }), seed);
 
   return {
@@ -815,10 +880,14 @@ const ordinaryFrame = Effect.fnUntraced(function* (state: typeof Attached.Type, 
  * carries, `reserved`, `rate_limited` or `other`, with no row. Every ended span is one or the other.
  */
 const rpcSpans = (db: DatabaseSync) => ({
-  kept: Number(db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='runtime.rpc'").get()?.n),
+  kept: Number(
+    db.prepare("SELECT count(*) AS n FROM measurements WHERE piece='runtime.rpc'").get()?.n,
+  ),
   refused: Rec.fromEntries(
     db
-      .prepare("SELECT refused, sum(count) AS n FROM sums WHERE piece='runtime.rpc' GROUP BY refused")
+      .prepare(
+        "SELECT refused, sum(count) AS n FROM sums WHERE piece='runtime.rpc' GROUP BY refused",
+      )
       .all()
       .map((row) => [String(row.refused), Number(row.n)] as const),
   ),
@@ -854,8 +923,8 @@ it.effect.prop(
         // A wait is saved while the call is out, so the attachment it must fit in is marked busy.
         const fits = (wait: typeof Wait.Type) =>
           kept.length + 1 <= MAX_WAITS &&
-          new TextEncoder().encode(JSON.stringify({ ...start, waits: [...kept, wait], busy: true })).length <=
-            MAX_BYTES;
+          new TextEncoder().encode(JSON.stringify({ ...start, waits: [...kept, wait], busy: true }))
+            .length <= MAX_BYTES;
 
         for (let i = 0; i < walk.count; i++) {
           const state = readAttachment(w);
@@ -866,7 +935,10 @@ it.effect.prop(
           const category: keyof typeof answerCases =
             remaining.length === 0 && !reached.has("too_many_waits")
               ? "parked_full"
-              : yield* sample(Schema.Literals(remaining.length > 0 ? remaining : answerCategories), walk.seed + i * 3);
+              : yield* sample(
+                  Schema.Literals(remaining.length > 0 ? remaining : answerCategories),
+                  walk.seed + i * 3,
+                );
 
           const sampled = yield* sample(answerCases[category], walk.seed + i * 3 + 1);
 
@@ -879,7 +951,10 @@ it.effect.prop(
           w.answer(answer);
           const replies = w.frames.length;
           const before = w.calls.length;
-          const wait = answer._tag === "parked" ? { id: request.id, stream: answer.stream, after: answer.after } : null;
+          const wait =
+            answer._tag === "parked"
+              ? { id: request.id, stream: answer.stream, after: answer.after }
+              : null;
           const keeps = wait !== null && fits(wait);
           yield* service.message(w.socket, Formatter.formatJson(request));
 
@@ -895,7 +970,10 @@ it.effect.prop(
                     : { method: "ledger.wait", params: { stream: wait.stream, after: wait.after } },
                 ];
 
-          expect(w.calls.slice(before)).toEqual([{ method: request.method, params: request.params }, ...again]);
+          expect(w.calls.slice(before)).toEqual([
+            { method: request.method, params: request.params },
+            ...again,
+          ]);
           // One ended `runtime.rpc` span per routed call, and only a reserved answer tags the first as
           // refused, under the tag `reserved`: every other span landed as a row, untagged.
           const recorded = rpcSpans(db);
@@ -920,13 +998,17 @@ it.effect.prop(
             expect(w.frames, "a parked call with room gets no reply yet").toHaveLength(replies);
           } else {
             expect(w.frames).toHaveLength(replies + 1);
-            const reply = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!);
+            const reply = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+              w.frames.at(-1)!,
+            );
             expect(reply).toMatchObject(
               answer._tag === "ok"
                 ? { id: request.id, result: answer.result }
                 : {
                     id: request.id,
-                    error: { data: { reason: answer._tag === "parked" ? "too_many_waits" : answer.reason } },
+                    error: {
+                      data: { reason: answer._tag === "parked" ? "too_many_waits" : answer.reason },
+                    },
                   },
             );
 
@@ -938,7 +1020,10 @@ it.effect.prop(
           const after = readAttachment(w);
           expect(after._tag).toBe("online");
           // The product keeps exactly the waits the law's own count says it must.
-          expect("waits" in after ? after.waits : null, "the waits kept are the ones with room").toEqual(kept);
+          expect(
+            "waits" in after ? after.waits : null,
+            "the waits kept are the ones with room",
+          ).toEqual(kept);
           reached.add(category);
         }
 
@@ -975,7 +1060,9 @@ it.effect.prop(
                 yield* service.message(w.socket, Formatter.formatJson(request));
                 expect(w.frames).toHaveLength(replies + 1);
                 expect(
-                  yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!),
+                  yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+                    w.frames.at(-1)!,
+                  ),
                 ).toMatchObject({
                   id: request.id,
                   error: { data: { reason: "no_hello" } },
@@ -994,12 +1081,16 @@ it.effect.prop(
               yield* service.message(w.socket, Formatter.formatJson(request));
               expect(w.calls).toEqual([{ method: request.method, params: request.params }]);
               expect(
-                yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!),
+                yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+                  w.frames.at(-1)!,
+                ),
               ).toMatchObject({
                 id: request.id,
                 result: answer.result,
               });
-              expect(w.saved.slice(baseline.saved.length).map((span) => span.name)).toContain("runtime.rpc");
+              expect(w.saved.slice(baseline.saved.length).map((span) => span.name)).toContain(
+                "runtime.rpc",
+              );
               expect(w.stats.writes).toBeGreaterThan(baseline.writes);
               expect(tableCounts(db)).not.toEqual(baseline.tables);
             }).pipe(Effect.provide(w.layer));
@@ -1033,7 +1124,9 @@ it.effect.prop(
         w.lose();
       }
 
-      yield* ConnectionService.use((service) => service.close(w.socket, code)).pipe(Effect.provide(w.layer));
+      yield* ConnectionService.use((service) => service.close(w.socket, code)).pipe(
+        Effect.provide(w.layer),
+      );
       // Without this answer a browser keeps its socket closing for 10 s and then reports 1006.
       expect(w.closes, "one close frame back, never a code the socket refuses").toEqual(
         gone ? [] : [sendable(code) ? code : 1000],
@@ -1063,7 +1156,12 @@ it.effect.prop(
         const service = yield* ConnectionService;
         yield* service.message(
           w.socket,
-          Formatter.formatJson({ jsonrpc: "2.0", id: "j1.1", method: "tasks.wait", params: { after } }),
+          Formatter.formatJson({
+            jsonrpc: "2.0",
+            id: "j1.1",
+            method: "tasks.wait",
+            params: { after },
+          }),
         );
 
         // Rings at or before `after` do not pass the wait: each asks the door again.
@@ -1084,7 +1182,9 @@ it.effect.prop(
 
         // A ring past `after` answers the parked call on this socket.
         yield* service.ring(stream, after + 1);
-        expect(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!)).toMatchObject({
+        expect(
+          yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(w.frames.at(-1)!),
+        ).toMatchObject({
           id: "j1.1",
           result: { rev: after + 1 },
         });
@@ -1143,9 +1243,16 @@ const told = Effect.fnUntraced(function* (news: unknown) {
   const context = yield* Layer.build(w.layer);
   const other = w.join("other-client");
   const before = w.saved.length;
-  const exit = yield* Effect.exit(overWire(Context.get(context, ConnectionService), "test-client", news));
+  const exit = yield* Effect.exit(
+    overWire(Context.get(context, ConnectionService), "test-client", news),
+  );
 
-  return { w, other, exit, spans: w.saved.slice(before).filter((row) => row.name === "connection.notify") };
+  return {
+    w,
+    other,
+    exit,
+    spans: w.saved.slice(before).filter((row) => row.name === "connection.notify"),
+  };
 });
 
 // Plant: send a patch as `view.whole`.
@@ -1156,7 +1263,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const frames = new Array<Schema.Json>();
 
-      for (const news of [granted, ...[whole, patch].map((update) => News.cases.view.make({ update }))]) {
+      for (const news of [
+        granted,
+        ...[whole, patch].map((update) => News.cases.view.make({ update })),
+      ]) {
         const { w, exit } = yield* told(news);
         expect(Exit.isSuccess(exit), "a News is taken").toBe(true);
         expect(w.frames, "one frame for one news").toHaveLength(1);
@@ -1169,7 +1279,10 @@ it.effect.prop(
         wired({ jsonrpc: "2.0", method: "view.patch", params: patch }),
       ]);
       // The pid is on the wire: a client finds the tile an update belongs to by it.
-      expect(frames.slice(1)).toMatchObject([{ params: { pid: whole.pid } }, { params: { pid: patch.pid } }]);
+      expect(frames.slice(1)).toMatchObject([
+        { params: { pid: whole.pid } },
+        { params: { pid: patch.pid } },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 10, full: 100 }) } },
 );
@@ -1182,21 +1295,32 @@ it.effect.prop(
     Effect.gen(function* () {
       const closed = yield* told(close);
       expect(Exit.isSuccess(closed.exit), "a close is taken").toBe(true);
-      expect(closed.w.closes, "the client's socket is closed with the news's code").toEqual([close.code]);
+      expect(closed.w.closes, "the client's socket is closed with the news's code").toEqual([
+        close.code,
+      ]);
       expect(closed.w.frames, "a close sends no frame").toEqual([]);
-      expect([closed.other.frames, closed.other.closes], "another client's socket is left alone").toEqual([[], []]);
+      expect(
+        [closed.other.frames, closed.other.closes],
+        "another client's socket is left alone",
+      ).toEqual([[], []]);
       expect(
         closed.spans.map((row) => row.attributes["fab.gateway.news"]),
         "the span names the case",
       ).toEqual([close._tag]);
 
-      for (const news of [granted, ...[whole, patch].map((update) => News.cases.view.make({ update }))]) {
+      for (const news of [
+        granted,
+        ...[whole, patch].map((update) => News.cases.view.make({ update })),
+      ]) {
         const sent = yield* told(news);
         expect(Exit.isSuccess(sent.exit), "a News is taken").toBe(true);
         expect(sent.w.frames, "exactly one frame").toHaveLength(1);
         expect(typeof sent.w.frames[0], "a text frame").toBe("string");
         expect(sent.w.closes, "nothing is closed").toEqual([]);
-        expect([sent.other.frames, sent.other.closes], "another client's socket is left alone").toEqual([[], []]);
+        expect(
+          [sent.other.frames, sent.other.closes],
+          "another client's socket is left alone",
+        ).toEqual([[], []]);
         expect(
           sent.spans.map((row) => row.attributes["fab.gateway.news"]),
           "the span names the case",
@@ -1220,14 +1344,17 @@ const damaged = (value: object): Array<object> => {
   return fields.flatMap(([name]) =>
     (["removed", "retyped"] as const).map((mode) =>
       Object.fromEntries(
-        fields.flatMap(([key, held]) => (key !== name ? [[key, held]] : mode === "removed" ? [] : [[key, WRONG]])),
+        fields.flatMap(([key, held]) =>
+          key !== name ? [[key, held]] : mode === "removed" ? [] : [[key, WRONG]],
+        ),
       ),
     ),
   );
 };
 
 /** How many broken values `damaged` makes of a value: two per field. */
-const damages = (...values: Array<object>) => values.reduce((sum, value) => sum + 2 * Object.keys(value).length, 0);
+const damages = (...values: Array<object>) =>
+  values.reduce((sum, value) => sum + 2 * Object.keys(value).length, 0);
 
 /**
  * Close codes no News may carry, one of each kind in every run: a whole number below 4000, one above
@@ -1259,7 +1386,9 @@ for (const part of PARTS) {
           ...[close, granted, ...views].flatMap(damaged),
           // A view whose update has each field removed or retyped in turn. Its pid removed is the update
           // a watcher is sent, before the Project adds one.
-          ...[whole, patch].flatMap((update) => damaged(update).map((broken) => ({ ...views[0]!, update: broken }))),
+          ...[whole, patch].flatMap((update) =>
+            damaged(update).map((broken) => ({ ...views[0]!, update: broken })),
+          ),
           // A close whose code no app may send.
           ...[below, above, fraction].map((code) => ({ ...close, code })),
           // A value that holds what the old door read by hand.
@@ -1267,9 +1396,10 @@ for (const part of PARTS) {
           { method: "client.granted", params: { nonce: granted.nonce } },
         ];
 
-        expect(made, "every broken field, the three codes and the two old shapes are reached").toHaveLength(
-          damages(close, granted, ...views, whole, patch) + 5,
-        );
+        expect(
+          made,
+          "every broken field, the three codes and the two old shapes are reached",
+        ).toHaveLength(damages(close, granted, ...views, whole, patch) + 5);
         // Only the freely drawn JSON is asked whether it happens to be News: every other value is no
         // News by construction, so a loosened Schema cannot drop one.
         const bad = Schema.is(News)(json) ? made : [json, ...made];
@@ -1277,14 +1407,14 @@ for (const part of PARTS) {
         for (const value of bad) {
           const { w, other, exit, spans } = yield* told(value);
           const failure = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
-          expect(Option.getOrNull(failure), "the door refuses it as a bad row").toBeInstanceOf(LedgerError);
+          expect(Option.getOrNull(failure), "the door refuses it as a bad row").toBeInstanceOf(
+            LedgerError,
+          );
           expect(Option.getOrNull(failure)).toMatchObject({ reason: "bad_row" });
-          expect([w.frames, w.closes, other.frames, other.closes], "nothing is sent or closed").toEqual([
-            [],
-            [],
-            [],
-            [],
-          ]);
+          expect(
+            [w.frames, w.closes, other.frames, other.closes],
+            "nothing is sent or closed",
+          ).toEqual([[], [], [], []]);
           expect(
             spans.map((row) => row.ok),
             "the refused notify is a failed span",
@@ -1405,7 +1535,9 @@ const project = Effect.fnUntraced(function* (door: Partial<GatewayCalls> = {}) {
     },
     RECORD: { getByName: () => ({ write: () => Promise.resolve(Written.cases.written.make({})) }) },
     MEASUREMENTS: {},
-    LOADER: { get: () => ({ getEntrypoint: () => ({ describe: () => Effect.runPromise(declaration()) }) }) },
+    LOADER: {
+      get: () => ({ getEntrypoint: () => ({ describe: () => Effect.runPromise(declaration()) }) }),
+    },
   });
 
   const context = yield* Layer.build(
@@ -1423,7 +1555,11 @@ const project = Effect.fnUntraced(function* (door: Partial<GatewayCalls> = {}) {
  * The Project's `publish` as the Process object's call reaches it: the type says `Published`, and
  * the platform's RPC hands over whatever the caller sent.
  */
-const publishOverWire = (service: Runtime.ProjectService["Service"], client: string, update: unknown) =>
+const publishOverWire = (
+  service: Runtime.ProjectService["Service"],
+  client: string,
+  update: unknown,
+) =>
   // SAFETY: the law hands the Project a value that may not be Published on purpose, as an RPC from a
   // Process object on another build may; the Project decodes it and must refuse it.
   service.publish(client, update as Published);
@@ -1448,7 +1584,9 @@ it.live.prop(
         { method: "client.granted", params: { nonce: granted.nonce } },
       ];
 
-      expect(made, "every broken field and the three other shapes are reached").toHaveLength(damages(whole, patch) + 3);
+      expect(made, "every broken field and the three other shapes are reached").toHaveLength(
+        damages(whole, patch) + 3,
+      );
       // Only the freely drawn JSON is asked whether it happens to be Published: every other value is
       // no Published by construction, so a loosened Schema cannot drop one.
       const bad = Schema.is(Published)(json) ? made : [json, ...made];
@@ -1456,7 +1594,9 @@ it.live.prop(
       for (const value of bad) {
         const exit = yield* Effect.exit(publishOverWire(service, "test-client", value));
         const failure = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : Option.none();
-        expect(Option.getOrNull(failure), "the Project refuses it as a bad row").toBeInstanceOf(LedgerError);
+        expect(Option.getOrNull(failure), "the Project refuses it as a bad row").toBeInstanceOf(
+          LedgerError,
+        );
         expect(Option.getOrNull(failure)).toMatchObject({ reason: "bad_row" });
         expect(notified, "no Connection object is told").toEqual([]);
       }
@@ -1464,9 +1604,15 @@ it.live.prop(
       // The route is live: the same call with a Published is sent on, so the refusals above are the decode's.
       for (const update of [whole, patch]) {
         notified.length = 0;
-        expect(yield* service.publish("test-client", update)).toEqual(Publication.cases.sent.make({}));
+        expect(yield* service.publish("test-client", update)).toEqual(
+          Publication.cases.sent.make({}),
+        );
         expect(notified).toEqual([
-          { connection: "test-connection", client: "test-client", news: News.cases.view.make({ update }) },
+          {
+            connection: "test-connection",
+            client: "test-client",
+            news: News.cases.view.make({ update }),
+          },
         ]);
       }
     }).pipe(Effect.scoped),
@@ -1481,7 +1627,11 @@ it.live.prop(
 // `LedgerError` then crosses as `AdmissionError` with its cause.
 it.effect.prop(
   "L11: the Project's initialize fails with a bare LedgerError reason for a LedgerError, bare or inside the hello's AdmissionError, and passes any other failure, an AdmissionError holding a GatewayError included, as it is",
-  { reason: Schema.Literals(LedgerError.fields.reason.literals), secret: Schema.String, other: Schema.String },
+  {
+    reason: Schema.Literals(LedgerError.fields.reason.literals),
+    secret: Schema.String,
+    other: Schema.String,
+  },
   ({ reason, secret, other }) =>
     Effect.gen(function* () {
       const gateway = new GatewayError({ reason: new Storage({ cause: other }) });
@@ -1496,7 +1646,11 @@ it.effect.prop(
         project({ initialize: () => Effect.fail(door) }).pipe(
           Effect.flatMap(({ service }) =>
             Effect.flip(
-              service.initialize(ConnectionId.make("test-client"), undefined, { url: "u", tab: "t", name: "n" }),
+              service.initialize(ConnectionId.make("test-client"), undefined, {
+                url: "u",
+                tab: "t",
+                name: "n",
+              }),
             ),
           ),
         );
@@ -1508,7 +1662,9 @@ it.effect.prop(
       for (const door of rendered) {
         const error = yield* initialize(door);
         expect(error).toBeInstanceOf(LedgerError);
-        expect(error, "the reason alone, with no message and no cause").toStrictEqual(new LedgerError({ reason }));
+        expect(error, "the reason alone, with no message and no cause").toStrictEqual(
+          new LedgerError({ reason }),
+        );
       }
     }).pipe(Effect.scoped),
   { arbitrary: { seed: 119120, runs: runsFor({ fast: 10, full: 50 }) } },

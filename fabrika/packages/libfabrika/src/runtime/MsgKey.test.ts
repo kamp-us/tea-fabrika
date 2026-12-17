@@ -200,7 +200,10 @@ const reducer = Machine.make({
     tick: (s) =>
       Phase.match(s, {
         idle: (i): Stepped => [i, []],
-        running: (r): Stepped => [Phase.cases.running.make({ runs: r.runs, ticks: r.ticks + 1 }), []],
+        running: (r): Stepped => [
+          Phase.cases.running.make({ runs: r.runs, ticks: r.ticks + 1 }),
+          [],
+        ],
       }),
     halt: (s) =>
       Phase.match(s, {
@@ -337,7 +340,10 @@ const door = Machine.make({
     open: {
       enter: (s, m) => [s, [admit({ ticket: m.ticket })]],
       close: (s) => [Door.cases.closed.make(counts(s)), []],
-      admit_ok: (s, m) => [Door.cases.open.make({ ...counts(s), entries: s.entries + 1, lastTicket: m.value }), []],
+      admit_ok: (s, m) => [
+        Door.cases.open.make({ ...counts(s), entries: s.entries + 1, lastTicket: m.value }),
+        [],
+      ],
       admit_err: (s) => [Door.cases.open.make({ ...counts(s), denied: s.denied + 1 }), []],
     },
     locked: {
@@ -356,16 +362,29 @@ const doorStep = (s: Door, m: DoorMsg): readonly [Door, ReadonlyArray<string>] =
     open: (): readonly [Door, ReadonlyArray<string>] => [Door.cases.open.make(counts(s)), ["open"]],
     enter: (e): readonly [Door, ReadonlyArray<string>] =>
       even(e.ticket)
-        ? [Door.cases.open.make({ ...counts(s), entries: s.entries + 1, lastTicket: e.ticket }), ["enter", "admit_ok"]]
+        ? [
+            Door.cases.open.make({ ...counts(s), entries: s.entries + 1, lastTicket: e.ticket }),
+            ["enter", "admit_ok"],
+          ]
         : [Door.cases.open.make({ ...counts(s), denied: s.denied + 1 }), ["enter", "admit_err"]],
-    close: (): readonly [Door, ReadonlyArray<string>] => [Door.cases.closed.make(counts(s)), ["close"]],
-    lock: (): readonly [Door, ReadonlyArray<string>] => [Door.cases.locked.make(counts(s)), ["lock"]],
+    close: (): readonly [Door, ReadonlyArray<string>] => [
+      Door.cases.closed.make(counts(s)),
+      ["close"],
+    ],
+    lock: (): readonly [Door, ReadonlyArray<string>] => [
+      Door.cases.locked.make(counts(s)),
+      ["lock"],
+    ],
   });
 
 /** The fresh Msgs each State takes, read from the plain reduce's own rules, not from tea. */
 const takes = (s: Door, n: number): ReadonlyArray<DoorMsg> =>
   Door.match(s, {
-    closed: () => [DoorMsg.cases.knock.make({ attempt: n }), DoorMsg.cases.open.make({}), DoorMsg.cases.lock.make({})],
+    closed: () => [
+      DoorMsg.cases.knock.make({ attempt: n }),
+      DoorMsg.cases.open.make({}),
+      DoorMsg.cases.lock.make({}),
+    ],
     open: () => [DoorMsg.cases.enter.make({ ticket: n }), DoorMsg.cases.close.make({})],
     locked: () => [DoorMsg.cases.open.make({})],
   });
@@ -420,7 +439,8 @@ const engines: Record<"Promise" | "Effect", Drive> = {
       clock: doorClock,
       interpret: {
         ring: async (cmd, { ok, err }) => (even(cmd.attempt) ? ok(1) : err(Offline.make({}))),
-        admit: async (cmd, { ok, err }) => (even(cmd.ticket) ? ok(cmd.ticket) : err(Invalid.make({}))),
+        admit: async (cmd, { ok, err }) =>
+          even(cmd.ticket) ? ok(cmd.ticket) : err(Invalid.make({})),
       },
     });
 
@@ -454,8 +474,10 @@ const engines: Record<"Promise" | "Effect", Drive> = {
             store,
             clock: doorClock,
             interpret: {
-              ring: (cmd) => (even(cmd.attempt) ? Effect.succeed(1) : Effect.fail(Offline.make({}))),
-              admit: (cmd) => (even(cmd.ticket) ? Effect.succeed(cmd.ticket) : Effect.fail(Invalid.make({}))),
+              ring: (cmd) =>
+                even(cmd.attempt) ? Effect.succeed(1) : Effect.fail(Offline.make({})),
+              admit: (cmd) =>
+                even(cmd.ticket) ? Effect.succeed(cmd.ticket) : Effect.fail(Invalid.make({})),
             },
           });
 
@@ -491,7 +513,10 @@ describe("K2c a tagged-union machine runs the same on both engines", () => {
 
     await fc.assert(
       fc.asyncProperty(
-        fc.array(fc.record({ pick: fc.nat(), n: fc.nat({ max: 1000 }) }), { minLength: 1, maxLength: 40 }),
+        fc.array(fc.record({ pick: fc.nat(), n: fc.nat({ max: 1000 }) }), {
+          minLength: 1,
+          maxLength: 40,
+        }),
         fc.nat(),
         async (picks, at) => {
           const walked = walkDoor(picks);
@@ -543,7 +568,17 @@ describe("K2c a tagged-union machine runs the same on both engines", () => {
       CHECK,
     );
 
-    for (const key of ["knock", "open", "enter", "close", "lock", "ring_ok", "ring_err", "admit_ok", "admit_err"]) {
+    for (const key of [
+      "knock",
+      "open",
+      "enter",
+      "close",
+      "lock",
+      "ring_ok",
+      "ring_err",
+      "admit_ok",
+      "admit_err",
+    ]) {
       expect(reached, `no walk reached ${key}`).toContain(key);
     }
 

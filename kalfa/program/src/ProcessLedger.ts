@@ -14,6 +14,7 @@
  */
 import { RemoteLedger } from "@kalfa/ledger";
 import { Duration, Effect, Layer, Option, Schema, Stream } from "effect";
+
 import * as facts from "./internal/facts.ts";
 import { appendFact, processesOf, readFacts, unavailable } from "./internal/ledgerFacts.ts";
 import { readerOn, sendOn } from "./internal/ledgerInbox.ts";
@@ -78,7 +79,12 @@ export const Fact = facts.Fact;
  *
  * @category models
  */
-export const Registered = Schema.Struct({ process: Name, pid: Pid, place: Place, program: Schema.String });
+export const Registered = Schema.Struct({
+  process: Name,
+  pid: Pid,
+  place: Place,
+  program: Schema.String,
+});
 
 /**
  * One live process, the type of {@link Registered}.
@@ -93,7 +99,10 @@ export type Registered = typeof Registered.Type;
  *
  * @category models
  */
-export const Settings = Schema.Struct({ recheck: Schema.DurationFromString, answer: Schema.DurationFromString });
+export const Settings = Schema.Struct({
+  recheck: Schema.DurationFromString,
+  answer: Schema.DurationFromString,
+});
 
 export type Settings = typeof Settings.Type;
 
@@ -102,7 +111,10 @@ export type Settings = typeof Settings.Type;
  *
  * @category constants
  */
-export const defaults: (typeof Settings)["Encoded"] = { recheck: "10 seconds", answer: "10 seconds" };
+export const defaults: (typeof Settings)["Encoded"] = {
+  recheck: "10 seconds",
+  answer: "10 seconds",
+};
 
 const decodeDuration = Schema.decodeUnknownOption(Schema.DurationFromString);
 
@@ -111,7 +123,9 @@ const setting = (key: keyof typeof defaults, text: string): Effect.Effect<Durati
   Option.match(decodeDuration(text), {
     onNone: () =>
       Effect.die(
-        new Error(`ProcessLedger.layer: the setting ${key} must be duration text, and ${JSON.stringify(text)} is not`),
+        new Error(
+          `ProcessLedger.layer: the setting ${key} must be duration text, and ${JSON.stringify(text)} is not`,
+        ),
       ),
     onSome: Effect.succeed,
   });
@@ -152,7 +166,11 @@ export const layer = (
         readerOn(ledger, settings),
       );
 
-      return serviceOver(registry, (name) => Effect.orDie(whereisOn(ledger, name)), sendOn(ledger, settings));
+      return serviceOver(
+        registry,
+        (name) => Effect.orDie(whereisOn(ledger, name)),
+        sendOn(ledger, settings),
+      );
     }),
   );
 
@@ -164,24 +182,27 @@ const decodeName = Schema.decodeUnknownOption(Name);
  *
  * @category reads
  */
-export const readRegistry: Effect.Effect<ReadonlyArray<Registered>, ProgramUnavailable, RemoteLedger> = Effect.gen(
-  function* () {
-    const ledger = yield* RemoteLedger;
-    const streams = yield* unavailable(Stream.runCollect(ledger.streams(PROCESSES)));
-    const live: Array<Registered> = [];
+export const readRegistry: Effect.Effect<
+  ReadonlyArray<Registered>,
+  ProgramUnavailable,
+  RemoteLedger
+> = Effect.gen(function* () {
+  const ledger = yield* RemoteLedger;
+  const streams = yield* unavailable(Stream.runCollect(ledger.streams(PROCESSES)));
+  const live: Array<Registered> = [];
 
-    for (const stream of streams) {
-      const process = yield* Option.match(decodeName(stream.slice(PROCESSES.length)), {
-        onNone: () => Effect.die(new Error(`the stream ${stream} is under ${PROCESSES} but names no process`)),
-        onSome: Effect.succeed,
-      });
-      const where = facts.whereisFrom((yield* readFacts(ledger, process, stream)).facts);
+  for (const stream of streams) {
+    const process = yield* Option.match(decodeName(stream.slice(PROCESSES.length)), {
+      onNone: () =>
+        Effect.die(new Error(`the stream ${stream} is under ${PROCESSES} but names no process`)),
+      onSome: Effect.succeed,
+    });
+    const where = facts.whereisFrom((yield* readFacts(ledger, process, stream)).facts);
 
-      if (Option.isSome(where)) {
-        live.push({ process, ...where.value });
-      }
+    if (Option.isSome(where)) {
+      live.push({ process, ...where.value });
     }
+  }
 
-    return live.toSorted((a, b) => (a.process < b.process ? -1 : a.process > b.process ? 1 : 0));
-  },
-);
+  return live.toSorted((a, b) => (a.process < b.process ? -1 : a.process > b.process ? 1 : 0));
+});

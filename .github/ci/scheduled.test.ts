@@ -1,14 +1,19 @@
 import { readFileSync } from "node:fs";
+
 import { it } from "@effect/vitest";
 import { DateTime, Effect, Record as Rec, Schema } from "effect";
 import * as fc from "fast-check";
 import { expect } from "vitest";
+
 import * as scheduled from "./scheduled.mjs";
 
 /** A promise the test waits on rejected: the test's own failure, with the rejection as its cause. */
-class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()("TestFailure", {
-  cause: Schema.Unknown,
-}) {}
+class TestFailure extends Schema.TaggedError<TestFailure, { readonly brand: unique symbol }>()(
+  "TestFailure",
+  {
+    cause: Schema.Unknown,
+  },
+) {}
 
 /** Waits on a promise inside the test's Effect, as `Effect.tryPromise` in its object form. */
 const promised = <A>(run: () => PromiseLike<A>) =>
@@ -47,15 +52,25 @@ const at = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(BASE + ms));
 // here ran less than its limit, or its times are unknown, so it is never a time-out.
 const quiet = fc.constantFrom("success", "cancelled", "skipped", null);
 
-const stepName = fc.constantFrom("vitest", "end to end", "tooling tests", "results", "time table", "stop the run");
+const stepName = fc.constantFrom(
+  "vitest",
+  "end to end",
+  "tooling tests",
+  "results",
+  "time table",
+  "stop the run",
+);
 
 const stepEnd = fc.option(fc.nat({ max: 40 * MINUTE }).map(at), { nil: null });
 
 // A step that did not fail: its times may be anything, even past every limit, since only a failed
 // step's run time can name a time-out.
-const steps = fc.array(fc.record({ name: stepName, conclusion: quiet, start: stepEnd, end: stepEnd }), {
-  maxLength: 6,
-});
+const steps = fc.array(
+  fc.record({ name: stepName, conclusion: quiet, start: stepEnd, end: stepEnd }),
+  {
+    maxLength: 6,
+  },
+);
 
 const legName = fc.oneof(
   jobName,
@@ -73,8 +88,14 @@ const calm = fc
   .tuple(
     legName,
     fc.oneof(
-      fc.record({ status: fc.constant("completed"), conclusion: fc.constantFrom("success", "cancelled", "skipped") }),
-      fc.record({ status: fc.constantFrom("in_progress", "queued"), conclusion: fc.constant(null) }),
+      fc.record({
+        status: fc.constant("completed"),
+        conclusion: fc.constantFrom("success", "cancelled", "skipped"),
+      }),
+      fc.record({
+        status: fc.constantFrom("in_progress", "queued"),
+        conclusion: fc.constant(null),
+      }),
     ),
     shortTimes(17),
     steps,
@@ -87,7 +108,14 @@ const calmJobs = fc.array(calm, { maxLength: 5 });
 // (a cancel that lands on a red leg ends it `cancelled`), or a failing test named in a leg's report.
 const proof = fc.oneof(
   fc
-    .tuple(steps, steps, stepName, fc.constantFrom("cancelled", "failure", "success", null), legName, stepEnd)
+    .tuple(
+      steps,
+      steps,
+      stepName,
+      fc.constantFrom("cancelled", "failure", "success", null),
+      legName,
+      stepEnd,
+    )
     .map(([before, after, name, conclusion, job, end]) => ({
       jobs: [
         {
@@ -102,11 +130,13 @@ const proof = fc.oneof(
       // SAFETY: an empty list, given its element type so the arbitrary's two branches agree.
       failed: [] as string[],
     })),
-  fc.array(fc.stringMatching(/^[a-z]{1,8}\.test\.ts > [a-z]{1,8}$/), { minLength: 1, maxLength: 3 }).map((failed) => ({
-    // SAFETY: an empty jobs list, given the type `verdict` reads so this branch matches the other one.
-    jobs: [] as Jobs,
-    failed,
-  })),
+  fc
+    .array(fc.stringMatching(/^[a-z]{1,8}\.test\.ts > [a-z]{1,8}$/), { minLength: 1, maxLength: 3 })
+    .map((failed) => ({
+      // SAFETY: an empty jobs list, given the type `verdict` reads so this branch matches the other one.
+      jobs: [] as Jobs,
+      failed,
+    })),
 );
 
 it("property: a run with a failed step or a failing test is red, whatever its jobs' conclusions and needs say", () => {
@@ -116,7 +146,9 @@ it("property: a run with a failed step or a failing test is red, whatever its jo
     fc.property(needs, calmJobs, proof, fc.nat(), (given, jobs, red, at) => {
       const place = jobs.length === 0 ? 0 : at % (jobs.length + 1);
       const all = [...jobs.slice(0, place), ...red.jobs, ...jobs.slice(place)];
-      expect(scheduled.verdict({ needs: given, jobs: all, failed: red.failed, limit: LIMIT })).toBe("red");
+      expect(scheduled.verdict({ needs: given, jobs: all, failed: red.failed, limit: LIMIT })).toBe(
+        "red",
+      );
     }),
     options,
   );
@@ -130,7 +162,9 @@ it("property: with no failed step, job, test or time-out: red on a failed need, 
   fc.assert(
     fc.property(fc.option(needs, { nil: null }), calmJobs, (given, jobs) => {
       const results = given === null ? [] : Rec.values(given).map((job) => job.result);
-      const canceled = jobs.some((job) => job.status === "completed" && job.conclusion === "cancelled");
+      const canceled = jobs.some(
+        (job) => job.status === "completed" && job.conclusion === "cancelled",
+      );
 
       const expected = results.includes("failure")
         ? "red"
@@ -151,11 +185,13 @@ const notPassed = fc
   .tuple(
     fc.constantFrom("e2e-1", "e2e-2", "1", "2", "3", "4", "5").map((shard) => `tests (${shard})`),
     fc.oneof(
-      fc.constantFrom("failure", "timed_out", "neutral", "action_required", "stale", null).map((conclusion) => ({
-        conclusion,
-        start: null,
-        end: null,
-      })),
+      fc
+        .constantFrom("failure", "timed_out", "neutral", "action_required", "stale", null)
+        .map((conclusion) => ({
+          conclusion,
+          start: null,
+          end: null,
+        })),
       // Canceled at or past next's 17 minutes: what a time-out leaves (run 43723335863: 17 min 20 s).
       fc.nat({ max: 5 * MINUTE }).map((over) => ({
         conclusion: "cancelled",
@@ -172,12 +208,20 @@ it("property: any set of legs with one that neither passed, was skipped nor was 
   // 43723335863's hole); a time-out needs more than its limit (red: a leg canceled at exactly 17
   // minutes read as stopped); an odd conclusion reads as a pass (red: `neutral` read as stopped).
   fc.assert(
-    fc.property(fc.option(needs, { nil: null }), calmJobs, notPassed, fc.nat(), (given, jobs, bad, place) => {
-      // SAFETY: `calmJobs` builds each job in the shape `verdict` reads; the cast only drops fast-check's mutable type.
-      const all: Jobs = (jobs as Jobs).toSpliced(place % (jobs.length + 1), 0, bad);
-      expect(scheduled.verdict({ needs: given, jobs: all, failed: [], limit: LIMIT })).toBe("red");
-      expect(scheduled.causes(all, LIMIT).map((c) => c.leg)).toContain(bad.name);
-    }),
+    fc.property(
+      fc.option(needs, { nil: null }),
+      calmJobs,
+      notPassed,
+      fc.nat(),
+      (given, jobs, bad, place) => {
+        // SAFETY: `calmJobs` builds each job in the shape `verdict` reads; the cast only drops fast-check's mutable type.
+        const all: Jobs = (jobs as Jobs).toSpliced(place % (jobs.length + 1), 0, bad);
+        expect(scheduled.verdict({ needs: given, jobs: all, failed: [], limit: LIMIT })).toBe(
+          "red",
+        );
+        expect(scheduled.causes(all, LIMIT).map((c) => c.leg)).toContain(bad.name);
+      },
+    ),
     options,
   );
 
@@ -222,7 +266,10 @@ it("property: a leg whose failed step ran for its limit or longer timed out, and
           conclusion,
           start: at(0),
           end: at(setup + ran + 5_000),
-          steps: [...others, { name: step, conclusion: "failure", start: at(setup), end: at(setup + ran) }],
+          steps: [
+            ...others,
+            { name: step, conclusion: "failure", start: at(setup), end: at(setup + ran) },
+          ],
         });
 
         expect(scheduled.ending(leg(limit), LIMIT)).toBe("timed out");
@@ -248,14 +295,22 @@ const passed = fc.array(
     start: fc.constant(at(0)),
     end: fc.nat({ max: 60 * MINUTE }).map(at),
     steps: fc.array(
-      fc.record({ name: stepName, conclusion: fc.constantFrom("success", "skipped"), start: stepEnd, end: stepEnd }),
+      fc.record({
+        name: stepName,
+        conclusion: fc.constantFrom("success", "skipped"),
+        start: stepEnd,
+        end: stepEnd,
+      }),
       { maxLength: 6 },
     ),
   }),
   { maxLength: 9 },
 );
 
-const allPassed = fc.dictionary(jobName, fc.constant({ result: "success", outputs: {} }), { minKeys: 1, maxKeys: 4 });
+const allPassed = fc.dictionary(jobName, fc.constant({ result: "success", outputs: {} }), {
+  minKeys: 1,
+  maxKeys: 4,
+});
 
 it("property: when every leg passed or was skipped and every need passed, the run is green with no cause", () => {
   // Plant: a skipped leg reads as odd (red: a skipped step's leg turned the run red).
@@ -294,7 +349,9 @@ it("property: a leg canceled at or past its limit is a time-out, named by its le
         const found = scheduled.causes(jobs, LIMIT);
         expect(found).toEqual([{ _tag: "timed out", leg: leg.name, minutes }]);
         const text = scheduled.body({ ...r, causes: found });
-        expect(text).toContain(`- \`${leg.name}\` timed out: it ran into its ${minutes}-minute limit`);
+        expect(text).toContain(
+          `- \`${leg.name}\` timed out: it ran into its ${minutes}-minute limit`,
+        );
       },
     ),
     options,
@@ -351,12 +408,19 @@ it("property: a run a red leg stopped names the legs that failed, the first firs
           },
         )[0]!;
 
-        const first = red.toSorted((a, b) => Date.parse(a.steps[0]!.end) - Date.parse(b.steps[0]!.end));
+        const first = red.toSorted(
+          (a, b) => Date.parse(a.steps[0]!.end) - Date.parse(b.steps[0]!.end),
+        );
         const found = scheduled.causes(jobs, LIMIT);
         expect(found).toEqual(first.map((job) => ({ _tag: "failed", leg: job.name })));
-        expect(scheduled.verdict({ needs: { next: { result: "cancelled" } }, jobs, failed: [], limit: LIMIT })).toBe(
-          "red",
-        );
+        expect(
+          scheduled.verdict({
+            needs: { next: { result: "cancelled" } },
+            jobs,
+            failed: [],
+            limit: LIMIT,
+          }),
+        ).toBe("red");
         const text = scheduled.body({ ...r, causes: found });
 
         for (const job of stopped) {
@@ -375,9 +439,12 @@ it("property: the limit is the env's positive number, and none when it is missin
   // time-out).
   fc.assert(
     fc.property(
-      fc.option(fc.oneof(fc.integer({ min: 1, max: 360 }).map(String), fc.constantFrom("0", "", "x", "-3")), {
-        nil: undefined,
-      }),
+      fc.option(
+        fc.oneof(fc.integer({ min: 1, max: 360 }).map(String), fc.constantFrom("0", "", "x", "-3")),
+        {
+          nil: undefined,
+        },
+      ),
       fc.dictionary(fc.stringMatching(/^[A-Z_]{1,8}$/), fc.string()),
       (given, other) => {
         const env = {
@@ -410,11 +477,17 @@ it("pinned: run 43673342835, a red leg that stopped its own run, is red from its
   expect(failed).toEqual([
     "next/packages/libfabrika/src/node/ProgramMailReads.integration.test.ts > T936 slice 1: a delivery reads the same rows whatever the history L1: a new delivery returns as many rows after h earlier letters to the same target as after none",
   ]);
-  expect(scheduled.verdict({ needs: run43673342835.needs, jobs, failed, limit: LIMIT })).toBe("red");
+  expect(scheduled.verdict({ needs: run43673342835.needs, jobs, failed, limit: LIMIT })).toBe(
+    "red",
+  );
   // Each source alone: the steps, for a leg that broke before it wrote a report; the report, for a
   // jobs list that holds no failed step.
-  expect(scheduled.verdict({ needs: run43673342835.needs, jobs, failed: [], limit: LIMIT })).toBe("red");
-  expect(scheduled.verdict({ needs: run43673342835.needs, jobs: [], failed, limit: LIMIT })).toBe("red");
+  expect(scheduled.verdict({ needs: run43673342835.needs, jobs, failed: [], limit: LIMIT })).toBe(
+    "red",
+  );
+  expect(scheduled.verdict({ needs: run43673342835.needs, jobs: [], failed, limit: LIMIT })).toBe(
+    "red",
+  );
 });
 
 // The real runs of 2026-11-15, from `gh run view <id> --json jobs`, trimmed to the fields the report
@@ -424,7 +497,9 @@ it("pinned: run 43673342835, a red leg that stopped its own run, is red from its
 // branches, where the report does not run; here they are judged as if on main.
 const fixture = (id: string) =>
   // SAFETY: each saved fixture holds the `needs` and `jobs` fields; their contents stay unknown, since `scheduled` decodes them.
-  JSON.parse(readFileSync(new URL(`./fixtures/scheduled-run-${id}.json`, import.meta.url), "utf8")) as {
+  JSON.parse(
+    readFileSync(new URL(`./fixtures/scheduled-run-${id}.json`, import.meta.url), "utf8"),
+  ) as {
     needs: unknown;
     jobs: unknown;
   };
@@ -449,14 +524,17 @@ it.each([
   ["43721881250", "red", [{ _tag: "failed", leg: "next (4)" }]],
   // On main: next (1) failed and stopped three legs; it opened issue 1308, a path that must hold.
   ["43703058643", "red", [{ _tag: "failed", leg: "next (1)" }]],
-] as const)("pinned: run %s is %s, and its causes are its failed or timed-out legs alone", (id, expected, legs) => {
-  // Plants: the old verdict (red: 43723335863 "stopped"); a canceled leg is a cause (red: five legs
-  // named on 43723346561); a time-out without the limit (red: 43723335863 "stopped").
-  const run = fixture(id);
-  const jobs = scheduled.jobsOf(run.jobs);
-  expect(scheduled.verdict({ needs: run.needs, jobs, failed: [], limit: LIMIT })).toBe(expected);
-  expect(scheduled.causes(jobs, LIMIT)).toEqual(legs);
-});
+] as const)(
+  "pinned: run %s is %s, and its causes are its failed or timed-out legs alone",
+  (id, expected, legs) => {
+    // Plants: the old verdict (red: 43723335863 "stopped"); a canceled leg is a cause (red: five legs
+    // named on 43723346561); a time-out without the limit (red: 43723335863 "stopped").
+    const run = fixture(id);
+    const jobs = scheduled.jobsOf(run.jobs);
+    expect(scheduled.verdict({ needs: run.needs, jobs, failed: [], limit: LIMIT })).toBe(expected);
+    expect(scheduled.causes(jobs, LIMIT)).toEqual(legs);
+  },
+);
 
 it.live(
   "pinned: run 43723335863's report opens the issue and names both legs as time-outs; with no limit it cannot",
@@ -479,14 +557,15 @@ it.live(
 
       expect(result).toBe("red");
       expect(action._tag).toBe("open");
-      expect(calls.filter((c) => c.method === "POST").map((c) => c.url.split("/repos/owner/repo/")[1])).toEqual([
-        "labels",
-        "issues",
-      ]);
+      expect(
+        calls.filter((c) => c.method === "POST").map((c) => c.url.split("/repos/owner/repo/")[1]),
+      ).toEqual(["labels", "issues"]);
 
       if (action._tag === "open") {
         expect(action.body).toContain("- `next (4)` timed out: it ran into its 17-minute limit");
-        expect(action.body).toContain("- `next (e2e-1)` timed out: it ran into its 17-minute limit");
+        expect(action.body).toContain(
+          "- `next (e2e-1)` timed out: it ran into its 17-minute limit",
+        );
       }
 
       const { TURBO_RUN_TIMEOUT_MINUTES: _limit, ...bare } = env;
@@ -554,12 +633,17 @@ const file = fc.record({
   name: fc.stringMatching(/^[a-z]{1,8}\/[a-z]{1,8}\.test\.ts$/).map((path) => `/work/repo/${path}`),
   status: fc.constantFrom("passed", "failed"),
   assertionResults: fc.array(
-    fc.record({ fullName: testName, status: fc.constantFrom("passed", "failed", "skipped", "pending") }),
+    fc.record({
+      fullName: testName,
+      status: fc.constantFrom("passed", "failed", "skipped", "pending"),
+    }),
     { maxLength: 4 },
   ),
 });
 
-const reports = fc.array(fc.record({ testResults: fc.array(file, { maxLength: 4 }) }), { maxLength: 3 });
+const reports = fc.array(fc.record({ testResults: fc.array(file, { maxLength: 4 }) }), {
+  maxLength: 3,
+});
 
 it("property: the failures are each failed test as file > name, each once, and a failed file with none by its path", () => {
   // Plants: list every test (red: a passed test listed); drop the file-alone line (red: an import
@@ -585,7 +669,9 @@ it("property: the failures are each failed test as file > name, each once, and a
     options,
   );
   // pinned: a report that is not one, as a broken upload, names nothing and throws nothing.
-  expect(scheduled.failures([null, "x", { testResults: "x" }, { testResults: [null] }], "/r")).toEqual([]);
+  expect(
+    scheduled.failures([null, "x", { testResults: "x" }, { testResults: [null] }], "/r"),
+  ).toEqual([]);
 });
 
 const sha = fc.stringMatching(/^[a-f0-9]{40}$/);
@@ -655,7 +741,9 @@ it("format: a red run's body names the commit range since the last green run, th
         expect(text).not.toContain(`- \`${test}\``);
       }
 
-      expect(text.includes(`and ${r.failed.length - scheduled.SHOWN} more`)).toBe(r.failed.length > scheduled.SHOWN);
+      expect(text.includes(`and ${r.failed.length - scheduled.SHOWN} more`)).toBe(
+        r.failed.length > scheduled.SHOWN,
+      );
     }),
     options,
   );
@@ -691,7 +779,10 @@ const fake = (
 ) => {
   const calls: Call[] = [];
 
-  const send = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
+  const send = (
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+  ) => {
     calls.push({
       method: init.method,
       url,
@@ -745,7 +836,11 @@ const answer = (jobs: Jobs) => ({
     ...job,
     started_at: start,
     completed_at: end,
-    steps: list.map(({ start: begun, end: done, ...step }) => ({ ...step, started_at: begun, completed_at: done })),
+    steps: list.map(({ start: begun, end: done, ...step }) => ({
+      ...step,
+      started_at: begun,
+      completed_at: done,
+    })),
   })),
 });
 
@@ -772,7 +867,12 @@ it("property: the report reads the run's jobs first, then makes exactly the call
       async (given, jobs, open, last, results) => {
         const { calls, send } = fake(answer(jobs), open, last);
         const api = scheduled.github(env, send)!;
-        const { result, action } = await scheduled.report({ needs: given, reports: results, env, api });
+        const { result, action } = await scheduled.report({
+          needs: given,
+          reports: results,
+          env,
+          api,
+        });
         const failed = scheduled.failures(results, "/work/repo");
 
         const writes = calls
@@ -781,7 +881,9 @@ it("property: the report reads the run's jobs first, then makes exactly the call
 
         expect(result).toBe(scheduled.verdict({ needs: given, jobs, failed, limit: LIMIT }));
         expect(calls.every((c) => c.auth === "Bearer token-made-up")).toBe(true);
-        expect(calls.map((c) => `${c.method} ${c.url.split("/repos/owner/repo/")[1]}`)[0]).toBe(JOBS_CALL);
+        expect(calls.map((c) => `${c.method} ${c.url.split("/repos/owner/repo/")[1]}`)[0]).toBe(
+          JOBS_CALL,
+        );
 
         if (result === "stopped") {
           expect(calls).toHaveLength(1);
@@ -792,7 +894,9 @@ it("property: the report reads the run's jobs first, then makes exactly the call
 
         if (result === "red" && open === null) {
           expect(writes).toEqual(["POST labels", "POST issues"]);
-          expect(calls.find((c) => c.url.endsWith("/issues") && c.method === "POST")?.body).toMatchObject({
+          expect(
+            calls.find((c) => c.url.endsWith("/issues") && c.method === "POST")?.body,
+          ).toMatchObject({
             title: scheduled.TITLE,
             labels: [scheduled.LABEL],
           });
@@ -807,7 +911,9 @@ it("property: the report reads the run's jobs first, then makes exactly the call
 
         // Only a red run needs the range, so only it asks for the last green run.
         expect(
-          calls.some((c) => c.url.includes("/actions/workflows/scheduled.yaml/runs?branch=main&status=success")),
+          calls.some((c) =>
+            c.url.includes("/actions/workflows/scheduled.yaml/runs?branch=main&status=success"),
+          ),
         ).toBe(result === "red");
 
         if (action._tag === "open" || action._tag === "comment") {
@@ -846,13 +952,14 @@ it.live(
 
         expect(result).toBe("red");
         expect(action._tag).toBe("open");
-        expect(calls.filter((c) => c.method === "POST").map((c) => c.url.split("/repos/owner/repo/")[1])).toEqual([
-          "labels",
-          "issues",
-        ]);
+        expect(
+          calls.filter((c) => c.method === "POST").map((c) => c.url.split("/repos/owner/repo/")[1]),
+        ).toEqual(["labels", "issues"]);
 
         if (action._tag === "open") {
-          expect(action.body.includes("ProgramMailReads.integration.test.ts")).toBe(reports.length > 0);
+          expect(action.body.includes("ProgramMailReads.integration.test.ts")).toBe(
+            reports.length > 0,
+          );
         }
       }
     }),
@@ -877,7 +984,13 @@ it("property: an error from GitHub fails the report, so a red run's issue never 
 const branch = fc
   .oneof(
     fc.stringMatching(/^[a-z][a-z0-9/-]{0,20}$/).map((name) => `refs/heads/${name}`),
-    fc.constantFrom("refs/heads/main-2", "refs/heads/fabrikalfa/main", "refs/tags/main", "refs/pull/7/merge", ""),
+    fc.constantFrom(
+      "refs/heads/main-2",
+      "refs/heads/fabrikalfa/main",
+      "refs/tags/main",
+      "refs/pull/7/merge",
+      "",
+    ),
   )
   .filter((ref) => ref !== "refs/heads/main");
 
@@ -908,7 +1021,9 @@ it("property: on any ref but main the report judges the run the same and writes 
 
         expect(result).toBe(scheduled.verdict({ needs: given, jobs, failed, limit: LIMIT }));
         expect(action._tag).toBe("none");
-        expect(calls.map((c) => `${c.method} ${c.url.split("/repos/owner/repo/")[1]}`)).toEqual([JOBS_CALL]);
+        expect(calls.map((c) => `${c.method} ${c.url.split("/repos/owner/repo/")[1]}`)).toEqual([
+          JOBS_CALL,
+        ]);
       },
     ),
     options,
@@ -958,9 +1073,13 @@ it.live(
 
       for (const ref of ["refs/heads/main", "refs/heads/fabrikalfa/a-branch"]) {
         const here = { ...env, GITHUB_REF: ref, NEEDS: JSON.stringify(run.needs) };
-        const { line, code } = yield* promised(() => scheduled.main(here, [], fake(run.jobs, null, null).send));
+        const { line, code } = yield* promised(() =>
+          scheduled.main(here, [], fake(run.jobs, null, null).send),
+        );
         expect(code).toBe(1);
-        expect(line).toBe(ref === "refs/heads/main" ? "scheduled: red, open" : "scheduled: red, nothing to report");
+        expect(line).toBe(
+          ref === "refs/heads/main" ? "scheduled: red, open" : "scheduled: red, nothing to report",
+        );
       }
 
       const unreadable = yield* promised(() =>
@@ -969,7 +1088,9 @@ it.live(
 
       expect(unreadable).toEqual({ line: "scheduled: stopped, nothing to report", code: 1 });
       const { GITHUB_TOKEN: _token, ...bare } = env;
-      expect((yield* promised(() => scheduled.main(bare, [], fake(answer([]), null, null).send))).code).toBe(1);
+      expect(
+        (yield* promised(() => scheduled.main(bare, [], fake(answer([]), null, null).send))).code,
+      ).toBe(1);
     }),
 );
 
@@ -1035,7 +1156,9 @@ it.live(
       );
 
       expect(opened.action).toMatchObject({ _tag: "open", title: scheduled.TITLE });
-      expect(red.calls.find((c) => c.method === "POST" && c.url.endsWith("/issues"))?.body).toMatchObject({
+      expect(
+        red.calls.find((c) => c.method === "POST" && c.url.endsWith("/issues"))?.body,
+      ).toMatchObject({
         title: scheduled.TITLE,
         labels: [scheduled.LABEL],
       });
@@ -1058,7 +1181,12 @@ it.live(
 
 it("scenario: with no token, repository, workflow file or run id, no GitHub reader is made", () => {
   // scenario: each of the four missing alone.
-  for (const missing of ["GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_WORKFLOW_REF", "GITHUB_RUN_ID"]) {
+  for (const missing of [
+    "GITHUB_TOKEN",
+    "GITHUB_REPOSITORY",
+    "GITHUB_WORKFLOW_REF",
+    "GITHUB_RUN_ID",
+  ]) {
     expect(scheduled.github({ ...env, [missing]: "" }), missing).toBeNull();
   }
 });
@@ -1071,7 +1199,16 @@ it("scenario: with no token, repository, workflow file or run id, no GitHub read
 const shard = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,9}$/);
 
 const notLeg = fc.oneof(
-  fc.constantFrom("gate", "report", "tests", "tests ()", "tests(1)", "xtests (1)", "tests (1) x", "test (1)"),
+  fc.constantFrom(
+    "gate",
+    "report",
+    "tests",
+    "tests ()",
+    "tests(1)",
+    "xtests (1)",
+    "tests (1) x",
+    "test (1)",
+  ),
   jobName,
 );
 
@@ -1079,7 +1216,9 @@ const listed = fc.array(
   fc.oneof(
     shard.map((s) => ({ leg: true, name: `tests (${s})` })),
     // The legs before the gate, of the two jobs `next` and `tooling` (run 43780996689).
-    fc.tuple(fc.constantFrom("next", "tooling"), shard).map(([suite, s]) => ({ leg: true, name: `${suite} (${s})` })),
+    fc
+      .tuple(fc.constantFrom("next", "tooling"), shard)
+      .map(([suite, s]) => ({ leg: true, name: `${suite} (${s})` })),
     notLeg.map((name) => ({ leg: false, name })),
   ),
   { maxLength: 12 },
@@ -1179,7 +1318,11 @@ it.live(
 
                     return {
                       total_count: names.length,
-                      jobs: names.map((name) => ({ name, status: "completed", conclusion: "success" })),
+                      jobs: names.map((name) => ({
+                        name,
+                        status: "completed",
+                        conclusion: "success",
+                      })),
                     };
                   })();
 
@@ -1192,7 +1335,8 @@ it.live(
 
             const expected = green.find((r) => r.full)?.sha ?? null;
             expect(await scheduled.github(env, send)!.lastGreen()).toBe(expected);
-            reached.stepped += green[0] !== undefined && !green[0].full && expected !== null ? 1 : 0;
+            reached.stepped +=
+              green[0] !== undefined && !green[0].full && expected !== null ? 1 : 0;
             reached.none += expected === null && green.length > 0 ? 1 : 0;
             reached.first += green[0]?.full === true ? 1 : 0;
             reached.old += green.find((r) => r.full)?.old === true ? 1 : 0;

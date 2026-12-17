@@ -18,7 +18,9 @@ const alphabetText = (
   minLength: number,
   maxLength: number,
 ): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(Arbitrary.map((characters) => characters.join("")));
+  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(
+    Arbitrary.map((characters) => characters.join("")),
+  );
 
 export const at = <A>(items: ReadonlyArray<A>, index: number): A => {
   const item = items[index % items.length];
@@ -131,7 +133,8 @@ export const partArb: Arbitrary.Arbitrary<string> = alphabetText(
   12,
 ).pipe(Arbitrary.map(sanitizePart));
 
-const padTo = (part: string, bytes: number): string => part + "a".repeat(Math.max(0, bytes - utf8(part).length));
+const padTo = (part: string, bytes: number): string =>
+  part + "a".repeat(Math.max(0, bytes - utf8(part).length));
 
 /** Each accepted class of ref name, made from a drawn part `p`. A branch name is the text after `refs/heads/`. */
 const REF_ACCEPT: ReadonlyArray<readonly [label: string, make: (p: string) => string]> = [
@@ -147,7 +150,10 @@ const REF_ACCEPT: ReadonlyArray<readonly [label: string, make: (p: string) => st
   ["a part HEAD", (p) => `refs/heads/${p}/HEAD`],
   ["a part of 200 bytes", (p) => `refs/heads/${padTo(p, 200)}`],
   ["ten parts deep", (p) => `refs/${Array.from({ length: 10 }, () => p).join("/")}`],
-  ["past 1000 characters in all", (p) => `refs/heads/${Array.from({ length: 6 }, () => padTo(p, 190)).join("/")}`],
+  [
+    "past 1000 characters in all",
+    (p) => `refs/heads/${Array.from({ length: 6 }, () => padTo(p, 190)).join("/")}`,
+  ],
   ["a candidate ref", (p) => `refs/kalfa/candidates/${p}`],
   ["a remote ref", (p) => `refs/remotes/origin/${p}`],
   ["a tag ref", (p) => `refs/tags/${p}`],
@@ -200,13 +206,18 @@ export const refAccepted = (p: string): ReadonlyArray<readonly [label: string, n
 /** Every break applied to every good name. */
 export const refRefused = (p: string): ReadonlyArray<readonly [label: string, name: string]> =>
   refAccepted(p).flatMap(([goodLabel, good]) =>
-    REF_REFUSE.map(([label, make]): readonly [string, string] => [`${label} (on ${goodLabel})`, make(good)]),
+    REF_REFUSE.map(([label, make]): readonly [string, string] => [
+      `${label} (on ${goodLabel})`,
+      make(good),
+    ]),
   );
 
 const HEADS = "refs/heads/";
 
 /** A branch name's accepted classes: refName's classes under refs/heads/, and the trap `refs/heads/x`. */
-export const branchAccepted = (p: string): ReadonlyArray<readonly [label: string, name: string]> => [
+export const branchAccepted = (
+  p: string,
+): ReadonlyArray<readonly [label: string, name: string]> => [
   ...refAccepted(p)
     .filter(([label, name]) => name.startsWith(HEADS) && label !== "a part starting with a dash")
     .map(([label, name]): readonly [string, string] => [label, name.slice(HEADS.length)]),
@@ -229,9 +240,11 @@ export const branchRefused = (p: string): ReadonlyArray<readonly [label: string,
 // ---------------------------------------------------------------------------------------------------------
 
 /** A short line of text with no newline: letters, spaces and wide characters. */
-export const wordArb: Arbitrary.Arbitrary<string> = alphabetText([...LETTERS, " ", ...WIDE], 0, 20).pipe(
-  Arbitrary.map((raw) => `w${raw}z`),
-);
+export const wordArb: Arbitrary.Arbitrary<string> = alphabetText(
+  [...LETTERS, " ", ...WIDE],
+  0,
+  20,
+).pipe(Arbitrary.map((raw) => `w${raw}z`));
 
 export const MESSAGE_CLASSES = [
   "empty",
@@ -250,7 +263,9 @@ export const MESSAGE_CLASSES = [
   "header-looking lines",
 ] as const;
 
-export const messageVariants = (base: string): ReadonlyArray<readonly [label: string, text: string]> => [
+export const messageVariants = (
+  base: string,
+): ReadonlyArray<readonly [label: string, text: string]> => [
   ["empty", ""],
   ["no trailing newline", base],
   ["one trailing newline", `${base}\n`],
@@ -322,12 +337,21 @@ export const signatureVariants = (
   ["a tab inside a name", { ...base, name: `${base.name}\t${base.name}` }],
   ["an empty email", { ...base, email: "" }],
   ["an email with a space", { ...base, email: `a b${base.email}` }],
-  ["a character past U+024F inside the Basic Multilingual Plane", { ...base, name: `${base.name}\u8BBE` }],
+  [
+    "a character past U+024F inside the Basic Multilingual Plane",
+    { ...base, name: `${base.name}\u8BBE` },
+  ],
   ["a character outside the Basic Multilingual Plane", { ...base, name: `${base.name}\u{1F600}` }],
-  ["a name past 200 characters", { ...base, name: base.name.repeat(Math.ceil(201 / base.name.length)) }],
+  [
+    "a name past 200 characters",
+    { ...base, name: base.name.repeat(Math.ceil(201 / base.name.length)) },
+  ],
   ["seconds 0", { ...base, seconds: 0 }],
   ["seconds past 2^32", { ...base, seconds: 4_294_967_296 + base.seconds }],
-  ...OFFSETS.map((offset): readonly [string, FlatSignature] => [`the offset ${offset}`, { ...base, offset }]),
+  ...OFFSETS.map((offset): readonly [string, FlatSignature] => [
+    `the offset ${offset}`,
+    { ...base, offset },
+  ]),
 ];
 
 /** Fields git's format cannot hold, each one break of a good signature, as the plain value a decode takes. */
@@ -360,9 +384,10 @@ export const toPlain = (flat: FlatSignature): PlainSignature => ({
 // ---------------------------------------------------------------------------------------------------------
 
 /** A path as a drawn value: one to three good parts joined by `/`. Each part starts with `p`, so no rule of `Path` touches it. */
-export const pathArb: Arbitrary.Arbitrary<string> = Arbitrary.array(partArb, { minLength: 1, maxLength: 3 }).pipe(
-  Arbitrary.map((parts) => parts.join("/")),
-);
+export const pathArb: Arbitrary.Arbitrary<string> = Arbitrary.array(partArb, {
+  minLength: 1,
+  maxLength: 3,
+}).pipe(Arbitrary.map((parts) => parts.join("/")));
 
 export const MODE_ACCEPT = ["100644", "100755", "120000"] as const;
 
@@ -429,7 +454,10 @@ export const NEAR_DOT_GIT: ReadonlyArray<readonly [label: string, part: string]>
   ["U+2069 inside .git, just before the ignored U+206A to U+206F", ".g\u2069it"],
   ["U+2070 inside .git, just past the ignored U+206A to U+206F", ".g\u2070it"],
   ["U+FEFE inside .git, just before the ignored U+FEFF", ".g\uFEFEit"],
-  [".git with U+200C inside after a backslash: an HFS volume has no folders to split", "x\\.g\u200Cit"],
+  [
+    ".git with U+200C inside after a backslash: an HFS volume has no folders to split",
+    "x\\.g\u200Cit",
+  ],
   ["U+200C before .git, then a backslash", "\u200C.git\\x"],
   [".git, U+200C, then a backslash", ".git\u200C\\x"],
   ["a backslash and git~2", "x\\git~2"],
@@ -501,7 +529,8 @@ const durationTextArb: Arbitrary.Arbitrary<string> = Arbitrary.all({
   unit: pick(["millis", "seconds", "minutes", "hours"]),
 }).pipe(Arbitrary.map(({ amount, unit }) => `${amount} ${unit}`));
 
-const textMillis = (text: string): number => Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(text));
+const textMillis = (text: string): number =>
+  Duration.toMillis(Schema.decodeSync(Schema.DurationFromString)(text));
 
 /** The longest a fetch holds its folder: the remote limit and two kill waits. A stale age must be above it. */
 export const staleFloor = (limits: { readonly remote: string; readonly kill: string }): number =>
@@ -519,4 +548,9 @@ export const limitsArb = Arbitrary.all({
   remote: durationTextArb,
   kill: durationTextArb,
   above: intBetween(1, 1_000_000_000),
-}).pipe(Arbitrary.map(({ above, ...limits }) => ({ ...limits, stale: `${staleFloor(limits) + above} millis` })));
+}).pipe(
+  Arbitrary.map(({ above, ...limits }) => ({
+    ...limits,
+    stale: `${staleFloor(limits) + above} millis`,
+  })),
+);

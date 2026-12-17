@@ -47,13 +47,13 @@ softest, about 70%, because the patterns are examples, not rules, and I did not 
 
 ## 1. Names for the fact, the sides, the rules, relation versus permission, the check and its answers
 
-| System | The fact | The two sides | The declared rules | Relation versus permission |
-|---|---|---|---|---|
-| Zanzibar paper | "relation tuple": `object#relation@user` | "object" and "user" (a user is a user id or a "userset") | "namespace configuration", with "relation configs" and "userset rewrite rules" | one word, "relation"; no separate permission word |
-| SpiceDB | "relationship": `document:readme#editor@user:emilia` | "resource" and "subject" | "schema", made of "object type definitions" (`definition`) | two keywords: `relation` (stored) and `permission` (computed) |
-| OpenFGA | "relationship tuple": `user`, `relation`, `object` | "user" and "object" | "authorization model", made of "type definitions" (`type`); each `define` is a "relation definition" | one keyword, `define`; docs say "Permissions are relations that users get through other relations" |
-| Ory Keto | "relationship" (the paper's tuple notation is shown as an alternative) | "subject" and "object" | OPL, one `class X implements Namespace` per "namespace" | `related` block (relations) and `permits` block (permissions) |
-| Permify | "relational tuple": `entity#relation@user` | "entity" and "subject" | "Permify Schema", made of `entity` blocks | `relation` (stored, `@type`) and `action` or `permission` (computed); the two permission keywords are equivalent |
+| System         | The fact                                                               | The two sides                                            | The declared rules                                                                                   | Relation versus permission                                                                                       |
+| -------------- | ---------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Zanzibar paper | "relation tuple": `object#relation@user`                               | "object" and "user" (a user is a user id or a "userset") | "namespace configuration", with "relation configs" and "userset rewrite rules"                       | one word, "relation"; no separate permission word                                                                |
+| SpiceDB        | "relationship": `document:readme#editor@user:emilia`                   | "resource" and "subject"                                 | "schema", made of "object type definitions" (`definition`)                                           | two keywords: `relation` (stored) and `permission` (computed)                                                    |
+| OpenFGA        | "relationship tuple": `user`, `relation`, `object`                     | "user" and "object"                                      | "authorization model", made of "type definitions" (`type`); each `define` is a "relation definition" | one keyword, `define`; docs say "Permissions are relations that users get through other relations"               |
+| Ory Keto       | "relationship" (the paper's tuple notation is shown as an alternative) | "subject" and "object"                                   | OPL, one `class X implements Namespace` per "namespace"                                              | `related` block (relations) and `permits` block (permissions)                                                    |
+| Permify        | "relational tuple": `entity#relation@user`                             | "entity" and "subject"                                   | "Permify Schema", made of `entity` blocks                                                            | `relation` (stored, `@type`) and `action` or `permission` (computed); the two permission keywords are equivalent |
 
 Where each word comes from:
 
@@ -67,7 +67,7 @@ Where each word comes from:
   (https://authzed.com/docs/spicedb/concepts/relationships). "A `relation` defines how two objects (or an object and
   subject) can relate to one another" and "A permission defines a _computed_ set of subjects"
   (https://authzed.com/docs/spicedb/concepts/schema). A relationship cannot point at a permission: "you cannot write a
-  relationship that references a *permission*, only a relationship that references a *relation*" (same page).
+  relationship that references a _permission_, only a relationship that references a _relation_" (same page).
 - **OpenFGA.** "A **user** is an entity in the system that can be related to an object", "A **relationship tuple** is a
   base tuple/triplet consisting of a user, relation, and object", "An **authorization model** combines one or more type
   definitions" (https://openfga.dev/docs/concepts). On permissions: "Permissions are relations that users get through
@@ -124,14 +124,14 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
 
 ## 2. "Any of", "all of", "except"
 
-| System | Any of (union) | All of (intersection) | Except (exclusion) |
-|---|---|---|---|
-| Zanzibar paper | `union` | `intersection` | `exclusion` |
-| SpiceDB | `+` | `&` | `-` |
-| OpenFGA | `or` (JSON `union`) | `and` (JSON `intersection`) | `but not` (JSON `difference`) |
-| Keto OPL | `\|\|` | `&&` | `!` combined with `&&` |
-| Permify | `or` | `and` | `not` |
-| Cedar | `\|\|` | `&&` | `!`, and the `forbid` effect |
+| System         | Any of (union)      | All of (intersection)       | Except (exclusion)            |
+| -------------- | ------------------- | --------------------------- | ----------------------------- |
+| Zanzibar paper | `union`             | `intersection`              | `exclusion`                   |
+| SpiceDB        | `+`                 | `&`                         | `-`                           |
+| OpenFGA        | `or` (JSON `union`) | `and` (JSON `intersection`) | `but not` (JSON `difference`) |
+| Keto OPL       | `\|\|`              | `&&`                        | `!` combined with `&&`        |
+| Permify        | `or`                | `and`                       | `not`                         |
+| Cedar          | `\|\|`              | `&&`                        | `!`, and the `forbid` effect  |
 
 - **Zanzibar.** "A userset expression can also be composed of multiple sub-expressions, combined by operations such as
   union, intersection, and exclusion" (section 2.3.1). The config example is `userset_rewrite { union { child { _this {} }
@@ -155,7 +155,7 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
   **intersection** and **exclusion**." Example: `action comment = account.following not restricted` and
   `action delete = organization.admin and (owner or maintainer or organization.member)`
   (https://docs.permify.co/getting-started/modeling). Note the infix `not`: it reads "following, but not restricted".
-- **Cedar.** `permit` and `forbid` are effects, not set operators. "An explicit `Deny` for any one policy ***always***
+- **Cedar.** `permit` and `forbid` are effects, not set operators. "An explicit `Deny` for any one policy _**always**_
   overrides any `Allow` from other policies" (https://docs.cedarpolicy.com/policies/syntax-policy.html). Inside a
   condition, `&&`, `||` and `!` are the boolean operators
   (https://docs.cedarpolicy.com/policies/syntax-operators.html).
@@ -163,13 +163,13 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
 
 ## 3. Following a relation from the object to another object
 
-| System | Word | Short example from the docs |
-|---|---|---|
-| Zanzibar paper | "tuple to userset" (`tuple_to_userset`), with "computed userset" for the same object | `tuple_to_userset { tupleset { relation: "parent" } computed_userset { object: $TUPLE_USERSET_OBJECT relation: "viewer" } }` |
-| SpiceDB | "arrow" `->`; aliases `.any(...)`, `.all(...)` | `permission read = parent_folder->read` |
-| OpenFGA | "referencing relations on related objects", syntax `X from Y` (JSON `tupleToUserset`) | `define can_edit: owner or admin from organization` |
-| Keto OPL | `.traverse(fn)` on a relation | `this.related.parents.traverse((p) => p.permits.view(ctx))` |
-| Permify | dot path `relation.permission` | `action view = parent.view or manager` |
+| System         | Word                                                                                  | Short example from the docs                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Zanzibar paper | "tuple to userset" (`tuple_to_userset`), with "computed userset" for the same object  | `tuple_to_userset { tupleset { relation: "parent" } computed_userset { object: $TUPLE_USERSET_OBJECT relation: "viewer" } }` |
+| SpiceDB        | "arrow" `->`; aliases `.any(...)`, `.all(...)`                                        | `permission read = parent_folder->read`                                                                                      |
+| OpenFGA        | "referencing relations on related objects", syntax `X from Y` (JSON `tupleToUserset`) | `define can_edit: owner or admin from organization`                                                                          |
+| Keto OPL       | `.traverse(fn)` on a relation                                                         | `this.related.parents.traverse((p) => p.permits.view(ctx))`                                                                  |
+| Permify        | dot path `relation.permission`                                                        | `action view = parent.view or manager`                                                                                       |
 
 - **Zanzibar.** "tuple to userset: Computes a tupleset (§2.4.1) from the input object, fetches relation tuples matching
   the tupleset, and computes a userset from every fetched relation tuple. This flexible primitive allows our clients to
@@ -183,7 +183,7 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
   arrow": `permission view = group.all(member)` means a member of every group
   (https://authzed.com/docs/spicedb/concepts/schema).
 - **OpenFGA.** "The syntax is `X from Y` and requires that: the other object is related to the current object as `Y`;
-  the *user* is related to another object as `X`." Limit: OpenFGA "does not allow the referenced relation (the word after
+  the _user_ is related to another object as `X`." Limit: OpenFGA "does not allow the referenced relation (the word after
   `from`, also called the tupleset) to reference another relation and does not allow non-concrete types (... wildcards or
   usersets) in its type restrictions" (https://openfga.dev/docs/configuration-language). That mirrors SpiceDB's "`#member`
   will be ignored". AuthZed's mapping table says `member from parent` becomes `parent->member`, and calls the reversed
@@ -204,13 +204,13 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
 
 ## 4. A group as the subject of a relationship
 
-| System | Word | Example |
-|---|---|---|
-| Zanzibar paper | "userset" (`object#relation`) | `doc:readme#viewer@group:eng#member` |
-| SpiceDB | "subject relation" | `document:budget#owner@group:finance#member`, allowed by `relation owner: user \| group#member` |
-| OpenFGA | "userset", written `<type>#<relation>` in a type restriction | `define viewer: [user, team#member]`; tuple user `folder:planning#editor` |
-| Keto OPL | "subject set", `SubjectSet<N, R>` | `viewers: (User \| SubjectSet<Group, "members">)[]` |
-| Permify | multiple relation types with `#` (the docs call this "feature locking" and "user set") | `relation maintainer @user @team#member`; tuple `organization:1#viewer@organization:O1#member` |
+| System         | Word                                                                                   | Example                                                                                         |
+| -------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Zanzibar paper | "userset" (`object#relation`)                                                          | `doc:readme#viewer@group:eng#member`                                                            |
+| SpiceDB        | "subject relation"                                                                     | `document:budget#owner@group:finance#member`, allowed by `relation owner: user \| group#member` |
+| OpenFGA        | "userset", written `<type>#<relation>` in a type restriction                           | `define viewer: [user, team#member]`; tuple user `folder:planning#editor`                       |
+| Keto OPL       | "subject set", `SubjectSet<N, R>`                                                      | `viewers: (User \| SubjectSet<Group, "members">)[]`                                             |
+| Permify        | multiple relation types with `#` (the docs call this "feature locking" and "user set") | `relation maintainer @user @team#member`; tuple `organization:1#viewer@organization:O1#member`  |
 
 - **Zanzibar.** "huserseti ::= hobjecti`#`hrelationi", "a huserseti allows ACLs to refer to groups and thus supports
   representing nested group membership", and Table 1 reads `doc:readme#viewer@group:eng#member` as "Members of
@@ -236,14 +236,14 @@ the paper, OpenFGA and Permify all use "tuple" in their docs, so a reader from t
 Short answer: SpiceDB, OpenFGA and Cedar each document a pattern. Permify and Keto document none that I found. The paper
 does not mention it. The patterns are different, and none of them is a built-in language feature.
 
-| System | Documented pattern? | Shape |
-|---|---|---|
-| Zanzibar paper | none | not mentioned |
-| SpiceDB | yes, AuthZed's example | link on the human, `human->delegates`, opt-in per permission |
-| OpenFGA | yes, an "agents" section | agent is its own principal; the human check is a second check |
-| Cedar | yes, best-practice page | agent as principal with the human in `context`, or the reverse |
-| Permify | none found | a page named "impersonation" is about nested permissions |
-| Keto | none found | nothing in the docs |
+| System         | Documented pattern?      | Shape                                                          |
+| -------------- | ------------------------ | -------------------------------------------------------------- |
+| Zanzibar paper | none                     | not mentioned                                                  |
+| SpiceDB        | yes, AuthZed's example   | link on the human, `human->delegates`, opt-in per permission   |
+| OpenFGA        | yes, an "agents" section | agent is its own principal; the human check is a second check  |
+| Cedar          | yes, best-practice page  | agent as principal with the human in `context`, or the reverse |
+| Permify        | none found               | a page named "impersonation" is about nested permissions       |
+| Keto           | none found               | nothing in the docs                                            |
 
 ### SpiceDB
 
@@ -365,15 +365,15 @@ whose policy language starts from the subject side. That is not ReBAC, because C
 
 ## 6. Facts sent with a check and not stored
 
-| System | Name | What it carries | Notable limits |
-|---|---|---|---|
-| Zanzibar paper | none found | nothing; a check takes a userset, a user and a zookie | not applicable |
-| SpiceDB | "caveat context" | values, for a caveat (a CEL expression attached to a relationship) | 4096 bytes by default |
-| OpenFGA | "contextual tuples", and request `context` for conditions | whole tuples; and values for a condition | 100 tuples per request; 512KB request |
-| Keto | none | nothing; the check request has a tuple, `latest`, `snaptoken`, `max_depth` | not applicable |
-| Permify | "contextual tuples", `context.data`, `context.attributes` | tuples, attributes, and a data map | not confirmed |
-| Cedar | `context`, plus the `entities` list | a record of request values, and entity data | not confirmed |
-| Oso Cloud | "context facts" | facts, true for one decision | not confirmed |
+| System         | Name                                                      | What it carries                                                            | Notable limits                        |
+| -------------- | --------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------- |
+| Zanzibar paper | none found                                                | nothing; a check takes a userset, a user and a zookie                      | not applicable                        |
+| SpiceDB        | "caveat context"                                          | values, for a caveat (a CEL expression attached to a relationship)         | 4096 bytes by default                 |
+| OpenFGA        | "contextual tuples", and request `context` for conditions | whole tuples; and values for a condition                                   | 100 tuples per request; 512KB request |
+| Keto           | none                                                      | nothing; the check request has a tuple, `latest`, `snaptoken`, `max_depth` | not applicable                        |
+| Permify        | "contextual tuples", `context.data`, `context.attributes` | tuples, attributes, and a data map                                         | not confirmed                         |
+| Cedar          | `context`, plus the `entities` list                       | a record of request values, and entity data                                | not confirmed                         |
+| Oso Cloud      | "context facts"                                           | facts, true for one decision                                               | not confirmed                         |
 
 - **Zanzibar.** The paper has no request-time facts. I searched the text for "contextual" and "caveat": no hits. Its only
   per-check inputs are the userset, the user and the zookie (an opaque consistency token) (section 2.4.4).
@@ -444,13 +444,13 @@ with a single-valued attribute.
 **I found no official typed TypeScript builder for SpiceDB, OpenFGA or Permify.** Their tools are text languages plus
 parsers, and clients that send the text or JSON.
 
-| System | What exists | Names for the moves in sections 2 to 4 |
-|---|---|---|
-| SpiceDB | Go helper package in the server repo | `Union`, `Intersection`, `Exclusion`, `ComputedUserset`, `TupleToUserset`, `Namespace`, `Relation`, `AllowedRelation` |
-| OpenFGA | TypeScript types for the JSON model, in the SDK | fields `union`, `intersection`, `difference`, `tupleToUserset`, `computedUserset`, `this` |
-| Keto | OPL itself is TypeScript syntax, with a types package | `includes`, `traverse`, `SubjectSet<N, R>`, `\|\|`, `&&`, `!` |
-| Permify | none found | not applicable |
-| Cedar | JSON forms for policies and schema | not applicable |
+| System  | What exists                                           | Names for the moves in sections 2 to 4                                                                                |
+| ------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| SpiceDB | Go helper package in the server repo                  | `Union`, `Intersection`, `Exclusion`, `ComputedUserset`, `TupleToUserset`, `Namespace`, `Relation`, `AllowedRelation` |
+| OpenFGA | TypeScript types for the JSON model, in the SDK       | fields `union`, `intersection`, `difference`, `tupleToUserset`, `computedUserset`, `this`                             |
+| Keto    | OPL itself is TypeScript syntax, with a types package | `includes`, `traverse`, `SubjectSet<N, R>`, `\|\|`, `&&`, `!`                                                         |
+| Permify | none found                                            | not applicable                                                                                                        |
+| Cedar   | JSON forms for policies and schema                    | not applicable                                                                                                        |
 
 - **SpiceDB.** The package `pkg/namespace` in the server repo builds schema objects in Go. Its comments: "TupleToUserset
   creates a child which first loads all tuples with the specific relation, and then unions all children on the usersets

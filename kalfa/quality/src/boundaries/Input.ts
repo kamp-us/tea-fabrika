@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+
 import { Schema } from "effect";
 import { parseDocument } from "yaml";
 
@@ -26,7 +27,9 @@ const Root = Schema.StructWithRest(
   [OtherPolicy],
 );
 const TypeId = NonEmpty.check(
-  Schema.makeFilter((id) => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(Object.prototype, id)),
+  Schema.makeFilter(
+    (id) => /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(id) && !Object.hasOwn(Object.prototype, id),
+  ),
 );
 const Declaration = Schema.Struct({ ...TypeRow.fields, type: TypeId });
 const readRoot = Schema.decodeUnknownSync(Root);
@@ -39,11 +42,16 @@ function read<A>({ path, text }: InputFile, decode: (value: unknown) => A): A {
   try {
     const value: unknown = JSON.parse(text);
     // A lone CR is JSON whitespace but not a YAML newline. Strict JSON has no raw CR inside strings.
-    const { errors } = parseDocument(text.replace(/\r(?!\n)/g, "\n"), { schema: "failsafe", uniqueKeys: true });
+    const { errors } = parseDocument(text.replace(/\r(?!\n)/g, "\n"), {
+      schema: "failsafe",
+      uniqueKeys: true,
+    });
     if (errors[0] !== undefined) throw errors[0];
     return decode(value);
   } catch (cause) {
-    throw new Error(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    throw new Error(`${path}: ${cause instanceof Error ? cause.message : String(cause)}`, {
+      cause,
+    });
   }
 }
 
@@ -52,12 +60,16 @@ export function assemble(rootFile: InputFile, localFiles: readonly LocalFile[]) 
   const libraries = new Map(Object.entries(root.libraries));
   const types = new Map(Object.entries(root.libraryTypes));
   for (const [dir, type] of libraries) {
-    if (!types.has(type)) throw new Error(`${rootFile.path}: libraries[${dir}] names unknown type ${type}`);
+    if (!types.has(type))
+      throw new Error(`${rootFile.path}: libraries[${dir}] names unknown type ${type}`);
   }
 
   const declarations = localFiles.map((file) => {
     const { path, dir } = file;
-    if (dir === "." || !root.libraryRoots.some((base) => base === "." || dir.startsWith(`${base}/`))) {
+    if (
+      dir === "." ||
+      !root.libraryRoots.some((base) => base === "." || dir.startsWith(`${base}/`))
+    ) {
       throw new Error(`${path}: ${dir} is not below any libraryRoots entry`);
     }
     const { type, imports, pure } = read(file, readDeclaration);
@@ -75,5 +87,9 @@ export function assemble(rootFile: InputFile, localFiles: readonly LocalFile[]) 
       seen.add(id);
     }
   }
-  return { ...root, libraries: Object.fromEntries(libraries), libraryTypes: Object.fromEntries(types) };
+  return {
+    ...root,
+    libraries: Object.fromEntries(libraries),
+    libraryTypes: Object.fromEntries(types),
+  };
 }

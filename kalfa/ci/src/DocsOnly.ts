@@ -43,7 +43,8 @@ const isSkillProse = (path: string): boolean =>
  */
 const isToolMarkdown = (path: string): boolean =>
   path.endsWith(".md") &&
-  ((path.startsWith(".claude/") && !/^\.claude\/skills\/[^/]+\//.test(path)) || path.startsWith(".github/"));
+  ((path.startsWith(".claude/") && !/^\.claude\/skills\/[^/]+\//.test(path)) ||
+    path.startsWith(".github/"));
 
 /** A file in a brief or prompt folder, at any depth below the root. */
 const inInputFolder = (path: string): boolean =>
@@ -79,7 +80,8 @@ const isInstructionMap = (path: string): boolean => {
  * Instruction text: skill prose, Markdown under `.claude/` or `.github/`, or an `AGENTS.md` or `CLAUDE.md`
  * an agent reads.
  */
-const isInstruction = (path: string): boolean => isSkillProse(path) || isToolMarkdown(path) || isInstructionMap(path);
+const isInstruction = (path: string): boolean =>
+  isSkillProse(path) || isToolMarkdown(path) || isInstructionMap(path);
 
 /**
  * Markdown that a program or a test reads, so a change to it is code: under a read tree, in a brief,

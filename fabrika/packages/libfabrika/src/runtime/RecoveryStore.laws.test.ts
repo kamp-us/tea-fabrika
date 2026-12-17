@@ -6,11 +6,13 @@
 // them; a twin database where a fresh store makes every save is the oracle, and `vi.spyOn(JSON, ...)`
 // counts the encodes and decodes around one save.
 import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Arbitrary, Effect, Exit, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { vi } from "vitest";
+
 import { nodeSql } from "../ledger/NodeSqlite.ts";
 import type { Sql } from "../Sql.ts";
 import { Receipt } from "./internal/recovery.ts";
@@ -28,7 +30,11 @@ const PROCESS = "process_0000000000e008000000000001";
 const CAPACITY = 1024 ** 3;
 
 /** A journal as the runner saves it: its own fields beside every receipt it holds. */
-const Journal = Schema.Struct({ name: Schema.String, n: Schema.Int, receipts: Schema.Array(Receipt) });
+const Journal = Schema.Struct({
+  name: Schema.String,
+  n: Schema.Int,
+  receipts: Schema.Array(Receipt),
+});
 
 const store = (sql: Sql) => recoveryStore(sql, { name: NAME, capacity: CAPACITY, schema: Journal });
 
@@ -108,7 +114,11 @@ const memory = Effect.acquireRelease(
 );
 
 /** Runs `call` on the long-lived store, then on a fresh store over the same rows, and compares. */
-const sameAsFresh = Effect.fnUntraced(function* (kept: ReturnType<typeof store>, raw: Sql, call: Call) {
+const sameAsFresh = Effect.fnUntraced(function* (
+  kept: ReturnType<typeof store>,
+  raw: Sql,
+  call: Call,
+) {
   const mine = yield* Effect.exit(answer(kept, call));
   expect(Exit.isSuccess(mine), `${call.move} answers: ${String(mine)}`).toBe(true);
 
@@ -117,7 +127,10 @@ const sameAsFresh = Effect.fnUntraced(function* (kept: ReturnType<typeof store>,
   }
 });
 
-const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) }, timeout: 120_000 };
+const options = {
+  arbitrary: { seed: 119120, runs: runsFor({ fast: 25, full: 200 }) },
+  timeout: 120_000,
+};
 
 it.effect.prop(
   "L1: a recovery store sends each of its CREATE statements once, on its first call, whatever the tape; every read answers as a fresh store's",
@@ -153,12 +166,18 @@ it.effect.prop(
 
       const failed = yield* Effect.flip(answer(kept, first));
       expect(failed.reason).toBeInstanceOf(Storage);
-      expect(count.creates, "the failed call sent the CREATE statements up to the one that threw").toBe(throwAt + 1);
+      expect(
+        count.creates,
+        "the failed call sent the CREATE statements up to the one that threw",
+      ).toBe(throwAt + 1);
 
       // The next call goes first, before any fresh store makes the tables for it.
       for (const [i, call] of [first, ...rest].entries()) {
         yield* sameAsFresh(kept, raw, call);
-        expect(count.creates, `CREATE statements sent after retry call ${i + 1} (${call.move})`).toBe(throwAt + 1 + 3);
+        expect(
+          count.creates,
+          `CREATE statements sent after retry call ${i + 1} (${call.move})`,
+        ).toBe(throwAt + 1 + 3);
       }
     }),
   options,
@@ -210,8 +229,10 @@ const changed = (r: Receipt): Receipt =>
 
 /** The next value the supervisor holds: every changed receipt is a new object; the rest stay the same objects. */
 const next = (held: Held, m: Move, extra: boolean): Held => {
-  const made = (r: Receipt): Receipt => (extra && m.extra ? Object.assign({ note: "a key the schema drops" }, r) : r);
-  const target = held.receipts.length === 0 || m.move === "add" ? null : choose(held.receipts, m.pick);
+  const made = (r: Receipt): Receipt =>
+    extra && m.extra ? Object.assign({ note: "a key the schema drops" }, r) : r;
+  const target =
+    held.receipts.length === 0 || m.move === "add" ? null : choose(held.receipts, m.pick);
 
   if (m.move === "head") {
     return { n: held.n + 1 + m.n, receipts: held.receipts };
@@ -220,7 +241,10 @@ const next = (held: Held, m: Move, extra: boolean): Held => {
   if (target === null) {
     const added = made(failing(m.letter, m.n));
 
-    return { n: held.n, receipts: [...Arr.filter(held.receipts, (r) => r.letter !== added.letter), added] };
+    return {
+      n: held.n,
+      receipts: [...Arr.filter(held.receipts, (r) => r.letter !== added.letter), added],
+    };
   }
 
   const replaced = made(m.move === "same" ? { ...target } : changed(target));
@@ -251,17 +275,25 @@ const encodeJournal = Schema.encodeSync(Schema.fromJsonString(Journal));
 
 /** Writes an old single-row snapshot by hand: its receipts inline, no receipt rows and no generation. */
 const writeLegacy = (sql: Sql, letters: ReadonlyArray<number>) => {
-  sql.exec("CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  );
   sql.exec(
     "INSERT INTO process_recovery (name,value) VALUES (?,?)",
     NAME,
-    encodeJournal({ name: NAME, n: 0, receipts: Arr.map(Arr.dedupe(letters), (i) => failing(i, 7)) }),
+    encodeJournal({
+      name: NAME,
+      n: 0,
+      receipts: Arr.map(Arr.dedupe(letters), (i) => failing(i, 7)),
+    }),
   );
 };
 
 /** The journal row's text, or null when there is none. */
 const journalText = (sql: Sql) => {
-  sql.exec("CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS process_recovery (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  );
   const [row] = sql.exec("SELECT value FROM process_recovery WHERE name=?", NAME);
 
   return row === undefined ? null : String(row.value);
@@ -353,13 +385,17 @@ it.effect.prop(
 
       for (const [i, m] of moves.entries()) {
         held = next(held, m, true);
-        const bare = yield* callsDuring(stringify, scratch.save(journalOf({ n: held.n, receipts: [] })));
+        const bare = yield* callsDuring(
+          stringify,
+          scratch.save(journalOf({ n: held.n, receipts: [] })),
+        );
         const unseen = Arr.filter(held.receipts, (r) => !saved.has(r)).length;
         const calls = yield* callsDuring(stringify, kept.save(journalOf(held)));
 
-        expect(calls, `JSON.stringify calls in save ${i + 1} (${m.move}), ${unseen} new receipt objects`).toBe(
-          bare + unseen,
-        );
+        expect(
+          calls,
+          `JSON.stringify calls in save ${i + 1} (${m.move}), ${unseen} new receipt objects`,
+        ).toBe(bare + unseen);
 
         for (const r of held.receipts) {
           saved.add(r);
@@ -400,9 +436,10 @@ it.effect.prop(
         const row = journalText(raw);
         const parses = yield* callsDuring(parse, kept.save(journalOf(held)));
 
-        expect(parses, `JSON.parse calls in save ${i + 1} (${m.move}, successor: ${m.other !== null})`).toBe(
-          row === null || row === known ? 0 : 1,
-        );
+        expect(
+          parses,
+          `JSON.parse calls in save ${i + 1} (${m.move}, successor: ${m.other !== null})`,
+        ).toBe(row === null || row === known ? 0 : 1);
         known = journalText(raw);
       }
     }),
@@ -468,7 +505,9 @@ it.effect.prop(
           yield* store(twin).save(journalOf(held));
         }
 
-        expect(everyRow(raw), `rows after save ${i + 1} (${m.move}, cut: ${fault.hit})`).toEqual(everyRow(twin));
+        expect(everyRow(raw), `rows after save ${i + 1} (${m.move}, cut: ${fault.hit})`).toEqual(
+          everyRow(twin),
+        );
       }
 
       expect(yield* kept.load).toEqual(yield* store(twin).load);

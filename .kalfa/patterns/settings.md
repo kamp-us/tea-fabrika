@@ -33,8 +33,9 @@ export const file = <A>(declaration: Setting.Setting<A>) => {
   );
 };
 
-export const values = <A, R extends Record<string, Setting.Setting<any>>>(group: Setting.Group<A, R>) =>
-  Schema.Struct(Struct.map(group.settings, json));
+export const values = <A, R extends Record<string, Setting.Setting<any>>>(
+  group: Setting.Group<A, R>,
+) => Schema.Struct(Struct.map(group.settings, json));
 ```
 
 This is `fabrika/`. A setting is declared once, with one schema. Two encodings come from that schema,

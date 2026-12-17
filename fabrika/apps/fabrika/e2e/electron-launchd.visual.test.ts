@@ -2,11 +2,21 @@
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
-import { Arbitrary, Array as Arr, Config, Effect, FileSystem, Option, Path, Formatter, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Config,
+  Effect,
+  FileSystem,
+  Option,
+  Path,
+  Formatter,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
 import { ChildProcess } from "effect/process";
-
 import { expect } from "vitest";
+
 import * as Guard from "./node/P19Guard.test-support.ts";
 import * as Host from "./node/P19Launchd.test-support.ts";
 
@@ -40,16 +50,32 @@ it.live("pinned: L13 bundles keep native dependencies resolvable outside root no
       );
       yield* fs.writeFileString(importer, 'export { default } from "workerd";');
       const output = path.join(home, "bundle.mjs");
-      const files = yield* Host.bundle(`export { default } from ${Formatter.formatJson(importer)};`, output, root);
+      const files = yield* Host.bundle(
+        `export { default } from ${Formatter.formatJson(importer)};`,
+        output,
+        root,
+      );
       expect(files).toHaveLength(1);
       expect(yield* fs.realPath(files[0]!)).toBe(yield* fs.realPath(dependency));
       expect(yield* fs.readFileString(output)).toContain(files[0]);
 
       // Compile the host entries without executing launchd, Electron or the local runtime.
       for (const [entry, name, modes] of [
-        [path.resolve(import.meta.dirname, "node/P19Launchd.test-support.ts"), "controller", ["p19:controller"]],
-        [path.resolve(import.meta.dirname, "node/P19Guard.test-support.ts"), "guard", ["p19:guard"]],
-        [path.resolve(import.meta.dirname, "node/P19Brain.test-support.ts"), "brain", ["p19:brain"]],
+        [
+          path.resolve(import.meta.dirname, "node/P19Launchd.test-support.ts"),
+          "controller",
+          ["p19:controller"],
+        ],
+        [
+          path.resolve(import.meta.dirname, "node/P19Guard.test-support.ts"),
+          "guard",
+          ["p19:guard"],
+        ],
+        [
+          path.resolve(import.meta.dirname, "node/P19Brain.test-support.ts"),
+          "brain",
+          ["p19:brain"],
+        ],
       ] as const) {
         const compiled = path.join(home, `${name}.mjs`);
         // Bundled as check bundles them, by a bare import: an `export *` entry keeps a main the
@@ -112,17 +138,27 @@ it.live.prop(
 
         // No config file, and a generated one that is no guard config: both reached on every case.
         for (const contents of [null, text]) {
-          yield* contents === null ? fs.remove(config, { force: true }) : fs.writeFileString(config, contents);
+          yield* contents === null
+            ? fs.remove(config, { force: true })
+            : fs.writeFileString(config, contents);
 
-          const child = yield* ChildProcess.make(process.execPath, [guardFile, "p19:guard", config], {
-            cwd: home,
-            stdin: "ignore",
-            stdout: "ignore",
-            stderr: "ignore",
-          });
+          const child = yield* ChildProcess.make(
+            process.execPath,
+            [guardFile, "p19:guard", config],
+            {
+              cwd: home,
+              stdin: "ignore",
+              stdout: "ignore",
+              stderr: "ignore",
+            },
+          );
 
           // A wait that is long next to the guard's start: only the exit can end it in time.
-          const failure = yield* Guard.ready(path.join(home, "guard.ready"), child.exitCode, 30_000).pipe(Effect.flip);
+          const failure = yield* Guard.ready(
+            path.join(home, "guard.ready"),
+            child.exitCode,
+            30_000,
+          ).pipe(Effect.flip);
           expect(failure).toMatchObject({
             _tag: "HostError",
             reason: expect.stringMatching(/^guard-exited-[1-9]\d*$/),
@@ -146,16 +182,21 @@ const G4Runs = runsFor({ fast: 100, full: 100 });
 
 // scenario: G4's coverage, the cases its generator draws at its own seed and count. A property that never
 // begins a stalled phase, or never ends a start, a stop and the replacement, would pass on what it drew.
-it.effect("scenario: G4's generator reaches a stalled phase and the end of a start, a stop and the replacement", () =>
-  Effect.gen(function* () {
-    const cases = yield* Arbitrary.sampleEffect(Arbitrary.schema(G4Case), { count: G4Runs, seed: 119120 });
-    const phases = Arr.flatMap(cases, ({ run }) => run.map(({ phase }) => phase));
-    expect(cases.some(({ run, stalled }) => stalled && run.length > 0)).toBe(true);
-    expect(phases.some((phase) => phase.startsWith("start"))).toBe(true);
-    expect(phases.some((phase) => phase.startsWith("stop"))).toBe(true);
-    expect(phases).toContain("replacement");
-    expect(phases).toContain("fixture");
-  }),
+it.effect(
+  "scenario: G4's generator reaches a stalled phase and the end of a start, a stop and the replacement",
+  () =>
+    Effect.gen(function* () {
+      const cases = yield* Arbitrary.sampleEffect(Arbitrary.schema(G4Case), {
+        count: G4Runs,
+        seed: 119120,
+      });
+      const phases = Arr.flatMap(cases, ({ run }) => run.map(({ phase }) => phase));
+      expect(cases.some(({ run, stalled }) => stalled && run.length > 0)).toBe(true);
+      expect(phases.some((phase) => phase.startsWith("start"))).toBe(true);
+      expect(phases.some((phase) => phase.startsWith("stop"))).toBe(true);
+      expect(phases).toContain("replacement");
+      expect(phases).toContain("fixture");
+    }),
 );
 
 // Plant (G4, run once and undone): `begin` and `end` write nothing and `done` alone writes the file, so
@@ -213,7 +254,9 @@ it.effect.prop(
           .pipe(
             Effect.flatMap(
               Schema.decodeUnknownEffect(
-                Schema.fromJsonString(Schema.Struct({ groups: Schema.Array(Schema.Int), phase: Schema.Null })),
+                Schema.fromJsonString(
+                  Schema.Struct({ groups: Schema.Array(Schema.Int), phase: Schema.Null }),
+                ),
               ),
             ),
           );

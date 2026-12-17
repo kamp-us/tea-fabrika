@@ -3,6 +3,7 @@
 // check, record, provide writes its decision before Secrets' fact. Everything runs in memory, so it runs on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Redacted } from "effect";
+
 import {
   classes,
   type Declared,
@@ -26,7 +27,10 @@ const failure = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> =>
 /** Whether an exit is a defect and no failure, and the text it shows. */
 const defect = <A, E>(exit: Exit.Exit<A, E>): { readonly died: boolean; readonly text: string } =>
   Exit.isFailure(exit)
-    ? { died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause), text: Cause.pretty(exit.cause) }
+    ? {
+        died: Cause.hasDies(exit.cause) && !Cause.hasFails(exit.cause),
+        text: Cause.pretty(exit.cause),
+      }
     : { died: false, text: "" };
 
 /** The part of a fact the laws compare. */
@@ -38,7 +42,12 @@ const fact = (each: ReturnType<typeof factsOf>[number]) => ({
 });
 
 /** The fact one fetch of `secret` from the spy store writes. */
-const fetched = (secret: Declared) => ({ tag: "Fetched", name: secret.name, store: SPY, version: "1" });
+const fetched = (secret: Declared) => ({
+  tag: "Fetched",
+  name: secret.name,
+  store: SPY,
+  version: "1",
+});
 
 /** The app's decision for `subject` fetching `object`. */
 const decision = (subject: string, object: string, result: "allowed" | "refused"): Line => ({
@@ -66,12 +75,16 @@ it.effect.prop(
         const log: Array<Line> = [];
         const { layer, asked } = world(log, made.declared, made.allowed.relationships);
 
-        const value = yield* DOORS[door](target, made.asker, target.object).pipe(Effect.provide(layer));
+        const value = yield* DOORS[door](target, made.asker, target.object).pipe(
+          Effect.provide(layer),
+        );
 
         expect(Redacted.isRedacted(value), `${door}: hidden`).toBe(true);
         expect(Redacted.value(value), `${door}: the store's value`).toBe(`value-of-${target.name}`);
         expect(value.label, `${door}: labeled with the name`).toBe(target.name);
-        expect(asked, `${door}: the store is asked once, for this secret's item`).toEqual([target.name]);
+        expect(asked, `${door}: the store is asked once, for this secret's item`).toEqual([
+          target.name,
+        ]);
         expect(factsOf(log).map(fact), `${door}: exactly one Fetched`).toEqual([fetched(target)]);
       }
     }),
@@ -98,16 +111,31 @@ it.effect.prop(
           const log: Array<Line> = [];
           const { layer, asked } = world(log, made.declared, each.relationships);
 
-          const exit = yield* DOORS[door](target, made.asker, target.object).pipe(Effect.provide(layer), Effect.exit);
+          const exit = yield* DOORS[door](target, made.asker, target.object).pipe(
+            Effect.provide(layer),
+            Effect.exit,
+          );
 
           expect(
             Option.map(failure(exit), (error) =>
               Predicate.isTagged(error, "Denied")
-                ? { tag: error._tag, subject: error.subject, permission: error.permission, object: error.object }
+                ? {
+                    tag: error._tag,
+                    subject: error.subject,
+                    permission: error.permission,
+                    object: error.object,
+                  }
                 : error._tag,
             ),
             `${each.id}, ${door}: denied`,
-          ).toEqual(Option.some({ tag: "Denied", subject: made.asker, permission: "fetch", object: target.object }));
+          ).toEqual(
+            Option.some({
+              tag: "Denied",
+              subject: made.asker,
+              permission: "fetch",
+              object: target.object,
+            }),
+          );
           expect(asked, `${each.id}, ${door}: no store is asked`).toEqual([]);
           expect(log, `${each.id}, ${door}: Secrets writes nothing`).toEqual([]);
         }
@@ -143,7 +171,9 @@ it.effect.prop(
           const died = defect(exit);
 
           expect(died.died, `${each.id}, ${door}: the fetch dies`).toBe(true);
-          expect(died.text, `${each.id}, ${door}: naming the secret's object`).toContain(each.target.object);
+          expect(died.text, `${each.id}, ${door}: naming the secret's object`).toContain(
+            each.target.object,
+          );
           expect(died.text, `${each.id}, ${door}: and the proof's`).toContain(each.held.object);
           expect(asked, `${each.id}, ${door}: no store is asked`).toEqual([]);
           expect(log, `${each.id}, ${door}: Secrets writes nothing`).toEqual([]);
@@ -164,12 +194,20 @@ it.effect.prop(
       const made = classes(drawn);
       const { target } = made.allowed;
 
-      const run = (relationships: ReadonlyArray<Held>, secret: Declared, object: `secret:${string}`) =>
+      const run = (
+        relationships: ReadonlyArray<Held>,
+        secret: Declared,
+        object: `secret:${string}`,
+      ) =>
         Effect.gen(function* () {
           const log: Array<Line> = [];
           const { layer, asked } = world(log, made.declared, relationships);
 
-          const exit = yield* secret.pipe(recordedFetch(log, made.asker, object), Effect.provide(layer), Effect.exit);
+          const exit = yield* secret.pipe(
+            recordedFetch(log, made.asker, object),
+            Effect.provide(layer),
+            Effect.exit,
+          );
 
           return { exit, log, asked };
         });
@@ -199,9 +237,10 @@ it.effect.prop(
         const elsewhere = yield* run(each.relationships, each.target, each.held.object);
 
         expect(defect(elsewhere.exit).died, `${each.id}: the fetch dies`).toBe(true);
-        expect(elsewhere.log, `${each.id}: the allowed decision for the other object, and no fact`).toEqual([
-          decision(made.asker, each.held.object, "allowed"),
-        ]);
+        expect(
+          elsewhere.log,
+          `${each.id}: the allowed decision for the other object, and no fact`,
+        ).toEqual([decision(made.asker, each.held.object, "allowed")]);
         expect(elsewhere.asked, `${each.id}: no store is asked`).toEqual([]);
       }
     }),

@@ -6,11 +6,30 @@ import * as Rec from "effect/Record";
 import { TestClock } from "effect/testing";
 import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
+
 import { Mailbox, ProcessStore, Writer } from "../coordination/index.ts";
 import { InputId } from "../ledger/Log.ts";
-import { A, B, brain, data, first, from, ids, PIDS, read, storage } from "../processes/Process.test-support.ts";
+import {
+  A,
+  B,
+  brain,
+  data,
+  first,
+  from,
+  ids,
+  PIDS,
+  read,
+  storage,
+} from "../processes/Process.test-support.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
-import { Alarm, CheckedWriter, Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../runtime/Entry.ts";
 import { Declaration, workerExecution } from "../runtime/Execution.ts";
 import { Program, ProgramDown } from "../runtime/Program.ts";
 import { RecoveryStore, recoveryStore } from "../runtime/RecoveryStore.ts";
@@ -28,9 +47,12 @@ const Tag = Schema.TaggedUnion({
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class {} }));
 
 /** The rejection a stand-in RPC answers with, as a lost call to another object rejects. */
-class RpcFault extends Schema.TaggedError<RpcFault, { readonly brand: unique symbol }>()("RpcFault", {
-  message: Schema.String,
-}) {}
+class RpcFault extends Schema.TaggedError<RpcFault, { readonly brand: unique symbol }>()(
+  "RpcFault",
+  {
+    message: Schema.String,
+  },
+) {}
 
 const NAME = "counter:1";
 
@@ -46,7 +68,10 @@ type Move = "rpc" | "decode" | "throw";
 
 const thrown = fc.oneof(
   fc
-    .tuple(fc.constantFrom("Error", "TypeError", "RangeError", "SyntaxError", "custom"), fc.string())
+    .tuple(
+      fc.constantFrom("Error", "TypeError", "RangeError", "SyntaxError", "custom"),
+      fc.string(),
+    )
     .map(([kind, message]) => {
       class ProgramError extends Error {}
 
@@ -72,7 +97,12 @@ type Policy = typeof Supervision.Type.policy;
 
 type Policies = { program?: Policy; wiring?: Policy | null };
 
-const world = (adapter: "node" | "worker", limit: number | undefined, failure: unknown, policies?: Policies) => {
+const world = (
+  adapter: "node" | "worker",
+  limit: number | undefined,
+  failure: unknown,
+  policies?: Policies,
+) => {
   const ledger = storage(),
     state = storage();
 
@@ -82,8 +112,16 @@ const world = (adapter: "node" | "worker", limit: number | undefined, failure: u
     calls = 0,
     alarm: number | null = null;
 
-  const recovery = RecoveryStore.layer(state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
-  const journal = recoveryStore(state.sql, { name: NAME, capacity: 1024 ** 3, schema: Supervision });
+  const recovery = RecoveryStore.layer(state.sql, {
+    name: NAME,
+    capacity: 1024 ** 3,
+    schema: Supervision,
+  });
+  const journal = recoveryStore(state.sql, {
+    name: NAME,
+    capacity: 1024 ** 3,
+    schema: Supervision,
+  });
   let initialized = 0;
 
   const program = {
@@ -120,10 +158,15 @@ const world = (adapter: "node" | "worker", limit: number | undefined, failure: u
     wake: () => null,
   } as const;
 
-  const manager = ProcessManager.layer(brain(), next.next).pipe(Layer.provideMerge(data(ledger.sql)));
+  const manager = ProcessManager.layer(brain(), next.next).pipe(
+    Layer.provideMerge(data(ledger.sql)),
+  );
 
   const layer = () => {
-    const declared = { ...program, ...(policies?.program === undefined ? {} : { policy: policies.program }) };
+    const declared = {
+      ...program,
+      ...(policies?.program === undefined ? {} : { policy: policies.program }),
+    };
 
     const loader = Layer.effect(
       ProgramLoader,
@@ -167,7 +210,9 @@ const world = (adapter: "node" | "worker", limit: number | undefined, failure: u
                 step: async (s, m) => {
                   if (move === "rpc") {
                     return Effect.runPromiseWith(context)(
-                      Effect.fail(RpcFault.make({ message: "transport failed before the program" })),
+                      Effect.fail(
+                        RpcFault.make({ message: "transport failed before the program" }),
+                      ),
                     );
                   }
 
@@ -248,7 +293,8 @@ const world = (adapter: "node" | "worker", limit: number | undefined, failure: u
     },
     calls: () => calls,
     boot: ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager)),
-    receipt: (letter: string) => RecoveryStore.use((s) => s.receipt(letter)).pipe(Effect.provide(recovery)),
+    receipt: (letter: string) =>
+      RecoveryStore.use((s) => s.receipt(letter)).pipe(Effect.provide(recovery)),
     snapshot: journal.load,
     initialized: () => initialized,
     alarm: () => alarm,
@@ -319,10 +365,17 @@ const policySamples = fc
 it("P1: the Worker description carries the checked policy and rejects corrupt RPC declarations", async () => {
   type Model = { policy: Policy | undefined; valid: boolean; checked: boolean };
 
-  type Real = { raw: Record<string, unknown>; checked: unknown; described: unknown | null; calls: number };
+  type Real = {
+    raw: Record<string, unknown>;
+    checked: unknown;
+    described: unknown | null;
+    calls: number;
+  };
 
   const checkPolicy = (value: unknown, policy: Policy | undefined) => {
-    const fields = Schema.decodeUnknownSync(Schema.Struct({ policy: Schema.optionalKey(Schema.Unknown) }))(value);
+    const fields = Schema.decodeUnknownSync(
+      Schema.Struct({ policy: Schema.optionalKey(Schema.Unknown) }),
+    )(value);
     expect(fields).toEqual(policy === undefined ? {} : { policy });
   };
 
@@ -350,9 +403,14 @@ it("P1: the Worker description carries the checked policy and rejects corrupt RP
           const p = m.policy!;
 
           if (field < 18) {
-            const key = ["maxDeliveries", "intensity", "periodMs", "minMs", "maxMs", "resetAfterMs"][
-              Math.floor(field / 3)
-            ]!;
+            const key = [
+              "maxDeliveries",
+              "intensity",
+              "periodMs",
+              "minMs",
+              "maxMs",
+              "resetAfterMs",
+            ][Math.floor(field / 3)]!;
 
             const value = Match.value(field % 3).pipe(
               Match.when(0, () => 0),
@@ -360,12 +418,18 @@ it("P1: the Worker description carries the checked policy and rejects corrupt RP
               Match.orElse(() => 0.5),
             );
 
-            r.raw.policy = field < 9 ? { ...p, [key]: value } : { ...p, backoff: { ...p.backoff, [key]: value } };
+            r.raw.policy =
+              field < 9
+                ? { ...p, [key]: value }
+                : { ...p, backoff: { ...p.backoff, [key]: value } };
           } else {
             r.raw.policy = Match.value(field).pipe(
               Match.when(18, () => ({ ...p, maxDeliveries: 33 })),
               Match.when(19, () => ({ ...p, intensity: p.maxDeliveries - 1 })),
-              Match.when(20, () => ({ ...p, backoff: { ...p.backoff, minMs: p.backoff.maxMs + 1 } })),
+              Match.when(20, () => ({
+                ...p,
+                backoff: { ...p.backoff, minMs: p.backoff.maxMs + 1 },
+              })),
               Match.orElse(() => ({ ...p, periodMs: p.intensity * p.backoff.minMs })),
             );
           }
@@ -376,57 +440,61 @@ it("P1: the Worker description carries the checked policy and rejects corrupt RP
         },
         toString: () => `corrupt(${field})`,
       })),
-      fc.constantFrom("make", "makeEffect", "decode", "describe").map((action): fc.AsyncCommand<Model, Real> => ({
-        check: (m) => action !== "describe" || m.checked,
-        run: async (m, r) => {
-          if (action === "make") {
-            const make = () => Reflect.apply(Program.make, Program, [r.raw]);
+      fc
+        .constantFrom("make", "makeEffect", "decode", "describe")
+        .map((action): fc.AsyncCommand<Model, Real> => ({
+          check: (m) => action !== "describe" || m.checked,
+          run: async (m, r) => {
+            if (action === "make") {
+              const make = () => Reflect.apply(Program.make, Program, [r.raw]);
 
-            if (!m.valid) {
-              expect(make).toThrow();
+              if (!m.valid) {
+                expect(make).toThrow();
+              } else {
+                r.checked = make();
+                checkPolicy(r.checked, m.policy);
+                m.checked = true;
+              }
+            } else if (action === "makeEffect") {
+              const exit = await Effect.runPromiseExit(
+                Reflect.apply(Program.makeEffect, Program, [r.raw]),
+              );
+              expect(Exit.isSuccess(exit)).toBe(m.valid);
+
+              if (Exit.isSuccess(exit)) {
+                r.checked = exit.value;
+                checkPolicy(r.checked, m.policy);
+                m.checked = true;
+              }
+            } else if (action === "decode") {
+              const raw = {
+                name: "counter",
+                v: 1,
+                cmds: [],
+                inputs: {},
+                writes: {},
+                ...(Rec.has(r.raw, "policy") ? { policy: r.raw.policy } : {}),
+              };
+
+              const decoded = Schema.decodeUnknownOption(Declaration)(r.described ?? raw);
+              expect(decoded._tag).toBe(m.valid ? "Some" : "None");
+
+              if (decoded._tag === "Some") {
+                checkPolicy(decoded.value, m.policy);
+              }
             } else {
-              r.checked = make();
-              checkPolicy(r.checked, m.policy);
-              m.checked = true;
+              const Box = programBox(r.checked, BUILD);
+              const box: InstanceType<typeof Box> = Reflect.construct(Box, []);
+              const raw = await box.describe();
+              checkPolicy(raw, m.policy);
+              checkPolicy(Schema.decodeUnknownSync(Declaration)(raw), m.policy);
+              r.described = raw;
             }
-          } else if (action === "makeEffect") {
-            const exit = await Effect.runPromiseExit(Reflect.apply(Program.makeEffect, Program, [r.raw]));
-            expect(Exit.isSuccess(exit)).toBe(m.valid);
 
-            if (Exit.isSuccess(exit)) {
-              r.checked = exit.value;
-              checkPolicy(r.checked, m.policy);
-              m.checked = true;
-            }
-          } else if (action === "decode") {
-            const raw = {
-              name: "counter",
-              v: 1,
-              cmds: [],
-              inputs: {},
-              writes: {},
-              ...(Rec.has(r.raw, "policy") ? { policy: r.raw.policy } : {}),
-            };
-
-            const decoded = Schema.decodeUnknownOption(Declaration)(r.described ?? raw);
-            expect(decoded._tag).toBe(m.valid ? "Some" : "None");
-
-            if (decoded._tag === "Some") {
-              checkPolicy(decoded.value, m.policy);
-            }
-          } else {
-            const Box = programBox(r.checked, BUILD);
-            const box: InstanceType<typeof Box> = Reflect.construct(Box, []);
-            const raw = await box.describe();
-            checkPolicy(raw, m.policy);
-            checkPolicy(Schema.decodeUnknownSync(Declaration)(raw), m.policy);
-            r.described = raw;
-          }
-
-          expect(r.calls).toBe(0);
-        },
-        toString: () => action,
-      })),
+            expect(r.calls).toBe(0);
+          },
+          toString: () => action,
+        })),
     ],
     { maxCommands: 80, size: "max" },
   );
@@ -455,7 +523,10 @@ it("P1: the Worker description carries the checked policy and rejects corrupt RP
         writes: {},
         wake: () => null,
       };
-      await fc.asyncModelRun(() => ({ model: { policy: undefined, valid: true, checked: false }, real }), moves);
+      await fc.asyncModelRun(
+        () => ({ model: { policy: undefined, valid: true, checked: false }, real }),
+        moves,
+      );
     }),
     { seed: 119120, numRuns: runsFor({ fast: 10, full: 100 }) },
   );
@@ -474,24 +545,35 @@ it("P2: runners select policy before init and retain policy, pending recovery an
     letter: string | null;
   };
 
-  const commands = fc.commands<Model, { run: (action: string, m: Model, edge: number) => Promise<void> }, false>(
+  const commands = fc.commands<
+    Model,
+    { run: (action: string, m: Model, edge: number) => Promise<void> },
+    false
+  >(
     [
       fc.constantFrom("open", "crash", "resend", "reopen", "due").chain((action) =>
         fc
           .nat({ max: 3 })
-          .map((edge): fc.AsyncCommand<Model, { run: (action: string, m: Model, edge: number) => Promise<void> }> => ({
-            check: (m) =>
-              action === "open"
-                ? !m.opened
-                : m.opened &&
-                  (action === "crash"
-                    ? m.pending === null && m.crashes < 8
-                    : action === "due" || action === "resend"
-                      ? m.pending !== null
-                      : true),
-            run: (m, r) => r.run(action, m, edge),
-            toString: () => `${action}(${edge})`,
-          })),
+          .map(
+            (
+              edge,
+            ): fc.AsyncCommand<
+              Model,
+              { run: (action: string, m: Model, edge: number) => Promise<void> }
+            > => ({
+              check: (m) =>
+                action === "open"
+                  ? !m.opened
+                  : m.opened &&
+                    (action === "crash"
+                      ? m.pending === null && m.crashes < 8
+                      : action === "due" || action === "resend"
+                        ? m.pending !== null
+                        : true),
+              run: (m, r) => r.run(action, m, edge),
+              toString: () => `${action}(${edge})`,
+            }),
+          ),
       ),
     ],
     { maxCommands: 100, size: "max" },
@@ -543,8 +625,9 @@ it("P2: runners select policy before init and retain policy, pending recovery an
               run: (action: string, m: Model, edge: number) =>
                 Effect.runPromiseWith(context)(
                   Effect.gen(function* () {
-                    const invoke = <A, E>(f: (r: ProgramRunner["Service"]) => Effect.Effect<A, E>) =>
-                      ProgramRunner.use(f).pipe(Effect.provide(w.layer()));
+                    const invoke = <A, E>(
+                      f: (r: ProgramRunner["Service"]) => Effect.Effect<A, E>,
+                    ) => ProgramRunner.use(f).pipe(Effect.provide(w.layer()));
 
                     const before = yield* w.snapshot;
 
@@ -558,13 +641,19 @@ it("P2: runners select policy before init and retain policy, pending recovery an
                       yield* invoke((r) => r.msg(incoming(m.letter!, 1)));
                       m.crashes++;
                       m.streak++;
-                      const wait = Math.min(expected.backoff.minMs * 2 ** (m.streak - 1), expected.backoff.maxMs);
+                      const wait = Math.min(
+                        expected.backoff.minMs * 2 ** (m.streak - 1),
+                        expected.backoff.maxMs,
+                      );
                       const until = m.now + wait;
                       const times = m.restarts.filter((at) => at >= until - expected.periodMs);
                       const brake = times.length + 1 > expected.intensity;
                       m.pending = {
                         until: brake
-                          ? Math.max(until, times[times.length - expected.intensity]! + expected.periodMs + 1)
+                          ? Math.max(
+                              until,
+                              times[times.length - expected.intensity]! + expected.periodMs + 1,
+                            )
                           : until,
                         brake,
                       };
@@ -617,7 +706,9 @@ it("P2: runners select policy before init and retain policy, pending recovery an
                     }
 
                     if (m.pending !== null) {
-                      expect(saved?.journal._tag).toBe(m.pending.brake ? "waiting_recovery" : "waiting_start");
+                      expect(saved?.journal._tag).toBe(
+                        m.pending.brake ? "waiting_recovery" : "waiting_start",
+                      );
                       expect(w.alarm()).toBe(m.pending.until);
                     } else {
                       if (m.now - m.healthyAt >= expected.backoff.resetAfterMs) {
@@ -683,7 +774,10 @@ for (const source of ["rpc", "decode"] as const) {
 
               w.move(move);
               const beforeCalls = w.calls();
-              const exit = yield* ProgramRunner.use((r) => r.msg(input)).pipe(Effect.provide(w.layer()), Effect.exit);
+              const exit = yield* ProgramRunner.use((r) => r.msg(input)).pipe(
+                Effect.provide(w.layer()),
+                Effect.exit,
+              );
 
               if (move === "throw") {
                 crashes++;
@@ -693,7 +787,10 @@ for (const source of ["rpc", "decode"] as const) {
 
               // First assert the durable record, even when the caller was also given a false dead answer.
               if (crashes === 0) {
-                expect(receipt, "transport failure during checking has no admitted input").toBeNull();
+                expect(
+                  receipt,
+                  "transport failure during checking has no admitted input",
+                ).toBeNull();
               } else {
                 expect(receipt).toMatchObject({
                   tries: crashes,
@@ -732,7 +829,9 @@ for (const source of ["rpc", "decode"] as const) {
 
             if (crashes < sample.limit) {
               w.move("ok");
-              expect(yield* ProgramRunner.use((r) => r.msg(input)).pipe(Effect.provide(w.layer()))).toMatchObject({
+              expect(
+                yield* ProgramRunner.use((r) => r.msg(input)).pipe(Effect.provide(w.layer())),
+              ).toMatchObject({
                 _tag: "accepted",
                 pos: 1,
               });
@@ -764,7 +863,9 @@ it("Node records the actual class for generated Error and non-Error throws", asy
           yield* w.boot;
           w.move("throw");
           expect(
-            yield* ProgramRunner.use((r) => r.msg(incoming(letter, 1))).pipe(Effect.provide(w.layer())),
+            yield* ProgramRunner.use((r) => r.msg(incoming(letter, 1))).pipe(
+              Effect.provide(w.layer()),
+            ),
           ).toMatchObject({ _tag: "refused", reason: "dead" });
           expect(yield* w.receipt(letter)).toMatchObject({
             tries: 1,
@@ -803,10 +904,15 @@ it("the real Worker box records the same thrown class as Node under supervision"
               Effect.exit,
             );
 
-            expect(exit).toMatchObject({ _tag: "Success", value: { _tag: "refused", reason: "dead" } });
+            expect(exit).toMatchObject({
+              _tag: "Success",
+              value: { _tag: "refused", reason: "dead" },
+            });
             receipts.push(yield* w.receipt(letter));
             dead.push(
-              (yield* Effect.forEach([A, B], (p) => w.read(`${p}/dead`), { concurrency: 1 })).flat().map((r) => r.body),
+              (yield* Effect.forEach([A, B], (p) => w.read(`${p}/dead`), { concurrency: 1 }))
+                .flat()
+                .map((r) => r.body),
             );
           }
 

@@ -20,6 +20,7 @@ import {
   Stream,
   Tracer,
 } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { Revision } from "../Entry.ts";
 import { EntryId } from "../EntryId.ts";
@@ -89,7 +90,9 @@ const objectChannel = (settings: Settings) =>
     const world = readers();
     const standIn = yield* standInScoped();
     const object = yield* Layer.build(
-      LedgerObject.layer(standIn.state, settings).pipe(Layer.provide(objectServices(standIn, world.waker))),
+      LedgerObject.layer(standIn.state, settings).pipe(
+        Layer.provide(objectServices(standIn, world.waker)),
+      ),
     );
     const calls = yield* LedgerObject.serve.pipe(Effect.provide(object));
 
@@ -109,7 +112,12 @@ const noObject = async (): Promise<never> => {
   throw new Error("no object");
 };
 
-const NO_OBJECT: LedgerObject.Calls = { append: noObject, read: noObject, wait: noObject, streams: noObject };
+const NO_OBJECT: LedgerObject.Calls = {
+  append: noObject,
+  read: noObject,
+  wait: noObject,
+  streams: noObject,
+};
 
 // ---- S1 and K1: the suites through the stub
 
@@ -130,7 +138,10 @@ LedgerTest.waits(
 LedgerTest.streams("S1 the stub over an object call", throughStub, suiteOptions);
 
 // U1 to U6 through the stub (3224). Plant: give the stub's `follow` over its read alone, with no wait (a follow ends at the head).
-LedgerTest.follows("S1 the stub over an object call", throughStub, { runs: { fast: 3, full: 50 }, timeout: 120_000 });
+LedgerTest.follows("S1 the stub over an object call", throughStub, {
+  runs: { fast: 3, full: 50 },
+  timeout: 120_000,
+});
 
 // ---- S2: every answer the wire can carry
 
@@ -138,14 +149,18 @@ LedgerTest.follows("S1 the stub over an object call", throughStub, { runs: { fas
 const collected = <A, E>(stream: Stream.Stream<A, E>) =>
   Effect.gen(function* () {
     const seen: Array<A> = [];
-    const exit = yield* Effect.exit(Stream.runForEach(stream, (value) => Effect.sync(() => seen.push(value))));
+    const exit = yield* Effect.exit(
+      Stream.runForEach(stream, (value) => Effect.sync(() => seen.push(value))),
+    );
 
     return { seen, exit };
   });
 
 /** Whether an error's hidden cause is empty, as a failure that crossed the wire must be. */
 const emptyCause = (exit: Exit.Exit<unknown, unknown>): boolean => {
-  const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+  const error = Exit.isFailure(exit)
+    ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+    : undefined;
 
   return (
     Predicate.hasProperty(error, "cause") &&
@@ -167,9 +182,13 @@ it.effect.prop(
       for (const answer of appendAnswers(texture)) {
         wire.answer("append", { kind: "value", value: appended(answer.value) });
 
-        const exit = yield* Effect.exit(ledger.append("ci/requests", EntryId.make("x"), { type: "T", body: {} }));
+        const exit = yield* Effect.exit(
+          ledger.append("ci/requests", EntryId.make("x"), { type: "T", body: {} }),
+        );
 
-        expect(comparedAnswer(exit), `${answer.id}: what the stub answered`).toBe(comparedAnswer(answer.value));
+        expect(comparedAnswer(exit), `${answer.id}: what the stub answered`).toBe(
+          comparedAnswer(answer.value),
+        );
 
         if (["Unreachable", "BadRow", "StorageFailed"].includes(answer.id)) {
           expect(emptyCause(exit), `${answer.id}: its hidden cause is empty`).toBe(true);
@@ -184,7 +203,9 @@ it.effect.prop(
         const listed = yield* collected(ledger.streams("s/"));
         const kind = end === "nothing" ? "ok" : end === "a defect" ? "defect" : end;
 
-        expect(read.seen, `a read that ends with ${end}: every entry first`).toEqual(entriesOf(texture));
+        expect(read.seen, `a read that ends with ${end}: every entry first`).toEqual(
+          entriesOf(texture),
+        );
         expect(answerKind(read.exit), `a read that ends with ${end}`).toBe(kind);
         expect(listed.seen, `a list that ends with ${end}: every name first`).toEqual(
           entriesOf(texture).map((entry) => `s/${entry.id}`),
@@ -198,8 +219,12 @@ it.effect.prop(
 
       const before = wire.reached.wait;
 
-      expect(yield* ledger.wait("ci/requests", Revision.make(0)), "the wait's answer").toBe(texture.revision);
-      expect(wire.reached.wait - before, "one call per parked answer, and one ready").toBe(texture.nones + 1);
+      expect(yield* ledger.wait("ci/requests", Revision.make(0)), "the wait's answer").toBe(
+        texture.revision,
+      );
+      expect(wire.reached.wait - before, "one call per parked answer, and one ready").toBe(
+        texture.nones + 1,
+      );
     }),
   draw({ fast: 10, full: 200 }, 120_000),
 );
@@ -207,7 +232,9 @@ it.effect.prop(
 // ---- S3: answers that do not decode
 
 /** (b) for a read and a list: answers that pass the promise and are no stream, each a value the platform can carry. */
-const notStreams = (texture: typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never) => [
+const notStreams = (
+  texture: typeof answerTexture extends Arbitrary.Arbitrary<infer A> ? A : never,
+) => [
   { id: "an empty record", value: {} },
   { id: "a number", value: texture.revision },
   { id: "the lines as an array", value: readLines(texture, "nothing") },
@@ -231,7 +258,9 @@ it.effect.prop(
         wire.answer("streams", { kind: "lines", lines: [junk.value], ending: "end" });
 
         const exits = {
-          append: yield* Effect.exit(ledger.append("ci/requests", EntryId.make("x"), { type: "T", body: {} })),
+          append: yield* Effect.exit(
+            ledger.append("ci/requests", EntryId.make("x"), { type: "T", body: {} }),
+          ),
           wait: yield* Effect.exit(ledger.wait("ci/requests", Revision.make(0))),
           read: (yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit,
           streams: (yield* collected(ledger.streams(""))).exit,
@@ -241,7 +270,10 @@ it.effect.prop(
           expect(answerKind(exit), `${junk.id}, a ${call}`).toBe("BadRow");
           expect(
             Exit.isFailure(exit) &&
-              Predicate.hasProperty(Option.getOrUndefined(Cause.findErrorOption(exit.cause)), "cause"),
+              Predicate.hasProperty(
+                Option.getOrUndefined(Cause.findErrorOption(exit.cause)),
+                "cause",
+              ),
             `${junk.id}, a ${call}: a hidden cause`,
           ).toBe(true);
         }
@@ -250,9 +282,10 @@ it.effect.prop(
       for (const junk of junkLines(texture)) {
         wire.answer("read", { kind: "lines", lines: junk.value, ending: "end" });
 
-        expect(answerKind((yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit), junk.id).toBe(
-          "BadRow",
-        );
+        expect(
+          answerKind((yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit),
+          junk.id,
+        ).toBe("BadRow");
       }
 
       // A read or a list whose answer is no stream at all: it crossed, so the object was reached, but there is no body to read.
@@ -260,10 +293,13 @@ it.effect.prop(
         wire.answer("read", { kind: "value", value: notStream.value });
         wire.answer("streams", { kind: "value", value: notStream.value });
 
-        expect(answerKind((yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit), notStream.id).toBe(
+        expect(
+          answerKind((yield* collected(ledger.read("ci/requests", Revision.make(0)))).exit),
+          notStream.id,
+        ).toBe("BadRow");
+        expect(answerKind((yield* collected(ledger.streams(""))).exit), notStream.id).toBe(
           "BadRow",
         );
-        expect(answerKind((yield* collected(ledger.streams(""))).exit), notStream.id).toBe("BadRow");
       }
     }),
   draw({ fast: 10, full: 200 }, 120_000),
@@ -285,11 +321,18 @@ it.effect.prop(
       }
 
       expect(
-        answerKind(yield* Effect.exit(ledger.append("s", EntryId.make("x"), { type: "T", body: {} }))),
+        answerKind(
+          yield* Effect.exit(ledger.append("s", EntryId.make("x"), { type: "T", body: {} })),
+        ),
         "an append",
       ).toBe("Unreachable");
-      expect(answerKind((yield* collected(ledger.read("s", Revision.make(0)))).exit), "a read").toBe("Unreachable");
-      expect(answerKind(yield* Effect.exit(ledger.wait("s", Revision.make(0)))), "a wait").toBe("Unreachable");
+      expect(
+        answerKind((yield* collected(ledger.read("s", Revision.make(0)))).exit),
+        "a read",
+      ).toBe("Unreachable");
+      expect(answerKind(yield* Effect.exit(ledger.wait("s", Revision.make(0)))), "a wait").toBe(
+        "Unreachable",
+      );
       expect(answerKind((yield* collected(ledger.streams(""))).exit), "a list").toBe("Unreachable");
 
       const lines = readLines({ ...texture, entries: cut }, "nothing");
@@ -310,7 +353,9 @@ it.effect.prop(
           entriesOf({ ...texture, entries: cut }),
         );
         expect(answerKind(listed.exit), `a list with ${cut} lines, then ${then}`).toBe(kind);
-        expect(listed.seen.length, `a list with ${cut} lines, then ${then}: the names first`).toBe(cut);
+        expect(listed.seen.length, `a list with ${cut} lines, then ${then}: the names first`).toBe(
+          cut,
+        );
       }
     }),
   draw({ fast: 5, full: 100 }, 120_000),
@@ -327,7 +372,8 @@ const throwingOptions = Object.defineProperty({}, "types", {
 });
 
 /** What a call answered, as the stub and the memory ledger are compared: `answered` for an append, else the kind and a defect's text. */
-const spoken = (exit: Exit.Exit<unknown, unknown>): string => `${answerKind(exit)} ${defectText(exit) ?? ""}`;
+const spoken = (exit: Exit.Exit<unknown, unknown>): string =>
+  `${answerKind(exit)} ${defectText(exit) ?? ""}`;
 
 // S5. Plant: check only the stream and the id on the caller's side (a body with a function reaches the clone); give `types` its own message on the stub.
 it.effect.prop(
@@ -337,10 +383,18 @@ it.effect.prop(
     Effect.gen(function* () {
       const wire = yield* channel(NO_OBJECT);
       const ledger = yield* remoteOver(wire);
-      const memory = yield* Effect.provide(Effect.service(RemoteLedger), MemoryLedger.layer(defaults));
+      const memory = yield* Effect.provide(
+        Effect.service(RemoteLedger),
+        MemoryLedger.layer(defaults),
+      );
 
       for (const shape of shapes(texture)) {
-        const call = { stream: shape.stream, id: shape.entryId, entry: shape.entry, options: shape.options };
+        const call = {
+          stream: shape.stream,
+          id: shape.entryId,
+          entry: shape.entry,
+          options: shape.options,
+        };
 
         expect(answered(yield* Effect.exit(sendRaw(ledger, call))), shape.id).toBe(
           answered(yield* Effect.exit(sendRaw(memory, call))),
@@ -377,7 +431,10 @@ it.effect.prop(
 
       // A stream name no append would take: a read gives nothing and a wait waits, with no call.
       for (const stream of ["", "\uD800"]) {
-        expect(yield* takeRaw(ledger, { stream, after: 0 }), `a read of ${JSON.stringify(stream)}`).toEqual([]);
+        expect(
+          yield* takeRaw(ledger, { stream, after: 0 }),
+          `a read of ${JSON.stringify(stream)}`,
+        ).toEqual([]);
 
         const waiting = yield* Effect.forkChild(ledger.wait(stream, Revision.make(0)));
 
@@ -386,7 +443,12 @@ it.effect.prop(
         yield* Fiber.interrupt(waiting);
       }
 
-      expect(wire.reached, "the object call saw no call").toEqual({ append: 0, read: 0, wait: 0, streams: 0 });
+      expect(wire.reached, "the object call saw no call").toEqual({
+        append: 0,
+        read: 0,
+        wait: 0,
+        streams: 0,
+      });
     }),
   draw({ fast: 10, full: 200 }, 120_000),
 );
@@ -394,7 +456,11 @@ it.effect.prop(
 // ---- S6: two callers at one head
 
 /** What (e) draws: the entries the stream holds first, and whether the two callers send one id and entry (a resend) or two. */
-const twoTexture = Arbitrary.all({ history: between(0, 3), same: between(0, 1), word: textBetween(NAME_CHARS, 1, 10) });
+const twoTexture = Arbitrary.all({
+  history: between(0, 3),
+  same: between(0, 1),
+  word: textBetween(NAME_CHARS, 1, 10),
+});
 
 // S6. Plant: decide the conflict on the caller's side from a read made before (both are placed); reject the promise for a refusal.
 it.effect.prop(
@@ -422,22 +488,29 @@ it.effect.prop(
         const exits = yield* Effect.forEach(
           [first, second],
           (ledger, at) =>
-            Effect.exit(ledger.append(stream, EntryId.make(Arr.getUnsafe(ids, at)), entry, { expectedRevision: head })),
+            Effect.exit(
+              ledger.append(stream, EntryId.make(Arr.getUnsafe(ids, at)), entry, {
+                expectedRevision: head,
+              }),
+            ),
           { concurrency: "unbounded" },
         );
         const kinds = exits.map(answerKind).toSorted();
 
         if (texture.same === 1) {
           expect(kinds, "a resend: both get the first Placed").toEqual(["placed", "placed"]);
-          expect(answered(Arr.getUnsafe(exits, 0)), "the same Placed").toBe(answered(Arr.getUnsafe(exits, 1)));
+          expect(answered(Arr.getUnsafe(exits, 0)), "the same Placed").toBe(
+            answered(Arr.getUnsafe(exits, 1)),
+          );
         } else {
           expect(kinds, "one Placed, one RevisionConflict").toEqual(["RevisionConflict", "placed"]);
 
           const conflict = exits.map(answered).find((each) => each.includes("RevisionConflict"));
 
-          expect(conflict, "the conflict names the expected revision and the head after the winner").toBe(
-            said.conflict(texture.history, texture.history + 1),
-          );
+          expect(
+            conflict,
+            "the conflict names the expected revision and the head after the winner",
+          ).toBe(said.conflict(texture.history, texture.history + 1));
         }
       }),
     ),
@@ -463,7 +536,9 @@ const badTraceparents = (word: string): ReadonlyArray<string> => [
 
 /** The W3C `traceparent` of a span, as the platform's own propagation writes it. */
 const traceparentOf = (span: Tracer.Span | undefined): string | undefined =>
-  span === undefined ? undefined : `00-${span.traceId}-${span.spanId}-${span.sampled ? "01" : "00"}`;
+  span === undefined
+    ? undefined
+    : `00-${span.traceId}-${span.spanId}-${span.sampled ? "01" : "00"}`;
 
 /** What S7 draws: a word every name it sends is made of, so a span that holds a name shows it. */
 const spanTexture = { word: textBetween(NAME_CHARS, 8, 16), texture: answerTexture };
@@ -482,7 +557,11 @@ it.effect.prop(
           const wire = yield* objectChannel(defaults);
           const ledger = yield* remoteOver(wire);
           const stream = `ci/${word}-stream`;
-          const entry = { type: `${word}Type`, body: { note: `${word}-body` }, metadata: { slot: `${word}-slot` } };
+          const entry = {
+            type: `${word}Type`,
+            body: { note: `${word}-body` },
+            metadata: { slot: `${word}-slot` },
+          };
           const clientSpans = (name: string) =>
             watch.spans.filter((span) => span.name === name && span.kind === "client");
           const lastClient = (name: string) => clientSpans(name).at(-1);
@@ -492,7 +571,9 @@ it.effect.prop(
 
             expect(span?.status._tag, `${label}: its span ended`).toBe("Ended");
             expect(
-              Object.fromEntries(Object.keys(rpcOf(call)).map((key) => [key, span?.attributes.get(key)])),
+              Object.fromEntries(
+                Object.keys(rpcOf(call)).map((key) => [key, span?.attributes.get(key)]),
+              ),
               `${label}: the span's RPC names`,
             ).toEqual(rpcOf(call));
             expect(span?.attributes.get("error.type"), `${label}: error.type`).toBe(errorType);
@@ -505,7 +586,8 @@ it.effect.prop(
           const parent = lastClient("ledger.append");
           const objectSpans = () =>
             watch.spans.filter((span) => span.name === "ledger.append" && span.kind !== "client");
-          const sentAppends = () => wire.sent.filter((each) => each.method === "append").map((each) => each.record);
+          const sentAppends = () =>
+            wire.sent.filter((each) => each.method === "append").map((each) => each.record);
           const objectSpansOf = (call: string) =>
             watch.spans.filter((span) => span.name === `ledger.${call}` && span.kind !== "client");
 
@@ -515,7 +597,9 @@ it.effect.prop(
             const record = wire.sent.filter((each) => each.method === call).at(-1)?.record;
             const made = objectSpansOf(call).slice(since);
 
-            expect(made.length, `a ${call}: the Ledger object made its own span`).toBeGreaterThan(0);
+            expect(made.length, `a ${call}: the Ledger object made its own span`).toBeGreaterThan(
+              0,
+            );
             expect(
               made.map((span) => Option.getOrUndefined(span.parent)?.spanId),
               `a ${call}: the Ledger object's spans are the stub span's children`,
@@ -527,7 +611,9 @@ it.effect.prop(
           };
 
           expect(
-            objectSpans().some((span) => Option.getOrUndefined(span.parent)?.spanId === parent?.spanId),
+            objectSpans().some(
+              (span) => Option.getOrUndefined(span.parent)?.spanId === parent?.spanId,
+            ),
             "the Ledger object's ledger.append span is the stub span's child",
           ).toBe(true);
           const kept = sentAppends().at(-1);
@@ -540,7 +626,9 @@ it.effect.prop(
           // Tracing off: the record carries no trace context at all. These appends go to a stream of their own, so the read below reads one line.
           const aside = `${stream}-aside`;
 
-          yield* ledger.append(aside, EntryId.make(`${word}-off`), entry).pipe(Effect.withTracerEnabled(false));
+          yield* ledger
+            .append(aside, EntryId.make(`${word}-off`), entry)
+            .pipe(Effect.withTracerEnabled(false));
           expect(
             Predicate.hasProperty(sentAppends().at(-1), "traceparent"),
             "with tracing off, no traceparent is sent",
@@ -561,7 +649,9 @@ it.effect.prop(
             );
 
             expect(
-              comparedAnswer(yield* Schema.decodeUnknownEffect(Appended)(answer).pipe(Effect.orDie)),
+              comparedAnswer(
+                yield* Schema.decodeUnknownEffect(Appended)(answer).pipe(Effect.orDie),
+              ),
               `${JSON.stringify(bad.slice(0, 20))}: answered`,
             ).toMatch(/^ok /u);
             expect(
@@ -573,14 +663,21 @@ it.effect.prop(
           }
 
           // A refusal the stub makes, one the object makes, a call that never arrived, and a defect.
-          yield* Effect.exit(sendRaw(ledger, { stream, id: `${word}-x`, entry: { type: "T", body: () => word } }));
+          yield* Effect.exit(
+            sendRaw(ledger, { stream, id: `${word}-x`, entry: { type: "T", body: () => word } }),
+          );
           expectSpan("a refused body", "append", "BadEntry");
-          yield* Effect.exit(ledger.append(stream, EntryId.make(`${word}-id`), { type: "Other", body: {} }));
+          yield* Effect.exit(
+            ledger.append(stream, EntryId.make(`${word}-id`), { type: "Other", body: {} }),
+          );
           expectSpan("a reused id", "append", "IdReused");
           wire.answer("append", { kind: "reject" });
           yield* Effect.exit(ledger.append(stream, EntryId.make(`${word}-y`), entry));
           expectSpan("a call that never arrived", "append", "Unreachable");
-          wire.answer("append", { kind: "value", value: appended(Exit.die(new Error("the ledger died"))) });
+          wire.answer("append", {
+            kind: "value",
+            value: appended(Exit.die(new Error("the ledger died"))),
+          });
           yield* Effect.exit(ledger.append(stream, EntryId.make(`${word}-z`), entry));
           expectSpan("a defect", "append", "_OTHER");
 
@@ -607,7 +704,10 @@ it.effect.prop(
           const waitsBefore = clientSpans("ledger.wait").length;
 
           yield* ledger.wait(stream, Revision.make(0));
-          expect(clientSpans("ledger.wait").length - waitsBefore, "a wait of three calls, one span").toBe(1);
+          expect(
+            clientSpans("ledger.wait").length - waitsBefore,
+            "a wait of three calls, one span",
+          ).toBe(1);
           expectSpan("a wait", "wait", undefined);
 
           // A wait the Ledger object answers: the stream has an entry past revision 0, so its first turn answers it.
@@ -664,20 +764,28 @@ it.live.prop(
         expect(waiting.pollUnsafe(), "still waiting after the other appends").toBeUndefined();
         expect(wire.running(), "no call is running in the object while it waits").toBe(0);
         yield* ledger.append(stream, EntryId.make("grown"), { type: "T", body: {} });
-        expect(yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds")), "the answer, by a wake").toBe(2);
+        expect(
+          yield* Fiber.join(waiting).pipe(Effect.timeout("2 seconds")),
+          "the answer, by a wake",
+        ).toBe(2);
 
         const interrupted = yield* Effect.forkChild(ledger.wait(stream, Revision.make(99)));
 
         yield* Effect.sleep("20 millis");
         yield* Fiber.interrupt(interrupted);
-        expect(interrupted.pollUnsafe()?._tag, "it ended on the caller's side at once").toBe("Failure");
+        expect(interrupted.pollUnsafe()?._tag, "it ended on the caller's side at once").toBe(
+          "Failure",
+        );
         expect(wire.running(), "no call is left running in the object").toBe(0);
 
         const before = wire.reached.wait;
         const nowhere = yield* Effect.forkChild(ledger.wait("", Revision.make(0)));
 
         yield* Effect.sleep("50 millis");
-        expect(wire.reached.wait - before, "a wait on a name no append would take sends no call").toBe(0);
+        expect(
+          wire.reached.wait - before,
+          "a wait on a name no append would take sends no call",
+        ).toBe(0);
         yield* Fiber.interrupt(nowhere);
       }),
     ),
@@ -702,15 +810,25 @@ it.effect.prop(
         const kind = end === "nothing" ? "ok" : end;
 
         for (const way of CUT_WAYS) {
-          wire.answer("read", { kind: "chunks", chunks: chunked(bodyBytes(lines.read), way, cuts) });
-          wire.answer("streams", { kind: "chunks", chunks: chunked(bodyBytes(lines.streams), way, cuts) });
+          wire.answer("read", {
+            kind: "chunks",
+            chunks: chunked(bodyBytes(lines.read), way, cuts),
+          });
+          wire.answer("streams", {
+            kind: "chunks",
+            chunks: chunked(bodyBytes(lines.streams), way, cuts),
+          });
 
           const read = yield* collected(ledger.read("ci/requests", Revision.make(0)));
           const listed = yield* collected(ledger.streams("s/"));
 
-          expect(read.seen, `a read cut ${way}, ending with ${end}: every entry`).toEqual(wideEntries(texture));
+          expect(read.seen, `a read cut ${way}, ending with ${end}: every entry`).toEqual(
+            wideEntries(texture),
+          );
           expect(answerKind(read.exit), `a read cut ${way}, ending with ${end}`).toBe(kind);
-          expect(listed.seen, `a list cut ${way}, ending with ${end}: every name`).toEqual(wideNames(texture));
+          expect(listed.seen, `a list cut ${way}, ending with ${end}: every name`).toEqual(
+            wideNames(texture),
+          );
           expect(answerKind(listed.exit), `a list cut ${way}, ending with ${end}`).toBe(kind);
         }
       }
@@ -741,12 +859,23 @@ it.effect.prop(
 
           for (const at of Arr.range(1, count)) {
             yield* ledger.append(stream, EntryId.make(`${word}-${at}`), { type: "T", body: {} });
-            yield* ledger.append(`${stream}/${at}`, EntryId.make(`${word}-${at}`), { type: "T", body: {} });
+            yield* ledger.append(`${stream}/${at}`, EntryId.make(`${word}-${at}`), {
+              type: "T",
+              body: {},
+            });
           }
 
           for (const [label, name, firstValues] of [
-            ["a read", "ledger.read", Stream.runCollect(Stream.take(ledger.read(stream, Revision.make(0)), taken))],
-            ["a list", "ledger.streams", Stream.runCollect(Stream.take(ledger.streams(`${stream}/`), taken))],
+            [
+              "a read",
+              "ledger.read",
+              Stream.runCollect(Stream.take(ledger.read(stream, Revision.make(0)), taken)),
+            ],
+            [
+              "a list",
+              "ledger.streams",
+              Stream.runCollect(Stream.take(ledger.streams(`${stream}/`), taken)),
+            ],
           ] as const) {
             const before = objectSpans(name).length;
             const seen: ReadonlyArray<unknown> = yield* firstValues;

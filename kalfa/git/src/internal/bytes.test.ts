@@ -2,6 +2,7 @@
 // output this way, so a byte past 0x7F stays a character of its own and the pattern after it fails.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Schema } from "effect";
+
 import { latin1 } from "./bytes.ts";
 
 const int = (minimum: number, maximum: number): Arbitrary.Arbitrary<number> =>
@@ -11,9 +12,10 @@ const HEX = "0123456789abcdef";
 
 // Each class takes the run's drawn bytes into its own range of values, so every run holds every class.
 const classes = (drawn: ReadonlyArray<number>): ReadonlyArray<readonly [string, Uint8Array]> => {
-  const id = Array.from({ length: 40 }, (_, i) => HEX[(drawn[i % Math.max(1, drawn.length)] ?? i) % 16] ?? "0").join(
-    "",
-  );
+  const id = Array.from(
+    { length: 40 },
+    (_, i) => HEX[(drawn[i % Math.max(1, drawn.length)] ?? i) % 16] ?? "0",
+  ).join("");
 
   return [
     ["(a) ASCII, below 0x80", Uint8Array.from(drawn, (byte) => byte % 0x80)],
@@ -25,7 +27,13 @@ const classes = (drawn: ReadonlyArray<number>): ReadonlyArray<readonly [string, 
     ],
     [
       "(e) a NUL at the start, the middle and the end",
-      Uint8Array.from([0, ...drawn.slice(0, drawn.length >> 1), 0, ...drawn.slice(drawn.length >> 1), 0]),
+      Uint8Array.from([
+        0,
+        ...drawn.slice(0, drawn.length >> 1),
+        0,
+        ...drawn.slice(drawn.length >> 1),
+        0,
+      ]),
     ],
   ];
 };

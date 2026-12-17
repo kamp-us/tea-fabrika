@@ -34,7 +34,10 @@ const held = Effect.fnUntraced(function* (journal: "wal" | "delete") {
   const fs = yield* FileSystem.FileSystem,
     path = yield* Path.Path;
 
-  const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: "t962-lock-" }), "object.sqlite");
+  const file = path.join(
+    yield* fs.makeTempDirectoryScoped({ prefix: "t962-lock-" }),
+    "object.sqlite",
+  );
 
   const holder = yield* ChildProcess.make(process.execPath, [
     "--input-type=module",
@@ -51,22 +54,26 @@ const held = Effect.fnUntraced(function* (journal: "wal" | "delete") {
   return { file, done: holder.exitCode };
 });
 
-it.effect("T962 scenario: a trigger write from the test's own connection waits for the instance's WAL write lock", () =>
-  Effect.gen(function* () {
-    const { file, done } = yield* held("wal");
-    const db = yield* instanceDatabase(file, { readOnly: false });
-    db.exec("CREATE TRIGGER cut BEFORE INSERT ON rows BEGIN SELECT RAISE(FAIL, 'cut'); END");
-    // The holder's row is there, so the write ran after its commit: it waited, not failed.
-    expect(db.prepare("SELECT count(*) AS n FROM rows").get()).toEqual({ n: 1 });
-    expect(yield* done).toBe(0);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect(
+  "T962 scenario: a trigger write from the test's own connection waits for the instance's WAL write lock",
+  () =>
+    Effect.gen(function* () {
+      const { file, done } = yield* held("wal");
+      const db = yield* instanceDatabase(file, { readOnly: false });
+      db.exec("CREATE TRIGGER cut BEFORE INSERT ON rows BEGIN SELECT RAISE(FAIL, 'cut'); END");
+      // The holder's row is there, so the write ran after its commit: it waited, not failed.
+      expect(db.prepare("SELECT count(*) AS n FROM rows").get()).toEqual({ n: 1 });
+      expect(yield* done).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.effect("T962 scenario: a read-only read waits for a writer that holds the file's exclusive lock before WAL", () =>
-  Effect.gen(function* () {
-    const { file, done } = yield* held("delete");
-    const db = yield* instanceDatabase(file, { readOnly: true });
-    expect(db.prepare("SELECT count(*) AS n FROM rows").get()).toEqual({ n: 1 });
-    expect(yield* done).toBe(0);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+it.effect(
+  "T962 scenario: a read-only read waits for a writer that holds the file's exclusive lock before WAL",
+  () =>
+    Effect.gen(function* () {
+      const { file, done } = yield* held("delete");
+      const db = yield* instanceDatabase(file, { readOnly: true });
+      expect(db.prepare("SELECT count(*) AS n FROM rows").get()).toEqual({ n: 1 });
+      expect(yield* done).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

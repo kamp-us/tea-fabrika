@@ -4,6 +4,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Exit, Fiber, FileSystem, Layer, Scope } from "effect";
 import { ChildProcess } from "effect/process";
 import { describe, expect, it } from "vitest";
+
 import { holdLock, Locked } from "./lock.ts";
 import { pathsOf } from "./socket.ts";
 
@@ -98,7 +99,10 @@ describe("the start lock", () => {
         const first = yield* Scope.make();
         yield* holdLock(paths.lock, paths.dir).pipe(Scope.provide(first));
         const second = yield* Scope.make();
-        const waiting = yield* holdLock(paths.lock, paths.dir).pipe(Scope.provide(second), Effect.forkScoped);
+        const waiting = yield* holdLock(paths.lock, paths.dir).pipe(
+          Scope.provide(second),
+          Effect.forkScoped,
+        );
         yield* Effect.sleep("200 millis");
         const early = waiting.pollUnsafe();
         const letGo = Date.now();
@@ -151,12 +155,16 @@ describe("the start lock", () => {
         const fs = yield* FileSystem.FileSystem;
         const paths = yield* freshHome;
         // A live pid that is not ours: a Node process that sleeps, killed with the test's scope.
-        const other = yield* ChildProcess.make(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-          forceKillAfter: "2 seconds",
-        });
+        const other = yield* ChildProcess.make(
+          process.execPath,
+          ["-e", "setInterval(() => {}, 1000)"],
+          {
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            forceKillAfter: "2 seconds",
+          },
+        );
         const text = `${other.pid}\n`;
         yield* fs.writeFileString(paths.lock, text);
         const from = Date.now();

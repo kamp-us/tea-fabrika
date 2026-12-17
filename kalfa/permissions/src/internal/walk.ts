@@ -49,7 +49,9 @@ export class Relationships {
       }
 
       if (!relation.subjects.includes(subjectType)) {
-        throw new Error(`memory store: ${fact.relation} of ${type} takes no subject of type ${subjectType}`);
+        throw new Error(
+          `memory store: ${fact.relation} of ${type} takes no subject of type ${subjectType}`,
+        );
       }
 
       const held = index.get(fact.object) ?? new Map<string, Set<string>>();

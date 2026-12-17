@@ -1,9 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Effect, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { type AdapterTurn, NonBlank, type Raw, type SystemPrompt } from "../agent/turn.ts";
 import { acpAdapter, claudeMetaOf } from "./adapter.ts";
 import { codexHomeOf, type FolderAccess, harnessOf, withSystem } from "./harness.ts";
@@ -47,7 +49,12 @@ describe("codex's row", () => {
 
   const told = (system: SystemPrompt) => {
     const { parent, folder, codex } = madeUp();
-    const h = withSystem(harnessOf({ name: "codex", access: "write" }, folder, null, parent), system, folder, parent);
+    const h = withSystem(
+      harnessOf({ name: "codex", access: "write" }, folder, null, parent),
+      system,
+      folder,
+      parent,
+    );
     return { h, codex, config: JSON.parse(h.env.CODEX_CONFIG ?? "{}") as Record<string, unknown> };
   };
 
@@ -84,7 +91,9 @@ describe("codex's row", () => {
     // The reviewer's Codex has started but not yet read its file.
     await prepare(builder);
     const fileOf = (h: ReturnType<typeof tell>) =>
-      String((JSON.parse(h.env.CODEX_CONFIG ?? "{}") as Record<string, unknown>).model_instructions_file);
+      String(
+        (JSON.parse(h.env.CODEX_CONFIG ?? "{}") as Record<string, unknown>).model_instructions_file,
+      );
     expect(readFileSync(fileOf(reviewer), "utf8")).toBe("You only review. Never edit.");
     expect(readFileSync(fileOf(builder), "utf8")).toBe("You build. Edit the code.");
   });
@@ -153,9 +162,9 @@ describe("a permission request through the adapter (ticket 837)", () => {
           usd: null,
         });
         const seen: Raw[] = [];
-        const end = yield* Stream.runForEach(running.updates, (r) => Effect.sync(() => seen.push(r))).pipe(
-          Effect.result,
-        );
+        const end = yield* Stream.runForEach(running.updates, (r) =>
+          Effect.sync(() => seen.push(r)),
+        ).pipe(Effect.result);
         return { seen, end };
       }).pipe(Effect.scoped, Effect.provide(nodeServices)),
     );

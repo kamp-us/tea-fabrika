@@ -3,6 +3,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Layer, Stream, Tracer, Schema } from "effect";
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger, LedgerError } from "../ledger/Ledger.ts";
 import { LedgerTransaction } from "../ledger/LedgerTransaction.ts";
 import { Mailbox } from "./Mailbox.ts";
@@ -36,7 +37,11 @@ const fixture = (hash: string) => {
   return { CODE, first: (id?: string, name?: string) => makeFirst(id, name, CODE) };
 };
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: A[], law: (a: A) => Effect.Effect<void, E, R>) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: A[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -120,7 +125,9 @@ describe("p21 amended by p79, starts have request IDs and process IDs", () => {
           ...from(),
         });
         expect(started[0]?.rev).toBe(a.rev);
-        expect((yield* events("counter:2")).filter((row) => row._tag === "started")).toHaveLength(1);
+        expect((yield* events("counter:2")).filter((row) => row._tag === "started")).toHaveLength(
+          1,
+        );
       }).pipe(Effect.provide(manager(store)));
     }),
   );
@@ -134,9 +141,15 @@ describe("p21 amended by p79, starts have request IDs and process IDs", () => {
         const processes = yield* ProcessManager;
         const a = yield* processes.start(first(), from());
         expect(yield* processes.start(first(), from({ sentAt: "later" }))).toEqual(a);
-        expect((yield* Effect.flip(processes.start(first(), from({ parent: null })))).reason).toBe("id_reused");
-        expect((yield* Effect.flip(processes.start(first(), from({ for: "other-person" })))).reason).toBe("id_reused");
-        expect((yield* events("counter:1")).filter((row) => row._tag === "started")).toHaveLength(1);
+        expect((yield* Effect.flip(processes.start(first(), from({ parent: null })))).reason).toBe(
+          "id_reused",
+        );
+        expect(
+          (yield* Effect.flip(processes.start(first(), from({ for: "other-person" })))).reason,
+        ).toBe("id_reused");
+        expect((yield* events("counter:1")).filter((row) => row._tag === "started")).toHaveLength(
+          1,
+        );
         expect(generated.calls()).toBe(1);
       }).pipe(Effect.provide(manager(store, brain(), generated.next)));
     }),
@@ -148,7 +161,9 @@ describe("p21 amended by p79, starts have request IDs and process IDs", () => {
 
       return Effect.gen(function* () {
         const processes = yield* ProcessManager;
-        expect((yield* Effect.flip(processes.start(first(), from({ seen: 5 })))).reason).toBe("refused");
+        expect((yield* Effect.flip(processes.start(first(), from({ seen: 5 })))).reason).toBe(
+          "refused",
+        );
         expect(store.rows()).toEqual([]);
       }).pipe(Effect.provide(manager(store)));
     }),
@@ -165,14 +180,20 @@ describe("p21, CoordinationLayer", () => {
         const mailbox = yield* Mailbox;
         const processes = yield* ProcessManager;
         const a = yield* processes.start(first(), from());
-        expect(yield* mailbox.send("counter:1", "letter-a", m, from({ seen: a.rev }))).toMatchObject({
+        expect(
+          yield* mailbox.send("counter:1", "letter-a", m, from({ seen: a.rev })),
+        ).toMatchObject({
           _tag: "placed",
           pos: 1,
         });
-        expect((yield* Stream.runCollect(mailbox.receive("counter:1", 0))).map((letter) => letter.id)).toEqual([
-          "letter-a",
-        ]);
-      }).pipe(Effect.provide(CoordinationLayer(brain(), ids(A).next).pipe(Layer.provide(data(store.sql)))));
+        expect(
+          (yield* Stream.runCollect(mailbox.receive("counter:1", 0))).map((letter) => letter.id),
+        ).toEqual(["letter-a"]);
+      }).pipe(
+        Effect.provide(
+          CoordinationLayer(brain(), ids(A).next).pipe(Layer.provide(data(store.sql))),
+        ),
+      );
     }),
   );
 
@@ -196,8 +217,12 @@ describe("p21, CoordinationLayer", () => {
           const processes = yield* ProcessManager;
           const mailbox = yield* Mailbox;
           expect((yield* Effect.flip(processes.start(first(), from()))).reason).toBe(reason);
-          expect((yield* Effect.flip(mailbox.send("counter:1", "letter-a", m, from()))).reason).toBe(reason);
-        }).pipe(Effect.provide(CoordinationLayer(brain(), ids(A).next).pipe(Layer.provide(broken))));
+          expect(
+            (yield* Effect.flip(mailbox.send("counter:1", "letter-a", m, from()))).reason,
+          ).toBe(reason);
+        }).pipe(
+          Effect.provide(CoordinationLayer(brain(), ids(A).next).pipe(Layer.provide(broken))),
+        );
       }),
     );
   }

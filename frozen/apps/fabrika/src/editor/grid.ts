@@ -26,7 +26,9 @@ interface Grid {
 /** A row as text: a blank cell is a space, and the second cell of a wide character is nothing. */
 const textOf = (row: readonly Cell[]): string =>
   row
-    .map((c) => (c.wide === "tail" ? "" : c.cps.length === 0 ? " " : String.fromCodePoint(...c.cps)))
+    .map((c) =>
+      c.wide === "tail" ? "" : c.cps.length === 0 ? " " : String.fromCodePoint(...c.cps),
+    )
     .join("")
     .trimEnd();
 
@@ -80,7 +82,8 @@ export function gridOf(bytes: string, cols: number, height = 24): Grid {
 
       const n = Number(chars.slice(i + 2, end).join("") || "0");
       const final = chars[end];
-      const known = ["A", "C", "H", "K", "J", "m"].includes(final ?? "") && (final !== "K" || n === 0);
+      const known =
+        ["A", "C", "H", "K", "J", "m"].includes(final ?? "") && (final !== "K" || n === 0);
 
       if (!known) {
         for (const d of ["^", "[", "[", ...chars.slice(i + 2, end + 1)]) {

@@ -24,6 +24,7 @@ import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+
 import * as RepositoryOpenTest from "../settings/RepositoryOpenTest.ts";
 import { personName, reader } from "./OpenRepository.test-support.ts";
 import * as OpenRepository from "./OpenRepository.ts";
@@ -85,12 +86,17 @@ it.effect.prop(
         const settings = Redacted.isRedacted(refused) ? Redacted.value(refused) : undefined;
         const isSettingsError = Schema.is(Files.SettingsError);
         expect(isSettingsError(settings)).toBe(true);
-        expect(Schema.is(SettingsSnapshot.SnapshotError)(isSettingsError(settings) ? settings.cause : undefined)).toBe(
-          true,
-        );
+        expect(
+          Schema.is(SettingsSnapshot.SnapshotError)(
+            isSettingsError(settings) ? settings.cause : undefined,
+          ),
+        ).toBe(true);
       }
     }).pipe(
-      Effect.provide([reader(text), FileSystem.layerNoop({ readFileString: () => Effect.succeed("") })]),
+      Effect.provide([
+        reader(text),
+        FileSystem.layerNoop({ readFileString: () => Effect.succeed("") }),
+      ]),
       Effect.provide(digests(wrong ? Option.some(1) : Option.none())),
       Effect.provide([RepositoryOpenTest.toml, Path.layer]),
     ),

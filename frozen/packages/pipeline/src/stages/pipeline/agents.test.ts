@@ -3,6 +3,7 @@ import { jsonSchema, reader } from "@kampus/fabrika-old/agents/claude";
 import { strictOk } from "@kampus/fabrika-old/agents/codex";
 import { Deferred, Effect, Fiber, Layer, Option, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { criterionId } from "../../ids.ts";
 import type { FactOf } from "../../tickets/ticket.ts";
 import { memoryTickets, Tickets, TicketsFailed, ticketsInMemory } from "../../tickets/tickets.ts";
@@ -13,7 +14,15 @@ import { Form } from "../review/sheet.ts";
 import { SortReply } from "../sort/answer.ts";
 import { Answered } from "../test-writer/mutants.ts";
 import { Written } from "../test-writer/written.ts";
-import { type Held, LaneAgents, laneBuilder, laneNow, LaneNow, listUsdOf, stepStarted } from "./agents.ts";
+import {
+  type Held,
+  LaneAgents,
+  laneBuilder,
+  laneNow,
+  LaneNow,
+  listUsdOf,
+  stepStarted,
+} from "./agents.ts";
 
 // Today's version. A schema that strict mode would refuse is not handed to Codex at all, and the agent
 // is only asked in words. So each answer a lane's agent gives has to pass, or its step gets no
@@ -78,7 +87,11 @@ const lane: Writer = { kind: "agent", id: "lane", for: "owner" };
 
 /** Ticket 1, filed by its owner, in memory: where a step writes its facts. */
 const ticketOne = ticketsInMemory(lane).pipe(
-  Layer.provide(memoryTickets([{ ticket: 1, by: owner, fact: { type: "filed", title: "Read names", body: "" } }])),
+  Layer.provide(
+    memoryTickets([
+      { ticket: 1, by: owner, fact: { type: "filed", title: "Read names", body: "" } },
+    ]),
+  ),
 );
 
 const STARTED: FactOf<"started"> = {
@@ -90,7 +103,10 @@ const STARTED: FactOf<"started"> = {
 };
 
 /** A step, on a builder whose agent runs `run`, and ticket 1: what it wrote, in order. */
-const stepOn = async (run: Held["run"], step: Effect.Effect<void, unknown, LaneNow | Builder | Tickets>) => {
+const stepOn = async (
+  run: Held["run"],
+  step: Effect.Effect<void, unknown, LaneNow | Builder | Tickets>,
+) => {
   const held: Held = {
     run,
     knows: () => Effect.succeed(null),
@@ -105,7 +121,11 @@ const stepOn = async (run: Held["run"], step: Effect.Effect<void, unknown, LaneN
       return (yield* (yield* Tickets).read(1)).timeline.map((e) => e.fact);
     }).pipe(
       Effect.provide(
-        laneBuilder.pipe(Layer.provideMerge(laneNow), Layer.provide(agents), Layer.provideMerge(ticketOne)),
+        laneBuilder.pipe(
+          Layer.provideMerge(laneNow),
+          Layer.provide(agents),
+          Layer.provideMerge(ticketOne),
+        ),
       ),
     ),
   );
@@ -128,7 +148,9 @@ const build = Effect.gen(function* () {
       number: 1,
       title: "Read names in one form",
       body: "",
-      criteria: [{ id: criterionId("c1"), version: 1, text: "Lower case.", checked: false, evidence: null }],
+      criteria: [
+        { id: criterionId("c1"), version: 1, text: "Lower case.", checked: false, evidence: null },
+      ],
       round: 1,
       open: [],
       rules: [],
@@ -239,10 +261,9 @@ describe("a model's list price", () => {
     expect(listUsdOf("gpt-6-astra", { input: M, cached: 0, output: 0 })).toBeCloseTo(10, 9);
     expect(listUsdOf("gpt-6-astra", { input: M, cached: M, output: 0 })).toBeCloseTo(1, 9);
     expect(listUsdOf("gpt-6-astra", { input: 0, cached: 0, output: M })).toBeCloseTo(50, 9);
-    expect(listUsdOf("gpt-6-astra", { input: 120_000, cached: 100_000, output: 4_000 })).toBeCloseTo(
-      (10 * 20_000 + 1 * 100_000 + 50 * 4_000) / M,
-      9,
-    );
+    expect(
+      listUsdOf("gpt-6-astra", { input: 120_000, cached: 100_000, output: 4_000 }),
+    ).toBeCloseTo((10 * 20_000 + 1 * 100_000 + 50 * 4_000) / M, 9);
   });
 
   it("keeps gpt-6.1-sol at $2 in, $0.10 cached, $10 out per 1M", () => {

@@ -2,12 +2,25 @@
 // page, each once, under one span. `streams` carries N4 and N5 and `spans` carries S6, so every runner of those groups runs them with no change.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Array as Arr, Effect, Option, Stream } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import { pageSize } from "../internal/pages.ts";
-import { between, failedWith, ledgerAttributes, send, settingsWithLimit, watching } from "../Ledger.test-support.ts";
+import {
+  between,
+  failedWith,
+  ledgerAttributes,
+  send,
+  settingsWithLimit,
+  watching,
+} from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { listRaw, sorted, startingWith } from "../Streams.test-support.ts";
-import { type RemoteSubject, type SuiteOptions, onFreshRemote, upTo } from "./common.test-support.ts";
+import {
+  type RemoteSubject,
+  type SuiteOptions,
+  onFreshRemote,
+  upTo,
+} from "./common.test-support.ts";
 
 // ---- the generators: the plan's classes (n) to (s), one value made for every class in each run
 
@@ -58,7 +71,11 @@ const classPrefix = (at: number): string => `pre${at}/`;
 export const countClassesOf = (
   texture: NamePageTexture,
   p: number,
-): ReadonlyArray<{ readonly id: string; readonly prefix: string; readonly names: ReadonlyArray<Named> }> =>
+): ReadonlyArray<{
+  readonly id: string;
+  readonly prefix: string;
+  readonly names: ReadonlyArray<Named>;
+}> =>
   countsOf(texture, p).map((each, at) => ({
     id: each.id,
     prefix: classPrefix(at),
@@ -78,7 +95,9 @@ const PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["z｡x", "z😀x"],
 ];
 
-const orderClassesOf = (p: number): ReadonlyArray<{ readonly prefix: string; readonly names: ReadonlyArray<Named> }> =>
+const orderClassesOf = (
+  p: number,
+): ReadonlyArray<{ readonly prefix: string; readonly names: ReadonlyArray<Named> }> =>
   PAIRS.flatMap((pair, at) =>
     Arr.makeBy(p, (offset) => {
       const prefix = `ord${at}/${offset}/`;
@@ -115,8 +134,16 @@ const listLayoutOf = (
   const ordered = orderClassesOf(p);
 
   return {
-    streams: [...counted.flatMap((each) => each.names), ...ordered.flatMap((each) => each.names), ...NEIGHBORS],
-    prefixes: [...EDGE_PREFIXES, ...counted.map((each) => each.prefix), ...ordered.map((each) => each.prefix)],
+    streams: [
+      ...counted.flatMap((each) => each.names),
+      ...ordered.flatMap((each) => each.names),
+      ...NEIGHBORS,
+    ],
+    prefixes: [
+      ...EDGE_PREFIXES,
+      ...counted.map((each) => each.prefix),
+      ...ordered.map((each) => each.prefix),
+    ],
   };
 };
 
@@ -126,7 +153,9 @@ const appendsOf = (
   streams: ReadonlyArray<Named>,
 ): ReadonlyArray<{ readonly stream: string; readonly id: string }> =>
   streams
-    .flatMap((each) => upTo(each.entries).map((revision) => ({ stream: each.name, id: `e${revision}` })))
+    .flatMap((each) =>
+      upTo(each.entries).map((revision) => ({ stream: each.name, id: `e${revision}` })),
+    )
     .map((move, at) => ({ move, key: texture.order[at % texture.order.length] ?? 0, at }))
     .toSorted((left, right) => left.key - right.key || left.at - right.at)
     .map(({ move }) => move);
@@ -137,10 +166,14 @@ export const writeStreams = (
   texture: NamePageTexture,
   streams: ReadonlyArray<Named>,
 ) =>
-  Effect.forEach(appendsOf(texture, streams), (move) => send(ledger, move.stream, move.id, { type: "T", body: {} }), {
-    concurrency: 1,
-    discard: true,
-  });
+  Effect.forEach(
+    appendsOf(texture, streams),
+    (move) => send(ledger, move.stream, move.id, { type: "T", body: {} }),
+    {
+      concurrency: 1,
+      discard: true,
+    },
+  );
 
 /** Names given more than once by a list, so a failure prints them. */
 const repeated = (names: ReadonlyArray<string>): ReadonlyArray<string> =>
@@ -174,10 +207,14 @@ export const listPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): 
               for (const prefix of layout.prefixes) {
                 const given = yield* listRaw(ledger, prefix);
 
-                expect(repeated(given), `a page of ${p}, prefix ${JSON.stringify(prefix)}: no name twice`).toEqual([]);
-                expect(sorted(given), `a page of ${p}, prefix ${JSON.stringify(prefix)}: every name, once`).toEqual(
-                  startingWith(names, prefix),
-                );
+                expect(
+                  repeated(given),
+                  `a page of ${p}, prefix ${JSON.stringify(prefix)}: no name twice`,
+                ).toEqual([]);
+                expect(
+                  sorted(given),
+                  `a page of ${p}, prefix ${JSON.stringify(prefix)}: every name, once`,
+                ).toEqual(startingWith(names, prefix));
               }
             }),
             bytes,
@@ -203,7 +240,10 @@ export const listPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): 
 
               for (const [at, count] of [p + 1, texture.times * p + 1].entries()) {
                 const prefix = `new${at}/`;
-                const streams = Arr.makeBy(count, (index): Named => ({ name: `${prefix}${index}`, entries: 1 }));
+                const streams = Arr.makeBy(count, (index): Named => ({
+                  name: `${prefix}${index}`,
+                  entries: 1,
+                }));
                 const names = streams.map((each) => each.name);
                 const late = `${prefix}~~`;
 
@@ -238,7 +278,9 @@ export const listPages = <E>(subject: RemoteSubject<E>, options: SuiteOptions): 
                   ),
                 );
 
-                expect(repeated(given), `a page of ${p}, ${count} names: no name twice`).toEqual([]);
+                expect(repeated(given), `a page of ${p}, ${count} names: no name twice`).toEqual(
+                  [],
+                );
                 expect(
                   sorted(given),
                   `a page of ${p}, ${count} names: the names at the first page, and no new one`,
@@ -291,9 +333,13 @@ export const listPageSpans = <E>(subject: RemoteSubject<E>, options: SuiteOption
                   classes.flatMap((each) => each.names),
                 );
 
-                const whole = yield* Effect.forEach(classes, (each) => listRaw(ledger, each.prefix), {
-                  concurrency: 1,
-                });
+                const whole = yield* Effect.forEach(
+                  classes,
+                  (each) => listRaw(ledger, each.prefix),
+                  {
+                    concurrency: 1,
+                  },
+                );
 
                 const first = yield* Effect.forEach(
                   stopped,
@@ -308,15 +354,22 @@ export const listPageSpans = <E>(subject: RemoteSubject<E>, options: SuiteOption
 
             const spans = watch.spans.filter((span) => span.name === "ledger.streams");
 
-            expect(spans.length, `a page of ${p}: one span for each list`).toBe(classes.length + stopped.length);
+            expect(spans.length, `a page of ${p}: one span for each list`).toBe(
+              classes.length + stopped.length,
+            );
 
             for (const [at, span] of spans.entries()) {
               expect(span.status._tag, `a page of ${p}, list ${at}: the span ended`).toBe("Ended");
-              expect(Option.isNone(failedWith(span)), `a page of ${p}, list ${at}: the span did not fail`).toBe(true);
+              expect(
+                Option.isNone(failedWith(span)),
+                `a page of ${p}, list ${at}: the span did not fail`,
+              ).toBe(true);
             }
 
             for (const [at, each] of classes.entries()) {
-              expect(answers.whole[at]?.length, `a page of ${p}, ${each.id}: the list`).toBe(each.names.length);
+              expect(answers.whole[at]?.length, `a page of ${p}, ${each.id}: the list`).toBe(
+                each.names.length,
+              );
               expect(
                 ledgerAttributes(Arr.getUnsafe(spans, at))[COUNT],
                 `a page of ${p}, ${each.id}: the count is what it gave`,
@@ -326,7 +379,10 @@ export const listPageSpans = <E>(subject: RemoteSubject<E>, options: SuiteOption
             for (const [at, each] of stopped.entries()) {
               const count = ledgerAttributes(Arr.getUnsafe(spans, classes.length + at))[COUNT];
 
-              expect(answers.first[at]?.length, `a page of ${p}, ${each.id}: stopped after one name`).toBe(1);
+              expect(
+                answers.first[at]?.length,
+                `a page of ${p}, ${each.id}: stopped after one name`,
+              ).toBe(1);
               expect(
                 typeof count === "number" && count >= 1 && count <= p,
                 `a page of ${p}, ${each.id}: stopped, its count ${String(count)} is at most one page`,

@@ -1,8 +1,14 @@
 import { Ledger, Shell, Traces } from "@kampus/fabrika-old";
-import { type AgentOptions, type InTile, type JobAnswer, serveAgent } from "@kampus/fabrika-old/mcp";
+import {
+  type AgentOptions,
+  type InTile,
+  type JobAnswer,
+  serveAgent,
+} from "@kampus/fabrika-old/mcp";
 import { Author, PullRequests, RepoTree } from "@tea-fabrika/tracker";
 import { Context, Effect, type Scope } from "effect";
 import type { SocketServer } from "effect/socket";
+
 import { appPrograms } from "../tsh.ts";
 import type { AgentSessions } from "./agent-session.ts";
 
@@ -142,7 +148,9 @@ export const serveAgents = (options: {
         line,
         attached: (who) => attached(who.id),
       }).pipe(
-        Effect.catchCause((cause) => Effect.logWarning("fabrika host: an agent's link failed", cause)),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("fabrika host: an agent's link failed", cause),
+        ),
         Effect.andThen(Effect.logDebug("fabrika host: an agent went")),
       ),
     );

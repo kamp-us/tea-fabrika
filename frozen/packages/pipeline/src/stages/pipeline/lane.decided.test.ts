@@ -1,5 +1,7 @@
 import { rmSync } from "node:fs";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   type Ran,
@@ -98,7 +100,9 @@ describe("a lane, on what the real agents answered", () => {
         });
         const said = ran.lines.join("\n");
         const builds = ran.facts.filter((f) => f.type === "ended" && f.stage === "build");
-        expect(JSON.stringify(builds[1]?.outcome), said).toBe('{"kind":"ask","who":"owner","for":"still_red"}');
+        expect(JSON.stringify(builds[1]?.outcome), said).toBe(
+          '{"kind":"ask","who":"owner","for":"still_red"}',
+        );
         const started = ran.facts.filter((f) => f.type === "started" && f.stage === "build");
         expect(started.map((f) => f.round)).toEqual([1, 2, 3]);
         expect(runsOf(ran, "build")[2]?.prompt).toContain(RUN3_NAME);
@@ -153,10 +157,14 @@ describe("a lane, on what the real agents answered", () => {
         const ran = await lane(ALL_GREEN);
         const said = ran.lines.join("\n");
         const builds = ran.facts.filter((f) => f.type === "ended" && f.stage === "build");
-        expect(JSON.stringify(builds.at(-1)?.outcome), said).toBe('{"kind":"ask","who":"owner","for":"no_change"}');
+        expect(JSON.stringify(builds.at(-1)?.outcome), said).toBe(
+          '{"kind":"ask","who":"owner","for":"no_change"}',
+        );
         const next = afterLastBuild(ran);
         expect(next[0]?.type === "started" && next[0].stage, said).toBe("review");
-        expect(next.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-step"))).toEqual([]);
+        expect(
+          next.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-step")),
+        ).toEqual([]);
       });
 
       it("the checks pass at the head and the builder changed nothing: after the review runs again, the lane lands", async () => {
@@ -178,10 +186,14 @@ describe("a lane, on what the real agents answered", () => {
         });
         expect(ran.lines).not.toContain(TIMED_OUT);
         expect(ran.names.build).toContain('"stuck"');
-        expect(ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-step"))).toEqual([]);
+        expect(
+          ran.facts.filter((f) => f.type === "asked" && String(f.ask).startsWith("a-step")),
+        ).toEqual([]);
         expect(ran.stages.slice(ran.stages.lastIndexOf("build"))).not.toContain("mutation");
         const told = [bye(ran), ...commentsOf(ran)];
-        expect(told.filter((said) => /checks/i.test(said) && /could not run/i.test(said))).not.toEqual([]);
+        expect(
+          told.filter((said) => /checks/i.test(said) && /could not run/i.test(said)),
+        ).not.toEqual([]);
         expect(onMain(ran.remote, "src/lower.ts")).toBeNull();
       });
 

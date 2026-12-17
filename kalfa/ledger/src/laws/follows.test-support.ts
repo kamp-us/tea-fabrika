@@ -1,6 +1,7 @@
 // The follow laws (U1 to U6), through the RemoteLedger alone. U7 is the type law in `Ledger.types.test.ts`.
 import { describe, expect, it } from "@effect/vitest";
 import { Array as Arr, Cause, Effect, Exit, Fiber, Inspectable, Stream } from "effect";
+
 import { draw } from "../Draw.test-support.ts";
 import {
   BESIDE,
@@ -22,7 +23,14 @@ import {
   sentinels,
   startsWithin,
 } from "../Follow.test-support.ts";
-import { answerKind, BAD_AFTERS, defectText, refusedStreams, take, takeRaw } from "../Ledger.test-support.ts";
+import {
+  answerKind,
+  BAD_AFTERS,
+  defectText,
+  refusedStreams,
+  take,
+  takeRaw,
+} from "../Ledger.test-support.ts";
 import { RemoteLedger } from "../Ledger.ts";
 import { ended, letOthersRun, put, waitRaw } from "../Wait.test-support.ts";
 import { type RemoteSubject, type SuiteOptions, onFreshRemote } from "./common.test-support.ts";
@@ -59,7 +67,10 @@ const gaveAsRead = (ledger: Remote, follows: ReadonlyArray<Following>, label: st
         found.revisions,
         `${label}: ${each.id} gave the revisions past ${each.after}, oldest first, each once`,
       ).toEqual(read.map((entry) => entry.revision));
-      expect(found.differing, `${label}: ${each.id}: each entry is the one a read gives, field by field`).toEqual([]);
+      expect(
+        found.differing,
+        `${label}: ${each.id}: each entry is the one a read gives, field by field`,
+      ).toEqual([]);
     }
   });
 
@@ -67,7 +78,11 @@ const gaveAsRead = (ledger: Remote, follows: ReadonlyArray<Following>, label: st
 const followTo = (ledger: Remote, id: string, stream: string, after: number, last: number) =>
   gather(id, stream, after, followRaw(ledger, stream, after), Math.max(0, last - after));
 
-export const follows = <E>(name: string, subject: RemoteSubject<E>, options: SuiteOptions): void => {
+export const follows = <E>(
+  name: string,
+  subject: RemoteSubject<E>,
+  options: SuiteOptions,
+): void => {
   const run = draw(options.runs, options.timeout);
   const fresh = onFreshRemote(subject);
 
@@ -91,7 +106,13 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
             const sizes = historyOf(texture);
             const opened = yield* Effect.forEach(FOLLOWED, (stream, at) =>
               Effect.forEach(startsWithin(sizes[at] ?? 0, texture.inside), (after) =>
-                followTo(ledger, `a follow of ${stream} from ${after}`, stream, after, last.get(stream) ?? 0),
+                followTo(
+                  ledger,
+                  `a follow of ${stream} from ${after}`,
+                  stream,
+                  after,
+                  last.get(stream) ?? 0,
+                ),
               ),
             );
 
@@ -117,17 +138,28 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
             const opened = yield* Effect.forEach(FOLLOWED, (stream, at) => {
               const after = (sizes[at] ?? 0) + texture.beyond;
 
-              return gather(`a follow of ${stream} from ${after}`, stream, after, followRaw(ledger, stream, after), 2);
+              return gather(
+                `a follow of ${stream} from ${after}`,
+                stream,
+                after,
+                followRaw(ledger, stream, after),
+                2,
+              );
             });
 
             // The followed streams grow up to each follow's after, one entry at a time, among appends beside them: nothing is given yet.
             for (const [at, stream] of FOLLOWED.entries()) {
               for (let n = 0; n < texture.beyond; n += 1) {
                 yield* put(ledger, stream, `up-${at}-${n}`, { type: "T", body: { n } });
-                yield* put(ledger, Arr.getUnsafe(BESIDE, (at + n) % BESIDE.length), `b-${at}-${n}`, {
-                  type: "T",
-                  body: { n },
-                });
+                yield* put(
+                  ledger,
+                  Arr.getUnsafe(BESIDE, (at + n) % BESIDE.length),
+                  `b-${at}-${n}`,
+                  {
+                    type: "T",
+                    body: { n },
+                  },
+                );
                 yield* letOthersRun;
 
                 for (const each of opened) {
@@ -175,12 +207,18 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
 
             yield* playAll(
               ledger,
-              [...FOLLOWED, ...BESIDE].map((stream, at) => ({ stream, id: `g${at}`, body: { at } })),
+              [...FOLLOWED, ...BESIDE].map((stream, at) => ({
+                stream,
+                id: `g${at}`,
+                body: { at },
+              })),
             );
             yield* letOthersRun;
 
             for (const each of held) {
-              expect(ended(each.fiber), `${each.id}: no defect, no failure and no end`).toBe("running");
+              expect(ended(each.fiber), `${each.id}: no defect, no failure and no end`).toBe(
+                "running",
+              );
               expect(each.got.length, `${each.id}: gave nothing`).toBe(0);
 
               yield* Fiber.interrupt(each.fiber);
@@ -193,11 +231,22 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
               ).toBe(true);
             }
 
-            const last = headsAfter([...history, ...FOLLOWED.map((stream) => ({ stream, id: "", body: null }))]);
+            const last = headsAfter([
+              ...history,
+              ...FOLLOWED.map((stream) => ({ stream, id: "", body: null })),
+            ]);
 
             yield* gaveAsRead(
               ledger,
-              [yield* followTo(ledger, "a follow after them", FOLLOWED[3] ?? "", 0, last.get(FOLLOWED[3] ?? "") ?? 0)],
+              [
+                yield* followTo(
+                  ledger,
+                  "a follow after them",
+                  FOLLOWED[3] ?? "",
+                  0,
+                  last.get(FOLLOWED[3] ?? "") ?? 0,
+                ),
+              ],
               "after the refused names",
             );
           }),
@@ -220,11 +269,18 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
             for (const after of [...BAD_AFTERS, Symbol("after")]) {
               const shown = Inspectable.toStringUnknown(after);
               // At most one entry: a follow that took the bad after as a start gives entries, and would never end.
-              const exit = yield* Effect.exit(Stream.runCollect(Stream.take(followRaw(ledger, stream, after), 1)));
+              const exit = yield* Effect.exit(
+                Stream.runCollect(Stream.take(followRaw(ledger, stream, after), 1)),
+              );
               const read = yield* Effect.exit(takeRaw(ledger, { stream, after }));
 
-              expect(answerKind(exit), `after ${shown}: a defect, no entry and no typed error`).toBe("defect");
-              expect(defectText(exit), `after ${shown}: the read's own text`).toBe(defectText(read));
+              expect(
+                answerKind(exit),
+                `after ${shown}: a defect, no entry and no typed error`,
+              ).toBe("defect");
+              expect(defectText(exit), `after ${shown}: the read's own text`).toBe(
+                defectText(read),
+              );
               expect(defectText(exit), `after ${shown}: the defect names after`).toContain("after");
             }
           }),
@@ -255,7 +311,13 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
             yield* letOthersRun;
             yield* Fiber.interrupt(interrupted.fiber);
 
-            const taken = yield* gather("a follow that takes some", stream, 0, followRaw(ledger, stream, 0), stopAt);
+            const taken = yield* gather(
+              "a follow that takes some",
+              stream,
+              0,
+              followRaw(ledger, stream, 0),
+              stopAt,
+            );
 
             yield* Fiber.join(taken.fiber);
 
@@ -269,7 +331,10 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
 
             const head = size + texture.missed;
 
-            expect((yield* take(ledger, stream, 0)).length, "a later read gives the whole stream").toBe(head);
+            expect(
+              (yield* take(ledger, stream, 0)).length,
+              "a later read gives the whole stream",
+            ).toBe(head);
             expect(yield* waitRaw(ledger, stream, head - 1), "a later wait answers").toBe(head);
 
             let now = head;
@@ -311,11 +376,25 @@ export const follows = <E>(name: string, subject: RemoteSubject<E>, options: Sui
 
             yield* playAll(ledger, history);
 
-            const afters = texture.afters.slice(0, texture.followers).map((drawn) => drawn % (size + 1));
+            const afters = texture.afters
+              .slice(0, texture.followers)
+              .map((drawn) => drawn % (size + 1));
             const opened = yield* Effect.forEach([...afters, afters[0] ?? 0], (after, at) =>
-              followTo(ledger, `follow ${at} of ${stream} from ${after}`, stream, after, last.get(stream) ?? 0),
+              followTo(
+                ledger,
+                `follow ${at} of ${stream} from ${after}`,
+                stream,
+                after,
+                last.get(stream) ?? 0,
+              ),
             );
-            const beside = yield* followTo(ledger, `a follow of ${other}`, other, 0, last.get(other) ?? 0);
+            const beside = yield* followTo(
+              ledger,
+              `a follow of ${other}`,
+              other,
+              0,
+              last.get(other) ?? 0,
+            );
 
             yield* playWhileFollowing(ledger, later);
             yield* gaveAsRead(ledger, [...opened, beside], "(e)");

@@ -1,10 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { type ComponentProps, createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { defaults } from "../desk/keymap.ts";
-import { createContainer, createTile, type LayoutNode, type Line, type TileNode } from "../desk/layout/index.ts";
+import {
+  createContainer,
+  createTile,
+  type LayoutNode,
+  type Line,
+  type TileNode,
+} from "../desk/layout/index.ts";
 import type { FromPage } from "../messages.ts";
 import { tileWord } from "./frame.ts";
 import { Strip, Tile } from "./tile.tsx";
@@ -74,7 +82,9 @@ const titlebarOf = (html: string) => {
 
 /** The first element with this class in some markup: its attributes and its words. */
 const partOf = (html: string, name: string) => {
-  const m = new RegExp(`<(\\w+)([^>]*class="(?:[^"]* )?${name}(?: [^"]*)?"[^>]*)>([\\s\\S]*?)</\\1>`).exec(html);
+  const m = new RegExp(
+    `<(\\w+)([^>]*class="(?:[^"]* )?${name}(?: [^"]*)?"[^>]*)>([\\s\\S]*?)</\\1>`,
+  ).exec(html);
   return m === null ? null : { attrs: m[2] ?? "", words: words(m[3] ?? "") };
 };
 
@@ -148,13 +158,18 @@ describe("a tile's title bar", () => {
     expect(stateOf(drawn(t2, { closing: true, zoomed: true }))).toBe("closing");
     expect(stateOf(drawn(t2))).toBe("");
 
-    for (const html of [closing, drawn(t2, { zoomed: true }), drawn(t2, { asking: "close t2? (y/n)" })]) {
+    for (const html of [
+      closing,
+      drawn(t2, { zoomed: true }),
+      drawn(t2, { asking: "close t2? (y/n)" }),
+    ]) {
       expect(orderOf(html).at(-1)).toBe("tid");
     }
   });
 
   it("marks only the close question as asking, never closing or zoomed", () => {
-    const classOf = (html: string) => /class="([^"]*)"/.exec(partOf(titlebarOf(html).inner, "state")?.attrs ?? "")?.[1];
+    const classOf = (html: string) =>
+      /class="([^"]*)"/.exec(partOf(titlebarOf(html).inner, "state")?.attrs ?? "")?.[1];
     expect(classOf(drawn(t2, { asking: "close t2? (y/n)" }))).toBe("state asking");
     expect(classOf(drawn(t2, { closing: true }))).toBe("state");
     expect(classOf(drawn(t2, { zoomed: true }))).toBe("state");
@@ -162,20 +177,25 @@ describe("a tile's title bar", () => {
 });
 
 describe("a tile's section", () => {
-  const sectionOf = (html: string, attr: string) => new RegExp(`<section[^>]*\\s${attr}="([^"]*)"`).exec(html)?.[1];
+  const sectionOf = (html: string, attr: string) =>
+    new RegExp(`<section[^>]*\\s${attr}="([^"]*)"`).exec(html)?.[1];
 
   it("is a tile, then focused and closing only when it is", () => {
     expect(sectionOf(drawn(t2), "class")).toBe("tile");
     expect(sectionOf(drawn(t2, { focused: true }), "class")).toBe("tile focused");
     expect(sectionOf(drawn(t2, { closing: true }), "class")).toBe("tile closing");
-    expect(sectionOf(drawn(t2, { focused: true, closing: true }), "class")).toBe("tile focused closing");
+    expect(sectionOf(drawn(t2, { focused: true, closing: true }), "class")).toBe(
+      "tile focused closing",
+    );
   });
 
   it("tells a screen reader its id, its program, the line it is a window of, and closing", () => {
     expect(sectionOf(drawn(t4), "aria-label")).toBe("tile t4");
     const run = createTile("t6", { kind: "tsh", run: tracker });
     expect(sectionOf(drawn(run), "aria-label")).toBe("tile t6, tracker");
-    expect(sectionOf(drawn(t2), "aria-label")).toBe("tile t2, ticket, a window of the line typed in t1");
+    expect(sectionOf(drawn(t2), "aria-label")).toBe(
+      "tile t2, ticket, a window of the line typed in t1",
+    );
     expect(sectionOf(drawn(t2, { closing: true }), "aria-label")).toBe(
       "tile t2, ticket, a window of the line typed in t1, closing",
     );
@@ -307,7 +327,10 @@ describe("a strip", () => {
 // Read, not drawn, as scroll.test.ts and themes.test.ts read it. A rule "draws" a part when the
 // last compound of one of its selectors names that part's class.
 
-const CSS = readFileSync(join(import.meta.dirname, "window.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const CSS = readFileSync(join(import.meta.dirname, "window.css"), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
 
 /** The body of every @media block whose query matches. */
 const insideMedia = (css: string, query: RegExp) => {
@@ -400,7 +423,8 @@ const rulesOf = (css: string) =>
 const lastOf = (selector: string) => selector.split(/\s*[\s>+~]\s*/).at(-1) ?? "";
 
 /** Does the rule draw a part with this class itself, not something inside it. */
-const draws = (selector: string, part: string) => new RegExp(`\\.${part}(?![\\w-])`).test(lastOf(selector));
+const draws = (selector: string, part: string) =>
+  new RegExp(`\\.${part}(?![\\w-])`).test(lastOf(selector));
 
 /** One selector's declarations, merged in the stylesheet's order, as the cascade would. */
 const styleOf = (rules: ReturnType<typeof rulesOf>, selector: string) =>
@@ -430,7 +454,9 @@ const colorIn = (classes: readonly string[], part: string): string | undefined =
     (selector.match(/\.[\w-]+/g) ?? []).every((c) => classes.includes(c.slice(1)));
   const found = BASE.flatMap((r, at) =>
     r.says.has("color")
-      ? r.selectors.filter(applies).map((s) => ({ at, weight: s.split(".").length - 1, color: r.says.get("color") }))
+      ? r.selectors
+          .filter(applies)
+          .map((s) => ({ at, weight: s.split(".").length - 1, color: r.says.get("color") }))
       : [],
   ).sort((a, b) => a.weight - b.weight || a.at - b.at);
   const parent = PARENT[part];
@@ -522,8 +548,13 @@ describe("a tile's edge in the stylesheet", () => {
   });
 
   it("lights a divider on hover at slate a7", () => {
-    const hover = [...styleOf(BASE, ".border:hover").values(), ...styleOf(BASE, ".divider:hover").values()];
-    expect(hover.some((v) => v === "var(--border-strong)" || v === "var(--tile-edge-hover)")).toBe(true);
+    const hover = [
+      ...styleOf(BASE, ".border:hover").values(),
+      ...styleOf(BASE, ".divider:hover").values(),
+    ];
+    expect(hover.some((v) => v === "var(--border-strong)" || v === "var(--tile-edge-hover)")).toBe(
+      true,
+    );
   });
 });
 
@@ -588,10 +619,14 @@ describe("a tile with the bars hidden", () => {
     const hidden = ALL.flatMap((r) =>
       r.selectors
         .filter((s) => s.includes(".bare"))
-        .filter((s) => ["titlebar", "slot", "name", "state", "tid", "strip"].some((p) => draws(s, p)))
+        .filter((s) =>
+          ["titlebar", "slot", "name", "state", "tid", "strip"].some((p) => draws(s, p)),
+        )
         .filter(
           () =>
-            r.says.get("display") === "none" || r.says.get("visibility") === "hidden" || r.says.get("opacity") === "0",
+            r.says.get("display") === "none" ||
+            r.says.get("visibility") === "hidden" ||
+            r.says.get("opacity") === "0",
         ),
     );
     expect(hidden).toEqual([]);
@@ -609,7 +644,8 @@ describe("an agent's tile and strip", () => {
   // made up: the `agents` prop, the desk's `agents` as the page is sent it.
   const CLAUDE_T4 = { claude: "t4" } as const;
   const folded = (tile: TileNode): TileNode => ({ ...tile, folded: true });
-  const labelOf = (html: string, tag: string) => new RegExp(`<${tag}[^>]*aria-label="([^"]*)"`).exec(html)?.[1] ?? null;
+  const labelOf = (html: string, tag: string) =>
+    new RegExp(`<${tag}[^>]*aria-label="([^"]*)"`).exec(html)?.[1] ?? null;
 
   it("names the agent in the title bar and in what a screen reader hears, and leaves a person's tile as it was", () => {
     const html = drawn(t4, { agents: CLAUDE_T4 });
@@ -621,10 +657,14 @@ describe("an agent's tile and strip", () => {
   });
 
   it("names the agent on its strip, in text and in the strip's label", () => {
-    const html = renderToStaticMarkup(createElement(Strip, { node: folded(t4), toHost: () => {}, agents: CLAUDE_T4 }));
+    const html = renderToStaticMarkup(
+      createElement(Strip, { node: folded(t4), toHost: () => {}, agents: CLAUDE_T4 }),
+    );
     expect(partOf(html, "strip-name")?.words).toBe("claude · tsh");
     expect(labelOf(html, "button")).toBe("open claude · tsh, t4");
-    const theirs = renderToStaticMarkup(createElement(Strip, { node: folded(t4), toHost: () => {}, agents: {} }));
+    const theirs = renderToStaticMarkup(
+      createElement(Strip, { node: folded(t4), toHost: () => {}, agents: {} }),
+    );
     expect(partOf(theirs, "strip-name")?.words).toBe("tsh");
   });
 });

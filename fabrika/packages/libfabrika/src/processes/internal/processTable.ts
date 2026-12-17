@@ -1,6 +1,7 @@
 import { Machine } from "@demlik/tea/effect";
 import { Schema } from "effect";
 import * as Rec from "effect/Record";
+
 import { LedgerError } from "../../ledger/Ledger.ts";
 import { Entry, valueFor } from "../../ledger/Log.ts";
 import { Sender } from "../../permissions/Senders.ts";
@@ -112,7 +113,13 @@ export const watchKey = (to: To, ref: string): string => JSON.stringify([canonic
 export const signalId = (to: To, ref: string, round: number): string =>
   JSON.stringify(["DOWN", canonical(to), ref, round]);
 
-const watched = { ref: Text, process: ProcessId, to: Recipient, round: Count, name: Schema.optionalKey(Text) };
+const watched = {
+  ref: Text,
+  process: ProcessId,
+  to: Recipient,
+  round: Count,
+  name: Schema.optionalKey(Text),
+};
 
 /** `round` counts this (recipient, ref)'s monitored events, so a monitor after a cancel is new. */
 const Watch = Schema.TaggedUnion({ live: watched, canceled: watched });
@@ -275,7 +282,11 @@ export const processTableFor = (by: string) =>
         const code = life.state.code;
 
         if (event._tag === "exited") {
-          const state = State.cases.ended.make({ process: event.process, code, reason: event.reason });
+          const state = State.cases.ended.make({
+            process: event.process,
+            code,
+            reason: event.reason,
+          });
           const ended = { ...life, exited: event.reason, state };
 
           return [{ ...s, lives: put(s.lives, event.process, ended) }, []];

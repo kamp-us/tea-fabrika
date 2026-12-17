@@ -96,7 +96,7 @@ Stream.unwrap(
     // GitHub writes a run's times to the whole second, so a run updated in the join's own second may have changed just
     // before the join or just after it. The reader is told it: a repeat of a change it never saw is an equal resend,
     // a lost one is a build CI holds as running for ever (ticket 2541).
-    const joinSecond = DateTime.startOf(joinedAt, "second")
+    const joinSecond = DateTime.startOf(joinedAt, "second");
     // ...
     if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinSecond)) {
       // baseline, as today
@@ -106,7 +106,7 @@ Stream.unwrap(
     // On the first poll that answers, beside `kalfa.ci.github.runs` and `kalfa.ci.github.reported`:
     //   "kalfa.ci.github.join_second": how many runs it reported whose updated_at is the join's own second.
   }),
-)
+);
 ```
 
 - `startedSince` keeps comparing the host's own start time with `joinedAt` to the millisecond. Both come from the
@@ -190,12 +190,12 @@ The shared suite's own generators (s) to (w) are reused unchanged for G7.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant: the wrong product rule that turns it red | File |
-| --- | --- | --- | --- | --- |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                  | Kind | Inputs               | Plant: the wrong product rule that turns it red                                                                                                                                                                                                                                                                                                                                                                                                                    | File                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
 | G13 the join's own second: a reader whose first poll fails is told, once and as it is now, a build changed in its join's second, before or after the join, and in the next second; it is told nothing of one changed in the second before; on a join exactly on a whole second this holds the same, with the join's own millisecond as the only time before it; the first poll's span counts the runs of the join's second. 100 runs | test | (y), (z), (z2), (z3) | compare `updated_at` with the join to the millisecond (today's code): (z) "after the join" red, and inside a second (z) "before the join" red; floor the instant 1 ms before the join, so a join on a whole second replays the second before: (y) `.000` with (z) "the second before" red; cut a second earlier (`joinSecond` minus 1 s): (z) "the second before" red; count every run reported, not only the join second's: (z) "the next second" red on the span | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
-| G7 amended: the shared suite on this host, its readers joining on a whole second; every law of it runs to its end | test | (s) to (w) | cut a second earlier, so moves of the second before a whole-second join reach a late reader: H3 (v) red | `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` |
-| G3, G4, G6, G9, G12 unchanged and green | test | as today | as today | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
-| The README sentence | lint | none: prose | none | `kalfa/ci/README.md` |
+| G7 amended: the shared suite on this host, its readers joining on a whole second; every law of it runs to its end                                                                                                                                                                                                                                                                                                                    | test | (s) to (w)           | cut a second earlier, so moves of the second before a whole-second join reach a late reader: H3 (v) red                                                                                                                                                                                                                                                                                                                                                            | `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts`      |
+| G3, G4, G6, G9, G12 unchanged and green                                                                                                                                                                                                                                                                                                                                                                                              | test | as today             | as today                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` |
+| The README sentence                                                                                                                                                                                                                                                                                                                                                                                                                  | lint | none: prose          | none                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `kalfa/ci/README.md`                                  |
 
 How G13 runs, so the writer need not guess. For each (y) × (z) × (z2), one fresh `world` (like G9's loop):
 
@@ -220,13 +220,13 @@ test's clock.
 
 ## Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `kalfa/ci/src/github/GitHubBuildHost.ts` | `joinSecond`, the baseline compares with it, the span attribute, the comments and the module doc's sentence | 5 to 8 |
-| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | `joinSecondTexture`, (y) to (z3) | 0 (about 20 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G13 | 0 (about 120 test lines) |
-| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts` | `suiteHost` wraps `changes` to join on a whole second, with its comment | 0 (about 10 test lines) |
-| `kalfa/ci/README.md` | the "Changes" bullet: a reader is told every run GitHub changed in its join's own second, since GitHub's times are whole seconds; one it saw change before that second, never | 2 to 3 lines of prose |
+| File                                                  | What changes                                                                                                                                                                  | Product lines expected   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `kalfa/ci/src/github/GitHubBuildHost.ts`              | `joinSecond`, the baseline compares with it, the span attribute, the comments and the module doc's sentence                                                                   | 5 to 8                   |
+| `kalfa/ci/src/github/GitHubBuildHost.test-support.ts` | `joinSecondTexture`, (y) to (z3)                                                                                                                                              | 0 (about 20 test lines)  |
+| `kalfa/ci/src/github/GitHubBuildHost.changes.test.ts` | G13                                                                                                                                                                           | 0 (about 120 test lines) |
+| `kalfa/ci/src/github/GitHubBuildHost.ci.test.ts`      | `suiteHost` wraps `changes` to join on a whole second, with its comment                                                                                                       | 0 (about 10 test lines)  |
+| `kalfa/ci/README.md`                                  | the "Changes" bullet: a reader is told every run GitHub changed in its join's own second, since GitHub's times are whole seconds; one it saw change before that second, never | 2 to 3 lines of prose    |
 
 Not touched: `kalfa/ci/src/BuildHostTest.ts`, `kalfa/ci/src/BuildHost.ts`, `kalfa/ci/src/CI.ts`, `Translate.ts`
 (2542 is there and stays its own ticket).

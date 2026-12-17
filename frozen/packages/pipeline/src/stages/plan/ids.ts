@@ -1,5 +1,20 @@
-import { apply, type Book, type CriteriaMsg, currentOf, EMPTY, nextId } from "../../criteria/book.ts";
-import { type CriterionId, type Owner, PLAN, type QuestionId, questionId, type TaskId, taskId } from "../../ids.ts";
+import {
+  apply,
+  type Book,
+  type CriteriaMsg,
+  currentOf,
+  EMPTY,
+  nextId,
+} from "../../criteria/book.ts";
+import {
+  type CriterionId,
+  type Owner,
+  PLAN,
+  type QuestionId,
+  questionId,
+  type TaskId,
+  taskId,
+} from "../../ids.ts";
 import {
   type Plan,
   type PlanCriterion,
@@ -45,7 +60,10 @@ export interface Numbered {
 
 /** The number of the next task id: one more than any task a criterion of the book was ever under. The plan's own criteria are under no task. */
 const nextTaskOf = (b: Book): number =>
-  Math.max(0, ...[...b.live, ...b.retired].flatMap((e) => (e.task === PLAN ? [] : [Number(e.task.slice(1))]))) + 1;
+  Math.max(
+    0,
+    ...[...b.live, ...b.retired].flatMap((e) => (e.task === PLAN ? [] : [Number(e.task.slice(1))])),
+  ) + 1;
 
 type RevisedClaim = RevisedTask["job"] | RevisedTask["criteria"][number];
 
@@ -57,7 +75,10 @@ const numberOfQuestion = (id: QuestionId): number => Number(id.slice(1));
  * `versions` asked keeps it, once; every other one gets one more than the
  * highest any version gave. Pure.
  */
-function questionsOf(questions: readonly RevisedQuestion[], versions: readonly Plan[]): readonly PlanQuestion[] {
+function questionsOf(
+  questions: readonly RevisedQuestion[],
+  versions: readonly Plan[],
+): readonly PlanQuestion[] {
   const live = new Set(versions.at(-1)?.questions.map((q) => q.id) ?? []);
   const asked = versions.flatMap((v) => v.questions.map((q) => numberOfQuestion(q.id)));
   let next = Math.max(0, ...asked) + 1;
@@ -82,7 +103,10 @@ export function withIds(book: Book, revision: Revision, versions: readonly Plan[
   const used = new Set<CriterionId>();
   const usedTasks = new Set<TaskId>();
   const step = (msg: CriteriaMsg) => {
-    if (msg.type === "reworded" && currentOf(b).some((x) => x.id === msg.id && x.text === msg.text)) {
+    if (
+      msg.type === "reworded" &&
+      currentOf(b).some((x) => x.id === msg.id && x.text === msg.text)
+    ) {
       return;
     }
 
@@ -90,7 +114,10 @@ export function withIds(book: Book, revision: Revision, versions: readonly Plan[
     b = apply(b, msg);
   };
   const placeTask = (keeps: TaskId | undefined): TaskId => {
-    const kept = keeps !== undefined && !usedTasks.has(keeps) && b.live.some((e) => e.task === keeps) ? keeps : null;
+    const kept =
+      keeps !== undefined && !usedTasks.has(keeps) && b.live.some((e) => e.task === keeps)
+        ? keeps
+        : null;
     const id = kept ?? taskId(`t${nextTask++}`);
     usedTasks.add(id);
     return id;
@@ -101,11 +128,17 @@ export function withIds(book: Book, revision: Revision, versions: readonly Plan[
   ): Omit<C, "keeps"> & Pick<PlanCriterion, "id" | "version"> => {
     const text = textOf(c);
     const kept =
-      c.keeps !== undefined && !used.has(c.keeps) && b.live.some((e) => e.id === c.keeps && e.task === task)
+      c.keeps !== undefined &&
+      !used.has(c.keeps) &&
+      b.live.some((e) => e.id === c.keeps && e.task === task)
         ? c.keeps
         : null;
     const id = kept ?? nextId(b);
-    step(kept === null ? { type: "added", task, text, by: "plan" } : { type: "reworded", id: kept, text, by: "plan" });
+    step(
+      kept === null
+        ? { type: "added", task, text, by: "plan" }
+        : { type: "reworded", id: kept, text, by: "plan" },
+    );
     used.add(id);
     const version = currentOf(b).find((x) => x.id === id)?.version ?? 1;
     const { keeps: _hint, ...words } = c;
@@ -139,7 +172,11 @@ export function withIds(book: Book, revision: Revision, versions: readonly Plan[
  * book gives. Pure.
  */
 export function revisionOf(plan: Plan): Revision {
-  const bare = <C extends { readonly id: CriterionId; readonly version: number }>({ id, version: _v, ...rest }: C) => ({
+  const bare = <C extends { readonly id: CriterionId; readonly version: number }>({
+    id,
+    version: _v,
+    ...rest
+  }: C) => ({
     keeps: id,
     ...rest,
   });
@@ -152,7 +189,9 @@ export function revisionOf(plan: Plan): Revision {
       job: bare(job),
       criteria: criteria.map(bare),
     })),
-    ...(goal === undefined ? {} : { goal: { job: bare(goal.job), criteria: goal.criteria.map(bare) } }),
+    ...(goal === undefined
+      ? {}
+      : { goal: { job: bare(goal.job), criteria: goal.criteria.map(bare) } }),
     questions: plan.questions.map(({ id, ...words }) => ({ keeps: id, ...words })),
   };
 }
@@ -197,7 +236,10 @@ export function keptFrom(last: Plan, next: Revision): Revision {
       ? {}
       : {
           goal: {
-            job: last.goal === undefined ? next.goal.job : { ...next.goal.job, keeps: last.goal.job.id },
+            job:
+              last.goal === undefined
+                ? next.goal.job
+                : { ...next.goal.job, keeps: last.goal.job.id },
             criteria: next.goal.criteria.map((c) => keep(last.goal?.criteria ?? [], c)),
           },
         };

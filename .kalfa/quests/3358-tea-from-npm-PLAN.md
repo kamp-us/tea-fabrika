@@ -83,18 +83,18 @@ concept exports (demlik#1057, #1043, #1044, #1048, #1055) break nothing here.
 
 The breaks the changelog names, against what we use:
 
-| 0.32 to 0.40 break | Used here? | Verdict |
-| --- | --- | --- |
-| `./resilience`, `./work-queue` one export per concept | No import | Nothing to do |
-| `applyCell` and the folds drop a Msg `identity` would drop | 74 files call `applyCell`; no machine sets `identity` (`ofMsg`/`ofState`: 0 hits) | No change in behavior; `CellTable` accepts a machine |
-| `foldEvents` and the guided folds run the dev checks | `Merger.laws.test.ts`, `Menu.laws.test.ts`, `watchers.test.ts`, 12 `arbGuidedSequence` files | A cell that mutates its State now throws there; the test run shows it |
-| `LoggedStore.checkpoint()` writes into the log, not a sibling stream | program's `guarded` passes it through; nothing calls it | Nothing to do; `internal/ledger.ts`'s comment goes stale (below) |
-| Store boots by an anchored probe (several reads) | program's `owned` and every store test | Doubt 3 |
-| Non-JSON record fails with `Invalid durable log object` | No test matches `SyntaxError` from the store | Nothing to do |
-| `Journal.read(stream, after, limit?)`, `ranged?` | program's journals take two arguments and set no `ranged` | Compatible: a reader cuts the tail itself |
-| A repeated caller id is told apart only within a window | program dispatches no caller id (`dispatch(message)`, `Fired`) | Nothing to do |
-| `driveToDone`, `DriveStalledError`, `StoredEventRefusal`, `EventLogReader`, `runStepLoop` | No use | Nothing to do |
-| `InterpretCell`'s `dispatch` returns a Promise | No handler table types it by hand | Compatible |
+| 0.32 to 0.40 break                                                                        | Used here?                                                                                   | Verdict                                                               |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `./resilience`, `./work-queue` one export per concept                                     | No import                                                                                    | Nothing to do                                                         |
+| `applyCell` and the folds drop a Msg `identity` would drop                                | 74 files call `applyCell`; no machine sets `identity` (`ofMsg`/`ofState`: 0 hits)            | No change in behavior; `CellTable` accepts a machine                  |
+| `foldEvents` and the guided folds run the dev checks                                      | `Merger.laws.test.ts`, `Menu.laws.test.ts`, `watchers.test.ts`, 12 `arbGuidedSequence` files | A cell that mutates its State now throws there; the test run shows it |
+| `LoggedStore.checkpoint()` writes into the log, not a sibling stream                      | program's `guarded` passes it through; nothing calls it                                      | Nothing to do; `internal/ledger.ts`'s comment goes stale (below)      |
+| Store boots by an anchored probe (several reads)                                          | program's `owned` and every store test                                                       | Doubt 3                                                               |
+| Non-JSON record fails with `Invalid durable log object`                                   | No test matches `SyntaxError` from the store                                                 | Nothing to do                                                         |
+| `Journal.read(stream, after, limit?)`, `ranged?`                                          | program's journals take two arguments and set no `ranged`                                    | Compatible: a reader cuts the tail itself                             |
+| A repeated caller id is told apart only within a window                                   | program dispatches no caller id (`dispatch(message)`, `Fired`)                               | Nothing to do                                                         |
+| `driveToDone`, `DriveStalledError`, `StoredEventRefusal`, `EventLogReader`, `runStepLoop` | No use                                                                                       | Nothing to do                                                         |
+| `InterpretCell`'s `dispatch` returns a Promise                                            | No handler table types it by hand                                                            | Compatible                                                            |
 
 `LoggedStore`'s type is the same in 0.31.0 and 0.40.0 (read: both `runtime-types-*.d.ts`), so program's `guarded`
 store still compiles. 0.40.0 adds a hidden fast view (`Symbol("tea.durableView")`) that `guarded` does not copy, so the
@@ -113,7 +113,10 @@ if (keep === undefined) {
   return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
 }
 // ...
-return Effect.map(saved, (found) => new Uses(parts.name, id, found, (answered) => keep(answered, answered.use)));
+return Effect.map(
+  saved,
+  (found) => new Uses(parts.name, id, found, (answered) => keep(answered, answered.use)),
+);
 
 // after
 import { Cmd, run, type StoreFailed } from "@demlik/tea/effect";
@@ -123,7 +126,10 @@ if (answers === undefined) {
   return Effect.die(new Error(`program ${parts.name}: step ${id} cannot keep a tool's answer`));
 }
 // ...
-return Effect.map(saved, (found) => new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)));
+return Effect.map(
+  saved,
+  (found) => new Uses(parts.name, id, found, (answered) => answers.save(answered, answered.use)),
+);
 ```
 
 The doc comment above `usesFor` says "the cell's `Cmd.answers`" for `answerOf`. 0.40.0's type (read,
@@ -149,6 +155,7 @@ The failure text stays, so `docs/reference/failures.md` stays. `kept` is not use
 // build fails when a built file imports anything but the package's own dependencies and peers and the platform's
 // module, or copies a package in, or when publint or attw find a problem in the tarball pnpm packs.
 import { defineConfig } from "tsdown";
+
 import pkg from "./package.json" with { type: "json" };
 
 const manifest: { readonly dependencies?: object; readonly peerDependencies?: object } = pkg;
@@ -157,7 +164,13 @@ const manifest: { readonly dependencies?: object; readonly peerDependencies?: ob
 const PLATFORM = "cloudflare:workers";
 
 export default defineConfig({
-  entry: { index: "src/index.ts", memory: "src/SupervisorMemory.ts", ledger: "src/ledger.ts", view: "src/view.ts", cloudflare: "src/cloudflare/index.ts" },
+  entry: {
+    index: "src/index.ts",
+    memory: "src/SupervisorMemory.ts",
+    ledger: "src/ledger.ts",
+    view: "src/view.ts",
+    cloudflare: "src/cloudflare/index.ts",
+  },
   platform: "neutral",
   tsconfig: "tsconfig.build.json",
   unbundle: true,
@@ -167,7 +180,10 @@ export default defineConfig({
   // `neverBundle` keeps every package import as written, tea's and effect's too, so nothing is copied into `dist/`.
   deps: {
     neverBundle: true,
-    onlyImport: [...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }), PLATFORM],
+    onlyImport: [
+      ...Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+      PLATFORM,
+    ],
   },
   exports: { devExports: true },
   publint: { level: "error" },
@@ -186,18 +202,18 @@ catalog:
   # next/, the root (tooling) and @kalfa/program, which ships it as an exact dependency. 0.28.0 keys a Msg on `_tag`
   # (demlik#966); 0.40.0 peers effect ^4.2.0 (demlik#1059) and keeps a cell's answers mid-run with `Cmd.answers`
   # (demlik#1060).
-  '@demlik/tea': 0.40.0
+  "@demlik/tea": 0.40.0
 
 peerDependencyRules:
   allowedVersions:
     # @demlik/structure-sweep 0.4.1 depends on tea 0.23.0, which asks effect ~4.1.1. tea imports only stable effect
     # modules, which keep semver across a minor. Goes when structure-sweep moves to a tea from 0.40.0 on.
-    '@demlik/tea@0.23.0>effect': ^4.2.0
+    "@demlik/tea@0.23.0>effect": ^4.2.0
 
 # patchedDependencies: the '@demlik/tea@0.31.0' entry and its three comment lines go.
 
 minimumReleaseAgeExclude:
-  - '@demlik/tea@0.25.0 || 0.40.0'
+  - "@demlik/tea@0.25.0 || 0.40.0"
 ```
 
 `patches/@demlik__tea@0.31.0.patch` is deleted with `git rm`. Then plain `pnpm install`, then
@@ -256,18 +272,18 @@ copy by `use`. The tool does not run again. That is the "redoes its saves once" 
 
 ## Laws
 
-| Law | Kind | What holds | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm --filter @kalfa/program build`) | A built file imports only the manifest's dependencies and peers, and `cloudflare:workers`. | Move tea back to `devDependencies`: `@demlik/tea is imported in internal/process.js but is not included in deps.onlyImport`. |
-| B2 | build (`pnpm --filter @kalfa/program pack`) | publint and attw pass on the packed tarball; it holds no `dist/vendor/` and its manifest lists `"@demlik/tea": "0.40.0"` under `dependencies` and no `inlinedDependencies`. | Keep the `copy` line: `dist/vendor/@demlik/tea/LICENSE` is in `tar -tzf` (the builder reads the list). |
-| P8 | test, `Build.test.ts` (was `Bundle.test.ts`), the build in memory | The build copies no package in: `inlinedDeps` is empty, no built module id is under `/node_modules/`; some built file imports `@demlik/tea/effect`, and some imports `effect`. | `alwaysBundle: [/^@demlik\/tea/]`: the copied list holds tea and tea's modules are in the build. `alwaysBundle: ["effect"]`: effect's modules are in the build. |
-| P7, P9 | deleted | P7 (manifest) by bar line 8 (Doubt 4); P9 folds into P8. | none |
-| P3 | test, `Package.test.ts` | No patch of the engine at the version the catalog gives program: no `patchedDependencies` key `@demlik/tea@<that version>`. Today's version's `@demlik/tea@0.25.0` patch is another version and passes. | Add `'@demlik/tea@0.40.0': patches/@demlik__tea@0.40.0.patch` under a comment that links a demlik issue: red. |
-| U15 | test, `internal/answers.test.ts`, generated | In a cell of a logged run, `Cmd.answers(ctx).save(msg, n)` succeeds only once the journal holds the line `["answer", 1, "part", n]`; `kept(n)` then gives `msg`; the same part again appends nothing; part 0 dies. | Pin the catalog's tea to 0.39.0 (no `Cmd.answers`): red at type and run. In the test's own build of the id, drop `"part"`: red for every drawn part, which proves the id is read. |
-| U14 | test, `internal/recovery.test.ts` (unchanged) | A step answered but not confirmed keeps its tool answers, and every `execute` ran once. | In `process.ts`, pass `() => Effect.void` as `Uses`'s keep instead of `answers.save`: (l) is red, `execute` runs twice. |
-| U3, U12, U18 | test, `Tool.test.ts` (unchanged) | Saved answers reach the rerun. | Their existing plants. |
-| LE | test run, `@kalfa/effect-peers-4.2.0` | Program's unit tests pass on the low end with tea from npm. | Drop the tea inline from `kalfa/program/vitest.config.ts`: tea's `effect` resolves to the build pin. Not red today (both are 4.2.0); the 3207 plan says so. |
-| I | by hand, outside install (below) | The three tarballs install with npm beside `effect@4.2.0`, no ERESOLVE, one `effect`, and `@kalfa/program` and `@kalfa/program/ledger` load. | Set the catalog's tea to 0.39.0: npm's ERESOLVE on `effect@"~4.1.1"`. |
+| Law          | Kind                                                              | What holds                                                                                                                                                                                                         | Plant that turns it red                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1           | build (`pnpm --filter @kalfa/program build`)                      | A built file imports only the manifest's dependencies and peers, and `cloudflare:workers`.                                                                                                                         | Move tea back to `devDependencies`: `@demlik/tea is imported in internal/process.js but is not included in deps.onlyImport`.                                                      |
+| B2           | build (`pnpm --filter @kalfa/program pack`)                       | publint and attw pass on the packed tarball; it holds no `dist/vendor/` and its manifest lists `"@demlik/tea": "0.40.0"` under `dependencies` and no `inlinedDependencies`.                                        | Keep the `copy` line: `dist/vendor/@demlik/tea/LICENSE` is in `tar -tzf` (the builder reads the list).                                                                            |
+| P8           | test, `Build.test.ts` (was `Bundle.test.ts`), the build in memory | The build copies no package in: `inlinedDeps` is empty, no built module id is under `/node_modules/`; some built file imports `@demlik/tea/effect`, and some imports `effect`.                                     | `alwaysBundle: [/^@demlik\/tea/]`: the copied list holds tea and tea's modules are in the build. `alwaysBundle: ["effect"]`: effect's modules are in the build.                   |
+| P7, P9       | deleted                                                           | P7 (manifest) by bar line 8 (Doubt 4); P9 folds into P8.                                                                                                                                                           | none                                                                                                                                                                              |
+| P3           | test, `Package.test.ts`                                           | No patch of the engine at the version the catalog gives program: no `patchedDependencies` key `@demlik/tea@<that version>`. Today's version's `@demlik/tea@0.25.0` patch is another version and passes.            | Add `'@demlik/tea@0.40.0': patches/@demlik__tea@0.40.0.patch` under a comment that links a demlik issue: red.                                                                     |
+| U15          | test, `internal/answers.test.ts`, generated                       | In a cell of a logged run, `Cmd.answers(ctx).save(msg, n)` succeeds only once the journal holds the line `["answer", 1, "part", n]`; `kept(n)` then gives `msg`; the same part again appends nothing; part 0 dies. | Pin the catalog's tea to 0.39.0 (no `Cmd.answers`): red at type and run. In the test's own build of the id, drop `"part"`: red for every drawn part, which proves the id is read. |
+| U14          | test, `internal/recovery.test.ts` (unchanged)                     | A step answered but not confirmed keeps its tool answers, and every `execute` ran once.                                                                                                                            | In `process.ts`, pass `() => Effect.void` as `Uses`'s keep instead of `answers.save`: (l) is red, `execute` runs twice.                                                           |
+| U3, U12, U18 | test, `Tool.test.ts` (unchanged)                                  | Saved answers reach the rerun.                                                                                                                                                                                     | Their existing plants.                                                                                                                                                            |
+| LE           | test run, `@kalfa/effect-peers-4.2.0`                             | Program's unit tests pass on the low end with tea from npm.                                                                                                                                                        | Drop the tea inline from `kalfa/program/vitest.config.ts`: tea's `effect` resolves to the build pin. Not red today (both are 4.2.0); the 3207 plan says so.                       |
+| I            | by hand, outside install (below)                                  | The three tarballs install with npm beside `effect@4.2.0`, no ERESOLVE, one `effect`, and `@kalfa/program` and `@kalfa/program/ledger` load.                                                                       | Set the catalog's tea to 0.39.0: npm's ERESOLVE on `effect@"~4.1.1"`.                                                                                                             |
 
 U15's header says "the engine" for "the patched engine", and its title drops `answerOf`. Bundle.test.ts moves with
 `git mv` to `Build.test.ts`, since nothing is bundled now; its header comment says what P8 holds and drops the
@@ -326,25 +342,25 @@ leg runs them after merge.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `pnpm-workspace.yaml` | catalog tea 0.40.0 and comment; peer rule narrowed; patch entry gone; release-age line | about 10 changed |
-| `patches/@demlik__tea@0.31.0.patch` | `git rm` | -148 (patch) |
-| `pnpm-lock.yaml` | from `pnpm install` | generated |
-| `kalfa/program/package.json` | tea to `dependencies`; `inlinedDependencies` gone | about 5 |
-| `kalfa/program/tsdown.config.ts` | tea copy config gone | about -35 |
-| `kalfa/program/src/internal/process.ts` | `Cmd.answers` | 4 |
-| `kalfa/program/src/internal/ledger.ts` | header comment | 0 (comment, about 4) |
-| `kalfa/program/vitest.config.ts` | comment | 0 (comment, 2) |
-| `kalfa/program/src/Bundle.test.ts` | `git mv` to `Build.test.ts`; P7 and P9 go; P8 flips | about -50 test lines |
-| `kalfa/program/src/Package.test.ts` | P3 flips; header | about 10 test lines |
-| `kalfa/program/src/internal/answers.test.ts` | U15 on `Cmd.answers`, new id, (k) | about 15 test lines |
-| `kalfa/program/src/JournalLedger.test.ts` | O5's read count, only if red (Doubt 3) | about 3 test lines |
-| `kalfa/program/README.md` | bundled lines go; depends line | about -3, +1 |
-| `kalfa/program/docs/tutorials/first-program.md` | pack-from-checkout block goes | about -16 |
-| `kalfa/program/docs/tutorials/index.md` | needs line | 1 |
-| `.changeset/kalfa-program-first-release.md` | bundled paragraph goes; upgrade sentence | about 3 |
-| `.kalfa/patterns/effect-tagged-value-is-matched.md` | cites and derived line | 3 |
+| File                                                | Change                                                                                 | Product lines expected |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------- |
+| `pnpm-workspace.yaml`                               | catalog tea 0.40.0 and comment; peer rule narrowed; patch entry gone; release-age line | about 10 changed       |
+| `patches/@demlik__tea@0.31.0.patch`                 | `git rm`                                                                               | -148 (patch)           |
+| `pnpm-lock.yaml`                                    | from `pnpm install`                                                                    | generated              |
+| `kalfa/program/package.json`                        | tea to `dependencies`; `inlinedDependencies` gone                                      | about 5                |
+| `kalfa/program/tsdown.config.ts`                    | tea copy config gone                                                                   | about -35              |
+| `kalfa/program/src/internal/process.ts`             | `Cmd.answers`                                                                          | 4                      |
+| `kalfa/program/src/internal/ledger.ts`              | header comment                                                                         | 0 (comment, about 4)   |
+| `kalfa/program/vitest.config.ts`                    | comment                                                                                | 0 (comment, 2)         |
+| `kalfa/program/src/Bundle.test.ts`                  | `git mv` to `Build.test.ts`; P7 and P9 go; P8 flips                                    | about -50 test lines   |
+| `kalfa/program/src/Package.test.ts`                 | P3 flips; header                                                                       | about 10 test lines    |
+| `kalfa/program/src/internal/answers.test.ts`        | U15 on `Cmd.answers`, new id, (k)                                                      | about 15 test lines    |
+| `kalfa/program/src/JournalLedger.test.ts`           | O5's read count, only if red (Doubt 3)                                                 | about 3 test lines     |
+| `kalfa/program/README.md`                           | bundled lines go; depends line                                                         | about -3, +1           |
+| `kalfa/program/docs/tutorials/first-program.md`     | pack-from-checkout block goes                                                          | about -16              |
+| `kalfa/program/docs/tutorials/index.md`             | needs line                                                                             | 1                      |
+| `.changeset/kalfa-program-first-release.md`         | bundled paragraph goes; upgrade sentence                                               | about 3                |
+| `.kalfa/patterns/effect-tagged-value-is-matched.md` | cites and derived line                                                                 | 3                      |
 
 ## Size
 

@@ -4,6 +4,7 @@
 import * as Function from "effect/Function";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
+
 import { encodedDefault, type Group } from "./check.ts";
 import { variable } from "./names.ts";
 import { shown } from "./place.ts";
@@ -11,7 +12,11 @@ import { toml } from "./toml.ts";
 
 /** Words as Markdown shows them as written: every character Markdown reads is escaped, and a line that starts a list as `1.` or `1)` has its marker escaped. */
 export const escape = (text: string) =>
-  Function.pipe(text, Str.replace(/[\\`*_[\]<>#|&~+!=-]/g, "\\$&"), Str.replace(/^(\s*\d+)([.)])/gm, "$1\\$2"));
+  Function.pipe(
+    text,
+    Str.replace(/[\\`*_[\]<>#|&~+!=-]/g, "\\$&"),
+    Str.replace(/^(\s*\d+)([.)])/gm, "$1\\$2"),
+  );
 
 // Markdown drops the spaces at the end of a line or a paragraph, and reads two of them before a break as a hard break.
 // The last space of a run is written as its character reference, so a description keeps the spaces it was written with.
@@ -19,7 +24,9 @@ const spaced = (text: string) => Str.replace(/ (?=\r\n|\r|\n|$)/g, "&#32;")(text
 
 /** A code span: a fence one backtick longer than the longest run inside it, and each `|` written `\|`, as a table cell asks. A name or a default as JSON never starts or ends with a backtick, so the text needs no padding. */
 export const code = (text: string) => {
-  const fence = "`".repeat(Math.max(0, ...Array.from(text.matchAll(/`+/g), (run) => run[0].length)) + 1);
+  const fence = "`".repeat(
+    Math.max(0, ...Array.from(text.matchAll(/`+/g), (run) => run[0].length)) + 1,
+  );
 
   return Str.replaceAll("|", "\\|")(`${fence}${text}${fence}`);
 };

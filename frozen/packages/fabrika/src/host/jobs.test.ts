@@ -9,8 +9,17 @@ import {
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { MsgOf } from "../program/program.ts";
-import { earlierFor, type Job, type Jobs, Jobs as JobsSchema, jobsMachine, ownedBy, type StageRecord } from "./jobs.ts";
+import {
+  earlierFor,
+  type Job,
+  type Jobs,
+  Jobs as JobsSchema,
+  jobsMachine,
+  ownedBy,
+  type StageRecord,
+} from "./jobs.ts";
 
 // Whose a job is, as a tsh asks it: which jobs it owns, and which earlier ones it says are
 // waiting when it starts. And who wrote it (tracker 185): each job keeps its writer, `by`, for
@@ -172,7 +181,9 @@ const writer = fc.constantFrom(CLAUDE, PERSON, "agent:lead for:github:7", "user:
 const arbs: MsgArbitraryTable<Msg> = {
   began: arbRecordMsg("began", {
     text: fc.constantFrom("counter", "seq --to 3 | counter"),
-    stages: fc.tuple(stage, fc.array(stage, { maxLength: 1 })).map(([first, rest]) => [first, ...rest] as const),
+    stages: fc
+      .tuple(stage, fc.array(stage, { maxLength: 1 }))
+      .map(([first, rest]) => [first, ...rest] as const),
     background: fc.boolean(),
     owner,
     by: writer,
@@ -238,7 +249,8 @@ const byForLife = ({ prev, next }: JobStep) =>
   });
 
 /** A job that begins is written by the `began` that made it. */
-const byFromBegan = ({ prev, msg, next }: JobStep) => msg.type !== "began" || byNumber(next, prev.next)?.by === msg.by;
+const byFromBegan = ({ prev, msg, next }: JobStep) =>
+  msg.type !== "began" || byNumber(next, prev.next)?.by === msg.by;
 
 /** A stop is set only by `stopping`, on that job, and once set it never changes. */
 const stopOnce = ({ prev, msg, next }: JobStep) =>
@@ -257,7 +269,9 @@ const stopOnce = ({ prev, msg, next }: JobStep) =>
       return true;
     }
 
-    return msg.type === "stopping" && msg.n === j.n && now.stop.by === msg.by && now.stop.why === msg.why;
+    return (
+      msg.type === "stopping" && msg.n === j.n && now.stop.by === msg.by && now.stop.why === msg.why
+    );
   });
 
 describe("the laws of a job's writer", () => {
@@ -277,7 +291,10 @@ describe("the laws of a job's writer", () => {
       ...jobsMachine,
       update: {
         ...jobsMachine.update,
-        stopping: (s, m) => [{ ...s, jobs: s.jobs.map((j) => (j.n === m.n ? { ...j, by: m.by } : j)) }, []],
+        stopping: (s, m) => [
+          { ...s, jobs: s.jobs.map((j) => (j.n === m.n ? { ...j, by: m.by } : j)) },
+          [],
+        ],
       },
     };
     expect(() => propertyInvariant(planted, ctx, lists, byForLife, OPTS)).toThrow();

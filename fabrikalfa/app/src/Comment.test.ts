@@ -4,6 +4,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import {
   APP_ID,
   APP_ROUTE,
@@ -81,7 +82,11 @@ interface Setup {
   readonly tokenFields?: object;
   readonly tokenStatus?: number;
   readonly issue?: { readonly status: number; readonly body: unknown };
-  readonly comment?: { readonly status: number; readonly body: unknown; readonly location?: string };
+  readonly comment?: {
+    readonly status: number;
+    readonly body: unknown;
+    readonly location?: string;
+  };
   readonly events?: Array<string>;
 }
 
@@ -95,9 +100,12 @@ const world = (draw: Example, options: Setup = {}): World.World => ({
     }),
   env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
   answers: [
-    ...Law.answers({ appId: APP_ID, repository: draw.repository, installationToken: draw.token, host: "good" }).filter(
-      (answer) => answer.route !== TOKEN_ROUTE,
-    ),
+    ...Law.answers({
+      appId: APP_ID,
+      repository: draw.repository,
+      installationToken: draw.token,
+      host: "good",
+    }).filter((answer) => answer.route !== TOKEN_ROUTE),
     {
       route: TOKEN_ROUTE,
       reply: () =>
@@ -117,7 +125,10 @@ const world = (draw: Example, options: Setup = {}): World.World => ({
       route: ISSUE_ROUTE,
       reply: ({ params }) => {
         options.events?.push("lookup");
-        return json(options.issue?.body ?? { number: Number(params["issue_number"]) }, options.issue?.status ?? 200);
+        return json(
+          options.issue?.body ?? { number: Number(params["issue_number"]) },
+          options.issue?.status ?? 200,
+        );
       },
     },
     {
@@ -131,7 +142,9 @@ const world = (draw: Example, options: Setup = {}): World.World => ({
         if (options.comment?.location !== undefined) {
           return { ...reply, headers: { ...reply.headers, location: options.comment.location } };
         }
-        return reply.status === 429 ? { ...reply, headers: { ...reply.headers, "retry-after": "0" } } : reply;
+        return reply.status === 429
+          ? { ...reply, headers: { ...reply.headers, "retry-after": "0" } }
+          : reply;
       },
     },
   ],
@@ -169,10 +182,13 @@ const noMarks = (run: World.Run, draw: Example) => {
   const jwt = run.seen.flatMap(({ route, token }) =>
     APP_ROUTES.includes(route) && token !== undefined ? [token] : [],
   );
-  const marks = [draw.text, draw.token, draw.asker.token, privateMessage, ...jwt].flatMap(Law.encodings);
-  expect(World.leaks(run, marks, draw.keyWindows).length, "comment text, credentials or host diagnostics escaped").toBe(
-    0,
+  const marks = [draw.text, draw.token, draw.asker.token, privateMessage, ...jwt].flatMap(
+    Law.encodings,
   );
+  expect(
+    World.leaks(run, marks, draw.keyWindows).length,
+    "comment text, credentials or host diagnostics escaped",
+  ).toBe(0);
 };
 
 it.effect.prop(
@@ -187,7 +203,8 @@ it.effect.prop(
         const request = signed(draw);
         const run = yield* VariableLaw.sendTogether(setup, [request, request]);
         expect(tags(run)).toEqual([...kept, ...kept]);
-        const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> = JSON.parse(run.body);
+        const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> =
+          JSON.parse(run.body);
         expect(replies.map(({ status }) => status)).toEqual([200, 200]);
         const entries = records(run);
         expect(new Set(entries.map(({ id }) => id)).size).toBe(8);
@@ -211,7 +228,9 @@ it.effect.prop(
           });
         }
         expect(new Set(asks).size).toBe(2);
-        expect(events.filter((event) => ["Granted", "lookup", "post", "CommentWritten"].includes(event))).toEqual([
+        expect(
+          events.filter((event) => ["Granted", "lookup", "post", "CommentWritten"].includes(event)),
+        ).toEqual([
           "Granted",
           "lookup",
           "post",
@@ -228,8 +247,16 @@ it.effect.prop(
               route,
               ...Law.jwtProof(token, draw.pair.publicPem),
             })),
-        ).toEqual([...APP_ROUTES, ...APP_ROUTES].map((route) => ({ route, verified: true, issuer: String(APP_ID) })));
-        const wires = run.seen.filter(({ route }) => [ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE].includes(route));
+        ).toEqual(
+          [...APP_ROUTES, ...APP_ROUTES].map((route) => ({
+            route,
+            verified: true,
+            issuer: String(APP_ID),
+          })),
+        );
+        const wires = run.seen.filter(({ route }) =>
+          [ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE].includes(route),
+        );
         const path = `/repos/${draw.repository}/issues/${draw.number}`;
         const sent = [
           { route: ISSUE_ROUTE, path, body: "", token: draw.token },
@@ -242,8 +269,13 @@ it.effect.prop(
           { route: REVOKE_ROUTE, path: "/installation/token", body: "", token: draw.token },
         ];
         expect(wires).toEqual([...sent, ...sent]);
-        const asked = JSON.stringify({ repositories: [draw.repository.split("/")[1]], permissions: onlyIssues });
-        expect(run.seen.filter(({ route }) => route === TOKEN_ROUTE).map(({ body }) => body)).toEqual([asked, asked]);
+        const asked = JSON.stringify({
+          repositories: [draw.repository.split("/")[1]],
+          permissions: onlyIssues,
+        });
+        expect(
+          run.seen.filter(({ route }) => route === TOKEN_ROUTE).map(({ body }) => body),
+        ).toEqual([asked, asked]);
         noMarks(run, draw);
       }
     }),
@@ -263,7 +295,10 @@ it.effect.prop(
         { ...draw.input, actions: ["read"] },
         { ...draw.input, on: { ...draw.input.on, extra: true } },
         { ...draw.input, on: { ...draw.input.on, repository: "/invalid" } },
-        ...[0, -draw.number, draw.number + 0.5].map((number) => ({ ...draw.input, on: { ...draw.input.on, number } })),
+        ...[0, -draw.number, draw.number + 0.5].map((number) => ({
+          ...draw.input,
+          on: { ...draw.input.on, number },
+        })),
         ...["", " \u2003\u00a0\n"].map((text) => ({ ...draw.input, text })),
       ];
       const absentHash = Law.envOf(Law.keyAt(0).pkcs8, []);
@@ -274,7 +309,11 @@ it.effect.prop(
         { status: 401, request: { ...request, authorization: "Bearer two words" }, setup },
         { status: 401, request: { ...request, authorization: "Bearer wrong", body: "{" }, setup },
         { status: 401, request, setup: { ...setup, env: absentHash } },
-        { status: 401, request, setup: { ...setup, env: { ...absentHash, [draw.asker.binding]: "invalid" } } },
+        {
+          status: 401,
+          request,
+          setup: { ...setup, env: { ...absentHash, [draw.asker.binding]: "invalid" } },
+        },
         { status: 400, request: { ...request, body: "{" }, setup },
         ...invalid.map((input) => ({ status: 400, request: signed(draw, input), setup })),
       ];
@@ -296,7 +335,8 @@ it.effect.prop(
   (data) =>
     Effect.gen(function* () {
       const draw = example(data);
-      const holds = (action: Law.Action, repository: string) => Law.holds(draw.asker.name, action, repository);
+      const holds = (action: Law.Action, repository: string) =>
+        Law.holds(draw.asker.name, action, repository);
       const cases = [
         [holds("read", draw.repository), Law.FETCHER],
         [holds("comment", `${draw.repository}-other`), Law.FETCHER],
@@ -311,8 +351,14 @@ it.effect.prop(
         expect(records(run).map(({ body }) => body)).toEqual(
           index === 3
             ? [
-                expect.objectContaining({ for: expect.objectContaining({ permission: "comment" }), result: "allowed" }),
-                expect.objectContaining({ for: expect.objectContaining({ permission: "fetch" }), result: "refused" }),
+                expect.objectContaining({
+                  for: expect.objectContaining({ permission: "comment" }),
+                  result: "allowed",
+                }),
+                expect.objectContaining({
+                  for: expect.objectContaining({ permission: "fetch" }),
+                  result: "refused",
+                }),
               ]
             : [
                 expect.objectContaining({
@@ -337,7 +383,10 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       const setup = world(draw);
-      const unavailable = yield* write(draw, { ...setup, env: { [draw.asker.binding]: Law.sha256(draw.asker.token) } });
+      const unavailable = yield* write(draw, {
+        ...setup,
+        env: { [draw.asker.binding]: Law.sha256(draw.asker.token) },
+      });
       expect(unavailable.status).toBe(503);
       expect(routes(unavailable)).toEqual([]);
       expect(tags(unavailable)).toEqual(["Decided", "Decided", "GrantFailed"]);
@@ -355,13 +404,30 @@ it.effect.prop(
       const cases = [
         { tokenStatus: 403, reason: "host_refused" },
         { tokenStatus: 200, reason: "host_unreadable" },
-        { tokenFields: { permissions: { issues: "read", metadata: "read" } }, reason: "host_unreadable" },
-        { tokenFields: { permissions: { ...permissions, contents: "write" } }, reason: "host_unreadable" },
-        { tokenFields: { permissions: { ...permissions, contents: "read" } }, reason: "host_unreadable" },
-        { tokenFields: { permissions: { ...permissions, metadata: "write" } }, reason: "host_unreadable" },
-        { tokenFields: { repositories: [repositoryAnswer(`${draw.repository}-other`)] }, reason: "repositories" },
         {
-          tokenFields: { repositories: [draw.repository, `${draw.repository}-other`].map(repositoryAnswer) },
+          tokenFields: { permissions: { issues: "read", metadata: "read" } },
+          reason: "host_unreadable",
+        },
+        {
+          tokenFields: { permissions: { ...permissions, contents: "write" } },
+          reason: "host_unreadable",
+        },
+        {
+          tokenFields: { permissions: { ...permissions, contents: "read" } },
+          reason: "host_unreadable",
+        },
+        {
+          tokenFields: { permissions: { ...permissions, metadata: "write" } },
+          reason: "host_unreadable",
+        },
+        {
+          tokenFields: { repositories: [repositoryAnswer(`${draw.repository}-other`)] },
+          reason: "repositories",
+        },
+        {
+          tokenFields: {
+            repositories: [draw.repository, `${draw.repository}-other`].map(repositoryAnswer),
+          },
           reason: "repositories",
         },
         { tokenFields: { repository_selection: "all" }, reason: "host_unreadable" },
@@ -375,9 +441,9 @@ it.effect.prop(
           expect(foot(run)).toMatchObject({ why: { reason: each.reason } });
           expect(routes(run)).not.toContain(ISSUE_ROUTE);
           expect(routes(run)).not.toContain(COMMENT_ROUTE);
-          expect(run.seen.filter(({ route }) => route === REVOKE_ROUTE).map(({ token }) => token)).toEqual(
-            each.tokenStatus === 403 ? [] : [draw.token],
-          );
+          expect(
+            run.seen.filter(({ route }) => route === REVOKE_ROUTE).map(({ token }) => token),
+          ).toEqual(each.tokenStatus === 403 ? [] : [draw.token]);
         }
       }
     }),
@@ -394,7 +460,10 @@ it.effect.prop(
       const refused = (refused: string) => ({ reason: "host_refused", refused });
       const cases = [
         { issue: { status: 404, body: message }, why: refused("missing") },
-        { issue: { status: 200, body: { number: draw.number, pull_request: {} } }, why: refused("kind") },
+        {
+          issue: { status: 200, body: { number: draw.number, pull_request: {} } },
+          why: refused("kind"),
+        },
         { issue: { status: 200, body: { number: draw.number + 1 } }, why: refused("moved") },
         { issue: { status: 200, body: message }, why: { reason: "host_unreadable" } },
         { issue: { status: 502, body: message }, why: { reason: "host_unavailable" } },
@@ -417,9 +486,14 @@ it.effect.prop(
         expect(run.status, JSON.stringify(each)).toBe(502);
         expect(tags(run)).toEqual(kept);
         expect(JSON.parse(run.body)).toEqual({ records: records(run).map(({ body }) => body) });
-        expect(foot(run)).toMatchObject({ for: draw.input.on, result: { _tag: "Failed", why: each.why } });
+        expect(foot(run)).toMatchObject({
+          for: draw.input.on,
+          result: { _tag: "Failed", why: each.why },
+        });
         expect(routes(run).slice(4)).toEqual(
-          each.comment === undefined ? [ISSUE_ROUTE, REVOKE_ROUTE] : [ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE],
+          each.comment === undefined
+            ? [ISSUE_ROUTE, REVOKE_ROUTE]
+            : [ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE],
         );
         noMarks(run, draw);
       }
@@ -482,17 +556,27 @@ it.effect.prop(
       }
 
       const attempts: Array<unknown> = [];
-      const other = signed(draw, { ...draw.input, on: { ...draw.input.on, number: draw.number + 1 } });
+      const other = signed(draw, {
+        ...draw.input,
+        on: { ...draw.input.on, number: draw.number + 1 },
+      });
       const both = yield* VariableLaw.sendTogether(
-        { ...setup, mapLedger: loseWriteAcknowledgment(attempts, false, 2, draw.number, Unreachable) },
+        {
+          ...setup,
+          mapLedger: loseWriteAcknowledgment(attempts, false, 2, draw.number, Unreachable),
+        },
         [signed(draw), other],
         true,
       );
-      const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> = JSON.parse(both.body);
+      const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> = JSON.parse(
+        both.body,
+      );
       expect(replies.map(({ status }) => status)).toEqual([503, 200]);
       expect(attempts).toEqual([attempts[0], attempts[0]]);
       expect(new Set(records(both).map(({ id }) => id)).size).toBe(7);
-      expect(issueOf(records(both).find(({ type }) => type === "CommentWritten")?.body)).toBe(draw.number + 1);
+      expect(issueOf(records(both).find(({ type }) => type === "CommentWritten")?.body)).toBe(
+        draw.number + 1,
+      );
 
       const stalled = yield* Deferred.make<void>();
       const stopped = yield* World.within(
@@ -500,7 +584,10 @@ it.effect.prop(
           ...setup,
           mapClient: HttpClient.transform((response, request) =>
             request.method === "POST" && request.url.endsWith("/comments")
-              ? Effect.andThen(response, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+              ? Effect.andThen(
+                  response,
+                  Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never),
+                )
               : response,
           ),
         },
@@ -520,7 +607,9 @@ it.effect.prop(
           }),
       );
       expect(tags(stopped)).toEqual(kept);
-      expect(foot(stopped)).toMatchObject({ result: { _tag: "Failed", why: { reason: "write_may_have_applied" } } });
+      expect(foot(stopped)).toMatchObject({
+        result: { _tag: "Failed", why: { reason: "write_may_have_applied" } },
+      });
       expect(routes(stopped).slice(4)).toEqual([ISSUE_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]);
       noMarks(stopped, draw);
 
@@ -547,7 +636,9 @@ it.effect.prop(
           Effect.gen(function* () {
             const asking = yield* Effect.forkChild(World.requestIn(signed(draw)));
             yield* Effect.raceFirst(Deferred.await(closing), Effect.asVoid(Fiber.await(asking)));
-            const interrupting = yield* Effect.forkChild(Fiber.interrupt(asking), { startImmediately: true });
+            const interrupting = yield* Effect.forkChild(Fiber.interrupt(asking), {
+              startImmediately: true,
+            });
             yield* Deferred.succeed(release, undefined);
             yield* Fiber.join(interrupting);
           }),

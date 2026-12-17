@@ -46,10 +46,10 @@ A socket that cannot be reached, closes with a code other than 1000, or fails a 
 
 ## Close codes
 
-| Code         | Sent by                | When                                                                                                                  |
-| ------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 1000         | either end             | A normal close: the scope of a chain ended, or `connect` failed with the app's or the socket's failure.               |
-| 1006         | the platform           | The socket broke. The gateway's `closed` gets it on the platform's error event.                                       |
-| 1011         | the gateway            | A handler failed or died, a frame's count could not be written, or a socket the gateway does not know sent a message. |
-| 4000         | the client             | Transport refused the connection, `FormatError` or `NoSharedVersion`, or it stalled. The reason is the error's name.  |
-| 3000 to 4999 | the app                | Its own `connection.close`. A client may close with 1000 or this range only.                                          |
+| Code         | Sent by      | When                                                                                                                  |
+| ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 1000         | either end   | A normal close: the scope of a chain ended, or `connect` failed with the app's or the socket's failure.               |
+| 1006         | the platform | The socket broke. The gateway's `closed` gets it on the platform's error event.                                       |
+| 1011         | the gateway  | A handler failed or died, a frame's count could not be written, or a socket the gateway does not know sent a message. |
+| 4000         | the client   | Transport refused the connection, `FormatError` or `NoSharedVersion`, or it stalled. The reason is the error's name.  |
+| 3000 to 4999 | the app      | Its own `connection.close`. A client may close with 1000 or this range only.                                          |

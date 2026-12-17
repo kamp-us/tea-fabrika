@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { AnswerBody } from "../../asks/ask.ts";
 import { plans86b } from "../../asks/cases.ts";
 import type { Entry, Fact } from "../../asks/ledger.ts";
@@ -20,7 +21,11 @@ if (data === null) {
 }
 
 const planned: Fact = { type: "planned", plan, tickets: [ticket], data, problems: [] };
-const answered = (answer: AnswerBody): Fact => ({ type: "answered", id: planAskId(plan, 1), answer });
+const answered = (answer: AnswerBody): Fact => ({
+  type: "answered",
+  id: planAskId(plan, 1),
+  answer,
+});
 
 const stateOf = (facts: readonly Fact[]) =>
   planStateIn(foldLedger(facts.map((fact, i): Entry => ({ seq: i + 1, fact }))), ticket);

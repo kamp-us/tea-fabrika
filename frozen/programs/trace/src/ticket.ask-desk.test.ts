@@ -2,6 +2,7 @@ import { blindDraw, sealAsk } from "@kampus/pipeline/tickets/ask";
 import { closedAsks, Entry, Fact, fold } from "@kampus/pipeline/tickets/ticket";
 import { Effect, Schema } from "effect";
 import { describe, expect } from "vitest";
+
 import {
   AGENT,
   DRAFT,
@@ -74,10 +75,9 @@ describe("ask desk P22: trace reads the shared answer meaning", () => {
   );
 });
 
-const endings = Schema.Array(Schema.Literals(["waiting", "answered", "withdrawn", "replaced"])).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(8),
-);
+const endings = Schema.Array(
+  Schema.Literals(["waiting", "answered", "withdrawn", "replaced"]),
+).check(Schema.isMinLength(1), Schema.isMaxLength(8));
 
 /** Valid mixed histories, including the crash between withdrawing and replacing an old ask. */
 const history = async (ends: readonly string[], gap: number) => {
@@ -184,7 +184,9 @@ describe("ask desk round 24: trace waits agree with today's folded ticket", () =
         expect(folded.problems).toEqual([]);
         const ticket = folded.tickets[0]!;
         const closed = closedAsks(ticket.timeline);
-        const waiting = ticket.timeline.filter((e) => e.fact.type === "asked" && !closed.has(e.fact.ask));
+        const waiting = ticket.timeline.filter(
+          (e) => e.fact.type === "asked" && !closed.has(e.fact.ask),
+        );
         const lanes = lanesOf(ticket.timeline, NOW + (timeline.length + 10) * gap, Infinity);
         expect(lanes.some((l) => l.open)).toBe(waiting.length > 0);
       }

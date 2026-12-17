@@ -8,9 +8,9 @@ This plan covers `next/` only. Tracker ticket 1172, from the finding
 
 ```ts
 // Sketch. L10 checks every install by program and hash, and never waits for quiet.
-changed(program, hash);  // the one change a boot or a save owes this program: values and hash checked
-repeat(program, hash);   // same hash and source as the program's last change, inside its own rebuild
-settle();                // every Rolldown cycle delivered so far has an ended rebuild span: a count
+changed(program, hash); // the one change a boot or a save owes this program: values and hash checked
+repeat(program, hash); // same hash and source as the program's last change, inside its own rebuild
+settle(); // every Rolldown cycle delivered so far has an ended rebuild span: a count
 
 // Amendment 1 (owner ruling Q2): no clock in L10. An owed change is the install of the first
 // rebuild after Rolldown reports the save's change; only the test's own time limit backs it up.
@@ -186,7 +186,11 @@ type Values = readonly [shared: number, own: number]; // the fixture's `globalTh
 const last = new Map<string, Install>(); // program -> its last changed install
 
 // One install is a change or a repeat. Nothing is skipped.
-const account = Effect.fnUntraced(function* (seen: Seen, pending: Set<string>, want: (p: string) => Values) {
+const account = Effect.fnUntraced(function* (
+  seen: Seen,
+  pending: Set<string>,
+  want: (p: string) => Values,
+) {
   const before = last.get(seen.code.program);
   if (before !== undefined && seen.code.hash === before.hash) {
     // A repeat: Rolldown notified again, and the bytes did not change.
@@ -194,7 +198,10 @@ const account = Effect.fnUntraced(function* (seen: Seen, pending: Set<string>, w
     yield* inOwnRebuild(seen, "same");
     return;
   }
-  expect(pending.has(seen.code.program), "only a program the save reaches installs a changed hash").toBe(true);
+  expect(
+    pending.has(seen.code.program),
+    "only a program the save reaches installs a changed hash",
+  ).toBe(true);
   expect(seen.code.from).toBe(before === undefined ? "boot" : "watch");
   expect(seen.code.hash).toBe(yield* hash(seen.code.source));
   expect(fixtureValue(seen.code.source).facts[0]?.values).toEqual(want(seen.code.program));
@@ -206,10 +213,17 @@ const account = Effect.fnUntraced(function* (seen: Seen, pending: Set<string>, w
 // Each owed change has its own 3 s bound, which a repeat never renews.
 const owed = (programs: ReadonlyArray<string>, want: (p: string) => Values) => {
   const pending = new Set(programs);
-  return Effect.forEach(programs, () =>
-    takeUntilChanged(pending, want).pipe(
-      Effect.timeoutOrElse({ duration: "3 seconds", orElse: () => Effect.die(new Error("an owed install never came")) }),
-    ), { discard: true });
+  return Effect.forEach(
+    programs,
+    () =>
+      takeUntilChanged(pending, want).pipe(
+        Effect.timeoutOrElse({
+          duration: "3 seconds",
+          orElse: () => Effect.die(new Error("an owed install never came")),
+        }),
+      ),
+    { discard: true },
+  );
 };
 
 // Settled: every END delivered so far has an ended rebuild span. A count, not a quiet time.
@@ -277,26 +291,26 @@ those orders, not that run 2 had exactly that order.
 
 ### The other waits in this file (0036's "tests that share the cause")
 
-| Wait | Can it go red on a late or repeated install? | This plan |
-|---|---|---|
-| L10 boot and per-save `drain(b.installs, 3000)` | yes, the finding's two shapes | replaced |
-| L18 interruption: boot `drain(b.installs, 3000)` | no: nothing asserts on what it drained, and the run is cut either way | unchanged |
-| L18 interruption: the broken save's `failure` within 3 s | no: a bound on an owed fact, not a quiet window | unchanged |
-| First L17/L18 law: `drain(answers, 300)` after each `repeat` | no: each drained answer must be `same`, and a positive wait for every rebuild span to end follows | unchanged |
-| saveWalk: `drain(answers, 300)` after the late repeat | no: it follows a positive wait on the repeat's span, and every reply left over is checked at the end | unchanged |
+| Wait                                                         | Can it go red on a late or repeated install?                                                         | This plan |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- | --------- |
+| L10 boot and per-save `drain(b.installs, 3000)`              | yes, the finding's two shapes                                                                        | replaced  |
+| L18 interruption: boot `drain(b.installs, 3000)`             | no: nothing asserts on what it drained, and the run is cut either way                                | unchanged |
+| L18 interruption: the broken save's `failure` within 3 s     | no: a bound on an owed fact, not a quiet window                                                      | unchanged |
+| First L17/L18 law: `drain(answers, 300)` after each `repeat` | no: each drained answer must be `same`, and a positive wait for every rebuild span to end follows    | unchanged |
+| saveWalk: `drain(answers, 300)` after the late repeat        | no: it follows a positive wait on the repeat's span, and every reply left over is checked at the end | unchanged |
 
 After this change, `drain` is used only by the first L17/L18 law, saveWalk and L18.
 
 ## What L10 asserted, and what it asserts now
 
-| Assertion before | After | Narrower? |
-|---|---|---|
-| Boot: one `[program, boot]` pair per program, nothing else in 3 s of quiet | Each program installs exactly one changed hash at boot, `from: "boot"`, with values `[0, 0]` and a hash of its source. Any other boot install is an unchanged repeat in its own rebuild | The count "once" becomes "one change". This rests on 1542's approved boot-duplicate handling and the P15 permission. **Call, 85%: the lead's to approve, not the owner's** |
-| Save: the programs whose hash changed equal `reaches[file]` | Each reached program installs exactly one changed hash with the save's values. No unreached program installs a changed hash, at any point in the case | No: stronger. It adds an exact count, values and hash, and covers the whole case, not 3 s |
-| Save: every install is `from: "watch"` | kept | no |
-| Save: the programs that installed equal `reaches[file]` ("only they install") | An unreached program may install only an unchanged repeat: same hash and source, inside its own rebuild span. Rebuilds never outnumber delivered Rolldown cycles, and no unreached watcher reports a change for the saved file | **Yes: open question 1** |
-| The walk reaches shared, own and outside saves | kept | no |
-| Each wait: 3 s of quiet, renewed by any install | 3 s per owed change, never renewed by a repeat. `settle` and span ends use the file's existing 10 s bound for a started rebuild | No: never later than the old drain allowed, for any schedule |
+| Assertion before                                                              | After                                                                                                                                                                                                                          | Narrower?                                                                                                                                                                  |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Boot: one `[program, boot]` pair per program, nothing else in 3 s of quiet    | Each program installs exactly one changed hash at boot, `from: "boot"`, with values `[0, 0]` and a hash of its source. Any other boot install is an unchanged repeat in its own rebuild                                        | The count "once" becomes "one change". This rests on 1542's approved boot-duplicate handling and the P15 permission. **Call, 85%: the lead's to approve, not the owner's** |
+| Save: the programs whose hash changed equal `reaches[file]`                   | Each reached program installs exactly one changed hash with the save's values. No unreached program installs a changed hash, at any point in the case                                                                          | No: stronger. It adds an exact count, values and hash, and covers the whole case, not 3 s                                                                                  |
+| Save: every install is `from: "watch"`                                        | kept                                                                                                                                                                                                                           | no                                                                                                                                                                         |
+| Save: the programs that installed equal `reaches[file]` ("only they install") | An unreached program may install only an unchanged repeat: same hash and source, inside its own rebuild span. Rebuilds never outnumber delivered Rolldown cycles, and no unreached watcher reports a change for the saved file | **Yes: open question 1**                                                                                                                                                   |
+| The walk reaches shared, own and outside saves                                | kept                                                                                                                                                                                                                           | no                                                                                                                                                                         |
+| Each wait: 3 s of quiet, renewed by any install                               | 3 s per owed change, never renewed by a repeat. `settle` and span ends use the file's existing 10 s bound for a started rebuild                                                                                                | No: never later than the old drain allowed, for any schedule                                                                                                               |
 
 If the owner answers yes, the L10 title becomes "L10: a save changes the hash of exactly the
 programs whose bundle reaches the file, and any other install is an unchanged repeat from that
@@ -304,14 +318,14 @@ program's own rebuild". The pull request's mapping table carries the rename for 
 
 Which planted breaks each version keeps red (P1 to P6 live only on a scratch branch):
 
-| Product break | Old L10 | A rule of same hash and source only | This plan |
-|---|---|---|---|
-| P1 hash the entry file only | red | red | red |
-| P2 install every program on any rebuild ("push to every process") | red | green | red: span tie |
-| P3 build each cycle twice | green | green | red: rebuilds outnumber cycles |
-| P4 install the previous rebuild's build | red | red | red: values |
-| P5 watch an outside file (`addWatchFile` of `shared/unused.ts`) | red | green | red: change count |
-| P6 add a per-rebuild counter to the hash | green unless a repeat came | red only with a repeat | red: scenario case 1 |
+| Product break                                                     | Old L10                    | A rule of same hash and source only | This plan                      |
+| ----------------------------------------------------------------- | -------------------------- | ----------------------------------- | ------------------------------ |
+| P1 hash the entry file only                                       | red                        | red                                 | red                            |
+| P2 install every program on any rebuild ("push to every process") | red                        | green                               | red: span tie                  |
+| P3 build each cycle twice                                         | green                      | green                               | red: rebuilds outnumber cycles |
+| P4 install the previous rebuild's build                           | red                        | red                                 | red: values                    |
+| P5 watch an outside file (`addWatchFile` of `shared/unused.ts`)   | red                        | green                               | red: change count              |
+| P6 add a per-rebuild counter to the hash                          | green unless a repeat came | red only with a repeat              | red: scenario case 1           |
 
 ## One value traced through
 
@@ -342,14 +356,14 @@ can produce real file notifications, Rolldown's own `change` and `END` events, o
 They are not Mac-only: the proof runs on the Linux cloud box before the first review (0178's
 timing, 0594's routing), never on the owner's Mac.
 
-| Law | Kind | Generator or reason label | Plant that must turn it red |
-|---|---|---|---|
-| L10a. At boot each program installs exactly one changed hash, from `boot`, with values `[0, 0]` and a hash of its source; every other boot install is an unchanged repeat inside its own rebuild | test | fc.gen: the existing walk, 3 runs at fast depth and 20 runs at full depth, seed 119120 | Law: restore the old boot drain equality (scenario case 1 red). Product: P6 |
-| L10b. A save changes the hash of exactly the programs whose bundle reaches the file: one changed install each, carrying the save's values; no unreached program ever installs a changed hash | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth | P1, P4 |
-| L10c. Any other install is an unchanged repeat from its own program's rebuild: one install per `watch.rebuild` span of the same program, rebuilds never outnumber delivered Rolldown `END`s, and the watchers that report a change for a saved file number the programs that reach it | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth | Law: restore the old "only the programs that reach it install" check (scenario cases 2 and 3 red). Product: P2, P3, P5 |
-| L10d. A repeat never pays an owed change, and each owed change has its own 3 s bound that no repeat renews | test | scenario: case 4's held unchanged install, released after the write | Law: let any install of a pending program pay its owed change |
-| S1. The four repeat orders above are accounted for: boot repeat, repeat in an own save, repeat in an outside save, a held repeat released after the write | test | scenario: the wrapper's existing `repeat` and one `Deferred` gate, four fixed cases | Law: the old L10 assertions, applied to each case: case 1 shows run 2's shape |
-| saveWalk's value check also pins the shared element | test | fc.gen: saveWalk's existing walk, 3 runs at fast depth and 20 runs at full depth, unchanged | Product: 1542's stale-build plant, run once more |
+| Law                                                                                                                                                                                                                                                                                   | Kind | Generator or reason label                                                                   | Plant that must turn it red                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| L10a. At boot each program installs exactly one changed hash, from `boot`, with values `[0, 0]` and a hash of its source; every other boot install is an unchanged repeat inside its own rebuild                                                                                      | test | fc.gen: the existing walk, 3 runs at fast depth and 20 runs at full depth, seed 119120      | Law: restore the old boot drain equality (scenario case 1 red). Product: P6                                            |
+| L10b. A save changes the hash of exactly the programs whose bundle reaches the file: one changed install each, carrying the save's values; no unreached program ever installs a changed hash                                                                                          | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth                       | P1, P4                                                                                                                 |
+| L10c. Any other install is an unchanged repeat from its own program's rebuild: one install per `watch.rebuild` span of the same program, rebuilds never outnumber delivered Rolldown `END`s, and the watchers that report a change for a saved file number the programs that reach it | test | fc.gen: the same walk, 3 runs at fast depth and 20 runs at full depth                       | Law: restore the old "only the programs that reach it install" check (scenario cases 2 and 3 red). Product: P2, P3, P5 |
+| L10d. A repeat never pays an owed change, and each owed change has its own 3 s bound that no repeat renews                                                                                                                                                                            | test | scenario: case 4's held unchanged install, released after the write                         | Law: let any install of a pending program pay its owed change                                                          |
+| S1. The four repeat orders above are accounted for: boot repeat, repeat in an own save, repeat in an outside save, a held repeat released after the write                                                                                                                             | test | scenario: the wrapper's existing `repeat` and one `Deferred` gate, four fixed cases         | Law: the old L10 assertions, applied to each case: case 1 shows run 2's shape                                          |
+| saveWalk's value check also pins the shared element                                                                                                                                                                                                                                   | test | fc.gen: saveWalk's existing walk, 3 runs at fast depth and 20 runs at full depth, unchanged | Product: 1542's stale-build plant, run once more                                                                       |
 
 Kept unchanged: the first L17/L18 law, saveWalk's other checks, the R1 scenario and the L18
 interruption law. Kept in L10: the reached-module coverage and the generated walk.
@@ -391,19 +405,19 @@ it is.
 
 Read-only rows make ownership explicit. They authorize no edits.
 
-| File | Owner | Product lines expected | Work |
-|---|---|---:|---|
-| `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts` | tests | tests | Wrapper fields, L10's accounting and bounds, the scenario law, `fixtureValue`'s `values` and saveWalk's expectation |
-| `next/packages/libfabrika/src/node/dev/watch.ts` | build | 0 | Read-only product contract; product plants live only in a scratch worktree |
-| `next/packages/libfabrika/src/node/dev/internal/watcher.ts` | build | 0 | Read-only boot and failed-input phases |
-| `next/packages/libfabrika/src/node/build/build.ts` | build | 0 | Read-only build path and minify setting |
-| `next/packages/libfabrika/src/runtime/Code.ts` | build | 0 | Read-only install answer contract |
-| `next/packages/libfabrika/src/runtime/Built.ts` | build | 0 | Read-only `hash` |
-| `vitest.config.ts` | tests | 0 | Read-only runner limits |
-| `.agents/skills/lead/scripts/loosening.sh` | tests | 0 | Read-only law comparison, with the pull request's mapping table |
-| `docs/plan/quests/l10-boot-drain-PLAN.md` | lead | docs | Save, check and sign this plan |
-| `docs/plan/README.md` | lead | docs | Record the quest's result in "Where we are now" |
-| `field/runs/` | lead | records | Step rows, and the cloud proof row with every plant and trace |
+| File                                                                   | Owner | Product lines expected | Work                                                                                                                |
+| ---------------------------------------------------------------------- | ----- | ---------------------: | ------------------------------------------------------------------------------------------------------------------- |
+| `next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts` | tests |                  tests | Wrapper fields, L10's accounting and bounds, the scenario law, `fixtureValue`'s `values` and saveWalk's expectation |
+| `next/packages/libfabrika/src/node/dev/watch.ts`                       | build |                      0 | Read-only product contract; product plants live only in a scratch worktree                                          |
+| `next/packages/libfabrika/src/node/dev/internal/watcher.ts`            | build |                      0 | Read-only boot and failed-input phases                                                                              |
+| `next/packages/libfabrika/src/node/build/build.ts`                     | build |                      0 | Read-only build path and minify setting                                                                             |
+| `next/packages/libfabrika/src/runtime/Code.ts`                         | build |                      0 | Read-only install answer contract                                                                                   |
+| `next/packages/libfabrika/src/runtime/Built.ts`                        | build |                      0 | Read-only `hash`                                                                                                    |
+| `vitest.config.ts`                                                     | tests |                      0 | Read-only runner limits                                                                                             |
+| `.agents/skills/lead/scripts/loosening.sh`                             | tests |                      0 | Read-only law comparison, with the pull request's mapping table                                                     |
+| `docs/plan/quests/l10-boot-drain-PLAN.md`                              | lead  |                   docs | Save, check and sign this plan                                                                                      |
+| `docs/plan/README.md`                                                  | lead  |                   docs | Record the quest's result in "Where we are now"                                                                     |
+| `field/runs/`                                                          | lead  |                records | Step rows, and the cloud proof row with every plant and trace                                                       |
 
 If a product change turns out to be needed, the plan is amended, with its owner, before the build
 starts it.
@@ -540,7 +554,7 @@ budget for a real build measures the machine. Removing it removes the cause, whi
 
 ## Open questions
 
-1. *Answered yes by the owner, amendment 1.* **May L10 accept an install by a program the save does not reach, when it is an unchanged
+1. _Answered yes by the owner, amendment 1._ **May L10 accept an install by a program the save does not reach, when it is an unchanged
    repeat?** That means the same hash and source as that program's last change, made inside that
    program's own rebuild span, with no more rebuilds than Rolldown delivered cycles and no change
    report for the saved file from that program's watcher. A changed hash from an unreached program

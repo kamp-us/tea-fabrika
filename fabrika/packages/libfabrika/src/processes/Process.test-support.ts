@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { afterAll } from "@effect/vitest";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Effect from "effect/Effect";
@@ -14,8 +15,8 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
 import * as LedgerTransactionSql from "../ledger/LedgerTransactionSql.ts";
@@ -42,7 +43,10 @@ export const PIDS: ReadonlyArray<string> = [
   B,
   W,
   X,
-  ...Array.from({ length: 36 }, (_, n) => `process_0000000000e00800${Str.padStart(10, "0")(String(n + 4))}`),
+  ...Array.from(
+    { length: 36 },
+    (_, n) => `process_0000000000e00800${Str.padStart(10, "0")(String(n + 4))}`,
+  ),
 ];
 
 export const CODE = { program: "counter", hash: "build-a" };
@@ -118,7 +122,9 @@ export const INTERRUPTED = ExitReason.cases.crashed.make({ phase: "interrupted" 
 export const NOPROC = NoProc.make({});
 
 /** An error class as a program could throw it: an identifier, from one character to the bound. */
-export const fcErrorClass = fc.stringMatching(new RegExp(`^[A-Za-z_$][A-Za-z0-9_$]{0,${ERROR_CLASS_MAX - 1}}$`));
+export const fcErrorClass = fc.stringMatching(
+  new RegExp(`^[A-Za-z_$][A-Za-z0-9_$]{0,${ERROR_CLASS_MAX - 1}}$`),
+);
 
 /** Every schema-valid exit reason, the class lengths pushed to both edges of the bound. */
 export const fcExitReason: fc.Arbitrary<ExitReason> = fc.oneof(
@@ -169,7 +175,11 @@ export const fcBadReason = (reason: ExitReason): fc.Arbitrary<unknown> =>
     fc.constantFrom(...PHASES).map((phase) => raw("crashed", { phase, error: "" })),
     fc
       .integer({ min: ERROR_CLASS_MAX + 1, max: ERROR_CLASS_MAX + 64 })
-      .chain((n) => fc.constantFrom(...PHASES).map((phase) => raw("crashed", { phase, error: Str.repeat(n)("E") }))),
+      .chain((n) =>
+        fc
+          .constantFrom(...PHASES)
+          .map((phase) => raw("crashed", { phase, error: Str.repeat(n)("E") })),
+      ),
     fc.constantFrom(...PHASES).map((phase) => raw("crashed", { phase, error: 42 })),
   );
 
@@ -180,7 +190,13 @@ export const first = (id = "start:counter:1", name = "counter:1", code = CODE) =
   Start.cases.first.make({ id, name, code });
 
 export const again = (after: string, id = `restart:${after}`, code = CODE) =>
-  Start.cases.again.make({ id, name: "counter:1", after, reason: "restart", code } satisfies RestartRequest);
+  Start.cases.again.make({
+    id,
+    name: "counter:1",
+    after,
+    reason: "restart",
+    code,
+  } satisfies RestartRequest);
 
 // The temp folder is made on the first `storage()` call, never on import, so a plain test that
 // imports this file for its builders and never calls `storage()` touches no disk (0584).
@@ -279,9 +295,10 @@ export type Storage = ReturnType<typeof storage>;
 const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 
 export const data = (sql: Sql, bell = quiet) =>
-  Layer.mergeAll(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-    Layer.provide(bell),
-  );
+  Layer.mergeAll(
+    LedgerSql.layer(sql, { reader: "connection:test" }),
+    LedgerTransactionSql.layer(sql),
+  ).pipe(Layer.provide(bell));
 
 export const ids = (...values: ReadonlyArray<string>) => {
   let calls = 0;
@@ -300,12 +317,18 @@ export const ids = (...values: ReadonlyArray<string>) => {
   };
 };
 
-export const manager = (store: Storage, caller: Caller = brain(), next = ids(A, B, W, X).next, bell = quiet) =>
+export const manager = (
+  store: Storage,
+  caller: Caller = brain(),
+  next = ids(A, B, W, X).next,
+  bell = quiet,
+) =>
   ProcessManager.layer({ ...caller, by: BRAIN }, next).pipe(
     Layer.provideMerge(Mailbox.layer.pipe(Layer.provideMerge(data(store.sql, bell)))),
   );
 
-export const read = (stream: string) => Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, 0)));
+export const read = (stream: string) =>
+  Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, 0)));
 
 /** A registered name's lifecycle events, on the stream only the brain may write. */
 export const events = (name: string) => read(`processes/${name}`);

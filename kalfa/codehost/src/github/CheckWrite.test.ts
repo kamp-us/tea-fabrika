@@ -3,9 +3,17 @@ import { CommitId } from "@kalfa/git/CommitId";
 import * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
 import { Deferred, Effect, Fiber, Layer, Result, Schema } from "effect";
+
 import { failureWord, SEED, type World } from "../CodeHost.test-support.ts";
 import * as CheckWrite from "./CheckWrite.ts";
-import { failingAt, NEVER_WAIT, raw, recorded, sent, worlds } from "./CodeHostGitHub.test-support.ts";
+import {
+  failingAt,
+  NEVER_WAIT,
+  raw,
+  recorded,
+  sent,
+  worlds,
+} from "./CodeHostGitHub.test-support.ts";
 
 const RUNS = { arbitrary: { runs: 100, seed: SEED }, timeout: 60_000 };
 
@@ -52,8 +60,12 @@ const check = (scene: Scene, state: Case, id = scene.id) => ({
 
 type CheckJson = ReturnType<typeof check>;
 
-const page = (check_runs: ReadonlyArray<CheckJson>, total_count = check_runs.length) => ({ total_count, check_runs });
-const listed = (runs: ReadonlyArray<CheckJson>, total?: number) => GitHubTest.answer(List, () => page(runs, total));
+const page = (check_runs: ReadonlyArray<CheckJson>, total_count = check_runs.length) => ({
+  total_count,
+  check_runs,
+});
+const listed = (runs: ReadonlyArray<CheckJson>, total?: number) =>
+  GitHubTest.answer(List, () => page(runs, total));
 const posted = (run: CheckJson) => GitHubTest.answer(Post, () => run, { status: 201 });
 const patched = (run: CheckJson) => GitHubTest.answer(Patch, () => run);
 const word = (result: Result.Result<unknown, { readonly _tag: string }>) =>
@@ -64,7 +76,8 @@ const tryPost = (scene: Scene, next: Case) =>
     Effect.result(post(scene.repo, scene.commit, { name: scene.name, state: next.state })),
   );
 
-const over = (...answers: ReadonlyArray<GitHubTest.Answer>) => recorded(GitHubTest.layer(answers, NEVER_WAIT));
+const over = (...answers: ReadonlyArray<GitHubTest.Answer>) =>
+  recorded(GitHubTest.layer(answers, NEVER_WAIT));
 
 it.effect.prop(
   "G5 Check writes use one exact commit and name and preserve the host's run across every state",
@@ -93,20 +106,33 @@ it.effect.prop(
           params,
           body: { name: scene.name, head_sha: scene.commit, ...next.body },
         });
-        expect(created[1]?.body).toEqual({ name: scene.name, head_sha: scene.commit, ...next.body });
+        expect(created[1]?.body).toEqual({
+          name: scene.name,
+          head_sha: scene.commit,
+          ...next.body,
+        });
 
         for (const previous of cases) {
           const match = check(scene, previous);
           const otherName = { ...match, id: scene.id + 1, name: scene.name.toUpperCase() };
           const otherCommit = { ...match, id: scene.id + 2, head_sha: String(scene.otherCommit) };
-          const pages = GitHubTest.pages(List, [page([otherName], 3), page([otherCommit], 3), page([match, match], 3)]);
+          const pages = GitHubTest.pages(List, [
+            page([otherName], 3),
+            page([otherCommit], 3),
+            page([match, match], 3),
+          ]);
           const changed = yield* Effect.gen(function* () {
             const result = yield* tryPost(scene, next);
             expect(word(result)).toBe("answers");
             expect(Result.getOrThrow(result)).toEqual(expected);
             return yield* sent;
           }).pipe(Effect.provide(over(pages, posted(expected), patched(expected))));
-          expect(changed.map(({ route }) => route)).toEqual([List.route, List.route, List.route, Patch.route]);
+          expect(changed.map(({ route }) => route)).toEqual([
+            List.route,
+            List.route,
+            List.route,
+            Patch.route,
+          ]);
           for (const [index, request] of changed.slice(0, 3).entries()) {
             expect(request.params).toEqual({ ...params, ref: scene.commit });
             expect(request.query).toEqual({
@@ -123,7 +149,9 @@ it.effect.prop(
       }
 
       expect(reached).toEqual(
-        new Set(cases.flatMap((previous) => cases.map((next) => `${previous.state} -> ${next.state}`))),
+        new Set(
+          cases.flatMap((previous) => cases.map((next) => `${previous.state} -> ${next.state}`)),
+        ),
       );
     }),
   RUNS,
@@ -176,12 +204,19 @@ it.effect.prop(
       }
 
       for (const route of [List.route, Post.route, Patch.route] as const) {
-        const replies = [listed(route === Patch.route ? [existing] : []), posted(changed), patched(changed)];
+        const replies = [
+          listed(route === Patch.route ? [existing] : []),
+          posted(changed),
+          patched(changed),
+        ];
         const expectedRoutes = route === List.route ? [route] : [List.route, route];
         const wireFailures = [
           {
             label: "rate limited",
-            layer: GitHubTest.layer([raw(route, 403, "{}", { "retry-after": "100" }), ...replies], NEVER_WAIT),
+            layer: GitHubTest.layer(
+              [raw(route, 403, "{}", { "retry-after": "100" }), ...replies],
+              NEVER_WAIT,
+            ),
             expected: "HostUnavailable",
           },
           ...[false, true].map((mayHaveApplied) => ({
@@ -191,7 +226,8 @@ it.effect.prop(
               new GitHub.Unavailable({ cause: new Error(world.marker), mayHaveApplied }),
               replies,
             ),
-            expected: mayHaveApplied && route !== List.route ? "WriteMayHaveApplied" : "HostUnavailable",
+            expected:
+              mayHaveApplied && route !== List.route ? "WriteMayHaveApplied" : "HostUnavailable",
           })),
         ];
 
@@ -212,7 +248,9 @@ it.effect.prop(
           const route = update ? Patch.route : Post.route;
           yield* Effect.gen(function* () {
             const result = yield* tryPost(scene, next);
-            expect(word(result), `${route} returned the wrong ${field}`).toBe("WriteMayHaveApplied");
+            expect(word(result), `${route} returned the wrong ${field}`).toBe(
+              "WriteMayHaveApplied",
+            );
             expect((yield* sent).map((request) => request.route)).toEqual([List.route, route]);
           }).pipe(
             Effect.provide(
@@ -246,7 +284,10 @@ it.effect.prop(
           );
           expect(word(pending)).toBe("WriteMayHaveApplied");
           expect((yield* sent).map(({ route }) => route)).toEqual([List.route, Post.route]);
-          const done = yield* post(scene.repo, scene.commit, { name: scene.name, state: next.state });
+          const done = yield* post(scene.repo, scene.commit, {
+            name: scene.name,
+            state: next.state,
+          });
           expect(done).toEqual(changed);
           expect((yield* sent).map(({ route }) => route)).toEqual([
             List.route,
@@ -314,13 +355,18 @@ it.effect.prop(
             { startImmediately: true },
           );
           yield* Deferred.await(entered);
-          const two = yield* Effect.forkChild(post(scene.repo, scene.commit, { name: scene.name, state: next.state }), {
-            startImmediately: true,
-          });
+          const two = yield* Effect.forkChild(
+            post(scene.repo, scene.commit, { name: scene.name, state: next.state }),
+            {
+              startImmediately: true,
+            },
+          );
           expect(looked).toBe(1);
           expect((yield* sent).map(({ route }) => route)).toEqual([List.route, Post.route]);
           yield* Deferred.succeed(release, undefined);
-          expect(word(yield* Fiber.join(one))).toBe(firstWriteApplies ? "answers" : "HostRefused denied");
+          expect(word(yield* Fiber.join(one))).toBe(
+            firstWriteApplies ? "answers" : "HostRefused denied",
+          );
           expect(yield* Fiber.join(two)).toEqual(changed);
           expect((yield* sent).map(({ route }) => route)).toEqual([
             List.route,

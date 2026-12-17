@@ -13,8 +13,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { ParentText } from "../coordination/index.ts";
 import { ProgramLoader } from "./Entry.ts";
 import { Declaration, nodeExecution } from "./Execution.ts";
@@ -124,7 +124,10 @@ describe("P13 A7 split checking and update", () => {
         const accepted: Array<typeof Msg.Type> = [];
 
         for (const entropy of tape) {
-          const moves = accepted.length === 0 ? ["admit", "refuse", "invalid"] : ["admit", "refuse", "invalid", "fold"];
+          const moves =
+            accepted.length === 0
+              ? ["admit", "refuse", "invalid"]
+              : ["admit", "refuse", "invalid", "fold"];
           const move = moves[entropy % moves.length]!;
           const before = { checks, updates, views, wakes };
           coverage.add(move);
@@ -157,7 +160,12 @@ describe("P13 A7 split checking and update", () => {
           expect(admission).toEqual(
             Match.value(move).pipe(
               Match.when("invalid", () => ({ _tag: "invalid" })),
-              Match.when("refuse", () => ({ _tag: "refused", reason: "limit", now: current.count, most: 10 })),
+              Match.when("refuse", () => ({
+                _tag: "refused",
+                reason: "limit",
+                now: current.count,
+                most: 10,
+              })),
               Match.orElse(() => ({ _tag: "admitted" })),
             ),
           );
@@ -165,7 +173,9 @@ describe("P13 A7 split checking and update", () => {
           const composed = pure.step(current, msg);
 
           if (move !== "admit") {
-            expect(composed).toEqual(move === "invalid" ? { _tag: "refused", reason: "bad_msg" } : admission);
+            expect(composed).toEqual(
+              move === "invalid" ? { _tag: "refused", reason: "bad_msg" } : admission,
+            );
             expect(updates).toBe(before.updates);
 
             if (move === "invalid") {
@@ -210,16 +220,25 @@ const policies = fc
 
 type PolicyModel = { valid: boolean; checked: boolean; policy: Policy | undefined };
 
-type PolicyReal = { raw: Record<string, unknown>; checked: unknown; described: unknown | null; calls: string[] };
+type PolicyReal = {
+  raw: Record<string, unknown>;
+  checked: unknown;
+  described: unknown | null;
+  calls: string[];
+};
 
 const policyCheck = (value: unknown, policy: Policy | undefined) => {
-  const fields = Schema.decodeUnknownSync(Schema.Struct({ policy: Schema.optionalKey(Schema.Unknown) }))(value);
+  const fields = Schema.decodeUnknownSync(
+    Schema.Struct({ policy: Schema.optionalKey(Schema.Unknown) }),
+  )(value);
   expect(fields).toEqual(policy === undefined ? {} : { policy });
 };
 
 const corruptPolicy = (policy: Policy, field: number, n: number): object => {
   if (field < 18) {
-    const key = ["maxDeliveries", "intensity", "periodMs", "minMs", "maxMs", "resetAfterMs"][Math.floor(field / 3)]!;
+    const key = ["maxDeliveries", "intensity", "periodMs", "minMs", "maxMs", "resetAfterMs"][
+      Math.floor(field / 3)
+    ]!;
 
     const value = Match.value(field % 3).pipe(
       Match.when(0, () => 0),
@@ -227,7 +246,9 @@ const corruptPolicy = (policy: Policy, field: number, n: number): object => {
       Match.orElse(() => n + 0.5),
     );
 
-    return field < 9 ? { ...policy, [key]: value } : { ...policy, backoff: { ...policy.backoff, [key]: value } };
+    return field < 9
+      ? { ...policy, [key]: value }
+      : { ...policy, backoff: { ...policy.backoff, [key]: value } };
   }
 
   switch (field) {
@@ -245,22 +266,24 @@ const corruptPolicy = (policy: Policy, field: number, n: number): object => {
 it("P1: policy survives authoring, decoding and Node description, while malformed declarations fail", () => {
   const commands = fc.commands<PolicyModel, PolicyReal>(
     [
-      fc.option(policies, { nil: undefined }).map((policy): fc.Command<PolicyModel, PolicyReal> => ({
-        check: () => true,
-        run: (m, r) => {
-          delete r.raw.policy;
+      fc
+        .option(policies, { nil: undefined })
+        .map((policy): fc.Command<PolicyModel, PolicyReal> => ({
+          check: () => true,
+          run: (m, r) => {
+            delete r.raw.policy;
 
-          if (policy !== undefined) {
-            r.raw.policy = policy;
-          }
+            if (policy !== undefined) {
+              r.raw.policy = policy;
+            }
 
-          m.policy = policy;
-          m.valid = true;
-          m.checked = false;
-          r.described = null;
-        },
-        toString: () => `declare(${JSON.stringify(policy)})`,
-      })),
+            m.policy = policy;
+            m.valid = true;
+            m.checked = false;
+            r.described = null;
+          },
+          toString: () => `declare(${JSON.stringify(policy)})`,
+        })),
       fc
         .tuple(fc.integer({ min: 0, max: 21 }), fc.nat({ max: 100 }))
         .map(([field, n]): fc.Command<PolicyModel, PolicyReal> => ({
@@ -276,7 +299,8 @@ it("P1: policy survives authoring, decoding and Node description, while malforme
       fc
         .constantFrom("make", "makeEffect", "decode", "describe")
         .map((action): fc.Command<PolicyModel, PolicyReal> => ({
-          check: (m) => action === "make" || action === "makeEffect" || action === "decode" || m.checked,
+          check: (m) =>
+            action === "make" || action === "makeEffect" || action === "decode" || m.checked,
           run: (m, r) => {
             if (action === "make") {
               const construct = () => Reflect.apply(Program.make, Program, [r.raw]);
@@ -289,7 +313,9 @@ it("P1: policy survives authoring, decoding and Node description, while malforme
                 m.checked = true;
               }
             } else if (action === "makeEffect") {
-              const result = Effect.runSync(Effect.result(Reflect.apply(Program.makeEffect, Program, [r.raw])));
+              const result = Effect.runSync(
+                Effect.result(Reflect.apply(Program.makeEffect, Program, [r.raw])),
+              );
               expect(Result.isSuccess(result)).toBe(m.valid);
 
               if (Result.isSuccess(result)) {
@@ -306,7 +332,9 @@ it("P1: policy survives authoring, decoding and Node description, while malforme
                 ...(Rec.has(r.raw, "policy") ? { policy: r.raw.policy } : {}),
               };
 
-              const decoded = Schema.decodeUnknownResult(Program.schema)(m.checked ? r.checked : raw);
+              const decoded = Schema.decodeUnknownResult(Program.schema)(
+                m.checked ? r.checked : raw,
+              );
               expect(Result.isSuccess(decoded)).toBe(m.valid);
 
               if (Result.isSuccess(decoded)) {
@@ -414,29 +442,38 @@ const load = (raw: unknown) =>
 describe("Program.make authoring laws, fabrika/", () => {
   it("fills the load declaration from the machine without copying or wrapping it", () => {
     fc.assert(
-      fc.property(declarations, ({ fields, initial, modelSchema, msgSchema, description, personDescription }) => {
-        const p = Program.make({
-          ...fields,
-          inputs: { add: description, throw: { description: personDescription, personOnly: true } },
-        });
+      fc.property(
+        declarations,
+        ({ fields, initial, modelSchema, msgSchema, description, personDescription }) => {
+          const p = Program.make({
+            ...fields,
+            inputs: {
+              add: description,
+              throw: { description: personDescription, personOnly: true },
+            },
+          });
 
-        expect(p.machine).toBe(fields.machine);
-        expect(fields.machine.model).toBe(modelSchema);
-        expect(fields.machine.msg).toBe(msgSchema);
-        expect(p.state.schema).toBe(fields.machine.model);
-        expect(p.msg).toBe(fields.machine.msg);
-        expect(p.view.data).toBe(Schema.Json);
-        expect(p.inputs.add).toMatchObject({ _tag: "write", description, personOnly: false });
-        expect(p.inputs.throw).toMatchObject({
-          _tag: "write",
-          description: personDescription,
-          personOnly: true,
-        });
-        expect(p.inputs.add.schema).toBe(fields.machine.msg);
-        expect(p.inputs.throw.schema).toBe(fields.machine.msg);
-        expect(Result.isSuccess(Schema.decodeUnknownResult(Program.schema)(p))).toBe(true);
-        expect(load(p).init(null)).toMatchObject({ model: initial, view: { count: initial.count } });
-      }),
+          expect(p.machine).toBe(fields.machine);
+          expect(fields.machine.model).toBe(modelSchema);
+          expect(fields.machine.msg).toBe(msgSchema);
+          expect(p.state.schema).toBe(fields.machine.model);
+          expect(p.msg).toBe(fields.machine.msg);
+          expect(p.view.data).toBe(Schema.Json);
+          expect(p.inputs.add).toMatchObject({ _tag: "write", description, personOnly: false });
+          expect(p.inputs.throw).toMatchObject({
+            _tag: "write",
+            description: personDescription,
+            personOnly: true,
+          });
+          expect(p.inputs.add.schema).toBe(fields.machine.msg);
+          expect(p.inputs.throw.schema).toBe(fields.machine.msg);
+          expect(Result.isSuccess(Schema.decodeUnknownResult(Program.schema)(p))).toBe(true);
+          expect(load(p).init(null)).toMatchObject({
+            model: initial,
+            view: { count: initial.count },
+          });
+        },
+      ),
       parameters,
     );
   });
@@ -551,7 +588,9 @@ describe("Program.make authoring laws, fabrika/", () => {
         fc.property(declarations, change, ({ fields }, broken) => {
           const raw: unknown = { ...fields, ...broken };
           const p = Reflect.apply(Program.make, Program, [raw]);
-          expect(() => load(p).init(null)).toThrowError(expect.objectContaining({ reason: "load" }));
+          expect(() => load(p).init(null)).toThrowError(
+            expect.objectContaining({ reason: "load" }),
+          );
         }),
         parameters,
       );
@@ -648,7 +687,8 @@ describe("Program.make authoring laws, fabrika/", () => {
         expect(() => {
           checked = stepper(raw);
         }).not.toThrow();
-        const isLoadEffect = (u: unknown): u is Effect.Effect<unknown, unknown> => Effect.isEffect(u);
+        const isLoadEffect = (u: unknown): u is Effect.Effect<unknown, unknown> =>
+          Effect.isEffect(u);
         let result: Result.Result<unknown, unknown>;
 
         if (Result.isResult(checked)) {
@@ -673,12 +713,16 @@ describe("Program.make authoring laws, fabrika/", () => {
         expect(Result.isFailure(result)).toBe(true);
 
         if (Result.isFailure(result)) {
-          expect(Schema.isSchemaError(result.failure) || SchemaIssue.isIssue(result.failure)).toBe(true);
+          expect(Schema.isSchemaError(result.failure) || SchemaIssue.isIssue(result.failure)).toBe(
+            true,
+          );
         }
       }),
       {
         ...parameters,
-        examples: [[{ bug: "null module threw ProgramDown instead of a typed failure", raw: null }]],
+        examples: [
+          [{ bug: "null module threw ProgramDown instead of a typed failure", raw: null }],
+        ],
       },
     );
   });
@@ -724,14 +768,23 @@ describe("P11 program contract and p22 refusal", () => {
 
     fc.assert(
       fc.property(
-        fc.record({ n: fc.integer(), value: fc.integer(), at: fc.integer({ min: 0, max: 2 ** 40 }) }),
+        fc.record({
+          n: fc.integer(),
+          value: fc.integer(),
+          at: fc.integer({ min: 0, max: 2 ** 40 }),
+        }),
         ({ n, value, at }) => {
           const p = load(spec());
           const before = { count: 2, replies: 0 };
           const cmd = save({ n });
           const ok = save.ok(cmd, value, at);
           const err = save.err(cmd, Disk.make({}), at);
-          expect([ok._tag, ok.cmd._tag, err._tag, err.cmd._tag]).toEqual(["save_ok", "save", "save_err", "save"]);
+          expect([ok._tag, ok.cmd._tag, err._tag, err.cmd._tag]).toEqual([
+            "save_ok",
+            "save",
+            "save_err",
+            "save",
+          ]);
 
           for (const reply of [ok, err]) {
             expect(p.fold(before, reply)).toMatchObject({
@@ -779,7 +832,9 @@ describe("P11 program contract and p22 refusal", () => {
 
             const broken: unknown = { ...spec(), machine: { ...machine, cmds: [asyncSave] } };
             const p = load(broken);
-            expect(p.step({ count: 0, replies: 0 }, save.ok(save({ n: value }), value, 42))).toEqual({
+            expect(
+              p.step({ count: 0, replies: 0 }, save.ok(save({ n: value }), value, 42)),
+            ).toEqual({
               _tag: "refused",
               reason: "bad_msg",
             });
@@ -905,10 +960,14 @@ describe("P11 program contract and p22 refusal", () => {
                     add: () =>
                       part === "model"
                         ? [{ count: "bad", replies: 0 }, []]
-                        : [{ count: 1, replies: 0 }, part === "cmd" ? [{ ...save({ n: 0 }), n: "bad" }] : []],
+                        : [
+                            { count: 1, replies: 0 },
+                            part === "cmd" ? [{ ...save({ n: 0 }), n: "bad" }] : [],
+                          ],
                   },
                 },
-                view: part === "view" ? { data: Model, select: () => ({ count: "bad" }) } : spec().view,
+                view:
+                  part === "view" ? { data: Model, select: () => ({ count: "bad" }) } : spec().view,
               };
 
               expect(() => load(broken).step(value, add(1))).toThrowError(
@@ -929,7 +988,9 @@ describe("P11 program contract and p22 refusal", () => {
         [null, generated],
         (value) =>
           Effect.sync(() => {
-            expect(() => load(spec()).fold({ count: 0, replies: 0 }, { ...add(0), n: value })).toThrowError(
+            expect(() =>
+              load(spec()).fold({ count: 0, replies: 0 }, { ...add(0), n: value }),
+            ).toThrowError(
               expect.objectContaining({ _tag: "ProgramDown", reason: "saved_letter" }),
             );
           }),
@@ -947,11 +1008,15 @@ describe("P11 program contract and p22 refusal", () => {
         answer: (v: unknown) => v,
       }),
     ).toMatchObject({ _tag: "read" });
-    expect(decode({ _tag: "write", schema: Msg, description: "Add", personOnly: false })).toMatchObject({
+    expect(
+      decode({ _tag: "write", schema: Msg, description: "Add", personOnly: false }),
+    ).toMatchObject({
       _tag: "write",
       personOnly: false,
     });
-    expect(() => decode({ _tag: "read", schema: Msg, description: "bad", personOnly: true })).toThrow();
+    expect(() =>
+      decode({ _tag: "read", schema: Msg, description: "bad", personOnly: true }),
+    ).toThrow();
     expect(() =>
       decode({
         _tag: "write",
@@ -971,12 +1036,18 @@ describe("P11 program contract and p22 refusal", () => {
         (value) =>
           Effect.sync(() => {
             const decode = Schema.decodeUnknownResult(Write);
-            expect(decode({ _tag: "own", event: { _tag: "polled", changed: false } })).toMatchObject({
+            expect(
+              decode({ _tag: "own", event: { _tag: "polled", changed: false } }),
+            ).toMatchObject({
               _tag: "Success",
               success: { _tag: "own" },
             });
-            expect(Result.isFailure(decode({ _tag: "caused", event: { _tag: "saved" } }))).toBe(true);
-            expect(Result.isFailure(decode({ _tag: "caused", parent: value, event: { _tag: "saved" } }))).toBe(true);
+            expect(Result.isFailure(decode({ _tag: "caused", event: { _tag: "saved" } }))).toBe(
+              true,
+            );
+            expect(
+              Result.isFailure(decode({ _tag: "caused", parent: value, event: { _tag: "saved" } })),
+            ).toBe(true);
           }),
         { concurrency: 1, discard: true },
       ),
@@ -1001,27 +1072,33 @@ describe("P34 a program sets its own maxDeliveries, fabrika/", () => {
 
   it("p80 plant, drop or invent the program's limit: a generated limit 1 to 32 survives make, decode and load, and none stays none", () => {
     fc.assert(
-      fc.property(declarations, fc.option(fc.integer({ min: 1, max: 32 }), { nil: undefined }), ({ fields }, limit) => {
-        const raw = limit === undefined ? fields : withLimit(fields, limit);
+      fc.property(
+        declarations,
+        fc.option(fc.integer({ min: 1, max: 32 }), { nil: undefined }),
+        ({ fields }, limit) => {
+          const raw = limit === undefined ? fields : withLimit(fields, limit);
 
-        const own = (u: unknown) =>
-          Predicate.hasProperty(u, "maxDeliveries") && Rec.has(u, "maxDeliveries") ? u.maxDeliveries : undefined;
+          const own = (u: unknown) =>
+            Predicate.hasProperty(u, "maxDeliveries") && Rec.has(u, "maxDeliveries")
+              ? u.maxDeliveries
+              : undefined;
 
-        // @ts-expect-error raw is untrusted JavaScript, which the type refuses and this law feeds in on purpose
-        const p: unknown = Program.make(raw);
-        expect(own(p)).toBe(limit);
-        const decoded = Schema.decodeUnknownResult(Program.schema)(p);
-        expect(Result.isSuccess(decoded)).toBe(true);
+          // @ts-expect-error raw is untrusted JavaScript, which the type refuses and this law feeds in on purpose
+          const p: unknown = Program.make(raw);
+          expect(own(p)).toBe(limit);
+          const decoded = Schema.decodeUnknownResult(Program.schema)(p);
+          expect(Result.isSuccess(decoded)).toBe(true);
 
-        if (Result.isSuccess(decoded)) {
-          expect(own(decoded.success)).toBe(limit);
-        }
+          if (Result.isSuccess(decoded)) {
+            expect(own(decoded.success)).toBe(limit);
+          }
 
-        expect(own(load(p).program)).toBe(limit);
-        // @ts-expect-error raw is untrusted JavaScript, which the type refuses and this law feeds in on purpose
-        const effect: unknown = Effect.runSync(Program.makeEffect(raw));
-        expect(own(effect)).toBe(limit);
-      }),
+          expect(own(load(p).program)).toBe(limit);
+          // @ts-expect-error raw is untrusted JavaScript, which the type refuses and this law feeds in on purpose
+          const effect: unknown = Effect.runSync(Program.makeEffect(raw));
+          expect(own(effect)).toBe(limit);
+        },
+      ),
       { ...parameters, examples: [[fc.sample(declarations, { seed: SEED, numRuns: 1 })[0]!, 7]] },
     );
   });
@@ -1113,14 +1190,35 @@ const Callable = fc.constantFrom(...(Rec.keys(callables) as Array<keyof typeof c
 
 /** Where a machine's fields live and what they hold. */
 const MachineRecipe = fc.record({
-  container: fc.constantFrom("plain", "plain", "inherited", "array", "instance", "function", "null", "string"),
-  update: fc.constantFrom("table", "table", "array", "null", "function", "string", "missing", "inherited"),
+  container: fc.constantFrom(
+    "plain",
+    "plain",
+    "inherited",
+    "array",
+    "instance",
+    "function",
+    "null",
+    "string",
+  ),
+  update: fc.constantFrom(
+    "table",
+    "table",
+    "array",
+    "null",
+    "function",
+    "string",
+    "missing",
+    "inherited",
+  ),
   init: Callable,
   cmds: fc.constantFrom("given", "missing", "garbage", "number"),
   schemas: fc.constantFrom("own", "own", "inherited", "missing", "bad"),
-  extra: fc.option(fc.dictionary(fc.string({ maxLength: 4 }), fc.jsonValue({ maxDepth: 1 }), { maxKeys: 2 }), {
-    nil: undefined,
-  }),
+  extra: fc.option(
+    fc.dictionary(fc.string({ maxLength: 4 }), fc.jsonValue({ maxDepth: 1 }), { maxKeys: 2 }),
+    {
+      nil: undefined,
+    },
+  ),
 });
 
 type MachineRecipe = typeof MachineRecipe extends fc.Arbitrary<infer A> ? A : never;
@@ -1164,10 +1262,16 @@ const built = (r: MachineRecipe, base: typeof machine): object | null | string =
     case "inherited":
       return Object.create(Object.assign({}, inherited, own));
     case "array":
-      return Object.assign(Object.setPrototypeOf([], Object.assign(Object.create(Array.prototype), inherited)), own);
+      return Object.assign(
+        Object.setPrototypeOf([], Object.assign(Object.create(Array.prototype), inherited)),
+        own,
+      );
     case "instance":
       return Object.assign(
-        Object.setPrototypeOf(new Shaped(), Object.assign(Object.create(Shaped.prototype), inherited)),
+        Object.setPrototypeOf(
+          new Shaped(),
+          Object.assign(Object.create(Shaped.prototype), inherited),
+        ),
         own,
       );
     case "function":
@@ -1193,7 +1297,8 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
       fc.property(declarations, MachineRecipe, Callables, ({ fields }, recipe, fns) => {
         const m = built(recipe, fields.machine);
         const p = Program.make(fields);
-        const upgrades = fns.run === undefined ? [] : [{ name: "up", from: 1, run: callables[fns.run]() }];
+        const upgrades =
+          fns.run === undefined ? [] : [{ name: "up", from: 1, run: callables[fns.run]() }];
 
         const raw: unknown = {
           ...p,
@@ -1284,7 +1389,10 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
 
   it("D4: a getter- or proxy-backed machine sees the same reads, in order, and the same answer as the old guard", () => {
     const Read = fc.constantFrom("table", "table", "array", "null", "function", "string", "throw");
-    const Field = fc.record({ present: fc.boolean(), reads: fc.array(Read, { minLength: 1, maxLength: 3 }) });
+    const Field = fc.record({
+      present: fc.boolean(),
+      reads: fc.array(Read, { minLength: 1, maxLength: 3 }),
+    });
 
     const Backed = fc.record({
       kind: fc.constantFrom("proxy", "proxy", "getters"),
@@ -1358,12 +1466,16 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
             throw new Error("has");
           }
 
-          return Predicate.isString(key) && key in fields ? fields[key]!.present : Reflect.has(t, key);
+          return Predicate.isString(key) && key in fields
+            ? fields[key]!.present
+            : Reflect.has(t, key);
         },
         get: (t, key, receiver) => {
           trace.push(`get:${String(key)}`);
 
-          return Predicate.isString(key) && key in fields ? next(key) : Reflect.get(t, key, receiver);
+          return Predicate.isString(key) && key in fields
+            ? next(key)
+            : Reflect.get(t, key, receiver);
         },
       });
     };
@@ -1371,10 +1483,16 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
     const outcome = (run: () => Result.Result<unknown, unknown>) => {
       const ran = Result.try({ try: run, catch: () => "thrown" as const });
 
-      return Result.isFailure(ran) ? "thrown" : Result.isSuccess(ran.success) ? "accepted" : "refused";
+      return Result.isFailure(ran)
+        ? "thrown"
+        : Result.isSuccess(ran.success)
+          ? "accepted"
+          : "refused";
     };
 
-    const oldMachine = Schema.declare((u: unknown): u is unknown => oldIsSteps(u), { expected: "a tea machine" });
+    const oldMachine = Schema.declare((u: unknown): u is unknown => oldIsSteps(u), {
+      expected: "a tea machine",
+    });
     const seen = new Set<string>();
     fc.assert(
       fc.property(declarations, Backed, ({ fields }, b) => {
@@ -1382,7 +1500,9 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
         const old = outcome(() => Schema.decodeUnknownResult(oldMachine)(backed(b, before)));
         const after: Array<string> = [];
         const p = Program.make(fields);
-        const now = outcome(() => Schema.decodeUnknownResult(Program.schema)({ ...p, machine: backed(b, after) }));
+        const now = outcome(() =>
+          Schema.decodeUnknownResult(Program.schema)({ ...p, machine: backed(b, after) }),
+        );
         expect(after).toEqual(before);
         expect(now).toBe(old);
         seen.add(old);
@@ -1412,36 +1532,48 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
   it("D5: an authored program keeps the machine it was given, and refuses an equal-shaped replacement read later", () => {
     const seen = new Set<string>();
     fc.assert(
-      fc.property(declarations, fc.integer({ min: 1, max: 3 }), fc.boolean(), ({ fields }, cycle, effect) => {
-        // The first read gives the authored machine; later reads cycle through equal-shaped copies.
-        const copies = [fields.machine, { ...fields.machine }, { ...fields.machine }].slice(0, cycle);
-        let reads = 0;
-        const spec: Record<string, unknown> = { ...fields };
-        Object.defineProperty(spec, "machine", { enumerable: true, get: () => copies[reads++ % cycle] });
+      fc.property(
+        declarations,
+        fc.integer({ min: 1, max: 3 }),
+        fc.boolean(),
+        ({ fields }, cycle, effect) => {
+          // The first read gives the authored machine; later reads cycle through equal-shaped copies.
+          const copies = [fields.machine, { ...fields.machine }, { ...fields.machine }].slice(
+            0,
+            cycle,
+          );
+          let reads = 0;
+          const spec: Record<string, unknown> = { ...fields };
+          Object.defineProperty(spec, "machine", {
+            enumerable: true,
+            get: () => copies[reads++ % cycle],
+          });
 
-        const made = effect
-          ? Effect.runSyncExit(Reflect.apply(Program.makeEffect, Program, [spec]))
-          : Result.try({
-              try: (): ReturnType<typeof Program.make> => Reflect.apply(Program.make, Program, [spec]),
-              catch: () => null,
-            });
+          const made = effect
+            ? Effect.runSyncExit(Reflect.apply(Program.makeEffect, Program, [spec]))
+            : Result.try({
+                try: (): ReturnType<typeof Program.make> =>
+                  Reflect.apply(Program.make, Program, [spec]),
+                catch: () => null,
+              });
 
-        const value = Exit.isExit(made)
-          ? Exit.isSuccess(made)
-            ? made.value
-            : undefined
-          : Result.isSuccess(made)
-            ? made.success
-            : undefined;
+          const value = Exit.isExit(made)
+            ? Exit.isSuccess(made)
+              ? made.value
+              : undefined
+            : Result.isSuccess(made)
+              ? made.success
+              : undefined;
 
-        expect(value !== undefined).toBe(cycle === 1);
+          expect(value !== undefined).toBe(cycle === 1);
 
-        if (value !== undefined) {
-          expectMachine(value, fields.machine);
-        }
+          if (value !== undefined) {
+            expectMachine(value, fields.machine);
+          }
 
-        seen.add(`${cycle}:${effect}`);
-      }),
+          seen.add(`${cycle}:${effect}`);
+        },
+      ),
       parameters,
     );
     expect(seen.size).toBe(6);
@@ -1464,11 +1596,24 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
 
     const error = "error" in msg ? msg.error : undefined;
 
-    return typeof error === "object" && error !== null && "_tag" in error && typeof error._tag === "string";
+    return (
+      typeof error === "object" &&
+      error !== null &&
+      "_tag" in error &&
+      typeof error._tag === "string"
+    );
   };
 
   const Answer = fc.record({
-    container: fc.constantFrom("plain", "plain", "plain", "array", "instance", "inherited", "function"),
+    container: fc.constantFrom(
+      "plain",
+      "plain",
+      "plain",
+      "array",
+      "instance",
+      "inherited",
+      "function",
+    ),
     type: fc.constantFrom("save_ok", "save_ok", "save_err", "save_err", "", "other", 7, "missing"),
     cmd: fc.constantFrom("pending", "pending", "pending", "other", "missing", "untyped", "array"),
     at: fc.constantFrom<unknown>(
@@ -1483,7 +1628,17 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
       "inherited",
     ),
     value: fc.constantFrom<unknown>(3, 3, -1, "3", 1.5, "missing", "inherited"),
-    error: fc.constantFrom("tag", "tag", "empty", "number", "array", "function", "null", "inherited", "missing"),
+    error: fc.constantFrom(
+      "tag",
+      "tag",
+      "empty",
+      "number",
+      "array",
+      "function",
+      "null",
+      "inherited",
+      "missing",
+    ),
     extra: fc.option(fc.string({ maxLength: 3 }), { nil: undefined }),
     saved: fc.boolean(),
   });
@@ -1533,10 +1688,16 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
       case "plain":
         return Object.assign(Object.create(inherited), own);
       case "array":
-        return Object.assign(Object.setPrototypeOf([], Object.assign(Object.create(Array.prototype), inherited)), own);
+        return Object.assign(
+          Object.setPrototypeOf([], Object.assign(Object.create(Array.prototype), inherited)),
+          own,
+        );
       case "instance":
         return Object.assign(
-          Object.setPrototypeOf(new Shaped(), Object.assign(Object.create(Shaped.prototype), inherited)),
+          Object.setPrototypeOf(
+            new Shaped(),
+            Object.assign(Object.create(Shaped.prototype), inherited),
+          ),
           own,
         );
       case "inherited":
@@ -1584,7 +1745,9 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
           },
         });
 
-        const loaded = stepper(Program.make({ ...authoring(), machine: recorded, refuse: () => null }));
+        const loaded = stepper(
+          Program.make({ ...authoring(), machine: recorded, refuse: () => null }),
+        );
         expect(Result.isSuccess(loaded)).toBe(true);
 
         if (Result.isFailure(loaded)) {
@@ -1658,7 +1821,9 @@ describe("T737 Program guards keep acceptance and identity, fabrika/", () => {
           }
 
           seen.add(`${expected}:${a.container}`);
-          seen.add(`${expected}:at:${Predicate.isNumber(a.at) && !Number.isFinite(a.at) ? "nonfinite" : String(a.at)}`);
+          seen.add(
+            `${expected}:at:${Predicate.isNumber(a.at) && !Number.isFinite(a.at) ? "nonfinite" : String(a.at)}`,
+          );
           seen.add(`${expected}:error:${a.type === "save_err" ? a.error : "-"}`);
         }
       }),
@@ -1736,7 +1901,10 @@ describe("A-Wire: the runner reads a letter with the Msg's JSON codec, fabrika/"
         const execution = nodeExecution(program);
         const letter = Wire.old(x);
         const raw = Schema.decodeUnknownResult(Wire.PlainMsg)(letter);
-        expect(Result.isSuccess(raw) && same(raw.success, x), "the raw Msg decodes its own old letter").toBe(true);
+        expect(
+          Result.isSuccess(raw) && same(raw.success, x),
+          "the raw Msg decodes its own old letter",
+        ).toBe(true);
         expect(yield* execution.admit(letter), "admit").toBe(true);
         const start = yield* execution.init(null);
         expect(start._tag).toBe("stepped");
@@ -1772,7 +1940,11 @@ describe("Program watch: a program that monitors declares DOWN, fabrika/", () =>
 
   /** Cmds a program may declare beside the watch: `monitor` and `demonitor` by their built-in names. */
   const named = (name: string) =>
-    Cmd.make(name, { input: Schema.Struct({ name: Schema.String }), ok: Schema.Json, err: ["refused"] });
+    Cmd.make(name, {
+      input: Schema.Struct({ name: Schema.String }),
+      ok: Schema.Json,
+      err: ["refused"],
+    });
 
   const CMDS = ["monitor", "demonitor", "send", "save"] as const;
 
@@ -1842,14 +2014,18 @@ describe("Program watch: a program that monitors declares DOWN, fabrika/", () =>
           seen.add(`${monitors}:${declared}`);
 
           // The refusal a load gives, or none when it loads: ProgramDown `load`, with a cause naming the port.
-          const down = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
+          const down = Exit.isFailure(exit)
+            ? Option.getOrUndefined(Cause.findErrorOption(exit.cause))
+            : undefined;
 
           const refusal = Exit.isSuccess(exit)
             ? "loads"
             : {
                 error: Predicate.hasProperty(down, "_tag") ? down._tag : "none",
                 reason: Predicate.hasProperty(down, "reason") ? down.reason : "none",
-                names: Str.includes("DOWN")(String(Predicate.hasProperty(down, "cause") ? down.cause : down)),
+                names: Str.includes("DOWN")(
+                  String(Predicate.hasProperty(down, "cause") ? down.cause : down),
+                ),
               };
 
           expect(refusal, `M11: ${label}`).toEqual(

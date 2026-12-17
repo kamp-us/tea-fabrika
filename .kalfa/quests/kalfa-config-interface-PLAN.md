@@ -19,11 +19,14 @@ code.
 
 ```ts
 // The whole idea, a sketch. Nothing here was type-checked.
-interface Point { readonly x: number; readonly y: number }
-type Spot = { readonly x: number; readonly y: number }
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+type Spot = { readonly x: number; readonly y: number };
 
-Setting.make("plain.point", Point)   // today: does not compile, and no law says so
-Setting.make("plain.spot", Spot)     // today: compiles
+Setting.make("plain.point", Point); // today: does not compile, and no law says so
+Setting.make("plain.spot", Spot); // today: compiles
 
 // after: T6 holds the first under @ts-expect-error, the second in `plain`, and
 // Setting.NotPlain<Point> is exactly Point. A plant that accepts an interface of plain fields
@@ -134,17 +137,17 @@ functions are never called, as today.
 
 **Every way the value can be typed** (the plan rule for a type derived from a value):
 
-| Way | Line | Law |
-|---|---|---|
-| no type arguments, the schema annotated as `Schema.Codec<Point>` | `plain.point` | T6a |
-| explicit type arguments | `plain.typed` | T6a |
-| an optional key | `plain.corner` | T6a |
-| a union with an interface in it | `plain.either` | T6a |
-| nested in a record | `plain.at`, and the `NotPlain` pin | T6a, T6b |
-| a class made by `Schema.Opaque` | `plain.person` | T6a |
-| the same fields as a `type` | `plain.spot`, and its pin | T6c |
-| `undefined` with `exactOptionalPropertyTypes` off | not reachable: the repo's base tsconfig turns it on (line 8) | none |
-| a widened type, `Schema.Codec<object>` | not an interface; see Findings 2 | none |
+| Way                                                              | Line                                                         | Law      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------ | -------- |
+| no type arguments, the schema annotated as `Schema.Codec<Point>` | `plain.point`                                                | T6a      |
+| explicit type arguments                                          | `plain.typed`                                                | T6a      |
+| an optional key                                                  | `plain.corner`                                               | T6a      |
+| a union with an interface in it                                  | `plain.either`                                               | T6a      |
+| nested in a record                                               | `plain.at`, and the `NotPlain` pin                           | T6a, T6b |
+| a class made by `Schema.Opaque`                                  | `plain.person`                                               | T6a      |
+| the same fields as a `type`                                      | `plain.spot`, and its pin                                    | T6c      |
+| `undefined` with `exactOptionalPropertyTypes` off                | not reachable: the repo's base tsconfig turns it on (line 8) | none     |
+| a widened type, `Schema.Codec<object>`                           | not an interface; see Findings 2                             | none     |
 
 **The run-time guard.** Decision 0089's check at group make (B17 in `.kalfa/quests/kalfa-config-declare-PLAN.md`)
 accepts a value whose type was an interface, and that is right: decoded by a `Schema.Struct`, it is a plain object at run
@@ -177,12 +180,12 @@ class letter is needed, since no generator draws.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| T6a, an interface is refused: each of `plain.point`, `plain.typed`, `plain.corner`, `plain.at`, `plain.either` and `plain.person` is a line under its own `@ts-expect-error` in `notPlain`, and the compile of `kalfa/config/src/SettingGroup.types.test.ts` has no TS2578 | type | type | (f) test `T extends object` at the record line: all six lines compile, their directives are unused, tsc red (the `Date` and `Map` lines and the `NotPlain<Date>` pin likely go red too, since a method walks to `never`); (g) before the last `: T`, add `T extends object ? (T extends (...args: ReadonlyArray<any>) => unknown ? T : [{ [K in keyof T]-?: NotPlain<T[K], Seen \| T> }[keyof T]] extends [never] ? never : T) : T`: all six lines compile, tsc red, and every line of today's T6 stays as it is (the call at the top); (a) type `make`'s schema as `C` again: all six compile, tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| T6b, the interface is named: `Setting.NotPlain<Point>` is exactly `Point`, and `Setting.NotPlain<{ readonly at: Point; readonly n: number }>` is exactly `Point` | type | type | (g): both answer `never`, the two `toEqualTypeOf` lines fail, tsc red; (e) answer `T` whole at the record line: the record pin answers the whole record, tsc red | kalfa/config/src/SettingGroup.types.test.ts |
-| T6c, a `type` with the same fields is accepted: `Setting.make("plain.spot", Spot)` compiles in `plain`, and `Setting.NotPlain<Spot>` is exactly `never` | type | type | (h) drop the record line, so every record falls to the last branch: `plain.spot` does not compile and its pin answers `Spot`, tsc red (`plain.pair`, `plain.table` and others go red too) | kalfa/config/src/SettingGroup.types.test.ts |
-| O1, nothing else changes: T1 to T5, T7, T9, FO6, SN11, SN12 and X4, and today's T6 lines, stay green with no edit | type | pinned: the laws named, unchanged | (already planted) | kalfa/config/src/SettingGroup.types.test.ts |
+| Law                                                                                                                                                                                                                                                                        | Kind (lint, type or test?) | Generator                         | Plant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Where                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| T6a, an interface is refused: each of `plain.point`, `plain.typed`, `plain.corner`, `plain.at`, `plain.either` and `plain.person` is a line under its own `@ts-expect-error` in `notPlain`, and the compile of `kalfa/config/src/SettingGroup.types.test.ts` has no TS2578 | type                       | type                              | (f) test `T extends object` at the record line: all six lines compile, their directives are unused, tsc red (the `Date` and `Map` lines and the `NotPlain<Date>` pin likely go red too, since a method walks to `never`); (g) before the last `: T`, add `T extends object ? (T extends (...args: ReadonlyArray<any>) => unknown ? T : [{ [K in keyof T]-?: NotPlain<T[K], Seen \| T> }[keyof T]] extends [never] ? never : T) : T`: all six lines compile, tsc red, and every line of today's T6 stays as it is (the call at the top); (a) type `make`'s schema as `C` again: all six compile, tsc red | kalfa/config/src/SettingGroup.types.test.ts |
+| T6b, the interface is named: `Setting.NotPlain<Point>` is exactly `Point`, and `Setting.NotPlain<{ readonly at: Point; readonly n: number }>` is exactly `Point`                                                                                                           | type                       | type                              | (g): both answer `never`, the two `toEqualTypeOf` lines fail, tsc red; (e) answer `T` whole at the record line: the record pin answers the whole record, tsc red                                                                                                                                                                                                                                                                                                                                                                                                                                        | kalfa/config/src/SettingGroup.types.test.ts |
+| T6c, a `type` with the same fields is accepted: `Setting.make("plain.spot", Spot)` compiles in `plain`, and `Setting.NotPlain<Spot>` is exactly `never`                                                                                                                    | type                       | type                              | (h) drop the record line, so every record falls to the last branch: `plain.spot` does not compile and its pin answers `Spot`, tsc red (`plain.pair`, `plain.table` and others go red too)                                                                                                                                                                                                                                                                                                                                                                                                               | kalfa/config/src/SettingGroup.types.test.ts |
+| O1, nothing else changes: T1 to T5, T7, T9, FO6, SN11, SN12 and X4, and today's T6 lines, stay green with no edit                                                                                                                                                          | type                       | pinned: the laws named, unchanged | (already planted)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | kalfa/config/src/SettingGroup.types.test.ts |
 
 **Lint, type or test?** Whether a call compiles is something only the compiler sees: type. No lint rule could tell an
 interface from a class at a call site any better than the type does. No run-time law: a value typed by an interface is
@@ -194,10 +197,10 @@ host-only, and no `.integration.` file is touched. Every law runs on every pull 
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/config/src/SettingGroup.types.test.ts | tests | tests | T6a to T6c: about 45 lines in the T6 section and two plant lines after line 34 |
-| .kalfa/quests/kalfa-config-interface-PLAN.md | lead | docs | this plan |
+| File                                         | Owner | Product lines expected | Change                                                                         |
+| -------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------ |
+| kalfa/config/src/SettingGroup.types.test.ts  | tests | tests                  | T6a to T6c: about 45 lines in the T6 section and two plant lines after line 34 |
+| .kalfa/quests/kalfa-config-interface-PLAN.md | lead  | docs                   | this plan                                                                      |
 
 **The overlap with https://github.com/kamp-us/tea-fabrika/pull/2319** (ticket 1995, branch
 `fabrikalfa/kalfa-config-refusals`): it changes the same test file, in three places: two plant lines inserted after

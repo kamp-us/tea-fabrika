@@ -5,6 +5,7 @@
  */
 import { ConfigProvider, Effect, Exit, FileSystem, Path } from "effect";
 import type * as PlatformError from "effect/PlatformError";
+
 import type * as Setting from "../Declaration.ts";
 import * as change from "./change.ts";
 import type { Reader } from "./check.ts";
@@ -24,12 +25,22 @@ interface Call {
 }
 
 /** The one error of a disk call: the file's own name, or another's (its lock file), of the same kind, and the closing sentence that says the file was not changed. */
-const fail = (call: Call, reason: "read" | "write", text: string, cause?: unknown, name = call.name) =>
-  stop(call.app, reason, text, inFile(call.file, name), cause, `${call.name} was not changed.`);
+const fail = (
+  call: Call,
+  reason: "read" | "write",
+  text: string,
+  cause?: unknown,
+  name = call.name,
+) => stop(call.app, reason, text, inFile(call.file, name), cause, `${call.name} was not changed.`);
 
 /** Why a write failed, as a sentence: a folder that is not there is the one reason a person can fix at once. */
 const unwritten = (call: Call, cause: PlatformError.PlatformError) =>
-  fail(call, "write", cause.reason._tag === "NotFound" ? "its folder is not there." : "could not be written.", cause);
+  fail(
+    call,
+    "write",
+    cause.reason._tag === "NotFound" ? "its folder is not there." : "could not be written.",
+    cause,
+  );
 
 /** The folder this call made: its path, or none when the folder was there already, or there is none to make. */
 type Made = string | undefined;
@@ -41,7 +52,9 @@ const folder = (fs: FileSystem.FileSystem, call: Call, path: string | undefined)
     : fs.makeDirectory(path).pipe(
         Effect.as<Made>(path),
         Effect.catchTag("PlatformError", (cause) =>
-          cause.reason._tag === "AlreadyExists" ? Effect.undefined : Effect.fail(unwritten(call, cause)),
+          cause.reason._tag === "AlreadyExists"
+            ? Effect.undefined
+            : Effect.fail(unwritten(call, cause)),
         ),
       );
 
@@ -76,34 +89,42 @@ const nothing = (call: Call) => call.edit("", call.names).pipe(Effect.as(false))
 const take = (fs: FileSystem.FileSystem, call: Call, lock: string, canRetry: boolean) =>
   fs.writeFileString(lock, "", { flag: "wx" }).pipe(
     Effect.as(true),
-    Effect.catchTag("PlatformError", (cause): Effect.Effect<boolean, SettingsError | PlatformError.PlatformError> => {
-      switch (cause.reason._tag) {
-        case "AlreadyExists":
-          return Effect.fail(
-            fail(
-              call,
-              "write",
-              "another change is under way, or an earlier one stopped before it finished. If none is running, remove this file.",
-              cause,
-              `${call.name}.lock`,
-            ),
-          );
-        case "NotFound":
-          return canRetry
-            ? Effect.fail(cause)
-            : call.kind === "remove"
-              ? nothing(call)
-              : Effect.fail(unwritten(call, cause));
-        default:
-          return Effect.fail(unwritten(call, cause));
-      }
-    }),
+    Effect.catchTag(
+      "PlatformError",
+      (cause): Effect.Effect<boolean, SettingsError | PlatformError.PlatformError> => {
+        switch (cause.reason._tag) {
+          case "AlreadyExists":
+            return Effect.fail(
+              fail(
+                call,
+                "write",
+                "another change is under way, or an earlier one stopped before it finished. If none is running, remove this file.",
+                cause,
+                `${call.name}.lock`,
+              ),
+            );
+          case "NotFound":
+            return canRetry
+              ? Effect.fail(cause)
+              : call.kind === "remove"
+                ? nothing(call)
+                : Effect.fail(unwritten(call, cause));
+          default:
+            return Effect.fail(unwritten(call, cause));
+        }
+      },
+    ),
   );
 
 /**
  * Runs the edit on the file's text under the lock: the answer goes into the lock, and one rename puts the lock over the file. Answers whether the file changed. An answer equal to the old text leaves the file alone.
  */
-const replace = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, call: Call, real: string, lock: string) {
+const replace = Effect.fnUntraced(function* (
+  fs: FileSystem.FileSystem,
+  call: Call,
+  real: string,
+  lock: string,
+) {
   const old = yield* contents(
     call.app,
     { path: real, name: call.name, file: call.file },
@@ -155,7 +176,8 @@ const onDisk = Effect.fnUntraced(function* (call: Call, place: Place) {
   const lock = `${real}.lock`;
 
   const allowedFolder = call.kind === "set" ? place.folder : undefined;
-  const lockParentMatches = allowedFolder !== undefined && (yield* Path.Path).dirname(lock) === allowedFolder;
+  const lockParentMatches =
+    allowedFolder !== undefined && (yield* Path.Path).dirname(lock) === allowedFolder;
 
   // On failure, each attempt releases only what it acquired, lock before folder, before any retry.
   const attempt = Effect.acquireUseRelease(
@@ -171,11 +193,15 @@ const onDisk = Effect.fnUntraced(function* (call: Call, place: Place) {
                 .pipe(Effect.ignore({ log: "Warn", message: `${call.name}.lock was not removed.` }))
             : Effect.void,
       ),
-    (made, exit) => (made !== undefined && Exit.isFailure(exit) ? unmake(fs, call, made) : Effect.void),
+    (made, exit) =>
+      made !== undefined && Exit.isFailure(exit) ? unmake(fs, call, made) : Effect.void,
   );
 
   return yield* attempt.pipe(
-    Effect.retry({ times: 1, while: (cause) => cause._tag === "PlatformError" && cause.reason._tag === "NotFound" }),
+    Effect.retry({
+      times: 1,
+      while: (cause) => cause._tag === "PlatformError" && cause.reason._tag === "NotFound",
+    }),
     Effect.catchTag("PlatformError", (cause) => Effect.fail(unwritten(call, cause))),
   );
 });
@@ -189,10 +215,18 @@ export interface Located {
 /**
  * Finds both files as the start does and picks the one a call is about, named as a write names it: `.<app>/<app>.toml`, `~/.<app>/<app>.toml` or `$<APP>_HOME/<app>.toml`. No file is known before the environment is read, so a failure to read it ends `The <file> configuration was not changed.`
  */
-export const locate = Effect.fnUntraced(function* (app: string, format: Format, file: Setting.File, repo: string) {
+export const locate = Effect.fnUntraced(function* (
+  app: string,
+  format: Format,
+  file: Setting.File,
+  repo: string,
+) {
   const provider = yield* ConfigProvider.ConfigProvider;
   const closing = `The ${file === "repo" ? "repo" : "user"} configuration was not changed.`;
-  const found = { repo: yield* repoPlace(app, format, repo), user: yield* userPlace(app, format, provider, closing) };
+  const found = {
+    repo: yield* repoPlace(app, format, repo),
+    user: yield* userPlace(app, format, provider, closing),
+  };
   const names = { repo: found.repo.name, user: found.user.name };
   // A file name cast past the types reaches the user configuration, never a key that `Object` holds.
   const place = file === "repo" ? found.repo : found.user;
@@ -203,9 +237,17 @@ export const locate = Effect.fnUntraced(function* (app: string, format: Format, 
 /**
  * One disk call: changes the file `found` names. Annotates the current span with whether the text changed.
  */
-const write = Effect.fnUntraced(function* (app: string, found: Located, kind: "set" | "remove", edit: Call["edit"]) {
+const write = Effect.fnUntraced(function* (
+  app: string,
+  found: Located,
+  kind: "set" | "remove",
+  edit: Call["edit"],
+) {
   const { names, place } = found;
-  const changed = yield* onDisk({ app, kind, file: place.file, name: place.name, names, edit }, place);
+  const changed = yield* onDisk(
+    { app, kind, file: place.file, name: place.name, names, edit },
+    place,
+  );
 
   yield* Effect.annotateCurrentSpan("kalfa.config.changed", changed);
 });

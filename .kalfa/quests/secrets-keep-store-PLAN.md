@@ -118,17 +118,17 @@ key": add that it is kept with the store it came from, and that only the keeping
 Found with `rg -n "keep: \(|\.keep\(" kalfa/secrets/src` and `rg -n "PublicKeys\.of|PublicKeys\.PublicKeys," --glob
 '!**/node_modules/**'`. No package outside `kalfa/secrets` implements or calls `PublicKeys`.
 
-| File | Line | Kind | Change |
-| --- | --- | --- | --- |
-| `src/internal/use.ts` | 179, 289, 335 | caller | pass `store` |
-| `src/LedgerSlots.ts` | 187 (`strict`), 335 to 350 (`keeping`) | implementer | take `store` |
-| `src/MemoryStore.ts` | 265 | implementer | take and ignore `store` |
-| `src/Sign.test-support.ts` | 259 | fake | `(name, _store, key)` |
-| `src/Generate.test-support.ts` | 136 | fake | `(name, _store, key)` |
-| `src/SignRace.test.ts` | 78 | fake | `(name, _store, key)` |
-| `src/GenerateRace.test.ts` | 70 to 76 | fake wrapping `inner.keep` | take and pass `store` |
-| `src/MemoryStore.test.ts` | 334, 353 | caller | pass `MemoryStore.store.id` (or `"memory"`, decoded) |
-| `src/LedgerKeeping.test.ts` | 107 | `keep: inner.keep` | none: it passes the function through |
+| File                           | Line                                   | Kind                       | Change                                               |
+| ------------------------------ | -------------------------------------- | -------------------------- | ---------------------------------------------------- |
+| `src/internal/use.ts`          | 179, 289, 335                          | caller                     | pass `store`                                         |
+| `src/LedgerSlots.ts`           | 187 (`strict`), 335 to 350 (`keeping`) | implementer                | take `store`                                         |
+| `src/MemoryStore.ts`           | 265                                    | implementer                | take and ignore `store`                              |
+| `src/Sign.test-support.ts`     | 259                                    | fake                       | `(name, _store, key)`                                |
+| `src/Generate.test-support.ts` | 136                                    | fake                       | `(name, _store, key)`                                |
+| `src/SignRace.test.ts`         | 78                                     | fake                       | `(name, _store, key)`                                |
+| `src/GenerateRace.test.ts`     | 70 to 76                               | fake wrapping `inner.keep` | take and pass `store`                                |
+| `src/MemoryStore.test.ts`      | 334, 353                               | caller                     | pass `MemoryStore.store.id` (or `"memory"`, decoded) |
+| `src/LedgerKeeping.test.ts`    | 107                                    | `keep: inner.keep`         | none: it passes the function through                 |
 
 `Sign.test.ts` itself has no call to `keep` (its `"keep"` strings are log entries the fake writes), so it does not change.
 That matters: it sits at its lint cap (below).
@@ -150,11 +150,11 @@ A command's sign-in after a person put a new key. Name `app/key`, store `memory`
 
 Both new laws are numbered after the last one in the package, L14 (`src/LedgerGenerated.test.ts`).
 
-| Law | Kind | File | What it says | Inputs | Plant that turns it red |
-| --- | --- | --- | --- | --- | --- |
-| L15 keeping store | test, `it.effect.prop` | `src/LedgerKeeping.test.ts` | A sign held after its keep and interrupted before its `Signed`, then a late `connect`, sends one `Rotated` naming the store the key came from, then the key; a name with no older key gets the key and no `Rotated`; the interrupted sign leaves no `Signed` | generated: `names` (`nameTexture`) and `seed` (`marker`), 100 runs, `SEED` | (m) keep the key with no store and fill it only from a later `Signed`, as main does: no `Rotated` for either name. (d) every kept key names the first kept key's store, or `"memory"`: (d)'s `Rotated` names the wrong store. (f) send `Rotated` whenever a store is known, dropping `before.length > 0`: (f) gets a `Rotated` |
-| L16 keep's type | type | `src/LedgerSlots.types.test.ts` | `Parameters<PublicKeys.PublicKeys["Service"]["keep"]>` is exactly `[SecretName, StoreId, PublicKey]` | none: a type has no inputs | make `store` optional (`store?:`), or put it last |
-| L5, L6, L9, L14 | test | as today | unchanged | as today | as today; L9's (k7) still guards the sign that is not interrupted |
+| Law               | Kind                   | File                            | What it says                                                                                                                                                                                                                                                 | Inputs                                                                     | Plant that turns it red                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ---------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L15 keeping store | test, `it.effect.prop` | `src/LedgerKeeping.test.ts`     | A sign held after its keep and interrupted before its `Signed`, then a late `connect`, sends one `Rotated` naming the store the key came from, then the key; a name with no older key gets the key and no `Rotated`; the interrupted sign leaves no `Signed` | generated: `names` (`nameTexture`) and `seed` (`marker`), 100 runs, `SEED` | (m) keep the key with no store and fill it only from a later `Signed`, as main does: no `Rotated` for either name. (d) every kept key names the first kept key's store, or `"memory"`: (d)'s `Rotated` names the wrong store. (f) send `Rotated` whenever a store is known, dropping `before.length > 0`: (f) gets a `Rotated` |
+| L16 keep's type   | type                   | `src/LedgerSlots.types.test.ts` | `Parameters<PublicKeys.PublicKeys["Service"]["keep"]>` is exactly `[SecretName, StoreId, PublicKey]`                                                                                                                                                         | none: a type has no inputs                                                 | make `store` optional (`store?:`), or put it last                                                                                                                                                                                                                                                                              |
+| L5, L6, L9, L14   | test                   | as today                        | unchanged                                                                                                                                                                                                                                                    | as today                                                                   | as today; L9's (k7) still guards the sign that is not interrupted                                                                                                                                                                                                                                                              |
 
 ### L15, how it runs
 
@@ -189,16 +189,16 @@ check. A third store adds no class: any wrong rule that picks a store by positio
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/secrets/src/PublicKeys.ts` | `keep` takes `store`; doc | 3 |
-| `kalfa/secrets/src/internal/use.ts` | three callers pass `store` | 3 |
-| `kalfa/secrets/src/LedgerSlots.ts` | `Kept.Key.store` required; `keep` saves it; `Signed` no longer patches; `sendKey` gate; two comments | about 15 changed, net about -10 |
-| `kalfa/secrets/src/MemoryStore.ts` | `keep` takes `_store` | 1 |
-| `kalfa/secrets/README.md` | lines 131 and 276 | 0 (prose) |
-| `kalfa/secrets/src/LedgerKeeping.test.ts` | L15 and its helpers; 377 lines today, about 470 after | 0 |
-| `kalfa/secrets/src/LedgerSlots.types.test.ts` | L16 | 0 |
-| `Sign.test-support.ts`, `Generate.test-support.ts`, `SignRace.test.ts`, `GenerateRace.test.ts`, `MemoryStore.test.ts` | the new argument | 0 |
+| File                                                                                                                  | Change                                                                                               | Product lines expected          |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `kalfa/secrets/src/PublicKeys.ts`                                                                                     | `keep` takes `store`; doc                                                                            | 3                               |
+| `kalfa/secrets/src/internal/use.ts`                                                                                   | three callers pass `store`                                                                           | 3                               |
+| `kalfa/secrets/src/LedgerSlots.ts`                                                                                    | `Kept.Key.store` required; `keep` saves it; `Signed` no longer patches; `sendKey` gate; two comments | about 15 changed, net about -10 |
+| `kalfa/secrets/src/MemoryStore.ts`                                                                                    | `keep` takes `_store`                                                                                | 1                               |
+| `kalfa/secrets/README.md`                                                                                             | lines 131 and 276                                                                                    | 0 (prose)                       |
+| `kalfa/secrets/src/LedgerKeeping.test.ts`                                                                             | L15 and its helpers; 377 lines today, about 470 after                                                | 0                               |
+| `kalfa/secrets/src/LedgerSlots.types.test.ts`                                                                         | L16                                                                                                  | 0                               |
+| `Sign.test-support.ts`, `Generate.test-support.ts`, `SignRace.test.ts`, `GenerateRace.test.ts`, `MemoryStore.test.ts` | the new argument                                                                                     | 0                               |
 
 **Line cap.** `.oxlintrc.json` sets `max-lines` to 1,000 and gives `kalfa/secrets/src/Sign.test.ts` its own cap of exactly
 1,101, its size today: it may shrink, never grow. Oxlint's `max-lines` counts every line, blank and comment lines too, the same

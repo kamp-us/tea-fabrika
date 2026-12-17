@@ -14,9 +14,23 @@ import {
   Unreachable,
 } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
-import { Arbitrary, Cause, Context, Effect, Exit, Fiber, Layer, Option, Queue, Redacted, Schema, Stream } from "effect";
+import {
+  Arbitrary,
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Redacted,
+  Schema,
+  Stream,
+} from "effect";
 import { Base64Url } from "effect/encoding";
 import { TestClock } from "effect/testing";
+
 import { peek } from "./Facts.test-support.ts";
 import { Journal, Process, Program, type Supervisor } from "./index.ts";
 import { registries } from "./internal/registry.ts";
@@ -53,7 +67,9 @@ export { between, pick };
 /** One memory ledger with Program's live-name admission in its list, built in the law's scope. */
 export const admittingLedger = Effect.map(
   Layer.build(
-    MemoryLedger.layer(undefined, [InboxLedger.LiveNameAdmission]).pipe(Layer.provide(InboxLedger.admission)),
+    MemoryLedger.layer(undefined, [InboxLedger.LiveNameAdmission]).pipe(
+      Layer.provide(InboxLedger.admission),
+    ),
   ),
   (built) => Context.get(built, RemoteLedger),
 );
@@ -63,7 +79,8 @@ export const entriesOf = (ledger: Service, stream: string) =>
   Stream.runCollect(ledger.read(stream, Revision.make(0))).pipe(Effect.orDie);
 
 /** Every entry of a process's inbox, oldest first. */
-export const inboxOf = (ledger: Service, name: string) => entriesOf(ledger, InboxLedger.streamOf(nameOf(name)));
+export const inboxOf = (ledger: Service, name: string) =>
+  entriesOf(ledger, InboxLedger.streamOf(nameOf(name)));
 
 // ---- the stand-in
 
@@ -159,7 +176,9 @@ const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {}) => {
       Effect.suspend(() => {
         const failure = faulty("append", stream);
 
-        return failure === undefined ? ledger.append(stream, id, entry, appendOptions) : Effect.fail(failure);
+        return failure === undefined
+          ? ledger.append(stream, id, entry, appendOptions)
+          : Effect.fail(failure);
       }),
     wait: (stream, after) =>
       Effect.suspend(() => {
@@ -187,7 +206,9 @@ const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {}) => {
           case "failOnce":
             failedWaits += 1;
 
-            return failedWaits === 1 ? Effect.fail(failureOf("Unreachable")) : ledger.wait(stream, after);
+            return failedWaits === 1
+              ? Effect.fail(failureOf("Unreachable"))
+              : ledger.wait(stream, after);
         }
       }),
   });
@@ -202,7 +223,11 @@ const standIn = (ledger: Service, options: { readonly wakes?: Wakes } = {}) => {
     },
     armed: () => hook !== undefined,
     /** Fails the next call of this kind on this kind of stream, once: with `Unreachable` unless told. */
-    failNext: (call: Fault["call"], kind: Fault["kind"], failure: Fault["failure"] = "Unreachable") => {
+    failNext: (
+      call: Fault["call"],
+      kind: Fault["kind"],
+      failure: Fault["failure"] = "Unreachable",
+    ) => {
       fault = { call, kind, failure };
     },
   };
@@ -228,18 +253,24 @@ const placeOver = (
     const lab = makeLab();
     const remote = Layer.succeed(RemoteLedger, ledger);
     const { place, journal, ...settings } = options;
-    const journalLayer = journal === "ledger" ? JournalLedger.layer().pipe(Layer.provide(remote)) : Journal.layerMemory;
+    const journalLayer =
+      journal === "ledger"
+        ? JournalLedger.layer().pipe(Layer.provide(remote))
+        : Journal.layerMemory;
     const built = yield* Layer.build(
       Layer.mergeAll(
         journalLayer,
         SupervisorMemory.layer,
         lab.layer,
         remote,
-        ProcessLedger.layer({ place: Process.Place.make(place ?? "tab-1"), ...settings }).pipe(Layer.provide(remote)),
+        ProcessLedger.layer({ place: Process.Place.make(place ?? "tab-1"), ...settings }).pipe(
+          Layer.provide(remote),
+        ),
       ),
     );
-    const run = <A, E, R extends Process | Journal | Supervisor | Lab | RemoteLedger>(effect: Effect.Effect<A, E, R>) =>
-      Effect.provideContext(effect, built);
+    const run = <A, E, R extends Process | Journal | Supervisor | Lab | RemoteLedger>(
+      effect: Effect.Effect<A, E, R>,
+    ) => Effect.provideContext(effect, built);
 
     return { lab, run, process: Context.get(built, Process), built };
   });
@@ -259,7 +290,11 @@ const stamped = (ledger: Service) =>
 // ---- the programs
 
 /** How a hearer runs: the lab key it notes under, the label whose first run dies, and the label whose step waits at the gate `<key>/hold`. */
-const HearerArgs = Schema.Struct({ key: Schema.String, dieOn: Schema.String, holdOn: Schema.String });
+const HearerArgs = Schema.Struct({
+  key: Schema.String,
+  dieOn: Schema.String,
+  holdOn: Schema.String,
+});
 
 /** What a hearer noted for one step: the poke's label, the step's delivery id and its metadata. */
 interface Heard {
@@ -287,7 +322,11 @@ export const hearer = Program.make("hearer", { args: HearerArgs }).pipe(
       return yield* Effect.die(new Error("the hearer died on its first run of this label"));
     }
 
-    yield* lab.note(`heard/${args.key}`, { label: poke.label, id: step.id, metadata: step.metadata } satisfies Heard);
+    yield* lab.note(`heard/${args.key}`, {
+      label: poke.label,
+      id: step.id,
+      metadata: step.metadata,
+    } satisfies Heard);
   }),
 );
 
@@ -339,7 +378,11 @@ export const traceSlot = (n: number) => ({
 });
 
 /** The metadata of a drawn slot, for the press numbered `n`. */
-export const metadataOf = (slot: Slot, n: number, json: Schema.Json): Record<string, Schema.Json> => {
+export const metadataOf = (
+  slot: Slot,
+  n: number,
+  json: Schema.Json,
+): Record<string, Schema.Json> => {
   switch (slot) {
     case "none":
       return {};
@@ -363,7 +406,12 @@ export const inboxRuns = Arbitrary.array(
 );
 
 /** Appends one press to `name`'s inbox, as a page does: a direct append with a new id. */
-export const press = (ledger: Service, name: string, label: string, metadata: Record<string, Schema.Json> = {}) =>
+export const press = (
+  ledger: Service,
+  name: string,
+  label: string,
+  metadata: Record<string, Schema.Json> = {},
+) =>
   ledger.append(InboxLedger.streamOf(nameOf(name)), EntryId.make(`press-${label}`), {
     type: "message",
     body: { _tag: "poke", label },
@@ -402,7 +450,8 @@ type Place = Pick<Effect.Success<ReturnType<typeof placeOver>>, "process" | "run
 const kidOf = (name: string) => `kid-${name}`;
 
 /** The number of steps the kid under `name` ran, died or not. */
-const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) => lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
+const kidRuns = (lab: ReturnType<typeof makeLab>, name: string) =>
+  lab.bench.runs.get(`${kidOf(name)}/step`) ?? 0;
 
 /**
  * Puts the name `name` in the drawn fate on `place`, as a kid program: never started, its init held at a gate, live, down with its policy held
@@ -414,11 +463,17 @@ export const arrange = (fate: Fate, name: string, place: Place) =>
     const { process, run, lab } = place;
     const target = nameOf(name);
     const label = kidOf(name);
-    const start = (program: Parameters<Process["Service"]["startChild"]>[0]["program"], over = {}) =>
+    const start = (
+      program: Parameters<Process["Service"]["startChild"]>[0]["program"],
+      over = {},
+    ) =>
       run(
-        process.startChild({ name: target, program, args: calm(label, over), shutdown: "1 second" } as never, {
-          id: `start-${name}-${lab.bench.runs.size}`,
-        }),
+        process.startChild(
+          { name: target, program, args: calm(label, over), shutdown: "1 second" } as never,
+          {
+            id: `start-${name}-${lab.bench.runs.size}`,
+          },
+        ),
       );
     const killStep = Effect.gen(function* () {
       yield* run(send(target, Poke.make({ label: "dies" })));
@@ -431,7 +486,11 @@ export const arrange = (fate: Fate, name: string, place: Place) =>
         return;
       case "starting":
         yield* Effect.forkChild(start(kid, { initHold: true }));
-        yield* until(() => (lab.bench.runs.get(`${label}/init`) ?? 0) >= 1, "the init is held", 5_000);
+        yield* until(
+          () => (lab.bench.runs.get(`${label}/init`) ?? 0) >= 1,
+          "the init is held",
+          5_000,
+        );
         return;
       case "live":
         yield* start(kid);
@@ -445,7 +504,9 @@ export const arrange = (fate: Fate, name: string, place: Place) =>
         yield* killStep;
         return;
       case "owed":
-        yield* start(Program.supervise(kid, { restart: policyOf(1, "10 minutes") }), { stepDies: 1 });
+        yield* start(Program.supervise(kid, { restart: policyOf(1, "10 minutes") }), {
+          stepDies: 1,
+        });
         yield* killStep;
         return;
       case "normal": {
@@ -487,10 +548,14 @@ export const arrange = (fate: Fate, name: string, place: Place) =>
         yield* settle();
         return;
       case "killedWhileOwed": {
-        yield* start(Program.supervise(kid, { restart: policyOf(1, "10 minutes") }), { stepDies: 1 });
+        yield* start(Program.supervise(kid, { restart: policyOf(1, "10 minutes") }), {
+          stepDies: 1,
+        });
         yield* killStep;
 
-        const stopping = yield* Effect.forkChild(run(process.terminateChild(target, { id: `end-${name}` })));
+        const stopping = yield* Effect.forkChild(
+          run(process.terminateChild(target, { id: `end-${name}` })),
+        );
 
         yield* settle();
         yield* TestClock.adjust("1 second");
@@ -523,7 +588,8 @@ export const answerFate = (fate: Fate, place: Place) =>
   });
 
 /** What a kid under `name` noted for the poke labelled `label`: each count it noted it with. */
-export const kidHeard = (lab: ReturnType<typeof makeLab>, label: string) => notesOf(lab.bench, label);
+export const kidHeard = (lab: ReturnType<typeof makeLab>, label: string) =>
+  notesOf(lab.bench, label);
 
 // ---- a world for the law files
 

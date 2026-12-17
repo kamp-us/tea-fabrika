@@ -18,9 +18,20 @@
 // The shots (plan, "Show it running"; AGENTS.md, "Shoot more than one layout") go to the folder
 // `SHOTS` names, only when it is set, named `tezgah-focus-<state>-<layout>.png`.
 import { String as Str, pipe, Array as Arr, Effect, Option, Predicate, Schema } from "effect";
-
 import { describe, expect, it } from "vitest";
-import { browser, devServer, grant, home, profile, reader, suite, tab, tile, waiting } from "./p14.test-support.ts";
+
+import {
+  browser,
+  devServer,
+  grant,
+  home,
+  profile,
+  reader,
+  suite,
+  tab,
+  tile,
+  waiting,
+} from "./p14.test-support.ts";
 import {
   differences,
   domSettles,
@@ -119,19 +130,28 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           yield* promised(() => own.addInitScript(keepSockets));
           const { page } = yield* tab(own, dev.url);
           yield* promised(() => page.setViewportSize({ width: 1440, height: 900 }));
-          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(true);
+          expect((yield* grant(h, yield* waiting(page))).ok, "the grant line as shown grants").toBe(
+            true,
+          );
           const r = yield* reader(h, dev);
           const pid = yield* tezgahPid(r);
 
           /** Waits until tab `on` draws tezgah's workspace, `shape` holds of it, and its focus is `want`. */
-          const at = (on: Page, want: string | null, shape: (tiles: number, view: View) => boolean, label: string) =>
+          const at = (
+            on: Page,
+            want: string | null,
+            shape: (tiles: number, view: View) => boolean,
+            label: string,
+          ) =>
             settle(
               on,
               r,
               pid,
               (view, d) => [
                 ...(shape(shown(view).length, view) ? [] : [`not yet ${label}`]),
-                ...(want === null || focused(view).id === want ? [] : [`tezgah's focus is not yet ${want}`]),
+                ...(want === null || focused(view).id === want
+                  ? []
+                  : [`tezgah's focus is not yet ${want}`]),
                 ...differences(view, d),
               ],
               label,
@@ -141,7 +161,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           const domIn = (on: Page, view: View, id: string, label: string) => {
             const t = Option.getOrThrow(Arr.findFirst(view.tiles, (x) => x.id === id));
 
-            return domSettles(on, (f) => f.region === regionName(t), `L30: DOM follows desk focus to ${label}`);
+            return domSettles(
+              on,
+              (f) => f.region === regionName(t),
+              `L30: DOM follows desk focus to ${label}`,
+            );
           };
 
           /** A focus key in tab `on` that moves to `to`: tezgah confirms, the tab draws it, DOM follows. */
@@ -159,7 +183,9 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             Effect.gen(function* () {
               const view = yield* tezgahView(r, pid);
               const tiles = shown(view);
-              const start = Option.getOrThrow(Arr.findFirstIndex(tiles, (t) => t.id === focused(view).id));
+              const start = Option.getOrThrow(
+                Arr.findFirstIndex(tiles, (t) => t.id === focused(view).id),
+              );
 
               for (let k = 1; k <= tiles.length; k++) {
                 const next = tiles[(start + k) % tiles.length]!;
@@ -194,7 +220,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
               .getByRole("checkbox", { name: "eggs", exact: true })
               .focus(),
           );
-          yield* domSettles(page, (f) => f.region === regionName(t1) && f.cursor === "item:eggs", "on the eggs row");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1) && f.cursor === "item:eggs",
+            "on the eggs row",
+          );
 
           // Side by side: C-b % focuses the new tile, at its top (never focused); C-b h and C-b l move.
           yield* keys(page, "Control+b", "%");
@@ -212,19 +242,29 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           const typed = tile(page, regionName(t2));
           yield* promised(() => page.keyboard.type("q"));
           yield* promised(() => typed.field.waitFor({ timeout: 30_000 }));
-          expect(yield* promised(() => typed.field.inputValue()), "R4: typing after C-b % lands in the new tile").toBe(
-            "q",
-          );
-          expect(yield* promised(() => list.field.inputValue()), "R4: typing after C-b % never lands in t1").toBe("");
+          expect(
+            yield* promised(() => typed.field.inputValue()),
+            "R4: typing after C-b % lands in the new tile",
+          ).toBe("q");
+          expect(
+            yield* promised(() => list.field.inputValue()),
+            "R4: typing after C-b % never lands in t1",
+          ).toBe("");
           yield* promised(() => page.keyboard.press("Backspace"));
-          expect(yield* promised(() => typed.field.inputValue()), "R4: the new tile's field takes the Backspace").toBe(
-            "",
-          );
+          expect(
+            yield* promised(() => typed.field.inputValue()),
+            "R4: the new tile's field takes the Backspace",
+          ).toBe("");
           yield* keys(page, "Control+b", "x");
-          yield* promised(() => page.getByText(`close t${t2.n}? (y/n)`).first().waitFor({ timeout: 30_000 }));
+          yield* promised(() =>
+            page.getByText(`close t${t2.n}? (y/n)`).first().waitFor({ timeout: 30_000 }),
+          );
           yield* keys(page, "n");
           yield* promised(() =>
-            page.getByText(`close t${t2.n}? (y/n)`).first().waitFor({ state: "detached", timeout: 30_000 }),
+            page
+              .getByText(`close t${t2.n}? (y/n)`)
+              .first()
+              .waitFor({ state: "detached", timeout: 30_000 }),
           );
           yield* domIn(page, side, t2.id, "the new tile, after the close ask is answered n");
           yield* shoot(page, `focus-t${t2.n}`, "side-by-side");
@@ -245,7 +285,9 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
 
           // Stacked: t2 closes (C-b x, y), then C-b " under t1; C-b k and C-b j move.
           yield* keys(page, "Control+b", "x");
-          yield* promised(() => page.getByText(`close t${t2.n}? (y/n)`).first().waitFor({ timeout: 30_000 }));
+          yield* promised(() =>
+            page.getByText(`close t${t2.n}? (y/n)`).first().waitFor({ timeout: 30_000 }),
+          );
           yield* keys(page, "y");
           yield* at(page, t1.id, (n) => n === 1, "t2 closed");
           yield* keys(page, "Control+b", '"');
@@ -276,7 +318,10 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
                 l.dir === "column" &&
                 Arr.every(
                   l.parts,
-                  (p) => !Predicate.isString(p.inner) && p.inner.dir === "row" && p.inner.parts.length === 2,
+                  (p) =>
+                    !Predicate.isString(p.inner) &&
+                    p.inner.dir === "row" &&
+                    p.inner.parts.length === 2,
                 )
               );
             },
@@ -295,13 +340,19 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           // L28: on t1, DOM focus on the milk row; C-b o leaves it, and tezgah keeps the cursor on t1.
           yield* at(page, t1.id, () => true, "the tour ends back on t1");
 
-          const milk = page.getByRole("region", { name: regionName(t1), exact: true }).getByRole("checkbox", {
-            name: "milk",
-            exact: true,
-          });
+          const milk = page
+            .getByRole("region", { name: regionName(t1), exact: true })
+            .getByRole("checkbox", {
+              name: "milk",
+              exact: true,
+            });
 
           yield* promised(() => milk.focus());
-          yield* domSettles(page, (f) => f.region === regionName(t1) && f.cursor === "item:milk", "on the milk row");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1) && f.cursor === "item:milk",
+            "on the milk row",
+          );
           yield* move(page, ["Control+b", "o"], t4.id, "away from t1");
 
           const kept = yield* settle(
@@ -309,7 +360,8 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             r,
             pid,
             (view) =>
-              Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === t1.id))?.cursor === "item:milk"
+              Option.getOrUndefined(Arr.findFirst(view.tiles, (t) => t.id === t1.id))?.cursor ===
+              "item:milk"
                 ? []
                 : ["t1 keeps no cursor yet"],
             "L28: tezgah keeps the cursor t1 was left on",
@@ -339,7 +391,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           yield* promised(() => list.box("milk").waitFor({ state: "detached", timeout: 30_000 }));
           yield* keys(page, "Control+b", ";");
           yield* at(page, t1.id, () => true, "C-b ; back to t1 without its row");
-          const top = yield* domSettles(page, (f) => f.region === regionName(t1), "L28: back on t1 with its row gone");
+          const top = yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1),
+            "L28: back on t1 with its row gone",
+          );
           expect(
             top.cursor === null || top.cursor === top.first,
             `L28: with its row gone, the return lands at t1's top, not ${top.cursor}`,
@@ -352,7 +408,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
               .getByRole("checkbox", { name: LONG, exact: true })
               .focus(),
           );
-          yield* domSettles(page, (f) => f.region === regionName(t1) && f.cursor === `item:${LONG}`, "on the long row");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1) && f.cursor === `item:${LONG}`,
+            "on the long row",
+          );
           yield* move(page, ["Control+b", "o"], t4.id, "away from t1 on its long row");
           yield* keys(page, "Control+b", ";");
           yield* at(page, t1.id, () => true, "C-b ; back to t1 on its long row");
@@ -371,7 +431,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
               .getByRole("checkbox", { name: "eggs", exact: true })
               .focus(),
           );
-          yield* domSettles(page, (f) => f.region === regionName(t1) && f.cursor === "item:eggs", "on the eggs row");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1) && f.cursor === "item:eggs",
+            "on the eggs row",
+          );
           yield* promised(() =>
             page
               .getByRole("region", { name: regionName(t1), exact: true })
@@ -391,7 +455,9 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           // the recheck: the return read the view's cursor, which learns a row only when focus
           // leaves the tile.
           yield* promised(() => page.evaluate(loseLink));
-          yield* promised(() => list.region.and(page.locator("[inert]")).waitFor({ timeout: 30_000 }));
+          yield* promised(() =>
+            list.region.and(page.locator("[inert]")).waitFor({ timeout: 30_000 }),
+          );
           yield* list.live;
           yield* domSettles(
             page,
@@ -403,7 +469,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           // own title bar lands at its top, never on the long row tezgah's view keeps. Fix round 4,
           // from the recheck: a note of no row fell back to the view's cursor.
           yield* promised(() => list.field.focus());
-          yield* domSettles(page, (f) => f.region === regionName(t1) && f.cursor === null, "on t1's add box");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t1) && f.cursor === null,
+            "on t1's add box",
+          );
           yield* promised(() =>
             page
               .getByRole("region", { name: regionName(t1), exact: true })
@@ -437,7 +507,11 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           // click on a title bar left DOM focus on the region, so the field had no ring and typing
           // went nowhere.
           const clicked = tile(page, regionName(t5));
-          yield* domSettles(page, (f) => f.region === regionName(t5), "L30: DOM focus follows the click into t5");
+          yield* domSettles(
+            page,
+            (f) => f.region === regionName(t5),
+            "L30: DOM focus follows the click into t5",
+          );
           yield* promised(() => page.keyboard.type("z"));
           expect(
             yield* promised(() => clicked.field.inputValue()),
@@ -456,21 +530,33 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
             "Tab leaves t1 for the next tile",
           );
 
-          const into = Option.getOrThrow(Arr.findFirst(grid.tiles, (t) => regionName(t) === entered.region));
+          const into = Option.getOrThrow(
+            Arr.findFirst(grid.tiles, (t) => regionName(t) === entered.region),
+          );
           yield* at(page, into.id, () => true, `L30: Tab into ${entered.region} focuses it`);
 
           // A second tab on workspace 1 follows the first, and the first follows the second.
           const second = (yield* tab(yield* profile(b), dev.url)).page;
           yield* promised(() => second.setViewportSize({ width: 1440, height: 900 }));
-          expect((yield* grant(h, yield* waiting(second))).ok, "the second tab is granted").toBe(true);
+          expect((yield* grant(h, yield* waiting(second))).ok, "the second tab is granted").toBe(
+            true,
+          );
           yield* at(second, null, (n) => n === 4, "the second tab draws the 2x2");
           const order = shown(grid);
 
           const after =
-            order[(Option.getOrThrow(Arr.findFirstIndex(order, (t) => t.id === into.id)) + 1) % order.length]!;
+            order[
+              (Option.getOrThrow(Arr.findFirstIndex(order, (t) => t.id === into.id)) + 1) %
+                order.length
+            ]!;
 
           yield* keys(page, "Control+b", "o");
-          yield* at(second, after.id, () => true, "L30: the second tab mirrors a key move in the first");
+          yield* at(
+            second,
+            after.id,
+            () => true,
+            "L30: the second tab mirrors a key move in the first",
+          );
           yield* at(page, after.id, () => true, "the first tab agrees");
           yield* shoot(second, "focus-mirror", "grid-2x2");
           yield* promised(() =>
@@ -493,7 +579,12 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
           // them: the split's new tile sits under the tile the move landed on, no tile's field takes
           // the quote, and the prefix is disarmed after. Then the same with C-b l.
           yield* promised(() => page.setViewportSize({ width: 1440, height: 900 }));
-          yield* at(page, t3.id, (n) => n === 4, "the 2x2 at 1440x900, the tour back on the lower tile");
+          yield* at(
+            page,
+            t3.id,
+            (n) => n === 4,
+            "the 2x2 at 1440x900, the tour back on the lower tile",
+          );
           yield* move(page, ["Control+b", "l"], t5.id, "right from the lower tile to t5");
 
           /** Burst `pressed` then wait until tezgah's workspace has one more tile, under `above`, the
@@ -520,12 +611,14 @@ describe("L28, L30: moving between tiles in the tab, on the real brain", () => {
               );
 
               const bar = yield* statusBar(page);
-              expect(bar.text, `1043: the prefix is disarmed after ${Arr.join(pressed, " ")}`).not.toContain(
-                "Esc cancel",
-              );
-              expect((yield* drawn(page)).polite, `1043: the polite region no longer says prefix`).not.toMatch(
-                /\bprefix\b/,
-              );
+              expect(
+                bar.text,
+                `1043: the prefix is disarmed after ${Arr.join(pressed, " ")}`,
+              ).not.toContain("Esc cancel");
+              expect(
+                (yield* drawn(page)).polite,
+                `1043: the polite region no longer says prefix`,
+              ).not.toMatch(/\bprefix\b/);
 
               for (const t of shown(view)) {
                 expect(

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { anyInput, fit, input, output, type StandardShape } from "./shape.ts";
 
 // Fit is exact and reads only the shape. A shape only checks, and says why not.
@@ -28,7 +29,8 @@ const anyString: StandardShape<string> = {
   "~standard": {
     version: 1,
     vendor: "by-hand",
-    validate: (value) => (typeof value === "string" ? { value } : { issues: [{ message: "not a string" }] }),
+    validate: (value) =>
+      typeof value === "string" ? { value } : { issues: [{ message: "not a string" }] },
   },
 };
 
@@ -40,7 +42,10 @@ describe("fit", () => {
   });
 
   it("more fields does not fit, and fewer does not either", () => {
-    const more = output(Schema.Struct({ ...PR.fields, base: Schema.String }), "A pull request and its base.");
+    const more = output(
+      Schema.Struct({ ...PR.fields, base: Schema.String }),
+      "A pull request and its base.",
+    );
     expect(fit(more, hand)).toBe("does_not_fit");
     const fewer = output(Schema.Struct({ pr: PR.fields.pr }), "Only the number.");
     expect(fit(fewer, hand)).toBe("does_not_fit");
@@ -55,7 +60,10 @@ describe("fit", () => {
   });
 
   it("a check the JSON Schema leaves out is a check fit cannot see (effect 4.0.0 drops `isPattern`)", () => {
-    const unpatterned = output(Schema.Struct({ pr: Schema.String, head: Schema.String }), "Any two strings.");
+    const unpatterned = output(
+      Schema.Struct({ pr: Schema.String, head: Schema.String }),
+      "Any two strings.",
+    );
     expect(fit(unpatterned, hand)).toBe("fits");
     expect(hand.shape.check({ pr: "seven", head: "x" })).toBe(false);
   });
@@ -101,7 +109,9 @@ describe("fit", () => {
 describe("a shape only checks", () => {
   it("a schema that converts to another type does not compile, and is refused when made", () => {
     // @ts-expect-error: its two sides differ (string in, number out)
-    expect(() => input(Schema.Struct({ n: Schema.FiniteFromString }), "A number.")).toThrow(/only checks/);
+    expect(() => input(Schema.Struct({ n: Schema.FiniteFromString }), "A number.")).toThrow(
+      /only checks/,
+    );
   });
 
   it("a branded schema does not compile: its two sides differ in type; past the types it is only the check under it, and the value passes as it came", () => {
@@ -122,7 +132,9 @@ describe("a shape only checks", () => {
         version: 1,
         vendor: "by-hand",
         validate: (value) =>
-          typeof value === "string" ? { value: value.toUpperCase() } : { issues: [{ message: "no" }] },
+          typeof value === "string"
+            ? { value: value.toUpperCase() }
+            : { issues: [{ message: "no" }] },
       },
     };
     const said = input(shouting, "Anything.");

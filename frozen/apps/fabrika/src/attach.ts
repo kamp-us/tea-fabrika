@@ -1,5 +1,6 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { Clock, Effect, Exit, Schedule, Schema, Scope } from "effect";
+
 import { BUILD } from "./build-id.ts";
 import { forgetNote, leaveNote, personOn } from "./host/restart.ts";
 import { type HostPaths, pathsOf, reach } from "./host/socket.ts";
@@ -86,7 +87,8 @@ export const attach = <E, R>(options: AttachOptions<E, R>) =>
         listening.pipe(
           Effect.timeoutOrElse({
             duration: LISTEN_WITHIN,
-            orElse: () => Effect.fail(new NoHost({ why: `the host did not listen within ${LISTEN_WITHIN}` })),
+            orElse: () =>
+              Effect.fail(new NoHost({ why: `the host did not listen within ${LISTEN_WITHIN}` })),
           }),
         ),
         // The host it started stopped. It may have stepped aside for a host another app started
@@ -97,7 +99,9 @@ export const attach = <E, R>(options: AttachOptions<E, R>) =>
           Effect.flatMap((r) =>
             r === "live"
               ? Effect.void
-              : Effect.fail(new NoHost({ why: `the host stopped as it started: see ${paths.log}` })),
+              : Effect.fail(
+                  new NoHost({ why: `the host stopped as it started: see ${paths.log}` }),
+                ),
           ),
         ),
       );
@@ -107,7 +111,9 @@ export const attach = <E, R>(options: AttachOptions<E, R>) =>
     // so its socket is not left open until the caller's scope ends.
     const link = yield* Scope.fork(yield* Effect.scope);
     const socket = yield* NodeSocket.makeNet({ path: paths.sock });
-    const wire = yield* appWire(socket, deliver, ours, options.project?.key ?? null).pipe(Scope.provide(link));
+    const wire = yield* appWire(socket, deliver, ours, options.project?.key ?? null).pipe(
+      Scope.provide(link),
+    );
     const theirs = yield* wire.up.pipe(
       Effect.timeoutOrElse({
         duration: HELLO_WITHIN,
@@ -136,7 +142,9 @@ export const restart = <E, R>(options: AttachOptions<E, R>) =>
 
       if (by !== null) {
         yield* leaveNote(paths, { by, why: null, at }).pipe(
-          Effect.catch((e) => Effect.logWarning(`fabrika: the restart's note could not be left: ${e.message}`)),
+          Effect.catch((e) =>
+            Effect.logWarning(`fabrika: the restart's note could not be left: ${e.message}`),
+          ),
         );
       }
     }

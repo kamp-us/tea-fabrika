@@ -37,10 +37,10 @@ tied to Node.
 
 Each module is its own entry point. Import it whole, as a namespace.
 
-| Import                        | What it holds                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------ |
+| Import                        | What it holds                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
 | `@kalfa/markdown/Frontmatter` | `split`, `read`, `write` and `set`, and the two errors, `NoFrontmatter` and `BadFrontmatter`. |
-| `@kalfa/markdown/Markdown`    | `parse`, which reads a body into a `Document`: mdast's tree of its parts.                  |
+| `@kalfa/markdown/Markdown`    | `parse`, which reads a body into a `Document`: mdast's tree of its parts.                     |
 
 ## Docs
 

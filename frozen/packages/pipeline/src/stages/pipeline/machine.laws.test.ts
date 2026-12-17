@@ -11,6 +11,7 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import { Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { make } from "../../entity.ts";
 import { LaneId } from "../../ids.ts";
 import type { Outcome } from "../../tickets/ticket.ts";
@@ -213,7 +214,8 @@ const check = (machine: Machine, law: (t: LaneStep) => void) =>
 const plant = (update: Partial<Machine["update"]>): Machine =>
   ({ ...lane, update: { ...lane.update, ...update } }) as Machine;
 
-const stepsIn = (cmds: readonly LaneCmd[]) => cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
+const stepsIn = (cmds: readonly LaneCmd[]) =>
+  cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
 
 type FreshCmd = ReturnType<typeof freshMain>;
 const isFresh = (cmd: { readonly type: string }): cmd is FreshCmd => cmd.type === "lane_fresh";
@@ -446,13 +448,19 @@ const stuckEnds = ({ prev, msg, next, cmds }: LaneStep) => {
     return;
   }
 
-  const stuck = (msg.type === "lane_step_ok" && msg.value.outcome.kind === "stuck") || msg.type === "lane_step_err";
+  const stuck =
+    (msg.type === "lane_step_ok" && msg.value.outcome.kind === "stuck") ||
+    msg.type === "lane_step_err";
 
   if (!stuck) {
     return;
   }
 
-  if (msg.type === "lane_step_ok" && prev.step === "build" && nameOf(msg.value.outcome) === "stuck:exam_touched") {
+  if (
+    msg.type === "lane_step_ok" &&
+    prev.step === "build" &&
+    nameOf(msg.value.outcome) === "stuck:exam_touched"
+  ) {
     expect(next.phase === "asking" && next.question.for).toBe("exam_touched");
     return;
   }
@@ -508,7 +516,10 @@ const stopsSave = ({ prev, next }: LaneStep) => {
     throw new Error(`${name} from ${prev.phase} kept no Held or no place to go on`);
   }
 
-  const saved = mayGoOn && "held" in next && "count" in prev ? { kept: next.held, had: decodeHeld(prev) } : null;
+  const saved =
+    mayGoOn && "held" in next && "count" in prev
+      ? { kept: next.held, had: decodeHeld(prev) }
+      : null;
   expect(saved?.kept, `${name} from ${prev.phase} changed its Held`).toEqual(saved?.had);
 };
 
@@ -578,7 +589,10 @@ describe("each law fails on its planted break", () => {
     eachStepOnce: {
       lane_step_ok: (s: Lane, m: Extract<Msg, { type: "lane_step_ok" }>) => {
         const [n, cmds] = lane.update.lane_step_ok(s, m);
-        return [n, cmds.map((c: LaneCmd) => (c.type === "lane_step" ? { ...c, count: c.count + 5 } : c))];
+        return [
+          n,
+          cmds.map((c: LaneCmd) => (c.type === "lane_step" ? { ...c, count: c.count + 5 } : c)),
+        ];
       },
     },
     everyEndWritten: {
@@ -668,14 +682,20 @@ describe("the questions a lane asks, over any run", () => {
         case "idle":
           return machine.update.start(s, { type: "start", number: 7, lane: ID });
         case "reading":
-          return machine.update.lane_read_ok(s, readFiled.ok(READ, { state: "open", mine: true }, 0));
+          return machine.update.lane_read_ok(
+            s,
+            readFiled.ok(READ, { state: "open", mine: true }, 0),
+          );
         case "claiming":
           return machine.update.lane_claim_ok(s, claimLane.ok(CLAIM, ID, 0));
         case "running": {
           const end: StepEnd =
-            s.step === "triage" ? { outcome: SEND, carry: {} } : (leftEnds.shift() ?? { outcome: DONE, carry: {} });
+            s.step === "triage"
+              ? { outcome: SEND, carry: {} }
+              : (leftEnds.shift() ?? { outcome: DONE, carry: {} });
           // A build leaves green checks at its head, so the run reaches the steps after it.
-          const built = s.step === "build" ? { ...end, carry: { ...end.carry, ...GREEN_CARRY } } : end;
+          const built =
+            s.step === "build" ? { ...end, carry: { ...end.carry, ...GREEN_CARRY } } : end;
           return machine.update.lane_step_ok(s, runStep.ok(STEP, built, 0));
         }
         case "asking": {
@@ -804,7 +824,14 @@ describe("the whole lane, step by step", () => {
       exam: { kind: "ask", who: "owner", for: "check_change" },
     });
     // Self-fix PR 10: the exam's pull request gets the lane's own review before the person's yes.
-    expect(seen.slice(2, 8)).toEqual(["approve", "exam", "exam_review", "exam_merge", "exam_merge", "test_writer"]);
+    expect(seen.slice(2, 8)).toEqual([
+      "approve",
+      "exam",
+      "exam_review",
+      "exam_merge",
+      "exam_merge",
+      "test_writer",
+    ]);
   });
 
   it("a survived mutant goes to the writer's second job, and on to review", () => {
@@ -903,7 +930,11 @@ describe("red and green heads, over any run", () => {
   type Run = typeof runs extends fc.Arbitrary<infer R> ? R : never;
 
   const where = (s: Lane): string =>
-    s.phase === "running" ? `${s.step} round ${s.round}` : s.phase === "asking" ? `asking ${s.question.for}` : s.phase;
+    s.phase === "running"
+      ? `${s.step} round ${s.round}`
+      : s.phase === "asking"
+        ? `asking ${s.question.for}`
+        : s.phase;
 
   /** Walk `machine` from its start on one run. What broke the law, a line each: none, it holds. */
   const broken = (machine: Machine, run: Run): readonly string[] => {
@@ -942,7 +973,11 @@ describe("red and green heads, over any run", () => {
             builds++;
           }
 
-          return runStep.ok(STEP, { outcome: answerTo(s), carry: s.step === "build" ? GREEN_CARRY : {} }, 0);
+          return runStep.ok(
+            STEP,
+            { outcome: answerTo(s), carry: s.step === "build" ? GREEN_CARRY : {} },
+            0,
+          );
         case "asking": {
           const spent = s.question.for === "rounds_spent";
           const pick = spent ? (answers.shift() ?? "stop") : (s.question.picks[0] ?? "");
@@ -983,7 +1018,11 @@ describe("red and green heads, over any run", () => {
           problems.push(`a red head in round ${s.round} went to ${where(next)}`);
         }
 
-        if (red && s.round >= MAX_ROUNDS && !(next.phase === "asking" && next.question.for === "rounds_spent")) {
+        if (
+          red &&
+          s.round >= MAX_ROUNDS &&
+          !(next.phase === "asking" && next.question.for === "rounds_spent")
+        ) {
           problems.push(`a red head with the rounds spent went to ${where(next)}`);
         }
       }
@@ -1023,7 +1062,10 @@ describe("red and green heads, over any run", () => {
   it("that law catches its plant: a lane that forgets its rounds on a red head", () => {
     const uncapped = plant({
       lane_step_ok: (s: Lane, m: Extract<Msg, { type: "lane_step_ok" }>) =>
-        lane.update.lane_step_ok(s.phase === "running" && s.step === "mutation" ? { ...s, round: 1 } : s, m),
+        lane.update.lane_step_ok(
+          s.phase === "running" && s.step === "mutation" ? { ...s, round: 1 } : s,
+          m,
+        ),
     });
     expect(() => holds(uncapped)).toThrow();
   });
@@ -1034,8 +1076,16 @@ describe("red and green heads, over any run", () => {
 // `done` on checks that do not hold for its head. A later commit, the mutants job's, comes with checks
 // of its own or none. A person's answers are any the question offers.
 describe("code's checks after the build, over any run", () => {
-  const AFTER_BUILD: ReadonlySet<string> = new Set(["mutation", "mutants", "review", "push", "merge"]);
-  const COMMANDS = [{ command: "vitest run --reporter=json --outputFile={out}", code: 0, ms: 4_210 }];
+  const AFTER_BUILD: ReadonlySet<string> = new Set([
+    "mutation",
+    "mutants",
+    "review",
+    "push",
+    "merge",
+  ]);
+  const COMMANDS = [
+    { command: "vitest run --reporter=json --outputFile={out}", code: 0, ms: 4_210 },
+  ];
   const NAME = "src/red.test.ts > a planted red > stays red";
   /** Each commit the run makes gets a head of its own. */
   const headOf = (n: number) => n.toString(16).padStart(40, "a");
@@ -1075,20 +1125,25 @@ describe("code's checks after the build, over any run", () => {
     /** Each mutation step, in turn. Past the last, done. */
     mutations: fc.array(fc.constantFrom("done", "survived", "tests_red"), { maxLength: 8 }),
     /** The checks on each mutants job's commit, in turn. Past the last, green. */
-    mutants: fc.array(fc.constantFrom<Checks>("green", "elsewhere", "red", "none"), { maxLength: 8 }),
+    mutants: fc.array(fc.constantFrom<Checks>("green", "elsewhere", "red", "none"), {
+      maxLength: 8,
+    }),
     /** Each review, in turn: `true` sends it back. Past the last, it passes. */
     reviews: fc.array(fc.boolean(), { maxLength: 6 }),
     /**
      * Each push, in turn: a new head, with these checks at it, so the merge after it may start on a
      * head nobody checked. Past the last, the head stays as it was.
      */
-    pushes: fc.array(fc.constantFrom<Checks>("green", "elsewhere", "red", "none"), { maxLength: 3 }),
+    pushes: fc.array(fc.constantFrom<Checks>("green", "elsewhere", "red", "none"), {
+      maxLength: 3,
+    }),
     /** Each answer, in turn: one the question does not offer falls to its first pick. */
     picks: fc.array(fc.constantFrom("again", "go_on", "stop"), { maxLength: 12 }),
   });
   type Run = typeof runs extends fc.Arbitrary<infer R> ? R : never;
 
-  const stepsIn = (cmds: readonly LaneCmd[]) => cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
+  const stepsIn = (cmds: readonly LaneCmd[]) =>
+    cmds.flatMap((c) => (c.type === "lane_step" ? [c] : []));
 
   /** Walk `machine` from its start on one run, checking every step it starts. What broke, a line each. */
   const broken = (machine: Machine, run: Run): readonly string[] => {
@@ -1134,12 +1189,18 @@ describe("code's checks after the build, over any run", () => {
           return { outcome: DONE, carry: at(headOf(++commits), mutants.shift() ?? "green") };
         case "review":
           return {
-            outcome: reviews.shift() === true ? { kind: "send", to: "builder", why: "review_failed" } : DONE,
+            outcome:
+              reviews.shift() === true
+                ? { kind: "send", to: "builder", why: "review_failed" }
+                : DONE,
             carry: {},
           };
         case "push": {
           const checks = pushes.shift();
-          return { outcome: DONE, carry: checks === undefined ? {} : at(headOf(++commits), checks) };
+          return {
+            outcome: DONE,
+            carry: checks === undefined ? {} : at(headOf(++commits), checks),
+          };
         }
         default:
           return { outcome: DONE, carry: {} };
@@ -1180,10 +1241,9 @@ describe("code's checks after the build, over any run", () => {
         break;
       }
 
-      const [next, cmds] = (machine.update[msg.type] as (s: Lane, m: Msg) => readonly [Lane, readonly LaneCmd[]])(
-        s,
-        msg,
-      );
+      const [next, cmds] = (
+        machine.update[msg.type] as (s: Lane, m: Msg) => readonly [Lane, readonly LaneCmd[]]
+      )(s, msg);
 
       for (const cmd of stepsIn(cmds)) {
         if (!AFTER_BUILD.has(cmd.step)) {
@@ -1196,7 +1256,9 @@ describe("code's checks after the build, over any run", () => {
         };
 
         if (checked?.result !== "green" || checked.head !== head) {
-          problems.push(`${cmd.step} ran on ${head} with checks ${JSON.stringify(checked ?? null)}`);
+          problems.push(
+            `${cmd.step} ran on ${head} with checks ${JSON.stringify(checked ?? null)}`,
+          );
         }
       }
 
@@ -1224,7 +1286,9 @@ describe("code's checks after the build, over any run", () => {
         const [next, cmds] = lane.update.lane_step_ok(s, m);
         return [
           next,
-          cmds.map((c: LaneCmd) => (c.type === "lane_step" ? { ...c, carry: { ...c.carry, checked: undefined } } : c)),
+          cmds.map((c: LaneCmd) =>
+            c.type === "lane_step" ? { ...c, carry: { ...c.carry, checked: undefined } } : c,
+          ),
         ] as never;
       },
     });
@@ -1282,7 +1346,10 @@ const repliesTo = (cmd: LaneCmd, s: Lane, world: World): readonly Msg[] => {
         return [];
       }
 
-      return [askPerson.ok(cmd, null, 0), { type: "lane_answered", ask: cmd.ask, pick: world.pick(s.question) }];
+      return [
+        askPerson.ok(cmd, null, 0),
+        { type: "lane_answered", ask: cmd.ask, pick: world.pick(s.question) },
+      ];
     case "lane_release":
       return [releaseLane.ok(cmd, "released", 0)];
   }
@@ -1390,7 +1457,9 @@ const firstStart = (moves: readonly Moved[]) =>
   cmdsOf(moves).find((c) => c.type === "lane_step" || c.type === "lane_ask");
 
 const approveAsks = (moves: readonly Moved[]) =>
-  moves.filter((m) => m.next.phase === "asking" && m.next.question.for === "approve" && m.cmds.length > 0);
+  moves.filter(
+    (m) => m.next.phase === "asking" && m.next.question.for === "approve" && m.cmds.length > 0,
+  );
 
 describe("a lane stopped at any step goes on there, with the carry it had", () => {
   const WAYS: readonly { readonly name: string; readonly how: StepEnd | "err" }[] = [
@@ -1402,7 +1471,9 @@ describe("a lane stopped at any step goes on there, with the carry it had", () =
     for (const { name, how } of WAYS) {
       it(`${step}, which ${name}: the restart reads main, then runs ${step}, and no step before it`, () => {
         const { over, ran } = stoppedAt(step, how);
-        expect(over, "the stop saved where it goes on").toMatchObject({ at: { _tag: "run", step } });
+        expect(over, "the stop saved where it goes on").toMatchObject({
+          at: { _tag: "run", step },
+        });
         const again = drive(over, RESTART, ROUTED);
         const cmds = cmdsOf(again.moves);
         const started = stepsIn(cmds)[0];
@@ -1410,7 +1481,9 @@ describe("a lane stopped at any step goes on there, with the carry it had", () =
         expect(started?.carry).toEqual(ran.carry);
         expect(started?.count ?? 0).toBeGreaterThan(ran.count);
         const at = started === undefined ? -1 : cmds.indexOf(started);
-        expect(cmds.slice(0, at).map((c) => c.type)).toEqual(expect.arrayContaining(["lane_claim", "lane_fresh"]));
+        expect(cmds.slice(0, at).map((c) => c.type)).toEqual(
+          expect.arrayContaining(["lane_claim", "lane_fresh"]),
+        );
         expect(cmds.slice(0, at).filter((c) => c.type === "lane_ask")).toEqual([]);
 
         // A restart never asks the plan's yes again while the plan's version is the same.
@@ -1435,7 +1508,11 @@ describe("every stop, at every step, for every reason", () => {
     trail: [{ step: "triage", said: "send:plan:yes" }],
   };
   /** A stop as a lane saved it: its reason, its `Held`, and the step it goes on at. */
-  const stop = (outcome: unknown, step: StepName, held: { readonly trail: typeof HELD.trail } = HELD) =>
+  const stop = (
+    outcome: unknown,
+    step: StepName,
+    held: { readonly trail: typeof HELD.trail } = HELD,
+  ) =>
     decodeLane({
       phase: "over",
       number: 7,
@@ -1445,7 +1522,9 @@ describe("every stop, at every step, for every reason", () => {
       held,
       at: { _tag: "run", step },
     });
-  const STUCK = LANE_NAMES.flatMap((name) => (name.startsWith("stuck:") ? [name.slice("stuck:".length)] : []));
+  const STUCK = LANE_NAMES.flatMap((name) =>
+    name.startsWith("stuck:") ? [name.slice("stuck:".length)] : [],
+  );
 
   /** Code's checks at the built head, as `result` says. */
   const checkedAs = (result: "red" | "not_run") => ({ ...GREEN_CARRY.checked, result });
@@ -1466,7 +1545,8 @@ describe("every stop, at every step, for every reason", () => {
           : HELD.carry,
   });
   /** Whether a lane stops at `step` for `why`: a checks reason only at a step after the build. */
-  const stopsAt = (why: string, step: StepName) => !CHECKS.has(why) || STEPS.indexOf(step) > STEPS.indexOf("build");
+  const stopsAt = (why: string, step: StepName) =>
+    !CHECKS.has(why) || STEPS.indexOf(step) > STEPS.indexOf("build");
   /** The restart's fresh read as code makes it: main where it was, and code's checks at the head, as `checked`. */
   const freshChecks = (checked: unknown): World => ({
     ...ROUTED,
@@ -1544,7 +1624,9 @@ describe("every stop, at every step, for every reason", () => {
         expect(ran[0], `${why} at ${step}`).toMatchObject({ step: "build", round: MAX_ROUNDS });
         const spent = stop({ kind: "stuck", why }, step, heldFor(why, MAX_ROUNDS));
         const asked = drive(spent, RESTART, world, (at) => at.phase === "asking").s;
-        expect(asked.phase === "asking" && asked.question.for, `${why} at ${step}, spent`).toBe("rounds_spent");
+        expect(asked.phase === "asking" && asked.question.for, `${why} at ${step}, spent`).toBe(
+          "rounds_spent",
+        );
       }
     }
   });
@@ -1697,18 +1779,34 @@ describe("every pick of every question goes on at the step its definition names 
     exam_merge: () => reach("exam_merge", ROUTED),
     merge: () => reach("merge", ROUTED),
     step: () =>
-      reach("step", stoppingAt("review", { outcome: { kind: "ask", who: "owner", for: "questions" }, carry: {} })),
+      reach(
+        "step",
+        stoppingAt("review", {
+          outcome: { kind: "ask", who: "owner", for: "questions" },
+          carry: {},
+        }),
+      ),
     rounds_spent: () =>
-      reach("rounds_spent", stoppingAt("build", { outcome: { kind: "stuck", why: "rounds_spent" }, carry: {} })),
+      reach(
+        "rounds_spent",
+        stoppingAt("build", { outcome: { kind: "stuck", why: "rounds_spent" }, carry: {} }),
+      ),
     exam_touched: () =>
-      reach("exam_touched", stoppingAt("build", { outcome: { kind: "stuck", why: "exam_touched" }, carry: {} })),
+      reach(
+        "exam_touched",
+        stoppingAt("build", { outcome: { kind: "stuck", why: "exam_touched" }, carry: {} }),
+      ),
     exam_conflict: () => {
       const { over } = stoppedAt("mutation", STUCK_END);
       const world: World = { ...ROUTED, fresh: CONFLICT };
       return { ...reach("exam_conflict", world, over, RESTART), world };
     },
     // Self-fix PR 11, rows 18, 23, 40 and 57: a step over its budget asks `spend`.
-    spend: () => reach("spend", stoppingAt("build", { outcome: { kind: "stuck", why: "over_budget" }, carry: {} })),
+    spend: () =>
+      reach(
+        "spend",
+        stoppingAt("build", { outcome: { kind: "stuck", why: "over_budget" }, carry: {} }),
+      ),
   };
 
   for (const kind of AskFor.literals) {
@@ -1719,7 +1817,9 @@ describe("every pick of every question goes on at the step its definition names 
         const to = resumeOf(s.question, pick);
         const after = drive(s, answer(s, pick), world).moves;
         const turn = after.findIndex(
-          (m) => m.next.phase === "over" || m.cmds.some((c) => c.type === "lane_step" || c.type === "lane_ask"),
+          (m) =>
+            m.next.phase === "over" ||
+            m.cmds.some((c) => c.type === "lane_step" || c.type === "lane_ask"),
         );
         const turned = after[turn];
 
@@ -1729,7 +1829,10 @@ describe("every pick of every question goes on at the step its definition names 
 
         // A pause, not an end: it keeps its Held and where it goes on, and the same line goes on there.
         const paused = turned.next.phase === "over";
-        expect(paused ? turned.next : { held: "running", at: to }, `${kind}: ${pick}`).toMatchObject({
+        expect(
+          paused ? turned.next : { held: "running", at: to },
+          `${kind}: ${pick}`,
+        ).toMatchObject({
           held: expect.anything(),
           at: to,
         });
@@ -1742,7 +1845,9 @@ describe("every pick of every question goes on at the step its definition names 
             : asked?.phase === "asking"
               ? { ask: asked.question.for }
               : start?.type;
-        expect(went, `${kind}: ${pick}`).toEqual(to._tag === "run" ? { run: to.step } : { ask: to.for });
+        expect(went, `${kind}: ${pick}`).toEqual(
+          to._tag === "run" ? { run: to.step } : { ask: to.for },
+        );
       }
     });
   }
@@ -1768,7 +1873,11 @@ describe("every pick of every question goes on at the step its definition names 
     // goes back to build (row 46), so build's own question comes from row 41, `no_change` twice in a row.
     [
       "step, at the build",
-      () => reach("step", stoppingAt("build", { outcome: { kind: "stuck", why: "no_change" }, carry: {} })),
+      () =>
+        reach(
+          "step",
+          stoppingAt("build", { outcome: { kind: "stuck", why: "no_change" }, carry: {} }),
+        ),
     ],
   ];
 
@@ -1811,16 +1920,19 @@ describe("every pick of every question goes on at the step its definition names 
         const after = drive(s, answer(s, pick), world).moves;
         // The pick's own turn: a pause, a step it runs, or a question it asks.
         const turned = after.find(
-          (m) => m.next.phase === "over" || m.cmds.some((c) => c.type === "lane_step" || c.type === "lane_ask"),
+          (m) =>
+            m.next.phase === "over" ||
+            m.cmds.some((c) => c.type === "lane_step" || c.type === "lane_ask"),
         )?.next;
         const moves = turned?.phase === "over" ? drive(turned, RESTART, world).moves : after;
         const start = firstStart(moves);
         const round = start?.type === "lane_step" ? start.round : s.round;
         const named = [...(lines[i] ?? "").matchAll(/\bround (\d+)/g)].map((m) => Number(m[1]));
         // A line may say a round once or twice; each time, the one the lane runs.
-        expect([...new Set(named)], `${name}: \`${pick}\` runs round ${round}: ${lines[i]}`).toEqual(
-          round > s.round ? [round] : [],
-        );
+        expect(
+          [...new Set(named)],
+          `${name}: \`${pick}\` runs round ${round}: ${lines[i]}`,
+        ).toEqual(round > s.round ? [round] : []);
       }
     });
   }
@@ -1921,7 +2033,10 @@ describe("a stopped lane goes on, case by case", () => {
     expect(builder[0]).toMatchObject({ step: "build", round: s.round + 1 });
     // The test was wrong: the test writer redoes the touched files, then the build, as the next round.
     const test = stepsIn(cmdsOf(drive(s, answer(s, "test_wrong"), ROUTED).moves));
-    expect(test.slice(0, 2)).toMatchObject([{ step: "test_writer" }, { step: "build", round: s.round + 1 }]);
+    expect(test.slice(0, 2)).toMatchObject([
+      { step: "test_writer" },
+      { step: "build", round: s.round + 1 },
+    ]);
   });
 
   // Self-fix PR 5: "Either pick adds one round to the bound, like `again`." A touched exam in round 1
@@ -1972,12 +2087,21 @@ describe("a stopped lane goes on, case by case", () => {
     expect(s.question.for).toBe("exam_conflict");
     expect(s.question.what).toContain("src/lower.test.ts");
     expect(s.question.picks).toEqual(PICKS.exam_conflict);
-    expect(stepsIn(cmdsOf(drive(over, RESTART, conflict, (at) => at.phase === "asking").moves))).toEqual([]);
+    expect(
+      stepsIn(cmdsOf(drive(over, RESTART, conflict, (at) => at.phase === "asking").moves)),
+    ).toEqual([]);
     const again = stepsIn(cmdsOf(drive(s, answer(s, "again"), ROUTED).moves));
-    expect(again.slice(0, 2)).toMatchObject([{ step: "test_writer" }, { step: "build", round: s.round + 1 }]);
+    expect(again.slice(0, 2)).toMatchObject([
+      { step: "test_writer" },
+      { step: "build", round: s.round + 1 },
+    ]);
     // `stop`: saved at the rebase, so the same line reads main again.
     const stopped = drive(s, answer(s, "stop"), conflict).s;
-    expect(stopped).toMatchObject({ phase: "over", held: expect.anything(), at: expect.anything() });
+    expect(stopped).toMatchObject({
+      phase: "over",
+      held: expect.anything(),
+      at: expect.anything(),
+    });
     const later = cmdsOf(drive(stopped, RESTART, conflict).moves);
     expect(later.some(isFresh)).toBe(true);
   });
@@ -2021,7 +2145,12 @@ describe("a stopped lane goes on, case by case", () => {
   });
 
   it("a `no` on the merge pauses; the same line asks the merge again, and runs no step first", () => {
-    const { s } = drive(IDLE, START, ROUTED, (at) => at.phase === "asking" && at.question.for === "merge");
+    const { s } = drive(
+      IDLE,
+      START,
+      ROUTED,
+      (at) => at.phase === "asking" && at.question.for === "merge",
+    );
 
     if (s.phase !== "asking") {
       throw new Error(`the lane is ${s.phase}, not asking`);
@@ -2063,8 +2192,12 @@ describe("a stopped lane goes on, case by case", () => {
     const reading = drive(IDLE, OFF, ROUTED, (at) => at.phase === "reading").s;
     const claiming = drive(IDLE, OFF, ROUTED, (at) => at.phase === "claiming").s;
     const stops = {
-      read: foldUpdates<Lane, Msg, LaneCmd>(lane, reading, [readFiled.err(READ, { _tag: "unknown" }, 0)]).state,
-      claim: foldUpdates<Lane, Msg, LaneCmd>(lane, claiming, [claimLane.err(CLAIM, { _tag: "unknown" }, 0)]).state,
+      read: foldUpdates<Lane, Msg, LaneCmd>(lane, reading, [
+        readFiled.err(READ, { _tag: "unknown" }, 0),
+      ]).state,
+      claim: foldUpdates<Lane, Msg, LaneCmd>(lane, claiming, [
+        claimLane.err(CLAIM, { _tag: "unknown" }, 0),
+      ]).state,
     };
 
     for (const [how, over] of Object.entries(stops)) {
@@ -2224,10 +2357,15 @@ const examRun = (script: ExamScript, machine: Machine = lane) =>
 /** What the lane did, in order: each step it started, and each question it asked as `ask:<kind>`. */
 const doneInOrder = (moves: readonly Moved[]): readonly string[] =>
   cmdsOf(moves).flatMap((c) =>
-    c.type === "lane_step" ? [c.step] : c.type === "lane_ask" ? [`ask:${askedFor(c.ask) ?? c.ask}`] : [],
+    c.type === "lane_step"
+      ? [c.step]
+      : c.type === "lane_ask"
+        ? [`ask:${askedFor(c.ask) ?? c.ask}`]
+        : [],
   );
 
-const examsIn = (moves: readonly Moved[]) => stepsIn(cmdsOf(moves)).filter((c) => c.step === "exam");
+const examsIn = (moves: readonly Moved[]) =>
+  stepsIn(cmdsOf(moves)).filter((c) => c.step === "exam");
 
 const countOf = (seen: readonly string[], what: string) => seen.filter((x) => x === what).length;
 
@@ -2284,7 +2422,9 @@ describe("the exam's pull request, step by step", () => {
 
   /** The `what` of each spent-rounds question the lane put, in turn. */
   const spentWhats = (moves: readonly Moved[]) =>
-    cmdsOf(moves).flatMap((c) => (c.type === "lane_ask" && askedFor(c.ask) === "rounds_spent" ? [c.what] : []));
+    cmdsOf(moves).flatMap((c) =>
+      c.type === "lane_ask" && askedFor(c.ask) === "rounds_spent" ? [c.what] : [],
+    );
 
   it("`again` past the exam's bound runs the exam writer once more in the lane's own round", () => {
     const failing = Array.from({ length: 8 }, () => ({ ...PASS, how: "review_failed" as const }));
@@ -2319,7 +2459,9 @@ describe("the exam's pull request, step by step", () => {
   };
 
   it("names a next step for every send ship can end with", () => {
-    expect(Object.keys(NEXT_AFTER_SHIP).sort()).toEqual(SHIP_NAMES.filter((name) => name.startsWith("send:")).sort());
+    expect(Object.keys(NEXT_AFTER_SHIP).sort()).toEqual(
+      SHIP_NAMES.filter((name) => name.startsWith("send:")).sort(),
+    );
   });
 
   for (const [send, next] of Object.entries(NEXT_AFTER_SHIP)) {
@@ -2409,7 +2551,9 @@ describe("the exam's pull request, step by step", () => {
   });
 
   it("the exam's merge question has beside it that the rule changes stand alone, then each change", () => {
-    const changes = [{ path: RULE, change: "turn on no-floating-promises", why: "the plan needs it" }];
+    const changes = [
+      { path: RULE, change: "turn on no-floating-promises", why: "the plan needs it" },
+    ];
     const plan = Schema.decodeUnknownSync(HeldDraft)({
       summary: "One form.",
       stories: [{ id: "reader", who: "a reader", want: "one form", why: "names match" }],
@@ -2425,7 +2569,9 @@ describe("the exam's pull request, step by step", () => {
       stoppingAt("plan", planned, examWorld({})),
       (s) => s.phase === "running" && s.step === "test_writer",
     );
-    const asked = cmdsOf(moves).find((c) => c.type === "lane_ask" && askedFor(c.ask) === "exam_merge");
+    const asked = cmdsOf(moves).find(
+      (c) => c.type === "lane_ask" && askedFor(c.ask) === "exam_merge",
+    );
     expect(asked?.type === "lane_ask" ? asked.also : undefined).toEqual([
       "These rule changes are in a pull request of their own:",
       ...ruleChangeLines(changes),
@@ -2445,7 +2591,11 @@ describe("the exam's pull request, over any script", () => {
   const scripts: fc.Arbitrary<ExamScript> = fc.record({
     reviews: fc.array(reviewEnds, { maxLength: 8 }),
     merges: fc.array(
-      fc.constantFrom("done", ...SHIP_NAMES.filter((n) => n.startsWith("send:")), "stuck:checks_stuck"),
+      fc.constantFrom(
+        "done",
+        ...SHIP_NAMES.filter((n) => n.startsWith("send:")),
+        "stuck:checks_stuck",
+      ),
       { maxLength: 8 },
     ),
     picks: fc.array(fc.constantFrom("approve", "merge", "no", "again", "stop"), { maxLength: 12 }),
@@ -2543,7 +2693,9 @@ describe("the exam's pull request, over any script", () => {
         m.prev.question.for === "rounds_spent" &&
         m.msg.pick === "again",
     ).length;
-    return exams > MAX_ROUNDS + agains ? [`the exam step ran ${exams} times, with ${agains} again`] : [];
+    return exams > MAX_ROUNDS + agains
+      ? [`the exam step ran ${exams} times, with ${agains} again`]
+      : [];
   };
 
   /** The builder, and the test writer before it, never start before exam_merge ends done or the exam skips. */
@@ -2597,7 +2749,9 @@ describe("the exam's pull request, over any script", () => {
 
   it("routed catches its plant: a ship send with no row ends stuck:sent_back", () => {
     const planted = rewriting((s, end) =>
-      s.phase === "running" && s.step === "exam_merge" && nameOf(end.outcome) === "send:builder:bot_comment"
+      s.phase === "running" &&
+      s.step === "exam_merge" &&
+      nameOf(end.outcome) === "send:builder:bot_comment"
         ? { ...end, outcome: { kind: "send", to: "nobody", why: "bot_comment" } }
         : end,
     );
@@ -2613,7 +2767,9 @@ describe("the exam's pull request, over any script", () => {
         : { ...(carry as object), examPull: { ...pull, yes: { ...pull.yes, head: pull.head } } };
     };
     const planted = rewriting((s, end) =>
-      s.phase === "running" && s.step === "exam_review" ? ({ ...end, carry: yesAtHead(end.carry) } as StepEnd) : end,
+      s.phase === "running" && s.step === "exam_review"
+        ? ({ ...end, carry: yesAtHead(end.carry) } as StepEnd)
+        : end,
     );
     expect(() => holds(planted, guarded)).toThrow();
   });

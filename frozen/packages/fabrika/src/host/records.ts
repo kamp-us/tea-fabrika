@@ -1,4 +1,5 @@
 import { Clock, Effect, Semaphore } from "effect";
+
 import type { StepLog, StorageBroken } from "../program/storage.ts";
 import { jobTraceId } from "../program/trace.ts";
 import type { JobsOnHost, JobTable } from "./host-jobs.ts";
@@ -62,7 +63,8 @@ const worse = (a: JobEnd, b: JobEnd): JobEnd => {
 };
 
 /** The job holding run `run`, in a table. */
-const holding = (jobs: readonly Job[], run: string) => jobs.find((job) => job.stages.some((st) => st.run === run));
+const holding = (jobs: readonly Job[], run: string) =>
+  jobs.find((job) => job.stages.some((st) => st.run === run));
 
 /**
  * The host's jobs, with each job's record written as the table moves: `began` when tsh notes a
@@ -76,7 +78,11 @@ export const keepJobs = (jobs: JobsOnHost, records: Records, host: string): Jobs
   /** How each running job's runs have ended so far, by its trace. */
   const ends = new Map<string, JobEnd>();
   const write = (what: string, trace: string, writing: Effect.Effect<void, StorageBroken>) =>
-    writing.pipe(Effect.catch((e) => Effect.logWarning(`the record of ${trace} did not keep ${what}: ${e.message}`)));
+    writing.pipe(
+      Effect.catch((e) =>
+        Effect.logWarning(`the record of ${trace} did not keep ${what}: ${e.message}`),
+      ),
+    );
   const after = (msg: JobsMsg, before: readonly Job[]) =>
     Effect.gen(function* () {
       const now = table.getState().jobs;
@@ -112,7 +118,8 @@ export const keepJobs = (jobs: JobsOnHost, records: Records, host: string): Jobs
       }
 
       const trace = traceIdOf(job);
-      const how = msg.type === "stage_ended" ? worse(ends.get(trace) ?? "done", msg.how) : "stopped";
+      const how =
+        msg.type === "stage_ended" ? worse(ends.get(trace) ?? "done", msg.how) : "stopped";
 
       if (now.some((j) => j.n === job.n)) {
         ends.set(trace, how);

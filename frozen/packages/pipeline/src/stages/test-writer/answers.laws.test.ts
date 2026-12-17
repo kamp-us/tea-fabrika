@@ -10,7 +10,15 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Answers, type AnswersAsk, type AnswersCmd, answers, commitAnswers, readAnswersTaken } from "./answers.ts";
+
+import {
+  type Answers,
+  type AnswersAsk,
+  type AnswersCmd,
+  answers,
+  commitAnswers,
+  readAnswersTaken,
+} from "./answers.ts";
 import { kills } from "./mutants.ts";
 
 // The test writer's second job, its laws on the real reducer from its real `init`, each seen to fail
@@ -73,7 +81,10 @@ const WALK: readonly Msg[] = [
 ];
 
 const lists = fc
-  .tuple(fc.subarray([...WALK]), fc.array(arbMsg(arbs), { minLength: 1, maxLength: 40, size: "max" }))
+  .tuple(
+    fc.subarray([...WALK]),
+    fc.array(arbMsg(arbs), { minLength: 1, maxLength: 40, size: "max" }),
+  )
   .map(([walk, rest]) => [...walk, ...rest]);
 
 /** A draft's answer names the run the machine is on, whatever the list said. */
@@ -86,8 +97,10 @@ const onItsRun = (machine: Machine): Machine => {
     ...machine,
     update: {
       ...machine.update,
-      mutants_answer_finished: (s, m) => machine.update.mutants_answer_finished(s, named(s, m) as typeof m),
-      mutants_answer_failed: (s, m) => machine.update.mutants_answer_failed(s, named(s, m) as typeof m),
+      mutants_answer_finished: (s, m) =>
+        machine.update.mutants_answer_finished(s, named(s, m) as typeof m),
+      mutants_answer_failed: (s, m) =>
+        machine.update.mutants_answer_failed(s, named(s, m) as typeof m),
     },
   } as Machine;
 };

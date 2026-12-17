@@ -9,6 +9,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema, type Scope } from "effect";
+
 import { Sent } from "./Runner.ts";
 
 /** What the table says about the runner's name now, read outside the runner's counted manager. */
@@ -67,7 +68,11 @@ export interface World {
   readonly alarm: Effect.Effect<number | null>;
   /** Each time the runner armed or cleared the alarm since the last `reset`, with the table's state then. */
   readonly armings: Effect.Effect<
-    ReadonlyArray<{ readonly at: number | null; readonly state: string; readonly reason: string | null }>
+    ReadonlyArray<{
+      readonly at: number | null;
+      readonly state: string;
+      readonly reason: string | null;
+    }>
   >;
 }
 
@@ -75,7 +80,17 @@ export interface World {
 type Model = "live" | "ended_normal" | "ended_shutdown" | "ended_crashed";
 
 /** The moves possible in a state: those whose answer today's runner gives the same way every time. */
-const LIVE: ReadonlyArray<Move> = ["inc", "work", "stop", "crash", "due", "open", "restart", "shutdown", "wake"];
+const LIVE: ReadonlyArray<Move> = [
+  "inc",
+  "work",
+  "stop",
+  "crash",
+  "due",
+  "open",
+  "restart",
+  "shutdown",
+  "wake",
+];
 
 const POSSIBLE: Record<Model, ReadonlyArray<Move>> = {
   live: [...LIVE, "start_child", "stop_child"],
@@ -138,7 +153,8 @@ const TO: Partial<Record<Move, Standing>> = {
 };
 
 /** The state a move leaves the walk in: its exit, or a restart's new process. */
-const leaves = (model: Model, move: Move): Model => AFTER[move]?.to ?? (move === "restart" ? "live" : model);
+const leaves = (model: Model, move: Move): Model =>
+  AFTER[move]?.to ?? (move === "restart" ? "live" : model);
 
 const Pick = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10_000 }));
 
@@ -149,10 +165,22 @@ const options = { arbitrary: { seed: 119120, runs: runsFor({ fast: 10, full: 100
 /** What each law's walk reached, checked once the file's laws have run. */
 const reached = new Map<string, Set<string>>();
 
-const reach = (law: string, kind: string) => reached.set(law, (reached.get(law) ?? new Set<string>()).add(kind));
+const reach = (law: string, kind: string) =>
+  reached.set(law, (reached.get(law) ?? new Set<string>()).add(kind));
 
 const REQUIRED: Record<string, ReadonlyArray<string>> = {
-  B1: ["inc", "work", "stop", "crash", "due", "open", "restart", "start_child", "stop_child", "wake"],
+  B1: [
+    "inc",
+    "work",
+    "stop",
+    "crash",
+    "due",
+    "open",
+    "restart",
+    "start_child",
+    "stop_child",
+    "wake",
+  ],
   B2: [
     "inc",
     "work",
@@ -245,7 +273,8 @@ export const suite = (open: Effect.Effect<World, unknown, Scope.Scope>) =>
 
                 for (const step of [...prefix, ...tape]) {
                   const choices: ReadonlyArray<Move> = WALK[standing];
-                  const move: Move = typeof step === "string" ? step : (choices[step % choices.length] ?? "due");
+                  const move: Move =
+                    typeof step === "string" ? step : (choices[step % choices.length] ?? "due");
                   expect(choices, `${move} is possible in ${standing}`).toContain(move);
                   reach("B2", move);
                   const before = yield* w.table;
@@ -281,15 +310,19 @@ export const suite = (open: Effect.Effect<World, unknown, Scope.Scope>) =>
                   }
 
                   if (move === "overlap") {
-                    expect(Schema.decodeUnknownSync(Overlap)(done).stop._tag, "the stop Cmd is accepted").toBe(
-                      "accepted",
-                    );
+                    expect(
+                      Schema.decodeUnknownSync(Overlap)(done).stop._tag,
+                      "the stop Cmd is accepted",
+                    ).toBe("accepted");
                   }
 
                   const next: Standing = TO[move] ?? standing;
                   const table = yield* w.table;
                   const after: Model = next === "other_live" ? "live" : next;
-                  expect(table.state === "live" ? null : table.reason, `the table after ${move}`).toBe(REASONS[after]);
+                  expect(
+                    table.state === "live" ? null : table.reason,
+                    `the table after ${move}`,
+                  ).toBe(REASONS[after]);
                   expect(
                     armed.filter(({ at, reason }) => at !== null && reason === "normal"),
                     `${move} armed an alarm while the table said its process exited normally`,
@@ -367,14 +400,19 @@ export const suite = (open: Effect.Effect<World, unknown, Scope.Scope>) =>
               exits.map(({ reason, by }) => ({ reason, by })),
               "each exit line is the one its move writes, in order, by the brain's own key",
             ).toEqual(expected);
-            expect(new Set(exits.map(({ process }) => process)).size, "each process ends once").toBe(exits.length);
+            expect(
+              new Set(exits.map(({ process }) => process)).size,
+              "each process ends once",
+            ).toBe(exits.length);
           }),
         ),
       options,
     );
     it("scenario: every move the laws name was reached by their generated walks", () => {
       const missing = Object.entries(REQUIRED).flatMap(([law, kinds]) =>
-        kinds.filter((kind) => !(reached.get(law)?.has(kind) ?? false)).map((kind) => `${law}: ${kind}`),
+        kinds
+          .filter((kind) => !(reached.get(law)?.has(kind) ?? false))
+          .map((kind) => `${law}: ${kind}`),
       );
 
       expect(missing, "moves a law's walk never reached").toEqual([]);

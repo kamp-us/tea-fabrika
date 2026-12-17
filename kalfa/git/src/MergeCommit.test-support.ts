@@ -5,6 +5,7 @@
 // never load it.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Result } from "effect";
+
 import type * as CommitId from "./CommitId.ts";
 import {
   CANARY,
@@ -43,7 +44,12 @@ import {
 import * as MergeCommit from "./MergeCommit.ts";
 import { expectFailure } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { settings, type Seeded, type Subject, type SuiteOptions } from "./RepositoryTest.test-support.ts";
+import {
+  settings,
+  type Seeded,
+  type Subject,
+  type SuiteOptions,
+} from "./RepositoryTest.test-support.ts";
 
 /** Makes the merge commit of two commits of a seeded store, as a caller does: the helper asks the service for the rest. */
 const merging = (
@@ -83,7 +89,9 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
           const word = texture.words[0] ?? "w";
           const messages = messageVariants(word).filter(([label]) => label !== "a NUL");
           const authors = signatureVariants(flatAt(texture, 1));
-          expect(messages.length, "every message class but the NUL").toBe(MESSAGE_CLASSES.length - 1);
+          expect(messages.length, "every message class but the NUL").toBe(
+            MESSAGE_CLASSES.length - 1,
+          );
           const shallow = cutShallow(made.history);
 
           if (shallow === undefined) {
@@ -97,7 +105,10 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
             (seeded, shape) =>
               Effect.gen(function* () {
                 const { ids, trees, repository } = seeded;
-                const parents = (ours: number, theirs: number) => [idAt(ids, ours), idAt(ids, theirs)];
+                const parents = (ours: number, theirs: number) => [
+                  idAt(ids, ours),
+                  idAt(ids, theirs),
+                ];
 
                 // Each merge class, with a message and an author of its own: a clean one makes the commit, a conflict does not.
                 for (const [k, each] of made.cases.entries()) {
@@ -105,7 +116,12 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                   const seconds = 1_000_000 + numAt(texture, k);
                   const [, message] = cycle(messages, k);
                   const [, author] = cycle(authors, k);
-                  const merge = { ours: idAt(ids, each.ours), theirs: idAt(ids, each.theirs), author, message };
+                  const merge = {
+                    ours: idAt(ids, each.ours),
+                    theirs: idAt(ids, each.theirs),
+                    author,
+                    message,
+                  };
                   yield* clockAt(seconds, texture, k + 20);
 
                   if (each.expected.kind === "clean") {
@@ -113,15 +129,21 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
 
                     const expected = expectedWrite(
                       commit.id,
-                      { tree: mergedTree(seeded, each), parents: parents(each.ours, each.theirs), author, message },
+                      {
+                        tree: mergedTree(seeded, each),
+                        parents: parents(each.ours, each.theirs),
+                        author,
+                        message,
+                      },
                       committer,
                       seconds,
                     );
 
                     expect(encodeCommit(commit), `${place}: the merge commit`).toEqual(expected);
-                    expect(encodeCommit(yield* repository.readCommit(commit.id)), `${place}: read back`).toEqual(
-                      expected,
-                    );
+                    expect(
+                      encodeCommit(yield* repository.readCommit(commit.id)),
+                      `${place}: read back`,
+                    ).toEqual(expected);
                   } else {
                     expectFailure(
                       yield* failed(merging(seeded, merge), place),
@@ -171,10 +193,17 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                 ] as const) {
                   for (const swapped of [false, true]) {
                     const place = `${label}${swapped ? ", ours and theirs swapped" : ""}`;
-                    const [ours, theirs] = swapped ? [pair.theirs, pair.ours] : [pair.ours, pair.theirs];
+                    const [ours, theirs] = swapped
+                      ? [pair.theirs, pair.ours]
+                      : [pair.ours, pair.theirs];
 
                     const refusal = yield* failed(
-                      merging(seeded, { ours: idAt(ids, ours), theirs: idAt(ids, theirs), author, message: "m\n" }),
+                      merging(seeded, {
+                        ours: idAt(ids, ours),
+                        theirs: idAt(ids, theirs),
+                        author,
+                        message: "m\n",
+                      }),
                       place,
                     );
 
@@ -189,7 +218,9 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                       );
                     }
 
-                    expect(yield* seeded.fingerprint, `${place}: nothing was written`).toEqual(quiet);
+                    expect(yield* seeded.fingerprint, `${place}: nothing was written`).toEqual(
+                      quiet,
+                    );
                   }
                 }
 
@@ -223,7 +254,9 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                 );
 
                 expect(isTooShort(error), "a shallow store: HistoryTooShort").toBe(true);
-                expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(before);
+                expect(yield* seeded.fingerprint, "a shallow store: nothing was written").toEqual(
+                  before,
+                );
               }),
           );
         }),
@@ -238,7 +271,10 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
       ({ texture }) =>
         Effect.gen(function* () {
           const merging_ = mergeCarrier(texture, CANARY);
-          const config = settings({}, { name: `${CANARY}-bot`, email: `${CANARY}-bot@example.test` });
+          const config = settings(
+            {},
+            { name: `${CANARY}-bot`, email: `${CANARY}-bot@example.test` },
+          );
 
           yield* seedEach(
             subject,
@@ -262,10 +298,15 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                 };
 
                 const merged = yield* traced(
-                  Effect.result(merging(seeded, { ours, theirs, author, message: `${CANARY}-merge\n` })),
+                  Effect.result(
+                    merging(seeded, { ours, theirs, author, message: `${CANARY}-merge\n` }),
+                  ),
                 );
 
-                expect(Result.isSuccess(merged.answer), `${shape.label}: the merge commit was made`).toBe(true);
+                expect(
+                  Result.isSuccess(merged.answer),
+                  `${shape.label}: the merge commit was made`,
+                ).toBe(true);
 
                 expectNamedSpan(
                   `${shape.label}, mergeCommit`,
@@ -274,7 +315,9 @@ export const suite = (name: string, subject: Subject, options: SuiteOptions): vo
                   {
                     "vcs.ref.base.revision": ours,
                     "vcs.ref.head.revision": theirs,
-                    "kalfa.git.commit": Result.isSuccess(merged.answer) ? merged.answer.success.id : "",
+                    "kalfa.git.commit": Result.isSuccess(merged.answer)
+                      ? merged.answer.success.id
+                      : "",
                   },
                   [],
                   secrets,

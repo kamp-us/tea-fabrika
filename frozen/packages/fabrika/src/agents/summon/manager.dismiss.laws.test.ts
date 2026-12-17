@@ -1,9 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, Stream } from "effect";
 import { afterEach, expect, it } from "vitest";
+
 import { fileStorage } from "../../program/storage-node.ts";
 import { SummonManager } from "../../shell/summon.ts";
 import { summonManager } from "./manager.ts";
@@ -47,7 +57,9 @@ it("T237-R2-4: dismiss removes its kept conversation, while another agent and it
         ["researcher", KEEP],
       ] as const) {
         yield* manager.summon({ agent: "fake", settings: [], name, by: PERSON });
-        const news = yield* manager.turn(name, `${prompt}: read a.txt`, null).pipe(Stream.runCollect);
+        const news = yield* manager
+          .turn(name, `${prompt}: read a.txt`, null)
+          .pipe(Stream.runCollect);
         expect(news.at(-1)).toMatchObject({ _tag: "result", stop: "end_turn" });
       }
 

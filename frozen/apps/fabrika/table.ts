@@ -1,9 +1,11 @@
 import { createRequire } from "node:module";
+
 import { layer as nodeFileSystem } from "@effect/platform-node/NodeFileSystem";
 import { layer as nodePath } from "@effect/platform-node/NodePath";
 import { runMain } from "@effect/platform-node/NodeRuntime";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { Ghostty } from "ghostty-web";
+
 import { packedFrom, probeAll } from "./src/editor/cells.probe.ts";
 import { tableOf } from "./src/editor/cells.ts";
 
@@ -54,7 +56,9 @@ const fileOf = (table: string): string =>
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const wasm = yield* fs.readFile(createRequire(import.meta.url).resolve("ghostty-web/ghostty-vt.wasm"));
+  const wasm = yield* fs.readFile(
+    createRequire(import.meta.url).resolve("ghostty-web/ghostty-vt.wasm"),
+  );
   const compiled = yield* Effect.tryPromise({
     // A copy: WebAssembly takes bytes on an ArrayBuffer, and the type of `wasm` allows a shared one.
     try: () => WebAssembly.compile(new Uint8Array(wasm)),

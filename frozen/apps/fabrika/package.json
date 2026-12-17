@@ -1,10 +1,9 @@
 {
   "name": "@kampus/fabrika-app-old",
-  "productName": "@kampus/fabrika-app",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "The fabrika app: one window, tiled like tmux, where every tile runs its own tsh and a program with a view runs inside a tile. A walking skeleton.",
+  "type": "module",
   "main": "dist/main.mjs",
   "scripts": {
     "build": "node build.ts",
@@ -49,11 +48,11 @@
     "smol-toml": "catalog:"
   },
   "devDependencies": {
+    "@kampus/ledger-server": "workspace:*",
+    "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@kampus/ledger-server": "workspace:*",
-    "@modelcontextprotocol/client": "catalog:",
     "electron": "catalog:",
     "esbuild": "catalog:",
     "fast-check": "catalog:",
@@ -63,5 +62,6 @@
   },
   "volta": {
     "extends": "../../package.json"
-  }
+  },
+  "productName": "@kampus/fabrika-app"
 }

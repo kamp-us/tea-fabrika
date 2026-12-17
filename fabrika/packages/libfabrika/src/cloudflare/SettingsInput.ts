@@ -8,6 +8,7 @@ import * as Snapshot from "@kalfa/config/Snapshot";
 import { Effect, Equal, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import * as Rec from "effect/Record";
+
 import * as Declarations from "../settings/Declarations.ts";
 import * as Start from "../settings/Start.ts";
 import { Decode, StartsError } from "../settings/Starts.ts";
@@ -34,7 +35,9 @@ export const check = Effect.fnUntraced(function* (raw: unknown) {
     ]),
   );
 
-  yield* Schema.decodeUnknownEffect(Codec.values(Declarations.all))(values, { onExcessProperty: "error" });
+  yield* Schema.decodeUnknownEffect(Codec.values(Declarations.all))(values, {
+    onExcessProperty: "error",
+  });
   const checked = yield* Snapshot.read(Declarations.all, input.settings);
 
   return { input, ...checked };
@@ -66,7 +69,9 @@ export const decode = Effect.fnUntraced(function* (encoded: unknown) {
  * @category checking
  */
 export const receipt = Effect.fnUntraced(function* (raw: unknown, expected?: Start.Input) {
-  const saved = yield* Schema.decodeUnknownEffect(Start.Receipt)(raw, { onExcessProperty: "error" });
+  const saved = yield* Schema.decodeUnknownEffect(Start.Receipt)(raw, {
+    onExcessProperty: "error",
+  });
   yield* Snapshot.read(Declarations.all, saved.settings);
 
   const { entry, ...body } = saved;

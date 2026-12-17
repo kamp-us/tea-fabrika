@@ -12,6 +12,7 @@
  */
 import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Sql } from "../Sql.ts";
 import { type Chain, Content, partName, Rolled, SinkError, SpanRow, sinkError } from "./Trace.ts";
 
@@ -81,7 +82,12 @@ export type RecordCalls = {
   write(chain: Chain, part: number, rows: ReadonlyArray<Sent>): Effect.Effect<unknown, unknown>;
   read(chain: Chain, part: number, after: number): Effect.Effect<unknown, unknown>;
   content(chain: Chain, part: number, spanId: string): Effect.Effect<unknown, unknown>;
-  deleteContent(chain: Chain, part: number, spanId: string, by: Deletion): Effect.Effect<unknown, unknown>;
+  deleteContent(
+    chain: Chain,
+    part: number,
+    spanId: string,
+    by: Deletion,
+  ): Effect.Effect<unknown, unknown>;
 };
 
 /** What one part keeps, synchronously: SQLite in a part object, a Map in tests. */
@@ -157,7 +163,8 @@ const part = (store: Store, chain: Chain, at: number, cap: number) => {
 
         return Written.cases.written.make({});
       }),
-    page: (after: number): Page => store.atomic(() => ({ ...store.page(after), rolled: isRolled() })),
+    page: (after: number): Page =>
+      store.atomic(() => ({ ...store.page(after), rolled: isRolled() })),
     lookup: (spanId: string): Lookup => store.atomic(() => lookup(spanId)),
     erase: (spanId: string, by: Deletion): Lookup =>
       store.atomic(() => {
@@ -198,7 +205,9 @@ const walk = Effect.fnUntraced(function* (
   chain: Chain,
   ask: (part: Calls) => Effect.Effect<Lookup, SinkError>,
 ): Effect.fn.Return<Option.Option<Content>, SinkError> {
-  const from = Effect.fnUntraced(function* (at: number): Effect.fn.Return<Option.Option<Content>, SinkError> {
+  const from = Effect.fnUntraced(function* (
+    at: number,
+  ): Effect.fn.Return<Option.Option<Content>, SinkError> {
     return yield* Effect.flatMap(ask(calls(chain, at)), (answer) =>
       Lookup.match(answer, {
         found: ({ content }) => Effect.succeed(Option.fromNullOr(content)),
@@ -210,7 +219,9 @@ const walk = Effect.fnUntraced(function* (
   return yield* from(0);
 });
 
-const manager = (calls: (chain: Chain, part: number) => Calls): (typeof RecordManager)["Service"] => ({
+const manager = (
+  calls: (chain: Chain, part: number) => Calls,
+): (typeof RecordManager)["Service"] => ({
   write: (chain, at, rows) => calls(chain, at).write(rows),
   read: (chain) =>
     Stream.paginate(
@@ -218,7 +229,10 @@ const manager = (calls: (chain: Chain, part: number) => Calls): (typeof RecordMa
       ({
         at,
         after,
-      }): Effect.Effect<readonly [ReadonlyArray<SpanRow>, Option.Option<{ at: number; after: number }>], SinkError> =>
+      }): Effect.Effect<
+        readonly [ReadonlyArray<SpanRow>, Option.Option<{ at: number; after: number }>],
+        SinkError
+      > =>
         Effect.map(calls(chain, at).page(after), (page) => [
           page.spans,
           page.spans.length === PAGE
@@ -264,12 +278,21 @@ const decodeSpan = Schema.decodeUnknownSync(SpanColumns);
 const decodeSeq = Schema.decodeUnknownSync(Schema.Struct({ seq: Schema.Int }));
 
 /** A content row: `state` says which case its other columns hold. */
-const decodeState = Schema.decodeUnknownSync(Schema.Struct({ state: Schema.Literals(["kept", "deleted"]) }));
+const decodeState = Schema.decodeUnknownSync(
+  Schema.Struct({ state: Schema.Literals(["kept", "deleted"]) }),
+);
 
-const decodeKept = Schema.decodeUnknownSync(Schema.Struct({ spanId: Schema.String, message: Schema.String }));
+const decodeKept = Schema.decodeUnknownSync(
+  Schema.Struct({ spanId: Schema.String, message: Schema.String }),
+);
 
 const decodeDeleted = Schema.decodeUnknownSync(
-  Schema.Struct({ spanId: Schema.String, by: Schema.String, at: Schema.Int, reason: Schema.String }),
+  Schema.Struct({
+    spanId: Schema.String,
+    by: Schema.String,
+    at: Schema.Int,
+    reason: Schema.String,
+  }),
 );
 
 const decodeRolled = Schema.decodeUnknownSync(
@@ -307,9 +330,17 @@ const sqlStore = (sql: Sql): Store => {
 
       return found;
     },
-    rolled: () => Option.map(one(`SELECT part, next, bytes FROM rolled`), (row) => Rolled.make(decodeRolled(row))),
+    rolled: () =>
+      Option.map(one(`SELECT part, next, bytes FROM rolled`), (row) =>
+        Rolled.make(decodeRolled(row)),
+      ),
     roll: ({ part: at, next, bytes }) =>
-      void sql.exec(`INSERT INTO rolled (one, part, next, bytes) VALUES (1, ?, ?, ?)`, at, next, bytes),
+      void sql.exec(
+        `INSERT INTO rolled (one, part, next, bytes) VALUES (1, ?, ?, ?)`,
+        at,
+        next,
+        bytes,
+      ),
     size: () => sql.size(),
     insert: (rows) => {
       for (const { span, content } of rows) {
@@ -332,12 +363,20 @@ const sqlStore = (sql: Sql): Store => {
         );
 
         if (content !== null) {
-          sql.exec(`INSERT INTO content ("spanId", state, message) VALUES (?, 'kept', ?)`, span.spanId, content);
+          sql.exec(
+            `INSERT INTO content ("spanId", state, message) VALUES (?, 'kept', ?)`,
+            span.spanId,
+            content,
+          );
         }
       }
     },
     page: (after) => {
-      const rows = sql.exec(`SELECT rowid AS seq, * FROM spans WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, PAGE);
+      const rows = sql.exec(
+        `SELECT rowid AS seq, * FROM spans WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+        after,
+        PAGE,
+      );
       const last = rows.at(-1);
 
       return {
@@ -423,7 +462,10 @@ const memoryStore = (): Store => {
         bytes += encoder.encode(JSON.stringify(span)).length;
 
         if (content !== null) {
-          contents.set(span.spanId, Content.cases.kept.make({ spanId: span.spanId, message: content }));
+          contents.set(
+            span.spanId,
+            Content.cases.kept.make({ spanId: span.spanId, message: content }),
+          );
           bytes += encoder.encode(content).length;
         }
       }
@@ -487,7 +529,10 @@ export class RecordManager extends Context.Service<
     /** Every span of the chain, part 0 first and on through each `rolled`, in write order. */
     readonly read: (chain: Chain) => Stream.Stream<SpanRow, SinkError>;
     /** A span's content, in whichever part holds the span. None when the span never failed or no part has it. */
-    readonly content: (chain: Chain, spanId: string) => Effect.Effect<Option.Option<Content>, SinkError>;
+    readonly content: (
+      chain: Chain,
+      spanId: string,
+    ) => Effect.Effect<Option.Option<Content>, SinkError>;
     /** Turns a span's `kept` content into `deleted {by, at, reason}`, in whichever part holds it. */
     readonly deleteContent: (
       chain: Chain,

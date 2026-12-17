@@ -19,7 +19,10 @@ export default defineConfig({
   unbundle: true,
   sourcemap: true,
   dts: { sourcemap: true },
-  deps: { neverBundle: true, onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }) },
+  deps: {
+    neverBundle: true,
+    onlyImport: Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies }),
+  },
   exports: { devExports: true },
   publint: { level: "error" },
   attw: { level: "error" },
@@ -119,40 +122,40 @@ Run in the worktree: the recipe, the manifest below, `pnpm exec tsdown`, `pnpm p
 change reverted and `pnpm install --offline` run again. The shell had Node 22.22.3 (the repo asks for 26.13.0); tsdown
 warned and ran.
 
-| # | What was tried | Result |
-| --- | --- | --- |
-| M1 | 3199's recipe as is | exit 1: `mdast is imported in Markdown.d.ts but is not included in deps.onlyImport option.` |
-| M2 | M1 with the helper (below) adding `mdast` | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 2 `.js`, 2 `.d.ts`, 4 maps. |
-| M3 | Imports in `dist/` | `effect`, `yaml`, `mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm`, and `mdast` (types only). |
-| M4 | `pnpm pack`, tarball read | `LICENSE`, `README.md`, `package.json`, 8 `dist` files, `src/Frontmatter.ts`, `src/Markdown.ts`, 15 `docs` files. No test or test-support file. |
-| M5 | Each map's `sources`, inside the unpacked tarball | all 4 are `../src/<Name>.ts`, and each file exists; the `.js.map` files keep `sourcesContent`. |
-| M6 | Packed manifest | `exports` at `./dist/<Name>.js` only; peer `effect: ^4.2.0`; `dependencies` as the catalog's exact pins; `license: MIT`; `access: public`; no `private`, no `engines`. |
-| M7 | Plant: `@types/mdast` moved to `devDependencies` | exit 1: `mdast is imported in Markdown.d.ts`. |
-| M8 | Plant: `yaml` moved to `devDependencies` | exit 1: `yaml is imported in Frontmatter.js`. |
-| M9 | Plant: `import { readFileSync } from "node:fs"` in `Markdown.ts` | exit 1: `node:fs is imported in Markdown.js`. |
-| M10 | Plant: `export * from "./Markdown.test-support.ts"` in `Markdown.ts` | **exit 0**, attw and publint clean; `dist/` gains both test-support modules (the known gap). |
-| M11 | Scratch build, every dependency bundled, `neutral`, only `effect` allowed | exit 0; no `node:` import; yaml's browser build guards `Buffer` with `typeof`. |
-| M12 | `tsc --noEmit -p .` with `tsdown.config.ts` in `include`; oxlint; oxfmt | all clean. |
-| M13 | `Package.test.ts` on the new manifest and a `LICENSE` | P1 fails (string exports), P2 fails (`LICENSE holds kamp-us`), P3 and P4 pass. |
-| M14 | `vitest run --project repo kalfa/effect-peers/4.2.0/src/LowEnd.repo.test.ts` with `catalog:peers` | 2 pass. |
+| #   | What was tried                                                                                    | Result                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1  | 3199's recipe as is                                                                               | exit 1: `mdast is imported in Markdown.d.ts but is not included in deps.onlyImport option.`                                                                            |
+| M2  | M1 with the helper (below) adding `mdast`                                                         | exit 0; `✔ [attw] No problems found`, `✔ [publint] No issues found`. 2 `.js`, 2 `.d.ts`, 4 maps.                                                                       |
+| M3  | Imports in `dist/`                                                                                | `effect`, `yaml`, `mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm`, and `mdast` (types only).                                                   |
+| M4  | `pnpm pack`, tarball read                                                                         | `LICENSE`, `README.md`, `package.json`, 8 `dist` files, `src/Frontmatter.ts`, `src/Markdown.ts`, 15 `docs` files. No test or test-support file.                        |
+| M5  | Each map's `sources`, inside the unpacked tarball                                                 | all 4 are `../src/<Name>.ts`, and each file exists; the `.js.map` files keep `sourcesContent`.                                                                         |
+| M6  | Packed manifest                                                                                   | `exports` at `./dist/<Name>.js` only; peer `effect: ^4.2.0`; `dependencies` as the catalog's exact pins; `license: MIT`; `access: public`; no `private`, no `engines`. |
+| M7  | Plant: `@types/mdast` moved to `devDependencies`                                                  | exit 1: `mdast is imported in Markdown.d.ts`.                                                                                                                          |
+| M8  | Plant: `yaml` moved to `devDependencies`                                                          | exit 1: `yaml is imported in Frontmatter.js`.                                                                                                                          |
+| M9  | Plant: `import { readFileSync } from "node:fs"` in `Markdown.ts`                                  | exit 1: `node:fs is imported in Markdown.js`.                                                                                                                          |
+| M10 | Plant: `export * from "./Markdown.test-support.ts"` in `Markdown.ts`                              | **exit 0**, attw and publint clean; `dist/` gains both test-support modules (the known gap).                                                                           |
+| M11 | Scratch build, every dependency bundled, `neutral`, only `effect` allowed                         | exit 0; no `node:` import; yaml's browser build guards `Buffer` with `typeof`.                                                                                         |
+| M12 | `tsc --noEmit -p .` with `tsdown.config.ts` in `include`; oxlint; oxfmt                           | all clean.                                                                                                                                                             |
+| M13 | `Package.test.ts` on the new manifest and a `LICENSE`                                             | P1 fails (string exports), P2 fails (`LICENSE holds kamp-us`), P3 and P4 pass.                                                                                         |
+| M14 | `vitest run --project repo kalfa/effect-peers/4.2.0/src/LowEnd.repo.test.ts` with `catalog:peers` | 2 pass.                                                                                                                                                                |
 
 3199's T6 to T17 (publint, attw, `devExports`, `neverBundle`, `pnpm pack` running `prepack`) were not run again; the
 builder runs B2 and B3's plants as evidence.
 
 ### The bar, line by line, for this package
 
-| Line | Met by |
-| --- | --- |
-| 1, effect peer | `peerDependencies.effect: "catalog:peers"`, packs as `^4.2.0` (M6); already in the low-end run (M14). |
-| 2, test libraries | No shipped entry imports vitest or `@effect/vitest`; `neverBundle` with `onlyImport` fails the build if one does. |
-| 3, source ships | `files` below; M4, M5. |
-| 4, tsdown | The recipe and the patch; M1 to M9. `@types/mdast` stays a dependency (M7). |
-| 5, runtime | `neutral` for both entries, no `node` block; `engines.node` goes. No Node global (checked by reading). Dependencies neutral (M11). |
-| 6, `/test` entries | None. |
-| 7, pnpm only | No guard; `prepack` is `tsdown`. |
-| 8, manifest tests go | P1 deleted. |
-| 9, no pack-and-install test | None here. |
-| 10, pkg.pr.new | Dropping `private: true` lists it; 3198 adds the step. |
+| Line                        | Met by                                                                                                                             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 1, effect peer              | `peerDependencies.effect: "catalog:peers"`, packs as `^4.2.0` (M6); already in the low-end run (M14).                              |
+| 2, test libraries           | No shipped entry imports vitest or `@effect/vitest`; `neverBundle` with `onlyImport` fails the build if one does.                  |
+| 3, source ships             | `files` below; M4, M5.                                                                                                             |
+| 4, tsdown                   | The recipe and the patch; M1 to M9. `@types/mdast` stays a dependency (M7).                                                        |
+| 5, runtime                  | `neutral` for both entries, no `node` block; `engines.node` goes. No Node global (checked by reading). Dependencies neutral (M11). |
+| 6, `/test` entries          | None.                                                                                                                              |
+| 7, pnpm only                | No guard; `prepack` is `tsdown`.                                                                                                   |
+| 8, manifest tests go        | P1 deleted.                                                                                                                        |
+| 9, no pack-and-install test | None here.                                                                                                                         |
+| 10, pkg.pr.new              | Dropping `private: true` lists it; 3198 adds the step.                                                                             |
 
 ## The shape
 
@@ -167,7 +170,8 @@ if (matchPattern(parsePackageSpecifier(source)[0], onlyImport)) continue;
 // After: a type file may import `x` when `@types/x` is listed, the same mapping tsdown's external check uses.
 const name = parsePackageSpecifier(source)[0];
 if (matchPattern(name, onlyImport)) continue;
-if (/\.d\.[cm]?ts$/.test(chunk.fileName) && matchPattern(getTypesPackageName(name), onlyImport)) continue;
+if (/\.d\.[cm]?ts$/.test(chunk.fileName) && matchPattern(getTypesPackageName(name), onlyImport))
+  continue;
 ```
 
 The upstream issue (rolldown/tsdown), filed by the builder before the pull request opens: one repro, `@types/mdast`
@@ -181,7 +185,9 @@ The fallback, if the patch cannot be made to apply (tried, M2):
 // does not map it (upstream issue link). Goes when tsdown does.
 const depended = Object.keys({ ...manifest.dependencies, ...manifest.peerDependencies });
 const typesOf = (name: string): ReadonlyArray<string> =>
-  name.startsWith("@types/") ? [name.slice("@types/".length).replace(/^(.+)__(.+)$/u, "@$1/$2")] : [];
+  name.startsWith("@types/")
+    ? [name.slice("@types/".length).replace(/^(.+)__(.+)$/u, "@$1/$2")]
+    : [];
 // deps: { neverBundle: true, onlyImport: [...depended, ...depended.flatMap(typesOf)] }
 ```
 
@@ -197,13 +203,13 @@ const typesOf = (name: string): ReadonlyArray<string> =>
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
-    "directory": "kalfa/markdown"
+    "directory": "kalfa/markdown",
   },
   "scripts": {
     "build": "tsdown",
     "prepack": "tsdown",
     "test": "vitest run --exclude '**/*.{integration,visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
   },
   "devDependencies": {
     "@arethetypeswrong/core": "catalog:",
@@ -215,32 +221,32 @@ const typesOf = (name: string): ReadonlyArray<string> =>
     "publint": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
   },
   "files": ["dist", "docs", "src", "!src/**/*.test.ts", "!src/**/*.test-support.ts"],
   "exports": {
     "./Frontmatter": "./src/Frontmatter.ts",
     "./Markdown": "./src/Markdown.ts",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
   },
   "publishConfig": {
     "exports": {
       "./Frontmatter": "./dist/Frontmatter.js",
       "./Markdown": "./dist/Markdown.js",
-      "./package.json": "./package.json"
+      "./package.json": "./package.json",
     },
-    "access": "public"
+    "access": "public",
   },
   "dependencies": {
     "@types/mdast": "catalog:",
     "mdast-util-from-markdown": "catalog:",
     "mdast-util-gfm": "catalog:",
     "micromark-extension-gfm": "catalog:",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
   },
   "peerDependencies": {
-    "effect": "catalog:peers"
-  }
+    "effect": "catalog:peers",
+  },
 }
 ```
 
@@ -257,12 +263,12 @@ place an account name may appear).
 
 ### Package.test.ts
 
-| Law | Fate | Why |
-| --- | --- | --- |
-| P1 (the dependency list, one peer, no sibling package, the export lists, publishConfig's objects) | **Deleted**, with `QUALITY`, `devOnly` | Bar line 8, as 3199 deleted D11. It also fails on the string exports (M13). |
-| P2 (no file names this repo; no source holds Records' words) | Stays, narrowed | 0047's rule. It skips the manifest's `repository` and the license's copyright line, nothing else. |
-| P3 (docs' code blocks compile) | Stays | Docs, not the manifest. |
-| P4 (four kinds, README links, `docs` in `files`) | Stays | 3199's doubt 3: no tsdown check sees `docs/`. `Manifest` shrinks to `{ files }`. |
+| Law                                                                                               | Fate                                   | Why                                                                                               |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| P1 (the dependency list, one peer, no sibling package, the export lists, publishConfig's objects) | **Deleted**, with `QUALITY`, `devOnly` | Bar line 8, as 3199 deleted D11. It also fails on the string exports (M13).                       |
+| P2 (no file names this repo; no source holds Records' words)                                      | Stays, narrowed                        | 0047's rule. It skips the manifest's `repository` and the license's copyright line, nothing else. |
+| P3 (docs' code blocks compile)                                                                    | Stays                                  | Docs, not the manifest.                                                                           |
+| P4 (four kinds, README links, `docs` in `files`)                                                  | Stays                                  | 3199's doubt 3: no tsdown check sees `docs/`. `Manifest` shrinks to `{ files }`.                  |
 
 ```ts
 // Sketch: the file's text as P2 reads it. Two lines name this repo by design: the manifest's `repository`, since npm's
@@ -322,34 +328,34 @@ First release: read, write and set a Markdown file's frontmatter against a schem
 The publish shape is held by the build (bar lines 8 and 9). No law takes generated inputs: each reads the package's
 own files at head, and no generated value says what a package ships.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| B1 | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, a type package counting for its module in a `.d.ts`. | `node:fs` in `Markdown.ts` (M9); `yaml` to dev dependencies (M8); `@types/mdast` to dev dependencies (M7). |
-| B1t | build | A `.js` may not import a module whose only package is `@types/x`. | A value import from `mdast` in `Markdown.ts` (for example `export * from "mdast"`), with the patch dropping its `.d.ts` test. Untried; the builder runs it. |
-| B2 | build | Published `exports` point at files that exist, `types` first. | 3199's T11 and T13 plants. |
-| B3 | build | Published `exports` point at `dist/` only. | 3199's T15 plant. |
-| P2 | test | No file of the package names this repo, the manifest's `repository` and the license's copyright line aside. | Put the repo's name in `description` (red); put it in a non-copyright line of `LICENSE` (red, so `readable` skips one line, not the file); drop the `LICENSE` arm (red on the clean tree). |
-| P3, P4 | test | Unchanged. | As today; P4 also goes red if `docs` leaves `files`. |
-| T | type | `tsdown.config.ts` type-checks under the package's `tsc`. | Read `pkg.dependencies` straight from the JSON import (TS2551, 3199's T18). |
+| Law    | Kind                | What it says                                                                                                                         | Plant that turns it red                                                                                                                                                                    |
+| ------ | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| B1     | build (`pnpm pack`) | A built `.js` or `.d.ts` imports only the package's own dependencies and peers, a type package counting for its module in a `.d.ts`. | `node:fs` in `Markdown.ts` (M9); `yaml` to dev dependencies (M8); `@types/mdast` to dev dependencies (M7).                                                                                 |
+| B1t    | build               | A `.js` may not import a module whose only package is `@types/x`.                                                                    | A value import from `mdast` in `Markdown.ts` (for example `export * from "mdast"`), with the patch dropping its `.d.ts` test. Untried; the builder runs it.                                |
+| B2     | build               | Published `exports` point at files that exist, `types` first.                                                                        | 3199's T11 and T13 plants.                                                                                                                                                                 |
+| B3     | build               | Published `exports` point at `dist/` only.                                                                                           | 3199's T15 plant.                                                                                                                                                                          |
+| P2     | test                | No file of the package names this repo, the manifest's `repository` and the license's copyright line aside.                          | Put the repo's name in `description` (red); put it in a non-copyright line of `LICENSE` (red, so `readable` skips one line, not the file); drop the `LICENSE` arm (red on the clean tree). |
+| P3, P4 | test                | Unchanged.                                                                                                                           | As today; P4 also goes red if `docs` leaves `files`.                                                                                                                                       |
+| T      | type                | `tsdown.config.ts` type-checks under the package's `tsc`.                                                                            | Read `pkg.dependencies` straight from the JSON import (TS2551, 3199's T18).                                                                                                                |
 
 No law holds "no shipped entry imports a test-support file" or "no Node global" (M10 and 3199's T10): both are the
 bar's known gaps, and markdown has neither today.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `kalfa/markdown/tsdown.config.ts` | New, the recipe | about 20 |
-| `kalfa/markdown/package.json` | As sketched; partly written by tsdown | 0 (config, about 25 lines changed) |
-| `kalfa/markdown/LICENSE` | New, MIT | 0 (21 lines of text) |
-| `kalfa/markdown/tsconfig.json` | `include` gains `tsdown.config.ts` | 0 (1 line) |
-| `kalfa/markdown/rslib.config.ts`, `tsconfig.build.json` | Deleted | 0 |
-| `kalfa/markdown/src/Package.test.ts` | P1 and its helpers out; P2's `readable` in | 0 (about 45 out, 12 in) |
-| `kalfa/markdown/README.md`, `docs/tutorials/first-frontmatter.md` | Install lines (above) | 0 |
-| `patches/tsdown@0.23.8.patch`, `pnpm-workspace.yaml` (`patchedDependencies` and its comment) | New patch | 0 (about 5 patch lines) |
-| `pnpm-lock.yaml` | From `pnpm install` | 0 |
-| `.changeset/kalfa-markdown-first-release.md` | New | 0 |
-| `kalfa/diagnostics/LICENSE`, `package.json`, `src/Package.test.ts` | Doubt 3 only: MIT, `license`, the `LICENSE` arm in D12 | 0 (about 25) |
+| File                                                                                         | Change                                                 | Product lines expected             |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------------------------- |
+| `kalfa/markdown/tsdown.config.ts`                                                            | New, the recipe                                        | about 20                           |
+| `kalfa/markdown/package.json`                                                                | As sketched; partly written by tsdown                  | 0 (config, about 25 lines changed) |
+| `kalfa/markdown/LICENSE`                                                                     | New, MIT                                               | 0 (21 lines of text)               |
+| `kalfa/markdown/tsconfig.json`                                                               | `include` gains `tsdown.config.ts`                     | 0 (1 line)                         |
+| `kalfa/markdown/rslib.config.ts`, `tsconfig.build.json`                                      | Deleted                                                | 0                                  |
+| `kalfa/markdown/src/Package.test.ts`                                                         | P1 and its helpers out; P2's `readable` in             | 0 (about 45 out, 12 in)            |
+| `kalfa/markdown/README.md`, `docs/tutorials/first-frontmatter.md`                            | Install lines (above)                                  | 0                                  |
+| `patches/tsdown@0.23.8.patch`, `pnpm-workspace.yaml` (`patchedDependencies` and its comment) | New patch                                              | 0 (about 5 patch lines)            |
+| `pnpm-lock.yaml`                                                                             | From `pnpm install`                                    | 0                                  |
+| `.changeset/kalfa-markdown-first-release.md`                                                 | New                                                    | 0                                  |
+| `kalfa/diagnostics/LICENSE`, `package.json`, `src/Package.test.ts`                           | Doubt 3 only: MIT, `license`, the `LICENSE` arm in D12 | 0 (about 25)                       |
 
 ## Size
 

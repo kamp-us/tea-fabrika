@@ -26,6 +26,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { admitted, type MemberEvent, type Access, members, Saw, Took } from "./Access.ts";
 import { allows, EMPTY, foldAccess } from "./AccessFold.ts";
 
@@ -75,7 +76,10 @@ let made = 0;
 
 const nextId = (prefix: string): string => `${prefix}_${Str.padStart(26, "0")(String(++made))}`;
 
-const founded = (keys: ReadonlyArray<string> = ["pA"], window: string | null = "wA"): MemberEvent => ({
+const founded = (
+  keys: ReadonlyArray<string> = ["pA"],
+  window: string | null = "wA",
+): MemberEvent => ({
   _tag: "founded",
   id: P,
   name: NAME,
@@ -86,7 +90,11 @@ const founded = (keys: ReadonlyArray<string> = ["pA"], window: string | null = "
 const granted = (
   signer: string,
   key: string,
-  over: { readonly as?: "window" | "agent" | "hands"; readonly for?: string; readonly id?: string } = {},
+  over: {
+    readonly as?: "window" | "agent" | "hands";
+    readonly for?: string;
+    readonly id?: string;
+  } = {},
 ): MemberEvent => ({
   _tag: "granted",
   grant: {
@@ -101,7 +109,11 @@ const granted = (
   signed: signed(signer),
 });
 
-const revoked = (signer: string, key: string, over: { readonly for?: string } = {}): MemberEvent => ({
+const revoked = (
+  signer: string,
+  key: string,
+  over: { readonly for?: string } = {},
+): MemberEvent => ({
   _tag: "revoked",
   revoke: { id: nextId("revoke"), key, for: over.for ?? P, to: TO, saw: TOOK, sentAt: SENT },
   signed: signed(signer),
@@ -160,9 +172,12 @@ const denied = (key: string, by: string): MemberEvent => ({
 const view = (m: Access) => ({
   person: m.person,
   name: m.name,
-  keys: Arr.map([...m.keys.entries()], ([key, k]) => ({ key, rank: k.rank, live: k.live, under: k.under })).sort(
-    (a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-  ),
+  keys: Arr.map([...m.keys.entries()], ([key, k]) => ({
+    key,
+    rank: k.rank,
+    live: k.live,
+    under: k.under,
+  })).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
   spent: [...m.spent].sort(),
 });
 
@@ -224,7 +239,10 @@ const signer = fc.oneof(
   { weight: 2, arbitrary: fc.constantFrom(...WINDOWS, ...LEAVES, STRANGER) },
 );
 
-const forWhom = fc.oneof({ weight: 9, arbitrary: fc.constant(P) }, { weight: 1, arbitrary: fc.constant(OTHER) });
+const forWhom = fc.oneof(
+  { weight: 9, arbitrary: fc.constant(P) },
+  { weight: 1, arbitrary: fc.constant(OTHER) },
+);
 
 const anyKey = fc.constantFrom(...ALL);
 
@@ -308,14 +326,20 @@ const twoDevices = fc
   .tuple(fc.constantFrom(["pA", "pB"], ["pA", "pB", "pC"]), fc.array(laterEvent, { maxLength: 20 }))
   .map(([keys, rest]) => [founded(keys, "wA"), ...Arr.map(rest, (make) => make())]);
 
-const prefixes = (events: ReadonlyArray<MemberEvent>) => Arr.map(events, (_, i) => foldAccess(events.slice(0, i + 1)));
+const prefixes = (events: ReadonlyArray<MemberEvent>) =>
+  Arr.map(events, (_, i) => foldAccess(events.slice(0, i + 1)));
 
 // Distinct from the fixed roots and windows used around each generated subject.
 const leafKey = fc
   .string()
-  .filter((key) => ![...PERSONS, ...WINDOWS, ...SHEETS, "g1", "t2", "t3", "pY", "wY", "pZ", "wZ"].includes(key));
+  .filter(
+    (key) =>
+      ![...PERSONS, ...WINDOWS, ...SHEETS, "g1", "t2", "t3", "pY", "wY", "pZ", "wZ"].includes(key),
+  );
 
-const sheetKey = fc.string().filter((key) => ![...PERSONS, ...WINDOWS, "r2", "pY", "wY", "pZ", "wZ"].includes(key));
+const sheetKey = fc
+  .string()
+  .filter((key) => ![...PERSONS, ...WINDOWS, "r2", "pY", "wY", "pZ", "wZ"].includes(key));
 
 const opts = <A>(example: A): fc.Parameters<[A]> => ({
   seed: SEED,
@@ -363,7 +387,9 @@ describe("p28, recorded choices and founding limits", () => {
         ),
         (keys, window) => {
           const m = foldAccess([founded(keys, window)]);
-          expect([...m.keys.keys()]).toEqual(window !== null && keys.length > 0 ? [...keys, window] : keys);
+          expect([...m.keys.keys()]).toEqual(
+            window !== null && keys.length > 0 ? [...keys, window] : keys,
+          );
 
           if (window !== null && keys.length > 0) {
             expect(m.keys.get(window)?.under).toBe(keys[0]);
@@ -454,18 +480,21 @@ describe("p28, the traced history from the plan", () => {
 describe("p28, founding", () => {
   it("each founding key is a person root, and the window hangs under the first one (flag 7)", () => {
     fc.assert(
-      fc.property(fc.uniqueArray(fc.string(), { minLength: 3, maxLength: 12 }), ([one, two, window, ...rest]) => {
-        const m = foldAccess([founded([one!, two!, ...rest], window!)]);
-        expect(m.keys.get(one!)).toEqual({ rank: "person", live: true, under: null });
-        expect(m.keys.get(two!)).toEqual({ rank: "person", live: true, under: null });
+      fc.property(
+        fc.uniqueArray(fc.string(), { minLength: 3, maxLength: 12 }),
+        ([one, two, window, ...rest]) => {
+          const m = foldAccess([founded([one!, two!, ...rest], window!)]);
+          expect(m.keys.get(one!)).toEqual({ rank: "person", live: true, under: null });
+          expect(m.keys.get(two!)).toEqual({ rank: "person", live: true, under: null });
 
-        for (const key of rest) {
-          expect(m.keys.get(key)).toEqual({ rank: "person", live: true, under: null });
-        }
+          for (const key of rest) {
+            expect(m.keys.get(key)).toEqual({ rank: "person", live: true, under: null });
+          }
 
-        expect(m.keys.get(window!)).toEqual({ rank: "window", live: true, under: one });
-        expect([...m.spent]).toEqual([]);
-      }),
+          expect(m.keys.get(window!)).toEqual({ rank: "window", live: true, under: one });
+          expect([...m.spent]).toEqual([]);
+        },
+      ),
       opts(["pA", "pB", "wA"]),
     );
   });
@@ -590,13 +619,18 @@ describe("p28, grants", () => {
 
           for (const by of ["wA", "t1", "g1", "r1"]) {
             expect(view(foldAccess([...base, granted(by, key)])), `${by} grants`).toEqual(view(m));
-            expect(view(foldAccess([...base, revoked(by, "pB")])), `${by} revokes`).toEqual(view(m));
+            expect(view(foldAccess([...base, revoked(by, "pB")])), `${by} revokes`).toEqual(
+              view(m),
+            );
           }
 
           for (const by of ["wA", "t1", "g1"]) {
             const adds = addedDevice(by, "pY", "wY");
             expect(view(foldAccess([...base, adds])), `${by} adds a device`).toEqual(view(m));
-            expect(view(foldAccess([...base, addedSheet(by, "r2")])), `${by} makes a sheet`).toEqual(view(m));
+            expect(
+              view(foldAccess([...base, addedSheet(by, "r2")])),
+              `${by} makes a sheet`,
+            ).toEqual(view(m));
           }
         },
       ),
@@ -687,7 +721,9 @@ describe("p28, a removed key stays out", () => {
     fc.assert(
       fc.property(leafKey, (key) => {
         const base = [founded(["pA", "pB"], "wA"), granted("pA", key)];
-        expect(view(foldAccess([...base, revoked("pB", key, { for: OTHER })]))).toEqual(view(foldAccess(base)));
+        expect(view(foldAccess([...base, revoked("pB", key, { for: OTHER })]))).toEqual(
+          view(foldAccess(base)),
+        );
       }),
       opts("t1"),
     );
@@ -764,7 +800,9 @@ describe("p28, the grant tree", () => {
               chainLive(m, key);
 
             const answer = admitted(m, key);
-            expect(answer, key).toEqual(should ? { key, person: m.person, as: k?.rank } : { reason: "not_granted" });
+            expect(answer, key).toEqual(
+              should ? { key, person: m.person, as: k?.rank } : { reason: "not_granted" },
+            );
           }
         }
       }),
@@ -813,7 +851,10 @@ describe("p28, devices are equal roots", () => {
       fc.property(sheetKey, (key) => {
         const base = [founded(["pA", "pB"], "wA"), addedSheet("pA", key)];
 
-        for (const drop of [revoked("pB", "pA"), addedDevice("pB", "pY", "wY", { drops: ["pA"] })]) {
+        for (const drop of [
+          revoked("pB", "pA"),
+          addedDevice("pB", "pY", "wY", { drops: ["pA"] }),
+        ]) {
           const m = foldAccess([...base, drop]);
           expect(liveSheets(m)).toEqual([key]);
           expect([...m.spent]).toEqual([]);
@@ -901,7 +942,11 @@ describe("p28, the sheet", () => {
         expect(liveSheets(m)).toEqual(["r2"]);
         expect(livePersons(m)).toEqual(["pA", "pB"]);
         // The old sheet cannot sign any more.
-        const used = foldAccess([...base, addedSheet("pB", "r2"), addedDevice(key, "pY", "wY", { old: "lost" })]);
+        const used = foldAccess([
+          ...base,
+          addedSheet("pB", "r2"),
+          addedDevice(key, "pY", "wY", { old: "lost" }),
+        ]);
         expect(isIn(used, "wY")).toBe(false);
       }),
       opts("r1"),
@@ -912,7 +957,10 @@ describe("p28, the sheet", () => {
     fc.assert(
       fc.property(sheetKey, (key) => {
         const base = [founded(["pA"], "wA"), addedSheet("pA", key)];
-        const once = foldAccess([...base, addedDevice(key, "pY", "wY", { old: "lost", drops: ["pA"] })]);
+        const once = foldAccess([
+          ...base,
+          addedDevice(key, "pY", "wY", { old: "lost", drops: ["pA"] }),
+        ]);
         expect(isIn(once, "wY")).toBe(true);
         expect(livePersons(once)).toEqual(["pY"]);
         expect([...once.spent]).toEqual([key]);
@@ -1061,7 +1109,9 @@ describe("p28, the rule's answer for a key that is out", () => {
     fc.assert(
       fc.property(leafKey, (key) => {
         const events = [founded(["pA", "pB"], "wA"), granted("pA", key), revoked("pB", key)];
-        const folded = Arr.reduce(events, EMPTY, (at, event) => Result.getOrElse(allows(at, event), () => at));
+        const folded = Arr.reduce(events, EMPTY, (at, event) =>
+          Result.getOrElse(allows(at, event), () => at),
+        );
         const again = allows(folded, granted("pA", key));
         expect(Result.isFailure(again) && again.failure).toBe("revoked");
         expect(isIn(foldAccess([...events, granted("pA", key)]), key)).toBe(false);
@@ -1074,7 +1124,9 @@ describe("p28, the rule's answer for a key that is out", () => {
     fc.assert(
       fc.property(leafKey, (key) => {
         const events = [founded(["pA", "pB"], "wA"), granted("pA", key)];
-        const folded = Arr.reduce(events, EMPTY, (at, event) => Result.getOrElse(allows(at, event), () => at));
+        const folded = Arr.reduce(events, EMPTY, (at, event) =>
+          Result.getOrElse(allows(at, event), () => at),
+        );
         const again = allows(folded, granted("pB", key));
         expect(Result.isSuccess(again)).toBe(true);
 
@@ -1093,7 +1145,10 @@ describe("p28, a device never drops itself", () => {
       fc.property(
         fc.string().filter((key) => !["pA", "wA", "pB"].includes(key)),
         (window) => {
-          const m = foldAccess([founded(["pA"], "wA"), addedDevice("pA", "pB", window, { drops: ["pA", "wA"] })]);
+          const m = foldAccess([
+            founded(["pA"], "wA"),
+            addedDevice("pA", "pB", window, { drops: ["pA", "wA"] }),
+          ]);
           expect(livePersons(m)).toEqual(["pA", "pB"]);
           expect(isIn(m, window)).toBe(true);
           // The signer's own key is skipped; the rest of drops still stops.

@@ -1,32 +1,10 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "@kalfa/quality/tsconfig",
   "compilerOptions": {
     "erasableSyntaxOnly": true,
+    // GitHub's GraphQL API through Effect's experimental GraphQL module, used on purpose.
     "plugins": [
-      {
-        "name": "@effect/language-service",
-        "overrides": [
-          {
-            "include": ["src/github/**/*.ts"],
-            "options": { "allowedExperimentalApis": ["effect/graphql"] }
-          },
-          {
-            "include": ["**/*.ts"],
-            "options": {
-              "diagnosticSeverity": {
-                "unnecessaryArrowBlock": "error",
-                "preferUnsafeConstructor": "error",
-                "unnecessaryEffectGen": "error",
-                "runOfExitToRunExit": "error",
-                "effectSucceedWithVoid": "error",
-                "schemaNumber": "error",
-                "schemaClassMissingBrand": "error",
-                "instanceOfSchema": "error"
-              }
-            }
-          }
-        ]
-      }
+      { "name": "@effect/language-service", "allowedExperimentalApis": ["effect/graphql"] }
     ]
   },
   "include": ["src", "tsdown.config.ts", "vitest.config.ts", "vitest.integration.config.ts"]

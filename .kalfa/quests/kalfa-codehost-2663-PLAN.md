@@ -46,12 +46,21 @@ export const run: unique symbol = Symbol("@kalfa/codehost/Write/run"); // not Sy
 
 export class Commits extends Context.Service<
   Commits,
-  { readonly commit: (ask: HostCommit.HostCommit) => Effect.Effect<CommitId, HostCommit.Failure | WriteError> }
+  {
+    readonly commit: (
+      ask: HostCommit.HostCommit,
+    ) => Effect.Effect<CommitId, HostCommit.Failure | WriteError>;
+  }
 >()("@kalfa/codehost/Commits") {}
 
 export class Comments extends Context.Service<
   Comments,
-  { readonly comment: (on: Comment.Target, text: Comment.Text) => Effect.Effect<Comment.Comment, HostUnreadable | WriteError> }
+  {
+    readonly comment: (
+      on: Comment.Target,
+      text: Comment.Text,
+    ) => Effect.Effect<Comment.Comment, HostUnreadable | WriteError>;
+  }
 >()("@kalfa/codehost/Comments") {}
 ```
 
@@ -115,13 +124,13 @@ What this gives:
 
 Why 75% and not more. The plain alternatives each lose something named:
 
-| Shape | What it loses |
-|---|---|
-| 2680 as it is, `Writes` total | `/github` cannot give a `Writer` until it has every kind: a hole or a stub. |
-| `Writes` with optional fields | A missing kind is found at run time, as a die or a made-up error. |
-| One `Writer` service per kind (`Commenter`, `Committer`) | The app wraps each one: a new kind can be missed in the record. |
-| 2663 and 2665 as one pull request | Puts the Git Data API's open problems (2680's Findings: `force: false` is no lease) in job 1's first comment. |
-| Kind services exported as values | Product code could call `Comments` directly and skip the record. |
+| Shape                                                    | What it loses                                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| 2680 as it is, `Writes` total                            | `/github` cannot give a `Writer` until it has every kind: a hole or a stub.                                   |
+| `Writes` with optional fields                            | A missing kind is found at run time, as a die or a made-up error.                                             |
+| One `Writer` service per kind (`Commenter`, `Committer`) | The app wraps each one: a new kind can be missed in the record.                                               |
+| 2663 and 2665 as one pull request                        | Puts the Git Data API's open problems (2680's Findings: `force: false` is no lease) in job 1's first comment. |
+| Kind services exported as values                         | Product code could call `Comments` directly and skip the record.                                              |
 
 The doubt: it is the one shape here that reaches into another lane's files. If the lead prefers, 2680's lane could
 take the `Write<A, E, R>` reshape before it merges (its `Writes` record becomes `Commits`), and this pull request then
@@ -200,10 +209,10 @@ only adds `comment`. Either order ends in the same code.
 ```ts
 import * as Hidden from "@kalfa/diagnostics/Hidden";
 
-export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { readonly brand: unique symbol }>()(
-  "HostUnavailable",
-  { cause: Schema.optional(Hidden.Cause) },
-) {}
+export class HostUnavailable extends Schema.TaggedError<
+  HostUnavailable,
+  { readonly brand: unique symbol }
+>()("HostUnavailable", { cause: Schema.optional(Hidden.Cause) }) {}
 // HostRefused, HostUnreadable and WriteMayHaveApplied the same. TooMany unchanged. ReadError, WriteError unchanged.
 ```
 
@@ -211,11 +220,15 @@ export class HostUnavailable extends Schema.TaggedError<HostUnavailable, { reado
 
 ```ts
 /** The number the host gave an issue in its repository: a whole number above 0. Not a ChangeNumber. */
-export const IssueNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/IssueNumber"));
+export const IssueNumber = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/IssueNumber"),
+);
 export type IssueNumber = typeof IssueNumber.Type;
 
 /** This package's own id of an issue: the repository path and the number. */
-export class IssueId extends Schema.Class<IssueId, { readonly brand: unique symbol }>("@kalfa/codehost/IssueId")({
+export class IssueId extends Schema.Class<IssueId, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/IssueId",
+)({
   repository: RepositoryPath,
   number: IssueNumber,
 }) {}
@@ -225,25 +238,37 @@ export class IssueId extends Schema.Class<IssueId, { readonly brand: unique symb
 
 ```ts
 /** A comment's text: Markdown, kept byte for byte, with a character that is not white space. */
-export const Text = Schema.String.check(Schema.isPattern(/\S/u)).pipe(Schema.brand("@kalfa/codehost/CommentText"));
+export const Text = Schema.String.check(Schema.isPattern(/\S/u)).pipe(
+  Schema.brand("@kalfa/codehost/CommentText"),
+);
 export type Text = typeof Text.Type;
 
 /** The host's own number of a comment: a whole number above 0. */
-export const CommentId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(Schema.brand("@kalfa/codehost/CommentId"));
+export const CommentId = Schema.Int.check(Schema.isGreaterThan(0)).pipe(
+  Schema.brand("@kalfa/codehost/CommentId"),
+);
 export type CommentId = typeof CommentId.Type;
 
 /** Where a person opens the comment: an https address. */
-export const Link = Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/u)).pipe(Schema.brand("@kalfa/codehost/CommentLink"));
+export const Link = Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/u)).pipe(
+  Schema.brand("@kalfa/codehost/CommentLink"),
+);
 
-export class OnChangeRequest extends Schema.TaggedClass<OnChangeRequest, { readonly brand: unique symbol }>()(
-  "OnChangeRequest", { id: ChangeRequest.ChangeRequestId }) {}
+export class OnChangeRequest extends Schema.TaggedClass<
+  OnChangeRequest,
+  { readonly brand: unique symbol }
+>()("OnChangeRequest", { id: ChangeRequest.ChangeRequestId }) {}
 export class OnIssue extends Schema.TaggedClass<OnIssue, { readonly brand: unique symbol }>()(
-  "OnIssue", { id: Issue.IssueId }) {}
+  "OnIssue",
+  { id: Issue.IssueId },
+) {}
 export const Target = Schema.Union([OnChangeRequest, OnIssue]);
 export type Target = OnChangeRequest | OnIssue;
 
 /** A comment the host posted: its id and its link. */
-export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("@kalfa/codehost/Comment")({
+export class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Comment",
+)({
   id: CommentId,
   link: Link,
 }) {}
@@ -306,33 +331,39 @@ export const PullNumber = GitHub.route("GET /repos/{owner}/{repo}/pulls/{pull_nu
   success: Schema.Struct({ number: Schema.Int }),
 });
 export const GetIssue = GitHub.route("GET /repos/{owner}/{repo}/issues/{issue_number}", {
-  success: Schema.Struct({ number: Schema.Int, pull_request: Schema.optionalKey(Schema.Struct({})) }),
+  success: Schema.Struct({
+    number: Schema.Int,
+    pull_request: Schema.optionalKey(Schema.Struct({})),
+  }),
 });
-export const PostComment = GitHub.route("POST /repos/{owner}/{repo}/issues/{issue_number}/comments", {
-  payload: Schema.Struct({ body: Schema.String }),
-  success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),
-});
+export const PostComment = GitHub.route(
+  "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+  {
+    payload: Schema.Struct({ body: Schema.String }),
+    success: Schema.Struct({ id: Schema.Int, html_url: Schema.String }),
+  },
+);
 ```
 
 `PullNumber` is a second, thinner declaration of the route `GetPull` already declares, so a pull with odd fields still
 counts as there. If `route` refuses `Schema.Struct({})` for `pull_request`, use the narrowest field GitHub always sends
 in it (`url`, nullable). The layer provides `CodeHost | Writer | Comments` and still exports only `layer`.
 
-| Step | Client answer | Code hosting |
-|---|---|---|
-| check | 2xx, same number, no `pull_request` on an issue | go on to post |
-| check | 2xx with `pull_request` (asked an issue), or another number (a transfer GitHub followed) | `HostRefused`, nothing posted |
-| check | `ClientError` 404, 410, other 4xx | `HostRefused` |
-| check | rate limit (`RateLimited`, 429, 403 with the rate text), `ServerError`, `Unavailable` | `HostUnavailable` |
-| check | `Undecodable` answer | `HostUnreadable` (comment's own failure) |
-| post | 201 that decodes to a `Comment` | the `Comment`: `id`, `html_url` as `link` |
-| post | rate limit (as above) | `HostUnavailable` |
-| post | any other `ClientError` (403 locked, 404, 410, 422 blank or too long) | `HostRefused` |
-| post | `ServerError` (5xx); `Unavailable` with `mayHaveApplied: true` | `WriteMayHaveApplied` |
-| post | `Unavailable` with `mayHaveApplied: false` | `HostUnavailable` |
-| post | `Undecodable` input | `HostRefused` |
-| post | `Undecodable` answer (a 201 it cannot read, a status it does not read), or a 201 whose `id` or `html_url` fails `Comment` | `WriteMayHaveApplied` |
-| any | | `cause: Redacted.make(clientError)`, the very `GitHubError` or `RateLimited` |
+| Step  | Client answer                                                                                                             | Code hosting                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| check | 2xx, same number, no `pull_request` on an issue                                                                           | go on to post                                                                |
+| check | 2xx with `pull_request` (asked an issue), or another number (a transfer GitHub followed)                                  | `HostRefused`, nothing posted                                                |
+| check | `ClientError` 404, 410, other 4xx                                                                                         | `HostRefused`                                                                |
+| check | rate limit (`RateLimited`, 429, 403 with the rate text), `ServerError`, `Unavailable`                                     | `HostUnavailable`                                                            |
+| check | `Undecodable` answer                                                                                                      | `HostUnreadable` (comment's own failure)                                     |
+| post  | 201 that decodes to a `Comment`                                                                                           | the `Comment`: `id`, `html_url` as `link`                                    |
+| post  | rate limit (as above)                                                                                                     | `HostUnavailable`                                                            |
+| post  | any other `ClientError` (403 locked, 404, 410, 422 blank or too long)                                                     | `HostRefused`                                                                |
+| post  | `ServerError` (5xx); `Unavailable` with `mayHaveApplied: true`                                                            | `WriteMayHaveApplied`                                                        |
+| post  | `Unavailable` with `mayHaveApplied: false`                                                                                | `HostUnavailable`                                                            |
+| post  | `Undecodable` input                                                                                                       | `HostRefused`                                                                |
+| post  | `Undecodable` answer (a 201 it cannot read, a status it does not read), or a 201 whose `id` or `html_url` fails `Comment` | `WriteMayHaveApplied`                                                        |
+| any   |                                                                                                                           | `cause: Redacted.make(clientError)`, the very `GitHubError` or `RateLimited` |
 
 The read errors of 1969 get the same `cause` from `readError`, and a decode failure in `changeRequest` keeps its
 `SchemaError` as cause. A guard of the core (another id, a filter it fails, a deleted fork) has no failure under it and
@@ -366,7 +397,8 @@ const recording = Layer.effect(
     const inner = yield* CodeHost.Writer;
     const ledger = yield* Ledger; // captured at build, so `write` keeps its own R
     return {
-      write: (write) => inner.write(write).pipe(Effect.onExit((exit) => record(ledger, write, exit))),
+      write: (write) =>
+        inner.write(write).pipe(Effect.onExit((exit) => record(ledger, write, exit))),
     };
   }),
 );
@@ -407,62 +439,62 @@ a 0 id, and an `http:` link.
 All tests run in memory on every pull request, with `@effect/vitest` property runs (100, the package's `SEED`) unless
 said. Law ids are new letters, since `/github` already uses H1 to H9 and 2680's suite uses H1 to H10 (Findings).
 
-| Id | Kind | What holds | Inputs | Plant (product code wrong, law red) |
-|---|---|---|---|---|
-| W1 | test, `/test` suite | A comment on each target of `(a)`, `(b)`, `(c)` answers a `Comment`; the host then holds one more comment, on that target only, with the very text; two comments give two ids | `(a)` to `(c)` × `(t1)` to `(t5)` | trim the text in `/github`'s payload `(t4)`; post on `Y`'s target `(c)`; give every comment id 1 |
-| W2 | test, `/test` suite | The same target and text twice posts twice: two held comments, two ids. A comment is never deduplicated | `(b)` × `(t1)` | `/memory` keeps one comment per target and text |
-| W3 | test, `/test` suite | A target not held as its kind in its repository fails `HostRefused` and posts nothing anywhere | `(w)`, `(m)`, `(n)`, under no trouble and under `(y)` | `/github` skips the check (`(w)` red); `/memory` looks a number up in every repository (`(m)` red); `Unclear` hides the rule's failure (`(y)` red) |
-| W4 | test, `/test` suite | `(u)` and `(r)` fail the comment with that error and post nothing; after the trouble is cleared, the same ask posts | `(a)`, `(b)` × `(u)`, `(r)` | `/memory` posts before it checks the trouble |
-| W5 | test, `/test` suite | `(y)` and `(z)` fail `WriteMayHaveApplied`; read back, the host holds the comment exactly when it applied | `(a)`, `(b)` × `(y)`, `(z)` | map `Unclear` to `HostUnavailable`; keep the comment on `(z)` |
-| W6 | test, `/test` suite | Each comment ends one span `codehost.comment` with the repository, the target's kind and number, the text's length, and the comment's id and link only on success; no span name, attribute or event holds the text | every class above, every trouble | annotate the text; annotate the id before the answer |
-| G4 | test, core | `writer.write(Write.comment(...))` hands a stand-in `Comments` the very target and text once, gives its answer or failure unchanged, never retries, and writes `answered(a)` on the span only on success | `(a)`, `(b)`; stand-in answers a comment, `HostUnavailable`, `WriteMayHaveApplied`, `HostUnreadable` | wrap the call in `Effect.retry`; tap `answered` before the answer |
-| G3 | test, core (2680's, rewired) | As 2680 states it, with the stand-in given as a `Commits` service | 2680's | 2680's |
-| T6 | type | `Write.comment` is `Write<Comment, HostUnreadable, Comments>`; `writer.write` of it is `Effect<Comment, HostUnreadable \| WriteError, Comments>`; a program that commits, provided a layer of only `Writer \| Comments`, still needs `Commits` (`@ts-expect-error` on running it); the root's `Write` has no `Comments`, `Commits` or `run` value; a plain string is no `Text`, a `ChangeNumber` no `IssueNumber`, a bare id no `Target` | none: types | export `Comments` as a value; give `Write.commit` `R = never`; brand `IssueNumber` as `ChangeNumber` |
-| T4, T5 | type (2680's, updated) | `Writer["Service"]` is exactly `write: <A, E, R>(...)`; `writer` is a `Writer["Service"]`; the memory layer is `Layer<CodeHost \| Writer \| Commits \| Comments \| MemoryHost>`; the rest of T5 as 2680 has it, with `R` | none: types | leave `Comments` out of the memory layer |
-| V8 | test, values | `Comment.Text` refuses `(k1)` to `(k3)` and keeps `(k4)` and `(t1)` to `(t5)` byte for byte through JSON; `IssueNumber` and `CommentId` take only whole numbers above 0; `Link` only `https://`; `Target` decodes by `_tag`; `Comment`, `IssueId` round trip and are equal by fields | `(k1)` to `(k4)`, `(t1)` to `(t5)`, drawn numbers with 0, negatives, fractions | `Text` as `Schema.NonEmptyString` (`(k2)`, `(k3)` red); `Text` trims (`(k4)` red) |
-| E1 | test, values | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable`, `WriteMayHaveApplied` takes a hidden cause or none; JSON writes `cause: "<redacted>"` or no key; a raw `Error` as cause does not decode | drawn causes holding the mark | `cause: Schema.optional(Schema.Defect())` (mark in JSON, red) |
-| M4 | test, `/memory` | `file` and `comment` leave the host they were given as it was; `file` of a held id fails `BadHost` `held`; a comment id is never one already held; the controls work for `"comment"` as for `"commit"` | `(a)` to `(n)` seeds | change `comments` in place; give ids from `made` |
-| M2 | scenario, `/memory` | The tally names every law of all three suites (C, H, W) on `/memory` | the suites' own tally; no input says which laws ran | leave the `comments` suite call out |
-| J1 | test, `/github` | A comment sends one check (`GET .../pulls/{n}` for a change request, `GET .../issues/{n}` for an issue) and then one `POST /repos/{owner}/{repo}/issues/{n}/comments` whose payload is exactly `{ body: text }`, owner and repo split as the reads split them; the answer's `id` and `html_url` are the `Comment` | `(a)`, `(b)` × `(t1)` to `(t5)`, paths with dots, dashes and nested parts | send `body: text.trim()` `(t4)`; check a change request with the issue route; split the path at the last `/` |
-| J2 | test, `/github` | Each client failure at each step gives the error the table above says, and posts nothing unless it is `WriteMayHaveApplied`; `(g)` is `HostRefused` with no post | `(e1)` to `(e8)` × check, post; `(g)` | map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check `(g)` |
-| J3 | test, `/github` | Every error `/github` makes from a client failure, on a read and on a comment, holds that very client error as its hidden cause (`Redacted.value`); its JSON has `cause: "<redacted>"`; no span's text or failure render holds GitHub's `message` mark | `(e1)` to `(e7)` with a drawn mark in GitHub's `message` | drop the cause in `readError`; hold it as `Schema.Defect()` |
-| J4 | scenario, `/github` | The tally names every law of the read and comment suites on `/github`, and H1 still passes | the tally | leave the `comments` suite call out |
-| H9 | type, `/github` (updated) | The layer is `Layer<CodeHost \| Writer \| Comments, never, GitHub>`; the entry point still exports only `layer`; a comment over it fails with `HostUnreadable \| WriteError` | none: types | let `GitHubError` into the comment's error type |
-| K1, K2 | scenario, package (updated) | K1: the dependencies are Source control, Configuration and Diagnostics, nothing else of the repo; K2: the root gives `Comment` and `Issue`, the very modules | the manifest at head | drop `@kalfa/diagnostics` and import it anyway (the typecheck fails first); export a copy of `Comment` |
-| L | lint | `pnpm lint` on every file, as for any change | | |
+| Id     | Kind                         | What holds                                                                                                                                                                                                                                                                                                                                                                                                                               | Inputs                                                                                               | Plant (product code wrong, law red)                                                                                                                |
+| ------ | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W1     | test, `/test` suite          | A comment on each target of `(a)`, `(b)`, `(c)` answers a `Comment`; the host then holds one more comment, on that target only, with the very text; two comments give two ids                                                                                                                                                                                                                                                            | `(a)` to `(c)` × `(t1)` to `(t5)`                                                                    | trim the text in `/github`'s payload `(t4)`; post on `Y`'s target `(c)`; give every comment id 1                                                   |
+| W2     | test, `/test` suite          | The same target and text twice posts twice: two held comments, two ids. A comment is never deduplicated                                                                                                                                                                                                                                                                                                                                  | `(b)` × `(t1)`                                                                                       | `/memory` keeps one comment per target and text                                                                                                    |
+| W3     | test, `/test` suite          | A target not held as its kind in its repository fails `HostRefused` and posts nothing anywhere                                                                                                                                                                                                                                                                                                                                           | `(w)`, `(m)`, `(n)`, under no trouble and under `(y)`                                                | `/github` skips the check (`(w)` red); `/memory` looks a number up in every repository (`(m)` red); `Unclear` hides the rule's failure (`(y)` red) |
+| W4     | test, `/test` suite          | `(u)` and `(r)` fail the comment with that error and post nothing; after the trouble is cleared, the same ask posts                                                                                                                                                                                                                                                                                                                      | `(a)`, `(b)` × `(u)`, `(r)`                                                                          | `/memory` posts before it checks the trouble                                                                                                       |
+| W5     | test, `/test` suite          | `(y)` and `(z)` fail `WriteMayHaveApplied`; read back, the host holds the comment exactly when it applied                                                                                                                                                                                                                                                                                                                                | `(a)`, `(b)` × `(y)`, `(z)`                                                                          | map `Unclear` to `HostUnavailable`; keep the comment on `(z)`                                                                                      |
+| W6     | test, `/test` suite          | Each comment ends one span `codehost.comment` with the repository, the target's kind and number, the text's length, and the comment's id and link only on success; no span name, attribute or event holds the text                                                                                                                                                                                                                       | every class above, every trouble                                                                     | annotate the text; annotate the id before the answer                                                                                               |
+| G4     | test, core                   | `writer.write(Write.comment(...))` hands a stand-in `Comments` the very target and text once, gives its answer or failure unchanged, never retries, and writes `answered(a)` on the span only on success                                                                                                                                                                                                                                 | `(a)`, `(b)`; stand-in answers a comment, `HostUnavailable`, `WriteMayHaveApplied`, `HostUnreadable` | wrap the call in `Effect.retry`; tap `answered` before the answer                                                                                  |
+| G3     | test, core (2680's, rewired) | As 2680 states it, with the stand-in given as a `Commits` service                                                                                                                                                                                                                                                                                                                                                                        | 2680's                                                                                               | 2680's                                                                                                                                             |
+| T6     | type                         | `Write.comment` is `Write<Comment, HostUnreadable, Comments>`; `writer.write` of it is `Effect<Comment, HostUnreadable \| WriteError, Comments>`; a program that commits, provided a layer of only `Writer \| Comments`, still needs `Commits` (`@ts-expect-error` on running it); the root's `Write` has no `Comments`, `Commits` or `run` value; a plain string is no `Text`, a `ChangeNumber` no `IssueNumber`, a bare id no `Target` | none: types                                                                                          | export `Comments` as a value; give `Write.commit` `R = never`; brand `IssueNumber` as `ChangeNumber`                                               |
+| T4, T5 | type (2680's, updated)       | `Writer["Service"]` is exactly `write: <A, E, R>(...)`; `writer` is a `Writer["Service"]`; the memory layer is `Layer<CodeHost \| Writer \| Commits \| Comments \| MemoryHost>`; the rest of T5 as 2680 has it, with `R`                                                                                                                                                                                                                 | none: types                                                                                          | leave `Comments` out of the memory layer                                                                                                           |
+| V8     | test, values                 | `Comment.Text` refuses `(k1)` to `(k3)` and keeps `(k4)` and `(t1)` to `(t5)` byte for byte through JSON; `IssueNumber` and `CommentId` take only whole numbers above 0; `Link` only `https://`; `Target` decodes by `_tag`; `Comment`, `IssueId` round trip and are equal by fields                                                                                                                                                     | `(k1)` to `(k4)`, `(t1)` to `(t5)`, drawn numbers with 0, negatives, fractions                       | `Text` as `Schema.NonEmptyString` (`(k2)`, `(k3)` red); `Text` trims (`(k4)` red)                                                                  |
+| E1     | test, values                 | Each of `HostUnavailable`, `HostRefused`, `HostUnreadable`, `WriteMayHaveApplied` takes a hidden cause or none; JSON writes `cause: "<redacted>"` or no key; a raw `Error` as cause does not decode                                                                                                                                                                                                                                      | drawn causes holding the mark                                                                        | `cause: Schema.optional(Schema.Defect())` (mark in JSON, red)                                                                                      |
+| M4     | test, `/memory`              | `file` and `comment` leave the host they were given as it was; `file` of a held id fails `BadHost` `held`; a comment id is never one already held; the controls work for `"comment"` as for `"commit"`                                                                                                                                                                                                                                   | `(a)` to `(n)` seeds                                                                                 | change `comments` in place; give ids from `made`                                                                                                   |
+| M2     | scenario, `/memory`          | The tally names every law of all three suites (C, H, W) on `/memory`                                                                                                                                                                                                                                                                                                                                                                     | the suites' own tally; no input says which laws ran                                                  | leave the `comments` suite call out                                                                                                                |
+| J1     | test, `/github`              | A comment sends one check (`GET .../pulls/{n}` for a change request, `GET .../issues/{n}` for an issue) and then one `POST /repos/{owner}/{repo}/issues/{n}/comments` whose payload is exactly `{ body: text }`, owner and repo split as the reads split them; the answer's `id` and `html_url` are the `Comment`                                                                                                                        | `(a)`, `(b)` × `(t1)` to `(t5)`, paths with dots, dashes and nested parts                            | send `body: text.trim()` `(t4)`; check a change request with the issue route; split the path at the last `/`                                       |
+| J2     | test, `/github`              | Each client failure at each step gives the error the table above says, and posts nothing unless it is `WriteMayHaveApplied`; `(g)` is `HostRefused` with no post                                                                                                                                                                                                                                                                         | `(e1)` to `(e8)` × check, post; `(g)`                                                                | map a post's `ServerError` to `HostUnavailable`; map a post's `Undecodable` answer to `HostUnreadable`; drop the number check `(g)`                |
+| J3     | test, `/github`              | Every error `/github` makes from a client failure, on a read and on a comment, holds that very client error as its hidden cause (`Redacted.value`); its JSON has `cause: "<redacted>"`; no span's text or failure render holds GitHub's `message` mark                                                                                                                                                                                   | `(e1)` to `(e7)` with a drawn mark in GitHub's `message`                                             | drop the cause in `readError`; hold it as `Schema.Defect()`                                                                                        |
+| J4     | scenario, `/github`          | The tally names every law of the read and comment suites on `/github`, and H1 still passes                                                                                                                                                                                                                                                                                                                                               | the tally                                                                                            | leave the `comments` suite call out                                                                                                                |
+| H9     | type, `/github` (updated)    | The layer is `Layer<CodeHost \| Writer \| Comments, never, GitHub>`; the entry point still exports only `layer`; a comment over it fails with `HostUnreadable \| WriteError`                                                                                                                                                                                                                                                             | none: types                                                                                          | let `GitHubError` into the comment's error type                                                                                                    |
+| K1, K2 | scenario, package (updated)  | K1: the dependencies are Source control, Configuration and Diagnostics, nothing else of the repo; K2: the root gives `Comment` and `Issue`, the very modules                                                                                                                                                                                                                                                                             | the manifest at head                                                                                 | drop `@kalfa/diagnostics` and import it anyway (the typecheck fails first); export a copy of `Comment`                                             |
+| L      | lint                         | `pnpm lint` on every file, as for any change                                                                                                                                                                                                                                                                                                                                                                                             |                                                                                                      |                                                                                                                                                    |
 
 No law reads the real GitHub: CI's test legs carry no token. The first real comment is 2668's, with a real grant.
 
 ## Files
 
-| File | Change | Product lines expected |
-|---|---|---|
-| `kalfa/codehost/package.json` | `@kalfa/diagnostics` dependency (and the lockfile from `pnpm install`) | 1 |
-| `kalfa/codehost/src/Errors.ts` | `cause` on four errors | 10 |
-| `kalfa/codehost/src/Issue.ts` | new: `IssueNumber`, `IssueId` | 25 |
-| `kalfa/codehost/src/Comment.ts` | new: `Text`, `CommentId`, `Link`, `OnChangeRequest`, `OnIssue`, `Target`, `Comment` | 60 |
-| `kalfa/codehost/src/internal/write.ts` | new: `run`, `Commits`, `Comments` | 35 |
-| `kalfa/codehost/src/Write.ts` | `Write<A, E, R>`, `answered`, `[run]`, `comment`, `commit` rewired, type exports | 45 changed |
-| `kalfa/codehost/src/CodeHost.ts` | `Writer` with `R`; `writer` a value with the `answered` tap | 12 changed |
-| `kalfa/codehost/src/index.ts` | `Comment`, `Issue` | 14 |
-| `kalfa/codehost/src/MemoryHost.ts` | issues, comments, `file`, `comment`, the `Comments` and `Commits` services | 90 |
-| `kalfa/codehost/src/github/Routes.ts` | `PullNumber`, `GetIssue`, `PostComment` | 30 |
-| `kalfa/codehost/src/github/CodeHostGitHub.ts` | causes, the check, the post, `writeError`, the layer | 100 |
-| `kalfa/codehost/src/CodeHostTest.ts` | `CommentSubject`, `comments` suite W1 to W6, `COMMENT_LAWS`; `CommitSubject`'s layer type | test |
-| `kalfa/codehost/src/Comment.test-support.ts` | new: the generators above, `countingComments` | test |
-| `kalfa/codehost/src/HostCommit.test-support.ts` | `countingWrites` becomes a `Commits` service | test |
-| `kalfa/codehost/src/CodeHost.test.ts` | G3 rewired, G4 | test |
-| `kalfa/codehost/src/CodeHost.types.test.ts` | T4, T5 updated, T6 | test |
-| `kalfa/codehost/src/Values.test.ts` | V8, E1 | test |
-| `kalfa/codehost/src/MemoryHost.test.ts` | M4, the `comments` suite call, M2's tally | test |
-| `kalfa/codehost/src/Package.test.ts` | K1, K2 | test |
-| `kalfa/codehost/src/github/CodeHostGitHub.test-support.ts` | the comment subject over the fake, failure classes `(e1)` to `(e8)`, `(g)` | test |
-| `kalfa/codehost/src/github/CodeHostGitHub.test.ts` | the `comments` suite call, J1 to J4 | test |
-| `kalfa/codehost/src/github/CodeHostGitHub.types.test.ts` | H9 updated | test |
-| `kalfa/codehost/README.md` | "Write: a comment"; "Recording a write" with `answered` and the recorder; the adapter's side with kind services; `/memory`'s issue and comment controls; the `comments` suite; "On GitHub": the comment route, the check, the table, and the causes (drop "The errors carry no cause yet") | prose |
-| `kalfa/codehost/GLOSSARY.md` | "Comment" and "Issue" under a new "### Comments", and "Write" says "a host commit or a comment" | prose |
-| `.kalfa/glossary/GLOSSARY-MAP.md` | the comment vs reply line | prose |
-| `kalfa/AGENTS.md` | Code hosting imports Diagnostics too | prose |
+| File                                                       | Change                                                                                                                                                                                                                                                                                     | Product lines expected |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| `kalfa/codehost/package.json`                              | `@kalfa/diagnostics` dependency (and the lockfile from `pnpm install`)                                                                                                                                                                                                                     | 1                      |
+| `kalfa/codehost/src/Errors.ts`                             | `cause` on four errors                                                                                                                                                                                                                                                                     | 10                     |
+| `kalfa/codehost/src/Issue.ts`                              | new: `IssueNumber`, `IssueId`                                                                                                                                                                                                                                                              | 25                     |
+| `kalfa/codehost/src/Comment.ts`                            | new: `Text`, `CommentId`, `Link`, `OnChangeRequest`, `OnIssue`, `Target`, `Comment`                                                                                                                                                                                                        | 60                     |
+| `kalfa/codehost/src/internal/write.ts`                     | new: `run`, `Commits`, `Comments`                                                                                                                                                                                                                                                          | 35                     |
+| `kalfa/codehost/src/Write.ts`                              | `Write<A, E, R>`, `answered`, `[run]`, `comment`, `commit` rewired, type exports                                                                                                                                                                                                           | 45 changed             |
+| `kalfa/codehost/src/CodeHost.ts`                           | `Writer` with `R`; `writer` a value with the `answered` tap                                                                                                                                                                                                                                | 12 changed             |
+| `kalfa/codehost/src/index.ts`                              | `Comment`, `Issue`                                                                                                                                                                                                                                                                         | 14                     |
+| `kalfa/codehost/src/MemoryHost.ts`                         | issues, comments, `file`, `comment`, the `Comments` and `Commits` services                                                                                                                                                                                                                 | 90                     |
+| `kalfa/codehost/src/github/Routes.ts`                      | `PullNumber`, `GetIssue`, `PostComment`                                                                                                                                                                                                                                                    | 30                     |
+| `kalfa/codehost/src/github/CodeHostGitHub.ts`              | causes, the check, the post, `writeError`, the layer                                                                                                                                                                                                                                       | 100                    |
+| `kalfa/codehost/src/CodeHostTest.ts`                       | `CommentSubject`, `comments` suite W1 to W6, `COMMENT_LAWS`; `CommitSubject`'s layer type                                                                                                                                                                                                  | test                   |
+| `kalfa/codehost/src/Comment.test-support.ts`               | new: the generators above, `countingComments`                                                                                                                                                                                                                                              | test                   |
+| `kalfa/codehost/src/HostCommit.test-support.ts`            | `countingWrites` becomes a `Commits` service                                                                                                                                                                                                                                               | test                   |
+| `kalfa/codehost/src/CodeHost.test.ts`                      | G3 rewired, G4                                                                                                                                                                                                                                                                             | test                   |
+| `kalfa/codehost/src/CodeHost.types.test.ts`                | T4, T5 updated, T6                                                                                                                                                                                                                                                                         | test                   |
+| `kalfa/codehost/src/Values.test.ts`                        | V8, E1                                                                                                                                                                                                                                                                                     | test                   |
+| `kalfa/codehost/src/MemoryHost.test.ts`                    | M4, the `comments` suite call, M2's tally                                                                                                                                                                                                                                                  | test                   |
+| `kalfa/codehost/src/Package.test.ts`                       | K1, K2                                                                                                                                                                                                                                                                                     | test                   |
+| `kalfa/codehost/src/github/CodeHostGitHub.test-support.ts` | the comment subject over the fake, failure classes `(e1)` to `(e8)`, `(g)`                                                                                                                                                                                                                 | test                   |
+| `kalfa/codehost/src/github/CodeHostGitHub.test.ts`         | the `comments` suite call, J1 to J4                                                                                                                                                                                                                                                        | test                   |
+| `kalfa/codehost/src/github/CodeHostGitHub.types.test.ts`   | H9 updated                                                                                                                                                                                                                                                                                 | test                   |
+| `kalfa/codehost/README.md`                                 | "Write: a comment"; "Recording a write" with `answered` and the recorder; the adapter's side with kind services; `/memory`'s issue and comment controls; the `comments` suite; "On GitHub": the comment route, the check, the table, and the causes (drop "The errors carry no cause yet") | prose                  |
+| `kalfa/codehost/GLOSSARY.md`                               | "Comment" and "Issue" under a new "### Comments", and "Write" says "a host commit or a comment"                                                                                                                                                                                            | prose                  |
+| `.kalfa/glossary/GLOSSARY-MAP.md`                          | the comment vs reply line                                                                                                                                                                                                                                                                  | prose                  |
+| `kalfa/AGENTS.md`                                          | Code hosting imports Diagnostics too                                                                                                                                                                                                                                                       | prose                  |
 
 ### Glossary words
 

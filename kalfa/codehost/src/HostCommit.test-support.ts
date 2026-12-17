@@ -11,6 +11,7 @@ import { Path } from "@kalfa/git/Tree";
 import type * as Tree from "@kalfa/git/Tree";
 import { Arbitrary, Effect, Schema } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import { between, path as repositoryPath } from "./CodeHost.test-support.ts";
 import * as Errors from "./Errors.ts";
 import * as HostCommit from "./HostCommit.ts";
@@ -65,8 +66,14 @@ export type Trouble =
 const pick = <const A extends ReadonlyArray<string>>(values: A): Arbitrary.Arbitrary<A[number]> =>
   Arbitrary.schema(Schema.Literals(values));
 
-const text = (alphabet: ReadonlyArray<string>, minLength: number, maxLength: number): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(Arbitrary.map((characters) => characters.join("")));
+const text = (
+  alphabet: ReadonlyArray<string>,
+  minLength: number,
+  maxLength: number,
+): Arbitrary.Arbitrary<string> =>
+  Arbitrary.array(pick(alphabet), { minLength, maxLength }).pipe(
+    Arbitrary.map((characters) => characters.join("")),
+  );
 
 const LOWER = [..."abcdefghijklmnopqrstuvwxyz"];
 
@@ -97,17 +104,22 @@ export const filePath = (value: string): Path => Schema.decodeUnknownSync(Path)(
 
 const commitId = (value: string): CommitId => Schema.decodeUnknownSync(CommitId)(value);
 
-const branchName = (value: string): Ref.BranchName => Schema.decodeUnknownSync(Ref.BranchName)(value);
+const branchName = (value: string): Ref.BranchName =>
+  Schema.decodeUnknownSync(Ref.BranchName)(value);
 
 /** A part of a branch name by git's rules: a letter first, then letters, digits, marks and wide characters, never `.` at an end. */
-const branchPart: Arbitrary.Arbitrary<string> = text([...LOWER, ...DIGITS, "-", "_", "!", "+", ...WIDE], 0, 6).pipe(
-  Arbitrary.map((rest) => `b${rest}`),
-);
+const branchPart: Arbitrary.Arbitrary<string> = text(
+  [...LOWER, ...DIGITS, "-", "_", "!", "+", ...WIDE],
+  0,
+  6,
+).pipe(Arbitrary.map((rest) => `b${rest}`));
 
 /** A part of a repository path: a letter first, so never `.` or `..`. */
-const repositoryPart: Arbitrary.Arbitrary<string> = text([...LOWER, ...DIGITS, "-", "_", ...WIDE], 0, 6).pipe(
-  Arbitrary.map((rest) => `r${rest}`),
-);
+const repositoryPart: Arbitrary.Arbitrary<string> = text(
+  [...LOWER, ...DIGITS, "-", "_", ...WIDE],
+  0,
+  6,
+).pipe(Arbitrary.map((rest) => `r${rest}`));
 
 const byte = between(0, 255);
 
@@ -220,11 +232,15 @@ export interface CommitWorld {
     readonly newExisting: ReadonlyArray<Ask>;
     readonly inTheWay: ReadonlyArray<Ask & { readonly other: Ref.BranchName }>;
     readonly unknownParent: HostCommit.HostCommit;
-    readonly notAFile: ReadonlyArray<Ask & { readonly path: Path; readonly holds: "folder" | "link" }>;
+    readonly notAFile: ReadonlyArray<
+      Ask & { readonly path: Path; readonly holds: "folder" | "link" }
+    >;
     readonly pathInTheWay: ReadonlyArray<Ask & { readonly path: Path; readonly other: Path }>;
     readonly twoRules: ReadonlyArray<Ask & { readonly fails: string }>;
   };
-  readonly troubles: ReadonlyArray<Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable>;
+  readonly troubles: ReadonlyArray<
+    Errors.HostUnavailable | Errors.HostRefused | Errors.HostUnreadable
+  >;
   readonly unclear: ReadonlyArray<boolean>;
 }
 
@@ -338,13 +354,16 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
     ],
   };
 
-  const on = (branch: Ref.BranchName, parent: CommitId) => new HostCommit.OnBranch({ branch, parent });
-  const made = (branch: Ref.BranchName, parent: CommitId) => new HostCommit.NewBranch({ branch, parent });
+  const on = (branch: Ref.BranchName, parent: CommitId) =>
+    new HostCommit.OnBranch({ branch, parent });
+  const made = (branch: Ref.BranchName, parent: CommitId) =>
+    new HostCommit.NewBranch({ branch, parent });
 
   const ask = (
     where: HostCommit.OnBranch | HostCommit.NewBranch,
     changes: ReadonlyArray<readonly [Path, Change]>,
-  ): HostCommit.HostCommit => new HostCommit.HostCommit({ repository, on: where, changes: new Map(changes), message });
+  ): HostCommit.HostCommit =>
+    new HostCommit.HostCommit({ repository, on: where, changes: new Map(changes), message });
 
   const atX = on(branches.x, c1);
 
@@ -413,7 +432,10 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
       eAlone: ask(atX, [[paths.nothing, "absent"]]),
       noChange: [
         { label: "(i) the empty edit", ask: ask(atX, []) },
-        { label: "(i) a file replaced with its own bytes", ask: ask(atX, [[paths.doc, own.slice()]]) },
+        {
+          label: "(i) a file replaced with its own bytes",
+          ask: ask(atX, [[paths.doc, own.slice()]]),
+        },
         { label: "(e) absent on nothing, alone", ask: ask(atX, [[paths.nothing, "absent"]]) },
       ],
       staleBack: ask(on(branches.back, c1), [[paths.doc, contents.main]]),
@@ -465,8 +487,18 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
           path: paths.folder,
           holds: "folder",
         },
-        { label: "(q) a link replaced", ask: ask(atX, [[paths.link, contents.main]]), path: paths.link, holds: "link" },
-        { label: "(q) a link removed", ask: ask(atX, [[paths.link, "absent"]]), path: paths.link, holds: "link" },
+        {
+          label: "(q) a link replaced",
+          ask: ask(atX, [[paths.link, contents.main]]),
+          path: paths.link,
+          holds: "link",
+        },
+        {
+          label: "(q) a link removed",
+          ask: ask(atX, [[paths.link, "absent"]]),
+          path: paths.link,
+          holds: "link",
+        },
         {
           label: "(q) a path through a link",
           ask: ask(atX, [[paths.throughLink, contents.main]]),
@@ -507,7 +539,11 @@ export const commitWorld = (drawn: CommitScene): CommitWorld => {
           ask: ask(on(branches.back, c1), [[paths.belowKept, contents.main]]),
           fails: "PathInTheWay",
         },
-        { label: "(s) the empty edit on a stale branch", ask: ask(on(branches.back, c1), []), fails: "NoChange" },
+        {
+          label: "(s) the empty edit on a stale branch",
+          ask: ask(on(branches.back, c1), []),
+          fails: "NoChange",
+        },
       ],
     },
     troubles: [
@@ -561,11 +597,13 @@ const folders = (at: string): ReadonlyArray<string> =>
 /** The classes of the plan's Generators section a world reaches, each read off the world, in the plan's order. */
 export const reachedCommits = (world: CommitWorld): string => {
   const { files1, paths, asks, branches, contents, message, mark } = world;
-  const changesOf = (label: string) => world.commits.find((each) => each.label.startsWith(label))?.ask.changes;
+  const changesOf = (label: string) =>
+    world.commits.find((each) => each.label.startsWith(label))?.ask.changes;
   const heldFolder = (at: string) => [...files1.keys()].some((each) => each.startsWith(`${at}/`));
   const isNew = (at: Path) =>
     !files1.has(at) && !heldFolder(at) && !folders(at).some((each) => files1.has(filePath(each)));
-  const seeded = (repository: RepositoryPath) => world.seed.repositories.find((each) => each.repository === repository);
+  const seeded = (repository: RepositoryPath) =>
+    world.seed.repositories.find((each) => each.repository === repository);
   const branchIn = (repository: RepositoryPath, name: Ref.BranchName) =>
     seeded(repository)?.branches.find(([each]) => each === name)?.[1];
   const heldIn = (repository: RepositoryPath, id: CommitId) =>
@@ -585,9 +623,16 @@ export const reachedCommits = (world: CommitWorld): string => {
       "a",
       asks.a.on._tag === "OnBranch" &&
         branchIn(world.repository, asks.a.on.branch) === asks.a.on.parent &&
-        [...(a ?? [])].some(([at, change]) => change !== "absent" && files1.get(at)?.mode === "100644"),
+        [...(a ?? [])].some(
+          ([at, change]) => change !== "absent" && files1.get(at)?.mode === "100644",
+        ),
     ],
-    ["b", [...(b ?? [])].some(([at, change]) => change !== "absent" && files1.get(at)?.mode === "100755")],
+    [
+      "b",
+      [...(b ?? [])].some(
+        ([at, change]) => change !== "absent" && files1.get(at)?.mode === "100755",
+      ),
+    ],
     [
       "c",
       [...(c?.keys() ?? [])].some((at) => !at.includes("/") && isNew(at)) &&
@@ -595,7 +640,9 @@ export const reachedCommits = (world: CommitWorld): string => {
     ],
     [
       "d",
-      [...(d ?? [])].some(([at, change]) => change === "absent" && files1.has(at) && !folders(at).length) &&
+      [...(d ?? [])].some(
+        ([at, change]) => change === "absent" && files1.has(at) && !folders(at).length,
+      ) &&
         [...(d ?? [])].some(
           ([at, change]) =>
             change === "absent" &&
@@ -605,7 +652,9 @@ export const reachedCommits = (world: CommitWorld): string => {
     ],
     [
       "e",
-      [...(e ?? [])].some(([at, change]) => change === "absent" && !files1.has(at) && !heldFolder(at)) &&
+      [...(e ?? [])].some(
+        ([at, change]) => change === "absent" && !files1.has(at) && !heldFolder(at),
+      ) &&
         [...(e ?? [])].some(([, change]) => change !== "absent") &&
         [...asks.eAlone.changes].every(([at, change]) => change === "absent" && !files1.has(at)),
     ],
@@ -625,7 +674,9 @@ export const reachedCommits = (world: CommitWorld): string => {
     [
       "h",
       world.commits.some((each) =>
-        [...each.ask.changes.keys()].some((at) => at.includes(" ") && at.startsWith("-") && /\P{ASCII}/u.test(at)),
+        [...each.ask.changes.keys()].some(
+          (at) => at.includes(" ") && at.startsWith("-") && /\P{ASCII}/u.test(at),
+        ),
       ),
     ],
     [
@@ -635,7 +686,12 @@ export const reachedCommits = (world: CommitWorld): string => {
           [...each.ask.changes].some(([at, change]) => {
             const held = files1.get(at)?.bytes;
 
-            return change !== "absent" && held !== undefined && held !== change && held.join() === change.join();
+            return (
+              change !== "absent" &&
+              held !== undefined &&
+              held !== change &&
+              held.join() === change.join()
+            );
           }),
         ),
     ],
@@ -649,12 +705,17 @@ export const reachedCommits = (world: CommitWorld): string => {
         branchIn(world.repository, branches.gone) === undefined &&
         asks.staleGone.on._tag === "OnBranch",
     ],
-    ["k", asks.newFresh.on._tag === "NewBranch" && branchIn(world.repository, asks.newFresh.on.branch) === undefined],
+    [
+      "k",
+      asks.newFresh.on._tag === "NewBranch" &&
+        branchIn(world.repository, asks.newFresh.on.branch) === undefined,
+    ],
     [
       "l",
       asks.newExisting.some(
         (each) =>
-          each.ask.on._tag === "NewBranch" && branchIn(world.repository, each.ask.on.branch) === each.ask.on.parent,
+          each.ask.on._tag === "NewBranch" &&
+          branchIn(world.repository, each.ask.on.branch) === each.ask.on.parent,
       ) &&
         asks.newExisting.some((each) => {
           const at = branchIn(world.repository, each.ask.on.branch);
@@ -677,17 +738,27 @@ export const reachedCommits = (world: CommitWorld): string => {
             .filter((name) => name.startsWith(`${each.ask.on.branch}/`));
 
           // Two in the way, and UTF-16 order puts the other one first.
-          return beside.length === 2 && beside.some((name) => name !== each.other && name < each.other);
+          return (
+            beside.length === 2 && beside.some((name) => name !== each.other && name < each.other)
+          );
         }),
     ],
-    ["n", heldIn(world.fork, asks.unknownParent.on.parent) && !heldIn(world.repository, asks.unknownParent.on.parent)],
+    [
+      "n",
+      heldIn(world.fork, asks.unknownParent.on.parent) &&
+        !heldIn(world.repository, asks.unknownParent.on.parent),
+    ],
     [
       "o",
       branchIn(world.repository, branches.x) !== undefined &&
         branchIn(world.fork, branches.x) !== undefined &&
         branchIn(world.repository, branches.x) !== branchIn(world.fork, branches.x),
     ],
-    ["p", heldFolder(paths.folder) && asks.notAFile.filter((each) => each.holds === "folder").length === 2],
+    [
+      "p",
+      heldFolder(paths.folder) &&
+        asks.notAFile.filter((each) => each.holds === "folder").length === 2,
+    ],
     [
       "q",
       files1.get(paths.link)?.mode === "120000" &&
@@ -719,7 +790,9 @@ export const reachedCommits = (world: CommitWorld): string => {
       everyPath.every((each) => each.includes(mark)) &&
         message.includes(mark) &&
         [contents.main, contents.nul, contents.notUtf8].every(
-          (each) => [...each.subarray(0, encoder.encode(mark).length)].join() === [...encoder.encode(mark)].join(),
+          (each) =>
+            [...each.subarray(0, encoder.encode(mark).length)].join() ===
+            [...encoder.encode(mark)].join(),
         ),
     ],
   ];
@@ -738,7 +811,9 @@ export const COMMIT_REACHED = "abcdefghijklmnopqrstuw";
 const encodedForms = (bytes: Uint8Array): ReadonlyArray<string> => {
   const padded = Base64.encode(bytes);
 
-  return bytes.length === 0 ? [] : [padded, padded.replace(/=+$/u, ""), Base64Url.encode(bytes), Hex.encode(bytes)];
+  return bytes.length === 0
+    ? []
+    : [padded, padded.replace(/=+$/u, ""), Base64Url.encode(bytes), Hex.encode(bytes)];
 };
 
 /**
@@ -763,10 +838,13 @@ export const leakForms = (world: CommitWorld): ReadonlyArray<string> => {
 // ---------------------------------------------------------------------------------------------------------
 
 /** An ask as its encoded value, so a law can break it one way at a time. */
-export const encodedAsk = (ask: HostCommit.HostCommit) => Schema.encodeSync(HostCommit.HostCommit)(ask);
+export const encodedAsk = (ask: HostCommit.HostCommit) =>
+  Schema.encodeSync(HostCommit.HostCommit)(ask);
 
 /** Encoded asks the Schema refuses, each by one fault. */
-export const refusedAsks = (world: CommitWorld): ReadonlyArray<readonly [label: string, input: unknown]> => {
+export const refusedAsks = (
+  world: CommitWorld,
+): ReadonlyArray<readonly [label: string, input: unknown]> => {
   const good = encodedAsk(world.asks.a);
   const bytes = world.contents.main;
 
@@ -774,8 +852,14 @@ export const refusedAsks = (world: CommitWorld): ReadonlyArray<readonly [label: 
     ["an empty message", { ...good, message: "" }],
     ["a NUL in the message", { ...good, message: `${world.message}\0` }],
     ["a key that is no git path: .git/x", { ...good, changes: new Map([[".git/x", bytes]]) }],
-    ["a key that is no git path: a//b", { ...good, changes: new Map([[`a${world.mark}//b`, bytes]]) }],
-    ["a change that is neither bytes nor absent", { ...good, changes: new Map([[world.paths.doc, "gone"]]) }],
+    [
+      "a key that is no git path: a//b",
+      { ...good, changes: new Map([[`a${world.mark}//b`, bytes]]) },
+    ],
+    [
+      "a change that is neither bytes nor absent",
+      { ...good, changes: new Map([[world.paths.doc, "gone"]]) },
+    ],
     ["a branch with no parent", { ...good, on: { _tag: "OnBranch", branch: world.branches.x } }],
   ];
 };

@@ -23,7 +23,7 @@ says which file the text is, so the file scope is checked and errors name the ri
 ```ts
 import { Effect } from "effect";
 
-const text = ['[delivery]', 'approver = "people"   # the default', ''].join("\n");
+const text = ["[delivery]", 'approver = "people"   # the default', ""].join("\n");
 
 const next = await Effect.runPromise(SettingGroup.edit(Demo, text, "repo").set(approver, "owner"));
 // '[delivery]\napprover = "owner"   # the default\n'
@@ -44,7 +44,9 @@ const next = await Effect.runPromise(SettingGroup.edit(Demo, text, "repo").set(a
 import { NodeServices } from "@effect/platform-node";
 
 await Effect.runPromise(
-  SettingGroup.set(Demo, approver, "owner", "repo", { repo: "/work" }).pipe(Effect.provide(NodeServices.layer)),
+  SettingGroup.set(Demo, approver, "owner", "repo", { repo: "/work" }).pipe(
+    Effect.provide(NodeServices.layer),
+  ),
 );
 
 await Effect.runPromise(

@@ -1,27 +1,27 @@
 {
   "name": "tea-fabrika",
   "private": true,
-  "type": "module",
   "description": "Fabrika as a tea machine: a minimal repro",
+  "type": "module",
   "scripts": {
     "prepare": "effect-tsgo patch --typescript",
     "typecheck": "node scripts/typecheck.ts",
+    "kalfa": "pnpm --dir fabrikalfa/app exec kalfa",
     "check": "vitest run --project repo",
-    "reach": "vitest run --project repo .github/ci/reach.repo.test.ts",
     "lint": "pnpm run --no-bail \"/^lint:(?!dead$)/\"; s=$?; turbo run lint:dead --filter=// && exit $s",
     "lint-pr": "pnpm run --no-bail \"/^lint:(?!(dead|layers|boundaries)$)/\"",
     "lint-queue": "pnpm run --no-bail \"/^lint:(?!dead$)/\"",
-    "lint-prose": "pnpm run --no-bail \"/^lint:records$/\"",
+    "lint-prose": "pnpm run --no-bail \"/^lint:(records|format)$/\"",
     "lint:records": "turbo run lint:records lint:runbooks --filter=@kampus/fabrikalfa",
     "lint:oxlint": "oxlint --deny-warnings --disable-nested-config",
-    "lint:format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore --check",
+    "lint:format": "oxfmt --check",
     "lint:layers": "code-graph . --layers --layer-rules layer-rules.json",
-    "lint:boundaries": "node kalfa/quality/src/boundaries/bin.ts",
+    "lint:boundaries": "turbo run lint:boundaries --filter=@kalfa/quality",
     "lint:dead": "GOMEMLIMIT=4GiB NODE_OPTIONS=--max-old-space-size=6144 code-graph . --unreachable --ci --node-kinds node-kinds.json",
     "lint:compiler": "node fabrika/apps/fabrika/src/exam/compiler.ts",
     "lint:twin": "node fabrika/apps/fabrika/src/exam/twin.ts",
     "lint:stylelint": "stylelint \"fabrika/**/*.css\" --ignore-pattern \"**/fixtures/**\" --ignore-pattern \"**/dist/**\"",
-    "format": "oxfmt -c .oxfmtrc.json --ignore-path .gitignore"
+    "format": "oxfmt"
   },
   "dependencies": {
     "@demlik/code-graph": "catalog:",
@@ -34,8 +34,6 @@
     "@demlik/structure-sweep": "catalog:",
     "@effect/tsgo": "catalog:",
     "@effect/vitest": "catalog:",
-    "@kalfa/cli": "catalog:",
-    "@kalfa/records": "catalog:",
     "@stryker-mutator/core": "catalog:",
     "@stryker-mutator/vitest-runner": "catalog:",
     "@types/node": "catalog:",
@@ -52,10 +50,6 @@
     "vitest": "catalog:",
     "yaml": "catalog:"
   },
-  "packageManager": "pnpm@12.26.0",
-  "engines": {
-    "node": "26.13.0"
-  },
   "devEngines": {
     "runtime": {
       "name": "node",
@@ -63,7 +57,11 @@
       "onFail": "warn"
     }
   },
+  "engines": {
+    "node": "26.13.0"
+  },
   "volta": {
     "node": "26.13.0"
-  }
+  },
+  "packageManager": "pnpm@12.26.0"
 }

@@ -1,5 +1,6 @@
 import { defineMachine, type Sub, type TimerSub } from "@demlik/tea";
 import { Schema, Struct } from "effect";
+
 import { nextTry } from "../../combos.ts";
 import { Row } from "../../criteria/book.ts";
 import { act, gather, intentOf, keptAct, keptCmd, listen } from "../../primitives.ts";
@@ -334,9 +335,13 @@ const afterRuns = (s: Reviewing, ran: Ran | null): Judgement => ({
 export const sentBackForm =
   (form: Form) =>
   (problems: readonly [string, ...string[]]): string =>
-    [sentBack(problems), "", "The form that was handed back:", "", fenced(JSON.stringify(form, null, 2), "json")].join(
-      "\n",
-    );
+    [
+      sentBack(problems),
+      "",
+      "The form that was handed back:",
+      "",
+      fenced(JSON.stringify(form, null, 2), "json"),
+    ].join("\n");
 
 const kept = (notes: readonly Noted[]): readonly Kept[] =>
   notes.flatMap((n) => (n.state === "asked" ? [] : [{ id: n.id, ...n.note, state: n.state }]));
@@ -345,7 +350,12 @@ const asked = (notes: readonly Noted[]): readonly NoteCmd[] =>
   notes.flatMap((n) => (n.state === "asked" ? [n.asked] : []));
 
 /** The run is over: wait for the notes still being filed, or end now. */
-function end(s: Held, outcome: ReviewOutcome, judgement: Judgement, notes: readonly Noted[] = []): Step {
+function end(
+  s: Held,
+  outcome: ReviewOutcome,
+  judgement: Judgement,
+  notes: readonly Noted[] = [],
+): Step {
   return asked(notes).length > 0
     ? [{ ...held(s), phase: "judging", outcome, judgement, notes }, []]
     : [{ ...held(s), phase: "over", outcome, report: { ...judgement, notes: kept(notes) } }, []];
@@ -479,7 +489,9 @@ export function createReview(config: ReviewConfig = {}) {
     init: (loaded) => [loaded ?? { phase: "idle" }, []],
     update: {
       start: (s, m): Step =>
-        s.phase === "idle" ? read({ ask: m.ask, settings: m.settings, waits, limit, waited: 0 }) : stay(s),
+        s.phase === "idle"
+          ? read({ ask: m.ask, settings: m.settings, waits, limit, waited: 0 })
+          : stay(s),
       resume: (s): Step => {
         if (s.phase === "gathering") {
           return [s, [s.asked]];
@@ -521,17 +533,27 @@ export function createReview(config: ReviewConfig = {}) {
 
         switch (gate.answer) {
           case "stop":
-            return end(s, gate.outcome, { ...empty(pack.head, pack.replay), left: pack.kinds ?? [] });
+            return end(s, gate.outcome, {
+              ...empty(pack.head, pack.replay),
+              left: pack.kinds ?? [],
+            });
           case "wait_for_checks":
             return s.waited >= MAX_WAITS
-              ? end(s, { kind: "stuck", why: "checks_stuck" }, empty(gate.head, s.ask.head !== null))
+              ? end(
+                  s,
+                  { kind: "stuck", why: "checks_stuck" },
+                  empty(gate.head, s.ask.head !== null),
+                )
               : [{ ...held(s), phase: "waiting", head: gate.head, waited: s.waited + 1 }, []];
           case "go":
             return [
               {
                 ...held(s),
                 phase: "reviewing",
-                brief: s.ask.decisions === undefined ? gate.brief : { ...gate.brief, decisions: s.ask.decisions },
+                brief:
+                  s.ask.decisions === undefined
+                    ? gate.brief
+                    : { ...gate.brief, decisions: s.ask.decisions },
                 replay: pack.replay,
                 run: 1,
                 tries: 1,
@@ -576,7 +598,10 @@ export function createReview(config: ReviewConfig = {}) {
           note: m.note,
           intent: intentOf("review", s.brief.pr, s.brief.head, "note", id),
         });
-        return [{ ...s, notes: [...s.notes, { id, note: m.note, state: "asked", asked: cmd }] }, [cmd]];
+        return [
+          { ...s, notes: [...s.notes, { id, note: m.note, state: "asked", asked: cmd }] },
+          [cmd],
+        ];
       },
       review_reviewed: (s, m): Step => (isRun(s, m) ? judged(s, m.form, m.ran) : stay(s)),
       review_failed: (s, m): Step => {
@@ -590,7 +615,10 @@ export function createReview(config: ReviewConfig = {}) {
           return end(
             s,
             { kind: "stuck", why: "over_budget" },
-            { ...base, problems: [`the reviewer reached its limit of ${s.settings.budget} dollars`] },
+            {
+              ...base,
+              problems: [`the reviewer reached its limit of ${s.settings.budget} dollars`],
+            },
             s.notes,
           );
         }
@@ -599,7 +627,12 @@ export function createReview(config: ReviewConfig = {}) {
           m.why === "misfit"
             ? "what the reviewer handed back does not read as a form"
             : (m.error ?? "the reviewer broke");
-        return end(s, { kind: "stuck", why: "draft_failed" }, { ...base, problems: [problem] }, s.notes);
+        return end(
+          s,
+          { kind: "stuck", why: "draft_failed" },
+          { ...base, problems: [problem] },
+          s.notes,
+        );
       },
 
       review_file_note_ok: (s, m): Step => settled(s, m.cmd.intent, "kept"),

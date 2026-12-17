@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as fc from "fast-check";
+
 import { InputId } from "../../Id.ts";
 import { Event, TrustDecision } from "../RepositoryTrust.ts";
 import * as Open from "./open.ts";
@@ -32,7 +33,12 @@ type Msg = typeof Open.machine.msg.Type;
 type Phase = "closed" | "checking" | "history" | "awaiting_trust" | "saving" | "ready" | "refused";
 
 const generated = <S extends Schema.Top>(schema: S): fc.Arbitrary<S["Type"]> =>
-  fc.nat().map((seed) => Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!);
+  fc
+    .nat()
+    .map(
+      (seed) =>
+        Effect.runSync(Arbitrary.sampleEffect(Arbitrary.schema(schema), { seed, count: 1 }))[0]!,
+    );
 
 const ids = generated(InputId);
 
@@ -42,7 +48,10 @@ const tape = fc.record({
   snapshots: fc.array(generated(Open.CheckedSelection), { minLength: 3, maxLength: 6 }),
   receipts: fc.array(generated(Open.Receipt), { minLength: 3, maxLength: 6 }),
   failures: fc.array(generated(Open.Refusal), { minLength: 1, maxLength: 3 }),
-  cells: fc.array(fc.record({ move: fc.nat(), pick: fc.nat(), yes: fc.boolean() }), { minLength: 10, maxLength: 60 }),
+  cells: fc.array(fc.record({ move: fc.nat(), pick: fc.nat(), yes: fc.boolean() }), {
+    minLength: 10,
+    maxLength: 60,
+  }),
 });
 
 it("L4/L6: saved history replays through the machine, with a matching new save required for accepted trust", () => {
@@ -85,7 +94,9 @@ it("L4/L6: saved history replays through the machine, with a matching new save r
       };
 
       const answer = (past: typeof Event.cases.selected.Type, yes: boolean) => {
-        decision = yes ? TrustDecision.cases.accepted.make({}) : TrustDecision.cases.denied.make({});
+        decision = yes
+          ? TrustDecision.cases.accepted.make({})
+          : TrustDecision.cases.denied.make({});
         events.push(
           Event.cases.decision.make({
             repository: past.repository,
@@ -119,9 +130,18 @@ it("L4/L6: saved history replays through the machine, with a matching new save r
           expect(result.request).toBe(selection);
           const other = Option.getOrThrow(Arr.findFirst(draw.selections, (id) => id !== selection));
           const receipt = draw.receipts[pick % draw.receipts.length]!;
-          expect(send({ ...Tag.cases.saved.make({}), selection: other, request: selection, receipt })).toEqual(result);
-          expect(send({ ...Tag.cases.saved.make({}), selection, request: other, receipt })).toEqual(result);
-          const ready = send({ ...Tag.cases.saved.make({}), selection, request: selection, receipt });
+          expect(
+            send({ ...Tag.cases.saved.make({}), selection: other, request: selection, receipt }),
+          ).toEqual(result);
+          expect(send({ ...Tag.cases.saved.make({}), selection, request: other, receipt })).toEqual(
+            result,
+          );
+          const ready = send({
+            ...Tag.cases.saved.make({}),
+            selection,
+            request: selection,
+            receipt,
+          });
           expect(ready._tag).toBe("ready");
 
           if (ready._tag === "ready") {
@@ -185,7 +205,9 @@ it("L4/L6: saved history replays through the machine, with a matching new save r
         undefined,
         fc.constant(messages),
         ({ prev, next, msg }) =>
-          next._tag !== "ready" || prev._tag === "ready" || (prev._tag === "saving" && msg._tag === "saved"),
+          next._tag !== "ready" ||
+          prev._tag === "ready" ||
+          (prev._tag === "saving" && msg._tag === "saved"),
         { seed: 119120, numRuns: 1 },
       );
     }),
@@ -270,13 +292,20 @@ it("L4/L6: only the active selection's acknowledged acceptance reaches ready; ev
               ...Tag.cases.answer.make({}),
               selection,
               request,
-              decision: yes ? TrustDecision.cases.accepted.make({}) : TrustDecision.cases.denied.make({}),
+              decision: yes
+                ? TrustDecision.cases.accepted.make({})
+                : TrustDecision.cases.denied.make({}),
             },
             "saving",
           );
         } else {
           send(
-            { ...Tag.cases.saved.make({}), selection, request, receipt: draw.receipts[pick % draw.receipts.length]! },
+            {
+              ...Tag.cases.saved.make({}),
+              selection,
+              request,
+              receipt: draw.receipts[pick % draw.receipts.length]!,
+            },
             accepted ? "ready" : "refused",
           );
         }
@@ -350,7 +379,9 @@ it("L4/L6: only the active selection's acknowledged acceptance reaches ready; ev
               ...Tag.cases.answer.make({}),
               selection,
               request,
-              decision: accepted ? TrustDecision.cases.accepted.make({}) : TrustDecision.cases.denied.make({}),
+              decision: accepted
+                ? TrustDecision.cases.accepted.make({})
+                : TrustDecision.cases.denied.make({}),
             },
             cursor.phase,
           );
@@ -379,7 +410,10 @@ it("L4/L6: only the active selection's acknowledged acceptance reaches ready; ev
 
       expect(model._tag).toBe("ready");
       const receipt = model;
-      send({ ...Tag.cases.saved.make({}), selection, request, receipt: draw.receipts[0]! }, "ready");
+      send(
+        { ...Tag.cases.saved.make({}), selection, request, receipt: draw.receipts[0]! },
+        "ready",
+      );
       expect(model).toEqual(receipt);
       select(draw.cells[0]!.pick);
 
@@ -409,7 +443,9 @@ it("L4/L6: only the active selection's acknowledged acceptance reaches ready; ev
         undefined,
         fc.constant(messages),
         ({ prev, next, msg }) =>
-          next._tag !== "ready" || prev._tag === "ready" || (prev._tag === "saving" && msg._tag === "saved"),
+          next._tag !== "ready" ||
+          prev._tag === "ready" ||
+          (prev._tag === "saving" && msg._tag === "saved"),
         { seed: 119120, numRuns: 1 },
       );
     }),

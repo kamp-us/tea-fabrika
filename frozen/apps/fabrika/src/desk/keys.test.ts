@@ -1,5 +1,6 @@
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { decodeKeys, defaults, type Keys } from "./keymap.ts";
 import { keyName, keyOwner, matchPress, type Press } from "./keys.ts";
 
@@ -26,7 +27,8 @@ const press = (key: string, mods: Partial<Omit<Press, "key">> = {}): Press => ({
   ...mods,
 });
 
-const cmd = (key: string, mods: Partial<Omit<Press, "key" | "meta">> = {}) => press(key, { ...mods, meta: true });
+const cmd = (key: string, mods: Partial<Omit<Press, "key" | "meta">> = {}) =>
+  press(key, { ...mods, meta: true });
 
 describe("keyOwner, on a Mac", () => {
   it.each([
@@ -104,7 +106,9 @@ describe("today's complete presses", () => {
   });
   it("K6: Option characters match first; Unicode is kept; physical fallback comes last", () => {
     const bar = { _tag: "after_prefix", key: "|" } as const;
-    expect(matchPress(full("|", { code: "Digit7", alt: true, shift: true }), [bar], true)).toEqual(bar);
+    expect(matchPress(full("|", { code: "Digit7", alt: true, shift: true }), [bar], true)).toEqual(
+      bar,
+    );
 
     for (const key of ["İ", "ı", "Ж", "é", "🦊"]) {
       expect(keyName(full(key))).toBe(key);
@@ -119,7 +123,9 @@ describe("today's complete presses", () => {
     expect(matchPress(russian, [position], true)).toEqual(position);
     expect(matchPress(full("x", { code: "KeyK", meta: true }), [position], true)).toBeNull();
     expect(matchPress(full("ж", { code: "KeyK" }), [bar], true)).toBeNull();
-    expect(matchPress(full("|", { altGraph: true, alt: true, ctrl: true }), [bar], true)).toEqual(bar);
+    expect(matchPress(full("|", { altGraph: true, alt: true, ctrl: true }), [bar], true)).toEqual(
+      bar,
+    );
   });
   it("K16: system keys win even over an impossible table, and Ctrl-C is never bindable", () => {
     for (const key of ["q", "h", "Tab", " "]) {
@@ -129,7 +135,10 @@ describe("today's complete presses", () => {
         ...defaults,
         prefix: name,
         ignore: [name],
-        rows: defaults.rows.map((row) => ({ ...row, keys: [{ _tag: "alone" as const, key: name }] })),
+        rows: defaults.rows.map((row) => ({
+          ...row,
+          keys: [{ _tag: "alone" as const, key: name }],
+        })),
       };
       expect(keyOwner(p, true, impossible)).toBe("system");
     }

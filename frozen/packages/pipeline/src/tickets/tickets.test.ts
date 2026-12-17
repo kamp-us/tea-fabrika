@@ -2,6 +2,7 @@ import { Ledger, streams, type Writer } from "@kampus/fabrika-old";
 import { memoryService } from "@kampus/fabrika-old/memory";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+
 import type { Check, CodeFact, PrFact } from "./ticket.ts";
 import {
   memoryTickets,
@@ -22,7 +23,11 @@ const lane: Writer = { kind: "agent", id: "lane", for: "owner" };
 const watcher: Writer = { kind: "agent", id: "pr-watcher", for: "owner" };
 
 const started: CodeFact = { type: "started", run: "r-1", stage: "triage", task: null, log: null };
-const filed: Seeded = { ticket: 1, by: owner, fact: { type: "filed", title: "Login fails", body: "" } };
+const filed: Seeded = {
+  ticket: 1,
+  by: owner,
+  fact: { type: "filed", title: "Login fails", body: "" },
+};
 
 /** The ledger Layer on a ledger in memory, with ticket 1 filed by its owner. */
 const onLedger = Effect.gen(function* () {
@@ -156,7 +161,9 @@ describe("Tickets", () => {
     const seen = await onBoth(
       Effect.gen(function* () {
         const tickets = yield* Tickets;
-        const refused = yield* Effect.flip(tickets.write(1, "watch/1", merged as unknown as CodeFact));
+        const refused = yield* Effect.flip(
+          tickets.write(1, "watch/1", merged as unknown as CodeFact),
+        );
         const kinds = (yield* tickets.read(1)).timeline.map((e) => e.fact.type);
         return { why: refused.why, kinds };
       }),
@@ -171,7 +178,9 @@ describe("Tickets", () => {
         const tickets = yield* Tickets;
         const watching = yield* Watcher;
         yield* watching.write(1, "watch/1", success);
-        const refused = yield* Effect.flip(watching.write(1, "r-1/started", started as unknown as PrFact));
+        const refused = yield* Effect.flip(
+          watching.write(1, "r-1/started", started as unknown as PrFact),
+        );
         const timeline = (yield* tickets.read(1)).timeline.map((e) => [e.by, e.fact.type]);
         return { why: refused.why, timeline };
       }),
@@ -191,7 +200,9 @@ describe("Tickets", () => {
     const seen = await onBoth(
       Effect.gen(function* () {
         const tickets = yield* Tickets;
-        const refused = yield* Effect.flip(tickets.write(1, "r-1/answer", answer as unknown as CodeFact));
+        const refused = yield* Effect.flip(
+          tickets.write(1, "r-1/answer", answer as unknown as CodeFact),
+        );
         const kinds = (yield* tickets.read(1)).timeline.map((e) => e.fact.type);
         return { why: refused.why, kinds };
       }),
@@ -234,7 +245,9 @@ describe("Tickets", () => {
         yield* tickets.talk(1, "while", { type: "commented", body: "Seen while triage runs." });
         yield* tickets.write(1, "r-1/ended", ended);
         yield* tickets.talk(1, "after", { type: "commented", body: "Seen after it ended." });
-        return (yield* tickets.read(1)).timeline.flatMap((e) => (e.fact.type === "commented" ? [e.fact] : []));
+        return (yield* tickets.read(1)).timeline.flatMap((e) =>
+          e.fact.type === "commented" ? [e.fact] : [],
+        );
       }),
     );
     const comments = [

@@ -8,13 +8,13 @@ Ticket https://github.com/kamp-us/tea-fabrika/issues/2474. Today's tooling, `kal
 // Today, kalfa/secrets/src/internal/use.ts:146-162: a read, a yield, a write. Two fibers both pass the check.
 const kept = world.seen.get(name) ?? new Set<string>();
 if (!kept.has(version)) {
-  const before = yield* world.publicKeys.read(name); // fiber A parks here, fiber B gets here too
+  const before = yield * world.publicKeys.read(name); // fiber A parks here, fiber B gets here too
   // ...both record Rotated 2, both keep 2
   world.seen.set(name, kept.add(version));
 }
 
 // After: the check, the read, the record, the keep and the mark are one step for each name.
-yield* world.kept.once(name, version, firstSign); // B waits for A, then sees version 2 kept and skips
+yield * world.kept.once(name, version, firstSign); // B waits for A, then sees version 2 kept and skips
 ```
 
 ## The answer
@@ -67,13 +67,13 @@ new version at once still record two `Rotated`. Only the ledger's id dedupe (tic
 
 ## How others do it
 
-| Who | How a "do this once" check runs under concurrency | What we take |
-|---|---|---|
-| Elm | The runtime feeds `update` one message at a time, so a read and its write never interleave. | The check and the write are one step. |
-| Erlang/OTP | One `gen_server` owns the state; `gen_server:call` runs each request whole, so "is it kept? if not, keep it" is atomic. A registry keyed by name (`gproc`, `Registry`) gives one owner per key. | One owner per name, and names do not wait on each other. |
-| Effect | `SynchronizedRef.updateEffect`: the state and its lock are one value; a failed update leaves the state as it was. | Our tool, as is. |
-| Go | `golang.org/x/sync/singleflight`: one call per key in flight, the rest share its answer. Effect's `Cache` does the same. | Not taken: keyed by version it misses class (c) below, and a cached failure would stop the retry. |
-| Event stores | An idempotency key on the write (EventStoreDB's event id, Stripe's `Idempotency-Key`). | Ticket 2107's job, across processes. |
+| Who          | How a "do this once" check runs under concurrency                                                                                                                                               | What we take                                                                                      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Elm          | The runtime feeds `update` one message at a time, so a read and its write never interleave.                                                                                                     | The check and the write are one step.                                                             |
+| Erlang/OTP   | One `gen_server` owns the state; `gen_server:call` runs each request whole, so "is it kept? if not, keep it" is atomic. A registry keyed by name (`gproc`, `Registry`) gives one owner per key. | One owner per name, and names do not wait on each other.                                          |
+| Effect       | `SynchronizedRef.updateEffect`: the state and its lock are one value; a failed update leaves the state as it was.                                                                               | Our tool, as is.                                                                                  |
+| Go           | `golang.org/x/sync/singleflight`: one call per key in flight, the rest share its answer. Effect's `Cache` does the same.                                                                        | Not taken: keyed by version it misses class (c) below, and a cached failure would stop the retry. |
+| Event stores | An idempotency key on the write (EventStoreDB's event id, Stripe's `Idempotency-Key`).                                                                                                          | Ticket 2107's job, across processes.                                                              |
 
 Why one lock per name and not per `(name, version)`: two new versions at once, with nothing kept, must still give one `Rotated`.
 Keyed by version, both read an empty slot and neither records it. Keyed by name, the second one reads the first one's key.
@@ -88,6 +88,7 @@ Keyed by version, both read an empty slot and neither records it. Keyed by name,
  * runs `first` once, and two names never wait on each other.
  */
 import { Effect, SynchronizedRef } from "effect";
+
 import type * as Name from "../Name.ts";
 
 type SecretName = typeof Name.SecretName.Type;
@@ -98,7 +99,11 @@ export interface Kept {
    * Runs `first` when this process has not kept `version` of `name`, one call per name at a time. A `first` that fails, or is
    * interrupted, marks nothing, so the next sign runs it again.
    */
-  readonly once: <E, R>(name: SecretName, version: Version, first: Effect.Effect<void, E, R>) => Effect.Effect<void, E, R>;
+  readonly once: <E, R>(
+    name: SecretName,
+    version: Version,
+    first: Effect.Effect<void, E, R>,
+  ) => Effect.Effect<void, E, R>;
 }
 
 export const make: Effect.Effect<Kept> = Effect.sync(() => {
@@ -123,7 +128,9 @@ export const make: Effect.Effect<Kept> = Effect.sync(() => {
           ? Effect.void
           : SynchronizedRef.updateEffect(ref, (versions) =>
               // Checked again under the lock: a fiber that waited finds the version kept by the one before it.
-              versions.has(version) ? Effect.succeed(versions) : first.pipe(Effect.as(new Set([...versions, version]))),
+              versions.has(version)
+                ? Effect.succeed(versions)
+                : first.pipe(Effect.as(new Set([...versions, version]))),
             );
       }),
   };
@@ -143,21 +150,24 @@ interface World {
 }
 
 // in sign, in place of :146-162
-yield* world.kept.once(
-  name,
-  version,
-  Effect.gen(function* () {
-    const before = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
+yield *
+  world.kept.once(
+    name,
+    version,
+    Effect.gen(function* () {
+      const before = yield* world.publicKeys.read(name).pipe(Effect.mapError(unavailable));
 
-    if (!before.some((each) => each.version === version)) {
-      if (before.length > 0) {
-        yield* world.recorder.record(new Recorder.Rotated({ name, store, version })).pipe(Effect.mapError(unavailable));
+      if (!before.some((each) => each.version === version)) {
+        if (before.length > 0) {
+          yield* world.recorder
+            .record(new Recorder.Rotated({ name, store, version }))
+            .pipe(Effect.mapError(unavailable));
+        }
+
+        yield* world.publicKeys.keep(name, publicKey).pipe(Effect.mapError(unavailable));
       }
-
-      yield* world.publicKeys.keep(name, publicKey).pipe(Effect.mapError(unavailable));
-    }
-  }),
-);
+    }),
+  );
 ```
 
 `Secrets.ts:83`: `kept: yield* Kept.make` in place of `seen: new Map<string, Set<string>>()`.
@@ -193,11 +203,11 @@ If A's read had failed at step 4, A gets `SecretsUnavailable`, the set stays `{v
 
 ## Laws
 
-| Law | Kind | Inputs | What holds | Plant (the wrong product rule that turns it red) |
-|---|---|---|---|---|
+| Law                               | Kind                                     | Inputs                                                   | What holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Plant (the wrong product rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------------------------- | ---------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | K9 race (new, `SignRace.test.ts`) | test, `it.effect.prop`, 300 runs, `SEED` | generated: racers (2 to 8), yields (y), class (a) to (f) | (a) N signs at once of a new version after an older one is kept record one `Rotated`, read and keep the slot once, and each record `Signed`; (b) N first signs with nothing kept record no `Rotated`, one keep; (c) signs at once of two new versions with nothing kept record one `Rotated`, for the version kept second, and the slot holds both; (d) a first sign of name B finishes while name A's first sign is held; (e) a racer whose slot read or `Rotated` record fails gets `SecretsUnavailable`, and the others still record one `Rotated` and keep once; (f) a racer interrupted while it holds the lock lets go, and the others finish with one `Rotated`. In every class, no `Signed` of a version is written before that version's keep. | (a) today's code: no lock; (a) check the kept set only before the lock, not again inside it; (c) one lock per `(name, version)` in place of per name; (d) one lock for all names (a single `SynchronizedRef` over the whole map); (e) mark the version kept before `first` runs (a failed read leaves it marked, no racer keeps, no `Rotated`, and a `Signed` comes before any keep); (e) hold the lock with `Semaphore.take` and release it only on success (the waiters hang: the law's `TestClock` timeout fires); (f) the same take and release, released only after `first` ends normally |
-| K2, K2b, K2c (kept) | test | as today | One sign at a time is unchanged: the order of calls, restarts, and K2's "same version" trace with no slot read. | drop the re-check inside the lock and the check before it, so `first` runs on every sign: K2's "same version" trace gains `read` |
-| tsc | type | none | `World` has no `seen`; `use.ts` reaches the kept versions only through `Kept.once`. | a raw `Map` put back on `World` is still legal TypeScript, so this is held by review, not a law. Why no lint: a rule cannot tell which state many fibers touch (`.kalfa/patterns/effect-state-and-time.md`, "Holds it"). |
+| K2, K2b, K2c (kept)               | test                                     | as today                                                 | One sign at a time is unchanged: the order of calls, restarts, and K2's "same version" trace with no slot read.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | drop the re-check inside the lock and the check before it, so `first` runs on every sign: K2's "same version" trace gains `read`                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| tsc                               | type                                     | none                                                     | `World` has no `seen`; `use.ts` reaches the kept versions only through `Kept.once`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | a raw `Map` put back on `World` is still legal TypeScript, so this is held by review, not a law. Why no lint: a rule cannot tell which state many fibers touch (`.kalfa/patterns/effect-state-and-time.md`, "Holds it").                                                                                                                                                                                                                                                                                                                                                                       |
 
 Every K9 run checks, per class, that the generator reached it: a count per class, as K2c's `reached` does, and an `expect` that each
 class was hit at least once over the runs.
@@ -234,13 +244,13 @@ two held key texts and picks the text by the first byte signed (`0` or `1`). Eac
 
 ## Files
 
-| File | What changes | Product lines expected |
-|---|---|---|
-| `kalfa/secrets/src/internal/kept.ts` | new: `Kept`, `make`, `once` | about 35 |
-| `kalfa/secrets/src/internal/use.ts` | `World.seen` becomes `World.kept`; `sign`'s `:146-162` becomes one `once` call; `sign`'s doc comment says one sign of a name at a time | about 5 net |
-| `kalfa/secrets/src/Secrets.ts` | `:83` builds `kept` with `Kept.make` | 1 |
-| `kalfa/secrets/README.md` | "What a sign does, in order." gains: two signs at once of a version not yet kept read, record and keep once, one name at a time; across processes the ledger's ids make a second `Rotated` a resend (ticket 2107) | 0 (prose, about 2 lines) |
-| `kalfa/secrets/src/SignRace.test.ts` | new: K9, its yielding slots, its two-key store | 0 (about 250 test lines) |
+| File                                 | What changes                                                                                                                                                                                                      | Product lines expected   |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| `kalfa/secrets/src/internal/kept.ts` | new: `Kept`, `make`, `once`                                                                                                                                                                                       | about 35                 |
+| `kalfa/secrets/src/internal/use.ts`  | `World.seen` becomes `World.kept`; `sign`'s `:146-162` becomes one `once` call; `sign`'s doc comment says one sign of a name at a time                                                                            | about 5 net              |
+| `kalfa/secrets/src/Secrets.ts`       | `:83` builds `kept` with `Kept.make`                                                                                                                                                                              | 1                        |
+| `kalfa/secrets/README.md`            | "What a sign does, in order." gains: two signs at once of a version not yet kept read, record and keep once, one name at a time; across processes the ledger's ids make a second `Rotated` a resend (ticket 2107) | 0 (prose, about 2 lines) |
+| `kalfa/secrets/src/SignRace.test.ts` | new: K9, its yielding slots, its two-key store                                                                                                                                                                    | 0 (about 250 test lines) |
 
 Not touched: `kalfa/secrets/src/SignLeak.test.ts` (X13, another lane), `Sign.test.ts`, `Sign.test-support.ts`.
 

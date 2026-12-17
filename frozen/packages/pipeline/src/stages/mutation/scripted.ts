@@ -1,8 +1,15 @@
 import { applyCell } from "@demlik/tea";
 import { Effect, Exit, Layer } from "effect";
+
 import type { Result } from "../../controls.ts";
 import { mutationInterpret } from "./handlers.ts";
-import { MAX_MUTANTS, type Mutation, type MutationAsk, type MutationCmd, mutation } from "./machine.ts";
+import {
+  MAX_MUTANTS,
+  type Mutation,
+  type MutationAsk,
+  type MutationCmd,
+  mutation,
+} from "./machine.ts";
 import { idOf, type Survived } from "./mutant.ts";
 import type { Scope } from "./scope.ts";
 import { MutationRunner, MutationScope, type Ran } from "./services.ts";
@@ -100,7 +107,9 @@ export const fakes = (script: Script) =>
   Layer.mergeAll(
     Layer.succeed(MutationScope, {
       read: () =>
-        script.scope === "fail" ? Effect.fail({ _tag: "unknown" as const }) : Effect.succeed(script.scope ?? SCOPE),
+        script.scope === "fail"
+          ? Effect.fail({ _tag: "unknown" as const })
+          : Effect.succeed(script.scope ?? SCOPE),
     }),
     Layer.succeed(MutationRunner, {
       tests: () => (script.tests === "fail" ? fail : Effect.succeed(script.tests ?? GREEN)),
@@ -110,11 +119,16 @@ export const fakes = (script: Script) =>
 
 type AnyMsg = { readonly type: string; readonly [field: string]: unknown };
 
-const step = (s: Mutation, msg: AnyMsg) => applyCell<Mutation, AnyMsg, MutationCmd>(mutation, s, msg);
+const step = (s: Mutation, msg: AnyMsg) =>
+  applyCell<Mutation, AnyMsg, MutationCmd>(mutation, s, msg);
 
 /** One Cmd, answered by its handler over the fakes, as the Msg the engine would send. */
 function answer(cmd: MutationCmd, layer: Layer.Layer<MutationScope | MutationRunner>): AnyMsg {
-  const run = (): Effect.Effect<unknown, { readonly _tag: string }, MutationScope | MutationRunner> => {
+  const run = (): Effect.Effect<
+    unknown,
+    { readonly _tag: string },
+    MutationScope | MutationRunner
+  > => {
     switch (cmd.type) {
       case "mutation_scope":
         return mutationInterpret.mutation_scope(cmd);

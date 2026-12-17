@@ -8,6 +8,7 @@ import { Cause, Effect, Exit, Match, Option, Schema } from "effect";
 import * as Arbitrary from "effect/Arbitrary";
 import { WebCrypto } from "effect/crypto";
 import * as fc from "fast-check";
+
 import { Archive, type BucketCalls, sha256 } from "./Archive.ts";
 import { rejecting } from "./Crypto.test-support.ts";
 import { type RecordCalls, RecordManager } from "./Records.ts";
@@ -47,26 +48,29 @@ type Anything =
   | ReadonlyArray<Anything>
   | { readonly [key: string]: Anything };
 
-const generatedAnything: Schema.Codec<GeneratedAnything> = Schema.suspend((): Schema.Codec<GeneratedAnything> =>
-  Schema.TaggedUnion({
-    undefined: {},
-    null: {},
-    boolean: { value: Schema.Boolean },
-    finite: { value: Schema.Finite },
-    nan: {},
-    positiveInfinity: {},
-    negativeInfinity: {},
-    string: { value: Schema.String },
-    array: {
-      value: Schema.Array(Schema.suspend((): Schema.Codec<GeneratedAnything> => generatedAnything)),
-    },
-    object: {
-      value: Schema.Record(
-        Schema.String,
-        Schema.suspend((): Schema.Codec<GeneratedAnything> => generatedAnything),
-      ),
-    },
-  }),
+const generatedAnything: Schema.Codec<GeneratedAnything> = Schema.suspend(
+  (): Schema.Codec<GeneratedAnything> =>
+    Schema.TaggedUnion({
+      undefined: {},
+      null: {},
+      boolean: { value: Schema.Boolean },
+      finite: { value: Schema.Finite },
+      nan: {},
+      positiveInfinity: {},
+      negativeInfinity: {},
+      string: { value: Schema.String },
+      array: {
+        value: Schema.Array(
+          Schema.suspend((): Schema.Codec<GeneratedAnything> => generatedAnything),
+        ),
+      },
+      object: {
+        value: Schema.Record(
+          Schema.String,
+          Schema.suspend((): Schema.Codec<GeneratedAnything> => generatedAnything),
+        ),
+      },
+    }),
 );
 
 const decodeAnything = (value: GeneratedAnything): Anything =>
@@ -93,7 +97,11 @@ const Rejection = Schema.TaggedUnion({
 });
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -109,9 +117,14 @@ const onRejecting = <A, E>(failure: unknown, work: Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const stand = rejecting(failure);
     const exit = yield* Effect.exit(work.pipe(Effect.provide(WebCrypto.layer(stand.crypto))));
-    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause), "a rejected digest is no defect").toBe(false);
+    expect(
+      Exit.isFailure(exit) && Cause.hasDies(exit.cause),
+      "a rejected digest is no defect",
+    ).toBe(false);
     const error = Exit.findErrorOption(exit);
-    expect(Option.isSome(error), "the digest's rejection reached the work as a typed failure").toBe(true);
+    expect(Option.isSome(error), "the digest's rejection reached the work as a typed failure").toBe(
+      true,
+    );
 
     return { error: Option.getOrThrow(error), asked: stand.asked };
   });
@@ -127,7 +140,9 @@ describe("T695, sinkError keeps the thrown value", () => {
     fc.record({ failure: failures, raw: fc.jsonValue() }),
     ({ failure, raw }) =>
       Effect.gen(function* () {
-        const decoded = yield* Effect.flip(Schema.decodeUnknownEffect(Schema.Struct({ n: Schema.Int }))(raw));
+        const decoded = yield* Effect.flip(
+          Schema.decodeUnknownEffect(Schema.Struct({ n: Schema.Int }))(raw),
+        );
 
         for (const thrown of [failure, decoded]) {
           const error = sinkError(thrown);
@@ -159,16 +174,21 @@ describe("T695, the archive keeps what failed", () => {
           }),
         ),
       ),
-      body: Arbitrary.array(Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))), {
-        maxLength: 64,
-      }).pipe(Arbitrary.map((values) => Uint8Array.from(values))),
+      body: Arbitrary.array(
+        Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 255 }))),
+        {
+          maxLength: 64,
+        },
+      ).pipe(Arbitrary.map((values) => Uint8Array.from(values))),
       onBucket: Schema.Boolean,
     },
     ({ failure, body, onBucket }) =>
       Effect.gen(function* () {
         const calls: BucketCalls = {
-          put: () => Promise.reject(new Error("the archive called the bucket after a failed digest")),
-          head: () => Promise.reject(new Error("the archive called the bucket after a failed digest")),
+          put: () =>
+            Promise.reject(new Error("the archive called the bucket after a failed digest")),
+          head: () =>
+            Promise.reject(new Error("the archive called the bucket after a failed digest")),
         };
 
         const archive = onBucket ? Archive.bucket(calls) : Archive.memory;
@@ -216,7 +236,9 @@ describe("T695, the archive keeps what failed", () => {
 
         const error = yield* Effect.flip(Effect.provide(put(body), Archive.bucket(calls)));
         expect(error.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });
@@ -247,7 +269,9 @@ describe("T695, a remote record part keeps what failed", () => {
 
         expect(error).toBeInstanceOf(SinkError);
         expect(error.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 

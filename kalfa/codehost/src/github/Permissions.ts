@@ -4,11 +4,19 @@
  */
 import type * as GitHub from "@kalfa/github";
 import { Option, Predicate, Schema } from "effect";
+
 import { Actions } from "../AccessGrant.ts";
 import { ACTIONS, type Action } from "../internal/action.ts";
 
 /** The permissions an action needs, by GitHub's names. */
-type Name = "contents" | "pull_requests" | "issues" | "checks" | "statuses" | "administration" | "variables";
+type Name =
+  | "contents"
+  | "pull_requests"
+  | "issues"
+  | "checks"
+  | "statuses"
+  | "administration"
+  | "variables";
 
 /** A level an action needs. GitHub's `write` includes the `read` of the same name. */
 type Level = "read" | "write";
@@ -41,7 +49,9 @@ const NEEDS: Readonly<Record<Action, ReadonlyArray<readonly [Name, Level]>>> = {
 };
 
 /** The names some action needs: every other permission in an answer opens something no action can say. */
-const NAMED: ReadonlySet<string> = new Set(Object.values(NEEDS).flatMap((needs) => needs.map(([name]) => name)));
+const NAMED: ReadonlySet<string> = new Set(
+  Object.values(NEEDS).flatMap((needs) => needs.map(([name]) => name)),
+);
 
 /** Each level GitHub writes, from the least: one opens what any lower one opens. */
 const RANK = { read: 1, write: 2, admin: 3 } as const;
@@ -82,7 +92,9 @@ export const needs = (actions: ReadonlyArray<Action>): typeof GitHub.Login.Permi
  */
 export const opened = (permissions: unknown): Option.Option<ReadonlyArray<Action>> =>
   Option.flatMap(Option.getSuccess(Schema.decodeUnknownResult(Answered)(permissions)), (given) =>
-    Object.entries(given).every(([name, level]) => NAMED.has(name) || (name === "metadata" && level === "read"))
+    Object.entries(given).every(
+      ([name, level]) => NAMED.has(name) || (name === "metadata" && level === "read"),
+    )
       ? Option.some(
           ACTIONS.filter((action) =>
             NEEDS[action].every(([name, level]) => {
@@ -121,17 +133,23 @@ const exactWrite = (
   const keys = Object.keys(permissions);
   return (
     (implicitMetadata && keys.length === 1) ||
-    (keys.length === 2 && Object.hasOwn(permissions, "metadata") && permissions["metadata"] === "read")
+    (keys.length === 2 &&
+      Object.hasOwn(permissions, "metadata") &&
+      permissions["metadata"] === "read")
   );
 };
 
-export const exactVariables = (permissions: unknown): boolean => exactWrite(permissions, "variables", false);
+export const exactVariables = (permissions: unknown): boolean =>
+  exactWrite(permissions, "variables", false);
 
-export const exactIssues = (permissions: unknown): boolean => exactWrite(permissions, "issues", true);
+export const exactIssues = (permissions: unknown): boolean =>
+  exactWrite(permissions, "issues", true);
 
-export const exactPulls = (permissions: unknown): boolean => exactWrite(permissions, "pull_requests", true);
+export const exactPulls = (permissions: unknown): boolean =>
+  exactWrite(permissions, "pull_requests", true);
 
-export const exactContents = (permissions: unknown): boolean => exactWrite(permissions, "contents", true);
+export const exactContents = (permissions: unknown): boolean =>
+  exactWrite(permissions, "contents", true);
 
 export const hasVariables = (permissions: unknown): boolean =>
   Predicate.isObject(permissions) && Object.hasOwn(permissions, "variables");

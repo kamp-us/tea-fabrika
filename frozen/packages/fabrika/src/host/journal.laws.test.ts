@@ -1,9 +1,11 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { afterAll, describe, expect, it, vi } from "vitest";
+
 import * as realJournal from "./journal.ts";
 import { type Ledger, LedgerUnreachable } from "./ledger.ts";
 import { memoryService } from "./memory.ts";
@@ -47,7 +49,9 @@ async function plant(a: string, b: string): Promise<Mod> {
     join(dir, "journal.ts"),
     text.replace(a, () => b),
   );
-  const mod = (await import(/* @vite-ignore */ pathToFileURL(join(dir, "journal.ts")).href)) as typeof realJournal;
+  const mod = (await import(
+    /* @vite-ignore */ pathToFileURL(join(dir, "journal.ts")).href
+  )) as typeof realJournal;
   return { journalStore: mod.journalStore };
 }
 
@@ -87,7 +91,9 @@ const cut = (l: Ledger["Service"], net: { until: number; lands: boolean }): Ledg
         return l.append(stream, expected, event, fence);
       }
 
-      const lost = Effect.fail(new LedgerUnreachable({ method: "append", message: "the network is down" }));
+      const lost = Effect.fail(
+        new LedgerUnreachable({ method: "append", message: "the network is down" }),
+      );
 
       if (!net.lands) {
         return lost;
@@ -218,7 +224,10 @@ const waitsOut: Law = {
   name: "a save waits out any drop shorter than the grace, and lands once the network is back",
   saves: fc.array(
     fc.record({
-      drop: fc.oneof(fc.constantFrom(1000, 2000, 60_000, GRACE - 1000), fc.integer({ min: 1, max: GRACE - 1000 })),
+      drop: fc.oneof(
+        fc.constantFrom(1000, 2000, 60_000, GRACE - 1000),
+        fc.integer({ min: 1, max: GRACE - 1000 }),
+      ),
       lands: fc.boolean(),
     }),
     { minLength: 1, maxLength: 2 },
@@ -265,14 +274,17 @@ describe("the journal's laws for a short drop (lane 18, part 2)", () => {
     await assertLaw(law, real);
   });
 
-  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))("known bug: %s", async (_, law, how) => {
-    const e = await assertLaw(law, real).then(
-      () => null,
-      (x: unknown) => x,
-    );
-    expect(e).toBeInstanceOf(Error);
-    expect(messageOf(e)).toMatch(how);
-  });
+  it.each(BUGS.map(([law, how]) => [law.name, law, how] as const))(
+    "known bug: %s",
+    async (_, law, how) => {
+      const e = await assertLaw(law, real).then(
+        () => null,
+        (x: unknown) => x,
+      );
+      expect(e).toBeInstanceOf(Error);
+      expect(messageOf(e)).toMatch(how);
+    },
+  );
 
   it("each law is seen to fail on a planted mistake, and only the laws it should", async () => {
     const caught: Record<string, readonly string[]> = {};

@@ -3,6 +3,7 @@
 // answers through its public calls. A1 to A4: `Slots.test.ts`. They run in memory on every pull request.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Equal, Option, Result, Schema } from "effect";
+
 import { EndingNumber } from "./Build.ts";
 import { asBuildId, buildText } from "./BuildHost.test-support.ts";
 import { Canceled, Ended } from "./Fact.ts";
@@ -33,8 +34,9 @@ const isEndingFact = Schema.is(Schema.Union([Ended, Canceled]));
 const modelSeat = (rows: ReadonlyArray<Row>, slots: number): string =>
   rows.filter((row) => row.state === "running").length >= slots
     ? "none"
-    : (rows.filter((row) => row.state === "waiting").toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0]?.build ??
-      "none");
+    : (rows
+        .filter((row) => row.state === "waiting")
+        .toSorted((a, b) => a.rank - b.rank || a.age - b.age)[0]?.build ?? "none");
 
 const seatText = (slots: Slots): string =>
   Option.match(slots.seat(), { onNone: () => "none", onSome: (seated) => seated.build });
@@ -76,7 +78,8 @@ it.effect.prop(
 
         expect(states.length, `${ending.label}: every fact is taken`).toBe(4);
 
-        const answer = (index: number, id: string) => Read.build(asBuildId(id)).answer(Arr.getUnsafe(states, index));
+        const answer = (index: number, id: string) =>
+          Read.build(asBuildId(id)).answer(Arr.getUnsafe(states, index));
 
         const now = answer(3, buildText(own));
         const waiting = answer(1, buildText(own));
@@ -84,7 +87,9 @@ it.effect.prop(
         const untouched = answer(3, buildText(other));
         const unknown = answer(3, buildText(`${drawn.pool}.nobody`));
 
-        expect(Result.isSuccess(now) ? now.success._tag : "refused", `${ending.label}`).toBe(ending.verdict);
+        expect(Result.isSuccess(now) ? now.success._tag : "refused", `${ending.label}`).toBe(
+          ending.verdict,
+        );
         expect(
           Result.isSuccess(now) && "jobs" in now.success ? now.success.jobs : undefined,
           `${ending.label}: the report is kept whole`,
@@ -105,9 +110,10 @@ it.effect.prop(
           Result.isSuccess(untouched) ? untouched.success._tag : "refused",
           `${ending.label}: another build is not touched by the ending`,
         ).toBe("Waiting");
-        expect(Result.isFailure(unknown) ? unknown.failure._tag : "answered", `${ending.label}: an unknown build`).toBe(
-          "NoSuchBuild",
-        );
+        expect(
+          Result.isFailure(unknown) ? unknown.failure._tag : "answered",
+          `${ending.label}: an unknown build`,
+        ).toBe("NoSuchBuild");
         expect(
           Result.isFailure(unknown) ? unknown.failure.build : undefined,
           `${ending.label}: names the build it was asked for`,
@@ -137,10 +143,14 @@ it.effect.prop(
         let slots = Slots.empty(valuesAt(history));
 
         const check = (rows: ReadonlyArray<Row>, place: string) => {
-          const count = rows.filter((row) => row.state === "ended" || row.state === "canceled").length;
+          const count = rows.filter(
+            (row) => row.state === "ended" || row.state === "canceled",
+          ).length;
 
           if (kept.length !== count) {
-            problems.push(`${place}: ${kept.length} endings kept for ${count} ended or canceled builds`);
+            problems.push(
+              `${place}: ${kept.length} endings kept for ${count} ended or canceled builds`,
+            );
           }
 
           // (ad): none, each number reached, the last, and one past the last.
@@ -150,7 +160,10 @@ it.effect.prop(
             const builds = items.map((item) => item.ending.build);
             const wanted = kept.slice(after);
 
-            if (JSON.stringify(numbers) !== JSON.stringify(wanted.map((_, index) => after + index + 1))) {
+            if (
+              JSON.stringify(numbers) !==
+              JSON.stringify(wanted.map((_, index) => after + index + 1))
+            ) {
               problems.push(`${place}: after ${after} numbers ${numbers.join(",")}`);
             }
 
@@ -218,7 +231,12 @@ it.effect.prop(
         let slots = Slots.empty(valuesAt(history));
 
         // Each cancel of a running build: one of the history's own, and one of each build running at its end.
-        const cancelOf = (before: Slots, build: string, after: ReadonlyArray<Row>, place: string) => {
+        const cancelOf = (
+          before: Slots,
+          build: string,
+          after: ReadonlyArray<Row>,
+          place: string,
+        ) => {
           const applied = before.apply(cancelFact(build));
           canceled += 1;
 
@@ -261,12 +279,16 @@ it.effect.prop(
           cancelOf(
             slots,
             row.build,
-            history.rows.map((each) => (each === row ? { ...each, state: "canceled" as const } : each)),
+            history.rows.map((each) =>
+              each === row ? { ...each, state: "canceled" as const } : each,
+            ),
             `${history.name} at the end`,
           );
         }
 
-        for (const refused of history.name === "a build in each state" ? refusedCancels(history, drawn) : []) {
+        for (const refused of history.name === "a build in each state"
+          ? refusedCancels(history, drawn)
+          : []) {
           refusals += 1;
 
           const before = observe(slots, history.rows, [refused.value]);
@@ -280,7 +302,9 @@ it.effect.prop(
             problems.push(`${refused.label}: not NoSuchBuild of its build`);
           }
 
-          if (JSON.stringify(observe(slots, history.rows, [refused.value])) !== JSON.stringify(before)) {
+          if (
+            JSON.stringify(observe(slots, history.rows, [refused.value])) !== JSON.stringify(before)
+          ) {
             problems.push(`${refused.label}: the value changed`);
           }
         }

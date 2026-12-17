@@ -2,6 +2,7 @@
  * The `Referee` on any `Sql`: the project object's SQLite, and `node:sqlite` in tests (0095).
  */
 import { Effect, Layer, Option } from "effect";
+
 import type { Sql } from "../Sql.ts";
 import { committedEntries, headPlace, ledgerStore, policyFor } from "./internal/ledgerStore.ts";
 import { Doorbell } from "./Ledger.ts";
@@ -15,8 +16,10 @@ import { WritePolicy } from "./WritePolicy.ts";
  *
  * @category getters
  */
-export const accountingEntries = (sql: Sql, selection: Selection = Selection.cases.all.make({ after: 0 })) =>
-  committedEntries(sql, selection);
+export const accountingEntries = (
+  sql: Sql,
+  selection: Selection = Selection.cases.all.make({ after: 0 }),
+) => committedEntries(sql, selection);
 
 /**
  * Returns the place the next entry appended to `stream` would get at the referee's time `now`: its
@@ -52,7 +55,11 @@ export const layer = (sql: Sql): Layer.Layer<Referee, never, Doorbell> =>
         append: Effect.fnUntraced(function* (stream: string, id: string, line: unknown) {
           const asked = yield* policyFor(policy);
 
-          return yield* (asked === policy ? store : ledgerStore(sql, bell, asked)).append(stream, id, line);
+          return yield* (asked === policy ? store : ledgerStore(sql, bell, asked)).append(
+            stream,
+            id,
+            line,
+          );
         }),
       };
     }),

@@ -69,22 +69,27 @@ export type Run = typeof Run.Type;
  *
  * @category operations
  */
-export const ListRuns = GitHub.route("GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", {
-  query: {
-    event: Schema.optionalKey(Schema.String),
-    branch: Schema.optionalKey(Schema.String),
-    created: Schema.optionalKey(Schema.String),
-    per_page: Schema.Int,
+export const ListRuns = GitHub.route(
+  "GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs",
+  {
+    query: {
+      event: Schema.optionalKey(Schema.String),
+      branch: Schema.optionalKey(Schema.String),
+      created: Schema.optionalKey(Schema.String),
+      per_page: Schema.Int,
+    },
+    success: Schema.Struct({ workflow_runs: Schema.Array(Run) }),
   },
-  success: Schema.Struct({ workflow_runs: Schema.Array(Run) }),
-});
+);
 
 /**
  * `GET /repos/{owner}/{repo}/actions/runs/{run_id}`: one workflow run.
  *
  * @category operations
  */
-export const GetRun = GitHub.route("GET /repos/{owner}/{repo}/actions/runs/{run_id}", { success: Run });
+export const GetRun = GitHub.route("GET /repos/{owner}/{repo}/actions/runs/{run_id}", {
+  success: Run,
+});
 
 /**
  * Schema for a job of a run, with the fields the host reads: its steps' conclusions tell the red job that canceled its own run.
@@ -94,12 +99,29 @@ export const GetRun = GitHub.route("GET /repos/{owner}/{repo}/actions/runs/{run_
 export const Job = Schema.Struct({
   id: Schema.Int,
   name: Schema.String,
-  status: Schema.Literals(["queued", "in_progress", "completed", "waiting", "requested", "pending"]),
+  status: Schema.Literals([
+    "queued",
+    "in_progress",
+    "completed",
+    "waiting",
+    "requested",
+    "pending",
+  ]),
   conclusion: Schema.NullOr(
-    Schema.Literals(["success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required"]),
+    Schema.Literals([
+      "success",
+      "failure",
+      "neutral",
+      "cancelled",
+      "skipped",
+      "timed_out",
+      "action_required",
+    ]),
   ),
   completed_at: Schema.NullOr(Schema.DateTimeUtcFromString),
-  steps: Schema.optionalKey(Schema.Array(Schema.Struct({ conclusion: Schema.NullOr(Schema.String) }))),
+  steps: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ conclusion: Schema.NullOr(Schema.String) })),
+  ),
 });
 
 export type Job = typeof Job.Type;
@@ -131,7 +153,10 @@ export type Annotation = typeof Annotation.Type;
  *
  * @category operations
  */
-export const ListAnnotations = GitHub.route("GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations", {
-  query: { per_page: Schema.Int },
-  success: Schema.Array(Annotation),
-});
+export const ListAnnotations = GitHub.route(
+  "GET /repos/{owner}/{repo}/check-runs/{check_run_id}/annotations",
+  {
+    query: { per_page: Schema.Int },
+    success: Schema.Array(Annotation),
+  },
+);

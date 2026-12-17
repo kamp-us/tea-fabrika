@@ -24,7 +24,10 @@ sequenceDiagram
 // .agents/skills/lead/scripts/pr/PushesTest.ts:17-29, at commit 0aaafaa^ (deleted since)
 export type Failing = Recorder.Fails<Pushes["Service"]>;
 
-export const layer = (r: Remote, fails: Failing = {}): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
+export const layer = (
+  r: Remote,
+  fails: Failing = {},
+): Layer.Layer<Pushes | Recorder.Recorded<Pushes>> =>
   Recorder.layer(
     Pushes,
     {
@@ -112,14 +115,19 @@ same context with `Effect.provideContext`:
 Effect.scoped(
   Effect.gen(function* () {
     const files = yield* Layer.build(
-      Recorder.layer(FileSystem.FileSystem, FileSystem.makeNoop({ makeDirectory: () => Effect.never })),
+      Recorder.layer(
+        FileSystem.FileSystem,
+        FileSystem.makeNoop({ makeDirectory: () => Effect.never }),
+      ),
     );
     cli.layer = Layer.merge(Layer.succeedContext(files), Path.layer);
     vi.resetModules();
     yield* Effect.promise(() => import("../dev.ts"));
     instanceFailure(yield* Effect.exit(cli.work!), "parent_gone");
     expect(
-      yield* Recorder.calls(FileSystem.FileSystem, "makeDirectory").pipe(Effect.provideContext(files)),
+      yield* Recorder.calls(FileSystem.FileSystem, "makeDirectory").pipe(
+        Effect.provideContext(files),
+      ),
     ).toEqual([]);
   }),
 );
@@ -157,7 +165,7 @@ Effect's `FileSystem` has one.
 
 ## Decision
 
- names the Recorder; the shape is the
+names the Recorder; the shape is the
 approved plan of ticket 1067.
 
 > Derived from `effect@4.1.3` (`Layer.mock`, `Layer.PartialEffectful`); re-verify on pin bump.

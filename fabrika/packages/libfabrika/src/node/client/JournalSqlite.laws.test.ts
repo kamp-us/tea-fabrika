@@ -24,6 +24,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as fc from "fast-check";
+
 import { Journal, type Entry, Entry as EntrySchema } from "../../client/Journal.ts";
 import * as JournalStore from "../../client/JournalStore.ts";
 import { Result } from "../../tasks/Task.ts";
@@ -37,7 +38,10 @@ type Read =
   | { readonly _tag: "error"; readonly reason: string };
 
 /** One journal over one store, with the store itself for a raw value and its size. */
-type Side = { readonly journal: Context.Service.Shape<typeof Journal>; readonly store: KeyValueStore.KeyValueStore };
+type Side = {
+  readonly journal: Context.Service.Shape<typeof Journal>;
+  readonly store: KeyValueStore.KeyValueStore;
+};
 
 type Model = { readonly saved: Map<string, Entry | "not-an-entry"> };
 
@@ -81,7 +85,9 @@ const agree = (m: Model, r: Real, task: string, label: string) =>
   Effect.gen(function* () {
     const sql = yield* read(r.sql, task);
     const memory = yield* read(r.memory, task);
-    expect(sql, `J1: ${label}: the SQLite journal reads what the memory journal reads`).toEqual(memory);
+    expect(sql, `J1: ${label}: the SQLite journal reads what the memory journal reads`).toEqual(
+      memory,
+    );
     const saved = m.saved.get(task);
     expect(memory, `J1: ${label}: the memory journal reads what was written`).toEqual(
       saved === undefined
@@ -90,7 +96,9 @@ const agree = (m: Model, r: Real, task: string, label: string) =>
           ? { _tag: "error", reason: "bad_entry" }
           : { _tag: "entry", entry: saved },
     );
-    const sizes = yield* Effect.all([r.sql.store.size, r.memory.store.size], { concurrency: 1 }).pipe(Effect.orDie);
+    const sizes = yield* Effect.all([r.sql.store.size, r.memory.store.size], {
+      concurrency: 1,
+    }).pipe(Effect.orDie);
     expect(sizes, `J1: ${label}: one value per key, however often a key is written`).toEqual([
       m.saved.size,
       m.saved.size,
@@ -101,7 +109,8 @@ const written = (m: Readonly<Model>, r: Real) => Arr.filter(r.pool, (task) => m.
 
 const unwritten = (m: Readonly<Model>, r: Real) => Arr.filter(r.pool, (task) => !m.saved.has(task));
 
-const pick = <A>(from: ReadonlyArray<A>, n: number): A | undefined => from[n % Math.max(from.length, 1)];
+const pick = <A>(from: ReadonlyArray<A>, n: number): A | undefined =>
+  from[n % Math.max(from.length, 1)];
 
 /** A write of a new task, or with `over` of a task already written. */
 const writeStep = (over: boolean, n: number, entry: Entry): Step => ({
@@ -112,11 +121,16 @@ const writeStep = (over: boolean, n: number, entry: Entry): Step => ({
     Effect.gen(function* () {
       const task = pick(over ? written(m, r) : unwritten(m, r), n) ?? pick(r.pool, n) ?? "task";
 
-      const both = yield* Effect.all([r.sql.journal.write(task, entry), r.memory.journal.write(task, entry)], {
-        concurrency: 1,
-      }).pipe(Effect.exit);
+      const both = yield* Effect.all(
+        [r.sql.journal.write(task, entry), r.memory.journal.write(task, entry)],
+        {
+          concurrency: 1,
+        },
+      ).pipe(Effect.exit);
 
-      expect(Exit.isSuccess(both), `J1: a write succeeds on both stores: ${String(both)}`).toBe(true);
+      expect(Exit.isSuccess(both), `J1: a write succeeds on both stores: ${String(both)}`).toBe(
+        true,
+      );
       m.saved.set(task, entry);
       yield* agree(m, r, task, `after ${over ? "overwrite" : "write"} of ${task}`);
 
@@ -139,7 +153,9 @@ const readStep = (missing: boolean, n: number): Step => ({
 
       yield* agree(m, r, task, `read of ${task}`);
 
-      return missing ? "read:missing" : `read:${m.saved.get(task) === "not-an-entry" ? "bad_entry" : "entry"}`;
+      return missing
+        ? "read:missing"
+        : `read:${m.saved.get(task) === "not-an-entry" ? "bad_entry" : "entry"}`;
     }),
 });
 
@@ -151,9 +167,9 @@ const garbageStep = (n: number, value: string): Step => ({
   step: (m, r) =>
     Effect.gen(function* () {
       const task = pick(r.pool, n) ?? "task";
-      yield* Effect.all([r.sql.store.set(task, value), r.memory.store.set(task, value)], { concurrency: 1 }).pipe(
-        Effect.orDie,
-      );
+      yield* Effect.all([r.sql.store.set(task, value), r.memory.store.set(task, value)], {
+        concurrency: 1,
+      }).pipe(Effect.orDie);
       m.saved.set(task, "not-an-entry");
       yield* agree(m, r, task, `after a value that is no entry under ${task}`);
 
@@ -163,18 +179,24 @@ const garbageStep = (n: number, value: string): Step => ({
 
 const Text = fc.string({ minLength: 1, maxLength: 24 });
 
-const At = fc.integer({ min: 0, max: 4_102_444_800_000 }).map((ms) => DateTime.formatIso(DateTime.makeUnsafe(ms)));
+const At = fc
+  .integer({ min: 0, max: 4_102_444_800_000 })
+  .map((ms) => DateTime.formatIso(DateTime.makeUnsafe(ms)));
 
 // fast-check: unsupported Effect -- fc.commands draws every step from fast-check arbitraries, and Effect's Arbitrary is another engine
 const AResult = fc.oneof(
   fc
     .record({ code: fc.integer({ min: -255, max: 255 }), version: fc.string({ maxLength: 60 }) })
     .map((r) => Result.cases.exited.make(r)),
-  fc.constantFrom("unavailable", "spawn_failed", "output_limit").map((reason) => Result.cases.failed.make({ reason })),
+  fc
+    .constantFrom("unavailable", "spawn_failed", "output_limit")
+    .map((reason) => Result.cases.failed.make({ reason })),
   fc.constant(Result.cases.unknown.make({ reason: "interrupted" })),
 );
 
-const Started = fc.option(At, { nil: undefined }).map((startedAt) => (startedAt === undefined ? {} : { startedAt }));
+const Started = fc
+  .option(At, { nil: undefined })
+  .map((startedAt) => (startedAt === undefined ? {} : { startedAt }));
 
 const E = EntrySchema.cases;
 
@@ -190,14 +212,27 @@ const AnEntry: fc.Arbitrary<Entry> = fc.oneof(
     .record({ execution: Text, result: AResult, rev: fc.nat(), started: Started, at: At })
     .map(({ started, ...e }) => E.acknowledged.make({ ...e, ...started })),
   fc
-    .record({ execution: Text, result: AResult, reason: fc.string({ maxLength: 30 }), started: Started, at: At })
+    .record({
+      execution: Text,
+      result: AResult,
+      reason: fc.string({ maxLength: 30 }),
+      started: Started,
+      at: At,
+    })
     .map(({ started, ...e }) => E.held.make({ ...e, ...started })),
 );
 
 /** A saved value that is never an entry: not JSON, or JSON of another shape. */
 const NotAnEntry = fc.oneof(
   fc.string({ maxLength: 40 }).map((s) => `{${s}`),
-  fc.constantFrom("", "null", "{}", "[]", '{"_tag":"prepared"}', '{"_tag":"done","execution":"x","at":"y"}'),
+  fc.constantFrom(
+    "",
+    "null",
+    "{}",
+    "[]",
+    '{"_tag":"prepared"}',
+    '{"_tag":"done","execution":"x","at":"y"}',
+  ),
 );
 
 const Walk = fc.record({
@@ -253,7 +288,14 @@ describe("P39 slice 4b: the journal file", () => {
           { numRuns: 100 },
         );
         expect([...reached]).toEqual(
-          expect.arrayContaining(["write", "overwrite", "read:entry", "read:bad_entry", "read:missing", "garbage"]),
+          expect.arrayContaining([
+            "write",
+            "overwrite",
+            "read:entry",
+            "read:bad_entry",
+            "read:missing",
+            "garbage",
+          ]),
         );
       }),
     120_000,

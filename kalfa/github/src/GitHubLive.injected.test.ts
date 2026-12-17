@@ -6,7 +6,17 @@
 import { beforeEach, describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Effect, Exit, Layer, Redacted } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { between, CreateIssue, GetRepo, reasonHeld, SEED, tokenForms, word, Zen } from "./GitHub.test-support.ts";
+
+import {
+  between,
+  CreateIssue,
+  GetRepo,
+  reasonHeld,
+  SEED,
+  tokenForms,
+  word,
+  Zen,
+} from "./GitHub.test-support.ts";
 import * as GitHub from "./GitHub.ts";
 import { AddStar, ReadNode } from "./GitHubGraphQL.test-support.ts";
 import { badTokens, goodTokens, liveSettings, reply, showsAny } from "./GitHubLive.test-support.ts";
@@ -52,7 +62,13 @@ const routeKinds = (
   const repo = () => reply(JSON.stringify(REPO_JSON));
 
   return [
-    { name: "r: a REST login read", program: GitHub.call(GetRepo, { params }), answer: repo, as: nobody, rest: true },
+    {
+      name: "r: a REST login read",
+      program: GitHub.call(GetRepo, { params }),
+      answer: repo,
+      as: nobody,
+      rest: true,
+    },
     {
       name: "r: a REST login write with a body",
       program: GitHub.call(CreateIssue, { params, payload: { title: draw.marker } }),
@@ -99,9 +115,16 @@ const routeKinds = (
 };
 
 /** The `authorization` header a route kind's request carries: `Bearer` and the call's own token, or none. */
-const authorizationOf = (as: GoesAs): string | undefined => (as._tag === "Own" ? `Bearer ${as.token}` : undefined);
+const authorizationOf = (as: GoesAs): string | undefined =>
+  as._tag === "Own" ? `Bearer ${as.token}` : undefined;
 
-const drawnInjected = Arbitrary.all({ marker: word, other: word, length: between(0, 100000), owner: word, repo: word });
+const drawnInjected = Arbitrary.all({
+  marker: word,
+  other: word,
+  length: between(0, 100000),
+  owner: word,
+  repo: word,
+});
 
 // H16. Plant: give `withInjected` a dummy token, `send(Auth.Token({ token: Redacted.make("injected") }))` (every login class of (r)
 // and (h) shows `Bearer injected`); map a call's own `Token` to `None` under `Injected` ((t) red); send `Injected` to `withApp` by a
@@ -125,7 +148,10 @@ describe("H16, an Injected login sends no Authorization header", () => {
           const run = yield* through(kind.program, { login: "", as: injected }, kind.answer);
 
           if (kind.as._tag === "Dies") {
-            expect(Exit.isFailure(run.exit) && Cause.hasDies(run.exit.cause), `${kind.name}: dies`).toBe(true);
+            expect(
+              Exit.isFailure(run.exit) && Cause.hasDies(run.exit.cause),
+              `${kind.name}: dies`,
+            ).toBe(true);
             expect(run.seen, `${kind.name}: nothing sent`).toEqual([]);
             continue;
           }
@@ -133,7 +159,9 @@ describe("H16, an Injected login sends no Authorization header", () => {
           expect(Exit.isSuccess(run.exit), `${kind.name}: succeeds`).toBe(true);
           expect(run.seen, `${kind.name}: one request`).toHaveLength(1);
 
-          expect(run.seen[0]?.headers.authorization, `${kind.name}: who it goes as`).toBe(authorizationOf(kind.as));
+          expect(run.seen[0]?.headers.authorization, `${kind.name}: who it goes as`).toBe(
+            authorizationOf(kind.as),
+          );
         }
 
         // (b) A call's own token still reaches the `token68` check under `Injected`.
@@ -153,7 +181,10 @@ describe("H16, an Injected login sends no Authorization header", () => {
 
           if (found?.reason._tag === "Undecodable") {
             expect(found.reason.side, bad.name).toBe("input");
-            expect(showsAny([found.reason.message, found.operation], tokenForms(bad.token)), bad.name).toEqual([]);
+            expect(
+              showsAny([found.reason.message, found.operation], tokenForms(bad.token)),
+              bad.name,
+            ).toEqual([]);
           }
 
           expect(run.seen, `${bad.name}: nothing sent`).toEqual([]);
@@ -169,7 +200,9 @@ describe("H16, an Injected login sends no Authorization header", () => {
           ]);
           const exit = yield* kind.program.pipe(
             Effect.provide(
-              GitHubLive.layer({ login: injected, settings: liveSettings({}) }).pipe(Layer.provide(client.layer)),
+              GitHubLive.layer({ login: injected, settings: liveSettings({}) }).pipe(
+                Layer.provide(client.layer),
+              ),
             ),
             Effect.exit,
           );
@@ -247,7 +280,11 @@ describe("H17, the how-to's two layers", () => {
         const own = goodTokens(draw.marker, draw.length).slice(0, 1);
         const kinds = routeKinds(draw, own);
         const layers = [
-          { name: "signed in", layer: (settings: Settings.Values) => howTo(settings).signedIn, person: undefined },
+          {
+            name: "signed in",
+            layer: (settings: Settings.Values) => howTo(settings).signedIn,
+            person: undefined,
+          },
           ...goodTokens(draw.other, draw.length).map((person) => ({
             name: `acting for ${person.name}`,
             layer: (settings: Settings.Values) => howTo(settings).actingFor(person.token),
@@ -261,7 +298,10 @@ describe("H17, the how-to's two layers", () => {
             const label = `${each.name}, ${kind.name}`;
 
             if (kind.as._tag === "Dies") {
-              expect(Exit.isFailure(run.exit) && Cause.hasDies(run.exit.cause), `${label}: dies`).toBe(true);
+              expect(
+                Exit.isFailure(run.exit) && Cause.hasDies(run.exit.cause),
+                `${label}: dies`,
+              ).toBe(true);
               expect(run.seen, `${label}: nothing sent`).toEqual([]);
               continue;
             }
@@ -269,7 +309,9 @@ describe("H17, the how-to's two layers", () => {
             expect(Exit.isSuccess(run.exit), `${label}: succeeds`).toBe(true);
             expect(run.seen, `${label}: one request`).toHaveLength(1);
             expect(run.seen[0]?.headers[PERSON], `${label}: the person header`).toBe(each.person);
-            expect(run.seen[0]?.headers.authorization, `${label}: who it goes as`).toBe(authorizationOf(kind.as));
+            expect(run.seen[0]?.headers.authorization, `${label}: who it goes as`).toBe(
+              authorizationOf(kind.as),
+            );
           }
         }
       }),

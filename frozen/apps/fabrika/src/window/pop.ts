@@ -94,7 +94,8 @@ export interface Piece {
 export type Words = string | readonly Piece[];
 
 /** Words as one plain string: what a typed letter jumps by. */
-export const textOf = (words: Words): string => (typeof words === "string" ? words : words.map((p) => p.text).join(""));
+export const textOf = (words: Words): string =>
+  typeof words === "string" ? words : words.map((p) => p.text).join("");
 
 /** A row's second thing, shown on the active row, with its own key. */
 interface Second {
@@ -140,7 +141,10 @@ type Stop =
 export const foldId = (section: string): string => `fold:${section}`;
 
 /** The stops, in order: each section's heading if it folds, then its rows unless it is folded. */
-export const stopsOf = (sections: readonly Section[], folded: ReadonlySet<string>): readonly Stop[] =>
+export const stopsOf = (
+  sections: readonly Section[],
+  folded: ReadonlySet<string>,
+): readonly Stop[] =>
   sections.flatMap((s): Stop[] => [
     ...(s.fold ? [{ kind: "fold" as const, id: foldId(s.id), section: s }] : []),
     ...(folded.has(s.id) ? [] : s.rows.map((row) => ({ kind: "row" as const, id: row.id, row }))),
@@ -161,7 +165,9 @@ export const hintsOf = (foot: readonly Hint[], active: Stop | undefined): readon
     return foot;
   }
 
-  return foot.map((h) => (h.caps.length === 1 && h.caps[0] === second.cap ? { ...h, name: second.name } : h));
+  return foot.map((h) =>
+    h.caps.length === 1 && h.caps[0] === second.cap ? { ...h, name: second.name } : h,
+  );
 };
 
 /** The stop the active one moves to when its row leaves: the next, else the one before. */
@@ -193,7 +199,8 @@ interface MenuPress {
 }
 
 /** The title a stop is found by when a letter is typed. */
-const titleOf = (s: Stop): string => (s.kind === "row" ? textOf(s.row.title) : (s.section.title ?? ""));
+const titleOf = (s: Stop): string =>
+  s.kind === "row" ? textOf(s.row.title) : (s.section.title ?? "");
 
 /**
  * What a key does in a menu, by WAI-ARIA's menu pattern and Linear's Inbox: the arrows (and J,
@@ -201,7 +208,11 @@ const titleOf = (s: Stop): string => (s.kind === "row" ? textOf(s.row.title) : (
  * Escape and Tab close; any other letter jumps to the next row whose title starts with it.
  * `null`: the key does nothing here.
  */
-export const menuKey = (stops: readonly Stop[], at: string | null, press: MenuPress): MenuDo | null => {
+export const menuKey = (
+  stops: readonly Stop[],
+  at: string | null,
+  press: MenuPress,
+): MenuDo | null => {
   if (press.key === "Escape" || press.key === "Tab") {
     return { do: "close" };
   }
@@ -234,10 +245,14 @@ export const menuKey = (stops: readonly Stop[], at: string | null, press: MenuPr
     case "End":
       return to(stops.length - 1);
     case "Enter":
-      return active.kind === "row" ? { do: "act", row: active.row } : { do: "fold", section: active.section.id };
+      return active.kind === "row"
+        ? { do: "act", row: active.row }
+        : { do: "fold", section: active.section.id };
     case "h":
     case "H":
-      return active.kind === "row" && active.row.second !== null ? { do: "second", row: active.row } : null;
+      return active.kind === "row" && active.row.second !== null
+        ? { do: "second", row: active.row }
+        : null;
   }
 
   if (!/^\p{L}$/u.test(press.key)) {

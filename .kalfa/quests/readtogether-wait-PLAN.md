@@ -7,11 +7,11 @@ https://github.com/kamp-us/tea-fabrika/issues/3009, a separate ticket after this
 
 ```ts
 // The whole idea: read one together stream alone and see it wait; then read the other and see both end with what was given.
-const firstRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(first)));
-yield* settle;
+const firstRead = yield * Effect.forkChild(Stream.runCollect(Stream.chunks(first)));
+yield * settle;
 expect(firstRead.pollUnsafe(), `${side} read alone: it waits for the other`).toBeUndefined();
-const otherRead = yield* Effect.forkChild(Stream.runCollect(Stream.chunks(other)));
-yield* settle;
+const otherRead = yield * Effect.forkChild(Stream.runCollect(Stream.chunks(other)));
+yield * settle;
 // both have ended; each gave its own list, one chunk per pull
 ```
 
@@ -154,8 +154,8 @@ is green, but in step 4 stderr waits on `outOpened` forever. Step 5 sees no exit
 
 ## Laws
 
-| Id  | Law | Kind | Inputs | Plant (the wrong rule that turns it red) |
-| --- | --- | ---- | ------ | ---------------------------------------- |
+| Id  | Law                                                                                                                                                                   | Kind                    | Inputs                                                              | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | F40 | A `readTogether` stream read alone does not end; once the other is read too, both end, each with its own chunks, one per pull. For stdout first and for stderr first. | test, `StandIn.test.ts` | generated: `(k)`, `(n)`; `(s)` both every run; 50 runs, seed 119120 | (1) `withOther` drops `Deferred.await(other)`: `(s)` both sides end alone. (2) a wait on one side only, `err = withOther(errOpened, errOpened, ...)` or `err = chunks(reply.stderr)`: `(s)` = `stderr` ends alone. (3) `const together = false;` at line 211: `(s)` both sides end alone. (4) `withOther` never runs `Deferred.succeed(mine, undefined)`: the first read waits, but then neither ends. (5) `withOther` gives `Stream.empty` after its wait: `(k)`/`(n)` stdout's pulls are `[]`, not one per chunk. |
 
 - Not lint, not type: a wait is run-time behavior.
@@ -166,8 +166,8 @@ is green, but in step 4 stderr waits on `outOpened` forever. Step 5 sees no exit
 
 ## Files
 
-| File | Change | Product lines expected |
-| ---- | ------ | ---------------------- |
+| File                            | Change                                                                           | Product lines expected  |
+| ------------------------------- | -------------------------------------------------------------------------------- | ----------------------- |
 | `kalfa/git/src/StandIn.test.ts` | F40 and its plant comment, a local `settle`, `Fiber` import, one header sentence | 0 (about 45 test lines) |
 
 ## Size

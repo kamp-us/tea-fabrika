@@ -7,9 +7,12 @@ const Build = Schema.Struct({
   "service.version": Schema.String,
 });
 
-export class BuildStamp extends LedgerMiddleware.Service<BuildStamp>()("@kalfa/telemetry/ledger/BuildStamp", {
-  slot: "build",
-}) {}
+export class BuildStamp extends LedgerMiddleware.Service<BuildStamp>()(
+  "@kalfa/telemetry/ledger/BuildStamp",
+  {
+    slot: "build",
+  },
+) {}
 
 /** Capture the writer's build before any Layer is built, so rebuilding a Ledger cannot reread its source. */
 export const buildLayer = (source: { readonly revision: string; readonly version: string }) => {

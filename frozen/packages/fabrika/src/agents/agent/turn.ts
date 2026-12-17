@@ -1,4 +1,5 @@
 import { Context, Effect, Schema, type Scope, type Stream } from "effect";
+
 import type { Reads } from "../claude/schema.ts";
 
 // Our own interface to a coding agent, the same for every maker (experiment
@@ -74,7 +75,11 @@ export const Update = Schema.Union([
     output: Schema.optionalKey(Schema.String),
   }),
   /** ACP's `session/request_permission`. Refused: a contained run asks nobody. */
-  Schema.TaggedStruct("asked", { id: Schema.String, title: Schema.String, option: Schema.optionalKey(Schema.String) }),
+  Schema.TaggedStruct("asked", {
+    id: Schema.String,
+    title: Schema.String,
+    option: Schema.optionalKey(Schema.String),
+  }),
   /** The turn's tokens so far. */
   Schema.TaggedStruct("tokens", { tokens: Tokens }),
 ]);
@@ -201,7 +206,12 @@ export type Raw =
       readonly status: ToolStatus;
       readonly output?: string;
     }
-  | { readonly _tag: "asked"; readonly id: string; readonly title: string; readonly option?: string }
+  | {
+      readonly _tag: "asked";
+      readonly id: string;
+      readonly title: string;
+      readonly option?: string;
+    }
   /** One model request's tokens (`whole: false`), or the turn's total (`whole: true`). */
   | { readonly _tag: "tokens"; readonly tokens: Tokens; readonly whole: boolean }
   | {

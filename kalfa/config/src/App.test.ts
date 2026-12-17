@@ -18,8 +18,19 @@
 //   and `Print` keep the signatures they have today, and read the app from the declarations.
 import { describe, expect, it } from "@effect/vitest";
 import { Recorder, runsFor } from "@kampus/vitest";
-import { Effect, Exit, FileSystem, Layer, Match, Path, PlatformError, Predicate, Schema } from "effect";
+import {
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Match,
+  Path,
+  PlatformError,
+  Predicate,
+  Schema,
+} from "effect";
 import { Digest } from "effect/crypto";
+
 import * as App from "./App.ts";
 import * as Files from "./Files.ts";
 import * as Load from "./Load.ts";
@@ -89,7 +100,9 @@ const Selection = Schema.Array(
 ).check(
   Schema.isMinLength(1),
   Schema.isMaxLength(4),
-  Schema.makeFilter((list) => new Set(list.map(({ path }) => path.split(".")[0])).size === list.length),
+  Schema.makeFilter(
+    (list) => new Set(list.map(({ path }) => path.split(".")[0])).size === list.length,
+  ),
 );
 
 const Triple = Schema.Tuple([
@@ -103,7 +116,9 @@ const dotted = ([x, y, z]: readonly [number, number, number]) => `${x}.${y}.${z}
 const later = (w: readonly number[], r: readonly number[]) =>
   w[0]! !== r[0]! ? w[0]! > r[0]! : w[1]! !== r[1]! ? w[1]! > r[1]! : w[2]! > r[2]!;
 
-const Hostile = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hostile = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 const HiddenCase = Schema.Struct({ pair: Names, list: Paths, word: Hostile });
 
@@ -222,8 +237,12 @@ const run = Effect.fnUntraced(function* (
   flags: Readonly<Record<string, string>> = {},
 ) {
   return yield* Effect.gen(function* () {
-    const exit = yield* Load.load(group, { repo: ROOT, home: HOME, flags, env, version }).pipe(Effect.exit);
-    const reads = (yield* Recorder.calls(FileSystem.FileSystem, "readFileString")).map(([path]) => path);
+    const exit = yield* Load.load(group, { repo: ROOT, home: HOME, flags, env, version }).pipe(
+      Effect.exit,
+    );
+    const reads = (yield* Recorder.calls(FileSystem.FileSystem, "readFileString")).map(
+      ([path]) => path,
+    );
 
     return { exit, reads };
   }).pipe(Effect.provide(Layer.mergeAll(disk(input), services)));
@@ -292,7 +311,10 @@ const isolation = Effect.fnUntraced(function* (
   const own = placesFor(a, aHome),
     other = placesFor(b, bHome);
 
-  const entries: Record<"a-repo" | "a-person" | "b-repo" | "b-person", Array<readonly [string, string]>> = {
+  const entries: Record<
+    "a-repo" | "a-person" | "b-repo" | "b-person",
+    Array<readonly [string, string]>
+  > = {
     "a-repo": [],
     "a-person": [],
     "b-repo": [],
@@ -339,16 +361,24 @@ const isolation = Effect.fnUntraced(function* (
     const [place, value] = picks[n]!;
 
     const want = Match.value(place).pipe(
-      Match.when("a-repo", () => ({ value, origin: { _tag: "file", file: a.repo, line: texts["a-repo"].at[path] } })),
+      Match.when("a-repo", () => ({
+        value,
+        origin: { _tag: "file", file: a.repo, line: texts["a-repo"].at[path] },
+      })),
       Match.when("a-person", () => ({
         value,
         origin: { _tag: "file", file: own.person.name, line: texts["a-person"].at[path] },
       })),
-      Match.when("a-env", () => ({ value, origin: { _tag: "env", name: envName(a.prefix, path) } })),
+      Match.when("a-env", () => ({
+        value,
+        origin: { _tag: "env", name: envName(a.prefix, path) },
+      })),
       Match.orElse(() => ({ value: DEFAULT, origin: { _tag: "default" } })),
     );
 
-    expect({ value: loaded.snapshot.values[path], origin: loaded.snapshot.origins[path] }).toEqual(want);
+    expect({ value: loaded.snapshot.values[path], origin: loaded.snapshot.origins[path] }).toEqual(
+      want,
+    );
   });
   // The other app's files are never opened.
   expect(reads).not.toContain(other.repo.path);
@@ -387,7 +417,9 @@ const naming = Effect.fnUntraced(function* (
   const ran = yield* Effect.gen(function* () {
     const resolved = yield* Sources.resolve(group, {
       flags: Sources.flags({ [first]: String(value) }),
-      env: a.Sources.env(Object.fromEntries(list.slice(1).map((p) => [envName(upper, p), String(value)]))),
+      env: a.Sources.env(
+        Object.fromEntries(list.slice(1).map((p) => [envName(upper, p), String(value)])),
+      ),
       repo: Sources.file(a.repo, empty),
       person: Sources.file(a.person, empty),
     });
@@ -554,7 +586,10 @@ const minimum = Effect.fnUntraced(function* (
 
     return yield* Files.validate(
       group,
-      { repo: { file: a.repo, document }, person: { file: a.person, document: { value: {}, spans: [] } } },
+      {
+        repo: { file: a.repo, document },
+        person: { file: a.person, document: { value: {}, spans: [] } },
+      },
       { version: dotted(running) },
     ).pipe(Effect.exit);
   }).pipe(Effect.provide(services));
@@ -573,13 +608,25 @@ const minimum = Effect.fnUntraced(function* (
 });
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 /** A value as searchable text: a bigint prints as its digits, every other value as JSON does. */
 const printed = (value: unknown) =>
   JSON.stringify(value, (_key, v: unknown) => (Predicate.isBigInt(v) ? String(v) : v));
 
-const HIDDEN = ["b-env", "b-repo", "b-person", "a-table", "a-array", "a-scalar", "a-unknown"] as const;
+const HIDDEN = [
+  "b-env",
+  "b-repo",
+  "b-person",
+  "a-table",
+  "a-array",
+  "a-scalar",
+  "a-unknown",
+] as const;
 
 const hidden = Effect.fnUntraced(function* (
   pair: readonly [string, string, string, string],
@@ -612,7 +659,11 @@ const hidden = Effect.fnUntraced(function* (
     [other.person.path]: place === "b-person" ? `[${table}]\n${rest.join(".")} = ${s}\n` : "",
   };
 
-  const { exit } = yield* run(group, { files, ...(unreadable ? { broken: own.person.path } : {}) }, env);
+  const { exit } = yield* run(
+    group,
+    { files, ...(unreadable ? { broken: own.person.path } : {}) },
+    env,
+  );
   const outputs: Array<string> = [printed(exit), String(exit)];
 
   if (Exit.isSuccess(exit)) {
@@ -729,7 +780,15 @@ describe("K3, an app name is one lowercase word, and a group holds one app", () 
         nameCheck(candidate, reached);
       }
 
-      expect([...reached].sort()).toEqual(["capital", "digit-first", "dot", "empty", "hyphen", "ok", "underscore"]);
+      expect([...reached].sort()).toEqual([
+        "capital",
+        "digit-first",
+        "dot",
+        "empty",
+        "hyphen",
+        "ok",
+        "underscore",
+      ]);
     },
     check,
   );
@@ -772,7 +831,8 @@ const earlyMinimum = Effect.fnUntraced(function* (
         group,
         {
           files: {
-            [own.repo.path]: `${a.version.path} = ${JSON.stringify(minimum)}\n[zz9zz]\nunknown = 1\n`,
+            [own.repo.path]:
+              `${a.version.path} = ${JSON.stringify(minimum)}\n[zz9zz]\nunknown = 1\n`,
           },
           broken: own.person.path,
         },
@@ -802,7 +862,8 @@ const earlyMinimum = Effect.fnUntraced(function* (
         group,
         {
           files: {
-            [own.repo.path]: minimum === undefined ? "" : `${a.version.path} = ${JSON.stringify(minimum)}\n`,
+            [own.repo.path]:
+              minimum === undefined ? "" : `${a.version.path} = ${JSON.stringify(minimum)}\n`,
           },
           broken: own.person.path,
         },
@@ -827,27 +888,41 @@ describe("K4, each app checks its own minimum version", () => {
         yield* minimum(pair, list, running, wanted, theirs, reached);
 
         for (const foreign of [false, true]) {
-          yield* minimum(pair, list, running, [running[0] + 1, wanted[1], wanted[2]], foreign, reached);
+          yield* minimum(
+            pair,
+            list,
+            running,
+            [running[0] + 1, wanted[1], wanted[2]],
+            foreign,
+            reached,
+          );
           yield* minimum(pair, list, running, [0, 0, 0], foreign, reached);
         }
 
-        expect([...reached].sort()).toEqual(["own-newer", "own-older", "theirs-newer", "theirs-older"]);
+        expect([...reached].sort()).toEqual([
+          "own-newer",
+          "own-older",
+          "theirs-newer",
+          "theirs-older",
+        ]);
         yield* earlyMinimum(pair, list, running, wanted);
       }),
     check,
   );
-  it.effect("pinned: T1076 original version examples and captured running 0.0.0 / wanted 0.1.0 plant input", () =>
-    Effect.gen(function* () {
-      const reached = new Set<string>();
+  it.effect(
+    "pinned: T1076 original version examples and captured running 0.0.0 / wanted 0.1.0 plant input",
+    () =>
+      Effect.gen(function* () {
+        const reached = new Set<string>();
 
-      for (const theirs of [false, true]) {
-        yield* minimum(PINNED, ["leak.words"], [0, 1, 0], [0, 2, 0], theirs, reached);
-        yield* minimum(PINNED, ["leak.words"], [0, 2, 0], [0, 1, 0], theirs, reached);
-      }
+        for (const theirs of [false, true]) {
+          yield* minimum(PINNED, ["leak.words"], [0, 1, 0], [0, 2, 0], theirs, reached);
+          yield* minimum(PINNED, ["leak.words"], [0, 2, 0], [0, 1, 0], theirs, reached);
+        }
 
-      yield* minimum(PINNED, ["leak.words"], [0, 0, 0], [0, 1, 0], false, reached);
-      yield* earlyMinimum(PINNED, ["leak.words"], [1, 2, 3], [1, 3, 0]);
-    }),
+        yield* minimum(PINNED, ["leak.words"], [0, 0, 0], [0, 1, 0], false, reached);
+        yield* earlyMinimum(PINNED, ["leak.words"], [1, 2, 3], [1, 3, 0]);
+      }),
   );
 });
 
@@ -862,8 +937,9 @@ describe("K5 [secrets], another app's values never reach an output", () => {
         ({ input: { pair, list, word } }) => hidden(pair, list, word, place, unreadable),
         check,
       );
-      it.effect(`pinned: T1076 original ${place}/${unreadable} example and captured plant input`, () =>
-        hidden(PINNED, ["leak.words"], "sk-abcdef/abc", place, unreadable),
+      it.effect(
+        `pinned: T1076 original ${place}/${unreadable} example and captured plant input`,
+        () => hidden(PINNED, ["leak.words"], "sk-abcdef/abc", place, unreadable),
       );
     }
   }
@@ -901,7 +977,9 @@ it.effect.prop(
         expect(Schema.is(Files.SettingsError)(error) ? error.reason : error).toBe("invalid");
         const said = message(exit);
         expect(said).toContain(first);
-        expect(said).toContain(source === "repo" || source === "person" ? JSON.stringify(word) : word);
+        expect(said).toContain(
+          source === "repo" || source === "person" ? JSON.stringify(word) : word,
+        );
         expect(said).toContain(
           Match.value(source).pipe(
             Match.when("repo", () => a.repo),

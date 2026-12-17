@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+
 import { Clock, Effect, FileSystem, Path, Schema } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { Saved } from "./desk/desk.ts";
 import { type Project, Project as Projects } from "./project.ts";
 
@@ -73,11 +75,14 @@ export const MIGRATION_WORDS = {
   unknown:
     "The saved work could not be read: its desk is in a shape this version does not know. Nothing was moved, and the old files are kept.",
   live: "The old host still runs, with its jobs. Its saved work stays where it is until you restart it.",
-  failed: "The saved work could not be moved. The old files are kept as they were, so you can try again.",
-  taken: "The saved work could not be moved: this project already has saved work of its own. The old files are kept.",
+  failed:
+    "The saved work could not be moved. The old files are kept as they were, so you can try again.",
+  taken:
+    "The saved work could not be moved: this project already has saved work of its own. The old files are kept.",
 } as const;
 
-const refused = (kind: keyof typeof MIGRATION_WORDS) => new MigrationRefused({ kind, why: MIGRATION_WORDS[kind] });
+const refused = (kind: keyof typeof MIGRATION_WORDS) =>
+  new MigrationRefused({ kind, why: MIGRATION_WORDS[kind] });
 
 export interface Migration {
   /** The app home: where `projects/` and `migration.json` are. */
@@ -192,7 +197,9 @@ const summonedFolders = (legacy: string) =>
           if (info.value.type === "Directory") {
             yield* visit(file);
           } else if (info.value.type === "File" && name.includes("names")) {
-            for (const folder of foldersIn(yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")))) {
+            for (const folder of foldersIn(
+              yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
+            )) {
               folders.add(folder);
             }
           }
@@ -212,7 +219,9 @@ const foldersIn = (text: string): readonly string[] => {
     return [];
   }
 
-  return body.names.flatMap((n: unknown) => (isObject(n) && typeof n.folder === "string" ? [n.folder] : []));
+  return body.names.flatMap((n: unknown) =>
+    isObject(n) && typeof n.folder === "string" ? [n.folder] : [],
+  );
 };
 
 const parseJson = (text: string): unknown => {
@@ -273,7 +282,11 @@ const factsUnder = (root: string, files: readonly string[]) =>
 const same = (
   a: Readonly<Record<string, { digest: string; bytes: number }>> | null,
   b: Readonly<Record<string, { digest: string; bytes: number }>>,
-) => a !== null && Object.entries(b).every(([file, f]) => a[file]?.digest === f.digest && a[file]?.bytes === f.bytes);
+) =>
+  a !== null &&
+  Object.entries(b).every(
+    ([file, f]) => a[file]?.digest === f.digest && a[file]?.bytes === f.bytes,
+  );
 
 /** Move the old desk into its project, or resume the move a failure left, or say it is done. */
 export const migrateProject = (
@@ -290,7 +303,11 @@ export const migrateProject = (
     const kept = yield* readMarker(file);
 
     if (kept?.phase === "complete") {
-      return { project: { root: kept.root, key: kept.project }, rule: kept.rule, phase: "complete" };
+      return {
+        project: { root: kept.root, key: kept.project },
+        rule: kept.rule,
+        phase: "complete",
+      };
     }
 
     // The saved desk must read before anything moves: an unknown shape is never an empty desk.
@@ -336,7 +353,9 @@ export const migrateProject = (
     });
     const failed = () => refused("failed");
     yield* fs.makeDirectory(m.home, { recursive: true, mode: 0o700 }).pipe(Effect.mapError(failed));
-    yield* writeMarker(file, marker("copying", yield* Clock.currentTimeMillis)).pipe(Effect.mapError(failed));
+    yield* writeMarker(file, marker("copying", yield* Clock.currentTimeMillis)).pipe(
+      Effect.mapError(failed),
+    );
 
     const projects = path.join(m.home, "projects");
     const home = path.join(projects, target.project.key);
@@ -357,7 +376,9 @@ export const migrateProject = (
           Effect.map((info) => info.mode & 0o777),
           Effect.mapError(failed),
         );
-        yield* fs.makeDirectory(path.dirname(to), { recursive: true, mode: 0o700 }).pipe(Effect.mapError(failed));
+        yield* fs
+          .makeDirectory(path.dirname(to), { recursive: true, mode: 0o700 })
+          .pipe(Effect.mapError(failed));
         yield* fs.copyFile(path.join(m.legacy, name), to).pipe(Effect.mapError(failed));
         yield* fs.chmod(to, mode).pipe(Effect.mapError(failed));
       }
@@ -369,6 +390,8 @@ export const migrateProject = (
       yield* fs.rename(staging, home).pipe(Effect.mapError(failed));
     }
 
-    yield* writeMarker(file, marker("complete", yield* Clock.currentTimeMillis)).pipe(Effect.mapError(failed));
+    yield* writeMarker(file, marker("complete", yield* Clock.currentTimeMillis)).pipe(
+      Effect.mapError(failed),
+    );
     return { project: target.project, rule: target.rule, phase: "complete" };
   });

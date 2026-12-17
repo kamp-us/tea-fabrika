@@ -1,4 +1,5 @@
 Approved by the lead agent
+
 # Plan: ticket 2106, `@kalfa/secrets/cloudflare`, a store that fetches from a Worker's secrets
 
 This is the kalfa packages (`kalfa/`): neither `next/` nor today's frozen version. It plans one pull request for
@@ -8,16 +9,17 @@ GitHub App's key and the TURN key from Worker secrets. The owner's bar is comple
 reads: no stub, no stopgap. Every path and line below was read at head `2aaeaa6`.
 
 ```ts
+import * as SecretsCloudflare from "@kalfa/secrets/cloudflare";
 // The whole idea, a sketch. The app's Worker hands its env and its running version to the store once.
 import { env } from "cloudflare:workers";
-import * as SecretsCloudflare from "@kalfa/secrets/cloudflare";
 
 const AppKey = Secret.make("github/app-key", { fetch: MayFetchSecret }); // a secret, not a signing key
-Secrets.layer({ stores: [SecretsCloudflare.store], declared: [AppKey, TurnKey], settings })
-  .pipe(Layer.provide(SecretsCloudflare.layer({ env, version: env.CF_VERSION_METADATA })));
+Secrets.layer({ stores: [SecretsCloudflare.store], declared: [AppKey, TurnKey], settings }).pipe(
+  Layer.provide(SecretsCloudflare.layer({ env, version: env.CF_VERSION_METADATA })),
+);
 
 // route: name = "github/app-key", store = "cloudflare", item = "GITHUB_APP_KEY"
-yield* AppKey.pipe(MayFetchSecret.guard(subject, AppKey.object));
+yield * AppKey.pipe(MayFetchSecret.guard(subject, AppKey.object));
 // Redacted<string> labeled "github/app-key"; Fetched { name, store: "cloudflare", version: <the Worker version's id> }
 ```
 
@@ -129,13 +131,14 @@ One new file, `kalfa/secrets/src/CloudflareStore.ts`, exported as `@kalfa/secret
  * It imports no other kalfa package.
  */
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
+
 import * as Name from "./Name.ts";
 import * as Store from "./Store.ts";
 
 /** A Worker binding's name, as Cloudflare's config asks: a JavaScript identifier, in ASCII. */
-export const BindingName = Schema.String.check(Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/u)).pipe(
-  Schema.brand("@kalfa/secrets/cloudflare/BindingName"),
-);
+export const BindingName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/u),
+).pipe(Schema.brand("@kalfa/secrets/cloudflare/BindingName"));
 
 /** The Worker version that runs: its env, and its id, which is the version of every secret on that env. */
 export class WorkerVersion extends Context.Service<
@@ -151,7 +154,10 @@ export const layer = (worker: {
   readonly env: object;
   readonly version: { readonly id: string };
 }): Layer.Layer<WorkerVersion> =>
-  Layer.sync(WorkerVersion, () => ({ env: worker.env, version: Name.Version.make(worker.version.id) }));
+  Layer.sync(WorkerVersion, () => ({
+    env: worker.env,
+    version: Name.Version.make(worker.version.id),
+  }));
 
 /** What is at a binding: a non-empty text is a secret's value; anything else, the empty text included, is none. */
 export const store = Store.make({
@@ -244,18 +250,18 @@ for a Worker is a plain object and a version id. Why that will do: Cloudflare do
 `env` ("To your Worker, there is no difference between an environment variable and a secret"), and the store reads
 nothing else. No real Worker runs here; the first real read is the app's deploy in ticket 2667.
 
-| Law | Kind | Inputs | Plant that turns it red |
-|---|---|---|---|
-| C1, the store laws: `StoreTest.suite("cloudflare", …)` passes. The runner's `empty` is a Worker with an empty env; each `put` or `remove` makes a new Worker version, a new env and a new id, as Cloudflare does | test | the suite's own generators, 200 runs | give every read one fixed version; trim the value; hand the value out as plain text (the suite's own plants, plus these) |
-| C2, the item: `BindingName` takes every (p) and refuses every (q); through `Secrets.layer`, a (q) item stops the start with `RouteRefused` reason `item`, store `cloudflare`, naming the secret | test | (p), (q) | allow `-` in the pattern; allow a leading digit; drop the ASCII limit; use `Schema.NonEmptyString` |
-| C3, what a read gives: a (r) text is `Found`, exactly that text, hidden, labeled with the asked name (never the item); the empty text, nothing, and every non-text (r) is `Missing absent`; every (s) name is `Missing absent`; no answer's rendering shows any part of a (r) non-text value | test | (r), (s) | answer `String(value)` for a non-text; check `item in env` and answer what is there; label with the item; treat `""` as found |
-| C4, the version: a `Found`'s version is the Worker version's id, the same on every read of one Worker version; `layer` builds for every (t) UUID and dies for the empty and the 129-character id | test | (t) | count reads for the version; use the `tag` for the version; skip the decode in `layer` |
-| C5, a throwing env: a fetch over a (u) env dies with the core's `StoreFailed` (`src/internal/use.ts:38`), and no rendering of the exit, its cause or its span shows the quoted value | test | (u) | catch the throw in `read` and answer `Found` with the error's message; catch it and answer `Missing` (hides a broken env) |
-| C6, the TURN key: `transport/turn-key`, declared with `Secret.make` (a secret, not a signing key), routed to `cloudflare` item `TURN_KEY`, fetches the text put there, records one `Fetched` with name, store `cloudflare` and the Worker version's id, and ends one span `secrets.fetch` with `kalfa.secrets.name`, `kalfa.secrets.store` and `kalfa.secrets.version` and no other kalfa attribute; neither the fact nor the span holds the value | test | value classes `c` and `e` of (r) | add a span `secrets.cloudflare.read` in the store; annotate the current span with the item; record version `1` |
-| C7, the App key: `github/app-key`, declared with `Secret.make`, routed to item `GITHUB_APP_KEY` holding a PEM, fetches it byte for byte, trailing newline included, with the same fact and span as C6 | test | value class `e` of (r), a drawn PEM body | trim the value; read `GITHUB_APP_KEY` from `globalThis` in place of the env |
-| C8, no signing here: every (v) declaration routed to `cloudflare` stops the start with `RouteRefused` reason `port`, port `signs`, store `cloudflare`, and the store's env is never read | test | (v) | export `Store.signingFromHeld(store)` as `store`; give the store a `signs` port that answers `Missing` |
-| C9, imports: `CloudflareStore.ts` imports no other package of this repository, by name or by a relative path | lint (`pnpm lint`, `lint:layers`) | the source | add `import * as Hidden from "@kalfa/diagnostics/Hidden"`; add `import "../../config/src/index.ts"`: each red, then undone |
-| C10, the manifest: P1 in `src/Package.test.ts` lists `"./cloudflare": "./src/CloudflareStore.ts"` among the exports, each to a file that exists, and the dependencies stay the same two | test | the manifest at head; no generated input says what a manifest holds | drop `./cloudflare` from the exports; point it at `MemoryStore.ts`; add an Alchemy dependency |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                | Kind                              | Inputs                                                              | Plant that turns it red                                                                                                       |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| C1, the store laws: `StoreTest.suite("cloudflare", …)` passes. The runner's `empty` is a Worker with an empty env; each `put` or `remove` makes a new Worker version, a new env and a new id, as Cloudflare does                                                                                                                                                                                                                                   | test                              | the suite's own generators, 200 runs                                | give every read one fixed version; trim the value; hand the value out as plain text (the suite's own plants, plus these)      |
+| C2, the item: `BindingName` takes every (p) and refuses every (q); through `Secrets.layer`, a (q) item stops the start with `RouteRefused` reason `item`, store `cloudflare`, naming the secret                                                                                                                                                                                                                                                    | test                              | (p), (q)                                                            | allow `-` in the pattern; allow a leading digit; drop the ASCII limit; use `Schema.NonEmptyString`                            |
+| C3, what a read gives: a (r) text is `Found`, exactly that text, hidden, labeled with the asked name (never the item); the empty text, nothing, and every non-text (r) is `Missing absent`; every (s) name is `Missing absent`; no answer's rendering shows any part of a (r) non-text value                                                                                                                                                       | test                              | (r), (s)                                                            | answer `String(value)` for a non-text; check `item in env` and answer what is there; label with the item; treat `""` as found |
+| C4, the version: a `Found`'s version is the Worker version's id, the same on every read of one Worker version; `layer` builds for every (t) UUID and dies for the empty and the 129-character id                                                                                                                                                                                                                                                   | test                              | (t)                                                                 | count reads for the version; use the `tag` for the version; skip the decode in `layer`                                        |
+| C5, a throwing env: a fetch over a (u) env dies with the core's `StoreFailed` (`src/internal/use.ts:38`), and no rendering of the exit, its cause or its span shows the quoted value                                                                                                                                                                                                                                                               | test                              | (u)                                                                 | catch the throw in `read` and answer `Found` with the error's message; catch it and answer `Missing` (hides a broken env)     |
+| C6, the TURN key: `transport/turn-key`, declared with `Secret.make` (a secret, not a signing key), routed to `cloudflare` item `TURN_KEY`, fetches the text put there, records one `Fetched` with name, store `cloudflare` and the Worker version's id, and ends one span `secrets.fetch` with `kalfa.secrets.name`, `kalfa.secrets.store` and `kalfa.secrets.version` and no other kalfa attribute; neither the fact nor the span holds the value | test                              | value classes `c` and `e` of (r)                                    | add a span `secrets.cloudflare.read` in the store; annotate the current span with the item; record version `1`                |
+| C7, the App key: `github/app-key`, declared with `Secret.make`, routed to item `GITHUB_APP_KEY` holding a PEM, fetches it byte for byte, trailing newline included, with the same fact and span as C6                                                                                                                                                                                                                                              | test                              | value class `e` of (r), a drawn PEM body                            | trim the value; read `GITHUB_APP_KEY` from `globalThis` in place of the env                                                   |
+| C8, no signing here: every (v) declaration routed to `cloudflare` stops the start with `RouteRefused` reason `port`, port `signs`, store `cloudflare`, and the store's env is never read                                                                                                                                                                                                                                                           | test                              | (v)                                                                 | export `Store.signingFromHeld(store)` as `store`; give the store a `signs` port that answers `Missing`                        |
+| C9, imports: `CloudflareStore.ts` imports no other package of this repository, by name or by a relative path                                                                                                                                                                                                                                                                                                                                       | lint (`pnpm lint`, `lint:layers`) | the source                                                          | add `import * as Hidden from "@kalfa/diagnostics/Hidden"`; add `import "../../config/src/index.ts"`: each red, then undone    |
+| C10, the manifest: P1 in `src/Package.test.ts` lists `"./cloudflare": "./src/CloudflareStore.ts"` among the exports, each to a file that exists, and the dependencies stay the same two                                                                                                                                                                                                                                                            | test                              | the manifest at head; no generated input says what a manifest holds | drop `./cloudflare` from the exports; point it at `MemoryStore.ts`; add an Alchemy dependency                                 |
 
 C9's lint is a new row in `layer-rules.json`, written above `kalfa-secrets`, the shape of `kalfa-config-cli`:
 
@@ -275,15 +281,15 @@ and `Package.test.ts` reads the manifest by path only.
 
 ## Files
 
-| File | Kind | Product lines expected | What |
-|---|---|---|---|
-| `kalfa/secrets/src/CloudflareStore.ts` | build | 70 | new: `BindingName`, `WorkerVersion`, `layer`, `store` |
-| `kalfa/secrets/src/CloudflareStore.test.ts` | laws | 0 (about 300 test lines) | new: C1 to C8, with the stand-in Worker and generators (p) to (v) |
-| `kalfa/secrets/src/Package.test.ts` | laws | 0 | P1's export list and its plant comment gain `./cloudflare` (C10) |
-| `kalfa/secrets/package.json` | build | 1 | `"./cloudflare": "./src/CloudflareStore.ts"` |
-| `layer-rules.json` | lint | 6 | the C9 row |
-| `kalfa/secrets/README.md` | docs | 40 | new section "The Cloudflare store": wiring, the route, the owner's `wrangler secret put`, the version, what reads `absent`, that a plain variable of that name reads the same as a secret; the opening paragraph names the new entry point |
-| `kalfa/secrets/GLOSSARY.md` | docs | 6 | two words, below |
+| File                                        | Kind  | Product lines expected   | What                                                                                                                                                                                                                                       |
+| ------------------------------------------- | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `kalfa/secrets/src/CloudflareStore.ts`      | build | 70                       | new: `BindingName`, `WorkerVersion`, `layer`, `store`                                                                                                                                                                                      |
+| `kalfa/secrets/src/CloudflareStore.test.ts` | laws  | 0 (about 300 test lines) | new: C1 to C8, with the stand-in Worker and generators (p) to (v)                                                                                                                                                                          |
+| `kalfa/secrets/src/Package.test.ts`         | laws  | 0                        | P1's export list and its plant comment gain `./cloudflare` (C10)                                                                                                                                                                           |
+| `kalfa/secrets/package.json`                | build | 1                        | `"./cloudflare": "./src/CloudflareStore.ts"`                                                                                                                                                                                               |
+| `layer-rules.json`                          | lint  | 6                        | the C9 row                                                                                                                                                                                                                                 |
+| `kalfa/secrets/README.md`                   | docs  | 40                       | new section "The Cloudflare store": wiring, the route, the owner's `wrangler secret put`, the version, what reads `absent`, that a plain variable of that name reads the same as a secret; the opening paragraph names the new entry point |
+| `kalfa/secrets/GLOSSARY.md`                 | docs  | 6                        | two words, below                                                                                                                                                                                                                           |
 
 ## Size
 

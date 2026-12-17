@@ -4,9 +4,15 @@
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Option } from "effect";
 import { HttpServerRequest } from "effect/http";
+
 import { pick, SEED, wellFormedText, word } from "../Transport.test-support.ts";
 import { route } from "./platform-wire.test-support.ts";
-import { CLOSE_CLASSES, clientMayClose, closesFrom, platformCloses } from "./Platform.test-support.ts";
+import {
+  CLOSE_CLASSES,
+  clientMayClose,
+  closesFrom,
+  platformCloses,
+} from "./Platform.test-support.ts";
 
 // R0a. Plant: read the route with `new URL(url)` and no base (the Worker's first version): `request.url` of an Effect request is a
 // path, which `new URL` refuses with "Invalid URL string", and every path-only case is red; read the object from the first path
@@ -25,11 +31,16 @@ it.prop(
     const path = `/${encodeURIComponent(name)}/${role}`;
 
     // The URL of a platform `Request` is whole; Effect's request keeps the path and its query, with no host.
-    for (const made of [`http://127.0.0.1:41000${path}`, `http://127.0.0.1:41000${path}?x=${query}`]) {
+    for (const made of [
+      `http://127.0.0.1:41000${path}`,
+      `http://127.0.0.1:41000${path}?x=${query}`,
+    ]) {
       const effectRequest = HttpServerRequest.fromWeb(new Request(made));
 
       for (const url of [made, effectRequest.url, path, `${path}?x=${query}`]) {
-        expect(route(url), `${url} names the object and the role`).toEqual(Option.some({ object: name, role }));
+        expect(route(url), `${url} names the object and the role`).toEqual(
+          Option.some({ object: name, role }),
+        );
       }
     }
   },
@@ -39,9 +50,9 @@ it.prop(
 // R0a, pinned: the three paths the probe dials before any case, and the one the readiness check asks for (R0's second proof run).
 it("R0a pinned: /diag/main and /diag/log are routes, /ready is none", () => {
   for (const role of ["main", "log", "stranger"] as const) {
-    expect(route(HttpServerRequest.fromWeb(new Request(`http://127.0.0.1:41000/diag/${role}`)).url)).toEqual(
-      Option.some({ object: "diag", role }),
-    );
+    expect(
+      route(HttpServerRequest.fromWeb(new Request(`http://127.0.0.1:41000/diag/${role}`)).url),
+    ).toEqual(Option.some({ object: "diag", role }));
   }
 
   expect(route("/ready")).toEqual(Option.none());
@@ -55,11 +66,19 @@ it.prop(
   ({ seeds }) => {
     const closes = closesFrom(seeds);
 
-    expect([...new Set(closes.map(({ id }) => id))], "every class is reached").toEqual([...CLOSE_CLASSES]);
+    expect([...new Set(closes.map(({ id }) => id))], "every class is reached").toEqual([
+      ...CLOSE_CLASSES,
+    ]);
 
     for (const { id, by, code, reason } of closes) {
-      expect(by === "server" || clientMayClose(code), `${id}: code ${code} may be sent by the client`).toBe(true);
-      expect(new TextEncoder().encode(reason).length <= 123, `${id}: the reason fits 123 bytes`).toBe(true);
+      expect(
+        by === "server" || clientMayClose(code),
+        `${id}: code ${code} may be sent by the client`,
+      ).toBe(true);
+      expect(
+        new TextEncoder().encode(reason).length <= 123,
+        `${id}: the reason fits 123 bytes`,
+      ).toBe(true);
     }
   },
   { arbitrary: { seed: SEED, runs: 100 } },

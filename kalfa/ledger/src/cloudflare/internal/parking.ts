@@ -4,6 +4,7 @@
  * transaction of their own (`sweep`), and each is handed to the Waker as one wake, in the background: the write answers without waiting on any of them.
  */
 import { Cause, Context, Effect, Option, Redacted, Result, Schema } from "effect";
+
 import { Revision } from "../../Entry.ts";
 import { BadRow, type Failure, StorageFailed } from "../../Errors.ts";
 import * as Checks from "../../internal/checks.ts";
@@ -43,7 +44,8 @@ const TAKE = "DELETE FROM ledger_parked WHERE rowid = ?";
 const LEAVE = "DELETE FROM ledger_parked WHERE reader = ?";
 
 /** What a reader's name must be: what a stream's name may be. */
-const NO_READER = "reader must be a name, as a stream's is: text with no lone surrogate, never empty";
+const NO_READER =
+  "reader must be a name, as a stream's is: text with no lone surrogate, never empty";
 
 const HeadRow = Schema.Struct({ revision: Schema.NullOr(Revision) });
 
@@ -99,7 +101,11 @@ export const make = (
       catch: (thrown) => new StorageFailed({ cause: Redacted.make(thrown) }),
     });
 
-    const wait = Effect.fn("ledger.wait")(function* (reader: string, stream: string, after: Revision) {
+    const wait = Effect.fn("ledger.wait")(function* (
+      reader: string,
+      stream: string,
+      after: Revision,
+    ) {
       yield* Effect.annotateCurrentSpan({ ...Spans.waitStart, [Spans.Attribute.after]: after });
 
       const wrongAfter = Checks.badAfter(after);
@@ -125,7 +131,8 @@ export const make = (
 
       const answer = yield* Rows.atomically(database, (): Waited => {
         const [row] = Rows.rowsOf(database, HEAD, [stream]);
-        const head = Rows.decoded(() => readHead(row ?? { revision: null })).revision ?? Revision.make(0);
+        const head =
+          Rows.decoded(() => readHead(row ?? { revision: null })).revision ?? Revision.make(0);
 
         if (head > after) {
           return { _tag: "Ready", revision: head };
@@ -134,7 +141,11 @@ export const make = (
         Rows.rowsOf(database, PARK, [reader, stream, after]);
 
         return { _tag: "Parked" };
-      }).pipe(Effect.tapError((failure) => Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag)));
+      }).pipe(
+        Effect.tapError((failure) =>
+          Effect.annotateCurrentSpan(Spans.Attribute.errorType, failure._tag),
+        ),
+      );
 
       if (answer._tag === "Ready") {
         yield* Effect.annotateCurrentSpan({
@@ -165,7 +176,9 @@ export const make = (
 
     /** A row that did not read back, marked on its own `ledger.wake` span with no reader and dropped there. */
     const notRead = (failure: BadRow): Effect.Effect<void> =>
-      Spans.markFailed(Cause.fail(failure)).pipe(Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart }));
+      Spans.markFailed(Cause.fail(failure)).pipe(
+        Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart }),
+      );
 
     /** One wake in its own span. A failure, a defect or a timeout is marked on the span and dropped there: a wake is a hint. */
     const one = (wake: Wake): Effect.Effect<void> =>
@@ -190,7 +203,9 @@ export const make = (
     const woke: Effect.Effect<void> = sweep.pipe(
       Effect.matchCauseEffect({
         onFailure: (cause) =>
-          Spans.markFailed(cause).pipe(Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart })),
+          Spans.markFailed(cause).pipe(
+            Effect.withSpan("ledger.wake", { attributes: Spans.wakeStart }),
+          ),
         onSuccess: (taken) =>
           Effect.forEach(
             taken,
@@ -205,7 +220,8 @@ export const make = (
 
     const wrap = (ledger: Ledger["Service"]): Ledger["Service"] => ({
       ...ledger,
-      append: (stream, id, entry, options) => Effect.tap(ledger.append(stream, id, entry, options), () => woke),
+      append: (stream, id, entry, options) =>
+        Effect.tap(ledger.append(stream, id, entry, options), () => woke),
       transaction: (step) => Effect.tap(ledger.transaction(step), () => woke),
     });
 

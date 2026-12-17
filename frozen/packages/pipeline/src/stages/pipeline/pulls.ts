@@ -1,5 +1,6 @@
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from "effect";
+
 import { Ledger } from "../../asks/ledger.ts";
 import { bookTarget, type LocalCheck, localCodeHost } from "../../code-host-local.ts";
 import { Book, currentOf } from "../../criteria/book.ts";
@@ -60,7 +61,9 @@ export const Pull = Schema.Struct({
   state: Schema.Literals(["open", "merged"]),
   title: Schema.String,
   body: Schema.String,
-  verdicts: Schema.Array(Schema.Struct({ kind: ReviewKind.fields.kind, verdict: Schema.Literals(["pass", "fail"]) })),
+  verdicts: Schema.Array(
+    Schema.Struct({ kind: ReviewKind.fields.kind, verdict: Schema.Literals(["pass", "fail"]) }),
+  ),
   /** What the verdicts were given on: their head, its branch, where it left it, its diff's id. Left out: a row from before. */
   posted: Schema.optionalKey(Given),
   /** An exam's: its criteria, one per rule change, and the verdicts its review gave. Left out: a lane's, or a row from before. */
@@ -127,7 +130,11 @@ export class LanePulls extends Context.Service<
     readonly onBranch: (branch: string) => Effect.Effect<string | null>;
     readonly find: (id: string) => Effect.Effect<Pull, Failed>;
     /** The verdicts at `head`, and what they were given on there. */
-    readonly post: (id: string, head: string, verdicts: Pull["verdicts"]) => Effect.Effect<void, Failed>;
+    readonly post: (
+      id: string,
+      head: string,
+      verdicts: Pull["verdicts"],
+    ) => Effect.Effect<void, Failed>;
     /** An exam's book, with a review's round kept in it. */
     readonly judged: (id: string, book: Book) => Effect.Effect<void, Failed>;
     readonly merged: (id: string) => Effect.Effect<void, Failed>;
@@ -177,7 +184,10 @@ export const lanePulls: Layer.Layer<LanePulls, never, LaneWork> = Layer.effect(
           return id;
         }),
       onBranch: (branch) =>
-        Effect.map(all, (pulls) => pulls.find((p) => p.branch === branch && p.state === "open")?.id ?? null),
+        Effect.map(
+          all,
+          (pulls) => pulls.find((p) => p.branch === branch && p.state === "open")?.id ?? null,
+        ),
       find: (id) =>
         Effect.flatMap(all, (pulls) => {
           const pull = pulls.find((p) => p.id === id);
@@ -209,7 +219,8 @@ export const lanePulls: Layer.Layer<LanePulls, never, LaneWork> = Layer.effect(
         }),
       judged: (id, book) => change(id, (p) => ({ ...p, book })),
       merged: (id) => change(id, (p) => ({ ...p, state: "merged" })),
-      landed: (n) => Effect.map(all, (pulls) => pulls.filter((p) => p.ticket === n && p.state === "merged")),
+      landed: (n) =>
+        Effect.map(all, (pulls) => pulls.filter((p) => p.ticket === n && p.state === "merged")),
     };
   }),
 ).pipe(Layer.provide(nodeServices));
@@ -267,7 +278,10 @@ export const yesOf = (ticket: Timeline, pull: Pull): Yes => {
     return Option.isSome(read) ? [{ fact: read.value, by: e.by }] : [];
   });
   const current = decoded.findLast(
-    (e) => e.fact.type === "asked" && "format" in e.fact && (e.fact.replaces ?? e.fact.ask).startsWith(prefix),
+    (e) =>
+      e.fact.type === "asked" &&
+      "format" in e.fact &&
+      (e.fact.replaces ?? e.fact.ask).startsWith(prefix),
   )?.fact;
 
   if (current?.type === "asked" && "format" in current) {
@@ -298,7 +312,10 @@ export const yesOf = (ticket: Timeline, pull: Pull): Yes => {
       ? undefined
       : ticket.timeline.find(
           (e) =>
-            e.by.kind === "user" && e.fact.type === "answered" && e.fact.ask === asked.ask && e.fact.pick === "merge",
+            e.by.kind === "user" &&
+            e.fact.type === "answered" &&
+            e.fact.ask === asked.ask &&
+            e.fact.pick === "merge",
         )?.fact;
 
   if (answer === undefined) {
@@ -307,7 +324,12 @@ export const yesOf = (ticket: Timeline, pull: Pull): Yes => {
 
   const { head, onto, base, diff } = answer;
 
-  if (typeof head === "string" && onto !== undefined && typeof base === "string" && diff !== undefined) {
+  if (
+    typeof head === "string" &&
+    onto !== undefined &&
+    typeof base === "string" &&
+    diff !== undefined
+  ) {
     return { _tag: "given", given: { head, onto, base, diff } };
   }
 
@@ -428,7 +450,9 @@ export const judgedAt = (
   const posted = pull.posted;
 
   if (posted === undefined || posted.head === head) {
-    return Effect.succeed(posted !== undefined || pull.head === head ? Option.some([]) : Option.none());
+    return Effect.succeed(
+      posted !== undefined || pull.head === head ? Option.some([]) : Option.none(),
+    );
   }
 
   return standsAt(pull.ticket, posted, head).pipe(
@@ -510,7 +534,8 @@ export const laneWatch: Layer.Layer<LaneWatch, never, CodeHost | Watcher | Ticke
           Effect.flatMap(host.prFacts(pr), (facts) => shown(n, pr, facts)),
         ),
       // Only a green head reaches a merge.
-      merged: (n, pr, head) => orSaid(n, pr, shown(n, pr, { state: "merged", head, checks: "green" })),
+      merged: (n, pr, head) =>
+        orSaid(n, pr, shown(n, pr, { state: "merged", head, checks: "green" })),
     };
   }),
 );
@@ -602,7 +627,9 @@ export const laneLocalHost = (
         change: (target, head) =>
           isExamTarget(target)
             ? examChange(target, head)
-            : Effect.flatMap(treeOfTarget(target), (tree) => onLocal(tree, (local) => local.change(target, head))),
+            : Effect.flatMap(treeOfTarget(target), (tree) =>
+                onLocal(tree, (local) => local.change(target, head)),
+              ),
         checksSettled: (target, head, after) =>
           Stream.unwrap(
             (target.endsWith("/book")
@@ -675,43 +702,46 @@ export const laneLocalHost = (
  * pull request's row keeps: the criteria code made from the plan's rule changes, and the verdicts
  * the exam's review gave (./exam-pull.ts). A row with no book holds no criteria.
  */
-export const laneRecord: Layer.Layer<CriteriaRecord, never, Ledger | LanePulls | LaneWork> = Layer.effect(
-  CriteriaRecord,
-  Effect.gen(function* () {
-    const real = yield* CriteriaRecord;
-    const work = yield* LaneWork;
-    const pulls = yield* LanePulls;
-    /** The exam's pull request of ticket `n`: the open one, else the last that landed. */
-    const examPull = (ticket: TicketId) =>
-      Effect.gen(function* () {
-        const n = Number(ticket.slice(ticket.indexOf("#") + 1)) - EXAM_FROM;
-        const side = yield* work.side(`exam-${n}`).pipe(Effect.mapError(() => failed));
-        const open = yield* pulls.onBranch(side.branch);
+export const laneRecord: Layer.Layer<CriteriaRecord, never, Ledger | LanePulls | LaneWork> =
+  Layer.effect(
+    CriteriaRecord,
+    Effect.gen(function* () {
+      const real = yield* CriteriaRecord;
+      const work = yield* LaneWork;
+      const pulls = yield* LanePulls;
+      /** The exam's pull request of ticket `n`: the open one, else the last that landed. */
+      const examPull = (ticket: TicketId) =>
+        Effect.gen(function* () {
+          const n = Number(ticket.slice(ticket.indexOf("#") + 1)) - EXAM_FROM;
+          const side = yield* work.side(`exam-${n}`).pipe(Effect.mapError(() => failed));
+          const open = yield* pulls.onBranch(side.branch);
 
-        if (open !== null) {
-          return yield* pulls.find(open);
-        }
+          if (open !== null) {
+            return yield* pulls.find(open);
+          }
 
-        const landed = (yield* pulls.landed(n)).filter((p) => p.kind === "exam").at(-1);
-        return landed ?? null;
-      });
-    return {
-      read: (ticket: TicketId) =>
-        isExam(ticket)
-          ? Effect.map(examPull(ticket), (pull) => (pull?.book === undefined ? null : heldOf(pull.book)))
-          : real.read(ticket),
-      judged: (ticket, judgement) =>
-        isExam(ticket)
-          ? Effect.gen(function* () {
-              const pull = yield* examPull(ticket);
+          const landed = (yield* pulls.landed(n)).filter((p) => p.kind === "exam").at(-1);
+          return landed ?? null;
+        });
+      return {
+        read: (ticket: TicketId) =>
+          isExam(ticket)
+            ? Effect.map(examPull(ticket), (pull) =>
+                pull?.book === undefined ? null : heldOf(pull.book),
+              )
+            : real.read(ticket),
+        judged: (ticket, judgement) =>
+          isExam(ticket)
+            ? Effect.gen(function* () {
+                const pull = yield* examPull(ticket);
 
-              if (pull?.book === undefined) {
-                return;
-              }
+                if (pull?.book === undefined) {
+                  return;
+                }
 
-              yield* pulls.judged(pull.id, keep(pull.book, judgement, PLAN));
-            })
-          : real.judged(ticket, judgement),
-    };
-  }),
-).pipe(Layer.provide(ledgerRecord));
+                yield* pulls.judged(pull.id, keep(pull.book, judgement, PLAN));
+              })
+            : real.judged(ticket, judgement),
+      };
+    }),
+  ).pipe(Layer.provide(ledgerRecord));

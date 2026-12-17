@@ -7,6 +7,7 @@
  */
 import { Array as Arr, Data, Effect, Option, Predicate, Schema, Stream } from "effect";
 import { Socket } from "effect/socket";
+
 import type { Format, FormatError } from "./Format.ts";
 import type { Frame } from "./Frame.ts";
 import { text } from "./internal/connection.ts";
@@ -64,7 +65,9 @@ export const decode =
   <E, R>(
     frames: Stream.Stream<Frame, E, R>,
   ): Stream.Stream<S["Type"], E | FormatError, R | Format | S["DecodingServices"]> =>
-    frames.pipe(Stream.mapEffect((frame) => Effect.map(receive(schema)(frame), ({ value }) => value)));
+    frames.pipe(
+      Stream.mapEffect((frame) => Effect.map(receive(schema)(frame), ({ value }) => value)),
+    );
 
 /**
  * Reads each frame of a stream as a value with the trace it carried, when it carried a valid one.
@@ -119,7 +122,9 @@ const stallOf = <F>(error: F): F | Stalled =>
     : error;
 
 const isNormalClose = (error: Socket.SocketError | Staged<unknown>): error is Socket.SocketError =>
-  Socket.isSocketError(error) && Predicate.isTagged(error.reason, "SocketCloseError") && error.reason.code === 1000;
+  Socket.isSocketError(error) &&
+  Predicate.isTagged(error.reason, "SocketCloseError") &&
+  error.reason.code === 1000;
 
 // What the socket Layer gives, made fit for `toChannelString`: a frame of text is passed on as it is, and a frame of bytes is the text of its own bytes (a decoder for each frame, so half a character at the end of one is no part of the next, and it reads as U+FFFD where `decode` refuses it). So the channel decodes nothing and keeps nothing from one frame to the next.
 // A Layer may also close its connection with no code when the scope ends (Effect's Node server does), which the far end reads as 1005, a failure. The finalizer here is added after the reader is acquired, so it runs before the reader's own release and writes 1000 first.

@@ -1,4 +1,5 @@
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect";
+
 import type { PullRequestsSub, pullRequests } from "./machine.ts";
 
 // The open pull requests the tracker's list shows next to the tickets, and the door they come in
@@ -53,4 +54,6 @@ export const pullRequestsCell = (_cmd: ReturnType<typeof pullRequests>) =>
 
 /** `refresh`, once `PULL_REQUESTS_EVERY` has gone by. */
 export const pullRequestsWaitRunner = (_sub: PullRequestsSub) =>
-  Stream.fromEffect(Effect.sleep(PULL_REQUESTS_EVERY)).pipe(Stream.map(() => ({ type: "refresh" as const })));
+  Stream.fromEffect(Effect.sleep(PULL_REQUESTS_EVERY)).pipe(
+    Stream.map(() => ({ type: "refresh" as const })),
+  );

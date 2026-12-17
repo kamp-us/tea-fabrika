@@ -25,6 +25,7 @@
 // `start`, so the tests do not run and the report judges the run red.
 import { appendFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+
 import { isFull, jobsOf } from "./scheduled.mjs";
 
 const MINUTE = 60_000;
@@ -124,7 +125,13 @@ export const read = async (env, io = {}) => {
   const event = env["GITHUB_EVENT_NAME"] ?? "";
   const head = env["GITHUB_SHA"] ?? "";
 
-  if (token === undefined || token === "" || repository === undefined || repository === "" || workflow === undefined) {
+  if (
+    token === undefined ||
+    token === "" ||
+    repository === undefined ||
+    repository === "" ||
+    workflow === undefined
+  ) {
     throw new Error("gate: no token, repository or workflow file");
   }
 
@@ -177,9 +184,13 @@ export const read = async (env, io = {}) => {
   // and every run waiting behind it; `branch=main` every hand-started branch run.
   /** @param {string} also */
   const runs = async (also) => {
-    const answer = await get(`actions/workflows/${workflow}/runs?branch=main&status=completed${also}&per_page=100`);
+    const answer = await get(
+      `actions/workflows/${workflow}/runs?branch=main&status=completed${also}&per_page=100`,
+    );
 
-    return (isMap(answer) && Array.isArray(answer["workflow_runs"]) ? answer["workflow_runs"] : []).filter(isMap);
+    return (
+      isMap(answer) && Array.isArray(answer["workflow_runs"]) ? answer["workflow_runs"] : []
+    ).filter(isMap);
   };
 
   // Each run's jobs are read once: the head's runs are mostly the runs the walk just read.
@@ -292,11 +303,19 @@ export const main = async (env, io = {}) => {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { code, output, summary, line } = await main(process.env);
 
-  if (output !== "" && process.env["GITHUB_OUTPUT"] !== undefined && process.env["GITHUB_OUTPUT"] !== "") {
+  if (
+    output !== "" &&
+    process.env["GITHUB_OUTPUT"] !== undefined &&
+    process.env["GITHUB_OUTPUT"] !== ""
+  ) {
     appendFileSync(process.env["GITHUB_OUTPUT"], output);
   }
 
-  if (summary !== "" && process.env["GITHUB_STEP_SUMMARY"] !== undefined && process.env["GITHUB_STEP_SUMMARY"] !== "") {
+  if (
+    summary !== "" &&
+    process.env["GITHUB_STEP_SUMMARY"] !== undefined &&
+    process.env["GITHUB_STEP_SUMMARY"] !== ""
+  ) {
     appendFileSync(process.env["GITHUB_STEP_SUMMARY"], summary);
   }
 

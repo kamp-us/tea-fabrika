@@ -1,8 +1,19 @@
 import { join } from "node:path";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Effect, FileSystem, Layer, type Path, PlatformError, Result, type Scope, Stream } from "effect";
+import {
+  Effect,
+  FileSystem,
+  Layer,
+  type Path,
+  PlatformError,
+  Result,
+  type Scope,
+  Stream,
+} from "effect";
 import { describe, expect, it } from "vitest";
+
 import { settingsFolder, settingsSaves } from "./settings.ts";
 
 // The one reader of the person's settings folder, shared by keybindings.toml and, later,
@@ -64,9 +75,15 @@ const last = (got: readonly Answer[]) => got.at(-1);
 
 describe("the settings folder", () => {
   it("is ~/.fabrika for the owner's start, and the home for a start on a home of its own (p11)", () => {
-    expect(settingsFolder({ kind: "owner" }, "/people/someone")).toBe(join("/people/someone", ".fabrika"));
-    expect(settingsFolder({ kind: "quiet", home: "/tmp/fh-a" }, "/people/someone")).toBe("/tmp/fh-a");
-    expect(settingsFolder({ kind: "foreground", home: "/tmp/fh-b" }, "/people/someone")).toBe("/tmp/fh-b");
+    expect(settingsFolder({ kind: "owner" }, "/people/someone")).toBe(
+      join("/people/someone", ".fabrika"),
+    );
+    expect(settingsFolder({ kind: "quiet", home: "/tmp/fh-a" }, "/people/someone")).toBe(
+      "/tmp/fh-a",
+    );
+    expect(settingsFolder({ kind: "foreground", home: "/tmp/fh-b" }, "/people/someone")).toBe(
+      "/tmp/fh-b",
+    );
   });
 });
 
@@ -260,6 +277,10 @@ describe("a settings file, saved with the same text", () => {
         return [...got];
       }),
     );
-    expect(seen).toEqual([{ _tag: "none" }, { _tag: "read", value: "one" }, { _tag: "read", value: "one" }]);
+    expect(seen).toEqual([
+      { _tag: "none" },
+      { _tag: "read", value: "one" },
+      { _tag: "read", value: "one" },
+    ]);
   });
 });

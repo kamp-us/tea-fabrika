@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
 import * as Cause from "effect/Cause";
@@ -13,6 +14,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { devRecording } from "./dev-recording.ts";
 
 for (const failed of [false, true]) {
@@ -61,9 +63,9 @@ for (const failed of [false, true]) {
 
         try {
           const exit = await Effect.runPromiseExit(
-            Effect.scoped(devRecording(folder, "brain:test", () => Effect.succeed({ _tag: "written" }))).pipe(
-              Effect.provide(platform.pipe(Layer.provideMerge(NodeServices.layer))),
-            ),
+            Effect.scoped(
+              devRecording(folder, "brain:test", () => Effect.succeed({ _tag: "written" })),
+            ).pipe(Effect.provide(platform.pipe(Layer.provideMerge(NodeServices.layer)))),
           );
 
           expect(directories).toEqual([[folder, { recursive: true }]]);

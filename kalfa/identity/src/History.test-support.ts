@@ -7,6 +7,7 @@
 // its human by number (0 is the created human), and the model holds the humans and the invites too: `Invite.test-support.ts` judges the invite moves, and
 // `judge` here counts their keys as used.
 import { Arbitrary, Option, Result, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import type { ChangeRefused, Reason } from "./Errors.ts";
 import * as Ids from "./Ids.ts";
@@ -105,7 +106,13 @@ export const contextFor = (scene: Scene): Ctx => ({
 
 export type GrantKind = "human" | "window" | "agent" | "hands" | "command";
 
-export const GRANT_KINDS: ReadonlyArray<GrantKind> = ["human", "window", "agent", "hands", "command"];
+export const GRANT_KINDS: ReadonlyArray<GrantKind> = [
+  "human",
+  "window",
+  "agent",
+  "hands",
+  "command",
+];
 
 const CLIENT_KINDS: ReadonlyArray<Kind> = ["window", "agent", "hands", "command"];
 
@@ -123,7 +130,9 @@ type Form = (typeof FORMS)[number];
 
 /** The fields of a change as written, read back from its text, so a body can be bent without a hand-written tag. */
 const fieldsFrom = (change: Change.Change): Readonly<Record<string, unknown>> =>
-  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(Change.text(change));
+  Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))(
+    Change.text(change),
+  );
 
 /** The same change, written as a body that is not its one text. */
 export const formed = (change: Change.Change, form: Form): string => {
@@ -183,11 +192,19 @@ export const granted = (
   agent: Named = agentFor(target),
 ): Change.Change =>
   kind === "agent"
-    ? Change.Granted.make({ project, key: ctx.world(target).key, kind, agent: { id: agent.id, name: agent.name } })
+    ? Change.Granted.make({
+        project,
+        key: ctx.world(target).key,
+        kind,
+        agent: { id: agent.id, name: agent.name },
+      })
     : Change.Granted.make({ project, key: ctx.world(target).key, kind });
 
 /** (n4): a grant's text whose agent field does not fit its kind: an agent's grant with no agent, or a window's grant that names one. Both are validly written. */
-export const misnamed = (ctx: Ctx, target: number): ReadonlyArray<{ readonly id: string; readonly body: string }> => {
+export const misnamed = (
+  ctx: Ctx,
+  target: number,
+): ReadonlyArray<{ readonly id: string; readonly body: string }> => {
   const agent = agentFor(target);
 
   return [
@@ -211,7 +228,11 @@ export const signText = (body: string, signer: Pair, envelope: Pair = signer): S
 export const changesFor = (scene: Scene): ReadonlyArray<Change.Change> => {
   const ctx = contextFor(scene);
 
-  return [created(ctx, 0, 1), ...GRANT_KINDS.map((kind, index) => granted(ctx, 10 + index, kind)), revoked(ctx, 20)];
+  return [
+    created(ctx, 0, 1),
+    ...GRANT_KINDS.map((kind, index) => granted(ctx, 10 + index, kind)),
+    revoked(ctx, 20),
+  ];
 };
 
 // ---- moves: what a history does, and what a project must answer
@@ -230,9 +251,19 @@ export type Move =
   | { readonly _: "created"; readonly signer: number }
   | { readonly _: "other"; readonly signer: number; readonly target: number }
   | { readonly _: "form"; readonly signer: number; readonly target: number; readonly form: Form }
-  | { readonly _: "kind"; readonly signer: number; readonly target: number; readonly kind: "passkey" | "recovery" }
+  | {
+      readonly _: "kind";
+      readonly signer: number;
+      readonly target: number;
+      readonly kind: "passkey" | "recovery";
+    }
   | { readonly _: "swapped"; readonly signer: number; readonly target: number }
-  | { readonly _: "forged"; readonly envelope: number; readonly signedBy: number; readonly target: number };
+  | {
+      readonly _: "forged";
+      readonly envelope: number;
+      readonly signedBy: number;
+      readonly target: number;
+    };
 
 /** The agent a grant move names. */
 const agentOf = (move: { readonly target: number; readonly agent?: Named }): Named =>
@@ -245,7 +276,10 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
 
   switch (move._) {
     case "grant":
-      return signText(body(granted(ctx, move.target, move.kind, ctx.project, agentOf(move))), pair(move.signer));
+      return signText(
+        body(granted(ctx, move.target, move.kind, ctx.project, agentOf(move))),
+        pair(move.signer),
+      );
     case "revoke":
       return signText(body(revoked(ctx, move.target)), pair(move.signer));
     case "created":
@@ -264,7 +298,11 @@ export const signedMove = (ctx: Ctx, move: Move): Signed.Signed => {
         signature: pair(move.signer).signBytes(utf8(body(revoked(ctx, move.target)))),
       });
     case "forged":
-      return signText(body(granted(ctx, move.target, "window")), pair(move.signedBy), pair(move.envelope));
+      return signText(
+        body(granted(ctx, move.target, "window")),
+        pair(move.signedBy),
+        pair(move.envelope),
+      );
   }
 };
 
@@ -306,7 +344,12 @@ export type BringsRow =
 /** Where an invite of the model stands: the key that accepted it, its kind, the sheet it carried, and who granted it. */
 type InviteStateRow =
   | { readonly _: "open" }
-  | { readonly _: "accepted"; readonly key: number; readonly kind: OwnKind; readonly sheet: number | undefined }
+  | {
+      readonly _: "accepted";
+      readonly key: number;
+      readonly kind: OwnKind;
+      readonly sheet: number | undefined;
+    }
   | {
       readonly _: "granted";
       readonly key: number;
@@ -328,7 +371,12 @@ export interface InviteRow {
 /** One join of a human of the model. */
 type JoinRow =
   | { readonly _: "created" }
-  | { readonly _: "invited"; readonly invite: number; readonly invitedBy: number; readonly grantedBy: number };
+  | {
+      readonly _: "invited";
+      readonly invite: number;
+      readonly invitedBy: number;
+      readonly grantedBy: number;
+    };
 
 /** A human of the model: its number, and how it joined, oldest first. */
 interface HumanRow {
@@ -358,10 +406,14 @@ export const modelCreated: Model = {
 export const usedIn = (model: Model, n: number): boolean =>
   model.rows.some((row) => row.n === n) ||
   model.invites.some(
-    (invite) => invite.n === n || (invite.state._ !== "open" && (invite.state.key === n || invite.state.sheet === n)),
+    (invite) =>
+      invite.n === n ||
+      (invite.state._ !== "open" && (invite.state.key === n || invite.state.sheet === n)),
   );
 
-type Verdict = { readonly _: "ok"; readonly model: Model } | { readonly _: "refused"; readonly reason: Reason };
+type Verdict =
+  | { readonly _: "ok"; readonly model: Model }
+  | { readonly _: "refused"; readonly reason: Reason };
 
 const refused = (reason: Reason): Verdict => ({ _: "refused", reason });
 
@@ -402,7 +454,13 @@ export const judge = (model: Model, move: Move): Verdict => {
       return refused("KeyKnown");
     }
 
-    const row: Row = { n: move.target, kind: move.kind, human: signer.human, grantedBy: signer.n, out: undefined };
+    const row: Row = {
+      n: move.target,
+      kind: move.kind,
+      human: signer.human,
+      grantedBy: signer.n,
+      out: undefined,
+    };
 
     if (move.kind !== "agent") {
       return { _: "ok", model: { ...model, rows: [...model.rows, row] } };
@@ -417,7 +475,8 @@ export const judge = (model: Model, move: Move): Verdict => {
 
     if (
       model.rows.some(
-        (each) => each.out === undefined && each.human === signer.human && each.agent?.name === agent.name,
+        (each) =>
+          each.out === undefined && each.human === signer.human && each.agent?.name === agent.name,
       )
     ) {
       return refused("NameTaken");
@@ -447,7 +506,8 @@ export const judge = (model: Model, move: Move): Verdict => {
     model: {
       ...model,
       rows: model.rows.map((row) =>
-        row.n === target.n || (row.out === undefined && CLIENT_KINDS.includes(row.kind) && row.grantedBy === target.n)
+        row.n === target.n ||
+        (row.out === undefined && CLIENT_KINDS.includes(row.kind) && row.grantedBy === target.n)
           ? { ...row, out }
           : row,
       ),
@@ -464,7 +524,10 @@ const stateFor = (ctx: Ctx, out: Out | undefined): State => {
   const key = (n: number) => ctx.world(n).key;
 
   if ("invite" in out) {
-    return State.cases.startedOver.make({ startedOverBy: key(out.startedOverBy), invite: key(out.invite) });
+    return State.cases.startedOver.make({
+      startedOverBy: key(out.startedOverBy),
+      invite: key(out.invite),
+    });
   }
 
   if ("recovered" in out) {
@@ -521,7 +584,12 @@ export const agentsFor = (ctx: Ctx, model: Model): ReadonlyArray<AgentHeld> =>
 
 /** The agents a project holds, as plain data: what a law compares with `agentsFor`. */
 export const agentsHeld = (project: Project): ReadonlyArray<AgentHeld> =>
-  project.agents.map((agent) => ({ id: agent.id, name: agent.name, human: agent.human, key: agent.key }));
+  project.agents.map((agent) => ({
+    id: agent.id,
+    name: agent.name,
+    human: agent.human,
+    key: agent.key,
+  }));
 
 /** The keys a project holds, as plain data: what a law compares with `keysFor`. */
 export const keysHeld = (project: Project): ReadonlyArray<Key> =>
@@ -534,7 +602,8 @@ export const keysHeld = (project: Project): ReadonlyArray<Key> =>
   }));
 
 /** The first signed value of a scene: key 0 creates the project, with key 1 as its sheet. */
-export const createdSigned = (ctx: Ctx): Signed.Signed => signText(Change.text(created(ctx, 0, 1)), ctx.world(0));
+export const createdSigned = (ctx: Ctx): Signed.Signed =>
+  signText(Change.text(created(ctx, 0, 1)), ctx.world(0));
 
 /** The project of a scene's `created`, or a failure the law reports. */
 export const startProject = (ctx: Ctx): Project => {
@@ -666,9 +735,19 @@ export const nextMove = (ctx: Ctx, model: Model, next: (limit: number) => number
         kind,
       };
     case 20:
-      return { _: "form", signer: human, target: fresh, form: FORMS[next(FORMS.length)] ?? FORMS[0] };
+      return {
+        _: "form",
+        signer: human,
+        target: fresh,
+        form: FORMS[next(FORMS.length)] ?? FORMS[0],
+      };
     case 21:
-      return { _: "kind", signer: human, target: fresh, kind: next(2) === 0 ? "passkey" : "recovery" };
+      return {
+        _: "kind",
+        signer: human,
+        target: fresh,
+        kind: next(2) === 0 ? "passkey" : "recovery",
+      };
     case 22: {
       const other = nth(
         live.filter((row) => row.n !== human),
@@ -681,12 +760,16 @@ export const nextMove = (ctx: Ctx, model: Model, next: (limit: number) => number
     }
 
     default:
-      return next(2) === 0 ? { _: "other", signer: human, target: fresh } : { _: "created", signer: human };
+      return next(2) === 0
+        ? { _: "other", signer: human, target: fresh }
+        : { _: "created", signer: human };
   }
 };
 
 /** A history: a project that was created, and 1 to 40 moves, each valid or not, with the answer each must get. */
-export const historyFor = (scene: Scene): { readonly ctx: Ctx; readonly steps: ReadonlyArray<Step> } => {
+export const historyFor = (
+  scene: Scene,
+): { readonly ctx: Ctx; readonly steps: ReadonlyArray<Step> } => {
   const ctx = contextFor(scene);
   const next = numbers(scene.picks);
   const length = 1 + next(40);
@@ -705,7 +788,10 @@ export const historyFor = (scene: Scene): { readonly ctx: Ctx; readonly steps: R
 
 /** The model after a history. */
 export const modelAfter = (steps: ReadonlyArray<Step>): Model =>
-  steps.reduce((model, step) => (step.verdict._ === "ok" ? step.verdict.model : model), modelCreated);
+  steps.reduce(
+    (model, step) => (step.verdict._ === "ok" ? step.verdict.model : model),
+    modelCreated,
+  );
 
 // ---- the fixture: a project with a key of each kind, in and out, for the laws that name a class
 
@@ -738,7 +824,12 @@ export const N = {
   Z: 100,
 } as const;
 
-const grant = (signer: number, target: number, kind: GrantKind): Move => ({ _: "grant", signer, target, kind });
+const grant = (signer: number, target: number, kind: GrantKind): Move => ({
+  _: "grant",
+  signer,
+  target,
+  kind,
+});
 
 /** The moves that build the fixture: every key in. */
 const GRANTS: ReadonlyArray<Move> = [
@@ -792,7 +883,12 @@ export const fold = (ctx: Ctx, from: Fixture | undefined, moves: ReadonlyArray<M
       );
     }
 
-    return { ctx, project: applied.success, model: verdict.model, signed: [...fixture.signed, signed] };
+    return {
+      ctx,
+      project: applied.success,
+      model: verdict.model,
+      signed: [...fixture.signed, signed],
+    };
   }, start);
 };
 
@@ -800,7 +896,8 @@ export const fold = (ctx: Ctx, from: Fixture | undefined, moves: ReadonlyArray<M
 export const liveFixture = (scene: Scene): Fixture => fold(contextFor(scene), undefined, GRANTS);
 
 /** The fixture after its three revokes. */
-export const finalFixture = (scene: Scene): Fixture => fold(contextFor(scene), liveFixture(scene), REVOKES);
+export const finalFixture = (scene: Scene): Fixture =>
+  fold(contextFor(scene), liveFixture(scene), REVOKES);
 
 /** The key numbers that are in, and out, for a model. */
 export const livesIn = (model: Model): ReadonlyArray<number> =>
@@ -874,16 +971,23 @@ export const bookStep = (book: Book, item: Submitted): readonly [Expected, Book]
 
   const verdict = judge(book.model, item.move);
 
-  return verdict._ === "ok" ? keep(verdict.model) : [{ _: "refused", reason: verdict.reason }, book];
+  return verdict._ === "ok"
+    ? keep(verdict.model)
+    : [{ _: "refused", reason: verdict.reason }, book];
 };
 
 /** A history as values to submit: the scene's `created`, then each move. */
-export const submittedFor = (scene: Scene): { readonly ctx: Ctx; readonly items: ReadonlyArray<Submitted> } => {
+export const submittedFor = (
+  scene: Scene,
+): { readonly ctx: Ctx; readonly items: ReadonlyArray<Submitted> } => {
   const { ctx, steps } = historyFor(scene);
 
   return {
     ctx,
-    items: [{ signed: createdSigned(ctx), move: undefined }, ...steps.map(({ signed, move }) => ({ signed, move }))],
+    items: [
+      { signed: createdSigned(ctx), move: undefined },
+      ...steps.map(({ signed, move }) => ({ signed, move })),
+    ],
   };
 };
 
@@ -913,7 +1017,8 @@ export const flippedAnswer = (ctx: Ctx, model: Model, signed: Signed.Signed): Re
 };
 
 /** A key number no model of a history has used: above every row and every stranger. */
-const freshAfter = (model: Model, step: number): number => Math.max(6000, ...model.rows.map((row) => row.n)) + 1 + step;
+const freshAfter = (model: Model, step: number): number =>
+  Math.max(6000, ...model.rows.map((row) => row.n)) + 1 + step;
 
 /** A key of kind human that is in: one always is, since no key revokes itself. */
 const liveHuman = (model: Model, pick: number): number => {
@@ -964,7 +1069,9 @@ export const raceAt = (
         second: { _: "grant", signer, target: freshAfter(model, 1), kind: "hands" },
       };
     case "c3: two humans revoke each other": {
-      const other = model.rows.find((row) => row.out === undefined && row.kind === "human" && row.n !== signer)?.n;
+      const other = model.rows.find(
+        (row) => row.out === undefined && row.kind === "human" && row.n !== signer,
+      )?.n;
 
       if (other !== undefined) {
         return {
@@ -989,7 +1096,10 @@ export const raceAt = (
  * (r6): a value refused first whose same bytes become valid later. A fresh key grants a fresh key and is refused (`UnknownKey`); then a human key that is in
  * grants the fresh key as a human; then the first value, byte for byte, is valid.
  */
-export const refusedThenValid = (model: Model, pick: number): { readonly early: Move; readonly enabler: Move } => {
+export const refusedThenValid = (
+  model: Model,
+  pick: number,
+): { readonly early: Move; readonly enabler: Move } => {
   const signer = liveHuman(model, pick);
   const newcomer = freshAfter(model, 0);
 

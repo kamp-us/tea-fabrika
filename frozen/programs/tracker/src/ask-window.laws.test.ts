@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+
 import { defineMachine, type Machine as TeaMachine, type Reducer } from "@demlik/tea";
 import {
   arbConstantMsg,
@@ -10,10 +11,17 @@ import {
   type Step,
 } from "@demlik/tea/pbt";
 import type { MsgOf } from "@kampus/fabrika-old";
-import { type AskShown, askShownOf, AskCommand, blindDraw, sealAsk } from "@kampus/pipeline/tickets/ask";
+import {
+  type AskShown,
+  askShownOf,
+  AskCommand,
+  blindDraw,
+  sealAsk,
+} from "@kampus/pipeline/tickets/ask";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+
 import { DRAFT, NONE, NOW, PICKS, policyFor } from "../../../fixtures/ask-desk/cases.ts";
 import { askMachine, askView } from "./ask-window.tsx";
 
@@ -40,9 +48,10 @@ let ASKS: readonly AskShown[] = [];
 // A blind ask is a step's: an approve ask is never drawn blind (review 2, medium 2).
 const seal = (rec: unknown, picks: typeof PICKS, ask: string, hidden: boolean) =>
   Effect.runPromise(
-    sealAsk({ ...DRAFT, ask, rec, picks, ...(hidden ? { for: "step" } : {}) }, policyFor(ask, hidden, blindDraw)).pipe(
-      Effect.map(askShownOf),
-    ),
+    sealAsk(
+      { ...DRAFT, ask, rec, picks, ...(hidden ? { for: "step" } : {}) },
+      policyFor(ask, hidden, blindDraw),
+    ).pipe(Effect.map(askShownOf)),
   );
 
 beforeAll(async () => {
@@ -93,7 +102,8 @@ const table = (): MsgArbitraryTable<Msg> => ({
 
 const OPTS = { numRuns: 150, seed: 119120 };
 
-const savesOf = (step: AskStep) => step.cmds.flatMap((c) => (c.type === "save" ? [c as Record<string, unknown>] : []));
+const savesOf = (step: AskStep) =>
+  step.cmds.flatMap((c) => (c.type === "save" ? [c as Record<string, unknown>] : []));
 
 const tookRec = (ask: AskShown) =>
   ask.shows.rec._tag === "pick" ? "shown" : ask.shows.rec._tag === "hidden" ? "hidden" : "none";
@@ -105,7 +115,11 @@ interface Law {
   readonly check: (machine: Machine) => void;
 }
 
-const every = (name: string, law: (step: AskStep) => boolean | string, prefix: readonly Msg[] = []): Law => ({
+const every = (
+  name: string,
+  law: (step: AskStep) => boolean | string,
+  prefix: readonly Msg[] = [],
+): Law => ({
   name,
   check: (machine) => {
     for (const ask of ASKS) {
@@ -227,70 +241,79 @@ const choiceNotes = every(
  * Property 12: only an accepted answer advances. While a save is out, no second save goes and the
  * editor stays saving; a failed save keeps the ask and the draft, and says why.
  */
-const onlyAccepted = every("only an accepted save advances, and a failed one keeps the draft", (step) => {
-  const { prev, msg, next } = step;
+const onlyAccepted = every(
+  "only an accepted save advances, and a failed one keeps the draft",
+  (step) => {
+    const { prev, msg, next } = step;
 
-  if (prev.editor._tag !== "saving" || msg.type === "show") {
-    return true;
-  }
+    if (prev.editor._tag !== "saving" || msg.type === "show") {
+      return true;
+    }
 
-  if (msg.type === "save_ok") {
-    return next.editor._tag === "reading" && step.cmds.some((c) => c.type === "answered");
-  }
+    if (msg.type === "save_ok") {
+      return next.editor._tag === "reading" && step.cmds.some((c) => c.type === "answered");
+    }
 
-  if (msg.type === "save_err") {
-    return JSON.stringify(next.editor) !== JSON.stringify(prev.draft ?? { _tag: "reading" })
-      ? "a failed save dropped the draft"
-      : next.ask === prev.ask && next.failure === "The ask was withdrawn";
-  }
+    if (msg.type === "save_err") {
+      return JSON.stringify(next.editor) !== JSON.stringify(prev.draft ?? { _tag: "reading" })
+        ? "a failed save dropped the draft"
+        : next.ask === prev.ask && next.failure === "The ask was withdrawn";
+    }
 
-  if (savesOf(step).length > 0) {
-    return "a second save went while one was out";
-  }
+    if (savesOf(step).length > 0) {
+      return "a second save went while one was out";
+    }
 
-  return next.editor._tag === "saving" || "the editor left saving before the answer came back";
-});
+    return next.editor._tag === "saving" || "the editor left saving before the answer came back";
+  },
+);
 
 /**
  * Property 16: time on screen counts only while focused, active and visible, never runs back,
  * and the evidence parts opened keep their order. A new ask starts its own count.
  */
-const focusedTime = every("time counts only while focused, and openings keep their order", (step) => {
-  const { prev, msg, next } = step;
+const focusedTime = every(
+  "time counts only while focused, and openings keep their order",
+  (step) => {
+    const { prev, msg, next } = step;
 
-  if (msg.type === "show" && next.ask.ask !== prev.ask.ask) {
-    return (next.took.ms === 0 && next.took.opened.length === 0) || "a new ask kept the old count";
-  }
+    if (msg.type === "show" && next.ask.ask !== prev.ask.ask) {
+      return (
+        (next.took.ms === 0 && next.took.opened.length === 0) || "a new ask kept the old count"
+      );
+    }
 
-  if (next.took.ms < prev.took.ms) {
-    return "the time on screen ran back";
-  }
+    if (next.took.ms < prev.took.ms) {
+      return "the time on screen ran back";
+    }
 
-  const clock = prev.clock;
-  const counting = clock !== undefined && clock.focused && clock.active && clock.visible;
+    const clock = prev.clock;
+    const counting = clock !== undefined && clock.focused && clock.active && clock.visible;
 
-  if (!counting && next.took.ms !== prev.took.ms) {
-    return "time counted while out of focus";
-  }
+    if (!counting && next.took.ms !== prev.took.ms) {
+      return "time counted while out of focus";
+    }
 
-  const kept = next.took.opened.slice(0, prev.took.opened.length);
+    const kept = next.took.opened.slice(0, prev.took.opened.length);
 
-  if (JSON.stringify(kept) !== JSON.stringify(prev.took.opened)) {
-    return "the openings changed order";
-  }
+    if (JSON.stringify(kept) !== JSON.stringify(prev.took.opened)) {
+      return "the openings changed order";
+    }
 
-  // Only opening counts (review 2, low 2): closing the evidence again adds nothing.
-  const closing = msg.type === "open" && msg.name === "evidence" && prev.evidence === true;
+    // Only opening counts (review 2, low 2): closing the evidence again adds nothing.
+    const closing = msg.type === "open" && msg.name === "evidence" && prev.evidence === true;
 
-  if (msg.type === "open" && !closing) {
-    return (
-      (next.took.opened.length === prev.took.opened.length + 1 && next.took.opened.at(-1) === msg.name) ||
-      "an opening was not recorded last"
-    );
-  }
+    if (msg.type === "open" && !closing) {
+      return (
+        (next.took.opened.length === prev.took.opened.length + 1 &&
+          next.took.opened.at(-1) === msg.name) ||
+        "an opening was not recorded last"
+      );
+    }
 
-  return next.took.opened.length === prev.took.opened.length || "an opening came from nowhere";
-});
+    return next.took.opened.length === prev.took.opened.length || "an opening came from nowhere";
+  },
+);
 
 /**
  * Property 17: the mark has three values. Pressing a mark sets it, pressing the selected one
@@ -378,7 +401,9 @@ const markThenTake = every(
       return true;
     }
 
-    const takes = (msg.type === "do" && msg.value._tag === "rec") || (msg.type === "pick" && msg.pick === rec.pick);
+    const takes =
+      (msg.type === "do" && msg.value._tag === "rec") ||
+      (msg.type === "pick" && msg.pick === rec.pick);
 
     if (!takes) {
       return true;
@@ -495,7 +520,11 @@ const withoutMark = <C extends { readonly needed?: boolean }>(cmd: C): C => {
   return rest as C;
 };
 
-const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly machine: Machine }[] = [
+const PLANTS: readonly {
+  readonly law: Law;
+  readonly mistake: string;
+  readonly machine: Machine;
+}[] = [
   {
     law: honestAnswers,
     mistake: "y reveals a hidden rec and takes it",
@@ -549,7 +578,9 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
         return [
           next,
           cmds.map((c) =>
-            c.type === "save" && c.answer._tag === "chose" ? { ...c, answer: { ...c.answer, note: "" } } : c,
+            c.type === "save" && c.answer._tag === "chose"
+              ? { ...c, answer: { ...c.answer, note: "" } }
+              : c,
           ),
         ];
       },
@@ -566,7 +597,10 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
     law: focusedTime,
     mistake: "time counts while the ask is out of focus",
     machine: plant({
-      tick: (s, m) => [{ ...s, took: { ...s.took, ms: s.took.ms + 1 }, clock: { ...s.clock!, at: m.now } }, []],
+      tick: (s, m) => [
+        { ...s, took: { ...s.took, ms: s.took.ms + 1 }, clock: { ...s.clock!, at: m.now } },
+        [],
+      ],
     }),
   },
   {
@@ -574,7 +608,9 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
     mistake: "pressing the selected mark sets false instead of clearing it",
     machine: plant({
       mark: (s, m) =>
-        s.needed === m.needed && s.editor._tag !== "saving" ? [{ ...s, needed: false }, []] : real.mark(s, m),
+        s.needed === m.needed && s.editor._tag !== "saving"
+          ? [{ ...s, needed: false }, []]
+          : real.mark(s, m),
     }),
   },
   {
@@ -643,7 +679,10 @@ const PLANTS: readonly { readonly law: Law; readonly mistake: string; readonly m
     machine: plant({
       do: (s, m) => {
         const [next, cmds] = real.do(s, m);
-        return [next, cmds.map((c) => (c.type === "save" && !("needed" in c) ? { ...c, needed: false } : c))];
+        return [
+          next,
+          cmds.map((c) => (c.type === "save" && !("needed" in c) ? { ...c, needed: false } : c)),
+        ];
       },
     }),
   },
@@ -773,7 +812,8 @@ const rowsWhileOpen = everyView(
     const rows = view.rows ?? [];
     const picks = model.ask.shows.picks;
     return (
-      (rows.length === picks.length && rows.every((r, i) => r.pick === picks[i]?.pick && r.does === picks[i]?.does)) ||
+      (rows.length === picks.length &&
+        rows.every((r, i) => r.pick === picks[i]?.pick && r.does === picks[i]?.does)) ||
       "the rows are not the ask's picks in order"
     );
   },
@@ -833,9 +873,12 @@ describe("the shared ask view's laws, design E (askView)", () => {
     law.check(drawn);
   });
 
-  it.each(VIEW_PLANTS.map((p) => [p.mistake, p] as const))("the planted mistake %s is caught", (_, { law, draw }) => {
-    expect(() => law.check(draw)).toThrow();
-  });
+  it.each(VIEW_PLANTS.map((p) => [p.mistake, p] as const))(
+    "the planted mistake %s is caught",
+    (_, { law, draw }) => {
+      expect(() => law.check(draw)).toThrow();
+    },
+  );
 
   // pinned: a law added without its plant, the class plants.test.ts caught for the lint rule
   // program-package-layout; the plan says each plant must make its property fail.
@@ -854,9 +897,12 @@ describe("the shared ask editor's laws (askMachine)", () => {
     law.check(askMachine);
   });
 
-  it.each(PLANTS.map((p) => [p.mistake, p] as const))("the planted mistake %s is caught", (_, { law, machine }) => {
-    expect(() => law.check(machine)).toThrow();
-  });
+  it.each(PLANTS.map((p) => [p.mistake, p] as const))(
+    "the planted mistake %s is caught",
+    (_, { law, machine }) => {
+      expect(() => law.check(machine)).toThrow();
+    },
+  );
 
   // pinned: a law added without its plant, the class plants.test.ts caught for the lint rule
   // program-package-layout; the plan says each plant must make its property fail.
@@ -944,44 +990,53 @@ const attentionTable: MsgArbitraryTable<AttentionMsg> = {
 
 // Generated clocks with two views of one ask guarantee overlapping time is exercised, followed
 // by arbitrary changes, leaves, reads and saves for both asks and both views.
-const attentionSequence = fc.tuple(now, fc.integer({ min: 1, max: 1_000_000 })).chain(([at, elapsed]) =>
-  arbMsgSequence(arbMsg(attentionTable, { weights: { change: 4 } }), {
-    prefix: [
-      ...(["ticket", "menu"] as const).map((view): AttentionMsg => ({
-        type: "change",
-        key: "117/a",
-        view,
-        now: at,
-        event: { type: "focus", value: true, now: at },
-      })),
-      { type: "read", key: "117/a", view: "ticket", now: at + elapsed },
-    ],
-    maxLength: 40,
-    size: "max",
-  }),
-);
+const attentionSequence = fc
+  .tuple(now, fc.integer({ min: 1, max: 1_000_000 }))
+  .chain(([at, elapsed]) =>
+    arbMsgSequence(arbMsg(attentionTable, { weights: { change: 4 } }), {
+      prefix: [
+        ...(["ticket", "menu"] as const).map((view): AttentionMsg => ({
+          type: "change",
+          key: "117/a",
+          view,
+          now: at,
+          event: { type: "focus", value: true, now: at },
+        })),
+        { type: "read", key: "117/a", view: "ticket", now: at + elapsed },
+      ],
+      maxLength: 40,
+      size: "max",
+    }),
+  );
 
 const everyAttention = (name: string, law: (step: AttentionStep) => boolean | string) => ({
   name,
-  check: (machine: AttentionMachine) => propertyInvariant(machine, undefined, attentionSequence, law, OPTS),
+  check: (machine: AttentionMachine) =>
+    propertyInvariant(machine, undefined, attentionSequence, law, OPTS),
 });
 
 // P16: overlapping views share one clock; hidden, inactive and unfocused views add no time.
-const sharedTime = everyAttention("reading time counts once while any view is attentive", (step) => {
-  const { prev, msg, next } = step;
-  const before = prev.get(msg.key);
-  const after = next.get(msg.key);
+const sharedTime = everyAttention(
+  "reading time counts once while any view is attentive",
+  (step) => {
+    const { prev, msg, next } = step;
+    const before = prev.get(msg.key);
+    const after = next.get(msg.key);
 
-  if (after === undefined) {
-    return true;
-  }
+    if (after === undefined) {
+      return true;
+    }
 
-  const counting = [...(before?.views.values() ?? [])].some((v) => v.focused && v.active && v.visible);
-  const elapsed = before !== undefined && counting ? Math.max(0, msg.now - before.at) : 0;
-  return (
-    (after.took.ms === (before?.took.ms ?? 0) + elapsed && after.at === msg.now) || "reading time counted incorrectly"
-  );
-});
+    const counting = [...(before?.views.values() ?? [])].some(
+      (v) => v.focused && v.active && v.visible,
+    );
+    const elapsed = before !== undefined && counting ? Math.max(0, msg.now - before.at) : 0;
+    return (
+      (after.took.ms === (before?.took.ms ?? 0) + elapsed && after.at === msg.now) ||
+      "reading time counted incorrectly"
+    );
+  },
+);
 
 const orderedOpenings = everyAttention("only openings append, in the order they arrive", (step) => {
   const { prev, msg, next } = step;
@@ -994,7 +1049,8 @@ const orderedOpenings = everyAttention("only openings append, in the order they 
 
   const event = msg.type === "change" ? msg.event : undefined;
   const opening =
-    event?.type === "open" && (event.name !== "evidence" || before?.views.get(msg.view)?.evidence !== true);
+    event?.type === "open" &&
+    (event.name !== "evidence" || before?.views.get(msg.view)?.evidence !== true);
   const expected = [...(before?.took.opened ?? []), ...(opening ? [event.name] : [])];
   return JSON.stringify(after.took.opened) === JSON.stringify(expected) || "openings changed";
 });
@@ -1008,68 +1064,77 @@ const sameView = (a: AttentionView | undefined, b: AttentionView | undefined) =>
     a.visible === b.visible &&
     a.evidence === b.evidence);
 
-const viewAttention = everyAttention("each view keeps its flags, and leaving stops its clock", (step) => {
-  const { prev, msg, next } = step;
-  const before = prev.get(msg.key)?.views ?? new Map<string, AttentionView>();
-  const after = next.get(msg.key)?.views;
+const viewAttention = everyAttention(
+  "each view keeps its flags, and leaving stops its clock",
+  (step) => {
+    const { prev, msg, next } = step;
+    const before = prev.get(msg.key)?.views ?? new Map<string, AttentionView>();
+    const after = next.get(msg.key)?.views;
 
-  if (after === undefined) {
-    return true;
-  }
-
-  for (const [view, flags] of before) {
-    if (view !== msg.view && !sameView(after.get(view), flags)) {
-      return "another view changed";
+    if (after === undefined) {
+      return true;
     }
-  }
 
-  const old = before.get(msg.view);
+    for (const [view, flags] of before) {
+      if (view !== msg.view && !sameView(after.get(view), flags)) {
+        return "another view changed";
+      }
+    }
 
-  if (msg.type === "change") {
-    const expected = { ...(old ?? { focused: false, active: true, visible: true, evidence: false }) };
-    const event = msg.event;
+    const old = before.get(msg.view);
 
-    if (event.type === "open") {
-      if (event.name === "evidence") {
-        expected.evidence = !expected.evidence;
+    if (msg.type === "change") {
+      const expected = {
+        ...(old ?? { focused: false, active: true, visible: true, evidence: false }),
+      };
+      const event = msg.event;
+
+      if (event.type === "open") {
+        if (event.name === "evidence") {
+          expected.evidence = !expected.evidence;
+        }
+      } else {
+        expected[event.type === "focus" ? "focused" : event.type] = event.value;
+      }
+
+      if (!sameView(after.get(msg.view), expected)) {
+        return "view flags changed incorrectly";
       }
     } else {
-      expected[event.type === "focus" ? "focused" : event.type] = event.value;
+      const expected = msg.type === "leave" && old !== undefined ? { ...old, focused: false } : old;
+
+      if (!sameView(after.get(msg.view), expected)) {
+        return "leaving lost evidence or kept focus";
+      }
     }
 
-    if (!sameView(after.get(msg.view), expected)) {
-      return "view flags changed incorrectly";
+    return (
+      after.size === before.size + (msg.type === "change" && old === undefined ? 1 : 0) ||
+      "a view was invented or lost"
+    );
+  },
+);
+
+const askLifetimes = everyAttention(
+  "only a change starts an ask, and saving forgets only that ask",
+  (step) => {
+    const { prev, msg, next, cmds } = step;
+
+    for (const [key, record] of prev) {
+      if (key !== msg.key && !isDeepStrictEqual(next.get(key), record)) {
+        return "another ask changed";
+      }
     }
-  } else {
-    const expected = msg.type === "leave" && old !== undefined ? { ...old, focused: false } : old;
 
-    if (!sameView(after.get(msg.view), expected)) {
-      return "leaving lost evidence or kept focus";
-    }
-  }
-
-  return (
-    after.size === before.size + (msg.type === "change" && old === undefined ? 1 : 0) || "a view was invented or lost"
-  );
-});
-
-const askLifetimes = everyAttention("only a change starts an ask, and saving forgets only that ask", (step) => {
-  const { prev, msg, next, cmds } = step;
-
-  for (const [key, record] of prev) {
-    if (key !== msg.key && !isDeepStrictEqual(next.get(key), record)) {
-      return "another ask changed";
-    }
-  }
-
-  const kept = msg.type !== "saved" && (prev.has(msg.key) || msg.type === "change");
-  return (
-    (next.has(msg.key) === kept &&
-      next.size === prev.size - Number(prev.has(msg.key)) + Number(kept) &&
-      cmds.length === 0) ||
-    "an ask started or survived at the wrong time"
-  );
-});
+    const kept = msg.type !== "saved" && (prev.has(msg.key) || msg.type === "change");
+    return (
+      (next.has(msg.key) === kept &&
+        next.size === prev.size - Number(prev.has(msg.key)) + Number(kept) &&
+        cmds.length === 0) ||
+      "an ask started or survived at the wrong time"
+    );
+  },
+);
 
 const ATTENTION_LAWS = [sharedTime, orderedOpenings, viewAttention, askLifetimes];
 
@@ -1105,7 +1170,10 @@ const ATTENTION_PLANTS = [
       change: (model, msg) => {
         const [next, cmds] = attentionMachine.update.change(model, msg);
         const record = next.get(msg.key)!;
-        return [new Map(next).set(msg.key, { ...record, took: { ...record.took, opened: [] } }), cmds];
+        return [
+          new Map(next).set(msg.key, { ...record, took: { ...record.took, opened: [] } }),
+          cmds,
+        ];
       },
     }),
   },
@@ -1133,9 +1201,13 @@ const statusSequence = fc.string().chain((text) =>
   }),
 );
 
-const everyStatus = (name: string, law: (step: Step<Said, StatusMsg, never>) => boolean | string) => ({
+const everyStatus = (
+  name: string,
+  law: (step: Step<Said, StatusMsg, never>) => boolean | string,
+) => ({
   name,
-  check: (machine: StatusMachine) => propertyInvariant(machine, undefined, statusSequence, law, OPTS),
+  check: (machine: StatusMachine) =>
+    propertyInvariant(machine, undefined, statusSequence, law, OPTS),
 });
 
 // P24: the persistent status region announces every accepted save, including repeated words.
@@ -1163,7 +1235,8 @@ const STATUS_PLANTS = [
     law: freshAnnouncement,
     reason: "an announcement did not advance",
     machine: statusPlant({
-      say: (model, msg) => (model.said?.text === msg.text ? [model, []] : statusMachine.update.say(model, msg)),
+      say: (model, msg) =>
+        model.said?.text === msg.text ? [model, []] : statusMachine.update.say(model, msg),
     }),
   },
   {

@@ -1,9 +1,11 @@
 import { homedir } from "node:os";
+
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { runEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { cutKeys } from "@kampus/fabrika-old/agents/trace";
 import { Context, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runChild } from "../../child.ts";
 import type { Checked } from "../../tickets/ticket.ts";
 import { NOT_STARTED, tidyPaths, whyRed } from "../mutation/stryker.ts";
@@ -60,7 +62,11 @@ type Did = {
 
 /** Every command's result as one: any not run is not run, else any red is red. Pure. */
 const worst = (did: readonly Did[]): Checked["result"] =>
-  did.some((d) => d.result === "not_run") ? "not_run" : did.some((d) => d.result === "red") ? "red" : "green";
+  did.some((d) => d.result === "not_run")
+    ? "not_run"
+    : did.some((d) => d.result === "red")
+      ? "red"
+      : "green";
 
 /** Text that goes on a public ticket: the copy as `.`, the home as `~`, and no key. Pure. */
 export const publicText = (text: string, folders: readonly string[] = []): string =>
@@ -118,7 +124,9 @@ const checksAt = (setup: CheckSetup, head: string) =>
     const one = (command: Command) =>
       Effect.gen(function* () {
         const said = command.join(" ");
-        const reports = yield* Effect.result(fs.makeTempDirectoryScoped({ prefix: "checks-report-" }));
+        const reports = yield* Effect.result(
+          fs.makeTempDirectoryScoped({ prefix: "checks-report-" }),
+        );
 
         if (reports._tag === "Failure") {
           return {
@@ -134,7 +142,9 @@ const checksAt = (setup: CheckSetup, head: string) =>
         const [took, exited] = yield* Effect.timed(
           Effect.gen(function* () {
             const first = yield* once(words);
-            return Option.isSome(first) && NOT_STARTED.has(first.value.code) ? yield* once(words) : first;
+            return Option.isSome(first) && NOT_STARTED.has(first.value.code)
+              ? yield* once(words)
+              : first;
           }),
         );
         const ms = Math.round(Duration.toMillis(took));

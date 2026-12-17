@@ -3,9 +3,21 @@ import { describe, expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
 import * as Str from "effect/String";
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../Id.test-support.ts";
 import * as Id from "../Id.ts";
-import { A, BRAIN, brain, first, from, INTERRUPTED, manager, storage, watcher, W } from "./Process.test-support.ts";
+import {
+  A,
+  BRAIN,
+  brain,
+  first,
+  from,
+  INTERRUPTED,
+  manager,
+  storage,
+  watcher,
+  W,
+} from "./Process.test-support.ts";
 import { Activity, canRestart, Dead, ProcessEvent, recoverActivity, State } from "./Process.ts";
 import { ProcessManager } from "./ProcessManager.ts";
 
@@ -15,7 +27,9 @@ import { ProcessManager } from "./ProcessManager.ts";
 const unboundedJson = Arbitrary.schema(
   Schema.Int.check(Schema.isBetween({ minimum: -2_147_483_648, maximum: 2_147_483_647 })),
 ).pipe(
-  Arbitrary.map((seed) => Schema.decodeUnknownSync(Schema.Json)(fc.sample(fc.jsonValue(), { seed, numRuns: 1 })[0])),
+  Arbitrary.map((seed) =>
+    Schema.decodeUnknownSync(Schema.Json)(fc.sample(fc.jsonValue(), { seed, numRuns: 1 })[0]),
+  ),
 );
 
 const text = Schema.NonEmptyString.check(Schema.isMaxLength(40));
@@ -84,7 +98,9 @@ describe("p79, inclusive restart window", () => {
     "plant, timestamp order matters: permuting recorded restarts cannot change the answer",
     [Schema.Array(nat(10_000)).check(Schema.isMaxLength(40))],
     ([times]) => {
-      expect(canRestart(times, 10_000, 1_000, 3)).toBe(canRestart([...times].reverse(), 10_000, 1_000, 3));
+      expect(canRestart(times, 10_000, 1_000, 3)).toBe(
+        canRestart([...times].reverse(), 10_000, 1_000, 3),
+      );
     },
     options,
   );
@@ -112,7 +128,9 @@ describe("p79, saved activity is not a crash detector", () => {
     ([generated]) => {
       for (const process of [A, generated]) {
         const saved = Activity.cases.idle.make({ process });
-        expect(Result.getOrThrow(recoverActivity(JSON.parse(JSON.stringify(saved))))).toEqual(saved);
+        expect(Result.getOrThrow(recoverActivity(JSON.parse(JSON.stringify(saved))))).toEqual(
+          saved,
+        );
       }
     },
     options,
@@ -137,7 +155,12 @@ describe("p79, saved activity is not a crash detector", () => {
     },
     options,
   );
-  const corrupt = [null, {}, { _tag: "idle", process: "counter:1" }, { _tag: "stepping", process: A }];
+  const corrupt = [
+    null,
+    {},
+    { _tag: "idle", process: "counter:1" },
+    { _tag: "stepping", process: A },
+  ];
   it.prop(
     "plant, reset corrupt saved state: corrupt activity fails closed",
     [unboundedJson.pipe(Arbitrary.filter((value) => !Schema.is(Activity)(value)))],
@@ -165,7 +188,10 @@ describe("T540, fabrika/ process UUIDv7 refusals", () => {
         version: Schema.Literals([...alphabet].filter((char) => !Str.includes(char)("ef"))),
         variant: Schema.Literals([...alphabet].filter((char) => !Str.includes(char)("89abrstv"))),
         first: Schema.Literals([...Str.slice(8)(alphabet)]),
-        length: Schema.Union([nat(25), Schema.Int.check(Schema.isBetween({ minimum: 27, maximum: 52 }))]),
+        length: Schema.Union([
+          nat(25),
+          Schema.Int.check(Schema.isBetween({ minimum: 27, maximum: 52 })),
+        ]),
         char: Schema.String.check(Schema.isPattern(/^[^0-9a-hjkmnp-tv-z]$/u)),
         position: nat(25),
         prefix: Schema.String.check(Schema.makeFilter((prefix) => prefix !== "process")),
@@ -205,8 +231,21 @@ describe("p80, supplied policy events", () => {
       ] as const) {
         const down = { process: p, ...s };
         expect(Schema.is(ProcessEvent)({ _tag: "down", ...down })).toBe(true);
-        expect(Schema.is(ProcessEvent)({ _tag: "down", process: p, reason: s.reason, crashes: s.crashes })).toBe(false);
-        expect(Schema.is(State)({ _tag: "down", ...down, code: { program: "counter", hash: "build-a" } })).toBe(true);
+        expect(
+          Schema.is(ProcessEvent)({
+            _tag: "down",
+            process: p,
+            reason: s.reason,
+            crashes: s.crashes,
+          }),
+        ).toBe(false);
+        expect(
+          Schema.is(State)({
+            _tag: "down",
+            ...down,
+            code: { program: "counter", hash: "build-a" },
+          }),
+        ).toBe(true);
         expect(
           Schema.is(State)({
             _tag: "down",
@@ -306,16 +345,18 @@ describe("p80, supplied policy events", () => {
       const store = storage();
 
       return Effect.gen(function* () {
-        yield* ProcessManager.use((p) => p.start(first(), from())).pipe(Effect.provide(manager(store, brain())));
+        yield* ProcessManager.use((p) => p.start(first(), from())).pipe(
+          Effect.provide(manager(store, brain())),
+        );
         const before = store.rows();
 
         for (const [caller, reason] of [
           [brain(), "alive"],
           [watcher(W), "not_parent"],
         ] as const) {
-          const answer = yield* ProcessManager.use((p) => Effect.result(p.down(A, supplied, from()))).pipe(
-            Effect.provide(manager(store, caller)),
-          );
+          const answer = yield* ProcessManager.use((p) =>
+            Effect.result(p.down(A, supplied, from())),
+          ).pipe(Effect.provide(manager(store, caller)));
 
           expect(Result.isFailure(answer)).toBe(true);
 

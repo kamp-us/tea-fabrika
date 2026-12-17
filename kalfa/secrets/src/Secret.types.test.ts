@@ -4,17 +4,23 @@
 // also runs under vitest by path and holds no value the types alone could give.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, type Redacted, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Secret from "./Secret.ts";
 import type * as Secrets from "./Secrets.ts";
 
-class MayFetch extends Context.Service<MayFetch, { readonly object: string }>()("@kalfa/secrets/types/MayFetch") {}
-
-class MayList extends Context.Service<MayList, { readonly object: string; readonly extra: number }>()(
-  "@kalfa/secrets/types/MayList",
+class MayFetch extends Context.Service<MayFetch, { readonly object: string }>()(
+  "@kalfa/secrets/types/MayFetch",
 ) {}
 
-class NoObject extends Context.Service<NoObject, { readonly label: string }>()("@kalfa/secrets/types/NoObject") {}
+class MayList extends Context.Service<
+  MayList,
+  { readonly object: string; readonly extra: number }
+>()("@kalfa/secrets/types/MayList") {}
+
+class NoObject extends Context.Service<NoObject, { readonly label: string }>()(
+  "@kalfa/secrets/types/NoObject",
+) {}
 
 class Anything extends Context.Service<Anything, unknown>()("@kalfa/secrets/types/Anything") {}
 

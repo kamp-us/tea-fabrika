@@ -2,11 +2,13 @@
 // runner, mailbox, checkpoint and in-memory SQLite, with the real ledger inside a Recorder. The
 // default world refuses a fresh letter at the door; `append: "send"` puts it in the inbox.
 import { DatabaseSync } from "node:sqlite";
+
 import { Machine } from "@demlik/tea/effect";
 import { Recorder } from "@kampus/vitest";
 import { Context, Effect, Function, Layer, Option, Result, Schema, Stream } from "effect";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
+
 import { Mailbox, ProcessManager, ProcessStore, Writer } from "../coordination/index.ts";
 import { processId } from "../Id.test-support.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
@@ -21,7 +23,15 @@ import type { Sql } from "../Sql.ts";
 import { Archive } from "../telemetry/Archive.ts";
 import { RecordManager } from "../telemetry/Records.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
-import { Alarm, CheckedWriter, type Incoming, type Loaded, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  type Loaded,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { workerExecution } from "./Execution.ts";
 import { Supervision } from "./internal/supervisor.ts";
 import { Step, stepper } from "./Program.ts";
@@ -144,7 +154,9 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
       return pure.step(model, msg);
     },
     fold: async (model, msg) =>
-      count.folds++ === options.refuseFold ? Step.cases.refused.make({ reason: "planted" }) : pure.fold(model, msg),
+      count.folds++ === options.refuseFold
+        ? Step.cases.refused.make({ reason: "planted" })
+        : pure.fold(model, msg),
     upgrade: async (saved) => ({ saved, ran: [] }),
     reply: async () => null,
   });
@@ -181,7 +193,9 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     Layer.succeed(Alarm, { set: () => Effect.void }),
     Layer.succeed(WatcherManager, { publish: () => Effect.void }),
     Layer.succeed(Recording, { flush: Effect.void }),
-    options.before === undefined ? Layer.empty : Layer.succeed(StepFault, { before: options.before }),
+    options.before === undefined
+      ? Layer.empty
+      : Layer.succeed(StepFault, { before: options.before }),
     Layer.effect(
       CheckedWriter,
       Mailbox.useSync((mailbox) => ({
@@ -207,15 +221,22 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
 
   const manager = Layer.effectDiscard(
     ProcessManager.use((m) =>
-      m.start(Start.cases.first.make({ id: "boot:counter:1", name: NAME, code: { program: "counter", hash: BUILD } }), {
-        by: "SHA256:brain",
-        for: "brain",
-        sentAt: "2026-11-08T00:00:00Z",
-        seen: 0,
-        parent: null,
-        traceId: TRACE,
-        build: BUILD,
-      }),
+      m.start(
+        Start.cases.first.make({
+          id: "boot:counter:1",
+          name: NAME,
+          code: { program: "counter", hash: BUILD },
+        }),
+        {
+          by: "SHA256:brain",
+          for: "brain",
+          sentAt: "2026-11-08T00:00:00Z",
+          seen: 0,
+          parent: null,
+          traceId: TRACE,
+          build: BUILD,
+        },
+      ),
     ).pipe(Effect.orDie),
   ).pipe(
     Layer.provideMerge(
@@ -266,8 +287,14 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
         ? ProgramRunner.layer(initial, { recovery, chunk: mailChunk.default })
         : ProgramRunner.withLoader(
             initial,
-            { load: (_name, build) => Effect.sync(() => ({ ...loaded, hash: measured.loadHash(build) })) },
-            { recovery: { ...recovery, accounting: measured.accounting }, chunk: mailChunk.default },
+            {
+              load: (_name, build) =>
+                Effect.sync(() => ({ ...loaded, hash: measured.loadHash(build) })),
+            },
+            {
+              recovery: { ...recovery, accounting: measured.accounting },
+              chunk: mailChunk.default,
+            },
           );
     const built = yield* Layer.build(layer.pipe(Layer.provide(Layer.succeedContext(context))));
 
@@ -275,8 +302,13 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
   });
 
   /** Saves the placings as accepted, then opens a runner, which folds every saved letter. */
-  const open = Effect.fnUntraced(function* (placed: ReadonlyArray<{ id: string; rev: number; pos: number }>) {
-    yield* store.save({ saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] }, placed);
+  const open = Effect.fnUntraced(function* (
+    placed: ReadonlyArray<{ id: string; rev: number; pos: number }>,
+  ) {
+    yield* store.save(
+      { saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] },
+      placed,
+    );
 
     const runner = yield* cold();
     yield* runner.open("watcher");
@@ -301,7 +333,10 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
   /** Saves a placing as an earlier life of this name accepted it, in its own process's rows. */
   const earlier = Effect.fnUntraced(function* (placing: { id: string; rev: number; pos: number }) {
     const life = yield* store.select(EARLIER);
-    yield* life.save({ saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] }, [placing]);
+    yield* life.save(
+      { saved: { v: 1, build: BUILD, model: { count: 0 }, after: 0 }, turn: null, cmds: [] },
+      [placing],
+    );
   });
 
   /** The name's current process state, as its manager reads it: `ended` keeps its exit reason. */
@@ -310,7 +345,9 @@ export const world = Effect.fnUntraced(function* (options: Options = {}) {
     .pipe(Effect.map((status) => status.state));
 
   /** The ids of every letter in the inbox, in order. */
-  const inbox = Stream.runCollect(mailbox.receive(NAME, 0)).pipe(Effect.map(Arr.map((letter) => letter.id)));
+  const inbox = Stream.runCollect(mailbox.receive(NAME, 0)).pipe(
+    Effect.map(Arr.map((letter) => letter.id)),
+  );
 
   const savedRecovery = recoveryStore(sql, { ...recovery, schema: Supervision }).load;
   const savedJournal = savedRecovery.pipe(Effect.map((saved) => saved?.journal._tag));

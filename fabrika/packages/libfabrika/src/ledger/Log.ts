@@ -8,6 +8,7 @@
  */
 import { DateTime, Effect, Schema } from "effect";
 import * as Str from "effect/String";
+
 import { ParentText, Rev } from "../Rev.ts";
 
 export {
@@ -28,7 +29,9 @@ export {
  */
 export const TraceId = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{32}$/),
-  Schema.makeFilter((traceId) => traceId !== Str.repeat(32)("0"), { expected: "a nonzero W3C trace id" }),
+  Schema.makeFilter((traceId) => traceId !== Str.repeat(32)("0"), {
+    expected: "a nonzero W3C trace id",
+  }),
 );
 
 const Text = Schema.NonEmptyString;
@@ -81,7 +84,9 @@ export type Line = typeof Line.Type;
  *
  * @category constructors
  */
-export const fromHere = Effect.fn(function* (from: Omit<Line, "_tag" | "body" | "sentAt" | "traceId">) {
+export const fromHere = Effect.fn(function* (
+  from: Omit<Line, "_tag" | "body" | "sentAt" | "traceId">,
+) {
   const span = yield* Effect.currentSpan;
   const sentAt = DateTime.formatIso(yield* DateTime.now);
 
@@ -105,7 +110,8 @@ export const lineFor = <A extends { readonly _tag: string } & Schema.JsonObject>
  *
  * @category converting
  */
-export const valueFor = (entry: Entry): Schema.Json => Object.assign({}, entry.body, { _tag: entry._tag });
+export const valueFor = (entry: Entry): Schema.Json =>
+  Object.assign({}, entry.body, { _tag: entry._tag });
 
 /**
  * Schema for one entry of the log: a line, with the stream and id it was appended under and the

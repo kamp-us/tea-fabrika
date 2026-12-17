@@ -100,24 +100,35 @@ The types are sketches. Effect Schema writes every `_tag`.
 
 ```ts
 // next/packages/libfabrika/src/tezgah/Workspace.ts: the wire contract any client reads (a new module).
-export const TileId = Id.make("tile");             // 0211; a tile is counted too: tezgah prints t<n>
+export const TileId = Id.make("tile"); // 0211; a tile is counted too: tezgah prints t<n>
 export const WorkspaceId = Id.make("workspace");
 export const CursorKey = Schema.String.check(Schema.isMaxLength(80)); // a stable key a view gives
 export const Tile = Schema.Struct({
   id: TileId,
-  n: Schema.Int,                       // printed as t<n> by tezgah only; nobody parses it
-  shows: ProcessName,                  // the registered name, "checklist:1" or "checklist:tile_01j..."
-  program: Schema.String,              // "fabrika/checklist": which window draws it
-  child: Schema.Boolean,               // tezgah started it, so a close stops it
+  n: Schema.Int, // printed as t<n> by tezgah only; nobody parses it
+  shows: ProcessName, // the registered name, "checklist:1" or "checklist:tile_01j..."
+  program: Schema.String, // "fabrika/checklist": which window draws it
+  child: Schema.Boolean, // tezgah started it, so a close stops it
   keep: Schema.Literals(["never", "failed", "always"]), // 0276, written now; P18 slice 4 acts on it
-  cursor: Schema.NullOr(CursorKey),    // S3; null: never focused, so land at the top
+  cursor: Schema.NullOr(CursorKey), // S3; null: never focused, so land at the top
 });
-type Layout = TileId | { readonly dir: "row" | "column"; readonly parts: ReadonlyArray<{ percent: number; inner: Layout }> };
+type Layout =
+  | TileId
+  | {
+      readonly dir: "row" | "column";
+      readonly parts: ReadonlyArray<{ percent: number; inner: Layout }>;
+    };
 export const Workspace = Schema.Struct({
-  id: WorkspaceId, n: Schema.Int, layout: LayoutSchema, focus: TileId,
-  recent: Schema.Array(TileId),        // newest first; C-b ; reads recent[1] (program guidelines G5)
+  id: WorkspaceId,
+  n: Schema.Int,
+  layout: LayoutSchema,
+  focus: TileId,
+  recent: Schema.Array(TileId), // newest first; C-b ; reads recent[1] (program guidelines G5)
 });
-export const TezgahView = Schema.Struct({ workspaces: Schema.Array(Workspace), tiles: Schema.Array(Tile) });
+export const TezgahView = Schema.Struct({
+  workspaces: Schema.Array(Workspace),
+  tiles: Schema.Array(Tile),
+});
 ```
 
 ```ts
@@ -137,14 +148,24 @@ export const fold: (w: Workspace, size: Size) => ReadonlySet<TileId>;
 const Via = Schema.TaggedUnion({ key: { keys: Schema.String }, click: {}, word: {}, palette: {} }); // the keybindings note's Via
 const Msg = Schema.Union([
   Schema.Struct({ type: Schema.Literal("attach"), workspace: Schema.Int, tile: TileId }), // a window's first look: makes workspace n if missing
-  Schema.Struct({ type: Schema.Literal("did"), does: Command, from: TileId, via: Via,
-    tile: Schema.optionalKey(TileId),                     // split: the new tile's id, minted by the window
-    to: Schema.optionalKey(TileId), cursor: Schema.optionalKey(Schema.NullOr(CursorKey)) }), // S3: focus
+  Schema.Struct({
+    type: Schema.Literal("did"),
+    does: Command,
+    from: TileId,
+    via: Via,
+    tile: Schema.optionalKey(TileId), // split: the new tile's id, minted by the window
+    to: Schema.optionalKey(TileId),
+    cursor: Schema.optionalKey(Schema.NullOr(CursorKey)),
+  }), // S3: focus
   // plus the runner's start_child and stop_child answers
 ]);
 const Model = Schema.Struct({
-  workspaces: Schema.Array(Workspace), tiles: Schema.Array(Tile), next: Schema.Int,
-  starting: Schema.Array(Schema.Struct({ tile: TileId, workspace: Schema.Int, at: TileId, dir: Dir, from: TileId })), // a split waits for its start
+  workspaces: Schema.Array(Workspace),
+  tiles: Schema.Array(Tile),
+  next: Schema.Int,
+  starting: Schema.Array(
+    Schema.Struct({ tile: TileId, workspace: Schema.Int, at: TileId, dir: Dir, from: TileId }),
+  ), // a split waits for its start
 });
 // refuse: "last_tile", "missing" (from or to is not on the workspace), "id_reused", "no_workspace".
 // cmds: [startChild, stopChild]; a split's tile enters the layout on start_child_ok, never before.
@@ -152,7 +173,11 @@ const Model = Schema.Struct({
 
 ```ts
 // next/packages/libfabrika/src/runtime/StartChild.ts gains OTP's terminate_child (S1).
-export const stopChild = Cmd.make("stop_child", { input: Schema.Struct({ name: ProcessName }), ok: Schema.Null, err: ["not_child", "noproc"] });
+export const stopChild = Cmd.make("stop_child", {
+  input: Schema.Struct({ name: ProcessName }),
+  ok: Schema.Null,
+  err: ["not_child", "noproc"],
+});
 // The start check is main's, not the desk's (amendment 15): processes/ChildrenLedger.ts's `judge`
 // checks the sender of `from.parent` with `StartProgram` on the fabrika (permissions/Model.ts).
 ```
@@ -223,27 +248,32 @@ What this records:
 The settled notes were checked first for each item. The lane goes on with each lean.
 
 **Where tezgah runs: one process per person, `tezgah:<person id>`, started by the brain at boot for the founder (65%).**
+
 - Why: tmux runs one server per user, and i3 and GNOME keep one session per user. Two people should not mirror each other's focus. 0277's mirroring is about one person's windows.
 - How the window finds it: the door already decodes `identity.person` on admit (`next/packages/libfabrika/src/transport/Handshake.ts:131`), but the `admitted` state drops it. S2a keeps it. The window then reads `processes/tezgah:<person>` and opens its view.
 - The doubt: two people might want to share one desk, as tmux attach does. Invites, in Tier 3, settle it. Switching later loses no fact.
 
 **What a new tile shows while there is no `fabsh`: a new `fabrika/checklist`, named `checklist:<tile id>` (60%).**
+
 - Why: W3 says the shell is "only the default process for a new tile". Until piece 3, the default is the one finished program. A fresh checklist works in full, so it is not a stub.
 - It is a constant beside the program, `NEW_TILE`, as the checklist's `LATE` is. It becomes the pack setting `tezgah.new` with P38 slice 5, and `fabsh` becomes its default.
 - Workspace 1's first tile shows `checklist:1`, the one the instance boots with. A start of that name answers `already_started`, as OTP's `whereis` does.
 - The doubt: an empty checklist per split may read as clutter.
 
 **A close asks y/n, and stops the tile's process when tezgah started it (70%).**
+
 - Why: this is tmux's `kill-pane? (y/n)`, and today's lesson in 0446. The words are the tile guidelines' assertive "close t2? (y/n)".
 - The stop is a new built-in, `stop_child`. It is OTP's `terminate_child` with `shutdown`, and it answers `not_child` for a name the requester did not start.
 - A tile showing a process tezgah did not start, such as `checklist:1`, closes at once and stops nothing.
 - The doubt: a durable program might be meant to outlive its tile. Its ledger keeps every letter either way.
 
 **A split with no room is refused in the window that asked, as tmux refuses it (75%).**
+
 - The window says "No room to split t1" in the polite region and sends nothing.
 - A smaller second window folds instead (S4, 0277).
 
 **Focus moves are optimistic now. 0167 and 0159 decide that.** The open parts of 0167 get these leans:
+
 - **Matching an answer to a move (75%):** a pending mutation is one letter, matched by its letter id. It is dropped once its reply has come and a view at or past the reply's revision has arrived.
 - **Offline (70%):** an offline window keeps its pending mutations. Its letters are already resent on redial.
 - **A jump back (70%):** it is not announced, since the tile guidelines say focus moves say nothing. The window records it as the client row `focus {letter, result: "overridden"}`.
@@ -253,6 +283,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 **The cursor (65%).** tezgah keeps it per tile. It is sent with the focus move that leaves the tile, as the `data-cursor` key of the element that had DOM focus. The checklist gives `item:<name>`.
 
 **The prefix key and bindings.**
+
 - The prefix is `ctrl+b`, from the glossary's `prefix` row.
 - The defaults are the table in "The shape" (80% on tmux's letters).
 - An unknown key after the prefix disarms the prefix silently and goes nowhere (75%).
@@ -267,6 +298,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 **Tile ids (70%).** The window mints a new tile's id and sends it in the split letter, the same way it mints letter ids. tezgah refuses a reused id with `id_reused`.
 
 **The look (S2b): B, 70%.** The S2b build builds design B only:
+
 - What B is: the tile guidelines' title bar with its wash, 0492's 4px divider, and the slate focus edge.
 - A and C stay as words in the S2b pull request, for the owner's pick:
   - A is tmux-plain: a 1px line and a lit edge.
@@ -275,6 +307,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 - If the owner picks A or C, it becomes its own change to `style.css` and `Layout.tsx`.
 
 **The Electron half waits on P19 slice 3 (70%).**
+
 - No Electron window client exists in `next/` today. The only Electron use is P19's launchd host check.
 - The desk's code is the shared window code: `client/`, and Tuval's `window/` and `dom/`. Nothing is built for the tab alone.
 - S5 runs the same suite in Electron.
@@ -304,6 +337,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 ## Show it running
 
 **What this container can run:**
+
 - It is Linux with no display server (`DISPLAY` is unset).
 - Playwright's Chromium is installed (`PLAYWRIGHT_BROWSERS_PATH` is set), so headless browser-tab shots and the e2e laws run here.
 - Electron 45.2.1 is in the lockfile and in the app's dependencies, but its binary was never downloaded: `node_modules/electron` has no `dist/` and no `path.txt`.
@@ -314,6 +348,7 @@ The settled notes were checked first for each item. The lane goes on with each l
 **How the shots are taken.** Browser shots come from the visual tests, run from the repo root as `SHOTS=<a temp folder under runs/> nice -n 15 pnpm exec vitest run --project next-visual <file>`, on the real `dev.ts` with its own temp `FABRIKA_HOME`. The app's old e2e runner script is gone on main; the `next-visual` project picks up every visual file (amendment 15). Shots come from `page.screenshot`, are attached and are never committed. Each one covers the five layouts, plus 0471's eight in both looks (200% zoom on the 2x2, the smallest tile, 400% reflow).
 
 **Shots per slice:**
+
 - **S2b** (`next/apps/fabrika/e2e/tezgah-frame.visual.test.ts`): one tile; after `C-b %`; after `C-b "`; the 2x2; 1024x700; the close ask; the refused split; the prefix line armed.
 - **S3** (`next/apps/fabrika/e2e/tezgah-focus.visual.test.ts`): focus on each tile of the 2x2; back on t1 with its cursor on a row; a second tab mirroring focus.
 - **S4** (`next/apps/fabrika/e2e/tezgah-fold.visual.test.ts`): the 2x2 in a second, smaller window at 1024x700 with strips; a strip reached by Tab, with its ring.
@@ -323,125 +358,125 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
 
 ## Files
 
-| File | Owner | Slice | Product lines expected |
-|---|---|---|---|
-| next/packages/libfabrika/src/access/StartRule.ts | build | S1 (deleted by amendment 15) | deleted |
-| next/packages/libfabrika/src/access/StartRule.laws.test.ts | tests | S1 (deleted by amendment 15) | tests |
-| next/packages/libfabrika/src/runtime/StartChild.ts | build | S1 | 35 |
-| next/packages/libfabrika/src/runtime/Runner.ts | build | S1 | 90 |
-| next/packages/libfabrika/src/runtime/StartChildTest.ts | tests | S1 | tests |
-| next/packages/libfabrika/src/node/StartChild.integration.test.ts | tests | S1 (amendment 15) | tests |
-| next/packages/libfabrika/src/processes/Children.ts | build | S1 | 20 |
-| next/packages/libfabrika/src/processes/ChildrenLedger.ts | build | S1 | 40 |
-| next/packages/libfabrika/src/processes/ChildrenTest.ts | tests | S1 | tests |
-| next/apps/fabrika/src/start-child.laws.integration.test.ts | tests | S1 | tests |
-| docs/plan/tier-1.md | build | S1, S2a, S2b, S3, S4, S5 | docs |
-| layer-rules.json | tests | S2a | tests |
-| boundary-rules.json | tests | S2a | tests |
-| pnpm-lock.yaml | tests | S2a | tests |
-| next/programs/tezgah/package.json | tests | S2a | tests |
-| next/programs/tezgah/tsconfig.json | tests | S2a | tests |
-| next/apps/fabrika/package.json | tests | S2a | tests |
-| next/programs/tezgah/README.md | build | S2a | docs |
-| .oxlintrc.json | tests | S2a | tests |
-| next/packages/libfabrika/package.json | tests | S2a | tests |
-| next/packages/libfabrika/src/tezgah/Workspace.ts | build | S2a | 130 |
-| next/packages/libfabrika/src/tezgah/Layout.ts | build | S2a, S3 | 320 |
-| next/packages/libfabrika/src/tezgah/Layout.laws.test.ts | tests | S2a, S3 | tests |
-| next/programs/tezgah/src/program.ts | build | S2a, S3 | 340 |
-| next/programs/tezgah/src/program.laws.test.ts | tests | S2a, S3 | tests |
-| next/programs/tezgah/src/RunnerTest.ts | tests | S2a | tests |
-| next/packages/libfabrika/src/client/Tezgah.ts | build | S2a, S3 | 190 |
-| next/packages/libfabrika/src/client/Tezgah.laws.test.ts | tests | S2a, S3 | tests |
-| next/packages/libfabrika/src/client/WindowMachine.ts | build | S2a, S3 | 230 |
-| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts | tests | S2a, S3 | tests |
-| next/packages/libfabrika/src/client/WindowStart.ts | build | S2a | 50 |
-| next/packages/libfabrika/src/client/WindowStart.laws.test.ts | tests | S2a | tests |
-| next/packages/libfabrika/src/client/Headless.ts | build | S2a | 10 |
-| next/packages/libfabrika/src/transport/Handshake.ts | build | S2a | 10 |
-| next/packages/libfabrika/src/transport/Handshake.laws.test.ts | tests | S2a | tests |
-| next/packages/libfabrika/src/cloudflare/runtime.ts | build | S2a | 25 |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | S2a | 10 |
-| next/packages/libfabrika/src/cloudflare/platform.ts | build | S2a | 15 |
-| next/apps/fabrika/src/brain.ts | build | S2a | 15 |
-| next/apps/fabrika/src/runtime.ts | build | S2a | 15 |
-| next/apps/fabrika/src/table.ts | build | S2a | 2 |
-| next/apps/fabrika/src/tezgah-runner.laws.integration.test.ts | tests | S2a | tests |
-| next/packages/libfabrika/src/client/Start.types.test.ts | tests | S2a | tests |
-| next/apps/fabrika/src/instance-one-file.integration.test.ts | tests | S2a | tests |
-| next/apps/fabrika/src/runtime.laws.integration.test.ts | tests | S2a | tests |
-| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts | tests | S2a | tests |
-| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts | tests | S2a | tests |
-| next/apps/fabrika/src/start-child.laws.integration.test.ts | tests | S2a | tests |
-| .glossary/TERMS.md | build | S2a, S3 | docs |
-| next/programs/tezgah/src/commands.ts | build | S2b, S3 | 80 |
-| next/programs/tezgah/src/commands.types.test.ts | tests | S2b | tests |
-| next/packages/libfabrika/src/client/Keys.ts | build | S2b, S3, S5 | 175 |
-| next/packages/libfabrika/src/client/Keys.laws.test.ts | tests | S2b, S5 | tests |
-| next/packages/libfabrika/src/client/Prefix.ts | build | S2b | 120 |
-| next/packages/libfabrika/src/client/Prefix.laws.test.ts | tests | S2b | tests |
-| next/packages/libfabrika/src/transport/ClientRows.ts | build | S2b, S3, S4 | 50 |
-| next/packages/tuval/src/window/main.tsx | build | S2b | 110 |
-| next/packages/tuval/src/window/Layout.tsx | build | S2b, S3, S4 | 300 |
-| next/packages/tuval/src/window/Layout.laws.test.ts | tests | S2b, S4 | tests |
-| next/packages/tuval/src/window/style.css | build | S2b, S4 | 100 |
-| next/packages/tuval/src/dom/keys.ts | build | S2b | 60 |
-| next/apps/fabrika/src/entry/browser.tsx | build | S2b | 15 |
-| next/apps/fabrika/src/entry/views.ts | build | S2b | 25 |
-| next/apps/fabrika/e2e/tezgah.test-support.ts | tests | S2b | tests |
-| next/apps/fabrika/e2e/tezgah-frame.visual.test.ts | tests | S2b | tests |
-| next/apps/fabrika/e2e/first-window.visual.test.ts | tests | S2b | tests |
-| .oxlintrc.json | tests | S2b | tests |
-| next/programs/tezgah/package.json | tests | S2b | tests |
-| next/apps/fabrika/e2e/client-protocol.test-support.ts | tests | S2b | tests |
-| next/programs/checklist/src/window.tsx | build | S3 | 6 |
-| next/apps/fabrika/e2e/tezgah-focus.visual.test.ts | tests | S3 | tests |
-| next/packages/libfabrika/src/tezgah/Fold.ts | build | S4 | 140 |
-| next/packages/libfabrika/src/tezgah/Fold.laws.test.ts | tests | S4 | tests |
-| next/apps/fabrika/e2e/tezgah-fold.visual.test.ts | tests | S4 | tests |
-| next/apps/fabrika/e2e/tezgah-electron.visual.test.ts | tests | S5 | tests |
+| File                                                              | Owner | Slice                        | Product lines expected |
+| ----------------------------------------------------------------- | ----- | ---------------------------- | ---------------------- |
+| next/packages/libfabrika/src/access/StartRule.ts                  | build | S1 (deleted by amendment 15) | deleted                |
+| next/packages/libfabrika/src/access/StartRule.laws.test.ts        | tests | S1 (deleted by amendment 15) | tests                  |
+| next/packages/libfabrika/src/runtime/StartChild.ts                | build | S1                           | 35                     |
+| next/packages/libfabrika/src/runtime/Runner.ts                    | build | S1                           | 90                     |
+| next/packages/libfabrika/src/runtime/StartChildTest.ts            | tests | S1                           | tests                  |
+| next/packages/libfabrika/src/node/StartChild.integration.test.ts  | tests | S1 (amendment 15)            | tests                  |
+| next/packages/libfabrika/src/processes/Children.ts                | build | S1                           | 20                     |
+| next/packages/libfabrika/src/processes/ChildrenLedger.ts          | build | S1                           | 40                     |
+| next/packages/libfabrika/src/processes/ChildrenTest.ts            | tests | S1                           | tests                  |
+| next/apps/fabrika/src/start-child.laws.integration.test.ts        | tests | S1                           | tests                  |
+| docs/plan/tier-1.md                                               | build | S1, S2a, S2b, S3, S4, S5     | docs                   |
+| layer-rules.json                                                  | tests | S2a                          | tests                  |
+| boundary-rules.json                                               | tests | S2a                          | tests                  |
+| pnpm-lock.yaml                                                    | tests | S2a                          | tests                  |
+| next/programs/tezgah/package.json                                 | tests | S2a                          | tests                  |
+| next/programs/tezgah/tsconfig.json                                | tests | S2a                          | tests                  |
+| next/apps/fabrika/package.json                                    | tests | S2a                          | tests                  |
+| next/programs/tezgah/README.md                                    | build | S2a                          | docs                   |
+| .oxlintrc.json                                                    | tests | S2a                          | tests                  |
+| next/packages/libfabrika/package.json                             | tests | S2a                          | tests                  |
+| next/packages/libfabrika/src/tezgah/Workspace.ts                  | build | S2a                          | 130                    |
+| next/packages/libfabrika/src/tezgah/Layout.ts                     | build | S2a, S3                      | 320                    |
+| next/packages/libfabrika/src/tezgah/Layout.laws.test.ts           | tests | S2a, S3                      | tests                  |
+| next/programs/tezgah/src/program.ts                               | build | S2a, S3                      | 340                    |
+| next/programs/tezgah/src/program.laws.test.ts                     | tests | S2a, S3                      | tests                  |
+| next/programs/tezgah/src/RunnerTest.ts                            | tests | S2a                          | tests                  |
+| next/packages/libfabrika/src/client/Tezgah.ts                     | build | S2a, S3                      | 190                    |
+| next/packages/libfabrika/src/client/Tezgah.laws.test.ts           | tests | S2a, S3                      | tests                  |
+| next/packages/libfabrika/src/client/WindowMachine.ts              | build | S2a, S3                      | 230                    |
+| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts    | tests | S2a, S3                      | tests                  |
+| next/packages/libfabrika/src/client/WindowStart.ts                | build | S2a                          | 50                     |
+| next/packages/libfabrika/src/client/WindowStart.laws.test.ts      | tests | S2a                          | tests                  |
+| next/packages/libfabrika/src/client/Headless.ts                   | build | S2a                          | 10                     |
+| next/packages/libfabrika/src/transport/Handshake.ts               | build | S2a                          | 10                     |
+| next/packages/libfabrika/src/transport/Handshake.laws.test.ts     | tests | S2a                          | tests                  |
+| next/packages/libfabrika/src/cloudflare/runtime.ts                | build | S2a                          | 25                     |
+| next/packages/libfabrika/src/cloudflare/bindings.ts               | build | S2a                          | 10                     |
+| next/packages/libfabrika/src/cloudflare/platform.ts               | build | S2a                          | 15                     |
+| next/apps/fabrika/src/brain.ts                                    | build | S2a                          | 15                     |
+| next/apps/fabrika/src/runtime.ts                                  | build | S2a                          | 15                     |
+| next/apps/fabrika/src/table.ts                                    | build | S2a                          | 2                      |
+| next/apps/fabrika/src/tezgah-runner.laws.integration.test.ts      | tests | S2a                          | tests                  |
+| next/packages/libfabrika/src/client/Start.types.test.ts           | tests | S2a                          | tests                  |
+| next/apps/fabrika/src/instance-one-file.integration.test.ts       | tests | S2a                          | tests                  |
+| next/apps/fabrika/src/runtime.laws.integration.test.ts            | tests | S2a                          | tests                  |
+| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts   | tests | S2a                          | tests                  |
+| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts | tests | S2a                          | tests                  |
+| next/apps/fabrika/src/start-child.laws.integration.test.ts        | tests | S2a                          | tests                  |
+| .glossary/TERMS.md                                                | build | S2a, S3                      | docs                   |
+| next/programs/tezgah/src/commands.ts                              | build | S2b, S3                      | 80                     |
+| next/programs/tezgah/src/commands.types.test.ts                   | tests | S2b                          | tests                  |
+| next/packages/libfabrika/src/client/Keys.ts                       | build | S2b, S3, S5                  | 175                    |
+| next/packages/libfabrika/src/client/Keys.laws.test.ts             | tests | S2b, S5                      | tests                  |
+| next/packages/libfabrika/src/client/Prefix.ts                     | build | S2b                          | 120                    |
+| next/packages/libfabrika/src/client/Prefix.laws.test.ts           | tests | S2b                          | tests                  |
+| next/packages/libfabrika/src/transport/ClientRows.ts              | build | S2b, S3, S4                  | 50                     |
+| next/packages/tuval/src/window/main.tsx                           | build | S2b                          | 110                    |
+| next/packages/tuval/src/window/Layout.tsx                         | build | S2b, S3, S4                  | 300                    |
+| next/packages/tuval/src/window/Layout.laws.test.ts                | tests | S2b, S4                      | tests                  |
+| next/packages/tuval/src/window/style.css                          | build | S2b, S4                      | 100                    |
+| next/packages/tuval/src/dom/keys.ts                               | build | S2b                          | 60                     |
+| next/apps/fabrika/src/entry/browser.tsx                           | build | S2b                          | 15                     |
+| next/apps/fabrika/src/entry/views.ts                              | build | S2b                          | 25                     |
+| next/apps/fabrika/e2e/tezgah.test-support.ts                      | tests | S2b                          | tests                  |
+| next/apps/fabrika/e2e/tezgah-frame.visual.test.ts                 | tests | S2b                          | tests                  |
+| next/apps/fabrika/e2e/first-window.visual.test.ts                 | tests | S2b                          | tests                  |
+| .oxlintrc.json                                                    | tests | S2b                          | tests                  |
+| next/programs/tezgah/package.json                                 | tests | S2b                          | tests                  |
+| next/apps/fabrika/e2e/client-protocol.test-support.ts             | tests | S2b                          | tests                  |
+| next/programs/checklist/src/window.tsx                            | build | S3                           | 6                      |
+| next/apps/fabrika/e2e/tezgah-focus.visual.test.ts                 | tests | S3                           | tests                  |
+| next/packages/libfabrika/src/tezgah/Fold.ts                       | build | S4                           | 140                    |
+| next/packages/libfabrika/src/tezgah/Fold.laws.test.ts             | tests | S4                           | tests                  |
+| next/apps/fabrika/e2e/tezgah-fold.visual.test.ts                  | tests | S4                           | tests                  |
+| next/apps/fabrika/e2e/tezgah-electron.visual.test.ts              | tests | S5                           | tests                  |
 
 `next/apps/fabrika/e2e/first-window.visual.test.ts` changes only where its tile's name moves from the bare registered name to `tileName`'s words. Its promises stay the same, and the test writer keeps each of its laws as strong as it is now.
 
 ## Laws
 
-| # | Law | Kind | Generator | Plant | Slice |
-|---|---|---|---|---|---|
-| L1 | (amendment 15) On real runners, a start a letter caused is started for any program when the letter's sender holds `owner`, `admin` or `member` on the fabrika, and refused `forbidden` with nothing written when it holds no row; no `StartGrant` is read either way, the answer keeps `Started`'s shape, and the `started` line names the sender as `member` | test | fc.commands: senders with a role drawn from owner, admin, member or none, any program, 200 runs | `Model`'s `start` drops `member`; `judge` lets a `Denied` through | S1 |
-| L2 | (amendment 15) The member checked is the sender of the start's `parent`, never the program that asked and never the requester's own recorded member: a sender with no row, or whose key was removed, is `forbidden` even for a program the requester's grant names, or when the requester's member holds `start` | test | fc.commands: letters from related, unrelated and removed senders, to boot requesters and to children a related sender started, 200 runs | `judge` reads the requester's member before the sender; `judge` reads `StartGrant` when the sender holds no row | S1 |
-| L3 | `stop_child` ends only the requester's own child, with `shutdown`, and writes `DOWN` to its watchers; another's name is `not_child`, an ended one `noproc` | test | fc.commands: starts and stops by three programs, 100 runs | skip the parent check | S1 |
-| L4 | `stop_child`'s refusals and `StartRefusal` decode by name in any client | type | type | widen a refusal to `string` | S1 |
-| L5 | After any sequence of splits and closes, `Layout.check` finds nothing: each tile once, parts sum to 100, no one-part split, directions alternate, focus and `recent` name only live tiles | test | fc.commands: split_right, split_down and close on random tiles, 300 runs | drop the settle after `remove` | S2a |
-| L6 | A split puts the new tile after the focused one with half its share, and focus moves to it, only after `start_child_ok` | test | fc.commands: splits with start answers in random order, 200 runs | add the tile before the start answers | S2a |
-| L7 | Closing the last tile is refused `last_tile` and changes nothing; a close sends focus to the next open tile in reading order | test | fc.commands: closes on layouts of 1 to 8 tiles, 200 runs | focus the first tile in place of the next | S2a |
-| L8 | A close of a tile tezgah started stops that process; a close of any other tile stops nothing | test | fc.commands: tiles started by tezgah or by the boot list, 100 runs | stop every closed tile's process | S2a |
-| L9 | A reused tile id, an unknown `from` or a missing workspace is refused with its reason and writes nothing | test | @demlik/tea/pbt.arbMsgSequence | accept a reused id | S2a |
-| L10 | A window started with a desk takes its tiles only from tezgah's view: a view change adds and removes tiles and opens each new one's process view; with no desk the given tiles stay | test | @demlik/tea/pbt.arbMsgSequence | keep a removed tile | S2a |
-| L11 | tezgah's view round-trips through `TezgahView` in the window | test | Effect Arbitrary: TezgahView | drop `child` from the encoder | S2a |
-| L12 | On the real local instance, a headless client admitted as the founder reads `tezgah:<person>`, attaches, splits twice, closes once, and sees each layout | test | scenario: real dev.ts and headless client, one founder | send the split to `tezgah:1` | S2a |
-| L13 | The prefix arms only the window it was pressed in; the next key resolves to one command; no Cmd but a record leaves before the command is known | test | fc.array: key events across two windows, 300 runs | send the prefix key to the brain | S2b |
-| L14 | `<prefix> <prefix>` passes the prefix key to the tile's content; an unknown key after the prefix disarms and goes nowhere; Escape disarms | test | fc.array: keys after the prefix, 200 runs | pass the unknown key to the tile | S2b |
-| L15 | A person's binding on a key the backend cannot have fails at load with its words; a default on one is never shipped to that backend | test | fc.constantFrom: each backend's cannot keys, default runs | warn in place of fail | S2b |
-| L16 | The router matches 0272's steps 1, 2 and 6 in order: platform keys are never taken, the prefix wins over a tile, the rest reaches the tile | test | scenario: one press per router step | try the tile before the prefix | S2b |
-| L17 | A close of a tezgah child asks `close t<n>? (y/n)`; n or Escape sends nothing; y sends one close | test | fc.array: key sequences after the close, 200 runs | close on any key | S2b |
-| L18 | A split that would leave a tile under 220x120 at this window's size is refused in the window, said politely, and nothing is sent | test | fc.record: window sizes and layouts, 300 runs | send the split anyway | S2b |
-| L19 | Every tezgah command is named `tezgah.<word>` and carries a word and a label | type | type | add a command with no word | S2b |
-| L20 | The markup has one `main`, one region per open tile named by `tileName` (program first, then t<n>), and `aria-current` only on the focused tile | test | fc.commands: layouts from splits and closes, 100 runs | name a region by its registered name | S2b |
-| L21 | In headless Chromium on the real brain: split right, split down, the close ask and close work by keys, and the layout matches tezgah's view | test | scenario: real dev.ts, one tab, one founder | draw from a fixed tile list | S2b |
-| L22 | The `tezgah` module imports only lower layers, and Tuval imports no brain module | lint | lint | import `client/` from `tezgah/` | S2b |
-| L23 | The window's model has no optimistic field: the drawn focus is always `optimisticState` of server state and pending mutations | type | type | store the focus beside the server state | S3 |
-| L24 | For any order of two windows' moves and server answers, each window's drawn focus is the server's once its mutations are answered, and a window whose move lost follows the server | test | @demlik/tea/pbt.arbMsgSequence | keep a mutation after its answer | S3 |
-| L25 | A focus key is drawn on the same step that reads it, before any frame from the brain | test | fc.array: focus keys with the link slow or down, 200 runs | wait for the view to move focus | S3 |
-| L26 | `neighbor` picks the tile with the most overlap on that side; `focus_next` follows reading order; `focus_last` goes to `recent[1]` | test | fc.commands: layouts and directions, 300 runs | pick by tile order in place of geometry | S3 |
-| L27 | tezgah applies moves in arrival order and never reads `sentAt` | test | fc.array: moves with shuffled sentAt, 200 runs | sort by sentAt | S3 |
-| L28 | Returning to a tile lands on its cursor key when the element is there, else at the top; a tile never focused lands at the top | test | scenario: real dev.ts, checklist rows as cursor keys | focus the tile's body every time | S3 |
-| L29 | A move the server overrode writes one client row `focus {result: "overridden"}`; a kept move writes `kept` | test | @demlik/tea/pbt.arbMsgSequence | write no row on a jump back | S3 |
-| L30 | Desk focus follows DOM focus by click and Tab, and DOM focus follows desk focus, in Chromium on the real brain | test | scenario: real dev.ts, two tabs on workspace 1 | move desk focus only on keys | S3 |
-| L31 | At any size and layout, the focused tile is never a strip, every open tile is at least 220x120, and strips are buttons named `open <program>, t<n>` | test | fc.record: sizes from 320x240 to 2560x1600 and layouts, 300 runs | fold the focused tile | S4 |
-| L32 | A fold is never sent to tezgah and never stored in the window's model | type | type | add folded tiles to the model | S4 |
-| L33 | Tab onto a strip shows its ring and moves no desk focus; Enter or a click focuses it, and it opens | test | scenario: real dev.ts, a 1024x700 tab beside a 1440x900 tab | move desk focus on Tab | S4 |
-| L34 | The Electron backend refuses a binding on Cmd-Q or Cmd-H at load and keeps F6 | test | fc.constantFrom: Electron's cannot keys, default runs | drop Electron's cannot list | S5 |
-| L35 | The S2b, S3 and S4 e2e laws pass in the Electron app on the real brain | test | scenario: real Electron app and dev.ts, one founder | run them in Chromium only | S5 |
+| #   | Law                                                                                                                                                                                                                                                                                                                                                           | Kind | Generator                                                                                                                               | Plant                                                                                                           | Slice |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----- |
+| L1  | (amendment 15) On real runners, a start a letter caused is started for any program when the letter's sender holds `owner`, `admin` or `member` on the fabrika, and refused `forbidden` with nothing written when it holds no row; no `StartGrant` is read either way, the answer keeps `Started`'s shape, and the `started` line names the sender as `member` | test | fc.commands: senders with a role drawn from owner, admin, member or none, any program, 200 runs                                         | `Model`'s `start` drops `member`; `judge` lets a `Denied` through                                               | S1    |
+| L2  | (amendment 15) The member checked is the sender of the start's `parent`, never the program that asked and never the requester's own recorded member: a sender with no row, or whose key was removed, is `forbidden` even for a program the requester's grant names, or when the requester's member holds `start`                                              | test | fc.commands: letters from related, unrelated and removed senders, to boot requesters and to children a related sender started, 200 runs | `judge` reads the requester's member before the sender; `judge` reads `StartGrant` when the sender holds no row | S1    |
+| L3  | `stop_child` ends only the requester's own child, with `shutdown`, and writes `DOWN` to its watchers; another's name is `not_child`, an ended one `noproc`                                                                                                                                                                                                    | test | fc.commands: starts and stops by three programs, 100 runs                                                                               | skip the parent check                                                                                           | S1    |
+| L4  | `stop_child`'s refusals and `StartRefusal` decode by name in any client                                                                                                                                                                                                                                                                                       | type | type                                                                                                                                    | widen a refusal to `string`                                                                                     | S1    |
+| L5  | After any sequence of splits and closes, `Layout.check` finds nothing: each tile once, parts sum to 100, no one-part split, directions alternate, focus and `recent` name only live tiles                                                                                                                                                                     | test | fc.commands: split_right, split_down and close on random tiles, 300 runs                                                                | drop the settle after `remove`                                                                                  | S2a   |
+| L6  | A split puts the new tile after the focused one with half its share, and focus moves to it, only after `start_child_ok`                                                                                                                                                                                                                                       | test | fc.commands: splits with start answers in random order, 200 runs                                                                        | add the tile before the start answers                                                                           | S2a   |
+| L7  | Closing the last tile is refused `last_tile` and changes nothing; a close sends focus to the next open tile in reading order                                                                                                                                                                                                                                  | test | fc.commands: closes on layouts of 1 to 8 tiles, 200 runs                                                                                | focus the first tile in place of the next                                                                       | S2a   |
+| L8  | A close of a tile tezgah started stops that process; a close of any other tile stops nothing                                                                                                                                                                                                                                                                  | test | fc.commands: tiles started by tezgah or by the boot list, 100 runs                                                                      | stop every closed tile's process                                                                                | S2a   |
+| L9  | A reused tile id, an unknown `from` or a missing workspace is refused with its reason and writes nothing                                                                                                                                                                                                                                                      | test | @demlik/tea/pbt.arbMsgSequence                                                                                                          | accept a reused id                                                                                              | S2a   |
+| L10 | A window started with a desk takes its tiles only from tezgah's view: a view change adds and removes tiles and opens each new one's process view; with no desk the given tiles stay                                                                                                                                                                           | test | @demlik/tea/pbt.arbMsgSequence                                                                                                          | keep a removed tile                                                                                             | S2a   |
+| L11 | tezgah's view round-trips through `TezgahView` in the window                                                                                                                                                                                                                                                                                                  | test | Effect Arbitrary: TezgahView                                                                                                            | drop `child` from the encoder                                                                                   | S2a   |
+| L12 | On the real local instance, a headless client admitted as the founder reads `tezgah:<person>`, attaches, splits twice, closes once, and sees each layout                                                                                                                                                                                                      | test | scenario: real dev.ts and headless client, one founder                                                                                  | send the split to `tezgah:1`                                                                                    | S2a   |
+| L13 | The prefix arms only the window it was pressed in; the next key resolves to one command; no Cmd but a record leaves before the command is known                                                                                                                                                                                                               | test | fc.array: key events across two windows, 300 runs                                                                                       | send the prefix key to the brain                                                                                | S2b   |
+| L14 | `<prefix> <prefix>` passes the prefix key to the tile's content; an unknown key after the prefix disarms and goes nowhere; Escape disarms                                                                                                                                                                                                                     | test | fc.array: keys after the prefix, 200 runs                                                                                               | pass the unknown key to the tile                                                                                | S2b   |
+| L15 | A person's binding on a key the backend cannot have fails at load with its words; a default on one is never shipped to that backend                                                                                                                                                                                                                           | test | fc.constantFrom: each backend's cannot keys, default runs                                                                               | warn in place of fail                                                                                           | S2b   |
+| L16 | The router matches 0272's steps 1, 2 and 6 in order: platform keys are never taken, the prefix wins over a tile, the rest reaches the tile                                                                                                                                                                                                                    | test | scenario: one press per router step                                                                                                     | try the tile before the prefix                                                                                  | S2b   |
+| L17 | A close of a tezgah child asks `close t<n>? (y/n)`; n or Escape sends nothing; y sends one close                                                                                                                                                                                                                                                              | test | fc.array: key sequences after the close, 200 runs                                                                                       | close on any key                                                                                                | S2b   |
+| L18 | A split that would leave a tile under 220x120 at this window's size is refused in the window, said politely, and nothing is sent                                                                                                                                                                                                                              | test | fc.record: window sizes and layouts, 300 runs                                                                                           | send the split anyway                                                                                           | S2b   |
+| L19 | Every tezgah command is named `tezgah.<word>` and carries a word and a label                                                                                                                                                                                                                                                                                  | type | type                                                                                                                                    | add a command with no word                                                                                      | S2b   |
+| L20 | The markup has one `main`, one region per open tile named by `tileName` (program first, then t<n>), and `aria-current` only on the focused tile                                                                                                                                                                                                               | test | fc.commands: layouts from splits and closes, 100 runs                                                                                   | name a region by its registered name                                                                            | S2b   |
+| L21 | In headless Chromium on the real brain: split right, split down, the close ask and close work by keys, and the layout matches tezgah's view                                                                                                                                                                                                                   | test | scenario: real dev.ts, one tab, one founder                                                                                             | draw from a fixed tile list                                                                                     | S2b   |
+| L22 | The `tezgah` module imports only lower layers, and Tuval imports no brain module                                                                                                                                                                                                                                                                              | lint | lint                                                                                                                                    | import `client/` from `tezgah/`                                                                                 | S2b   |
+| L23 | The window's model has no optimistic field: the drawn focus is always `optimisticState` of server state and pending mutations                                                                                                                                                                                                                                 | type | type                                                                                                                                    | store the focus beside the server state                                                                         | S3    |
+| L24 | For any order of two windows' moves and server answers, each window's drawn focus is the server's once its mutations are answered, and a window whose move lost follows the server                                                                                                                                                                            | test | @demlik/tea/pbt.arbMsgSequence                                                                                                          | keep a mutation after its answer                                                                                | S3    |
+| L25 | A focus key is drawn on the same step that reads it, before any frame from the brain                                                                                                                                                                                                                                                                          | test | fc.array: focus keys with the link slow or down, 200 runs                                                                               | wait for the view to move focus                                                                                 | S3    |
+| L26 | `neighbor` picks the tile with the most overlap on that side; `focus_next` follows reading order; `focus_last` goes to `recent[1]`                                                                                                                                                                                                                            | test | fc.commands: layouts and directions, 300 runs                                                                                           | pick by tile order in place of geometry                                                                         | S3    |
+| L27 | tezgah applies moves in arrival order and never reads `sentAt`                                                                                                                                                                                                                                                                                                | test | fc.array: moves with shuffled sentAt, 200 runs                                                                                          | sort by sentAt                                                                                                  | S3    |
+| L28 | Returning to a tile lands on its cursor key when the element is there, else at the top; a tile never focused lands at the top                                                                                                                                                                                                                                 | test | scenario: real dev.ts, checklist rows as cursor keys                                                                                    | focus the tile's body every time                                                                                | S3    |
+| L29 | A move the server overrode writes one client row `focus {result: "overridden"}`; a kept move writes `kept`                                                                                                                                                                                                                                                    | test | @demlik/tea/pbt.arbMsgSequence                                                                                                          | write no row on a jump back                                                                                     | S3    |
+| L30 | Desk focus follows DOM focus by click and Tab, and DOM focus follows desk focus, in Chromium on the real brain                                                                                                                                                                                                                                                | test | scenario: real dev.ts, two tabs on workspace 1                                                                                          | move desk focus only on keys                                                                                    | S3    |
+| L31 | At any size and layout, the focused tile is never a strip, every open tile is at least 220x120, and strips are buttons named `open <program>, t<n>`                                                                                                                                                                                                           | test | fc.record: sizes from 320x240 to 2560x1600 and layouts, 300 runs                                                                        | fold the focused tile                                                                                           | S4    |
+| L32 | A fold is never sent to tezgah and never stored in the window's model                                                                                                                                                                                                                                                                                         | type | type                                                                                                                                    | add folded tiles to the model                                                                                   | S4    |
+| L33 | Tab onto a strip shows its ring and moves no desk focus; Enter or a click focuses it, and it opens                                                                                                                                                                                                                                                            | test | scenario: real dev.ts, a 1024x700 tab beside a 1440x900 tab                                                                             | move desk focus on Tab                                                                                          | S4    |
+| L34 | The Electron backend refuses a binding on Cmd-Q or Cmd-H at load and keeps F6                                                                                                                                                                                                                                                                                 | test | fc.constantFrom: Electron's cannot keys, default runs                                                                                   | drop Electron's cannot list                                                                                     | S5    |
+| L35 | The S2b, S3 and S4 e2e laws pass in the Electron app on the real brain                                                                                                                                                                                                                                                                                        | test | scenario: real Electron app and dev.ts, one founder                                                                                     | run them in Chromium only                                                                                       | S5    |
 
 ## Host-only laws
 
@@ -454,12 +489,14 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
 ## What it records, and what is lost if not
 
 **tezgah's letters.**
+
 - Each `did` is recorded with `via`, `from` and the new tile id, plus the letter's own `by`, `sentAt` and `parent`.
 - Each refusal is recorded with its reason.
 - `start_child` and `stop_child` are recorded with their answers.
 - What is lost if this is not recorded now: `via` and `from` at the moment of the press. Program guidelines say these settle call 1 by data, and none of them can be worked out later.
 
 **The tab's client rows.**
+
 - `press` is already built.
 - New: `prefix {does, ms}`, `focus {letter, result, ms}` (S3) and `fold {strips, width, height}` on change (S4).
 - What is lost if these are not recorded now: whether a move was overridden, which only the window sees, and the prefix latency, which settles 0278's 70%.
@@ -535,11 +572,22 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
   ```ts
   // A sketch, next/: the test world after amendment 15, in StartChildTest.ts and its Node driver.
   const FABRIKA = Model.ref("fabrika", "p42");
-  const rows = (people: ReadonlyArray<{ person: string; role: "owner" | "admin" | "member" | null }>) =>
+  const rows = (
+    people: ReadonlyArray<{ person: string; role: "owner" | "admin" | "member" | null }>,
+  ) =>
     people.flatMap(({ person, role }, n): ReadonlyArray<Relation.Change> =>
       role === null
         ? []
-        : [{ id: `role-${n}`, row: Relation.Row.cases.related.make({ subject: `person:${person}`, relation: role, object: FABRIKA }) }],
+        : [
+            {
+              id: `role-${n}`,
+              row: Relation.Row.cases.related.make({
+                subject: `person:${person}`,
+                relation: role,
+                object: FABRIKA,
+              }),
+            },
+          ],
     );
 
   ChildrenLedger.layer({ grants: StartChildTest.STARTS, fabrika: FABRIKA }).pipe(
@@ -548,18 +596,19 @@ Each shot is looked at, and the pull request says what squeezes, breaks or looks
   );
 
   // One related_start: a member's letter asks a starter for `plain`, which no StartGrant names.
-  yield* door(name, { type: "start", ask: { program: "plain", name: target } }, memberWriter(person));
+  yield *
+    door(name, { type: "start", ask: { program: "plain", name: target } }, memberWriter(person));
   // role "member": { type: "start_child_ok", outcome: { _tag: "started", ... } }, and the started line
   //   carries member: { _tag: "person", key: `SHA256:${person}`, for: person }
   // role null:     { type: "start_child_err", outcome: "forbidden" }, no process row, no name
   ```
 
-  | Removed | Replacement |
-  |---|---|
+  | Removed                                                                                                                     | Replacement                                                                                                                                                                                                                                                        |
+  | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
   | Desk S1 L1: a start caused by any member's letter is allowed for any program, with no grant, and answers in Started's shape | Desk S1 L1: a start a letter caused is started for any program when its sender holds owner, admin or member on the fabrika, and refused forbidden with nothing written when it holds none; no start grant is read, and the started line names the sender as member |
-  | Desk S1 L2: the member checked is the sender of the start's parent, never the program that asked | Desk S1 L2: the member checked is the sender of the start's parent, never the program that asked nor the requester's own member; a sender with no row or a removed key is forbidden even where the requester's grant or member would allow it |
-  | L1: any member may start any program (0170's first rule) | L10 and L13: a member's start is started exactly when the member holds start, whatever StartGrant says |
-  | scenario: Desk S1 L1, L2: the founder's letter starts any program with no start grant at all | scenario: Desk S1 L1, L2: the founder's letter starts two programs with no start grant, as the fabrika's owner, and each started line names the founder as member |
+  | Desk S1 L2: the member checked is the sender of the start's parent, never the program that asked                            | Desk S1 L2: the member checked is the sender of the start's parent, never the program that asked nor the requester's own member; a sender with no row or a removed key is forbidden even where the requester's grant or member would allow it                      |
+  | L1: any member may start any program (0170's first rule)                                                                    | L10 and L13: a member's start is started exactly when the member holds start, whatever StartGrant says                                                                                                                                                             |
+  | scenario: Desk S1 L1, L2: the founder's letter starts any program with no start grant at all                                | scenario: Desk S1 L1, L2: the founder's letter starts two programs with no start grant, as the fabrika's owner, and each started line names the founder as member                                                                                                  |
 
   (3) **Lint, type or test.** L1, L2 and the scenario are tests, since each needs real runners or a real instance; they are integration tests, run on the 3-hour full run. The deletion needs no law of its own: the type check fails on a leftover import of `StartRule.ts` or a leftover `permitted`, and `pnpm lint:dead` fails on a leftover export.
 
@@ -617,17 +666,45 @@ Estimate: 25 steps, $60
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-14-desktop-note-names-desk-program","date":"2026-11-14","by":"plan","model":"claude-opus-5-5","rule":"doc_drift","location":{"path":"direction/the-desktop-layer.md","line":14},"says":"In next/, the desktop layer note still says the desk is `next/programs/desk`, built in as `fabrika/desk`, while 0491 and the glossary's tezgah row say the program is `fabrika/tezgah` and never desk.","proof":"direction/the-desktop-layer.md:14 reads 'a program, `next/programs/desk`, built in as `fabrika/desk`'; .glossary/TERMS.md:69 reads 'Its program is `fabrika/tezgah` ... Not `desk`'; window view tile and tezgah says 'Tuval's window manager is tezgah and never desk'.","cost":"A builder who reads the note names the package or the commands `desk`, and a review has to send it back.","head":"d25a7962556e5e400d3b95dec0eee17a5fae30d5","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-14-desktop-note-names-desk-program",
+  "date": "2026-11-14",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "doc_drift",
+  "location": { "path": "direction/the-desktop-layer.md", "line": 14 },
+  "says": "In next/, the desktop layer note still says the desk is `next/programs/desk`, built in as `fabrika/desk`, while 0491 and the glossary's tezgah row say the program is `fabrika/tezgah` and never desk.",
+  "proof": "direction/the-desktop-layer.md:14 reads 'a program, `next/programs/desk`, built in as `fabrika/desk`'; .glossary/TERMS.md:69 reads 'Its program is `fabrika/tezgah` ... Not `desk`'; window view tile and tezgah says 'Tuval's window manager is tezgah and never desk'.",
+  "cost": "A builder who reads the note names the package or the commands `desk`, and a review has to send it back.",
+  "head": "d25a7962556e5e400d3b95dec0eee17a5fae30d5",
+  "ticket": null,
+  "pr": null
+}
 ```
 
 ```json
-{"_tag":"finding","id":"2026-11-14-keybindings-note-commands-say-desk","date":"2026-11-14","by":"plan","model":"claude-opus-5-5","rule":"doc_drift","location":{"path":"direction/keybindings-are-configurable.md","line":22},"says":"In next/, the keybindings note's examples name the window manager's commands `desk.split`, `desk.close` and `desk.zoom`, while 0491 makes the word tezgah and 0267 says every command name carries its program's name, which is `fabrika/tezgah`.","proof":"direction/keybindings-are-configurable.md:22 reads 'desk.split   = \"<prefix>|\"' and line 262 says '`desk` owns split, close, zoom, fold and detach'; .glossary/TERMS.md:69 says the program is `fabrika/tezgah`, 'Not `desk`'.","cost":"The default key file and the keys program would ship `desk.*` rows that no program owns, and a person's file written from the note would bind nothing.","head":"d25a7962556e5e400d3b95dec0eee17a5fae30d5","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-14-keybindings-note-commands-say-desk",
+  "date": "2026-11-14",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "doc_drift",
+  "location": { "path": "direction/keybindings-are-configurable.md", "line": 22 },
+  "says": "In next/, the keybindings note's examples name the window manager's commands `desk.split`, `desk.close` and `desk.zoom`, while 0491 makes the word tezgah and 0267 says every command name carries its program's name, which is `fabrika/tezgah`.",
+  "proof": "direction/keybindings-are-configurable.md:22 reads 'desk.split   = \"<prefix>|\"' and line 262 says '`desk` owns split, close, zoom, fold and detach'; .glossary/TERMS.md:69 says the program is `fabrika/tezgah`, 'Not `desk`'.",
+  "cost": "The default key file and the keys program would ship `desk.*` rows that no program owns, and a person's file written from the note would bind nothing.",
+  "head": "d25a7962556e5e400d3b95dec0eee17a5fae30d5",
+  "ticket": null,
+  "pr": null
+}
 ```
 
 ### Critical Files for Implementation
+
 - next/packages/libfabrika/src/client/WindowMachine.ts
 - next/packages/libfabrika/src/tezgah/Layout.ts
 - next/programs/tezgah/src/program.ts
 - next/packages/libfabrika/src/runtime/Runner.ts
 - next/packages/tuval/src/window/main.tsx
-

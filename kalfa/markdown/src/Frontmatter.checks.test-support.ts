@@ -5,6 +5,7 @@
 import { expect } from "@effect/vitest";
 import { deepStrictEqual, strictEqual } from "@effect/vitest/utils";
 import { Arbitrary, Effect, Predicate, Result, Schema } from "effect";
+
 import * as Support from "./Frontmatter.test-support.ts";
 import * as Frontmatter from "./Frontmatter.ts";
 
@@ -30,17 +31,24 @@ export const at = <A>(list: ReadonlyArray<A>, n: number): A => {
   return found === undefined ? expect.unreachable("an empty list") : found;
 };
 
-export const missing = (checked: ReadonlyArray<string>, wanted: ReadonlyArray<string>): ReadonlyArray<string> =>
-  wanted.filter((id) => !checked.includes(id));
+export const missing = (
+  checked: ReadonlyArray<string>,
+  wanted: ReadonlyArray<string>,
+): ReadonlyArray<string> => wanted.filter((id) => !checked.includes(id));
 
 /** A reading that failed in a law, under the label of what it read. */
-class LawFailed extends Schema.TaggedError<LawFailed, { readonly brand: unique symbol }>()("LawFailed", {
-  message: Schema.String,
-}) {}
+class LawFailed extends Schema.TaggedError<LawFailed, { readonly brand: unique symbol }>()(
+  "LawFailed",
+  {
+    message: Schema.String,
+  },
+) {}
 
 // A reading that failed names which file and shape it was, since a property run only reports the drawn input.
-export const labeled = <A, E extends { readonly message: string }, R>(label: string, effect: Effect.Effect<A, E, R>) =>
-  Effect.mapError(effect, (error) => new LawFailed({ message: `${label}: ${error.message}` }));
+export const labeled = <A, E extends { readonly message: string }, R>(
+  label: string,
+  effect: Effect.Effect<A, E, R>,
+) => Effect.mapError(effect, (error) => new LawFailed({ message: `${label}: ${error.message}` }));
 
 export const writeOk = <S extends Schema.Codec<unknown, unknown>>(
   data: S["Type"],
@@ -82,13 +90,23 @@ export const SHAPES = [
   {
     name: "S2",
     check: (run: Support.Run, variant: Variant) =>
-      roundTrip(`S2 ${variant.group}`, Support.S2, Support.s2Data(run, variant.pools), variant.body),
+      roundTrip(
+        `S2 ${variant.group}`,
+        Support.S2,
+        Support.s2Data(run, variant.pools),
+        variant.body,
+      ),
   },
   {
     name: "S3 and S3 date",
     check: (run: Support.Run, variant: Variant) =>
       Effect.gen(function* () {
-        yield* roundTrip(`S3 ${variant.group}`, Support.S3, Support.s3Data(run, variant.pools), variant.body);
+        yield* roundTrip(
+          `S3 ${variant.group}`,
+          Support.S3,
+          Support.s3Data(run, variant.pools),
+          variant.body,
+        );
         yield* roundTrip(
           `S3 date ${variant.group}`,
           Support.S3Date,
@@ -100,12 +118,22 @@ export const SHAPES = [
   {
     name: "S4",
     check: (run: Support.Run, variant: Variant) =>
-      roundTrip(`S4 ${variant.group}`, Support.S4, Support.s4Data(run, variant.pools), variant.body),
+      roundTrip(
+        `S4 ${variant.group}`,
+        Support.S4,
+        Support.s4Data(run, variant.pools),
+        variant.body,
+      ),
   },
   {
     name: "S5",
     check: (run: Support.Run, variant: Variant) =>
-      roundTrip(`S5 ${variant.group}`, Support.S5, Support.s5Data(run, variant.pools), variant.body),
+      roundTrip(
+        `S5 ${variant.group}`,
+        Support.S5,
+        Support.s5Data(run, variant.pools),
+        variant.body,
+      ),
   },
 ];
 

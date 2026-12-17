@@ -12,8 +12,16 @@
  * is one entry too, `opened:<count>`: a second open of a name, in this layer or on another place, takes the process over, and the older copy's
  * next save is refused with `Journal.TakenOver`.
  */
-import { BadRow, type Failure, RemoteLedger, RevisionConflict, StorageFailed, Unreachable } from "@kalfa/ledger";
+import {
+  BadRow,
+  type Failure,
+  RemoteLedger,
+  RevisionConflict,
+  StorageFailed,
+  Unreachable,
+} from "@kalfa/ledger";
 import { Effect, Layer, Schema } from "effect";
+
 import { openLedgerJournal } from "./internal/ledger.ts";
 import { Journal } from "./Journal.ts";
 
@@ -42,10 +50,12 @@ export const defaults: Settings = { conflicts: 5 };
  *
  * @category errors
  */
-export class ProgramUnavailable extends Schema.TaggedError<ProgramUnavailable, { readonly brand: unique symbol }>()(
-  "ProgramUnavailable",
-  { reason: Schema.Union([Unreachable, StorageFailed, BadRow, RevisionConflict]) },
-) {
+export class ProgramUnavailable extends Schema.TaggedError<
+  ProgramUnavailable,
+  { readonly brand: unique symbol }
+>()("ProgramUnavailable", {
+  reason: Schema.Union([Unreachable, StorageFailed, BadRow, RevisionConflict]),
+}) {
   override readonly cause = this.reason;
 
   override get message(): string {
@@ -66,9 +76,13 @@ export const layer = (settings: Settings = defaults): Layer.Layer<Journal, never
   Layer.effect(
     Journal,
     Effect.gen(function* () {
-      const { conflicts } = yield* Schema.decodeUnknownEffect(Settings)(settings).pipe(Effect.orDie);
+      const { conflicts } = yield* Schema.decodeUnknownEffect(Settings)(settings).pipe(
+        Effect.orDie,
+      );
       const ledger = yield* RemoteLedger;
 
-      return Journal.of({ open: (name) => openLedgerJournal(ledger, name, undefined, conflicts, unavailable) });
+      return Journal.of({
+        open: (name) => openLedgerJournal(ledger, name, undefined, conflicts, unavailable),
+      });
     }),
   );

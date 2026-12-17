@@ -47,7 +47,9 @@ export const noEffectRunOutsideEdge: CreateRule = {
         const name =
           callee.type === "Identifier"
             ? callee.name
-            : callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier"
+            : callee.type === "MemberExpression" &&
+                !callee.computed &&
+                callee.property.type === "Identifier"
               ? callee.property.name
               : null;
 

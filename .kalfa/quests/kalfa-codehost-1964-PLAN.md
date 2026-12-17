@@ -8,8 +8,9 @@ const pending = {
   name: Check.CheckName.make("ci/build"),
   state: "Pending" as const,
 };
-const posted = yield* Check.postCheck(repository, commit, pending);
-const held = yield* CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(repository, commit)));
+const posted = yield * Check.postCheck(repository, commit, pending);
+const held =
+  yield * CodeHost.CodeHost.use((host) => host.get(Read.Read.checks(repository, commit)));
 // posted is Check.Check. held.checks contains that check once.
 ```
 
@@ -222,7 +223,11 @@ interface PostCheckSubject<R> {
   readonly trouble: (trouble: Option.Option<PostCheckTrouble>) => Effect.Effect<void, never, R>;
 }
 
-declare const postChecks: <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions) => void;
+declare const postChecks: <R>(
+  name: string,
+  subject: PostCheckSubject<R>,
+  options: SuiteOptions,
+) => void;
 // CheckCommitSeed = ReviewCheckSeed["commits"][number].
 // PostCheckTrouble: HostUnavailable | HostRefused | { readonly _tag: "Unclear"; readonly applies: boolean }.
 ```
@@ -233,16 +238,16 @@ outside that tally. Leave `reviewChecks`, `REVIEW_CHECK_LAWS` (RC1–RC6) and th
 run intact. Add only the import, exports and thin tally wrapper in `CodeHostTest.ts` (988 lines at the pin,
 1,000-line limit); keep the new shared law bodies and fixtures in their own files.
 
-| Law | Kind and input | Wrong rule to plant |
-| --- | --- | --- |
-| PC1. Post returns the held check; `Read.checks` sees it immediately within the read limit. All transitions replace; repeats leave one raw row; None still reads as a check distinct from missing. The read limit does not cap writes. | Shared test, (a). | Append a new row on repeat, keep the first state, refuse Pending after a terminal state, delete on None, or refuse a post that crosses the read limit. |
-| PC2. Only the exact repository, commit and name change. | Shared test, (b). | Key by commit and name across repositories, or ignore commit, lowercase the name, match a prefix, or replace all of the commit's checks. |
-| PC3. Both missing cases fail `NoSuchCommit` with the asked id and leave the held rows unchanged. | Shared test, (c). | Search every repository, accept any syntactically valid id, upsert before checking, or mask the domain failure as unclear. |
-| PC4. Definite errors keep old state; unclear errors report `WriteMayHaveApplied` and read back old or new as injected. Clear restores successful posting. | Shared test, (d); separate memory case for legacy unreadable. | Save state before a definite refusal, always commit or always discard on unclear, misclassify unclear, or let legacy unreadable escape the writer union. |
-| PC5. Each run ends one `codehost.postCheck` span. Exact request attributes on success and failure, returned state only on success, no raw marker in attributes or events. | Shared test, (a), (c), (d), (e), with existing `traced` helper. | Add a helper span, put the name on the span, use `vcs.change.state`, or put an answer attribute on a failed write. |
-| PC6. A valid call goes once through the supplied writer, uses the owned input, cannot be repointed and cannot pass another kind or a lookalike to the adapter. Malformed inputs never reach it. | Core test, (e); follow the open/close recording, freeze and forged-write tests. | Retain the caller's post, expose the private ask, skip one field's Schema, replace the nominal dispatch with a structural cast, or call the adapter twice. |
-| PC7. Overlapping same-key posts through one writer leave a single stored row and successful per-call answers consistent with a serial write order. | Shared test, (f). | Split lookup of the old state from setting it and race two inserts; return a reread of the other fiber's answer. |
-| PC8. Exact result, error and writer requirement; reader cannot write, other writers refuse this kind, memory exposes the new tag, and exports leave private readers internal. | Type tests and existing fixed export-list tests, no draw because these are exact API facts. | Widen the answer, omit `NoSuchCommit`, require the reader on `postCheck`, add a write method to `CodeHost`, or expose the ask-reader. |
+| Law                                                                                                                                                                                                                                   | Kind and input                                                                              | Wrong rule to plant                                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PC1. Post returns the held check; `Read.checks` sees it immediately within the read limit. All transitions replace; repeats leave one raw row; None still reads as a check distinct from missing. The read limit does not cap writes. | Shared test, (a).                                                                           | Append a new row on repeat, keep the first state, refuse Pending after a terminal state, delete on None, or refuse a post that crosses the read limit.     |
+| PC2. Only the exact repository, commit and name change.                                                                                                                                                                               | Shared test, (b).                                                                           | Key by commit and name across repositories, or ignore commit, lowercase the name, match a prefix, or replace all of the commit's checks.                   |
+| PC3. Both missing cases fail `NoSuchCommit` with the asked id and leave the held rows unchanged.                                                                                                                                      | Shared test, (c).                                                                           | Search every repository, accept any syntactically valid id, upsert before checking, or mask the domain failure as unclear.                                 |
+| PC4. Definite errors keep old state; unclear errors report `WriteMayHaveApplied` and read back old or new as injected. Clear restores successful posting.                                                                             | Shared test, (d); separate memory case for legacy unreadable.                               | Save state before a definite refusal, always commit or always discard on unclear, misclassify unclear, or let legacy unreadable escape the writer union.   |
+| PC5. Each run ends one `codehost.postCheck` span. Exact request attributes on success and failure, returned state only on success, no raw marker in attributes or events.                                                             | Shared test, (a), (c), (d), (e), with existing `traced` helper.                             | Add a helper span, put the name on the span, use `vcs.change.state`, or put an answer attribute on a failed write.                                         |
+| PC6. A valid call goes once through the supplied writer, uses the owned input, cannot be repointed and cannot pass another kind or a lookalike to the adapter. Malformed inputs never reach it.                                       | Core test, (e); follow the open/close recording, freeze and forged-write tests.             | Retain the caller's post, expose the private ask, skip one field's Schema, replace the nominal dispatch with a structural cast, or call the adapter twice. |
+| PC7. Overlapping same-key posts through one writer leave a single stored row and successful per-call answers consistent with a serial write order.                                                                                    | Shared test, (f).                                                                           | Split lookup of the old state from setting it and race two inserts; return a reread of the other fiber's answer.                                           |
+| PC8. Exact result, error and writer requirement; reader cannot write, other writers refuse this kind, memory exposes the new tag, and exports leave private readers internal.                                                         | Type tests and existing fixed export-list tests, no draw because these are exact API facts. | Widen the answer, omit `NoSuchCommit`, require the reader on `postCheck`, add a write method to `CodeHost`, or expose the ask-reader.                      |
 
 Keep the current import/layer lint boundaries. They are shape checks, not a new property suite. No new lint
 rule or integration test: state and spans are observable on a stand-in, with no process, signal, network, token
@@ -257,14 +262,14 @@ applicable affected/repo checks from `AGENTS.md`. Check the final test diff agai
 Paths below are relative to `kalfa/codehost`, except this quest. The reader, check storage representation,
 existing review/check law bodies and GitHub adapter stay unchanged.
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `src/Check.ts` | Post schema and forwarding helper, under the existing root namespace. | 15–35 |
-| `src/CodeHost.ts`, `src/Errors.ts`, `src/internal/write.ts`, `src/Write.ts` | Tag, narrow error alias, protected kind/constructor and metadata. | 45–80 |
-| `src/MemoryHost.ts` | Wrap the existing pure `setCheck` rule and bind the writer to the same cell as reads. | 15–30 |
-| `src/PostCheckTest.ts`, `src/PostCheck.test-support.ts`, `src/CodeHostTest.ts`, `src/MemoryPostCheck.test.ts` | Shared suite, world, runner/tally export, and memory harness. Keep new law bodies out of the nearly full existing suite. | 0 |
-| `src/PostCheck.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts`, `src/MemoryHost.test.ts`, `src/ContextMap.test.ts` | Core protection laws and exact type, entry-point, memory layer and context checks; add only writer-related assertions to existing files. | 0 |
-| `README.md`, `GLOSSARY.md` | Call, readback, retry meaning and caller terms. | 10–20 prose |
+| File                                                                                                                             | Change                                                                                                                                   | Product lines expected |
+| -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------: |
+| `src/Check.ts`                                                                                                                   | Post schema and forwarding helper, under the existing root namespace.                                                                    |                  15–35 |
+| `src/CodeHost.ts`, `src/Errors.ts`, `src/internal/write.ts`, `src/Write.ts`                                                      | Tag, narrow error alias, protected kind/constructor and metadata.                                                                        |                  45–80 |
+| `src/MemoryHost.ts`                                                                                                              | Wrap the existing pure `setCheck` rule and bind the writer to the same cell as reads.                                                    |                  15–30 |
+| `src/PostCheckTest.ts`, `src/PostCheck.test-support.ts`, `src/CodeHostTest.ts`, `src/MemoryPostCheck.test.ts`                    | Shared suite, world, runner/tally export, and memory harness. Keep new law bodies out of the nearly full existing suite.                 |                      0 |
+| `src/PostCheck.test.ts`, `src/CodeHost.types.test.ts`, `src/Package.test.ts`, `src/MemoryHost.test.ts`, `src/ContextMap.test.ts` | Core protection laws and exact type, entry-point, memory layer and context checks; add only writer-related assertions to existing files. |                      0 |
+| `README.md`, `GLOSSARY.md`                                                                                                       | Call, readback, retry meaning and caller terms.                                                                                          |            10–20 prose |
 
 ## Size
 

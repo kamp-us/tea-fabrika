@@ -10,6 +10,7 @@
  * declaration holds and does not show. No call gives the private key.
  */
 import { type Context, Effect, Schema } from "effect";
+
 import type * as Errors from "./Errors.ts";
 import * as Name from "./Name.ts";
 import type * as PublicKeys from "./PublicKeys.ts";
@@ -74,7 +75,10 @@ export type Any<A extends Signature.Algorithm, R, E> = SigningKey<A, R, E>;
  *
  * @category models
  */
-export interface Given<N extends string, A extends Signature.Algorithm, I> extends SigningKey<A, I> {
+export interface Given<N extends string, A extends Signature.Algorithm, I> extends SigningKey<
+  A,
+  I
+> {
   readonly kind: "given";
   readonly name: N;
   readonly object: `secret:${N}`;
@@ -85,7 +89,12 @@ export interface Given<N extends string, A extends Signature.Algorithm, I> exten
  *
  * @category models
  */
-export interface Generated<N extends string, A extends Signature.Algorithm, I, J> extends SigningKey<A, I> {
+export interface Generated<
+  N extends string,
+  A extends Signature.Algorithm,
+  I,
+  J,
+> extends SigningKey<A, I> {
   readonly kind: "generated";
   readonly name: N;
   readonly object: `secret:${N}`;

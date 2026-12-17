@@ -31,8 +31,8 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import * as Id from "../Id.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -92,7 +92,11 @@ type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 const Tape = fc.uniqueArray(fcFingerprint, { minLength: 3, maxLength: 3 }).chain((keys) =>
   fc.record({
     keys: fc.constant(keys),
-    requests: fc.uniqueArray(fcRequest(keys.slice(0, 2)), { minLength: 4, maxLength: 6, selector: (r) => r.id }),
+    requests: fc.uniqueArray(fcRequest(keys.slice(0, 2)), {
+      minLength: 4,
+      maxLength: 6,
+      selector: (r) => r.id,
+    }),
     cells: fc.array(Cell, { minLength: 12, maxLength: 40, size: "max" }),
   }),
 );
@@ -159,7 +163,13 @@ const INSERT = /^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+entries\b/i;
 
 /** What L10's other service life may play: one accepted transition, recorded as the moves of this life are. `possible`
  *  allows `elsewhere` exactly when one of these is possible. */
-const ELSEWHERE: ReadonlyArray<Move> = ["request_new", "take_ok", "start_ok", "finish_ok", "collect_ok"];
+const ELSEWHERE: ReadonlyArray<Move> = [
+  "request_new",
+  "take_ok",
+  "start_ok",
+  "finish_ok",
+  "collect_ok",
+];
 
 const RANGE = /FROM entries WHERE stream = \? AND rev > \?/;
 
@@ -176,7 +186,11 @@ const counting = (sql: Sql) => {
       const rows = sql.exec(query, ...params);
       const [name] = params;
 
-      if (RANGE.test(query) && typeof name === "string" && Function.pipe(name, Str.startsWith("job:"))) {
+      if (
+        RANGE.test(query) &&
+        typeof name === "string" &&
+        Function.pipe(name, Str.startsWith("job:"))
+      ) {
         for (const row of rows) {
           const rev = Number(row["rev"]);
 
@@ -281,7 +295,8 @@ const success = <A>(answer: R.Result<A, unknown>, message: string): A => {
 /** The task the oracle expects `read` to answer: its state, and one event per accepted call. */
 const expected = (saved: Saved): Task => {
   const { request, executor, execution, result } = saved;
-  const assignment = executor === undefined || execution === undefined ? undefined : { execution, executor };
+  const assignment =
+    executor === undefined || execution === undefined ? undefined : { execution, executor };
 
   const state =
     saved.phase === "requested"
@@ -293,7 +308,12 @@ const expected = (saved: Saved): Task => {
           : saved.phase === "finished" && assignment !== undefined && result !== undefined
             ? State.cases.finished.make({ request, assignment, result })
             : assignment !== undefined && result !== undefined && saved.collection !== undefined
-              ? State.cases.collected.make({ request, assignment, result, collection: saved.collection })
+              ? State.cases.collected.make({
+                  request,
+                  assignment,
+                  result,
+                  collection: saved.collection,
+                })
               : expect.fail("the fold reached a phase without its facts");
 
   // SAFETY: the branches above built `state` from the saved facts, and `events` are the saved events, which is a Task.
@@ -362,7 +382,10 @@ const able = (saved: Saved, cell: Cell): Executor => ({
 
 /** Another execution identity than the saved one, close to it on purpose. */
 const otherExecution = (execution: string, variant: number): string =>
-  choose([`${execution}x`, Function.pipe(execution, Str.slice(0, -1)) || "e", `other-${execution}`], variant);
+  choose(
+    [`${execution}x`, Function.pipe(execution, Str.slice(0, -1)) || "e", `other-${execution}`],
+    variant,
+  );
 
 /** A move, or a move in the one phase of the task it was played on. */
 type Done = Move | `${Move}@${Phase}` | "listed" | "listed_empty";
@@ -403,7 +426,11 @@ const walk = (
     // The ledger's own reader, outside the tasks service: it sees the `target:` stream as any reader would.
     const lines = (key: string) =>
       Ledger.use((ledger) => Stream.runCollect(ledger.read(targetStream(key), 0))).pipe(
-        Effect.provide(LedgerSql.layer(sql, { reader: "connection:tasks-test-targets" }).pipe(Layer.provide(quiet))),
+        Effect.provide(
+          LedgerSql.layer(sql, { reader: "connection:tasks-test-targets" }).pipe(
+            Layer.provide(quiet),
+          ),
+        ),
         Effect.orDie,
       );
 
@@ -412,7 +439,9 @@ const walk = (
       for (const key of tape.keys) {
         const saved = [...(yield* lines(key))];
         const wanted = asked.get(key) ?? [];
-        expect(saved.length, `${message}: one ${targetStream(key)} line per accepted request`).toBe(wanted.length);
+        expect(saved.length, `${message}: one ${targetStream(key)} line per accepted request`).toBe(
+          wanted.length,
+        );
         expect(
           Arr.map(saved, (entry) => entry.body),
           `${message}: each line points at its task`,
@@ -427,9 +456,10 @@ const walk = (
         const ids = (all: ReadonlyArray<Task>) =>
           Arr.map(all, (j) => (j.state._tag === "absent" ? "" : j.state.request.id)).sort();
 
-        expect(ids(answer.tasks), `${message}: forTarget answers exactly the key's open tasks`).toEqual(
-          Arr.map(open, (s) => s.request.id).sort(),
-        );
+        expect(
+          ids(answer.tasks),
+          `${message}: forTarget answers exactly the key's open tasks`,
+        ).toEqual(Arr.map(open, (s) => s.request.id).sort());
 
         for (const task of answer.tasks) {
           const kept = world.tasks.get(task.state._tag === "absent" ? "" : task.state.request.id);
@@ -438,7 +468,9 @@ const walk = (
           );
         }
 
-        expect(answer.rev, `${message}: the cursor is the stream's last rev`).toBe(saved.at(-1)?.rev ?? 0);
+        expect(answer.rev, `${message}: the cursor is the stream's last rev`).toBe(
+          saved.at(-1)?.rev ?? 0,
+        );
         done.add(open.length > 0 ? "listed" : "listed_empty");
       }
     });
@@ -447,7 +479,9 @@ const walk = (
 
     /** Keep an accepted call's receipt as the oracle's next event, and move the log head. */
     const keep = (saved: Saved, event: Event, recorded: Recorded, receipt: Receipt) => {
-      expect(receipt.rev, "an accepted call is placed past every earlier one").toBeGreaterThan(world.head);
+      expect(receipt.rev, "an accepted call is placed past every earlier one").toBeGreaterThan(
+        world.head,
+      );
       world.head = receipt.rev;
       saved.receipts.set(event, receipt);
       saved.events.push({ ...recorded, event, rev: receipt.rev, arrivedAt: receipt.arrivedAt });
@@ -462,7 +496,9 @@ const walk = (
         if (saved === undefined) {
           refused(answer, `${message}: an id nobody saved reads as not found`, "not_found");
         } else {
-          expect(success(answer, `${message}: read ${request.id}`), message).toEqual(expected(saved));
+          expect(success(answer, `${message}: read ${request.id}`), message).toEqual(
+            expected(saved),
+          );
         }
       }
     });
@@ -494,7 +530,10 @@ const walk = (
       switch (move) {
         case "request_new": {
           const request = choose(tape.requests, world.next++);
-          const receipt = success(yield* tasks((j) => j.request(copied(request), recorded)), "a new request is saved");
+          const receipt = success(
+            yield* tasks((j) => j.request(copied(request), recorded)),
+            "a new request is saved",
+          );
           const saved: Saved = { request, phase: "requested", receipts: new Map(), events: [] };
           world.tasks.set(request.id, saved);
           keep(saved, "requested", recorded, receipt);
@@ -508,9 +547,10 @@ const walk = (
         case "request_equal": {
           const saved = choose([...world.tasks.values()], cell.pick);
           const answer = yield* tasks((j) => j.request(copied(saved.request), recorded));
-          expect(success(answer, "an equal request retry succeeds"), "it answers the first receipt").toEqual(
-            saved.receipts.get("requested"),
-          );
+          expect(
+            success(answer, "an equal request retry succeeds"),
+            "it answers the first receipt",
+          ).toEqual(saved.receipts.get("requested"));
           break;
         }
 
@@ -518,15 +558,25 @@ const walk = (
           const saved = choose([...world.tasks.values()], cell.pick);
           const other = choose(tape.requests, cell.variant);
           const changed = changedRequest(saved.request, cell.variant, other);
-          refused(yield* tasks((j) => j.request(changed, recorded)), "changed bytes under a saved id", "conflict");
+          refused(
+            yield* tasks((j) => j.request(changed, recorded)),
+            "changed bytes under a saved id",
+            "conflict",
+          );
           break;
         }
 
         case "take_ok": {
           const saved = choose(at(world, ["requested"]), cell.pick);
           const executor = able(saved, cell);
-          const taken = success(yield* tasks((j) => j.take(saved.request.id, copied(executor), recorded)), "a take");
-          expect(taken.execution.length, "the take allocates an execution identity").toBeGreaterThan(0);
+          const taken = success(
+            yield* tasks((j) => j.take(saved.request.id, copied(executor), recorded)),
+            "a take",
+          );
+          expect(
+            taken.execution.length,
+            "the take allocates an execution identity",
+          ).toBeGreaterThan(0);
           saved.phase = "assigned";
           saved.executor = executor;
           saved.execution = taken.execution;
@@ -540,7 +590,10 @@ const walk = (
           // whether or not the task has started or finished since.
           const saved = on(["assigned", "started", "finished", "collected"]);
           const executor = able(saved, cell);
-          const taken = success(yield* tasks((j) => j.take(saved.request.id, executor, recorded)), "a repeated take");
+          const taken = success(
+            yield* tasks((j) => j.take(saved.request.id, executor, recorded)),
+            "a repeated take",
+          );
           expect(taken, "a repeated take answers the first assignment").toEqual(saved.taken);
           break;
         }
@@ -565,7 +618,10 @@ const walk = (
         case "take_lacking": {
           const saved = on(["requested", "assigned", "started", "finished", "collected"]);
           const missing = choose(saved.request.needs, cell.variant);
-          const executor = { ...able(saved, cell), has: Arr.filter(CAPABILITIES, (c) => c !== missing) };
+          const executor = {
+            ...able(saved, cell),
+            has: Arr.filter(CAPABILITIES, (c) => c !== missing),
+          };
           refused(
             yield* tasks((j) => j.take(saved.request.id, executor, recorded)),
             "a take without a needed capability",
@@ -601,7 +657,10 @@ const walk = (
 
         case "start_wrong":
         case "finish_wrong": {
-          const saved = choose(at(world, ["assigned", "started", "finished", "collected"]), cell.pick);
+          const saved = choose(
+            at(world, ["assigned", "started", "finished", "collected"]),
+            cell.pick,
+          );
           const wrong = otherExecution(saved.execution ?? "", cell.variant);
 
           const answer =
@@ -632,7 +691,9 @@ const walk = (
           const execution = saved.execution ?? expect.fail("a started task has an execution");
 
           const receipt = success(
-            yield* tasks((j) => j.finish(saved.request.id, execution, copied(cell.result), recorded)),
+            yield* tasks((j) =>
+              j.finish(saved.request.id, execution, copied(cell.result), recorded),
+            ),
             "a finish by the assignment",
           );
 
@@ -646,7 +707,12 @@ const walk = (
           const saved = on(["finished", "collected"]);
 
           const answer = yield* tasks((j) =>
-            j.finish(saved.request.id, saved.execution ?? "", copied(saved.result ?? cell.result), recorded),
+            j.finish(
+              saved.request.id,
+              saved.execution ?? "",
+              copied(saved.result ?? cell.result),
+              recorded,
+            ),
           );
 
           expect(success(answer, "an equal finish retry"), "it answers the first finish").toEqual(
@@ -660,7 +726,10 @@ const walk = (
 
           const other =
             Formatter.formatJson(cell.other) === Formatter.formatJson(saved.result)
-              ? Result.cases.exited.make({ code: 1, version: `${Formatter.formatJson(cell.other)}-other` })
+              ? Result.cases.exited.make({
+                  code: 1,
+                  version: `${Formatter.formatJson(cell.other)}-other`,
+                })
               : cell.other;
 
           refused(
@@ -689,7 +758,11 @@ const walk = (
             () => tasks((j) => j.finish(id, "any-execution", cell.result, recorded)),
           ];
 
-          refused(yield* choose(calls, cell.variant)(), "a call on an id nobody requested", "not_found");
+          refused(
+            yield* choose(calls, cell.variant)(),
+            "a call on an id nobody requested",
+            "not_found",
+          );
           break;
         }
 
@@ -730,7 +803,11 @@ const walk = (
           const request = choose(tape.requests, world.next);
           // SAFETY: the command is broken on purpose, so the law sees the store refuse a request `makeEffect` would mend.
           const bad = choose(TAGLESS_COMMAND, cell.variant)(request) as Request;
-          refused(yield* tasks((j) => j.request(bad, recorded)), "a request whose command has no tag", "bad_input");
+          refused(
+            yield* tasks((j) => j.request(bad, recorded)),
+            "a request whose command has no tag",
+            "bad_input",
+          );
           break;
         }
 
@@ -756,7 +833,10 @@ const walk = (
           return expect.fail("elsewhere plays another move, never itself");
         case "collect_ok": {
           const saved = on(["finished"]);
-          const collection = { process: saved.request.process, letter: `${saved.request.id}/answer` };
+          const collection = {
+            process: saved.request.process,
+            letter: `${saved.request.id}/answer`,
+          };
 
           const receipt = success(
             yield* tasks((j) => j.collected(saved.request.id, copied(collection), recorded)),
@@ -773,7 +853,9 @@ const walk = (
           // The collect reply was lost: the same process and letter, maybe after a reopen, answer the first receipt.
           const saved = on(["collected"]);
           const collection = saved.collection ?? expect.fail("a collected task has its collection");
-          const answer = yield* tasks((j) => j.collected(saved.request.id, copied(collection), recorded));
+          const answer = yield* tasks((j) =>
+            j.collected(saved.request.id, copied(collection), recorded),
+          );
           expect(success(answer, "an equal collect retry"), "it answers the first collect").toEqual(
             saved.receipts.get("collected"),
           );
@@ -783,7 +865,10 @@ const walk = (
         case "collect_conflict": {
           // The same process names another letter: one result is given in one answer letter only.
           const saved = on(["collected"]);
-          const collection = { process: saved.request.process, letter: `${saved.request.id}/answer/${cell.variant}` };
+          const collection = {
+            process: saved.request.process,
+            letter: `${saved.request.id}/answer/${cell.variant}`,
+          };
           refused(
             yield* tasks((j) => j.collected(saved.request.id, collection, recorded)),
             "a different collection of a collected task",
@@ -799,7 +884,11 @@ const walk = (
           const process = other === saved.request.process ? flipLast(saved.request.process) : other;
           refused(
             yield* tasks((j) =>
-              j.collected(saved.request.id, { process, letter: `${saved.request.id}/answer` }, recorded),
+              j.collected(
+                saved.request.id,
+                { process, letter: `${saved.request.id}/answer` },
+                recorded,
+              ),
             ),
             "a collect by another process",
             "wrong_process",
@@ -809,7 +898,10 @@ const walk = (
 
         case "collect_early": {
           const saved = on(["requested", "assigned", "started"]);
-          const collection = { process: saved.request.process, letter: `${saved.request.id}/answer` };
+          const collection = {
+            process: saved.request.process,
+            letter: `${saved.request.id}/answer`,
+          };
           refused(
             yield* tasks((j) => j.collected(saved.request.id, collection, recorded)),
             "a collect before the task finished",
@@ -830,7 +922,10 @@ const walk = (
       }
 
       if (watched !== undefined) {
-        expect(watched.twice, `L9 after ${move}: each task entry comes back from a range read once a life`).toEqual([]);
+        expect(
+          watched.twice,
+          `L9 after ${move}: each task entry comes back from a range read once a life`,
+        ).toEqual([]);
       }
     }
   });
@@ -873,7 +968,10 @@ const badCall = (world: World, tape: Tape, cell: Cell, recorded: Recorded, tasks
   const badRecord = broken(recorded, cell.pick, BAD_RECORDED) as Recorded;
 
   if (which === 0 || saved.length === 0) {
-    const request = choose(tape.requests, world.next < tape.requests.length ? world.next : cell.pick);
+    const request = choose(
+      tape.requests,
+      world.next < tape.requests.length ? world.next : cell.pick,
+    );
 
     // SAFETY: the request is broken on purpose, so the store's refusal of a bad request can be seen.
     return cell.pick % 3 === 0
@@ -888,7 +986,13 @@ const badCall = (world: World, tape: Tape, cell: Cell, recorded: Recorded, tasks
     // SAFETY: the executor handed to `take` is broken on purpose, so the law sees the store refuse it.
     return cell.pick % 3 === 0
       ? tasks((j) => j.take(task.request.id, able(task, cell), badRecord))
-      : tasks((j) => j.take(task.request.id, broken(able(task, cell), cell.pick, BAD_EXECUTOR) as Executor, recorded));
+      : tasks((j) =>
+          j.take(
+            task.request.id,
+            broken(able(task, cell), cell.pick, BAD_EXECUTOR) as Executor,
+            recorded,
+          ),
+        );
   }
 
   if (which === 2) {
@@ -898,7 +1002,14 @@ const badCall = (world: World, tape: Tape, cell: Cell, recorded: Recorded, tasks
   // SAFETY: the result handed to `finish` is broken on purpose, to see the store refuse it.
   return cell.pick % 3 === 0
     ? tasks((j) => j.finish(task.request.id, execution, cell.result, badRecord))
-    : tasks((j) => j.finish(task.request.id, execution, brokenResult(cell.result, cell.pick) as Result, recorded));
+    : tasks((j) =>
+        j.finish(
+          task.request.id,
+          execution,
+          brokenResult(cell.result, cell.pick) as Result,
+          recorded,
+        ),
+      );
 };
 
 const prop = (
@@ -916,8 +1027,12 @@ const prop = (
         const context = yield* Effect.context<never>();
         const done = new Set<Done>();
         const law = walk(open, moves, done, targets, laws);
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(Effect.scoped(law(tape))));
-        yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: 40, includeErrorInReport: true }));
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(Effect.scoped(law(tape))),
+        );
+        yield* Effect.promise(() =>
+          fc.assert(property, { seed: 119120, numRuns: 40, includeErrorInReport: true }),
+        );
         // An empty flow cannot pass: every move the law is about ran at least once.
         expect([...done].sort()).toEqual(expect.arrayContaining([...required].sort()));
       }),
@@ -1033,7 +1148,15 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
     prop(
       "G1: an accepted request writes one target: line in its own transaction, a repeat, a conflict or a cut writes none, and forTarget answers exactly the key's open tasks and the stream's last rev",
       open,
-      [...LIFE, "request_equal", "request_changed", "cut_before", "cut_after", "take_again", "finish_equal"],
+      [
+        ...LIFE,
+        "request_equal",
+        "request_changed",
+        "cut_before",
+        "cut_after",
+        "take_again",
+        "finish_equal",
+      ],
       [
         "request_new",
         "request_equal",
@@ -1122,7 +1245,10 @@ export const discoverySuite = (open: Effect.Effect<Store, never, Scope.Scope>) =
             Schema.isMinLength(8),
             Schema.isMaxLength(40),
           ),
-          total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(257), Schema.isLessThanOrEqualTo(530)),
+          total: Schema.Int.check(
+            Schema.isGreaterThanOrEqualTo(257),
+            Schema.isLessThanOrEqualTo(530),
+          ),
         });
 
         const check = Effect.fnUntraced(function* (a: typeof tape.Type) {
@@ -1153,13 +1279,20 @@ export const discoverySuite = (open: Effect.Effect<Store, never, Scope.Scope>) =
           const expected = new Map<string, Task>();
 
           for (let n = 0; n < a.total; n++) {
-            const request = { ...a.request, id: `opaque-${n}`, process: n % 3 === 0 ? other : wanted };
+            const request = {
+              ...a.request,
+              id: `opaque-${n}`,
+              process: n % 3 === 0 ? other : wanted,
+            };
             yield* call((j) => j.request(request, said));
             expected.set(request.id, yield* call((j) => j.read(request.id)));
           }
 
           for (const choice of a.cells) {
-            const owned = Arr.filter([...expected.entries()], ([, j]) => j.state._tag === "requested");
+            const owned = Arr.filter(
+              [...expected.entries()],
+              ([, j]) => j.state._tag === "requested",
+            );
             const move = choice % (owned.length > 0 ? 3 : 2);
 
             if (move === 0) {
@@ -1208,7 +1341,9 @@ export const discoverySuite = (open: Effect.Effect<Store, never, Scope.Scope>) =
               expect(new Set(ids(rows)).size).toBe(rows.length);
 
               for (const task of rows) {
-                expect(task).toEqual(expected.get(task.state._tag === "absent" ? "" : task.state.request.id));
+                expect(task).toEqual(
+                  expected.get(task.state._tag === "absent" ? "" : task.state.request.id),
+                );
               }
             }
           }
@@ -1240,7 +1375,9 @@ export const discoverySuite = (open: Effect.Effect<Store, never, Scope.Scope>) =
 
         const dependencies = Layer.mergeAll(
           Layer.succeed(LedgerStreams, { list: () => Stream.fail(lower) }),
-          LedgerSql.layer(store.sql, { reader: "tasks-discovery-error" }).pipe(Layer.provide(quiet)),
+          LedgerSql.layer(store.sql, { reader: "tasks-discovery-error" }).pipe(
+            Layer.provide(quiet),
+          ),
           LedgerTransactionSql.layer(store.sql).pipe(Layer.provide(quiet)),
           Id.Generator.layer,
         );

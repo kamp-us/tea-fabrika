@@ -1,5 +1,6 @@
 import { applyCell } from "@demlik/tea";
 import { describe, expect, it } from "vitest";
+
 import type { Entry, Fact } from "../../asks/ledger.ts";
 import { foldLedger, openAsks, planAskId, problemWith } from "../../asks/rules.ts";
 import { askId, criterionId, planOf, taskId, ticketId } from "../../ids.ts";
@@ -89,7 +90,11 @@ const approve = (version: number): Fact => ({
   answer: { kind: "approve" },
 });
 
-const judged = (task: "t1" | "t2" | "plan", head: string, rows: [string, "pass" | "fail"][]): Fact => ({
+const judged = (
+  task: "t1" | "t2" | "plan",
+  head: string,
+  rows: [string, "pass" | "fail"][],
+): Fact => ({
   type: "judged",
   plan: PLAN,
   task: task === "plan" ? "plan" : taskId(task),
@@ -169,7 +174,10 @@ describe("the next step", () => {
       go: "skip",
       why: "emptied",
     });
-    const unsettled = view({ tasks: [{ task: T1, settled: false, open: [OPEN_ITEM] }], met: false });
+    const unsettled = view({
+      tasks: [{ task: T1, settled: false, open: [OPEN_ITEM] }],
+      met: false,
+    });
     expect(next({ ...at, rounds: { t1: 2 } }, unsettled)).toEqual({
       go: "round",
       task: T1,
@@ -221,7 +229,10 @@ describe("the next step", () => {
 
   it("has no cap: round 40, the 20th last review and the 20th ship run start like the first", () => {
     const unsettled = view({ tasks: [{ task: T1, settled: false, open: [] }], met: false });
-    expect(next({ ...START, rounds: { t1: 39 } }, unsettled)).toMatchObject({ go: "round", round: 40 });
+    expect(next({ ...START, rounds: { t1: 39 } }, unsettled)).toMatchObject({
+      go: "round",
+      round: 40,
+    });
     expect(next({ ...START, finals: 19, fixedAt: 19 }, view({ met: false }))).toEqual({
       go: "final",
       round: 20,
@@ -229,7 +240,9 @@ describe("the next step", () => {
     const opened = view({ pr: { url: "pr", state: "open", head: "h1" } });
     expect(next({ ...START, ships: 19 }, opened)).toEqual({ go: "ship", pr: "pr", run: 20 });
     // What stops a list that no longer shrinks is the owner's ask the desk raised: the lane waits.
-    expect(next({ ...START, finals: 3 }, view({ met: false, waiting: ["stuck:x/plan/1"] }))).toEqual({
+    expect(
+      next({ ...START, finals: 3 }, view({ met: false, waiting: ["stuck:x/plan/1"] })),
+    ).toEqual({
       go: "wait",
       asks: ["stuck:x/plan/1"],
     });
@@ -354,7 +367,11 @@ describe("the lane machine", () => {
       job: { ticket: "https://github.com/example/repo/issues/700", tries: 2 },
     });
     expect(kindOf("lane:700:v2:plan")).toBe("plan");
-    const [running] = step(starting, { type: startChild.okType, cmd: start, value: { started: true } });
+    const [running] = step(starting, {
+      type: startChild.okType,
+      cmd: start,
+      value: { started: true },
+    });
     expect(running).toMatchObject({ phase: "running", child: "lane:700:v2:plan" });
     const [planning, [planned]] = step(running, {
       type: "child_over",
@@ -380,7 +397,11 @@ describe("the lane machine", () => {
 
   it("a round is catch-up, build, review, each at the head the one before left", () => {
     const { s, cmd } = reading();
-    const unsettled = view({ tasks: [{ task: T1, settled: false, open: [] }], met: false, head: null });
+    const unsettled = view({
+      tasks: [{ task: T1, settled: false, open: [] }],
+      met: false,
+      head: null,
+    });
     const [s1, [c1]] = step(s, { type: readLane.okType, cmd, value: unsettled });
     expect(c1).toMatchObject({ child: "lane:700:t1:r1:catchup", job: { plan: PLAN, drop: null } });
     const [r1] = step(s1, { type: startChild.okType, cmd: c1, value: { started: true } });
@@ -432,7 +453,11 @@ describe("the lane machine", () => {
         return r1;
       }
 
-      const [s2, [c2]] = step(r1, { type: "child_over", child, end: { outcome: { kind: "done" } } });
+      const [s2, [c2]] = step(r1, {
+        type: "child_over",
+        child,
+        end: { outcome: { kind: "done" } },
+      });
       return step(s2, { type: startChild.okType, cmd: c2, value: { started: true } })[0];
     };
     const final = running(view({ met: false }), "lane:700:final:r1:catchup");
@@ -442,7 +467,9 @@ describe("the lane machine", () => {
       child: "lane:700:final:r1:review",
       end: { outcome: { kind: "send" }, open: [OPEN_ITEM, OPEN_ITEM, OPEN_ITEM] },
     })[1];
-    expect(failed).toMatchObject([{ type: "lane_note", task: "plan", child: "lane:700:final:r1:review", open: 3 }]);
+    expect(failed).toMatchObject([
+      { type: "lane_note", task: "plan", child: "lane:700:final:r1:review", open: 3 },
+    ]);
     // A pass is no count of its own: the ship run after it is.
     const passed = step(final, {
       type: "child_over",
@@ -450,13 +477,18 @@ describe("the lane machine", () => {
       end: { outcome: { kind: "done" }, head: "h2" },
     })[1];
     expect(passed).toMatchObject([{ type: readLane.cmdType }]);
-    const ship = running(view({ pr: { url: "pr", state: "open", head: "h1" } }), "lane:700:s1:ship");
+    const ship = running(
+      view({ pr: { url: "pr", state: "open", head: "h1" } }),
+      "lane:700:s1:ship",
+    );
     const sent = step(ship, {
       type: "child_over",
       child: "lane:700:s1:ship",
       end: { outcome: { kind: "send", why: "checks_red" } },
     })[1];
-    expect(sent).toMatchObject([{ type: "lane_note", task: "plan", child: "lane:700:s1:ship", open: 1 }]);
+    expect(sent).toMatchObject([
+      { type: "lane_note", task: "plan", child: "lane:700:s1:ship", open: 1 },
+    ]);
     const merged = step(ship, {
       type: "child_over",
       child: "lane:700:s1:ship",
@@ -511,11 +543,13 @@ describe("the lane machine", () => {
     expect(settingsOf({ flow: "plan", version: 2, folds: [] })).toEqual(opus);
     // No review of its own: the shared settings.
     expect(settingsOf({ ...round, step: "review" })).toEqual(JOB.settings);
-    expect(settingsOf({ flow: "final", round: 1, step: "review", head: "h" })).toEqual(JOB.settings);
-    // A lane cast before `agents`: every step on the shared settings.
-    expect((jobFor("lane:700", JOB, { ...round, step: "build" }) as { settings: unknown }).settings).toEqual(
+    expect(settingsOf({ flow: "final", round: 1, step: "review", head: "h" })).toEqual(
       JOB.settings,
     );
+    // A lane cast before `agents`: every step on the shared settings.
+    expect(
+      (jobFor("lane:700", JOB, { ...round, step: "build" }) as { settings: unknown }).settings,
+    ).toEqual(JOB.settings);
   });
 
   it("names each child from the lane's counts, and the pull request closes every ticket", () => {

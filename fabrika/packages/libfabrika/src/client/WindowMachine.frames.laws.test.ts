@@ -54,12 +54,27 @@ import { type WindowModel, type WindowMsg } from "./WindowMachine.ts";
 // picks one move possible in the state it folded, stale ones on purpose.
 
 /** Error reasons the door sends; the first four are the ones a client may try again after. */
-const ERROR_REASONS = ["unreachable", "not_granted", "no_hello", "storage", "nope", "rate_limited"] as const;
+const ERROR_REASONS = [
+  "unreachable",
+  "not_granted",
+  "no_hello",
+  "storage",
+  "nope",
+  "rate_limited",
+] as const;
 
 const AGAIN = new Set<string>(["unreachable", "not_granted", "no_hello", "storage"]);
 
 /** Texts that are no frame the window reads. `ping` is the client's own word, never the door's. */
-const JUNK = ["{ not json", "[1,2]", rpc({ id: true, result: 1 }), "ping", "", "PONG", rpc({ method: "nope" })];
+const JUNK = [
+  "{ not json",
+  "[1,2]",
+  rpc({ id: true, result: 1 }),
+  "ping",
+  "",
+  "PONG",
+  rpc({ method: "nope" }),
+];
 
 /** A blind draw the fold reads in the state it reached: which move, which target, and its values. */
 const Pick = Schema.Struct({
@@ -108,7 +123,13 @@ type FrameEvent = {
 
 // SAFETY: the frame case of Own is exactly `{type, dial, text, at, ms?}`, the fields this builds.
 const frame = (w: FrameWorld, dial: number, text: string, ms?: number): WindowMsg =>
-  ({ ...Tag.cases.frame.make({}), dial, text, at: w.at, ...(ms === undefined ? {} : { ms }) }) as WindowMsg;
+  ({
+    ...Tag.cases.frame.make({}),
+    dial,
+    text,
+    at: w.at,
+    ...(ms === undefined ? {} : { ms }),
+  }) as WindowMsg;
 
 /**
  * A good answer for a flight's call, and the Msg the call's own handler takes for it. A renewed
@@ -124,9 +145,19 @@ const goodAnswer = (
 
   if (f.call._tag === "read") {
     const name = Function.pipe(f.call.stream, Str.replace(/^processes\//, ""));
-    const entries = [{ _tag: "started", by: "brain", body: { process: `process_${name}_${c.word}`, name }, rev: 1 }];
+    const entries = [
+      {
+        _tag: "started",
+        by: "brain",
+        body: { process: `process_${name}_${c.word}`, name },
+        rev: 1,
+      },
+    ];
 
-    return { result: { entries }, owner: { ...Tag.cases.read_ok.make({}), ...on, value: entries, ms: c.ms } };
+    return {
+      result: { entries },
+      owner: { ...Tag.cases.read_ok.make({}), ...on, value: entries, ms: c.ms },
+    };
   }
 
   if (f.call._tag === "open") {
@@ -148,11 +179,17 @@ const goodAnswer = (
   if (f.call._tag === "wait") {
     const value = { rev: c.aux % 1000 };
 
-    return { result: value, owner: answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value, ms: c.ms }) };
+    return {
+      result: value,
+      owner: answerMsg({ ...Tag.cases.wait_ok.make({}), ...on, value, ms: c.ms }),
+    };
   }
 
   if (f.call._tag === "monitor") {
-    return { result: null, owner: answerMsg({ ...Tag.cases.monitor_ok.make({}), ...on, value: null, ms: c.ms }) };
+    return {
+      result: null,
+      owner: answerMsg({ ...Tag.cases.monitor_ok.make({}), ...on, value: null, ms: c.ms }),
+    };
   }
 
   const result = { code: c.word, until: c.ms };
@@ -188,9 +225,14 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
     out.push(
       Match.value(cmd._tag).pipe(
         Match.when("key", () =>
-          ok({ found: cmd["rejected"] === null ? "created" : "replaced", fingerprint: `SHA256:${c.word}` }),
+          ok({
+            found: cmd["rejected"] === null ? "created" : "replaced",
+            fingerprint: `SHA256:${c.word}`,
+          }),
         ),
-        Match.when("now", () => ok({ letter: `letter_${c.word}_${c.ms}`, sentAt: "2026-11-13T00:00:00.000Z" })),
+        Match.when("now", () =>
+          ok({ letter: `letter_${c.word}_${c.ms}`, sentAt: "2026-11-13T00:00:00.000Z" }),
+        ),
         Match.when("persist", () => ok(c.aux % 2 === 0)),
         Match.orElse(() => ok(null)),
       ),
@@ -203,7 +245,11 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
   if (timer !== null && s.link._tag === "retrying") {
     const retry = (): readonly [WindowMsg, Expect] => [timer.msg, none];
     out.push(retry, retry, retry);
-  } else if (timer !== null && s.link._tag === "waiting_grant" && !Arr.some(s.flight, (f) => f.call._tag === "knock")) {
+  } else if (
+    timer !== null &&
+    s.link._tag === "waiting_grant" &&
+    !Arr.some(s.flight, (f) => f.call._tag === "knock")
+  ) {
     // A grant wait renews before its grant now and then, so a renewed knock is out when the grant
     // comes and its answer can land after it.
     const renew = (): readonly [WindowMsg, Expect] => [timer.msg, none];
@@ -220,7 +266,10 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
 
   if (open.length > 0) {
     const t = open[c.pick % open.length]!;
-    out.push(() => [{ ...Tag.cases.press.make({}), tile: t.id, m: { ...Tag.cases.add.make({}), name: c.word } }, none]);
+    out.push(() => [
+      { ...Tag.cases.press.make({}), tile: t.id, m: { ...Tag.cases.add.make({}), name: c.word } },
+      none,
+    ]);
   }
 
   if (dial !== null) {
@@ -228,19 +277,28 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
     const nonce = `nonce_${c.word}_${c.ms}`;
     out.push(
       () => [frame(w, d, rpc({ method: "challenge", params: { nonce } })), { _tag: "handshake" }],
-      () => [frame(w, d, rpc({ method: "client.granted", params: { nonce } })), { _tag: "handshake" }],
+      () => [
+        frame(w, d, rpc({ method: "client.granted", params: { nonce } })),
+        { _tag: "handshake" },
+      ],
       () => [
         frame(w, d, rpc({ method: "gateway.waiting", params: { code: c.word, until: c.ms } })),
         { _tag: "handshake" },
       ],
-      () => [frame(w, d, "pong"), { _tag: "owner", owner: { ...Tag.cases.pong.make({}), dial: d } }],
+      () => [
+        frame(w, d, "pong"),
+        { _tag: "owner", owner: { ...Tag.cases.pong.make({}), dial: d } },
+      ],
       () => [frame(w, d, JUNK[c.aux % JUNK.length]!), nothing],
     );
 
     // The live socket closes now and then, like its timer, so a dial lives long enough to go online.
     if (c.aux % 4 === 0) {
       // SAFETY: the socket_closed case of Own is exactly `{type, dial, code, at}`, the fields this builds.
-      out.push(() => [{ ...Tag.cases.socket_closed.make({}), dial: d, code: c.code, at: w.at } as WindowMsg, none]);
+      out.push(() => [
+        { ...Tag.cases.socket_closed.make({}), dial: d, code: c.code, at: w.at } as WindowMsg,
+        none,
+      ]);
     }
 
     // Favor the door's next move for the handshake's own state, so walks go online: a challenge to
@@ -250,7 +308,9 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
       const next = Match.value(hs).pipe(
         Match.tag("opened", () => rpc({ method: "challenge", params: { nonce } })),
         Match.tag("initializing", () =>
-          rpc(c.aux % 3 === 0 ? { id: hs.id, error: NOT_GRANTED } : { id: hs.id, result: ADMITTED }),
+          rpc(
+            c.aux % 3 === 0 ? { id: hs.id, error: NOT_GRANTED } : { id: hs.id, result: ADMITTED },
+          ),
         ),
         Match.tag("knocking", () => rpc({ id: hs.id, result: { code: c.word, until: c.ms } })),
         Match.tag("waiting", () => rpc({ method: "client.granted", params: { nonce } })),
@@ -304,26 +364,44 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
       out.push(
         () => [
           frame(w, f.dial, rpc({ id: f.id, result: good.result }), c.ms),
-          good.owner === null ? { _tag: "settles", id: f.id, dial: f.dial } : { _tag: "owner", owner: good.owner },
+          good.owner === null
+            ? { _tag: "settles", id: f.id, dial: f.dial }
+            : { _tag: "owner", owner: good.owner },
         ],
         () => [
           frame(w, f.dial, rpc({ id: f.id, result: good.result }), c.ms),
-          good.owner === null ? { _tag: "settles", id: f.id, dial: f.dial } : { _tag: "owner", owner: good.owner },
+          good.owner === null
+            ? { _tag: "settles", id: f.id, dial: f.dial }
+            : { _tag: "owner", owner: good.owner },
         ],
         () => [
-          frame(w, f.dial, rpc({ id: f.id, error: { code: -32000, message: "no", data: { reason } } }), c.ms),
+          frame(
+            w,
+            f.dial,
+            rpc({ id: f.id, error: { code: -32000, message: "no", data: { reason } } }),
+            c.ms,
+          ),
           { _tag: "owner", owner: error },
         ],
-        () => [frame(w, f.dial, rpc({ id: f.id, result: { rev: "bad", entries: 7, _tag: 1 } }), c.ms), nothing],
+        () => [
+          frame(w, f.dial, rpc({ id: f.id, result: { rev: "bad", entries: 7, _tag: 1 } }), c.ms),
+          nothing,
+        ],
         // The flight's id as a string is the handshake's kind of id: it never settles the flight.
-        () => [frame(w, f.dial, rpc({ id: String(f.id), result: good.result }), c.ms), { _tag: "handshake" }],
+        () => [
+          frame(w, f.dial, rpc({ id: String(f.id), result: good.result }), c.ms),
+          { _tag: "handshake" },
+        ],
       );
     }
 
     // A renewed knock still out once the handshake has moved past waiting, as after a grant: its
     // late answer is favored, so walks reach it.
     const late = Option.getOrUndefined(
-      Arr.findFirst(s.flight, (f) => f.call._tag === "knock" && !(hs._tag === "waiting" && hs.dial === f.dial)),
+      Arr.findFirst(
+        s.flight,
+        (f) => f.call._tag === "knock" && !(hs._tag === "waiting" && hs.dial === f.dial),
+      ),
     );
 
     if (late !== undefined) {
@@ -331,14 +409,24 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
 
       const move = (): readonly [WindowMsg, Expect] => [
         frame(w, late.dial, rpc({ id: late.id, result: good.result }), c.ms),
-        good.owner === null ? { _tag: "settles", id: late.id, dial: late.dial } : { _tag: "owner", owner: good.owner },
+        good.owner === null
+          ? { _tag: "settles", id: late.id, dial: late.dial }
+          : { _tag: "owner", owner: good.owner },
       ];
 
       out.push(move, move, move, move);
     }
 
     out.push(() => [
-      frame(w, d, rpc({ id: Math.max(0, ...Arr.map(s.flight, (f) => f.id), s.serial) + 1 + c.aux, result: {} }), c.ms),
+      frame(
+        w,
+        d,
+        rpc({
+          id: Math.max(0, ...Arr.map(s.flight, (f) => f.id), s.serial) + 1 + c.aux,
+          result: {},
+        }),
+        c.ms,
+      ),
       nothing,
     ]);
 
@@ -352,7 +440,10 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
           frame(w, d, rpc({ method: "view.whole", params })),
           { _tag: "owner", owner: { ...Tag.cases.view.make({}), pid, note: params } },
         ],
-        () => [frame(w, d, rpc({ method: "view.whole", params: { ...params, pid: undefined } })), nothing],
+        () => [
+          frame(w, d, rpc({ method: "view.whole", params: { ...params, pid: undefined } })),
+          nothing,
+        ],
       );
     }
   }
@@ -363,20 +454,32 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
     const late = Arr.filter(w.old, (f) => f.dial === d);
     out.push(
       () => [frame(w, d, "pong"), nothing],
-      () => [frame(w, d, rpc({ method: "challenge", params: { nonce: `old_${c.word}` } })), nothing],
+      () => [
+        frame(w, d, rpc({ method: "challenge", params: { nonce: `old_${c.word}` } })),
+        nothing,
+      ],
       // SAFETY: the socket_closed case of Own is exactly `{type, dial, code, at}`, the fields this builds.
-      () => [{ ...Tag.cases.socket_closed.make({}), dial: d, code: c.code, at: w.at } as WindowMsg, none],
+      () => [
+        { ...Tag.cases.socket_closed.make({}), dial: d, code: c.code, at: w.at } as WindowMsg,
+        none,
+      ],
     );
 
     if (late.length > 0) {
       const f = late[c.aux % late.length]!;
-      out.push(() => [frame(w, f.dial, rpc({ id: f.id, result: goodAnswer(f, c, hs).result }), c.ms), nothing]);
+      out.push(() => [
+        frame(w, f.dial, rpc({ id: f.id, result: goodAnswer(f, c, hs).result }), c.ms),
+        nothing,
+      ]);
     }
 
     // A live flight's own id and a good answer, on a past dial: the id alone never settles it.
     if (s.flight.length > 0) {
       const f = s.flight[c.aux % s.flight.length]!;
-      out.push(() => [frame(w, d, rpc({ id: f.id, result: goodAnswer(f, c, hs).result }), c.ms), nothing]);
+      out.push(() => [
+        frame(w, d, rpc({ id: f.id, result: goodAnswer(f, c, hs).result }), c.ms),
+        nothing,
+      ]);
     }
   }
 
@@ -384,9 +487,19 @@ const frameMoves = (w: FrameWorld, c: Pick): ReadonlyArray<() => readonly [Windo
 };
 
 /** Folds a frame walk from the real init, handing each step to `each`, and returns every step. */
-const foldFrames = (list: ReadonlyArray<Pick>, each: (e: FrameEvent) => void = () => {}): Array<FrameEvent> => {
+const foldFrames = (
+  list: ReadonlyArray<Pick>,
+  each: (e: FrameEvent) => void = () => {},
+): Array<FrameEvent> => {
   const [s0, cmds0] = machine.init(null, ctx);
-  const w: FrameWorld = { s: s0, waiting: [...cmds0], at: 0, ids: new Set(), old: [], dials: new Set([1]) };
+  const w: FrameWorld = {
+    s: s0,
+    waiting: [...cmds0],
+    at: 0,
+    ids: new Set(),
+    old: [],
+    dials: new Set([1]),
+  };
   const events: Array<FrameEvent> = [];
 
   for (const c of list) {
@@ -398,7 +511,12 @@ const foldFrames = (list: ReadonlyArray<Pick>, each: (e: FrameEvent) => void = (
       ...Arr.filter(w.waiting, (cmd) => !("cmd" in m) || m.cmd !== cmd),
       ...Arr.filter(cmds, (c) => c._tag !== "record"),
     ];
-    w.old.push(...Arr.filter(prev.flight, (f) => !Arr.some(next.flight, (n) => n.id === f.id && n.dial === f.dial)));
+    w.old.push(
+      ...Arr.filter(
+        prev.flight,
+        (f) => !Arr.some(next.flight, (n) => n.id === f.id && n.dial === f.dial),
+      ),
+    );
     const id = handshakeIn(next).id;
 
     if (id !== undefined) {
@@ -521,7 +639,10 @@ describe("P18 L3: each frame reaches exactly one owner", () => {
             seen.late +=
               route !== "old" &&
               hs._tag !== "waiting" &&
-              Arr.some(prev.flight, (f) => f.id === named && f.dial === dial && f.call._tag === "knock")
+              Arr.some(
+                prev.flight,
+                (f) => f.id === named && f.dial === dial && f.call._tag === "knock",
+              )
                 ? 1
                 : 0;
           }
@@ -531,7 +652,10 @@ describe("P18 L3: each frame reaches exactly one owner", () => {
       }
 
       expect(
-        Arr.every(["owner", "nothing", "handshake", "online", "old", "stolen", "late"] as const, (k) => seen[k] > 0),
+        Arr.every(
+          ["owner", "nothing", "handshake", "online", "old", "stolen", "late"] as const,
+          (k) => seen[k] > 0,
+        ),
         JSON.stringify(seen),
       ).toBe(true);
 
@@ -548,10 +672,14 @@ describe("P18 L3: each frame reaches exactly one owner", () => {
 
       for (const walk of list) {
         foldFrames(walk, ({ prev, m, next, cmds, expect: e }) => {
-          const named = m._tag === "frame" ? Option.getOrUndefined(answerId(m.text))?.id : undefined;
+          const named =
+            m._tag === "frame" ? Option.getOrUndefined(answerId(m.text))?.id : undefined;
 
           const call = Option.getOrUndefined(
-            Arr.findFirst(prev.flight, (f) => m._tag === "frame" && f.id === named && f.dial === m.dial),
+            Arr.findFirst(
+              prev.flight,
+              (f) => m._tag === "frame" && f.id === named && f.dial === m.dial,
+            ),
           )?.call._tag;
 
           const owned =
@@ -588,14 +716,19 @@ describe("P18 L6: a cut Model continues as the uncut run", () => {
       const saved = Schema.encodeSync(Schema.fromJsonString(machine.model))(events[k]!.next);
       const loaded = Schema.decodeSync(Schema.fromJsonString(machine.model))(saved);
       let [s] = machine.init(loaded, ctx);
-      expect(s, "the saved Model did not load back as it was, with an empty region").toEqual(mounted(events[k]!.next));
+      expect(s, "the saved Model did not load back as it was, with an empty region").toEqual(
+        mounted(events[k]!.next),
+      );
       // The loaded run's region lacks the burst said before the cut, until the uncut run's burst ends.
       let before = events[k]!.next.said.messages.length;
 
       for (const e of events.slice(k + 1)) {
         const [next, cmds] = step(s, e.m);
         before = e.next.said.messages.length === 0 ? 0 : before;
-        const want = { ...e.next, said: { id: e.next.said.id, messages: e.next.said.messages.slice(before) } };
+        const want = {
+          ...e.next,
+          said: { id: e.next.said.id, messages: e.next.said.messages.slice(before) },
+        };
         expect([next, cmds], `${e.m._tag} after the cut`).toEqual([want, e.cmds]);
         s = next;
       }
@@ -609,9 +742,11 @@ describe("P18 L6: a cut Model continues as the uncut run", () => {
     "some walks reach a state whose handshake has a live id, so a cut can fall there",
     { list: Arbitrary.array(Arbitrary.schema(Picks), { minLength: 20, maxLength: 20 }) },
     ({ list }) => {
-      expect(Arr.some(list, (walk) => Arr.some(foldFrames(walk), (e) => handshakeIn(e.next).id !== undefined))).toBe(
-        true,
-      );
+      expect(
+        Arr.some(list, (walk) =>
+          Arr.some(foldFrames(walk), (e) => handshakeIn(e.next).id !== undefined),
+        ),
+      ).toBe(true);
 
       return true;
     },
@@ -629,7 +764,9 @@ describe("P18 L11: the connect row of a closed dial keeps its close code", () =>
         const closed = m._tag === "socket_closed" && m.dial === socketDial(prev) ? m : null;
 
         const label =
-          closed === null ? `connect rows after ${m._tag}` : `a close ${closed.code} on dial ${closed.dial}`;
+          closed === null
+            ? `connect rows after ${m._tag}`
+            : `a close ${closed.code} on dial ${closed.dial}`;
 
         expect(
           Arr.map(rows, (r) => [r["result"], r["code"]]),
@@ -639,9 +776,10 @@ describe("P18 L11: the connect row of a closed dial keeps its close code", () =>
             ? Arr.map(rows, (r) => [r["result"], undefined])
             : [[closed.code === 4003 ? "removed" : "closed", closed.code]],
         );
-        expect(closed === null || (next.link._tag === "removed") === (closed.code === 4003), "only 4003 removes").toBe(
-          true,
-        );
+        expect(
+          closed === null || (next.link._tag === "removed") === (closed.code === 4003),
+          "only 4003 removes",
+        ).toBe(true);
       });
 
       return true;

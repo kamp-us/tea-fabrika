@@ -35,7 +35,9 @@ const dataOnTop = (comment: string) =>
 it.
 
 ```ts
-const decided = dataOnTop("---\r\nstatus: accepted\r\nsummary: Ship it\r\n---\r\nWe agreed today.\r\n");
+const decided = dataOnTop(
+  "---\r\nstatus: accepted\r\nsummary: Ship it\r\n---\r\nWe agreed today.\r\n",
+);
 // Option.some({ status: "accepted", summary: "Ship it" })
 
 const plain = dataOnTop("Just a comment.");
@@ -65,9 +67,9 @@ What is left in the error channel is `BadFrontmatter`. Its `reason` says what we
 const report = (comment: string) =>
   dataOnTop(comment).pipe(
     Effect.catchTag("BadFrontmatter", (error) =>
-      Effect.logWarning(`data on top refused (${error.reason}, line ${error.line ?? "?"}): ${error.message}`).pipe(
-        Effect.as(Option.none()),
-      ),
+      Effect.logWarning(
+        `data on top refused (${error.reason}, line ${error.line ?? "?"}): ${error.message}`,
+      ).pipe(Effect.as(Option.none())),
     ),
   );
 // (comment: string) => Effect<Option<{ ... }>>

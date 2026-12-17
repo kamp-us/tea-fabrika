@@ -19,11 +19,14 @@
 import { it } from "@effect/vitest";
 import { Array as Arr } from "effect";
 import * as fc from "fast-check";
+
 import { effectFunctions } from "./effect-functions.ts";
 import { check, type Line } from "./Tester.test-support.ts";
 
 /** How a file reaches Effect: the import line and the name `Effect.withSpan` is then written with. */
-const SPELLINGS: ReadonlyArray<(alias: string) => { readonly header: string; readonly local: string }> = [
+const SPELLINGS: ReadonlyArray<
+  (alias: string) => { readonly header: string; readonly local: string }
+> = [
   () => ({ header: 'import { Effect } from "effect";', local: "Effect" }),
   (alias) => ({ header: `import { Effect as ${alias} } from "effect";`, local: alias }),
   (alias) => ({ header: `import * as ${alias} from "effect/Effect";`, local: alias }),
@@ -51,7 +54,9 @@ const PLACES: ReadonlyArray<(body: string) => string> = [
 const WRAPPERS: ReadonlyArray<(span: string, base: string, at: number) => string> = [
   (span) => `${span}.withSpan(append(), "s")`,
   (span, base, at) => {
-    const steps = Arr.map([0, 1, 2], (i) => (i === at ? `${span}.withSpan("s")` : `${base}.asVoid`));
+    const steps = Arr.map([0, 1, 2], (i) =>
+      i === at ? `${span}.withSpan("s")` : `${base}.asVoid`,
+    );
 
     return `append().pipe(${Arr.join(steps, ", ")})`;
   },
@@ -70,25 +75,30 @@ const PASSES: ReadonlyArray<(local: string, i: number) => string> = [
   // `Effect.fn` names the span itself.
   (local, i) => `export const p${i} = ${local}.fn("n")(function* () { return yield* append(); });`,
   // An unnamed callback, and a function that returns more than its one expression.
-  (local, i) => `export const p${i} = ${local}.forEach([], () => append().pipe(${local}.withSpan("item")));`,
+  (local, i) =>
+    `export const p${i} = ${local}.forEach([], () => append().pipe(${local}.withSpan("item")));`,
   (local, i) => `export const p${i} = [1].map(() => append().pipe(${local}.withSpan("item")));`,
-  (local, i) => `export function p${i}() { const x = 1; return append().pipe(${local}.withSpan("s")); }`,
+  (local, i) =>
+    `export function p${i}() { const x = 1; return append().pipe(${local}.withSpan("s")); }`,
   // Spans of another module, a consumed stream, and no span.
   (_, i) => `export const p${i} = () => append().pipe(Mine.withSpan("s"));`,
   (_, i) => `export const p${i} = () => append().pipe(Foreign.withSpan("s"));`,
   (_, i) => `export const p${i} = () => append().pipe(Q.withSpan("s"));`,
   (_, i) => `export const p${i} = () => Stream.make(1).pipe(Stream.withSpan("m"));`,
-  (_, i) => `export const p${i} = () => Stream.runCollect(Stream.empty.pipe(Stream.withSpan("m")));`,
+  (_, i) =>
+    `export const p${i} = () => Stream.runCollect(Stream.empty.pipe(Stream.withSpan("m")));`,
   (_, i) => `export const p${i} = () => append();`,
   // A call that is not a pipe returns what it makes, so a span in its arguments or inside its object is a step of the body.
   (local, i) => `export const p${i} = () => ${local}.zip(append(), ${local}.withSpan("s"));`,
-  (local, i) => `export const p${i} = () => ${local}.zip(${local}.void, ${local}.void.pipe(${local}.withSpan("s")));`,
+  (local, i) =>
+    `export const p${i} = () => ${local}.zip(${local}.void, ${local}.void.pipe(${local}.withSpan("s")));`,
   (local, i) => `export const p${i} = () => append().pipe(${local}.withSpan("s")).asVoid();`,
   // A private member is not a plain name, whatever it is called.
   (local, i) =>
     `export class P${i} { #pipe(_: unknown) { return 1; } m() { return this.#pipe(${local}.withSpan("s")); } }`,
   // Code after the `return`: the body is not one returned expression.
-  (local, i) => `export function p${i}() { return append().pipe(${local}.withSpan("s")); append(); }`,
+  (local, i) =>
+    `export function p${i}() { return append().pipe(${local}.withSpan("s")); append(); }`,
 ];
 
 const generated = fc.record({

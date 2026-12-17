@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { atTheDoor, atTheMergeDoor } from "./door.ts";
 import type { ShipFacts } from "./facts.ts";
 import { shipGate } from "./gate.ts";
@@ -77,14 +78,17 @@ describe("the door of a write: the facts read again decide, never the Cmd's", ()
 
   it("a straight merge: only a head tested on the main tip goes through; three mains, three answers", () => {
     const one = asked();
-    const at = (tested: string, tip: string) => atTheMergeDoor(one, facts({ main: { tested, tip } }));
+    const at = (tested: string, tip: string) =>
+      atTheMergeDoor(one, facts({ main: { tested, tip } }));
     expect(at("main0", "main0")).toEqual({ write: expect.objectContaining({ tested: "main0" }) });
     // Main moved on since the head left it: never merged, whatever the queue would have done.
     expect(at("main0", "main1")).toEqual({ behind: { tested: "main0", tip: "main1" } });
     // The head took main in since the proof was made: the fresh proof names the main it was tested on.
     expect(at("main1", "main1")).toEqual({ write: expect.objectContaining({ tested: "main1" }) });
     // A stale read is stale before it is behind.
-    expect(atTheMergeDoor(one, facts({ checks: "red", main: { tested: "main0", tip: "main1" } }))).toEqual({
+    expect(
+      atTheMergeDoor(one, facts({ checks: "red", main: { tested: "main0", tip: "main1" } })),
+    ).toEqual({
       stale: expect.any(String),
     });
   });
@@ -108,6 +112,10 @@ describe("the door of a write: the facts read again decide, never the Cmd's", ()
       // A pass filed after the fail is the latest row again: it proves the head once more.
       facts({ verdicts: filed([...rowsAt("abc1234"), fail, pass]) }),
     ];
-    expect(reads.map((f) => ("write" in atTheDoor(one, f) ? "write" : "stale"))).toEqual(["write", "stale", "write"]);
+    expect(reads.map((f) => ("write" in atTheDoor(one, f) ? "write" : "stale"))).toEqual([
+      "write",
+      "stale",
+      "write",
+    ]);
   });
 });

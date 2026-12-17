@@ -8,6 +8,7 @@
  * step. Its calls never fail. It imports no kalfa package.
  */
 import { Effect, Layer, Option, Result, Schema, Stream, SubscriptionRef } from "effect";
+
 import { Revision } from "./Ids.ts";
 import * as Kept from "./Kept.ts";
 import { MembershipLog, RevisionConflict } from "./MembershipLog.ts";
@@ -26,14 +27,21 @@ export const make: Effect.Effect<MembershipLog["Service"]> = Effect.gen(function
 
   return MembershipLog.of({
     read: (after) =>
-      SubscriptionRef.get(ref).pipe(Effect.map((texts) => texts.slice(after).map((text) => decode(text)))),
+      SubscriptionRef.get(ref).pipe(
+        Effect.map((texts) => texts.slice(after).map((text) => decode(text))),
+      ),
     append: (kept, expected) =>
       SubscriptionRef.modify(
         ref,
         (texts): readonly [Result.Result<Revision, RevisionConflict>, ReadonlyArray<string>] =>
           texts.length === expected
             ? [Result.succeed(Revision.make(expected + 1)), [...texts, encode(kept)]]
-            : [Result.fail(new RevisionConflict({ expected, actual: Revision.make(texts.length) })), texts],
+            : [
+                Result.fail(
+                  new RevisionConflict({ expected, actual: Revision.make(texts.length) }),
+                ),
+                texts,
+              ],
       ).pipe(Effect.flatMap(Effect.fromResult)),
     wait: (after) =>
       SubscriptionRef.changes(ref).pipe(

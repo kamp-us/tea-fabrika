@@ -1,5 +1,6 @@
 import type { CommitId } from "@kalfa/git/CommitId";
 import { type Effect, Order, Schema } from "effect";
+
 import { PostCheckWriter } from "./CodeHost.ts";
 import type { PostCheckError } from "./Errors.ts";
 import type { RepositoryPath } from "./RepositoryPath.ts";
@@ -24,7 +25,9 @@ export const CheckPost = Schema.Struct({
 export type CheckPost = typeof CheckPost.Type;
 
 /** A named check on the commit asked about. */
-export class Check extends Schema.Class<Check, { readonly brand: unique symbol }>("@kalfa/codehost/Check")({
+export class Check extends Schema.Class<Check, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/Check",
+)({
   name: CheckName,
   state: CheckState,
 }) {}
@@ -63,7 +66,9 @@ const bucketFor: Readonly<Record<CheckState, Exclude<keyof Tally, "missing">>> =
 };
 
 /** The newest check of each exact name on one repository commit. */
-export class CheckSet extends Schema.Class<CheckSet, { readonly brand: unique symbol }>("@kalfa/codehost/CheckSet")({
+export class CheckSet extends Schema.Class<CheckSet, { readonly brand: unique symbol }>(
+  "@kalfa/codehost/CheckSet",
+)({
   checks: UniqueChecks,
 }) {
   /** Takes candidates oldest to newest and keeps the last check per name, in exact string order. */
@@ -73,7 +78,9 @@ export class CheckSet extends Schema.Class<CheckSet, { readonly brand: unique sy
       newest.set(check.name, check);
     }
 
-    return new CheckSet({ checks: [...newest.values()].toSorted((a, b) => Order.String(a.name, b.name)) });
+    return new CheckSet({
+      checks: [...newest.values()].toSorted((a, b) => Order.String(a.name, b.name)),
+    });
   }
 
   /** Partitions only the asked names. A missing name differs from a check with state `None`. */

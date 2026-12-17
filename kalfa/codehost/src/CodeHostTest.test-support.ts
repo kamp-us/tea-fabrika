@@ -6,7 +6,12 @@
 // puts it in a new host for each run and asks the service. A host that passes these answers as every other one does.
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Equal, type Layer, Option, Predicate, Result, type Tracer } from "effect";
-import { type GrantSubject, type GrantSuiteOptions, grantSuite } from "./AccessGrantTest.test-support.ts";
+
+import {
+  type GrantSubject,
+  type GrantSuiteOptions,
+  grantSuite,
+} from "./AccessGrantTest.test-support.ts";
 import * as Author from "./Author.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { changeRequestSuite, type ChangeRequestSubject } from "./ChangeRequestTest.test-support.ts";
@@ -34,7 +39,11 @@ import {
 import * as CodeHost from "./CodeHost.ts";
 import { commentSuite, type CommentSubject } from "./CommentTest.test-support.ts";
 import type * as Errors from "./Errors.ts";
-import { type CommitSubject, type CommitSuiteOptions, hostCommitSuite } from "./HostCommitTest.test-support.ts";
+import {
+  type CommitSubject,
+  type CommitSuiteOptions,
+  hostCommitSuite,
+} from "./HostCommitTest.test-support.ts";
 import { hostSettingsSuite, type HostSettingsSubject } from "./HostSettingsTest.test-support.ts";
 import { recordLaw } from "./internal/lawTally.test-support.ts";
 import { issueCommentSuite, type IssueCommentSubject } from "./IssueCommentTest.test-support.ts";
@@ -46,7 +55,14 @@ import type * as Settings from "./Settings.ts";
 import { watchSuite, type WatchSubject } from "./WatchTest.test-support.ts";
 
 export type { CommentSeed, HeldComment } from "./Comment.test-support.ts";
-export type { File, Held, Seed, SeedCommit, SeedRepository, Trouble } from "./HostCommit.test-support.ts";
+export type {
+  File,
+  Held,
+  Seed,
+  SeedCommit,
+  SeedRepository,
+  Trouble,
+} from "./HostCommit.test-support.ts";
 
 /** A kind of code host adapter, as the laws reach it: how to make a host that holds change requests, and how a person or the host changes one. */
 export interface Subject<R> {
@@ -58,7 +74,10 @@ export interface Subject<R> {
   /** The host changes a change request it holds, as a person or the host itself would. */
   readonly change: (changeRequest: ChangeRequest.ChangeRequest) => Effect.Effect<void, never, R>;
   /** One kind of read fails from now on with this error, or answers again with none. */
-  readonly fail: (name: Read.Name, error: Option.Option<Errors.ReadError>) => Effect.Effect<void, never, R>;
+  readonly fail: (
+    name: Read.Name,
+    error: Option.Option<Errors.ReadError>,
+  ) => Effect.Effect<void, never, R>;
 }
 
 export interface SuiteOptions {
@@ -73,45 +92,77 @@ export { lawsRun } from "./internal/lawTally.test-support.ts";
 /** The ids of the laws every suite holds. */
 export const LAWS: ReadonlyArray<string> = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"];
 
-export { GRANT_LAWS, type GrantSeed, type GrantSubject, type GrantTrouble } from "./AccessGrantTest.test-support.ts";
+export {
+  GRANT_LAWS,
+  type GrantSeed,
+  type GrantSubject,
+  type GrantTrouble,
+} from "./AccessGrantTest.test-support.ts";
 export { COMMIT_LAWS, type CommitSubject } from "./HostCommitTest.test-support.ts";
 
 /** Runs the host commit laws, H1 to H11, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
-export const hostCommits = <R>(name: string, subject: CommitSubject<R>, options: CommitSuiteOptions): void =>
-  hostCommitSuite(name, subject, options, recordLaw(name));
+export const hostCommits = <R>(
+  name: string,
+  subject: CommitSubject<R>,
+  options: CommitSuiteOptions,
+): void => hostCommitSuite(name, subject, options, recordLaw(name));
 
 /** Runs the access grant laws, N0 to N7 and N9, on a subject: they write to the same tally `lawsRun` reads, under the suite's name. */
-export const accessGrants = <R>(name: string, subject: GrantSubject<R>, options: GrantSuiteOptions): void =>
-  grantSuite(name, subject, options, recordLaw(name));
+export const accessGrants = <R>(
+  name: string,
+  subject: GrantSubject<R>,
+  options: GrantSuiteOptions,
+): void => grantSuite(name, subject, options, recordLaw(name));
 
 export {
   CHANGE_REQUEST_LAWS,
   type ChangeRequestSeed,
   type ChangeRequestSubject,
 } from "./ChangeRequestTest.test-support.ts";
-export { CLOSING_LAWS, type ClosingSeed, type ClosingSubject, closingIssues } from "./ClosingTest.test-support.ts";
+export {
+  CLOSING_LAWS,
+  type ClosingSeed,
+  type ClosingSubject,
+  closingIssues,
+} from "./ClosingTest.test-support.ts";
 
 /** Runs the change request write laws and adds their IDs to the tally for this suite. */
-export const changeRequests = <R>(name: string, subject: ChangeRequestSubject<R>, options: SuiteOptions): void =>
-  changeRequestSuite(name, subject, options, recordLaw(name));
+export const changeRequests = <R>(
+  name: string,
+  subject: ChangeRequestSubject<R>,
+  options: SuiteOptions,
+): void => changeRequestSuite(name, subject, options, recordLaw(name));
 
-export { REVIEW_CHECK_LAWS, type ReviewCheckSeed, type ReviewCheckSubject } from "./ReviewCheckTest.test-support.ts";
+export {
+  REVIEW_CHECK_LAWS,
+  type ReviewCheckSeed,
+  type ReviewCheckSubject,
+} from "./ReviewCheckTest.test-support.ts";
 
 /** Runs the review and check laws and adds their IDs to the tally for this suite. */
-export const reviewChecks = <R>(name: string, subject: ReviewCheckSubject<R>, options: SuiteOptions): void =>
-  reviewCheckSuite(name, subject, options, recordLaw(name));
+export const reviewChecks = <R>(
+  name: string,
+  subject: ReviewCheckSubject<R>,
+  options: SuiteOptions,
+): void => reviewCheckSuite(name, subject, options, recordLaw(name));
 
 export { COMMENT_LAWS, type CommentSubject } from "./CommentTest.test-support.ts";
 
 /** Runs the comment write laws, W1 to W7, and adds their IDs to the tally for this suite. */
-export const comments = <R>(name: string, subject: CommentSubject<R>, options: SuiteOptions): void =>
-  commentSuite(name, subject, options, recordLaw(name));
+export const comments = <R>(
+  name: string,
+  subject: CommentSubject<R>,
+  options: SuiteOptions,
+): void => commentSuite(name, subject, options, recordLaw(name));
 
 export { ISSUE_LAWS, type IssueSubject } from "./IssueTest.test-support.ts";
 
 /** Runs the issue read laws, I1 to I8, and adds their IDs to the tally for this suite. */
-export const issueReads = <R>(name: string, subject: IssueSubject<R>, options: SuiteOptions): void =>
-  issueSuite(name, subject, options, recordLaw(name));
+export const issueReads = <R>(
+  name: string,
+  subject: IssueSubject<R>,
+  options: SuiteOptions,
+): void => issueSuite(name, subject, options, recordLaw(name));
 
 export {
   ISSUE_COMMENT_LAWS,
@@ -120,8 +171,11 @@ export {
 } from "./IssueCommentTest.test-support.ts";
 
 /** Runs the issue comment read laws, IC1 to IC7, and adds their IDs to the tally for this suite. */
-export const issueComments = <R>(name: string, subject: IssueCommentSubject<R>, options: SuiteOptions): void =>
-  issueCommentSuite(name, subject, options, recordLaw(name));
+export const issueComments = <R>(
+  name: string,
+  subject: IssueCommentSubject<R>,
+  options: SuiteOptions,
+): void => issueCommentSuite(name, subject, options, recordLaw(name));
 
 export { WATCH_LAWS, type WatchSubject } from "./WatchTest.test-support.ts";
 
@@ -132,14 +186,20 @@ export const watches = <R>(name: string, subject: WatchSubject<R>, options: Suit
 export { POST_CHECK_LAWS, type PostCheckSubject } from "./PostCheckTest.test-support.ts";
 
 /** Runs the post check laws and adds their IDs to the tally for this suite. */
-export const postChecks = <R>(name: string, subject: PostCheckSubject<R>, options: SuiteOptions): void =>
-  postCheckSuite(name, subject, options, recordLaw(name));
+export const postChecks = <R>(
+  name: string,
+  subject: PostCheckSubject<R>,
+  options: SuiteOptions,
+): void => postCheckSuite(name, subject, options, recordLaw(name));
 
 export { HOST_SETTINGS_LAWS, type HostSettingsSubject } from "./HostSettingsTest.test-support.ts";
 
 /** Runs the host settings laws and adds their IDs to the tally for this suite. */
-export const hostSettings = <R>(name: string, subject: HostSettingsSubject<R>, options: SuiteOptions): void =>
-  hostSettingsSuite(name, subject, options, recordLaw(name));
+export const hostSettings = <R>(
+  name: string,
+  subject: HostSettingsSubject<R>,
+  options: SuiteOptions,
+): void => hostSettingsSuite(name, subject, options, recordLaw(name));
 
 const ask = <A>(read: Read.Read<A>) => CodeHost.CodeHost.use((host) => host.get(read));
 
@@ -154,7 +214,9 @@ const sameList = (
   expected: ReadonlyArray<ChangeRequest.ChangeRequest>,
   place: string,
 ): void => {
-  expect(found.map(plain), `${place}: the change requests, whole, in order of number`).toEqual(expected.map(plain));
+  expect(found.map(plain), `${place}: the change requests, whole, in order of number`).toEqual(
+    expected.map(plain),
+  );
   expect(
     found.every((each, index) => {
       const that = expected[index];
@@ -251,10 +313,14 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             }
           }
 
-          expect(answers.here.pipe(Result.getOrElse(() => [])).length, "the repository holds several").toBeGreaterThan(
-            2,
-          );
-          expect(answers.empty.pipe(Result.getOrElse(() => [{}])), "and the empty one is empty").toEqual([]);
+          expect(
+            answers.here.pipe(Result.getOrElse(() => [])).length,
+            "the repository holds several",
+          ).toBeGreaterThan(2);
+          expect(
+            answers.empty.pipe(Result.getOrElse(() => [{}])),
+            "and the empty one is empty",
+          ).toEqual([]);
 
           yield* done("C2");
         }),
@@ -282,7 +348,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           for (const each of lists) {
             const held = listing(world, world.repository, each.count, world.scene.number);
 
-            const answer = yield* list(world.repository, everything).pipe(Effect.provide(subject.host(held, settings)));
+            const answer = yield* list(world.repository, everything).pipe(
+              Effect.provide(subject.host(held, settings)),
+            );
 
             answers.push({ ...each, held, answer });
           }
@@ -348,9 +416,14 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           }
 
           // The filters cut: a state filter leaves some out, and the same branch name in two repositories is two sources.
-          expect(sizes.get("draft and open"), "a state filter leaves some out").toBeLessThan(sizes.get("no key") ?? 0);
+          expect(sizes.get("draft and open"), "a state filter leaves some out").toBeLessThan(
+            sizes.get("no key") ?? 0,
+          );
           expect(sizes.get("the source here"), "the source here is one change request").toBe(1);
-          expect(sizes.get("the fork's source with the same name"), "and the fork's is another").toBe(1);
+          expect(
+            sizes.get("the fork's source with the same name"),
+            "and the fork's is another",
+          ).toBe(1);
           expect(sizes.get("a source no one has"), "a source no one has gives none").toBe(0);
 
           // An account is named by its id, whatever its name, and the ghost is one author of its own.
@@ -363,12 +436,16 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
               }),
           );
 
-          expect(sizes.get("a by another name"), "an account under another name gives every one by its id").toBe(
-            byA.length,
-          );
+          expect(
+            sizes.get("a by another name"),
+            "an account under another name gives every one by its id",
+          ).toBe(byA.length);
           expect(byA.length, "and there are several").toBeGreaterThan(1);
           expect(sizes.get("the ghost"), "the ghost is the author of one").toBe(1);
-          expect(sizes.get("draft here by the ghost"), "and a state, a source and the ghost together give it").toBe(1);
+          expect(
+            sizes.get("draft here by the ghost"),
+            "and a state, a source and the ghost together give it",
+          ).toBe(1);
 
           yield* done("C4");
         }),
@@ -390,7 +467,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
 
           const asks = {
             changeRequest: Effect.result(ask(Read.Read.changeRequest(first.id))),
-            changeRequests: Effect.result(ask(Read.Read.changeRequests(world.repository, everything))),
+            changeRequests: Effect.result(
+              ask(Read.Read.changeRequests(world.repository, everything)),
+            ),
           } as const;
 
           const names: ReadonlyArray<keyof typeof asks> = ["changeRequest", "changeRequests"];
@@ -426,7 +505,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           }).pipe(Effect.provide(hostWith(world)));
 
           expect(seen(outcomes.before.changeRequest), "a one read answers before").toBe("answers");
-          expect(seen(outcomes.before.changeRequests), "a list read answers before").toBe("answers");
+          expect(seen(outcomes.before.changeRequests), "a list read answers before").toBe(
+            "answers",
+          );
 
           for (const { name, error, failing, beside, again } of outcomes.found) {
             expect(seen(failing), `${name}: fails with ${error._tag}`).toBe(error._tag);
@@ -457,7 +538,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           }
 
           const next = revised(changed, world);
-          const nextHeld = world.held.map((each) => (Equal.equals(each.id, changed.id) ? next : each));
+          const nextHeld = world.held.map((each) =>
+            Equal.equals(each.id, changed.id) ? next : each,
+          );
 
           const answers = yield* Effect.gen(function* () {
             const one = (id: ChangeRequest.ChangeRequestId) => ask(Read.Read.changeRequest(id));
@@ -471,17 +554,24 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           }).pipe(Effect.provide(hostWith(world)));
 
           expect(next._tag, "the change is another class").not.toBe(changed._tag);
-          expect(Option.map(answers.before.one, plain), "before, the held one").toEqual(Option.some(plain(changed)));
+          expect(Option.map(answers.before.one, plain), "before, the held one").toEqual(
+            Option.some(plain(changed)),
+          );
 
           const found = Option.getOrUndefined(answers.one);
 
-          expect(found === undefined ? undefined : plain(found), "after, a one read gives the new one").toEqual(
-            plain(next),
-          );
+          expect(
+            found === undefined ? undefined : plain(found),
+            "after, a one read gives the new one",
+          ).toEqual(plain(next));
           expect(Result.isSuccess(answers.many), "after, a list read answers").toBe(true);
 
           if (Result.isSuccess(answers.many)) {
-            sameList(answers.many.success, modelList(nextHeld, world.repository, everything), "after the change");
+            sameList(
+              answers.many.success,
+              modelList(nextHeld, world.repository, everything),
+              "after the change",
+            );
           }
 
           yield* done("C6");
@@ -498,7 +588,8 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           const world = worldFrom(drawn);
           expect(reached(world), "the generator reaches every class").toBe(REACHED);
 
-          const one = (id: ChangeRequest.ChangeRequestId) => traced(ask(Read.Read.changeRequest(id)));
+          const one = (id: ChangeRequest.ChangeRequestId) =>
+            traced(ask(Read.Read.changeRequest(id)));
 
           const many = (repository: World["repository"]) =>
             traced(ask(Read.Read.changeRequests(repository, everything)));
@@ -519,7 +610,9 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             expect(named.length, "one span codehost.get").toBe(1);
             expect(named[0]?.status._tag, "the span ended").toBe("Ended");
 
-            return Object.fromEntries([...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]));
+            return Object.fromEntries(
+              [...(named[0]?.attributes ?? [])].map(([key, value]) => [key, String(value)]),
+            );
           };
 
           for (const { held, answer, spans } of seen.ones) {
@@ -527,16 +620,23 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             const asked = held?.id ?? world.unheld.g;
 
             expect(attributes["kalfa.codehost.read"], "the kind of read").toBe("changeRequest");
-            expect(attributes["kalfa.codehost.repository"], "the repository, as written").toBe(asked.repository);
+            expect(attributes["kalfa.codehost.repository"], "the repository, as written").toBe(
+              asked.repository,
+            );
             expect(attributes["vcs.change.id"], "the number").toBe(String(asked.number));
-            expect(attributes["kalfa.codehost.found"], "whether it was found").toBe(String(Option.isSome(answer)));
+            expect(attributes["kalfa.codehost.found"], "whether it was found").toBe(
+              String(Option.isSome(answer)),
+            );
 
             if (held === undefined) {
-              expect(Object.keys(attributes), "no state for a change request that is not there").not.toContain(
-                "vcs.change.state",
-              );
+              expect(
+                Object.keys(attributes),
+                "no state for a change request that is not there",
+              ).not.toContain("vcs.change.state");
             } else {
-              expect(attributes["vcs.change.state"], `the state of a ${held._tag}`).toBe(stateWord(held._tag));
+              expect(attributes["vcs.change.state"], `the state of a ${held._tag}`).toBe(
+                stateWord(held._tag),
+              );
             }
           }
 
@@ -546,9 +646,15 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
           ] as const) {
             const attributes = attributesFrom(each.spans);
 
-            expect(attributes["kalfa.codehost.read"], `${place}: the kind of read`).toBe("changeRequests");
-            expect(attributes["kalfa.codehost.repository"], `${place}: the repository`).toBe(repository);
-            expect(attributes["kalfa.codehost.count"], `${place}: the count`).toBe(String(each.answer.length));
+            expect(attributes["kalfa.codehost.read"], `${place}: the kind of read`).toBe(
+              "changeRequests",
+            );
+            expect(attributes["kalfa.codehost.repository"], `${place}: the repository`).toBe(
+              repository,
+            );
+            expect(attributes["kalfa.codehost.count"], `${place}: the count`).toBe(
+              String(each.answer.length),
+            );
           }
 
           // No text of a title, a description or an account is in a span, an attribute, an event or a name.
@@ -562,7 +668,11 @@ export const suite = <R>(name: string, subject: Subject<R>, options: SuiteOption
             world.scene.other,
           ];
 
-          const spans = [...seen.ones.flatMap((each) => each.spans), ...seen.here.spans, ...seen.empty.spans];
+          const spans = [
+            ...seen.ones.flatMap((each) => each.spans),
+            ...seen.here.spans,
+            ...seen.empty.spans,
+          ];
 
           for (const span of spans) {
             for (const text of shown(span)) {

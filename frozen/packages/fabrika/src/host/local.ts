@@ -20,6 +20,7 @@
 // Node at the edge: `process.execPath` to start the child, a free port from `node:net`, and `ps`
 // for the group's memory. The child itself is started and signalled through Effect's ChildProcess.
 import { createServer } from "node:net";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   Context,
@@ -40,6 +41,7 @@ import {
   Stream,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
 import { beside } from "./beside.ts";
 import { newToken } from "./door.ts";
 import { layerHttp } from "./http.ts";
@@ -139,7 +141,9 @@ const freePort = Effect.callback<number, LocalError>((resume) => {
     const a = s.address();
     s.close(() =>
       resume(
-        a && typeof a === "object" ? Effect.succeed(a.port) : Effect.fail(new LocalError({ message: "no free port" })),
+        a && typeof a === "object"
+          ? Effect.succeed(a.port)
+          : Effect.fail(new LocalError({ message: "no free port" })),
       ),
     );
   });
@@ -252,7 +256,9 @@ export const startLocal = (o: LocalOptions) =>
         return handle.pid;
       }).pipe(
         Scope.provide(scope),
-        Effect.mapError((e) => (e instanceof LocalError ? e : new LocalError({ message: String(e) }))),
+        Effect.mapError((e) =>
+          e instanceof LocalError ? e : new LocalError({ message: String(e) }),
+        ),
         Effect.tapError(() => Scope.close(scope, Exit.void)),
       );
       const pid = yield* started;
@@ -260,7 +266,9 @@ export const startLocal = (o: LocalOptions) =>
     });
 
     const child = yield* Ref.make<Child>(yield* spawnOne);
-    yield* Effect.addFinalizer(() => Ref.get(child).pipe(Effect.flatMap((c) => Scope.close(c.scope, Exit.void))));
+    yield* Effect.addFinalizer(() =>
+      Ref.get(child).pipe(Effect.flatMap((c) => Scope.close(c.scope, Exit.void))),
+    );
 
     const again = (stop: (c: Child) => Effect.Effect<void>) =>
       lock.withPermits(1)(
@@ -344,7 +352,11 @@ export const layerAttach = (o: AttachOptions) =>
       const path = (yield* Path.Path).join(o.persist, SECRET_FILE);
       const secret = yield* fs
         .readFileString(path)
-        .pipe(Effect.mapError(() => new LocalError({ message: `no ledger was started on ${o.persist}: no ${path}` })));
+        .pipe(
+          Effect.mapError(
+            () => new LocalError({ message: `no ledger was started on ${o.persist}: no ${path}` }),
+          ),
+        );
       return layerHttp({
         url: `http://127.0.0.1:${o.port}`,
         ledger: o.ledger,

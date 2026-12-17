@@ -4,6 +4,7 @@
 import { expect, it } from "@effect/vitest";
 import { AdmissionRefused, BadEntry, LedgerMiddleware, TooBig } from "@kalfa/ledger";
 import { Array as Arr, Context, Effect, Exit, Layer, Option, Predicate, Result } from "effect";
+
 import { BuildRequest } from "./Build.ts";
 import { asBuildId, buildText, toJob, commitsFrom } from "./BuildHost.test-support.ts";
 import { BuildHost } from "./BuildHost.ts";
@@ -44,7 +45,13 @@ import { HostError } from "./Errors.ts";
 import { Ended, Seated, fromEntry, toEntry } from "./Fact.ts";
 import * as MemoryBuildHost from "./MemoryBuildHost.ts";
 import { startedValues } from "./Settings.test-support.ts";
-import { endings, endingSettings, endingTexture, requestFact, toRequest } from "./Slots.test-support.ts";
+import {
+  endings,
+  endingSettings,
+  endingTexture,
+  requestFact,
+  toRequest,
+} from "./Slots.test-support.ts";
 
 /** What CI's watched Ledger and host show after a call: every Seated CI wrote and the head of the read before it, and each start's place. */
 const seatsSeen = Effect.gen(function* () {
@@ -114,7 +121,9 @@ it.effect.prop(
         const seen = yield* Effect.gen(function* () {
           yield* seed(waiting);
           yield* trouble({ rivals: { times, kind } });
-          const exit = yield* Effect.exit(request(ask(commit, klass), `${drawn.pool.slice(0, 20)}.asked`));
+          const exit = yield* Effect.exit(
+            request(ask(commit, klass), `${drawn.pool.slice(0, 20)}.asked`),
+          );
 
           return { exit, ...(yield* seatsSeen), kept: yield* stored };
         }).pipe(Effect.provide(world(values, [commit])));
@@ -130,7 +139,9 @@ it.effect.prop(
         });
 
         for (const seat of seen.seats) {
-          expect(seat.expected, `${label}: every Seated CI wrote named the head it read`).toBe(seat.read);
+          expect(seat.expected, `${label}: every Seated CI wrote named the head it read`).toBe(
+            seat.read,
+          );
         }
 
         expect(
@@ -159,9 +170,10 @@ it.effect.prop(
             Exit.isSuccess(seen.exit) ? seen.exit.value : said(seen.exit),
             `${label}: the call answers its build`,
           ).toBe(buildText(`${drawn.pool.slice(0, 20)}.asked`));
-          expect(Option.isNone(slots.seat()), `${label}: CI seated until the slots are full or nothing waits`).toBe(
-            true,
-          );
+          expect(
+            Option.isNone(slots.seat()),
+            `${label}: CI seated until the slots are full or nothing waits`,
+          ).toBe(true);
           expect(
             seen.seats.filter((each) => each.outcome === "RevisionConflict").length,
             `${label}: CI met each conflict`,
@@ -188,7 +200,9 @@ it.effect.prop(
       }).pipe(Effect.provide(world(split, [commit])));
 
       expect(seen.rivals, "(n) split: every rival of both stretches was met").toBe(2 * stretch);
-      expect(seen.rivals, "(n) split: at least the bound in all").toBeGreaterThanOrEqual(raw.conflicts);
+      expect(seen.rivals, "(n) split: at least the bound in all").toBeGreaterThanOrEqual(
+        raw.conflicts,
+      );
       expect(
         seen.seats.filter((each) => each.outcome === "kept").length,
         "(n) split: two seats landed",
@@ -215,11 +229,19 @@ it.effect.prop(
       const id = `${drawn.pool.slice(0, 20)}.asked`;
 
       for (const [label, next] of [
-        ["after rivals", { rivals: { times: 1 + (drawn.rivals % (raw.conflicts - 1)), kind: drawn.kind } }],
+        [
+          "after rivals",
+          { rivals: { times: 1 + (drawn.rivals % (raw.conflicts - 1)), kind: drawn.kind } },
+        ],
         ["no trouble", {}],
         [
           "a seat refused",
-          { append: { type: "Seated", error: new AdmissionRefused({ admission: "test", reason: "no" }) } },
+          {
+            append: {
+              type: "Seated",
+              error: new AdmissionRefused({ admission: "test", reason: "no" }),
+            },
+          },
         ],
         ["a seat failed", { append: { type: "Seated", error: Arr.getUnsafe(failures(), 1) } }],
       ] as const satisfies ReadonlyArray<readonly [string, Trouble]>) {
@@ -248,13 +270,16 @@ it.effect.prop(
 
         for (const start of starts) {
           const seat = seen.seats.find(
-            (each) => each.outcome === "kept" && each.id === toEntry(Seated.make({ build: asBuildId(start.build) })).id,
+            (each) =>
+              each.outcome === "kept" &&
+              each.id === toEntry(Seated.make({ build: asBuildId(start.build) })).id,
           );
 
           expect(seat, `${label}: the start of ${start.build} has its seat kept`).toBeDefined();
-          expect(seat === undefined || seat.at <= start.index, `${label}: before the host was asked to start it`).toBe(
-            true,
-          );
+          expect(
+            seat === undefined || seat.at <= start.index,
+            `${label}: before the host was asked to start it`,
+          ).toBe(true);
         }
       }
     }),
@@ -279,7 +304,10 @@ it.effect.prop(
       const run = (next: Trouble, id: string, bytes?: number) =>
         Effect.gen(function* () {
           // A build on record first, so get has one to read, and then the trouble.
-          const first = bytes === undefined ? yield* Effect.exit(request(ask(commit, klass), known)) : Exit.void;
+          const first =
+            bytes === undefined
+              ? yield* Effect.exit(request(ask(commit, klass), known))
+              : Exit.void;
           yield* trouble(next);
 
           return {
@@ -323,7 +351,10 @@ it.effect.prop(
       }
 
       for (const type of ["Requested", "Seated"]) {
-        const refused = new AdmissionRefused({ admission: "drawn", reason: drawn.pool.slice(0, 10) });
+        const refused = new AdmissionRefused({
+          admission: "drawn",
+          reason: drawn.pool.slice(0, 10),
+        });
         const big = new TooBig({ bytes: 5000, limit: 100 });
         const onRefused = yield* run({ append: { type, error: refused } }, `${long}.q`);
         checks.push({
@@ -333,7 +364,12 @@ it.effect.prop(
           reason: refused,
         });
         const onBig = yield* run({ append: { type, error: big } }, `${long}.b`);
-        checks.push({ label: `(q) TooBig on ${type}`, exit: onBig.asked, top: "CiRefused", reason: big });
+        checks.push({
+          label: `(q) TooBig on ${type}`,
+          exit: onBig.asked,
+          top: "CiRefused",
+          reason: big,
+        });
       }
 
       // (q): a memory ledger whose byte limit a request's own entry passes.
@@ -364,7 +400,10 @@ it.effect.prop(
         ).toBe(true);
       }
 
-      const bad = yield* run({ append: { type: "Requested", error: new BadEntry({ part: "body" }) } }, `${long}.e`);
+      const bad = yield* run(
+        { append: { type: "Requested", error: new BadEntry({ part: "body" }) } },
+        `${long}.e`,
+      );
       expect(failure(bad.asked), "a BadEntry is a defect").toBe("died");
     }),
   RUNS,
@@ -401,28 +440,37 @@ it.effect.prop(
         },
         {
           label: "a Seated of a build not on record",
-          ...toEntry(Seated.make({ build: asBuildId(buildText(`${drawn.pool.slice(20, 40)}.stranger`)) })),
+          ...toEntry(
+            Seated.make({ build: asBuildId(buildText(`${drawn.pool.slice(20, 40)}.stranger`)) }),
+          ),
           broken: true,
         },
         {
           label: "a Requested of a class the settings do not list",
-          ...toEntry(requestFact(`${drawn.pool.slice(40, 60)}.dropped`, commit, unlistedClass, raw.jobs)),
+          ...toEntry(
+            requestFact(`${drawn.pool.slice(40, 60)}.dropped`, commit, unlistedClass, raw.jobs),
+          ),
           broken: true,
         },
         {
           // The body names the request the next ask makes, so a fold that took it would answer that ask from it.
           label: "a Requested kept under an id that is not its request id",
           id: `${drawn.pool.slice(100, 120)}.elsewhere`,
-          entry: toEntry(requestFact(`${drawn.pool.slice(60, 80)}.after`, commit, klass, raw.jobs)).entry,
+          entry: toEntry(requestFact(`${drawn.pool.slice(60, 80)}.after`, commit, klass, raw.jobs))
+            .entry,
           broken: true,
         },
         {
           // A waiting build another writer asked for, then seated under an id that is not its seat's: a fold that took it would hold the build
           // running though no host was asked to start it.
           label: "a Seated kept under an id that is not its own",
-          before: [toEntry(requestFact(`${drawn.pool.slice(80, 100)}.waiting`, commit, klass, raw.jobs))],
+          before: [
+            toEntry(requestFact(`${drawn.pool.slice(80, 100)}.waiting`, commit, klass, raw.jobs)),
+          ],
           id: `${drawn.pool.slice(100, 120)}.seat-elsewhere`,
-          entry: toEntry(Seated.make({ build: asBuildId(buildText(`${drawn.pool.slice(80, 100)}.waiting`)) })).entry,
+          entry: toEntry(
+            Seated.make({ build: asBuildId(buildText(`${drawn.pool.slice(80, 100)}.waiting`)) }),
+          ).entry,
           broken: true,
         },
         {
@@ -450,13 +498,19 @@ it.effect.prop(
         const seen = yield* Effect.gen(function* () {
           const first = yield* Effect.exit(request(ask(commit, klass), known));
           for (const earlier of "before" in each ? each.before : []) {
-            yield* Watched.use((watched) => Effect.orDie(watched.inner.append(STREAM, earlier.id, earlier.entry)));
+            yield* Watched.use((watched) =>
+              Effect.orDie(watched.inner.append(STREAM, earlier.id, earlier.entry)),
+            );
           }
-          yield* Watched.use((watched) => Effect.orDie(watched.inner.append(STREAM, toRequest(each.id), each.entry)));
+          yield* Watched.use((watched) =>
+            Effect.orDie(watched.inner.append(STREAM, toRequest(each.id), each.entry)),
+          );
 
           return {
             first,
-            asked: yield* Effect.exit(request(ask(commit, klass), `${drawn.pool.slice(60, 80)}.after`)),
+            asked: yield* Effect.exit(
+              request(ask(commit, klass), `${drawn.pool.slice(60, 80)}.after`),
+            ),
             read: yield* Effect.exit(get(buildText(known))),
           };
         }).pipe(Effect.provide(world(values, [commit])));
@@ -469,7 +523,10 @@ it.effect.prop(
             `${each.label}: request and get fail unavailable with a BadRow`,
           ).toEqual(["CiUnavailable BadRow", "CiUnavailable BadRow"]);
         } else {
-          expect(Exit.isSuccess(seen.asked), `${each.label}: is skipped, and a request is taken`).toBe(true);
+          expect(
+            Exit.isSuccess(seen.asked),
+            `${each.label}: is skipped, and a request is taken`,
+          ).toBe(true);
           expect(tagSaid(seen.read), `${each.label}: and get answers`).not.toMatch(/^Ci/u);
         }
       }
@@ -493,7 +550,9 @@ it.effect.prop(
 
       const note = seen.kept.find((entry) => entry.id === "foreign.head");
 
-      expect(note?.type, "(r) at the head: the entry CI does not know is on the stream").toBe("Note");
+      expect(note?.type, "(r) at the head: the entry CI does not know is on the stream").toBe(
+        "Note",
+      );
       expect(
         Exit.isSuccess(seen.exit) ? seen.exit.value : said(seen.exit),
         "(r) at the head: it is skipped, and the request answers its build",
@@ -546,7 +605,9 @@ it.effect.prop(
         // Both ending appends fail, so the fiber logs one warning and reads on.
         const watched = yield* Watched;
         const lostAttempts = Effect.map(watched.log, (log) =>
-          log.filter((each) => each.kind === "append" && each.id === `ended:${buildText(id("lost"))}`),
+          log.filter(
+            (each) => each.kind === "append" && each.id === `ended:${buildText(id("lost"))}`,
+          ),
         );
         yield* request(ask(commit, klass), id("lost"));
         yield* trouble({ append: { type: "Ended", error: Arr.getUnsafe(failures(), 1) } });
@@ -579,7 +640,11 @@ it.effect.prop(
 
         // (y): the lost build and `fill` take both slots, so `waits` waits. The host starts `waits` itself and ends it, and reports a second ending,
         // with another report, of the first ended build. Then `fill` ends: once its ending is kept, the fiber has read both before it.
-        const [fill, waits, first] = [buildText(id("fill")), buildText(id("waits")), buildText(id("e0"))];
+        const [fill, waits, first] = [
+          buildText(id("fill")),
+          buildText(id("waits")),
+          buildText(id("e0")),
+        ];
         const firstReport = Arr.getUnsafe(all, 0).report;
 
         const otherReport = Object.fromEntries(
@@ -620,10 +685,21 @@ it.effect.prop(
         const after = yield* Effect.exit(request(ask(commit, klass), id("after")));
         const read = yield* Effect.exit(get(buildText(id("after"))));
 
-        return { verdicts, rejectedLost, warnedLost, warnedBefore, late, after, read, kept: yield* stored };
+        return {
+          verdicts,
+          rejectedLost,
+          warnedLost,
+          warnedBefore,
+          late,
+          after,
+          read,
+          kept: yield* stored,
+        };
       }).pipe(Effect.provide(world(values, [commit]).pipe(Layer.provide(logs.layer))));
 
-      expect(seen.verdicts, "each ending is read, and decides the verdict").toEqual(all.map((each) => each.verdict));
+      expect(seen.verdicts, "each ending is read, and decides the verdict").toEqual(
+        all.map((each) => each.verdict),
+      );
 
       const ended = seen.kept.flatMap((entry) => {
         const fact = Result.getOrUndefined(fromEntry(entry));
@@ -631,7 +707,10 @@ it.effect.prop(
         return fact?._tag === "Ended" ? [fact.build] : [];
       });
 
-      expect(ended.includes(stranger), "an ending of a build that is not running is not written").toBe(false);
+      expect(
+        ended.includes(stranger),
+        "an ending of a build that is not running is not written",
+      ).toBe(false);
       expect(
         ended.includes(asBuildId(buildText(id("waits")))),
         "(y): an ending of a build CI holds as waiting is not written",
@@ -662,8 +741,14 @@ it.effect.prop(
         "StorageFailed",
       ]);
       expect(seen.warnedLost, "an ending that could not be kept logs one warning").toBe(1);
-      expect(seen.warnedBefore, "and the fiber reads on: no other warning before the changes fail").toBe(1);
-      expect(logs.lines.filter((line) => line.level === "Warn").length, "a changes failure logs one warning").toBe(2);
+      expect(
+        seen.warnedBefore,
+        "and the fiber reads on: no other warning before the changes fail",
+      ).toBe(1);
+      expect(
+        logs.lines.filter((line) => line.level === "Warn").length,
+        "a changes failure logs one warning",
+      ).toBe(2);
       expect(
         logs.lines.filter((line) => line.level === "Error" || line.level === "Fatal"),
         "and nothing worse",
@@ -704,7 +789,10 @@ it.effect.prop(
         const seen = yield* Effect.scoped(
           Effect.gen(function* () {
             const base = yield* Layer.build(
-              Layer.provideMerge(watchedLedger(values, STREAM, hostCalls), MemoryBuildHost.layer([held])),
+              Layer.provideMerge(
+                watchedLedger(values, STREAM, hostCalls),
+                MemoryBuildHost.layer([held]),
+              ),
             );
 
             const stamped = yield* Layer.build(
@@ -727,13 +815,19 @@ it.effect.prop(
                 BuildHost.of({
                   ...inner,
                   holds: (commit) =>
-                    Effect.andThen(Effect.exit(Effect.provide(request(theirs, id), rival)), inner.holds(commit)),
+                    Effect.andThen(
+                      Effect.exit(Effect.provide(request(theirs, id), rival)),
+                      inner.holds(commit),
+                    ),
                 }),
               ),
             );
 
             const ours = yield* Layer.build(
-              CI.layer(values, REPOSITORY).pipe(Layer.provide(racing), Layer.provide(Layer.succeedContext(shared))),
+              CI.layer(values, REPOSITORY).pipe(
+                Layer.provide(racing),
+                Layer.provide(Layer.succeedContext(shared)),
+              ),
             );
 
             const answered = yield* Effect.exit(Effect.provide(request(mine, id), ours));

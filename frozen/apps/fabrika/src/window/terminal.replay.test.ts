@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+
 import type { Ghostty, GhosttyTerminal } from "ghostty-web";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +47,8 @@ const made: GhosttyTerminal[] = [];
 
 /** A slot on the desk, and the size a tile in it fits to. */
 type Slot = Record<string, unknown> & { cells: { cols: number; rows: number } };
-const slot = (cols: number, rows: number): Slot => Object.assign(element(), { cells: { cols, rows } });
+const slot = (cols: number, rows: number): Slot =>
+  Object.assign(element(), { cells: { cols, rows } });
 
 class FakeTerminal {
   cols = 80;

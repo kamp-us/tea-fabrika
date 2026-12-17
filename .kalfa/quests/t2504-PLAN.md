@@ -1,4 +1,5 @@
 Approved by the lead agent, builds decision 0099
+
 # Plan: ticket 2504, monorepo M8: delete the custom test selection; turbo `--affected` drives CI
 
 Today's CI tooling (the CI scripts, the workflows and the root Vitest config). Nothing in `next/` changes, beyond one
@@ -11,12 +12,12 @@ https://github.com/kamp-us/tea-fabrika/pull/2569). No earlier M step had a plan 
 ```yaml
 # check.yaml after M8: three jobs, no number written out, no step that cancels the run.
 jobs:
-  config:        # node .github/ci/config.mjs: CI_CONFIG resolved against its defaults, one output per key
-  turbo:         # needs [config]; every timeout and count is needs.config.outputs.<key>
-    steps:       # checkout, install, cache, `turbo run test --affected`, `turbo run lint typecheck --affected`,
-                 # M4's `turbo run check` (uncached whole-repo tests), cache save, `pnpm lint`, ledgers, ratchet,
-                 # the fast-times label's whole-repo measure and tables
-  ci-required:   # needs [config, turbo], if: always(); required.mjs passes only when both ended `success`
+  config: # node .github/ci/config.mjs: CI_CONFIG resolved against its defaults, one output per key
+  turbo: # needs [config]; every timeout and count is needs.config.outputs.<key>
+    steps: # checkout, install, cache, `turbo run test --affected`, `turbo run lint typecheck --affected`,
+      # M4's `turbo run check` (uncached whole-repo tests), cache save, `pnpm lint`, ledgers, ratchet,
+      # the fast-times label's whole-repo measure and tables
+  ci-required: # needs [config, turbo], if: always(); required.mjs passes only when both ended `success`
 ```
 
 ## Doubts first
@@ -64,11 +65,11 @@ The step that canceled the whole run when a job went red is gone, since it made 
 The whole diff, from `git diff --shortstat origin/main...HEAD`: 75 files changed, 2,224 lines added and 20,584 lines
 deleted. By kind:
 
-| Kind | Files | Lines added | Lines deleted |
-|---|---|---|---|
-| Deleted whole | 35 | 0 | 16,314 |
-| Added | 5 | 1,104 | 0 |
-| Changed | 35 | 1,120 | 4,270 |
+| Kind          | Files | Lines added | Lines deleted |
+| ------------- | ----- | ----------- | ------------- |
+| Deleted whole | 35    | 0           | 16,314        |
+| Added         | 5     | 1,104       | 0             |
+| Changed       | 35    | 1,120       | 4,270         |
 
 **Deleted, the selection code and its laws.** `vitest.changed.ts` (604) and its test (968); `.github/ci/changes.mjs`
 (991) and its test (2,569); `.github/ci/legs.ts` (388) and its test (1,075); `.github/ci/related.ts` (775), its test
@@ -100,7 +101,7 @@ install):
 // .github/ci/config.mjs, as built (a reading, not new code)
 type Resolved =
   | { _tag: "resolved"; values: Record<Key, number> }
-  | { _tag: "refused"; error: string } // names the key or the relation, never a value
+  | { _tag: "refused"; error: string }; // names the key or the relation, never a value
 type Key =
   | "turbo_timeout_minutes" // 90
   | "turbo_run_timeout_minutes" // 30
@@ -108,7 +109,7 @@ type Key =
   | "turbo_tables_timeout_minutes" // 2
   | "turbo_test_concurrency" // 2
   | "turbo_test_max_workers" // 2
-  | "fast_times_retention_days" // 90
+  | "fast_times_retention_days"; // 90
 // Relations: run timeout < job timeout; times timeout < job timeout; concurrency * max_workers <= 4 (the cores).
 // Optional strings no step reads yet (M9): turbo_api (an https URL), turbo_team (a slug).
 ```
@@ -155,25 +156,25 @@ undone). Class (n) is the one the build still adds (Doubt 1).
 Every row is a test in the `.github/ci` package or the root tooling project, except where it says otherwise. All but
 (n) are built and their plants were seen red.
 
-| Law | Where it lives | Kind | Generator | Plant |
-|---|---|---|---|---|
-| TB0: a pull request, a merge group and a push to main each run the one turbo command, with the event's own base | `.github/ci/workflow-lint/turbo-job.test.ts` | test | Effect Arbitrary: Schema.Literals | `TURBO_SCM_BASE` reads `github.event.before` first, (a) (b) (c) red; the test run drops `--affected`, red |
-| TB1: check.yaml has the three jobs, and turbo needs config | `.github/ci/workflow-lint/turbo-job.ts` | test | scenario: the isolated wiring plants | turbo-job.ts compares the job list with itself; drops the needs check: both red |
-| TB8 (M4, from the merge): the check step runs on any result but a cancel and fails the job; the root `check` task is uncached | `.github/ci/workflow-lint/turbo-job.ts`, its scenario in `turbo-job.test.ts` | test | scenario: the checked-in check.yaml and turbo.json | the `!cancelled()` clause dropped, (t) red; continue-on-error made true, (t) red; `//#check` set to cache true, (x) red (not yet run on this head) |
-| L7: the ratchet runs on the test base | `.github/ci/workflow-lint/turbo-job.ts` | test | scenario: the isolated wiring plants | turbo-job.ts drops the BASE check: red |
-| RQ1: ci-required passes exactly when every job it needs ended success | `.github/ci/required.test.ts` | test | Effect Arbitrary: Schema.Literals | required.mjs passes a skipped turbo job, (d) red |
-| RQ2: ci-required fails when a required job is missing from needs, or needs is not a map | `.github/ci/required.test.ts` | test | Effect Arbitrary: Schema.Literals | required.mjs judges only the jobs in needs, (e) red; requires turbo alone, (f) red |
-| SG1: nothing reads a deleted file, and each deleted file is gone | `.github/ci/selection-gone.test.ts` | test | Effect Arbitrary: Schema.Literals | proof.ts names `../../vitest.shards.ts` again, (g) red; `vitest.changed.ts` put back, (h) red |
-| No-cancel: no step in any job cancels the run (`gh run cancel` or the REST call) | `.github/ci/workflow-lint/ci-required.ts` | test | scenario: the isolated wiring plants | the cancel check made always true, (i) red |
-| Only a new head cancels a run | `.github/ci/workflow-lint/triggers.ts` | test | scenario: the isolated wiring plants | the cancel-in-progress check dropped, (w) red |
-| R4: no number written out in any job's timeouts, `max-parallel`, env values or action inputs, no count flag, no fallback to a number | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts` | test | Effect Arbitrary: Schema.Literals | the R4 loop reads no place, (j) red; the `with` scan dropped, (k) red; the fallback scan dropped, (l) red; the COUNT_FLAG check dropped, (m) red |
-| R4, to build: a 0 or 1 in `timeout-minutes`, `max-parallel` or `retention-days` is refused too | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts` | test | Effect Arbitrary: Schema.Literals | keep today's 0-and-1 exemption for those places, (n) red |
-| R3: the config job outputs exactly config.mjs's keys, only the resolve step reads CI_CONFIG, every read names a resolved key, and every key is read | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts` | test | scenario: one R3 refusal per rule | config.ts accepts any key, (o) red; drops the mention check, (p) red; drops the outputs check, (q) red; drops the unread-key check, red |
-| RS1: config.mjs resolves exactly when set keys are whole numbers from 1 and every relation holds, and names the relation it breaks | `.github/ci/workflow-lint/config.test.ts` | test | Effect Arbitrary: Schema.Literals | the cores relation always holds, (r) red; a missing key resolves to 0, (s) red |
-| VP2: a new package with no config stays in the root next project | `scripts/vitest-projects.test.ts` | test | scenario: made-up folder names per group | vitest.config.ts leaves every kalfa folder out of next, (u) red |
-| Receipt D2: a delivery is kept only on main's events | `.github/ci/receipt.test.ts` | test | Effect Arbitrary: Schema.Literals | receipt.ts accepts `pull_request`, (v) red |
-| C3: a full-history checkout is blobless, now on the turbo job | `.github/ci/workflow-lint/caches.ts` | test | scenario: the isolated wiring plants | the blobless check made always true: red |
-| SC7: the schedule's next legs are 1 to N and e2e-1 to e2e-M | `.github/ci/workflow-lint/scheduled.ts` | test | scenario: the checked-in scheduled.yaml | the leg-shape check made true: red |
+| Law                                                                                                                                                 | Where it lives                                                               | Kind | Generator                                          | Plant                                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TB0: a pull request, a merge group and a push to main each run the one turbo command, with the event's own base                                     | `.github/ci/workflow-lint/turbo-job.test.ts`                                 | test | Effect Arbitrary: Schema.Literals                  | `TURBO_SCM_BASE` reads `github.event.before` first, (a) (b) (c) red; the test run drops `--affected`, red                                          |
+| TB1: check.yaml has the three jobs, and turbo needs config                                                                                          | `.github/ci/workflow-lint/turbo-job.ts`                                      | test | scenario: the isolated wiring plants               | turbo-job.ts compares the job list with itself; drops the needs check: both red                                                                    |
+| TB8 (M4, from the merge): the check step runs on any result but a cancel and fails the job; the root `check` task is uncached                       | `.github/ci/workflow-lint/turbo-job.ts`, its scenario in `turbo-job.test.ts` | test | scenario: the checked-in check.yaml and turbo.json | the `!cancelled()` clause dropped, (t) red; continue-on-error made true, (t) red; `//#check` set to cache true, (x) red (not yet run on this head) |
+| L7: the ratchet runs on the test base                                                                                                               | `.github/ci/workflow-lint/turbo-job.ts`                                      | test | scenario: the isolated wiring plants               | turbo-job.ts drops the BASE check: red                                                                                                             |
+| RQ1: ci-required passes exactly when every job it needs ended success                                                                               | `.github/ci/required.test.ts`                                                | test | Effect Arbitrary: Schema.Literals                  | required.mjs passes a skipped turbo job, (d) red                                                                                                   |
+| RQ2: ci-required fails when a required job is missing from needs, or needs is not a map                                                             | `.github/ci/required.test.ts`                                                | test | Effect Arbitrary: Schema.Literals                  | required.mjs judges only the jobs in needs, (e) red; requires turbo alone, (f) red                                                                 |
+| SG1: nothing reads a deleted file, and each deleted file is gone                                                                                    | `.github/ci/selection-gone.test.ts`                                          | test | Effect Arbitrary: Schema.Literals                  | proof.ts names `../../vitest.shards.ts` again, (g) red; `vitest.changed.ts` put back, (h) red                                                      |
+| No-cancel: no step in any job cancels the run (`gh run cancel` or the REST call)                                                                    | `.github/ci/workflow-lint/ci-required.ts`                                    | test | scenario: the isolated wiring plants               | the cancel check made always true, (i) red                                                                                                         |
+| Only a new head cancels a run                                                                                                                       | `.github/ci/workflow-lint/triggers.ts`                                       | test | scenario: the isolated wiring plants               | the cancel-in-progress check dropped, (w) red                                                                                                      |
+| R4: no number written out in any job's timeouts, `max-parallel`, env values or action inputs, no count flag, no fallback to a number                | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts`               | test | Effect Arbitrary: Schema.Literals                  | the R4 loop reads no place, (j) red; the `with` scan dropped, (k) red; the fallback scan dropped, (l) red; the COUNT_FLAG check dropped, (m) red   |
+| R4, to build: a 0 or 1 in `timeout-minutes`, `max-parallel` or `retention-days` is refused too                                                      | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts`               | test | Effect Arbitrary: Schema.Literals                  | keep today's 0-and-1 exemption for those places, (n) red                                                                                           |
+| R3: the config job outputs exactly config.mjs's keys, only the resolve step reads CI_CONFIG, every read names a resolved key, and every key is read | `.github/ci/workflow-lint/config.ts`, laws in `config.test.ts`               | test | scenario: one R3 refusal per rule                  | config.ts accepts any key, (o) red; drops the mention check, (p) red; drops the outputs check, (q) red; drops the unread-key check, red            |
+| RS1: config.mjs resolves exactly when set keys are whole numbers from 1 and every relation holds, and names the relation it breaks                  | `.github/ci/workflow-lint/config.test.ts`                                    | test | Effect Arbitrary: Schema.Literals                  | the cores relation always holds, (r) red; a missing key resolves to 0, (s) red                                                                     |
+| VP2: a new package with no config stays in the root next project                                                                                    | `scripts/vitest-projects.test.ts`                                            | test | scenario: made-up folder names per group           | vitest.config.ts leaves every kalfa folder out of next, (u) red                                                                                    |
+| Receipt D2: a delivery is kept only on main's events                                                                                                | `.github/ci/receipt.test.ts`                                                 | test | Effect Arbitrary: Schema.Literals                  | receipt.ts accepts `pull_request`, (v) red                                                                                                         |
+| C3: a full-history checkout is blobless, now on the turbo job                                                                                       | `.github/ci/workflow-lint/caches.ts`                                         | test | scenario: the isolated wiring plants               | the blobless check made always true: red                                                                                                           |
+| SC7: the schedule's next legs are 1 to N and e2e-1 to e2e-M                                                                                         | `.github/ci/workflow-lint/scheduled.ts`                                      | test | scenario: the checked-in scheduled.yaml            | the leg-shape check made true: red                                                                                                                 |
 
 No law here is host-only: each runs on files in the repo, and none sends a signal or opens a real socket.
 
@@ -196,42 +197,42 @@ The one review of the whole diff checks at least these. Each says what to plant 
 4. **Nothing the deleted selection code guarded is left unguarded.** Walk the table below, and say for each row
    whether the replacement holds it. A row that holds nothing gets a ticket, not a fix in this pull request.
 
-| What the deleted code guarded | What holds it now |
-|---|---|
+| What the deleted code guarded                                                   | What holds it now                                                                                                                          |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Every tracked test file runs in exactly one project (shard-rows' partition law) | VP1, VP3 and VP6 in `scripts/vitest-projects.test.ts`; the review checks a test file outside every package and the root projects is caught |
-| Docs-only pull requests skip the test jobs (changes, classify) | `--affected` reaches no package; the root `check` task still runs every time, by M4's design |
-| The merge queue reuses a tested tree (record, Q1) | turbo's cache replays each task whose hash matches; nothing else is needed |
-| `skillscheck.sh` and `gitignore.mjs` ran in the changes job | `lint:skills` and `lint:oxlint` (which imports `gitignore.mjs`) in `pnpm lint`, in the turbo job |
-| One place runs `pnpm typecheck` (typecheck-job) | each package's `typecheck` task through `turbo run lint typecheck --affected` |
-| Every job has a time limit (jobs, ticket 496) | the turbo job and its steps read config outputs; `config` and `ci-required` have none (Doubt 3) |
-| The action token is scoped to the step that cancels (token) | no step cancels; `permissions` is `contents: read` |
-| P1, `scripts/kalfa-config.test.ts`, ran when kalfa/config changed (related) | it is a whole-repo test in `scripts/repo-wide.ts`, so the root `check` task runs it every time |
-| P1's fault proof (`related.ts --fault`) showed P1 can go red | nothing; the review says whether a ticket is needed |
-| The laptop refused a broad run (`vitest.hostrun.ts`) | `TURBO_CONCURRENCY` in the environment (D4); the `.integration.` refusal stays |
+| Docs-only pull requests skip the test jobs (changes, classify)                  | `--affected` reaches no package; the root `check` task still runs every time, by M4's design                                               |
+| The merge queue reuses a tested tree (record, Q1)                               | turbo's cache replays each task whose hash matches; nothing else is needed                                                                 |
+| `skillscheck.sh` and `gitignore.mjs` ran in the changes job                     | `lint:skills` and `lint:oxlint` (which imports `gitignore.mjs`) in `pnpm lint`, in the turbo job                                           |
+| One place runs `pnpm typecheck` (typecheck-job)                                 | each package's `typecheck` task through `turbo run lint typecheck --affected`                                                              |
+| Every job has a time limit (jobs, ticket 496)                                   | the turbo job and its steps read config outputs; `config` and `ci-required` have none (Doubt 3)                                            |
+| The action token is scoped to the step that cancels (token)                     | no step cancels; `permissions` is `contents: read`                                                                                         |
+| P1, `scripts/kalfa-config.test.ts`, ran when kalfa/config changed (related)     | it is a whole-repo test in `scripts/repo-wide.ts`, so the root `check` task runs it every time                                             |
+| P1's fault proof (`related.ts --fault`) showed P1 can go red                    | nothing; the review says whether a ticket is needed                                                                                        |
+| The laptop refused a broad run (`vitest.hostrun.ts`)                            | `TURBO_CONCURRENCY` in the environment (D4); the `.integration.` refusal stays                                                             |
 
 ## Files
 
-| File | Owner | Product lines expected |
-|---|---|---|
-| `.github/workflows/check.yaml` | built | 83 added, 683 deleted |
-| `.github/workflows/scheduled.yaml` | built | small |
-| `.github/ci/config.mjs` | built | 147 |
-| `.github/ci/required.mjs` | built | 15 added, 62 deleted |
-| `.github/ci/receipt.ts`, `.github/ci/list.ts` | built | 325 |
-| `.github/ci/proof.ts`, `.github/ci/repo-wide.ts`, `.github/ci/turbo.json` | built | small |
-| `.github/ci/workflow-lint/config.ts` | build, Doubt 1's narrowing | about 10 more |
-| `.github/ci/workflow-lint/config.test.ts` | tests, class (n) | tests |
-| `.github/ci/workflow-lint/turbo-job.ts`, `.github/ci/workflow-lint/ci-required.ts`, `.github/ci/workflow-lint/triggers.ts`, `.github/ci/workflow-lint/caches.ts`, `.github/ci/workflow-lint/scheduled.ts`, `.github/ci/workflow-lint/merge-line.ts` | built | small |
-| `.github/ci/workflow-lint.ts` | built | small |
-| `.github/ci/selection-gone.test.ts`, `.github/ci/receipt.test.ts`, `.github/ci/required.test.ts`, `.github/ci/proof.test.ts` | built | tests |
-| `.github/ci/workflow-lint/turbo-job.test.ts`, `wiring.test-support.ts` and the other changed workflow-lint tests | built | tests |
-| `vitest.config.ts`, `vitest.projects.ts`, `vitest.hostrun.ts`, `vitest.hostrun.test.ts` | built | small |
-| `package.json`, `pnpm-lock.yaml` | built | small |
-| `scripts/caps.test.ts`, `scripts/vitest-projects.test.ts` | built | tests |
-| `next/apps/fabrika/vitest.config.ts` | built, a comment | 1 |
-| `AGENTS.md` | built | docs |
-| The 35 deleted files, among them `vitest.changed.ts`, `.github/ci/changes.mjs`, `.github/ci/legs.ts`, `.github/ci/related.ts`, `.github/ci/shard-rows.ts` and `vitest.shards.ts` | built | 16,314 deleted |
-| `.github/ci/gate.mjs`, `scripts/kalfa-config.test.ts`, the rest of the `.github/ci` package | read, unchanged | 0 |
+| File                                                                                                                                                                                                                                                | Owner                      | Product lines expected |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------- |
+| `.github/workflows/check.yaml`                                                                                                                                                                                                                      | built                      | 83 added, 683 deleted  |
+| `.github/workflows/scheduled.yaml`                                                                                                                                                                                                                  | built                      | small                  |
+| `.github/ci/config.mjs`                                                                                                                                                                                                                             | built                      | 147                    |
+| `.github/ci/required.mjs`                                                                                                                                                                                                                           | built                      | 15 added, 62 deleted   |
+| `.github/ci/receipt.ts`, `.github/ci/list.ts`                                                                                                                                                                                                       | built                      | 325                    |
+| `.github/ci/proof.ts`, `.github/ci/repo-wide.ts`, `.github/ci/turbo.json`                                                                                                                                                                           | built                      | small                  |
+| `.github/ci/workflow-lint/config.ts`                                                                                                                                                                                                                | build, Doubt 1's narrowing | about 10 more          |
+| `.github/ci/workflow-lint/config.test.ts`                                                                                                                                                                                                           | tests, class (n)           | tests                  |
+| `.github/ci/workflow-lint/turbo-job.ts`, `.github/ci/workflow-lint/ci-required.ts`, `.github/ci/workflow-lint/triggers.ts`, `.github/ci/workflow-lint/caches.ts`, `.github/ci/workflow-lint/scheduled.ts`, `.github/ci/workflow-lint/merge-line.ts` | built                      | small                  |
+| `.github/ci/workflow-lint.ts`                                                                                                                                                                                                                       | built                      | small                  |
+| `.github/ci/selection-gone.test.ts`, `.github/ci/receipt.test.ts`, `.github/ci/required.test.ts`, `.github/ci/proof.test.ts`                                                                                                                        | built                      | tests                  |
+| `.github/ci/workflow-lint/turbo-job.test.ts`, `wiring.test-support.ts` and the other changed workflow-lint tests                                                                                                                                    | built                      | tests                  |
+| `vitest.config.ts`, `vitest.projects.ts`, `vitest.hostrun.ts`, `vitest.hostrun.test.ts`                                                                                                                                                             | built                      | small                  |
+| `package.json`, `pnpm-lock.yaml`                                                                                                                                                                                                                    | built                      | small                  |
+| `scripts/caps.test.ts`, `scripts/vitest-projects.test.ts`                                                                                                                                                                                           | built                      | tests                  |
+| `next/apps/fabrika/vitest.config.ts`                                                                                                                                                                                                                | built, a comment           | 1                      |
+| `AGENTS.md`                                                                                                                                                                                                                                         | built                      | docs                   |
+| The 35 deleted files, among them `vitest.changed.ts`, `.github/ci/changes.mjs`, `.github/ci/legs.ts`, `.github/ci/related.ts`, `.github/ci/shard-rows.ts` and `vitest.shards.ts`                                                                    | built                      | 16,314 deleted         |
+| `.github/ci/gate.mjs`, `scripts/kalfa-config.test.ts`, the rest of the `.github/ci` package                                                                                                                                                         | read, unchanged            | 0                      |
 
 No new domain word: `CI_CONFIG` and the config keys are names from decision 0099, so no glossary change.
 

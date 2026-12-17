@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
+
 import type { AsksNow } from "../asks.ts";
 import { activeOf, focusedOf, type Open } from "../desk/desk.ts";
 import type { Keys } from "../desk/keymap.ts";
@@ -126,10 +127,12 @@ const keyFor = (props: FrameProps, name: string): string | null => {
 };
 
 /** The key a name's command is on, as keycaps for its tooltip: `⌃B` `A`. None when nothing is bound. */
-const capsFor = (props: FrameProps, name: string): readonly Cap[] => commandNamed(props, name)?.caps ?? [];
+const capsFor = (props: FrameProps, name: string): readonly Cap[] =>
+  commandNamed(props, name)?.caps ?? [];
 
 /** The tsh word of a name's command, or `null`. */
-const wordFor = (props: FrameProps, name: string): string | null => commandNamed(props, name)?.tsh ?? null;
+const wordFor = (props: FrameProps, name: string): string | null =>
+  commandNamed(props, name)?.tsh ?? null;
 
 /** No tooltip shows while something lies over the desk, or while info mode explains the item. */
 const quietOf = (frame: Frame): boolean => frame.over.kind !== "none" || frame.info.kind === "on";
@@ -202,7 +205,9 @@ function Item(props: {
  */
 const twinOf = (full: string): { readonly name: string; readonly twin: string | null } => {
   const at = full.lastIndexOf(" · ");
-  return at < 0 ? { name: full, twin: null } : { name: full.slice(0, at), twin: full.slice(at + 3) };
+  return at < 0
+    ? { name: full, twin: null }
+    : { name: full.slice(0, at), twin: full.slice(at + 3) };
 };
 
 /**
@@ -228,7 +233,12 @@ function ProjectButton(props: FrameProps & { readonly name: string }): ReactNode
         props.step(
           open
             ? { type: "close" }
-            : { type: "projects", rows: props.projectRows ?? [], focus: "button:project", press: "button" },
+            : {
+                type: "projects",
+                rows: props.projectRows ?? [],
+                focus: "button:project",
+                press: "button",
+              },
         )
       }
     >
@@ -312,7 +322,9 @@ export function TopBar(props: FrameProps): ReactNode {
   return (
     <header className="topbar" ref={bar}>
       <div className="lights-room" aria-hidden="true" />
-      {props.project !== undefined && props.name !== undefined && <ProjectButton {...props} name={props.name} />}
+      {props.project !== undefined && props.name !== undefined && (
+        <ProjectButton {...props} name={props.name} />
+      )}
       {desk !== null && (
         <nav className="workspaces" aria-label="workspaces">
           {desk.workspaces.map((w, i) => (
@@ -492,7 +504,9 @@ function useFreeMiddle(
       return;
     }
 
-    const items = [...header.children].filter((item) => item !== name && !item.classList.contains("drag"));
+    const items = [...header.children].filter(
+      (item) => item !== name && !item.classList.contains("drag"),
+    );
     const check = () =>
       setFree(
         middleFree(
@@ -526,7 +540,11 @@ export function Over(props: FrameProps): ReactNode {
     case "item":
       return <ItemLines {...props} what={over.what} />;
     case "palette":
-      return over.source._tag === "projects" ? <ProjectsBox {...props} /> : <CommandPalette {...props} />;
+      return over.source._tag === "projects" ? (
+        <ProjectsBox {...props} />
+      ) : (
+        <CommandPalette {...props} />
+      );
   }
 }
 
@@ -603,7 +621,11 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
     }
   };
   const aside = (row: { id: string }) =>
-    toHost(asks.later.some((a) => a.key === row.id) ? { type: "back", key: row.id } : { type: "later", key: row.id });
+    toHost(
+      asks.later.some((a) => a.key === row.id)
+        ? { type: "back", key: row.id }
+        : { type: "later", key: row.id },
+    );
   /**
    * A row's own two actions. On an ask they end the ask's toolbar (`toolbar`), so all its actions
    * share one row and the toolbar keeps its one tab stop; a stuck row draws them alone.
@@ -638,7 +660,9 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
         asks={waiting.map((ask) => ({ ticket: ask.ticket, ask: ask.sealed?.ask ?? ask.key }))}
         left={waiting.length}
       >
-        <p className="pop-head">{asksHead(waiting.length, asks.asks.filter((a) => a.kind === "stuck").length)}</p>
+        <p className="pop-head">
+          {asksHead(waiting.length, asks.asks.filter((a) => a.kind === "stuck").length)}
+        </p>
         {asks.reach === "failed" && <p role="alert">{asks.why ?? "The ledger is disconnected"}</p>}
         {rows.length === 0 ? (
           <p className="pop-empty">Nothing waits on you.</p>
@@ -648,14 +672,19 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
             aria-label="Waiting asks"
             tabIndex={0}
             ref={grid}
-            aria-activedescendant={active === undefined ? undefined : `ask-row-${rows.indexOf(active)}`}
+            aria-activedescendant={
+              active === undefined ? undefined : `ask-row-${rows.indexOf(active)}`
+            }
             onKeyDown={(e) => {
               if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) {
                 return;
               }
 
               // Later, from the row or its view: the key the person's map gives it.
-              const command = actions?.command({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey }, false);
+              const command = actions?.command(
+                { key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey },
+                false,
+              );
               const later =
                 actions === null
                   ? e.key === ASK_COMMANDS.later.keys && !e.ctrlKey && !e.altKey && !e.metaKey
@@ -678,7 +707,12 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
                 return;
               }
 
-              const by = e.key === "ArrowDown" || e.key === "j" ? 1 : e.key === "ArrowUp" || e.key === "k" ? -1 : 0;
+              const by =
+                e.key === "ArrowDown" || e.key === "j"
+                  ? 1
+                  : e.key === "ArrowUp" || e.key === "k"
+                    ? -1
+                    : 0;
 
               if (by !== 0) {
                 e.preventDefault();
@@ -735,7 +769,8 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
                   <p>
                     <WordsOf words={labels.get(row.key)?.sub ?? ""} />
                   </p>
-                  {row.key !== active?.key ? null : row.kind === "ask" && row.sealed !== undefined ? (
+                  {row.key !== active?.key ? null : row.kind === "ask" &&
+                    row.sealed !== undefined ? (
                     <AskView
                       key={row.key}
                       ticket={row.ticket}
@@ -748,7 +783,8 @@ function AsksList(props: FrameProps & { readonly asks: AsksNow }): ReactNode {
                     <>
                       {row.kind === "stuck" && (
                         <p>
-                          {row.why ?? "State not recorded"} · resume at {row.resume ?? "the saved step"}
+                          {row.why ?? "State not recorded"} · resume at{" "}
+                          {row.resume ?? "the saved step"}
                         </p>
                       )}
                       <div className="asks-acts">{rowActs(row, false)}</div>
@@ -827,7 +863,8 @@ function JobsMenu(props: FrameProps & { readonly desk: Open }): ReactNode {
 }
 
 /** What the restart does to the jobs, said before the person confirms. */
-const JOBS_STOP = "Its running jobs stop. Their saved lists stay, and each comes back with attach %n.";
+const JOBS_STOP =
+  "Its running jobs stop. Their saved lists stay, and each comes back with attach %n.";
 
 /** Each item's panel, as a screen reader names it. */
 const LINES_LABEL: Readonly<Record<Part, string>> = {
@@ -924,8 +961,8 @@ function SummonedLines(props: {
             <span className="text">
               <span className="t">{a.name}</span>
               <span className="s">
-                {[a.agent, a.model, a.effort].filter((w) => w !== null).join(" · ")} · {STATE_WORD[a.state]} · since{" "}
-                {clockWord(a.since, props.now)}
+                {[a.agent, a.model, a.effort].filter((w) => w !== null).join(" · ")} ·{" "}
+                {STATE_WORD[a.state]} · since {clockWord(a.since, props.now)}
               </span>
             </span>
             <button
@@ -981,8 +1018,8 @@ function AttachedLines(props: { readonly host: HostNow; readonly now: number }):
       <>
         <h2 className="pop-title">No agents attach here</h2>
         <p className="pop-text">
-          This host has no agents' socket, so no agent can attach to it. Only a host built before every home had one
-          says so.
+          This host has no agents' socket, so no agent can attach to it. Only a host built before
+          every home had one says so.
         </p>
       </>
     );
@@ -1031,7 +1068,8 @@ function SyncLines(props: { readonly host: HostNow; readonly asks: AsksNow | nul
           {failed ? "The ledger is unreachable" : "This home keeps its own ledger"}
         </h2>
         <p className="pop-text">
-          <code>ledger.sqlite</code>, in the app's home. Nothing to sync: every fact is written here.
+          <code>ledger.sqlite</code>, in the app's home. Nothing to sync: every fact is written
+          here.
         </p>
         {why}
       </>
@@ -1079,7 +1117,9 @@ function HostLines(props: {
 }): ReactNode {
   const { link, first, host } = props;
   const restarted = host === null ? null : restartedWord(host, props.now);
-  const restart = <Do onClick={() => props.toApp({ type: "restart" })}>Stop the old host and start this one</Do>;
+  const restart = (
+    <Do onClick={() => props.toApp({ type: "restart" })}>Stop the old host and start this one</Do>
+  );
 
   switch (link.kind) {
     case "up":
@@ -1107,7 +1147,8 @@ function HostLines(props: {
           )}
           {props.desk !== null && <p className="pop-text">{holdsWord(props.desk)}</p>}
           <p className="pop-text">
-            It runs every tile and job. Quitting the app leaves it running; the next start attaches to it.
+            It runs every tile and job. Quitting the app leaves it running; the next start attaches
+            to it.
           </p>
         </>
       );
@@ -1141,7 +1182,9 @@ function HostLines(props: {
     case "reconnecting":
       return (
         <>
-          <h2 className="pop-title">{first ? "Connecting to the host…" : "Reconnecting to the host…"}</h2>
+          <h2 className="pop-title">
+            {first ? "Connecting to the host…" : "Reconnecting to the host…"}
+          </h2>
           <code className="pop-why">{link.why}</code>
         </>
       );
@@ -1375,7 +1418,8 @@ function JobWord(props: FrameProps & { readonly job: JobItem }): ReactNode {
       opens={{ popup: "menu", id: POP.jobs, open: frame.over.kind === "jobs" }}
       onClick={() => props.step({ type: "show", what: "jobs" })}
     >
-      <b>%{job.n}</b> <span className="job-line">{job.text}</span> <span className="took">{job.said}</span>
+      <b>%{job.n}</b> <span className="job-line">{job.text}</span>{" "}
+      <span className="took">{job.said}</span>
       {job.more > 0 && <span className="took"> +{job.more}</span>}
     </Item>
   );
@@ -1390,7 +1434,8 @@ const GROUP_TITLE: Readonly<Record<Group, string>> = {
 };
 
 /** `19 commands`, `1 shortcut`. */
-const countWord = (n: number, keys: boolean): string => `${n} ${keys ? "shortcut" : "command"}${n === 1 ? "" : "s"}`;
+const countWord = (n: number, keys: boolean): string =>
+  `${n} ${keys ? "shortcut" : "command"}${n === 1 ? "" : "s"}`;
 
 /**
  * The palette (Cmd-K), or every key (C-b ?): each command and its keys, grouped, the focused tile
@@ -1455,7 +1500,11 @@ function CommandPalette(props: FrameProps): ReactNode {
     <Palette
       id={POP.palette}
       label={keys ? "Keyboard shortcuts" : "Commands"}
-      chip={keys || focused === null ? "Keyboard shortcuts" : `${focused.id} · ${tileWord(focused, props.tickets)}`}
+      chip={
+        keys || focused === null
+          ? "Keyboard shortcuts"
+          : `${focused.id} · ${tileWord(focused, props.tickets)}`
+      }
       note={file ?? undefined}
       query={query}
       sections={groups.map((g) => ({

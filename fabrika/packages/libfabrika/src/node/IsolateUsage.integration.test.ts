@@ -20,8 +20,8 @@ import * as ScopedRef from "effect/ScopedRef";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-
 import * as fc from "fast-check";
+
 import { ProcessReplies } from "../cloudflare/bindings.ts";
 import { workerLoader } from "../cloudflare/index.ts";
 import {
@@ -44,7 +44,14 @@ import { Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { RestartRequest } from "../processes/RestartReason.test-support.ts";
 import * as Audit from "../runtime/Audit.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../runtime/Entry.ts";
 import { nodeExecution } from "../runtime/Execution.ts";
 import * as IsolateUsage from "../runtime/IsolateUsage.ts";
 import * as IsolateUsageTest from "../runtime/IsolateUsageTest.ts";
@@ -170,9 +177,9 @@ const fixture = (executed: () => void) => {
 
 const invoke = (process: string) =>
   Effect.gen(function* () {
-    const loaded = yield* ProgramLoader.use((loader) => loader.load("test/usage-fixture", CODE.hash)).pipe(
-      Effect.provide(ProgramLoader.layer({ "test/usage-fixture": fixture(() => {}) }, {})),
-    );
+    const loaded = yield* ProgramLoader.use((loader) =>
+      loader.load("test/usage-fixture", CODE.hash),
+    ).pipe(Effect.provide(ProgramLoader.layer({ "test/usage-fixture": fixture(() => {}) }, {})));
 
     yield* loaded.execution
       .step({ sum: 0 }, { ...Tag.cases.add.make({}), n: 1 })
@@ -203,9 +210,12 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
           cmds: [],
         }),
       init: (saved: unknown) => Effect.runPromiseWith(services)(execution.init(saved)),
-      step: (model: unknown, msg: unknown) => Effect.runPromiseWith(services)(execution.step(model, msg)),
-      fresh: (model: unknown, msg: unknown) => Effect.runPromiseWith(services)(execution.fresh(model, msg)),
-      update: (model: unknown, msg: unknown) => Effect.runPromiseWith(services)(execution.update(model, msg)),
+      step: (model: unknown, msg: unknown) =>
+        Effect.runPromiseWith(services)(execution.step(model, msg)),
+      fresh: (model: unknown, msg: unknown) =>
+        Effect.runPromiseWith(services)(execution.fresh(model, msg)),
+      update: (model: unknown, msg: unknown) =>
+        Effect.runPromiseWith(services)(execution.update(model, msg)),
       audit: (msg: unknown) =>
         Effect.runPromiseWith(services)(
           execution.audit(msg).pipe(
@@ -215,14 +225,19 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
             }),
           ),
         ),
-      fold: (model: unknown, msg: unknown) => Effect.runPromiseWith(services)(execution.fold(model, msg)),
+      fold: (model: unknown, msg: unknown) =>
+        Effect.runPromiseWith(services)(execution.fold(model, msg)),
       upgrade: (saved: unknown) => Effect.runPromiseWith(services)(execution.upgrade(saved)),
-      reply: (cmd: unknown, outcome: unknown) => Effect.runPromiseWith(services)(execution.reply(cmd, outcome)),
-      check: (kind: string, event: unknown) => Effect.runPromiseWith(services)(execution.check(kind, event)),
+      reply: (cmd: unknown, outcome: unknown) =>
+        Effect.runPromiseWith(services)(execution.reply(cmd, outcome)),
+      check: (kind: string, event: unknown) =>
+        Effect.runPromiseWith(services)(execution.check(kind, event)),
       admit: (msg: unknown) => Effect.runPromiseWith(services)(execution.admit(msg)),
     };
 
-    const platform = { get: () => ({ getEntrypoint: () => rpc }) } as unknown as Parameters<typeof workerLoader>[0];
+    const platform = { get: () => ({ getEntrypoint: () => rpc }) } as unknown as Parameters<
+      typeof workerLoader
+    >[0];
     const loader = workerLoader(platform, { "test/usage-fixture": CODE });
 
     const controller = yield* Effect.acquireRelease(
@@ -232,7 +247,9 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
 
     const bound = {
       fetch: () =>
-        Effect.runPromiseWith(services)(usage.pipe(Effect.as(new Response())), { signal: controller.signal }),
+        Effect.runPromiseWith(services)(usage.pipe(Effect.as(new Response())), {
+          signal: controller.signal,
+        }),
     } as unknown as NonNullable<Parameters<typeof loader.load>[2]>;
 
     const data = Layer.mergeAll(
@@ -252,7 +269,11 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
     const base = yield* Layer.build(coordination);
     yield* ProcessManager.use((manager) =>
       manager.start(
-        Start.cases.first.make({ id: "boot", name: NAME, code: { program: "test/usage-fixture", hash: CODE.hash } }),
+        Start.cases.first.make({
+          id: "boot",
+          name: NAME,
+          code: { program: "test/usage-fixture", hash: CODE.hash },
+        }),
         FROM,
       ),
     ).pipe(Effect.provideContext(base));
@@ -288,10 +309,10 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
 
     const snapshot = Effect.sync(() =>
       Rec.fromEntries(
-        Arr.map(["process_state", "process_letters", "process_recovery", "process_receipts"], (table) => [
-          table,
-          state.sql.exec(`SELECT * FROM ${table} ORDER BY rowid`),
-        ]),
+        Arr.map(
+          ["process_state", "process_letters", "process_recovery", "process_receipts"],
+          (table) => [table, state.sql.exec(`SELECT * FROM ${table} ORDER BY rowid`)],
+        ),
       ),
     );
 
@@ -317,12 +338,18 @@ const runner = (usage: Effect.Effect<void, unknown>) =>
 const telemetry: IsolateUsageTest.Rig["telemetry"] = (sql, object) =>
   Effect.gen(function* () {
     const context = yield* Layer.build(
-      Layer.mergeAll(SpanSink.layer(sql, { object }), RecordManager.memory(1_000_000_000), Archive.memory),
+      Layer.mergeAll(
+        SpanSink.layer(sql, { object }),
+        RecordManager.memory(1_000_000_000),
+        Archive.memory,
+      ),
     );
 
     return {
       record: (usage) =>
-        SpanSink.use((sink) => sink.batch(IsolateUsage.record(usage))).pipe(Effect.provideContext(context)),
+        SpanSink.use((sink) => sink.batch(IsolateUsage.record(usage))).pipe(
+          Effect.provideContext(context),
+        ),
       flush: SpanSink.use((sink) => sink.flush).pipe(Effect.provideContext(context)),
     } satisfies IsolateUsageTest.Recording;
   });
@@ -359,7 +386,13 @@ for (const accepted of [true, false]) {
         Effect.gen(function* () {
           const state = yield* open;
           const written: Array<SpanRow> = [];
-          const saved = { id: PID, name: NAME, program: "test/usage-fixture", build: CODE.hash, owner: OWNER };
+          const saved = {
+            id: PID,
+            name: NAME,
+            program: "test/usage-fixture",
+            build: CODE.hash,
+            owner: OWNER,
+          };
 
           const ctx = {
             id: { name: Formatter.formatJson(["project-test", NAME]) },
@@ -397,7 +430,9 @@ for (const accepted of [true, false]) {
           // Initialize first, so no startup flush can accidentally satisfy the wake's obligation.
           yield* Effect.promise(() => runtime.runPromise(ProcessService));
           written.length = 0;
-          const input = accepted ? batch : Arr.map(batch, (row) => ({ ...row, cpuMs: -row.cpuMs - 1 }));
+          const input = accepted
+            ? batch
+            : Arr.map(batch, (row) => ({ ...row, cpuMs: -row.cpuMs - 1 }));
 
           const result = yield* Effect.promise(() =>
             runtime.runPromise(ProcessService.use((service) => Effect.exit(service.usage(input)))),
@@ -406,84 +441,105 @@ for (const accepted of [true, false]) {
           expect(Exit.isSuccess(result)).toBe(accepted);
           // Inspect delivery now, before disposal or any other service call can flush it.
           const calls = Arr.filter(written, (row) => row.name === "process.usage");
-          expect(calls, "the ended usage span must reach the record during this wake").toHaveLength(1);
+          expect(calls, "the ended usage span must reach the record during this wake").toHaveLength(
+            1,
+          );
           expect(calls[0]?.ok).toBe(accepted);
-          expect(Arr.filter(written, (row) => row.name === "isolate.cpu")).toHaveLength(accepted ? batch.length : 0);
-          expect(rows(state.sql), "the wake must leave no telemetry awaiting a later runner call").toHaveLength(0);
+          expect(Arr.filter(written, (row) => row.name === "isolate.cpu")).toHaveLength(
+            accepted ? batch.length : 0,
+          );
+          expect(
+            rows(state.sql),
+            "the wake must leave no telemetry awaiting a later runner call",
+          ).toHaveLength(0);
         }),
       ),
     { arbitrary: { seed: 119120, runs: runsFor({ fast: 4, full: 40 }) } },
   );
 }
 
-it.effect("U3 batched refused spans keep only hourly counts, including batches with no accepted span", () =>
-  Effect.gen(function* () {
-    const services = yield* Effect.context<never>();
+it.effect(
+  "U3 batched refused spans keep only hourly counts, including batches with no accepted span",
+  () =>
+    Effect.gen(function* () {
+      const services = yield* Effect.context<never>();
 
-    const once = (batches: ReadonlyArray<{ refused: ReadonlyArray<string>; accepted: number }>) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const store = yield* open;
+      const once = (batches: ReadonlyArray<{ refused: ReadonlyArray<string>; accepted: number }>) =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const store = yield* open;
 
-          const context = yield* Layer.build(
-            Layer.mergeAll(
-              SpanSink.layer(store.sql, { object: NAME }),
-              RecordManager.memory(1_000_000_000),
-              Archive.memory,
-            ),
-          );
+            const context = yield* Layer.build(
+              Layer.mergeAll(
+                SpanSink.layer(store.sql, { object: NAME }),
+                RecordManager.memory(1_000_000_000),
+                Archive.memory,
+              ),
+            );
 
-          const sink = yield* SpanSink.pipe(Effect.provideContext(context));
-          const counts = new Map<string, number>();
-          let accepted = 0;
+            const sink = yield* SpanSink.pipe(Effect.provideContext(context));
+            const counts = new Map<string, number>();
+            let accepted = 0;
 
-          for (const batch of batches) {
-            // First commit only refusals. A later accepted span must not be needed to land counts.
-            for (const keep of [0, batch.accepted]) {
-              yield* TestClock.setTime(0);
-              yield* sink.batch(
-                Effect.gen(function* () {
-                  for (const reason of batch.refused) {
-                    const span = yield* Effect.makeSpan("gateway.route", { attributes: { [REFUSED]: reason } });
-                    span.end(span.status.startTime, Exit.void);
-                    counts.set(reason, (counts.get(reason) ?? 0) + 1);
-                  }
+            for (const batch of batches) {
+              // First commit only refusals. A later accepted span must not be needed to land counts.
+              for (const keep of [0, batch.accepted]) {
+                yield* TestClock.setTime(0);
+                yield* sink.batch(
+                  Effect.gen(function* () {
+                    for (const reason of batch.refused) {
+                      const span = yield* Effect.makeSpan("gateway.route", {
+                        attributes: { [REFUSED]: reason },
+                      });
+                      span.end(span.status.startTime, Exit.void);
+                      counts.set(reason, (counts.get(reason) ?? 0) + 1);
+                    }
 
-                  for (let n = 0; n < keep; n++) {
-                    const span = yield* Effect.makeSpan("gateway.route");
-                    span.end(span.status.startTime, Exit.void);
-                  }
-                }),
-              );
-              accepted += keep;
-              expect(rows(store.sql)).toHaveLength(accepted);
-              expect(store.sql.exec("SELECT * FROM measurements WHERE piece='gateway.route'")).toHaveLength(accepted);
-              expect(Arr.every(rows(store.sql), (row) => row.attributes[REFUSED] === undefined)).toBe(true);
-              // Read the sampled hour only after it closes; each batch above samples that same hour.
-              yield* TestClock.setTime(3_600_000);
-              const sums = yield* sink.sums("gateway.route", 0, 3_600_000);
-              expect(Arr.map(sums, ({ refused, count }) => [refused, count])).toEqual([...counts].sort());
-              expect(store.sql.exec("SELECT * FROM sums")).toHaveLength(counts.size);
+                    for (let n = 0; n < keep; n++) {
+                      const span = yield* Effect.makeSpan("gateway.route");
+                      span.end(span.status.startTime, Exit.void);
+                    }
+                  }),
+                );
+                accepted += keep;
+                expect(rows(store.sql)).toHaveLength(accepted);
+                expect(
+                  store.sql.exec("SELECT * FROM measurements WHERE piece='gateway.route'"),
+                ).toHaveLength(accepted);
+                expect(
+                  Arr.every(rows(store.sql), (row) => row.attributes[REFUSED] === undefined),
+                ).toBe(true);
+                // Read the sampled hour only after it closes; each batch above samples that same hour.
+                yield* TestClock.setTime(3_600_000);
+                const sums = yield* sink.sums("gateway.route", 0, 3_600_000);
+                expect(Arr.map(sums, ({ refused, count }) => [refused, count])).toEqual(
+                  [...counts].sort(),
+                );
+                expect(store.sql.exec("SELECT * FROM sums")).toHaveLength(counts.size);
+              }
             }
-          }
 
-          yield* store.reopen;
-          expect(rows(store.sql)).toHaveLength(accepted);
-          expect(store.sql.exec("SELECT * FROM sums")).toHaveLength(counts.size);
+            yield* store.reopen;
+            expect(rows(store.sql)).toHaveLength(accepted);
+            expect(store.sql.exec("SELECT * FROM sums")).toHaveLength(counts.size);
+          }),
+        ).pipe(Effect.provide(TestClock.layer()));
+
+      const batches = fc.array(
+        fc.record({
+          refused: fc.array(fc.constantFrom("reserved", "other"), { minLength: 1, maxLength: 32 }),
+          accepted: fc.integer({ min: 1, max: 32 }),
         }),
-      ).pipe(Effect.provide(TestClock.layer()));
+        { minLength: 1, maxLength: 12 },
+      );
 
-    const batches = fc.array(
-      fc.record({
-        refused: fc.array(fc.constantFrom("reserved", "other"), { minLength: 1, maxLength: 32 }),
-        accepted: fc.integer({ min: 1, max: 32 }),
-      }),
-      { minLength: 1, maxLength: 12 },
-    );
-
-    const property = fc.asyncProperty(batches, (tape) => Effect.runPromiseWith(services)(once(tape)));
-    yield* Effect.promise(() => fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 4, full: 40 }) }));
-  }),
+      const property = fc.asyncProperty(batches, (tape) =>
+        Effect.runPromiseWith(services)(once(tape)),
+      );
+      yield* Effect.promise(() =>
+        fc.assert(property, { seed: 119120, numRuns: runsFor({ fast: 4, full: 40 }) }),
+      );
+    }),
 );
 
 // 100 runs took 50.4 s and 58.4 s in CI (runs 43324397786 and 43323883004), and passed 60 s once
@@ -515,7 +571,10 @@ it.effect(
                   recipient: Recipient.cases.client.make({ client: "test", session: PID }),
                   by: FROM.by,
                 },
-                Effect.sync(() => `process_0000000000e00800${Function.pipe(String(++next), Str.padStart(10, "0"))}`),
+                Effect.sync(
+                  () =>
+                    `process_0000000000e00800${Function.pipe(String(++next), Str.padStart(10, "0"))}`,
+                ),
               ).pipe(Layer.provideMerge(Mailbox.layer.pipe(Layer.provideMerge(data)))),
             );
 
@@ -537,17 +596,27 @@ it.effect(
               rpc(Effect.map(work, (value) => ProcessReplies.cases.ok.make({ value })));
 
             const project = {
-              read: (stream: string, after: number) => rpc(Stream.runCollect(ledger.read(stream, after))),
+              read: (stream: string, after: number) =>
+                rpc(Stream.runCollect(ledger.read(stream, after))),
               append: (...args: Parameters<typeof ledger.append>) => rpc(ledger.append(...args)),
-              processStatus: (...args: Parameters<typeof manager.status>) => ok(manager.status(...args)),
-              processStart: (...args: Parameters<typeof manager.start>) => ok(manager.start(...args)),
+              processStatus: (...args: Parameters<typeof manager.status>) =>
+                ok(manager.status(...args)),
+              processStart: (...args: Parameters<typeof manager.start>) =>
+                ok(manager.start(...args)),
               processExit: (...args: Parameters<typeof manager.exit>) => ok(manager.exit(...args)),
-              processIsLive: (...args: Parameters<typeof manager.isLive>) => rpc(manager.isLive(...args)),
+              processIsLive: (...args: Parameters<typeof manager.isLive>) =>
+                rpc(manager.isLive(...args)),
               publish: () => Promise.resolve(),
               settingsStart,
             };
 
-            const saved = { id: PID, name: NAME, program: "test/usage-fixture", build: CODE.hash, owner: OWNER };
+            const saved = {
+              id: PID,
+              name: NAME,
+              program: "test/usage-fixture",
+              build: CODE.hash,
+              owner: OWNER,
+            };
             const values = new Map<string, unknown>([["descriptor", saved]]);
             const bound = new Map<object, IsolateUsageTest.Props>();
             const seen: Array<{ key: string; tails: ReadonlyArray<object> | undefined }> = [];
@@ -589,7 +658,9 @@ it.effect(
             const env = {
               INSTANCE: Formatter.formatJson(START),
               PROJECT: { getByName: () => project },
-              RECORD: { getByName: () => ({ write: () => Promise.resolve(Written.cases.written.make({})) }) },
+              RECORD: {
+                getByName: () => ({ write: () => Promise.resolve(Written.cases.written.make({})) }),
+              },
               LOADER: {
                 get: (key: string, code: () => { tails?: ReadonlyArray<object> }) => {
                   seen.push({ key, tails: code().tails });
@@ -719,7 +790,9 @@ it.effect(
                 }),
             };
 
-            const projectServices = yield* Layer.build(projectLayer(projectCtx, projectEnv, projectOptions));
+            const projectServices = yield* Layer.build(
+              projectLayer(projectCtx, projectEnv, projectOptions),
+            );
             const p = Context.get(projectServices, ProjectService);
             const bootstrap = seen.slice(beforeProject);
             expect(bootstrap.length).toBeGreaterThan(0);
@@ -737,8 +810,15 @@ it.effect(
                   recipient: Recipient.cases.client.make({ client: "starter", session: PID }),
                   by: "brain:project-test",
                 },
-                Effect.sync(() => `process_0000000000e00800${Function.pipe(String(++next), Str.padStart(10, "0"))}`),
-              ).pipe(Layer.provide(LedgerTransactionSql.layer(projectStore.sql).pipe(Layer.provide(quiet)))),
+                Effect.sync(
+                  () =>
+                    `process_0000000000e00800${Function.pipe(String(++next), Str.padStart(10, "0"))}`,
+                ),
+              ).pipe(
+                Layer.provide(
+                  LedgerTransactionSql.layer(projectStore.sql).pipe(Layer.provide(quiet)),
+                ),
+              ),
             );
 
             const starter = Context.get(starters, ProcessManager);
@@ -755,7 +835,11 @@ it.effect(
                 FROM,
               );
 
-              const restarted = yield* p.processExit(first.process, ExitReason.cases.normal.make({}), FROM);
+              const restarted = yield* p.processExit(
+                first.process,
+                ExitReason.cases.normal.make({}),
+                FROM,
+              );
               expect(restarted._tag).toBe("ok");
 
               const successor = yield* starter.start(
@@ -770,7 +854,11 @@ it.effect(
               );
 
               const after = successor.process;
-              descriptors.set(Formatter.formatJson(["project-test", name]), { ...saved, id: after, name });
+              descriptors.set(Formatter.formatJson(["project-test", name]), {
+                ...saved,
+                id: after,
+                name,
+              });
               yield* policy(after);
               const load = seen.at(-1);
               expect(load?.key).toBe(`${CODE.hash}/${after}`);
@@ -785,7 +873,9 @@ it.effect(
             expect(live).toHaveLength(tape.length + 1);
             yield* projectStore.reopen;
             const beforeRestore = seen.length;
-            const restored = yield* Layer.build(projectLayer(projectCtx, projectEnv, projectOptions));
+            const restored = yield* Layer.build(
+              projectLayer(projectCtx, projectEnv, projectOptions),
+            );
             expect(yield* Context.get(restored, ProjectService).info).toEqual(live);
             const restoredLoads = seen.slice(beforeRestore);
 
@@ -807,7 +897,10 @@ it.effect(
 
             for (const process of live) {
               const load = Option.getOrUndefined(
-                Arr.findFirst(programLoads, (load) => load.key === `${CODE.hash}/${process.process}`),
+                Arr.findFirst(
+                  programLoads,
+                  (load) => load.key === `${CODE.hash}/${process.process}`,
+                ),
               );
 
               expect(load?.tails).toHaveLength(1);
@@ -819,8 +912,12 @@ it.effect(
         );
 
       // Every tape exercises a successor; later moves reload the live process or replace it.
-      const tape = fc.array(fc.boolean(), { minLength: 1, maxLength: 8 }).map((moves) => [true, ...moves]);
-      const property = fc.asyncProperty(tape, (moves) => Effect.runPromiseWith(services)(once(moves)));
+      const tape = fc
+        .array(fc.boolean(), { minLength: 1, maxLength: 8 })
+        .map((moves) => [true, ...moves]);
+      const property = fc.asyncProperty(tape, (moves) =>
+        Effect.runPromiseWith(services)(once(moves)),
+      );
       yield* Effect.promise(() => fc.assert(property, u8Runs));
     }),
   { timeout: u8Runs.numRuns * 2_000 },

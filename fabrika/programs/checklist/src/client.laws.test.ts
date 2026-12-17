@@ -18,6 +18,7 @@ import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { clientMachineFor, diff } from "@kampus/libfabrika";
 import { Array as Arr, String as Str, Exit, Schema } from "effect";
 import * as fc from "fast-check";
+
 import { checklist, checklistMachine, checklistView } from "./program.ts";
 import { checklistWindow } from "./window.tsx";
 

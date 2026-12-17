@@ -1,11 +1,21 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { Duration, Effect, Fiber, Layer } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { memoryLedger } from "../../asks/ledger.ts";
 import { factsOf, nameOf, picksOf } from "../../tickets/ticket.ts";
 import { Tickets, ticketsOnLedger } from "../../tickets/tickets.ts";
@@ -82,7 +92,9 @@ const FAKE = {
               text: `import {expect, it} from "vitest";\nimport {lower} from "./lower.ts";\n\nit(${JSON.stringify(ROUND_2_TEST)}, () => {\n\texpect(lower("Straße")).toBe("strasse");\n});\n`,
             },
           ],
-          answers: [{ property: "p1", kind: "test", file: "src/lower.folds.test.ts", name: ROUND_2_TEST }],
+          answers: [
+            { property: "p1", kind: "test", file: "src/lower.folds.test.ts", name: ROUND_2_TEST },
+          ],
           plants: [],
           gaps: [],
         },
@@ -209,7 +221,8 @@ describe("an exam file that fails the format check before a build round", () => 
         });
       // Round 2's build is all this needs, so the lane stops once it has ended.
       const over = () =>
-        lines.filter(builtLine).length >= 2 || lines.some((said) => said.startsWith(`#${NUMBER} ended`));
+        lines.filter(builtLine).length >= 2 ||
+        lines.some((said) => said.startsWith(`#${NUMBER} ended`));
       const timeline = await Effect.runPromise(
         Effect.gen(function* () {
           yield* file;

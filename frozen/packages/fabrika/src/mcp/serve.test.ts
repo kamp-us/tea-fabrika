@@ -1,8 +1,10 @@
 import { createConnection } from "node:net";
+
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import { Effect, FileSystem, Logger } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { programList } from "../shell/programs.ts";
 import { SMALL } from "../shell/small.ts";
 import { AGENTS_PROTOCOL } from "./handshake.ts";
@@ -53,7 +55,9 @@ describe("a tool call whose handler crashed", () => {
     });
     const heard = await Effect.runPromise(
       Effect.gen(function* () {
-        const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: "sv-" });
+        const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "sv-",
+        });
         const path = `${dir}/mcp.sock`;
         const server = yield* NodeSocketServer.make({ path });
         yield* server
@@ -88,7 +92,12 @@ describe("a tool call whose handler crashed", () => {
           got.some((m) => Reflect.get(Object(m), "type") === "handshake") ? true : undefined,
         );
         // First a call that goes, so the log is known to be caught here.
-        say({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "runs", arguments: {} } });
+        say({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "runs", arguments: {} },
+        });
         yield* until("the answer to 1", () => got.find((m) => Reflect.get(Object(m), "id") === 1));
         say({
           jsonrpc: "2.0",
@@ -96,11 +105,17 @@ describe("a tool call whose handler crashed", () => {
           method: "tools/call",
           params: { name: "stop", arguments: { n: 1, why: "wrong ticket" } },
         });
-        const answer = yield* until("the answer to 2", () => got.find((m) => Reflect.get(Object(m), "id") === 2));
+        const answer = yield* until("the answer to 2", () =>
+          got.find((m) => Reflect.get(Object(m), "id") === 2),
+        );
         // A moment more, so a line said late is caught too.
         yield* Effect.sleep("200 millis");
         return answer;
-      }).pipe(Effect.scoped, Effect.provide(Logger.layer([caught])), Effect.provide(NodeFileSystem.layer)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Logger.layer([caught])),
+        Effect.provide(NodeFileSystem.layer),
+      ),
     );
     // The agent was answered, with an error: the call did not go.
     expect(heard).toMatchObject({ jsonrpc: "2.0", id: 2 });
@@ -124,7 +139,9 @@ describe("an agent's initialize", () => {
   it("is answered with tools that may change, so the bridge's notice after a new host is heard", async () => {
     const answer = await Effect.runPromise(
       Effect.gen(function* () {
-        const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: "sv-" });
+        const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
+          prefix: "sv-",
+        });
         const path = `${dir}/mcp.sock`;
         const server = yield* NodeSocketServer.make({ path });
         yield* server
@@ -163,7 +180,9 @@ describe("an agent's initialize", () => {
             clientInfo: { name: "claude-code", version: "2.1.0" },
           },
         });
-        return yield* until("the answer to initialize", () => got.find((m) => Reflect.get(Object(m), "id") === 1));
+        return yield* until("the answer to initialize", () =>
+          got.find((m) => Reflect.get(Object(m), "id") === 1),
+        );
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
     );
     expect(answer).toMatchObject({ result: { capabilities: { tools: { listChanged: true } } } });

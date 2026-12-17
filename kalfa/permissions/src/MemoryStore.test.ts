@@ -2,6 +2,7 @@
 // model and seed are plain data (`Permissions.test-support.ts`); a seed past the types reaches the layer through a loose call, with no cast.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect, Exit } from "effect";
+
 import {
   badReferences,
   type CheckCase,
@@ -40,7 +41,8 @@ const answers = (made: CheckCase, facts: ReadonlyArray<Fact>) =>
       const klass = classes.get(`${type}|${name}`) ?? classFor(made.model, type, name);
       classes.set(`${type}|${name}`, klass);
 
-      const other = made.typeNames.find((each) => each !== typeName(fact.subject)) ?? typeName(fact.subject);
+      const other =
+        made.typeNames.find((each) => each !== typeName(fact.subject)) ?? typeName(fact.subject);
 
       const neighbors: ReadonlyArray<Fact> = [
         fact,
@@ -65,7 +67,11 @@ const answers = (made: CheckCase, facts: ReadonlyArray<Fact>) =>
 
 /** A seed's ids, each one of them ending in `q`, so a second seed shares no reference with the first. */
 const renamed = (facts: ReadonlyArray<Fact>): ReadonlyArray<Fact> =>
-  facts.map((fact) => ({ subject: `${fact.subject}q`, relation: fact.relation, object: `${fact.object}q` }));
+  facts.map((fact) => ({
+    subject: `${fact.subject}q`,
+    relation: fact.relation,
+    object: `${fact.object}q`,
+  }));
 
 // S1. Plant: drop the seed's last fact: its own check is red; share one index across layers: the second layer's facts answer on the first, red; index a
 // fact by its object alone: the neighbors on another subject are red; keep a twice-seeded fact twice: the one-holder refusal throws on the draw's own seed, red.
@@ -84,7 +90,11 @@ it.effect.prop(
       const onFirst = yield* answers(made, made.facts).pipe(Effect.provide(first));
       const onSecond = yield* answers(made, second).pipe(Effect.provide(next));
       const kept = new Set(made.facts.map(key));
-      const klass = classFor(made.model, made.names.host, made.mirror(made.names.host, made.names.crew));
+      const klass = classFor(
+        made.model,
+        made.names.host,
+        made.mirror(made.names.host, made.names.crew),
+      );
 
       const own = made.facts.filter(
         (fact) => fact.relation === made.names.crew && typeName(fact.object) === made.names.host,
@@ -94,9 +104,13 @@ it.effect.prop(
 
       // The second seed's facts are no facts of the first layer.
       for (const fact of renamed(own)) {
-        const exit = yield* klass.check(fact.subject, fact.object).pipe(Effect.provide(first), Effect.exit);
+        const exit = yield* klass
+          .check(fact.subject, fact.object)
+          .pipe(Effect.provide(first), Effect.exit);
 
-        expect(Exit.isSuccess(exit), `${key(fact)} belongs to the other layer`).toBe(kept.has(key(fact)));
+        expect(Exit.isSuccess(exit), `${key(fact)} belongs to the other layer`).toBe(
+          kept.has(key(fact)),
+        );
       }
 
       // Over the store, the plain walk agrees on every check of the draw, the twice-seeded fact (f) among them.
@@ -202,9 +216,10 @@ it.prop(
     const made = checkCase(draw);
     const seeds = badSeeds(made);
 
-    expect(Arr.dedupe(seeds.map((each) => each.id)).toSorted(), "the generator reaches every class").toEqual(
-      [...SEED_IDS].toSorted(),
-    );
+    expect(
+      Arr.dedupe(seeds.map((each) => each.id)).toSorted(),
+      "the generator reaches every class",
+    ).toEqual([...SEED_IDS].toSorted());
 
     // Each seed is the draw's valid facts with the bad ones put among them: the first at a drawn place, the rest after every valid fact.
     const place = draw.texture.pick % (made.facts.length + 1);
@@ -213,9 +228,13 @@ it.prop(
       const [first = undefined, ...rest] = each.bad;
 
       const facts =
-        first === undefined ? made.facts : [...made.facts.slice(0, place), first, ...made.facts.slice(place), ...rest];
+        first === undefined
+          ? made.facts
+          : [...made.facts.slice(0, place), first, ...made.facts.slice(place), ...rest];
 
-      expect(() => memory(made.model, facts), `${each.id}: ${each.label}`).toThrow(refusal(each.message));
+      expect(() => memory(made.model, facts), `${each.id}: ${each.label}`).toThrow(
+        refusal(each.message),
+      );
     }
 
     // (w) A model no `Model.make` made, with the draw's valid facts.

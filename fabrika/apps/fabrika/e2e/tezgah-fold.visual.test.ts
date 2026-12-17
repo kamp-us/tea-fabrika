@@ -25,9 +25,19 @@
 // `SHOTS` names, only when it is set, named `tezgah-fold-<state>-<layout>.png`. One tile is never
 // shot: a lone tile is focused, so it never folds.
 import { Array as Arr, Effect, Formatter, Option, Schema } from "effect";
-
 import { describe, expect, it } from "vitest";
-import { browser, devServer, grant, home, profile, reader, suite, tab, waiting } from "./p14.test-support.ts";
+
+import {
+  browser,
+  devServer,
+  grant,
+  home,
+  profile,
+  reader,
+  suite,
+  tab,
+  waiting,
+} from "./p14.test-support.ts";
 import {
   domSettles,
   type FoldDrawn,
@@ -82,10 +92,14 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           const b = yield* browser;
           const big = (yield* tab(yield* profile(b), dev.url)).page;
           yield* promised(() => big.setViewportSize({ width: 1440, height: 900 }));
-          expect((yield* grant(h, yield* waiting(big))).ok, "the 1440x900 tab is granted").toBe(true);
+          expect((yield* grant(h, yield* waiting(big))).ok, "the 1440x900 tab is granted").toBe(
+            true,
+          );
           const small = (yield* tab(yield* profile(b), dev.url)).page;
           yield* promised(() => small.setViewportSize({ width: 1024, height: 700 }));
-          expect((yield* grant(h, yield* waiting(small))).ok, "the 1024x700 tab is granted").toBe(true);
+          expect((yield* grant(h, yield* waiting(small))).ok, "the 1024x700 tab is granted").toBe(
+            true,
+          );
           const r = yield* reader(h, dev);
           const pid = yield* tezgahPid(r);
           let letters = 0;
@@ -103,7 +117,9 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
               r,
               pid,
               (view, d) => [
-                ...(want === null || focused(view).id === want ? [] : [`tezgah's focus is not yet ${want}`]),
+                ...(want === null || focused(view).id === want
+                  ? []
+                  : [`tezgah's focus is not yet ${want}`]),
                 ...foldDifferences(view, d),
                 ...shape(view, d),
               ],
@@ -122,10 +138,21 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           /** One letter to tezgah from the second client, then a wait until the view has `done`. */
           const letter = (m: object, done: (view: View) => boolean, label: string) =>
             Effect.gen(function* () {
-              yield* tell(r, pid, { ...m, via: { _tag: "word" } }, `letter_tezgah_fold_${++letters}`);
+              yield* tell(
+                r,
+                pid,
+                { ...m, via: { _tag: "word" } },
+                `letter_tezgah_fold_${++letters}`,
+              );
 
               // The wait reads tezgah alone: the tab is checked where the law looks at it.
-              return yield* foldSettle(big, r, pid, (view) => (done(view) ? [] : [`not yet ${label}`]), label);
+              return yield* foldSettle(
+                big,
+                r,
+                pid,
+                (view) => (done(view) ? [] : [`not yet ${label}`]),
+                label,
+              );
             });
 
           const has = (view: View, id: string) => Arr.some(shown(view), (t) => t.id === id);
@@ -136,7 +163,12 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
             Effect.gen(function* () {
               const id = typeId("tile", ++minted);
               yield* letter(
-                { ...Tag.cases.did.make({}), does: down ? "tezgah.split_down" : "tezgah.split_right", from, tile: id },
+                {
+                  ...Tag.cases.did.make({}),
+                  does: down ? "tezgah.split_down" : "tezgah.split_right",
+                  from,
+                  tile: id,
+                },
                 (view) => has(view, id),
                 `a split of ${from}`,
               );
@@ -157,7 +189,9 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
             promised(() =>
               on
                 .getByRole("region", {
-                  name: regionName(Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === id))),
+                  name: regionName(
+                    Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === id)),
+                  ),
                   exact: true,
                 })
                 .locator("header")
@@ -165,8 +199,10 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
                 .click(),
             );
 
-          const named = (view: View, id: string) => Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === id));
-          const stripped = (view: View, d: FoldDrawn) => (d.main === null ? [] : stripsHere(view, d.main));
+          const named = (view: View, id: string) =>
+            Option.getOrThrow(Arr.findFirst(view.tiles, (t) => t.id === id));
+          const stripped = (view: View, d: FoldDrawn) =>
+            d.main === null ? [] : stripsHere(view, d.main);
 
           // One tile, as the window's own attach made it.
           const one = yield* at(
@@ -198,8 +234,14 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           const folded = yield* both(t1, "t1 focused over the folded pair");
           const wideStrips = Arr.map(stripped(folded.wide.view, folded.wide.d), (t) => t.id);
           const narrowStrips = Arr.map(stripped(folded.narrow.view, folded.narrow.d), (t) => t.id);
-          expect(wideStrips, "L33: at 1440x900 only f is under 220x120, so only f is a strip").toEqual([f]);
-          expect(narrowStrips, "L33: at 1024x700 d and f are under 220x120, so both are strips").toEqual([d, f]);
+          expect(
+            wideStrips,
+            "L33: at 1440x900 only f is under 220x120, so only f is a strip",
+          ).toEqual([f]);
+          expect(
+            narrowStrips,
+            "L33: at 1024x700 d and f are under 220x120, so both are strips",
+          ).toEqual([d, f]);
           expect(
             Arr.map(folded.wide.d.regions, (x) => x.name),
             "L33: the larger tab draws d open while the smaller folds it: the fold is each tab's own",
@@ -266,7 +308,10 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           ).toEqual([bb, d]);
 
           const fBox = Option.getOrUndefined(
-            Arr.findFirst(clicked.narrow.d.regions, (x) => x.name === regionName(named(clicked.narrow.view, f))),
+            Arr.findFirst(
+              clicked.narrow.d.regions,
+              (x) => x.name === regionName(named(clicked.narrow.view, f)),
+            ),
           )?.box;
 
           expect(
@@ -279,7 +324,10 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
             `section[aria-label="${regionName(named(clicked.narrow.view, f))}"] header`,
           );
 
-          expect(fTitle, "L33: f's title bar is drawn whole, its name and id never cut").toEqual({ found: 1, cut: [] });
+          expect(fTitle, "L33: f's title bar is drawn whole, its name and id never cut").toEqual({
+            found: 1,
+            cut: [],
+          });
           expect(
             Arr.map(stripped(clicked.wide.view, clicked.wide.d), (t) => t.id),
             "L33: at 1440x900 nothing folds with f focused",
@@ -300,7 +348,8 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           const banded = yield* at(
             small,
             t1,
-            (view, x) => (stripped(view, x).length === 5 ? [] : ["not yet the lower row folded whole"]),
+            (view, x) =>
+              stripped(view, x).length === 5 ? [] : ["not yet the lower row folded whole"],
             "a 420x700 tab folds the lower row whole",
           );
 
@@ -312,14 +361,19 @@ describe("L33: a smaller tab folds what does not fit, and a strip opens by Enter
           const band = Arr.map(
             [a, bb, d, f],
             (id) =>
-              Option.getOrUndefined(Arr.findFirst(banded.d.strips, (x) => x.name === stripName(named(banded.view, id))))
-                ?.box,
+              Option.getOrUndefined(
+                Arr.findFirst(banded.d.strips, (x) => x.name === stripName(named(banded.view, id))),
+              )?.box,
           );
 
           expect(
             Arr.every(
               band,
-              (x) => x !== undefined && x !== null && Math.abs(x.height - 20) <= 1 && Math.abs(x.y - band[0]!.y) <= 1,
+              (x) =>
+                x !== undefined &&
+                x !== null &&
+                Math.abs(x.height - 20) <= 1 &&
+                Math.abs(x.y - band[0]!.y) <= 1,
             ),
             `the lower row is one 20px band, its strips side by side: ${Formatter.format(band)}`,
           ).toBe(true);

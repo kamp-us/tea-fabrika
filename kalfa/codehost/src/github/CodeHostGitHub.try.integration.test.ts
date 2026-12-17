@@ -38,6 +38,7 @@ import {
 } from "effect";
 import { Base64 } from "effect/encoding";
 import { FetchHttpClient } from "effect/http";
+
 import * as AccessGrant from "../AccessGrant.ts";
 import { withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -88,7 +89,9 @@ const ReadCommit = GitHub.route("GET /repos/{owner}/{repo}/git/commits/{commit_s
 const ReadTree = GitHub.route("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {
   query: { recursive: Schema.String },
   success: Schema.Struct({
-    tree: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.String, sha: Schema.String })),
+    tree: Schema.Array(
+      Schema.Struct({ path: Schema.String, mode: Schema.String, sha: Schema.String }),
+    ),
   }),
 });
 
@@ -106,7 +109,9 @@ const ReadContent = GitHub.route("GET /repos/{owner}/{repo}/contents/{path}", {
 // ---------------------------------------------------------------------------------------------------------
 
 /** The app's proof for the try's own asks: it allows every action asked. */
-class TryProof extends Context.Service<TryProof, AccessGrant.Proof>()("@kalfa/codehost/github/try/TryProof") {}
+class TryProof extends Context.Service<TryProof, AccessGrant.Proof>()(
+  "@kalfa/codehost/github/try/TryProof",
+) {}
 
 const encoder = new TextEncoder();
 
@@ -123,7 +128,9 @@ const MESSAGE =
   "try: a host commit through the Git Data API (2665)\n\nwritten by CodeHostGitHub.try.integration.test.ts\n";
 
 /** What a write gave, as plain data with no cause: "a commit" with its id, or the error's tag and plain fields. */
-const outcomeOf = (answer: Result.Result<CommitId, { readonly _tag: string }>): Readonly<Record<string, unknown>> =>
+const outcomeOf = (
+  answer: Result.Result<CommitId, { readonly _tag: string }>,
+): Readonly<Record<string, unknown>> =>
   Result.isSuccess(answer)
     ? { outcome: "a commit", id: answer.success }
     : {
@@ -163,7 +170,9 @@ const causeOf = (failure: unknown): Readonly<Record<string, unknown>> => {
   const login = Schema.is(GitHub.LoginFailed)(reason)
     ? {
         login: reason.login,
-        ...(Predicate.hasProperty(reason.cause, "_tag") ? { loginCause: String(reason.cause._tag) } : {}),
+        ...(Predicate.hasProperty(reason.cause, "_tag")
+          ? { loginCause: String(reason.cause._tag) }
+          : {}),
         ...(Schema.is(GitHub.GitHubError)(reason.cause) ? clientError(reason.cause.reason) : {}),
       }
     : {};
@@ -172,7 +181,9 @@ const causeOf = (failure: unknown): Readonly<Record<string, unknown>> => {
 };
 
 /** A write's outcome and, when it failed, what GitHub said under it. */
-const recorded = (answer: Result.Result<CommitId, { readonly _tag: string }>): Readonly<Record<string, unknown>> => ({
+const recorded = (
+  answer: Result.Result<CommitId, { readonly _tag: string }>,
+): Readonly<Record<string, unknown>> => ({
   ...outcomeOf(answer),
   ...(Result.isFailure(answer) ? causeOf(answer.failure) : {}),
 });
@@ -212,7 +223,10 @@ describe.skipIf(MISSING)(
             }),
             settings,
           }).pipe(Layer.provide(FetchHttpClient.layer));
-        const grantValues = { lasts: Schema.decodeUnknownSync(CodeHostSettings.Lasts)("1 hour"), wider: true };
+        const grantValues = {
+          lasts: Schema.decodeUnknownSync(CodeHostSettings.Lasts)("1 hour"),
+          wider: true,
+        };
         const secrets: Array<string> = [];
         // Set by the release, once the branch is gone: it runs after the steps, whether they passed, failed or were cut short.
         const branch = { deleted: false };
@@ -221,7 +235,10 @@ describe.skipIf(MISSING)(
           const asked = AccessGrant.ask(repository, actions, { proof: TryProof });
 
           return AccessGrant.AccessGrants.use((grants) => grants.grant(asked)).pipe(
-            Effect.provideService(TryProof, { object: AccessGrant.object(repository), actions: asked.actions }),
+            Effect.provideService(TryProof, {
+              object: AccessGrant.object(repository),
+              actions: asked.actions,
+            }),
             Effect.provide(CodeHostGitHub.grants(grantValues)),
             Effect.tap((grant) => Effect.sync(() => secrets.push(Redacted.value(grant.secret)))),
             Effect.result,
@@ -250,7 +267,10 @@ describe.skipIf(MISSING)(
                     opened: given.actions,
                     repository: given.repository,
                     account: given.account.name,
-                    endsWithinTheHour: DateTime.isLessThanOrEqualTo(given.expires, DateTime.add(now, { hours: 1 })),
+                    endsWithinTheHour: DateTime.isLessThanOrEqualTo(
+                      given.expires,
+                      DateTime.add(now, { hours: 1 }),
+                    ),
                   });
 
                   if (actions.length === 1) {
@@ -282,17 +302,31 @@ describe.skipIf(MISSING)(
                 );
 
               // 2. The branch, deleted on the way out whatever happens.
-              const main = yield* GitHub.call(ReadRef, { params: { ...where, ref: "heads/main" } }, { token });
-              const hex = (yield* Effect.forEach(Array.from({ length: 8 }), () => Random.nextIntBetween(0, 16)))
+              const main = yield* GitHub.call(
+                ReadRef,
+                { params: { ...where, ref: "heads/main" } },
+                { token },
+              );
+              const hex = (yield* Effect.forEach(Array.from({ length: 8 }), () =>
+                Random.nextIntBetween(0, 16),
+              ))
                 .map((each) => each.toString(16))
                 .join("");
               const name = branchName(`try/codehost-2665-${hex}`);
 
               yield* Effect.addFinalizer(() =>
-                GitHub.call(DeleteRef, { params: { ...where, ref: `heads/${name}` } }, { token }).pipe(
+                GitHub.call(
+                  DeleteRef,
+                  { params: { ...where, ref: `heads/${name}` } },
+                  { token },
+                ).pipe(
                   Effect.ignore,
                   Effect.andThen(
-                    GitHub.call(ReadRef, { params: { ...where, ref: `heads/${name}` } }, { token }).pipe(Effect.result),
+                    GitHub.call(
+                      ReadRef,
+                      { params: { ...where, ref: `heads/${name}` } },
+                      { token },
+                    ).pipe(Effect.result),
                   ),
                   // Only GitHub's 404 says the branch is gone: any other answer, a failure included, says nothing of it.
                   Effect.map((read) => {
@@ -344,12 +378,15 @@ describe.skipIf(MISSING)(
               }
 
               // 4. On the branch: both folders go, a file made a folder, and absent on nothing.
-              const secondAsk = ask(new HostCommit.OnBranch({ branch: name, parent: first.success }), [
-                ["try-2665/a/b/only.txt", "absent"],
-                ["try-2665/f.txt", "absent"],
-                ["try-2665/f.txt/inner", encoder.encode("inner\n")],
-                ["try-2665/none.txt", "absent"],
-              ]);
+              const secondAsk = ask(
+                new HostCommit.OnBranch({ branch: name, parent: first.success }),
+                [
+                  ["try-2665/a/b/only.txt", "absent"],
+                  ["try-2665/f.txt", "absent"],
+                  ["try-2665/f.txt/inner", encoder.encode("inner\n")],
+                  ["try-2665/none.txt", "absent"],
+                ],
+              );
               const second = yield* commit(secondAsk);
               step("4 OnBranch at commit 1", "a commit", second);
 
@@ -372,7 +409,11 @@ describe.skipIf(MISSING)(
                 "NotAFile",
                 yield* commit(ask(onTip, [[".claude/skills/adr", encoder.encode("x\n")]])),
               );
-              step("7 a folder removed", "NotAFile", yield* commit(ask(onTip, [["kalfa", "absent"]])));
+              step(
+                "7 a folder removed",
+                "NotAFile",
+                yield* commit(ask(onTip, [["kalfa", "absent"]])),
+              );
 
               // 8. A workflow file: the lean is HostRefused, since `contents: write` may not open `.github/workflows/`.
               const workflow = ".github/workflows/text-rules.yaml";
@@ -381,11 +422,20 @@ describe.skipIf(MISSING)(
                 { params: { ...where, path: workflow }, query: { ref: "main" } },
                 { token },
               );
-              const text = Result.getOrElse(Base64.decode(held.content.replaceAll("\n", "")), () => new Uint8Array());
-              const eighth = yield* commit(
-                ask(onTip, [[workflow, Uint8Array.from([...text, ...encoder.encode("# try 2665\n")])]]),
+              const text = Result.getOrElse(
+                Base64.decode(held.content.replaceAll("\n", "")),
+                () => new Uint8Array(),
               );
-              steps.push({ label: "8 a workflow file replaced", expected: "recorded", ...recorded(eighth) });
+              const eighth = yield* commit(
+                ask(onTip, [
+                  [workflow, Uint8Array.from([...text, ...encoder.encode("# try 2665\n")])],
+                ]),
+              );
+              steps.push({
+                label: "8 a workflow file replaced",
+                expected: "recorded",
+                ...recorded(eighth),
+              });
 
               // 8b. The same file, changed again, with a token that also holds `workflows: write`: a commit says the App holds
               // Workflows and GitHub opens the file with it; a refused login says the installation was never given Workflows.
@@ -401,7 +451,11 @@ describe.skipIf(MISSING)(
                       ),
                     ),
                   ).pipe(
-                    Effect.provide(CodeHostGitHub.layer(withMost(1000)).pipe(Layer.provide(withWorkflows(found.id)))),
+                    Effect.provide(
+                      CodeHostGitHub.layer(withMost(1000)).pipe(
+                        Layer.provide(withWorkflows(found.id)),
+                      ),
+                    ),
                   ),
                 ),
                 Effect.result,
@@ -424,7 +478,9 @@ describe.skipIf(MISSING)(
                 "9 OnBranch after a person moved the branch back",
                 "RefMoved",
                 yield* commit(
-                  ask(new HostCommit.OnBranch({ branch: name, parent: now2 }), [["try-2665/x.txt", BYTES]]),
+                  ask(new HostCommit.OnBranch({ branch: name, parent: now2 }), [
+                    ["try-2665/x.txt", BYTES],
+                  ]),
                 ),
               );
 
@@ -432,15 +488,20 @@ describe.skipIf(MISSING)(
               step(
                 "10 NewBranch of the try branch",
                 "RefMoved",
-                yield* commit(ask(new HostCommit.NewBranch({ branch: name, parent: at }), [["try-2665/y.txt", BYTES]])),
+                yield* commit(
+                  ask(new HostCommit.NewBranch({ branch: name, parent: at }), [
+                    ["try-2665/y.txt", BYTES],
+                  ]),
+                ),
               );
               step(
                 "10 NewBranch below the try branch",
                 "RefInTheWay",
                 yield* commit(
-                  ask(new HostCommit.NewBranch({ branch: branchName(`${name}/below`), parent: at }), [
-                    ["try-2665/z.txt", BYTES],
-                  ]),
+                  ask(
+                    new HostCommit.NewBranch({ branch: branchName(`${name}/below`), parent: at }),
+                    [["try-2665/z.txt", BYTES]],
+                  ),
                 ),
               );
 
@@ -452,14 +513,27 @@ describe.skipIf(MISSING)(
                   ReadTree,
                   { params: { ...where, tree_sha: tree }, query: { recursive: "1" } },
                   { token },
-                ).pipe(Effect.map((found) => new Map(found.tree.map((each) => [each.path, each] as const))));
+                ).pipe(
+                  Effect.map(
+                    (found) => new Map(found.tree.map((each) => [each.path, each] as const)),
+                  ),
+                );
               const one = yield* readCommit(first.success);
-              const two = Result.isSuccess(second) ? Option.some(yield* readCommit(second.success)) : Option.none();
+              const two = Result.isSuccess(second)
+                ? Option.some(yield* readCommit(second.success))
+                : Option.none();
               const oneFiles = yield* files(one.tree.sha);
               const twoFiles = Option.isSome(two) ? yield* files(two.value.tree.sha) : new Map();
               const bytesSha = oneFiles.get("try-2665/bytes.bin")?.sha ?? "";
-              const blob = yield* GitHub.call(ReadBlob, { params: { ...where, file_sha: bytesSha } }, { token });
-              const stored = Result.getOrElse(Base64.decode(blob.content.replaceAll("\n", "")), () => new Uint8Array());
+              const blob = yield* GitHub.call(
+                ReadBlob,
+                { params: { ...where, file_sha: bytesSha } },
+                { token },
+              );
+              const stored = Result.getOrElse(
+                Base64.decode(blob.content.replaceAll("\n", "")),
+                () => new Uint8Array(),
+              );
               const bot = grant.given.account.name;
 
               const readBack = {
@@ -470,11 +544,14 @@ describe.skipIf(MISSING)(
                 commit2OneParent: Option.isSome(two) && two.value.parents.length === 1,
                 commit2Message: Option.isSome(two) && two.value.message === MESSAGE,
                 tshStill100755: oneFiles.get("frozen/bin/tsh")?.mode === "100755",
-                newFiles100644: ["try-2665/a/b/only.txt", "try-2665/f.txt", "try-2665/bytes.bin"].every(
-                  (each) => oneFiles.get(each)?.mode === "100644",
-                ),
+                newFiles100644: [
+                  "try-2665/a/b/only.txt",
+                  "try-2665/f.txt",
+                  "try-2665/bytes.bin",
+                ].every((each) => oneFiles.get(each)?.mode === "100644"),
                 aGoneInCommit2:
-                  Option.isSome(two) && ![...twoFiles.keys()].some((each) => each.startsWith("try-2665/a")),
+                  Option.isSome(two) &&
+                  ![...twoFiles.keys()].some((each) => each.startsWith("try-2665/a")),
                 fileMadeAFolder: twoFiles.get("try-2665/f.txt/inner")?.mode === "100644",
                 bytesExact: [...stored].join() === [...BYTES].join(),
               };
@@ -490,7 +567,11 @@ describe.skipIf(MISSING)(
           ).pipe(Effect.provide(live), Effect.timeout(CUT)),
         );
 
-        const text = JSON.stringify({ repository: REPOSITORY, ...summary, branchDeleted: branch.deleted }, null, 2);
+        const text = JSON.stringify(
+          { repository: REPOSITORY, ...summary, branchDeleted: branch.deleted },
+          null,
+          2,
+        );
         const keyLines = (APP_KEY ?? "").split("\n").filter((line) => line.length > 20);
 
         // The summary holds no grant secret and no line of the key, so it is safe to paste into the pull request.
@@ -498,9 +579,13 @@ describe.skipIf(MISSING)(
           [...secrets, ...keyLines].filter((needle) => text.includes(needle)),
           "the summary holds no secret",
         ).toEqual([]);
-        expect.soft(branch.deleted || !("branch" in summary), "the try branch is deleted").toBe(true);
+        expect
+          .soft(branch.deleted || !("branch" in summary), "the try branch is deleted")
+          .toBe(true);
 
-        await annotate(`T1 summary, to paste into the pull request under "Tried on GitHub":\n${text}`);
+        await annotate(
+          `T1 summary, to paste into the pull request under "Tried on GitHub":\n${text}`,
+        );
       },
       Duration.toMillis(GIVE_UP),
     );

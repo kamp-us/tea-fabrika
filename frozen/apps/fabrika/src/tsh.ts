@@ -33,7 +33,19 @@ import { laneRunner } from "@tea-fabrika/pipeline/node";
 import { ticket } from "@tea-fabrika/ticket";
 import { trace } from "@tea-fabrika/trace";
 import { Author, PullRequests, RepoTree, type RepoTreeShape, tracker } from "@tea-fabrika/tracker";
-import { Clock, Deferred, Effect, Exit, Layer, Option, Queue, Schema, Semaphore, Stream } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Queue,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
+
 import type { TileId } from "./desk/layout/index.ts";
 import { type EditorMsg, editor } from "./editor/editor.ts";
 import type { SharedHistory } from "./editor/history.ts";
@@ -220,7 +232,9 @@ const fits = Schema.is(LineAsk);
 /** Every statement of the line is a program's line ending with &: it may run beside one in the foreground. */
 const behind = (text: string): boolean => {
   const parsed = Shell.parse(text);
-  return parsed.kind !== "refused" && parsed.statements.every((st) => st.kind === "run" && st.background);
+  return (
+    parsed.kind !== "refused" && parsed.statements.every((st) => st.kind === "run" && st.background)
+  );
 };
 
 /** tsh's run. In memory, so each tile's tsh has the same id with no clash. */
@@ -284,7 +298,9 @@ export const appPrograms = (
     listed(experiment, read),
     listed(compare, read),
     listed(markdown, Layer.empty),
-    ...(summons === undefined ? [] : [listed(turnProgram, Layer.succeed(Shell.SummonManager, summons))]),
+    ...(summons === undefined
+      ? []
+      : [listed(turnProgram, Layer.succeed(Shell.SummonManager, summons))]),
   ];
 };
 
@@ -662,7 +678,9 @@ export const startTsh = (options: {
       }
 
       const since = asked.since;
-      const job = now.jobs.find((j) => j.n < since && j.owner === tile && j.state === "running" && !j.background);
+      const job = now.jobs.find(
+        (j) => j.n < since && j.owner === tile && j.state === "running" && !j.background,
+      );
 
       if (job === undefined) {
         return;
@@ -691,7 +709,8 @@ export const startTsh = (options: {
       answer(LineAnswer.cases.said.make({ lines: [...done.lines], status }));
     };
     /** A table as an agent reads it: its rows as plain text, 100 columns wide. */
-    const asText = (table: Shell.Table) => Shell.tableLines(table, 100).map((line) => line.map((s) => s.text).join(""));
+    const asText = (table: Shell.Table) =>
+      Shell.tableLines(table, 100).map((line) => line.map((s) => s.text).join(""));
     /** The line tsh's own words are for now: one beside the foreground, or the one it runs. */
     const speaking = () => (asked?.via === "background" ? asked : ran[0]);
     const started = yield* start(
@@ -871,7 +890,8 @@ export const startTsh = (options: {
             Effect.as(null),
           ),
         // The person's history is theirs: nothing typed in an agent's tile goes in it.
-        keep: (c) => (agent === null ? history.save(c.lines).pipe(Effect.as(null)) : Effect.succeed(null)),
+        keep: (c) =>
+          agent === null ? history.save(c.lines).pipe(Effect.as(null)) : Effect.succeed(null),
       },
     })).ready;
     // Every tile's editor hears each save, its own too, so a line typed anywhere is in its Ctrl-R.
@@ -1007,7 +1027,9 @@ export const startTsh = (options: {
             // tsh may end meanwhile, even with its scope: then the line is done, as `exit` is.
             return yield* Effect.raceFirst(
               Deferred.await(done),
-              Deferred.await(over).pipe(Effect.as(LineAnswer.cases.said.make({ lines: [], status: 0 }))),
+              Deferred.await(over).pipe(
+                Effect.as(LineAnswer.cases.said.make({ lines: [], status: 0 })),
+              ),
             );
           }),
         ),

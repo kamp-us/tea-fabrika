@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import {
   capOf,
   capsOf,
@@ -21,7 +22,11 @@ import { Menu, type MenuProps, Palette, type PaletteProps, Panel } from "./pop.t
 // The popover rule: keys as the Mac draws them, what each key does
 // in a menu, the palette's bold letters, the tooltip's wait, and the roles each one draws.
 
-const row = (id: string, title: string, second: Row["second"] = { name: "Later", cap: "H" }): Row => ({
+const row = (
+  id: string,
+  title: string,
+  second: Row["second"] = { name: "Later", cap: "H" },
+): Row => ({
   id,
   icon: "ask",
   title,
@@ -81,7 +86,10 @@ describe("a menu's stops", () => {
       { caps: ["↵"], name: "Open" },
       { caps: ["H"], name: "Later" },
     ];
-    const back = stopsOf([{ ...LATER, rows: [row("4", "Pick a name", { name: "Bring back", cap: "H" })] }], new Set());
+    const back = stopsOf(
+      [{ ...LATER, rows: [row("4", "Pick a name", { name: "Bring back", cap: "H" })] }],
+      new Set(),
+    );
     expect(hintsOf(foot, back[1])).toEqual([
       { caps: ["↵"], name: "Open" },
       { caps: ["H"], name: "Bring back" },
@@ -94,7 +102,9 @@ describe("a menu's stops", () => {
   it("moves to the next row when the active one leaves, else the one before", () => {
     expect(neighborOf(stops, "8")).toBe("9");
     expect(neighborOf(stops, "4")).toBe("fold:later");
-    expect(neighborOf(stopsOf([{ ...LIVE, rows: [row("7", "Approve plan")] }], new Set()), "7")).toBe(null);
+    expect(
+      neighborOf(stopsOf([{ ...LIVE, rows: [row("7", "Approve plan")] }], new Set()), "7"),
+    ).toBe(null);
     expect(neighborOf(stops, "nowhere")).toBe(null);
   });
 });
@@ -121,7 +131,10 @@ describe("a menu's keys", () => {
 
   it("does a row's own thing on Enter, and folds a heading", () => {
     expect(menuKey(stops, "8", { key: "Enter" })).toEqual({ do: "act", row: LIVE.rows[1] });
-    expect(menuKey(stops, "fold:later", { key: "Enter" })).toEqual({ do: "fold", section: "later" });
+    expect(menuKey(stops, "fold:later", { key: "Enter" })).toEqual({
+      do: "fold",
+      section: "later",
+    });
   });
 
   it("does a row's second thing on H, and nothing on a row with none or on a heading", () => {
@@ -220,8 +233,9 @@ describe("the roles each one draws", () => {
       { ...LATER, fold: false, rows: [{ ...row("4", "Pick a name"), icon: "later" }] },
     ]);
     const rowOf = (icon: string) =>
-      new RegExp(`data-icon="${icon}"[^>]*>\\s*<span class="lead">(<svg[^>]*>\\s*<circle[^>]*>)`).exec(html)?.[1] ??
-      `(no ${icon} row with an icon)`;
+      new RegExp(
+        `data-icon="${icon}"[^>]*>\\s*<span class="lead">(<svg[^>]*>\\s*<circle[^>]*>)`,
+      ).exec(html)?.[1] ?? `(no ${icon} row with an icon)`;
     expect(rowOf("later")).toMatch(/class="ic ic-later"[\s\S]*stroke-dasharray="[\d.]+ [\d.]+"/);
     expect(rowOf("ask")).toMatch(/class="ic ic-ask"/);
     expect(rowOf("ask")).not.toMatch(/stroke-dasharray/);
@@ -333,7 +347,8 @@ describe("the roles each one draws", () => {
     expect(html.match(/role="option"/g)).toHaveLength(2);
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);
     // Each key is Manti's keycap: its part names are the hook theme.css styles it by.
-    const cap = (key: string) => `<kbd data-scope="kbd" data-part="root" data-size="sm">${key}</kbd>`;
+    const cap = (key: string) =>
+      `<kbd data-scope="kbd" data-part="root" data-size="sm">${key}</kbd>`;
     expect(html).toContain(`${cap("⌃B")}${cap("Z")}`);
     expect(html).toContain("2 commands");
   });

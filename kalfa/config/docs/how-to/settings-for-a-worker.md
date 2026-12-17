@@ -52,7 +52,10 @@ declare const inbox: Stream.Stream<unknown>; // what carries the loading process
 
 const program = Effect.gen(function* () {
   const { port } = yield* Demo; // the value the loading process read
-}).pipe(Effect.provide(SettingGroup.layerFromSnapshots(Demo, inbox)), Effect.provide(Digest.layerWebCrypto));
+}).pipe(
+  Effect.provide(SettingGroup.layerFromSnapshots(Demo, inbox)),
+  Effect.provide(Digest.layerWebCrypto),
+);
 ```
 
 - The Worker needs no file system and no path, only `Digest`.

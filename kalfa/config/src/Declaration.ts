@@ -45,7 +45,12 @@ export type Files = readonly [File, ...Array<File>];
  *
  * @category models
  */
-export interface Setting<N extends string, A, L extends boolean = false, F extends boolean = false> extends Pipeable {
+export interface Setting<
+  N extends string,
+  A,
+  L extends boolean = false,
+  F extends boolean = false,
+> extends Pipeable {
   readonly name: N;
   readonly schema: Schema.Codec<A, unknown>;
   readonly default: Option.Option<A>;
@@ -79,7 +84,8 @@ const build = <T extends Any>(...fields: ReadonlyArray<Partial<Fields>>): T =>
   Object.assign(Object.create(PipeableModule.Prototype), ...fields);
 
 // Whether two types are the same type, not only assignable one way.
-type Same<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false;
+type Same<A, B> =
+  (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false;
 
 // Whether `T` was met before on this path, so a recursive type is checked once and not forever.
 type Met<Seen, T> = true extends (Seen extends unknown ? Same<Seen, T> : never) ? true : false;
@@ -121,7 +127,9 @@ export interface NotPlainData<A> {
  *
  * @category models
  */
-export type PlainSchema<C extends Schema.Codec<any, unknown>> = [NotPlain<C["Type"]>] extends [never]
+export type PlainSchema<C extends Schema.Codec<any, unknown>> = [NotPlain<C["Type"]>] extends [
+  never,
+]
   ? C
   : C & NotPlainData<NotPlain<C["Type"]>>;
 
@@ -208,8 +216,9 @@ export const fileOnly = <N extends string, A, L extends boolean>(
  *
  * @category combinators
  */
-export const live = <N extends string, A, F extends boolean>(self: Setting<N, A, false, F>): Setting<N, A, true, F> =>
-  build(self, { live: true });
+export const live = <N extends string, A, F extends boolean>(
+  self: Setting<N, A, false, F>,
+): Setting<N, A, true, F> => build(self, { live: true });
 
 /**
  * Marks a list setting as joined: where the repo has a configuration file in more than one folder, its value is every file's list put together, the user file's first, then the root's, then each nearer file's.
@@ -220,7 +229,12 @@ export const live = <N extends string, A, F extends boolean>(self: Setting<N, A,
  *
  * @category combinators
  */
-export const joined = <N extends string, A extends ReadonlyArray<unknown>, L extends boolean, F extends boolean>(
+export const joined = <
+  N extends string,
+  A extends ReadonlyArray<unknown>,
+  L extends boolean,
+  F extends boolean,
+>(
   self: Setting<N, A, L, F>,
 ): Setting<N, A, L, F> => build(self, { joined: true });
 
@@ -235,5 +249,7 @@ export const joined = <N extends string, A extends ReadonlyArray<unknown>, L ext
  */
 export const relative =
   <A>(rebase: (value: A, folder: string) => A) =>
-  <N extends string, L extends boolean, F extends boolean>(self: Setting<N, A, L, F>): Setting<N, A, L, F> =>
+  <N extends string, L extends boolean, F extends boolean>(
+    self: Setting<N, A, L, F>,
+  ): Setting<N, A, L, F> =>
     build(self, { relative: Option.some(rebase) });

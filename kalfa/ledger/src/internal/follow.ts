@@ -2,6 +2,7 @@
  * A follow made of a read and a wait: how every provider that holds its log in its own process, or reaches it by a call that answers once, follows a stream.
  */
 import { Effect, Stream } from "effect";
+
 import type { Entry, Revision } from "../Entry.ts";
 import type { Failure } from "../Errors.ts";
 import type { RemoteLedger } from "../Ledger.ts";
@@ -29,7 +30,9 @@ export const followByWaiting =
           }),
         ),
       );
-      const grown = Stream.drain(Stream.fromEffect(Effect.suspend(() => ledger.wait(stream, last))));
+      const grown = Stream.drain(
+        Stream.fromEffect(Effect.suspend(() => ledger.wait(stream, last))),
+      );
 
       return Stream.forever(Stream.concat(read, grown));
     });

@@ -7,6 +7,7 @@
 // Each call crosses on an HTTP request of its own, so two answers may reach Node in either order: each namespace names a line of its own on every
 // request, the caller object numbers its answers on each line as it gives them, and this file hands a line's answers on to the stub in that order.
 import { randomUUID } from "node:crypto";
+
 import type { Calls } from "@kalfa/ledger/cloudflare";
 
 /** The names of the four calls. */
@@ -72,7 +73,12 @@ const placeOf = (response: Response): number | undefined => {
  * A namespace whose objects are reached through the caller object `caller`, at `origin`, as objects of `target` (the Worker binds `ledgers`), each
  * request sent by `send` (`fetch`, or a law's stand-in).
  */
-export const httpNamespace = (origin: string, caller: string, target: string, send: typeof fetch = fetch) => {
+export const httpNamespace = (
+  origin: string,
+  caller: string,
+  target: string,
+  send: typeof fetch = fetch,
+) => {
   const line = randomUUID();
 
   return {
@@ -97,7 +103,10 @@ const httpObject = (
     });
 
   /** What `read` makes of a response, handed on in its turn: what it needs of the body is read first, so the turn takes no more waiting. */
-  const handed = async <A>(response: Response, read: (response: Response) => Promise<A>): Promise<A> => {
+  const handed = async <A>(
+    response: Response,
+    read: (response: Response) => Promise<A>,
+  ): Promise<A> => {
     const refused = response.status === 200 ? undefined : await response.text();
     const value =
       refused === undefined
@@ -121,10 +130,17 @@ const httpObject = (
   };
 
   const one = (method: "append" | "wait") => async (call: unknown) =>
-    handed(await post(method, call), async (response): Promise<unknown> => JSON.parse(await response.text()));
+    handed(await post(method, call), async (response): Promise<unknown> =>
+      JSON.parse(await response.text()),
+    );
 
   const lines = (method: "read" | "streams") => async (call: unknown) =>
     handed(await post(method, call), async (response) => response.body);
 
-  return { append: one("append"), wait: one("wait"), read: lines("read"), streams: lines("streams") };
+  return {
+    append: one("append"),
+    wait: one("wait"),
+    read: lines("read"),
+    streams: lines("streams"),
+  };
 };

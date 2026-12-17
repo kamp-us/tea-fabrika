@@ -7,6 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
+
 import * as Id from "../Id.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -44,14 +45,19 @@ const files = Effect.gen(function* () {
 const services = (inbox: Sql, manager: Sql) =>
   Layer.mergeAll(
     // The runner reads its inbox's ledger too, so the context keeps it beside the mailbox.
-    Mailbox.layer.pipe(Layer.provideMerge(LedgerSql.layer(inbox, { reader: SESSION }).pipe(Layer.provide(quiet)))),
+    Mailbox.layer.pipe(
+      Layer.provideMerge(LedgerSql.layer(inbox, { reader: SESSION }).pipe(Layer.provide(quiet))),
+    ),
     ProcessManager.layer(
       {
         by: BRAIN,
         owner: Owner.cases.brain.make({}),
         recipient: Recipient.cases.client.make({ client: "brain", session: SESSION }),
       },
-      Id.Generator.use((ids) => ids.next(Id.Process)).pipe(Effect.provide(Id.Generator.layer), Effect.orDie),
+      Id.Generator.use((ids) => ids.next(Id.Process)).pipe(
+        Effect.provide(Id.Generator.layer),
+        Effect.orDie,
+      ),
     ).pipe(Layer.provide(LedgerTransactionSql.layer(manager).pipe(Layer.provide(quiet)))),
   );
 

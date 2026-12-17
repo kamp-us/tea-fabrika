@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { Effect, Layer, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { HostJobs, openJobs } from "../host/host-jobs.ts";
 import { ear } from "../program/ear.ts";
 import { listed } from "../program/listed.ts";
@@ -49,7 +50,10 @@ const win = defineProgram({
   machines,
   view: { machine: "idle", data: Schema.Struct({ open: Schema.Boolean }), of: (s) => s },
   main: ({ serve, send }) =>
-    send("said", "open").pipe(Effect.andThen(serve({ n: () => Effect.void })), Effect.andThen(send("said", "closed"))),
+    send("said", "open").pipe(
+      Effect.andThen(serve({ n: () => Effect.void })),
+      Effect.andThen(send("said", "closed")),
+    ),
 });
 
 const bare = defineProgram({
@@ -59,7 +63,10 @@ const bare = defineProgram({
   outputs,
   machines,
   main: ({ serve, send }) =>
-    send("said", "open").pipe(Effect.andThen(serve({ n: () => Effect.void })), Effect.andThen(send("said", "closed"))),
+    send("said", "open").pipe(
+      Effect.andThen(serve({ n: () => Effect.void })),
+      Effect.andThen(send("said", "closed")),
+    ),
 });
 
 const session = () =>

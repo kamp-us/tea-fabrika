@@ -14,7 +14,17 @@ import { Archive } from "@kampus/libfabrika/telemetry/Archive";
 import { RecordManager } from "@kampus/libfabrika/telemetry/Records";
 import { SpanSink } from "@kampus/libfabrika/telemetry/Sink";
 import { KeyLine, writeSshsig } from "@kampus/libfabrika/transport/Sshsig";
-import { String as Str, pipe, Array as Arr, Arbitrary, Effect, Exit, Layer, Schema, Stream } from "effect";
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Arbitrary,
+  Effect,
+  Exit,
+  Layer,
+  Schema,
+  Stream,
+} from "effect";
 import { Base64, Base64Url } from "effect/encoding";
 import { RateLimiter } from "effect/persistence";
 
@@ -34,7 +44,10 @@ import {
   type World,
 } from "./runner-contract.test-support.ts";
 
-class WebCryptoError extends Schema.TaggedError<WebCryptoError, { readonly brand: unique symbol }>()("WebCryptoError", {
+class WebCryptoError extends Schema.TaggedError<
+  WebCryptoError,
+  { readonly brand: unique symbol }
+>()("WebCryptoError", {
   message: Schema.String,
 }) {}
 
@@ -45,7 +58,10 @@ const openDoor = Effect.fnUntraced(function* (w: World, runner: typeof ProgramRu
 
   // Ephemeral signing material only. This helper reads no key file.
   const web = <A>(f: () => Promise<A>) =>
-    Effect.tryPromise({ try: f, catch: () => WebCryptoError.make({ message: "test crypto failed" }) });
+    Effect.tryPromise({
+      try: f,
+      catch: () => WebCryptoError.make({ message: "test crypto failed" }),
+    });
 
   const pair = yield* web(() => crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]));
   const raw = new Uint8Array(yield* web(() => crypto.subtle.exportKey("raw", pair.publicKey)));
@@ -86,7 +102,9 @@ const openDoor = Effect.fnUntraced(function* (w: World, runner: typeof ProgramRu
     Id.Generator.layer,
     ProcessIdGenerator.layer,
     RateLimiter.layer.pipe(
-      Layer.provide(RateLimiterSql.layer(sql, { build, policy: { limit: 100_000, window: 60_000 } })),
+      Layer.provide(
+        RateLimiterSql.layer(sql, { build, policy: { limit: 100_000, window: 60_000 } }),
+      ),
     ),
   );
 
@@ -164,7 +182,8 @@ const openDoor = Effect.fnUntraced(function* (w: World, runner: typeof ProgramRu
   return {
     connect,
     deliveries: () => deliveries,
-    bindings: () => Arr.map(sql.exec("SELECT value FROM gateway_bindings"), (r) => JSON.parse(String(r.value))),
+    bindings: () =>
+      Arr.map(sql.exec("SELECT value FROM gateway_bindings"), (r) => JSON.parse(String(r.value))),
   };
 });
 
@@ -207,7 +226,8 @@ it.effect.prop(
   opts,
 );
 
-const terminalAnswer = (actual: object) => expect(actual).toEqual({ _tag: "refused", reason: "dead" });
+const terminalAnswer = (actual: object) =>
+  expect(actual).toEqual({ _tag: "refused", reason: "dead" });
 
 it.effect.prop(
   "p25: the real Gateway answers dead on terminal delivery and its saved settled retry",

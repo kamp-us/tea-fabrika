@@ -7,6 +7,7 @@
  * declares it, with a message that names the model and the place.
  */
 import { Schema } from "effect";
+
 import type { Holds, Relation } from "../Relation.ts";
 
 type IsUnion<U, Each = U> = [U] extends [never]
@@ -121,7 +122,10 @@ export const declareType = (
     const names = Object.freeze([...rule.names]);
 
     if (kind !== "union") {
-      throw refusal(model, `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`);
+      throw refusal(
+        model,
+        `${name}.${each} has a rule of kind "${kind}", which is no kind of rule`,
+      );
     }
 
     if (names.length === 0) {
@@ -135,13 +139,19 @@ export const declareType = (
     const missing = rule.names.find((union) => !kept.has(union) && !unions.has(union));
 
     if (missing !== undefined) {
-      throw refusal(model, `${name}.${each} names ${missing}, which is no relation or permission of ${name}`);
+      throw refusal(
+        model,
+        `${name}.${each} names ${missing}, which is no relation or permission of ${name}`,
+      );
     }
   }
 
   for (const [each, relation] of kept) {
     if (relation.change !== undefined && !unions.has(relation.change)) {
-      throw refusal(model, `${name}.${each} changes by ${relation.change}, which is no permission of ${name}`);
+      throw refusal(
+        model,
+        `${name}.${each} changes by ${relation.change}, which is no permission of ${name}`,
+      );
     }
   }
 

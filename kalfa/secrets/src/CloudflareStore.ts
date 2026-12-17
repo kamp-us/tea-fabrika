@@ -10,6 +10,7 @@
  * store keeps nothing.
  */
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
+
 import * as Name from "./Name.ts";
 import * as Store from "./Store.ts";
 
@@ -18,9 +19,9 @@ import * as Store from "./Store.ts";
  *
  * @category models
  */
-export const BindingName = Schema.String.check(Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/u)).pipe(
-  Schema.brand("@kalfa/secrets/cloudflare/BindingName"),
-);
+export const BindingName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z_$][A-Za-z0-9_$]*$/u),
+).pipe(Schema.brand("@kalfa/secrets/cloudflare/BindingName"));
 
 /**
  * The Worker version that runs: its env, and its id, which is the version of every secret on that env.
@@ -46,7 +47,10 @@ export const layer = (worker: {
   readonly env: object;
   readonly version: { readonly id: string };
 }): Layer.Layer<WorkerVersion> =>
-  Layer.sync(WorkerVersion, () => ({ env: worker.env, version: Name.Version.make(worker.version.id) }));
+  Layer.sync(WorkerVersion, () => ({
+    env: worker.env,
+    version: Name.Version.make(worker.version.id),
+  }));
 
 /**
  * The Cloudflare store: the store `cloudflare`, whose items are binding names. It holds the Worker's secrets and signs nothing.

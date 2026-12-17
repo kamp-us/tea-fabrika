@@ -5,6 +5,7 @@
 import { applyCell } from "@demlik/tea";
 import { Effect, Layer, Result, Schema, SchemaIssue } from "effect";
 import * as Arr from "effect/Array";
+
 import type { Accounting } from "../processes/Quotas.ts";
 import type { Sql } from "../Sql.ts";
 import { Model, Remember, Reply, reply as machine } from "./internal/reply.ts";
@@ -21,7 +22,8 @@ const issues = SchemaIssue.makeFormatterStandardSchemaV1();
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-const badRow = (detail: string) => new RepliesError({ reason: "bad_row", cause: new Error(detail) });
+const badRow = (detail: string) =>
+  new RepliesError({ reason: "bad_row", cause: new Error(detail) });
 
 /** The stored reply under this key as the machine's Model; a row that fails throws `bad_row`. The
  *  table must exist. */
@@ -79,7 +81,12 @@ const remember = (
     }
 
     accounting?.change("reply", 1, bytes(reply.name) + bytes(reply.id) + bytes(value), at, true);
-    sql.exec("INSERT INTO process_replies (name,id,value) VALUES (?,?,?)", reply.name, reply.id, value);
+    sql.exec(
+      "INSERT INTO process_replies (name,id,value) VALUES (?,?,?)",
+      reply.name,
+      reply.id,
+      value,
+    );
   }
 
   return next.reply;
@@ -88,7 +95,8 @@ const remember = (
 const stored = <A>(f: () => A) =>
   Effect.try({
     try: f,
-    catch: (error) => (error instanceof RepliesError ? error : new RepliesError({ reason: "storage", cause: error })),
+    catch: (error) =>
+      error instanceof RepliesError ? error : new RepliesError({ reason: "storage", cause: error }),
   });
 
 /**
@@ -136,7 +144,13 @@ export const layer = (
 
             const save = () =>
               sql.transaction(() =>
-                remember(sql, limits.capacity, reply, limits.accounting, clock.currentTimeMillisUnsafe()),
+                remember(
+                  sql,
+                  limits.capacity,
+                  reply,
+                  limits.accounting,
+                  clock.currentTimeMillisUnsafe(),
+                ),
               );
 
             return limits.accounting === undefined ? save() : limits.accounting.protect(save);

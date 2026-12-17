@@ -4,6 +4,7 @@
 // file also runs under vitest by path.
 import { expectTypeOf, it } from "@effect/vitest";
 import { Context, Effect, Layer, Option, type Schema } from "effect";
+
 import { type NewEntry, Revision } from "./Entry.ts";
 import type { Failure } from "./Errors.ts";
 import { Ledger, RemoteLedger } from "./Ledger.ts";
@@ -20,13 +21,17 @@ import * as MemoryLedger from "./MemoryLedger.ts";
 class Caller extends Context.Service<Caller, { readonly name: string }>()("test/types/Caller") {}
 
 /** A service no tag declares. */
-class Stranger extends Context.Service<Stranger, { readonly name: string }>()("test/types/Stranger") {}
+class Stranger extends Context.Service<Stranger, { readonly name: string }>()(
+  "test/types/Stranger",
+) {}
 
 class First extends LedgerMiddleware.Service<First>()("test/types/First", { slot: "first" }) {}
 
 class Second extends LedgerMiddleware.Service<Second>()("test/types/Second", { slot: "second" }) {}
 
-class Asked extends LedgerMiddleware.Service<Asked, { requires: Caller }>()("test/types/Asked", { slot: "asked" }) {}
+class Asked extends LedgerMiddleware.Service<Asked, { requires: Caller }>()("test/types/Asked", {
+  slot: "asked",
+}) {}
 
 /** A fill that answers nothing for every entry. */
 const nothing = Effect.succeed(() => Option.none());
@@ -35,7 +40,10 @@ const nothing = Effect.succeed(() => Option.none());
 const fromCaller = Effect.map(Effect.service(Caller), (caller) => () => Option.some(caller.name));
 
 /** A fill that answers a stranger's name: a service the tag did not declare. */
-const fromStranger = Effect.map(Effect.service(Stranger), (stranger) => () => Option.some(stranger.name));
+const fromStranger = Effect.map(
+  Effect.service(Stranger),
+  (stranger) => () => Option.some(stranger.name),
+);
 
 // H1 (amended for 2086: `wrap` gives the RemoteLedger too). Plant: give the service a `stamp: Stamp` field (the exact keys line fails); let `fill` fail with `Failure` (the error line fails, and the
 // failing-fill line compiles); type `wrap`'s requirements as `Ledger` alone (the exact layer line fails).
@@ -65,10 +73,14 @@ const shapes = (entry: NewEntry, failing: Effect.Effect<LedgerMiddleware.Fill, F
   expectTypeOf(LedgerMiddleware.wrap(First, Second)).toEqualTypeOf<
     Layer.Layer<Ledger | RemoteLedger, never, Ledger | First | Second>
   >();
-  expectTypeOf(LedgerMiddleware.wrap()).toEqualTypeOf<Layer.Layer<Ledger | RemoteLedger, never, Ledger>>();
+  expectTypeOf(LedgerMiddleware.wrap()).toEqualTypeOf<
+    Layer.Layer<Ledger | RemoteLedger, never, Ledger>
+  >();
 
   // One tag's stamp, read now, needs that tag.
-  expectTypeOf(LedgerMiddleware.stamp(First)).toEqualTypeOf<Effect.Effect<LedgerMiddleware.Stamp, never, First>>();
+  expectTypeOf(LedgerMiddleware.stamp(First)).toEqualTypeOf<
+    Effect.Effect<LedgerMiddleware.Stamp, never, First>
+  >();
 
   // The Ledger's service is unchanged by stamps.
   expectTypeOf<keyof Ledger["Service"]>().toEqualTypeOf<
@@ -87,8 +99,12 @@ it("H1 type: a stamp is exactly entry => entry, a tag's service is exactly fill 
 // `unknown` (the stranger line compiles).
 const requirements = () => {
   // A layer needs exactly what its tag declares: a tag that declares nothing gives a layer that needs nothing.
-  expectTypeOf(LedgerMiddleware.layer(Asked, fromCaller)).toEqualTypeOf<Layer.Layer<Asked, never, Caller>>();
-  expectTypeOf(LedgerMiddleware.layer(Asked, nothing)).toEqualTypeOf<Layer.Layer<Asked, never, Caller>>();
+  expectTypeOf(LedgerMiddleware.layer(Asked, fromCaller)).toEqualTypeOf<
+    Layer.Layer<Asked, never, Caller>
+  >();
+  expectTypeOf(LedgerMiddleware.layer(Asked, nothing)).toEqualTypeOf<
+    Layer.Layer<Asked, never, Caller>
+  >();
   expectTypeOf(LedgerMiddleware.layer(First, nothing)).toEqualTypeOf<Layer.Layer<First>>();
 
   // A fill that needs a service its tag did not declare is no call.
@@ -136,7 +152,9 @@ const remoteWraps = (stub: Layer.Layer<RemoteLedger>) => {
   >();
 
   const firstLayer = LedgerMiddleware.layer(First, nothing);
-  const reading = Effect.flatMap(Effect.service(RemoteLedger), (ledger) => ledger.wait("s", Revision.make(0)));
+  const reading = Effect.flatMap(Effect.service(RemoteLedger), (ledger) =>
+    ledger.wait("s", Revision.make(0)),
+  );
 
   // Read code that asks for the RemoteLedger behind `wrap` needs nothing more.
   const behindWrap = Effect.provide(
@@ -156,7 +174,9 @@ const remoteWraps = (stub: Layer.Layer<RemoteLedger>) => {
 
   // A program that asks for the Ledger is no program on `wrapRemote`: it gives no Ledger.
   const writing = Effect.flatMap(Effect.service(Ledger), (ledger) => ledger.transaction(() => 1));
-  const onStub = LedgerMiddleware.wrapRemote(First).pipe(Layer.provide(Layer.merge(stub, firstLayer)));
+  const onStub = LedgerMiddleware.wrapRemote(First).pipe(
+    Layer.provide(Layer.merge(stub, firstLayer)),
+  );
   // @ts-expect-error wrapRemote gives no Ledger
   const noLedger = Effect.runSync(Effect.provide(writing, onStub));
 

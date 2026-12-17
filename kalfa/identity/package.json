@@ -2,13 +2,8 @@
   "name": "@kalfa/identity",
   "version": "0.0.0",
   "private": true,
-  "type": "module",
   "description": "Identity: a project's keys, each change signed over exact bytes, the pure value that applies them in order, and the Membership service that keeps them in a membership log.",
-  "scripts": {
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "typecheck": "tsc --noEmit -p .",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
-  },
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./memory": "./src/Memory.ts",
@@ -16,11 +11,25 @@
     "./ledger": "./src/MembershipLedger.ts",
     "./package.json": "./package.json"
   },
+  "scripts": {
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "typecheck": "tsc --noEmit -p .",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
   "dependencies": {
     "@kalfa/ledger": "workspace:*",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@scure/bip39": "2.4.0"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@kalfa/quality": "workspace:*",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "oxc-parser": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   },
   "peerDependencies": {
     "@effect/vitest": "catalog:",
@@ -34,15 +43,6 @@
     "vitest": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@effect/vitest": "catalog:",
-    "@kalfa/quality": "workspace:*",
-    "@types/node": "catalog:",
-    "effect": "catalog:",
-    "oxc-parser": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
   },
   "engines": {
     "node": ">=26"

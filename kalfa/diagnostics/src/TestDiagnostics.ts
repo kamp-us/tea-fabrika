@@ -6,6 +6,7 @@
  * This file holds a service and its Layer together, as Effect's own `TestConsole` does. That differs from a product service, whose file holds only its contract: a test module is never in a product's bundle, and one import gives a law both the Layer and the read. It holds no helper that checks a message's wording.
  */
 import { Array as Arr, Context, Effect, Layer, Ref } from "effect";
+
 import type * as Diagnostic from "./Diagnostic.ts";
 import * as Diagnostics from "./Diagnostics.ts";
 
@@ -56,6 +57,8 @@ export const layer: Layer.Layer<Diagnostics.Diagnostics | TestDiagnostics> = Lay
  *
  * @category testing
  */
-export const reported: Effect.Effect<ReadonlyArray<Diagnostic.Reported>, never, TestDiagnostics> = TestDiagnostics.use(
-  (service) => service.reported,
-);
+export const reported: Effect.Effect<
+  ReadonlyArray<Diagnostic.Reported>,
+  never,
+  TestDiagnostics
+> = TestDiagnostics.use((service) => service.reported);

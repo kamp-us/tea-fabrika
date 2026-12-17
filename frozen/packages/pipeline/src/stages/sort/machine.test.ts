@@ -1,10 +1,19 @@
 import { applyCell } from "@demlik/tea";
 import type { Spend } from "@kampus/fabrika-old/agents/claude";
 import { describe, expect, it } from "vitest";
+
 import type { SortAnswer, SortReply } from "./answer.ts";
 import { NO_RULE_IDS, NO_RULES, STILL_YES } from "./bar.ts";
 import { promptOf, sortProblems } from "./brief.ts";
-import { readContext, readTicket, runSub, type SortCmd, type SortState, sort, writeOne } from "./machine.ts";
+import {
+  readContext,
+  readTicket,
+  runSub,
+  type SortCmd,
+  type SortState,
+  sort,
+  writeOne,
+} from "./machine.ts";
 import { reasonIn, type Settings, type SortContext, type SortTicket } from "./services.ts";
 import { writesFor } from "./writes.ts";
 
@@ -15,7 +24,12 @@ type AnyMsg = { readonly type: string; readonly [field: string]: unknown };
 const step = (s: SortState, msg: AnyMsg) => applyCell<SortState, AnyMsg, SortCmd>(sort, s, msg);
 
 const URL = "https://github.com/acme/widgets/issues/12";
-const SETTINGS: Settings = { model: "haiku", effort: "low", budget: 0.2, note: "A widget library." };
+const SETTINGS: Settings = {
+  model: "haiku",
+  effort: "low",
+  budget: 0.2,
+  note: "A widget library.",
+};
 
 const TICKET: SortTicket = {
   url: URL,
@@ -46,7 +60,11 @@ function sorting(tries = 2): SortState {
     { phase: "idle" },
     { type: "start", ask: { ticket: URL, tries }, settings: SETTINGS, key: "sort:12" },
   );
-  const [gathering, [gather]] = step(reading, { type: readTicket.okType, cmd: read, value: TICKET });
+  const [gathering, [gather]] = step(reading, {
+    type: readTicket.okType,
+    cmd: read,
+    value: TICKET,
+  });
   return step(gathering, { type: readContext.okType, cmd: gather, value: CONTEXT })[0];
 }
 
@@ -76,7 +94,9 @@ function writeAll(s: SortState): { readonly end: SortState; readonly sent: reado
 
 /** The door passed with the ticket as first read. */
 const door = (s: SortState) =>
-  s.phase === "checking" ? step(s, { type: readTicket.okType, cmd: s.asked, value: TICKET }) : ([s, []] as const);
+  s.phase === "checking"
+    ? step(s, { type: readTicket.okType, cmd: s.asked, value: TICKET })
+    : ([s, []] as const);
 
 describe("the sort machine", () => {
   it("reads the ticket, then its repo's tickets and open plans, then asks the sorter with all of them", () => {
@@ -111,7 +131,11 @@ describe("the sort machine", () => {
     expect(cmds).toEqual([readTicket({ ticket: URL })]);
     const [writing] = door(checking);
     const { end, sent } = writeAll(writing);
-    expect(sent.map((c) => c.type === "sort_write" && c.write.op)).toEqual(["comment", "label", "close"]);
+    expect(sent.map((c) => c.type === "sort_write" && c.write.op)).toEqual([
+      "comment",
+      "label",
+      "close",
+    ]);
     expect(sent.map((c) => c.type === "sort_write" && c.intent)).toEqual([
       `sort/${URL}/1/comment`,
       `sort/${URL}/2/label`,
@@ -150,12 +174,18 @@ describe("the sort machine", () => {
 
   it("sends an answer the Check fails back with the whole brief, and folds on the second", () => {
     const s = sorting();
-    const [again] = step(s, finished(s, { answer: "yes", next: "plan", partOf: 99, why: "Resize." }));
+    const [again] = step(
+      s,
+      finished(s, { answer: "yes", next: "plan", partOf: 99, why: "Resize." }),
+    );
     const run = runOf(again);
     expect(run?.id).toBe("sort:12/2");
     expect(run?.prompt).toContain(TICKET.title);
     expect(run?.prompt).toContain("plan #99 is not one of the open plans listed");
-    const [checking] = step(again, finished(again, { answer: "yes", next: "plan", partOf: 8, why: "Resize." }));
+    const [checking] = step(
+      again,
+      finished(again, { answer: "yes", next: "plan", partOf: 8, why: "Resize." }),
+    );
     const { end, sent } = writeAll(door(checking)[0]);
     expect(sent.slice(-2)).toMatchObject([
       { write: { op: "link", plan: "https://github.com/acme/widgets/issues/8" } },
@@ -177,7 +207,12 @@ describe("the sort machine", () => {
     const s = sorting();
     const [checking] = step(
       s,
-      finished(s, { answer: "no", rule: "not_work", reason: "won't do: not a work item", why: "Q." }),
+      finished(s, {
+        answer: "no",
+        rule: "not_work",
+        reason: "won't do: not a work item",
+        why: "Q.",
+      }),
     );
     const [writing] = door(checking);
 
@@ -247,17 +282,21 @@ describe("the Check", () => {
         why: "w",
       }),
     ).toEqual([]);
-    expect(problems({ answer: "no", rule: "pipeline_tool", reason: "superseded: elsewhere", why: "w" })).toHaveLength(
-      1,
-    );
-    expect(problems({ answer: "no", rule: "not_work", reason: "won't do: not\na work item", why: "w" })).toHaveLength(
-      1,
-    );
+    expect(
+      problems({ answer: "no", rule: "pipeline_tool", reason: "superseded: elsewhere", why: "w" }),
+    ).toHaveLength(1);
+    expect(
+      problems({ answer: "no", rule: "not_work", reason: "won't do: not\na work item", why: "w" }),
+    ).toHaveLength(1);
   });
 
   it("asks a ruling for an ask and two options", () => {
-    expect(problems({ answer: "yes", next: "ruling", ask: "Which?", options: ["a", "b"], why: "w" })).toEqual([]);
-    expect(problems({ answer: "yes", next: "ruling", ask: "", options: ["a"], why: "w" })).toHaveLength(2);
+    expect(
+      problems({ answer: "yes", next: "ruling", ask: "Which?", options: ["a", "b"], why: "w" }),
+    ).toEqual([]);
+    expect(
+      problems({ answer: "yes", next: "ruling", ask: "", options: ["a"], why: "w" }),
+    ).toHaveLength(2);
   });
 
   it("states the bar in the prompt, all seven noes and the four yeses that stay", () => {
@@ -295,9 +334,8 @@ describe("the writes and the reason a later sort reads", () => {
   });
 
   it("gives a yes for research a comment and a label, and nothing else", () => {
-    expect(writesFor(TICKET, { answer: "yes", next: "research", why: "Unknown yet." }).map((w) => w.op)).toEqual([
-      "comment",
-      "label",
-    ]);
+    expect(
+      writesFor(TICKET, { answer: "yes", next: "research", why: "Unknown yet." }).map((w) => w.op),
+    ).toEqual(["comment", "label"]);
   });
 });

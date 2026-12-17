@@ -5,6 +5,7 @@ import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+
 import { FABRIKA_VIEWING } from "./viewing.ts";
 
 // The open risk of tracing here: Effect's spans and tea's agent spans, which
@@ -29,7 +30,10 @@ const scripted = () => {
   return async () => {
     turn += 1;
     return turn === 1
-      ? { content: "Let me look.", toolCalls: [{ callId: "c1", name: "look_up", args: { word: "tea" } }] }
+      ? {
+          content: "Let me look.",
+          toolCalls: [{ callId: "c1", name: "look_up", args: { word: "tea" } }],
+        }
       : { content: "A secret answer.", toolCalls: [] };
   };
 };
@@ -53,7 +57,11 @@ const traced = async (raw: boolean) => {
         catch: () => ({ _tag: "agent_failed" as const }),
       });
       trace.end();
-    }).pipe(Effect.withSpan("sub review_run"), Effect.withSpan("machine review"), Effect.provide(layer)),
+    }).pipe(
+      Effect.withSpan("sub review_run"),
+      Effect.withSpan("machine review"),
+      Effect.provide(layer),
+    ),
   );
   return spans;
 };

@@ -1,6 +1,7 @@
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Path } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runChild, runLow } from "./child.ts";
 import { listedAt } from "./git-read.ts";
 import {
@@ -78,7 +79,10 @@ export interface Loaded {
 
 /** The one line tsh prints at start: which file it read. */
 export const sourceLine = (source: Source): string => {
-  const at = source.from === "repo" ? `${source.name}@${source.branch} (${source.commit.slice(0, 7)})` : source.file;
+  const at =
+    source.from === "repo"
+      ? `${source.name}@${source.branch} (${source.commit.slice(0, 7)})`
+      : source.file;
   return `${SETTINGS_FILE}: ${at}${source.found ? "" : ", not there: every default"}`;
 };
 
@@ -103,34 +107,48 @@ const fromRepo = (
     /** A read that broke stops the read of the file, saying which step. */
     const stopped = (what: string) => (ran: Exited) =>
       Effect.fail(
-        invalid(`${SETTINGS_FILE}: cannot ${what} ${name} in ${clone}: ${ran.err.trim().split("\n")[0] ?? ""}`),
+        invalid(
+          `${SETTINGS_FILE}: cannot ${what} ${name} in ${clone}: ${ran.err.trim().split("\n")[0] ?? ""}`,
+        ),
       );
     /** What git printed when it answered 0. */
     const said = (what: string) => (ran: Exited) =>
       ran.code === 0 ? Effect.succeed(ran.out.trim()) : stopped(what)(ran);
-    const inClone = (args: readonly string[]) => runChild("git", [...GIT_FIRST, "-C", clone, ...args], { env });
-    const git = (what: string, args: readonly string[]) => inClone(args).pipe(Effect.flatMap(said(what)));
+    const inClone = (args: readonly string[]) =>
+      runChild("git", [...GIT_FIRST, "-C", clone, ...args], { env });
+    const git = (what: string, args: readonly string[]) =>
+      inClone(args).pipe(Effect.flatMap(said(what)));
 
-    const there = yield* fs.exists(path.join(clone, ".git")).pipe(Effect.orElseSucceed(() => false));
+    const there = yield* fs
+      .exists(path.join(clone, ".git"))
+      .pipe(Effect.orElseSucceed(() => false));
 
     if (!there) {
       if (target.url === null) {
-        return yield* Effect.fail(invalid(`${SETTINGS_FILE}: no clone of ${name} at ${clone} to read it from`));
+        return yield* Effect.fail(
+          invalid(`${SETTINGS_FILE}: no clone of ${name} at ${clone} to read it from`),
+        );
       }
 
       yield* fs
         .makeDirectory(path.dirname(clone), { recursive: true })
         .pipe(Effect.mapError((error) => invalid(`${SETTINGS_FILE}: ${error.message}`)));
-      yield* runLow("git", [...GIT_FIRST, "clone", "--quiet", "--no-checkout", "--", target.url, clone], { env }).pipe(
-        Effect.flatMap(said("clone")),
-      );
+      yield* runLow(
+        "git",
+        [...GIT_FIRST, "clone", "--quiet", "--no-checkout", "--", target.url, clone],
+        { env },
+      ).pipe(Effect.flatMap(said("clone")));
     }
 
     yield* runLow("git", [...GIT_FIRST, "-C", clone, "fetch", "--quiet", "--prune", "origin"], {
       env,
     }).pipe(Effect.flatMap(said("fetch")));
     yield* git("find the default branch of", ["remote", "set-head", "origin", "--auto"]);
-    const head = yield* git("find the default branch of", ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
+    const head = yield* git("find the default branch of", [
+      "symbolic-ref",
+      "--short",
+      "refs/remotes/origin/HEAD",
+    ]);
     const branch = head.startsWith("origin/") ? head.slice("origin/".length) : head;
     const commit = yield* git("read the default branch of", [
       "rev-parse",
@@ -144,7 +162,9 @@ const fromRepo = (
     /** A file's text at the commit, read only when `present` listed it. */
     const blob = (file: string) =>
       inClone(["cat-file", "blob", `${commit}:${file}`]).pipe(
-        Effect.flatMap((ran) => (ran.code === 0 ? Effect.succeed(ran.out) : stopped(`read ${file} of`)(ran))),
+        Effect.flatMap((ran) =>
+          ran.code === 0 ? Effect.succeed(ran.out) : stopped(`read ${file} of`)(ran),
+        ),
       );
     const listed = yield* present(SETTINGS_PATHS);
     const refused = settingsRefusal(listed);
@@ -184,7 +204,9 @@ const fromRepo = (
   });
 
 /** The file in a folder, from where tsh starts. */
-const fromFolder = (folder: string): Effect.Effect<Loaded, SettingsInvalid, FileSystem.FileSystem | Path.Path> =>
+const fromFolder = (
+  folder: string,
+): Effect.Effect<Loaded, SettingsInvalid, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

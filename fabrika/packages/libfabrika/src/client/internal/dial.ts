@@ -39,7 +39,12 @@ export type Handle = {
  */
 export const DialMsg = Schema.TaggedUnion({
   socket_opened: { dial: Schema.Finite, at: Schema.Finite },
-  frame: { dial: Schema.Finite, text: Schema.String, at: Schema.Finite, ms: Schema.optionalKey(Schema.Finite) },
+  frame: {
+    dial: Schema.Finite,
+    text: Schema.String,
+    at: Schema.Finite,
+    ms: Schema.optionalKey(Schema.Finite),
+  },
   socket_closed: { dial: Schema.Finite, code: Schema.Finite, at: Schema.Finite },
   socket_failure: { dial: Schema.Finite, op: Schema.Literal("connect"), error: ErrorClass },
 });
@@ -52,7 +57,9 @@ export const DialMsg = Schema.TaggedUnion({
 export type DialMsg = typeof DialMsg.Type;
 
 /** The id of a frame that answers a call, read only to time the answer. */
-const answerId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ id: Schema.Finite })));
+const answerId = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.Finite })),
+);
 
 /** The class of a socket that failed to open: the thrown error's own class, or a network failure. */
 const openFailure = (error: Socket.SocketError): ErrorClass => {
@@ -77,7 +84,10 @@ const acquire = (make: Socket.WebSocketConstructor["Service"], url: string) =>
   Effect.acquireRelease(
     Effect.try({
       try: () => make(url),
-      catch: (cause) => Socket.SocketError.make({ reason: Socket.SocketOpenError.make({ kind: "Unknown", cause }) }),
+      catch: (cause) =>
+        Socket.SocketError.make({
+          reason: Socket.SocketOpenError.make({ kind: "Unknown", cause }),
+        }),
     }),
     (ws) => Effect.sync(() => ws.close(1000)),
   );
@@ -145,7 +155,13 @@ export const dialer =
               const at = yield* Clock.currentTimeMillis;
 
               if (error.reason._tag !== "SocketCloseError") {
-                emit(DialMsg.cases.socket_failure.make({ dial, op: "connect", error: openFailure(error) }));
+                emit(
+                  DialMsg.cases.socket_failure.make({
+                    dial,
+                    op: "connect",
+                    error: openFailure(error),
+                  }),
+                );
               }
 
               emit(DialMsg.cases.socket_closed.make({ dial, code: closeCode(error), at }));
@@ -181,7 +197,10 @@ export const dialer =
                     dial,
                     text,
                     at,
-                    ...Option.match(sent, { onNone: () => ({}), onSome: (t) => ({ ms: Math.max(0, at - t) }) }),
+                    ...Option.match(sent, {
+                      onNone: () => ({}),
+                      onSome: (t) => ({ ms: Math.max(0, at - t) }),
+                    }),
                   }),
                 );
               }
@@ -192,7 +211,11 @@ export const dialer =
             Effect.gen(function* () {
               options.handles.delete(dial);
               emit(
-                DialMsg.cases.socket_closed.make({ dial, code: closeCode(error), at: yield* Clock.currentTimeMillis }),
+                DialMsg.cases.socket_closed.make({
+                  dial,
+                  code: closeCode(error),
+                  at: yield* Clock.currentTimeMillis,
+                }),
               );
 
               return yield* Effect.never;

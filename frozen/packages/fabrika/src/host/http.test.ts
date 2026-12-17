@@ -1,6 +1,7 @@
 import { Clock, Deferred, Effect, Exit, Fiber, Redacted, Ref, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
+
 import { DoorRefused, renewing, type Session } from "./http.ts";
 
 // A session that renews (`renewing`), against a login that is a fake: it counts, and answers
@@ -37,7 +38,8 @@ const fakeLogin = (length: number) =>
   });
 
 /** A token in the clear, to compare: these are the fake's own. */
-const plain = <E>(token: Effect.Effect<Redacted.Redacted<string>, E>) => Effect.map(token, Redacted.value);
+const plain = <E>(token: Effect.Effect<Redacted.Redacted<string>, E>) =>
+  Effect.map(token, Redacted.value);
 
 const run = <A, E>(e: Effect.Effect<A, E, Scope.Scope>) =>
   Effect.runPromise(e.pipe(Effect.scoped, Effect.provide(TestClock.layer())));

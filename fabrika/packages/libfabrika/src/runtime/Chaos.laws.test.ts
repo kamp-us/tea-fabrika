@@ -8,6 +8,7 @@ import { expect, it } from "@effect/vitest";
 import { Arbitrary, Schema } from "effect";
 import * as Arr from "effect/Array";
 import { expectTypeOf } from "vitest";
+
 import * as Id from "../Id.ts";
 import type { History } from "../processes/Mailbox.ts";
 import { ProcessEvent } from "../processes/Process.ts";
@@ -77,14 +78,30 @@ it.prop(
     expect(Schema.is(Chaos.Start)(start)).toBe(true);
 
     for (const field of ["seed", "most", "gap"] as const) {
-      for (const value of [0, -1, 0.5, Number.NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-        expect(Schema.is(Chaos.Start)({ ...start, [field]: value }), `${field}=${value}`).toBe(false);
+      for (const value of [
+        0,
+        -1,
+        0.5,
+        Number.NaN,
+        Infinity,
+        -Infinity,
+        Number.MAX_SAFE_INTEGER + 1,
+      ]) {
+        expect(Schema.is(Chaos.Start)({ ...start, [field]: value }), `${field}=${value}`).toBe(
+          false,
+        );
       }
     }
 
     expect(Schema.is(Chaos.Start)({ ...start, seed: 0x100000000 })).toBe(false);
 
-    for (const program of ["chaos", "fabrika/chaos", "fabrika/counter", "fabrika/notes", `${text}/chaos`]) {
+    for (const program of [
+      "chaos",
+      "fabrika/chaos",
+      "fabrika/counter",
+      "fabrika/notes",
+      `${text}/chaos`,
+    ]) {
       expect(Schema.is(Chaos.Start)({ ...start, target: { ...target, program } })).toBe(false);
     }
 
@@ -116,15 +133,25 @@ it.prop(
     }
 
     for (const ms of [0, -1, 0.25, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(Schema.is(Chaos.Fault)({ ...Chaos.Fault.cases.delay.make({ client: "c", ms: 1 }), ms })).toBe(false);
+      expect(
+        Schema.is(Chaos.Fault)({ ...Chaos.Fault.cases.delay.make({ client: "c", ms: 1 }), ms }),
+      ).toBe(false);
     }
 
     for (const times of [0, 2, 4, 1.5]) {
-      expect(Schema.is(Chaos.Fault)({ ...Chaos.Fault.cases.fail_step.make({ process, times: 1 }), times })).toBe(false);
+      expect(
+        Schema.is(Chaos.Fault)({
+          ...Chaos.Fault.cases.fail_step.make({ process, times: 1 }),
+          times,
+        }),
+      ).toBe(false);
     }
 
     expect(
-      Schema.is(Chaos.Fault)({ ...Chaos.Fault.cases.abort.make({ target: "project", name: "p" }), target: "gateway" }),
+      Schema.is(Chaos.Fault)({
+        ...Chaos.Fault.cases.abort.make({ target: "project", name: "p" }),
+        target: "gateway",
+      }),
     ).toBe(false);
   },
   { arbitrary },
@@ -172,7 +199,9 @@ it.prop(
   ([input]) => {
     expect(Chaos.checkHistory(Arr.map(input, history))).toEqual(oracle(input));
     expect(Chaos.checkHistory(Arr.map(Arr.reverse(input), history))).toEqual(oracle(input));
-    const changed = Arr.map(input, (letter, i) => history({ ...letter, m: { different: i }, rev: 100000 + i * 100 }));
+    const changed = Arr.map(input, (letter, i) =>
+      history({ ...letter, m: { different: i }, rev: 100000 + i * 100 }),
+    );
     expect(Chaos.checkHistory(changed)).toEqual(oracle(input));
   },
   { arbitrary },
@@ -215,7 +244,14 @@ const RestartEntry = Schema.TaggedStruct("restarted", {
   body: Schema.Json,
 });
 
-const restart = (id: string, name: string, predecessor: string, successor: string, rev: number, arrivedAt: number) => {
+const restart = (
+  id: string,
+  name: string,
+  predecessor: string,
+  successor: string,
+  rev: number,
+  arrivedAt: number,
+) => {
   const { _tag: _event, ...body } = ProcessEvent.cases.restarted.make({
     name,
     after: predecessor,
@@ -224,7 +260,15 @@ const restart = (id: string, name: string, predecessor: string, successor: strin
     build: "test",
   });
 
-  return RestartEntry.make({ ...from, id, stream: `processes/${name}`, pos: rev, rev, arrivedAt, body });
+  return RestartEntry.make({
+    ...from,
+    id,
+    stream: `processes/${name}`,
+    pos: rev,
+    rev,
+    arrivedAt,
+    body,
+  });
 };
 
 it.prop(
@@ -248,15 +292,25 @@ it.prop(
       restart("wrong-name", "other:1", process, next, after + 1, at),
       restart("wrong-predecessor", target.name, other, next, after + 1, at),
       // The right body in another stream is not this registered name's public history.
-      { ...restart("wrong-stream", target.name, process, next, after + 1, at), stream: "processes/other:1" },
-      ...(matching ? [first, restart("later", target.name, process, other, after + 3, sameClock ? at : at + 1)] : []),
+      {
+        ...restart("wrong-stream", target.name, process, next, after + 1, at),
+        stream: "processes/other:1",
+      },
+      ...(matching
+        ? [first, restart("later", target.name, process, other, after + 3, sameClock ? at : at + 1)]
+        : []),
     ];
 
     const input = reverse ? Arr.reverse(rows) : rows;
     expect(Chaos.recovery(hit, input)).toEqual(
-      matching ? { ref: first.id, rev: first.rev, arrivedAt: first.arrivedAt, process: next } : null,
+      matching
+        ? { ref: first.id, rev: first.rev, arrivedAt: first.arrivedAt, process: next }
+        : null,
     );
-    expect(Chaos.recovery(null, input), "an unknown hit or socket fault supplies no process recovery").toBeNull();
+    expect(
+      Chaos.recovery(null, input),
+      "an unknown hit or socket fault supplies no process recovery",
+    ).toBeNull();
   },
   { arbitrary },
 );

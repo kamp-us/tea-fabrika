@@ -5,7 +5,7 @@ Plancheck-Version: 3
 
 This is `next/` and our tooling (`.agents/`, the `oxlint-plugins` folder, the CI scripts). Today's app is not
 touched. It builds (the ban), under
- (tests and tooling are covered
+(tests and tooling are covered
 too) (no list of leftovers) and
 0560, the order for Effect code (accepted, in
 https://github.com/kamp-us/tea-fabrika/pull/1359, not on main yet). It is one of the fixes of the
@@ -34,7 +34,7 @@ The owner is away, so each lean below is taken. Two are at or under 80%.
   only the `JSON.parse` fire can advise. The doubt: those folders' config block still says `warn`
   above the `Reflect` entries, and a plain `oxlint` run in an editor shows yellow, though
   `pnpm lint` and CI fail on it. What would settle it: the `JSON.parse` cleanup of
- reaching zero, which deletes
+  reaching zero, which deletes
   that block. See "The hold".
 - **Where the dev client's method types come from: settled for the process half, a lean for the
   project half (75%).** The merge session ruled choice (A): the method types move type-only to a
@@ -62,21 +62,21 @@ Counted on `origin/main` at `ca4444777` by running the rule itself: oxlint 1.90.
 config with only the three entries, over `next/`, `.agents/`, the `oxlint-plugins` folder and the CI scripts.
 Nothing in the repo changed. It fires 165 times in 39 files: 155 `get`, 6 `set`, 4 `has`.
 
-| Folder | Fires | In how many | Slice | State |
-|---|---|---|---|---|
-| `.agents/`, the `oxlint-plugins` folder, the CI scripts | 0 | 0 | 1 | cold |
-| `next/packages/tuval/src/browser` | 4 | 1 | 2 | cold |
-| `next/packages/libfabrika/src/codehost` | 1 | 1 | 3 | cold |
-| `next/packages/libfabrika/src/transport` | 3 | 2 | 4 | cold |
-| `next/packages/libfabrika/src/settings` | 2 | 2 | 5 | cold |
-| `next/programs/pipeline` | 3 | 2 | 6 | cold |
-| `next/programs/counter` | 2 | 1 | 7 | cold, one shared file |
-| `next/packages/libfabrika/src/node` | 6 | 4 | 9 | waiting |
-| `next/packages/libfabrika/src/cloudflare` | 28 | 5 | 10 | waiting |
-| `next/packages/libfabrika/src/runtime` | 18 | 3 | 11 | waiting |
-| `next/packages/libfabrika/src/client` | 50 | 3 | 12 | waiting |
-| `next/apps/fabrika/e2e` | 15 | 5 | 13 | waiting |
-| `next/apps/fabrika/src` | 33 | 10 | 14 | waiting |
+| Folder                                                  | Fires | In how many | Slice | State                 |
+| ------------------------------------------------------- | ----- | ----------- | ----- | --------------------- |
+| `.agents/`, the `oxlint-plugins` folder, the CI scripts | 0     | 0           | 1     | cold                  |
+| `next/packages/tuval/src/browser`                       | 4     | 1           | 2     | cold                  |
+| `next/packages/libfabrika/src/codehost`                 | 1     | 1           | 3     | cold                  |
+| `next/packages/libfabrika/src/transport`                | 3     | 2           | 4     | cold                  |
+| `next/packages/libfabrika/src/settings`                 | 2     | 2           | 5     | cold                  |
+| `next/programs/pipeline`                                | 3     | 2           | 6     | cold                  |
+| `next/programs/counter`                                 | 2     | 1           | 7     | cold, one shared file |
+| `next/packages/libfabrika/src/node`                     | 6     | 4           | 9     | waiting               |
+| `next/packages/libfabrika/src/cloudflare`               | 28    | 5           | 10    | waiting               |
+| `next/packages/libfabrika/src/runtime`                  | 18    | 3           | 11    | waiting               |
+| `next/packages/libfabrika/src/client`                   | 50    | 3           | 12    | waiting               |
+| `next/apps/fabrika/e2e`                                 | 15    | 5           | 13    | waiting               |
+| `next/apps/fabrika/src`                                 | 33    | 10          | 14    | waiting               |
 
 - Every other folder of `next/` has 0 fires, `processes` and `gateway` included.
 - A text search finds 5 more matches the rule cannot see: 3 inside strings that write code, 1 in a
@@ -138,14 +138,14 @@ The reviewer compares each loop by hand.
 
 ```ts
 // next/programs/pipeline/src/QueueRunnerTest.ts:305, before
-typeof l.m === "object" && l.m !== null && Reflect.get(l.m, "type") === "land"
+typeof l.m === "object" && l.m !== null && Reflect.get(l.m, "type") === "land";
 // after
-Predicate.hasProperty(l.m, "type") && l.m.type === "land"
+Predicate.hasProperty(l.m, "type") && l.m.type === "land";
 
 // next/packages/libfabrika/src/transport/Handshake.laws.test.ts:232, before
-m.type === "hello_err" && Reflect.get(Object(m["error"]), "_tag") === "key"
+m.type === "hello_err" && Reflect.get(Object(m["error"]), "_tag") === "key";
 // after
-m.type === "hello_err" && Predicate.isTagged(m["error"], "key")
+m.type === "hello_err" && Predicate.isTagged(m["error"], "key");
 ```
 
 Product code already reads this way: `next/apps/fabrika/src/runtime.ts:77`.
@@ -158,7 +158,9 @@ const cause = Reflect.get(Object(error), "cause");
 expect(cause).toBeInstanceOf(RpcCallError);
 expect(Reflect.get(Object(cause), "cause")).toBe(fault);
 // after
-expect(Schema.is(LedgerError)(error) && error.cause instanceof RpcCallError && error.cause.cause).toBe(fault);
+expect(
+  Schema.is(LedgerError)(error) && error.cause instanceof RpcCallError && error.cause.cause,
+).toBe(fault);
 ```
 
 **4. A field the type has, or will have: read it plainly.** A law for a field the build has not
@@ -179,7 +181,11 @@ line-for-line fix.
 
 ```ts
 // next/packages/libfabrika/src/cloudflare/control.ts:124, before
-const answer: Effect.Effect<unknown, unknown> = Reflect.apply(Reflect.get(client, method), client, args);
+const answer: Effect.Effect<unknown, unknown> = Reflect.apply(
+  Reflect.get(client, method),
+  client,
+  args,
+);
 
 // after: each target's table maps a method name to a call that decodes its own arguments,
 // the way the "bucket" branch of the same function already does at control.ts:84
@@ -209,14 +215,17 @@ const started = await instance.project(PROJECT).start(request, from);
 
 ```ts
 // next/packages/tuval/src/browser/key.laws.visual.test.ts:121, before
-page.evaluate(() => Reflect.get(globalThis, "__key").claim())
+page.evaluate(() => Reflect.get(globalThis, "__key").claim());
 // after
 declare global {
   // What the page's entry puts on the tab for this law.
-  var __key: { current(rejected: string | null): Promise<Answer<Key>>; claim(): Promise<Answer<boolean>> };
+  var __key: {
+    current(rejected: string | null): Promise<Answer<Key>>;
+    claim(): Promise<Answer<boolean>>;
+  };
   var __realOpen: IDBFactory["open"] | undefined;
 }
-page.evaluate(() => globalThis.__key.claim())
+page.evaluate(() => globalThis.__key.claim());
 ```
 
 `next/apps/fabrika/e2e/one-file.visual.test.ts:223` already does this. 11 fires are this kind.
@@ -225,9 +234,11 @@ page.evaluate(() => globalThis.__key.claim())
 
 ```ts
 // next/packages/libfabrika/src/settings/internal/edit.ts:63, before
-Predicate.isObjectOrArray(parent) && Object.hasOwn(parent, key) ? Reflect.get(parent, key) : undefined
+Predicate.isObjectOrArray(parent) && Object.hasOwn(parent, key)
+  ? Reflect.get(parent, key)
+  : undefined;
 // after: hasProperty narrows, hasOwn keeps the own-key rule the comment above `put` asks for
-Predicate.hasProperty(parent, key) && Object.hasOwn(parent, key) ? parent[key] : undefined
+Predicate.hasProperty(parent, key) && Object.hasOwn(parent, key) ? parent[key] : undefined;
 ```
 
 `TomlParser.ts:35` gets the same narrow. Today a scalar in the middle of a path makes the next
@@ -410,12 +421,16 @@ export const make: <A extends object>(
 
 ```ts
 // One call and its answers, from next/packages/libfabrika/src/cloudflare/platform.test.ts:27
-const stub = Stub.make<ProjectBinding>(() => async () => { throw fault; });
+const stub = Stub.make<ProjectBinding>(() => async () => {
+  throw fault;
+});
 stub.read("beats", 0); // a Promise that rejects with `fault`
-stub.then;             // undefined
+stub.then; // undefined
 
 // a guard: fails the law on any use it did not expect, with one member that answers
-const project = Stub.make<ProjectBinding>(unexpected, { settingsStart: async () => StartsTest.reply(good) });
+const project = Stub.make<ProjectBinding>(unexpected, {
+  settingsStart: async () => StartsTest.reply(good),
+});
 ```
 
 - The helper holds the one cast from the `Proxy` to `A`, on one line with its reason. That is the
@@ -462,18 +477,18 @@ A check on the shape of code is a lint rule, so most laws here are lint. Each li
 fail through a planted line, run with the repo's own config, as `oxlint-plugins/plants.test.ts`
 does for the other built-in rules.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L1. In every folder a block lists, `Reflect.get`, `Reflect.set`, `Reflect.has` and `globalThis.Reflect` are refused, and `Reflect.apply` passes | lint | lint | delete one entry from one block: L1 red for that folder | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
-| L2. A warn-level fire of the built-in rule is advice only when it is the `JSON.parse` fire. A `Reflect` fire in a folder of the fourth block makes `pnpm lint` exit 1 | test | scenario: a small config with one dirty folder, one planted `JSON.parse` line and one planted `Reflect.get` line, run through the real runner | make `advises` read the code alone again: L2 red | oxlint-plugins/advice.test.ts |
-| L3. A `Reflect` fire does not keep a `JSON.parse` warn line alive: with no `JSON.parse` fire left in the folder, a whole run still names the warn line stale | test | scenario: the same small config with the `JSON.parse` line removed | count every warning of the rule as holding the line: L3 red | oxlint-plugins/advice.test.ts |
-| L4. Every block that sets the rule for a `next/` path keeps the `JSON.parse` entry at the level the folder had, and `client/` keeps its two retry entries | test | pinned: the real config, read from oxlint's own `--print-config`, since the law is about this one file | drop `JSON.parse` from the second block: L4 red | oxlint-plugins/advice.test.ts |
-| L5. Each slice's folder has no fire and no disable line for the rule outside the 6 lines this plan names | lint | lint | put one old line back in the folder: `pnpm lint` red | .oxlintrc.json |
-| L6. `Stub.make`: any method name not in `own` answers `rest(name)` with that name, `own` members answer as given, `then` and symbol keys are undefined. 200 runs | test | fc.record: a method name from fc.string, own keys from fc.uniqueArray of fc.string | answer `then` with a function: L6 red | next/packages/vitest/src/Stub.test.ts |
-| L7. The dev client names its methods: `instance.project(p).start` is a function type, and a name the object lacks is a type error | type | type | type the client as a bare record again: L7 red in a typecheck | next/packages/libfabrika/src/node/dev/dev.types.test.ts |
-| L8. The control door calls exactly the method its request names with the decoded arguments, and any other name fails `unknown_method`. 200 runs | test | fc.record: a method from fc.constantFrom over the table's keys or fc.string, arguments from fc.array of fc.jsonValue | drop one key from the table: L8 red for that method | next/packages/libfabrika/src/cloudflare/control.laws.test.ts |
-| L9. A settings path with hostile keys (`__proto__`, `constructor`, `toString`) is put and read back, a scalar in the middle of a path answers as it does today, and `Object.prototype` is unchanged. 200 runs | test | fc.record: a path from fc.array of fc.constantFrom over hostile and plain keys, a value from fc.jsonValue | read with `in` and no own-key check: L9 red | next/packages/libfabrika/src/settings/TomlEdit.test.ts |
-| L10. After the fold, a planted `Reflect.get` is refused in a folder of `next/` that no block names, and no list block is left | lint | lint | leave `next/**/*` without the entries: L10 red | oxlint-plugins/builtin-plants.ts |
+| Law                                                                                                                                                                                                           | Kind (lint, type or test?) | Generator                                                                                                                                     | Plant                                                         | Where                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| L1. In every folder a block lists, `Reflect.get`, `Reflect.set`, `Reflect.has` and `globalThis.Reflect` are refused, and `Reflect.apply` passes                                                               | lint                       | lint                                                                                                                                          | delete one entry from one block: L1 red for that folder       | oxlint-plugins/builtin-plants.ts, oxlint-plugins/plants.test.ts |
+| L2. A warn-level fire of the built-in rule is advice only when it is the `JSON.parse` fire. A `Reflect` fire in a folder of the fourth block makes `pnpm lint` exit 1                                         | test                       | scenario: a small config with one dirty folder, one planted `JSON.parse` line and one planted `Reflect.get` line, run through the real runner | make `advises` read the code alone again: L2 red              | oxlint-plugins/advice.test.ts                                   |
+| L3. A `Reflect` fire does not keep a `JSON.parse` warn line alive: with no `JSON.parse` fire left in the folder, a whole run still names the warn line stale                                                  | test                       | scenario: the same small config with the `JSON.parse` line removed                                                                            | count every warning of the rule as holding the line: L3 red   | oxlint-plugins/advice.test.ts                                   |
+| L4. Every block that sets the rule for a `next/` path keeps the `JSON.parse` entry at the level the folder had, and `client/` keeps its two retry entries                                                     | test                       | pinned: the real config, read from oxlint's own `--print-config`, since the law is about this one file                                        | drop `JSON.parse` from the second block: L4 red               | oxlint-plugins/advice.test.ts                                   |
+| L5. Each slice's folder has no fire and no disable line for the rule outside the 6 lines this plan names                                                                                                      | lint                       | lint                                                                                                                                          | put one old line back in the folder: `pnpm lint` red          | .oxlintrc.json                                                  |
+| L6. `Stub.make`: any method name not in `own` answers `rest(name)` with that name, `own` members answer as given, `then` and symbol keys are undefined. 200 runs                                              | test                       | fc.record: a method name from fc.string, own keys from fc.uniqueArray of fc.string                                                            | answer `then` with a function: L6 red                         | next/packages/vitest/src/Stub.test.ts                           |
+| L7. The dev client names its methods: `instance.project(p).start` is a function type, and a name the object lacks is a type error                                                                             | type                       | type                                                                                                                                          | type the client as a bare record again: L7 red in a typecheck | next/packages/libfabrika/src/node/dev/dev.types.test.ts         |
+| L8. The control door calls exactly the method its request names with the decoded arguments, and any other name fails `unknown_method`. 200 runs                                                               | test                       | fc.record: a method from fc.constantFrom over the table's keys or fc.string, arguments from fc.array of fc.jsonValue                          | drop one key from the table: L8 red for that method           | next/packages/libfabrika/src/cloudflare/control.laws.test.ts    |
+| L9. A settings path with hostile keys (`__proto__`, `constructor`, `toString`) is put and read back, a scalar in the middle of a path answers as it does today, and `Object.prototype` is unchanged. 200 runs | test                       | fc.record: a path from fc.array of fc.constantFrom over hostile and plain keys, a value from fc.jsonValue                                     | read with `in` and no own-key check: L9 red                   | next/packages/libfabrika/src/settings/TomlEdit.test.ts          |
+| L10. After the fold, a planted `Reflect.get` is refused in a folder of `next/` that no block names, and no list block is left                                                                                 | lint                       | lint                                                                                                                                          | leave `next/**/*` without the entries: L10 red                | oxlint-plugins/builtin-plants.ts                                |
 
 - No law needs the real machine, so none is host-only. No law reads a secret.
 - Every existing law in a file this plan edits stays as strict as it is. A rewritten read must
@@ -487,97 +502,97 @@ step owns most of this quest. A slice with no build row has two steps: tests, th
 
 ### Slice 1, the rule and the tooling
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| .oxlintrc.json | tests | configuration | the four blocks, with every folder at zero today; each later slice adds its folder here, and slice 15 folds them |
-| oxlint-plugins/advice.ts | tests | 0 | `ADVICE` becomes a map; `Fire` gets `message`; only the `JSON.parse` fire advises |
-| oxlint-plugins/advice.test.ts | tests | tests | L2, L3, L4 |
-| oxlint-plugins/lint.ts | tests | 0 | pass the fire's message through, if it does not already |
-| oxlint-plugins/builtin-plants.ts | tests | tests | L1's planted lines, and L10's in slice 15 |
-| oxlint-plugins/plants.test.ts | tests | tests | run L1's plants under a tooling path and a `next/` path |
-| oxlint-plugins/README.md | tests | docs | correct the stale row at line 541; a short section for the ban, with the probe's results; the line at 879 no longer says the rule only advises |
-| next/AGENTS.md | build | docs | one row in "What lint holds" |
+| File                             | Owner | Product lines expected | Change                                                                                                                                         |
+| -------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| .oxlintrc.json                   | tests | configuration          | the four blocks, with every folder at zero today; each later slice adds its folder here, and slice 15 folds them                               |
+| oxlint-plugins/advice.ts         | tests | 0                      | `ADVICE` becomes a map; `Fire` gets `message`; only the `JSON.parse` fire advises                                                              |
+| oxlint-plugins/advice.test.ts    | tests | tests                  | L2, L3, L4                                                                                                                                     |
+| oxlint-plugins/lint.ts           | tests | 0                      | pass the fire's message through, if it does not already                                                                                        |
+| oxlint-plugins/builtin-plants.ts | tests | tests                  | L1's planted lines, and L10's in slice 15                                                                                                      |
+| oxlint-plugins/plants.test.ts    | tests | tests                  | run L1's plants under a tooling path and a `next/` path                                                                                        |
+| oxlint-plugins/README.md         | tests | docs                   | correct the stale row at line 541; a short section for the ban, with the probe's results; the line at 879 no longer says the rule only advises |
+| next/AGENTS.md                   | build | docs                   | one row in "What lint holds"                                                                                                                   |
 
 ### Slices 2 to 7, the cold folders of `next/`
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/tuval/src/browser/key.laws.visual.test.ts | tests | tests | slice 2: kind 7, 4 fires |
-| next/packages/libfabrika/src/codehost/CodeHostTest.ts | tests | tests | slice 3: kind 2, 1 fire |
-| next/packages/libfabrika/src/transport/Connection.test.ts | tests | tests | slice 4: kind 9, the hostile input; 2 lines stay, each with its reason |
-| next/packages/libfabrika/src/transport/Handshake.laws.test.ts | tests | tests | slice 4: kind 2, 1 fire |
-| next/packages/libfabrika/src/settings/TomlParser.ts | build | 6 | slice 5: kind 8 |
-| next/packages/libfabrika/src/settings/internal/edit.ts | build | 2 | slice 5: kind 8 |
-| next/packages/libfabrika/src/settings/TomlEdit.test.ts | tests | tests | slice 5: L9, and the scalar-in-a-path case pinned before the build |
-| next/programs/pipeline/src/QueueRunnerTest.ts | tests | tests | slice 6: kind 2, 1 fire |
-| next/programs/pipeline/src/Settings.test.ts | tests | tests | slice 6: kind 8, 2 fires |
-| next/programs/counter/src/runner.laws.integration.test.ts | tests | tests | slice 7: kind 8, 2 fires |
+| File                                                          | Owner | Product lines expected | Change                                                                 |
+| ------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------- |
+| next/packages/tuval/src/browser/key.laws.visual.test.ts       | tests | tests                  | slice 2: kind 7, 4 fires                                               |
+| next/packages/libfabrika/src/codehost/CodeHostTest.ts         | tests | tests                  | slice 3: kind 2, 1 fire                                                |
+| next/packages/libfabrika/src/transport/Connection.test.ts     | tests | tests                  | slice 4: kind 9, the hostile input; 2 lines stay, each with its reason |
+| next/packages/libfabrika/src/transport/Handshake.laws.test.ts | tests | tests                  | slice 4: kind 2, 1 fire                                                |
+| next/packages/libfabrika/src/settings/TomlParser.ts           | build | 6                      | slice 5: kind 8                                                        |
+| next/packages/libfabrika/src/settings/internal/edit.ts        | build | 2                      | slice 5: kind 8                                                        |
+| next/packages/libfabrika/src/settings/TomlEdit.test.ts        | tests | tests                  | slice 5: L9, and the scalar-in-a-path case pinned before the build     |
+| next/programs/pipeline/src/QueueRunnerTest.ts                 | tests | tests                  | slice 6: kind 2, 1 fire                                                |
+| next/programs/pipeline/src/Settings.test.ts                   | tests | tests                  | slice 6: kind 8, 2 fires                                               |
+| next/programs/counter/src/runner.laws.integration.test.ts     | tests | tests                  | slice 7: kind 8, 2 fires                                               |
 
 ### Slice 8, the shared stub
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/vitest/src/Stub.ts | build | 30 | the helper |
-| next/packages/vitest/src/Stub.test.ts | tests | tests | L6 |
-| next/packages/vitest/src/index.ts | build | 1 | `export * as Stub from "./Stub.ts"` |
+| File                                  | Owner | Product lines expected | Change                              |
+| ------------------------------------- | ----- | ---------------------- | ----------------------------------- |
+| next/packages/vitest/src/Stub.ts      | build | 30                     | the helper                          |
+| next/packages/vitest/src/Stub.test.ts | tests | tests                  | L6                                  |
+| next/packages/vitest/src/index.ts     | build | 1                      | `export * as Stub from "./Stub.ts"` |
 
 ### Slices 9 to 12, the waiting folders of the library
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/runtime/ObjectCalls.ts | build | 30 | slice 9: new; `RemoteCall`, `Remote` and `ProcessObjectCalls`, moved type-only from `cloudflare/bindings.ts` (amendment of 2026-11-15) |
-| next/packages/libfabrika/src/cloudflare/bindings.ts | build | 15 | slice 9: imports the three types back; `ProcessBinding` becomes `Rpc.DurableObjectBranded & ProcessObjectCalls`; 0 fires |
-| next/packages/libfabrika/src/node/dev/dev.ts | build | 70 | slice 9: the typed client, `DevProject` and `DevProcess`; 0 fires |
-| next/packages/libfabrika/src/node/dev/dev.types.test.ts | tests | tests | slice 9: L7, new; it imports `cloudflare/bindings.ts` types, as `node/IsolateUsage.integration.test.ts:12` does today |
-| layer-rules.json | tests | 0 | slice 9: no change, by the merge session's ruling; read to place the moved types |
-| next/apps/fabrika/src/exam/layers.integration.test.ts | tests | tests | slice 9: no change; its plant at :289 shows the layer check reads `import type` |
-| next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts | tests | tests | slice 9: no change; the model for a `node/` test that imports `cloudflare/bindings.ts` |
-| next/packages/libfabrika/src/node/dev/dev-control.laws.integration.test.ts | tests | tests | slice 9: 3 fires; kind 9 at :241 and :279, two wrappers become plain objects; :470, the `ping` call, is the fake member of the amendment of 2026-11-15 |
-| next/packages/libfabrika/src/node/dev/dev-secrets.laws.integration.test.ts | tests | tests | slice 9: kind 6, 1 fire, at :380 |
-| next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts | tests | tests | slice 9: kind 9, 1 fire, at :69; a wrapper becomes a plain object |
-| next/packages/libfabrika/src/node/launchd/Launchd.test-support.ts | tests | tests | slice 9: kind 9, 1 fire, at :319; the handle wrapper becomes a plain object |
-| next/packages/libfabrika/src/cloudflare/control.ts | build | 60 | slice 10: kind 5, the typed table, 1 fire, at :124 (point 7) |
-| next/packages/libfabrika/src/cloudflare/control.laws.test.ts | tests | tests | slice 10: L8 |
-| next/packages/libfabrika/src/cloudflare/platform.test.ts | tests | tests | slice 10: kinds 3, 5 and 9, 19 fires; `rejecting` (:27), `answeringProcess` (:82) and `answering` (:138) become `Stub.make`, in point 7's shape |
-| next/packages/libfabrika/src/cloudflare/readers.laws.test.ts | tests | tests | slice 10: kind 9, 5 fires, at :147, :151, :169, :171, :705; wrappers over real objects, not stubs |
-| next/packages/libfabrika/src/cloudflare/ObjectService.test.ts | tests | tests | slice 10: kind 3, 2 fires, at :208 and :370; its two guards (:323, :347) become `Stub.make`; edited by pull request 1366, now merged (point 7) |
-| next/packages/libfabrika/src/cloudflare/error-cause.test.ts | tests | tests | slice 10: kind 9, 1 fire, at :209; its stubs (`rejecting` at :47, the wrapper at :205) become `Stub.make` |
-| next/packages/libfabrika/src/cloudflare/alarm.laws.test.ts | tests | tests | slice 10: no fire; its 4 hand-written guards (:168, :169, :378, :379) become `Stub.make`; edited by pull request 1366, now merged |
-| next/packages/libfabrika/src/cloudflare/index.test.ts | tests | tests | slice 10: no fire; its guard (:102) becomes `Stub.make` |
-| next/packages/libfabrika/src/cloudflare/p14.test.ts | tests | tests | slice 10: no fire; its stub (:45) becomes `Stub.make` |
-| next/packages/libfabrika/src/telemetry/Records.integration.test.ts | tests | tests | slice 10: no fire; its stub (:499) becomes `Stub.make` |
-| next/packages/libfabrika/src/runtime/Program.test.ts | tests | tests | slice 11: kinds 9, 10 and 11, 10 fires; 2 lines stay in the hostile input |
-| next/packages/libfabrika/src/runtime/Patch.test.ts | tests | tests | slice 11: kinds 8 and 12, 5 fires |
-| next/packages/libfabrika/src/runtime/Client.laws.test.ts | tests | tests | slice 11: kinds 1 and 2, 3 fires |
-| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts | tests | tests | slice 12: kinds 1, 2 and 4, 33 fires |
-| next/packages/libfabrika/src/client/WindowStart.laws.test.ts | tests | tests | slice 12: kinds 1 and 3, 9 fires |
-| next/packages/libfabrika/src/client/Tezgah.laws.test.ts | tests | tests | slice 12: kinds 1, 2 and 4, 8 fires |
+| File                                                                       | Owner | Product lines expected | Change                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| next/packages/libfabrika/src/runtime/ObjectCalls.ts                        | build | 30                     | slice 9: new; `RemoteCall`, `Remote` and `ProcessObjectCalls`, moved type-only from `cloudflare/bindings.ts` (amendment of 2026-11-15)                 |
+| next/packages/libfabrika/src/cloudflare/bindings.ts                        | build | 15                     | slice 9: imports the three types back; `ProcessBinding` becomes `Rpc.DurableObjectBranded & ProcessObjectCalls`; 0 fires                               |
+| next/packages/libfabrika/src/node/dev/dev.ts                               | build | 70                     | slice 9: the typed client, `DevProject` and `DevProcess`; 0 fires                                                                                      |
+| next/packages/libfabrika/src/node/dev/dev.types.test.ts                    | tests | tests                  | slice 9: L7, new; it imports `cloudflare/bindings.ts` types, as `node/IsolateUsage.integration.test.ts:12` does today                                  |
+| layer-rules.json                                                           | tests | 0                      | slice 9: no change, by the merge session's ruling; read to place the moved types                                                                       |
+| next/apps/fabrika/src/exam/layers.integration.test.ts                      | tests | tests                  | slice 9: no change; its plant at :289 shows the layer check reads `import type`                                                                        |
+| next/packages/libfabrika/src/node/IsolateUsage.integration.test.ts         | tests | tests                  | slice 9: no change; the model for a `node/` test that imports `cloudflare/bindings.ts`                                                                 |
+| next/packages/libfabrika/src/node/dev/dev-control.laws.integration.test.ts | tests | tests                  | slice 9: 3 fires; kind 9 at :241 and :279, two wrappers become plain objects; :470, the `ping` call, is the fake member of the amendment of 2026-11-15 |
+| next/packages/libfabrika/src/node/dev/dev-secrets.laws.integration.test.ts | tests | tests                  | slice 9: kind 6, 1 fire, at :380                                                                                                                       |
+| next/packages/libfabrika/src/node/dev/watch.laws.integration.test.ts       | tests | tests                  | slice 9: kind 9, 1 fire, at :69; a wrapper becomes a plain object                                                                                      |
+| next/packages/libfabrika/src/node/launchd/Launchd.test-support.ts          | tests | tests                  | slice 9: kind 9, 1 fire, at :319; the handle wrapper becomes a plain object                                                                            |
+| next/packages/libfabrika/src/cloudflare/control.ts                         | build | 60                     | slice 10: kind 5, the typed table, 1 fire, at :124 (point 7)                                                                                           |
+| next/packages/libfabrika/src/cloudflare/control.laws.test.ts               | tests | tests                  | slice 10: L8                                                                                                                                           |
+| next/packages/libfabrika/src/cloudflare/platform.test.ts                   | tests | tests                  | slice 10: kinds 3, 5 and 9, 19 fires; `rejecting` (:27), `answeringProcess` (:82) and `answering` (:138) become `Stub.make`, in point 7's shape        |
+| next/packages/libfabrika/src/cloudflare/readers.laws.test.ts               | tests | tests                  | slice 10: kind 9, 5 fires, at :147, :151, :169, :171, :705; wrappers over real objects, not stubs                                                      |
+| next/packages/libfabrika/src/cloudflare/ObjectService.test.ts              | tests | tests                  | slice 10: kind 3, 2 fires, at :208 and :370; its two guards (:323, :347) become `Stub.make`; edited by pull request 1366, now merged (point 7)         |
+| next/packages/libfabrika/src/cloudflare/error-cause.test.ts                | tests | tests                  | slice 10: kind 9, 1 fire, at :209; its stubs (`rejecting` at :47, the wrapper at :205) become `Stub.make`                                              |
+| next/packages/libfabrika/src/cloudflare/alarm.laws.test.ts                 | tests | tests                  | slice 10: no fire; its 4 hand-written guards (:168, :169, :378, :379) become `Stub.make`; edited by pull request 1366, now merged                      |
+| next/packages/libfabrika/src/cloudflare/index.test.ts                      | tests | tests                  | slice 10: no fire; its guard (:102) becomes `Stub.make`                                                                                                |
+| next/packages/libfabrika/src/cloudflare/p14.test.ts                        | tests | tests                  | slice 10: no fire; its stub (:45) becomes `Stub.make`                                                                                                  |
+| next/packages/libfabrika/src/telemetry/Records.integration.test.ts         | tests | tests                  | slice 10: no fire; its stub (:499) becomes `Stub.make`                                                                                                 |
+| next/packages/libfabrika/src/runtime/Program.test.ts                       | tests | tests                  | slice 11: kinds 9, 10 and 11, 10 fires; 2 lines stay in the hostile input                                                                              |
+| next/packages/libfabrika/src/runtime/Patch.test.ts                         | tests | tests                  | slice 11: kinds 8 and 12, 5 fires                                                                                                                      |
+| next/packages/libfabrika/src/runtime/Client.laws.test.ts                   | tests | tests                  | slice 11: kinds 1 and 2, 3 fires                                                                                                                       |
+| next/packages/libfabrika/src/client/WindowMachine.laws.test.ts             | tests | tests                  | slice 12: kinds 1, 2 and 4, 33 fires                                                                                                                   |
+| next/packages/libfabrika/src/client/WindowStart.laws.test.ts               | tests | tests                  | slice 12: kinds 1 and 3, 9 fires                                                                                                                       |
+| next/packages/libfabrika/src/client/Tezgah.laws.test.ts                    | tests | tests                  | slice 12: kinds 1, 2 and 4, 8 fires                                                                                                                    |
 
 ### Slices 13 and 14, the app
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/apps/fabrika/e2e/client-protocol.test-support.ts | tests | tests | slice 13: kind 1, 5 fires |
-| next/apps/fabrika/e2e/first-window.visual.test.ts | tests | tests | slice 13: kinds 2 and 7, 3 fires |
-| next/apps/fabrika/e2e/p14.test-support.ts | tests | tests | slice 13: kind 1, 2 fires |
-| next/apps/fabrika/e2e/page-runtime.laws.visual.test.ts | tests | tests | slice 13: kind 7, 3 fires |
-| next/apps/fabrika/e2e/tezgah-focus.visual.test.ts | tests | tests | slice 13: kind 7, 2 fires |
-| next/apps/fabrika/e2e/one-file.visual.test.ts | tests | tests | no change: the model for kind 7 |
-| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts | tests | tests | slice 14: kinds 2 and 5, 3 fires, at :186, :247, :687; its 2 stubs (:269, :315) become `Stub.make` |
-| next/apps/fabrika/src/door.integration.test.ts | tests | tests | slice 14: kind 1, 2 fires, at :5812 and :5835 |
-| next/apps/fabrika/src/hands-launcher.integration.test.ts | tests | tests | slice 14: kind 6, 2 fires (:114, a method picked by a name the type names, becomes `project[name]`; :233, a `start`) |
-| next/apps/fabrika/src/worker-monitor.integration.test.ts | tests | tests | slice 14: kind 6 at :335 and kind 2 at :362, 2 fires |
-| next/apps/fabrika/src/input-recording.integration.test.ts | tests | tests | slice 14: kind 5, 1 fire, at :40 |
-| next/apps/fabrika/src/instance-records.integration.test.ts | tests | tests | slice 14: kind 6, 1 fire, at :232; kind 11, the generated text at :288 |
-| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts | tests | tests | slice 14: kinds 1 and 5, 9 fires, at :565, :730, :866, :1502, :1521, :1647, :1648, :1826, :1828; its 2 stubs (:613, :689) become `Stub.make` |
-| next/apps/fabrika/src/runtime-quotas.laws.test.ts | tests | tests | slice 14: new with pull request 1366 (point 7); 5 fires: kind 5 at :320 and :371, kind 1 at :488 and :491, a `Reflect.set` at :660; its 2 stubs (:305, :353) become `Stub.make` |
-| next/apps/fabrika/src/runtime.decode.test.ts | tests | tests | slice 14: 5 fires, at :72, :83, :84, :165, :176; kind 2, 3 fires; kind 9, 2 lines stay in the hostile input |
-| next/apps/fabrika/src/scheduled-job-alarm.integration.test.ts | tests | tests | slice 14: kind 6, 6 fires, at :135, :143, :159, :182, :184, :186 |
-| next/apps/fabrika/src/tasks-wire.integration.test.ts | tests | tests | slice 14: kind 6, 1 fire, at :228 |
-| next/apps/fabrika/src/worker-mail.integration.test.ts | tests | tests | slice 14: kind 6, 3 fires, at :356, :749, :952 |
-| next/apps/fabrika/src/worker-quotas.integration.test.ts | tests | tests | slice 14: new with pull request 1366 (point 7); kind 6, 1 fire, at :189; its `rpc` helper takes a thunk, as point 6's `invoke` does |
-| next/apps/fabrika/src/worker-supervision.integration.test.ts | tests | tests | slice 14: kind 6, 2 fires, at :141 and :359 |
-| next/apps/fabrika/src/exam/twin.integration.test.ts | tests | tests | no change: kind 11, read by hand, the text stays |
+| File                                                              | Owner | Product lines expected | Change                                                                                                                                                                          |
+| ----------------------------------------------------------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/apps/fabrika/e2e/client-protocol.test-support.ts             | tests | tests                  | slice 13: kind 1, 5 fires                                                                                                                                                       |
+| next/apps/fabrika/e2e/first-window.visual.test.ts                 | tests | tests                  | slice 13: kinds 2 and 7, 3 fires                                                                                                                                                |
+| next/apps/fabrika/e2e/p14.test-support.ts                         | tests | tests                  | slice 13: kind 1, 2 fires                                                                                                                                                       |
+| next/apps/fabrika/e2e/page-runtime.laws.visual.test.ts            | tests | tests                  | slice 13: kind 7, 3 fires                                                                                                                                                       |
+| next/apps/fabrika/e2e/tezgah-focus.visual.test.ts                 | tests | tests                  | slice 13: kind 7, 2 fires                                                                                                                                                       |
+| next/apps/fabrika/e2e/one-file.visual.test.ts                     | tests | tests                  | no change: the model for kind 7                                                                                                                                                 |
+| next/apps/fabrika/src/checklist-instance.laws.integration.test.ts | tests | tests                  | slice 14: kinds 2 and 5, 3 fires, at :186, :247, :687; its 2 stubs (:269, :315) become `Stub.make`                                                                              |
+| next/apps/fabrika/src/door.integration.test.ts                    | tests | tests                  | slice 14: kind 1, 2 fires, at :5812 and :5835                                                                                                                                   |
+| next/apps/fabrika/src/hands-launcher.integration.test.ts          | tests | tests                  | slice 14: kind 6, 2 fires (:114, a method picked by a name the type names, becomes `project[name]`; :233, a `start`)                                                            |
+| next/apps/fabrika/src/worker-monitor.integration.test.ts          | tests | tests                  | slice 14: kind 6 at :335 and kind 2 at :362, 2 fires                                                                                                                            |
+| next/apps/fabrika/src/input-recording.integration.test.ts         | tests | tests                  | slice 14: kind 5, 1 fire, at :40                                                                                                                                                |
+| next/apps/fabrika/src/instance-records.integration.test.ts        | tests | tests                  | slice 14: kind 6, 1 fire, at :232; kind 11, the generated text at :288                                                                                                          |
+| next/apps/fabrika/src/runtime-recovery.laws.integration.test.ts   | tests | tests                  | slice 14: kinds 1 and 5, 9 fires, at :565, :730, :866, :1502, :1521, :1647, :1648, :1826, :1828; its 2 stubs (:613, :689) become `Stub.make`                                    |
+| next/apps/fabrika/src/runtime-quotas.laws.test.ts                 | tests | tests                  | slice 14: new with pull request 1366 (point 7); 5 fires: kind 5 at :320 and :371, kind 1 at :488 and :491, a `Reflect.set` at :660; its 2 stubs (:305, :353) become `Stub.make` |
+| next/apps/fabrika/src/runtime.decode.test.ts                      | tests | tests                  | slice 14: 5 fires, at :72, :83, :84, :165, :176; kind 2, 3 fires; kind 9, 2 lines stay in the hostile input                                                                     |
+| next/apps/fabrika/src/scheduled-job-alarm.integration.test.ts     | tests | tests                  | slice 14: kind 6, 6 fires, at :135, :143, :159, :182, :184, :186                                                                                                                |
+| next/apps/fabrika/src/tasks-wire.integration.test.ts              | tests | tests                  | slice 14: kind 6, 1 fire, at :228                                                                                                                                               |
+| next/apps/fabrika/src/worker-mail.integration.test.ts             | tests | tests                  | slice 14: kind 6, 3 fires, at :356, :749, :952                                                                                                                                  |
+| next/apps/fabrika/src/worker-quotas.integration.test.ts           | tests | tests                  | slice 14: new with pull request 1366 (point 7); kind 6, 1 fire, at :189; its `rpc` helper takes a thunk, as point 6's `invoke` does                                             |
+| next/apps/fabrika/src/worker-supervision.integration.test.ts      | tests | tests                  | slice 14: kind 6, 2 fires, at :141 and :359                                                                                                                                     |
+| next/apps/fabrika/src/exam/twin.integration.test.ts               | tests | tests                  | no change: kind 11, read by hand, the text stays                                                                                                                                |
 
 Slice 15 changes only `.oxlintrc.json`, `oxlint-plugins/builtin-plants.ts` and
 `oxlint-plugins/README.md`, which slice 1's table already gives to the tests step.
@@ -772,12 +787,15 @@ The moved types, a sketch, not compiled:
  * @stability unstable
  */
 import type { Effect } from "effect";
+
 import type { Activity } from "../processes/Process.ts";
 import type * as IsolateUsage from "./IsolateUsage.ts";
 import type { Descriptor, ProgramRunner } from "./Runner.ts";
 
 /** One Effect call as the Promise call RPC answers. */
-export type RemoteCall<F> = F extends (...args: infer A) => infer B ? (...args: A) => Promise<Effect.Success<B>> : never;
+export type RemoteCall<F> = F extends (...args: infer A) => infer B
+  ? (...args: A) => Promise<Effect.Success<B>>
+  : never;
 
 /** Every call of `S` over RPC. */
 export type Remote<S> = { [K in keyof S]: RemoteCall<S[K]> };
@@ -785,7 +803,9 @@ export type Remote<S> = { [K in keyof S]: RemoteCall<S[K]> };
 type Runner = (typeof ProgramRunner)["Service"];
 
 /** A Process object's calls: the runner's msg, open, due, restart and swap, plus configuration, usage, alarm and abort. */
-export type ProcessObjectCalls = Remote<Pick<Runner, "msg" | "open" | "due" | "restart" | "swap">> & {
+export type ProcessObjectCalls = Remote<
+  Pick<Runner, "msg" | "open" | "due" | "restart" | "swap">
+> & {
   mailed: RemoteCall<(trace?: { traceId: string; spanId: string }) => Runner["mailed"]>;
   configure: RemoteCall<(descriptor: Descriptor, drain?: boolean) => Effect.Effect<void>>;
   usage: RemoteCall<typeof IsolateUsage.record>;
@@ -857,9 +877,9 @@ const started = await Reflect.get(instance.project(PROJECT), "start")(request, f
 const started = await instance.project(PROJECT).start(request, from);
 
 // next/apps/fabrika/src/scheduled-job-alarm.integration.test.ts:184, before
-const alarm = yield* Effect.promise(() => Reflect.get(instance.process(pid), "savedAlarm")());
+const alarm = yield * Effect.promise(() => Reflect.get(instance.process(pid), "savedAlarm")());
 // after
-const alarm = yield* Effect.promise(() => instance.process(pid).savedAlarm());
+const alarm = yield * Effect.promise(() => instance.process(pid).savedAlarm());
 ```
 
 L7 grows by one plant: drop `restart` from `DevProcess`'s `Pick`, and the law that names it goes red
@@ -893,14 +913,14 @@ over each slice's folder, on `9ca24b1`. Only `eslint(no-restricted-properties)` 
 Slices 11 and 12 are a check only: their tests steps are done on `fabrikalfa/reflect-s11`
 (`6e27f66`) and `fabrikalfa/reflect-s12` (`fed14b15`) and are not run again.
 
-| Slice | Folder | Was | Now | Per file now |
-|---|---|---|---|---|
-| 9 | `libfabrika/src/node` | 6 in 4 | 6 in 4 | `dev-control.laws.integration.test.ts` 3, `dev-secrets.laws.integration.test.ts` 1, `watch.laws.integration.test.ts` 1, `launchd/Launchd.test-support.ts` 1 |
-| 10 | `libfabrika/src/cloudflare` | 28 in 5 | 28 in 5 | `platform.test.ts` 19, `readers.laws.test.ts` 5, `ObjectService.test.ts` 2, `error-cause.test.ts` 1, `control.ts` 1 |
-| 11 | `libfabrika/src/runtime` | 18 in 3 | 18 in 3 | `Program.test.ts` 10, `Patch.test.ts` 5, `Client.laws.test.ts` 3 |
-| 12 | `libfabrika/src/client` | 50 in 3 | 50 in 3 | `WindowMachine.laws.test.ts` 33, `WindowStart.laws.test.ts` 9, `Tezgah.laws.test.ts` 8 |
-| 13 | `apps/fabrika/e2e` | 15 in 5 | 15 in 5 | `client-protocol.test-support.ts` 5, `first-window.visual.test.ts` 3, `page-runtime.laws.visual.test.ts` 3, `p14.test-support.ts` 2, `tezgah-focus.visual.test.ts` 2 |
-| 14 | `apps/fabrika/src` | 33 in 10 | 37 in 12 | `runtime-recovery.laws.integration.test.ts` 9, `scheduled-job-alarm.integration.test.ts` 6, `runtime.decode.test.ts` 5, `checklist-instance.laws.integration.test.ts` 3, `worker-mail.integration.test.ts` 3, `door.integration.test.ts` 2, `hands-launcher.integration.test.ts` 2, `worker-monitor.integration.test.ts` 2, `worker-supervision.integration.test.ts` 2, `input-recording.integration.test.ts` 1, `instance-records.integration.test.ts` 1, `tasks-wire.integration.test.ts` 1 |
+| Slice | Folder                      | Was      | Now      | Per file now                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----- | --------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9     | `libfabrika/src/node`       | 6 in 4   | 6 in 4   | `dev-control.laws.integration.test.ts` 3, `dev-secrets.laws.integration.test.ts` 1, `watch.laws.integration.test.ts` 1, `launchd/Launchd.test-support.ts` 1                                                                                                                                                                                                                                                                                                                                   |
+| 10    | `libfabrika/src/cloudflare` | 28 in 5  | 28 in 5  | `platform.test.ts` 19, `readers.laws.test.ts` 5, `ObjectService.test.ts` 2, `error-cause.test.ts` 1, `control.ts` 1                                                                                                                                                                                                                                                                                                                                                                           |
+| 11    | `libfabrika/src/runtime`    | 18 in 3  | 18 in 3  | `Program.test.ts` 10, `Patch.test.ts` 5, `Client.laws.test.ts` 3                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 12    | `libfabrika/src/client`     | 50 in 3  | 50 in 3  | `WindowMachine.laws.test.ts` 33, `WindowStart.laws.test.ts` 9, `Tezgah.laws.test.ts` 8                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 13    | `apps/fabrika/e2e`          | 15 in 5  | 15 in 5  | `client-protocol.test-support.ts` 5, `first-window.visual.test.ts` 3, `page-runtime.laws.visual.test.ts` 3, `p14.test-support.ts` 2, `tezgah-focus.visual.test.ts` 2                                                                                                                                                                                                                                                                                                                          |
+| 14    | `apps/fabrika/src`          | 33 in 10 | 37 in 12 | `runtime-recovery.laws.integration.test.ts` 9, `scheduled-job-alarm.integration.test.ts` 6, `runtime.decode.test.ts` 5, `checklist-instance.laws.integration.test.ts` 3, `worker-mail.integration.test.ts` 3, `door.integration.test.ts` 2, `hands-launcher.integration.test.ts` 2, `worker-monitor.integration.test.ts` 2, `worker-supervision.integration.test.ts` 2, `input-recording.integration.test.ts` 1, `instance-records.integration.test.ts` 1, `tasks-wire.integration.test.ts` 1 |
 
 - Slices 9 to 14 hold 154 fires in 32 files: 147 `get`, 4 `set`, 3 `has`. Over the whole scope, main
   has 169 at `9ca24b1`; the other 15 are slices 2 to 7's, on their own branches.
@@ -944,13 +964,13 @@ Read on `fabrikalfa/reflect-rest` at `3897bced3`, slice 9's build (row
 `field/runs/2026-11-15-reflect-ban-s9-build1.json`). `tsc --noEmit -p next/apps/fabrika` at that
 head gives exactly these 13 errors, and no other:
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/apps/fabrika/e2e/chaos-revoke.integration.test.ts | tests | tests | slice 9: 5 errors (TS2345) at :343, :354, :423, :438, :509; `invoke` takes a thunk; the `route` call's `"p90-control"` gets a kind 10 `@ts-expect-error`; 0 fires before and after |
-| next/apps/fabrika/e2e/client-protocol.test-support.ts | tests | tests | slice 9: 2 errors (TS2345) at :365, :373; `invoke` takes a thunk; its 5 fires (:125, :213, :250) stay for slice 13 |
-| next/apps/fabrika/src/worker-usage.integration.test.ts | tests | tests | slice 9: 4 errors (TS2345) at :278, :292, :381, :386; the four calls go through the file's own `call`; `invoke` stays for `instance.record(...)`; 0 fires |
-| next/apps/fabrika/src/start-child.laws.integration.test.ts | tests | tests | slice 9: 1 error (TS7053) at :207; the string-keyed `call` helper goes, its three callers call `project()` plainly; 0 fires |
-| next/apps/fabrika/src/worker-mail.integration.test.ts | tests | tests | slice 9: 1 error (TS2345) at :951; the local `start` takes `Start`, not `object`; its 3 fires (:355, :748, :951) stay for slice 14 |
+| File                                                       | Owner | Product lines expected | Change                                                                                                                                                                             |
+| ---------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/apps/fabrika/e2e/chaos-revoke.integration.test.ts     | tests | tests                  | slice 9: 5 errors (TS2345) at :343, :354, :423, :438, :509; `invoke` takes a thunk; the `route` call's `"p90-control"` gets a kind 10 `@ts-expect-error`; 0 fires before and after |
+| next/apps/fabrika/e2e/client-protocol.test-support.ts      | tests | tests                  | slice 9: 2 errors (TS2345) at :365, :373; `invoke` takes a thunk; its 5 fires (:125, :213, :250) stay for slice 13                                                                 |
+| next/apps/fabrika/src/worker-usage.integration.test.ts     | tests | tests                  | slice 9: 4 errors (TS2345) at :278, :292, :381, :386; the four calls go through the file's own `call`; `invoke` stays for `instance.record(...)`; 0 fires                          |
+| next/apps/fabrika/src/start-child.laws.integration.test.ts | tests | tests                  | slice 9: 1 error (TS7053) at :207; the string-keyed `call` helper goes, its three callers call `project()` plainly; 0 fires                                                        |
+| next/apps/fabrika/src/worker-mail.integration.test.ts      | tests | tests                  | slice 9: 1 error (TS2345) at :951; the local `start` takes `Start`, not `object`; its 3 fires (:355, :748, :951) stay for slice 14                                                 |
 
 **The cause, one for four files.** Each file keeps a local copy of the old client type,
 `Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Promise<unknown>>>`, and looks a
@@ -971,12 +991,19 @@ The fixes, a sketch, not compiled:
 ```ts
 // next/apps/fabrika/e2e/chaos-revoke.integration.test.ts:246, before
 type Binding = Readonly<Record<string, (...args: ReadonlyArray<unknown>) => Promise<unknown>>>;
-const invoke = Effect.fn("RevokeTest.control")(function* (binding: Binding, method: string, args: ReadonlyArray<unknown>) {
+const invoke = Effect.fn("RevokeTest.control")(function* (
+  binding: Binding,
+  method: string,
+  args: ReadonlyArray<unknown>,
+) {
   const target = binding[method];
   if (target === undefined) {
     return yield* new WireFailure({ cause: new Error(`the binding has no ${method} call`) });
   }
-  return yield* Effect.tryPromise({ try: () => Reflect.apply(target, binding, args), catch: (cause) => new WireFailure({ cause }) });
+  return yield* Effect.tryPromise({
+    try: () => Reflect.apply(target, binding, args),
+    catch: (cause) => new WireFailure({ cause }),
+  });
 });
 
 // after: `Binding` goes, and the helper runs one typed call
@@ -985,12 +1012,17 @@ const invoke = Effect.fn("RevokeTest.control")(function* <A>(call: () => Promise
 });
 
 // :343 and :354
-const started = yield* invoke(() => instance.project(PROJECT).start(Start.cases.first.make({ /* as today */ }), from));
-const read = (stream: string) => invoke(() => instance.project(PROJECT).read(stream, 0, "p17b-audit"));
+const started =
+  yield *
+  invoke(() => instance.project(PROJECT).start(Start.cases.first.make({/* as today */}), from));
+const read = (stream: string) =>
+  invoke(() => instance.project(PROJECT).read(stream, 0, "p17b-audit"));
 
 // :423 and :509: the proof is made before the thunk, since a `yield*` cannot sit inside an arrow
-const armored = yield* root.proof(grant);
-expect(yield* RevokeTest.invoke(() => project.grant({ text: grant, armored }))).toMatchObject({ _tag: "applied" });
+const armored = yield * root.proof(grant);
+expect(yield * RevokeTest.invoke(() => project.grant({ text: grant, armored }))).toMatchObject({
+  _tag: "applied",
+});
 
 // :438: the one value the type refuses on purpose, kind 10 (the plan's call on @ts-expect-error)
 const hold = (method: string, params: unknown = {}) =>
@@ -1011,8 +1043,13 @@ const invoke = Effect.fnUntraced(function* <A>(method: string, call: () => Promi
 });
 
 // :365 and :373
-yield* invoke("exit", () => s.control.exit(first, ExitReason.cases.crashed.make({ phase: "step" }), s.from()));
-const started = yield* invoke("start", () => s.control.start(Start.cases.again.make({ /* as today */ }), s.from()));
+yield *
+  invoke("exit", () =>
+    s.control.exit(first, ExitReason.cases.crashed.make({ phase: "step" }), s.from()),
+  );
+const started =
+  yield *
+  invoke("start", () => s.control.start(Start.cases.again.make({/* as today */}), s.from()));
 // `field`, :125 and :213 are not touched: their 5 fires are slice 13's
 ```
 
@@ -1041,13 +1078,21 @@ const helpers = ({ instance, hashes, from }: Fixture) => {
   return {
     start: async (name: string, program: "starter" | "child") => {
       const started = await project().start(
-        { _tag: "first", id: `start-${name}`, name, code: { program: `p42/${program}`, hash: hashes[program] } },
+        {
+          _tag: "first",
+          id: `start-${name}`,
+          name,
+          code: { program: `p42/${program}`, hash: hashes[program] },
+        },
         from,
       );
       return Schema.decodeUnknownSync(Schema.Struct({ process: Schema.String }))(started).process;
     },
     facts: async (stream: string) =>
-      ((await project().read(stream, 0, "audit")) as Array<any>).map((row) => ({ ...row.body, _tag: row._tag })),
+      ((await project().read(stream, 0, "audit")) as Array<any>).map((row) => ({
+        ...row.body,
+        _tag: row._tag,
+      })),
     live: async (name: string): Promise<string | undefined> =>
       ((await project().info()) as Array<any>).find((row) => row.name === name)?.process,
   };
@@ -1109,10 +1154,10 @@ https://github.com/kamp-us/tea-fabrika/pull/1366 and https://github.com/kamp-us/
 Counted as point 3 did: oxlint 1.90.0, a throwaway config outside the repo with only the four
 entries of "The hold", only `eslint(no-restricted-properties)` fires counted.
 
-| Slice | Folder | Point 3 | Now | Per file now |
-|---|---|---|---|---|
-| 10 | `libfabrika/src/cloudflare` | 28 in 5 | 28 in 5 | `platform.test.ts` 19, `readers.laws.test.ts` 5, `ObjectService.test.ts` 2, `error-cause.test.ts` 1, `control.ts` 1 |
-| 14 | `apps/fabrika/src` | 37 in 12 | 43 in 14 | `runtime-recovery.laws.integration.test.ts` 9, `scheduled-job-alarm.integration.test.ts` 6, `runtime.decode.test.ts` 5, `runtime-quotas.laws.test.ts` 5, `checklist-instance.laws.integration.test.ts` 3, `worker-mail.integration.test.ts` 3, `door.integration.test.ts` 2, `hands-launcher.integration.test.ts` 2, `worker-monitor.integration.test.ts` 2, `worker-supervision.integration.test.ts` 2, `input-recording.integration.test.ts` 1, `instance-records.integration.test.ts` 1, `tasks-wire.integration.test.ts` 1, `worker-quotas.integration.test.ts` 1 |
+| Slice | Folder                      | Point 3  | Now      | Per file now                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----- | --------------------------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10    | `libfabrika/src/cloudflare` | 28 in 5  | 28 in 5  | `platform.test.ts` 19, `readers.laws.test.ts` 5, `ObjectService.test.ts` 2, `error-cause.test.ts` 1, `control.ts` 1                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 14    | `apps/fabrika/src`          | 37 in 12 | 43 in 14 | `runtime-recovery.laws.integration.test.ts` 9, `scheduled-job-alarm.integration.test.ts` 6, `runtime.decode.test.ts` 5, `runtime-quotas.laws.test.ts` 5, `checklist-instance.laws.integration.test.ts` 3, `worker-mail.integration.test.ts` 3, `door.integration.test.ts` 2, `hands-launcher.integration.test.ts` 2, `worker-monitor.integration.test.ts` 2, `worker-supervision.integration.test.ts` 2, `input-recording.integration.test.ts` 1, `instance-records.integration.test.ts` 1, `tasks-wire.integration.test.ts` 1, `worker-quotas.integration.test.ts` 1 |
 
 - Slice 10 is 27 `get` and 1 `has` (`platform.test.ts:30`). Slice 14 is 41 `get`, 1 `has`
   (`runtime.decode.test.ts:165`) and 1 `set` (`runtime-quotas.laws.test.ts:660`). Each row in
@@ -1385,8 +1430,8 @@ are the six allowed disable lines, `next/AGENTS.md`'s row, and the kind 11 text 
     error, and `client/` files with both retry entries;
   - a file that ends at warn sits in a folder that holds a real `JSON.parse` fire, counted at the
     grain the warn glob is written for.
-  The grain rules of `4dc340aab` on `fabrikalfa/reflect-rest` hold: a package's `src` root and an
-  app's `src` and `e2e` roots count only their direct files, and each child folder is its own top.
+    The grain rules of `4dc340aab` on `fabrikalfa/reflect-rest` hold: a package's `src` root and an
+    app's `src` and `e2e` roots count only their direct files, and each child folder is its own top.
 - **Its plants.** Each must be red:
   - the three globs the reviews named, in `field/runs/2026-11-18-reflect-ban-s13-s15-review1.json`,
     `-review2.json` and `-review3.json`;
@@ -1414,5 +1459,12 @@ None.
 ## Findings
 
 ```json
-{"id":"2026-11-15-restricted-properties-advises-by-code","date":"2026-11-15","where":"oxlint-plugins/advice.ts","what":"pnpm lint grades advice by rule code, so any entry added to eslint/no-restricted-properties in one of the 14 folders of the JSON.parse warn override at .oxlintrc.json:2296 only advises. Today the two retry entries are safe only because client/ is not in that override.","proof":"oxlint-plugins/advice.ts: `advises` is `ADVICE.has(fire.code) && fire.severity === \"warning\"`; oxlint-plugins/README.md:879 records that no-cause-squash became a rule of our own for this reason.","note":"The reflect-ban plan fixes this in its slice 1; the row is here so the trap is on record if that slice is cut or reordered."}
+{
+  "id": "2026-11-15-restricted-properties-advises-by-code",
+  "date": "2026-11-15",
+  "where": "oxlint-plugins/advice.ts",
+  "what": "pnpm lint grades advice by rule code, so any entry added to eslint/no-restricted-properties in one of the 14 folders of the JSON.parse warn override at .oxlintrc.json:2296 only advises. Today the two retry entries are safe only because client/ is not in that override.",
+  "proof": "oxlint-plugins/advice.ts: `advises` is `ADVICE.has(fire.code) && fire.severity === \"warning\"`; oxlint-plugins/README.md:879 records that no-cause-squash became a rule of our own for this reason.",
+  "note": "The reflect-ban plan fixes this in its slice 1; the row is here so the trap is on record if that slice is cut or reordered."
+}
 ```

@@ -4,6 +4,7 @@
 // that never comes fails after a short wait instead of never ending.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Schema } from "effect";
+
 import { between, SEED } from "../Transport.test-support.ts";
 import { gatewayLaws } from "./GatewayLaws.test-support.ts";
 import { memoryWorld } from "./GatewayWorld.test-support.ts";
@@ -50,11 +51,23 @@ it.effect.prop(
 
       expect(refused(CloseReason, "a".repeat(124)), "124 ASCII bytes are refused").toBe(true);
       expect(refused(CloseReason, "a".repeat(long)), `${long} ASCII bytes are refused`).toBe(true);
-      expect(refused(CloseReason, "设".repeat(42)), "42 characters of three bytes (126 bytes) are refused").toBe(true);
-      expect(refused(CloseReason, "é".repeat(62)), "62 characters of two bytes (124 bytes) are refused").toBe(true);
+      expect(
+        refused(CloseReason, "设".repeat(42)),
+        "42 characters of three bytes (126 bytes) are refused",
+      ).toBe(true);
+      expect(
+        refused(CloseReason, "é".repeat(62)),
+        "62 characters of two bytes (124 bytes) are refused",
+      ).toBe(true);
       expect(refused(CloseReason, "a".repeat(123)), "123 ASCII bytes are taken").toBe(false);
-      expect(refused(CloseReason, "设".repeat(41)), "41 characters of three bytes (123 bytes) are taken").toBe(false);
-      expect(refused(CloseReason, "设".repeat(chars)), `${chars} characters of three bytes are taken`).toBe(false);
+      expect(
+        refused(CloseReason, "设".repeat(41)),
+        "41 characters of three bytes (123 bytes) are taken",
+      ).toBe(false);
+      expect(
+        refused(CloseReason, "设".repeat(chars)),
+        `${chars} characters of three bytes are taken`,
+      ).toBe(false);
       expect(refused(CloseReason, ""), "an empty reason is taken").toBe(false);
     }),
   { arbitrary: { seed: SEED, runs: 200 } },

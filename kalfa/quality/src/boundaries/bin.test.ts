@@ -1,6 +1,8 @@
 import { join } from "node:path";
+
 import { expect, it, vi } from "@effect/vitest";
 import * as fc from "fast-check";
+
 import { runsFor } from "../vitest/Depth.ts";
 import { runBoundaries } from "./bin.ts";
 
@@ -14,10 +16,19 @@ const root = {
 };
 const policy = (type = "local", imports: string[] = []) => ({ type, imports, pure: false });
 const pnpm = ["list", "--recursive", "--depth", "-1", "--json"];
-const graph = [".", "--boundaries", "--ci", "--boundary-rules", join(scratch, "boundary-rules.json")];
+const graph = [
+  ".",
+  "--boundaries",
+  "--ci",
+  "--boundary-rules",
+  join(scratch, "boundary-rules.json"),
+];
 
 function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null = 0) {
-  const projects = [{ name: "root", path: cwd }, ...dirs.map((dir) => ({ name: dir, path: join(cwd, dir) }))];
+  const projects = [
+    { name: "root", path: cwd },
+    ...dirs.map((dir) => ({ name: dir, path: join(cwd, dir) })),
+  ];
   const files = new Map([
     [rules, JSON.stringify(root)],
     ...projects.map(({ path }): [string, string] => [join(path, "package.json"), "{}"]),
@@ -29,13 +40,18 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
   const writes = new Map<string, string>();
   const report = vi.fn<(message: string) => void>();
   const command = vi.fn(
-    (file: string, _args: readonly string[], _options: { cwd: string; stdio: "pipe" | "inherit" }) =>
-      file === "pnpm" ? { status: 0, stdout: JSON.stringify(projects) } : { status },
+    (
+      file: string,
+      _args: readonly string[],
+      _options: { cwd: string; stdio: "pipe" | "inherit" },
+    ) => (file === "pnpm" ? { status: 0, stdout: JSON.stringify(projects) } : { status }),
   );
   const edge = {
     realpath: (path: string) => aliases.get(path) ?? path,
     stat: (path: string) =>
-      files.has(path) ? { isFile: () => !links.has(path), nlink: hardLinks.has(path) ? 2 : 1 } : undefined,
+      files.has(path)
+        ? { isFile: () => !links.has(path), nlink: hardLinks.has(path) ? 2 : 1 }
+        : undefined,
     read: (path: string) => {
       if (unreadable.has(path)) throw new Error("EACCES");
       return files.get(path) ?? "";
@@ -47,7 +63,19 @@ function fixture(dirs = ["kalfa/local", "kalfa/absent"], status: number | null =
     report,
   };
   const local = (dir = dirs[0] ?? "kalfa/local") => join(cwd, dir, "boundary-rules.json");
-  return { projects, files, aliases, links, hardLinks, unreadable, writes, edge, command, report, local };
+  return {
+    projects,
+    files,
+    aliases,
+    links,
+    hardLinks,
+    unreadable,
+    writes,
+    edge,
+    command,
+    report,
+    local,
+  };
 }
 
 type Fixture = ReturnType<typeof fixture>;
@@ -111,19 +139,47 @@ it.each([
 it.each<[string, (f: Fixture) => void, string]>([
   ["unreadable file", (f) => f.unreadable.add(f.local()), "kalfa/local/boundary-rules.json"],
   ["symlinked declaration", (f) => f.links.add(f.local()), "kalfa/local/boundary-rules.json"],
-  ["symlinked manifest", (f) => f.links.add(join(cwd, "kalfa/local/package.json")), "kalfa/local/package.json"],
+  [
+    "symlinked manifest",
+    (f) => f.links.add(join(cwd, "kalfa/local/package.json")),
+    "kalfa/local/package.json",
+  ],
   ["hard-linked declaration", (f) => f.hardLinks.add(f.local()), "kalfa/local/boundary-rules.json"],
-  ["hard-linked manifest", (f) => f.hardLinks.add(join(cwd, "kalfa/local/package.json")), "kalfa/local/package.json"],
-  ["symlinked directory", (f) => f.aliases.set(join(cwd, "kalfa/local"), join(cwd, "kalfa/elsewhere")), "kalfa/local"],
+  [
+    "hard-linked manifest",
+    (f) => f.hardLinks.add(join(cwd, "kalfa/local/package.json")),
+    "kalfa/local/package.json",
+  ],
+  [
+    "symlinked directory",
+    (f) => f.aliases.set(join(cwd, "kalfa/local"), join(cwd, "kalfa/elsewhere")),
+    "kalfa/local",
+  ],
   ["escape", (f) => addProject(f, "escaped", "/outside"), "/outside"],
   ["noncanonical path", (f) => addProject(f, "alias", `${cwd}/kalfa/../kalfa/alias`), "alias"],
   ["root declaration", (f) => f.files.set(rules, JSON.stringify(policy())), rules],
-  ["duplicate workspace name", (f) => addProject(f, "kalfa/local", join(cwd, "kalfa/other")), "kalfa/local"],
-  ["duplicate workspace dir", (f) => addProject(f, "other", join(cwd, "kalfa/absent")), "kalfa/absent"],
+  [
+    "duplicate workspace name",
+    (f) => addProject(f, "kalfa/local", join(cwd, "kalfa/other")),
+    "kalfa/local",
+  ],
+  [
+    "duplicate workspace dir",
+    (f) => addProject(f, "other", join(cwd, "kalfa/absent")),
+    "kalfa/absent",
+  ],
   ["missing census root", (f) => f.projects.shift(), cwd],
   ["malformed census", (f) => f.command.mockReturnValue({ status: 0, stdout: "not JSON" }), "pnpm"],
-  ["relative census path", (f) => f.projects.push({ name: "relative", path: "relative" }), "relative"],
-  ["failed census", (f) => f.command.mockReturnValue({ status: 1, stdout: JSON.stringify(f.projects) }), "pnpm"],
+  [
+    "relative census path",
+    (f) => f.projects.push({ name: "relative", path: "relative" }),
+    "relative",
+  ],
+  [
+    "failed census",
+    (f) => f.command.mockReturnValue({ status: 1, stdout: JSON.stringify(f.projects) }),
+    "pnpm",
+  ],
 ])("vector: fails closed on %s", (_, breakInput, identity) => {
   const f = fixture();
   f.files.set(f.local(), JSON.stringify(policy()));
@@ -153,7 +209,8 @@ it("refuses ineligible owners, collisions and bad imports regardless of discover
       ] satisfies { dirs: string[]; declarations: [string, ReturnType<typeof policy>][] }[];
       for (const { dirs, declarations } of cases) {
         const f = fixture(reverse ? dirs.toReversed() : dirs);
-        for (const [owner, declaration] of declarations) f.files.set(f.local(owner), JSON.stringify(declaration));
+        for (const [owner, declaration] of declarations)
+          f.files.set(f.local(owner), JSON.stringify(declaration));
         refuse(f, "boundary-rules.json");
       }
     }),

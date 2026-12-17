@@ -6,8 +6,8 @@ import * as Layer from "effect/Layer";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import * as fc from "fast-check";
+
 import { fcProcessIds } from "../Id.test-support.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import { type Entry, lineFor } from "../ledger/Log.ts";
@@ -42,7 +42,12 @@ const refs = fc.uniqueArray(text, { minLength: 2, maxLength: 2 });
 
 const session = fcProcessIds;
 
-const check = <A, E, R>(arb: fc.Arbitrary<A>, examples: A[], law: (a: A) => Effect.Effect<void, E, R>, numRuns = 40) =>
+const check = <A, E, R>(
+  arb: fc.Arbitrary<A>,
+  examples: A[],
+  law: (a: A) => Effect.Effect<void, E, R>,
+  numRuns = 40,
+) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<R>();
     yield* Effect.promise(() =>
@@ -73,18 +78,28 @@ const seed = (store: Storage) =>
   Effect.gen(function* () {
     const processes = yield* ProcessManager;
     yield* processes.start(first(), from());
-    yield* processes.start(first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }), from());
-    yield* processes.start(first("observer:start", "observer:1", { program: "observer", hash: "build-a" }), from());
+    yield* processes.start(
+      first("watcher:start", "watcher:1", { program: "watcher", hash: "build-a" }),
+      from(),
+    );
+    yield* processes.start(
+      first("observer:start", "observer:1", { program: "observer", hash: "build-a" }),
+      from(),
+    );
   }).pipe(Effect.provide(manager(store, brain(), ids(A, W, X).next)));
 
 const monitor = (store: Storage, ref: string, target = A, to = W) =>
-  ProcessManager.use((p) => p.monitor(ref, target, from())).pipe(Effect.provide(manager(store, watcher(to))));
+  ProcessManager.use((p) => p.monitor(ref, target, from())).pipe(
+    Effect.provide(manager(store, watcher(to))),
+  );
 
 const exit = (store: Storage, process = A) =>
   ProcessManager.use((p) => p.exit(process, CRASHED, from())).pipe(Effect.provide(manager(store)));
 
 const cancel = (store: Storage, ref: string, to = W) =>
-  ProcessManager.use((p) => p.demonitor(ref, from())).pipe(Effect.provide(manager(store, watcher(to))));
+  ProcessManager.use((p) => p.demonitor(ref, from())).pipe(
+    Effect.provide(manager(store, watcher(to))),
+  );
 
 const fresh = (store: Storage, process = W, after = 0) =>
   receive(process, after).pipe(Effect.provide(manager(store, watcher(process))));
@@ -125,10 +140,14 @@ describe("P33, signal ids, ownership and delivery", () => {
           ).pipe(Effect.provide(manager(store)));
           const before = store.rows();
           const result = yield* Effect.result(exit(store));
-          expect(result._tag, "only the brain's existing signal counts").toBe(own ? "Success" : "Failure");
+          expect(result._tag, "only the brain's existing signal counts").toBe(
+            own ? "Success" : "Failure",
+          );
 
           if (own) {
-            expect(store.rows().filter((row) => row.id === id)).toEqual(before.filter((row) => row.id === id));
+            expect(store.rows().filter((row) => row.id === id)).toEqual(
+              before.filter((row) => row.id === id),
+            );
           } else {
             expect(result).toMatchObject({ _tag: "Failure", failure: { reason: "refused" } });
             expect(store.rows()).toEqual(before);
@@ -146,10 +165,12 @@ describe("P33, signal ids, ownership and delivery", () => {
         const table = new ProcessTable(store.rows(), from().by);
 
         for (const ref of ["", long]) {
-          expect(table.monitor(ref, A, Recipient.cases.process.make({ process: W }))).toMatchObject({
-            _tag: "Failure",
-            failure: { reason: "bad_text" },
-          });
+          expect(table.monitor(ref, A, Recipient.cases.process.make({ process: W }))).toMatchObject(
+            {
+              _tag: "Failure",
+              failure: { reason: "bad_text" },
+            },
+          );
         }
       });
     }),
@@ -175,7 +196,10 @@ describe("P33, signal ids, ownership and delivery", () => {
         };
 
         expect(table.deliver(entry, down, W)).toBe("signal");
-        expect(table.deliver(entry, { ...down, process: B }, W), "another target is plain mail").toBe("mail");
+        expect(
+          table.deliver(entry, { ...down, process: B }, W),
+          "another target is plain mail",
+        ).toBe("mail");
         expect(table.deliver(entry, down, X), "another recipient drops the signal").toBe("drop");
       });
     }),
@@ -202,74 +226,80 @@ describe("p79, addressed and independent monitors", () => {
     );
   }
 
-  it.effect("plant, omit to or collapse monitors: each reference gets one stable addressed DOWN", () =>
-    check(
-      fc.uniqueArray(text, { minLength: 3, maxLength: 3 }),
-      [["watch:1", "watch:2", "other:1"]],
-      ([one, two, other]) => {
+  it.effect(
+    "plant, omit to or collapse monitors: each reference gets one stable addressed DOWN",
+    () =>
+      check(
+        fc.uniqueArray(text, { minLength: 3, maxLength: 3 }),
+        [["watch:1", "watch:2", "other:1"]],
+        ([one, two, other]) => {
+          const store = storage();
+
+          return Effect.gen(function* () {
+            yield* seed(store);
+            yield* monitor(store, one!);
+            yield* monitor(store, one!);
+            yield* monitor(store, two!);
+            yield* monitor(store, other!, A, X);
+            store.reopen();
+            yield* exit(store);
+            yield* exit(store);
+            yield* monitor(store, one!);
+            const mail = signals(store);
+            expect(mail).toHaveLength(3);
+            expect(new Set(mail.map((row) => row.id)).size).toBe(3);
+            expect(
+              mail.map((row) => row.m).sort((a, b) => Str.localeCompare(b.ref)(a.ref)),
+            ).toEqual(
+              [
+                Down.make({
+                  ref: other!,
+                  process: A,
+                  reason: CRASHED,
+                  to: Recipient.cases.process.make({ process: X }),
+                }),
+                Down.make({
+                  ref: one!,
+                  process: A,
+                  reason: CRASHED,
+                  to: Recipient.cases.process.make({ process: W }),
+                }),
+                Down.make({
+                  ref: two!,
+                  process: A,
+                  reason: CRASHED,
+                  to: Recipient.cases.process.make({ process: W }),
+                }),
+              ].sort((a, b) => Str.localeCompare(b.ref)(a.ref)),
+            );
+            expect((yield* fresh(store)).map((letter) => letter.id).sort()).toEqual(
+              mail
+                .filter((row) => row.m.to._tag === "process" && row.m.to.process === W)
+                .map((row) => row.id)
+                .sort(),
+            );
+          });
+        },
+      ),
+  );
+  it.effect(
+    "plant, accept another recipient's reference: a ref cannot be stolen or retargeted",
+    () =>
+      check(text, ["watch:1"], (ref) => {
         const store = storage();
 
         return Effect.gen(function* () {
           yield* seed(store);
-          yield* monitor(store, one!);
-          yield* monitor(store, one!);
-          yield* monitor(store, two!);
-          yield* monitor(store, other!, A, X);
-          store.reopen();
+          yield* monitor(store, ref);
+          const before = store.rows();
+          expect((yield* Effect.flip(monitor(store, ref, W))).reason).toBe("bad_ref");
+          // Watches are keyed by (recipient, ref): X has no watch:1, so its cancel is a no-op.
+          yield* cancel(store, ref, X);
+          expect(store.rows()).toEqual(before);
           yield* exit(store);
-          yield* exit(store);
-          yield* monitor(store, one!);
-          const mail = signals(store);
-          expect(mail).toHaveLength(3);
-          expect(new Set(mail.map((row) => row.id)).size).toBe(3);
-          expect(mail.map((row) => row.m).sort((a, b) => Str.localeCompare(b.ref)(a.ref))).toEqual(
-            [
-              Down.make({
-                ref: other!,
-                process: A,
-                reason: CRASHED,
-                to: Recipient.cases.process.make({ process: X }),
-              }),
-              Down.make({
-                ref: one!,
-                process: A,
-                reason: CRASHED,
-                to: Recipient.cases.process.make({ process: W }),
-              }),
-              Down.make({
-                ref: two!,
-                process: A,
-                reason: CRASHED,
-                to: Recipient.cases.process.make({ process: W }),
-              }),
-            ].sort((a, b) => Str.localeCompare(b.ref)(a.ref)),
-          );
-          expect((yield* fresh(store)).map((letter) => letter.id).sort()).toEqual(
-            mail
-              .filter((row) => row.m.to._tag === "process" && row.m.to.process === W)
-              .map((row) => row.id)
-              .sort(),
-          );
+          expect(signals(store)[0]?.m.process).toBe(A);
         });
-      },
-    ),
-  );
-  it.effect("plant, accept another recipient's reference: a ref cannot be stolen or retargeted", () =>
-    check(text, ["watch:1"], (ref) => {
-      const store = storage();
-
-      return Effect.gen(function* () {
-        yield* seed(store);
-        yield* monitor(store, ref);
-        const before = store.rows();
-        expect((yield* Effect.flip(monitor(store, ref, W))).reason).toBe("bad_ref");
-        // Watches are keyed by (recipient, ref): X has no watch:1, so its cancel is a no-op.
-        yield* cancel(store, ref, X);
-        expect(store.rows()).toEqual(before);
-        yield* exit(store);
-        expect(signals(store)[0]?.m.process).toBe(A);
-      });
-    }),
+      }),
   );
 
   for (const ended of [false, true]) {
@@ -307,22 +337,26 @@ describe("p79, addressed and independent monitors", () => {
     );
   }
 
-  it.effect("plant, address only a client name: a window monitor records the exact connection session", () =>
-    check(session, [X], (session) => {
-      const store = storage();
+  it.effect(
+    "plant, address only a client name: a window monitor records the exact connection session",
+    () =>
+      check(session, [X], (session) => {
+        const store = storage();
 
-      const caller = {
-        ...brain(),
-        recipient: Recipient.cases.client.make({ client: "window-a", session }),
-      };
+        const caller = {
+          ...brain(),
+          recipient: Recipient.cases.client.make({ client: "window-a", session }),
+        };
 
-      return Effect.gen(function* () {
-        yield* seed(store);
-        yield* ProcessManager.use((p) => p.monitor("window:1", A, from())).pipe(Effect.provide(manager(store, caller)));
-        yield* exit(store);
-        expect(signals(store)[0]?.m.to).toEqual(caller.recipient);
-      });
-    }),
+        return Effect.gen(function* () {
+          yield* seed(store);
+          yield* ProcessManager.use((p) => p.monitor("window:1", A, from())).pipe(
+            Effect.provide(manager(store, caller)),
+          );
+          yield* exit(store);
+          expect(signals(store)[0]?.m.to).toEqual(caller.recipient);
+        });
+      }),
   );
   it.effect("plant, retain a dead watcher's monitors: ending it removes its outbound watches", () =>
     check(text, ["watch:1"], (ref) => {
@@ -380,7 +414,9 @@ describe("p79, atomic exit", () => {
             expect(rings).toEqual([]);
             store.fault.after = null;
             store.reopen();
-            expect(yield* ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store)))).toBe(true);
+            expect(
+              yield* ProcessManager.use((p) => p.isLive(A)).pipe(Effect.provide(manager(store))),
+            ).toBe(true);
             yield* ProcessManager.use((p) => p.exit(A, CRASHED, from())).pipe(
               Effect.provide(manager(store, brain(), ids().next, bell)),
             );
@@ -420,13 +456,17 @@ describe("p79, cancellation, replay and stale delivery", () => {
             }
 
             const delivered = yield* fresh(store);
-            expect(delivered.map((letter) => Schema.decodeUnknownSync(Down)(letter.m).ref)).toEqual([kept]);
+            expect(delivered.map((letter) => Schema.decodeUnknownSync(Down)(letter.m).ref)).toEqual(
+              [kept],
+            );
             expect(
               signals(store)
                 .map((row) => row.m.ref)
                 .sort(),
             ).toEqual(queued ? [canceled!, kept!].sort() : [kept]);
-            expect(store.rows().filter((row) => row._tag === "demonitored").length).toBeGreaterThanOrEqual(1);
+            expect(
+              store.rows().filter((row) => row._tag === "demonitored").length,
+            ).toBeGreaterThanOrEqual(1);
           });
         }),
     );
@@ -450,7 +490,9 @@ describe("p79, cancellation, replay and stale delivery", () => {
         expect((yield* Schema.decodeUnknownEffect(Down)(old[0]!.m)).process).toBe(A);
         yield* exit(store, B);
         const later = yield* fresh(store, W, old[0]!.rev);
-        expect(later.map((letter) => Schema.decodeUnknownSync(Down)(letter.m).process)).toEqual([B]);
+        expect(later.map((letter) => Schema.decodeUnknownSync(Down)(letter.m).process)).toEqual([
+          B,
+        ]);
       });
     }),
   );
@@ -482,9 +524,9 @@ describe("p79, cancellation, replay and stale delivery", () => {
           store.reopen();
           expect(yield* fresh(store, B)).toEqual([]);
           yield* monitor(store, "new-life-ref", A, B);
-          yield* Mailbox.use((mailbox) => mailbox.send("watcher:1", "delayed-old", old.m, from())).pipe(
-            Effect.provide(manager(store)),
-          );
+          yield* Mailbox.use((mailbox) =>
+            mailbox.send("watcher:1", "delayed-old", old.m, from()),
+          ).pipe(Effect.provide(manager(store)));
           // The delayed copy's id is not its signal id, so it is plain mail, never B's signal.
           const later = yield* fresh(store, B);
           const owed = later.filter((letter) => letter.id !== "delayed-old");
@@ -504,7 +546,9 @@ describe("p79, cancellation, replay and stale delivery", () => {
 const toW = Recipient.cases.process.make({ process: W });
 
 const send = (store: Storage, id: string, m: unknown) =>
-  Mailbox.use((mailbox) => mailbox.send("watcher:1", id, m, from())).pipe(Effect.provide(manager(store)));
+  Mailbox.use((mailbox) => mailbox.send("watcher:1", id, m, from())).pipe(
+    Effect.provide(manager(store)),
+  );
 
 const demonitored = (store: Storage) =>
   store
@@ -529,47 +573,55 @@ describe("P33, a DOWN is a signal only under its signal id and a matching watch"
       });
     }),
   );
-  it.effect("a DOWN under its signal id with no matching monitored watch is plain mail: cancel never drops it", () =>
-    check(
-      text.filter((ref) => ref !== "real"),
-      ["watch:1"],
-      (ref) => {
+  it.effect(
+    "a DOWN under its signal id with no matching monitored watch is plain mail: cancel never drops it",
+    () =>
+      check(
+        text.filter((ref) => ref !== "real"),
+        ["watch:1"],
+        (ref) => {
+          const store = storage();
+
+          return Effect.gen(function* () {
+            yield* seed(store);
+            yield* monitor(store, ref);
+            yield* monitor(store, "real", X);
+            yield* cancel(store, ref);
+            yield* exit(store, X);
+            const real = signals(store).map((row) => row.id);
+            expect(real).toHaveLength(1);
+            // watch:1 targets A, so a DOWN for B under a signal id matches no watch. Mail cannot
+            // take a signal id, so only another writer's raw row could, and it is plain mail.
+            const id = Formatter.formatJson(["DOWN", toW, ref, 1]);
+            const m = Down.make({ ref, process: B, reason: CRASHED, to: toW });
+            yield* Ledger.use((ledger) =>
+              ledger.append(
+                "watcher:1/inbox",
+                id,
+                lineFor(from({ by: CLIENT }), { _tag: "send", m }),
+              ),
+            ).pipe(Effect.provide(manager(store)));
+            expect((yield* fresh(store)).map((letter) => letter.id)).toEqual([...real, id]);
+          });
+        },
+      ),
+  );
+  it.effect(
+    "a malformed DOWN-tagged row never throws or wedges the inbox: later receives still work",
+    () =>
+      check(fc.oneof(fc.integer(), fc.boolean(), fc.constant(null)), [5], (badRef) => {
         const store = storage();
 
         return Effect.gen(function* () {
           yield* seed(store);
-          yield* monitor(store, ref);
-          yield* monitor(store, "real", X);
-          yield* cancel(store, ref);
-          yield* exit(store, X);
-          const real = signals(store).map((row) => row.id);
-          expect(real).toHaveLength(1);
-          // watch:1 targets A, so a DOWN for B under a signal id matches no watch. Mail cannot
-          // take a signal id, so only another writer's raw row could, and it is plain mail.
-          const id = Formatter.formatJson(["DOWN", toW, ref, 1]);
-          const m = Down.make({ ref, process: B, reason: CRASHED, to: toW });
-          yield* Ledger.use((ledger) =>
-            ledger.append("watcher:1/inbox", id, lineFor(from({ by: CLIENT }), { _tag: "send", m })),
-          ).pipe(Effect.provide(manager(store)));
-          expect((yield* fresh(store)).map((letter) => letter.id)).toEqual([...real, id]);
+          yield* send(store, "bad", { _tag: "DOWN", ref: badRef });
+          yield* send(store, "good", { hello: 1 });
+          expect((yield* fresh(store)).map((letter) => letter.id)).toEqual(["bad", "good"]);
+          const last = (yield* fresh(store)).at(-1)!;
+          yield* send(store, "later", { hello: 2 });
+          expect((yield* fresh(store, W, last.rev)).map((letter) => letter.id)).toEqual(["later"]);
         });
-      },
-    ),
-  );
-  it.effect("a malformed DOWN-tagged row never throws or wedges the inbox: later receives still work", () =>
-    check(fc.oneof(fc.integer(), fc.boolean(), fc.constant(null)), [5], (badRef) => {
-      const store = storage();
-
-      return Effect.gen(function* () {
-        yield* seed(store);
-        yield* send(store, "bad", { _tag: "DOWN", ref: badRef });
-        yield* send(store, "good", { hello: 1 });
-        expect((yield* fresh(store)).map((letter) => letter.id)).toEqual(["bad", "good"]);
-        const last = (yield* fresh(store)).at(-1)!;
-        yield* send(store, "later", { hello: 2 });
-        expect((yield* fresh(store, W, last.rev)).map((letter) => letter.id)).toEqual(["later"]);
-      });
-    }),
+      }),
   );
 });
 
@@ -585,9 +637,9 @@ describe("P33, watches are keyed by (recipient, ref)", () => {
         yield* cancel(store, ref, X);
         store.reopen();
         yield* exit(store);
-        expect((yield* fresh(store)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m))).toEqual([
-          Down.make({ ref, process: A, reason: CRASHED, to: toW }),
-        ]);
+        expect(
+          (yield* fresh(store)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m)),
+        ).toEqual([Down.make({ ref, process: A, reason: CRASHED, to: toW })]);
         expect(yield* fresh(store, X)).toEqual([]);
       });
     }),
@@ -614,7 +666,9 @@ describe("P33, watches are keyed by (recipient, ref)", () => {
         ).pipe(Effect.provide(manager(store, brain(), ids(B).next)));
         yield* monitor(store, ref, A, B);
         yield* exit(store);
-        expect((yield* fresh(store, B)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m))).toEqual([
+        expect(
+          (yield* fresh(store, B)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m)),
+        ).toEqual([
           Down.make({
             ref,
             process: A,
@@ -628,42 +682,48 @@ describe("P33, watches are keyed by (recipient, ref)", () => {
 });
 
 describe("P33, monitor again after demonitor", () => {
-  it.effect("the re-monitor takes effect: the watch is live again and a later exit sends DOWN", () =>
-    check(text, ["watch:1"], (ref) => {
-      const store = storage();
+  it.effect(
+    "the re-monitor takes effect: the watch is live again and a later exit sends DOWN",
+    () =>
+      check(text, ["watch:1"], (ref) => {
+        const store = storage();
 
-      return Effect.gen(function* () {
-        yield* seed(store);
-        yield* monitor(store, ref);
-        yield* cancel(store, ref);
-        yield* monitor(store, ref);
-        store.reopen();
-        yield* exit(store);
-        expect((yield* fresh(store)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m))).toEqual([
-          Down.make({ ref, process: A, reason: CRASHED, to: toW }),
-        ]);
-      });
-    }),
+        return Effect.gen(function* () {
+          yield* seed(store);
+          yield* monitor(store, ref);
+          yield* cancel(store, ref);
+          yield* monitor(store, ref);
+          store.reopen();
+          yield* exit(store);
+          expect(
+            (yield* fresh(store)).map((letter) => Schema.decodeUnknownSync(Down)(letter.m)),
+          ).toEqual([Down.make({ ref, process: A, reason: CRASHED, to: toW })]);
+        });
+      }),
   );
 });
 
 describe("P33, demonitored records reason", () => {
-  it.effect("a demonitor writes reason canceled; a watcher's exit writes reason watcher_exited", () =>
-    check(refs, [["by-cancel", "by-exit"]], ([byCancel, byExit]) => {
-      const store = storage();
+  it.effect(
+    "a demonitor writes reason canceled; a watcher's exit writes reason watcher_exited",
+    () =>
+      check(refs, [["by-cancel", "by-exit"]], ([byCancel, byExit]) => {
+        const store = storage();
 
-      return Effect.gen(function* () {
-        yield* seed(store);
-        yield* monitor(store, byCancel!, A, W);
-        yield* monitor(store, byExit!, A, X);
-        yield* cancel(store, byCancel!);
-        yield* exit(store, X);
-        expect(Rec.fromEntries(demonitored(store).map((body) => [body.ref, body.reason]))).toEqual({
-          [byCancel!]: "canceled",
-          [byExit!]: "watcher_exited",
+        return Effect.gen(function* () {
+          yield* seed(store);
+          yield* monitor(store, byCancel!, A, W);
+          yield* monitor(store, byExit!, A, X);
+          yield* cancel(store, byCancel!);
+          yield* exit(store, X);
+          expect(
+            Rec.fromEntries(demonitored(store).map((body) => [body.ref, body.reason])),
+          ).toEqual({
+            [byCancel!]: "canceled",
+            [byExit!]: "watcher_exited",
+          });
         });
-      });
-    }),
+      }),
   );
 });
 
@@ -693,7 +753,9 @@ describe("P33, a client's inbox is not a process's inbox", () => {
         Effect.provide(manager(store, watcher(B))),
       );
       yield* ProcessManager.use((p) => p.monitor("watch:notes", A, from())).pipe(
-        Effect.provide(manager(store, { owner: Owner.cases.brain.make({}), recipient: notesClient(client) })),
+        Effect.provide(
+          manager(store, { owner: Owner.cases.brain.make({}), recipient: notesClient(client) }),
+        ),
       );
       yield* exit(store);
 
@@ -799,7 +861,11 @@ describe("P18 P1, a client session's leave ends its watches", () => {
 
           return Effect.gen(function* () {
             yield* seed(store);
-            const made = watches.map((w, i) => ({ ...w, to: recipientFor(w.to), ref: `watch:${i}` }));
+            const made = watches.map((w, i) => ({
+              ...w,
+              to: recipientFor(w.to),
+              ref: `watch:${i}`,
+            }));
 
             for (const w of made) {
               yield* ProcessManager.use((p) => p.monitor(w.ref, w.target, from())).pipe(
@@ -813,7 +879,9 @@ describe("P18 P1, a client session's leave ends its watches", () => {
               }
             }
 
-            const ends = made.filter((w) => !w.cancel && w.to._tag === "client" && w.to.session === session);
+            const ends = made.filter(
+              (w) => !w.cancel && w.to._tag === "client" && w.to.session === session,
+            );
             const stays = made.filter((w) => !w.cancel && !ends.includes(w));
             seen.ended += ends.length;
             seen.kept += stays.filter((w) => w.to._tag === "client").length;
@@ -822,7 +890,9 @@ describe("P18 P1, a client session's leave ends its watches", () => {
             const before = store.rows();
             yield* leave(store, session);
             const added = store.rows().slice(before.length);
-            expect(store.rows().slice(0, before.length), "leave changed an earlier row").toEqual(before);
+            expect(store.rows().slice(0, before.length), "leave changed an earlier row").toEqual(
+              before,
+            );
             expect(
               added.map((row) => [row._tag, row.by]),
               "leave wrote something other than the brain's demonitored lines",

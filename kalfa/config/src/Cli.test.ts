@@ -23,6 +23,7 @@ import { expect, it } from "@effect/vitest";
 import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Exit, Option, Schema } from "effect";
+
 import {
   CliDraw,
   configSpans,
@@ -161,7 +162,9 @@ it.effect.prop(
           .map((e) => e.spec.name);
 
         expect(out.reason, `${id}: the reason`).toBe("unknown");
-        expect(out.place, `${id}: the repo file at the key's line`).toEqual(filePlace("repo", names.repo, key?.line));
+        expect(out.place, `${id}: the repo file at the key's line`).toEqual(
+          filePlace("repo", names.repo, key?.line),
+        );
         expect(
           unknownTexts(near, key?.spec.name ?? "").map(
             (text) => `${names.repo}, line ${key?.line}: ${text}\n  ${closing(s.app)}`,
@@ -181,7 +184,16 @@ it.effect.prop(
 // C3, `get`
 // ---------------------------------------------------------------------------------------------
 
-type Typed = "declared" | "near1" | "near2" | "far" | "table" | "empty" | "object" | "suggested" | "unsuggested";
+type Typed =
+  | "declared"
+  | "near1"
+  | "near2"
+  | "far"
+  | "table"
+  | "empty"
+  | "object"
+  | "suggested"
+  | "unsuggested";
 
 // Plants: (m) accept a table's name and print its record: red; (m) suggest a name at three edits: red; (y) find by
 // `byName[typed]` on a plain object: `constructor` finds Object's own function, red; (c) print a text value raw: a value
@@ -216,7 +228,9 @@ it.effect.prop(
 
           ended(ran, `get ${e.spec.name}`);
           // One line: the value as JSON, and the line's own break, so no break of a text value spans a second line.
-          expect(ran.stdout, `get ${e.spec.name}: the standard output`).toBe(`${JSON.stringify(e.json)}\n`);
+          expect(ran.stdout, `get ${e.spec.name}: the standard output`).toBe(
+            `${JSON.stringify(e.json)}\n`,
+          );
           expect(ran.stdout.slice(0, -1), `get ${e.spec.name}: one line`).not.toMatch(/[\r\n]/u);
           expect(readJson(ran.stdout), `get ${e.spec.name}: the value`).toEqual(e.json);
           expect(ran.files, `get ${e.spec.name}: no file changed`).toEqual(world.files);
@@ -247,7 +261,10 @@ it.effect.prop(
           const near = nearest(declared, name);
 
           expect(out.reason, `get ${JSON.stringify(name)}: the reason`).toBe("unknown");
-          expect(out.place, `get ${JSON.stringify(name)}: a typed name has no place`).toBeUndefined();
+          expect(
+            out.place,
+            `get ${JSON.stringify(name)}: a typed name has no place`,
+          ).toBeUndefined();
           expect(
             unknownTexts(declared, name).map((text) => `${text}\n  Nothing was read.`),
             `get ${JSON.stringify(name)}: the message`,
@@ -260,8 +277,13 @@ it.effect.prop(
           const unread = yield* run({ ...world, faults: readFaults(s, ROOT) }, ["get", name]);
           const refused = failure(unread);
 
-          expect(refused.reason, `get ${JSON.stringify(name)} with no readable file: the reason`).toBe("unknown");
-          expect(unread.calls, `get ${JSON.stringify(name)}: no call of the file system`).toEqual([]);
+          expect(
+            refused.reason,
+            `get ${JSON.stringify(name)} with no readable file: the reason`,
+          ).toBe("unknown");
+          expect(unread.calls, `get ${JSON.stringify(name)}: no call of the file system`).toEqual(
+            [],
+          );
         }
       }
 
@@ -319,7 +341,11 @@ it.effect.prop(
   { draw: CliDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const reach = new Reach<Written | "home:home" | "home:app-home">([...WRITTEN, "home:home", "home:app-home"]);
+      const reach = new Reach<Written | "home:home" | "home:app-home">([
+        ...WRITTEN,
+        "home:home",
+        "home:app-home",
+      ]);
 
       // The user configuration is at `~/.<app>/<app>.toml` or at `$<APP>_HOME/<app>.toml`: each message names the one it is.
       for (const user of ["home", "app-home"] as const) {
@@ -350,7 +376,12 @@ it.effect.prop(
           value: { readonly text: string; readonly value: unknown },
         ) {
           const e = row(n);
-          const ran = yield* run(world, ["set", e.spec.name, value.text, ...(flag ? ["--file", file] : [])]);
+          const ran = yield* run(world, [
+            "set",
+            e.spec.name,
+            value.text,
+            ...(flag ? ["--file", file] : []),
+          ]);
           const old = world.files[paths[file]] ?? "";
           const expected = yield* SettingGroup.edit(oracle, old, file).set(e.setting, value.value);
 
@@ -380,7 +411,10 @@ it.effect.prop(
           const expected = yield* SettingGroup.edit(oracle, old, "repo").set(debounce, "2 seconds");
 
           ended(ran, "set:window");
-          expect(ran.files, "set:window: the file is the edit's").toEqual({ ...world.files, [paths.repo]: expected });
+          expect(ran.files, "set:window: the file is the edit's").toEqual({
+            ...world.files,
+            [paths.repo]: expected,
+          });
           reach.mark("set:window");
         }
 
@@ -407,12 +441,19 @@ it.effect.prop(
           const e = row(n);
           const text = REFUSED[kind] ?? "";
           const file = flag ?? e.spec.files[0];
-          const ran = yield* run(world, ["set", e.spec.name, text, ...(flag === undefined ? [] : ["--file", flag])]);
+          const ran = yield* run(world, [
+            "set",
+            e.spec.name,
+            text,
+            ...(flag === undefined ? [] : ["--file", flag]),
+          ]);
           const out = failure(ran);
 
           expect(out.reason, `set:invalid ${kind}: the reason`).toBe("invalid");
           // The file is named as the write would name it, and every other message of the run names it: `~/...` or `$<APP>_HOME/...`.
-          expect(out.place, `set:invalid ${kind}: the file, no line`).toEqual(filePlace(file, names[file]));
+          expect(out.place, `set:invalid ${kind}: the file, no line`).toEqual(
+            filePlace(file, names[file]),
+          );
           expect(out.message, `set:invalid ${kind}: opens with the file`).toMatch(
             new RegExp(`^${escaped(names[file])}: `, "u"),
           );
@@ -446,7 +487,12 @@ it.effect.prop(
         }
 
         /** One `remove`: the join's edit of the old text without the key. */
-        const removing = Effect.fnUntraced(function* (id: Written, e: Entry, file: "repo" | "user", flag: boolean) {
+        const removing = Effect.fnUntraced(function* (
+          id: Written,
+          e: Entry,
+          file: "repo" | "user",
+          flag: boolean,
+        ) {
           const ran = yield* run(world, ["remove", e.spec.name, ...(flag ? ["--file", file] : [])]);
           const old = world.files[paths[file]] ?? "";
           const expected = yield* SettingGroup.edit(oracle, old, file).remove(e.setting);
@@ -562,10 +608,15 @@ it.effect.prop(
       const [t0, t1] = [draw.tables[0] ?? "a", draw.tables[1] ?? "b"];
       const [k0, k1] = [draw.keys[0] ?? "c", draw.keys[1] ?? "d"];
       const [w0, w1, w2] = [draw.words[0] ?? "x", draw.words[1] ?? "y", draw.words[2] ?? "z"];
-      const make = (group: string, ...settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(group, ...settings);
+      const make = (group: string, ...settings: ReadonlyArray<Setting.Any>) =>
+        SettingGroup.make(group, ...settings);
 
       /** A join that must stop: it throws an Error, and its message names each of the two settings. */
-      const stops = (id: Joined, groups: ReadonlyArray<ReturnType<typeof make>>, names: ReadonlyArray<string>) => {
+      const stops = (
+        id: Joined,
+        groups: ReadonlyArray<ReturnType<typeof make>>,
+        names: ReadonlyArray<string>,
+      ) => {
         expect(() => config(app, groups, options), `${id}: throws an Error`).toThrow(Error);
 
         for (const name of names) {
@@ -594,10 +645,16 @@ it.effect.prop(
       stops("stop:value-and-table", [make(app, named(own)), make(app, named(table))], [own, table]);
       // The table first, then the value under it: the clash is found whichever of the two is declared first.
       stops("stop:table-and-value", [make(app, named(table)), make(app, named(own))], [own, table]);
-      stops("stop:one-variable", [make(app, named(dashed)), make(app, named(joined))], [dashed, joined]);
+      stops(
+        "stop:one-variable",
+        [make(app, named(dashed)), make(app, named(joined))],
+        [dashed, joined],
+      );
 
       // The app's name is held to the rule of `SettingGroup.make`.
-      expect(() => config(`${app.toUpperCase()}_`, [], options), "stop:bad-app: throws").toThrow(Error);
+      expect(() => config(`${app.toUpperCase()}_`, [], options), "stop:bad-app: throws").toThrow(
+        Error,
+      );
       reach.mark("stop:bad-app");
 
       const shared = named(own);
@@ -606,7 +663,10 @@ it.effect.prop(
       // One field under two tables is two fields: each group yields its own.
       builds("build:one-field", [make(app, named(`${t0}.${k0}`)), make(app, named(`${t1}.${k0}`))]);
       builds("build:empty", []);
-      expect(() => config(app, [make(app)], options), "build:empty: a group with no settings").not.toThrow();
+      expect(
+        () => config(app, [make(app)], options),
+        "build:empty: a group with no settings",
+      ).not.toThrow();
       builds("build:two-live", [
         make(app, named(`${t0}.${k0}`, "int", true)),
         make(app, named(`${t1}.${k1}`, "int", true)),
@@ -628,7 +688,9 @@ it.effect.prop(
   { draw: CliDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const reach = new Reach<ListId | "schema:default" | "schema:repo" | "schema:user" | "reference">([
+      const reach = new Reach<
+        ListId | "schema:default" | "schema:repo" | "schema:user" | "reference"
+      >([
         "plain",
         "shared-live",
         "two-live",
@@ -659,14 +721,18 @@ it.effect.prop(
           const ran = yield* run(world, args);
 
           ended(ran, `${id} ${args.join(" ")}`);
-          expect(ran.stdout, `${id} ${args.join(" ")}: the standard output`).toBe(SettingGroup.jsonSchema(group, file));
+          expect(ran.stdout, `${id} ${args.join(" ")}: the standard output`).toBe(
+            SettingGroup.jsonSchema(group, file),
+          );
           reach.mark(tag);
         }
 
         const reference = yield* run(world, ["reference"]);
 
         ended(reference, `${id} reference`);
-        expect(reference.stdout, `${id} reference: the standard output`).toBe(SettingGroup.reference(group));
+        expect(reference.stdout, `${id} reference: the standard output`).toBe(
+          SettingGroup.reference(group),
+        );
         expect(reference.files, `${id} reference: no file changed`).toEqual(world.files);
         reach.mark(id, "reference");
       }
@@ -800,7 +866,10 @@ const failing = (draw: CliDraw): ReadonlyArray<Fails> => {
     [[0, 1, 2]],
   );
 
-  const lateWorld: World = { ...worldFrom(late, ROOT), env: { ...late.env, [variable(app, last)]: "x" } };
+  const lateWorld: World = {
+    ...worldFrom(late, ROOT),
+    env: { ...late.env, [variable(app, last)]: "x" },
+  };
 
   const stale = scene(draw, [{ kind: "int", source: "repo" }], [[0]], { version: "9.9.9" });
 
@@ -817,11 +886,28 @@ const failing = (draw: CliDraw): ReadonlyArray<Fails> => {
   const typed = oneEdit(nameAt(0));
 
   const kind = LOOSE[(draw.numbers[0] ?? 0) % LOOSE.length];
-  const loose = SettingGroup.make(app, looseSetting(settingName(draw, 0), kind?.schema ?? Schema.String));
+  const loose = SettingGroup.make(
+    app,
+    looseSetting(settingName(draw, 0), kind?.schema ?? Schema.String),
+  );
 
   return [
-    { id: "list:late-fault", sub: "list", world: lateWorld, args: ["list"], found: undefined, typed: undefined },
-    { id: "list:unknown-key", sub: "list", world: unknownWorld, args: ["list"], found: undefined, typed: undefined },
+    {
+      id: "list:late-fault",
+      sub: "list",
+      world: lateWorld,
+      args: ["list"],
+      found: undefined,
+      typed: undefined,
+    },
+    {
+      id: "list:unknown-key",
+      sub: "list",
+      world: unknownWorld,
+      args: ["list"],
+      found: undefined,
+      typed: undefined,
+    },
     {
       id: "list:version",
       sub: "list",
@@ -856,8 +942,22 @@ const failing = (draw: CliDraw): ReadonlyArray<Fails> => {
       found: nameAt(3),
       typed: undefined,
     },
-    { id: "set:invalid", sub: "set", world, args: ["set", nameAt(0), "abc"], found: nameAt(0), typed: undefined },
-    { id: "remove:unknown", sub: "remove", world, args: ["remove", typed], found: undefined, typed },
+    {
+      id: "set:invalid",
+      sub: "set",
+      world,
+      args: ["set", nameAt(0), "abc"],
+      found: nameAt(0),
+      typed: undefined,
+    },
+    {
+      id: "remove:unknown",
+      sub: "remove",
+      world,
+      args: ["remove", typed],
+      found: undefined,
+      typed,
+    },
     {
       id: "remove:scope",
       sub: "remove",
@@ -897,7 +997,8 @@ it.effect.prop(
         if (f.defect === true) {
           // A schema JSON Schema cannot hold is the program's own fault: a defect, with no `SettingsError` beside it.
           expect(
-            Exit.isFailure(ran.exit) && ran.exit.cause.reasons.every((reason) => reason._tag === "Die"),
+            Exit.isFailure(ran.exit) &&
+              ran.exit.cause.reasons.every((reason) => reason._tag === "Die"),
             `${f.id}: a defect`,
           ).toBe(true);
         } else {
@@ -933,7 +1034,9 @@ it.effect.prop(
           // A name that was typed and found no setting is recorded nowhere: no attribute holds it.
           if (f.typed !== undefined) {
             for (const held of span.attributes.values()) {
-              expect(String(held), `${f.id}: a name that is no setting is not recorded`).not.toBe(f.typed);
+              expect(String(held), `${f.id}: a name that is no setting is not recorded`).not.toBe(
+                f.typed,
+              );
             }
           }
         }
@@ -952,7 +1055,12 @@ it.effect.prop(
   { draw: CliDraw },
   ({ draw }) =>
     Effect.gen(function* () {
-      const reach = new Reach<"get" | "list" | "schema" | "reference">(["get", "list", "schema", "reference"]);
+      const reach = new Reach<"get" | "list" | "schema" | "reference">([
+        "get",
+        "list",
+        "schema",
+        "reference",
+      ]);
       const s = writable(draw);
       const world = worldFrom(s, ROOT);
       const name = s.entries[0]?.spec.name ?? "";
@@ -1008,7 +1116,10 @@ it.effect.prop(
       // Files of other folders hold other values of the same settings: the current folder's (as a relative path), the
       // filesystem root's, and the parent folder's.
       const own = repoPath(s, repo);
-      const decoyText = s.repoText.replace(/= (\d+)/gu, (_, digits: string) => `= ${Number(digits) + 1}`);
+      const decoyText = s.repoText.replace(
+        /= (\d+)/gu,
+        (_, digits: string) => `= ${Number(digits) + 1}`,
+      );
       const parent = repo.slice(0, repo.lastIndexOf("/"));
       const relative = `.${s.app}/${s.app}.toml`;
       // A read of `.<app>/<app>.toml` as a relative path is a read of the file system's root folder, so that is its decoy.
@@ -1046,7 +1157,9 @@ it.effect.prop(
       const got = yield* run(decoyed, ["get", first?.spec.name ?? ""]);
 
       ended(got, "get");
-      expect(got.stdout, "get: the folder's own file is read").toBe(`${JSON.stringify(first?.json)}\n`);
+      expect(got.stdout, "get: the folder's own file is read").toBe(
+        `${JSON.stringify(first?.json)}\n`,
+      );
       clean("get", got);
       reach.mark("get");
 
@@ -1057,7 +1170,10 @@ it.effect.prop(
       }
 
       const written = yield* run(decoyed, ["set", e.spec.name, "4242"]);
-      const expected = yield* SettingGroup.edit(oracle, decoyed.files[own] ?? "", "repo").set(e.setting, 4242);
+      const expected = yield* SettingGroup.edit(oracle, decoyed.files[own] ?? "", "repo").set(
+        e.setting,
+        4242,
+      );
 
       ended(written, "set");
       expect(written.files[own], "set: the folder's own file is written").toBe(expected);
@@ -1065,7 +1181,9 @@ it.effect.prop(
       reach.mark("set");
 
       const removed = yield* run(decoyed, ["remove", e.spec.name]);
-      const without = yield* SettingGroup.edit(oracle, decoyed.files[own] ?? "", "repo").remove(e.setting);
+      const without = yield* SettingGroup.edit(oracle, decoyed.files[own] ?? "", "repo").remove(
+        e.setting,
+      );
 
       ended(removed, "remove");
       expect(removed.files[own], "remove: the folder's own file is written").toBe(without);
@@ -1078,7 +1196,10 @@ it.effect.prop(
 
       const bareWorld: World = {
         ...worldFrom(bare, repo),
-        files: { [userPath(bare)]: bare.userText, ...Object.fromEntries(decoys.map((path) => [path, s.repoText])) },
+        files: {
+          [userPath(bare)]: bare.userText,
+          ...Object.fromEntries(decoys.map((path) => [path, s.repoText])),
+        },
       };
 
       const absent = yield* run(bareWorld, ["list"]);
@@ -1121,7 +1242,11 @@ it.effect.prop(
         ["list", ["list"], `${s.app} would not start with these settings.`],
         ["get", ["get", name], `${s.app} would not start with these settings.`],
         ["set", ["set", row(0), "4200"], "The repo configuration was not changed."],
-        ["set", ["set", row(0), "4200", "--file", "user"], "The user configuration was not changed."],
+        [
+          "set",
+          ["set", row(0), "4200", "--file", "user"],
+          "The user configuration was not changed.",
+        ],
         ["remove", ["remove", row(1)], "The user configuration was not changed."],
         ["remove", ["remove", row(0), "--file", "repo"], "The repo configuration was not changed."],
       ];
@@ -1131,14 +1256,20 @@ it.effect.prop(
         const out = failure(ran);
 
         expect(out.reason, `${args.join(" ")}: the reason`).toBe("read");
-        expect(out.place, `${args.join(" ")}: the variable the environment did not answer for`).toEqual(
-          Diagnostic.Place.cases.environment.make({ name: home }),
-        );
         expect(
-          out.message.startsWith(`${home} could not be read, because the environment did not answer.`),
+          out.place,
+          `${args.join(" ")}: the variable the environment did not answer for`,
+        ).toEqual(Diagnostic.Place.cases.environment.make({ name: home }));
+        expect(
+          out.message.startsWith(
+            `${home} could not be read, because the environment did not answer.`,
+          ),
           `${args.join(" ")}: names ${home}: ${out.message}`,
         ).toBe(true);
-        expect(out.message.endsWith(closing), `${args.join(" ")}: ends ${closing}: ${out.message}`).toBe(true);
+        expect(
+          out.message.endsWith(closing),
+          `${args.join(" ")}: ends ${closing}: ${out.message}`,
+        ).toBe(true);
         expect(ran.stdout, `${args.join(" ")}: nothing is printed`).toBe("");
         expect(ran.files, `${args.join(" ")}: no file changed`).toEqual(world.files);
         reach.mark(id);

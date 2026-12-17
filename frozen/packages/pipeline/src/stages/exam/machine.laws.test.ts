@@ -10,7 +10,16 @@ import type { MsgOf } from "@kampus/fabrika-old";
 import { noSpend } from "@kampus/fabrika-old/agents/claude";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Exam, type ExamAsk, type ExamCmd, exam, examSub, landExam, ruleFiles } from "./machine.ts";
+
+import {
+  type Exam,
+  type ExamAsk,
+  type ExamCmd,
+  exam,
+  examSub,
+  landExam,
+  ruleFiles,
+} from "./machine.ts";
 
 // The exam step's laws on its real reducer, from its real `init`, each seen to fail on a planted
 // mistake. Today's version.
@@ -31,7 +40,9 @@ const ask = (paths: readonly string[]): ExamAsk => ({
 
 const LAND = landExam({ ticket: "o/r#1", number: 1, base: "b", files: [], intent: "i" });
 
-const output = (paths: readonly string[]) => ({ files: paths.map((path) => ({ path, text: "t" })) });
+const output = (paths: readonly string[]) => ({
+  files: paths.map((path) => ({ path, text: "t" })),
+});
 
 const arbs: MsgArbitraryTable<Msg> = {
   start: arbRecordMsg("start", {
@@ -231,7 +242,8 @@ const redoOf = (a: ExamAsk): Redo | undefined => (a as { readonly redo?: Redo })
 const EXAM_HEAD = "3".repeat(40);
 const WHY = ["e1: the rule turns on no-floating-promises in `src/` only", "checks: lint"];
 
-const redo = (paths: readonly string[]): ExamAsk => ({ ...ask(paths), redo: { head: EXAM_HEAD, why: WHY } }) as ExamAsk;
+const redo = (paths: readonly string[]): ExamAsk =>
+  ({ ...ask(paths), redo: { head: EXAM_HEAD, why: WHY } }) as ExamAsk;
 
 const redoArbs: MsgArbitraryTable<Msg> = {
   ...arbs,
@@ -276,7 +288,10 @@ const redoSaysWhy = ({ prev, msg, next }: ExamStep) => {
 
 describe("a redo", () => {
   it("keeps its head and findings on the ask it holds", () => {
-    const [s] = exam.update.start({ phase: "idle" }, { type: "start", ask: redo([RULE]), key: "k" });
+    const [s] = exam.update.start(
+      { phase: "idle" },
+      { type: "start", ask: redo([RULE]), key: "k" },
+    );
     expect(s.phase === "idle" ? undefined : redoOf(s.ask)).toEqual({ head: EXAM_HEAD, why: WHY });
   });
 
@@ -296,9 +311,11 @@ describe("a redo", () => {
     expect(promptFor(ask([RULE]))).not.toContain("sent back");
   });
 
-  it("lands only what the plan listed, as the first writing does", () => checkRedo(exam, landsOnlyWhatIsListed));
+  it("lands only what the plan listed, as the first writing does", () =>
+    checkRedo(exam, landsOnlyWhatIsListed));
 
-  it("asks the person when it lands, as the first writing does", () => checkRedo(exam, asksThePerson));
+  it("asks the person when it lands, as the first writing does", () =>
+    checkRedo(exam, asksThePerson));
 
   it("that law catches its plant: start drops the redo", () => {
     const planted = plant({

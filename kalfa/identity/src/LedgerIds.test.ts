@@ -4,6 +4,7 @@ import { expect, it } from "@effect/vitest";
 import { child, EntryId, EntryName, RemoteLedger } from "@kalfa/ledger";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Context, Effect, Layer } from "effect";
+
 import * as Change from "./Change.ts";
 import { sceneTexture } from "./History.test-support.ts";
 import { Revision } from "./Ids.ts";
@@ -48,7 +49,8 @@ const parentOf = (signed: Signed): string => {
   }
 };
 
-const expectedId = (signed: Signed, tag: string): EntryId => child(EntryName.make(tag), EntryId.make(parentOf(signed)));
+const expectedId = (signed: Signed, tag: string): EntryId =>
+  child(EntryName.make(tag), EntryId.make(parentOf(signed)));
 
 // LG1. Plant: `joined` uses the bare `agent.id` (c: `left:<id>` meets the leave's id); `linked` built from the account alone (r: the relink meets the first
 // link); ids joined by hand as `${tag}:${parent}` (l: no EntryId past 255); the id takes `keptAt` (s).
@@ -61,11 +63,14 @@ it.effect.prop(
 
       for (const walk of walksFor(scene, draw)) {
         // A ledger with no admission: the id is the log's, and the door decides what is kept.
-        const context = yield* Layer.build(MembershipLedger.layer.pipe(Layer.provideMerge(MemoryLedger.layer())));
+        const context = yield* Layer.build(
+          MembershipLedger.layer.pipe(Layer.provideMerge(MemoryLedger.layer())),
+        );
         const log = Context.get(context, MembershipLog);
         const remote = Context.get(context, RemoteLedger);
         let held = Held.empty;
-        const kept: Array<{ readonly id: EntryId; readonly tag: string; readonly signed: Signed }> = [];
+        const kept: Array<{ readonly id: EntryId; readonly tag: string; readonly signed: Signed }> =
+          [];
 
         for (const [index, value] of walk.values.entries()) {
           const [answer, next] = doorStep(held, value);
@@ -75,7 +80,10 @@ it.effect.prop(
           }
 
           // (s): every second value goes at another time with no stamp; the id must not change with them.
-          const sent = index % 2 === 0 ? new Kept({ signed: value.signed, keptAt: value.keptAt + 1 + index }) : value;
+          const sent =
+            index % 2 === 0
+              ? new Kept({ signed: value.signed, keptAt: value.keptAt + 1 + index })
+              : value;
 
           yield* log.append(sent, Revision.make(held.revision));
           held = next;
@@ -93,15 +101,22 @@ it.effect.prop(
           entries.map((entry) => entry.id),
           `${walk.name}: each entry under the table's id`,
         ).toEqual(kept.map((each) => each.id));
-        expect(new Set(entries.map((entry) => entry.id)).size, `${walk.name}: no two kept changes share an id`).toBe(
-          entries.length,
-        );
+        expect(
+          new Set(entries.map((entry) => entry.id)).size,
+          `${walk.name}: no two kept changes share an id`,
+        ).toBe(entries.length);
 
         if (walk.name === "agents") {
           const ids = kept.filter((each) => each.tag === "joined").map((each) => each.id);
 
-          expect(ids.filter((id) => id.startsWith("joined:left:")).length, "(c) a caller's id like left:<id>").toBe(1);
-          expect(ids.filter((id) => id.startsWith("joined.h:")).length, "(l) a 250 to 255 character id").toBe(1);
+          expect(
+            ids.filter((id) => id.startsWith("joined:left:")).length,
+            "(c) a caller's id like left:<id>",
+          ).toBe(1);
+          expect(
+            ids.filter((id) => id.startsWith("joined.h:")).length,
+            "(l) a 250 to 255 character id",
+          ).toBe(1);
           expect(
             kept.some((each) => each.tag === "left"),
             "the agent with the plain id leaves",
@@ -113,7 +128,10 @@ it.effect.prop(
             .filter((each) => each.tag === "linked")
             .map((each) => each.id.split(":").slice(-2).join(":"));
 
-          expect(new Set(accounts).size < accounts.length, "(r) an account linked twice, by two keys").toBe(true);
+          expect(
+            new Set(accounts).size < accounts.length,
+            "(r) an account linked twice, by two keys",
+          ).toBe(true);
         }
       }
 

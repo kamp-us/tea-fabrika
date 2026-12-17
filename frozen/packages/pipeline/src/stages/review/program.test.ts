@@ -17,6 +17,7 @@ import {
 import type { Spend } from "@kampus/fabrika-old/agents/claude";
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { codeHostOn } from "../../code-host-github.ts";
 import { type CriteriaRecord, memoryRecord } from "../../criteria/record.ts";
 import { criterionId } from "../../ids.ts";
@@ -28,7 +29,14 @@ import { keyOf, type Passed, shipProgram } from "../ship/program.ts";
 import type { Brief } from "./gate.ts";
 import { checked, launch, planOf } from "./launch.ts";
 import { createReview, type Review } from "./machine.ts";
-import { askOf, createReviewProgram, type Filed, type Reviewed, ReviewTarget, reviewProgram } from "./program.ts";
+import {
+  askOf,
+  createReviewProgram,
+  type Filed,
+  type Reviewed,
+  ReviewTarget,
+  reviewProgram,
+} from "./program.ts";
 import { HEADINGS } from "./render.ts";
 import type { Drafted } from "./reviewer.ts";
 import {
@@ -77,7 +85,9 @@ const passing = (brief: Brief): Form => ({
 const failing = (brief: Brief): Form => ({
   ...passing(brief),
   rows: passing(brief).rows.map((row) =>
-    row.id === C4 ? { id: C4, grade: "fail" as const, where: [], says: "The reference page does not name it." } : row,
+    row.id === C4
+      ? { id: C4, grade: "fail" as const, where: [], says: "The reference page does not name it." }
+      : row,
   ),
   findings: [
     {
@@ -329,7 +339,12 @@ describe("upstream | review | ship: the user's job", () => {
           const found = ear<Look>();
           const verdicts = ear<Reviewed>();
           const notes = ear<Filed>();
-          const ship = yield* start(shipProgram, { mode: "read" }, { found: found.hear }, kept("ship:test"));
+          const ship = yield* start(
+            shipProgram,
+            { mode: "read" },
+            { found: found.hear },
+            kept("ship:test"),
+          );
 
           if (ship.kind !== "running") {
             return yield* Effect.die("ship did not start");
@@ -416,7 +431,9 @@ describe("upstream | review | ship: the user's job", () => {
 
       // The note: filed twice by the agent, kept once, both calls heard "taken".
       expect(seen.heard).toEqual(["taken", "taken"]);
-      const noted = seen.states.find((s) => s.phase === "reviewing" && s.brief.pr === url(11) && s.notes.length > 0);
+      const noted = seen.states.find(
+        (s) => s.phase === "reviewing" && s.brief.pr === url(11) && s.notes.length > 0,
+      );
       expect(noted).toMatchObject({ phase: "reviewing", notes: [{ note: NOTE }] });
       expect(seen.verdicts[0]?.notes).toEqual([
         { id: expect.stringMatching(/^note-[0-9a-f]{8}$/), ...NOTE, state: "kept" },
@@ -428,15 +445,28 @@ describe("upstream | review | ship: the user's job", () => {
       }
 
       // Each criterion is met or open, nothing else.
-      expect(seen.verdicts[0]?.criteria.map((c) => c.state)).toEqual(["met", "met", "met", "met", "met"]);
+      expect(seen.verdicts[0]?.criteria.map((c) => c.state)).toEqual([
+        "met",
+        "met",
+        "met",
+        "met",
+        "met",
+      ]);
       expect(
-        seen.verdicts[2]?.criteria.filter((c) => c.state === "open").map((c) => (c.from === "ticket" ? c.id : c.from)),
+        seen.verdicts[2]?.criteria
+          .filter((c) => c.state === "open")
+          .map((c) => (c.from === "ticket" ? c.id : c.from)),
       ).toEqual(["c4"]);
     }
 
-    const plain = (seen: (typeof runs)[number]) => JSON.stringify({ ...seen, states: seen.states.length });
-    expect(plain(runs[1] as (typeof runs)[number])).toEqual(plain(runs[0] as (typeof runs)[number]));
-    expect(plain(runs[2] as (typeof runs)[number])).toEqual(plain(runs[0] as (typeof runs)[number]));
+    const plain = (seen: (typeof runs)[number]) =>
+      JSON.stringify({ ...seen, states: seen.states.length });
+    expect(plain(runs[1] as (typeof runs)[number])).toEqual(
+      plain(runs[0] as (typeof runs)[number]),
+    );
+    expect(plain(runs[2] as (typeof runs)[number])).toEqual(
+      plain(runs[0] as (typeof runs)[number]),
+    );
   });
 
   it("an output of review's that is not a pull request's url does not fit ship's `pr`: the pipe starts nothing", async () => {
@@ -491,7 +521,9 @@ describe("the review program, one pull request at a time", () => {
       url: PR,
     });
     const { verdict, passed } = await seen;
-    expect(verdict.criteria.slice(0, 5).every((c) => c.state === "met" && c.from === "ticket")).toBe(true);
+    expect(
+      verdict.criteria.slice(0, 5).every((c) => c.state === "met" && c.from === "ticket"),
+    ).toBe(true);
     expect(verdict.criteria[5]).not.toHaveProperty("id");
     expect(verdict.criteria[5]).toMatchObject({
       from: "review",
@@ -537,7 +569,8 @@ describe("the review program, one pull request at a time", () => {
         const during = yield* run.machines.review.changes.pipe(
           // The note in the state, and the Act that filed it answered: all while the agent is still at work.
           Stream.filter(
-            (s): s is Review => s !== null && s.phase === "reviewing" && s.notes.some((n) => n.state === "kept"),
+            (s): s is Review =>
+              s !== null && s.phase === "reviewing" && s.notes.some((n) => n.state === "kept"),
           ),
           Stream.take(1),
           Stream.runCollect,
@@ -546,9 +579,15 @@ describe("the review program, one pull request at a time", () => {
         yield* Deferred.succeed(release, undefined);
         yield* run.ended;
         return { during: [...during][0], verdictsBefore, verdict: verdicts.values[0] };
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(recordedHost(gh), reviewer.layer, memoryRecord().layer))),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(recordedHost(gh), reviewer.layer, memoryRecord().layer)),
+      ),
     );
-    expect(seen.during).toMatchObject({ phase: "reviewing", notes: [{ note: NOTE, state: "kept" }] });
+    expect(seen.during).toMatchObject({
+      phase: "reviewing",
+      notes: [{ note: NOTE, state: "kept" }],
+    });
     expect(seen.verdictsBefore).toBe(0);
     expect(seen.verdict?.notes).toHaveLength(1);
   });
@@ -589,7 +628,9 @@ describe("the review program, one pull request at a time", () => {
     const unseen = (brief: Brief): Form => ({
       ...passing(brief),
       rows: passing(brief).rows.map((row) =>
-        row.id === C1 ? { id: C1, grade: "unseen" as const, says: "The fixture run is elsewhere." } : row,
+        row.id === C1
+          ? { id: C1, grade: "unseen" as const, says: "The fixture run is elsewhere." }
+          : row,
       ),
     });
     const { verdict } = await reviewOn("final", drafts(unseen)).seen;
@@ -602,7 +643,10 @@ describe("the review program, one pull request at a time", () => {
 
   it("is done in part when the change owes a review this stage does not do", async () => {
     const files = JSON.stringify({
-      files: [{ filename: "packages/code-graph/src/api/cli.ts" }, { filename: ".github/workflows/build.yaml" }],
+      files: [
+        { filename: "packages/code-graph/src/api/cli.ts" },
+        { filename: ".github/workflows/build.yaml" },
+      ],
     });
     const { verdict } = await reviewOn("final", drafts(passing), { answers: { files } }).seen;
     expect(verdict.name).toBe("done:part");
@@ -669,7 +713,10 @@ describe("the review program, one pull request at a time", () => {
         Object.assign(check, { status: "IN_PROGRESS", conclusion: null });
       }
     });
-    const pending = codeHostOn(recordedGh("final", { change: running }).gh, { own: [], reviewers: [] });
+    const pending = codeHostOn(recordedGh("final", { change: running }).gh, {
+      own: [],
+      reviewers: [],
+    });
     const green = codeHostOn(recordedGh("final").gh, { own: [], reviewers: [] });
     let reads = 0;
     const host = Layer.succeed(CodeHost, {
@@ -678,7 +725,10 @@ describe("the review program, one pull request at a time", () => {
       checksSettled: () => Stream.make(undefined),
     });
     const reviewer = scriptedReviewer(drafts(passing));
-    const seen = await reviewAll([`${PR}/commits/${HEADS.final}`], Layer.mergeAll(host, reviewer.layer));
+    const seen = await reviewAll(
+      [`${PR}/commits/${HEADS.final}`],
+      Layer.mergeAll(host, reviewer.layer),
+    );
     expect(seen.phases).toEqual(["idle", "gathering", "waiting", "gathering", "reviewing", "over"]);
     expect(seen.verdicts[0]?.name).toBe("done");
   });
@@ -696,7 +746,11 @@ describe("the review program, one pull request at a time", () => {
     });
     const reviewer = scriptedReviewer(never);
     const hasty = createReviewProgram(createReview({ waits: { checksMs: 5 } }));
-    const seen = await reviewAll([`${PR}/commits/${HEADS.final}`], Layer.mergeAll(host, reviewer.layer), hasty);
+    const seen = await reviewAll(
+      [`${PR}/commits/${HEADS.final}`],
+      Layer.mergeAll(host, reviewer.layer),
+      hasty,
+    );
     expect(seen.verdicts[0]?.name).toBe("stuck:checks_stuck");
     expect(reviewer.briefs).toEqual([]);
   });
@@ -758,7 +812,10 @@ describe("killed (kill -9) while the reviewer works, and started again", () => {
         }
 
         return yield* body(started, { notes, verdicts });
-      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(recordedHost(gh), reviewer.layer, memoryRecord().layer))),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(recordedHost(gh), reviewer.layer, memoryRecord().layer)),
+      ),
     );
     return { seen, calls };
   };
@@ -856,7 +913,8 @@ const worldOf = (log: string[], alive: () => boolean, world: World) => {
         : Stream.make({ reading: "landed" as const, commit: `merged-${pr.slice(-2)}` }),
   });
   const writes = Layer.succeed(CodeHostWrites, {
-    enqueue: (ready) => Effect.sync(() => note(`enqueue ${ready.pr}`)).pipe(Effect.as("queued" as const)),
+    enqueue: (ready) =>
+      Effect.sync(() => note(`enqueue ${ready.pr}`)).pipe(Effect.as("queued" as const)),
     merge: () => Effect.die("this repository has a merge queue"),
     rerunChecks: () => Effect.succeed([]),
   });
@@ -1118,7 +1176,8 @@ describe("review | ship: review says `passed` again after ship has finished that
     const slow = gate();
     const one = lifeOn(disk, log, {
       apart: true,
-      reviewWrites: (key) => (key?.includes("/machine/queue/") === true ? slow.before() : Effect.void),
+      reviewWrites: (key) =>
+        key?.includes("/machine/queue/") === true ? slow.before() : Effect.void,
       onVerdict: (v) => {
         if (v.pr === url(14)) {
           slow.arm();
@@ -1159,7 +1218,9 @@ describe("review | ship: review says `passed` again after ship has finished that
     // GitHub was not read for it again, and it was said shipped again, as an ask told twice is.
     expect(times(`facts ${url(14)}`, from)).toBe(0);
     expect(said).toEqual([url(14), url(15)]);
-    expect(await keptIds(life.ship, "ship:kill", "ship")).toEqual(THREE.map((pr) => keyOf({ pr, head: HEADS.final })));
+    expect(await keptIds(life.ship, "ship:kill", "ship")).toEqual(
+      THREE.map((pr) => keyOf({ pr, head: HEADS.final })),
+    );
   });
 
   it("#14 told to review again, at the same head, after ship has finished it: it is put in the merge queue once", async () => {
@@ -1340,7 +1401,8 @@ describe("review | ship, killed at every write in turn (experiment 75d): the use
         writes.push(labelOf(key));
         const pr = THREE.find((p) => key?.includes(encodeURIComponent(p)) === true);
         // Its first write since its enqueue, which was the last thing to happen in the world.
-        const first = pr !== undefined && log.at(-1) === `enqueue ${pr}` && wroteAt.get(pr) !== log.length;
+        const first =
+          pr !== undefined && log.at(-1) === `enqueue ${pr}` && wroteAt.get(pr) !== log.length;
 
         if (pr !== undefined) {
           wroteAt.set(pr, log.length);
@@ -1358,7 +1420,12 @@ describe("review | ship, killed at every write in turn (experiment 75d): the use
     life = lifeOn(disk, log, { apart, reviewWrites: count, shipWrites: count });
     await life.go(({ review, ship }) =>
       Deferred.await(killed).pipe(
-        Effect.raceFirst(Effect.all([review.run.ended, ship.run.ended], { discard: true, concurrency: "unbounded" })),
+        Effect.raceFirst(
+          Effect.all([review.run.ended, ship.run.ended], {
+            discard: true,
+            concurrency: "unbounded",
+          }),
+        ),
       ),
     );
 
@@ -1408,7 +1475,10 @@ describe("review | ship, killed at every write in turn (experiment 75d): the use
       }
 
       console.log(
-        [`kill before write  (${apart ? "apart" : "one storage"})  enqueued #11 #14 #15`, ...rows].join("\n"),
+        [
+          `kill before write  (${apart ? "apart" : "one storage"})  enqueued #11 #14 #15`,
+          ...rows,
+        ].join("\n"),
       );
       expect(wrong).toEqual([]);
     },

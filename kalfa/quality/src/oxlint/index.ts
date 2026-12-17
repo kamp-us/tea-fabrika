@@ -4,6 +4,7 @@
  * `"jsPlugins": ["@kalfa/quality/oxlint"]`.
  */
 import type { Plugin } from "@oxlint/plugins";
+
 import { effectFunctions } from "./effect-functions.ts";
 import { noCauseSquash } from "./no-cause-squash.ts";
 import { noContextTag } from "./no-context-tag.ts";

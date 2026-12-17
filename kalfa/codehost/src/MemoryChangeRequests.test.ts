@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Redacted, Result } from "effect";
+
 import { changeScene, changeWorld } from "./ChangeRequest.test-support.ts";
 import * as ChangeRequest from "./ChangeRequest.ts";
 import { readChange } from "./ChangeRequestTest.test-support.ts";
@@ -52,7 +53,9 @@ it.effect.prop(
       });
       yield* Effect.gen(function* () {
         const result = yield* Effect.result(ChangeRequests.open(world.repository, ask));
-        expect(Result.getFailure(result)).toMatchObject({ value: { _tag: "HostRefused", reason: "denied" } });
+        expect(Result.getFailure(result)).toMatchObject({
+          value: { _tag: "HostRefused", reason: "denied" },
+        });
         expect(yield* MemoryHost.get).toBe(exhausted);
       }).pipe(Effect.provide(MemoryHost.layer(exhausted, withMost(1000))));
     }),
@@ -101,7 +104,9 @@ it.effect.prop(
         for (const each of [world.draft, world.open]) {
           yield* MemoryHost.markMerged(each.id, world.mergedAs);
           expect(yield* readChange(each.id)).toEqual(
-            Option.some(new ChangeRequest.Merged({ ...each, _tag: "Merged", mergedAs: world.mergedAs })),
+            Option.some(
+              new ChangeRequest.Merged({ ...each, _tag: "Merged", mergedAs: world.mergedAs }),
+            ),
           );
           const close = yield* Effect.result(ChangeRequests.close(each.id, world.note));
           expect(Result.getFailure(close)).toMatchObject({ value: { _tag: "ChangeRequestEnded" } });
@@ -113,7 +118,9 @@ it.effect.prop(
         ] as const) {
           const before = yield* MemoryHost.get;
           const result = yield* Effect.result(MemoryHost.markMerged(id, world.baseCommit));
-          expect(Result.getFailure(result)).toEqual(Option.some(new MemoryHost.BadHost({ reason })));
+          expect(Result.getFailure(result)).toEqual(
+            Option.some(new MemoryHost.BadHost({ reason })),
+          );
           expect(yield* MemoryHost.get).toBe(before);
         }
         expect(yield* readChange(world.remote.id)).toEqual(Option.some(world.remote));

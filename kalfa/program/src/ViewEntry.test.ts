@@ -2,13 +2,30 @@
 // `ViewPrograms.test-support.ts`, whose output has a `DateTimeUtc`, so its JSON form is not its value.
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Effect, Result, Schema } from "effect";
+
 import * as ProgramView from "./view.ts";
-import { Board, board, boardJson, boards, check, deliveryIds, pick } from "./ViewPrograms.test-support.ts";
+import {
+  Board,
+  board,
+  boardJson,
+  boards,
+  check,
+  deliveryIds,
+  pick,
+} from "./ViewPrograms.test-support.ts";
 
 const view = ProgramView.define(board, { render: () => null });
 
 /** (e) The kinds of output entry body a page may hear. */
-const KINDS = ["shown", "unfit", "bad-answers", "refused", "bad-refused", "unknown-tag", "null"] as const;
+const KINDS = [
+  "shown",
+  "unfit",
+  "bad-answers",
+  "refused",
+  "bad-refused",
+  "unknown-tag",
+  "null",
+] as const;
 
 type Kind = (typeof KINDS)[number];
 
@@ -23,8 +40,16 @@ const bodies = Arbitrary.all({
   Arbitrary.map((drawn) => {
     const bodyOf: Record<Kind, unknown> = {
       shown: { _tag: "shown", answers: drawn.answers, value: boardJson(drawn.value) },
-      unfit: { _tag: "shown", answers: drawn.answers, value: { columns: "none", drawn: "not a date" } },
-      "bad-answers": { _tag: "shown", answers: [...drawn.answers, "has a space"], value: boardJson(drawn.value) },
+      unfit: {
+        _tag: "shown",
+        answers: drawn.answers,
+        value: { columns: "none", drawn: "not a date" },
+      },
+      "bad-answers": {
+        _tag: "shown",
+        answers: [...drawn.answers, "has a space"],
+        value: boardJson(drawn.value),
+      },
       refused: { _tag: "refused", answers: drawn.one, error: drawn.error },
       "bad-refused": { _tag: "refused", answers: `${drawn.one} with a space`, error: drawn.error },
       "unknown-tag": { _tag: "drawn", answers: drawn.answers, value: boardJson(drawn.value) },
@@ -49,12 +74,14 @@ it.effect.prop(
         const heard = Result.getOrThrow(read);
 
         expect(heard._tag, "a shown entry").toBe("shown");
-        expect(heard._tag === "shown" && Schema.is(Board)(heard.value), "the value is a board, its date a date").toBe(
-          true,
-        );
-        expect(heard._tag === "shown" && boardJson(heard.value), "the value is the board drawn").toEqual(
-          boardJson(drawn.value),
-        );
+        expect(
+          heard._tag === "shown" && Schema.is(Board)(heard.value),
+          "the value is a board, its date a date",
+        ).toBe(true);
+        expect(
+          heard._tag === "shown" && boardJson(heard.value),
+          "the value is the board drawn",
+        ).toEqual(boardJson(drawn.value));
         expect(heard.answers, "the ids it answers").toEqual(drawn.answers);
       } else if (drawn.kind === "refused") {
         expect(Result.getOrThrow(read), "a refused entry is itself").toEqual(drawn.body);
@@ -62,9 +89,10 @@ it.effect.prop(
         expect(Result.isFailure(read), `${drawn.kind}: a failure`).toBe(true);
       }
 
-      expect(Schema.encodeSync(view.data)(drawn.value), "data encodes a board to its JSON form").toEqual(
-        boardJson(drawn.value),
-      );
+      expect(
+        Schema.encodeSync(view.data)(drawn.value),
+        "data encodes a board to its JSON form",
+      ).toEqual(boardJson(drawn.value));
       expect(
         boardJson(Schema.decodeUnknownSync(view.data)(boardJson(drawn.value))),
         "data decodes the JSON form back",

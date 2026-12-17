@@ -3,6 +3,7 @@
 // to F3, F6) read a write, a writer and every value a layer adds through these, as a program that forged its way to the
 // value would. What such a program could try to change of it, the moves the freeze laws make, is in `Moves.test-support.ts`.
 import { Context, Effect, Exit, Layer, Option, Result } from "effect";
+
 import { withMost } from "./CodeHost.test-support.ts";
 import * as CodeHost from "./CodeHost.ts";
 import type { CommentSeed } from "./Comment.test-support.ts";
@@ -23,7 +24,8 @@ const isObject = (value: unknown): value is object =>
   (typeof value === "object" && value !== null) || typeof value === "function";
 
 /** The label of a key: its name, or a symbol's description. */
-const labelOf = (key: PropertyKey): string => (typeof key === "symbol" ? key.toString() : String(key));
+const labelOf = (key: PropertyKey): string =>
+  typeof key === "symbol" ? key.toString() : String(key);
 
 /** What reading `key` on `holder` gives, a getter run on the holder itself; a getter that throws gives its error. */
 const readOf = (holder: object, key: PropertyKey): unknown => {
@@ -60,7 +62,8 @@ const reachable = (value: unknown): ReadonlyArray<Reached> => {
   }
 
   const made = readOf(value, "constructor");
-  const statics = typeof made === "function" && made !== Object ? walk(made, Function.prototype, "static ") : [];
+  const statics =
+    typeof made === "function" && made !== Object ? walk(made, Function.prototype, "static ") : [];
 
   return [...walk(value, Object.prototype, ""), ...statics];
 };
@@ -75,7 +78,8 @@ export const labels = (value: unknown): ReadonlyArray<string> =>
  * Whether a reached value is an Effect, typed as one that needs nothing: the probe runs it in the law's own context, so a requirement that
  * context lacks dies, and `Effect.exit` keeps that as the run's end like any failure.
  */
-const isRunnable = (value: unknown): value is Effect.Effect<unknown, unknown> => Effect.isEffect(value);
+const isRunnable = (value: unknown): value is Effect.Effect<unknown, unknown> =>
+  Effect.isEffect(value);
 
 /** A call of `held` on `holder` with `args`; a call that throws gives nothing to run. */
 const called = (holder: unknown, held: unknown, args: ReadonlyArray<unknown>): unknown => {
@@ -94,7 +98,11 @@ const called = (holder: unknown, held: unknown, args: ReadonlyArray<unknown>): u
  * What a program gets of a reached value: the value itself, or a function's call with `args` and with the value first and then `args` (so
  * a static that reads what a value holds is called with that value). A call that gives a function is called once more, with `args`.
  */
-const givenAll = (value: unknown, each: Reached, args: ReadonlyArray<unknown>): ReadonlyArray<unknown> => {
+const givenAll = (
+  value: unknown,
+  each: Reached,
+  args: ReadonlyArray<unknown>,
+): ReadonlyArray<unknown> => {
   if (typeof each.value !== "function") {
     return [each.value];
   }
@@ -110,7 +118,10 @@ const givenAll = (value: unknown, each: Reached, args: ReadonlyArray<unknown>): 
  * Calls every function `value` reaches but `constructor`, its statics included, as `givenAll` says, and runs each Effect a call gives and
  * each Effect a key holds, to its end. Answers the labels of the keys that gave an Effect: a key that gives none is no way to a host.
  */
-export const probe = (value: unknown, args: ReadonlyArray<unknown>): Effect.Effect<ReadonlyArray<string>> =>
+export const probe = (
+  value: unknown,
+  args: ReadonlyArray<unknown>,
+): Effect.Effect<ReadonlyArray<string>> =>
   Effect.gen(function* () {
     const ran: Array<string> = [];
 
@@ -135,10 +146,14 @@ export const probe = (value: unknown, args: ReadonlyArray<unknown>): Effect.Effe
 // ---------------------------------------------------------------------------------------------------------
 
 /** A service a forger declared by hand under the key of the commit writer, with none of the package's classes. */
-class ForgedCommits extends Context.Service<ForgedCommits, unknown>()("@kalfa/codehost/CommitWriter") {}
+class ForgedCommits extends Context.Service<ForgedCommits, unknown>()(
+  "@kalfa/codehost/CommitWriter",
+) {}
 
 /** The same, under the key of the comment writer. */
-class ForgedComments extends Context.Service<ForgedComments, unknown>()("@kalfa/codehost/CommentWriter") {}
+class ForgedComments extends Context.Service<ForgedComments, unknown>()(
+  "@kalfa/codehost/CommentWriter",
+) {}
 
 /** The keys an older shape of this package gave its write services: none is in a context now. */
 const OLD_KEYS = ["@kalfa/codehost/Writer", "@kalfa/codehost/Commits", "@kalfa/codehost/Comments"];
@@ -189,7 +204,8 @@ export const seeded = (seed: Seed): MemoryHost.Host =>
     );
 
     return branches.reduce(
-      (each, [branch, at]) => Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
+      (each, [branch, at]) =>
+        Result.getOrThrow(MemoryHost.point(each, repository, branch, Option.some(at))),
       held,
     );
   }, MemoryHost.empty);
@@ -198,7 +214,10 @@ export const seeded = (seed: Seed): MemoryHost.Host =>
 export const commentHost = (seed: CommentSeed): MemoryHost.Host =>
   seed.issues.reduce(
     (host, id) => Result.getOrThrow(MemoryHost.file(host, openIssue(id))),
-    seed.changeRequests.reduce((host, each) => Result.getOrThrow(MemoryHost.add(host, each)), MemoryHost.empty),
+    seed.changeRequests.reduce(
+      (host, each) => Result.getOrThrow(MemoryHost.add(host, each)),
+      MemoryHost.empty,
+    ),
   );
 
 /** What a recorder keeps of a write before its answer. */
@@ -236,7 +255,9 @@ export const recordingComments = (
   );
 
 /** The same over the commit writer. */
-const recordingCommits = (seen: Array<Recorded>): Layer.Layer<CodeHost.CommitWriter, never, CodeHost.CommitWriter> =>
+const recordingCommits = (
+  seen: Array<Recorded>,
+): Layer.Layer<CodeHost.CommitWriter, never, CodeHost.CommitWriter> =>
   Layer.effect(
     CodeHost.CommitWriter,
     Effect.gen(function* () {

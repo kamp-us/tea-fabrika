@@ -1,9 +1,11 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Effect, Layer, Schema } from "effect";
 import { KeyValueStore } from "effect/persistence";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { fileStorage } from "./storage-node.ts";
 import { memoryStorage, RunRecord, type Storage, storageOf } from "./storage.ts";
 
@@ -70,10 +72,12 @@ describe.each(kinds)("storage %s", (_, place) => {
 
     const next = await go(open().open("ship:r1", null));
     const listed = await go(next.list("ship", N));
-    expect(listed.map((l) => (l.kind === "kept" ? [l.id, l.state] : [l.id, l.why])).sort()).toEqual([
-      ["other", { n: 2 }],
-      ["r1/1/issue/ship", { n: 1 }],
-    ]);
+    expect(listed.map((l) => (l.kind === "kept" ? [l.id, l.state] : [l.id, l.why])).sort()).toEqual(
+      [
+        ["other", { n: 2 }],
+        ["r1/1/issue/ship", { n: 1 }],
+      ],
+    );
     expect(await next.store("ship", "r1/1/issue/ship", N).load()).toEqual({ n: 1 });
     expect(await go(next.read("ship", "nothing", N))).toBeNull();
     const r3 = await go(open().open("ship:r3", null));
@@ -209,7 +213,9 @@ describe.each(kinds)("storage %s", (_, place) => {
       closed: [],
       machines: [{ machine: "ship", id: "bare", until: "over" }],
     };
-    expect(Schema.decodeUnknownSync(RunRecord)(older).machines).toEqual([{ machine: "ship", id: "bare" }]);
+    expect(Schema.decodeUnknownSync(RunRecord)(older).machines).toEqual([
+      { machine: "ship", id: "bare" },
+    ]);
   });
 
   it("removes a run whole; a handle still on it is stale", async () => {
@@ -255,7 +261,9 @@ describe.each(kinds)("storage %s", (_, place) => {
 
     const next = await go(open().open("relay:r1", {}));
     expect(next.unacked).toEqual([{ output: "out", n: 1, value: "abc" }]);
-    expect(next.found.deadLetters).toEqual([{ output: "out", n: 0, value: "Abc", why: "not in small letters" }]);
+    expect(next.found.deadLetters).toEqual([
+      { output: "out", n: 0, value: "Abc", why: "not in small letters" },
+    ]);
     expect(await tagOf(run.deadLetter("out", 1, "stale"))).toBe("Stale");
     // A record kept before experiment 79 reads with none.
     const old = { run: "relay:r0", status: "ended", flags: {}, closed: [], machines: [] };

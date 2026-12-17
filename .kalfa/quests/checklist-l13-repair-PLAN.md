@@ -1,5 +1,6 @@
 Approved by the lead agent, builds 0036, 0052, 0061, 0093, 0069; body 4f0d3db59859
 Plancheck-Version: 3
+
 # Checklist L13 waits for completion, next/
 
 ```text
@@ -82,19 +83,19 @@ The test support stays beside the app wiring it checks. A from-scratch libfabrik
 
 ## Laws
 
-| Law | Kind | Generator | Plant |
-|---|---|---|---|
-| Existing L13 forwarding property keeps every update, pid and order. Keep full 100 runs, fast 10 runs, seed 119120 and move lengths 1 through 12. Keep patch, array-operation and refusal coverage. | test | fc.array: the existing move/pick/name records, unchanged | Remove pid at the real watcher-to-Project adapter, then separately alter an update body or drop one notify. Each break must make L13 red. Restore every plant. |
-| Existing L13 successive sends and late open see the current list and a fresh item in open state. Keep full 100 runs, fast 10 runs, unique-name limits and the pinned milk/bread example. | test | fc.uniqueArray: the existing name generator, unchanged | Complete the fixture's alarm record before its Process call runs while a Deferred holds that call. The immediate-state assertion must fail or the test must remain blocked until release. Restore the plant. |
-| Completion follows the callback's actual finish, includes a due reschedule and leaves a future alarm pending without waiting a day. Exercise via both existing generated walks; add assertions at their existing boundaries rather than a shape test. | test | fc.array: existing walks, full 100 runs and fast 10 runs | Hold an alarm with Deferred and prove settled cannot finish; release it and prove it can. Separately complete only the first record when a due wake is rescheduled. Record the wrong early return as red. |
+| Law                                                                                                                                                                                                                                                   | Kind | Generator                                                | Plant                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Existing L13 forwarding property keeps every update, pid and order. Keep full 100 runs, fast 10 runs, seed 119120 and move lengths 1 through 12. Keep patch, array-operation and refusal coverage.                                                    | test | fc.array: the existing move/pick/name records, unchanged | Remove pid at the real watcher-to-Project adapter, then separately alter an update body or drop one notify. Each break must make L13 red. Restore every plant.                                               |
+| Existing L13 successive sends and late open see the current list and a fresh item in open state. Keep full 100 runs, fast 10 runs, unique-name limits and the pinned milk/bread example.                                                              | test | fc.uniqueArray: the existing name generator, unchanged   | Complete the fixture's alarm record before its Process call runs while a Deferred holds that call. The immediate-state assertion must fail or the test must remain blocked until release. Restore the plant. |
+| Completion follows the callback's actual finish, includes a due reschedule and leaves a future alarm pending without waiting a day. Exercise via both existing generated walks; add assertions at their existing boundaries rather than a shape test. | test | fc.array: existing walks, full 100 runs and fast 10 runs | Hold an alarm with Deferred and prove settled cannot finish; release it and prove it can. Separately complete only the first record when a due wake is rescheduled. Record the wrong early return as red.    |
 
 These are behavioral checks, so they are tests rather than lint or type checks. The test writer owns the file and the precise generated probes. Run each plant once and record what failed. A timing-only red caused by a held plant is recorded as such, never called proof of the original CI failure.
 
 ## Files
 
-| File | Change | Owner | Product lines expected |
-|---|---|---|---|
-| `next/apps/fabrika/src/checklist-instance.laws.integration.test.ts` | Observe completion in the existing scoped alarm fixture; replace fixed waits in both L13 laws; preserve every existing assertion and generator | tests | tests |
+| File                                                                | Change                                                                                                                                         | Owner | Product lines expected |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------------------- |
+| `next/apps/fabrika/src/checklist-instance.laws.integration.test.ts` | Observe completion in the existing scoped alarm fixture; replace fixed waits in both L13 laws; preserve every existing assertion and generator | tests | tests                  |
 
 No product change is planned. The build step reads the test writer's result and checks that the fixture still calls the existing real Project/Process/runner path. Any demonstrated product bug returns to the lead for a plan amendment, rather than widening this repair silently.
 

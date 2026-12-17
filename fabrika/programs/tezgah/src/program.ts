@@ -6,7 +6,14 @@
 // behind it. Layout geometry and the view's shapes are the library's (its `Layout` and `Workspace`),
 // shared with every window; a program's box takes them from the library's root, as every name.
 import { Machine } from "@demlik/tea/effect";
-import { Layout, Program, type Refusal, StartChild, type Started, Workspace } from "@kampus/libfabrika";
+import {
+  Layout,
+  Program,
+  type Refusal,
+  StartChild,
+  type Started,
+  Workspace,
+} from "@kampus/libfabrika";
 import { Array as Arr, String as Str, Option, Schema } from "effect";
 
 /** The program a new tile shows. A constant until programs read pack settings (P38 slice 5); then
@@ -105,14 +112,17 @@ const known = (m: Model, tile: string) =>
   Arr.some(m.tiles, (t) => t.id === tile) || Arr.some(m.starting, (s) => s.tile === tile);
 
 const exists = (m: Model, n: number) =>
-  Arr.some(m.workspaces, (w) => w.n === n) || Arr.some(m.starting, (s) => s._tag === "attach" && s.workspace === n);
+  Arr.some(m.workspaces, (w) => w.n === n) ||
+  Arr.some(m.starting, (s) => s._tag === "attach" && s.workspace === n);
 
 /** A workspace takes its first tile's id body: windows mint ids, and tezgah mints none. */
 const workspaceId = Schema.decodeSync(Workspace.WorkspaceId);
 
 /** `from`'s tile keeps the cursor a letter leaves on it, when the letter carries one. */
 const leaving = (m: Model, from: Workspace.TileId, cursor: string | null | undefined): Model =>
-  cursor === undefined ? m : { ...m, tiles: Arr.map(m.tiles, (t) => (t.id === from ? { ...t, cursor } : t)) };
+  cursor === undefined
+    ? m
+    : { ...m, tiles: Arr.map(m.tiles, (t) => (t.id === from ? { ...t, cursor } : t)) };
 
 /** The tile a start's answer makes, numbered next. */
 const made = (m: Model, s: Starting, answer: Started): Workspace.Tile => ({
@@ -148,7 +158,12 @@ const placed = (m: Model, s: Starting, answer: Started): Model => {
       recent: [s.tile],
     });
 
-    return { ...rest, workspaces: [...m.workspaces, space], tiles: [...m.tiles, made(m, s, answer)], next: m.next + 1 };
+    return {
+      ...rest,
+      workspaces: [...m.workspaces, space],
+      tiles: [...m.tiles, made(m, s, answer)],
+      next: m.next + 1,
+    };
   }
 
   const found = Arr.findFirst(m.workspaces, (x) => x.id === s.space);
@@ -184,7 +199,10 @@ export const tezgahMachine = Machine.make({
       return [
         {
           ...m,
-          starting: [...m.starting, Starting.cases.attach.make({ workspace: msg.workspace, tile: msg.tile, name })],
+          starting: [
+            ...m.starting,
+            Starting.cases.attach.make({ workspace: msg.workspace, tile: msg.tile, name }),
+          ],
         },
         [StartChild.startChild({ program: NEW_TILE, name })],
       ];
@@ -207,7 +225,9 @@ export const tezgahMachine = Machine.make({
             workspaces: Arr.map(m.workspaces, (x) => (x === w ? Layout.remove(w, msg.from) : x)),
             tiles: Arr.filter(m.tiles, (t) => t.id !== msg.from),
           },
-          Option.isSome(shown) && shown.value.child ? [StartChild.stopChild({ name: shown.value.shows })] : [],
+          Option.isSome(shown) && shown.value.child
+            ? [StartChild.stopChild({ name: shown.value.shows })]
+            : [],
         ];
       }
 
@@ -216,7 +236,10 @@ export const tezgahMachine = Machine.make({
         const moved = leaving(m, msg.from, msg.cursor);
 
         return [
-          { ...moved, workspaces: Arr.map(moved.workspaces, (x) => (x === w ? Layout.focus(w, msg.to) : x)) },
+          {
+            ...moved,
+            workspaces: Arr.map(moved.workspaces, (x) => (x === w ? Layout.focus(w, msg.to) : x)),
+          },
           [],
         ];
       }
@@ -242,7 +265,10 @@ export const tezgahMachine = Machine.make({
       return Option.isNone(s) ? [m, []] : [placed(m, s.value, msg.value), []];
     },
     // A refused start drops what waited on it, and nothing else changes.
-    start_child_err: (m, msg): Step => [{ ...m, starting: Arr.filter(m.starting, (x) => x.name !== msg.cmd.name) }, []],
+    start_child_err: (m, msg): Step => [
+      { ...m, starting: Arr.filter(m.starting, (x) => x.name !== msg.cmd.name) },
+      [],
+    ],
     stop_child_ok: (m): Step => [m, []],
     // `noproc`: the tile's process ended before its close; the tile is already gone.
     stop_child_err: (m): Step => [m, []],
@@ -290,7 +316,8 @@ export const tezgah = Program.make({
   view,
   refuse,
   inputs: {
-    attach: "A window's first look at workspace `workspace`: makes it, with tile `tile` first, when it is missing",
+    attach:
+      "A window's first look at workspace `workspace`: makes it, with tile `tile` first, when it is missing",
     did: "A command given in tile `from`: `tezgah.split_right` or `tezgah.split_down` with the new `tile`, `tezgah.close`, or a focus move to tile `to`; a split or a move leaves its `cursor` on `from`",
   },
   outputs: {},

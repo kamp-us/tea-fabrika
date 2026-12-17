@@ -12,7 +12,8 @@ import * as Frontmatter from "@kalfa/markdown/Frontmatter";
 import * as Markdown from "@kalfa/markdown/Markdown";
 import type { Heading } from "mdast";
 
-const file = "---\ntitle: Tea notes\n---\n# Green tea\n\nSteep for **three** minutes.\n\n## Water\n\nNot boiling.\n";
+const file =
+  "---\ntitle: Tea notes\n---\n# Green tea\n\nSteep for **three** minutes.\n\n## Water\n\nNot boiling.\n";
 
 const { body } = Frontmatter.split(file);
 const document = Markdown.parse(body);
@@ -42,7 +43,9 @@ of the text before it:
 const before = file.slice(0, file.length - body.length);
 const linesBefore = before.match(/\r\n|\r|\n/g)?.length ?? 0;
 
-const water = document.children.find((part): part is Heading => part.type === "heading" && part.depth === 2);
+const water = document.children.find(
+  (part): part is Heading => part.type === "heading" && part.depth === 2,
+);
 const fileLine = (water?.position?.start.line ?? 0) + linesBefore;
 // 8: line 5 of the body, after the three lines of the frontmatter and its fences
 ```

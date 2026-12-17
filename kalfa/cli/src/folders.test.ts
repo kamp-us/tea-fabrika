@@ -14,13 +14,23 @@
 // Each law applies every class of tree (a) to (f) to each path it draws, and fails when a class was not reached.
 import { expect, it } from "@effect/vitest";
 import { Effect, Exit } from "effect";
-import { classes, CLASS_IDS, layer, model, paths, Walk, type Tree } from "./folders.test-support.ts";
+
+import {
+  classes,
+  CLASS_IDS,
+  layer,
+  model,
+  paths,
+  Walk,
+  type Tree,
+} from "./folders.test-support.ts";
 import { find } from "./internal/folders.ts";
 
 const check = { arbitrary: { seed: 119120, runs: 100 } };
 
 /** What `find` answers for a tree, run in its last folder. */
-const found = (tree: Tree) => Effect.exit(find(paths(tree).at(-1) ?? "/top")).pipe(Effect.provide(layer(tree)));
+const found = (tree: Tree) =>
+  Effect.exit(find(paths(tree).at(-1) ?? "/top")).pipe(Effect.provide(layer(tree)));
 
 const reachedAll = (reached: ReadonlySet<string>) => CLASS_IDS.filter((id) => !reached.has(id));
 
@@ -65,7 +75,10 @@ it.effect.prop(
         const exit = yield* found(tree);
 
         if (wanted === undefined) {
-          expect(Exit.isFailure(exit), `${tree.id}: no package from the run folder up to the root`).toBe(true);
+          expect(
+            Exit.isFailure(exit),
+            `${tree.id}: no package from the run folder up to the root`,
+          ).toBe(true);
         } else {
           expect(Exit.isSuccess(exit) ? exit.value : undefined, tree.id).toEqual(wanted);
         }
@@ -116,7 +129,11 @@ it.effect.prop(
       const here = tree === undefined ? "/top" : (paths(tree).at(-1) ?? "/top");
       const exit = yield* tree === undefined ? Effect.exit(Effect.die("no tree")) : found(tree);
 
-      expect(Exit.isSuccess(exit) ? exit.value : undefined).toEqual({ root: here, here, package: here });
+      expect(Exit.isSuccess(exit) ? exit.value : undefined).toEqual({
+        root: here,
+        here,
+        package: here,
+      });
     }),
   check,
 );

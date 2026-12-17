@@ -3,6 +3,7 @@
 //
 // The sign-in text here is written from the plan, not taken from the product, so a law that compares bytes never leans on the product's own text.
 import { Arbitrary, Schema } from "effect";
+
 import * as Change from "./Change.ts";
 import { type Ctx, fold, granted, type Model, N, signText } from "./History.test-support.ts";
 import type * as Ids from "./Ids.ts";
@@ -18,7 +19,9 @@ export const signInText = (project: string, challenge: string): string =>
 // ---- (q0): challenges
 
 /** (q0): 32 drawn bytes, through `fromBytes`. */
-export const challenges: Arbitrary.Arbitrary<SignIn.Challenge> = bytes(32).pipe(Arbitrary.map(SignIn.fromBytes));
+export const challenges: Arbitrary.Arbitrary<SignIn.Challenge> = bytes(32).pipe(
+  Arbitrary.map(SignIn.fromBytes),
+);
 
 const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
@@ -36,7 +39,10 @@ export const notChallenges = (
     { id: "a / outside base64url", text: `${challenge.slice(0, 20)}/${challenge.slice(21)}` },
     { id: "a line feed", text: `${challenge.slice(0, 42)}\n` },
     // The last of 43 characters carries 6 bits, and 32 bytes use only its top 4: any of the low 2 set is a second text for no value.
-    { id: "spare bits set", text: `${challenge.slice(0, 42)}${BASE64URL[(last & ~3) | (1 + (last % 3))] ?? "B"}` },
+    {
+      id: "spare bits set",
+      text: `${challenge.slice(0, 42)}${BASE64URL[(last & ~3) | (1 + (last % 3))] ?? "B"}`,
+    },
   ];
 };
 
@@ -91,10 +97,17 @@ export const badProof = (
 };
 
 /** (q8): a proof whose signature is not 64 bytes, made past the schema: the real signature cut short or run on. */
-export const wrongLength = (pair: Pair, project: string, challenge: string, length: number): SignIn.Proof => {
+export const wrongLength = (
+  pair: Pair,
+  project: string,
+  challenge: string,
+  length: number,
+): SignIn.Proof => {
   const real = pair.signBytes(utf8(signInText(project, challenge)));
   const signature =
-    length <= real.length ? real.slice(0, length) : Uint8Array.from([...real, ...new Uint8Array(length - real.length)]);
+    length <= real.length
+      ? real.slice(0, length)
+      : Uint8Array.from([...real, ...new Uint8Array(length - real.length)]);
 
   return SignIn.Proof.make({ key: pair.key, signature }, { disableChecks: true });
 };
@@ -128,7 +141,12 @@ export const modelSender = (ctx: Ctx, model: Model, n: number): Sender | undefin
     case "agent":
       return row.agent === undefined
         ? undefined
-        : Sender.cases.agent.make({ id: row.agent.id, name: row.agent.name, actsFor: ctx.human, key });
+        : Sender.cases.agent.make({
+            id: row.agent.id,
+            name: row.agent.name,
+            actsFor: ctx.human,
+            key,
+          });
     default:
       return undefined;
   }
@@ -175,14 +193,17 @@ export const CLASSES = {
 
 /** (q10): the scene's other project, created by the same device and sheet, with the same window key granted: one key in two projects. */
 export const otherProject = (ctx: Ctx): Project =>
-  fold({ ...ctx, project: ctx.other }, undefined, [{ _: "grant", signer: N.D, target: N.W, kind: "window" }]).project;
+  fold({ ...ctx, project: ctx.other }, undefined, [
+    { _: "grant", signer: N.D, target: N.W, kind: "window" },
+  ]).project;
 
 /** (q9): the sign-in text, signed by a key, given as a signed change. */
 export const signInAsChange = (pair: Pair, project: string, challenge: string) =>
   signText(signInText(project, challenge), pair);
 
 /** A challenge made past the schema, for a law that offers a text the schema refuses. */
-export const pastSchema = (text: string): SignIn.Challenge => SignIn.Challenge.make(text, { disableChecks: true });
+export const pastSchema = (text: string): SignIn.Challenge =>
+  SignIn.Challenge.make(text, { disableChecks: true });
 
 /** Whether a text is a challenge, by the schema. */
 export const isChallenge = Schema.is(SignIn.Challenge);

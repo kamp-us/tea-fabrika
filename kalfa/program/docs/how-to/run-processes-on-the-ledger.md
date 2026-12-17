@@ -10,10 +10,10 @@ Swap `Process.layerMemory()` for `ProcessLedger.layer({ place })`, and keep the 
 the same Ledger:
 
 ```ts
-import { Effect, Layer, Option, Schema } from "effect";
 import * as MemoryLedger from "@kalfa/ledger/memory";
 import { Process, Program } from "@kalfa/program";
 import { JournalLedger, ProcessLedger, SupervisorLedger } from "@kalfa/program/ledger";
+import { Effect, Layer, Option, Schema } from "effect";
 
 const place = (name: string) =>
   Layer.mergeAll(
@@ -46,7 +46,12 @@ const program = Effect.gen(function* () {
   const where = yield* Effect.flatMap(Process, (process) => process.whereis(name)).pipe(
     Effect.provideContext(tab2),
   );
-  console.log(Option.match(where, { onNone: () => "none", onSome: ({ place, program }) => `${program} in ${place}` }));
+  console.log(
+    Option.match(where, {
+      onNone: () => "none",
+      onSome: ({ place, program }) => `${program} in ${place}`,
+    }),
+  );
 
   const live = yield* ProcessLedger.readRegistry;
   console.log(live.map(({ process, place }) => `${process} in ${place}`));

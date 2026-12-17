@@ -2,9 +2,18 @@ import { type DepKeyedSub, defineMachine, type Sub } from "@demlik/tea";
 import { Cmd } from "@demlik/tea/effect";
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { AskShown } from "@kampus/pipeline/tickets/ask";
-import { Entry, fold, ROOT, readRow, type Ticket, TicketNumber, Title } from "@kampus/pipeline/tickets/ticket";
+import {
+  Entry,
+  fold,
+  ROOT,
+  readRow,
+  type Ticket,
+  TicketNumber,
+  Title,
+} from "@kampus/pipeline/tickets/ticket";
 import { headOf, words, preparePending } from "@tea-fabrika/tracker";
 import { Cause, Clock, Duration, Effect, Exit, Schema, Stream } from "effect";
+
 import type { Noticed } from "./link.ts";
 
 // The asks: every ask on the ledger that waits on the person, folded in the host, once, for
@@ -177,10 +186,13 @@ const whyOf = (error: unknown): string =>
 
 /** A load came back, or failed: one more if news came meanwhile. */
 const settled = (s: Asks): Step =>
-  s.load === "again" ? [{ ...s, load: "busy" }, [load({ after: s.after })]] : [{ ...s, load: "idle" }, []];
+  s.load === "again"
+    ? [{ ...s, load: "busy" }, [load({ after: s.after })]]
+    : [{ ...s, load: "idle" }, []];
 
 /** The keys of what waits now. */
-const waitingKeys = (s: Asks): ReadonlySet<string> => new Set(waitingOf(s.tickets, s.now).map((a) => a.key));
+const waitingKeys = (s: Asks): ReadonlySet<string> =>
+  new Set(waitingOf(s.tickets, s.now).map((a) => a.key));
 
 /** Only the keys that wait: the same list when every one does. */
 const only = (keys: readonly string[], waiting: ReadonlySet<string>): readonly string[] =>
@@ -195,15 +207,22 @@ export const asksMachine = defineMachine({
     ctx: {} as Marks,
   },
   cmds: [load],
-  init: (_loaded, kept): Step => [{ ...START, later: kept.later, seen: kept.seen }, [load({ after: 0 })]],
+  init: (_loaded, kept): Step => [
+    { ...START, later: kept.later, seen: kept.seen },
+    [load({ after: 0 })],
+  ],
   update: {
     moved: (s): Step =>
-      s.load === "idle" ? [{ ...s, load: "busy" }, [load({ after: s.after })]] : [{ ...s, load: "again" }, []],
+      s.load === "idle"
+        ? [{ ...s, load: "busy" }, [load({ after: s.after })]]
+        : [{ ...s, load: "again" }, []],
     failed: (s, m): Step => [{ ...s, reach: "failed", why: m.why }, []],
     tick: (s, m): Step => [{ ...s, now: m.now }, []],
     // Only an ask that waits is set aside: one answered since the list was drawn is gone.
     later: (s, m): Step =>
-      s.later.includes(m.key) || !waitingKeys(s).has(m.key) ? [s, []] : [{ ...s, later: [...s.later, m.key] }, []],
+      s.later.includes(m.key) || !waitingKeys(s).has(m.key)
+        ? [s, []]
+        : [{ ...s, later: [...s.later, m.key] }, []],
     back: (s, m): Step =>
       s.later.includes(m.key) ? [{ ...s, later: s.later.filter((k) => k !== m.key) }, []] : [s, []],
     seen: (s): Step => {
@@ -254,7 +273,9 @@ export const waitingOf = (tickets: readonly Ticket[], now: number): readonly Wai
           key: `${ticket.number}/${a.ask}`,
           what: a.what,
           kind: "ask",
-          ...(a.sealed === undefined ? {} : { sealed: a.sealed, ...(a.for === undefined ? {} : { for: a.for }) }),
+          ...(a.sealed === undefined
+            ? {}
+            : { sealed: a.sealed, ...(a.for === undefined ? {} : { for: a.for }) }),
           at: a.at,
         }));
       }
@@ -309,7 +330,8 @@ export const newAsks = (before: ReadonlySet<string> | null, now: AsksNow): reado
   before === null ? [] : now.asks.filter((a) => !before.has(a.key));
 
 /** Every key the person knows of: the live asks and the ones set aside. */
-export const keysOf = (now: AsksNow): ReadonlySet<string> => new Set([...now.asks, ...now.later].map((a) => a.key));
+export const keysOf = (now: AsksNow): ReadonlySet<string> =>
+  new Set([...now.asks, ...now.later].map((a) => a.key));
 
 /** What a notification says of new asks: the one ask, in its ticket's words, or how many. */
 export const noticeOf = (fresh: readonly [Ask, ...Ask[]]): { title: string; body: string } => {
@@ -388,13 +410,18 @@ export const loadCell = (cmd: ReturnType<typeof load>) =>
     )) {
       yield* preparePending(n).pipe(
         Effect.catch((e) =>
-          Effect.logWarning(`ticket ${n}: an old ask was not sealed`, "why" in e ? e.why : e.message),
+          Effect.logWarning(
+            `ticket ${n}: an old ask was not sealed`,
+            "why" in e ? e.why : e.message,
+          ),
         ),
       );
     }
 
     return { entries, last };
-  }).pipe(Effect.mapError((e) => ({ _tag: "unreachable" as const, why: "why" in e ? e.why : e.message })));
+  }).pipe(
+    Effect.mapError((e) => ({ _tag: "unreachable" as const, why: "why" in e ? e.why : e.message })),
+  );
 
 /** How often the poll asks the ledger for news, as the tracker's does. */
 const POLL = Duration.seconds(1);
@@ -409,9 +436,13 @@ const pollRunner = (sub: PollSub) =>
       Effect.gen(function* () {
         return yield* (yield* Ledger).read(sub.deps.after, 1, ROOT);
       }).pipe(
-        Effect.map((rows): AsksMsg | null => (rows.length > 0 || sub.deps.failed ? { type: "moved" } : null)),
+        Effect.map((rows): AsksMsg | null =>
+          rows.length > 0 || sub.deps.failed ? { type: "moved" } : null,
+        ),
         Effect.catch((e) =>
-          Effect.succeed<AsksMsg | null>(sub.deps.failed ? null : { type: "failed", why: e.message }),
+          Effect.succeed<AsksMsg | null>(
+            sub.deps.failed ? null : { type: "failed", why: e.message },
+          ),
         ),
       ),
     ),

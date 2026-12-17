@@ -1,4 +1,3 @@
-
 Plancheck-Version: 3
 
 # Plan: @kalfa/secrets, the app's Permissions guard on a fetch (ticket 2108)
@@ -13,15 +12,18 @@ check, guard and provide (https://github.com/kamp-us/tea-fabrika/pull/2674) and 
 (https://github.com/kamp-us/tea-fabrika/pull/2675).
 
 ```ts
-// The whole idea, a sketch. The model is made up by the test, as decision 0056 asks: Permissions names no app.
-import { Effect } from "effect";
 import { Model, Permission, Relation } from "@kalfa/permissions";
 import * as PermissionsMemory from "@kalfa/permissions/memory";
 import { Secret } from "@kalfa/secrets";
+// The whole idea, a sketch. The model is made up by the test, as decision 0056 asks: Permissions names no app.
+import { Effect } from "effect";
 
 const vault = Model.make("vault")
   .type("person", {})
-  .type("secret", { relations: { reader: Relation.many(["person"]) }, permissions: { fetch: (r) => r.union("reader") } });
+  .type("secret", {
+    relations: { reader: Relation.many(["person"]) },
+    permissions: { fetch: (r) => r.union("reader") },
+  });
 
 class MayFetchSecret extends Permission<MayFetchSecret>()("@kalfa/secrets/test/MayFetchSecret", {
   model: vault,
@@ -38,8 +40,12 @@ TurnKey.pipe(MayFetchSecret.guard("person:ann", TurnKey.object));
 // 2. Record wide (map decision 4): the app records each decision, allowed and refused, then hands the proof on.
 //    Secrets and Permissions record no decision; this is Permissions' README "Record a decision" shape, unchanged.
 MayFetchSecret.check("person:ann", TurnKey.object).pipe(
-  Effect.tap(({ subject, permission, object }) => record({ subject, permission, object, result: "allowed" })),
-  Effect.tapErrorTag("Denied", ({ subject, permission, object }) => record({ subject, permission, object, result: "refused" })),
+  Effect.tap(({ subject, permission, object }) =>
+    record({ subject, permission, object, result: "allowed" }),
+  ),
+  Effect.tapErrorTag("Denied", ({ subject, permission, object }) =>
+    record({ subject, permission, object, result: "refused" }),
+  ),
   Effect.flatMap((proof) => TurnKey.pipe(MayFetchSecret.provide(proof))),
 );
 ```
@@ -125,16 +131,22 @@ expectTypeOf<Effect.Success<typeof guarded>>().toEqualTypeOf<Redacted.Redacted<s
 expectTypeOf<Effect.Error<typeof guarded>>().toEqualTypeOf<
   Errors.SecretMissing | Errors.SecretsUnavailable | Denied | PermissionsUnavailable
 >();
-expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<Secrets.Secrets | RelationshipStore>();
+expectTypeOf<Effect.Services<typeof guarded>>().toEqualTypeOf<
+  Secrets.Secrets | RelationshipStore
+>();
 
 declare const proof: Proof<MayFetchSecret>;
 const provided = TurnKey.pipe(MayFetchSecret.provide(proof));
 expectTypeOf<Effect.Services<typeof provided>>().toEqualTypeOf<Secrets.Secrets>();
-expectTypeOf<Effect.Error<typeof provided>>().toEqualTypeOf<Errors.SecretMissing | Errors.SecretsUnavailable>();
+expectTypeOf<Effect.Error<typeof provided>>().toEqualTypeOf<
+  Errors.SecretMissing | Errors.SecretsUnavailable
+>();
 
 // A guard of another permission class leaves the proof key in the needs.
 const wrong = TurnKey.pipe(MayListSecret.guard("person:ann", TurnKey.object));
-expectTypeOf<Effect.Services<typeof wrong>>().toEqualTypeOf<MayFetchSecret | Secrets.Secrets | RelationshipStore>();
+expectTypeOf<Effect.Services<typeof wrong>>().toEqualTypeOf<
+  MayFetchSecret | Secrets.Secrets | RelationshipStore
+>();
 
 // @ts-expect-error the object of a fetch guard is a secret, never a person
 TurnKey.pipe(MayFetchSecret.guard("person:ann", "person:bob"));
@@ -210,15 +222,15 @@ valid, distinct names whose segments are drawn.
 
 ## Laws
 
-| Law | Kind | Inputs | Plant (the wrong rule that turns it red) | File |
-|---|---|---|---|---|
-| G1 the guard's type: errors gain `Denied` and `PermissionsUnavailable`, the proof key leaves, `RelationshipStore` joins; `provide` leaves only `Secrets`; another class's guard leaves the key; a non-secret object does not compile | type | none: a type law has no run-time input | in `kalfa/permissions/src/Proof.ts` rename `object` to `target`: `Secret.make(..., { fetch: MayFetchSecret })` stops compiling (decision 0057); in `Secret.ts` drop `I` from the needs: the "another class" line is red; in `Permission.ts` type `guard`'s result with `R` in place of `Exclude<R, Self>`: the services line is red | Guard.types.test.ts |
-| G2 allowed: a guarded fetch gives the store's value, hidden and labeled with the name, asks the store once, and Secrets writes exactly one `Fetched` | test | (a) | in `kalfa/permissions/src/Proof.ts` rename `object` to `target` in `mint`: the fetch dies (`the proof is for undefined`), red at run time too; in `use.ts` record the fact twice: two facts, red; in `Permission.ts` make `guard` provide the proof under no key (`Effect.as(step)` with the slot left empty): the fetch cannot find its proof, red | Guard.test.ts |
-| G3 refused: a guarded fetch fails `Denied` with the subject, `fetch` and this secret's object, asks no store and Secrets writes no fact | test | (b) (c) (d) (e) | in `kalfa/permissions/src/internal/walk.ts` skip the object match: (c) fetches; skip the subject match: (d) fetches; take any relation of the type: (e) fetches; in `Permission.ts` make `guard` run the step whatever the check answers: the store is asked | Guard.test.ts |
-| G4 another secret's proof: a guard or a check-and-provide on another declared secret's object, whose check passes, dies with a defect naming both objects, asks no store and writes no fact | test | (f) (g) | in `use.ts` drop `prove`: (f) fetches the wrong value; compare with `startsWith`: one direction of (g) fetches; compare only after the read: the store is asked; fail with a typed error in place of `Effect.die`: the defect check is red | Guard.test.ts |
-| W1 record wide: with check, record, provide, the shared log is `[decision allowed, fact Fetched]` for (a), `[decision refused]` for (b) to (e) with no store asked, and `[decision allowed for the other object]` then a defect and no fact for (f) and (g) | test | (a) to (g) | in the support, record after `provide` in place of before: the order for (a) is red (this plants the app's shape, which 2667 copies); in `use.ts` record a `Fetched` first thing in `fetch`, before its checks: an extra fact for (a), red; in `Permission.ts` make `Denied` carry no `object` (`Schema.optional`): the refused line has no object, red | Guard.test.ts |
-| P1 the manifest: `@kalfa/permissions` is a dev dependency only, from this workspace, and in no other list | test | none: the manifest at head is one file | move `@kalfa/permissions` to `dependencies`; add it as a peer | Package.test.ts |
-| L1 the core imports nothing from Permissions: only the `Guard*` test files may, in their own layer | lint (`lint:layers`) | none: lint reads the code at head | `import type { Proof } from "@kalfa/permissions"` in `src/Name.ts`: `pnpm lint` red; the same import in `src/Fetch.test.ts`: red (sideways in layer 2) | layer-rules.json |
+| Law                                                                                                                                                                                                                                                         | Kind                 | Inputs                                 | Plant (the wrong rule that turns it red)                                                                                                                                                                                                                                                                                                                | File                |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| G1 the guard's type: errors gain `Denied` and `PermissionsUnavailable`, the proof key leaves, `RelationshipStore` joins; `provide` leaves only `Secrets`; another class's guard leaves the key; a non-secret object does not compile                        | type                 | none: a type law has no run-time input | in `kalfa/permissions/src/Proof.ts` rename `object` to `target`: `Secret.make(..., { fetch: MayFetchSecret })` stops compiling (decision 0057); in `Secret.ts` drop `I` from the needs: the "another class" line is red; in `Permission.ts` type `guard`'s result with `R` in place of `Exclude<R, Self>`: the services line is red                     | Guard.types.test.ts |
+| G2 allowed: a guarded fetch gives the store's value, hidden and labeled with the name, asks the store once, and Secrets writes exactly one `Fetched`                                                                                                        | test                 | (a)                                    | in `kalfa/permissions/src/Proof.ts` rename `object` to `target` in `mint`: the fetch dies (`the proof is for undefined`), red at run time too; in `use.ts` record the fact twice: two facts, red; in `Permission.ts` make `guard` provide the proof under no key (`Effect.as(step)` with the slot left empty): the fetch cannot find its proof, red     | Guard.test.ts       |
+| G3 refused: a guarded fetch fails `Denied` with the subject, `fetch` and this secret's object, asks no store and Secrets writes no fact                                                                                                                     | test                 | (b) (c) (d) (e)                        | in `kalfa/permissions/src/internal/walk.ts` skip the object match: (c) fetches; skip the subject match: (d) fetches; take any relation of the type: (e) fetches; in `Permission.ts` make `guard` run the step whatever the check answers: the store is asked                                                                                            | Guard.test.ts       |
+| G4 another secret's proof: a guard or a check-and-provide on another declared secret's object, whose check passes, dies with a defect naming both objects, asks no store and writes no fact                                                                 | test                 | (f) (g)                                | in `use.ts` drop `prove`: (f) fetches the wrong value; compare with `startsWith`: one direction of (g) fetches; compare only after the read: the store is asked; fail with a typed error in place of `Effect.die`: the defect check is red                                                                                                              | Guard.test.ts       |
+| W1 record wide: with check, record, provide, the shared log is `[decision allowed, fact Fetched]` for (a), `[decision refused]` for (b) to (e) with no store asked, and `[decision allowed for the other object]` then a defect and no fact for (f) and (g) | test                 | (a) to (g)                             | in the support, record after `provide` in place of before: the order for (a) is red (this plants the app's shape, which 2667 copies); in `use.ts` record a `Fetched` first thing in `fetch`, before its checks: an extra fact for (a), red; in `Permission.ts` make `Denied` carry no `object` (`Schema.optional`): the refused line has no object, red | Guard.test.ts       |
+| P1 the manifest: `@kalfa/permissions` is a dev dependency only, from this workspace, and in no other list                                                                                                                                                   | test                 | none: the manifest at head is one file | move `@kalfa/permissions` to `dependencies`; add it as a peer                                                                                                                                                                                                                                                                                           | Package.test.ts     |
+| L1 the core imports nothing from Permissions: only the `Guard*` test files may, in their own layer                                                                                                                                                          | lint (`lint:layers`) | none: lint reads the code at head      | `import type { Proof } from "@kalfa/permissions"` in `src/Name.ts`: `pnpm lint` red; the same import in `src/Fetch.test.ts`: red (sideways in layer 2)                                                                                                                                                                                                  | layer-rules.json    |
 
 G2 to G4 and W1 run on both doors where it applies: G4 and W1 drive (f) and (g) through `guard` and through
 `check` then `provide`, since an app may take either. Runs: 100 each, as `Fetch.test.ts` does for its laws of
@@ -226,30 +238,30 @@ this size.
 
 ## Acceptance criteria and their laws
 
-| Criterion (as amended) | Law |
-|---|---|
-| A fetch with the guard type-checks: errors gain `Denied` and `PermissionsUnavailable`, the proof leaves, `RelationshipStore` takes its place | G1 |
-| ~~The same for a signing key's `sign`~~ | dropped by the amendment |
-| A law builds a real Permissions proof, so a rename of its `object` breaks a Secrets test (decision 0057) | G1 (compile), G2 (run) |
-| A proof from a guard on another secret stops the fetch as a defect | G4 |
-| A denied check records nothing (Secrets records nothing; the app records the decision) | G3, W1 |
-| An arrow test model: a new admin fetches with no write per secret | moves to 2093 (see Doubts) |
-| `@kalfa/permissions` is a test-only dependency; the core imports nothing from it | P1, L1 |
+| Criterion (as amended)                                                                                                                       | Law                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| A fetch with the guard type-checks: errors gain `Denied` and `PermissionsUnavailable`, the proof leaves, `RelationshipStore` takes its place | G1                         |
+| ~~The same for a signing key's `sign`~~                                                                                                      | dropped by the amendment   |
+| A law builds a real Permissions proof, so a rename of its `object` breaks a Secrets test (decision 0057)                                     | G1 (compile), G2 (run)     |
+| A proof from a guard on another secret stops the fetch as a defect                                                                           | G4                         |
+| A denied check records nothing (Secrets records nothing; the app records the decision)                                                       | G3, W1                     |
+| An arrow test model: a new admin fetches with no write per secret                                                                            | moves to 2093 (see Doubts) |
+| `@kalfa/permissions` is a test-only dependency; the core imports nothing from it                                                             | P1, L1                     |
 
 ## Files
 
-| File | Kind | Product lines expected |
-|---|---|---|
-| kalfa/secrets/package.json | manifest | 1: `"@kalfa/permissions": "workspace:*"` in `devDependencies` |
-| pnpm-lock.yaml | lockfile | what `pnpm install` writes for the new workspace link, nothing by hand |
-| layer-rules.json | config | about 6: a layer `kalfa-secrets-permissions`, layer 3, paths `kalfa/secrets/src/Guard*.ts`, imports `kalfa-secrets` and `kalfa-permissions`, placed before `kalfa-secrets` as `kalfa-secrets-cloudflare` is |
-| boundary-rules.json | config | 1: `kalfa-permissions` added to `kalfa-secrets`' imports |
-| kalfa/secrets/src/Guard.test-support.ts | test support, new | 0 (about 120 test lines) |
-| kalfa/secrets/src/Guard.test.ts | laws, new | 0 (about 250 test lines) |
-| kalfa/secrets/src/Guard.types.test.ts | type laws, new | 0 (about 70 test lines) |
-| kalfa/secrets/src/Package.test.ts | laws | 0 (P1 grows by about 8 lines) |
-| kalfa/secrets/README.md | docs | about 15: the top paragraph names what it imports (`@kalfa/config`, `@kalfa/diagnostics`, and `@kalfa/permissions` in tests only); the "proof" bullet says a real proof is in its laws; a short "With Permissions" part shows guard, and check, record, provide for an app that records its decisions, and says Secrets records nothing for a refused check |
-| kalfa/secrets/GLOSSARY.md | glossary | 1 to 2: **Fetch**'s last sentence, now "Secrets records each fetch before the value comes back: the name, the store and the version, never the value. The app records who asked, as its permission decision." |
+| File                                    | Kind              | Product lines expected                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| kalfa/secrets/package.json              | manifest          | 1: `"@kalfa/permissions": "workspace:*"` in `devDependencies`                                                                                                                                                                                                                                                                                               |
+| pnpm-lock.yaml                          | lockfile          | what `pnpm install` writes for the new workspace link, nothing by hand                                                                                                                                                                                                                                                                                      |
+| layer-rules.json                        | config            | about 6: a layer `kalfa-secrets-permissions`, layer 3, paths `kalfa/secrets/src/Guard*.ts`, imports `kalfa-secrets` and `kalfa-permissions`, placed before `kalfa-secrets` as `kalfa-secrets-cloudflare` is                                                                                                                                                 |
+| boundary-rules.json                     | config            | 1: `kalfa-permissions` added to `kalfa-secrets`' imports                                                                                                                                                                                                                                                                                                    |
+| kalfa/secrets/src/Guard.test-support.ts | test support, new | 0 (about 120 test lines)                                                                                                                                                                                                                                                                                                                                    |
+| kalfa/secrets/src/Guard.test.ts         | laws, new         | 0 (about 250 test lines)                                                                                                                                                                                                                                                                                                                                    |
+| kalfa/secrets/src/Guard.types.test.ts   | type laws, new    | 0 (about 70 test lines)                                                                                                                                                                                                                                                                                                                                     |
+| kalfa/secrets/src/Package.test.ts       | laws              | 0 (P1 grows by about 8 lines)                                                                                                                                                                                                                                                                                                                               |
+| kalfa/secrets/README.md                 | docs              | about 15: the top paragraph names what it imports (`@kalfa/config`, `@kalfa/diagnostics`, and `@kalfa/permissions` in tests only); the "proof" bullet says a real proof is in its laws; a short "With Permissions" part shows guard, and check, record, provide for an app that records its decisions, and says Secrets records nothing for a refused check |
+| kalfa/secrets/GLOSSARY.md               | glossary          | 1 to 2: **Fetch**'s last sentence, now "Secrets records each fetch before the value comes back: the name, the store and the version, never the value. The app records who asked, as its permission decision."                                                                                                                                               |
 
 No file under `kalfa/secrets/src` that is not a test changes. `kalfa/permissions` does not change.
 

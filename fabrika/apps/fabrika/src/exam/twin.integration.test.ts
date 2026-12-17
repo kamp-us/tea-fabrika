@@ -3,17 +3,19 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { runsFor } from "@kampus/vitest";
 import { String as Str, pipe, Array as Arr, Effect, Option } from "effect";
-
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { scanner } from "./twin.ts";
 
 const check = await Effect.runPromise(scanner.pipe(Effect.provide(NodeServices.layer)));
 
-const contract = 'export class Brain extends Cloudflare.Worker<Brain, {}, RecordPart>()("Brain") {}';
+const contract =
+  'export class Brain extends Cloudflare.Worker<Brain, {}, RecordPart>()("Brain") {}';
 
 const scan = (file: string, body: string) => check(file, body, contract);
 
@@ -28,7 +30,10 @@ const generated = fc.record({
   name: fc.string(),
 });
 
-const law = (name: string, check: (input: ReturnType<typeof generated.generate>["value"]) => void) =>
+const law = (
+  name: string,
+  check: (input: ReturnType<typeof generated.generate>["value"]) => void,
+) =>
   it(name, () =>
     fc.assert(fc.property(generated, check), {
       seed: 119120,
@@ -43,19 +48,32 @@ const law = (name: string, check: (input: ReturnType<typeof generated.generate>[
 
 /** What a form's ref names its last member on: `Cloudflare.Zone.Zone` is `Cloudflare.Zone`. */
 const owner = (ref: string): string =>
-  pipe(ref, Str.lastIndexOf("."), Option.match({ onNone: () => ref, onSome: (at) => pipe(ref, Str.slice(0, at)) }));
+  pipe(
+    ref,
+    Str.lastIndexOf("."),
+    Option.match({ onNone: () => ref, onSome: (at) => pipe(ref, Str.slice(0, at)) }),
+  );
 
 describe("P12 local twin lint", () => {
   // Review 6 sweep: every way a function value can leave a checked direct call.
   // Rejected syntax is a finding even when the constructor or decorator is never called here.
-  const forms: ReadonlyArray<readonly [string, (ref: string, alias: string, args: string) => string]> = [
-    ["computed literal", (r, _a, args) => `${pipe(r, Str.replace(/\.([^.]+)$/, '["$1"]'))}(${args});`],
-    ["computed expression", (r, _a, args) => `${pipe(r, Str.replace(/\.([^.]+)$/, '[String("$1")]'))}(${args});`],
+  const forms: ReadonlyArray<
+    readonly [string, (ref: string, alias: string, args: string) => string]
+  > = [
+    [
+      "computed literal",
+      (r, _a, args) => `${pipe(r, Str.replace(/\.([^.]+)$/, '["$1"]'))}(${args});`,
+    ],
+    [
+      "computed expression",
+      (r, _a, args) => `${pipe(r, Str.replace(/\.([^.]+)$/, '[String("$1")]'))}(${args});`,
+    ],
     ["optional member", (r, _a, args) => `${pipe(r, Str.replace(/\.([^.]+)$/, "?.$1"))}(${args});`],
     ["optional call", (r, _a, args) => `${r}?.(${args});`],
     [
       "bare destructure",
-      (r, _a, args) => `const {${Str.split(r, ".").at(-1)}} = ${owner(r)}; ${Str.split(r, ".").at(-1)}(${args});`,
+      (r, _a, args) =>
+        `const {${Str.split(r, ".").at(-1)}} = ${owner(r)}; ${Str.split(r, ".").at(-1)}(${args});`,
     ],
     [
       "bare default destructure",
@@ -64,7 +82,8 @@ describe("P12 local twin lint", () => {
     ],
     [
       "renamed destructure",
-      (r, a, args) => `const {${Str.split(r, ".").at(-1)}: outside${a}} = ${owner(r)}; outside${a}(${args});`,
+      (r, a, args) =>
+        `const {${Str.split(r, ".").at(-1)}: outside${a}} = ${owner(r)}; outside${a}(${args});`,
     ],
     [
       "default destructure",
@@ -95,11 +114,21 @@ describe("P12 local twin lint", () => {
     ["call", (r, _a, args) => `${r}.call(null, ${args});`],
     ["apply", (r, _a, args) => `${r}.apply(null, [${args}]);`],
     ["Reflect.apply", (r, _a, args) => `Reflect.apply(${r}, null, [${args}]);`],
-    ["Reflect.get", (r, _a, args) => `Reflect.get(${owner(r)}, ${JSON.stringify(Str.split(r, ".").at(-1))})(${args});`],
-    ["bound reference", (r, a, args) => `const outside${a} = ${r}.bind(null); outside${a}(${args});`],
+    [
+      "Reflect.get",
+      (r, _a, args) =>
+        `Reflect.get(${owner(r)}, ${JSON.stringify(Str.split(r, ".").at(-1))})(${args});`,
+    ],
+    [
+      "bound reference",
+      (r, a, args) => `const outside${a} = ${r}.bind(null); outside${a}(${args});`,
+    ],
     ["argument", (r, _a, args) => `((make) => make(${args}))(${r});`],
     ["returned reference", (r, _a, args) => `(() => ${r})()(${args});`],
-    ["object property", (r, a, args) => `const outside${a} = {make: ${r}}; outside${a}.make(${args});`],
+    [
+      "object property",
+      (r, a, args) => `const outside${a} = {make: ${r}}; outside${a}.make(${args});`,
+    ],
     ["conditional", (r, _a, args) => `(true ? ${r} : (() => null))(${args});`],
     ["sequence", (r, _a, args) => `(0, ${r})(${args});`],
     ["tagged template", (r) => `${r}\`hidden\`;`],
@@ -114,7 +143,9 @@ describe("P12 local twin lint", () => {
         const findings = scan(stack, `${text()}\n${plant(ref, alias, args)}`);
         expect(findings.length).toBeGreaterThan(0);
         expect(
-          Arr.every(findings, (f) => /^(remote override|no local provider:|unsupported-case:)/.test(f.reason)),
+          Arr.every(findings, (f) =>
+            /^(remote override|no local provider:|unsupported-case:)/.test(f.reason),
+          ),
         ).toBe(true);
       });
     }
@@ -126,8 +157,14 @@ describe("P12 local twin lint", () => {
     ["star re-export", 'export * from "@alchemy.run/cloudflare";'],
     ["namespace re-export", 'export * as outside from "alchemy";'],
     ["local re-export", 'export {outside} from "./remote-helper.ts";'],
-    ["imported reference passed on", 'import {outside} from "./remote-helper.ts"; consume(outside);'],
-    ["namespace import passed on", 'import * as outside from "./remote-helper.ts"; consume(outside);'],
+    [
+      "imported reference passed on",
+      'import {outside} from "./remote-helper.ts"; consume(outside);',
+    ],
+    [
+      "namespace import passed on",
+      'import * as outside from "./remote-helper.ts"; consume(outside);',
+    ],
     ["default import passed on", 'import outside from "./remote-helper.ts"; consume(outside);'],
     ["side effect import", 'import "./remote-helper.ts";'],
     ["external helper", 'import {outside} from "unfollowed-package"; consume(outside);'],
@@ -141,7 +178,13 @@ describe("P12 local twin lint", () => {
   }
 
   // Review 5: each plant used to hide beside a valid local stack with zero findings.
-  for (const wrap of ["assertion", "non-null", "parentheses", "satisfies", "nested wrappers"] as const) {
+  for (const wrap of [
+    "assertion",
+    "non-null",
+    "parentheses",
+    "satisfies",
+    "nested wrappers",
+  ] as const) {
     law(`wrapped remote-only callee beside the valid stack: ${wrap}`, ({ name }) => {
       const resource = "Cloudflare.Zone.Zone";
 
@@ -153,9 +196,14 @@ describe("P12 local twin lint", () => {
         "nested wrappers": `(((${resource})! as typeof ${resource}))!`,
       }[wrap];
 
-      const findings = scan(stack, `${text()}\n${callee}("Remote", {name: ${JSON.stringify(name)}});`);
+      const findings = scan(
+        stack,
+        `${text()}\n${callee}("Remote", {name: ${JSON.stringify(name)}});`,
+      );
       expect(findings.length).toBeGreaterThan(0);
-      expect(Arr.every(findings, (f) => /^(no local provider:|unsupported-case:)/.test(f.reason))).toBe(true);
+      expect(
+        Arr.every(findings, (f) => /^(no local provider:|unsupported-case:)/.test(f.reason)),
+      ).toBe(true);
     });
   }
 
@@ -192,18 +240,25 @@ describe("P12 local twin lint", () => {
     });
   }
 
-  law("every named Cloudflare namespace is checked alongside valid local resources", ({ alias, name }) => {
-    for (const [imported, call] of [
-      ["Zone", "Zone.Zone"],
-      [`Zone as ${alias}`, `${alias}.Zone`],
-    ]) {
-      const body = `${text()}\nimport {${imported}} from "@alchemy.run/cloudflare";\n${call}("Remote", {name: ${JSON.stringify(name)}});`;
-      expect(Arr.map(scan(stack, body), (f) => f.reason)).toContain("no local provider: Cloudflare.Zone.Zone");
-    }
-  });
+  law(
+    "every named Cloudflare namespace is checked alongside valid local resources",
+    ({ alias, name }) => {
+      for (const [imported, call] of [
+        ["Zone", "Zone.Zone"],
+        [`Zone as ${alias}`, `${alias}.Zone`],
+      ]) {
+        const body = `${text()}\nimport {${imported}} from "@alchemy.run/cloudflare";\n${call}("Remote", {name: ${JSON.stringify(name)}});`;
+        expect(Arr.map(scan(stack, body), (f) => f.reason)).toContain(
+          "no local provider: Cloudflare.Zone.Zone",
+        );
+      }
+    },
+  );
   law("a called stack helper is inspected or reported as unsupported", ({ alias }) => {
     const body = `${text()}\nimport {extraResources as ${alias}} from "./unfollowed-stack-helper.ts";\n${alias}();`;
-    expect(Arr.some(scan(stack, body), (f) => pipe(f.reason, Str.startsWith("unsupported-case:")))).toBe(true);
+    expect(
+      Arr.some(scan(stack, body), (f) => pipe(f.reason, Str.startsWith("unsupported-case:"))),
+    ).toBe(true);
   });
   law("the actual stack has no findings, with no second resource list", ({ name }) => {
     expect(scan(stack, `${text()}\nconst checkedName = ${JSON.stringify(name)};`)).toEqual([]);
@@ -216,13 +271,21 @@ describe("P12 local twin lint", () => {
        ${alias}.Workers.Worker("Brain", {main:"brain.mjs", ${bindings === undefined ? "" : `env:{${bindings}}`}}); ${other}`;
 
     const binding = `${alias}.DurableObject("RecordPart")`;
-    expect(scan("binding.ts", pipe(source(undefined), Str.replace('"Brain"', '"Other"')))).toEqual([]);
+    expect(scan("binding.ts", pipe(source(undefined), Str.replace('"Brain"', '"Other"')))).toEqual(
+      [],
+    );
     expect(
-      Arr.some(scan("binding.ts", pipe(source(undefined), Str.replace('"Brain"', "workerName"))), (f) =>
-        pipe(f.reason, Str.startsWith("unsupported-case:")),
+      Arr.some(
+        scan("binding.ts", pipe(source(undefined), Str.replace('"Brain"', "workerName"))),
+        (f) => pipe(f.reason, Str.startsWith("unsupported-case:")),
       ),
     ).toBe(true);
-    expect(scan("binding.ts", source(`PROJECT:${alias}.DurableObject("Project"), RecordPart:${binding}`))).toEqual([]);
+    expect(
+      scan(
+        "binding.ts",
+        source(`PROJECT:${alias}.DurableObject("Project"), RecordPart:${binding}`),
+      ),
+    ).toEqual([]);
 
     for (const broken of [
       undefined,
@@ -245,8 +308,9 @@ describe("P12 local twin lint", () => {
     // Pinned review-2 escapes: later keys and spreads can replace a valid binding.
     for (const overwritten of ["undefined", '"Other"', "replacement"]) {
       expect(
-        Arr.some(scan("binding.ts", source(`RecordPart:${binding}, RecordPart:${overwritten}`)), (f) =>
-          pipe(f.reason, Str.startsWith("unsupported-case:")),
+        Arr.some(
+          scan("binding.ts", source(`RecordPart:${binding}, RecordPart:${overwritten}`)),
+          (f) => pipe(f.reason, Str.startsWith("unsupported-case:")),
         ),
       ).toBe(true);
     }
@@ -273,7 +337,10 @@ describe("P12 local twin lint", () => {
       ["", ""],
       [`RECORD:${binding}`, ""],
       [`RECORD:${binding}, RecordPart:${alias}.DurableObject("Other")`, ""],
-      [`RECORD:${binding}`, `${alias}.Workers.Worker("Other", {main:"other.mjs", env:{RecordPart:${binding}}});`],
+      [
+        `RECORD:${binding}`,
+        `${alias}.Workers.Worker("Other", {main:"other.mjs", env:{RecordPart:${binding}}});`,
+      ],
     ]) {
       expect(
         Arr.some(scan("binding.ts", source(bindings!, other)), (f) =>
@@ -298,39 +365,51 @@ describe("P12 local twin lint", () => {
       "remote override",
     ]);
   });
-  law("plant: unknown resources and computed calls never silently count as local", ({ alias, name }) => {
-    for (const call of [
-      `${alias}.Unknown(${JSON.stringify(name)}, {})`,
-      `${alias}["Workers"](${JSON.stringify(name)}, {})`,
-    ]) {
-      const findings = scan("plant.ts", `import * as ${alias} from "@alchemy.run/cloudflare";\n${call};`);
-      expect(findings).toHaveLength(1);
-      expect(findings[0]!.reason).toMatch(/^unsupported-case:/);
-    }
-  });
-  law("uses installed Worker and R2 local registrations, including import aliases", ({ alias, name }) => {
-    const body = Arr.join(
-      [
-        `import * as ${alias} from "@alchemy.run/cloudflare";`,
-        // A generated name may be the host's, so include its binding.
-        `const worker = ${alias}.Workers.Worker(${JSON.stringify(name)}, {main: "brain.mjs", env: {RecordPart: ${alias}.DurableObject("RecordPart")}});`,
-        `const bucket = ${alias}.R2.Bucket("Measurements", {name: "measurements"});`,
-      ],
-      "\n",
-    );
+  law(
+    "plant: unknown resources and computed calls never silently count as local",
+    ({ alias, name }) => {
+      for (const call of [
+        `${alias}.Unknown(${JSON.stringify(name)}, {})`,
+        `${alias}["Workers"](${JSON.stringify(name)}, {})`,
+      ]) {
+        const findings = scan(
+          "plant.ts",
+          `import * as ${alias} from "@alchemy.run/cloudflare";\n${call};`,
+        );
+        expect(findings).toHaveLength(1);
+        expect(findings[0]!.reason).toMatch(/^unsupported-case:/);
+      }
+    },
+  );
+  law(
+    "uses installed Worker and R2 local registrations, including import aliases",
+    ({ alias, name }) => {
+      const body = Arr.join(
+        [
+          `import * as ${alias} from "@alchemy.run/cloudflare";`,
+          // A generated name may be the host's, so include its binding.
+          `const worker = ${alias}.Workers.Worker(${JSON.stringify(name)}, {main: "brain.mjs", env: {RecordPart: ${alias}.DurableObject("RecordPart")}});`,
+          `const bucket = ${alias}.R2.Bucket("Measurements", {name: "measurements"});`,
+        ],
+        "\n",
+      );
 
-    expect(scan("plant.ts", body)).toEqual([]);
-  });
-  law("plant: aliased constructors, subpath imports and named remote overrides fail closed", ({ alias, name }) => {
-    for (const body of [
-      `import * as ${alias} from "@alchemy.run/cloudflare"; const W = ${alias}.Worker; W(${JSON.stringify(name)}, {});`,
-      `import * as ${alias} from "@alchemy.run/cloudflare/Workers"; ${alias}.Worker(${JSON.stringify(name)}, {});`,
-      `import {remote as ${alias}} from "alchemy"; ${alias}();`,
-      "export const stack = {};",
-    ]) {
-      expect(scan("plant.ts", body).length).toBeGreaterThan(0);
-    }
-  });
+      expect(scan("plant.ts", body)).toEqual([]);
+    },
+  );
+  law(
+    "plant: aliased constructors, subpath imports and named remote overrides fail closed",
+    ({ alias, name }) => {
+      for (const body of [
+        `import * as ${alias} from "@alchemy.run/cloudflare"; const W = ${alias}.Worker; W(${JSON.stringify(name)}, {});`,
+        `import * as ${alias} from "@alchemy.run/cloudflare/Workers"; ${alias}.Worker(${JSON.stringify(name)}, {});`,
+        `import {remote as ${alias}} from "alchemy"; ${alias}();`,
+        "export const stack = {};",
+      ]) {
+        expect(scan("plant.ts", body).length).toBeGreaterThan(0);
+      }
+    },
+  );
   law("the command exits nonzero and counts every planted finding", ({ alias, name }) => {
     const home = mkdtempSync(join(tmpdir(), "p12-twin-"));
 

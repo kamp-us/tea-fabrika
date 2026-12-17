@@ -20,10 +20,17 @@ import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import type { OutputAsset, OutputChunk, Plugin } from "rolldown";
+
 import { ProgramName } from "../../packs/ProgramName.ts";
-import { Asset, type AssetType, Built as Tables, BuildError, type BuiltProgram, hash } from "../../runtime/Built.ts";
+import {
+  Asset,
+  type AssetType,
+  Built as Tables,
+  BuildError,
+  type BuiltProgram,
+  hash,
+} from "../../runtime/Built.ts";
 import { bundle, bundlePrograms } from "./bundle.ts";
 import { check, compile, Row } from "./compiler.ts";
 import { inlineStylesheet } from "./css.ts";
@@ -43,7 +50,11 @@ export {
  *
  * @category models
  */
-export type Selection = { readonly name: string; readonly package: string; readonly export: string };
+export type Selection = {
+  readonly name: string;
+  readonly package: string;
+  readonly export: string;
+};
 
 /**
  * What a finished build answers: the published brain file and its hash, and the tables that file
@@ -97,7 +108,9 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const isProgramName = Schema.is(ProgramName);
 
 const Manifest = Schema.Struct({
-  exports: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)])),
+  exports: Schema.optionalKey(
+    Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Unknown)]),
+  ),
 });
 
 const fail = (reason: string) => (cause: unknown) => BuildError.make({ reason, cause });
@@ -145,7 +158,9 @@ const contentType = (file: string): AssetType | undefined =>
       : undefined;
 
 // Each emitted window file, under its own route. Two files on one route stop the build.
-const collect = Effect.fn("build.collect")(function* (output: ReadonlyArray<OutputChunk | OutputAsset>) {
+const collect = Effect.fn("build.collect")(function* (
+  output: ReadonlyArray<OutputChunk | OutputAsset>,
+) {
   const assets: Record<string, Asset> = {};
 
   for (const item of output) {
@@ -202,7 +217,8 @@ const embed = (tables: Tables): Plugin => {
 
   const programs = Arr.map(
     Rec.toEntries(tables.programs),
-    ([name, p]) => `${JSON.stringify(name)}: {hash: ${JSON.stringify(p.hash)}, source: ${text(p.source)}}`,
+    ([name, p]) =>
+      `${JSON.stringify(name)}: {hash: ${JSON.stringify(p.hash)}, source: ${text(p.source)}}`,
   );
 
   const assets = Arr.map(
@@ -239,7 +255,10 @@ const embed = (tables: Tables): Plugin => {
       }
 
       if (Function.pipe(id, Str.startsWith(TEXT))) {
-        return { code: texts[Number(Function.pipe(id, Str.slice(TEXT.length)))] ?? "", moduleType: "text" };
+        return {
+          code: texts[Number(Function.pipe(id, Str.slice(TEXT.length)))] ?? "",
+          moduleType: "text",
+        };
       }
     },
   };
@@ -260,7 +279,10 @@ const browserOnly: Plugin = {
     }
   },
   transform(code, id) {
-    if (Function.pipe(id, Str.includes("/effect/dist/")) && Function.pipe(code, Str.includes(NODE_PROBE))) {
+    if (
+      Function.pipe(id, Str.includes("/effect/dist/")) &&
+      Function.pipe(code, Str.includes(NODE_PROBE))
+    ) {
       return { code: Function.pipe(code, Str.replace(NODE_PROBE, "undefined")) };
     }
   },
@@ -271,7 +293,12 @@ const inert = (text: string): string => Function.pipe(text, Str.replaceAll("</",
 
 /** Text that cannot leave the attribute it sits in. */
 const attribute = (text: string): string =>
-  Function.pipe(text, Str.replaceAll("&", "&amp;"), Str.replaceAll('"', "&quot;"), Str.replaceAll("<", "&lt;"));
+  Function.pipe(
+    text,
+    Str.replaceAll("&", "&amp;"),
+    Str.replaceAll('"', "&quot;"),
+    Str.replaceAll("<", "&lt;"),
+  );
 
 /** The tab's page: every stylesheet embedded in order, and the script at `/window.js`, which `build`
  *  names for the rows the tab records. No other request: the icon is empty. */
@@ -343,7 +370,10 @@ const tabAssets = Effect.fn("build.tab")(function* (
   // local `@import`s and refuses any local file it names.
   const styles = yield* Effect.forEach(
     tab.styles,
-    (file) => fs.readFileString(file).pipe(Effect.mapError(fail("read")), Effect.andThen(inlineStylesheet(file))),
+    (file) =>
+      fs
+        .readFileString(file)
+        .pipe(Effect.mapError(fail("read")), Effect.andThen(inlineStylesheet(file))),
     { concurrency: 1 },
   );
 
@@ -354,7 +384,10 @@ const tabAssets = Effect.fn("build.tab")(function* (
     minify: true,
   });
 
-  const html = Arr.findFirst(output.output, (o): o is OutputAsset => o.type === "asset" && o.fileName === PAGE);
+  const html = Arr.findFirst(
+    output.output,
+    (o): o is OutputAsset => o.type === "asset" && o.fileName === PAGE,
+  );
 
   if (Option.isNone(html) || !Predicate.isString(html.value.source)) {
     return yield* BuildError.make({ reason: "bundle", message: "the tab's call emitted no page" });
@@ -370,7 +403,9 @@ const recorded = <A, E, R>(work: Effect.Effect<A, E, R>) =>
   work.pipe(
     Effect.onExit((exit) =>
       Effect.annotateCurrentSpan(
-        Exit.isSuccess(exit) ? { outcome: "success" } : { outcome: "failure", "error.type": "BuildError" },
+        Exit.isSuccess(exit)
+          ? { outcome: "success" }
+          : { outcome: "failure", "error.type": "BuildError" },
       ),
     ),
   );
@@ -427,7 +462,10 @@ const publish = Effect.fn("build.emit")(function* (
       Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : restore)),
       Effect.ensuring(
         Effect.all(
-          [fs.remove(pending, { recursive: true, force: true }), fs.remove(backup, { recursive: true, force: true })],
+          [
+            fs.remove(pending, { recursive: true, force: true }),
+            fs.remove(backup, { recursive: true, force: true }),
+          ],
           { concurrency: 1 },
         ).pipe(Effect.ignore),
       ),
@@ -501,7 +539,9 @@ export const buildPrograms = Effect.fn("build.programs")(function* (
     root: path.dirname(entry),
     cwd: root,
     plugins: [compiler],
-    programs: Rec.fromEntries(Arr.map(options.programs, (p) => [p.name, { module: p.package, name: p.export }])),
+    programs: Rec.fromEntries(
+      Arr.map(options.programs, (p) => [p.name, { module: p.package, name: p.export }]),
+    ),
   });
 
   const findings = check(
@@ -649,20 +689,29 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
   if (options.tab !== undefined) {
     for (const [route, file] of Rec.toEntries(yield* tabAssets(options.tab, [compiler], root))) {
       if (Rec.has(assets, route)) {
-        return yield* BuildError.make({ reason: "bundle", message: "two window files on one route" });
+        return yield* BuildError.make({
+          reason: "bundle",
+          message: "two window files on one route",
+        });
       }
 
       assets[route] = file;
     }
   }
 
-  const tables = yield* Tables.makeEffect({ programs, assets }).pipe(Effect.mapError(fail("table")));
+  const tables = yield* Tables.makeEffect({ programs, assets }).pipe(
+    Effect.mapError(fail("table")),
+  );
 
-  const output = yield* bundle(options.entry, [compiler, embed(tables), unreachableChunksPlugin()], {
-    phase: "brain",
-    cwd: root,
-    define: { "globalThis.__ALCHEMY_RUNTIME__": "true" },
-  });
+  const output = yield* bundle(
+    options.entry,
+    [compiler, embed(tables), unreachableChunksPlugin()],
+    {
+      phase: "brain",
+      cwd: root,
+      define: { "globalThis.__ALCHEMY_RUNTIME__": "true" },
+    },
+  );
 
   const brain = Arr.join(
     Arr.map(
@@ -677,7 +726,8 @@ export const build = Effect.fn("build.build")(function* (options: Options) {
     return yield* BuildError.make({ reason: "compiler" });
   }
 
-  const size = (bodies: ReadonlyArray<string>) => Arr.reduce(bodies, 0, (total, body) => total + bytes(body));
+  const size = (bodies: ReadonlyArray<string>) =>
+    Arr.reduce(bodies, 0, (total, body) => total + bytes(body));
 
   const digest = yield* publish(options.out, brain, {
     programs: size(Arr.map(Rec.values(programs), (p) => p.source)),

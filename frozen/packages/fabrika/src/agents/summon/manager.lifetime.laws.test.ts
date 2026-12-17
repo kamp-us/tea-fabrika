@@ -11,9 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Cause, Duration, Effect, Exit, Fiber, Option, type Scope, Stream } from "effect";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { fileStorage } from "../../program/storage-node.ts";
 import type { Storage } from "../../program/storage.ts";
 import { SummonManager, SummonRefused } from "../../shell/summon.ts";
@@ -121,7 +123,11 @@ const keptIn = (storage: Storage) =>
   Effect.runPromise(Effect.scoped(Effect.map(openNames(storage), (names) => names.now().names)));
 
 /** One host's life: the manager on `storage`, in `folder`, until `body` is done. */
-const hosted = <A, E>(storage: Storage, folder: string, body: Effect.Effect<A, E, SummonManager | Scope.Scope>) =>
+const hosted = <A, E>(
+  storage: Storage,
+  folder: string,
+  body: Effect.Effect<A, E, SummonManager | Scope.Scope>,
+) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(summonManager({ storage, folder }))));
 
 /** Wait until `check` holds, `seconds` at most. */
@@ -211,7 +217,9 @@ describe("L4: a name that reopens down holds no process", () => {
                 yield* listedAs("scout", "down");
                 yield* until("the reopened fake's pid", () => pidsOf(folder).length === 2);
                 const turn = turnWhileDown
-                  ? yield* Effect.exit(turned("scout", "read a.txt").pipe(Effect.timeout(Duration.seconds(15))))
+                  ? yield* Effect.exit(
+                      turned("scout", "read a.txt").pipe(Effect.timeout(Duration.seconds(15))),
+                    )
                   : null;
                 const left = yield* leftAfter(pidsOf(folder).slice(1));
                 return { turn, left, record: yield* storage.record(first!.run) };
@@ -219,15 +227,20 @@ describe("L4: a name that reopens down holds no process", () => {
             );
 
             if (down.turn !== null) {
-              const refusal = Exit.isFailure(down.turn) ? Cause.findErrorOption(down.turn.cause) : Option.none();
-              expect(Option.getOrNull(refusal), "a turn to a down name is refused, with why").toBeInstanceOf(
-                SummonRefused,
-              );
+              const refusal = Exit.isFailure(down.turn)
+                ? Cause.findErrorOption(down.turn.cause)
+                : Option.none();
+              expect(
+                Option.getOrNull(refusal),
+                "a turn to a down name is refused, with why",
+              ).toBeInstanceOf(SummonRefused);
             }
 
             expect(down.left, "the down name's helper still runs").toEqual([]);
             expect(down.record, "its acp session stays, for the next host to open").not.toBeNull();
-            expect((await keptIn(storage)).map((n) => [n.name, n.run])).toEqual([["scout", first!.run]]);
+            expect((await keptIn(storage)).map((n) => [n.name, n.run])).toEqual([
+              ["scout", first!.run],
+            ]);
 
             // A host after that finds it down again, and a dismiss of it works.
             const dismissed = await hosted(
@@ -268,7 +281,11 @@ describe("L5: a turn's end ends nothing", () => {
             Effect.gen(function* () {
               yield* summon("scout");
               const [pid] = pidsOf(folder);
-              const after: { readonly pids: readonly number[]; readonly alive: boolean; readonly stop: unknown }[] = [];
+              const after: {
+                readonly pids: readonly number[];
+                readonly alive: boolean;
+                readonly stop: unknown;
+              }[] = [];
 
               for (let n = 1; n <= turns; n += 1) {
                 // A turn to a helper that went away may never answer: it fails here, not at the test's limit.
@@ -276,7 +293,9 @@ describe("L5: a turn's end ends nothing", () => {
                   Effect.timeout(Duration.seconds(15)),
                   Effect.exit,
                 );
-                const stop = Exit.isSuccess(news) ? news.value.at(-1) : `no result: ${String(news.cause)}`;
+                const stop = Exit.isSuccess(news)
+                  ? news.value.at(-1)
+                  : `no result: ${String(news.cause)}`;
                 after.push({ pids: pidsOf(folder), alive: alive(pid!), stop });
 
                 if (!Exit.isSuccess(news)) {
@@ -289,8 +308,13 @@ describe("L5: a turn's end ends nothing", () => {
           );
 
           for (const [n, one] of seen.after.entries()) {
-            expect(one.stop, `turn ${n + 1} ended`).toMatchObject({ _tag: "result", stop: "end_turn" });
-            expect(one.pids, `after turn ${n + 1}, no second helper was started`).toEqual([seen.pid]);
+            expect(one.stop, `turn ${n + 1} ended`).toMatchObject({
+              _tag: "result",
+              stop: "end_turn",
+            });
+            expect(one.pids, `after turn ${n + 1}, no second helper was started`).toEqual([
+              seen.pid,
+            ]);
             expect(one.alive, `after turn ${n + 1}, the helper still runs`).toBe(true);
           }
 
@@ -299,7 +323,9 @@ describe("L5: a turn's end ends nothing", () => {
             .split("\n")
             .filter((l) => l.startsWith("prompt "))
             .map((l) => l.split(" "));
-          expect(prompts.map((p) => p[2])).toEqual(Array.from({ length: turns }, (_, i) => String(i + 1)));
+          expect(prompts.map((p) => p[2])).toEqual(
+            Array.from({ length: turns }, (_, i) => String(i + 1)),
+          );
           expect(new Set(prompts.map((p) => p[1])).size).toBe(1);
         }),
         { numRuns: 20 },
@@ -322,9 +348,16 @@ const refusedWords$ = fc.constantFrom<readonly string[]>(
 );
 
 const exit$ = fc.oneof(
-  fc.record({ _tag: fc.constant("interrupt" as const), at: cutAt$, later: fc.integer({ min: 0, max: 150 }) }),
+  fc.record({
+    _tag: fc.constant("interrupt" as const),
+    at: cutAt$,
+    later: fc.integer({ min: 0, max: 150 }),
+  }),
   fc.record({ _tag: fc.constant("refuse" as const), words: refusedWords$ }),
-  fc.record({ _tag: fc.constant("dismiss" as const), state: fc.constantFrom("opening", "idle", "turn", "asking") }),
+  fc.record({
+    _tag: fc.constant("dismiss" as const),
+    state: fc.constantFrom("opening", "idle", "turn", "asking"),
+  }),
   fc.record({ _tag: fc.constant("stop" as const), up: fc.integer({ min: 1, max: 3 }) }),
 );
 
@@ -337,7 +370,12 @@ const sessionsIn = (folder: string) => {
 };
 
 /** A summon cut off by an interrupt or refused: what was listed after, the helpers left, the runs kept. */
-const cut = (folder: string, disk: string, storage: Storage, how: Extract<Exit6, { _tag: "interrupt" | "refuse" }>) =>
+const cut = (
+  folder: string,
+  disk: string,
+  storage: Storage,
+  how: Extract<Exit6, { _tag: "interrupt" | "refuse" }>,
+) =>
   hosted(
     storage,
     folder,
@@ -415,7 +453,9 @@ describe("L6: every exit ends the helper and leaves none", () => {
             const seen = await cut(folder, disk, storage, how);
             expect(seen.refusedAsOne, "a refused summon fails as a refusal").toBe(true);
             expect(seen.left, "a helper of a summon that was not kept still runs").toEqual([]);
-            expect(seen.runs, "only a listed name has a run in storage").toHaveLength(seen.listed.length);
+            expect(seen.runs, "only a listed name has a run in storage").toHaveLength(
+              seen.listed.length,
+            );
             return;
           }
 
@@ -440,7 +480,10 @@ describe("L6: every exit ends the helper and leaves none", () => {
               yield* until("every helper's pid", () => pidsOf(folder).length === names.length);
             }),
           );
-          expect(await Effect.runPromise(leftAfter(pidsOf(folder))), "a helper outlived its host").toEqual([]);
+          expect(
+            await Effect.runPromise(leftAfter(pidsOf(folder))),
+            "a helper outlived its host",
+          ).toEqual([]);
           const kept = await keptIn(storage);
           expect(kept.map((n) => n.name).sort()).toEqual(names);
           // Each kept name keeps its run for the next host, and no run is kept that no name holds.

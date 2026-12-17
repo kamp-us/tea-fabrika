@@ -2,6 +2,7 @@
 // applies, to each value it draws, one made from it for every class the plan names, so every class is reached in every run and no run can
 // pass on less.
 import { inspect } from "node:util";
+
 import {
   Arbitrary,
   Array as Arr,
@@ -20,6 +21,7 @@ import {
   Tracer,
 } from "effect";
 import { Base64, Base64Url, Hex } from "effect/encoding";
+
 import * as Errors from "./Errors.ts";
 import * as Recorder from "./Recorder.ts";
 import * as Store from "./Store.ts";
@@ -71,7 +73,10 @@ export const nameTexture = Arbitrary.all({
   segments: Arbitrary.array(segment, { minLength: 1, maxLength: 4 }),
   word: segment,
   other: pick(["memory", "env", "keychain", "file", "cloudflare"]),
-  label: Arbitrary.array(pick([...ALNUM, ":", "-", "_", ".", " ", "="]), { minLength: 1, maxLength: 40 }),
+  label: Arbitrary.array(pick([...ALNUM, ":", "-", "_", ".", " ", "="]), {
+    minLength: 1,
+    maxLength: 40,
+  }),
 });
 
 type NameTexture = Drawn<typeof nameTexture>;
@@ -83,7 +88,12 @@ interface Case {
 }
 
 /** The name classes the plan's (a) lists, as a name's own words give them. */
-export const ACCEPTED_NAME_CLASSES = ["one segment", "many segments", "digits", "256 characters"] as const;
+export const ACCEPTED_NAME_CLASSES = [
+  "one segment",
+  "many segments",
+  "digits",
+  "256 characters",
+] as const;
 
 /** The name classes the plan's (b) lists. */
 export const REFUSED_NAME_CLASSES = [
@@ -244,7 +254,11 @@ export const valueClasses = (texture: ValueTexture): ReadonlyArray<Value> => {
 
   return [
     { id: "c", text: `${texture.c}${texture.tailC.join("")}`, core: texture.c },
-    { id: "d", text: unit.repeat(Math.floor(65536 / unit.length)).padEnd(65536, "a"), core: texture.d },
+    {
+      id: "d",
+      text: unit.repeat(Math.floor(65536 / unit.length)).padEnd(65536, "a"),
+      core: texture.d,
+    },
     {
       id: "e",
       text: `${BEGIN}\n${line}\n${"B".repeat(64)}\n${END}\n`,
@@ -286,8 +300,13 @@ export const needles = (value: Value): ReadonlyArray<string> =>
   ].filter((each) => each !== "");
 
 /** The needles that some text holds. */
-export const showsAny = (texts: ReadonlyArray<string>, found: ReadonlyArray<string>): ReadonlyArray<string> =>
-  found.filter((needle) => texts.some((each) => each.includes(needle))).map((needle) => needle.slice(0, 24));
+export const showsAny = (
+  texts: ReadonlyArray<string>,
+  found: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
+  found
+    .filter((needle) => texts.some((each) => each.includes(needle)))
+    .map((needle) => needle.slice(0, 24));
 
 /** The most objects a search reaches: a getter that makes a new object each time it is read has no end. */
 const REACH_LIMIT = 500;
@@ -336,7 +355,10 @@ export const reachable = (root: object): ReadonlyArray<string> => {
         const described = Object.getOwnPropertyDescriptor(level, key);
 
         const read = described?.get;
-        const value = read === undefined ? described?.value : Result.getOrUndefined(Result.try(() => read.call(next)));
+        const value =
+          read === undefined
+            ? described?.value
+            : Result.getOrUndefined(Result.try(() => read.call(next)));
 
         if (Predicate.isString(value)) {
           found.push(value);
@@ -373,7 +395,9 @@ interface Watched<A, E> {
 }
 
 /** Runs `program` under a tracer that keeps every span and a logger that keeps every line, at every log level. */
-export const watched = <A, E, R>(program: Effect.Effect<A, E, R>): Effect.Effect<Watched<A, E>, never, R> =>
+export const watched = <A, E, R>(
+  program: Effect.Effect<A, E, R>,
+): Effect.Effect<Watched<A, E>, never, R> =>
   Effect.gen(function* () {
     const delegate = yield* Tracer.Tracer;
     const spans: Array<Tracer.Span> = [];
@@ -428,7 +452,8 @@ export const found = (
   Predicate.isTagged(held, "Found") ? Option.some(held.value) : Option.none();
 
 /** Whether a hidden value holds `text`, compared as `Redacted` compares: without turning the value into text. */
-const holds = (hidden: Redacted.Redacted<string>, text: string): boolean => Equal.equals(hidden, Redacted.make(text));
+const holds = (hidden: Redacted.Redacted<string>, text: string): boolean =>
+  Equal.equals(hidden, Redacted.make(text));
 
 /** What an answer shows of a value put in: whether it is hidden, whether it is exactly `text`, and its version; nothing for a Missing. */
 export const reading = (held: Store.Held, text: string) =>
@@ -441,7 +466,8 @@ export const reading = (held: Store.Held, text: string) =>
   );
 
 /** The text a writer gives, or nothing when it throws: a display that cannot be written shows nothing. */
-export const shown = (write: () => string | undefined): string => Result.getOrElse(Result.try(write), () => "") ?? "";
+export const shown = (write: () => string | undefined): string =>
+  Result.getOrElse(Result.try(write), () => "") ?? "";
 
 // ---- stores and a recorder that fail with a value in their error
 
@@ -455,7 +481,10 @@ export const failingStore = (text: string) =>
     id: "failing",
     item: Schema.NonEmptyString,
     place: "store",
-    holds: { read: (_item: string) => Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })) },
+    holds: {
+      read: (_item: string) =>
+        Effect.fail(new Errors.StoreFailed({ cause: Redacted.make(quoting(text)) })),
+    },
   });
 
 /** The ways a store's read can throw: while it runs, as a defect it makes, and before it returns an Effect at all. */
@@ -500,7 +529,9 @@ export const failingRecorder = (text: string): Layer.Layer<Recorder.Recorder> =>
 /** What every cause law draws once: the word the causes quote, a label, and the form a labeled cause is made over. */
 export const causes = Arbitrary.all({
   word: marker,
-  label: Arbitrary.array(pick(LOWER), { minLength: 3, maxLength: 8 }).pipe(Arbitrary.map((chars) => chars.join(""))),
+  label: Arbitrary.array(pick(LOWER), { minLength: 3, maxLength: 8 }).pipe(
+    Arbitrary.map((chars) => chars.join("")),
+  ),
   form: pick(["e", "t", "r"] as const),
 });
 
@@ -526,7 +557,11 @@ export const causeClasses = (
     { id: "e", plain: plain.e, hidden: Redacted.make(plain.e) },
     { id: "t", plain: plain.t, hidden: Redacted.make(plain.t) },
     { id: "r", plain: plain.r, hidden: Redacted.make(plain.r) },
-    { id: "l", plain: plain[texture.form], hidden: Redacted.make(plain[texture.form], { label: texture.label }) },
+    {
+      id: "l",
+      plain: plain[texture.form],
+      hidden: Redacted.make(plain[texture.form], { label: texture.label }),
+    },
   ];
 };
 
@@ -534,7 +569,10 @@ export const causeClasses = (
 export const wordValue = (word: string): Value => ({ id: "c", text: word, core: word });
 
 /** A schema that needs no service to read or write: the kind every error class here is. */
-export type Plain = Schema.Top & { readonly EncodingServices: never; readonly DecodingServices: never };
+export type Plain = Schema.Top & {
+  readonly EncodingServices: never;
+  readonly DecodingServices: never;
+};
 
 /** The text of an attempt to write: the JSON it wrote, or each rendering of the refusal it met. */
 const attempted = (attempt: () => Schema.Json | Schema.StringTree): ReadonlyArray<string> =>
@@ -542,7 +580,12 @@ const attempted = (attempt: () => Schema.Json | Schema.StringTree): ReadonlyArra
     onSuccess: (value) => [JSON.stringify(value) ?? ""],
     onFailure: (refused) =>
       Predicate.isError(refused)
-        ? [refused.message, refused.stack ?? "", String(refused), inspect(refused, { depth: 10, showHidden: true })]
+        ? [
+            refused.message,
+            refused.stack ?? "",
+            String(refused),
+            inspect(refused, { depth: 10, showHidden: true }),
+          ]
         : [String(refused)],
   });
 
@@ -564,13 +607,18 @@ export const written = <S extends Plain>(schema: S, error: S["Type"]): ReadonlyA
 };
 
 /** The texts a flow's own `Exit` gives through the JSON codec, with the failures a store or a recorder ends it with: the failure the flow's exit holds, written whole. */
-export const writtenExit = (failures: Plain, exit: Exit.Exit<unknown, unknown>): ReadonlyArray<string> =>
+export const writtenExit = (
+  failures: Plain,
+  exit: Exit.Exit<unknown, unknown>,
+): ReadonlyArray<string> =>
   attempted(() =>
-    Schema.encodeUnknownSync(Schema.toCodecJson(Schema.Exit(Schema.Unknown, failures, Schema.Defect())))(exit),
+    Schema.encodeUnknownSync(
+      Schema.toCodecJson(Schema.Exit(Schema.Unknown, failures, Schema.Defect())),
+    )(exit),
   );
 
 /** The keys and values a wire object holds, sorted by key: what a law compares, so no tagged object is written by hand. */
 export const sortedFields = (wire: Schema.Json): ReadonlyArray<readonly [string, Schema.Json]> =>
-  Object.entries(Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(wire)).toSorted(
-    ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
-  );
+  Object.entries(
+    Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(wire),
+  ).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));

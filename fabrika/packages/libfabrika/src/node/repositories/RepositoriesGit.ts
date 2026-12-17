@@ -109,31 +109,42 @@ export const layer = (options: { readonly person: string }) =>
       const path = yield* Path.Path;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const digest = yield* Digest.Digest;
-      const hash = (text: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
+      const hash = (text: string) =>
+        digest.digestHex(Digest.sha256, new TextEncoder().encode(text));
 
-      const run = Effect.fn("repositories.git")(function* (cwd: string, args: ReadonlyArray<string>, objects?: string) {
+      const run = Effect.fn("repositories.git")(function* (
+        cwd: string,
+        args: ReadonlyArray<string>,
+        objects?: string,
+      ) {
         yield* Effect.annotateCurrentSpan({ operation: args[0] ?? "read" });
 
         return yield* Effect.scoped(
           Effect.gen(function* () {
-            const env = yield* inherited.parse(ConfigProvider.fromEnv({ preserveEmptyStrings: true }));
+            const env = yield* inherited.parse(
+              ConfigProvider.fromEnv({ preserveEmptyStrings: true }),
+            );
 
             const child = yield* spawner.spawn(
-              ChildProcess.make("git", ["--no-replace-objects", "--literal-pathspecs", ...safeConfig, ...args], {
-                cwd,
-                extendEnv: false,
-                env: {
-                  PATH: env.PATH,
-                  HOME: env.HOME,
-                  GIT_CONFIG_NOSYSTEM: objects === undefined ? "1" : env.GIT_CONFIG_NOSYSTEM,
-                  GIT_CONFIG_GLOBAL: objects === undefined ? "/dev/null" : env.GIT_CONFIG_GLOBAL,
-                  GIT_TERMINAL_PROMPT: "0",
-                  GIT_ATTR_NOSYSTEM: "1",
-                  GIT_ALLOW_PROTOCOL: "file:https:http:ssh:git",
-                  GIT_OBJECT_DIRECTORY: objects,
-                  SSH_AUTH_SOCK: env.SSH_AUTH_SOCK,
+              ChildProcess.make(
+                "git",
+                ["--no-replace-objects", "--literal-pathspecs", ...safeConfig, ...args],
+                {
+                  cwd,
+                  extendEnv: false,
+                  env: {
+                    PATH: env.PATH,
+                    HOME: env.HOME,
+                    GIT_CONFIG_NOSYSTEM: objects === undefined ? "1" : env.GIT_CONFIG_NOSYSTEM,
+                    GIT_CONFIG_GLOBAL: objects === undefined ? "/dev/null" : env.GIT_CONFIG_GLOBAL,
+                    GIT_TERMINAL_PROMPT: "0",
+                    GIT_ATTR_NOSYSTEM: "1",
+                    GIT_ALLOW_PROTOCOL: "file:https:http:ssh:git",
+                    GIT_OBJECT_DIRECTORY: objects,
+                    SSH_AUTH_SOCK: env.SSH_AUTH_SOCK,
+                  },
                 },
-              }),
+              ),
             );
 
             const errors = yield* child.stderr.pipe(Stream.runCollect, Effect.forkScoped);
@@ -158,7 +169,9 @@ export const layer = (options: { readonly person: string }) =>
             return output;
           }),
         ).pipe(
-          Effect.mapError((cause) => (cause._tag === "RepositoriesError" ? cause : failure(args[0] ?? "read", cause))),
+          Effect.mapError((cause) =>
+            cause._tag === "RepositoriesError" ? cause : failure(args[0] ?? "read", cause),
+          ),
         );
       });
 
@@ -235,7 +248,10 @@ export const layer = (options: { readonly person: string }) =>
                   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fabrika-git-" });
                   yield* fs.makeDirectory(path.join(directory, "objects"));
                   yield* fs.makeDirectory(path.join(directory, "refs"));
-                  yield* fs.writeFileString(path.join(directory, "HEAD"), "ref: refs/heads/unused\n");
+                  yield* fs.writeFileString(
+                    path.join(directory, "HEAD"),
+                    "ref: refs/heads/unused\n",
+                  );
                   yield* fs.writeFileString(
                     path.join(directory, "config"),
                     format === "sha256"
@@ -246,7 +262,9 @@ export const layer = (options: { readonly person: string }) =>
                   return yield* run(directory, args, path.join(common, "objects"));
                 }),
               ).pipe(
-                Effect.mapError((cause) => (cause._tag === "RepositoriesError" ? cause : failure("Git read", cause))),
+                Effect.mapError((cause) =>
+                  cause._tag === "RepositoriesError" ? cause : failure("Git read", cause),
+                ),
               );
             });
 
@@ -271,7 +289,13 @@ export const layer = (options: { readonly person: string }) =>
               Effect.mapError((cause) => failure("fingerprint", cause)),
             );
 
-            const advertised = yield* isolated(["ls-remote", "--symref", "--", remote, "HEAD"]).pipe(
+            const advertised = yield* isolated([
+              "ls-remote",
+              "--symref",
+              "--",
+              remote,
+              "HEAD",
+            ]).pipe(
               Effect.flatMap(decode),
               Effect.mapError((cause) => failure("default branch", cause, true)),
             );
@@ -280,7 +304,9 @@ export const layer = (options: { readonly person: string }) =>
 
             const symbolic = Arr.filter(
               lines,
-              (line) => Function.pipe(line, Str.startsWith("ref: ")) && Function.pipe(line, Str.endsWith("\tHEAD")),
+              (line) =>
+                Function.pipe(line, Str.startsWith("ref: ")) &&
+                Function.pipe(line, Str.endsWith("\tHEAD")),
             );
 
             if (symbolic.length !== 1) {
@@ -293,13 +319,15 @@ export const layer = (options: { readonly person: string }) =>
               return yield* failure("default branch", "not a branch", true);
             }
 
-            const branch = yield* Schema.decodeEffect(Branch)(Function.pipe(ref, Str.slice(11))).pipe(
-              Effect.mapError((cause) => failure("default branch", cause, true)),
-            );
+            const branch = yield* Schema.decodeEffect(Branch)(
+              Function.pipe(ref, Str.slice(11)),
+            ).pipe(Effect.mapError((cause) => failure("default branch", cause, true)));
 
             const heads = Arr.filter(
               lines,
-              (line) => !Function.pipe(line, Str.startsWith("ref: ")) && Function.pipe(line, Str.endsWith("\tHEAD")),
+              (line) =>
+                !Function.pipe(line, Str.startsWith("ref: ")) &&
+                Function.pipe(line, Str.endsWith("\tHEAD")),
             );
 
             if (heads.length !== 1) {
@@ -342,7 +370,9 @@ export const layer = (options: { readonly person: string }) =>
 
             // One process lists every path asked. A path not listed is absent.
             const entries = Effect.fnUntraced(function* (files: ReadonlyArray<string>) {
-              const listed = yield* decode(yield* isolated(["ls-tree", "-z", commit, "--", ...files]));
+              const listed = yield* decode(
+                yield* isolated(["ls-tree", "-z", commit, "--", ...files]),
+              );
               const found = new Map<string, Entry>();
 
               if (listed === "") {
@@ -377,7 +407,8 @@ export const layer = (options: { readonly person: string }) =>
               return found;
             });
 
-            const entry = (file: string) => entries([file]).pipe(Effect.map((found) => found.get(file) ?? null));
+            const entry = (file: string) =>
+              entries([file]).pipe(Effect.map((found) => found.get(file) ?? null));
 
             // A failed read names the object it asked for, such as a blob a partial clone lacks.
             const blob = Effect.fnUntraced(function* (found: Entry) {
@@ -431,18 +462,31 @@ export const layer = (options: { readonly person: string }) =>
               Effect.mapError((cause) => failure("hash", cause)),
             );
 
-            yield* Effect.annotateCurrentSpan({ commit, branch, bytes: bytes?.length ?? 0, present: bytes !== null });
+            yield* Effect.annotateCurrentSpan({
+              commit,
+              branch,
+              bytes: bytes?.length ?? 0,
+              present: bytes !== null,
+            });
 
             return {
               snapshot: { key, branch, commit, file, text: body, hash: documentHash },
               read,
-              resolve: yield* Sources.resolver({ root, person: options.person, commit, entry, read }).pipe(
+              resolve: yield* Sources.resolver({
+                root,
+                person: options.person,
+                commit,
+                entry,
+                read,
+              }).pipe(
                 Effect.provideService(FileSystem.FileSystem, fs),
                 Effect.provideService(Path.Path, path),
               ),
             };
           },
-          Effect.mapError((cause) => (cause._tag === "RepositoriesError" ? cause : failure("open", cause))),
+          Effect.mapError((cause) =>
+            cause._tag === "RepositoriesError" ? cause : failure("open", cause),
+          ),
         ),
       });
     }),

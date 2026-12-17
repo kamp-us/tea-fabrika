@@ -13,7 +13,18 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import type { Path } from "effect";
-import { ConfigProvider, Duration, Effect, Exit, FileSystem, Layer, Schema, Scope, Stream } from "effect";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 
@@ -23,7 +34,11 @@ const DEFAULT = 18787;
 
 const group = SettingGroup.make(
   "demo",
-  Setting.make("net.port", Port).pipe(Setting.withDefault(DEFAULT), Setting.withDescription("The port."), Setting.live),
+  Setting.make("net.port", Port).pipe(
+    Setting.withDefault(DEFAULT),
+    Setting.withDescription("The port."),
+    Setting.live,
+  ),
 );
 
 const text = (port: number) => `[net]\nport = ${port}\n`;
@@ -129,7 +144,11 @@ const CASES: ReadonlyArray<Case> = [
     start: { folder: false },
     first: DEFAULT,
     moves: [
-      { run: (d, dir) => d.makeFolder(dir).pipe(Effect.andThen(d.write(`${dir}/demo.toml`, text(4102)))), value: 4102 },
+      {
+        run: (d, dir) =>
+          d.makeFolder(dir).pipe(Effect.andThen(d.write(`${dir}/demo.toml`, text(4102)))),
+        value: 4102,
+      },
     ],
   },
   {
@@ -138,7 +157,11 @@ const CASES: ReadonlyArray<Case> = [
     first: 4101,
     moves: [
       { run: (d, dir) => d.removeFolder(dir), value: DEFAULT },
-      { run: (d, dir) => d.makeFolder(dir).pipe(Effect.andThen(d.write(`${dir}/demo.toml`, text(4103)))), value: 4103 },
+      {
+        run: (d, dir) =>
+          d.makeFolder(dir).pipe(Effect.andThen(d.write(`${dir}/demo.toml`, text(4103)))),
+        value: 4103,
+      },
     ],
   },
 ];
@@ -150,7 +173,10 @@ const until = (seen: ReadonlyArray<number>, count: number, label: string) =>
       yield* Effect.sleep(Duration.millis(25));
     }
 
-    expect(seen.length, `${label}: the values seen so far are ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(count);
+    expect(
+      seen.length,
+      `${label}: the values seen so far are ${JSON.stringify(seen)}`,
+    ).toBeGreaterThanOrEqual(count);
   });
 
 /** What a case gives on one disk: the values `changes` gave, in order. */
@@ -168,7 +194,9 @@ const play = Effect.fnUntraced(function* (driver: Driver, one: Case) {
 
   const scope = yield* Scope.make();
 
-  const layer = SettingGroup.layer(group, { version: "1.2.3", repo }).pipe(Layer.provide(driver.files));
+  const layer = SettingGroup.layer(group, { version: "1.2.3", repo }).pipe(
+    Layer.provide(driver.files),
+  );
 
   const context = yield* Layer.buildWithScope(layer, scope).pipe(
     Effect.provide(
@@ -184,9 +212,9 @@ const play = Effect.fnUntraced(function* (driver: Driver, one: Case) {
   const values = yield* Effect.provideContext(group, context);
   const seen: Array<number> = [];
 
-  yield* Stream.runForEach(values.port.changes, (value) => Effect.sync(() => void seen.push(value))).pipe(
-    Effect.forkIn(scope),
-  );
+  yield* Stream.runForEach(values.port.changes, (value) =>
+    Effect.sync(() => void seen.push(value)),
+  ).pipe(Effect.forkIn(scope));
 
   yield* until(seen, 1, `${one.name}: the start value`);
 
@@ -246,7 +274,10 @@ it.live(
       const onDisk = yield* heard(yield* diskDriver());
       const inMemory = yield* heard(yield* memoryDriver());
 
-      expect(onDisk, "on the disk, a change to the file that replaced the watched one is not heard").toEqual([]);
+      expect(
+        onDisk,
+        "on the disk, a change to the file that replaced the watched one is not heard",
+      ).toEqual([]);
       expect(inMemory, "in memory, the same").toEqual(onDisk);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   120_000,

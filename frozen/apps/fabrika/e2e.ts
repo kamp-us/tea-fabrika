@@ -4,12 +4,14 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+
 import { Ledger, type Shell, streams, writerText } from "@kampus/fabrika-old";
 import { layerSqliteSync } from "@kampus/fabrika-old/sqlite";
 import { kindOf, nameOf } from "@kampus/pipeline/tickets/ticket";
 import { SEVEN, SEVEN_TITLE } from "@tea-fabrika/tracker/seven";
 import { Effect } from "effect";
 import type { ElectronApplication, Locator, Page } from "playwright";
+
 import { askDesk } from "./e2e/ask-desk.ts";
 import { builtLaws, openFixtureProject, runProjectChecks, testProject } from "./projects-e2e.ts";
 import { PROTOCOL } from "./src/link.ts";
@@ -119,7 +121,9 @@ const shots = process.env.SHOTS ?? (await mkdtemp(join(tmpdir(), "fabrika-e2e-")
 await mkdir(shots, { recursive: true });
 const home = await mkdtemp("/tmp/fh.");
 /** The parent env of every test window, less any API key, so no launch can spend money. */
-const parentEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.endsWith("API_KEY")));
+const parentEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !name.endsWith("API_KEY")),
+);
 
 const saved: string[] = [];
 
@@ -195,7 +199,8 @@ const focused = (page: Page) =>
 const shows = (page: Page, id: string, what: string, ok: (text: string) => boolean) =>
   until(`${id}: ${what}`, () => screen(page, id), ok);
 
-const prompted = (page: Page, id: string) => shows(page, id, "the prompt", (t) => lastRow(t) === "tsh$");
+const prompted = (page: Page, id: string) =>
+  shows(page, id, "the prompt", (t) => lastRow(t) === "tsh$");
 
 /** Type at the focused prompt, with at most three attempts and an exact echo check. */
 const typeLine = async (page: Page, id: string, line: string) => {
@@ -222,10 +227,14 @@ const typeLine = async (page: Page, id: string, line: string) => {
     }
 
     seen.push(row);
-    console.warn(`${id}: typing attempt ${attempt + 1} for ${JSON.stringify(line)}; saw ${JSON.stringify(row)}`);
+    console.warn(
+      `${id}: typing attempt ${attempt + 1} for ${JSON.stringify(line)}; saw ${JSON.stringify(row)}`,
+    );
   }
 
-  throw new Error(`${id}: could not type ${JSON.stringify(line)} after 3 attempts; saw ${JSON.stringify(seen)}`);
+  throw new Error(
+    `${id}: could not type ${JSON.stringify(line)} after 3 attempts; saw ${JSON.stringify(seen)}`,
+  );
 };
 
 /** Type a line at the focused tile's prompt, wait to see it echoed, and press Enter. */
@@ -282,7 +291,8 @@ const stateIn = async (page: Page, id: string) => {
 };
 
 /** 1 when a tile's title bar says it is closing, else 0. */
-const closingIn = async (page: Page, id: string) => ((await stateIn(page, id)) === "closing" ? 1 : 0);
+const closingIn = async (page: Page, id: string) =>
+  (await stateIn(page, id)) === "closing" ? 1 : 0;
 
 const countIn = (page: Page, id: string) => tile(page, id).getByLabel("count", { exact: true });
 
@@ -332,7 +342,8 @@ const activate = async (app: ElectronApplication) => {
 };
 
 /** The popover that holds the page's focus: its id, or `null`. */
-const overHolds = (page: Page) => page.evaluate(() => document.activeElement?.closest("[data-over]")?.id ?? null);
+const overHolds = (page: Page) =>
+  page.evaluate(() => document.activeElement?.closest("[data-over]")?.id ?? null);
 
 const gone = (page: Page, id: string) =>
   until(
@@ -351,7 +362,10 @@ const popovers = async (page: Page) => {
   await page.locator("#pop-asks").waitFor();
   check("Ctrl-B a opens the asks list, focus in it", (await overHolds(page)) === "pop-asks");
   const empty = (await page.locator("#pop-asks").textContent()) ?? "";
-  check("with nothing waiting, it says so in one calm line", empty.includes("Nothing waits on you"));
+  check(
+    "with nothing waiting, it says so in one calm line",
+    empty.includes("Nothing waits on you"),
+  );
 
   for (const key of ["ArrowUp", "ArrowDown", "Enter", "j", "x"]) {
     await page.keyboard.press(key);
@@ -377,7 +391,10 @@ const popovers = async (page: Page) => {
   await page.keyboard.press("Meta+k");
   const palette = page.getByRole("dialog", { name: "Commands" });
   await palette.waitFor();
-  check("Cmd-K opens the palette, focus in its text box", (await overHolds(page)) === "pop-palette");
+  check(
+    "Cmd-K opens the palette, focus in its text box",
+    (await overHolds(page)) === "pop-palette",
+  );
   await page.keyboard.type("zo");
   await page.keyboard.press("ArrowDown");
   const typed = await palette.getByRole("combobox").inputValue();
@@ -390,7 +407,10 @@ const popovers = async (page: Page) => {
   await page.locator("#pop-asks").waitFor();
   await page.keyboard.press("Meta+k");
   await palette.waitFor();
-  check("one at a time: the palette takes the asks list's place", (await page.locator("#pop-asks").count()) === 0);
+  check(
+    "one at a time: the palette takes the asks list's place",
+    (await page.locator("#pop-asks").count()) === 0,
+  );
   await page.keyboard.press("Escape");
   await gone(page, "pop-palette");
 
@@ -404,7 +424,12 @@ const popovers = async (page: Page) => {
 
   // And with nothing open, Up does reach t3: the keys above were held back, not lost on the way.
   await page.keyboard.press("ArrowUp");
-  await shows(page, "t3", "t1's line, from the history", (t) => lastRow(t) === "tsh$ seq --to 3 | double");
+  await shows(
+    page,
+    "t3",
+    "t1's line, from the history",
+    (t) => lastRow(t) === "tsh$ seq --to 3 | double",
+  );
   await page.keyboard.press("Control+c");
   await prompted(page, "t3");
 };
@@ -463,7 +488,10 @@ const infoMode = async (page: Page) => {
   await prefixed(page, "i");
   await modeSaid(page, "Info mode on. Escape leaves.");
   await explained(page, "point at anything");
-  check("the hint promises no Tab", !(await textsOf(bottomLine(page).locator(".info"))).some((t) => t.includes("tab")));
+  check(
+    "the hint promises no Tab",
+    !(await textsOf(bottomLine(page).locator(".info"))).some((t) => t.includes("tab")),
+  );
   check("Ctrl-B i turns info mode on, and the status region says so", true);
   check(
     "its item keeps its name and says it is pressed",
@@ -498,7 +526,8 @@ const infoMode = async (page: Page) => {
   // "point at anything" first (desk.tsx, focusWords).
   const shown = await page.evaluateHandle(() => {
     const seen: string[] = [];
-    const holdsInfo = (n: Node) => n instanceof Element && (n.matches(".info") || n.querySelector(".info") !== null);
+    const holdsInfo = (n: Node) =>
+      n instanceof Element && (n.matches(".info") || n.querySelector(".info") !== null);
     const watch = new MutationObserver((records) => {
       for (const r of records) {
         const at = r.target instanceof Element ? r.target : r.target.parentElement;
@@ -617,7 +646,8 @@ const infoModeSmall = async (page: Page) => {
     return box === null ? null : { x: box.x, y: box.y };
   };
   /** How tall the desk's workspace is now: it gives the bottom line whatever room it takes. */
-  const deskHeight = () => page.locator(".workspace").evaluate((el) => el.getBoundingClientRect().height);
+  const deskHeight = () =>
+    page.locator(".workspace").evaluate((el) => el.getBoundingClientRect().height);
   const keys = bottomLine(page).getByRole("button", { name: /keys$/ });
   /**
    * The focus ring of what has focus: its box grown by its outline's width and offset, whether
@@ -642,7 +672,11 @@ const infoModeSmall = async (page: Page) => {
       };
       return {
         drawn: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0,
-        inside: box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight,
+        inside:
+          box.left >= 0 &&
+          box.top >= 0 &&
+          box.right <= window.innerWidth &&
+          box.bottom <= window.innerHeight,
         box,
         focused: el.getAttribute("data-info"),
       };
@@ -726,7 +760,8 @@ const infoModeSmall = async (page: Page) => {
     /** Every rect of `el` lies inside `box`. */
     const inside = (el: Element, box: DOMRect) =>
       [...el.getClientRects()].every(
-        (r) => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom,
+        (r) =>
+          r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom,
       );
     const view = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
     const left = line.querySelector(".left");
@@ -892,10 +927,17 @@ const systemKeys = async (app: ElectronApplication, page: Page) => {
   const end = await page.evaluate(() => document.documentElement.dataset.keyEnd);
   check("Cmd-O is the page's own: it never goes free to the menu", end !== "free", end);
   await page.keyboard.press("Escape");
-  await page.getByRole("dialog", { name: "Open a project…", exact: true }).waitFor({ state: "detached" });
+  await page
+    .getByRole("dialog", { name: "Open a project…", exact: true })
+    .waitFor({ state: "detached" });
   check("Cmd-O goes by t1 and types nothing", lastRow(await screen(page, "t1")) === "tsh$");
 
-  for (const chord of [...chords.filter((chord) => chord !== "Meta+o"), "Meta+,", "Meta+`", "Meta+t"]) {
+  for (const chord of [
+    ...chords.filter((chord) => chord !== "Meta+o"),
+    "Meta+,",
+    "Meta+`",
+    "Meta+t",
+  ]) {
     await pressEnds(page, chord, "free");
     const row = lastRow(await screen(page, "t1"));
     check(`${chord} goes by t1 and types nothing`, row === "tsh$", row);
@@ -953,7 +995,10 @@ const systemKeys = async (app: ElectronApplication, page: Page) => {
   await intoTile();
   await page.keyboard.press("Control+b");
   await pressEnds(page, "Meta+v", "free");
-  check("with the prefix armed, Cmd-V moves focus into the list", (await overHolds(page)) === "pop-asks");
+  check(
+    "with the prefix armed, Cmd-V moves focus into the list",
+    (await overHolds(page)) === "pop-asks",
+  );
   await page.keyboard.press("q");
   await page.waitForTimeout(200);
   await page.keyboard.press("Escape");
@@ -1041,7 +1086,11 @@ const flow = async (app: ElectronApplication) => {
     (n) => n === 0,
   );
   const stopped = await prompted(page, "t3");
-  check("Ctrl-C over counter goes to t3's tsh: counter stops, the prompt is back", stopped.includes("^C"), stopped);
+  check(
+    "Ctrl-C over counter goes to t3's tsh: counter stops, the prompt is back",
+    stopped.includes("^C"),
+    stopped,
+  );
 
   await prefixed(page, "x");
   await askedIs(page, "close t3? (y/n)");
@@ -1086,10 +1135,16 @@ const flow = async (app: ElectronApplication) => {
   await link.waitFor();
   const shown = await tracker
     .getByRole("link")
-    .evaluateAll((all) => all.map((a) => [a.textContent, a.getAttribute("target"), a.getAttribute("rel")].join(" ")));
+    .evaluateAll((all) =>
+      all.map((a) => [a.textContent, a.getAttribute("target"), a.getAttribute("rel")].join(" ")),
+    );
   check(
     "a ticket's body links its http and https URLs, GitHub's way: no trailing . ) or ,",
-    shown.join() === ["https://example.com/a_(b) _blank noreferrer", "https://example.org/x _blank noreferrer"].join(),
+    shown.join() ===
+      [
+        "https://example.com/a_(b) _blank noreferrer",
+        "https://example.org/x _blank noreferrer",
+      ].join(),
     shown,
   );
   await link.click();
@@ -1098,7 +1153,11 @@ const flow = async (app: ElectronApplication) => {
     () => openedOutside(app),
     (o) => o.length > 0,
   );
-  check("a click on a link hands its URL to the browser", clicked.join() === "https://example.com/a_(b)", clicked);
+  check(
+    "a click on a link hands its URL to the browser",
+    clicked.join() === "https://example.com/a_(b)",
+    clicked,
+  );
   check(
     "and the window stays on the desk, with no window of its own",
     page.url() === "fabrika://app/desk.html" && (await windowCount(app)) === 1,
@@ -1147,7 +1206,10 @@ const flow = async (app: ElectronApplication) => {
   await askedIs(page, "stop t1 now? (y/n)");
   await page.keyboard.press("y");
   await tilesAre(page, ["t2"]);
-  check("y stops t1, and the tracker in t2 runs on", (await tile(page, "t2").getByLabel("tracker view").count()) === 1);
+  check(
+    "y stops t1, and the tracker in t2 runs on",
+    (await tile(page, "t2").getByLabel("tracker view").count()) === 1,
+  );
 
   await prefixed(page, "|");
   const split = await until(
@@ -1166,7 +1228,12 @@ const flow = async (app: ElectronApplication) => {
   check("Ctrl-B twice sends one Ctrl-B on: the cursor went back one", true);
   await page.keyboard.press("Control+u");
   await page.keyboard.press("ArrowUp");
-  await shows(page, next, "the other tile's line", (t) => lastRow(t) === "tsh$ sleep --ms 600000 &");
+  await shows(
+    page,
+    next,
+    "the other tile's line",
+    (t) => lastRow(t) === "tsh$ sleep --ms 600000 &",
+  );
   check("a line typed in one tile is in another's Up", true);
   await page.keyboard.press("Control+u");
 
@@ -1211,7 +1278,8 @@ const flow = async (app: ElectronApplication) => {
   const outside = await openedOutside(app);
   check(
     "window.open hands only http and https to the browser: file:, javascript:, the app's own and a custom scheme are refused",
-    outside.join() === ["https://example.com/a_(b)", "https://example.com/"].join() && (await windowCount(app)) === 1,
+    outside.join() === ["https://example.com/a_(b)", "https://example.com/"].join() &&
+      (await windowCount(app)) === 1,
     outside,
   );
   await page.evaluate((next) => {
@@ -1233,17 +1301,23 @@ const flow = async (app: ElectronApplication) => {
   // A second copy, on the same home, brings the first forward and quits.
   const second = await TestWindow.secondCopy(home);
   const windows = await windowCount(app);
-  check("a second copy quits, and the first keeps its one window", second === "quit" && windows === 1, {
-    second,
-    windows,
-  });
+  check(
+    "a second copy quits, and the first keeps its one window",
+    second === "quit" && windows === 1,
+    {
+      second,
+      windows,
+    },
+  );
 
   // Last on this page: Playwright waits on the navigation main refused, so it is not driven after.
   await page.evaluate(() => {
     window.location.href = "https://example.com";
   });
   await page.waitForTimeout(500);
-  const url = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.getURL());
+  const url = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.getURL(),
+  );
   check("the page cannot navigate away", url === "fabrika://app/desk.html", url);
   const after = await openedOutside(app);
   check("and a navigation opens nothing in the browser either", after.length === 2, after);
@@ -1271,7 +1345,10 @@ const reopen = async (app: ElectronApplication, left: string) => {
   await tilesAre(page, ["t2", left]);
   await countIn(page, left).filter({ hasText: /^1$/ }).waitFor();
   await tile(page, "t2").getByLabel("tracker view").waitFor();
-  check("choosing the recent project returns to its kept desk: counter at 1 and tracker running", true);
+  check(
+    "choosing the recent project returns to its kept desk: counter at 1 and tracker running",
+    true,
+  );
   await shot(page, "9-reopened");
 
   await tile(page, "t2").click();
@@ -1329,14 +1406,21 @@ const again = async (app: ElectronApplication, left: string) => {
     (n) => n === 0,
   );
   await new Promise((resolve) => setTimeout(resolve, 500));
-  check("closing the last tile closes the window, and the app runs on", await app.evaluate(({ app }) => app.isReady()));
+  check(
+    "closing the last tile closes the window, and the app runs on",
+    await app.evaluate(({ app }) => app.isReady()),
+  );
   const empty = await activate(app);
   await empty.getByRole("heading", { name: "Open a folder to start" }).waitFor();
   await empty.getByRole("option").filter({ hasText: "fixture-project" }).click();
   const fresh = await app.firstWindow();
   await tilesAre(fresh, ["t1"]);
   const first = await prompted(fresh, "t1");
-  check("the next window opens on one fresh tile with a fresh tsh", !first.includes("earlier tsh"), first);
+  check(
+    "the next window opens on one fresh tile with a fresh tsh",
+    !first.includes("earlier tsh"),
+    first,
+  );
 };
 
 if (process.platform !== "darwin") {
@@ -1354,7 +1438,10 @@ const launch = async (on: string, shows?: (page: Page) => Locator) => {
   // Ticket 276, PR 1: the app launches on welcome, and the run opens its fixture project there.
   const welcome = await app.firstWindow();
   await welcome.getByRole("heading", { name: "Open a folder to start", exact: true }).waitFor();
-  check("PR 1 launches on welcome without a tile", (await welcome.locator("[data-tile]").count()) === 0);
+  check(
+    "PR 1 launches on welcome without a tile",
+    (await welcome.locator("[data-tile]").count()) === 0,
+  );
   const selected = await testProject(on);
   const recent = welcome.getByRole("option").filter({ hasText: "fixture-project" });
 
@@ -1383,7 +1470,11 @@ const done = async (win: TestWindow.TestWindow) => {
   const windows = await win.app
     .evaluate(({ BrowserWindow, screen }) => {
       const area = screen.getPrimaryDisplay().workArea;
-      return BrowserWindow.getAllWindows().map((w) => ({ opacity: w.getOpacity(), bounds: w.getBounds(), area }));
+      return BrowserWindow.getAllWindows().map((w) => ({
+        opacity: w.getOpacity(),
+        bounds: w.getBounds(),
+        area,
+      }));
     })
     .catch((e: unknown) => {
       inWay.push({ home: win.home, read: String(e) });
@@ -1433,7 +1524,10 @@ const keptJobs = async (on: string): Promise<readonly Shell.Job[]> => {
   on = (await testProject(on)).home;
   const slots = await Promise.all(
     ["a", "b"].map((slot) =>
-      readFile(join(on, "storage", "jobs", encodeURIComponent(`run/tsh/machine/jobs/table/${slot}`)), "utf8").then(
+      readFile(
+        join(on, "storage", "jobs", encodeURIComponent(`run/tsh/machine/jobs/table/${slot}`)),
+        "utf8",
+      ).then(
         (text): { opened: number; count: number; body: string } => JSON.parse(text),
         () => null,
       ),
@@ -1510,7 +1604,9 @@ const mismatch = async () => {
 
   try {
     // A window that does not attach shows the alert in place of the desk and its top bar.
-    const win = await launch(other, (p) => p.getByRole("alert").filter({ hasText: "Not attached" }));
+    const win = await launch(other, (p) =>
+      p.getByRole("alert").filter({ hasText: "Not attached" }),
+    );
     const { app } = win;
 
     try {
@@ -1529,7 +1625,9 @@ const mismatch = async () => {
       );
       check(
         "a host of another version: the app does not attach, and says both versions",
-        said.includes("version 0") && said.includes(`speaks ${PROTOCOL}`) && (await tiles(page)).length === 0,
+        said.includes("version 0") &&
+          said.includes(`speaks ${PROTOCOL}`) &&
+          (await tiles(page)).length === 0,
         said,
       );
       await shot(page, "11-mismatch");
@@ -1537,14 +1635,20 @@ const mismatch = async () => {
       await done(win);
     }
 
-    check("the host of another version still runs: the app did not stop it", old.pid !== undefined && alive(old.pid));
+    check(
+      "the host of another version still runs: the app did not stop it",
+      old.pid !== undefined && alive(old.pid),
+    );
   } finally {
     if (old.pid !== undefined) {
       await stop(old.pid);
     }
   }
 
-  check("the old host stopped by its pid: pgrep finds nothing on its home", (await pgrep(other)).length === 0);
+  check(
+    "the old host stopped by its pid: pgrep finds nothing on its home",
+    (await pgrep(other)).length === 0,
+  );
 };
 
 /**
@@ -1570,7 +1674,9 @@ const askingHost = async (on: string) => {
         const m = JSON.parse(line);
 
         if (m.type === "hello") {
-          link.write(`${JSON.stringify({ type: "hello", version: PROTOCOL, project: project.key })}\n`);
+          link.write(
+            `${JSON.stringify({ type: "hello", version: PROTOCOL, project: project.key })}\n`,
+          );
         } else {
           heard.push(m);
         }
@@ -1677,7 +1783,10 @@ const cutLink = (app: ElectronApplication) =>
     const links = all
       .call(process)
       .filter(
-        (h) => h.constructor.name === "Socket" && h._handle?.constructor.name === "Pipe" && (h._handle.fd ?? -1) > 2,
+        (h) =>
+          h.constructor.name === "Socket" &&
+          h._handle?.constructor.name === "Pipe" &&
+          (h._handle.fd ?? -1) > 2,
       );
 
     for (const link of links) {
@@ -1761,7 +1870,10 @@ const watchNotes = (page: Page) =>
 
 /** The words the window said of the link since `watchNotes`, in order, with no host up. */
 const notesSaid = (page: Page) =>
-  page.evaluate((up) => ((globalThis as { said?: string[] }).said ?? []).filter((t) => t !== up), UP);
+  page.evaluate(
+    (up) => ((globalThis as { said?: string[] }).said ?? []).filter((t) => t !== up),
+    UP,
+  );
 
 /** What the window says of the link now, by the host item's name, or "" for none drawn. */
 const noteNow = (page: Page) =>
@@ -1793,7 +1905,8 @@ const quietAtRest = async (page: Page) => {
   check("at rest the top bar says nothing but the host's icon", true, said);
   const lines = async (key: string, label: string) => {
     await prefixed(page, key);
-    const text = (await page.getByRole("dialog", { name: label }).textContent({ timeout: 2000 })) ?? "";
+    const text =
+      (await page.getByRole("dialog", { name: label }).textContent({ timeout: 2000 })) ?? "";
     await prefixed(page, key);
     await until(
       `${label} closed`,
@@ -1809,21 +1922,28 @@ const quietAtRest = async (page: Page) => {
     agents,
   );
   const sync = await lines("S", "The sync");
-  check("C-b S on an own ledger opens lines: nothing to sync", sync.includes("Nothing to sync"), sync);
+  check(
+    "C-b S on an own ledger opens lines: nothing to sync",
+    sync.includes("Nothing to sync"),
+    sync,
+  );
 };
 
 /** The host's few lines, opened from its word in the top bar, then closed again. */
 const hostLines = async (page: Page) => {
   const host = page.locator(LINK).getByRole("button", { name: /^host / });
   await host.click();
-  const lines = (await page.getByRole("dialog", { name: "The host" }).textContent({ timeout: 2000 })) ?? "";
+  const lines =
+    (await page.getByRole("dialog", { name: "The host" }).textContent({ timeout: 2000 })) ?? "";
   await host.click();
   return lines;
 };
 
 /** The tile that holds the page's focus, or none. */
 const focusedIn = (page: Page) =>
-  page.evaluate(() => document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile") ?? null);
+  page.evaluate(
+    () => document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile") ?? null,
+  );
 
 /** The desk is back: the host's item is its quiet up icon with no word, and nothing is dimmed. */
 const deskBack = (page: Page) =>
@@ -1951,7 +2071,11 @@ const reconnect = async () => {
       dimmed,
     );
     const reaching = await hostLines(page);
-    check("the host's lines say it is reconnecting", reaching.startsWith("Reconnecting to the host"), reaching);
+    check(
+      "the host's lines say it is reconnecting",
+      reaching.startsWith("Reconnecting to the host"),
+      reaching,
+    );
     await shot(page, "12-reconnecting");
 
     // Five minutes on, by main's clock: the next try that fails is the last.
@@ -1996,7 +2120,11 @@ const reconnect = async () => {
     await deskBack(page);
     await tilesAre(page, ["t1", "t2"]);
     await shows(page, "t1", "only a fresh prompt", (t) => t === "tsh$");
-    check("the folder back, Try again starts a host, and the desk is back", last !== null && (await ours(last)), last);
+    check(
+      "the folder back, Try again starts a host, and the desk is back",
+      last !== null && (await ours(last)),
+      last,
+    );
     const still = await shows(page, "t2", "the earlier job", (t) => t.includes("tsh: 1 job from"));
     check("on the restored desk, only t2 is told of its counter: t1 never ran it", true, still);
   } finally {
@@ -2079,7 +2207,10 @@ const lookFocus = async () => {
       }, look);
       // lookIs waits for the bug to pass. Start real key events alongside the media change
       // instead; the short burst spans its focus timers and is never retried.
-      await Promise.all([page.emulateMedia({ colorScheme: look }), page.keyboard.type(burst, { delay: 1 })]);
+      await Promise.all([
+        page.emulateMedia({ colorScheme: look }),
+        page.keyboard.type(burst, { delay: 1 }),
+      ]);
       const rows = await until(
         `L3: the burst echoed after switching to ${look}`,
         async () => {
@@ -2092,7 +2223,11 @@ const lookFocus = async () => {
         (seen) => seen.left !== "tsh$" || seen.right === `tsh$ ${burst}`,
       );
       check(`L3: the left prompt stays empty in ${look}`, rows.left === "tsh$", rows);
-      check(`L3: the right prompt receives the whole burst in ${look}`, rows.right === `tsh$ ${burst}`, rows);
+      check(
+        `L3: the right prompt receives the whole burst in ${look}`,
+        rows.right === `tsh$ ${burst}`,
+        rows,
+      );
       check("L3: the desk still picks the right tile", (await focused(page)) === "t2");
       await page.keyboard.press("Control+u");
       await prompted(page, "t2");
@@ -2111,7 +2246,8 @@ const lookFocus = async () => {
  * The stage's one ticket, picked in a tracker: the pick goes down the pipe, and the tracker shows
  * the ticket, not the repository's pull requests, which change from run to run.
  */
-const pickIn = (tracker: Locator) => tracker.getByRole("button", { name: /Tiles, the look/ }).click();
+const pickIn = (tracker: Locator) =>
+  tracker.getByRole("button", { name: /Tiles, the look/ }).click();
 
 /**
  * The tile guidelines' look, on a home of its own: one tile,
@@ -2239,7 +2375,10 @@ const tilesLook = async () => {
     await focusOn(page, "t4");
     await prefixed(page, "x");
     await askedIs(page, "close t4? (y/n)");
-    check("the close question is in the tile's state slot too", (await stateIn(page, "t4")) === "close t4? (y/n)");
+    check(
+      "the close question is in the tile's state slot too",
+      (await stateIn(page, "t4")) === "close t4? (y/n)",
+    );
     await snap("asking-2x2-dark");
     await page.keyboard.press("n");
     await noQuestion(page);
@@ -2300,7 +2439,11 @@ const tilesLook = async () => {
     await run(page, "t8", "tracker | ticket | trace");
     await pickIn(tile(page, "t8").getByLabel("tracker view"));
     const folds = await page.locator("[data-strip]").count();
-    check("a pipe of three in a quarter of 1024 by 700: two windows open folded", folds === 2, folds);
+    check(
+      "a pipe of three in a quarter of 1024 by 700: two windows open folded",
+      folds === 2,
+      folds,
+    );
     await both("pipe-folded-small");
   } finally {
     await done(win);
@@ -2364,7 +2507,8 @@ const keysLook = async () => {
         const sends: unknown[] = [];
         EventEmitter.prototype.emit = function (event: string | symbol, ...args: unknown[]) {
           const message = args[0];
-          const data = typeof message === "object" && message !== null ? Reflect.get(message, "data") : null;
+          const data =
+            typeof message === "object" && message !== null ? Reflect.get(message, "data") : null;
 
           if (
             event === "message" &&
@@ -2413,7 +2557,10 @@ const keysLook = async () => {
       const snap = async (state: string) => {
         for (const look of ["dark", "light"] as const) {
           await lookIs(app, page, look);
-          check(`${state} fits ${layout}`, await editor.evaluate((el) => el.scrollWidth <= el.clientWidth));
+          check(
+            `${state} fits ${layout}`,
+            await editor.evaluate((el) => el.scrollWidth <= el.clientWidth),
+          );
           await page.mouse.move(1, 1);
           const path = join(out, `${state}-${layout}-${look}.png`);
           await page.screenshot({ path });
@@ -2440,7 +2587,10 @@ const keysLook = async () => {
           (focused) => focused,
         );
       await open();
-      check("keys opens in the palette layer with no new tile", (await tiles(page)).join() === beforeTiles.join());
+      check(
+        "keys opens in the palette layer with no new tile",
+        (await tiles(page)).join() === beforeTiles.join(),
+      );
       check(
         "list shows unbound commands and source",
         (await editor.innerText()).match(/fold.*(?:unbound|no key)/is) !== null &&
@@ -2457,7 +2607,10 @@ const keysLook = async () => {
       );
       await snap("list");
       await search.fill("ctrl+b z");
-      check("K1: key search finds Zoom", (await editor.getByRole("option", { name: /zoom/i }).count()) === 1);
+      check(
+        "K1: key search finds Zoom",
+        (await editor.getByRole("option", { name: /zoom/i }).count()) === 1,
+      );
       await snap("search-key");
       await search.fill("no such shortcut");
       check("empty search is explained", /no .*found|no results/i.test(await editor.innerText()));
@@ -2497,7 +2650,9 @@ const keysLook = async () => {
         "Ctrl-C reaches the tile program and leaves the recorder armed",
         await editor.getByRole("button", { name: "Cancel", exact: true }).isVisible(),
       );
-      const beforeCandidate = await app.evaluate(() => Reflect.get(globalThis, "keysTestBytes").length);
+      const beforeCandidate = await app.evaluate(
+        () => Reflect.get(globalThis, "keysTestBytes").length,
+      );
       await page.keyboard.press("m");
       await editor.getByRole("button", { name: "Save", exact: true }).click();
       await until(
@@ -2507,7 +2662,8 @@ const keysLook = async () => {
       );
       check(
         "the recorded character sends no terminal bytes",
-        (await app.evaluate(() => Reflect.get(globalThis, "keysTestBytes").length)) === beforeCandidate,
+        (await app.evaluate(() => Reflect.get(globalThis, "keysTestBytes").length)) ===
+          beforeCandidate,
       );
       // The file is written before the editor hears the applied table back: wait for that.
       await until(
@@ -2625,8 +2781,14 @@ const keysLook = async () => {
         // The watcher may say the file cannot be read first: wait for the save's own answer.
         (text) => /Save failed/.test(text),
       );
-      check("K11: failed save shows no success", !/saved successfully|Keys saved\./i.test(await editor.innerText()));
-      check("a failed save shows no path from this machine", !(await editor.innerText()).includes(own));
+      check(
+        "K11: failed save shows no success",
+        !/saved successfully|Keys saved\./i.test(await editor.innerText()),
+      );
+      check(
+        "a failed save shows no path from this machine",
+        !(await editor.innerText()).includes(own),
+      );
       await snap("save-error");
       await rm(file, { recursive: true });
       await rename(join(own, "keys-backup.toml"), file);
@@ -2635,10 +2797,15 @@ const keysLook = async () => {
       await editor.locator("details.keys-system > summary").click();
       check(
         "Not ours lists the system's keys",
-        await editor.locator("details.keys-system").evaluate((el) => (el as HTMLDetailsElement).open),
+        await editor
+          .locator("details.keys-system")
+          .evaluate((el) => (el as HTMLDetailsElement).open),
       );
       // Read once "Not ours" is open: a closed details element hides its text.
-      check("reserved keys have plain reasons", /macOS owns|Quit the app/.test(await editor.innerText()));
+      check(
+        "reserved keys have plain reasons",
+        /macOS owns|Quit the app/.test(await editor.innerText()),
+      );
       await snap("not-ours");
       // A new table puts an armed prefix down (desk/desk.ts, `swapped`), and the host hears a
       // save some time after it is written. So the file is written with the editor still open,
@@ -2718,7 +2885,10 @@ const keysLook = async () => {
       await page.keyboard.press("F6");
       await until(
         "F6 provides a keyboard route out of the terminal, to a bar",
-        () => page.evaluate(() => document.activeElement?.closest(".bottomline, .topbar") instanceof HTMLElement),
+        () =>
+          page.evaluate(
+            () => document.activeElement?.closest(".bottomline, .topbar") instanceof HTMLElement,
+          ),
         (there) => there,
       );
       await page.keyboard.press("Shift+F6");
@@ -2747,7 +2917,9 @@ const keysLook = async () => {
       await page.keyboard.press("Control+c");
       await prompted(page, "t1");
       await page.keyboard.type("recorder-is-closed");
-      await shows(page, "t1", "ordinary typing after close", (text) => text.includes("recorder-is-closed"));
+      await shows(page, "t1", "ordinary typing after close", (text) =>
+        text.includes("recorder-is-closed"),
+      );
       await page.keyboard.press("Control+c");
     } finally {
       await done(win);
@@ -2776,7 +2948,8 @@ const borderDrag = async () => {
     await prompted(page, "t1");
     await prefixed(page, "|");
     await prompted(page, "t2");
-    const width = () => page.locator('[data-cell="t1"]').evaluate((el) => el.getBoundingClientRect().width);
+    const width = () =>
+      page.locator('[data-cell="t1"]').evaluate((el) => el.getBoundingClientRect().width);
     const before = await width();
     const box = await page.locator("hr.border").first().boundingBox();
 
@@ -2791,14 +2964,19 @@ const borderDrag = async () => {
     const during = await width();
     check("a dragged border resizes t1 while it moves", during < before - 100, { before, during });
     await page.mouse.up();
-    const kept = await until("the desk keeps the dragged sizes", width, (w) => Math.abs(w - during) < 20);
+    const kept = await until(
+      "the desk keeps the dragged sizes",
+      width,
+      (w) => Math.abs(w - during) < 20,
+    );
     check("let go, the desk keeps the dragged sizes", Math.abs(kept - during) < 20, kept);
 
     // Stacked: t1 split below, and the border between them dragged up, along the other axis.
     await focusOn(page, "t1");
     await prefixed(page, "-");
     await prompted(page, "t3");
-    const height = () => page.locator('[data-cell="t1"]').evaluate((el) => el.getBoundingClientRect().height);
+    const height = () =>
+      page.locator('[data-cell="t1"]').evaluate((el) => el.getBoundingClientRect().height);
     const tall = await height();
     const across = await page.locator('hr.border[aria-orientation="horizontal"]').boundingBox();
 
@@ -2811,7 +2989,10 @@ const borderDrag = async () => {
     await page.mouse.down();
     await page.mouse.move(x, across.y - 150, { steps: 5 });
     const short = await height();
-    check("a stacked border resizes t1's height while it moves", short < tall - 80, { tall, short });
+    check("a stacked border resizes t1's height while it moves", short < tall - 80, {
+      tall,
+      short,
+    });
     await page.mouse.up();
   } finally {
     await done(win);
@@ -2829,7 +3010,11 @@ const borderDrag = async () => {
 const LAYOUTS = ["one", "side", "stacked", "2x2", "small"] as const;
 type Layout = (typeof LAYOUTS)[number];
 
-const addedTile = async (page: Page, before: readonly (string | null)[], total = before.length + 1) => {
+const addedTile = async (
+  page: Page,
+  before: readonly (string | null)[],
+  total = before.length + 1,
+) => {
   const now = await until(
     "a new tile",
     () => tiles(page),
@@ -2898,7 +3083,10 @@ const arrange = async (page: Page, layout: Layout, first: string, second?: strin
 };
 
 /** Five fresh workspaces, shared by the screenshots and ARIA captures. Small comes last. */
-const grid = async (page: Page, visit: (layout: Layout, ids: readonly string[]) => Promise<void>) => {
+const grid = async (
+  page: Page,
+  visit: (layout: Layout, ids: readonly string[]) => Promise<void>,
+) => {
   for (const layout of LAYOUTS) {
     if (layout === "small") {
       const cdp = await page.context().newCDPSession(page);
@@ -2924,7 +3112,16 @@ const grid = async (page: Page, visit: (layout: Layout, ids: readonly string[]) 
 };
 
 /** The key states the ARIA stage reads, in the order it puts each layout through them. */
-const STATES = ["plain", "asks-dot", "close-asked", "info", "palette", "strips", "closing", "pipe"] as const;
+const STATES = [
+  "plain",
+  "asks-dot",
+  "close-asked",
+  "info",
+  "palette",
+  "strips",
+  "closing",
+  "pipe",
+] as const;
 type State = (typeof STATES)[number];
 
 /**
@@ -2990,7 +3187,10 @@ const trackerFocus = async () => {
       await until(
         "keyboard focus on the tracker control",
         () =>
-          target.evaluate((el) => document.hasFocus() && el === document.activeElement && el.matches(":focus-visible")),
+          target.evaluate(
+            (el) =>
+              document.hasFocus() && el === document.activeElement && el.matches(":focus-visible"),
+          ),
         (on) => on,
       );
       return target.evaluate((el) => {
@@ -3004,7 +3204,9 @@ const trackerFocus = async () => {
         probe.remove();
         const style = getComputedStyle(el);
         const outline =
-          style.outlineStyle === "solid" && style.outlineWidth === "2px" && style.outlineColor === expected;
+          style.outlineStyle === "solid" &&
+          style.outlineWidth === "2px" &&
+          style.outlineColor === expected;
         const shadow = style.boxShadow.split(/,(?![^()]*\))/).some((layer) => {
           const lengths = layer.match(/-?\d+(?:\.\d+)?px/g)?.map(Number.parseFloat);
           return (
@@ -3040,10 +3242,18 @@ const trackerFocus = async () => {
 
       const row = tracker.locator(".tracker-list button").filter({ hasText: SEVEN_TITLE });
       const normal = await ring(row);
-      record(`T245 B: the row, ${look}, draws a full --focus ring`, normal.outline || normal.shadow, normal);
+      record(
+        `T245 B: the row, ${look}, draws a full --focus ring`,
+        normal.outline || normal.shadow,
+        normal,
+      );
       await page.emulateMedia({ forcedColors: "active" });
       const forced = await ring(row);
-      record(`T245 B: the row, ${look}, keeps a full ring in forced colors`, forced.forced && forced.outline, forced);
+      record(
+        `T245 B: the row, ${look}, keeps a full ring in forced colors`,
+        forced.forced && forced.outline,
+        forced,
+      );
     }
 
     check("T245 tracker focus laws", failures.length === 0, failures);
@@ -3089,7 +3299,8 @@ const focusShots = async () => {
             pageFocused: document.hasFocus(),
             focused: el === document.activeElement,
             visible: el.matches(":focus-visible"),
-            active: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
+            active:
+              document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName,
             activeTile: document.activeElement?.closest("[data-tile]")?.getAttribute("data-tile"),
           })),
         (on) => on.pageFocused && on.focused && on.visible,
@@ -3135,7 +3346,9 @@ const focusShots = async () => {
         (n) => n === 0,
       );
       await run(page, first, "map --ticket 7");
-      await both("map-you", () => tile(page, first).locator(".mapbar .dot.you").waitFor({ state: "visible" }));
+      await both("map-you", () =>
+        tile(page, first).locator(".mapbar .dot.you").waitFor({ state: "visible" }),
+      );
     });
     check("every planned focus image was taken", pending.size === 0, [...pending]);
     console.log(`focus: ${planned} planned images taken; ${planned * 2} across before and after`);
@@ -3181,7 +3394,10 @@ const linesDiff = (was: string, now: string) => {
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
       const row = lcs[i] ?? [];
-      row[j] = a[i] === b[j] ? (lcs[i + 1]?.[j + 1] ?? 0) + 1 : Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
+      row[j] =
+        a[i] === b[j]
+          ? (lcs[i + 1]?.[j + 1] ?? 0) + 1
+          : Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
     }
   }
 
@@ -3194,7 +3410,10 @@ const linesDiff = (was: string, now: string) => {
       out.push(`  ${a[i] ?? ""}`);
       i += 1;
       j += 1;
-    } else if (j < b.length && (i >= a.length || (lcs[i]?.[j + 1] ?? 0) >= (lcs[i + 1]?.[j] ?? 0))) {
+    } else if (
+      j < b.length &&
+      (i >= a.length || (lcs[i]?.[j + 1] ?? 0) >= (lcs[i + 1]?.[j] ?? 0))
+    ) {
       out.push(`+ ${b[j] ?? ""}`);
       j += 1;
     } else {
@@ -3420,7 +3639,9 @@ const ariaStage = async (): Promise<0 | 2> => {
           }
         } catch (e) {
           reached = 2;
-          console.log(`cannot reach ${state}-${layout}: ${e instanceof Error ? e.message : String(e)}`);
+          console.log(
+            `cannot reach ${state}-${layout}: ${e instanceof Error ? e.message : String(e)}`,
+          );
           throw e;
         }
       }
@@ -3480,7 +3701,10 @@ const all = async () => {
       await done(next);
     }
 
-    check("then the app quits, and the same host runs on", (await hostPid(home)) === pid && pid !== null && alive(pid));
+    check(
+      "then the app quits, and the same host runs on",
+      (await hostPid(home)) === pid && pid !== null && alive(pid),
+    );
 
     await mismatch();
     await asksSwap();
@@ -3518,7 +3742,9 @@ const all = async () => {
 };
 
 // Each capture stage can also run alone. ARIA answers 2 only when it cannot reach a state.
-if (process.argv.some((arg) => ["--projects", "--projects-flow", "--projects-captures"].includes(arg))) {
+if (
+  process.argv.some((arg) => ["--projects", "--projects-flow", "--projects-captures"].includes(arg))
+) {
   await runProjectChecks(
     process.argv.includes("--projects-flow")
       ? "flow"
@@ -3528,7 +3754,18 @@ if (process.argv.some((arg) => ["--projects", "--projects-flow", "--projects-cap
   );
   process.exit(0);
 } else if (process.argv.includes("--ask-desk")) {
-  await askDesk({ launch: askDeskLaunch, prompted, run, prefixed, focusOn, tilesAre, lookIs, hostPid, stop, shots });
+  await askDesk({
+    launch: askDeskLaunch,
+    prompted,
+    run,
+    prefixed,
+    focusOn,
+    tilesAre,
+    lookIs,
+    hostPid,
+    stop,
+    shots,
+  });
 } else if (process.argv.includes("--keys")) {
   await keysLook();
 } else if (process.argv.includes("--drag")) {
@@ -3552,7 +3789,11 @@ check(
 );
 
 const after = await pgrep(here);
-check("the host stopped by its pid: pgrep finds nothing of this app left", after.length === 0, after);
+check(
+  "the host stopped by its pid: pgrep finds nothing of this app left",
+  after.length === 0,
+  after,
+);
 
 const sock = await stat((await testProject(home)).paths.sock).then(
   () => true,

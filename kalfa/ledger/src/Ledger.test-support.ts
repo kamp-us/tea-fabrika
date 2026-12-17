@@ -22,6 +22,7 @@ import {
   Tracer,
 } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
@@ -45,7 +46,9 @@ type Drawn<A> = A extends Arbitrary.Arbitrary<infer B> ? B : never;
 
 /** `length` characters, each one of `chars`. */
 const text = (chars: ReadonlyArray<string>, length: number): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(chars), { minLength: length, maxLength: length }).pipe(Arbitrary.map((drawn) => drawn.join("")));
+  Arbitrary.array(pick(chars), { minLength: length, maxLength: length }).pipe(
+    Arbitrary.map((drawn) => drawn.join("")),
+  );
 
 /** Between `minLength` and `maxLength` characters, each one of `chars`. */
 export const textBetween = (
@@ -53,7 +56,9 @@ export const textBetween = (
   minLength: number,
   maxLength: number,
 ): Arbitrary.Arbitrary<string> =>
-  Arbitrary.array(pick(chars), { minLength, maxLength }).pipe(Arbitrary.map((drawn) => drawn.join("")));
+  Arbitrary.array(pick(chars), { minLength, maxLength }).pipe(
+    Arbitrary.map((drawn) => drawn.join("")),
+  );
 
 const LOWER = [..."abcdefghijklmnopqrstuvwxyz"];
 
@@ -97,7 +102,24 @@ export const idTexture = Arbitrary.all({
   nameLength: between(1, NAME_LIMIT - 1),
   place: between(0, ID_LIMIT - 1),
   mixed: Arbitrary.array(
-    pick([...ID_CHARS, " ", "/", "\\", "é", "设", "😀", "\u0000", "\n", "\r", "\t", "\ud800", "５", "%", "+", "#"]),
+    pick([
+      ...ID_CHARS,
+      " ",
+      "/",
+      "\\",
+      "é",
+      "设",
+      "😀",
+      "\u0000",
+      "\n",
+      "\r",
+      "\t",
+      "\ud800",
+      "５",
+      "%",
+      "+",
+      "#",
+    ]),
     { maxLength: 300 },
   ).pipe(Arbitrary.map((drawn) => drawn.join(""))),
 });
@@ -171,9 +193,15 @@ export const acceptedNames = (texture: IdTexture): ReadonlyArray<Case> => [
 export const refusedNames = (texture: IdTexture): ReadonlyArray<Case> => [
   { id: "empty", text: "" },
   { id: "210 characters", text: `${texture.name}${texture.name.slice(0, 1)}` },
-  { id: "a dot in the middle", text: `${texture.name.slice(0, texture.nameLength)}.${texture.name.slice(0, 3)}` },
+  {
+    id: "a dot in the middle",
+    text: `${texture.name.slice(0, texture.nameLength)}.${texture.name.slice(0, 3)}`,
+  },
   { id: "a dot at the end", text: `${texture.name.slice(0, texture.nameLength)}.` },
-  { id: "a colon in the middle", text: `${texture.name.slice(0, texture.nameLength)}:${texture.name.slice(0, 3)}` },
+  {
+    id: "a colon in the middle",
+    text: `${texture.name.slice(0, texture.nameLength)}:${texture.name.slice(0, 3)}`,
+  },
   { id: "a colon at the end", text: `${texture.name.slice(0, texture.nameLength)}:` },
   { id: "a name and a hash", text: `${texture.name.slice(0, 10)}.h:${"a".repeat(43)}` },
   ...BAD_CHARS.flatMap(([id, bad]) => [
@@ -194,11 +222,15 @@ const NAME_SET = allowed(NAME_CHARS);
 
 /** Whether a text is an id by the plan's rule: 1 to 255 characters, each an allowed one. Looks at each character, never through a pattern. */
 export const isIdText = (candidate: string): boolean =>
-  candidate.length >= 1 && candidate.length <= ID_LIMIT && [...candidate].every((each) => ID_SET.has(each));
+  candidate.length >= 1 &&
+  candidate.length <= ID_LIMIT &&
+  [...candidate].every((each) => ID_SET.has(each));
 
 /** Whether a text is a name by the plan's rule: 1 to 209 characters, each an allowed one. */
 export const isNameText = (candidate: string): boolean =>
-  candidate.length >= 1 && candidate.length <= NAME_LIMIT && [...candidate].every((each) => NAME_SET.has(each));
+  candidate.length >= 1 &&
+  candidate.length <= NAME_LIMIT &&
+  [...candidate].every((each) => NAME_SET.has(each));
 
 // ---- child ids: the plan's classes (t) to (w), made from one drawn texture
 
@@ -226,7 +258,8 @@ const entryName = Schema.decodeUnknownSync(EntryId.EntryName);
 const entryId = Schema.decodeUnknownSync(EntryId.EntryId);
 
 /** A character that is not `char`, among the id characters. */
-const otherThan = (char: string, flip: string): string => (flip === char ? (char === "a" ? "b" : "a") : flip);
+const otherThan = (char: string, flip: string): string =>
+  flip === char ? (char === "a" ? "b" : "a") : flip;
 
 /** A name that is not `name`: another of the same shape, with its first character changed when the drawn one happens to be the same. */
 const differentName = (name: string, other: string): string =>
@@ -276,7 +309,8 @@ export const pairs = (texture: ChildTexture): ReadonlyArray<Pair> => {
   const lastChanged = (parent: string): string =>
     `${parent.slice(0, -1)}${otherThan(parent.at(-1) ?? "a", texture.flip)}`;
 
-  const firstChanged = (parent: string): string => `${otherThan(parent.at(0) ?? "a", texture.flip)}${parent.slice(1)}`;
+  const firstChanged = (parent: string): string =>
+    `${otherThan(parent.at(0) ?? "a", texture.flip)}${parent.slice(1)}`;
 
   const shortParent = pool.slice(0, 20);
 
@@ -291,7 +325,11 @@ export const pairs = (texture: ChildTexture): ReadonlyArray<Pair> => {
     make("a name of 209 and a parent of 255", long, pool),
     make("a name of 1 joined to 255", "a", fitting("a", 255)),
     make("a name of 1 and a parent of 255", "a", pool),
-    make("a parent with a colon", name, `${shortParent.slice(0, colon)}:${shortParent.slice(colon)}`),
+    make(
+      "a parent with a colon",
+      name,
+      `${shortParent.slice(0, colon)}:${shortParent.slice(colon)}`,
+    ),
     make("a parent that starts with a colon", name, `:${shortParent}`),
     make("a parent with a dot", name, `${shortParent.slice(0, colon)}.${shortParent.slice(colon)}`),
     make("a parent that is a plain child", name, `${second}:${shortParent}`),
@@ -309,8 +347,12 @@ export const pairs = (texture: ChildTexture): ReadonlyArray<Pair> => {
 
 /** What the number law draws once: whole numbers from 0 up and from below 0, and the numbers no count is. */
 export const numberTexture = Arbitrary.all({
-  above: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }))),
-  below: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: -Number.MAX_SAFE_INTEGER, maximum: -1 }))),
+  above: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  ),
+  below: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: -Number.MAX_SAFE_INTEGER, maximum: -1 })),
+  ),
   fraction: between(1, 999).pipe(Arbitrary.map((tenth) => tenth / 1000 + 1)),
 });
 
@@ -444,8 +486,12 @@ export const errorTexture = Arbitrary.all({
   limit: generated(Schema.Int),
   admission: generated(Schema.String),
   reason: generated(Schema.String),
-  expected: generated(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }))),
-  actual: generated(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }))),
+  expected: generated(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  ),
+  actual: generated(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+  ),
   cause: generated(Schema.Json),
 });
 
@@ -455,7 +501,13 @@ type ErrorTexture = Drawn<typeof errorTexture>;
 export type AnyError = Errors.Refusal | Errors.EmptyTypes | Errors.Failure;
 
 /** The tags of the five refusals, of the one error a read has of its own, and of the three failures, in the order `eachError` gives them. */
-export const REFUSAL_TAGS = ["BadEntry", "IdReused", "TooBig", "AdmissionRefused", "RevisionConflict"] as const;
+export const REFUSAL_TAGS = [
+  "BadEntry",
+  "IdReused",
+  "TooBig",
+  "AdmissionRefused",
+  "RevisionConflict",
+] as const;
 
 export const READ_TAGS = ["EmptyTypes"] as const;
 
@@ -509,10 +561,10 @@ export const shape = (error: AnyError): Readonly<Record<string, unknown>> =>
  *
  * @category wrappers
  */
-export class ChatUnavailable extends Schema.TaggedError<ChatUnavailable, { readonly brand: unique symbol }>()(
-  "ChatUnavailable",
-  { reason: Errors.Failure },
-) {
+export class ChatUnavailable extends Schema.TaggedError<
+  ChatUnavailable,
+  { readonly brand: unique symbol }
+>()("ChatUnavailable", { reason: Errors.Failure }) {
   override readonly cause = this.reason;
 }
 
@@ -521,7 +573,10 @@ export class ChatUnavailable extends Schema.TaggedError<ChatUnavailable, { reado
  *
  * @category wrappers
  */
-export class ChatRefused extends Schema.TaggedError<ChatRefused, { readonly brand: unique symbol }>()("ChatRefused", {
+export class ChatRefused extends Schema.TaggedError<
+  ChatRefused,
+  { readonly brand: unique symbol }
+>()("ChatRefused", {
   reason: Errors.Refusal,
 }) {
   override readonly cause = this.reason;
@@ -571,7 +626,10 @@ type SecretTexture = Drawn<typeof secretTexture>;
 const secretText = (texture: SecretTexture): string => `${texture.core}${texture.tail.join("")}`;
 
 /** What a driver's error can be: an error that quotes a value, a text, or a record. */
-type Quoted = Error | string | { readonly reason: string; readonly nested: { readonly reason: string } };
+type Quoted =
+  | Error
+  | string
+  | { readonly reason: string; readonly nested: { readonly reason: string } };
 
 /**
  * The cause a driver's error holds when it quotes the secret: the secret in its message, in the error under it, and under that; or as a text, or in a
@@ -581,7 +639,9 @@ export const quoting = (texture: SecretTexture): Quoted => {
   const secret = secretText(texture);
 
   return {
-    error: new Error(`bad value ${secret}`, { cause: new Error(`nested ${secret}`, { cause: secret }) }),
+    error: new Error(`bad value ${secret}`, {
+      cause: new Error(`nested ${secret}`, { cause: secret }),
+    }),
     text: secret,
     record: { reason: secret, nested: { reason: secret } },
   }[texture.form];
@@ -614,8 +674,13 @@ export const needles = (texture: SecretTexture): ReadonlyArray<string> =>
   ].filter((each) => each !== "");
 
 /** The needles that some text holds, each cut to its first 24 characters so a failure names it. */
-export const showsAny = (texts: ReadonlyArray<string>, found: ReadonlyArray<string>): ReadonlyArray<string> =>
-  found.filter((needle) => texts.some((each) => each.includes(needle))).map((needle) => needle.slice(0, 24));
+export const showsAny = (
+  texts: ReadonlyArray<string>,
+  found: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
+  found
+    .filter((needle) => texts.some((each) => each.includes(needle)))
+    .map((needle) => needle.slice(0, 24));
 
 /** The most objects a search reaches: a getter that makes a new object each time it is read has no end. */
 const REACH_LIMIT = 500;
@@ -664,7 +729,10 @@ export const reachable = (root: object): ReadonlyArray<string> => {
         const described = Object.getOwnPropertyDescriptor(level, key);
 
         const read = described?.get;
-        const value = read === undefined ? described?.value : Result.getOrUndefined(Result.try(() => read.call(next)));
+        const value =
+          read === undefined
+            ? described?.value
+            : Result.getOrUndefined(Result.try(() => read.call(next)));
 
         if (Predicate.isString(value)) {
           found.push(value);
@@ -745,7 +813,8 @@ export const send = (
   id: string,
   entry: SentEntry,
   options?: SentOptions,
-): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> => sendRaw(ledger, { stream, id, entry, options });
+): Effect.Effect<Entry.Placed, Errors.Refusal | Errors.Failure> =>
+  sendRaw(ledger, { stream, id, entry, options });
 
 /** A call of `read` as a caller from JavaScript may write it. */
 interface RawRead {
@@ -765,7 +834,9 @@ export const takeRaw = (
         Reflect.apply(
           ledger.read,
           ledger,
-          call.options === undefined ? [call.stream, call.after] : [call.stream, call.after, call.options],
+          call.options === undefined
+            ? [call.stream, call.after]
+            : [call.stream, call.after, call.options],
         ),
       ),
     ),
@@ -804,14 +875,19 @@ export const countBytes = (
   type: string,
   body: Json,
   metadata: Metadata | undefined,
-): number => encoder.encode(`${stream}${id}${type}${JSON.stringify(body)}${JSON.stringify(metadata ?? {})}`).length;
+): number =>
+  encoder.encode(`${stream}${id}${type}${JSON.stringify(body)}${JSON.stringify(metadata ?? {})}`)
+    .length;
 
 /** An error as the text the laws compare: its tag and fields in sorted order, a hidden cause as a fixed word. */
 const described = (error: AnyError): string =>
   JSON.stringify(
     Object.fromEntries(
       Object.entries(shape(error))
-        .map(([name, value]): [string, unknown] => [name, Redacted.isRedacted(value) ? "<redacted>" : value])
+        .map(([name, value]): [string, unknown] => [
+          name,
+          Redacted.isRedacted(value) ? "<redacted>" : value,
+        ])
         .toSorted(([left], [right]) => left.localeCompare(right)),
     ),
   );
@@ -835,7 +911,9 @@ export const answerKind = (exit: Exit.Exit<unknown, unknown>): string => {
 
   const error = Cause.findErrorOption(exit.cause);
 
-  return Option.isSome(error) && Predicate.hasProperty(error.value, "_tag") ? String(error.value._tag) : "defect";
+  return Option.isSome(error) && Predicate.hasProperty(error.value, "_tag")
+    ? String(error.value._tag)
+    : "defect";
 };
 
 /** The outcomes the laws expect, written as `answered` writes them: each from the error itself, so no tag is written by hand. */
@@ -845,7 +923,9 @@ export const said = {
   idReused: described(new Errors.IdReused({})),
   tooBig: (bytes: number, limit: number): string => described(new Errors.TooBig({ bytes, limit })),
   conflict: (expected: number, actual: number): string =>
-    described(new Errors.RevisionConflict({ expected: asRevision(expected), actual: asRevision(actual) })),
+    described(
+      new Errors.RevisionConflict({ expected: asRevision(expected), actual: asRevision(actual) }),
+    ),
 } as const;
 
 /** The text of a defect an exit died with, or nothing when it did not die. */
@@ -860,11 +940,22 @@ export const defectText = (exit: Exit.Exit<unknown, unknown>): string | undefine
     return undefined;
   }
 
-  return found.success instanceof Error ? `${found.success.name} ${found.success.message}` : String(found.success);
+  return found.success instanceof Error
+    ? `${found.success.name} ${found.success.message}`
+    : String(found.success);
 };
 
 /** The eight keys an entry read back has, sorted. */
-export const ENTRY_KEYS = ["arrivedAt", "body", "id", "metadata", "position", "revision", "stream", "type"] as const;
+export const ENTRY_KEYS = [
+  "arrivedAt",
+  "body",
+  "id",
+  "metadata",
+  "position",
+  "revision",
+  "stream",
+  "type",
+] as const;
 
 /** An entry read back, without the clock's reading, which a law compares apart. */
 export const unclocked = (entry: Entry.Entry): Omit<Entry.Entry, "arrivedAt"> => {
@@ -918,7 +1009,9 @@ export const spanText = (span: Tracer.Span): string => {
     Predicate.isTagged(status, "Ended") && Exit.isFailure(status.exit)
       ? [
           Cause.pretty(status.exit.cause),
-          ...Cause.prettyErrors(status.exit.cause).map((error) => `${error.message}\n${error.stack ?? ""}`),
+          ...Cause.prettyErrors(status.exit.cause).map(
+            (error) => `${error.message}\n${error.stack ?? ""}`,
+          ),
         ]
       : [];
 
@@ -934,11 +1027,14 @@ export const spanText = (span: Tracer.Span): string => {
 export const ledgerAttributes = (span: Tracer.Span): Readonly<Record<string, unknown>> =>
   Object.fromEntries(
     [...span.attributes].filter(
-      ([key]) => key.startsWith("kalfa.ledger.") || key.startsWith("messaging.") || key === "error.type",
+      ([key]) =>
+        key.startsWith("kalfa.ledger.") || key.startsWith("messaging.") || key === "error.type",
     ),
   );
 
-const isAnyError = Schema.is(Schema.Union([...Errors.Refusal.members, Errors.EmptyTypes, ...Errors.Failure.members]));
+const isAnyError = Schema.is(
+  Schema.Union([...Errors.Refusal.members, Errors.EmptyTypes, ...Errors.Failure.members]),
+);
 
 /** The error a span ended with, when it failed with one of the Ledger's. */
 export const failedWith = (span: Tracer.Span): Option.Option<AnyError> =>
@@ -992,7 +1088,10 @@ const EDGE_STRINGS: ReadonlyArray<string> = [
 
 /** A level of nesting: an array around `inner` at even levels, an object around it at odd ones. */
 const wrapped = (levels: number, inner: Json): Json =>
-  Arr.range(1, levels).reduce<Json>((held, level) => (level % 2 === 0 ? { k: held } : [held]), inner);
+  Arr.range(1, levels).reduce<Json>(
+    (held, level) => (level % 2 === 0 ? { k: held } : [held]),
+    inner,
+  );
 
 /** An array inside an array, `levels` times over. */
 const deepArray = (levels: number): Json => Arr.range(1, levels).reduce<Json>((held) => [held], []);
@@ -1059,7 +1158,10 @@ export const bodies = (texture: BodyTexture): ReadonlyArray<Sample<Json>> => {
 export const slots = (texture: BodyTexture): ReadonlyArray<Sample<Metadata>> => [
   { id: "no slot", value: {} },
   { id: "one slot", value: { chat: texture.json } },
-  { id: "slots with edge names", value: Object.fromEntries(EDGE_STRINGS.map((each) => [each, texture.other])) },
+  {
+    id: "slots with edge names",
+    value: Object.fromEntries(EDGE_STRINGS.map((each) => [each, texture.other])),
+  },
   { id: "a slot of each edge number", value: { numbers: [...EDGE_NUMBERS], text: texture.words } },
 ];
 
@@ -1084,7 +1186,10 @@ const rewritten = (value: Json, style: Rewrite): Json => {
   }
 
   if (isRecord(value)) {
-    const entries = Object.entries(value).map(([key, each]): [string, Json] => [key, rewritten(each, style)]);
+    const entries = Object.entries(value).map(([key, each]): [string, Json] => [
+      key,
+      rewritten(each, style),
+    ]);
 
     if (style.reverse) {
       entries.reverse();
@@ -1093,7 +1198,12 @@ const rewritten = (value: Json, style: Rewrite): Json => {
     const made: Record<string, Json> = style.bare ? Object.create(null) : {};
 
     for (const [key, each] of entries) {
-      Object.defineProperty(made, key, { value: each, enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(made, key, {
+        value: each,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
 
     return made;
@@ -1116,10 +1226,22 @@ const VARIANT_CLASSES = ["keys in reverse order", "-0 for 0", "no prototype", "a
 
 /** Bodies that are the same JSON as `body` and are not the same object, nor the same text: one made for each class of (b). */
 export const equalVariants = (body: Json): ReadonlyArray<Sample<Json>> => [
-  { id: VARIANT_CLASSES[0], value: rewritten(body, { reverse: true, negativeZero: false, bare: false }) },
-  { id: VARIANT_CLASSES[1], value: rewritten(body, { reverse: false, negativeZero: true, bare: false }) },
-  { id: VARIANT_CLASSES[2], value: rewritten(body, { reverse: false, negativeZero: false, bare: true }) },
-  { id: VARIANT_CLASSES[3], value: rewritten(body, { reverse: true, negativeZero: true, bare: true }) },
+  {
+    id: VARIANT_CLASSES[0],
+    value: rewritten(body, { reverse: true, negativeZero: false, bare: false }),
+  },
+  {
+    id: VARIANT_CLASSES[1],
+    value: rewritten(body, { reverse: false, negativeZero: true, bare: false }),
+  },
+  {
+    id: VARIANT_CLASSES[2],
+    value: rewritten(body, { reverse: false, negativeZero: false, bare: true }),
+  },
+  {
+    id: VARIANT_CLASSES[3],
+    value: rewritten(body, { reverse: true, negativeZero: true, bare: true }),
+  },
 ];
 
 class Counter {
@@ -1209,7 +1331,12 @@ export const scribble = (value: Json | undefined): void => {
     }
 
     Reflect.apply(Array.prototype.push, value, ["scribbled"]);
-    Reflect.defineProperty(value, 0, { value: "scribbled", enumerable: true, writable: true, configurable: true });
+    Reflect.defineProperty(value, 0, {
+      value: "scribbled",
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
 
     return;
   }
@@ -1220,7 +1347,12 @@ export const scribble = (value: Json | undefined): void => {
     }
 
     Reflect.deleteProperty(value, Object.keys(value)[0] ?? "none");
-    Reflect.defineProperty(value, "scribbled", { value: true, enumerable: true, writable: true, configurable: true });
+    Reflect.defineProperty(value, "scribbled", {
+      value: true,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
 };
 
@@ -1305,9 +1437,18 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
     throw new Error("probe");
   };
 
-  const typeGetter = Object.defineProperty({ body: {} }, "type", { enumerable: true, get: throwing });
-  const bodyGetter = Object.defineProperty({ type: "T" }, "body", { enumerable: true, get: throwing });
-  const slotGetter = Object.defineProperty({ type: "T", body: {} }, "metadata", { enumerable: true, get: throwing });
+  const typeGetter = Object.defineProperty({ body: {} }, "type", {
+    enumerable: true,
+    get: throwing,
+  });
+  const bodyGetter = Object.defineProperty({ type: "T" }, "body", {
+    enumerable: true,
+    get: throwing,
+  });
+  const slotGetter = Object.defineProperty({ type: "T", body: {} }, "metadata", {
+    enumerable: true,
+    get: throwing,
+  });
   const proxy = new Proxy({}, { ownKeys: throwing, get: throwing, has: throwing });
 
   // A Proxy over a good entry with one trap that throws: each trap the check's reads can reach, so a read that escapes the guard on any of them is found.
@@ -1389,7 +1530,10 @@ export const shapes = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Shape
 // ---- changes: a body or a slot record that is another value each time the Ledger reads it
 
 /** What the change law draws once: a leaf and a word, to make what a part turns into. */
-export const changeTexture = Arbitrary.all({ leaf: between(0, 1_000_000), word: textBetween(NAME_CHARS, 1, 20) });
+export const changeTexture = Arbitrary.all({
+  leaf: between(0, 1_000_000),
+  word: textBetween(NAME_CHARS, 1, 20),
+});
 
 /** The read a part turns on: it answers as itself before this many reads and as another value from then on. The check reads a part at most three times, so the last one is never reached. */
 const TURNS_AT: ReadonlyArray<number> = [0, 1, 2, 3, 4];
@@ -1443,7 +1587,10 @@ export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Cha
     TURNS_AT.flatMap((turn) =>
       turnings(texture).flatMap((turned) => {
         const ways: ReadonlyArray<Sample<object>> = [
-          { id: "a toJSON that answers it", value: getting("toJSON", turning(turn, texture.word, turned.value)) },
+          {
+            id: "a toJSON that answers it",
+            value: getting("toJSON", turning(turn, texture.word, turned.value)),
+          },
           {
             id: "a toJSON that is a function giving it",
             value: getting(
@@ -1460,13 +1607,19 @@ export const changes = (texture: Drawn<typeof changeTexture>): ReadonlyArray<Cha
               ),
             },
           },
-          { id: "a slot that answers it", value: getting("slot", turning(turn, texture.word, turned.value)) },
+          {
+            id: "a slot that answers it",
+            value: getting("slot", turning(turn, texture.word, turned.value)),
+          },
         ];
 
         return ways.map((way): Changed => ({
           id: `${part} held as ${way.id}, turning into ${turned.id} at read ${turn}`,
           part,
-          entry: part === "body" ? { type: "T", body: way.value } : { type: "T", body: {}, metadata: way.value },
+          entry:
+            part === "body"
+              ? { type: "T", body: way.value }
+              : { type: "T", body: {}, metadata: way.value },
         }));
       }),
     ),
@@ -1527,12 +1680,20 @@ export const sized = (texture: Drawn<typeof sizeTexture>): ReadonlyArray<Sized> 
   const counted = (fill: number): number => {
     const each = parts(fill);
 
-    return countBytes(each.stream, each.entryId, each.entry.type, each.entry.body, each.entry.metadata);
+    return countBytes(
+      each.stream,
+      each.entryId,
+      each.entry.type,
+      each.entry.body,
+      each.entry.metadata,
+    );
   };
 
   // Drop pieces until the entry with no filling counts less than the limit, so each size can be reached by filling.
   while (counted(0) > texture.limit - 1) {
-    const longest = Object.values(pieces).reduce((left, right) => (right.length > left.length ? right : left));
+    const longest = Object.values(pieces).reduce((left, right) =>
+      right.length > left.length ? right : left,
+    );
     longest.pop();
   }
 
@@ -1561,7 +1722,13 @@ export const sized = (texture: Drawn<typeof sizeTexture>): ReadonlyArray<Sized> 
 // ---- histories: the plan's classes (l) to (p) and (r), appends over several streams, in a drawn order
 
 /** The names of the streams the interleavings write to, among them names that a path or a script would split or break. */
-export const STREAMS: ReadonlyArray<string> = ["ci/requests", "ci/results", "a", "log/é设😀", "z with space"];
+export const STREAMS: ReadonlyArray<string> = [
+  "ci/requests",
+  "ci/results",
+  "a",
+  "log/é设😀",
+  "z with space",
+];
 
 /** The types the interleavings draw from. */
 export const TYPES: Arr.NonEmptyReadonlyArray<string> = ["Requested", "Done", "Failed", "Other"];
@@ -1597,11 +1764,32 @@ export const interleaving = Arbitrary.all({
  * draw follow.
  */
 const OPENING: ReadonlyArray<Move> = [
-  { stream: "ci/requests", id: "o0", type: "Requested", body: { n: 0 }, metadata: undefined, clock: 0 },
-  { stream: "ci/results", id: "o1", type: "Done", body: [1], metadata: { opening: true }, clock: 0 },
+  {
+    stream: "ci/requests",
+    id: "o0",
+    type: "Requested",
+    body: { n: 0 },
+    metadata: undefined,
+    clock: 0,
+  },
+  {
+    stream: "ci/results",
+    id: "o1",
+    type: "Done",
+    body: [1],
+    metadata: { opening: true },
+    clock: 0,
+  },
   { stream: "ci/requests", id: "o2", type: "Done", body: "two", metadata: undefined, clock: 0 },
   { stream: "ci/results", id: "o3", type: "Requested", body: null, metadata: undefined, clock: 0 },
-  { stream: "ci/requests", id: "o4", type: "Failed", body: { n: 4 }, metadata: undefined, clock: 0 },
+  {
+    stream: "ci/requests",
+    id: "o4",
+    type: "Failed",
+    body: { n: 4 },
+    metadata: undefined,
+    clock: 0,
+  },
   { stream: "ci/results", id: "o5", type: "Other", body: { n: 5 }, metadata: undefined, clock: 0 },
 ];
 
@@ -1619,7 +1807,9 @@ export const drawnMoves = (texture: Drawn<typeof interleaving>): ReadonlyArray<M
 ];
 
 /** The entry a move sends: its type and body, and its metadata only when it has one. */
-const entryFromMove = (move: Move): { readonly type: string; readonly body: Json; readonly metadata?: Metadata } =>
+const entryFromMove = (
+  move: Move,
+): { readonly type: string; readonly body: Json; readonly metadata?: Metadata } =>
   move.metadata === undefined
     ? { type: move.type, body: move.body }
     : { type: move.type, body: move.body, metadata: move.metadata };
@@ -1657,7 +1847,11 @@ export const streamsWritten = (moves: ReadonlyArray<Move>): ReadonlyArray<string
 ];
 
 /** Appends a run of moves in order, moving the test clock to a place before each (never below 0), and answers the placements. */
-export const play = (ledger: Remote, moves: ReadonlyArray<Move>, clock: (at: number) => Effect.Effect<void>) =>
+export const play = (
+  ledger: Remote,
+  moves: ReadonlyArray<Move>,
+  clock: (at: number) => Effect.Effect<void>,
+) =>
   Effect.gen(function* () {
     const placed: Array<Entry.Placed> = [];
     let now = 1_000_000;
@@ -1676,7 +1870,10 @@ export const historyTexture = Arbitrary.all({
   json: Arbitrary.schema(Schema.Json),
   other: Arbitrary.schema(Entry.Metadata),
   leaf: between(0, 1_000_000),
-  noise: Arbitrary.array(Arbitrary.all({ same: between(0, 1), type: between(0, 3) }), { minLength: 0, maxLength: 50 }),
+  noise: Arbitrary.array(Arbitrary.all({ same: between(0, 1), type: between(0, 3) }), {
+    minLength: 0,
+    maxLength: 50,
+  }),
 });
 
 /** The other appends of a history: on the stream `stream` or on `elsewhere`, each under its own new id and with its own body. */
@@ -1718,7 +1915,9 @@ export const BAD_AFTERS: ReadonlyArray<unknown> = [
 ];
 
 /** The classes of (u): every stream the append's step 1 refuses, the stream classes of (e), as a read may be asked for them past the types. */
-export const refusedStreams = (texture: Drawn<typeof shapeTexture>): ReadonlyArray<Sample<unknown>> =>
+export const refusedStreams = (
+  texture: Drawn<typeof shapeTexture>,
+): ReadonlyArray<Sample<unknown>> =>
   shapes(texture)
     .filter((shape) => shape.part === "stream")
     .map((shape) => ({ id: shape.id, value: shape.stream }));
@@ -1746,7 +1945,9 @@ export const BAD_TYPES: ReadonlyArray<unknown> = [
 
 /** What the setting law draws once: a negative whole number, a fraction, and a text. */
 export const limitTexture = Arbitrary.all({
-  negative: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: -1_000_000_000, maximum: -1 }))),
+  negative: Arbitrary.schema(
+    Schema.Int.check(Schema.isBetween({ minimum: -1_000_000_000, maximum: -1 })),
+  ),
   whole: between(1, 1_000_000),
   tenth: between(1, 9),
   words: Arbitrary.schema(Schema.String),
@@ -1772,13 +1973,19 @@ interface Flow {
   readonly id: string;
   readonly limit: number;
   readonly answer: string;
-  readonly run: (ledger: Remote) => Effect.Effect<Exit.Exit<Entry.Placed, Errors.Refusal | Errors.Failure>>;
+  readonly run: (
+    ledger: Remote,
+  ) => Effect.Effect<Exit.Exit<Entry.Placed, Errors.Refusal | Errors.Failure>>;
 }
 
 const FLOW_STREAM = "log/flows";
 
 /** The entry a flow sends: the secret in its body and in a slot of its metadata. */
-const secretEntry = (secret: string) => ({ type: "Flowed", body: { note: secret }, metadata: { slot: secret } });
+const secretEntry = (secret: string) => ({
+  type: "Flowed",
+  body: { note: secret },
+  metadata: { slot: secret },
+});
 
 /** Flows of (y): a secret in the body and a slot of an entry that is kept, resent, refused as `IdReused`, as `TooBig`, as `BadEntry` for its metadata and as `RevisionConflict`. */
 export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
@@ -1803,7 +2010,10 @@ export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
         Effect.exit(
           Effect.andThen(
             first(ledger),
-            send(ledger, FLOW_STREAM, "f1", { ...entry, metadata: { slot: secret, again: secret } }),
+            send(ledger, FLOW_STREAM, "f1", {
+              ...entry,
+              metadata: { slot: secret, again: secret },
+            }),
           ),
         ),
     },
@@ -1844,7 +2054,10 @@ export const flows = (texture: SecretTexture): ReadonlyArray<Flow> => {
       answer: "RevisionConflict",
       run: (ledger) =>
         Effect.exit(
-          Effect.andThen(first(ledger), send(ledger, FLOW_STREAM, "f2", entry, { expectedRevision: asRevision(0) })),
+          Effect.andThen(
+            first(ledger),
+            send(ledger, FLOW_STREAM, "f2", entry, { expectedRevision: asRevision(0) }),
+          ),
         ),
     },
   ];
@@ -1886,7 +2099,8 @@ export const modelAppend = (
   const first = firstUnder(log, stream, id);
 
   if (first !== undefined) {
-    return first.type === entry.type && JSON.stringify(first.body) === JSON.stringify(viaText(entry.body))
+    return first.type === entry.type &&
+      JSON.stringify(first.body) === JSON.stringify(viaText(entry.body))
       ? { answer: "resent", entry: first, said: said.placed(first.revision, first.position) }
       : { answer: "reused", said: said.idReused };
   }
@@ -1908,7 +2122,10 @@ export const modelAppend = (
 };
 
 /** The model's head of a stream: its newest entry's revision and position, both 0 when there is none. */
-const modelHead = (log: Log, stream: string): { readonly revision: number; readonly position: number } => {
+const modelHead = (
+  log: Log,
+  stream: string,
+): { readonly revision: number; readonly position: number } => {
   const newest = log.findLast((each) => each.stream === stream);
 
   return { revision: newest?.revision ?? 0, position: newest?.position ?? 0 };
@@ -1922,7 +2139,10 @@ const modelRead = (
   types: ReadonlyArray<string> | undefined,
 ): ReadonlyArray<Entry.Entry> =>
   log.filter(
-    (each) => each.stream === stream && each.revision > after && (types === undefined || types.includes(each.type)),
+    (each) =>
+      each.stream === stream &&
+      each.revision > after &&
+      (types === undefined || types.includes(each.type)),
   );
 
 /** One call of a step, as numbers a generator draws: what the call is, where, how its id is chosen, and what it carries. */
@@ -1993,10 +2213,13 @@ interface Seen {
 /** What every run of `steps` draws once: the streams a step reaches, the log before, the calls, and how the clock moves between transactions. */
 export const stepTexture = Arbitrary.all({
   streams: between(1, 4),
-  held: Arbitrary.array(Arbitrary.all({ stream: between(0, 5), type: between(0, 3), leaf: between(0, 1000) }), {
-    minLength: 0,
-    maxLength: 30,
-  }),
+  held: Arbitrary.array(
+    Arbitrary.all({ stream: between(0, 5), type: between(0, 3), leaf: between(0, 1000) }),
+    {
+      minLength: 0,
+      maxLength: 30,
+    },
+  ),
   others: between(1, 5),
   calls: Arbitrary.array(
     Arbitrary.all({
@@ -2017,7 +2240,13 @@ export const stepTexture = Arbitrary.all({
 
 type StepTexture = Drawn<typeof stepTexture>;
 
-const call = (kind: number, stream: number, mode: number, which: number, typed: number = 0): Call => ({
+const call = (
+  kind: number,
+  stream: number,
+  mode: number,
+  which: number,
+  typed: number = 0,
+): Call => ({
   kind,
   stream,
   mode,
@@ -2061,7 +2290,12 @@ const streamsFor = (texture: StepTexture): ReadonlyArray<string> => WORLD.slice(
 export const heldBefore = (
   texture: StepTexture,
   loaded: boolean,
-): ReadonlyArray<{ readonly stream: string; readonly id: string; readonly type: string; readonly body: Json }> => {
+): ReadonlyArray<{
+  readonly stream: string;
+  readonly id: string;
+  readonly type: string;
+  readonly body: Json;
+}> => {
   const pool = streamsFor(texture);
   const outside = WORLD.filter((each) => !pool.includes(each));
 
@@ -2121,7 +2355,9 @@ export const walk = (
     const label = `round ${round}, call ${at}: ${["read", "get", "head", "append"][each.kind]} of ${stream}`;
 
     const known = (from: ReadonlyArray<Entry.Entry>): Entry.Entry | undefined =>
-      from.length === 0 ? undefined : from[((each.which % from.length) + from.length) % from.length];
+      from.length === 0
+        ? undefined
+        : from[((each.which % from.length) + from.length) % from.length];
 
     const here = known(log.filter((entry) => entry.stream === stream));
     const elsewhere = known(log.filter((entry) => entry.stream !== stream));
@@ -2157,7 +2393,11 @@ export const walk = (
       const id = [here?.id, elsewhere?.id, "no.such.id"][each.mode % 3] ?? "no.such.id";
       const expected = firstUnder(log, stream, id);
 
-      seen.push({ label: `${label} under ${id}`, got: Option.getOrUndefined(tx.get(stream, asId(id))), expected });
+      seen.push({
+        label: `${label} under ${id}`,
+        got: Option.getOrUndefined(tx.get(stream, asId(id))),
+        expected,
+      });
 
       if (expected === undefined) {
         tally.getNone += 1;
@@ -2180,14 +2420,18 @@ export const walk = (
     }
 
     if (each.kind === 3) {
-      const target = each.mode === 1 || each.mode === 2 ? here : each.mode === 3 ? elsewhere : undefined;
+      const target =
+        each.mode === 1 || each.mode === 2 ? here : each.mode === 3 ? elsewhere : undefined;
 
       const sent =
         target === undefined
           ? { id: `r${round}n${at}`, entry: { type, body: { leaf: each.leaf } } }
           : {
               id: target.id,
-              entry: { type: target.type, body: each.mode === 2 ? { other: each.leaf } : target.body },
+              entry: {
+                type: target.type,
+                body: each.mode === 2 ? { other: each.leaf } : target.body,
+              },
             };
 
       const key = `${stream}|${sent.id}`;
@@ -2258,7 +2502,11 @@ export const abandons = (texture: Drawn<typeof abandonTexture>): ReadonlyArray<A
 // ---- twins: the plan's class (e), the same appends inside a transaction and outside it
 
 /** What the twin law draws once: the draws of the shape, size and history laws. */
-export const twinTexture = Arbitrary.all({ shape: shapeTexture, size: sizeTexture, history: historyTexture });
+export const twinTexture = Arbitrary.all({
+  shape: shapeTexture,
+  size: sizeTexture,
+  history: historyTexture,
+});
 
 /** One append of a twin law, as a caller from JavaScript may write it. */
 export interface Op {
@@ -2283,7 +2531,12 @@ export const twinShapes = (texture: Drawn<typeof twinTexture>): ReadonlyArray<Op
 
   const refused = shapes(texture.shape)
     .filter((shape) => shape.part !== "expectedRevision")
-    .map((shape): Op => ({ id: shape.id, stream: shape.stream, entryId: shape.entryId, entry: shape.entry }));
+    .map((shape): Op => ({
+      id: shape.id,
+      stream: shape.stream,
+      entryId: shape.entryId,
+      entry: shape.entry,
+    }));
 
   return [good(0), ...refused.flatMap((op, at) => [op, good(at + 1)])];
 };
@@ -2308,16 +2561,28 @@ export const twinHistory = (
   const body = reusable(texture.history.json, texture.history.leaf);
   const elsewhere = reusable(texture.history.json, texture.history.leaf + 1);
 
-  const op = (id: string, stream: string, entryId: string, entry: Written): Op => ({ id, stream, entryId, entry });
+  const op = (id: string, stream: string, entryId: string, entry: Written): Op => ({
+    id,
+    stream,
+    entryId,
+    entry,
+  });
 
   const before = [
-    op("the first entry", TWIN_STREAM, "r1", { type: "Requested", body, metadata: { first: true } }),
+    op("the first entry", TWIN_STREAM, "r1", {
+      type: "Requested",
+      body,
+      metadata: { first: true },
+    }),
     ...noiseMoves(texture.history, TWIN_STREAM, TWIN_OTHER).map((move) =>
       op(`noise ${move.id}`, move.stream, move.id, { type: move.type, body: move.body }),
     ),
   ];
 
-  const resends: ReadonlyArray<Sample<Json>> = [{ id: "the same body", value: body }, ...equalVariants(body)];
+  const resends: ReadonlyArray<Sample<Json>> = [
+    { id: "the same body", value: body },
+    ...equalVariants(body),
+  ];
 
   const cases = [
     ...resends.map((resend) =>
@@ -2380,8 +2645,14 @@ export const sprung: unknown = new Proxy(
 /** The stream names and the ids a call is told of past the types, and each class's name: one for each class the append's checks refuse. */
 export const refusedCalls = (
   texture: Drawn<typeof guardTexture>,
-): { readonly streams: ReadonlyArray<Sample<unknown>>; readonly ids: ReadonlyArray<Sample<unknown>> } => ({
-  streams: [...refusedStreams(texture.shape), { id: "(e) a stream whose every read throws", value: sprung }],
+): {
+  readonly streams: ReadonlyArray<Sample<unknown>>;
+  readonly ids: ReadonlyArray<Sample<unknown>>;
+} => ({
+  streams: [
+    ...refusedStreams(texture.shape),
+    { id: "(e) a stream whose every read throws", value: sprung },
+  ],
   ids: [
     ...shapes(texture.shape)
       .filter((shape) => shape.part === "id")
@@ -2413,7 +2684,9 @@ export const endings = (texture: Drawn<typeof outcomeTexture>): ReadonlyArray<En
   ...eachError(texture.errors)
     .slice(0, REFUSAL_TAGS.length)
     .flatMap((made): ReadonlyArray<Ending> =>
-      Schema.is(Errors.Refusal)(made.error) ? [{ id: `throws ${made.error._tag}`, refusal: made.error }] : [],
+      Schema.is(Errors.Refusal)(made.error)
+        ? [{ id: `throws ${made.error._tag}`, refusal: made.error }]
+        : [],
     ),
   { id: "throws an Error", error: new Error(texture.word) },
 ];
@@ -2425,7 +2698,9 @@ interface TxFlow {
   readonly id: string;
   readonly limit: number;
   readonly answer: string;
-  readonly run: (ledger: Service) => Effect.Effect<Exit.Exit<unknown, Errors.Refusal | Errors.Failure>>;
+  readonly run: (
+    ledger: Service,
+  ) => Effect.Effect<Exit.Exit<unknown, Errors.Refusal | Errors.Failure>>;
 }
 
 /** Flows of (y) inside a transaction: a secret in the body and a slot of an entry that is kept, resent, refused as `IdReused`, `TooBig` and `BadEntry`, and each refusal thrown. */
@@ -2439,11 +2714,8 @@ export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
 
   /** An append of a step, as written past the types, so a part the types refuse can be sent. */
   const sendIn = (tx: Ledger.Transaction, sent: Written) => {
-    const result: Result.Result<Entry.Placed, Errors.BadEntry | Errors.TooBig | Errors.IdReused> = Reflect.apply(
-      tx.append,
-      tx,
-      [FLOW_STREAM, id, sent],
-    );
+    const result: Result.Result<Entry.Placed, Errors.BadEntry | Errors.TooBig | Errors.IdReused> =
+      Reflect.apply(tx.append, tx, [FLOW_STREAM, id, sent]);
 
     return result;
   };
@@ -2460,7 +2732,8 @@ export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
     return result;
   };
 
-  const run = (step: (tx: Ledger.Transaction) => object) => (ledger: Service) => Effect.exit(ledger.transaction(step));
+  const run = (step: (tx: Ledger.Transaction) => object) => (ledger: Service) =>
+    Effect.exit(ledger.transaction(step));
 
   return [
     { id: "kept", limit: 2_000_000, answer: "ok", run: run((tx) => sendIn(tx, entry)) },
@@ -2468,7 +2741,10 @@ export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
       id: "resent",
       limit: 2_000_000,
       answer: "ok",
-      run: run((tx) => [sendIn(tx, entry), sendIn(tx, { ...entry, metadata: { slot: secret, again: secret } })]),
+      run: run((tx) => [
+        sendIn(tx, entry),
+        sendIn(tx, { ...entry, metadata: { slot: secret, again: secret } }),
+      ]),
     },
     {
       id: "refused as IdReused",
@@ -2476,7 +2752,12 @@ export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
       answer: "ok",
       run: run((tx) => [sendIn(tx, entry), sendIn(tx, reusedEntry)]),
     },
-    { id: "refused as TooBig", limit: bytes - 1, answer: "ok", run: run((tx) => sendIn(tx, entry)) },
+    {
+      id: "refused as TooBig",
+      limit: bytes - 1,
+      answer: "ok",
+      run: run((tx) => sendIn(tx, entry)),
+    },
     {
       id: "refused as BadEntry for its metadata",
       limit: 2_000_000,
@@ -2489,7 +2770,12 @@ export const txFlows = (texture: SecretTexture): ReadonlyArray<TxFlow> => {
       answer: "IdReused",
       run: run((tx) => giving(tx, reusedEntry)),
     },
-    { id: "thrown as TooBig", limit: bytes - 1, answer: "TooBig", run: run((tx) => giving(tx, entry)) },
+    {
+      id: "thrown as TooBig",
+      limit: bytes - 1,
+      answer: "TooBig",
+      run: run((tx) => giving(tx, entry)),
+    },
     {
       id: "thrown as BadEntry for its metadata",
       limit: 2_000_000,
@@ -2511,7 +2797,9 @@ export interface Outcome {
 export const attempt = <A>(call: () => A): Outcome => {
   const result = Result.try({ try: call, catch: (error) => error });
 
-  return Result.isFailure(result) ? { threw: true, value: result.failure } : { threw: false, value: result.success };
+  return Result.isFailure(result)
+    ? { threw: true, value: result.failure }
+    : { threw: false, value: result.success };
 };
 
 /** An entry as a step writes it past the types: its parts may be any value. */
@@ -2528,7 +2816,13 @@ export type End = (typeof ENDS)[number];
 
 /** The step of (d): it appends, then gives up the way `way` says. `own` keeps the refusal of an append of its own that the step threw. */
 export const abandonStep =
-  (way: Abandon, texture: Drawn<typeof abandonTexture>, own: Array<Errors.Refusal>, first: string, second: string) =>
+  (
+    way: Abandon,
+    texture: Drawn<typeof abandonTexture>,
+    own: Array<Errors.Refusal>,
+    first: string,
+    second: string,
+  ) =>
   (tx: Ledger.Transaction): never => {
     for (let at = 0; at < texture.appended; at += 1) {
       tx.append(at % 2 === 0 ? first : second, asId(`t${at}`), { type: "T", body: { at } });
@@ -2558,7 +2852,12 @@ export const abandonStep =
 
 /** The step of (f): it keeps its handle, appends, and ends the way `end` says. */
 export const endStep =
-  (end: End, texture: Drawn<typeof lateTexture>, stream: string, handles: Array<Ledger.Transaction>) =>
+  (
+    end: End,
+    texture: Drawn<typeof lateTexture>,
+    stream: string,
+    handles: Array<Ledger.Transaction>,
+  ) =>
   (tx: Ledger.Transaction): number => {
     handles.push(tx);
 
@@ -2583,7 +2882,12 @@ export const endStep =
  * once the late append was made, for the law to wait on, and never rejects.
  */
 export const asyncStep =
-  (texture: Drawn<typeof lateTexture>, stream: string, later: Array<Outcome>, done: Array<PromiseLike<void>>) =>
+  (
+    texture: Drawn<typeof lateTexture>,
+    stream: string,
+    later: Array<Outcome>,
+    done: Array<PromiseLike<void>>,
+  ) =>
   (tx: Ledger.Transaction): Promise<number> => {
     for (let at = 0; at < texture.appended; at += 1) {
       tx.append(stream, asId(`t${at}`), { type: "T", body: { at } });
@@ -2701,7 +3005,13 @@ export const effectStep =
 
 /** The step of (n): it keeps `keeps` new entries, sends one entry again and refuses two, then ends as `ending` says. */
 export const outcomeStep =
-  (keeps: number, ending: Ending, at: number, texture: Drawn<typeof outcomeTexture>, stream: string) =>
+  (
+    keeps: number,
+    ending: Ending,
+    at: number,
+    texture: Drawn<typeof outcomeTexture>,
+    stream: string,
+  ) =>
   (tx: Ledger.Transaction): number => {
     for (let each = 0; each < keeps; each += 1) {
       tx.append(stream, asId(`n${at}-${each}`), { type: "T", body: {} });
@@ -2764,7 +3074,9 @@ export const reentryStep =
     const made: Effect.Effect<unknown, unknown> =
       call === "append"
         ? ledger.append(stream, asId("inner"), { type: "T", body: { leaf: texture.leaf } })
-        : ledger.transaction((nested) => nested.append(stream, asId("inner"), { type: "T", body: {} }));
+        : ledger.transaction((nested) =>
+            nested.append(stream, asId("inner"), { type: "T", body: {} }),
+          );
 
     if (way === "reads the exit") {
       inner.push({ threw: false, value: Effect.runSyncExit(made) });
@@ -2788,29 +3100,47 @@ export const reentryStep =
 // ---- stamps (ticket 2084): the four test middlewares, and the plan's classes (a) to (i) and (y)
 
 /** Who asked, as a route provides it around its handler: what `Who` reads. */
-export class Caller extends Context.Service<Caller, { readonly name: string }>()("@kalfa/ledger/test/Caller") {}
+export class Caller extends Context.Service<Caller, { readonly name: string }>()(
+  "@kalfa/ledger/test/Caller",
+) {}
 
 /** A stamp of the slot `left`. */
-export class Left extends LedgerMiddleware.Service<Left>()("@kalfa/ledger/test/Left", { slot: "left" }) {}
-
-/** A stamp of the slot `right`. */
-export class Right extends LedgerMiddleware.Service<Right>()("@kalfa/ledger/test/Right", { slot: "right" }) {}
-
-/** A second stamp of the slot `left`: the wrong build of (h). */
-export class LeftAgain extends LedgerMiddleware.Service<LeftAgain>()("@kalfa/ledger/test/LeftAgain", {
+export class Left extends LedgerMiddleware.Service<Left>()("@kalfa/ledger/test/Left", {
   slot: "left",
 }) {}
 
-/** A trace-shaped stamp: the caller's trace id, span id and sampled flag, or none with no span. */
-export class Trace extends LedgerMiddleware.Service<Trace>()("@kalfa/ledger/test/Trace", { slot: "trace" }) {}
-
-/** A stamp that needs a service: who asked, from `Caller`. */
-export class Who extends LedgerMiddleware.Service<Who, { requires: Caller }>()("@kalfa/ledger/test/Who", {
-  slot: "who",
+/** A stamp of the slot `right`. */
+export class Right extends LedgerMiddleware.Service<Right>()("@kalfa/ledger/test/Right", {
+  slot: "right",
 }) {}
 
+/** A second stamp of the slot `left`: the wrong build of (h). */
+export class LeftAgain extends LedgerMiddleware.Service<LeftAgain>()(
+  "@kalfa/ledger/test/LeftAgain",
+  {
+    slot: "left",
+  },
+) {}
+
+/** A trace-shaped stamp: the caller's trace id, span id and sampled flag, or none with no span. */
+export class Trace extends LedgerMiddleware.Service<Trace>()("@kalfa/ledger/test/Trace", {
+  slot: "trace",
+}) {}
+
+/** A stamp that needs a service: who asked, from `Caller`. */
+export class Who extends LedgerMiddleware.Service<Who, { requires: Caller }>()(
+  "@kalfa/ledger/test/Who",
+  {
+    slot: "who",
+  },
+) {}
+
 /** What a span says of itself in the trace slot: a type, not an interface, so it is JSON as a slot's value must be. */
-export type Traced = { readonly traceId: string; readonly spanId: string; readonly sampled: boolean };
+export type Traced = {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly sampled: boolean;
+};
 
 /** A span as the trace slot holds it. */
 export const traced = (span: Tracer.AnySpan): Traced => ({
@@ -2832,7 +3162,8 @@ export const whoLayer: Layer.Layer<Who, never, Caller> = LedgerMiddleware.layer(
 );
 
 /** A `Caller` of this name, as an app gives a default at the top. */
-export const callerLayer = (name: string): Layer.Layer<Caller> => Layer.succeed(Caller, Caller.of({ name }));
+export const callerLayer = (name: string): Layer.Layer<Caller> =>
+  Layer.succeed(Caller, Caller.of({ name }));
 
 /**
  * What a scripted stamp answers: the same JSON on every call, none, the call's number from 1 (a new value each call), what the entry stamped so far holds under
@@ -2865,7 +3196,9 @@ const scriptValue = (script: Script, call: number, metadata: Metadata): Option.O
   }
 
   if (script.kind === "echo") {
-    return Object.hasOwn(metadata, script.of) ? Option.fromUndefinedOr(metadata[script.of]) : Option.none();
+    return Object.hasOwn(metadata, script.of)
+      ? Option.fromUndefinedOr(metadata[script.of])
+      : Option.none();
   }
 
   return Option.none();
@@ -2904,7 +3237,11 @@ export const stampedTexture = Arbitrary.all({
   body: bodyTexture,
   streams: between(1, 4),
   moves: Arbitrary.array(
-    Arbitrary.all({ stream: between(0, 3), body: between(0, BODY_CLASSES.length - 1), writer: between(0, 99) }),
+    Arbitrary.all({
+      stream: between(0, 3),
+      body: between(0, BODY_CLASSES.length - 1),
+      writer: between(0, 99),
+    }),
     { minLength: 1, maxLength: 20 },
   ),
   left: Arbitrary.schema(Schema.Json),
@@ -2915,13 +3252,18 @@ export const stampedTexture = Arbitrary.all({
 type StampedTexture = Drawn<typeof stampedTexture>;
 
 /** The writer's metadata of (a): left out, `{}`, slice 2's slots, and a writer that sends a value under a stamp's slot (a forgery). */
-export const writerMetadata = (texture: StampedTexture): ReadonlyArray<Sample<Metadata | undefined>> => [
+export const writerMetadata = (
+  texture: StampedTexture,
+): ReadonlyArray<Sample<Metadata | undefined>> => [
   { id: "left out", value: undefined },
   { id: "the empty record", value: {} },
   ...slots(texture.body).map((each) => ({ id: `slots: ${each.id}`, value: each.value })),
   { id: "a forged left", value: { left: texture.forged } },
   { id: "a forged right", value: { right: texture.forged } },
-  { id: "both forged, beside another slot", value: { left: texture.forged, chat: texture.body.json, right: null } },
+  {
+    id: "both forged, beside another slot",
+    value: { left: texture.forged, chat: texture.body.json, right: null },
+  },
 ];
 
 /** One append of (a): where, under what id, the entry, and the class of its writer's metadata. */
@@ -2963,7 +3305,11 @@ export const scriptPairs = (
     left: { kind: "json", value: texture.left },
     right: { kind: "none" },
   },
-  { id: "left none, right a new value each call", left: { kind: "none" }, right: { kind: "counter" } },
+  {
+    id: "left none, right a new value each call",
+    left: { kind: "none" },
+    right: { kind: "counter" },
+  },
   {
     id: "left a new value each call, right any JSON",
     left: { kind: "counter" },
@@ -2974,21 +3320,33 @@ export const scriptPairs = (
     left: { kind: "json", value: texture.left },
     right: { kind: "echo", of: "left" },
   },
-  { id: "left none, and right reads it", left: { kind: "none" }, right: { kind: "echo", of: "left" } },
+  {
+    id: "left none, and right reads it",
+    left: { kind: "none" },
+    right: { kind: "echo", of: "left" },
+  },
 ];
 
 /** Metadata with `slot` set to the value, or without `slot` when it is none, as a stamp leaves it. */
 const slotted = (metadata: Metadata, slot: string, value: Option.Option<Json>): Metadata =>
   Object.fromEntries([
     ...Object.entries(metadata).filter(([key]) => key !== slot),
-    ...Option.match(value, { onNone: () => [], onSome: (each): ReadonlyArray<[string, Json]> => [[slot, each]] }),
+    ...Option.match(value, {
+      onNone: () => [],
+      onSome: (each): ReadonlyArray<[string, Json]> => [[slot, each]],
+    }),
   ]);
 
 /**
  * The metadata an entry must be read back with after `wrap(Left, Right)` on the `call`-th call: the writer's slots as JSON writes them, less `left` and `right`,
  * then `left` as `Left` answered and `right` as `Right` answered for the entry stamped so far. The test's own oracle, written with no code of the ledger.
  */
-export const stampedMetadata = (writer: Metadata | undefined, left: Script, right: Script, call: number): Metadata => {
+export const stampedMetadata = (
+  writer: Metadata | undefined,
+  left: Script,
+  right: Script,
+  call: number,
+): Metadata => {
   const kept = viaRecord(writer ?? {});
   const withLeft = slotted(kept, "left", scriptValue(left, call, kept));
 
@@ -3013,7 +3371,13 @@ class ForgedSlots {
 }
 
 /** The traps of a metadata Proxy, each of which throws in one class of (f). */
-const METADATA_TRAPS = ["ownKeys", "get", "getOwnPropertyDescriptor", "getPrototypeOf", "has"] as const;
+const METADATA_TRAPS = [
+  "ownKeys",
+  "get",
+  "getOwnPropertyDescriptor",
+  "getPrototypeOf",
+  "has",
+] as const;
 
 /**
  * The metadata-level classes of (f), made new on each call since some count their reads: a class instance and a `Date` and a `Map` holding a forged `left`, a
@@ -3055,12 +3419,19 @@ export const metadataShapes = (forged: Json, word: string): ReadonlyArray<Sample
   };
 
   return [
-    { id: "a class instance holding a forged left", value: { type: "T", body: {}, metadata: new ForgedSlots(forged) } },
+    {
+      id: "a class instance holding a forged left",
+      value: { type: "T", body: {}, metadata: new ForgedSlots(forged) },
+    },
     { id: "a Date holding a forged left", value: { type: "T", body: {}, metadata: date } },
     { id: "a Map holding a forged left", value: { type: "T", body: {}, metadata: map } },
     ...METADATA_TRAPS.map((trap) => ({
       id: `a Proxy whose ${trap} throws`,
-      value: { type: "T", body: {}, metadata: new Proxy({ a: 1, left: forged }, { [trap]: throwing }) },
+      value: {
+        type: "T",
+        body: {},
+        metadata: new Proxy({ a: 1, left: forged }, { [trap]: throwing }),
+      },
     })),
     ...[1, 2, 3, 4].map((nth) => ({
       id: `a slot getter that throws on read ${nth}`,
@@ -3070,8 +3441,14 @@ export const metadataShapes = (forged: Json, word: string): ReadonlyArray<Sample
       id: "a slot that is a BigInt on its first two reads and a forged text after",
       value: { type: "T", body: {}, metadata: getting("left", turning(2, 1n, `forged-${word}`)) },
     },
-    { id: "metadata undefined, and a type that throws on its second read", value: typeOnce(throwing) },
-    { id: "metadata undefined, and a type that turns on its second read", value: typeOnce(() => `other-${word}`) },
+    {
+      id: "metadata undefined, and a type that throws on its second read",
+      value: typeOnce(throwing),
+    },
+    {
+      id: "metadata undefined, and a type that turns on its second read",
+      value: typeOnce(() => `other-${word}`),
+    },
   ];
 };
 
@@ -3128,21 +3505,36 @@ export const stampFlows = (texture: SecretTexture): ReadonlyArray<StampFlow> => 
       limit: 2_000_000,
       answer: "IdReused",
       run: (ledger) =>
-        Effect.exit(Effect.andThen(first(ledger), send(ledger, STAMP_STREAM, "f1", { ...entry, body: { other: 1 } }))),
+        Effect.exit(
+          Effect.andThen(
+            first(ledger),
+            send(ledger, STAMP_STREAM, "f1", { ...entry, body: { other: 1 } }),
+          ),
+        ),
     },
-    { id: "refused as TooBig", limit: bytes - 1, answer: "TooBig", run: (ledger) => Effect.exit(first(ledger)) },
+    {
+      id: "refused as TooBig",
+      limit: bytes - 1,
+      answer: "TooBig",
+      run: (ledger) => Effect.exit(first(ledger)),
+    },
     {
       id: "refused as BadEntry for its body",
       limit: 2_000_000,
       answer: "BadEntry",
-      run: (ledger) => Effect.exit(sendRaw(ledger, { stream: STAMP_STREAM, id: "f1", entry: { ...entry, body: 1n } })),
+      run: (ledger) =>
+        Effect.exit(
+          sendRaw(ledger, { stream: STAMP_STREAM, id: "f1", entry: { ...entry, body: 1n } }),
+        ),
     },
     {
       id: "inside a transaction that keeps",
       limit: 2_000_000,
       answer: "ok",
       run: (ledger) =>
-        Effect.exit(ledger.transaction((tx) => Result.isSuccess(tx.append(STAMP_STREAM, asId("f1"), entry)))),
+        Effect.exit(
+          ledger.transaction((tx) => Result.isSuccess(tx.append(STAMP_STREAM, asId("f1"), entry))),
+        ),
     },
     {
       id: "inside a transaction that throws",

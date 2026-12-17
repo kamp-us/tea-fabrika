@@ -2,6 +2,7 @@
 
 import { it, expect } from "@effect/vitest";
 import { Effect, Option, Result } from "effect";
+
 import {
   fetchCarrier,
   call,
@@ -34,16 +35,23 @@ export const remotes: Laws<FetchSubject> = (subject, run) => {
             const seeded = yield* subject.seed(scenario.remote, scenario.local, scenario.settings);
 
             for (const attempt of plain.filter((each) => each.via === "name")) {
-              const byName = yield* Effect.result(call(seeded, seeded.named, attempt.under, slot.layer));
+              const byName = yield* Effect.result(
+                call(seeded, seeded.named, attempt.under, slot.layer),
+              );
               expect(Result.isSuccess(byName), `${attempt.under}: by name it answers`).toBe(true);
 
               for (const url of seeded.urls) {
                 const byUrl = yield* Effect.result(call(seeded, url, attempt.under, slot.layer));
-                expect(byUrl, `${attempt.under}: by ${remoteText(url)}, the same answer as by name`).toEqual(byName);
+                expect(
+                  byUrl,
+                  `${attempt.under}: by ${remoteText(url)}, the same answer as by name`,
+                ).toEqual(byName);
               }
             }
 
-            for (const attempt of plain.filter((each) => each.via === "unnamed" || each.via === "nowhere")) {
+            for (const attempt of plain.filter(
+              (each) => each.via === "unnamed" || each.via === "nowhere",
+            )) {
               const result = yield* Effect.result(
                 call(seeded, remoteFor(seeded, attempt, undefined), attempt.under, slot.layer),
               );
@@ -78,12 +86,16 @@ export const remotes: Laws<FetchSubject> = (subject, run) => {
               (remote) =>
                 Effect.gen(function* () {
                   const before = yield* seeded.fingerprint;
-                  const result = yield* Effect.result(call(seeded, remote, attempt.under, slot.layer));
+                  const result = yield* Effect.result(
+                    call(seeded, remote, attempt.under, slot.layer),
+                  );
                   expectOutcome(attempt.label, result, attempt, seeded);
                   kinds.add(`${attempt.scenario}:${attempt.outcome.kind}`);
 
                   if (attempt.scenario === "shallow") {
-                    expect(yield* seeded.fingerprint, `${attempt.label}: no transfer ran`).toEqual(before);
+                    expect(yield* seeded.fingerprint, `${attempt.label}: no transfer ran`).toEqual(
+                      before,
+                    );
                   }
                 }),
               { concurrency: 1 },
@@ -120,7 +132,9 @@ export const remotes: Laws<FetchSubject> = (subject, run) => {
 
             const second = yield* call(seeded, seeded.named, under, slot.layer);
             const moved = [{ name: under, commit: carrier.move.to }];
-            expect(second, "the second answer is the moved commit").toEqual(modelRefs(seeded, moved));
+            expect(second, "the second answer is the moved commit").toEqual(
+              modelRefs(seeded, moved),
+            );
             expect(second, "and not the first").not.toEqual(first);
             yield* readBack(seeded, scenario, moved, "after the move");
           }),

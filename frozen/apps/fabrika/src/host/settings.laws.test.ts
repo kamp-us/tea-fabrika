@@ -16,6 +16,7 @@ import {
 import { TestClock } from "effect/testing";
 import fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { type Setting, settingsSaves } from "./settings.ts";
 
 // Today's version. No disk, OS watch, or real sleep. @effect/vitest is not a dependency
@@ -56,7 +57,10 @@ const denied = () =>
 
 // A merge starts child fibers in several scheduler turns. These fixed yields do
 // not retry an assertion or move time; they let queued stream work finish.
-const drain = Effect.forEach(Array.from({ length: 16 }), () => Effect.yieldNow, { discard: true, concurrency: 1 });
+const drain = Effect.forEach(Array.from({ length: 16 }), () => Effect.yieldNow, {
+  discard: true,
+  concurrency: 1,
+});
 
 const advance = Effect.fnUntraced(function* (millis: number) {
   yield* drain;
@@ -66,7 +70,10 @@ const advance = Effect.fnUntraced(function* (millis: number) {
 
 const start = Effect.fnUntraced(function* (ready = true) {
   const files = new Map<string, string>();
-  const events = yield* Queue.unbounded<FileSystem.WatchEvent, PlatformError.PlatformError | Cause.Done>();
+  const events = yield* Queue.unbounded<
+    FileSystem.WatchEvent,
+    PlatformError.PlatformError | Cause.Done
+  >();
   let unreadable = false;
   const got: Setting<string>[] = [];
   const at: number[] = [];
@@ -102,7 +109,11 @@ const start = Effect.fnUntraced(function* (ready = true) {
           const text = files.get(path);
           return text === undefined
             ? Effect.fail(
-                PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "readFileString" }),
+                PlatformError.systemError({
+                  _tag: "NotFound",
+                  module: "FileSystem",
+                  method: "readFileString",
+                }),
               )
             : Effect.succeed(text);
         }),
@@ -131,7 +142,13 @@ const start = Effect.fnUntraced(function* (ready = true) {
           const text = files.get(path);
           const stamp = stamps.get(path);
           return text === undefined || stamp === undefined
-            ? Effect.fail(PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat" }))
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "NotFound",
+                  module: "FileSystem",
+                  method: "stat",
+                }),
+              )
             : Effect.succeed<FileSystem.File.Info>({
                 ...info,
                 type: "File",
@@ -215,7 +232,8 @@ const save = Effect.fnUntraced(function* (fs: FileSystem.FileSystem, step: Save)
   }
 });
 
-const answer = (step: Save) => (step.kind === "remove" ? { _tag: "none" } : { _tag: "read", value: step.text });
+const answer = (step: Save) =>
+  step.kind === "remove" ? { _tag: "none" } : { _tag: "read", value: step.text };
 
 // One input space for L2, L6 and L7. fast-check is used for offsets and operation
 // sequences: there is no domain Schema for an editor's writes and OS hints.
@@ -322,7 +340,8 @@ const play = Effect.fnUntraced(function* (steps: Timeline, law: "L2" | "L6" | "L
     // Choose an arbitrary offset or before/at/after a named boundary. Keep the
     // hint count independent: none, one, two, or one for another file.
     const first = step.anchor === "offset" ? begins + step.first : anchor + step.edge;
-    const hints = step.hints === "none" ? [] : step.hints === "two" ? [first, begins + step.second] : [first];
+    const hints =
+      step.hints === "none" ? [] : step.hints === "two" ? [first, begins + step.second] : [first];
     const matching = step.hints === "other" ? [] : [...hints];
     const other = step.hints === "other" ? hints : [];
 
@@ -488,7 +507,10 @@ it("L2: mixed event hints preserve file order and the poll floor", async () => {
           yield* h.fs.writeFileString(file, "first");
           yield* h.event();
           yield* advance(50);
-          const history: { _tag: string; value?: string }[] = [{ _tag: "none" }, { _tag: "read", value: "first" }];
+          const history: { _tag: string; value?: string }[] = [
+            { _tag: "none" },
+            { _tag: "read", value: "first" },
+          ];
 
           let now = 50;
           // Stop at each possible poll/settle boundary, without extending the save's bound.
@@ -507,7 +529,11 @@ it("L2: mixed event hints preserve file order and the poll floor", async () => {
             history.push(answer(step));
             const saved = now;
             const offsets =
-              hint.kind === "dropped" ? [] : hint.kind === "twice" ? [hint.first, hint.second] : [hint.first];
+              hint.kind === "dropped"
+                ? []
+                : hint.kind === "twice"
+                  ? [hint.first, hint.second]
+                  : [hint.first];
             const times = new Set([1050, ...offsets, ...offsets.map((offset) => offset + 50)]);
 
             for (const offset of [...times].sort((a, b) => a - b)) {
@@ -530,7 +556,9 @@ it("L2: mixed event hints preserve file order and the poll floor", async () => {
           for (const said of h.got) {
             const index = history.findIndex(
               (value, i) =>
-                i >= cursor && value._tag === said._tag && (said._tag !== "read" || value.value === said.value),
+                i >= cursor &&
+                value._tag === said._tag &&
+                (said._tag !== "read" || value.value === said.value),
             );
             expect(index).toBeGreaterThanOrEqual(cursor);
             cursor = index;
@@ -542,8 +570,14 @@ it("L2: mixed event hints preserve file order and the poll floor", async () => {
       ...runs,
       // pinned: review 1 found a late hint and a spaced duplicate postponing a poll's answer.
       examples: [
-        [[{ kind: "write", text: "late" }], [{ kind: "late", before: 951, first: 1039, second: 0 }]],
-        [[{ kind: "write", text: "twice" }], [{ kind: "twice", before: 951, first: 1000, second: 1039 }]],
+        [
+          [{ kind: "write", text: "late" }],
+          [{ kind: "late", before: 951, first: 1039, second: 0 }],
+        ],
+        [
+          [{ kind: "write", text: "twice" }],
+          [{ kind: "twice", before: 951, first: 1000, second: 1039 }],
+        ],
       ],
     },
   );
@@ -710,10 +744,17 @@ it("L6: a tick between two write parts waits for the settled text", async () => 
 it("L7: each new answer logs the file and the way it was heard", async () => {
   await fc.assert(
     fc.asyncProperty(
-      fc.array(fc.record({ text: fc.string(), event: fc.boolean(), before: fc.integer({ min: 0, max: 999 }) }), {
-        minLength: 2,
-        maxLength: 8,
-      }),
+      fc.array(
+        fc.record({
+          text: fc.string(),
+          event: fc.boolean(),
+          before: fc.integer({ min: 0, max: 999 }),
+        }),
+        {
+          minLength: 2,
+          maxLength: 8,
+        },
+      ),
       (steps) =>
         go(
           Effect.gen(function* () {

@@ -1,6 +1,7 @@
 // P34c, fabrika/. Only the Node runner imports the driver; all policy and recovery are real code.
 // The laws run in five group files, `QuotaRunner.<group>.test.ts`, each through `run` below.
 import * as Path from "node:path";
+
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import * as Arr from "effect/Array";
@@ -16,6 +17,7 @@ import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as ScopedCache from "effect/ScopedCache";
 import * as TestClock from "effect/testing/TestClock";
+
 import { Writer } from "../access/SessionManager.ts";
 import { Doorbell } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -26,7 +28,13 @@ import { Down, Owner, Recipient, Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import { Quotas } from "../processes/Quotas.ts";
 import * as QuotasSql from "../processes/QuotasSql.ts";
-import { Alarm, CheckedWriter, ProgramLoader, Recording, WatcherManager } from "../runtime/Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "../runtime/Entry.ts";
 import { ProcessStore } from "../runtime/ProcessStore.ts";
 import * as QuotaRunner from "../runtime/QuotaRunner.ts";
 import * as QuotaRunnerTest from "../runtime/QuotaRunnerTest.ts";
@@ -120,7 +128,9 @@ const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
 const snapshot = (sql: Sql) =>
   Rec.fromEntries(
     Arr.map(
-      sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"),
+      sql.exec(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      ),
       ({ name }) => [String(name), sql.exec(`SELECT * FROM ${quote(String(name))}`)],
     ),
   );
@@ -169,16 +179,24 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
   };
 
   const project = sql("project");
-  const pid = Effect.sync(() => `process_0000000000e008${(++sequence).toString(16).padStart(12, "0")}`);
+  const pid = Effect.sync(
+    () => `process_0000000000e008${(++sequence).toString(16).padStart(12, "0")}`,
+  );
 
   const caller = {
     by: BRAIN,
     owner: Owner.cases.brain.make({}),
-    recipient: Recipient.cases.client.make({ client: "test", session: "process_0000000000e008000000000099" }),
+    recipient: Recipient.cases.client.make({
+      client: "test",
+      session: "process_0000000000e008000000000099",
+    }),
   };
 
   const data = (limits = current.limits) =>
-    Layer.mergeAll(LedgerSql.layer(project, { reader: "quota-test" }), LedgerTransactionSql.layer(project)).pipe(
+    Layer.mergeAll(
+      LedgerSql.layer(project, { reader: "quota-test" }),
+      LedgerTransactionSql.layer(project),
+    ).pipe(
       Layer.provideMerge(QuotasSql.layer(project, { brain: BRAIN, limits })),
       Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
     );
@@ -187,10 +205,17 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
 
   for (const name of NAMES) {
     yield* ProcessManager.use((m) =>
-      m.start(Start.cases.first.make({ id: `start:${name}`, name, code: { program: identity(name), hash: "test" } }), {
-        ...from(),
-        by: BRAIN,
-      }),
+      m.start(
+        Start.cases.first.make({
+          id: `start:${name}`,
+          name,
+          code: { program: identity(name), hash: "test" },
+        }),
+        {
+          ...from(),
+          by: BRAIN,
+        },
+      ),
     ).pipe(Effect.provide(manager()));
   }
 
@@ -199,7 +224,9 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
     QuotasSql.accounting(sql(name), { name, limits: current.limits.recovery.process });
 
   const base = (limits = current.limits) =>
-    Layer.mergeAll(Mailbox.layer, ProcessManager.layer(caller, pid)).pipe(Layer.provideMerge(data(limits)));
+    Layer.mergeAll(Mailbox.layer, ProcessManager.layer(caller, pid)).pipe(
+      Layer.provideMerge(data(limits)),
+    );
 
   const admission = yield* ScopedCache.makeWith({
     capacity: 1,
@@ -270,21 +297,27 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
         ProcessStore.layer(sql(name), {
           process: status.state.process,
           accounting: accounting(name),
-        }),
+        }).pipe(Layer.provideMerge(data())),
       ),
-      Effect.provide(data()),
     );
   });
 
   return {
     runner,
     watch: Effect.fnUntraced(function* (source: string, target: string, ref: string) {
-      const sender = yield* ProcessManager.use((m) => m.status(source)).pipe(Effect.provide(manager()));
-      const receiver = yield* ProcessManager.use((m) => m.status(target)).pipe(Effect.provide(manager()));
+      const sender = yield* ProcessManager.use((m) => m.status(source)).pipe(
+        Effect.provide(manager()),
+      );
+      const receiver = yield* ProcessManager.use((m) => m.status(target)).pipe(
+        Effect.provide(manager()),
+      );
       yield* ProcessManager.use((m) => m.monitor(ref, receiver.state.process, from())).pipe(
         Effect.provide(
           ProcessManager.layer(
-            { ...caller, recipient: Recipient.cases.process.make({ process: sender.state.process }) },
+            {
+              ...caller,
+              recipient: Recipient.cases.process.make({ process: sender.state.process }),
+            },
             pid,
           ).pipe(Layer.provideMerge(data())),
         ),
@@ -325,25 +358,26 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
       // Admission only, so laws can inspect charges before the real step starts.
       const services = yield* ScopedCache.get(admission, current);
 
-      return yield* Mailbox.use((mailbox) => mailbox.send(name, id, m, { ...from(), parent: null })).pipe(
-        Effect.provideContext(services),
-      );
+      return yield* Mailbox.use((mailbox) =>
+        mailbox.send(name, id, m, { ...from(), parent: null }),
+      ).pipe(Effect.provideContext(services));
     }),
     program: (program) => Quotas.use((q) => q.program(program)).pipe(Effect.provide(data())),
     local: (name) => accounting(name).status,
     projectRecovery: (name) => Quotas.use((q) => q.recovery(name)).pipe(Effect.provide(data())),
     checkpoint,
     replace: Effect.fnUntraced(function* (name, saved) {
-      const status = yield* ProcessManager.use((m) => m.status(name)).pipe(Effect.provide(manager()));
+      const status = yield* ProcessManager.use((m) => m.status(name)).pipe(
+        Effect.provide(manager()),
+      );
 
       return yield* ProcessStore.use((s) => s.save(saved)).pipe(
         Effect.provide(
           ProcessStore.layer(sql(name), {
             process: status.state.process,
             accounting: accounting(name),
-          }),
+          }).pipe(Layer.provideMerge(data())),
         ),
-        Effect.provide(data()),
       );
     }),
     journal: (name) =>
@@ -354,9 +388,13 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
         accounting: accounting(name),
       }).load,
     entries: Effect.sync(() =>
-      Arr.map(project.exec("SELECT * FROM entries ORDER BY rev"), (row) => Schema.decodeUnknownSync(Row)(row)),
+      Arr.map(project.exec("SELECT * FROM entries ORDER BY rev"), (row) =>
+        Schema.decodeUnknownSync(Row)(row),
+      ),
     ),
-    snapshot: Effect.sync(() => Rec.fromEntries(Arr.map([...sqls], ([name, db]) => [name, snapshot(db)]))),
+    snapshot: Effect.sync(() =>
+      Rec.fromEntries(Arr.map([...sqls], ([name, db]) => [name, snapshot(db)])),
+    ),
     reopen: store.reopen,
     cut: (at) => {
       cut = at;
@@ -369,7 +407,10 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
       return yield* QuotaRunner.restart(yield* runner(name), accounting(name), {
         id,
         build: "test",
-        by: Writer.cases[person ? "person" : "agent"].make({ key: "SHA256:caller", for: "test-person" }),
+        by: Writer.cases[person ? "person" : "agent"].make({
+          key: "SHA256:caller",
+          for: "test-person",
+        }),
       });
     }),
     drain: Effect.fnUntraced(function* (name) {
@@ -391,7 +432,9 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
           return;
         }
 
-        const alarm = Option.getOrUndefined(Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name));
+        const alarm = Option.getOrUndefined(
+          Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name),
+        );
 
         if (alarm === undefined) {
           return yield* Effect.die("unfinished recovery has no saved alarm");
@@ -408,7 +451,11 @@ const open = Effect.fnUntraced(function* (initial: QuotaRunnerTest.Limits) {
 });
 
 /** A group file's name, `QuotaRunner.<group>.test.ts`: decoding it gives the group, and refuses any other name. */
-export const File = Schema.TemplateLiteralParser(["QuotaRunner.", Schema.Literals(QuotaRunnerTest.groups), ".test.ts"]);
+export const File = Schema.TemplateLiteralParser([
+  "QuotaRunner.",
+  Schema.Literals(QuotaRunnerTest.groups),
+  ".test.ts",
+]);
 
 /** Runs the group the calling file is named for. A file named for no group throws when it loads, so its run is red. */
 export const run = (file: string) => {

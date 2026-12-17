@@ -3,12 +3,16 @@ import { Effect, Match, Schema } from "effect";
 
 const Repository = HostCommit.HostCommit.fields.repository
   .check(
-    Schema.makeFilter((repository) => repository === "kamp-us/tea-fabrika", { title: "the fabrikalfa repository" }),
+    Schema.makeFilter((repository) => repository === "kamp-us/tea-fabrika", {
+      title: "the fabrikalfa repository",
+    }),
   )
   .pipe(Schema.brand("fabrikalfa/HostCommitRepository"));
 const Branch = HostCommit.OnBranch.fields.branch
   .check(
-    Schema.makeFilter((branch) => branch.startsWith("fabrikalfa/try/"), { title: "a fabrikalfa throwaway branch" }),
+    Schema.makeFilter((branch) => branch.startsWith("fabrikalfa/try/"), {
+      title: "a fabrikalfa throwaway branch",
+    }),
   )
   .pipe(Schema.brand("fabrikalfa/ThrowawayBranch"));
 const CommitId = HostCommit.OnBranch.fields.parent;
@@ -38,7 +42,10 @@ const Failure = Schema.Union([
       "write_may_have_applied",
     ]),
   }),
-  Schema.Struct({ reason: Schema.Literal("host_refused"), refused: Errors.HostRefused.fields.reason }),
+  Schema.Struct({
+    reason: Schema.Literal("host_refused"),
+    refused: Errors.HostRefused.fields.reason,
+  }),
 ]);
 
 export const Result = Schema.TaggedUnion({
@@ -80,7 +87,10 @@ export const write = ({ repository, on, changes, message }: typeof Wanted.Type) 
           RefInTheWay: () => failed("ref_in_the_way"),
           HostUnavailable: () => failed("host_unavailable"),
           HostUnreadable: () => failed("host_unreadable"),
-          HostRefused: ({ reason }): Result => ({ _tag: "Failed", why: { reason: "host_refused", refused: reason } }),
+          HostRefused: ({ reason }): Result => ({
+            _tag: "Failed",
+            why: { reason: "host_refused", refused: reason },
+          }),
           WriteMayHaveApplied: () => uncertain,
         }),
     }),

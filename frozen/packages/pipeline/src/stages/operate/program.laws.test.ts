@@ -10,6 +10,7 @@ import { type MsgOf, memoryStorage } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { criterionId, laneId } from "../../ids.ts";
 import { intentOf } from "../../primitives.ts";
 import type { BuildOutcome } from "../build/outcome.ts";
@@ -69,7 +70,11 @@ const SPENT: Ran = {
   links: 1,
 };
 
-const buildEnd = (outcome: BuildOutcome, head: string | null, ran: Ran | null = null): BuildEnd => ({
+const buildEnd = (
+  outcome: BuildOutcome,
+  head: string | null,
+  ran: Ran | null = null,
+): BuildEnd => ({
   outcome,
   name: nameOf(outcome),
   report: {
@@ -111,7 +116,13 @@ const judged = (n: number, met: boolean): Judged => {
   };
   return n === 3 && !met
     ? { ...base, from: "review", state: "open" }
-    : { ...base, from: "ticket", id: criterionId(`c${n}`), version: 1, state: met ? "met" : "open" };
+    : {
+        ...base,
+        from: "ticket",
+        id: criterionId(`c${n}`),
+        version: 1,
+        state: met ? "met" : "open",
+      };
 };
 
 /** A review's end, at one head, with `open` of its 3 criteria left open. */
@@ -138,7 +149,9 @@ const reviewed = (outcome: ReviewOutcome, head: string | null, open: number): Re
 const REVIEWS: readonly Reviewed[] = [
   reviewed({ kind: "done", part: false, head: "A" }, "A", 0),
   reviewed({ kind: "done", part: false, head: "B" }, "B", 0),
-  ...[1, 2, 3].map((open) => reviewed({ kind: "send", to: "builder", why: "review_failed" }, "A", open)),
+  ...[1, 2, 3].map((open) =>
+    reviewed({ kind: "send", to: "builder", why: "review_failed" }, "A", open),
+  ),
   reviewed({ kind: "send", to: "builder", why: "checks_red" }, "A", 0),
   reviewed({ kind: "stuck", why: "unseen" }, "B", 1),
   reviewed({ kind: "skip", why: "closed" }, null, 0),
@@ -177,7 +190,14 @@ const buildOf = (r: number) =>
   });
 
 const reviewOf = (r: number) =>
-  runReview({ ticket: T, pr: PR, round: r, rubrics: "r", settings: AGENT, intent: at(r, "review") });
+  runReview({
+    ticket: T,
+    pr: PR,
+    round: r,
+    rubrics: "r",
+    settings: AGENT,
+    intent: at(r, "review"),
+  });
 
 const postOf = (r: number) => postVerdicts({ pr: PR, head: "A", posts: [], intent: at(r, "post") });
 
@@ -202,18 +222,27 @@ const table: MsgArbitraryTable<Msg> = {
   }),
   resume: arbConstantMsg("resume"),
   loop_claim_ok: fc
-    .oneof({ weight: 4, arbitrary: fc.constant(LANE) }, { weight: 1, arbitrary: fc.constant(OTHER) })
+    .oneof(
+      { weight: 4, arbitrary: fc.constant(LANE) },
+      { weight: 1, arbitrary: fc.constant(OTHER) },
+    )
     .map((holder) => claimTicket.ok(claimed, holder, 0)),
   loop_claim_err: fc.constant(claimTicket.err(claimed, UNKNOWN, 0)),
   loop_release_ok: fc.constant(releaseTicket.ok(released, "released", 0)),
   loop_release_err: fc.constant(releaseTicket.err(released, UNKNOWN, 0)),
-  loop_build_ok: fc.tuple(round, fc.constantFrom(...BUILDS)).map(([r, end]) => runBuild.ok(buildOf(r), end, 0)),
+  loop_build_ok: fc
+    .tuple(round, fc.constantFrom(...BUILDS))
+    .map(([r, end]) => runBuild.ok(buildOf(r), end, 0)),
   loop_build_err: round.map((r) => runBuild.err(buildOf(r), UNKNOWN, 0)),
-  loop_review_ok: fc.tuple(round, fc.constantFrom(...REVIEWS)).map(([r, end]) => runReview.ok(reviewOf(r), end, 0)),
+  loop_review_ok: fc
+    .tuple(round, fc.constantFrom(...REVIEWS))
+    .map(([r, end]) => runReview.ok(reviewOf(r), end, 0)),
   loop_review_err: round.map((r) => runReview.err(reviewOf(r), UNKNOWN, 0)),
   loop_post_ok: round.map((r) => postVerdicts.ok(postOf(r), "posted", 0)),
   loop_post_err: round.map((r) => postVerdicts.err(postOf(r), UNKNOWN, 0)),
-  loop_ship_ok: fc.tuple(round, fc.constantFrom(...SHIPS)).map(([r, end]) => runShip.ok(shipOf(r), end, 0)),
+  loop_ship_ok: fc
+    .tuple(round, fc.constantFrom(...SHIPS))
+    .map(([r, end]) => runShip.ok(shipOf(r), end, 0)),
   loop_ship_err: round.map((r) => runShip.err(shipOf(r), UNKNOWN, 0)),
 };
 
@@ -252,7 +281,16 @@ const keepsEvery = (machine: Machine, runs = 150, saved = new Set<string>()) =>
   );
 
 /** Every phase the schema has. */
-const PHASES = ["idle", "claiming", "building", "reviewing", "posting", "shipping", "releasing", "over"];
+const PHASES = [
+  "idle",
+  "claiming",
+  "building",
+  "reviewing",
+  "posting",
+  "shipping",
+  "releasing",
+  "over",
+];
 
 describe("the operate loop is kept", () => {
   it("every state it reaches from its init saves and loads back equal, in every phase", async () => {

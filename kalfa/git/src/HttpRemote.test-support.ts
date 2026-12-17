@@ -39,7 +39,9 @@ const encoder = new TextEncoder();
 
 // A server on an ephemeral loopback port that records each request and then answers it with `answer`.
 const listen = (
-  answer: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
+  answer: (
+    request: HttpServerRequest.HttpServerRequest,
+  ) => Effect.Effect<HttpServerResponse.HttpServerResponse>,
 ): Effect.Effect<Server, never, Scope.Scope> =>
   Effect.gen(function* () {
     const server = Context.get(yield* Layer.build(NodeHttpServer.layerTest), HttpServer.HttpServer);
@@ -62,7 +64,11 @@ const listen = (
       return yield* Effect.die("the test server has no port");
     }
 
-    return { origin: `http://127.0.0.1:${server.address.port}`, port: server.address.port, seen: Cell.get(seen) };
+    return {
+      origin: `http://127.0.0.1:${server.address.port}`,
+      port: server.address.port,
+      seen: Cell.get(seen),
+    };
   }).pipe(Effect.orDie);
 
 /** A server that answers `502` to everything, and records it: the place a proxy setting would send a request, which must stay empty. */
@@ -73,7 +79,9 @@ export const counting: Effect.Effect<Server, never, Scope.Scope> = listen(() =>
 /** A server that answers every request `302` to the same path and query on `target`, an origin as `Server.origin` gives it. */
 export const redirecting = (target: string): Effect.Effect<Server, never, Scope.Scope> =>
   listen((request) =>
-    Effect.succeed(HttpServerResponse.empty({ status: 302, headers: { location: `${target}${request.url}` } })),
+    Effect.succeed(
+      HttpServerResponse.empty({ status: 302, headers: { location: `${target}${request.url}` } }),
+    ),
   );
 
 // What a CGI program printed: its header lines, a blank line, then the body.
@@ -90,7 +98,10 @@ const parseCgi = (output: Uint8Array) => {
     }
   }
 
-  return { headers, body: end === -1 ? output : output.subarray(encoder.encode(text.slice(0, end + 4)).length) };
+  return {
+    headers,
+    body: end === -1 ? output : output.subarray(encoder.encode(text.slice(0, end + 4)).length),
+  };
 };
 
 /**
@@ -100,17 +111,27 @@ const parseCgi = (output: Uint8Array) => {
 export const serving = (
   repository: string,
   login: Login | undefined,
-): Effect.Effect<Server, never, Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | Path.Path> =>
+): Effect.Effect<
+  Server,
+  never,
+  Scope.Scope | ChildProcessSpawner.ChildProcessSpawner | Path.Path
+> =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const path = yield* Path.Path;
     const searchPath = yield* Config.String("PATH").pipe(Effect.orDie);
-    const expected = login === undefined ? undefined : `Basic ${Base64.encode(`${login.username}:${login.password}`)}`;
+    const expected =
+      login === undefined
+        ? undefined
+        : `Basic ${Base64.encode(`${login.username}:${login.password}`)}`;
 
     return yield* listen((request) =>
       Effect.gen(function* () {
         if (expected !== undefined && request.headers["authorization"] !== expected) {
-          return HttpServerResponse.empty({ status: 401, headers: { "www-authenticate": 'Basic realm="repo"' } });
+          return HttpServerResponse.empty({
+            status: 401,
+            headers: { "www-authenticate": 'Basic realm="repo"' },
+          });
         }
 
         const at = request.url.indexOf("?");
@@ -154,7 +175,11 @@ export const serving = (
             );
 
             const [stdout, , code] = yield* Effect.all(
-              [Stream.mkUint8Array(handle.stdout), Stream.mkUint8Array(handle.stderr), handle.exitCode],
+              [
+                Stream.mkUint8Array(handle.stdout),
+                Stream.mkUint8Array(handle.stderr),
+                handle.exitCode,
+              ],
               { concurrency: 3 },
             );
 

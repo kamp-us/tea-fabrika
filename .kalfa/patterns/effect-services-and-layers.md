@@ -31,14 +31,21 @@ flowchart LR
 export class Ledger extends Context.Service<
   Ledger,
   {
-    readonly append: (stream: string, id: string, line: Line) => Effect.Effect<Appended, LedgerError>;
+    readonly append: (
+      stream: string,
+      id: string,
+      line: Line,
+    ) => Effect.Effect<Appended, LedgerError>;
     readonly read: (stream: string, after: Rev) => Stream.Stream<Entry, LedgerError>;
     readonly wait: (stream: string, after: Rev) => Effect.Effect<Waited, LedgerError>;
   }
 >()("@kampus/libfabrika/ledger/Ledger") {}
 
 // fabrika/packages/libfabrika/src/ledger/LedgerSql.ts:23-35: one implementation, a sibling file.
-export const layer = (sql: Sql, caller: { readonly reader: string }): Layer.Layer<Ledger, never, Doorbell> =>
+export const layer = (
+  sql: Sql,
+  caller: { readonly reader: string },
+): Layer.Layer<Ledger, never, Doorbell> =>
   Layer.effect(
     Ledger,
     Effect.gen(function* () {
@@ -94,7 +101,7 @@ Rules:
   service is named otherwise than its file: `@kampus/libfabrika/ledger/Ledger`,
   `@kampus/libfabrika/ledger/Ledger.Doorbell`, `@kampus/libfabrika/Id.Generator` (Effect's own
   advice, `node_modules/effect/AGENTS.md`, "Context.Service", which
- has `fabrika/` follow). Moving the file
+  has `fabrika/` follow). Moving the file
   changes the key. No lint checks the key today.
 - **Write the service's type out.** The contract is the type, so it is never inferred from an
   implementation: no `make` option and no `Effect.Success<ReturnType<...>>` shape.
@@ -156,16 +163,16 @@ outside tests: 26 static members on classes that extend `Context.Service`, 20 st
 `Schema.Opaque`, so it is not a service class and stays. All paths are under
 `fabrika/packages/libfabrika/src/`:
 
-| Module | Count | Where |
-|---|---|---|
-| top | 1 | `Id.ts:303` |
-| `access` | 1 | `SessionManager.ts:280` |
-| `gateway` | 1 | `Gateway.ts:2284` |
-| `presence` | 1 | `Connections.ts:67` |
-| `processes` | 3 | `Mailbox.ts:208`, `ProcessIdGenerator.ts:25`, `ProcessManager.ts:182` |
-| `runtime` | 6 | `Entry.ts:123`, `:240`, `ProcessStore.ts:156`, `RecoveryStore.ts:406`, `Runner.ts:569`, `:579` |
-| `telemetry` | 6 | `Archive.ts:79`, `:94`, `Records.ts:500`, `:504`, `:509`, `Sink.ts:406` |
-| `cloudflare` | 7 | `connection.ts:108`, `platform.ts:109`, `:177`, `:213`, `:246`, `:272`, `:302` (`static make`) |
+| Module       | Count | Where                                                                                          |
+| ------------ | ----- | ---------------------------------------------------------------------------------------------- |
+| top          | 1     | `Id.ts:303`                                                                                    |
+| `access`     | 1     | `SessionManager.ts:280`                                                                        |
+| `gateway`    | 1     | `Gateway.ts:2284`                                                                              |
+| `presence`   | 1     | `Connections.ts:67`                                                                            |
+| `processes`  | 3     | `Mailbox.ts:208`, `ProcessIdGenerator.ts:25`, `ProcessManager.ts:182`                          |
+| `runtime`    | 6     | `Entry.ts:123`, `:240`, `ProcessStore.ts:156`, `RecoveryStore.ts:406`, `Runner.ts:569`, `:579` |
+| `telemetry`  | 6     | `Archive.ts:79`, `:94`, `Records.ts:500`, `:504`, `:509`, `Sink.ts:406`                        |
+| `cloudflare` | 7     | `connection.ts:108`, `platform.ts:109`, `:177`, `:213`, `:246`, `:272`, `:302` (`static make`) |
 
 `platform.ts` goes when the Alchemy port (ticket 502) deletes it. The Node adapter,
 `fabrika/packages/libfabrika/src/ledger/NodeSqlite.ts`, still sits in `ledger/`; slice 2 moves it. New

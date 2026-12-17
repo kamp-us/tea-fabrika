@@ -10,7 +10,10 @@ import { ChangeRequest, CodeHost, Read, RepositoryPath } from "@kalfa/codehost";
 import { Effect, Option, Schema } from "effect";
 
 const repository = Schema.decodeSync(RepositoryPath.RepositoryPath)("acme/board");
-const id = new ChangeRequest.ChangeRequestId({ repository, number: ChangeRequest.ChangeNumber.make(7) });
+const id = new ChangeRequest.ChangeRequestId({
+  repository,
+  number: ChangeRequest.ChangeNumber.make(7),
+});
 
 const program = Effect.gen(function* () {
   const host = yield* CodeHost.CodeHost;
@@ -56,7 +59,7 @@ const fromBranch = new ChangeRequest.Filter({
   states: ["Draft", "Open"],
   source: new ChangeRequest.SourceBranch({ repository: Option.some(repository), name: branch }),
 });
-const [first] = yield* host.get(Read.Read.changeRequests(repository, fromBranch));
+const [first] = yield * host.get(Read.Read.changeRequests(repository, fromBranch));
 ```
 
 To open one when there is none, use `ChangeRequests.openOrFind`, as in

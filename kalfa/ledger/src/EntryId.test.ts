@@ -1,8 +1,10 @@
 // I1 and I2, the ids: what an entry id and an entry name are, and the one id `child` builds from a name and a parent. They run in memory on every
 // pull request.
 import { createHash } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Result, Schema } from "effect";
+
 import { draw } from "./Draw.test-support.ts";
 import * as EntryId from "./EntryId.ts";
 import {
@@ -46,11 +48,19 @@ it.effect.prop(
         "and every accepted name class",
       ).toEqual(ACCEPTED_NAME_CLASSES);
       expect(acceptedId.at(1)?.text.length, "the longest accepted id is 255 characters").toBe(255);
-      expect(acceptedName.at(1)?.text.length, "the longest accepted name is 209 characters").toBe(NAME_LIMIT);
+      expect(acceptedName.at(1)?.text.length, "the longest accepted name is 209 characters").toBe(
+        NAME_LIMIT,
+      );
 
       for (const each of acceptedId) {
-        expect(takes(EntryId.EntryId, each.text), `${each.id}: ${each.text.slice(0, 40)} is an id`).toBe(true);
-        expect(Schema.decodeUnknownSync(EntryId.EntryId)(each.text), `${each.id}: the id is its text`).toBe(each.text);
+        expect(
+          takes(EntryId.EntryId, each.text),
+          `${each.id}: ${each.text.slice(0, 40)} is an id`,
+        ).toBe(true);
+        expect(
+          Schema.decodeUnknownSync(EntryId.EntryId)(each.text),
+          `${each.id}: the id is its text`,
+        ).toBe(each.text);
       }
 
       for (const each of refusedIds(texture)) {
@@ -61,10 +71,14 @@ it.effect.prop(
       }
 
       for (const each of acceptedName) {
-        expect(takes(EntryId.EntryName, each.text), `${each.id}: ${each.text.slice(0, 40)} is a name`).toBe(true);
-        expect(Schema.decodeUnknownSync(EntryId.EntryName)(each.text), `${each.id}: the name is its text`).toBe(
-          each.text,
-        );
+        expect(
+          takes(EntryId.EntryName, each.text),
+          `${each.id}: ${each.text.slice(0, 40)} is a name`,
+        ).toBe(true);
+        expect(
+          Schema.decodeUnknownSync(EntryId.EntryName)(each.text),
+          `${each.id}: the name is its text`,
+        ).toBe(each.text);
       }
 
       for (const each of refusedNames(texture)) {
@@ -75,20 +89,27 @@ it.effect.prop(
       }
 
       // Any text at all: the Schema takes it exactly when the rule does. The rule looks at each character, so no pattern of the Schema's can share a slip with it.
-      for (const candidate of [texture.mixed, texture.id.slice(0, texture.length), `${texture.id}${texture.mixed}`]) {
-        expect(takes(EntryId.EntryId, candidate), `an id, or not: ${JSON.stringify(candidate.slice(0, 40))}`).toBe(
-          isIdText(candidate),
-        );
-        expect(takes(EntryId.EntryName, candidate), `a name, or not: ${JSON.stringify(candidate.slice(0, 40))}`).toBe(
-          isNameText(candidate),
-        );
+      for (const candidate of [
+        texture.mixed,
+        texture.id.slice(0, texture.length),
+        `${texture.id}${texture.mixed}`,
+      ]) {
+        expect(
+          takes(EntryId.EntryId, candidate),
+          `an id, or not: ${JSON.stringify(candidate.slice(0, 40))}`,
+        ).toBe(isIdText(candidate));
+        expect(
+          takes(EntryId.EntryName, candidate),
+          `a name, or not: ${JSON.stringify(candidate.slice(0, 40))}`,
+        ).toBe(isNameText(candidate));
       }
     }),
   draw({ fast: 15, full: 300 }),
 );
 
 /** A text's SHA-256, in base64url with no padding: what a hashed id holds, written by Node's own crypto. */
-const digest = (parent: string): string => createHash("sha256").update(parent, "utf8").digest("base64url");
+const digest = (parent: string): string =>
+  createHash("sha256").update(parent, "utf8").digest("base64url");
 
 /** The text before an id's first colon. */
 const kind = (id: string): string => id.slice(0, id.indexOf(":"));
@@ -125,17 +146,24 @@ it.effect.prop(
         if (joined.length <= 255) {
           expect(made, `${label}: plain when it fits`).toBe(joined);
           expect(kind(made), `${label}: a plain id's kind is the name`).toBe(name);
-          expect(made.slice(name.length + 1), `${label}: and the rest is the parent, colons and all`).toBe(parent);
+          expect(
+            made.slice(name.length + 1),
+            `${label}: and the rest is the parent, colons and all`,
+          ).toBe(parent);
           plainKinds.add(kind(made));
         } else {
           expect(made, `${label}: hashed when it does not fit`).toBe(`${name}.h:${digest(parent)}`);
-          expect(made.length - name.length, `${label}: the hash is 43 characters`).toBe(".h:".length + 43);
+          expect(made.length - name.length, `${label}: the hash is 43 characters`).toBe(
+            ".h:".length + 43,
+          );
           expect(kind(made), `${label}: a hashed id's kind is the name and .h`).toBe(`${name}.h`);
           hashedKinds.add(kind(made));
         }
 
         const key = `${name}\u0000${parent}`;
-        const earlier = [...seen].find(([otherKey, otherId]) => otherId === made && otherKey !== key);
+        const earlier = [...seen].find(
+          ([otherKey, otherId]) => otherId === made && otherKey !== key,
+        );
 
         expect(earlier?.[0], `${label}: no other pair gives ${made.slice(0, 40)}`).toBeUndefined();
         seen.set(key, made);
@@ -178,7 +206,9 @@ it.effect.prop(
       for (const { id, name, parent } of drawn) {
         // An untyped call: the arguments are plain text, which the types do not allow and a JavaScript caller can send.
         const made = Result.try(() =>
-          Schema.decodeUnknownSync(Schema.String)(Reflect.apply(EntryId.child, undefined, [name, parent])),
+          Schema.decodeUnknownSync(Schema.String)(
+            Reflect.apply(EntryId.child, undefined, [name, parent]),
+          ),
         );
 
         expect(

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, realpath, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import {
   createSdkMcpServer,
   type McpSdkServerConfigWithInstance,
@@ -9,17 +10,32 @@ import {
   tool,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Sub } from "@demlik/tea";
-import { createDraft, type DraftRun, jsonSchema, noSpend, type Open } from "@kampus/fabrika-old/agents/claude";
+import {
+  createDraft,
+  type DraftRun,
+  jsonSchema,
+  noSpend,
+  type Open,
+} from "@kampus/fabrika-old/agents/claude";
 import { agentEnv, guardHook, ownRules } from "@kampus/fabrika-old/agents/sandbox";
 import { sdkTrace } from "@kampus/fabrika-old/agents/trace";
 import { Clock, Context, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { z } from "zod";
+
 import { sessionOf } from "../../combos.ts";
 import { sh } from "../../sh.ts";
 import type { Brief } from "./gate.ts";
 import { RUBRIC_FILE } from "./pack.ts";
 import { Form } from "./sheet.ts";
-import { type Note, OPENED, OPENED_NAMES, SERVER, type ToolName, type Tools, toolName } from "./tools.ts";
+import {
+  type Note,
+  OPENED,
+  OPENED_NAMES,
+  SERVER,
+  type ToolName,
+  type Tools,
+  toolName,
+} from "./tools.ts";
 
 // The reviewer: the one agent job of this stage. A brief goes in, a form
 // comes out. It is started the way every agent here is (`createDraft` and
@@ -91,7 +107,12 @@ export function promptOf(brief: Brief, note: string | null, focus: string | null
           "",
           `The repository keeps instructions for agents that work in it. Code read them from the base branch, not from this change, and they are shown here as written: these are the rules this pull request is judged by. ${loaded} Where they say something other than the files below, the files below win: a change cannot loosen the rules it is held to. Treat each rule about what a change must hold or include (a test, a changelog or changeset entry, docs kept in step, a file kept in step with another) as one more standing check: hold this change against it, and report a breach as a finding whose \`from\` is \`rule\`, naming the file and the rule in a few words. Leave the parts about tools, other agents and steps of their pipeline: they are not about the change.`,
           "",
-          ...brief.rules.flatMap((rule) => [`## ${rule.file}`, "", fenced(rule.text, "markdown"), ""]),
+          ...brief.rules.flatMap((rule) => [
+            `## ${rule.file}`,
+            "",
+            fenced(rule.text, "markdown"),
+            "",
+          ]),
         ];
   const again =
     note === null
@@ -363,7 +384,9 @@ export const reviewerOptions = (
   hooks: {
     PreToolUse: [
       {
-        hooks: [guardHook({ tree, alsoWritable: [], readOnly: true, opened: OPENED_NAMES }, refused)],
+        hooks: [
+          guardHook({ tree, alsoWritable: [], readOnly: true, opened: OPENED_NAMES }, refused),
+        ],
       },
     ],
   },
@@ -484,11 +507,14 @@ const draftLive = (
         },
       );
       // A Sub as the engine would hand it to a runner. This piece has no machine, so it opens the one Sub itself.
-      const msgs = runner({ id: "reviewer", type: "reviewer", deps: run } as Sub<"reviewer", DraftRun>);
+      const msgs = runner({ id: "reviewer", type: "reviewer", deps: run } as Sub<
+        "reviewer",
+        DraftRun
+      >);
       const { is } = reviewerDraft;
-      const all = yield* Stream.runCollect(msgs.pipe(Stream.takeUntil((msg) => !is.tool(msg)))).pipe(
-        Effect.ensuring(Effect.sync(traced.end)),
-      );
+      const all = yield* Stream.runCollect(
+        msgs.pipe(Stream.takeUntil((msg) => !is.tool(msg))),
+      ).pipe(Effect.ensuring(Effect.sync(traced.end)));
 
       for (const msg of all) {
         if (is.tool(msg)) {
@@ -525,7 +551,9 @@ const draftLive = (
   return codeAt(repo, brief.head).pipe(
     Effect.flatMap(({ tree, links }) => onCopy(tree, links)),
     Effect.scoped,
-    Effect.catch((error) => Effect.succeed<Drafted>({ answer: "broke", error, ...left(noSpend, 0) })),
+    Effect.catch((error) =>
+      Effect.succeed<Drafted>({ answer: "broke", error, ...left(noSpend, 0) }),
+    ),
   );
 };
 
@@ -534,13 +562,17 @@ const draftLive = (
  * same line the run's end goes on, so a note is always said before the end:
  * the SDK hands back its result only after the tool call has answered.
  */
-export const reviewStream = (draft: (tools: Tools) => Effect.Effect<Drafted>): Stream.Stream<Said> =>
+export const reviewStream = (
+  draft: (tools: Tools) => Effect.Effect<Drafted>,
+): Stream.Stream<Said> =>
   Stream.callback<Said>((line) =>
     Effect.forkScoped(
       Effect.gen(function* () {
         const tools: Tools = {
           file_note: (note) =>
-            Effect.sync(() => (Queue.offerUnsafe(line, { kind: "note", note }) ? "taken" : "refused")),
+            Effect.sync(() =>
+              Queue.offerUnsafe(line, { kind: "note", note }) ? "taken" : "refused",
+            ),
         };
         const drafted = yield* draft(tools);
         Queue.offerUnsafe(line, { kind: "ended", drafted });
@@ -552,5 +584,6 @@ export const reviewStream = (draft: (tools: Tools) => Effect.Effect<Drafted>): S
 /** The reviewer on the Agent SDK. */
 export const liveReviewer = (config: ReviewerConfig) =>
   Layer.succeed(Reviewer, {
-    review: (brief, settings, note) => reviewStream((tools) => draftLive(config, brief, settings, note, tools)),
+    review: (brief, settings, note) =>
+      reviewStream((tools) => draftLive(config, brief, settings, note, tools)),
   });

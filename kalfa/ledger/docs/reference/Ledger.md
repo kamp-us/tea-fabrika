@@ -4,7 +4,15 @@ The two services every provider gives, and the types their calls take.
 
 ```ts
 import { followByWaiting, Ledger, RemoteLedger } from "@kalfa/ledger";
-import type { AppendOptions, Head, Page, ReadOptions, Step, StepReadOptions, Transaction } from "@kalfa/ledger";
+import type {
+  AppendOptions,
+  Head,
+  Page,
+  ReadOptions,
+  Step,
+  StepReadOptions,
+  Transaction,
+} from "@kalfa/ledger";
 ```
 
 ## `RemoteLedger`
@@ -12,13 +20,13 @@ import type { AppendOptions, Head, Page, ReadOptions, Step, StepReadOptions, Tra
 `Context.Service` keyed `@kalfa/ledger/Ledger.RemoteLedger`. The Ledger as a client reaches it over a connection: five
 calls and no `transaction`.
 
-| Call | Type |
-| --- | --- |
+| Call                                  | Type                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
 | `append(stream, id, entry, options?)` | `(string, EntryId, NewEntry, AppendOptions?) => Effect<Placed, Refusal \| Failure>` |
-| `read(stream, after, options?)` | `(string, Revision, ReadOptions?) => Stream<Entry, EmptyTypes \| Failure>` |
-| `wait(stream, after)` | `(string, Revision) => Effect<Revision, Failure>` |
-| `follow(stream, after)` | `(string, Revision) => Stream<Entry, Failure>` |
-| `streams(prefix)` | `(string) => Stream<string, Failure>` |
+| `read(stream, after, options?)`       | `(string, Revision, ReadOptions?) => Stream<Entry, EmptyTypes \| Failure>`          |
+| `wait(stream, after)`                 | `(string, Revision) => Effect<Revision, Failure>`                                   |
+| `follow(stream, after)`               | `(string, Revision) => Stream<Entry, Failure>`                                      |
+| `streams(prefix)`                     | `(string) => Stream<string, Failure>`                                               |
 
 Every layer that gives the `Ledger` gives the `RemoteLedger` too, as the same ledger. `(yield* RemoteLedger).transaction`
 does not compile.
@@ -27,8 +35,8 @@ does not compile.
 
 `Context.Service` keyed `@kalfa/ledger/Ledger`. Everything a `RemoteLedger` has, and one more call:
 
-| Call | Type |
-| --- | --- |
+| Call                | Type                                            |
+| ------------------- | ----------------------------------------------- |
 | `transaction(step)` | `<A>(Step<A>) => Effect<A, Refusal \| Failure>` |
 
 The memory ledger, the SQLite ledger and the Ledger object's own `layer` give it. `stub` does not.
@@ -139,12 +147,12 @@ the log. A stream with no entry has `{ revision: 0, position: 0 }`.
 The handle a step gets. Each call answers at once, from the log as the step has left it so far, so a step sees its own
 appends.
 
-| Call | Type | Answers |
-| --- | --- | --- |
-| `read(stream, after, options?)` | `(string, Revision, StepReadOptions?) => Page` | One page of entries, and where the next page starts. |
-| `get(stream, id)` | `(string, EntryId) => Option<Entry>` | The entry with that id, or none. |
-| `head(stream)` | `(string) => Head` | The stream's head. |
-| `append(stream, id, entry)` | `(string, EntryId, NewEntry) => Result<Placed, BadEntry \| TooBig \| IdReused>` | The append's answer as a value. |
+| Call                            | Type                                                                            | Answers                                              |
+| ------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `read(stream, after, options?)` | `(string, Revision, StepReadOptions?) => Page`                                  | One page of entries, and where the next page starts. |
+| `get(stream, id)`               | `(string, EntryId) => Option<Entry>`                                            | The entry with that id, or none.                     |
+| `head(stream)`                  | `(string) => Head`                                                              | The stream's head.                                   |
+| `append(stream, id, entry)`     | `(string, EntryId, NewEntry) => Result<Placed, BadEntry \| TooBig \| IdReused>` | The append's answer as a value.                      |
 
 - `tx.append` takes no `expectedRevision`. A resend inside answers the first `Placed`, also of an entry the same step
   appended.

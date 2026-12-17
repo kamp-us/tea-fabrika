@@ -8,8 +8,8 @@ import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-
 import { type AST, getStaticTOMLValue, ParseError, parseTOML } from "toml-eslint-parser";
+
 import * as Edit from "./edit.ts";
 import { type Document, Fault, type Format } from "./format.ts";
 
@@ -22,7 +22,10 @@ const syntax = (text: string): AST.TOMLProgram => parseTOML(`${text} `);
 
 // Own properties matter here: TOML keys may spell __proto__, constructor or toString, and a hole in
 // an array stays missing when its prototype holds that index.
-const owns = <P extends string | number>(target: object, name: P): target is { [K in P]: unknown } =>
+const owns = <P extends string | number>(
+  target: object,
+  name: P,
+): target is { [K in P]: unknown } =>
   Predicate.hasProperty(target, name) && Rec.has<string, unknown>(target, String(name));
 
 const put = (table: object, path: Edit.Path, value: unknown): void => {
@@ -30,7 +33,12 @@ const put = (table: object, path: Edit.Path, value: unknown): void => {
 
   for (const [i, segment] of path.entries()) {
     if (i === path.length - 1) {
-      Object.defineProperty(parent, segment, { value, enumerable: true, writable: true, configurable: true });
+      Object.defineProperty(parent, segment, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     } else {
       if (!owns(parent, segment)) {
         Object.defineProperty(parent, segment, {
@@ -100,10 +108,19 @@ const index = (text: string, program: AST.TOMLProgram): Edit.Index => {
   const inlines: Array<Edit.Inline> = [];
 
   const sections: [Edit.Section, ...Array<Edit.Section>] = [
-    { path: [], line: 1, start: 0, end: tables[0] !== undefined ? sectionStart(text, tables[0]) : text.length },
+    {
+      path: [],
+      line: 1,
+      start: 0,
+      end: tables[0] !== undefined ? sectionStart(text, tables[0]) : text.length,
+    },
   ];
 
-  const visit = (parent: Edit.Path, node: AST.TOMLKeyValue, inline?: Edit.Range): Edit.Assignment => {
+  const visit = (
+    parent: Edit.Path,
+    node: AST.TOMLKeyValue,
+    inline?: Edit.Range,
+  ): Edit.Assignment => {
     const path = [...parent, ...key(node.key)];
 
     const assignment = {
@@ -126,7 +143,9 @@ const index = (text: string, program: AST.TOMLProgram): Edit.Index => {
             token.value === "," &&
             token.range[0] > container.start &&
             token.range[1] < container.end &&
-            !members.some((member) => token.range[0] >= member.start && token.range[1] <= member.end),
+            !members.some(
+              (member) => token.range[0] >= member.start && token.range[1] <= member.end,
+            ),
         )
         .map(range);
 
@@ -172,7 +191,11 @@ const parseSource = (text: string): Result.Result<Edit.Index, Fault> =>
       Fault.cases.Syntax.make({ line: cause instanceof ParseError ? cause.lineNumber : 1, cause }),
   });
 
-const Scalar = Schema.Union([Schema.String, Schema.Boolean, Schema.Number.check(Schema.isFinite())]);
+const Scalar = Schema.Union([
+  Schema.String,
+  Schema.Boolean,
+  Schema.Number.check(Schema.isFinite()),
+]);
 
 const scalar = Schema.decodeUnknownSync(Scalar);
 
@@ -199,13 +222,16 @@ const encoded = (value: unknown, ancestors: ReadonlySet<object> = new Set()): En
     }
 
     if (
-      (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) ||
+      (Object.getPrototypeOf(value) !== Object.prototype &&
+        Object.getPrototypeOf(value) !== null) ||
       Object.getOwnPropertySymbols(value).length > 0
     ) {
       throw new TypeError("A TOML table must be a plain record with string keys.");
     }
 
-    return Rec.fromEntries(Rec.toEntries(value).map(([name, child]) => [name, encoded(child, next)]));
+    return Rec.fromEntries(
+      Rec.toEntries(value).map(([name, child]) => [name, encoded(child, next)]),
+    );
   }
 
   const result = scalar(value);
@@ -217,7 +243,12 @@ const encoded = (value: unknown, ancestors: ReadonlySet<object> = new Set()): En
   return result;
 };
 
-const format = { inlineTableStart: 0, multilineTable: false, multilineArray: false, trailingNewline: 0 } as const;
+const format = {
+  inlineTableStart: 0,
+  multilineTable: false,
+  multilineArray: false,
+  trailingNewline: 0,
+} as const;
 
 /** The one assignment the serializer wrote for `source`. */
 const assignment = (source: string): AST.TOMLKeyValue => {
@@ -261,20 +292,30 @@ const isTable = (value: Encoded): value is Table => Predicate.isObject(value);
 const nonEmpty = (value: Encoded): value is Table => isTable(value) && !Rec.isEmptyRecord(value);
 
 /** A table as lines: its header, a line per key, and a block of its own, after a blank line, for each non-empty table in it. */
-const lines = (path: ReadonlyArray<string>, table: Table, header: string): ReadonlyArray<string> => {
+const lines = (
+  path: ReadonlyArray<string>,
+  table: Table,
+  header: string,
+): ReadonlyArray<string> => {
   const rows = Rec.toEntries(table);
 
   return [
     header,
-    ...rows.flatMap(([name, value]) => (nonEmpty(value) ? [] : [`${quoted(name)} = ${written(value)}`])),
     ...rows.flatMap(([name, value]) =>
-      nonEmpty(value) ? ["", ...lines([...path, name], value, `[${[...path, name].map(quoted).join(".")}]`)] : [],
+      nonEmpty(value) ? [] : [`${quoted(name)} = ${written(value)}`],
+    ),
+    ...rows.flatMap(([name, value]) =>
+      nonEmpty(value)
+        ? ["", ...lines([...path, name], value, `[${[...path, name].map(quoted).join(".")}]`)]
+        : [],
     ),
   ];
 };
 
 const planned = <A>(result: Result.Result<A, Edit.Refusal>): Result.Result<A, Fault> =>
-  Result.mapError(result, (refusal) => Fault.cases.Conflict.make({ line: refusal.line, cause: refusal.cause }));
+  Result.mapError(result, (refusal) =>
+    Fault.cases.Conflict.make({ line: refusal.line, cause: refusal.cause }),
+  );
 
 const parse = (text: string): Result.Result<Document, Fault> =>
   Result.gen(function* () {
@@ -283,7 +324,10 @@ const parse = (text: string): Result.Result<Document, Fault> =>
     return {
       value: source.value,
       spans: [
-        ...source.assignments.map((assignment) => ({ path: assignment.path.map(String), line: assignment.line })),
+        ...source.assignments.map((assignment) => ({
+          path: assignment.path.map(String),
+          line: assignment.line,
+        })),
         ...source.sections
           .filter((section) => section.path.length > 0)
           .map((section) => ({ path: section.path.map(String), line: section.line })),
@@ -292,7 +336,11 @@ const parse = (text: string): Result.Result<Document, Fault> =>
   });
 
 // Today's one-key edit: the path must be one assignment, or the edit is refused.
-const oneSet = (text: string, path: ReadonlyArray<string>, value: unknown): Result.Result<string, Fault> =>
+const oneSet = (
+  text: string,
+  path: ReadonlyArray<string>,
+  value: unknown,
+): Result.Result<string, Fault> =>
   Result.gen(function* () {
     const source = yield* parseSource(text);
     yield* planned(Edit.check(source, path));
@@ -343,10 +391,17 @@ const step = (text: string, next: Edit.Step, eol: string): Result.Result<string,
 
           // Items under headers of their own: a new item gets its own header after its siblings.
           if (at !== undefined && nonEmpty(rendered.value)) {
-            return Edit.insertBlock(text, at, lines(path, rendered.value, `[${rendered.keys.join(".")}]`), eol);
+            return Edit.insertBlock(
+              text,
+              at,
+              lines(path, rendered.value, `[${rendered.keys.join(".")}]`),
+              eol,
+            );
           }
 
-          return yield* planned(Edit.set(text, source, path, rendered.value, rendered.text, rendered.keys, eol));
+          return yield* planned(
+            Edit.set(text, source, path, rendered.value, rendered.text, rendered.keys, eol),
+          );
         }),
       Remove: ({ path }) => take(text, source, path, eol),
       Blocks: ({ path, value }) =>
@@ -358,8 +413,14 @@ const step = (text: string, next: Edit.Step, eol: string): Result.Result<string,
             source,
             path,
             Edit.asBlocks(blocks)
-              ? blocks.filter(isTable).map((element) => lines(path, element, `[[${rendered.keys.join(".")}]]`))
-              : [[`${rendered.keys.slice(Edit.above(source, path).length).join(".")} = ${rendered.text}`]],
+              ? blocks
+                  .filter(isTable)
+                  .map((element) => lines(path, element, `[[${rendered.keys.join(".")}]]`))
+              : [
+                  [
+                    `${rendered.keys.slice(Edit.above(source, path).length).join(".")} = ${rendered.text}`,
+                  ],
+                ],
             eol,
           );
         }),
@@ -367,7 +428,11 @@ const step = (text: string, next: Edit.Step, eol: string): Result.Result<string,
   });
 
 /** Writes only the keys that differ: an item that is the same keeps its lines, a new one is written, a gone one leaves. */
-const set = (text: string, path: ReadonlyArray<string>, value: unknown): Result.Result<string, Fault> =>
+const set = (
+  text: string,
+  path: ReadonlyArray<string>,
+  value: unknown,
+): Result.Result<string, Fault> =>
   Result.gen(function* () {
     const source = yield* parseSource(text);
     const eol = Edit.ending(text);

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+
 import { Effect, FileSystem, Path } from "effect";
 
 // A step's brief is one plain file a program loads, kept apart from its logic, so changing a brief
@@ -25,7 +26,8 @@ export interface Brief {
   readonly body: string;
 }
 
-export const hashOfBrief = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+export const hashOfBrief = (text: string): string =>
+  createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 /** A brief file's parts. Pure. A file with no frontmatter has no slots. */
 export const parseBrief = (name: string, text: string): Brief => {

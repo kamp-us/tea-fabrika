@@ -2,6 +2,7 @@
 // runnable generated codec checks, so missing product exports stay red in vitest.
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
+
 import type { MemberEvent } from "../access/Access.ts";
 import {
   EFFECT,
@@ -55,7 +56,12 @@ const addressType = (input: Front["AddressInput"]["Type"]) => {
 };
 
 // Referencing every operation proves a new client needs no app-owned helper.
-const client = (email: Recovery) => [email.issueSetup, email.verifySetup, email.issueRecovery, email.redeem];
+const client = (email: Recovery) => [
+  email.issueSetup,
+  email.verifySetup,
+  email.issueRecovery,
+  email.redeem,
+];
 
 const saved = (view: Front["EmailView"]["Type"]) => {
   expectTypeOf(view).not.toHaveProperty("code");

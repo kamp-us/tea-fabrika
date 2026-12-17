@@ -1,9 +1,20 @@
 import type { WindowProps } from "@kampus/fabrika-old";
 import { Kbd } from "@manti-ui/react";
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
+
 import type { trace } from "./index.ts";
 import { ticksOf } from "./ruler.ts";
-import type { Change, Detail, LaneShown, Row, Shown, State, TicketRow, TicketShown, Tokens } from "./view.ts";
+import type {
+  Change,
+  Detail,
+  LaneShown,
+  Row,
+  Shown,
+  State,
+  TicketRow,
+  TicketShown,
+  Tokens,
+} from "./view.ts";
 
 // The trace's window: a waterfall, as Jaeger draws a trace. Names on the left, nested by parent;
 // time runs right, one bar per span in its program's colour, red when it went wrong, its events
@@ -138,10 +149,12 @@ const json = (value: unknown): string => {
 };
 
 /** A place on an axis, as a share of its length, kept on the axis. */
-const place = (at: number, length: number) => `${(Math.min(length, Math.max(0, at)) / length) * 100}%`;
+const place = (at: number, length: number) =>
+  `${(Math.min(length, Math.max(0, at)) / length) * 100}%`;
 
 /** A service's colour: its place in the trace's list, one of six. */
-const colourOf = (shown: Shown, service: string) => `var(--svc-${Math.max(0, shown.services.indexOf(service)) % 6})`;
+const colourOf = (shown: Shown, service: string) =>
+  `var(--svc-${Math.max(0, shown.services.indexOf(service)) % 6})`;
 
 const KIND_WORD: Readonly<Record<Row["kind"], string>> = {
   job: "job",
@@ -157,7 +170,11 @@ function Ruler({ length }: { readonly length: number }) {
   return (
     <div className="wf-track wf-ruler">
       {ticksOf(length).map((t) => (
-        <span key={t.t} className={`wf-tick r${t.rank}`} style={{ insetInlineStart: place(t.t, length) }}>
+        <span
+          key={t.t}
+          className={`wf-tick r${t.rank}`}
+          style={{ insetInlineStart: place(t.t, length) }}
+        >
           {tickLabel(t.t)}
         </span>
       ))}
@@ -194,7 +211,9 @@ function Bar({ row, shown }: { readonly row: Row; readonly shown: Shown }) {
           <i
             key={`${d.name}-${String(i)}`}
             className="wf-dot"
-            style={{ insetInlineStart: width === 0 ? "0" : `${((d.at - row.from) / width) * 100}%` }}
+            style={{
+              insetInlineStart: width === 0 ? "0" : `${((d.at - row.from) / width) * 100}%`,
+            }}
             title={`${d.name} at +${took(d.at)}`}
           />
         ))}
@@ -276,12 +295,20 @@ function JobFacts({ job }: { readonly job: NonNullable<Shown["job"]> }) {
         by <span className="mono">{job.by}</span> on <span className="mono">{job.host}</span>
       </dd>
       <dt>ended</dt>
-      <dd>{job.ended === null ? "still running" : `${job.ended.how}, after ${took(job.ended.at - job.started)}`}</dd>
+      <dd>
+        {job.ended === null
+          ? "still running"
+          : `${job.ended.how}, after ${took(job.ended.at - job.started)}`}
+      </dd>
     </dl>
   );
 }
 
-function RunFacts({ run }: { readonly run: NonNullable<Extract<Detail, { kind: "span" }>["run"]> }) {
+function RunFacts({
+  run,
+}: {
+  readonly run: NonNullable<Extract<Detail, { kind: "span" }>["run"]>;
+}) {
   return (
     <dl className="kv">
       <dt>run</dt>
@@ -309,7 +336,10 @@ function Opened({ detail }: { readonly detail: Detail }) {
   switch (detail.kind) {
     case "step":
       return (
-        <section className="wf-detail" aria-label={`step ${detail.n} of ${detail.machine} ${detail.id}`}>
+        <section
+          className="wf-detail"
+          aria-label={`step ${detail.n} of ${detail.machine} ${detail.id}`}
+        >
           <p className="wf-detail-h">
             <b>
               {detail.machine} {detail.id}
@@ -401,7 +431,8 @@ function Opened({ detail }: { readonly detail: Detail }) {
             <b>
               {detail.machine} {detail.id}
             </b>{" "}
-            {detail.steps} {detail.steps === 1 ? "step" : "steps"}, run <span className="mono faint">{detail.run}</span>
+            {detail.steps} {detail.steps === 1 ? "step" : "steps"}, run{" "}
+            <span className="mono faint">{detail.run}</span>
           </p>
           <Pre label="State after its newest step" value={detail.state} />
         </section>
@@ -436,7 +467,9 @@ function Opened({ detail }: { readonly detail: Detail }) {
               ) : (
                 <>
                   <span className="mono">{detail.model}</span>
-                  {detail.harness === null ? null : <span className="faint"> on {detail.harness}</span>}
+                  {detail.harness === null ? null : (
+                    <span className="faint"> on {detail.harness}</span>
+                  )}
                 </>
               )}
             </dd>
@@ -446,8 +479,8 @@ function Opened({ detail }: { readonly detail: Detail }) {
                 <dt>tokens</dt>
                 <dd>
                   {detail.tokens.input.toLocaleString("en-US")} in, of them{" "}
-                  {detail.tokens.cached.toLocaleString("en-US")} cached; {detail.tokens.output.toLocaleString("en-US")}{" "}
-                  out
+                  {detail.tokens.cached.toLocaleString("en-US")} cached;{" "}
+                  {detail.tokens.output.toLocaleString("en-US")} out
                 </dd>
               </>
             )}
@@ -501,11 +534,15 @@ function Opened({ detail }: { readonly detail: Detail }) {
  */
 function Head({ view, drawn }: { readonly view: Shown; readonly drawn: boolean }) {
   const { running } = view;
-  const time = running === null ? took(view.length) : running.took === null ? "" : soFar(running.took);
+  const time =
+    running === null ? took(view.length) : running.took === null ? "" : soFar(running.took);
   const how = view.job?.ended?.how ?? "";
   const parts: readonly ReactNode[] = [
     ...(drawn
-      ? [`${view.spans} ${view.spans === 1 ? "span" : "spans"}`, `${view.steps} ${view.steps === 1 ? "step" : "steps"}`]
+      ? [
+          `${view.spans} ${view.spans === 1 ? "span" : "spans"}`,
+          `${view.steps} ${view.steps === 1 ? "step" : "steps"}`,
+        ]
       : []),
     ...(time === "" ? [] : [time]),
     ...(running === null ? [] : [<RunningWord key="running" />]),
@@ -523,7 +560,11 @@ function Head({ view, drawn }: { readonly view: Shown; readonly drawn: boolean }
         <span className="legend" title="one colour per program">
           {view.services.map((s) => (
             <span key={s}>
-              <span className="swatch" style={{ background: colourOf(view, s) }} aria-hidden="true" />
+              <span
+                className="swatch"
+                style={{ background: colourOf(view, s) }}
+                aria-hidden="true"
+              />
               {s}
             </span>
           ))}
@@ -670,8 +711,8 @@ function JobWindow({ view, send }: { readonly view: Shown; readonly send: Send }
     return (
       <section className="view trace-view" aria-label="trace">
         <p className="empty">
-          This host keeps no record of trace <span className="mono">{view.id}</span>. A job run on another host, or
-          before this host kept records, has none here.
+          This host keeps no record of trace <span className="mono">{view.id}</span>. A job run on
+          another host, or before this host kept records, has none here.
         </p>
       </section>
     );
@@ -724,7 +765,10 @@ function JobWindow({ view, send }: { readonly view: Shown; readonly send: Send }
                 onKeyDown={(e) => onTreeKey(e, row, view.rows, toggle, () => press(row))}
               >
                 <td className="wf-name">
-                  <span className="wf-in" style={{ paddingInlineStart: `calc(${row.depth} * 14px + 6px)` }}>
+                  <span
+                    className="wf-in"
+                    style={{ paddingInlineStart: `calc(${row.depth} * 14px + 6px)` }}
+                  >
                     <span className="wf-caret" aria-hidden="true">
                       {row.opens ? (row.open ? "▾" : "▸") : ""}
                     </span>
@@ -757,8 +801,9 @@ function JobWindow({ view, send }: { readonly view: Shown; readonly send: Send }
         </tbody>
       </table>
       <p className="note">
-        Click a row, or use <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move, <Kbd>→</Kbd> <Kbd>←</Kbd> to open and close, and{" "}
-        <Kbd>Enter</Kbd> to open a row's detail. Every step opens to its Msg, the state before and after, and its Cmds.
+        Click a row, or use <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move, <Kbd>→</Kbd> <Kbd>←</Kbd> to open and
+        close, and <Kbd>Enter</Kbd> to open a row's detail. Every step opens to its Msg, the state
+        before and after, and its Cmds.
       </p>
     </section>
   );
@@ -796,14 +841,18 @@ const linesOf = (ticket: TicketShown): readonly Line[] =>
 const summaryWords = (s: TicketShown["summary"]): readonly string[] => [
   `${s.lanes} ${s.lanes === 1 ? "lane" : "lanes"}`,
   `${s.steps} ${s.steps === 1 ? "step" : "steps"}`,
-  ...(s.waits === 0 ? [] : [`${s.waits} ${s.waits === 1 ? "wait" : "waits"} on a person, ${took(s.waited)} in all`]),
+  ...(s.waits === 0
+    ? []
+    : [`${s.waits} ${s.waits === 1 ? "wait" : "waits"} on a person, ${took(s.waited)} in all`]),
   ...(s.usd === null
     ? s.unknown === 0
       ? []
       : ["no list price"]
     : [
         `${dollars(s.usd)} at list price${
-          s.unknown === 0 ? "" : `, and ${s.unknown} ${s.unknown === 1 ? "step" : "steps"} with no list price`
+          s.unknown === 0
+            ? ""
+            : `, and ${s.unknown} ${s.unknown === 1 ? "step" : "steps"} with no list price`
         }`,
       ]),
 ];
@@ -819,7 +868,8 @@ function LanePrice({ summary }: { readonly summary: LaneShown["summary"] }) {
 
   return (
     <>
-      <span className="tv-usd">{dollars(summary.usd)}</span> <span className="faint tv-usd">at list price</span>
+      <span className="tv-usd">{dollars(summary.usd)}</span>{" "}
+      <span className="faint tv-usd">at list price</span>
     </>
   );
 }
@@ -1051,7 +1101,8 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
     "aria-label": label,
     tabIndex: line.tree.key === focusable ? 0 : -1,
     onClick: () => press(line),
-    onKeyDown: (e: KeyboardEvent<HTMLTableRowElement>) => onTreeKey(e, line.tree, trees, toggle, () => press(line)),
+    onKeyDown: (e: KeyboardEvent<HTMLTableRowElement>) =>
+      onTreeKey(e, line.tree, trees, toggle, () => press(line)),
   });
 
   return (
@@ -1068,10 +1119,17 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
         <Replay ticket={ticket} send={send} />
       </div>
       {ticket.lanes.length === 0 ? (
-        <p className="empty">No lane has run on this ticket yet. Its steps show here as they start.</p>
+        <p className="empty">
+          No lane has run on this ticket yet. Its steps show here as they start.
+        </p>
       ) : (
         <div className="tv-body">
-          <table className="wf tv" role="treegrid" aria-label="lanes, steps and waits" aria-readonly="true">
+          <table
+            className="wf tv"
+            role="treegrid"
+            aria-label="lanes, steps and waits"
+            aria-readonly="true"
+          >
             <colgroup>
               <col className="wf-c-name" />
               <col />
@@ -1094,7 +1152,10 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
                       )}
                       <tr
                         className={`wf-row tv-lane${lane.open ? " open" : ""}`}
-                        {...rowProps(line, `lane ${lane.n}, ${lane.outcome}${restart === "" ? "" : `, ${restart}`}`)}
+                        {...rowProps(
+                          line,
+                          `lane ${lane.n}, ${lane.outcome}${restart === "" ? "" : `, ${restart}`}`,
+                        )}
                       >
                         <td className="wf-name">
                           <span className="wf-in" style={{ paddingInlineStart: "6px" }}>
@@ -1104,7 +1165,9 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
                             <b>Lane {lane.n}</b>
                             <span className="faint tv-note">
                               {hhmm(lane.at)}
-                              {instant(lane) ? "" : ` · ${lane.live ? soFar(lane.length) : took(lane.length)}`}
+                              {instant(lane)
+                                ? ""
+                                : ` · ${lane.live ? soFar(lane.length) : took(lane.length)}`}
                             </span>
                           </span>
                         </td>
@@ -1127,7 +1190,9 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
                                   />
                                 ))}
                               </span>
-                              <span className={`tv-words tv-out ${lane.state}`}>{lane.outcome}</span>
+                              <span className={`tv-words tv-out ${lane.state}`}>
+                                {lane.outcome}
+                              </span>
                             </div>
                           )}
                         </td>
@@ -1148,7 +1213,10 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
                     {...rowProps(line, parts.label)}
                   >
                     <td className="wf-name">
-                      <span className="wf-in" style={{ paddingInlineStart: `calc(${row.depth} * 14px + 6px)` }}>
+                      <span
+                        className="wf-in"
+                        style={{ paddingInlineStart: `calc(${row.depth} * 14px + 6px)` }}
+                      >
                         <span className="wf-caret" aria-hidden="true">
                           {line.tree.opens ? (line.tree.open ? "▾" : "▸") : ""}
                         </span>
@@ -1167,7 +1235,9 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
                       </div>
                     </td>
                     <td className="tv-end">
-                      {row.kind === "step" && row.tokens !== null ? <TokenCounts tokens={row.tokens} /> : null}
+                      {row.kind === "step" && row.tokens !== null ? (
+                        <TokenCounts tokens={row.tokens} />
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -1182,8 +1252,9 @@ function TicketWindow({ view, send }: { readonly view: Shown; readonly send: Sen
         </div>
       )}
       <p className="note">
-        Click a lane to fold it, a step to open its spans. <Kbd>↑</Kbd> <Kbd>↓</Kbd> move, <Kbd>→</Kbd> <Kbd>←</Kbd>{" "}
-        open and close, <Kbd>Enter</Kbd> shows a row's detail. ‹ and › replay the ticket one fact at a time.
+        Click a lane to fold it, a step to open its spans. <Kbd>↑</Kbd> <Kbd>↓</Kbd> move,{" "}
+        <Kbd>→</Kbd> <Kbd>←</Kbd> open and close, <Kbd>Enter</Kbd> shows a row's detail. ‹ and ›
+        replay the ticket one fact at a time.
       </p>
     </section>
   );

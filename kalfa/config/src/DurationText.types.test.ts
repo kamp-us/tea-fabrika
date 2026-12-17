@@ -5,9 +5,12 @@
 // Plant (run once, never kept): decode to `Schema.Duration` in the schema, as `Schema.DurationFromString`: the value is
 // no plain data, so `Setting.make` does not compile and the exact-type line fails.
 import { expectTypeOf, it } from "@effect/vitest";
+
 import { Setting } from "./index.ts";
 
-const wait = Setting.make("demo.wait", Setting.DurationText).pipe(Setting.withDefault("10 seconds"));
+const wait = Setting.make("demo.wait", Setting.DurationText).pipe(
+  Setting.withDefault("10 seconds"),
+);
 
 it("D5 type: duration text is a setting's plain data: Setting.make takes Setting.DurationText, and the setting's value is a string", () => {
   expectTypeOf<Setting.Type<typeof wait>>().toEqualTypeOf<string>();

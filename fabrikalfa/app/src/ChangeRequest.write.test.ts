@@ -5,6 +5,7 @@ import { runsFor } from "@kalfa/quality/vitest";
 import { Arbitrary, Cause, Deferred, Effect, Exit, Fiber, Redacted, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
+
 import {
   APP_ID,
   APP_ROUTES,
@@ -34,7 +35,11 @@ const drawn = {
   number: Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))),
 };
 
-type Draw = { readonly [K in keyof typeof drawn]: (typeof drawn)[K] extends Arbitrary.Arbitrary<infer A> ? A : never };
+type Draw = {
+  readonly [K in keyof typeof drawn]: (typeof drawn)[K] extends Arbitrary.Arbitrary<infer A>
+    ? A
+    : never;
+};
 const actions = ["open", "close"] as const;
 const exact = { pull_requests: "write" } as const;
 const withMetadata = { ...exact, metadata: "read" };
@@ -90,13 +95,19 @@ const world = (
       Law.tomlOf({
         appId: APP_ID,
         askers: [draw.asker],
-        rows: [...actions.map((action) => Law.holds(draw.asker.name, action, repository)), Law.FETCHER],
+        rows: [
+          ...actions.map((action) => Law.holds(draw.asker.name, action, repository)),
+          Law.FETCHER,
+        ],
       }).replace('longest-wait = "0 seconds"', 'longest-wait = "30 seconds"\nredirects = 4'),
     env: Law.envOf(draw.pair.pkcs8, [draw.asker]),
     answers: [
-      ...Law.answers({ appId: APP_ID, repository, installationToken: draw.token(0), host: "good" }).filter(
-        (answer) => answer.route !== TOKEN_ROUTE,
-      ),
+      ...Law.answers({
+        appId: APP_ID,
+        repository,
+        installationToken: draw.token(0),
+        host: "good",
+      }).filter((answer) => answer.route !== TOKEN_ROUTE),
       {
         route: TOKEN_ROUTE,
         reply: () =>
@@ -123,15 +134,22 @@ const signed = (draw: Example, input: unknown) => ({
 });
 const entries = (run: World.Run) => run.entries.filter((entry) => entry.stream === STREAM);
 const routes = (run: World.Run) => run.seen.map(({ route }) => route);
-const hostRoutes = (run: World.Run) => routes(run).filter((route) => ![...APP_ROUTES, USER_ROUTE].includes(route));
+const hostRoutes = (run: World.Run) =>
+  routes(run).filter((route) => ![...APP_ROUTES, USER_ROUTE].includes(route));
 const kept = ["Decided", "Decided", "Decided", "Granted"];
 const expectScope = (run: World.Run, draw: Example) => {
   const repository = draw.on.repository;
   for (const sent of run.seen.filter(({ route }) => route === TOKEN_ROUTE)) {
-    expect(JSON.parse(sent.body)).toEqual({ repositories: [repository.split("/")[1]], permissions: exact });
+    expect(JSON.parse(sent.body)).toEqual({
+      repositories: [repository.split("/")[1]],
+      permissions: exact,
+    });
   }
   for (const { route, token } of run.seen.filter(({ route }) => APP_ROUTES.includes(route))) {
-    expect(Law.jwtProof(token, draw.pair.publicPem), route).toEqual({ verified: true, issuer: String(APP_ID) });
+    expect(Law.jwtProof(token, draw.pair.publicPem), route).toEqual({
+      verified: true,
+      issuer: String(APP_ID),
+    });
   }
 };
 const encodings = (value: string): ReadonlyArray<string> => {
@@ -216,7 +234,13 @@ it.effect.prop(
           "DELETE /installation/token",
         ]);
         expectScope(run, draw);
-        expect(routes(run)).toEqual([...APP_ROUTES, USER_ROUTE, LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
+        expect(routes(run)).toEqual([
+          ...APP_ROUTES,
+          USER_ROUTE,
+          LIST_PULLS_ROUTE,
+          POST_PULL_ROUTE,
+          REVOKE_ROUTE,
+        ]);
         expect(run.seen.slice(APP_ROUTES.length).map(({ token }) => token)).toEqual(
           Array.from({ length: 4 }, () => draw.token(0)),
         );
@@ -240,14 +264,20 @@ it.effect.prop(
         { permissions: { ...withMetadata, not_a_github_permission: "read" } },
       ];
       for (const input of [draw.open, draw.close]) {
-        const refused = [{ status: 200, fields: {} }, ...rejects.map((fields) => ({ status: 201, fields }))];
+        const refused = [
+          { status: 200, fields: {} },
+          ...rejects.map((fields) => ({ status: 201, fields })),
+        ];
         for (const { status, fields } of refused) {
           const run = yield* World.send(world(draw, [], fields, status), signed(draw, input));
           expect(run.status, JSON.stringify({ status, fields })).toBe(502);
           expectScope(run, draw);
           expect(hostRoutes(run)).toEqual([REVOKE_ROUTE]);
           expect(run.seen.at(-1)?.token).toBe(draw.token(0));
-          expect(entries(run).map(({ type }) => type)).toEqual([...kept.slice(0, -1), "GrantFailed"]);
+          expect(entries(run).map(({ type }) => type)).toEqual([
+            ...kept.slice(0, -1),
+            "GrantFailed",
+          ]);
           expect(JSON.parse(run.body)).toEqual({ records: entries(run).map(({ body }) => body) });
           noPrivateText(run, draw);
         }
@@ -256,7 +286,12 @@ it.effect.prop(
   runs,
 );
 
-const expectWrite = (run: World.Run, draw: Example, result: object, tag: typeof OPEN | typeof CLOSE) => {
+const expectWrite = (
+  run: World.Run,
+  draw: Example,
+  result: object,
+  tag: typeof OPEN | typeof CLOSE,
+) => {
   const rows = entries(run);
   expect(rows.map(({ type }) => type)).toEqual([...kept, tag]);
   expect(JSON.parse(run.body)).toEqual({ records: rows.map(({ body }) => body) });
@@ -278,7 +313,8 @@ it.effect.prop(
           world(draw, pullAnswers(draw.pull)),
           [input, input, draw.close, draw.close].map((body) => signed(draw, body)),
         );
-        const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> = JSON.parse(run.body);
+        const replies: ReadonlyArray<{ readonly status: number; readonly body: string }> =
+          JSON.parse(run.body);
         expect(replies.map(({ status }) => status)).toEqual([200, 200, 200, 200]);
         expectScope(run, draw);
         const rows = entries(run);
@@ -302,17 +338,29 @@ it.effect.prop(
             for: draw.on,
             result: { _tag: "Closed" },
           },
-          { routes: [GET_PULL_ROUTE, COMMENT_ROUTE], tag: CLOSE, for: draw.on, result: { _tag: "Closed" } },
+          {
+            routes: [GET_PULL_ROUTE, COMMENT_ROUTE],
+            tag: CLOSE,
+            for: draw.on,
+            result: { _tag: "Closed" },
+          },
         ];
         let start = 0;
         for (const [index, each] of asked.entries()) {
           const written = rows.slice(5 * index, 5 * (index + 1));
           expect(written.map(({ type }) => type)).toEqual([...kept, each.tag]);
-          expect(JSON.parse(replies[index]?.body ?? "")).toEqual({ records: written.map(({ body }) => body) });
+          expect(JSON.parse(replies[index]?.body ?? "")).toEqual({
+            records: written.map(({ body }) => body),
+          });
           expect(written.at(-1)?.body).toMatchObject({ for: each.for, result: each.result });
           expect(new Set(written.map(({ id }) => id.split(":")[1])).size).toBe(1);
           const sent = run.seen.slice(start, start + APP_ROUTES.length + each.routes.length + 2);
-          expect(sent.map(({ route }) => route)).toEqual([...APP_ROUTES, USER_ROUTE, ...each.routes, REVOKE_ROUTE]);
+          expect(sent.map(({ route }) => route)).toEqual([
+            ...APP_ROUTES,
+            USER_ROUTE,
+            ...each.routes,
+            REVOKE_ROUTE,
+          ]);
           expect(sent.slice(APP_ROUTES.length).map(({ token }) => token)).toEqual(
             each.routes.concat([USER_ROUTE, REVOKE_ROUTE]).map(() => draw.token(index)),
           );
@@ -334,7 +382,9 @@ it.effect.prop(
           body: '{"state":"closed"}',
         });
         expect(
-          run.seen.filter(({ route }) => route === COMMENT_ROUTE).map(({ path, body }) => ({ path, body })),
+          run.seen
+            .filter(({ route }) => route === COMMENT_ROUTE)
+            .map(({ path, body }) => ({ path, body })),
         ).toEqual(
           [0, 1].map(() => ({
             path: `/repos/${draw.on.repository}/issues/${draw.on.number}/comments`,
@@ -354,7 +404,11 @@ it.effect.prop(
     Effect.gen(function* () {
       const draw = example(data);
       const nearby = [
-        pull({ ...draw.pull, number: draw.on.number + 1, sourceRepository: `${draw.on.repository}-fork` }),
+        pull({
+          ...draw.pull,
+          number: draw.on.number + 1,
+          sourceRepository: `${draw.on.repository}-fork`,
+        }),
         pull({ ...draw.pull, number: draw.on.number + 2, source: draw.open.source.toLowerCase() }),
       ];
       for (const [state, race] of [
@@ -366,7 +420,10 @@ it.effect.prop(
         const found = pull({ ...draw.pull, target: `${draw.open.target}-other`, state });
         const run = yield* World.send(
           world(draw, [
-            { route: LIST_PULLS_ROUTE, reply: () => json(race && lookups++ === 0 ? nearby : [...nearby, found]) },
+            {
+              route: LIST_PULLS_ROUTE,
+              reply: () => json(race && lookups++ === 0 ? nearby : [...nearby, found]),
+            },
             {
               route: POST_PULL_ROUTE,
               reply: () =>
@@ -390,7 +447,9 @@ it.effect.prop(
         expect(run.status).toBe(200);
         expectWrite(run, draw, { _tag: "FoundOrOpened", id: draw.on, state }, OPEN);
         expect(hostRoutes(run)).toEqual(
-          race ? [LIST_PULLS_ROUTE, POST_PULL_ROUTE, LIST_PULLS_ROUTE, REVOKE_ROUTE] : [LIST_PULLS_ROUTE, REVOKE_ROUTE],
+          race
+            ? [LIST_PULLS_ROUTE, POST_PULL_ROUTE, LIST_PULLS_ROUTE, REVOKE_ROUTE]
+            : [LIST_PULLS_ROUTE, REVOKE_ROUTE],
         );
         noPrivateText(run, draw);
       }
@@ -429,7 +488,10 @@ it.effect.prop(
         const sending = World.send(
           world(draw, [
             { route: LIST_PULLS_ROUTE, reply: () => json([]) },
-            { route: POST_PULL_ROUTE, reply: () => failedWrite(attempts++ === 0 ? status : 403, pulls) },
+            {
+              route: POST_PULL_ROUTE,
+              reply: () => failedWrite(attempts++ === 0 ? status : 403, pulls),
+            },
           ]),
           signed(draw, draw.open),
         );
@@ -449,7 +511,8 @@ it.effect.prop(
             { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
             {
               route: CLOSE_PULL_ROUTE,
-              reply: () => failedWrite(attempts++ === 0 ? status : 403, `${pulls}/${draw.on.number}`),
+              reply: () =>
+                failedWrite(attempts++ === 0 ? status : 403, `${pulls}/${draw.on.number}`),
             },
           ]),
           signed(draw, draw.close),
@@ -467,14 +530,22 @@ it.effect.prop(
           world(draw, [
             { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
             { route: CLOSE_PULL_ROUTE, reply: () => json(pull({ ...draw.pull, state: "Closed" })) },
-            { route: COMMENT_ROUTE, reply: () => failedWrite(attempts++ === 0 ? status : 403, comments) },
+            {
+              route: COMMENT_ROUTE,
+              reply: () => failedWrite(attempts++ === 0 ? status : 403, comments),
+            },
           ]),
           signed(draw, draw.close),
         );
         const run = yield* status === 429 ? TestClock.withLive(sending) : sending;
         expect(run.status, `close note POST ${status}`).toBe(502);
         expectWrite(run, draw, { _tag: "Failed", why: uncertain }, CLOSE);
-        expect(hostRoutes(run)).toEqual([GET_PULL_ROUTE, CLOSE_PULL_ROUTE, COMMENT_ROUTE, REVOKE_ROUTE]);
+        expect(hostRoutes(run)).toEqual([
+          GET_PULL_ROUTE,
+          CLOSE_PULL_ROUTE,
+          COMMENT_ROUTE,
+          REVOKE_ROUTE,
+        ]);
         noPrivateText(run, draw);
       }
     }),
@@ -526,10 +597,17 @@ it.effect.prop(
               ? pullAnswers(draw.pull)
               : [
                   { route: GET_PULL_ROUTE, reply: () => json(pull(draw.pull)) },
-                  { route: CLOSE_PULL_ROUTE, reply: () => json(pull({ ...draw.pull, state: "Closed" })) },
+                  {
+                    route: CLOSE_PULL_ROUTE,
+                    reply: () => json(pull({ ...draw.pull, state: "Closed" })),
+                  },
                   {
                     route: COMMENT_ROUTE,
-                    reply: () => json({ id: draw.on.number, html_url: "https://github.invalid/close-note" }, 201),
+                    reply: () =>
+                      json(
+                        { id: draw.on.number, html_url: "https://github.invalid/close-note" },
+                        201,
+                      ),
                   },
                 ],
           );
@@ -562,7 +640,10 @@ it.effect.prop(
       }
       for (const at of [1, 5]) {
         const setup = world(draw, []);
-        const run = yield* World.send({ ...setup, breaks: { at, as: "Unreachable" } }, signed(draw, draw.open));
+        const run = yield* World.send(
+          { ...setup, breaks: { at, as: "Unreachable" } },
+          signed(draw, draw.open),
+        );
         expect(run.status).toBe(503);
         expect(hostRoutes(run)).toEqual(at === 1 ? [] : [REVOKE_ROUTE]);
         expect(entries(run).map(({ type }) => type)).toEqual(at === 1 ? [] : kept.slice(0, -1));
@@ -574,7 +655,10 @@ it.effect.prop(
           ...world(draw, pullAnswers(draw.pull)),
           mapClient: HttpClient.transform((reply, request) =>
             request.method === "POST" && request.url.endsWith("/pulls")
-              ? Effect.andThen(reply, Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never))
+              ? Effect.andThen(
+                  reply,
+                  Effect.andThen(Deferred.succeed(stalled, undefined), Effect.never),
+                )
               : reply,
           ),
         },
@@ -595,7 +679,9 @@ it.effect.prop(
       );
       expect(stopped.failures).toHaveLength(1);
       expect(entries(stopped).map(({ type }) => type)).toEqual([...kept, OPEN]);
-      expect(entries(stopped).at(-1)?.body).toMatchObject({ result: { _tag: "Failed", why: uncertain } });
+      expect(entries(stopped).at(-1)?.body).toMatchObject({
+        result: { _tag: "Failed", why: uncertain },
+      });
       expect(hostRoutes(stopped)).toEqual([LIST_PULLS_ROUTE, POST_PULL_ROUTE, REVOKE_ROUTE]);
       noPrivateText(stopped, draw);
     }),

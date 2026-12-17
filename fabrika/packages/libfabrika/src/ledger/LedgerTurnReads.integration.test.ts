@@ -4,8 +4,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import { Effect } from "effect";
+
 import * as LedgerTurnEndTest from "./LedgerTurnEndTest.ts";
 import { nodeSql } from "./NodeSqlite.ts";
 
@@ -18,7 +20,9 @@ const file = Effect.acquireRelease(
     // sets nothing, and sets its own pragmas.
     TestDatabase.open(join(path, "ledger.db")).pipe(
       Effect.orDie,
-      Effect.tap((db) => Effect.sync(() => db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF"))),
+      Effect.tap((db) =>
+        Effect.sync(() => db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF")),
+      ),
     ),
   ),
   Effect.map(nodeSql),

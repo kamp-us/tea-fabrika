@@ -5,6 +5,7 @@
 import { Effect, FileSystem, Formatter, Layer, Path, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
+
 import { build } from "./build.ts";
 import * as RecordWireTest from "./record-wire.test-support.ts";
 import { type Env, settings } from "./runtime.ts";
@@ -17,7 +18,11 @@ const SEED = 119120; // the shared seed (AGENTS.md), so a red run repeats
 const RUNS = 100;
 
 /** A property over generated input, each run an Effect on the real code. */
-const law = <T>(name: string, input: fc.Arbitrary<T>, check: (input: T) => Effect.Effect<void, unknown, never>) =>
+const law = <T>(
+  name: string,
+  input: fc.Arbitrary<T>,
+  check: (input: T) => Effect.Effect<void, unknown, never>,
+) =>
   it(name, () =>
     fc.assert(
       fc.asyncProperty(input, (value) => Effect.runPromise(check(value))),
@@ -50,7 +55,10 @@ describe("T695, the app's wiring keeps what failed", () => {
     ({ failure, out }) =>
       Effect.gen(function* () {
         // SAFETY: the made-up failure stands in for the PlatformError the disk method names; the code under test keeps what that method fails with as its error's cause and reads nothing of it.
-        const disk = Layer.merge(FileSystem.layerNoop({ glob: () => Effect.fail(failure as never) }), Path.layer);
+        const disk = Layer.merge(
+          FileSystem.layerNoop({ glob: () => Effect.fail(failure as never) }),
+          Path.layer,
+        );
         const error = yield* Effect.flip(Effect.provide(build({ out: `/tmp-t695/${out}` }), disk));
         expect(error._tag).toBe("BuildError");
         expect(error.reason).toBe("read");
@@ -73,7 +81,10 @@ describe("T695, the app's wiring keeps what failed", () => {
             : field === "port"
               ? {
                   ...valid,
-                  settings: { ...valid.settings, values: { ...valid.settings.values, "instance.port": bad } },
+                  settings: {
+                    ...valid.settings,
+                    values: { ...valid.settings.values, "instance.port": bad },
+                  },
                 }
               : { ...valid, [field]: bad };
 
@@ -81,7 +92,9 @@ describe("T695, the app's wiring keeps what failed", () => {
         // SAFETY: settings reads only `INSTANCE` from its Env, the one binding this law damages.
         const error = yield* Effect.flip(settings({ INSTANCE: instance } as Env));
         expect(error.reason).toBe("bad_row");
-        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(true);
+        expect(Schema.isSchemaError(error.cause), "the cause is the decoder's own failure").toBe(
+          true,
+        );
       }),
   );
 });

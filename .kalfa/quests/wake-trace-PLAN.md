@@ -43,8 +43,7 @@ the span is written by the flush that follows it. Nothing in `cloudflare/mail.ts
   `Effect.withSpan` or `Effect.fn("name")` sees it as `Effect.currentSpan`; a child span inherits its
   parent's trace id. The installed `effect@4.1.2`'s `AGENTS.md` says: use `Effect.fn("name")` "when
   the function should create a tracing span", and `Effect.fnUntraced` "when tracing is not needed".
-  Read in the main checkout's `next/packages/libfabrika/node_modules/effect/AGENTS.md` (lines 51 to
-  80) for this plan; the lockfile on `origin/main` pins that version.
+  Read in the main checkout's `next/packages/libfabrika/node_modules/effect/AGENTS.md` (lines 51 to 80) for this plan; the lockfile on `origin/main` pins that version.
 - **OpenTelemetry:** context propagation. The span that handles an incoming request is the parent
   of the outgoing calls it makes, and the outgoing call injects that span's context
   (`traceparent`) so the callee continues the same trace. Our wake's `{ traceId, spanId }` argument
@@ -54,7 +53,7 @@ the span is written by the flush that follows it. Nothing in `cloudflare/mail.ts
   process sends, so a message sent while a trace token is set carries it. From the `seq_trace` docs,
   not fetched. Same idea: the cause travels with the message, not after it.
 - **This repo:** [`Effect.fn` for traced functions](../../direction/effect-fn-for-traced-functions.md)
- says a function that should
+  says a function that should
   have a span is `Effect.fn("<piece>.<verb>")`,
   says `next/` records with spans. Every other branch of `route` already has a `gateway.route` span.
 
@@ -75,7 +74,8 @@ const routeJobs = Effect.fn("gateway.route")(
       return yield* JobRoutes.route(jobs, fresh.success.attached, method, params);
     }).pipe(write);
     // The wake runs in this span, so it carries the trace the finish saved.
-    const woke = wake === null ? Result.succeed(undefined) : yield* Effect.result(wakeups.wake(wake));
+    const woke =
+      wake === null ? Result.succeed(undefined) : yield* Effect.result(wakeups.wake(wake));
     return Result.isSuccess(woke) ? answer : no("unavailable");
   },
   Effect.tap((answer) => Effect.annotateCurrentSpan("fab.gateway.outcome", answer._tag)),
@@ -83,9 +83,9 @@ const routeJobs = Effect.fn("gateway.route")(
 
 // In route, where the inline branch was:
 if (method.startsWith("jobs.")) {
-  const routed = yield* Effect.exit(routeJobs(client));
-  yield* flush;
-  return yield* routed; // an Exit is an Effect in effect@4
+  const routed = yield * Effect.exit(routeJobs(client));
+  yield * flush;
+  return yield * routed; // an Exit is an Effect in effect@4
 }
 ```
 
@@ -144,12 +144,12 @@ why this should land before slice 4 does.
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| W2, rides W1's walk: every wake a taken finish causes, first or repeated, wake saved or failed, carries a trace; its `traceId` is the `traceId` of that same call's `gateway.jobs` span, whose parent span is the wake's `spanId`; and on the first finish that `traceId` is the one the `finished` event saved. Two calls' wakes never share a trace. Integration (node:sqlite), W1's runs: fast 10, full 60 | test | Effect Arbitrary: Tape | (a) today's code, no span around the branch: every wake's trace is undefined, W2 red; (b) open the span around the wake only: the trace is set but differs from the saved `traceId`, W2 red | next/packages/libfabrika/src/gateway/JobsTest.ts, run by next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts |
-| W2b, the jobs branch's `gateway.route` span exists once per jobs call and holds `fab.gateway.outcome` with the answer's tag (`ok` or `refused`); a rate-refused jobs call still gets only `refuseRate`'s span, as today. Integration, same walk | test | Effect Arbitrary: Tape | drop the `Effect.tap` annotation: W2b red | next/packages/libfabrika/src/gateway/JobsTest.ts, run by next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts |
-| R2, unchanged: the wake layer sends the caller's span or no trace, and fails only as unavailable. It must stay green: this plan does not move the "no span" case out of the layer | test | fc.string: name, with fc.boolean traced and rejects, 100 runs | (already planted by pull request 1318) | next/packages/libfabrika/src/cloudflare/mail.test.ts |
-| A14, unchanged: the real Project takes, finishes and reads a job over a real socket on workerd. Host-only (real sockets, workerd): it runs only in CI's scheduled full run, never on the laptop | test | scenario: one real local instance on workerd, as the file runs today | none new | next/apps/fabrika/src/jobs-wire.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                           | Kind (lint, type or test?) | Generator                                                            | Plant                                                                                                                                                                                       | Where                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| W2, rides W1's walk: every wake a taken finish causes, first or repeated, wake saved or failed, carries a trace; its `traceId` is the `traceId` of that same call's `gateway.jobs` span, whose parent span is the wake's `spanId`; and on the first finish that `traceId` is the one the `finished` event saved. Two calls' wakes never share a trace. Integration (node:sqlite), W1's runs: fast 10, full 60 | test                       | Effect Arbitrary: Tape                                               | (a) today's code, no span around the branch: every wake's trace is undefined, W2 red; (b) open the span around the wake only: the trace is set but differs from the saved `traceId`, W2 red | next/packages/libfabrika/src/gateway/JobsTest.ts, run by next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts |
+| W2b, the jobs branch's `gateway.route` span exists once per jobs call and holds `fab.gateway.outcome` with the answer's tag (`ok` or `refused`); a rate-refused jobs call still gets only `refuseRate`'s span, as today. Integration, same walk                                                                                                                                                               | test                       | Effect Arbitrary: Tape                                               | drop the `Effect.tap` annotation: W2b red                                                                                                                                                   | next/packages/libfabrika/src/gateway/JobsTest.ts, run by next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts |
+| R2, unchanged: the wake layer sends the caller's span or no trace, and fails only as unavailable. It must stay green: this plan does not move the "no span" case out of the layer                                                                                                                                                                                                                             | test                       | fc.string: name, with fc.boolean traced and rejects, 100 runs        | (already planted by pull request 1318)                                                                                                                                                      | next/packages/libfabrika/src/cloudflare/mail.test.ts                                                                        |
+| A14, unchanged: the real Project takes, finishes and reads a job over a real socket on workerd. Host-only (real sockets, workerd): it runs only in CI's scheduled full run, never on the laptop                                                                                                                                                                                                               | test                       | scenario: one real local instance on workerd, as the file runs today | none new                                                                                                                                                                                    | next/apps/fabrika/src/jobs-wire.integration.test.ts                                                                         |
 
 **Lint, type or test?** W2 and W2b are tests: they are about which span is current at run time,
 which no type and no lint rule sees. A type could hold it only by making `MailWakeups.wake` take the
@@ -157,7 +157,7 @@ trace as an argument (see "Calls taken"), which this plan does not do.
 
 **Where W2 runs.** JobsTest's suite runs only through `node/gateway/Jobs.integration.test.ts`, on
 node:sqlite in a temp folder, so under
- a pull request leaves
+a pull request leaves
 it to the 3-hour schedule. The tests and build steps still run that one path narrowly on the laptop
 while they work: it needs no real machine, no signal and no socket. No host-only law is new.
 
@@ -166,14 +166,14 @@ while they work: it needs no real machine, no signal and no socket. No host-only
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| next/packages/libfabrika/src/gateway/JobsTest.ts | tests | tests | the fake records each wake's trace; W2 and W2b in `woke` and the retry branch; `traced`, `traced@repeat` in W1's required marks; the header comment names W2 and its plants |
-| next/packages/libfabrika/src/gateway/Gateway.ts | build | 20 | `routeJobs`, `Effect.fn("gateway.route")` with the outcome tag; `route`'s jobs branch calls it, then `flush` |
-| next/packages/libfabrika/src/cloudflare/mail.ts | build | 2 | the `wakeups` doc: the gateway now wakes inside its span |
-| next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts | tests | 0 | no change: it runs JobsTest's suite, W2 included |
-| next/packages/libfabrika/src/cloudflare/mail.test.ts | tests | 0 | no change: R2 must stay green |
-| next/apps/fabrika/src/jobs-wire.integration.test.ts | tests | 0 | no change: A14 must stay green, in CI's scheduled full run only |
+| File                                                               | Owner | Product lines expected | Change                                                                                                                                                                      |
+| ------------------------------------------------------------------ | ----- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| next/packages/libfabrika/src/gateway/JobsTest.ts                   | tests | tests                  | the fake records each wake's trace; W2 and W2b in `woke` and the retry branch; `traced`, `traced@repeat` in W1's required marks; the header comment names W2 and its plants |
+| next/packages/libfabrika/src/gateway/Gateway.ts                    | build | 20                     | `routeJobs`, `Effect.fn("gateway.route")` with the outcome tag; `route`'s jobs branch calls it, then `flush`                                                                |
+| next/packages/libfabrika/src/cloudflare/mail.ts                    | build | 2                      | the `wakeups` doc: the gateway now wakes inside its span                                                                                                                    |
+| next/packages/libfabrika/src/node/gateway/Jobs.integration.test.ts | tests | 0                      | no change: it runs JobsTest's suite, W2 included                                                                                                                            |
+| next/packages/libfabrika/src/cloudflare/mail.test.ts               | tests | 0                      | no change: R2 must stay green                                                                                                                                               |
+| next/apps/fabrika/src/jobs-wire.integration.test.ts                | tests | 0                      | no change: A14 must stay green, in CI's scheduled full run only                                                                                                             |
 
 `Jobs.ts` does not change: its `record` comment ("`route` is a named `Effect.fn`, so a span is
 always here") stays true. `mail.test.ts` does not change: R2's header comment describes the sev1 as

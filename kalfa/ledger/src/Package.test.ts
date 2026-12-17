@@ -3,6 +3,7 @@
 // built import the manifest does not list, and publint and attw read the tarball pnpm packs (ticket 3205; the readiness
 // bar drops manifest tests). The word E1 looks for is written in pieces, so this file does not hold it whole.
 import { expect, expectTypeOf, it } from "@effect/vitest";
+
 import * as Entry from "./Entry.ts";
 import * as EntryId from "./EntryId.ts";
 import * as Errors from "./Errors.ts";
@@ -60,7 +61,13 @@ it("E1 scenario: the root entry point gives the Ledger, the RemoteLedger, the id
     new Set(Errors.Refusal.members),
     "a refusal is exactly one of the five: EmptyTypes is no refusal, since it keeps no entry to refuse",
   ).toEqual(
-    new Set([Errors.BadEntry, Errors.IdReused, Errors.TooBig, Errors.AdmissionRefused, Errors.RevisionConflict]),
+    new Set([
+      Errors.BadEntry,
+      Errors.IdReused,
+      Errors.TooBig,
+      Errors.AdmissionRefused,
+      Errors.RevisionConflict,
+    ]),
   );
   expect(new Set(Errors.Failure.members), "a failure is exactly one of the three").toEqual(
     new Set([Errors.Unreachable, Errors.BadRow, Errors.StorageFailed]),
@@ -83,5 +90,7 @@ it("E2 scenario: the root entry point gives the admissions' module, the very one
 // E3 (3224). Plant: leave `followByWaiting` out of the root; export a copy of it made again.
 it("E3 scenario: the root entry point gives followByWaiting, the very one its file makes, so a provider written outside the package follows as the package's own do", () => {
   // scenario: the root entry point at head; no generated input says what a module re-exports.
-  expect(Root.followByWaiting, "how a provider follows by reading and waiting").toBe(Follow.followByWaiting);
+  expect(Root.followByWaiting, "how a provider follows by reading and waiting").toBe(
+    Follow.followByWaiting,
+  );
 });

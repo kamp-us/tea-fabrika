@@ -21,7 +21,11 @@ const Msg = Schema.TaggedUnion({ inc: {}, dec: {}, reset: {} });
 type Msg = typeof Msg.Type;
 
 const msgs = arbMsgSequence(
-  arbMsg<Msg>({ inc: arbConstantMsg("inc"), dec: arbConstantMsg("dec"), reset: arbConstantMsg("reset") }),
+  arbMsg<Msg>({
+    inc: arbConstantMsg("inc"),
+    dec: arbConstantMsg("dec"),
+    reset: arbConstantMsg("reset"),
+  }),
   { maxLength: 30 },
 );
 
@@ -52,7 +56,9 @@ describe("P11 real counter laws", () => {
   it.live("S2 plant, lose saved count: every JSON cut preserves every later model and Cmd", () =>
     Effect.gen(function* () {
       const { counter } = yield* Effect.promise(() => import("./program.ts"));
-      const { syncTest }: typeof import("@kampus/libfabrika/testing") = yield* Effect.promise(() => import(TESTING));
+      const { syncTest }: typeof import("@kampus/libfabrika/testing") = yield* Effect.promise(
+        () => import(TESTING),
+      );
       fc.assert(
         fc.property(msgs, (list) => {
           syncTest(
@@ -89,7 +95,11 @@ describe("P11 real counter laws", () => {
           next: { count: number };
           cmds: ReadonlyArray<unknown>;
         }) => {
-          const expected = Msg.match(msg, { inc: () => prev.count + 1, dec: () => prev.count - 1, reset: () => 0 });
+          const expected = Msg.match(msg, {
+            inc: () => prev.count + 1,
+            dec: () => prev.count - 1,
+            reset: () => 0,
+          });
 
           return next.count === expected && cmds.length === 0;
         },
@@ -107,9 +117,8 @@ describe("P11 real counter laws", () => {
           Effect.gen(function* () {
             const { counter } = yield* Effect.promise(() => import("./program.ts"));
 
-            const { Program, ProgramLoader }: typeof import("@kampus/libfabrika") = yield* Effect.promise(
-              () => import(LIBRARY),
-            );
+            const { Program, ProgramLoader }: typeof import("@kampus/libfabrika") =
+              yield* Effect.promise(() => import(LIBRARY));
 
             // P40: the core pack is `fabrika`, so the counter's identity is `fabrika/counter` (0083).
             expect(Schema.decodeSync(Program.schema)(counter)).toMatchObject({
@@ -129,11 +138,15 @@ describe("P11 real counter laws", () => {
               expect(counter.refuse({ count: value }, Msg.cases[type].make({}))).toBeNull();
             }
 
-            expect(p.step({ count: value }, { ...Msg.cases.inc.make({}), value: "wrong" })).toMatchObject({
+            expect(
+              p.step({ count: value }, { ...Msg.cases.inc.make({}), value: "wrong" }),
+            ).toMatchObject({
               _tag: "stepped",
               view: { count: value + 1 },
             });
-            expect(p.step({ count: value }, Schema.TaggedStruct("unknown", {}).make({}))).toMatchObject({
+            expect(
+              p.step({ count: value }, Schema.TaggedStruct("unknown", {}).make({})),
+            ).toMatchObject({
               _tag: "refused",
               reason: "bad_msg",
             });

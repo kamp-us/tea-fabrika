@@ -13,6 +13,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Schema } from "effect";
 
 const IDENTITY = {
@@ -22,9 +23,13 @@ const IDENTITY = {
   GIT_COMMITTER_EMAIL: "fixture@fabrika.invalid",
 };
 
-const FAKE_CODEX = fileURLToPath(new URL("../../../../../fixtures/pipeline-lane/codex.mjs", import.meta.url));
+const FAKE_CODEX = fileURLToPath(
+  new URL("../../../../../fixtures/pipeline-lane/codex.mjs", import.meta.url),
+);
 
-const FAKE_GH = fileURLToPath(new URL("../../../../../fixtures/pipeline-lane/gh.mjs", import.meta.url));
+const FAKE_GH = fileURLToPath(
+  new URL("../../../../../fixtures/pipeline-lane/gh.mjs", import.meta.url),
+);
 
 /** The repository a toy lane names. Nothing reads this name on a real code host. */
 export const LANE_REPO = "example/lane";
@@ -126,7 +131,10 @@ export function makeLaneHome({
       2,
     )}\n`,
   );
-  put("src/slug.ts", 'export function slug(name: string): string {\n\treturn name.replaceAll(" ", "-");\n}\n');
+  put(
+    "src/slug.ts",
+    'export function slug(name: string): string {\n\treturn name.replaceAll(" ", "-");\n}\n',
+  );
   put(
     "src/slug.test.ts",
     'import {expect, it} from "vitest";\nimport {slug} from "./slug.ts";\n\nit("cuts on spaces", () => {\n\texpect(slug("a b")).toBe("a-b");\n});\n',
@@ -174,7 +182,12 @@ export function makeLaneHome({
       "",
       ...(alsoCheck === undefined
         ? []
-        : ["[[checks.run]]", 'name = "also"', `run = ["sh", "-c", ${JSON.stringify(alsoCheck)}]`, ""]),
+        : [
+            "[[checks.run]]",
+            'name = "also"',
+            `run = ["sh", "-c", ${JSON.stringify(alsoCheck)}]`,
+            "",
+          ]),
     ].join("\n"),
   );
   git(seed, "add", "-A");
@@ -184,7 +197,10 @@ export function makeLaneHome({
 
   if (host === "github") {
     git(seed, "remote", "set-url", "origin", GITHUB_ORIGIN);
-    writeFileSync(join(dir, "user", ".gitconfig"), `[url ${JSON.stringify(remote)}]\n\tinsteadOf = ${GITHUB_ORIGIN}\n`);
+    writeFileSync(
+      join(dir, "user", ".gitconfig"),
+      `[url ${JSON.stringify(remote)}]\n\tinsteadOf = ${GITHUB_ORIGIN}\n`,
+    );
   }
 
   return { home, remote, seed };
@@ -246,7 +262,9 @@ const GhPull = Schema.Struct({
   comments: Schema.Array(Schema.Struct({ body: Schema.String })),
 });
 
-const readPulls = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ pulls: Schema.Array(GhPull) })));
+const readPulls = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ pulls: Schema.Array(GhPull) })),
+);
 
 /**
  * A stand-in `gh` over the bare remote, in a folder of its own. `env` is what a test must stub: its

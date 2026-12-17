@@ -1,6 +1,26 @@
 import { layer as nodeServices } from "@effect/platform-node/NodeServices";
-import { defineProgram, type Entry, flag, input, listed, memoryStorage, output } from "@kampus/fabrika-old";
-import { Context, Deferred, type Duration, Effect, Exit, FileSystem, Layer, PubSub, Schema, Scope } from "effect";
+import {
+  defineProgram,
+  type Entry,
+  flag,
+  input,
+  listed,
+  memoryStorage,
+  output,
+} from "@kampus/fabrika-old";
+import {
+  Context,
+  Deferred,
+  type Duration,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  PubSub,
+  Schema,
+  Scope,
+} from "effect";
+
 import { type Ask, type Next, Refused, Settled, titleOf, Waiting } from "../asks/ask.ts";
 import { demoFacts } from "../asks/demo.ts";
 import { type Ledger, memoryLedger } from "../asks/ledger.ts";
@@ -186,7 +206,9 @@ export function deskSession(
       yield* Deferred.await(first);
       const reader = readerOf(wired);
       const pages =
-        reader === null ? null : reader.pack.shell.pages(settingsOf(own, reader.name), placesOf(reader.name));
+        reader === null
+          ? null
+          : reader.pack.shell.pages(settingsOf(own, reader.name), placesOf(reader.name));
       // Under the user's home it is shown from `~`, short enough for one line.
       const shown =
         pages !== null && places.user !== undefined && pages.startsWith(`${places.user}/`)
@@ -246,7 +268,9 @@ export function inboxLines(
             ...kinds.map((ask) => `  ${ask.for.padEnd(7)}${desk.replies?.(ask).join(" | ")}`),
           ];
   return [
-    ...(desk.demo ? ["Demo desk: experiment 89's cases, in this tsh's memory only. desk-demo starts it over."] : []),
+    ...(desk.demo
+      ? ["Demo desk: experiment 89's cases, in this tsh's memory only. desk-demo starts it over."]
+      : []),
     asks.length === 0
       ? "Nothing waits on the owner."
       : `${asks.length} ${asks.length === 1 ? "ask waits" : "asks wait"} on the owner, oldest first:`,
@@ -316,7 +340,10 @@ const tellPlanned = (running: Running, planned: Planned) =>
         return;
       }
     }
-  }).pipe(Effect.scoped, Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.void }));
+  }).pipe(
+    Effect.scoped,
+    Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.void }),
+  );
 
 export const deskProgram = defineProgram({
   name: "desk",
@@ -353,13 +380,17 @@ const reply = (running: Running, id: string, text: string) =>
     const reader = readerOf(running.wired);
 
     if (reader === null) {
-      return yield* Effect.fail(refusedWith("no pack in fabrika.toml reads typed replies: add one to its packs line"));
+      return yield* Effect.fail(
+        refusedWith("no pack in fabrika.toml reads typed replies: add one to its packs line"),
+      );
     }
 
     const ask = running.asks().find((a) => a.id === id);
 
     if (ask === undefined) {
-      return yield* Effect.fail(refusedWith(`nothing waits on the owner under ${id}: desk lists what does`));
+      return yield* Effect.fail(
+        refusedWith(`nothing waits on the owner under ${id}: desk lists what does`),
+      );
     }
 
     const fits = `Replies that fit a ${ask.for} ask: ${reader.pack.shell.replies(ask).join(" | ")}`;
@@ -380,12 +411,16 @@ const reply = (running: Running, id: string, text: string) =>
       .pipe(
         Effect.catchTag("MailboxFull", (full) =>
           Effect.fail(
-            refusedWith(`the reading pack's mailbox holds ${full.capacity} values it has not read: try again`),
+            refusedWith(
+              `the reading pack's mailbox holds ${full.capacity} values it has not read: try again`,
+            ),
           ),
         ),
       );
     const heard = yield* next(
-      (h) => (h.on === "settled" && h.settled.ask.id === ask.id) || (h.on === "refused" && h.refused.id === ask.id),
+      (h) =>
+        (h.on === "settled" && h.settled.ask.id === ask.id) ||
+        (h.on === "refused" && h.refused.id === ask.id),
     );
 
     if (heard.on === "refused") {
@@ -425,7 +460,10 @@ export const answerProgram = defineProgram({
       const desk = yield* Desk;
       const running = yield* desk.open(false);
       const settled = yield* reply(running, flags.ask, flags.reply);
-      const lines = [`Taken: ${settled.ask.id}: ${nextInWords(settled.next)}.`, ...linesOf(running)];
+      const lines = [
+        `Taken: ${settled.ask.id}: ${nextInWords(settled.next)}.`,
+        ...linesOf(running),
+      ];
       yield* sendAll(send)(lines);
     }),
 });
@@ -433,5 +471,9 @@ export const answerProgram = defineProgram({
 /** desk, desk-demo and answer, each handed this tsh's one desk and the platform services. */
 export function deskEntries(session: DeskSession): readonly Entry[] {
   const services = Layer.mergeAll(Layer.succeed(Desk, session), nodeServices);
-  return [listed(deskProgram, services), listed(deskDemoProgram, services), listed(answerProgram, services)];
+  return [
+    listed(deskProgram, services),
+    listed(deskDemoProgram, services),
+    listed(answerProgram, services),
+  ];
 }

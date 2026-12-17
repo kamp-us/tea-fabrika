@@ -6,6 +6,7 @@ import * as Formatter from "effect/Formatter";
 import * as RateLimiter from "effect/persistence/RateLimiter";
 import * as Str from "effect/String";
 import { TestClock } from "effect/testing";
+
 import type { Sql } from "../Sql.ts";
 import * as RateLimiterSql from "./RateLimiterSql.ts";
 
@@ -15,7 +16,9 @@ export type Rig = { readonly open: Effect.Effect<Store, never, Scope.Scope> };
 
 const positive = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }));
 
-const cell = Schema.Struct({ pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })) });
+const cell = Schema.Struct({
+  pick: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 1000 })),
+});
 
 const trace = Schema.Array(cell).check(Schema.isMinLength(30), Schema.isMaxLength(80));
 
@@ -100,7 +103,10 @@ export const suite = (rig: Rig): void => {
       ({ limit, window, choices }) =>
         Effect.gen(function* () {
           const store = yield* rig.open;
-          const history = new Map<string, { times: Array<number>; until: number; at: number; policy: string }>();
+          const history = new Map<
+            string,
+            { times: Array<number>; until: number; at: number; policy: string }
+          >();
           let now = 100;
           let policy = { limit, window: window * 100 };
 

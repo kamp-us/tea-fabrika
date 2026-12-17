@@ -48,15 +48,15 @@ not an open question.
 Searched with `rg -n "JournalError"` over the whole repo at `d524d4e6`, outside `docs/` and `field/`,
 and read each hit. It has three makers and four readers, and nothing else names it.
 
-| Where | What it does | What this change does to it |
-|---|---|---|
-| `next/packages/libfabrika/src/client/JournalStore.ts:13-14` | the one product maker, `translated`: every store or decode failure becomes a `JournalError` with `cause` set to that failure | nothing: it already passes `cause`, so it type checks as is |
-| `next/packages/libfabrika/src/client/Commands.test-support.ts:141`, `:153` | the two makers in the cut fake, `cutJournal`'s `around`, with no cause | each gains an `Error` cause; without it the typecheck fails |
-| `next/packages/libfabrika/src/client/HandsStart.ts:84` | `plain = (error: JournalError) => ({ ...error })`, the record tea's `Cmd` failure carries | nothing at run time: see below. Its type gains a required `cause: unknown`, which tea's `{ _tag }` error type accepts |
-| `next/packages/libfabrika/src/client/HandsMachine.ts:131`, `:138` | `err: ["JournalError"]` on `journal_read` and `journal_write`; tea 0.29.0 keeps only the tag list (`errTags`, `@demlik/tea` `dist/core-PxoTxrNB.d.ts:202`) | nothing |
-| `next/packages/libfabrika/src/client/HandsMachine.ts:803` | `journal_read_err` decodes the record with `BadEntry = Schema.Struct({ reason: Schema.Literal("bad_entry") })` (`:407`), which ignores other keys | nothing: it never reads `cause` |
-| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts:413`, `:431` | the machine law's model answers a journal command with a plain record, `{ _tag: "JournalError", reason }`; it makes no `JournalError` | nothing: the record is what tea sees, and tea sees no cause (below) |
-| `next/packages/libfabrika/src/client/Hands.types.test.ts:18-58` | T1, the contract's types: `JournalError["reason"]` and the service shape | L3 joins it; T1 is unchanged |
+| Where                                                                       | What it does                                                                                                                                               | What this change does to it                                                                                           |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `next/packages/libfabrika/src/client/JournalStore.ts:13-14`                 | the one product maker, `translated`: every store or decode failure becomes a `JournalError` with `cause` set to that failure                               | nothing: it already passes `cause`, so it type checks as is                                                           |
+| `next/packages/libfabrika/src/client/Commands.test-support.ts:141`, `:153`  | the two makers in the cut fake, `cutJournal`'s `around`, with no cause                                                                                     | each gains an `Error` cause; without it the typecheck fails                                                           |
+| `next/packages/libfabrika/src/client/HandsStart.ts:84`                      | `plain = (error: JournalError) => ({ ...error })`, the record tea's `Cmd` failure carries                                                                  | nothing at run time: see below. Its type gains a required `cause: unknown`, which tea's `{ _tag }` error type accepts |
+| `next/packages/libfabrika/src/client/HandsMachine.ts:131`, `:138`           | `err: ["JournalError"]` on `journal_read` and `journal_write`; tea 0.29.0 keeps only the tag list (`errTags`, `@demlik/tea` `dist/core-PxoTxrNB.d.ts:202`) | nothing                                                                                                               |
+| `next/packages/libfabrika/src/client/HandsMachine.ts:803`                   | `journal_read_err` decodes the record with `BadEntry = Schema.Struct({ reason: Schema.Literal("bad_entry") })` (`:407`), which ignores other keys          | nothing: it never reads `cause`                                                                                       |
+| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts:413`, `:431` | the machine law's model answers a journal command with a plain record, `{ _tag: "JournalError", reason }`; it makes no `JournalError`                      | nothing: the record is what tea sees, and tea sees no cause (below)                                                   |
+| `next/packages/libfabrika/src/client/Hands.types.test.ts:18-58`             | T1, the contract's types: `JournalError["reason"]` and the service shape                                                                                   | L3 joins it; T1 is unchanged                                                                                          |
 
 - **`node/client/JournalSqlite*`** (the four `JournalSqlite` files under
   `next/packages/libfabrika/src/node/client/`) never name `JournalError`. They supply Effect's
@@ -103,13 +103,13 @@ and read each hit. It has three makers and four readers, and nothing else names 
  *
  * @category errors
  */
-export class JournalError extends Schema.TaggedError<JournalError, { readonly brand: unique symbol }>()(
-  "JournalError",
-  {
-    reason: Schema.Literals(["storage", "bad_entry"]),
-    cause: Schema.Defect(),
-  },
-) {}
+export class JournalError extends Schema.TaggedError<
+  JournalError,
+  { readonly brand: unique symbol }
+>()("JournalError", {
+  reason: Schema.Literals(["storage", "bad_entry"]),
+  cause: Schema.Defect(),
+}) {}
 ```
 
 The doc comment's "when there is one" goes: after this change there always is one, and a comment that
@@ -119,17 +119,23 @@ says otherwise teaches the old shape.
 // next/packages/libfabrika/src/client/Commands.test-support.ts, inside `around`, a sketch: the
 // tests step picks the exact words, and each names the cut (which call, before or after it delegates)
 if (before === "fail") {
-  return yield* JournalError.make({
-    reason: "storage",
-    cause: new Error(`planted cut: journal ${op} failed before it delegated`),
-  });
+  return (
+    yield *
+    JournalError.make({
+      reason: "storage",
+      cause: new Error(`planted cut: journal ${op} failed before it delegated`),
+    })
+  );
 }
 // ...
 if (after === "fail") {
-  return yield* JournalError.make({
-    reason: "storage",
-    cause: new Error(`planted cut: journal ${op} failed after it delegated`),
-  });
+  return (
+    yield *
+    JournalError.make({
+      reason: "storage",
+      cause: new Error(`planted cut: journal ${op} failed after it delegated`),
+    })
+  );
 }
 ```
 
@@ -193,10 +199,10 @@ A journal write that the law cuts before it delegates, in
 
 ## Laws
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| L3, `JournalError` cannot be made without a cause, and a cause of any value makes one: a `@ts-expect-error` on a `make` with no cause, and the kept call's type is `JournalError` | type | type | make `Journal.ts:57` `Schema.optional(Schema.Defect())` again: the `@ts-expect-error` goes unused and the typecheck fails | next/packages/libfabrika/src/client/Hands.types.test.ts |
-| T1 and the hands-client laws stay green: the contract's types, and every cut in `HandsStart.laws.test.ts` and `hands-client.test.ts` answers as before with the fakes' new cause | type | type | drop the cause from one cut fake: the typecheck fails at `Commands.test-support.ts` | next/packages/libfabrika/src/client/Hands.types.test.ts |
+| Law                                                                                                                                                                               | Kind (lint, type or test?) | Generator | Plant                                                                                                                     | Where                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| L3, `JournalError` cannot be made without a cause, and a cause of any value makes one: a `@ts-expect-error` on a `make` with no cause, and the kept call's type is `JournalError` | type                       | type      | make `Journal.ts:57` `Schema.optional(Schema.Defect())` again: the `@ts-expect-error` goes unused and the typecheck fails | next/packages/libfabrika/src/client/Hands.types.test.ts |
+| T1 and the hands-client laws stay green: the contract's types, and every cut in `HandsStart.laws.test.ts` and `hands-client.test.ts` answers as before with the fakes' new cause  | type                       | type      | drop the cause from one cut fake: the typecheck fails at `Commands.test-support.ts`                                       | next/packages/libfabrika/src/client/Hands.types.test.ts |
 
 Notes on the laws:
 
@@ -211,15 +217,15 @@ Notes on the laws:
 
 ## Files
 
-| File | Owner | Product lines expected | What changes |
-|---|---|---|---|
-| `next/packages/libfabrika/src/client/Journal.ts` | build | 2 | `cause` becomes `Schema.Defect()` (line 57), and the doc comment drops "when there is one" (line 49) |
-| `next/packages/libfabrika/src/client/Commands.test-support.ts` | tests | tests | the two cut fakes at lines 141 and 153 pass an `Error` cause that names the cut |
-| `next/packages/libfabrika/src/client/Hands.types.test.ts` | tests | tests | L3: `JournalError` imported as a value, the `uncaused` function and one `type:` law |
-| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts` | tests | 0 | no change: its cuts must stay green with the new cause |
-| `next/apps/fabrika/src/hands-client.test.ts` | tests | 0 | no change: it runs `cutJournal` too and must stay green |
-| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts` | tests | 0 | no change: its model's records at lines 413 and 431 are tea's view, which carries no cause |
-| `docs/plan/quests/error-cause-client-PLAN.md` | lead | docs | this plan |
+| File                                                            | Owner | Product lines expected | What changes                                                                                         |
+| --------------------------------------------------------------- | ----- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| `next/packages/libfabrika/src/client/Journal.ts`                | build | 2                      | `cause` becomes `Schema.Defect()` (line 57), and the doc comment drops "when there is one" (line 49) |
+| `next/packages/libfabrika/src/client/Commands.test-support.ts`  | tests | tests                  | the two cut fakes at lines 141 and 153 pass an `Error` cause that names the cut                      |
+| `next/packages/libfabrika/src/client/Hands.types.test.ts`       | tests | tests                  | L3: `JournalError` imported as a value, the `uncaused` function and one `type:` law                  |
+| `next/packages/libfabrika/src/client/HandsStart.laws.test.ts`   | tests | 0                      | no change: its cuts must stay green with the new cause                                               |
+| `next/apps/fabrika/src/hands-client.test.ts`                    | tests | 0                      | no change: it runs `cutJournal` too and must stay green                                              |
+| `next/packages/libfabrika/src/client/HandsMachine.laws.test.ts` | tests | 0                      | no change: its model's records at lines 413 and 431 are tea's view, which carries no cause           |
+| `docs/plan/quests/error-cause-client-PLAN.md`                   | lead  | docs                   | this plan                                                                                            |
 
 `next/packages/libfabrika/src/client/JournalStore.ts` and `next/packages/libfabrika/src/client/HandsStart.ts`
 do not change: the first already passes a cause, and the second's spread is the finding below.
@@ -229,8 +235,8 @@ do not change: the first already passes a cause, and the second's spread is the 
 - No new helper, function or file. The cut fakes' cause is a plain `Error`, the platform's own; I
   searched `next/packages/libfabrika/src` for a shared "planted failure" error a test fake uses
   (`rg -n "new Error\(\`?planted|PlantedCut|cutError"`) and found none, and slice 1's
-  `codehost/CodeHostTest.ts` writes its fake's cause as a plain `Error` too. L3's `uncaused` is a
-  local `const` in a test file, as slice 1 wrote it.
+  `codehost/CodeHostTest.ts`writes its fake's cause as a plain`Error`too. L3's`uncaused`is a
+  local`const` in a test file, as slice 1 wrote it.
 
 ## Validation
 
@@ -288,5 +294,19 @@ None.
 ## Findings
 
 ```json
-{"_tag":"finding","id":"2026-11-18-hands-journal-cause-dropped-at-tea","date":"2026-11-18","by":"plan","model":"claude-opus-5-5","rule":"rule_break","location":{"path":"next/packages/libfabrika/src/client/HandsStart.ts","line":84},"says":"In next/ (found while planning ticket 1062's client row), the hands client turns a JournalError into tea's Cmd failure with `({ ...error })`, whose comment says 'field for field', but a spread drops the cause: Effect keeps a truthy cause as a non-enumerable own key, so the store's failure (`JournalStore.ts:14`) never reaches the tea record or the `Journal.read` and `Journal.write` spans (`HandsStart.ts:131-137`), which end with that record.","proof":"At d524d4e6, in next/packages/libfabrika, `node --input-type=module -e` making `JournalError`'s schema with `Schema.optionalKey(Schema.Defect())` and `JournalError.make({ reason: \"storage\", cause: new Error(\"store down\") })` printed `false [ '_tag', 'reason' ]` for `Object.getOwnPropertyDescriptor(e, \"cause\").enumerable` and `Object.keys({ ...e })`. Effect 4.1.3's `effect/src/internal/core.ts:692` passes the cause to the platform Error, and `effect/src/internal/record.ts:19-20` assigns over it. .patterns/effect-errors-keep-their-cause.md says an error keeps the failure under it.","cost":"A journal failure on a hands client shows only `storage` or `bad_entry` in the machine's messages and the spans, never the store error under it, so a live journal fault cannot be told apart from another without a debugger.","head":"d524d4e69b0e9d74a077ac2cb235bc6cc41573c1","ticket":null,"pr":null}
+{
+  "_tag": "finding",
+  "id": "2026-11-18-hands-journal-cause-dropped-at-tea",
+  "date": "2026-11-18",
+  "by": "plan",
+  "model": "claude-opus-5-5",
+  "rule": "rule_break",
+  "location": { "path": "next/packages/libfabrika/src/client/HandsStart.ts", "line": 84 },
+  "says": "In next/ (found while planning ticket 1062's client row), the hands client turns a JournalError into tea's Cmd failure with `({ ...error })`, whose comment says 'field for field', but a spread drops the cause: Effect keeps a truthy cause as a non-enumerable own key, so the store's failure (`JournalStore.ts:14`) never reaches the tea record or the `Journal.read` and `Journal.write` spans (`HandsStart.ts:131-137`), which end with that record.",
+  "proof": "At d524d4e6, in next/packages/libfabrika, `node --input-type=module -e` making `JournalError`'s schema with `Schema.optionalKey(Schema.Defect())` and `JournalError.make({ reason: \"storage\", cause: new Error(\"store down\") })` printed `false [ '_tag', 'reason' ]` for `Object.getOwnPropertyDescriptor(e, \"cause\").enumerable` and `Object.keys({ ...e })`. Effect 4.1.3's `effect/src/internal/core.ts:692` passes the cause to the platform Error, and `effect/src/internal/record.ts:19-20` assigns over it. .patterns/effect-errors-keep-their-cause.md says an error keeps the failure under it.",
+  "cost": "A journal failure on a hands client shows only `storage` or `bad_entry` in the machine's messages and the spans, never the store error under it, so a live journal fault cannot be told apart from another without a debugger.",
+  "head": "d524d4e69b0e9d74a077ac2cb235bc6cc41573c1",
+  "ticket": null,
+  "pr": null
+}
 ```

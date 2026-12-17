@@ -1,6 +1,7 @@
 import { defineMachine } from "@demlik/tea";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Duration, Effect, Fiber, Option, References, Schema, Stream } from "effect";
+
 import { type Copy, defineProgram, kind, listing, start } from "./program.ts";
 import { memoryStorage } from "./storage.ts";
 
@@ -32,7 +33,9 @@ type Toy = typeof Toy.Type;
 
 /** What the test holds of one copy: the way to tell it a Msg. */
 interface Handle {
-  readonly dispatch: (msg: { readonly type: "step" | "again" | "finish" }) => Effect.Effect<unknown, unknown>;
+  readonly dispatch: (msg: {
+    readonly type: "step" | "again" | "finish";
+  }) => Effect.Effect<unknown, unknown>;
 }
 
 /**
@@ -75,7 +78,8 @@ const pair = (
   return { program, handles };
 };
 
-const counted = (s: { readonly n: number; readonly done: boolean }) => (s.done ? `finished at ${s.n}` : `at ${s.n}`);
+const counted = (s: { readonly n: number; readonly done: boolean }) =>
+  s.done ? `finished at ${s.n}` : `at ${s.n}`;
 
 /** Until `ready` holds, a little at a time. */
 const until = (ready: () => boolean) =>
@@ -135,46 +139,48 @@ describe("status lines: one row per copy", () => {
       }),
   );
 
-  it.live("lines are sent only when one changes: a new state with the same line sends nothing", () =>
-    Effect.gen(function* () {
-      const { program, handles } = pair(counted);
-      const sent = yield* Effect.gen(function* () {
-        const started = yield* start(program, {}, {}, { id: "pair:t", storage: memoryStorage() });
+  it.live(
+    "lines are sent only when one changes: a new state with the same line sends nothing",
+    () =>
+      Effect.gen(function* () {
+        const { program, handles } = pair(counted);
+        const sent = yield* Effect.gen(function* () {
+          const started = yield* start(program, {}, {}, { id: "pair:t", storage: memoryStorage() });
 
-        if (started.kind !== "running") {
-          return yield* Effect.die("did not start");
-        }
+          if (started.kind !== "running") {
+            return yield* Effect.die("did not start");
+          }
 
-        yield* until(() => handles.size === 2);
-        const a = handles.get("a");
+          yield* until(() => handles.size === 2);
+          const a = handles.get("a");
 
-        if (a === undefined) {
-          return yield* Effect.die("no handle");
-        }
+          if (a === undefined) {
+            return yield* Effect.die("no handle");
+          }
 
-        const collected: (readonly Copy[])[] = [];
-        const listening = yield* started.run.machines.step.lines.pipe(
-          Stream.runForEach((copies) => Effect.sync(() => collected.push(copies))),
-          Effect.forkChild,
-        );
-        yield* until(() => collected.length === 1);
+          const collected: (readonly Copy[])[] = [];
+          const listening = yield* started.run.machines.step.lines.pipe(
+            Stream.runForEach((copies) => Effect.sync(() => collected.push(copies))),
+            Effect.forkChild,
+          );
+          yield* until(() => collected.length === 1);
 
-        for (const type of ["again", "again", "step", "again", "step"] as const) {
-          yield* a.dispatch({ type });
-        }
+          for (const type of ["again", "again", "step", "again", "step"] as const) {
+            yield* a.dispatch({ type });
+          }
 
-        yield* until(() => collected.length === 3);
-        // Time for one more to come, if one were sent.
-        yield* Effect.sleep(Duration.millis(20));
-        yield* Fiber.interrupt(listening);
-        return collected.map((copies) => byId(copies).map((c) => `${c.id} ${c.line}`));
-      }).pipe(Effect.scoped);
-      expect(sent).toEqual([
-        ["a at 0", "b at 0"],
-        ["a at 1", "b at 0"],
-        ["a at 2", "b at 0"],
-      ]);
-    }),
+          yield* until(() => collected.length === 3);
+          // Time for one more to come, if one were sent.
+          yield* Effect.sleep(Duration.millis(20));
+          yield* Fiber.interrupt(listening);
+          return collected.map((copies) => byId(copies).map((c) => `${c.id} ${c.line}`));
+        }).pipe(Effect.scoped);
+        expect(sent).toEqual([
+          ["a at 0", "b at 0"],
+          ["a at 1", "b at 0"],
+          ["a at 2", "b at 0"],
+        ]);
+      }),
   );
 
   /** A line with a bug: it throws once the count is at 1. */
@@ -213,95 +219,99 @@ describe("status lines: one row per copy", () => {
     }),
   );
 
-  it.live("copies that close while others change, all at once: every row ends right, and the run goes on", () =>
-    Effect.gen(function* () {
-      const ids = Array.from({ length: 8 }, (_, n) => `c${n}`);
-      const closing = ids.filter((_, n) => n % 2 === 0);
-      const { program, handles } = pair(counted, ids);
-      const seen = yield* Effect.gen(function* () {
-        const started = yield* start(program, {}, {}, { id: "pair:t", storage: memoryStorage() });
+  it.live(
+    "copies that close while others change, all at once: every row ends right, and the run goes on",
+    () =>
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 8 }, (_, n) => `c${n}`);
+        const closing = ids.filter((_, n) => n % 2 === 0);
+        const { program, handles } = pair(counted, ids);
+        const seen = yield* Effect.gen(function* () {
+          const started = yield* start(program, {}, {}, { id: "pair:t", storage: memoryStorage() });
 
-        if (started.kind !== "running") {
-          return yield* Effect.die("did not start");
-        }
+          if (started.kind !== "running") {
+            return yield* Effect.die("did not start");
+          }
 
-        const view = started.run.machines.step;
-        yield* until(() => handles.size === ids.length);
-        const closed = () => view.copies().filter((c) => closing.includes(c.id) && !c.live).length === closing.length;
-        const steps = new Map<string, number>();
-        // Half finish, so their copies close; the other half step on until every one of those has
-        // closed, and a little after; all together.
-        yield* Effect.forEach(
-          ids,
-          (id) =>
-            Effect.gen(function* () {
-              const handle = handles.get(id);
+          const view = started.run.machines.step;
+          yield* until(() => handles.size === ids.length);
+          const closed = () =>
+            view.copies().filter((c) => closing.includes(c.id) && !c.live).length ===
+            closing.length;
+          const steps = new Map<string, number>();
+          // Half finish, so their copies close; the other half step on until every one of those has
+          // closed, and a little after; all together.
+          yield* Effect.forEach(
+            ids,
+            (id) =>
+              Effect.gen(function* () {
+                const handle = handles.get(id);
 
-              if (handle === undefined) {
-                return yield* Effect.die(`no handle for ${id}`);
-              }
-
-              if (closing.includes(id)) {
-                return yield* handle.dispatch({ type: "finish" });
-              }
-
-              let after = 0;
-
-              while (after < 20 && steps.get(id) !== 500) {
-                // A copy stopped under it ends its steps; the run's end below says why.
-                const refused = yield* handle.dispatch({ type: "step" }).pipe(
-                  Effect.as(false),
-                  Effect.catchCause(() => Effect.succeed(true)),
-                );
-
-                if (refused) {
-                  return;
+                if (handle === undefined) {
+                  return yield* Effect.die(`no handle for ${id}`);
                 }
 
-                steps.set(id, (steps.get(id) ?? 0) + 1);
-
-                if (closed()) {
-                  after++;
+                if (closing.includes(id)) {
+                  return yield* handle.dispatch({ type: "finish" });
                 }
 
-                yield* Effect.yieldNow;
-              }
-            }),
-          { concurrency: "unbounded", discard: true },
-        );
-        const want = () =>
-          ids.map((id) =>
-            closing.includes(id)
-              ? { id, line: "finished at 0", live: false }
-              : { id, line: `at ${steps.get(id)}`, live: true },
+                let after = 0;
+
+                while (after < 20 && steps.get(id) !== 500) {
+                  // A copy stopped under it ends its steps; the run's end below says why.
+                  const refused = yield* handle.dispatch({ type: "step" }).pipe(
+                    Effect.as(false),
+                    Effect.catchCause(() => Effect.succeed(true)),
+                  );
+
+                  if (refused) {
+                    return;
+                  }
+
+                  steps.set(id, (steps.get(id) ?? 0) + 1);
+
+                  if (closed()) {
+                    after++;
+                  }
+
+                  yield* Effect.yieldNow;
+                }
+              }),
+            { concurrency: "unbounded", discard: true },
           );
-        yield* until(() => JSON.stringify(byId(view.copies())) === JSON.stringify(want())).pipe(
-          // Stopped mid-wait (the test's time limit, or a cancel): say what it waited for and saw last.
-          Effect.onInterrupt(() =>
-            Effect.logError(
-              `the rows never matched; they were ${JSON.stringify(byId(view.copies()))}, and the test wanted ${JSON.stringify(want())}`,
+          const want = () =>
+            ids.map((id) =>
+              closing.includes(id)
+                ? { id, line: "finished at 0", live: false }
+                : { id, line: `at ${steps.get(id)}`, live: true },
+            );
+          yield* until(() => JSON.stringify(byId(view.copies())) === JSON.stringify(want())).pipe(
+            // Stopped mid-wait (the test's time limit, or a cancel): say what it waited for and saw last.
+            Effect.onInterrupt(() =>
+              Effect.logError(
+                `the rows never matched; they were ${JSON.stringify(byId(view.copies()))}, and the test wanted ${JSON.stringify(want())}`,
+              ),
             ),
-          ),
+          );
+          const end = yield* started.run.ended.pipe(Effect.timeoutOption(Duration.millis(20)));
+          // How the run ended, if it did, in one line: the first of its cause.
+          const ended = Option.getOrNull(
+            Option.map(end, (e: { readonly kind: string; readonly cause?: unknown }) =>
+              e.cause === undefined
+                ? e.kind
+                : `${e.kind}: ${Cause.pretty(e.cause as Cause.Cause<unknown>).split("\n")[0]}`,
+            ),
+          );
+          return { rows: byId(view.copies()), want: want(), ended };
+        }).pipe(
+          Effect.scoped,
+          // Every fiber yields after three operations, not the usual 2048, so a close holds the view
+          // across a yield often, as it can now and then under load: a change that cannot wait its
+          // turn throws then, and the copy whose change it was is stopped.
+          Effect.provideService(References.MaxOpsBeforeYield, 3),
         );
-        const end = yield* started.run.ended.pipe(Effect.timeoutOption(Duration.millis(20)));
-        // How the run ended, if it did, in one line: the first of its cause.
-        const ended = Option.getOrNull(
-          Option.map(end, (e: { readonly kind: string; readonly cause?: unknown }) =>
-            e.cause === undefined
-              ? e.kind
-              : `${e.kind}: ${Cause.pretty(e.cause as Cause.Cause<unknown>).split("\n")[0]}`,
-          ),
-        );
-        return { rows: byId(view.copies()), want: want(), ended };
-      }).pipe(
-        Effect.scoped,
-        // Every fiber yields after three operations, not the usual 2048, so a close holds the view
-        // across a yield often, as it can now and then under load: a change that cannot wait its
-        // turn throws then, and the copy whose change it was is stopped.
-        Effect.provideService(References.MaxOpsBeforeYield, 3),
-      );
-      expect({ rows: seen.rows, ended: seen.ended }).toEqual({ rows: seen.want, ended: null });
-    }),
+        expect({ rows: seen.rows, ended: seen.ended }).toEqual({ rows: seen.want, ended: null });
+      }),
   );
 });
 

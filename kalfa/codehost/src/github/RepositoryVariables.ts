@@ -1,12 +1,20 @@
 import * as GitHub from "@kalfa/github";
 import { DateTime, Effect, Option } from "effect";
+
 import type { AccessGrant } from "../AccessGrant.ts";
 import type { RepositoryVariables } from "../CodeHost.ts";
 import { HostRefused, HostUnreadable } from "../Errors.ts";
 import { type ClientFailure, readError, split, writeError } from "./Client.ts";
-import { CreateRepositoryVariable, GetRepositoryVariable, UpdateRepositoryVariable } from "./Routes.ts";
+import {
+  CreateRepositoryVariable,
+  GetRepositoryVariable,
+  UpdateRepositoryVariable,
+} from "./Routes.ts";
 
-export const scoped = (grant: AccessGrant, github: GitHub.GitHub["Service"]): RepositoryVariables["Service"] => {
+export const scoped = (
+  grant: AccessGrant,
+  github: GitHub.GitHub["Service"],
+): RepositoryVariables["Service"] => {
   const options = { token: grant.secret };
   const send = <A, E>(
     repository: AccessGrant["given"]["repository"],
@@ -18,14 +26,21 @@ export const scoped = (grant: AccessGrant, github: GitHub.GitHub["Service"]): Re
       if (Option.isSome(refusal)) {
         return yield* new HostRefused({ reason: refusal.value });
       }
-      return yield* call.pipe(Effect.mapError(failed), Effect.provideService(GitHub.GitHub, github));
+      return yield* call.pipe(
+        Effect.mapError(failed),
+        Effect.provideService(GitHub.GitHub, github),
+      );
     });
 
   return {
     read: ({ repository, name }) =>
       send(
         repository,
-        GitHub.call(GetRepositoryVariable, { params: { ...split(repository), name } }, options).pipe(
+        GitHub.call(
+          GetRepositoryVariable,
+          { params: { ...split(repository), name } },
+          options,
+        ).pipe(
           Effect.asSome,
           Effect.catchReason("GitHubError", "ClientError", (reason, error) =>
             reason.status === 404 ? Effect.succeedNone : Effect.fail(error),
@@ -44,13 +59,21 @@ export const scoped = (grant: AccessGrant, github: GitHub.GitHub["Service"]): Re
     create: ({ repository, name }, value) =>
       send(
         repository,
-        GitHub.call(CreateRepositoryVariable, { params: split(repository), payload: { name, value } }, options),
+        GitHub.call(
+          CreateRepositoryVariable,
+          { params: split(repository), payload: { name, value } },
+          options,
+        ),
         writeError,
       ),
     update: ({ repository, name }, value) =>
       send(
         repository,
-        GitHub.call(UpdateRepositoryVariable, { params: { ...split(repository), name }, payload: { value } }, options),
+        GitHub.call(
+          UpdateRepositoryVariable,
+          { params: { ...split(repository), name }, payload: { value } },
+          options,
+        ),
         writeError,
       ),
   };

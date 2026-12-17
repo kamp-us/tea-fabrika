@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { type Given, type Now, carry } from "./carry.ts";
 import { makeLaneHome } from "./lane-fixture.ts";
 import { LaneHome, LaneWork, laneWork } from "./work.ts";
@@ -160,7 +169,8 @@ const scene = (mainFiles: readonly { readonly path: string; readonly text: strin
   const work = laneWork.pipe(
     Layer.provide(Layer.succeed(LaneHome, { home, checkout: seed, briefs: "", person: "owner" })),
   );
-  const run = <A, E>(effect: Effect.Effect<A, E, LaneWork>) => Effect.runPromise(effect.pipe(Effect.provide(work)));
+  const run = <A, E>(effect: Effect.Effect<A, E, LaneWork>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(work)));
   /** What `carry` says of a yes said at `said` onto `onto`, once the head is `head`, both read by the lane's Gather. */
   const carried = (said: string, head: string, onto = "main") =>
     run(
@@ -214,7 +224,11 @@ describe("carry, on real git, through the lane's Gather", () => {
     const { branch, commit, git, reset, carried } = scene([{ path: "README.md", text: README }]);
     branch("pr", "main");
     const a = commit("pr", [X('export const x = "one";\n')], "the change");
-    const moved = commit("main", [{ path: "README.md", text: README.replace("# Toy", "# The toy") }], "main moves");
+    const moved = commit(
+      "main",
+      [{ path: "README.md", text: README.replace("# Toy", "# The toy") }],
+      "main moves",
+    );
     reset("pr", moved);
     git("cherry-pick", a);
     git("push", "--quiet", "--force", "origin", "pr");
@@ -233,12 +247,18 @@ describe("carry, on real git, through the lane's Gather", () => {
       [
         {
           path: "README.md",
-          text: README.replace("| lower | lowers a name |\n", `| lower | lowers a name |\n${row}\n`),
+          text: README.replace(
+            "| lower | lowers a name |\n",
+            `| lower | lowers a name |\n${row}\n`,
+          ),
         },
       ],
       "add a row",
     );
-    const changed = README.replace("| lower | lowers a name |", "| lower | lowers a name, in one form |");
+    const changed = README.replace(
+      "| lower | lowers a name |",
+      "| lower | lowers a name, in one form |",
+    );
     const moved = commit("main", [{ path: "README.md", text: changed }], "main moves");
     reset("pr", moved);
     const b = commit(
@@ -332,7 +352,11 @@ describe("carry, on real git, through the lane's Gather", () => {
         [X(SAFE), { path: FORMATTER.path, text: `${FORMATTER.text}// kept as it is\n` }],
         "the change",
       );
-      const b = commit("pr", [X(`${SAFE}danger();\n`), { path: FORMATTER.path, text: EXCUSE }], "format");
+      const b = commit(
+        "pr",
+        [X(`${SAFE}danger();\n`), { path: FORMATTER.path, text: EXCUSE }],
+        "format",
+      );
       expect(await carried(a, b)).toEqual({ _tag: "stale" });
     });
   });
@@ -347,10 +371,19 @@ describe("carry, on real git, through the lane's Gather", () => {
     branch("pr", "main");
     const a = commit(
       "pr",
-      [{ path: "src/caller.ts", text: 'import {old} from "./lib.ts";\n\nexport const n = old();\n' }],
+      [
+        {
+          path: "src/caller.ts",
+          text: 'import {old} from "./lib.ts";\n\nexport const n = old();\n',
+        },
+      ],
       "call it",
     );
-    const moved = commit("main", [{ path: LIB.path, text: LIB.text.replace("old", "renamed") }], "rename it");
+    const moved = commit(
+      "main",
+      [{ path: LIB.path, text: LIB.text.replace("old", "renamed") }],
+      "rename it",
+    );
     reset("pr", moved);
     git("cherry-pick", a);
     git("push", "--quiet", "--force", "origin", "pr");

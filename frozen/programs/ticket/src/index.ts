@@ -12,6 +12,7 @@ import {
   type Write,
 } from "@tea-fabrika/tracker";
 import { Effect, Schema } from "effect";
+
 import { Shown, shownOf } from "./view.ts";
 
 // One ticket, in a tile of its own: its title, whose turn it is, its body, a row per fact that
@@ -39,7 +40,10 @@ import { Shown, shownOf } from "./view.ts";
 // window cannot write to a ticket it was never shown.
 
 /** A write the ticket's window makes: one of the tracker's writes, always on one ticket. */
-export type TicketWrite = Extract<Write, { readonly kind: "comment" | "answer" | "close" | "reopen" }>;
+export type TicketWrite = Extract<
+  Write,
+  { readonly kind: "comment" | "answer" | "close" | "reopen" }
+>;
 
 /**
  * The write itself, when its ticket is one this run has shown. `null`: it names a ticket the
@@ -67,7 +71,10 @@ export const ticket = defineProgram({
     ),
   },
   inputs: {
-    comment: input(Comment, 'Comment on the ticket shown. `asks: "changes"` requests changes. Writes one `commented`.'),
+    comment: input(
+      Comment,
+      'Comment on the ticket shown. `asks: "changes"` requests changes. Writes one `commented`.',
+    ),
     answer: input(
       Answer,
       "Answer an open ask on the ticket shown: a pick, a note, and the title and body as seen. A person only. Writes one `answered`.",

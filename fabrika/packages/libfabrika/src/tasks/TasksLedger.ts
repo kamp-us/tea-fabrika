@@ -33,9 +33,17 @@ const Execution = Id.make("execution");
 /** An accepted call as its entry keeps it: the event's case, and the facts it brought. */
 const Stored = Schema.TaggedUnion({
   requested: { request: Request, recorded: Schema.optionalKey(Recorded) },
-  taken: { executor: Executor, execution: Schema.NonEmptyString, recorded: Schema.optionalKey(Recorded) },
+  taken: {
+    executor: Executor,
+    execution: Schema.NonEmptyString,
+    recorded: Schema.optionalKey(Recorded),
+  },
   started: { execution: Schema.NonEmptyString, recorded: Schema.optionalKey(Recorded) },
-  finished: { execution: Schema.NonEmptyString, result: Result, recorded: Schema.optionalKey(Recorded) },
+  finished: {
+    execution: Schema.NonEmptyString,
+    result: Result,
+    recorded: Schema.optionalKey(Recorded),
+  },
   collected: { collection: Collection, recorded: Schema.optionalKey(Recorded) },
 });
 
@@ -154,10 +162,15 @@ export const layer = Layer.effect(
     const ids = yield* Id.Generator;
     const streams = yield* LedgerStreams;
     // The task folds this service life has read, by id. Read and saved only inside a turn, before it appends.
-    const kept = Kept.make<Folded>(KEPT, { model: task.init(null, undefined)[0], events: [] }, forward);
+    const kept = Kept.make<Folded>(
+      KEPT,
+      { model: task.init(null, undefined)[0], events: [] },
+      forward,
+    );
 
     /** One task as its stream holds it, read inside a turn before it appends: its fold. */
-    const committed = (turn: LedgerTurn, id: string) => kept.committed(turn.read, id, stream(id)).value;
+    const committed = (turn: LedgerTurn, id: string) =>
+      kept.committed(turn.read, id, stream(id)).value;
 
     /** One task as its stream holds it, read inside a turn: its state and its events. */
     const saved = (turn: LedgerTurn, id: string): Task => {
@@ -167,7 +180,9 @@ export const layer = Layer.effect(
     };
 
     const read = Effect.fn("tasks.read")(function* (id: string) {
-      const found = yield* ledger.transact((turn) => saved(turn, id)).pipe(Effect.mapError(translated));
+      const found = yield* ledger
+        .transact((turn) => saved(turn, id))
+        .pipe(Effect.mapError(translated));
 
       if (found.state._tag === "absent") {
         return yield* TasksError.make({ reason: "not_found" });
@@ -197,7 +212,10 @@ export const layer = Layer.effect(
           }
 
           const answered = (found: { readonly rev: number; readonly arrivedAt: number }) =>
-            R.succeed({ receipt: { rev: found.rev, arrivedAt: found.arrivedAt }, state: model.state });
+            R.succeed({
+              receipt: { rev: found.rev, arrivedAt: found.arrivedAt },
+              state: model.state,
+            });
 
           // An accepted or repeated call has its event in the stream; a stream without one is a broken store.
           const storage = () => R.fail("storage" as const);
@@ -207,7 +225,11 @@ export const layer = Layer.effect(
             // Older events have no saved record and keep reading their ledger metadata.
             const { connection: _connection, has: _has, ...writer } = recorded;
             const entryId = `${id}/${stored._tag}`;
-            turn.append(stream(id), entryId, lineFor(writer, encodeStored({ ...stored, recorded })));
+            turn.append(
+              stream(id),
+              entryId,
+              lineFor(writer, encodeStored({ ...stored, recorded })),
+            );
 
             // An accepted request is also indexed under its target, in the same turn: a repeat or a
             // refusal never reaches here, so it writes no second line.
@@ -217,7 +239,10 @@ export const layer = Layer.effect(
             }
 
             // The entry this turn just wrote, by its id: one index read. Never kept, as the turn may still roll back.
-            return Option.match(turn.get(stream(id), entryId), { onNone: storage, onSome: answered });
+            return Option.match(turn.get(stream(id), entryId), {
+              onNone: storage,
+              onSome: answered,
+            });
           }
 
           // A repeat: its first event is in the fold this turn just read.
@@ -239,7 +264,8 @@ export const layer = Layer.effect(
       request: Effect.fn("tasks.request")(function* (request: Request, recorded: Recorded) {
         const asked = yield* decodeField(Msg.cases.request.fields.request, request);
 
-        return (yield* call(asked.id, Msg.cases.request.make({ request: asked }), recorded)).receipt;
+        return (yield* call(asked.id, Msg.cases.request.make({ request: asked }), recorded))
+          .receipt;
       }),
       take: Effect.fn("tasks.take")(function* (id: string, executor: Executor, recorded: Recorded) {
         const able = yield* decodeField(Msg.cases.take.fields.executor, executor);
@@ -255,16 +281,28 @@ export const layer = Layer.effect(
         );
 
         // An accepted or repeated take leaves the task owned, so the saved assignment is there.
-        const execution = state._tag === "absent" || state._tag === "requested" ? proposed : state.assignment.execution;
+        const execution =
+          state._tag === "absent" || state._tag === "requested"
+            ? proposed
+            : state.assignment.execution;
 
         return { ...receipt, execution };
       }),
-      started: Effect.fn("tasks.started")(function* (id: string, execution: string, recorded: Recorded) {
+      started: Effect.fn("tasks.started")(function* (
+        id: string,
+        execution: string,
+        recorded: Recorded,
+      ) {
         const began = yield* decodeField(Msg.cases.start.fields.execution, execution);
 
         return (yield* call(id, Msg.cases.start.make({ execution: began }), recorded)).receipt;
       }),
-      finish: Effect.fn("tasks.finish")(function* (id: string, execution: string, result: Result, recorded: Recorded) {
+      finish: Effect.fn("tasks.finish")(function* (
+        id: string,
+        execution: string,
+        result: Result,
+        recorded: Recorded,
+      ) {
         const fields = {
           execution: yield* decodeField(Msg.cases.finish.fields.execution, execution),
           result: yield* decodeField(Msg.cases.finish.fields.result, result),
@@ -279,7 +317,8 @@ export const layer = Layer.effect(
       ) {
         const gathered = yield* decodeField(Msg.cases.collect.fields.collection, collection);
 
-        return (yield* call(id, Msg.cases.collect.make({ collection: gathered }), recorded)).receipt;
+        return (yield* call(id, Msg.cases.collect.make({ collection: gathered }), recorded))
+          .receipt;
       }),
       read,
       forTarget: Effect.fn("tasks.forTarget")(function* (key: string) {
@@ -288,7 +327,9 @@ export const layer = Layer.effect(
             const index = targetStream(key);
 
             const tasks = Arr.filter(
-              Arr.map([...turn.read(index, 0)], (entry) => saved(turn, decodePointer(valueFor(entry)).id)),
+              Arr.map([...turn.read(index, 0)], (entry) =>
+                saved(turn, decodePointer(valueFor(entry)).id),
+              ),
               (found) => OPEN.has(found.state._tag),
             );
 
@@ -300,7 +341,9 @@ export const layer = Layer.effect(
         streams.list(PREFIX).pipe(
           Stream.mapError((cause) => TasksError.make({ reason: "storage", cause })),
           Stream.mapEffect((name) => read(Function.pipe(name, Str.slice(PREFIX.length)))),
-          Stream.filter((task) => task.state._tag !== "absent" && task.state.request.process === process),
+          Stream.filter(
+            (task) => task.state._tag !== "absent" && task.state.request.process === process,
+          ),
         ),
     };
   }),

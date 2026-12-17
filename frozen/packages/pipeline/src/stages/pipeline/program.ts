@@ -1,5 +1,14 @@
-import { defineProgram, flag, jobTraceId, kind, output, type RefsOf, type Send } from "@kampus/fabrika-old";
+import {
+  defineProgram,
+  flag,
+  jobTraceId,
+  kind,
+  output,
+  type RefsOf,
+  type Send,
+} from "@kampus/fabrika-old";
 import { Clock, Effect, Exit, Option, Ref, Schema, Stream } from "effect";
+
 import { claim, newLane, release } from "../../asks/claims.ts";
 import { readFacts, sendFact } from "../../asks/ledger.ts";
 import { foldLedger } from "../../asks/rules.ts";
@@ -49,7 +58,13 @@ import { sortChild, sortToTheEnd } from "../sort/program.ts";
 import { reviewLine, shipLine } from "../status.ts";
 import type { PropertyId } from "../test-writer/brief.ts";
 import { type RunFailure, testsOf } from "../test-writer/checked.ts";
-import { answersChild, answersToTheEnd, TestsWork, testsChild, testsToTheEnd } from "../test-writer/program.ts";
+import {
+  answersChild,
+  answersToTheEnd,
+  TestsWork,
+  testsChild,
+  testsToTheEnd,
+} from "../test-writer/program.ts";
 import { DEFAULT_INCLUDES, includedBy } from "../test-writer/written.ts";
 import { answerTags, LANE, reviewDrawing, shipDrawing, stepTags } from "../traced.ts";
 import { LaneNow, pickedFor, type Picked, priceOf, stepStarted } from "./agents.ts";
@@ -265,7 +280,9 @@ const ExamHead = Schema.Struct({ head: Schema.String });
  * ended: code put those files back, or the test writer wrote them again, under the builder. Pure.
  */
 const examPickedSinceBuild = (timeline: readonly Entry[]): boolean => {
-  const built = timeline.findLastIndex(({ fact }) => fact.type === "ended" && fact.stage === "build");
+  const built = timeline.findLastIndex(
+    ({ fact }) => fact.type === "ended" && fact.stage === "build",
+  );
   return timeline.slice(built + 1).some(({ fact }) => {
     if (fact.type !== "answered") {
       return false;
@@ -382,7 +399,10 @@ const putOnMain = (cmd: ReturnType<typeof freshMain>, onto: string) =>
     }
 
     const pushed = pr !== null;
-    const first = pushed || written === undefined ? null : yield* work.onMain(number, written.commit, onto, false);
+    const first =
+      pushed || written === undefined
+        ? null
+        : yield* work.onMain(number, written.commit, onto, false);
     const put =
       first === null
         ? yield* work.onMain(number, head, onto, pushed)
@@ -390,7 +410,9 @@ const putOnMain = (cmd: ReturnType<typeof freshMain>, onto: string) =>
     const moved: StepEnd["carry"] = {
       base: onto,
       head: put.head,
-      ...(first === null || written === undefined ? {} : { written: { ...written, commit: first.head } }),
+      ...(first === null || written === undefined
+        ? {}
+        : { written: { ...written, commit: first.head } }),
     };
     const conflicts = [...(first?.conflicts ?? []), ...put.conflicts];
 
@@ -412,7 +434,10 @@ const putOnMain = (cmd: ReturnType<typeof freshMain>, onto: string) =>
     const tests = conflicts.filter((file) => exam.includes(file));
 
     if (tests.length > 0) {
-      return answer({ _tag: "exam_conflict", files: tests, carry: { ...moved, touched: tests } }, conflicts);
+      return answer(
+        { _tag: "exam_conflict", files: tests, carry: { ...moved, touched: tests } },
+        conflicts,
+      );
     }
 
     if (conflicts.length > 0) {
@@ -431,7 +456,8 @@ const putOnMain = (cmd: ReturnType<typeof freshMain>, onto: string) =>
 
     // The test writer's check again, on its commit put on main: each new test still fails there, each
     // existing one still passes. A file whose test does not is the test writer's to write again.
-    const off = first === null || written === undefined ? [] : yield* offOnMain(carry, first.head, written);
+    const off =
+      first === null || written === undefined ? [] : yield* offOnMain(carry, first.head, written);
 
     if (off.length > 0) {
       yield* tickets
@@ -593,7 +619,9 @@ const offOnMain = (carry: Carry, commit: string, written: Redo["written"]) =>
     }
 
     const results = yield* (yield* TestsWork).onBase(commit, written.tests);
-    const behaviors = new Map<string, string>(propertiesOf(carry, 1).map((p) => [p.id, p.behavior]));
+    const behaviors = new Map<string, string>(
+      propertiesOf(carry, 1).map((p) => [p.id, p.behavior]),
+    );
     const off = results.flatMap(({ property, result }) => {
       const behavior = behaviors.get(property);
 
@@ -602,7 +630,9 @@ const offOnMain = (carry: Carry, commit: string, written: Redo["written"]) =>
       }
 
       const control = behavior === "new" ? mustFail(result) : mustPass(result);
-      return control.kind === "ok" ? [] : written.tests.filter((t) => t.property === property).map((t) => t.file);
+      return control.kind === "ok"
+        ? []
+        : written.tests.filter((t) => t.property === property).map((t) => t.file);
     });
     return [...new Set(off)];
   });
@@ -648,7 +678,9 @@ const writtenAgain = (at: At, redo: Redo) =>
     const head = yield* need(carry.head, "no head to put the tests on");
     const on = redo.written.commit;
     const sent = new Set(redo.files);
-    const ids = new Set<string>(redo.written.tests.filter((t) => sent.has(t.file)).map((t) => t.property));
+    const ids = new Set<string>(
+      redo.written.tests.filter((t) => sent.has(t.file)).map((t) => t.property),
+    );
     const all = propertiesOf(carry, 1);
     const properties = ids.size === 0 ? all : all.filter((p) => ids.has(p.id));
     const includes = settings.test_writer?.includes ?? [...DEFAULT_INCLUDES];
@@ -692,14 +724,21 @@ const writtenAgain = (at: At, redo: Redo) =>
     // end, an ask or a stop, keeps the carry as it was, so the redo stays owed: the route's rerun
     // and a person's `again` are the redo again, on the commit it started from, and no build starts
     // on tests the base never passed (test-writer/machine.ts).
-    const passed = end.outcome.kind === "done" || (end.outcome.kind === "ask" && end.outcome.for === "cannot_test");
+    const passed =
+      end.outcome.kind === "done" ||
+      (end.outcome.kind === "ask" && end.outcome.for === "cannot_test");
 
     if (commit === null || !passed) {
       return withFailure(ended(end.outcome, {}, problems), end.report.failure);
     }
 
     const files = yield* work.filesOf(work.at("clone"), commit);
-    const next = yield* work.putBack(number, commit, files, `the test writer's files, written again, for ${at.url}`);
+    const next = yield* work.putBack(
+      number,
+      commit,
+      files,
+      `the test writer's files, written again, for ${at.url}`,
+    );
     const done = ended(
       end.outcome,
       {
@@ -720,7 +759,9 @@ const writtenAgain = (at: At, redo: Redo) =>
     return withFailure(done, end.report.failure);
   });
 
-const AGENT_STEPS: Partial<Record<Carried["step"], { readonly step: AgentStep; readonly brief: string }>> = {
+const AGENT_STEPS: Partial<
+  Record<Carried["step"], { readonly step: AgentStep; readonly brief: string }>
+> = {
   triage: { step: "triage", brief: "triage.md" },
   plan: { step: "plan", brief: "plan.md" },
   exam: { step: "exam", brief: "exam.md" },
@@ -763,7 +804,9 @@ const budgetOf = (at: At) => ({
 });
 
 const need = <A>(value: A | null | undefined, says: string): Effect.Effect<A, Broke> =>
-  value === null || value === undefined ? Effect.fail({ _tag: "unknown", says }) : Effect.succeed(value);
+  value === null || value === undefined
+    ? Effect.fail({ _tag: "unknown", says })
+    : Effect.succeed(value);
 
 /**
  * A step's end, and what its machine said went wrong: the ticket and the tile say it too. `failed`:
@@ -806,7 +849,11 @@ const ended = (
 });
 
 /** A question a person decides, with the step's end kept for a `go_on`. `found`: what they read before it. */
-const asksFirst = (about: "decision" | "no_change", end: BodyEnd, found: readonly string[]): BodyEnd => ({
+const asksFirst = (
+  about: "decision" | "no_change",
+  end: BodyEnd,
+  found: readonly string[],
+): BodyEnd => ({
   outcome: factOutcome({ kind: "ask", who: "owner", for: about }),
   after: end.outcome,
   carry: end.carry,
@@ -857,7 +904,11 @@ const propertiesOf = (carry: Carry, round: number) => {
  * `at.run`: the ids the facts go under, a step's run or a restart's fresh read of main. `pr`: the pull
  * request whose head it is, when that is not the lane's own (the exam's).
  */
-const recordChecks = (at: Pick<At, "run"> & { readonly cmd: { readonly number: number } }, head: string, pr?: string) =>
+const recordChecks = (
+  at: Pick<At, "run"> & { readonly cmd: { readonly number: number } },
+  head: string,
+  pr?: string,
+) =>
   Effect.gen(function* () {
     const tickets = yield* Tickets;
     const ran = yield* (yield* CheckRunner).run(head);
@@ -897,7 +948,9 @@ const checkedWithRed = (at: At, head: string) =>
   Effect.gen(function* () {
     const { checked, ran } = yield* recordChecks(at, head);
     const carry =
-      checked.result === "red" ? { checked, open: withRed(at.cmd.carry.open, ran.failed, ran.tail) } : { checked };
+      checked.result === "red"
+        ? { checked, open: withRed(at.cmd.carry.open, ran.failed, ran.tail) }
+        : { checked };
     return { checked, ran, carry };
   });
 
@@ -964,7 +1017,10 @@ const builtAndChecked = (at: At, built: BodyEnd) =>
           failed: checked.failed,
         };
       case "not_run":
-        return ended({ kind: "stuck", why: "checks_not_run" }, carry, [...built.problems, notRunWords(head, ran.tail)]);
+        return ended({ kind: "stuck", why: "checks_not_run" }, carry, [
+          ...built.problems,
+          notRunWords(head, ran.tail),
+        ]);
     }
   });
 
@@ -1005,7 +1061,10 @@ const bodies = {
         decisions:
           said.length === 0
             ? "None."
-            : ["A person said no to the last plan, and wrote this beside their answer:", listed(said)].join("\n"),
+            : [
+                "A person said no to the last plan, and wrote this beside their answer:",
+                listed(said),
+              ].join("\n"),
         note: "",
       });
       const end = yield* planToTheEnd(
@@ -1056,7 +1115,10 @@ const bodies = {
           yield* tickets.talk(at.cmd.number, `${at.run}/plan-questions`, {
             type: "commented",
             body: saidOf(
-              ["The plan above is too long to show whole. Its open questions:", ...questionLines(last.data)].join("\n"),
+              [
+                "The plan above is too long to show whole. Its open questions:",
+                ...questionLines(last.data),
+              ].join("\n"),
             ),
           });
         }
@@ -1144,7 +1206,9 @@ const bodies = {
       const { checked, ran } = yield* recordChecks(at, head, pr);
 
       if (checked.result === "not_run") {
-        return ended({ kind: "stuck", why: "checks_not_run" }, { examPull: { head } }, [notRunWords(head, ran.tail)]);
+        return ended({ kind: "stuck", why: "checks_not_run" }, { examPull: { head } }, [
+          notRunWords(head, ran.tail),
+        ]);
       }
 
       if (checked.result === "red") {
@@ -1218,7 +1282,9 @@ const bodies = {
       if (reviewed.outcome.kind !== "done") {
         return ended(
           reviewed.outcome,
-          reviewed.outcome.kind === "send" ? back(sentBack(reviewed), head) : { examPull: { head } },
+          reviewed.outcome.kind === "send"
+            ? back(sentBack(reviewed), head)
+            : { examPull: { head } },
           reviewed.problems,
         );
       }
@@ -1288,7 +1354,8 @@ const bodies = {
         jobs: jobsList(carry.plan),
         base,
         properties: fenced(JSON.stringify(properties, null, 1), "json"),
-        interface: carry.plan?.interface === undefined ? "None." : fenced(carry.plan.interface, "ts"),
+        interface:
+          carry.plan?.interface === undefined ? "None." : fenced(carry.plan.interface, "ts"),
         pointers: listed(pointers.map((p) => `${p.at}: ${p.why}`)),
         includes: listed(includes),
         taken: listed(taken),
@@ -1322,7 +1389,11 @@ const bodies = {
             ? {
                 written: {
                   commit,
-                  tests: testsOf(answers).map(({ property, file, name }) => ({ property, file, name })),
+                  tests: testsOf(answers).map(({ property, file, name }) => ({
+                    property,
+                    file,
+                    name,
+                  })),
                 },
               }
             : {}),
@@ -1349,7 +1420,12 @@ const bodies = {
               .reset(at.cmd.number, carry.head)
               .pipe(
                 Effect.andThen(
-                  work.putBack(at.cmd.number, written.commit, touched, "put the test writer's files back"),
+                  work.putBack(
+                    at.cmd.number,
+                    written.commit,
+                    touched,
+                    "put the test writer's files back",
+                  ),
                 ),
               );
       // Before the builder's copy is read, so the round's base holds it and its diff never does.
@@ -1373,12 +1449,15 @@ const bodies = {
         summary: carry.plan?.summary ?? at.title,
         properties: fenced(JSON.stringify(tests, null, 1), "json"),
         tests: listed(carry.exam),
-        interface: carry.plan?.interface === undefined ? "None." : fenced(carry.plan.interface, "ts"),
+        interface:
+          carry.plan?.interface === undefined ? "None." : fenced(carry.plan.interface, "ts"),
         pointers: listed(pointers.map((p) => `${p.at}: ${p.why}`)),
         exam: listed(carry.exam),
         checks: listed((settings.build?.checks ?? []).map((c) => byHand(c).join(" "))),
         quick: listed(
-          (settings.mutation?.tests ?? []).length === 0 ? [] : [byHand(settings.mutation?.tests ?? []).join(" ")],
+          (settings.mutation?.tests ?? []).length === 0
+            ? []
+            : [byHand(settings.mutation?.tests ?? []).join(" ")],
         ),
         decided: decidedWords(carry),
       });
@@ -1408,7 +1487,11 @@ const bodies = {
       // person says which was wrong. Either way the build goes on from it.
       if (end.outcome.kind === "stuck" && end.outcome.why === "exam_touched") {
         const changed = yield* work.staged(tree.tree, before);
-        const held = yield* work.commit(tree.tree, [], "the build's work, held: it changed the test writer's files");
+        const held = yield* work.commit(
+          tree.tree,
+          [],
+          "the build's work, held: it changed the test writer's files",
+        );
         return ended(
           end.outcome,
           {
@@ -1461,7 +1544,10 @@ const bodies = {
       const { trusted } = end.report;
 
       if (end.outcome.kind !== "send" || end.outcome.to !== "builder") {
-        return { ...ended(end.outcome, { survived }), ...(trusted === undefined ? {} : { trusted }) };
+        return {
+          ...ended(end.outcome, { survived }),
+          ...(trusted === undefined ? {} : { trusted }),
+        };
       }
 
       // A red head: the names and the first lines of why exist only now, so the ticket keeps them.
@@ -1509,9 +1595,11 @@ const bodies = {
       const commit = end.report.commit;
       // With no test written the commit is the head itself, and its files are the builder's: they
       // are not exam, or a later round could not change them.
-      const files = commit === null || commit === head ? [] : yield* work.filesOf(tree.tree, commit);
+      const files =
+        commit === null || commit === head ? [] : yield* work.filesOf(tree.tree, commit);
       // The review comes next, with no build round before it to format these.
-      const formatted = files.length === 0 ? null : yield* formatExam(at.cmd.number, tree.tree, files);
+      const formatted =
+        files.length === 0 ? null : yield* formatExam(at.cmd.number, tree.tree, files);
       const next = formatted ?? commit ?? head;
       // A new head needs green checks of its own before the review reads it: the build's were not at it.
       // Red there goes back to the builder, a round up, with each failing test open (./routes.ts).
@@ -1525,7 +1613,9 @@ const bodies = {
           exam: [...carry.exam, ...files],
           waiting: {
             findings: [],
-            mutants: answers.flatMap((a) => (a.answer === "cannot" ? [{ mutant: a.mutant, why: a.why }] : [])),
+            mutants: answers.flatMap((a) =>
+              a.answer === "cannot" ? [{ mutant: a.mutant, why: a.why }] : [],
+            ),
           },
         },
         [...end.report.problems, ...mutantWords(answers)],
@@ -1634,7 +1724,11 @@ const bodies = {
         findings: against.map(({ id, fault }) => ({ id, fault })),
         mutants: [],
       };
-      return asksFirst("decision", { ...end, carry: { ...end.carry, waiting } }, againstWords(carry, against));
+      return asksFirst(
+        "decision",
+        { ...end, carry: { ...end.carry, waiting } },
+        againstWords(carry, against),
+      );
     }),
 
   push: (at: At) =>
@@ -1707,7 +1801,9 @@ const theirsTakenIn = (at: At, head: string) =>
 /** Ship, as it is, to its end. Its guards are its own. */
 const shipped = (at: At, pr: string) =>
   Effect.gen(function* () {
-    const runtime = yield* at.stages.ship.get(at.cmd.intent).start({ type: "start", pr }, { conflict: "use_existing" });
+    const runtime = yield* at.stages.ship
+      .get(at.cmd.intent)
+      .start({ type: "start", pr }, { conflict: "use_existing" });
     const end = yield* runtime.done();
 
     if (end.phase !== "over") {
@@ -1769,7 +1865,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
           ? [
               yield* tickets.read(cmd.number).pipe(
                 Effect.map((ticket) => spentWords(factsOf(ticket.timeline, "ended"))),
-                Effect.orElseSucceed(() => "What the runs on this ticket have cost could not be read: price unknown."),
+                Effect.orElseSucceed(
+                  () => "What the runs on this ticket have cost could not be read: price unknown.",
+                ),
               ),
             ]
           : [];
@@ -1779,7 +1877,14 @@ const laneInterpret = ({ send, machines }: Stages) => ({
         yield* tickets
           .talk(cmd.number, `${cmd.ask}/picks`, {
             type: "commented",
-            body: saidOf([...(cmd.also ?? []), ...spent, "What each answer does:", listed(cmd.does ?? [])].join("\n")),
+            body: saidOf(
+              [
+                ...(cmd.also ?? []),
+                ...spent,
+                "What each answer does:",
+                listed(cmd.does ?? []),
+              ].join("\n"),
+            ),
           })
           .pipe(Effect.ignore);
       }
@@ -1796,8 +1901,16 @@ const laneInterpret = ({ send, machines }: Stages) => ({
       // words), and the lane's own lines.
       const what = questionLine(cmd.what);
       const started = ticket.timeline.findLastIndex((e) => e.fact.type === "started");
-      const said = started < 0 ? [] : factsOf(ticket.timeline.slice(started + 1), "commented").map((c) => c.body);
-      const words = [...(what === cmd.what ? [] : [cmd.what]), ...said, ...(cmd.also ?? []), ...spent].join("\n");
+      const said =
+        started < 0
+          ? []
+          : factsOf(ticket.timeline.slice(started + 1), "commented").map((c) => c.body);
+      const words = [
+        ...(what === cmd.what ? [] : [cmd.what]),
+        ...said,
+        ...(cmd.also ?? []),
+        ...spent,
+      ].join("\n");
       let evidence: typeof Evidence.Type = { _tag: "other", text: words };
 
       if (kind === "approve" && plan !== null && plan !== undefined) {
@@ -1890,7 +2003,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
       }
 
       const onto = yield* work.main;
-      const put = startsOver(cmd.from, cmd.round) ? yield* startOver(cmd, onto) : yield* putOnMain(cmd, onto);
+      const put = startsOver(cmd.from, cmd.round)
+        ? yield* startOver(cmd, onto)
+        : yield* putOnMain(cmd, onto);
       const { found } = put;
       const head = cmd.carry.head;
       const to = found.carry?.head ?? head;
@@ -1924,7 +2039,13 @@ const laneInterpret = ({ send, machines }: Stages) => ({
           ? { open: withRed(found.carry.open ?? cmd.carry.open, ran.ran.failed, ran.ran.tail) }
           : {};
       const read = { ...found, carry: { ...found.carry, checked: ran.checked, ...red } };
-      return yield* pushedIfRouted(machines.push, cmd, ticket, read, ran.checked.result === "green");
+      return yield* pushedIfRouted(
+        machines.push,
+        cmd,
+        ticket,
+        read,
+        ran.checked.result === "green",
+      );
     }).pipe(Effect.mapError(() => unknown)),
 
   lane_step: (cmd: Carried) =>
@@ -1984,7 +2105,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
           round: cmd.round,
           ...(trace === null ? {} : { trace }),
           ...(brief === null ? {} : { brief: brief.name, hash: brief.hash }),
-          ...(picked === null ? {} : { harness: picked.harness, model: picked.model, effort: picked.effort }),
+          ...(picked === null
+            ? {}
+            : { harness: picked.harness, model: picked.model, effort: picked.effort }),
         });
         const at: At = {
           cmd,
@@ -1998,7 +2121,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
           body: first?.type === "filed" ? first.body : "",
           stages: machines,
           tell: (folder, access, slots) =>
-            brief === null || picked === null ? Effect.void : now.set({ picked, brief, slots, folder, access }),
+            brief === null || picked === null
+              ? Effect.void
+              : now.set({ picked, brief, slots, folder, access }),
         };
         return yield* bodies[cmd.step](at) as Effect.Effect<BodyEnd, Broke>;
       }).pipe(Effect.scoped);
@@ -2013,7 +2138,10 @@ const laneInterpret = ({ send, machines }: Stages) => ({
       const to = yield* Clock.currentTimeMillis;
       const keyed = yield* Ref.get(keying);
       // `carry`: what the step left, the change the lane lays on its carry, for the fold (./restart.ts).
-      const write = (outcome: Outcome, more: Pick<BodyEnd, "carry" | "failed" | "trusted" | "failure">) =>
+      const write = (
+        outcome: Outcome,
+        more: Pick<BodyEnd, "carry" | "failed" | "trusted" | "failure">,
+      ) =>
         tickets.write(cmd.number, `${run}/ended`, {
           type: "ended",
           run,
@@ -2028,7 +2156,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
           billed: spent.usd,
           listUsd,
           minutes: (to - from) / 60_000,
-          ...(picked === null ? {} : { harness: picked.harness, model: picked.model, effort: picked.effort }),
+          ...(picked === null
+            ? {}
+            : { harness: picked.harness, model: picked.model, effort: picked.effort }),
           ...(more.failed === undefined ? {} : { failed: more.failed }),
           ...(more.trusted === undefined ? {} : { trusted: more.trusted }),
           ...(more.failure === undefined ? {} : { failure: more.failure }),
@@ -2064,7 +2194,9 @@ const laneInterpret = ({ send, machines }: Stages) => ({
         yield* said(
           [
             nameOf(outcome),
-            ...(picked === null ? [] : [`${picked.model}, ${spent.input + spent.output} tokens, ${money(listUsd)}`]),
+            ...(picked === null
+              ? []
+              : [`${picked.model}, ${spent.input + spent.output} tokens, ${money(listUsd)}`]),
           ].join("  "),
         );
         // A stuck the lane ends on says so. What comes before a question says what the step found,
@@ -2110,7 +2242,9 @@ const laneKind = kind({
         // The wait's span ends tagged with the ask, what it was for, the pick and who picked: the
         // stream runs inside it. The note is a value a person typed, so it stays off.
         answerHeard(sub.deps.number, sub.deps.ask, sub.deps.picks).pipe(
-          Stream.tap((heard) => Effect.annotateCurrentSpan(answerTags({ ...heard, for: sub.deps.for }))),
+          Stream.tap((heard) =>
+            Effect.annotateCurrentSpan(answerTags({ ...heard, for: sub.deps.for })),
+          ),
           Stream.map((heard) => ({ type: "lane_answered" as const, ...heard })),
         ),
     },
@@ -2191,7 +2325,8 @@ export const laneProgram = defineProgram({
               : yield* newLane(id);
       // Copied into the lane as it starts: a machine decides with it, so a later edit cannot change a run.
       const settings = yield* Effect.result((yield* LaneWork).settings);
-      const sendBack = settings._tag === "Success" ? (settings.success.build?.send_back ?? true) : true;
+      const sendBack =
+        settings._tag === "Success" ? (settings.success.build?.send_back ?? true) : true;
       const runtime = yield* ref.start(
         { type: "start", number: n, lane: laneId, sendBack },
         { conflict: "use_existing" },
@@ -2215,13 +2350,26 @@ export const laneProgram = defineProgram({
 
         const folded = seen === null ? null : fold(seen.success);
         const at = "at" in kept ? kept.at : folded?.at;
-        const from = at === undefined ? "" : at._tag === "run" ? at.step : `${at.step}, asking ${at.for}`;
-        yield* send("step", `restart: #${n} from ${from}, which ended ${nameOf(kept.outcome)} (${kept.said})`);
+        const from =
+          at === undefined ? "" : at._tag === "run" ? at.step : `${at.step}, asking ${at.for}`;
+        yield* send(
+          "step",
+          `restart: #${n} from ${from}, which ended ${nameOf(kept.outcome)} (${kept.said})`,
+        );
         yield* runtime
-          .dispatch(folded === null ? { type: "restart" } : { type: "restart", folded, lane: laneId })
+          .dispatch(
+            folded === null ? { type: "restart" } : { type: "restart", folded, lane: laneId },
+          )
           .pipe(Effect.orDie);
-      } else if (kept?.phase === "over" && kept.outcome.kind === "stuck" && FINAL.has(kept.outcome.why)) {
-        yield* send("step", `restart: #${n} ended ${nameOf(kept.outcome)}, a person's call: ${kept.said}`);
+      } else if (
+        kept?.phase === "over" &&
+        kept.outcome.kind === "stuck" &&
+        FINAL.has(kept.outcome.why)
+      ) {
+        yield* send(
+          "step",
+          `restart: #${n} ended ${nameOf(kept.outcome)}, a person's call: ${kept.said}`,
+        );
       }
 
       const end = yield* runtime.done();

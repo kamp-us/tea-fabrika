@@ -1,6 +1,7 @@
 import { ear, HostJobs, memoryStorage, openJobs, Shell, start, tell } from "@kampus/fabrika-old";
 import { Deferred, Duration, Effect, Layer, Stream } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { codeHostOn } from "../code-host-github.ts";
 import { CodeHost } from "../services.ts";
 import { changed, HEADS, RUBRICS_WORD, recorded, recordedGh } from "../stages/review/scripted.ts";
@@ -191,7 +192,10 @@ describe("status lines: --help", () => {
       "  queue   one status line per copy, under its job in jobs",
       "  review  one status line per copy, under its job in jobs",
     ]);
-    expect(page("tally").slice(-2)).toEqual(["Machines:", "  count  one status line per copy, under its job in jobs"]);
+    expect(page("tally").slice(-2)).toEqual([
+      "Machines:",
+      "  count  one status line per copy, under its job in jobs",
+    ]);
     expect(page("say")).not.toContain("Machines:");
   });
 });

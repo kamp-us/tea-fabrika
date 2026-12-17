@@ -1,7 +1,17 @@
 // P12, fabrika/. Read the real stack and the installed provider registrations.
 // This exam fails closed on syntax it cannot follow. It does not keep a second resource list.
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { String as Str, pipe, Array as Arr, Record as Rec, Console, Effect, FileSystem, Path, Predicate } from "effect";
+import {
+  String as Str,
+  pipe,
+  Array as Arr,
+  Record as Rec,
+  Console,
+  Effect,
+  FileSystem,
+  Path,
+  Predicate,
+} from "effect";
 import { parseSync, type ModuleExportName } from "oxc-parser";
 
 type Tree = any;
@@ -23,7 +33,8 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
     return body;
   };
 
-  const source = (file: string, spec: string) => resolve(dirname(file), pipe(spec, Str.replace(/\.js$/, ".ts")));
+  const source = (file: string, spec: string) =>
+    resolve(dirname(file), pipe(spec, Str.replace(/\.js$/, ".ts")));
 
   const nodes = (node: Tree, visit: (node: Tree) => void): void => {
     if (!Predicate.isObjectOrArray(node)) {
@@ -115,7 +126,11 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
   const name = (node: ModuleExportName) => (node.type === "Identifier" ? node.name : node.value);
 
   // Follow the package's actual namespace and star exports, including aliases.
-  const exported = (file: string, path: ReadonlyArray<string>, seen = new Set<string>()): string | null => {
+  const exported = (
+    file: string,
+    path: ReadonlyArray<string>,
+    seen = new Set<string>(),
+  ): string | null => {
     const key = `${file}:${Arr.join(path, ".")}`;
 
     if (seen.has(key) || !sources.has(file)) {
@@ -149,7 +164,10 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
       if (
         path.length === 1 &&
         node.declaration?.type === "VariableDeclaration" &&
-        Arr.some(node.declaration.declarations, (d) => d.id.type === "Identifier" && d.id.name === path[0])
+        Arr.some(
+          node.declaration.declarations,
+          (d) => d.id.type === "Identifier" && d.id.name === path[0],
+        )
       ) {
         return file;
       }
@@ -159,7 +177,11 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
           continue;
         }
 
-        const found = exported(source(file, node.source.value), [name(spec.local), ...path.slice(1)], seen);
+        const found = exported(
+          source(file, node.source.value),
+          [name(spec.local), ...path.slice(1)],
+          seen,
+        );
 
         if (found !== null && found !== "") {
           return found;
@@ -177,7 +199,10 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
       if (n.type === "ImportDeclaration" && pipe(n.source.value, Str.startsWith("."))) {
         for (const s of n.specifiers) {
           if (s.type === "ImportSpecifier") {
-            result.set(s.local.name, { file: source(file, n.source.value), name: name(s.imported) });
+            result.set(s.local.name, {
+              file: source(file, n.source.value),
+              name: name(s.imported),
+            });
           }
         }
       }
@@ -186,7 +211,12 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
     return result;
   };
 
-  const sameSymbol = (file: string, symbol: string, targetFile: string, target: string): boolean => {
+  const sameSymbol = (
+    file: string,
+    symbol: string,
+    targetFile: string,
+    target: string,
+  ): boolean => {
     if (file === targetFile && symbol === target) {
       return true;
     }
@@ -260,7 +290,9 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
 
       const props = node.arguments[1]?.properties ?? [];
       dual = props.some(
-        (p: Tree) => p.key?.name === "local" && /ProviderLocal/.test(pipe(text(targetFile), Str.slice(p.start, p.end))),
+        (p: Tree) =>
+          p.key?.name === "local" &&
+          /ProviderLocal/.test(pipe(text(targetFile), Str.slice(p.start, p.end))),
       );
     });
 
@@ -317,7 +349,11 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
     };
 
     const report = (node: Tree, reason: string) =>
-      found.push({ file, line: pipe(body, Str.slice(0, node.start), Str.split("\n")).length, reason });
+      found.push({
+        file,
+        line: pipe(body, Str.slice(0, node.start), Str.split("\n")).length,
+        reason,
+      });
 
     for (const node of ast.body) {
       if (node.type === "ImportDeclaration") {
@@ -328,7 +364,10 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
         if (!["@alchemy.run/cloudflare", "alchemy", "effect"].includes(node.source.value)) {
           if (
             node.specifiers.length === 0 ||
-            Arr.some(node.specifiers, (s) => s.type !== "ImportSpecifier" || s.importKind !== "type")
+            Arr.some(
+              node.specifiers,
+              (s) => s.type !== "ImportSpecifier" || s.importKind !== "type",
+            )
           ) {
             report(node, "unsupported-case: unfollowed stack import");
           }
@@ -362,9 +401,17 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
             alchemy.add(s.local.name);
           }
 
-          if (node.source.value === "alchemy" && s.type === "ImportSpecifier" && name(s.imported) === "remote") {
+          if (
+            node.source.value === "alchemy" &&
+            s.type === "ImportSpecifier" &&
+            name(s.imported) === "remote"
+          ) {
             remote.add(s.local.name);
-          } else if (node.source.value === "alchemy" && s.type === "ImportSpecifier" && s.importKind !== "type") {
+          } else if (
+            node.source.value === "alchemy" &&
+            s.type === "ImportSpecifier" &&
+            s.importKind !== "type"
+          ) {
             report(node, "unsupported-case: named Alchemy import");
           }
         }
@@ -380,7 +427,8 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
     let total = 0;
 
     const isRemote = (callee: string | null) =>
-      callee !== null && (remote.has(callee) || Arr.some([...alchemy], (a) => callee === `${a}.remote`));
+      callee !== null &&
+      (remote.has(callee) || Arr.some([...alchemy], (a) => callee === `${a}.remote`));
 
     nodes(ast, (node) => {
       if (node.type === "VariableDeclarator") {
@@ -439,7 +487,10 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
 
         const literalKeys = (object: Tree): boolean => {
           if (object?.type !== "ObjectExpression") {
-            report(object ?? node, "unsupported-case: class-name bindings are not a literal object");
+            report(
+              object ?? node,
+              "unsupported-case: class-name bindings are not a literal object",
+            );
 
             return false;
           }
@@ -523,7 +574,8 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
             return;
           }
 
-          const bindings = env === undefined ? { type: "ObjectExpression", properties: [] } : unwrap(env.value);
+          const bindings =
+            env === undefined ? { type: "ObjectExpression", properties: [] } : unwrap(env.value);
 
           if (literalKeys(bindings)) {
             const objects = new Map<string, string>();
@@ -541,7 +593,9 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
               const imported = first === undefined ? undefined : named.get(first);
 
               const target =
-                first !== undefined && first !== "" && cloud.has(first) ? Arr.join(called.slice(1), ".") : imported;
+                first !== undefined && first !== "" && cloud.has(first)
+                  ? Arr.join(called.slice(1), ".")
+                  : imported;
 
               if (
                 value?.type === "CallExpression" &&
@@ -596,7 +650,10 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
         // A binding constructor must actually be exported as such by the installed package.
         const declaration = text(owner);
 
-        if (!/DurableObject|WorkerLoader/.test(symbol) || !pipe(declaration, Str.includes(symbol))) {
+        if (
+          !/DurableObject|WorkerLoader/.test(symbol) ||
+          !pipe(declaration, Str.includes(symbol))
+        ) {
           report(node, `unsupported-case: Cloudflare.${Arr.join(parts, ".")}`);
         }
       }
@@ -616,17 +673,27 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
         return;
       }
 
-      if (node.type === "ImportDeclaration" || node.type === "TSTypeQuery" || node.type === "TSTypeReference") {
+      if (
+        node.type === "ImportDeclaration" ||
+        node.type === "TSTypeQuery" ||
+        node.type === "TSTypeReference"
+      ) {
         return;
       }
 
-      if (node.type === "ImportExpression" || (node.type === "CallExpression" && member(node.callee) === "require")) {
+      if (
+        node.type === "ImportExpression" ||
+        (node.type === "CallExpression" && member(node.callee) === "require")
+      ) {
         report(node, "unsupported-case: dynamic stack import");
       }
 
       if (
         node.type === "Identifier" &&
-        (cloud.has(node.name) || named.has(node.name) || alchemy.has(node.name) || remote.has(node.name)) &&
+        (cloud.has(node.name) ||
+          named.has(node.name) ||
+          alchemy.has(node.name) ||
+          remote.has(node.name)) &&
         !checkedRoots.has(node)
       ) {
         report(node, "unsupported-case: escaped resource or remote reference");
@@ -677,7 +744,9 @@ const makeScanner = (path: Path.Path, CF: string, sources: ReadonlyMap<string, s
 export const scanner = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const installed = yield* path.fromFileUrl(new URL(import.meta.resolve("@alchemy.run/cloudflare")));
+  const installed = yield* path.fromFileUrl(
+    new URL(import.meta.resolve("@alchemy.run/cloudflare")),
+  );
   const CF = path.resolve(path.dirname(installed), "../src");
   const sources = new Map<string, string>();
 
@@ -696,7 +765,12 @@ const lint = Effect.fnUntraced(function* (file: string) {
   const path = yield* Path.Path;
 
   const contract = yield* fs
-    .readFileString(path.resolve(import.meta.dirname, "../../../../packages/libfabrika/src/cloudflare/objects.ts"))
+    .readFileString(
+      path.resolve(
+        import.meta.dirname,
+        "../../../../packages/libfabrika/src/cloudflare/objects.ts",
+      ),
+    )
     .pipe(Effect.orElseSucceed(() => undefined));
 
   const findings = scan(file, yield* fs.readFileString(file), contract);
@@ -714,7 +788,9 @@ if (import.meta.main) {
   NodeRuntime.runMain(
     Effect.gen(function* () {
       const path = yield* Path.Path;
-      process.exitCode = yield* lint(process.argv[2] ?? path.resolve(import.meta.dirname, "../../alchemy.run.ts"));
+      process.exitCode = yield* lint(
+        process.argv[2] ?? path.resolve(import.meta.dirname, "../../alchemy.run.ts"),
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 }

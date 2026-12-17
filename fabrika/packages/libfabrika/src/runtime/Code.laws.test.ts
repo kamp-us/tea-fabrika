@@ -23,9 +23,9 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
-
 import * as fc from "fast-check";
 import { expectTypeOf } from "vitest";
+
 import type { ProgramName } from "../packs/ProgramName.ts";
 import * as Code from "./Code.ts";
 
@@ -66,16 +66,22 @@ type From = "watch" | "deploy" | "boot" | "restart" | "open";
 
 type Selection = { readonly hash: string; readonly load: string };
 
-expectTypeOf<Omit<(typeof Code.CodeEvent.cases)["code.loaded"]["Type"], "_tag">>().toEqualTypeOf<Loaded>();
+expectTypeOf<
+  Omit<(typeof Code.CodeEvent.cases)["code.loaded"]["Type"], "_tag">
+>().toEqualTypeOf<Loaded>();
 
 expectTypeOf<typeof Code.From.Type>().toEqualTypeOf<From>();
 
 expectTypeOf<Model[string]>().toEqualTypeOf<Selection>();
 
 // L20 (type): both code facts take a program's qualified name; `code.failed`'s reason is closed.
-expectTypeOf<(typeof Code.CodeEvent.cases)["code.loaded"]["Type"]["program"]>().toEqualTypeOf<ProgramName>();
+expectTypeOf<
+  (typeof Code.CodeEvent.cases)["code.loaded"]["Type"]["program"]
+>().toEqualTypeOf<ProgramName>();
 
-expectTypeOf<(typeof Code.CodeEvent.cases)["code.failed"]["Type"]["program"]>().toEqualTypeOf<ProgramName>();
+expectTypeOf<
+  (typeof Code.CodeEvent.cases)["code.failed"]["Type"]["program"]
+>().toEqualTypeOf<ProgramName>();
 
 expectTypeOf<(typeof Code.CodeEvent.cases)["code.failed"]["Type"]["reason"]>().toEqualTypeOf<
   "bundle" | "compiler" | "load" | "name" | "too_large"
@@ -94,9 +100,12 @@ const step = (model: Model, msg: Msg): readonly [Model, ReadonlyArray<Cmd>] => {
 /** The selection as stored: encoded to JSON text, then decoded back from that text. */
 const Stored = Schema.fromJsonString(Code.Selected);
 
-const roundTrip = (model: Model): Model => Schema.decodeUnknownSync(Stored)(Schema.encodeSync(Stored)(model));
+const roundTrip = (model: Model): Model =>
+  Schema.decodeUnknownSync(Stored)(Schema.encodeSync(Stored)(model));
 
-const hashes = fc.uint8Array({ minLength: 32, maxLength: 32 }).map((b) => Buffer.from(b).toString("hex"));
+const hashes = fc
+  .uint8Array({ minLength: 32, maxLength: 32 })
+  .map((b) => Buffer.from(b).toString("hex"));
 
 const names = fc.stringMatching(/^[a-z_][a-z0-9-]{0,7}\/[a-z_][a-z0-9-]{0,7}$/);
 
@@ -111,7 +120,10 @@ const Cell = fc.record({
 
 type Cell = typeof Cell extends fc.Arbitrary<infer A> ? A : never;
 
-const tapes = fc.tuple(fc.uniqueArray(names, { minLength: 1, maxLength: 4 }), fc.array(Cell, { maxLength: 60 }));
+const tapes = fc.tuple(
+  fc.uniqueArray(names, { minLength: 1, maxLength: 4 }),
+  fc.array(Cell, { maxLength: 60 }),
+);
 
 /** What the walk knows from its own moves only. */
 type World = {
@@ -141,7 +153,12 @@ const nth = <A>(items: ReadonlyArray<A>, i: number): A => {
 };
 
 /** The moves possible from the walk's current selection and ledger. */
-const moves = (w: World, programs: ReadonlyArray<string>, cell: Cell, n: number): ReadonlyArray<Move> => {
+const moves = (
+  w: World,
+  programs: ReadonlyArray<string>,
+  cell: Cell,
+  n: number,
+): ReadonlyArray<Move> => {
   const program = nth(programs, cell.pick);
   const fresh = `install_${n}`;
 
@@ -157,7 +174,13 @@ const moves = (w: World, programs: ReadonlyArray<string>, cell: Cell, n: number)
   if (earlier.length > 0) {
     options.push({
       name: "checked_earlier",
-      msg: { ...Tag.cases.checked.make({}), id: fresh, program, hash: nth(earlier, cell.pick), from: cell.from },
+      msg: {
+        ...Tag.cases.checked.make({}),
+        id: fresh,
+        program,
+        hash: nth(earlier, cell.pick),
+        from: cell.from,
+      },
     });
   }
 
@@ -174,7 +197,10 @@ const moves = (w: World, programs: ReadonlyArray<string>, cell: Cell, n: number)
   if (w.ids.length > 0) {
     // A repeated install: the same id, program and hash the watcher sent before.
     const again = nth(w.ids, cell.pick);
-    options.push({ name: "checked_repeat", msg: { ...Tag.cases.checked.make({}), ...again, from: cell.from } });
+    options.push({
+      name: "checked_repeat",
+      msg: { ...Tag.cases.checked.make({}), ...again, from: cell.from },
+    });
   }
 
   if (w.ledger.length > 0) {
@@ -276,7 +302,9 @@ describe("P15 slice 1: the brain's code per program", () => {
             // A repeated install id names the same entry, so the ledger appends it once.
             const appendId = String(append?.id);
             const prior = w.appendIds.get(id);
-            expect(prior ?? appendId, "a repeated install id asks for the same entry").toBe(appendId);
+            expect(prior ?? appendId, "a repeated install id asks for the same entry").toBe(
+              appendId,
+            );
 
             for (const [other, value] of w.appendIds) {
               if (other !== id) {
@@ -306,7 +334,15 @@ describe("P15 slice 1: the brain's code per program", () => {
       { seed: SEED, numRuns: RUNS },
     );
 
-    for (const name of ["same", "first", "was", "loaded", "checked_repeat", "checked_earlier", "checked_selected"]) {
+    for (const name of [
+      "same",
+      "first",
+      "was",
+      "loaded",
+      "checked_repeat",
+      "checked_earlier",
+      "checked_selected",
+    ]) {
       expect(seen.has(name), `the walk reaches ${name}`).toBe(true);
     }
   });

@@ -10,6 +10,7 @@ import {
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import type { MsgOf } from "../program/program.ts";
 import { memoryStorage } from "../program/storage.ts";
 import { openJobs, TABLE } from "./host-jobs.ts";
@@ -43,7 +44,9 @@ const writer = fc.constantFrom("agent:claude for:github:7", "user:github:7", nul
 const table: MsgArbitraryTable<Msg> = {
   began: arbRecordMsg("began", {
     text: fc.constantFrom("counter", "seq --to 3 | say", "counter &"),
-    stages: fc.tuple(stage, fc.array(stage, { maxLength: 2 })).map(([first, rest]) => [first, ...rest] as const),
+    stages: fc
+      .tuple(stage, fc.array(stage, { maxLength: 2 }))
+      .map(([first, rest]) => [first, ...rest] as const),
     background: fc.boolean(),
     owner,
     by: writer,
@@ -128,10 +131,13 @@ const KEPT: Jobs = {
 
 // ---------------------------------------------------------------- never wrong
 
-const numbersOnce = everyStep("no two jobs have the same number, and every number is 1 or more", ({ next }) => {
-  const ns = next.jobs.map((job) => job.n);
-  return new Set(ns).size === ns.length && ns.every((at) => at >= 1);
-});
+const numbersOnce = everyStep(
+  "no two jobs have the same number, and every number is 1 or more",
+  ({ next }) => {
+    const ns = next.jobs.map((job) => job.n);
+    return new Set(ns).size === ns.length && ns.every((at) => at >= 1);
+  },
+);
 
 const numbered = everyStep(
   "a line that begins is a new job at the end, running, numbered the table's next, and next goes up by one; nothing else changes, and no other Msg moves next",
@@ -150,7 +156,10 @@ const numbered = everyStep(
       by: msg.by,
       stop: null,
     };
-    return next.next === prev.next + 1 && JSON.stringify(next.jobs) === JSON.stringify([...prev.jobs, made]);
+    return (
+      next.next === prev.next + 1 &&
+      JSON.stringify(next.jobs) === JSON.stringify([...prev.jobs, made])
+    );
   },
 );
 
@@ -242,7 +251,12 @@ const ownerByAsk = everyStep(
         return true;
       }
 
-      return msg.type === "attached" && msg.n === job.n && job.state === "detached" && now.owner === msg.owner;
+      return (
+        msg.type === "attached" &&
+        msg.n === job.n &&
+        job.state === "detached" &&
+        now.owner === msg.owner
+      );
     }),
 );
 
@@ -294,7 +308,9 @@ const lastEndLeaves = everyStep(
 const dropLeaves = everyStep(
   "a detached job that is dropped leaves the table",
   ({ prev, msg, next }) =>
-    msg.type !== "dropped" || byNumber(prev, msg.n)?.state !== "detached" || byNumber(next, msg.n) === undefined,
+    msg.type !== "dropped" ||
+    byNumber(prev, msg.n)?.state !== "detached" ||
+    byNumber(next, msg.n) === undefined,
 );
 
 const keptComesBack: Law = {
@@ -393,7 +409,8 @@ const PLANTS = {
   endsDetached: plant({
     stage_ended: (s, m) => {
       const [next] = real.stage_ended(s, m);
-      const mark = (job: Job): Job => (job.state !== "detached" ? job : { ...job, stages: endedIn(job.stages, m.run) });
+      const mark = (job: Job): Job =>
+        job.state !== "detached" ? job : { ...job, stages: endedIn(job.stages, m.run) };
       return [{ ...next, jobs: next.jobs.map(mark) }, []];
     },
   }),
@@ -402,7 +419,9 @@ const PLANTS = {
     stage_ended: (s, m) => [
       {
         ...s,
-        jobs: s.jobs.filter((job) => job.state !== "running" || !job.stages.some((st) => st.run === m.run)),
+        jobs: s.jobs.filter(
+          (job) => job.state !== "running" || !job.stages.some((st) => st.run === m.run),
+        ),
       },
       [],
     ],
@@ -416,7 +435,9 @@ const PLANTS = {
     stage_ended: (s, m) => [
       {
         ...s,
-        jobs: s.jobs.map((job) => (job.state !== "running" ? job : { ...job, stages: endedIn(job.stages, m.run) })),
+        jobs: s.jobs.map((job) =>
+          job.state !== "running" ? job : { ...job, stages: endedIn(job.stages, m.run) },
+        ),
       },
       [],
     ],
@@ -428,7 +449,9 @@ const PLANTS = {
       return [
         {
           ...next,
-          jobs: next.jobs.map((job) => (job.state === "detached" ? { ...job, background: false } : job)),
+          jobs: next.jobs.map((job) =>
+            job.state === "detached" ? { ...job, background: false } : job,
+          ),
         },
         [],
       ];
@@ -491,7 +514,9 @@ describe("the job table's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       // A number given twice muddles every law that finds a job by its number.
       countsForNumbers: [
@@ -548,17 +573,22 @@ const keptTable: MsgArbitraryTable<Msg> = {
   ...table,
   began: arbRecordMsg("began", {
     text: fc.constantFrom("counter", "seq --to 3 | say", "counter &"),
-    stages: fc.tuple(flagged, fc.array(flagged, { maxLength: 2 })).map(([first, rest]) => [first, ...rest] as const),
+    stages: fc
+      .tuple(flagged, fc.array(flagged, { maxLength: 2 }))
+      .map(([first, rest]) => [first, ...rest] as const),
     background: fc.boolean(),
     owner,
     by: writer,
   }),
 };
 
-const keptLists = fc.array(arbMsg(keptTable, { weights: { began: 3, stage_ended: 4, detached: 1 } }), {
-  maxLength: 40,
-  size: "max",
-});
+const keptLists = fc.array(
+  arbMsg(keptTable, { weights: { began: 3, stage_ended: 4, detached: 1 } }),
+  {
+    maxLength: 40,
+    size: "max",
+  },
+);
 
 /** Every table `machine` reaches from `loaded`, saved where tsh keeps it, through `Jobs`, and loaded back. */
 const keepsEvery = (machine: Machine, loaded: Jobs | null, runs = 150) =>
@@ -598,7 +628,9 @@ describe("the job table is kept", () => {
       Effect.gen(function* () {
         const storage = memoryStorage();
         const home = yield* storage.open(TABLE.run, null);
-        yield* Effect.promise(() => home.store(TABLE.machine, TABLE.key, Older).save({ jobs: KEPT.jobs }));
+        yield* Effect.promise(() =>
+          home.store(TABLE.machine, TABLE.key, Older).save({ jobs: KEPT.jobs }),
+        );
         const host = yield* openJobs(storage);
         yield* host.table.dispatch({
           type: "began",

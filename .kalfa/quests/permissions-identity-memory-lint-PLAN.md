@@ -156,15 +156,15 @@ All lint, planted by hand in new, untracked files and removed before the commit,
 existing file, so `kalfa/identity` source is never touched, even for a moment. Generated inputs do not fit: the input
 is a fixed list of import forms, and the list below names each one.
 
-| Law | Kind | Inputs | Plant (turns it red) | File |
-| --- | --- | --- | --- | --- |
-| N1. A product file that imports `@kalfa/permissions/memory` or `@kalfa/identity/memory`, in any form, fails lint | lint | (a) to (f), for each of the two names, in `kalfa/ci/src/Plant.ts` | delete either new `paths` entry: that name's six lines pass | `.oxlintrc.json` |
-| N2. A product file that imports permissions' `MemoryStore` by a path from outside its folder fails lint | lint | (g) | delete the `permissions/src/MemoryStore` pattern: (g) passes | `.oxlintrc.json` |
-| N3. A product file that imports `MemoryLog` by any relative path fails lint, inside identity or out | lint | (h) | delete the `MemoryLog` pattern: (h) passes; anchor it as `(^|/)identity/src/MemoryLog...`: (h)'s two in-package lines pass | `.oxlintrc.json` |
-| N4. Secrets' memory store is untouched | lint | (j) green | write the permissions pattern as the name alone, `(^|/)MemoryStore(\.[cm]?[jt]s)?$`: (j)'s relative line goes red | `.oxlintrc.json` |
-| N5. Test files may still import both | lint | (k), the 6 real test imports | delete the import test override: the 6 go red (with PR 2828's 9) | `.oxlintrc.json` |
-| N6. Every test file kind is covered for the new names too | lint | (l) green | drop any one glob from the import test override: (l)'s file of that kind goes red | `.oxlintrc.json` |
-| N7. Nothing else in the file moves | lint | the file at head | `git diff .oxlintrc.json` shows only the four new entries; `pnpm lint` green | `.oxlintrc.json` |
+| Law                                                                                                              | Kind | Inputs                                                            | Plant (turns it red)                                                              | File                                                          |
+| ---------------------------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| N1. A product file that imports `@kalfa/permissions/memory` or `@kalfa/identity/memory`, in any form, fails lint | lint | (a) to (f), for each of the two names, in `kalfa/ci/src/Plant.ts` | delete either new `paths` entry: that name's six lines pass                       | `.oxlintrc.json`                                              |
+| N2. A product file that imports permissions' `MemoryStore` by a path from outside its folder fails lint          | lint | (g)                                                               | delete the `permissions/src/MemoryStore` pattern: (g) passes                      | `.oxlintrc.json`                                              |
+| N3. A product file that imports `MemoryLog` by any relative path fails lint, inside identity or out              | lint | (h)                                                               | delete the `MemoryLog` pattern: (h) passes; anchor it as `(^                      | /)identity/src/MemoryLog...`: (h)'s two in-package lines pass | `.oxlintrc.json` |
+| N4. Secrets' memory store is untouched                                                                           | lint | (j) green                                                         | write the permissions pattern as the name alone, `(^                              | /)MemoryStore(\.[cm]?[jt]s)?$`: (j)'s relative line goes red  | `.oxlintrc.json` |
+| N5. Test files may still import both                                                                             | lint | (k), the 6 real test imports                                      | delete the import test override: the 6 go red (with PR 2828's 9)                  | `.oxlintrc.json`                                              |
+| N6. Every test file kind is covered for the new names too                                                        | lint | (l) green                                                         | drop any one glob from the import test override: (l)'s file of that kind goes red | `.oxlintrc.json`                                              |
+| N7. Nothing else in the file moves                                                                               | lint | the file at head                                                  | `git diff .oxlintrc.json` shows only the four new entries; `pnpm lint` green      | `.oxlintrc.json`                                              |
 
 ## Generators
 
@@ -188,10 +188,10 @@ Fixed inputs, each a one-line new file, written and deleted by hand.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.oxlintrc.json` | two `paths` entries, two `patterns` entries, one comment line | about 20 (config) |
-| `.kalfa/quests/permissions-identity-memory-lint-PLAN.md` | this plan | 0 (prose) |
+| File                                                     | Change                                                        | Product lines expected |
+| -------------------------------------------------------- | ------------------------------------------------------------- | ---------------------- |
+| `.oxlintrc.json`                                         | two `paths` entries, two `patterns` entries, one comment line | about 20 (config)      |
+| `.kalfa/quests/permissions-identity-memory-lint-PLAN.md` | this plan                                                     | 0 (prose)              |
 
 ## Size
 

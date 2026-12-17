@@ -53,6 +53,7 @@ import {
   String as Str,
 } from "effect";
 import { TestClock } from "effect/testing";
+
 import { handlers } from "../handlers.ts";
 import type * as Mail from "../Mail.ts";
 import { merger } from "../Merger.ts";
@@ -74,7 +75,10 @@ const BUILD = "queue-laws";
 
 const TRACE = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-const owner = Writer.cases.person.make({ key: "SHA256:law", for: "person_01m6v5270hf3c8x2q7w9z4k5mn" });
+const owner = Writer.cases.person.make({
+  key: "SHA256:law",
+  for: "person_01m6v5270hf3c8x2q7w9z4k5mn",
+});
 
 /** The process manager's own caller: the brain registered every name, so its fold answers them. */
 const brain = Owner.cases.brain.make({});
@@ -96,13 +100,18 @@ const moved = CodeHostTest.commit(Str.repeat(40)("c"));
 const settings = Effect.runSync(
   Settings.all.parse(
     ConfigProvider.fromUnknown({
-      queue: { checks: { rows: [{ name: "check" }], docs: [{ name: "check" }], code: [{ name: "check" }] } },
+      queue: {
+        checks: { rows: [{ name: "check" }], docs: [{ name: "check" }], code: [{ name: "check" }] },
+      },
       merger: { poll: 1, wait: 1, backoff: 4 },
     }),
   ),
 );
 
-const programs = { "pipeline/queue": queue({ name: NAME, settings }), "pipeline/merger": merger(settings) };
+const programs = {
+  "pipeline/queue": queue({ name: NAME, settings }),
+  "pipeline/merger": merger(settings),
+};
 
 const stores = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -117,7 +126,9 @@ const stores = Effect.gen(function* () {
       return;
     }
 
-    const db = yield* TestDatabase.make(path.join(folder, `${encodeURIComponent(part)}.db`)).pipe(Scope.provide(scope));
+    const db = yield* TestDatabase.make(path.join(folder, `${encodeURIComponent(part)}.db`)).pipe(
+      Scope.provide(scope),
+    );
     held.set(part, nodeSql(db));
   });
 
@@ -193,7 +204,11 @@ const stores = Effect.gen(function* () {
 
 type Store = Effect.Success<typeof stores>;
 
-type Services = CiTest.Control | CodeHostTest.Control | CodeHost | import("@kampus/libfabrika/ci/Ci").Ci;
+type Services =
+  | CiTest.Control
+  | CodeHostTest.Control
+  | CodeHost
+  | import("@kampus/libfabrika/ci/Ci").Ci;
 
 const life = Effect.fnUntraced(function* (
   store: Store,
@@ -211,7 +226,10 @@ const life = Effect.fnUntraced(function* (
     {
       by: from.by,
       owner: brain,
-      recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000099" }),
+      recipient: Recipient.cases.client.make({
+        client: "brain",
+        session: "process_0000000000e008000000000099",
+      }),
     },
     ids,
   );
@@ -245,11 +263,17 @@ const life = Effect.fnUntraced(function* (
   ];
 
   for (const [name, program] of registrations) {
-    const known = yield* ProcessManager.use((p) => p.status(name)).pipe(Effect.provide(context), Effect.result);
+    const known = yield* ProcessManager.use((p) => p.status(name)).pipe(
+      Effect.provide(context),
+      Effect.result,
+    );
 
     if (Result.isFailure(known)) {
       yield* ProcessManager.use((p) =>
-        p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }), from),
+        p.start(
+          Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }),
+          from,
+        ),
       ).pipe(Effect.provide(context));
     }
   }
@@ -302,7 +326,10 @@ const life = Effect.fnUntraced(function* (
     const built = yield* Layer.buildWithScope(
       ProgramRunner.layer(
         { id: pid, name, program: status.state.code.program, build: BUILD, owner },
-        { recovery: { sql: store.sql(`recovery:${pid}`), name, capacity: 1024 ** 3 }, chunk: mailChunk.default },
+        {
+          recovery: { sql: store.sql(`recovery:${pid}`), name, capacity: 1024 ** 3 },
+          chunk: mailChunk.default,
+        },
       ).pipe(Layer.provide(own)),
       scope,
     );
@@ -371,10 +398,14 @@ const open = Effect.fnUntraced(function* (
   }
 
   let serial = 0;
-  const ids = Effect.sync(() => `process_0000000000e008${Str.padStart(12, "0")((++serial).toString(16))}`);
+  const ids = Effect.sync(
+    () => `process_0000000000e008${Str.padStart(12, "0")((++serial).toString(16))}`,
+  );
   let scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-  const grants: Array<typeof StartGrant.Type> = [{ source: "pipeline/queue", to: "pipeline/merger" }];
+  const grants: Array<typeof StartGrant.Type> = [
+    { source: "pipeline/queue", to: "pipeline/merger" },
+  ];
   let current = yield* life(store, wrapped, ids, scope, grants);
   let letter = 0;
 
@@ -387,7 +418,9 @@ const open = Effect.fnUntraced(function* (
     return yield* runner.msg({
       id: `incoming:${n}`,
       envelope: {
-        id: Schema.decodeSync(InputId)(`input_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`),
+        id: Schema.decodeSync(InputId)(
+          `input_0000000000e008${Str.padStart(12, "0")(n.toString(16))}`,
+        ),
         by: owner,
         arrivedAt: n,
         input,
@@ -405,7 +438,10 @@ const open = Effect.fnUntraced(function* (
 
     const registrations = Arr.map(
       Arr.filter(rows, (row) => row._tag === "registered"),
-      (row) => Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, program: Schema.String }))(row.body),
+      (row) =>
+        Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, program: Schema.String }))(
+          row.body,
+        ),
     );
 
     const processes = yield* ProcessManager;
@@ -414,13 +450,17 @@ const open = Effect.fnUntraced(function* (
       tx.transact((turn) => {
         const table = processes.table(turn);
 
-        return Arr.map(registrations, (entry) => ({ entry, status: table.status(entry.name, brain) }));
+        return Arr.map(registrations, (entry) => ({
+          entry,
+          status: table.status(entry.name, brain),
+        }));
       }),
     );
 
     return yield* Effect.forEach(
       answers,
-      ({ entry, status }) => Effect.fromResult(status).pipe(Effect.map((found) => ({ ...entry, state: found.state }))),
+      ({ entry, status }) =>
+        Effect.fromResult(status).pipe(Effect.map((found) => ({ ...entry, state: found.state }))),
       { concurrency: 1 },
     );
   });
@@ -454,7 +494,11 @@ const open = Effect.fnUntraced(function* (
           yield* store.connect(`model:${i.state.process}`);
 
           return yield* ProcessStore.use((s) => s.load).pipe(
-            Effect.provide(ProcessStore.layer(store.sql(`model:${i.state.process}`), { process: i.state.process })),
+            Effect.provide(
+              ProcessStore.layer(store.sql(`model:${i.state.process}`), {
+                process: i.state.process,
+              }),
+            ),
             Effect.provide(current.context),
           );
         }),
@@ -466,13 +510,17 @@ const open = Effect.fnUntraced(function* (
 
     const checkpoint = yield* ProcessStore.use((s) => s.load).pipe(
       Effect.provide(
-        ProcessStore.layer(store.sql(`model:${queueInfo.state.process}`), { process: queueInfo.state.process }),
+        ProcessStore.layer(store.sql(`model:${queueInfo.state.process}`), {
+          process: queueInfo.state.process,
+        }),
       ),
       Effect.provide(current.context),
     );
 
     const model =
-      checkpoint === null ? null : Schema.decodeSync(programs["pipeline/queue"].state.schema)(checkpoint.saved.model);
+      checkpoint === null
+        ? null
+        : Schema.decodeSync(programs["pipeline/queue"].state.schema)(checkpoint.saved.model);
 
     return {
       model,
@@ -491,16 +539,22 @@ const open = Effect.fnUntraced(function* (
 
   const notify = Effect.fnUntraced(function* (name: string) {
     const runner = yield* current.runner(name);
-    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(Effect.provide(current.context));
+    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(
+      Effect.provide(current.context),
+    );
 
     const checkpoint = yield* ProcessStore.use((s) => s.load).pipe(
-      Effect.provide(ProcessStore.layer(store.sql(`model:${status.state.process}`), { process: status.state.process })),
+      Effect.provide(
+        ProcessStore.layer(store.sql(`model:${status.state.process}`), {
+          process: status.state.process,
+        }),
+      ),
       Effect.provide(current.context),
     );
 
-    const incoming = yield* Mailbox.use((m) => Stream.runHead(m.read(name, checkpoint?.saved.after ?? 0))).pipe(
-      Effect.provide(current.context),
-    );
+    const incoming = yield* Mailbox.use((m) =>
+      Stream.runHead(m.read(name, checkpoint?.saved.after ?? 0)),
+    ).pipe(Effect.provide(current.context));
 
     if (Option.isSome(incoming)) {
       yield* runner.mailed;
@@ -511,7 +565,10 @@ const open = Effect.fnUntraced(function* (
     yield* notify(NAME);
     const info = yield* statuses.pipe(Effect.provide(current.context));
 
-    for (const child of Arr.filter(info, (i) => i.program === "pipeline/merger" && i.state._tag === "live")) {
+    for (const child of Arr.filter(
+      info,
+      (i) => i.program === "pipeline/merger" && i.state._tag === "live",
+    )) {
       yield* notify(child.name);
     }
 

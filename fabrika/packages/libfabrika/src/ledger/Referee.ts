@@ -4,6 +4,7 @@
  */
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
+
 import type { Rev } from "../Rev.ts";
 import type { LedgerError } from "./Ledger.ts";
 import type { Appended, Entry, Waited } from "./Log.ts";
@@ -47,13 +48,25 @@ export class Referee extends Context.Service<
      * Checks the line, then decides and writes it in one atomic step. A line that fails a check is
      * answered `refused`, never written.
      */
-    readonly append: (stream: string, id: string, line: unknown) => Effect.Effect<Appended, LedgerError>;
+    readonly append: (
+      stream: string,
+      id: string,
+      line: unknown,
+    ) => Effect.Effect<Appended, LedgerError>;
     /** One page: at most `PAGE` of the stream's entries past `after`, oldest first. */
-    readonly read: (stream: string, after: Rev, reader: string) => Effect.Effect<ReadonlyArray<Entry>, LedgerError>;
+    readonly read: (
+      stream: string,
+      after: Rev,
+      reader: string,
+    ) => Effect.Effect<ReadonlyArray<Entry>, LedgerError>;
     /**
      * Answers at once. `parked` leaves a ring for `reader`, which the next append to the stream
      * takes out and rings once.
      */
-    readonly wait: (stream: string, after: Rev, reader: string) => Effect.Effect<Waited, LedgerError>;
+    readonly wait: (
+      stream: string,
+      after: Rev,
+      reader: string,
+    ) => Effect.Effect<Waited, LedgerError>;
   }
 >()("@kampus/libfabrika/ledger/Referee") {}

@@ -4,6 +4,7 @@ import * as Snapshot from "@kalfa/config/Snapshot";
 import { ByteSize, Effect, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { expectTypeOf } from "vitest";
+
 import { Appended } from "../ledger/Log.ts";
 import { Selection } from "../ledger/Referee.ts";
 import { Writer } from "../ledger/WritePolicy.ts";
@@ -28,7 +29,10 @@ const defaults = Effect.fnUntraced(function* (writes = 13_760, bytes = 1_000_000
     flags: Sources.flags({}),
     env: Sources.env({}),
     repo: Sources.file("repo.toml", empty),
-    person: Sources.file("person.toml", { value: { limits: { writes, storage: `${bytes} B` } }, spans: [] }),
+    person: Sources.file("person.toml", {
+      value: { limits: { writes, storage: `${bytes} B` } },
+      spans: [],
+    }),
   });
 
   return yield* Snapshot.make(Declarations.all, resolved);
@@ -40,7 +44,9 @@ describe("P34c typed quota boundaries", () => {
     { word: Schema.String },
     ({ word }) => {
       const refused = Appended.cases.refused.make({ reason: "quota" });
-      expectTypeOf<typeof refused.reason>().toEqualTypeOf<typeof Appended.cases.refused.Type.reason>();
+      expectTypeOf<typeof refused.reason>().toEqualTypeOf<
+        typeof Appended.cases.refused.Type.reason
+      >();
       expectTypeOf<QuotasError["reason"]["_tag"]>().toEqualTypeOf<
         "Exceeded" | "RecoveryReserveExhausted" | "Storage" | "BadRow"
       >();
@@ -49,16 +55,29 @@ describe("P34c typed quota boundaries", () => {
       const codec = Schema.fromJsonString(Appended);
       expect(Schema.decodeSync(codec)(Schema.encodeSync(codec)(refused))).toEqual(refused);
       const commit = CommitReply.cases.ok.make({ value: refused });
-      expect(Schema.decodeSync(Schema.fromJsonString(CommitReply))(JSON.stringify(commit))).toEqual(commit);
+      expect(Schema.decodeSync(Schema.fromJsonString(CommitReply))(JSON.stringify(commit))).toEqual(
+        commit,
+      );
       const mail = MailReplies.cases.refused.make({ reason: "quota" });
-      expect(Schema.decodeSync(Schema.fromJsonString(MailReplies))(JSON.stringify(mail))).toEqual(mail);
+      expect(Schema.decodeSync(Schema.fromJsonString(MailReplies))(JSON.stringify(mail))).toEqual(
+        mail,
+      );
 
       if (
-        !["bad_line", "bad_parent", "bad_trace", "seen_ahead", "id_reused", "too_big", "forbidden", "quota"].includes(
-          word,
-        )
+        ![
+          "bad_line",
+          "bad_parent",
+          "bad_trace",
+          "seen_ahead",
+          "id_reused",
+          "too_big",
+          "forbidden",
+          "quota",
+        ].includes(word)
       ) {
-        expect(Schema.decodeUnknownResult(Appended)({ ...refused, reason: word })._tag).toBe("Failure");
+        expect(Schema.decodeUnknownResult(Appended)({ ...refused, reason: word })._tag).toBe(
+          "Failure",
+        );
       }
 
       expect(Schema.is(MailRefusal)("quota")).toBe(true);
@@ -74,7 +93,9 @@ describe("P34c typed quota boundaries", () => {
     ({ word, pos }) => {
       expectTypeOf<Writer["_tag"]>().toEqualTypeOf<"runtime" | "own">();
       expectTypeOf<Selection["_tag"]>().toEqualTypeOf<"all" | "stream" | "entry">();
-      const writer = (pos % 2 === 0 ? Writer.cases.runtime : Writer.cases.own).make({ process: word });
+      const writer = (pos % 2 === 0 ? Writer.cases.runtime : Writer.cases.own).make({
+        process: word,
+      });
       const writers = Schema.fromJsonString(Writer);
       expect(Schema.decodeSync(writers)(Schema.encodeSync(writers)(writer))).toEqual(writer);
       // A value that names both cases, or neither, is no writer.
@@ -107,10 +128,19 @@ describe("P34c typed quota boundaries", () => {
           const path = paths[cell.pick % paths.length]!;
           const missing = { ...saved, values: { ...saved.values } };
           delete missing.values[path];
-          expect(yield* Effect.result(QuotaSettings.read(missing))).toMatchObject({ _tag: "Failure" });
-          const corrupted = { ...saved, values: { ...saved.values, [path]: { invalid: cell.bytes } } };
-          expect(yield* Effect.result(QuotaSettings.read(corrupted))).toMatchObject({ _tag: "Failure" });
-          expect(yield* Effect.result(QuotaSettings.read(undefined))).toMatchObject({ _tag: "Failure" });
+          expect(yield* Effect.result(QuotaSettings.read(missing))).toMatchObject({
+            _tag: "Failure",
+          });
+          const corrupted = {
+            ...saved,
+            values: { ...saved.values, [path]: { invalid: cell.bytes } },
+          };
+          expect(yield* Effect.result(QuotaSettings.read(corrupted))).toMatchObject({
+            _tag: "Failure",
+          });
+          expect(yield* Effect.result(QuotaSettings.read(undefined))).toMatchObject({
+            _tag: "Failure",
+          });
         }
       }).pipe(Effect.provide(Digest.layerWebCrypto)),
     { arbitrary: { seed: 119120, runs: 100 } },

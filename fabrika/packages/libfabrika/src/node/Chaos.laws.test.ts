@@ -3,6 +3,7 @@ import { applyCell } from "@demlik/tea";
 import { expect, it } from "@effect/vitest";
 import * as Arbitrary from "effect/Arbitrary";
 import * as Schema from "effect/Schema";
+
 import { syncTest } from "../Testing.ts";
 import * as StepFaultTest from "./stepFault.test-support.ts";
 

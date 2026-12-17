@@ -1,4 +1,5 @@
 import { readlinkSync, symlinkSync } from "node:fs"; // edge: Effect's FileSystem takes and gives a link's target as text, and a target that is not valid UTF-8 needs bytes
+
 // P19 fabrika/. Scoped real disk, controlled process edge. This never executes launchctl or plutil.
 import { NodeServices } from "@effect/platform-node";
 import * as Arr from "effect/Array";
@@ -295,7 +296,10 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
       yield* Effect.sync(() => symlinkSync(Buffer.from(entry.target), staged));
 
       // A file system that refuses these bytes throws above. One that changes them stops here.
-      if (Arr.join(Arr.map(yield* linkBytes(staged), String), ",") !== Arr.join(Arr.map(entry.target, String), ",")) {
+      if (
+        Arr.join(Arr.map(yield* linkBytes(staged), String), ",") !==
+        Arr.join(Arr.map(entry.target, String), ",")
+      ) {
         return yield* Effect.die("this file system did not keep the link's target bytes");
       }
     } else if (entry._tag === "file" || entry._tag === "private" || entry._tag === "copy") {
@@ -363,7 +367,9 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
       Effect.sync(() => {
         events.push("publish");
         events.push(`publish:${from}`);
-      }).pipe(Effect.andThen(fault === "publish" ? Effect.fail(failure("link")) : fs.link(from, to))),
+      }).pipe(
+        Effect.andThen(fault === "publish" ? Effect.fail(failure("link")) : fs.link(from, to)),
+      ),
     // Removal captures the plist by renaming it away. A competing writer can land on either side.
     rename: (from, to) =>
       Effect.gen(function* () {
@@ -383,7 +389,9 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
   const settings = yield* ServiceTest.timing(flags);
 
   const context = yield* Layer.build(
-    Launchd.layer(spec, settings).pipe(Layer.provide(Layer.mergeAll(disk, spawner, Digest.layerWebCrypto))),
+    Launchd.layer(spec, settings).pipe(
+      Layer.provide(Layer.mergeAll(disk, spawner, Digest.layerWebCrypto)),
+    ),
   );
 
   return {
@@ -403,10 +411,13 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
     settings,
     native: Layer.mergeAll(disk, spawner, Digest.layerWebCrypto),
     read: fs.exists(path.join(home, "brain.plist")).pipe(
-      Effect.flatMap((exists) => (exists ? fs.readFileString(path.join(home, "brain.plist")) : Effect.succeed(null))),
+      Effect.flatMap((exists) =>
+        exists ? fs.readFileString(path.join(home, "brain.plist")) : Effect.succeed(null),
+      ),
       Effect.orDie,
     ),
-    seed: (text: string) => fs.writeFileString(path.join(home, "brain.plist"), text).pipe(Effect.orDie),
+    seed: (text: string) =>
+      fs.writeFileString(path.join(home, "brain.plist"), text).pipe(Effect.orDie),
     entries: fs.readDirectory(home).pipe(Effect.orDie),
     dirent: dirent(plist).pipe(Effect.orDie),
     swapped: Effect.sync(() => swapped),
@@ -415,4 +426,6 @@ export const open = Effect.fn("LaunchdTest.open")(function* (
 });
 
 export const nodeFiles: BrainFilesTest.Open = (fault, replacement) =>
-  open(fault, undefined, undefined, undefined, replacement).pipe(Effect.provide(NodeServices.layer));
+  open(fault, undefined, undefined, undefined, replacement).pipe(
+    Effect.provide(NodeServices.layer),
+  );

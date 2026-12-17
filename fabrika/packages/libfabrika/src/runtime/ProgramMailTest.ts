@@ -43,8 +43,8 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-
 import * as fc from "fast-check";
+
 import { Appended, InputId, Writer } from "../coordination/index.ts";
 import { INPUT_BYTES } from "../processes/Children.ts";
 import { type From, Mailbox } from "../processes/Mailbox.ts";
@@ -54,7 +54,14 @@ import { ProcessManager } from "../processes/ProcessManager.ts";
 import { type Grants, ProgramMail } from "../processes/ProgramMail.ts";
 import * as ProgramMailLedger from "../processes/ProgramMailLedger.ts";
 import type { Sql, SqlValue } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import {
   chunkWriter,
@@ -64,8 +71,16 @@ import {
   WriterModel,
   WriterMsg,
 } from "./internal/chunkPrograms.test-support.ts";
-import { mailRequester, Model as RequesterModel, Msg as RequesterMsg } from "./internal/mailRequester.test-support.ts";
-import { mailResponder, Model as ResponderModel, Msg as ResponderMsg } from "./internal/mailResponder.test-support.ts";
+import {
+  mailRequester,
+  Model as RequesterModel,
+  Msg as RequesterMsg,
+} from "./internal/mailRequester.test-support.ts";
+import {
+  mailResponder,
+  Model as ResponderModel,
+  Msg as ResponderMsg,
+} from "./internal/mailResponder.test-support.ts";
 import * as MailDeliveryLive from "./MailDeliveryLive.ts";
 import { MailWakeups, MailWakeupsError } from "./MailWakeups.ts";
 import { ProcessStore } from "./ProcessStore.ts";
@@ -154,7 +169,10 @@ const responderName = (k: Pair) => `responder:${k}`;
 
 // SAFETY: PAIRS.map gives one entry for each Pair, so the record has every Pair key.
 const REQUESTERS = Rec.fromEntries(
-  Arr.map(PAIRS, (k) => [String(k), mailRequester({ self: requesterName(k), peer: responderName(k) })]),
+  Arr.map(PAIRS, (k) => [
+    String(k),
+    mailRequester({ self: requesterName(k), peer: responderName(k) }),
+  ]),
 ) as Record<Pair, ReturnType<typeof mailRequester>>;
 
 const TimerModel = Schema.Struct({
@@ -194,14 +212,24 @@ const timerMachine = Machine.make({
     timer: (s, m) => [{ ...s, at: null, ticks: [...s.ticks, m.at] }, []],
     request: (s, m) => [
       { ...s, requests: s.requests + 1 },
-      [send({ to: m.reply, m: RequesterMsg.cases.answer.make({ ref: m.ref, value: m.value + 1 }) })],
+      [
+        send({
+          to: m.reply,
+          m: RequesterMsg.cases.answer.make({ ref: m.ref, value: m.value + 1 }),
+        }),
+      ],
     ],
     crash: () => {
       throw new TypeError("timer fixture crash");
     },
     note: (s, m) => [
       s,
-      [write({ stream: "notes", write: Write.cases.own.make({ event: Noted.make({ token: m.token }) }) })],
+      [
+        write({
+          stream: "notes",
+          write: Write.cases.own.make({ event: Noted.make({ token: m.token }) }),
+        }),
+      ],
     ],
     send_ok: (s) => [s, []],
     send_err: (s) => [s, []],
@@ -305,7 +333,8 @@ const records = (secrets: ReadonlyArray<string>, trace: boolean) => {
   const logger = Logger.layer([
     Logger.make((options) => {
       // Effect 4 keeps a line's annotations on its fiber; a logger that throws would hide the line.
-      const plain = (_: string, value: unknown) => (Predicate.isBigInt(value) ? value.toString() : value);
+      const plain = (_: string, value: unknown) =>
+        Predicate.isBigInt(value) ? value.toString() : value;
       logs.push(
         JSON.stringify(options.message, plain),
         JSON.stringify(options.fiber.getRef(References.CurrentLogAnnotations), plain),
@@ -322,19 +351,26 @@ const records = (secrets: ReadonlyArray<string>, trace: boolean) => {
     }
 
     for (const span of spans) {
-      if (span.name !== "mail_delivery.send" || span.status._tag !== "Ended" || !Exit.isSuccess(span.status.exit)) {
+      if (
+        span.name !== "mail_delivery.send" ||
+        span.status._tag !== "Ended" ||
+        !Exit.isSuccess(span.status.exit)
+      ) {
         continue;
       }
 
       const queued = Schema.decodeUnknownSync(Queued)(span.status.exit.value);
-      expect(span.attributes.get("fab.mail.receipt"), "T1a: queued is tied to its receipt").toBe(queued.id);
+      expect(span.attributes.get("fab.mail.receipt"), "T1a: queued is tied to its receipt").toBe(
+        queued.id,
+      );
       const wake = Option.getOrUndefined(Arr.findFirst(wakes, (w) => w.span === span.spanId));
       expect(wake, "T1a: every queued Send saved its target alarm").toBeDefined();
       expect(span.attributes.get("fab.mail.to")).toBe(wake?.name);
 
       const children = Arr.filter(
         spans,
-        (s) => s.name === "runner.mailed" && Option.getOrUndefined(s.parent)?.spanId === span.spanId,
+        (s) =>
+          s.name === "runner.mailed" && Option.getOrUndefined(s.parent)?.spanId === span.spanId,
       );
 
       expect(children).toHaveLength(1);
@@ -386,8 +422,14 @@ type World = {
   /** Responders a brain exit stopped and no restart has replaced. */
   readonly stopped: Set<Pair>;
   /** Responders whose wake hangs until the walk releases it: `entered` once a wake reaches the stall. */
-  readonly stalled: Map<Pair, { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> }>;
-  readonly holds: Map<string, { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> }>;
+  readonly stalled: Map<
+    Pair,
+    { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> }
+  >;
+  readonly holds: Map<
+    string,
+    { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> }
+  >;
   readonly wakes: Map<string, Deferred.Deferred<void>>;
   readonly wakeTimes: Map<string, number>;
   readonly fault: { mail: boolean; ack: boolean; wake: boolean };
@@ -425,7 +467,8 @@ const choose = <A>(items: ReadonlyArray<A>, pick: number): A => {
 
 /** The ledger's Sql, with the two cuts a send can meet: its mail save and its acknowledgement. */
 const faulting = (sql: Sql, fault: World["fault"]) => {
-  const strings = (params: ReadonlyArray<SqlValue>) => Arr.filter(params, (p): p is string => Predicate.isString(p));
+  const strings = (params: ReadonlyArray<SqlValue>) =>
+    Arr.filter(params, (p): p is string => Predicate.isString(p));
 
   const wrapped: Sql = {
     exec: (query, ...params) => {
@@ -460,7 +503,12 @@ const faulting = (sql: Sql, fault: World["fault"]) => {
  * One life of the whole host: the shared ledger, process table, program mail and wakes, and one runner
  * per name, all in `scope`. Closing the scope is the host going away; the stores keep their rows.
  */
-const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effect.Effect<string>, scope: Scope.Scope) {
+const host = Effect.fnUntraced(function* (
+  store: Store,
+  world: World,
+  next: Effect.Effect<string>,
+  scope: Scope.Scope,
+) {
   const ledgerSql = faulting(store.sql("ledger"), world.fault);
   const data = ledger(ledgerSql);
 
@@ -517,14 +565,19 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
           yield* Deferred.succeed(entered, undefined);
         }
 
-        yield* target.mailed.pipe(Effect.mapError((cause) => new MailWakeupsError({ reason: "unavailable", cause })));
+        yield* target.mailed.pipe(
+          Effect.mapError((cause) => new MailWakeupsError({ reason: "unavailable", cause })),
+        );
 
         if (world.records !== undefined) {
           const span = yield* Effect.currentSpan.pipe(Effect.orDie);
           world.records.wakes.push({
             span: span.spanId,
             name,
-            at: Option.getOrUndefined(Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name))?.at ?? null,
+            at:
+              Option.getOrUndefined(
+                Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name),
+              )?.at ?? null,
           });
         }
       }),
@@ -539,7 +592,10 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
           grants: {
             ...GRANTS,
             ...Rec.fromEntries(
-              Arr.map(world.records?.secrets ?? [], (secret) => [`decoy-${secret}`, [`unused-${secret}`]]),
+              Arr.map(world.records?.secrets ?? [], (secret) => [
+                `decoy-${secret}`,
+                [`unused-${secret}`],
+              ]),
             ),
           },
         }),
@@ -561,7 +617,10 @@ const host = Effect.fnUntraced(function* (store: Store, world: World, next: Effe
     }
 
     const started = yield* ProcessManager.use((p) =>
-      p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }), brainFrom()),
+      p.start(
+        Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }),
+        brainFrom(),
+      ),
     ).pipe(Effect.orDie);
 
     return started.process;
@@ -648,7 +707,9 @@ const savedModel = Effect.fnUntraced(function* (store: Store, name: string) {
   const status = yield* ProcessManager.use((p) => p.status(name));
 
   const saved = yield* ProcessStore.use((s) => s.load).pipe(
-    Effect.provide(ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process })),
+    Effect.provide(
+      ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process }),
+    ),
   );
 
   return saved?.saved.model ?? null;
@@ -693,7 +754,8 @@ const walk = (
     let scope = yield* Scope.make();
     let life = yield* host(store, world, next.next, scope);
     yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(life.context));
+    const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(Effect.provide(life.context));
 
     const runner = (name: string) => {
       const found = life.runners.get(name);
@@ -705,11 +767,14 @@ const walk = (
       return found;
     };
 
-    const letters = (name: string) => inContext(Mailbox.use((m) => Stream.runCollect(m.read(name, 0))));
+    const letters = (name: string) =>
+      inContext(Mailbox.use((m) => Stream.runCollect(m.read(name, 0))));
 
     const bodies = (name: string) =>
       Effect.map(letters(name), (all) =>
-        Arr.flatMap(all, (l) => Option.toArray(Option.map(decodeBody(l.m), (b) => ({ id: l.id, ...b })))),
+        Arr.flatMap(all, (l) =>
+          Option.toArray(Option.map(decodeBody(l.m), (b) => ({ id: l.id, ...b }))),
+        ),
       );
 
     /** A call that may fail at a planted boundary; it must still answer, never hang. */
@@ -727,14 +792,19 @@ const walk = (
         Effect.result,
         Effect.timeoutOption("20 seconds"),
         Effect.map((answer) => {
-          expect(Option.isSome(answer), `${label} answers: no other recipient's stall holds it`).toBe(true);
+          expect(
+            Option.isSome(answer),
+            `${label} answers: no other recipient's stall holds it`,
+          ).toBe(true);
 
           return answer;
         }),
       );
 
     const pairFor = (name: string): Pair | undefined =>
-      Option.getOrUndefined(Arr.findFirst(pairs, (k) => requesterName(k) === name || responderName(k) === name));
+      Option.getOrUndefined(
+        Arr.findFirst(pairs, (k) => requesterName(k) === name || responderName(k) === name),
+      );
 
     /** Fires every saved alarm until none is left, or only those of stalled pairs. */
     const settle = Effect.fnUntraced(function* (skip: ReadonlySet<Pair>) {
@@ -758,7 +828,9 @@ const walk = (
     });
 
     const requesterState = (k: Pair) =>
-      Effect.map(inContext(savedModel(store, requesterName(k))), (m) => Option.getOrNull(decodeRequester(m)));
+      Effect.map(inContext(savedModel(store, requesterName(k))), (m) =>
+        Option.getOrNull(decodeRequester(m)),
+      );
 
     const deliverAs = Effect.fnUntraced(function* (source: string, to: string, m: unknown) {
       const status = yield* inContext(ProcessManager.use((p) => p.status(source)));
@@ -782,7 +854,9 @@ const walk = (
       const status = yield* inContext(ProcessManager.use((p) => p.status(name)));
 
       return yield* ProcessStore.use((s) => s.load).pipe(
-        Effect.provide(ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process })),
+        Effect.provide(
+          ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process }),
+        ),
         Effect.provide(life.context),
       );
     });
@@ -791,7 +865,9 @@ const walk = (
     const owedIds = (name: string) =>
       Effect.map(checkpoint(name), (saved) =>
         Arr.flatMap(saved?.cmds ?? [], (cmd) =>
-          Schema.is(Schema.Struct({ id: Schema.String, mail: Schema.Literal(true) }))(cmd) ? [cmd.id] : [],
+          Schema.is(Schema.Struct({ id: Schema.String, mail: Schema.Literal(true) }))(cmd)
+            ? [cmd.id]
+            : [],
         ),
       );
 
@@ -805,7 +881,10 @@ const walk = (
         if (moves.includes("wakeDuringDrain")) {
           for (const name of [requesterName(k), responderName(k)]) {
             const saved = yield* checkpoint(name);
-            const unread = Arr.some(yield* letters(name), (letter) => letter.rev > (saved?.saved.after ?? 0));
+            const unread = Arr.some(
+              yield* letters(name),
+              (letter) => letter.rev > (saved?.saved.after ?? 0),
+            );
 
             if (unread) {
               expect(
@@ -841,18 +920,25 @@ const walk = (
         );
 
         const refs = Arr.map(requests, (r) => r.ref);
-        expect(new Set(refs).size, `L3: one request letter per command in ${responderName(k)}`).toBe(refs.length);
+        expect(
+          new Set(refs).size,
+          `L3: one request letter per command in ${responderName(k)}`,
+        ).toBe(refs.length);
         const answered = Arr.map(answers, (a) => a.ref);
-        expect(new Set(answered).size, `L3: one answer letter per command in ${requesterName(k)}`).toBe(
-          answered.length,
-        );
+        expect(
+          new Set(answered).size,
+          `L3: one answer letter per command in ${requesterName(k)}`,
+        ).toBe(answered.length);
 
         if (state?._tag === "answered") {
           const current = world.current.get(k);
-          expect(state.ref, "L9: only the current reference completes a request").toBe(current?.ref);
-          expect(state.value, "L1: the answer is the responder's successor of the asked value").toBe(
-            (current?.value ?? Number.NaN) + 1,
+          expect(state.ref, "L9: only the current reference completes a request").toBe(
+            current?.ref,
           );
+          expect(
+            state.value,
+            "L1: the answer is the responder's successor of the asked value",
+          ).toBe((current?.value ?? Number.NaN) + 1);
           expect(
             Arr.some(answers, (a) => a.ref === state.ref && Str.endsWith("/mail")(a.id)),
             "L2: a request completes only by its answer letter, never by `queued`",
@@ -928,7 +1014,9 @@ const walk = (
         case "wakeDuringDrain":
         case "holdAlarm": {
           const k = choose(
-            move === "wakeDuringDrain" || move === "holdAlarm" ? Arr.filter(idle, (p) => !world.stopped.has(p)) : idle,
+            move === "wakeDuringDrain" || move === "holdAlarm"
+              ? Arr.filter(idle, (p) => !world.stopped.has(p))
+              : idle,
             cell.pick,
           );
 
@@ -953,12 +1041,19 @@ const walk = (
                 claim: responderName(other),
               }),
             ),
-            Match.orElse(() => RequesterMsg.cases.start.make({ ref, value: cell.value, to: GHOST })),
+            Match.orElse(() =>
+              RequesterMsg.cases.start.make({ ref, value: cell.value, to: GHOST }),
+            ),
           );
 
           const incoming: Incoming = {
             id: `letter-${world.n}`,
-            envelope: { id: inputId(world.n), by: person, arrivedAt: 1794099600000 + world.n, input },
+            envelope: {
+              id: inputId(world.n),
+              by: person,
+              arrivedAt: 1794099600000 + world.n,
+              input,
+            },
             sentAt: "2026-11-11T01:00:00Z",
             seen: 0,
             span: { traceId: TRACE, spanId: "00f067aa0ba902b7" },
@@ -970,7 +1065,10 @@ const walk = (
           if (move === "wakeDuringDrain" || move === "holdAlarm") {
             const name = responderName(k);
             yield* runner(name).due(yield* Clock.currentTimeMillis);
-            const hold = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+            const hold = {
+              entered: yield* Deferred.make<void>(),
+              release: yield* Deferred.make<void>(),
+            };
             const arrived = yield* Deferred.make<void>();
             world.holds.set(name, hold);
             world.wakes.set(name, arrived);
@@ -990,14 +1088,18 @@ const walk = (
 
             const drain =
               move === "wakeDuringDrain"
-                ? yield* Effect.forkChild(runner(name).due(now).pipe(Effect.provideService(Clock.Clock, frozen)))
+                ? yield* Effect.forkChild(
+                    runner(name).due(now).pipe(Effect.provideService(Clock.Clock, frozen)),
+                  )
                 : null;
 
             if (drain !== null) {
               yield* Deferred.await(hold.entered).pipe(Effect.timeout("5 seconds"));
             }
 
-            const sending = yield* Effect.forkChild(work.pipe(Effect.provideService(Clock.Clock, frozen)));
+            const sending = yield* Effect.forkChild(
+              work.pipe(Effect.provideService(Clock.Clock, frozen)),
+            );
             yield* Deferred.await(arrived).pipe(Effect.timeout("5 seconds"));
 
             if (drain === null) {
@@ -1006,7 +1108,10 @@ const walk = (
 
             // Give the call a scheduler turn to attempt the permit or awaited storage.
             yield* Effect.yieldNow;
-            expect(sending.pollUnsafe(), "M1, M4: queued waits for the target to save its alarm").toBeUndefined();
+            expect(
+              sending.pollUnsafe(),
+              "M1, M4: queued waits for the target to save its alarm",
+            ).toBeUndefined();
             yield* Deferred.succeed(hold.release, undefined);
 
             if (drain !== null) {
@@ -1015,7 +1120,9 @@ const walk = (
 
             yield* completion(sending, `${law}: sending completion for ${requesterName(k)}`);
             world.wakes.delete(name);
-            const alarm = Option.getOrUndefined(Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name));
+            const alarm = Option.getOrUndefined(
+              Arr.findFirst(yield* store.alarms.saved, (a) => a.name === name),
+            );
             expect(alarm, "M1, M4: the wake behind the drain saves the next alarm").toBeDefined();
             expect(alarm?.at).toBeLessThanOrEqual(world.wakeTimes.get(name) ?? Number.NaN);
           } else if (stall !== undefined) {
@@ -1031,7 +1138,9 @@ const walk = (
                 duration: joinLimit,
                 orElse: () =>
                   Effect.sync(() =>
-                    expect.fail(`${law}: ${requesterName(k)}'s start reached neither the stall nor its end`),
+                    expect.fail(
+                      `${law}: ${requesterName(k)}'s start reached neither the stall nor its end`,
+                    ),
                   ),
               }),
             );
@@ -1182,16 +1291,19 @@ const walk = (
           }
 
           const status = yield* inContext(ProcessManager.use((p) => p.status(responderName(k))));
-          yield* inContext(ProcessManager.use((p) => p.exit(status.state.process, SHUTDOWN, brainFrom()))).pipe(
-            Effect.result,
-          );
+          yield* inContext(
+            ProcessManager.use((p) => p.exit(status.state.process, SHUTDOWN, brainFrom())),
+          ).pipe(Effect.result);
           world.stopped.add(k);
           break;
         }
 
         case "stall": {
           const k = choose(pairs, cell.pick);
-          world.stalled.set(k, { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() });
+          world.stalled.set(k, {
+            entered: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          });
           break;
         }
 
@@ -1204,12 +1316,20 @@ const walk = (
             for (const k of pairs) {
               const current = world.current.get(k);
 
-              if (skip.has(k) || world.stopped.has(k) || current?.kind !== "normal" || current.value < 0) {
+              if (
+                skip.has(k) ||
+                world.stopped.has(k) ||
+                current?.kind !== "normal" ||
+                current.value < 0
+              ) {
                 continue;
               }
 
               const state = yield* requesterState(k);
-              expect(state, `L10: ${requesterName(k)} finished while another recipient was unavailable`).toEqual(
+              expect(
+                state,
+                `L10: ${requesterName(k)} finished while another recipient was unavailable`,
+              ).toEqual(
                 RequesterModel.cases.answered.make({ ref: current.ref, value: current.value + 1 }),
               );
             }
@@ -1279,13 +1399,17 @@ const walk = (
         continue;
       }
 
-      const answered = RequesterModel.cases.answered.make({ ref: current.ref, value: current.value + 1 });
+      const answered = RequesterModel.cases.answered.make({
+        ref: current.ref,
+        value: current.value + 1,
+      });
       const waiting = RequesterModel.cases.waiting.make({ ref: current.ref });
 
       if (current.kind === "forbidden") {
-        expect(state, "L8: a forbidden destination is refused, whatever sender the command claims").toEqual(
-          RequesterModel.cases.failed.make({ ref: current.ref, reason: "forbidden" }),
-        );
+        expect(
+          state,
+          "L8: a forbidden destination is refused, whatever sender the command claims",
+        ).toEqual(RequesterModel.cases.failed.make({ ref: current.ref, reason: "forbidden" }));
         const reached = Arr.filter(yield* bodies(current.to), (b) => b.ref === current.ref);
         expect(reached, "L8: no forbidden delivery reaches its destination").toEqual([]);
       } else if (current.kind === "missing") {
@@ -1296,13 +1420,17 @@ const walk = (
         expect(state, "the responder refused it: no business answer is invented").toEqual(waiting);
       } else if (world.stopped.has(k)) {
         // An answer already in the requester's inbox before the stop is still its answer.
-        expect(state, "L6: a stopped recipient keeps the letter and is not started by a send").toEqual(
-          world.answeredAtStop.get(k) === current.ref ? answered : waiting,
-        );
+        expect(
+          state,
+          "L6: a stopped recipient keeps the letter and is not started by a send",
+        ).toEqual(world.answeredAtStop.get(k) === current.ref ? answered : waiting);
         const status = yield* inContext(ProcessManager.use((p) => p.status(responderName(k))));
         expect(status.state._tag, "L6: a send never restarts a stopped application").toBe("ended");
       } else {
-        expect(state, "L1, L4: once reachable work completes, the requester holds its answer").toEqual(answered);
+        expect(
+          state,
+          "L1, L4: once reachable work completes, the requester holds its answer",
+        ).toEqual(answered);
       }
 
       // L3: each command reached its recipient once, however often its delivery was retried.
@@ -1311,7 +1439,10 @@ const walk = (
         (b) => b._tag === "answer" && b.ref === current.ref && !world.forgedIds.has(b.id),
       );
 
-      expect(answers.length, `L3: at most one answer letter for ${current.ref}`).toBeLessThanOrEqual(1);
+      expect(
+        answers.length,
+        `L3: at most one answer letter for ${current.ref}`,
+      ).toBeLessThanOrEqual(1);
     }
 
     for (const k of pairs) {
@@ -1320,7 +1451,9 @@ const walk = (
       }
 
       // L7: only admitted requests stepped the responder; forged and malformed mail did not.
-      const model = Option.getOrNull(decodeResponder(yield* inContext(savedModel(store, responderName(k)))));
+      const model = Option.getOrNull(
+        decodeResponder(yield* inContext(savedModel(store, responderName(k)))),
+      );
       const asked = world.history.get(k) ?? [];
 
       const requests = Arr.filter(
@@ -1369,7 +1502,9 @@ const prop = (
           expect(probe.late(), "L12: no alarm task set an alarm after its scope closed").toBe(0);
         });
 
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(context)(once(tape)));
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(context)(once(tape)),
+        );
 
         const options = {
           seed: SEED,
@@ -1426,7 +1561,8 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
           yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
           const name = responderName(1);
           const runner = () => Option.getOrThrow(Option.fromUndefinedOr(life.runners.get(name)));
-          const within = <A, E, R>(work: Effect.Effect<A, E, R>) => work.pipe(Effect.provide(life.context));
+          const within = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+            work.pipe(Effect.provide(life.context));
 
           const input = (m: unknown): Incoming => ({
             id: `timer-${++world.n}`,
@@ -1448,7 +1584,8 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
           const saved = () =>
             Effect.map(
               store.alarms.saved,
-              (rows) => Option.getOrUndefined(Arr.findFirst(rows, (a) => a.name === name))?.at ?? null,
+              (rows) =>
+                Option.getOrUndefined(Arr.findFirst(rows, (a) => a.name === name))?.at ?? null,
             );
 
           yield* runner().due(0);
@@ -1483,7 +1620,15 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
             } else if (move === "send") {
               world.fault.wake = true;
               yield* runner()
-                .msg(input(TimerMsg.cases.request.make({ ref: `r-${world.n}`, value: 7, reply: requesterName(1) })))
+                .msg(
+                  input(
+                    TimerMsg.cases.request.make({
+                      ref: `r-${world.n}`,
+                      value: 7,
+                      reply: requesterName(1),
+                    }),
+                  ),
+                )
                 .pipe(Effect.result);
               retry ??= now + alarmPolicy.backoff.minMs;
             } else if (move === "wake") {
@@ -1496,7 +1641,11 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
                       command: `${source.state.process}/${++world.n}/0`,
                       source: { name: requesterName(1), process: source.state.process },
                       to: name,
-                      m: TimerMsg.cases.request.make({ ref: `kept-${world.n}`, value: 7, reply: requesterName(1) }),
+                      m: TimerMsg.cases.request.make({
+                        ref: `kept-${world.n}`,
+                        value: 7,
+                        reply: requesterName(1),
+                      }),
                       from: brainFrom(),
                     }),
                   ),
@@ -1530,7 +1679,9 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
               kept = yield* within(Mailbox.use((m) => Stream.runCollect(m.read(name, 0))));
             } else if (move === "stop") {
               const status = yield* within(ProcessManager.use((p) => p.status(name)));
-              yield* within(ProcessManager.use((p) => p.exit(status.state.process, SHUTDOWN, brainFrom())));
+              yield* within(
+                ProcessManager.use((p) => p.exit(status.state.process, SHUTDOWN, brainFrom())),
+              );
               live = false;
               timer = null;
               wake = null;
@@ -1572,7 +1723,9 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
             }
 
             if (!live) {
-              expect(yield* saved(), "M3: a non-live name keeps only its own recovery wait").toBe(recoveryWait);
+              expect(yield* saved(), "M3: a non-live name keeps only its own recovery wait").toBe(
+                recoveryWait,
+              );
               expect(
                 yield* within(Mailbox.use((m) => Stream.runCollect(m.read(name, 0)))),
                 "M3: every saved letter stays in the inbox",
@@ -1583,9 +1736,10 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
               );
             } else if (!stopped) {
               const terms = Arr.filter([timer, wake, retry], (at): at is number => at !== null);
-              expect(yield* saved(), "M2: the single saved alarm is the earliest pending work").toBe(
-                terms.length === 0 ? null : Math.min(...terms),
-              );
+              expect(
+                yield* saved(),
+                "M2: the single saved alarm is the earliest pending work",
+              ).toBe(terms.length === 0 ? null : Math.min(...terms));
               const checkpoint = yield* within(savedModel(store, name));
 
               const model =
@@ -1594,18 +1748,29 @@ const alarmLaw = (open: Effect.Effect<Store, never, Scope.Scope>, stopped: boole
                   : yield* Schema.decodeUnknownEffect(TimerModel)(checkpoint);
 
               expect(model.at, "M2: a mail drain keeps the program timer").toBe(timer);
-              expect(model.ticks, "M2: only a due program timer adds its timer letter").toEqual(ticks);
+              expect(model.ticks, "M2: only a due program timer adds its timer letter").toEqual(
+                ticks,
+              );
             }
           }
         });
 
-        const scoped = (tape: ReadonlyArray<Cell>) => Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(services)(scoped(tape)));
-        const checks = { seed: SEED, numRuns: runsFor({ fast: 20, full: 100 }), includeErrorInReport: true };
+        const scoped = (tape: ReadonlyArray<Cell>) =>
+          Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(services)(scoped(tape)),
+        );
+        const checks = {
+          seed: SEED,
+          numRuns: runsFor({ fast: 20, full: 100 }),
+          includeErrorInReport: true,
+        };
         yield* Effect.promise(() => fc.assert(property, checks));
         expect([...visited]).toEqual(
           expect.arrayContaining(
-            stopped ? ["stop", "brake", "wake", "reopen", "kept"] : ["arm", "wake", "send", "advance", "fire"],
+            stopped
+              ? ["stop", "brake", "wake", "reopen", "kept"]
+              : ["arm", "wake", "send", "advance", "fire"],
           ),
         );
       }),
@@ -1658,12 +1823,14 @@ const noteLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
           const name = responderName(1);
           const runner = () => Option.getOrThrow(Option.fromUndefinedOr(life.runners.get(name)));
-          const within = <A, E, R>(work: Effect.Effect<A, E, R>) => work.pipe(Effect.provide(life.context));
+          const within = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+            work.pipe(Effect.provide(life.context));
 
           const saved = () =>
             Effect.map(
               store.alarms.saved,
-              (rows) => Option.getOrUndefined(Arr.findFirst(rows, (a) => a.name === name))?.at ?? null,
+              (rows) =>
+                Option.getOrUndefined(Arr.findFirst(rows, (a) => a.name === name))?.at ?? null,
             );
 
           const input = (m: unknown): Incoming => ({
@@ -1712,13 +1879,22 @@ const noteLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           for (const cell of tape) {
             const now = yield* Clock.currentTimeMillis;
             const at = yield* saved();
-            const move = choose(["send", "note", "advance", ...(at === null ? [] : ["fire"])], cell.move);
+            const move = choose(
+              ["send", "note", "advance", ...(at === null ? [] : ["fire"])],
+              cell.move,
+            );
             visited.add(move);
 
             if (move === "send") {
               notes.during = deliver(1 + (cell.pick % 3)).pipe(Effect.orDie);
               yield* runner().msg(
-                input(TimerMsg.cases.request.make({ ref: `r-${world.n}`, value: 7, reply: requesterName(1) })),
+                input(
+                  TimerMsg.cases.request.make({
+                    ref: `r-${world.n}`,
+                    value: 7,
+                    reply: requesterName(1),
+                  }),
+                ),
               );
 
               if (notes.during === null) {
@@ -1735,7 +1911,10 @@ const noteLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
             }
 
             if (written() < sent) {
-              expect(yield* saved(), "M6: a write made from mail and not yet run keeps an alarm").not.toBeNull();
+              expect(
+                yield* saved(),
+                "M6: a write made from mail and not yet run keeps an alarm",
+              ).not.toBeNull();
             }
           }
 
@@ -1753,13 +1932,18 @@ const noteLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           expect(written(), "M6: every note's write ran once its alarms fired").toBe(sent);
         });
 
-        const scoped = (tape: ReadonlyArray<Cell>) => Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
-        const property = fc.asyncProperty(Tape, (tape) => Effect.runPromiseWith(services)(scoped(tape)));
+        const scoped = (tape: ReadonlyArray<Cell>) =>
+          Effect.scoped(once(tape)).pipe(Effect.provide(TestClock.layer()));
+        const property = fc.asyncProperty(Tape, (tape) =>
+          Effect.runPromiseWith(services)(scoped(tape)),
+        );
         // Each run starts four real runners. Shrinking a failure runs hundreds more, which would hide
         // its failing check behind the test's limit, so the first failing tape is reported as found.
         const options = { seed: SEED, numRuns: 40, includeErrorInReport: true, endOnFailure: true };
         yield* Effect.promise(() => fc.assert(property, options));
-        expect([...visited]).toEqual(expect.arrayContaining(["send", "during", "note", "advance", "fire"]));
+        expect([...visited]).toEqual(
+          expect.arrayContaining(["send", "during", "note", "advance", "fire"]),
+        );
       }),
     31_000,
   );
@@ -1857,7 +2041,9 @@ const pipeHost = Effect.fnUntraced(function* (
 
         return target === undefined
           ? Effect.die(`no runner for ${name}`)
-          : target.mailed.pipe(Effect.mapError((cause) => new MailWakeupsError({ reason: "unavailable", cause })));
+          : target.mailed.pipe(
+              Effect.mapError((cause) => new MailWakeupsError({ reason: "unavailable", cause })),
+            );
       }),
   });
 
@@ -1865,7 +2051,9 @@ const pipeHost = Effect.fnUntraced(function* (
     Layer.provideMerge(
       Layer.mergeAll(
         ProgramMailLedger.layer({
-          grants: { [PIPE_WRITER]: pipe.aside === true ? [PIPE_READER, PIPE_ASIDE] : [PIPE_READER] },
+          grants: {
+            [PIPE_WRITER]: pipe.aside === true ? [PIPE_READER, PIPE_ASIDE] : [PIPE_READER],
+          },
           cap: pipe.cap,
         }),
         wakeups,
@@ -1877,7 +2065,8 @@ const pipeHost = Effect.fnUntraced(function* (
   );
 
   const context = yield* Layer.buildWithScope(shared, scope);
-  const writer = pipe.writer === "plain" ? pipeWriter(PIPE_READER) : chunkWriter(PIPE_READER, PIPE_ASIDE);
+  const writer =
+    pipe.writer === "plain" ? pipeWriter(PIPE_READER) : chunkWriter(PIPE_READER, PIPE_ASIDE);
   const reader = pipeReader();
   const programs: Record<string, unknown> = { [writer.name]: writer, [reader.name]: reader };
 
@@ -1886,12 +2075,18 @@ const pipeHost = Effect.fnUntraced(function* (
     [PIPE_READER, reader.name],
     ...(pipe.aside === true ? [[PIPE_ASIDE, reader.name] as const] : []),
   ] as const) {
-    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(Effect.provide(context), Effect.result);
+    const status = yield* ProcessManager.use((p) => p.status(name)).pipe(
+      Effect.provide(context),
+      Effect.result,
+    );
 
     const pid = Result.isSuccess(status)
       ? status.success.state.process
       : (yield* ProcessManager.use((p) =>
-          p.start(Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }), brainFrom()),
+          p.start(
+            Start.cases.first.make({ id: `boot:${name}`, name, code: { program, hash: BUILD } }),
+            brainFrom(),
+          ),
         ).pipe(Effect.provide(context), Effect.orDie)).process;
 
     const checked = Layer.effect(
@@ -1920,7 +2115,9 @@ const pipeHost = Effect.fnUntraced(function* (
 
     const own = Layer.mergeAll(
       ProgramLoader.layer(programs, {}),
-      ProcessStore.layer(name === PIPE_READER ? saveFaulting(sql, pipe.fault) : sql, { process: pid }),
+      ProcessStore.layer(name === PIPE_READER ? saveFaulting(sql, pipe.fault) : sql, {
+        process: pid,
+      }),
       Layer.succeed(Alarm, { set: (at: number | null) => store.alarms.set(name, at) }),
       Layer.succeed(WatcherManager, { publish: () => Effect.void }),
       Layer.succeed(Recording, { flush: Effect.void }),
@@ -1961,14 +2158,19 @@ const utf8 = new TextEncoder();
  * writer's answers and owed Cmds, and the saved alarms. A reopen closes the host and opens it again
  * on the same stores, as a crash does.
  */
-const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never, Scope.Scope>, pipe: Pipe) {
+const pipeWorld = Effect.fnUntraced(function* (
+  open: Effect.Effect<Store, never, Scope.Scope>,
+  pipe: Pipe,
+) {
   const store = yield* open;
   const next = ids(...PIDS);
   let scope = yield* Scope.make();
   let life = yield* pipeHost(store, pipe, next.next, scope);
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
-  const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.provide(life.context));
-  const runner = (name: string) => Option.getOrThrow(Option.fromUndefinedOr(life.runners.get(name)));
+  const inContext = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(Effect.provide(life.context));
+  const runner = (name: string) =>
+    Option.getOrThrow(Option.fromUndefinedOr(life.runners.get(name)));
 
   const call = <A, E>(effect: Effect.Effect<A, E>, label: string) =>
     effect.pipe(
@@ -1982,14 +2184,16 @@ const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never,
     );
 
   /** The reader's inbox, each letter with its place and what it carries. */
-  const inbox = Effect.map(inContext(Mailbox.use((m) => Stream.runCollect(m.read(PIPE_READER, 0)))), (letters) =>
-    Arr.map(letters, (l) => ({
-      id: l.id,
-      rev: l.rev,
-      pos: l.pos,
-      bytes: utf8.encode(JSON.stringify(l.m)).length,
-      m: Option.getOrNull(decodePipeLetter(l.m)),
-    })),
+  const inbox = Effect.map(
+    inContext(Mailbox.use((m) => Stream.runCollect(m.read(PIPE_READER, 0)))),
+    (letters) =>
+      Arr.map(letters, (l) => ({
+        id: l.id,
+        rev: l.rev,
+        pos: l.pos,
+        bytes: utf8.encode(JSON.stringify(l.m)).length,
+        m: Option.getOrNull(decodePipeLetter(l.m)),
+      })),
   );
 
   const checkpoint = (name: string) =>
@@ -1997,7 +2201,9 @@ const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never,
       const status = yield* inContext(ProcessManager.use((p) => p.status(name)));
 
       return yield* ProcessStore.use((s) => s.load).pipe(
-        Effect.provide(ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process })),
+        Effect.provide(
+          ProcessStore.layer(store.sql(`process-${name}`), { process: status.state.process }),
+        ),
         Effect.provide(life.context),
       );
     });
@@ -2016,13 +2222,18 @@ const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never,
   });
 
   const answers = Effect.map(checkpoint(PIPE_WRITER), (saved) =>
-    Option.match(decodeWriter(saved?.saved.model ?? null), { onNone: () => [], onSome: (m) => m.answers }),
+    Option.match(decodeWriter(saved?.saved.model ?? null), {
+      onNone: () => [],
+      onSome: (m) => m.answers,
+    }),
   );
 
   /** The ids of the writer's dispatched host Cmds still owed. */
   const owed = Effect.map(checkpoint(PIPE_WRITER), (saved) =>
     Arr.flatMap(saved?.cmds ?? [], (cmd) =>
-      Schema.is(Schema.Struct({ id: Schema.String, mail: Schema.Literal(true) }))(cmd) ? [cmd.id] : [],
+      Schema.is(Schema.Struct({ id: Schema.String, mail: Schema.Literal(true) }))(cmd)
+        ? [cmd.id]
+        : [],
     ),
   );
 
@@ -2033,7 +2244,12 @@ const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never,
     call(
       runner(PIPE_WRITER).msg({
         id: `input-${++letters}`,
-        envelope: { id: inputId(letters), by: person, arrivedAt: 1794099600000 + letters, input: m },
+        envelope: {
+          id: inputId(letters),
+          by: person,
+          arrivedAt: 1794099600000 + letters,
+          input: m,
+        },
         sentAt: "2026-11-15T01:00:00Z",
         seen: 0,
         span: { traceId: TRACE, spanId: "00f067aa0ba902b7" },
@@ -2049,14 +2265,17 @@ const pipeWorld = Effect.fnUntraced(function* (open: Effect.Effect<Store, never,
     for (const alarm of due) {
       yield* store.alarms.take(alarm);
       const now = yield* Clock.currentTimeMillis;
-      answers.push(yield* call(runner(alarm.name).due(Math.max(now, alarm.at)), `${alarm.name}'s alarm`));
+      answers.push(
+        yield* call(runner(alarm.name).due(Math.max(now, alarm.at)), `${alarm.name}'s alarm`),
+      );
     }
 
     return answers;
   });
 
   /** Fires every saved alarm of `names` once; true when one fired. */
-  const fire = (names: ReadonlyArray<string>) => Effect.map(turns(...names), (answers) => answers.length > 0);
+  const fire = (names: ReadonlyArray<string>) =>
+    Effect.map(turns(...names), (answers) => answers.length > 0);
 
   /** Fires saved alarms until none is left. */
   const settle = Effect.fnUntraced(function* () {
@@ -2104,22 +2323,33 @@ const pipeProperty = <A>(
 ) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
-    const property = fc.asyncProperty(arbitrary, (value) => Effect.runPromiseWith(context)(Effect.scoped(law(value))));
+    const property = fc.asyncProperty(arbitrary, (value) =>
+      Effect.runPromiseWith(context)(Effect.scoped(law(value))),
+    );
     // Each run starts two real runners. Shrinking would run hundreds more, so the first failing case is reported.
-    const options = { seed: SEED, numRuns: runsFor(runs), includeErrorInReport: true, endOnFailure: true };
+    const options = {
+      seed: SEED,
+      numRuns: runsFor(runs),
+      includeErrorInReport: true,
+      endOnFailure: true,
+    };
     yield* Effect.promise(() => fc.assert(property, options));
   });
 
 /** Every plain answer is `queued` or `full`; a `full` letter never landed. */
 const plainAnswers = Effect.fnUntraced(function* (view: PipeView, plain: ReadonlySet<number>) {
-  const landed = new Set(Arr.flatMap(yield* view.inbox, (l) => (l.m?._tag === "letter" ? [l.m.n] : [])));
+  const landed = new Set(
+    Arr.flatMap(yield* view.inbox, (l) => (l.m?._tag === "letter" ? [l.m.n] : [])),
+  );
 
   for (const { n, answer } of yield* view.answers) {
     if (!plain.has(n)) {
       continue;
     }
 
-    expect(["queued", "full"], `a plain send answers queued or full, never ${answer}`).toContain(answer);
+    expect(["queued", "full"], `a plain send answers queued or full, never ${answer}`).toContain(
+      answer,
+    );
 
     if (answer === "full") {
       expect(landed.has(n), `a send answered full (letter ${n}) saved nothing`).toBe(false);
@@ -2148,11 +2378,26 @@ const fullLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           fc.tuple(fc.integer({ min: 1, max: 4 }), PipeTape),
           ([cap, tape]) =>
             Effect.gen(function* () {
-              const pipe: Pipe = { cap, chunk: 64 * 1_024, writer: "plain", fault: { save: false, ack: false }, n: 0 };
+              const pipe: Pipe = {
+                cap,
+                chunk: 64 * 1_024,
+                writer: "plain",
+                fault: { save: false, ack: false },
+                n: 0,
+              };
               const view = yield* pipeWorld(open, pipe);
               const plain = new Set<number>();
               let drained = false;
-              const moves = ["send", "send", "send", "read", "read", "cut_save", "cut_ack", "reopen"] as const;
+              const moves = [
+                "send",
+                "send",
+                "send",
+                "read",
+                "read",
+                "cut_save",
+                "cut_ack",
+                "reopen",
+              ] as const;
 
               for (const cell of tape) {
                 const move = choose(moves, cell.move);
@@ -2165,13 +2410,20 @@ const fullLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                     plain.add(n);
                     const answer = yield* view.input(WriterMsg.cases.letter.make({ n }));
                     expect(Result.isSuccess(answer), "the writer's turn answers").toBe(true);
-                    const got = Option.getOrUndefined(Arr.findFirst(yield* view.answers, (a) => a.n === n))?.answer;
+                    const got = Option.getOrUndefined(
+                      Arr.findFirst(yield* view.answers, (a) => a.n === n),
+                    )?.answer;
 
                     if (unread >= cap) {
-                      expect(got, `L9: a send with ${unread} unread at cap ${cap} folds full`).toBe("full");
+                      expect(got, `L9: a send with ${unread} unread at cap ${cap} folds full`).toBe(
+                        "full",
+                      );
                       done.add("full");
                     } else if (drained) {
-                      expect(got, "L9: once the reader drained in a clean turn, the next send lands").toBe("queued");
+                      expect(
+                        got,
+                        "L9: once the reader drained in a clean turn, the next send lands",
+                      ).toBe("queued");
                       done.add("after_drain");
                     }
 
@@ -2182,7 +2434,9 @@ const fullLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                   case "read": {
                     const clean = !pipe.fault.save && !pipe.fault.ack;
                     const ran = yield* view.fire([PIPE_READER]);
-                    const caught = (yield* view.savedPos) === Math.max(0, ...Arr.map(yield* view.inbox, (l) => l.pos));
+                    const caught =
+                      (yield* view.savedPos) ===
+                      Math.max(0, ...Arr.map(yield* view.inbox, (l) => l.pos));
                     drained = ran && clean && caught;
                     done.add(ran ? "read" : "read_idle");
                     break;
@@ -2240,19 +2494,28 @@ const repairLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           }),
           ({ cap, lose, rounds }) =>
             Effect.gen(function* () {
-              const pipe: Pipe = { cap, chunk: 64 * 1_024, writer: "plain", fault: { save: false, ack: false }, n: 0 };
+              const pipe: Pipe = {
+                cap,
+                chunk: 64 * 1_024,
+                writer: "plain",
+                fault: { save: false, ack: false },
+                n: 0,
+              };
               const view = yield* pipeWorld(open, pipe);
 
               const send = Effect.fnUntraced(function* () {
                 const n = ++pipe.n;
                 yield* view.input(WriterMsg.cases.letter.make({ n }));
 
-                return Option.getOrUndefined(Arr.findFirst(yield* view.answers, (a) => a.n === n))?.answer;
+                return Option.getOrUndefined(Arr.findFirst(yield* view.answers, (a) => a.n === n))
+                  ?.answer;
               });
 
               for (let round = 0; round < Math.max(rounds, lose + 1); round++) {
                 for (let k = 0; k < cap; k++) {
-                  expect(yield* send(), `round ${round}: letter ${k + 1} of ${cap} lands`).toBe("queued");
+                  expect(yield* send(), `round ${round}: letter ${k + 1} of ${cap} lands`).toBe(
+                    "queued",
+                  );
                 }
 
                 if (round === lose) {
@@ -2267,13 +2530,15 @@ const repairLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                   done.add("lost");
                 }
 
-                expect(yield* send(), `round ${round}: the inbox holds ${cap} unread by the brain's count`).toBe(
-                  "full",
-                );
+                expect(
+                  yield* send(),
+                  `round ${round}: the inbox holds ${cap} unread by the brain's count`,
+                ).toBe("full");
                 yield* view.settle();
-                expect(yield* send(), `L10: round ${round}: after the reader is woken and acks, a send lands`).toBe(
-                  "queued",
-                );
+                expect(
+                  yield* send(),
+                  `L10: round ${round}: after the reader is woken and acks, a send lands`,
+                ).toBe("queued");
                 // The landed letter is read before the next round fills the inbox again.
                 yield* view.settle();
                 done.add(round === lose ? "repaired" : "plain");
@@ -2323,7 +2588,10 @@ const chunkChecks = Effect.fnUntraced(function* (view: PipeView, sent: ReadonlyM
       Arr.map(parts, (p) => p.part.seq),
       `L11: send ${n}'s parts land in seq order, each once`,
     ).toEqual(Arr.map(parts, (_, k) => k));
-    expect(new Set(Arr.map(parts, (p) => p.part.id)).size, `send ${n}'s parts share one id`).toBeLessThanOrEqual(1);
+    expect(
+      new Set(Arr.map(parts, (p) => p.part.id)).size,
+      `send ${n}'s parts share one id`,
+    ).toBeLessThanOrEqual(1);
 
     for (const p of parts) {
       expect(
@@ -2340,7 +2608,9 @@ const chunkChecks = Effect.fnUntraced(function* (view: PipeView, sent: ReadonlyM
       expect(answer.answer, `L11: send ${n} answers queued`).toBe("queued");
       expect(whole, `L11: send ${n} answered only after its last part landed`).toBe(true);
       expect(answer.letters, `L11: send ${n}'s answer counts its letters`).toBe(parts.length);
-      expect(answer.id, `L11: send ${n}'s receipt id is the one its letters carry`).toBe(parts[0]?.part.id);
+      expect(answer.id, `L11: send ${n}'s receipt id is the one its letters carry`).toBe(
+        parts[0]?.part.id,
+      );
     }
 
     if (whole) {
@@ -2378,11 +2648,25 @@ const chunkLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           fc.tuple(fc.integer({ min: 1, max: 3 }), Tape),
           ([cap, tape]) =>
             Effect.gen(function* () {
-              const pipe: Pipe = { cap, chunk: KIB, writer: "chunks", fault: { save: false, ack: false }, n: 0 };
+              const pipe: Pipe = {
+                cap,
+                chunk: KIB,
+                writer: "chunks",
+                fault: { save: false, ack: false },
+                n: 0,
+              };
               const view = yield* pipeWorld(open, pipe);
               const sent = new Map<number, Sent>();
               const plain = new Set<number>();
-              const moves = ["rows", "rows", "letter", "read", "fire_writer", "reopen", "rechunk"] as const;
+              const moves = [
+                "rows",
+                "rows",
+                "letter",
+                "read",
+                "fire_writer",
+                "reopen",
+                "rechunk",
+              ] as const;
 
               for (const cell of tape) {
                 const move = choose(moves, cell.move);
@@ -2393,7 +2677,10 @@ const chunkLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                     const items = tagged(n, cell.pads);
                     sent.set(n, { kind: "rows", items, chunk: pipe.chunk });
                     const answer = yield* view.input(WriterMsg.cases.rows.make({ n, items }));
-                    expect(Result.isSuccess(answer), "L11: the writer's turn answers, full or not").toBe(true);
+                    expect(
+                      Result.isSuccess(answer),
+                      "L11: the writer's turn answers, full or not",
+                    ).toBe(true);
 
                     const last = Arr.some(
                       yield* view.inbox,
@@ -2405,7 +2692,10 @@ const chunkLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                         Arr.some(yield* view.answers, (a) => a.n === n),
                         "L11: no answer before the last part",
                       ).toBe(false);
-                      expect((yield* view.owed).length, "L11: a waiting send_chunks stays owed").toBeGreaterThan(0);
+                      expect(
+                        (yield* view.owed).length,
+                        "L11: a waiting send_chunks stays owed",
+                      ).toBeGreaterThan(0);
                       done.add("waited");
                     }
 
@@ -2481,7 +2771,9 @@ const chunkLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 /** The bytes of the send_chunks Cmd a `big` input makes, as the runner measures its operands. */
 const bigBytes = (n: number, count: number, size: number, tail: number) =>
   new TextEncoder().encode(
-    JSON.stringify(sendChunks({ to: PIPE_READER, as: "rows", items: madeItems(n, count, size, tail) })),
+    JSON.stringify(
+      sendChunks({ to: PIPE_READER, as: "rows", items: madeItems(n, count, size, tail) }),
+    ),
   ).length;
 
 /** A `big` input whose operands are `INPUT_BYTES + delta` bytes: items of 1,100 bytes, each past
@@ -2521,7 +2813,13 @@ const refuseLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           }),
           ({ kind, count, at, cap, stop, under, over }) =>
             Effect.gen(function* () {
-              const pipe: Pipe = { cap, chunk: KIB, writer: "chunks", fault: { save: false, ack: false }, n: 0 };
+              const pipe: Pipe = {
+                cap,
+                chunk: KIB,
+                writer: "chunks",
+                fault: { save: false, ack: false },
+                n: 0,
+              };
               const view = yield* pipeWorld(open, pipe);
               const before = yield* view.inbox;
 
@@ -2549,15 +2847,22 @@ const refuseLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                   Arr.map(mine, (a) => [a.to, a.as]),
                   `L12: ${label}'s too_big echoes its target and input type`,
                 ).toEqual([[PIPE_READER, "rows"]]);
-                expect(yield* view.owed, `L12: no Cmd stays owed after ${label}'s too_big`).toEqual([]);
-                expect(yield* view.inbox, `L12: no part of ${label}'s too_big send is saved`).toEqual(before);
+                expect(yield* view.owed, `L12: no Cmd stays owed after ${label}'s too_big`).toEqual(
+                  [],
+                );
+                expect(
+                  yield* view.inbox,
+                  `L12: no part of ${label}'s too_big send is saved`,
+                ).toEqual(before);
                 done.add(label);
               });
 
               if (kind === "item") {
                 const n = ++pipe.n;
                 // One item past the 1 KiB chunk at a generated index, the rest small.
-                const pads = Array.from({ length: count }, (_, i) => (i === at % count ? 2 * KIB : 200));
+                const pads = Array.from({ length: count }, (_, i) =>
+                  i === at % count ? 2 * KIB : 200,
+                );
                 yield* refused(WriterMsg.cases.rows.make({ n, items: tagged(n, pads) }), "item");
 
                 return;
@@ -2571,9 +2876,10 @@ const refuseLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                   { delta: over, label: "over" },
                 ]) {
                   const big = nearCap(++pipe.n, delta);
-                  expect(bigBytes(big.n, big.count, big.size, big.tail), `${label}'s operands`).toBe(
-                    INPUT_BYTES + delta,
-                  );
+                  expect(
+                    bigBytes(big.n, big.count, big.size, big.tail),
+                    `${label}'s operands`,
+                  ).toBe(INPUT_BYTES + delta);
                   yield* refused(big, label);
                 }
 
@@ -2608,7 +2914,9 @@ const refuseLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
                 Arr.filter(yield* view.answers, (a) => a.n === -1),
                 "L12: no stray answer after the later part's refusal",
               ).toEqual([]);
-              const parts = Arr.flatMap(yield* view.inbox, (l) => (l.m?._tag === "rows" ? [l.m.part] : []));
+              const parts = Arr.flatMap(yield* view.inbox, (l) =>
+                l.m?._tag === "rows" ? [l.m.part] : [],
+              );
               expect(
                 Arr.map(parts, (p) => p.seq),
                 "L12: the parts before the refused one stay",
@@ -2664,22 +2972,34 @@ const pairLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               const view = yield* pipeWorld(open, pipe);
 
               const answer = (n: number) =>
-                Effect.map(view.answers, (all) => Option.getOrUndefined(Arr.findFirst(all, (a) => a.n === n))?.answer);
+                Effect.map(
+                  view.answers,
+                  (all) => Option.getOrUndefined(Arr.findFirst(all, (a) => a.n === n))?.answer,
+                );
 
               const rows = ++pipe.n;
               const items = tagged(rows, pads);
               yield* view.input(WriterMsg.cases.rows.make({ n: rows, items }));
-              expect(yield* answer(rows), "the chunked send waits on reader:1's full inbox").toBeUndefined();
+              expect(
+                yield* answer(rows),
+                "the chunked send waits on reader:1's full inbox",
+              ).toBeUndefined();
               done.add("waited");
               const held = ++pipe.n;
               yield* view.input(WriterMsg.cases.letter.make({ n: held }));
-              expect(yield* answer(held), "L11: a letter to the same name waits behind it").toBeUndefined();
+              expect(
+                yield* answer(held),
+                "L11: a letter to the same name waits behind it",
+              ).toBeUndefined();
               done.add("held");
               // A send_chunks to the same name whose operands pass INPUT_BYTES is saved without its
               // items, and still waits behind the chunked send before it.
               const huge = nearCap(++pipe.n, over);
               yield* view.input(huge);
-              expect(yield* answer(rows), "L11: the oversize send does not answer for the waiting one").toBeUndefined();
+              expect(
+                yield* answer(rows),
+                "L11: the oversize send does not answer for the waiting one",
+              ).toBeUndefined();
               expect(
                 yield* answer(huge.n),
                 "L11: an oversize send_chunks to the same name waits behind it",
@@ -2689,9 +3009,10 @@ const pairLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               for (let k = 0; k < 1 + (asides % cap); k++) {
                 const n = ++pipe.n;
                 yield* view.input(WriterMsg.cases.aside.make({ n }));
-                expect(yield* answer(n), "L11: a letter to another name lands while the chunked send waits").toBe(
-                  "queued",
-                );
+                expect(
+                  yield* answer(n),
+                  "L11: a letter to another name lands while the chunked send waits",
+                ).toBe("queued");
                 done.add("aside");
               }
 
@@ -2723,16 +3044,21 @@ const pairLaw = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               ).toEqual([]);
               // The held letter goes once the chunked send is done: a plain send, it lands or meets full.
               const last = yield* answer(held);
-              expect(["queued", "full"], "the held letter was sent after the chunked send").toContain(last);
+              expect(
+                ["queued", "full"],
+                "the held letter was sent after the chunked send",
+              ).toContain(last);
 
               const order = Arr.flatMap(yield* view.inbox, (l) =>
-                l.m === null ? [] : [l.m._tag === "letter" ? l.m.n : (l.m.items[0]?.s ?? Number.NaN)],
+                l.m === null
+                  ? []
+                  : [l.m._tag === "letter" ? l.m.n : (l.m.items[0]?.s ?? Number.NaN)],
               );
 
-              expect(order, "reader:1 got the chunked send, then the held letter if it landed").toEqual([
-                ...Arr.map(items, () => rows),
-                ...(last === "queued" ? [held] : []),
-              ]);
+              expect(
+                order,
+                "reader:1 got the chunked send, then the held letter if it landed",
+              ).toEqual([...Arr.map(items, () => rows), ...(last === "queued" ? [held] : [])]);
             }),
           { fast: 5, full: 20 },
         );
@@ -2761,7 +3087,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
 
             const once = Effect.fnUntraced(function* (tape: ReadonlyArray<Cell>, seed: number) {
               const clock = walkClock(yield* Clock.Clock);
-              const secrets = yield* Arbitrary.sampleEffect(RepliesTest.sentinel, { seed, count: 2 });
+              const secrets = yield* Arbitrary.sampleEffect(RepliesTest.sentinel, {
+                seed,
+                count: 2,
+              });
               const observed = records(secrets, trace);
 
               const run = walk(
@@ -2793,7 +3122,9 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               sends += Arr.filter(observed.spans, (s) => s.name === "mail_delivery.send").length;
             });
 
-            const property = fc.asyncProperty(Tape, fc.nat(), (tape, seed) => runPromise(once(tape, seed)));
+            const property = fc.asyncProperty(Tape, fc.nat(), (tape, seed) =>
+              runPromise(once(tape, seed)),
+            );
 
             // Each run walks two real runners. Shrinking a failure runs hundreds more of them, so one
             // failed run became a 150 s timeout that hid its failing check (merge-group run
@@ -2964,7 +3295,11 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           }
 
           if (prev._tag === "answered") {
-            return msg._tag === "start" || same(prev, next) || "L2: a late message undid an answered request";
+            return (
+              msg._tag === "start" ||
+              same(prev, next) ||
+              "L2: a late message undid an answered request"
+            );
           }
 
           if (next._tag === "answered") {
@@ -2972,7 +3307,10 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
               (msg._tag === "answer" &&
                 prev._tag === "waiting" &&
                 prev.ref === msg.ref &&
-                same(next, RequesterModel.cases.answered.make({ ref: msg.ref, value: msg.value }))) ||
+                same(
+                  next,
+                  RequesterModel.cases.answered.make({ ref: msg.ref, value: msg.value }),
+                )) ||
               "L9: only the waiting reference's own answer completes it"
             );
           }
@@ -2991,16 +3329,28 @@ export const suite = (open: Effect.Effect<Store, never, Scope.Scope>) =>
           fc.jsonValue({ maxDepth: 2 }),
           (id, to, m) => {
             const queued = Schema.encodeSync(Queued)(Queued.make({ id }));
-            expect(queued, "a receipt is `_tag: queued` with its delivery ID, and nothing else").toEqual(
-              wire("queued", { id }),
+            expect(
+              queued,
+              "a receipt is `_tag: queued` with its delivery ID, and nothing else",
+            ).toEqual(wire("queued", { id }));
+            expect(Schema.decodeUnknownSync(Queued)(wire("queued", { id }))).toEqual(
+              Queued.make({ id }),
             );
-            expect(Schema.decodeUnknownSync(Queued)(wire("queued", { id }))).toEqual(Queued.make({ id }));
-            expect(Result.isFailure(Schema.decodeUnknownResult(Queued)({ kind: "queued", id }))).toBe(true);
-            expect(Result.isFailure(Schema.decodeUnknownResult(Queued)(wire("queued", { id: "" })))).toBe(true);
+            expect(
+              Result.isFailure(Schema.decodeUnknownResult(Queued)({ kind: "queued", id })),
+            ).toBe(true);
+            expect(
+              Result.isFailure(Schema.decodeUnknownResult(Queued)(wire("queued", { id: "" }))),
+            ).toBe(true);
             const operands = JSON.parse(JSON.stringify({ to, m: m ?? null }));
             expect(Schema.decodeUnknownSync(SendInput)(operands)).toEqual(operands);
-            expect(Result.isFailure(Schema.decodeUnknownResult(SendInput)({ ...operands, to: "" }))).toBe(true);
-            expect(send(operands), "the built-in command is `_tag: send` with its two operands").toMatchObject({
+            expect(
+              Result.isFailure(Schema.decodeUnknownResult(SendInput)({ ...operands, to: "" })),
+            ).toBe(true);
+            expect(
+              send(operands),
+              "the built-in command is `_tag: send` with its two operands",
+            ).toMatchObject({
               ...Raw.cases.send.make({}),
               to: operands.to,
               m: operands.m,

@@ -25,10 +25,13 @@ const page = SettingGroup.reference(Demo); // one section per setting
 
 ```ts
 import { readFileSync } from "node:fs";
+
 import { expect, it } from "vitest";
 
 it("the committed schema and reference match the declarations", () => {
-  expect(readFileSync(".demo/demo.schema.json", "utf8")).toBe(SettingGroup.jsonSchema(Demo, "repo"));
+  expect(readFileSync(".demo/demo.schema.json", "utf8")).toBe(
+    SettingGroup.jsonSchema(Demo, "repo"),
+  );
   expect(readFileSync("docs/settings.md", "utf8")).toBe(SettingGroup.reference(Demo));
 });
 ```

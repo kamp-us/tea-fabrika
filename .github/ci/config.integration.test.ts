@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { expect, it, onTestFinished } from "vitest";
 
 const SCRIPT = fileURLToPath(new URL("./config.mjs", import.meta.url));
@@ -71,7 +72,9 @@ const successFiles = (concurrency: 1 | 2) => {
           `| ${key} | ${value} | ${key === "turbo_test_concurrency" && concurrency === 1 ? "file" : "default"} |`,
       ),
       "| turbo_api | unset | default |",
-      concurrency === 1 ? "| turbo_team | synthetic-team | file |" : "| turbo_team | unset | default |",
+      concurrency === 1
+        ? "| turbo_team | synthetic-team | file |"
+        : "| turbo_team | unset | default |",
       "",
     ].join("\n"),
   };
@@ -79,7 +82,13 @@ const successFiles = (concurrency: 1 | 2) => {
 
 it.each([
   ["explicit defaults", "{}", 2, INVALID_LEGACY, true],
-  ["file overrides", '{"turbo_test_concurrency":1,"turbo_team":"synthetic-team"}', 1, VALID_LEGACY, true],
+  [
+    "file overrides",
+    '{"turbo_test_concurrency":1,"turbo_team":"synthetic-team"}',
+    1,
+    VALID_LEGACY,
+    true,
+  ],
   ["no GitHub file paths", "{}", 2, INVALID_LEGACY, false],
 ] as const)(
   "C7 scenario: config.mjs routes %s from the explicit file only",

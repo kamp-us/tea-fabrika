@@ -88,7 +88,9 @@ it.effect.prop(
           const current = () => ScopedRef.getUnsafe(held);
           const rows = () => current().prepare("SELECT n, text FROM t ORDER BY seq").all();
           handed.push(current());
-          current().exec("CREATE TABLE t (seq INTEGER PRIMARY KEY, n INTEGER NOT NULL, text TEXT NOT NULL)");
+          current().exec(
+            "CREATE TABLE t (seq INTEGER PRIMARY KEY, n INTEGER NOT NULL, text TEXT NOT NULL)",
+          );
 
           for (const step of steps) {
             const db = current();
@@ -146,7 +148,9 @@ it.effect.prop(
           expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
 
           const write = yield* Effect.exit(
-            Effect.try(() => db.prepare("INSERT INTO t (n, text) VALUES (?, ?)").run(row.n, row.text)),
+            Effect.try(() =>
+              db.prepare("INSERT INTO t (n, text) VALUES (?, ?)").run(row.n, row.text),
+            ),
           );
 
           expect(Exit.isFailure(write)).toBe(readOnly);
@@ -167,7 +171,9 @@ it.effect.prop(
       );
 
       const missing = path.join(dir, `missing-${name}`);
-      const error = yield* Effect.flip(Effect.scoped(TestDatabase.open(missing, { readOnly: true })));
+      const error = yield* Effect.flip(
+        Effect.scoped(TestDatabase.open(missing, { readOnly: true })),
+      );
       expect(error).toBeInstanceOf(TestDatabase.TestDatabaseError);
       expect(error.file).toBe(missing);
     }).pipe(Effect.provide(NodeServices.layer)),

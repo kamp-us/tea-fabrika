@@ -82,27 +82,27 @@ Short paths: `L/` is `next/packages/libfabrika/src/`, `K/x` is `kalfa/x/GLOSSARY
 
 ## Two names for one thing
 
-| One thing | Its names | Where |
-|---|---|---|
-| The front door clients connect to | gateway, door, `DoorService`, `ProjectDoorOptions` | `L/gateway/Gateway.ts`; `L/cloudflare/bindings.ts`; `L/cloudflare/runtime.ts`; `next/apps/fabrika/src/door*.ts`; `next/AGENTS.md` |
-| One life of a process | `ProcessId`, process, life, pid | `L/ProcessId.ts`; `L/processes/internal/processTable.ts` `Life`; `L/runtime/Runner.ts`; `L/runtime/Client.ts` `Pending.pid` (holds "its id, or the registered name") |
-| The name a process starts under | registered name, `ProcessName` | `L/processes/Process.ts`; `L/runtime/Send.ts`; `L/runtime/Monitor.ts` |
-| A monitor | monitor, watch, `Watch`, `Watched` (tag `"monitored"`), watcher | `L/processes/Monitors.ts`; `L/runtime/Monitor.ts` header; `next/apps/fabrika/src/brain.ts` `programMonitor(watch)` |
-| "Watch" itself | a monitor; a client's view subscription; rebuild on save | `L/runtime/Monitor.ts`; `L/runtime/Watchers.ts`; `L/node/dev/watch.ts` |
-| Who sent an input | `Writer`, `Sender` | `L/access/SessionManager.ts` `Writer`; `L/permissions/Senders.ts` `Sender` |
-| An entry's writer fields | `Line` fields, "sender fields", `Origin`, `Recorded`, `From` | `L/ledger/Log.ts`; `L/packs/RepositoryTrust.ts` `Recorded`; `L/settings/Start.ts` `Origin`; `L/tasks/Task.ts` `Recorded`; `L/processes/Mailbox.ts` `From` |
-| Who belongs to the project | `Access`, `ClientManager`, members | `L/access/Access.ts`; `L/access/ClientManager.ts` |
-| One signed membership fact | `MemberEvent`, `Change` | `L/access/Access.ts`; `L/access/Text.ts` |
-| Where an accepted call landed | `Receipt` with three shapes | `L/tasks/Tasks.ts` `{rev, arrivedAt}`; `L/packs/RepositoryTrust.ts` `{rev, pos}`; `L/settings/Start.ts` |
-| A task's claim | `take`, `taken`, `assigned` | `L/tasks/Task.ts`, `L/tasks/Tasks.ts` |
-| The one who runs a task | `Executor`, hands | `L/tasks/Task.ts` (code says Executor, docs say hands) |
-| Fault injection | Chaos, Nemesis | `L/runtime/Chaos.ts`; `L/runtime/Nemesis.ts` (its `Off` error says "Chaos is disabled") |
-| A permission class | right, `Permission` | `L/permissions/Model.ts`, `L/permissions/Rebac.ts` |
-| Who is connected now | presence (folder), `Connections` (service) | `L/presence/Connections.ts` |
-| The layout area | desk, workspace | `next/packages/tuval/src/window/Layout.tsx`; `window/main.tsx` |
-| "down" | the `DOWN` message; a crash-looped name's waiting state | `L/processes/Process.ts` `Down`; `L/processes/internal/processTable.ts` `State.down` |
-| The connection id | `ConnectionId`, defined twice | `L/gateway/Gateway.ts`; `L/cloudflare/bindings.ts` |
-| `window` | a client kind; a program's registered view; a rate-limit window | `next/packages/tuval/src/window/main.tsx`; `L/runtime/Window.ts`; `L/gateway/RateLimit.ts` |
+| One thing                         | Its names                                                       | Where                                                                                                                                                                |
+| --------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The front door clients connect to | gateway, door, `DoorService`, `ProjectDoorOptions`              | `L/gateway/Gateway.ts`; `L/cloudflare/bindings.ts`; `L/cloudflare/runtime.ts`; `next/apps/fabrika/src/door*.ts`; `next/AGENTS.md`                                    |
+| One life of a process             | `ProcessId`, process, life, pid                                 | `L/ProcessId.ts`; `L/processes/internal/processTable.ts` `Life`; `L/runtime/Runner.ts`; `L/runtime/Client.ts` `Pending.pid` (holds "its id, or the registered name") |
+| The name a process starts under   | registered name, `ProcessName`                                  | `L/processes/Process.ts`; `L/runtime/Send.ts`; `L/runtime/Monitor.ts`                                                                                                |
+| A monitor                         | monitor, watch, `Watch`, `Watched` (tag `"monitored"`), watcher | `L/processes/Monitors.ts`; `L/runtime/Monitor.ts` header; `next/apps/fabrika/src/brain.ts` `programMonitor(watch)`                                                   |
+| "Watch" itself                    | a monitor; a client's view subscription; rebuild on save        | `L/runtime/Monitor.ts`; `L/runtime/Watchers.ts`; `L/node/dev/watch.ts`                                                                                               |
+| Who sent an input                 | `Writer`, `Sender`                                              | `L/access/SessionManager.ts` `Writer`; `L/permissions/Senders.ts` `Sender`                                                                                           |
+| An entry's writer fields          | `Line` fields, "sender fields", `Origin`, `Recorded`, `From`    | `L/ledger/Log.ts`; `L/packs/RepositoryTrust.ts` `Recorded`; `L/settings/Start.ts` `Origin`; `L/tasks/Task.ts` `Recorded`; `L/processes/Mailbox.ts` `From`            |
+| Who belongs to the project        | `Access`, `ClientManager`, members                              | `L/access/Access.ts`; `L/access/ClientManager.ts`                                                                                                                    |
+| One signed membership fact        | `MemberEvent`, `Change`                                         | `L/access/Access.ts`; `L/access/Text.ts`                                                                                                                             |
+| Where an accepted call landed     | `Receipt` with three shapes                                     | `L/tasks/Tasks.ts` `{rev, arrivedAt}`; `L/packs/RepositoryTrust.ts` `{rev, pos}`; `L/settings/Start.ts`                                                              |
+| A task's claim                    | `take`, `taken`, `assigned`                                     | `L/tasks/Task.ts`, `L/tasks/Tasks.ts`                                                                                                                                |
+| The one who runs a task           | `Executor`, hands                                               | `L/tasks/Task.ts` (code says Executor, docs say hands)                                                                                                               |
+| Fault injection                   | Chaos, Nemesis                                                  | `L/runtime/Chaos.ts`; `L/runtime/Nemesis.ts` (its `Off` error says "Chaos is disabled")                                                                              |
+| A permission class                | right, `Permission`                                             | `L/permissions/Model.ts`, `L/permissions/Rebac.ts`                                                                                                                   |
+| Who is connected now              | presence (folder), `Connections` (service)                      | `L/presence/Connections.ts`                                                                                                                                          |
+| The layout area                   | desk, workspace                                                 | `next/packages/tuval/src/window/Layout.tsx`; `window/main.tsx`                                                                                                       |
+| "down"                            | the `DOWN` message; a crash-looped name's waiting state         | `L/processes/Process.ts` `Down`; `L/processes/internal/processTable.ts` `State.down`                                                                                 |
+| The connection id                 | `ConnectionId`, defined twice                                   | `L/gateway/Gateway.ts`; `L/cloudflare/bindings.ts`                                                                                                                   |
+| `window`                          | a client kind; a program's registered view; a rate-limit window | `next/packages/tuval/src/window/main.tsx`; `L/runtime/Window.ts`; `L/gateway/RateLimit.ts`                                                                           |
 
 ## Clashes by context
 
@@ -113,33 +113,33 @@ Each row is a word `next/` code uses and the kalfa word it clashes with.
 Against `K/transport` and `K/identity`. Folders: `L/gateway/`, `L/access/`, `L/transport/`, `L/client/`,
 `L/desktop/`, `L/cloudflare/`, `next/apps/fabrika/src/brain.ts`.
 
-| next/ word | Where | kalfa says |
-|---|---|---|
-| door | see two names above | **Gateway** (`_Avoid_`: door) |
-| challenge nonce, `nonce` | `L/gateway/GatewayNonce.ts`; `L/transport/Wire.ts` `Hello.nonce` | **Challenge** (`_Avoid_`: nonce) |
-| initialize | `L/gateway/Gateway.ts` `initialize`; `brain.ts` | **Hello**, **Sign-in** (`_Avoid_`: initialize) |
-| knock | `L/gateway/Gateway.ts` `knock`, RPC `gateway.knock`; `L/transport/Handshake.ts` | **Sign-in**, **Accept** (`_Avoid_`: knock) |
-| dial, dialing | `L/transport/Link.ts`; `L/client/internal/dial.ts`; `next/AGENTS.md` ("dial the brain") | **Connect** (`_Avoid_`: dial) |
-| Handshake | `L/transport/Handshake.ts` | **Hello**, **Signal**, **Sign-in** (`_Avoid_`: handshake) |
-| Link | `L/transport/Link.ts`; tuval `window/words.ts` `type Link` | **Connection** (`_Avoid_`: link); also Identity's and Program's **Link** |
-| beat | `L/transport/Link.ts` `LinkMsg.beat` | **Ping** (`_Avoid_`: beat) |
-| `has` | `L/transport/Wire.ts` `Hello.has`; `L/client/Commands.ts` | **Feature** (`_Avoid_`: has) |
-| capability | `L/tasks/Task.ts` `Capability` | **Feature** (`_Avoid_`: capability) |
-| Attached, attachment | `L/transport/Wire.ts`; `L/cloudflare/connection.ts` | **Note** (`_Avoid_`: attachment) |
-| Answer (ok, refused, parked) | `L/transport/Wire.ts` `Answer` | **Answer** is the reply to a hello only |
-| Admission | `L/transport/Admissions.ts` | Ledger's **Admission**; Identity **Grant** (`_Avoid_`: admission) |
-| `Identity` (a key) | `L/transport/ClientKey.ts` | **Client key** (`_Avoid_`: identity) |
-| person | `L/access/Access.ts`, `L/transport/Wire.ts` `Who`, tuval UI "person key", `L/desktop/PersonCheck.ts` | **Human** (`_Avoid_`: person); **Kind** (`_Avoid_`: person key) |
-| `Rank`, `as` | `L/access/Access.ts` line 237 `Rank` | **Kind** (`_Avoid_`: rank, as) |
-| `for` | `L/access/Access.ts` `Grant.for` | **Acts for** (`_Avoid_`: a bare `for`) |
-| founded, Founder | `L/access/Access.ts` `MemberEvent.founded`; `L/access/ClientManager.ts` | **Created** (`_Avoid_`: founded) |
-| `Writer` | `L/access/SessionManager.ts` | **Sender** (`_Avoid_`: writer) |
-| `Access`, `ClientManager` | `L/access/` | **Membership** (`_Avoid_`: members) |
-| enrollment | `L/gateway/Gateway.ts`; `L/access/Text.ts` | **Join** (`_Avoid_`: enroll) |
-| approve, remove (menu) | `L/desktop/Menu.ts` | **Grant** (`_Avoid_`: approval), **Revoke** (`_Avoid_`: remove) |
-| join, leave (a client's connection) | `L/presence/Connections.ts`; `brain.ts` | Identity's and Rooms' **Join**, **Leave** |
-| session | see the short answer | Agents' **Session**; **Connection** and **Client** avoid it |
-| accept | `L/gateway/Gateway.ts` `accept` | **Accept** (answering an invite) |
+| next/ word                          | Where                                                                                                | kalfa says                                                               |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| door                                | see two names above                                                                                  | **Gateway** (`_Avoid_`: door)                                            |
+| challenge nonce, `nonce`            | `L/gateway/GatewayNonce.ts`; `L/transport/Wire.ts` `Hello.nonce`                                     | **Challenge** (`_Avoid_`: nonce)                                         |
+| initialize                          | `L/gateway/Gateway.ts` `initialize`; `brain.ts`                                                      | **Hello**, **Sign-in** (`_Avoid_`: initialize)                           |
+| knock                               | `L/gateway/Gateway.ts` `knock`, RPC `gateway.knock`; `L/transport/Handshake.ts`                      | **Sign-in**, **Accept** (`_Avoid_`: knock)                               |
+| dial, dialing                       | `L/transport/Link.ts`; `L/client/internal/dial.ts`; `next/AGENTS.md` ("dial the brain")              | **Connect** (`_Avoid_`: dial)                                            |
+| Handshake                           | `L/transport/Handshake.ts`                                                                           | **Hello**, **Signal**, **Sign-in** (`_Avoid_`: handshake)                |
+| Link                                | `L/transport/Link.ts`; tuval `window/words.ts` `type Link`                                           | **Connection** (`_Avoid_`: link); also Identity's and Program's **Link** |
+| beat                                | `L/transport/Link.ts` `LinkMsg.beat`                                                                 | **Ping** (`_Avoid_`: beat)                                               |
+| `has`                               | `L/transport/Wire.ts` `Hello.has`; `L/client/Commands.ts`                                            | **Feature** (`_Avoid_`: has)                                             |
+| capability                          | `L/tasks/Task.ts` `Capability`                                                                       | **Feature** (`_Avoid_`: capability)                                      |
+| Attached, attachment                | `L/transport/Wire.ts`; `L/cloudflare/connection.ts`                                                  | **Note** (`_Avoid_`: attachment)                                         |
+| Answer (ok, refused, parked)        | `L/transport/Wire.ts` `Answer`                                                                       | **Answer** is the reply to a hello only                                  |
+| Admission                           | `L/transport/Admissions.ts`                                                                          | Ledger's **Admission**; Identity **Grant** (`_Avoid_`: admission)        |
+| `Identity` (a key)                  | `L/transport/ClientKey.ts`                                                                           | **Client key** (`_Avoid_`: identity)                                     |
+| person                              | `L/access/Access.ts`, `L/transport/Wire.ts` `Who`, tuval UI "person key", `L/desktop/PersonCheck.ts` | **Human** (`_Avoid_`: person); **Kind** (`_Avoid_`: person key)          |
+| `Rank`, `as`                        | `L/access/Access.ts` line 237 `Rank`                                                                 | **Kind** (`_Avoid_`: rank, as)                                           |
+| `for`                               | `L/access/Access.ts` `Grant.for`                                                                     | **Acts for** (`_Avoid_`: a bare `for`)                                   |
+| founded, Founder                    | `L/access/Access.ts` `MemberEvent.founded`; `L/access/ClientManager.ts`                              | **Created** (`_Avoid_`: founded)                                         |
+| `Writer`                            | `L/access/SessionManager.ts`                                                                         | **Sender** (`_Avoid_`: writer)                                           |
+| `Access`, `ClientManager`           | `L/access/`                                                                                          | **Membership** (`_Avoid_`: members)                                      |
+| enrollment                          | `L/gateway/Gateway.ts`; `L/access/Text.ts`                                                           | **Join** (`_Avoid_`: enroll)                                             |
+| approve, remove (menu)              | `L/desktop/Menu.ts`                                                                                  | **Grant** (`_Avoid_`: approval), **Revoke** (`_Avoid_`: remove)          |
+| join, leave (a client's connection) | `L/presence/Connections.ts`; `brain.ts`                                                              | Identity's and Rooms' **Join**, **Leave**                                |
+| session                             | see the short answer                                                                                 | Agents' **Session**; **Connection** and **Client** avoid it              |
+| accept                              | `L/gateway/Gateway.ts` `accept`                                                                      | **Accept** (answering an invite)                                         |
 
 Same as kalfa here: Gateway, Connect, ConnectionId, Hello, Frame (in `L/transport/` and `L/client/`), Ping, Grant,
 Revoke, Added, Spent, Replaced, Recovery sheet, Device, Client, Client key, Passkey, Project.
@@ -148,29 +148,29 @@ Revoke, Added, Spent, Replaced, Recovery sheet, Device, Client, Client key, Pass
 
 Against `K/program`. Folders: `L/runtime/`, `L/processes/`, `L/schedules/`, `L/coordination/`.
 
-| next/ word | Where | kalfa says |
-|---|---|---|
-| `ProcessId`, process (one life) | `L/ProcessId.ts`; `L/processes/ProcessIdGenerator.ts` | **Pid** (`_Avoid_`: Process id) |
-| `ProcessTable` | `L/processes/Process.ts` | **Registry** (`_Avoid_`: process table) |
-| letter | `L/runtime/Runner.ts`, `L/processes/Mailbox.ts` `Letter`, `L/Id.ts` prefix `letter`, tuval `window/spoken.ts` | **Message** (`_Avoid_`: letter); Ledger's **Entry** too |
-| Mailbox, inbox | `L/processes/Mailbox.ts`; `L/runtime/Runner.ts`; `L/Id.ts` prefix `mailbox` | **Input** (`_Avoid_`: mailbox) |
-| `Msg` | `L/runtime/Client.ts` `ClientMsg`, `Code.ts` `CodeMsg`, `internal/supervisor.ts`; `L/packs/Open.ts` | **Message** (`_Avoid_`: Msg) |
-| model, `Model` | `L/runtime/Program.ts`, `State.ts`; every program's machine | **State** (`_Avoid_`: Model). Also tea's own word |
-| view | `L/runtime/News.ts` `View`; `Program.ts` `Declaration.view` | **Output** (`_Avoid_`: View) |
-| watch | see two names above | **Monitor** (`_Avoid_`: Watch) |
-| alarm, wake, schedule | `L/runtime/Entry.ts` `Alarm`; `L/runtime/MailWakeups.ts`; `L/schedules/ScheduledJob.ts` | **Timer** (`_Avoid_`: alarm, wake-up, schedule) |
-| crashed | `L/processes/ExitReason.ts` | **Defect** (`_Avoid_`: crash); **Exit reason** is `killed`, `defect`, `taken_over`, the code has `kill` and `crashed` |
-| backoff | `L/runtime/internal/recovery.ts` `Policy.backoff`; `next/programs/pipeline/src/Settings.ts` | **Restart policy** (`_Avoid_`: backoff) |
-| turn | `L/runtime/Runner.ts`; `L/runtime/ProcessStore.ts` `Checkpoint.turn` | **Step**; Agents' **Turn** is another thing |
-| `Activity` (idle, stepping) | `L/processes/Process.ts` | **Tool** (`_Avoid_`: Activity); Rooms' **Activity** is another thing |
-| Cmd, handler | `L/runtime/Entry.ts` | **Tool** |
-| hands task, ask | `L/runtime/Hands.ts`, `HandsTasks.ts` `Ask` | **Deferred tool** (`_Avoid_`: Ask) |
-| instance | `L/node/dev/dev.ts`; `next/apps/fabrika/src/instance.ts`, `local-instance.ts` | **Process** (`_Avoid_`: Instance) |
-| restart decided by a supervisor | `L/processes/Process.ts` `canRestart`; `L/runtime/internal/supervisor.ts` | **Supervisor** only records; the **Restart policy** decides |
-| Journal (one recovery job) | `L/runtime/internal/supervisor.ts`; `L/runtime/RecoveryStore.ts` | **Journal** is where a process's steps are saved |
-| `Opened` (a view watcher) | `L/runtime/Runner.ts` | **Opened input** is an input an agent may send |
-| signal id space | `L/processes/Process.ts` | **Exit signal**; Transport's **Signal** |
-| `Process` Durable Object (one per name) | `next/apps/fabrika/src/brain.ts` | **Process** is one running copy |
+| next/ word                              | Where                                                                                                         | kalfa says                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `ProcessId`, process (one life)         | `L/ProcessId.ts`; `L/processes/ProcessIdGenerator.ts`                                                         | **Pid** (`_Avoid_`: Process id)                                                                                       |
+| `ProcessTable`                          | `L/processes/Process.ts`                                                                                      | **Registry** (`_Avoid_`: process table)                                                                               |
+| letter                                  | `L/runtime/Runner.ts`, `L/processes/Mailbox.ts` `Letter`, `L/Id.ts` prefix `letter`, tuval `window/spoken.ts` | **Message** (`_Avoid_`: letter); Ledger's **Entry** too                                                               |
+| Mailbox, inbox                          | `L/processes/Mailbox.ts`; `L/runtime/Runner.ts`; `L/Id.ts` prefix `mailbox`                                   | **Input** (`_Avoid_`: mailbox)                                                                                        |
+| `Msg`                                   | `L/runtime/Client.ts` `ClientMsg`, `Code.ts` `CodeMsg`, `internal/supervisor.ts`; `L/packs/Open.ts`           | **Message** (`_Avoid_`: Msg)                                                                                          |
+| model, `Model`                          | `L/runtime/Program.ts`, `State.ts`; every program's machine                                                   | **State** (`_Avoid_`: Model). Also tea's own word                                                                     |
+| view                                    | `L/runtime/News.ts` `View`; `Program.ts` `Declaration.view`                                                   | **Output** (`_Avoid_`: View)                                                                                          |
+| watch                                   | see two names above                                                                                           | **Monitor** (`_Avoid_`: Watch)                                                                                        |
+| alarm, wake, schedule                   | `L/runtime/Entry.ts` `Alarm`; `L/runtime/MailWakeups.ts`; `L/schedules/ScheduledJob.ts`                       | **Timer** (`_Avoid_`: alarm, wake-up, schedule)                                                                       |
+| crashed                                 | `L/processes/ExitReason.ts`                                                                                   | **Defect** (`_Avoid_`: crash); **Exit reason** is `killed`, `defect`, `taken_over`, the code has `kill` and `crashed` |
+| backoff                                 | `L/runtime/internal/recovery.ts` `Policy.backoff`; `next/programs/pipeline/src/Settings.ts`                   | **Restart policy** (`_Avoid_`: backoff)                                                                               |
+| turn                                    | `L/runtime/Runner.ts`; `L/runtime/ProcessStore.ts` `Checkpoint.turn`                                          | **Step**; Agents' **Turn** is another thing                                                                           |
+| `Activity` (idle, stepping)             | `L/processes/Process.ts`                                                                                      | **Tool** (`_Avoid_`: Activity); Rooms' **Activity** is another thing                                                  |
+| Cmd, handler                            | `L/runtime/Entry.ts`                                                                                          | **Tool**                                                                                                              |
+| hands task, ask                         | `L/runtime/Hands.ts`, `HandsTasks.ts` `Ask`                                                                   | **Deferred tool** (`_Avoid_`: Ask)                                                                                    |
+| instance                                | `L/node/dev/dev.ts`; `next/apps/fabrika/src/instance.ts`, `local-instance.ts`                                 | **Process** (`_Avoid_`: Instance)                                                                                     |
+| restart decided by a supervisor         | `L/processes/Process.ts` `canRestart`; `L/runtime/internal/supervisor.ts`                                     | **Supervisor** only records; the **Restart policy** decides                                                           |
+| Journal (one recovery job)              | `L/runtime/internal/supervisor.ts`; `L/runtime/RecoveryStore.ts`                                              | **Journal** is where a process's steps are saved                                                                      |
+| `Opened` (a view watcher)               | `L/runtime/Runner.ts`                                                                                         | **Opened input** is an input an agent may send                                                                        |
+| signal id space                         | `L/processes/Process.ts`                                                                                      | **Exit signal**; Transport's **Signal**                                                                               |
+| `Process` Durable Object (one per name) | `next/apps/fabrika/src/brain.ts`                                                                              | **Process** is one running copy                                                                                       |
 
 Same as kalfa here: Program, Step, Init, Child, Monitor, `noproc`, restart, Restart policy (`L/runtime/internal/recovery.ts`
 `Policy`), Recovery (Program's sense), Journal (`L/client/Journal.ts`, `L/node/client/JournalSqlite.ts`), resend.
@@ -179,30 +179,30 @@ Same as kalfa here: Program, Step, Init, Child, Monitor, `noproc`, restart, Rest
 
 Against `K/ledger` and `K/permissions`. Folders: `L/ledger/`, `L/permissions/`, `L/Sql.ts`, `L/Rev.ts`.
 
-| next/ word | Where | kalfa says |
-|---|---|---|
-| `rev`, `pos` | `L/ledger/Log.ts` | swapped; see the short answer |
-| head (newest rev only), end | `L/ledger/LedgerTransaction.ts` `LedgerTurn` | **Head** is revision and position together |
-| `Line` | `L/ledger/Log.ts` | **New entry** (`_Avoid_`: Line) |
-| `Referee` | `L/ledger/Referee.ts` | **Ledger object** (`_Avoid_`: Referee, today's name) |
-| `WritePolicy` | `L/ledger/WritePolicy.ts` | **Admission** (`_Avoid_`: Write policy) |
-| `Sql` | `L/Sql.ts` | **Database** (`_Avoid_`: Sql, today's name) |
-| `LedgerTurn`, transact | `L/ledger/LedgerTransaction.ts` | **Transaction** (`_Avoid_`: Turn, transact) |
-| writer fields (`by`, `for`, `sentAt`, `traceId`, `build`) | `L/ledger/Log.ts` `Line` | **Metadata**, split into **Slot**s filled by **Stamp**s |
-| `_tag` on an entry | `L/ledger/Log.ts` | **Entry type**; `next/AGENTS.md` wants `_tag`, so the two records disagree |
-| Row, `bad_row` | `L/ledger/Log.ts` | **Entry** (`_Avoid_`: row) |
-| fact | `next/programs/inbox/src/program.ts` `Fact`; `L/runtime/Code.ts` `code.loaded` facts | **Entry** (`_Avoid_`: fact) |
-| `RuntimeRecord` | `L/runtime/ProcessStore.ts` | **Entry** (`_Avoid_`: record) |
-| History | `L/processes/Mailbox.ts`, `ProcessHistory.ts` | **Log** (`_Avoid_`: history) |
-| `Admission` (a program's check of a message) | `L/runtime/Program.ts` | **Admission** is a rule inside an append |
-| tuple, row | `L/permissions/Relation.ts` | **Relationship** (`_Avoid_`: tuple, row) |
-| `Relations` | `L/permissions/Relations.ts` | **Relationship store** |
-| `Ref` | `L/permissions/Rebac.ts` | **Reference** (`_Avoid_`: ref) |
-| right | `L/permissions/Model.ts` docs | **Permission** (`_Avoid_`: right) |
-| `within` | `L/permissions/Rebac.ts` | **Check** (`_Avoid_`: within) |
-| person, member (types in the model) | `L/permissions/Model.ts` | Identity's **Human** (`_Avoid_`: person, member) |
-| fabrika (object type) | `L/permissions/Model.ts` | Identity's **Project** (`_Avoid_`: fabrika) |
-| actor | `L/packs/RepositoryTrust.ts` | **Subject** (`_Avoid_`: actor) |
+| next/ word                                                | Where                                                                                | kalfa says                                                                 |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `rev`, `pos`                                              | `L/ledger/Log.ts`                                                                    | swapped; see the short answer                                              |
+| head (newest rev only), end                               | `L/ledger/LedgerTransaction.ts` `LedgerTurn`                                         | **Head** is revision and position together                                 |
+| `Line`                                                    | `L/ledger/Log.ts`                                                                    | **New entry** (`_Avoid_`: Line)                                            |
+| `Referee`                                                 | `L/ledger/Referee.ts`                                                                | **Ledger object** (`_Avoid_`: Referee, today's name)                       |
+| `WritePolicy`                                             | `L/ledger/WritePolicy.ts`                                                            | **Admission** (`_Avoid_`: Write policy)                                    |
+| `Sql`                                                     | `L/Sql.ts`                                                                           | **Database** (`_Avoid_`: Sql, today's name)                                |
+| `LedgerTurn`, transact                                    | `L/ledger/LedgerTransaction.ts`                                                      | **Transaction** (`_Avoid_`: Turn, transact)                                |
+| writer fields (`by`, `for`, `sentAt`, `traceId`, `build`) | `L/ledger/Log.ts` `Line`                                                             | **Metadata**, split into **Slot**s filled by **Stamp**s                    |
+| `_tag` on an entry                                        | `L/ledger/Log.ts`                                                                    | **Entry type**; `next/AGENTS.md` wants `_tag`, so the two records disagree |
+| Row, `bad_row`                                            | `L/ledger/Log.ts`                                                                    | **Entry** (`_Avoid_`: row)                                                 |
+| fact                                                      | `next/programs/inbox/src/program.ts` `Fact`; `L/runtime/Code.ts` `code.loaded` facts | **Entry** (`_Avoid_`: fact)                                                |
+| `RuntimeRecord`                                           | `L/runtime/ProcessStore.ts`                                                          | **Entry** (`_Avoid_`: record)                                              |
+| History                                                   | `L/processes/Mailbox.ts`, `ProcessHistory.ts`                                        | **Log** (`_Avoid_`: history)                                               |
+| `Admission` (a program's check of a message)              | `L/runtime/Program.ts`                                                               | **Admission** is a rule inside an append                                   |
+| tuple, row                                                | `L/permissions/Relation.ts`                                                          | **Relationship** (`_Avoid_`: tuple, row)                                   |
+| `Relations`                                               | `L/permissions/Relations.ts`                                                         | **Relationship store**                                                     |
+| `Ref`                                                     | `L/permissions/Rebac.ts`                                                             | **Reference** (`_Avoid_`: ref)                                             |
+| right                                                     | `L/permissions/Model.ts` docs                                                        | **Permission** (`_Avoid_`: right)                                          |
+| `within`                                                  | `L/permissions/Rebac.ts`                                                             | **Check** (`_Avoid_`: within)                                              |
+| person, member (types in the model)                       | `L/permissions/Model.ts`                                                             | Identity's **Human** (`_Avoid_`: person, member)                           |
+| fabrika (object type)                                     | `L/permissions/Model.ts`                                                             | Identity's **Project** (`_Avoid_`: fabrika)                                |
+| actor                                                     | `L/packs/RepositoryTrust.ts`                                                         | **Subject** (`_Avoid_`: actor)                                             |
 
 Same as kalfa here: Entry, Append, Read, Wait, Step, Page, Stub, Remote ledger, Relation, Subject, Object, Model,
 Permission, Union, Check, Proof, Denied, Sender (`L/permissions/Senders.ts`). `arrivedAt` and `sentAt` are `next/`'s
@@ -212,47 +212,47 @@ own, from `next/AGENTS.md`.
 
 Against `K/delivery`, `K/ci` and `K/codehost`. Folders: `next/programs/pipeline/`, `L/ci/`, `L/codehost/`.
 
-| next/ word | Where | kalfa says |
-|---|---|---|
-| change, `ChangeId` | `next/programs/pipeline/src/Change.ts`; `L/codehost/CodeHost.ts` | **Change request**, **Change request id** (`_Avoid_`: change id) |
-| merged, merger, merge | `next/programs/pipeline/src/Mail.ts`, `Merger.ts`; `L/codehost/CodeHost.ts` `merge` | **Landed** (`_Avoid_`: merged); merge is never bare; Delivery never asks the host to merge |
-| enqueue | `next/programs/pipeline/src/Mail.ts` | **Queued** (`_Avoid_`: enqueued) |
-| drop, abandon | `next/programs/pipeline/src/Mail.ts` | **Withdrawn** (`_Avoid_`: abandoned, dropped) |
-| line, merge queue | `next/programs/pipeline/src/Queue.ts` | **Queue** |
-| verdict green, red, pending, lost | `next/programs/pipeline/src/Change.ts` lines 53 to 56 | **Verdict** (`_Avoid_`: green, red); CI says passed, failed |
-| `CheckRun`, `runs` | `L/ci/Ci.ts`; `next/programs/pipeline/src/Change.ts` | **Check** (`_Avoid_`: check run); `next/AGENTS.md` bans bare "run" |
-| Conclusion (success, failure, cancelled) | `L/ci/Ci.ts` | **Verdict** (`_Avoid_`: conclusion); **Passed**, **Failed**, **Canceled** |
-| Status (queued, running, done) | `L/ci/Ci.ts` | **Pending** (`_Avoid_`: queued, running) |
-| head (of a change) | `L/codehost/CodeHost.ts` | **Newest commit** (`_Avoid_`: head) |
-| plan (checks per kind) | `next/programs/pipeline/src/Change.ts` `Plan` | the map's Pipeline and Tracker plan |
-| job | `next/programs/pipeline/src/Merger.ts`; `L/schedules/ScheduledJob.ts`; `L/telemetry/` `JobRecord` | CI's **Job** |
-| build (a code hash, a bundle) | `L/runtime/Built.ts`; `next/apps/fabrika/src/build.ts`; `L/node/build/` | CI's **Build** |
+| next/ word                               | Where                                                                                             | kalfa says                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| change, `ChangeId`                       | `next/programs/pipeline/src/Change.ts`; `L/codehost/CodeHost.ts`                                  | **Change request**, **Change request id** (`_Avoid_`: change id)                           |
+| merged, merger, merge                    | `next/programs/pipeline/src/Mail.ts`, `Merger.ts`; `L/codehost/CodeHost.ts` `merge`               | **Landed** (`_Avoid_`: merged); merge is never bare; Delivery never asks the host to merge |
+| enqueue                                  | `next/programs/pipeline/src/Mail.ts`                                                              | **Queued** (`_Avoid_`: enqueued)                                                           |
+| drop, abandon                            | `next/programs/pipeline/src/Mail.ts`                                                              | **Withdrawn** (`_Avoid_`: abandoned, dropped)                                              |
+| line, merge queue                        | `next/programs/pipeline/src/Queue.ts`                                                             | **Queue**                                                                                  |
+| verdict green, red, pending, lost        | `next/programs/pipeline/src/Change.ts` lines 53 to 56                                             | **Verdict** (`_Avoid_`: green, red); CI says passed, failed                                |
+| `CheckRun`, `runs`                       | `L/ci/Ci.ts`; `next/programs/pipeline/src/Change.ts`                                              | **Check** (`_Avoid_`: check run); `next/AGENTS.md` bans bare "run"                         |
+| Conclusion (success, failure, cancelled) | `L/ci/Ci.ts`                                                                                      | **Verdict** (`_Avoid_`: conclusion); **Passed**, **Failed**, **Canceled**                  |
+| Status (queued, running, done)           | `L/ci/Ci.ts`                                                                                      | **Pending** (`_Avoid_`: queued, running)                                                   |
+| head (of a change)                       | `L/codehost/CodeHost.ts`                                                                          | **Newest commit** (`_Avoid_`: head)                                                        |
+| plan (checks per kind)                   | `next/programs/pipeline/src/Change.ts` `Plan`                                                     | the map's Pipeline and Tracker plan                                                        |
+| job                                      | `next/programs/pipeline/src/Merger.ts`; `L/schedules/ScheduledJob.ts`; `L/telemetry/` `JobRecord` | CI's **Job**                                                                               |
+| build (a code hash, a bundle)            | `L/runtime/Built.ts`; `next/apps/fabrika/src/build.ts`; `L/node/build/`                           | CI's **Build**                                                                             |
 
 Same as kalfa here: Queue, Land, Check (`next/programs/pipeline/src/Change.ts` `Check`), change states open, draft,
 closed, merged, Refused, and git's Commit, Tree, Path, Conflict.
 
 ### Configuration, telemetry, records, rooms
 
-| next/ word | Where | kalfa says |
-|---|---|---|
-| version (`fabrika-version`) | `L/settings/Declarations.ts` | **Minimum version** |
-| person's file, repo's file, person path | `L/settings/Declarations.ts`; `L/repositories/Repositories.ts` | **User configuration**, **Repo configuration** |
-| `Origin` (writer fields) | `L/settings/Start.ts` | Configuration's **Origin** is where a value came from |
-| Source (a source folder), `starts.source` | `L/repositories/Repositories.ts`; `L/settings/Start.ts` | Configuration's **Source** |
-| origin (a clone's remote) | `L/repositories/Repositories.ts` | git's **Remote** |
-| Snapshot (inbox and restarts; repo state) | `L/processes/ProcessHistory.ts`; `L/repositories/Repositories.ts` | Configuration's and Code hosting's **Snapshot** |
-| `repo.revision` | `L/settings/Start.ts` | git's **Commit id**; Ledger's **Revision** |
-| Options | `next/apps/fabrika/src/settings.ts` | **Setting** (`_Avoid_`: options) |
-| tag, `SpanTag` | `L/telemetry/Trace.ts`; `L/SpanTag.ts` | **Attribute** (`_Avoid_`: tag) |
-| sink, `SpanSink` | `L/telemetry/Sink.ts` | **Store** (`_Avoid_`: sink) |
-| record, chain, part | `L/telemetry/Records.ts` | **Span log** |
-| workspace | `L/tezgah/`; tuval `window/Layout.tsx`; `next/programs/tezgah/` | Identity's **Project** (`_Avoid_`: workspace) |
-| command, label | `next/programs/tezgah/src/commands.ts` | CLI's **Command**; Code quality's and Identity's **Label** |
-| note | `next/programs/checklist/src/program.ts` | Transport's **Note** |
-| Usage (isolate timings) | `L/runtime/IsolateUsage.ts` | Agents' **Usage** (tokens and cost) |
-| notice | `L/processes/Process.ts` notice ids; `next/programs/inbox/` rows | Rooms' **Notice** (designed) is a speakerless line in a room |
-| member | `L/processes/internal/processTable.ts` `Start.first.member`; `L/permissions/Model.ts` | Rooms' **Member** (designed); Identity's **Human** avoids it |
-| presence | `L/presence/Connections.ts` | **same** as Rooms' **Presence** and Identity's line "presence means who is online now" |
+| next/ word                                | Where                                                                                 | kalfa says                                                                             |
+| ----------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| version (`fabrika-version`)               | `L/settings/Declarations.ts`                                                          | **Minimum version**                                                                    |
+| person's file, repo's file, person path   | `L/settings/Declarations.ts`; `L/repositories/Repositories.ts`                        | **User configuration**, **Repo configuration**                                         |
+| `Origin` (writer fields)                  | `L/settings/Start.ts`                                                                 | Configuration's **Origin** is where a value came from                                  |
+| Source (a source folder), `starts.source` | `L/repositories/Repositories.ts`; `L/settings/Start.ts`                               | Configuration's **Source**                                                             |
+| origin (a clone's remote)                 | `L/repositories/Repositories.ts`                                                      | git's **Remote**                                                                       |
+| Snapshot (inbox and restarts; repo state) | `L/processes/ProcessHistory.ts`; `L/repositories/Repositories.ts`                     | Configuration's and Code hosting's **Snapshot**                                        |
+| `repo.revision`                           | `L/settings/Start.ts`                                                                 | git's **Commit id**; Ledger's **Revision**                                             |
+| Options                                   | `next/apps/fabrika/src/settings.ts`                                                   | **Setting** (`_Avoid_`: options)                                                       |
+| tag, `SpanTag`                            | `L/telemetry/Trace.ts`; `L/SpanTag.ts`                                                | **Attribute** (`_Avoid_`: tag)                                                         |
+| sink, `SpanSink`                          | `L/telemetry/Sink.ts`                                                                 | **Store** (`_Avoid_`: sink)                                                            |
+| record, chain, part                       | `L/telemetry/Records.ts`                                                              | **Span log**                                                                           |
+| workspace                                 | `L/tezgah/`; tuval `window/Layout.tsx`; `next/programs/tezgah/`                       | Identity's **Project** (`_Avoid_`: workspace)                                          |
+| command, label                            | `next/programs/tezgah/src/commands.ts`                                                | CLI's **Command**; Code quality's and Identity's **Label**                             |
+| note                                      | `next/programs/checklist/src/program.ts`                                              | Transport's **Note**                                                                   |
+| Usage (isolate timings)                   | `L/runtime/IsolateUsage.ts`                                                           | Agents' **Usage** (tokens and cost)                                                    |
+| notice                                    | `L/processes/Process.ts` notice ids; `next/programs/inbox/` rows                      | Rooms' **Notice** (designed) is a speakerless line in a room                           |
+| member                                    | `L/processes/internal/processTable.ts` `Start.first.member`; `L/permissions/Model.ts` | Rooms' **Member** (designed); Identity's **Human** avoids it                           |
+| presence                                  | `L/presence/Connections.ts`                                                           | **same** as Rooms' **Presence** and Identity's line "presence means who is online now" |
 
 Same as kalfa here: Setting, Setting group, App, Snapshot (`L/settings/Start.ts`), restart setting (field name
 `reload`, which comes from `@kalfa/config` itself), Span, Trace, Content record. Rooms' fork, join, leave, typing

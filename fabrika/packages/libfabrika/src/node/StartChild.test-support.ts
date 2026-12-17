@@ -5,6 +5,7 @@
 // different machines.
 // Edge: Effect has no node:sqlite driver.
 import type { DatabaseSync } from "node:sqlite";
+
 import { NodeServices } from "@effect/platform-node";
 import * as TestDatabase from "@kampus/vitest/TestDatabase";
 import * as Arr from "effect/Array";
@@ -18,6 +19,7 @@ import * as Scope from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
+
 import * as SessionSenders from "../access/SessionSenders.ts";
 import { Doorbell, Ledger } from "../ledger/Ledger.ts";
 import * as LedgerSql from "../ledger/LedgerSql.ts";
@@ -36,10 +38,9 @@ import type { Sql } from "../Sql.ts";
 import { SpanSink } from "../telemetry/Sink.ts";
 
 /** A folder in a scope: the scope removes it. */
-const folder = FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped({ prefix: "p42r-" })).pipe(
-  Effect.provide(NodeServices.layer),
-  Effect.orDie,
-);
+const folder = FileSystem.FileSystem.use((fs) =>
+  fs.makeTempDirectoryScoped({ prefix: "p42r-" }),
+).pipe(Effect.provide(NodeServices.layer), Effect.orDie);
 
 /** One database file per part, each opened on first use; `reopen` closes and reopens every one. */
 export const databases = Effect.gen(function* () {
@@ -50,7 +51,9 @@ export const databases = Effect.gen(function* () {
   const held = new Map<string, ScopedRef.ScopedRef<{ db: DatabaseSync; sql: Sql }>>();
 
   const connect = (part: string) =>
-    TestDatabase.make(paths.join(path, `${part}.db`)).pipe(Effect.map((db) => ({ db, sql: nodeSql(db) })));
+    TestDatabase.make(paths.join(path, `${part}.db`)).pipe(
+      Effect.map((db) => ({ db, sql: nodeSql(db) })),
+    );
 
   const handle = (part: string) => {
     const found = held.get(part);
@@ -83,7 +86,8 @@ export const databases = Effect.gen(function* () {
           const size = Arr.reduce(
             params,
             0,
-            (total, value) => total + (Predicate.isString(value) ? bytes.encode(value).byteLength : 8),
+            (total, value) =>
+              total + (Predicate.isString(value) ? bytes.encode(value).byteLength : 8),
           );
 
           if (size > ROW_BYTES) {
@@ -107,12 +111,14 @@ export const databases = Effect.gen(function* () {
     concurrency: 1,
   });
 
-  const open = () => Arr.filter([...held.values()], (ref) => ScopedRef.getUnsafe(ref).db.isOpen).length;
+  const open = () =>
+    Arr.filter([...held.values()], (ref) => ScopedRef.getUnsafe(ref).db.isOpen).length;
 
   const data = (sql: Sql) =>
-    Layer.mergeAll(LedgerSql.layer(sql, { reader: "connection:test" }), LedgerTransactionSql.layer(sql)).pipe(
-      Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })),
-    );
+    Layer.mergeAll(
+      LedgerSql.layer(sql, { reader: "connection:test" }),
+      LedgerTransactionSql.layer(sql),
+    ).pipe(Layer.provide(Layer.succeed(Doorbell, { ring: () => Effect.void })));
 
   const shared: StartChildTest.Store["shared"] = (sql, next, world) =>
     Layer.mergeAll(
@@ -130,7 +136,10 @@ export const databases = Effect.gen(function* () {
           {
             by: "SHA256:brain",
             owner: Owner.cases.brain.make({}),
-            recipient: Recipient.cases.client.make({ client: "brain", session: "process_0000000000e008000000000039" }),
+            recipient: Recipient.cases.client.make({
+              client: "brain",
+              session: "process_0000000000e008000000000039",
+            }),
           },
           next,
         ),
@@ -141,7 +150,10 @@ export const databases = Effect.gen(function* () {
 
   const entries: StartChildTest.Store["entries"] = (names) =>
     Effect.forEach(
-      ["processes", ...Arr.flatMap([...new Set(names)], (name) => [`processes/${name}`, `${name}/inbox`])],
+      [
+        "processes",
+        ...Arr.flatMap([...new Set(names)], (name) => [`processes/${name}`, `${name}/inbox`]),
+      ],
       (stream) => Ledger.use((ledger) => Stream.runCollect(ledger.read(stream, 0))),
       { concurrency: 1 },
     ).pipe(

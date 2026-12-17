@@ -16,27 +16,34 @@ the core entry point `@kalfa/transport` (`Format`, `Format.layerJsonRpc`, `Trans
 Words: `kalfa/transport/GLOSSARY.md` (socket, frame, format). Every other new name is listed under `## New names`.
 
 ```ts
+import { Format, Transport } from "@kalfa/transport";
+import * as MemorySocket from "@kalfa/transport/memory";
 // The whole idea, a sketch. The calls named here were read in Effect 4.1.3; the chain was not type-checked.
-import { Effect, Stream } from "effect"
-import { Socket } from "effect/socket"
-import { Format, Transport } from "@kalfa/transport"
-import * as MemorySocket from "@kalfa/transport/memory"
+import { Effect, Stream } from "effect";
+import { Socket } from "effect/socket";
 
-const Progress = Schema.TaggedStruct("Progress", { done: Schema.Int, of: Schema.Int })
+const Progress = Schema.TaggedStruct("Progress", { done: Schema.Int, of: Schema.Int });
 
 clicks.pipe(
-  Stream.map(count),                 // a stage: a plain stream function standing in for a program
-  Transport.encode(Progress),        // Stream<Frame, E | FormatError, R | Format>
-  Transport.socket,                  // Stream<Frame, E | FormatError | SocketError, R | Format | Socket.Socket>
-  Transport.decode(Progress),        // Stream<Progress, E | FormatError | SocketError, R | Format | Socket.Socket>
-  Stream.map(badge),                 // a stage
+  Stream.map(count), // a stage: a plain stream function standing in for a program
+  Transport.encode(Progress), // Stream<Frame, E | FormatError, R | Format>
+  Transport.socket, // Stream<Frame, E | FormatError | SocketError, R | Format | Socket.Socket>
+  Transport.decode(Progress), // Stream<Progress, E | FormatError | SocketError, R | Format | Socket.Socket>
+  Stream.map(badge), // a stage
   Stream.runDrain,
   Effect.provide([NodeSocket.layerWebSocket(url), Format.layerJsonRpc]), // or one end of MemorySocket.pair
-)
+);
 ```
 
 ```json
-{"jsonrpc":"2.0","method":"value","params":{"value":{"_tag":"Progress","done":3,"of":10},"_meta":{"traceparent":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"}}}
+{
+  "jsonrpc": "2.0",
+  "method": "value",
+  "params": {
+    "value": { "_tag": "Progress", "done": 3, "of": 10 },
+    "_meta": { "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01" }
+  }
+}
 ```
 
 ## Doubts, at the top
@@ -184,12 +191,21 @@ kalfa/transport/
 ```jsonc
 // kalfa/transport/package.json, a sketch. No dependencies and no optional peers: /test (2071) adds vitest peers.
 {
-  "name": "@kalfa/transport", "version": "0.0.0", "private": true, "type": "module",
+  "name": "@kalfa/transport",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
   "scripts": { "typecheck": "tsc --noEmit" },
-  "exports": { ".": "./src/index.ts", "./memory": "./src/MemorySocket.ts", "./package.json": "./package.json" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./memory": "./src/MemorySocket.ts",
+    "./package.json": "./package.json",
+  },
   "peerDependencies": { "effect": "catalog:" },
-  "devDependencies": { "@effect/platform-node, @effect/vitest, @types/node, effect, typescript, vitest": "catalog:" },
-  "engines": { "node": ">=26" }
+  "devDependencies": {
+    "@effect/platform-node, @effect/vitest, @types/node, effect, typescript, vitest": "catalog:",
+  },
+  "engines": { "node": ">=26" },
 }
 ```
 
@@ -198,18 +214,18 @@ kalfa/transport/
 ```ts
 // kalfa/transport/src/Frame.ts, Traced.ts and Format.ts, a sketch. Doc blocks left out.
 /** One piece of text on a socket, holding one message of the format. Any text read from a socket is a frame. */
-export type Frame = string
+export type Frame = string;
 
 export interface Traced<A> {
-  readonly value: A
-  readonly trace: Option.Option<Tracer.ExternalSpan>
+  readonly value: A;
+  readonly trace: Option.Option<Tracer.ExternalSpan>;
 }
 
 /** What a format carries in one frame: JSON-RPC's notification, in words any format can hold. */
 export interface Notification {
-  readonly method: string
-  readonly value: unknown                          // already written by codecFor
-  readonly trace: Option.Option<Tracer.ExternalSpan>
+  readonly method: string;
+  readonly value: unknown; // already written by codecFor
+  readonly trace: Option.Option<Tracer.ExternalSpan>;
 }
 
 export class FormatError extends Schema.TaggedError<FormatError>()("FormatError", {
@@ -219,16 +235,22 @@ export class FormatError extends Schema.TaggedError<FormatError>()("FormatError"
 }) {}
 
 /** The W3C tracestate a trace carried, kept in the ExternalSpan's annotations. */
-export class TraceState extends Context.Service<TraceState, string>()("@kalfa/transport/TraceState") {}
+export class TraceState extends Context.Service<TraceState, string>()(
+  "@kalfa/transport/TraceState",
+) {}
 
-export class Format extends Context.Service<Format, {
-  readonly codecFor: <S extends Schema.Top>(schema: S)
-    => Schema.Codec<S["Type"], unknown, S["DecodingServices"], S["EncodingServices"]>
-  readonly write: (notification: Notification) => Effect.Effect<Frame, FormatError>
-  readonly read: (frame: Frame) => Effect.Effect<Notification, FormatError>
-}>()("@kalfa/transport/Format") {
+export class Format extends Context.Service<
+  Format,
+  {
+    readonly codecFor: <S extends Schema.Top>(
+      schema: S,
+    ) => Schema.Codec<S["Type"], unknown, S["DecodingServices"], S["EncodingServices"]>;
+    readonly write: (notification: Notification) => Effect.Effect<Frame, FormatError>;
+    readonly read: (frame: Frame) => Effect.Effect<Notification, FormatError>;
+  }
+>()("@kalfa/transport/Format") {
   /** JSON-RPC 2.0: codecFor is Schema.toCodecJson; one notification per frame; the trace under params._meta. */
-  static readonly layerJsonRpc: Layer.Layer<Format>
+  static readonly layerJsonRpc: Layer.Layer<Format>;
 }
 ```
 
@@ -242,15 +264,16 @@ quote the value it refused (85%). The X laws hold this.
 
 ```ts
 // kalfa/transport/src/internal/jsonRpc.ts, a sketch.
-const Meta = Schema.Struct({                       // read leniently: anything else in _meta is ignored
+const Meta = Schema.Struct({
+  // read leniently: anything else in _meta is ignored
   traceparent: Schema.optionalKey(Schema.Unknown),
   tracestate: Schema.optionalKey(Schema.Unknown),
-})
+});
 const Frame = Schema.Struct({
   jsonrpc: Schema.Literal("2.0"),
   method: Schema.String,
   params: Schema.Struct({ value: Schema.Json, _meta: Schema.optionalKey(Schema.Unknown) }),
-})
+});
 // write: { jsonrpc: "2.0", method, params: { value, _meta?: { traceparent, tracestate? } } } as JSON text
 // read, in this order, the first refusal wins:
 //   1. JSON text                                        else FormatError "text"      (class f)
@@ -398,58 +421,58 @@ Run caps: every property law runs 100 to 300 runs, in memory, under `it.effect`.
 10 s and lowers its runs, never its classes. Each `*.types.test.ts` file also runs under vitest, so it holds no
 `declare const`: it builds real values and runs them, or wraps its lines in a function it never calls.
 
-| Law | Kind (lint, type or test?) | Generator | Plant | Where |
-|---|---|---|---|---|
-| P1, the manifest: no dependencies; the one peer `effect`; exports `.`, `./memory` and `./package.json`, each a file; no package of this repo and no `@demlik/` package named anywhere in it | test | scenario: the package's own manifest at head; no generated input says what a manifest holds | add `@kalfa/config` to the dependencies: red; add `@demlik/tea` to the dev dependencies: red; drop `./memory`: red | kalfa/transport/src/Package.test.ts |
-| E1, Transport's own failures: no export of either entry point, no member of an exported module and no error `_tag` is named `Unreachable` or `TransportUnavailable`, and `FormatError` is the one error class the package defines | test | scenario: the two entry points' module objects at head | rename `FormatError` to `TransportUnavailable`: red; export an `Unreachable` class from `Format.ts`: red | kalfa/transport/src/Package.test.ts |
-| L1, imports: in the package's product files, every `@kalfa/`, `@kampus/`, `@tea-fabrika/` and `@demlik/` package, Telemetry (`@opentelemetry/**`, `@effect/opentelemetry`), a platform package, `@effect/vitest`, `vitest`, `fast-check`, a Node module under either spelling and a path out of the package are refused; tests and test support are left out | lint | lint | in turn: import `@kalfa/config` in `Format.ts`, `@demlik/tea` in `Traced.ts`, `@effect/opentelemetry` in `Transport.ts`, `@effect/platform-node` in `MemorySocket.ts`, `node:events` in `MemorySocket.ts`: lint red each time, then undone | .oxlintrc.json |
-| L2, the format stays apart: `Transport.ts` and `MemorySocket.ts` import no `./internal/jsonRpc.ts`, and `MemorySocket.ts` imports no `./Format.ts` and no `./Transport.ts` | lint | lint | import `./internal/jsonRpc.ts` in `Transport.ts` and call its writer: lint red; import `./Format.ts` in `MemorySocket.ts`: lint red | .oxlintrc.json |
-| L3, the rank: `kalfa-transport` is a layer-rules row at layer 0 that imports nothing, a boundary row that imports nothing, and `kalfa/transport/src` is a root in both; the layers test pins it at 0 with its reason | test | pinned: the two rule files at head | write layer 1: the pin is red; drop the boundary row: the boundary-and-layer law is red | oxlint-plugins/layers.test.ts |
-| D1, the three functions' types: for a schema with no services, `encode` gives `Stream<Frame, E \| FormatError, R \| Format>`, `socket` gives `Stream<Frame, E \| SocketError, R \| Socket.Socket>` with Effect's own `SocketError`, and `decode` gives `Stream<A, E \| FormatError, R \| Format>`; no journal and no other service is needed | type | type | type `socket`'s errors as `SocketError` alone, dropping `E`: red; drop `Format` from `encode`'s needs: red | kalfa/transport/src/Transport.types.test.ts |
-| D2, a value type from a schema holds for every way the schema is typed: a struct, a tagged union, a schema that needs a decoding service and one that needs an encoding service (each need shows in `R`), a schema typed `Schema.Top`, `Schema.Unknown`, and `any`, all compile with the types above | type | type | drop `S["EncodingServices"]` from `encode`'s needs: the encoding-service line fails, red; constrain `S` to a codec with no services: the `Schema.Top` line fails, red | kalfa/transport/src/Transport.types.test.ts |
-| D3, the sketch's chain: stage, `encode`, `socket`, `decode`, stage, `Stream.runDrain`, provided one end of the memory pair and `Format.layerJsonRpc`, is `Effect<void, FormatError \| SocketError, Scope>`, and it runs, with the other end echoing | type | type | make `socket` need `Format`: the provided chain's needs are not `Scope` alone, red | kalfa/transport/src/Transport.types.test.ts |
-| D4, the traced pair's types: `encodeTraced(S)` takes `Stream<Traced<S["Type"]>, E, R>`, `decodeTraced(S)` gives `Stream<Traced<S["Type"]>, ...>`, both need `Format` and add `FormatError`, and `Traced`'s trace is `Option<Tracer.ExternalSpan>` | type | type | type `decodeTraced` as giving `S["Type"]`: red; type the trace as `Tracer.AnySpan`: red | kalfa/transport/src/Transport.types.test.ts |
-| F1, one value, one frame: for each value of (a) to (d), `encode` gives exactly one frame; the frame parses as one object with `jsonrpc` `"2.0"`, `method` `"value"`, `params` an object whose `value` is `Schema.toCodecJson`'s writing of the value, and no other `params` key than `value` and `_meta`; it has no `id`, `result` or `error`. 300 runs | test | Effect Arbitrary: values | spread the value into `params`: (b) red; merge `_meta` into the value's own object: (c) red; `JSON.stringify` the value without `codecFor`: (d) red; join two values into one frame: red; write an `id`: red | kalfa/transport/src/Format.test.ts |
-| F2, the round trip: for a sequence of values of (a) to (d), `decode(S)` of `encode(S)` gives the same values in the same order, equal by `Schema.toEquivalence(S)`. 300 runs | test | Effect Arbitrary: values | build the frame text by joining strings with hand-written quotes: (a) red; drop the `BigInt` codec: (d) red | kalfa/transport/src/Format.test.ts |
-| F3, refused frames: each frame of (f) fails `decode` with `FormatError "text"`, (g), (h) and (i) with `"message"`, (j) with `"method"` and (k) with `"value"`; none is a defect, and the stream gives no value for it. 300 runs | test | Effect Arbitrary: frames | `JSON.parse` with no catch: (f) is a defect, red; take a batch's first element: (g) red; skip the own-key `id` read: (h) red; take a missing `params.value` as `null`: (i) red; skip the method compare: (j) red; decode the value with `Schema.Unknown`: (k) red | kalfa/transport/src/Format.test.ts |
-| F4, a loose schema fails loudly: for each value of (e) under `Schema.Unknown`, `encode` fails with `FormatError "value"`, writes no frame, and is no defect. 100 runs | test | Effect Arbitrary: looseValues | catch the encode failure and write `null` in its place: (e) red; skip `codecFor` and `JSON.stringify` the value: `undefined` in an array becomes `null`, (e) red | kalfa/transport/src/Format.test.ts |
-| F5, the format is a service: with the line format from `Transport.test-support.ts` in place of `Format.layerJsonRpc`, the chain over the memory pair gives the values of (a) to (d) back, and no frame it wrote parses as JSON-RPC; the stream functions are the same imports. 200 runs | test | Effect Arbitrary: values | make `encode` call the JSON-RPC writer in place of `Format`'s `write`: red (and L2 lint red) | kalfa/transport/src/Format.test.ts |
-| T1, the trace is written and read: `encodeTraced` then `decodeTraced` over each trace of (l) gives the same trace id, span id, sampled flag and tracestate; the frame's `params._meta.traceparent` is `00-<trace>-<span>-<01 or 00>` and `tracestate` is there only when the trace had one; a `None` trace writes no `_meta` trace key; for (o), a 16-digit trace id is written padded to 32 and reads back padded, and an id that is no W3C id writes no trace key. 300 runs | test | Effect Arbitrary: traces | write the sampled flag as `01` always: (l) red; write an empty `tracestate` when there is none: (l) red; write a capital-letter id as given: (o) red, since the writer promised a trace the reader drops | kalfa/transport/src/Trace.test.ts |
-| T2, plain and broken traces: plain `encode` writes no `_meta` trace key for any value; plain `decode` of a frame of (l) gives the value and drops the trace; a frame of (m) reads as its value with no trace, never a `FormatError`; for (n) the tracestate is dropped, and a valid traceparent beside it still reads. 300 runs | test | Effect Arbitrary: traces | fail with `FormatError` on a bad traceparent: (m) red; accept an all-zero trace id: (m) red; keep a tracestate whose traceparent is invalid: (n) red; make plain `encode` write the current span: red | kalfa/transport/src/Trace.test.ts |
-| T3, the ticket's check: a value traced with the ids of a span made by Effect's tracer crosses the memory pair, and the far end's `decodeTraced` reads the same trace id and span id. 100 runs | test | Effect Arbitrary: values | make `decodeTraced` give a new span id: red | kalfa/transport/src/Trace.test.ts |
-| C1, two ways at once, in order: for (p) over the memory pair, each end reads exactly what the other end sent, in order, while it is still sending; the lockstep run ends (a forked run, `TestClock` moved past a timeout) | test | Effect Arbitrary: traffic | make `socket` drain `out` before it reads, a request and then its answer: the lockstep run stalls, (p) red; make the pair deliver an end's writes to its own reader: red | kalfa/transport/src/Socket.test.ts |
-| C2, a close: when the far end closes with code 1000 the near end's `socket` stream ends cleanly after every frame written before the close; with any other code of (q) it fails with Effect's `SocketError` holding `SocketCloseError` of that code and reason. 200 runs | test | Effect Arbitrary: traffic | end cleanly on every code: (q) red; fail on 1000: (q) red; drop the frames waiting when the close came: red | kalfa/transport/src/Socket.test.ts |
-| C3, the caller's failure stays the caller's: for (r), the chain fails with the stage's own error, not a `SocketError`, and the far end sees the close. 100 runs | test | Effect Arbitrary: traffic | wrap the stage's error in a `SocketError`: (r) red | kalfa/transport/src/Socket.test.ts |
-| C4, no state between frames: for (s) and the values of (a), decoding a run of frames in one stream gives the same values as decoding each frame in a stream of its own, repeats included. 200 runs | test | Effect Arbitrary: traffic | skip a value equal to the one before it: (s) red | kalfa/transport/src/Socket.test.ts |
-| C5, bytes from the far end: for (u), frames written as UTF-8 bytes arrive at `socket`'s output as the same text, one frame each. 100 runs | test | Effect Arbitrary: traffic | build `socket` on `Socket.toChannel` and turn each chunk into text with `String()`: (u) red | kalfa/transport/src/Socket.test.ts |
-| M1, the memory pair keeps Effect's reader contract: closing an end's reader scope fails a pull waiting on that end and gives the far end close 1000 after its waiting frames; a `CloseEvent` write gives its code and reason; a write to a closed end fails with `SocketError` of `SocketWriteError`. 200 runs | test | Effect Arbitrary: traffic | let a write after close succeed and drop the frame: red; leave a waiting pull blocked when its scope closes: red; give the far end code 1006 for a closed scope: red | kalfa/transport/src/MemorySocket.test.ts |
-| S1, the span: each running `socket` makes exactly one span named `transport.socket` in a tracer held in memory, ended when its stream ends, with a failure status holding `SocketError` for a code of (q) other than 1000, and none for 1000; `encode` and `decode` make none. 100 runs | test | Effect Arbitrary: traffic | name it `transport.stream`: red; make one span per frame: red; make a span in `decode`: red | kalfa/transport/src/Spans.test.ts |
-| S2, the tracer off: the whole chain of D3 under `Effect.withTracerEnabled(false)` leaves the tracer held in memory empty. 100 runs | test | Effect Arbitrary: traffic | provide a tracer of its own inside `socket`: red | kalfa/transport/src/Spans.test.ts |
-| X1, [secrets] spans hold no frame: for every flow of (t), no span name, attribute, event or failure text as Effect's tracer writes it (the error's `message` and `Cause.pretty` with its stack) holds the secret in any form. 300 runs | test | Effect Arbitrary: secretFlows | annotate the span with each frame: (t) red; add a span event naming the refused frame: (t) red | kalfa/transport/src/Leak.test.ts |
-| X2, [secrets] logs hold no frame: for every flow of (t), no line at any level of a recording logger holds the secret in any form. 300 runs | test | Effect Arbitrary: secretFlows | `Effect.logDebug` the frame text on a `FormatError`: (t) red | kalfa/transport/src/Leak.test.ts |
-| X3, [secrets] errors hold no frame: for each failed flow of (t), `Cause.pretty` of the exit with its stack, `String`, `JSON.stringify` and `Inspectable.format` of the failure, every text reachable from its own properties, and its `cause` chain hold the secret in no form. 300 runs | test | Effect Arbitrary: secretFlows | keep the `SchemaError` as `FormatError`'s cause: (t) red; put the frame text in `FormatError`'s message: (t) red | kalfa/transport/src/Leak.test.ts |
-| W1, the same chain on Effect's own Node WebSocket Layer: a server from `NodeSocketServer.layerWebSocket` on `127.0.0.1`, port 0, runs `decodeTraced`, a stage and `encodeTraced` through `socket` for each accepted socket; a client on `NodeSocket.layerWebSocket` sends values of (a) to (d) with traces and reads the stage's answers in order with the same trace ids, then closes, and both chains end cleanly; no Transport code for Node exists. 5 runs under `it.live`, under 10 s in all | test | Effect Arbitrary: values | build `socket` on `Socket.toChannel` and turn each chunk into text with `String()`: red; send each batch as one joined text with `writeAll`: red | kalfa/transport/src/NodeWebSocket.integration.test.ts |
+| Law                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Kind (lint, type or test?) | Generator                                                                                   | Plant                                                                                                                                                                                                                                                             | Where                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| P1, the manifest: no dependencies; the one peer `effect`; exports `.`, `./memory` and `./package.json`, each a file; no package of this repo and no `@demlik/` package named anywhere in it                                                                                                                                                                                                                                                                                                       | test                       | scenario: the package's own manifest at head; no generated input says what a manifest holds | add `@kalfa/config` to the dependencies: red; add `@demlik/tea` to the dev dependencies: red; drop `./memory`: red                                                                                                                                                | kalfa/transport/src/Package.test.ts                   |
+| E1, Transport's own failures: no export of either entry point, no member of an exported module and no error `_tag` is named `Unreachable` or `TransportUnavailable`, and `FormatError` is the one error class the package defines                                                                                                                                                                                                                                                                 | test                       | scenario: the two entry points' module objects at head                                      | rename `FormatError` to `TransportUnavailable`: red; export an `Unreachable` class from `Format.ts`: red                                                                                                                                                          | kalfa/transport/src/Package.test.ts                   |
+| L1, imports: in the package's product files, every `@kalfa/`, `@kampus/`, `@tea-fabrika/` and `@demlik/` package, Telemetry (`@opentelemetry/**`, `@effect/opentelemetry`), a platform package, `@effect/vitest`, `vitest`, `fast-check`, a Node module under either spelling and a path out of the package are refused; tests and test support are left out                                                                                                                                      | lint                       | lint                                                                                        | in turn: import `@kalfa/config` in `Format.ts`, `@demlik/tea` in `Traced.ts`, `@effect/opentelemetry` in `Transport.ts`, `@effect/platform-node` in `MemorySocket.ts`, `node:events` in `MemorySocket.ts`: lint red each time, then undone                        | .oxlintrc.json                                        |
+| L2, the format stays apart: `Transport.ts` and `MemorySocket.ts` import no `./internal/jsonRpc.ts`, and `MemorySocket.ts` imports no `./Format.ts` and no `./Transport.ts`                                                                                                                                                                                                                                                                                                                        | lint                       | lint                                                                                        | import `./internal/jsonRpc.ts` in `Transport.ts` and call its writer: lint red; import `./Format.ts` in `MemorySocket.ts`: lint red                                                                                                                               | .oxlintrc.json                                        |
+| L3, the rank: `kalfa-transport` is a layer-rules row at layer 0 that imports nothing, a boundary row that imports nothing, and `kalfa/transport/src` is a root in both; the layers test pins it at 0 with its reason                                                                                                                                                                                                                                                                              | test                       | pinned: the two rule files at head                                                          | write layer 1: the pin is red; drop the boundary row: the boundary-and-layer law is red                                                                                                                                                                           | oxlint-plugins/layers.test.ts                         |
+| D1, the three functions' types: for a schema with no services, `encode` gives `Stream<Frame, E \| FormatError, R \| Format>`, `socket` gives `Stream<Frame, E \| SocketError, R \| Socket.Socket>` with Effect's own `SocketError`, and `decode` gives `Stream<A, E \| FormatError, R \| Format>`; no journal and no other service is needed                                                                                                                                                      | type                       | type                                                                                        | type `socket`'s errors as `SocketError` alone, dropping `E`: red; drop `Format` from `encode`'s needs: red                                                                                                                                                        | kalfa/transport/src/Transport.types.test.ts           |
+| D2, a value type from a schema holds for every way the schema is typed: a struct, a tagged union, a schema that needs a decoding service and one that needs an encoding service (each need shows in `R`), a schema typed `Schema.Top`, `Schema.Unknown`, and `any`, all compile with the types above                                                                                                                                                                                              | type                       | type                                                                                        | drop `S["EncodingServices"]` from `encode`'s needs: the encoding-service line fails, red; constrain `S` to a codec with no services: the `Schema.Top` line fails, red                                                                                             | kalfa/transport/src/Transport.types.test.ts           |
+| D3, the sketch's chain: stage, `encode`, `socket`, `decode`, stage, `Stream.runDrain`, provided one end of the memory pair and `Format.layerJsonRpc`, is `Effect<void, FormatError \| SocketError, Scope>`, and it runs, with the other end echoing                                                                                                                                                                                                                                               | type                       | type                                                                                        | make `socket` need `Format`: the provided chain's needs are not `Scope` alone, red                                                                                                                                                                                | kalfa/transport/src/Transport.types.test.ts           |
+| D4, the traced pair's types: `encodeTraced(S)` takes `Stream<Traced<S["Type"]>, E, R>`, `decodeTraced(S)` gives `Stream<Traced<S["Type"]>, ...>`, both need `Format` and add `FormatError`, and `Traced`'s trace is `Option<Tracer.ExternalSpan>`                                                                                                                                                                                                                                                 | type                       | type                                                                                        | type `decodeTraced` as giving `S["Type"]`: red; type the trace as `Tracer.AnySpan`: red                                                                                                                                                                           | kalfa/transport/src/Transport.types.test.ts           |
+| F1, one value, one frame: for each value of (a) to (d), `encode` gives exactly one frame; the frame parses as one object with `jsonrpc` `"2.0"`, `method` `"value"`, `params` an object whose `value` is `Schema.toCodecJson`'s writing of the value, and no other `params` key than `value` and `_meta`; it has no `id`, `result` or `error`. 300 runs                                                                                                                                           | test                       | Effect Arbitrary: values                                                                    | spread the value into `params`: (b) red; merge `_meta` into the value's own object: (c) red; `JSON.stringify` the value without `codecFor`: (d) red; join two values into one frame: red; write an `id`: red                                                      | kalfa/transport/src/Format.test.ts                    |
+| F2, the round trip: for a sequence of values of (a) to (d), `decode(S)` of `encode(S)` gives the same values in the same order, equal by `Schema.toEquivalence(S)`. 300 runs                                                                                                                                                                                                                                                                                                                      | test                       | Effect Arbitrary: values                                                                    | build the frame text by joining strings with hand-written quotes: (a) red; drop the `BigInt` codec: (d) red                                                                                                                                                       | kalfa/transport/src/Format.test.ts                    |
+| F3, refused frames: each frame of (f) fails `decode` with `FormatError "text"`, (g), (h) and (i) with `"message"`, (j) with `"method"` and (k) with `"value"`; none is a defect, and the stream gives no value for it. 300 runs                                                                                                                                                                                                                                                                   | test                       | Effect Arbitrary: frames                                                                    | `JSON.parse` with no catch: (f) is a defect, red; take a batch's first element: (g) red; skip the own-key `id` read: (h) red; take a missing `params.value` as `null`: (i) red; skip the method compare: (j) red; decode the value with `Schema.Unknown`: (k) red | kalfa/transport/src/Format.test.ts                    |
+| F4, a loose schema fails loudly: for each value of (e) under `Schema.Unknown`, `encode` fails with `FormatError "value"`, writes no frame, and is no defect. 100 runs                                                                                                                                                                                                                                                                                                                             | test                       | Effect Arbitrary: looseValues                                                               | catch the encode failure and write `null` in its place: (e) red; skip `codecFor` and `JSON.stringify` the value: `undefined` in an array becomes `null`, (e) red                                                                                                  | kalfa/transport/src/Format.test.ts                    |
+| F5, the format is a service: with the line format from `Transport.test-support.ts` in place of `Format.layerJsonRpc`, the chain over the memory pair gives the values of (a) to (d) back, and no frame it wrote parses as JSON-RPC; the stream functions are the same imports. 200 runs                                                                                                                                                                                                           | test                       | Effect Arbitrary: values                                                                    | make `encode` call the JSON-RPC writer in place of `Format`'s `write`: red (and L2 lint red)                                                                                                                                                                      | kalfa/transport/src/Format.test.ts                    |
+| T1, the trace is written and read: `encodeTraced` then `decodeTraced` over each trace of (l) gives the same trace id, span id, sampled flag and tracestate; the frame's `params._meta.traceparent` is `00-<trace>-<span>-<01 or 00>` and `tracestate` is there only when the trace had one; a `None` trace writes no `_meta` trace key; for (o), a 16-digit trace id is written padded to 32 and reads back padded, and an id that is no W3C id writes no trace key. 300 runs                     | test                       | Effect Arbitrary: traces                                                                    | write the sampled flag as `01` always: (l) red; write an empty `tracestate` when there is none: (l) red; write a capital-letter id as given: (o) red, since the writer promised a trace the reader drops                                                          | kalfa/transport/src/Trace.test.ts                     |
+| T2, plain and broken traces: plain `encode` writes no `_meta` trace key for any value; plain `decode` of a frame of (l) gives the value and drops the trace; a frame of (m) reads as its value with no trace, never a `FormatError`; for (n) the tracestate is dropped, and a valid traceparent beside it still reads. 300 runs                                                                                                                                                                   | test                       | Effect Arbitrary: traces                                                                    | fail with `FormatError` on a bad traceparent: (m) red; accept an all-zero trace id: (m) red; keep a tracestate whose traceparent is invalid: (n) red; make plain `encode` write the current span: red                                                             | kalfa/transport/src/Trace.test.ts                     |
+| T3, the ticket's check: a value traced with the ids of a span made by Effect's tracer crosses the memory pair, and the far end's `decodeTraced` reads the same trace id and span id. 100 runs                                                                                                                                                                                                                                                                                                     | test                       | Effect Arbitrary: values                                                                    | make `decodeTraced` give a new span id: red                                                                                                                                                                                                                       | kalfa/transport/src/Trace.test.ts                     |
+| C1, two ways at once, in order: for (p) over the memory pair, each end reads exactly what the other end sent, in order, while it is still sending; the lockstep run ends (a forked run, `TestClock` moved past a timeout)                                                                                                                                                                                                                                                                         | test                       | Effect Arbitrary: traffic                                                                   | make `socket` drain `out` before it reads, a request and then its answer: the lockstep run stalls, (p) red; make the pair deliver an end's writes to its own reader: red                                                                                          | kalfa/transport/src/Socket.test.ts                    |
+| C2, a close: when the far end closes with code 1000 the near end's `socket` stream ends cleanly after every frame written before the close; with any other code of (q) it fails with Effect's `SocketError` holding `SocketCloseError` of that code and reason. 200 runs                                                                                                                                                                                                                          | test                       | Effect Arbitrary: traffic                                                                   | end cleanly on every code: (q) red; fail on 1000: (q) red; drop the frames waiting when the close came: red                                                                                                                                                       | kalfa/transport/src/Socket.test.ts                    |
+| C3, the caller's failure stays the caller's: for (r), the chain fails with the stage's own error, not a `SocketError`, and the far end sees the close. 100 runs                                                                                                                                                                                                                                                                                                                                   | test                       | Effect Arbitrary: traffic                                                                   | wrap the stage's error in a `SocketError`: (r) red                                                                                                                                                                                                                | kalfa/transport/src/Socket.test.ts                    |
+| C4, no state between frames: for (s) and the values of (a), decoding a run of frames in one stream gives the same values as decoding each frame in a stream of its own, repeats included. 200 runs                                                                                                                                                                                                                                                                                                | test                       | Effect Arbitrary: traffic                                                                   | skip a value equal to the one before it: (s) red                                                                                                                                                                                                                  | kalfa/transport/src/Socket.test.ts                    |
+| C5, bytes from the far end: for (u), frames written as UTF-8 bytes arrive at `socket`'s output as the same text, one frame each. 100 runs                                                                                                                                                                                                                                                                                                                                                         | test                       | Effect Arbitrary: traffic                                                                   | build `socket` on `Socket.toChannel` and turn each chunk into text with `String()`: (u) red                                                                                                                                                                       | kalfa/transport/src/Socket.test.ts                    |
+| M1, the memory pair keeps Effect's reader contract: closing an end's reader scope fails a pull waiting on that end and gives the far end close 1000 after its waiting frames; a `CloseEvent` write gives its code and reason; a write to a closed end fails with `SocketError` of `SocketWriteError`. 200 runs                                                                                                                                                                                    | test                       | Effect Arbitrary: traffic                                                                   | let a write after close succeed and drop the frame: red; leave a waiting pull blocked when its scope closes: red; give the far end code 1006 for a closed scope: red                                                                                              | kalfa/transport/src/MemorySocket.test.ts              |
+| S1, the span: each running `socket` makes exactly one span named `transport.socket` in a tracer held in memory, ended when its stream ends, with a failure status holding `SocketError` for a code of (q) other than 1000, and none for 1000; `encode` and `decode` make none. 100 runs                                                                                                                                                                                                           | test                       | Effect Arbitrary: traffic                                                                   | name it `transport.stream`: red; make one span per frame: red; make a span in `decode`: red                                                                                                                                                                       | kalfa/transport/src/Spans.test.ts                     |
+| S2, the tracer off: the whole chain of D3 under `Effect.withTracerEnabled(false)` leaves the tracer held in memory empty. 100 runs                                                                                                                                                                                                                                                                                                                                                                | test                       | Effect Arbitrary: traffic                                                                   | provide a tracer of its own inside `socket`: red                                                                                                                                                                                                                  | kalfa/transport/src/Spans.test.ts                     |
+| X1, [secrets] spans hold no frame: for every flow of (t), no span name, attribute, event or failure text as Effect's tracer writes it (the error's `message` and `Cause.pretty` with its stack) holds the secret in any form. 300 runs                                                                                                                                                                                                                                                            | test                       | Effect Arbitrary: secretFlows                                                               | annotate the span with each frame: (t) red; add a span event naming the refused frame: (t) red                                                                                                                                                                    | kalfa/transport/src/Leak.test.ts                      |
+| X2, [secrets] logs hold no frame: for every flow of (t), no line at any level of a recording logger holds the secret in any form. 300 runs                                                                                                                                                                                                                                                                                                                                                        | test                       | Effect Arbitrary: secretFlows                                                               | `Effect.logDebug` the frame text on a `FormatError`: (t) red                                                                                                                                                                                                      | kalfa/transport/src/Leak.test.ts                      |
+| X3, [secrets] errors hold no frame: for each failed flow of (t), `Cause.pretty` of the exit with its stack, `String`, `JSON.stringify` and `Inspectable.format` of the failure, every text reachable from its own properties, and its `cause` chain hold the secret in no form. 300 runs                                                                                                                                                                                                          | test                       | Effect Arbitrary: secretFlows                                                               | keep the `SchemaError` as `FormatError`'s cause: (t) red; put the frame text in `FormatError`'s message: (t) red                                                                                                                                                  | kalfa/transport/src/Leak.test.ts                      |
+| W1, the same chain on Effect's own Node WebSocket Layer: a server from `NodeSocketServer.layerWebSocket` on `127.0.0.1`, port 0, runs `decodeTraced`, a stage and `encodeTraced` through `socket` for each accepted socket; a client on `NodeSocket.layerWebSocket` sends values of (a) to (d) with traces and reads the stage's answers in order with the same trace ids, then closes, and both chains end cleanly; no Transport code for Node exists. 5 runs under `it.live`, under 10 s in all | test                       | Effect Arbitrary: values                                                                    | build `socket` on `Socket.toChannel` and turn each chunk into text with `String()`: red; send each batch as one joined text with `writeAll`: red                                                                                                                  | kalfa/transport/src/NodeWebSocket.integration.test.ts |
 
 ### Each acceptance criterion and its law
 
-| Ticket's criterion | Laws |
-|---|---|
-| `encode`, `socket`, `decode` are plain stream functions with the sketched types, `Format` and `FormatError`, Effect's `Socket.Socket` and `SocketError` | D1, D2 |
-| no state between frames, no journal | C4, D1 |
-| one value is one frame, one JSON-RPC 2.0 notification with schema-tagged JSON inside | F1, F2 |
-| values flow both ways at once on the memory pair, in order | C1, M1 |
-| not JSON-RPC, or not the schema, fails `decode` with `FormatError`, never a defect | F3, F4 |
-| a test Layer for `Format` replaces JSON-RPC with no change to the stream functions | F5, L2 |
-| the same chain over Effect's own Node WebSocket Layer against a local server | W1 |
-| a chain shaped like the sketch type-checks and runs | D3 |
-| the core imports none of Ledger, Program, Identity or Permissions, and no type names tea | L1, P1 |
-| no error named `Unreachable` or `TransportUnavailable` | E1 |
-| `encodeTraced` and `decodeTraced` with `Traced<A>`, needing `Format`, adding `FormatError` | D4 |
-| `Format` writes and reads the trace under `params._meta`, `traceparent` and `tracestate`; no trace, no keys | T1 |
-| plain `encode` writes no trace, plain `decode` drops one, a bad `traceparent` is no trace | T2 |
-| a `Traced` value with a span crosses the memory pair with the same ids | T3 |
-| a `transport.socket` span with Effect's own calls, no Telemetry import, read from a tracer in memory, no frame text | S1, L1, X1 |
-| with the tracer off the chain makes no span | S2 |
+| Ticket's criterion                                                                                                                                      | Laws       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `encode`, `socket`, `decode` are plain stream functions with the sketched types, `Format` and `FormatError`, Effect's `Socket.Socket` and `SocketError` | D1, D2     |
+| no state between frames, no journal                                                                                                                     | C4, D1     |
+| one value is one frame, one JSON-RPC 2.0 notification with schema-tagged JSON inside                                                                    | F1, F2     |
+| values flow both ways at once on the memory pair, in order                                                                                              | C1, M1     |
+| not JSON-RPC, or not the schema, fails `decode` with `FormatError`, never a defect                                                                      | F3, F4     |
+| a test Layer for `Format` replaces JSON-RPC with no change to the stream functions                                                                      | F5, L2     |
+| the same chain over Effect's own Node WebSocket Layer against a local server                                                                            | W1         |
+| a chain shaped like the sketch type-checks and runs                                                                                                     | D3         |
+| the core imports none of Ledger, Program, Identity or Permissions, and no type names tea                                                                | L1, P1     |
+| no error named `Unreachable` or `TransportUnavailable`                                                                                                  | E1         |
+| `encodeTraced` and `decodeTraced` with `Traced<A>`, needing `Format`, adding `FormatError`                                                              | D4         |
+| `Format` writes and reads the trace under `params._meta`, `traceparent` and `tracestate`; no trace, no keys                                             | T1         |
+| plain `encode` writes no trace, plain `decode` drops one, a bad `traceparent` is no trace                                                               | T2         |
+| a `Traced` value with a span crosses the memory pair with the same ids                                                                                  | T3         |
+| a `transport.socket` span with Effect's own calls, no Telemetry import, read from a tracer in memory, no frame text                                     | S1, L1, X1 |
+| with the tracer off the chain makes no span                                                                                                             | S2         |
 
 ### The host-only law
 
@@ -494,37 +517,37 @@ sentence: Transport imports no kalfa package and ranks lowest. When 2069 makes i
 
 ## Files
 
-| File | Owner | Product lines expected | Change |
-|---|---|---|---|
-| kalfa/transport/src/index.ts | build | 8 | new: the root entry point: `Frame`, `Format`, `FormatError`, `Traced`, and `Transport` as a module |
-| kalfa/transport/src/Frame.ts | build | 6 | new: `Frame` |
-| kalfa/transport/src/Format.ts | build | 45 | new: `Format`, `Notification`, `FormatError`, `TraceState`, `layerJsonRpc` |
-| kalfa/transport/src/internal/jsonRpc.ts | build | 80 | new: the JSON-RPC 2.0 frame Schema, `write`, `read` in its four steps, the trace's text both ways |
-| kalfa/transport/src/Traced.ts | build | 10 | new: `Traced` |
-| kalfa/transport/src/Transport.ts | build | 65 | new: `encode`, `decode`, `encodeTraced`, `decodeTraced`, `socket` |
-| kalfa/transport/src/MemorySocket.ts | build | 70 | new: `pair` |
-| kalfa/transport/README.md | build | docs | new: the chain, `Format` and the JSON-RPC frame, the trace, the memory pair, what never shows a frame, `-0` |
-| kalfa/AGENTS.md | build | docs | the rank sentence |
-| kalfa/transport/package.json | tests | tests | new: the manifest sketched above |
-| kalfa/transport/tsconfig.json | tests | tests | new: as `kalfa/git`'s, with the Effect checks |
-| package.json | tests | tests | `"@kalfa/transport": "workspace:*"` beside the other kalfa packages |
-| pnpm-lock.yaml | tests | tests | the new importer, written by one `pnpm install --offline` |
-| .oxlintrc.json | tests | tests | L1 and L2: the kalfa Effect block's files and the package's override |
-| layer-rules.json | tests | tests | L3: `kalfa-transport` at layer 0, importing nothing; the root `kalfa/transport/src` |
-| boundary-rules.json | tests | tests | L3: `kalfa-transport` imports nothing; `kalfa/transport` is `kalfa-transport` |
-| oxlint-plugins/layers.test.ts | tests | tests | L3: `"kalfa-transport": 0`, with its reason comment |
-| oxlint-plugins/law-ids.ts | tests | tests | no change: ran clean while planning; the tests step runs it again |
-| vitest.config.ts | tests | tests | no change: its kalfa globs already run the new unit and integration files |
-| kalfa/transport/src/Transport.test-support.ts | tests | tests | the generators, the line format for F5, a tracer and a logger held in memory, the secret forms |
-| kalfa/transport/src/Package.test.ts | tests | tests | P1, E1 |
-| kalfa/transport/src/Transport.types.test.ts | tests | tests | D1 to D4 |
-| kalfa/transport/src/Format.test.ts | tests | tests | F1 to F5 |
-| kalfa/transport/src/Trace.test.ts | tests | tests | T1 to T3 |
-| kalfa/transport/src/Socket.test.ts | tests | tests | C1 to C5 |
-| kalfa/transport/src/MemorySocket.test.ts | tests | tests | M1 |
-| kalfa/transport/src/Spans.test.ts | tests | tests | S1, S2 |
-| kalfa/transport/src/Leak.test.ts | tests | tests | X1 to X3 |
-| kalfa/transport/src/NodeWebSocket.integration.test.ts | tests | tests | W1 |
+| File                                                  | Owner | Product lines expected | Change                                                                                                      |
+| ----------------------------------------------------- | ----- | ---------------------- | ----------------------------------------------------------------------------------------------------------- |
+| kalfa/transport/src/index.ts                          | build | 8                      | new: the root entry point: `Frame`, `Format`, `FormatError`, `Traced`, and `Transport` as a module          |
+| kalfa/transport/src/Frame.ts                          | build | 6                      | new: `Frame`                                                                                                |
+| kalfa/transport/src/Format.ts                         | build | 45                     | new: `Format`, `Notification`, `FormatError`, `TraceState`, `layerJsonRpc`                                  |
+| kalfa/transport/src/internal/jsonRpc.ts               | build | 80                     | new: the JSON-RPC 2.0 frame Schema, `write`, `read` in its four steps, the trace's text both ways           |
+| kalfa/transport/src/Traced.ts                         | build | 10                     | new: `Traced`                                                                                               |
+| kalfa/transport/src/Transport.ts                      | build | 65                     | new: `encode`, `decode`, `encodeTraced`, `decodeTraced`, `socket`                                           |
+| kalfa/transport/src/MemorySocket.ts                   | build | 70                     | new: `pair`                                                                                                 |
+| kalfa/transport/README.md                             | build | docs                   | new: the chain, `Format` and the JSON-RPC frame, the trace, the memory pair, what never shows a frame, `-0` |
+| kalfa/AGENTS.md                                       | build | docs                   | the rank sentence                                                                                           |
+| kalfa/transport/package.json                          | tests | tests                  | new: the manifest sketched above                                                                            |
+| kalfa/transport/tsconfig.json                         | tests | tests                  | new: as `kalfa/git`'s, with the Effect checks                                                               |
+| package.json                                          | tests | tests                  | `"@kalfa/transport": "workspace:*"` beside the other kalfa packages                                         |
+| pnpm-lock.yaml                                        | tests | tests                  | the new importer, written by one `pnpm install --offline`                                                   |
+| .oxlintrc.json                                        | tests | tests                  | L1 and L2: the kalfa Effect block's files and the package's override                                        |
+| layer-rules.json                                      | tests | tests                  | L3: `kalfa-transport` at layer 0, importing nothing; the root `kalfa/transport/src`                         |
+| boundary-rules.json                                   | tests | tests                  | L3: `kalfa-transport` imports nothing; `kalfa/transport` is `kalfa-transport`                               |
+| oxlint-plugins/layers.test.ts                         | tests | tests                  | L3: `"kalfa-transport": 0`, with its reason comment                                                         |
+| oxlint-plugins/law-ids.ts                             | tests | tests                  | no change: ran clean while planning; the tests step runs it again                                           |
+| vitest.config.ts                                      | tests | tests                  | no change: its kalfa globs already run the new unit and integration files                                   |
+| kalfa/transport/src/Transport.test-support.ts         | tests | tests                  | the generators, the line format for F5, a tracer and a logger held in memory, the secret forms              |
+| kalfa/transport/src/Package.test.ts                   | tests | tests                  | P1, E1                                                                                                      |
+| kalfa/transport/src/Transport.types.test.ts           | tests | tests                  | D1 to D4                                                                                                    |
+| kalfa/transport/src/Format.test.ts                    | tests | tests                  | F1 to F5                                                                                                    |
+| kalfa/transport/src/Trace.test.ts                     | tests | tests                  | T1 to T3                                                                                                    |
+| kalfa/transport/src/Socket.test.ts                    | tests | tests                  | C1 to C5                                                                                                    |
+| kalfa/transport/src/MemorySocket.test.ts              | tests | tests                  | M1                                                                                                          |
+| kalfa/transport/src/Spans.test.ts                     | tests | tests                  | S1, S2                                                                                                      |
+| kalfa/transport/src/Leak.test.ts                      | tests | tests                  | X1 to X3                                                                                                    |
+| kalfa/transport/src/NodeWebSocket.integration.test.ts | tests | tests                  | W1                                                                                                          |
 
 ## Existing tools
 

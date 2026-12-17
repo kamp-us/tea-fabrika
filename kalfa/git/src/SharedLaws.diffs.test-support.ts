@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.diffs.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Predicate } from "effect";
+
 import {
   comparedBytes,
   diffModel,
@@ -30,8 +31,12 @@ import {
 const diffCase = (seeded: Seeded, each: EditCase): Effect.Effect<DiffModel> =>
   Effect.gen(function* () {
     const model = diffModel(each.before, each.after);
-    const result = yield* Effect.result(seeded.repository.diff(idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)));
-    expect(diffResult(result), `${each.label}: the diff is the model's`).toEqual(expectedOutcome(model));
+    const result = yield* Effect.result(
+      seeded.repository.diff(idAt(seeded.ids, each.from), idAt(seeded.ids, each.to)),
+    );
+    expect(diffResult(result), `${each.label}: the diff is the model's`).toEqual(
+      expectedOutcome(model),
+    );
 
     return model;
   });
@@ -95,7 +100,10 @@ export const diffs: Laws = (subject, run) => {
             }
 
             for (const [k, id] of seeded.ids.entries()) {
-              expect(yield* seeded.repository.diff(id, id), `commit ${k} with itself: no change`).toEqual([]);
+              expect(
+                yield* seeded.repository.diff(id, id),
+                `commit ${k} with itself: no change`,
+              ).toEqual([]);
             }
           }),
         );
@@ -106,7 +114,10 @@ export const diffs: Laws = (subject, run) => {
         expect(empty, "the generator reaches files with no line").toBeGreaterThan(1);
         expect(withoutEnd, "the generator reaches a last line with no end").toBeGreaterThan(1);
         expect(crlf, "the generator reaches lines that end in CRLF").toBeGreaterThan(0);
-        expect(shifted, "the generator reaches a changed block below an inserted line").toBeGreaterThan(0);
+        expect(
+          shifted,
+          "the generator reaches a changed block below an inserted line",
+        ).toBeGreaterThan(0);
       }),
     run,
   );
@@ -168,11 +179,15 @@ export const diffs: Laws = (subject, run) => {
                   Predicate.isTagged(file, "Modified") &&
                   Predicate.isTagged(file.content, "Binary")
                 ) {
-                  expect(file.before.blob, `${each.label}: the two blobs are named`).not.toBe(file.after.blob);
+                  expect(file.before.blob, `${each.label}: the two blobs are named`).not.toBe(
+                    file.after.blob,
+                  );
                 }
 
                 const lines =
-                  file !== undefined && Predicate.isTagged(file.content, "Text") ? file.content.lines : undefined;
+                  file !== undefined && Predicate.isTagged(file.content, "Text")
+                    ? file.content.lines
+                    : undefined;
 
                 if (each.classes.includes("(c) a NUL at byte 8001, text")) {
                   expect(
@@ -182,14 +197,19 @@ export const diffs: Laws = (subject, run) => {
                 }
 
                 if (each.label.startsWith("a mode-only change of ")) {
-                  expect(lines, `${each.label}: bytes that did not change hold no line`).toEqual([]);
+                  expect(lines, `${each.label}: bytes that did not change hold no line`).toEqual(
+                    [],
+                  );
                 }
               }
             }
           }),
         );
 
-        expect(checked, "the generator reaches binary files, text files and a binary file's mode").toBeGreaterThan(8);
+        expect(
+          checked,
+          "the generator reaches binary files, text files and a binary file's mode",
+        ).toBeGreaterThan(8);
       }),
     run,
   );
@@ -204,12 +224,18 @@ export const diffs: Laws = (subject, run) => {
         const carrier = everyEditClass(editCarrier(texture));
         const p = texture.parts[0] ?? "";
 
-        const bad = carrier.cases.filter((each) => diffModel(each.before, each.after).kind === "not-utf8");
+        const bad = carrier.cases.filter(
+          (each) => diffModel(each.before, each.after).kind === "not-utf8",
+        );
         expect(bad.length, "the generator reaches files that are not UTF-8").toBeGreaterThan(1);
 
-        const two = carrier.cases.find((each) => each.label === "two latin-1 files, named by bytes");
+        const two = carrier.cases.find(
+          (each) => each.label === "two latin-1 files, named by bytes",
+        );
         const one = carrier.cases.find((each) => each.label === "latin-1 lines");
-        const binary = carrier.cases.find((each) => each.label === "a binary file whose bytes are not UTF-8");
+        const binary = carrier.cases.find(
+          (each) => each.label === "a binary file whose bytes are not UTF-8",
+        );
 
         if (two === undefined || one === undefined || binary === undefined) {
           return yield* Effect.die("the carrier holds no such case");
@@ -242,29 +268,53 @@ export const diffs: Laws = (subject, run) => {
                 `${each.label}: patchId`,
               );
 
-              expect(id !== undefined && Option.isSome(id), `${each.label}: the same bytes have a patch id`).toBe(true);
+              expect(
+                id !== undefined && Option.isSome(id),
+                `${each.label}: the same bytes have a patch id`,
+              ).toBe(true);
             }
 
             // Two files that are not UTF-8: the one whose path sorts first by UTF-8 bytes, which JavaScript's `<` puts last.
             const named = yield* refused(askDiff(two)(seeded), two.label);
-            expectFailure(named, Repository.NotUtf8, { path: `\uE000${p}` }, "the first path by bytes");
+            expectFailure(
+              named,
+              Repository.NotUtf8,
+              { path: `\uE000${p}` },
+              "the first path by bytes",
+            );
 
             // Bytes that are not UTF-8 in a binary file are no lines, so nothing fails.
             const files = yield* answered(askDiff(binary)(seeded), binary.label);
-            expect(files === undefined ? undefined : encodeDiff(files).map((file) => file.content._tag)).toEqual([
-              "Binary",
-            ]);
+            expect(
+              files === undefined ? undefined : encodeDiff(files).map((file) => file.content._tag),
+            ).toEqual(["Binary"]);
           }),
         );
 
         // The limits are checked before the lines are read: a files limit under the two files, and a size limit one byte under the
         // content, give their own failures and never `NotUtf8`.
-        const many = yield* refused(ask({ files: 1 }, askDiff(two)), "two files over a limit of one");
-        expectFailure(many, Repository.TooMany, { limit: "files", most: 1 }, "the files limit comes first");
+        const many = yield* refused(
+          ask({ files: 1 }, askDiff(two)),
+          "two files over a limit of one",
+        );
+        expectFailure(
+          many,
+          Repository.TooMany,
+          { limit: "files", most: 1 },
+          "the files limit comes first",
+        );
 
         const bytes = comparedBytes(one.before, one.after);
-        const large = yield* refused(ask({ diff: bytes - 1 }, askDiff(one)), "one byte over the limit");
-        expectFailure(large, Repository.DiffTooLarge, { most: bytes - 1 }, "the size limit comes first");
+        const large = yield* refused(
+          ask({ diff: bytes - 1 }, askDiff(one)),
+          "one byte over the limit",
+        );
+        expectFailure(
+          large,
+          Repository.DiffTooLarge,
+          { most: bytes - 1 },
+          "the size limit comes first",
+        );
       }),
     run,
   );

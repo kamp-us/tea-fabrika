@@ -1,8 +1,21 @@
 // The edits a diff law checks: `EDIT_CLASSES` and the carrier that draws one case of each. Part of the history value;
 // History.test-support.ts re-exports what the laws use.
 
-import { type EditCarrier, type EditCase, changeKey, joined, NO_BYTES } from "./History.diffs.test-support.ts";
-import { type Texture, type FileSpec, textFile, type Node, BASE_SECONDS, file } from "./History.draw.test-support.ts";
+import {
+  type EditCarrier,
+  type EditCase,
+  changeKey,
+  joined,
+  NO_BYTES,
+} from "./History.diffs.test-support.ts";
+import {
+  type Texture,
+  type FileSpec,
+  textFile,
+  type Node,
+  BASE_SECONDS,
+  file,
+} from "./History.draw.test-support.ts";
 import { at } from "./History.values.test-support.ts";
 
 export const EDIT_CLASSES = [
@@ -49,8 +62,11 @@ export const EDIT_CLASSES = [
 export const numbered = (tag: string, count: number, end = "\n"): ReadonlyArray<string> =>
   Array.from({ length: count }, (_, i) => `${tag}:${i}${end}`);
 
-export const replaceAt = (lines: ReadonlyArray<string>, index: number, line: string): ReadonlyArray<string> =>
-  lines.map((each, i) => (i === index ? line : each));
+export const replaceAt = (
+  lines: ReadonlyArray<string>,
+  index: number,
+  line: string,
+): ReadonlyArray<string> => lines.map((each, i) => (i === index ? line : each));
 
 const withoutLastEnd = (lines: ReadonlyArray<string>): ReadonlyArray<string> =>
   lines.map((each, i) => (i === lines.length - 1 ? each.replace(/\n$/, "") : each));
@@ -66,8 +82,11 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   const r = at(texture.parts, 2);
   const src = `s${p}/f${q}`;
 
-  const text = (path: string, lines: ReadonlyArray<string>, mode: FileSpec["mode"] = "100644"): FileSpec =>
-    textFile(path, lines.join(""), mode);
+  const text = (
+    path: string,
+    lines: ReadonlyArray<string>,
+    mode: FileSpec["mode"] = "100644",
+  ): FileSpec => textFile(path, lines.join(""), mode);
 
   const base = numbered(p, 5);
   const drawn = replaceAt(base, 2, `${p}:new2\n`);
@@ -131,7 +150,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   };
 
   // The drawn edit, and the same edit on bases that differ.
-  const first = made("the drawn edit", ["(a) a changed file"], [other, text(src, base)], [other, text(src, drawn)]);
+  const first = made(
+    "the drawn edit",
+    ["(a) a changed file"],
+    [other, text(src, base)],
+    [other, text(src, drawn)],
+  );
 
   const same = [
     first,
@@ -216,7 +240,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
     binary(bin, 0x63),
   );
 
-  made("a binary edit with other bytes", ["(n) a binary edit with other bytes"], binary(bin, 0x62), binary(bin, 0x64));
+  made(
+    "a binary edit with other bytes",
+    ["(n) a binary edit with other bytes"],
+    binary(bin, 0x62),
+    binary(bin, 0x64),
+  );
 
   const sameBinary = made(
     "the same binary edit beside another file",
@@ -228,8 +257,15 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   // A file that turns binary on one side: two bases that differ only in an unchanged line, so a decision that reads it as
   // text would give both one id.
   const turns = (first: string): ReadonlyArray<FileSpec> => [file(`x${p}`, joined(first, "x\n"))];
-  const turned = (first: string): ReadonlyArray<FileSpec> => [file(`x${p}`, joined(first, "x", [0], "\n"))];
-  made("text becomes binary", ["(c) a NUL in the first 8000 bytes on one side"], turns("q\n"), turned("q\n"));
+  const turned = (first: string): ReadonlyArray<FileSpec> => [
+    file(`x${p}`, joined(first, "x", [0], "\n")),
+  ];
+  made(
+    "text becomes binary",
+    ["(c) a NUL in the first 8000 bytes on one side"],
+    turns("q\n"),
+    turned("q\n"),
+  );
   made(
     "text becomes binary, another base",
     ["(c) a NUL in the first 8000 bytes on one side"],
@@ -238,7 +274,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   );
 
   // The other way round, a file that is binary only before, and a binary file whose bytes are not UTF-8.
-  made("binary becomes text", ["(c) a NUL in the first 8000 bytes on one side"], turned("q\n"), turns("q\n"));
+  made(
+    "binary becomes text",
+    ["(c) a NUL in the first 8000 bytes on one side"],
+    turned("q\n"),
+    turns("q\n"),
+  );
   made(
     "a binary file whose bytes are not UTF-8",
     ["(c) a NUL in the first 8000 bytes on one side"],
@@ -256,7 +297,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
     (first: string): ReadonlyArray<FileSpec> => [file(`n${p}`, nul(above, first, index))];
 
   const text8001 = [
-    made("a NUL at byte 8001", ["(c) a NUL at byte 8001, text"], long("q\n", 8000)("a"), long("q\n", 8000)("b")),
+    made(
+      "a NUL at byte 8001",
+      ["(c) a NUL at byte 8001, text"],
+      long("q\n", 8000)("a"),
+      long("q\n", 8000)("b"),
+    ),
     made(
       "a NUL at byte 8001, another base",
       ["(c) a NUL at byte 8001, text"],
@@ -265,7 +311,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
     ),
   ];
 
-  made("a NUL at byte 8000", ["(c) a NUL at byte 8000, binary"], long("q\n", 7999)("a"), long("q\n", 7999)("b"));
+  made(
+    "a NUL at byte 8000",
+    ["(c) a NUL at byte 8000, binary"],
+    long("q\n", 7999)("a"),
+    long("q\n", 7999)("b"),
+  );
   made(
     "a NUL at byte 8000, another base",
     ["(c) a NUL at byte 8000, binary"],
@@ -276,8 +327,18 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   // Kinds of file: new, gone, links.
   made("a new file", ["(a) a new file"], [other], [other, text(src, base)]);
   made("a deleted file", ["(a) a deleted file"], [other, text(src, base)], [other]);
-  made("a file made a link", ["(a) a file made a link"], [text(src, base)], [text(src, [`t${q}`], "120000")]);
-  made("a link made a file", ["(a) a link made a file"], [text(src, [`t${q}`], "120000")], [text(src, base)]);
+  made(
+    "a file made a link",
+    ["(a) a file made a link"],
+    [text(src, base)],
+    [text(src, [`t${q}`], "120000")],
+  );
+  made(
+    "a link made a file",
+    ["(a) a link made a file"],
+    [text(src, [`t${q}`], "120000")],
+    [text(src, base)],
+  );
 
   // A binary file made a link and a link made a binary file: git prints one binary section and one text section, and the diff is
   // `Binary` whichever comes first.
@@ -312,11 +373,19 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   }
 
   // Modes.
-  made("a mode-only change", ["(b) a mode-only change"], [text(src, base)], [text(src, base, "100755")]);
+  made(
+    "a mode-only change",
+    ["(b) a mode-only change"],
+    [text(src, base)],
+    [text(src, base, "100755")],
+  );
 
-  const modeOnlyBinary = made("a mode-only change of a binary file", ["(b) a mode-only change"], binary(bin, 0x62), [
-    file(bin, joined("a", [0], "b"), "100755"),
-  ]);
+  const modeOnlyBinary = made(
+    "a mode-only change of a binary file",
+    ["(b) a mode-only change"],
+    binary(bin, 0x62),
+    [file(bin, joined("a", [0], "b"), "100755")],
+  );
 
   // The same mode change of another binary file at the same path: no byte of either is in the change, so the two are one edit.
   const modeOnlyOther = made(
@@ -341,7 +410,12 @@ export const editCarrier = (texture: Texture): EditCarrier => {
   );
 
   const crlf = numbered(p, 4, "\r\n");
-  made("CRLF lines", ["(d) CRLF lines"], [text(src, crlf)], [text(src, replaceAt(crlf, 2, `${p}:new2\r\n`))]);
+  made(
+    "CRLF lines",
+    ["(d) CRLF lines"],
+    [text(src, crlf)],
+    [text(src, replaceAt(crlf, 2, `${p}:new2\r\n`))],
+  );
   made(
     "a change of whitespace only",
     ["(d) a change of whitespace only"],
@@ -351,12 +425,20 @@ export const editCarrier = (texture: Texture): EditCarrier => {
 
   // Bytes that are not UTF-8, and no NUL.
   const latin = (lines: ReadonlyArray<string>): Uint8Array =>
-    joined(...lines.flatMap((line): ReadonlyArray<string | ReadonlyArray<number>> => [[0xe9], line]));
+    joined(
+      ...lines.flatMap((line): ReadonlyArray<string | ReadonlyArray<number>> => [[0xe9], line]),
+    );
 
-  made("latin-1 lines", ["(e) a text file in latin-1 bytes"], [file(src, latin(base))], [file(src, latin(drawn))]);
+  made(
+    "latin-1 lines",
+    ["(e) a text file in latin-1 bytes"],
+    [file(src, latin(base))],
+    [file(src, latin(drawn))],
+  );
 
   // A line that starts with a BOM keeps it: the diff holds the line as it is, and a reader that drops a leading BOM reads another line.
-  const bom = (lines: ReadonlyArray<string>) => lines.map((line, i) => (i === 0 ? `\uFEFF${line}` : line));
+  const bom = (lines: ReadonlyArray<string>) =>
+    lines.map((line, i) => (i === 0 ? `\uFEFF${line}` : line));
   made(
     "a line that starts with a BOM",
     ["(e) a line that starts with a BOM"],
@@ -369,14 +451,22 @@ export const editCarrier = (texture: Texture): EditCarrier => {
 
   made(
     "two latin-1 files, named by bytes",
-    ["(e) a text file in latin-1 bytes", "(k) characters past U+024F, from U+E000 to U+FFFF, and __proto__"],
+    [
+      "(e) a text file in latin-1 bytes",
+      "(k) characters past U+024F, from U+E000 to U+FFFF, and __proto__",
+    ],
     gone.map((path) => file(path, latin(base))),
     gone.map((path) => file(path, latin(drawn))),
   );
 
   // Nothing changed, and an empty file.
   made("no change", ["(f) no change"], [other, text(src, base)], [other, text(src, base)]);
-  made("an empty file added", ["(f) an empty file added"], [other], [other, file(`e${p}`, NO_BYTES)]);
+  made(
+    "an empty file added",
+    ["(f) an empty file added"],
+    [other],
+    [other, file(`e${p}`, NO_BYTES)],
+  );
 
   // Several blocks.
   made(
@@ -409,7 +499,14 @@ export const editCarrier = (texture: Texture): EditCarrier => {
     "two lines inserted above a line changed",
     ["(g) lines only inserted and lines only removed"],
     [text(src, base)],
-    [text(src, [...base.slice(0, 1), `${p}:ins0\n`, `${p}:ins1\n`, ...replaceAt(base, 3, `${p}:new3\n`).slice(1)])],
+    [
+      text(src, [
+        ...base.slice(0, 1),
+        `${p}:ins0\n`,
+        `${p}:ins1\n`,
+        ...replaceAt(base, 3, `${p}:new3\n`).slice(1),
+      ]),
+    ],
   );
   made(
     "a line inserted before the first",
@@ -449,7 +546,9 @@ export const editCarrier = (texture: Texture): EditCarrier => {
     );
   }
 
-  const wide = ["\u8BBE", "\uFF5A", "\u{1F600}", "\u0250", "\uE000"].map((mark) => `${mark}${p}`).concat("__proto__");
+  const wide = ["\u8BBE", "\uFF5A", "\u{1F600}", "\u0250", "\uE000"]
+    .map((mark) => `${mark}${p}`)
+    .concat("__proto__");
 
   made(
     "wide characters and __proto__",

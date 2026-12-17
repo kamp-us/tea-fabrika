@@ -1,4 +1,5 @@
 import { Effect, Option, Schema, Stream } from "effect";
+
 import { bodyText, messageText } from "./body.ts";
 import { type BuildDrafted, Builder, HeldBuilt, type Ran } from "./form.ts";
 import type { BuildMsg, copyTree, openPr, pushBranch, RunSub, readTicket } from "./machine.ts";
@@ -30,7 +31,12 @@ export const buildWriteInterpret = () => ({
     }),
   build_open: (cmd: ReturnType<typeof openPr>) =>
     Effect.gen(function* () {
-      return yield* (yield* BuildWrites).open(cmd.ticket, cmd.number, cmd.title, bodyText(cmd.body));
+      return yield* (yield* BuildWrites).open(
+        cmd.ticket,
+        cmd.number,
+        cmd.title,
+        bodyText(cmd.body),
+      );
     }),
 });
 
@@ -73,5 +79,7 @@ export const buildSubscribe = {
       Effect.gen(function* () {
         return yield* (yield* Builder).build(sub.deps.brief, sub.deps.settings);
       }),
-    ).pipe(Stream.map(msgOf({ ticket: sub.deps.ticket, round: sub.deps.round, run: sub.deps.run }))),
+    ).pipe(
+      Stream.map(msgOf({ ticket: sub.deps.ticket, round: sub.deps.round, run: sub.deps.run })),
+    ),
 };

@@ -20,17 +20,32 @@ not by a laptop process; `land.ts merged <pr>` is recorded too, so the polls aft
 // A sketch of the whole idea. One line per event; a start line first, because the lines a dying process cannot write
 // are the ones that matter. `attempt` ties a start to its end: `${pid}.${startedAtMs}`.
 const Line = Schema.TaggedUnion({
-  started:     { at, attempt, pid: Schema.Finite, command: Schema.String, argv: Schema.Array(Schema.String) },
-  heartbeat:   { at, attempt },                                // every LAND_LOG_MINUTES, while the command lives
-  done:        { at, attempt, said: Schema.Array(Schema.String) },   // what it printed: "queued ..." is the fact a poller needs
-  refused:     { at, attempt, check: Schema.String, reason: Schema.String },
-  failed:      { at, attempt, reason: Schema.String },
+  started: {
+    at,
+    attempt,
+    pid: Schema.Finite,
+    command: Schema.String,
+    argv: Schema.Array(Schema.String),
+  },
+  heartbeat: { at, attempt }, // every LAND_LOG_MINUTES, while the command lives
+  done: { at, attempt, said: Schema.Array(Schema.String) }, // what it printed: "queued ..." is the fact a poller needs
+  refused: { at, attempt, check: Schema.String, reason: Schema.String },
+  failed: { at, attempt, reason: Schema.String },
   interrupted: { at, attempt },
 });
 
 // Around each subcommand's handler (a sketch). Errors and output pass through unchanged.
-const queueCommand = Command.make("queue", { /* flags as today */ },
-  recorded("queue", ({ pr }) => [Key.pr(pr)], Effect.fn("land.queueCommand")(function* (input) { /* as today */ })));
+const queueCommand = Command.make(
+  "queue",
+  {/* flags as today */},
+  recorded(
+    "queue",
+    ({ pr }) => [Key.pr(pr)],
+    Effect.fn("land.queueCommand")(function* (input) {
+      /* as today */
+    }),
+  ),
+);
 ```
 
 ## Doubts, read first
@@ -114,22 +129,33 @@ installed code above. What it says, and what I take:
 
 ```ts
 // pr/LandLog.ts, a sketch. The contract only; each layer is its own file.
-export class LandLogError extends Schema.TaggedError<LandLogError, { readonly brand: unique symbol }>()("LandLogError", {
-  reason: Schema.String,                     // never holds a local path
+export class LandLogError extends Schema.TaggedError<
+  LandLogError,
+  { readonly brand: unique symbol }
+>()("LandLogError", {
+  reason: Schema.String, // never holds a local path
 }) {}
 
 // Where a command's lines go: a pull request, or a quest (ready and run know no pull request yet).
 export const Key = Schema.TaggedUnion({
-  pr:    { pr: Schema.Int },                                                   // runs/land/2351.jsonl
-  quest: { name: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)) },   // runs/land/quest-<name>.jsonl
+  pr: { pr: Schema.Int }, // runs/land/2351.jsonl
+  quest: { name: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)) }, // runs/land/quest-<name>.jsonl
 });
 
-export class LandLog extends Context.Service<LandLog, {
-  /** Appends one line, on a line of its own. */
-  readonly append: (key: Key, line: Line) => Effect.Effect<void, LandLogError>;
-  /** Every line that reads, oldest first, and how many lines did not (a torn last line, or noise). No file is no lines. */
-  readonly read: (key: Key) => Effect.Effect<{ readonly lines: ReadonlyArray<Line>; readonly torn: number }, LandLogError>;
-}>()("lead/pr/LandLog") {}
+export class LandLog extends Context.Service<
+  LandLog,
+  {
+    /** Appends one line, on a line of its own. */
+    readonly append: (key: Key, line: Line) => Effect.Effect<void, LandLogError>;
+    /** Every line that reads, oldest first, and how many lines did not (a torn last line, or noise). No file is no lines. */
+    readonly read: (
+      key: Key,
+    ) => Effect.Effect<
+      { readonly lines: ReadonlyArray<Line>; readonly torn: number },
+      LandLogError
+    >;
+  }
+>()("lead/pr/LandLog") {}
 ```
 
 ```ts
@@ -201,24 +227,24 @@ Plain laws run on the in-memory `LandLogTest` layer or a real temp folder (as `C
 pull request. A law is `lint`, `type` or `test`: shape of code is lint, an erased type is `type`, behavior is `test`. No law
 here is a lint rule: no rule that "every subcommand is wrapped" exists, and `L13` holds it as a test over `land.ts --help`.
 
-| Law | Kind (lint, type or test) | Generator | Plant |
-|---|---|---|---|
-| L1 A started line comes first, and the last line says how the command ended: done, refused, failed or interrupted, by the exit's shape. A cause with an interrupt and a failure is failed, not interrupted. (100 runs) | test | fc.constantFrom: the exit shapes (a) to (g) | A refusal written as failed, (c) red. A typed failure written as refused, (d) red. A defect written as done, (e) red. An interrupt that writes nothing, (f) red. A mixed cause written as interrupted, (g) red. `said` left off when empty so the line fails its own schema, (a) red. |
-| L2 What the command prints reaches the terminal unchanged and in order, with or without the record, and `done.said` holds the same lines. (100 runs) | test | fc.array: printed lines, with quotes, a newline inside one and non-ASCII (b) | The copy swallows the line, (b) red. Lines joined and cut at the first newline, (b) red. |
-| L3 [secrets] The child output a `Refused` carries never reaches the file; only `check` and `reason` do. (100 runs) | test | fc.string: arbitrary text with a marker, as `output` (p) | Write `output` into `reason` or a new field, (p) red. |
-| L4 A record that cannot be written changes neither the command's result nor what it prints nor its exit; one line goes to stderr. (100 runs) | test | fc.constantFrom: a failing step (h) (i) (j) | Let the append error out, so a failing start line (h) red. The same for the ending line, (i) red. The same for a folder that cannot be made, (j) red. |
-| L5 While the command lives, one heartbeat line per period; none after its end; an interrupt stops the heartbeat too. (100 runs, TestClock) | test | fc.integer: the period in minutes, 1 to 60, and the run's length (s) | Leave the heartbeat running after the end, so a line follows it, (f) red. Read the period as seconds, (s) red. |
-| L6 A `LAND_LOG_MINUTES` that is not a whole number of at least 1 refuses the command at start, naming the variable. An empty value counts as unset (the environment provider reads it so, as for `GC_MINUTES`) and takes the default. (100 runs) | test | fc.constantFrom: invalid values such as 0, -3, 2.5, "abc" (s) | Accept 0, so the heartbeat spins, (s) red. |
-| L7 The file layer: one line per event, each ending in a newline; a record whose last line is torn takes the next line on a line of its own; a read skips a torn or blank line and counts it, and never fails. (100 runs) | test | fc.string: an encoded line cut at a random point, and blank lines between others (k) (l) | Append onto the torn line, (k) red. Fail the read on a bad line, as `ClosesFs.all` does, (l) red. Count a blank line as torn, (l) red. |
-| L8 The reader pairs an ending with its start by `attempt`, not by position: two attempts interleaved in one file give each its own standing. (100 runs) | test | fc.shuffledSubarray: the lines of two attempts, each kept in its own order (m) | Take the file's last line as every attempt's last, (m) red. |
-| L9 An open attempt is `alive` when its pid exists and `gone` when it does not; an ended attempt is `ended` and its pid is never probed. (100 runs) | test | fc.boolean: whether the probe finds the pid (n) | Call every open attempt gone, (n) red. Probe the pid of an ended attempt, (n) red. |
-| L10 A pull request writes `<pr>.jsonl`, a quest writes `quest-<name>.jsonl`, and a quest name with a slash, a leading dot or no characters writes nothing outside `runs/land`: one stderr line, the command goes on. (100 runs) | test | fc.constantFrom: names with `/`, `..`, a leading `.`, empty, whose `.land.json` exists (o) | Delete the name check, so a file lands outside the folder, (o) red. |
-| L11 `merged` and `close-named` write to every pull request's file; one file that cannot be written does not stop the others. (100 runs) | test | fc.uniqueArray: three to six pull requests, one unwritable (q) | Stop at the first failed key, (q) red. |
-| L12 `around` keeps the handler's success and error types and adds only `LandLog` to its needs. | type | type | Widen the error to `unknown`, an `expectTypeOf` line goes red. Add a service the handler did not need, an `expectTypeOf` on the needs goes red. |
-| L13 Every subcommand `land.ts --help` lists leaves a started line and one ending line, in the file its key names. Run each once with arguments that end it fast (a missing ready file, a closed stub pull request). | test | scenario: each of the ten subcommands once, the list read from `--help` and compared to the table | Leave one subcommand unwrapped. Add an eleventh with no row in the table. |
-| L14 `land.ts last` says, in plain words and one line each, ended (and how), alive, gone (with the last line's age), or no record; it changes nothing. | test | scenario: one file per standing, from the shapes in L8 and L9 | Say "ended" for an open attempt. Create the file when none exists. |
-| L15 A refused, a successful and a failed command, each run through the real `land.ts` with the existing stubs (`gh`, node, git), leave a last line that says how they ended and the same exit code and output as before. | test | scenario: `check` on a closed pull request, `wait` on a green stub, `run` on a missing ready file | Wrap only the success path. Change the exit code when the record fails. |
-| L16 Real signals: `SIGTERM`, `SIGINT` and `SIGHUP` each leave `interrupted` as the last line; `SIGKILL` leaves no ending, and `last` says gone. Host-only. | test | scenario: one real child process per signal (r) | Remove the `SIGHUP` handler, (r) red. Write the ending before the work, so a `SIGKILL` looks ended, (r) red. |
+| Law                                                                                                                                                                                                                                              | Kind (lint, type or test) | Generator                                                                                         | Plant                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1 A started line comes first, and the last line says how the command ended: done, refused, failed or interrupted, by the exit's shape. A cause with an interrupt and a failure is failed, not interrupted. (100 runs)                           | test                      | fc.constantFrom: the exit shapes (a) to (g)                                                       | A refusal written as failed, (c) red. A typed failure written as refused, (d) red. A defect written as done, (e) red. An interrupt that writes nothing, (f) red. A mixed cause written as interrupted, (g) red. `said` left off when empty so the line fails its own schema, (a) red. |
+| L2 What the command prints reaches the terminal unchanged and in order, with or without the record, and `done.said` holds the same lines. (100 runs)                                                                                             | test                      | fc.array: printed lines, with quotes, a newline inside one and non-ASCII (b)                      | The copy swallows the line, (b) red. Lines joined and cut at the first newline, (b) red.                                                                                                                                                                                              |
+| L3 [secrets] The child output a `Refused` carries never reaches the file; only `check` and `reason` do. (100 runs)                                                                                                                               | test                      | fc.string: arbitrary text with a marker, as `output` (p)                                          | Write `output` into `reason` or a new field, (p) red.                                                                                                                                                                                                                                 |
+| L4 A record that cannot be written changes neither the command's result nor what it prints nor its exit; one line goes to stderr. (100 runs)                                                                                                     | test                      | fc.constantFrom: a failing step (h) (i) (j)                                                       | Let the append error out, so a failing start line (h) red. The same for the ending line, (i) red. The same for a folder that cannot be made, (j) red.                                                                                                                                 |
+| L5 While the command lives, one heartbeat line per period; none after its end; an interrupt stops the heartbeat too. (100 runs, TestClock)                                                                                                       | test                      | fc.integer: the period in minutes, 1 to 60, and the run's length (s)                              | Leave the heartbeat running after the end, so a line follows it, (f) red. Read the period as seconds, (s) red.                                                                                                                                                                        |
+| L6 A `LAND_LOG_MINUTES` that is not a whole number of at least 1 refuses the command at start, naming the variable. An empty value counts as unset (the environment provider reads it so, as for `GC_MINUTES`) and takes the default. (100 runs) | test                      | fc.constantFrom: invalid values such as 0, -3, 2.5, "abc" (s)                                     | Accept 0, so the heartbeat spins, (s) red.                                                                                                                                                                                                                                            |
+| L7 The file layer: one line per event, each ending in a newline; a record whose last line is torn takes the next line on a line of its own; a read skips a torn or blank line and counts it, and never fails. (100 runs)                         | test                      | fc.string: an encoded line cut at a random point, and blank lines between others (k) (l)          | Append onto the torn line, (k) red. Fail the read on a bad line, as `ClosesFs.all` does, (l) red. Count a blank line as torn, (l) red.                                                                                                                                                |
+| L8 The reader pairs an ending with its start by `attempt`, not by position: two attempts interleaved in one file give each its own standing. (100 runs)                                                                                          | test                      | fc.shuffledSubarray: the lines of two attempts, each kept in its own order (m)                    | Take the file's last line as every attempt's last, (m) red.                                                                                                                                                                                                                           |
+| L9 An open attempt is `alive` when its pid exists and `gone` when it does not; an ended attempt is `ended` and its pid is never probed. (100 runs)                                                                                               | test                      | fc.boolean: whether the probe finds the pid (n)                                                   | Call every open attempt gone, (n) red. Probe the pid of an ended attempt, (n) red.                                                                                                                                                                                                    |
+| L10 A pull request writes `<pr>.jsonl`, a quest writes `quest-<name>.jsonl`, and a quest name with a slash, a leading dot or no characters writes nothing outside `runs/land`: one stderr line, the command goes on. (100 runs)                  | test                      | fc.constantFrom: names with `/`, `..`, a leading `.`, empty, whose `.land.json` exists (o)        | Delete the name check, so a file lands outside the folder, (o) red.                                                                                                                                                                                                                   |
+| L11 `merged` and `close-named` write to every pull request's file; one file that cannot be written does not stop the others. (100 runs)                                                                                                          | test                      | fc.uniqueArray: three to six pull requests, one unwritable (q)                                    | Stop at the first failed key, (q) red.                                                                                                                                                                                                                                                |
+| L12 `around` keeps the handler's success and error types and adds only `LandLog` to its needs.                                                                                                                                                   | type                      | type                                                                                              | Widen the error to `unknown`, an `expectTypeOf` line goes red. Add a service the handler did not need, an `expectTypeOf` on the needs goes red.                                                                                                                                       |
+| L13 Every subcommand `land.ts --help` lists leaves a started line and one ending line, in the file its key names. Run each once with arguments that end it fast (a missing ready file, a closed stub pull request).                              | test                      | scenario: each of the ten subcommands once, the list read from `--help` and compared to the table | Leave one subcommand unwrapped. Add an eleventh with no row in the table.                                                                                                                                                                                                             |
+| L14 `land.ts last` says, in plain words and one line each, ended (and how), alive, gone (with the last line's age), or no record; it changes nothing.                                                                                            | test                      | scenario: one file per standing, from the shapes in L8 and L9                                     | Say "ended" for an open attempt. Create the file when none exists.                                                                                                                                                                                                                    |
+| L15 A refused, a successful and a failed command, each run through the real `land.ts` with the existing stubs (`gh`, node, git), leave a last line that says how they ended and the same exit code and output as before.                         | test                      | scenario: `check` on a closed pull request, `wait` on a green stub, `run` on a missing ready file | Wrap only the success path. Change the exit code when the record fails.                                                                                                                                                                                                               |
+| L16 Real signals: `SIGTERM`, `SIGINT` and `SIGHUP` each leave `interrupted` as the last line; `SIGKILL` leaves no ending, and `last` says gone. Host-only.                                                                                       | test                      | scenario: one real child process per signal (r)                                                   | Remove the `SIGHUP` handler, (r) red. Write the ending before the work, so a `SIGKILL` looks ended, (r) red.                                                                                                                                                                          |
 
 L16 is the one host-only law. It starts a real child node process and sends it real signals, so it is a
 `*.integration.test.ts` file, which the laptop refuses by name (`vitest.hostrun.ts`). It runs in CI on main's full run, and the
@@ -306,19 +332,19 @@ What fact is lost if it is not recorded now, and what is left for later.
 
 ## Files
 
-| Path | Owner | Product lines expected | What |
-|---|---|---|---|
-| `.agents/skills/lead/scripts/pr/LandLog.ts` | build | 45 | The `LandLog` contract, `Line`, `Key`, `LandLogError` |
-| `.agents/skills/lead/scripts/pr/LandLogFs.ts` | build | 45 | The file layer, shaped as `ClosesFs.ts` |
-| `.agents/skills/lead/scripts/pr/Recorded.ts` | build | 95 | `around`, the heartbeat, the console copy, `attempts` |
-| `.agents/skills/lead/scripts/land.ts` | build | 55 | `recorded` over ten handlers, `LAND_LOG_MINUTES`, SIGHUP, `last`, the header's text |
-| `.agents/skills/lead/SKILL.md` | build | 14 | The commands table row for `last`, and the rule to read it before a command runs again |
-| `.agents/skills/lead/scripts/pr/LandLogTest.ts` | tests | tests | The service in memory, as `ClosesTest.ts` is |
-| `.agents/skills/lead/scripts/pr/LandLogFs.test.ts` | tests | tests | L7 on a real temp folder |
-| `.agents/skills/lead/scripts/pr/Recorded.test.ts` | tests | tests | L1 to L6, L8 to L12, L14 |
-| `.agents/skills/lead/scripts/pr/Recorded.integration.test.ts` | tests | tests | L16, one real child per signal |
-| `.agents/skills/lead/scripts/pr/Recorded.fixture.ts` | tests | tests | The child L16 starts: `around` under `NodeRuntime.runMain`, waiting forever |
-| `.agents/skills/lead/scripts/land.test.ts` | tests | tests | L13 and L15, beside the existing scenarios |
+| Path                                                          | Owner | Product lines expected | What                                                                                   |
+| ------------------------------------------------------------- | ----- | ---------------------- | -------------------------------------------------------------------------------------- |
+| `.agents/skills/lead/scripts/pr/LandLog.ts`                   | build | 45                     | The `LandLog` contract, `Line`, `Key`, `LandLogError`                                  |
+| `.agents/skills/lead/scripts/pr/LandLogFs.ts`                 | build | 45                     | The file layer, shaped as `ClosesFs.ts`                                                |
+| `.agents/skills/lead/scripts/pr/Recorded.ts`                  | build | 95                     | `around`, the heartbeat, the console copy, `attempts`                                  |
+| `.agents/skills/lead/scripts/land.ts`                         | build | 55                     | `recorded` over ten handlers, `LAND_LOG_MINUTES`, SIGHUP, `last`, the header's text    |
+| `.agents/skills/lead/SKILL.md`                                | build | 14                     | The commands table row for `last`, and the rule to read it before a command runs again |
+| `.agents/skills/lead/scripts/pr/LandLogTest.ts`               | tests | tests                  | The service in memory, as `ClosesTest.ts` is                                           |
+| `.agents/skills/lead/scripts/pr/LandLogFs.test.ts`            | tests | tests                  | L7 on a real temp folder                                                               |
+| `.agents/skills/lead/scripts/pr/Recorded.test.ts`             | tests | tests                  | L1 to L6, L8 to L12, L14                                                               |
+| `.agents/skills/lead/scripts/pr/Recorded.integration.test.ts` | tests | tests                  | L16, one real child per signal                                                         |
+| `.agents/skills/lead/scripts/pr/Recorded.fixture.ts`          | tests | tests                  | The child L16 starts: `around` under `NodeRuntime.runMain`, waiting forever            |
+| `.agents/skills/lead/scripts/land.test.ts`                    | tests | tests                  | L13 and L15, beside the existing scenarios                                             |
 
 No new domain word: `attempt` and `heartbeat` are Temporal's and Step Functions' words, which this plan cites under "How others
 do it", and the glossary is for words the project is about. So no `GLOSSARY.md` changes, and no `_Avoid_` list is owed.

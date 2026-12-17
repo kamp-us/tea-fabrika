@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+
 import { type Bridge, isPortName, PORT_CHANNEL } from "./bridge.ts";
 
 // The preload: Electron at its thinnest edge, in the window's sandbox. It says hello to main, is

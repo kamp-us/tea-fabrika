@@ -109,15 +109,15 @@ config and `.github/`). Decided design: the release answer
 
 ## `publish-pending.mjs`: replaced, feature by feature
 
-| What the script does (and why demlik added it) | Here |
-| --- | --- |
-| Finds versions not on npm (the Detect step) | `changeset publish` asks `pnpm info` for each non-private, non-skipped package and plans only versions npm lacks (`getUnpublishedPackages`). |
-| Tries every package, never stops at the first failure (demlik #372) | Changesets publishes one dependency chunk in parallel and collects every failure in it, then stops before later chunks. A later chunk is a dependent, which should not ship before its dependency anyway. |
-| Settles "cannot publish over" by comparing npm's `dist.integrity` with the packed tarball | Changesets reads that refusal as `failed:already-done` and skips the package, green. It loses the byte comparison. The concurrency group runs one publish at a time, and with the `package.json` path filter a second run comes only from a dispatch, so the stale-packument repeat demlik saw is rare. |
-| Runs `verify:exports` before packing (demlik's v0.1.1 incident) | tsdown's publint, attw and `onlyImport` run in `prepack`, which `pnpm publish` runs. Readiness bar lines 4 and 9. |
-| Upgrades npm to 11.5 and publishes a tarball with `npm publish` (the `--no-git-checks` wall) | Gone. pnpm 12 does OIDC itself; Changesets runs `pnpm publish --access --tag --no-git-checks --json` per package when pnpm is 11 or newer (`getPublishTool`). |
-| Builds each package from its **version commit**, not HEAD (demlik #354, #357, #367) | **Dropped.** The publish runs on the merge that changed the version, so HEAD is the version commit unless a run failed and later code merged before the rerun. Then the rerun ships that later code under the old version's notes. The owner reruns by dispatch, so they see the gap. Cost accepted for about 500 fewer lines; 80% sure. |
-| One summary line per package | Changesets prints the published list and the failed list, each failure with its code. |
+| What the script does (and why demlik added it)                                               | Here                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Finds versions not on npm (the Detect step)                                                  | `changeset publish` asks `pnpm info` for each non-private, non-skipped package and plans only versions npm lacks (`getUnpublishedPackages`).                                                                                                                                                                                             |
+| Tries every package, never stops at the first failure (demlik #372)                          | Changesets publishes one dependency chunk in parallel and collects every failure in it, then stops before later chunks. A later chunk is a dependent, which should not ship before its dependency anyway.                                                                                                                                |
+| Settles "cannot publish over" by comparing npm's `dist.integrity` with the packed tarball    | Changesets reads that refusal as `failed:already-done` and skips the package, green. It loses the byte comparison. The concurrency group runs one publish at a time, and with the `package.json` path filter a second run comes only from a dispatch, so the stale-packument repeat demlik saw is rare.                                  |
+| Runs `verify:exports` before packing (demlik's v0.1.1 incident)                              | tsdown's publint, attw and `onlyImport` run in `prepack`, which `pnpm publish` runs. Readiness bar lines 4 and 9.                                                                                                                                                                                                                        |
+| Upgrades npm to 11.5 and publishes a tarball with `npm publish` (the `--no-git-checks` wall) | Gone. pnpm 12 does OIDC itself; Changesets runs `pnpm publish --access --tag --no-git-checks --json` per package when pnpm is 11 or newer (`getPublishTool`).                                                                                                                                                                            |
+| Builds each package from its **version commit**, not HEAD (demlik #354, #357, #367)          | **Dropped.** The publish runs on the merge that changed the version, so HEAD is the version commit unless a run failed and later code merged before the rerun. Then the rerun ships that later code under the old version's notes. The owner reruns by dispatch, so they see the gap. Cost accepted for about 500 fewer lines; 80% sure. |
+| One summary line per package                                                                 | Changesets prints the published list and the failed list, each failure with its code.                                                                                                                                                                                                                                                    |
 
 `pnpm publish -r` was the other standard choice. It also skips private packages and versions already on the registry
 (`--force` is the flag that overrides that), with OIDC and provenance. `changeset publish` wins on two points: it reads
@@ -138,7 +138,14 @@ a release must wait. 80% sure.
   "access": "public",
   "baseBranch": "main",
   "changelog": "@changesets/cli/changelog",
-  "changedFilePatterns": ["src/**", "docs/**", "README.md", "tsdown.config.ts", "!**/*.test.ts", "!**/*.test-support.ts"],
+  "changedFilePatterns": [
+    "src/**",
+    "docs/**",
+    "README.md",
+    "tsdown.config.ts",
+    "!**/*.test.ts",
+    "!**/*.test-support.ts"
+  ],
   "commit": false,
   "fixed": [],
   "format": false,
@@ -174,10 +181,10 @@ Root `devDependencies` gain `"@changesets/cli": "catalog:"` and `"pkg-pr-new": "
 catalog gains, each with a one-line comment:
 
 ```yaml
-  # The release tool for published kalfa packages: notes in .changeset/, `changeset version`, `changeset publish`.
-  '@changesets/cli': 3.1.0
-  # Each pull request's test release of the published kalfa packages (check.yaml, the release job).
-  pkg-pr-new: 0.0.95
+# The release tool for published kalfa packages: notes in .changeset/, `changeset version`, `changeset publish`.
+"@changesets/cli": 3.1.0
+# Each pull request's test release of the published kalfa packages (check.yaml, the release job).
+pkg-pr-new: 0.0.95
 ```
 
 Both are older than any release-age floor (3.1.0 from 2026-11-27, 0.0.95 from 2026-11-28). No root script: the
@@ -186,30 +193,30 @@ commands are `pnpm exec changeset ...`. Note that `pnpm change` is pnpm 12's own
 ### `check.yaml`: the `release` job
 
 ```yaml
-  # The release checks (ticket 3198). A pull request or queue group that changes a published kalfa package's shipped
-  # files carries a release note (Changesets' own `status --since`). A pull request from this repository then gets one
-  # test release of every published kalfa package on pkg.pr.new; its `pnpm pack` runs each package's prepack (tsdown with
-  # publint, attw and onlyImport), so this is also CI's build of those packages. A fork's pull request gets no test
-  # release, so a fork's code is never served under this repository's name.
-  release:
-    needs: [config]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-      - uses: ./.github/actions/pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: release note
-        if: github.event_name != 'push'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: pnpm exec changeset status --since="$BASE"
-      - name: test release
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'
+# The release checks (ticket 3198). A pull request or queue group that changes a published kalfa package's shipped
+# files carries a release note (Changesets' own `status --since`). A pull request from this repository then gets one
+# test release of every published kalfa package on pkg.pr.new; its `pnpm pack` runs each package's prepack (tsdown with
+# publint, attw and onlyImport), so this is also CI's build of those packages. A fork's pull request gets no test
+# release, so a fork's code is never served under this repository's name.
+release:
+  needs: [config]
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+        filter: blob:none
+        persist-credentials: false
+    - uses: ./.github/actions/pnpm
+    - run: pnpm install --frozen-lockfile
+    - name: release note
+      if: github.event_name != 'push'
+      env:
+        BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      run: pnpm exec changeset status --since="$BASE"
+    - name: test release
+      if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      run: pnpm exec pkg-pr-new publish --pnpm --comment=off './kalfa/*'
 ```
 
 - `needs: [config]`, so a frozen repo (the `FREEZE` variable) runs no test release. CJ2 (turbo needs config alone) is
@@ -321,13 +328,13 @@ read files outside any package, so turbo's per-package cache must not hold them.
 **`release.repo.test.ts`: the two workflow files.** Like CJ1 and CJ2, the input is the one real file, so there is no
 class of inputs to draw; each plant is an edit to that file.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| R1 | test | `publish.yaml` exists at that path, triggers on push to `main` and `workflow_dispatch` only, and its push filter is `kalfa/*/package.json`. | Rename it to `release.yaml`; add `pull_request`; drop `branches`. |
-| R2 | test | No token: workflow `permissions` is `{}`; the job's is exactly `contents: read` and `id-token: write`; no step or job `env` names `secrets.`, `NODE_AUTH_TOKEN` or `NPM_TOKEN`; checkout has `persist-credentials: false`. | Add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`; move `id-token: write` to the top; add `contents: write`. |
-| R3 | test | The job runs in environment `npm`, only on `refs/heads/main`, one at a time (`cancel-in-progress: false`), and its last step runs exactly `pnpm exec changeset publish --no-git-tag`. | Drop `environment`; drop the `if`; set `cancel-in-progress: true`; drop `--no-git-tag`. |
-| R4 | test | `check.yaml`'s `release` job needs `config` alone; its note step runs `changeset status --since="$BASE"` on every event but `push`, with `BASE` from the pull request's or group's base. | Make it `needs: [config, turbo]`; drop `--since`; set its `if` to `pull_request` only. |
-| R5 | test | `pkg-pr-new publish` appears in exactly one step of all workflows, with `--pnpm` and `'./kalfa/*'`, under an `if` that requires `pull_request` and the head repo being this repo. | Drop `--pnpm`; add a second call; drop the fork clause. |
+| Law | Kind | What it says                                                                                                                                                                                                               | Plant that turns it red                                                                                    |
+| --- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| R1  | test | `publish.yaml` exists at that path, triggers on push to `main` and `workflow_dispatch` only, and its push filter is `kalfa/*/package.json`.                                                                                | Rename it to `release.yaml`; add `pull_request`; drop `branches`.                                          |
+| R2  | test | No token: workflow `permissions` is `{}`; the job's is exactly `contents: read` and `id-token: write`; no step or job `env` names `secrets.`, `NODE_AUTH_TOKEN` or `NPM_TOKEN`; checkout has `persist-credentials: false`. | Add `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`; move `id-token: write` to the top; add `contents: write`. |
+| R3  | test | The job runs in environment `npm`, only on `refs/heads/main`, one at a time (`cancel-in-progress: false`), and its last step runs exactly `pnpm exec changeset publish --no-git-tag`.                                      | Drop `environment`; drop the `if`; set `cancel-in-progress: true`; drop `--no-git-tag`.                    |
+| R4  | test | `check.yaml`'s `release` job needs `config` alone; its note step runs `changeset status --since="$BASE"` on every event but `push`, with `BASE` from the pull request's or group's base.                                   | Make it `needs: [config, turbo]`; drop `--since`; set its `if` to `pull_request` only.                     |
+| R5  | test | `pkg-pr-new publish` appears in exactly one step of all workflows, with `--pnpm` and `'./kalfa/*'`, under an `if` that requires `pull_request` and the head repo being this repo.                                          | Drop `--pnpm`; add a second call; drop the fork clause.                                                    |
 
 CJ1 (existing) holds `ci-required` needing the new job.
 
@@ -339,13 +346,13 @@ user.email` and `GIT_CONFIG_GLOBAL` pointed at an empty file. No generated input
 (about a second), and the classes below are the whole set of things the config decides; a generator would draw the
 same classes with slower runs. Each case is one row of an `it.each` table.
 
-| Law | Kind | What it says | Plant that turns it red |
-| --- | --- | --- | --- |
-| C1 | test | `status --output` releases, with a bump other than `none`, only non-private packages, over classes (p), (q), (r). | `privatePackages: { "version": true }`: (q) releases the private package, (r) bumps the private dependent. |
-| C2 | test | `status --since=main` exits 1 for (u) and (z), 0 for (v), (w), (x), (y). | Delete `changedFilePatterns`: (v) and (w) exit 1. Add `"package.json"` to it: (w) exits 1. Drop `docs/**`: (z) exits 0. |
-| C3 | test | Every command refuses (s), (m) and (n), exit 1 with Changesets' own message. | `privatePackages: { "version": true }`: (s) passes. (m) and (n) are Changesets' own guards with no plant in our code; they pin that a bump of the tool keeps them. |
-| C4 | test | The real repo's notes and packages: a temp workspace with every workspace `package.json` copied at its own path, the real `pnpm-workspace.yaml` and every real `.changeset/*.md`; `status --output` succeeds and every release with a bump is a non-private package under `kalfa/`. | Add `"@kalfa/codehost": minor` to the diagnostics note (a mixed note, exit 1); `privatePackages: { "version": true }`. |
-| C5 | test | Every non-private workspace package lives under `kalfa/` (from `pnpm -r ls --depth -1 --json`), since `changeset publish` and pkg.pr.new publish every non-private package. | Drop `private: true` from `next/packages/<any>/package.json`. |
+| Law | Kind | What it says                                                                                                                                                                                                                                                                        | Plant that turns it red                                                                                                                                            |
+| --- | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| C1  | test | `status --output` releases, with a bump other than `none`, only non-private packages, over classes (p), (q), (r).                                                                                                                                                                   | `privatePackages: { "version": true }`: (q) releases the private package, (r) bumps the private dependent.                                                         |
+| C2  | test | `status --since=main` exits 1 for (u) and (z), 0 for (v), (w), (x), (y).                                                                                                                                                                                                            | Delete `changedFilePatterns`: (v) and (w) exit 1. Add `"package.json"` to it: (w) exits 1. Drop `docs/**`: (z) exits 0.                                            |
+| C3  | test | Every command refuses (s), (m) and (n), exit 1 with Changesets' own message.                                                                                                                                                                                                        | `privatePackages: { "version": true }`: (s) passes. (m) and (n) are Changesets' own guards with no plant in our code; they pin that a bump of the tool keeps them. |
+| C4  | test | The real repo's notes and packages: a temp workspace with every workspace `package.json` copied at its own path, the real `pnpm-workspace.yaml` and every real `.changeset/*.md`; `status --output` succeeds and every release with a bump is a non-private package under `kalfa/`. | Add `"@kalfa/codehost": minor` to the diagnostics note (a mixed note, exit 1); `privatePackages: { "version": true }`.                                             |
+| C5  | test | Every non-private workspace package lives under `kalfa/` (from `pnpm -r ls --depth -1 --json`), since `changeset publish` and pkg.pr.new publish every non-private package.                                                                                                         | Drop `private: true` from `next/packages/<any>/package.json`.                                                                                                      |
 
 Why C4 copies the repo instead of running in it: in CI the checkout has no local `main`, and `status` without
 `--since` diffs against `baseBranch`; `--since=HEAD` would also filter the notes down to none.
@@ -377,18 +384,18 @@ file patterns, the tree check, the mixed-note check) has a class that passes the
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `.changeset/config.json` | new | 15 |
-| `.changeset/README.md` | new | 35 (prose) |
-| `package.json` | two root dev dependencies | 2 |
-| `pnpm-workspace.yaml` | two catalog entries with comments | 4 |
-| `pnpm-lock.yaml` | regenerated | generated |
-| `.github/workflows/check.yaml` | `release` job, `ci-required.needs`, header line | 30 |
-| `.github/workflows/publish.yaml` | new | 45 (half comment) |
-| `.github/ci/release.repo.test.ts` | new, R1 to R5 | 0 product, about 140 test |
-| `.github/ci/changesets.repo.test.ts` | new, C1 to C5 and the temp-workspace helper | 0 product, about 220 test |
-| `kalfa/GLOSSARY.md` | fix "Published package", add three words | 12 (prose) |
+| File                                 | Change                                          | Product lines expected    |
+| ------------------------------------ | ----------------------------------------------- | ------------------------- |
+| `.changeset/config.json`             | new                                             | 15                        |
+| `.changeset/README.md`               | new                                             | 35 (prose)                |
+| `package.json`                       | two root dev dependencies                       | 2                         |
+| `pnpm-workspace.yaml`                | two catalog entries with comments               | 4                         |
+| `pnpm-lock.yaml`                     | regenerated                                     | generated                 |
+| `.github/workflows/check.yaml`       | `release` job, `ci-required.needs`, header line | 30                        |
+| `.github/workflows/publish.yaml`     | new                                             | 45 (half comment)         |
+| `.github/ci/release.repo.test.ts`    | new, R1 to R5                                   | 0 product, about 140 test |
+| `.github/ci/changesets.repo.test.ts` | new, C1 to C5 and the temp-workspace helper     | 0 product, about 220 test |
+| `kalfa/GLOSSARY.md`                  | fix "Published package", add three words        | 12 (prose)                |
 
 Nothing in `kalfa/*/src` changes. `kalfa/diagnostics` is untouched: its version stays `0.0.0` until the version pull
 request.

@@ -6,6 +6,7 @@
 // Times are whole seconds from a small window, so issues of one second are common. A generator's reach is part of its law:
 // `reachedIssues` names the classes, each read off the drawn world itself, so a class dropped from the generator fails loudly.
 import { Arbitrary, DateTime, Option, Schema } from "effect";
+
 import { between, scene, worldFrom } from "./CodeHost.test-support.ts";
 import * as HostAccount from "./HostAccount.ts";
 import * as Issue from "./Issue.ts";
@@ -19,9 +20,11 @@ import type { RepositoryPath } from "./RepositoryPath.ts";
 export const second = (seconds: number): DateTime.Utc => DateTime.makeUnsafe(seconds * 1000);
 
 /** A time's whole seconds. */
-export const secondsOf = (at: DateTime.Utc): number => Math.floor(DateTime.toEpochMillis(at) / 1000);
+export const secondsOf = (at: DateTime.Utc): number =>
+  Math.floor(DateTime.toEpochMillis(at) / 1000);
 
-const issueNumber = (value: number): Issue.IssueNumber => Schema.decodeUnknownSync(Issue.IssueNumber)(value);
+const issueNumber = (value: number): Issue.IssueNumber =>
+  Schema.decodeUnknownSync(Issue.IssueNumber)(value);
 
 export const issueIdOf = (repository: RepositoryPath, number: number): Issue.IssueId =>
   new Issue.IssueId({ repository, number: issueNumber(number) });
@@ -65,7 +68,11 @@ export const issueOf = (spec: Spec): Issue.Issue => {
 
 const kindOf = (issue: Issue.Issue): Kind => (issue._tag === "Open" ? "Open" : issue.closedAs);
 
-const specOf = (issue: Issue.Issue): Spec => ({ ...issue, kind: kindOf(issue), at: secondsOf(issue.updatedAt) });
+const specOf = (issue: Issue.Issue): Spec => ({
+  ...issue,
+  kind: kindOf(issue),
+  at: secondsOf(issue.updatedAt),
+});
 
 /** A plain open issue of this id, for a seed that needs only an issue to be there, as the comment laws do. */
 export const openIssue = (id: Issue.IssueId): Issue.Issue =>
@@ -83,7 +90,12 @@ export const openIssue = (id: Issue.IssueId): Issue.Issue =>
 export const edited = (issue: Issue.Issue, at: number): Issue.Issue => {
   const spec = specOf(issue);
 
-  return issueOf({ ...spec, title: `${spec.title} edited`, kind: spec.kind === "Open" ? "Duplicate" : "Open", at });
+  return issueOf({
+    ...spec,
+    title: `${spec.title} edited`,
+    kind: spec.kind === "Open" ? "Duplicate" : "Open",
+    at,
+  });
 };
 
 /** An issue as plain data, whole: `Equal` on an account looks at its id only, so a law that must see a name too compares this. */
@@ -108,9 +120,13 @@ export const admitted = (since: Issue.Since, issue: Issue.Issue): boolean => {
 /** Whether a filter passes an issue, by its rule: a state listed, every label by exact text, the milestone by number, `updatedSince`. */
 export const passes = (filter: Issue.Filter, issue: Issue.Issue): boolean =>
   (filter.states === undefined || filter.states.includes(issue._tag)) &&
-  (filter.labels === undefined || filter.labels.every((each) => issue.labels.some((held) => held === each))) &&
+  (filter.labels === undefined ||
+    filter.labels.every((each) => issue.labels.some((held) => held === each))) &&
   (filter.milestone === undefined ||
-    Option.match(issue.milestone, { onNone: () => false, onSome: (each) => each.number === filter.milestone })) &&
+    Option.match(issue.milestone, {
+      onNone: () => false,
+      onSome: (each) => each.number === filter.milestone,
+    })) &&
   (filter.updatedSince === undefined || admitted(filter.updatedSince, issue));
 
 /** The held issues of one repository a filter passes: the answer a whole read gives, by number. */
@@ -134,7 +150,8 @@ export const fromSince = (filter: Issue.Filter, since: Issue.Since): Issue.Filte
 
 /** Issues in update order, and by number in one second: one order a host may give. */
 export const byUpdate = (a: Issue.Issue, b: Issue.Issue): number =>
-  DateTime.toEpochMillis(a.updatedAt) - DateTime.toEpochMillis(b.updatedAt) || a.id.number - b.id.number;
+  DateTime.toEpochMillis(a.updatedAt) - DateTime.toEpochMillis(b.updatedAt) ||
+  a.id.number - b.id.number;
 
 // ---------------------------------------------------------------------------------------------------------
 // The scene and the world it makes
@@ -305,7 +322,9 @@ const issueWorld = (drawn: IssueScene): IssueWorld => {
   };
 };
 
-export const issueWorlds: Arbitrary.Arbitrary<IssueWorld> = issueScene.pipe(Arbitrary.map(issueWorld));
+export const issueWorlds: Arbitrary.Arbitrary<IssueWorld> = issueScene.pipe(
+  Arbitrary.map(issueWorld),
+);
 
 /** The issues of the world's own repository. */
 export const hereOf = (world: IssueWorld): ReadonlyArray<Issue.Issue> =>
@@ -319,7 +338,9 @@ export const latest = (held: ReadonlyArray<Issue.Issue>): number =>
  * The start points (h) and the exact rests (i) of a world's own repository: before every issue, exactly at a tie second, after every
  * issue, and a `Since` that leaves exactly `most`, and `most + 1`, of the whole read.
  */
-export const startsOf = (world: IssueWorld): ReadonlyArray<readonly [label: string, since: Issue.Since]> => {
+export const startsOf = (
+  world: IssueWorld,
+): ReadonlyArray<readonly [label: string, since: Issue.Since]> => {
   const sorted = hereOf(world).toSorted(byUpdate);
   const leaving = (count: number): Issue.Since => {
     const first = sorted[sorted.length - count];
@@ -350,7 +371,8 @@ export const startsOf = (world: IssueWorld): ReadonlyArray<readonly [label: stri
 /** How many issues of the repository each second holds. */
 const perSecond = (issues: ReadonlyArray<Issue.Issue>): ReadonlyMap<number, number> => {
   const counts = new Map<number, number>();
-  for (const each of issues) counts.set(secondsOf(each.updatedAt), (counts.get(secondsOf(each.updatedAt)) ?? 0) + 1);
+  for (const each of issues)
+    counts.set(secondsOf(each.updatedAt), (counts.get(secondsOf(each.updatedAt)) ?? 0) + 1);
   return counts;
 };
 
@@ -361,7 +383,9 @@ export const reachedIssues = (world: IssueWorld): string => {
   const counts = perSecond(here);
   const earliest = Math.min(...counts.keys());
   const filters = world.filters.map(([, filter]) => filter);
-  const every = filters.find((filter) => filter.labels?.length === 2 && !filter.labels.includes(world.labels.comma));
+  const every = filters.find(
+    (filter) => filter.labels?.length === 2 && !filter.labels.includes(world.labels.comma),
+  );
   const has = (issue: Issue.Issue, each: Issue.Label) => issue.labels.includes(each);
   const starts = startsOf(world);
   const rest = (since: Issue.Since) => here.filter((each) => admitted(since, each)).length;
@@ -390,7 +414,9 @@ export const reachedIssues = (world: IssueWorld): string => {
     [
       "d",
       every !== undefined &&
-        here.some((each) => every.labels?.every((one) => has(each, one)) === true && each.labels.length > 2) &&
+        here.some(
+          (each) => every.labels?.every((one) => has(each, one)) === true && each.labels.length > 2,
+        ) &&
         here.some((each) => has(each, world.labels.bug) && !has(each, world.labels.two)) &&
         here.some((each) => has(each, world.labels.twin) && !has(each, world.labels.bug)) &&
         world.labels.twin.toLowerCase() === world.labels.bug.toLowerCase() &&
@@ -408,7 +434,10 @@ export const reachedIssues = (world: IssueWorld): string => {
     [
       "f",
       [["Open"], ["Closed"], ["Closed", "Open"]].every((states) =>
-        filters.some((filter) => filter.states !== undefined && filter.states.toSorted().join() === states.join()),
+        filters.some(
+          (filter) =>
+            filter.states !== undefined && filter.states.toSorted().join() === states.join(),
+        ),
       ) &&
         here.some((each) => each._tag === "Open") &&
         here.some((each) => each._tag === "Closed"),
@@ -416,7 +445,9 @@ export const reachedIssues = (world: IssueWorld): string => {
     [
       "h",
       starts.some(([, since]) => rest(since) === here.length) &&
-        starts.some(([, since]) => (counts.get(secondsOf(since.at)) ?? 0) > 1 && rest(since) < here.length) &&
+        starts.some(
+          ([, since]) => (counts.get(secondsOf(since.at)) ?? 0) > 1 && rest(since) < here.length,
+        ) &&
         starts.some(([, since]) => rest(since) === 0),
     ],
     [

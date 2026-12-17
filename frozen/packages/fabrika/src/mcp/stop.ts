@@ -1,4 +1,5 @@
 import { Duration, Schema } from "effect";
+
 import { jsonSchemaOf } from "../program/shape.ts";
 import { isOneLine } from "../shell/one-line.ts";
 import { JobAnswer } from "./job.ts";
@@ -40,7 +41,9 @@ export const EXIT_WITHIN = Duration.seconds(10);
 export const Why = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(500),
-  Schema.makeFilter((why) => isOneLine(why) || "one line, with no newline, tab or other control character"),
+  Schema.makeFilter(
+    (why) => isOneLine(why) || "one line, with no newline, tab or other control character",
+  ),
 );
 
 /** What the tool takes: the job's number, `%n` on a line, and why. */

@@ -9,17 +9,17 @@ import * as GitHubSettings from "@kalfa/github/Settings";
 
 ## The settings
 
-| Setting                | Export        | Default                  | What it is                                                                       |
-| ---------------------- | ------------- | ------------------------ | -------------------------------------------------------------------------------- |
-| `github.api-url`       | `apiUrl`      | `https://api.github.com` | Where GitHub's REST API answers. `https://<host>/api/v3` for GitHub Enterprise Server. |
-| `github.poll-interval` | `pollInterval`| `30 seconds`             | How long a watch waits before it asks GitHub again.                              |
-| `github.redirects`     | `redirects`   | `20`                     | How many redirects one call follows before it gives up.                          |
-| `github.longest-wait`  | `longestWait` | `15 minutes`             | How long one request may wait out GitHub's rate limits, in all, before it fails with `RateLimited`. `0 seconds` never waits. |
+| Setting                | Export         | Default                  | What it is                                                                                                                   |
+| ---------------------- | -------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `github.api-url`       | `apiUrl`       | `https://api.github.com` | Where GitHub's REST API answers. `https://<host>/api/v3` for GitHub Enterprise Server.                                       |
+| `github.poll-interval` | `pollInterval` | `30 seconds`             | How long a watch waits before it asks GitHub again.                                                                          |
+| `github.redirects`     | `redirects`    | `20`                     | How many redirects one call follows before it gives up.                                                                      |
+| `github.longest-wait`  | `longestWait`  | `15 minutes`             | How long one request may wait out GitHub's rate limits, in all, before it fails with `RateLimited`. `0 seconds` never waits. |
 
 ## `all`
 
 ```ts
-all: readonly [apiUrl, pollInterval, redirects, longestWait]
+all: readonly[(apiUrl, pollInterval, redirects, longestWait)];
 ```
 
 Every setting of the package, to spread into an app's own group:
@@ -49,7 +49,12 @@ and holds no part of the text.
 ## `Values`
 
 ```ts
-type Values = { apiUrl: ApiUrl; pollInterval: PollInterval; redirects: Redirects; longestWait: LongestWait }
+type Values = {
+  apiUrl: ApiUrl;
+  pollInterval: PollInterval;
+  redirects: Redirects;
+  longestWait: LongestWait;
+};
 ```
 
 What `GitHubLive.layer` takes as `settings`: the values a group gives for these four settings, or any record with these

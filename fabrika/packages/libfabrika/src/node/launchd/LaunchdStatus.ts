@@ -21,7 +21,10 @@ const Response = Schema.Struct({
  *
  * @category schemas
  */
-export const Scalar = Schema.NonEmptyString.check(Schema.isPattern(/^[^"\\{}\p{Cc}]+$/u), Schema.isTrimmed());
+export const Scalar = Schema.NonEmptyString.check(
+  Schema.isPattern(/^[^"\\{}\p{Cc}]+$/u),
+  Schema.isTrimmed(),
+);
 
 const scalar = Schema.is(Scalar);
 
@@ -43,7 +46,11 @@ export const decode = Effect.fnUntraced(function* (input: typeof Response.Type) 
     const missing = `Could not find service "${label}" in domain for user gui: ${uid}\n`;
 
     // macOS 14 prints "Bad request." as a first line; older output has only the second.
-    if (response.code === 113 && out === "" && (err === missing || err === `Bad request.\n${missing}`)) {
+    if (
+      response.code === 113 &&
+      out === "" &&
+      (err === missing || err === `Bad request.\n${missing}`)
+    ) {
       return Status.cases.absent.make({});
     }
 
@@ -139,7 +146,11 @@ export const decode = Effect.fnUntraced(function* (input: typeof Response.Type) 
     if (stack.length === 0) {
       const pair = /^([^=]+?)\s*= (.*)$/u.exec(text);
 
-      if (pair === null || fields.has(Str.trim(pair[1] ?? "")) || sections.has(Str.trim(pair[1] ?? ""))) {
+      if (
+        pair === null ||
+        fields.has(Str.trim(pair[1] ?? "")) ||
+        sections.has(Str.trim(pair[1] ?? ""))
+      ) {
         return yield* failed(response);
       }
 
@@ -164,7 +175,9 @@ export const decode = Effect.fnUntraced(function* (input: typeof Response.Type) 
     configuration === undefined ||
     env.get("ELECTRON_RUN_AS_NODE") !== "1" ||
     // macOS 14 prints xpcproxy while a job spawns, SIGTERMed while it stops and "not running" once it has exited.
-    !["running", "waiting", "not running", "xpcproxy", "SIGTERMed"].includes(fields.get("state") ?? "") ||
+    !["running", "waiting", "not running", "xpcproxy", "SIGTERMed"].includes(
+      fields.get("state") ?? "",
+    ) ||
     (pid !== undefined && !/^[1-9][0-9]*$/u.test(pid))
   ) {
     return yield* failed(response);

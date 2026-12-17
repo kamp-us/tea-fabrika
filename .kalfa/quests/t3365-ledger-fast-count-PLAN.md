@@ -72,11 +72,11 @@ variable, at 10 and at 100, each file alone with `nice -n 15 pnpm exec vitest ru
 run in Node: `vitest.config.ts` aliases `cloudflare:workers` to the package's own stand-in, so no workerd starts. The
 laptop's load average was 6 to 10 on 12 cores. The files are deleted. Sum of test durations from Vitest's JSON report:
 
-| Subject | 10 cases | 100 cases | Ratio |
-| --- | ---: | ---: | ---: |
-| memory | 4.5 s | 39.4 s | 8.8 |
-| node:sqlite | 6.2 s | 55.3 s | 8.9 |
-| the Ledger object | 9.6 s | 90.6 s | 9.4 |
+| Subject           | 10 cases | 100 cases | Ratio |
+| ----------------- | -------: | --------: | ----: |
+| memory            |    4.5 s |    39.4 s |   8.8 |
+| node:sqlite       |    6.2 s |    55.3 s |   8.9 |
+| the Ledger object |    9.6 s |    90.6 s |   9.4 |
 
 - Every suite was within 0.1 to 0.4 s of a straight line through both counts. The fixed cost per suite (building the
   arbitraries, registering about 70 laws) is near zero. So the case count is the whole lever, and the ticket's
@@ -175,9 +175,9 @@ used one timeout for all (`const LIMIT = 120_000`). `Sqlite.test-support.ts`'s e
 
 `fast = max(3, round(full / 20))`, written out at each call, never computed (a reader sees both numbers):
 
-| full | 300 | 200 | 100 | 60 | 50 | 40 | 30 | 25 | 20 | 10 | 5 | 3 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| fast | 15 | 10 | 5 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| full | 300 | 200 | 100 |  60 |  50 |  40 |  30 |  25 |  20 |  10 |   5 |   3 |
+| ---- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| fast |  15 |  10 |   5 |   3 |   3 |   3 |   3 |   3 |   3 |   3 |   3 |   3 |
 
 `cloudflare/Laws.integration.test.ts`'s suites take `{ fast: 3, full: 3 }`: they run only on the scheduled
 integration leg, at full, and keep 3.
@@ -202,12 +202,12 @@ The depth is the setting (`KALFA_QUALITY_VITEST_DEPTH`, with its default), as `D
 
 ## Laws
 
-| Id | Law | Kind | Inputs | Plant (wrong rule that turns it red) |
-| --- | --- | --- | --- | --- |
-| L1 | **Cut (see Amendment).** `SuiteOptions["runs"]` is exactly `Runs`, so a suite refuses a bare count | type (`expectTypeOf` in `Ledger.types.test.ts`) | none: a type | widen `runs` to `number \| Runs` in `common.test-support.ts` |
-| L2 | **Cut (see Amendment).** `draw(runs, timeout)` gives `runsAt(depth, runs)` as its count, `SEED` as its seed, and the timeout exactly when one is given | test, property (`Draw.test.ts`) | generated: classes (a) to (d) | answer `runs.full` (red at fast, which is every pull request) (b); drop the seed or use another (a); drop the timeout, or put `timeout: undefined` in when none is given (d); compute the count with `Math.max(3, …)` of its own in place of `runsFor` (c) |
-| L3 | Every shared law still runs against every ledger it runs against today | review, not a test | the diff | a suite call removed or its subject changed; the reviewer checks each changed caller line changes only its options |
-| L4 | Today's laws still pass at fast depth and at full | the package's own tests | the laws as they are | any law this change breaks; the builder runs the package once with `KALFA_QUALITY_VITEST_DEPTH=full` too (see Size) |
+| Id  | Law                                                                                                                                                    | Kind                                            | Inputs                        | Plant (wrong rule that turns it red)                                                                                                                                                                                                                       |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L1  | **Cut (see Amendment).** `SuiteOptions["runs"]` is exactly `Runs`, so a suite refuses a bare count                                                     | type (`expectTypeOf` in `Ledger.types.test.ts`) | none: a type                  | widen `runs` to `number \| Runs` in `common.test-support.ts`                                                                                                                                                                                               |
+| L2  | **Cut (see Amendment).** `draw(runs, timeout)` gives `runsAt(depth, runs)` as its count, `SEED` as its seed, and the timeout exactly when one is given | test, property (`Draw.test.ts`)                 | generated: classes (a) to (d) | answer `runs.full` (red at fast, which is every pull request) (b); drop the seed or use another (a); drop the timeout, or put `timeout: undefined` in when none is given (d); compute the count with `Math.max(3, …)` of its own in place of `runsFor` (c) |
+| L3  | Every shared law still runs against every ledger it runs against today                                                                                 | review, not a test                              | the diff                      | a suite call removed or its subject changed; the reviewer checks each changed caller line changes only its options                                                                                                                                         |
+| L4  | Today's laws still pass at fast depth and at full                                                                                                      | the package's own tests                         | the laws as they are          | any law this change breaks; the builder runs the package once with `KALFA_QUALITY_VITEST_DEPTH=full` too (see Size)                                                                                                                                        |
 
 - (Cut, see Amendment.) L1 and L2 are the only new laws. L2 is the one place the depth is read in the package, so it covers every call
   site that uses `draw`.
@@ -231,17 +231,17 @@ Each run builds one value of each class, as the package's laws do.
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | ---: |
-| `kalfa/ledger/src/Ledger.test-support.ts` | add `draw` | 0 (test support, about 10) |
-| `kalfa/ledger/src/laws/common.test-support.ts` | `SuiteOptions.runs: Runs` | 0 (about 3) |
-| `kalfa/ledger/src/laws/{suite,transactions,spans,waits,follows,streams,stamps,admissions,admission-spans}.test-support.ts` | `run = draw(...)` | 0 (about 1 to 3 each) |
-| `kalfa/ledger/src/laws/{pages,name-pages}.test-support.ts` | drop `runOf` for `draw` | 0 (about 4 each) |
-| `kalfa/ledger/src/MemoryLedger.test.ts`, `Sqlite.test-support.ts`, `cloudflare/{Object,Stub,Class,Connections}.test.ts`, `transport/Halves.test.ts`, `cloudflare/Laws.integration.test.ts` | suite options take `Runs`; own laws take `draw` | 0 (about 70) |
-| `kalfa/ledger/src/cloudflare/{Following,Parked,StubWait,http-calls}.test.ts`, `transport/{Wake,Spans,Follow,Serve,Drops,Answers,Step}.test.ts`, `SqliteLedger.test.ts`, `SqliteLedger.failures.test.ts`, `Errors.test.ts`, `EntryId.test.ts`, `Entry.test.ts`, `internal/pages.test.ts` | own laws take `draw` | 0 (about 60) |
-| `kalfa/ledger/src/Ledger.types.test.ts` | L1 (cut, see Amendment) | 0 (none) |
-| `kalfa/ledger/src/Draw.test.ts` | L2 (cut, see Amendment) | 0 (none) |
-| `kalfa/ledger/boundary-rules.json` | `imports` gains `kalfa-quality` | 0 (1 config line) |
+| File                                                                                                                                                                                                                                                                                    | Change                                          |     Product lines expected |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------: |
+| `kalfa/ledger/src/Ledger.test-support.ts`                                                                                                                                                                                                                                               | add `draw`                                      | 0 (test support, about 10) |
+| `kalfa/ledger/src/laws/common.test-support.ts`                                                                                                                                                                                                                                          | `SuiteOptions.runs: Runs`                       |                0 (about 3) |
+| `kalfa/ledger/src/laws/{suite,transactions,spans,waits,follows,streams,stamps,admissions,admission-spans}.test-support.ts`                                                                                                                                                              | `run = draw(...)`                               |      0 (about 1 to 3 each) |
+| `kalfa/ledger/src/laws/{pages,name-pages}.test-support.ts`                                                                                                                                                                                                                              | drop `runOf` for `draw`                         |           0 (about 4 each) |
+| `kalfa/ledger/src/MemoryLedger.test.ts`, `Sqlite.test-support.ts`, `cloudflare/{Object,Stub,Class,Connections}.test.ts`, `transport/Halves.test.ts`, `cloudflare/Laws.integration.test.ts`                                                                                              | suite options take `Runs`; own laws take `draw` |               0 (about 70) |
+| `kalfa/ledger/src/cloudflare/{Following,Parked,StubWait,http-calls}.test.ts`, `transport/{Wake,Spans,Follow,Serve,Drops,Answers,Step}.test.ts`, `SqliteLedger.test.ts`, `SqliteLedger.failures.test.ts`, `Errors.test.ts`, `EntryId.test.ts`, `Entry.test.ts`, `internal/pages.test.ts` | own laws take `draw`                            |               0 (about 60) |
+| `kalfa/ledger/src/Ledger.types.test.ts`                                                                                                                                                                                                                                                 | L1 (cut, see Amendment)                         |                   0 (none) |
+| `kalfa/ledger/src/Draw.test.ts`                                                                                                                                                                                                                                                         | L2 (cut, see Amendment)                         |                   0 (none) |
+| `kalfa/ledger/boundary-rules.json`                                                                                                                                                                                                                                                      | `imports` gains `kalfa-quality`                 |          0 (1 config line) |
 
 No product file changes. Headers that name a count in words (for example "The first runs are 100 for every suite" in
 `Sqlite.test-support.ts:99`) are reworded to name both counts.
@@ -278,6 +278,7 @@ laptop.
    Keep the runs whose `@kalfa/ledger#test` row says `miss`. Report the task's median, each table file's median, and
    the turbo job's own time (`startedAt` to `completedAt`) for a pull request that changed the ledger, before and
    after. Acceptance: each table file under 30 s and the task under 150 s, by median.
+
 2. **The full count on main.** Read one `scheduled.yaml` run's `tests (test)` job log after the merge: its env shows
    `KALFA_QUALITY_VITEST_DEPTH: full`, and the ledger task's time is back near today's (about 800 s). Its
    `results-test` upload holds per-test times if a suite needs checking by name.

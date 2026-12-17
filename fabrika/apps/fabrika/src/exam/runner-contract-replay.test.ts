@@ -5,6 +5,7 @@
 // Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { expect, it } from "@effect/vitest";
 import { Array as Arr, Effect } from "effect";
+
 import {
   BAD,
   BadMsgCases,
@@ -43,7 +44,10 @@ it.effect.prop(
       }
 
       // Mail alone is not acceptance. Persist accepted placings and the checkpoint before them.
-      yield* w.store.save({ saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] }, placed);
+      yield* w.store.save(
+        { saved: { v: 1, build, model: empty, after: 0 }, turn: null, cmds: [] },
+        placed,
+      );
       const runner = yield* w.runner();
       expect((yield* runner.open("watcher")).view).toEqual({
         body: bodies.at(-1) ?? "",

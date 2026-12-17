@@ -1,8 +1,15 @@
-import { type Entry, type Fact, type FactOf, fold, type Ticket } from "@kampus/pipeline/tickets/ticket";
+import {
+  type Entry,
+  type Fact,
+  type FactOf,
+  fold,
+  type Ticket,
+} from "@kampus/pipeline/tickets/ticket";
 import { Schema } from "effect";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+
 import { pageOf, runTicketOf, Shown } from "./view.ts";
 import { TicketWindow } from "./window.tsx";
 
@@ -46,7 +53,8 @@ const viewOf = (ticket: Ticket): Shown => ({
 });
 
 /** The window's markup for `view`. */
-const drawn = (view: Shown): string => renderToStaticMarkup(createElement(TicketWindow, { view, send: () => {} }));
+const drawn = (view: Shown): string =>
+  renderToStaticMarkup(createElement(TicketWindow, { view, send: () => {} }));
 
 /** The window's markup for one ticket, opened. */
 const markupOf = (ticket: Ticket): string => drawn(viewOf(ticket));
@@ -56,7 +64,9 @@ const markupOf = (ticket: Ticket): string => drawn(viewOf(ticket));
  * marks React puts between two pieces of text (`<!-- -->`) are taken out first.
  */
 const fromRows = (markup: string): readonly string[] =>
-  [...markup.replaceAll("<!-- -->", "").matchAll(/<dt>From<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/g)].map((m) => m[1] ?? "");
+  [...markup.replaceAll("<!-- -->", "").matchAll(/<dt>From<\/dt><dd[^>]*>([\s\S]*?)<\/dd>/g)].map(
+    (m) => m[1] ?? "",
+  );
 
 /** Markup with its tags taken out and its spaces made one. */
 const textOf = (markup: string): string =>

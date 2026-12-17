@@ -1,5 +1,6 @@
 import { structuralHash } from "@demlik/tea";
 import { Cause, Effect, Exit, Schema, SchemaAST } from "effect";
+
 import { type Person, personOf } from "./person.ts";
 
 // A shape: what a program's input or output carries. It only says yes or no,
@@ -75,7 +76,10 @@ export const mustBeGiven = (declared: Flag<unknown>): boolean =>
 export type Ack = "auto" | "manual";
 
 /** A value a running program can be told at any time, like a line on stdin. */
-export interface Input<T, A extends Ack = Ack, C extends boolean = boolean> extends Declared<"input", T> {
+export interface Input<T, A extends Ack = Ack, C extends boolean = boolean> extends Declared<
+  "input",
+  T
+> {
   readonly ack: A;
   /**
    * A control input, like Akka's `ControlMessage`: a Ctrl-C, a cancel. Its
@@ -142,7 +146,8 @@ export const jsonSchemaOf = (schema: Schema.Top): JsonSchema => {
 
 // Asked as "not Effect", never as "has `~standard`": `Schema.toStandardSchemaV1`
 // (which tea's Effect `Cmd.make` calls) sets `~standard` on the Effect schema it is given.
-const isStandard = <T>(schema: ShapeSchema<T>): schema is StandardShape<T> => !Schema.isSchema(schema);
+const isStandard = <T>(schema: ShapeSchema<T>): schema is StandardShape<T> =>
+  !Schema.isSchema(schema);
 
 function fromEffect<T>(schema: Schema.Codec<T, T>): Shape<T> {
   // `toType` strips every encoding, at any depth, and keeps the same node when there is none.
@@ -170,7 +175,9 @@ function fromEffect<T>(schema: Schema.Codec<T, T>): Shape<T> {
 
 function fromStandard<T>(schema: StandardShape<T>): Shape<T> {
   const validate = (value: unknown) =>
-    Effect.runSyncExit(Effect.try({ try: () => schema["~standard"].validate(value), catch: () => "threw" }));
+    Effect.runSyncExit(
+      Effect.try({ try: () => schema["~standard"].validate(value), catch: () => "threw" }),
+    );
   const problem = (value: unknown): string | undefined => {
     const exit = validate(value);
 
@@ -186,7 +193,9 @@ function fromStandard<T>(schema: StandardShape<T>): Shape<T> {
       return "the check did not answer at once";
     }
 
-    return result.issues === undefined ? undefined : result.issues.map((issue) => issue.message).join("; ");
+    return result.issues === undefined
+      ? undefined
+      : result.issues.map((issue) => issue.message).join("; ");
   };
   return {
     check: (value): value is T => problem(value) === undefined,

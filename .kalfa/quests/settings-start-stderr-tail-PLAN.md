@@ -12,7 +12,7 @@ it to a ticket with no change to slice 1.
 ```ts
 // The whole idea, as a sketch. The bounded wait PR 2788 wrote inside `heard` moves to its own small file,
 // and both `heard` and the settings-start test call it.
-const { exit: code, text: said } = yield* afterExit(child.exitCode, output); // exit code, then the last bytes or the bound
+const { exit: code, text: said } = yield * afterExit(child.exitCode, output); // exit code, then the last bytes or the bound
 ```
 
 ## The answer
@@ -144,7 +144,7 @@ In `src/settings-start.integration.test.ts`, `dev()` (line 514) becomes, as a sk
 
 ```ts
 // stdout and stderr together, read as they come.
-const output = yield* readOutput(child.all);
+const output = yield * readOutput(child.all);
 
 return { child, output: output.text, ended: afterExit(child.exitCode, output) };
 ```
@@ -152,8 +152,8 @@ return { child, output: output.text, ended: afterExit(child.exitCode, output) };
 and lines 584-588:
 
 ```ts
-const second = yield* dev(port, { UNRELATED_TOKEN: word });
-const { exit: code, text: said } = yield* second.ended;
+const second = yield * dev(port, { UNRELATED_TOKEN: word });
+const { exit: code, text: said } = yield * second.ended;
 expect(code).not.toBe(0);
 ```
 
@@ -177,16 +177,21 @@ removes, and starts dev.ts without noting its pid. A Vitest worker killed mid-te
 P14 fixtures) leaves both behind. As in `e2e/p14.test-support.ts:172-262`, sketch:
 
 ```ts
-const root = yield* SuiteRoot.provided;
-const folder = yield* Effect.acquireRelease(root.folder("t664-dev-"), (dir) =>
-  fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
-);
-const child = yield* ChildProcess.make(/* as today */);
+const root = yield * SuiteRoot.provided;
+const folder =
+  yield *
+  Effect.acquireRelease(root.folder("t664-dev-"), (dir) =>
+    fs.remove(dir, { recursive: true, force: true }).pipe(Effect.ignore),
+  );
+const child = yield * ChildProcess.make(/* as today */);
 // Released first (scopes undo in reverse): stop dev.ts, then drop the note, so a dev.ts that outlives
 // its release stays noted for the sweep.
-yield* Effect.acquireRelease(root.note(child.pid), () =>
-  child.kill({ forceKillAfter: "3 seconds" }).pipe(Effect.ignore, Effect.andThen(root.forget(child.pid))),
-);
+yield *
+  Effect.acquireRelease(root.note(child.pid), () =>
+    child
+      .kill({ forceKillAfter: "3 seconds" })
+      .pipe(Effect.ignore, Effect.andThen(root.forget(child.pid))),
+  );
 ```
 
 The package's `vitest.config.ts` already loads the suite root's globalSetup for every test file, this one included.
@@ -210,11 +215,11 @@ in the pipe when Node fires `exit`.
 
 No new law. The reused piece is held where it lives:
 
-| Id | Law (file) | Kind | Inputs | Plant now in `afterExit` or `readOutput` that turns it red |
-| --- | --- | --- | --- | --- |
-| R5 | dev's exit code arrives before its last stderr lines: `DevExited` names them, once the reader ends or the bound after the exit (`e2e/reload.test-support.test.ts`) | test, `TestClock` | (e), (f) of PR 2788's plan | Read `text` with no wait: (e), (f) red. Await `closed` with no bound: (f) red. Always sleep the bound: (e) red. Start the bound before `exit`: (f) red |
-| R6 | `closed` ends only once the stream ends or fails, and `text` then holds every byte, cut at any point (same file) | test | parts, cuts, fails | `closed` from a fiber other than the reader's; `text` read from a buffer the reader does not fill; a decode that drops a split character |
-| R2 to R4 | unchanged | test | (a) to (d) | unchanged |
+| Id       | Law (file)                                                                                                                                                         | Kind              | Inputs                     | Plant now in `afterExit` or `readOutput` that turns it red                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| R5       | dev's exit code arrives before its last stderr lines: `DevExited` names them, once the reader ends or the bound after the exit (`e2e/reload.test-support.test.ts`) | test, `TestClock` | (e), (f) of PR 2788's plan | Read `text` with no wait: (e), (f) red. Await `closed` with no bound: (f) red. Always sleep the bound: (e) red. Start the bound before `exit`: (f) red |
+| R6       | `closed` ends only once the stream ends or fails, and `text` then holds every byte, cut at any point (same file)                                                   | test              | parts, cuts, fails         | `closed` from a fiber other than the reader's; `text` read from a buffer the reader does not fill; a decode that drops a split character               |
+| R2 to R4 | unchanged                                                                                                                                                          | test              | (a) to (d)                 | unchanged                                                                                                                                              |
 
 R5 reaches `afterExit` only through `heard`. That holds as long as `heard` calls it; a `heard` that inlined its own
 wait again would leave `afterExit` with no law. The review checks that `heard` calls it; I lean no on a second
@@ -235,11 +240,11 @@ None new. R5 keeps PR 2788's (e) "the reader ends inside the bound" and (f) "the
 
 ## Files
 
-| File | Change | Product lines expected |
-| --- | --- | --- |
-| `next/apps/fabrika/e2e/child-output.test-support.ts` | new: `OutputReader`, `readOutput`, `OUTPUT_GRACE`, `afterExit` | 0 (test support, about 45 lines) |
-| `next/apps/fabrika/e2e/reload.test-support.ts` | drops `DevStderr`, `readStderr`, `STDERR_GRACE`; `heard` takes `OutputReader` and calls `afterExit`; `cli` calls `readOutput` | 0 (about -25 lines; 394 now) |
-| `next/apps/fabrika/e2e/reload.test-support.test.ts` | import `OUTPUT_GRACE` and `readOutput` from the new file; R5 and R6 use the new names; header comment unchanged in meaning | 0 (about 4 lines; 342 now) |
+| File                                                       | Change                                                                                                                                                                                    | Product lines expected                |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `next/apps/fabrika/e2e/child-output.test-support.ts`       | new: `OutputReader`, `readOutput`, `OUTPUT_GRACE`, `afterExit`                                                                                                                            | 0 (test support, about 45 lines)      |
+| `next/apps/fabrika/e2e/reload.test-support.ts`             | drops `DevStderr`, `readStderr`, `STDERR_GRACE`; `heard` takes `OutputReader` and calls `afterExit`; `cli` calls `readOutput`                                                             | 0 (about -25 lines; 394 now)          |
+| `next/apps/fabrika/e2e/reload.test-support.test.ts`        | import `OUTPUT_GRACE` and `readOutput` from the new file; R5 and R6 use the new names; header comment unchanged in meaning                                                                | 0 (about 4 lines; 342 now)            |
 | `next/apps/fabrika/src/settings-start.integration.test.ts` | slice 1: `dev()` reads `child.all` with `readOutput` and gives `ended`; lines 584-588 use it; drops the sleep and the `Ref` use. Slice 2: home in the suite root, pid noted and forgotten | 0 (about +5 lines, then +10; 600 now) |
 
 Every file stays far under the 1,000-line cap. Not touched: anything outside `next/apps/fabrika/e2e/` and this one

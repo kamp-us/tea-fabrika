@@ -13,6 +13,7 @@ import type * as Alchemy from "alchemy";
 import { Config, Context, Effect, Layer } from "effect";
 import * as Digest from "effect/crypto/Digest";
 import type { HttpServerRequest, HttpServerResponse } from "effect/http";
+
 import { serve } from "./Server.ts";
 
 /**
@@ -44,7 +45,10 @@ export const layer = (options: { readonly bucket: string }) =>
       const Bucket = yield* Cloudflare.R2.Bucket("Artifacts", {
         name: options.bucket,
         lifecycleRules: [
-          { id: "expire", deleteObjectsTransition: { condition: { type: "Age", maxAge: 30 * 24 * 60 * 60 } } },
+          {
+            id: "expire",
+            deleteObjectsTransition: { condition: { type: "Age", maxAge: 30 * 24 * 60 * 60 } },
+          },
         ],
       });
       const bucket = yield* Cloudflare.R2.ReadWriteBucket(Bucket);

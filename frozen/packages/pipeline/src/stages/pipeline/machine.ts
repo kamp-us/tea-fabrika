@@ -1,5 +1,6 @@
 import { defineMachine, type Sub } from "@demlik/tea";
 import { Schema, Struct } from "effect";
+
 import { LaneId } from "../../ids.ts";
 import { act, gather, intentOf, keptAct, keptCmd, listen } from "../../primitives.ts";
 import { Checked, Outcome, titleOf } from "../../tickets/ticket.ts";
@@ -13,7 +14,15 @@ import { Carried, Given } from "./carry.ts";
 import { openWords, ruleChangeLines, throughWords } from "./found.ts";
 import { EndOutcome, isEnd, LaneOutcome, StopOutcome } from "./outcome.ts";
 import type { Folded } from "./restart.ts";
-import { AskFor, askedFor, askedStep, LaneStep, ROUTES, type Move as Route, STEPS } from "./routes.ts";
+import {
+  AskFor,
+  askedFor,
+  askedStep,
+  LaneStep,
+  ROUTES,
+  type Move as Route,
+  STEPS,
+} from "./routes.ts";
 
 export { AskFor, askedFor, askedStep, LaneStep, STEPS };
 
@@ -100,7 +109,9 @@ const GRANTS: Readonly<Partial<Record<AskFor, readonly string[]>>> = {
  * The rounds a lane runs before it asks: `MAX_ROUNDS`, and one more for each answer in its trail that
  * grants one. Read from the trail, so the fold of the facts gives the same bound. Pure.
  */
-export const boundOf = (trail: readonly { readonly step: string; readonly said: string }[]): number =>
+export const boundOf = (
+  trail: readonly { readonly step: string; readonly said: string }[],
+): number =>
   MAX_ROUNDS +
   trail.filter((row) => {
     const kind = askedFor(row.step);
@@ -147,7 +158,9 @@ const Written = Schema.Struct({ commit: Schema.String, tests: Schema.Array(Writt
 export const ExamPull = Schema.Struct({
   head: Schema.String,
   /** The review that passed, and what it read: what `carry` needs (./carry.ts). */
-  reviewed: Schema.optionalKey(Schema.Struct({ ...Given.fields, met: Schema.Finite, of: Schema.Finite })),
+  reviewed: Schema.optionalKey(
+    Schema.Struct({ ...Given.fields, met: Schema.Finite, of: Schema.Finite }),
+  ),
   /** A person's `merge`, and what they saw: or the review's Gather found one that still stands here. */
   yes: Schema.optionalKey(Given),
   /** What it was last sent back to the exam writer for: the findings, or the failing names. */
@@ -580,7 +593,8 @@ const back = (to: LaneStep, round: number, bound: number): Move =>
 const EXAM_STEPS: ReadonlySet<LaneStep> = new Set(["exam", "exam_review", "exam_merge"]);
 
 /** The exam's rounds so far: one per `exam` row on the trail, the first writing included. Pure. */
-export const examRounds = (trail: Held["trail"]): number => trail.filter((row) => row.step === "exam").length;
+export const examRounds = (trail: Held["trail"]): number =>
+  trail.filter((row) => row.step === "exam").length;
 
 /** The exam writer once more, if the exam's rounds allow it: else a person is asked. Pure. */
 const examBack = (trail: Held["trail"]): Move =>
@@ -678,7 +692,9 @@ export const after = (
       }
 
       // A clean read of main that the step still refuses the same way: once is enough.
-      return trail.at(-1)?.step === step && trail.at(-1)?.said === name ? stuck("step_stuck") : { fresh: route.step };
+      return trail.at(-1)?.step === step && trail.at(-1)?.said === name
+        ? stuck("step_stuck")
+        : { fresh: route.step };
     case "once":
       return inARow(step, trail, (r) => r._tag === "once") ? stuck("step_stuck") : { to: step };
     case "host":
@@ -689,7 +705,11 @@ export const after = (
       return { end: route.outcome };
     case "stop":
       // Code's checks could not run, after one more try: the lane's own word for it.
-      return stuck(outcome.kind === "stuck" && outcome.why === "checks_not_run" ? "checks_not_run" : "step_stuck");
+      return stuck(
+        outcome.kind === "stuck" && outcome.why === "checks_not_run"
+          ? "checks_not_run"
+          : "step_stuck",
+      );
     // Self-fix PR 11b makes the service wait: until then, the lane stops as it did.
     case "wait":
     // The law says it never arrives. If it does, the law is wrong: stop, never guess.
@@ -775,7 +795,10 @@ export const resumeOf = (question: Question, pick: string): Resume => {
   const again: Resume = { _tag: "ask", for: question.for, step };
 
   if (pick === "go_on") {
-    return resumeOfMove(question.call === undefined ? NEXT[step] : after(step, question.call.after, 1), step);
+    return resumeOfMove(
+      question.call === undefined ? NEXT[step] : after(step, question.call.after, 1),
+      step,
+    );
   }
 
   switch (question.for) {
@@ -805,7 +828,10 @@ export const resumeOf = (question: Question, pick: string): Resume => {
  * rounds as the round after them, as the person's `again` would have. Pure.
  */
 const goesOnFrom = (at: Resume, outcome: LaneOutcome): Resume =>
-  at._tag === "run" && !EXAM_STEPS.has(at.step) && outcome.kind === "stuck" && outcome.why === "rounds_spent"
+  at._tag === "run" &&
+  !EXAM_STEPS.has(at.step) &&
+  outcome.kind === "stuck" &&
+  outcome.why === "rounds_spent"
     ? { ...at, round: "next" }
     : at;
 
@@ -819,14 +845,19 @@ const pausedBy = (question: Question): StopOutcome =>
     : { kind: "ask", who: "owner", for: "paused" };
 
 /** Where the same line typed again goes on after a pause on `pick`: where the restart takes it. Pure. */
-const pausedAt = (question: Question, pick: string): Resume => goesOnFrom(resumeOf(question, pick), pausedBy(question));
+const pausedAt = (question: Question, pick: string): Resume =>
+  goesOnFrom(resumeOf(question, pick), pausedBy(question));
 
 /**
  * Where a lane goes on after `step` ended with `outcome` in `round`, with `trail` behind it, had it
  * stopped right there. Pure.
  */
-export const resumeAfter = (step: LaneStep, outcome: Outcome, round: number, trail: Held["trail"]): Resume =>
-  resumeOfMove(after(step, outcome, round, { trail }), step);
+export const resumeAfter = (
+  step: LaneStep,
+  outcome: Outcome,
+  round: number,
+  trail: Held["trail"],
+): Resume => resumeOfMove(after(step, outcome, round, { trail }), step);
 
 /** The step that sent the work back, for the rounds' question asked again: the inverse of `againTo`. */
 const sentFrom = (to: LaneStep): LaneStep =>
@@ -845,7 +876,14 @@ const picksFor = (kind: AskFor, step: LaneStep): readonly string[] =>
  * and a build asks plainly only of a head whose tests fail, which the mutation step sends back.
  * A person's call on what is there (`Call`) is its own question, with its own picks.
  */
-const NO_GO_ON: ReadonlySet<LaneStep> = new Set(["push", "merge", "exam_merge", "exam_review", "review", "build"]);
+const NO_GO_ON: ReadonlySet<LaneStep> = new Set([
+  "push",
+  "merge",
+  "exam_merge",
+  "exam_review",
+  "review",
+  "build",
+]);
 
 /** A step, as a person says it. */
 const STEP_WORDS: Readonly<Record<LaneStep, string>> = {
@@ -938,14 +976,23 @@ const spentQuestion = (s: Held, step: LaneStep): string => {
   }
 
   const still =
-    step === "review" ? "the review still sends the work back" : "the repository's own tests still fail at this head";
+    step === "review"
+      ? "the review still sends the work back"
+      : "the repository's own tests still fail at this head";
   const bound = boundOf(s.trail);
   return s.round >= bound
     ? `Round ${s.round} of ${bound} is spent, and ${still}. Should the work go round once more?`
     : `[build] send_back is false in this repository, and ${still}. Should the work go round once more?`;
 };
 
-const questionFor = (s: Held, kind: AskFor, step: LaneStep, asks: string, call?: Call, ended?: Outcome): Question => {
+const questionFor = (
+  s: Held,
+  kind: AskFor,
+  step: LaneStep,
+  asks: string,
+  call?: Call,
+  ended?: Outcome,
+): Question => {
   const what = {
     approve: `Do you approve plan version ${s.carry.version ?? 1}?`,
     exam_merge: titleOf(examMergeWords(s.carry)),
@@ -971,7 +1018,10 @@ const questionFor = (s: Held, kind: AskFor, step: LaneStep, asks: string, call?:
 };
 
 /** What a step's end tells its question: what it asked about, and why it asks. None: nothing ended. Pure. */
-const endedInto = (step: LaneStep, ended: Outcome | undefined): { readonly about?: string; readonly why?: string } =>
+const endedInto = (
+  step: LaneStep,
+  ended: Outcome | undefined,
+): { readonly about?: string; readonly why?: string } =>
   ended === undefined
     ? {}
     : {
@@ -1009,7 +1059,10 @@ const goesOnWords = (s: Held, to: Resume): string =>
 /** The line for one pick of a question: what picking it does, in words. Pure. */
 const pickLine = (s: Held, question: Question, pick: string): string => {
   const words = STEP_WORDS[question.step];
-  const lean = (s.carry.plan?.questions ?? []).length === 0 ? "" : ", and a yes takes the lean on each open question";
+  const lean =
+    (s.carry.plan?.questions ?? []).length === 0
+      ? ""
+      : ", and a yes takes the lean on each open question";
   const next = NEXT[question.step];
   const { call } = question;
   const spent = question.for === "rounds_spent";
@@ -1058,14 +1111,18 @@ const pickLine = (s: Held, question: Question, pick: string): string => {
 
 /** The head a merge's question is about, for the `asked` fact: what the person saw. Pure. */
 const headAsked = (kind: AskFor, carry: Carry): { readonly head?: string } => {
-  const head = kind === "exam_merge" ? carry.examPull?.head : kind === "merge" ? carry.head : undefined;
+  const head =
+    kind === "exam_merge" ? carry.examPull?.head : kind === "merge" ? carry.head : undefined;
   return head === undefined || head === null ? {} : { head };
 };
 
 const asking = (s: Held, question: Question): Step_ => {
   const cmd = askPerson({
     number: s.number,
-    for: question.for === "step" ? (question.call?.about ?? question.about ?? "unknown") : question.for,
+    for:
+      question.for === "step"
+        ? (question.call?.about ?? question.about ?? "unknown")
+        : question.for,
     step: question.step,
     carry: s.carry,
     ask: question.ask,
@@ -1237,7 +1294,15 @@ const releasing = (s: Held, close: End | Stop): Step_ => {
 };
 
 /** `said`: what the trail and the end say. `asks`: the question, if this move asks one. `call`: if that question is a call. */
-const move = (s: Held, step: LaneStep, m: Move, said: string, asks = said, call?: Call, ended?: Outcome): Step_ => {
+const move = (
+  s: Held,
+  step: LaneStep,
+  m: Move,
+  said: string,
+  asks = said,
+  call?: Call,
+  ended?: Outcome,
+): Step_ => {
   if ("to" in m) {
     return running(s, m.to, m.round);
   }
@@ -1308,13 +1373,23 @@ export const letThrough = (carry: Carry): Carry => {
   const cannot = carry.cannot ?? [];
   return {
     ...rest,
-    ...(cannot.length === 0 ? {} : { cannot: [], untested: [...(carry.untested ?? []), ...cannot] }),
+    ...(cannot.length === 0
+      ? {}
+      : { cannot: [], untested: [...(carry.untested ?? []), ...cannot] }),
     ...(waiting === undefined
       ? {}
       : {
           through: {
-            findings: joined(carry.through?.findings ?? [], waiting.findings, (a, b) => a.fault === b.fault),
-            mutants: joined(carry.through?.mutants ?? [], waiting.mutants, (a, b) => a.mutant === b.mutant),
+            findings: joined(
+              carry.through?.findings ?? [],
+              waiting.findings,
+              (a, b) => a.fault === b.fault,
+            ),
+            mutants: joined(
+              carry.through?.mutants ?? [],
+              waiting.mutants,
+              (a, b) => a.mutant === b.mutant,
+            ),
           },
         }),
   };
@@ -1355,7 +1430,10 @@ const answered = (s: Extract<Lane, { phase: "asking" }>, pick: string, note: str
   const { question } = s;
   const held: Held = {
     ...heldOf(s),
-    carry: withNote(question.for === "exam_merge" && pick === "merge" ? saidYes(s.carry) : s.carry, note),
+    carry: withNote(
+      question.for === "exam_merge" && pick === "merge" ? saidYes(s.carry) : s.carry,
+      note,
+    ),
     trail: [...s.trail, { step: question.ask, said: pick }],
   };
 
@@ -1465,7 +1543,9 @@ export interface AnswerWait {
 
 /** The Listen on a person's answer: on for as long as the lane is asking. */
 export const answerSub = listen<Lane, "lane_answer", AnswerWait>("lane_answer", (s) =>
-  s.phase === "asking" ? { number: s.number, ask: s.question.ask, for: s.question.for, picks: s.question.picks } : null,
+  s.phase === "asking"
+    ? { number: s.number, ask: s.question.ask, for: s.question.for, picks: s.question.picks }
+    : null,
 );
 
 export const lane = defineMachine({
@@ -1513,7 +1593,10 @@ export const lane = defineMachine({
         lane: held.lane,
         intent: intentOf("lane", s.number, "claim", count, held.trail.length),
       });
-      return [{ ...held, count, at: goesOnFrom(at, s.outcome), phase: "restarting", asked }, [asked]];
+      return [
+        { ...held, count, at: goesOnFrom(at, s.outcome), phase: "restarting", asked },
+        [asked],
+      ];
     },
     resume: (s): Step_ => {
       if (s.phase === "idle" || s.phase === "over") {
@@ -1644,7 +1727,10 @@ export const lane = defineMachine({
         // The test writer's files do: the person says whether the test writer writes them again.
         case "exam_conflict": {
           const on = withFresh(held, found.carry);
-          return asking(on, questionFor(on, "exam_conflict", "test_writer", conflictWords(found.files)));
+          return asking(
+            on,
+            questionFor(on, "exam_conflict", "test_writer", conflictWords(found.files)),
+          );
         }
         case "fresh":
         case "merged": {
@@ -1658,7 +1744,13 @@ export const lane = defineMachine({
           }
 
           const red: Outcome = { kind: "send", to: "builder", why: "checks_red" };
-          return move(on, "build", after("build", red, on.round, on), nameOf(red), askWords("build", red));
+          return move(
+            on,
+            "build",
+            after("build", red, on.round, on),
+            nameOf(red),
+            askWords("build", red),
+          );
         }
       }
     },
@@ -1689,7 +1781,9 @@ export const lane = defineMachine({
         after(s.step, outcome, s.round, s),
         said,
         askWords(s.step, outcome),
-        outcome.kind === "ask" && past !== undefined ? { about: outcome.for, after: past } : undefined,
+        outcome.kind === "ask" && past !== undefined
+          ? { about: outcome.for, after: past }
+          : undefined,
         outcome,
       );
     },

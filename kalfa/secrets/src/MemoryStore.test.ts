@@ -2,7 +2,18 @@
 // is the store `memory` in the place `memory`, it counts versions for each item from 1, its seed is what a person had already put, and its
 // recorder keeps every fact it is given, in order. All of it runs in memory on every pull request.
 import { describe, expect, it } from "@effect/vitest";
-import { Arbitrary, Array as Arr, Deferred, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect";
+import {
+  Arbitrary,
+  Array as Arr,
+  Deferred,
+  Effect,
+  Fiber,
+  Layer,
+  Option,
+  Redacted,
+  Schema,
+} from "effect";
+
 import * as MemoryStore from "./MemoryStore.ts";
 import * as Name from "./Name.ts";
 import * as PublicKeys from "./PublicKeys.ts";
@@ -49,10 +60,14 @@ StoreTest.signsSuite(
     store: MemoryStore.store,
     empty: Layer.merge(MemoryStore.layer(), memoryStand.layer),
     putKey: (item, algorithm, seed) =>
-      MemoryStore.Contents.use((contents) => contents.putKey(item, memoryStand.key(algorithm, seed))),
+      MemoryStore.Contents.use((contents) =>
+        contents.putKey(item, memoryStand.key(algorithm, seed)),
+      ),
     putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
     verify: (key, signature, bytes) =>
-      Signer.Signer.use((signer) => signer.verify(key, signature, bytes)).pipe(Effect.provide(memoryStand.layer)),
+      Signer.Signer.use((signer) => signer.verify(key, signature, bytes)).pipe(
+        Effect.provide(memoryStand.layer),
+      ),
     items: memorySubject.items,
   },
   { runs: 200, timeout: 60_000 },
@@ -66,9 +81,12 @@ StoreTest.signsSuite(
     store: Store.signingFromHeld(MemoryStore.store),
     empty: Layer.merge(MemoryStore.layer(), heldStand.layer),
     putKey: (item, algorithm, seed) =>
-      MemoryStore.Contents.use((contents) => contents.put(item, heldStand.text(algorithm, seed, "pkcs8"))),
+      MemoryStore.Contents.use((contents) =>
+        contents.put(item, heldStand.text(algorithm, seed, "pkcs8")),
+      ),
     putText: (item, text) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
-    verify: (key, signature, bytes) => Signer.Signer.use((signer) => signer.verify(key, signature, bytes)),
+    verify: (key, signature, bytes) =>
+      Signer.Signer.use((signer) => signer.verify(key, signature, bytes)),
     items: memorySubject.items,
   },
   { runs: 200, timeout: 60_000 },
@@ -81,7 +99,8 @@ const madeStand = standIn();
 const generatesRunner = (signer: Layer.Layer<Signer.Signer>) => ({
   store: MemoryStore.store,
   empty: Layer.merge(MemoryStore.layer(), signer),
-  putText: (item: string, text: string) => MemoryStore.Contents.use((contents) => contents.put(item, text)),
+  putText: (item: string, text: string) =>
+    MemoryStore.Contents.use((contents) => contents.put(item, text)),
   remove: (item: string) => MemoryStore.Contents.use((contents) => contents.remove(item)),
   verify: (key: typeof PublicKeys.PublicKey.Type, signature: Uint8Array, bytes: Uint8Array) =>
     Signer.Signer.use((each) => each.verify(key, signature, bytes)),
@@ -104,7 +123,10 @@ StoreTest.generatesSuite(
     ...generatesRunner(Signer.layer),
     putKey: (item, algorithm, seed) =>
       Signer.Signer.use((signer) =>
-        signer.read(algorithm, Redacted.make(realKey(algorithm, seed.length % 2 === 0 ? 0 : 1).pkcs8)),
+        signer.read(
+          algorithm,
+          Redacted.make(realKey(algorithm, seed.length % 2 === 0 ? 0 : 1).pkcs8),
+        ),
       ).pipe(
         Effect.orDie,
         Effect.flatMap((key) => MemoryStore.Contents.use((contents) => contents.putKey(item, key))),
@@ -120,7 +142,8 @@ const NAME = Schema.decodeUnknownSync(Name.SecretName)("transport/turn-key");
 const memoryId = Schema.decodeUnknownSync(Name.StoreId)(MemoryStore.store.id);
 
 /** A read of the memory store, which needs the `Signer` its generates port asks for, though a read never makes a key. */
-const memoryRead = (item: string) => holder(MemoryStore.store).read(item, NAME).pipe(Effect.provide(Signer.layer));
+const memoryRead = (item: string) =>
+  holder(MemoryStore.store).read(item, NAME).pipe(Effect.provide(Signer.layer));
 
 /** The version a read of `item` gives, or `absent` when it gave none. */
 const versionRead = (item: string) =>
@@ -147,10 +170,16 @@ describe("the memory store", () => {
         expect(store.holds, "it holds values").toBeDefined();
 
         for (const value of findable(valueClasses(texture))) {
-          expect(Schema.decodeUnknownSync(store.item)(value.text), `${value.id}: an item is its text`).toBe(value.text);
+          expect(
+            Schema.decodeUnknownSync(store.item)(value.text),
+            `${value.id}: an item is its text`,
+          ).toBe(value.text);
         }
 
-        expect(() => Schema.decodeUnknownSync(store.item)(""), "the empty text is no item").toThrow();
+        expect(
+          () => Schema.decodeUnknownSync(store.item)(""),
+          "the empty text is no item",
+        ).toThrow();
         expect(Schema.is(Name.StoreId)(store.id), "its id is a store id").toBe(true);
       }),
     { arbitrary: { runs: 100, seed: SEED } },
@@ -183,12 +212,16 @@ describe("the memory store", () => {
 
             yield* contents.put(item, value?.text ?? "");
 
-            expect(yield* versionRead(item), `put ${step} into ${item}`).toBe(String(counts[index]));
+            expect(yield* versionRead(item), `put ${step} into ${item}`).toBe(
+              String(counts[index]),
+            );
           }
 
           for (const [index, item] of items.entries()) {
             if ((counts[index] ?? 0) > 0) {
-              expect(yield* versionRead(item), `${item}: the last put's version stays`).toBe(String(counts[index]));
+              expect(yield* versionRead(item), `${item}: the last put's version stays`).toBe(
+                String(counts[index]),
+              );
             } else {
               expect(yield* versionRead(item), `${item}: never put`).toBe("absent");
             }
@@ -222,7 +255,9 @@ describe("the memory store", () => {
           yield* MemoryStore.Contents.use((contents) => contents.put("later", "x"));
 
           return {
-            seeded: yield* Effect.forEach(items, (item) => store.read(item, NAME), { concurrency: 1 }),
+            seeded: yield* Effect.forEach(items, (item) => store.read(item, NAME), {
+              concurrency: 1,
+            }),
             blank: yield* store.read("blank", NAME),
             put: yield* versionRead("later"),
           };
@@ -236,7 +271,9 @@ describe("the memory store", () => {
         ).toEqual(values.map(() => ({ hidden: true, exact: true, version: "1" })));
         expect(outcome(first.blank), "a seeded empty text is nothing").toBe("missing absent");
         expect(first.put, "a put into a free item is its version 1").toBe("1");
-        expect(second, "another build of the layer has nothing the first one was given").toBe("absent");
+        expect(second, "another build of the layer has nothing the first one was given").toBe(
+          "absent",
+        );
       }),
     { arbitrary: { runs: 100, seed: SEED } },
   );
@@ -249,9 +286,15 @@ describe("the memory store", () => {
     { drawn: facts },
     ({ drawn }) =>
       Effect.gen(function* () {
-        const names = acceptedNames(drawn.texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
-        const stores = acceptedStoreIds(drawn.texture).map((each) => Schema.decodeUnknownSync(Name.StoreId)(each));
-        const versions = acceptedVersions(drawn.texture).map((each) => Schema.decodeUnknownSync(Name.Version)(each));
+        const names = acceptedNames(drawn.texture).map((each) =>
+          Schema.decodeUnknownSync(Name.SecretName)(each.text),
+        );
+        const stores = acceptedStoreIds(drawn.texture).map((each) =>
+          Schema.decodeUnknownSync(Name.StoreId)(each),
+        );
+        const versions = acceptedVersions(drawn.texture).map((each) =>
+          Schema.decodeUnknownSync(Name.Version)(each),
+        );
 
         const given = Array.from(
           { length: drawn.count },
@@ -284,10 +327,15 @@ describe("the memory store", () => {
         });
 
         const first = yield* program.pipe(Effect.provide(build));
-        const second = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(Effect.provide(build));
+        const second = yield* MemoryStore.Recorded.use((recorded) => recorded.facts).pipe(
+          Effect.provide(build),
+        );
 
         expect(first.before, "none at first").toEqual([]);
-        expect(first.after, "every fact, in order, the first one twice").toEqual([...given, ...given.slice(0, 1)]);
+        expect(first.after, "every fact, in order, the first one twice").toEqual([
+          ...given,
+          ...given.slice(0, 1),
+        ]);
         expect(second, "another build has none").toEqual([]);
       }),
     { arbitrary: { runs: 200, seed: SEED } },
@@ -313,7 +361,9 @@ describe("the memory store", () => {
     { drawn: keeps },
     ({ drawn }) =>
       Effect.gen(function* () {
-        const names = acceptedNames(drawn.texture).map((each) => Schema.decodeUnknownSync(Name.SecretName)(each.text));
+        const names = acceptedNames(drawn.texture).map((each) =>
+          Schema.decodeUnknownSync(Name.SecretName)(each.text),
+        );
 
         const key = (version: number, algorithm: number, spki: ReadonlyArray<number>) => ({
           version: Name.Version.make(`${version}`),
@@ -340,13 +390,19 @@ describe("the memory store", () => {
 
             if (known.some((each) => each.version === given.version)) {
               again += 1;
-              expect(after, `${name} ${given.version}: kept again, the list is the same`).toEqual(before);
+              expect(after, `${name} ${given.version}: kept again, the list is the same`).toEqual(
+                before,
+              );
             }
 
-            model.set(name, known.some((each) => each.version === given.version) ? known : [...known, given]);
-            expect(after, `${name}: the versions kept, each once, in the order they were first kept`).toEqual(
-              model.get(name),
+            model.set(
+              name,
+              known.some((each) => each.version === given.version) ? known : [...known, given],
             );
+            expect(
+              after,
+              `${name}: the versions kept, each once, in the order they were first kept`,
+            ).toEqual(model.get(name));
           }
 
           // Every kept version once more, with another key under it: the first key stays, whatever the second says.
@@ -356,10 +412,11 @@ describe("the memory store", () => {
               yield* slot.keep(
                 Schema.decodeUnknownSync(Name.SecretName)(name),
                 memoryId,
-                key(Number(each.version), 1 - Signature.all.findIndex((one) => one.name === each.algorithm), [
-                  ...each.spki,
-                  1,
-                ]),
+                key(
+                  Number(each.version),
+                  1 - Signature.all.findIndex((one) => one.name === each.algorithm),
+                  [...each.spki, 1],
+                ),
               );
             }
 
@@ -407,7 +464,11 @@ const gatedSigner = (gate: Gate): Layer.Layer<Signer.Signer> =>
     ),
   ).pipe(Layer.provide(standIn().layer));
 
-const waiting = Arbitrary.all({ algorithm: pick(Signature.all), value: valueTexture, seed: between(0, 1000) });
+const waiting = Arbitrary.all({
+  algorithm: pick(Signature.all),
+  value: valueTexture,
+  seed: between(0, 1000),
+});
 
 // M9. Plant: shelve the made key without checking the item again (two generates both answer Found; a put during a generate or a rotate is overwritten).
 it.effect.prop(
@@ -434,10 +495,15 @@ it.effect.prop(
         yield* Effect.repeat(Effect.yieldNow, { times: 20 });
         yield* Deferred.succeed(both.open, undefined);
 
-        return [yield* Fiber.join(first), yield* Fiber.join(second)].map((answer) => answer._tag).toSorted();
+        return [yield* Fiber.join(first), yield* Fiber.join(second)]
+          .map((answer) => answer._tag)
+          .toSorted();
       }).pipe(Effect.provide(Layer.merge(MemoryStore.layer(), gatedSigner(both))));
 
-      expect(twice, "two generates at once: one makes the key, the other finds it taken").toEqual(["Found", "Taken"]);
+      expect(twice, "two generates at once: one makes the key, the other finds it taken").toEqual([
+        "Found",
+        "Taken",
+      ]);
 
       // A value put while a generate waits.
       const putting = yield* gate();
@@ -449,7 +515,10 @@ it.effect.prop(
         yield* contents.put(item, text);
         yield* Deferred.succeed(putting.open, undefined);
 
-        return { answer: (yield* Fiber.join(running))._tag, read: outcome(yield* contents.read(item, name)) };
+        return {
+          answer: (yield* Fiber.join(running))._tag,
+          read: outcome(yield* contents.read(item, name)),
+        };
       }).pipe(Effect.provide(Layer.merge(MemoryStore.layer(), gatedSigner(putting))));
 
       expect(generated, "a value put during a generate stays, and the generate is Taken").toEqual({
@@ -490,7 +559,9 @@ it.effect.prop(
         };
       }).pipe(Effect.provide(Layer.merge(MemoryStore.layer(), gatedSigner(rotating))));
 
-      expect(rotated.answer, "a key put by hand during a rotate: the rotate is Missing kind").toBe("missing kind");
+      expect(rotated.answer, "a key put by hand during a rotate: the rotate is Missing kind").toBe(
+        "missing kind",
+      );
       expect(rotated.after, "and the hand-put key stays current").toEqual(rotated.before);
     }),
   { arbitrary: { runs: 50, seed: SEED } },

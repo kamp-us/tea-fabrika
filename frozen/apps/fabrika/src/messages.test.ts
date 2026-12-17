@@ -1,5 +1,6 @@
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { fresh, takenNow } from "./desk/desk.ts";
 import { decodeKeys, defaults } from "./desk/keymap.ts";
 import {
@@ -81,7 +82,9 @@ describe("the desk's port", () => {
     const sent = { type: "desk", desk, takes: takenNow(desk, 0) };
     expect(readToPage(sent)).toEqual({ kind: "read", msg: sent });
     expect(sent.takes).toEqual({ all: false, keys: ["<c-b>", "<f6>", "<s-f6>"] });
-    expect(readToPage({ type: "desk", desk: { at: "over" }, takes: { all: false, keys: [] } }).kind).toBe("read");
+    expect(
+      readToPage({ type: "desk", desk: { at: "over" }, takes: { all: false, keys: [] } }).kind,
+    ).toBe("read");
     // A desk that breaks its own shape is not drawn.
     const broken = { ...desk, workspaces: [] };
     expect(readToPage({ type: "desk", desk: broken, takes: sent.takes }).kind).toBe("refused");
@@ -173,7 +176,9 @@ describe("the desk's port", () => {
         { name: "lead", since: 1793400070000, tile: null },
       ]),
     });
-    expect(readToPage(now([{ name: "claude", since: 1793400060000, tile: "../t2" }])).kind).toBe("refused");
+    expect(readToPage(now([{ name: "claude", since: 1793400060000, tile: "../t2" }])).kind).toBe(
+      "refused",
+    );
   });
 
   it("tells the page who restarted the host and why, and still reads a host that says nothing of it (185b PR 5)", () => {

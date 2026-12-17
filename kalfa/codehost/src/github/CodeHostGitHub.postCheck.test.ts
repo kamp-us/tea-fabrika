@@ -1,7 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import type * as GitHub from "@kalfa/github";
 import * as GitHubTest from "@kalfa/github/test";
-import { DateTime, Effect, Redacted } from "effect";
+import { DateTime, Effect, Redacted, Layer } from "effect";
+
 import * as Check from "../Check.ts";
 import { SEED, withMost } from "../CodeHost.test-support.ts";
 import * as CodeHost from "../CodeHost.ts";
@@ -33,34 +34,61 @@ it.effect.prop(
       const grant = yield* grantOf(world.repository, ["postCheck"], expires);
       const post = { name: world.name, state: "None" as const };
       const list = ListNamedCheckRuns.route;
-      const completed = { ...runRow(world.head, world.name, "completed", "neutral"), details_url: null };
+      const completed = {
+        ...runRow(world.head, world.name, "completed", "neutral"),
+        details_url: null,
+      };
       const previous = runRow(world.head, world.name, "queued", null);
       const paged: GitHubTest.Answer = {
         route: list,
         reply: (request) => {
           if (request.query["page"] === "2")
-            return raw(list, 200, JSON.stringify({ check_runs: [previous], total_count: 1 })).reply(request);
-          const query = new URLSearchParams({ check_name: world.name, per_page: "100", filter: "all", page: "2" });
+            return raw(list, 200, JSON.stringify({ check_runs: [previous], total_count: 1 })).reply(
+              request,
+            );
+          const query = new URLSearchParams({
+            check_name: world.name,
+            per_page: "100",
+            filter: "all",
+            page: "2",
+          });
           return raw(list, 200, '{"check_runs":[],"total_count":1}', {
             link: `<https://api.github.com${request.path}?${query}>; rel="next"`,
           }).reply(request);
         },
       };
       for (const [lookup, update, status, routes] of [
-        [raw(list, 200, '{"check_runs":[],"total_count":0}'), CreateCheckRun.route, 201, [list, CreateCheckRun.route]],
+        [
+          raw(list, 200, '{"check_runs":[],"total_count":0}'),
+          CreateCheckRun.route,
+          201,
+          [list, CreateCheckRun.route],
+        ],
         [paged, UpdateCheckRun.route, 200, [list, list, UpdateCheckRun.route]],
       ] as const) {
         yield* Effect.gen(function* () {
-          expect(yield* Check.postCheck(world.repository, world.head, post)).toEqual(new Check.Check(post));
+          expect(yield* Check.postCheck(world.repository, world.head, post)).toEqual(
+            new Check.Check(post),
+          );
           const requests = yield* sent;
           expect(requests.map(({ route }) => route)).toEqual(routes);
-          expect(requests.flatMap(({ auth }) => (auth._tag === "Token" ? [Redacted.value(auth.token)] : []))).toEqual(
-            routes.map(() => GRANT_SECRET),
-          );
+          expect(
+            requests.flatMap(({ auth }) =>
+              auth._tag === "Token" ? [Redacted.value(auth.token)] : [],
+            ),
+          ).toEqual(routes.map(() => GRANT_SECRET));
         }).pipe(
-          Effect.provide(CodeHostGitHub.granted(grant, withMost(5))),
           Effect.provide(
-            recorded(GitHubTest.layer([lookup, raw(update, status, JSON.stringify(completed))], NEVER_WAIT)),
+            CodeHostGitHub.granted(grant, withMost(5)).pipe(
+              Layer.provideMerge(
+                recorded(
+                  GitHubTest.layer(
+                    [lookup, raw(update, status, JSON.stringify(completed))],
+                    NEVER_WAIT,
+                  ),
+                ),
+              ),
+            ),
           ),
         );
       }
@@ -80,17 +108,29 @@ it.effect.prop(
         route: list,
         reply: (request: GitHub.Request) => {
           const check_runs = request.query["check_name"] === undefined ? [queued] : [];
-          return raw(list, 200, JSON.stringify({ check_runs, total_count: check_runs.length })).reply(request);
+          return raw(
+            list,
+            200,
+            JSON.stringify({ check_runs, total_count: check_runs.length }),
+          ).reply(request);
         },
       };
       const answers = [
         runs,
         raw(CreateCheckRun.route, 201, JSON.stringify(queued)),
-        raw(CombinedStatus.route, 200, JSON.stringify(statusPage(world.head, statusAt(world.name, "success")))),
+        raw(
+          CombinedStatus.route,
+          200,
+          JSON.stringify(statusPage(world.head, statusAt(world.name, "success"))),
+        ),
       ];
       yield* Effect.gen(function* () {
-        expect(yield* Check.postCheck(world.repository, world.head, post)).toEqual(new Check.Check(post));
-        const read = CodeHost.CodeHost.use((host) => host.get(Read.checks(world.repository, world.head)));
+        expect(yield* Check.postCheck(world.repository, world.head, post)).toEqual(
+          new Check.Check(post),
+        );
+        const read = CodeHost.CodeHost.use((host) =>
+          host.get(Read.checks(world.repository, world.head)),
+        );
         expect(yield* Effect.flip(read)).toEqual(new HostUnreadable({}));
         expect((yield* sent).map(({ route }) => route)).toEqual([
           list,
@@ -99,8 +139,11 @@ it.effect.prop(
           list,
         ]);
       }).pipe(
-        Effect.provide(CodeHostGitHub.layer(withMost(5))),
-        Effect.provide(recorded(GitHubTest.layer(answers, NEVER_WAIT))),
+        Effect.provide(
+          CodeHostGitHub.layer(withMost(5)).pipe(
+            Layer.provideMerge(recorded(GitHubTest.layer(answers, NEVER_WAIT))),
+          ),
+        ),
       );
     }),
   RUNS,

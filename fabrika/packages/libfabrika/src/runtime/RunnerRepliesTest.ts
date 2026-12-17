@@ -30,7 +30,15 @@ import { Mailbox } from "../processes/Mailbox.ts";
 import { Start } from "../processes/Process.ts";
 import { ProcessManager } from "../processes/ProcessManager.ts";
 import type { Sql } from "../Sql.ts";
-import { Alarm, CheckedWriter, type Incoming, ProgramLoader, Recording, type Update, WatcherManager } from "./Entry.ts";
+import {
+  Alarm,
+  CheckedWriter,
+  type Incoming,
+  ProgramLoader,
+  Recording,
+  type Update,
+  WatcherManager,
+} from "./Entry.ts";
 import { ANY_CHUNK } from "./internal/chunk.test-support.ts";
 import { ProcessStore } from "./ProcessStore.ts";
 import { Input } from "./Program.ts";
@@ -67,8 +75,15 @@ type StoreNeeds = Layer.Services<ReturnType<typeof ProcessStore.layer>>;
  *  services a runner names, over the inbox's and the process table's connections. */
 export type Harness = {
   /** A fresh folder; each run of the result opens the named database in it again. */
-  readonly files: Effect.Effect<(name: string) => Effect.Effect<Sql, never, Scope.Scope>, never, Scope.Scope>;
-  readonly services: (inbox: Sql, manager: Sql) => Layer.Layer<StoreNeeds | Mailbox | ProcessManager>;
+  readonly files: Effect.Effect<
+    (name: string) => Effect.Effect<Sql, never, Scope.Scope>,
+    never,
+    Scope.Scope
+  >;
+  readonly services: (
+    inbox: Sql,
+    manager: Sql,
+  ) => Layer.Layer<StoreNeeds | Mailbox | ProcessManager>;
 };
 
 /** The table that keeps terminal replies, by its own name, so the reply fault lands only on a reply write. */
@@ -106,13 +121,18 @@ const KNOWN = new Set([
   "gateway_receipts",
 ]);
 
-const WRITE = /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/i;
+const WRITE =
+  /^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|REPLACE\s+INTO|UPDATE|DELETE\s+FROM)\s+["`]?(\w+)/i;
 
 const Model = Schema.Struct({ notes: Schema.Record(Schema.String, Schema.Int) });
 
 type Model = typeof Model.Type;
 
-const Save = Schema.TaggedStruct("save", { note: Schema.String, base: Schema.Int, body: Schema.String });
+const Save = Schema.TaggedStruct("save", {
+  note: Schema.String,
+  base: Schema.Int,
+  body: Schema.String,
+});
 
 /** One version per note. A save on any other base is refused with the current version. */
 const program = {
@@ -122,7 +142,9 @@ const program = {
     msg: Save,
     cmds: [],
     init: (saved) => [saved ?? { notes: {} }, []],
-    update: { save: (s, m) => [{ notes: { ...s.notes, [m.note]: (s.notes[m.note] ?? 0) + 1 } }, []] },
+    update: {
+      save: (s, m) => [{ notes: { ...s.notes, [m.note]: (s.notes[m.note] ?? 0) + 1 } }, []],
+    },
   }),
   state: { v: 1, schema: Model, upgrades: [] },
   msg: Save,
@@ -132,7 +154,9 @@ const program = {
 
     return m.base === now ? null : { reason: "changed_elsewhere", now };
   },
-  inputs: { save: Input.cases.write.make({ schema: Save, description: "Save a note", personOnly: false }) },
+  inputs: {
+    save: Input.cases.write.make({ schema: Save, description: "Save a note", personOnly: false }),
+  },
   outputs: {},
   writes: {},
   wake: () => null,
@@ -177,10 +201,17 @@ type Move =
 const DAMAGE = ["json", "missing", "key", "accepted", "malformed"] as const;
 
 /** A refusal whose reason is not text. */
-const Malformed = Schema.TaggedStruct("refused", { reason: Schema.Struct({ text: Schema.String }) });
+const Malformed = Schema.TaggedStruct("refused", {
+  reason: Schema.Struct({ text: Schema.String }),
+});
 
 /** A letter the record answered: the delivery as first sent, and its first terminal answer. */
-type Answered = { readonly letter: Incoming; readonly first: Sent; readonly note: string; readonly base: number };
+type Answered = {
+  readonly letter: Incoming;
+  readonly first: Sent;
+  readonly note: string;
+  readonly base: number;
+};
 
 /** The armed faults: the recording flush, and the next write to the reply table. */
 type Control = { flush: boolean; reply: boolean; hits: number };
@@ -206,15 +237,18 @@ const faulty = (sql: Sql, control: Control): Sql => ({
 const replyRows = (sql: Sql, id: string) =>
   Arr.flatMap(
     Arr.filter(
-      Arr.map(sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"), ({ name }) =>
-        String(name),
+      Arr.map(
+        sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"),
+        ({ name }) => String(name),
       ),
       (table) => !KNOWN.has(table),
     ),
     (table) =>
       Arr.flatMap(sql.exec(`SELECT * FROM "${table}"`), (row) =>
         Arr.flatMap(Rec.toEntries(row), ([column, value]) =>
-          Predicate.isString(value) && parsed(value)?.["id"] === id ? [{ table, column, value }] : [],
+          Predicate.isString(value) && parsed(value)?.["id"] === id
+            ? [{ table, column, value }]
+            : [],
         ),
       ),
   );
@@ -225,7 +259,9 @@ const replyCells = (sql: Sql): ReadonlyArray<string> =>
     Arr.flatMap(
       Arr.filter(
         Arr.map(
-          sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"),
+          sql.exec(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+          ),
           ({ name }) => String(name),
         ),
         (table) => !KNOWN.has(table),
@@ -293,7 +329,11 @@ const walk = (
       if (!booted) {
         yield* processes
           .start(
-            Start.cases.first.make({ id: `boot:${NAME}`, name: NAME, code: { program: PROGRAM, hash: "test" } }),
+            Start.cases.first.make({
+              id: `boot:${NAME}`,
+              name: NAME,
+              code: { program: PROGRAM, hash: "test" },
+            }),
             meta,
           )
           .pipe(Effect.orDie);
@@ -349,7 +389,10 @@ const walk = (
       const context = yield* Layer.build(
         ProgramRunner.layer(
           { id: live.state.process, name: NAME, program: PROGRAM, build: "test", owner },
-          { recovery: { sql: faulty(inbox, control), name: NAME, capacity: CAPACITY }, chunk: ANY_CHUNK },
+          {
+            recovery: { sql: faulty(inbox, control), name: NAME, capacity: CAPACITY },
+            chunk: ANY_CHUNK,
+          },
         ).pipe(Layer.provide(dependencies)),
       ).pipe(Scope.provide(scope));
 
@@ -371,7 +414,9 @@ const walk = (
     const patches = () => Arr.filter(published, (u) => u.type === "patch").length;
 
     const inboxCount = Effect.suspend(() =>
-      mailbox === undefined ? Effect.die("no connection") : Stream.runCount(mailbox.read(NAME, 0)).pipe(Effect.orDie),
+      mailbox === undefined
+        ? Effect.die("no connection")
+        : Stream.runCount(mailbox.read(NAME, 0)).pipe(Effect.orDie),
     );
 
     /** The observable effects: accepted letters in the inbox, patches, and the view. */
@@ -398,10 +443,17 @@ const walk = (
       // SAFETY: the view compared here is this program's own model, which holds `notes`.
       const notes = (view as Model).notes;
 
-      return { notes: Rec.fromEntries(Rec.toEntries(notes).sort(([a], [b]) => Str.localeCompare(b)(a))) };
+      return {
+        notes: Rec.fromEntries(Rec.toEntries(notes).sort(([a], [b]) => Str.localeCompare(b)(a))),
+      };
     };
 
-    const letter = (note: string, base: number, body: string, by = { key: "SHA256:writer", for: "person-writer" }) =>
+    const letter = (
+      note: string,
+      base: number,
+      body: string,
+      by = { key: "SHA256:writer", for: "person-writer" },
+    ) =>
       ({
         id: `letter-${answered.length}-${note}-${base}-${counter}`,
         envelope: {
@@ -426,13 +478,18 @@ const walk = (
       if (base === current(note)) {
         accepted++;
         expect(answer).toEqual(
-          Sent.cases.accepted.make({ rev: answer._tag === "accepted" ? answer.rev : -1, pos: accepted }),
+          Sent.cases.accepted.make({
+            rev: answer._tag === "accepted" ? answer.rev : -1,
+            pos: accepted,
+          }),
         );
         versions.set(note, current(note) + 1);
         expect(patches(), "an accepted save publishes one patch").toBe(before + 1);
       } else {
         secrets.push(body);
-        expect(answer).toEqual(Sent.cases.refused.make({ reason: "changed_elsewhere", now: current(note) }));
+        expect(answer).toEqual(
+          Sent.cases.refused.make({ reason: "changed_elsewhere", now: current(note) }),
+        );
         expect(patches(), "a refusal publishes nothing").toBe(before);
       }
 
@@ -444,7 +501,10 @@ const walk = (
     /** A call that must fail, then its retry, which returns what committed. */
     const failed = Effect.fnUntraced(function* (sent: Incoming) {
       const exit = yield* Effect.exit(live.runner.msg(sent));
-      expect(Exit.isFailure(exit), `a failed write or flush gave an answer: ${Formatter.formatJson(exit)}`).toBe(true);
+      expect(
+        Exit.isFailure(exit),
+        `a failed write or flush gave an answer: ${Formatter.formatJson(exit)}`,
+      ).toBe(true);
 
       if (Exit.isFailure(exit)) {
         errors.push(Cause.pretty(exit.cause));
@@ -455,7 +515,10 @@ const walk = (
     const broken = Effect.fnUntraced(function* (prior: Answered, cell: string) {
       const before = yield* observe();
       const exit = yield* Effect.exit(live.runner.msg(prior.letter));
-      expect(Exit.isFailure(exit), `a damaged reply gave an answer: ${Formatter.formatJson(exit)}`).toBe(true);
+      expect(
+        Exit.isFailure(exit),
+        `a damaged reply gave an answer: ${Formatter.formatJson(exit)}`,
+      ).toBe(true);
 
       if (Exit.isFailure(exit)) {
         errors.push(Cause.pretty(exit.cause));
@@ -474,7 +537,10 @@ const walk = (
     for (const [n, step] of steps.entries()) {
       const intact = Arr.filter(answered, (a) => !damaged.has(a.letter.id));
       const stored = Arr.filter(intact, (a) => a.first._tag === "refused");
-      const futures = Arr.filter(answered, (a) => a.first._tag === "refused" && a.base > current(a.note));
+      const futures = Arr.filter(
+        answered,
+        (a) => a.first._tag === "refused" && a.base > current(a.note),
+      );
 
       const moves = Arr.filter(enabled, (move) =>
         move === "older"
@@ -506,7 +572,9 @@ const walk = (
       } else if (move === "retry") {
         const prior = nth(intact, step.kind);
         const before = yield* observe();
-        expect(yield* live.runner.msg(prior.letter), "a retry answers the first answer").toEqual(prior.first);
+        expect(yield* live.runner.msg(prior.letter), "a retry answers the first answer").toEqual(
+          prior.first,
+        );
         expect(yield* observe(), "a retry adds no letter, patch or version").toEqual(before);
       } else if (move === "reuse") {
         // The same letter with one bound part changed: its payload, or for a refusal its caller.
@@ -520,7 +588,10 @@ const walk = (
           part === 0
             ? {
                 ...prior.letter,
-                envelope: { ...prior.letter.envelope, input: { ...input, body: `${input.body}${step.secret}` } },
+                envelope: {
+                  ...prior.letter.envelope,
+                  input: { ...input, body: `${input.body}${step.secret}` },
+                },
               }
             : {
                 ...prior.letter,
@@ -539,7 +610,9 @@ const walk = (
         expect(yield* live.runner.msg(changed), "a changed binding borrows no answer").toEqual(
           Sent.cases.refused.make({ reason: "id_reused" }),
         );
-        expect(yield* observe(), "a reused letter adds no letter, patch or version").toEqual(before);
+        expect(yield* observe(), "a reused letter adds no letter, patch or version").toEqual(
+          before,
+        );
       } else if (move === "reopen") {
         yield* reopen();
       } else if (move === "restart") {
@@ -552,10 +625,13 @@ const walk = (
         control.flush = true;
         yield* failed(prior.letter);
         expect(control.flush, "the armed flush was reached").toBe(false);
-        expect(yield* live.runner.msg(prior.letter), "a duplicate's retry answers the first answer").toEqual(
-          prior.first,
+        expect(
+          yield* live.runner.msg(prior.letter),
+          "a duplicate's retry answers the first answer",
+        ).toEqual(prior.first);
+        expect(yield* observe(), "a failed duplicate adds no letter, patch or version").toEqual(
+          before,
         );
-        expect(yield* observe(), "a failed duplicate adds no letter, patch or version").toEqual(before);
       } else if (move === "flush" || move === "fault") {
         // The next answer cannot be kept: the call fails, and its retry returns what committed.
         const future = move === "fault" || step.kind % 2 === 0;
@@ -578,11 +654,16 @@ const walk = (
         const answer = yield* live.runner.msg(sent);
 
         if (future) {
-          expect(answer).toEqual(Sent.cases.refused.make({ reason: "changed_elsewhere", now: current(note) }));
+          expect(answer).toEqual(
+            Sent.cases.refused.make({ reason: "changed_elsewhere", now: current(note) }),
+          );
         } else {
           accepted++;
           expect(answer).toEqual(
-            Sent.cases.accepted.make({ rev: answer._tag === "accepted" ? answer.rev : -1, pos: accepted }),
+            Sent.cases.accepted.make({
+              rev: answer._tag === "accepted" ? answer.rev : -1,
+              pos: accepted,
+            }),
           );
           versions.set(note, current(note) + 1);
         }
@@ -594,7 +675,9 @@ const walk = (
         const located = replyRows(live.inbox, prior.letter.id);
         expect(located, "one stored JSON value holds the refusal").toHaveLength(1);
         // SAFETY: the expect above failed the law unless exactly one location was found.
-        const [{ table, column, value }] = located as [{ table: string; column: string; value: string }];
+        const [{ table, column, value }] = located as [
+          { table: string; column: string; value: string },
+        ];
 
         const json = yield* Schema.decodeUnknownEffect(
           Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
@@ -607,15 +690,25 @@ const walk = (
           Match.when("json", () => `${Str.slice(0, -1)(value)}${step.secret}`),
           Match.when("missing", () =>
             Formatter.formatJson(
-              Rec.fromEntries(Arr.filter(Rec.toEntries(json), ([f]) => f !== fields[n % fields.length])),
+              Rec.fromEntries(
+                Arr.filter(Rec.toEntries(json), ([f]) => f !== fields[n % fields.length]),
+              ),
             ),
           ),
-          Match.when("key", () => Formatter.formatJson({ ...json, id: `${prior.letter.id}-other` })),
+          Match.when("key", () =>
+            Formatter.formatJson({ ...json, id: `${prior.letter.id}-other` }),
+          ),
           Match.when("accepted", () =>
-            Formatter.formatJson({ ...json, answer: Sent.cases.accepted.make({ rev: n + 1, pos: n + 1 }) }),
+            Formatter.formatJson({
+              ...json,
+              answer: Sent.cases.accepted.make({ rev: n + 1, pos: n + 1 }),
+            }),
           ),
           Match.orElse(() =>
-            Formatter.formatJson({ ...json, answer: Malformed.make({ reason: { text: step.secret } }) }),
+            Formatter.formatJson({
+              ...json,
+              answer: Malformed.make({ reason: { text: step.secret } }),
+            }),
           ),
         );
 
@@ -637,7 +730,14 @@ const walk = (
       expect({ ...seen, view: sorted(seen.view) }, `after ${move}`).toEqual(expected(seen.patches));
       // No reply row, failure or span holds a refused body (R11).
       const kept = new Set(damaged.values());
-      unleaked([...Arr.filter(replyCells(live.inbox), (cell) => !kept.has(cell)), ...errors, ...spans.text()], secrets);
+      unleaked(
+        [
+          ...Arr.filter(replyCells(live.inbox), (cell) => !kept.has(cell)),
+          ...errors,
+          ...spans.text(),
+        ],
+        secrets,
+      );
     }
 
     // Every first answer survives a last reopen and a successor.
@@ -648,7 +748,9 @@ const walk = (
       const cell = damaged.get(prior.letter.id);
 
       if (cell === undefined) {
-        expect(yield* live.runner.msg(prior.letter), "after reopen and restart").toEqual(prior.first);
+        expect(yield* live.runner.msg(prior.letter), "after reopen and restart").toEqual(
+          prior.first,
+        );
       } else {
         yield* broken(prior, cell);
       }
@@ -689,15 +791,11 @@ export const suite = (harness: Harness) =>
       "fault",
       "retry",
     ]);
-    law("R5, R6: a damaged stored refusal fails the retry as bad_row, through reopen and restart", harness, [
-      "save",
-      "future",
-      "advance",
-      "corrupt",
-      "retry",
-      "reopen",
-      "restart",
-    ]);
+    law(
+      "R5, R6: a damaged stored refusal fails the retry as bad_row, through reopen and restart",
+      harness,
+      ["save", "future", "advance", "corrupt", "retry", "reopen", "restart"],
+    );
     law("R7: a terminal refusal adds no accepted letter, patch or Cmd", harness, [
       "save",
       "future",
@@ -719,13 +817,11 @@ export const suite = (harness: Harness) =>
       "reuse",
       "retry",
     ]);
-    law("R10: a failed recording flush gives no answer; the retry returns what committed", harness, [
-      "save",
-      "future",
-      "advance",
-      "flush",
-      "retry",
-    ]);
+    law(
+      "R10: a failed recording flush gives no answer; the retry returns what committed",
+      harness,
+      ["save", "future", "advance", "flush", "retry"],
+    );
     law("R11 [secrets]: reply rows, failures and spans hold no refused body", harness, [
       "future",
       "older",

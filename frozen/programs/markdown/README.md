@@ -5,7 +5,7 @@ own. Not for experiments alone. Each text told replaces the one shown; it ends o
 ends `less`. The fabrika app lists it and knows its window.
 
 ```ts
-import {Root} from "@tea-fabrika/markdown/root";
+import { Root } from "@tea-fabrika/markdown/root";
 
 Root.fromMarkdown("# Hi\n\nSome *text*, a [link](https://example.com).\n\n- a\n- b");
 // {type: "root", children: [
@@ -29,12 +29,12 @@ tsh> experiment --n 404 | markdown        no window: tsh prints why experiment f
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/markdown` | `src/index.ts` | `markdown`, the program: flag `text`, inputs `text` and `quit`, one machine `page`, and its `view`, the blocks. No React. |
-| `@tea-fabrika/markdown/root` | `src/root.ts` | `Root`, `Block` and `Inline`: markdown read into blocks, in mdast's names (the syntax tree remark uses). |
-| `@tea-fabrika/markdown/window` | `src/window.tsx` | `MarkdownWindow`, its window: each block as React elements. Keys as in `less`: `q` quits, `j` `k` and the arrows scroll, space and `b` page, `g` and `G` go to the top and the end. |
-| (inside the package) | `src/highlight.ts` | A code block's colors: `loadColors`, and `colorsOf`, which reads code into lines of colored spans. |
+| Import                         | File               | What it gives                                                                                                                                                                       |
+| ------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@tea-fabrika/markdown`        | `src/index.ts`     | `markdown`, the program: flag `text`, inputs `text` and `quit`, one machine `page`, and its `view`, the blocks. No React.                                                           |
+| `@tea-fabrika/markdown/root`   | `src/root.ts`      | `Root`, `Block` and `Inline`: markdown read into blocks, in mdast's names (the syntax tree remark uses).                                                                            |
+| `@tea-fabrika/markdown/window` | `src/window.tsx`   | `MarkdownWindow`, its window: each block as React elements. Keys as in `less`: `q` quits, `j` `k` and the arrows scroll, space and `b` page, `g` and `G` go to the top and the end. |
+| (inside the package)           | `src/highlight.ts` | A code block's colors: `loadColors`, and `colorsOf`, which reads code into lines of colored spans.                                                                                  |
 
 - It reads with `mdast-util-from-markdown` and GitHub's extension (tables, task lists,
   strikethrough, bare links): CommonMark as GitHub reads it. Both are small, MIT, and what remark
@@ -55,7 +55,7 @@ tsh> experiment --n 404 | markdown        no window: tsh prints why experiment f
   // [[{text: "const ", color: "#f47067", italic: false, bold: false},
   //   {text: "a ", color: null, ...}, {text: "= ", color: "#f47067", ...},
   //   {text: "1", color: "#6cb6ff", ...}, {text: ";", color: null, ...}]]
-  colors("a b", "nope");   // null: drawn plain, no error
+  colors("a b", "nope"); // null: drawn plain, no error
   ```
 
   - It reads tokens (`codeToTokens`), never HTML: each span is a React element with its text as a
@@ -69,6 +69,7 @@ tsh> experiment --n 404 | markdown        no window: tsh prints why experiment f
     The page's policy already lets WebAssembly in (`'wasm-unsafe-eval'`) for the terminal.
 
   ![Code in a page, colored](docs/code.png)
+
 - A pipe's end does not end it: a person reads, then quits. But if its text closes with none told,
   as when the program before it failed, it ends at once and opens nothing, as `less -F` does for
   git: the person sees the error at the prompt, not an empty window.

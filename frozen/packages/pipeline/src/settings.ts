@@ -252,7 +252,9 @@ const Checks = Schema.Struct({
   run: Schema.optionalKey(Schema.Array(Check)),
 });
 
-const Ship = Schema.Struct({ approval: Schema.optionalKey(Schema.Literals(["codeowners", "none"])) });
+const Ship = Schema.Struct({
+  approval: Schema.optionalKey(Schema.Literals(["codeowners", "none"])),
+});
 
 const LedgerAt = Schema.Struct({ at: Schema.optionalKey(Schema.Literals(["local", "sqlite"])) });
 
@@ -261,7 +263,9 @@ const File = Schema.Struct({
   /** The add-on packs to wire in, by package name. The core names none. */
   packs: Schema.Array(Name).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** Each pack's own settings, by package name. The core reads none of it. */
-  pack: Schema.Record(Schema.String, PackTable).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+  pack: Schema.Record(Schema.String, PackTable).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
   agents: Schema.optionalKey(
     Schema.Struct({
       triage: Schema.optionalKey(Agent),
@@ -310,7 +314,8 @@ const keyOf = (path: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }>)
     .join("");
 
 const formatter = SchemaIssue.makeFormatterStandardSchemaV1({
-  leafHook: (issue) => (issue._tag === "UnexpectedKey" ? "no such key or table" : SchemaIssue.defaultLeafHook(issue)),
+  leafHook: (issue) =>
+    issue._tag === "UnexpectedKey" ? "no such key or table" : SchemaIssue.defaultLeafHook(issue),
 });
 
 /** Each problem on a line of its own, led by the key it is at. */
@@ -348,7 +353,8 @@ export const settingsFrom = (text: string): Effect.Effect<Settings, SettingsInva
   Effect.gen(function* () {
     const raw = yield* Effect.try({
       try: () => parse(text),
-      catch: (error) => invalid(error instanceof TomlError ? `not TOML: ${error.message}` : String(error)),
+      catch: (error) =>
+        invalid(error instanceof TomlError ? `not TOML: ${error.message}` : String(error)),
     });
 
     if (setsBuildGo(raw)) {
@@ -410,7 +416,9 @@ export const reviewRules = (text: string | null): Rules | null =>
  * ./git-read.ts. A file where a folder on the way would be: it is not there, as
  * at a commit. Any other error stops the read, naming the path.
  */
-export const thereAt = (file: string): Effect.Effect<boolean, SettingsInvalid, FileSystem.FileSystem> =>
+export const thereAt = (
+  file: string,
+): Effect.Effect<boolean, SettingsInvalid, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     return yield* (yield* FileSystem.FileSystem).exists(file);
   }).pipe(
@@ -422,7 +430,9 @@ export const thereAt = (file: string): Effect.Effect<boolean, SettingsInvalid, F
   );
 
 /** Read the settings at `file`. No file there: every default. */
-export const readSettings = (file: string): Effect.Effect<Settings, SettingsInvalid, FileSystem.FileSystem> =>
+export const readSettings = (
+  file: string,
+): Effect.Effect<Settings, SettingsInvalid, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
 
@@ -433,7 +443,9 @@ export const readSettings = (file: string): Effect.Effect<Settings, SettingsInva
     const text = yield* fs
       .readFileString(file)
       .pipe(Effect.mapError((error) => invalid(`cannot read ${file}: ${error.message}`)));
-    return yield* settingsFrom(text).pipe(Effect.mapError((error) => invalid(`${file}: ${error.why}`)));
+    return yield* settingsFrom(text).pipe(
+      Effect.mapError((error) => invalid(`${file}: ${error.why}`)),
+    );
   });
 
 /**
@@ -441,7 +453,9 @@ export const readSettings = (file: string): Effect.Effect<Settings, SettingsInva
  * that holds `.git` (a folder in a clone, a file in a working copy). Outside
  * any repository: `folder` itself.
  */
-export const repoOf = (folder: string): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
+export const repoOf = (
+  folder: string,
+): Effect.Effect<string, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;

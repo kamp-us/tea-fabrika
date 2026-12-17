@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 import * as fc from "fast-check";
+
 import { runsFor } from "./Depth.ts";
 import { Absolute, ArbHost, BrowsersEnv, HomePlatforms } from "./Home.test-support.ts";
 import { freshHome } from "./Home.ts";
@@ -62,7 +64,8 @@ it("FH1: freshHome points HOME at a new empty folder under the temp folder, drop
             const kept = (record: NodeJS.ProcessEnv) =>
               Object.fromEntries(
                 Object.entries(record).filter(
-                  ([key]) => key !== "HOME" && key !== BROWSERS && !XDG.some((name) => name === key),
+                  ([key]) =>
+                    key !== "HOME" && key !== BROWSERS && !XDG.some((name) => name === key),
                 ),
               );
             expect(kept(env)).toEqual(kept(before));
@@ -90,7 +93,10 @@ console.log(JSON.stringify({ homedir: os.homedir(), path: chromium.executablePat
 `;
 
 /** What the real Playwright, in a child Node with only this env and a PATH, says about the home and the browser. */
-const ask = async (env: NodeJS.ProcessEnv, cwd: string): Promise<{ homedir: string; path: string }> => {
+const ask = async (
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+): Promise<{ homedir: string; path: string }> => {
   const { stdout } = await run(process.execPath, ["--input-type=module", "-e", ASK], {
     cwd,
     env: { ...env, PATH: process.env.PATH },
@@ -112,7 +118,10 @@ it("FH2: the browser the real Playwright finds is the same before freshHome and 
         let homedir = before.homedir;
 
         for (let call = 0; call < calls; call++) {
-          freshHome(env, Schema.decodeSync(RunFolder)(temp), { platform: process.platform, homedir });
+          freshHome(env, Schema.decodeSync(RunFolder)(temp), {
+            platform: process.platform,
+            homedir,
+          });
           // The next file in the worker reads the home this call made, as Setup.ts does with os.homedir().
           homedir = env.HOME ?? homedir;
           const after = await ask(env, cwd);

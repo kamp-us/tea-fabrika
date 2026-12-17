@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+
 import { applyCell, replay } from "@demlik/tea";
 import {
   arbConstantMsg,
@@ -16,6 +17,7 @@ import { Layer } from "effect";
 import fc from "fast-check";
 import { Ghostty, type GhosttyTerminal } from "ghostty-web";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+
 import {
   answer,
   close,
@@ -70,7 +72,8 @@ interface Variant {
   readonly fits: (text: string, cols: number) => boolean;
 }
 
-const bytesOf = (cmds: readonly Out[]): string => cmds.flatMap((c) => (c.type === "write" ? [c.data] : [])).join("");
+const bytesOf = (cmds: readonly Out[]): string =>
+  cmds.flatMap((c) => (c.type === "write" ? [c.data] : [])).join("");
 
 const variantOf = (machine: Machine, fits: Screen["fitsRow"] = screen.fitsRow): Variant => ({
   start: (ctx) => {
@@ -186,7 +189,10 @@ beforeAll(async () => {
   old = variantOf(await editorWith({ fitsRow: () => false }), () => false);
 
   for (const [name, { patch }] of Object.entries(PLANTS)) {
-    planted.set(name, variantOf(await editorWith(patch), "fitsRow" in patch ? patch.fitsRow : screen.fitsRow));
+    planted.set(
+      name,
+      variantOf(await editorWith(patch), "fitsRow" in patch ? patch.fitsRow : screen.fitsRow),
+    );
   }
 
   planted.set(RESIZE_FORGOTTEN, {
@@ -317,7 +323,8 @@ const ghosttyTerm = (cols: number): Term => {
   };
 };
 
-const termOf = (kind: Kind, cols: number): Term => (kind === "grid" ? gridTerm(cols) : ghosttyTerm(cols));
+const termOf = (kind: Kind, cols: number): Term =>
+  kind === "grid" ? gridTerm(cols) : ghosttyTerm(cols);
 
 const same = (a: Seen, b: Seen): boolean => JSON.stringify(a) === JSON.stringify(b);
 const showSeen = (s: Seen): string => JSON.stringify(s);
@@ -387,7 +394,10 @@ const tableOf = (chars: readonly string[]): fc.Arbitrary<Shell.Table> =>
   );
 
 const editKey = (chars: readonly string[]) =>
-  fc.oneof({ arbitrary: textOf(chars, 8), weight: 3 }, { arbitrary: fc.constantFrom(...EDITS), weight: 5 });
+  fc.oneof(
+    { arbitrary: textOf(chars, 8), weight: 3 },
+    { arbitrary: fc.constantFrom(...EDITS), weight: 5 },
+  );
 
 interface Case {
   readonly cols: number;
@@ -395,7 +405,8 @@ interface Case {
   readonly msgs: readonly EditorMsg[];
 }
 
-const keysMsg = (data: fc.Arbitrary<string>) => data.map((d) => ({ type: "keys", data: d }) as const);
+const keysMsg = (data: fc.Arbitrary<string>) =>
+  data.map((d) => ({ type: "keys", data: d }) as const);
 
 /**
  * A case: a width from 8 to 32 cells, so lines wrap often, a history with long and short lines,
@@ -420,7 +431,9 @@ const editsAndResizes = (chars: readonly string[]) =>
     fc.oneof(
       { arbitrary: keysMsg(editKey(chars)), weight: 4 },
       {
-        arbitrary: fc.integer({ min: 8, max: 32 }).map((c): EditorMsg => ({ type: "size", cols: c })),
+        arbitrary: fc
+          .integer({ min: 8, max: 32 })
+          .map((c): EditorMsg => ({ type: "size", cols: c })),
         weight: 1,
       },
     ),
@@ -435,7 +448,10 @@ const everything = (chars: readonly string[], resize: boolean) =>
   caseOf(chars, (cols) => {
     const table: MsgArbitraryTable<EditorMsg> = {
       keys: keysMsg(
-        fc.oneof({ arbitrary: editKey(chars), weight: 8 }, { arbitrary: fc.constantFrom(...LEAVES), weight: 1 }),
+        fc.oneof(
+          { arbitrary: editKey(chars), weight: 8 },
+          { arbitrary: fc.constantFrom(...LEAVES), weight: 1 },
+        ),
       ),
       size: arbRecordMsg("size", {
         cols: resize ? fc.integer({ min: 8, max: 32 }) : fc.constant(cols),
@@ -486,7 +502,12 @@ interface Moment {
  * Fold the case through `v`, after the size message a host sends first, writing to `term` if
  * given. `visit` sees each message; the first reason it gives ends the walk.
  */
-const walk = (v: Variant, c: Case, term: Term | null, visit: (m: Moment) => string | null): string | null => {
+const walk = (
+  v: Variant,
+  c: Case,
+  term: Term | null,
+  visit: (m: Moment) => string | null,
+): string | null => {
   let [s, out] = v.start({ programs, history: c.history });
   term?.write(out);
 
@@ -579,7 +600,10 @@ const shown = (m: Moment) => JSON.stringify(m.msg);
 interface Law {
   readonly name: string;
   /** The first broken case `v` gives, and why; `null`: the law held. */
-  readonly broken: (v: Variant, quick: boolean) => { readonly c: unknown; readonly why: string } | null;
+  readonly broken: (
+    v: Variant,
+    quick: boolean,
+  ) => { readonly c: unknown; readonly why: string } | null;
 }
 
 const RUNS = 150;
@@ -639,7 +663,9 @@ const sameScreen = (kind: Kind, cases: fc.Arbitrary<Case>) =>
       const a = ours.seen();
       const b = theirSeen[n];
       n += 1;
-      return b === undefined || same(a, b) ? null : `after ${shown(m)}: ${showSeen(a)}, the old redraw: ${showSeen(b)}`;
+      return b === undefined || same(a, b)
+        ? null
+        : `after ${shown(m)}: ${showSeen(a)}, the old redraw: ${showSeen(b)}`;
     });
     ours.free();
     return why;
@@ -765,7 +791,9 @@ const fitsOnGhostty = lawOf(
     }
 
     const width = widthOn(line);
-    return width < cols ? null : `${JSON.stringify(line)} fits ${cols} cells, but ghostty gives it ${width}`;
+    return width < cols
+      ? null
+      : `${JSON.stringify(line)} fits ${cols} cells, but ghostty gives it ${width}`;
   },
   500,
 );
@@ -873,7 +901,10 @@ describe("a width change", () => {
       { type: "size", cols: 8 },
       keysOf("\x7f"),
     ]);
-    expect(screenAfter(real, gone)).toEqual({ rows: ["out", "tsh$ aa"], cursor: { row: 1, col: 7 } });
+    expect(screenAfter(real, gone)).toEqual({
+      rows: ["out", "tsh$ aa"],
+      cursor: { row: 1, col: 7 },
+    });
     expect(screenAfter(old, gone)).toEqual(screenAfter(real, gone));
     // Output, a line typed at 32 cells, then 8 cells, where it wraps, and Backspace.
     const typed = caseOfMsgs(32, [
@@ -1052,7 +1083,8 @@ const tableFor = (size: fc.Arbitrary<number>): MsgArbitraryTable<Msg> => ({
 
 const WEIGHTS = { weights: { keys: 30, ready: 4, printed: 2, ended: 1 } };
 
-const listsOf = (table: MsgArbitraryTable<Msg>) => fc.array(arbMsg(table, WEIGHTS), { maxLength: 40, size: "max" });
+const listsOf = (table: MsgArbitraryTable<Msg>) =>
+  fc.array(arbMsg(table, WEIGHTS), { maxLength: 40, size: "max" });
 
 /** Any list, the terminal's width changing too. */
 const lists = listsOf(tableFor(fc.constantFrom(80, 20, 1, 0)));
@@ -1098,7 +1130,11 @@ const every = (name: string, law: (step: EditorStep) => boolean): MachineLaw => 
   check: (machine) => propertyInvariant(machine, ctx, lists, law, OPTS),
 });
 
-const fromTheEnd = (name: string, law: (machine: Machine, last: Editor) => boolean, seqs = lists): MachineLaw => ({
+const fromTheEnd = (
+  name: string,
+  law: (machine: Machine, last: Editor) => boolean,
+  seqs = lists,
+): MachineLaw => ({
   name,
   check: (machine) => propertyTrace(machine, ctx, seqs, (_, last) => law(machine, last), OPTS),
 });
@@ -1129,7 +1165,10 @@ const screenShowsLine: MachineLaw = {
           }
 
           const grid = gridOf(written.join(""), COLS);
-          return grid.rows[grid.cursor.row] === text.trimEnd() && grid.cursor.col === cells(PROMPT + mode.line.left);
+          return (
+            grid.rows[grid.cursor.row] === text.trimEnd() &&
+            grid.cursor.col === cells(PROMPT + mode.line.left)
+          );
         });
       },
       OPTS,
@@ -1146,14 +1185,21 @@ const oneLineAtATime = every(
     }
 
     const [text = ""] = sent;
-    return sent.length === 1 && text.trim() !== "" && [...text].every(printable) && next.mode.kind === "busy";
+    return (
+      sent.length === 1 &&
+      text.trim() !== "" &&
+      [...text].every(printable) &&
+      next.mode.kind === "busy"
+    );
   },
 );
 
 const keysWait = every(
   "while tsh runs a line, keys never become a line or the end of tsh's input: they wait",
   ({ prev, msg, cmds }) =>
-    prev.mode.kind !== "busy" || msg.type !== "keys" || cmds.every((c) => c.type !== "line" && c.type !== "close"),
+    prev.mode.kind !== "busy" ||
+    msg.type !== "keys" ||
+    cmds.every((c) => c.type !== "line" && c.type !== "close"),
 );
 
 const interruptReaches = every(
@@ -1171,7 +1217,10 @@ const interruptReaches = every(
     }
 
     const ahead = next.mode.kind === "busy" ? next.mode.ahead : [];
-    return cmds.some((c) => c.type === "interrupt") && ahead.every((k) => typed.slice(at + 1).includes(k));
+    return (
+      cmds.some((c) => c.type === "interrupt") &&
+      ahead.every((k) => typed.slice(at + 1).includes(k))
+    );
   },
 );
 
@@ -1179,7 +1228,9 @@ const goneStaysGone = every(
   "once tsh is gone, the editor stays ended and sends tsh nothing more",
   ({ prev, next, cmds }) =>
     prev.mode.kind !== "ended" ||
-    (next.mode.kind === "ended" && toTsh(cmds).length === 0 && cmds.every((c) => c.type !== "keep")),
+    (next.mode.kind === "ended" &&
+      toTsh(cmds).length === 0 &&
+      cmds.every((c) => c.type !== "keep")),
 );
 
 const historyKept = every(
@@ -1221,15 +1272,18 @@ const readyBringsPrompt = fromTheEnd(
   },
 );
 
-const ctrlDEnds = fromTheEnd("Ctrl-D on an empty prompt ends tsh's input, and the editor with it", (machine, last) => {
-  if (last.mode.kind !== "prompt") {
-    return true;
-  }
+const ctrlDEnds = fromTheEnd(
+  "Ctrl-D on an empty prompt ends tsh's input, and the editor with it",
+  (machine, last) => {
+    if (last.mode.kind !== "prompt") {
+      return true;
+    }
 
-  // Ctrl-A then Ctrl-K: the whole line is cut, so the prompt is empty.
-  const { s, cmds } = press(machine, last, keys("\x01\x0b"), keys("\x04"));
-  return s.mode.kind === "ended" && cmds.some((c) => c.type === "close");
-});
+    // Ctrl-A then Ctrl-K: the whole line is cut, so the prompt is empty.
+    const { s, cmds } = press(machine, last, keys("\x01\x0b"), keys("\x04"));
+    return s.mode.kind === "ended" && cmds.some((c) => c.type === "close");
+  },
+);
 
 const MACHINE_LAWS = [
   screenShowsLine,
@@ -1277,14 +1331,18 @@ const MACHINE_PLANTS = {
     keys: (s, m) => {
       const [next, cmds] = realUpdate.keys(s, m);
       const blank = s.mode.kind === "prompt" && m.data === "\r" && lines(cmds).length === 0;
-      return blank ? [{ ...next, mode: { kind: "busy", ahead: [] } }, [...cmds, line({ text: "" })]] : [next, cmds];
+      return blank
+        ? [{ ...next, mode: { kind: "busy", ahead: [] } }, [...cmds, line({ text: "" })]]
+        : [next, cmds];
     },
   }),
   /** Keys typed while tsh runs are taken at a prompt at once. */
   noTypeAhead: plant({
     keys: (s, m) =>
       realUpdate.keys(
-        s.mode.kind === "busy" ? { ...s, mode: { kind: "prompt", line: { left: "", right: "" }, recall: null } } : s,
+        s.mode.kind === "busy"
+          ? { ...s, mode: { kind: "prompt", line: { left: "", right: "" }, recall: null } }
+          : s,
         m,
       ),
   }),
@@ -1297,7 +1355,11 @@ const MACHINE_PLANTS = {
   }),
   /** tsh being ready brings a prompt back after tsh is gone. */
   comesBack: plant({
-    ready: (s, m) => realUpdate.ready(s.mode.kind === "ended" ? { ...s, mode: { kind: "busy", ahead: [] } } : s, m),
+    ready: (s, m) =>
+      realUpdate.ready(
+        s.mode.kind === "ended" ? { ...s, mode: { kind: "busy", ahead: [] } } : s,
+        m,
+      ),
   }),
   /** A line run again is put at the end, and its older copy stays. */
   keepsCopies: plant({
@@ -1336,7 +1398,9 @@ describe("the line editor's laws", () => {
   });
 
   it("each law is seen to fail on a planted mistake", () => {
-    const caught = Object.fromEntries(Object.entries(MACHINE_PLANTS).map(([name, machine]) => [name, broken(machine)]));
+    const caught = Object.fromEntries(
+      Object.entries(MACHINE_PLANTS).map(([name, machine]) => [name, broken(machine)]),
+    );
     expect(caught).toEqual({
       backspaceDrawsNothing: [screenShowsLine.name],
       // With the plan's status, asked and talk in the lists, the screen law meets it again.
@@ -1350,6 +1414,8 @@ describe("the line editor's laws", () => {
       ctrlDDoesNothing: [ctrlDEnds.name],
     });
     // Every law is caught by at least one plant.
-    expect(MACHINE_LAWS.filter((law) => !Object.values(caught).flat().includes(law.name))).toEqual([]);
+    expect(MACHINE_LAWS.filter((law) => !Object.values(caught).flat().includes(law.name))).toEqual(
+      [],
+    );
   });
 });

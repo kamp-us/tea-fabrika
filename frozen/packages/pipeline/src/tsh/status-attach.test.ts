@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 // Status lines across a kill, as a person meets them: the real launcher
@@ -73,7 +74,10 @@ describe("status lines across a kill", () => {
     b.child.kill("SIGKILL");
     await b.exited;
 
-    expect(rowsOf(a.out())).toEqual(["      queue  #1 now, 2 waiting", "      build  #1 round 1: builder at work"]);
+    expect(rowsOf(a.out())).toEqual([
+      "      queue  #1 now, 2 waiting",
+      "      build  #1 round 1: builder at work",
+    ]);
     // Ticket 1 was built and dropped before the kill; nobody told 2 and 3 again, and the input is
     // closed. The build of 2 goes on from where it was kept: its builder cut off by the kill is run
     // again, as run 2 of the same round.

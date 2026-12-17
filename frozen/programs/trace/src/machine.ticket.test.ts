@@ -1,6 +1,7 @@
 import { foldEvents, stubCtxThrowingProxy } from "@demlik/tea/pbt";
 import type { JobTrace } from "@kampus/fabrika-old";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type TraceMsg, trace } from "./machine.ts";
 import { LANE_1, LANE_3, T117 } from "./t117.ts";
 
@@ -16,7 +17,11 @@ const after = (msgs: readonly TraceMsg[]): Model => foldEvents(trace, ctx, null,
 
 /** Ticket 117 shown with its facts read, then these Msgs. */
 const shown = (more: readonly TraceMsg[] = []): Model =>
-  after([{ type: "ticket", number: 117 }, { type: "facts", number: 117, timeline: T117.timeline }, ...more]);
+  after([
+    { type: "ticket", number: 117 },
+    { type: "facts", number: 117, timeline: T117.timeline },
+    ...more,
+  ]);
 
 /** A lane's record with nothing in it. */
 const record = (id: string): JobTrace => ({

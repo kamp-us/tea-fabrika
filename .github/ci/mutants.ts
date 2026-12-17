@@ -7,9 +7,11 @@
 //
 //   MUTATE=<file:from-to,...> node .github/ci/mutants.ts
 import { fileURLToPath } from "node:url";
+
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Instrumenter } from "@stryker-mutator/instrumenter";
 import { Config, Effect, FileSystem, Path, type PlatformError, Schema } from "effect";
+
 import { readEnv, stepFiles } from "./step-env.ts";
 
 /** One `--mutate` entry as the workflow writes it: a file and its changed lines, counted from 1. */
@@ -66,15 +68,19 @@ const quiet: ConstructorParameters<typeof Instrumenter>[0] = {
 const DEFAULTS = { plugins: null, excludedMutations: [], ignorers: [] };
 
 /** The instrumenter threw: most often a file it cannot parse. */
-class Uninstrumented extends Schema.TaggedError<Uninstrumented, { readonly brand: unique symbol }>()("Uninstrumented", {
+class Uninstrumented extends Schema.TaggedError<
+  Uninstrumented,
+  { readonly brand: unique symbol }
+>()("Uninstrumented", {
   cause: Schema.Unknown,
 }) {}
 
 /** The first line of why a file could not be read or parsed, for one summary line. */
 const firstLine = (error: PlatformError.PlatformError | Uninstrumented) =>
-  (error._tag === "Uninstrumented" && error.cause instanceof Error ? error.cause.message : error.message).split(
-    "\n",
-  )[0] ?? "";
+  (error._tag === "Uninstrumented" && error.cause instanceof Error
+    ? error.cause.message
+    : error.message
+  ).split("\n")[0] ?? "";
 
 /** One instrument call per file, so one bad file cannot hide the answer for the others. */
 const answer = Effect.fnUntraced(function* (
@@ -139,18 +145,25 @@ export const keep = Effect.fnUntraced(function* (
     answers.set(file, yield* answer(root, file, ranges));
   }
 
-  const none = ({ range }: (typeof parsed)[number]) => range !== undefined && answers.get(range.file)?._tag === "none";
+  const none = ({ range }: (typeof parsed)[number]) =>
+    range !== undefined && answers.get(range.file)?._tag === "none";
 
   return {
     kept: parsed.filter((each) => !none(each)).map((each) => each.entry),
     dropped: parsed.filter(none).map((each) => each.entry),
-    unread: [...answers].flatMap(([file, found]) => (found._tag === "unread" ? [{ file, reason: found.reason }] : [])),
+    unread: [...answers].flatMap(([file, found]) =>
+      found._tag === "unread" ? [{ file, reason: found.reason }] : [],
+    ),
   };
 });
 
 /** The step: `mutate=<kept>` to the output file, and to the summary a line for each file left out or passed unread. */
 export const run = Effect.fnUntraced(function* (
-  env: { readonly mutate: string; readonly output?: string | undefined; readonly summary?: string | undefined },
+  env: {
+    readonly mutate: string;
+    readonly output?: string | undefined;
+    readonly summary?: string | undefined;
+  },
   root: string,
 ): Effect.fn.Return<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
@@ -162,8 +175,12 @@ export const run = Effect.fnUntraced(function* (
   const dropped = [...new Set(found.dropped.flatMap((entry) => rangeOf(entry)?.file ?? []))];
 
   const lines = [
-    ...dropped.map((file) => `- \`${file}\`: no mutant on its changed lines, so its tests did not run.`),
-    ...found.unread.map(({ file, reason }) => `- \`${file}\`: could not be read here, so Stryker gets it: ${reason}`),
+    ...dropped.map(
+      (file) => `- \`${file}\`: no mutant on its changed lines, so its tests did not run.`,
+    ),
+    ...found.unread.map(
+      ({ file, reason }) => `- \`${file}\`: could not be read here, so Stryker gets it: ${reason}`,
+    ),
     ...(found.kept.length === 0 ? ["No changed line makes a mutant, so no mutants ran."] : []),
   ];
 
@@ -172,7 +189,9 @@ export const run = Effect.fnUntraced(function* (
   }
 
   if (env.summary !== undefined && lines.length > 0) {
-    yield* fs.writeFileString(env.summary, lines.map((line) => `${line}\n`).join(""), { flag: "a" });
+    yield* fs.writeFileString(env.summary, lines.map((line) => `${line}\n`).join(""), {
+      flag: "a",
+    });
   }
 });
 
@@ -181,6 +200,8 @@ if (import.meta.main) {
   const env = readEnv(Config.all({ mutate: Config.String("MUTATE"), ...stepFiles }));
 
   NodeRuntime.runMain(
-    run(env, fileURLToPath(new URL("../../", import.meta.url))).pipe(Effect.provide(NodeServices.layer)),
+    run(env, fileURLToPath(new URL("../../", import.meta.url))).pipe(
+      Effect.provide(NodeServices.layer),
+    ),
   );
 }

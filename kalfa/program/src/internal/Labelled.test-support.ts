@@ -1,4 +1,5 @@
 import type { Stream } from "effect";
+
 import type { Journal } from "../Journal.ts";
 import type { Program } from "../Program.ts";
 import type * as State from "../State.ts";
@@ -15,7 +16,11 @@ export const labelled: <Name extends string, Args, In, Out, E, R, I>(
   ...args: [Args] extends [never] ? [] : [args: Args]
 ) => <E2, R2>(
   input: Stream.Stream<In | Delivery<In>, E2, R2>,
-) => Stream.Stream<Labelled<Out>, E2 | InitError<I>, Exclude<R, State.Any | State.Write> | R2 | Journal> =
+) => Stream.Stream<
+  Labelled<Out>,
+  E2 | InitError<I>,
+  Exclude<R, State.Any | State.Write> | R2 | Journal
+> =
   (program: object, ...args: ReadonlyArray<unknown>) =>
   (input: Stream.Stream<unknown, unknown, unknown>): any => {
     const parts = partsOf(program);

@@ -9,6 +9,7 @@
 // `followRestart` ends the tile's process as crashed and starts its successor through it.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
 import { checklistWindow } from "@kampus/checklist/window";
 import { Id } from "@kampus/libfabrika";
@@ -96,15 +97,22 @@ export type Backend = {
  * What a client last showed when a wait ran out: its link's state, its hello exchange's state and
  * the tag of each row it wrote, in order. A refused hello then reads as a refusal, not a timeout.
  */
-const Last = Schema.Struct({ link: Schema.String, handshake: Schema.String, rows: Schema.Array(Schema.String) });
+const Last = Schema.Struct({
+  link: Schema.String,
+  handshake: Schema.String,
+  rows: Schema.Array(Schema.String),
+});
 
 type Last = typeof Last.Type;
 
 /** The suite's own failure: a wait that ran out, named by what it waited for, and what it last saw. */
-export class SuiteError extends Schema.TaggedError<SuiteError, { readonly brand: unique symbol }>()("SuiteError", {
-  waited: Schema.String,
-  last: Schema.optionalKey(Last),
-}) {}
+export class SuiteError extends Schema.TaggedError<SuiteError, { readonly brand: unique symbol }>()(
+  "SuiteError",
+  {
+    waited: Schema.String,
+    last: Schema.optionalKey(Last),
+  },
+) {}
 
 /** Polls `check` every 250 ms for at most 60 s, then fails with what `last` reads. */
 const until = (label: string, check: Effect.Effect<boolean>, last?: Effect.Effect<Last>) =>
@@ -117,7 +125,10 @@ const until = (label: string, check: Effect.Effect<boolean>, last?: Effect.Effec
       yield* Effect.sleep("250 millis");
     }
 
-    return yield* SuiteError.make({ waited: label, ...(last === undefined ? {} : { last: yield* last }) });
+    return yield* SuiteError.make({
+      waited: label,
+      ...(last === undefined ? {} : { last: yield* last }),
+    });
   });
 
 /** The one round trip: dial, wait, grant, sign the hello, ping in text, open, submit, read back. */
@@ -165,7 +176,12 @@ export const headlessBackend = (dev: Dev, key: Identity) =>
     const own = yield* Scope.make();
     yield* Effect.addFinalizer(() => Scope.close(own, Exit.void));
 
-    const booting = yield* Headless.start({ tiles: TILES, window, origin: dev.url, build: "p18-headless" }).pipe(
+    const booting = yield* Headless.start({
+      tiles: TILES,
+      window,
+      origin: dev.url,
+      build: "p18-headless",
+    }).pipe(
       Effect.provide(
         Layer.mergeAll(
           Layer.succeed(ClientKey, {
@@ -173,7 +189,9 @@ export const headlessBackend = (dev: Dev, key: Identity) =>
             claimPersist: Effect.succeed(false),
             persist: Effect.succeed(true),
           }),
-          Layer.succeed(ClientRows, { put: (row: ClientRow) => Effect.sync(() => void rows.push(row)) }),
+          Layer.succeed(ClientRows, {
+            put: (row: ClientRow) => Effect.sync(() => void rows.push(row)),
+          }),
           Id.Generator.layer,
         ),
       ),
@@ -241,10 +259,14 @@ export const headlessBackend = (dev: Dev, key: Identity) =>
           .pipe(Effect.orDie),
       shown: Effect.map(state, (s) => {
         const pid = s.tiles[0]?.last;
-        const view = pid !== null && pid !== undefined && pid !== "" ? s.client.views[pid]?.view : undefined;
+        const view =
+          pid !== null && pid !== undefined && pid !== "" ? s.client.views[pid]?.view : undefined;
         const data = Option.getOrUndefined(Schema.decodeOption(checklistWindow.data)(view));
 
-        return Arr.map(data?.items ?? [], (i) => ({ name: i.name, checked: i.state === "checked" }));
+        return Arr.map(data?.items ?? [], (i) => ({
+          name: i.name,
+          checked: i.state === "checked",
+        }));
       }),
       dials: count,
       last: showing,
@@ -315,7 +337,8 @@ const read = (body: unknown): typeof Body.Type =>
   Option.getOrElse(Schema.decodeUnknownOption(Body)(body), () => NO_BODY);
 
 /** The name of the letter an entry's body carries, if it carries one. */
-const named = (body: unknown): unknown => Option.getOrUndefined(Schema.decodeUnknownOption(Letter)(read(body).m))?.name;
+const named = (body: unknown): unknown =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Letter)(read(body).m))?.name;
 
 /** The client a watch's body is for, if it names one. */
 const watcher = (body: unknown): unknown =>
@@ -429,7 +452,9 @@ export const followRestart = (h: Home, s: Served, backend: Backend) =>
       return yield* SuiteError.make({ waited: `${backend.name}: a live ${PROCESS}` });
     }
 
-    yield* invoke("exit", () => s.control.exit(first, ExitReason.cases.crashed.make({ phase: "step" }), s.from()));
+    yield* invoke("exit", () =>
+      s.control.exit(first, ExitReason.cases.crashed.make({ phase: "step" }), s.from()),
+    );
     yield* until(
       `${backend.name}: the tile says Ended (crashed)`,
       Effect.map(backend.state, (words) => words === "Ended (crashed)"),
@@ -477,7 +502,10 @@ export const followRestart = (h: Home, s: Served, backend: Backend) =>
     );
 
     const sent = Arr.filter(yield* s.facts(`${PROCESS}/inbox`), (f) => named(f.body) === "milk");
-    const watches = Arr.filter(yield* s.facts("processes"), (f) => f._tag === "monitored" && watcher(f.body) === tab);
+    const watches = Arr.filter(
+      yield* s.facts("processes"),
+      (f) => f._tag === "monitored" && watcher(f.body) === tab,
+    );
 
     yield* backend.close;
 

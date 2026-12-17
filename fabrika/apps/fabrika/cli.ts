@@ -9,7 +9,9 @@ import { Digest } from "effect/crypto";
 
 const VERSION = "0.0.0";
 
-const fabrika = Command.make("fabrika").pipe(Command.withSubcommands([Settings.make({ version: VERSION })]));
+const fabrika = Command.make("fabrika").pipe(
+  Command.withSubcommands([Settings.make({ version: VERSION })]),
+);
 
 NodeRuntime.runMain(
   Command.run(fabrika, { version: VERSION }).pipe(

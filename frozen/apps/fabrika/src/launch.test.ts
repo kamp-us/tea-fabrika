@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Effect, Exit } from "effect";
 import fc from "fast-check";
 import { describe, expect, expectTypeOf, it } from "vitest";
+
 import app from "../package.json" with { type: "json" };
 import { pathsOf } from "./host/socket.ts";
 import type { hidden } from "./launch.ts";
@@ -81,7 +83,11 @@ const shortHome = fc.string({ minLength: 1, maxLength: 24 }).map((tail) => `/tmp
  * Any home a caller could pass: a short one, the empty one (launchOf reads it as the owner's), or
  * any bytes up to past the socket's limit.
  */
-const someHome = fc.oneof(shortHome, fc.constant(""), fc.string({ unit: "binary", maxLength: 140 }));
+const someHome = fc.oneof(
+  shortHome,
+  fc.constant(""),
+  fc.string({ unit: "binary", maxLength: 140 }),
+);
 
 describe("quietEnv", () => {
   // An ok env is a quiet start on that home, never foreground and never the owner's; a home it
@@ -91,7 +97,10 @@ describe("quietEnv", () => {
     fc.assert(
       fc.property(parentEnv, someHome, (parent, home) => {
         const made = quietEnv(parent, home);
-        expect(made.kind === "ok" ? launchOf(made.env) : { kind: "quiet", home }).toEqual({ kind: "quiet", home });
+        expect(made.kind === "ok" ? launchOf(made.env) : { kind: "quiet", home }).toEqual({
+          kind: "quiet",
+          home,
+        });
       }),
       { ...runs, examples: [[{ FABRIKA_FOREGROUND: "1" }, ""]] },
     );
@@ -101,7 +110,8 @@ describe("quietEnv", () => {
     fc.assert(
       fc.property(parentEnv, shortHome, (parent, home) => {
         const kept = Object.entries(parent).filter(
-          ([name, value]) => value !== undefined && name !== "FABRIKA_FOREGROUND" && name !== "FABRIKA_HOME",
+          ([name, value]) =>
+            value !== undefined && name !== "FABRIKA_FOREGROUND" && name !== "FABRIKA_HOME",
         );
         expect(quietEnv(parent, home)).toEqual({
           kind: "ok",
@@ -118,10 +128,14 @@ describe("quietEnv", () => {
     fc.string({ unit: "binary", minLength: 1, maxLength: 140 }),
     fc.string({ unit: "binary-ascii", minLength: 88, maxLength: 98 }),
     fc
-      .tuple(fc.string({ unit: "grapheme-ascii", minLength: 86, maxLength: 96 }), fc.constantFrom("/", "//", "/."))
+      .tuple(
+        fc.string({ unit: "grapheme-ascii", minLength: 86, maxLength: 96 }),
+        fc.constantFrom("/", "//", "/."),
+      )
       .map(([head, tail]) => `${head}${tail}`),
   );
-  const pathsDie = (home: string) => Exit.isFailure(Effect.runSyncExit(Effect.provide(pathsOf(home), NodePath.layer)));
+  const pathsDie = (home: string) =>
+    Exit.isFailure(Effect.runSyncExit(Effect.provide(pathsOf(home), NodePath.layer)));
 
   it("says long exactly when pathsOf would die on the home: the two agree on every home", () => {
     fc.assert(
@@ -145,7 +159,10 @@ const area = fc.record({
 /** A size no bigger than the area it is drawn for. */
 const fitting = area.chain((at) =>
   fc
-    .record({ width: fc.integer({ min: 1, max: at.width }), height: fc.integer({ min: 1, max: at.height }) })
+    .record({
+      width: fc.integer({ min: 1, max: at.width }),
+      height: fc.integer({ min: 1, max: at.height }),
+    })
     .map((size) => ({ area: at, size })),
 );
 
@@ -156,7 +173,9 @@ const larger = area.chain((at) =>
     const tall = side !== "width";
     return fc
       .record({
-        width: wide ? fc.integer({ min: at.width + 1, max: at.width + 4000 }) : fc.integer({ min: 1, max: at.width }),
+        width: wide
+          ? fc.integer({ min: at.width + 1, max: at.width + 4000 })
+          : fc.integer({ min: 1, max: at.width }),
         height: tall
           ? fc.integer({ min: at.height + 1, max: at.height + 4000 })
           : fc.integer({ min: 1, max: at.height }),
@@ -170,7 +189,12 @@ describe("corner", () => {
     fc.assert(
       fc.property(fitting, ({ area: at, size }) => {
         const { x, y } = corner(at, size);
-        expect({ left: x >= at.x, top: y >= at.y, right: x + size.width, bottom: y + size.height }).toEqual({
+        expect({
+          left: x >= at.x,
+          top: y >= at.y,
+          right: x + size.width,
+          bottom: y + size.height,
+        }).toEqual({
           left: true,
           top: true,
           right: at.x + at.width,

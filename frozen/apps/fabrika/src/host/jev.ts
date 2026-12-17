@@ -22,7 +22,9 @@ export const JEV_KEY_FILE = "jev.key";
 export const HOST_CAP: Cap = { calls: 2_000, usd: 0.25 };
 
 /** Jev, when the home holds a key; nothing, when it does not. */
-export const hostJev = (home: string): Layer.Layer<never, never, FileSystem.FileSystem | Path.Path> =>
+export const hostJev = (
+  home: string,
+): Layer.Layer<never, never, FileSystem.FileSystem | Path.Path> =>
   Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

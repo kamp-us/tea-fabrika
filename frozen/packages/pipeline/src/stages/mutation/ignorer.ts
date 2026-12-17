@@ -63,7 +63,11 @@ function why(call: Path): "error text" | "log text" | undefined {
     }
   }
 
-  if (callee.type === "MemberExpression" && callee.object?.type === "Identifier" && callee.object.name === "console") {
+  if (
+    callee.type === "MemberExpression" &&
+    callee.object?.type === "Identifier" &&
+    callee.object.name === "console"
+  ) {
     return "log text";
   }
 

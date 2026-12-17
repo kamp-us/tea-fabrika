@@ -4,9 +4,11 @@
 // base64url, hex, and a byte string's numbers), in every place a value can land: a span's name, attributes, events and end, a log line, a refusal as text, as JSON, as a cause and as `inspect` shows it,
 // and each property of a project and of a key. A scenario may supplement this, never replace it.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Option, Predicate, Result, type Tracer } from "effect";
 import { Base64, Base64Url } from "effect/encoding";
+
 import * as Change from "./Change.ts";
 import {
   agentFor,
@@ -59,7 +61,13 @@ import * as SignIn from "./SignIn.ts";
  * that names an id used before (`AgentKnown`) and one that names a name in use (`NameTaken`). */
 const PROBE_MOVES: ReadonlyArray<Move> = [
   { _: "grant", signer: N.D, target: 310, kind: "agent", agent: agentFor(N.R2) },
-  { _: "grant", signer: N.D, target: 311, kind: "agent", agent: { id: agentFor(311).id, name: agentFor(N.A).name } },
+  {
+    _: "grant",
+    signer: N.D,
+    target: 311,
+    kind: "agent",
+    agent: { id: agentFor(311).id, name: agentFor(N.A).name },
+  },
   { _: "grant", signer: N.D, target: 300, kind: "window" },
   { _: "grant", signer: N.L, target: 301, kind: "human" },
   { _: "revoke", signer: N.L, target: N.W },
@@ -96,7 +104,12 @@ const signFlows = (scene: Scene) => {
 };
 
 /** Everything `inspect` can show, on one line, so a byte string prints its numbers with `, ` between. */
-const WHOLE = { depth: null, showHidden: true, breakLength: Infinity, maxArrayLength: null } as const;
+const WHOLE = {
+  depth: null,
+  showHidden: true,
+  breakLength: Infinity,
+  maxArrayLength: null,
+} as const;
 
 /**
  * How a span ended, as an exporter would say it: the failure's cause when it failed, and nothing of a value it succeeded with, since the native span keeps the exit
@@ -111,7 +124,9 @@ const ending = (span: Tracer.Span): string => {
 
   const exit = status.exit;
 
-  return Exit.isFailure(exit) ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}` : "ended";
+  return Exit.isFailure(exit)
+    ? `${Cause.pretty(exit.cause)}\n${inspect(exit.cause, WHOLE)}`
+    : "ended";
 };
 
 /** The text a span holds: its name, its attributes, its events and how it ended. */
@@ -153,7 +168,10 @@ const displays = (thing: object): ReadonlyArray<string> => [
 ];
 
 /** The needles that some text holds, cut short so a report never prints a secret in full. */
-const showsAny = (texts: ReadonlyArray<string>, needles: ReadonlyArray<string>): ReadonlyArray<string> => {
+const showsAny = (
+  texts: ReadonlyArray<string>,
+  needles: ReadonlyArray<string>,
+): ReadonlyArray<string> => {
   // One text, joined by a NUL no needle holds, so each needle is looked for once. White space is left out of both sides: `inspect` pads the numbers of a byte string into columns.
   const squeeze = (text: string): string => text.replaceAll(/\s+/gu, "");
   const all = squeeze(texts.join("\u0000"));
@@ -213,14 +231,21 @@ it.effect.prop(
       let taken = 0;
 
       for (const signed of probes) {
-        const { exit, spans, logs } = yield* watched(Effect.sync(() => fixture.project.apply(kept(signed))));
+        const { exit, spans, logs } = yield* watched(
+          Effect.sync(() => fixture.project.apply(kept(signed))),
+        );
 
         printed.push(...spans.map(spanText), ...logs);
 
         if (Exit.isSuccess(exit) && Result.isFailure(exit.value)) {
           const error = exit.value.failure;
           refusals += 1;
-          printed.push(...displays(error), error.message, Cause.pretty(Cause.fail(error)), error.reason);
+          printed.push(
+            ...displays(error),
+            error.message,
+            Cause.pretty(Cause.fail(error)),
+            error.reason,
+          );
         }
 
         if (Exit.isSuccess(exit) && Result.isSuccess(exit.value)) {
@@ -236,14 +261,20 @@ it.effect.prop(
       }
 
       // The project as it stands, and each of its keys.
-      printed.push(...displays(fixture.project), ...fixture.project.keys.flatMap((key) => displays(key)));
+      printed.push(
+        ...displays(fixture.project),
+        ...fixture.project.keys.flatMap((key) => displays(key)),
+      );
 
       expect(GRANT_KINDS.length, "the five kinds a grant takes").toBe(5);
       expect(refusals, "the generator reaches the refusals").toBeGreaterThanOrEqual(12);
       expect(taken, "and the changes that are taken").toBeGreaterThanOrEqual(3);
       expect(printed.length > 100, "a flow printed what the law looks through").toBe(true);
 
-      expect(showsAny([...printed, ...signedPrinted], secretNeedles), "no private key, anywhere").toEqual([]);
+      expect(
+        showsAny([...printed, ...signedPrinted], secretNeedles),
+        "no private key, anywhere",
+      ).toEqual([]);
       expect(showsAny(printed, signatureNeedles), "no signature, outside a Signed").toEqual([]);
       expect(showsAny(printed, bodyNeedles), "no signed text, outside a Signed").toEqual([]);
     }),
@@ -316,7 +347,9 @@ it.effect.prop(
       );
 
       printed.push(...[...kept, ...broken].map(spanText));
-      outcomes.resent = kept.filter((span) => span.attributes.get("kalfa.identity.answer") === "resent").length;
+      outcomes.resent = kept.filter(
+        (span) => span.attributes.get("kalfa.identity.answer") === "resent",
+      ).length;
 
       expect(outcomes.kept, "values are kept and resent").toBeGreaterThan(fixture.signed.length);
       expect(outcomes.resent, "a value is resent").toBeGreaterThanOrEqual(1);
@@ -344,13 +377,22 @@ it.effect.prop(
       // The prove flows: one that signs, one whose signer fails with its own error.
       const proving = yield* watched(SignIn.prove(ctx.project, challenge, signer));
       const failing = yield* watched(
-        SignIn.prove(ctx.project, challenge, failingSigner(signer.key, new Refused({ reason: "offline" }))),
+        SignIn.prove(
+          ctx.project,
+          challenge,
+          failingSigner(signer.key, new Refused({ reason: "offline" })),
+        ),
       );
 
       expect(Exit.isSuccess(proving.exit), "the prove flow proves").toBe(true);
       expect(Exit.isFailure(failing.exit), "the failing flow fails").toBe(true);
 
-      printed.push(...proving.spans.map(spanText), ...proving.logs, ...failing.spans.map(spanText), ...failing.logs);
+      printed.push(
+        ...proving.spans.map(spanText),
+        ...proving.logs,
+        ...failing.spans.map(spanText),
+        ...failing.logs,
+      );
 
       if (Exit.isFailure(failing.exit)) {
         printed.push(Cause.pretty(failing.exit.cause), inspect(failing.exit.cause, WHOLE));
@@ -363,14 +405,22 @@ it.effect.prop(
         ...Object.values(CLASSES)
           .flat()
           .map((n) => validProof(ctx.world(n), ctx.project, challenge)),
-        ...BAD_SIGNATURES.map((how) => badProof(ctx, how, ctx.world(N.Z), signer, challenge, otherChallenge)),
-        ...BAD_SIGNATURES.map((how) => badProof(ctx, how, ctx.world(N.H), signer, challenge, otherChallenge)),
-        ...WRONG_LENGTHS.map((length) => wrongLength(ctx.world(N.C), ctx.project, challenge, length)),
+        ...BAD_SIGNATURES.map((how) =>
+          badProof(ctx, how, ctx.world(N.Z), signer, challenge, otherChallenge),
+        ),
+        ...BAD_SIGNATURES.map((how) =>
+          badProof(ctx, how, ctx.world(N.H), signer, challenge, otherChallenge),
+        ),
+        ...WRONG_LENGTHS.map((length) =>
+          wrongLength(ctx.world(N.C), ctx.project, challenge, length),
+        ),
       ];
       const seen = new Set<string>();
 
       for (const proof of proofs) {
-        const { exit, spans, logs } = yield* watched(Effect.sync(() => SignIn.check(project, proof, challenge)));
+        const { exit, spans, logs } = yield* watched(
+          Effect.sync(() => SignIn.check(project, proof, challenge)),
+        );
 
         printed.push(...spans.map(spanText), ...logs);
 
@@ -382,16 +432,19 @@ it.effect.prop(
             printed.push(...displays(result.success), ...Object.values(result.success).map(String));
           } else {
             seen.add(result.failure._tag);
-            printed.push(...displays(result.failure), result.failure.message, Cause.pretty(Cause.fail(result.failure)));
+            printed.push(
+              ...displays(result.failure),
+              result.failure.message,
+              Cause.pretty(Cause.fail(result.failure)),
+            );
           }
         }
       }
 
-      expect([...seen].toSorted(), "the flows reach a sender, an unknown key and a refusal").toEqual([
-        "SignInRefused",
-        "UnknownKey",
-        "sender",
-      ]);
+      expect(
+        [...seen].toSorted(),
+        "the flows reach a sender, an unknown key and a refusal",
+      ).toEqual(["SignInRefused", "UnknownKey", "sender"]);
 
       const texts = [challenge, otherChallenge].flatMap((each) => [
         signInText(ctx.project, each),
@@ -413,7 +466,10 @@ it.effect.prop(
         ),
         "no signature",
       ).toEqual([]);
-      expect(showsAny(printed, texts.flatMap(textForms)), "no sign-in text and no challenge").toEqual([]);
+      expect(
+        showsAny(printed, texts.flatMap(textForms)),
+        "no sign-in text and no challenge",
+      ).toEqual([]);
     }),
   { arbitrary: { runs: 50, seed: SEED } },
 );
@@ -453,10 +509,18 @@ it.effect.prop(
         const flows = [
           yield* watched(Signed.accept(answer, device, inviteKey)),
           yield* watched(
-            Signed.accept(answer, failingSigner(device.key, new Refused({ reason: "locked" })), inviteKey),
+            Signed.accept(
+              answer,
+              failingSigner(device.key, new Refused({ reason: "locked" })),
+              inviteKey,
+            ),
           ),
           yield* watched(
-            Signed.accept(answer, device, failingSigner(inviteKey.key, new Refused({ reason: "offline" }))),
+            Signed.accept(
+              answer,
+              device,
+              failingSigner(inviteKey.key, new Refused({ reason: "offline" })),
+            ),
           ),
         ];
 
@@ -493,7 +557,12 @@ it.effect.prop(
         if (Exit.isSuccess(exit) && Result.isFailure(exit.value)) {
           const error = exit.value.failure;
           refusals += 1;
-          printed.push(...displays(error), error.message, Cause.pretty(Cause.fail(error)), error.reason);
+          printed.push(
+            ...displays(error),
+            error.message,
+            Cause.pretty(Cause.fail(error)),
+            error.reason,
+          );
         }
 
         expect(probeAnswer(probe), `${probe.cls} ${probe.note}`).toBe(probe.reason);
@@ -513,7 +582,9 @@ it.effect.prop(
       );
 
       expect(refusals, "every probe is refused").toBe(probes.length);
-      expect(signatures.length, "the flows carried invite signatures").toBeGreaterThan(probes.length / 2);
+      expect(signatures.length, "the flows carried invite signatures").toBeGreaterThan(
+        probes.length / 2,
+      );
       expect(
         showsAny(
           printed,

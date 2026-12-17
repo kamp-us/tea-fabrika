@@ -45,42 +45,45 @@ a playhead.
 ```ts
 // src/machine.ts
 type Read =
-	| {at: "waiting"}
-	| {at: "reading"; id: TraceId}
-	| {at: "read"; trace: JobTrace; now: number | null} // now: the latest tick, while the job runs
-	| {at: "unread"; id: TraceId; why: string};
+  | { at: "waiting" }
+  | { at: "reading"; id: TraceId }
+  | { at: "read"; trace: JobTrace; now: number | null } // now: the latest tick, while the job runs
+  | { at: "unread"; id: TraceId; why: string };
 
 type Facts =
-	| {at: "reading"; number: TicketNumber}
-	| {at: "read"; number: TicketNumber; timeline: Entry[]}
-	| {at: "unread"; number: TicketNumber; why: string};
+  | { at: "reading"; number: TicketNumber }
+  | { at: "read"; number: TicketNumber; timeline: Entry[] }
+  | { at: "unread"; number: TicketNumber; why: string };
 
 type Shows =
-	| {kind: "job"; read: Read}
-	| {kind: "ticket"; facts: Facts; records: {id: TraceId; read: Read}[];
-	   at: number | null;   // the playhead: null is live
-	   now: number | null};
+  | { kind: "job"; read: Read }
+  | {
+      kind: "ticket";
+      facts: Facts;
+      records: { id: TraceId; read: Read }[];
+      at: number | null; // the playhead: null is live
+      now: number | null;
+    };
 
-type Model = {shows: Shows; open: RowKey[]; chosen: RowKey | null};
+type Model = { shows: Shows; open: RowKey[]; chosen: RowKey | null };
 
 type TraceMsg =
-	| {type: "look"; id: string}           // follow a record: its own job's, or the flag's, then each id on `id`
-	| {type: "got"; trace: JobTrace}       // a record, read again after a write to it
-	| {type: "lost"; id: string; why: string} // it could not be read
-	| {type: "toggle"; row: string}        // open or close a row that groups others
-	| {type: "choose"; row: string | null} // show one row's detail; null closes it
-	| {type: "tick"; now: number}          // the time, while the job runs or a lane is open
-	| {type: "ticket"; number: number}     // show this ticket's lanes, live
-	| {type: "facts"; number: number; timeline: Entry[]} // its facts, read again
-	| {type: "unread"; number: number; why: string}      // they could not be read
-	| {type: "seek"; at: number | null}    // replay up to a time, or null for live
-	| {type: "step"; by: -1 | 1}           // the fact before or after the playhead
-	;
+  | { type: "look"; id: string } // follow a record: its own job's, or the flag's, then each id on `id`
+  | { type: "got"; trace: JobTrace } // a record, read again after a write to it
+  | { type: "lost"; id: string; why: string } // it could not be read
+  | { type: "toggle"; row: string } // open or close a row that groups others
+  | { type: "choose"; row: string | null } // show one row's detail; null closes it
+  | { type: "tick"; now: number } // the time, while the job runs or a lane is open
+  | { type: "ticket"; number: number } // show this ticket's lanes, live
+  | { type: "facts"; number: number; timeline: Entry[] } // its facts, read again
+  | { type: "unread"; number: number; why: string } // they could not be read
+  | { type: "seek"; at: number | null } // replay up to a time, or null for live
+  | { type: "step"; by: -1 | 1 }; // the fact before or after the playhead
 
 // No Cmd. A record and a ticket change on their own, so each is a Sub, as Elm's `Time.every` is:
-type FollowSub = Sub<"follow", {id: string} | {ids: string[]}>; // one record, or one per lane
-type TickSub = Sub<"tick", {id: string} | {number: number}>;
-type FactsSub = Sub<"facts", {number: number}>;
+type FollowSub = Sub<"follow", { id: string } | { ids: string[] }>; // one record, or one per lane
+type TickSub = Sub<"tick", { id: string } | { number: number }>;
+type FactsSub = Sub<"facts", { number: number }>;
 // followed(model): {id} while the job view reads or shows a record, null while waiting or unread
 // ticking(model): while the job shown has not ended, or while a lane is open and the playhead is live
 ```
@@ -135,16 +138,16 @@ follows is dropped, so a slow answer never replaces a newer pick.
 
 ## Its inputs and flags
 
-| Input | Takes | Why |
-|---|---|---|
-| `toggle` | `{row}` | The window opens or closes a row that groups others |
-| `choose` | `{row}`, or `{row: null}` | The window shows one row's detail, or none |
-| `seek` | `{at}`: a time in Unix ms, or `null` | The replay's playhead; `null` is live |
-| `step` | `{by: -1}` or `{by: 1}` | The fact stepper's ‹ and › |
-| `quit` | `null` | The window stops the run |
-| `id` | a trace id | A job's record to show: it replaces what shows |
-| `ticket` | a ticket number | A ticket to show: what `tracker`, `ticket` and `pipeline` send |
-| `any` | anything (`anyInput`) | Lets trace sit at the end of any line, as `pv` sits in a Unix pipe. What comes is let go unread |
+| Input    | Takes                                | Why                                                                                             |
+| -------- | ------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `toggle` | `{row}`                              | The window opens or closes a row that groups others                                             |
+| `choose` | `{row}`, or `{row: null}`            | The window shows one row's detail, or none                                                      |
+| `seek`   | `{at}`: a time in Unix ms, or `null` | The replay's playhead; `null` is live                                                           |
+| `step`   | `{by: -1}` or `{by: 1}`              | The fact stepper's ‹ and ›                                                                      |
+| `quit`   | `null`                               | The window stops the run                                                                        |
+| `id`     | a trace id                           | A job's record to show: it replaces what shows                                                  |
+| `ticket` | a ticket number                      | A ticket to show: what `tracker`, `ticket` and `pipeline` send                                  |
+| `any`    | anything (`anyInput`)                | Lets trace sit at the end of any line, as `pv` sits in a Unix pipe. What comes is let go unread |
 
 The flags are `id` (a trace id) and `ticket` (a ticket number). With neither, trace shows its own
 line's job until an id or a ticket comes in.
@@ -180,19 +183,19 @@ job   seq --to 3 | tally        the tsh line's span
 
 ## What's in it
 
-| Import | File | What it gives |
-|---|---|---|
-| `@tea-fabrika/trace` | `src/index.ts` | `trace`, the program: flags `id` and `ticket`, inputs `toggle`, `choose`, `seek`, `step`, `quit`, `id`, `ticket` and `any`, and the runners: `follow` over `Traces.watch`, `tick`, and `facts`, the poll over `Tickets.read`. Its view is `Shown`. |
-| | `src/machine.ts` | `trace`, the machine, and `followed` and `ticking`, the deps of its Subs. Pure. |
-| | `src/tree.ts` | `treeOf`, `nodesOf`, `groupsOf`, `findOf`: a job's record as rows. Pure. |
-| | `src/ticket.ts` | The ticket view's fold. `lanesOf`: the lanes from the facts up to a time. `stopsOf`: the times the stepper stops at. `childrenOf`: the spans under one step, from its lane's record, indexed once per record in a memo keyed on its spans, outside the Model. `summaryOf`: what a lane's line and the ticket's line say. Pure. |
-| | `src/ruler.ts` | `ticksOf`: the ruler's ticks, ranked, for both views. Rank 0 is 0 and rank 1's last tick, past half the axis; rank 1 is at most 4 ticks, rank 2 at most 8, rank 3 at most 16. The CSS shows rank 0 always, rank 1 from a 240px ruler, rank 2 from 480px and rank 3 from 960px, so each label has 60px; under 120px only rank 0's second label shows. Pure. |
-| | `src/view.ts` | `shownOf`: the rows open, placed in time, and the chosen row's detail, for either view. `changesOf`: a JSON Patch of two states. Pure. |
-| | `src/t117.ts` | A made-up ticket in ticket 117's shape, for the ticket view's tests: three lanes, a restart, three waits. Ids, times and tokens are made up. |
-| | `src/timelines.ts` | Generators of made-up ticket timelines for the ticket view's laws, each with what is true of it written down as it is made. |
-| `@tea-fabrika/trace/memory` | `src/memory.ts` | `memoryTraces(records)`: `Traces` over records in memory, for tests and shots. A watch reads once. |
-| `@tea-fabrika/trace/tally` | `src/tally.ts` | `TALLY_TRACE`, `TALLY_ID`: the `seq --to 3 \| tally` job, in the record's shape. |
-| `@tea-fabrika/trace/window` | `src/window.tsx` | `TraceWindow`: the waterfall, or the ticket's lanes, as a treegrid. |
+| Import                      | File               | What it gives                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@tea-fabrika/trace`        | `src/index.ts`     | `trace`, the program: flags `id` and `ticket`, inputs `toggle`, `choose`, `seek`, `step`, `quit`, `id`, `ticket` and `any`, and the runners: `follow` over `Traces.watch`, `tick`, and `facts`, the poll over `Tickets.read`. Its view is `Shown`.                                                                                                         |
+|                             | `src/machine.ts`   | `trace`, the machine, and `followed` and `ticking`, the deps of its Subs. Pure.                                                                                                                                                                                                                                                                            |
+|                             | `src/tree.ts`      | `treeOf`, `nodesOf`, `groupsOf`, `findOf`: a job's record as rows. Pure.                                                                                                                                                                                                                                                                                   |
+|                             | `src/ticket.ts`    | The ticket view's fold. `lanesOf`: the lanes from the facts up to a time. `stopsOf`: the times the stepper stops at. `childrenOf`: the spans under one step, from its lane's record, indexed once per record in a memo keyed on its spans, outside the Model. `summaryOf`: what a lane's line and the ticket's line say. Pure.                             |
+|                             | `src/ruler.ts`     | `ticksOf`: the ruler's ticks, ranked, for both views. Rank 0 is 0 and rank 1's last tick, past half the axis; rank 1 is at most 4 ticks, rank 2 at most 8, rank 3 at most 16. The CSS shows rank 0 always, rank 1 from a 240px ruler, rank 2 from 480px and rank 3 from 960px, so each label has 60px; under 120px only rank 0's second label shows. Pure. |
+|                             | `src/view.ts`      | `shownOf`: the rows open, placed in time, and the chosen row's detail, for either view. `changesOf`: a JSON Patch of two states. Pure.                                                                                                                                                                                                                     |
+|                             | `src/t117.ts`      | A made-up ticket in ticket 117's shape, for the ticket view's tests: three lanes, a restart, three waits. Ids, times and tokens are made up.                                                                                                                                                                                                               |
+|                             | `src/timelines.ts` | Generators of made-up ticket timelines for the ticket view's laws, each with what is true of it written down as it is made.                                                                                                                                                                                                                                |
+| `@tea-fabrika/trace/memory` | `src/memory.ts`    | `memoryTraces(records)`: `Traces` over records in memory, for tests and shots. A watch reads once.                                                                                                                                                                                                                                                         |
+| `@tea-fabrika/trace/tally`  | `src/tally.ts`     | `TALLY_TRACE`, `TALLY_ID`: the `seq --to 3 \| tally` job, in the record's shape.                                                                                                                                                                                                                                                                           |
+| `@tea-fabrika/trace/window` | `src/window.tsx`   | `TraceWindow`: the waterfall, or the ticket's lanes, as a treegrid.                                                                                                                                                                                                                                                                                        |
 
 ## The keyboard
 

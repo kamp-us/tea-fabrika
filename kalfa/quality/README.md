@@ -1,8 +1,10 @@
 # @kalfa/quality
 
-Our testing, linting and formatting tooling, one subpath per tool. So far two subpaths exist:
-`@kalfa/quality/vitest`, the test helpers, and `@kalfa/quality/oxlint`, the Effect lint rules. The package is private, imports no product code and no
-path into the repo (lint holds that), and reads every repo-specific value as data from its edge.
+Our testing, linting and formatting tooling, one subpath per tool: `@kalfa/quality/vitest`, the test helpers,
+`@kalfa/quality/oxlint`, the Effect lint rules, `@kalfa/quality/oxfmt`, the shared formatter settings, and
+`@kalfa/quality/tsconfig`, the TypeScript base every package extends. The package
+is private, imports no product code and no path into the repo (lint holds that), and reads every repo-specific value as
+data from its edge.
 
 ## Lint rules
 
@@ -18,8 +20,8 @@ ban `Context.Tag`, `Context.GenericTag` and `Effect.Service` because v4 has none
   "jsPlugins": ["@kalfa/quality/oxlint"],
   "rules": {
     "@kalfa/quality/no-promises": "error",
-    "@kalfa/quality/no-hand-tag": ["error", { "allow": ["src/ledger/Log.ts"] }]
-  }
+    "@kalfa/quality/no-hand-tag": ["error", { "allow": ["src/ledger/Log.ts"] }],
+  },
 }
 ```
 
@@ -34,19 +36,19 @@ would need a build to JavaScript first.
 
 ### The rules
 
-| Rule | What it refuses |
-|---|---|
-| `effect-functions` | a named function whose returned Effect is wrapped in `Effect.withSpan`: use `Effect.fn("name")` |
-| `no-cause-squash` | Effect's `Cause.squash`: read the typed failure with `findErrorOption` |
-| `no-context-tag` | `Context.Tag`, `Context.GenericTag` and `Effect.Service`, in values and types |
-| `no-data-taggederror` | `Data.TaggedError`, in values and types: an error is a `Schema.TaggedError` |
-| `no-effect-promise` | `Effect.promise` and any `Effect.tryPromise` that is not one plain `{ try, catch }` object |
-| `no-effect-run-outside-edge` | a call to any of Effect's run functions, a runtime's methods included |
-| `no-hand-tag` | a hand-written `_tag` key, type member or class field: Schema writes it |
-| `no-promises` | `async`, `await`, `new Promise`, `.then`, `import()` and Effect's own Promise calls |
-| `no-raw-try-catch` | a `try/catch` in a file that imports Effect |
-| `no-throw-in-effect-gen` | a `throw` inside `Effect.gen`, `Effect.fn` or `Effect.fn("name")` |
-| `no-type-assertions` | `as any`, `as unknown as T`, `as never as T` and `<T>x` |
+| Rule                         | What it refuses                                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- |
+| `effect-functions`           | a named function whose returned Effect is wrapped in `Effect.withSpan`: use `Effect.fn("name")` |
+| `no-cause-squash`            | Effect's `Cause.squash`: read the typed failure with `findErrorOption`                          |
+| `no-context-tag`             | `Context.Tag`, `Context.GenericTag` and `Effect.Service`, in values and types                   |
+| `no-data-taggederror`        | `Data.TaggedError`, in values and types: an error is a `Schema.TaggedError`                     |
+| `no-effect-promise`          | `Effect.promise` and any `Effect.tryPromise` that is not one plain `{ try, catch }` object      |
+| `no-effect-run-outside-edge` | a call to any of Effect's run functions, a runtime's methods included                           |
+| `no-hand-tag`                | a hand-written `_tag` key, type member or class field: Schema writes it                         |
+| `no-promises`                | `async`, `await`, `new Promise`, `.then`, `import()` and Effect's own Promise calls             |
+| `no-raw-try-catch`           | a `try/catch` in a file that imports Effect                                                     |
+| `no-throw-in-effect-gen`     | a `throw` inside `Effect.gen`, `Effect.fn` or `Effect.fn("name")`                               |
+| `no-type-assertions`         | `as any`, `as unknown as T`, `as never as T` and `<T>x`                                         |
 
 Each rule's file opens with what it refuses, what passes and what it misses.
 
@@ -67,11 +69,11 @@ rule's own name.
 `allow` lists the files the rule skips, as exact paths from where oxlint runs, with no leading `./` and no absolute path.
 The option is for a file that stores any fact and knows no cases, such as a log. With no option, no file is skipped.
 
-| Option | Taken |
-|---|---|
-| none, `["error"]` | yes: no file is skipped |
-| `["error", {}]`, `["error", { "allow": [] }]` | yes: no file is skipped |
-| `["error", { "allow": ["src/ledger/Log.ts"] }]` | yes: that file is skipped |
+| Option                                                                                                        | Taken                                    |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| none, `["error"]`                                                                                             | yes: no file is skipped                  |
+| `["error", {}]`, `["error", { "allow": [] }]`                                                                 | yes: no file is skipped                  |
+| `["error", { "allow": ["src/ledger/Log.ts"] }]`                                                               | yes: that file is skipped                |
 | `allow` that is not a list, an item that is not a string, an item that starts with `./` or `/`, any other key | no: the run fails before it reads a file |
 
 ### `no-promises` and the four spellings
@@ -101,14 +103,14 @@ These were tried against the installed version, and the laws lean on them. Oxlin
 
 ### Where the code is
 
-| File | Job |
-|---|---|
-| `src/oxlint/index.ts` | the plugin: its name and the eleven rules |
-| `src/oxlint/internal/Syntax.ts` | what the rules share: dotted names, plain calls, parentheses, imports, ancestors |
-| `src/oxlint/<rule>.ts` | one file per rule, named for it |
-| `src/oxlint/<rule>.test.ts` | each rule's laws, in process through `RuleTester` |
-| `src/oxlint/index.test.ts` | the plugin's own laws: its name and rules, and its neutral messages |
-| `src/oxlint/Tester.test-support.ts` | one `RuleTester`, a way to state a file as lines, and one firing line per rule |
+| File                                | Job                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `src/oxlint/index.ts`               | the plugin: its name and the eleven rules                                        |
+| `src/oxlint/internal/Syntax.ts`     | what the rules share: dotted names, plain calls, parentheses, imports, ancestors |
+| `src/oxlint/<rule>.ts`              | one file per rule, named for it                                                  |
+| `src/oxlint/<rule>.test.ts`         | each rule's laws, in process through `RuleTester`                                |
+| `src/oxlint/index.test.ts`          | the plugin's own laws: its name and rules, and its neutral messages              |
+| `src/oxlint/Tester.test-support.ts` | one `RuleTester`, a way to state a file as lines, and one firing line per rule   |
 
 ## Test helpers
 
@@ -155,19 +157,42 @@ fc.assert(property, { seed, numRuns: runsFor({ fast: 10, full: 100 }) });
   the connection when the scope closes. It is the one file that imports `node:sqlite`, so the root never loads it, and
   lint holds that too.
 
-| File | Job |
-|---|---|
-| `src/vitest/index.ts` | the root: the depth, `Recorder`, `Stub`, `base`, and `RunFolder` and `provided` |
-| `src/vitest/Depth.ts` | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
-| `src/vitest/Recorder.ts` | the call recorder |
-| `src/vitest/Stub.ts` | the platform-object stand-in |
-| `src/vitest/Base.ts` | `base`, the test base a package's Vitest config merges, and `integration`, its integration config |
-| `src/vitest/GlobalSetup.ts` | the base's global setup, in main Vitest: makes, provides and removes the run folder |
-| `src/vitest/RunFolder.ts` | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one |
-| `src/vitest/Setup.ts` | the base's setup file: a fresh home in the run folder, then the seed for both engines |
-| `src/vitest/Home.ts` | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept |
-| `src/vitest/Seed.ts` | the one seed both property engines draw from |
-| `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite` |
+| File                         | Job                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `src/vitest/index.ts`        | the root: the depth, `Recorder`, `Stub`, `base`, and `RunFolder` and `provided`                   |
+| `src/vitest/Depth.ts`        | `depth`, `runsFor`, `runsAt`, `decodeDepth`, `DEPTH_VARIABLE`; reads `KALFA_QUALITY_VITEST_DEPTH` |
+| `src/vitest/Recorder.ts`     | the call recorder                                                                                 |
+| `src/vitest/Stub.ts`         | the platform-object stand-in                                                                      |
+| `src/vitest/Base.ts`         | `base`, the test base a package's Vitest config merges, and `integration`, its integration config |
+| `src/vitest/GlobalSetup.ts`  | the base's global setup, in main Vitest: makes, provides and removes the run folder               |
+| `src/vitest/RunFolder.ts`    | `RunFolder`, the run folder's path, and `provided`, which throws `RunFolderMissing` without one   |
+| `src/vitest/Setup.ts`        | the base's setup file: a fresh home in the run folder, then the seed for both engines             |
+| `src/vitest/Home.ts`         | `freshHome`: a new empty `HOME`, and no XDG folder, with Playwright's browser folder kept         |
+| `src/vitest/Seed.ts`         | the one seed both property engines draw from                                                      |
+| `src/vitest/TestDatabase.ts` | the test database; the only file that imports `node:sqlite`                                       |
+
+## Formatter settings
+
+`@kalfa/quality/oxfmt` is the oxfmt configuration a repo's own `oxfmt.config.ts` spreads. It is oxfmt's own defaults
+(100 columns, Markdown, YAML, TOML and CSS formatted too) plus sorted imports, and it skips only vendored code, test
+fixtures and field rows (experiment results and tool-written `*-ledger.json` files). Oxfmt has no `extends`, so the
+repo's file imports it, and may add the paths only that repo has; this module names no package and no path. The root
+names no workspace package, so this repo re-exports it by path:
+
+```ts
+// oxfmt.config.ts
+export { default } from "./kalfa/quality/src/oxfmt/index.ts";
+```
+
+Its edit reruns this package's own tasks and no dependent's: `kalfa/quality/turbo.json` keeps `src/oxfmt/**` out of
+the hash its dependents read, and `pnpm lint` checks every file with the new settings, outside turbo.
+
+## TypeScript base
+
+`@kalfa/quality/tsconfig` is the base every package's `tsconfig.json` names in `extends`. It runs Effect's checks inside
+`tsc` at Effect's own default severities: a warning fails the typecheck, and a new finding is fixed in the code, never
+turned off. `allowedUnstableApis` names each unstable Effect module used on purpose. A package adds only an allow list of
+its own, such as `allowedExperimentalApis`, in a plugin entry of the same name; its other settings come from here.
 
 ## Boundary declarations
 

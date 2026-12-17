@@ -1,5 +1,6 @@
 import { Ledger, type Row, streams, type Writer, writerText } from "@kampus/fabrika-old";
 import { Context, Effect, Layer, Schema } from "effect";
+
 import { sha256 } from "../tickets/approval.ts";
 import {
   type CaseResult,
@@ -72,11 +73,14 @@ export const Why = Schema.Literals([
   "bad_fact",
 ]);
 
-export class ExperimentsFailed extends Schema.TaggedError<ExperimentsFailed>()("ExperimentsFailed", {
-  why: Why,
-  /** What went wrong, in words. */
-  says: Schema.String,
-}) {
+export class ExperimentsFailed extends Schema.TaggedError<ExperimentsFailed>()(
+  "ExperimentsFailed",
+  {
+    why: Why,
+    /** What went wrong, in words. */
+    says: Schema.String,
+  },
+) {
   /** Its words, so tsh prints `failed: no experiment 404`, not the error's tag. */
   override get message(): string {
     return this.says;
@@ -162,7 +166,9 @@ export const experimentsOnLedger = (writer: Writer): Layer.Layer<Experiments, ne
       /** One fact on experiment `n`'s inbox, under `id`. `true`: it was there already. */
       const send = (n: ExperimentId, id: string, fact: Fact): Call<boolean> =>
         Effect.gen(function* () {
-          const data = yield* encodeFact(fact).pipe(Effect.mapError((e) => failed("bad_fact", e.message)));
+          const data = yield* encodeFact(fact).pipe(
+            Effect.mapError((e) => failed("bad_fact", e.message)),
+          );
           const sent = yield* ledger.send(streams(experimentName(n)).inbox, id, {
             kind: fact.type,
             writer: by,
@@ -174,7 +180,8 @@ export const experimentsOnLedger = (writer: Writer): Layer.Layer<Experiments, ne
             LedgerUnreachable: (e) => Effect.fail(failed("unreachable", e.message)),
             Denied: (e) => Effect.fail(failed("refused", `the ledger refused ${e.stream}`)),
             Fenced: (e) => Effect.fail(failed("refused", `the ledger refused ${e.stream}`)),
-            UnknownName: () => Effect.fail(failed("no_experiment", `no experiment ${n} on the ledger`)),
+            UnknownName: () =>
+              Effect.fail(failed("no_experiment", `no experiment ${n} on the ledger`)),
           }),
         );
 
@@ -243,17 +250,24 @@ export const experimentsOnLedger = (writer: Writer): Layer.Layer<Experiments, ne
               ));
 
             if (record === undefined) {
-              return yield* Effect.fail(failed("bad_fact", `the start ${plan.key} on ${n} did not fold into a run`));
+              return yield* Effect.fail(
+                failed("bad_fact", `the start ${plan.key} on ${n} did not fold into a run`),
+              );
             }
 
             if (record.key !== plan.key) {
               return yield* Effect.fail(
-                failed("id_taken", `run key ${plan.key} makes ${run}, which run key ${record.key} has`),
+                failed(
+                  "id_taken",
+                  `run key ${plan.key} makes ${run}, which run key ${record.key} has`,
+                ),
               );
             }
 
             if (!RunRecord.startedWith(record, yield* keptPlan(plan))) {
-              return yield* Effect.fail(failed("key_reused", `run key ${plan.key} started ${run} with another plan`));
+              return yield* Effect.fail(
+                failed("key_reused", `run key ${plan.key} started ${run} with another plan`),
+              );
             }
 
             return run;

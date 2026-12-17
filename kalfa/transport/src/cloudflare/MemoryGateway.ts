@@ -9,6 +9,7 @@ import type * as cf from "@cloudflare/workers-types";
 import type { Scope } from "effect";
 import { Context, Duration, Effect, Fiber, Layer, LayerRef, Option, Predicate } from "effect";
 import { Socket } from "effect/socket";
+
 import * as MemorySocket from "../MemorySocket.ts";
 import { Gateway } from "./Gateway.ts";
 import { Hibernation } from "./Hibernation.ts";
@@ -67,7 +68,9 @@ class Accepted {
 
     for (const tag of tags) {
       if (distinct.size >= TAG_LIMIT) {
-        throw new RangeError(`a socket takes at most ${TAG_LIMIT} tags, and no entry after the last of them`);
+        throw new RangeError(
+          `a socket takes at most ${TAG_LIMIT} tags, and no entry after the last of them`,
+        );
       }
 
       if (encoder.encode(tag).length > TAG_BYTES) {
@@ -93,12 +96,17 @@ class Accepted {
 
   /** A clone of what is kept, or null when nothing is. */
   read(): unknown {
-    return Option.match(this.attachment, { onNone: () => null, onSome: (kept) => structuredClone(kept) });
+    return Option.match(this.attachment, {
+      onNone: () => null,
+      onSome: (kept) => structuredClone(kept),
+    });
   }
 }
 
 /** The socket the request being handled brought, which the platform gives to `fetch` and this gives to `Hibernation.upgrade`. */
-class Incoming extends Context.Service<Incoming, Accepted>()("@kalfa/transport/cloudflare/MemoryGateway.Incoming") {}
+class Incoming extends Context.Service<Incoming, Accepted>()(
+  "@kalfa/transport/cloudflare/MemoryGateway.Incoming",
+) {}
 
 /**
  * One client connecting, one socket accepted outside the gateway, a call of the gateway outside any socket event, the object sleeping, and a
@@ -114,9 +122,13 @@ export interface MemoryGateway {
   /** A socket accepted outside the gateway with no tags and no attachment of its own, as another part of the class would hold. */
   readonly stranger: Effect.Effect<Socket.Socket, never, Scope.Scope>;
   /** A socket accepted outside the gateway with the raw platform tags given and no attachment; tags the platform refuses make it die. */
-  readonly accept: (tags: ReadonlyArray<string>) => Effect.Effect<Socket.Socket, never, Scope.Scope>;
+  readonly accept: (
+    tags: ReadonlyArray<string>,
+  ) => Effect.Effect<Socket.Socket, never, Scope.Scope>;
   /** A call the class makes of its gateway outside any socket event (an alarm, an RPC method, a plain `fetch`), in the current wake. */
-  readonly call: <A, E, R>(use: (gateway: Gateway["Service"]) => Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly call: <A, E, R>(
+    use: (gateway: Gateway["Service"]) => Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
   /** The object sleeps: the gateway's Layer and all its memory are dropped, and built again on the next event. Sockets and attachments stay. */
   readonly sleep: Effect.Effect<void>;
   /** The platform reports the client's socket broken: the object gets an error event, and the client's end closes abnormally. Only this stand-in can say it. */
@@ -153,7 +165,10 @@ export const make = (
       Effect.flatMap(Gateway, use).pipe(Effect.provide(wake.get));
 
     /** A close or error event: once it has run, the platform no longer lists the socket. */
-    const lastEvent = (accepted: Accepted, use: (gateway: Gateway["Service"]) => Effect.Effect<void>) =>
+    const lastEvent = (
+      accepted: Accepted,
+      use: (gateway: Gateway["Service"]) => Effect.Effect<void>,
+    ) =>
       event(use).pipe(
         Effect.ensuring(
           Effect.sync(() => {
@@ -217,7 +232,11 @@ export const make = (
         // server's code and no reason, whatever the server sent. When the client's Close frame came first, it was that event, and this is
         // only the answer.
         if (!accepted.clientClosed) {
-          soon(lastEvent(accepted, (gateway) => gateway.webSocketClose(held(accepted), code, "", true)));
+          soon(
+            lastEvent(accepted, (gateway) =>
+              gateway.webSocketClose(held(accepted), code, "", true),
+            ),
+          );
         }
       },
       serializeAttachment: (value: unknown) => {
@@ -265,7 +284,9 @@ export const make = (
                 Effect.sync(() => {
                   accepted.clientClosed = true;
                 }),
-                lastEvent(accepted, (gateway) => gateway.webSocketClose(held(accepted), code, closeReason ?? "", true)),
+                lastEvent(accepted, (gateway) =>
+                  gateway.webSocketClose(held(accepted), code, closeReason ?? "", true),
+                ),
               ),
         ),
         Effect.orDie,
@@ -275,7 +296,9 @@ export const make = (
 
     const hibernation = Hibernation.of({
       upgrade: Effect.fn("transport.upgrade")(function* (tags) {
-        const accepted = yield* Effect.orDie(Effect.flatMap(Effect.serviceOption(Incoming), Effect.fromOption));
+        const accepted = yield* Effect.orDie(
+          Effect.flatMap(Effect.serviceOption(Incoming), Effect.fromOption),
+        );
 
         yield* take(accepted, tags);
 
@@ -293,9 +316,12 @@ export const make = (
         }),
     });
 
-    const wake = yield* LayerRef.make(Layer.provide(gateway, Layer.succeed(Hibernation, hibernation)), {
-      idleTimeToLive: Duration.infinity,
-    });
+    const wake = yield* LayerRef.make(
+      Layer.provide(gateway, Layer.succeed(Hibernation, hibernation)),
+      {
+        idleTimeToLive: Duration.infinity,
+      },
+    );
 
     const open = Effect.gen(function* () {
       const [client, server] = yield* MemorySocket.pair;
@@ -340,7 +366,9 @@ export const make = (
           accepted.closed = true;
           yield* Effect.orDie(accepted.write(new Socket.CloseEvent(1006, "")));
           yield* later(
-            lastEvent(accepted, (gateway) => gateway.webSocketError(held(accepted), new Error("the connection broke"))),
+            lastEvent(accepted, (gateway) =>
+              gateway.webSocketError(held(accepted), new Error("the connection broke")),
+            ),
           );
         }),
     };

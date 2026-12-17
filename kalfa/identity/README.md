@@ -22,13 +22,16 @@ random bytes, and `@scure/bip39` the English word list and its checksum; only `s
 import { Change, Project, Signed } from "@kalfa/identity";
 
 // A Signer is a key id and a function that signs bytes. Secrets, or a test, makes it. Identity never holds a private key.
-const created = yield* Signed.make(
-  Change.Created.make({ project, human, device: deviceId, sheet: sheetId }),
-  deviceSigner,
-); // Effect<Signed, E, R>: the signer's own error and needs, and one span, identity.sign
+const created =
+  yield *
+  Signed.make(
+    Change.Created.make({ project, human, device: deviceId, sheet: sheetId }),
+    deviceSigner,
+  ); // Effect<Signed, E, R>: the signer's own error and needs, and one span, identity.sign
 
 const started = Project.created(created); // Result<Project, ChangeRefused>, no Effect
-const granted = yield* Signed.make(Change.Granted.make({ project, key: laptopId, kind: "human" }), deviceSigner);
+const granted =
+  yield * Signed.make(Change.Granted.make({ project, key: laptopId, kind: "human" }), deviceSigner);
 const kept = new Kept.Kept({ signed: granted, keptAt }); // the time the membership log kept it at
 const next = Result.flatMap(started, (project) => project.apply(kept)); // Result<Project, ChangeRefused>
 ```
@@ -123,8 +126,11 @@ person said no, or the code ran out: run it again) or `AccountsUnavailable` (unr
 the site and the reason.
 
 ```ts
-const accounts = yield* Accounts;
-yield* Stream.runForEach(accounts.authorize, (step) => (step._tag === "show" ? print(step) : sign(step.account)));
+const accounts = yield * Accounts;
+yield *
+  Stream.runForEach(accounts.authorize, (step) =>
+    step._tag === "show" ? print(step) : sign(step.account),
+  );
 ```
 
 - The adapter holds the site's token inside its own run, reads the account's number with it, and drops it before it answers. No value
@@ -143,19 +149,35 @@ yield* Stream.runForEach(accounts.authorize, (step) => (step._tag === "show" ? p
 An invite is a one-time key pair. The project knows its public key as the invite's id; the link the app makes holds its private half,
 and that half signs one thing, the accept text. It brings one of three things:
 
-| `brings` | What the grant does |
-|---|---|
-| `newHuman` | the human named in the invite joins, with the accepting key (kind `human`) and its sheet |
-| `sameHuman` | the human starts over: every key of theirs that is in, of every kind, the sheet included, goes to `startedOver`, and the new key and sheet come in; the human keeps their id and gains a join |
-| `ownKey` (`kind`: `human`, `window`, `hands` or `command`) | one more key of the inviter's own human comes in; nothing goes out, no sheet, no join |
+| `brings`                                                   | What the grant does                                                                                                                                                                           |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `newHuman`                                                 | the human named in the invite joins, with the accepting key (kind `human`) and its sheet                                                                                                      |
+| `sameHuman`                                                | the human starts over: every key of theirs that is in, of every kind, the sheet included, goes to `startedOver`, and the new key and sheet come in; the human keeps their id and gains a join |
+| `ownKey` (`kind`: `human`, `window`, `hands` or `command`) | one more key of the inviter's own human comes in; nothing goes out, no sheet, no join                                                                                                         |
 
 ```ts
 // 1. A key of kind human makes the invite. The invite key is drawn by the app; its private half goes in the link.
-const invited = yield* Signed.make(Change.Invited.make({ project, invite: inviteKey.key, human: "h2", brings: { _tag: "newHuman" } }), device);
+const invited =
+  yield *
+  Signed.make(
+    Change.Invited.make({
+      project,
+      invite: inviteKey.key,
+      human: "h2",
+      brings: { _tag: "newHuman" },
+    }),
+    device,
+  );
 // 2. The new device answers: its own key signs the change, and the invite key signs the accept text inside it.
-const accepted = yield* Signed.accept({ project, kind: "human", sheet: sheetId }, newDevice, inviteKey);
+const accepted =
+  yield * Signed.accept({ project, kind: "human", sheet: sheetId }, newDevice, inviteKey);
 // 3. A human already in grants that key, naming the invite. Only now is anything let in.
-const granted = yield* Signed.make(Change.Granted.make({ project, key: newDevice.key, kind: "human", invite: inviteKey.key }), device);
+const granted =
+  yield *
+  Signed.make(
+    Change.Granted.make({ project, key: newDevice.key, kind: "human", invite: inviteKey.key }),
+    device,
+  );
 ```
 
 The accept text is a fixed first line, the project, the invite and the accepting key, each ending in a line feed:
@@ -183,7 +205,7 @@ and its id stays used.
 import { SignIn } from "@kalfa/identity";
 
 // The client, on a connection: it signs the gateway's challenge inside Identity's sign-in text.
-const proof = yield* SignIn.prove(projectId, challenge, signer); // Effect<Proof, E, R>, one span, identity.prove
+const proof = yield * SignIn.prove(projectId, challenge, signer); // Effect<Proof, E, R>, one span, identity.prove
 
 // The gateway, in the app: a plain call.
 const answer = SignIn.check(project, proof, challenge); // Result<Sender, UnknownKey | SignInRefused>
@@ -216,10 +238,10 @@ key: the signature checks against the key the proof names.
 
 `Sender` is a Schema of four kinds, each with `actsFor`, the human it acts for:
 
-| Kind | Fields |
-|---|---|
-| `window`, `hands`, `command` | `key`, `actsFor` |
-| `agent` | `id`, `name`, `actsFor`, and `key` for an agent that signs in with one |
+| Kind                         | Fields                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `window`, `hands`, `command` | `key`, `actsFor`                                                       |
+| `agent`                      | `id`, `name`, `actsFor`, and `key` for an agent that signs in with one |
 
 A key of kind `window`, `hands` or `command` acts for its own human, who is the human of the key that granted it. An agent's key gives
 the agent its grant named. `project.sender(key)` gives the same sender `check` gives, without a proof.
@@ -296,15 +318,15 @@ cause is written as `<redacted>`.
 
 ### Spans
 
-| Span | Attributes |
-|---|---|
-| `identity.submit` | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.agent` (the agent's id) for a `joined` and a `left`, `kalfa.identity.site` and `kalfa.identity.account` (the account's number) for a `linked`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
-| `identity.view` | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held |
-| `identity.changes` | one per catch-up a subscriber's stream runs, with the project and revision after it |
-| `identity.prove` | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child |
-| `identity.accept` | `kalfa.identity.project`, `kalfa.identity.key` (the accepting key) and `kalfa.identity.invite`; the invite signer's span and `identity.sign` are its children |
-| `identity.sheet` | `kalfa.identity.key`, the new sheet's public key, and nothing else: no label, no word |
-| `identity.authorize` | one per run of `Accounts.authorize`: `kalfa.identity.site`; `kalfa.identity.answer`, `authorized`, `denied`, `expired`, `unreachable` or `rateLimited`; `kalfa.identity.account` (the number) when authorized. Never the code, the address or a token |
+| Span                 | Attributes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity.submit`    | `kalfa.identity.change` and `kalfa.identity.project` when the body reads as a change, `kalfa.identity.invite` when the change names an invite, `kalfa.identity.seen` for an `added`, `kalfa.identity.replaces` (the key it replaces) for a `rotated`, `kalfa.identity.agent` (the agent's id) for a `joined` and a `left`, `kalfa.identity.site` and `kalfa.identity.account` (the account's number) for a `linked`, `kalfa.identity.key`, `kalfa.identity.answer` (`kept`, `resent` or `refused`), `kalfa.identity.revision` when kept or resent, `kalfa.identity.keptAt` when kept, `kalfa.identity.reason` when refused |
+| `identity.view`      | `kalfa.identity.project` and `kalfa.identity.revision` when a project is held                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `identity.changes`   | one per catch-up a subscriber's stream runs, with the project and revision after it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `identity.prove`     | `kalfa.identity.project` and `kalfa.identity.key`; the signer's span is its child                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `identity.accept`    | `kalfa.identity.project`, `kalfa.identity.key` (the accepting key) and `kalfa.identity.invite`; the invite signer's span and `identity.sign` are its children                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `identity.sheet`     | `kalfa.identity.key`, the new sheet's public key, and nothing else: no label, no word                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `identity.authorize` | one per run of `Accounts.authorize`: `kalfa.identity.site`; `kalfa.identity.answer`, `authorized`, `denied`, `expired`, `unreachable` or `rateLimited`; `kalfa.identity.account` (the number) when authorized. Never the code, the address or a token                                                                                                                                                                                                                                                                                                                                                                      |
 
 `SignIn.check` and `project.sender` make no span: they are plain calls, and the gateway's span is the app's.
 
@@ -318,8 +340,13 @@ alike. It also gives Identity's admission, which checks every entry on the membe
 together:
 
 ```ts
-const ledger = MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(Layer.provide(MembershipLedger.admission));
-const membership = Membership.layer.pipe(Layer.provide(MembershipLedger.layer), Layer.provide(ledger));
+const ledger = MemoryLedger.layer(defaults, [MembershipLedger.Admission]).pipe(
+  Layer.provide(MembershipLedger.admission),
+);
+const membership = Membership.layer.pipe(
+  Layer.provide(MembershipLedger.layer),
+  Layer.provide(ledger),
+);
 ```
 
 **The stream.** A project's changes are kept on one stream, `identity/membership` (`STREAM`), one entry per change, its revision the change's.
@@ -329,16 +356,16 @@ stamp.
 
 **The id.** `entryId(signed)` is `child(<the change's tag>, <parent>)`, a function of the signed change alone, so a resend is one id:
 
-| Change | Parent |
-| --- | --- |
-| `created` | the project |
-| `granted`, `revoked` | the key |
-| `invited`, `accepted` | the invite |
-| `added` | the new sheet |
-| `rotated` | the next key |
-| `joined` | the agent's id, so a caller's id like `left:a7` is kept as `joined:left:a7` and never meets another kind's id |
-| `left` | the agent's id |
-| `linked` | `<signer's key>:<site>:<account>`, so a relink by another key is a new id |
+| Change                | Parent                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `created`             | the project                                                                                                   |
+| `granted`, `revoked`  | the key                                                                                                       |
+| `invited`, `accepted` | the invite                                                                                                    |
+| `added`               | the new sheet                                                                                                 |
+| `rotated`             | the next key                                                                                                  |
+| `joined`              | the agent's id, so a caller's id like `left:a7` is kept as `joined:left:a7` and never meets another kind's id |
+| `left`                | the agent's id                                                                                                |
+| `linked`              | `<signer's key>:<site>:<account>`, so a relink by another key is a new id                                     |
 
 **The Ledger object's sign-in check.** `signIn` is what an app passes the Ledger object's class as `LedgerObject(settings, { ..., signIn })`, so each
 connection to the Ledger signs in against the membership log on that very Ledger. `issue` draws a challenge of 32 random bytes for each connection.
@@ -349,14 +376,14 @@ shape fits the Ledger's `SignIn` as it is; Identity's product files import nothi
 
 **What each Ledger answer becomes.**
 
-| Ledger | Identity |
-| --- | --- |
-| `Placed` at `expected + 1` | that revision |
-| `RevisionConflict` | Identity's `RevisionConflict`, so `Membership` reads again |
+| Ledger                                      | Identity                                                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `Placed` at `expected + 1`                  | that revision                                                                                               |
+| `RevisionConflict`                          | Identity's `RevisionConflict`, so `Membership` reads again                                                  |
 | `IdReused`, or `Placed` at another revision | reads after `expected`: entries there are a lost race (`RevisionConflict`); none, and it dies naming the id |
-| `AdmissionRefused` | `ChangeRefused` with `NotAdmitted`; the admission's name and text stay on the Ledger's `ledger.append` span |
-| `TooBig`, `BadEntry` | dies naming the bytes and limit, or the part: Identity built the entry |
-| `Unreachable`, `StorageFailed`, `BadRow` | `IdentityUnavailable` holding that very failure; a body that is no `Kept` is `BadRow` |
+| `AdmissionRefused`                          | `ChangeRefused` with `NotAdmitted`; the admission's name and text stay on the Ledger's `ledger.append` span |
+| `TooBig`, `BadEntry`                        | dies naming the bytes and limit, or the part: Identity built the entry                                      |
+| `Unreachable`, `StorageFailed`, `BadRow`    | `IdentityUnavailable` holding that very failure; a body that is no `Kept` is `BadRow`                       |
 
 **The admission.** `Admission` runs inside the append, on the log as it is without the entry. It lets every other stream's entry in, untouched. On
 the membership stream it reads the project at the stream's head, then lets the entry in exactly when `apply` takes it there, and its type and id
@@ -376,7 +403,7 @@ key changes.
 ```ts
 import { Sheet } from "@kalfa/identity";
 
-const sheet = yield* Sheet.make(label); // { words: Redacted<string>, key: KeyId }: the words to print, the key to keep
+const sheet = yield * Sheet.make(label); // { words: Redacted<string>, key: KeyId }: the words to print, the key to keep
 const old = Sheet.signer(typed, label); // Result<Signer<never, never>, WordsRefused>
 ```
 
@@ -541,27 +568,27 @@ the device and the signature checks against it), then `KeyKnown` when the device
 
 ## Where each key goes
 
-| Value | May go | Never goes |
-|---|---|---|
-| A private key | the Signer's closure, owned by Secrets or a test | any value Identity makes or keeps, a span, an error |
-| A public key (a `KeyId`) | changes, `Signed.key`, the project, `Proof.key`, `UnknownKey.key`, `Sender.key`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
-| A signature | `Signed.signature` only | the project, a `Key`, `ChangeRefused`, a span |
-| The signed text | `Signed.body` | a span, `ChangeRefused` |
-| A proof's signature | `Proof.signature`, from the client to the gateway | `Sender`, `UnknownKey`, `SignInRefused`, a span |
-| The sign-in text, with the challenge | the bytes handed to the signer, and the check's verify | a span, an error |
-| An invite key's private half | the link, which the app makes, and the invite `Signer`'s closure | any value Identity makes or keeps, a span, an error |
-| An invite key's public key (its id) | `invited`, `accepted`, `granted`, `Invite.id`, a join's `invite`, `startedOver.invite`, the span's `kalfa.identity.invite` | nowhere it is secret: it is public |
-| The invite signature | `Accepted.inviteSignature`, so `Signed.body` | `ChangeRefused`, a span, the project |
-| A sheet's 12 words | the printed sheet, which the app draws, and `Sheet.words` as `Redacted` | the ledger, the wire, a log, a span, an error, the device, any other value Identity makes |
-| A sheet's 16 bytes, and its seed (the private key) | locals inside `internal/words.ts`, and inside `Sheet.make` and `Sheet.signer` in `src/Sheet.ts`; the seed in the sheet signer's closure | the same list |
-| The label | the caller's argument; HKDF's info | a span (it is not secret, but it says the app's name) |
-| A sheet's public key | `created`, `accepted`, `added`, the project's keys, `spent`, `replaced`, `recovered`, the span's `kalfa.identity.key` | nowhere it is secret: it is public |
-| The replaced key and the new key (public) | `rotated`, `Signed.key`, the project's keys, the state `rotated { next }`, the span's `kalfa.identity.key` and `kalfa.identity.replaces` | nowhere it is secret: they are public |
-| The new key's signature over the `rotated` text | `Signed.signature` only | the project, `ChangeRefused`, a span |
-| The stamp (`Sender`) | `Kept.sentBy`, so the log | a span, `ChangeRefused` |
-| A site's token | inside the adapter's own run of `authorize` only | any value Identity makes or keeps, the port's values, a change, the project, the ledger, a span, a log, an error |
-| The code an authorize shows, and its address | `show`, the code as `Redacted`, and the person's screen | a span, a log, an error, the project, a change |
-| An outside account (the site and its number) | `linked`, so `Signed.body`, the project's links, `authorized`, the spans' `kalfa.identity.site` and `kalfa.identity.account` | nowhere it is secret: the site shows it to anyone |
+| Value                                              | May go                                                                                                                                   | Never goes                                                                                                       |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| A private key                                      | the Signer's closure, owned by Secrets or a test                                                                                         | any value Identity makes or keeps, a span, an error                                                              |
+| A public key (a `KeyId`)                           | changes, `Signed.key`, the project, `Proof.key`, `UnknownKey.key`, `Sender.key`, the span's `kalfa.identity.key`                         | nowhere it is secret: it is public                                                                               |
+| A signature                                        | `Signed.signature` only                                                                                                                  | the project, a `Key`, `ChangeRefused`, a span                                                                    |
+| The signed text                                    | `Signed.body`                                                                                                                            | a span, `ChangeRefused`                                                                                          |
+| A proof's signature                                | `Proof.signature`, from the client to the gateway                                                                                        | `Sender`, `UnknownKey`, `SignInRefused`, a span                                                                  |
+| The sign-in text, with the challenge               | the bytes handed to the signer, and the check's verify                                                                                   | a span, an error                                                                                                 |
+| An invite key's private half                       | the link, which the app makes, and the invite `Signer`'s closure                                                                         | any value Identity makes or keeps, a span, an error                                                              |
+| An invite key's public key (its id)                | `invited`, `accepted`, `granted`, `Invite.id`, a join's `invite`, `startedOver.invite`, the span's `kalfa.identity.invite`               | nowhere it is secret: it is public                                                                               |
+| The invite signature                               | `Accepted.inviteSignature`, so `Signed.body`                                                                                             | `ChangeRefused`, a span, the project                                                                             |
+| A sheet's 12 words                                 | the printed sheet, which the app draws, and `Sheet.words` as `Redacted`                                                                  | the ledger, the wire, a log, a span, an error, the device, any other value Identity makes                        |
+| A sheet's 16 bytes, and its seed (the private key) | locals inside `internal/words.ts`, and inside `Sheet.make` and `Sheet.signer` in `src/Sheet.ts`; the seed in the sheet signer's closure  | the same list                                                                                                    |
+| The label                                          | the caller's argument; HKDF's info                                                                                                       | a span (it is not secret, but it says the app's name)                                                            |
+| A sheet's public key                               | `created`, `accepted`, `added`, the project's keys, `spent`, `replaced`, `recovered`, the span's `kalfa.identity.key`                    | nowhere it is secret: it is public                                                                               |
+| The replaced key and the new key (public)          | `rotated`, `Signed.key`, the project's keys, the state `rotated { next }`, the span's `kalfa.identity.key` and `kalfa.identity.replaces` | nowhere it is secret: they are public                                                                            |
+| The new key's signature over the `rotated` text    | `Signed.signature` only                                                                                                                  | the project, `ChangeRefused`, a span                                                                             |
+| The stamp (`Sender`)                               | `Kept.sentBy`, so the log                                                                                                                | a span, `ChangeRefused`                                                                                          |
+| A site's token                                     | inside the adapter's own run of `authorize` only                                                                                         | any value Identity makes or keeps, the port's values, a change, the project, the ledger, a span, a log, an error |
+| The code an authorize shows, and its address       | `show`, the code as `Redacted`, and the person's screen                                                                                  | a span, a log, an error, the project, a change                                                                   |
+| An outside account (the site and its number)       | `linked`, so `Signed.body`, the project's links, `authorized`, the spans' `kalfa.identity.site` and `kalfa.identity.account`             | nowhere it is secret: the site shows it to anyone                                                                |
 
 2111 and 2118 keep `Signed` whole when they store a change: `grantedBy` comes from `Signed.key`, which is outside the signed body, so
 a log of bodies alone could never rebuild the cascade.

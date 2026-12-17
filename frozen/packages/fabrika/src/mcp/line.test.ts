@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { programList } from "../shell/programs.ts";
 import { SMALL } from "../shell/small.ts";
 import { driveFor } from "./drive.ts";
@@ -120,7 +121,9 @@ describe("a line call, read", () => {
     }
 
     // A line's own quotes, pipes and words in any script still fit.
-    expect(callOf(LIST, LINE, { line: `tracker file='{"title":"Giriş bozuk","body":""}' &` }).kind).toBe("line");
+    expect(
+      callOf(LIST, LINE, { line: `tracker file='{"title":"Giriş bozuk","body":""}' &` }).kind,
+    ).toBe("line");
   });
 });
 

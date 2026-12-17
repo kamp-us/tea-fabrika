@@ -3,9 +3,11 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, matchesGlob, relative, resolve } from "node:path";
+
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { wrapCommandWithSandboxMacOS } from "@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js";
 import { afterEach, describe, expect, it } from "vitest";
+
 import { flagsOf } from "../codex/adapter.ts";
 import { harnessOf } from "./harness.ts";
 
@@ -161,9 +163,13 @@ describe("T237-1: hidden repo files in the harness", () => {
 // The tools below run with the harness's real filesystem settings, without starting a model.
 // A nested Seatbelt sandbox is unavailable in an agent box. Keep that absence visible as skips;
 // the permission-setting laws above still fail on the missing defaults there.
-const seatbelt = spawnSync("/usr/bin/sandbox-exec", ["-p", "(version 1)(allow default)", "/usr/bin/true"], {
-  encoding: "utf8",
-});
+const seatbelt = spawnSync(
+  "/usr/bin/sandbox-exec",
+  ["-p", "(version 1)(allow default)", "/usr/bin/true"],
+  {
+    encoding: "utf8",
+  },
+);
 
 const nested = seatbelt.stderr?.includes("sandbox_apply: Operation not permitted") ?? false;
 const noSeatbelt = process.platform !== "darwin" || seatbelt.error !== undefined || nested;
@@ -185,7 +191,14 @@ describe.skipIf(noSeatbelt)("T237-1: real reads, listings and searches", () => {
         mkdirSync(h.env.CODEX_HOME!, { recursive: true });
         return spawnSync(
           "codex",
-          ["sandbox", ...flagsOf(JSON.parse(h.env.CODEX_CONFIG ?? "{}")), "--", "/bin/sh", "-c", line],
+          [
+            "sandbox",
+            ...flagsOf(JSON.parse(h.env.CODEX_CONFIG ?? "{}")),
+            "--",
+            "/bin/sh",
+            "-c",
+            line,
+          ],
           { cwd: f.folder, env: h.env, encoding: "utf8" },
         );
       }

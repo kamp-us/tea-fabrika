@@ -5,8 +5,19 @@ import * as Diagnostic from "@kalfa/diagnostics/Diagnostic";
 import { Effect, Option, Predicate, Schema, SchemaAST, SchemaIssue, type SemVer } from "effect";
 import * as Rec from "effect/Record";
 import * as Result from "effect/Result";
+
 import type * as Setting from "../Declaration.ts";
-import { datesAsText, distance, drop, keep, leaf, lineAt, locate, type Path, same } from "./document.ts";
+import {
+  datesAsText,
+  distance,
+  drop,
+  keep,
+  leaf,
+  lineAt,
+  locate,
+  type Path,
+  same,
+} from "./document.ts";
 import { type SettingsError, stop } from "./error.ts";
 import type { Document } from "./format.ts";
 import { segments, variable } from "./names.ts";
@@ -50,7 +61,9 @@ export const version = (
   const place = inFile("repo", repo.name, lineAt(repo.document, [key]));
 
   return Schema.decodeUnknownResult(Schema.SemVerFromString)(wanted).pipe(
-    Result.mapError(() => stop(app, "invalid", `${key} is not a version, as 1.2.3.`, place, undefined, closing)),
+    Result.mapError(() =>
+      stop(app, "invalid", `${key} is not a version, as 1.2.3.`, place, undefined, closing),
+    ),
     Result.map((asked) => Option.some({ version: asked, place })),
   );
 };
@@ -77,7 +90,10 @@ export const fields = (
             : Schema.toCodecJson(own.schema).pipe(
                 Schema.annotateEncoded({
                   description: own.description,
-                  ...Option.match(encodedDefault(own), { onNone: () => ({}), onSome: (value) => ({ default: value }) }),
+                  ...Option.match(encodedDefault(own), {
+                    onNone: () => ({}),
+                    onSome: (value) => ({ default: value }),
+                  }),
                 }),
               ),
         ),
@@ -98,7 +114,8 @@ export const near = (names: ReadonlyArray<string>, typed: string): Option.Option
   );
 
 /** Whether `path` is the setting's own name or one of its tables. */
-const under = (s: Setting.Any, path: ReadonlyArray<string>) => path.every((word, n) => segments(s.name)[n] === word);
+const under = (s: Setting.Any, path: ReadonlyArray<string>) =>
+  path.every((word, n) => segments(s.name)[n] === word);
 
 /** The line of the fault at `path`: its own key's, else the nearest table's above it, else the first line of anything below the nearest table that has one, since a table written only by deeper headers has no line of its own. */
 const faultLine = (document: Document, path: Path): number | undefined => {
@@ -114,13 +131,18 @@ const faultLine = (document: Document, path: Path): number | undefined => {
 };
 
 /** Whether `path` is the setting's own name or goes on inside its value: a member of a record, a field of a table. */
-const reaches = (s: Setting.Any, path: ReadonlyArray<string>) => segments(s.name).every((word, n) => path[n] === word);
+const reaches = (s: Setting.Any, path: ReadonlyArray<string>) =>
+  segments(s.name).every((word, n) => path[n] === word);
 
 /** Where a setting may be set, as a message says it: its files, and its variable unless only a file may set it. */
 export const places = (app: string, s: Setting.Any, names: Names) =>
   [...s.files.map((file) => names[file]), ...(s.fileOnly ? [] : [`as ${variable(app, s.name)}`])]
     .map((place, n, all) =>
-      n === 0 ? place : n === all.length - 1 && place.startsWith("as ") ? `, or ${place}` : ` or ${place}`,
+      n === 0
+        ? place
+        : n === all.length - 1 && place.startsWith("as ")
+          ? `, or ${place}`
+          : ` or ${place}`,
     )
     .join("");
 
@@ -134,11 +156,20 @@ const explain = (
   closing: string | undefined,
 ) => {
   const { app, settings } = group;
-  const path = (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []).map(String);
+  const path = (SchemaIssue.makeFormatterStandardSchemaV1()(issue).issues[0]?.path ?? []).map(
+    String,
+  );
   const own = settings.filter((s) => s.files.includes(file));
 
   const stopped = (reason: SettingsError["reason"], text: string, key: ReadonlyArray<string>) =>
-    stop(app, reason, text, inFile(file, found.name, lineAt(found.document, key)), undefined, closing);
+    stop(
+      app,
+      reason,
+      text,
+      inFile(file, found.name, lineAt(found.document, key)),
+      undefined,
+      closing,
+    );
 
   // A fault inside a setting's value (a member of a record, a field of a table) is the setting's own, at its own line: the member's key is part of the value, and a message never holds one.
   const holder = own.find((s) => reaches(s, path));
@@ -191,7 +222,8 @@ const expected = (ast: SchemaAST.AST): string => {
 
 /** Required items before and after the rest. Its first slot can repeat zero times, so it is not required. */
 const needed = (ast: SchemaAST.Arrays) =>
-  ast.elements.filter((element) => !SchemaAST.isOptional(element)).length + Math.max(0, ast.rest.length - 1);
+  ast.elements.filter((element) => !SchemaAST.isOptional(element)).length +
+  Math.max(0, ast.rest.length - 1);
 
 /**
  * What a refused value had to be, as a sentence, from the declared parts of its issue only: never the input, never a message a check wrote at run time, never a path inside the value. A filter's declared `message` is fixed when its schema is built, so it is said as written.
@@ -217,7 +249,9 @@ const rule = (issue: SchemaIssue.Issue): Option.Option<string> => {
       const first = issue.issues[0];
 
       // A list too short: Effect reports its first missing item as a missing key, which is not a table's.
-      return SchemaAST.isArrays(issue.ast) && first._tag === "Pointer" && first.issue._tag === "MissingKey"
+      return SchemaAST.isArrays(issue.ast) &&
+        first._tag === "Pointer" &&
+        first.issue._tag === "MissingKey"
         ? Option.some(`Expected a value with a length of at least ${needed(issue.ast)}.`)
         : rule(first);
     }
@@ -314,7 +348,8 @@ export const check = Effect.fnUntraced(function* (
   const value = options.without === undefined ? read : drop(read, options.without);
 
   // A file no setting may be set in refuses every key, where an empty Struct would take any object.
-  const schema = own.length === 0 ? Schema.Record(Schema.String, Schema.Never) : Schema.Struct(fields(own, 0));
+  const schema =
+    own.length === 0 ? Schema.Record(Schema.String, Schema.Never) : Schema.Struct(fields(own, 0));
 
   yield* Schema.decodeUnknownEffect(schema)(value, { onExcessProperty: "error" }).pipe(
     Effect.mapError((error) => explain(group, file, found, names, error.issue, options.closing)),

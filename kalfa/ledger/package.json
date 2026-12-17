@@ -1,22 +1,13 @@
 {
   "name": "@kalfa/ledger",
   "version": "0.2.0",
-  "type": "module",
   "description": "The Ledger: an append-only log of entries kept in named streams, each appended under an id its writer makes and read back by revision. The shapes every user of the Ledger types against, and the errors it answers with.",
+  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/ledger#readme",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kamp-us/tea-fabrika.git",
     "directory": "kalfa/ledger"
-  },
-  "homepage": "https://github.com/kamp-us/tea-fabrika/tree/main/kalfa/ledger#readme",
-  "scripts": {
-    "build": "tsdown",
-    "prepack": "tsdown",
-    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
-    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
-    "typecheck": "tsc --noEmit -p ."
   },
   "files": [
     "dist",
@@ -25,6 +16,7 @@
     "!src/**/*.test.ts",
     "!src/**/*.test-support.ts"
   ],
+  "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./cloudflare": "./src/cloudflare/index.ts",
@@ -34,7 +26,6 @@
     "./package.json": "./package.json"
   },
   "publishConfig": {
-    "access": "public",
     "exports": {
       ".": "./dist/index.js",
       "./cloudflare": "./dist/cloudflare.js",
@@ -42,24 +33,20 @@
       "./sqlite": "./dist/sqlite.js",
       "./transport": "./dist/transport.js",
       "./package.json": "./package.json"
-    }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "tsdown",
+    "lint": "oxlint --deny-warnings -c .oxlintrc.json src",
+    "test": "vitest run --exclude '**/*.{visual,repo}.test.*'",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@kalfa/diagnostics": "workspace:^",
     "fast-sha256": "catalog:"
-  },
-  "peerDependencies": {
-    "@cloudflare/workers-types": "catalog:peers",
-    "@kalfa/transport": "workspace:^",
-    "effect": "catalog:peers"
-  },
-  "peerDependenciesMeta": {
-    "@cloudflare/workers-types": {
-      "optional": true
-    },
-    "@kalfa/transport": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "catalog:",
@@ -79,5 +66,18 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
+  },
+  "peerDependencies": {
+    "@cloudflare/workers-types": "catalog:peers",
+    "@kalfa/transport": "workspace:^",
+    "effect": "catalog:peers"
+  },
+  "peerDependenciesMeta": {
+    "@cloudflare/workers-types": {
+      "optional": true
+    },
+    "@kalfa/transport": {
+      "optional": true
+    }
   }
 }

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
 import { Ledger, streams } from "@kampus/fabrika-old";
 import { layerSqliteSync } from "@kampus/fabrika-old/sqlite";
 import { blindDraw, sealAsk } from "@kampus/pipeline/tickets/ask";
@@ -10,6 +11,7 @@ import { nameOf } from "@kampus/pipeline/tickets/ticket";
 import { Effect } from "effect";
 import { build } from "esbuild";
 import type { ElectronApplication, Locator, Page } from "playwright";
+
 import {
   CANONICAL_INPUT,
   CANONICAL_TEXT,
@@ -54,7 +56,9 @@ const check = (what: string, yes: boolean, seen?: unknown) => {
 
     // What the window showed when the check failed, beside the shots, for whoever reads them.
     if (watched !== null && failShots !== null) {
-      void watched.screenshot({ path: join(failShots, `failed-${failed.length}.png`) }).catch(() => {});
+      void watched
+        .screenshot({ path: join(failShots, `failed-${failed.length}.png`) })
+        .catch(() => {});
     }
   }
 
@@ -87,7 +91,9 @@ const until = async <A>(what: string, read: () => Promise<A>, ok: (value: A) => 
   }
 
   if (!ok(value) && watched !== null && failShots !== null) {
-    await watched.screenshot({ path: join(failShots, `${what.replaceAll(/[^a-z0-9]+/gi, "-")}.png`) }).catch(() => {});
+    await watched
+      .screenshot({ path: join(failShots, `${what.replaceAll(/[^a-z0-9]+/gi, "-")}.png`) })
+      .catch(() => {});
   }
 
   check(what, ok(value), value);
@@ -117,7 +123,8 @@ const sizeTo = async (
   want: { readonly width: number; readonly height: number },
 ) => {
   await app.evaluate(
-    ({ BrowserWindow }, want) => BrowserWindow.getAllWindows()[0]?.setContentSize(want.width, want.height),
+    ({ BrowserWindow }, want) =>
+      BrowserWindow.getAllWindows()[0]?.setContentSize(want.width, want.height),
     want,
   );
   await until(
@@ -134,7 +141,10 @@ const on = async <A, E>(home: string, program: Effect.Effect<A, E, Ledger>) => {
   const projectHome = (await testProject(home)).home;
   await mkdir(projectHome, { recursive: true, mode: 0o700 });
   return Effect.runPromise(
-    program.pipe(Effect.provide(layerSqliteSync({ path: join(projectHome, "ledger.sqlite") })), Effect.scoped),
+    program.pipe(
+      Effect.provide(layerSqliteSync({ path: join(projectHome, "ledger.sqlite") })),
+      Effect.scoped,
+    ),
   );
 };
 
@@ -171,7 +181,9 @@ const answers = (home: string, ticket: number) =>
     home,
     Effect.gen(function* () {
       const all = yield* (yield* Ledger).readStream(streams(nameOf(ticket)).inbox);
-      return all.filter((r) => r.kind === "answered").map((row): Record<string, unknown> => JSON.parse(row.data));
+      return all
+        .filter((r) => r.kind === "answered")
+        .map((row): Record<string, unknown> => JSON.parse(row.data));
     }),
   );
 
@@ -201,8 +213,10 @@ const seedFacts = (
 const box = (page: Page, tile = "t1", what: string = DRAFT.what) =>
   page.locator(`[data-tile="${tile}"]`).getByRole("region", { name: `ask: ${what}`, exact: true });
 
-const button = (where: Locator, name: string) => where.getByRole("button", { name: new RegExp(`^${name}`) });
-const focusIn = (where: Locator) => where.evaluate((element) => element.contains(document.activeElement));
+const button = (where: Locator, name: string) =>
+  where.getByRole("button", { name: new RegExp(`^${name}`) });
+const focusIn = (where: Locator) =>
+  where.evaluate((element) => element.contains(document.activeElement));
 const clickRec = (where: Locator) => button(where, "Take rec").click();
 
 const browserHash = async (page: Page) => {
@@ -236,13 +250,18 @@ export const askDesk = async (tools: Tools) => {
   const dir = join(tools.shots, "ask-desk");
   await mkdir(dir, { recursive: true });
   // Exercise remapping and unbinding through the same file a person edits.
-  await writeFile(join(home, "keybindings.toml"), 'program.ask.rec = "r"\nprogram.ask.later = []\n');
+  await writeFile(
+    join(home, "keybindings.toml"),
+    'program.ask.rec = "r"\nprogram.ask.later = []\n',
+  );
   await seedAsk(home, 117);
   await seedAsk(home, 118);
   await seedAsk(home, 119, true);
   await seedAsk(home, 120, false, NONE);
   await seedAsk(home, 124);
-  await seedFacts(home, 121, [{ type: "started", run: "r-build-121", stage: "build", task: null, log: null }]);
+  await seedFacts(home, 121, [
+    { type: "started", run: "r-build-121", stage: "build", task: null, log: null },
+  ]);
   await seedFacts(home, 122, [{ type: "stopped", why: "read_failed", resume: "review" }]);
   await seedFacts(home, 123, [
     {
@@ -277,12 +296,19 @@ export const askDesk = async (tools: Tools) => {
               .map((b) => {
                 const style = getComputedStyle(b);
                 const label = b.querySelector("span") ?? b;
-                return [style.backgroundColor, style.color, style.borderColor, getComputedStyle(label).color].join("|");
+                return [
+                  style.backgroundColor,
+                  style.color,
+                  style.borderColor,
+                  getComputedStyle(label).color,
+                ].join("|");
               })
               .join("/");
           const running = () =>
             buttons().some((b) =>
-              b.getAnimations({ subtree: true }).some((a) => a.effect?.getComputedTiming().iterations !== Infinity),
+              b
+                .getAnimations({ subtree: true })
+                .some((a) => a.effect?.getComputedTiming().iterations !== Infinity),
             );
           const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
           const until = performance.now() + 2000;
@@ -337,28 +363,47 @@ export const askDesk = async (tools: Tools) => {
     );
     await page.keyboard.press("y");
     check("P14 the old key is unbound", (await answers(home, 117)).length === 0);
-    check("P17 d: the marks show before a pick", (await marksIn(first)) === 2, await marksIn(first));
+    check(
+      "P17 d: the marks show before a pick",
+      (await marksIn(first)) === 2,
+      await marksIn(first),
+    );
     await onTheLine("P17 d: the marks sit on the rec line", first);
     check("P23 E: Recommended once before a pick", (await recommendedIn(first)) === 1);
     await page.keyboard.press("n");
     const note = first.getByRole("textbox");
     await note.waitFor();
-    check("P24 n focuses the required note", await note.evaluate((e) => e === document.activeElement));
+    check(
+      "P24 n focuses the required note",
+      await note.evaluate((e) => e === document.activeElement),
+    );
     await page.keyboard.type("yonh");
     check("P14 letter keys type in a note", (await note.inputValue()) === "yonh");
     check("P14 typing never answers", (await answers(home, 117)).length === 0);
     check("P17 d: the marks stay with a note open", (await marksIn(first)) === 2);
     check("P23 E: Recommended once with the note open", (await recommendedIn(first)) === 1);
     await button(first, "Needed me").click();
-    check("P17 true mark", (await button(first, "Needed me").getAttribute("aria-pressed")) === "true");
+    check(
+      "P17 true mark",
+      (await button(first, "Needed me").getAttribute("aria-pressed")) === "true",
+    );
     await button(first, "Needed me").click();
-    check("P17 clear mark", (await button(first, "Needed me").getAttribute("aria-pressed")) === "false");
+    check(
+      "P17 clear mark",
+      (await button(first, "Needed me").getAttribute("aria-pressed")) === "false",
+    );
     await button(first, "Needed me").click();
     await note.focus();
     await page.keyboard.press("Escape");
-    check("P24 Escape closes the note before leaving the ask", (await note.count()) === 0 && (await first.isVisible()));
+    check(
+      "P24 Escape closes the note before leaving the ask",
+      (await note.count()) === 0 && (await first.isVisible()),
+    );
     check("P17 d: the marks stay after Escape", (await marksIn(first)) === 2);
-    check("P17 d: Escape keeps the mark", (await button(first, "Needed me").getAttribute("aria-pressed")) === "true");
+    check(
+      "P17 d: Escape keeps the mark",
+      (await button(first, "Needed me").getAttribute("aria-pressed")) === "true",
+    );
     await button(first, "Every pick").click();
     await first
       .getByRole("button", { name: /approve/i })
@@ -388,7 +433,10 @@ export const askDesk = async (tools: Tools) => {
         .filter({ hasText: /approved/i })
         .count()) === 1,
     );
-    check("P24 the answer keeps focus in its component", await focusIn(page.locator('[data-tile="t1"]')));
+    check(
+      "P24 the answer keeps focus in its component",
+      await focusIn(page.locator('[data-tile="t1"]')),
+    );
 
     // The mark rides with a picked answer: n, Agent could work it out, a note, Enter.
     await page.keyboard.press("Control+c");
@@ -408,7 +456,8 @@ export const askDesk = async (tools: Tools) => {
       "P17 false survives the window write",
       marked[0]?.needed === false &&
         (marked[0]?.answer as Record<string, unknown> | undefined)?._tag === "against" &&
-        (marked[0]?.answer as Record<string, unknown> | undefined)?.note === "The plan misses the empty input",
+        (marked[0]?.answer as Record<string, unknown> | undefined)?.note ===
+          "The plan misses the empty input",
       marked[0],
     );
 
@@ -434,7 +483,10 @@ export const askDesk = async (tools: Tools) => {
         .getByRole("button", { name: /approve/i })
         .last()
         .waitFor({ timeout: 5000 });
-      check("P13 repeated keydown cannot answer the next ask", (await answers(home, 118)).length === 1);
+      check(
+        "P13 repeated keydown cannot answer the next ask",
+        (await answers(home, 118)).length === 1,
+      );
     });
     await page.keyboard.up("r");
     await page.keyboard.press("Escape");
@@ -450,7 +502,10 @@ export const askDesk = async (tools: Tools) => {
       key?.needed === true && JSON.stringify(key?.answer) === '{"_tag":"rec"}',
       key,
     );
-    check("P15 remapped actual key is recorded", (key?.via as { took?: { key: string } })?.took?.key === "r");
+    check(
+      "P15 remapped actual key is recorded",
+      (key?.via as { took?: { key: string } })?.took?.key === "r",
+    );
 
     await page.keyboard.press("Control+c");
     await tools.prompted(page, "t1");
@@ -573,7 +628,8 @@ export const askDesk = async (tools: Tools) => {
       }
 
       await tools.focusOn(page, "t1");
-      const size = layout === "small" ? { width: 1024, height: 700 } : { width: 1440, height: 1000 };
+      const size =
+        layout === "small" ? { width: 1024, height: 700 } : { width: 1440, height: 1000 };
 
       for (const look of ["dark", "light"] as const) {
         await sizeTo(app, page, size);
@@ -654,7 +710,9 @@ export const askDesk = async (tools: Tools) => {
           const recOpen = () =>
             opened.evaluate((row) =>
               [...row.querySelectorAll("button")].some(
-                (b) => (b.textContent ?? "").trim().startsWith("Take rec") && b.getBoundingClientRect().width > 0,
+                (b) =>
+                  (b.textContent ?? "").trim().startsWith("Take rec") &&
+                  b.getBoundingClientRect().width > 0,
               ),
             );
 
@@ -733,31 +791,35 @@ export const askDesk = async (tools: Tools) => {
         await takeRecReads(`shown-${layout}-${look}`, box(page));
         // Round 29, law 3 (property 22): #118 holds earlier asks with the open ask's question. The
         // unit law is programs/ticket/src/earlier.ask-desk.test.ts; here the real tile says it too.
-        await attempt(`P22 11-09, shown-${layout}-${look}: the open question is in Activity unmarked`, async () => {
-          const said = await page.locator('[data-tile="t1"]').evaluate((tile, question) => {
-            const rows = [...tile.querySelectorAll('[aria-label="Activity"] .act-r')].map(
-              (row) => row.textContent ?? "",
+        await attempt(
+          `P22 11-09, shown-${layout}-${look}: the open question is in Activity unmarked`,
+          async () => {
+            const said = await page.locator('[data-tile="t1"]').evaluate((tile, question) => {
+              const rows = [...tile.querySelectorAll('[aria-label="Activity"] .act-r')].map(
+                (row) => row.textContent ?? "",
+              );
+              const mine = rows.filter((row) => row.includes(question));
+              const text = (tile as HTMLElement).innerText;
+              return {
+                rows: mine,
+                unmarkedRows: mine.filter((row) => !/earlier/i.test(row)).length,
+                unmarkedInTile: text
+                  .split("\n")
+                  .filter((line) => line.includes(question) && !/earlier/i.test(line)).length,
+              };
+            }, DRAFT.what);
+            check(
+              `P22 11-09, shown-${layout}-${look}: no Activity row reads as the bar's open ask (an answered row with its question names itself earlier)`,
+              said.unmarkedRows === 0,
+              said,
             );
-            const mine = rows.filter((row) => row.includes(question));
-            const text = (tile as HTMLElement).innerText;
-            return {
-              rows: mine,
-              unmarkedRows: mine.filter((row) => !/earlier/i.test(row)).length,
-              unmarkedInTile: text.split("\n").filter((line) => line.includes(question) && !/earlier/i.test(line))
-                .length,
-            };
-          }, DRAFT.what);
-          check(
-            `P22 11-09, shown-${layout}-${look}: no Activity row reads as the bar's open ask (an answered row with its question names itself earlier)`,
-            said.unmarkedRows === 0,
-            said,
-          );
-          check(
-            `P22 11-09, shown-${layout}-${look}: the open question appears once in the tile, unmarked`,
-            said.unmarkedInTile === 1,
-            said,
-          );
-        });
+            check(
+              `P22 11-09, shown-${layout}-${look}: the open question appears once in the tile, unmarked`,
+              said.unmarkedInTile === 1,
+              said,
+            );
+          },
+        );
         const rec = button(box(page), "Take rec");
         check(
           `P14 7, shown-${layout}-${look}: the shot shows the decided rec key, y`,
@@ -788,7 +850,10 @@ export const askDesk = async (tools: Tools) => {
             const focused = await barLine(box(page));
             check(
               `P23 E 7, focus-one-${look}: the bar's focus line is visible and differs from its hairline`,
-              focused.focused && focused.visible && focused.color !== null && focused.color !== resting.color,
+              focused.focused &&
+                focused.visible &&
+                focused.color !== null &&
+                focused.color !== resting.color,
               { resting, focused },
             );
             await shot(page, "focus", layout, look);
@@ -803,7 +868,10 @@ export const askDesk = async (tools: Tools) => {
         await shot(page, "every-pick", layout, look);
         await takeRecReads(`every-pick-${layout}-${look}`, box(page));
         check("P17 d: the marks stay with every pick open", (await marksIn(box(page))) === 2);
-        check("P23 E: Recommended once with every pick open", (await recommendedIn(box(page))) === 1);
+        check(
+          "P23 E: Recommended once with every pick open",
+          (await recommendedIn(box(page))) === 1,
+        );
         await inspectBar(page, box(page));
         await inFlow(
           "P23 E: every pick opens under the bar in normal flow",
@@ -821,7 +889,11 @@ export const askDesk = async (tools: Tools) => {
         check("P17 d: the marks stay with a note open", (await marksIn(box(page))) === 2);
         check("P23 E: Recommended once with the note open", (await recommendedIn(box(page))) === 1);
         await inspectBar(page, box(page));
-        await inFlow("P23 E: the note opens under the bar in normal flow", box(page), box(page).getByRole("textbox"));
+        await inFlow(
+          "P23 E: the note opens under the bar in normal flow",
+          box(page),
+          box(page).getByRole("textbox"),
+        );
 
         const unmarked = await markPlace(box(page));
 
@@ -864,7 +936,9 @@ export const askDesk = async (tools: Tools) => {
             check(
               "P20 a stop has Open lane and no answer buttons",
               (await card.getByRole("button", { name: /open lane/i }).count()) === 1 &&
-                (await card.getByRole("button", { name: /take rec|not the rec|every pick/i }).count()) === 0,
+                (await card
+                  .getByRole("button", { name: /take rec|not the rec|every pick/i })
+                  .count()) === 0,
             );
           }
         }
@@ -907,7 +981,10 @@ export const askDesk = async (tools: Tools) => {
               box(page),
               box(page).getByRole("alert"),
             );
-            check("P23 E: Recommended once on a failed save", (await recommendedIn(box(page))) === 1);
+            check(
+              "P23 E: Recommended once on a failed save",
+              (await recommendedIn(box(page))) === 1,
+            );
             await inView(`failed-save-${layout}-${look}`, box(page).getByRole("alert"));
             await inTile(`failed-save-${layout}-${look}`, box(page), "failed");
             await takeRecReads(`failed-save-${layout}-${look}`, box(page));
@@ -918,7 +995,10 @@ export const askDesk = async (tools: Tools) => {
           locked.close();
         }
 
-        check("P12 failed real write records no answer", (await answers(home, failedTicket)).length === 0);
+        check(
+          "P12 failed real write records no answer",
+          (await answers(home, failedTicket)).length === 0,
+        );
         failedTicket++;
         await page.keyboard.press("Control+c");
         await tools.prompted(page, "t1");
@@ -949,12 +1029,16 @@ export const askDesk = async (tools: Tools) => {
         const note = ask.getByRole("textbox");
         await note.waitFor();
         check("P17 d: the marks stay with a pick's note open", (await marksIn(ask)) === 2);
-        check("P23 E: Recommended is never said for a blind or no-rec ask", (await recommendedIn(ask)) === 0);
+        check(
+          "P23 E: Recommended is never said for a blind or no-rec ask",
+          (await recommendedIn(ask)) === 0,
+        );
         check("P8 a pick waits for its optional note", (await answers(home, ticket)).length === 0);
         check(
           "P8 the note is optional",
           await note.evaluate(
-            (element) => !element.hasAttribute("required") && element.getAttribute("aria-required") !== "true",
+            (element) =>
+              !element.hasAttribute("required") && element.getAttribute("aria-required") !== "true",
           ),
         );
         check(
@@ -971,7 +1055,9 @@ export const askDesk = async (tools: Tools) => {
             "P8 the blind rec stays hidden while entering a note",
             !(await ask.innerHTML()).includes(DRAFT.rec.why) &&
               !(await ask.ariaSnapshot()).includes(DRAFT.rec.why) &&
-              (await ask.getByRole("button", { name: /take rec/i, includeHidden: true }).count()) === 0,
+              (await ask
+                .getByRole("button", { name: /take rec/i, includeHidden: true })
+                .count()) === 0,
           );
         }
 
@@ -1025,7 +1111,9 @@ export const askDesk = async (tools: Tools) => {
   }
 
   if (failed.length > 0) {
-    console.log(`ask desk: ${failed.length} failed checks\n${failed.map((f) => `  ${f}`).join("\n")}`);
+    console.log(
+      `ask desk: ${failed.length} failed checks\n${failed.map((f) => `  ${f}`).join("\n")}`,
+    );
     process.exitCode = 1;
   }
 };
@@ -1062,9 +1150,12 @@ const inspectLook = async (page: Page, where: Locator, look: "dark" | "light") =
     nodes.map((node) => {
       const css = getComputedStyle(node.parentElement ?? node);
       return {
-        edge: [css.borderTopWidth, css.borderRightWidth, css.borderBottomWidth, css.borderLeftWidth].some(
-          (w) => Number.parseFloat(w) > 0,
-        ),
+        edge: [
+          css.borderTopWidth,
+          css.borderRightWidth,
+          css.borderBottomWidth,
+          css.borderLeftWidth,
+        ].some((w) => Number.parseFloat(w) > 0),
       };
     }),
   );
@@ -1077,7 +1168,8 @@ const inspectLook = async (page: Page, where: Locator, look: "dark" | "light") =
 
 /** How many times an ask's DOM text says Recommended, hidden text included (design E, fix 3). */
 const recommendedIn = async (where: Locator) =>
-  ((await where.evaluate((element) => element.textContent ?? "")).match(/\brecommended\b/gi) ?? []).length;
+  ((await where.evaluate((element) => element.textContent ?? "")).match(/\brecommended\b/gi) ?? [])
+    .length;
 
 /** How many mark buttons an ask shows (option d: both, in every state of an open ask). */
 const marksIn = (where: Locator) =>
@@ -1164,7 +1256,8 @@ const inspectLine = async (when: string, where: Locator) => {
       ].some(([w, c]) => (Number.parseFloat(w ?? "") || 0) > 0 && !clear(c ?? ""));
       return border || !clear(s.backgroundColor) || s.boxShadow !== "none";
     };
-    const edgeOf = (element: Element) => (boxed(element) ? element.getBoundingClientRect().left : textLeft(element));
+    const edgeOf = (element: Element) =>
+      boxed(element) ? element.getBoundingClientRect().left : textLeft(element);
     const shown = (element: Element) => element.getBoundingClientRect().width > 0;
     /** Rects in reading order, grouped into lines: a new line starts below the last one. */
     const linesOf = (rects: readonly DOMRect[]) => {
@@ -1236,12 +1329,16 @@ const inspectLine = async (when: string, where: Locator) => {
           : {
               besideEarlier: reasonLines.slice(0, -1).some(overlaps),
               onLast: lastLine !== undefined && overlaps(lastLine),
-              afterLast: lastLine === undefined ? true : at.left >= Math.max(...lastLine.map((r) => r.right)) - 1,
+              afterLast:
+                lastLine === undefined
+                  ? true
+                  : at.left >= Math.max(...lastLine.map((r) => r.right)) - 1,
               edge: evidence === null ? null : edgeOf(evidence),
             },
     };
   });
-  const at = (edge: number | null) => edge !== null && read.left !== null && Math.abs(edge - read.left) <= 1;
+  const at = (edge: number | null) =>
+    edge !== null && read.left !== null && Math.abs(edge - read.left) <= 1;
   const { toolbar, evidence } = read;
   check(
     `P23 E 6d, ${when}: no action button alone on a line`,
@@ -1251,7 +1348,8 @@ const inspectLine = async (when: string, where: Locator) => {
   check(
     `P23 E 6d, ${when}: the action row starts at the content's left edge, under the question`,
     at(toolbar.left) &&
-      (toolbar.questionBottom === null || (toolbar.top !== null && toolbar.top >= toolbar.questionBottom - 1)),
+      (toolbar.questionBottom === null ||
+        (toolbar.top !== null && toolbar.top >= toolbar.questionBottom - 1)),
     { ...toolbar, left: read.left },
   );
   check(
@@ -1261,7 +1359,9 @@ const inspectLine = async (when: string, where: Locator) => {
   );
   check(
     `P23 E 6d, ${when}: Evidence sits after the reason's last line, or starts a line at the edge`,
-    evidence !== null && !evidence.besideEarlier && (evidence.onLast ? evidence.afterLast : at(evidence.edge)),
+    evidence !== null &&
+      !evidence.besideEarlier &&
+      (evidence.onLast ? evidence.afterLast : at(evidence.edge)),
     { left: read.left, evidence },
   );
 };
@@ -1283,7 +1383,9 @@ const noCardInMenu = async (when: string, menu: Locator) => {
     const out: string[] = [];
 
     for (const element of popover.querySelectorAll("*")) {
-      if (element.closest("button, kbd, input, textarea, select, [aria-selected='true']") !== null) {
+      if (
+        element.closest("button, kbd, input, textarea, select, [aria-selected='true']") !== null
+      ) {
         continue;
       }
 
@@ -1315,7 +1417,11 @@ const oneRing = async (when: string, field: Locator) => {
     const bands: Band[] = [];
     const stop = textarea.closest("form, .ask-view");
 
-    for (let node: Element | null = textarea; node !== null && node !== stop; node = node.parentElement) {
+    for (
+      let node: Element | null = textarea;
+      node !== null && node !== stop;
+      node = node.parentElement
+    ) {
       const r = node.getBoundingClientRect();
       const sides = [at.top - r.top, r.right - at.right, r.bottom - at.bottom, at.left - r.left];
 
@@ -1378,7 +1484,9 @@ const oneRing = async (when: string, field: Locator) => {
     }
 
     const seen = bands.filter(
-      (b) => b.outline || !bands.some((o) => o.outline && o.inner <= b.inner + 0.01 && o.outer >= b.outer - 0.01),
+      (b) =>
+        b.outline ||
+        !bands.some((o) => o.outline && o.inner <= b.inner + 0.01 && o.outer >= b.outer - 0.01),
     );
     seen.sort((a, b) => a.inner - b.inner);
     const rings: Band[] = [];
@@ -1405,7 +1513,11 @@ const oneRing = async (when: string, field: Locator) => {
   const [ring] = read.rings;
   check(
     `P23 E 7, ${when}: the focused note draws one 2px ring, no second edge`,
-    read.focused && read.rings.length === 1 && ring !== undefined && ring.thick >= 1.5 && ring.thick <= 2.5,
+    read.focused &&
+      read.rings.length === 1 &&
+      ring !== undefined &&
+      ring.thick >= 1.5 &&
+      ring.thick <= 2.5,
     read,
   );
 };
@@ -1432,7 +1544,9 @@ const takeRecReads = async (when: string, where: Locator) => {
       let last = "";
 
       for (let i = 0; i < 120; i++) {
-        await Promise.all(element.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})));
+        await Promise.all(
+          element.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {})),
+        );
         await new Promise((done) => requestAnimationFrame(() => done(null)));
         const now = colors();
 
@@ -1501,7 +1615,8 @@ const takeRecReads = async (when: string, where: Locator) => {
         const v = c / 255;
         return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
       };
-      const lum = (c: number[]) => 0.2126 * lin(c[0] ?? 0) + 0.7152 * lin(c[1] ?? 0) + 0.0722 * lin(c[2] ?? 0);
+      const lum = (c: number[]) =>
+        0.2126 * lin(c[0] ?? 0) + 0.7152 * lin(c[1] ?? 0) + 0.0722 * lin(c[2] ?? 0);
       const [hi, lo] = [lum(text), lum(backdrop)].sort((a, b) => b - a);
       return {
         ratio: ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05),
@@ -1525,7 +1640,11 @@ const takeRecReads = async (when: string, where: Locator) => {
     return;
   }
 
-  check(`P23 11-09, ${when}: Take rec's label reads at least 4.5:1 on its background`, rest.ratio >= 4.5, rest);
+  check(
+    `P23 11-09, ${when}: Take rec's label reads at least 4.5:1 on its background`,
+    rest.ratio >= 4.5,
+    rest,
+  );
   // The hovered and the pressed state, from the page's own computed style (Manti's :hover and
   // :active), each read once settled. Pressing focuses the button, so the focus the shot had is
   // put back; the mouse goes off the button before it lifts, so no click fires.
@@ -1650,7 +1769,9 @@ const inTile = async (when: string, where: Locator, status: "saving" | "failed")
       `P23 11-10 law 1, ${when}: every button in the bar lies inside the tile's scroll area, with the Your turn and Not saved lines`,
       read,
       (seen) =>
-        seen.lines.every((part) => part.inside) && seen.buttons.length > 0 && seen.buttons.every((b) => b.inside),
+        seen.lines.every((part) => part.inside) &&
+        seen.buttons.length > 0 &&
+        seen.buttons.every((b) => b.inside),
     );
   }
 };
@@ -1675,7 +1796,10 @@ const parkPointer = async (page: Page) => {
       }) ?? null
     );
   });
-  check("P23 11-10 law 4: a window corner lies off the ticket tile, for the pointer", spot !== null);
+  check(
+    "P23 11-10 law 4: a window corner lies off the ticket tile, for the pointer",
+    spot !== null,
+  );
 
   if (spot !== null) {
     await page.mouse.move(spot[0], spot[1]);
@@ -1711,7 +1835,9 @@ const calmTile = async (when: string, page: Page) => {
           return null;
         };
         const marks = [
-          ...root.querySelectorAll('[role="group"][aria-label="Did this need you?"] [aria-pressed="false"]'),
+          ...root.querySelectorAll(
+            '[role="group"][aria-label="Did this need you?"] [aria-pressed="false"]',
+          ),
         ].map((mark) => {
           const bar = mark.closest('section[aria-label^="ask: "]');
           return {
@@ -1726,7 +1852,10 @@ const calmTile = async (when: string, page: Page) => {
           marks,
         };
       }),
-    (seen) => seen.hovered.length === 0 && seen.active.length === 0 && seen.marks.every((m) => m.own === m.bar),
+    (seen) =>
+      seen.hovered.length === 0 &&
+      seen.active.length === 0 &&
+      seen.marks.every((m) => m.own === m.bar),
   );
 };
 
@@ -1772,9 +1901,9 @@ const markPlace = (where: Locator) =>
             continue;
           }
 
-          const [, y = 0, , spread = 0] = (one.replaceAll(/[a-z-]+\([^)]*\)/gi, "").match(/-?[\d.]+px/g) ?? []).map(
-            (n) => Number.parseFloat(n),
-          );
+          const [, y = 0, , spread = 0] = (
+            one.replaceAll(/[a-z-]+\([^)]*\)/gi, "").match(/-?[\d.]+px/g) ?? []
+          ).map((n) => Number.parseFloat(n));
           up = Math.max(up, spread - y);
           down = Math.max(down, spread + y);
         }
@@ -1817,7 +1946,10 @@ const markPlace = (where: Locator) =>
       top: wordsFirst?.top ?? null,
       lefts: marks.map((m) => m.getBoundingClientRect().left),
       shares:
-        recLast !== null && wordsFirst !== null && wordsFirst.top < recLast.bottom && recLast.top < wordsFirst.bottom,
+        recLast !== null &&
+        wordsFirst !== null &&
+        wordsFirst.top < recLast.bottom &&
+        recLast.top < wordsFirst.bottom,
       pressed,
     };
   });
@@ -1829,7 +1961,8 @@ const marksHold = async (
   unmarked: Awaited<ReturnType<typeof markPlace>>,
   press: boolean,
 ) => {
-  const near = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) <= 1;
+  const near = (a: number | null, b: number | null) =>
+    a !== null && b !== null && Math.abs(a - b) <= 1;
   await until(
     `P17 11-10 law 2, ${when}: a press or a clear never moves the marks piece`,
     () => markPlace(where),
@@ -1849,8 +1982,10 @@ const marksHold = async (
         now.pressed !== null &&
         Number.isFinite(now.s1) &&
         now.s1 > 0 &&
-        (now.pressed.lineAbove === null || now.pressed.painted.top - now.pressed.lineAbove >= now.s1 - 0.5) &&
-        (now.pressed.rowBelow === null || now.pressed.rowBelow - now.pressed.painted.bottom >= now.s1 - 0.5),
+        (now.pressed.lineAbove === null ||
+          now.pressed.painted.top - now.pressed.lineAbove >= now.s1 - 0.5) &&
+        (now.pressed.rowBelow === null ||
+          now.pressed.rowBelow - now.pressed.painted.bottom >= now.s1 - 0.5),
     );
   }
 };
@@ -1867,7 +2002,10 @@ const inView = async (when: string, alert: Locator) => {
         const at = element.getBoundingClientRect();
         let scroller: Element | null = element.parentElement;
 
-        while (scroller !== null && !/(auto|scroll|overlay)/.test(getComputedStyle(scroller).overflowY)) {
+        while (
+          scroller !== null &&
+          !/(auto|scroll|overlay)/.test(getComputedStyle(scroller).overflowY)
+        ) {
           scroller = scroller.parentElement;
         }
 
@@ -1988,13 +2126,20 @@ const blindLine = async (when: string, where: Locator) => {
     const longest = Math.max(0, ...wordWidths(words));
     const first = hintLines[0];
     const reach = first === undefined ? 0 : first.right - first.left;
-    const shared = lastHint !== undefined && firstMark !== undefined && Math.abs(lastHint.top - firstMark.top) <= 4;
+    const shared =
+      lastHint !== undefined &&
+      firstMark !== undefined &&
+      Math.abs(lastHint.top - firstMark.top) <= 4;
     const group = [...said, ...marks];
     const edge = hint.length === 0 ? null : Math.min(...hint.map((r) => r.left));
     const groupLeft = group.length === 0 ? null : Math.min(...group.map((r) => r.left));
     const groupTop = group.length === 0 ? null : Math.min(...group.map((r) => r.top));
     const under = lastHint?.bottom ?? null;
-    const lineBottom = Math.max(lastHint?.bottom ?? 0, ...said.map((r) => r.bottom), ...marks.map((r) => r.bottom));
+    const lineBottom = Math.max(
+      lastHint?.bottom ?? 0,
+      ...said.map((r) => r.bottom),
+      ...marks.map((r) => r.bottom),
+    );
     return {
       hint: (words?.textContent ?? "").trim(),
       em,
@@ -2017,16 +2162,24 @@ const blindLine = async (when: string, where: Locator) => {
           groupTop >= under - 1 &&
           groupTop <= under + em,
       },
-      gap: shared && lastHint !== undefined && firstMark !== undefined ? firstMark.left - lastHint.right : null,
+      gap:
+        shared && lastHint !== undefined && firstMark !== undefined
+          ? firstMark.left - lastHint.right
+          : null,
       lineBottom,
       evidence: evidence === undefined ? null : { top: evidence.top, bottom: evidence.bottom },
     };
   });
-  check(`P23 E 7, ${when}: the blind ask says "Your pick first"`, read.hint.startsWith("Your pick first"), read);
+  check(
+    `P23 E 7, ${when}: the blind ask says "Your pick first"`,
+    read.hint.startsWith("Your pick first"),
+    read,
+  );
   check(
     `P23 E 7c, ${when}: the blind hint takes its full width, not a narrow column`,
     read.width.content > 0 &&
-      read.width.reach >= Math.min(read.width.oneLine, read.width.content) - read.width.longest - read.em,
+      read.width.reach >=
+        Math.min(read.width.oneLine, read.width.content) - read.width.longest - read.em,
     read,
   );
   check(
@@ -2180,7 +2333,9 @@ const openRow = async (when: string, menu: Locator, tight: boolean) => {
     const words = row.querySelector(".ask-recwords");
     const hint = textRects(words);
     const label = textRects(row.querySelector(".ask-marks > span[aria-hidden]"));
-    const marks = [...row.querySelectorAll(".ask-marks button")].map((b) => b.getBoundingClientRect());
+    const marks = [...row.querySelectorAll(".ask-marks button")].map((b) =>
+      b.getBoundingClientRect(),
+    );
     const lastHint = hint.at(-1);
     const need =
       (lastHint?.width ?? 0) +
@@ -2189,8 +2344,15 @@ const openRow = async (when: string, menu: Locator, tight: boolean) => {
       8 * (1 + marks.length);
     const line = row.querySelector(".ask-rec");
     const room = line === null ? 0 : line.getBoundingClientRect().width;
-    const shared = lastHint !== undefined && label[0] !== undefined && Math.abs(lastHint.top - label[0].top) <= 4;
-    const lineBottom = Math.max(lastHint?.bottom ?? 0, ...marks.map((r) => r.bottom), ...label.map((r) => r.bottom));
+    const shared =
+      lastHint !== undefined &&
+      label[0] !== undefined &&
+      Math.abs(lastHint.top - label[0].top) <= 4;
+    const lineBottom = Math.max(
+      lastHint?.bottom ?? 0,
+      ...marks.map((r) => r.bottom),
+      ...label.map((r) => r.bottom),
+    );
     const evidence = row.querySelector(".ask-why button")?.getBoundingClientRect();
     const em = Number.parseFloat(getComputedStyle(row).fontSize) || 16;
     const group = [...label, ...marks];
@@ -2219,7 +2381,10 @@ const openRow = async (when: string, menu: Locator, tight: boolean) => {
       fits: need <= room,
       need,
       room,
-      evidence: evidence === undefined ? null : { top: evidence.top, ok: evidence.top <= lineBottom + em, lineBottom },
+      evidence:
+        evidence === undefined
+          ? null
+          : { top: evidence.top, ok: evidence.top <= lineBottom + em, lineBottom },
       unit:
         unit === null
           ? null
@@ -2244,16 +2409,26 @@ const openRow = async (when: string, menu: Locator, tight: boolean) => {
 
   check(
     `P23 E 7, ${when}: the open row's actions share one row (a wrap only when needed, none alone)`,
-    read.acts.length > 0 && !read.needless && (read.acts.length === 1 || read.acts.every((n) => n >= 2)),
+    read.acts.length > 0 &&
+      !read.needless &&
+      (read.acts.length === 1 || read.acts.every((n) => n >= 2)),
     read,
   );
-  check(`P23 E 7, ${when}: the open row's hint and marks share a line where they fit`, read.shared || !read.fits, read);
+  check(
+    `P23 E 7, ${when}: the open row's hint and marks share a line where they fit`,
+    read.shared || !read.fits,
+    read,
+  );
   check(
     `P23 E 7b, ${when}: the open row's marks share the hint's line, or take the next line as one unit at its left edge`,
     read.unit === null || read.shared || read.unit.ok,
     read,
   );
-  check(`P23 E 7, ${when}: the open row's Evidence is on that line or the next`, read.evidence?.ok === true, read);
+  check(
+    `P23 E 7, ${when}: the open row's Evidence is on that line or the next`,
+    read.evidence?.ok === true,
+    read,
+  );
 
   if (tight) {
     check(`P23 E 7b, ${when}: the open row's ask is at most 4 lines`, read.lines <= 4, read);
@@ -2366,8 +2541,9 @@ const inspectBar = async (page: Page, where: Locator) => {
       const edges = (node: Element) => {
         const s = getComputedStyle(node);
         return (
-          [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].some((w) => px(w) > 0) ||
-          s.boxShadow !== "none"
+          [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].some(
+            (w) => px(w) > 0,
+          ) || s.boxShadow !== "none"
         );
       };
       return {
@@ -2388,7 +2564,9 @@ const inspectBar = async (page: Page, where: Locator) => {
     if (focused) {
       await where.focus();
     } else {
-      await page.locator('[data-tile="t1"]').evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page
+        .locator('[data-tile="t1"]')
+        .evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     }
 
     const bar = await read();
@@ -2435,7 +2613,9 @@ const inspectCard = async (page: Page, where: Locator) => {
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
 
-    if (await button(where, "Needed me").evaluate((element) => element === document.activeElement)) {
+    if (
+      await button(where, "Needed me").evaluate((element) => element === document.activeElement)
+    ) {
       break;
     }
   }
@@ -2445,8 +2625,14 @@ const inspectCard = async (page: Page, where: Locator) => {
     await button(where, "Needed me").evaluate((element) => element === document.activeElement),
   );
   await page.keyboard.press("Space");
-  check("P24 Space sets the mark", (await button(where, "Needed me").getAttribute("aria-pressed")) === "true");
+  check(
+    "P24 Space sets the mark",
+    (await button(where, "Needed me").getAttribute("aria-pressed")) === "true",
+  );
   await page.keyboard.press("Space");
-  check("P24 Space clears the mark", (await button(where, "Needed me").getAttribute("aria-pressed")) === "false");
+  check(
+    "P24 Space clears the mark",
+    (await button(where, "Needed me").getAttribute("aria-pressed")) === "false",
+  );
   check("P17 d: the marks stay after a press", (await marksIn(where)) === 2);
 };

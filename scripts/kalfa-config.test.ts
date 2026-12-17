@@ -60,7 +60,9 @@ it.effect.prop(
         expect(loaded.snapshot.values[port.path]).toBe(own ? input.value : input.default);
 
         expect(loaded.snapshot.origins[port.path]).toEqual(
-          own ? { _tag: "env", name: `${input.name.toUpperCase()}_SERVICE_PORT` } : { _tag: "default" },
+          own
+            ? { _tag: "env", name: `${input.name.toUpperCase()}_SERVICE_PORT` }
+            : { _tag: "default" },
         );
       }
 

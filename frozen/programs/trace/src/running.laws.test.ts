@@ -10,6 +10,7 @@ import {
 import type { JobTrace, MsgOf } from "@kampus/fabrika-old";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+
 import { type Model, type Read, trace } from "./machine.ts";
 import { TALLY_AT, TALLY_ID, TALLY_TRACE } from "./tally.ts";
 import { nodesOf, treeOf } from "./tree.ts";
@@ -36,7 +37,10 @@ type Machine = typeof trace;
 type Msg = MsgOf<Machine>;
 type TraceStep = Step<Model, Msg, never>;
 /** The job view's Msgs: these laws are today's, on the job view alone (ticket 141, M5). */
-type JobMsg = Extract<Msg, { readonly type: "look" | "got" | "lost" | "toggle" | "choose" | "tick" }>;
+type JobMsg = Extract<
+  Msg,
+  { readonly type: "look" | "got" | "lost" | "toggle" | "choose" | "tick" }
+>;
 
 /** The job view's record. These laws draw only the job view's Msgs, so a ticket view never shows. */
 const readOf = (s: Model): Read => {
@@ -61,7 +65,13 @@ const REAL: World = { machine: trace, show: shownOf };
 const OTHER = "f".repeat(32);
 const LATER = 10_000;
 
-const job = { n: 1, text: "seq --to 3 | tally", by: "user:owner", host: "laptop", started: TALLY_AT };
+const job = {
+  n: 1,
+  text: "seq --to 3 | tally",
+  by: "user:owner",
+  host: "laptop",
+  started: TALLY_AT,
+};
 const running = { ...job, ended: null };
 const done = { ...job, ended: { how: "done" as const, at: TALLY_AT + 14 } };
 const nothing = { runs: [], spans: [], steps: [] };
@@ -88,7 +98,10 @@ const OVER: readonly JobTrace[] = [
 ];
 
 /** Mostly the id already held, so a read of the same record, or a tick after it, comes often. */
-const id = fc.oneof({ arbitrary: fc.constant(TALLY_ID), weight: 5 }, { arbitrary: fc.constant(OTHER), weight: 1 });
+const id = fc.oneof(
+  { arbitrary: fc.constant(TALLY_ID), weight: 5 },
+  { arbitrary: fc.constant(OTHER), weight: 1 },
+);
 
 const record = fc.constantFrom(...RUNNING, ...OVER);
 const row = fc.constantFrom(...nodesOf(treeOf(TALLY_TRACE)).map((n) => n.key), "");
@@ -190,11 +203,14 @@ const tickOnlyMovesTime = every(
 );
 
 /** Shortest run on 9ebb87c: look A, got A not ended, a tick, an earlier tick. A clock can step back. */
-const tickNeverBack = every("a tick never moves a running job's time back", ({ prev, msg, next }, { show }) => {
-  const before = show(prev).running?.took ?? null;
-  const after = show(next).running?.took ?? null;
-  return msg.type !== "tick" || before === null || after === null || after >= before;
-});
+const tickNeverBack = every(
+  "a tick never moves a running job's time back",
+  ({ prev, msg, next }, { show }) => {
+    const before = show(prev).running?.took ?? null;
+    const after = show(next).running?.took ?? null;
+    return msg.type !== "tick" || before === null || after === null || after >= before;
+  },
+);
 
 // Promise 2
 
@@ -227,7 +243,12 @@ const onlyTwoSubs = every(
         const deps: unknown = sub.deps(next);
         return deps !== null && deps !== undefined;
       }).length;
-    return subs.every((sub) => SUB_TYPES.has(sub.type)) && on("follow") <= 1 && on("tick") <= 1 && on("facts") === 0;
+    return (
+      subs.every((sub) => SUB_TYPES.has(sub.type)) &&
+      on("follow") <= 1 &&
+      on("tick") <= 1 &&
+      on("facts") === 0
+    );
   },
 );
 
@@ -259,7 +280,9 @@ const finalCoversJob = every(
   "an ended job's final time is never shorter than its job's own time",
   ({ next }, { show }) => {
     const ended = shown(next)?.job ?? null;
-    return ended === null || ended.ended === null || show(next).length >= ended.ended.at - ended.started;
+    return (
+      ended === null || ended.ended === null || show(next).length >= ended.ended.at - ended.started
+    );
   },
 );
 
@@ -270,7 +293,11 @@ const emptyDrawsNothing = every(
   ({ next }, { show }) => {
     const record = shown(next);
 
-    if (record === null || !runs(next) || record.runs.length + record.spans.length + record.steps.length > 0) {
+    if (
+      record === null ||
+      !runs(next) ||
+      record.runs.length + record.spans.length + record.steps.length > 0
+    ) {
       return true;
     }
 
@@ -303,7 +330,10 @@ const lateTickIsNothing = every(
 const endStays = every(
   "once the record shown says its job ended, a read of that record cannot make it run again",
   ({ prev, msg, next }) =>
-    msg.type !== "got" || shown(prev)?.trace !== msg.trace.trace || shown(prev)?.job?.ended == null || !runs(next),
+    msg.type !== "got" ||
+    shown(prev)?.trace !== msg.trace.trace ||
+    shown(prev)?.job?.ended == null ||
+    !runs(next),
 );
 
 // Promise 5
@@ -540,7 +570,9 @@ const PLANTS: readonly (readonly [Law, string, World])[] = [
     inMachine({
       got: (s, m) => {
         const read = readOf(s);
-        return (read.at === "reading" ? read.id : shown(s)?.trace) === m.trace.trace ? [fresh(m.trace), []] : [s, []];
+        return (read.at === "reading" ? read.id : shown(s)?.trace) === m.trace.trace
+          ? [fresh(m.trace), []]
+          : [s, []];
       },
     }),
   ],

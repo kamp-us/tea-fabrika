@@ -1,10 +1,21 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+
 import { Schema } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import { type GhStory } from "./lane-fixture.ts";
-import { YES, type Ran, made, onMain, codexRuns, PASSED_CI, onGitHub, movedHeadLands } from "./lane-harness.ts";
+import {
+  YES,
+  type Ran,
+  made,
+  onMain,
+  codexRuns,
+  PASSED_CI,
+  onGitHub,
+  movedHeadLands,
+} from "./lane-harness.ts";
 
 // A lane, whole, on GitHub: checks not counted, a person's moved head, a pull request merged already,
 // and odd answers from gh. The shared setup is in ./lane-harness.ts. Today's version.
@@ -43,7 +54,10 @@ describe("a lane, whole, on GitHub", () => {
     expect(ran.names.merge).toContain("checks_red");
     // Self-fix PR 11, jidoka rows 62 and 9: it goes back to the build, a round up, never `sent_back`.
     const merged = ran.facts.findIndex((f) => f.type === "ended" && f.stage === "merge");
-    expect(ran.facts.slice(merged).find((f) => f.type === "started")?.stage, ran.lines.join("\n")).toBe("build");
+    expect(
+      ran.facts.slice(merged).find((f) => f.type === "started")?.stage,
+      ran.lines.join("\n"),
+    ).toBe("build");
     expect(ran.facts.slice(merged).find((f) => f.type === "started")?.round).toBe(2);
     expect(ran.lines.join("\n")).not.toContain("sent_back");
     expect(ran.kinds).not.toContain("runs");
@@ -134,9 +148,9 @@ describe("a lane, whole, on GitHub", () => {
     const prs = ran.facts.filter((f) => f.type === "pr");
     expect(prs.at(-1)).toMatchObject({ state: "merged" });
     expect(prs.filter((f) => f.state === "merged")).toHaveLength(1);
-    const rows = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(Schema.Struct({ state: Schema.String }))))(
-      readFileSync(join(ran.dir, "home", "work", "pulls.json"), "utf8"),
-    );
+    const rows = Schema.decodeUnknownSync(
+      Schema.fromJsonString(Schema.Array(Schema.Struct({ state: Schema.String }))),
+    )(readFileSync(join(ran.dir, "home", "work", "pulls.json"), "utf8"));
     expect(rows.map((row) => row.state)).toEqual(["merged"]);
   });
 
@@ -155,7 +169,9 @@ describe("a lane, whole, on GitHub", () => {
           rubrics: null,
           picks: YES,
         });
-        const judged = String(ran.facts.find((f) => f.type === "pushed")?.head ?? "no head was pushed");
+        const judged = String(
+          ran.facts.find((f) => f.type === "pushed")?.head ?? "no head was pushed",
+        );
         const real = ran.pulls[0]?.mergedHead;
         // A person really merged another head, and the lane wrote nothing to land it.
         expect(real).not.toBe(judged);
@@ -168,7 +184,9 @@ describe("a lane, whole, on GitHub", () => {
 
         // The ticket says the head that really merged, and never that the lane's own did.
         expect(pullFactsIn(ran).at(-1)).toMatchObject({ state: "merged", head: real });
-        expect(pullFactsIn(ran).filter((f) => f.state === "merged" && f.head === judged)).toEqual([]);
+        expect(pullFactsIn(ran).filter((f) => f.state === "merged" && f.head === judged)).toEqual(
+          [],
+        );
         const said = ran.facts.filter((f) => f.type === "commented").map((f) => String(f.body));
         expect(said.some((body) => body.includes(`${real}`) && body.includes(judged))).toBe(true);
       },

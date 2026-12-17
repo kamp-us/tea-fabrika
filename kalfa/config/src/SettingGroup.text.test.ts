@@ -16,7 +16,12 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { ConfigProvider, Effect, Layer, Match, Option, Schema } from "effect";
-import { cases, DURATION_TEXT_CLASSES, type DurationTextClass } from "./DurationText.test-support.ts";
+
+import {
+  cases,
+  DURATION_TEXT_CLASSES,
+  type DurationTextClass,
+} from "./DurationText.test-support.ts";
 import { Setting, SettingGroup } from "./index.ts";
 import { debounce } from "./internal/window.ts";
 import * as JsonSchema from "./JsonSchema.ts";
@@ -236,7 +241,16 @@ it.effect.prop(
 
 // Plants: (a) drop the `default` annotation: red; (f) keep the group's order in `fields`: a reordered group gives other
 // text, red; (u) catch the throw and write `{}`: red; (e) take every setting whatever its scope: red.
-type Form = "description" | "default" | "required" | "window" | "version" | "order" | "text" | "throws" | "scope";
+type Form =
+  | "description"
+  | "default"
+  | "required"
+  | "window"
+  | "version"
+  | "order"
+  | "text"
+  | "throws"
+  | "scope";
 
 const FORMS: ReadonlyArray<Form> = [
   "description",
@@ -289,7 +303,9 @@ it.effect.prop(
               expect(leaf.default, `${spec.name}: its encoded default`).toEqual(spec.default.value);
               reach.mark("default");
             } else {
-              expect("default" in leaf, `${spec.name}: a required setting has no default`).toBe(false);
+              expect("default" in leaf, `${spec.name}: a required setting has no default`).toBe(
+                false,
+              );
               reach.mark("required");
             }
           }
@@ -322,7 +338,10 @@ it.effect.prop(
 
           // The same group with its settings in another order.
           const turned = pick(draw, 4) % specs.length;
-          const other = makeGroup(draw.app, [...specs.slice(turned), ...specs.slice(0, turned)].reverse());
+          const other = makeGroup(
+            draw.app,
+            [...specs.slice(turned), ...specs.slice(0, turned)].reverse(),
+          );
 
           expect(SettingGroup.jsonSchema(other, file), "another order").toBe(text);
           reach.mark("order");
@@ -331,7 +350,10 @@ it.effect.prop(
 
       // A setting whose schema has no exact JSON Schema form has none: the call throws, for either file, live or not, and
       // names why. A schema that has one, beside it, does not save it.
-      const throws = (grouped: SettingGroup.SettingGroup<string, ReadonlyArray<Setting.Any>>, label: string) => {
+      const throws = (
+        grouped: SettingGroup.SettingGroup<string, ReadonlyArray<Setting.Any>>,
+        label: string,
+      ) => {
         for (const file of FILES) {
           expect(() => SettingGroup.jsonSchema(grouped, file), label).toThrow(
             "A setting's schema cannot be written as JSON Schema without loosening it.",
@@ -346,7 +368,10 @@ it.effect.prop(
 
         throws(SettingGroup.make(draw.app, loose), one.label);
         throws(SettingGroup.make(draw.app, Setting.live(loose)), `${one.label}, live`);
-        throws(SettingGroup.make(draw.app, beside, loose), `${one.label}, beside one that has a form`);
+        throws(
+          SettingGroup.make(draw.app, beside, loose),
+          `${one.label}, beside one that has a form`,
+        );
       }
 
       reach.mark("throws");
@@ -508,9 +533,10 @@ it.effect.prop(
           const [shown] = section.rows.Default?.codes ?? [];
 
           expect(section.rows.Default?.codes, `${spec.name}: one code span`).toHaveLength(1);
-          expect(shown === undefined ? undefined : readValue(shown), `${spec.name}: its default`).toEqual(
-            spec.default.value,
-          );
+          expect(
+            shown === undefined ? undefined : readValue(shown),
+            `${spec.name}: its default`,
+          ).toEqual(spec.default.value);
           reach.mark("default");
 
           if (Schema.is(Schema.String)(spec.default.value) && /[`|]/u.test(spec.default.value)) {
@@ -521,7 +547,9 @@ it.effect.prop(
           reach.mark("required");
         }
 
-        expect(section.rows.Applies?.text, `${spec.name}: when it applies`).toBe(spec.live ? "live" : "restart");
+        expect(section.rows.Applies?.text, `${spec.name}: when it applies`).toBe(
+          spec.live ? "live" : "restart",
+        );
       }
 
       for (const [mark, spec, br] of [
@@ -541,12 +569,16 @@ it.effect.prop(
         "the window's default",
       ).toEqual(["100 millis"]);
       expect(window?.rows.Applies?.text, "the window applies at a restart").toBe("restart");
-      expect(window?.rows.Environment?.codes, "the window's variable").toEqual([variable(draw.app, WINDOW)]);
+      expect(window?.rows.Environment?.codes, "the window's variable").toEqual([
+        variable(draw.app, WINDOW),
+      ]);
 
       const turned = pick(draw, 4) % specs.length;
 
       expect(
-        SettingGroup.reference(makeGroup(draw.app, [...specs.slice(turned), ...specs.slice(0, turned)].reverse())),
+        SettingGroup.reference(
+          makeGroup(draw.app, [...specs.slice(turned), ...specs.slice(0, turned)].reverse()),
+        ),
         "another order",
       ).toBe(text);
       reach.mark("order");
@@ -598,14 +630,22 @@ it.effect.prop(
               ),
             ),
           ).pipe(
-            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: "/people/one", ...env } }))),
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({ env: { HOME: "/people/one", ...env } }),
+              ),
+            ),
           ),
         );
 
       for (const bad of WINDOWS_REFUSED) {
         // A file holds a text or a number, and the window is a text either way.
         const inFile = refusal(
-          yield* started({ [repo]: `${comments}[config.watch]\ndebounce = ${JSON.stringify(bad)}\n` }, {}, {}),
+          yield* started(
+            { [repo]: `${comments}[config.watch]\ndebounce = ${JSON.stringify(bad)}\n` },
+            {},
+            {},
+          ),
         );
 
         expect(inFile.reason, `file ${JSON.stringify(bad)}`).toBe("invalid");
@@ -619,7 +659,9 @@ it.effect.prop(
           const byVariable = refusal(yield* started({}, { [variable(draw.app, WINDOW)]: bad }, {}));
 
           expect(byVariable.reason, `variable ${bad}`).toBe("invalid");
-          expect(byVariable.message, `variable ${bad}`).toBe(`${variable(draw.app, WINDOW)} ${WANTS}\n  ${closing}`);
+          expect(byVariable.message, `variable ${bad}`).toBe(
+            `${variable(draw.app, WINDOW)} ${WANTS}\n  ${closing}`,
+          );
           reach.mark("variable");
 
           const byFlag = refusal(yield* started({}, {}, { [WINDOW]: Option.some(bad) }));

@@ -107,7 +107,9 @@ const toolInputsOf = (
 }> =>
   Object.entries<Inputs[string]>(inputs).flatMap(([input, declared]) => {
     const json = declared.shape.json;
-    return json === undefined || declared.personOnly || declared.any === true ? [] : [{ input, declared, json }];
+    return json === undefined || declared.personOnly || declared.any === true
+      ? []
+      : [{ input, declared, json }];
   });
 
 /** The names of a program's tools, in the order `toolsOf` lists them. */
@@ -181,7 +183,10 @@ export const callOf = (list: ProgramList, name: string, args: unknown): Call => 
   const program = name.slice(0, at);
   const input = name.slice(at + 1);
   const entry = at === -1 ? undefined : list.get(program);
-  const found = entry === undefined ? undefined : toolInputsOf(entry.program.inputs).find((t) => t.input === input);
+  const found =
+    entry === undefined
+      ? undefined
+      : toolInputsOf(entry.program.inputs).find((t) => t.input === input);
 
   if (found === undefined) {
     return { kind: "refused", why: `there is no tool ${name}` };

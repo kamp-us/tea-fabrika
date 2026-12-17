@@ -10,6 +10,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { Duration, Effect, Layer } from "effect";
+
 import { cutTag, type SpanRow } from "../../host/otlp.ts";
 import type { Records } from "../../host/records.ts";
 import { type ContentGoes, DEFAULT_SERVICE, type Viewing, view } from "./view.ts";
@@ -72,7 +73,11 @@ const provider = (processor: SpanProcessor) =>
  * the view. `content`: what `processor` does with an agent run's content, `kept` only for a job's
  * record (`recordTracing`), where a person can delete it.
  */
-const over = (processor: SpanProcessor, viewing: Viewing | "raw", content: ContentGoes = "kept_out") =>
+const over = (
+  processor: SpanProcessor,
+  viewing: Viewing | "raw",
+  content: ContentGoes = "kept_out",
+) =>
   OtelTracer.layer.pipe(
     Layer.provide(provider(viewing === "raw" ? processor : view(processor, viewing, content))),
     Layer.provide(Resource.layer({ serviceName: SERVICE })),
@@ -83,7 +88,11 @@ const over = (processor: SpanProcessor, viewing: Viewing | "raw", content: Conte
  * `headers`: sent with each batch, as OTLP exporters send them. A job's record takes spans at
  * `<ledger url>/<ledger>`, behind the door, so its exporter sends `authorization`.
  */
-export const tracing = (endpoint: string, viewing: Viewing = {}, headers: Readonly<Record<string, string>> = {}) =>
+export const tracing = (
+  endpoint: string,
+  viewing: Viewing = {},
+  headers: Readonly<Record<string, string>> = {},
+) =>
   over(
     new BatchSpanProcessor(
       new OTLPTraceExporter({
@@ -213,7 +222,10 @@ export const recordTracing = (records: Pick<Records, "keep">, viewing: Viewing =
       });
       // OpenTelemetry's `ExportResultCode`: 0 SUCCESS, 1 FAILED.
       void Effect.runPromise(
-        Effect.match(all, { onFailure: () => done({ code: 1 }), onSuccess: () => done({ code: 0 }) }),
+        Effect.match(all, {
+          onFailure: () => done({ code: 1 }),
+          onSuccess: () => done({ code: 0 }),
+        }),
       );
     },
     shutdown: () => Promise.resolve(),

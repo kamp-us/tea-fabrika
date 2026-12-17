@@ -48,8 +48,13 @@ export const session = defineMachine({
   update: {
     // Once only: a session cannot move to another harness, or to another id.
     opened: (s, m) => [s.id === null ? { ...s, agent: m.agent, id: m.id } : s, []],
-    told: (s, m) => [{ ...s, told: s.told + 1, waiting: [...s.waiting, { n: s.told + 1, prompt: m.prompt }] }, []],
+    told: (s, m) => [
+      { ...s, told: s.told + 1, waiting: [...s.waiting, { n: s.told + 1, prompt: m.prompt }] },
+      [],
+    ],
     ended: (s, m) =>
-      s.waiting[0]?.n === m.n ? [{ ...s, turns: s.turns + 1, waiting: s.waiting.slice(1) }, []] : [s, []],
+      s.waiting[0]?.n === m.n
+        ? [{ ...s, turns: s.turns + 1, waiting: s.waiting.slice(1) }, []]
+        : [s, []],
   },
 });

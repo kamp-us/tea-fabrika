@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { type CommentText, findingsIn, parseMarker, postedIn, verdictsBetween, verdictsIn } from "./verdict.ts";
+
+import {
+  type CommentText,
+  findingsIn,
+  parseMarker,
+  postedIn,
+  verdictsBetween,
+  verdictsIn,
+} from "./verdict.ts";
 
 // A review verdict of today's fabrika, read back from its comment. Every text
 // here is written by hand in the shape the reviewer posts.
@@ -64,11 +72,15 @@ describe("reading a marker line", () => {
 
 describe("the verdicts in one comment", () => {
   it("finds none in a comment that does not open with a marker", () => {
-    expect(verdictsIn(`Repair round 1.\n\n${marker("review-code", "PASS", "quoted, not posted")}`)).toEqual([]);
+    expect(
+      verdictsIn(`Repair round 1.\n\n${marker("review-code", "PASS", "quoted, not posted")}`),
+    ).toEqual([]);
   });
 
   it("reads one verdict and its body", () => {
-    const [only, ...rest] = verdictsIn(`${marker("review-code", "FAIL", "one bug")}\n\n## Findings\n\n1. It breaks.\n`);
+    const [only, ...rest] = verdictsIn(
+      `${marker("review-code", "FAIL", "one bug")}\n\n## Findings\n\n1. It breaks.\n`,
+    );
 
     expect(rest).toEqual([]);
     expect(only).toMatchObject({
@@ -136,7 +148,9 @@ describe("a comment's verdicts over its life", () => {
   it("without the earlier texts, dates the standing verdict at the last edit and the oldest retired one at creation", () => {
     const body = `${pass}\n\n## Superseded verdict \u2014 2026-09-28\n\n${fail}\n`;
 
-    expect(postedIn(comment(body, 1_000, 9_000), null).map((p) => [p.marker.polarity, p.at])).toEqual([
+    expect(
+      postedIn(comment(body, 1_000, 9_000), null).map((p) => [p.marker.polarity, p.at]),
+    ).toEqual([
       ["PASS", 9_000],
       ["FAIL", 1_000],
     ]);
@@ -152,7 +166,9 @@ describe("matching a lane line to its verdicts", () => {
   const posted = (commentId: number, at: number, polarity = "FAIL") => ({
     commentId,
     url: `https://example.test/${commentId}`,
-    marker: parseMarker(marker("review-code", polarity, "x")) as NonNullable<ReturnType<typeof parseMarker>>,
+    marker: parseMarker(marker("review-code", polarity, "x")) as NonNullable<
+      ReturnType<typeof parseMarker>
+    >,
     body: "",
     at,
   });
@@ -332,7 +348,9 @@ describe("the findings in a failed verdict", () => {
 
   it("finds nothing in a verdict that lists nothing, and leaves the reason to the caller", () => {
     expect(
-      findingsIn("The slice is clean. This namespace fails only because a criterion was appended this round."),
+      findingsIn(
+        "The slice is clean. This namespace fails only because a criterion was appended this round.",
+      ),
     ).toEqual([]);
     expect(findingsIn("## Findings\n\nNone.")).toEqual([]);
   });

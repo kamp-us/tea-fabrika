@@ -4,9 +4,9 @@ import { Schema } from "effect";
 const PART = "[a-z0-9][a-z0-9._:-]*";
 
 /** A process name: one or more parts joined by `/`, as `tracker:1`, `ada/scout` and `ada/scout/helper`. No length cap, as today's has none. */
-export const Name = Schema.String.check(Schema.isPattern(new RegExp(`^${PART}(?:/${PART})*$`, "u"))).pipe(
-  Schema.brand("@kalfa/program/ProcessName"),
-);
+export const Name = Schema.String.check(
+  Schema.isPattern(new RegExp(`^${PART}(?:/${PART})*$`, "u")),
+).pipe(Schema.brand("@kalfa/program/ProcessName"));
 
 export type Name = typeof Name.Type;
 
@@ -82,7 +82,10 @@ export type ExitSignal = typeof ExitSignal.Type;
  * The exit message a process that traps exits reads: the pid that ended, or the process that sent the signal, and the reason. `pid` is left
  * out when the app sent the signal: the app has no pid.
  */
-export const Exit = Schema.TaggedStruct("exit", { pid: Schema.optionalKey(Pid), reason: ExitReason });
+export const Exit = Schema.TaggedStruct("exit", {
+  pid: Schema.optionalKey(Pid),
+  reason: ExitReason,
+});
 
 export type Exit = typeof Exit.Type;
 
@@ -92,17 +95,24 @@ export const LinkAnswer = Schema.Union([Schema.TaggedStruct("linked", { pid: Pid
 export type LinkAnswer = typeof LinkAnswer.Type;
 
 /** The caller did not start the process it named, or nothing runs under that name. */
-export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: unique symbol }>()("NotChild", {
-  process: Name,
-}) {}
+export class NotChild extends Schema.TaggedError<NotChild, { readonly brand: unique symbol }>()(
+  "NotChild",
+  {
+    process: Name,
+  },
+) {}
 
 /** A send to a name with no live process and no restart owed: never started, not started yet, ended, or out of restarts. */
-export class NoProcess extends Schema.TaggedError<NoProcess, { readonly brand: unique symbol }>()("NoProcess", {
-  process: Name,
-}) {}
+export class NoProcess extends Schema.TaggedError<NoProcess, { readonly brand: unique symbol }>()(
+  "NoProcess",
+  {
+    process: Name,
+  },
+) {}
 
 /** A thrown value's class, never its message: an `Error`'s name, a schema-made tagged error's tag among them, else the kind of value. */
-export const classOf = (thrown: unknown): string => (thrown instanceof Error ? thrown.name : typeof thrown);
+export const classOf = (thrown: unknown): string =>
+  thrown instanceof Error ? thrown.name : typeof thrown;
 
 /** One monitor's id: a random UUID, minted per monitor, with a Ledger entry id's shape. */
 export const Ref = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.:-]{1,255}$/u)).pipe(

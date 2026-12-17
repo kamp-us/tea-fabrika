@@ -5,6 +5,7 @@
  * is not there.
  */
 import { Effect, type FileSystem, Path, Predicate, Result } from "effect";
+
 import { Finding, type RunbookRule } from "./Finding.ts";
 import { parse } from "./Frontmatter.ts";
 import { markdown } from "./Markdown.ts";
@@ -59,11 +60,16 @@ export const check = Effect.fnUntraced(function* (
     .flatMap(({ path: file, text }) => {
       const parsed = parse(text);
       const values = Result.isSuccess(parsed) ? parsed.success.values : undefined;
-      const at = (key: string) => (Result.isSuccess(parsed) ? (parsed.success.lines.get(key) ?? 1) : 1);
-      const written = (key: string) => (Predicate.hasProperty(values, key) ? values[key] : undefined);
+      const at = (key: string) =>
+        Result.isSuccess(parsed) ? (parsed.success.lines.get(key) ?? 1) : 1;
+      const written = (key: string) =>
+        Predicate.hasProperty(values, key) ? values[key] : undefined;
       const summary = written("summary");
 
-      const rules = Predicate.isString(summary) && summary.trim() !== "" ? [] : [found(file, at("summary"), "summary")];
+      const rules =
+        Predicate.isString(summary) && summary.trim() !== ""
+          ? []
+          : [found(file, at("summary"), "summary")];
 
       if (!SEV.test(file)) {
         return rules;
@@ -77,7 +83,9 @@ export const check = Effect.fnUntraced(function* (
 
       return [
         ...rules,
-        ...HEADINGS.filter((name) => !levelTwo.has(name)).map((name) => found(file, 1, "heading", name)),
+        ...HEADINGS.filter((name) => !levelTwo.has(name)).map((name) =>
+          found(file, 1, "heading", name),
+        ),
       ];
     });
 

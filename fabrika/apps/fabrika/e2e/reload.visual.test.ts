@@ -34,10 +34,10 @@ import { SecureRandom } from "effect/crypto";
 import { Base64Url } from "effect/encoding";
 import { ChildProcess } from "effect/process";
 import { TestConsole } from "effect/testing";
-
 import * as fc from "fast-check";
 import { chromium, type Page } from "playwright";
 import { describe, expect } from "vitest";
+
 import {
   APP,
   cli,
@@ -70,7 +70,10 @@ declare global {
 }
 
 /** A Playwright call rejected: the browser, its page or a script run in the page failed. */
-class BrowserFailure extends Schema.TaggedError<BrowserFailure, { readonly brand: unique symbol }>()("BrowserFailure", {
+class BrowserFailure extends Schema.TaggedError<
+  BrowserFailure,
+  { readonly brand: unique symbol }
+>()("BrowserFailure", {
   cause: Schema.Defect(),
 }) {}
 
@@ -131,8 +134,16 @@ const driver = (p: Page, url: string, tab: string) =>
         const proof = async (text: string) => {
           const blob = concat(field("ssh-ed25519"), field(publicBytes));
           const digest = new Uint8Array(await crypto.subtle.digest("SHA-512", bytes(text)));
-          const payload = concat(bytes("SSHSIG"), field("fabrika-client"), field(""), field("sha512"), field(digest));
-          const signed = new Uint8Array(await crypto.subtle.sign("Ed25519", pair.privateKey, payload));
+          const payload = concat(
+            bytes("SSHSIG"),
+            field("fabrika-client"),
+            field(""),
+            field("sha512"),
+            field(digest),
+          );
+          const signed = new Uint8Array(
+            await crypto.subtle.sign("Ed25519", pair.privateKey, payload),
+          );
           const version = new Uint8Array(4);
           new DataView(version.buffer).setUint32(0, 1);
 
@@ -157,7 +168,6 @@ const driver = (p: Page, url: string, tab: string) =>
         const pending = new Map<number, (frame: unknown) => void>();
 
         const call = (method: string, params: Schema.Json) =>
-          // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
           new Promise<any>((done) => {
             const id = ++serial;
             pending.set(id, done);
@@ -178,9 +188,10 @@ const driver = (p: Page, url: string, tab: string) =>
             signed: await proof(`fabrika-hello\n${url}\n${tab}\n${nonce}`),
           });
 
-        // @effect-diagnostics-next-line newPromise:off -- this runs inside the browser page, where Effect is not loaded
         const first = await new Promise<any>((done, fail) => {
-          socket = new WebSocket(`${url.replace("http", "ws")}/client/${encodeURIComponent(fingerprint)}/${tab}`);
+          socket = new WebSocket(
+            `${url.replace("http", "ws")}/client/${encodeURIComponent(fingerprint)}/${tab}`,
+          );
           socket.onerror = () => fail(new Error("WebSocket failed"));
           socket.onmessage = async ({ data }) => {
             if (data === "pong") {
@@ -215,7 +226,9 @@ const driver = (p: Page, url: string, tab: string) =>
 
 /** One JSON-RPC call through the page's driver. */
 const rpc = (p: Page, method: string, params: Schema.Json) =>
-  browserCall(() => p.evaluate(async ({ method, params }) => window.p15.call(method, params), { method, params }));
+  browserCall(() =>
+    p.evaluate(async ({ method, params }) => window.p15.call(method, params), { method, params }),
+  );
 
 /** The page's key, granted by the founder through grant.ts, as a person does it. */
 const grant = (p: Page, url: string, fingerprint: string, key: string) =>
@@ -241,22 +254,33 @@ const grant = (p: Page, url: string, fingerprint: string, key: string) =>
           { cwd: APP, env, stdin: "ignore", stderr: "inherit" },
         );
 
-        return yield* Effect.all([Stream.mkString(Stream.decodeText(command.stdout)), command.exitCode], {
-          concurrency: 2,
-        });
+        return yield* Effect.all(
+          [Stream.mkString(Stream.decodeText(command.stdout)), command.exitCode],
+          {
+            concurrency: 2,
+          },
+        );
       }),
     );
 
     expect(Number(exitCode), `grant.ts client: ${printed}`).toBe(0);
-    yield* browserCall(() => p.waitForFunction(() => window.p15.frames.some((f) => f.method === "reinitialized")));
+    yield* browserCall(() =>
+      p.waitForFunction(() => window.p15.frames.some((f) => f.method === "reinitialized")),
+    );
   });
 
 /** Runs one law's world: every resource it acquired is given back when it ends. */
 const scoped = <A, E>(
-  work: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof NodeServices.layer> | SecureRandom.SecureRandom>,
+  work: Effect.Effect<
+    A,
+    E,
+    Scope.Scope | Layer.Success<typeof NodeServices.layer> | SecureRandom.SecureRandom
+  >,
 ) =>
   Effect.runPromise(
-    Effect.scoped(work).pipe(Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto)))),
+    Effect.scoped(work).pipe(
+      Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto))),
+    ),
   );
 
 /** Every object in a JSON value, depth first, so an answer is read by its shape, never its text. */
@@ -273,19 +297,27 @@ const objects = (value: unknown): ReadonlyArray<Record<string, unknown>> =>
 
 /** The outcome an answer gives for `counter:1`, or its failure's reason. */
 const outcome = (answer: unknown) => {
-  const loaded = Option.getOrUndefined(Arr.findFirst(objects(answer), (o) => Arr.isArray(o.processes)));
+  const loaded = Option.getOrUndefined(
+    Arr.findFirst(objects(answer), (o) => Arr.isArray(o.processes)),
+  );
 
   // SAFETY: a watcher answer's `processes` is the brain's `Installed.loaded` list (runtime/Code.ts), each a name and its tagged `Swapped` outcome.
   const row = Option.getOrUndefined(
     Arr.findFirst(
-      (loaded?.processes ?? []) as ReadonlyArray<{ name: string; outcome: { _tag: string; reason?: string } }>,
+      (loaded?.processes ?? []) as ReadonlyArray<{
+        name: string;
+        outcome: { _tag: string; reason?: string };
+      }>,
       (p) => p.name === "counter:1",
     ),
   );
 
   const failed = Option.getOrUndefined(Arr.findFirst(objects(answer), (o) => o._tag === "failed"));
 
-  return row?.outcome ?? (failed === undefined ? { _tag: "same" } : { _tag: "failed", reason: failed.reason });
+  return (
+    row?.outcome ??
+    (failed === undefined ? { _tag: "same" } : { _tag: "failed", reason: failed.reason })
+  );
 };
 
 /** A session on the instance: a granted browser key, the counter's process and its reads. */
@@ -295,7 +327,8 @@ const session = (url: string, key: string) =>
     const { fingerprint } = yield* driver(p, url, "tab-a");
     yield* grant(p, url, fingerprint, key);
     const processes = yield* rpc(p, "ledger.read", { stream: "processes/counter:1", after: 0 });
-    const pid: string = processes.result.entries.find((r: { _tag: string }) => r._tag === "started").body.process;
+    const pid: string = processes.result.entries.find((r: { _tag: string }) => r._tag === "started")
+      .body.process;
     let letters = 0;
 
     return {
@@ -312,7 +345,10 @@ const session = (url: string, key: string) =>
       view: () => Effect.map(rpc(p, "view.open", { pid }), (r) => r.result.view),
       read: (stream: string) =>
         // SAFETY: ledger.read answers `{ entries }`, an array of ledger rows, and the laws read them by field.
-        Effect.map(rpc(p, "ledger.read", { stream, after: 0 }), (r) => (r.result?.entries ?? []) as ReadonlyArray<any>),
+        Effect.map(
+          rpc(p, "ledger.read", { stream, after: 0 }),
+          (r) => (r.result?.entries ?? []) as ReadonlyArray<any>,
+        ),
     };
   });
 
@@ -321,7 +357,10 @@ const edited = (source: string, k: number, more: (s: string) => string = (s) => 
   more(
     pipe(
       source,
-      Str.replace("inc: (s) => [{ count: s.count + 1 }, []]", `inc: (s) => [{ count: s.count + ${k} }, []]`),
+      Str.replace(
+        "inc: (s) => [{ count: s.count + 1 }, []]",
+        `inc: (s) => [{ count: s.count + ${k} }, []]`,
+      ),
     ),
   );
 
@@ -343,7 +382,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
             Effect.gen(function* () {
               const fs = yield* FileSystem.FileSystem;
               const path = yield* Path.Path;
-              const home = yield* fs.makeTempDirectoryScoped({ directory: "/tmp", prefix: "p15log." });
+              const home = yield* fs.makeTempDirectoryScoped({
+                directory: "/tmp",
+                prefix: "p15log.",
+              });
               const root = path.join(home, folder);
               const dependency = path.join(home, "dependency");
               yield* fs.makeDirectory(root, { recursive: true });
@@ -355,7 +397,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                 entry,
                 `import ${Formatter.formatJson(specifiers[0])}; import "../dependency/imported.ts";\n`,
               );
-              yield* fs.writeFileString(imported, `import ${Formatter.formatJson(specifiers[1])};\n`);
+              yield* fs.writeFileString(
+                imported,
+                `import ${Formatter.formatJson(specifiers[1])};\n`,
+              );
 
               yield* build({
                 root,
@@ -370,9 +415,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
               const printed = Arr.join(Arr.map(yield* TestConsole.warnLines, String), "\n");
 
               for (const specifier of specifiers) {
-                expect(pipe(printed, Str.includes(specifier)), "the unresolved import warning is still printed").toBe(
-                  true,
-                );
+                expect(
+                  pipe(printed, Str.includes(specifier)),
+                  "the unresolved import warning is still printed",
+                ).toBe(true);
               }
 
               for (const file of [entry, imported]) {
@@ -388,7 +434,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                   pipe(Formatter.formatJson(forbidden), Str.slice(1, -1)),
                   encodeURIComponent(forbidden),
                 ]) {
-                  expect(pipe(printed, Str.includes(form)), "a printed warning holds an absolute path").toBe(false);
+                  expect(
+                    pipe(printed, Str.includes(form)),
+                    "a printed warning holds an absolute path",
+                  ).toBe(false);
                 }
               }
 
@@ -404,7 +453,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                   pipe(Formatter.formatJson(forbidden), Str.slice(1, -1)),
                   encodeURIComponent(forbidden),
                 ]) {
-                  expect(pipe(actual, Str.includes(form)), "the real brain build printed an absolute path").toBe(false);
+                  expect(
+                    pipe(actual, Str.includes(form)),
+                    "the real brain build printed an absolute path",
+                  ).toBe(false);
                 }
               }
             }).pipe(Effect.provide(TestConsole.layer)),
@@ -429,7 +481,8 @@ describe("P15 slice 1: hot reload on the real instance", () => {
             // The watcher's first build is the boot's own bytes: nothing to swap.
             expect(outcome(yield* nextAnswer(run.answers))).toEqual({ _tag: "same" });
             // L2 permits late notifications of unchanged bytes. They do not answer the next distinct save.
-            const changed = () => nextAnswer(run.answers, 60_000, (answer) => outcome(answer)._tag !== "same");
+            const changed = () =>
+              nextAnswer(run.answers, 60_000, (answer) => outcome(answer)._tag !== "same");
             const s = yield* session(run.url, run.founder.key);
 
             for (let n = 0; n < 3; n++) {
@@ -447,7 +500,9 @@ describe("P15 slice 1: hot reload on the real instance", () => {
             const stream = yield* s.read(s.pid);
             const swapped = Arr.filter(stream, (e) => e._tag === "code.swapped");
             expect(swapped).toHaveLength(1);
-            expect(Arr.filter(stream, (e) => e._tag === "stepped").at(-1)?.body.build).toBe(swapped[0].body.hash);
+            expect(Arr.filter(stream, (e) => e._tag === "stepped").at(-1)?.body.build).toBe(
+              swapped[0].body.hash,
+            );
 
             // A save the counter's state cannot be read by: a new field, the same `v`, no upgrade.
             yield* copy.write(
@@ -472,8 +527,16 @@ describe("P15 slice 1: hot reload on the real instance", () => {
             // A syntax error: nothing reaches the process; the brain records where.
             yield* copy.write(`${source}\nexport const broken = ;\n`);
             expect(outcome(yield* changed())).toMatchObject({ _tag: "failed", reason: "bundle" });
-            const failed = Arr.filter(yield* s.read("gateway/code"), (e) => e._tag === "code.failed").at(-1);
-            expect(failed?.body).toMatchObject({ program: PROGRAM, hash: null, reason: "bundle", path: copy.relative });
+            const failed = Arr.filter(
+              yield* s.read("gateway/code"),
+              (e) => e._tag === "code.failed",
+            ).at(-1);
+            expect(failed?.body).toMatchObject({
+              program: PROGRAM,
+              hash: null,
+              reason: "bundle",
+              path: copy.relative,
+            });
             expect(Predicate.isNumber(failed?.body.line)).toBe(true);
             yield* s.press("inc");
             expect(yield* s.view()).toEqual({ count: 9 });
@@ -520,7 +583,13 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                 const s = yield* session(run.url, run.founder.key);
                 yield* s.press("inc");
                 // The sentinel in the source the bundle carries, then in the line its error names.
-                yield* copy.write(edited(source, k, (t) => `${t}\nglobalThis.__p15 = ${JSON.stringify(sentinel)};\n`));
+                yield* copy.write(
+                  edited(
+                    source,
+                    k,
+                    (t) => `${t}\nglobalThis.__p15 = ${JSON.stringify(sentinel)};\n`,
+                  ),
+                );
                 yield* changed();
                 yield* copy.write(
                   `${source}${pipe("\n", Str.repeat(line))}\nexport const broken = ${Formatter.formatJson(sentinel)} +;\n`,
@@ -550,7 +619,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                   }
                 }
 
-                const failed = Arr.filter(yield* s.read("gateway/code"), (e) => e._tag === "code.failed");
+                const failed = Arr.filter(
+                  yield* s.read("gateway/code"),
+                  (e) => e._tag === "code.failed",
+                );
                 expect(Arr.map(failed, (e) => e.body.path)).toEqual([copy.relative]);
               }),
             ),
@@ -590,7 +662,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
 
                   const initialSpans = yield* spanOutputs(run.home).pipe(
                     Effect.map(rebuildSpans),
-                    Effect.repeat({ until: (spans) => spans.length > 0, schedule: Schedule.spaced("50 millis") }),
+                    Effect.repeat({
+                      until: (spans) => spans.length > 0,
+                      schedule: Schedule.spaced("50 millis"),
+                    }),
                     Effect.timeout("60 seconds"),
                   );
 
@@ -663,13 +738,18 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                     const facts = [...(yield* s.read("gateway/code")), ...(yield* s.read(s.pid))];
                     const spans = yield* spanOutputs(run.home);
                     expect(spans.length, "the real span sink wrote output").toBeGreaterThan(0);
-                    const rebuilt = Arr.filter(rebuildSpans(spans), (span) => !recorded.has(span.spanId));
+                    const rebuilt = Arr.filter(
+                      rebuildSpans(spans),
+                      (span) => !recorded.has(span.spanId),
+                    );
                     expect(
                       rebuilt.length,
                       "dev saves the watcher's completed rebuild, not only control-call spans",
                     ).toBeGreaterThan(0);
                     const expectedOutcome = ["fit", "shape"].includes(move) ? "loaded" : "failed";
-                    expect(Arr.some(rebuilt, (span) => span.attributes.outcome === expectedOutcome)).toBe(true);
+                    expect(
+                      Arr.some(rebuilt, (span) => span.attributes.outcome === expectedOutcome),
+                    ).toBe(true);
 
                     for (const span of rebuilt) {
                       expect(span.attributes.program).toBe(PROGRAM);
@@ -691,13 +771,23 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                     ];
 
                     for (const output of outputs) {
-                      for (const forbidden of [sentinel, fakeBearer, copy.home, run.home, ROOT, text]) {
+                      for (const forbidden of [
+                        sentinel,
+                        fakeBearer,
+                        copy.home,
+                        run.home,
+                        ROOT,
+                        text,
+                      ]) {
                         for (const form of [
                           forbidden,
                           pipe(Formatter.formatJson(forbidden), Str.slice(1, -1)),
                           encodeURIComponent(forbidden),
                         ]) {
-                          expect(pipe(output, Str.includes(form)), "a named output copied private input").toBe(false);
+                          expect(
+                            pipe(output, Str.includes(form)),
+                            "a named output copied private input",
+                          ).toBe(false);
                         }
                       }
                     }
@@ -707,7 +797,10 @@ describe("P15 slice 1: hot reload on the real instance", () => {
                     const folder = pipe(
                       copy.relative,
                       Str.indexOf("/"),
-                      Option.match({ onNone: () => "", onSome: (at) => pipe(copy.relative, Str.slice(0, at + 1)) }),
+                      Option.match({
+                        onNone: () => "",
+                        onSome: (at) => pipe(copy.relative, Str.slice(0, at + 1)),
+                      }),
                     );
 
                     for (const fact of Arr.filter(

@@ -1,6 +1,7 @@
 // F1 and X3, the errors: the nine errors cross a wire as data, and the three failures write their cause as a fixed placeholder and never its value. They
 // run in memory on every pull request.
 import { inspect } from "node:util";
+
 import { expect, it } from "@effect/vitest";
 import {
   Cause,
@@ -15,6 +16,7 @@ import {
   Result,
   Schema,
 } from "effect";
+
 import { draw } from "./Draw.test-support.ts";
 import * as Errors from "./Errors.ts";
 import {
@@ -35,7 +37,11 @@ import {
 } from "./Ledger.test-support.ts";
 
 /** Every one of the nine, as a wire carries them, and as JSON text carries them. */
-const Every = Schema.Union([...Errors.Refusal.members, Errors.EmptyTypes, ...Errors.Failure.members]);
+const Every = Schema.Union([
+  ...Errors.Refusal.members,
+  Errors.EmptyTypes,
+  ...Errors.Failure.members,
+]);
 
 const Json = Schema.toCodecJson(Every);
 
@@ -81,9 +87,10 @@ it.effect.prop(
         // The error holds the fields it was given, the tag, and nothing else: no field is lost and none is made up.
         const expected = Object.fromEntries([["_tag", error._tag], ...Object.entries(fields)]);
 
-        expect(Equal.equals(shape(error), expected), `${error._tag} holds exactly the fields it was made from`).toBe(
-          true,
-        );
+        expect(
+          Equal.equals(shape(error), expected),
+          `${error._tag} holds exactly the fields it was made from`,
+        ).toBe(true);
 
         const family = classify(error);
 
@@ -107,7 +114,9 @@ it.effect.prop(
         ]);
 
         const text = JSON.stringify(Schema.encodeUnknownSync(Json)(error));
-        const wire = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(parsed(text));
+        const wire = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json))(
+          parsed(text),
+        );
 
         expect(Object.keys(wire).sort(), `${error._tag} as JSON: the tag and its fields`).toEqual(
           Object.keys(onTheWire).sort(),
@@ -119,7 +128,10 @@ it.effect.prop(
 
         // What it is read back as: a refusal and the read's error with every field, a failure with its cause hidden and empty.
         const read = Object.fromEntries(
-          Object.entries(expected).map(([name, value]) => [name, name === "cause" ? Redacted.make(undefined) : value]),
+          Object.entries(expected).map(([name, value]) => [
+            name,
+            name === "cause" ? Redacted.make(undefined) : value,
+          ]),
         );
 
         const received = Schema.decodeUnknownSync(Json)(wire);
@@ -142,23 +154,32 @@ it.effect.prop(
           `${error._tag} in an outcome: it failed with the same tag`,
         ).toBe(true);
         expect(
-          Option.exists(arrived, (found) => Schema.is(Every)(found) && Equal.equals(shape(found), read)),
+          Option.exists(
+            arrived,
+            (found) => Schema.is(Every)(found) && Equal.equals(shape(found), read),
+          ),
           `${error._tag} in an outcome: the same fields`,
         ).toBe(true);
 
         // Each is the member of its own family and of no other, whether it is the error or what the wire carried.
-        expect(Schema.is(Errors.Refusal)(error), `${error._tag} is a refusal exactly when it is one`).toBe(
-          family === "refusal",
-        );
-        expect(Schema.is(Errors.Failure)(error), `${error._tag} is a failure exactly when it is one`).toBe(
-          family === "failure",
-        );
         expect(
-          Option.isSome(Schema.decodeUnknownOption(Errors.Refusal)(Schema.encodeUnknownSync(Every)(error))),
+          Schema.is(Errors.Refusal)(error),
+          `${error._tag} is a refusal exactly when it is one`,
+        ).toBe(family === "refusal");
+        expect(
+          Schema.is(Errors.Failure)(error),
+          `${error._tag} is a failure exactly when it is one`,
+        ).toBe(family === "failure");
+        expect(
+          Option.isSome(
+            Schema.decodeUnknownOption(Errors.Refusal)(Schema.encodeUnknownSync(Every)(error)),
+          ),
           `${error._tag}'s wire form decodes as a refusal exactly when it is one`,
         ).toBe(family === "refusal");
         expect(
-          Option.isSome(Schema.decodeUnknownOption(Errors.Failure)(Schema.encodeUnknownSync(Every)(error))),
+          Option.isSome(
+            Schema.decodeUnknownOption(Errors.Failure)(Schema.encodeUnknownSync(Every)(error)),
+          ),
           `${error._tag}'s wire form decodes as a failure exactly when it is one`,
         ).toBe(family === "failure");
       }
@@ -220,7 +241,9 @@ it.effect.prop(
       for (const failure of failures) {
         const wrapper = new ChatUnavailable({ reason: failure });
 
-        expect(wrapper.cause, `${failure._tag}: the wrapper's cause is the failure it holds`).toBe(failure);
+        expect(wrapper.cause, `${failure._tag}: the wrapper's cause is the failure it holds`).toBe(
+          failure,
+        );
 
         // The hidden cause is read on purpose, and is the one the failure was made with.
         expect(
@@ -265,7 +288,10 @@ it.effect.prop(
 
       // The control: the same cause, written as a Defect and not hidden, shows its secret, so a search that finds nothing below could have found it.
       expect(
-        showsAny([JSON.stringify(Schema.encodeUnknownSync(Schema.toCodecJson(Schema.Defect()))(plain))], found),
+        showsAny(
+          [JSON.stringify(Schema.encodeUnknownSync(Schema.toCodecJson(Schema.Defect()))(plain))],
+          found,
+        ),
         `a cause that is not hidden is written with its secret, as a ${drawn.form}`,
       ).not.toEqual([]);
 
@@ -274,7 +300,10 @@ it.effect.prop(
         new Errors.BadRow({ cause: Redacted.make(plain) }),
         new Errors.StorageFailed({ cause: Redacted.make(plain) }),
       ]) {
-        expect(showsAny(written(failure), found), `${failure._tag} as JSON over a ${drawn.form}`).toEqual([]);
+        expect(
+          showsAny(written(failure), found),
+          `${failure._tag} as JSON over a ${drawn.form}`,
+        ).toEqual([]);
         expect(
           showsAny(chain(new ChatUnavailable({ reason: failure })), found),
           `${failure._tag} held by a package above`,
@@ -300,7 +329,9 @@ it.effect.prop(
   { texture: errorTexture },
   ({ texture }) =>
     Effect.sync(() => {
-      const refusals = eachError(texture).flatMap(({ error }) => (Schema.is(Errors.Refusal)(error) ? [error] : []));
+      const refusals = eachError(texture).flatMap(({ error }) =>
+        Schema.is(Errors.Refusal)(error) ? [error] : [],
+      );
 
       expect(
         refusals.map((each) => each._tag),
@@ -310,10 +341,13 @@ it.effect.prop(
       for (const refusal of refusals) {
         const wrapper = new ChatRefused({ reason: refusal });
 
-        expect(wrapper.cause, `${refusal._tag}: the wrapper's cause is the refusal it holds`).toBe(refusal);
-        expect(Cause.pretty(Cause.fail(wrapper)), `${refusal._tag}: a print names the refusal`).toContain(
-          `[cause]: ${refusal._tag}`,
+        expect(wrapper.cause, `${refusal._tag}: the wrapper's cause is the refusal it holds`).toBe(
+          refusal,
         );
+        expect(
+          Cause.pretty(Cause.fail(wrapper)),
+          `${refusal._tag}: a print names the refusal`,
+        ).toContain(`[cause]: ${refusal._tag}`);
       }
     }),
   draw({ fast: 10, full: 200 }),

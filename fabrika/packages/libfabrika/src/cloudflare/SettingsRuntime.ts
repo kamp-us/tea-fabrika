@@ -50,17 +50,22 @@ export const make = <ROut, E, RIn>(ready: Layer.Layer<ROut, E, RIn>) =>
  * @category constructors
  */
 export const runtime = <ROut, E>(ready: Layer.Layer<ROut, E>) => {
-  class Holder extends Context.Service<Holder, { readonly get: Effect.Effect<Context.Context<ROut>, E> }>()(
-    "@kampus/libfabrika/cloudflare/SettingsRuntime.Holder",
-  ) {}
+  class Holder extends Context.Service<
+    Holder,
+    { readonly get: Effect.Effect<Context.Context<ROut>, E> }
+  >()("@kampus/libfabrika/cloudflare/SettingsRuntime.Holder") {}
 
   const owner = ManagedRuntime.make(
     Layer.effectContext(
-      make(ready).pipe(Effect.map((holder) => Holder.context({ get: ScopedCache.get(holder, undefined) }))),
+      make(ready).pipe(
+        Effect.map((holder) => Holder.context({ get: ScopedCache.get(holder, undefined) })),
+      ),
     ),
   );
 
-  const context = owner.contextEffect.pipe(Effect.flatMap((services) => Context.get(services, Holder).get));
+  const context = owner.contextEffect.pipe(
+    Effect.flatMap((services) => Context.get(services, Holder).get),
+  );
 
   const provide = <A, E2>(work: Effect.Effect<A, E2, ROut>) =>
     context.pipe(Effect.flatMap((services) => Effect.provideContext(work, services)));
@@ -71,7 +76,8 @@ export const runtime = <ROut, E>(ready: Layer.Layer<ROut, E>) => {
     contextEffect: context,
     disposeEffect: owner.disposeEffect,
     runPromise: <A, E2>(work: Effect.Effect<A, E2, ROut>) => owner.runPromise(provide(work)),
-    runPromiseExit: <A, E2>(work: Effect.Effect<A, E2, ROut>) => owner.runPromiseExit(provide(work)),
+    runPromiseExit: <A, E2>(work: Effect.Effect<A, E2, ROut>) =>
+      owner.runPromiseExit(provide(work)),
     dispose: () => Effect.runPromise(owner.disposeEffect),
   };
 };

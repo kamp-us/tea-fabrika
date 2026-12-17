@@ -1,4 +1,5 @@
 import { Clock, Effect, Option, Schema, Stream } from "effect";
+
 import { jsonSchema, reader } from "../claude/schema.ts";
 import {
   type Adapter,
@@ -131,7 +132,8 @@ export const makeAgents = (config: AgentsConfig): typeof Agents.Service => {
       });
     });
   return {
-    knows: (session) => config.sessions.get(session).pipe(Effect.map((known) => known?.provider ?? null)),
+    knows: (session) =>
+      config.sessions.get(session).pipe(Effect.map((known) => known?.provider ?? null)),
     run: <A>(turn: Turn<A>) =>
       Stream.unwrap(
         Effect.gen(function* () {
@@ -142,7 +144,10 @@ export const makeAgents = (config: AgentsConfig): typeof Agents.Service => {
           }
 
           if (turn.limits.usd !== null && !adapter.holds.usd) {
-            return yield* failed("cannot_limit", `${turn.provider} holds no dollar cap; run it with usd: null`);
+            return yield* failed(
+              "cannot_limit",
+              `${turn.provider} holds no dollar cap; run it with usd: null`,
+            );
           }
 
           // Read again here, so a prompt that got past its type (a cast, or JavaScript) reaches no adapter.
@@ -152,7 +157,10 @@ export const makeAgents = (config: AgentsConfig): typeof Agents.Service => {
           const known = yield* config.sessions.get(turn.session);
 
           if (known !== null && known.provider !== turn.provider) {
-            return yield* failed("other_provider", `session ${turn.session} was opened on ${known.provider}`);
+            return yield* failed(
+              "other_provider",
+              `session ${turn.session} was opened on ${known.provider}`,
+            );
           }
 
           const schema = jsonSchema(turn.answer);
@@ -257,7 +265,9 @@ export const makeAgents = (config: AgentsConfig): typeof Agents.Service => {
           const clock =
             turn.limits.seconds === null
               ? Stream.empty
-              : Stream.fromEffect(Effect.sleep(turn.limits.seconds * 1000).pipe(Effect.as("over_time" as const)));
+              : Stream.fromEffect(
+                  Effect.sleep(turn.limits.seconds * 1000).pipe(Effect.as("over_time" as const)),
+                );
           const heard = running.updates.pipe(
             // The agent's stream ending ends the turn; the clock never keeps it open.
             Stream.merge(clock, { haltStrategy: "left" }),
@@ -267,7 +277,9 @@ export const makeAgents = (config: AgentsConfig): typeof Agents.Service => {
           );
           // A stream that ends with no end is a broken run.
           const tail = Stream.suspend(() =>
-            state.over ? Stream.empty : Stream.fail(failed("broke", "the agent's stream ended with no end")),
+            state.over
+              ? Stream.empty
+              : Stream.fail(failed("broke", "the agent's stream ended with no end")),
           );
           return Stream.concat(
             heard.pipe(Stream.tap((h) => Effect.sync(() => (state.over ||= h._tag === "ended")))),

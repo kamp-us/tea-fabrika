@@ -7,6 +7,7 @@
  */
 import { Context, Effect, Layer, Option, Predicate, Ref as Cell, Result, Schema } from "effect";
 import * as Digest from "effect/crypto/Digest";
+
 import * as Commit from "./Commit.ts";
 import { CommitId } from "./CommitId.ts";
 import * as Diff from "./Diff.ts";
@@ -87,9 +88,18 @@ export const commit = (
  *
  * @category errors
  */
-export class BadStore extends Schema.TaggedError<BadStore, { readonly brand: unique symbol }>()("BadStore", {
-  reason: Schema.Literals(["missing-parent", "missing-commit", "ref-conflict", "missing-tree", "path-conflict"]),
-}) {}
+export class BadStore extends Schema.TaggedError<BadStore, { readonly brand: unique symbol }>()(
+  "BadStore",
+  {
+    reason: Schema.Literals([
+      "missing-parent",
+      "missing-commit",
+      "ref-conflict",
+      "missing-tree",
+      "path-conflict",
+    ]),
+  },
+) {}
 
 // A folder as it is built: each name holds a file's line or a folder, in a Map so a name like `__proto__` is a name.
 interface Folder {
@@ -124,17 +134,25 @@ const hasFolderOfAnother = (paths: Iterable<string>): boolean => {
 const treeId = (folder: Folder): Effect.Effect<Tree.TreeId, never, Digest.Digest> =>
   Effect.gen(function* () {
     const digest = yield* Digest.Digest;
-    const lines: Array<Line> = [...folder.files].map(([name, entry]) => ({ mode: entry.mode, name, id: entry.blob }));
+    const lines: Array<Line> = [...folder.files].map(([name, entry]) => ({
+      mode: entry.mode,
+      name,
+      id: entry.blob,
+    }));
 
     for (const [name, below] of folder.folders) {
       lines.push({ mode: FOLDER, name, id: yield* treeId(below) });
     }
 
-    return Schema.decodeSync(Tree.TreeId)(yield* digest.digestHex(Digest.sha1, hashed("tree", treeBytes(lines))));
+    return Schema.decodeSync(Tree.TreeId)(
+      yield* digest.digestHex(Digest.sha1, hashed("tree", treeBytes(lines))),
+    );
   });
 
 // A tree's id from the entries it holds, with each folder hashed first. The one place the folders of a tree are built.
-const entriesTree = (entries: ReadonlyMap<Tree.Path, Tree.Entry>): Effect.Effect<Tree.TreeId, never, Digest.Digest> => {
+const entriesTree = (
+  entries: ReadonlyMap<Tree.Path, Tree.Entry>,
+): Effect.Effect<Tree.TreeId, never, Digest.Digest> => {
   const root: Folder = { files: new Map(), folders: new Map() };
 
   for (const [path, entry] of entries) {
@@ -168,7 +186,9 @@ export const tree = (
     const blobs = new Map(store.blobs);
 
     for (const [path, file] of files) {
-      const id = Schema.decodeSync(Tree.BlobId)(yield* digest.digestHex(Digest.sha1, hashed("blob", file.content)));
+      const id = Schema.decodeSync(Tree.BlobId)(
+        yield* digest.digestHex(Digest.sha1, hashed("blob", file.content)),
+      );
 
       entries.set(path, new Tree.Entry({ mode: file.mode, blob: id }));
       blobs.set(id, file.content.slice());
@@ -207,7 +227,11 @@ export const add = (store: Store, added: Commit.Commit): Result.Result<Store, Ba
  *
  * @category combinators
  */
-export const point = (store: Store, ref: Ref.RefName, id: CommitId): Result.Result<Store, BadStore> => {
+export const point = (
+  store: Store,
+  ref: Ref.RefName,
+  id: CommitId,
+): Result.Result<Store, BadStore> => {
   if (!store.commits.has(id)) {
     return Result.fail(new BadStore({ reason: "missing-commit" }));
   }
@@ -244,10 +268,15 @@ export class MemoryStore extends Context.Service<
   }
 >()("@kalfa/git/MemoryRepository.MemoryStore") {}
 
-const found = (store: Store, id: CommitId): Result.Result<Commit.Commit, Repository.NoSuchCommit> => {
+const found = (
+  store: Store,
+  id: CommitId,
+): Result.Result<Commit.Commit, Repository.NoSuchCommit> => {
   const held = store.commits.get(id);
 
-  return held === undefined ? Result.fail(new Repository.NoSuchCommit({ id })) : Result.succeed(held);
+  return held === undefined
+    ? Result.fail(new Repository.NoSuchCommit({ id }))
+    : Result.succeed(held);
 };
 
 // Every commit the tips reach, themselves included.
@@ -266,7 +295,11 @@ const reach = (store: Store, tips: ReadonlyArray<CommitId>): Set<CommitId> => {
 };
 
 // The commits of `wanted` with each one after its parents, walking from each tip in order and each commit's parents in order.
-const parentsFirst = (store: Store, tips: ReadonlyArray<CommitId>, wanted: ReadonlySet<CommitId>): Array<CommitId> => {
+const parentsFirst = (
+  store: Store,
+  tips: ReadonlyArray<CommitId>,
+  wanted: ReadonlySet<CommitId>,
+): Array<CommitId> => {
   const order: Array<CommitId> = [];
   const seen = new Set<CommitId>();
 
@@ -308,7 +341,9 @@ const history = (
   });
 
 const limit = (commits: number, most: number): Result.Result<void, Repository.TooMany> =>
-  commits > most ? Result.fail(new Repository.TooMany({ limit: "commits", most })) : Result.succeed(undefined);
+  commits > most
+    ? Result.fail(new Repository.TooMany({ limit: "commits", most }))
+    : Result.succeed(undefined);
 
 const readCommit = (
   store: Store,
@@ -385,7 +420,9 @@ const walk = (
     const hidden = reach(store, range.exclude);
     const wanted = new Set([...reach(store, range.include)].filter((id) => !hidden.has(id)));
     yield* limit(wanted.size, limits.commits);
-    const commits = parentsFirst(store, range.include, wanted).flatMap((id) => store.commits.get(id) ?? []);
+    const commits = parentsFirst(store, range.include, wanted).flatMap(
+      (id) => store.commits.get(id) ?? [],
+    );
 
     for (const held of commits) {
       if (bytes(held).length > limits.bytes) {
@@ -402,7 +439,10 @@ const mergeBases = (
   limits: Settings.Settings["limits"],
   a: CommitId,
   b: CommitId,
-): Result.Result<ReadonlyArray<CommitId>, Repository.NoSuchCommit | Repository.TooMany | Repository.HistoryTooShort> =>
+): Result.Result<
+  ReadonlyArray<CommitId>,
+  Repository.NoSuchCommit | Repository.TooMany | Repository.HistoryTooShort
+> =>
   Result.gen(function* () {
     yield* history(store, [a, b]);
     const fromA = reach(store, [a]);
@@ -424,7 +464,9 @@ const isAncestor = (
   ancestor: CommitId,
   descendant: CommitId,
 ): Result.Result<boolean, Repository.NoSuchCommit | Repository.HistoryTooShort> =>
-  Result.map(history(store, [ancestor, descendant]), () => reach(store, [descendant]).has(ancestor));
+  Result.map(history(store, [ancestor, descendant]), () =>
+    reach(store, [descendant]).has(ancestor),
+  );
 
 // A file changed between two trees: where it is, and what it was and is, with the bytes of each side. A file has at least one side.
 type Changed =
@@ -455,7 +497,9 @@ const changed = (store: Store, from: CommitId, to: CommitId): ReadonlyArray<Chan
       const was = before.get(path);
       const now = after.get(path);
 
-      return was === undefined || now === undefined || was.mode !== now.mode || was.blob !== now.blob;
+      return (
+        was === undefined || now === undefined || was.mode !== now.mode || was.blob !== now.blob
+      );
     })
     .flatMap((path): ReadonlyArray<Changed> => {
       const was = held(store, before.get(path));
@@ -514,7 +558,9 @@ const changeKind = ({ before, after }: Changed): Kind => {
 // A mode goes into the id where it is new, gone or changed, and not where it stays the same: a file that is executable on two
 // bases and edited the same way has one id.
 const modes = (file: Changed, kind: Kind): ReadonlyArray<Uint8Array> => {
-  const sides = [file.before, file.after].flatMap((side) => (side === undefined ? [] : [side.entry.mode]));
+  const sides = [file.before, file.after].flatMap((side) =>
+    side === undefined ? [] : [side.entry.mode],
+  );
 
   return kind === "modified" && sides[0] === sides[1] ? [] : sides.map((mode) => word("m", mode));
 };
@@ -538,7 +584,10 @@ const readFile = (
   limits: Settings.Settings["limits"],
   commit: CommitId,
   path: Tree.Path,
-): Result.Result<Option.Option<Uint8Array>, Repository.NoSuchCommit | Repository.NotAFile | Repository.FileTooLarge> =>
+): Result.Result<
+  Option.Option<Uint8Array>,
+  Repository.NoSuchCommit | Repository.NotAFile | Repository.FileTooLarge
+> =>
   Result.gen(function* () {
     yield* found(store, commit);
     const files: ReadonlyMap<string, Tree.Entry> = filesAt(store, commit);
@@ -580,7 +629,10 @@ const edits = ({ before, after }: Changed, kind: Kind): ReadonlyArray<Uint8Array
   }
 
   if (kind === "kind") {
-    return [...Lines.split(old).map((line) => field("-", line)), ...Lines.split(next).map((line) => field("+", line))];
+    return [
+      ...Lines.split(old).map((line) => field("-", line)),
+      ...Lines.split(next).map((line) => field("+", line)),
+    ];
   }
 
   return Lines.blocks(old, next).flatMap((block) => [
@@ -599,12 +651,16 @@ const section = (file: Changed): ReadonlyArray<Uint8Array> => {
 // UTF-8 or nothing: a byte that is not valid is a failure, never a replacement character. A leading BOM is kept.
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-const decoded = (octets: Uint8Array): Result.Result<string, unknown> => Result.try(() => utf8.decode(octets));
+const decoded = (octets: Uint8Array): Result.Result<string, unknown> =>
+  Result.try(() => utf8.decode(octets));
 
 // The lines of a changed text file as a diff holds them, or the first line that is not UTF-8. Removed lines come first in each
 // block and count from 1 in the old file, added lines count from 1 in the new one. A file that changed kind has every old line
 // removed and every new line added.
-const lineChanges = (file: Changed, kind: Kind): Result.Result<ReadonlyArray<Diff.Line>, unknown> => {
+const lineChanges = (
+  file: Changed,
+  kind: Kind,
+): Result.Result<ReadonlyArray<Diff.Line>, unknown> => {
   const old = file.before?.content ?? NO_BYTES;
   const next = file.after?.content ?? NO_BYTES;
 
@@ -616,7 +672,9 @@ const lineChanges = (file: Changed, kind: Kind): Result.Result<ReadonlyArray<Dif
   return Result.all(
     blocks.flatMap((block) => [
       ...block.removed.map((line, at) =>
-        Result.map(decoded(line), (text) => Diff.Removed.make({ at: block.removedAt + at + 1, text })),
+        Result.map(decoded(line), (text) =>
+          Diff.Removed.make({ at: block.removedAt + at + 1, text }),
+        ),
       ),
       ...block.added.map((line, at) =>
         Result.map(decoded(line), (text) => Diff.Added.make({ at: block.addedAt + at + 1, text })),
@@ -675,7 +733,11 @@ const withCommit = (
 // `from` now (none means it is not there), and no other ref is a folder of it or sits in its folder.
 const withRef = (
   store: Store,
-  move: { readonly ref: Ref.RefName; readonly from: Option.Option<CommitId>; readonly to: CommitId },
+  move: {
+    readonly ref: Ref.RefName;
+    readonly from: Option.Option<CommitId>;
+    readonly to: CommitId;
+  },
 ): Step<void, Repository.NoSuchCommit | Repository.RefMoved | Repository.RefInTheWay> => {
   if (!store.commits.has(move.to)) {
     return [Result.fail(new Repository.NoSuchCommit({ id: move.to })), store];
@@ -691,7 +753,10 @@ const withRef = (
     return [Result.fail(new Repository.RefInTheWay({ ref: move.ref, other: other.value })), store];
   }
 
-  return [Result.succeed(undefined), { ...store, refs: new Map(store.refs).set(move.ref, move.to) }];
+  return [
+    Result.succeed(undefined),
+    { ...store, refs: new Map(store.refs).set(move.ref, move.to) },
+  ];
 };
 
 // The files of a commit, by path.
@@ -703,7 +768,9 @@ const commitFiles = (
     const files = store.trees.get(held.tree);
 
     // A commit whose files the store lacks is no commit a merge can read.
-    return files === undefined ? Result.fail(new Repository.NoSuchCommit({ id })) : Result.succeed(files);
+    return files === undefined
+      ? Result.fail(new Repository.NoSuchCommit({ id }))
+      : Result.succeed(files);
   });
 
 const isSame = (a: Tree.Entry | undefined, b: Tree.Entry | undefined): boolean =>
@@ -728,7 +795,10 @@ const settle = (
 const merged = (
   store: Store,
   merge: { readonly mergeBase: CommitId; readonly ours: CommitId; readonly theirs: CommitId },
-): Result.Result<ReadonlyMap<Tree.Path, Tree.Entry>, Repository.NoSuchCommit | Repository.Conflict> =>
+): Result.Result<
+  ReadonlyMap<Tree.Path, Tree.Entry>,
+  Repository.NoSuchCommit | Repository.Conflict
+> =>
   Result.gen(function* () {
     const base = yield* commitFiles(store, merge.mergeBase);
     const ours = yield* commitFiles(store, merge.ours);
@@ -767,7 +837,9 @@ const merged = (
 
     const [first, ...rest] = [...conflicts].sort(byBytes);
 
-    return first === undefined ? kept : yield* Result.fail(new Repository.Conflict({ paths: [first, ...rest] }));
+    return first === undefined
+      ? kept
+      : yield* Result.fail(new Repository.Conflict({ paths: [first, ...rest] }));
   });
 
 /**
@@ -834,7 +906,9 @@ export const layer = (
           if (change === "absent") {
             files.delete(path);
           } else {
-            const blob = Schema.decodeSync(Tree.BlobId)(yield* digest.digestHex(Digest.sha1, hashed("blob", change)));
+            const blob = Schema.decodeSync(Tree.BlobId)(
+              yield* digest.digestHex(Digest.sha1, hashed("blob", change)),
+            );
             files.set(path, new Tree.Entry({ mode: files.get(path)?.mode ?? "100644", blob }));
             blobs.set(blob, change.slice());
           }
@@ -864,7 +938,10 @@ export const layer = (
       });
 
       // The remote's store is read as it is now, and what this store lacks is copied into it as it is by then, so a write that came between is kept.
-      const fetch = Effect.fnUntraced(function* (request: { readonly url: Remote.Url; readonly under: Ref.RefName }) {
+      const fetch = Effect.fnUntraced(function* (request: {
+        readonly url: Remote.Url;
+        readonly under: Ref.RefName;
+      }) {
         if ((yield* Cell.get(cell)).shallow.size > 0) {
           return yield* new Repository.HistoryTooShort();
         }
@@ -872,7 +949,11 @@ export const layer = (
         const source = remotes.stores.get(request.url);
 
         if (source === undefined) {
-          return yield* new Remote.FetchFailed({ url: request.url, code: 128, stderr: "no repository at that URL" });
+          return yield* new Remote.FetchFailed({
+            url: request.url,
+            code: 128,
+            stderr: "no repository at that URL",
+          });
         }
 
         const there = yield* source;
@@ -902,7 +983,8 @@ export const layer = (
             readRefs: (under) => read((held) => readRefs(held, limits, under)),
             walk: (range) => read((held) => walk(held, limits, range)),
             mergeBases: (a, b) => read((held) => mergeBases(held, limits, a, b)),
-            isAncestor: (ancestor, descendant) => read((held) => isAncestor(held, ancestor, descendant)),
+            isAncestor: (ancestor, descendant) =>
+              read((held) => isAncestor(held, ancestor, descendant)),
             patchId,
             readFile: (commit, path) => read((held) => readFile(held, limits, commit, path)),
             diff,
@@ -918,7 +1000,9 @@ export const layer = (
             mergeTrees: Effect.fnUntraced(function* (merge) {
               const held = yield* Cell.get(cell);
               const files = yield* Effect.fromResult(merged(held, merge));
-              const id = yield* entriesTree(files).pipe(Effect.provideService(Digest.Digest, digest));
+              const id = yield* entriesTree(files).pipe(
+                Effect.provideService(Digest.Digest, digest),
+              );
 
               // The merged tree joins the store as it is now, so a write that came between is kept.
               yield* Cell.update(cell, (now) =>
@@ -932,6 +1016,8 @@ export const layer = (
           },
           settings,
         ),
-      ).pipe(Context.add(MemoryStore, { get: Cell.get(cell), set: (next) => Cell.set(cell, next) }));
+      ).pipe(
+        Context.add(MemoryStore, { get: Cell.get(cell), set: (next) => Cell.set(cell, next) }),
+      );
     }),
   );

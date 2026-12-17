@@ -46,7 +46,7 @@ with cost and confidence.
 
 ## 1. Outside: keeping a shared language alive (DDD)
 
-- **Evans, *Domain-Driven Design Reference* (2015)**
+- **Evans, _Domain-Driven Design Reference_ (2015)**
   ([PDF](https://domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf)), "Ubiquitous Language":
   the words people use day to day drift from the words in the code. The fix is to use the model as the backbone of
   the language everywhere: in diagrams, writing, speech and code. "Recognize that a change in the language is a
@@ -106,15 +106,15 @@ a bad entry before it fires on real text.
 
 Machine translation has measured "use this agreed term" for years. It is the nearest research to our question.
 
-| Source | Method | Term use |
-|---|---|---|
-| [Dinu et al. 2019](https://aclanthology.org/P19-1294/), Wiktionary set | none / forced at decoding / trained to use given terms | 76.9% / 99.5% / 93.4% |
-| Same, IATE set | none / forced / trained | 76.3% / 82.0% / 94.5% |
-| [Moslem et al. 2023](https://arxiv.org/abs/2301.13294), GPT-3, EN-AR | prompt without / with up to 5 glossary terms | 0.67 / 0.94 |
-| Same, EN-ES | without / with | 0.87 / 0.96 |
-| Same, EN-FR | without / with | 0.89 / 0.97 |
-| [Ghazvininejad et al. 2023](https://arxiv.org/abs/2302.07856), Dutch to English | prompt without / with dictionary hints | 54.3 / 80.7 |
-| [WMT 2023 terminology task](https://aclanthology.org/2023.wmt-1.54) | most of 21 systems | 60 to 70% of terms right |
+| Source                                                                          | Method                                                 | Term use                 |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------ |
+| [Dinu et al. 2019](https://aclanthology.org/P19-1294/), Wiktionary set          | none / forced at decoding / trained to use given terms | 76.9% / 99.5% / 93.4%    |
+| Same, IATE set                                                                  | none / forced / trained                                | 76.3% / 82.0% / 94.5%    |
+| [Moslem et al. 2023](https://arxiv.org/abs/2301.13294), GPT-3, EN-AR            | prompt without / with up to 5 glossary terms           | 0.67 / 0.94              |
+| Same, EN-ES                                                                     | without / with                                         | 0.87 / 0.96              |
+| Same, EN-FR                                                                     | without / with                                         | 0.89 / 0.97              |
+| [Ghazvininejad et al. 2023](https://arxiv.org/abs/2302.07856), Dutch to English | prompt without / with dictionary hints                 | 54.3 / 80.7              |
+| [WMT 2023 terminology task](https://aclanthology.org/2023.wmt-1.54)             | most of 21 systems                                     | 60 to 70% of terms right |
 
 What the papers add beyond the numbers:
 
@@ -172,13 +172,13 @@ this repo runs more than one agent tool (Codex and Claude both ran steps in
 
 All links are to this repo. "Today" means main at `ce25dc5b1`.
 
-| Word rule | Became | What happened | Links |
-|---|---|---|---|
-| In `next/`, a running copy of fabrika is an `instance`, never a `stage` | Custom rule `fabrika/no-stage-word`, reading names, strings, comments and paths in `next/` | Had to leave Alchemy's own `stage` keys alone. Deleted with all custom rules. | [PR 899](https://github.com/kamp-us/tea-fabrika/pull/899), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639) |
-| A question word (`where`, `why`, `what`, `who`, `how`) is never a name (old decision 0081) | oxlint's `eslint/id-denylist` plus custom `no-question-word-key` for quoted keys, with a ledger of old findings that may only shrink | 451 findings on its first day, so a ledger file and a CI step were added to carry them. Deleted. | [PR 910](https://github.com/kamp-us/tea-fabrika/pull/910), [PR 900](https://github.com/kamp-us/tea-fabrika/pull/900), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639) |
-| A folder of libfabrika is a `module` and its rank a `layer`, never a `room` or `floor` | `eslint/id-denylist` with 17 spellings (`room`, `Rooms`, `floorRank` ...) | The block's own comment says a real conversation room needs a disable line on each use. Its glob covered `kalfa/**` though its comment says `next/` alone. A later override for one folder silently dropped all 17 words; the bug was found, then closed as not planned once the rules were gone. | [PR 905](https://github.com/kamp-us/tea-fabrika/pull/905), [issue 2382](https://github.com/kamp-us/tea-fabrika/issues/2382), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639) |
-| No em dash in what goes public (a character, not a word) | First the leak check's word list, then an oxlint rule, now a gitleaks rule | Loosened twice: it refused upstream text a patch must quote byte for byte. Today it holds, with path allowlists in `.gitleaks.toml`. | [PR 1216](https://github.com/kamp-us/tea-fabrika/pull/1216), [PR 1510](https://github.com/kamp-us/tea-fabrika/pull/1510), [decision 0097](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md) |
-| A private word list for the leak check | A list on one laptop, read by a pre-push hook | Dropped. | [decision 0097](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md), [PR 2486](https://github.com/kamp-us/tea-fabrika/pull/2486) |
+| Word rule                                                                                  | Became                                                                                                                               | What happened                                                                                                                                                                                                                                                                                     | Links                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| In `next/`, a running copy of fabrika is an `instance`, never a `stage`                    | Custom rule `fabrika/no-stage-word`, reading names, strings, comments and paths in `next/`                                           | Had to leave Alchemy's own `stage` keys alone. Deleted with all custom rules.                                                                                                                                                                                                                     | [PR 899](https://github.com/kamp-us/tea-fabrika/pull/899), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639)                                                                                                                                                              |
+| A question word (`where`, `why`, `what`, `who`, `how`) is never a name (old decision 0081) | oxlint's `eslint/id-denylist` plus custom `no-question-word-key` for quoted keys, with a ledger of old findings that may only shrink | 451 findings on its first day, so a ledger file and a CI step were added to carry them. Deleted.                                                                                                                                                                                                  | [PR 910](https://github.com/kamp-us/tea-fabrika/pull/910), [PR 900](https://github.com/kamp-us/tea-fabrika/pull/900), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639)                                                                                                   |
+| A folder of libfabrika is a `module` and its rank a `layer`, never a `room` or `floor`     | `eslint/id-denylist` with 17 spellings (`room`, `Rooms`, `floorRank` ...)                                                            | The block's own comment says a real conversation room needs a disable line on each use. Its glob covered `kalfa/**` though its comment says `next/` alone. A later override for one folder silently dropped all 17 words; the bug was found, then closed as not planned once the rules were gone. | [PR 905](https://github.com/kamp-us/tea-fabrika/pull/905), [issue 2382](https://github.com/kamp-us/tea-fabrika/issues/2382), [PR 2639](https://github.com/kamp-us/tea-fabrika/pull/2639)                                                                                            |
+| No em dash in what goes public (a character, not a word)                                   | First the leak check's word list, then an oxlint rule, now a gitleaks rule                                                           | Loosened twice: it refused upstream text a patch must quote byte for byte. Today it holds, with path allowlists in `.gitleaks.toml`.                                                                                                                                                              | [PR 1216](https://github.com/kamp-us/tea-fabrika/pull/1216), [PR 1510](https://github.com/kamp-us/tea-fabrika/pull/1510), [decision 0097](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md) |
+| A private word list for the leak check                                                     | A list on one laptop, read by a pre-push hook                                                                                        | Dropped.                                                                                                                                                                                                                                                                                          | [decision 0097](https://github.com/kamp-us/tea-fabrika/blob/main/.kalfa/decisions/0097-the-leak-check-gives-way-to-secret-scanning-and-two-lint-rules.md), [PR 2486](https://github.com/kamp-us/tea-fabrika/pull/2486)                                                              |
 
 Why they went. The inventory of custom tooling proposed deleting "the word and style rules (no-em-dash,
 no-stage-word ...)" with the rest of the custom lint
@@ -261,7 +261,7 @@ Each says what it costs and how sure I am that it works. Costs are in files, lin
 
 Outside, all read 2026-12-01:
 
-- Evans, *Domain-Driven Design Reference* (2015): https://domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf
+- Evans, _Domain-Driven Design Reference_ (2015): https://domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf
 - Fowler, "UbiquitousLanguage": https://martinfowler.com/bliki/UbiquitousLanguage.html
 - Fowler, "BoundedContext": https://martinfowler.com/bliki/BoundedContext.html
 - Vernon, "Getting Started with Domain-Driven Design" (2012): https://www.informit.com/articles/article.aspx?p=1944876&seqNum=3

@@ -4,6 +4,7 @@ import { arbMsg, arbGuidedSequence, type MsgArbitraryTable } from "@demlik/tea/p
 import { expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import * as fc from "fast-check";
+
 import {
   EPOCH,
   EFFECT,
@@ -76,10 +77,19 @@ const walk = (cloud: boolean) =>
     {
       outside: { recover: messages.recover, code: messages.code, tick: messages.tick },
       answers: {
-        issue: { draw: fc.oneof(messages.issued, messages.failed), make: (_command, answer) => answer },
+        issue: {
+          draw: fc.oneof(messages.issued, messages.failed),
+          make: (_command, answer) => answer,
+        },
         old: { draw: fc.oneof(messages.old, messages.failed), make: (_command, answer) => answer },
-        check: { draw: fc.oneof(messages.checked, messages.failed), make: (_command, answer) => answer },
-        redeem: { draw: fc.oneof(messages.redeemed, messages.failed), make: (_command, answer) => answer },
+        check: {
+          draw: fc.oneof(messages.checked, messages.failed),
+          make: (_command, answer) => answer,
+        },
+        redeem: {
+          draw: fc.oneof(messages.redeemed, messages.failed),
+          make: (_command, answer) => answer,
+        },
       },
     },
   );
@@ -163,15 +173,19 @@ it("not built: P36 / P36.10 no generated Msg makes RecoveryEmail in without an a
   );
 });
 
-pureLaw("not built: P36 / P36.10 local setup keeps the sheet path and offers no email action", RecoveryFlow, (flow) => {
-  const machine = email().recoveryEmail;
-  const ctx = { cloud: false, binding: binding() };
-  const [start] = machine.init(null, ctx);
-  const [next, commands] = applyCell(machine, start, { _tag: "recover" });
-  expect(next._tag).toBe("off");
-  expect(commands).toEqual([]);
-  void flow;
-});
+pureLaw(
+  "not built: P36 / P36.10 local setup keeps the sheet path and offers no email action",
+  RecoveryFlow,
+  (flow) => {
+    const machine = email().recoveryEmail;
+    const ctx = { cloud: false, binding: binding() };
+    const [start] = machine.init(null, ctx);
+    const [next, commands] = applyCell(machine, start, { _tag: "recover" });
+    expect(next._tag).toBe("off");
+    expect(commands).toEqual([]);
+    void flow;
+  },
+);
 
 // The success control stops a child that refuses all messages from passing the negative law.
 it.effect.prop(

@@ -10,8 +10,8 @@ import { Journal } from "@kalfa/program";
 
 `Context.Service` keyed `@kalfa/program/Journal`. It has no default, so a program run without one does not compile.
 
-| Call | Type |
-| --- | --- |
+| Call        | Type                                       |
+| ----------- | ------------------------------------------ |
 | `open(key)` | `(string) => Effect<Opened, never, Scope>` |
 
 - Every process opens its own journal under its key, for as long as the scope lasts.

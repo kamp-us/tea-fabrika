@@ -1,6 +1,7 @@
 import { runsFor } from "@kampus/vitest";
 import * as fc from "fast-check";
 import { expect, it } from "vitest";
+
 import { resolve as resolveValue } from "./config-value.mjs";
 import { report, resolve } from "./config.mjs";
 
@@ -54,22 +55,35 @@ const RELATIONS: readonly (readonly NumberKey[])[] = [
 const MARKER = "s3cr3t";
 
 /** The known keys a text names, each matched whole, in key order. */
-const named = (text: string) => KEYS.filter((key) => new RegExp(`(?<![a-z_])${key}(?![a-z_])`).test(text)).toSorted();
+const named = (text: string) =>
+  KEYS.filter((key) => new RegExp(`(?<![a-z_])${key}(?![a-z_])`).test(text)).toSorted();
 
 /** Entries in a drawn order, so a law sees that key order is the module's, not the input's. */
 const shuffled = <A>(entries: readonly A[]) =>
   fc.shuffledSubarray([...entries], { minLength: entries.length, maxLength: entries.length });
 
 // (u) unset or blank.
-const unset = fc.oneof(fc.constant(undefined), fc.constant(""), fc.stringMatching(/^[ \t\n]{1,5}$/));
+const unset = fc.oneof(
+  fc.constant(undefined),
+  fc.constant(""),
+  fc.stringMatching(/^[ \t\n]{1,5}$/),
+);
 
 // (n) valid number keys: which keys are set first, then each value drawn so every relation holds with the defaults of
 // the keys left out (the outer timeout first, the inner ones below it; concurrency times workers at most 4).
 const numbers: fc.Arbitrary<Partial<Record<NumberKey, number>>> = fc
-  .record(Object.fromEntries(NUMBER_KEYS.map((key) => [key, fc.boolean()])) as Record<NumberKey, fc.Arbitrary<boolean>>)
+  .record(
+    Object.fromEntries(NUMBER_KEYS.map((key) => [key, fc.boolean()])) as Record<
+      NumberKey,
+      fc.Arbitrary<boolean>
+    >,
+  )
   .chain((on) => {
-    const outerLeast = 1 + Math.max(on.turbo_run_timeout_minutes ? 1 : 30, on.turbo_times_timeout_minutes ? 1 : 60);
-    const outer = on.turbo_timeout_minutes ? fc.integer({ min: outerLeast, max: 600 }) : fc.constant(90);
+    const outerLeast =
+      1 + Math.max(on.turbo_run_timeout_minutes ? 1 : 30, on.turbo_times_timeout_minutes ? 1 : 60);
+    const outer = on.turbo_timeout_minutes
+      ? fc.integer({ min: outerLeast, max: 600 })
+      : fc.constant(90);
     // The scheduled pair, the same way: its outer limit above its step's default unless the step is drawn too.
     const scheduledLeast = 1 + (on.scheduled_run_timeout_minutes ? 1 : 90);
     const scheduledOuter = on.scheduled_timeout_minutes
@@ -152,7 +166,12 @@ const unknownKey = fc.oneof(
   fc.constantFrom("retired_switch", "unused4_toggle", "a", `a${"z".repeat(63)}`),
   fc
     .stringMatching(/^[a-z](?:[a-z_]|[0-9][a-z_]){0,31}[0-9]?$/u)
-    .filter((key) => !(KEYS as readonly string[]).includes(key) && key !== "constructor" && !key.includes(MARKER)),
+    .filter(
+      (key) =>
+        !(KEYS as readonly string[]).includes(key) &&
+        key !== "constructor" &&
+        !key.includes(MARKER),
+    ),
 );
 
 const unknownEntries = (key: fc.Arbitrary<string>, minLength: number, maxLength: number) =>
@@ -162,7 +181,14 @@ const unknowns = unknownEntries(unknownKey, 1, 4).map((entries) => Object.fromEn
 
 // (p) own entries with prototype names. Object.fromEntries preserves __proto__ as an own property.
 const prototypeNames = unknownEntries(
-  fc.constantFrom("constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "isPrototypeOf"),
+  fc.constantFrom(
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+    "valueOf",
+    "isPrototypeOf",
+  ),
   1,
   4,
 ).map((entries) => Object.fromEntries(entries));
@@ -193,12 +219,16 @@ type Drawn = {
 };
 
 const asText = (...parts: readonly Record<string, unknown>[]) =>
-  shuffled(parts.flatMap((part) => Object.entries(part))).map((entries) => JSON.stringify(Object.fromEntries(entries)));
+  shuffled(parts.flatMap((part) => Object.entries(part))).map((entries) =>
+    JSON.stringify(Object.fromEntries(entries)),
+  );
 
 /** (u) (n) (s): every class that resolves. Unknown keys are only drawn for the refusal laws. */
 const resolving: fc.Arbitrary<Drawn> = fc.oneof(
   unset.map((text) => ({ text, numbers: {}, strings: {} })),
-  fc.tuple(numbers, strings).chain(([n, s]) => asText(n, s).map((text) => ({ text, numbers: n, strings: s }))),
+  fc
+    .tuple(numbers, strings)
+    .chain(([n, s]) => asText(n, s).map((text) => ({ text, numbers: n, strings: s }))),
 );
 
 /** (n) (s): the classes that set known keys. */
@@ -235,11 +265,22 @@ type RefusedParts = {
 const shownOf = (value: unknown): readonly string[] =>
   value === 0
     ? []
-    : [typeof value === "string" ? value : JSON.stringify(value), ...(JSON.stringify(value).match(/\d{4,}/g) ?? [])];
+    : [
+        typeof value === "string" ? value : JSON.stringify(value),
+        ...(JSON.stringify(value).match(/\d{4,}/g) ?? []),
+      ];
 
 // (j) no JSON object. Each carries the marker where it can.
 const noObject: fc.Arbitrary<Refused> = fc
-  .constantFrom(`{"turbo_team":"${MARKER}"`, "null", `["${MARKER}"]`, "42", `"${MARKER}"`, `{${MARKER}}`, "[]")
+  .constantFrom(
+    `{"turbo_team":"${MARKER}"`,
+    "null",
+    `["${MARKER}"]`,
+    "42",
+    `"${MARKER}"`,
+    `{${MARKER}}`,
+    "[]",
+  )
   .map((text) => ({ text, names: [], unknown: [], shown: [] }));
 
 // (f) a bad optional value: a string in the wrong format, each with the marker in it, or no string at all.
@@ -268,14 +309,18 @@ const badString: fc.Arbitrary<{ key: StringKey; value: unknown }> = fc.oneof(
 
 // (b) a bad number on one key, the rest as (n), the strings valid with the marker or (f) bad: the number check comes
 // first, so the number key is the one named.
-const badNumberParts = (otherStrings: fc.Arbitrary<Partial<Record<StringKey, unknown>>>): fc.Arbitrary<RefusedParts> =>
+const badNumberParts = (
+  otherStrings: fc.Arbitrary<Partial<Record<StringKey, unknown>>>,
+): fc.Arbitrary<RefusedParts> =>
   fc
     .tuple(
       fc.constantFrom(...NUMBER_KEYS),
       fc.oneof(
         fc.constant(0),
         fc.integer({ min: -99999, max: -1000 }),
-        fc.double({ min: 1000.01, max: 99999, noNaN: true }).filter((value) => !Number.isInteger(value)),
+        fc
+          .double({ min: 1000.01, max: 99999, noNaN: true })
+          .filter((value) => !Number.isInteger(value)),
         fc.constantFrom("5317", null, true, [7319], { n: 7321 }),
       ),
       numbers,
@@ -288,22 +333,33 @@ const badNumberParts = (otherStrings: fc.Arbitrary<Partial<Record<StringKey, unk
     });
 
 // (f) beside valid numbers and the other optional key valid or absent.
-const badOptionalParts: fc.Arbitrary<RefusedParts> = fc.tuple(badString, numbers, strings).map(([bad, n, s]) => {
-  const { [bad.key]: _, ...other } = s;
+const badOptionalParts: fc.Arbitrary<RefusedParts> = fc
+  .tuple(badString, numbers, strings)
+  .map(([bad, n, s]) => {
+    const { [bad.key]: _, ...other } = s;
 
-  return { given: { ...n, ...other, [bad.key]: bad.value }, names: [bad.key], shown: shownOf(bad.value) };
-});
+    return {
+      given: { ...n, ...other, [bad.key]: bad.value },
+      names: [bad.key],
+      shown: shownOf(bad.value),
+    };
+  });
 
 /** Known values distinctive enough not to occur in an unknown-key diagnostic by chance. */
 const knownValueProbes = (given: Record<string, unknown>) => [
-  ...(typeof given["turbo_api"] === "string" && given["turbo_api"].startsWith("https://") ? [given["turbo_api"]] : []),
+  ...(typeof given["turbo_api"] === "string" && given["turbo_api"].startsWith("https://")
+    ? [given["turbo_api"]]
+    : []),
   ...Object.values(given)
     .filter((value) => typeof value === "number" && Math.abs(value) >= 1000)
     .flatMap(shownOf),
 ];
 
 /** A refused config's parts as text, in a drawn key order, beside the extra entries `more` and their unknown keys. */
-const refusedText = (parts: RefusedParts, more: Record<string, unknown> = {}): fc.Arbitrary<Refused> =>
+const refusedText = (
+  parts: RefusedParts,
+  more: Record<string, unknown> = {},
+): fc.Arbitrary<Refused> =>
   asText(parts.given, more).map((text) => ({
     text,
     names: parts.names,
@@ -344,14 +400,18 @@ const broken: fc.Arbitrary<Refused> = fc
         given: { turbo_timeout_minutes: outer, turbo_times_timeout_minutes: inner },
       })),
     ),
-    fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
-      relation: 3,
-      given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
-    })),
-    fc.tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 })).map(([tasks, workers]) => ({
-      relation: 4,
-      given: { turbo_test_job_concurrency: tasks, turbo_test_job_max_workers: workers },
-    })),
+    fc
+      .tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 }))
+      .map(([tasks, workers]) => ({
+        relation: 3,
+        given: { turbo_test_concurrency: tasks, turbo_test_max_workers: workers },
+      })),
+    fc
+      .tuple(fc.integer({ min: 1000, max: 50000 }), fc.integer({ min: 1000, max: 50000 }))
+      .map(([tasks, workers]) => ({
+        relation: 4,
+        given: { turbo_test_job_concurrency: tasks, turbo_test_job_max_workers: workers },
+      })),
   )
   .chain(({ relation, given }) =>
     asText(given, { turbo_team: MARKER }).map((text) => ({
@@ -397,14 +457,19 @@ const refusing = fc.oneof(noObject, badNumber, badOptional, broken, unknownRefus
 const cells = (row: string) => {
   const parts = row.split("|");
 
-  return parts.length === 5 && parts[0] === "" && parts[4] === "" ? parts.slice(1, 4).map((cell) => cell.trim()) : [];
+  return parts.length === 5 && parts[0] === "" && parts[4] === ""
+    ? parts.slice(1, 4).map((cell) => cell.trim())
+    : [];
 };
 
 law(
   "C1: a resolved config holds every number at its set value or default, the optional strings set, and the known keys set in key order",
   resolving,
   (drawn) => {
-    expect(resolve(drawn.text), String(drawn.text)).toEqual({ _tag: "resolved", ...expected(drawn) });
+    expect(resolve(drawn.text), String(drawn.text)).toEqual({
+      _tag: "resolved",
+      ...expected(drawn),
+    });
   },
 );
 
@@ -479,17 +544,25 @@ law(
   },
 );
 
-const quotedNames = (error: string) => Array.from(error.matchAll(/"([^"\r\n]*)"/gu), ([, name]) => name);
+const quotedNames = (error: string) =>
+  Array.from(error.matchAll(/"([^"\r\n]*)"/gu), ([, name]) => name);
 
-law("C6: each refusal names its cause, and unknown keys take precedence over bad values", refusing, (refused) => {
-  const resolved = resolve(refused.text);
+law(
+  "C6: each refusal names its cause, and unknown keys take precedence over bad values",
+  refusing,
+  (refused) => {
+    const resolved = resolve(refused.text);
 
-  expect(resolved._tag, refused.text).toBe("refused");
-  const error = resolved._tag === "refused" ? resolved.error : "";
-  const known = refused.unknown.length === 0 ? named(error) : KEYS.filter((key) => quotedNames(error).includes(key));
+    expect(resolved._tag, refused.text).toBe("refused");
+    const error = resolved._tag === "refused" ? resolved.error : "";
+    const known =
+      refused.unknown.length === 0
+        ? named(error)
+        : KEYS.filter((key) => quotedNames(error).includes(key));
 
-  expect(known, refused.text).toEqual([...refused.names].toSorted());
-});
+    expect(known, refused.text).toEqual([...refused.names].toSorted());
+  },
+);
 
 law(
   "C8 format: unknown refusals count all names, show only sorted printable names, and give both repair actions",
@@ -502,7 +575,8 @@ law(
     const printable = unknown.filter((key) => PRINTABLE.test(key)).toSorted();
     const hidden = unknown.length - printable.length;
     const title = `CI config holds ${unknown.length} ${unknown.length === 1 ? "unknown key" : "unknown keys"}`;
-    const names = printable.length === 0 ? "" : `: ${printable.map((key) => JSON.stringify(key)).join(", ")}`;
+    const names =
+      printable.length === 0 ? "" : `: ${printable.map((key) => JSON.stringify(key)).join(", ")}`;
     const omission = hidden === 0 ? "" : `; ${hidden} ${hidden === 1 ? "name" : "names"} not shown`;
 
     expect(error).toBe(
@@ -518,12 +592,16 @@ law("V2: the CLI and shared resolvers agree on known settings", setting, (drawn)
   expect(resolve(drawn.text)).toEqual(shared);
 });
 
-law("V2: the CLI and shared resolvers agree when refusing unknown keys", unknownRefusing, ({ text }) => {
-  const shared = resolveValue(text);
+law(
+  "V2: the CLI and shared resolvers agree when refusing unknown keys",
+  unknownRefusing,
+  ({ text }) => {
+    const shared = resolveValue(text);
 
-  expect(shared._tag).toBe("refused");
-  expect(resolve(text)).toEqual(shared);
-});
+    expect(shared._tag).toBe("refused");
+    expect(resolve(text)).toEqual(shared);
+  },
+);
 
 it("V2 scenario: mixed printable and hidden keys show only the safe name, not hidden names or values", () => {
   const text = JSON.stringify({

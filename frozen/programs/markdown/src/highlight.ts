@@ -97,7 +97,10 @@ export const onColors = (listener: () => void): (() => void) => {
  * and every color in it reads at 6.7:1 or more on the code block's ground.
  */
 export const loadColors = (): Promise<Colors | null> => {
-  loading ??= Promise.all([import("@pierre/highlights"), import("@pierre/highlights/themes/github-dark-dimmed")]).then(
+  loading ??= Promise.all([
+    import("@pierre/highlights"),
+    import("@pierre/highlights/themes/github-dark-dimmed"),
+  ]).then(
     ([highlights, theme]) => {
       colors = colorsOf(highlights, theme.default);
 

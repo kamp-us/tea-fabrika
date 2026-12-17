@@ -30,8 +30,15 @@ import { type DoorRefused, doorOf } from "@kampus/fabrika-old/http";
 import { readOnlyRows } from "@kampus/fabrika-old/sqlite";
 import { ROOT } from "@tea-fabrika/tracker";
 import { Context, Duration, Effect, FileSystem, Layer, Option, Schedule, Schema } from "effect";
+
 import { Project } from "../project.ts";
-import { addressOf, type Connection, connectionOf, keepConnection, loginWith } from "./connection.ts";
+import {
+  addressOf,
+  type Connection,
+  connectionOf,
+  keepConnection,
+  loginWith,
+} from "./connection.ts";
 import { alive } from "./lock.ts";
 import { reach } from "./socket.ts";
 
@@ -78,7 +85,10 @@ export const readLaptop = (file: string) =>
     }
 
     const rows = yield* Effect.try({
-      try: () => MOVED.flatMap((p) => readOnlyRows(file, `SELECT * FROM events WHERE ${UNDER} ORDER BY pos`, p)),
+      try: () =>
+        MOVED.flatMap((p) =>
+          readOnlyRows(file, `SELECT * FROM events WHERE ${UNDER} ORDER BY pos`, p),
+        ),
       catch: (e) => new MoveStopped({ why: `${file} does not read as a ledger: ${String(e)}` }),
     });
     return [...rows].sort((a, b) => Number(a.pos) - Number(b.pos)) as readonly SqlRow[];
@@ -125,7 +135,11 @@ const hashOf = (plan: Plan) =>
   });
 
 /** The plan and its hash, and nothing written anywhere. */
-export const dryRun = (o: { readonly home: string; readonly from: string; readonly founder: string }) =>
+export const dryRun = (o: {
+  readonly home: string;
+  readonly from: string;
+  readonly founder: string;
+}) =>
   Effect.gen(function* () {
     const plan = planOf(yield* readLaptop(o.from), o.founder);
     const hash = yield* hashOf(plan);
@@ -162,7 +176,8 @@ const layerMoveTarget = (c: Connection) =>
     Effect.gen(function* () {
       const session = yield* loginWith(c).pipe(
         Effect.catchTags({
-          KeyUnreadable: (e) => Effect.fail(new MoveStopped({ why: `the key ${e.path}: ${e.why}` })),
+          KeyUnreadable: (e) =>
+            Effect.fail(new MoveStopped({ why: `the key ${e.path}: ${e.why}` })),
           DoorRefused: (d) => Effect.fail(stopOf(d)),
         }),
       );
@@ -188,7 +203,10 @@ const layerMoveTarget = (c: Connection) =>
  * A dropped link is tried again 3 times, from `pauseMs` (default 200 ms) and doubling: each call
  * lands once however often it is sent.
  */
-export const copyInto = (rows: readonly SqlRow[], o: { readonly chunk?: number; readonly pauseMs?: number } = {}) =>
+export const copyInto = (
+  rows: readonly SqlRow[],
+  o: { readonly chunk?: number; readonly pauseMs?: number } = {},
+) =>
   Effect.gen(function* () {
     const again = <A>(e: Effect.Effect<A, MoveStopped | LinkDropped>) =>
       e.pipe(

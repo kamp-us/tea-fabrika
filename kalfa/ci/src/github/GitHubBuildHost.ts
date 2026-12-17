@@ -27,6 +27,7 @@ import {
   Schema,
   Stream,
 } from "effect";
+
 import { type BuildId, JobName } from "../Build.ts";
 import { BuildHost, type HostBuild } from "../BuildHost.ts";
 import { HostError } from "../Errors.ts";
@@ -138,7 +139,9 @@ export const layer = (options: {
       const repo = { owner: repository.owner, repo: repository.name };
       const runs = { ...repo, workflow_id: settings.workflow };
       // A checked setting, so it decodes; read here, where it is used, as `github.poll-interval` is.
-      const lookback = yield* Schema.decodeEffect(Schema.DurationFromString)(settings.lookback).pipe(Effect.orDie);
+      const lookback = yield* Schema.decodeEffect(Schema.DurationFromString)(
+        settings.lookback,
+      ).pipe(Effect.orDie);
 
       // The jobs each build asked for, and when this host first started it, by build: the run does not say which jobs were asked, and GitHub's times are
       // whole seconds, too coarse to tell a start just after a reader joined from one just before. Every call of `start` writes it and every reader reads it.
@@ -149,7 +152,9 @@ export const layer = (options: {
       const branchFor = (build: BuildId): string => Branch.branch(settings.branchPrefix, build);
 
       const ciBuild = (run: Routes.Run): Option.Option<BuildId> =>
-        Option.flatMap(Option.fromNullishOr(run.head_branch), (name) => Branch.build(settings.branchPrefix, name));
+        Option.flatMap(Option.fromNullishOr(run.head_branch), (name) =>
+          Branch.build(settings.branchPrefix, name),
+        );
 
       // What the host says of one run of a build now: its jobs, the time-limit note of each canceled one, and the translation.
       const read = Effect.fnUntraced(function* (build: BuildId, run: Routes.Run) {
@@ -206,7 +211,9 @@ export const layer = (options: {
             "vcs.ref.head.name": name,
           });
           const at = yield* DateTime.now;
-          yield* Ref.update(asked, (all) => new Map(all).set(build, { jobs, at: all.get(build)?.at ?? at }));
+          yield* Ref.update(asked, (all) =>
+            new Map(all).set(build, { jobs, at: all.get(build)?.at ?? at }),
+          );
 
           const found = yield* Effect.gen(function* () {
             // A run on CI's branch is the build, found: its branch may be gone already, and the run keeps the branch's name.
@@ -235,7 +242,9 @@ export const layer = (options: {
                 error.reason.status === 422
                   ? GitHub.call(Routes.GetRef, { params: { ...repo, ref: `heads/${name}` } }).pipe(
                       Effect.map((ref) => ref.object.sha === commit),
-                      Effect.catch((again) => (isMissing(again) ? Effect.succeed(false) : Effect.fail(again))),
+                      Effect.catch((again) =>
+                        isMissing(again) ? Effect.succeed(false) : Effect.fail(again),
+                      ),
                       Effect.flatMap((same) => (same ? Effect.succeed(true) : Effect.fail(error))),
                     )
                   : Effect.fail(error),
@@ -250,7 +259,9 @@ export const layer = (options: {
 
       // Each run on CI's branches as the host says it is now, once each, the newest run of a build first: no other run, event or branch.
       const ours = (all: ReadonlyArray<Routes.Run>) =>
-        all.flatMap((run) => Option.match(ciBuild(run), { onNone: () => [], onSome: (build) => [{ build, run }] }));
+        all.flatMap((run) =>
+          Option.match(ciBuild(run), { onNone: () => [], onSome: (build) => [{ build, run }] }),
+        );
 
       const list = Effect.fn("ci.github.list")(
         function* (since: DateTime.Utc) {
@@ -273,7 +284,9 @@ export const layer = (options: {
           for (const { build, run } of found) {
             if (!seen.has(build)) {
               seen.add(build);
-              Option.map(yield* read(build, run).pipe(Effect.catch(failed)), (each) => given.push(each));
+              Option.map(yield* read(build, run).pipe(Effect.catch(failed)), (each) =>
+                given.push(each),
+              );
             }
           }
 
@@ -290,10 +303,15 @@ export const layer = (options: {
       const deleted = Effect.fn("ci.github.delete")(function* (build: BuildId) {
         const name = branchFor(build);
 
-        yield* Effect.annotateCurrentSpan({ "cicd.pipeline.run.id": build, "vcs.ref.head.name": name });
+        yield* Effect.annotateCurrentSpan({
+          "cicd.pipeline.run.id": build,
+          "vcs.ref.head.name": name,
+        });
 
         // Done when GitHub deleted it or it is gone already. A limit with timing stops this poll; other failures keep the branch for the next poll.
-        return yield* GitHub.call(Routes.DeleteRef, { params: { ...repo, ref: `heads/${name}` } }).pipe(
+        return yield* GitHub.call(Routes.DeleteRef, {
+          params: { ...repo, ref: `heads/${name}` },
+        }).pipe(
           Effect.as(true),
           Effect.catch((error) =>
             isMissing(error)
@@ -314,171 +332,202 @@ export const layer = (options: {
       });
 
       const changes: Stream.Stream<HostBuild, HostError> = Stream.unwrap(
-        Effect.map(Effect.all([DateTime.now, Clock.monotonicTimeNanos]), ([joinedAt, joinedTick]) => {
-          // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
-          // its stream started, whatever its first poll answers: a run that changed in its second or after is a change the reader must see.
-          // `updated_at` is GitHub's clock, so the join is read on it too: the first answer's `date` less how long the host waited since it joined, on
-          // the monotonic clock. GitHub writes `date` and a run's times to the whole second, so a run updated in the join's own second (or, as the date
-          // is cut to its second, the one before) may have changed just before the join. The reader is told it: a repeat of a change it never saw is an
-          // equal resend, a lost one a build CI holds as running for ever (2541, 2939). With no `date` that reads, the join stays on the host's clock.
-          // `startedSince` compares this host's own start times with `joinedAt`, both on the host's clock.
-          let joined = false;
-          let runKeys: ReadonlyMap<number, string> = new Map();
-          let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
-          let deletes: ReadonlyArray<BuildId> = [];
+        Effect.map(
+          Effect.all([DateTime.now, Clock.monotonicTimeNanos]),
+          ([joinedAt, joinedTick]) => {
+            // One reader's own poll: this state lives in the one fiber that pulls its stream, so it is plain locals. The reader joined at `joinedAt`, when
+            // its stream started, whatever its first poll answers: a run that changed in its second or after is a change the reader must see.
+            // `updated_at` is GitHub's clock, so the join is read on it too: the first answer's `date` less how long the host waited since it joined, on
+            // the monotonic clock. GitHub writes `date` and a run's times to the whole second, so a run updated in the join's own second (or, as the date
+            // is cut to its second, the one before) may have changed just before the join. The reader is told it: a repeat of a change it never saw is an
+            // equal resend, a lost one a build CI holds as running for ever (2541, 2939). With no `date` that reads, the join stays on the host's clock.
+            // `startedSince` compares this host's own start times with `joinedAt`, both on the host's clock.
+            let joined = false;
+            let runKeys: ReadonlyMap<number, string> = new Map();
+            let reported: ReadonlyMap<BuildId, HostBuild> = new Map();
+            let deletes: ReadonlyArray<BuildId> = [];
 
-          const poll = Effect.fn("ci.github.list")(
-            function* () {
-              const pending = deletes;
-              const kept: Array<BuildId> = [];
+            const poll = Effect.fn("ci.github.list")(
+              function* () {
+                const pending = deletes;
+                const kept: Array<BuildId> = [];
 
-              for (const [index, build] of pending.entries()) {
-                const result = yield* Effect.result(deleted(build));
+                for (const [index, build] of pending.entries()) {
+                  const result = yield* Effect.result(deleted(build));
 
-                if (Result.isFailure(result)) {
-                  deletes = [...kept, ...pending.slice(index)];
+                  if (Result.isFailure(result)) {
+                    deletes = [...kept, ...pending.slice(index)];
 
-                  return yield* Effect.fail(result.failure);
+                    return yield* Effect.fail(result.failure);
+                  }
+
+                  if (!result.success) {
+                    kept.push(build);
+                  }
                 }
 
-                if (!result.success) {
-                  kept.push(build);
+                deletes = kept;
+
+                // The poll's one list goes through the host's own `send`, keeping the `date` of the reply that answered and when it came.
+                let answered: Answered | undefined;
+                const dating = GitHub.GitHub.of({
+                  send: (request) =>
+                    Effect.tap(github.send(request), (reply) =>
+                      Effect.map(Clock.monotonicTimeNanos, (tick) => {
+                        answered = { date: dateOf(reply), tick };
+                      }),
+                    ),
+                  poll: github.poll,
+                });
+
+                const { workflow_runs } = yield* GitHub.call(Routes.ListRuns, {
+                  params: runs,
+                  query: { event: PUSH, per_page: settings.pageSize },
+                }).pipe(Effect.provideService(GitHub.GitHub, dating));
+
+                const date = Option.flatMap(Option.fromUndefinedOr(answered), (each) => each.date);
+                const waited = Duration.nanos((answered?.tick ?? joinedTick) - joinedTick);
+
+                if (Option.isSome(date)) {
+                  // GitHub's date less the host's wall clock now: the skew, less up to a second (the date's cut) and the reply's time on the network.
+                  yield* Effect.annotateCurrentSpan(
+                    "kalfa.ci.github.skew",
+                    DateTime.toEpochMillis(date.value) -
+                      DateTime.toEpochMillis(yield* DateTime.now),
+                  );
                 }
-              }
 
-              deletes = kept;
-
-              // The poll's one list goes through the host's own `send`, keeping the `date` of the reply that answered and when it came.
-              let answered: Answered | undefined;
-              const dating = GitHub.GitHub.of({
-                send: (request) =>
-                  Effect.tap(github.send(request), (reply) =>
-                    Effect.map(Clock.monotonicTimeNanos, (tick) => {
-                      answered = { date: dateOf(reply), tick };
-                    }),
-                  ),
-                poll: github.poll,
-              });
-
-              const { workflow_runs } = yield* GitHub.call(Routes.ListRuns, {
-                params: runs,
-                query: { event: PUSH, per_page: settings.pageSize },
-              }).pipe(Effect.provideService(GitHub.GitHub, dating));
-
-              const date = Option.flatMap(Option.fromUndefinedOr(answered), (each) => each.date);
-              const waited = Duration.nanos((answered?.tick ?? joinedTick) - joinedTick);
-
-              if (Option.isSome(date)) {
-                // GitHub's date less the host's wall clock now: the skew, less up to a second (the date's cut) and the reply's time on the network.
-                yield* Effect.annotateCurrentSpan(
-                  "kalfa.ci.github.skew",
-                  DateTime.toEpochMillis(date.value) - DateTime.toEpochMillis(yield* DateTime.now),
-                );
-              }
-
-              // The join's second, on GitHub's clock, read until a poll reads everything. Nothing keeps it: after that poll every change is told by its
-              // run's key, whatever its time.
-              const joinSecond = DateTime.startOf(
-                Option.match(date, {
-                  onNone: () => joinedAt,
-                  onSome: (at) => DateTime.subtractDuration(at, waited),
-                }),
-                "second",
-              );
-
-              const changed: Array<{ readonly id: number; readonly build: HostBuild }> = [];
-              // How many runs the first poll that answers reports from the join's own second: how often the replay fires.
-              let inJoinSecond = 0;
-              const keys = new Map(runKeys);
-              const now = new Map(reported);
-
-              const started = yield* Ref.get(asked);
-
-              for (const { build, run } of ours(workflow_runs)) {
-                const key = runKey(run);
-
-                // A build this host started at or after the join is a change the reader must see, by the host's own clock. Any other run is told by GitHub's
-                // `updated_at`, which a change from before the join, written to the second, never reaches.
-                const startedSince = Option.exists(
-                  Option.fromUndefinedOr(started.get(build)),
-                  (each) => !DateTime.isLessThan(each.at, joinedAt),
+                // The join's second, on GitHub's clock, read until a poll reads everything. Nothing keeps it: after that poll every change is told by its
+                // run's key, whatever its time.
+                const joinSecond = DateTime.startOf(
+                  Option.match(date, {
+                    onNone: () => joinedAt,
+                    onSome: (at) => DateTime.subtractDuration(at, waited),
+                  }),
+                  "second",
                 );
 
-                if (keys.get(run.id) !== key) {
-                  keys.set(run.id, key);
+                const changed: Array<{ readonly id: number; readonly build: HostBuild }> = [];
+                // How many runs the first poll that answers reports from the join's own second: how often the replay fires.
+                let inJoinSecond = 0;
+                const keys = new Map(runKeys);
+                const now = new Map(reported);
 
-                  if (!joined && !startedSince && DateTime.isLessThan(run.updated_at, joinSecond)) {
-                    // The first poll sets the baseline: what a run said before the second the reader joined in is not a change it saw happen.
-                    if (run.status !== "completed") {
-                      Option.map(
-                        Translate.hostBuild({ build, run, jobs: [], timedOut: new Set(), asked: [] }),
-                        (each) => now.set(build, each),
-                      );
-                    }
-                  } else {
-                    const each = yield* read(build, run);
+                const started = yield* Ref.get(asked);
 
-                    const before = now.get(build);
+                for (const { build, run } of ours(workflow_runs)) {
+                  const key = runKey(run);
 
-                    if (Option.isSome(each) && (before === undefined || inWords(before) !== inWords(each.value))) {
-                      now.set(build, each.value);
-                      changed.push({ id: run.id, build: each.value });
+                  // A build this host started at or after the join is a change the reader must see, by the host's own clock. Any other run is told by GitHub's
+                  // `updated_at`, which a change from before the join, written to the second, never reaches.
+                  const startedSince = Option.exists(
+                    Option.fromUndefinedOr(started.get(build)),
+                    (each) => !DateTime.isLessThan(each.at, joinedAt),
+                  );
 
-                      if (!joined && DateTime.Equivalence(DateTime.startOf(run.updated_at, "second"), joinSecond)) {
-                        inJoinSecond += 1;
+                  if (keys.get(run.id) !== key) {
+                    keys.set(run.id, key);
+
+                    if (
+                      !joined &&
+                      !startedSince &&
+                      DateTime.isLessThan(run.updated_at, joinSecond)
+                    ) {
+                      // The first poll sets the baseline: what a run said before the second the reader joined in is not a change it saw happen.
+                      if (run.status !== "completed") {
+                        Option.map(
+                          Translate.hostBuild({
+                            build,
+                            run,
+                            jobs: [],
+                            timedOut: new Set(),
+                            asked: [],
+                          }),
+                          (each) => now.set(build, each),
+                        );
+                      }
+                    } else {
+                      const each = yield* read(build, run);
+
+                      const before = now.get(build);
+
+                      if (
+                        Option.isSome(each) &&
+                        (before === undefined || inWords(before) !== inWords(each.value))
+                      ) {
+                        now.set(build, each.value);
+                        changed.push({ id: run.id, build: each.value });
+
+                        if (
+                          !joined &&
+                          DateTime.Equivalence(
+                            DateTime.startOf(run.updated_at, "second"),
+                            joinSecond,
+                          )
+                        ) {
+                          inJoinSecond += 1;
+                        }
                       }
                     }
                   }
                 }
-              }
 
-              if (!joined) {
-                yield* Effect.annotateCurrentSpan("kalfa.ci.github.join_second", inJoinSecond);
-              }
+                if (!joined) {
+                  yield* Effect.annotateCurrentSpan("kalfa.ci.github.join_second", inJoinSecond);
+                }
 
-              // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.
-              joined = true;
-              runKeys = keys;
-              reported = now;
+                // Only a poll that read everything moves the reader's state, so a failed one is asked again whole, from the same join time.
+                joined = true;
+                runKeys = keys;
+                reported = now;
 
-              const given = changed
-                .toSorted(
-                  (a, b) => DateTime.toEpochMillis(a.build.at) - DateTime.toEpochMillis(b.build.at) || a.id - b.id,
-                )
-                .map((each) => each.build);
+                const given = changed
+                  .toSorted(
+                    (a, b) =>
+                      DateTime.toEpochMillis(a.build.at) - DateTime.toEpochMillis(b.build.at) ||
+                      a.id - b.id,
+                  )
+                  .map((each) => each.build);
 
-              deletes = [
-                ...deletes,
-                ...given.flatMap((each) => (Predicate.isTagged(each, "HostRunning") ? [] : [each.build])),
-              ];
-              yield* Effect.annotateCurrentSpan({
-                "kalfa.ci.github.runs": workflow_runs.length,
-                "kalfa.ci.github.reported": given.length,
-              });
+                deletes = [
+                  ...deletes,
+                  ...given.flatMap((each) =>
+                    Predicate.isTagged(each, "HostRunning") ? [] : [each.build],
+                  ),
+                ];
+                yield* Effect.annotateCurrentSpan({
+                  "kalfa.ci.github.runs": workflow_runs.length,
+                  "kalfa.ci.github.reported": given.length,
+                });
 
-              return given;
-            },
-            // An outage keeps the poll spacing. For a limit the client gave up on, wait once before that spacing.
-            // Legacy errors without timing use the diagnostic timestamp as a best-effort fallback.
-            Effect.catch((error) =>
-              isPassing(error)
-                ? Effect.andThen(
-                    noted(error),
-                    Predicate.isTagged(error, "RateLimited")
-                      ? error.wait !== undefined
-                        ? Effect.sleep(error.wait)
-                        : Effect.flatMap(DateTime.now, (at) =>
-                            Effect.sleep(Duration.max(Duration.zero, DateTime.distance(at, error.until))),
-                          )
-                      : Effect.void,
-                  ).pipe(Effect.as<ReadonlyArray<HostBuild>>([]))
-                : failed(error),
-            ),
-            Effect.provideService(GitHub.GitHub, github),
-          );
+                return given;
+              },
+              // An outage keeps the poll spacing. For a limit the client gave up on, wait once before that spacing.
+              // Legacy errors without timing use the diagnostic timestamp as a best-effort fallback.
+              Effect.catch((error) =>
+                isPassing(error)
+                  ? Effect.andThen(
+                      noted(error),
+                      Predicate.isTagged(error, "RateLimited")
+                        ? error.wait !== undefined
+                          ? Effect.sleep(error.wait)
+                          : Effect.flatMap(DateTime.now, (at) =>
+                              Effect.sleep(
+                                Duration.max(Duration.zero, DateTime.distance(at, error.until)),
+                              ),
+                            )
+                        : Effect.void,
+                    ).pipe(Effect.as<ReadonlyArray<HostBuild>>([]))
+                  : failed(error),
+              ),
+              Effect.provideService(GitHub.GitHub, github),
+            );
 
-          return Stream.fromEffectSchedule(poll(), Schedule.spaced(github.poll)).pipe(Stream.flattenIterable);
-        }),
+            return Stream.fromEffectSchedule(poll(), Schedule.spaced(github.poll)).pipe(
+              Stream.flattenIterable,
+            );
+          },
+        ),
       );
 
       return BuildHost.of({

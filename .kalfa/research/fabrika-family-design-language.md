@@ -31,19 +31,19 @@ work. That gap is the study's opening, and also its risk: no maker has tried it,
 
 ## The makers
 
-| Maker | What it teaches | What does not carry over |
-|---|---|---|
-| Linear | Weight follows the task; navigation recedes | One product, one kind of reader |
-| IBM Plex | A type family built for "mankind and machine" | A corporate brand, not a working tool |
-| Vercel Geist | A sans and mono pair made as one family for developers | Web-first; no shell or agent reading |
-| NN/g, heuristic 1 | Always say what is going on | Says nothing about who else is reading |
-| WCAG 1.4.1 | Color is never the only cue | A floor, not a language |
-| Warp | A command and its output are one unit | A terminal only; no crew, no pipes between tiles |
-| Figma | Others' cursors and selections are context | Presence of people only, not agents or programs |
-| Netlify, agent experience | Agents are users; design what they meet | No visual or brand side |
-| Apple HIG | One language across devices | **Not verified:** pages did not render |
-| Plan 9's acme | Window system, shell and editor in one | **Not verified:** the paper did not parse |
-| Bloomberg Terminal | Hide complexity; change should look unchanged | **Not verified:** the page refused the fetch |
+| Maker                     | What it teaches                                        | What does not carry over                         |
+| ------------------------- | ------------------------------------------------------ | ------------------------------------------------ |
+| Linear                    | Weight follows the task; navigation recedes            | One product, one kind of reader                  |
+| IBM Plex                  | A type family built for "mankind and machine"          | A corporate brand, not a working tool            |
+| Vercel Geist              | A sans and mono pair made as one family for developers | Web-first; no shell or agent reading             |
+| NN/g, heuristic 1         | Always say what is going on                            | Says nothing about who else is reading           |
+| WCAG 1.4.1                | Color is never the only cue                            | A floor, not a language                          |
+| Warp                      | A command and its output are one unit                  | A terminal only; no crew, no pipes between tiles |
+| Figma                     | Others' cursors and selections are context             | Presence of people only, not agents or programs  |
+| Netlify, agent experience | Agents are users; design what they meet                | No visual or brand side                          |
+| Apple HIG                 | One language across devices                            | **Not verified:** pages did not render           |
+| Plan 9's acme             | Window system, shell and editor in one                 | **Not verified:** the paper did not parse        |
+| Bloomberg Terminal        | Hide complexity; change should look unchanged          | **Not verified:** the page refused the fetch     |
 
 ### Linear
 
@@ -102,8 +102,7 @@ From [Multiplayer editing in Figma](https://www.figma.com/blog/multiplayer-editi
 
 > "Agent Experience is the holistic experience AI agents will have as the user of a product or platform."
 
-From [netlify.com/agent-experience](https://www.netlify.com/agent-experience/). Netlify says it coined the term in
-2025.
+From [netlify.com/agent-experience](https://www.netlify.com/agent-experience/). Netlify says it coined the term in 2025.
 
 ## From outside software
 

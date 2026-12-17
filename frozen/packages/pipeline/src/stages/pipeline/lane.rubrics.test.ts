@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
 import {
   YES,
   made,
@@ -42,11 +44,15 @@ describe("which rubrics judge a change, on the local host", () => {
     });
     expect(ran.stages).toContain("review");
     // The builder really did rewrite it, in the head the review read: else this proves nothing.
-    expect(remoteGit(ran.remote, "show", `${pushedHead(ran)}:docs/rubrics/code.md`)).toContain(HEADS_RUBRIC);
+    expect(remoteGit(ran.remote, "show", `${pushedHead(ran)}:docs/rubrics/code.md`)).toContain(
+      HEADS_RUBRIC,
+    );
     expect(reviewRubrics(ran.dir)).toContain(TOY_RUBRIC);
     expect(reviewRubrics(ran.dir)).not.toContain(HEADS_RUBRIC);
     // The copy of main it read from is gone again.
-    expect(readdirSync(join(ran.dir, "home", "work")).filter((name) => name.startsWith("main"))).toEqual([]);
+    expect(
+      readdirSync(join(ran.dir, "home", "work")).filter((name) => name.startsWith("main")),
+    ).toEqual([]);
   });
 
   it("reads main's files an agent loads by itself, so a head cannot rewrite its judge that way either", async () => {

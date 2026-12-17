@@ -1,8 +1,22 @@
 import type { Entry } from "../program/listed.ts";
-import { type Declared, type Flag, fit, mustBeGiven, type Output, type Shape } from "../program/shape.ts";
+import {
+  type Declared,
+  type Flag,
+  fit,
+  mustBeGiven,
+  type Output,
+  type Shape,
+} from "../program/shape.ts";
 import { readValue, typeOf } from "./decode.ts";
 import { didYouMean } from "./did-you-mean.ts";
-import { BUILTINS, type Command, type Given, type Pipeline, type Refused, type Value } from "./grammar.ts";
+import {
+  BUILTINS,
+  type Command,
+  type Given,
+  type Pipeline,
+  type Refused,
+  type Value,
+} from "./grammar.ts";
 import type { ProgramList } from "./programs.ts";
 import type { At } from "./words.ts";
 
@@ -94,7 +108,10 @@ export interface Part {
 function partsNamed(entry: Entry, word: string): readonly Part[] {
   const { program } = entry;
   const has = (kind: Part["kind"], name: string) =>
-    Object.hasOwn(kind === "flag" ? program.flags : kind === "input" ? program.inputs : program.outputs, name)
+    Object.hasOwn(
+      kind === "flag" ? program.flags : kind === "input" ? program.inputs : program.outputs,
+      name,
+    )
       ? [{ kind, name }]
       : [];
 
@@ -187,7 +204,14 @@ function entryOf(command: Command, list: ProgramList): Entry {
   const entry = list.get(name);
 
   if (entry === undefined) {
-    return stop(no(at.start, `no program named ${name}`, didYouMean(name, [...list.keys(), ...BUILTINS]), 127));
+    return stop(
+      no(
+        at.start,
+        `no program named ${name}`,
+        didYouMean(name, [...list.keys(), ...BUILTINS]),
+        127,
+      ),
+    );
   }
 
   return entry;
@@ -213,7 +237,12 @@ function lineOf(pipeline: Pipeline, list: ProgramList, text: string, top: boolea
 
     // Only a statement's own pipeline reaches here with one: `check` answers that one first.
     if (command.help !== null) {
-      stop(no(command.help.at.start, "--help shows a program's help and runs nothing, so it gives no value to a $( )"));
+      stop(
+        no(
+          command.help.at.start,
+          "--help shows a program's help and runs nothing, so it gives no value to a $( )",
+        ),
+      );
     }
 
     const wire = wires[i] ?? null;
@@ -230,12 +259,20 @@ function lineOf(pipeline: Pipeline, list: ProgramList, text: string, top: boolea
 
     if (command.into !== null && fed === null) {
       stop(
-        no(command.into.at.start, `<${command.into.name} names the input a pipe feeds, and no pipe feeds this command`),
+        no(
+          command.into.at.start,
+          `<${command.into.name} names the input a pipe feeds, and no pipe feeds this command`,
+        ),
       );
     }
 
     if (command.all !== null && !hasTable(entry)) {
-      stop(no(command.all.start, `--all shows every row of a table, and ${entry.program.name} prints no table`));
+      stop(
+        no(
+          command.all.start,
+          `--all shows every row of a table, and ${entry.program.name} prints no table`,
+        ),
+      );
     }
 
     return {
@@ -339,9 +376,15 @@ export function wire(a: Entry, out: string | null, b: Entry, into: string | null
   // A typed fit first; only when none, an input that takes any value (`anyInput`), fed the first
   // output, as a Unix pipe carries fd 1 and leaves fd 2 alone.
   const typed = pairs.filter((p) => p.fit === "fits");
-  const fitting = typed.length > 0 ? typed : firstOutput(pairs.filter((p) => p.fit === "takes_any"));
+  const fitting =
+    typed.length > 0 ? typed : firstOutput(pairs.filter((p) => p.fit === "takes_any"));
   const named = out !== null && into !== null;
-  const chosen = fitting.length === 1 ? fitting[0] : named && pairs[0]?.fit === "cannot_tell" ? pairs[0] : undefined;
+  const chosen =
+    fitting.length === 1
+      ? fitting[0]
+      : named && pairs[0]?.fit === "cannot_tell"
+        ? pairs[0]
+        : undefined;
 
   if (chosen !== undefined) {
     return { kind: "wired", output: chosen.output, input: chosen.input };
@@ -381,7 +424,13 @@ function namedOr(
   }
 
   if (!all.includes(named.name)) {
-    return stop(no(named.at.start, `${program} has no ${kind} named ${named.name}`, didYouMean(named.name, all)));
+    return stop(
+      no(
+        named.at.start,
+        `${program} has no ${kind} named ${named.name}`,
+        didYouMean(named.name, all),
+      ),
+    );
   }
 
   return [named.name];
@@ -432,7 +481,13 @@ function flagsOf(command: Command, entry: Entry, list: ProgramList, text: string
 
 const maybeDashes = (name: string | undefined) => (name === undefined ? undefined : `--${name}`);
 
-function toldOf(command: Command, entry: Entry, fed: string | null, list: ProgramList, text: string) {
+function toldOf(
+  command: Command,
+  entry: Entry,
+  fed: string | null,
+  list: ProgramList,
+  text: string,
+) {
   const { program } = entry;
   const declared = Object.keys(program.inputs);
   return command.told.map((given) => {
@@ -450,7 +505,9 @@ function toldOf(command: Command, entry: Entry, fed: string | null, list: Progra
     }
 
     if (given.name === fed) {
-      return stop(no(given.at.start, `${given.name} is fed by the pipe: give it values on one or the other`));
+      return stop(
+        no(given.at.start, `${given.name} is fed by the pipe: give it values on one or the other`),
+      );
     }
 
     return { name: given.name, source: sourceOf(given, into, given.name, list, text) };
@@ -473,7 +530,11 @@ function sourceOf(
 
     if (read.kind === "refused") {
       return stop(
-        no(value.at.start, `${label} does not take ${JSON.stringify(value.text)}: ${read.why}`, read.didYouMean),
+        no(
+          value.at.start,
+          `${label} does not take ${JSON.stringify(value.text)}: ${read.why}`,
+          read.didYouMean,
+        ),
       );
     }
 
@@ -482,14 +543,18 @@ function sourceOf(
 
   const line = lineOf(value.pipeline, list, text, false);
   const last = line.stages[line.stages.length - 1] ?? line.stages[0];
-  const command = value.pipeline.commands[value.pipeline.commands.length - 1] ?? value.pipeline.commands[0];
+  const command =
+    value.pipeline.commands[value.pipeline.commands.length - 1] ?? value.pipeline.commands[0];
   const { program } = last.entry;
   const outs = namedOr(command.out, program.outputs, program.name, "output");
   // A typed fit first; only when none, an input that takes any value takes the first output.
   const typed = outs.filter((o) => fit(program.outputs[o], target) === "fits");
   const fitting =
-    typed.length > 0 ? typed : outs.filter((o) => fit(program.outputs[o], target) === "takes_any").slice(0, 1);
-  const named = command.out !== null && fit(program.outputs[command.out.name], target) === "cannot_tell";
+    typed.length > 0
+      ? typed
+      : outs.filter((o) => fit(program.outputs[o], target) === "takes_any").slice(0, 1);
+  const named =
+    command.out !== null && fit(program.outputs[command.out.name], target) === "cannot_tell";
   const output = fitting.length === 1 ? fitting[0] : named ? command.out?.name : undefined;
 
   if (output === undefined) {

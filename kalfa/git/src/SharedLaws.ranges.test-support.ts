@@ -3,6 +3,7 @@
 // runs it on every adapter, and MemoryRepository.ranges.test.ts runs it on the memory one.
 import { expect, it } from "@effect/vitest";
 import { Effect, Option, Schema } from "effect";
+
 import {
   basesModel,
   missingId,
@@ -16,9 +17,17 @@ import {
 import { commitIdFrom, idAt, isTooShort, seedEach } from "./Laws.test-support.ts";
 import { settings } from "./Repository.test-support.ts";
 import * as Repository from "./Repository.ts";
-import { everyShape, DEFAULT, isMissing, refused, answered, type Laws } from "./SharedChecks.test-support.ts";
+import {
+  everyShape,
+  DEFAULT,
+  isMissing,
+  refused,
+  answered,
+  type Laws,
+} from "./SharedChecks.test-support.ts";
 
-const isUnclear = (error: unknown): error is Repository.UnclearBase => Schema.is(Repository.UnclearBase)(error);
+const isUnclear = (error: unknown): error is Repository.UnclearBase =>
+  Schema.is(Repository.UnclearBase)(error);
 
 /** S18 and S22: unknown ids and the range. */
 export const ranges: Laws = (subject, run) => {
@@ -37,7 +46,12 @@ export const ranges: Laws = (subject, run) => {
           const tree = commitIdFrom(TREE_ID);
           const known = seeded.ids[0] ?? second;
           const real = seeded.trees.find((id) => id !== TREE_ID);
-          const missing = [first, second, tree, ...(real === undefined ? [] : [commitIdFrom(real)])];
+          const missing = [
+            first,
+            second,
+            tree,
+            ...(real === undefined ? [] : [commitIdFrom(real)]),
+          ];
           const gone = seeded.ids.length === 0 ? missing : undefined;
 
           for (const absent of missing) {
@@ -52,12 +66,16 @@ export const ranges: Laws = (subject, run) => {
 
             for (const [side, call] of calls) {
               const error = yield* refused(call, `${shape.label}: an unknown ${side}`);
-              expect(isMissing(error), `${shape.label}: an unknown ${side} fails with NoSuchCommit`).toBe(true);
+              expect(
+                isMissing(error),
+                `${shape.label}: an unknown ${side} fails with NoSuchCommit`,
+              ).toBe(true);
 
               if (isMissing(error)) {
-                expect(gone ?? [absent], `${shape.label}: it names the id it was asked for on ${side}`).toContain(
-                  error.id,
-                );
+                expect(
+                  gone ?? [absent],
+                  `${shape.label}: it names the id it was asked for on ${side}`,
+                ).toContain(error.id);
               }
             }
           }
@@ -104,7 +122,9 @@ export const ranges: Laws = (subject, run) => {
                 `${each.label}, from its merge base`,
               );
 
-              expect(answer, `${each.label}: the patch id from its merge base to the tip`).toEqual(direct);
+              expect(answer, `${each.label}: the patch id from its merge base to the tip`).toEqual(
+                direct,
+              );
 
               expect(
                 answer !== undefined && Option.isSome(answer),
@@ -147,24 +167,34 @@ export const ranges: Laws = (subject, run) => {
                     const bases = basesModel(shape.history, a, b).map((i) => idAt(seeded.ids, i));
 
                     if (bases.length === 1) {
-                      const direct = yield* seeded.repository.patchId(bases[0] ?? range.commit, range.commit);
-
-                      expect(yield* seeded.repository.rangePatchId(range), `${place}: the one merge base`).toEqual(
-                        direct,
+                      const direct = yield* seeded.repository.patchId(
+                        bases[0] ?? range.commit,
+                        range.commit,
                       );
+
+                      expect(
+                        yield* seeded.repository.rangePatchId(range),
+                        `${place}: the one merge base`,
+                      ).toEqual(direct);
 
                       return;
                     }
 
                     const error = yield* refused(seeded.repository.rangePatchId(range), place);
-                    expect(error, `${place}: ${bases.length} merge bases`).toBeInstanceOf(Repository.UnclearBase);
+                    expect(error, `${place}: ${bases.length} merge bases`).toBeInstanceOf(
+                      Repository.UnclearBase,
+                    );
 
                     if (isUnclear(error)) {
-                      expect([...error.bases].sort(), `${place}: it names the merge bases`).toEqual([...bases].sort());
+                      expect([...error.bases].sort(), `${place}: it names the merge bases`).toEqual(
+                        [...bases].sort(),
+                      );
                     }
 
                     reached.add(
-                      bases.length === 0 ? "(p) no common history" : "(p) a criss-cross with two merge bases",
+                      bases.length === 0
+                        ? "(p) no common history"
+                        : "(p) a criss-cross with two merge bases",
                     );
                   }),
                 { concurrency: 1 },
@@ -194,7 +224,9 @@ export const ranges: Laws = (subject, run) => {
           }),
         );
 
-        expect([...reached].sort(), "the generator reaches every range class").toEqual([...RANGE_PATCH_CLASSES].sort());
+        expect([...reached].sort(), "the generator reaches every range class").toEqual(
+          [...RANGE_PATCH_CLASSES].sort(),
+        );
       }),
     run,
   );

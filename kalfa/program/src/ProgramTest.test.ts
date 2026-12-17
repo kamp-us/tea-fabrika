@@ -3,8 +3,19 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, Console, Effect, Exit, Layer, Option, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
+
 import { Program, State } from "./index.ts";
-import { Count, counting, defectFor, fold, makeWorld, Refused, SEED, Text, When } from "./laws/support.test-support.ts";
+import {
+  Count,
+  counting,
+  defectFor,
+  fold,
+  makeWorld,
+  Refused,
+  SEED,
+  Text,
+  When,
+} from "./laws/support.test-support.ts";
 import { aloneMove, alones, givens, givenValues } from "./ProgramTest.draws.test-support.ts";
 import { step } from "./ProgramTest.test-support.ts";
 
@@ -21,9 +32,10 @@ it.effect.prop(
       const after = yield* step(counting(world), message, { states: givens(alone) });
       const want = alone.ending === "ok" ? fold(from, message, 1).after : from;
 
-      expect(world.ran[0]?.reads, "the step read the given values, and first values where none was given").toEqual(
-        fold(from, message, 1).reads,
-      );
+      expect(
+        world.ran[0]?.reads,
+        "the step read the given values, and first values where none was given",
+      ).toEqual(fold(from, message, 1).reads);
       expect(
         { count: after.read(Count), text: after.read(Text), when: after.read(When).getTime() },
         "each value after the step",
@@ -34,7 +46,9 @@ it.effect.prop(
       } else if (alone.ending === "fail") {
         expect(
           Exit.isFailure(after.exit) &&
-            Option.exists(Cause.findErrorOption(after.exit.cause), (error) => Schema.is(Refused)(error)),
+            Option.exists(Cause.findErrorOption(after.exit.cause), (error) =>
+              Schema.is(Refused)(error),
+            ),
           "the step ended with its typed error",
         ).toBe(true);
       } else {
@@ -76,9 +90,9 @@ it.effect(
   () =>
     // scenario: one fixed program; the point is what the run requires, not a drawn value.
     Effect.gen(function* () {
-      const after = yield* step(github, Lookup.make({ user: "octocat" }), { states: [[Seen, 3]] }).pipe(
-        Effect.provide(answering),
-      );
+      const after = yield* step(github, Lookup.make({ user: "octocat" }), {
+        states: [[Seen, 3]],
+      }).pipe(Effect.provide(answering));
 
       expect(Exit.isSuccess(after.exit), "the step ended well").toBe(true);
       expect(after.read(Seen), "and counted one more").toBe(4);

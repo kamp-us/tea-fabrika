@@ -11,7 +11,7 @@ product lines, and it lands whole.
 // The workflow's `file:start-end` list goes through Stryker's own instrumenter first. A file whose changed lines make
 // no mutant leaves the list, so Stryker's dry run never runs the tests that reach it. No mutant anywhere: no Stryker.
 const before = "kalfa/git/src/internal/lookup.ts:3-3,kalfa/ci/src/run.ts:10-14"; // what the awk writes today
-const after = await keep(root, before.split(","));                               // .github/ci/mutants.ts
+const after = await keep(root, before.split(",")); // .github/ci/mutants.ts
 // after.kept    = ["kalfa/ci/src/run.ts:10-14"]             -> `stryker run --mutate "kalfa/ci/src/run.ts:10-14"`
 // after.dropped = ["kalfa/git/src/internal/lookup.ts:3-3"]  -> a summary line: "no mutant on its changed lines"
 ```
@@ -83,14 +83,14 @@ Doubts, each below 80%:
 
 ### Files
 
-| File | What changes | Product lines expected |
-| --- | --- | --- |
-| `.github/ci/mutants.ts` (new) | `keep(root, entries)`, and the step's program behind `import.meta.main` | about 70 |
-| `.github/ci/mutants.test.ts` (new) | laws 1 to 8 | about 170 test lines |
-| `.github/ci/package.json` | `"@stryker-mutator/instrumenter": "catalog:"` under `dependencies` (already in the catalog, `pnpm-workspace.yaml` line 91) | 1 |
-| `pnpm-lock.yaml` | the importer entry `pnpm install` writes; no new package version | generated |
-| `.github/workflows/mutation.yaml` | a new step after `pnpm install`; the cache, stryker and upload steps read its output; the header comment says why | about 15 |
-| `stryker.config.json` | unchanged: `dryRunTimeoutMinutes` stays 60 (call 6) | 0 |
+| File                               | What changes                                                                                                               | Product lines expected |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `.github/ci/mutants.ts` (new)      | `keep(root, entries)`, and the step's program behind `import.meta.main`                                                    | about 70               |
+| `.github/ci/mutants.test.ts` (new) | laws 1 to 8                                                                                                                | about 170 test lines   |
+| `.github/ci/package.json`          | `"@stryker-mutator/instrumenter": "catalog:"` under `dependencies` (already in the catalog, `pnpm-workspace.yaml` line 91) | 1                      |
+| `pnpm-lock.yaml`                   | the importer entry `pnpm install` writes; no new package version                                                           | generated              |
+| `.github/workflows/mutation.yaml`  | a new step after `pnpm install`; the cache, stryker and upload steps read its output; the header comment says why          | about 15               |
+| `stryker.config.json`              | unchanged: `dryRunTimeoutMinutes` stays 60 (call 6)                                                                        | 0                      |
 
 ### `.github/ci/mutants.ts`
 
@@ -217,16 +217,16 @@ every extension the awk lets through: `create-parser.js` lines 34 to 51).
 All are tests in `.github/ci/mutants.test.ts`, with `runsFor` from `@kalfa/quality/vitest` and a fixed seed. Each plant
 is put in once, seen red, undone, and named in the commit body.
 
-| # | Law | Kind | Inputs | Plant that turns it red |
-| - | --- | --- | --- | --- |
-| 1 | An entry is kept exactly when its file has a range holding a mutant line, or is unread, or the entry is not `file:from-to`. | test | generated, (a) to (i) | ranges built with `line: from` instead of `from - 1`, caught by (e); `end.column: 0` instead of `MAX_SAFE_INTEGER`, caught by (e)'s last-line case |
-| 2 | Every entry of a kept file is kept, so Stryker sees all its changed lines. | test | generated, (d), (i) | only the file's first range sent to the instrumenter, or the dropped/kept decision made per range, caught by (d) |
-| 3 | A mutant the instrumenter already marks does not count. | test | generated, (f) | count every mutant instead of those with no `status`, caught by (f) |
-| 4 | A file that cannot be read or parsed is kept, with its reason in `unread`. | test | (g), one of each | the catch returns `none` instead of `unread`, caught by (g) |
-| 5 | An entry not in `file:from-to` form is kept unchanged. | test | generated, (h) | an entry that fails RANGE is dropped, caught by (h) |
-| 6 | `kept`, `dropped` and the entries of `unread` files together are the input, each once, in its first order. | test | generated, (i) | kept entries grouped by file instead of in input order, caught by (i) |
-| 7 | `run` writes `mutate=<kept, joined by ",">` to the output file, one summary line per dropped and unread file, and the "no mutants ran" line only when nothing is kept. | test | (i), one example per case, temp files for output and summary | the key written as `mutants=`, or the "no mutants ran" line written always |
-| 8 | `stryker.config.json` sets no `mutate`, `mutator` or `ignorers`; the message says `.github/ci/mutants.ts` must use the same values first. | test | the real file | add `"mutator": { "excludedMutations": ["StringLiteral"] }` to the config |
+| #   | Law                                                                                                                                                                    | Kind | Inputs                                                       | Plant that turns it red                                                                                                                            |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | An entry is kept exactly when its file has a range holding a mutant line, or is unread, or the entry is not `file:from-to`.                                            | test | generated, (a) to (i)                                        | ranges built with `line: from` instead of `from - 1`, caught by (e); `end.column: 0` instead of `MAX_SAFE_INTEGER`, caught by (e)'s last-line case |
+| 2   | Every entry of a kept file is kept, so Stryker sees all its changed lines.                                                                                             | test | generated, (d), (i)                                          | only the file's first range sent to the instrumenter, or the dropped/kept decision made per range, caught by (d)                                   |
+| 3   | A mutant the instrumenter already marks does not count.                                                                                                                | test | generated, (f)                                               | count every mutant instead of those with no `status`, caught by (f)                                                                                |
+| 4   | A file that cannot be read or parsed is kept, with its reason in `unread`.                                                                                             | test | (g), one of each                                             | the catch returns `none` instead of `unread`, caught by (g)                                                                                        |
+| 5   | An entry not in `file:from-to` form is kept unchanged.                                                                                                                 | test | generated, (h)                                               | an entry that fails RANGE is dropped, caught by (h)                                                                                                |
+| 6   | `kept`, `dropped` and the entries of `unread` files together are the input, each once, in its first order.                                                             | test | generated, (i)                                               | kept entries grouped by file instead of in input order, caught by (i)                                                                              |
+| 7   | `run` writes `mutate=<kept, joined by ",">` to the output file, one summary line per dropped and unread file, and the "no mutants ran" line only when nothing is kept. | test | (i), one example per case, temp files for output and summary | the key written as `mutants=`, or the "no mutants ran" line written always                                                                         |
+| 8   | `stryker.config.json` sets no `mutate`, `mutator` or `ignorers`; the message says `.github/ci/mutants.ts` must use the same values first.                              | test | the real file                                                | add `"mutator": { "excludedMutations": ["StringLiteral"] }` to the config                                                                          |
 
 No new lint or type law: actionlint and zizmor already check every workflow file (`check.yaml` lines 172 to 183), and
 the step wiring is proved by CI itself (below). No host-only law: the instrumenter is a library call, and `run` is

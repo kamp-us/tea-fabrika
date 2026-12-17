@@ -17,15 +17,17 @@ const recordingComments = Layer.effect(
     const inner = yield* CodeHost.CommentWriter;
     return {
       write: (write) =>
-        inner.write(write).pipe(
-          Effect.onExit((exit) =>
-            record(
-              write.name,
-              write.attributes,
-              Exit.isSuccess(exit) ? write.answered(exit.value) : { failed: true },
+        inner
+          .write(write)
+          .pipe(
+            Effect.onExit((exit) =>
+              record(
+                write.name,
+                write.attributes,
+                Exit.isSuccess(exit) ? write.answered(exit.value) : { failed: true },
+              ),
             ),
           ),
-        ),
     };
   }),
 );

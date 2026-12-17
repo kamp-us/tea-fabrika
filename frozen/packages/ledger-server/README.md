@@ -5,8 +5,8 @@ Object, with the shared door. A person logs in with their SSH key, checked again
 GitHub lists for their login. The founder invites the others by their GitHub login.
 
 ```ts
-const config = decodeConfig({name: "acme-ledger", founder: "github:7"});
-ledgerBindings({door: serverDoor(config)});
+const config = decodeConfig({ name: "acme-ledger", founder: "github:7" });
+ledgerBindings({ door: serverDoor(config) });
 // { EXPIRY_GRACE_MS: "1000", DOOR: "shared", FOUNDER: "github:7", KEYS: "github" }
 ```
 
@@ -15,13 +15,13 @@ The deploy and the twin are built from those same two things: the Worker fabrika
 
 ## Files
 
-| File | What it holds |
-|---|---|
-| `src/config.ts` | `ServerConfig`: the Worker's name, its founder (`github:<id>`), and its origin if it sits behind its own domain. `serverDoor`: the shared door for it |
-| `src/stack.ts` | `ledgerStack`: the Alchemy stack. One Worker, one Durable Object namespace, kept when the stack is destroyed |
-| `alchemy.run.ts` | The stack Alchemy deploys, from `LEDGER_NAME`, `LEDGER_FOUNDER`, `LEDGER_ORIGIN` and an optional `LEDGER_GITHUB_TOKEN` |
-| `src/twin.ts` | `startTwin`: the laptop's twin, the same Worker and bindings in Miniflare. A test hands it a fake GitHub |
-| `src/twin-main.ts` | `pnpm twin --name <name> --founder github:<id> --persist <folder>`: the twin on port 8787, until Ctrl-C. It talks to the real GitHub |
+| File               | What it holds                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/config.ts`    | `ServerConfig`: the Worker's name, its founder (`github:<id>`), and its origin if it sits behind its own domain. `serverDoor`: the shared door for it |
+| `src/stack.ts`     | `ledgerStack`: the Alchemy stack. One Worker, one Durable Object namespace, kept when the stack is destroyed                                          |
+| `alchemy.run.ts`   | The stack Alchemy deploys, from `LEDGER_NAME`, `LEDGER_FOUNDER`, `LEDGER_ORIGIN` and an optional `LEDGER_GITHUB_TOKEN`                                |
+| `src/twin.ts`      | `startTwin`: the laptop's twin, the same Worker and bindings in Miniflare. A test hands it a fake GitHub                                              |
+| `src/twin-main.ts` | `pnpm twin --name <name> --founder github:<id> --persist <folder>`: the twin on port 8787, until Ctrl-C. It talks to the real GitHub                  |
 
 ## The twin
 

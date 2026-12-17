@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import type { Entry } from "../../asks/ledger.ts";
 import { foldLedger, openAsks } from "../../asks/rules.ts";
 import { taskId } from "../../ids.ts";
@@ -6,7 +7,15 @@ import type { Item } from "../../stages/build/ticket.ts";
 import { afterReview, type Round } from "../../stages/operate/stop.ts";
 import { asksAtTheFirstStall } from "../loop.ts";
 import { forgetsMissingReview } from "../ship.ts";
-import { firstDesk, type Lanes, type LanesOptions, lanesWorld, type Note, planOfName, REAL } from "./lanes.ts";
+import {
+  firstDesk,
+  type Lanes,
+  type LanesOptions,
+  lanesWorld,
+  type Note,
+  planOfName,
+  REAL,
+} from "./lanes.ts";
 import {
   askLeavesByAnAnswer,
   asksReachTheOwner,
@@ -275,7 +284,10 @@ describe("one planted mistake per law, each caught", () => {
   });
 
   it("no claim and no door: a head a review failed lands", () => {
-    const b = brokenOf(run({ ...SAME_FAIL_ONCE, claim: "none", door: "none" }), onlyPassedLands.name);
+    const b = brokenOf(
+      run({ ...SAME_FAIL_ONCE, claim: "none", door: "none" }),
+      onlyPassedLands.name,
+    );
     expect(b?.why).toBe("T1.c2 lands with a fail at that head");
     // The fail is posted, then the head is queued: the door would have refused it.
     expect(b?.path.slice(-3)).toEqual([
@@ -295,7 +307,11 @@ describe("one planted mistake per law, each caught", () => {
   });
 
   it("ship takes a missing review as passed: the door stops it, and with no door a head with no verdict lands", () => {
-    const forgets = { ...SAME, claim: "none" as const, steps: { ...REAL, ship: forgetsMissingReview } };
+    const forgets = {
+      ...SAME,
+      claim: "none" as const,
+      steps: { ...REAL, ship: forgetsMissingReview },
+    };
     expect(broken(run(forgets))).not.toContain(onlyPassedLands.name);
     const r = run({ ...forgets, door: "none" });
     expect(brokenOf(r, onlyPassedLands.name)?.why).toMatch(/lands with no verdict/);
@@ -318,7 +334,10 @@ describe("one planted mistake per law, each caught", () => {
   it("the loop takes a failed post as nothing: a dead state, nothing left to happen", () => {
     const errors: LanesOptions = { ...ONE, errors: true };
     expect(run(errors, { eventually: true }).dead).toEqual([]);
-    const r = run({ ...errors, steps: { ...REAL, loop: ignoresAFailedPost } }, { eventually: true });
+    const r = run(
+      { ...errors, steps: { ...REAL, loop: ignoresAFailedPost } },
+      { eventually: true },
+    );
     expect(r.dead?.[0]?.path.at(-1)).toBe("L1 posting fails");
   });
 
@@ -346,7 +365,10 @@ describe("the reductions find what the whole search finds", () => {
     ["own tickets, no queue, a door blind to main", { ...NO_QUEUE, door: "no_main" as const }],
     ["one ticket, no claim", { ...SAME, claim: "none" as const }],
     ["one ticket, a claim read then written", { ...SAME, claim: "read_then_write" as const }],
-    ["one ticket, no claim, no door", { ...SAME_FAIL_ONCE, claim: "none" as const, door: "none" as const }],
+    [
+      "one ticket, no claim, no door",
+      { ...SAME_FAIL_ONCE, claim: "none" as const, door: "none" as const },
+    ],
   ] as const) {
     it(name, () => {
       const full = run(o);

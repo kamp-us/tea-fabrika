@@ -3,6 +3,7 @@
 // output with a `DateTimeUtc` so its JSON form differs from its value, and the small tools the laws draw with. The package names no app's
 // words, so every program here is made up.
 import { Arbitrary, DateTime, Effect, Schedule, Schema } from "effect";
+
 import { Process, Program, State } from "./index.ts";
 import { between, pick } from "./laws/support.test-support.ts";
 
@@ -23,7 +24,10 @@ export const Refresh = Schema.TaggedStruct("refresh", {});
 const Clear = Schema.TaggedStruct("clear", {});
 
 /** No field, made by a class: decoding `{ _tag }` gives an instance, which a plain object is not. */
-export class Toggle extends Schema.TaggedClass<Toggle, { readonly brand: unique symbol }>()("toggle", {}) {}
+export class Toggle extends Schema.TaggedClass<Toggle, { readonly brand: unique symbol }>()(
+  "toggle",
+  {},
+) {}
 
 /** An `Int` field. */
 export const Open = Schema.TaggedStruct("open", { issue: Schema.Int });
@@ -114,4 +118,8 @@ export type ListedName = (typeof PROGRAMS)[number]["name"];
 export const deliveryIds: Arbitrary.Arbitrary<Program.DeliveryId> = Arbitrary.all({
   kind: pick(["page", "other", "timer"] as const),
   n: between(0, 9999),
-}).pipe(Arbitrary.map(({ kind, n }) => Program.DeliveryId.make(kind === "timer" ? `timer:r-${n}` : `${kind}-${n}`)));
+}).pipe(
+  Arbitrary.map(({ kind, n }) =>
+    Program.DeliveryId.make(kind === "timer" ? `timer:r-${n}` : `${kind}-${n}`),
+  ),
+);

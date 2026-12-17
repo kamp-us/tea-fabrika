@@ -2,6 +2,7 @@ import { layer as nodeServices } from "@effect/platform-node/NodeServices";
 import { hostEnv } from "@kampus/fabrika-old/agents/sandbox";
 import { Effect, FileSystem, Layer, Path } from "effect";
 import { ChildProcessSpawner } from "effect/process";
+
 import { type Exited, runLow } from "../../child.ts";
 import type { Gh } from "../../code-host-github.ts";
 import { cloneIn, urlOf } from "../build/github.ts";
@@ -36,7 +37,9 @@ export const planAtMain = (gh: Gh, work: string): Layer.Layer<PlanHost> =>
       // git fetches here, so it runs with gh's login, and runs none of the repository's code.
       const git = (args: readonly string[]) =>
         Effect.provideService(
-          runLow("git", [...GIT_FIRST, ...args], { env: { ...hostEnv(), GIT_TERMINAL_PROMPT: "0" } }),
+          runLow("git", [...GIT_FIRST, ...args], {
+            env: { ...hostEnv(), GIT_TERMINAL_PROMPT: "0" },
+          }),
           ChildProcessSpawner.ChildProcessSpawner,
           spawner,
         ).pipe(Effect.flatMap(ok));
@@ -49,7 +52,9 @@ export const planAtMain = (gh: Gh, work: string): Layer.Layer<PlanHost> =>
           }
 
           const clone = cloneIn(work, at);
-          const there = yield* fs.exists(path.join(clone, ".git")).pipe(Effect.orElseSucceed(() => false));
+          const there = yield* fs
+            .exists(path.join(clone, ".git"))
+            .pipe(Effect.orElseSucceed(() => false));
 
           if (!there) {
             yield* fs

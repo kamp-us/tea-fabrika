@@ -7,6 +7,7 @@
 // the law, see it red, undo it.
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
+
 import {
   changing,
   DiskDraw,
@@ -25,7 +26,13 @@ import {
   writeRefused,
   writes,
 } from "./SettingGroup.disk.test-support.ts";
-import { doSet, groupFor, mustText, Reach, targetSetting } from "./SettingGroup.edit.test-support.ts";
+import {
+  doSet,
+  groupFor,
+  mustText,
+  Reach,
+  targetSetting,
+} from "./SettingGroup.edit.test-support.ts";
 
 // ---------------------------------------------------------------------------------------------
 // D4, the file sees one rename
@@ -63,7 +70,10 @@ const renamedOnce = (draw: DiskDraw) =>
         [`${path}.lock`, path],
       ]);
       expect(writes(found.calls, path), `${named}: no write to the file's own path`).toEqual([]);
-      expect(found.after.files, `${named}: the file holds the new text and no lock is left`).toEqual({
+      expect(
+        found.after.files,
+        `${named}: the file holds the new text and no lock is left`,
+      ).toEqual({
         [path]: wanted,
       });
       reach.mark(`u:${at.site}`, "v:file");
@@ -83,10 +93,19 @@ const refusedAtLock = (id: "w:lock-write" | "w:rename") => (draw: DiskDraw) =>
       const group = groupFor(p);
       const setting = targetSetting(p);
       const wanted = mustText(yield* doSet(group, p.located.text, p.file, setting, value));
-      const fault = id === "w:lock-write" ? writeRefused(lock, draw.disk.write) : renameRefused(lock, draw.disk.rename);
+      const fault =
+        id === "w:lock-write"
+          ? writeRefused(lock, draw.disk.write)
+          : renameRefused(lock, draw.disk.rename);
       const base = held(draw, p.located.text);
       const op = { kind: "set", value } as const;
-      const refusedAt = yield* run({ group, setting, place: at, seed: seedFor(at, "file", base, [fault]), op });
+      const refusedAt = yield* run({
+        group,
+        setting,
+        place: at,
+        seed: seedFor(at, "file", base, [fault]),
+        op,
+      });
       const failing = `${label(p, at)} with ${id}`;
 
       expect(refusedAt.answer._tag, `${failing}: the call fails`).toBe("failed");
@@ -94,14 +113,23 @@ const refusedAtLock = (id: "w:lock-write" | "w:rename") => (draw: DiskDraw) =>
       if (refusedAt.answer._tag === "failed") {
         expect(refusedAt.answer.reason, `${failing}: it is a write error`).toBe("write");
         expect(names(refusedAt.answer, at.name), `${failing}: it names the file`).toBe(true);
-        expect(refusedAt.answer.printed, `${failing}: it never holds the new text`).not.toContain(wanted);
+        expect(refusedAt.answer.printed, `${failing}: it never holds the new text`).not.toContain(
+          wanted,
+        );
       }
 
-      expect(refusedAt.after.files, `${failing}: the file is as it was and no lock is left`).toEqual({
+      expect(
+        refusedAt.after.files,
+        `${failing}: the file is as it was and no lock is left`,
+      ).toEqual({
         [path]: p.located.text,
       });
-      expect(refusedAt.after.folders, `${failing}: the folders are as they were`).toEqual(refusedAt.before.folders);
-      expect(writes(refusedAt.calls, path), `${failing}: no write to the file's own path`).toEqual([]);
+      expect(refusedAt.after.folders, `${failing}: the folders are as they were`).toEqual(
+        refusedAt.before.folders,
+      );
+      expect(writes(refusedAt.calls, path), `${failing}: no write to the file's own path`).toEqual(
+        [],
+      );
       reach.mark(id, `u:${at.site}`, "v:file");
     }
 

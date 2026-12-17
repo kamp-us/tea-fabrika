@@ -5,6 +5,7 @@
 // (runner-contract-delivery.test.ts). The tiny program below is exam code, not real notes.
 // Source: fabrika/packages/libfabrika/src/app/runner.test.ts at 9b48d622b5d4.
 import { DatabaseSync } from "node:sqlite";
+
 import { Outcome } from "@demlik/tea";
 import { Cmd, Machine } from "@demlik/tea/effect";
 import { expect } from "@effect/vitest";
@@ -56,11 +57,16 @@ export const Tag = Schema.TaggedUnion({
   save: {},
 });
 
-export const opts = { arbitrary: { seed: 119120, runs: 300, size: 4096, concurrency: 1 }, timeout: 60_000 };
+export const opts = {
+  arbitrary: { seed: 119120, runs: 300, size: 4096, concurrency: 1 },
+  timeout: 60_000,
+};
 
-const number = (min: number, max: number) => Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
+const number = (min: number, max: number) =>
+  Schema.Int.check(Schema.isBetween({ minimum: min, maximum: max }));
 
-export const text = (max: number) => Schema.String.check(Schema.isMinLength(0), Schema.isMaxLength(max));
+export const text = (max: number) =>
+  Schema.String.check(Schema.isMinLength(0), Schema.isMaxLength(max));
 
 export const Body = Schema.Union([
   text(4096),
@@ -167,7 +173,15 @@ const keyed = (name: string) => Schema.TaggedStruct(name, {}).make({});
 
 // Every runner bad_msg path (app/runner.ts accept and receive): no type or an undeclared one, a read port, a
 // person-only port from an agent, an input that carries its own parent, and a declared port whose schema fails.
-export const BAD = ["untyped", "unknown", "read", "person_only", "parent", "admit_wrong", "admit_missing"] as const;
+export const BAD = [
+  "untyped",
+  "unknown",
+  "read",
+  "person_only",
+  "parent",
+  "admit_wrong",
+  "admit_missing",
+] as const;
 
 type Bad = (typeof BAD)[number];
 
@@ -220,7 +234,10 @@ export const badInput = (c: BadMsgCase, kind: Bad): BadMsgCase["wrong"] | object
   }
 
   if (kind === "unknown") {
-    return { ...save, ...keyed(["save", "guard", "peek"].includes(c.tag) ? `${c.tag}.undeclared` : c.tag) };
+    return {
+      ...save,
+      ...keyed(["save", "guard", "peek"].includes(c.tag) ? `${c.tag}.undeclared` : c.tag),
+    };
   }
 
   if (kind === "read") {
@@ -244,7 +261,11 @@ export const badInput = (c: BadMsgCase, kind: Bad): BadMsgCase["wrong"] | object
   return missing;
 };
 
-export const fresh = (n: number, input: unknown, by: Incoming["envelope"]["by"] = writer): Incoming => ({
+export const fresh = (
+  n: number,
+  input: unknown,
+  by: Incoming["envelope"]["by"] = writer,
+): Incoming => ({
   ...incoming(n, ""),
   envelope: { ...incoming(n, "").envelope, by, input },
 });
@@ -258,9 +279,10 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
   const sql = nodeSql(db);
   const quiet = Layer.succeed(Doorbell, { ring: () => Effect.void });
 
-  const ledger = Layer.mergeAll(LedgerSql.layer(sql, { reader: "p8" }), LedgerTransactionSql.layer(sql)).pipe(
-    Layer.provide(quiet),
-  );
+  const ledger = Layer.mergeAll(
+    LedgerSql.layer(sql, { reader: "p8" }),
+    LedgerTransactionSql.layer(sql),
+  ).pipe(Layer.provide(quiet));
 
   let nextProcess = 0;
 
@@ -270,10 +292,14 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
       recipient: Recipient.cases.client.make({ client: "exam", session: process }),
       by: "SHA256:exam-brain",
     },
-    Effect.sync(() => `process_0000000000e008${pipe((++nextProcess).toString(16), Str.padStart(12, "0"))}`),
+    Effect.sync(
+      () => `process_0000000000e008${pipe((++nextProcess).toString(16), Str.padStart(12, "0"))}`,
+    ),
   ).pipe(Layer.provide(ledger));
 
-  const shared = Layer.mergeAll(Mailbox.layer, ProcessStore.layer(sql, { process })).pipe(Layer.provideMerge(ledger));
+  const shared = Layer.mergeAll(Mailbox.layer, ProcessStore.layer(sql, { process })).pipe(
+    Layer.provideMerge(ledger),
+  );
   const mail = yield* Mailbox.pipe(Effect.provide(shared));
   const store = yield* ProcessStore.pipe(Effect.provide(shared));
   const log = yield* Ledger.pipe(Effect.provide(ledger));
@@ -312,7 +338,9 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
       append: (i) => {
         calls.push("append");
 
-        return blockAppend ? Effect.succeed(Appended.cases.refused.make({ reason: "seen_ahead" })) : append(i);
+        return blockAppend
+          ? Effect.succeed(Appended.cases.refused.make({ reason: "seen_ahead" }))
+          : append(i);
       },
       commit: () => Effect.die("exam has no writes"),
       own: () => Effect.die("exam has no own writes"),
@@ -337,15 +365,22 @@ export const world = Effect.fnUntraced(function* (program: ReturnType<typeof mak
   const boot = ProcessManager.use((p) =>
     p.status(name).pipe(
       Effect.catch(() =>
-        p.start(Start.cases.first.make({ id: "p8-start", name, code: { program: program.name, hash: build } }), {
-          by: writer.key,
-          for: person,
-          sentAt: "2026-11-09T00:00:00Z",
-          seen: 0,
-          parent: null,
-          traceId: "00000000000000000000000000000001",
-          build,
-        }),
+        p.start(
+          Start.cases.first.make({
+            id: "p8-start",
+            name,
+            code: { program: program.name, hash: build },
+          }),
+          {
+            by: writer.key,
+            for: person,
+            sentAt: "2026-11-09T00:00:00Z",
+            seen: 0,
+            parent: null,
+            traceId: "00000000000000000000000000000001",
+            build,
+          },
+        ),
       ),
     ),
   ).pipe(Effect.provide(manager));

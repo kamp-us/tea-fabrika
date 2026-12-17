@@ -23,8 +23,18 @@
 import { expect, it } from "@effect/vitest";
 import { runsFor } from "@kampus/vitest";
 import { Effect, Schema } from "effect";
+
 import { Setting } from "./index.ts";
-import { doRemove, doSet, field, forms, mustText, Outcome, plain, startOn } from "./SettingGroup.edit.test-support.ts";
+import {
+  doRemove,
+  doSet,
+  field,
+  forms,
+  mustText,
+  Outcome,
+  plain,
+  startOn,
+} from "./SettingGroup.edit.test-support.ts";
 import {
   APPROVER,
   arrayScene,
@@ -160,7 +170,9 @@ it.effect(
 
       // The upper table leaves: the comment stays, with the header below it.
       expect(mustText(yield* doSet(Demo, BETWEEN, "repo", refRule, lower))).toBe(
-        ["# between two tables", "[reconciliation.ref-rule.lower]", 'source = "codehost"', ""].join("\n"),
+        ["# between two tables", "[reconciliation.ref-rule.lower]", 'source = "codehost"', ""].join(
+          "\n",
+        ),
       );
     }),
 );
@@ -169,7 +181,22 @@ it.effect(
 // RC2, only what differs
 // ---------------------------------------------------------------------------------------------
 
-const RC2_IDS: ReadonlyArray<Id> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "l", "m", "v", "w"];
+const RC2_IDS: ReadonlyArray<Id> = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e",
+  "f",
+  "g",
+  "h",
+  "i",
+  "j",
+  "l",
+  "m",
+  "v",
+  "w",
+];
 
 const LF = "\n";
 
@@ -177,7 +204,9 @@ const CRLF = "\r\n";
 
 /** The cases of RC2: each form (a) to (g) with its own change, others around the record, and the three line ends. */
 const record = (draw: Draw): ReadonlyArray<Scene> =>
-  [...specs, ...kinds(draw)].map((spec, k) => buildScene(draw, { leave: (draw.leave + k) % 3, ...spec }));
+  [...specs, ...kinds(draw)].map((spec, k) =>
+    buildScene(draw, { leave: (draw.leave + k) % 3, ...spec }),
+  );
 
 /**
  * The cases of (l) and (m) under (w): a table becomes a scalar or an array, a table empties, in a file of CRLF, of mixed
@@ -309,7 +338,8 @@ const kinds = (draw: Draw): ReadonlyArray<Spec> => {
     },
     {
       ids: ["l", "w"],
-      label: "l the whole record becomes an array under one line of another setting, CRLF, no final break",
+      label:
+        "l the whole record becomes an array under one line of another setting, CRLF, no final break",
       form: "c",
       style: 0,
       eol: CRLF,
@@ -440,7 +470,15 @@ const specs: ReadonlyArray<Spec> = [
     others: ["between", "after"],
     leave: 1,
   },
-  { ids: ["c", "h"], label: "c one key changes", form: "c", style: 0, eol: CRLF, final: true, change: { h: true } },
+  {
+    ids: ["c", "h"],
+    label: "c one key changes",
+    form: "c",
+    style: 0,
+    eol: CRLF,
+    final: true,
+    change: { h: true },
+  },
   {
     ids: ["b", "i"],
     label: "b a dotted item leaves",
@@ -532,7 +570,9 @@ it.effect.prop(
       for (const scene of record(draw)) {
         const found = yield* doSet(scene.group, scene.text, "repo", scene.setting, scene.next);
 
-        expect(found._tag, `${shown(scene)}: ${found._tag === "error" ? found.message : ""}`).toBe("text");
+        expect(found._tag, `${shown(scene)}: ${found._tag === "error" ? found.message : ""}`).toBe(
+          "text",
+        );
 
         if (found._tag === "text") {
           expect(judge(scene, found.text).join("\n"), shown(scene)).toBe("");
@@ -570,10 +610,13 @@ const readBack = Effect.fnUntraced(function* (scene: Scene, text: string) {
     expect(plain(got), `${scene.label}: the value\n${text}`).toEqual(plain(scene.next));
 
     // The origin is the line at exactly the setting's path, else the first line written under it (a record named only by the headers of its items), 0 when nothing is.
-    expect(origin?._tag === "file" ? origin.line : origin?._tag, `${scene.label}: the origin's line\n${text}`).toBe(
-      originLine(text, scene.path),
+    expect(
+      origin?._tag === "file" ? origin.line : origin?._tag,
+      `${scene.label}: the origin's line\n${text}`,
+    ).toBe(originLine(text, scene.path));
+    expect(origin?._tag === "file" ? origin.file : undefined, scene.label).toBe(
+      fileName(scene.app),
     );
-    expect(origin?._tag === "file" ? origin.file : undefined, scene.label).toBe(fileName(scene.app));
   }
 
   for (const which of OTHER_KEYS) {
@@ -600,7 +643,9 @@ const answer = Effect.fnUntraced(function* (scene: Scene) {
     ? yield* doRemove(scene.group, scene.text, "repo", scene.setting)
     : yield* doSet(scene.group, scene.text, "repo", scene.setting, scene.next);
 
-  expect(found._tag, `${shown(scene)}: ${found._tag === "error" ? found.message : ""}`).toBe("text");
+  expect(found._tag, `${shown(scene)}: ${found._tag === "error" ? found.message : ""}`).toBe(
+    "text",
+  );
 
   return found._tag === "text" ? found.text : "";
 });
@@ -691,7 +736,12 @@ const readable = (draw: Draw): ReadonlyArray<Scene> => {
       eol: LF,
       final: true,
       old: { [first]: { n: 1 }, "a.b": { "": 2, 雪: 3 } },
-      next: { [first]: { n: 1 }, "a.b": { "": 2, 雪: 3, "x.y": 4 }, "": { "a.b": { 雪: 5 } }, 雪: { "": 6 } },
+      next: {
+        [first]: { n: 1 },
+        "a.b": { "": 2, 雪: 3, "x.y": 4 },
+        "": { "a.b": { 雪: 5 } },
+        雪: { "": 6 },
+      },
       others: ["after"],
     }),
     buildScene(draw, {
@@ -919,7 +969,10 @@ const oneKey = (draw: Draw): ReadonlyArray<Scene> => {
   const gone = Object.keys(lists)[draw.leave % 3] ?? first;
 
   const trimmed = Object.fromEntries(
-    Object.entries(lists).map(([key, item]) => [key, key === gone && isRec(item) ? without(item, "list") : item]),
+    Object.entries(lists).map(([key, item]) => [
+      key,
+      key === gone && isRec(item) ? without(item, "list") : item,
+    ]),
   );
 
   return [
@@ -1259,15 +1312,20 @@ it.effect.prop(
             expect(text, `${scene.label}: not touched`).toBe(scene.text);
           } else if (next.length > 0 && next.every(isRec)) {
             // One block per element, a blank line between two only when the old blocks had one.
-            const heads = scene.lines.flatMap((line, i) => (line.text === `[[${scene.path.join(".")}]]` ? [i] : []));
-            const wanted = heads.length > 1 && scene.lines[(heads[1] ?? 0) - 1]?.text === "" ? 1 : 0;
+            const heads = scene.lines.flatMap((line, i) =>
+              line.text === `[[${scene.path.join(".")}]]` ? [i] : [],
+            );
+            const wanted =
+              heads.length > 1 && scene.lines[(heads[1] ?? 0) - 1]?.text === "" ? 1 : 0;
 
-            expect((text.match(/^\[\[/gmu) ?? []).length, `${scene.label}: one block per element\n${text}`).toBe(
-              next.length,
-            );
-            expect(separators(text, scene.path), `${scene.label}: blank lines between blocks\n${text}`).toEqual(
-              next.slice(1).map(() => wanted),
-            );
+            expect(
+              (text.match(/^\[\[/gmu) ?? []).length,
+              `${scene.label}: one block per element\n${text}`,
+            ).toBe(next.length);
+            expect(
+              separators(text, scene.path),
+              `${scene.label}: blank lines between blocks\n${text}`,
+            ).toEqual(next.slice(1).map(() => wanted));
           } else {
             expect(text.includes("[["), `${scene.label}: no block\n${text}`).toBe(false);
           }
@@ -1321,8 +1379,18 @@ it.effect.prop(
           value: { [one]: { n: "not a number" } },
           reason: "invalid",
         },
-        { name: "a secret as the wrong member", text: "", value: { main: { n: two } }, reason: "invalid" },
-        { name: "a secret name and member", text: "", value: { [one]: { [two]: two } }, reason: "invalid" },
+        {
+          name: "a secret as the wrong member",
+          text: "",
+          value: { main: { n: two } },
+          reason: "invalid",
+        },
+        {
+          name: "a secret name and member",
+          text: "",
+          value: { [one]: { [two]: two } },
+          reason: "invalid",
+        },
         {
           name: "a record refused for a minimum version that is no version",
           text: `demo-version = ${quoted}\n`,
@@ -1345,9 +1413,10 @@ it.effect.prop(
           if (found._tag === "error") {
             for (const secret of [one, two]) {
               for (const form of forms(secret)) {
-                expect(found.printed.includes(form), `${flow.name}: ${found.reason} holds the secret as ${form}`).toBe(
-                  false,
-                );
+                expect(
+                  found.printed.includes(form),
+                  `${flow.name}: ${found.reason} holds the secret as ${form}`,
+                ).toBe(false);
               }
             }
           }

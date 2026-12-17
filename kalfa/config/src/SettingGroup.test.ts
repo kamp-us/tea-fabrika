@@ -36,6 +36,7 @@ import {
   SubscriptionRef,
   Tracer,
 } from "effect";
+
 import { Setting, SettingGroup } from "./index.ts";
 import * as MemoryFiles from "./MemoryFiles.test-support.ts";
 import { fileAt, filePlace } from "./SettingGroup.edit.test-support.ts";
@@ -59,7 +60,9 @@ const VERSION = "1.2.3";
 
 const WORDS_NOT_USED = ["person", "instance"];
 
-const clean = Schema.makeFilter((text: string) => WORDS_NOT_USED.every((word) => !text.includes(word)));
+const clean = Schema.makeFilter((text: string) =>
+  WORDS_NOT_USED.every((word) => !text.includes(word)),
+);
 
 const Word = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9]{3,7}$/u), clean);
 
@@ -85,10 +88,13 @@ interface Named {
 const named = (entry: Named) => `${entry.table}.${entry.key}`;
 
 /** The field a value has: the last word of the name, hyphens joined, so `carry-rule` is `carryRule`. */
-const field = (entry: Named) => entry.key.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
+const field = (entry: Named) =>
+  entry.key.replace(/-([a-z0-9])/gu, (_, letter: string) => letter.toUpperCase());
 
 const variable = (app: string, entry: Named) =>
-  [app.toUpperCase(), ...named(entry).split(".")].map((word) => word.replace(/-/gu, "_").toUpperCase()).join("_");
+  [app.toUpperCase(), ...named(entry).split(".")]
+    .map((word) => word.replace(/-/gu, "_").toUpperCase())
+    .join("_");
 
 /** Whether a group of these names can be read together: no two share a table, a field or a variable. */
 const apart = (entries: ReadonlyArray<Named>) =>
@@ -118,14 +124,16 @@ interface Options {
 
 const declare = (name: string, options: Options = {}) => {
   const described = Setting.make(name, Port).pipe(Setting.withDescription("A port."));
-  const given = options.required === true ? described : described.pipe(Setting.withDefault(DEFAULT));
+  const given =
+    options.required === true ? described : described.pipe(Setting.withDefault(DEFAULT));
   const scoped = options.files === undefined ? given : given.pipe(Setting.files(options.files));
   const locked = options.fileOnly === true ? scoped.pipe(Setting.fileOnly) : scoped;
 
   return options.live === true ? locked.pipe(Setting.live) : locked;
 };
 
-const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) => SettingGroup.make(app, ...settings);
+const makeGroup = (app: string, settings: ReadonlyArray<Setting.Any>) =>
+  SettingGroup.make(app, ...settings);
 
 type Group = ReturnType<typeof makeGroup>;
 
@@ -136,12 +144,21 @@ interface Place {
   readonly name: string;
 }
 
-const repoFile = (app: string): Place => ({ path: `${ROOT}/.${app}/${app}.toml`, name: `.${app}/${app}.toml` });
+const repoFile = (app: string): Place => ({
+  path: `${ROOT}/.${app}/${app}.toml`,
+  name: `.${app}/${app}.toml`,
+});
 
-const userFile = (app: string): Place => ({ path: `${HOME}/.${app}/${app}.toml`, name: `~/.${app}/${app}.toml` });
+const userFile = (app: string): Place => ({
+  path: `${HOME}/.${app}/${app}.toml`,
+  name: `~/.${app}/${app}.toml`,
+});
 
 /** A TOML file: `pad` comment lines, then `[table]` and `key = raw` for each entry, with the line each key sits on. */
-const toml = (pad: number, entries: ReadonlyArray<{ readonly entry: Named; readonly raw: string }>) => {
+const toml = (
+  pad: number,
+  entries: ReadonlyArray<{ readonly entry: Named; readonly raw: string }>,
+) => {
   const lines = Array.from({ length: pad }, (_, n) => `# note ${n}`);
   const at: Record<string, number> = {};
 
@@ -167,7 +184,12 @@ const Denied = Schema.Literals(["PermissionDenied", "Busy", "Unknown"]);
 
 /** The error a disk answers in place of a file's text. */
 const denial = (tag: typeof Denied.Type, path: string) =>
-  PlatformError.systemError({ _tag: tag, module: "FileSystem", method: "readFileString", pathOrDescriptor: path });
+  PlatformError.systemError({
+    _tag: tag,
+    module: "FileSystem",
+    method: "readFileString",
+    pathOrDescriptor: path,
+  });
 
 /** The in-memory file system, watched: every call is recorded, and `touched` reads the paths back. */
 const watched = (disk: MemoryFiles.Disk) =>
@@ -182,6 +204,13 @@ const touched = Effect.map(Recorder.calls(FileSystem.FileSystem), (calls) =>
 );
 
 const environment = (vars: Readonly<Record<string, string>> = {}) => ({ HOME, ...vars });
+
+/** A group on these memory files, read with the test's environment. */
+const inMemory = (group: Group, files: Readonly<Record<string, string>>) =>
+  SettingGroup.layer(group, { version: VERSION, repo: ROOT }).pipe(
+    Layer.provideMerge(MemoryFiles.layer({ files })),
+    Layer.provideMerge(ConfigProvider.layer(ConfigProvider.fromEnv({ env: environment() }))),
+  );
 
 /** The start on a scene: the exit, the paths the file system was asked about, the spans and the log lines. */
 const start = (group: Group, scene: Scene) => {
@@ -207,7 +236,10 @@ const start = (group: Group, scene: Scene) => {
       const origins = yield* SettingGroup.origins(group);
 
       return { values, origins };
-    }).pipe(Effect.provide(SettingGroup.layer(group, { version: scene.version ?? VERSION, repo: ROOT })), Effect.exit);
+    }).pipe(
+      Effect.provide(SettingGroup.layer(group, { version: scene.version ?? VERSION, repo: ROOT })),
+      Effect.exit,
+    );
 
     const reads = yield* touched;
 
@@ -217,9 +249,8 @@ const start = (group: Group, scene: Scene) => {
       Layer.merge(
         watched(scene.disk),
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...(scene.env ?? environment()) } })),
-      ),
+      ).pipe(Layer.provideMerge(Logger.layer([logger]))),
     ),
-    Effect.provide(Logger.layer([logger])),
     Effect.provideService(References.MinimumLogLevel, "All"),
     Effect.provideService(Tracer.Tracer, tracer),
   );
@@ -240,10 +271,19 @@ interface Seen {
 
 const seen = (exit: Exit.Exit<unknown, unknown>): Seen => {
   if (Exit.isSuccess(exit)) {
-    return { reason: "started", place: undefined, file: undefined, line: undefined, message: "", printed: "" };
+    return {
+      reason: "started",
+      place: undefined,
+      file: undefined,
+      line: undefined,
+      message: "",
+      printed: "",
+    };
   }
 
-  const errors = exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error] : []));
+  const errors = exit.cause.reasons.flatMap((reason) =>
+    reason._tag === "Fail" ? [reason.error] : [],
+  );
   const error = errors[0];
 
   // One start, one error: never two, and never a defect beside it.
@@ -259,10 +299,19 @@ const seen = (exit: Exit.Exit<unknown, unknown>): Seen => {
         message: error.message,
         printed: [Cause.pretty(exit.cause), error.message, String(error.cause)].join("\n"),
       }
-    : { reason: "not a SettingsError", place: undefined, file: undefined, line: undefined, message: "", printed: "" };
+    : {
+        reason: "not a SettingsError",
+        place: undefined,
+        file: undefined,
+        line: undefined,
+        message: "",
+        printed: "",
+      };
 };
 
-const mustStart = (exit: Exit.Exit<{ values: Record<string, unknown>; origins: Record<string, unknown> }, unknown>) => {
+const mustStart = (
+  exit: Exit.Exit<{ values: Record<string, unknown>; origins: Record<string, unknown> }, unknown>,
+) => {
   expect(seen(exit).reason).toBe("started");
 
   if (Exit.isFailure(exit)) {
@@ -275,13 +324,20 @@ const mustStart = (exit: Exit.Exit<{ values: Record<string, unknown>; origins: R
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Whether a message names the repo file, not the user file whose name ends the same way. */
-const namesRepo = (text: string, app: string) => new RegExp(`(?<!~/)${escaped(`.${app}/${app}.toml`)}`, "u").test(text);
+const namesRepo = (text: string, app: string) =>
+  new RegExp(`(?<!~/)${escaped(`.${app}/${app}.toml`)}`, "u").test(text);
 
 /** Every form a secret may take in text: raw, JSON-escaped and URL-encoded. */
-const forms = (secret: string) => [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)];
+const forms = (secret: string) => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  encodeURIComponent(secret),
+];
 
 // A secret-looking word, with a character that changes in JSON and in a URL.
-const Hidden = Schema.String.check(Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u));
+const Hidden = Schema.String.check(
+  Schema.isPattern(/^sk-([A-Za-z0-9]{6,12})["/ +\\&][A-Za-z0-9]{3}$/u),
+);
 
 /** Whether a field is a live setting's reading, an Effect to yield. */
 const isReading = (field: unknown): field is Effect.Effect<unknown> => Effect.isEffect(field);
@@ -293,7 +349,16 @@ const inFile = (file: string, line: number) => ({ _tag: "file", file, line });
 // B1, precedence and origin
 // ---------------------------------------------------------------------------------------------
 
-const PLACES = ["none", "env", "repo", "user", "env+repo", "env+user", "repo+user", "env+repo+user"] as const;
+const PLACES = [
+  "none",
+  "env",
+  "repo",
+  "user",
+  "env+repo",
+  "env+user",
+  "repo+user",
+  "env+repo+user",
+] as const;
 
 type Placement = (typeof PLACES)[number];
 
@@ -352,12 +417,20 @@ const precedence = Effect.fnUntraced(function* (
     const want = held.includes("env")
       ? { value: entry.seed, origin: { _tag: "env", name: variable(app, entry) } }
       : held.includes("repo")
-        ? { value: entry.seed + 1, origin: inFile(repoFile(app).name, files.repo.at[named(entry)] ?? -1) }
+        ? {
+            value: entry.seed + 1,
+            origin: inFile(repoFile(app).name, files.repo.at[named(entry)] ?? -1),
+          }
         : held.includes("user")
-          ? { value: entry.seed + 2, origin: inFile(userFile(app).name, files.user.at[named(entry)] ?? -1) }
+          ? {
+              value: entry.seed + 2,
+              origin: inFile(userFile(app).name, files.user.at[named(entry)] ?? -1),
+            }
           : { value: DEFAULT, origin: { _tag: "default" } };
 
-    expect({ value: loaded.values[field(entry)], origin: loaded.origins[named(entry)] }).toEqual(want);
+    expect({ value: loaded.values[field(entry)], origin: loaded.origins[named(entry)] }).toEqual(
+      want,
+    );
   });
 });
 
@@ -389,7 +462,10 @@ it.effect.prop(
 // B1, a table-valued setting comes whole from the one source that holds it
 // ---------------------------------------------------------------------------------------------
 
-const Pairing = Schema.Struct({ a: Schema.optionalKey(Schema.Int), b: Schema.optionalKey(Schema.Int) });
+const Pairing = Schema.Struct({
+  a: Schema.optionalKey(Schema.Int),
+  b: Schema.optionalKey(Schema.Int),
+});
 
 const Nesting = Schema.Struct({ inner: Schema.optionalKey(Pairing) });
 
@@ -409,7 +485,13 @@ const CONTENTS: Readonly<Record<Content, ReadonlyArray<"a" | "b">>> = {
 };
 
 /** One file: `pad` comment lines, then the table of the setting, with the line its header sits on. A key's value is `base` for `a` and `base + 2` for `b`. */
-const tabled = (pad: number, shape: typeof Shape.Type, entry: Named, content: Content, base: number) => {
+const tabled = (
+  pad: number,
+  shape: typeof Shape.Type,
+  entry: Named,
+  content: Content,
+  base: number,
+) => {
   const lines = Array.from({ length: pad }, (_, n) => `# note ${n}`);
 
   if (content === "none") {
@@ -444,15 +526,26 @@ const tabled = (pad: number, shape: typeof Shape.Type, entry: Named, content: Co
 // leaves out is filled from the weaker one; (b) fill each key the holder lacks from the other file.
 it.effect.prop(
   "B1 a table-valued setting, placed partly in each file, comes whole from the stronger file that holds the table, with its origin, else whole from its default",
-  { app: Word, entry: Entry, shape: Shape, pad: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })) },
+  {
+    app: Word,
+    entry: Entry,
+    shape: Shape,
+    pad: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
+  },
   ({ app, entry, shape, pad }) =>
     Effect.gen(function* () {
       const fallback = shape === "flat" ? { a: DEFAULT } : { inner: { a: DEFAULT } };
 
       const setting =
         shape === "flat"
-          ? Setting.make(named(entry), Pairing).pipe(Setting.withDescription("A pair."), Setting.withDefault(fallback))
-          : Setting.make(named(entry), Nesting).pipe(Setting.withDescription("A pair."), Setting.withDefault(fallback));
+          ? Setting.make(named(entry), Pairing).pipe(
+              Setting.withDescription("A pair."),
+              Setting.withDefault(fallback),
+            )
+          : Setting.make(named(entry), Nesting).pipe(
+              Setting.withDescription("A pair."),
+              Setting.withDefault(fallback),
+            );
 
       const group = makeGroup(app, [setting]);
       const reached = new Set<string>();
@@ -468,7 +561,12 @@ it.effect.prop(
           };
 
           const { exit } = yield* start(group, {
-            disk: { files: { [repoFile(app).path]: files.repo.text, [userFile(app).path]: files.user.text } },
+            disk: {
+              files: {
+                [repoFile(app).path]: files.repo.text,
+                [userFile(app).path]: files.user.text,
+              },
+            },
             env: environment(),
           });
 
@@ -583,7 +681,13 @@ it.effect.prop(
         const newer = later(given, running);
         reached.add(newer ? "newer" : "not newer");
 
-        return versioned(app, pad, JSON.stringify(dotted(given)), dotted(running), newer ? "version" : "started");
+        return versioned(
+          app,
+          pad,
+          JSON.stringify(dotted(given)),
+          dotted(running),
+          newer ? "version" : "started",
+        );
       };
 
       yield* attempt(wanted);
@@ -639,7 +743,10 @@ const faultGroup = (app: string) =>
 
 /** The text of a file with one fault, the reason it must fail with, and the line it must name. */
 const faulty = (fault: string, pad: number, app: string) => {
-  const at = (text: string, line: number) => ({ text: `${comments(pad)}${text}`, line: pad + line });
+  const at = (text: string, line: number) => ({
+    text: `${comments(pad)}${text}`,
+    line: pad + line,
+  });
 
   switch (fault) {
     case "syntax":
@@ -718,7 +825,10 @@ const faulted = Effect.fnUntraced(function* (given: FaultCase) {
     want:
       given.env === "missing"
         ? { reason: "missing", place: filePlace("repo", repoFile(app).name) }
-        : { reason: "invalid", place: Diagnostic.Place.cases.environment.make({ name: variable(app, NET) }) },
+        : {
+            reason: "invalid",
+            place: Diagnostic.Place.cases.environment.make({ name: variable(app, NET) }),
+          },
   };
 });
 
@@ -784,8 +894,14 @@ it.effect.prop(
         declare(named(userSetting), { files: ["user"], fileOnly: fileOnlyUser }),
       ]);
 
-      const attempt = Effect.fnUntraced(function* (found: "repo" | "user", text: string, line: number) {
-        const files = { [(found === "repo" ? repoFile(app) : userFile(app)).path]: `${comments(pad)}${text}` };
+      const attempt = Effect.fnUntraced(function* (
+        found: "repo" | "user",
+        text: string,
+        line: number,
+      ) {
+        const files = {
+          [(found === "repo" ? repoFile(app) : userFile(app)).path]: `${comments(pad)}${text}`,
+        };
         const { exit } = yield* start(group, { disk: { files } });
         const error = seen(exit);
 
@@ -797,12 +913,20 @@ it.effect.prop(
       });
 
       // A repo-only setting in the user file: it may be set in the repo file, or by its variable.
-      const inUser = yield* attempt("user", `[${repoSetting.table}]\n${repoSetting.key} = 4000\n`, 2);
+      const inUser = yield* attempt(
+        "user",
+        `[${repoSetting.table}]\n${repoSetting.key} = 4000\n`,
+        2,
+      );
       expect(namesRepo(inUser, app)).toBe(true);
       expect(inUser.includes(variable(app, repoSetting))).toBe(!fileOnlyRepo);
 
       // A user-only setting in the repo file: it may be set in the user file, or by its variable.
-      const inRepo = yield* attempt("repo", `[${userSetting.table}]\n${userSetting.key} = 4000\n`, 2);
+      const inRepo = yield* attempt(
+        "repo",
+        `[${userSetting.table}]\n${userSetting.key} = 4000\n`,
+        2,
+      );
       expect(inRepo).toContain(userFile(app).name);
       expect(inRepo.includes(variable(app, userSetting))).toBe(!fileOnlyUser);
 
@@ -818,7 +942,16 @@ it.effect.prop(
 // ---------------------------------------------------------------------------------------------
 
 const Refusal = Schema.Struct({
-  kind: Schema.Literals(["low", "high", "word", "empty-list", "empty-table", "list", "float", "flag"]),
+  kind: Schema.Literals([
+    "low",
+    "high",
+    "word",
+    "empty-list",
+    "empty-table",
+    "list",
+    "float",
+    "flag",
+  ]),
   n: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })),
   word: Schema.String.check(Schema.isPattern(/^[a-z]{1,8}$/u)),
 });
@@ -922,9 +1055,10 @@ it.effect(
       const absent = yield* start(both, { disk: { files: {} } });
       const lacking = seen(absent.exit);
       expect(lacking.reason).toBe("missing");
-      expect(lacking.place, "a required setting nothing sets points at its first file, with no line").toEqual(
-        filePlace("repo", repoFile(app).name),
-      );
+      expect(
+        lacking.place,
+        "a required setting nothing sets points at its first file, with no line",
+      ).toEqual(filePlace("repo", repoFile(app).name));
       expect(lacking.message).toContain(named(entry));
       expect(lacking.message).toContain(variable(app, entry));
       expect(namesRepo(lacking.message, app)).toBe(true);
@@ -933,7 +1067,9 @@ it.effect(
       // A setting that only the user file may set names no repo file.
       const lackingUser = seen((yield* start(onlyUser, { disk: { files: {} } })).exit);
       expect(lackingUser.reason).toBe("missing");
-      expect(lackingUser.place, "its first file is the user file").toEqual(filePlace("user", userFile(app).name));
+      expect(lackingUser.place, "its first file is the user file").toEqual(
+        filePlace("user", userFile(app).name),
+      );
       expect(lackingUser.message).toContain(userFile(app).name);
       expect(namesRepo(lackingUser.message, app)).toBe(false);
 
@@ -945,8 +1081,16 @@ it.effect(
           scene: { disk: { files: {} }, env: environment({ [variable(app, entry)]: "4001" }) },
           value: 4001,
         },
-        { name: "repo", scene: { disk: { files: { [repoFile(app).path]: body("4002") } } }, value: 4002 },
-        { name: "user", scene: { disk: { files: { [userFile(app).path]: body("4003") } } }, value: 4003 },
+        {
+          name: "repo",
+          scene: { disk: { files: { [repoFile(app).path]: body("4002") } } },
+          value: 4002,
+        },
+        {
+          name: "user",
+          scene: { disk: { files: { [userFile(app).path]: body("4003") } } },
+          value: 4003,
+        },
       ];
 
       for (const { scene, value } of sources) {
@@ -1011,7 +1155,10 @@ describe("B8 [secrets], values stay out", () => {
             Match.orElse(() => ({})),
           );
 
-          const { exit, spans, logs } = yield* start(group, { disk: { files }, env: environment(env) });
+          const { exit, spans, logs } = yield* start(group, {
+            disk: { files },
+            env: environment(env),
+          });
 
           const span = spans.find((s) => s.name === "config.layer");
           // The span exists and names the app, so the check below is not about nothing.
@@ -1019,14 +1166,17 @@ describe("B8 [secrets], values stay out", () => {
 
           const outputs = [
             ...logs,
-            ...spans.flatMap((s) => [...s.attributes.entries()].map(([k, v]) => `${k}=${String(v)}`)),
+            ...spans.flatMap((s) =>
+              [...s.attributes.entries()].map(([k, v]) => `${k}=${String(v)}`),
+            ),
             ...spans.map((s) => s.name),
           ];
 
           // A key no setting of the group names is left out (ticket 2057), as another app's files are: those start, and the
           // secret is looked for in the values and origins they gave. A value the schema refuses, and a table where a value
           // belongs, stop the start as `invalid`.
-          const left = place.endsWith("unknown") || place.endsWith("mistyped") || place === "other-app";
+          const left =
+            place.endsWith("unknown") || place.endsWith("mistyped") || place === "other-app";
 
           if (Exit.isSuccess(exit)) {
             expect(left, `${place} starts`).toBe(true);
@@ -1053,7 +1203,17 @@ describe("B8 [secrets], values stay out", () => {
 // B9, a group that cannot be read is refused at make
 // ---------------------------------------------------------------------------------------------
 
-const REFUSALS = ["app", "segment", "field", "variable", "table", "default", "description", "version", "home"] as const;
+const REFUSALS = [
+  "app",
+  "segment",
+  "field",
+  "variable",
+  "table",
+  "default",
+  "description",
+  "version",
+  "home",
+] as const;
 
 const Letters = Schema.String.check(Schema.isPattern(/^[a-z]{1,4}$/u), clean);
 
@@ -1084,9 +1244,10 @@ const BadGroup = Schema.Struct({
 
 /** The message of what making a group throws, or `undefined` when it makes. */
 const thrown = (make: () => unknown) =>
-  Effect.try({ try: make, catch: (error) => (error instanceof Error ? error.message : String(error)) }).pipe(
-    Effect.match({ onSuccess: () => undefined, onFailure: (message) => message }),
-  );
+  Effect.try({
+    try: make,
+    catch: (error) => (error instanceof Error ? error.message : String(error)),
+  }).pipe(Effect.match({ onSuccess: () => undefined, onFailure: (message) => message }));
 
 // Plant: drop the one-field check, so two settings that end in `port` make a group.
 it.effect.prop(
@@ -1103,14 +1264,19 @@ it.effect.prop(
       );
 
       const cases = {
-        app: { names: badApp, thrown: yield* thrown(() => SettingGroup.make(badApp, ok(`${one}.${two}`))) },
+        app: {
+          names: badApp,
+          thrown: yield* thrown(() => SettingGroup.make(badApp, ok(`${one}.${two}`))),
+        },
         segment: {
           names: `${one}.${junk}`,
           thrown: yield* thrown(() => SettingGroup.make(app, ok(`${one}.${junk}`))),
         },
         field: {
           names: [`${one}.${three}`, `${two}.${three}`],
-          thrown: yield* thrown(() => SettingGroup.make(app, ok(`${one}.${three}`), ok(`${two}.${three}`))),
+          thrown: yield* thrown(() =>
+            SettingGroup.make(app, ok(`${one}.${three}`), ok(`${two}.${three}`)),
+          ),
         },
         variable: {
           names: [`${one}-${two}.${three}`, `${one}.${two}-${three}`],
@@ -1120,11 +1286,22 @@ it.effect.prop(
         },
         table: {
           names: [`${one}.${two}`, `${one}.${two}.${three}`],
-          thrown: yield* thrown(() => SettingGroup.make(app, ok(`${one}.${two}`), ok(`${one}.${two}.${three}`))),
+          thrown: yield* thrown(() =>
+            SettingGroup.make(app, ok(`${one}.${two}`), ok(`${one}.${two}.${three}`)),
+          ),
         },
-        default: { names: `${one}.${two}`, thrown: yield* thrown(() => SettingGroup.make(app, badDefault)) },
-        description: { names: `${one}.${two}`, thrown: yield* thrown(() => SettingGroup.make(app, noDescription)) },
-        version: { names: `${app}-version`, thrown: yield* thrown(() => SettingGroup.make(app, ok(`${app}-version`))) },
+        default: {
+          names: `${one}.${two}`,
+          thrown: yield* thrown(() => SettingGroup.make(app, badDefault)),
+        },
+        description: {
+          names: `${one}.${two}`,
+          thrown: yield* thrown(() => SettingGroup.make(app, noDescription)),
+        },
+        version: {
+          names: `${app}-version`,
+          thrown: yield* thrown(() => SettingGroup.make(app, ok(`${app}-version`))),
+        },
         home: { names: "home", thrown: yield* thrown(() => SettingGroup.make(app, ok("home"))) },
       };
 
@@ -1171,10 +1348,19 @@ it.effect.prop(
   ({ input: { app, pair, place, pad } }) =>
     Effect.gen(function* () {
       const [locked, open] = pair;
-      const group = makeGroup(app, [declare(named(locked), { fileOnly: true }), declare(named(open))]);
+      const group = makeGroup(app, [
+        declare(named(locked), { fileOnly: true }),
+        declare(named(open)),
+      ]);
       const held = place === "none" ? [] : place.split("+");
-      const repo = toml(pad, held.includes("repo") ? [{ entry: locked, raw: String(locked.seed + 1) }] : []);
-      const user = toml(pad, held.includes("user") ? [{ entry: locked, raw: String(locked.seed + 2) }] : []);
+      const repo = toml(
+        pad,
+        held.includes("repo") ? [{ entry: locked, raw: String(locked.seed + 1) }] : [],
+      );
+      const user = toml(
+        pad,
+        held.includes("user") ? [{ entry: locked, raw: String(locked.seed + 2) }] : [],
+      );
 
       const { exit } = yield* start(group, {
         disk: { files: { [repoFile(app).path]: repo.text, [userFile(app).path]: user.text } },
@@ -1185,12 +1371,21 @@ it.effect.prop(
       const loaded = mustStart(exit);
 
       const want = held.includes("repo")
-        ? { value: locked.seed + 1, origin: inFile(repoFile(app).name, repo.at[named(locked)] ?? -1) }
+        ? {
+            value: locked.seed + 1,
+            origin: inFile(repoFile(app).name, repo.at[named(locked)] ?? -1),
+          }
         : held.includes("user")
-          ? { value: locked.seed + 2, origin: inFile(userFile(app).name, user.at[named(locked)] ?? -1) }
+          ? {
+              value: locked.seed + 2,
+              origin: inFile(userFile(app).name, user.at[named(locked)] ?? -1),
+            }
           : { value: DEFAULT, origin: { _tag: "default" } };
 
-      expect({ value: loaded.values[field(locked)], origin: loaded.origins[named(locked)] }).toEqual(want);
+      expect({
+        value: loaded.values[field(locked)],
+        origin: loaded.origins[named(locked)],
+      }).toEqual(want);
       expect(loaded.origins[named(locked)]).not.toMatchObject({ _tag: "env" });
 
       // The control: the setting beside it is not file-only, so its variable wins.
@@ -1234,7 +1429,9 @@ it.effect(
         const files = { repo: toml(1, repo), user: toml(1, user) };
 
         const { exit } = yield* start(group, {
-          disk: { files: { [repoFile(app).path]: files.repo.text, [userFile(app).path]: files.user.text } },
+          disk: {
+            files: { [repoFile(app).path]: files.repo.text, [userFile(app).path]: files.user.text },
+          },
           env: environment(env),
         });
 
@@ -1250,7 +1447,10 @@ it.effect(
         const want = (entry: Named, n: number) =>
           Match.value(place).pipe(
             Match.when("none", () => ({ value: DEFAULT, origin: { _tag: "default" } })),
-            Match.when("env", () => ({ value: 4100 + n, origin: { _tag: "env", name: variable(app, entry) } })),
+            Match.when("env", () => ({
+              value: 4100 + n,
+              origin: { _tag: "env", name: variable(app, entry) },
+            })),
             Match.orElse((found) => ({
               value: 4100 + n,
               origin: inFile(
@@ -1261,9 +1461,10 @@ it.effect(
           );
 
         expect({ value: now, origin: loaded.origins[named(live)] }).toEqual(want(live, 0));
-        expect({ value: loaded.values[field(restart)], origin: loaded.origins[named(restart)] }).toEqual(
-          want(restart, 1),
-        );
+        expect({
+          value: loaded.values[field(restart)],
+          origin: loaded.origins[named(restart)],
+        }).toEqual(want(restart, 1));
       }
     }),
 );
@@ -1284,7 +1485,11 @@ const holdsRef = (value: unknown, depth = 0): boolean => {
 
   const found: Array<unknown> = [];
 
-  for (let at: object | null = value; at !== null && at !== Object.prototype; at = Reflect.getPrototypeOf(at)) {
+  for (
+    let at: object | null = value;
+    at !== null && at !== Object.prototype;
+    at = Reflect.getPrototypeOf(at)
+  ) {
     for (const key of Reflect.ownKeys(at)) {
       found.push(Reflect.getOwnPropertyDescriptor(at, key)?.value);
     }
@@ -1297,7 +1502,12 @@ const holdsRef = (value: unknown, depth = 0): boolean => {
 const WRITES: ReadonlyArray<(target: object, key: PropertyKey, junk: unknown) => unknown> = [
   (target, key, junk) => Object.assign(target, { [key]: junk }),
   (target, key, junk) =>
-    Object.defineProperty(target, key, { value: junk, writable: true, configurable: true, enumerable: true }),
+    Object.defineProperty(target, key, {
+      value: junk,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    }),
   (target, key) => Reflect.deleteProperty(target, key),
   (target, _key, junk) => (Array.isArray(target) ? target.push(junk) : undefined),
 ];
@@ -1305,7 +1515,9 @@ const WRITES: ReadonlyArray<(target: object, key: PropertyKey, junk: unknown) =>
 /** One write on `target` at `key`. A write that throws changed nothing, as one that answers `false` did not. */
 const tamper = (write: (typeof WRITES)[number], target: unknown, key: PropertyKey, junk: unknown) =>
   Predicate.isObjectOrArray(target)
-    ? Effect.ignore(Effect.try({ try: () => write(target, key, junk), catch: () => "refused" as const }))
+    ? Effect.ignore(
+        Effect.try({ try: () => write(target, key, junk), catch: () => "refused" as const }),
+      )
     : Effect.void;
 
 const Tampering = Schema.Struct({ app: Word, pair: Pair, junk: Seed });
@@ -1336,7 +1548,11 @@ it.effect.prop(
           return isReading(field_) ? field_ : Effect.void;
         };
 
-        const before = { live: yield* now(first), restart: first[field(restart)], origins: { ...origins } };
+        const before = {
+          live: yield* now(first),
+          restart: first[field(restart)],
+          origins: { ...origins },
+        };
 
         // The live value shows no reference: not as a key, not in any property of it or of what it inherits.
         expect(Predicate.isObject(reading) ? Object.keys(reading) : []).not.toContain("ref");
@@ -1345,7 +1561,11 @@ it.effect.prop(
 
         // Each write, to the reading, to the group's values and to its origins, whatever it does, changes nothing later.
         for (const write of WRITES) {
-          for (const key of [...(Predicate.isObject(reading) ? Reflect.ownKeys(reading) : []), "asEffect", "ref"]) {
+          for (const key of [
+            ...(Predicate.isObject(reading) ? Reflect.ownKeys(reading) : []),
+            "asEffect",
+            "ref",
+          ]) {
             yield* tamper(write, reading, key, () => Effect.succeed(junk));
           }
 
@@ -1360,15 +1580,15 @@ it.effect.prop(
           const second: Readonly<Record<string, unknown>> = yield* group;
           const later: Readonly<Record<string, unknown>> = yield* SettingGroup.origins(group);
 
-          expect({ live: yield* now(second), restart: second[field(restart)], origins: { ...later } }).toEqual(before);
+          expect({
+            live: yield* now(second),
+            restart: second[field(restart)],
+            origins: { ...later },
+          }).toEqual(before);
         }
       });
 
-      yield* readers.pipe(
-        Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })),
-        Effect.provide(MemoryFiles.layer({ files })),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...environment() } }))),
-      );
+      yield* readers.pipe(Effect.provide(inMemory(group, files)));
     }),
   check,
 );
@@ -1385,7 +1605,11 @@ const KEPT: ReadonlyArray<Kept> = ["file", "dflt"].flatMap((source) =>
     { word: "pair", live: false },
     { word: "tags", live: false },
     { word: "lpair", live: true },
-  ].map(({ word, live }) => ({ name: `t0${source}.${source[0]}${word}`, field: `${source[0]}${word}`, live })),
+  ].map(({ word, live }) => ({
+    name: `t0${source}.${source[0]}${word}`,
+    field: `${source[0]}${word}`,
+    live,
+  })),
 );
 
 const Nested = Schema.Struct({ app: Word, junk: Seed });
@@ -1426,7 +1650,8 @@ it.effect.prop(
 
       // The file gives each `file` setting its value, and leaves each `dflt` one to its default.
       const files = {
-        [repoFile(app).path]: '[t0file]\nftags = ["p", "q"]\n[t0file.fpair]\na = 11\nb = 12\n[t0file.flpair]\na = 13\n',
+        [repoFile(app).path]:
+          '[t0file]\nftags = ["p", "q"]\n[t0file.fpair]\na = 11\nb = 12\n[t0file.flpair]\na = 13\n',
       };
 
       // Each reader sees every value as plain data: a live one yielded, an origin as it is.
@@ -1444,11 +1669,7 @@ it.effect.prop(
       });
 
       const started = <A, E, R>(program: Effect.Effect<A, E, R>) =>
-        program.pipe(
-          Effect.provide(SettingGroup.layer(group, { version: VERSION, repo: ROOT })),
-          Effect.provide(MemoryFiles.layer({ files })),
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { ...environment() } }))),
-        );
+        program.pipe(Effect.provide(inMemory(group, files)));
 
       const first = yield* started(
         Effect.gen(function* () {
@@ -1480,11 +1701,9 @@ it.effect.prop(
       expect(defaults).toEqual({ pair: { a: 1, b: 2 }, tags: ["x", "y"], lpair: { a: 3 } });
 
       // The object a caller declared a default with is still the caller's: a start made its own copy and froze that.
-      expect([defaults.pair, defaults.tags, defaults.lpair].map((object) => Object.isFrozen(object))).toEqual([
-        false,
-        false,
-        false,
-      ]);
+      expect(
+        [defaults.pair, defaults.tags, defaults.lpair].map((object) => Object.isFrozen(object)),
+      ).toEqual([false, false, false]);
     }),
   check,
 );
@@ -1543,11 +1762,15 @@ it.effect.prop(
   ({ input: { app, entry, kind, wraps } }) =>
     Effect.gen(function* () {
       const name = named(entry);
-      const refused = yield* thrown(() => SettingGroup.make(app, slipped(name, wrapped(badLeaf(kind), wraps))));
+      const refused = yield* thrown(() =>
+        SettingGroup.make(app, slipped(name, wrapped(badLeaf(kind), wraps))),
+      );
       expect(refused ?? "it made a group").toContain(name);
       expect(refused ?? "it made a group").toContain("plain data");
 
-      expect(yield* thrown(() => SettingGroup.make(app, slipped(name, wrapped("text", wraps))))).toBeUndefined();
+      expect(
+        yield* thrown(() => SettingGroup.make(app, slipped(name, wrapped("text", wraps)))),
+      ).toBeUndefined();
     }),
   check,
 );
@@ -1714,11 +1937,18 @@ it.effect.prop(
         mode === "app-home" || mode === "both"
           ? {
               value: 4001,
-              origin: inFile(`$${app.toUpperCase()}_HOME/${app}.toml`, here.app.at[named(NET)] ?? -1),
+              origin: inFile(
+                `$${app.toUpperCase()}_HOME/${app}.toml`,
+                here.app.at[named(NET)] ?? -1,
+              ),
               path: paths.app,
             }
           : mode === "home"
-            ? { value: 4002, origin: inFile(`~/.${app}/${app}.toml`, here.home.at[named(NET)] ?? -1), path: paths.home }
+            ? {
+                value: 4002,
+                origin: inFile(`~/.${app}/${app}.toml`, here.home.at[named(NET)] ?? -1),
+                path: paths.home,
+              }
             : { value: DEFAULT, origin: { _tag: "default" }, path: undefined };
 
       expect({ value: loaded.values[field(NET)], origin: loaded.origins[named(NET)] }).toEqual({
@@ -1736,7 +1966,9 @@ it.effect.prop(
       expect(want.path === undefined || reads.includes(want.path)).toBe(true);
 
       // With neither variable, nothing outside the repo is read at all.
-      expect(want.path !== undefined || reads.every((path) => path.startsWith(`${ROOT}/`))).toBe(true);
+      expect(want.path !== undefined || reads.every((path) => path.startsWith(`${ROOT}/`))).toBe(
+        true,
+      );
     }),
   check,
 );
@@ -1803,11 +2035,15 @@ it.effect.prop(
 
       const group = makeGroup(app, [later]);
       const body = toml(0, [{ entry, raw: String(entry.seed) }]);
-      const { exit } = yield* start(group, { disk: { files: { [repoFile(app).path]: body.text } } });
+      const { exit } = yield* start(group, {
+        disk: { files: { [repoFile(app).path]: body.text } },
+      });
       const loaded = mustStart(exit);
 
       expect(loaded.values[field(entry)]).toBe(entry.seed);
-      expect(loaded.origins[named(entry)]).toEqual(inFile(repoFile(app).name, body.at[named(entry)] ?? -1));
+      expect(loaded.origins[named(entry)]).toEqual(
+        inFile(repoFile(app).name, body.at[named(entry)] ?? -1),
+      );
     }),
   check,
 );

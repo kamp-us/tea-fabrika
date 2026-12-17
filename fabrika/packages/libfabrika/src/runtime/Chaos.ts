@@ -4,6 +4,7 @@
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+
 import * as Id from "../Id.ts";
 import { ProcessEvent } from "../processes/Process.ts";
 import { ProcessId } from "../ProcessId.ts";
@@ -81,7 +82,12 @@ export const Start = Schema.Struct({
  *
  * @category schemas
  */
-export const Fire = Schema.Struct({ id: ExperimentId, ordinal: Positive, target: Target, fault: Fault });
+export const Fire = Schema.Struct({
+  id: ExperimentId,
+  ordinal: Positive,
+  target: Target,
+  fault: Fault,
+});
 
 /**
  * The decoded Fire value.
@@ -111,7 +117,9 @@ export type Hit = typeof Hit.Type;
  */
 export const Fired = Schema.TaggedUnion({
   fired: { hit: Schema.NullOr(Hit) },
-  refused: { reason: Schema.Literals(["off", "bad_target", "not_granted", "stale", "unreachable"]) },
+  refused: {
+    reason: Schema.Literals(["off", "bad_target", "not_granted", "stale", "unreachable"]),
+  },
 });
 
 /**
@@ -168,7 +176,12 @@ export type Report = typeof Report.Type;
  *
  * @category schemas
  */
-export const Recovery = Schema.Struct({ ref: Text, rev: Positive, arrivedAt: Schema.Int, process: ProcessId });
+export const Recovery = Schema.Struct({
+  ref: Text,
+  rev: Positive,
+  arrivedAt: Schema.Int,
+  process: ProcessId,
+});
 
 /**
  * Count IDs and distinct positions; bodies and global revisions do not decide.
@@ -222,7 +235,9 @@ const decodeRestart = Schema.decodeUnknownOption(RecordedRestart);
  *
  * @category checking
  */
-export const restarts = (entries: ReadonlyArray<RestartEntry>): ReadonlyArray<typeof Restart.Type> =>
+export const restarts = (
+  entries: ReadonlyArray<RestartEntry>,
+): ReadonlyArray<typeof Restart.Type> =>
   Arr.flatMap(entries, (entry) => {
     const event = decodeRestart(entry);
 
@@ -247,7 +262,10 @@ export const restarts = (entries: ReadonlyArray<RestartEntry>): ReadonlyArray<ty
  *
  * @category checking
  */
-export const recovery = (hit: Hit | null, entries: ReadonlyArray<RestartEntry>): typeof Recovery.Type | null => {
+export const recovery = (
+  hit: Hit | null,
+  entries: ReadonlyArray<RestartEntry>,
+): typeof Recovery.Type | null => {
   if (hit === null) {
     return null;
   }

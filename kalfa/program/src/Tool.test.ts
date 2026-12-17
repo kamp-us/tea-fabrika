@@ -1,8 +1,10 @@
 // U3 to U8, U10 to U12, U17 and U18: a tool's key, its saved answer, its span, and where it can run, through the package's public entry points. They run in
 // memory on every pull request, on the memory journal; the outside side is a fake service with the Ledger's resend rule (laws/support.test-support.ts).
 import { createHash } from "node:crypto";
+
 import { expect, it } from "@effect/vitest";
 import { Arbitrary, Cause, Context, Effect, Exit, Layer, Predicate, Schema, Stream } from "effect";
+
 import { Journal, Program, Tool } from "./index.ts";
 import { between, cut, defectOf, live, pick, SEED, tracing } from "./laws/support.test-support.ts";
 import {
@@ -53,11 +55,16 @@ const deliveryIds: Arbitrary.Arbitrary<string> = Arbitrary.all({
 const sharedPrefix: Arbitrary.Arbitrary<readonly [string, string]> = Arbitrary.all({
   prefix: letters(250, 250),
   rest: letters(0, 4),
-}).pipe(Arbitrary.map((drawn) => [`${drawn.prefix}a${drawn.rest}`, `${drawn.prefix}b${drawn.rest}`] as const));
+}).pipe(
+  Arbitrary.map(
+    (drawn) => [`${drawn.prefix}a${drawn.rest}`, `${drawn.prefix}b${drawn.rest}`] as const,
+  ),
+);
 
 /** Whether a span was stopped from outside: it never ended, or it ended with an interrupt alone. */
 const stopped = (span: ReturnType<ReturnType<typeof tracing>["spans"]>[number]): boolean =>
-  span.exit === undefined || (Exit.isFailure(span.exit) && Cause.hasInterruptsOnly(span.exit.cause));
+  span.exit === undefined ||
+  (Exit.isFailure(span.exit) && Cause.hasInterruptsOnly(span.exit.cause));
 
 /** A span's key, as a law reads it: `key` when it holds one, and also when it was stopped before its key was made; else what it holds. */
 const keyOrCut = (span: ReturnType<ReturnType<typeof tracing>["spans"]>[number]): unknown => {
@@ -96,9 +103,10 @@ it.effect.prop(
           [...drawn.first, drawn.k, ...drawn.next].reduce((sum, job) => sum + job.uses.length, 0),
         );
         expect(far.conflicts, "with the same body").toBe(0);
-        expect(gotBy(desk, drawn.k.id).at(-1), "the step's last run got every use's answer").toEqual(
-          firstOutcomes(far, drawn.k),
-        );
+        expect(
+          gotBy(desk, drawn.k.id).at(-1),
+          "the step's last run got every use's answer",
+        ).toEqual(firstOutcomes(far, drawn.k));
         expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
       }),
     ),
@@ -132,10 +140,13 @@ it.effect.prop(
           [...drawn.first, drawn.k, ...drawn.next].reduce((sum, job) => sum + job.uses.length, 0),
         );
         expect(far.conflicts, "with the same body").toBe(0);
-        expect(gotBy(desk, drawn.k.id).at(-1), "the step's last run got every use's answer, Busy at that use").toEqual(
-          firstOutcomes(far, drawn.k),
+        expect(
+          gotBy(desk, drawn.k.id).at(-1),
+          "the step's last run got every use's answer, Busy at that use",
+        ).toEqual(firstOutcomes(far, drawn.k));
+        expect(firstOutcomes(far, drawn.k)[interruptAt]?._tag, "which is a typed error").toBe(
+          "busy",
         );
-        expect(firstOutcomes(far, drawn.k)[interruptAt]?._tag, "which is a typed error").toBe("busy");
         expect(Exit.isSuccess(last.exit), "the last life ends well").toBe(true);
       }),
     ),
@@ -187,10 +198,14 @@ it.effect.prop(
       }
 
       expect(
-        Exit.isFailure(after.exit) && Cause.hasDies(after.exit.cause) && !Cause.hasFails(after.exit.cause),
+        Exit.isFailure(after.exit) &&
+          Cause.hasDies(after.exit.cause) &&
+          !Cause.hasFails(after.exit.cause),
         "a half: the step ends with a defect",
       ).toBe(true);
-      expect(ran, "execute never ran for it, and the uses before it ran once").toEqual(values.slice(0, bad));
+      expect(ran, "execute never ran for it, and the uses before it ran once").toEqual(
+        values.slice(0, bad),
+      );
     }),
   { arbitrary: { runs: 100, seed: SEED } },
 );
@@ -199,12 +214,18 @@ it.effect.prop(
 // make the key from tea's number for the delivery, and every run is red, it is not the delivery id.
 it.effect.prop(
   "U4 property: the key is the same for the same use and differs for another: with drawn delivery ids, two of them sharing their first 250 characters, and a cut inside the last job, the key at use n of delivery d is the same in every life and every run; keys differ across (d, n) pairs; and it is `tool-<n>:<d>` when that fits 255 characters, else `tool-<n>.h:` and the 43 base64url characters of SHA-256 over d",
-  { draw: toolDraws, ids: Arbitrary.array(deliveryIds, { minLength: 0, maxLength: 3 }), pair: sharedPrefix },
+  {
+    draw: toolDraws,
+    ids: Arbitrary.array(deliveryIds, { minLength: 0, maxLength: 3 }),
+    pair: sharedPrefix,
+  },
   ({ draw, ids, pair }) =>
     Effect.scoped(
       Effect.gen(function* () {
         const named = [...new Set([...ids, ...pair])];
-        const before = named.slice(0, -1).map((_id, index) => draw.later[index % draw.later.length] ?? []);
+        const before = named
+          .slice(0, -1)
+          .map((_id, index) => draw.later[index % draw.later.length] ?? []);
         const lives = [tracing(), tracing(), tracing()];
         const { drawn } = yield* toolLives(
           yield* place,
@@ -247,15 +268,19 @@ it.effect.prop(
         ).toEqual([]);
         expect(
           [...seen.entries()].flatMap(([at, keys]) => {
-            const want = ruled(Number(at.slice(at.lastIndexOf("/") + 1)), at.slice(0, at.lastIndexOf("/")));
+            const want = ruled(
+              Number(at.slice(at.lastIndexOf("/") + 1)),
+              at.slice(0, at.lastIndexOf("/")),
+            );
 
             return [...keys].filter((key) => key !== want).map((key) => [at, key, want]);
           }),
           "each key follows the rule",
         ).toEqual([]);
-        expect(new Set([...seen.values()].map((keys) => [...keys][0])).size, "keys differ across (d, n)").toBe(
-          seen.size,
-        );
+        expect(
+          new Set([...seen.values()].map((keys) => [...keys][0])).size,
+          "keys differ across (d, n)",
+        ).toBe(seen.size);
         expect(seen.size, "every use of every job made a span").toBe(
           jobs.reduce((sum, job) => sum + job.uses.length, 0),
         );
@@ -283,7 +308,9 @@ it.effect.prop(
         yield* live(
           runOf(desk, far),
           yield* place,
-          jobs.map((job) => Program.deliver(job, { id: Program.DeliveryId.make(named[job.id] ?? "") })),
+          jobs.map((job) =>
+            Program.deliver(job, { id: Program.DeliveryId.make(named[job.id] ?? "") }),
+          ),
         );
 
         const keys = [...far.keys.values()];
@@ -325,15 +352,26 @@ it.effect.prop(
   { arbitrary: { runs: 100, seed: SEED } },
 );
 
-class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({ id: Schema.Int }) {}
-
-class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()("ThreadLocked", {
-  thread: Schema.String,
+class Comment extends Schema.Class<Comment, { readonly brand: unique symbol }>("Comment")({
+  id: Schema.Int,
 }) {}
+
+class ThreadLocked extends Schema.TaggedError<ThreadLocked, { readonly brand: unique symbol }>()(
+  "ThreadLocked",
+  {
+    thread: Schema.String,
+  },
+) {}
 
 class Conversation extends Context.Service<
   Conversation,
-  { readonly post: (thread: string, text: string, key: Tool.Key) => Effect.Effect<Comment, ThreadLocked> }
+  {
+    readonly post: (
+      thread: string,
+      text: string,
+      key: Tool.Key,
+    ) => Effect.Effect<Comment, ThreadLocked>;
+  }
 >()("test/Conversation") {}
 
 const PostReply = Tool.make("PostReply", {
@@ -393,7 +431,9 @@ it.effect(
       ]);
 
       const full = fake();
-      const shown = yield* Stream.make(Program.deliver(Ask.make({ thread: "t2", text: "yo" }), { id: jobId(7) })).pipe(
+      const shown = yield* Stream.make(
+        Program.deliver(Ask.make({ thread: "t2", text: "yo" }), { id: jobId(7) }),
+      ).pipe(
         helper(),
         Stream.runCollect,
         Effect.provide(Journal.layerMemory),
@@ -439,7 +479,8 @@ it.effect.prop(
           for (const parent of steps.values()) {
             const delivery = String(parent.attributes.get("kalfa.program.delivery"));
             const mine = toolSpans(life).filter((span) => span.parent === parent.spanId);
-            const saved = delivery === jobId(drawn.k.id) ? savedBy(lifeIndex + 1) : new Set<number>();
+            const saved =
+              delivery === jobId(drawn.k.id) ? savedBy(lifeIndex + 1) : new Set<number>();
 
             expect(
               mine.map((span) => [
@@ -451,7 +492,13 @@ it.effect.prop(
               ]),
               `life ${lifeIndex + 1}, ${delivery}: each use's span`,
             ).toEqual(
-              mine.map((span, index) => ["using", span.name, delivery, "key", saved.has(index) ? true : undefined]),
+              mine.map((span, index) => [
+                "using",
+                span.name,
+                delivery,
+                "key",
+                saved.has(index) ? true : undefined,
+              ]),
             );
           }
 
@@ -460,7 +507,9 @@ it.effect.prop(
             `life ${lifeIndex + 1}: every tool span is in a step span`,
           ).toEqual([]);
           expect(
-            toolSpans(life).flatMap((span) => [...span.attributes.keys()].filter((key) => !allowed.includes(key))),
+            toolSpans(life).flatMap((span) =>
+              [...span.attributes.keys()].filter((key) => !allowed.includes(key)),
+            ),
             `life ${lifeIndex + 1}: no parameter or answer on a span`,
           ).toEqual([]);
         });
@@ -493,7 +542,9 @@ const Poke = Schema.TaggedStruct("poke", {});
 
 /** Whether an exit is the defect of a tool used outside a step. */
 const outside = (exit: Exit.Exit<unknown, unknown>, name: string): boolean =>
-  Exit.isFailure(exit) && !Cause.hasFails(exit.cause) && defectMessage(exit) === `tool ${name} was used outside a step`;
+  Exit.isFailure(exit) &&
+  !Cause.hasFails(exit.cause) &&
+  defectMessage(exit) === `tool ${name} was used outside a step`;
 
 // U10. Plant: give init a step's tool uses, and the init case is red.
 it.effect(
@@ -515,8 +566,15 @@ it.effect(
           return {};
         }),
       );
-      const run = (made: (input: Stream.Stream<typeof Poke.Type>) => Stream.Stream<unknown, unknown, Journal>) =>
-        Stream.make(Poke.make({})).pipe(made, Stream.runDrain, Effect.provide(Journal.layerMemory), Effect.exit);
+      const run = (
+        made: (input: Stream.Stream<typeof Poke.Type>) => Stream.Stream<unknown, unknown, Journal>,
+      ) =>
+        Stream.make(Poke.make({})).pipe(
+          made,
+          Stream.runDrain,
+          Effect.provide(Journal.layerMemory),
+          Effect.exit,
+        );
 
       expect(outside(yield* run(inInit()), "Plain"), "in an init").toBe(true);
       expect(outside(yield* run(inOutput()), "Plain"), "in an output").toBe(true);
@@ -570,7 +628,11 @@ it.effect.prop(
   ({ drawn }) =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { desk, far, k, second, ranBefore } = yield* swapped(drawn.draw, drawn.index, "stamp");
+        const { desk, far, k, second, ranBefore } = yield* swapped(
+          drawn.draw,
+          drawn.index,
+          "stamp",
+        );
 
         expect(defectMessage(second.exit), "the defect").toBe(
           `program using: step job-0 used tool Stamp where its first run used Count`,
@@ -594,7 +656,10 @@ it.effect.prop(
       Effect.gen(function* () {
         const { desk, far, k, second, ranBefore } = yield* swapped(drawn.draw, drawn.index, "text");
 
-        expect(Predicate.isTagged(defectOf(second.exit), "SchemaError"), "the defect is the schema's issue").toBe(true);
+        expect(
+          Predicate.isTagged(defectOf(second.exit), "SchemaError"),
+          "the defect is the schema's issue",
+        ).toBe(true);
         expect(gotBy(desk, 0)[1], "the uses before it got their saved answers").toEqual(
           firstOutcomes(far, k).slice(0, drawn.index),
         );

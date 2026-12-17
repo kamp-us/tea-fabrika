@@ -1,6 +1,7 @@
 import { ear, start, tell } from "@kampus/fabrika-old";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+
 import { planOf, ticketId } from "../ids.ts";
 import { numbered } from "../stages/plan/ids.ts";
 import { revisionOfDraft } from "../stages/plan/plan.ts";
@@ -13,12 +14,24 @@ import { foldLedger, openAsks } from "./rules.ts";
 // The core's asks program, started from code with no add-on pack: nobody
 // listens to it, or only a test does. It must run either way.
 
-const run = <A, E>(body: Effect.Effect<A, E, any>, layer: ReturnType<typeof memoryLedger>["layer"]) =>
+const run = <A, E>(
+  body: Effect.Effect<A, E, any>,
+  layer: ReturnType<typeof memoryLedger>["layer"],
+) =>
   Effect.runPromise(body.pipe(Effect.scoped, Effect.provide(layer)) as Effect.Effect<A, unknown>);
 
 const NOBODY_HOLDS = { holds: 0 };
 
-const INPUTS = ["planned", "revised", "reviewed", "ruling", "answer", "build", "cleared", "raise"] as const;
+const INPUTS = [
+  "planned",
+  "revised",
+  "reviewed",
+  "ruling",
+  "answer",
+  "build",
+  "cleared",
+  "raise",
+] as const;
 
 describe("the asks program", () => {
   it("with nobody listening it runs to its end; each ask is kept open in the ledger", async () => {
@@ -205,6 +218,10 @@ describe("the asks program", () => {
       }),
       disk.layer,
     );
-    expect(waiting.values.map((w) => w.asks.map((a) => a.id.split("@")[1]))).toEqual([[], ["1"], ["2"]]);
+    expect(waiting.values.map((w) => w.asks.map((a) => a.id.split("@")[1]))).toEqual([
+      [],
+      ["1"],
+      ["2"],
+    ]);
   });
 });

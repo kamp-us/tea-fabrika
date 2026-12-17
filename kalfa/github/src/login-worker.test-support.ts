@@ -5,6 +5,7 @@
 // plain module Worker, bundled by Alchemy and run by workerd with no Node compatibility, so it imports `effect`,
 // `@octokit/auth-app` and this package's own modules, and nothing of Node's.
 import { Cause, Effect, Layer, Option, Predicate, Redacted, Schema } from "effect";
+
 import * as GitHub from "./GitHub.ts";
 import * as GitHubLive from "./GitHubLive.ts";
 import { logIn } from "./internal/login.ts";
@@ -14,12 +15,17 @@ import * as Settings from "./Settings.ts";
 import * as GitHubTest from "./TestGitHub.ts";
 
 /** The login route the Worker calls once the login is made. */
-const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", { success: Schema.Struct({ id: Schema.Int }) });
+const GetRepo = GitHub.route("GET /repos/{owner}/{repo}", {
+  success: Schema.Struct({ id: Schema.Int }),
+});
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8" } as const;
 
 const answers: ReadonlyArray<GitHubTest.Answer> = [
-  { route: "GET /app", reply: () => ({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ id: 1 }) }) },
+  {
+    route: "GET /app",
+    reply: () => ({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ id: 1 }) }),
+  },
   {
     route: "POST /app/installations/{installation_id}/access_tokens",
     reply: () => ({
@@ -28,7 +34,10 @@ const answers: ReadonlyArray<GitHubTest.Answer> = [
       body: JSON.stringify({ token: WORKER_TOKEN, expires_at: "2026-12-01T00:00:00Z" }),
     }),
   },
-  { route: GetRepo.route, reply: () => ({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ id: 7 }) }) },
+  {
+    route: GetRepo.route,
+    reply: () => ({ status: 200, headers: JSON_HEADERS, body: JSON.stringify({ id: 7 }) }),
+  },
 ];
 
 const seenOf = (request: GitHub.Request): typeof Seen.Type => ({
@@ -39,7 +48,9 @@ const seenOf = (request: GitHub.Request): typeof Seen.Type => ({
 });
 
 /** The failure, as plain fields: the reason's tag, and for a LoginFailed its login, its cause's tag and a KeyRefused's message. */
-const failureOf = (error: GitHub.GitHubError | GitHub.RateLimited): NonNullable<typeof Answer.Type.failure> => {
+const failureOf = (
+  error: GitHub.GitHubError | GitHub.RateLimited,
+): NonNullable<typeof Answer.Type.failure> => {
   if (Predicate.isTagged(error, "RateLimited")) {
     return { operation: error.operation, reason: "RateLimited" };
   }
@@ -56,8 +67,12 @@ const failureOf = (error: GitHub.GitHubError | GitHub.RateLimited): NonNullable<
     operation: error.operation,
     reason: reason._tag,
     login: reason.login,
-    ...(Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag) ? { cause: cause._tag } : {}),
-    ...(Predicate.hasProperty(cause, "status") && Predicate.isNumber(cause.status) ? { status: cause.status } : {}),
+    ...(Predicate.hasProperty(cause, "_tag") && Predicate.isString(cause._tag)
+      ? { cause: cause._tag }
+      : {}),
+    ...(Predicate.hasProperty(cause, "status") && Predicate.isNumber(cause.status)
+      ? { status: cause.status }
+      : {}),
     ...(Predicate.isTagged(cause, "KeyRefused") &&
     Predicate.hasProperty(cause, "message") &&
     Predicate.isString(cause.message)
@@ -98,7 +113,9 @@ const live = (ask: typeof Ask.Type) =>
     );
 
     const failed = yield* GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }).pipe(
-      Effect.provide(GitHubLive.layer({ login: loginOf(ask), settings }).pipe(Layer.provide(client.layer))),
+      Effect.provide(
+        GitHubLive.layer({ login: loginOf(ask), settings }).pipe(Layer.provide(client.layer)),
+      ),
       Effect.flip,
       Effect.option,
     );
@@ -127,7 +144,11 @@ const answer = (ask: typeof Ask.Type) =>
         }),
     }).pipe(
       Effect.flatMap((service) =>
-        Effect.provideService(GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }), GitHub.GitHub, service),
+        Effect.provideService(
+          GitHub.call(GetRepo, { params: { owner: "o", repo: "r" } }),
+          GitHub.GitHub,
+          service,
+        ),
       ),
       Effect.flip,
       Effect.option,
@@ -149,10 +170,14 @@ const respond = (request: Request) =>
     ? Effect.succeed(new Response("ready"))
     : Effect.tryPromise(() => request.text()).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(AskText)),
-        Effect.flatMap((ask) => (new URL(request.url).pathname === "/live" ? live(ask) : answer(ask))),
+        Effect.flatMap((ask) =>
+          new URL(request.url).pathname === "/live" ? live(ask) : answer(ask),
+        ),
         Effect.flatMap(Schema.encodeEffect(AnswerText)),
         Effect.map((body) => new Response(body, { headers: JSON_HEADERS })),
-        Effect.catchCause((cause) => Effect.succeed(new Response(Cause.pretty(cause), { status: 500 }))),
+        Effect.catchCause((cause) =>
+          Effect.succeed(new Response(Cause.pretty(cause), { status: 500 })),
+        ),
       );
 
 // oxlint-disable-next-line import/no-default-export -- workerd loads a module Worker by its default export
